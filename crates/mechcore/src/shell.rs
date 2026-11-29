@@ -1,4 +1,4 @@
-//! Interactive REPL frontend.
+//! Interactive REPL frontend for live `game` sessions and file commands.
 //!
 //! A line is a command with the program name dropped, so what works here works
 //! on a command line. Leaving the shell leaves the game:
@@ -8,21 +8,15 @@
 //! without a game and takes the game with `game launch` or `game attach`, each
 //! carrying the level it claims at. A prompt is a session, and a session
 //! acquires by saying so. See `docs/spec/mechcore/session.md`.
-//!
-//! A shell may also hold a match and the side it plays, named when it opens
-//! or by the first line that opens one, so that match's verbs are written
-//! without the document and the side. With `--json` the prompt is the request
-//! stream for the bound match, which `requests` answers.
+
+use std::sync::Arc;
+
+use serde_json::Value;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 use crate::acquire::{Launch, Mode, Ownership};
-use crate::cli::{Args, Failure, emit};
+use crate::cli::Args;
 use crate::session::Session;
-use crate::turn::Side;
-use serde_json::Value;
-use std::io::{BufRead, Write};
-use std::path::PathBuf;
-use std::sync::Arc;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 const HELP: &str = "\
 A line is a command with `mechcore` dropped, so `verify x.yaml` here and
@@ -55,20 +49,7 @@ without the game
                                   serve interactive playback over HTTP
   format <document.yaml> [--write] [--expanded]
                                   write documents in normal form
-  preview <layout|state>           effective attributes and initial target relations
-a match, once a line has opened one or the shell was opened on it
-  match new <match.yaml>          deal a match, or join one, and play the side handed out
-  match show <match.yaml> --side blue|red
-                                  play that side of a match already dealt
-  match fork <old.yaml> <new.yaml> [--side blue|red] [--round <n>] [--deploy-time <seconds>] [--override]
-                                  fork a match, optionally reopening a round
-  show [--wait [<seconds>]]       the side's view of the match
-  act <decision> [--dry-run] [--force-push]
-                                  append decisions or replace this round's sequence
-  undo [--count n]         edit the current uncommitted action sequence
-  candidates --stage buy_unit|upgrade_technology
-                                  current choices, dependencies and total costs
-  commit                          write this round's decisions
+  preview <layout|state>          effective attributes and initial target relations
 shell
   help                            this list
   quit | exit                     leave the shell";
@@ -76,37 +57,15 @@ shell
 /// The commands a line may name beside the game's, which need no session.
 const SESSIONLESS: &[&str] = &["verify", "convert", "diff", "play", "format", "preview"];
 
-/// A match and the side a shell plays of it.
-pub(crate) type Bound = (PathBuf, Side);
-
-pub(crate) fn run(bound: Option<Bound>) -> Result<(), String> {
+pub(crate) fn run() -> Result<(), String> {
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
         .map_err(|error| format!("cannot create async runtime: {error}"))?
-        .block_on(run_async(bound))
+        .block_on(run_async())
 }
 
-/// Answers a request stream on the match and side the shell was opened on:
-/// one JSON request per line in, one JSON result per line out, and nothing
-/// else on standard output.
-pub(crate) fn run_json((path, side): Bound) -> Result<(), String> {
-    let mut out = std::io::stdout().lock();
-    for line in std::io::stdin().lock().lines() {
-        let line = line.map_err(|error| format!("cannot read input: {error}"))?;
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        let answer = crate::requests::answer(&path, side, line, &|| false);
-        writeln!(out, "{answer}")
-            .and_then(|()| out.flush())
-            .map_err(|error| format!("cannot write a result: {error}"))?;
-    }
-    Ok(())
-}
-
-async fn run_async(mut bound: Option<Bound>) -> Result<(), String> {
+async fn run_async() -> Result<(), String> {
     let session = Session::new();
     let monitor = tokio::spawn(Session::monitor_status(session.clone()));
     let mut ownership: Option<Ownership> = None;
@@ -117,11 +76,8 @@ async fn run_async(mut bound: Option<Bound>) -> Result<(), String> {
         "shell without a game; `game launch` or `game attach` to acquire one, `help` for commands\n",
     )
     .await;
-    if let Some(bound) = &bound {
-        write(&mut out, &playing(bound)).await;
-    }
 
-    let looped = repl(&session, &mut ownership, &mut bound, &mut out).await;
+    let looped = repl(&session, &mut ownership, &mut out).await;
     session.release().await;
     monitor.abort();
     looped
@@ -130,20 +86,11 @@ async fn run_async(mut bound: Option<Bound>) -> Result<(), String> {
 async fn repl(
     session: &Arc<Session>,
     ownership: &mut Option<Ownership>,
-    bound: &mut Option<Bound>,
     out: &mut tokio::io::Stdout,
 ) -> Result<(), String> {
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     loop {
-        let playing = bound.as_ref().map_or_else(String::new, |(path, side)| {
-            let file = path.file_name().unwrap_or(path.as_os_str());
-            format!("{} {} · ", side.name(), file.to_string_lossy())
-        });
-        write(
-            out,
-            &format!("{playing}{}", prompt(ownership.as_ref(), session)),
-        )
-        .await;
+        write(out, &prompt(ownership.as_ref(), session)).await;
         let Some(line) = lines
             .next_line()
             .await
@@ -155,7 +102,7 @@ async fn repl(
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        match dispatch(line, session, ownership, bound, out).await {
+        match dispatch(line, session, ownership, out).await {
             Flow::Continue => {}
             Flow::Quit => return Ok(()),
         }
@@ -171,41 +118,11 @@ async fn dispatch(
     line: &str,
     session: &Arc<Session>,
     ownership: &mut Option<Ownership>,
-    bound: &mut Option<Bound>,
     out: &mut tokio::io::Stdout,
 ) -> Flow {
     let mut words = words(line).into_iter();
     let namespace = words.next().unwrap_or_default();
     let rest: Vec<String> = words.collect();
-    if matches!(
-        namespace.as_str(),
-        "show" | "act" | "commit" | "undo" | "candidates"
-    ) {
-        match bound {
-            Some((path, side)) => {
-                let mut arguments = vec![
-                    namespace.clone(),
-                    path.display().to_string(),
-                    "--side".into(),
-                    side.name().into(),
-                ];
-                arguments.extend(rest);
-                let outcome =
-                    tokio::task::block_in_place(|| crate::r#match::run(Args::new(arguments)));
-                if let Err(failure) = outcome {
-                    failure.write(&format!("match.{namespace}"));
-                }
-            }
-            None => {
-                write(
-                    out,
-                    &format!("{namespace} needs a match; open one with `match new <match.yaml>`\n"),
-                )
-                .await;
-            }
-        }
-        return Flow::Continue;
-    }
     let mut arguments = Args::new(rest);
 
     match namespace.as_str() {
@@ -218,20 +135,10 @@ async fn dispatch(
             game(session, ownership, out, arguments).await;
             Flow::Continue
         }
-        "match" => {
-            let opened = tokio::task::block_in_place(|| open(arguments));
-            match opened {
-                Ok(Some(opened)) => {
-                    write(out, &playing(&opened)).await;
-                    *bound = Some(opened);
-                }
-                Ok(None) => {}
-                Err(failure) => failure.write("match"),
-            }
-            Flow::Continue
-        }
         command if SESSIONLESS.contains(&command) => {
-            if let Some(Err(failure)) = crate::dispatch(command, arguments) {
+            if let Some(Err(failure)) =
+                tokio::task::block_in_place(|| crate::dispatch(command, arguments))
+            {
                 failure.write(command);
             }
             Flow::Continue
@@ -307,38 +214,8 @@ async fn game(
     }
 }
 
-/// Runs a `match` line, and answers the match and side it opens: `new`
-/// opens the side it handed out, and `show` or `fork` the side it names.
-fn open(mut arguments: Args) -> Result<Option<Bound>, Failure> {
-    let format = arguments.format()?;
-    let verb = arguments.operand("a verb: new, fork, show, act or commit")?;
-    let mut words = vec![verb.clone()];
-    words.extend(arguments.rest());
-    let names_side = words.iter().any(|word| word == "--side");
-    let view = crate::r#match::answer(Args::new(words))?;
-    emit(&view, format)?;
-    if verb != "new" && !(matches!(verb.as_str(), "show" | "fork") && names_side) {
-        return Ok(None);
-    }
-    let path = view.get("match").and_then(Value::as_str).map(PathBuf::from);
-    let side = view.get("side").and_then(Value::as_str).map(Side::parse);
-    Ok(match (path, side) {
-        (Some(path), Some(side)) => Some((path, side?)),
-        _ => None,
-    })
-}
-
-fn playing((path, side): &Bound) -> String {
-    format!(
-        "playing {} in {}; `show`, `act <decision>` and `commit` play it\n",
-        side.name(),
-        path.display()
-    )
-}
-
 /// A line split into words at its spaces, except the spaces inside brackets,
-/// braces or quotes, so a decision such as `{type: buy_unit, name: marksman}`
-/// is one word.
+/// braces or quotes, so a YAML/JSON argument or path with spaces stays one word.
 fn words(line: &str) -> Vec<String> {
     let mut words = Vec::new();
     let mut word = String::new();
@@ -348,8 +225,6 @@ fn words(line: &str) -> Vec<String> {
         match (quote, character) {
             (Some(open), _) if character == open => {
                 quote = None;
-                // A quote at the top of a line only groups; inside a
-                // decision it is the decision's own.
                 if depth == 0 {
                     continue;
                 }
@@ -443,25 +318,20 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    /// A decision is one word however many spaces it holds, and a quoted
-    /// word keeps its spaces.
+    /// Quoted paths and braced payloads keep their internal spaces as single words.
     #[test]
-    fn a_decision_is_one_word() {
+    fn words_keep_quoted_and_braced_tokens() {
         assert_eq!(
-            words("act  {type: buy_unit, name: marksman} --dry-run"),
-            ["act", "{type: buy_unit, name: marksman}", "--dry-run"]
+            words("verify  'a b.yaml'  \"c d.mcfr\""),
+            ["verify", "a b.yaml", "c d.mcfr"]
         );
         assert_eq!(
-            words("act {type: move_unit, index: 7, position: {x: 40, y: -150}}"),
-            [
-                "act",
-                "{type: move_unit, index: 7, position: {x: 40, y: -150}}"
-            ]
+            words("convert match.yaml --to layout --round 2"),
+            ["convert", "match.yaml", "--to", "layout", "--round", "2"]
         );
-        assert_eq!(words("show 'a b.mcfr'"), ["show", "a b.mcfr"]);
         assert_eq!(
-            words(r#"act {type: buy_unit, name: "marksman"}"#),
-            ["act", r#"{type: buy_unit, name: "marksman"}"#]
+            words(r#"preview {kind: layout, note: "a b"}"#),
+            ["preview", r#"{kind: layout, note: "a b"}"#]
         );
     }
 
@@ -493,18 +363,13 @@ mod tests {
     }
 
     /// Help lists what a line may say: every game operation, every command
-    /// that needs no game, and the shell's own two words.
+    /// that needs no game, and the shell's own words.
     #[test]
     fn help_lists_every_command_a_line_may_be() {
         for command in crate::game::OPERATIONS {
             assert!(HELP.contains(command), "{command} missing from help");
         }
         for command in SESSIONLESS.iter().copied().chain([
-            "match new",
-            "match fork",
-            "match show",
-            "act",
-            "commit",
             "game launch",
             "game attach",
             "game detach",

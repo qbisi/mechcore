@@ -79,8 +79,9 @@ rules documents cite them; it says where to look, not what the code does.
 - **Level and rank.** The same thing: the game's English descriptions say
   "Rank 3", the documents say level.
 - **Round, fight and tick.** A round holds one fight, and a fight runs in
-  ticks. A turn is not a game term; a match's `.turn` file holds the round in
-  progress.
+  ticks. `turn` is not a game term (serialized match documents write each round
+  as `kind: state` and `kind: action` segments keyed by `round`; only the
+  internal Rust model uses `turns` / `Turn`).
 - **Card.** A reinforcement card is what the shop offers between rounds. The
   build's `cardDatas` is the unit table, one row per unit, not those cards.
 - **Specialist and officer.** A specialist is how an officer arrives, at the

@@ -27,7 +27,7 @@ use crate::{
     cli::Failure,
     kind::Kind,
     rpc::wire::{RequestId, RpcError},
-    turn::Side,
+    side::Side,
 };
 
 /// Pre-parsed immutable standalone state context referenced by `context.state` or `context.ref`.
@@ -42,7 +42,7 @@ pub(crate) type RefStore = HashMap<String, Arc<StateContext>>;
 impl StateContext {
     pub(crate) fn from_standalone(state: StandaloneState) -> Result<Self, Failure> {
         if let Some(ref build) = state.build {
-            crate::r#match::warn_build(build);
+            crate::cli::warn_build(build);
         }
         let economy = Economy::embedded().map_err(Failure::failed)?;
         Ok(Self { state, economy })
@@ -587,7 +587,7 @@ fn convert_standalone_state(
     format: MatchFormat,
 ) -> Result<Value, RpcError> {
     if let Some(ref build) = standalone.build {
-        crate::r#match::warn_build(build);
+        crate::cli::warn_build(build);
     }
     standalone
         .to_json_value(format, false)
@@ -617,7 +617,7 @@ fn convert_match_to_state(
     if cancel.load(Ordering::Relaxed) {
         return Err(RpcError::cancelled("convert"));
     }
-    crate::r#match::warn_build(&game.game_build);
+    crate::cli::warn_build(&game.game_build);
 
     let target_round = match requested_round {
         Some(r) => r,

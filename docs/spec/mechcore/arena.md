@@ -13,7 +13,7 @@
 
 明确不在本契约范围内的内容：
 
-- `mechcore arena` 全程在内存推进对局，不读取、不修改源对局文件，不创建或锁定 `.turn` 协调文件，也不落盘任何试算或官方战斗的 MCFR 录制文件；
+- `mechcore arena` 全程在内存推进对局，不读取（`arena load` 除外，且仅只读）也不修改源对局文件，也不落盘任何试算或官方战斗的 MCFR 录制文件；
 - `mechcore arena` 不提供面向 Bot 的独立 `commit` 方法；双方每回合的决策提交统一由 [`solve.md`](solve.md#求解请求与响应solve) 的 `solve` Response 承载。
 
 ---

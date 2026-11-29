@@ -1,5 +1,5 @@
 # Default match loadout, ranked from replay player choices.
-# Regenerate with scripts/corpus/default-loadout.py; --loadout overrides it.
+# Regenerate with scripts/corpus/default-loadout.py.
 fortress: [barrier, anti_air_barrage, range_enhancement, launcher_overload]
 marksman: [doubleshot, electromagnetic_shot, aerial_specialization, range_enhancement]
 vulcan: [best_partner, range_enhancement, scorching_fire, ignite]

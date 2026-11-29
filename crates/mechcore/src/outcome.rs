@@ -31,7 +31,7 @@ use mechcore_mcfr::{
 use crate::{
     cli::Failure,
     scene::{self, FIRST_TICK},
-    turn::Side,
+    side::Side,
 };
 
 /// `FPoint`'s one, the recording's fixed point.

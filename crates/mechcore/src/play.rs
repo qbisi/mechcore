@@ -474,7 +474,7 @@ fn prepare_match_session(
     stated: mechcore_document::opening::Stated,
     round_filter: Option<i32>,
 ) -> Result<PreparedSession, Failure> {
-    crate::r#match::warn_build(&stated.build);
+    crate::cli::warn_build(&stated.build);
     let economy = mechcore_document::economy::Economy::embedded().map_err(Failure::failed)?;
     mechcore_document::opening::verify(economy, &stated)
         .and_then(|opening| mechcore_document::reinforcement::verify(economy, &stated, &opening))
@@ -692,7 +692,7 @@ fn compute_match_round(
             crate::scene::formations(&layout, &opened)
         })?
         .into_iter()
-        .map(|(id, (side, index))| ((u32::from(side == crate::turn::Side::Red), index), id))
+        .map(|(id, (side, index))| ((u32::from(side == crate::side::Side::Red), index), id))
         .collect();
     timeline.lead_in = mechcore_player::lead_in(
         economy,

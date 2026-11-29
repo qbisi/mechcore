@@ -35,7 +35,7 @@ mechcore solve <match.yaml|state.yaml> --side blue|red --bot '<command>' \
 
 | 参数 / 选项 | 要求 | 说明 |
 | --- | --- | --- |
-| `<file>` | 必填 | 只读输入文件，按内容识别文档类型，仅接受 `kind: match` 或独立 `kind: state`；其他类型按 `refused` 拒绝。命令不修改 `<file>`，也不读取或生成 `.turn` 文件。 |
+| `<file>` | 必填 | 只读输入文件，按内容识别文档类型，仅接受 `kind: match` 或独立 `kind: state`；其他类型按 `refused` 拒绝。命令不修改 `<file>`。 |
 | `--side blue\|red` | 必填 | 指定为哪一阵营求解本回合决策。 |
 | `--bot <command>` | 必填 | 非空 Shell 命令字符串，经 `sh -c` 启动单个 Bot 子进程。 |
 | `--round <n>` | 可选整数 | 仅在输入为 `kind: match` 时合法（对 `kind: state` 传入按 `usage` 拒绝）。指定提取第 `n` 回合的开局态（完整对局支持 `0`，截断对局支持流内存在的任意可玩回合）；省略时取流尾尚待决策的回合开局态。缺席回合、已终局状态（任一方 `reactor_core <= 0`、已认输或已带 `result` 闭合）均按 `refused` 拒绝。 |

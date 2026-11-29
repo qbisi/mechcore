@@ -152,26 +152,6 @@ pub fn check_reinforcement_finished(choice: Option<i32>, conceded: bool) -> Resu
     Ok(())
 }
 
-/// The current shop level and price for a unit, without placing or buying it.
-#[must_use]
-pub fn purchase_terms(economy: &Economy, state: &SideState, unit: i32) -> Option<(i32, i32)> {
-    let mut purse = Purse::new(economy, &state.officers);
-    purse.raised = state
-        .energy_tower_skills
-        .iter()
-        .filter_map(|id| economy.energy_tower_skill(*id))
-        .map(|row| row.shop_unit_level)
-        .sum();
-    let level = purse.shop_level(unit);
-    Some((level, purse.buy_at_level(unit, level)?))
-}
-
-/// The current unlock price, before checking allowances or affordability.
-#[must_use]
-pub fn unlock_price(economy: &Economy, state: &SideState, unit: i32) -> Option<i32> {
-    Purse::new(economy, &state.officers).unlock(unit)
-}
-
 /// The current research price, including officers and previous research.
 #[must_use]
 pub fn technology_price(economy: &Economy, state: &SideState, tech: i32) -> Option<i32> {

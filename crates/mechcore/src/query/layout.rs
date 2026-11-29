@@ -11,7 +11,7 @@
 use mechcore_mcfr::{McfrTables, WorldSnapshot};
 use rusqlite::{Transaction, params};
 
-use crate::{scene, turn::Side};
+use crate::{scene, side::Side};
 
 /// The tables this module fills, which a statement reading either fills both
 /// of.
