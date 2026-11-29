@@ -225,7 +225,7 @@ pub fn step_placing(
                         // An officer with no round to hand out in hands out
                         // as it is taken.
                         if officer.active_round.is_empty() {
-                            hand_out_round(&mut next, officer, None)?;
+                            hand_out_round(economy, &mut next, officer, None)?;
                         }
                     }
                     if *card == EXTRA_DEPLOYMENT_CARD {
@@ -234,7 +234,7 @@ pub fn step_placing(
                     next.officers.push(*card);
                     next.officers.sort_unstable();
                 }
-                Some(CardKind::CommanderSkill) => panel_add(&mut next, *card),
+                Some(CardKind::CommanderSkill) => panel_add(economy, &mut next, *card)?,
                 Some(CardKind::Equipment) => {
                     next.equipments.push(*card);
                     next.equipments.sort_unstable();
@@ -410,7 +410,7 @@ pub fn step_placing(
             next.blueprints.push(*id);
             next.blueprints.sort_unstable();
             if let Some(skill) = economy.blueprint_skill(*id) {
-                panel_add(&mut next, skill);
+                panel_add(economy, &mut next, skill)?;
             }
         }
         Action::ActiveEnergyTowerSkill { skill } => {
@@ -736,8 +736,13 @@ fn place(
     Ok(())
 }
 
-/// Adds a skill to the panel, under the first slot index nothing holds.
-fn panel_add(next: &mut SideState, id: i32) {
+/// Adds a skill to the panel, under the first slot index nothing holds,
+/// starting at its skill's initial cooldown.
+fn panel_add(economy: &Economy, next: &mut SideState, id: i32) -> Result<(), Unsettled> {
+    let cooldown = economy
+        .cooldown(id)
+        .ok_or(Unsettled::Unpriced("cooldown"))?
+        .initial;
     // A panel is short and its slots are dense, so the first index nothing
     // holds is at most one past the end.
     let index = (0..=i32::try_from(next.battle_skills.len()).unwrap_or(i32::MAX))
@@ -751,11 +756,12 @@ fn panel_add(next: &mut SideState, id: i32) {
     next.battle_skills.push(PanelSkill {
         index,
         id,
-        cooldown: 0,
+        cooldown,
         standing: Vec::new(),
         release: None,
     });
     next.battle_skills.sort_by_key(|skill| skill.index);
+    Ok(())
 }
 
 fn unlock(next: &mut SideState, unit: i32) {
@@ -949,7 +955,7 @@ pub(crate) fn open_round_with_spent(
         if !row.active_round.contains(&round) {
             continue;
         }
-        hand_out_round(&mut next, row, stream.as_mut())?;
+        hand_out_round(economy, &mut next, row, stream.as_mut())?;
         if let Some(opening) = row.opening_unit {
             let index = next.next_index.unit;
             hand_out(
@@ -973,12 +979,13 @@ pub(crate) fn open_round_with_spent(
 /// commander skills join the panel and its equipment joins the inventory, or
 /// one item of it drawn from the side's `stream` when the officer draws.
 fn hand_out_round(
+    economy: &Economy,
     next: &mut SideState,
     officer: &crate::economy::Officer,
     stream: Option<&mut Stream>,
 ) -> Result<(), Unsettled> {
     for skill in &officer.commander_skills {
-        panel_add(next, *skill);
+        panel_add(economy, next, *skill)?;
     }
     let drawn;
     let items = if officer.random_equipment && !officer.equipment.is_empty() {
@@ -1903,6 +1910,30 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
                 slot(3, 200_001, 0),
             ]
         );
+    }
+
+    /// Skills added by a reinforcement card start at their `initial_cooldown`,
+    /// and an unspent initial cooldown counts down to zero when the next round
+    /// opens.
+    #[test]
+    fn a_newly_added_skill_starts_at_its_initial_cooldown() {
+        let economy = Economy::embedded().unwrap();
+        for (skill_id, expected_initial) in [(300_001, 0), (300_004, 1), (300_005, 1), (300_006, 1)]
+        {
+            let state = solvent();
+            let taken = Action::ChooseReinforceItem {
+                index: 0,
+                id: ReinforceChoice::Card(skill_id),
+            };
+            let next = fold(economy, &state, &[taken]).unwrap();
+            assert_eq!(
+                next.battle_skills,
+                vec![slot(0, skill_id, expected_initial)]
+            );
+
+            let opened = super::open_round(economy, &next, 5, &mut |_, _| None, None).unwrap();
+            assert_eq!(opened.battle_skills, vec![slot(0, skill_id, 0)]);
+        }
     }
 
     /// The shop refills to two purchases and one unlock, plus one purchase for
