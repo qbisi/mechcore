@@ -242,3 +242,222 @@ fn extracting_mcfr_layout_does_not_depend_on_mapping_the_fight_outcome() {
     );
     assert_eq!(answer.stdout, fs::read(input).unwrap());
 }
+
+fn generate_match(dir: &Path, seed: i32, map: i32, max_round: i32) -> std::path::PathBuf {
+    let bot = dir.join("conv_bot.py");
+    if !bot.exists() {
+        fs::write(
+            &bot,
+            r"import json
+while True:
+    try:
+        line = input()
+    except EOFError:
+        break
+    if not line.strip():
+        continue
+    msg = json.loads(line)
+    if msg['method'] == 'initialize':
+        print(json.dumps({'jsonrpc': '2.0', 'id': msg['id'], 'result': {'name': 'conv'}}), flush=True)
+    elif msg['method'] == 'solve':
+        p = msg['params']['problem']
+        side = msg['params']['side']
+        st = p['state']
+        if st['round'] == 0:
+            off = st[side]['offers'][0]
+            acts = [{'type': 'choose_advance_team', 'index': 0, 'name': off['team'], 'specialist': off['specialist']}]
+        else:
+            offers = st.get('reinforce_offers') or []
+            acts = [{'type': 'choose_reinforce_item', 'index': len(offers) - 1, 'name': offers[-1]['name']}] if offers else []
+        print(json.dumps({'jsonrpc': '2.0', 'id': msg['id'], 'result': {'actions': acts}}), flush=True)
+",
+        )
+        .unwrap();
+    }
+    let out = Command::new(env!("CARGO_BIN_EXE_mechcore"))
+        .current_dir(dir)
+        .args([
+            "arena",
+            "new",
+            "--seed",
+            &seed.to_string(),
+            "--map",
+            &map.to_string(),
+            "--max-round",
+            &max_round.to_string(),
+            "--blue",
+            "python3 conv_bot.py",
+            "--red",
+            "python3 conv_bot.py",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let path = dir.join("match.yaml");
+    fs::write(&path, out.stdout).unwrap();
+    path
+}
+
+fn assert_round_conversion(path: &Path, round: Option<&str>, directory: &Path) {
+    let layout = directory.join("round.yaml");
+    let direct = directory.join("direct.yaml");
+    let via_layout = directory.join("via-layout.yaml");
+    let mut select_opts = vec!["--force"];
+    let mut fight_opts = vec!["--force"];
+    let mut rec_opts = vec![];
+    if let Some(round) = round {
+        select_opts.extend(["--round", round]);
+        fight_opts.extend(["--round", round]);
+        rec_opts.extend(["--round", round]);
+    }
+    converted(path, "layout", Some(&layout), &select_opts);
+    let report = converted(path, "fight", Some(&direct), &fight_opts);
+    assert_eq!(report["round"], if round.is_some() { 1 } else { 2 });
+    converted(&layout, "fight", Some(&via_layout), &["--force"]);
+    assert_eq!(fs::read(&direct).unwrap(), fs::read(&via_layout).unwrap());
+    let direct_mcfr = converted(path, "mcfr", None, &rec_opts);
+    let projected_mcfr = converted(&layout, "mcfr", None, &[]);
+    assert_eq!(
+        direct_mcfr["hashes"]["result_hash"],
+        projected_mcfr["hashes"]["result_hash"]
+    );
+}
+
+#[test]
+fn converting_a_match_selects_a_round_then_fights_its_projected_layout() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = generate_match(directory.path(), 12345, 1011, 2);
+    let layout_path = directory.path().join("round.yaml");
+
+    let mut opening_only = mechcore_document::r#match::read(&fs::read(&path).unwrap())
+        .unwrap()
+        .unwrap();
+    opening_only.result = None;
+    opening_only.turns.clear();
+    opening_only.blue.opening.choose = None;
+    opening_only.red.opening.choose = None;
+    let empty_path = directory.path().join("opening_only.yaml");
+    fs::write(
+        &empty_path,
+        mechcore_document::r#match::canonical_yaml(&opening_only).unwrap(),
+    )
+    .unwrap();
+    let empty = run(&empty_path, "layout", Some(&layout_path), &[]);
+    assert!(!empty.status.success());
+    assert!(String::from_utf8_lossy(&empty.stderr).contains("no deployment round"));
+
+    let explicit = directory.path().join("explicit.yaml");
+    converted(&path, "layout", Some(&layout_path), &[]);
+    converted(&path, "layout", Some(&explicit), &["--round", "2"]);
+    assert_eq!(
+        fs::read(&layout_path).unwrap(),
+        fs::read(&explicit).unwrap()
+    );
+    let missing = run(&path, "layout", None, &["--round", "99"]);
+    assert!(!missing.status.success());
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("no round 99"));
+
+    let replay = directory.path().join("match.grbr");
+    converted(&path, "grbr", Some(&replay), &[]);
+    for source in [&path, &replay] {
+        for round in [None, Some("1")] {
+            assert_round_conversion(source, round, directory.path());
+        }
+    }
+
+    let direct = directory.path().join("direct.yaml");
+    let mut suffix = mechcore_document::r#match::read(&fs::read(&path).unwrap())
+        .unwrap()
+        .unwrap();
+    suffix.has_opening = false;
+    suffix.blue.opening.choose = None;
+    suffix.red.opening.choose = None;
+    suffix.turns.retain(|turn| turn.round == 2);
+    fs::write(
+        &path,
+        mechcore_document::r#match::canonical_yaml(&suffix).unwrap(),
+    )
+    .unwrap();
+    converted(&path, "fight", Some(&direct), &["--force"]);
+    let report = converted(&direct, "layout", Some(&layout_path), &["--force"]);
+    assert_eq!(report["round"], 2);
+}
+
+#[test]
+fn repeated_reinforcement_and_paid_upgrade_order_on_grbr_conversion() {
+    use mechcore_document::r#match::{self as match_doc, Action};
+    let directory = tempfile::tempdir().unwrap();
+    let path = generate_match(directory.path(), 12345, 1011, 2);
+
+    // Repeated reinforcement choice in round 2 must be refused on GRBR export with no file written.
+    let raw = fs::read_to_string(&path).unwrap();
+    let round_hdr = "kind: action\nround: 2\nblue:\n";
+    let at = raw.find(round_hdr).unwrap() + round_hdr.len();
+    let answer = &raw[at..=at + raw[at..].find('\n').unwrap()];
+    assert!(answer.contains("refund_"), "{answer}");
+    let bad_path = directory.path().join("bad_reinf.yaml");
+    fs::write(&bad_path, format!("{}{answer}{}", &raw[..at], &raw[at..])).unwrap();
+    let replay_out = directory.path().join("m.grbr");
+    let refused = run(&bad_path, "grbr", Some(&replay_out), &[]);
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("one answer"));
+    assert!(!replay_out.exists());
+
+    // Paid UpgradeUnit before UseEquipment survives formatting and match <-> GRBR round trip.
+    let mut game = match_doc::read(raw.as_bytes()).unwrap().unwrap();
+    let turn = &mut game.turns[0];
+    let unit = &mut turn.state.blue.units[0];
+    let index = unit.index;
+    let mut bar = unit.exp.unwrap();
+    bar.current = bar.maximum;
+    unit.exp = Some(bar);
+    turn.state.blue.equipments.push(13_030_004);
+    turn.actions.blue = vec![
+        Action::UpgradeUnit { index },
+        Action::UseEquipment {
+            equipment: 13_030_004,
+            index,
+        },
+    ];
+    let historical = turn.actions.blue.clone();
+    fs::write(&path, match_doc::canonical_yaml(&game).unwrap()).unwrap();
+
+    let actions = |p: &Path| {
+        match_doc::read(&fs::read(p).unwrap())
+            .unwrap()
+            .unwrap()
+            .turns
+            .remove(0)
+            .actions
+            .blue
+    };
+    let format_write = |p: &Path| {
+        let out = Command::new(env!("CARGO_BIN_EXE_mechcore"))
+            .args(["format", p.to_str().unwrap(), "--write"])
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    format_write(&path);
+    assert_eq!(actions(&path), historical);
+    let formatted = fs::read(&path).unwrap();
+    format_write(&path);
+    assert_eq!(fs::read(&path).unwrap(), formatted);
+
+    let native = directory.path().join("paid.grbr");
+    let converted_back = directory.path().join("converted.yaml");
+    converted(&path, "grbr", Some(&native), &[]);
+    converted(&native, "match", Some(&converted_back), &[]);
+    assert_eq!(actions(&converted_back), historical);
+    let from_replay = fs::read(&converted_back).unwrap();
+    format_write(&converted_back);
+    assert_eq!(fs::read(&converted_back).unwrap(), from_replay);
+}

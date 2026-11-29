@@ -99,7 +99,7 @@ def main():
         print(f"{name}: " + ", ".join(f"{technologies[tech]}={counts[name][technologies[tech]]}" for tech in chosen), file=sys.stderr)
     print(f"{len(seen)} matches, {2 * len(seen)} player loadouts", file=sys.stderr)
     print("# Default match loadout, ranked from replay player choices.")
-    print("# Regenerate with scripts/corpus/default-loadout.py; --loadout overrides it.")
+    print("# Regenerate with scripts/corpus/default-loadout.py.")
     print("\n".join(rows))
 
 

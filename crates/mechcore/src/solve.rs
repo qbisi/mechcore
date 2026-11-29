@@ -16,7 +16,7 @@ use crate::{
         engine::StateContext,
         session::{BotProcess, SolveOutcome, WireLog},
     },
-    turn::Side,
+    side::Side,
 };
 
 #[derive(Serialize)]
@@ -181,7 +181,7 @@ fn prepare_match_problem(
     let game: Match = mechcore_document::r#match::read(bytes)
         .map_err(Failure::refused)?
         .ok_or_else(|| Failure::refused("input is not a valid match document"))?;
-    crate::r#match::warn_build(&game.game_build);
+    crate::cli::warn_build(&game.game_build);
 
     let target_round = if let Some(r) = requested_round {
         if r == 0 {

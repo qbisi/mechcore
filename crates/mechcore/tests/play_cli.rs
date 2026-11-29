@@ -141,53 +141,255 @@ impl Drop for LiveServer {
 }
 
 fn create_two_round_match(dir: &Path) -> (PathBuf, PathBuf) {
+    let bot_path = dir.join("play_bot.py");
+    fs::write(
+        &bot_path,
+        r"import json
+while True:
+    try:
+        line = input()
+    except EOFError:
+        break
+    if not line.strip():
+        continue
+    msg = json.loads(line)
+    if msg['method'] == 'initialize':
+        print(json.dumps({'jsonrpc': '2.0', 'id': msg['id'], 'result': {'name': 'play-bot'}}), flush=True)
+    elif msg['method'] == 'solve':
+        p = msg['params']['problem']
+        side = msg['params']['side']
+        st = p['state']
+        if st['round'] == 0:
+            off = st[side]['offers'][0]
+            acts = [{'type': 'choose_advance_team', 'index': 0, 'name': off['team'], 'specialist': off['specialist']}]
+        else:
+            offers = st.get('reinforce_offers') or []
+            acts = [{'type': 'choose_reinforce_item', 'index': len(offers) - 1, 'name': offers[-1]['name']}] if offers else []
+            if st['round'] == 1 and side == 'blue':
+                unlocked = set(st['blue']['unlocked_units'])
+                pick = next(u for u in ('crawler', 'fang', 'marksman') if u not in unlocked)
+                acts.append({'type': 'unlock_unit', 'name': pick})
+        print(json.dumps({'jsonrpc': '2.0', 'id': msg['id'], 'result': {'actions': acts}}), flush=True)
+",
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_mechcore"))
+        .current_dir(dir)
+        .args([
+            "arena",
+            "new",
+            "--seed",
+            "12345",
+            "--map",
+            "1011",
+            "--max-round",
+            "3",
+            "--blue",
+            "python3 play_bot.py",
+            "--red",
+            "python3 play_bot.py",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let yaml = String::from_utf8(output.stdout).unwrap();
+    let r3_state = yaml.rfind("---\nkind: state").unwrap();
+    let res = yaml.rfind("---\nkind: result").unwrap();
+    fs::write(dir.join("three_rounds.yaml"), &yaml[..res]).unwrap();
     let match_path = dir.join("match.yaml");
-    let run_str =
-        |args: &[&str]| ok_json(&args.iter().map(std::ffi::OsStr::new).collect::<Vec<_>>());
-    let path_str = match_path.to_str().unwrap();
-
-    run_str(&["match", "new", path_str, "--seed", "12345", "--map", "1011"]);
-    run_str(&["match", "new", path_str]);
-
-    for side in ["blue", "red"] {
-        let view = run_str(&["match", "show", path_str, "--side", side]);
-        let offer = &view["state"][side]["offers"][0];
-        let decision = format!(
-            "{{type: choose_advance_team, index: 0, name: {}, specialist: {}}}",
-            offer["team"].as_str().unwrap(),
-            offer["specialist"].as_str().unwrap()
-        );
-        run_str(&["match", "act", path_str, "--side", side, &decision]);
-        run_str(&["match", "commit", path_str, "--side", side]);
-    }
-
-    for _ in 0..2 {
-        for side in ["blue", "red"] {
-            let view = run_str(&["match", "show", path_str, "--side", side]);
-            if let Some(offers) = view["state"]["reinforce_offers"].as_array() {
-                let last = offers.len() - 1;
-                let name = offers[last]["name"].as_str().unwrap();
-                let decline =
-                    format!("{{type: choose_reinforce_item, index: {last}, name: {name}}}");
-                run_str(&["match", "act", path_str, "--side", side, &decline]);
-            }
-            run_str(&["match", "commit", path_str, "--side", side]);
-        }
-    }
-
-    let yaml = fs::read_to_string(&match_path).unwrap();
-    let tail = yaml.rfind("---\nkind: state").unwrap();
-    fs::write(&match_path, &yaml[..tail]).unwrap();
+    fs::write(&match_path, &yaml[..r3_state]).unwrap();
 
     let grbr_path = dir.join("match.grbr");
-    run_str(&[
-        "convert",
-        path_str,
-        "--to",
-        "grbr",
-        grbr_path.to_str().unwrap(),
+    ok_json(&[
+        "convert".as_ref(),
+        match_path.as_os_str(),
+        "--to".as_ref(),
+        "grbr".as_ref(),
+        grbr_path.as_os_str(),
     ]);
     (match_path, grbr_path)
+}
+
+fn assert_round_timelines_match_state(rounds: &[Value], deployed: &str, zero_unit: &str) {
+    assert!(rounds[0]["lead_in"]["ticks"].as_u64().unwrap() > 0);
+    assert_eq!(rounds[0]["lead_in"]["tracks"][0][0]["type"], "unlock_unit");
+    let roster = rounds[0]["rosters"][0].as_array().unwrap();
+    let unlocked = roster.iter().find(|row| row["kind"] == zero_unit).unwrap();
+    assert_eq!(unlocked["count"], 0);
+    let techs = unlocked["techs"].as_array().unwrap();
+    assert!(!techs.is_empty());
+    assert!(techs.iter().all(|tech| tech["active"] == false));
+    let stated = mechcore_document::opening::stated(deployed.as_bytes())
+        .unwrap()
+        .unwrap();
+    for round in rounds {
+        let number = round["round"].as_i64().unwrap();
+        let turn = stated
+            .turns
+            .iter()
+            .find(|turn| i64::from(turn.round) == number)
+            .unwrap();
+        assert_eq!(round["cores"][0]["begin"], turn.state.blue.reactor_core);
+        assert_eq!(round["cores"][1]["begin"], turn.state.red.reactor_core);
+        for core in round["cores"].as_array().unwrap() {
+            assert!(core["maximum"].as_i64().unwrap() > 1);
+        }
+    }
+    assert_eq!(
+        rounds
+            .iter()
+            .map(|r| r["round"].as_i64().unwrap())
+            .collect::<Vec<_>>(),
+        [1, 2]
+    );
+}
+
+#[test]
+fn playing_a_match_keeps_each_completed_round() {
+    let dir = tempfile::tempdir().unwrap();
+    let (match_path, _) = create_two_round_match(dir.path());
+    let page = dir.path().join("match.html");
+
+    let pending_yaml = fs::read_to_string(&match_path).unwrap();
+    let first_action = pending_yaml.find("---\nkind: action\nround: 1").unwrap();
+    let pending_path = dir.path().join("pending.yaml");
+    fs::write(&pending_path, &pending_yaml[..first_action]).unwrap();
+    let pending_err = mechcore(&[
+        "convert".as_ref(),
+        pending_path.as_os_str(),
+        "--to".as_ref(),
+        "html".as_ref(),
+        page.as_os_str(),
+    ]);
+    assert!(!pending_err.status.success());
+    assert!(String::from_utf8_lossy(&pending_err.stderr).contains("no completed deployment"));
+
+    let stated = mechcore_document::opening::stated(pending_yaml.as_bytes())
+        .unwrap()
+        .unwrap();
+    let zero_unit = ["crawler", "fang", "marksman"]
+        .into_iter()
+        .find(|name| {
+            !stated.turns[0].state.blue.unlocked_units.iter().any(|id| {
+                mechcore_document::catalog::unit_type_from_id(*id)
+                    .unwrap()
+                    .0
+                    == *name
+            })
+        })
+        .unwrap();
+
+    // Ending on round-2 actions exports rounds 1 and 2 identically to a trailing round-3 checkpoint.
+    let report = ok_json(&[
+        "convert".as_ref(),
+        match_path.as_os_str(),
+        "--to".as_ref(),
+        "html".as_ref(),
+        page.as_os_str(),
+    ]);
+    assert_eq!(report["schema"], "mechcore.convert-html-result");
+    assert_eq!(report["from"], "match");
+    assert_eq!(report["to"], "html");
+    assert_eq!(report["rounds"], 2);
+    assert_eq!(report["seed_source"], "match");
+    let rounds_value = embedded_timeline(&page);
+    let rounds = rounds_value.as_array().unwrap();
+
+    let single_page = dir.path().join("round-1.html");
+    let single = ok_json(&[
+        "convert".as_ref(),
+        match_path.as_os_str(),
+        "--to".as_ref(),
+        "html".as_ref(),
+        single_page.as_os_str(),
+        "--round".as_ref(),
+        "1".as_ref(),
+    ]);
+    assert!(single.get("rounds").is_none());
+    assert_eq!(embedded_timeline(&single_page)["round"], 1);
+    assert_round_timelines_match_state(rounds, &pending_yaml, zero_unit);
+    assert_eq!(
+        report["ticks"].as_u64().unwrap(),
+        rounds
+            .iter()
+            .map(|r| r["ticks"].as_u64().unwrap())
+            .sum::<u64>()
+    );
+    assert_conceded_and_seed_refusals(dir.path(), &match_path, &page, &rounds_value);
+}
+
+fn assert_conceded_and_seed_refusals(
+    dir: &Path,
+    match_path: &Path,
+    page: &Path,
+    rounds_value: &Value,
+) {
+    // Ending on a trailing round-3 opening state still exports completed rounds 1 and 2.
+    let three_rounds = fs::read_to_string(dir.join("three_rounds.yaml")).unwrap();
+    let r3_action = three_rounds.rfind("---\nkind: action").unwrap();
+    let trailing_path = dir.join("trailing_state.yaml");
+    fs::write(&trailing_path, &three_rounds[..r3_action]).unwrap();
+    let trailing_report = ok_json(&[
+        "convert".as_ref(),
+        trailing_path.as_os_str(),
+        "--to".as_ref(),
+        "html".as_ref(),
+        page.as_os_str(),
+        "--force".as_ref(),
+    ]);
+    assert_eq!(trailing_report["rounds"], 2);
+    assert_eq!(&embedded_timeline(page), rounds_value);
+
+    // Conceding on round 3 keeps completed rounds 1 and 2 and omits the conceded round.
+    let mut conceded =
+        mechcore_document::r#match::read(&fs::read(dir.join("three_rounds.yaml")).unwrap())
+            .unwrap()
+            .unwrap();
+    let r3 = &mut conceded.turns[2];
+    r3.actions.blue = vec![mechcore_document::r#match::Action::Concede];
+    r3.actions.red.clear();
+    let conceded_path = dir.join("conceded.yaml");
+    fs::write(
+        &conceded_path,
+        mechcore_document::r#match::canonical_yaml(&conceded).unwrap(),
+    )
+    .unwrap();
+    let conc_report = ok_json(&[
+        "convert".as_ref(),
+        conceded_path.as_os_str(),
+        "--to".as_ref(),
+        "html".as_ref(),
+        page.as_os_str(),
+        "--force".as_ref(),
+    ]);
+    assert_eq!(conc_report["rounds"], 2);
+    assert_eq!(&embedded_timeline(page), rounds_value);
+
+    for seed_args in [
+        vec![
+            "play".as_ref(),
+            match_path.as_os_str(),
+            "--seed".as_ref(),
+            "1".as_ref(),
+            "--no-open".as_ref(),
+        ],
+        vec![
+            "convert".as_ref(),
+            match_path.as_os_str(),
+            "--to".as_ref(),
+            "html".as_ref(),
+            page.as_os_str(),
+            "--force".as_ref(),
+            "--seed".as_ref(),
+            "1".as_ref(),
+        ],
+    ] {
+        assert_eq!(mechcore(&seed_args).status.code(), Some(2));
+    }
 }
 
 #[test]

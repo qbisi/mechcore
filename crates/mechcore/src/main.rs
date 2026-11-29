@@ -1,6 +1,7 @@
 mod acquire;
 mod adapter;
 mod arena;
+mod arena_game;
 mod arena_simulation;
 mod cli;
 mod convert;
@@ -8,21 +9,18 @@ mod diff;
 mod difference;
 mod format;
 mod game;
-mod instant;
 mod kind;
-mod r#match;
 mod outcome;
 mod play;
 mod preview;
 mod profile;
 mod query;
-mod requests;
 mod rpc;
 mod scene;
 mod session;
 mod shell;
+mod side;
 mod solve;
-mod turn;
 mod verify;
 
 use std::process::ExitCode;
@@ -41,15 +39,6 @@ fn usage(program: &str) {
     eprintln!("       {program} format <document.yaml> [--write] [--expanded]");
     eprintln!("       {program} preview <layout|state> [--seed <i32>]");
     eprintln!(
-        "       {program} match new <match.yaml> [--name <name>] [--seed <i32>] [--map <i32>]"
-    );
-    eprintln!("       {program} match show <match.yaml> --side blue|red [--wait [<seconds>]]");
-    eprintln!(
-        "       {program} match fork <old.yaml> <new.yaml> [--side blue|red] [--round <n>] [--deploy-time <seconds>] [--override]"
-    );
-    eprintln!("       {program} match act <match.yaml> --side blue|red <decision> [--dry-run]");
-    eprintln!("       {program} match commit <match.yaml> --side blue|red");
-    eprintln!(
         "       {program} arena new --blue <command> --red <command> [--seed <n>] [--map <id>] [--max-round <n>] [--base-core <n>] [--no-reinforce] [--full-tech] [--timeout <seconds>] [--parallel <n>] [--log <file.jsonl>]"
     );
     eprintln!(
@@ -61,7 +50,7 @@ fn usage(program: &str) {
     );
     eprintln!("       {program} game launch [--gui] [--online] [--level <0-4>]");
     eprintln!("       {program} game <operation> [--level <0-4>]");
-    eprintln!("       {program} shell [<match.yaml> --side blue|red [--json]]");
+    eprintln!("       {program} shell");
     eprintln!();
     eprintln!("Every command takes --format json|yaml|text and answers on standard output.");
     eprintln!("The contract is docs/spec/mechcore/cli.md;");
@@ -84,7 +73,7 @@ fn main() -> ExitCode {
     ExitCode::from(2)
 }
 
-/// Runs a command that needs no session: a file verb or a stateful namespace
+/// Runs a command that needs no session: a file verb or a stateless namespace
 /// other than the game's. Answers nothing for a word that names no such
 /// command.
 ///
@@ -99,7 +88,6 @@ pub(crate) fn dispatch(command: &str, arguments: Args) -> Option<Outcome> {
         "play" => play::run(arguments),
         "format" => format::run(arguments),
         "preview" => preview::run(arguments),
-        "match" => r#match::run(arguments),
         "arena" => arena::run(arguments),
         "rpc" => rpc::run(arguments),
         "solve" => solve::run(arguments),
@@ -109,44 +97,13 @@ pub(crate) fn dispatch(command: &str, arguments: Args) -> Option<Outcome> {
     })
 }
 
-/// Opens the prompt, which starts without a game, on the match and side it
-/// names if it names one.
+/// Opens the prompt, which starts without a game.
 ///
 /// Acquiring the game is an operation rather than an option, so a shell takes
-/// one with `game launch` or `game attach` once it is open. `--json` makes the
-/// prompt the request stream a player speaks, which plays the match it was
-/// opened on.
-fn run_shell(mut arguments: Args) -> Outcome {
-    let json = arguments.flag("--json")?;
-    let side = arguments.value("--side")?;
-    let path = if arguments.is_empty() {
-        None
-    } else {
-        Some(arguments.path("a match document")?)
-    };
+/// one with `game launch` or `game attach` once it is open.
+fn run_shell(arguments: Args) -> Outcome {
     arguments.finish()?;
-    let bound = match (path, side) {
-        (Some(path), Some(side)) => Some((path, turn::Side::parse(&side)?)),
-        (None, None) => None,
-        (Some(_), None) => {
-            return Err(Failure::usage(
-                "a shell opened on a match names the side it plays, with --side blue|red",
-            ));
-        }
-        (None, Some(_)) => {
-            return Err(Failure::usage(
-                "--side names the side of a match the shell opens",
-            ));
-        }
-    };
-    let ran = match (json, bound) {
-        (true, Some(bound)) => shell::run_json(bound),
-        (true, None) => {
-            return Err(Failure::usage(
-                "a request stream plays one match: shell <match.yaml> --side blue|red --json",
-            ));
-        }
-        (false, bound) => shell::run(bound),
-    };
-    ran.map_err(Failure::unavailable).map(|()| Verdict::Yes)
+    shell::run()
+        .map_err(Failure::unavailable)
+        .map(|()| Verdict::Yes)
 }

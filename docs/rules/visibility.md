@@ -1,22 +1,18 @@
 # What a player knows about the other
 
 What the game gives a player about the other side, and how information is
-divided across three tiers: what the client holds in data, what the interface
-shows a human player, and what `match show` exposes on this platform.
+divided across two tiers: what the client holds in data and what the interface
+shows a human player.
 
-## Three tiers of visibility
+## Two tiers of visibility
 
-Information visibility is structured across three distinct layers:
+Information visibility is structured across two distinct layers:
 
 1. **Client data**: fully transparent between both sides, except for the
    opponent's in-progress decisions in the round currently being deployed.
 2. **Player interface**: what a human sees in the UI, which conceals hidden
    seeds, unfielded options, and uncommitted deployment actions under the fog of
    war.
-3. **Platform (`match show`)**: designed for fair and convenient match
-   automation and analysis; exposes the match file contents publicly, except
-   for the opponent's actions in the round currently in progress, whether or
-   not that opponent has committed.
 
 ## The client layer: full transparency except in-progress decisions
 
@@ -83,7 +79,7 @@ The interface does not present:
 Aside from these concealed items, the player's potential knowledge aligns with
 the client data layer.
 
-## The platform layer: match show visibility
+### Decision lists vs. observed boards
 
 A match document records an ordered list of decisions. A player never saw one:
 the game shows boards, and a human infers what happened by comparing the board
@@ -95,16 +91,6 @@ one board, so an ordered list says more than any interface could:
 - a unit type unlocked, bought, researched and then sold leaves the unlock and
   the research in the position and nothing on the board;
 - a purchase moved three times and a purchase placed once stand in one place.
-
-The platform contract in [`cli.md`](../spec/mechcore/cli.md) keeps the match
-document public and current decisions in the private turn file until the
-round settles. `match show` returns the header and current state: the caller's
-decisions are applied to its own side, while the opponent remains at its
-round-opening state. The caller also sees remaining shop allowances,
-reinforcement choice status and each formation's movement permission.
-Committing does not reveal the opponent's decisions. This also applies to
-round zero and to a fight whose settlement remains unresolved. Completed
-actions are available in the public match file after settlement.
 
 ## Evidence
 

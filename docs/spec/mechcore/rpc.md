@@ -16,11 +16,11 @@
 - [`solve.md`](solve.md)：复用同一双向 JSON-RPC 2.0 传输层，定义面向单题求解的宿主-Bot 会话握手、纯 JSON 展开态 `problem` 格式与 `solve` 请求/响应契约；
 - [`arena.md`](arena.md)：定义 `mechcore arena` 作为连续 `solve` 问题分发者的整场对局调度与裁决规则；
 - [`state.md`](../document/state.md)、[`action.md`](../document/action.md)、[`layout.md`](../document/layout.md)、[`match.md`](../document/match.md) 与 [`fight.md`](../document/fight.md)：定义各文档形态、14 种决策转移、布局投影与战斗结算语义；
-- [`cli.md`](cli.md)：定义文件级命令行操作及有状态的 `match`、`game`、`shell` 命令。
+- [`cli.md`](cli.md)：定义文件级命令行操作及有状态的 `game`、`shell` 与连续对战 `arena` 命令。
 
 明确不在本契约范围内的内容：
 
-- **无对局会话与无回合提交**：`mechcore rpc` 不持有正在进行的对局草稿，不提供提交回合动作或推进对局文件的接口，也不会写入任何对局文件、回合缓存（`.turn`）或 MCFR 录制文件；
+- **无对局会话与无回合提交**：`mechcore rpc` 不持有正在进行的对局草稿，不提供提交回合动作或推进对局文件的接口，也不会写入任何对局文件或 MCFR 录制文件；
 - **战前初始化预览合并于模拟接口**：开战边界的单位初始化属性与首轮索敌/攻击关系预览通过 `simulate` 搭配 `until: {"tick": 0}` 与 `collect` 中的 `"preview"` 预设请求获取，不另设独立预览方法；
 - **无静态目录或候选动作枚举方法**：静态目录、几何掩码与候选列表扩展属于本契约待决项（见[待决问题](#待决问题)）。
 

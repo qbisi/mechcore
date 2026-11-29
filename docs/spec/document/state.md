@@ -328,7 +328,7 @@ units:
   - 军官在常规回合开启时交付的小队在当回合开局为 `delivered`；
   - 幸存至下一回合开局的所有编队（含上一回合的 `joined` / `delivered` / 新购编队）统一转为 `legacy`；
   - 部署阶段通过增援卡或商店购买加入的编队在部署态中标记为 `joined`。
-- **部署移动权限不落盘**：`movable` 不是文档字段，而是由 `source` 与其他状态推导的派生性质——当回合 `joined`/`delivered` 的编队可移动；`legacy` 编队仅当装备 Deployment Module、所属单位已研究 Jump Drive、或本回合被 `redeployment` 技能指定为目标时才可移动（规则见 [rules/mobility.md](../../rules/mobility.md)）。CLI 交互部署视图（见 [cli.md#match-act](../mechcore/cli.md#match-act)）额外展示的 `movable` 属于临时界面字段，不写入 `state`。
+- **部署移动权限不落盘**：`movable` 不是文档字段，而是由 `source` 与其他状态推导的派生性质——当回合 `joined`/`delivered` 的编队可移动；`legacy` 编队仅当装备 Deployment Module、所属单位已研究 Jump Drive、或本回合被 `redeployment` 技能指定为目标时才可移动（规则见 [rules/mobility.md](../../rules/mobility.md)）。运行时视图（如 `rpc act`/`convert` 或对局视图）可额外附带派生属性，但绝不写入 `state`。
 - **部署期专属字段**（仅部署态允许出现，段内开局态禁止）：
   - `travelling`：`true` 表示跨区域（进入侧翼）待传送标记，回合战斗结算后清空；
   - `recovered`：`true` 表示本回合已被 `field_recovery` 回收的墓碑。墓碑**仅保留** `name`、`index`、`value`、`level`、`source` 与 `recovered: true`，**必须清空且禁止携带** `position`、`exp`、`rotated`、`equipments`、`travelling`、`recordPosition`、`recordRotated`。该墓碑在下一回合开局时被清理，而它占用的编号在 `next_index.unit` 中保持已消耗。

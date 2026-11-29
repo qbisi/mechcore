@@ -32,9 +32,9 @@ Validation, projection and simulation still use the current catalogues and
 rules, so their answers may differ from the historical game. A version warning
 does not change the exit code; malformed or unsupported data still can fail.
 
-The binary carries no matchmaking, no accounts and no network transport: two
-players reach one match by opening the same match document, and a match is a
-file rather than a service.
+The binary carries no matchmaking, no accounts and no persistent match
+coordination state: two-player matches run in memory under [`arena`](#arena)
+or via external tooling over [`rpc`](#rpc).
 
 ## The shape of a command
 
@@ -45,13 +45,12 @@ mechcore <namespace> <verb> [operands] [--options]
 
 Four rules decide which of the two a command is and what it means.
 
-**A namespace exists only for something whose state outlives a command.**
-Three do:
+**A namespace exists only for something whose state outlives a single operation.**
+Two do:
 
 | Namespace | Its object |
 | --- | --- |
-| `match` | one match being played, whose turn file carries a round between commands |
-| `arena` | players, and the matches it runs them through |
+| `arena` | players, and the in-memory matches it runs them through |
 | `game` | the running game process, and the session that holds it |
 
 **An operation on files is a top-level verb, and a verb has one meaning across
@@ -103,21 +102,19 @@ refused rather than guessed at.
 | `html` | — | — | — | — | — | — | — |
 
 A state and an action are verified inside a match. A standalone state also takes
-`preview` (and `solve`).
+`preview`, `solve`, and stateless `rpc` operations.
 
-## One operation, four callers
+## One operation, two callers
 
 An operation is a name, an argument object, and a result object. A top-level
 verb is named by the verb alone, `verify` or `convert`, and a namespace's verb
-as `<namespace>.<verb>`, `match.act` or `game.record`. Four callers name the
-same operation and pass the same object:
+as `<namespace>.<verb>`, `arena.new` or `game.record`. Multiple callers reach
+the same underlying operations:
 
 | Caller | How it names the operation |
 | --- | --- |
-| A command | `mechcore match act m.yaml --side blue '{type: buy_unit, name: marksman}'` |
-| A shell line | `match act m.yaml --side blue '{type: buy_unit, name: marksman}'` |
-| A request | `{"op": "match.act", "match": "m.yaml", "side": "blue", "action": {...}}` |
-| A run step | `- match.act: {match: m.yaml, side: blue, action: {...}}` |
+| A command | `mechcore convert m.yaml --to layout` |
+| A shell line | `convert m.yaml --to layout` |
 
 A command's operands and options are the argument object written on a command
 line. Each operation below names its operands in order; `--<field> <value>`
@@ -125,15 +122,9 @@ sets that field, and `--<field>` alone sets a boolean field to true. A caller
 that would rather pass the object whole writes `--args '<yaml>'`, which no
 other option may accompany.
 
-A shell line is a command with the program name dropped. A request is one JSON
-object on a line, answered by one JSON object on a line. A run step is a
-one-key mapping from the operation's name to its argument object.
-
-A caller that holds a session fills in the fields that session already knows,
-so the object reaching an operation is the same whoever wrote it. A
-[`shell`](#shell) with a match open supplies its document and its side.
-[`rpc`](#rpc), [`solve`](#solve) and [`arena`](#arena) share the bidirectional
-JSON-RPC 2.0 protocol defined by [rpc.md](rpc.md) and [solve.md](solve.md).
+A shell line is a command with the program name dropped. [`rpc`](#rpc),
+[`solve`](#solve) and [`arena`](#arena) expose a separate bidirectional JSON-RPC
+2.0 protocol defined by [rpc.md](rpc.md) and [solve.md](solve.md).
 
 ## Results
 
@@ -144,7 +135,7 @@ one versioned name, because a game can hold a dylib older than the CLI that
 talks to it:
 
 ```json
-{"schema": "mechcore.match", "match": "m.yaml", "round": 3, "phase": "deploy", ...}
+{"schema": "mechcore.verify-result", "valid": true, "kind": "layout", ...}
 ```
 
 An operation that answers per input writes one object per line, one per input,
@@ -162,8 +153,8 @@ person watches the same run.
 A failure is one JSON object on standard error and an exit code:
 
 ```json
-{"schema": "mechcore.error", "kind": "refused", "operation": "match.act",
- "reason": "moving a unit fixed in place"}
+{"schema": "mechcore.error", "kind": "refused", "operation": "solve",
+ "reason": "this match has no round 99"}
 ```
 
 | Exit | Kind | What it means | Who fixes it |
@@ -319,7 +310,7 @@ of the same formation that stay within the same main/left-flank/right-flank
 region are collapsed; crossing moves and intervening operations remain.
 Verification reports the warning and skips that round's fight comparison,
 continuing to check legal actions and non-combat transitions. Live match
-settlement, including shell and arena, uses this same projection path.
+settlement in `arena` uses this same projection path.
 
 Acquiring Aerial Mode in a round with Aerial Specialist and travelling Void
 Eyes also emits a projection warning. The native life corrections depend
@@ -791,445 +782,6 @@ current own position and the opponent's round-opening position, not both
 players' completed deployment. It neither applies unseen opponent actions nor
 removes information the caller already put in its input.
 
-## `match`
-
-A match is a [match](../document/match.md) document and a turn file beside
-it. `<match>.yaml` holds the rounds that have been played, and it is a valid
-match document between operations, so `verify` reads it at any point.
-`<match>.turn` holds what the round in progress has not settled yet: which side
-each player was given, each side's decisions before they are committed, when
-the round opened, and whether each side has committed. It is the match's
-coordination and not its record, it is gone when the match is over, and
-[turn.md](turn.md) defines it.
-
-**A commit seals decisions in the turn file.** It prevents further decisions
-by that side without exposing them in the shared match document. Once both
-sides commit, the caller settles the round and publishes both action lists
-and the next state together. Failed settlement leaves the document unchanged
-and both commitments in the turn file for a later retry. A timeout publishes
-the committed side's actions and the other side's concession. The opening
-choices follow the same rule. `match fork` can reopen a recorded round in a
-separate continuation.
-
-A match is played under one build, which its document states as `game_build`
-and a binary carrying another build refuses to read at all. A match therefore
-cannot be carried on under rules it was not played under, and a document that
-reads is a document this binary can finish.
-
-Two processes reach one match by naming one document, and the turn file carries
-one advisory lock that every operation takes for the read and the write it
-does. A fight is resolved inside that lock, so a round is fought once however
-many processes find it due, and a process that dies during a fight leaves
-nothing behind but a lock the next one takes.
-
-A side is given, not claimed. `match new` hands the first caller blue and the
-second red, records both in the turn file, and refuses a third, so two players
-agree on a path and on nothing else. Every later operation names the side it
-was given, which says who is calling rather than asking for a side: a process
-that lives for one operation carries nothing between operations, and the turn
-file holds no process identity for it to be recognised by. A caller that lives
-longer names it once instead — a [`shell`](#shell) binds a side when it opens a
-match, and a player under an [`arena`](#arena) never names one at all.
-
-A match is in one of four phases:
-
-| Phase | What it waits for |
-| --- | --- |
-| `opening` | each side's `choose_advance_team` |
-| `deploy` | each side's decisions, and its commit |
-| `fight` | a fight both sides are in and no backend has resolved |
-| `over` | nothing; a side's reactor core has reached zero, a side conceded, a side ran out of deployment time, or the match reached its last round |
-
-Deployment is simultaneous. A side's decisions are taken from the position the
-round opened with and reach no other side, so the two sides may be played in
-any order, and a match is the same match whichever order they take.
-
-A round is fought when both sides have committed. A side that has not committed
-when the turn file's deployment time runs out has lost the match, which ends there
-and is not fought; the document states that side's loss as its concession,
-which is the one way a match says that a side lost a round nobody fought. Any
-operation that finds a round due, either way, settles it before it answers, so
-nothing has to be watching for the clock.
-
-The clock runs on the rounds that are fought, so the opening has none. A match
-nobody has opened is a file rather than a stalled round: no round has been
-played, nothing is waiting on the other side, and a player that never joins
-costs the other nothing it could have won.
-
-**Running out of time loses, and that is this contract's simplification.** The
-tracked replays never show a round running out: every side of every deployment
-round ended it deliberately, so what the game does with a side that stops
-answering is not established, and [the visibility
-index](../../rules/visibility.md) is where a reading of the game would go.
-A platform whose players are programs needs a bound that a stalled one cannot
-outlive, and playing a round on a program's behalf would be deciding for it. So
-the clock ends the match rather than the round, for a program and a person
-alike, and a match that wants a longer one says so in `match new
---deploy-time`.
-
-### `match new`
-
-Deals a match, or joins one already dealt.
-
-Operands: the match document. Options: `--name <name>`, `--seed <i32>`, `--map <i32>`,
-`--loadout <file>` for a custom technology loadout, `--reinforcements
-true|false`, `--full-tech-loadout true|false`, `--max-round <N>`, `--base-core
-<N>`, and `--deploy-time <seconds>`.
-
-`--name` sets the display name of the side this caller is given, on the deal
-or on the join. It is one nonempty line without control characters. When
-omitted, the side keeps its header name, defaulting to `blue` or `red`. It
-requires no later declaration and changes neither the seat nor any game rule.
-
-Every option may be left out. A seed nobody chose is drawn, a map nobody chose
-is drawn from the maps this build has an opening initialization for, `--max-round`
-defaults to the chosen map preset's `max_round`, `--base-core` defaults to the
-map's starting reactor core (`reactor_cores[0]`) for round 0, and a deployment
-time nobody chose is the 100 seconds a standard match deploys in. The seed, map,
-`reinforce`, and `max_round` are written into the header, while round-0
-`reactor_core` and player `seed` are written into `state(0)`.
-Deployment time is runtime configuration stored in the turn file, retained
-across rounds, and reset to 100 seconds if that file must be rebuilt. Both
-`--reinforcements` and `--full-tech-loadout` default to true (with
-`--full-tech-loadout` writing `tech_loadout: full` unless `--loadout` is
-supplied). `--loadout` selects custom-loadout mode unless `--full-tech-loadout`
-is explicit, and is refused with an explicitly full loadout. With a custom mode
-but no file, both sides use the embedded
-[default loadout](../../../crates/mechcore/default-loadout.yaml). A full loadout
-(`"full"`) uses the complete catalogue for both sides, with four researched
-technologies per unit type, or six for War Factory, Abyss and Mountain. The
-header writes `source: simulator`, the backend that plays these matches. A
-simulated continuation of an imported match updates its output source to
-`simulator`. A join may not specify rule switches, `--max-round`, `--base-core`,
-or a loadout.
-
-
-Whichever caller names the document first deals the match and writes that
-header; the second joins it. A join that names a different seed or map than
-the document, or a different deployment time than the turn file, is refused.
-A document that is not a match is also refused.
-
-Answers the side the caller was given, the header, and that side's opening
-offers and initial constructions. Each side is also given a seed of its own,
-drawn as the match seed is, which the header keeps and every view shows.
-
-The deal follows from the seed, which [match.md](../document/match.md)
-defines. What else that seed decides, the streams and pools a match is dealt
-from, is the checker's and not a player's, and no operation here answers with
-it.
-
-### `match fork`
-
-Creates an independent continuation from an existing match.
-
-Operands: the source match document and the destination match document.
-Options: `--side blue|red`, `--round <n>`, `--deploy-time <seconds>`, and
-`--override`.
-
-The source document and its turn file remain unchanged. An existing destination
-or destination turn file is refused unless `--override` is given. Naming the
-source as the destination also requires `--override`, which explicitly forks
-in place. Distinct matches must have distinct turn file paths.
-
-Without `--round`, copies only the recorded match document. Commitments are
-inferred from its written actions, as when a turn file is rebuilt; pending
-uncommitted decisions are not copied. Fork never opens or reads the source
-turn file, settles a due round or runs the source's deployment clock.
-
-With `--round`, reopens that round at its opening state in the destination.
-It clears both sides' actions for the selected round and omits every later
-state and action segment. Earlier rounds and the selected opening state remain
-unchanged. Round zero clears both opening choices and every deployment round;
-it requires a document that includes the opening. Both sides are uncommitted
-and pending decisions are discarded.
-
-Every fork gives both sides, restarts the deployment clock, and sets `rebuilt`.
-`--deploy-time` sets a positive deployment time in the destination turn file;
-omitted, every fork uses 100 seconds independently of the source's setting.
-Subsequent `act` and `commit` operations continue the destination normally. The returned view names
-the destination and, with `--side`, the side selected; without a side it is an
-omniscient view. A shell binds the destination when a side is named.
-
-A selected round absent from the document, including a negative round or an
-uncaptured opening, is refused. A selected round whose opening state already
-ends the match is refused. These refusals change neither document nor any
-existing turn file.
-
-### `match show`
-
-Answers one side's view of the match.
-
-Operands: the match document. Options: `--side blue|red`, `--wait
-[<seconds>]`, and `--omniscient` for both sides in full, which is what a
-spectator and a test read.
-
-The answer is a current decision view, shared by `match new`, `fork`, `act`
-and `commit`. It contains `header` and `state`, not a history array or a
-separate calculated position. The public match file supplies the history.
-
-`header` is exactly the match header's written shape: build, map, match seed,
-`reinforce`, `max_round`, both player names, optional ratings,
-and compact `tech_loadout` strings. `state` carries the current
-round's shared random state, reinforcement pool differences and offers (at round
-0, each side's `reactor_core`, optional `seed`, `offers` and `constructions` from
-the round-0 state segment), plus `blue` and `red`.
-
-For the calling side, `state` applies all current-round decisions in their
-execution order, including sealed decisions waiting for the opponent. For the
-opponent it keeps the round-opening state, applying none of that side's
-current decisions. Round zero starts with the map's cores and constructions;
-choosing an opening updates only the caller's core, supply and officers.
-The team's formations arrive when the first deployment round opens.
-
-The calling side's state also carries these runtime fields, which are never
-written into the match document:
-
-| Field | Meaning |
-| --- | --- |
-| `shop.buys_remaining` | remaining formation purchases this round |
-| `shop.unlocks_remaining` | remaining unit unlocks this round |
-| `shop.contraptions_remaining` | remaining deployments shared by contraptions and constructions |
-| `reinforce_chosen` | whether the side's `reinforce_choice` contains an offer index |
-| `units[].movable` | whether this formation currently has deployment movement permission |
-
-`movable` uses the executor's movement rule, including newly arrived units,
-movement technologies and equipment, and Redeploy already used this round.
-It does not guarantee that a particular target is in bounds, clear or within
-the permitted movement range; `act --dry-run` checks the requested action.
-The opponent has none of these runtime fields. All other side fields keep
-the match state's spelling and serialization rules.
-
-The surrounding object carries `schema: mechcore.match`, `match` (the file
-path), `side` (absent for an omniscient view without a side), `phase`, `round`,
-`opened`, `rebuilt`, and `sides.blue` and `sides.red`, each holding `given` and
-`committed`. `remaining` is present during deployment, and `unresolved` names
-what stopped a fight when one could not settle. Commit status remains visible
-without revealing the opponent's decisions. Phase and commit status decide
-whether the caller may take another action, even when a unit is movable.
-
-A successful `act` and a subsequent `show` return the same `header` and `state`
-provided no round transition intervenes. A dry run returns the trial state
-without keeping its requested decisions. Reading a view does not write these
-runtime fields into the shared match document or the turn file.
-
-**A side knows which side it is, and the map.** Every answer to a side names
-it, blue or red, and the header names the map: a player is owed both, and no
-option hides them. A position is written in the side's own coordinates, its
-territory toward negative `y`, which is what a player sees, but the ground
-under them is not the same on both sides. Of the neutral crystals inside the
-battlefield of `config/maps.yaml`, about one in ten on Desert, and four of
-191 on Grass, has a twin at the point opposite through the centre; only
-Military Base's four are all point-symmetric. So one placement in a side's
-own coordinates stands among different obstacles as blue and as red, and is
-two different fights: a player could tell its side from the ground alone, and
-an agent that is not told it would reason about a board it does not have.
-
-### What a side sees of the other
-
-**The opponent remains at its round-opening state.** This holds before and
-after either side commits and while settlement remains unresolved. A side-specific view includes `actions`, the viewer's complete effective
-action sequence for the current round. Views without a side omit it. The
-opponent's current actions remain private. Once a round settles, the next opening state exposes
-its result, and the public match file holds both sides' completed actions.
-
-`--omniscient` applies both sides' current decisions and includes runtime
-fields for both sides. It is the spectator and test view, and players are not
-given it by the arena. Obtaining either view does not commit pending actions.
-
-[The visibility index](../../rules/visibility.md) distinguishes this platform
-policy from what a human sees in the game's interface.
-
-`--wait` blocks until the match is waiting for that side again: a new round has
-opened, or the match is over. It is how a side that has committed learns what
-the fight did, and a wait that reaches its own timeout answers with the phase
-it is still in, which is an answer rather than an error.
-
-### `match act`
-
-Takes one deployment action or an ordered sequence of actions for one side.
-
-Pass the match document and one action or a nonempty array of actions as YAML or
-JSON. Each element is an [action](../document/action.md).
-Options: `--side blue|red`, `--force-push`, and `--dry-run` to answer without keeping the
-requested actions.
-
-Each decision runs against the position left by its predecessors, including
-that side's existing uncommitted decisions. The whole request holds the turn
-file's lock. All requested decisions must succeed before any of them join the
-turn file; a failure keeps none of them and leaves earlier pending decisions
-intact. `act` does not commit the round.
-
-```sh
-mechcore match act m.yaml --side blue '{type: buy_unit, name: marksman}'
-```
-
-All standing formations occupy their footprints throughout deployment, including
-when the shop picks a default purchase position.
-
-`--force-push` requires an array and replaces all of the caller's uncommitted
-actions. `[]` clears them. Replacement replays from the
-round-opening state, restoring budgets, indices and technology prices through
-the existing action rules. All steps must pass before saving; failure keeps
-the old sequence. `--dry-run` also applies to replacement. Editing a sealed
-sequence or an expired deployment is refused. No edit resets the clock or
-changes the opponent's decisions.
-
-
-The answer contains the same `header` and live `state` as `show`, after the
-last decision, the full effective `actions` sequence, and a flat `events` array
-for this request in execution order. There is no
-separate `position` field.
-An event is a one-key mapping naming what happened, such as `{created: {index:
-7, name: marksman, position: {x: -40, y: -160}}}`, so that a caller learns the
-index a purchase created and where the board put it without diffing two
-positions.
-
-`--dry-run` uses the same sequential execution and returns the same resulting
-position, document, events or first failure, but keeps none of the requested
-decisions. A decision is legal exactly when the rules settle it from the
-position it is taken in, so asking is running it.
-
-A failed step stops the sequence; later steps do not run. Its error object
-adds `details.decision_index`, the zero-based index within this request, and
-`details.decision`, the input action that failed. A single action has index
-zero too. A malformed action is a `usage` failure; an action refused by the
-rules is a `refused` failure. Invalid YAML and an empty array without `--force-push` fail before any
-step and have no decision index. For example:
-
-```json
-{"op": "match.act", "decision": [
-  {"type": "unlock_unit", "name": "rhino"},
-  {"type": "buy_unit", "name": "rhino", "position": {"x": 40, "y": -280}}
-], "dry_run": true}
-```
-
-A refusal of the purchase has this shape:
-
-```json
-{"schema": "mechcore.error", "kind": "refused", "operation": "match.act",
- "reason": "...", "details": {"decision_index": 1,
- "decision": {"type": "buy_unit", "name": "rhino", "position": {"x": 40, "y": -280}}}}
-```
-
-Nothing enumerates the decisions a side may take. A decision that names a
-position has as many spellings as the board has places, so a list of them would
-be a shape of its own to define and to keep true; asking about one decision is
-exact, and it is the same code path that would take it.
-
-A decision is settled by the rules and then the position it leaves is put on
-the board: what it costs and what it holds are the transition's, and where a
-formation may stand is the layout compiler's, which is the same check the
-layout a fight runs over passes. So a purchase that the supply does not cover,
-a unit type the shop has not unlocked, a move off the board's grid and a
-formation placed on top of another are all refused here, each naming which
-rule refused it.
-
-Refuses a decision the rules do not settle, naming the reason the transition
-gives; refuses a side that has already committed the round, and a decision in a
-phase that does not hold one.
-
-### `match undo`
-
-`mechcore match undo <match.yaml> --side blue|red [--count N]` removes the
-last N effective actions (default 1). N must be positive and no greater than
-the sequence length. The retained prefix is replayed and validated before
-saving. Its answer includes the new observation and effective `actions`.
-Only the current uncommitted round can be edited, before its deployment
-deadline. Undo discards the tail. No redo history is stored. A caller can
-restore a saved sequence with `act --force-push`.
-
-### `match candidates`
-
-`mechcore match candidates <match.yaml> --side blue|red
---stage buy_unit|upgrade_technology` queries the current deployment's choices.
-It returns the ordinary side-specific view plus
-`candidates: {stage, choices}`. Each choice has `intent`, `dependencies`,
-`cost`, `legal` and `reasons`. Reasons name a `code` and a diagnostic `message`;
-`rule_refused` carries the action validator's refusal. Unexpected failures
-abort the query instead of marking a choice illegal.
-
-A purchase intent states `type: buy_unit`, `name` and the resulting `level`.
-Dependencies are ordered executable actions: unlock if needed, Mass
-Recruitment when the purchase allowance is exhausted and it is unused, then
-Elite Recruitment when the candidate requires its higher shop level. Cost
-includes dependencies and the purchase at the resulting level. Existing
-activations are not paid again. Once Elite Recruitment is active, lower-level
-purchase intents are absent. A technology intent is its executable
-`upgrade_technology` action; its current price includes prior research and
-price modifiers. Non-loadout, already-active and unavailable choices remain
-listed with `legal: false`.
-
-Purchase legality checks the default landing through the same action path as
-`act`. The intent's level is a target result, not a field accepted by
-`buy_unit`: execute its dependencies, remove `level`, and optionally provide
-position and rotation. A true legality flag does not validate an
-arbitrary supplied position. Query again after acting; costs and dependencies
-are relative to that exact decision state, not additive across cached choices.
-
-`pass_stage` is an always-legal, zero-cost scheduler choice, not a match action
-or a round commit. The stage is a caller-supplied query filter, not a persisted
-stage constraint on `act`. Choices use unit/technology ID order, with ordinary
-purchases before their Elite Recruitment alternative and pass last.
-
-The query does not execute decisions on disk, settle a fight or reset the
-clock. As with other match reads, a missing turn cache is rebuilt. It refuses
-the opening, a sealed side and an expired deployment. It publishes no
-predicted effect list, next-candidate changes or hypothetical after-state.
-
-### `match commit`
-
-Seals that side's decisions in the turn file without changing the shared match.
-
-Operands: the match document. Options: `--side blue|red`.
-
-Before sealing a deployment, commit checks the caller's final formation
-positions against the board and the opponent's opening positions. A refusal
-preserves the draft. When both sides have committed,
-the caller settles the round with both final deployments and writes both action
-lists in normal form and the next state to the match in one atomic replacement.
-A failed settlement keeps the match unchanged and retains both sealed lists
-for retry. A reader of the match file sees only completed rounds and the
-current round's opening state.
-Answers the phase the match is now in; a side that wants the next round waits
-for it with `show --wait`.
-
-A commit cannot be taken back, and a side commits a round once. A round that
-deals a reinforcement offer is written with one answer from each side, so a
-side that has neither answered it nor conceded is refused the commit.
-
-A decision the rules refuse is refused and may be replaced by another: nothing
-about a refusal ends a round or a match. What ends a match beside its own
-course is the clock, and it ends it against the side that did not commit in
-time.
-
-### The fight
-
-A fight answers the four fields [match.md](../document/match.md) says it
-decides: the damage each reactor core takes, the experience each unit gains,
-which contraptions survive, and which objects earlier releases left standing
-remain. Everything else in
-the next position is the transition's, and is predicted rather than fought.
-
-The simulator fights it, over the layout the deployment-end position projects
-onto. That layout carries the match's seed and the round, which is everything
-the fight is drawn from, so a fight is the same fight whenever it is run again
-and nothing has to be derived for it. What the fight decided is read back as
-the fight document [`convert --to fight`](#convert) writes, so the reading is
-one piece of work rather than one per backend, and the document's result is
-written onto the position each side deployed before the next round opens on
-it. Nothing else answers a fight: a caller cannot hand a match an outcome it did
-not fight, because a document that reads like a played match has to be one.
-
-A fight nothing can resolve is answered rather than refused: the match stays in
-the `fight` phase with both sides' decisions standing, and the answer's
-`unresolved` names what is missing. It is an answer because the commits that
-reached it stand — a commit cannot be taken back — and because every later
-operation takes the lock and tries the fight again, so a match stopped by a gap
-carries on by itself once the gap closes. Nothing approximates a fight it
-cannot resolve. No recording is kept: a round's fight
-is run again from the match itself, which `convert --to layout` writes the
-layout for.
-
 ## `rpc`
 
 ```sh
@@ -1328,60 +880,18 @@ reaches the game reaches it here, rather than around it.
 
 ## `shell`
 
-`shell` opens a prompt whose every line is a command with the program name
-dropped, so a line in the shell and a command are the same text.
-Operands: a match document to open, which then needs the `--side` to play it
-as. Options: `--side blue|red`, and `--json`, which needs the match. The game is not among them: a prompt is a session, and a session acquires
-by saying so, with `game launch --level 3` or `game attach`. A shell opens
-without a game and refuses the game's operations until it holds one.
+`shell` opens an interactive prompt whose every line is a command with the
+program name dropped, so a line in the shell and a command are the same text.
+It takes no operands and no options; a prompt is a session, and a session acquires
+a game by saying so with `game launch [--level 0-4]` or `game attach
+[--level 0-4]`. A shell opens without a game and refuses `game` operations
+until it holds one, while standalone file commands (`verify`, `convert`,
+`diff`, `play`, `format`, `preview`) run without acquiring a game.
 
-A shell that opens a match holds both the document and the side. `mechcore
-shell m.yaml --side blue` binds them, and so does the first line that opens a
-match: `match new m.yaml` binds the side it was handed, and `match show m.yaml
---side red` binds the side it names, as does `match fork old.yaml m.yaml --side red
-[--round <n>]`. That match's verbs are then written
-without their namespace, without the document and without the side:
-`act {type: buy_unit, name: marksman}`, `show`, `commit`. Every other line
-keeps its own spelling.
-
-Naming a side once is the session's version of naming it every time. A process
-that lives for one operation has nowhere to carry a side, so each command
-names the side it was given; a shell is one process for a whole match, so it
-is told once and nothing after that repeats what it already holds.
-
-`--json` reads one JSON request per line and writes one result per line.
-It takes the match and its `--side` once when opening the stream. Each
-request plays that bound side. The interactive prompt also supports game
-operations and file verbs.
-
-A request is one of `match`'s operations, named by `op`, with that operation's
-options as its fields:
-
-```json
-{"op": "match.show"}
-{"op": "match.show", "wait": 30}
-{"op": "match.act", "decision": {"type": "buy_unit", "name": "marksman"}, "dry_run": true}
-{"op": "match.act", "decision": [], "force_push": true}
-{"op": "match.undo", "count": 1}
-{"op": "match.candidates", "stage": "buy_unit"}
-{"op": "match.commit"}
-```
-
-`wait` is `--wait`: `true` waits as long as it takes and a number of seconds
-bounds it. `decision` is one [action](../document/action.md) mapping or an
-ordered array of those mappings (empty only with `force_push`), and `dry_run` is `--dry-run`, false
-when left out. A field the operation does not take is refused rather than
-ignored. The result is what the
-operation answers as a command, on one line; a failure is the error object a
-command writes to standard error, written on that same line instead, since a
-stream has one place to answer in, and the next request is read as if nothing
-had failed.
-
-In the prompt a decision is one word however many spaces it holds:
-`act {type: move_unit, index: 7, position: {x: 40, y: -150}}` splits at no
-space inside its braces, and a quoted word, such as a path with a space in it,
-keeps its spaces and drops its quotes. Brackets group an action array in the
-same way: `act [{type: unlock_unit, name: rhino}, {type: concede}] --dry-run`.
+In the prompt a braced payload or a quoted word stays one argument:
+`convert match.yaml --to layout` splits at whitespace, while a quoted path with
+spaces keeps its spaces and drops its quotes, and `{...}` / `[...]` arguments
+keep their internal whitespace.
 
 ## Unresolved
 

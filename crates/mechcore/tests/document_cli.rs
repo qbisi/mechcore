@@ -553,6 +553,68 @@ with [values](n, [order]) as (values (1, 'FROM WHERE'), (2, 'a''b')) select n, [
     assert_eq!(fs::read_to_string(&path).unwrap(), invalid);
 }
 
+fn simple_arena_match(directory: &std::path::Path, extra_args: &[&str], out_name: &str) -> PathBuf {
+    let bot = directory.join("simple_bot.py");
+    if !bot.exists() {
+        fs::write(
+            &bot,
+            r"import json
+while True:
+    try:
+        line = input()
+    except EOFError:
+        break
+    if not line.strip():
+        continue
+    msg = json.loads(line)
+    if msg['method'] == 'initialize':
+        print(json.dumps({'jsonrpc': '2.0', 'id': msg['id'], 'result': {'name': 'simple'}}), flush=True)
+    elif msg['method'] == 'solve':
+        p = msg['params']['problem']
+        side = msg['params']['side']
+        st = p['state']
+        if st['round'] == 0:
+            off = st[side]['offers'][0]
+            acts = [{'type': 'choose_advance_team', 'index': 0, 'name': off['team'], 'specialist': off['specialist']}]
+        else:
+            offers = st.get('reinforce_offers') or []
+            acts = [{'type': 'choose_reinforce_item', 'index': len(offers) - 1, 'name': offers[-1]['name']}] if offers else []
+        print(json.dumps({'jsonrpc': '2.0', 'id': msg['id'], 'result': {'actions': acts}}), flush=True)
+",
+        )
+        .unwrap();
+    }
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_mechcore"));
+    cmd.current_dir(directory)
+        .args([
+            "arena",
+            "new",
+            "--blue",
+            "python3 simple_bot.py",
+            "--red",
+            "python3 simple_bot.py",
+        ])
+        .args(extra_args);
+    let out = cmd.output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let path = directory.join(out_name);
+    fs::write(&path, out.stdout).unwrap();
+    path
+}
+
+fn verify_doc(path: &std::path::Path) -> (bool, serde_json::Value) {
+    let out = Command::new(env!("CARGO_BIN_EXE_mechcore"))
+        .args(["verify", path.to_str().unwrap()])
+        .output()
+        .unwrap();
+    let val = serde_json::from_slice(&out.stdout).unwrap();
+    (out.status.success(), val)
+}
+
 #[test]
 fn format_expanded_writes_mapping_loadout_and_round_trips_compact() {
     let directory = tempfile::tempdir().unwrap();
@@ -589,37 +651,37 @@ fn format_expanded_writes_mapping_loadout_and_round_trips_compact() {
             );
         };
 
-    let path = directory.path().join("match.yaml");
-    run_ok(&[
-        "match",
-        "new",
-        path.to_str().unwrap(),
-        "--seed",
-        "7",
-        "--map",
-        "1001",
-        "--reinforcements",
-        "false",
-        "--full-tech-loadout",
-        "false",
-    ]);
+    let path = simple_arena_match(
+        directory.path(),
+        &[
+            "--seed",
+            "7",
+            "--map",
+            "1001",
+            "--max-round",
+            "1",
+            "--no-reinforce",
+        ],
+        "match.yaml",
+    );
     let compact_text = fs::read_to_string(&path).unwrap();
     assert!(!compact_text.contains("tech_loadout: full"));
     assert!(!compact_text.contains("tech_loadout:\n"));
     assert_expanded_round_trip(&path, &compact_text, false);
 
-    let full_path = directory.path().join("full.yaml");
-    run_ok(&[
-        "match",
-        "new",
-        full_path.to_str().unwrap(),
-        "--seed",
-        "7",
-        "--map",
-        "1001",
-        "--full-tech-loadout",
-        "true",
-    ]);
+    let full_path = simple_arena_match(
+        directory.path(),
+        &[
+            "--seed",
+            "7",
+            "--map",
+            "1001",
+            "--max-round",
+            "1",
+            "--full-tech",
+        ],
+        "full.yaml",
+    );
     let full_text = fs::read_to_string(&full_path).unwrap();
     assert!(full_text.contains("tech_loadout: full"));
     assert_expanded_round_trip(&full_path, &full_text, true);
@@ -640,4 +702,185 @@ fn format_expanded_writes_mapping_loadout_and_round_trips_compact() {
         "{}",
         String::from_utf8_lossy(&refused.stderr)
     );
+}
+
+#[test]
+fn partial_and_opening_match_documents_verify() {
+    let directory = tempfile::tempdir().unwrap();
+    let full_path = simple_arena_match(
+        directory.path(),
+        &["--seed", "12345", "--map", "1011", "--max-round", "3"],
+        "two_rounds.yaml",
+    );
+    let (ok, report) = verify_doc(&full_path);
+    assert!(ok, "{report}");
+    assert_eq!(report["valid"], true);
+    assert_eq!(report["coverage"]["total"]["unequal"], 0);
+    assert_eq!(report["coverage"]["total"]["unimplemented"], 0);
+
+    let mut unchosen = mechcore_document::r#match::read(&fs::read(&full_path).unwrap())
+        .unwrap()
+        .unwrap();
+    unchosen.has_opening = true;
+    unchosen.result = None;
+    unchosen.turns.clear();
+    unchosen.blue.opening.choose = None;
+    unchosen.red.opening.choose = None;
+    let unchosen_path = directory.path().join("unchosen.yaml");
+    fs::write(
+        &unchosen_path,
+        mechcore_document::r#match::canonical_yaml(&unchosen).unwrap(),
+    )
+    .unwrap();
+    let (ok, r_unchosen) = verify_doc(&unchosen_path);
+    assert!(ok, "{r_unchosen}");
+    assert_eq!(r_unchosen["valid"], true);
+    assert_eq!(r_unchosen["kind"], "match");
+    assert_eq!(r_unchosen["map_id"], 1011);
+
+    let mut suffix = mechcore_document::r#match::read(&fs::read(&full_path).unwrap())
+        .unwrap()
+        .unwrap();
+    suffix.has_opening = false;
+    suffix.blue.opening.choose = None;
+    suffix.red.opening.choose = None;
+    suffix.turns.retain(|turn| turn.round >= 2);
+    let suffix_path = directory.path().join("suffix.yaml");
+    fs::write(
+        &suffix_path,
+        mechcore_document::r#match::canonical_yaml(&suffix).unwrap(),
+    )
+    .unwrap();
+    let (ok, r_suffix) = verify_doc(&suffix_path);
+    assert!(ok, "{r_suffix}");
+    assert_eq!(r_suffix["valid"], true);
+    assert_eq!(r_suffix["reinforcement_rounds"], 1, "{r_suffix}");
+}
+
+#[test]
+fn final_result_verifies_the_last_fight_without_a_next_state() {
+    let directory = tempfile::tempdir().unwrap();
+    let base_path = simple_arena_match(
+        directory.path(),
+        &["--seed", "12345", "--map", "1011", "--max-round", "1"],
+        "base.yaml",
+    );
+    let mut weak = mechcore_document::r#match::read(&fs::read(&base_path).unwrap())
+        .unwrap()
+        .unwrap();
+    weak.has_opening = false;
+    weak.result = None;
+    weak.turns.truncate(1);
+    weak.turns[0].state.blue.reactor_core = 1;
+    weak.turns[0].state.blue.units.truncate(1);
+    let seed_path = directory.path().join("weak.yaml");
+    fs::write(
+        &seed_path,
+        mechcore_document::r#match::canonical_yaml(&weak).unwrap(),
+    )
+    .unwrap();
+    let loaded_out = Command::new(env!("CARGO_BIN_EXE_mechcore"))
+        .current_dir(directory.path())
+        .args([
+            "arena",
+            "load",
+            seed_path.to_str().unwrap(),
+            "--round",
+            "1",
+            "--blue",
+            "python3 simple_bot.py",
+            "--red",
+            "python3 simple_bot.py",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        loaded_out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&loaded_out.stderr)
+    );
+    let terminal_path = directory.path().join("terminal.yaml");
+    fs::write(&terminal_path, &loaded_out.stdout).unwrap();
+    let mut term = mechcore_document::r#match::read(&loaded_out.stdout)
+        .unwrap()
+        .unwrap();
+    let result = term.result.as_ref().unwrap();
+    assert_eq!(result.round, 1);
+    assert!(result.blue.reactor_core <= 0);
+    assert_eq!(result.winner, mechcore_document::r#match::Winner::Red);
+    assert_eq!(verify_doc(&terminal_path).1["valid"], true);
+
+    term.turns.pop();
+    let yaml = mechcore_document::r#match::canonical_yaml(&term).unwrap();
+    fs::write(&terminal_path, &yaml).unwrap();
+    let (ok, report) = verify_doc(&terminal_path);
+    assert!(ok, "{report}");
+    assert_eq!(report["fights"]["rounds"][0]["result"], "equal", "{report}");
+    let fmt_out = Command::new(env!("CARGO_BIN_EXE_mechcore"))
+        .args(["format", terminal_path.to_str().unwrap(), "--write"])
+        .output()
+        .unwrap();
+    assert!(fmt_out.status.success());
+    assert_eq!(fs::read_to_string(&terminal_path).unwrap(), yaml);
+
+    term.result.as_mut().unwrap().blue.reactor_core -= 1;
+    fs::write(
+        &terminal_path,
+        mechcore_document::r#match::canonical_yaml(&term).unwrap(),
+    )
+    .unwrap();
+    let (ok, tampered) = verify_doc(&terminal_path);
+    assert!(!ok);
+    assert_eq!(tampered["valid"], false);
+    assert_eq!(
+        tampered["fights"]["rounds"][0]["differences"][0]["path"],
+        "reactor_core"
+    );
+}
+
+#[test]
+fn shell_handles_help_sessionless_commands_and_rejects_obsolete_flags() {
+    use std::io::Write;
+    let directory = tempfile::tempdir().unwrap();
+    let layout = directory.path().join("layout.yaml");
+    fs::write(
+        &layout,
+        "kind: layout\nround: 1\nblue:\n  units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]\nred:\n  units: [{name: arclight, index: 0, position: {x: 0, y: -50}}]\n",
+    )
+    .unwrap();
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_mechcore"))
+        .current_dir(directory.path())
+        .arg("shell")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        let mut stdin = child.stdin.take().unwrap();
+        writeln!(stdin, "help").unwrap();
+        writeln!(stdin, "verify layout.yaml").unwrap();
+        writeln!(stdin, "quit").unwrap();
+    }
+    let out = child.wait_with_output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert!(stdout.contains("game launch"));
+    assert!(stdout.contains("\"valid\":true"));
+
+    for bad in [
+        &["shell", "--json"][..],
+        &["shell", "m.yaml", "--side", "blue"],
+    ] {
+        let refused = Command::new(env!("CARGO_BIN_EXE_mechcore"))
+            .args(bad)
+            .output()
+            .unwrap();
+        assert_eq!(refused.status.code(), Some(2));
+    }
 }

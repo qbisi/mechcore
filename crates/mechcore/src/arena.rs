@@ -6,13 +6,13 @@ use mechcore_document::r#match::{Action, TurnActions};
 use tokio::sync::Semaphore;
 
 use crate::{
+    arena_game::{Game, MatchOptions},
     cli::{Args, Failure, Outcome, Verdict},
-    r#match::{Game, MatchOptions},
     rpc::{
         engine::StateContext,
         session::{BotProcess, SolveOutcome, WireLog},
     },
-    turn::Side,
+    side::Side,
 };
 
 pub(crate) fn run(mut args: Args) -> Outcome {

@@ -609,3 +609,149 @@ fn rpc_act_strengthen_tower_matches_when_tower_levels_omitted_or_expanded() {
         0
     );
 }
+
+fn build_restricted_legality_state(dir: &Path) -> (Value, String, Vec<String>, String) {
+    let match_yaml = sample_match_yaml(dir);
+    let mut game = mechcore_document::r#match::read(match_yaml.as_bytes())
+        .unwrap()
+        .unwrap();
+    let economy = mechcore_document::economy::Economy::embedded().unwrap();
+    let available = economy.unit_technologies();
+    let arclight_id = available
+        .keys()
+        .copied()
+        .find(|id| {
+            mechcore_document::catalog::unit_type_from_id(*id)
+                .unwrap()
+                .0
+                == "arclight"
+        })
+        .unwrap();
+    let unit = game.turns[0]
+        .state
+        .blue
+        .units
+        .iter()
+        .filter_map(|u| {
+            available.keys().copied().find(|id| {
+                mechcore_document::catalog::unit_type_from_id(*id)
+                    .unwrap()
+                    .0
+                    == u.type_name
+            })
+        })
+        .find(|id| {
+            *id != arclight_id
+                && available[id].len() > 4
+                && mechcore_document::r#match::research_limit(*id) == 4
+        })
+        .unwrap();
+    let unit_name = mechcore_document::catalog::unit_type_from_id(unit)
+        .unwrap()
+        .0;
+    game.blue.tech_loadout = available.clone();
+    let full_prob = mechcore_document::standalone::problem_json(&game, 1, None).unwrap();
+    let unit_techs = full_prob["state"]["blue"]["tech_loadout"][unit_name]
+        .as_array()
+        .unwrap();
+    let excluded_arclight_tech = full_prob["state"]["blue"]["tech_loadout"]["arclight"][1]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    // Restricted arclight loadout in round-1 state rejects an unequipped technology.
+    let mut restricted_loadout = economy.unit_technologies();
+    restricted_loadout.insert(arclight_id, vec![available[&arclight_id][0]]);
+    game.blue.tech_loadout = restricted_loadout;
+    if !game.turns[0]
+        .state
+        .blue
+        .unlocked_units
+        .contains(&arclight_id)
+    {
+        game.turns[0].state.blue.unlocked_units.push(arclight_id);
+    }
+    game.reinforce = false;
+    game.turns[0].state.blue.supply = 50_000;
+    game.turns[0].state.reinforce_offers = None;
+    game.turns[0].state.reinforce_pool = mechcore_document::r#match::PoolDelta::default();
+    let prob = mechcore_document::standalone::problem_json(&game, 1, None).unwrap();
+    (
+        prob["state"].clone(),
+        unit_name.to_owned(),
+        unit_techs
+            .iter()
+            .map(|t| t.as_str().unwrap().to_owned())
+            .collect(),
+        excluded_arclight_tech,
+    )
+}
+
+#[test]
+fn rpc_enforces_loadout_research_reinforcement_and_board_collisions() {
+    let dir = TempDir::new().unwrap();
+    let (state, unit_name, unit_techs, excluded_arclight_tech) =
+        build_restricted_legality_state(dir.path());
+    let first_tech = unit_techs[0].as_str();
+    let fifth_tech = unit_techs[4].as_str();
+
+    let mut four_and_fifth: Vec<Value> = unit_techs[..4]
+        .iter()
+        .map(|t| json!({"type": "upgrade_technology", "unit": &unit_name, "tech": t}))
+        .collect();
+    let four_only = four_and_fifth.clone();
+    four_and_fifth
+        .push(json!({"type": "upgrade_technology", "unit": &unit_name, "tech": fifth_tech}));
+
+    let pos0 = state["blue"]["units"][0]["position"].clone();
+    let unlocked0 = state["blue"]["unlocked_units"][0].clone();
+    let strengthen = json!({"type": "strengthen_tower", "tower": 0});
+    let collide = json!({"type": "buy_unit", "name": unlocked0, "position": pos0});
+    let invalid_move =
+        json!({"type": "move_unit", "index": 99999, "position": {"x": 40, "y": -200}});
+
+    let reqs = [
+        json!({"jsonrpc": "2.0", "id": 1, "method": "act", "params": {"context": {"state": &state}, "actions": {"blue": [{"type": "upgrade_technology", "unit": "arclight", "tech": excluded_arclight_tech}]}}}),
+        json!({"jsonrpc": "2.0", "id": 2, "method": "act", "params": {"context": {"state": &state}, "actions": {"blue": four_only}}}),
+        json!({"jsonrpc": "2.0", "id": 3, "method": "act", "params": {"context": {"state": &state}, "actions": {"blue": four_and_fifth}}}),
+        json!({"jsonrpc": "2.0", "id": 4, "method": "act", "params": {"context": {"state": &state}, "actions": {"blue": [{"type": "choose_reinforce_item", "index": 0, "name": "refund_50"}]}}}),
+        json!({"jsonrpc": "2.0", "id": 5, "method": "act", "params": {"context": {"state": &state}, "actions": {"blue": [collide]}}}),
+        json!({"jsonrpc": "2.0", "id": 6, "method": "act", "params": {"context": {"state": &state}, "actions": {"blue": [strengthen, invalid_move]}}}),
+    ];
+    let lines: Vec<String> = reqs.iter().map(Value::to_string).collect();
+    let payloads: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let (replies, _, st) = roundtrip(&payloads, &[]);
+    assert!(st.success());
+    let by_id = |id: i64| replies.iter().find(|r| r["id"] == id).unwrap().clone();
+
+    assert_eq!(by_id(1)["error"]["code"], -32001);
+    assert!(
+        by_id(1)["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("loadout")
+    );
+    let r2_techs = &by_id(2)["result"]["state"]["blue"]["techs"][&unit_name];
+    assert_eq!(r2_techs.as_array().unwrap().len(), 4);
+    assert!(r2_techs.as_array().unwrap().iter().any(|t| t == first_tech));
+    assert_eq!(by_id(3)["error"]["code"], -32001);
+    assert!(
+        by_id(3)["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("research limit")
+    );
+    assert_eq!(by_id(4)["error"]["code"], -32001);
+    assert!(
+        by_id(4)["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("no reinforcement")
+    );
+    assert_eq!(by_id(5)["error"]["code"], -32001);
+    assert_eq!(by_id(6)["error"]["code"], -32001);
+    assert_eq!(
+        by_id(6)["error"]["data"]["details"],
+        json!({"side": "blue", "action_index": 1})
+    );
+}

@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use mechcore_document::{Layout, Position, UnitPlacement};
 use mechcore_mcfr::{LiveUnitState, Recording, WorldSnapshot};
 
-use crate::{cli::Failure, turn::Side};
+use crate::{cli::Failure, side::Side};
 
 /// The first tick a recording holds, which is the scene the fight starts from.
 pub(crate) const FIRST_TICK: u32 = 1;

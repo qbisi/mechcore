@@ -303,31 +303,6 @@ impl Args {
         Ok(values)
     }
 
-    /// An option whose value may be left out, such as `--wait [<seconds>]`.
-    ///
-    /// Answers nothing when the option is absent, `Some(None)` when it stands
-    /// alone, and the number when one follows it. Only a number is taken as
-    /// the value, because options are read before operands and `--wait` before
-    /// a path would otherwise swallow the path.
-    // The three cases are the three a caller means: no option, the option
-    // alone, and the option with a number. An enum of three would be read back
-    // out into these same three arms.
-    #[allow(clippy::option_option)]
-    pub(crate) fn optional_number(&mut self, name: &str) -> Result<Option<Option<f64>>, Failure> {
-        let Some(at) = self.items.iter().position(|item| item == name) else {
-            return Ok(None);
-        };
-        self.items.remove(at);
-        if self.items.iter().any(|item| item == name) {
-            return Err(Failure::usage(format!("option {name} is duplicated")));
-        }
-        let Some(value) = self.items.get(at).and_then(|item| item.parse::<f64>().ok()) else {
-            return Ok(Some(None));
-        };
-        self.items.remove(at);
-        Ok(Some(Some(value)))
-    }
-
     /// An option's value, read as whatever it names.
     pub(crate) fn parsed<T: std::str::FromStr>(
         &mut self,
@@ -370,6 +345,14 @@ impl Args {
             Some(item) => Err(Failure::usage(format!("unexpected argument {item:?}"))),
             None => Ok(()),
         }
+    }
+}
+
+/// Emits a non-fatal build mismatch warning to stderr when a match/state document
+/// declares a different game build than the current binary.
+pub(crate) fn warn_build(build: &str) {
+    if let Some(warning) = mechcore_document::r#match::build_warning(build) {
+        eprintln!("warning: {warning}");
     }
 }
 

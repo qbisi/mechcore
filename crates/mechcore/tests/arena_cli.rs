@@ -614,4 +614,357 @@ fn arena_new_supports_max_round_and_base_core_overrides() {
     assert!(!output.contains("base_core:"), "{output}");
     assert!(!output.contains("round: 2\n"), "{output}");
     assert!(output.contains("kind: result\n"), "{output}");
+
+    let game = mechcore_document::r#match::read(output.as_bytes())
+        .unwrap()
+        .unwrap();
+    let stated = mechcore_document::opening::stated(output.as_bytes())
+        .unwrap()
+        .unwrap();
+    let prob0 = mechcore_document::standalone::problem_json(&game, 0, None).unwrap();
+    let offer_mod = |side: &str, team: &mechcore_document::r#match::MatchSide| {
+        let choice = usize::try_from(team.opening.choose.unwrap()).unwrap();
+        prob0["state"][side]["offers"][choice]["core_modify"]
+            .as_i64()
+            .unwrap()
+    };
+    assert_eq!(
+        i64::from(stated.turns[0].state.blue.reactor_core),
+        6000 + offer_mod("blue", &game.blue)
+    );
+    assert_eq!(
+        i64::from(stated.turns[0].state.red.reactor_core),
+        6000 + offer_mod("red", &game.red)
+    );
+    assert_eq!(game.result.as_ref().unwrap().round, 1);
+
+    let out_path = dir.path().join("override_match.yaml");
+    fs::write(&out_path, &output).unwrap();
+    let report: Value = serde_json::from_slice(&success(cli(
+        dir.path(),
+        &["verify", out_path.to_str().unwrap()],
+    )))
+    .unwrap();
+    assert_eq!(report["valid"], true, "{report}");
+}
+
+const PASS_BOT: &str = r#"import json
+while True:
+    try:
+        line = input()
+    except EOFError:
+        break
+    if not line.strip():
+        continue
+    msg = json.loads(line)
+    if msg["method"] == "initialize":
+        print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": {"name": "pass"}}), flush=True)
+    elif msg["method"] == "solve":
+        p = msg["params"]["problem"]
+        side = msg["params"]["side"]
+        st = p["state"]
+        if st["round"] == 0:
+            off = st[side]["offers"][0]
+            acts = [{"type": "choose_advance_team", "index": 0, "name": off["team"], "specialist": off["specialist"]}]
+        else:
+            offers = st.get("reinforce_offers") or []
+            acts = [{"type": "choose_reinforce_item", "index": len(offers) - 1, "name": offers[-1]["name"]}] if offers else []
+        print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": {"actions": acts}}), flush=True)
+"#;
+
+#[test]
+fn arena_default_loadout_completeness_and_disabled_reinforcements() {
+    use mechcore_document::{catalog, economy::Economy, r#match::Source};
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("pass_bot.py"), PASS_BOT).unwrap();
+    let stdout = success(cli(
+        dir.path(),
+        &[
+            "arena",
+            "new",
+            "--seed",
+            "12345",
+            "--map",
+            "1011",
+            "--max-round",
+            "2",
+            "--no-reinforce",
+            "--blue",
+            "exec python3 pass_bot.py",
+            "--red",
+            "exec python3 pass_bot.py",
+        ],
+    ));
+    let output = String::from_utf8(stdout).unwrap();
+    assert!(!output.contains("tech_loadout: full"), "{output}");
+    let game = mechcore_document::r#match::read(output.as_bytes())
+        .unwrap()
+        .unwrap();
+    assert!(!game.reinforce);
+    assert_eq!(game.blue.tech_loadout, game.red.tech_loadout);
+    let available = Economy::embedded().unwrap().unit_technologies();
+    for side in [&game.blue, &game.red] {
+        assert_eq!(side.tech_loadout.len(), available.len());
+        for (unit, technologies) in &available {
+            let name = catalog::unit_type_from_id(*unit).unwrap().0;
+            let chosen = &side.tech_loadout[unit];
+            let slots = if matches!(name, "war_factory" | "abyss" | "mountain") {
+                6
+            } else {
+                4
+            };
+            assert_eq!(chosen.len(), slots, "{name}");
+            assert!(chosen.windows(2).all(|p| p[0] < p[1]), "{name}");
+            assert!(chosen.iter().all(|t| technologies.contains(t)), "{name}");
+        }
+    }
+    assert!(
+        game.turns
+            .iter()
+            .all(|t| t.state.reinforce_offers.is_none())
+    );
+
+    // Importing a source: game checkpoint upgrades source -> simulator once arena fights a round.
+    let mut from_game = game;
+    from_game.source = Source::Game;
+    from_game.result = None;
+    from_game.turns.truncate(1);
+    from_game.turns[0].actions = mechcore_document::r#match::TurnActions::default();
+    let src_path = dir.path().join("from_game.yaml");
+    fs::write(
+        &src_path,
+        mechcore_document::r#match::canonical_yaml(&from_game).unwrap(),
+    )
+    .unwrap();
+    let re_fought = success(cli(
+        dir.path(),
+        &[
+            "arena",
+            "load",
+            "from_game.yaml",
+            "--round",
+            "1",
+            "--blue",
+            "exec python3 pass_bot.py",
+            "--red",
+            "exec python3 pass_bot.py",
+        ],
+    ));
+    let updated = mechcore_document::r#match::read(&re_fought)
+        .unwrap()
+        .unwrap();
+    assert_eq!(updated.source, Source::Simulator);
+}
+
+#[test]
+fn arena_settles_centurion_technologies_and_reinforcement_checkpoints() {
+    let dir = TempDir::new().unwrap();
+    let bot = r#"import json
+while True:
+    try:
+        line = input()
+    except EOFError:
+        break
+    if not line.strip():
+        continue
+    msg = json.loads(line)
+    if msg["method"] == "initialize":
+        print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": {"name": "centurion"}}), flush=True)
+    elif msg["method"] == "solve":
+        p = msg["params"]["problem"]
+        side = msg["params"]["side"]
+        st = p["state"]
+        r = st["round"]
+        if r == 0:
+            off = st[side]["offers"][0]
+            acts = [{"type": "choose_advance_team", "index": 0, "name": off["team"], "specialist": off["specialist"]}]
+        else:
+            offers = st.get("reinforce_offers") or []
+            acts = [{"type": "choose_reinforce_item", "index": len(offers) - 1, "name": offers[-1]["name"]}] if offers else []
+            if r == 3 and side == "red":
+                acts.extend([
+                    {"type": "unlock_unit", "name": "centurion"},
+                    {"type": "buy_unit", "name": "centurion", "position": {"x": 45, "y": -275}},
+                    {"type": "upgrade_technology", "unit": "centurion", "tech": "melee_mode"},
+                    {"type": "upgrade_technology", "unit": "centurion", "tech": "dual_wield"},
+                ])
+        print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": {"actions": acts}}), flush=True)
+"#;
+    fs::write(dir.path().join("cent_bot.py"), bot).unwrap();
+    let stdout = success(cli(
+        dir.path(),
+        &[
+            "arena",
+            "new",
+            "--seed",
+            "12345",
+            "--map",
+            "1011",
+            "--max-round",
+            "4",
+            "--full-tech",
+            "--blue",
+            "exec python3 cent_bot.py",
+            "--red",
+            "exec python3 cent_bot.py",
+        ],
+    ));
+    let match_path = dir.path().join("cent.yaml");
+    fs::write(&match_path, &stdout).unwrap();
+    let report: Value = serde_json::from_slice(&success(cli(
+        dir.path(),
+        &["verify", match_path.to_str().unwrap()],
+    )))
+    .unwrap();
+    assert_eq!(report["valid"], true, "{report}");
+
+    assert_centurion_checkpoint(&stdout);
+}
+
+fn assert_centurion_checkpoint(stdout: &[u8]) {
+    let mut stated = mechcore_document::opening::stated(stdout).unwrap().unwrap();
+    assert_eq!(stated.turns.len(), 4);
+    assert_eq!(stated.turns[2].round, 3);
+    assert_eq!(stated.turns[3].round, 4);
+    assert!(
+        !stated.turns[2]
+            .actions
+            .red
+            .contains(&mechcore_document::r#match::Action::Concede)
+    );
+    let upgraded: Vec<(i32, i32)> = stated.turns[2]
+        .actions
+        .red
+        .iter()
+        .filter_map(|action| match action {
+            mechcore_document::r#match::Action::UpgradeTechnology { unit, tech } => {
+                Some((*unit, *tech))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(upgraded.len(), 2, "{:?}", stated.turns[2].actions.red);
+    for (_, tech) in upgraded {
+        assert!(
+            stated.turns[3].state.red.techs.contains(&tech),
+            "{tech} missing from round 4 state: {:?}",
+            stated.turns[3].state.red.techs
+        );
+    }
+    let yaml_text = String::from_utf8_lossy(stdout);
+    assert!(yaml_text.contains("tech: melee_mode"));
+    assert!(yaml_text.contains("tech: dual_wield"));
+
+    let tail = stated.turns.split_off(stated.turns.len() - 2);
+    stated.turns = tail;
+    let dealt = mechcore_document::reinforcement::deal_checkpoint(
+        mechcore_document::economy::Economy::embedded().unwrap(),
+        &stated,
+    )
+    .unwrap();
+    let expected = &stated.turns.last().unwrap().state;
+    assert_eq!(dealt.offers, expected.reinforce_offers);
+    assert_eq!(dealt.checkpoint.random_state, expected.random_state);
+    assert_eq!(dealt.checkpoint.reinforce_pool, expected.reinforce_pool);
+}
+
+#[test]
+fn arena_load_handles_captured_suffixes_missing_rounds_and_terminal_states() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("pass_bot.py"), PASS_BOT).unwrap();
+    let full = success(cli(
+        dir.path(),
+        &[
+            "arena",
+            "new",
+            "--seed",
+            "7",
+            "--map",
+            "1011",
+            "--max-round",
+            "1",
+            "--blue",
+            "exec python3 pass_bot.py",
+            "--red",
+            "exec python3 pass_bot.py",
+        ],
+    ));
+    let mut doc = mechcore_document::r#match::read(&full).unwrap().unwrap();
+    doc.has_opening = false;
+    doc.blue.opening.choose = None;
+    doc.red.opening.choose = None;
+    doc.result = None;
+    let suffix_path = dir.path().join("suffix.yaml");
+    fs::write(
+        &suffix_path,
+        mechcore_document::r#match::canonical_yaml(&doc).unwrap(),
+    )
+    .unwrap();
+
+    for (args, needle) in [
+        (&["--round", "99"][..], "no round 99"),
+        (&["--round", "0"][..], "no round 0"),
+    ] {
+        let out = cli(
+            dir.path(),
+            &[
+                "arena",
+                "load",
+                suffix_path.to_str().unwrap(),
+                args[0],
+                args[1],
+                "--blue",
+                "exec python3 pass_bot.py",
+                "--red",
+                "exec python3 pass_bot.py",
+            ],
+        );
+        assert!(!out.status.success());
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(needle),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    // Playable positive-round suffix without round 0 succeeds.
+    let ok = success(cli(
+        dir.path(),
+        &[
+            "arena",
+            "load",
+            suffix_path.to_str().unwrap(),
+            "--round",
+            "1",
+            "--blue",
+            "exec python3 pass_bot.py",
+            "--red",
+            "exec python3 pass_bot.py",
+        ],
+    ));
+    assert!(String::from_utf8(ok).unwrap().contains("kind: result"));
+
+    // Zero-core starting checkpoint is rejected as an already finished match.
+    doc.turns[0].state.blue.reactor_core = 0;
+    fs::write(
+        &suffix_path,
+        mechcore_document::r#match::canonical_yaml(&doc).unwrap(),
+    )
+    .unwrap();
+    let term_err = cli(
+        dir.path(),
+        &[
+            "arena",
+            "load",
+            suffix_path.to_str().unwrap(),
+            "--round",
+            "1",
+            "--blue",
+            "exec python3 pass_bot.py",
+            "--red",
+            "exec python3 pass_bot.py",
+        ],
+    );
+    assert!(!term_err.status.success());
+    assert!(String::from_utf8_lossy(&term_err.stderr).contains("finished match"));
 }

@@ -16,7 +16,7 @@ use crate::{
         engine::{ComputeJob, ComputePool, RefStore, StateContext},
         wire::{IncomingMessage, ParsedFrame, RequestId, RpcError, ok_response, parse_line},
     },
-    turn::Side,
+    side::Side,
 };
 
 /// Instant-flushing JSONL wire logger shared by `mechcore solve` and `mechcore arena`.
