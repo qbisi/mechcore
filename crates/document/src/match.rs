@@ -1235,25 +1235,7 @@ struct OpeningStateSide<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     seed: Option<i32>,
     offers: &'a [OpeningOffer],
-    #[serde(serialize_with = "serialize_opening_constructions")]
-    constructions: OpeningConstructions<'a>,
-}
-
-struct OpeningConstructions<'a> {
-    items: &'a [StaticPlacement],
-    format: MatchFormat,
-}
-
-fn serialize_opening_constructions<S: serde::Serializer>(
-    value: &OpeningConstructions<'_>,
-    serializer: S,
-) -> Result<S::Ok, S::Error> {
-    match value.format {
-        MatchFormat::Compact => value.items.serialize(serializer),
-        MatchFormat::Expanded => {
-            crate::board::serialize_expanded_constructions(value.items, serializer)
-        }
-    }
+    constructions: &'a [StaticPlacement],
 }
 
 enum StatePool<'a> {
@@ -1488,11 +1470,7 @@ fn header_of(r#match: &Match, format: MatchFormat) -> Header<'_> {
     }
 }
 
-fn opening_side_of<'a>(
-    side: &'a MatchSide,
-    name: &str,
-    format: MatchFormat,
-) -> Result<OpeningStateSide<'a>, String> {
+fn opening_side_of<'a>(side: &'a MatchSide, name: &str) -> Result<OpeningStateSide<'a>, String> {
     let reactor_core = side
         .reactor_core
         .filter(|&core| core > 0)
@@ -1501,10 +1479,7 @@ fn opening_side_of<'a>(
         reactor_core,
         seed: side.seed,
         offers: &side.opening.offers,
-        constructions: OpeningConstructions {
-            items: &side.constructions,
-            format,
-        },
+        constructions: &side.constructions,
     })
 }
 
@@ -1521,8 +1496,8 @@ fn opening_state_of(
     Ok(OpeningStateSegment {
         round: 0,
         reinforce_pool,
-        blue: opening_side_of(&r#match.blue, "blue", format)?,
-        red: opening_side_of(&r#match.red, "red", format)?,
+        blue: opening_side_of(&r#match.blue, "blue")?,
+        red: opening_side_of(&r#match.red, "red")?,
     })
 }
 
@@ -2845,7 +2820,7 @@ mod tests {
     }
 
     #[test]
-    fn canonical_match_expanded_towers_and_entity_sizes_round_trip_and_refuse_mismatch() {
+    fn canonical_match_expanded_preserves_tower_levels_and_rejects_towers_or_size() {
         let economy = crate::economy::Economy::embedded().unwrap();
         let pred = crate::opening::predict(economy, 7, 1001).unwrap();
         let side = || super::MatchSide {
@@ -2907,29 +2882,19 @@ mod tests {
             result: None,
         };
         let expanded = super::canonical_yaml_with(&game, super::MatchFormat::Expanded).unwrap();
-        assert!(!expanded.contains("tower_strengthen_levels"));
-        assert!(expanded.contains("  towers:\n  - {name: energy_tower, index: 0, position: {x: -140, y: -170}, size: {width: 20, depth: 20}, level: 1}"));
-        assert!(expanded.contains("size: {width: 50, depth: 20}"));
-        assert!(expanded.contains("size: {width: 20, depth: 50}"));
-        assert!(expanded.contains(
-            "{name: interceptor, index: 1, position: {x: 60, y: -80}, size: {width: 30, depth: 30}}"
-        ));
-        assert!(!expanded.contains("{name: shield, index: 0, position: {x: 0, y: -80}, size:"));
+        assert!(expanded.contains("tower_strengthen_levels: [1, 2]"));
+        assert!(!expanded.contains("  towers:"));
+        assert!(!expanded.contains("size:"));
         assert_eq!(super::read(expanded.as_bytes()).unwrap().unwrap(), game);
 
         for broken in [
             expanded.replace(
-                "size: {width: 20, depth: 50}",
-                "size: {width: 50, depth: 20}",
-            ),
-            expanded.replace("name: research_center", "name: energy_tower"),
-            expanded.replace(
-                "shield, index: 0, position: {x: 0, y: -80}",
-                "shield, index: 0, position: {x: 0, y: -80}, size: {width: 20, depth: 20}",
+                "rotated: true}",
+                "rotated: true, size: {width: 20, depth: 50}}",
             ),
             expanded.replace(
-                "  towers:\n",
-                "  tower_strengthen_levels: [1, 2]\n  towers:\n",
+                "  tower_strengthen_levels: [1, 2]\n",
+                "  towers:\n  - {name: energy_tower, index: 0, position: {x: -140, y: -170}, level: 1}\n",
             ),
         ] {
             assert!(super::read(broken.as_bytes()).is_err(), "{broken}");

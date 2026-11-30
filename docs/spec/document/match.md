@@ -145,7 +145,7 @@ red: {reactor_core: -240}
 - **展开形态（`mechcore format --expanded`）**：将对局文档中三项为可读性或空间查询而简化的字段同时完整展开，且与紧凑形态可无损往返互转：
   1. 双方 `tech_loadout` 全部按单位 ID 升序、每单位内部按科技 ID 升序写为嵌套 YAML 映射 `{unit: [tech, ...]}`（全科技配置同样完整展开而非写为 `"full"`）；
   2. 当 `reinforce: true` 时，各回合（含 `round: 0` 开局与 `round >= 1` 常规回合）`state` 中的 `reinforce_pool` 展开为当前活跃普通增援池的完整有序卡牌名列表 `[card_name, ...]`（`round: 0` 为由 `seed` 初始化的初始普通增援池，详见 [state.md](state.md#2-共享随机流与普通增援池)）；
-  3. 双方棋盘几何与技能子效果：`round >= 1` 中以固定两项 `towers` 实体列表替代 `tower_strengthen_levels`，为双边存活 `units`、`constructions`（含 `round: 0`）与 `interceptor` 附带实际占位 `size: {width, depth}`（详见 [state.md](state.md#4-展开态空间实体与-size-字段)），并为滞留 `sticky_oil_bomb` 附带展开的 `sub_effects`（详见 [state.md](state.md#5-展开态战场技能与-sub_effects-字段)）。
+  3. 双方滞留战场技能与释放子效果：为滞留 `sticky_oil_bomb` 附带展开的 `sub_effects`（详见 [state.md](state.md#4-展开态战场技能与-sub_effects-字段)），塔强化维持统一的 `tower_strengthen_levels`（静态实体 `footprint` 与塔固定局部坐标由 [`catalog`](../mechcore/rpc.md#catalog请求) 提供）。
   读取器无歧义兼容紧凑与展开两种形态；[`solve.md`](../mechcore/solve.md#问题表达problem) 传递问题时统一采用完整展开形态。原生记录中不属于标准 1v1 赛制的单位（如 Death Knell `2001`、Experimental Death Knell `4001`）在导入时过滤丢弃。
 
 ### 4. 标准 1v1 赛制前提

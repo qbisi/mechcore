@@ -178,6 +178,48 @@ pub const fn contraption_type_from_id(id: i32) -> Option<&'static str> {
     }
 }
 
+/// Static unrotated deployment footprint `(width, depth)` in metres for a construction type.
+#[must_use]
+pub const fn construction_footprint(type_name: &str) -> Option<(i64, i64)> {
+    match resolve_construction_type(type_name) {
+        Some(spec) => spec.footprint,
+        None => None,
+    }
+}
+
+/// Static unrotated deployment footprint `(width, depth)` in metres for a contraption type,
+/// when that contraption occupies deployment space.
+#[must_use]
+pub const fn contraption_footprint(type_name: &str) -> Option<(i64, i64)> {
+    match resolve_contraption_type(type_name) {
+        Some(spec) => spec.footprint,
+        None => None,
+    }
+}
+
+/// Static deployment footprint `(width, depth)` in metres shared by both fixed side towers.
+#[must_use]
+pub const fn tower_footprint() -> (i64, i64) {
+    (crate::board::TOWER_FOOTPRINT, crate::board::TOWER_FOOTPRINT)
+}
+
+/// Fixed side towers `(name, index, local_position)` in canonical document order.
+#[must_use]
+pub const fn tower_local_positions() -> [(&'static str, i32, crate::layout::Position); 2] {
+    [
+        (
+            crate::board::TOWER_NAMES[0],
+            0,
+            crate::layout::Position { x: -140, y: -170 },
+        ),
+        (
+            crate::board::TOWER_NAMES[1],
+            1,
+            crate::layout::Position { x: 140, y: -170 },
+        ),
+    ]
+}
+
 /// Resolves a build-pinned native commander-skill ID to the public layout name.
 #[must_use]
 pub const fn battle_skill_type_from_id(id: i32) -> Option<&'static str> {

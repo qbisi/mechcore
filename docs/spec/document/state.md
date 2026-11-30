@@ -376,20 +376,9 @@ battle_skills:
   - 部署期释放（`field_recovery`、`redeployment`、`intensive_training`）：已即时改写状态，只保留 `target` 而省略 `order`。
   - **`target` 三态互斥**：采用 `{area: [...]}`、`{unit: <index>}`、`{construction: <index>}` 三种纯 YAML 单键映射之一（见 [action.md](action.md)）。指向单位/建筑时状态只保存已解析的对象 `index`，不保留原生回放里的鼠标点击坐标 `Positions`；`area` 点列长度须匹配 [rules/battle_skill.md](../../rules/battle_skill.md) 定义。
 
-#### 4. 展开态空间实体与 `size` 字段
+#### 4. 展开态战场技能与 `sub_effects` 字段
 
-为使 Bot 在无需二次查询单位表的前提下直接依据 `state` 计算全部棋盘占用与 AABB 碰撞，展开态（`mechcore format --expanded`、`mechcore rpc convert`/`act` `expanded: true`、以及 `mechcore solve`/`arena` 传入的 `problem`）额外展开下列空间几何字段（紧凑态省略 `size` 并保留 `tower_strengthen_levels`）：
-
-- **`size: {width, depth}`**：直接给出实体在本方局部坐标系中的实际空间跨度（`width` 沿 `x` 轴 $\Delta x$、`depth` 沿 `y` 轴 $\Delta y$，单位米），已对编队折算 `rotated ^ is_flank`（侧翼坐标轴顺时针旋转 90° 后宽高对调）：
-  - 存活 **`units[]`**：写出当前坐标下的实际占用 `{width, depth}`；`recovered: true` 墓碑无位置，不写 `size`；
-  - **`constructions[]`**（含 `round: 0` 与 `round >= 1`）：写出建筑占用尺寸（`defensive_wall` 为 `60×10`，炮台为 `20×20`）；
-  - **`contraptions[]`**：仅具部署碰撞体的 **`interceptor`** 写出 `{width: 30, depth: 30}`；`shield` 与 `missile` 不阻挡部署占位，省略 `size`；
-  - **`towers[]`**（仅 `round >= 1`）：固定写出两座基础设施及其 `{width: 20, depth: 20}` 占用与 `level`。
-- 读入侧严格校验上述实体几何：若输入携带了 `size` 但与当前目录/旋转/区域推导结果不一致、给 `recovered` 墓碑或 `shield`/`missile` 附带 `size`、修改 `towers` 的固定名称/索引/位置/尺寸、或在同一阵营中同时写出 `towers` 与 `tower_strengthen_levels`，一律拒绝。
-
-#### 5. 展开态战场技能与 `sub_effects` 字段
-
-为使下游求解器与评估模型在无需重新模拟团队随机流或重算定点数插值与网格裁切的前提下直接消费全部打击与地形空间落点，展开态（`mechcore format --expanded`、`mechcore rpc convert`/`act` `expanded: true`、以及 `mechcore solve`/`arena` 传入的 `problem`）在 `battle_skills` 对应条目上额外展开只读衍生字段 `sub_effects`（紧凑态严格省略；展开结果仅依赖 `round`、阵营与释放顺序，不依赖 `seed`）：
+为使下游求解器与评估模型在无需重新模拟团队随机流或重算定点数插值与网格裁切的前提下直接消费全部打击与地形空间落点，展开态（`mechcore format --expanded`、`mechcore rpc convert`/`act` `expanded: true`、以及 `mechcore solve`/`arena` 传入的 `problem`）在 `battle_skills` 对应条目上额外展开只读衍生字段 `sub_effects`（紧凑态严格省略；展开结果仅依赖 `round`、阵营与释放顺序，不依赖 `seed`；静态实体占位与塔坐标统一由 [`catalog`](../mechcore/rpc.md#catalog请求) 提供）：
 
 - **覆盖范围与数量**：
   1. **本回合释放的 14 类打击/Buff/地形技能（`battle_skills[].release`）**：
