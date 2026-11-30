@@ -10,20 +10,31 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     wasp: [aerial_specialization]
     mustang: [aerial_specialization]
     farseer: [aerial_specialization]
   units:
-  - {name: wasp, index: 0, position: {x: -65, y: -100}, exp: 0/666/900, source: joined}
-  - {name: mustang, index: 1, position: {x: 5, y: -100}, exp: 0/316/1200, source: joined}
-  - {name: farseer, index: 2, position: {x: 65, y: -105}, exp: 0/816/1800, source: joined}
+  - {name: wasp, index: 0, position: {x: -65, y: -100}, source: joined}
+  - {name: mustang, index: 1, position: {x: 5, y: -100}, source: joined}
+  - {name: farseer, index: 2, position: {x: 65, y: -105}, source: joined}
 red:
-  core_damage: 522
   units:
-  - {name: overlord, index: 0, position: {x: -35, y: -75}, exp: 0/136/1750, source: joined}
-  - {name: phoenix, index: 1, position: {x: 20, y: -90}, exp: 0/102/1300, source: joined}
-  - {name: rhino, index: 2, position: {x: 35, y: -165}, exp: 0/34/1150, source: joined}
+  - {name: overlord, index: 0, position: {x: -35, y: -75}, source: joined}
+  - {name: phoenix, index: 1, position: {x: 20, y: -90}, source: joined}
+  - {name: rhino, index: 2, position: {x: 35, y: -165}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 666}
+    - {index: 1, exp: 316}
+    - {index: 2, exp: 816}
+  red:
+    core_damage: 522
+    units:
+    - {index: 0, exp: 136}
+    - {index: 1, exp: 102}
+    - {index: 2, exp: 34}
 ticks: 273
 hash: 27:7bf7f71e779458347cf73034224b29f49cbfa2e733410f733fb831270523da0d

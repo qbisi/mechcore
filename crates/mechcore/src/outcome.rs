@@ -19,9 +19,9 @@ use std::{
 };
 
 use mechcore_document::{
-    BattleSkillEntry, Fight, FightBattleSkill, FightContraption, FightExperience, FightHash,
-    FightKind, FightRelease, FightSide, FightStanding, FightUnit, Layout, Position, Source,
-    Standing, UnitPlacement, reactor_damage,
+    BattleSkillEntry, Fight, FightHash, FightKind, FightOutcome, InterceptorOutcome, Layout,
+    MissileOutcome, OilOutcome, OutcomeSide, Position, ShieldOutcome, ShieldSource, Source,
+    Standing, UnitOutcome, reactor_damage,
 };
 use mechcore_mcfr::{
     EventPayload, McfrReader, ObjectKind, Producer, Recording, ShieldRoundPolicy, ShieldSourceKind,
@@ -59,16 +59,18 @@ pub(crate) struct Reading {
     pub(crate) unresolved: Vec<String>,
 }
 
+type BattleSkillOutcomeReading = (bool, BTreeMap<u32, Vec<u32>>);
+
 /// One side's share of the reading, each result beside the layout entry it
 /// belongs to; `None` is a result `unresolved` names.
 struct SideReading {
     core_damage: Option<i64>,
-    /// By the side's `units`, in the layout's order.
-    exp: Vec<Option<FightExperience>>,
-    /// By the side's `contraptions`: whether each still stands.
+    /// Post-fight final experience for each `units` placement in layout order.
+    exp: Vec<Option<i32>>,
+    /// Retention per `contraptions` entry in layout order.
     contraptions: Vec<Option<bool>>,
-    /// By the side's `battle_skills`: the entry with its result.
-    battle_skills: Vec<Option<FightBattleSkill>>,
+    /// `(retained, grid_rows)` per `battle_skills` entry in layout order.
+    battle_skills: Vec<Option<BattleSkillOutcomeReading>>,
 }
 
 /// Opens a recording on disk.
@@ -235,8 +237,12 @@ impl Reading {
             // A recording answers queries; which ones a fixture asks is the
             // fixture's.
             asserts: Vec::new(),
-            blue: fight_side(blue, blue_reading)?,
-            red: fight_side(red, red_reading)?,
+            outcome: FightOutcome {
+                blue: outcome_side(&blue, blue_reading)?,
+                red: outcome_side(&red, red_reading)?,
+            },
+            blue,
+            red,
         };
         mechcore_document::fight::validate(&fight).map_err(|error| {
             Failure::failed(format!("the fight read is not a valid fight: {error}"))
@@ -245,58 +251,97 @@ impl Reading {
     }
 }
 
-/// One side of the fight document, from the layout's side and what was read.
-fn fight_side(side: mechcore_document::Side, read: SideReading) -> Result<FightSide, Failure> {
+/// Builds one side's `OutcomeSide` from the layout side and recorded readings.
+fn outcome_side(side: &mechcore_document::Side, read: SideReading) -> Result<OutcomeSide, Failure> {
     let answered = || Failure::failed("a result was left unanswered with nothing unresolved");
     let core_damage = read.core_damage.ok_or_else(answered)?;
-    Ok(FightSide {
-        core_damage: i32::try_from(core_damage)
-            .map_err(|_| Failure::failed(format!("core damage {core_damage} is out of range")))?,
-        officers: side.officers,
-        techs: side.techs,
-        blueprints: side.blueprints,
-        energy_tower_skills: side.energy_tower_skills,
-        tower_strengthen_levels: side.tower_strengthen_levels,
-        recovered: side.recovered,
-        units: side
-            .units
-            .into_iter()
-            .zip(read.exp)
-            .map(|(unit, exp)| {
-                Ok(FightUnit {
-                    record_position: unit.record_position,
-                    record_rotated: unit.record_rotated,
-                    type_name: unit.type_name,
-                    index: unit.index,
-                    position: unit.position,
-                    level: unit.level,
-                    exp: Some(exp.ok_or_else(answered)?),
-                    rotated: unit.rotated,
-                    equipments: unit.equipments,
-                    travelling: unit.travelling,
-                    source: unit.source,
-                })
-            })
-            .collect::<Result<_, Failure>>()?,
-        constructions: side.constructions,
-        contraptions: side
-            .contraptions
-            .into_iter()
-            .zip(read.contraptions)
-            .map(|(contraption, retained)| {
-                Ok(FightContraption {
-                    type_name: contraption.type_name,
+    let core_damage = i32::try_from(core_damage)
+        .map_err(|_| Failure::failed(format!("core damage {core_damage} is out of range")))?;
+
+    let mut units = Vec::new();
+    for (unit, exp) in side.units.iter().zip(read.exp) {
+        let after = exp.ok_or_else(answered)?;
+        let before = unit.exp.map_or(0, |e| e.current);
+        if after != before {
+            units.push(UnitOutcome {
+                index: unit.index,
+                exp: after,
+            });
+        }
+    }
+
+    let mut shields = Vec::new();
+    let mut interceptors = Vec::new();
+    let mut missiles = Vec::new();
+    for (contraption, retained) in side.contraptions.iter().zip(read.contraptions) {
+        let retained = retained.ok_or_else(answered)?;
+        if !retained {
+            match contraption.type_name.as_str() {
+                "shield" => shields.push(ShieldOutcome {
+                    source: ShieldSource::Contraption,
+                    index: Some(contraption.index),
+                    ordinal: None,
+                    retained: false,
+                }),
+                "interceptor" => interceptors.push(InterceptorOutcome {
                     index: contraption.index,
-                    position: contraption.position,
-                    retained: retained.ok_or_else(answered)?,
-                })
-            })
-            .collect::<Result<_, Failure>>()?,
-        battle_skills: read
-            .battle_skills
-            .into_iter()
-            .map(|entry| entry.ok_or_else(answered))
-            .collect::<Result<_, Failure>>()?,
+                    retained: false,
+                }),
+                "missile" => missiles.push(MissileOutcome {
+                    index: contraption.index,
+                    retained: false,
+                }),
+                other => {
+                    return Err(Failure::failed(format!(
+                        "unsupported contraption type {other:?} in outcome"
+                    )));
+                }
+            }
+        }
+    }
+
+    let mut oils = Vec::new();
+    for ((ordinal, entry), outcome) in side
+        .battle_skills
+        .iter()
+        .enumerate()
+        .zip(read.battle_skills)
+    {
+        let (retained, grid_rows) = outcome.ok_or_else(answered)?;
+        let is_shield = matches!(entry, BattleSkillEntry::Standing(Standing::Shield { .. }))
+            || matches!(
+                entry,
+                BattleSkillEntry::Release(release) if release.type_name == "shield_airdrop"
+            );
+        if is_shield {
+            if !retained {
+                shields.push(ShieldOutcome {
+                    source: ShieldSource::BattleSkill,
+                    index: None,
+                    ordinal: Some(ordinal),
+                    retained: false,
+                });
+            }
+            continue;
+        }
+        if let BattleSkillEntry::Release(release) = entry
+            && release.type_name == "sticky_oil_bomb"
+        {
+            oils.push(OilOutcome {
+                ordinal,
+                grid_rows,
+                retained,
+            });
+        }
+    }
+
+    Ok(OutcomeSide {
+        core_damage,
+        units,
+        shields,
+        interceptors,
+        missiles,
+        oils,
     })
 }
 
@@ -383,7 +428,7 @@ fn experience(
     side: Side,
     scene: &Scene,
     unresolved: &mut Vec<String>,
-) -> Vec<Option<FightExperience>> {
+) -> Vec<Option<i32>> {
     let recorded = |snapshot: &WorldSnapshot, formation: u64| {
         snapshot
             .formations
@@ -417,12 +462,12 @@ fn experience(
 }
 
 fn unit_experience(
-    placement: &UnitPlacement,
+    placement: &mechcore_document::UnitPlacement,
     side: Side,
     scene: &Scene,
     recorded: &dyn Fn(&WorldSnapshot, u64) -> Option<mechcore_mcfr::FormationState>,
     [gained, final_value, whole]: [&dyn Fn(i64) -> Option<i64>; 3],
-) -> Result<FightExperience, String> {
+) -> Result<i32, String> {
     let formation = scene
         .formations
         .iter()
@@ -475,11 +520,7 @@ fn unit_experience(
             "formation {formation} ends holding {after}, less than the {before} it opened with"
         ));
     }
-    Ok(FightExperience {
-        before,
-        after,
-        maximum: bar,
-    })
+    Ok(after)
 }
 
 /// Each deployment's retention, from the native final contraption records.
@@ -552,7 +593,7 @@ fn battle_skills(
     side: Side,
     scene: &Scene,
     unresolved: &mut Vec<String>,
-) -> Vec<Option<FightBattleSkill>> {
+) -> Vec<Option<BattleSkillOutcomeReading>> {
     let entries = &scene::side_of(layout, side).battle_skills;
     // A shield a standing entry answers for is not also a release's.
     let mut standing_ids = Vec::new();
@@ -601,37 +642,20 @@ fn battle_skills(
                         raw(*position, side),
                         &[],
                     )
-                    .map(|retained| {
-                        FightBattleSkill::Standing(FightStanding {
-                            standing: standing.clone(),
-                            retained,
-                        })
-                    }),
-                    Standing::Oil(_) => Ok(FightBattleSkill::Standing(FightStanding {
-                        standing: standing.clone(),
-                        retained: true,
-                    })),
+                    .map(|retained| (retained, BTreeMap::new())),
+                    Standing::Oil(_) => Ok((true, BTreeMap::new())),
                 },
-                BattleSkillEntry::Release(release) => {
-                    let result = match release.type_name.as_str() {
-                        "shield_airdrop" if dropped_at[&place(&release.positions)] > 1 => Err(
-                            "another Shield Airdrop is released at the same place, and one shield \
-                             there cannot answer for both"
-                                .to_owned(),
-                        ),
-                        "shield_airdrop" => airdrop(scene, side, &release.positions, &standing_ids)
-                            .map(|retained| (retained, BTreeMap::new())),
-                        "sticky_oil_bomb" => oil(scene, side, &release.positions),
-                        _ => Ok((true, BTreeMap::new())),
-                    };
-                    result.map(|(retained, grid_rows)| {
-                        FightBattleSkill::Release(FightRelease {
-                            release: release.clone(),
-                            retained,
-                            grid_rows,
-                        })
-                    })
-                }
+                BattleSkillEntry::Release(release) => match release.type_name.as_str() {
+                    "shield_airdrop" if dropped_at[&place(&release.positions)] > 1 => Err(
+                        "another Shield Airdrop is released at the same place, and one shield \
+                         there cannot answer for both"
+                            .to_owned(),
+                    ),
+                    "shield_airdrop" => airdrop(scene, side, &release.positions, &standing_ids)
+                        .map(|retained| (retained, BTreeMap::new())),
+                    "sticky_oil_bomb" => oil(scene, side, &release.positions),
+                    _ => Ok((true, BTreeMap::new())),
+                },
             };
             answer
                 .map_err(|reason| {

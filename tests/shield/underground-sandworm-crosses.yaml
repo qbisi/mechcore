@@ -9,13 +9,17 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   units:
-  - {name: sandworm, index: 0, position: {x: 0, y: -120}, exp: 0/800/2000}
+  - {name: sandworm, index: 0, position: {x: 0, y: -120}}
 red:
-  core_damage: 350
   units:
   - {name: vulcan, index: 0, position: {x: 0, y: -120}, equipments: [barrier]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 800}
+  red: {core_damage: 350}
 asserts:
 - sql: |
     SELECT u.tick, u.motion_state, u.visibility, s.active, s.energy__current,

@@ -13,14 +13,18 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 200
   techs:
     scorpion: [siege_mode]
   units:
   - {name: scorpion, index: 0, position: {x: -5, y: -105}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: rhino, index: 0, position: {x: 5, y: -95}, exp: 0/600/1150, source: joined}
+  - {name: rhino, index: 0, position: {x: 5, y: -95}, source: joined}
+outcome:
+  blue: {core_damage: 200}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 600}
 ticks: 302
 hash: 27:fb56bb43755d6291e35ff769579e77dcd2f0f69d4f924602dddee765ee351032

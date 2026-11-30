@@ -11,16 +11,25 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 350
   techs:
     sledgehammer: [damage_sharing]
   units:
-  - {name: sledgehammer, index: 0, position: {x: -45, y: -100}, exp: 0/25/1300, source: joined}
-  - {name: sledgehammer, index: 1, position: {x: 5, y: -100}, exp: 0/75/1300, source: joined}
+  - {name: sledgehammer, index: 0, position: {x: -45, y: -100}, source: joined}
+  - {name: sledgehammer, index: 1, position: {x: 5, y: -100}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: steel_ball, index: 0, position: {x: -45, y: -60}, exp: 0/200/1000, source: joined}
-  - {name: steel_ball, index: 1, position: {x: 55, y: -60}, exp: 0/600/1000, source: joined}
+  - {name: steel_ball, index: 0, position: {x: -45, y: -60}, source: joined}
+  - {name: steel_ball, index: 1, position: {x: 55, y: -60}, source: joined}
+outcome:
+  blue:
+    core_damage: 350
+    units:
+    - {index: 0, exp: 25}
+    - {index: 1, exp: 75}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 200}
+    - {index: 1, exp: 600}
 ticks: 219
 hash: 27:7af5984e35e7e4299dfe0e95c7c14d2bc3124427ac2aad2898de4b64f929db50

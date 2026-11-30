@@ -11,12 +11,16 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 400
   units:
   - {name: rhino, index: 0, position: {x: 5, y: -45}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: overlord, index: 0, position: {x: 5, y: -45}, exp: 0/400/1750, source: joined}
+  - {name: overlord, index: 0, position: {x: 5, y: -45}, source: joined}
+outcome:
+  blue: {core_damage: 400}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 400}
 ticks: 117
 hash: 27:501c04c90860983dd5b3514f05254481b566fe0c06e1972be582bc3bc258f388

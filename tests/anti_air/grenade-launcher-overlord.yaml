@@ -11,15 +11,20 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 500
   techs:
     fang: [grenade_launcher]
   units:
   - {name: fang, index: 0, position: {x: 5, y: -100}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: overlord, index: 0, position: {x: -35, y: -75}, exp: 0/84/1750, source: joined}
-  - {name: arclight, index: 1, position: {x: 30, y: -80}, exp: 0/132/750, source: joined}
+  - {name: overlord, index: 0, position: {x: -35, y: -75}, source: joined}
+  - {name: arclight, index: 1, position: {x: 30, y: -80}, source: joined}
+outcome:
+  blue: {core_damage: 500}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 84}
+    - {index: 1, exp: 132}
 ticks: 178
 hash: 27:41ac3949fd79080957f0c49241132dadddf9595f08e392e5d332663cc2fb0153

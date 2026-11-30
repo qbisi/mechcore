@@ -9,12 +9,19 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 12
   units:
-  - {name: fang, index: 0, position: {x: 145, y: -300}, exp: 0/392/600, source: joined}
+  - {name: fang, index: 0, position: {x: 145, y: -300}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: fang, index: 0, position: {x: 145, y: -20}, exp: 0/598/600, source: joined}
+  - {name: fang, index: 0, position: {x: 145, y: -20}, source: joined}
+outcome:
+  blue:
+    core_damage: 12
+    units:
+    - {index: 0, exp: 392}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 598}
 ticks: 2088
 hash: 27:136219b149272477c9ae73a6d486295545d58942b28bb14ca7385a5aade4b5d5

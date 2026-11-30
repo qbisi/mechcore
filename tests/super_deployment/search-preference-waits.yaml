@@ -10,34 +10,42 @@ map_id: 1021
 seed: 726820472
 round: 3
 blue:
-  core_damage: 153
   officers: [advanced_missile_device, aerial_specialist]
   techs:
     fang: [armor_piercing_bullets]
   blueprints: [defense_enhancement]
   energy_tower_skills: [enhanced_range]
   units:
-  - {name: fang, index: 0, position: {x: -335, y: 160}, level: 9, exp: 2018/2242/4036, rotated: true, equipments: [dominion_core]}
-  - {name: raiden, index: 1, position: {x: 100, y: -30}, level: 6, exp: 0/2032/13917, source: joined}
+  - {name: fang, index: 0, position: {x: -335, y: 160}, level: 9, exp: 2018/4036, rotated: true, equipments: [dominion_core]}
+  - {name: raiden, index: 1, position: {x: 100, y: -30}, level: 6, source: joined}
   contraptions:
   - {name: missile, index: 0, position: {x: -295, y: -250}}
   battle_skills:
   - {name: mobilize_battleship, positions: [{x: -10, y: -60}]}
 red:
-  core_damage: 0
   officers: [advanced_targeting_system, fire_badger_specialist, improved_wasp]
   techs:
     wasp: [energy_shield, high_explosive_ammo, ground_specialization, jump_drive, electromagnetic_shot, aerial_specialization, range_enhancement, armor_piercing_bullets, elite_marksman, ignite]
   blueprints: [attack_enhancement_ii]
   units:
   - {name: fire_badger, index: 0, position: {x: -255, y: -20}, source: delivered}
-  - {name: wasp, index: 1, position: {x: -350, y: 85}, level: 3, exp: 0/3206/3206, equipments: [deployment_module], travelling: true, source: joined}
+  - {name: wasp, index: 1, position: {x: -350, y: 85}, level: 3, equipments: [deployment_module], travelling: true, source: joined}
   - {name: vortex, index: 2, position: {x: 70, y: -80}, level: 9, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
   battle_skills:
   - {name: vulcans_descent, positions: [{x: -165, y: -230}]}
+outcome:
+  blue:
+    core_damage: 153
+    units:
+    - {index: 0, exp: 2242}
+    - {index: 1, exp: 2032}
+  red:
+    core_damage: 0
+    units:
+    - {index: 1, exp: 3206}
 asserts:
 - sql: |-
     SELECT tick,unit_id,body_rotation,mech_lock_target__kind,mech_lock_target__id FROM units WHERE unit_id IN(23,24) AND tick IN(1,160,161,162,167) ORDER BY tick,unit_id

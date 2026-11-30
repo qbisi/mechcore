@@ -11,17 +11,22 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   units:
-  - {name: marksman, index: 0, position: {x: 0, y: -150}, exp: 0/100/650, source: joined}
-  - {name: wasp, index: 1, position: {x: 65, y: -60}, exp: 0/300/900, source: joined}
+  - {name: marksman, index: 0, position: {x: 0, y: -150}, source: joined}
+  - {name: wasp, index: 1, position: {x: 65, y: -60}, source: joined}
   battle_skills:
   - {name: electromagnetic_impact, positions: [{x: -5, y: 55}]}
 red:
-  core_damage: 304
   techs:
     rhino: [armor_enhancement]
   units:
   - {name: rhino, index: 0, position: {x: 5, y: -55}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 100}
+    - {index: 1, exp: 300}
+  red: {core_damage: 304}
 ticks: 207
 hash: 27:a5382e87b5949acc6d8cf1058a402cb6d7a183bbe9eca5586e24953b7e9a5052

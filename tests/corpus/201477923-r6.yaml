@@ -16,7 +16,6 @@ map_id: 1001
 seed: 1650117557
 round: 6
 blue:
-  core_damage: 0
   officers: [typhoon_specialist]
   techs:
     fang: [portable_shield, range_enhancement, mechanical_rage]
@@ -24,29 +23,28 @@ blue:
   energy_tower_skills: [enhanced_range, high_mobility]
   tower_strengthen_levels: [1, 0]
   units:
-  - {name: fang, index: 0, position: {x: 245, y: -80}, level: 2, exp: 926/1352/1352}
-  - {name: fang, index: 1, position: {x: 65, y: -80}, level: 2, exp: 612/1352/1352}
-  - {name: fang, index: 2, position: {x: 155, y: -80}, level: 3, exp: 0/1587/2137}
-  - {name: sabertooth, index: 3, position: {x: 115, y: -85}, level: 2, exp: 0/1589/2929}
-  - {name: sabertooth, index: 4, position: {x: 285, y: -25}, level: 3, exp: 2119/2686/4630, equipments: [haste_module]}
-  - {name: fang, index: 5, position: {x: -140, y: -205}, exp: 343/600/600, rotated: true}
-  - {name: fang, index: 6, position: {x: 140, y: -205}, level: 2, exp: 777/1352/1352, rotated: true}
-  - {name: phantom_ray, index: 8, position: {x: 215, y: -170}, level: 2, exp: 1092/2253/2253}
-  - {name: fang, index: 9, position: {x: -350, y: 285}, level: 2, exp: 0/192/1352}
-  - {name: fang, index: 10, position: {x: 350, y: 285}, level: 2, exp: 217/337/1352}
-  - {name: fang, index: 11, position: {x: -140, y: -135}, exp: 18/54/600, rotated: true}
-  - {name: fang, index: 13, position: {x: -25, y: -80}, exp: 309/600/600}
+  - {name: fang, index: 0, position: {x: 245, y: -80}, level: 2, exp: 926/1352}
+  - {name: fang, index: 1, position: {x: 65, y: -80}, level: 2, exp: 612/1352}
+  - {name: fang, index: 2, position: {x: 155, y: -80}, level: 3}
+  - {name: sabertooth, index: 3, position: {x: 115, y: -85}, level: 2}
+  - {name: sabertooth, index: 4, position: {x: 285, y: -25}, level: 3, exp: 2119/4630, equipments: [haste_module]}
+  - {name: fang, index: 5, position: {x: -140, y: -205}, exp: 343/600, rotated: true}
+  - {name: fang, index: 6, position: {x: 140, y: -205}, level: 2, exp: 777/1352, rotated: true}
+  - {name: phantom_ray, index: 8, position: {x: 215, y: -170}, level: 2, exp: 1092/2253}
+  - {name: fang, index: 9, position: {x: -350, y: 285}, level: 2}
+  - {name: fang, index: 10, position: {x: 350, y: 285}, level: 2, exp: 217/1352}
+  - {name: fang, index: 11, position: {x: -140, y: -135}, exp: 18/600, rotated: true}
+  - {name: fang, index: 13, position: {x: -25, y: -80}, exp: 309/600}
   - {name: fang, index: 14, position: {x: -350, y: 35}}
-  - {name: raiden, index: 15, position: {x: -170, y: -240}, exp: 333/1168/2400}
-  - {name: fang, index: 16, position: {x: -180, y: -285}, exp: 50/521/600, rotated: true}
-  - {name: fang, index: 17, position: {x: 350, y: 35}, exp: 589/600/600}
-  - {name: fang, index: 18, position: {x: 140, y: -135}, exp: 0/600/600, rotated: true, source: joined}
-  - {name: fang, index: 19, position: {x: -105, y: -170}, exp: 0/199/600, source: joined}
+  - {name: raiden, index: 15, position: {x: -170, y: -240}, exp: 333/2400}
+  - {name: fang, index: 16, position: {x: -180, y: -285}, exp: 50/600, rotated: true}
+  - {name: fang, index: 17, position: {x: 350, y: 35}, exp: 589/600}
+  - {name: fang, index: 18, position: {x: 140, y: -135}, rotated: true, source: joined}
+  - {name: fang, index: 19, position: {x: -105, y: -170}, source: joined}
   battle_skills:
   - {name: electromagnetic_impact, positions: [{x: -89, y: 72}]}
   - {name: mobile_beacon, positions: [{x: 215, y: -192}, {x: 60, y: -236}, {x: 29, y: -232}]}
 red:
-  core_damage: 1411
   officers: [missile_specialist]
   techs:
     wraith: [field_maintenance]
@@ -54,35 +52,81 @@ red:
   blueprints: [attack_enhancement, defense_enhancement]
   tower_strengthen_levels: [2, 0]
   units:
-  - {name: vortex, index: 0, position: {x: 140, y: -70}, level: 2, exp: 789/819/1690}
-  - {name: vortex, index: 1, position: {x: 230, y: -70}, level: 2, exp: 346/519/1690}
-  - {name: vortex, index: 2, position: {x: 50, y: -70}, level: 2, exp: 0/108/1690}
-  - {name: tarantula, index: 3, position: {x: 185, y: -65}, level: 2, exp: 616/900/3380, equipments: [haste_module]}
-  - {name: crawler, index: 5, position: {x: 230, y: -105}, level: 2, exp: 0/103/1014, rotated: true}
-  - {name: crawler, index: 6, position: {x: 50, y: -105}, exp: 253/274/450, rotated: true}
-  - {name: vortex, index: 8, position: {x: 310, y: 20}, level: 2, exp: 267/597/1690}
-  - {name: vortex, index: 9, position: {x: 290, y: -20}, level: 2, exp: 477/638/1690}
-  - {name: crawler, index: 10, position: {x: 145, y: -190}, level: 2, exp: 0/114/1014}
-  - {name: crawler, index: 11, position: {x: 290, y: -285}, exp: 277/349/450, rotated: true}
-  - {name: vortex, index: 12, position: {x: 330, y: 300}, exp: 541/655/750}
-  - {name: fang, index: 13, position: {x: -160, y: -175}, exp: 124/124/600, rotated: true}
-  - {name: sledgehammer, index: 14, position: {x: -140, y: -125}, exp: 216/216/1300, rotated: true}
-  - {name: crawler, index: 15, position: {x: 310, y: 75}, exp: 183/254/450}
-  - {name: vortex, index: 16, position: {x: -210, y: -230}, exp: 504/558/750}
-  - {name: wraith, index: 17, position: {x: 265, y: -225}, level: 2, exp: 630/1197/5070}
-  - {name: crawler, index: 18, position: {x: -290, y: -285}, exp: 63/261/450, rotated: true}
-  - {name: vortex, index: 19, position: {x: 100, y: -70}, exp: 432/504/750}
-  - {name: vortex, index: 20, position: {x: 10, y: -100}, exp: 297/423/750}
-  - {name: crawler, index: 21, position: {x: 310, y: 255}, exp: 0/6/450, travelling: true, source: joined}
-  - {name: wraith, index: 22, position: {x: -275, y: -245}, exp: 0/564/2250, source: joined}
-  - {name: marksman, index: 23, position: {x: 190, y: -90}, exp: 0/650/650, source: joined}
+  - {name: vortex, index: 0, position: {x: 140, y: -70}, level: 2, exp: 789/1690}
+  - {name: vortex, index: 1, position: {x: 230, y: -70}, level: 2, exp: 346/1690}
+  - {name: vortex, index: 2, position: {x: 50, y: -70}, level: 2}
+  - {name: tarantula, index: 3, position: {x: 185, y: -65}, level: 2, exp: 616/3380, equipments: [haste_module]}
+  - {name: crawler, index: 5, position: {x: 230, y: -105}, level: 2, rotated: true}
+  - {name: crawler, index: 6, position: {x: 50, y: -105}, exp: 253/450, rotated: true}
+  - {name: vortex, index: 8, position: {x: 310, y: 20}, level: 2, exp: 267/1690}
+  - {name: vortex, index: 9, position: {x: 290, y: -20}, level: 2, exp: 477/1690}
+  - {name: crawler, index: 10, position: {x: 145, y: -190}, level: 2}
+  - {name: crawler, index: 11, position: {x: 290, y: -285}, exp: 277/450, rotated: true}
+  - {name: vortex, index: 12, position: {x: 330, y: 300}, exp: 541/750}
+  - {name: fang, index: 13, position: {x: -160, y: -175}, exp: 124/600, rotated: true}
+  - {name: sledgehammer, index: 14, position: {x: -140, y: -125}, exp: 216/1300, rotated: true}
+  - {name: crawler, index: 15, position: {x: 310, y: 75}, exp: 183/450}
+  - {name: vortex, index: 16, position: {x: -210, y: -230}, exp: 504/750}
+  - {name: wraith, index: 17, position: {x: 265, y: -225}, level: 2, exp: 630/5070}
+  - {name: crawler, index: 18, position: {x: -290, y: -285}, exp: 63/450, rotated: true}
+  - {name: vortex, index: 19, position: {x: 100, y: -70}, exp: 432/750}
+  - {name: vortex, index: 20, position: {x: 10, y: -100}, exp: 297/750}
+  - {name: crawler, index: 21, position: {x: 310, y: 255}, travelling: true, source: joined}
+  - {name: wraith, index: 22, position: {x: -275, y: -245}, source: joined}
+  - {name: marksman, index: 23, position: {x: 190, y: -90}, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   contraptions:
-  - {name: shield, index: 0, position: {x: 79, y: -91}, retained: false}
+  - {name: shield, index: 0, position: {x: 79, y: -91}}
   battle_skills:
   - {name: heavy_missile_strike, positions: [{x: -210, y: 134}]}
   - {name: electromagnetic_impact, positions: [{x: 179, y: 240}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 1352}
+    - {index: 1, exp: 1352}
+    - {index: 2, exp: 1587}
+    - {index: 3, exp: 1589}
+    - {index: 4, exp: 2686}
+    - {index: 5, exp: 600}
+    - {index: 6, exp: 1352}
+    - {index: 8, exp: 2253}
+    - {index: 9, exp: 192}
+    - {index: 10, exp: 337}
+    - {index: 11, exp: 54}
+    - {index: 13, exp: 600}
+    - {index: 15, exp: 1168}
+    - {index: 16, exp: 521}
+    - {index: 17, exp: 600}
+    - {index: 18, exp: 600}
+    - {index: 19, exp: 199}
+  red:
+    core_damage: 1411
+    units:
+    - {index: 0, exp: 819}
+    - {index: 1, exp: 519}
+    - {index: 2, exp: 108}
+    - {index: 3, exp: 900}
+    - {index: 5, exp: 103}
+    - {index: 6, exp: 274}
+    - {index: 8, exp: 597}
+    - {index: 9, exp: 638}
+    - {index: 10, exp: 114}
+    - {index: 11, exp: 349}
+    - {index: 12, exp: 655}
+    - {index: 15, exp: 254}
+    - {index: 16, exp: 558}
+    - {index: 17, exp: 1197}
+    - {index: 18, exp: 261}
+    - {index: 19, exp: 504}
+    - {index: 20, exp: 423}
+    - {index: 21, exp: 6}
+    - {index: 22, exp: 564}
+    - {index: 23, exp: 650}
+    shields:
+    - {source: contraption, index: 0, retained: false}
 asserts:
 - sql: |-
     SELECT tick,unit_id,enabled__attack_time,enabled__current_attack_interval,enabled__state FROM units__skills WHERE unit_id=14 AND tick IN (56,57,58) AND skill_slot=0 ORDER BY tick

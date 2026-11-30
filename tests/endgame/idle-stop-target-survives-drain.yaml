@@ -12,7 +12,6 @@ map_id: 1021
 seed: 2053192937
 round: 3
 blue:
-  core_damage: 0
   officers: [advanced_defensive_tactics, advanced_power_system, sabertooth_specialist, improved_wasp]
   techs:
     wasp: [energy_shield, high_explosive_ammo, ground_specialization, jump_drive, electromagnetic_shot, aerial_specialization, range_enhancement, armor_piercing_bullets, elite_marksman, ignite]
@@ -20,27 +19,37 @@ blue:
   energy_tower_skills: [enhanced_range]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: wasp, index: 0, position: {x: 275, y: -200}, level: 5, exp: 2344/3650/4689, equipments: [secondary_laser_sight]}
-  - {name: sabertooth, index: 1, position: {x: 165, y: -65}, exp: 0/555/1300, source: delivered}
-  - {name: wasp, index: 2, position: {x: 5, y: -180}, level: 8, exp: 0/5684/6055, source: joined}
+  - {name: wasp, index: 0, position: {x: 275, y: -200}, level: 5, exp: 2344/4689, equipments: [secondary_laser_sight]}
+  - {name: sabertooth, index: 1, position: {x: 165, y: -65}, source: delivered}
+  - {name: wasp, index: 2, position: {x: 5, y: -180}, level: 8, source: joined}
   contraptions:
   - {name: interceptor, index: 0, position: {x: 5, y: -235}}
   battle_skills:
   - {name: photon_emission, positions: [{x: 25, y: -305}]}
 red:
-  core_damage: 591
   officers: [advanced_offensive_tactics, cost_control_specialist]
   blueprints: [attack_enhancement]
   energy_tower_skills: [enhanced_range]
   tower_strengthen_levels: [3, 1]
   units:
-  - {name: vortex, index: 0, position: {x: -30, y: -20}, level: 6, exp: 2174/2174/4349, equipments: [absorption_module]}
-  - {name: fire_badger, index: 1, position: {x: -85, y: -180}, level: 7, exp: 0/306/8815, source: joined}
+  - {name: vortex, index: 0, position: {x: -30, y: -20}, level: 6, exp: 2174/4349, equipments: [absorption_module]}
+  - {name: fire_badger, index: 1, position: {x: -85, y: -180}, level: 7, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
   battle_skills:
   - {name: lightning_storm, positions: [{x: -215, y: 0}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 3650}
+    - {index: 1, exp: 555}
+    - {index: 2, exp: 5684}
+  red:
+    core_damage: 591
+    units:
+    - {index: 1, exp: 306}
 asserts:
 - sql: |
     SELECT tick, position__x, position__z, motion_state, has_mech_lock_target

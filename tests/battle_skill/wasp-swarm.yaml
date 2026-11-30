@@ -12,14 +12,18 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   units:
   - {name: marksman, index: 0, position: {x: -100, y: -150}, source: joined}
   battle_skills:
   - {name: wasp_swarm, positions: [{x: 0, y: -60}]}
 red:
-  core_damage: 136
   units:
-  - {name: marksman, index: 0, position: {x: 0, y: -150}, exp: 0/102/650, source: joined}
+  - {name: marksman, index: 0, position: {x: 0, y: -150}, source: joined}
+outcome:
+  blue: {core_damage: 0}
+  red:
+    core_damage: 136
+    units:
+    - {index: 0, exp: 102}
 ticks: 250
 hash: 27:ea32065327c22314c62ff5b107f572a510ad1c39f3f17d977900534c7a0c98c8

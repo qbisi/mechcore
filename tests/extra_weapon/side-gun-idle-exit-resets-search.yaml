@@ -8,25 +8,23 @@ map_id: 1021
 seed: 2147286526
 round: 3
 blue:
-  core_damage: 0
   officers: [advanced_defensive_tactics, advanced_targeting_system, sabertooth_specialist, improved_sabertooth]
   techs:
     sabertooth: [doubleshot, missile_interceptor, field_entrenchment, range_enhancement, field_maintenance, secondary_armament, anti_air_missile]
   blueprints: [attack_enhancement_ii]
   energy_tower_skills: [enhanced_range]
   units:
-  - {name: sabertooth, index: 0, position: {x: -85, y: -205}, level: 7, exp: 8185/8185/8185, equipments: [portable_shield]}
-  - {name: sabertooth, index: 1, position: {x: 75, y: -285}, exp: 0/1080/1300, source: delivered}
-  - {name: typhoon, index: 2, position: {x: -80, y: -70}, level: 8, exp: 0/100/13118, source: joined}
+  - {name: sabertooth, index: 0, position: {x: -85, y: -205}, level: 7, exp: 8185/8185, equipments: [portable_shield]}
+  - {name: sabertooth, index: 1, position: {x: 75, y: -285}, source: delivered}
+  - {name: typhoon, index: 2, position: {x: -80, y: -70}, level: 8, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
   contraptions:
-  - {name: interceptor, index: 0, position: {x: 225, y: -105}, retained: false}
+  - {name: interceptor, index: 0, position: {x: 225, y: -105}}
   battle_skills:
   - {name: lightning_storm, positions: [{x: -45, y: -65}]}
 red:
-  core_damage: 450
   officers: [quick_teleport, advanced_targeting_system]
   techs:
     fang: [mechanical_rage]
@@ -34,12 +32,25 @@ red:
   energy_tower_skills: [enhanced_range, high_mobility]
   tower_strengthen_levels: [1, 3]
   units:
-  - {name: fang, index: 0, position: {x: -325, y: 50}, level: 3, exp: 0/260/2137, rotated: true, equipments: [improved_firepower_control_system], travelling: true, source: joined}
-  - {name: stormcaller, index: 1, position: {x: -275, y: -100}, level: 5, exp: 0/460/5732, source: joined}
+  - {name: fang, index: 0, position: {x: -325, y: 50}, level: 3, rotated: true, equipments: [improved_firepower_control_system], travelling: true, source: joined}
+  - {name: stormcaller, index: 1, position: {x: -275, y: -100}, level: 5, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   battle_skills:
   - {name: shield_airdrop, positions: [{x: -255, y: -115}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 1, exp: 1080}
+    - {index: 2, exp: 100}
+    interceptors:
+    - {index: 0, retained: false}
+  red:
+    core_damage: 450
+    units:
+    - {index: 0, exp: 260}
+    - {index: 1, exp: 460}
 asserts:
 - sql: |
     SELECT tick, enabled__state, enabled__lock_target__id,

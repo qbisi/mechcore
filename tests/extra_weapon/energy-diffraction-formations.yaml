@@ -11,16 +11,21 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     melting_point: [energy_diffraction]
   units:
-  - {name: melting_point, index: 0, position: {x: 0, y: -130}, exp: 0/82/1400, source: joined}
-  - {name: melting_point, index: 1, position: {x: 0, y: -80}, exp: 0/310/1400, source: joined}
+  - {name: melting_point, index: 0, position: {x: 0, y: -130}, source: joined}
+  - {name: melting_point, index: 1, position: {x: 0, y: -80}, source: joined}
 red:
-  core_damage: 700
   units:
   - {name: crawler, index: 0, position: {x: 5, y: -70}, source: joined}
   - {name: marksman, index: 1, position: {x: 0, y: -110}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 82}
+    - {index: 1, exp: 310}
+  red: {core_damage: 700}
 ticks: 426
 hash: 27:fe0845b61aaed046a73fd0c40891d07225fa376e47c03e12e7fd7b78ae017503

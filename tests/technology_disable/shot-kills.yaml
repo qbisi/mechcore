@@ -11,14 +11,21 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 84
   techs:
     marksman: [electromagnetic_shot]
   units:
-  - {name: marksman, index: 0, position: {x: 0, y: -150}, exp: 0/24/650, source: joined}
+  - {name: marksman, index: 0, position: {x: 0, y: -150}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: crawler, index: 0, position: {x: 5, y: -150}, exp: 0/200/450, source: joined}
+  - {name: crawler, index: 0, position: {x: 5, y: -150}, source: joined}
+outcome:
+  blue:
+    core_damage: 84
+    units:
+    - {index: 0, exp: 24}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 200}
 ticks: 322
 hash: 27:417c3215ef63dd54027738cd3216272eedf06a18348d68d262caebbbfa810a2b

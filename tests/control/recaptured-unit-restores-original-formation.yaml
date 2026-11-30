@@ -7,13 +7,12 @@ map_id: 1021
 seed: 163797489
 round: 3
 blue:
-  core_damage: 808
   officers: [advanced_missile_device, speed_specialist]
   blueprints: [attack_enhancement_ii]
   energy_tower_skills: [high_mobility]
   units:
-  - {name: fire_badger, index: 0, position: {x: 70, y: -95}, exp: 1400/1400/1400, rotated: true, equipments: [heavy_armor]}
-  - {name: hacker, index: 1, position: {x: 285, y: -135}, level: 8, exp: 0/424/3767, source: joined}
+  - {name: fire_badger, index: 0, position: {x: 70, y: -95}, exp: 1400/1400, rotated: true, equipments: [heavy_armor]}
+  - {name: hacker, index: 1, position: {x: 285, y: -135}, level: 8, source: joined}
   constructions:
   - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
   contraptions:
@@ -21,7 +20,6 @@ blue:
   battle_skills:
   - {name: rhino_assault, positions: [{x: 195, y: -105}]}
 red:
-  core_damage: 0
   officers: [quick_teleport, advanced_defensive_tactics, sabertooth_specialist, mass_produced_melting_point]
   techs:
     melting_point: [energy_absorption, electromagnetic_barrage, energy_diffraction, crawler_production, armor_enhancement, range_enhancement]
@@ -29,9 +27,9 @@ red:
   energy_tower_skills: [enhanced_range, high_mobility]
   tower_strengthen_levels: [3, 3]
   units:
-  - {name: sabertooth, index: 0, position: {x: 5, y: -55}, exp: 0/1300/1300, source: delivered}
-  - {name: melting_point, index: 1, position: {x: 330, y: 240}, exp: 0/200/1400, rotated: true, equipments: [barrier], travelling: true, source: joined}
-  - {name: hacker, index: 2, position: {x: 75, y: -145}, level: 5, exp: 0/2918/2918, source: joined}
+  - {name: sabertooth, index: 0, position: {x: 5, y: -55}, source: delivered}
+  - {name: melting_point, index: 1, position: {x: 330, y: 240}, rotated: true, equipments: [barrier], travelling: true, source: joined}
+  - {name: hacker, index: 2, position: {x: 75, y: -145}, level: 5, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
@@ -39,6 +37,17 @@ red:
   - {name: missile, index: 0, position: {x: 270, y: -215}}
   battle_skills:
   - {name: smoke_bomb, positions: [{x: -5, y: 40}, {x: -155, y: -250}]}
+outcome:
+  blue:
+    core_damage: 808
+    units:
+    - {index: 1, exp: 424}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 1300}
+    - {index: 1, exp: 200}
+    - {index: 2, exp: 2918}
 asserts:
 - sql: |
     SELECT tick, team_id, formation_id FROM units

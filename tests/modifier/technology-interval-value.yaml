@@ -13,14 +13,18 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     rhino: [mechanical_rage]
   units:
-  - {name: rhino, index: 0, position: {x: 5, y: -65}, exp: 0/400/1150, source: joined}
+  - {name: rhino, index: 0, position: {x: 5, y: -65}, source: joined}
 red:
-  core_damage: 200
   units:
   - {name: rhino, index: 0, position: {x: 5, y: -65}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 400}
+  red: {core_damage: 200}
 ticks: 137
 hash: 27:bc899e25ec3a343b2bbd0fb172ac38acf0d44b56359019c807d4a711b149522f

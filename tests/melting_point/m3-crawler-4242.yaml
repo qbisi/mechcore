@@ -6,12 +6,16 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   units:
-  - {name: melting_point, index: 0, position: {x: 0, y: -100}, exp: 0/192/1400, source: joined}
+  - {name: melting_point, index: 0, position: {x: 0, y: -100}, source: joined}
 red:
-  core_damage: 350
   units:
   - {name: crawler, index: 0, position: {x: 5, y: -100}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 192}
+  red: {core_damage: 350}
 ticks: 533
 hash: 27:bd968823ed678562535da5a8cfc70d6c29d5d1b98c30563395349d1df1403871

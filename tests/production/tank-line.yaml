@@ -11,13 +11,20 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   units:
-  - {name: fortress, index: 0, position: {x: 0, y: -100}, exp: 0/400/1600, equipments: [tank_production_line], source: joined}
+  - {name: fortress, index: 0, position: {x: 0, y: -100}, equipments: [tank_production_line], source: joined}
 red:
-  core_damage: 380
   units:
   - {name: marksman, index: 0, position: {x: 0, y: -100}, source: joined}
-  - {name: marksman, index: 1, position: {x: 0, y: -150}, exp: 0/80/650, source: joined}
+  - {name: marksman, index: 1, position: {x: 0, y: -150}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 400}
+  red:
+    core_damage: 380
+    units:
+    - {index: 1, exp: 80}
 ticks: 298
 hash: 27:d8fcbc851c9572c30eeb0965c742d184d4fbcf84b354f28580562cfa1150708c

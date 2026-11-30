@@ -8,15 +8,22 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 84
   techs:
     stormcaller: [high_explosive_ammo]
   units:
-  - {name: stormcaller, index: 0, position: {x: 5, y: -100}, exp: 0/216/1100, source: joined}
+  - {name: stormcaller, index: 0, position: {x: 5, y: -100}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: crawler, index: 0, position: {x: 5, y: -70}, exp: 0/400/450, source: joined}
+  - {name: crawler, index: 0, position: {x: 5, y: -70}, source: joined}
   - {name: crawler, index: 1, position: {x: 5, y: -100}, source: joined}
+outcome:
+  blue:
+    core_damage: 84
+    units:
+    - {index: 0, exp: 216}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 400}
 ticks: 285
 hash: 27:9f05f5fd3ad4d6a672697f5bf7ccc4670a8ca18fdea13d90bef0da5d5c7abc75

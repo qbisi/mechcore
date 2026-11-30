@@ -10,7 +10,6 @@ map_id: 1021
 seed: 787233183
 round: 3
 blue:
-  core_damage: 0
   officers: [advanced_shield_device, advanced_power_system, sabertooth_specialist, mass_produced_sabertooth]
   techs:
     sabertooth: [doubleshot, missile_interceptor, field_entrenchment, range_enhancement, field_maintenance, secondary_armament, anti_air_missile]
@@ -18,15 +17,14 @@ blue:
   energy_tower_skills: [enhanced_range, high_mobility]
   tower_strengthen_levels: [4, 2]
   units:
-  - {name: sabertooth, index: 0, position: {x: -215, y: -95}, level: 9, exp: 4373/4571/8746, equipments: [nano_repair_kit]}
-  - {name: sabertooth, index: 1, position: {x: -165, y: -255}, exp: 0/396/1300, source: delivered}
-  - {name: wraith, index: 2, position: {x: 205, y: -205}, level: 7, exp: 0/1200/14167, source: joined}
+  - {name: sabertooth, index: 0, position: {x: -215, y: -95}, level: 9, exp: 4373/8746, equipments: [nano_repair_kit]}
+  - {name: sabertooth, index: 1, position: {x: -165, y: -255}, source: delivered}
+  - {name: wraith, index: 2, position: {x: 205, y: -205}, level: 7, source: joined}
   contraptions:
   - {name: shield, index: 0, position: {x: -195, y: -115}}
   battle_skills:
   - {name: incendiary_bomb, positions: [{x: -90, y: 195}, {x: -70, y: -15}]}
 red:
-  core_damage: 650
   officers: [quick_teleport, advanced_defensive_tactics, speed_specialist, improved_void_eye]
   techs:
     void_eye: [energy_shield, energy_absorption, aerial_mode, range_enhancement, charged_shot, suppression_shots, electromagnetic_armor]
@@ -37,6 +35,14 @@ red:
   - {name: stormcaller, index: 1, position: {x: -225, y: -260}, level: 2, source: joined}
   battle_skills:
   - {name: sticky_oil_bomb, positions: [{x: -150, y: 70}, {x: -35, y: 25}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 4571}
+    - {index: 1, exp: 396}
+    - {index: 2, exp: 1200}
+  red: {core_damage: 650}
 asserts:
 - sql: |-
     SELECT tick,unit_id,life__current,life__maximum,move_speed FROM units WHERE unit_id=1 AND tick BETWEEN 13 AND 15 ORDER BY tick

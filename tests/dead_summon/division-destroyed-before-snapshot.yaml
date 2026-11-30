@@ -8,7 +8,6 @@ map_id: 1021
 seed: 1074540998
 round: 4
 blue:
-  core_damage: 961
   officers: [quick_teleport, advanced_targeting_system, rhino_specialist, improved_steel_ball]
   techs:
     steel_ball: [energy_absorption, damage_sharing, mechanical_division, fortified_target_lock, armor_enhancement, range_enhancement, kinetic_charge]
@@ -23,7 +22,6 @@ blue:
   battle_skills:
   - {name: mobile_beacon_card, positions: [{x: -270, y: -190}, {x: -72, y: -155}, {x: 111, y: -235}]}
 red:
-  core_damage: 0
   officers: [advanced_missile_device, rhino_specialist, extended_range_war_factory]
   techs:
     war_factory: [high_explosive_ammo, armor_enhancement, missile_interceptor, range_enhancement, launcher_overload, phoenix_production, steel_ball_production, sledgehammer_production, photon_coating]
@@ -32,14 +30,21 @@ red:
   tower_strengthen_levels: [2, 4]
   units:
   - {name: rhino, index: 0, position: {x: -175, y: -125}, level: 2, source: delivered}
-  - {name: war_factory, index: 1, position: {x: 105, y: -225}, level: 6, exp: 0/1905/18556, rotated: true, source: joined}
-  - {name: wasp, index: 2, position: {x: 245, y: -290}, level: 7, exp: 0/535/5667, source: joined}
+  - {name: war_factory, index: 1, position: {x: 105, y: -225}, level: 6, rotated: true, source: joined}
+  - {name: wasp, index: 2, position: {x: 245, y: -290}, level: 7, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   contraptions:
   - {name: missile, index: 0, position: {x: -85, y: -235}}
   battle_skills:
   - {name: heavy_missile_strike, positions: [{x: -150, y: 35}]}
+outcome:
+  blue: {core_damage: 961}
+  red:
+    core_damage: 0
+    units:
+    - {index: 1, exp: 1905}
+    - {index: 2, exp: 535}
 asserts:
 - sql: |
     SELECT c.object__id AS unit_id, c.formation_id,

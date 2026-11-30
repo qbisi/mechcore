@@ -10,17 +10,24 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     melting_point: [energy_diffraction]
   units:
-  - {name: melting_point, index: 0, position: {x: 0, y: -30}, exp: 0/216/1400, source: joined}
+  - {name: melting_point, index: 0, position: {x: 0, y: -30}, source: joined}
 red:
-  core_damage: 350
   units:
   - {name: fang, index: 0, position: {x: -5, y: -20}, source: joined}
   contraptions:
-  - {name: shield, index: 0, position: {x: 0, y: -80}, retained: false}
+  - {name: shield, index: 0, position: {x: 0, y: -80}}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 216}
+  red:
+    core_damage: 350
+    shields:
+    - {source: contraption, index: 0, retained: false}
 asserts:
 - sql: |
     SELECT

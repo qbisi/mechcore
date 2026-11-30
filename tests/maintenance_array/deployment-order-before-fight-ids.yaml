@@ -8,7 +8,6 @@ map_id: 1021
 seed: 738989961
 round: 4
 blue:
-  core_damage: 0
   officers: [advanced_offensive_tactics, typhoon_specialist]
   techs:
     typhoon: [maintenance_array]
@@ -16,15 +15,14 @@ blue:
   energy_tower_skills: [high_mobility]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: typhoon, index: 0, position: {x: -190, y: -160}, level: 4, exp: 8756/8756/8756, equipments: [secondary_laser_sight]}
-  - {name: typhoon, index: 1, position: {x: -60, y: -280}, exp: 0/156/1950, source: delivered}
-  - {name: rhino, index: 2, position: {x: 105, y: -175}, level: 8, exp: 0/24/7736, source: joined}
+  - {name: typhoon, index: 0, position: {x: -190, y: -160}, level: 4, exp: 8756/8756, equipments: [secondary_laser_sight]}
+  - {name: typhoon, index: 1, position: {x: -60, y: -280}, source: delivered}
+  - {name: rhino, index: 2, position: {x: 105, y: -175}, level: 8, source: joined}
   contraptions:
   - {name: interceptor, index: 0, position: {x: 255, y: -45}}
   battle_skills:
   - {name: rhino_assault, positions: [{x: 125, y: -100}]}
 red:
-  core_damage: 500
   officers: [quick_teleport, advanced_targeting_system, fortified_specialist, assault_fang]
   techs:
     fang: [portable_shield, grenade_launcher, range_enhancement, mechanical_rage, armor_piercing_bullets, ignite]
@@ -32,11 +30,21 @@ red:
   energy_tower_skills: [high_mobility]
   tower_strengthen_levels: [4, 3]
   units:
-  - {name: fang, index: 0, position: {x: 340, y: 165}, level: 7, exp: 0/3778/3778, equipments: [small_amplifying_core], travelling: true, source: joined}
+  - {name: fang, index: 0, position: {x: 340, y: 165}, level: 7, equipments: [small_amplifying_core], travelling: true, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   battle_skills:
   - {name: lightning_storm, positions: [{x: 15, y: 145}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 1, exp: 156}
+    - {index: 2, exp: 24}
+  red:
+    core_damage: 500
+    units:
+    - {index: 0, exp: 3778}
 asserts:
 - sql: |
     SELECT amount FROM events

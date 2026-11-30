@@ -7,41 +7,63 @@ map_id: 1011
 seed: 1231717251
 round: 3
 blue:
-  core_damage: 800
   officers: [aerial_specialist]
   units:
-  - {name: fang, index: 0, position: {x: 200, y: -235}, exp: 0/66/600, rotated: true}
-  - {name: fang, index: 1, position: {x: 0, y: -205}, exp: 100/100/600, rotated: true}
+  - {name: fang, index: 0, position: {x: 200, y: -235}, rotated: true}
+  - {name: fang, index: 1, position: {x: 0, y: -205}, exp: 100/600, rotated: true}
   - {name: fang, index: 2, position: {x: -190, y: -225}, rotated: true}
-  - {name: fire_badger, index: 3, position: {x: -30, y: -205}, exp: 116/216/1400, rotated: true}
+  - {name: fire_badger, index: 3, position: {x: -30, y: -205}, exp: 116/1400, rotated: true}
   - {name: hound, index: 5, position: {x: -190, y: -190}}
   - {name: hound, index: 6, position: {x: 200, y: -200}}
-  - {name: centurion, index: 8, position: {x: -65, y: -215}, exp: 866/966/2250}
-  - {name: centurion, index: 9, position: {x: 35, y: -215}, exp: 2116/2250/2250}
-  - {name: centurion, index: 10, position: {x: 235, y: -245}, exp: 0/666/2250, equipments: [amplifying_core], source: joined}
-  - {name: fang, index: 11, position: {x: 140, y: -205}, exp: 0/66/600, rotated: true, source: joined}
+  - {name: centurion, index: 8, position: {x: -65, y: -215}, exp: 866/2250}
+  - {name: centurion, index: 9, position: {x: 35, y: -215}, exp: 2116/2250}
+  - {name: centurion, index: 10, position: {x: 235, y: -245}, equipments: [amplifying_core], source: joined}
+  - {name: fang, index: 11, position: {x: 140, y: -205}, rotated: true, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
 red:
-  core_damage: 0
   officers: [cost_control_specialist]
   techs:
     marksman: [range_enhancement]
     rhino: [combat_evolvement]
   blueprints: [attack_enhancement]
   units:
-  - {name: marksman, index: 0, position: {x: 160, y: -170}, exp: 287/419/650}
-  - {name: marksman, index: 1, position: {x: 140, y: -150}, exp: 482/650/650}
-  - {name: marksman, index: 2, position: {x: -140, y: -150}, exp: 412/650/650}
-  - {name: tarantula, index: 3, position: {x: 115, y: -165}, exp: 314/528/1500}
-  - {name: tarantula, index: 4, position: {x: -115, y: -165}, exp: 965/1218/1500}
-  - {name: tarantula, index: 5, position: {x: 5, y: -155}, exp: 471/471/1500}
-  - {name: marksman, index: 6, position: {x: 30, y: -160}, exp: 246/650/650}
-  - {name: rhino, index: 7, position: {x: 265, y: -295}, exp: 256/842/1150, equipments: [amplifying_core]}
-  - {name: rhino, index: 8, position: {x: -265, y: -295}, exp: 517/536/1150}
-  - {name: marksman, index: 9, position: {x: -20, y: -160}, exp: 33/100/650}
-  - {name: marksman, index: 10, position: {x: 90, y: -170}, exp: 0/564/650, source: joined}
-  - {name: marksman, index: 11, position: {x: 60, y: -170}, exp: 0/377/650, source: joined}
+  - {name: marksman, index: 0, position: {x: 160, y: -170}, exp: 287/650}
+  - {name: marksman, index: 1, position: {x: 140, y: -150}, exp: 482/650}
+  - {name: marksman, index: 2, position: {x: -140, y: -150}, exp: 412/650}
+  - {name: tarantula, index: 3, position: {x: 115, y: -165}, exp: 314/1500}
+  - {name: tarantula, index: 4, position: {x: -115, y: -165}, exp: 965/1500}
+  - {name: tarantula, index: 5, position: {x: 5, y: -155}, exp: 471/1500}
+  - {name: marksman, index: 6, position: {x: 30, y: -160}, exp: 246/650}
+  - {name: rhino, index: 7, position: {x: 265, y: -295}, exp: 256/1150, equipments: [amplifying_core]}
+  - {name: rhino, index: 8, position: {x: -265, y: -295}, exp: 517/1150}
+  - {name: marksman, index: 9, position: {x: -20, y: -160}, exp: 33/650}
+  - {name: marksman, index: 10, position: {x: 90, y: -170}, source: joined}
+  - {name: marksman, index: 11, position: {x: 60, y: -170}, source: joined}
+outcome:
+  blue:
+    core_damage: 800
+    units:
+    - {index: 0, exp: 66}
+    - {index: 3, exp: 216}
+    - {index: 8, exp: 966}
+    - {index: 9, exp: 2250}
+    - {index: 10, exp: 666}
+    - {index: 11, exp: 66}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 419}
+    - {index: 1, exp: 650}
+    - {index: 2, exp: 650}
+    - {index: 3, exp: 528}
+    - {index: 4, exp: 1218}
+    - {index: 6, exp: 650}
+    - {index: 7, exp: 842}
+    - {index: 8, exp: 536}
+    - {index: 9, exp: 100}
+    - {index: 10, exp: 564}
+    - {index: 11, exp: 377}
 ticks: 1178
 hash: 27:8ff6681b5e70afe69f8b9180f60fc146cd36d88fa516c7c579ba57ae0324939a

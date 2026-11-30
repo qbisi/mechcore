@@ -11,7 +11,6 @@ map_id: 1021
 seed: 442164376
 round: 3
 blue:
-  core_damage: 500
   officers: [quick_teleport, advanced_power_system, fire_badger_specialist]
   techs:
     sandworm: [burrow_maintenance, armor_enhancement, anti_aerial, replicate, sandstorm, strike, mechanical_rage, mechanical_division]
@@ -19,15 +18,14 @@ blue:
   energy_tower_skills: [enhanced_range]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: fire_badger, index: 0, position: {x: -75, y: -100}, exp: 0/266/1400, source: delivered}
-  - {name: sandworm, index: 1, position: {x: -340, y: 40}, level: 2, exp: 0/4506/4506, equipments: [steel_ball_production_line], travelling: true, source: joined}
-  - {name: abyss, index: 2, position: {x: -95, y: -275}, level: 9, exp: 0/266/32291, source: joined}
+  - {name: fire_badger, index: 0, position: {x: -75, y: -100}, source: delivered}
+  - {name: sandworm, index: 1, position: {x: -340, y: 40}, level: 2, equipments: [steel_ball_production_line], travelling: true, source: joined}
+  - {name: abyss, index: 2, position: {x: -95, y: -275}, level: 9, source: joined}
   contraptions:
-  - {name: missile, index: 0, position: {x: -35, y: -45}, retained: false}
+  - {name: missile, index: 0, position: {x: -35, y: -45}}
   battle_skills:
   - {name: sticky_oil_bomb, positions: [{x: 50, y: -45}, {x: -105, y: 265}]}
 red:
-  core_damage: 0
   officers: [advanced_power_system, fortified_specialist]
   techs:
     abyss: [wreckage_recycling]
@@ -35,12 +33,26 @@ red:
   energy_tower_skills: [enhanced_range]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: abyss, index: 0, position: {x: -45, y: -185}, level: 9, exp: 0/32000/32291, source: joined}
-  - {name: centurion, index: 1, position: {x: 15, y: -105}, level: 8, exp: 0/902/15137, source: joined}
+  - {name: abyss, index: 0, position: {x: -45, y: -185}, level: 9, source: joined}
+  - {name: centurion, index: 1, position: {x: 15, y: -105}, level: 8, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   battle_skills:
   - {name: vulcans_descent, positions: [{x: 20, y: -75}]}
+outcome:
+  blue:
+    core_damage: 500
+    units:
+    - {index: 0, exp: 266}
+    - {index: 1, exp: 4506}
+    - {index: 2, exp: 266}
+    missiles:
+    - {index: 0, retained: false}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 32000}
+    - {index: 1, exp: 902}
 asserts:
 - sql: |-
     SELECT type,object__id,target__id,amount FROM events WHERE tick=48 ORDER BY ordinal

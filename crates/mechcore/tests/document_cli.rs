@@ -243,12 +243,12 @@ fn format_preserves_layout_and_fight_comment_headers() {
             ""
         };
         let outcome = if kind == "fight" {
-            "  core_damage: 0\n"
+            "outcome:\n  blue: {core_damage: 0}\n  red: {core_damage: 0}\n"
         } else {
             ""
         };
         let source = format!(
-            "{header}---\nkind: {kind}\nround: 1 # body comment\n{fields}blue:\n{outcome}  units:\n    - name: marksman\n      index: 0\n      position: {{x: 0, y: -50}}\n\nred:\n{outcome}  units: [{{name: arclight, index: 0, position: {{x: 0, y: -50}}}}]\n"
+            "{header}---\nkind: {kind}\nround: 1 # body comment\n{fields}blue:\n  units:\n    - name: marksman\n      index: 0\n      position: {{x: 0, y: -50}}\n\nred:\n  units: [{{name: arclight, index: 0, position: {{x: 0, y: -50}}}}]\n{outcome}"
         );
         let path = directory.path().join(format!("{kind}.yaml"));
         fs::write(&path, &source).unwrap();
@@ -357,7 +357,7 @@ fn fight_to_layout_reads_the_starting_position_without_running_the_fight() {
     let directory = tempfile::tempdir().unwrap();
     let input = directory.path().join("fight.yaml");
     let output = directory.path().join("layout.yaml");
-    let source = "kind: fight\nsource: game\nseed: 17\nround: 5\nblue:\n  core_damage: 123\n  units: [{name: marksman, index: 0, level: 2, position: {x: 0, y: -50}, exp: 700/800/1465}]\nred:\n  core_damage: 0\n  units: [{name: arclight, index: 0, position: {x: 0, y: -50}, exp: 300/350/750}]\nticks: 1\nhash: 23:0000000000000000000000000000000000000000000000000000000000000000\n";
+    let source = "kind: fight\nsource: game\nseed: 17\nround: 5\nblue:\n  units: [{name: marksman, index: 0, level: 2, position: {x: 0, y: -50}, exp: 700/1465}]\nred:\n  units: [{name: arclight, index: 0, position: {x: 0, y: -50}, exp: 300/750}]\noutcome:\n  blue:\n    core_damage: 123\n    units: [{index: 0, exp: 800}]\n  red:\n    core_damage: 0\n    units: [{index: 0, exp: 350}]\nticks: 1\nhash: 23:0000000000000000000000000000000000000000000000000000000000000000\n";
     fs::write(&input, source).unwrap();
     let expected = mechcore_document::fight::project(
         &mechcore_document::fight::parse_yaml(source.as_bytes()).unwrap(),
@@ -492,7 +492,7 @@ fn format_sql_preserves_sqlite_results_and_is_idempotent() {
     let sql = r#"-- SELECT and FROM here are a comment
 with [values](n, [order]) as (values (1, 'FROM WHERE'), (2, 'a''b')) select n, [order], sum(n) over (order by n rows between unbounded preceding and current row) as total, hex(x'CAFE') as bytes, json_extract('{"SELECT":"FROM"}', '$.SELECT') as text from [values] where n between 1 and 2 order by n"#;
     let mut source: serde_yaml::Value = serde_yaml::from_str(
-        "kind: fight\nsource: game\nseed: 7\nround: 1\nblue:\n  core_damage: 0\n  units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]\nred:\n  core_damage: 0\n  units: [{name: arclight, index: 0, position: {x: 0, y: -50}}]\nticks: 1\nhash: 23:0000000000000000000000000000000000000000000000000000000000000000\n",
+        "kind: fight\nsource: game\nseed: 7\nround: 1\nblue:\n  units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]\nred:\n  units: [{name: arclight, index: 0, position: {x: 0, y: -50}}]\noutcome:\n  blue: {core_damage: 0}\n  red: {core_damage: 0}\nticks: 1\nhash: 23:0000000000000000000000000000000000000000000000000000000000000000\n",
     ).unwrap();
     source["asserts"] =
         serde_yaml::to_value(serde_json::json!([{"sql": sql, "rows": []}])).unwrap();

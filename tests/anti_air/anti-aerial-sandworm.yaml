@@ -10,15 +10,19 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     sandworm: [anti_aerial]
   units:
-  - {name: sandworm, index: 0, position: {x: 0, y: -100}, exp: 0/1200/2000, source: joined}
+  - {name: sandworm, index: 0, position: {x: 0, y: -100}, source: joined}
 red:
-  core_damage: 350
   units:
   - {name: overlord, index: 0, position: {x: -35, y: -75}, source: joined}
   - {name: arclight, index: 1, position: {x: 30, y: -80}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 1200}
+  red: {core_damage: 350}
 ticks: 277
 hash: 27:b3c691fc76b27241dd07e3cffff2fe99804d69e085f711934fe585a7cee24704

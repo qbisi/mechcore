@@ -10,7 +10,6 @@ map_id: 1021
 seed: 828376327
 round: 1
 blue:
-  core_damage: 0
   officers: [advanced_defensive_tactics, fortified_specialist, berserk_rhino]
   techs:
     rhino: [combat_evolvement]
@@ -18,8 +17,8 @@ blue:
   energy_tower_skills: [enhanced_range]
   tower_strengthen_levels: [3, 2]
   units:
-  - {name: rhino, index: 0, position: {x: -175, y: -35}, level: 5, exp: 0/5992/5992, equipments: [super_heavy_armor], source: joined}
-  - {name: phantom_ray, index: 1, position: {x: 195, y: -240}, level: 4, exp: 0/200/4490, source: joined}
+  - {name: rhino, index: 0, position: {x: -175, y: -35}, level: 5, equipments: [super_heavy_armor], source: joined}
+  - {name: phantom_ray, index: 1, position: {x: 195, y: -240}, level: 4, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   contraptions:
@@ -27,7 +26,6 @@ blue:
   battle_skills:
   - {name: vulcans_descent, positions: [{x: 130, y: -130}]}
 red:
-  core_damage: 488
   officers: [advanced_missile_device, advanced_power_system]
   techs:
     hacker: [barrier, enhanced_control, electromagnetic_interference, range_enhancement, multi_control]
@@ -37,9 +35,19 @@ red:
   - {name: hacker, index: 0, position: {x: 155, y: -255}, rotated: true, equipments: [dominion_core], source: joined}
   - {name: centurion, index: 1, position: {x: 75, y: -55}, level: 7, source: joined}
   contraptions:
-  - {name: missile, index: 0, position: {x: 185, y: -260}, retained: false}
+  - {name: missile, index: 0, position: {x: 185, y: -260}}
   battle_skills:
   - {name: orbital_bombardment, positions: [{x: -225, y: 210}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 5992}
+    - {index: 1, exp: 200}
+  red:
+    core_damage: 488
+    missiles:
+    - {index: 0, retained: false}
 asserts:
 - sql: |-
     SELECT tick,life__current,life__maximum FROM units WHERE unit_id=4 AND tick>=(SELECT MAX(tick)-1 FROM ticks) ORDER BY tick

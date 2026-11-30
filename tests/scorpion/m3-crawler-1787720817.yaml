@@ -6,12 +6,16 @@ map_id: 1021
 seed: 1787720817
 round: 1
 blue:
-  core_damage: 0
   units:
-  - {name: scorpion, index: 0, position: {x: -5, y: -105}, exp: 0/192/1500, source: joined}
+  - {name: scorpion, index: 0, position: {x: -5, y: -105}, source: joined}
 red:
-  core_damage: 250
   units:
   - {name: crawler, index: 0, position: {x: 5, y: -100}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 192}
+  red: {core_damage: 250}
 ticks: 190
 hash: 27:078444d141815e7d61de817ea99d669651192231882de0d6f84f1c9b808be1f3

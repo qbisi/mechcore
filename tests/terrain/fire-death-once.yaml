@@ -8,7 +8,6 @@ map_id: 1021
 seed: 1682070975
 round: 3
 blue:
-  core_damage: 0
   officers: [advanced_shield_device, fortified_specialist]
   techs:
     fire_badger: [napalm, field_maintenance, range_enhancement, scorching_fire, scorching_charge, ignite, counter_fire]
@@ -16,8 +15,8 @@ blue:
   energy_tower_skills: [high_mobility]
   tower_strengthen_levels: [1, 1]
   units:
-  - {name: fire_badger, index: 0, position: {x: -65, y: -100}, level: 9, exp: 4709/9418/9418, equipments: [improved_firepower_control_system]}
-  - {name: vulcan, index: 1, position: {x: -150, y: -100}, level: 3, exp: 0/2570/8620, source: joined}
+  - {name: fire_badger, index: 0, position: {x: -65, y: -100}, level: 9, exp: 4709/9418, equipments: [improved_firepower_control_system]}
+  - {name: vulcan, index: 1, position: {x: -150, y: -100}, level: 3, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   contraptions:
@@ -25,18 +24,28 @@ blue:
   battle_skills:
   - {name: heavy_missile_strike, positions: [{x: 265, y: -245}]}
 red:
-  core_damage: 551
   officers: [quick_teleport, extended_range_sledgehammer]
   blueprints: [defense_enhancement]
   energy_tower_skills: [high_mobility]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: sledgehammer, index: 0, position: {x: 310, y: 255}, level: 9, exp: 0/200/8746, equipments: [explosive_ammo], travelling: true, source: joined}
-  - {name: crawler, index: 1, position: {x: -265, y: -260}, level: 4, exp: 0/236/2021, source: joined}
+  - {name: sledgehammer, index: 0, position: {x: 310, y: 255}, level: 9, equipments: [explosive_ammo], travelling: true, source: joined}
+  - {name: crawler, index: 1, position: {x: -265, y: -260}, level: 4, source: joined}
   contraptions:
   - {name: interceptor, index: 0, position: {x: -185, y: -295}}
   battle_skills:
   - {name: incendiary_bomb, positions: [{x: 270, y: -250}, {x: -270, y: -40}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 9418}
+    - {index: 1, exp: 2570}
+  red:
+    core_damage: 551
+    units:
+    - {index: 0, exp: 200}
+    - {index: 1, exp: 236}
 asserts:
 - sql: |
     SELECT count(*) FROM ev_unit_died

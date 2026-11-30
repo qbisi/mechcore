@@ -16,15 +16,25 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 500
   units:
-  - {name: fortress, index: 0, position: {x: 0, y: -100}, exp: 0/200/1600, source: joined}
+  - {name: fortress, index: 0, position: {x: 0, y: -100}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: wraith, index: 0, position: {x: 5, y: -175}, exp: 0/200/2250, source: joined}
-  - {name: wraith, index: 1, position: {x: -55, y: -175}, exp: 0/600/2250, source: joined}
+  - {name: wraith, index: 0, position: {x: 5, y: -175}, source: joined}
+  - {name: wraith, index: 1, position: {x: -55, y: -175}, source: joined}
   contraptions:
-  - {name: interceptor, index: 2, position: {x: 5, y: -125}, retained: false}
+  - {name: interceptor, index: 2, position: {x: 5, y: -125}}
+outcome:
+  blue:
+    core_damage: 500
+    units:
+    - {index: 0, exp: 200}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 200}
+    - {index: 1, exp: 600}
+    interceptors:
+    - {index: 2, retained: false}
 ticks: 883
 hash: 27:16223166fe7a970c5a7d2a97c19385ae60c59f5d2be491bd821a34fabed7b3de

@@ -10,35 +10,47 @@ map_id: 1021
 seed: 1356031635
 round: 3
 blue:
-  core_damage: 0
   officers: [quick_teleport, fire_badger_specialist, improved_void_eye]
   techs:
     void_eye: [electromagnetic_armor]
   blueprints: [attack_enhancement]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: fire_badger, index: 0, position: {x: 25, y: -130}, exp: 0/33/1400, source: delivered}
-  - {name: void_eye, index: 1, position: {x: 320, y: 210}, level: 8, exp: 0/3120/4373, rotated: true, equipments: [dominion_core], travelling: true, source: joined}
-  - {name: sabertooth, index: 2, position: {x: -115, y: -115}, level: 3, exp: 0/3446/4630, source: joined}
+  - {name: fire_badger, index: 0, position: {x: 25, y: -130}, source: delivered}
+  - {name: void_eye, index: 1, position: {x: 320, y: 210}, level: 8, rotated: true, equipments: [dominion_core], travelling: true, source: joined}
+  - {name: sabertooth, index: 2, position: {x: -115, y: -115}, level: 3, source: joined}
   battle_skills:
   - {name: ion_blast, positions: [{x: 45, y: -15}, {x: -175, y: -25}]}
 red:
-  core_damage: 99
   officers: [advanced_shield_device, quick_teleport, speed_specialist, extended_range_arclight]
   techs:
     arclight: [electromagnetic_shot, armor_enhancement, anti_aircraft_ammunition, shockwave, range_enhancement, elite_marksman, charged_shot]
   blueprints: [attack_enhancement]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: arclight, index: 0, position: {x: 350, y: 190}, level: 7, exp: 0/2400/4722, equipments: [deployment_module], travelling: true, source: joined}
-  - {name: hacker, index: 1, position: {x: 15, y: -175}, level: 4, exp: 0/268/2515, source: joined}
+  - {name: arclight, index: 0, position: {x: 350, y: 190}, level: 7, equipments: [deployment_module], travelling: true, source: joined}
+  - {name: hacker, index: 1, position: {x: 15, y: -175}, level: 4, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
   contraptions:
-  - {name: shield, index: 0, position: {x: -75, y: -100}, retained: false}
+  - {name: shield, index: 0, position: {x: -75, y: -100}}
   battle_skills:
   - {name: rhino_assault, positions: [{x: -255, y: -15}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 33}
+    - {index: 1, exp: 3120}
+    - {index: 2, exp: 3446}
+  red:
+    core_damage: 99
+    units:
+    - {index: 0, exp: 2400}
+    - {index: 1, exp: 268}
+    shields:
+    - {source: contraption, index: 0, retained: false}
 asserts:
 - sql: |-
     SELECT tick,source__id,target__id,buff_id FROM events WHERE tick BETWEEN 1877 AND 1878 AND type='buff_applied' ORDER BY tick,ordinal

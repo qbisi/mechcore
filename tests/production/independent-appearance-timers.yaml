@@ -8,33 +8,45 @@ map_id: 1021
 seed: 1063822626
 round: 4
 blue:
-  core_damage: 612
   officers: [advanced_power_system, advanced_targeting_system, speed_specialist, improved_tarantula]
   techs:
     tarantula: [high_explosive_ammo, field_maintenance, armor_enhancement, anti_aircraft_ammunition, range_enhancement, mechanical_rage, armor_piercing_bullets, spider_mine]
   blueprints: [attack_enhancement]
   energy_tower_skills: [high_mobility]
   units:
-  - {name: tarantula, index: 0, position: {x: -335, y: 105}, level: 3, exp: 2671/4497/5343, rotated: true, equipments: [photon_coating]}
-  - {name: hound, index: 1, position: {x: -270, y: -180}, level: 2, exp: 0/254/1690, source: joined}
+  - {name: tarantula, index: 0, position: {x: -335, y: 105}, level: 3, exp: 2671/5343, rotated: true, equipments: [photon_coating]}
+  - {name: hound, index: 1, position: {x: -270, y: -180}, level: 2, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   battle_skills:
   - {name: nuke, positions: [{x: -230, y: -280}]}
 red:
-  core_damage: 0
   officers: [advanced_missile_device, advanced_offensive_tactics, rhino_specialist, extended_range_fortress]
   blueprints: [defense_enhancement]
   energy_tower_skills: [enhanced_range]
   tower_strengthen_levels: [1, 3]
   units:
-  - {name: fortress, index: 0, position: {x: -90, y: -150}, level: 5, exp: 4168/6437/8337, equipments: [mustang_production_line]}
-  - {name: rhino, index: 1, position: {x: -5, y: -255}, level: 2, exp: 0/249/2591, source: delivered}
-  - {name: typhoon, index: 2, position: {x: -270, y: -110}, level: 7, exp: 0/836/12278, source: joined}
+  - {name: fortress, index: 0, position: {x: -90, y: -150}, level: 5, exp: 4168/8337, equipments: [mustang_production_line]}
+  - {name: rhino, index: 1, position: {x: -5, y: -255}, level: 2, source: delivered}
+  - {name: typhoon, index: 2, position: {x: -270, y: -110}, level: 7, source: joined}
   contraptions:
-  - {name: missile, index: 0, position: {x: 270, y: -255}, retained: false}
+  - {name: missile, index: 0, position: {x: 270, y: -255}}
   battle_skills:
   - {name: incendiary_bomb, positions: [{x: 55, y: -305}, {x: 20, y: 90}]}
+outcome:
+  blue:
+    core_damage: 612
+    units:
+    - {index: 0, exp: 4497}
+    - {index: 1, exp: 254}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 6437}
+    - {index: 1, exp: 249}
+    - {index: 2, exp: 836}
+    missiles:
+    - {index: 0, retained: false}
 asserts:
 - sql: |-
     SELECT tick,COUNT(*) FROM units WHERE tick IN (20,21,40,41) AND unit_type_id=7 GROUP BY tick ORDER BY tick

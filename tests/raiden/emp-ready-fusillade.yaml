@@ -9,25 +9,23 @@ map_id: 1021
 seed: 1181970897
 round: 3
 blue:
-  core_damage: 0
   officers: [advanced_defensive_tactics, advanced_targeting_system, fire_badger_specialist, assault_raiden]
   techs:
     raiden: [energy_shield, electromagnetic_shot, chain, ionization, range_enhancement, fork]
   blueprints: [attack_enhancement]
   energy_tower_skills: [enhanced_range, high_mobility]
   units:
-  - {name: raiden, index: 0, position: {x: -200, y: -60}, level: 4, exp: 10777/10777/10777, rotated: true, equipments: [steel_ball_production_line]}
-  - {name: fire_badger, index: 1, position: {x: -205, y: -20}, exp: 0/60/1400, source: delivered}
+  - {name: raiden, index: 0, position: {x: -200, y: -60}, level: 4, exp: 10777/10777, rotated: true, equipments: [steel_ball_production_line]}
+  - {name: fire_badger, index: 1, position: {x: -205, y: -20}, source: delivered}
   - {name: hound, index: 2, position: {x: 30, y: -40}, level: 2, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
   contraptions:
-  - {name: interceptor, index: 0, position: {x: -215, y: -275}, retained: false}
+  - {name: interceptor, index: 0, position: {x: -215, y: -275}}
   battle_skills:
   - {name: shield_airdrop, positions: [{x: -225, y: -100}]}
 red:
-  core_damage: 398
   officers: [advanced_shield_device, sabertooth_specialist]
   techs:
     raiden: [electromagnetic_shot]
@@ -35,9 +33,9 @@ red:
   energy_tower_skills: [high_mobility]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: raiden, index: 0, position: {x: 340, y: 30}, exp: 1200/1468/2400, equipments: [enhancement_module]}
-  - {name: sabertooth, index: 1, position: {x: -245, y: -185}, exp: 0/636/1300, source: delivered}
-  - {name: war_factory, index: 2, position: {x: 65, y: -175}, level: 3, exp: 0/1454/11398, source: joined}
+  - {name: raiden, index: 0, position: {x: 340, y: 30}, exp: 1200/2400, equipments: [enhancement_module]}
+  - {name: sabertooth, index: 1, position: {x: -245, y: -185}, source: delivered}
+  - {name: war_factory, index: 2, position: {x: 65, y: -175}, level: 3, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
@@ -45,6 +43,19 @@ red:
   - {name: shield, index: 0, position: {x: -45, y: -235}}
   battle_skills:
   - {name: mobile_beacon_card, positions: [{x: 195, y: 170}, {x: -2, y: 136}, {x: 150, y: 160}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 1, exp: 60}
+    interceptors:
+    - {index: 0, retained: false}
+  red:
+    core_damage: 398
+    units:
+    - {index: 0, exp: 1468}
+    - {index: 1, exp: 636}
+    - {index: 2, exp: 1454}
 asserts:
 - sql: |-
     SELECT tick,skill_slot,enabled__attack_time,enabled__current_attack_interval,enabled__attack_count,enabled__perform_count FROM units__skills WHERE unit_id=10 AND tick IN (1,2) ORDER BY tick,skill_slot

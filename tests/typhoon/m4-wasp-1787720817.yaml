@@ -6,12 +6,16 @@ map_id: 1021
 seed: 1787720817
 round: 1
 blue:
-  core_damage: 0
   units:
-  - {name: typhoon, index: 0, position: {x: 0, y: -100}, exp: 0/408/1950, source: joined}
+  - {name: typhoon, index: 0, position: {x: 0, y: -100}, source: joined}
 red:
-  core_damage: 250
   units:
   - {name: wasp, index: 0, position: {x: 5, y: -100}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 408}
+  red: {core_damage: 250}
 ticks: 146
 hash: 27:356a2b1359886141cf757033b065a8b91363a835d4517ed1daff4e870d5c6892

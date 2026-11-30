@@ -11,13 +11,11 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     centurion: [melee_mode]
   units:
-  - {name: centurion, index: 0, position: {x: 5, y: -75}, exp: 0/400/2250}
+  - {name: centurion, index: 0, position: {x: 5, y: -75}}
 red:
-  core_damage: 250
   techs:
     marksman: [electromagnetic_shot]
   units:
@@ -25,6 +23,12 @@ red:
   - {name: marksman, index: 1, position: {x: 0, y: -260}}
   contraptions:
   - {name: shield, index: 0, position: {x: 0, y: -100}}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 400}
+  red: {core_damage: 250}
 asserts:
 - sql: |
     SELECT count(*) AS rounds, max(tick) AS last_release

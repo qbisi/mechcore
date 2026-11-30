@@ -12,14 +12,18 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     abyss: [swarm_missiles]
   units:
-  - {name: abyss, index: 0, position: {x: 245, y: -165}, exp: 0/400/4800, source: joined}
+  - {name: abyss, index: 0, position: {x: 245, y: -165}, source: joined}
 red:
-  core_damage: 500
   units:
   - {name: marksman, index: 0, position: {x: -290, y: -300}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 400}
+  red: {core_damage: 500}
 ticks: 454
 hash: 27:85b8181b04e0c75b5ce89d93eede78110cc9f0e1f2f215ed63d7315fc521bf9c

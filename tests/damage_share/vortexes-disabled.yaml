@@ -14,22 +14,33 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 350
   techs:
     vortex: [grid_integration]
   units:
-  - {name: vortex, index: 0, position: {x: -60, y: -100}, exp: 0/40/750, source: joined}
-  - {name: vortex, index: 1, position: {x: -30, y: -100}, exp: 0/90/750, source: joined}
-  - {name: vortex, index: 2, position: {x: 0, y: -100}, exp: 0/290/750, source: joined}
-  - {name: vortex, index: 3, position: {x: 30, y: -100}, exp: 0/290/750, source: joined}
-  - {name: vortex, index: 4, position: {x: 60, y: -100}, exp: 0/90/750, source: joined}
+  - {name: vortex, index: 0, position: {x: -60, y: -100}, source: joined}
+  - {name: vortex, index: 1, position: {x: -30, y: -100}, source: joined}
+  - {name: vortex, index: 2, position: {x: 0, y: -100}, source: joined}
+  - {name: vortex, index: 3, position: {x: 30, y: -100}, source: joined}
+  - {name: vortex, index: 4, position: {x: 60, y: -100}, source: joined}
 red:
-  core_damage: 0
   units:
   - {name: rhino, index: 0, position: {x: -45, y: -105}, source: joined}
   - {name: rhino, index: 1, position: {x: 5, y: -105}, source: joined}
-  - {name: melting_point, index: 2, position: {x: 0, y: -200}, exp: 0/1000/1400, source: joined}
+  - {name: melting_point, index: 2, position: {x: 0, y: -200}, source: joined}
   battle_skills:
   - {name: electromagnetic_impact, positions: [{x: 75, y: 62}]}
+outcome:
+  blue:
+    core_damage: 350
+    units:
+    - {index: 0, exp: 40}
+    - {index: 1, exp: 90}
+    - {index: 2, exp: 290}
+    - {index: 3, exp: 290}
+    - {index: 4, exp: 90}
+  red:
+    core_damage: 0
+    units:
+    - {index: 2, exp: 1000}
 ticks: 639
 hash: 27:67f9e917b6a9cd5631da5da8751290e1226aec52a4b61a47b46c1ab267ae2bea

@@ -14,17 +14,24 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   units:
-  - {name: wasp, index: 0, position: {x: 5, y: -60}, exp: 0/900/900, source: joined}
+  - {name: wasp, index: 0, position: {x: 5, y: -60}, source: joined}
   battle_skills:
   - {name: electromagnetic_impact, positions: [{x: -5, y: 55}]}
 red:
-  core_damage: 204
   techs:
     rhino: [combat_evolvement]
   units:
   - {name: rhino, index: 0, position: {x: 5, y: -55}, source: joined}
-  - {name: rhino, index: 1, position: {x: -85, y: -135}, exp: 0/400/1150, source: joined}
+  - {name: rhino, index: 1, position: {x: -85, y: -135}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 900}
+  red:
+    core_damage: 204
+    units:
+    - {index: 1, exp: 400}
 ticks: 1362
 hash: 27:1c72f4b3db1c76208386cf59e5d43f55234ce327433d502f3cbf91cc470b16fa

@@ -7,14 +7,21 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   units:
-  - {name: abyss, index: 0, position: {x: 135, y: -105}, exp: 0/712/4800, source: joined}
+  - {name: abyss, index: 0, position: {x: 135, y: -105}, source: joined}
 red:
-  core_damage: 500
   units:
-  - {name: crawler, index: 0, position: {x: 145, y: -120}, exp: 0/400/450, source: joined}
+  - {name: crawler, index: 0, position: {x: 145, y: -120}, source: joined}
   constructions:
   - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 712}
+  red:
+    core_damage: 500
+    units:
+    - {index: 0, exp: 400}
 ticks: 1515
 hash: 27:e8d13d76a2157fb00ba6ab59ee2f0ab580eb0baa6e4ed9bfb2a3848a9524afbb

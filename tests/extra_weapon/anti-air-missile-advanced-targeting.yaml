@@ -12,16 +12,24 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 321
   officers: [advanced_targeting_system]
   techs:
     sabertooth: [anti_air_missile]
   units:
-  - {name: sabertooth, index: 0, position: {x: 5, y: -45}, exp: 0/134/1300, source: joined}
+  - {name: sabertooth, index: 0, position: {x: 5, y: -45}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: phantom_ray, index: 0, position: {x: -45, y: -100}, exp: 0/300/1000, source: joined}
-  - {name: wasp, index: 1, position: {x: 45, y: -100}, exp: 0/100/900, source: joined}
+  - {name: phantom_ray, index: 0, position: {x: -45, y: -100}, source: joined}
+  - {name: wasp, index: 1, position: {x: 45, y: -100}, source: joined}
+outcome:
+  blue:
+    core_damage: 321
+    units:
+    - {index: 0, exp: 134}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 300}
+    - {index: 1, exp: 100}
 ticks: 161
 hash: 27:7a3d7b1236aba3bb4f45814e6d20343564694f5e432779ad7d488a463a176dfc

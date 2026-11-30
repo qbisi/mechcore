@@ -8,22 +8,20 @@ map_id: 1021
 seed: 672590341
 round: 4
 blue:
-  core_damage: 0
   officers: [advanced_shield_device, advanced_power_system, typhoon_specialist, improved_wraith]
   techs:
     wraith: [degeneration_beam]
   energy_tower_skills: [enhanced_range]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: wraith, index: 0, position: {x: -115, y: -295}, level: 9, exp: 15137/15137/15137, rotated: true, equipments: [deployment_module]}
+  - {name: wraith, index: 0, position: {x: -115, y: -295}, level: 9, exp: 15137/15137, rotated: true, equipments: [deployment_module]}
   - {name: typhoon, index: 1, position: {x: 150, y: -190}, source: delivered}
-  - {name: fortress, index: 2, position: {x: -80, y: -30}, level: 7, exp: 0/3962/10074, source: joined}
+  - {name: fortress, index: 2, position: {x: -80, y: -30}, level: 7, source: joined}
   contraptions:
-  - {name: shield, index: 0, position: {x: 230, y: -160}, retained: false}
+  - {name: shield, index: 0, position: {x: 230, y: -160}}
   battle_skills:
   - {name: mobile_beacon, positions: [{x: -200, y: 90}, {x: -12, y: 21}, {x: -159, y: -114}]}
 red:
-  core_damage: 600
   officers: [advanced_missile_device, quick_teleport, typhoon_specialist]
   techs:
     centurion: [summon_hounds, reactive_armor, melee_mode, range_enhancement, dual_wield, homing_missile]
@@ -31,15 +29,30 @@ red:
   tower_strengthen_levels: [1, 2]
   units:
   - {name: typhoon, index: 0, position: {x: -90, y: -260}, source: delivered}
-  - {name: centurion, index: 1, position: {x: -335, y: 175}, level: 4, exp: 0/1000/10103, equipments: [secondary_laser_sight], travelling: true, source: joined}
+  - {name: centurion, index: 1, position: {x: -335, y: 175}, level: 4, equipments: [secondary_laser_sight], travelling: true, source: joined}
   - {name: sabertooth, index: 2, position: {x: -155, y: -285}, level: 8, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
   contraptions:
-  - {name: missile, index: 0, position: {x: -25, y: -170}, retained: false}
+  - {name: missile, index: 0, position: {x: -25, y: -170}}
   battle_skills:
-  - {name: sticky_oil_bomb, positions: [{x: -215, y: -155}, {x: 255, y: -15}], grid_rows: {0: [], 1: [], 2: [], 3: []}}
+  - {name: sticky_oil_bomb, positions: [{x: -215, y: -155}, {x: 255, y: -15}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 2, exp: 3962}
+    shields:
+    - {source: contraption, index: 0, retained: false}
+  red:
+    core_damage: 600
+    units:
+    - {index: 1, exp: 1000}
+    missiles:
+    - {index: 0, retained: false}
+    oils:
+    - {ordinal: 0, grid_rows: {0: [], 1: [], 2: [], 3: []}}
 asserts:
 - sql: |
     SELECT tick, motion_state FROM units

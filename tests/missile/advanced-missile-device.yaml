@@ -12,16 +12,25 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 224
   officers: [advanced_missile_device]
   units:
-  - {name: marksman, index: 0, position: {x: 0, y: -150}, exp: 0/144/650, source: joined}
+  - {name: marksman, index: 0, position: {x: 0, y: -150}, source: joined}
   contraptions:
-  - {name: missile, index: 0, position: {x: 1, y: -11}, retained: false}
+  - {name: missile, index: 0, position: {x: 1, y: -11}}
 red:
-  core_damage: 0
   units:
   - {name: rhino, index: 0, position: {x: 5, y: -45}, source: joined}
-  - {name: crawler, index: 1, position: {x: 45, y: -40}, exp: 0/200/450, source: joined}
+  - {name: crawler, index: 1, position: {x: 45, y: -40}, source: joined}
+outcome:
+  blue:
+    core_damage: 224
+    units:
+    - {index: 0, exp: 144}
+    missiles:
+    - {index: 0, retained: false}
+  red:
+    core_damage: 0
+    units:
+    - {index: 1, exp: 200}
 ticks: 259
 hash: 27:1891b1649cb9fa1922bf2bb9cb445df051c7c8148a7aad38d781ea18971a8d41

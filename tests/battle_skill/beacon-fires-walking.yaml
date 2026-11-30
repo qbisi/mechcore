@@ -9,16 +9,23 @@ map_id: 1021
 seed: 4242
 round: 2
 blue:
-  core_damage: 0
   units:
   - {name: marksman, index: 0, position: {x: -100, y: -150}}
-  - {name: marksman, index: 1, position: {x: -80, y: -170}, exp: 0/650/650}
+  - {name: marksman, index: 1, position: {x: -80, y: -170}}
   battle_skills:
   - {name: mobile_beacon, positions: [{x: -90, y: -160}, {x: -250, y: -160}, {x: -250, y: -60}]}
 red:
-  core_damage: 100
   units:
   - {name: marksman, index: 0, position: {x: 100, y: -50}}
-  - {name: arclight, index: 1, position: {x: -100, y: -250}, exp: 0/400/750}
+  - {name: arclight, index: 1, position: {x: -100, y: -250}}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 1, exp: 650}
+  red:
+    core_damage: 100
+    units:
+    - {index: 1, exp: 400}
 ticks: 2115
 hash: 27:267d91600526b8766e55b4dc87012bb85e45cf7b4a4f4211aaa1e1c152be5c70

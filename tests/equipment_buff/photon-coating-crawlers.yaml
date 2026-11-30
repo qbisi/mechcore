@@ -9,12 +9,19 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   units:
-  - {name: crawler, index: 0, position: {x: 5, y: -100}, exp: 0/200/450, equipments: [photon_coating], source: joined}
+  - {name: crawler, index: 0, position: {x: 5, y: -100}, equipments: [photon_coating], source: joined}
 red:
-  core_damage: 84
   units:
-  - {name: marksman, index: 0, position: {x: 0, y: -100}, exp: 0/24/650, source: joined}
+  - {name: marksman, index: 0, position: {x: 0, y: -100}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 200}
+  red:
+    core_damage: 84
+    units:
+    - {index: 0, exp: 24}
 ticks: 240
 hash: 27:0dbc49e9d06e457bc4031484ed33d872380655a2494927b3cca75f8749f3860e

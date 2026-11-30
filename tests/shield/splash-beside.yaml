@@ -13,14 +13,18 @@ map_id: 1021
 seed: 4242
 round: 2
 blue:
-  core_damage: 200
   units:
   - {name: marksman, index: 0, position: {x: 0, y: -70}}
   battle_skills:
   - {name: shield_airdrop, standing: {position: {x: 0, y: -143}}}
 red:
-  core_damage: 0
   units:
-  - {name: sledgehammer, index: 0, position: {x: 5, y: -50}, exp: 0/200/1300}
+  - {name: sledgehammer, index: 0, position: {x: 5, y: -50}}
+outcome:
+  blue: {core_damage: 200}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 200}
 ticks: 66
 hash: 27:db9b80d2c132160e99be9139d51fd137ab551f0444ef59b40e37977af17bbb99

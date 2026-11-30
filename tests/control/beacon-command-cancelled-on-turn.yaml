@@ -10,16 +10,20 @@ map_id: 1021
 seed: 342478779
 round: 4
 blue:
-  core_damage: 0
   units:
-  - {name: hacker, index: 0, position: {x: 5, y: -105}, level: 6, exp: 0/1200/3247}
+  - {name: hacker, index: 0, position: {x: 5, y: -105}, level: 6}
 red:
-  core_damage: 335
   units:
   - {name: stormcaller, index: 0, position: {x: 5, y: -70}}
   - {name: fortress, index: 1, position: {x: 250, y: -270}}
   battle_skills:
   - {name: mobile_beacon_card, positions: [{x: 5, y: -70}, {x: 0, y: 80}, {x: 150, y: 80}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 1200}
+  red: {core_damage: 335}
 asserts:
 - sql: |
     SELECT

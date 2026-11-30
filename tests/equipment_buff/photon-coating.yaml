@@ -10,12 +10,16 @@ map_id: 1021
 seed: 1787720817
 round: 1
 blue:
-  core_damage: 100
   units:
   - {name: marksman, index: 0, position: {x: 0, y: -50}, equipments: [photon_coating], source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: arclight, index: 0, position: {x: 0, y: -50}, exp: 0/200/750, source: joined}
+  - {name: arclight, index: 0, position: {x: 0, y: -50}, source: joined}
+outcome:
+  blue: {core_damage: 100}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 200}
 ticks: 127
 hash: 27:c363c1d14f371b527c6721f1702ee0456de7cc7a342e0ca20e57ccfda33995ec

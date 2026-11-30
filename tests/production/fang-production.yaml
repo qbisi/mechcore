@@ -15,15 +15,22 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     fortress: [fang_production]
   units:
-  - {name: fortress, index: 0, position: {x: 0, y: -150}, exp: 0/600/1600, source: joined}
+  - {name: fortress, index: 0, position: {x: 0, y: -150}, source: joined}
 red:
-  core_damage: 355
   units:
   - {name: rhino, index: 0, position: {x: 5, y: -55}, source: joined}
-  - {name: marksman, index: 1, position: {x: 0, y: -150}, exp: 0/36/650, source: joined}
+  - {name: marksman, index: 1, position: {x: 0, y: -150}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 600}
+  red:
+    core_damage: 355
+    units:
+    - {index: 1, exp: 36}
 ticks: 405
 hash: 27:e4d6a0fa6f93ce75dd52ef76f25c0f7a12751b30538847a65d27b64fc2a8d97f

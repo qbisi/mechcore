@@ -8,7 +8,6 @@ map_id: 1021
 seed: 377603525
 round: 3
 blue:
-  core_damage: 0
   officers: [advanced_targeting_system, sabertooth_specialist]
   techs:
     crawler: [subterranean_blitz, acidic_explosion, loose_formation, mechanical_rage, impact_drill, replicate]
@@ -16,9 +15,9 @@ blue:
   energy_tower_skills: [enhanced_range]
   tower_strengthen_levels: [2, 2]
   units:
-  - {name: crawler, index: 0, position: {x: 325, y: 300}, level: 8, exp: 3027/3027/3027, rotated: true, equipments: [improved_firepower_control_system]}
+  - {name: crawler, index: 0, position: {x: 325, y: 300}, level: 8, exp: 3027/3027, rotated: true, equipments: [improved_firepower_control_system]}
   - {name: sabertooth, index: 1, position: {x: 65, y: -165}, source: delivered}
-  - {name: centurion, index: 2, position: {x: 255, y: -45}, level: 5, exp: 0/1720/11724, source: joined}
+  - {name: centurion, index: 2, position: {x: 255, y: -45}, level: 5, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
@@ -27,14 +26,13 @@ blue:
   battle_skills:
   - {name: smoke_bomb, positions: [{x: -245, y: 5}, {x: 275, y: 205}]}
 red:
-  core_damage: 404
   officers: [advanced_shield_device, quick_teleport, sabertooth_specialist]
   energy_tower_skills: [high_mobility]
   tower_strengthen_levels: [2, 3]
   units:
-  - {name: sabertooth, index: 0, position: {x: 255, y: -25}, exp: 0/120/1300, source: delivered}
+  - {name: sabertooth, index: 0, position: {x: 255, y: -25}, source: delivered}
   - {name: steel_ball, index: 1, position: {x: -320, y: 165}, equipments: [super_heavy_armor], travelling: true, source: joined}
-  - {name: war_factory, index: 2, position: {x: -5, y: -65}, level: 2, exp: 0/1120/7210, source: joined}
+  - {name: war_factory, index: 2, position: {x: -5, y: -65}, level: 2, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
@@ -42,6 +40,16 @@ red:
   - {name: shield, index: 0, position: {x: -130, y: -240}}
   battle_skills:
   - {name: acid_blast, positions: [{x: -50, y: 175}, {x: 210, y: 90}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 2, exp: 1720}
+  red:
+    core_damage: 404
+    units:
+    - {index: 0, exp: 120}
+    - {index: 2, exp: 1120}
 asserts:
 - sql: |
     SELECT u.tick, u.mech_lock_target__id, s.enabled__lock_target__id

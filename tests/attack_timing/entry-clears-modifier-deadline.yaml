@@ -10,7 +10,6 @@ map_id: 1021
 seed: 1737117226
 round: 1
 blue:
-  core_damage: 0
   officers: [advanced_shield_device, aerial_specialist, improved_void_eye]
   techs:
     void_eye: [energy_shield, energy_absorption, aerial_mode, range_enhancement, charged_shot, suppression_shots, electromagnetic_armor]
@@ -18,28 +17,40 @@ blue:
   energy_tower_skills: [high_mobility]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: void_eye, index: 0, position: {x: -30, y: -80}, level: 7, exp: 0/4093/4093, rotated: true, equipments: [laser_sights], source: joined}
-  - {name: wraith, index: 1, position: {x: 235, y: -255}, level: 6, exp: 0/6970/13047, source: joined}
+  - {name: void_eye, index: 0, position: {x: -30, y: -80}, level: 7, rotated: true, equipments: [laser_sights], source: joined}
+  - {name: wraith, index: 1, position: {x: 235, y: -255}, level: 6, source: joined}
   constructions:
   - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
   contraptions:
-  - {name: shield, index: 0, position: {x: 30, y: -90}, retained: false}
+  - {name: shield, index: 0, position: {x: 30, y: -90}}
   battle_skills:
   - {name: sticky_oil_bomb, positions: [{x: -180, y: -140}, {x: 45, y: -305}]}
 red:
-  core_damage: 250
   officers: [advanced_missile_device, advanced_targeting_system, fortified_mustang]
   techs:
     mustang: [culling_rounds]
   blueprints: [attack_enhancement_ii]
   energy_tower_skills: [enhanced_range]
   units:
-  - {name: mustang, index: 0, position: {x: 140, y: -55}, level: 8, exp: 0/2574/8073, rotated: true, equipments: [explosive_ammo], source: joined}
-  - {name: stormcaller, index: 1, position: {x: -75, y: -30}, level: 8, exp: 0/120/7400, source: joined}
+  - {name: mustang, index: 0, position: {x: 140, y: -55}, level: 8, rotated: true, equipments: [explosive_ammo], source: joined}
+  - {name: stormcaller, index: 1, position: {x: -75, y: -30}, level: 8, source: joined}
   contraptions:
   - {name: missile, index: 0, position: {x: -90, y: -305}}
   battle_skills:
   - {name: heavy_missile_strike, positions: [{x: 135, y: -275}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 4093}
+    - {index: 1, exp: 6970}
+    shields:
+    - {source: contraption, index: 0, retained: false}
+  red:
+    core_damage: 250
+    units:
+    - {index: 0, exp: 2574}
+    - {index: 1, exp: 120}
 asserts:
 - sql: |
     SELECT tick, unit_id, enabled__attack_phase, enabled__attack_count,

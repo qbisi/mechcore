@@ -10,16 +10,21 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 650
   techs:
     void_eye: [suppression_shots]
   units:
   - {name: void_eye, index: 0, position: {x: 0, y: -170}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: marksman, index: 0, position: {x: 0, y: -120}, exp: 0/99/650, source: joined}
-  - {name: rhino, index: 1, position: {x: -45, y: -105}, exp: 0/99/1150, source: joined}
+  - {name: marksman, index: 0, position: {x: 0, y: -120}, source: joined}
+  - {name: rhino, index: 1, position: {x: -45, y: -105}, source: joined}
   - {name: fortress, index: 2, position: {x: 70, y: -150}, source: joined}
+outcome:
+  blue: {core_damage: 650}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 99}
+    - {index: 1, exp: 99}
 ticks: 299
 hash: 27:116f6c525e88b564dc5ab62aba7cf4cbb997530a6cf8df7ed29336b7232e0051

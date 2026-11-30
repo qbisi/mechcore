@@ -12,14 +12,18 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 200
   techs:
     hound: [chamber_compression]
   units:
   - {name: hound, index: 0, position: {x: 0, y: -150}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: rhino, index: 0, position: {x: 5, y: -95}, exp: 0/200/1150, source: joined}
+  - {name: rhino, index: 0, position: {x: 5, y: -95}, source: joined}
+outcome:
+  blue: {core_damage: 200}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 200}
 ticks: 323
 hash: 27:8b5c805bc47d3c322ee8af27519aa08c9181e5a44cb1be41bed80c7aa20d5462

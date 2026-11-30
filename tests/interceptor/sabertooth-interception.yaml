@@ -11,15 +11,23 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 300
   techs:
     sabertooth: [missile_interceptor]
   units:
-  - {name: sabertooth, index: 0, position: {x: 5, y: -105}, exp: 0/200/1300, source: joined}
+  - {name: sabertooth, index: 0, position: {x: 5, y: -105}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: stormcaller, index: 0, position: {x: 5, y: -40}, exp: 0/300/1100, source: joined}
-  - {name: stormcaller, index: 1, position: {x: -55, y: -40}, exp: 0/100/1100, source: joined}
+  - {name: stormcaller, index: 0, position: {x: 5, y: -40}, source: joined}
+  - {name: stormcaller, index: 1, position: {x: -55, y: -40}, source: joined}
+outcome:
+  blue:
+    core_damage: 300
+    units:
+    - {index: 0, exp: 200}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 300}
+    - {index: 1, exp: 100}
 ticks: 205
 hash: 27:d585ea2d1022f55183bdc183db3d9c8a0bb0bfb43a0ed5da8c834712f0973c22

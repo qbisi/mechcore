@@ -7,15 +7,14 @@ map_id: 1021
 seed: 992766078
 round: 4
 blue:
-  core_damage: 0
   officers: [advanced_defensive_tactics, cost_control_specialist, improved_wasp]
   techs:
     wasp: [energy_shield, high_explosive_ammo, ground_specialization, jump_drive, electromagnetic_shot, aerial_specialization, range_enhancement, armor_piercing_bullets, elite_marksman, ignite]
   energy_tower_skills: [enhanced_range, high_mobility]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: wasp, index: 0, position: {x: -35, y: -60}, exp: 900/900/900, equipments: [laser_sights]}
-  - {name: hacker, index: 1, position: {x: -45, y: -175}, level: 2, exp: 0/1262/1262, source: joined}
+  - {name: wasp, index: 0, position: {x: -35, y: -60}, exp: 900/900, equipments: [laser_sights]}
+  - {name: hacker, index: 1, position: {x: -45, y: -175}, level: 2, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
@@ -24,14 +23,13 @@ blue:
   battle_skills:
   - {name: smoke_bomb, positions: [{x: -40, y: 60}, {x: 20, y: 155}]}
 red:
-  core_damage: 304
   officers: [advanced_shield_device, quick_teleport, rhino_specialist, fortified_overlord]
   energy_tower_skills: [enhanced_range, high_mobility]
   tower_strengthen_levels: [4, 4]
   units:
   - {name: rhino, index: 0, position: {x: 155, y: -275}, level: 2, source: delivered}
-  - {name: overlord, index: 1, position: {x: 335, y: 55}, level: 7, exp: 0/473/11019, equipments: [mustang_production_line], travelling: true, source: joined}
-  - {name: centurion, index: 2, position: {x: -5, y: -95}, level: 4, exp: 0/68/10103, source: joined}
+  - {name: overlord, index: 1, position: {x: 335, y: 55}, level: 7, equipments: [mustang_production_line], travelling: true, source: joined}
+  - {name: centurion, index: 2, position: {x: -5, y: -95}, level: 4, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
@@ -39,6 +37,16 @@ red:
   - {name: shield, index: 0, position: {x: -170, y: -200}}
   battle_skills:
   - {name: lightning_storm, positions: [{x: -60, y: 170}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 1, exp: 1262}
+  red:
+    core_damage: 304
+    units:
+    - {index: 1, exp: 473}
+    - {index: 2, exp: 68}
 asserts:
 - sql: |
     SELECT tick, type, object__id, unit_type_id

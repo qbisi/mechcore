@@ -9,7 +9,6 @@ map_id: 1021
 seed: 799337051
 round: 3
 blue:
-  core_damage: 0
   officers: [advanced_offensive_tactics, fire_badger_specialist, mass_produced_melting_point]
   techs:
     melting_point: [energy_absorption, electromagnetic_barrage, energy_diffraction, crawler_production, armor_enhancement, range_enhancement]
@@ -17,7 +16,7 @@ blue:
   energy_tower_skills: [enhanced_range, high_mobility]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: melting_point, index: 0, position: {x: -20, y: -60}, level: 3, exp: 4987/4987/4987, rotated: true, equipments: [steel_ball_production_line]}
+  - {name: melting_point, index: 0, position: {x: -20, y: -60}, level: 3, exp: 4987/4987, rotated: true, equipments: [steel_ball_production_line]}
   - {name: fire_badger, index: 1, position: {x: 105, y: -300}, source: delivered}
   - {name: raiden, index: 2, position: {x: -180, y: -220}, level: 3, source: joined}
   constructions:
@@ -26,22 +25,29 @@ blue:
   battle_skills:
   - {name: mobile_beacon, positions: [{x: -55, y: -70}, {x: 142, y: -102}, {x: 63, y: 81}]}
 red:
-  core_damage: 708
   officers: [advanced_missile_device, advanced_targeting_system, fire_badger_specialist, extended_range_arclight]
   techs:
     arclight: [electromagnetic_shot, armor_enhancement, anti_aircraft_ammunition, shockwave, range_enhancement, elite_marksman, charged_shot]
   blueprints: [defense_enhancement_ii]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: fire_badger, index: 0, position: {x: 15, y: -210}, exp: 0/60/1400, source: delivered}
-  - {name: arclight, index: 1, position: {x: -60, y: -300}, level: 7, exp: 0/799/4722, equipments: [absorption_module], source: joined}
-  - {name: hound, index: 2, position: {x: -30, y: -90}, level: 6, exp: 0/156/4349, source: joined}
+  - {name: fire_badger, index: 0, position: {x: 15, y: -210}, source: delivered}
+  - {name: arclight, index: 1, position: {x: -60, y: -300}, level: 7, equipments: [absorption_module], source: joined}
+  - {name: hound, index: 2, position: {x: -30, y: -90}, level: 6, source: joined}
   constructions:
   - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
   contraptions:
   - {name: missile, index: 0, position: {x: 90, y: -170}}
   battle_skills:
   - {name: missile_strike, positions: [{x: 150, y: 175}]}
+outcome:
+  blue: {core_damage: 0}
+  red:
+    core_damage: 708
+    units:
+    - {index: 0, exp: 60}
+    - {index: 1, exp: 799}
+    - {index: 2, exp: 156}
 asserts:
 - sql: |
     SELECT tick, motion_state

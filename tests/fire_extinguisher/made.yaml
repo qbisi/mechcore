@@ -8,17 +8,21 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 350
   techs:
     hound: [fire_extinguisher]
     centurion: [summon_hounds]
   units:
   - {name: centurion, index: 0, position: {x: 5, y: -55}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: fortress, index: 0, position: {x: 0, y: -150}, exp: 0/680/1600, source: joined}
+  - {name: fortress, index: 0, position: {x: 0, y: -150}, source: joined}
   battle_skills:
   - {name: incendiary_bomb, positions: [{x: -60, y: -40}, {x: 60, y: -40}]}
+outcome:
+  blue: {core_damage: 350}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 680}
 ticks: 272
 hash: 27:ea1b5f951597c3f85037f431e3d7dfed1fd2605f5f736abf447d418803b6c29f

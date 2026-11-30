@@ -11,18 +11,26 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   units:
-  - {name: wasp, index: 0, position: {x: 5, y: -60}, exp: 0/900/900, source: joined}
+  - {name: wasp, index: 0, position: {x: 5, y: -60}, source: joined}
   battle_skills:
   - {name: electromagnetic_impact, positions: [{x: -5, y: 135}]}
 red:
-  core_damage: 204
   techs:
     fire_badger: [scorching_charge]
   units:
   - {name: fire_badger, index: 0, position: {x: 5, y: -130}, source: joined}
-  - {name: rhino, index: 1, position: {x: 5, y: -55}, exp: 0/200/1150, source: joined}
-  - {name: rhino, index: 2, position: {x: -45, y: -55}, exp: 0/200/1150, source: joined}
+  - {name: rhino, index: 1, position: {x: 5, y: -55}, source: joined}
+  - {name: rhino, index: 2, position: {x: -45, y: -55}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 900}
+  red:
+    core_damage: 204
+    units:
+    - {index: 1, exp: 200}
+    - {index: 2, exp: 200}
 ticks: 1637
 hash: 27:663caeb51dda6a0cc006a982b7293ad6cc8e21b2f19a7a745695acab2cb6ac2b

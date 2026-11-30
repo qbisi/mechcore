@@ -56,8 +56,8 @@ pub use catalog::{
 pub use compile::{BattleSkill, Placement, Plan, SidePlan, compile, compile_layout};
 pub use economy::game_build;
 pub use fight::{
-    Fight, FightBattleSkill, FightContraption, FightExperience, FightHash, FightKind, FightRelease,
-    FightSide, FightStanding, FightUnit, Source, Trajectory,
+    Fight, FightHash, FightKind, FightOutcome, InterceptorOutcome, MissileOutcome, OilOutcome,
+    OutcomeSide, ShieldOutcome, ShieldSource, Source, Trajectory, UnitOutcome,
 };
 pub use grbr::{GrbrRoundRetained, GrbrStanding, retained_from_grbr_round, rotate_oil_grid_rows};
 pub use layout::{

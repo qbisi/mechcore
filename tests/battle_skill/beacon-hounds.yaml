@@ -9,16 +9,24 @@ map_id: 1021
 seed: 4242
 round: 2
 blue:
-  core_damage: 0
   units:
-  - {name: hound, index: 0, position: {x: -150, y: -200}, exp: 0/400/750}
+  - {name: hound, index: 0, position: {x: -150, y: -200}}
   - {name: marksman, index: 1, position: {x: 100, y: -150}}
   battle_skills:
   - {name: mobile_beacon, positions: [{x: -150, y: -200}, {x: -250, y: -100}, {x: -250, y: 50}]}
 red:
-  core_damage: 100
   units:
-  - {name: marksman, index: 0, position: {x: 0, y: -150}, exp: 0/400/650}
-  - {name: marksman, index: 1, position: {x: -60, y: -150}, exp: 0/200/650}
+  - {name: marksman, index: 0, position: {x: 0, y: -150}}
+  - {name: marksman, index: 1, position: {x: -60, y: -150}}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 400}
+  red:
+    core_damage: 100
+    units:
+    - {index: 0, exp: 400}
+    - {index: 1, exp: 200}
 ticks: 1392
 hash: 27:dbc2a3a09831d2d521e1e9e79783d74dd721f5da3be6bef47c02be5afd2b5479

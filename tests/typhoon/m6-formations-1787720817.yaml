@@ -7,14 +7,19 @@ map_id: 1021
 seed: 1787720817
 round: 1
 blue:
-  core_damage: 0
   units:
-  - {name: typhoon, index: 0, position: {x: 0, y: -120}, exp: 0/18/1950, source: joined}
-  - {name: typhoon, index: 1, position: {x: 0, y: -80}, exp: 0/374/1950, source: joined}
+  - {name: typhoon, index: 0, position: {x: 0, y: -120}, source: joined}
+  - {name: typhoon, index: 1, position: {x: 0, y: -80}, source: joined}
 red:
-  core_damage: 500
   units:
   - {name: crawler, index: 0, position: {x: 5, y: -70}, source: joined}
   - {name: marksman, index: 1, position: {x: 0, y: -110}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 18}
+    - {index: 1, exp: 374}
+  red: {core_damage: 500}
 ticks: 239
 hash: 27:a5d19d3c826f7ebabf79374e7ef9f77194f5d732604e45badb171cafd5111d15

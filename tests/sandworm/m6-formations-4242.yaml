@@ -7,14 +7,19 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   units:
-  - {name: sandworm, index: 0, position: {x: 0, y: -130}, exp: 0/134/2000, source: joined}
-  - {name: sandworm, index: 1, position: {x: 0, y: -80}, exp: 0/258/2000, source: joined}
+  - {name: sandworm, index: 0, position: {x: 0, y: -130}, source: joined}
+  - {name: sandworm, index: 1, position: {x: 0, y: -80}, source: joined}
 red:
-  core_damage: 700
   units:
   - {name: crawler, index: 0, position: {x: 5, y: -70}, source: joined}
   - {name: marksman, index: 1, position: {x: 0, y: -110}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 134}
+    - {index: 1, exp: 258}
+  red: {core_damage: 700}
 ticks: 366
 hash: 27:947753e5aebabaeb5e83446814099223dae1ae92f5fc9357cfe0fc5713b3d689

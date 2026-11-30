@@ -17,14 +17,18 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     melting_point: [energy_diffraction]
   units:
-  - {name: melting_point, index: 0, position: {x: 0, y: -100}, exp: 0/400/1400, source: joined}
+  - {name: melting_point, index: 0, position: {x: 0, y: -100}, source: joined}
 red:
-  core_damage: 350
   units:
   - {name: rhino, index: 0, position: {x: 5, y: -95}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 400}
+  red: {core_damage: 350}
 ticks: 174
 hash: 27:ac29f3c206e29496276606aa4c6f1ed0ecedb0ab7d8a93d14447289b69f1908a

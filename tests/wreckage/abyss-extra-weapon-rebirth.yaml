@@ -10,7 +10,6 @@ map_id: 1021
 seed: 534258320
 round: 3
 blue:
-  core_damage: 125
   officers: [fire_badger_specialist]
   techs:
     abyss: [wreckage_recycling, vertical_sweep, range_enhancement, disintegration, dark_companion, swarm_missiles, photon_coating]
@@ -18,14 +17,13 @@ blue:
   tower_strengthen_levels: [4, 4]
   units:
   - {name: fire_badger, index: 0, position: {x: -135, y: -230}, source: delivered}
-  - {name: abyss, index: 1, position: {x: 25, y: -185}, level: 6, exp: 0/4980/27835, source: joined}
+  - {name: abyss, index: 1, position: {x: 25, y: -185}, level: 6, source: joined}
   - {name: arclight, index: 2, position: {x: 250, y: -100}, source: joined}
   contraptions:
-  - {name: interceptor, index: 0, position: {x: 145, y: -135}, retained: false}
+  - {name: interceptor, index: 0, position: {x: 145, y: -135}}
   battle_skills:
   - {name: mobile_beacon, positions: [{x: 30, y: -190}, {x: -60, y: -20}, {x: 110, y: 65}]}
 red:
-  core_damage: 0
   officers: [advanced_defensive_tactics, fire_badger_specialist, extended_range_phoenix]
   techs:
     phoenix: [energy_shield, jump_drive, electromagnetic_shot, quantum_reassembly, range_enhancement, launcher_overload, elite_marksman, charged_shot]
@@ -33,13 +31,27 @@ red:
   energy_tower_skills: [enhanced_range, high_mobility]
   tower_strengthen_levels: [1, 3]
   units:
-  - {name: phoenix, index: 0, position: {x: -120, y: -140}, level: 4, exp: 0/5837/5837, rotated: true, equipments: [laser_sights]}
-  - {name: fire_badger, index: 1, position: {x: -235, y: -50}, exp: 0/50/1400, source: delivered}
+  - {name: phoenix, index: 0, position: {x: -120, y: -140}, level: 4, rotated: true, equipments: [laser_sights]}
+  - {name: fire_badger, index: 1, position: {x: -235, y: -50}, source: delivered}
   - {name: void_eye, index: 2, position: {x: -130, y: -50}, level: 6, source: joined}
   contraptions:
-  - {name: missile, index: 0, position: {x: 235, y: -155}, retained: false}
+  - {name: missile, index: 0, position: {x: 235, y: -155}}
   battle_skills:
   - {name: mobilize_battleship, positions: [{x: 155, y: -195}]}
+outcome:
+  blue:
+    core_damage: 125
+    units:
+    - {index: 1, exp: 4980}
+    interceptors:
+    - {index: 0, retained: false}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 5837}
+    - {index: 1, exp: 50}
+    missiles:
+    - {index: 0, retained: false}
 asserts:
 - sql: |-
     SELECT tick,unit_id,life__current FROM units WHERE unit_id=4 AND tick IN (422,423) ORDER BY tick

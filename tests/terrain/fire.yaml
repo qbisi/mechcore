@@ -12,16 +12,21 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   units:
-  - {name: marksman, index: 0, position: {x: -20, y: -150}, exp: 0/256/650, source: joined}
-  - {name: marksman, index: 1, position: {x: 20, y: -150}, exp: 0/336/650, source: joined}
+  - {name: marksman, index: 0, position: {x: -20, y: -150}, source: joined}
+  - {name: marksman, index: 1, position: {x: 20, y: -150}, source: joined}
   battle_skills:
   - {name: incendiary_bomb, positions: [{x: -60, y: -40}, {x: 60, y: -40}]}
 red:
-  core_damage: 200
   units:
   - {name: sledgehammer, index: 0, position: {x: 5, y: -60}, source: joined}
   - {name: crawler, index: 1, position: {x: 5, y: -110}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 256}
+    - {index: 1, exp: 336}
+  red: {core_damage: 200}
 ticks: 288
 hash: 27:f77380c0b346af1a41687bb71f8be2ba49e9ddf7c0d1849d238b8c801240c7a2

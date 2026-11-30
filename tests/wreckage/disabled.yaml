@@ -10,13 +10,11 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     rhino: [wreckage_recycling]
   units:
-  - {name: rhino, index: 0, position: {x: 5, y: -35}, exp: 0/1000/1150, source: joined}
+  - {name: rhino, index: 0, position: {x: 5, y: -35}, source: joined}
 red:
-  core_damage: 200
   units:
   - {name: marksman, index: 0, position: {x: 0, y: -20}, source: joined}
   - {name: marksman, index: 1, position: {x: -40, y: -40}, source: joined}
@@ -24,5 +22,11 @@ red:
   - {name: arclight, index: 3, position: {x: 280, y: -300}, source: joined}
   battle_skills:
   - {name: electromagnetic_impact, positions: [{x: -5, y: 30}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 1000}
+  red: {core_damage: 200}
 ticks: 650
 hash: 27:b4609d04af441ad980e007fe09fa0444decb6024cb1c82e09ec9987ef3a64b49

@@ -7,16 +7,24 @@ map_id: 1021
 seed: 4242
 round: 2
 blue:
-  core_damage: 0
   techs:
     arclight: [range_enhancement, charged_shot]
   units:
   - {name: marksman, index: 0, position: {x: 0, y: -150}}
-  - {name: arclight, index: 1, position: {x: -310, y: 20}, exp: 0/400/750, travelling: true, source: joined}
+  - {name: arclight, index: 1, position: {x: -310, y: 20}, travelling: true, source: joined}
 red:
-  core_damage: 100
   units:
-  - {name: marksman, index: 0, position: {x: 0, y: -150}, exp: 0/200/650}
-  - {name: marksman, index: 1, position: {x: -60, y: -150}, exp: 0/200/650}
+  - {name: marksman, index: 0, position: {x: 0, y: -150}}
+  - {name: marksman, index: 1, position: {x: -60, y: -150}}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 1, exp: 400}
+  red:
+    core_damage: 100
+    units:
+    - {index: 0, exp: 200}
+    - {index: 1, exp: 200}
 ticks: 1041
 hash: 27:07c65b4cc38d97f132d6a2990fdbaab24c791608760dfa0dea4ce323adabbf9d

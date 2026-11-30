@@ -11,14 +11,18 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 200
   techs:
     fire_badger: [napalm]
   units:
   - {name: fire_badger, index: 0, position: {x: 5, y: -100}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: rhino, index: 0, position: {x: 5, y: -95}, exp: 0/402/1150, source: joined}
+  - {name: rhino, index: 0, position: {x: 5, y: -95}, source: joined}
+outcome:
+  blue: {core_damage: 200}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 402}
 ticks: 247
 hash: 27:94fec4b1839e123fe58f4798b8ae4a7347a17984bc56f954158a1332d806c6cc

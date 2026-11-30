@@ -6,12 +6,16 @@ map_id: 1021
 seed: 1787720817
 round: 1
 blue:
-  core_damage: 0
   units:
-  - {name: mountain, index: 0, position: {x: -65, y: -65}, exp: 0/400/3200, rotated: true, source: joined}
+  - {name: mountain, index: 0, position: {x: -65, y: -65}, rotated: true, source: joined}
 red:
-  core_damage: 500
   units:
   - {name: rhino, index: 0, position: {x: -35, y: -95}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 400}
+  red: {core_damage: 500}
 ticks: 57
 hash: 27:df31e00f6fa6649c8c73e9f1fed7aeba6569ad01b12c8ba46c69e294d3596a87

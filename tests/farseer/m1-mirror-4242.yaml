@@ -6,12 +6,16 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   units:
   - {name: farseer, index: 0, position: {x: -5, y: -105}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: farseer, index: 0, position: {x: -5, y: -105}, exp: 0/600/1800, source: joined}
+  - {name: farseer, index: 0, position: {x: -5, y: -105}, source: joined}
+outcome:
+  blue: {core_damage: 0}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 600}
 ticks: 244
 hash: 27:0196ad749a9f3c3d6c40823530b92865051f9988758f8d36e1977623a82e5b30

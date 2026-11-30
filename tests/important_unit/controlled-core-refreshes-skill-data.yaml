@@ -8,19 +8,17 @@ map_id: 1021
 seed: 1743405736
 round: 2
 blue:
-  core_damage: 451
   officers: [quick_teleport, speed_specialist, improved_sledgehammer]
   blueprints: [defense_enhancement]
   tower_strengthen_levels: [4, 4]
   units:
   - {name: sledgehammer, index: 0, position: {x: -310, y: 235}, level: 4, equipments: [dominion_core], travelling: true, source: joined}
-  - {name: mountain, index: 1, position: {x: 245, y: -115}, level: 6, exp: 0/200/18556, source: joined}
+  - {name: mountain, index: 1, position: {x: 245, y: -115}, level: 6, source: joined}
   contraptions:
   - {name: shield, index: 0, position: {x: -50, y: -175}}
   battle_skills:
   - {name: smoke_bomb, positions: [{x: -120, y: 105}, {x: 255, y: 55}]}
 red:
-  core_damage: 0
   officers: [advanced_targeting_system, aerial_specialist]
   techs:
     hacker: [range_enhancement]
@@ -28,12 +26,24 @@ red:
   energy_tower_skills: [enhanced_range, high_mobility]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: hacker, index: 0, position: {x: 85, y: -255}, level: 2, exp: 631/1262/1262, equipments: [anti_interference_module]}
-  - {name: phantom_ray, index: 1, position: {x: -195, y: -170}, level: 5, exp: 0/1680/5210, source: joined}
+  - {name: hacker, index: 0, position: {x: 85, y: -255}, level: 2, exp: 631/1262, equipments: [anti_interference_module]}
+  - {name: phantom_ray, index: 1, position: {x: -195, y: -170}, level: 5, source: joined}
   contraptions:
-  - {name: interceptor, index: 0, position: {x: -185, y: -125}, retained: false}
+  - {name: interceptor, index: 0, position: {x: -185, y: -125}}
   battle_skills:
   - {name: sticky_oil_bomb, positions: [{x: 165, y: -55}, {x: -175, y: 195}]}
+outcome:
+  blue:
+    core_damage: 451
+    units:
+    - {index: 1, exp: 200}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 1262}
+    - {index: 1, exp: 1680}
+    interceptors:
+    - {index: 0, retained: false}
 asserts:
 - sql: |
     SELECT u.tick, u.team_id, s.enabled__current_attack_interval,

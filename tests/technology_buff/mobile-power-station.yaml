@@ -14,17 +14,25 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     vortex: [mobile_power_station]
   units:
   - {name: vortex, index: 0, position: {x: 0, y: -120}, source: joined}
   - {name: marksman, index: 1, position: {x: 20, y: -120}, source: joined}
-  - {name: wasp, index: 2, position: {x: -45, y: -120}, exp: 0/600/900, source: joined}
-  - {name: marksman, index: 3, position: {x: 60, y: -250}, exp: 0/200/650, source: joined}
+  - {name: wasp, index: 2, position: {x: -45, y: -120}, source: joined}
+  - {name: marksman, index: 3, position: {x: 60, y: -250}, source: joined}
 red:
-  core_damage: 304
   units:
-  - {name: fortress, index: 0, position: {x: 0, y: -150}, exp: 0/400/1600, source: joined}
+  - {name: fortress, index: 0, position: {x: 0, y: -150}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 2, exp: 600}
+    - {index: 3, exp: 200}
+  red:
+    core_damage: 304
+    units:
+    - {index: 0, exp: 400}
 ticks: 514
 hash: 27:1b56813c68cc5acad4c979663f4b99413fe72d59facbe401eec4060754b940d1

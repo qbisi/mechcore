@@ -996,7 +996,7 @@ fn execute_simulation(
     }
     .map_err(|e| RpcError::from_failure("simulate", Failure::refused(e)))?;
 
-    let settlement_names = plan.settlement_names();
+    let outcome_names = plan.outcome_names();
     let mut observation = plan.run(&layout, cancel).map_err(|e| {
         if e.is_cancelled() {
             RpcError::cancelled("simulate")
@@ -1011,10 +1011,8 @@ fn execute_simulation(
     if let Some(evidence) = observation.evidence {
         let fight = crate::outcome::observed(layout, evidence, observation.tick)
             .map_err(|f| RpcError::from_failure("simulate", f))?;
-        for name in settlement_names {
-            observation
-                .values
-                .insert(name, json!({"blue": fight.blue, "red": fight.red}));
+        for name in outcome_names {
+            observation.values.insert(name, json!(fight.outcome));
         }
     }
 

@@ -8,15 +8,19 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     overlord: [jump_drive]
   units:
-  - {name: overlord, index: 0, position: {x: -5, y: -105}, exp: 0/600/1750, source: joined}
+  - {name: overlord, index: 0, position: {x: -5, y: -105}, source: joined}
 red:
-  core_damage: 400
   units:
   - {name: rhino, index: 0, position: {x: 5, y: -95}, source: joined}
   - {name: marksman, index: 1, position: {x: 60, y: -150}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 600}
+  red: {core_damage: 400}
 ticks: 361
 hash: 27:aec6275aa1e278c2cbb6ff40d44a53ddac36b522391288bbe18e26496d594b87

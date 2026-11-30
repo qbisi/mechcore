@@ -908,6 +908,40 @@ fn rpc_convert_act_and_simulate_round_trip_expanded_battle_skill_sub_effects() {
 }
 
 #[test]
+fn rpc_simulate_defaults_to_outcome_collect() {
+    let req_convert = json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "convert",
+        "params": {
+            "input": skill_sub_effects_match_yaml(),
+            "to": "state",
+            "round": 2,
+            "apply_actions": true
+        }
+    });
+    let (convert_replies, stderr, st_conv) = roundtrip(&[&req_convert.to_string()], &[]);
+    assert!(st_conv.success(), "stderr={stderr}");
+    let state = &convert_replies[0]["result"]["state"];
+
+    let req = json!({
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "simulate",
+        "params": {
+            "context": {"state": state}
+        }
+    });
+    let req_str = req.to_string();
+    let (replies, stderr, st) = roundtrip(&[&req_str], &[]);
+    assert!(st.success(), "stderr={stderr}");
+    let outcome = &replies[0]["result"]["collect"]["outcome"];
+    assert!(outcome["blue"]["core_damage"].is_i64(), "{replies:?}");
+    assert!(outcome["red"]["core_damage"].is_i64(), "{replies:?}");
+    assert!(outcome["blue"].get("techs").is_none());
+}
+
+#[test]
 fn rpc_catalog_export_and_param_validation() {
     let omit_params = json!({"jsonrpc": "2.0", "id": 1, "method": "catalog"});
     let empty_params = json!({"jsonrpc": "2.0", "id": 2, "method": "catalog", "params": {}});

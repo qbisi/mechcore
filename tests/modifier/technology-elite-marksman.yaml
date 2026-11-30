@@ -14,16 +14,24 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 350
   techs:
     marksman: [elite_marksman]
   units:
-  - {name: marksman, index: 0, position: {x: 0, y: -150}, level: 3, exp: 0/300/2315, source: joined}
-  - {name: marksman, index: 1, position: {x: 100, y: -150}, exp: 0/100/650, source: joined}
+  - {name: marksman, index: 0, position: {x: 0, y: -150}, level: 3, source: joined}
+  - {name: marksman, index: 1, position: {x: 100, y: -150}, source: joined}
 red:
-  core_damage: 0
   units:
   - {name: rhino, index: 0, position: {x: 5, y: -45}, source: joined}
-  - {name: fortress, index: 1, position: {x: 100, y: -100}, exp: 0/1200/1600, source: joined}
+  - {name: fortress, index: 1, position: {x: 100, y: -100}, source: joined}
+outcome:
+  blue:
+    core_damage: 350
+    units:
+    - {index: 0, exp: 300}
+    - {index: 1, exp: 100}
+  red:
+    core_damage: 0
+    units:
+    - {index: 1, exp: 1200}
 ticks: 475
 hash: 27:f2d6c6916cf15775ad9a0213183b25c83416f2a1d0f1d69296d00288ce98af6b

@@ -8,16 +8,15 @@ map_id: 1021
 seed: 1476934379
 round: 3
 blue:
-  core_damage: 0
   officers: [advanced_missile_device, advanced_targeting_system, sabertooth_specialist, improved_overlord]
   techs:
     overlord: [high_explosive_ammo, field_maintenance, overlord_artillery, mothership, jump_drive, armor_enhancement, range_enhancement, launcher_overload, photon_emission]
   blueprints: [attack_enhancement_ii]
   tower_strengthen_levels: [3, 4]
   units:
-  - {name: sabertooth, index: 0, position: {x: -255, y: -35}, exp: 0/227/1300, source: delivered}
-  - {name: overlord, index: 1, position: {x: -175, y: -35}, level: 4, exp: 0/1983/7858, equipments: [laser_sights], source: joined}
-  - {name: vortex, index: 2, position: {x: 70, y: -70}, level: 4, exp: 0/72/3368, source: joined}
+  - {name: sabertooth, index: 0, position: {x: -255, y: -35}, source: delivered}
+  - {name: overlord, index: 1, position: {x: -175, y: -35}, level: 4, equipments: [laser_sights], source: joined}
+  - {name: vortex, index: 2, position: {x: 70, y: -70}, level: 4, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   contraptions:
@@ -25,7 +24,6 @@ blue:
   battle_skills:
   - {name: orbital_bombardment, positions: [{x: 50, y: 150}]}
 red:
-  core_damage: 700
   officers: [advanced_missile_device, quick_teleport, sabertooth_specialist]
   energy_tower_skills: [high_mobility]
   tower_strengthen_levels: [3, 4]
@@ -36,9 +34,20 @@ red:
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   contraptions:
-  - {name: missile, index: 0, position: {x: 220, y: -175}, retained: false}
+  - {name: missile, index: 0, position: {x: 220, y: -175}}
   battle_skills:
   - {name: underground_threat, positions: [{x: 95, y: -230}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 227}
+    - {index: 1, exp: 1983}
+    - {index: 2, exp: 72}
+  red:
+    core_damage: 700
+    missiles:
+    - {index: 0, retained: false}
 asserts:
 - sql: |
     SELECT tick, unit_id, motion_state, velocity__x, velocity__z

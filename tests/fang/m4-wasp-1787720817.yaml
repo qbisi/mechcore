@@ -6,12 +6,19 @@ map_id: 1021
 seed: 1787720817
 round: 1
 blue:
-  core_damage: 85
   units:
-  - {name: fang, index: 0, position: {x: 5, y: -100}, exp: 0/238/600, source: joined}
+  - {name: fang, index: 0, position: {x: 5, y: -100}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: wasp, index: 0, position: {x: 5, y: -100}, exp: 0/216/900, source: joined}
+  - {name: wasp, index: 0, position: {x: 5, y: -100}, source: joined}
+outcome:
+  blue:
+    core_damage: 85
+    units:
+    - {index: 0, exp: 238}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 216}
 ticks: 247
 hash: 27:309d7af24a62de06c7272a72c1240b8ebaabdfceaecb4a76c83e4dd9a4a55420

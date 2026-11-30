@@ -10,36 +10,60 @@ map_id: 1032
 seed: 886311192
 round: 2
 blue:
-  core_damage: 550
   officers: [giant_specialist]
   units:
-  - {name: void_eye, index: 1, position: {x: 150, y: -120}, exp: 70/144/650}
-  - {name: void_eye, index: 2, position: {x: -140, y: -110}, exp: 55/226/650, rotated: true}
-  - {name: tarantula, index: 3, position: {x: -135, y: -145}, exp: 131/334/1500}
-  - {name: tarantula, index: 4, position: {x: 135, y: -145}, exp: 280/444/1500}
-  - {name: fang, index: 5, position: {x: -120, y: -185}, exp: 21/188/600, rotated: true}
-  - {name: fang, index: 6, position: {x: 120, y: -185}, exp: 411/445/600, rotated: true}
-  - {name: sabertooth, index: 7, position: {x: -85, y: -145}, exp: 0/685/1300, source: joined}
-  - {name: crawler, index: 8, position: {x: 140, y: -205}, exp: 0/36/450, rotated: true, source: joined}
-  - {name: crawler, index: 9, position: {x: -140, y: -205}, exp: 0/35/450, rotated: true, source: joined}
-  - {name: fang, index: 10, position: {x: -180, y: -115}, exp: 0/260/600, rotated: true, source: joined}
+  - {name: void_eye, index: 1, position: {x: 150, y: -120}, exp: 70/650}
+  - {name: void_eye, index: 2, position: {x: -140, y: -110}, exp: 55/650, rotated: true}
+  - {name: tarantula, index: 3, position: {x: -135, y: -145}, exp: 131/1500}
+  - {name: tarantula, index: 4, position: {x: 135, y: -145}, exp: 280/1500}
+  - {name: fang, index: 5, position: {x: -120, y: -185}, exp: 21/600, rotated: true}
+  - {name: fang, index: 6, position: {x: 120, y: -185}, exp: 411/600, rotated: true}
+  - {name: sabertooth, index: 7, position: {x: -85, y: -145}, source: joined}
+  - {name: crawler, index: 8, position: {x: 140, y: -205}, rotated: true, source: joined}
+  - {name: crawler, index: 9, position: {x: -140, y: -205}, rotated: true, source: joined}
+  - {name: fang, index: 10, position: {x: -180, y: -115}, rotated: true, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
 red:
-  core_damage: 0
   officers: [speed_specialist]
   units:
-  - {name: vortex, index: 1, position: {x: 140, y: -150}, exp: 536/690/750}
-  - {name: vortex, index: 2, position: {x: -140, y: -150}, exp: 687/750/750}
-  - {name: tarantula, index: 3, position: {x: -95, y: -135}, exp: 93/984/1500}
-  - {name: tarantula, index: 4, position: {x: 95, y: -135}, exp: 711/884/1500}
-  - {name: crawler, index: 5, position: {x: 135, y: -190}, exp: 19/46/450}
-  - {name: crawler, index: 6, position: {x: -135, y: -190}, exp: 27/100/450}
-  - {name: phoenix, index: 7, position: {x: 180, y: -210}, exp: 0/632/1300, source: joined}
-  - {name: centurion, index: 8, position: {x: -115, y: -165}, exp: 0/832/2250, source: joined}
-  - {name: crawler, index: 9, position: {x: 0, y: -205}, exp: 0/61/450, rotated: true, source: joined}
+  - {name: vortex, index: 1, position: {x: 140, y: -150}, exp: 536/750}
+  - {name: vortex, index: 2, position: {x: -140, y: -150}, exp: 687/750}
+  - {name: tarantula, index: 3, position: {x: -95, y: -135}, exp: 93/1500}
+  - {name: tarantula, index: 4, position: {x: 95, y: -135}, exp: 711/1500}
+  - {name: crawler, index: 5, position: {x: 135, y: -190}, exp: 19/450}
+  - {name: crawler, index: 6, position: {x: -135, y: -190}, exp: 27/450}
+  - {name: phoenix, index: 7, position: {x: 180, y: -210}, source: joined}
+  - {name: centurion, index: 8, position: {x: -115, y: -165}, source: joined}
+  - {name: crawler, index: 9, position: {x: 0, y: -205}, rotated: true, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+outcome:
+  blue:
+    core_damage: 550
+    units:
+    - {index: 1, exp: 144}
+    - {index: 2, exp: 226}
+    - {index: 3, exp: 334}
+    - {index: 4, exp: 444}
+    - {index: 5, exp: 188}
+    - {index: 6, exp: 445}
+    - {index: 7, exp: 685}
+    - {index: 8, exp: 36}
+    - {index: 9, exp: 35}
+    - {index: 10, exp: 260}
+  red:
+    core_damage: 0
+    units:
+    - {index: 1, exp: 690}
+    - {index: 2, exp: 750}
+    - {index: 3, exp: 984}
+    - {index: 4, exp: 884}
+    - {index: 5, exp: 46}
+    - {index: 6, exp: 100}
+    - {index: 7, exp: 632}
+    - {index: 8, exp: 832}
+    - {index: 9, exp: 61}
 ticks: 1438
 hash: 27:512f23b415a2106b7884de9203a419bbf59e5053f249a6bca509207a0ccf2bb5

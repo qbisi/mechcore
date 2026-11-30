@@ -12,15 +12,22 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     wasp: [ground_specialization]
   units:
-  - {name: wasp, index: 0, position: {x: 5, y: -100}, exp: 0/600/900, source: joined}
+  - {name: wasp, index: 0, position: {x: 5, y: -100}, source: joined}
 red:
-  core_damage: 136
   units:
   - {name: arclight, index: 0, position: {x: 30, y: -80}, source: joined}
-  - {name: phoenix, index: 1, position: {x: -20, y: -90}, exp: 0/136/1300, source: joined}
+  - {name: phoenix, index: 1, position: {x: -20, y: -90}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 600}
+  red:
+    core_damage: 136
+    units:
+    - {index: 1, exp: 136}
 ticks: 215
 hash: 27:9fe6a0dfcce965661228ccb0062686a94b74bcb8df6f4ea8c38cd3365ea3595a

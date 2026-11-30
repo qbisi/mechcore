@@ -11,15 +11,19 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     typhoon: [field_entrenchment]
   units:
-  - {name: typhoon, index: 0, position: {x: 0, y: -40}, exp: 0/600/1950, source: joined}
+  - {name: typhoon, index: 0, position: {x: 0, y: -40}, source: joined}
 red:
-  core_damage: 250
   units:
   - {name: arclight, index: 0, position: {x: 0, y: -20}, source: joined}
   - {name: arclight, index: 1, position: {x: 280, y: -300}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 600}
+  red: {core_damage: 250}
 ticks: 804
 hash: 27:acdf63a688eb6342e6fb2691e0bf3cf5393e1bc6a9c2f110a78bea2823af8b67

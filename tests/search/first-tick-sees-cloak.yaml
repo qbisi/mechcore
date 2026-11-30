@@ -8,33 +8,40 @@ map_id: 1021
 seed: 318140855
 round: 4
 blue:
-  core_damage: 301
   officers: [advanced_targeting_system, typhoon_specialist, extended_range_arclight]
   techs:
     arclight: [electromagnetic_shot, armor_enhancement, anti_aircraft_ammunition, shockwave, range_enhancement, elite_marksman, charged_shot]
   blueprints: [attack_enhancement_ii]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: arclight, index: 0, position: {x: 110, y: -40}, level: 5, exp: 3908/3908/3908, equipments: [small_amplifying_core]}
+  - {name: arclight, index: 0, position: {x: 110, y: -40}, level: 5, exp: 3908/3908, equipments: [small_amplifying_core]}
   - {name: typhoon, index: 1, position: {x: -270, y: -120}, source: delivered}
-  - {name: typhoon, index: 2, position: {x: 60, y: -100}, level: 6, exp: 0/11000/11308, source: joined}
+  - {name: typhoon, index: 2, position: {x: 60, y: -100}, level: 6, source: joined}
   battle_skills:
   - {name: mobile_beacon, positions: [{x: -290, y: -50}, {x: -90, y: -39}, {x: 100, y: -101}]}
 red:
-  core_damage: 0
   officers: [advanced_power_system, typhoon_specialist, extended_range_phantom_ray]
   techs:
     phantom_ray: [energy_shield, high_explosive_ammo, burst_mode, armor_enhancement, ground_targeting, stealth_cloak, range_enhancement, sticky_oil_bomb]
   blueprints: [defense_enhancement]
   energy_tower_skills: [high_mobility]
   units:
-  - {name: phantom_ray, index: 0, position: {x: 180, y: -185}, level: 7, exp: 6296/6296/6296, rotated: true, equipments: [laser_sights]}
+  - {name: phantom_ray, index: 0, position: {x: 180, y: -185}, level: 7, exp: 6296/6296, rotated: true, equipments: [laser_sights]}
   - {name: typhoon, index: 1, position: {x: 0, y: -70}, source: delivered}
-  - {name: vulcan, index: 2, position: {x: -60, y: -60}, level: 7, exp: 0/3450/15237, source: joined}
+  - {name: vulcan, index: 2, position: {x: -60, y: -60}, level: 7, source: joined}
   contraptions:
   - {name: interceptor, index: 0, position: {x: 35, y: -125}}
   battle_skills:
   - {name: mobilize_battleship, positions: [{x: 290, y: 40}]}
+outcome:
+  blue:
+    core_damage: 301
+    units:
+    - {index: 2, exp: 11000}
+  red:
+    core_damage: 0
+    units:
+    - {index: 2, exp: 3450}
 asserts:
 - sql: |
     SELECT u.tick, u.unit_id, u.mech_lock_target__kind, u.mech_lock_target__id,

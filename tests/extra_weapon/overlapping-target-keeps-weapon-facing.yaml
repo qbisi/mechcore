@@ -10,7 +10,6 @@ map_id: 1021
 seed: 1389744615
 round: 2
 blue:
-  core_damage: 592
   officers: [advanced_shield_device, quick_teleport, aerial_specialist, mass_produced_sandworm]
   techs:
     sandworm: [burrow_maintenance, armor_enhancement, anti_aerial, replicate, sandstorm, strike, mechanical_rage, mechanical_division]
@@ -18,16 +17,15 @@ blue:
   energy_tower_skills: [enhanced_range]
   tower_strengthen_levels: [4, 1]
   units:
-  - {name: sandworm, index: 0, position: {x: -320, y: 180}, level: 9, exp: 0/306/13455, rotated: true, equipments: [barrier], travelling: true, source: joined}
-  - {name: raiden, index: 1, position: {x: 270, y: -130}, level: 6, exp: 0/2042/13917, source: joined}
+  - {name: sandworm, index: 0, position: {x: -320, y: 180}, level: 9, rotated: true, equipments: [barrier], travelling: true, source: joined}
+  - {name: raiden, index: 1, position: {x: 270, y: -130}, level: 6, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   contraptions:
-  - {name: shield, index: 0, position: {x: -175, y: -150}, retained: false}
+  - {name: shield, index: 0, position: {x: -175, y: -150}}
   battle_skills:
   - {name: acid_blast, positions: [{x: -290, y: 240}, {x: 10, y: 255}]}
 red:
-  core_damage: 0
   officers: [advanced_shield_device, fortified_specialist, improved_overlord]
   techs:
     overlord: [high_explosive_ammo, field_maintenance, overlord_artillery, mothership, jump_drive, armor_enhancement, range_enhancement, launcher_overload, photon_emission]
@@ -35,14 +33,26 @@ red:
   energy_tower_skills: [high_mobility]
   tower_strengthen_levels: [3, 1]
   units:
-  - {name: overlord, index: 0, position: {x: 95, y: -155}, level: 7, exp: 11019/11019/11019, rotated: true, equipments: [mustang_production_line]}
-  - {name: sledgehammer, index: 1, position: {x: 45, y: -240}, level: 6, exp: 0/2125/7539, source: joined}
+  - {name: overlord, index: 0, position: {x: 95, y: -155}, level: 7, exp: 11019/11019, rotated: true, equipments: [mustang_production_line]}
+  - {name: sledgehammer, index: 1, position: {x: 45, y: -240}, level: 6, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   contraptions:
   - {name: shield, index: 0, position: {x: -230, y: -80}}
   battle_skills:
   - {name: mobile_beacon_card, positions: [{x: 5, y: -210}, {x: 107, y: -40}, {x: -56, y: -153}]}
+outcome:
+  blue:
+    core_damage: 592
+    units:
+    - {index: 0, exp: 306}
+    - {index: 1, exp: 2042}
+    shields:
+    - {source: contraption, index: 0, retained: false}
+  red:
+    core_damage: 0
+    units:
+    - {index: 1, exp: 2125}
 asserts:
 - sql: |
     SELECT tick, rotation

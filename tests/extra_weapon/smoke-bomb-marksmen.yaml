@@ -15,16 +15,20 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     mountain: [smoke_bomb]
   units:
-  - {name: mountain, index: 0, position: {x: 5, y: -205}, exp: 0/800/3200, source: joined}
+  - {name: mountain, index: 0, position: {x: 5, y: -205}, source: joined}
 red:
-  core_damage: 500
   units:
   - {name: marksman, index: 0, position: {x: -40, y: -100}, source: joined}
   - {name: marksman, index: 1, position: {x: 40, y: -100}, source: joined}
   - {name: rhino, index: 2, position: {x: 5, y: -155}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 800}
+  red: {core_damage: 500}
 ticks: 377
 hash: 27:86687f4d29c41de00b844122c49bb468bc6b7768d133458f54efd51298ab6680

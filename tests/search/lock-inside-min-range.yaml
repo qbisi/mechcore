@@ -15,16 +15,25 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   units:
-  - {name: rhino, index: 0, position: {x: 5, y: -45}, exp: 0/1150/1150, source: joined}
+  - {name: rhino, index: 0, position: {x: 5, y: -45}, source: joined}
   contraptions:
-  - {name: interceptor, index: 0, position: {x: 5, y: -145}, retained: false}
+  - {name: interceptor, index: 0, position: {x: 5, y: -145}}
 red:
-  core_damage: 200
   units:
   - {name: stormcaller, index: 0, position: {x: -55, y: -40}, source: joined}
   - {name: stormcaller, index: 1, position: {x: 5, y: -40}, source: joined}
-  - {name: stormcaller, index: 2, position: {x: 65, y: -40}, exp: 0/200/1100, source: joined}
+  - {name: stormcaller, index: 2, position: {x: 65, y: -40}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 1150}
+    interceptors:
+    - {index: 0, retained: false}
+  red:
+    core_damage: 200
+    units:
+    - {index: 2, exp: 200}
 ticks: 689
 hash: 27:ac16d8b095b5449981ce963cd15f1c26a093f26b62d3a7153ee986eccabed2fe

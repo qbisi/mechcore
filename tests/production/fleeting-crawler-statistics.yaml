@@ -11,7 +11,6 @@ map_id: 1021
 seed: 1124372407
 round: 3
 blue:
-  core_damage: 350
   officers: [advanced_power_system, speed_specialist, mass_produced_rhino]
   techs:
     rhino: [field_maintenance, whirlwind, wreckage_recycling, power_armor, final_blitz, armor_enhancement, mechanical_rage, photon_coating, combat_evolvement]
@@ -19,29 +18,42 @@ blue:
   energy_tower_skills: [enhanced_range, high_mobility]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: rhino, index: 0, position: {x: 245, y: -45}, level: 3, exp: 4096/4096/4096, equipments: [nano_repair_kit]}
-  - {name: hound, index: 1, position: {x: -70, y: -130}, level: 3, exp: 0/253/2671, source: joined}
+  - {name: rhino, index: 0, position: {x: 245, y: -45}, level: 3, exp: 4096/4096, equipments: [nano_repair_kit]}
+  - {name: hound, index: 1, position: {x: -70, y: -130}, level: 3, source: joined}
   contraptions:
-  - {name: interceptor, index: 0, position: {x: -155, y: -75}, retained: false}
+  - {name: interceptor, index: 0, position: {x: -155, y: -75}}
   battle_skills:
   - {name: nuke, positions: [{x: 290, y: 150}]}
 red:
-  core_damage: 0
   officers: [advanced_missile_device, quick_teleport, sabertooth_specialist, improved_melting_point]
   techs:
     melting_point: [crawler_production]
   blueprints: [defense_enhancement]
   tower_strengthen_levels: [2, 1]
   units:
-  - {name: sabertooth, index: 0, position: {x: 5, y: -215}, exp: 0/400/1300, source: delivered}
-  - {name: melting_point, index: 1, position: {x: 320, y: 230}, level: 8, exp: 0/2800/9418, rotated: true, equipments: [secondary_fire_control_system], travelling: true, source: joined}
+  - {name: sabertooth, index: 0, position: {x: 5, y: -215}, source: delivered}
+  - {name: melting_point, index: 1, position: {x: 320, y: 230}, level: 8, rotated: true, equipments: [secondary_fire_control_system], travelling: true, source: joined}
   - {name: centurion, index: 2, position: {x: -265, y: -95}, level: 6, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   contraptions:
-  - {name: missile, index: 0, position: {x: 65, y: -285}, retained: false}
+  - {name: missile, index: 0, position: {x: 65, y: -285}}
   battle_skills:
   - {name: electromagnetic_impact, positions: [{x: -260, y: -85}]}
+outcome:
+  blue:
+    core_damage: 350
+    units:
+    - {index: 1, exp: 253}
+    interceptors:
+    - {index: 0, retained: false}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 400}
+    - {index: 1, exp: 2800}
+    missiles:
+    - {index: 0, retained: false}
 asserts:
 - sql: |-
     SELECT tick,type,object__id,source__kind,source__id FROM events WHERE tick=801 AND object__id BETWEEN 18 AND 25 AND type IN('unit_created','unit_died') ORDER BY ordinal

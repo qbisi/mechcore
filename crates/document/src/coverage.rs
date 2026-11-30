@@ -808,10 +808,10 @@ pub fn fights(
         };
         let mut differences = Vec::new();
         for (side, red) in [("blue", false), ("red", true)] {
-            let (deployed, fought_side) = if red {
-                (&position.red, &fought.red)
+            let (deployed, layout_side, outcome_side) = if red {
+                (&position.red, &fought.red, &fought.outcome.red)
             } else {
-                (&position.blue, &fought.blue)
+                (&position.blue, &fought.blue, &fought.outcome.blue)
             };
             if let Some(next) = next {
                 let recorded = if red {
@@ -822,7 +822,7 @@ pub fn fights(
                 differences.extend(settled_differences(
                     economy,
                     turn.round,
-                    (deployed, fought_side, recorded),
+                    (deployed, layout_side, outcome_side, recorded),
                     (side, red),
                     Stream::from_state(deployed.random_state).ok(),
                 ));
@@ -836,7 +836,7 @@ pub fn fights(
                     &mut differences,
                     turn.round,
                     side,
-                    deployed.reactor_core - fought_side.core_damage,
+                    deployed.reactor_core - outcome_side.core_damage,
                     recorded,
                 );
             }
@@ -893,11 +893,24 @@ fn fight_comparison(round: i32, differences: Vec<Difference>) -> Fought {
 fn settled_differences(
     economy: &Economy,
     round: i32,
-    (deployed, fought, recorded): (&SideState, &crate::fight::FightSide, &SideState),
+    (deployed, layout_side, outcome_side, recorded): (
+        &SideState,
+        &crate::layout::Side,
+        &crate::fight::OutcomeSide,
+        &SideState,
+    ),
     (side, red): (&'static str, bool),
     stream: Option<Stream>,
 ) -> Vec<Difference> {
-    let predicted = match crate::transition::settle(economy, round, deployed, fought, red, stream) {
+    let predicted = match crate::transition::settle(
+        economy,
+        round,
+        deployed,
+        layout_side,
+        outcome_side,
+        red,
+        stream,
+    ) {
         Ok(predicted) => predicted,
         Err(unsettled) => {
             return vec![Difference {

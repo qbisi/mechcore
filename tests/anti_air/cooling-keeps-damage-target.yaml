@@ -8,35 +8,43 @@ map_id: 1021
 seed: 1251059645
 round: 3
 blue:
-  core_damage: 354
   officers: [advanced_missile_device, quick_teleport, speed_specialist, extended_range_fortress]
   blueprints: [defense_enhancement_ii]
   energy_tower_skills: [enhanced_range]
   tower_strengthen_levels: [4, 4]
   units:
   - {name: fortress, index: 0, position: {x: 320, y: 250}, rotated: true, equipments: [portable_shield], travelling: true, source: joined}
-  - {name: wraith, index: 1, position: {x: -45, y: -45}, level: 8, exp: 0/1002/15137, source: joined}
+  - {name: wraith, index: 1, position: {x: -45, y: -45}, level: 8, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
   contraptions:
   - {name: missile, index: 0, position: {x: 280, y: -115}}
 red:
-  core_damage: 0
   officers: [advanced_missile_device, advanced_defensive_tactics, fire_badger_specialist, smart_marksman]
   techs:
     marksman: [doubleshot, shooting_squad, electromagnetic_shot, aerial_specialization, assault_mode, range_enhancement, quick_reload, elite_marksman]
   energy_tower_skills: [enhanced_range]
   units:
   - {name: fire_badger, index: 0, position: {x: 265, y: -140}, source: delivered}
-  - {name: marksman, index: 1, position: {x: -190, y: -300}, level: 8, exp: 0/4373/4373, rotated: true, equipments: [laser_sights], source: joined}
-  - {name: farseer, index: 2, position: {x: -175, y: -35}, level: 9, exp: 0/120/12109, source: joined}
+  - {name: marksman, index: 1, position: {x: -190, y: -300}, level: 8, rotated: true, equipments: [laser_sights], source: joined}
+  - {name: farseer, index: 2, position: {x: -175, y: -35}, level: 9, source: joined}
   constructions:
   - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
   contraptions:
   - {name: missile, index: 0, position: {x: -170, y: -145}}
   battle_skills:
   - {name: rhino_assault, positions: [{x: 40, y: -230}]}
+outcome:
+  blue:
+    core_damage: 354
+    units:
+    - {index: 1, exp: 1002}
+  red:
+    core_damage: 0
+    units:
+    - {index: 1, exp: 4373}
+    - {index: 2, exp: 120}
 asserts:
 - sql: |
     SELECT tick, enabled__state, enabled__lock_target__id, enabled__attack_target__id

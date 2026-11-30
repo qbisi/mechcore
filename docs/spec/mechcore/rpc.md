@@ -212,7 +212,7 @@ mechcore rpc [--parallel <N>]
   - `actions`（可选，默认 `{}`）：`{"blue"?: [Action, ...], "red"?: [Action, ...]}`；省略的阵营视作空序列 `[]`，服务端按 [action.md](../document/action.md) 同时校验双方序列合法性；
   - `seed`（可选 `i32`）：显式指定战斗随机种子（禁止传入 `0`，`0` 返回 `-32602` `usage`）。覆盖优先级为 `params.seed` → 上下文 `state.seed`（独立状态构造时若省略 `seed` 则已默认取 `1`）；
   - `until`（可选，默认 `"fight_end"`）：停止条件谓词（见[有限战斗模拟](#有限战斗模拟until-与-collect)）；
-  - `collect`（可选，默认 `{"settlement": "settlement"}`）：命名采集投影映射（见[有限战斗模拟](#有限战斗模拟until-与-collect)）。
+  - `collect`（可选，默认 `{"outcome": "outcome"}`）：命名采集投影映射（见[有限战斗模拟](#有限战斗模拟until-与-collect)）。
 - **执行与投影语义**：
   - 若上下文为 `round: 0`，或双边合法动作中任一方包含 `concede`：不启动战斗模拟，直接返回 `{"tick": 0, "stop": "no_fight", "settled": false, "collect": {}}`；
   - 若上下文可推进战斗：先应用双边 `actions` 并通过 `project(state)` 投影为规范战斗布局，再由模拟器执行至 `until` 条件满足或战斗结算；若投影触及 [layout.md](../document/layout.md#表达边界与未覆盖范围) 定义的 4 类顺序敏感初始化边界，结果额外包含 `warnings` 字符串数组；
@@ -224,7 +224,7 @@ mechcore rpc [--parallel <N>]
     "stop": "fight_end",
     "settled": true,
     "collect": {
-      "settlement": { "blue": { ... }, "red": { ... } }
+      "outcome": { "blue": { ... }, "red": { ... } }
     }
   }
   ```
@@ -232,7 +232,7 @@ mechcore rpc [--parallel <N>]
   - `tick`：停止时的逻辑帧号（`0` 为已准备完成的战前部署态，后续已关闭的战斗逻辑帧从 `1` 起算）；
   - `stop`：触发停止的条件描述（正常或超时结算时为 `"fight_end"`；`until` 提前命中时返回命中的子谓词，对 `any` 返回请求顺序下首个命中的分支；未开战时为 `"no_fight"`）；
   - `settled`：布尔值，表示战斗是否已到达终局结算；
-  - `collect`：按请求键名返回对应采集值；提前停止时仅结算可用的字段（如 `"settlement"`、`"core_damage"`）不会出现在 `collect` 中；
+  - `collect`：按请求键名返回对应采集值；提前停止时仅结算可用的字段（如 `"outcome"`、`"core_damage"`）不会出现在 `collect` 中；
   - `warnings`（可选字符串数组）：存在顺序敏感投影告警时写出，无告警时省略。
 - **拒绝与错误**：
   - `until` / `collect` 结构非法、`nth: 0`、对 `at_stop` 使用 `group_by: "object"` 或 `seed: 0`：返回 `-32602`（`usage`）；
@@ -263,9 +263,9 @@ mechcore rpc [--parallel <N>]
 
 **`collect` 采集投影**：
 
-- **空对象 `{}`**：不采集任何额外输出，返回 `collect: {}`。省略 `collect` 字段等价于 `{"settlement": "settlement"}`。
+- **空对象 `{}`**：不采集任何额外输出，返回 `collect: {}`。省略 `collect` 字段等价于 `{"outcome": "outcome"}`。
 - **内置预设**：
-  - `"settlement"`：仅在 `settled: true` 时产出，返回与 `convert --to fight`（[fight.md](../document/fight.md)）一致的 `{"blue": ..., "red": ...}` 双方战斗结算结构（含 `core_damage`、编队战后 `exp`、存留 `contraptions` 与 `battle_skills`）；
+  - `"outcome"`：仅在 `settled: true` 时产出，返回与 `convert --to fight`（[fight.md](../document/fight.md#结局段outcome)）一致的 `{"blue": ..., "red": ...}` 双方战斗结局结构（含 `core_damage`、战后经验 `units`、未存留 `shields`/`interceptors`/`missiles` 及新油田留存 `oils`，不含重复布局输入）；
   - `"core_damage"`：仅在 `settled: true` 时产出，返回 `{"blue": <i64>, "red": <i64>}`；
   - `"preview"`：在战前初始化完成边界（`tick: 0`）采集完整部署预览（含单位经军官/科技/装备修正后的成员属性、预搜索锁定关系 `locks`/`locked_by` 与护盾/城墙重定向后的攻击关系 `attacks`/`attacked_by`，定义同 [cli.md](cli.md#preview)）；
   - `"opening_deaths"`：返回开局每支编队成员对象及其观测到的首次阵亡帧号列表 `[{"object": <ObjectRef>, "first_death_tick": <u32 | null>}, ...]`。
@@ -279,7 +279,7 @@ mechcore rpc [--parallel <N>]
 
 ```json
 {"jsonrpc":"2.0","id":10,"method":"simulate","params":{"context":{"state":{"kind":"state","round":1,"seed":7,"blue":{"reactor_core":4500,"supply":200,"next_index":{"unit":1,"contraption":0},"units":[{"name":"marksman","index":0,"value":100,"position":{"x":0,"y":-50}}]},"red":{"reactor_core":4500,"supply":200,"next_index":{"unit":1,"contraption":0},"units":[{"name":"arclight","index":0,"value":100,"position":{"x":0,"y":-100}}]}}},"until":{"tick":0},"collect":{"board":"preview"}}}
-{"jsonrpc":"2.0","id":11,"method":"simulate","params":{"context":{"ref":"arena:r1"},"actions":{"blue":[{"type":"buy_unit","name":"crawler"}]},"until":"fight_end","collect":{"deaths":{"from":"events","where":{"type":{"in":["unit_died","building_destroyed"]}},"select":["tick","ordinal","type","object","side","formation","position","last_hit"]},"alive":{"at_stop":"alive_members","group_by":"side"},"settlement":"settlement"}}}
+{"jsonrpc":"2.0","id":11,"method":"simulate","params":{"context":{"ref":"arena:r1"},"actions":{"blue":[{"type":"buy_unit","name":"crawler"}]},"until":"fight_end","collect":{"deaths":{"from":"events","where":{"type":{"in":["unit_died","building_destroyed"]}},"select":["tick","ordinal","type","object","side","formation","position","last_hit"]},"alive":{"at_stop":"alive_members","group_by":"side"},"outcome":"outcome"}}}
 ```
 
 ### `$/cancel`（通知）

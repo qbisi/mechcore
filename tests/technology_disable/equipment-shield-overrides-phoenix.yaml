@@ -7,7 +7,6 @@ map_id: 1021
 seed: 196259920
 round: 1
 blue:
-  core_damage: 113
   officers: [advanced_power_system, aerial_specialist]
   techs:
     phoenix: [energy_shield]
@@ -15,12 +14,11 @@ blue:
   energy_tower_skills: [enhanced_range, high_mobility]
   tower_strengthen_levels: [2, 2]
   units:
-  - {name: phoenix, index: 0, position: {x: 250, y: -220}, level: 9, exp: 4373/5297/8746, equipments: [portable_shield]}
-  - {name: typhoon, index: 1, position: {x: -240, y: -110}, level: 8, exp: 0/3800/13118}
+  - {name: phoenix, index: 0, position: {x: 250, y: -220}, level: 9, exp: 4373/8746, equipments: [portable_shield]}
+  - {name: typhoon, index: 1, position: {x: -240, y: -110}, level: 8}
   battle_skills:
   - {name: orbital_javelin, positions: [{x: 240, y: -270}]}
 red:
-  core_damage: 0
   officers: [advanced_missile_device, cost_control_specialist, improved_void_eye]
   techs:
     void_eye: [energy_shield, energy_absorption, aerial_mode, range_enhancement, charged_shot, suppression_shots, electromagnetic_armor]
@@ -28,12 +26,25 @@ red:
   energy_tower_skills: [enhanced_range]
   tower_strengthen_levels: [1, 3]
   units:
-  - {name: void_eye, index: 0, position: {x: -200, y: -110}, level: 4, exp: 0/2919/2919, equipments: [improved_firepower_control_system]}
-  - {name: sledgehammer, index: 1, position: {x: -85, y: -140}, level: 8, exp: 0/4700/8746}
+  - {name: void_eye, index: 0, position: {x: -200, y: -110}, level: 4, equipments: [improved_firepower_control_system]}
+  - {name: sledgehammer, index: 1, position: {x: -85, y: -140}, level: 8}
   contraptions:
-  - {name: missile, index: 0, position: {x: 235, y: -15}, retained: false}
+  - {name: missile, index: 0, position: {x: 235, y: -15}}
   battle_skills:
   - {name: mobile_beacon, positions: [{x: 240, y: 115}, {x: 46, y: 63}, {x: 155, y: -35}]}
+outcome:
+  blue:
+    core_damage: 113
+    units:
+    - {index: 0, exp: 5297}
+    - {index: 1, exp: 3800}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 2919}
+    - {index: 1, exp: 4700}
+    missiles:
+    - {index: 0, retained: false}
 asserts:
 - sql: |
     SELECT

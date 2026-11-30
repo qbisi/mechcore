@@ -11,17 +11,21 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 300
   techs:
     phoenix: [electromagnetic_shot]
   units:
   - {name: phoenix, index: 0, position: {x: 0, y: -150}, source: joined}
 red:
-  core_damage: 0
   techs:
     rhino: [armor_enhancement]
   units:
   - {name: rhino, index: 0, position: {x: 5, y: -55}, source: joined}
-  - {name: marksman, index: 1, position: {x: 60, y: -100}, exp: 0/400/650, source: joined}
+  - {name: marksman, index: 1, position: {x: 60, y: -100}, source: joined}
+outcome:
+  blue: {core_damage: 300}
+  red:
+    core_damage: 0
+    units:
+    - {index: 1, exp: 400}
 ticks: 232
 hash: 27:2298a28ca18c0b5475bc078e1f3b26d53e3ea1f7121127c77636018cdab6afe0

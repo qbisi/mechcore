@@ -16,13 +16,17 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 200
   officers: [extended_range_arclight]
   units:
   - {name: arclight, index: 0, position: {x: 0, y: -50}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: rhino, index: 0, position: {x: 5, y: -55}, exp: 0/200/1150, source: joined}
+  - {name: rhino, index: 0, position: {x: 5, y: -55}, source: joined}
+outcome:
+  blue: {core_damage: 200}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 200}
 ticks: 137
 hash: 27:e5b3ddab43fd31131dfde18179e3f6222d7458ff96e00cb651790d1f422c445a

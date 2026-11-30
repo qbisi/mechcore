@@ -10,15 +10,22 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   units:
   - {name: fortress, index: 0, position: {x: -60, y: -150}, source: joined}
-  - {name: fortress, index: 1, position: {x: 60, y: -150}, exp: 0/200/1600, source: joined}
+  - {name: fortress, index: 1, position: {x: 60, y: -150}, source: joined}
 red:
-  core_damage: 700
   units:
   - {name: marksman, index: 0, position: {x: 0, y: -80}, source: joined}
   contraptions:
-  - {name: shield, index: 1, position: {x: 1, y: -81}, retained: false}
+  - {name: shield, index: 1, position: {x: 1, y: -81}}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 1, exp: 200}
+  red:
+    core_damage: 700
+    shields:
+    - {source: contraption, index: 1, retained: false}
 ticks: 382
 hash: 27:77c86d6e4ec656748f8913571ca4059a31ae70f7112c1f52ce7bbf6cf5202f08

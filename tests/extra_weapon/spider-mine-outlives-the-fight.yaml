@@ -12,16 +12,25 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     tarantula: [spider_mine]
   units:
-  - {name: tarantula, index: 0, position: {x: -5, y: -105}, exp: 0/17/1500, source: joined}
-  - {name: mustang, index: 1, position: {x: 65, y: -110}, exp: 0/200/1200, source: joined}
-  - {name: mustang, index: 2, position: {x: -75, y: -110}, exp: 0/374/1200, source: joined}
+  - {name: tarantula, index: 0, position: {x: -5, y: -105}, source: joined}
+  - {name: mustang, index: 1, position: {x: 65, y: -110}, source: joined}
+  - {name: mustang, index: 2, position: {x: -75, y: -110}, source: joined}
 red:
-  core_damage: 542
   units:
-  - {name: wasp, index: 0, position: {x: 5, y: -250}, exp: 0/137/900, source: joined}
+  - {name: wasp, index: 0, position: {x: 5, y: -250}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 17}
+    - {index: 1, exp: 200}
+    - {index: 2, exp: 374}
+  red:
+    core_damage: 542
+    units:
+    - {index: 0, exp: 137}
 ticks: 341
 hash: 27:89572bbe989c7804c3da7af842aa60d62731a49d456fdbd3f204732d28cba8d8

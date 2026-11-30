@@ -8,36 +8,48 @@ map_id: 1021
 seed: 1225453449
 round: 1
 blue:
-  core_damage: 0
   officers: [advanced_targeting_system, speed_specialist]
   techs:
     mountain: [saturation_bombardment, mountain_plating, anti_aircraft_ammunition, range_enhancement, extended_range_ammo, gun_launched_missile, smoke_bomb, photon_loop]
   energy_tower_skills: [enhanced_range, high_mobility]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: mountain, index: 0, position: {x: 255, y: -205}, level: 7, exp: 0/20148/20148, rotated: true, source: joined}
-  - {name: sandworm, index: 1, position: {x: 230, y: -50}, level: 4, exp: 0/2500/8981, source: joined}
+  - {name: mountain, index: 0, position: {x: 255, y: -205}, level: 7, rotated: true, source: joined}
+  - {name: sandworm, index: 1, position: {x: 230, y: -50}, level: 4, source: joined}
   constructions:
   - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
   contraptions:
-  - {name: interceptor, index: 0, position: {x: 185, y: -125}, retained: false}
+  - {name: interceptor, index: 0, position: {x: 185, y: -125}}
   battle_skills:
   - {name: orbital_javelin, positions: [{x: 80, y: -95}]}
 red:
-  core_damage: 500
   officers: [advanced_shield_device, advanced_targeting_system, mass_produced_farseer]
   techs:
     farseer: [aerial_specialization]
   energy_tower_skills: [enhanced_range, high_mobility]
   units:
   - {name: farseer, index: 0, position: {x: -125, y: -135}, level: 8, rotated: true, equipments: [photon_coating], source: joined}
-  - {name: mountain, index: 1, position: {x: 35, y: -55}, level: 9, exp: 0/6120/21528, source: joined}
+  - {name: mountain, index: 1, position: {x: 35, y: -55}, level: 9, source: joined}
   constructions:
   - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
   contraptions:
-  - {name: shield, index: 0, position: {x: -205, y: -185}, retained: false}
+  - {name: shield, index: 0, position: {x: -205, y: -185}}
   battle_skills:
   - {name: vulcans_descent, positions: [{x: -85, y: -250}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 20148}
+    - {index: 1, exp: 2500}
+    interceptors:
+    - {index: 0, retained: false}
+  red:
+    core_damage: 500
+    units:
+    - {index: 1, exp: 6120}
+    shields:
+    - {source: contraption, index: 0, retained: false}
 asserts:
 - sql: |
     SELECT u.tick, u.motion_state, s.skill_slot, s.enabled__state,

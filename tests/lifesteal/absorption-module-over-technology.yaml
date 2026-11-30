@@ -9,14 +9,18 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     steel_ball: [energy_absorption]
   units:
-  - {name: steel_ball, index: 0, position: {x: 5, y: -100}, exp: 0/400/1000, equipments: [absorption_module], source: joined}
+  - {name: steel_ball, index: 0, position: {x: 5, y: -100}, equipments: [absorption_module], source: joined}
 red:
-  core_damage: 200
   units:
   - {name: rhino, index: 0, position: {x: 5, y: -95}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 400}
+  red: {core_damage: 200}
 ticks: 175
 hash: 27:b9238b9e5ad93e10577f41ceec29b61cecb27e49466a623ef8cc7a576fadcac6

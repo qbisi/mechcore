@@ -11,7 +11,6 @@ map_id: 1021
 seed: 518332598
 round: 4
 blue:
-  core_damage: 0
   officers: [advanced_defensive_tactics, advanced_power_system, extended_range_fortress]
   techs:
     fortress: [doubleshot, barrier, anti_air_barrage, fang_production, armor_enhancement, range_enhancement, launcher_overload, solid_shot, elite_marksman, rocket_punch]
@@ -19,8 +18,8 @@ blue:
   energy_tower_skills: [enhanced_range, high_mobility]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: fortress, index: 0, position: {x: 320, y: 150}, exp: 1600/1600/1600, equipments: [secondary_heavy_armor]}
-  - {name: vortex, index: 1, position: {x: -50, y: -80}, exp: 0/17/750, source: joined}
+  - {name: fortress, index: 0, position: {x: 320, y: 150}, exp: 1600/1600, equipments: [secondary_heavy_armor]}
+  - {name: vortex, index: 1, position: {x: -50, y: -80}, source: joined}
   constructions:
   - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
   contraptions:
@@ -28,18 +27,26 @@ blue:
   battle_skills:
   - {name: wasp_swarm, positions: [{x: -270, y: -105}]}
 red:
-  core_damage: 363
   officers: [advanced_power_system, fortified_specialist]
   blueprints: [attack_enhancement]
   energy_tower_skills: [high_mobility]
   units:
-  - {name: centurion, index: 0, position: {x: 55, y: -65}, level: 3, exp: 0/396/8014, rotated: true, equipments: [improved_firepower_control_system], source: joined}
+  - {name: centurion, index: 0, position: {x: 55, y: -65}, level: 3, rotated: true, equipments: [improved_firepower_control_system], source: joined}
   - {name: typhoon, index: 1, position: {x: -130, y: -200}, level: 3, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
   battle_skills:
   - {name: wasp_swarm, positions: [{x: 135, y: -120}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 1, exp: 17}
+  red:
+    core_damage: 363
+    units:
+    - {index: 0, exp: 396}
 asserts:
 - sql: |
     SELECT

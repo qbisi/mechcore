@@ -7,12 +7,16 @@ map_id: 1021
 seed: 1787720817
 round: 1
 blue:
-  core_damage: 200
   units:
   - {name: sledgehammer, index: 0, position: {x: -60, y: -65}, rotated: true, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: rhino, index: 0, position: {x: -35, y: -95}, exp: 0/400/1150, source: joined}
+  - {name: rhino, index: 0, position: {x: -35, y: -95}, source: joined}
+outcome:
+  blue: {core_damage: 200}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 400}
 ticks: 303
 hash: 27:44b8371e496912a1a92242e2fb3b47ecd66b33123cfd6b291ad77cb6f0ebbf96

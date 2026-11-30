@@ -9,14 +9,18 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 100
   units:
   - {name: hacker, index: 0, position: {x: 5, y: -155}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: marksman, index: 0, position: {x: 0, y: -80}, exp: 0/400/650, source: joined}
+  - {name: marksman, index: 0, position: {x: 0, y: -80}, source: joined}
   contraptions:
   - {name: shield, index: 1, position: {x: 1, y: -81}}
+outcome:
+  blue: {core_damage: 100}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 400}
 ticks: 181
 hash: 27:ed4472741c8e6aeb5d0cc4e197d24cc73c25a054189222ba6f01e7fc1b21bf1e

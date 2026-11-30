@@ -10,13 +10,12 @@ map_id: 1021
 seed: 885302884
 round: 2
 blue:
-  core_damage: 0
   officers: [advanced_targeting_system, marksman_specialist, extended_range_fortress]
   blueprints: [attack_enhancement]
   energy_tower_skills: [enhanced_range, high_mobility]
   units:
-  - {name: marksman, index: 0, position: {x: 60, y: -30}, level: 3, exp: 0/320/2315, source: delivered}
-  - {name: fortress, index: 1, position: {x: -330, y: 280}, level: 9, exp: 0/200/10764, equipments: [amplifying_core], travelling: true, source: joined}
+  - {name: marksman, index: 0, position: {x: 60, y: -30}, level: 3, source: delivered}
+  - {name: fortress, index: 1, position: {x: -330, y: 280}, level: 9, equipments: [amplifying_core], travelling: true, source: joined}
   - {name: wasp, index: 2, position: {x: 105, y: -130}, level: 9, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
@@ -24,7 +23,6 @@ blue:
   battle_skills:
   - {name: underground_threat, positions: [{x: 300, y: -110}]}
 red:
-  core_damage: 688
   officers: [advanced_shield_device, advanced_targeting_system, marksman_specialist, extended_range_arclight]
   tower_strengthen_levels: [4, 2]
   units:
@@ -37,6 +35,13 @@ red:
   - {name: shield, index: 0, position: {x: -90, y: -240}}
   battle_skills:
   - {name: underground_threat, positions: [{x: -300, y: -200}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 320}
+    - {index: 1, exp: 200}
+  red: {core_damage: 688}
 asserts:
 - sql: |-
     SELECT tick,enabled__current_attack_interval,enabled__attack_time FROM units__skills WHERE unit_id=14 AND tick IN (161,162,283) ORDER BY tick

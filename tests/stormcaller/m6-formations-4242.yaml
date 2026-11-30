@@ -7,14 +7,23 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 44
   units:
-  - {name: stormcaller, index: 0, position: {x: 5, y: -140}, exp: 0/68/1100, source: joined}
-  - {name: stormcaller, index: 1, position: {x: 5, y: -80}, exp: 0/36/1100, source: joined}
+  - {name: stormcaller, index: 0, position: {x: 5, y: -140}, source: joined}
+  - {name: stormcaller, index: 1, position: {x: 5, y: -80}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: crawler, index: 0, position: {x: 5, y: -70}, exp: 0/450/450, source: joined}
-  - {name: marksman, index: 1, position: {x: 0, y: -110}, exp: 0/150/650, source: joined}
+  - {name: crawler, index: 0, position: {x: 5, y: -70}, source: joined}
+  - {name: marksman, index: 1, position: {x: 0, y: -110}, source: joined}
+outcome:
+  blue:
+    core_damage: 44
+    units:
+    - {index: 0, exp: 68}
+    - {index: 1, exp: 36}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 450}
+    - {index: 1, exp: 150}
 ticks: 462
 hash: 27:7382b025ec1c2412251b7320158261db31c8b90e2de9ae2318124052072185c4

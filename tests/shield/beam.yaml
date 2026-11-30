@@ -9,14 +9,23 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   units:
-  - {name: steel_ball, index: 0, position: {x: 5, y: -150}, exp: 0/200/1000, source: joined}
+  - {name: steel_ball, index: 0, position: {x: 5, y: -150}, source: joined}
 red:
-  core_damage: 100
   units:
-  - {name: marksman, index: 0, position: {x: 0, y: -80}, exp: 0/200/650, source: joined}
+  - {name: marksman, index: 0, position: {x: 0, y: -80}, source: joined}
   contraptions:
-  - {name: shield, index: 1, position: {x: 1, y: -81}, retained: false}
+  - {name: shield, index: 1, position: {x: 1, y: -81}}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 200}
+  red:
+    core_damage: 100
+    units:
+    - {index: 0, exp: 200}
+    shields:
+    - {source: contraption, index: 1, retained: false}
 ticks: 349
 hash: 27:4cb32567370a8cb7be80c7905d983fb5395cccb82f7efb9ccf25b6e0f915e29d

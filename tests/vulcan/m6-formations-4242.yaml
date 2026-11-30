@@ -7,14 +7,18 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   units:
   - {name: vulcan, index: 0, position: {x: 0, y: -130}, source: joined}
-  - {name: vulcan, index: 1, position: {x: 0, y: -80}, exp: 0/392/2200, source: joined}
+  - {name: vulcan, index: 1, position: {x: 0, y: -80}, source: joined}
 red:
-  core_damage: 700
   units:
   - {name: crawler, index: 0, position: {x: 5, y: -70}, source: joined}
   - {name: marksman, index: 1, position: {x: 0, y: -110}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 1, exp: 392}
+  red: {core_damage: 700}
 ticks: 263
 hash: 27:f14c43ddb633b0156517694f8c8a2b35bcf45803696e07b4f67ff505b286dbe0

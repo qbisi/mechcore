@@ -10,15 +10,19 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 900
   techs:
     marksman: [aerial_specialization]
   units:
   - {name: marksman, index: 0, position: {x: 0, y: -100}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: overlord, index: 0, position: {x: -35, y: -75}, exp: 0/200/1750, source: joined}
+  - {name: overlord, index: 0, position: {x: -35, y: -75}, source: joined}
   - {name: mountain, index: 1, position: {x: 35, y: -85}, source: joined}
+outcome:
+  blue: {core_damage: 900}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 200}
 ticks: 119
 hash: 27:76b0f1889e7680e1d13657e4887aa1fa77c91ac07a34806d8a85c42bddf97ed0

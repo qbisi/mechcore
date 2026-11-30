@@ -8,7 +8,6 @@ map_id: 1021
 seed: 539378309
 round: 3
 blue:
-  core_damage: 440
   officers: [advanced_shield_device, advanced_targeting_system, sabertooth_specialist]
   techs:
     rhino: [field_maintenance, whirlwind, wreckage_recycling, power_armor, final_blitz, armor_enhancement, mechanical_rage, photon_coating, combat_evolvement]
@@ -16,30 +15,40 @@ blue:
   energy_tower_skills: [high_mobility]
   tower_strengthen_levels: [1, 4]
   units:
-  - {name: rhino, index: 0, position: {x: 65, y: -165}, level: 9, exp: 7736/7736/7736, rotated: true, equipments: [portable_shield]}
+  - {name: rhino, index: 0, position: {x: 65, y: -165}, level: 9, exp: 7736/7736, rotated: true, equipments: [portable_shield]}
   - {name: sabertooth, index: 1, position: {x: -75, y: -235}, source: delivered}
-  - {name: mountain, index: 2, position: {x: 15, y: -135}, level: 6, exp: 0/402/18556, source: joined}
+  - {name: mountain, index: 2, position: {x: 15, y: -135}, level: 6, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   contraptions:
-  - {name: shield, index: 0, position: {x: 10, y: -80}, retained: false}
+  - {name: shield, index: 0, position: {x: 10, y: -80}}
   battle_skills:
   - {name: mobile_beacon_card, positions: [{x: -45, y: -105}, {x: -125, y: -110}, {x: -290, y: -20}]}
 red:
-  core_damage: 0
   officers: [advanced_missile_device, advanced_targeting_system, fire_badger_specialist, improved_overlord]
   techs:
     overlord: [high_explosive_ammo, field_maintenance, overlord_artillery, mothership, jump_drive, armor_enhancement, range_enhancement, launcher_overload, photon_emission]
   energy_tower_skills: [enhanced_range, high_mobility]
   tower_strengthen_levels: [2, 4]
   units:
-  - {name: overlord, index: 0, position: {x: 335, y: 35}, level: 9, exp: 0/11773/11773, rotated: true, equipments: [deployment_module]}
+  - {name: overlord, index: 0, position: {x: 335, y: 35}, level: 9, rotated: true, equipments: [deployment_module]}
   - {name: fire_badger, index: 1, position: {x: 75, y: -150}, source: delivered}
   - {name: fang, index: 2, position: {x: -175, y: -110}, level: 7, source: joined}
   contraptions:
   - {name: missile, index: 0, position: {x: -200, y: -285}}
   battle_skills:
   - {name: mobile_beacon, positions: [{x: -205, y: -15}, {x: -19, y: 58}, {x: -135, y: 110}]}
+outcome:
+  blue:
+    core_damage: 440
+    units:
+    - {index: 2, exp: 402}
+    shields:
+    - {source: contraption, index: 0, retained: false}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 11773}
 asserts:
 - sql: |
     SELECT u.tick, u.motion_state, s.enabled__state,

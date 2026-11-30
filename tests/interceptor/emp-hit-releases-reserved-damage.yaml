@@ -9,22 +9,20 @@ map_id: 1021
 seed: 659326105
 round: 3
 blue:
-  core_damage: 150
   officers: [advanced_offensive_tactics, advanced_power_system, sabertooth_specialist]
   techs:
     mustang: [missile_interceptor]
   blueprints: [defense_enhancement_ii]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: mustang, index: 0, position: {x: 265, y: -270}, level: 7, exp: 7556/7556/7556, equipments: [absorption_module]}
-  - {name: sabertooth, index: 1, position: {x: 105, y: -275}, exp: 0/1300/1300, source: delivered}
-  - {name: steel_ball, index: 2, position: {x: -255, y: -110}, level: 4, exp: 0/112/4490, source: joined}
+  - {name: mustang, index: 0, position: {x: 265, y: -270}, level: 7, exp: 7556/7556, equipments: [absorption_module]}
+  - {name: sabertooth, index: 1, position: {x: 105, y: -275}, source: delivered}
+  - {name: steel_ball, index: 2, position: {x: -255, y: -110}, level: 4, source: joined}
   contraptions:
-  - {name: interceptor, index: 0, position: {x: -215, y: -295}, retained: false}
+  - {name: interceptor, index: 0, position: {x: -215, y: -295}}
   battle_skills:
   - {name: mobile_beacon_card, positions: [{x: 170, y: -150}, {x: -14, y: -72}, {x: -82, y: 116}]}
 red:
-  core_damage: 0
   officers: [advanced_missile_device, speed_specialist, extended_range_stormcaller]
   techs:
     stormcaller: [high_explosive_ammo, incendiary_bomb, electromagnetic_explosion, range_enhancement, launcher_overload, heavy_missile]
@@ -32,12 +30,25 @@ red:
   energy_tower_skills: [enhanced_range, high_mobility]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: stormcaller, index: 0, position: {x: 280, y: -155}, level: 8, exp: 0/7400/7400, rotated: true, equipments: [enhancement_module]}
-  - {name: crawler, index: 1, position: {x: 235, y: -200}, exp: 0/450/450, source: joined}
+  - {name: stormcaller, index: 0, position: {x: 280, y: -155}, level: 8, rotated: true, equipments: [enhancement_module]}
+  - {name: crawler, index: 1, position: {x: 235, y: -200}, source: joined}
   contraptions:
   - {name: missile, index: 0, position: {x: -50, y: -270}}
   battle_skills:
   - {name: mobile_beacon, positions: [{x: -285, y: -105}, {x: -165, y: -180}, {x: -150, y: 19}]}
+outcome:
+  blue:
+    core_damage: 150
+    units:
+    - {index: 1, exp: 1300}
+    - {index: 2, exp: 112}
+    interceptors:
+    - {index: 0, retained: false}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 7400}
+    - {index: 1, exp: 450}
 asserts:
 - sql: |
     SELECT tick, projectile_id, life__current FROM projectiles

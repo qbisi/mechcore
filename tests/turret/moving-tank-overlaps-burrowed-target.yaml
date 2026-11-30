@@ -8,7 +8,6 @@ map_id: 1021
 seed: 2109840512
 round: 4
 blue:
-  core_damage: 0
   officers: [advanced_missile_device, speed_specialist, assault_raiden]
   techs:
     raiden: [range_enhancement]
@@ -16,8 +15,8 @@ blue:
   energy_tower_skills: [high_mobility]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: raiden, index: 0, position: {x: 190, y: -270}, level: 8, exp: 16146/16146/16146, rotated: true, equipments: [tank_production_line]}
-  - {name: vulcan, index: 1, position: {x: -30, y: -210}, level: 6, exp: 0/200/14033, source: joined}
+  - {name: raiden, index: 0, position: {x: 190, y: -270}, level: 8, exp: 16146/16146, rotated: true, equipments: [tank_production_line]}
+  - {name: vulcan, index: 1, position: {x: -30, y: -210}, level: 6, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   contraptions:
@@ -25,18 +24,27 @@ blue:
   battle_skills:
   - {name: incendiary_bomb, positions: [{x: 80, y: -200}, {x: 225, y: -50}]}
 red:
-  core_damage: 710
   officers: [advanced_missile_device, advanced_power_system, aerial_specialist]
   techs:
     raiden: [energy_shield, electromagnetic_shot, chain, ionization, range_enhancement, fork]
   tower_strengthen_levels: [4, 2]
   units:
-  - {name: raiden, index: 0, position: {x: -200, y: -90}, level: 2, exp: 2704/2740/5408, rotated: true, equipments: [laser_sights]}
-  - {name: sandworm, index: 1, position: {x: -230, y: -150}, level: 5, exp: 0/560/10421, source: joined}
+  - {name: raiden, index: 0, position: {x: -200, y: -90}, level: 2, exp: 2704/5408, rotated: true, equipments: [laser_sights]}
+  - {name: sandworm, index: 1, position: {x: -230, y: -150}, level: 5, source: joined}
   contraptions:
   - {name: missile, index: 0, position: {x: 240, y: -290}}
   battle_skills:
   - {name: lightning_storm, positions: [{x: 95, y: -200}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 1, exp: 200}
+  red:
+    core_damage: 710
+    units:
+    - {index: 0, exp: 2740}
+    - {index: 1, exp: 560}
 asserts:
 - sql: |
     SELECT tick, turret_rotation, motion_state FROM units

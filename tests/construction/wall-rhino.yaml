@@ -11,14 +11,18 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 200
   units:
   - {name: marksman, index: 0, position: {x: -140, y: -100}, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
 red:
-  core_damage: 0
   units:
-  - {name: rhino, index: 0, position: {x: 145, y: -25}, exp: 0/224/1150, source: joined}
+  - {name: rhino, index: 0, position: {x: 145, y: -25}, source: joined}
+outcome:
+  blue: {core_damage: 200}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 224}
 ticks: 189
 hash: 27:0943d9132c44fa4f78174b9fb57288314f454518af973202c5a58662cb45406a

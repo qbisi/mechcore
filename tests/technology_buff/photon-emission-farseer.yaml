@@ -14,20 +14,27 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     farseer: [photon_emission]
   units:
-  - {name: farseer, index: 0, position: {x: 5, y: -145}, exp: 0/633/1800, source: joined}
-  - {name: rhino, index: 1, position: {x: 55, y: -145}, exp: 0/633/1150, source: joined}
-  - {name: wasp, index: 2, position: {x: -45, y: -150}, exp: 0/233/900, source: joined}
-  - {name: marksman, index: 3, position: {x: 160, y: -150}, exp: 0/100/650, source: joined}
+  - {name: farseer, index: 0, position: {x: 5, y: -145}, source: joined}
+  - {name: rhino, index: 1, position: {x: 55, y: -145}, source: joined}
+  - {name: wasp, index: 2, position: {x: -45, y: -150}, source: joined}
+  - {name: marksman, index: 3, position: {x: 160, y: -150}, source: joined}
 red:
-  core_damage: 754
   techs:
     vulcan: [ignite]
   units:
   - {name: vulcan, index: 0, position: {x: 0, y: -80}, source: joined}
   - {name: vulcan, index: 1, position: {x: 100, y: -80}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 633}
+    - {index: 1, exp: 633}
+    - {index: 2, exp: 233}
+    - {index: 3, exp: 100}
+  red: {core_damage: 754}
 ticks: 437
 hash: 27:7530b175fff7072c060b2920d4b792bd4e3dd1d2a64c6afe9b8bea9646feb502

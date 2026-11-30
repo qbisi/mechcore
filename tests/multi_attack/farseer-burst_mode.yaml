@@ -10,14 +10,18 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     farseer: [burst_mode]
   units:
-  - {name: farseer, index: 0, position: {x: -5, y: -105}, exp: 0/400/1800, source: joined}
+  - {name: farseer, index: 0, position: {x: -5, y: -105}, source: joined}
 red:
-  core_damage: 250
   units:
   - {name: rhino, index: 0, position: {x: 5, y: -95}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 400}
+  red: {core_damage: 250}
 ticks: 191
 hash: 27:73745cb28de943ecb8f12583026dc79b1bc05ac8fbf429c47c5fc7574f00d411

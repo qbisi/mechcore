@@ -9,21 +9,19 @@ map_id: 1021
 seed: 1718872391
 round: 2
 blue:
-  core_damage: 0
   officers: [advanced_targeting_system, speed_specialist]
   techs:
     phantom_ray: [range_enhancement]
   blueprints: [attack_enhancement]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: phantom_ray, index: 0, position: {x: 255, y: -30}, level: 5, exp: 2605/5210/5210, equipments: [dominion_core]}
-  - {name: vortex, index: 1, position: {x: -190, y: -260}, level: 2, exp: 0/938/1690, source: joined}
+  - {name: phantom_ray, index: 0, position: {x: 255, y: -30}, level: 5, exp: 2605/5210, equipments: [dominion_core]}
+  - {name: vortex, index: 1, position: {x: -190, y: -260}, level: 2, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   battle_skills:
   - {name: mobile_beacon, positions: [{x: 265, y: -5}, {x: 136, y: 148}, {x: 77, y: -43}]}
 red:
-  core_damage: 201
   officers: [advanced_shield_device, advanced_defensive_tactics, speed_specialist, improved_scorpion]
   techs:
     scorpion: [acid_attack]
@@ -31,14 +29,27 @@ red:
   energy_tower_skills: [enhanced_range]
   tower_strengthen_levels: [3, 3]
   units:
-  - {name: scorpion, index: 0, position: {x: -65, y: -25}, level: 8, exp: 5045/5245/10091, equipments: [secondary_heavy_armor]}
-  - {name: fire_badger, index: 1, position: {x: 5, y: -280}, level: 4, exp: 0/700/6286, source: joined}
+  - {name: scorpion, index: 0, position: {x: -65, y: -25}, level: 8, exp: 5045/10091, equipments: [secondary_heavy_armor]}
+  - {name: fire_badger, index: 1, position: {x: 5, y: -280}, level: 4, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   contraptions:
-  - {name: shield, index: 0, position: {x: -55, y: -105}, retained: false}
+  - {name: shield, index: 0, position: {x: -55, y: -105}}
   battle_skills:
   - {name: photon_emission, positions: [{x: -225, y: 290}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 5210}
+    - {index: 1, exp: 938}
+  red:
+    core_damage: 201
+    units:
+    - {index: 0, exp: 5245}
+    - {index: 1, exp: 700}
+    shields:
+    - {source: contraption, index: 0, retained: false}
 asserts:
 - sql: |
     SELECT u.tick, u.motion_state, s.enabled__state, s.enabled__lock_target__id

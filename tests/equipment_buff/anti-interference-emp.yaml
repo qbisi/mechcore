@@ -10,14 +10,18 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   units:
-  - {name: rhino, index: 0, position: {x: 5, y: -45}, exp: 0/200/1150, equipments: [anti_interference_module], source: joined}
+  - {name: rhino, index: 0, position: {x: 5, y: -45}, equipments: [anti_interference_module], source: joined}
 red:
-  core_damage: 200
   units:
   - {name: marksman, index: 0, position: {x: 0, y: -150}, source: joined}
   battle_skills:
   - {name: electromagnetic_impact, positions: [{x: -5, y: 45}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 200}
+  red: {core_damage: 200}
 ticks: 216
 hash: 27:2beda6ae349938b9d7c0e9c301432d74f92aa832c7d18c524635a793bf3dd46d

@@ -10,30 +10,38 @@ map_id: 1021
 seed: 1020628181
 round: 3
 blue:
-  core_damage: 370
   officers: [advanced_defensive_tactics, advanced_power_system, fire_badger_specialist, fortified_hacker]
   techs:
     hacker: [barrier, enhanced_control, electromagnetic_interference, range_enhancement, multi_control]
   blueprints: [defense_enhancement_ii]
   energy_tower_skills: [high_mobility]
   units:
-  - {name: hacker, index: 0, position: {x: -135, y: -25}, level: 9, exp: 3767/3767/3767, equipments: [enhancement_module]}
-  - {name: fire_badger, index: 1, position: {x: -5, y: -70}, exp: 0/967/1400, source: delivered}
-  - {name: vortex, index: 2, position: {x: -30, y: -240}, level: 5, exp: 0/2039/3908, source: joined}
+  - {name: hacker, index: 0, position: {x: -135, y: -25}, level: 9, exp: 3767/3767, equipments: [enhancement_module]}
+  - {name: fire_badger, index: 1, position: {x: -5, y: -70}, source: delivered}
+  - {name: vortex, index: 2, position: {x: -30, y: -240}, level: 5, source: joined}
   battle_skills:
   - {name: electromagnetic_blast, positions: [{x: 15, y: -75}]}
 red:
-  core_damage: 0
   officers: [quick_teleport, advanced_targeting_system, fortified_specialist, mass_produced_melting_point]
   techs:
     melting_point: [electromagnetic_barrage]
   blueprints: [attack_enhancement]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: melting_point, index: 0, position: {x: -330, y: 170}, level: 7, exp: 0/8815/8815, equipments: [mustang_production_line], travelling: true, source: joined}
+  - {name: melting_point, index: 0, position: {x: -330, y: 170}, level: 7, equipments: [mustang_production_line], travelling: true, source: joined}
   - {name: farseer, index: 1, position: {x: 95, y: -295}, level: 2, source: joined}
   battle_skills:
   - {name: vulcans_descent, positions: [{x: -135, y: -75}]}
+outcome:
+  blue:
+    core_damage: 370
+    units:
+    - {index: 1, exp: 967}
+    - {index: 2, exp: 2039}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 8815}
 asserts:
 - sql: |-
     SELECT tick,unit_id,source_id,interval_time_counter FROM units__production_lines WHERE unit_id=6 AND tick IN (961,1080,1081,1299,1300) ORDER BY tick

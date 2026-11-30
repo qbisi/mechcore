@@ -10,7 +10,6 @@ map_id: 1021
 seed: 225428280
 round: 4
 blue:
-  core_damage: 605
   officers: [advanced_power_system, typhoon_specialist]
   techs:
     mountain: [saturation_bombardment, mountain_plating, anti_aircraft_ammunition, range_enhancement, extended_range_ammo, gun_launched_missile, smoke_bomb, photon_loop]
@@ -18,15 +17,14 @@ blue:
   energy_tower_skills: [enhanced_range, high_mobility]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: typhoon, index: 0, position: {x: -180, y: -260}, exp: 0/1950/1950, source: delivered}
-  - {name: mountain, index: 1, position: {x: -155, y: -55}, level: 7, exp: 0/16215/20148, source: joined}
-  - {name: marksman, index: 2, position: {x: -230, y: -100}, level: 8, exp: 0/4373/4373, source: joined}
+  - {name: typhoon, index: 0, position: {x: -180, y: -260}, source: delivered}
+  - {name: mountain, index: 1, position: {x: -155, y: -55}, level: 7, source: joined}
+  - {name: marksman, index: 2, position: {x: -230, y: -100}, level: 8, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   battle_skills:
   - {name: orbital_bombardment, positions: [{x: -95, y: 35}]}
 red:
-  core_damage: 0
   officers: [advanced_shield_device, advanced_targeting_system, rhino_specialist, improved_war_factory]
   techs:
     war_factory: [high_explosive_ammo, armor_enhancement, missile_interceptor, range_enhancement, launcher_overload, phoenix_production, steel_ball_production, sledgehammer_production, photon_coating]
@@ -34,14 +32,27 @@ red:
   tower_strengthen_levels: [4, 4]
   units:
   - {name: rhino, index: 0, position: {x: -45, y: -295}, level: 2, source: delivered}
-  - {name: war_factory, index: 1, position: {x: -185, y: -115}, level: 4, exp: 0/14369/14369, source: joined}
+  - {name: war_factory, index: 1, position: {x: -185, y: -115}, level: 4, source: joined}
   - {name: mountain, index: 2, position: {x: 5, y: -55}, level: 6, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   contraptions:
-  - {name: shield, index: 0, position: {x: 55, y: -105}, retained: false}
+  - {name: shield, index: 0, position: {x: 55, y: -105}}
   battle_skills:
   - {name: mobilize_battleship, positions: [{x: 105, y: -175}]}
+outcome:
+  blue:
+    core_damage: 605
+    units:
+    - {index: 0, exp: 1950}
+    - {index: 1, exp: 16215}
+    - {index: 2, exp: 4373}
+  red:
+    core_damage: 0
+    units:
+    - {index: 1, exp: 14369}
+    shields:
+    - {source: contraption, index: 0, retained: false}
 asserts:
 - sql: |-
     SELECT tick,motion_state,turret_rotation FROM units WHERE unit_id=4 AND tick IN (539,540,541,586,587,588) ORDER BY tick

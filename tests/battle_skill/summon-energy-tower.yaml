@@ -12,15 +12,16 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   energy_tower_skills: [high_mobility]
   units:
   - {name: marksman, index: 0, position: {x: -100, y: -150}, source: joined}
   battle_skills:
   - {name: rhino_assault, positions: [{x: 0, y: -60}]}
 red:
-  core_damage: 150
   units:
   - {name: marksman, index: 0, position: {x: 0, y: -150}, source: joined}
+outcome:
+  blue: {core_damage: 0}
+  red: {core_damage: 150}
 ticks: 231
 hash: 27:3f927785211f5cefadf2a8318cec13340fdd78f26e105a74d3df71f9835cde0b

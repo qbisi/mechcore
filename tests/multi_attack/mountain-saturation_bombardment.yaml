@@ -14,15 +14,19 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     mountain: [saturation_bombardment]
   units:
-  - {name: mountain, index: 0, position: {x: 5, y: -105}, exp: 0/800/3200, source: joined}
+  - {name: mountain, index: 0, position: {x: 5, y: -105}, source: joined}
 red:
-  core_damage: 500
   units:
   - {name: rhino, index: 0, position: {x: 5, y: -95}, source: joined}
   - {name: rhino, index: 1, position: {x: 45, y: -95}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 800}
+  red: {core_damage: 500}
 ticks: 177
 hash: 27:31ed8579fe1e6a7e596aa0d949c033ba4e22c14bfa26b87ec792e984032b05fb

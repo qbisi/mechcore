@@ -12,17 +12,25 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   units:
-  - {name: wasp, index: 0, position: {x: 5, y: -40}, exp: 0/400/900, source: joined}
+  - {name: wasp, index: 0, position: {x: 5, y: -40}, source: joined}
   battle_skills:
   - {name: electromagnetic_impact, positions: [{x: 0, y: 60}]}
 red:
-  core_damage: 68
   techs:
     marksman: [assault_mode]
   units:
-  - {name: marksman, index: 0, position: {x: 0, y: -60}, exp: 0/153/650, source: joined}
-  - {name: marksman, index: 1, position: {x: 30, y: -60}, exp: 0/119/650, source: joined}
+  - {name: marksman, index: 0, position: {x: 0, y: -60}, source: joined}
+  - {name: marksman, index: 1, position: {x: 30, y: -60}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 400}
+  red:
+    core_damage: 68
+    units:
+    - {index: 0, exp: 153}
+    - {index: 1, exp: 119}
 ticks: 187
 hash: 27:ab8a06b8cf6e7925bcf85533584c0723acbdede5a920bbc8c51eda9611afc2ec

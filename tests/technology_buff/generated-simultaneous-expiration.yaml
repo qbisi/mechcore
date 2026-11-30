@@ -7,14 +7,13 @@ map_id: 1021
 seed: 1775171836
 round: 2
 blue:
-  core_damage: 311
   officers: [quick_teleport, advanced_power_system, marksman_specialist]
   blueprints: [defense_enhancement]
   energy_tower_skills: [enhanced_range, high_mobility]
   units:
-  - {name: marksman, index: 0, position: {x: 100, y: -270}, level: 3, exp: 0/93/2315, source: delivered}
+  - {name: marksman, index: 0, position: {x: 100, y: -270}, level: 3, source: delivered}
   - {name: vulcan, index: 1, position: {x: 340, y: 110}, level: 6, rotated: true, equipments: [tank_production_line], travelling: true, source: joined}
-  - {name: wasp, index: 2, position: {x: -5, y: -250}, level: 4, exp: 0/212/4041, source: joined}
+  - {name: wasp, index: 2, position: {x: -5, y: -250}, level: 4, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   contraptions:
@@ -22,18 +21,28 @@ blue:
   battle_skills:
   - {name: electromagnetic_impact, positions: [{x: -260, y: 300}]}
 red:
-  core_damage: 0
   officers: [advanced_missile_device, advanced_power_system, marksman_specialist, mass_produced_wasp]
   techs:
     wasp: [energy_shield, high_explosive_ammo, ground_specialization, jump_drive, electromagnetic_shot, aerial_specialization, range_enhancement, armor_piercing_bullets, elite_marksman, ignite]
   energy_tower_skills: [high_mobility]
   units:
-  - {name: wasp, index: 0, position: {x: -200, y: -55}, level: 2, exp: 1014/2028/2028, rotated: true, equipments: [secondary_laser_sight]}
-  - {name: marksman, index: 1, position: {x: -50, y: -210}, level: 3, exp: 0/366/2315, source: delivered}
+  - {name: wasp, index: 0, position: {x: -200, y: -55}, level: 2, exp: 1014/2028, rotated: true, equipments: [secondary_laser_sight]}
+  - {name: marksman, index: 1, position: {x: -50, y: -210}, level: 3, source: delivered}
   contraptions:
   - {name: missile, index: 0, position: {x: 60, y: -70}}
   battle_skills:
   - {name: wasp_swarm, positions: [{x: -200, y: -40}]}
+outcome:
+  blue:
+    core_damage: 311
+    units:
+    - {index: 0, exp: 93}
+    - {index: 2, exp: 212}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 2028}
+    - {index: 1, exp: 366}
 asserts:
 - sql: |
     SELECT type, buff_id

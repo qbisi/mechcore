@@ -6,12 +6,16 @@ map_id: 1021
 seed: 1787720817
 round: 1
 blue:
-  core_damage: 0
-  units:
-  - {name: arclight, index: 0, position: {x: 0, y: -100}, exp: 0/200/750, source: joined}
-red:
-  core_damage: 0
   units:
   - {name: arclight, index: 0, position: {x: 0, y: -100}, source: joined}
+red:
+  units:
+  - {name: arclight, index: 0, position: {x: 0, y: -100}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 200}
+  red: {core_damage: 0}
 ticks: 386
 hash: 27:fe65d357421d494956574366194cb1c16718ddc64fda1793219a5dc6ef74d51f

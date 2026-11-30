@@ -13,18 +13,22 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   units:
-  - {name: fortress, index: 0, position: {x: 60, y: -150}, exp: 0/800/1600, source: joined}
+  - {name: fortress, index: 0, position: {x: 60, y: -150}, source: joined}
   battle_skills:
   - {name: electromagnetic_impact, positions: [{x: -1, y: 30}]}
 red:
-  core_damage: 350
   units:
   - {name: marksman, index: 0, position: {x: 0, y: -90}, source: joined}
   - {name: rhino, index: 1, position: {x: 35, y: -45}, source: joined}
   - {name: marksman, index: 2, position: {x: -60, y: -150}, source: joined}
   contraptions:
   - {name: shield, index: 3, position: {x: 1, y: -141}}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 800}
+  red: {core_damage: 350}
 ticks: 417
 hash: 27:029479ad40dc7ff35bd58142896ccb9e14892489239e1d9b054144ad59e79b2e

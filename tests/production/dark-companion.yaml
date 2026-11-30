@@ -11,15 +11,19 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     abyss: [dark_companion]
   units:
-  - {name: abyss, index: 0, position: {x: 5, y: -145}, exp: 0/600/4800, source: joined}
+  - {name: abyss, index: 0, position: {x: 5, y: -145}, source: joined}
 red:
-  core_damage: 562
   units:
   - {name: rhino, index: 0, position: {x: 5, y: -55}, source: joined}
   - {name: marksman, index: 1, position: {x: 0, y: -150}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 600}
+  red: {core_damage: 562}
 ticks: 350
 hash: 27:00e862e65b41721c859fc3e76bac4a24759d622456b9b211b2601114842daa81

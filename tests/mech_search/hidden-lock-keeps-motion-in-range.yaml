@@ -9,25 +9,23 @@ map_id: 1021
 seed: 993136110
 round: 4
 blue:
-  core_damage: 827
   officers: [advanced_defensive_tactics, advanced_offensive_tactics, typhoon_specialist, mass_produced_sandworm]
   techs:
     sandworm: [burrow_maintenance, armor_enhancement, anti_aerial, replicate, sandstorm, strike, mechanical_rage, mechanical_division]
   energy_tower_skills: [enhanced_range, high_mobility]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: sandworm, index: 0, position: {x: 340, y: 170}, level: 4, exp: 8981/8981/8981, rotated: true, equipments: [secondary_fire_control_system]}
-  - {name: typhoon, index: 1, position: {x: -280, y: -100}, exp: 0/120/1950, source: delivered}
-  - {name: sandworm, index: 2, position: {x: 150, y: -230}, level: 3, exp: 0/1300/7124, source: joined}
+  - {name: sandworm, index: 0, position: {x: 340, y: 170}, level: 4, exp: 8981/8981, rotated: true, equipments: [secondary_fire_control_system]}
+  - {name: typhoon, index: 1, position: {x: -280, y: -100}, source: delivered}
+  - {name: sandworm, index: 2, position: {x: 150, y: -230}, level: 3, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
   contraptions:
-  - {name: interceptor, index: 0, position: {x: 285, y: -55}, retained: false}
+  - {name: interceptor, index: 0, position: {x: 285, y: -55}}
   battle_skills:
   - {name: photon_emission, positions: [{x: 210, y: 85}]}
 red:
-  core_damage: 0
   officers: [advanced_shield_device, advanced_power_system, fortified_specialist, extended_range_war_factory]
   techs:
     war_factory: [high_explosive_ammo, armor_enhancement, missile_interceptor, range_enhancement, launcher_overload, phoenix_production, steel_ball_production, sledgehammer_production, photon_coating]
@@ -35,8 +33,8 @@ red:
   energy_tower_skills: [high_mobility]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: war_factory, index: 0, position: {x: -235, y: -95}, level: 3, exp: 5699/11398/11398, rotated: true}
-  - {name: arclight, index: 1, position: {x: 30, y: -130}, level: 4, exp: 0/344/3368, source: joined}
+  - {name: war_factory, index: 0, position: {x: -235, y: -95}, level: 3, exp: 5699/11398, rotated: true}
+  - {name: arclight, index: 1, position: {x: 30, y: -130}, level: 4, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
@@ -44,6 +42,19 @@ red:
   - {name: shield, index: 0, position: {x: -25, y: -145}}
   battle_skills:
   - {name: underground_threat, positions: [{x: -250, y: -255}]}
+outcome:
+  blue:
+    core_damage: 827
+    units:
+    - {index: 1, exp: 120}
+    - {index: 2, exp: 1300}
+    interceptors:
+    - {index: 0, retained: false}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 11398}
+    - {index: 1, exp: 344}
 asserts:
 - sql: |
     SELECT w.tick, s.visibility, w.motion_state,

@@ -11,13 +11,18 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   units:
-  - {name: marksman, index: 0, position: {x: -20, y: -150}, exp: 0/34/650, source: joined}
-  - {name: arclight, index: 1, position: {x: 20, y: -150}, exp: 0/158/750, source: joined}
+  - {name: marksman, index: 0, position: {x: -20, y: -150}, source: joined}
+  - {name: arclight, index: 1, position: {x: 20, y: -150}, source: joined}
 red:
-  core_damage: 200
   units:
   - {name: crawler, index: 0, position: {x: 5, y: -40}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 34}
+    - {index: 1, exp: 158}
+  red: {core_damage: 200}
 ticks: 172
 hash: 27:4acbef51be72fbec53e72a6180ab5847517f7e0c923da816ad090f60bf86b808

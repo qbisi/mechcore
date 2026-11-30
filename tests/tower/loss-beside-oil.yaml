@@ -14,16 +14,21 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 401
   units:
   - {name: fang, index: 0, position: {x: 145, y: -300}, source: joined}
   - {name: rhino, index: 1, position: {x: -145, y: -295}, source: joined}
 red:
-  core_damage: 0
   techs:
     phantom_ray: [sticky_oil_bomb]
   units:
-  - {name: steel_ball, index: 0, position: {x: 145, y: -20}, exp: 0/606/1000, source: joined}
-  - {name: phantom_ray, index: 1, position: {x: -145, y: -20}, exp: 0/410/1000, source: joined}
+  - {name: steel_ball, index: 0, position: {x: 145, y: -20}, source: joined}
+  - {name: phantom_ray, index: 1, position: {x: -145, y: -20}, source: joined}
+outcome:
+  blue: {core_damage: 401}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 606}
+    - {index: 1, exp: 410}
 ticks: 605
 hash: 27:e471b3928cf6a1588f44e71a5126d2bbf8e394151db9cfe4cfa2ae28db4115a3

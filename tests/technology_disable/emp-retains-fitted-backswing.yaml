@@ -9,7 +9,6 @@ map_id: 1021
 seed: 1113447300
 round: 3
 blue:
-  core_damage: 724
   officers: [advanced_defensive_tactics, advanced_power_system, fire_badger_specialist, improved_sledgehammer]
   techs:
     sledgehammer: [damage_sharing, field_maintenance, electromagnetic_shot, armor_enhancement, range_enhancement, mechanical_rage, armor_piercing_bullets]
@@ -25,7 +24,6 @@ blue:
   battle_skills:
   - {name: heavy_missile_strike, positions: [{x: 170, y: 160}]}
 red:
-  core_damage: 0
   officers: [advanced_missile_device, advanced_targeting_system, cost_control_specialist, mass_produced_sandworm]
   techs:
     sandworm: [burrow_maintenance, armor_enhancement, anti_aerial, replicate, sandstorm, strike, mechanical_rage, mechanical_division]
@@ -33,12 +31,18 @@ red:
   energy_tower_skills: [high_mobility]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: sandworm, index: 0, position: {x: 70, y: -280}, level: 4, exp: 8981/8981/8981, rotated: true, equipments: [deployment_module]}
-  - {name: raiden, index: 1, position: {x: 110, y: -240}, level: 9, exp: 0/4834/16146, source: joined}
+  - {name: sandworm, index: 0, position: {x: 70, y: -280}, level: 4, exp: 8981/8981, rotated: true, equipments: [deployment_module]}
+  - {name: raiden, index: 1, position: {x: 110, y: -240}, level: 9, source: joined}
   contraptions:
   - {name: missile, index: 0, position: {x: 215, y: -170}}
   battle_skills:
   - {name: mobile_beacon_card, positions: [{x: -40, y: -75}, {x: -141, y: 97}, {x: -195, y: 10}]}
+outcome:
+  blue: {core_damage: 724}
+  red:
+    core_damage: 0
+    units:
+    - {index: 1, exp: 4834}
 asserts:
 - sql: |
     SELECT u.tick, u.motion_state, u.body_rotation, s.enabled__attack_phase,

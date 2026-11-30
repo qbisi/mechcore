@@ -10,7 +10,6 @@ map_id: 1021
 seed: 1263596988
 round: 3
 blue:
-  core_damage: 0
   officers: [advanced_missile_device, advanced_targeting_system, cost_control_specialist, assault_raiden]
   techs:
     raiden: [energy_shield, electromagnetic_shot, chain, ionization, range_enhancement, fork]
@@ -18,28 +17,40 @@ blue:
   energy_tower_skills: [enhanced_range, high_mobility]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: raiden, index: 0, position: {x: -190, y: -170}, level: 8, exp: 8073/11769/16146, equipments: [mustang_production_line]}
-  - {name: hacker, index: 1, position: {x: 25, y: -75}, level: 3, exp: 0/24/1995, source: joined}
+  - {name: raiden, index: 0, position: {x: -190, y: -170}, level: 8, exp: 8073/16146, equipments: [mustang_production_line]}
+  - {name: hacker, index: 1, position: {x: 25, y: -75}, level: 3, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   contraptions:
-  - {name: missile, index: 0, position: {x: 190, y: -60}, retained: false}
+  - {name: missile, index: 0, position: {x: 190, y: -60}}
   battle_skills:
   - {name: lightning_storm, positions: [{x: 290, y: 240}]}
 red:
-  core_damage: 566
   officers: [advanced_targeting_system, advanced_targeting_system, speed_specialist, fortified_mustang]
   techs:
     mustang: [culling_rounds]
   energy_tower_skills: [enhanced_range]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: mustang, index: 0, position: {x: 200, y: -55}, level: 5, exp: 3126/3194/6253, rotated: true, equipments: [dominion_core]}
-  - {name: scorpion, index: 1, position: {x: 245, y: -45}, level: 6, exp: 0/68/8698, source: joined}
+  - {name: mustang, index: 0, position: {x: 200, y: -55}, level: 5, exp: 3126/6253, rotated: true, equipments: [dominion_core]}
+  - {name: scorpion, index: 1, position: {x: 245, y: -45}, level: 6, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   battle_skills:
   - {name: nuke, positions: [{x: 185, y: -190}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 11769}
+    - {index: 1, exp: 24}
+    missiles:
+    - {index: 0, retained: false}
+  red:
+    core_damage: 566
+    units:
+    - {index: 0, exp: 3194}
+    - {index: 1, exp: 68}
 asserts:
 - sql: |-
     SELECT tick,object__id,source__kind,source__id,source_team_id FROM events WHERE tick=231 AND type='unit_died' ORDER BY ordinal

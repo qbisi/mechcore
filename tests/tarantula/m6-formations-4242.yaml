@@ -7,14 +7,19 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   units:
-  - {name: tarantula, index: 0, position: {x: -5, y: -125}, exp: 0/42/1500, source: joined}
-  - {name: tarantula, index: 1, position: {x: -5, y: -85}, exp: 0/350/1500, source: joined}
+  - {name: tarantula, index: 0, position: {x: -5, y: -125}, source: joined}
+  - {name: tarantula, index: 1, position: {x: -5, y: -85}, source: joined}
 red:
-  core_damage: 400
   units:
   - {name: crawler, index: 0, position: {x: 5, y: -70}, source: joined}
   - {name: marksman, index: 1, position: {x: 0, y: -110}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 42}
+    - {index: 1, exp: 350}
+  red: {core_damage: 400}
 ticks: 306
 hash: 27:6994757cede7e96019c19f4c32edfadc763cf8863d59c49af55fed45fc23eeb6

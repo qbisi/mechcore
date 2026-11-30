@@ -9,16 +9,24 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     melting_point: [crawler_production]
     crawler: [loose_formation]
   units:
-  - {name: melting_point, index: 0, position: {x: 0, y: -150}, exp: 0/600/1400, source: joined}
+  - {name: melting_point, index: 0, position: {x: 0, y: -150}, source: joined}
 red:
-  core_damage: 350
   units:
-  - {name: rhino, index: 0, position: {x: 5, y: -55}, exp: 0/40/1150, source: joined}
-  - {name: marksman, index: 1, position: {x: 0, y: -150}, exp: 0/24/650, source: joined}
+  - {name: rhino, index: 0, position: {x: 5, y: -55}, source: joined}
+  - {name: marksman, index: 1, position: {x: 0, y: -150}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 600}
+  red:
+    core_damage: 350
+    units:
+    - {index: 0, exp: 40}
+    - {index: 1, exp: 24}
 ticks: 450
 hash: 27:a64dda4c82dd8233ec7558b17cade1655d1edf8ccb939798138b6eee81e95e44

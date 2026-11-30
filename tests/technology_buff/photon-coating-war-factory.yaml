@@ -9,16 +9,20 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 500
   techs:
     vulcan: [ignite]
   units:
   - {name: vulcan, index: 0, position: {x: 0, y: -100}, source: joined}
 red:
-  core_damage: 0
   techs:
     war_factory: [photon_coating]
   units:
-  - {name: war_factory, index: 0, position: {x: 5, y: -95}, exp: 0/800/3200, source: joined}
+  - {name: war_factory, index: 0, position: {x: 5, y: -95}, source: joined}
+outcome:
+  blue: {core_damage: 500}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 800}
 ticks: 181
 hash: 27:0ce7c4b3586659861cdc565c9fe3a3127b1df60bc6d979c8983e81d9859d5c90

@@ -12,17 +12,24 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 200
   techs:
     phantom_ray: [ground_targeting]
   units:
-  - {name: phantom_ray, index: 0, position: {x: 5, y: -150}, exp: 0/100/1000, source: joined}
+  - {name: phantom_ray, index: 0, position: {x: 5, y: -150}, source: joined}
 red:
-  core_damage: 0
   units:
   - {name: arclight, index: 0, position: {x: 30, y: -30}, source: joined}
-  - {name: phoenix, index: 1, position: {x: -20, y: -90}, exp: 0/402/1300, source: joined}
+  - {name: phoenix, index: 1, position: {x: -20, y: -90}, source: joined}
   battle_skills:
   - {name: electromagnetic_impact, positions: [{x: -5, y: 130}]}
+outcome:
+  blue:
+    core_damage: 200
+    units:
+    - {index: 0, exp: 100}
+  red:
+    core_damage: 0
+    units:
+    - {index: 1, exp: 402}
 ticks: 249
 hash: 27:35c39d3a62fdcf10f53bbb2c90ec1fa38ef26f53bca6e558bff3bd1abdd90ec1

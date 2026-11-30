@@ -12,16 +12,25 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 100
   techs:
     hound: [incendiary_bomb]
   units:
-  - {name: hound, index: 0, position: {x: 0, y: -40}, exp: 0/400/750, source: joined}
+  - {name: hound, index: 0, position: {x: 0, y: -40}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: marksman, index: 0, position: {x: -30, y: -20}, exp: 0/80/650, source: joined}
-  - {name: marksman, index: 1, position: {x: 30, y: -20}, exp: 0/40/650, source: joined}
-  - {name: marksman, index: 2, position: {x: 40, y: -60}, exp: 0/80/650, source: joined}
+  - {name: marksman, index: 0, position: {x: -30, y: -20}, source: joined}
+  - {name: marksman, index: 1, position: {x: 30, y: -20}, source: joined}
+  - {name: marksman, index: 2, position: {x: 40, y: -60}, source: joined}
+outcome:
+  blue:
+    core_damage: 100
+    units:
+    - {index: 0, exp: 400}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 80}
+    - {index: 1, exp: 40}
+    - {index: 2, exp: 80}
 ticks: 155
 hash: 27:c92348338bcf06b911ce19f413858d557aeab3b9ac083cfb67d314b3c339410b

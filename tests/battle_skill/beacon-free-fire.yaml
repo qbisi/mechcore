@@ -8,18 +8,26 @@ map_id: 1021
 seed: 4242
 round: 2
 blue:
-  core_damage: 154
   units:
-  - {name: overlord, index: 0, position: {x: -105, y: -155}, exp: 0/108/1750}
+  - {name: overlord, index: 0, position: {x: -105, y: -155}}
   - {name: wraith, index: 1, position: {x: 105, y: -145}}
   battle_skills:
   - {name: mobile_beacon, positions: [{x: -105, y: -155}, {x: -250, y: -155}, {x: -250, y: -30}]}
   - {name: mobile_beacon, positions: [{x: 105, y: -145}, {x: 250, y: -145}, {x: 250, y: -30}]}
 red:
-  core_damage: 0
   units:
-  - {name: marksman, index: 0, position: {x: 100, y: -50}, exp: 0/650/650}
-  - {name: marksman, index: 1, position: {x: -100, y: -50}, exp: 0/650/650}
+  - {name: marksman, index: 0, position: {x: 100, y: -50}}
+  - {name: marksman, index: 1, position: {x: -100, y: -50}}
   - {name: fang, index: 2, position: {x: 5, y: -100}}
+outcome:
+  blue:
+    core_damage: 154
+    units:
+    - {index: 0, exp: 108}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 650}
+    - {index: 1, exp: 650}
 ticks: 695
 hash: 27:9e82b84a14b524420e8e5fd835684c3f35fa764fae99ad46832174ffad8cfe85

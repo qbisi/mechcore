@@ -12,20 +12,30 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 350
   units:
-  - {name: marksman, index: 0, position: {x: -20, y: -120}, exp: 0/200/650, source: joined}
-  - {name: marksman, index: 1, position: {x: 20, y: -120}, exp: 0/50/650, source: joined}
-  - {name: rhino, index: 2, position: {x: 5, y: -95}, exp: 0/150/1150, source: joined}
+  - {name: marksman, index: 0, position: {x: -20, y: -120}, source: joined}
+  - {name: marksman, index: 1, position: {x: 20, y: -120}, source: joined}
+  - {name: rhino, index: 2, position: {x: 5, y: -95}, source: joined}
   battle_skills:
   - {name: photon_emission, positions: [{x: 0, y: -110}]}
 red:
-  core_damage: 0
   units:
   - {name: arclight, index: 0, position: {x: -30, y: -100}, source: joined}
-  - {name: arclight, index: 1, position: {x: 30, y: -100}, exp: 0/100/750, source: joined}
-  - {name: fortress, index: 2, position: {x: 0, y: -140}, exp: 0/700/1600, source: joined}
+  - {name: arclight, index: 1, position: {x: 30, y: -100}, source: joined}
+  - {name: fortress, index: 2, position: {x: 0, y: -140}, source: joined}
   battle_skills:
   - {name: electromagnetic_impact, positions: [{x: 0, y: 110}]}
+outcome:
+  blue:
+    core_damage: 350
+    units:
+    - {index: 0, exp: 200}
+    - {index: 1, exp: 50}
+    - {index: 2, exp: 150}
+  red:
+    core_damage: 0
+    units:
+    - {index: 1, exp: 100}
+    - {index: 2, exp: 700}
 ticks: 451
 hash: 27:4f9d463c268b48f6540be75e2c8a6da09401bae7f154ed0696b902f7a702a9b7

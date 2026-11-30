@@ -10,7 +10,6 @@ map_id: 1021
 seed: 825431923
 round: 2
 blue:
-  core_damage: 0
   officers: [quick_teleport, advanced_offensive_tactics, marksman_specialist]
   techs:
     wraith: [high_explosive_ammo, field_maintenance, armor_enhancement, range_enhancement, floating_artillery_array, degeneration_beam]
@@ -18,15 +17,14 @@ blue:
   energy_tower_skills: [enhanced_range, high_mobility]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: marksman, index: 0, position: {x: -100, y: -270}, level: 3, exp: 0/700/2315, source: delivered}
-  - {name: wraith, index: 1, position: {x: -345, y: 25}, level: 2, exp: 0/600/5070, equipments: [photon_coating], travelling: true, source: joined}
-  - {name: marksman, index: 2, position: {x: -80, y: -300}, level: 3, exp: 0/2100/2315, source: joined}
+  - {name: marksman, index: 0, position: {x: -100, y: -270}, level: 3, source: delivered}
+  - {name: wraith, index: 1, position: {x: -345, y: 25}, level: 2, equipments: [photon_coating], travelling: true, source: joined}
+  - {name: marksman, index: 2, position: {x: -80, y: -300}, level: 3, source: joined}
   contraptions:
   - {name: shield, index: 0, position: {x: -15, y: -180}}
   battle_skills:
   - {name: mobilize_battleship, positions: [{x: 255, y: -50}]}
 red:
-  core_damage: 550
   officers: [advanced_missile_device, advanced_targeting_system, marksman_specialist, fortified_arclight]
   techs:
     arclight: [electromagnetic_shot, armor_enhancement, anti_aircraft_ammunition, shockwave, range_enhancement, elite_marksman, charged_shot]
@@ -41,6 +39,14 @@ red:
   - {name: missile, index: 0, position: {x: 125, y: -275}}
   battle_skills:
   - {name: vulcans_descent, positions: [{x: -85, y: -10}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 700}
+    - {index: 1, exp: 600}
+    - {index: 2, exp: 2100}
+  red: {core_damage: 550}
 asserts:
 - sql: |-
     SELECT tick,source__kind,source__id,target__kind,target__id,buff_id,duration FROM events WHERE type='buff_applied' AND target__id=3 AND buff_id=4000 ORDER BY tick,ordinal

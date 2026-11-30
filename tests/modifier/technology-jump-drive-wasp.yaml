@@ -8,15 +8,20 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 300
   techs:
     wasp: [jump_drive]
   units:
   - {name: wasp, index: 0, position: {x: 5, y: -100}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: rhino, index: 0, position: {x: 5, y: -95}, exp: 0/485/1150, source: joined}
-  - {name: marksman, index: 1, position: {x: 60, y: -150}, exp: 0/323/650, source: joined}
+  - {name: rhino, index: 0, position: {x: 5, y: -95}, source: joined}
+  - {name: marksman, index: 1, position: {x: 60, y: -150}, source: joined}
+outcome:
+  blue: {core_damage: 300}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 485}
+    - {index: 1, exp: 323}
 ticks: 1111
 hash: 27:9f194fdaefe3cd5def0f8c06d20790d3ef62a2323e7ef4559ffaa20d4b6ad0d9

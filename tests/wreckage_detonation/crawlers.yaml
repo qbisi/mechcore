@@ -13,17 +13,27 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     typhoon: [wreckage_detonation]
   units:
-  - {name: typhoon, index: 0, position: {x: 0, y: -100}, exp: 0/726/1950, source: joined}
-  - {name: crawler, index: 1, position: {x: 5, y: -60}, exp: 0/96/450, source: joined}
+  - {name: typhoon, index: 0, position: {x: 0, y: -100}, source: joined}
+  - {name: crawler, index: 1, position: {x: 5, y: -60}, source: joined}
 red:
-  core_damage: 250
   units:
-  - {name: crawler, index: 0, position: {x: 5, y: -60}, exp: 0/2/450, source: joined}
-  - {name: crawler, index: 1, position: {x: -55, y: -60}, exp: 0/23/450, source: joined}
-  - {name: mustang, index: 2, position: {x: 5, y: -100}, exp: 0/135/1200, source: joined}
+  - {name: crawler, index: 0, position: {x: 5, y: -60}, source: joined}
+  - {name: crawler, index: 1, position: {x: -55, y: -60}, source: joined}
+  - {name: mustang, index: 2, position: {x: 5, y: -100}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 726}
+    - {index: 1, exp: 96}
+  red:
+    core_damage: 250
+    units:
+    - {index: 0, exp: 2}
+    - {index: 1, exp: 23}
+    - {index: 2, exp: 135}
 ticks: 278
 hash: 27:7ef747fe96c8d0c748803fec8ee4b985cb5bbea403f252ebc40c0e9cbe3fa0f6

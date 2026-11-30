@@ -10,20 +10,30 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 350
   units:
-  - {name: marksman, index: 0, position: {x: -20, y: -150}, exp: 0/80/650, source: joined}
-  - {name: marksman, index: 1, position: {x: 20, y: -150}, exp: 0/200/650, source: joined}
-  - {name: arclight, index: 2, position: {x: 60, y: -150}, exp: 0/320/750, source: joined}
+  - {name: marksman, index: 0, position: {x: -20, y: -150}, source: joined}
+  - {name: marksman, index: 1, position: {x: 20, y: -150}, source: joined}
+  - {name: arclight, index: 2, position: {x: 60, y: -150}, source: joined}
   battle_skills:
   - {name: smoke_bomb, positions: [{x: -60, y: -140}, {x: 60, y: -140}]}
 red:
-  core_damage: 0
   units:
   - {name: marksman, index: 0, position: {x: -20, y: -120}, source: joined}
-  - {name: sledgehammer, index: 1, position: {x: 25, y: -100}, exp: 0/200/1300, source: joined}
-  - {name: fortress, index: 2, position: {x: 0, y: -150}, exp: 0/400/1600, source: joined}
+  - {name: sledgehammer, index: 1, position: {x: 25, y: -100}, source: joined}
+  - {name: fortress, index: 2, position: {x: 0, y: -150}, source: joined}
   battle_skills:
   - {name: smoke_bomb, positions: [{x: 60, y: -40}, {x: -60, y: -40}]}
+outcome:
+  blue:
+    core_damage: 350
+    units:
+    - {index: 0, exp: 80}
+    - {index: 1, exp: 200}
+    - {index: 2, exp: 320}
+  red:
+    core_damage: 0
+    units:
+    - {index: 1, exp: 200}
+    - {index: 2, exp: 400}
 ticks: 521
 hash: 27:66ac890a668b715ccf9d2c90a1fb7733bb97464cf8d4f16502993dd9f65f979f

@@ -169,15 +169,16 @@ impl Game {
                 }
                 Some(fight) => {
                     let position = self.position(side)?;
-                    let fought = match side {
-                        Side::Blue => &fight.blue,
-                        Side::Red => &fight.red,
+                    let (layout_side, outcome_side) = match side {
+                        Side::Blue => (&fight.blue, &fight.outcome.blue),
+                        Side::Red => (&fight.red, &fight.outcome.red),
                     };
                     transition::settle(
                         self.economy,
                         round,
                         &position,
-                        fought,
+                        layout_side,
+                        outcome_side,
                         side.red(),
                         self.stream(side),
                     )

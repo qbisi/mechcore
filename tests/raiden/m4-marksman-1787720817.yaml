@@ -6,12 +6,16 @@ map_id: 1021
 seed: 1787720817
 round: 1
 blue:
-  core_damage: 0
   units:
-  - {name: raiden, index: 0, position: {x: 0, y: -100}, exp: 0/200/2400, source: joined}
+  - {name: raiden, index: 0, position: {x: 0, y: -100}, source: joined}
 red:
-  core_damage: 350
   units:
   - {name: marksman, index: 0, position: {x: 0, y: -100}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 200}
+  red: {core_damage: 350}
 ticks: 110
 hash: 27:5a49c3001da759109d3771a7d7bf847b166b141b92f3ff1f7b814cd08b402d1c

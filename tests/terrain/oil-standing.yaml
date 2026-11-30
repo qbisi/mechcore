@@ -12,16 +12,25 @@ map_id: 1021
 seed: 4242
 round: 2
 blue:
-  core_damage: 196
   units:
-  - {name: marksman, index: 0, position: {x: -20, y: -150}, exp: 0/98/650}
-  - {name: marksman, index: 1, position: {x: 20, y: -150}, exp: 0/94/650}
+  - {name: marksman, index: 0, position: {x: -20, y: -150}}
+  - {name: marksman, index: 1, position: {x: 20, y: -150}}
   battle_skills:
   - {name: sticky_oil_bomb, standing: {control_points: [{x: -60, y: -40}, {x: 60, y: -40}]}}
 red:
-  core_damage: 0
   units:
-  - {name: sledgehammer, index: 0, position: {x: 5, y: -60}, exp: 0/300/1300}
-  - {name: crawler, index: 1, position: {x: 5, y: -110}, exp: 0/100/450}
+  - {name: sledgehammer, index: 0, position: {x: 5, y: -60}}
+  - {name: crawler, index: 1, position: {x: 5, y: -110}}
+outcome:
+  blue:
+    core_damage: 196
+    units:
+    - {index: 0, exp: 98}
+    - {index: 1, exp: 94}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 300}
+    - {index: 1, exp: 100}
 ticks: 366
 hash: 27:67a0a6a6ad83cbaab63722f8658466b6519b5b93a7afe0d16c08a4b713e60a07

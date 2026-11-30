@@ -11,14 +11,21 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   units:
-  - {name: wasp, index: 0, position: {x: 5, y: -170}, exp: 0/900/900, source: joined}
+  - {name: wasp, index: 0, position: {x: 5, y: -170}, source: joined}
   battle_skills:
   - {name: incendiary_bomb, positions: [{x: -60, y: -60}, {x: 60, y: -60}]}
 red:
-  core_damage: 204
   units:
-  - {name: crawler, index: 0, position: {x: 5, y: -100}, level: 9, exp: 0/400/3027, source: joined}
+  - {name: crawler, index: 0, position: {x: 5, y: -100}, level: 9, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 900}
+  red:
+    core_damage: 204
+    units:
+    - {index: 0, exp: 400}
 ticks: 1150
 hash: 27:0207d05319e550f59c3ed50781f3748309827a0f2d76361478376394e92fbbb8

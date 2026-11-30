@@ -16,7 +16,6 @@ map_id: 1021
 seed: 1040414662
 round: 2
 blue:
-  core_damage: 0
   officers: [quick_teleport, advanced_defensive_tactics, cost_control_specialist]
   techs:
     tarantula: [high_explosive_ammo, field_maintenance, armor_enhancement, anti_aircraft_ammunition, range_enhancement, mechanical_rage, armor_piercing_bullets, spider_mine]
@@ -24,30 +23,44 @@ blue:
   energy_tower_skills: [enhanced_range, high_mobility]
   tower_strengthen_levels: [1, 3]
   units:
-  - {name: tarantula, index: 0, position: {x: 335, y: 175}, level: 9, exp: 0/6100/10091, equipments: [haste_module], travelling: true, source: joined}
-  - {name: crawler, index: 1, position: {x: 125, y: -280}, level: 7, exp: 0/2833/2833, source: joined}
+  - {name: tarantula, index: 0, position: {x: 335, y: 175}, level: 9, equipments: [haste_module], travelling: true, source: joined}
+  - {name: crawler, index: 1, position: {x: 125, y: -280}, level: 7, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   contraptions:
-  - {name: interceptor, index: 0, position: {x: 205, y: -275}, retained: false}
+  - {name: interceptor, index: 0, position: {x: 205, y: -275}}
   battle_skills:
   - {name: underground_threat, positions: [{x: -20, y: 20}]}
 red:
-  core_damage: 200
   officers: [advanced_missile_device, quick_teleport, speed_specialist, fortified_hacker]
   techs:
     hacker: [barrier, enhanced_control, electromagnetic_interference, range_enhancement, multi_control]
   blueprints: [attack_enhancement]
   energy_tower_skills: [enhanced_range]
   units:
-  - {name: hacker, index: 0, position: {x: -335, y: 255}, level: 8, exp: 0/3148/3767, equipments: [secondary_heavy_armor], travelling: true, source: joined}
-  - {name: hacker, index: 1, position: {x: 265, y: -55}, level: 2, exp: 0/174/1262, source: joined}
+  - {name: hacker, index: 0, position: {x: -335, y: 255}, level: 8, equipments: [secondary_heavy_armor], travelling: true, source: joined}
+  - {name: hacker, index: 1, position: {x: 265, y: -55}, level: 2, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   contraptions:
-  - {name: missile, index: 0, position: {x: -270, y: -190}, retained: false}
+  - {name: missile, index: 0, position: {x: -270, y: -190}}
   battle_skills:
   - {name: mobilize_battleship, positions: [{x: -70, y: -65}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 6100}
+    - {index: 1, exp: 2833}
+    interceptors:
+    - {index: 0, retained: false}
+  red:
+    core_damage: 200
+    units:
+    - {index: 0, exp: 3148}
+    - {index: 1, exp: 174}
+    missiles:
+    - {index: 0, retained: false}
 asserts:
 - sql: |-
     SELECT tick,unit_id,velocity__x,velocity__z FROM units WHERE unit_id=65 AND tick BETWEEN 532 AND 537 ORDER BY tick

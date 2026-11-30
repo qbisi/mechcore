@@ -10,16 +10,20 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 200
   techs:
     crawler: [loose_formation]
   units:
   - {name: crawler, index: 0, position: {x: 5, y: -100}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: rhino, index: 0, position: {x: 5, y: -65}, exp: 0/192/1150, source: joined}
+  - {name: rhino, index: 0, position: {x: 5, y: -65}, source: joined}
   battle_skills:
   - {name: electromagnetic_impact, positions: [{x: -5, y: 95}]}
+outcome:
+  blue: {core_damage: 200}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 192}
 ticks: 261
 hash: 27:f93d2f098abeab0f7f3d22577e330b7da9e67703a52114553b47b6edd10ca8a3

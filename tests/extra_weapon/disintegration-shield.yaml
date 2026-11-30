@@ -14,19 +14,26 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     abyss: [disintegration]
   units:
-  - {name: abyss, index: 0, position: {x: 5, y: -45}, exp: 0/1192/4800, source: joined}
+  - {name: abyss, index: 0, position: {x: 5, y: -45}, source: joined}
 red:
-  core_damage: 500
   units:
   - {name: rhino, index: 0, position: {x: -35, y: -25}, source: joined}
   - {name: rhino, index: 1, position: {x: -75, y: -25}, source: joined}
   - {name: marksman, index: 2, position: {x: 120, y: -80}, source: joined}
   - {name: crawler, index: 3, position: {x: -45, y: -110}, source: joined}
   contraptions:
-  - {name: shield, index: 4, position: {x: 125, y: -85}, retained: false}
+  - {name: shield, index: 4, position: {x: 125, y: -85}}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 1192}
+  red:
+    core_damage: 500
+    shields:
+    - {source: contraption, index: 4, retained: false}
 ticks: 747
 hash: 27:b39f5226cb6e9b8866812d882b50e5bd31263c9cdcc87266489ce7af5f8f535b

@@ -11,47 +11,80 @@ map_id: 1001
 seed: 1951618914
 round: 4
 blue:
-  core_damage: 0
   officers: [super_supply_enhancement, missile_specialist]
   units:
-  - {name: fang, index: 0, position: {x: 140, y: -225}, level: 2, exp: 0/381/1352, rotated: true}
-  - {name: fang, index: 1, position: {x: -140, y: -225}, exp: 582/600/600, rotated: true}
-  - {name: fang, index: 2, position: {x: 0, y: -135}, exp: 450/480/600, rotated: true}
-  - {name: sledgehammer, index: 3, position: {x: -105, y: -130}, exp: 1300/1300/1300}
-  - {name: sledgehammer, index: 4, position: {x: 105, y: -130}, level: 2, exp: 0/909/2929}
-  - {name: marksman, index: 5, position: {x: -110, y: -190}, level: 4, exp: 342/2191/2919}
-  - {name: marksman, index: 6, position: {x: 110, y: -190}, level: 2, exp: 0/827/1465}
-  - {name: crawler, index: 7, position: {x: 140, y: -285}, exp: 295/387/450, rotated: true}
-  - {name: crawler, index: 8, position: {x: -140, y: -285}, exp: 262/386/450, rotated: true}
-  - {name: centurion, index: 9, position: {x: -25, y: -165}, exp: 1399/1946/2250}
-  - {name: centurion, index: 10, position: {x: 25, y: -165}, exp: 1199/1592/2250}
-  - {name: crawler, index: 11, position: {x: -145, y: -190}, exp: 136/187/450}
-  - {name: crawler, index: 12, position: {x: 145, y: -190}, exp: 213/250/450}
-  - {name: centurion, index: 13, position: {x: 165, y: -165}, level: 2, exp: 0/2677/5070, source: joined}
-  - {name: crawler, index: 14, position: {x: 0, y: -265}, exp: 0/15/450, rotated: true, source: joined}
+  - {name: fang, index: 0, position: {x: 140, y: -225}, level: 2, rotated: true}
+  - {name: fang, index: 1, position: {x: -140, y: -225}, exp: 582/600, rotated: true}
+  - {name: fang, index: 2, position: {x: 0, y: -135}, exp: 450/600, rotated: true}
+  - {name: sledgehammer, index: 3, position: {x: -105, y: -130}, exp: 1300/1300}
+  - {name: sledgehammer, index: 4, position: {x: 105, y: -130}, level: 2}
+  - {name: marksman, index: 5, position: {x: -110, y: -190}, level: 4, exp: 342/2919}
+  - {name: marksman, index: 6, position: {x: 110, y: -190}, level: 2}
+  - {name: crawler, index: 7, position: {x: 140, y: -285}, exp: 295/450, rotated: true}
+  - {name: crawler, index: 8, position: {x: -140, y: -285}, exp: 262/450, rotated: true}
+  - {name: centurion, index: 9, position: {x: -25, y: -165}, exp: 1399/2250}
+  - {name: centurion, index: 10, position: {x: 25, y: -165}, exp: 1199/2250}
+  - {name: crawler, index: 11, position: {x: -145, y: -190}, exp: 136/450}
+  - {name: crawler, index: 12, position: {x: 145, y: -190}, exp: 213/450}
+  - {name: centurion, index: 13, position: {x: 165, y: -165}, level: 2, source: joined}
+  - {name: crawler, index: 14, position: {x: 0, y: -265}, rotated: true, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
 red:
-  core_damage: 486
   officers: [super_supply_enhancement, elite_specialist]
   techs:
     arclight: [range_enhancement]
   blueprints: [attack_enhancement]
   units:
-  - {name: fang, index: 0, position: {x: 0, y: -135}, exp: 300/404/600, rotated: true}
-  - {name: fang, index: 1, position: {x: -140, y: -215}, level: 2, exp: 0/208/1352, rotated: true}
-  - {name: fang, index: 2, position: {x: 140, y: -135}, exp: 290/416/600, rotated: true}
-  - {name: steel_ball, index: 3, position: {x: 225, y: -300}, exp: 221/387/1000}
-  - {name: steel_ball, index: 4, position: {x: -275, y: -300}, exp: 509/1000/1000}
-  - {name: arclight, index: 5, position: {x: 80, y: -170}, level: 2, exp: 1041/1276/1690}
-  - {name: arclight, index: 6, position: {x: -80, y: -170}, level: 2, exp: 1157/1690/1690}
-  - {name: fang, index: 7, position: {x: -140, y: -135}, level: 2, exp: 179/359/1352, rotated: true}
-  - {name: arclight, index: 8, position: {x: 0, y: -210}, level: 3, exp: 766/1821/2671}
-  - {name: centurion, index: 9, position: {x: -75, y: -235}, level: 2, exp: 0/1018/5070}
-  - {name: crawler, index: 10, position: {x: 75, y: -300}, level: 2, exp: 89/178/1014}
-  - {name: crawler, index: 11, position: {x: -125, y: -300}, level: 2, exp: 82/121/1014}
-  - {name: crawler, index: 12, position: {x: 275, y: -300}, level: 2, exp: 0/116/1014, source: joined}
-  - {name: crawler, index: 13, position: {x: -225, y: -300}, level: 2, exp: 0/41/1014, source: joined}
+  - {name: fang, index: 0, position: {x: 0, y: -135}, exp: 300/600, rotated: true}
+  - {name: fang, index: 1, position: {x: -140, y: -215}, level: 2, rotated: true}
+  - {name: fang, index: 2, position: {x: 140, y: -135}, exp: 290/600, rotated: true}
+  - {name: steel_ball, index: 3, position: {x: 225, y: -300}, exp: 221/1000}
+  - {name: steel_ball, index: 4, position: {x: -275, y: -300}, exp: 509/1000}
+  - {name: arclight, index: 5, position: {x: 80, y: -170}, level: 2, exp: 1041/1690}
+  - {name: arclight, index: 6, position: {x: -80, y: -170}, level: 2, exp: 1157/1690}
+  - {name: fang, index: 7, position: {x: -140, y: -135}, level: 2, exp: 179/1352, rotated: true}
+  - {name: arclight, index: 8, position: {x: 0, y: -210}, level: 3, exp: 766/2671}
+  - {name: centurion, index: 9, position: {x: -75, y: -235}, level: 2}
+  - {name: crawler, index: 10, position: {x: 75, y: -300}, level: 2, exp: 89/1014}
+  - {name: crawler, index: 11, position: {x: -125, y: -300}, level: 2, exp: 82/1014}
+  - {name: crawler, index: 12, position: {x: 275, y: -300}, level: 2, source: joined}
+  - {name: crawler, index: 13, position: {x: -225, y: -300}, level: 2, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 381}
+    - {index: 1, exp: 600}
+    - {index: 2, exp: 480}
+    - {index: 4, exp: 909}
+    - {index: 5, exp: 2191}
+    - {index: 6, exp: 827}
+    - {index: 7, exp: 387}
+    - {index: 8, exp: 386}
+    - {index: 9, exp: 1946}
+    - {index: 10, exp: 1592}
+    - {index: 11, exp: 187}
+    - {index: 12, exp: 250}
+    - {index: 13, exp: 2677}
+    - {index: 14, exp: 15}
+  red:
+    core_damage: 486
+    units:
+    - {index: 0, exp: 404}
+    - {index: 1, exp: 208}
+    - {index: 2, exp: 416}
+    - {index: 3, exp: 387}
+    - {index: 4, exp: 1000}
+    - {index: 5, exp: 1276}
+    - {index: 6, exp: 1690}
+    - {index: 7, exp: 359}
+    - {index: 8, exp: 1821}
+    - {index: 9, exp: 1018}
+    - {index: 10, exp: 178}
+    - {index: 11, exp: 121}
+    - {index: 12, exp: 116}
+    - {index: 13, exp: 41}
 ticks: 1038
 hash: 27:5d920d76649f450b12a9c35d9ee091bdc546f4e57be123de5bbd908bfd2ea05b

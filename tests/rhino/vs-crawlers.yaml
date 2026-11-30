@@ -7,13 +7,17 @@ map_id: 1021
 seed: 1787748319
 round: 1
 blue:
-  core_damage: 0
   units:
-  - {name: rhino, index: 0, position: {x: 5, y: -105}, exp: 0/192/1150, source: joined}
+  - {name: rhino, index: 0, position: {x: 5, y: -105}, source: joined}
 red:
-  core_damage: 200
   units:
   - {name: crawler, index: 0, position: {x: 5, y: -100}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 192}
+  red: {core_damage: 200}
 asserts:
 - sql: |
     SELECT tick, unit_id, velocity__x, velocity__z

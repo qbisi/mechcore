@@ -11,16 +11,23 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     war_factory: [phoenix_production]
   units:
-  - {name: war_factory, index: 0, position: {x: 5, y: -145}, exp: 0/848/3200, source: joined}
+  - {name: war_factory, index: 0, position: {x: 5, y: -145}, source: joined}
 red:
-  core_damage: 525
   techs:
     melting_point: [crawler_production]
   units:
-  - {name: melting_point, index: 0, position: {x: 0, y: -150}, exp: 0/200/1400, source: joined}
+  - {name: melting_point, index: 0, position: {x: 0, y: -150}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 848}
+  red:
+    core_damage: 525
+    units:
+    - {index: 0, exp: 200}
 ticks: 396
 hash: 27:6dc34baa3b122c89c8fb3eb00bcbcd502ef506b60a465948e0de843f125e370e

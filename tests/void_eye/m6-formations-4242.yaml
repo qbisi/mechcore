@@ -7,14 +7,23 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 132
   units:
-  - {name: void_eye, index: 0, position: {x: 0, y: -120}, exp: 0/74/650, source: joined}
-  - {name: void_eye, index: 1, position: {x: 0, y: -80}, exp: 0/54/650, source: joined}
+  - {name: void_eye, index: 0, position: {x: 0, y: -120}, source: joined}
+  - {name: void_eye, index: 1, position: {x: 0, y: -80}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: crawler, index: 0, position: {x: 5, y: -70}, exp: 0/148/450, source: joined}
-  - {name: marksman, index: 1, position: {x: 0, y: -110}, exp: 0/247/650, source: joined}
+  - {name: crawler, index: 0, position: {x: 5, y: -70}, source: joined}
+  - {name: marksman, index: 1, position: {x: 0, y: -110}, source: joined}
+outcome:
+  blue:
+    core_damage: 132
+    units:
+    - {index: 0, exp: 74}
+    - {index: 1, exp: 54}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 148}
+    - {index: 1, exp: 247}
 ticks: 346
 hash: 27:fff89c6c3c38c9b6b6b30810ea2e6efe9c50682806bd421450f508c23ce02c89

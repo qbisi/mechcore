@@ -12,37 +12,47 @@ map_id: 1021
 seed: 2108535727
 round: 3
 blue:
-  core_damage: 0
   officers: [advanced_defensive_tactics, advanced_power_system, fire_badger_specialist]
   techs:
     hacker: [barrier, enhanced_control, electromagnetic_interference, range_enhancement, multi_control]
   blueprints: [defense_enhancement_ii]
   units:
-  - {name: hacker, index: 0, position: {x: -65, y: -215}, level: 6, exp: 3247/3247/3247, equipments: [secondary_fire_control_system]}
+  - {name: hacker, index: 0, position: {x: -65, y: -215}, level: 6, exp: 3247/3247, equipments: [secondary_fire_control_system]}
   - {name: fire_badger, index: 1, position: {x: 215, y: -260}, source: delivered}
-  - {name: phantom_ray, index: 2, position: {x: 35, y: -20}, level: 5, exp: 0/5210/5210, source: joined}
+  - {name: phantom_ray, index: 2, position: {x: 35, y: -20}, level: 5, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
   contraptions:
-  - {name: shield, index: 0, position: {x: 145, y: -100}, retained: false}
+  - {name: shield, index: 0, position: {x: 145, y: -100}}
   battle_skills:
   - {name: lightning_storm, positions: [{x: -20, y: -65}]}
 red:
-  core_damage: 201
   officers: [advanced_missile_device, advanced_defensive_tactics, fire_badger_specialist, improved_sandworm]
   energy_tower_skills: [enhanced_range, high_mobility]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: sandworm, index: 0, position: {x: 170, y: -180}, level: 9, exp: 6727/11339/13455, rotated: true, equipments: [barrier]}
+  - {name: sandworm, index: 0, position: {x: 170, y: -180}, level: 9, exp: 6727/13455, rotated: true, equipments: [barrier]}
   - {name: fire_badger, index: 1, position: {x: -165, y: -20}, source: delivered}
-  - {name: sandworm, index: 2, position: {x: -220, y: -30}, level: 3, exp: 0/734/7124, source: joined}
+  - {name: sandworm, index: 2, position: {x: -220, y: -30}, level: 3, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   contraptions:
   - {name: missile, index: 0, position: {x: -245, y: -250}}
   battle_skills:
   - {name: mobile_beacon, positions: [{x: -190, y: 0}, {x: 10, y: 0}, {x: -168, y: 89}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 2, exp: 5210}
+    shields:
+    - {source: contraption, index: 0, retained: false}
+  red:
+    core_damage: 201
+    units:
+    - {index: 0, exp: 11339}
+    - {index: 2, exp: 734}
 asserts:
 - sql: |
     SELECT

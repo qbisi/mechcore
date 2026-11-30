@@ -7,7 +7,6 @@ map_id: 1021
 seed: 367084463
 round: 2
 blue:
-  core_damage: 600
   officers: [advanced_offensive_tactics, fortified_specialist]
   techs:
     raiden: [energy_shield, electromagnetic_shot, chain, ionization, range_enhancement, fork]
@@ -15,20 +14,29 @@ blue:
   energy_tower_skills: [high_mobility]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: raiden, index: 0, position: {x: -150, y: -120}, exp: 1200/2400/2400, rotated: true, equipments: [heavy_armor]}
+  - {name: raiden, index: 0, position: {x: -150, y: -120}, exp: 1200/2400, rotated: true, equipments: [heavy_armor]}
   - {name: arclight, index: 1, position: {x: 210, y: -50}, level: 7, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
 red:
-  core_damage: 0
   officers: [advanced_missile_device, advanced_defensive_tactics, marksman_specialist, extended_range_war_factory]
   blueprints: [attack_enhancement_ii]
   units:
-  - {name: war_factory, index: 0, position: {x: 95, y: -105}, level: 5, exp: 16673/16673/16673, rotated: true}
-  - {name: marksman, index: 1, position: {x: -140, y: -290}, level: 3, exp: 0/200/2315, source: delivered}
-  - {name: abyss, index: 2, position: {x: -175, y: -225}, level: 8, exp: 0/3400/32291, source: joined}
+  - {name: war_factory, index: 0, position: {x: 95, y: -105}, level: 5, exp: 16673/16673, rotated: true}
+  - {name: marksman, index: 1, position: {x: -140, y: -290}, level: 3, source: delivered}
+  - {name: abyss, index: 2, position: {x: -175, y: -225}, level: 8, source: joined}
   contraptions:
   - {name: missile, index: 0, position: {x: 200, y: -65}}
+outcome:
+  blue:
+    core_damage: 600
+    units:
+    - {index: 0, exp: 2400}
+  red:
+    core_damage: 0
+    units:
+    - {index: 1, exp: 200}
+    - {index: 2, exp: 3400}
 asserts:
 - sql: |
     SELECT tick, skill_slot, enabled__lock_target__kind,

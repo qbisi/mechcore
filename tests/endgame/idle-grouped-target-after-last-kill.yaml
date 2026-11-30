@@ -9,35 +9,45 @@ map_id: 1021
 seed: 1594978561
 round: 3
 blue:
-  core_damage: 600
   officers: [advanced_missile_device, advanced_targeting_system, sabertooth_specialist, extended_range_sledgehammer]
   techs:
     sledgehammer: [field_maintenance]
   tower_strengthen_levels: [4, 4]
   units:
   - {name: sabertooth, index: 0, position: {x: 275, y: -25}, source: delivered}
-  - {name: sledgehammer, index: 1, position: {x: -310, y: 205}, exp: 0/100/1300, equipments: [haste_module], travelling: true, source: joined}
+  - {name: sledgehammer, index: 1, position: {x: -310, y: 205}, equipments: [haste_module], travelling: true, source: joined}
   - {name: hound, index: 2, position: {x: 60, y: -70}, level: 8, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   contraptions:
-  - {name: missile, index: 0, position: {x: 245, y: -200}, retained: false}
+  - {name: missile, index: 0, position: {x: 245, y: -200}}
   battle_skills:
   - {name: rhino_assault, positions: [{x: -10, y: 10}]}
 red:
-  core_damage: 0
   officers: [quick_teleport, advanced_targeting_system, assault_raiden]
   blueprints: [defense_enhancement_ii]
   energy_tower_skills: [enhanced_range, high_mobility]
   units:
-  - {name: raiden, index: 0, position: {x: -320, y: 180}, level: 8, exp: 0/62/16146, equipments: [laser_sights], travelling: true, source: joined}
-  - {name: scorpion, index: 1, position: {x: -215, y: -135}, level: 6, exp: 0/4362/8698, source: joined}
+  - {name: raiden, index: 0, position: {x: -320, y: 180}, level: 8, equipments: [laser_sights], travelling: true, source: joined}
+  - {name: scorpion, index: 1, position: {x: -215, y: -135}, level: 6, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   contraptions:
   - {name: shield, index: 0, position: {x: -155, y: -90}}
   battle_skills:
   - {name: lightning_storm, positions: [{x: -240, y: -15}]}
+outcome:
+  blue:
+    core_damage: 600
+    units:
+    - {index: 1, exp: 100}
+    missiles:
+    - {index: 0, retained: false}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 62}
+    - {index: 1, exp: 4362}
 asserts:
 - sql: |
     SELECT tick, skill_slot, enabled__state,

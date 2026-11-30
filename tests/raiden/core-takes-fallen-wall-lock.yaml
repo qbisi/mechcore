@@ -9,23 +9,21 @@ map_id: 1021
 seed: 1070260256
 round: 3
 blue:
-  core_damage: 0
   officers: [advanced_defensive_tactics, advanced_defensive_tactics, speed_specialist, improved_overlord]
   techs:
     overlord: [range_enhancement]
   blueprints: [attack_enhancement]
   tower_strengthen_levels: [2, 1]
   units:
-  - {name: overlord, index: 0, position: {x: 335, y: 165}, level: 7, exp: 11019/11019/11019, equipments: [tank_production_line]}
-  - {name: sledgehammer, index: 1, position: {x: -95, y: -300}, level: 3, exp: 0/36/4630, source: joined}
+  - {name: overlord, index: 0, position: {x: 335, y: 165}, level: 7, exp: 11019/11019, equipments: [tank_production_line]}
+  - {name: sledgehammer, index: 1, position: {x: -95, y: -300}, level: 3, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   contraptions:
-  - {name: interceptor, index: 0, position: {x: -235, y: -95}, retained: false}
+  - {name: interceptor, index: 0, position: {x: -235, y: -95}}
   battle_skills:
   - {name: rhino_assault, positions: [{x: -240, y: -220}]}
 red:
-  core_damage: 430
   officers: [advanced_missile_device, aerial_specialist, assault_raiden]
   techs:
     raiden: [energy_shield]
@@ -33,14 +31,27 @@ red:
   energy_tower_skills: [enhanced_range]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: raiden, index: 0, position: {x: 150, y: -30}, level: 3, exp: 4274/7494/8548, equipments: [enhancement_module]}
+  - {name: raiden, index: 0, position: {x: 150, y: -30}, level: 3, exp: 4274/8548, equipments: [enhancement_module]}
   - {name: tarantula, index: 1, position: {x: -185, y: -55}, level: 9, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   contraptions:
-  - {name: missile, index: 0, position: {x: 80, y: -225}, retained: false}
+  - {name: missile, index: 0, position: {x: 80, y: -225}}
   battle_skills:
   - {name: incendiary_bomb, positions: [{x: 240, y: 65}, {x: 135, y: -155}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 1, exp: 36}
+    interceptors:
+    - {index: 0, retained: false}
+  red:
+    core_damage: 430
+    units:
+    - {index: 0, exp: 7494}
+    missiles:
+    - {index: 0, retained: false}
 asserts:
 - sql: |
     SELECT tick, mech_lock_target__kind, mech_lock_target__id FROM units

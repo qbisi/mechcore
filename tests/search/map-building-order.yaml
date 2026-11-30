@@ -10,7 +10,6 @@ map_id: 1021
 seed: 1517806675
 round: 3
 blue:
-  core_damage: 0
   officers: [quick_teleport, advanced_offensive_tactics, sabertooth_specialist, mass_produced_sandworm]
   techs:
     sandworm: [burrow_maintenance, armor_enhancement, anti_aerial, replicate, sandstorm, strike, mechanical_rage, mechanical_division]
@@ -19,8 +18,8 @@ blue:
   tower_strengthen_levels: [2, 1]
   units:
   - {name: sabertooth, index: 0, position: {x: -225, y: -135}, source: delivered}
-  - {name: sandworm, index: 1, position: {x: -330, y: 80}, level: 5, exp: 0/5150/10421, rotated: true, travelling: true, source: joined}
-  - {name: steel_ball, index: 2, position: {x: -265, y: -270}, level: 7, exp: 0/1550/6296, source: joined}
+  - {name: sandworm, index: 1, position: {x: -330, y: 80}, level: 5, rotated: true, travelling: true, source: joined}
+  - {name: steel_ball, index: 2, position: {x: -265, y: -270}, level: 7, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   contraptions:
@@ -28,7 +27,6 @@ blue:
   battle_skills:
   - {name: vulcans_descent, positions: [{x: 0, y: -65}]}
 red:
-  core_damage: 885
   officers: [advanced_shield_device, advanced_offensive_tactics, sabertooth_specialist]
   techs:
     stormcaller: [heavy_missile]
@@ -36,13 +34,23 @@ red:
   units:
   - {name: sabertooth, index: 0, position: {x: 205, y: -105}, source: delivered}
   - {name: stormcaller, index: 1, position: {x: 35, y: -250}, equipments: [explosive_ammo], source: joined}
-  - {name: melting_point, index: 2, position: {x: -210, y: -230}, level: 4, exp: 0/12/6286, source: joined}
+  - {name: melting_point, index: 2, position: {x: -210, y: -230}, level: 4, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   contraptions:
   - {name: shield, index: 0, position: {x: -55, y: -95}}
   battle_skills:
   - {name: acid_blast, positions: [{x: -175, y: -85}, {x: -115, y: 20}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 1, exp: 5150}
+    - {index: 2, exp: 1550}
+  red:
+    core_damage: 885
+    units:
+    - {index: 2, exp: 12}
 asserts:
 - sql: |
     SELECT u.tick,u.unit_id,u.mech_lock_target__kind,u.mech_lock_target__id,

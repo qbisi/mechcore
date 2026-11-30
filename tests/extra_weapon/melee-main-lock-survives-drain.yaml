@@ -12,21 +12,19 @@ map_id: 1021
 seed: 1017103322
 round: 1
 blue:
-  core_damage: 500
   officers: [advanced_missile_device, advanced_targeting_system, cost_control_specialist, improved_tarantula]
   blueprints: [attack_enhancement]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: tarantula, index: 0, position: {x: 135, y: -235}, level: 9, exp: 0/340/10091, equipments: [laser_sights], source: joined}
-  - {name: steel_ball, index: 1, position: {x: 205, y: -250}, level: 2, exp: 0/380/2253, source: joined}
+  - {name: tarantula, index: 0, position: {x: 135, y: -235}, level: 9, equipments: [laser_sights], source: joined}
+  - {name: steel_ball, index: 1, position: {x: 205, y: -250}, level: 2, source: joined}
   constructions:
   - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
   contraptions:
-  - {name: missile, index: 0, position: {x: -95, y: -190}, retained: false}
+  - {name: missile, index: 0, position: {x: -95, y: -190}}
   battle_skills:
   - {name: incendiary_bomb, positions: [{x: -265, y: -210}, {x: -295, y: -250}]}
 red:
-  core_damage: 0
   officers: [advanced_targeting_system]
   techs:
     centurion: [summon_hounds, reactive_armor, melee_mode, range_enhancement, dual_wield, homing_missile]
@@ -34,13 +32,26 @@ red:
   energy_tower_skills: [enhanced_range]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: centurion, index: 0, position: {x: 265, y: -45}, level: 3, exp: 0/2750/8014, equipments: [super_heavy_armor], source: joined}
-  - {name: farseer, index: 1, position: {x: 175, y: -225}, level: 8, exp: 0/5570/12109, source: joined}
+  - {name: centurion, index: 0, position: {x: 265, y: -45}, level: 3, equipments: [super_heavy_armor], source: joined}
+  - {name: farseer, index: 1, position: {x: 175, y: -225}, level: 8, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
   battle_skills:
   - {name: nuke, positions: [{x: 280, y: 270}]}
+outcome:
+  blue:
+    core_damage: 500
+    units:
+    - {index: 0, exp: 340}
+    - {index: 1, exp: 380}
+    missiles:
+    - {index: 0, retained: false}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 2750}
+    - {index: 1, exp: 5570}
 asserts:
 - sql: |
     SELECT tick, skill_slot, enabled__state

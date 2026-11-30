@@ -11,7 +11,6 @@ map_id: 1021
 seed: 1996372872
 round: 3
 blue:
-  core_damage: 0
   officers: [advanced_shield_device, advanced_offensive_tactics, fire_badger_specialist]
   techs:
     crawler: [subterranean_blitz, acidic_explosion, loose_formation, mechanical_rage, impact_drill, replicate]
@@ -19,9 +18,9 @@ blue:
   energy_tower_skills: [enhanced_range, high_mobility]
   tower_strengthen_levels: [2, 1]
   units:
-  - {name: crawler, index: 0, position: {x: 340, y: 195}, exp: 450/450/450, equipments: [explosive_ammo]}
-  - {name: fire_badger, index: 1, position: {x: 145, y: -230}, exp: 0/1400/1400, source: delivered}
-  - {name: hacker, index: 2, position: {x: 275, y: -35}, level: 3, exp: 0/1995/1995, source: joined}
+  - {name: crawler, index: 0, position: {x: 340, y: 195}, exp: 450/450, equipments: [explosive_ammo]}
+  - {name: fire_badger, index: 1, position: {x: 145, y: -230}, source: delivered}
+  - {name: hacker, index: 2, position: {x: 275, y: -35}, level: 3, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
@@ -30,15 +29,27 @@ blue:
   battle_skills:
   - {name: electromagnetic_impact, positions: [{x: -250, y: 100}]}
 red:
-  core_damage: 499
   officers: [advanced_defensive_tactics, advanced_defensive_tactics, extended_range_sabertooth]
   units:
-  - {name: sabertooth, index: 0, position: {x: -95, y: -295}, level: 3, exp: 2315/2371/4630, rotated: true, equipments: [heavy_armor]}
-  - {name: centurion, index: 1, position: {x: 285, y: -205}, level: 8, exp: 0/112/15137, source: joined}
+  - {name: sabertooth, index: 0, position: {x: -95, y: -295}, level: 3, exp: 2315/4630, rotated: true, equipments: [heavy_armor]}
+  - {name: centurion, index: 1, position: {x: 285, y: -205}, level: 8, source: joined}
   contraptions:
-  - {name: interceptor, index: 0, position: {x: 135, y: -265}, retained: false}
+  - {name: interceptor, index: 0, position: {x: 135, y: -265}}
   battle_skills:
   - {name: mobile_beacon_card, positions: [{x: -70, y: -290}, {x: 31, y: -117}, {x: 189, y: 4}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 1, exp: 1400}
+    - {index: 2, exp: 1995}
+  red:
+    core_damage: 499
+    units:
+    - {index: 0, exp: 2371}
+    - {index: 1, exp: 112}
+    interceptors:
+    - {index: 0, retained: false}
 asserts:
 - sql: |
     SELECT

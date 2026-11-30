@@ -6,7 +6,6 @@ map_id: 1012
 seed: 1285623324
 round: 7
 blue:
-  core_damage: 50
   officers: [supply_specialist, efficient_light_manufacturing]
   techs:
     fortress: [barrier]
@@ -16,32 +15,31 @@ blue:
     phantom_ray: [range_enhancement, sticky_oil_bomb]
   blueprints: [defense_enhancement]
   units:
-  - {name: arclight, index: 0, position: {x: 110, y: -150}, exp: 447/451/750}
-  - {name: arclight, index: 1, position: {x: 230, y: -150}, exp: 717/750/750}
-  - {name: arclight, index: 2, position: {x: 170, y: -150}, level: 2, exp: 114/727/1690}
-  - {name: sledgehammer, index: 3, position: {x: 115, y: -130}, exp: 1013/1298/1300, equipments: [heavy_armor]}
-  - {name: sledgehammer, index: 4, position: {x: 215, y: -130}, level: 2, exp: 0/785/2929}
-  - {name: crawler, index: 5, position: {x: 140, y: -205}, exp: 444/448/450, rotated: true}
-  - {name: crawler, index: 6, position: {x: 210, y: -205}, level: 2, exp: 27/31/1014, rotated: true}
-  - {name: crawler, index: 7, position: {x: 70, y: -205}, exp: 86/164/450, rotated: true}
-  - {name: sledgehammer, index: 8, position: {x: 15, y: -130}, exp: 351/389/1300}
-  - {name: phantom_ray, index: 9, position: {x: 105, y: -210}, level: 2, exp: 12/277/2253}
-  - {name: phantom_ray, index: 10, position: {x: 175, y: -210}, level: 2, exp: 200/1056/2253}
-  - {name: typhoon, index: 11, position: {x: 140, y: -150}, level: 2, exp: 3753/4394/4394}
-  - {name: arclight, index: 12, position: {x: -170, y: -220}, exp: 354/358/750}
-  - {name: phantom_ray, index: 13, position: {x: -170, y: -255}, exp: 130/134/1000, rotated: true}
-  - {name: typhoon, index: 14, position: {x: 80, y: -150}, exp: 60/462/1950}
-  - {name: phantom_ray, index: 15, position: {x: 35, y: -210}, exp: 0/58/1000}
-  - {name: fortress, index: 16, position: {x: 200, y: -160}, exp: 0/1600/1600, equipments: [mustang_production_line]}
-  - {name: stormcaller, index: 17, position: {x: 245, y: -170}, level: 2, exp: 0/2479/2479, source: joined}
-  - {name: stormcaller, index: 18, position: {x: 105, y: -170}, level: 2, exp: 0/1080/2479, source: joined}
-  - {name: fortress, index: 19, position: {x: 40, y: -160}, exp: 0/523/1600, source: joined}
-  - {name: phantom_ray, index: 20, position: {x: 245, y: -210}, exp: 0/876/1000, source: joined}
+  - {name: arclight, index: 0, position: {x: 110, y: -150}, exp: 447/750}
+  - {name: arclight, index: 1, position: {x: 230, y: -150}, exp: 717/750}
+  - {name: arclight, index: 2, position: {x: 170, y: -150}, level: 2, exp: 114/1690}
+  - {name: sledgehammer, index: 3, position: {x: 115, y: -130}, exp: 1013/1300, equipments: [heavy_armor]}
+  - {name: sledgehammer, index: 4, position: {x: 215, y: -130}, level: 2}
+  - {name: crawler, index: 5, position: {x: 140, y: -205}, exp: 444/450, rotated: true}
+  - {name: crawler, index: 6, position: {x: 210, y: -205}, level: 2, exp: 27/1014, rotated: true}
+  - {name: crawler, index: 7, position: {x: 70, y: -205}, exp: 86/450, rotated: true}
+  - {name: sledgehammer, index: 8, position: {x: 15, y: -130}, exp: 351/1300}
+  - {name: phantom_ray, index: 9, position: {x: 105, y: -210}, level: 2, exp: 12/2253}
+  - {name: phantom_ray, index: 10, position: {x: 175, y: -210}, level: 2, exp: 200/2253}
+  - {name: typhoon, index: 11, position: {x: 140, y: -150}, level: 2, exp: 3753/4394}
+  - {name: arclight, index: 12, position: {x: -170, y: -220}, exp: 354/750}
+  - {name: phantom_ray, index: 13, position: {x: -170, y: -255}, exp: 130/1000, rotated: true}
+  - {name: typhoon, index: 14, position: {x: 80, y: -150}, exp: 60/1950}
+  - {name: phantom_ray, index: 15, position: {x: 35, y: -210}}
+  - {name: fortress, index: 16, position: {x: 200, y: -160}, equipments: [mustang_production_line]}
+  - {name: stormcaller, index: 17, position: {x: 245, y: -170}, level: 2, source: joined}
+  - {name: stormcaller, index: 18, position: {x: 105, y: -170}, level: 2, source: joined}
+  - {name: fortress, index: 19, position: {x: 40, y: -160}, source: joined}
+  - {name: phantom_ray, index: 20, position: {x: 245, y: -210}, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
 red:
-  core_damage: 0
   officers: [aerial_specialist, improved_scorpion]
   techs:
     marksman: [aerial_specialization, range_enhancement]
@@ -50,21 +48,58 @@ red:
     war_factory: [phoenix_production]
     fire_badger: [napalm]
   units:
-  - {name: marksman, index: 0, position: {x: -100, y: -170}, level: 3, exp: 0/1565/2315}
-  - {name: marksman, index: 1, position: {x: 100, y: -170}, level: 3, exp: 2133/2315/2315}
-  - {name: marksman, index: 2, position: {x: 0, y: -170}, level: 3, exp: 1778/2315/2315}
-  - {name: sledgehammer, index: 4, position: {x: -75, y: -130}, exp: 1300/1300/1300}
-  - {name: marksman, index: 5, position: {x: -50, y: -170}, level: 2, exp: 1465/1465/1465}
-  - {name: marksman, index: 6, position: {x: 50, y: -170}, level: 3, exp: 2315/2315/2315}
-  - {name: phoenix, index: 9, position: {x: -140, y: -220}, level: 2, exp: 0/1823/2929}
-  - {name: phoenix, index: 11, position: {x: -80, y: -220}, level: 2, exp: 0/2929/2929, equipments: [laser_sights]}
-  - {name: war_factory, index: 12, position: {x: -165, y: -125}, level: 2, exp: 0/1171/7210}
-  - {name: mustang, index: 13, position: {x: -105, y: -200}, level: 2, exp: 0/221/2704}
-  - {name: centurion, index: 14, position: {x: -115, y: -145}, exp: 0/181/2250, source: joined}
-  - {name: centurion, index: 15, position: {x: -235, y: -145}, exp: 0/429/2250, source: joined}
+  - {name: marksman, index: 0, position: {x: -100, y: -170}, level: 3}
+  - {name: marksman, index: 1, position: {x: 100, y: -170}, level: 3, exp: 2133/2315}
+  - {name: marksman, index: 2, position: {x: 0, y: -170}, level: 3, exp: 1778/2315}
+  - {name: sledgehammer, index: 4, position: {x: -75, y: -130}, exp: 1300/1300}
+  - {name: marksman, index: 5, position: {x: -50, y: -170}, level: 2, exp: 1465/1465}
+  - {name: marksman, index: 6, position: {x: 50, y: -170}, level: 3, exp: 2315/2315}
+  - {name: phoenix, index: 9, position: {x: -140, y: -220}, level: 2}
+  - {name: phoenix, index: 11, position: {x: -80, y: -220}, level: 2, equipments: [laser_sights]}
+  - {name: war_factory, index: 12, position: {x: -165, y: -125}, level: 2}
+  - {name: mustang, index: 13, position: {x: -105, y: -200}, level: 2}
+  - {name: centurion, index: 14, position: {x: -115, y: -145}, source: joined}
+  - {name: centurion, index: 15, position: {x: -235, y: -145}, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   contraptions:
   - {name: shield, index: 2, position: {x: 93, y: -132}}
+outcome:
+  blue:
+    core_damage: 50
+    units:
+    - {index: 0, exp: 451}
+    - {index: 1, exp: 750}
+    - {index: 2, exp: 727}
+    - {index: 3, exp: 1298}
+    - {index: 4, exp: 785}
+    - {index: 5, exp: 448}
+    - {index: 6, exp: 31}
+    - {index: 7, exp: 164}
+    - {index: 8, exp: 389}
+    - {index: 9, exp: 277}
+    - {index: 10, exp: 1056}
+    - {index: 11, exp: 4394}
+    - {index: 12, exp: 358}
+    - {index: 13, exp: 134}
+    - {index: 14, exp: 462}
+    - {index: 15, exp: 58}
+    - {index: 16, exp: 1600}
+    - {index: 17, exp: 2479}
+    - {index: 18, exp: 1080}
+    - {index: 19, exp: 523}
+    - {index: 20, exp: 876}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 1565}
+    - {index: 1, exp: 2315}
+    - {index: 2, exp: 2315}
+    - {index: 9, exp: 1823}
+    - {index: 11, exp: 2929}
+    - {index: 12, exp: 1171}
+    - {index: 13, exp: 221}
+    - {index: 14, exp: 181}
+    - {index: 15, exp: 429}
 ticks: 1360
 hash: 27:a27b63ea05e840bc76209e7ef8ee8e07d3c4522ff6b3149baccb6b0a0f1a623c

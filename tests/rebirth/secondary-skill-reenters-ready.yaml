@@ -10,15 +10,19 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 400
   techs:
     typhoon: [field_reassembly, air_defense_mark]
   units:
   - {name: typhoon, index: 0, position: {x: 0, y: -40}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: overlord, index: 0, position: {x: 5, y: -45}, level: 4, exp: 0/1200/7858, source: joined}
+  - {name: overlord, index: 0, position: {x: 5, y: -45}, level: 4, source: joined}
+outcome:
+  blue: {core_damage: 400}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 1200}
 asserts:
 - sql: |-
     SELECT tick,unit_id,rebirth_count FROM units WHERE (unit_id=1 AND tick IN (115,116,117)) OR (unit_id=2 AND tick IN (210,211,212)) ORDER BY tick,unit_id

@@ -126,15 +126,23 @@ def fight_leaves(mechcore: Path, recording: str, cores: dict, number: int) -> di
     before, after = cores[number], cores[number + 1]
     compared = {field: [] for field in FIELDS}
     for side in ("blue", "red"):
-        fought, was, now = fight[side], before[side], after[side]
+        layout_side = fight[side]
+        out_side = fight["outcome"][side]
+        was, now = before[side], after[side]
         fell = was["reactor_core"] - now["reactor_core"]
-        if fought["core_damage"] != fell:
+        if out_side["core_damage"] != fell:
             compared["core_damage"].append(
-                f"{side} takes {fought['core_damage']}, the match says {fell}"
+                f"{side} takes {out_side['core_damage']}, the match says {fell}"
             )
+        exp_out = {entry["index"]: entry["exp"] for entry in out_side.get("units", [])}
         units = {unit["index"]: unit for unit in now.get("units", [])}
-        for unit in fought.get("units", []):
-            ended = int(str(unit["exp"]).split("/")[1]) if unit.get("exp") else 0
+        for unit in layout_side.get("units", []):
+            if unit["index"] in exp_out:
+                ended = exp_out[unit["index"]]
+            elif unit.get("exp"):
+                ended = int(str(unit["exp"]).split("/")[0])
+            else:
+                ended = 0
             if unit["index"] not in units:
                 compared["exp"].append(f"{side} unit {unit['index']} is not in the next state")
                 continue
@@ -145,10 +153,20 @@ def fight_leaves(mechcore: Path, recording: str, cores: dict, number: int) -> di
                     f"{side} unit {unit['index']} {unit['name']} ends on {ended}, "
                     f"the match says {stated or 0}"
                 )
+        lost_contraptions = set()
+        for entry in out_side.get("shields", []):
+            if entry["source"] == "contraption" and entry.get("retained", True) is False:
+                lost_contraptions.add(entry["index"])
+        for field in ("interceptors", "missiles"):
+            for entry in out_side.get(field, []):
+                if entry.get("retained", True) is False:
+                    lost_contraptions.add(entry["index"])
         kept = sorted(
-            entry["index"] for entry in fought.get("contraptions", []) if entry.get("retained", True)
+            entry["index"]
+            for entry in layout_side.get("contraptions", [])
+            if entry["index"] not in lost_contraptions
         )
-        fought_indices = {entry["index"] for entry in fought.get("contraptions", [])}
+        fought_indices = {entry["index"] for entry in layout_side.get("contraptions", [])}
         remain = sorted(
             entry["index"]
             for entry in now.get("contraptions", [])
@@ -156,19 +174,26 @@ def fight_leaves(mechcore: Path, recording: str, cores: dict, number: int) -> di
         )
         if kept != remain:
             compared["contraptions"].append(f"{side} keeps {kept}, the match says {remain}")
+        lost_skill_shields = {
+            entry["ordinal"]
+            for entry in out_side.get("shields", [])
+            if entry["source"] == "battle_skill" and entry.get("retained", True) is False
+        }
+        oil_outcomes = {entry["ordinal"]: entry for entry in out_side.get("oils", [])}
         left = []
-        for entry in fought.get("battle_skills", []):
-            if entry.get("retained", True) is False:
-                continue
+        for ordinal, entry in enumerate(layout_side.get("battle_skills", [])):
             if "standing" in entry:
-                if "position" in entry["standing"]:
+                if "position" in entry["standing"] and ordinal not in lost_skill_shields:
                     left.append(entry["standing"])
-            elif entry["name"] == "shield_airdrop":
+            elif entry["name"] == "shield_airdrop" and ordinal not in lost_skill_shields:
                 left.append({"position": entry["positions"][0]})
             elif entry["name"] == "sticky_oil_bomb":
+                oil = oil_outcomes.get(ordinal, {})
+                if oil.get("retained", True) is False:
+                    continue
                 area = {"control_points": entry["positions"]}
-                if entry.get("grid_rows"):
-                    area["grid_rows"] = entry["grid_rows"]
+                if oil.get("grid_rows"):
+                    area["grid_rows"] = oil["grid_rows"]
                 left.append(area)
         standing = [
             standing

@@ -8,14 +8,22 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 300
   units:
-  - {name: sabertooth, index: 0, position: {x: 5, y: -45}, exp: 0/200/1300, source: joined}
+  - {name: sabertooth, index: 0, position: {x: 5, y: -45}, source: joined}
 red:
-  core_damage: 0
   units:
   - {name: marksman, index: 0, position: {x: -50, y: -40}, source: joined}
-  - {name: marksman, index: 1, position: {x: 60, y: -40}, exp: 0/100/650, source: joined}
-  - {name: rhino, index: 2, position: {x: 5, y: -75}, exp: 0/300/1150, source: joined}
+  - {name: marksman, index: 1, position: {x: 60, y: -40}, source: joined}
+  - {name: rhino, index: 2, position: {x: 5, y: -75}, source: joined}
+outcome:
+  blue:
+    core_damage: 300
+    units:
+    - {index: 0, exp: 200}
+  red:
+    core_damage: 0
+    units:
+    - {index: 1, exp: 100}
+    - {index: 2, exp: 300}
 ticks: 170
 hash: 27:7afd1ba63327036358512a5c10bb5e325da2def990255c312609b3b7b3ed0d9d

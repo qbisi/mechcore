@@ -7,14 +7,19 @@ map_id: 1021
 seed: 1787720817
 round: 1
 blue:
-  core_damage: 0
   units:
-  - {name: fortress, index: 0, position: {x: 0, y: -130}, exp: 0/52/1600, source: joined}
-  - {name: fortress, index: 1, position: {x: 0, y: -80}, exp: 0/340/1600, source: joined}
+  - {name: fortress, index: 0, position: {x: 0, y: -130}, source: joined}
+  - {name: fortress, index: 1, position: {x: 0, y: -80}, source: joined}
 red:
-  core_damage: 700
   units:
   - {name: crawler, index: 0, position: {x: 5, y: -70}, source: joined}
   - {name: marksman, index: 1, position: {x: 0, y: -110}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 52}
+    - {index: 1, exp: 340}
+  red: {core_damage: 700}
 ticks: 407
 hash: 27:2df8d69f6e0f3acf186d25bc8f6bfe908e1d750a1584abb01a89e6ea37f90760

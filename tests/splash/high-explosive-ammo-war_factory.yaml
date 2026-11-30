@@ -8,15 +8,19 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     war_factory: [high_explosive_ammo]
   units:
-  - {name: war_factory, index: 0, position: {x: 5, y: -105}, exp: 0/384/3200, source: joined}
+  - {name: war_factory, index: 0, position: {x: 5, y: -105}, source: joined}
 red:
-  core_damage: 500
   units:
   - {name: crawler, index: 0, position: {x: 5, y: -70}, source: joined}
   - {name: crawler, index: 1, position: {x: 5, y: -100}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 384}
+  red: {core_damage: 500}
 ticks: 189
 hash: 27:e06ec2908e855f8d8f28cb01872a3c1c2907389086f632f02e7365a5bbca0a6d
