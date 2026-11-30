@@ -944,20 +944,7 @@ fn trace_score_replaces_incumbent(step_index: i64, score: i64, incumbent: i64) -
 /// sentinel. This matters in the late Trace iterations: a numerically lower
 /// score only replaces the incumbent when it is lower by at least 44 raw
 /// units.
-#[allow(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    clippy::cast_possible_wrap,
-    reason = "the 32-bit truncation and sign reinterpretation reproduce the build's Q32.32 arithmetic"
-)]
-pub(crate) fn fpoint_less_than(left: i64, right: i64) -> bool {
-    const SENTINEL: i64 = i64::MIN + 1;
-    if left == SENTINEL || right == SENTINEL {
-        return false;
-    }
-    let difference = left.wrapping_sub(right);
-    difference < 0 && (difference.wrapping_add(43) as u64) >= 87
-}
+pub(crate) use mechcore_document::fixed::fpoint_less_than;
 
 /// `FPoint.op_Equality`: within 43 raw either way, false against the
 /// sentinel.

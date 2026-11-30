@@ -1,6 +1,8 @@
 //! Native Q32.32 arithmetic shared by document admission and simulation.
 
-const Q32_ONE: i64 = 1 << 32;
+pub const Q32_ONE: i64 = 1 << 32;
+pub const C0_1_RAW: i64 = 0x1999_9999;
+pub const LOGIC_DELTA_RAW: i64 = 0x0CCC_CCCC;
 
 /// `FPoint.RawSqrt`, the polynomial approximation of `FPCSMath.SqrtFastest`.
 /// Both the input and output are Q32.32 values. A negative input returns
@@ -44,4 +46,112 @@ pub fn fpcs_sqrt_fastest(value: i64) -> i64 {
     } else {
         result >> half_exponent.unsigned_abs()
     }
+}
+
+/// `FPoint.op_Multiply`: finite products retain their low 64 bits; its
+/// infinity and NaN sentinels are handled before the ordinary product.
+#[must_use]
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "native finite FPoint multiplication wraps"
+)]
+pub fn q32_mul(left: i64, right: i64) -> i64 {
+    const NAN: i64 = i64::MIN + 1;
+    if left == NAN || right == NAN {
+        return NAN;
+    }
+    if [i64::MIN, i64::MAX].contains(&left) || [i64::MIN, i64::MAX].contains(&right) {
+        return match left.signum() * right.signum() {
+            0 => NAN,
+            1 => i64::MAX,
+            _ => i64::MIN,
+        };
+    }
+    ((i128::from(left) * i128::from(right)) >> 32) as i64
+}
+
+/// `FPoint.RawDiv`: Q32.32 division rounding the quotient's magnitude to nearest.
+#[must_use]
+pub fn q32_div(numerator: i64, denominator: i64) -> i64 {
+    if denominator == 0 {
+        return if numerator < 0 { i64::MIN } else { i64::MAX };
+    }
+    let scaled = u128::from(numerator.unsigned_abs()) << 32;
+    let divisor = u128::from(denominator.unsigned_abs());
+    let quotient = scaled / divisor;
+    let remainder = scaled % divisor;
+    let rounded = quotient.saturating_add(u128::from(remainder.saturating_mul(2) >= divisor));
+    if (numerator < 0) == (denominator < 0) {
+        i64::try_from(rounded).unwrap_or(i64::MAX)
+    } else {
+        i64::try_from(rounded)
+            .ok()
+            .and_then(i64::checked_neg)
+            .unwrap_or(i64::MIN)
+    }
+}
+
+/// `FPoint.op_LessThan`: within 43 raw either way counts as equal, false against sentinel.
+#[must_use]
+#[allow(
+    clippy::cast_sign_loss,
+    reason = "the unsigned comparison reproduces the build's tolerance test"
+)]
+pub fn fpoint_less_than(left: i64, right: i64) -> bool {
+    const SENTINEL: i64 = i64::MIN + 1;
+    if left == SENTINEL || right == SENTINEL {
+        return false;
+    }
+    let difference = left.wrapping_sub(right);
+    difference < 0 && (difference.wrapping_add(43) as u64) >= 87
+}
+
+/// `FPoint.op_LessThanOrEqual`: differences of up to 43 raw count as equal.
+#[must_use]
+pub fn fpoint_less_or_equal(left: i64, right: i64) -> bool {
+    const NAN: i64 = i64::MIN + 1;
+    if left == NAN || right == NAN {
+        return false;
+    }
+    let difference = left.wrapping_sub(right);
+    difference < 0 || difference <= 43
+}
+
+/// Native 2D magnitude via `fpcs_sqrt_fastest`.
+#[must_use]
+pub fn native_q32_magnitude(x: i64, z: i64) -> i64 {
+    fpcs_sqrt_fastest(q32_mul(x, x).saturating_add(q32_mul(z, z)))
+}
+
+/// Clamps `(dx, dz)` to `maximum` using native Q32.32 arithmetic.
+#[must_use]
+pub fn clamp_magnitude_q32_raw(dx: i64, dz: i64, maximum: i64) -> (i64, i64) {
+    let squared_magnitude = q32_mul(dx, dx).saturating_add(q32_mul(dz, dz));
+    let squared_maximum = q32_mul(maximum, maximum);
+    if !fpoint_less_than(squared_maximum, squared_magnitude) {
+        return (dx, dz);
+    }
+    let magnitude = fpcs_sqrt_fastest(squared_magnitude);
+    if magnitude <= 0 || maximum <= 0 {
+        return (0, 0);
+    }
+
+    let inverse_magnitude = q32_div(Q32_ONE, magnitude);
+    (
+        q32_mul(q32_mul(dx, inverse_magnitude), maximum),
+        q32_mul(q32_mul(dz, inverse_magnitude), maximum),
+    )
+}
+
+/// Converts a Q32.32 fixed-point value to `f64`, rounded to 4 decimal places
+/// with `-0.0` normalized to `0.0`.
+#[must_use]
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "expanded document output represents Q32.32 coordinates as rounded f64 metres"
+)]
+pub fn q32_to_f64_rounded(raw: i64) -> f64 {
+    let val = raw as f64 / Q32_ONE as f64;
+    let rounded = (val * 10_000.0).round() / 10_000.0;
+    if rounded == 0.0 { 0.0 } else { rounded }
 }

@@ -673,8 +673,9 @@ expanded unit-to-technology mapping (instead of `"full"` or the compact
 Base64url bitset), each round's `reinforce_pool` (including round 0, when
 reinforcements are enabled) as the full active ordinary reinforcement pool card
 list (instead of the `{removed, added}` delta), `towers` in place of
-`tower_strengthen_levels`, and occupied `size` (`{width, depth}`) on standing
-units, constructions, and colliding contraptions; passing `--expanded` to a
+`tower_strengthen_levels`, occupied `size` (`{width, depth}`) on standing
+units, constructions, and colliding contraptions, and expanded `sub_effects`
+(with `coverage`) on standing `sticky_oil_bomb` entries; passing `--expanded` to a
 non-match document is refused.
 
 Fight assertion SQL is formatted with `syntaqlite`'s built-in SQLite dialect

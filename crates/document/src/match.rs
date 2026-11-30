@@ -1284,6 +1284,8 @@ impl Serialize for StatePool<'_> {
 
 struct MatchRoundSide<'a> {
     side: &'a SideState,
+    round: i32,
+    team: u32,
     format: MatchFormat,
 }
 
@@ -1309,7 +1311,12 @@ fn serialize_opening_side<S: serde::Serializer>(
     opening.reinforce_choice = None;
     match wrapped.format {
         MatchFormat::Compact => opening.serialize(serializer),
-        MatchFormat::Expanded => crate::board::serialize_expanded_round_side(&opening, serializer),
+        MatchFormat::Expanded => crate::board::serialize_expanded_round_side(
+            &opening,
+            wrapped.round,
+            wrapped.team,
+            serializer,
+        ),
     }
 }
 
@@ -1547,10 +1554,14 @@ fn segments_of(r#match: &Match, format: MatchFormat) -> Result<Vec<Segment<'_>>,
             reinforce_offers: turn.state.reinforce_offers.as_ref(),
             blue: MatchRoundSide {
                 side: &turn.state.blue,
+                round: turn.round,
+                team: 0,
                 format,
             },
             red: MatchRoundSide {
                 side: &turn.state.red,
+                round: turn.round,
+                team: 1,
                 format,
             },
         })));
@@ -1579,12 +1590,22 @@ pub(crate) fn read_round_state(
     reinforce: bool,
 ) -> Result<State, String> {
     if let Some(fields) = value.as_mapping_mut() {
-        for side_name in ["blue", "red"] {
+        let round = fields
+            .get(Value::String("round".into()))
+            .and_then(Value::as_i64)
+            .and_then(|n| i32::try_from(n).ok())
+            .unwrap_or(0);
+        for (team, side_name) in ["blue", "red"].into_iter().enumerate() {
             if let Some(side_map) = fields
                 .get_mut(Value::String(side_name.into()))
                 .and_then(Value::as_mapping_mut)
             {
-                crate::board::normalize_expanded_round_side(side_map, side_name)?;
+                crate::board::normalize_expanded_round_side(
+                    side_map,
+                    side_name,
+                    round,
+                    u32::try_from(team).unwrap_or(0),
+                )?;
             }
         }
     }
@@ -3068,5 +3089,59 @@ mod tests {
         ] {
             assert!(super::read(invalid.as_bytes()).is_err(), "{invalid}");
         }
+    }
+
+    #[test]
+    fn expanded_match_round_trips_standing_oil_sub_effects() {
+        let mut game = pool_fixture_match(false);
+        let mut grid_rows = std::collections::BTreeMap::new();
+        grid_rows.insert(0, Vec::new());
+        grid_rows.insert(
+            2,
+            vec![
+                240, 1020, 2046, 2046, 4095, 4095, 1023, 511, 254, 126, 60, 48,
+            ],
+        );
+        game.turns[0]
+            .state
+            .blue
+            .battle_skills
+            .push(super::PanelSkill {
+                index: 0,
+                id: crate::layout::STICKY_OIL_BOMB_SKILL,
+                cooldown: 1,
+                standing: vec![crate::layout::Standing::Oil(crate::layout::OilArea {
+                    control_points: vec![
+                        crate::layout::Position { x: -24, y: 11 },
+                        crate::layout::Position { x: 80, y: 1 },
+                    ],
+                    grid_rows,
+                })],
+                release: None,
+            });
+        game.turns[0]
+            .state
+            .red
+            .battle_skills
+            .push(super::PanelSkill {
+                index: 0,
+                id: crate::layout::STICKY_OIL_BOMB_SKILL,
+                cooldown: 1,
+                standing: vec![crate::layout::Standing::Oil(crate::layout::OilArea {
+                    control_points: vec![
+                        crate::layout::Position { x: -30, y: 20 },
+                        crate::layout::Position { x: 30, y: 20 },
+                    ],
+                    grid_rows: std::collections::BTreeMap::new(),
+                })],
+                release: None,
+            });
+
+        let expanded = super::canonical_yaml_with(&game, super::MatchFormat::Expanded).unwrap();
+        assert!(expanded.contains("sub_effects:"));
+        assert_eq!(super::read(expanded.as_bytes()).unwrap().unwrap(), game);
+
+        let tampered = expanded.replace("coverage: 1.0", "coverage: 0.5");
+        assert!(super::read(tampered.as_bytes()).is_err());
     }
 }

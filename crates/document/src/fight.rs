@@ -419,7 +419,11 @@ struct FightBattleSkillFields {
     standing: Option<Standing>,
     /// What a Sticky Oil Bomb released this round leaves, keyed by
     /// generated-point index.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "crate::layout::deserialize_grid_rows"
+    )]
     grid_rows: BTreeMap<u32, Vec<u32>>,
     /// Whether a shield or oil area is left when the fight ends; written only
     /// as `false`.

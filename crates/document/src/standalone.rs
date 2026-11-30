@@ -292,7 +292,12 @@ impl StandaloneState {
             let side_map = side_val
                 .as_mapping_mut()
                 .ok_or_else(|| format!("state side {side_name} must be a mapping"))?;
-            crate::board::normalize_expanded_round_side(side_map, side_name)?;
+            crate::board::normalize_expanded_round_side(
+                side_map,
+                side_name,
+                round,
+                u32::try_from(idx).unwrap_or(0),
+            )?;
             side_has_random_state[idx] = extract_random_state(side_map, side_name)?;
             if let Some(loadout) = remove_opt(side_map, "tech_loadout") {
                 tech_loadout[idx] = Some(
@@ -624,6 +629,8 @@ impl StandaloneState {
                             runtime_fields,
                             choice_visibility,
                             format,
+                            round: self.round,
+                            team: u32::try_from(idx).unwrap_or(0),
                         },
                     )?;
                     root.insert(name.into(), side_json);
@@ -765,20 +772,26 @@ fn history_round_entry(
             serde_json::to_value(offers).map_err(|e| e.to_string())?,
         );
     }
-    let opts = SideJsonOpts {
+    let blue_opts = SideJsonOpts {
         has_random_state: true,
         explicit_shop: false,
         runtime_fields: false,
         choice_visibility: ChoiceVisibility::HideOpening,
         format: MatchFormat::Expanded,
+        round: turn.round,
+        team: 0,
+    };
+    let red_opts = SideJsonOpts {
+        team: 1,
+        ..blue_opts
     };
     round_state.insert(
         "blue".into(),
-        round_side_to_json(&turn.state.blue, None, opts)?,
+        round_side_to_json(&turn.state.blue, None, blue_opts)?,
     );
     round_state.insert(
         "red".into(),
-        round_side_to_json(&turn.state.red, None, opts)?,
+        round_side_to_json(&turn.state.red, None, red_opts)?,
     );
     let offers = turn.state.reinforce_offers.as_ref();
     let blue_actions = crate::normalize::normalize_turn_side(
@@ -1066,6 +1079,8 @@ struct SideJsonOpts {
     runtime_fields: bool,
     choice_visibility: ChoiceVisibility,
     format: MatchFormat,
+    round: i32,
+    team: u32,
 }
 
 fn round_side_to_json(
@@ -1111,7 +1126,7 @@ fn round_side_to_json(
         ordered.insert(k, v);
     }
     if opts.format == MatchFormat::Expanded {
-        crate::board::expand_round_side_json(&mut ordered, side)?;
+        crate::board::expand_round_side_json(&mut ordered, side, opts.round, opts.team)?;
     }
     Ok(JsonValue::Object(ordered))
 }
@@ -1672,5 +1687,253 @@ mod tests {
         )
         .unwrap();
         assert_eq!(projected_direct, projected_chained);
+    }
+
+    fn battle_skill_round_trip_fixture() -> JsonValue {
+        json!({
+            "kind": "state",
+            "round": 4,
+            "seed": 11,
+            "blue": {
+                "reactor_core": 4000,
+                "supply": 300,
+                "next_index": {"unit": 1, "contraption": 0},
+                "units": [
+                    {"name": "marksman", "index": 0, "value": 100, "position": {"x": 0, "y": -100}}
+                ],
+                "battle_skills": [
+                    {
+                        "index": 0,
+                        "name": "sticky_oil_bomb",
+                        "cooldown": 1,
+                        "standing": [{
+                            "control_points": [{"x": -20, "y": 40}, {"x": 40, "y": 40}],
+                            "grid_rows": {"0": [], "3": [240, 1020, 2046, 2046, 4095, 4095, 1023, 511, 254, 126, 60, 48]}
+                        }]
+                    },
+                    {
+                        "index": 1,
+                        "name": "shield_airdrop",
+                        "cooldown": 1,
+                        "standing": [{"position": {"x": -120, "y": -80}}],
+                        "release": {"order": 0, "target": {"area": [{"x": 80, "y": -100}]}}
+                    },
+                    {
+                        "index": 2,
+                        "name": "lightning_storm",
+                        "cooldown": 0,
+                        "release": {"order": 2, "target": {"area": [{"x": 20, "y": 140}]}}
+                    },
+                    {
+                        "index": 3,
+                        "name": "rhino_assault",
+                        "cooldown": 0,
+                        "release": {"order": 3, "target": {"area": [{"x": 0, "y": 120}]}}
+                    },
+                    {
+                        "index": 4,
+                        "name": "mobile_beacon",
+                        "cooldown": 0,
+                        "release": {"order": 4, "target": {"area": [{"x": 0, "y": -100}, {"x": 0, "y": -60}, {"x": 0, "y": -20}]}}
+                    },
+                    {
+                        "index": 5,
+                        "name": "orbital_bombardment",
+                        "cooldown": 0,
+                        "release": {"order": 1, "target": {"area": [{"x": -30, "y": 130}]}}
+                    },
+                    {
+                        "index": 6,
+                        "name": "intensive_training",
+                        "cooldown": 0,
+                        "release": {"target": {"unit": 0}}
+                    }
+                ]
+            },
+            "red": {
+                "reactor_core": 4000,
+                "supply": 300,
+                "next_index": {"unit": 1, "contraption": 0},
+                "units": [
+                    {"name": "marksman", "index": 0, "value": 100, "position": {"x": 0, "y": -100}}
+                ],
+                "battle_skills": [
+                    {
+                        "index": 0,
+                        "name": "ion_blast",
+                        "cooldown": 0,
+                        "release": {"order": 0, "target": {"area": [{"x": -60, "y": 90}, {"x": 60, "y": 90}]}}
+                    },
+                    {
+                        "index": 1,
+                        "name": "missile_strike",
+                        "cooldown": 0,
+                        "release": {"order": 1, "target": {"area": [{"x": 10, "y": 110}]}}
+                    },
+                    {
+                        "index": 2,
+                        "name": "sticky_oil_bomb",
+                        "cooldown": 1,
+                        "standing": [{"control_points": [{"x": -30, "y": 20}, {"x": 30, "y": 20}]}]
+                    }
+                ]
+            }
+        })
+    }
+
+    #[test]
+    fn standalone_expanded_state_round_trips_battle_skill_sub_effects() {
+        let parsed = StandaloneState::from_json_value(&battle_skill_round_trip_fixture()).unwrap();
+        let expanded = parsed.to_json_value(MatchFormat::Expanded, false).unwrap();
+
+        let blue_skills = expanded["blue"]["battle_skills"].as_array().unwrap();
+        let oil_subs = blue_skills[0]["standing"][0]["sub_effects"]
+            .as_array()
+            .unwrap();
+        assert_eq!(oil_subs.len(), 2);
+        assert_eq!(oil_subs[0]["tick"], 0);
+        assert_eq!(oil_subs[0]["coverage"], 1.0);
+        assert!(oil_subs[1]["coverage"].as_f64().unwrap() < 1.0);
+
+        for slot in [1, 3, 4, 6] {
+            assert!(blue_skills[slot]["release"].get("sub_effects").is_none());
+        }
+        assert!(blue_skills[1]["standing"][0].get("sub_effects").is_none());
+        assert_eq!(
+            blue_skills[2]["release"]["sub_effects"]
+                .as_array()
+                .unwrap()
+                .len(),
+            30
+        );
+        assert_eq!(
+            blue_skills[5]["release"]["sub_effects"]
+                .as_array()
+                .unwrap()
+                .len(),
+            15
+        );
+
+        let red_skills = expanded["red"]["battle_skills"].as_array().unwrap();
+        assert_eq!(
+            red_skills[0]["release"]["sub_effects"]
+                .as_array()
+                .unwrap()
+                .len(),
+            60
+        );
+        assert_eq!(
+            red_skills[1]["release"]["sub_effects"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            red_skills[2]["standing"][0]["sub_effects"]
+                .as_array()
+                .unwrap()
+                .len(),
+            7
+        );
+
+        let reparsed = StandaloneState::from_json_value(&expanded).unwrap();
+        assert_eq!(reparsed, parsed);
+        assert_eq!(
+            reparsed
+                .to_json_value(MatchFormat::Expanded, false)
+                .unwrap(),
+            expanded
+        );
+        let compact = reparsed.to_json_value(MatchFormat::Compact, false).unwrap();
+        assert!(
+            compact["blue"]["battle_skills"][2]["release"]
+                .get("sub_effects")
+                .is_none()
+        );
+        assert!(
+            compact["blue"]["battle_skills"][0]["standing"][0]
+                .get("sub_effects")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn standalone_expanded_state_rejects_invalid_and_non_expandable_sub_effects() {
+        let parsed = StandaloneState::from_json_value(&battle_skill_round_trip_fixture()).unwrap();
+        let expanded = parsed.to_json_value(MatchFormat::Expanded, false).unwrap();
+
+        let mut bad_tick = expanded.clone();
+        bad_tick["blue"]["battle_skills"][2]["release"]["sub_effects"][0]["tick"] = json!(999);
+        assert!(StandaloneState::from_json_value(&bad_tick).is_err());
+
+        let mut bad_pos = expanded.clone();
+        let orig_x =
+            bad_pos["red"]["battle_skills"][0]["release"]["sub_effects"][0]["position"]["x"]
+                .as_f64()
+                .unwrap();
+        bad_pos["red"]["battle_skills"][0]["release"]["sub_effects"][0]["position"]["x"] =
+            json!(orig_x + 0.01);
+        assert!(StandaloneState::from_json_value(&bad_pos).is_err());
+
+        let mut bad_cov = expanded.clone();
+        bad_cov["blue"]["battle_skills"][0]["standing"][0]["sub_effects"][1]["coverage"] =
+            json!(0.99);
+        assert!(StandaloneState::from_json_value(&bad_cov).is_err());
+
+        let mut out_of_range_cov = expanded.clone();
+        out_of_range_cov["blue"]["battle_skills"][0]["standing"][0]["sub_effects"][0]["coverage"] =
+            json!(1.0005);
+        assert!(StandaloneState::from_json_value(&out_of_range_cov).is_err());
+
+        let mut null_release_cov = expanded.clone();
+        null_release_cov["blue"]["battle_skills"][2]["release"]["sub_effects"][0]["coverage"] =
+            json!(null);
+        assert!(StandaloneState::from_json_value(&null_release_cov).is_err());
+
+        let mut malformed_oil_mask = battle_skill_round_trip_fixture();
+        malformed_oil_mask["blue"]["battle_skills"][0]["standing"][0]["grid_rows"] =
+            json!({ "0": [8] });
+        let malformed_parsed = StandaloneState::from_json_value(&malformed_oil_mask).unwrap();
+        assert!(
+            malformed_parsed
+                .to_json_value(MatchFormat::Expanded, false)
+                .is_err()
+        );
+
+        for (slot, field) in [
+            (1, "release"),
+            (3, "release"),
+            (4, "release"),
+            (6, "release"),
+        ] {
+            let mut bad_non_exp = expanded.clone();
+            bad_non_exp["blue"]["battle_skills"][slot][field]["sub_effects"] = json!([]);
+            assert!(StandaloneState::from_json_value(&bad_non_exp).is_err());
+        }
+        let mut bad_shield_standing = expanded;
+        bad_shield_standing["blue"]["battle_skills"][1]["standing"][0]["sub_effects"] = json!([]);
+        assert!(StandaloneState::from_json_value(&bad_shield_standing).is_err());
+    }
+
+    #[test]
+    fn standing_oil_grid_rows_accepts_canonical_keys_and_rejects_malformed_or_duplicate() {
+        let base = battle_skill_round_trip_fixture();
+        for bad_key in ["-1", "00", "+0", "abc", ""] {
+            let mut doc = base.clone();
+            doc["blue"]["battle_skills"][0]["standing"][0]["grid_rows"] = json!({ bad_key: [] });
+            assert!(
+                StandaloneState::from_json_value(&doc).is_err(),
+                "expected bad grid_rows key {bad_key:?} to be rejected"
+            );
+        }
+        let dup_yaml = r#"
+position: null
+control_points: [{x: -20, y: 40}, {x: 40, y: 40}]
+grid_rows:
+  0: []
+  "0": []
+"#;
+        assert!(serde_yaml::from_str::<crate::layout::Standing>(dup_yaml).is_err());
     }
 }

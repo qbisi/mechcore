@@ -411,23 +411,7 @@ pub(in crate::fight) fn native_auto_move_target_point(
     )
 }
 
-pub(in crate::fight) fn clamp_magnitude_q32_raw(dx: i64, dz: i64, maximum: i64) -> (i64, i64) {
-    let squared_magnitude = q32_mul(dx, dx).saturating_add(q32_mul(dz, dz));
-    let squared_maximum = q32_mul(maximum, maximum);
-    if !super::rvo::fpoint_less_than(squared_maximum, squared_magnitude) {
-        return (dx, dz);
-    }
-    let magnitude = fpcs_sqrt_fastest(squared_magnitude);
-    if magnitude <= 0 || maximum <= 0 {
-        return (0, 0);
-    }
-
-    let inverse_magnitude = q32_div(Q32_ONE, magnitude);
-    (
-        q32_mul(q32_mul(dx, inverse_magnitude), maximum),
-        q32_mul(q32_mul(dz, inverse_magnitude), maximum),
-    )
-}
+pub(in crate::fight) use mechcore_document::fixed::clamp_magnitude_q32_raw;
 
 impl Simulation {
     pub(in crate::fight) fn step_actor_rvo_position(&mut self, actor_id: u64) {

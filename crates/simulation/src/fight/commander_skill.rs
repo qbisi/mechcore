@@ -88,21 +88,8 @@ struct Circle<'a> {
     buff: Option<&'a SkillBuff>,
 }
 
-/// `CalculateAttackPositions`' line: the `step`th of `count` points
-/// `length / (count - 1)` apart from `from` towards `to`, the way there
-/// clamped to its distance, so the last falls a fraction of a millimetre off
-/// `to`.
-pub(in crate::fight) fn line_point(
-    (x_q32, z_q32): (i64, i64),
-    (to_x, to_z): (i64, i64),
-    count: i64,
-    step: i64,
-) -> (i64, i64) {
-    let (dx, dz) = (to_x.saturating_sub(x_q32), to_z.saturating_sub(z_q32));
-    let spacing = q32_div(native_q32_magnitude(dx, dz), (count - 1).max(1) << 32);
-    let (ox, oz) = clamp_magnitude_q32_raw(dx, dz, q32_mul(spacing, step << 32));
-    (x_q32.saturating_add(ox), z_q32.saturating_add(oz))
-}
+pub(in crate::fight) use mechcore_document::skill_effects::line_point;
+use mechcore_document::skill_effects::{ScatterKind, place_sub_effect_position};
 
 impl Simulation {
     /// `CSRC_Common.OnFightStart`: each release's
@@ -131,24 +118,19 @@ impl Simulation {
                 continue;
             };
             let (scatter, mut sub_effects) = (*scatter, sub_effects.clone());
+            let scatter_kind = match scatter {
+                Scatter::Point => ScatterKind::Point,
+                Scatter::RandomCircle { radius_q32 } => ScatterKind::RandomCircle { radius_q32 },
+                Scatter::Line { to_q32 } => ScatterKind::Line { to_world: to_q32 },
+            };
             let count = i64::try_from(sub_effects.len()).unwrap_or(i64::MAX);
             for (step, sub_effect) in (0_i64..).zip(sub_effects.iter_mut()) {
                 let (x_q32, z_q32) = (sub_effect.x_q32, sub_effect.z_q32);
-                (sub_effect.x_q32, sub_effect.z_q32) = match scatter {
-                    Scatter::Point => (x_q32, z_q32),
-                    Scatter::RandomCircle { radius_q32 } => {
-                        let random = self.side_random(team)?;
-                        let across = random
-                            .next_fix_in_range(radius_q32, 10, C0_1_RAW)
-                            .ok_or_else(|| Error::new("a random circle has no radius"))?;
-                        let room = fpcs_sqrt_fastest(
-                            q32_mul(radius_q32, radius_q32).saturating_sub(q32_mul(across, across)),
-                        );
-                        let along = random.next_fix_in_range(room, 10, C0_1_RAW).unwrap_or(0);
-                        (x_q32.saturating_add(across), z_q32.saturating_add(along))
-                    }
-                    Scatter::Line { to_q32 } => line_point((x_q32, z_q32), to_q32, count, step),
-                };
+                (sub_effect.x_q32, sub_effect.z_q32) =
+                    place_sub_effect_position((x_q32, z_q32), scatter_kind, count, step, || {
+                        self.side_random(team).map_err(|e| e.to_string())
+                    })
+                    .map_err(Error::new)?;
             }
             if let SkillEffect::Strike {
                 sub_effects: placed,
@@ -528,5 +510,227 @@ impl Simulation {
             self.write_buff(id, source, team, &row, events)?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use mechcore_document::r#match::MatchFormat;
+    use mechcore_document::rotate_oil_grid_rows;
+    use mechcore_document::skill_effects::{
+        ExpandedSubEffect, oil_circle_template_mask, standing_oil_coverage,
+    };
+    use mechcore_document::standalone::{StandaloneBody, StandaloneState};
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn oil_template_mask_matches_grid_block_recorded_rows_bit_for_bit() {
+        let radius_q32 = 30 << 32;
+        let recorded = super::super::grid::GridBlock::of_circle((-60 << 32, -40 << 32, radius_q32))
+            .unwrap()
+            .recorded();
+        let mask = oil_circle_template_mask(radius_q32).unwrap();
+        assert_eq!(recorded.rows, mask);
+
+        let sample = vec![
+            240, 1020, 2046, 2046, 4095, 4095, 1023, 511, 254, 126, 60, 48,
+        ];
+        let rotated = rotate_oil_grid_rows(&sample);
+        assert_eq!(
+            standing_oil_coverage(radius_q32, &sample).unwrap(),
+            standing_oil_coverage(radius_q32, &rotated).unwrap()
+        );
+    }
+
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "test compares Q32.32 to f64 metres"
+    )]
+    fn q32_f64(raw: i64) -> f64 {
+        raw as f64 / mechcore_document::fixed::Q32_ONE as f64
+    }
+
+    fn cross_crate_skill_state_fixture() -> serde_json::Value {
+        json!({
+            "kind": "state",
+            "round": 4,
+            "seed": 19,
+            "blue": {
+                "reactor_core": 4500,
+                "supply": 300,
+                "next_index": {"unit": 1, "contraption": 0},
+                "units": [
+                    {"name": "marksman", "index": 0, "value": 100, "position": {"x": 0, "y": -100}}
+                ],
+                "battle_skills": [
+                    {
+                        "index": 2,
+                        "name": "lightning_storm",
+                        "cooldown": 0,
+                        "release": {"order": 1, "target": {"area": [{"x": 15, "y": 140}]}}
+                    },
+                    {
+                        "index": 3,
+                        "name": "ion_blast",
+                        "cooldown": 0,
+                        "release": {"order": 2, "target": {"area": [{"x": -60, "y": 80}, {"x": 80, "y": 100}]}}
+                    },
+                    {
+                        "index": 4,
+                        "name": "photon_emission",
+                        "cooldown": 0,
+                        "release": {"order": 3, "target": {"area": [{"x": 0, "y": -90}]}}
+                    },
+                    {
+                        "index": 5,
+                        "name": "orbital_bombardment",
+                        "cooldown": 0,
+                        "release": {"order": 0, "target": {"area": [{"x": -25, "y": 125}]}}
+                    }
+                ]
+            },
+            "red": {
+                "reactor_core": 4500,
+                "supply": 300,
+                "next_index": {"unit": 1, "contraption": 0},
+                "units": [
+                    {"name": "marksman", "index": 0, "value": 100, "position": {"x": 0, "y": -100}}
+                ],
+                "battle_skills": [
+                    {
+                        "index": 0,
+                        "name": "lightning_storm",
+                        "cooldown": 0,
+                        "release": {"order": 0, "target": {"area": [{"x": 35, "y": 115}]}}
+                    },
+                    {
+                        "index": 1,
+                        "name": "incendiary_bomb",
+                        "cooldown": 0,
+                        "release": {"order": 1, "target": {"area": [{"x": -40, "y": 90}, {"x": 50, "y": 110}]}}
+                    },
+                    {
+                        "index": 2,
+                        "name": "missile_strike",
+                        "cooldown": 0,
+                        "release": {"order": 2, "target": {"area": [{"x": -10, "y": 105}]}}
+                    },
+                    {
+                        "index": 3,
+                        "name": "sticky_oil_bomb",
+                        "cooldown": 1,
+                        "standing": [{"control_points": [{"x": -24, "y": 11}, {"x": 80, "y": 1}]}]
+                    }
+                ]
+            }
+        })
+    }
+
+    #[test]
+    fn expanded_sub_effects_match_simulation_runtime_sub_effects_exactly() {
+        let doc = cross_crate_skill_state_fixture();
+        let parsed = StandaloneState::from_json_value(&doc).unwrap();
+        let expanded = parsed.to_json_value(MatchFormat::Expanded, false).unwrap();
+        let StandaloneBody::Round(ref round_body) = parsed.body else {
+            panic!("expected round state");
+        };
+        let mut opened = round_body.state.clone();
+        for side in [&mut opened.blue, &mut opened.red] {
+            for slot in &mut side.battle_skills {
+                slot.release = None;
+            }
+        }
+        let layout = mechcore_document::project::project_standalone(
+            &opened,
+            &round_body.state,
+            parsed.round,
+            parsed.effective_build(),
+            parsed.map_id,
+            Some(parsed.seed),
+        )
+        .unwrap();
+        let yaml = mechcore_document::canonical_yaml(layout).unwrap();
+        let config = SimulationConfig::load().unwrap();
+        let (seed, compiled) =
+            crate::layout::compile_with_seed(yaml.as_bytes(), &config.units).unwrap();
+        let sim = Simulation::new_unprepared(
+            &compiled,
+            &config.units,
+            &config.towers,
+            &config.maps,
+            seed.unwrap(),
+        )
+        .unwrap();
+
+        // Collect expanded releases in (team, release.order) order to align 1-to-1 with `sim.commander.releases`.
+        let mut expected_ordered: Vec<(u32, i32, Vec<ExpandedSubEffect>)> = Vec::new();
+        for (team, side_name) in [(0_u32, "blue"), (1_u32, "red")] {
+            for slot in expanded[side_name]["battle_skills"].as_array().unwrap() {
+                if let Some(rel) = slot.get("release")
+                    && let Some(sub_val) = rel.get("sub_effects")
+                {
+                    let order = i32::try_from(rel["order"].as_i64().unwrap()).unwrap();
+                    let subs: Vec<ExpandedSubEffect> =
+                        serde_json::from_value(sub_val.clone()).unwrap();
+                    expected_ordered.push((team, order, subs));
+                }
+            }
+        }
+        expected_ordered.sort_by_key(|(team, order, _)| (*team, *order));
+
+        assert_eq!(sim.commander.releases.len(), expected_ordered.len());
+        for (sim_rel, (team, _, doc_subs)) in sim.commander.releases.iter().zip(expected_ordered) {
+            let (sim_radius, sim_subs) = match &sim_rel.effect {
+                SkillEffect::Strike {
+                    range_q32,
+                    sub_effects,
+                    ..
+                } => (*range_q32, sub_effects),
+                SkillEffect::Terrain {
+                    spec, sub_effects, ..
+                } => (spec.radius_q32, sub_effects),
+                other => panic!("unexpected non-expanded release in sim: {other:?}"),
+            };
+            assert_eq!(sim_subs.len(), doc_subs.len());
+            let sim_radius_f = q32_f64(sim_radius);
+            let sign = if team == 1 { -1.0 } else { 1.0 };
+            for (s, d) in sim_subs.iter().zip(&doc_subs) {
+                assert_eq!(s.lands_on, d.tick);
+                assert!((sim_radius_f - d.radius).abs() < 1e-4);
+                let sx_local = q32_f64(s.x_q32) * sign;
+                let sy_local = q32_f64(s.z_q32) * sign;
+                assert!(
+                    (sx_local - d.position.x).abs() < 1e-4
+                        && (sy_local - d.position.y).abs() < 1e-4,
+                    "world mismatch for team {team}: sim=({sx_local}, {sy_local}) vs doc=({}, {})",
+                    d.position.x,
+                    d.position.y
+                );
+            }
+        }
+
+        // Verify standing oil on Red matches compiled standing_oil coordinates.
+        let red_oil_doc: Vec<ExpandedSubEffect> = serde_json::from_value(
+            expanded["red"]["battle_skills"][3]["standing"][0]["sub_effects"].clone(),
+        )
+        .unwrap();
+        assert_eq!(compiled.standing_oil.len(), 1);
+        let sim_oil = &compiled.standing_oil[0];
+        assert_eq!(red_oil_doc.len(), sim_oil.points.len());
+        for ((pt_idx, _), d) in sim_oil.points.iter().zip(&red_oil_doc) {
+            let (wx, wz) = line_point(
+                sim_oil.from_q32,
+                sim_oil.to_q32,
+                i64::try_from(sim_oil.count).unwrap(),
+                i64::from(*pt_idx),
+            );
+            let sx_local = -q32_f64(wx);
+            let sy_local = -q32_f64(wz);
+            assert!((sx_local - d.position.x).abs() < 1e-4);
+            assert!((sy_local - d.position.y).abs() < 1e-4);
+            assert_eq!(d.coverage, Some(1.0));
+        }
     }
 }

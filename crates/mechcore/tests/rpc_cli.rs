@@ -755,3 +755,154 @@ fn rpc_enforces_loadout_research_reinforcement_and_board_collisions() {
         json!({"side": "blue", "action_index": 1})
     );
 }
+
+fn skill_sub_effects_match_yaml() -> String {
+    let build =
+        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../GAME_VERSION"))
+            .unwrap();
+    let build = build.trim();
+    format!(
+        r"kind: match
+source: simulator
+build: {build}
+reinforce: false
+max_round: 10
+map_id: 1021
+seed: 7
+blue:
+  name: blue
+  tech_loadout: full
+red:
+  name: red
+  tech_loadout: full
+---
+kind: state
+round: 2
+random_state: [1, 2, 3, 4]
+blue:
+  random_state: [1, 2, 3, 4]
+  reactor_core: 4500
+  supply: 400
+  tower_strengthen_levels: [0, 0]
+  unlocked_units: [marksman]
+  battle_skills:
+  - {{index: 0, name: lightning_storm, cooldown: 0}}
+  next_index: {{unit: 1, contraption: 0}}
+  units:
+  - {{name: marksman, index: 0, value: 100, position: {{x: 0, y: -100}}}}
+red:
+  random_state: [5, 6, 7, 8]
+  reactor_core: 4500
+  supply: 400
+  tower_strengthen_levels: [0, 0]
+  unlocked_units: [marksman]
+  next_index: {{unit: 1, contraption: 0}}
+  units:
+  - {{name: marksman, index: 0, value: 100, position: {{x: 0, y: -100}}}}
+---
+kind: action
+round: 2
+blue:
+- {{type: release_commander_skill, index: 0, name: lightning_storm, target: {{area: [{{x: 0, y: 100}}]}}}}
+red: []
+"
+    )
+}
+
+#[test]
+fn rpc_convert_act_and_simulate_round_trip_expanded_battle_skill_sub_effects() {
+    let doc = skill_sub_effects_match_yaml();
+
+    // 1. convert(apply_actions: true, expanded: true) emits 30 lightning_storm sub_effects.
+    let req_convert = json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "convert",
+        "params": {
+            "input": doc,
+            "to": "state",
+            "round": 2,
+            "apply_actions": true,
+            "expanded": true
+        }
+    });
+    let (replies, stderr, st) = roundtrip(&[&req_convert.to_string()], &[]);
+    assert!(st.success(), "stderr={stderr}");
+    assert!(
+        replies.len() == 1 && replies[0].get("result").is_some(),
+        "unexpected convert reply: {replies:?} (stderr={stderr})"
+    );
+    let converted_state = replies[0]["result"]["state"].clone();
+    let sub_effects = converted_state["blue"]["battle_skills"][0]["release"]["sub_effects"]
+        .as_array()
+        .unwrap_or_else(|| panic!("missing sub_effects in converted_state: {converted_state}"));
+    assert_eq!(sub_effects.len(), 30);
+
+    // 2. act(expanded: true) on the opening state produces identical expanded sub_effects,
+    //    and feeding the expanded state back into act and simulate succeeds cleanly.
+    let req_convert_open = json!({
+        "jsonrpc": "2.0",
+        "id": 10,
+        "method": "convert",
+        "params": {
+            "input": &doc,
+            "to": "state",
+            "round": 2,
+            "apply_actions": false,
+            "expanded": true
+        }
+    });
+    let (open_replies, _, st_open) = roundtrip(&[&req_convert_open.to_string()], &[]);
+    assert!(st_open.success());
+    let open_state = &open_replies[0]["result"]["state"];
+
+    let req_act = json!({
+        "jsonrpc": "2.0",
+        "id": 11,
+        "method": "act",
+        "params": {
+            "context": {"state": open_state},
+            "actions": {
+                "blue": [{"type": "release_commander_skill", "index": 0, "name": "lightning_storm", "target": {"area": [{"x": 0, "y": 100}]}}]
+            },
+            "expanded": true
+        }
+    });
+    let req_sim = json!({
+        "jsonrpc": "2.0",
+        "id": 12,
+        "method": "simulate",
+        "params": {
+            "context": {"state": &converted_state},
+            "until": "fight_end",
+            "collect": {"core_damage": "core_damage"}
+        }
+    });
+    let req_act_roundtrip = json!({
+        "jsonrpc": "2.0",
+        "id": 13,
+        "method": "act",
+        "params": {
+            "context": {"state": &converted_state},
+            "actions": {"red": []},
+            "expanded": true
+        }
+    });
+
+    let req_act_str = req_act.to_string();
+    let req_sim_str = req_sim.to_string();
+    let req_rt_str = req_act_roundtrip.to_string();
+    let (replies2, _, st2) = roundtrip(&[&req_act_str, &req_sim_str, &req_rt_str], &[]);
+    assert!(st2.success());
+    let by_id = |id: i64| replies2.iter().find(|r| r["id"] == id).unwrap().clone();
+
+    assert_eq!(
+        by_id(11)["result"]["state"]["blue"]["battle_skills"][0]["release"]["sub_effects"],
+        converted_state["blue"]["battle_skills"][0]["release"]["sub_effects"]
+    );
+    assert_eq!(by_id(12)["result"]["settled"], true);
+    assert_eq!(
+        by_id(13)["result"]["state"]["blue"]["battle_skills"][0]["release"]["sub_effects"],
+        converted_state["blue"]["battle_skills"][0]["release"]["sub_effects"]
+    );
+}

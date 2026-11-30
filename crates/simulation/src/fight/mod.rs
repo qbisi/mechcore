@@ -108,6 +108,7 @@ use damage::*;
 use deploy::*;
 use intercept::*;
 pub(crate) use math::*;
+use mechcore_document::fixed::{C0_1_RAW, Q32_ONE};
 use mine::*;
 use motion::*;
 pub(crate) use preview::preview;
@@ -147,10 +148,6 @@ const LOGIC_TICK_TIME_UNITS: u64 = 100;
 const FIGHT_TIME_SECONDS: u64 = 118;
 
 const FORMATION_JITTER_RANGE_TENTHS: i32 = 8;
-
-pub(crate) const Q32_ONE: i64 = 1_i64 << 32;
-
-const C0_1_RAW: i64 = 0x1999_9999;
 
 const C0_01_RAW: i64 = 0x028F_5C28;
 

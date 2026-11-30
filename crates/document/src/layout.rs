@@ -504,8 +504,97 @@ struct StandingFields {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     control_points: Option<Vec<Position>>,
     /// A Sticky Oil Bomb's surviving points, keyed by generated-point index.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "deserialize_grid_rows"
+    )]
     grid_rows: BTreeMap<u32, Vec<u32>>,
+}
+
+/// Deserializes `grid_rows` accepting both YAML integer keys (`0`) and JSON
+/// canonical decimal string keys (`"0"`), while rejecting duplicate or malformed keys.
+pub(crate) fn deserialize_grid_rows<'de, D>(
+    deserializer: D,
+) -> Result<BTreeMap<u32, Vec<u32>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    struct GridRowKey(u32);
+
+    impl<'de> serde::Deserialize<'de> for GridRowKey {
+        fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+        where
+            D: serde::Deserializer<'de>,
+        {
+            struct Visitor;
+
+            impl serde::de::Visitor<'_> for Visitor {
+                type Value = GridRowKey;
+
+                fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                    f.write_str("a u32 integer or canonical decimal string key")
+                }
+
+                fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Self::Value, E> {
+                    u32::try_from(v)
+                        .map(GridRowKey)
+                        .map_err(|_| E::custom(format!("grid_rows key {v} out of u32 range")))
+                }
+
+                fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Self::Value, E> {
+                    u32::try_from(v)
+                        .map(GridRowKey)
+                        .map_err(|_| E::custom(format!("grid_rows key {v} out of u32 range")))
+                }
+
+                fn visit_str<E: serde::de::Error>(self, s: &str) -> Result<Self::Value, E> {
+                    let canonical = s == "0"
+                        || (!s.is_empty()
+                            && !s.starts_with('0')
+                            && s.bytes().all(|b| b.is_ascii_digit()));
+                    if !canonical {
+                        return Err(E::custom(format!(
+                            "invalid grid_rows key {s:?}: expected u32 or canonical decimal string"
+                        )));
+                    }
+                    s.parse::<u32>()
+                        .map(GridRowKey)
+                        .map_err(|_| E::custom(format!("grid_rows key {s:?} out of u32 range")))
+                }
+            }
+
+            deserializer.deserialize_any(Visitor)
+        }
+    }
+
+    struct MapVisitor;
+
+    impl<'de> serde::de::Visitor<'de> for MapVisitor {
+        type Value = BTreeMap<u32, Vec<u32>>;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a grid_rows mapping keyed by u32")
+        }
+
+        fn visit_map<A>(self, mut access: A) -> Result<Self::Value, A::Error>
+        where
+            A: serde::de::MapAccess<'de>,
+        {
+            let mut map = BTreeMap::new();
+            while let Some((key, value)) = access.next_entry::<GridRowKey, Vec<u32>>()? {
+                if map.insert(key.0, value).is_some() {
+                    return Err(serde::de::Error::custom(format!(
+                        "duplicate grid_rows key {}",
+                        key.0
+                    )));
+                }
+            }
+            Ok(map)
+        }
+    }
+
+    deserializer.deserialize_map(MapVisitor)
 }
 
 impl TryFrom<StandingFields> for Standing {
