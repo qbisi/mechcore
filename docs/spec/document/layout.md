@@ -449,6 +449,14 @@ battle_skills:
 
 在文本排版层面，规范布局文档严格共用 [`match.md#规范形式`](match.md#规范形式) 所规定的**三条统一 YAML 拼写规则**（序列元素单行 flow 化、全标量键值单行 flow 化、其余保留块式），从而使每一支编队、建筑、装置、坐标对与技能条目占据单行，并与 [MCFR 规范](../mcfr/mcfr.md) 中内嵌 `layout.yaml` 成员的字节规范保持一致；反序列化读取器同时兼容等价的块式写法。对同一份已规范布局再次执行规范化不会产生任何字节变动。
 
+### 展开形态（`mechcore format --expanded` 与 `convert --to layout --expanded`）
+
+- 与 [`state.md#4-展开态战场技能与-sub_effects-字段`](state.md#4-展开态战场技能与-sub_effects-字段) 一致，展开形态的布局文档仅在 `battle_skills` 对应条目上额外展开只读衍生字段 `sub_effects`（紧凑态严格省略）：
+  - 本回合可展开的 14 类打击/Buff/地形释放条目直接在条目上附带 `sub_effects: [{tick, position: {x, y}, radius}, ...]`（按释放宣言顺序消费 `GrRandom::team_stream(round, team)`）；
+  - 滞留 `sticky_oil_bomb` 在 `standing` 对象内附带 `sub_effects: [{tick: 0, position: {x, y}, radius: 30.0, coverage}, ...]`；
+  - 5 种空投召唤、`mobile_beacon` 与 `shield_airdrop` 禁止携带 `sub_effects`。
+- 读入侧对 `sub_effects` 执行与 `state` 同等严格的定点数重算校验（容差 `1e-3`）后剥离还原为内部紧凑结构；塔强化等级统一保持 `tower_strengthen_levels`，静态实体占位 `footprint` 与塔固定局部坐标由 [`catalog`](../mechcore/rpc.md#catalog请求) 提供。
+
 ---
 
 ## 排除字段

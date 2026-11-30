@@ -527,8 +527,7 @@ pub fn expand_side_releases(
     team: u32,
     skills: &[PanelSkill],
 ) -> Result<Vec<Option<Vec<ExpandedSubEffect>>>, String> {
-    let mut out = vec![None; skills.len()];
-    let mut ordered: Vec<(i32, usize, &PanelSkill, &[Position])> = Vec::new();
+    let mut ordered: Vec<(i32, usize, i32, &[Position])> = Vec::new();
     for (slot_idx, skill) in skills.iter().enumerate() {
         let Some(release) = &skill.release else {
             continue;
@@ -537,9 +536,52 @@ pub fn expand_side_releases(
             continue;
         };
         if let SkillTarget::Area(positions) = &release.target {
-            ordered.push((order, slot_idx, skill, positions.as_slice()));
+            ordered.push((order, slot_idx, skill.id, positions.as_slice()));
         }
     }
+    ordered.sort_by_key(|(order, slot_idx, _, _)| (*order, *slot_idx));
+    let releases: Vec<(usize, i32, &[Position])> = ordered
+        .into_iter()
+        .map(|(_, slot_idx, id, positions)| (slot_idx, id, positions))
+        .collect();
+    expand_ordered_releases(round, team, skills.len(), &releases)
+}
+
+/// Expands all expandable `battle_skills` release entries on one `layout` / `fight` side
+/// into `sub_effects` in owning-side local coordinates, consuming `GrRandom::team_stream(round, team)`
+/// in declaration release order.
+///
+/// Returns a vector parallel to `entries` (`None` for standing entries and non-expandable releases).
+///
+/// # Errors
+///
+/// Returns an error if `round < 1` when combat releases exist, if a battle-skill name is unknown,
+/// if release positions are invalid for the skill, or if native scheduling fails.
+pub fn expand_layout_releases(
+    round: i32,
+    team: u32,
+    entries: &[crate::layout::BattleSkillEntry],
+) -> Result<Vec<Option<Vec<ExpandedSubEffect>>>, String> {
+    let mut releases: Vec<(usize, i32, &[Position])> = Vec::new();
+    for (slot_idx, entry) in entries.iter().enumerate() {
+        let crate::layout::BattleSkillEntry::Release(release) = entry else {
+            continue;
+        };
+        let skill_id = crate::catalog::resolve_battle_skill_type(&release.type_name)
+            .ok_or_else(|| format!("battle skill type {:?} is unknown", release.type_name))?
+            .commander_skill_id;
+        releases.push((slot_idx, skill_id, release.positions.as_slice()));
+    }
+    expand_ordered_releases(round, team, entries.len(), &releases)
+}
+
+fn expand_ordered_releases(
+    round: i32,
+    team: u32,
+    total_len: usize,
+    ordered: &[(usize, i32, &[Position])],
+) -> Result<Vec<Option<Vec<ExpandedSubEffect>>>, String> {
+    let mut out = vec![None; total_len];
     if ordered.is_empty() {
         return Ok(out);
     }
@@ -547,17 +589,15 @@ pub fn expand_side_releases(
         .ok()
         .filter(|&r| r >= 1)
         .ok_or_else(|| format!("expanded battle skill releases require round >= 1, got {round}"))?;
-    ordered.sort_by_key(|(order, slot_idx, _, _)| (*order, *slot_idx));
     let mut team_random = GrRandom::team_stream(round_u32, team);
 
-    for (_, slot_idx, skill, positions) in ordered {
-        let Some(spec) = expandable_skill_spec(skill.id)? else {
+    for &(slot_idx, skill_id, positions) in ordered {
+        let Some(spec) = expandable_skill_spec(skill_id)? else {
             continue;
         };
         if positions.len() != spec.positions {
             return Err(format!(
-                "battle skill {} expects {} release positions, got {}",
-                skill.id,
+                "battle skill {skill_id} expects {} release positions, got {}",
                 spec.positions,
                 positions.len()
             ));

@@ -160,6 +160,69 @@ fn conversion_options_are_refused_before_acquiring_a_game() {
 }
 
 #[test]
+fn convert_expanded_writes_sub_effects_for_layout_fight_and_match_and_refuses_others() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("layout.yaml");
+    fs::write(
+        &input,
+        "kind: layout\nseed: 7\nround: 3\nblue:\n  units:\n  - {name: marksman, index: 0, position: {x: 0, y: -50}}\n  battle_skills:\n  - {name: orbital_bombardment, positions: [{x: 0, y: 120}]}\nred:\n  units:\n  - {name: arclight, index: 0, position: {x: 0, y: -50}}\n",
+    )
+    .unwrap();
+
+    let fight_file = dir.path().join("fight.expanded.yaml");
+    converted(&input, "fight", Some(&fight_file), &["--expanded"]);
+    let exp_fight_text = fs::read_to_string(&fight_file).unwrap();
+    assert!(exp_fight_text.contains("sub_effects:"));
+
+    let mcfr_file = dir.path().join("fight.mcfr");
+    converted(&input, "mcfr", Some(&mcfr_file), &[]);
+    let fight_from_mcfr = run(&mcfr_file, "fight", None, &["--expanded"]);
+    assert!(fight_from_mcfr.status.success());
+    assert_eq!(
+        String::from_utf8(fight_from_mcfr.stdout).unwrap(),
+        exp_fight_text
+    );
+
+    let exp_layout_from_fight = run(&fight_file, "layout", None, &["--expanded"]);
+    assert!(exp_layout_from_fight.status.success());
+    let exp_layout_text = String::from_utf8(exp_layout_from_fight.stdout).unwrap();
+    assert!(exp_layout_text.contains("sub_effects:"));
+    assert_eq!(
+        mechcore_document::parse_yaml(exp_layout_text.as_bytes()).unwrap(),
+        mechcore_document::parse_yaml(&fs::read(&input).unwrap()).unwrap()
+    );
+    let exp_layout_from_mcfr = run(&mcfr_file, "layout", None, &["--expanded"]);
+    assert!(exp_layout_from_mcfr.status.success());
+    assert_eq!(
+        String::from_utf8(exp_layout_from_mcfr.stdout).unwrap(),
+        exp_layout_text
+    );
+
+    let match_path = generate_match(dir.path(), 7, 1001, 1);
+    let grbr = dir.path().join("match.grbr");
+    converted(&match_path, "grbr", Some(&grbr), &[]);
+    let exp_match = dir.path().join("match.expanded.yaml");
+    converted(&grbr, "match", Some(&exp_match), &["--expanded"]);
+    assert!(
+        fs::read_to_string(&exp_match)
+            .unwrap()
+            .contains("tech_loadout:\n")
+    );
+
+    for bad_to in ["mcfr", "grbr", "html"] {
+        let out_path = dir.path().join(format!("bad.{bad_to}"));
+        let refused = run(&input, bad_to, Some(&out_path), &["--expanded"]);
+        assert_eq!(refused.status.code(), Some(2));
+        assert!(
+            String::from_utf8_lossy(&refused.stderr).contains("--expanded"),
+            "{}",
+            String::from_utf8_lossy(&refused.stderr)
+        );
+        assert!(!out_path.exists());
+    }
+}
+
+#[test]
 fn converting_battle_inputs_to_html_writes_offline_player_pages() {
     let dir = tempfile::tempdir().unwrap();
     let input = dir.path().join("input.yaml");

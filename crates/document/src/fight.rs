@@ -397,8 +397,17 @@ pub fn parse_yaml(bytes: &[u8]) -> Result<Fight, String> {
     if let Ok(header) = serde_yaml::from_slice::<Header>(bytes) {
         require_fight_kind(header.kind.as_deref())?;
     }
-    let fight: Fight =
-        serde_yaml::from_slice(bytes).map_err(|error| format!("invalid fight YAML: {error}"))?;
+    let fight: Fight = if bytes
+        .windows(b"sub_effects".len())
+        .any(|w| w == b"sub_effects")
+    {
+        let mut value: serde_yaml::Value = serde_yaml::from_slice(bytes)
+            .map_err(|error| format!("invalid fight YAML: {error}"))?;
+        crate::board::normalize_expanded_layout_doc(&mut value)?;
+        serde_yaml::from_value(value).map_err(|error| format!("invalid fight YAML: {error}"))?
+    } else {
+        serde_yaml::from_slice(bytes).map_err(|error| format!("invalid fight YAML: {error}"))?
+    };
     validate(&fight)?;
     Ok(fight)
 }
@@ -427,9 +436,47 @@ pub fn validate(fight: &Fight) -> Result<(), String> {
 ///
 /// Returns an error when the fight is invalid or cannot be serialized.
 pub fn canonical_yaml(fight: Fight) -> Result<String, String> {
+    canonical_yaml_with(fight, crate::r#match::MatchFormat::Compact)
+}
+
+/// Serializes a fight in canonical compact or expanded YAML.
+///
+/// [`MatchFormat::Expanded`](crate::r#match::MatchFormat::Expanded) expands
+/// deterministic `battle_skills` `sub_effects` onto `blue` and `red` entries
+/// while keeping `outcome` in its current canonical form.
+///
+/// # Errors
+///
+/// Returns an error when the fight is invalid, expansion fails, or the
+/// document cannot be serialized.
+pub fn canonical_yaml_with(
+    fight: Fight,
+    format: crate::r#match::MatchFormat,
+) -> Result<String, String> {
     validate(&fight)?;
-    let value = serde_yaml::to_value(fight.normalized())
+    let fight = fight.normalized();
+    let mut value = serde_yaml::to_value(&fight)
         .map_err(|error| format!("cannot serialize fight YAML: {error}"))?;
+    if format == crate::r#match::MatchFormat::Expanded
+        && let Some(root) = value.as_mapping_mut()
+    {
+        for (team, (side_name, side)) in [("blue", &fight.blue), ("red", &fight.red)]
+            .into_iter()
+            .enumerate()
+        {
+            if let Some(side_map) = root
+                .get_mut(serde_yaml::Value::String(side_name.into()))
+                .and_then(serde_yaml::Value::as_mapping_mut)
+            {
+                crate::board::expand_layout_side_yaml(
+                    side_map,
+                    side,
+                    fight.round,
+                    u32::try_from(team).unwrap_or(0),
+                )?;
+            }
+        }
+    }
     crate::spelling::fight(&value)
 }
 
@@ -932,5 +979,134 @@ outcome:
         assert!(written.contains("- sql: |\n    SELECT tick\n    FROM events\n"));
         assert!(written.contains("  rows:\n  - [63]\n  - [64]\n"));
         assert_eq!(parse_yaml(written.as_bytes()).unwrap(), fight);
+    }
+
+    fn expanded_sub_effects_fixture_yaml() -> &'static str {
+        r"
+kind: fight
+source: simulator
+seed: 4242
+round: 3
+blue:
+  units:
+  - {name: marksman, index: 0, position: {x: 0, y: -50}}
+  battle_skills:
+  - {name: orbital_bombardment, positions: [{x: -10, y: 120}]}
+  - {name: lightning_storm, positions: [{x: 20, y: 140}]}
+  - {name: sticky_oil_bomb, positions: [{x: -30, y: 150}, {x: 60, y: 150}]}
+  - {name: wasp_swarm, positions: [{x: 0, y: 80}]}
+  - {name: mobile_beacon, positions: [{x: 0, y: -50}, {x: 0, y: 0}, {x: 0, y: 50}]}
+red:
+  units:
+  - {name: arclight, index: 0, position: {x: 0, y: -100}}
+  battle_skills:
+  - {name: shield_airdrop, standing: {position: {x: -150, y: -150}}}
+  - name: sticky_oil_bomb
+    standing:
+      control_points: [{x: -24, y: 11}, {x: 80, y: 1}]
+      grid_rows:
+        0: []
+        2: [240, 1020, 2046, 2046, 4095, 4095, 1023, 511, 254, 126, 60, 48]
+outcome:
+  blue:
+    core_damage: 0
+  red:
+    core_damage: 0
+"
+    }
+
+    #[test]
+    fn expanded_layout_and_fight_round_trip_sub_effects() {
+        let fight = parse_yaml(expanded_sub_effects_fixture_yaml().as_bytes()).unwrap();
+        let expanded_fight =
+            canonical_yaml_with(fight.clone(), crate::r#match::MatchFormat::Expanded).unwrap();
+        assert_eq!(expanded_fight.matches("sub_effects:").count(), 4);
+        assert_eq!(
+            parse_yaml(expanded_fight.as_bytes()).unwrap(),
+            fight.clone().normalized()
+        );
+
+        let layout = project(&fight);
+        let expanded_layout = crate::layout::canonical_yaml_with(
+            layout.clone(),
+            crate::r#match::MatchFormat::Expanded,
+        )
+        .unwrap();
+        assert_eq!(expanded_layout.matches("sub_effects:").count(), 4);
+        assert_eq!(
+            crate::parse_yaml(expanded_layout.as_bytes()).unwrap(),
+            layout.normalized()
+        );
+        let parsed_val: serde_yaml::Value = serde_yaml::from_str(&expanded_layout).unwrap();
+        assert_eq!(
+            parsed_val["blue"]["battle_skills"][0]["sub_effects"]
+                .as_sequence()
+                .unwrap()
+                .len(),
+            15
+        );
+        assert_eq!(
+            parsed_val["blue"]["battle_skills"][1]["sub_effects"]
+                .as_sequence()
+                .unwrap()
+                .len(),
+            30
+        );
+        assert_eq!(
+            parsed_val["blue"]["battle_skills"][2]["sub_effects"]
+                .as_sequence()
+                .unwrap()
+                .len(),
+            7
+        );
+        let oil_subs = parsed_val["red"]["battle_skills"][1]["standing"]["sub_effects"]
+            .as_sequence()
+            .unwrap();
+        assert_eq!(oil_subs.len(), 2);
+        assert_eq!(oil_subs[0]["tick"], 0);
+        assert!(oil_subs[0]["coverage"].as_f64().is_some());
+    }
+
+    #[test]
+    fn expanded_layout_and_fight_reject_invalid_sub_effects() {
+        let fight = parse_yaml(expanded_sub_effects_fixture_yaml().as_bytes()).unwrap();
+        let expanded_fight =
+            canonical_yaml_with(fight.clone(), crate::r#match::MatchFormat::Expanded).unwrap();
+        let expanded_layout = crate::layout::canonical_yaml_with(
+            project(&fight),
+            crate::r#match::MatchFormat::Expanded,
+        )
+        .unwrap();
+
+        let tampered_tick = expanded_fight.replacen("tick: ", "tick: 999", 1);
+        assert!(parse_yaml(tampered_tick.as_bytes()).is_err());
+        assert!(
+            crate::parse_yaml(
+                expanded_layout
+                    .replacen("tick: ", "tick: 999", 1)
+                    .as_bytes()
+            )
+            .is_err()
+        );
+
+        for non_expandable in [
+            expanded_layout.replace(
+                "{name: wasp_swarm, positions: [{x: 0, y: 80}]}",
+                "{name: wasp_swarm, positions: [{x: 0, y: 80}], sub_effects: []}",
+            ),
+            expanded_layout.replace(
+                "shield_airdrop, standing: {position: {x: -150, y: -150}}",
+                "shield_airdrop, standing: {position: {x: -150, y: -150}, sub_effects: []}",
+            ),
+            expanded_layout.replace(
+                "{name: mobile_beacon, positions: [{x: 0, y: -50}, {x: 0, y: 0}, {x: 0, y: 50}]}",
+                "{name: mobile_beacon, positions: [{x: 0, y: -50}, {x: 0, y: 0}, {x: 0, y: 50}], sub_effects: []}",
+            ),
+        ] {
+            assert!(
+                crate::parse_yaml(non_expandable.as_bytes()).is_err(),
+                "{non_expandable}"
+            );
+        }
     }
 }

@@ -261,3 +261,163 @@ fn strip_battle_skill_sub_effects(
     }
     Ok(())
 }
+
+/// Attaches expanded `battle_skills` `sub_effects` onto a serialized `layout::Side` mapping.
+pub(crate) fn expand_layout_side_yaml(
+    side_map: &mut YamlMap,
+    side: &crate::layout::Side,
+    round: i32,
+    team: u32,
+) -> Result<(), String> {
+    let Some(seq) = side_map
+        .get_mut(YamlValue::String("battle_skills".into()))
+        .and_then(YamlValue::as_sequence_mut)
+    else {
+        return Ok(());
+    };
+    let expanded_releases =
+        crate::skill_effects::expand_layout_releases(round, team, &side.battle_skills)?;
+    let key_standing = YamlValue::String("standing".into());
+    let key_sub = YamlValue::String("sub_effects".into());
+    for (idx, (item, entry)) in seq.iter_mut().zip(&side.battle_skills).enumerate() {
+        let Some(map) = item.as_mapping_mut() else {
+            continue;
+        };
+        if let Some(Some(sub_effects)) = expanded_releases.get(idx) {
+            map.insert(
+                key_sub.clone(),
+                serde_yaml::to_value(sub_effects).map_err(|e| e.to_string())?,
+            );
+        }
+        if let crate::layout::BattleSkillEntry::Standing(crate::layout::Standing::Oil(oil)) = entry
+            && let Some(s_map) = map
+                .get_mut(&key_standing)
+                .and_then(YamlValue::as_mapping_mut)
+        {
+            let sub_effects = crate::skill_effects::expand_standing_oil(team, oil)?;
+            s_map.insert(
+                key_sub.clone(),
+                serde_yaml::to_value(&sub_effects).map_err(|e| e.to_string())?,
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Validates and strips expanded `battle_skills` `sub_effects` fields from `blue`/`red`
+/// in a `layout` or `fight` root YAML value before deserialization.
+pub(crate) fn normalize_expanded_layout_doc(root: &mut YamlValue) -> Result<(), String> {
+    let Some(fields) = root.as_mapping_mut() else {
+        return Ok(());
+    };
+    let round = fields
+        .get(YamlValue::String("round".into()))
+        .and_then(YamlValue::as_i64)
+        .and_then(|n| i32::try_from(n).ok())
+        .unwrap_or(0);
+    for (team, side_name) in ["blue", "red"].into_iter().enumerate() {
+        if let Some(side_map) = fields
+            .get_mut(YamlValue::String(side_name.into()))
+            .and_then(YamlValue::as_mapping_mut)
+        {
+            strip_layout_battle_skill_sub_effects(
+                side_map,
+                side_name,
+                round,
+                u32::try_from(team).unwrap_or(0),
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn strip_layout_battle_skill_sub_effects(
+    side_map: &mut YamlMap,
+    side_name: &str,
+    round: i32,
+    team: u32,
+) -> Result<(), String> {
+    let Some(skills_val) = side_map.get_mut(YamlValue::String("battle_skills".into())) else {
+        return Ok(());
+    };
+    let Some(seq) = skills_val.as_sequence_mut() else {
+        return Ok(());
+    };
+    let key_standing = YamlValue::String("standing".into());
+    let key_sub = YamlValue::String("sub_effects".into());
+
+    let mut any_sub_effects = false;
+    let mut item_subs: Vec<Option<YamlValue>> = Vec::with_capacity(seq.len());
+    let mut stand_subs: Vec<Option<YamlValue>> = Vec::with_capacity(seq.len());
+    for item in seq.iter_mut() {
+        let mut top_sub = None;
+        let mut s_sub = None;
+        if let Some(map) = item.as_mapping_mut() {
+            top_sub = map.remove(&key_sub);
+            if top_sub.is_some() {
+                any_sub_effects = true;
+            }
+            if let Some(s_map) = map
+                .get_mut(&key_standing)
+                .and_then(YamlValue::as_mapping_mut)
+            {
+                s_sub = s_map.remove(&key_sub);
+                if s_sub.is_some() {
+                    any_sub_effects = true;
+                }
+            }
+        }
+        item_subs.push(top_sub);
+        stand_subs.push(s_sub);
+    }
+
+    if !any_sub_effects {
+        return Ok(());
+    }
+
+    let entries: Vec<crate::layout::BattleSkillEntry> = serde_yaml::from_value(skills_val.clone())
+        .map_err(|e| format!("{side_name} battle_skills: {e}"))?;
+    let expected_releases = crate::skill_effects::expand_layout_releases(round, team, &entries)?;
+
+    for (idx, (entry, (top_sub, s_sub))) in entries
+        .iter()
+        .zip(item_subs.into_iter().zip(stand_subs))
+        .enumerate()
+    {
+        if let Some(raw_rel) = top_sub {
+            let Some(expected) = expected_releases.get(idx).and_then(Option::as_ref) else {
+                return Err(format!(
+                    "{side_name} battle_skills[{idx}] must not carry sub_effects"
+                ));
+            };
+            let actual: Vec<crate::skill_effects::ExpandedSubEffect> =
+                serde_yaml::from_value(raw_rel)
+                    .map_err(|e| format!("{side_name} battle_skills[{idx}].sub_effects: {e}"))?;
+            crate::skill_effects::validate_sub_effects(
+                expected,
+                &actual,
+                &format!("{side_name} battle_skills[{idx}]"),
+            )?;
+        }
+        if let Some(raw_stand) = s_sub {
+            let crate::layout::BattleSkillEntry::Standing(crate::layout::Standing::Oil(oil)) =
+                entry
+            else {
+                return Err(format!(
+                    "{side_name} battle_skills[{idx}].standing must not carry sub_effects"
+                ));
+            };
+            let expected = crate::skill_effects::expand_standing_oil(team, oil)?;
+            let actual: Vec<crate::skill_effects::ExpandedSubEffect> =
+                serde_yaml::from_value(raw_stand).map_err(|e| {
+                    format!("{side_name} battle_skills[{idx}].standing.sub_effects: {e}")
+                })?;
+            crate::skill_effects::validate_sub_effects(
+                &expected,
+                &actual,
+                &format!("{side_name} battle_skills[{idx}].standing"),
+            )?;
+        }
+    }
+    Ok(())
+}

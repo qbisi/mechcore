@@ -814,8 +814,17 @@ pub fn parse_embedded_yaml(bytes: &[u8]) -> Result<Layout, String> {
     if let Ok(header) = serde_yaml::from_slice::<DocumentHeader>(bytes) {
         require_layout_kind(header.kind.as_deref())?;
     }
-    let layout: Layout =
-        serde_yaml::from_slice(bytes).map_err(|error| format!("invalid layout YAML: {error}"))?;
+    let layout: Layout = if bytes
+        .windows(b"sub_effects".len())
+        .any(|w| w == b"sub_effects")
+    {
+        let mut value: serde_yaml::Value = serde_yaml::from_slice(bytes)
+            .map_err(|error| format!("invalid layout YAML: {error}"))?;
+        crate::board::normalize_expanded_layout_doc(&mut value)?;
+        serde_yaml::from_value(value).map_err(|error| format!("invalid layout YAML: {error}"))?
+    } else {
+        serde_yaml::from_slice(bytes).map_err(|error| format!("invalid layout YAML: {error}"))?
+    };
     crate::economy::require_this_build(&layout.game_build)?;
     validate_embedded_categories(&layout)?;
     Ok(layout)
@@ -902,8 +911,50 @@ fn validate_embedded_categories(layout: &Layout) -> Result<(), String> {
 ///
 /// Returns an error when the layout is invalid or cannot be serialized.
 pub fn canonical_yaml(layout: Layout) -> Result<String, String> {
+    canonical_yaml_with(layout, crate::r#match::MatchFormat::Compact)
+}
+
+/// Serializes a validated layout into canonical compact or expanded YAML.
+///
+/// [`MatchFormat::Expanded`](crate::r#match::MatchFormat::Expanded) additionally
+/// expands deterministic `battle_skills` `sub_effects` onto expandable release
+/// entries and standing `sticky_oil_bomb` entries.
+///
+/// # Errors
+///
+/// Returns an error when the layout is invalid, expansion fails, or the
+/// document cannot be serialized.
+pub fn canonical_yaml_with(
+    layout: Layout,
+    format: crate::r#match::MatchFormat,
+) -> Result<String, String> {
     compile_layout(layout.clone())?;
-    canonical_embedded_yaml(layout)
+    if format == crate::r#match::MatchFormat::Compact {
+        return canonical_embedded_yaml(layout);
+    }
+    validate_embedded_categories(&layout)?;
+    let layout = layout.normalized();
+    let mut value = serde_yaml::to_value(&layout)
+        .map_err(|error| format!("cannot serialize layout YAML: {error}"))?;
+    if let Some(root) = value.as_mapping_mut() {
+        for (team, (side_name, side)) in [("blue", &layout.blue), ("red", &layout.red)]
+            .into_iter()
+            .enumerate()
+        {
+            if let Some(side_map) = root
+                .get_mut(serde_yaml::Value::String(side_name.into()))
+                .and_then(serde_yaml::Value::as_mapping_mut)
+            {
+                crate::board::expand_layout_side_yaml(
+                    side_map,
+                    side,
+                    layout.round,
+                    u32::try_from(team).unwrap_or(0),
+                )?;
+            }
+        }
+    }
+    crate::spelling::document(&value)
 }
 
 /// Serializes an embedded MCFR layout while preserving optional-field gaps.

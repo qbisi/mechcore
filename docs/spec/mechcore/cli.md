@@ -253,7 +253,10 @@ updates a file: a pinned result comes from the game.
 ## `convert`
 
 `convert <in> --to <kind> [<out>]` derives a file of another kind, with
-`--force` to replace an existing `<out>`. Without `--force` an existing
+`--force` to replace an existing `<out>` and `--expanded` to write expanded
+YAML documents when converting to `match`, `layout`, or `fight`. Passing
+`--expanded` to `mcfr`, `grbr`, or `html` conversions is a `usage` failure.
+Without `--force` an existing
 destination is refused, because a conversion that silently replaced a file
 would make a document's provenance unrecoverable; the input is read, never
 written. A pair [the table](#kinds-and-verbs) does not name is refused, naming
@@ -673,8 +676,11 @@ expanded unit-to-technology mapping (instead of `"full"` or the compact
 Base64url bitset), each round's `reinforce_pool` (including round 0, when
 reinforcements are enabled) as the full active ordinary reinforcement pool card
 list (instead of the `{removed, added}` delta), and expanded `sub_effects`
-(with `coverage`) on standing `sticky_oil_bomb` entries; passing `--expanded` to a
-non-match document is refused.
+(with `coverage`) on expandable battle skill releases and standing
+`sticky_oil_bomb` entries; for a layout or fight document, `--expanded` expands
+deterministic `battle_skills` `sub_effects` (with `coverage` on standing
+`sticky_oil_bomb` entries) on `blue` and `red`. Without `--expanded`, expanded
+inputs are validated and normalized back to compact canonical form.
 
 Fight assertion SQL is formatted with `syntaqlite`'s built-in SQLite dialect
 and default style: 80-column lines, two-space indentation, uppercase keywords
