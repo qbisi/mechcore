@@ -29,6 +29,8 @@ pub(crate) struct Request {
     pub(crate) round: Option<i32>,
     /// Whether an existing output is replaced rather than refused.
     pub(crate) force: bool,
+    /// Whether to write output documents (`match`, `layout`, `fight`) in expanded form.
+    pub(crate) expanded: bool,
     /// Who fights a computation into a recording.
     pub(crate) backend: Option<Backend>,
     /// The instrument channels the game records into it.
@@ -79,6 +81,7 @@ pub(crate) enum Answer {
 pub(crate) fn run(mut arguments: Args) -> Outcome {
     let format = arguments.format()?;
     let force = arguments.flag("--force")?;
+    let expanded = arguments.flag("--expanded")?;
     let seed = arguments.parsed::<i32>("--seed", "a signed 32-bit integer")?;
     let round = arguments.parsed::<i32>("--round", "a round number")?;
     let backend = arguments
@@ -106,6 +109,7 @@ pub(crate) fn run(mut arguments: Args) -> Outcome {
         seed,
         round,
         force,
+        expanded,
         backend,
         instrument,
     };
@@ -173,6 +177,11 @@ fn validate(request: &Request, from: Kind) -> Result<(), Failure> {
             )
         })
     })?;
+    if request.expanded && !matches!(request.to, Kind::Match | Kind::Layout | Kind::Fight) {
+        return Err(Failure::usage(
+            "--expanded only applies when converting to match, layout or fight",
+        ));
+    }
     if request.backend.is_some() && request.to == Kind::Html {
         return Err(Failure::usage(
             "--to html runs locally; --backend does not apply to it",
@@ -242,15 +251,23 @@ fn validate(request: &Request, from: Kind) -> Result<(), Failure> {
 fn convert(request: &Request, from: Kind, bytes: &[u8]) -> Result<Answer, Failure> {
     let output = request.output.as_deref();
     match (from, request.to) {
-        (Kind::Grbr, Kind::Match) => replay_to_match(bytes, output.unwrap_or(Path::new(""))),
+        (Kind::Grbr, Kind::Match) => {
+            replay_to_match(bytes, output.unwrap_or(Path::new("")), request.expanded)
+        }
         (Kind::Match, Kind::Grbr) => match_to_replay(bytes, output.unwrap_or(Path::new(""))),
         (_, Kind::Grbr) => {
             let layout = projected(request, from, bytes)?;
             layout_to_replay(layout, request.seed, output.unwrap_or(Path::new("")))
         }
         (_, Kind::Html) => crate::play::convert_html(request, from, bytes),
-        (_, Kind::Layout) => written_layout(projected(request, from, bytes)?, output),
-        (Kind::Mcfr, Kind::Fight) => written(crate::outcome::fight(&request.input)?, output),
+        (_, Kind::Layout) => {
+            written_layout(projected(request, from, bytes)?, output, request.expanded)
+        }
+        (Kind::Mcfr, Kind::Fight) => written(
+            crate::outcome::fight(&request.input)?,
+            output,
+            request.expanded,
+        ),
         (_, Kind::Mcfr | Kind::Fight) => {
             // Keep a layout's original bytes for the existing recording path.
             let staged = if from == Kind::Layout {
@@ -264,7 +281,7 @@ fn convert(request: &Request, from: Kind, bytes: &[u8]) -> Result<Answer, Failur
             if request.to == Kind::Mcfr {
                 simulate(input, request.seed, output)
             } else {
-                fight(input, request.seed, output)
+                fight(input, request.seed, output, request.expanded)
             }
         }
         _ => unreachable!("every pair the kind table names is converted here"),
@@ -335,7 +352,7 @@ struct MatchReport {
 }
 
 /// Reads a native replay and writes the match document it records.
-fn replay_to_match(grbr: &[u8], destination: &Path) -> Result<Answer, Failure> {
+fn replay_to_match(grbr: &[u8], destination: &Path, expanded: bool) -> Result<Answer, Failure> {
     let economy = mechcore_document::economy::Economy::embedded().map_err(Failure::failed)?;
     // The document is measured as it was written, the way `verify` reads it.
     let mechcore_document::convert::Converted {
@@ -350,7 +367,16 @@ fn replay_to_match(grbr: &[u8], destination: &Path) -> Result<Answer, Failure> {
         &stated,
         deal.as_ref().map_err(String::as_str),
     );
-    write(destination, &yaml)?;
+    let written_yaml = if expanded {
+        mechcore_document::normalize::match_yaml_with(
+            yaml.as_bytes(),
+            mechcore_document::r#match::MatchFormat::Expanded,
+        )
+        .map_err(Failure::failed)?
+    } else {
+        yaml
+    };
+    write(destination, &written_yaml)?;
 
     let converted = MatchReport {
         schema: "mechcore.replay-convert-result",
@@ -559,9 +585,16 @@ pub(crate) fn project_match(
 fn written_layout(
     layout: mechcore_document::Layout,
     output: Option<&Path>,
+    expanded: bool,
 ) -> Result<Answer, Failure> {
     let round = layout.round;
-    let yaml = mechcore_document::canonical_yaml(layout).map_err(Failure::refused)?;
+    let format = if expanded {
+        mechcore_document::r#match::MatchFormat::Expanded
+    } else {
+        mechcore_document::r#match::MatchFormat::Compact
+    };
+    let yaml =
+        mechcore_document::layout::canonical_yaml_with(layout, format).map_err(Failure::refused)?;
     match output {
         Some(output) => {
             write(output, &yaml)?;
@@ -613,10 +646,16 @@ fn simulate(layout: &Path, seed: Option<i32>, output: Option<&Path>) -> Result<A
 /// Fights a layout in the simulator and reads the recording it makes, which
 /// is `convert --to mcfr` followed by `convert --to fight`: the document's
 /// `source` is the simulator, because the simulator made the recording.
-fn fight(layout: &Path, seed: Option<i32>, output: Option<&Path>) -> Result<Answer, Failure> {
+fn fight(
+    layout: &Path,
+    seed: Option<i32>,
+    output: Option<&Path>,
+    expanded: bool,
+) -> Result<Answer, Failure> {
     written(
         fought(|record| mechcore_simulation::simulate_layout(layout, record, seed))?,
         output,
+        expanded,
     )
 }
 
@@ -680,7 +719,11 @@ fn in_game(request: &Request, from: Kind, bytes: &[u8], level: u8, format: Forma
     let staged = directory.path().join("recording.mcfr");
     let record = recorded(request, from, bytes, staged.clone())?;
     crate::game::with_game(level, async |session| record.run(session, true).await)??;
-    match written(crate::outcome::fight(&staged)?, Some(output))? {
+    match written(
+        crate::outcome::fight(&staged)?,
+        Some(output),
+        request.expanded,
+    )? {
         Answer::Report {
             text: Some(text), ..
         } if format == Format::Text => {
@@ -717,10 +760,20 @@ pub(crate) fn fought(
 }
 
 /// A fight document on standard output, or written to `output` and reported.
-fn written(fight: mechcore_document::Fight, output: Option<&Path>) -> Result<Answer, Failure> {
+fn written(
+    fight: mechcore_document::Fight,
+    output: Option<&Path>,
+    expanded: bool,
+) -> Result<Answer, Failure> {
     let source = fight.source.as_str();
     let round = fight.round;
-    let yaml = mechcore_document::fight::canonical_yaml(fight).map_err(Failure::failed)?;
+    let format = if expanded {
+        mechcore_document::r#match::MatchFormat::Expanded
+    } else {
+        mechcore_document::r#match::MatchFormat::Compact
+    };
+    let yaml =
+        mechcore_document::fight::canonical_yaml_with(fight, format).map_err(Failure::failed)?;
     let Some(output) = output else {
         return Ok(Answer::Document(yaml));
     };
@@ -770,6 +823,7 @@ mod tests {
             seed: None,
             round: None,
             force: false,
+            expanded: false,
             backend: Some(Backend::Game),
             instrument: Vec::new(),
         };

@@ -19,20 +19,13 @@ pub(crate) fn run(mut arguments: Args) -> Outcome {
     arguments.finish()?;
     let (kind, bytes) = Kind::read(&path)?;
     kind.require("format")?;
-    if expanded && kind != Kind::Match {
-        return Err(Failure::refused(
-            "--expanded is only valid for match documents",
-        ));
-    }
+    let doc_format = if expanded {
+        mechcore_document::r#match::MatchFormat::Expanded
+    } else {
+        mechcore_document::r#match::MatchFormat::Compact
+    };
     let mut canonical = match kind {
-        Kind::Match => mechcore_document::normalize::match_yaml_with(
-            &bytes,
-            if expanded {
-                mechcore_document::r#match::MatchFormat::Expanded
-            } else {
-                mechcore_document::r#match::MatchFormat::Compact
-            },
-        ),
+        Kind::Match => mechcore_document::normalize::match_yaml_with(&bytes, doc_format),
         Kind::Fight => mechcore_document::fight::parse_yaml(&bytes).and_then(|mut fight| {
             let mut formatter = syntaqlite::Formatter::new();
             for (index, assertion) in fight.asserts.iter_mut().enumerate() {
@@ -40,9 +33,10 @@ pub(crate) fn run(mut arguments: Args) -> Outcome {
                     format!("asserts[{index}].sql is not readable SQLite SQL: {error}")
                 })?;
             }
-            mechcore_document::fight::canonical_yaml(fight)
+            mechcore_document::fight::canonical_yaml_with(fight, doc_format)
         }),
-        _ => mechcore_document::parse_yaml(&bytes).and_then(mechcore_document::canonical_yaml),
+        _ => mechcore_document::parse_yaml(&bytes)
+            .and_then(|layout| mechcore_document::layout::canonical_yaml_with(layout, doc_format)),
     }
     .map_err(Failure::refused)?;
     let header = std::str::from_utf8(comment_header(&bytes))

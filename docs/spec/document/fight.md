@@ -58,6 +58,7 @@ layout = project(fight)
 ```
 
 - **投影规则**：剥离根级 `source`、`outcome`、`asserts`、`ticks`、`hash`；其余字段（`game_build`、`map_id`、`seed`、`round`、`blue`、`red`）原样保留即得对应的布局文档。规范形式下战斗文档的投影结果仍是规范形式的布局文档。
+- **输入侧展开形态**：`blue` / `red` 同样支持 [`layout.md#展开形态mechcore-format---expanded-与-convert---to-layout---expanded`](layout.md#展开形态mechcore-format---expanded-与-convert---to-layout---expanded) 所定义的 `battle_skills` `sub_effects` 展开读写与回读校验（通过 `mechcore format --expanded` 或 `mechcore convert --to fight --expanded` 导出，紧凑读取/格式化自动校验后剥离）；当前仅展开输入侧布局，`outcome` 仍为紧凑结局段。
 - **双向严格校验**：若 `project(fight)` 无法通过布局合法性校验，则整份战斗文档无论 `outcome` 为何一律拒绝；反过来，`kind: layout` 文档若夹带 `outcome` 或任何战斗结果字段，直接按布局未知字段拒绝（仅凭顶层 `kind` 即可在解析前区隔两类文档）。
 - **`seed` 必填语义**：在 `layout` 中 `seed` 为可选默认参数，但在 `fight` 中 **`seed` 必填**——因为每一份战斗结局都是特定种子下的结果。
 - **场内新生对象不入紧凑结算**：战斗过程中由技能或机制临时生成的单位、护盾或地形区域在初始布局中不存在条目，因此在当前紧凑结算形态下不对其记录独立条目（其行为已纳入 `hash` 覆盖）。

@@ -687,21 +687,39 @@ fn format_expanded_writes_mapping_loadout_and_round_trips_compact() {
     assert_expanded_round_trip(&full_path, &full_text, true);
 
     let layout = directory.path().join("layout.yaml");
-    fs::write(
-        &layout,
-        "kind: layout\nround: 1\nblue:\n  units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]\nred:\n  units: [{name: arclight, index: 0, position: {x: 0, y: -50}}]\n",
-    )
-    .unwrap();
-    let refused = Command::new(env!("CARGO_BIN_EXE_mechcore"))
-        .args(["format", "--expanded", layout.to_str().unwrap()])
+    let compact_layout = "kind: layout\nround: 3\nblue:\n  units:\n  - {name: marksman, index: 0, position: {x: 0, y: -50}}\n  battle_skills:\n  - {name: orbital_bombardment, positions: [{x: 0, y: 120}]}\n  - {name: lightning_storm, positions: [{x: 30, y: 140}]}\nred:\n  units:\n  - {name: arclight, index: 0, position: {x: 0, y: -50}}\n";
+    fs::write(&layout, compact_layout).unwrap();
+    let expanded_layout = run_ok(&["format", "--expanded", layout.to_str().unwrap()]);
+    assert_eq!(expanded_layout.matches("sub_effects:").count(), 2);
+    let expanded_layout_path = directory.path().join("layout.expanded.yaml");
+    fs::write(&expanded_layout_path, &expanded_layout).unwrap();
+    assert_eq!(
+        run_ok(&["format", expanded_layout_path.to_str().unwrap()]),
+        compact_layout
+    );
+
+    let fight_yaml = run_ok(&["convert", layout.to_str().unwrap(), "--to", "fight"]);
+    let fight_path = directory.path().join("fight.yaml");
+    fs::write(&fight_path, &fight_yaml).unwrap();
+    let expanded_fight = run_ok(&["format", "--expanded", fight_path.to_str().unwrap()]);
+    assert_eq!(expanded_fight.matches("sub_effects:").count(), 2);
+    let expanded_fight_path = directory.path().join("fight.expanded.yaml");
+    fs::write(&expanded_fight_path, &expanded_fight).unwrap();
+    assert_eq!(
+        run_ok(&["format", expanded_fight_path.to_str().unwrap()]),
+        fight_yaml
+    );
+    let verified = Command::new(env!("CARGO_BIN_EXE_mechcore"))
+        .args(["verify", expanded_fight_path.to_str().unwrap()])
         .output()
         .unwrap();
-    assert!(!refused.status.success());
     assert!(
-        String::from_utf8_lossy(&refused.stderr).contains("--expanded"),
+        verified.status.success(),
         "{}",
-        String::from_utf8_lossy(&refused.stderr)
+        String::from_utf8_lossy(&verified.stderr)
     );
+    let report: serde_json::Value = serde_json::from_slice(&verified.stdout).unwrap();
+    assert_eq!(report["valid"], true);
 }
 
 #[test]
