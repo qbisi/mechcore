@@ -54,6 +54,19 @@ fn table() -> &'static Table {
     })
 }
 
+/// The Lv1..Lv9 per-member reactor damage scores for a unit type ID.
+#[must_use]
+pub fn scores(unit_id: u32) -> Option<&'static [i32]> {
+    table().scores.get(&unit_id).map(Vec::as_slice)
+}
+
+/// The raw Q32.32 reactor damage multipliers for `(support, rebirth, team_changed)` units.
+#[must_use]
+pub fn score_rates() -> (i64, i64, i64) {
+    let t = table();
+    (t.support, t.rebirth, t.team_changed)
+}
+
 /// One unit alive at a fight's end, as far as its score depends on it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Survivor {

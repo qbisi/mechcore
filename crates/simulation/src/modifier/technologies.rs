@@ -313,127 +313,127 @@ fn first<T: Clone>(slot: &mut Option<T>, offered: Option<&T>) {
 }
 
 /// What a technology writes at one level.
-type Written = Vec<(Channel, Index, Correction)>;
+pub(crate) type Written = Vec<(Channel, Index, Correction)>;
 
 #[derive(Debug, Clone)]
 #[allow(
     clippy::struct_excessive_bools,
     reason = "each flag is a separate interface the technology's class answers"
 )]
-struct Technology {
+pub(crate) struct Technology {
     /// The unit type whose numbers it corrects.
-    unit: String,
+    pub(crate) unit: String,
     /// What it writes at each entry of its lists, the first level's first,
     /// or why this build will not apply it.
-    effect: std::result::Result<Vec<Written>, String>,
+    pub(crate) effect: std::result::Result<Vec<Written>, String>,
     /// Its `expChangeRate`, one entry per level.
-    exp_rate: Vec<i64>,
+    pub(crate) exp_rate: Vec<i64>,
     /// What it answers `ILifeSteal` with, if its class is one.
-    lifesteal: Option<LifeSteal>,
+    pub(crate) lifesteal: Option<LifeSteal>,
     /// What it answers `IAutoRecovery` with, if its class is one.
-    auto_recovery: Option<AutoRecovery>,
+    pub(crate) auto_recovery: Option<AutoRecovery>,
     /// What it answers `IEnergyShieldSource` with, if its class is one.
-    energy_shield: Option<EnergyShield>,
+    pub(crate) energy_shield: Option<EnergyShield>,
     /// What it answers `IStealthTechDataSource` with, if its class is one.
-    stealth: Option<Stealth>,
+    pub(crate) stealth: Option<Stealth>,
     /// What it answers `IDeadLineDataSource` with, if its class is one: the
     /// life by its unit's level, and whether a shield keeps it off.
-    dead_line: Option<(Vec<i64>, bool)>,
+    pub(crate) dead_line: Option<(Vec<i64>, bool)>,
     /// What it answers `IMechGroupSource` with, if its class is one: the
     /// share distance, `FPoint` metres by its unit's level, and the rest.
-    mech_group: Option<(Vec<i64>, MechGroup)>,
+    pub(crate) mech_group: Option<(Vec<i64>, MechGroup)>,
     /// What it answers `IAdvancedEnergyShieldSource` with, if its class is
     /// one: the energy and the whole metres of radius by its unit's level.
-    carried_shield: Option<(Vec<i64>, Vec<i64>)>,
+    pub(crate) carried_shield: Option<(Vec<i64>, Vec<i64>)>,
     /// What it answers `IReactiveArmorTechDataSource` with, if its class is
     /// one.
-    reactive_armor: Option<ReactiveArmor>,
+    pub(crate) reactive_armor: Option<ReactiveArmor>,
     /// What it answers `IFireIntensify` with, if its class is one: its
     /// fire's `FPoint` metres and seconds by its unit's level.
-    fire_intensify: Option<(Vec<i64>, Vec<i64>)>,
+    pub(crate) fire_intensify: Option<(Vec<i64>, Vec<i64>)>,
     /// What it answers `ISiegeModeEffectDataSource` with, if its class is
     /// one.
-    siege_mode: Option<SiegeMode>,
+    pub(crate) siege_mode: Option<SiegeMode>,
     /// What it answers `IWreckageRecovery` with, if its class is one.
-    wreckage: Option<WreckageRecovery>,
+    pub(crate) wreckage: Option<WreckageRecovery>,
     /// What it answers `IRebirthData` with, if its class is one.
-    rebirth: Option<Rebirth>,
+    pub(crate) rebirth: Option<Rebirth>,
     /// What it answers `IRVORadiusChangeSource` with, if its class is one.
-    rvo_radius_change: Option<RvoRadiusChange>,
+    pub(crate) rvo_radius_change: Option<RvoRadiusChange>,
     /// What it answers `IClearRangeItem` with, if its class is one.
-    clear_range_item: Option<ClearRangeItem>,
+    pub(crate) clear_range_item: Option<ClearRangeItem>,
     /// What it answers `IRecoveryTechEffectDataSource` with, if its class
     /// is one.
-    repair: Option<Repair>,
+    pub(crate) repair: Option<Repair>,
     /// What it answers `IKillExplosionDataSource` with, if its class is one.
-    kill_explosion: Option<KillExplosion>,
+    pub(crate) kill_explosion: Option<KillExplosion>,
     /// What it answers `IFlyTechDataSource` with, if its class is one.
-    fly: Option<FlyTech>,
+    pub(crate) fly: Option<FlyTech>,
     /// Whether it makes its unit ignore buffs' speed rates, as an
     /// `IIgnoreBuffDataSouce` whose `IsIgnoreBuffEffect` holds.
-    ignores_speed_rate: bool,
+    pub(crate) ignores_speed_rate: bool,
     /// Whether it turns its unit's main skill's search to
     /// `CurrentLifeHighestFirst`: an `ISkillSearchTargetProviderDataSource`.
-    life_priority: bool,
+    pub(crate) life_priority: bool,
     /// What it answers `IDeadExplosive` with, if its class is one.
-    dead_explosion: Option<DeadExplosion>,
+    pub(crate) dead_explosion: Option<DeadExplosion>,
     /// What it answers `IAdditionalDamage` with, if its class is one.
-    additional_damage: Option<AdditionalDamage>,
+    pub(crate) additional_damage: Option<AdditionalDamage>,
     /// What it answers `IIterationHit` with, if its class is one.
-    chain: Option<Chain>,
+    pub(crate) chain: Option<Chain>,
     /// What it answers `IMoveAbilityDynamicSource` with, if its class is one.
-    cloak: Option<CloakSource>,
+    pub(crate) cloak: Option<CloakSource>,
     /// What it answers `ISpawnAdvancedShieldDataSource` with, if its class
     /// is one.
-    spawn_shield: Option<SpawnShield>,
+    pub(crate) spawn_shield: Option<SpawnShield>,
     /// What it answers `IMeleeModeEffectDataSource` with, if its class is one.
-    melee: Option<MeleeMode>,
+    pub(crate) melee: Option<MeleeMode>,
     /// What it writes as `CBLifeRecoveryRate`, if its class is a
     /// `ControllBeamLifeRecoveryTech`.
-    control_recovery: Option<ControlRecovery>,
+    pub(crate) control_recovery: Option<ControlRecovery>,
     /// What it answers `IBurrow` with, if its class is one.
-    burrow: Option<Burrow>,
+    pub(crate) burrow: Option<Burrow>,
     /// The acid it leaves where its unit dies, if its class is an
     /// `IDeadAcidRangeItem`, or why it is refused.
-    dead_acid: Option<std::result::Result<TerrainSpec, String>>,
+    pub(crate) dead_acid: Option<std::result::Result<TerrainSpec, String>>,
     /// What it answers `IMoveAbilityAttackIntensify` with, if its class is
     /// one.
-    move_ability_attack: Option<MoveAbilityAttack>,
+    pub(crate) move_ability_attack: Option<MoveAbilityAttack>,
     /// What it answers `IMoveAbilityRangeItem` with, if its class is one.
-    move_ability_range_item: Option<MoveAbilityRangeItem>,
+    pub(crate) move_ability_range_item: Option<MoveAbilityRangeItem>,
     /// What it hands its unit's sweep, if its class is a sweep's.
-    sweep: Option<SweepIntensify>,
+    pub(crate) sweep: Option<SweepIntensify>,
     /// What it answers `IArmorStrengthen.GetReduceDamageValue` with, by its
     /// unit's level, if its class is one.
-    reduce_damage: Option<Vec<i64>>,
+    pub(crate) reduce_damage: Option<Vec<i64>>,
     /// Whether it turns its unit's main skill's search to
     /// `DistanceIntensify`: an `ISearchTargetSpecific`, whose
     /// `GetSearchTargetType` answers that whatever its row.
-    distance_intensify: bool,
+    pub(crate) distance_intensify: bool,
     /// Whether it turns its unit's skill onto or off aircraft, and its
     /// extra skills too: an `IAirAttackDataSource`.
-    air_attack: Option<AirAttack>,
+    pub(crate) air_attack: Option<AirAttack>,
     /// The second damage its unit's main skill deals around each hit, if its
     /// class is an `ISecondaryDamageIntensifyEffectDataSource`.
-    secondary_damage: Option<SecondaryDamage>,
+    pub(crate) secondary_damage: Option<SecondaryDamage>,
     /// The buff it adds its unit as the fight starts, if its class is an
     /// `IEffectBuffDataSource`.
-    buff_source: Option<BuffSource>,
+    pub(crate) buff_source: Option<BuffSource>,
     /// What its unit intercepts with, if its class is an `IInterceptData`.
-    interception: Option<UnitInterception>,
+    pub(crate) interception: Option<UnitInterception>,
     /// The production line it hands its unit, if its class is an
     /// `ISupportEffectDataSource`.
-    production: Option<ProductionLine>,
+    pub(crate) production: Option<ProductionLine>,
     /// What its unit summons where it dies, if its class is an
     /// `IDeadSummon`.
-    dead_summon: Option<UnitDeadSummon>,
+    pub(crate) dead_summon: Option<UnitDeadSummon>,
     /// The line its unit runs once each time it begins to surface, if its
     /// class is an `IMoveAbilitySummon`.
-    surfacing_line: Option<ProductionLine>,
+    pub(crate) surfacing_line: Option<ProductionLine>,
     /// The provider beside the numbers' its class reaches, if any.
-    provider: Option<EffectProvider>,
+    pub(crate) provider: Option<EffectProvider>,
     /// `Technology.CanDisable`: its row's `ignoreElectricEffect` unset.
-    can_disable: bool,
+    pub(crate) can_disable: bool,
 }
 
 /// What `DeadLineEffectProvider` hands its unit's main skill as a pre-hit
@@ -694,10 +694,10 @@ fn surfacing_line_of(row: &Row, who: &str) -> std::result::Result<Option<Product
 /// level.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct UnitDeadSummon {
-    unit_type_id: u32,
-    counts: Vec<u32>,
+    pub(crate) unit_type_id: u32,
+    pub(crate) counts: Vec<u32>,
     /// Whether they take its unit's level (`DynamicMechLevel.Parent`).
-    parent_level: bool,
+    pub(crate) parent_level: bool,
 }
 
 impl UnitDeadSummon {
@@ -1594,6 +1594,10 @@ impl TechnologyEffects {
     /// Returns an error when the table is not the one this build reads.
     pub(crate) fn load() -> Result<Self> {
         Self::parse(DEFAULT_TECHNOLOGY_EFFECTS)
+    }
+
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (i32, &Technology)> {
+        self.technologies.iter().map(|(&id, tech)| (id, tech))
     }
 
     #[allow(clippy::too_many_lines)]

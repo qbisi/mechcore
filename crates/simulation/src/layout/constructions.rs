@@ -97,6 +97,20 @@ fn fixed_to_space(raw: i64) -> i64 {
     i64::try_from(scaled).unwrap_or(i64::MAX)
 }
 
+/// Read-only combat metadata for one layout-placeable construction type.
+#[derive(Debug, Clone)]
+pub(crate) struct ConstructionCatalogEntry {
+    pub(crate) layout_name: String,
+    pub(crate) count: i32,
+    pub(crate) max_life: i32,
+    pub(crate) exp: i32,
+    pub(crate) radius_raw_q32: i64,
+    pub(crate) searchable: bool,
+    pub(crate) tower_buff: bool,
+    pub(crate) rotate_speed: i32,
+    pub(crate) attack: Option<AttackConfig>,
+}
+
 /// Every construction the build holds, by the id a layout compiles to.
 #[derive(Debug, Clone)]
 pub(crate) struct Constructions {
@@ -207,6 +221,34 @@ impl Constructions {
             }
         }
         Ok(Self { rows, skills })
+    }
+
+    /// Returns validated catalog metadata for every construction with a `layout_name`.
+    pub(crate) fn catalog_entries(&self) -> Result<Vec<ConstructionCatalogEntry>> {
+        let mut entries = Vec::new();
+        for row in self.rows.values() {
+            let Some(layout_name) = row.layout_name.as_ref() else {
+                continue;
+            };
+            let named = format!("construction {} ({})", row.id, row.name);
+            let attack = if row.damage == 0 {
+                None
+            } else {
+                Some(self.skill(row, &named)?)
+            };
+            entries.push(ConstructionCatalogEntry {
+                layout_name: layout_name.clone(),
+                count: row.count,
+                max_life: row.max_life,
+                exp: row.exp,
+                radius_raw_q32: row.radius,
+                searchable: row.enable_search_target,
+                tower_buff: row.can_be_effected_by_tower_buff,
+                rotate_speed: row.rotate_speed,
+                attack,
+            });
+        }
+        Ok(entries)
     }
 
     /// The buildings one placement puts on the board.

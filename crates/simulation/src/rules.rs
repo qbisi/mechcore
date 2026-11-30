@@ -802,7 +802,7 @@ pub(crate) struct BuildingConfig {
     pub(crate) life: i64,
     /// The experience its destruction hands out, `towerDefaultDatas.exp`.
     pub(crate) exp: i64,
-    radius: f64,
+    pub(crate) radius: f64,
     pub(crate) collision_enabled: bool,
 }
 
@@ -976,6 +976,10 @@ impl UnitConfigs {
 
     pub(crate) fn get(&self, type_name: &str) -> Option<&UnitConfig> {
         self.units.get(type_name)
+    }
+
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &UnitConfig> {
+        self.units.values()
     }
 
     /// The unit a build's unit id names, `IFightSetting.GetMechData`.

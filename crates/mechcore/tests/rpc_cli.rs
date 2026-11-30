@@ -187,7 +187,7 @@ fn rpc_initialize_framing_batching_and_cancel() {
     assert_eq!(init_output["parallel"], 1);
     assert_eq!(
         init_output["capabilities"]["methods"],
-        json!(["convert", "act", "simulate"])
+        json!(["catalog", "convert", "act", "simulate"])
     );
 
     let null_errors: Vec<_> = replies.iter().filter(|r| r["id"].is_null()).collect();
@@ -905,4 +905,44 @@ fn rpc_convert_act_and_simulate_round_trip_expanded_battle_skill_sub_effects() {
         by_id(13)["result"]["state"]["blue"]["battle_skills"][0]["release"]["sub_effects"],
         converted_state["blue"]["battle_skills"][0]["release"]["sub_effects"]
     );
+}
+
+#[test]
+fn rpc_catalog_export_and_param_validation() {
+    let omit_params = json!({"jsonrpc": "2.0", "id": 1, "method": "catalog"});
+    let empty_params = json!({"jsonrpc": "2.0", "id": 2, "method": "catalog", "params": {}});
+    let null_params = json!({"jsonrpc": "2.0", "id": 3, "method": "catalog", "params": null});
+    let unknown_key =
+        json!({"jsonrpc": "2.0", "id": 4, "method": "catalog", "params": {"unexpected": 1}});
+    let array_params = json!({"jsonrpc": "2.0", "id": 5, "method": "catalog", "params": []});
+
+    let (replies, stderr, status) = roundtrip(
+        &[
+            &omit_params.to_string(),
+            &empty_params.to_string(),
+            &null_params.to_string(),
+            &unknown_key.to_string(),
+            &array_params.to_string(),
+        ],
+        &[],
+    );
+    assert!(status.success(), "stderr={stderr}");
+    let by_id = |id: i64| replies.iter().find(|r| r["id"] == id).unwrap().clone();
+
+    let cat1 = &by_id(1)["result"];
+    let cat2 = &by_id(2)["result"];
+    let cat3 = &by_id(3)["result"];
+    assert_eq!(cat1, cat2);
+    assert_eq!(cat1, cat3);
+    assert_eq!(cat1["build"], mechcore_document::game_build());
+    assert_eq!(cat1["units"].as_object().unwrap().len(), 35);
+    assert_eq!(cat1["officers"].as_object().unwrap().len(), 63);
+    assert_eq!(cat1["blueprints"].as_object().unwrap().len(), 4);
+    assert_eq!(cat1["equipments"].as_object().unwrap().len(), 22);
+    assert_eq!(cat1["energy_tower_skills"].as_object().unwrap().len(), 2);
+
+    assert_eq!(by_id(4)["error"]["code"], -32602);
+    assert_eq!(by_id(4)["error"]["data"]["kind"], "usage");
+    assert_eq!(by_id(5)["error"]["code"], -32602);
+    assert_eq!(by_id(5)["error"]["data"]["kind"], "usage");
 }

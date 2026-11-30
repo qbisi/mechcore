@@ -45,22 +45,22 @@ pub(crate) struct ContraptionRates {
 }
 
 #[derive(Debug, Clone)]
-struct Officer {
+pub(crate) struct Officer {
     /// Which units the row reaches, as the build stores it.
-    targets: Targets,
+    pub(crate) targets: Targets,
     /// `superDeploymentTimeChangeRate`, Q32.32: a side's number, not a
     /// unit's.
-    super_deployment_time_rate: i64,
+    pub(crate) super_deployment_time_rate: i64,
     /// `expChangeRate`, Q32.32: what the officer answers as an
     /// `IUnitDataChangeDataSource`, onto the card of a unit it reaches. As an
     /// `ICommonMechDataChangeDataSource` `OfficerData.GetExpChangeRate`
     /// answers zero, so it writes nothing onto the unit itself.
-    exp_rate: i64,
+    pub(crate) exp_rate: i64,
     /// `energyShieldChangeRate` and `landMineChangeRate`, Q32.32: what
     /// `SystemOfficerController` adds onto its side's shield and missile.
-    contraption_rates: ContraptionRates,
+    pub(crate) contraption_rates: ContraptionRates,
     /// What it writes onto a unit it reaches.
-    effect: Vec<(Channel, Index, Correction)>,
+    pub(crate) effect: Vec<(Channel, Index, Correction)>,
 }
 
 /// One row of the table, with every field the extraction writes.
@@ -120,6 +120,10 @@ impl OfficerEffects {
     /// Returns an error when the table is not the one this build reads.
     pub(crate) fn load() -> Result<Self> {
         Self::parse(DEFAULT_OFFICER_EFFECTS)
+    }
+
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (i32, &Officer)> {
+        self.officers.iter().map(|(&id, officer)| (id, officer))
     }
 
     fn parse(text: &str) -> Result<Self> {

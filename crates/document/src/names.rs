@@ -231,6 +231,33 @@ pub fn officer_name(id: i32) -> Option<&'static str> {
     names().officers.name(id)
 }
 
+/// A unit technology's public snake-case name under its owning unit ID.
+#[must_use]
+pub fn unit_technology_name(unit_id: i32, technology_id: i32) -> Option<&'static str> {
+    names()
+        .technologies
+        .get(&unit_id)
+        .and_then(|named| named.name(technology_id))
+}
+
+/// A blueprint's public snake-case name.
+#[must_use]
+pub fn blueprint_name(id: i32) -> Option<&'static str> {
+    names().blueprints.name(id)
+}
+
+/// An energy tower skill's public snake-case name.
+#[must_use]
+pub fn energy_tower_skill_name(id: i32) -> Option<&'static str> {
+    names().energy_tower_skills.name(id)
+}
+
+/// A commander skill's public snake-case name.
+#[must_use]
+pub fn commander_skill_name(id: i32) -> Option<&'static str> {
+    names().commander_skills.name(id)
+}
+
 /// Every equipment item the build names, by ascending ID.
 #[must_use]
 pub fn equipment_ids() -> Vec<i32> {
@@ -355,15 +382,11 @@ pub(crate) fn technology_name<E: serde::ser::Error>(
     unit: i32,
     technology: i32,
 ) -> Result<&'static str, E> {
-    names()
-        .technologies
-        .get(&unit)
-        .and_then(|named| named.name(technology))
-        .ok_or_else(|| {
-            E::custom(format!(
-                "technology {technology} is not one of unit {unit}'s"
-            ))
-        })
+    unit_technology_name(unit, technology).ok_or_else(|| {
+        E::custom(format!(
+            "technology {technology} is not one of unit {unit}'s"
+        ))
+    })
 }
 
 /// A technology's ID, from its name within its unit.

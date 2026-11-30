@@ -28,74 +28,74 @@ struct Table {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ShieldRow {
-    id: i32,
-    name: String,
-    layout_name: String,
-    energy: i64,
-    effect_type: i32,
-    effect_range_type: i32,
-    radius: i64,
+pub(crate) struct ShieldRow {
+    pub(crate) id: i32,
+    pub(crate) name: String,
+    pub(crate) layout_name: String,
+    pub(crate) energy: i64,
+    pub(crate) effect_type: i32,
+    pub(crate) effect_range_type: i32,
+    pub(crate) radius: i64,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct MissileRow {
-    id: i32,
-    name: String,
-    layout_name: String,
-    count: i32,
-    damage: i32,
-    max_life: i32,
-    effect_type: i32,
-    effect_range_type: i32,
-    trigger_range: i64,
-    splash_radius: i64,
-    speed: i64,
-    interceptible: bool,
-    can_attack_construction: bool,
-    buff: MissileBuffRow,
+pub(crate) struct MissileRow {
+    pub(crate) id: i32,
+    pub(crate) name: String,
+    pub(crate) layout_name: String,
+    pub(crate) count: i32,
+    pub(crate) damage: i32,
+    pub(crate) max_life: i32,
+    pub(crate) effect_type: i32,
+    pub(crate) effect_range_type: i32,
+    pub(crate) trigger_range: i64,
+    pub(crate) splash_radius: i64,
+    pub(crate) speed: i64,
+    pub(crate) interceptible: bool,
+    pub(crate) can_attack_construction: bool,
+    pub(crate) buff: MissileBuffRow,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct MissileBuffRow {
-    id: u32,
+pub(crate) struct MissileBuffRow {
+    pub(crate) id: u32,
     /// The English name the game gives it; none for a buff the game never shows.
     #[serde(default)]
-    name: String,
-    divide: i32,
-    additive: bool,
-    debuff: bool,
-    duration: i64,
-    can_affect_construction: bool,
-    move_speed_rate: i64,
+    pub(crate) name: String,
+    pub(crate) divide: i32,
+    pub(crate) additive: bool,
+    pub(crate) debuff: bool,
+    pub(crate) duration: i64,
+    pub(crate) can_affect_construction: bool,
+    pub(crate) move_speed_rate: i64,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct InterceptorRow {
-    id: i32,
-    name: String,
-    layout_name: String,
-    max_life: i32,
-    exp: i32,
-    slot_size: i32,
-    path_radius: i32,
-    collider_priority: i32,
-    attack: i32,
-    effect_type: i32,
-    effect_range_type: i32,
-    range_max: i64,
-    range_min: i64,
-    prepare_time: i64,
-    interval: i64,
-    cooling_time: i64,
-    rise_interval: i64,
-    decline: i64,
-    lower_limit: i64,
-    rise: i64,
-    judgment_probability: i64,
+pub(crate) struct InterceptorRow {
+    pub(crate) id: i32,
+    pub(crate) name: String,
+    pub(crate) layout_name: String,
+    pub(crate) max_life: i32,
+    pub(crate) exp: i32,
+    pub(crate) slot_size: i32,
+    pub(crate) path_radius: i32,
+    pub(crate) collider_priority: i32,
+    pub(crate) attack: i32,
+    pub(crate) effect_type: i32,
+    pub(crate) effect_range_type: i32,
+    pub(crate) range_max: i64,
+    pub(crate) range_min: i64,
+    pub(crate) prepare_time: i64,
+    pub(crate) interval: i64,
+    pub(crate) cooling_time: i64,
+    pub(crate) rise_interval: i64,
+    pub(crate) decline: i64,
+    pub(crate) lower_limit: i64,
+    pub(crate) rise: i64,
+    pub(crate) judgment_probability: i64,
 }
 
 /// How an interceptor intercepts, in the units `InterceptEffectBase` counts
@@ -236,6 +236,18 @@ impl Contraptions {
             missiles: table.missiles,
             shields: table.shields,
         })
+    }
+
+    pub(crate) fn shields(&self) -> &[ShieldRow] {
+        &self.shields
+    }
+
+    pub(crate) fn missiles(&self) -> &[MissileRow] {
+        &self.missiles
+    }
+
+    pub(crate) fn interceptors(&self) -> &[InterceptorRow] {
+        &self.interceptors
     }
 
     /// The shield a placement puts on the board, as `CRC_EnergyShield`

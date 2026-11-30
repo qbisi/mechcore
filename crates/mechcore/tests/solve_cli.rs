@@ -96,6 +96,10 @@ for line in sys.stdin:
             pick = {"type": "choose_reinforce_item", "index": len(offers) - 1, "name": offers[-1]["name"]}
             acts.append(pick)
             opp_acts.append(pick)
+        print(json.dumps({"jsonrpc": "2.0", "id": 0, "method": "catalog"}), flush=True)
+        cat_rep = json.loads(input())
+        assert "marksman" in cat_rep["result"]["units"]
+        assert cat_rep["result"]["constants"]["tick_rate"] == 20
         print(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "act", "params": {"context": {"ref": p["ref"]}, "actions": {side: acts}}}), flush=True)
         rep1 = json.loads(input())
         print(json.dumps({"jsonrpc": "2.0", "id": 2, "method": "act", "params": {"context": {"state": st}, "actions": {side: acts}}}), flush=True)

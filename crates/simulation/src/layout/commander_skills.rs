@@ -9,7 +9,7 @@
 use mechcore_document::fixed::{LOGIC_DELTA_RAW, q32_mul};
 use mechcore_document::skill_effects::{skill_lands_on, skill_schedule_landings, skill_ticks};
 use mechcore_document::{BattleSkill, OilArea};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::contraptions::{ShieldKind, ShieldPlacement};
 use crate::{
@@ -38,39 +38,39 @@ struct Table {
 /// of its kind where it lands.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct TerrainSkillRow {
-    id: i32,
-    name: String,
-    kind: TerrainKind,
-    effect_range_type: i32,
-    effect_type: i32,
-    sub_effect_count: u32,
+pub(crate) struct TerrainSkillRow {
+    pub(crate) id: i32,
+    pub(crate) name: String,
+    pub(crate) kind: TerrainKind,
+    pub(crate) effect_range_type: i32,
+    pub(crate) effect_type: i32,
+    pub(crate) sub_effect_count: u32,
     /// The rounds it stands.
-    effect_duration: i32,
-    start_time: i64,
-    sub_effect_range: i64,
-    sub_effect_move_speed: i64,
-    sub_effect_move_time: i64,
-    sub_effect_default_height: i64,
-    sub_effect_interval_time: i64,
-    life_time: i64,
-    fire_life_time: i64,
-    attack_range_change_rate: i64,
-    cross_advanced_shield: bool,
+    pub(crate) effect_duration: i32,
+    pub(crate) start_time: i64,
+    pub(crate) sub_effect_range: i64,
+    pub(crate) sub_effect_move_speed: i64,
+    pub(crate) sub_effect_move_time: i64,
+    pub(crate) sub_effect_default_height: i64,
+    pub(crate) sub_effect_interval_time: i64,
+    pub(crate) life_time: i64,
+    pub(crate) fire_life_time: i64,
+    pub(crate) attack_range_change_rate: i64,
+    pub(crate) cross_advanced_shield: bool,
     #[serde(default)]
-    buff: Option<BuffRow>,
+    pub(crate) buff: Option<BuffRow>,
 }
 
 /// `Config.groundFireDamage` and `fireAttackInterval`.
 #[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct GroundFire {
-    damage: i64,
-    interval: i64,
+pub(crate) struct GroundFire {
+    pub(crate) damage: i64,
+    pub(crate) interval: i64,
 }
 
 /// `RangeItemType`: which `RangeItemController` holds a terrain.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum TerrainKind {
     Fire,
@@ -160,48 +160,48 @@ struct OtherSkillRow {
 /// its own side's units and writes no buff, which the extraction checks.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct WaypointSkillRow {
-    id: i32,
-    name: String,
-    sub_effect_range: i64,
+pub(crate) struct WaypointSkillRow {
+    pub(crate) id: i32,
+    pub(crate) name: String,
+    pub(crate) sub_effect_range: i64,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct DamageSkillRow {
-    id: i32,
-    name: String,
-    effect_range_type: i32,
-    effect_type: i32,
-    sub_effect_damage: i64,
-    sub_effect_buff_id: u32,
-    start_time: i64,
-    effect_range: i64,
-    sub_effect_move_speed: i64,
-    sub_effect_move_time: i64,
-    sub_effect_default_height: i64,
-    sub_effect_count: u32,
-    sub_effect_range: i64,
-    sub_effect_interval_time: i64,
-    cross_advanced_shield: bool,
-    direct_hit: bool,
+pub(crate) struct DamageSkillRow {
+    pub(crate) id: i32,
+    pub(crate) name: String,
+    pub(crate) effect_range_type: i32,
+    pub(crate) effect_type: i32,
+    pub(crate) sub_effect_damage: i64,
+    pub(crate) sub_effect_buff_id: u32,
+    pub(crate) start_time: i64,
+    pub(crate) effect_range: i64,
+    pub(crate) sub_effect_move_speed: i64,
+    pub(crate) sub_effect_move_time: i64,
+    pub(crate) sub_effect_default_height: i64,
+    pub(crate) sub_effect_count: u32,
+    pub(crate) sub_effect_range: i64,
+    pub(crate) sub_effect_interval_time: i64,
+    pub(crate) cross_advanced_shield: bool,
+    pub(crate) direct_hit: bool,
     /// The `buffDatas` row its `subEffectBuffID` names, when it names one.
     #[serde(default)]
-    buff: Option<BuffRow>,
+    pub(crate) buff: Option<BuffRow>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ShieldSkillRow {
-    id: i32,
-    name: String,
-    effect_range_type: i32,
-    effect_type: i32,
-    energy: i64,
-    start_time: i64,
-    effect_range: i64,
-    sub_effect_move_speed: i64,
-    sub_effect_move_time: i64,
+pub(crate) struct ShieldSkillRow {
+    pub(crate) id: i32,
+    pub(crate) name: String,
+    pub(crate) effect_range_type: i32,
+    pub(crate) effect_type: i32,
+    pub(crate) energy: i64,
+    pub(crate) start_time: i64,
+    pub(crate) effect_range: i64,
+    pub(crate) sub_effect_move_speed: i64,
+    pub(crate) sub_effect_move_time: i64,
 }
 
 /// The Shield Airdrop an earlier round left standing: `CS_EnergyShield`
@@ -232,38 +232,38 @@ pub(crate) struct StandingOil {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct SupportSkillRow {
-    id: i32,
-    name: String,
-    effect_range_type: i32,
-    effect_type: i32,
-    unit_type_id: u32,
-    max_count: u32,
-    create_count_per_time: u32,
-    max_batch: u32,
-    appear_type: i32,
-    start_time: i64,
-    effect_range: i64,
-    sub_effect_move_speed: i64,
-    sub_effect_move_time: i64,
-    create_interval: i64,
+pub(crate) struct SupportSkillRow {
+    pub(crate) id: i32,
+    pub(crate) name: String,
+    pub(crate) effect_range_type: i32,
+    pub(crate) effect_type: i32,
+    pub(crate) unit_type_id: u32,
+    pub(crate) max_count: u32,
+    pub(crate) create_count_per_time: u32,
+    pub(crate) max_batch: u32,
+    pub(crate) appear_type: i32,
+    pub(crate) start_time: i64,
+    pub(crate) effect_range: i64,
+    pub(crate) sub_effect_move_speed: i64,
+    pub(crate) sub_effect_move_time: i64,
+    pub(crate) create_interval: i64,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct BuffSkillRow {
-    id: i32,
-    name: String,
-    effect_range_type: i32,
-    effect_type: i32,
-    sub_effect_damage: i32,
-    energy_shield_damage: i64,
-    start_time: i64,
-    effect_range: i64,
-    sub_effect_move_speed: i64,
-    sub_effect_move_time: i64,
-    cross_advanced_shield: bool,
-    buff: BuffRow,
+pub(crate) struct BuffSkillRow {
+    pub(crate) id: i32,
+    pub(crate) name: String,
+    pub(crate) effect_range_type: i32,
+    pub(crate) effect_type: i32,
+    pub(crate) sub_effect_damage: i32,
+    pub(crate) energy_shield_damage: i64,
+    pub(crate) start_time: i64,
+    pub(crate) effect_range: i64,
+    pub(crate) sub_effect_move_speed: i64,
+    pub(crate) sub_effect_move_time: i64,
+    pub(crate) cross_advanced_shield: bool,
+    pub(crate) buff: BuffRow,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -272,23 +272,23 @@ struct BuffSkillRow {
     clippy::struct_excessive_bools,
     reason = "the buff row's flags are independent fields"
 )]
-struct BuffRow {
-    id: u32,
+pub(crate) struct BuffRow {
+    pub(crate) id: u32,
     /// The English name the game gives it; none for a buff the game never shows.
     #[serde(default)]
-    name: String,
-    divide: i32,
-    duration: i64,
-    additive: bool,
-    debuff: bool,
-    disable_technology: bool,
-    invincible: bool,
-    can_affect_construction: bool,
-    can_affect_tower: bool,
-    move_speed_rate: i64,
-    amplify_damage_rate: i64,
-    life_change_rate: i64,
-    step_time: i64,
+    pub(crate) name: String,
+    pub(crate) divide: i32,
+    pub(crate) duration: i64,
+    pub(crate) additive: bool,
+    pub(crate) debuff: bool,
+    pub(crate) disable_technology: bool,
+    pub(crate) invincible: bool,
+    pub(crate) can_affect_construction: bool,
+    pub(crate) can_affect_tower: bool,
+    pub(crate) move_speed_rate: i64,
+    pub(crate) amplify_damage_rate: i64,
+    pub(crate) life_change_rate: i64,
+    pub(crate) step_time: i64,
 }
 
 /// One battle skill a side releases, as `CommanderSkillReleaseState` carries
@@ -550,6 +550,34 @@ impl CommanderSkillEffects {
             ground_fire: table.ground_fire,
             others: table.other_skills,
         })
+    }
+
+    pub(crate) fn buff_skills(&self) -> &[BuffSkillRow] {
+        &self.buffs
+    }
+
+    pub(crate) fn support_skills(&self) -> &[SupportSkillRow] {
+        &self.summons
+    }
+
+    pub(crate) fn shield_skills(&self) -> &[ShieldSkillRow] {
+        &self.shields
+    }
+
+    pub(crate) fn damage_skills(&self) -> &[DamageSkillRow] {
+        &self.strikes
+    }
+
+    pub(crate) fn waypoint_skills(&self) -> &[WaypointSkillRow] {
+        &self.waypoints
+    }
+
+    pub(crate) fn terrain_skills(&self) -> &[TerrainSkillRow] {
+        &self.terrains
+    }
+
+    pub(crate) const fn ground_fire(&self) -> GroundFire {
+        self.ground_fire
     }
 
     /// The fire a unit's extra weapon leaves where its shot lands

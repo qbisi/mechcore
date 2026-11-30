@@ -7,7 +7,7 @@
 - `mechcore rpc` 命令行入口与并发工作池；
 - 基于标准输入输出（stdio）JSON Lines 的双向 JSON-RPC 2.0 帧协议、流水线并发与批量请求规则；
 - 不可变上下文 `context` 的两种形态及版本告警行为；
-- 无状态引擎方法（`initialize`、`convert`、`act`、`simulate`）与单请求取消通知（`$/cancel`）；
+- 无状态引擎方法（`initialize`、`catalog`、`convert`、`act`、`simulate`）与单请求取消通知（`$/cancel`）；
 - 有限战斗模拟的停止谓词 `until` 与采集投影 `collect`；
 - JSON-RPC 错误码与 `mechcore.error` 的统一映射。
 
@@ -22,7 +22,7 @@
 
 - **无对局会话与无回合提交**：`mechcore rpc` 不持有正在进行的对局草稿，不提供提交回合动作或推进对局文件的接口，也不会写入任何对局文件或 MCFR 录制文件；
 - **战前初始化预览合并于模拟接口**：开战边界的单位初始化属性与首轮索敌/攻击关系预览通过 `simulate` 搭配 `until: {"tick": 0}` 与 `collect` 中的 `"preview"` 预设请求获取，不另设独立预览方法；
-- **无静态目录或候选动作枚举方法**：静态目录、几何掩码与候选列表扩展属于本契约待决项（见[待决问题](#待决问题)）。
+- **无候选动作枚举或跨回合推进方法**：`catalog` 仅导出与 `expanded` 状态联立的**纯战斗面静态闭包**；经济/增援牌池、几何掩码与候选动作/跨回合推进属于本契约待决项（见[待决问题](#待决问题)）。
 
 ---
 
@@ -59,7 +59,7 @@ mechcore rpc [--parallel <N>]
   - 批量中的单条解析失败或规则拒绝仅向该条目对应的 `id` 返回错误响应，不影响同批其余兄弟请求独立执行。
 - **计算线程池与非阻塞调度**：
   - `convert`、`act` 与 `simulate` 共享上限为 `--parallel`（或宿主下发的 `limits.parallel`）的阻塞计算槽位；超出上限的请求在服务端进入 FIFO 队列等待槽位释放；
-  - `initialize`、`$/cancel` 与协议校验在主异步事件循环中即时处理，不占用计算槽位；
+  - `initialize`、`catalog`、`$/cancel` 与协议校验在主异步事件循环中即时处理，不占用计算槽位；
   - 当正在执行 `simulate` 的工作线程因 `$/cancel` 或宿主超时被标记取消时，线程在下一逻辑帧边界协作式退出并返回取消错误，释放计算槽位。
 
 ---
@@ -96,10 +96,30 @@ mechcore rpc [--parallel <N>]
     "game_build": "<GAME_VERSION>",
     "parallel": 8,
     "capabilities": {
-      "methods": ["convert", "act", "simulate"]
+      "methods": ["catalog", "convert", "act", "simulate"]
     }
   }
   ```
+
+### `catalog`（请求）
+
+无状态、纯静态地导出当前构建 `GAME_VERSION` 的**纯战斗面静态目录**，与 `expanded` 形态的 `state`（见 [state.md](../document/state.md)）联立构成战斗模型所需的全部静态知识。服务端在主事件循环中即时响应，不读写本地磁盘文件，不占用 `--parallel` 计算槽位。
+
+- **Params**（可选）：省略、传 `null` 或空对象 `{}`（传入非空对象或非对象值均按 `-32602` `usage` 拒绝）。
+- **设计边界与编码约定**：
+  - **纯战斗可见闭包**：仅覆盖 `layout = project(state)` 战斗模拟可见实体与属性；纯粹服务于部署/经济/增援的条目（如 `field_recovery`/`redeployment`/`intensive_training`、`deployment_module`、纯经济或交付军官、纯经济能量塔技能、授予技能的蓝图）与经济/价格/冷却/发牌池字段不收录。经引擎校验合法的 `expanded` 状态中，若某个实体或修饰器名称在对应目录映射中缺失，即确定性表示其无直接战斗效果；
+  - **故意省略项（v1 边界）**：省略已由 `expanded state` 提供的全局/空间数据（`max_round`、`reactor_core`、`map_id` 棋盘矩形与装饰性中立水晶、编队/建筑/装置/塔 `size` 与世界坐标、14 类已展开 `battle_skills[].sub_effects` 落点时间与位置），以及纯模拟微观运动学细节（凤凰 `quantum_reassembly` 驾驶员跟随偏移/传输速度、产兵线多槽位偏移坐标 `offsets`/`body_frame`、及已由 `expanded` 给出地面落点之外的下落高度插值过程）；
+  - **规范名键值、单位与省略默认**：所有映射均以规范蛇形名称（字典序）作为 JSON 对象键；`technologies` 单独置于顶层，按 `technologies.<unit_name>.<tech_name>` 二级索引。所有原生 `Q32.32` 定点数统一导出为标准国际单位制 `f64`（米、秒、小数倍率，按四舍五入至 4 位小数）。可选布尔字段省略即表示 `false`，可选数值修正/增量字段省略即表示 `0`，可选嵌套子对象省略即表示无，未显式写出 `attack.weapons.mount` 时默认为 `"default"`；各 `*_by_level` 数组均按 0 基索引 `level - 1` 取值，不足 9 项时超出末尾的等级一律钳位复用末项；
+  - **顶层 12 键与标记联合判别器**：响应对象固定包含 12 个顶层键（`build`、`constants`、`units`、`tower`、`constructions`、`contraptions`、`battle_skills`、`technologies`、`equipments`、`officers`、`blueprints`、`energy_tower_skills`）；多态结构统一使用内嵌字符串标签字段区分：`contraptions.<name>.category`（`shield`/`missile`/`interceptor`）、`battle_skills.<name>.category`（`damage`/`buff`/`terrain`/`summon`/`shield`/`waypoint`）、`attack.path.type`（`projectile`/`direct`/`suicide`/`support`/`around`/`laser`/`control_beam`/`sweep`）、`targets.kind`（`every`/`air`/`ground`/`melee`/`ranged`/`size`/`units`/`all_of`/`contraption`/`super_deployment`）与 `mechanics[].tag`；
+  - **核心字段**：
+    - `build` 与 `constants`：`GAME_VERSION`，以及逻辑帧率 `tick_rate`（`20`）、强制超时上限 `max_fight_ticks`（`2360`）、`super_deployment`（`travel_time`、`life_rate`）、`reactor_score_rates`（`summon`、`rebirth`、`team_changed`）、`ground_fire`（`damage`、`interval`）与 `experience`（`assist_exp_range`、`assist_kill_exp_rate`）；
+    - `units`：全部 35 个单位（33 可部署单位及 `larva`/`spider_mine` 衍生单位，以 `deployable` 区分），含基础生命/移速/转向/碰撞半径/`rvo` 避障配置（`outer_radius`/`inner_radius`/`size`/`collider_priority`/`priority`）/人数/域/体型、`reactor_score`（Lv1–Lv9 单成员核伤）、`upgrade_exp`（Lv1→2..Lv8→9）与 `loot_exp`（Lv1–Lv9）、`attack` 主武器面板（含时序偏移、`default_rotation_search`、`weapons` 拓扑/挂点/转角、`projectile` 弹道爬升 `pre_flight_height` 与 `extra_search_range`、完整 `laser` 递增序列、`control_beam` `keeps_buffs` 保留列表与 `sweep` `hit_caps`）及固有 `traits`；
+    - `tower`（共享单对象，含 `base_life`、`exp`、`radius`、`levels[0..=4]` 累计 `max_life`/`destroyed_buff_id`/`destroyed_buff_duration`，以及含 `divide` 分组与 `additive` 叠时标记的 `destroyed_buff`）、`constructions`（3 类开局建筑及其 `exp` 与炮台 `attack`/`magazine`）、`contraptions`（`shield`/`missile`/`interceptor`，含导弹干扰 buff `id`）；
+    - `battle_skills`：22 个战斗技能，其中 `summon` 给出 `summon_unit`、批次数、落地与入场调度（`lands_tick`/`entry_tick`/`entry_delay`/`appear_duration`）、实际生效的 `spawn_radius` 与 `has_drop_crush`；`shield` 给出 `energy`/`radius`/`start_time`/`move_time` 及落地帧调度（`lands_tick`/`lands_delay`）；buff 字段均显式导出叠加标识 `id`；
+    - `technologies`（二级索引）与 `equipments`：共用 `stat_modifiers`（若随等级变化则为数组 `stat_modifiers_by_level`）、`ignores_emp` / `reaches_extra_skills` 与带核心参数的 tagged `mechanics` 词条数组（涵盖 `summon_production` 衍生单位的 `spawn_stat_modifiers`、`debuff_immunity` 豁免 `ignored_buffs` ID 列表、各修饰 buff `id`，以及内联 `extra_weapon` 与同时携带 `weapon_damage_rate` 与变身 `damage_rate` 的 `centurion.melee_mode` 武器面板、`loading_type`/`ignore_equipment` 与互斥科技列表）；
+    - `officers`、`blueprints`（仅 4 个攻防强化连锁蓝图）与 `energy_tower_skills`（仅 2 个战斗可见塔技）：共用 `{targets, stat_modifiers}` 结构（针对护盾/地雷/跨区传送的专项军官分别显式标注对应 `contraption`/`super_deployment` 作用域）。
+- **拒绝与错误**：
+  - 重复复用的在途请求 `id`，或 `params` 携带未知字段/非对象：返回 `-32602`（`usage`）。
 
 ### `convert`（请求）
 
@@ -308,7 +328,7 @@ mechcore rpc [--parallel <N>]
 
 ## 待决问题
 
-1. **静态目录、候选动作与跨回合推进方法**：是否在 `mechcore rpc` 中增设无状态的目录导出（`catalog`）、合法动作及依存费用枚举（`candidates`）以及给定双方终态动作结算下一回合开局的转移函数（`advance`）。
+1. **目录范围扩展、候选动作与跨回合推进方法**：未来是否在 `catalog` 中增设面向完整 MDP/经济面的静态段，以及是否在 `mechcore rpc` 中增设无状态的合法动作及依存费用枚举（`candidates`）和跨回合开局转移函数（`advance`）。
 2. **`convert` 扩展目标与 `layout` 直通**：`convert` 未来是否增设 `"problem"`（一次导出 `state` 与 `history`）或 `"layout"` 目标，以及 `simulate` 是否支持直接传入 `context: {"layout": <JSON object>}` 以便无需构造经济字段即可模拟孤立布局。
 3. **独立服务端的只读快照缓存（`context/pin` 与 `context/unpin`）**：当独立调用方在同一局面上发起数百次反事实推演时，是否提供显式内容寻址句柄注册接口以省去重复解析开销。
 4. **`simulate` 编队标识对齐**：`simulate` 中的 `group_by: "formation"` 与 `opening_deaths` 是否应统一或并行提供与 `preview` 一致的布局编队标识（如 `"blue/unit/<index>"`），避免消费方在 MCFR 内部编号与部署索引之间二次映射。

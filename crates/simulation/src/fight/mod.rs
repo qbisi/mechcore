@@ -147,6 +147,14 @@ const LOGIC_TICK_TIME_UNITS: u64 = 100;
 /// that the two seconds are the prepare state's is inferred, not read.
 const FIGHT_TIME_SECONDS: u64 = 118;
 
+pub(crate) const LOGIC_TICK_RATE: u32 = 20;
+
+pub(crate) const MAX_FIGHT_TICKS: u64 = FIGHT_TIME_SECONDS * (LOGIC_TICK_RATE as u64);
+
+pub(crate) use experience::ExperienceTable;
+pub(crate) use super_deployment::config as super_deployment_config;
+pub(crate) use support_unit::APPEAR_TICKS;
+
 const FORMATION_JITTER_RANGE_TENTHS: i32 = 8;
 
 const C0_01_RAW: i64 = 0x028F_5C28;

@@ -189,7 +189,7 @@ impl<'a> BotProcess<'a> {
                 "protocol": "mechcore-rpc",
                 "game_build": mechcore_document::game_build(),
                 "capabilities": {
-                    "methods": ["convert", "act", "simulate"],
+                    "methods": ["catalog", "convert", "act", "simulate"],
                     "parallel": parallel,
                 }
             }
@@ -414,6 +414,13 @@ impl<'a> BotProcess<'a> {
                             Failure::usage("cannot reuse solve request id"),
                         )
                         .to_response(Some(&id));
+                        if let Err(e) = self.send_json("solve", &resp).await {
+                            return Some(SolveOutcome::Failed(e));
+                        }
+                        continue;
+                    }
+                    if method == "catalog" {
+                        let resp = crate::rpc::handle_catalog_request(&id, params, pool);
                         if let Err(e) = self.send_json("solve", &resp).await {
                             return Some(SolveOutcome::Failed(e));
                         }

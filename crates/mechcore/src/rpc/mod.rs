@@ -28,6 +28,37 @@ struct InitializeParams {
     client: Option<Value>,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CatalogParams {}
+
+/// Validates and serves a stateless `catalog` request without claiming a worker slot.
+pub(crate) fn handle_catalog_request(
+    id: &RequestId,
+    params: Option<Value>,
+    pool: &ComputePool,
+) -> Value {
+    if pool.contains_id(id) {
+        return RpcError::invalid_params(
+            "catalog",
+            Failure::usage("duplicate in-flight request id"),
+        )
+        .to_response(Some(id));
+    }
+    if let Some(params_val) = params
+        && let Err(e) = serde_json::from_value::<CatalogParams>(params_val)
+    {
+        return RpcError::invalid_params("catalog", Failure::usage(e.to_string()))
+            .to_response(Some(id));
+    }
+    match mechcore_simulation::combat_catalog() {
+        Ok(catalog) => ok_response(id, &catalog),
+        Err(e) => {
+            RpcError::from_failure("catalog", Failure::failed(e.to_string())).to_response(Some(id))
+        }
+    }
+}
+
 /// Runs `mechcore rpc [--parallel <N>]`.
 pub(crate) fn run(mut args: Args) -> Outcome {
     let parallel = args
@@ -152,10 +183,15 @@ async fn handle_item(
                     "game_build": mechcore_document::game_build(),
                     "parallel": parallel,
                     "capabilities": {
-                        "methods": ["convert", "act", "simulate"],
+                        "methods": ["catalog", "convert", "act", "simulate"],
                     }
                 });
                 write_response(stdout, &ok_response(&id, &result)).await?;
+                return Ok(());
+            }
+            if method == "catalog" {
+                let resp = handle_catalog_request(&id, params, pool);
+                write_response(stdout, &resp).await?;
                 return Ok(());
             }
             let job = match method.as_str() {
