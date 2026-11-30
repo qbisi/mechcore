@@ -3,7 +3,11 @@
 use std::{collections::BTreeMap, sync::OnceLock};
 
 use mechcore_document::{
-    catalog::{CHAIN_BLUEPRINTS, unit_type_from_id},
+    Position,
+    catalog::{
+        CHAIN_BLUEPRINTS, construction_footprint, contraption_footprint, tower_footprint,
+        tower_local_positions, unit_type_from_id,
+    },
     fixed::q32_to_f64_rounded,
     names::{
         blueprint_name, commander_skill_name, energy_tower_skill_name, equipment_name,
@@ -107,10 +111,31 @@ struct ExperienceConstants {
 }
 
 #[derive(Serialize)]
+struct FootprintSpec {
+    width: i64,
+    depth: i64,
+}
+
+impl From<(i64, i64)> for FootprintSpec {
+    fn from((width, depth): (i64, i64)) -> Self {
+        Self { width, depth }
+    }
+}
+
+#[derive(Serialize)]
+struct TowerPositionSpec {
+    name: &'static str,
+    index: i32,
+    position: Position,
+}
+
+#[derive(Serialize)]
 struct UnitSpec {
     deployable: bool,
     domain: UnitDomain,
     size_class: UnitSize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    footprint: Option<FootprintSpec>,
     members: u32,
     max_life: i64,
     collision_radius: f64,
@@ -331,6 +356,8 @@ struct TowerSpec {
     base_life: i64,
     exp: i64,
     radius: f64,
+    footprint: FootprintSpec,
+    positions: Vec<TowerPositionSpec>,
     levels: Vec<TowerLevelSpec>,
     destroyed_buff: TowerDestroyedBuffSpec,
 }
@@ -359,6 +386,7 @@ struct ConstructionSpec {
     max_life: i32,
     exp: i32,
     collision_radius: f64,
+    footprint: FootprintSpec,
     searchable: bool,
     affected_by_tower_buff: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -387,6 +415,7 @@ enum ContraptionSpec {
     Interceptor {
         max_life: i32,
         exp: i32,
+        footprint: FootprintSpec,
         path_radius: i32,
         attack: i32,
         range_min: f64,
@@ -1062,7 +1091,7 @@ fn build_catalog() -> Result<CombatCatalog> {
     let units = build_units(&sim.units, &exp_table)?;
     let tower = build_tower(&sim)?;
     let constructions = build_constructions(&constructions_table)?;
-    let contraptions = build_contraptions(&contraptions_table);
+    let contraptions = build_contraptions(&contraptions_table)?;
     let battle_skills = build_battle_skills(&sim.units, &skills_table)?;
     let technologies = build_technologies(&sim.units, &tech_table)?;
     let equipments = build_equipments(&sim.units, &eq_table)?;
@@ -1125,10 +1154,11 @@ fn build_units(
 ) -> Result<BTreeMap<String, UnitSpec>> {
     let mut units = BTreeMap::new();
     for cfg in units_cfg.iter() {
-        let deployable = i32::try_from(cfg.unit_type_id)
+        let footprint = i32::try_from(cfg.unit_type_id)
             .ok()
             .and_then(unit_type_from_id)
-            .is_some();
+            .map(|(_, size)| FootprintSpec::from(size));
+        let deployable = footprint.is_some();
         let reactor_score = reactor_damage::scores(cfg.unit_type_id)
             .ok_or_else(|| {
                 Error::new(format!(
@@ -1165,6 +1195,7 @@ fn build_units(
                 deployable,
                 domain: cfg.domain,
                 size_class: cfg.size,
+                footprint,
                 members: cfg.formation.members,
                 max_life: cfg.max_life,
                 collision_radius: round4(cfg.collision_radius),
@@ -1343,6 +1374,15 @@ fn build_tower(sim: &SimulationConfig) -> Result<TowerSpec> {
         base_life,
         exp,
         radius,
+        footprint: FootprintSpec::from(tower_footprint()),
+        positions: tower_local_positions()
+            .into_iter()
+            .map(|(name, index, position)| TowerPositionSpec {
+                name,
+                index,
+                position,
+            })
+            .collect(),
         levels,
         destroyed_buff: TowerDestroyedBuffSpec {
             divide: sim.towers.destroyed_buff.buff_divide,
@@ -1359,6 +1399,14 @@ fn build_constructions(table: &Constructions) -> Result<BTreeMap<String, Constru
     for entry in table.catalog_entries()? {
         let rotate_speed = entry.attack.as_ref().map(|_| entry.rotate_speed);
         let attack = entry.attack.as_ref().map(build_attack_spec);
+        let footprint = construction_footprint(&entry.layout_name)
+            .ok_or_else(|| {
+                Error::new(format!(
+                    "construction {} missing footprint",
+                    entry.layout_name
+                ))
+            })?
+            .into();
         map.insert(
             entry.layout_name,
             ConstructionSpec {
@@ -1366,6 +1414,7 @@ fn build_constructions(table: &Constructions) -> Result<BTreeMap<String, Constru
                 max_life: entry.max_life,
                 exp: entry.exp,
                 collision_radius: q32_to_f64_rounded(entry.radius_raw_q32),
+                footprint,
                 searchable: entry.searchable,
                 affected_by_tower_buff: entry.tower_buff,
                 rotate_speed,
@@ -1376,7 +1425,7 @@ fn build_constructions(table: &Constructions) -> Result<BTreeMap<String, Constru
     Ok(map)
 }
 
-fn build_contraptions(table: &Contraptions) -> BTreeMap<String, ContraptionSpec> {
+fn build_contraptions(table: &Contraptions) -> Result<BTreeMap<String, ContraptionSpec>> {
     let mut map = BTreeMap::new();
     for row in table.shields() {
         map.insert(
@@ -1408,11 +1457,17 @@ fn build_contraptions(table: &Contraptions) -> BTreeMap<String, ContraptionSpec>
         );
     }
     for row in table.interceptors() {
+        let footprint = contraption_footprint(&row.layout_name)
+            .ok_or_else(|| {
+                Error::new(format!("contraption {} missing footprint", row.layout_name))
+            })?
+            .into();
         map.insert(
             row.layout_name.clone(),
             ContraptionSpec::Interceptor {
                 max_life: row.max_life,
                 exp: row.exp,
+                footprint,
                 path_radius: row.path_radius,
                 attack: row.attack,
                 range_min: q32_to_f64_rounded(row.range_min),
@@ -1428,7 +1483,7 @@ fn build_contraptions(table: &Contraptions) -> BTreeMap<String, ContraptionSpec>
             },
         );
     }
-    map
+    Ok(map)
 }
 
 fn buff_row_to_spec(row: &BuffRow) -> SkillBuffSpec {
@@ -2635,8 +2690,18 @@ mod tests {
         let units = cat["units"].as_object().unwrap();
         assert_eq!(units.len(), 35);
         assert_eq!(units["marksman"]["deployable"], true);
+        assert_eq!(
+            units["marksman"]["footprint"],
+            serde_json::json!({"width": 20, "depth": 20})
+        );
+        assert_eq!(
+            units["crawler"]["footprint"],
+            serde_json::json!({"width": 50, "depth": 20})
+        );
         assert_eq!(units["larva"]["deployable"], false);
+        assert!(units["larva"].get("footprint").is_none());
         assert_eq!(units["spider_mine"]["deployable"], false);
+        assert!(units["spider_mine"].get("footprint").is_none());
         for (name, unit) in units {
             assert_eq!(unit["reactor_score"].as_array().unwrap().len(), 9, "{name}");
             assert_eq!(unit["upgrade_exp"].as_array().unwrap().len(), 8, "{name}");
@@ -2650,9 +2715,32 @@ mod tests {
             .collect();
         assert_eq!(max_lives, vec![3400, 23_400, 59_400, 131_400, 235_400]);
         assert_eq!(cat["tower"]["exp"], 100);
+        assert_eq!(
+            cat["tower"]["footprint"],
+            serde_json::json!({"width": 20, "depth": 20})
+        );
+        assert_eq!(
+            cat["tower"]["positions"],
+            serde_json::json!([
+                {"name": "energy_tower", "index": 0, "position": {"x": -140, "y": -170}},
+                {"name": "research_center", "index": 1, "position": {"x": 140, "y": -170}}
+            ])
+        );
 
-        assert_eq!(cat["constructions"].as_object().unwrap().len(), 3);
-        assert_eq!(cat["contraptions"].as_object().unwrap().len(), 3);
+        let constructions = cat["constructions"].as_object().unwrap();
+        assert_eq!(constructions.len(), 3);
+        assert_eq!(
+            constructions["defensive_wall"]["footprint"],
+            serde_json::json!({"width": 60, "depth": 10})
+        );
+        let contraptions = cat["contraptions"].as_object().unwrap();
+        assert_eq!(contraptions.len(), 3);
+        assert_eq!(
+            contraptions["interceptor"]["footprint"],
+            serde_json::json!({"width": 30, "depth": 30})
+        );
+        assert!(contraptions["shield"].get("footprint").is_none());
+        assert!(contraptions["missile"].get("footprint").is_none());
 
         let skills = cat["battle_skills"].as_object().unwrap();
         assert_eq!(skills.len(), 22);

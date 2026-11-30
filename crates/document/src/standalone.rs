@@ -900,7 +900,6 @@ fn parse_opening_body(
                     .map_err(|e| format!("{side_name} tech_loadout: {e}"))?,
             );
         }
-        crate::board::normalize_expanded_opening_side(side_map, side_name)?;
     }
 
     let wire: OpeningWire = serde_yaml::from_value(YamlValue::Mapping(std::mem::take(fields)))
@@ -1031,14 +1030,7 @@ fn opening_side_to_json(
     );
     map.insert(
         "constructions".into(),
-        match format {
-            MatchFormat::Compact => {
-                serde_json::to_value(&side.constructions).map_err(|e| e.to_string())?
-            }
-            MatchFormat::Expanded => JsonValue::Array(crate::board::expanded_constructions_json(
-                &side.constructions,
-            )?),
-        },
+        serde_json::to_value(&side.constructions).map_err(|e| e.to_string())?,
     );
     Ok(JsonValue::Object(map))
 }
@@ -1059,9 +1051,7 @@ fn match_opening_side_to_json(side: &MatchSide, name: &str) -> Result<JsonValue,
     );
     map.insert(
         "constructions".into(),
-        JsonValue::Array(crate::board::expanded_constructions_json(
-            &side.constructions,
-        )?),
+        serde_json::to_value(&side.constructions).map_err(|e| e.to_string())?,
     );
     Ok(JsonValue::Object(map))
 }
@@ -1455,7 +1445,11 @@ mod tests {
         assert!(p0.get("history").is_none());
         assert!(p0["state"]["reinforce_pool"].is_array());
         assert!(p0["state"]["blue"]["tech_loadout"].is_object());
-        assert!(p0["state"]["blue"]["constructions"][0]["size"]["width"].is_i64());
+        assert!(
+            p0["state"]["blue"]["constructions"][0]
+                .get("size")
+                .is_none()
+        );
         assert!(p0["state"]["blue"].get("name").is_none());
         assert!(p0["state"]["blue"].get("elo_score").is_none());
 
@@ -1470,7 +1464,7 @@ mod tests {
     }
 
     #[test]
-    fn standalone_expanded_state_emits_and_validates_towers_and_entity_sizes() {
+    fn standalone_expanded_state_preserves_tower_levels_and_omits_sizes() {
         let doc = json!({
             "kind": "state",
             "round": 2,
@@ -1504,29 +1498,12 @@ mod tests {
         });
         let parsed = StandaloneState::from_json_value(&doc).unwrap();
         let expanded = parsed.to_json_value(MatchFormat::Expanded, false).unwrap();
-        assert!(expanded["blue"].get("tower_strengthen_levels").is_none());
-        assert_eq!(expanded["blue"]["towers"][1]["level"], 3);
-        assert_eq!(
-            expanded["blue"]["towers"][0]["size"],
-            json!({"width": 20, "depth": 20})
-        );
-        // Phantom Ray 50x20 in right flank becomes 20x50
-        assert_eq!(
-            expanded["blue"]["units"][0]["size"],
-            json!({"width": 20, "depth": 50})
-        );
-        assert!(expanded["blue"]["units"][1].get("size").is_none());
-        assert_eq!(
-            expanded["blue"]["constructions"][0]["size"],
-            json!({"width": 60, "depth": 10})
-        );
-        assert!(expanded["blue"]["contraptions"][0].get("size").is_none());
-        assert_eq!(
-            expanded["blue"]["contraptions"][1]["size"],
-            json!({"width": 30, "depth": 30})
-        );
+        assert_eq!(expanded["blue"]["tower_strengthen_levels"], json!([0, 3]));
+        assert!(expanded["blue"].get("towers").is_none());
+        assert!(expanded["blue"]["units"][0].get("size").is_none());
+        assert!(expanded["blue"]["constructions"][0].get("size").is_none());
+        assert!(expanded["blue"]["contraptions"][1].get("size").is_none());
 
-        // Round-trips cleanly through from_json_value -> compact -> expanded
         let reparsed = StandaloneState::from_json_value(&expanded).unwrap();
         assert_eq!(
             reparsed
@@ -1537,17 +1514,15 @@ mod tests {
         let compact = reparsed.to_json_value(MatchFormat::Compact, false).unwrap();
         assert_eq!(compact["blue"]["tower_strengthen_levels"], json!([0, 3]));
         assert!(compact["blue"].get("towers").is_none());
-        assert!(compact["blue"]["units"][0].get("size").is_none());
 
-        // Mismatched size is rejected
-        let mut wrong_size = expanded.clone();
-        wrong_size["blue"]["units"][0]["size"] = json!({"width": 50, "depth": 20});
-        assert!(StandaloneState::from_json_value(&wrong_size).is_err());
+        // Legacy `size` and `towers` keys are rejected as unknown fields
+        let mut with_size = expanded.clone();
+        with_size["blue"]["units"][0]["size"] = json!({"width": 20, "depth": 50});
+        assert!(StandaloneState::from_json_value(&with_size).is_err());
 
-        // Tombstone with size is rejected
-        let mut tomb_size = expanded;
-        tomb_size["blue"]["units"][1]["size"] = json!({"width": 60, "depth": 20});
-        assert!(StandaloneState::from_json_value(&tomb_size).is_err());
+        let mut with_towers = expanded;
+        with_towers["blue"]["towers"] = json!([{"name": "energy_tower", "index": 0, "position": {"x": -140, "y": -170}, "level": 0}]);
+        assert!(StandaloneState::from_json_value(&with_towers).is_err());
     }
 
     #[test]
