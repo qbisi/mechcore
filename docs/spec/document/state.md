@@ -387,6 +387,31 @@ battle_skills:
   - **`towers[]`**（仅 `round >= 1`）：固定写出两座基础设施及其 `{width: 20, depth: 20}` 占用与 `level`。
 - 读入侧严格校验上述实体几何：若输入携带了 `size` 但与当前目录/旋转/区域推导结果不一致、给 `recovered` 墓碑或 `shield`/`missile` 附带 `size`、修改 `towers` 的固定名称/索引/位置/尺寸、或在同一阵营中同时写出 `towers` 与 `tower_strengthen_levels`，一律拒绝。
 
+#### 5. 展开态战场技能与 `sub_effects` 字段
+
+为使下游求解器与评估模型在无需重新模拟团队随机流或重算定点数插值与网格裁切的前提下直接消费全部打击与地形空间落点，展开态（`mechcore format --expanded`、`mechcore rpc convert`/`act` `expanded: true`、以及 `mechcore solve`/`arena` 传入的 `problem`）在 `battle_skills` 对应条目上额外展开只读衍生字段 `sub_effects`（紧凑态严格省略；展开结果仅依赖 `round`、阵营与释放顺序，不依赖 `seed`）：
+
+- **覆盖范围与数量**：
+  1. **本回合释放的 14 类打击/Buff/地形技能（`battle_skills[].release`）**：
+     - **随机圆打击（2 种）**：`orbital_bombardment`（15 项）、`lightning_storm`（30 项）；
+     - **线式打击与地形（5 种）**：`ion_blast`（60 项）、`incendiary_bomb`（7 项）、`sticky_oil_bomb`（7 项）、`acid_blast`（7 项）、`smoke_bomb`（7 项）；
+     - **单点圆打击与 Buff（7 种）**：`missile_strike`、`heavy_missile_strike`、`nuke`、`orbital_javelin`、`electromagnetic_impact`、`electromagnetic_blast`、`photon_emission`（各 1 项）。
+  2. **跨回合滞留油田（`battle_skills[].standing[]`，仅 `sticky_oil_bomb`）**：
+     - 仅展开依然存活的油斑点位（`grid_rows` 为空时按 `0..=6` 共 7 项；非空时按 `grid_rows` 升序键展开）。
+  3. **保持不展开（禁止携带 `sub_effects`）**：5 种空投召唤技能（`underground_threat`、`rhino_assault`、`wasp_swarm`、`mobilize_battleship`、`vulcans_descent`）、`mobile_beacon` / `mobile_beacon_card`、`shield_airdrop`（含本回合释放与 `standing` 滞留盾），以及部署期技能（`field_recovery`、`redeployment`、`intensive_training`）。
+- **结构与坐标系规范**：
+  - **释放条目 `release.sub_effects`**：按技能激活/落地顺序排列，每项自包含 `{tick, position: {x, y}, radius}`：
+    - `tick`（`u64`）：该子效果在**未受护盾拦截**时预计落地的逻辑帧号（若不可穿盾的子效果在途中被有效护盾拦截，可能提前耗散，且拦截后的地形技能不会生成地面残留）；
+    - `position: {x, y}`（`f64` 米）：**所属阵营局部坐标系**下的预计落点圆心位置（与同条 `target.area` 及己方 `units[].position` 同系；随机圆按同一阵营 `release.order` 升序共享消耗 `FightTeam.random` 流 `(round + team) * 4444`，线式点由世界坐标定点数线式散射算得再映回局部系）；
+    - `radius`（`f64` 米）：该子效果作用半径（取配置 `sub_effect_range`，单点 Buff/打击等同 `effect_range`）。
+  - **滞留油田 `standing[].sub_effects`**：每项为 `{tick: 0, position: {x, y}, radius: 30.0, coverage}`：
+    - `tick` 固定为 `0`，`radius` 为油斑标准半径 `30.0` 米，`position` 为该存活圆斑在所属阵营局部坐标系下的精确圆心；
+    - `coverage`（`f64`，取值 `[0.0, 1.0]`）：该圆斑与 `12 × 12` 五米网格模板求交并应用 `grid_rows` 裁切掩码后依然存活的格子占比（`grid_rows` 为空或该点对应列表为 `[]` 时为 `1.0`）。
+- **读入侧回读校验**：读入状态文档时严格核对 `sub_effects` 后剥离还原为内部紧凑结构：
+  - 若在不支持展开的技能释放、部署期技能或 `standing` 护盾上出现 `sub_effects`，直接拒绝；
+  - 若条目数、排序或 `tick` 与引擎定点数展开结果不一致，直接拒绝；
+  - 对 `position.x`、`position.y`、`radius` 与 `coverage`（释放条目必须省略 `coverage`，滞留油田必须携带且为有限浮点数）要求与重算值绝对误差不超过 `1e-3`（容忍 `Q32.32` 转 `f64` 的定点舍入误差），越界或出现非有限浮点一律拒绝。
+
 ---
 
 ## 命名约定

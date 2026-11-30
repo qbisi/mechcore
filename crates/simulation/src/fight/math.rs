@@ -1,4 +1,7 @@
-pub(crate) use mechcore_document::fixed::fpcs_sqrt_fastest;
+pub(crate) use mechcore_document::fixed::{
+    clamp_magnitude_q32_raw, fpcs_sqrt_fastest, fpoint_less_or_equal, native_q32_magnitude,
+    q32_div, q32_mul,
+};
 
 use super::*;
 
@@ -180,37 +183,6 @@ pub(in crate::fight) fn q32_to_space_rounded(value: i64) -> i64 {
     i64::try_from(rounded).unwrap_or(if rounded < 0 { i64::MIN } else { i64::MAX })
 }
 
-/// `FPoint.op_Multiply`: finite products retain their low 64 bits; its
-/// infinity and NaN sentinels are handled before the ordinary product.
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "native finite FPoint multiplication wraps"
-)]
-pub(in crate::fight) fn q32_mul(left: i64, right: i64) -> i64 {
-    const NAN: i64 = i64::MIN + 1;
-    if left == NAN || right == NAN {
-        return NAN;
-    }
-    if [i64::MIN, i64::MAX].contains(&left) || [i64::MIN, i64::MAX].contains(&right) {
-        return match left.signum() * right.signum() {
-            0 => NAN,
-            1 => i64::MAX,
-            _ => i64::MIN,
-        };
-    }
-    ((i128::from(left) * i128::from(right)) >> 32) as i64
-}
-
-/// `FPoint.op_LessThanOrEqual`: differences of up to 43 raw count as equal.
-pub(in crate::fight) fn fpoint_less_or_equal(left: i64, right: i64) -> bool {
-    const NAN: i64 = i64::MIN + 1;
-    if left == NAN || right == NAN {
-        return false;
-    }
-    let difference = left.wrapping_sub(right);
-    difference < 0 || difference <= 43
-}
-
 /// `FPoint.Min`: the smaller, except that a smaller one within 43 raw of
 /// the other answers the other.
 pub(in crate::fight) fn fpoint_min(left: i64, right: i64) -> i64 {
@@ -223,29 +195,6 @@ pub(in crate::fight) fn fpoint_min(left: i64, right: i64) -> i64 {
     } else {
         left
     }
-}
-
-pub(in crate::fight) fn q32_div(numerator: i64, denominator: i64) -> i64 {
-    if denominator == 0 {
-        return if numerator < 0 { i64::MIN } else { i64::MAX };
-    }
-    let scaled = u128::from(numerator.unsigned_abs()) << 32;
-    let divisor = u128::from(denominator.unsigned_abs());
-    let quotient = scaled / divisor;
-    let remainder = scaled % divisor;
-    let rounded = quotient.saturating_add(u128::from(remainder.saturating_mul(2) >= divisor));
-    if (numerator < 0) == (denominator < 0) {
-        i64::try_from(rounded).unwrap_or(i64::MAX)
-    } else {
-        i64::try_from(rounded)
-            .ok()
-            .and_then(i64::checked_neg)
-            .unwrap_or(i64::MIN)
-    }
-}
-
-pub(in crate::fight) fn native_q32_magnitude(x: i64, z: i64) -> i64 {
-    fpcs_sqrt_fastest(q32_mul(x, x).saturating_add(q32_mul(z, z)))
 }
 
 pub(in crate::fight) fn native_q32_magnitude_3d(x: i64, y: i64, z: i64) -> i64 {

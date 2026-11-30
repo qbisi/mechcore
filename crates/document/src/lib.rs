@@ -37,10 +37,12 @@ pub mod names;
 pub mod normalize;
 pub mod opening;
 pub mod project;
+pub mod random;
 pub mod reactor_damage;
 #[cfg(feature = "convert")]
 pub mod record;
 pub mod reinforcement;
+pub mod skill_effects;
 mod spelling;
 pub mod standalone;
 pub mod targets;

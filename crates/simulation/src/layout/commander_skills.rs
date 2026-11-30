@@ -6,6 +6,8 @@
 //! `docs/rules/battle_skill.md` states what they do. Every other battle skill
 //! is refused by name.
 
+use mechcore_document::fixed::{LOGIC_DELTA_RAW, q32_mul};
+use mechcore_document::skill_effects::{skill_lands_on, skill_schedule_landings, skill_ticks};
 use mechcore_document::{BattleSkill, OilArea};
 use serde::Deserialize;
 
@@ -17,9 +19,6 @@ use crate::{
 
 const DEFAULT_EFFECTS: &str = include_str!("../../../../config/commander_skill_effects.yaml");
 const SPACE: i64 = 1_000;
-/// `FightUtility.LogicDeltaTime`, the seconds of one tick as the build's
-/// `FPoint` holds them, which a row's times are divided by.
-const LOGIC_DELTA_RAW: i64 = 0x0CCC_CCCC;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1312,64 +1311,37 @@ fn summon(named: &str, row: &SupportSkillRow, units: &UnitConfigs) -> Result<Sum
 /// tick's step is a hair under a twentieth of a second's, so a fall of a whole
 /// number of twentieths takes one step more.
 fn lands_on(start_raw: i64, move_time_raw: i64, speed_raw: i64) -> Result<u64> {
-    let prepare = (ticks(start_raw)? - ticks(move_time_raw)?).max(1);
-    let falls = if speed_raw == 0 {
-        1
-    } else {
-        let height = multiply(speed_raw, start_raw.min(move_time_raw));
-        let step = multiply(speed_raw, LOGIC_DELTA_RAW);
-        (height + step - 1) / step
-    };
-    u64::try_from(prepare + 1 + falls)
-        .map_err(|_| Error::new("a battle skill lands before the fight begins"))
+    skill_lands_on(start_raw, move_time_raw, speed_raw).map_err(Error::new)
 }
 
 /// When each of a strike's sub-effects lands, and how it falls.
-///
-/// `CSRS_Perform` enters with its `time` at `(startTime - subEffectTime) /
-/// LogicDeltaTime` and adds one on every update; after its agents have moved
-/// it activates the next sub-effect, at most one an update, once `startTime +
-/// subEffectIntervalTime x activated - subEffectTime`, each in whole ticks, is
-/// no later than that `time`, and on every update when `subEffectTime` is
-/// zero. The first is activated on its first update, which is the one
-/// `lands_on` and `fall` count, and a later one that many updates after.
 fn schedule(row: &Timing) -> Result<Vec<(u64, Fall)>> {
-    let first_lands = lands_on(
-        row.start_time,
-        row.sub_effect_move_time,
-        row.sub_effect_move_speed,
-    )?;
     let first_fall = fall(
         row.start_time,
         row.sub_effect_move_time,
         row.sub_effect_move_speed,
         row.sub_effect_default_height,
     )?;
-    let (start, interval, move_time) = (
-        ticks(row.start_time)?,
-        ticks(row.sub_effect_interval_time)?,
-        ticks(row.sub_effect_move_time)?,
-    );
-    let entered = ticks(row.start_time.saturating_sub(row.sub_effect_move_time))?;
-    let mut update = 0_i64;
-    let mut landings = Vec::new();
-    for activated in 0..i64::from(row.sub_effect_count.max(1)) {
-        update = if row.sub_effect_move_time == 0 {
-            update + 1
-        } else {
-            (update + 1).max(start + interval * activated - move_time - entered)
-        };
-        let later = u64::try_from(update - 1)
-            .map_err(|_| Error::new("a sub-effect is activated before the first"))?;
-        landings.push((
-            first_lands + later,
-            Fall {
-                first_move_on: first_fall.first_move_on + later,
-                ..first_fall
-            },
-        ));
-    }
-    Ok(landings)
+    let landings = skill_schedule_landings(
+        row.start_time,
+        row.sub_effect_move_time,
+        row.sub_effect_move_speed,
+        row.sub_effect_interval_time,
+        row.sub_effect_count,
+    )
+    .map_err(Error::new)?;
+    Ok(landings
+        .into_iter()
+        .map(|(lands_on, later)| {
+            (
+                lands_on,
+                Fall {
+                    first_move_on: first_fall.first_move_on + later,
+                    ..first_fall
+                },
+            )
+        })
+        .collect())
 }
 
 /// What times a row's sub-effects: when its release lands, how they fall,
@@ -1427,16 +1399,11 @@ fn fall(start_raw: i64, move_time_raw: i64, speed_raw: i64, floor_raw: i64) -> R
     Ok(Fall {
         first_move_on: u64::try_from(prepare + 2)
             .map_err(|_| Error::new("a battle skill falls before the fight begins"))?,
-        start_q32: floor_raw.saturating_add(multiply(speed_raw, start_raw.min(move_time_raw))),
+        start_q32: floor_raw.saturating_add(q32_mul(speed_raw, start_raw.min(move_time_raw))),
         floor_q32: floor_raw,
-        step_q32: multiply(speed_raw, LOGIC_DELTA_RAW),
+        step_q32: q32_mul(speed_raw, LOGIC_DELTA_RAW),
         moves: speed_raw != 0,
     })
-}
-
-/// `FPoint` multiplication.
-fn multiply(left: i64, right: i64) -> i64 {
-    i64::try_from((i128::from(left) * i128::from(right)) >> 32).unwrap_or(i64::MAX)
 }
 
 /// A time in seconds as whole ticks, `(int)(time / LogicDeltaTime)` in `FPoint`
@@ -1467,20 +1434,7 @@ pub(crate) fn sand_fog(source: crate::modifier::MoveAbilityRangeItem) -> Result<
 }
 
 pub(crate) fn ticks(seconds_raw: i64) -> Result<i64> {
-    let scaled = u128::from(seconds_raw.unsigned_abs()) << 32;
-    let divisor = u128::from(LOGIC_DELTA_RAW.unsigned_abs());
-    let magnitude = scaled / divisor + u128::from((scaled % divisor) * 2 >= divisor);
-    let magnitude = i128::try_from(magnitude).unwrap_or(i128::MAX);
-    let quotient = if seconds_raw < 0 {
-        -magnitude
-    } else {
-        magnitude
-    };
-    i64::try_from(quotient >> 32).map_err(|_| {
-        Error::new(format!(
-            "a battle skill time of {seconds_raw} is not a tick count"
-        ))
-    })
+    skill_ticks(seconds_raw).map_err(Error::new)
 }
 
 /// A waypoint skill's release, `CSRC_WayPoint`: no sub-effect lands. The

@@ -1056,15 +1056,9 @@ impl Simulation {
     /// from it before the fight has begun.
     pub(in crate::fight) fn start_side_streams(&mut self, round: u32) {
         for team in [0_u32, 1] {
-            self.team_random.entry(team).or_insert_with(|| {
-                GrRandom::new(u64::from(
-                    round
-                        .cast_signed()
-                        .wrapping_add(team.cast_signed())
-                        .wrapping_mul(4_444)
-                        .cast_unsigned(),
-                ))
-            });
+            self.team_random
+                .entry(team)
+                .or_insert_with(|| GrRandom::team_stream(round, team));
         }
     }
 

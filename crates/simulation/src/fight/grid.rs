@@ -10,20 +10,21 @@
 //! the other's cells (`ConvertToLocalSpace`). `docs/rules/terrain.md` states
 //! the rule.
 
+use mechcore_document::skill_effects::{
+    GRID_TEMPLATE_ROWS, GridTemplate, circle_grid_template, grid_data,
+};
 use mechcore_mcfr::TerrainGridState;
 
-use super::{fpoint_less_or_equal, native_q32_magnitude, q32_div, q32_mul};
+use super::{q32_div, q32_mul};
 use crate::{Error, Result};
 
 /// `RangeItemEffectLayerGrid.gridSize`, five metres.
 const GRID_SIZE: i64 = 5 << 32;
-/// `gridHalfSize`: `gridSize` times `FPoint.C0_5`.
-const GRID_HALF_SIZE: i64 = GRID_SIZE / 2;
 /// `GridBlockInt.MAX_SIZE_HALF`: sixteen cells. A circle this wide or wider
 /// is compared as a `GridBlockLong`, which is not read.
 const MAX_SIZE_HALF: i64 = GRID_SIZE << 4;
 /// A grid's 32 rows of 32 cells.
-const ROWS: usize = 32;
+const ROWS: usize = GRID_TEMPLATE_ROWS;
 
 /// A `GridBlockInt`: the centre of its first cell, its size in cells, and its
 /// rows, `grids[y]` holding cell `x` at bit `31 - x`.
@@ -37,35 +38,6 @@ pub(in crate::fight) struct GridBlock {
 
 /// A circle: its centre and radius, Q32.32 metres.
 pub(in crate::fight) type Circle = (i64, i64, i64);
-
-/// `FPoint.RoundToInt`: to the nearest whole, a half to the even one.
-fn round_to_int(value: i64) -> i64 {
-    let (whole, fraction) = (value >> 32, value & 0xFFFF_FFFF);
-    match fraction.cmp(&0x8000_0000) {
-        std::cmp::Ordering::Less => whole,
-        std::cmp::Ordering::Greater => whole + 1,
-        std::cmp::Ordering::Equal => whole + (whole & 1),
-    }
-}
-
-/// `GridBlockInt.CalculateGridDataForCheck`: the centre of the first cell,
-/// the circle's lower corner rounded to the lattice, and how many cells span
-/// the circle.
-fn grid_data((x, y, radius): Circle) -> (i64, i64, usize) {
-    let corner = |centre: i64| {
-        q32_mul(
-            round_to_int(q32_div(centre.saturating_sub(radius), GRID_SIZE)) << 32,
-            GRID_SIZE,
-        )
-        .saturating_add(GRID_HALF_SIZE)
-    };
-    let count = (q32_div(radius.saturating_mul(2), GRID_SIZE) + (1 << 32)) >> 32;
-    (
-        corner(x),
-        corner(y),
-        usize::try_from(count).unwrap_or_default(),
-    )
-}
 
 /// `FightRange.Overlaps` of a circle and a rectangle: the rectangle's point
 /// nearest the circle's centre strictly inside the circle.
@@ -85,38 +57,13 @@ impl GridBlock {
     /// radius: the circle centred at `(r, r)`, each cell set whose centre it
     /// contains, and the size the set cells span.
     fn template(radius: i64) -> Result<Self> {
-        let (position_x, position_y, count) = grid_data((radius, radius, radius));
-        if count > ROWS {
-            return Err(Error::new(
-                "a terrain wider than a grid's 32 cells is not read".to_owned(),
-            ));
-        }
-        let mut grid = Self {
-            position_x,
-            position_y,
-            size: (0, 0),
-            rows: [0; ROWS],
-        };
-        for (y, row) in grid.rows.iter_mut().enumerate().take(count) {
-            let cell_y = position_y + (i64::try_from(y).unwrap_or_default() << 32) * 5;
-            let mut any = false;
-            for x in 0..count {
-                let cell_x = position_x + (i64::try_from(x).unwrap_or_default() << 32) * 5;
-                if fpoint_less_or_equal(
-                    native_q32_magnitude(cell_x - radius, cell_y - radius),
-                    radius,
-                ) {
-                    *row |= 1 << (31 - x);
-                    grid.size.0 = grid.size.0.max(u32::try_from(x).unwrap_or_default());
-                    any = true;
-                }
-            }
-            if any {
-                grid.size.1 = grid.size.1.max(u32::try_from(y).unwrap_or_default());
-            }
-        }
-        grid.size = (grid.size.0 + 1, grid.size.1 + 1);
-        Ok(grid)
+        let tmpl = circle_grid_template(radius).map_err(Error::new)?;
+        Ok(Self {
+            position_x: tmpl.position_x,
+            position_y: tmpl.position_y,
+            size: tmpl.size,
+            rows: tmpl.rows,
+        })
     }
 
     /// `FightCacheData.GetGridBlockInt` then `GridBlockInt.Create`: the
@@ -233,20 +180,13 @@ impl GridBlock {
     /// The grid as a recording reads it: the native rows taken as columns,
     /// so its row `i` holds cell `(i, j)` at bit `j`.
     pub(in crate::fight) fn recorded(&self) -> TerrainGridState {
-        let mut rows = vec![0_u32; usize::try_from(self.size.1).unwrap_or_default()];
-        for (x, column) in self
-            .rows
-            .iter()
-            .copied()
-            .enumerate()
-            .take(usize::try_from(self.size.0).unwrap_or_default())
-        {
-            for (y, row) in rows.iter_mut().enumerate() {
-                if column & (1 << (31 - y)) != 0 {
-                    *row |= 1 << x;
-                }
-            }
+        let rows = GridTemplate {
+            position_x: self.position_x,
+            position_y: self.position_y,
+            size: self.size,
+            rows: self.rows,
         }
+        .recorded_rows();
         TerrainGridState {
             origin_x: self.position_x,
             origin_y: self.position_y,
