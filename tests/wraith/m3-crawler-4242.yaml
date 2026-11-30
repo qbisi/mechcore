@@ -6,14 +6,20 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   units:
-  - {name: wraith, index: 0, position: {x: 5, y: -175}, exp: 0/10/2250, source: joined}
-  - {name: wraith, index: 1, position: {x: 5, y: -135}, exp: 0/38/2250, source: joined}
-  - {name: wraith, index: 2, position: {x: 5, y: -95}, exp: 0/144/2250, source: joined}
+  - {name: wraith, index: 0, position: {x: 5, y: -175}, source: joined}
+  - {name: wraith, index: 1, position: {x: 5, y: -135}, source: joined}
+  - {name: wraith, index: 2, position: {x: 5, y: -95}, source: joined}
 red:
-  core_damage: 750
   units:
   - {name: crawler, index: 0, position: {x: 5, y: -100}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 10}
+    - {index: 1, exp: 38}
+    - {index: 2, exp: 144}
+  red: {core_damage: 750}
 ticks: 247
 hash: 27:05afa9327e741e2e22746741ebf1ba6abe9a07763c158468654335c810ef6289

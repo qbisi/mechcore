@@ -721,57 +721,74 @@ impl Layout {
     #[must_use]
     pub fn normalized(mut self) -> Self {
         for side in [&mut self.blue, &mut self.red] {
-            side.officers.sort_unstable();
-            side.techs.sort_unstable();
-            side.blueprints.sort_unstable();
-            side.energy_tower_skills.sort_unstable();
-            if side.tower_strengthen_levels.iter().all(|level| *level == 0) {
-                side.tower_strengthen_levels.clear();
-            }
-            side.units.sort_by_key(|formation| formation.index);
-            side.constructions
-                .sort_by_key(|construction| construction.index);
-            side.contraptions
-                .sort_by_key(|contraption| contraption.index);
-            // Standing entries come first, in their defined order; the
-            // releases follow in the order written, which is release order.
-            let (mut standing, releases): (Vec<_>, Vec<_>) =
-                std::mem::take(&mut side.battle_skills)
-                    .into_iter()
-                    .partition(|entry| matches!(entry, BattleSkillEntry::Standing(_)));
-            standing.sort_by_cached_key(|entry| match entry {
-                BattleSkillEntry::Standing(standing) => standing.sort_key(),
-                BattleSkillEntry::Release(_) => unreachable!("partitioned out"),
-            });
-            side.battle_skills = standing.into_iter().chain(releases).collect();
-            for formation in &mut side.units {
-                if formation.record_position == Some(formation.position) {
-                    formation.record_position = None;
-                }
-                if formation.record_rotated == Some(formation.rotated.unwrap_or(false)) {
-                    formation.record_rotated = None;
-                }
-                if formation.level == Some(1) {
-                    formation.level = None;
-                }
-                if formation.exp.is_some_and(|exp| exp.current == 0) {
-                    formation.exp = None;
-                }
-                if formation.rotated == Some(false) {
-                    formation.rotated = None;
-                }
-                if formation.travelling == Some(false) {
-                    formation.travelling = None;
-                }
-            }
-            for entry in &mut side.battle_skills {
-                if let BattleSkillEntry::Standing(Standing::Oil(area)) = entry {
-                    area.normalize_grid_rows();
-                }
-            }
+            let _ = normalize_side(side);
         }
         self
     }
+}
+
+/// Normalizes one side of a layout in place, returning the mapping from old to
+/// new `battle_skills` ordinals.
+pub(crate) fn normalize_side(side: &mut Side) -> Vec<usize> {
+    side.officers.sort_unstable();
+    side.techs.sort_unstable();
+    side.blueprints.sort_unstable();
+    side.energy_tower_skills.sort_unstable();
+    if side.tower_strengthen_levels.iter().all(|level| *level == 0) {
+        side.tower_strengthen_levels.clear();
+    }
+    side.units.sort_by_key(|formation| formation.index);
+    side.constructions
+        .sort_by_key(|construction| construction.index);
+    side.contraptions
+        .sort_by_key(|contraption| contraption.index);
+    // Standing entries come first, in their defined order; the
+    // releases follow in the order written, which is release order.
+    let raw_skills = std::mem::take(&mut side.battle_skills);
+    let mut old_to_new = vec![0; raw_skills.len()];
+    let (mut standing, releases): (Vec<_>, Vec<_>) = raw_skills
+        .into_iter()
+        .enumerate()
+        .partition(|(_, entry)| matches!(entry, BattleSkillEntry::Standing(_)));
+    standing.sort_by_cached_key(|(_, entry)| match entry {
+        BattleSkillEntry::Standing(standing) => standing.sort_key(),
+        BattleSkillEntry::Release(_) => unreachable!("partitioned out"),
+    });
+    let reordered: Vec<_> = standing.into_iter().chain(releases).collect();
+    side.battle_skills = reordered
+        .into_iter()
+        .enumerate()
+        .map(|(new_idx, (old_idx, entry))| {
+            old_to_new[old_idx] = new_idx;
+            entry
+        })
+        .collect();
+    for formation in &mut side.units {
+        if formation.record_position == Some(formation.position) {
+            formation.record_position = None;
+        }
+        if formation.record_rotated == Some(formation.rotated.unwrap_or(false)) {
+            formation.record_rotated = None;
+        }
+        if formation.level == Some(1) {
+            formation.level = None;
+        }
+        if formation.exp.is_some_and(|exp| exp.current == 0) {
+            formation.exp = None;
+        }
+        if formation.rotated == Some(false) {
+            formation.rotated = None;
+        }
+        if formation.travelling == Some(false) {
+            formation.travelling = None;
+        }
+    }
+    for entry in &mut side.battle_skills {
+        if let BattleSkillEntry::Standing(Standing::Oil(area)) = entry {
+            area.normalize_grid_rows();
+        }
+    }
+    old_to_new
 }
 
 /// Parses and validates one public layout YAML document.

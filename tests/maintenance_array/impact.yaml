@@ -8,16 +8,20 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 200
   techs:
     typhoon: [maintenance_array]
   units:
   - {name: typhoon, index: 0, position: {x: 0, y: -100}, level: 6, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: rhino, index: 0, position: {x: 5, y: -45}, level: 6, exp: 0/6600/6669, source: joined}
+  - {name: rhino, index: 0, position: {x: 5, y: -45}, level: 6, source: joined}
   battle_skills:
   - {name: electromagnetic_impact, positions: [{x: 0, y: 100}]}
+outcome:
+  blue: {core_damage: 200}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 6600}
 ticks: 258
 hash: 27:3b1f0273ac03cad9629525615540ebcb9e77fadec0073ae1663295ebfe64dcca

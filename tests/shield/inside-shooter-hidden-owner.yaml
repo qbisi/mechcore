@@ -11,34 +11,45 @@ map_id: 1021
 seed: 773325919
 round: 3
 blue:
-  core_damage: 201
   officers: [advanced_offensive_tactics, advanced_power_system, fire_badger_specialist]
   techs:
     fang: [ignite]
   blueprints: [attack_enhancement]
   tower_strengthen_levels: [1, 3]
   units:
-  - {name: fang, index: 0, position: {x: -160, y: -45}, level: 6, exp: 1739/1739/3479, rotated: true, equipments: [photon_coating]}
-  - {name: fire_badger, index: 1, position: {x: 255, y: -260}, exp: 0/953/1400, source: delivered}
-  - {name: mountain, index: 2, position: {x: 215, y: -125}, level: 6, exp: 0/3107/18556, source: joined}
+  - {name: fang, index: 0, position: {x: -160, y: -45}, level: 6, exp: 1739/3479, rotated: true, equipments: [photon_coating]}
+  - {name: fire_badger, index: 1, position: {x: 255, y: -260}, source: delivered}
+  - {name: mountain, index: 2, position: {x: 215, y: -125}, level: 6, source: joined}
   contraptions:
-  - {name: interceptor, index: 0, position: {x: -285, y: -205}, retained: false}
+  - {name: interceptor, index: 0, position: {x: -285, y: -205}}
   battle_skills:
   - {name: lightning_storm, positions: [{x: -285, y: -65}]}
 red:
-  core_damage: 634
   officers: [advanced_defensive_tactics, advanced_defensive_tactics, speed_specialist, mass_produced_sandworm]
   techs:
     sandworm: [replicate]
   blueprints: [attack_enhancement]
   tower_strengthen_levels: [1, 3]
   units:
-  - {name: sandworm, index: 0, position: {x: 50, y: -50}, level: 2, exp: 0/1816/4506, rotated: true, equipments: [barrier], source: joined}
-  - {name: phantom_ray, index: 1, position: {x: -255, y: -210}, level: 2, exp: 0/132/2253, source: joined}
+  - {name: sandworm, index: 0, position: {x: 50, y: -50}, level: 2, rotated: true, equipments: [barrier], source: joined}
+  - {name: phantom_ray, index: 1, position: {x: -255, y: -210}, level: 2, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   battle_skills:
   - {name: acid_blast, positions: [{x: 140, y: -160}, {x: 70, y: -210}]}
+outcome:
+  blue:
+    core_damage: 201
+    units:
+    - {index: 1, exp: 953}
+    - {index: 2, exp: 3107}
+    interceptors:
+    - {index: 0, retained: false}
+  red:
+    core_damage: 634
+    units:
+    - {index: 0, exp: 1816}
+    - {index: 1, exp: 132}
 asserts:
 - sql: |-
     SELECT tick,unit_id,visibility,life__current FROM units WHERE unit_id=23 AND tick BETWEEN 96 AND 98 ORDER BY tick

@@ -12,16 +12,24 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 400
   techs:
     vulcan: [incendiary_bomb]
   units:
-  - {name: vulcan, index: 0, position: {x: 0, y: -200}, exp: 0/200/2200, source: joined}
+  - {name: vulcan, index: 0, position: {x: 0, y: -200}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: rhino, index: 0, position: {x: 5, y: -155}, exp: 0/800/1150, source: joined}
-  - {name: rhino, index: 1, position: {x: 45, y: -155}, exp: 0/200/1150, source: joined}
+  - {name: rhino, index: 0, position: {x: 5, y: -155}, source: joined}
+  - {name: rhino, index: 1, position: {x: 45, y: -155}, source: joined}
   - {name: marksman, index: 2, position: {x: -40, y: -100}, source: joined}
+outcome:
+  blue:
+    core_damage: 400
+    units:
+    - {index: 0, exp: 200}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 800}
+    - {index: 1, exp: 200}
 ticks: 434
 hash: 27:3fafc0b3a08cd093900ba1e3454c839e4a629adfdbd3cdb2e34f0b2477b102f6

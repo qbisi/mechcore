@@ -8,36 +8,49 @@ map_id: 1021
 seed: 1944955828
 round: 3
 blue:
-  core_damage: 449
   officers: [quick_teleport, advanced_power_system, sabertooth_specialist, extended_range_arclight]
   techs:
     arclight: [electromagnetic_shot, armor_enhancement, anti_aircraft_ammunition, shockwave, range_enhancement, elite_marksman, charged_shot]
   tower_strengthen_levels: [4, 4]
   units:
   - {name: sabertooth, index: 0, position: {x: -75, y: -215}, source: delivered}
-  - {name: arclight, index: 1, position: {x: -340, y: 260}, level: 3, exp: 0/320/2671, equipments: [dominion_core], travelling: true, source: joined}
-  - {name: vortex, index: 2, position: {x: -180, y: -110}, level: 4, exp: 0/402/3368, source: joined}
+  - {name: arclight, index: 1, position: {x: -340, y: 260}, level: 3, equipments: [dominion_core], travelling: true, source: joined}
+  - {name: vortex, index: 2, position: {x: -180, y: -110}, level: 4, source: joined}
   contraptions:
-  - {name: interceptor, index: 0, position: {x: 115, y: -295}, retained: false}
+  - {name: interceptor, index: 0, position: {x: 115, y: -295}}
   battle_skills:
   - {name: heavy_missile_strike, positions: [{x: -180, y: -175}]}
 red:
-  core_damage: 0
   officers: [quick_teleport, fire_badger_specialist, extended_range_fortress]
   blueprints: [attack_enhancement]
   energy_tower_skills: [enhanced_range, high_mobility]
   tower_strengthen_levels: [4, 3]
   units:
   - {name: fire_badger, index: 0, position: {x: 55, y: -70}, source: delivered}
-  - {name: fortress, index: 1, position: {x: 320, y: 180}, exp: 0/950/1600, equipments: [anti_interference_module], travelling: true, source: joined}
-  - {name: void_eye, index: 2, position: {x: 90, y: -120}, level: 7, exp: 0/2250/4093, source: joined}
+  - {name: fortress, index: 1, position: {x: 320, y: 180}, equipments: [anti_interference_module], travelling: true, source: joined}
+  - {name: void_eye, index: 2, position: {x: 90, y: -120}, level: 7, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
   contraptions:
-  - {name: shield, index: 0, position: {x: 80, y: -125}, retained: false}
+  - {name: shield, index: 0, position: {x: 80, y: -125}}
   battle_skills:
   - {name: ion_blast, positions: [{x: -240, y: 195}, {x: 115, y: -235}]}
+outcome:
+  blue:
+    core_damage: 449
+    units:
+    - {index: 1, exp: 320}
+    - {index: 2, exp: 402}
+    interceptors:
+    - {index: 0, retained: false}
+  red:
+    core_damage: 0
+    units:
+    - {index: 1, exp: 950}
+    - {index: 2, exp: 2250}
+    shields:
+    - {source: contraption, index: 0, retained: false}
 asserts:
 - sql: |
     SELECT tick, object__id, absorbed_by__kind, absorbed_by__id

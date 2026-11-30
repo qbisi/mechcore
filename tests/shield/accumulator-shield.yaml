@@ -12,17 +12,22 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     vortex: [accumulator_shield]
   units:
-  - {name: vortex, index: 0, position: {x: 0, y: -170}, exp: 0/120/750, source: joined}
-  - {name: fortress, index: 1, position: {x: 0, y: -120}, exp: 0/464/1600, source: joined}
+  - {name: vortex, index: 0, position: {x: 0, y: -170}, source: joined}
+  - {name: fortress, index: 1, position: {x: 0, y: -120}, source: joined}
 red:
-  core_damage: 450
   units:
   - {name: crawler, index: 0, position: {x: -45, y: -60}, source: joined}
   - {name: crawler, index: 1, position: {x: 45, y: -60}, source: joined}
   - {name: marksman, index: 2, position: {x: 0, y: -40}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 120}
+    - {index: 1, exp: 464}
+  red: {core_damage: 450}
 ticks: 534
 hash: 27:fe9d9a75dc857dc57460293cdcb742a15fe1518bf5a44c0c9817eee089bd8018

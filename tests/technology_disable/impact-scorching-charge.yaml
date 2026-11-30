@@ -12,18 +12,24 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   units:
-  - {name: marksman, index: 0, position: {x: -40, y: -100}, exp: 0/134/650, source: joined}
-  - {name: marksman, index: 1, position: {x: 0, y: -100}, exp: 0/134/650, source: joined}
-  - {name: marksman, index: 2, position: {x: 40, y: -100}, exp: 0/134/650, source: joined}
+  - {name: marksman, index: 0, position: {x: -40, y: -100}, source: joined}
+  - {name: marksman, index: 1, position: {x: 0, y: -100}, source: joined}
+  - {name: marksman, index: 2, position: {x: 40, y: -100}, source: joined}
   battle_skills:
   - {name: electromagnetic_impact, positions: [{x: -5, y: 30}]}
 red:
-  core_damage: 300
   techs:
     fire_badger: [scorching_charge]
   units:
   - {name: fire_badger, index: 0, position: {x: 5, y: -40}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 134}
+    - {index: 1, exp: 134}
+    - {index: 2, exp: 134}
+  red: {core_damage: 300}
 ticks: 160
 hash: 27:079846425a094f5499ca0b73e39dc23ae609a4a79469235f17f2fd4ad618961e

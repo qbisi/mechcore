@@ -2,7 +2,7 @@
 
 ## 范围
 
-战斗文档（`kind: fight`）在单场战斗所起步的[布局](layout.md)之上直接叠加结算结果，完整包含起始布局、本次战斗使用的随机种子 `seed`、逐对象归位的战后结算字段、可选的录制 SQL 断言（`asserts`）以及可选的轨迹哈希钉住（`ticks` 与 `hash`）。任何模拟后端以该 `seed` 执行其起始布局，都必须得出与文档一致的结算结果。
+战斗文档（`kind: fight`）在单场战斗所起步的[布局](layout.md)旁独立记录本次战斗的结局（`outcome`），完整包含纯净起始布局（`blue` / `red`）、本次战斗使用的随机种子 `seed`、根级 `outcome` 结局段、可选的录制 SQL 断言（`asserts`）以及可选的轨迹哈希钉住（`ticks` 与 `hash`）。任何模拟后端以该 `seed` 执行其起始布局，都必须得出与文档一致的 `outcome`。
 
 ```yaml
 kind: fight
@@ -10,44 +10,57 @@ source: game
 seed: 4242
 round: 3
 blue:
-  core_damage: 0
   officers: [extended_range_marksman]
   units:
-  - {name: marksman, index: 0, position: {x: 0, y: -50}, exp: 12/170/650}
+  - {name: marksman, index: 0, position: {x: 0, y: -50}, exp: 12/650}
   contraptions:
-  - {name: interceptor, index: 0, position: {x: 5, y: -95}, retained: false}
+  - {name: interceptor, index: 0, position: {x: 5, y: -95}}
   battle_skills:
-  - {name: shield_airdrop, standing: {position: {x: -150, y: -150}}, retained: false}
+  - {name: shield_airdrop, standing: {position: {x: -150, y: -150}}}
 red:
-  core_damage: 37
   units:
-  - {name: arclight, index: 0, position: {x: 0, y: -100}, exp: 0/40/750}
+  - {name: arclight, index: 0, position: {x: 0, y: -100}}
   battle_skills:
-  - {name: sticky_oil_bomb, positions: [{x: -30, y: 150}, {x: 60, y: 150}], grid_rows: {2: [], 3: [], 4: []}}
+  - {name: sticky_oil_bomb, positions: [{x: -30, y: 150}, {x: 60, y: 150}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 170}
+    shields:
+    - {source: battle_skill, ordinal: 0, retained: false}
+    interceptors:
+    - {index: 0, retained: false}
+  red:
+    core_damage: 37
+    units:
+    - {index: 0, exp: 40}
+    oils:
+    - {ordinal: 0, grid_rows: {2: [], 3: [], 4: []}}
 ticks: 870
 hash: 23:380d721bf2aa581622f521e4386160a0b5eedfb16ffed7b477b7e288c31534ef
 ```
 
-上例表示：蓝方精准射手本场经验由 `12` 增至 `170`（满条 `650`），其拦截器被摧毁、早先回合空投的护盾被击破；红方弧光经验由 `0` 增至 `40`（满条 `750`），反应堆核心受损 `37` 点，本回合释放的黏性油弹战后仍完整留存第 `2`、`3`、`4` 号共三个圆形油斑；整场战斗历时 `870` 帧并在 23 号哈希剖面下精确钉住。
+上例表示：蓝方精准射手开局经验为 `12/650`，战后经验增至 `170`，其拦截器被摧毁、早先回合空投的护盾被击破；红方弧光开局经验为 `0`，战后增至 `40`，反应堆核心受损 `37` 点，本回合释放的黏性油弹战后仍完整留存第 `2`、`3`、`4` 号共三个圆形油斑；整场战斗历时 `870` 帧并在 23 号哈希剖面下精确钉住。
 
 在四类核心文档体系中，战斗文档对应[对局文档](match.md#1-回合间演进与覆盖率分类)中的一次单场战斗演进边（`fight` 类迁移字段）：输入棋盘定义由 [`layout.md`](layout.md) 规定（本文不重复展开），轨迹内容哈希由 [`mcfr.md`](../mcfr/mcfr.md#the-hash) 定义。
 
-战斗文档只声明“战斗产出了什么结果”，不记录每帧的演化过程；逐帧状态保存在 MCFR 录制文件中，本文档仅通过 `hash` 锚定该轨迹。它与 [`layout.md`](layout.md) 一同专注于**单回合战斗演算的完备性、确定性以及与游戏演算的一致性**；对于少数因纯终态投影无法与原生历史操作顺序保持一致的行为，规范统一按确定性规则做化简（详见[表达边界与未覆盖范围](layout.md#表达边界与未覆盖范围)）；至于战前核心血量存量与整局胜负判定，则归属 `state`/`match`，战斗文档不承载战前 `reactor_core`。无论 `source` 为何值，一份结构合法的战斗文档都是有效文档；但 `source: simulator` 仅代表模拟器自身的计算产物，**永远不可作为回归钉住（pin）夹具**——关于回归夹具的准入条件由 [`tests/README.md`](../../../tests/README.md) 统一规定。
+战斗文档将“纯净起始布局”与“战斗结局 `outcome`”严格解耦：`blue` 与 `red` 直接复用 [`layout.md`](layout.md) 的阵营结构，不夹带任何结果字段；全部战后结果统一收口于根级 `outcome`。它不记录每帧的演化过程，逐帧状态保存在 MCFR 录制文件中，本文档通过 `hash` 锚定该轨迹。至于战前核心血量存量与整局胜负判定，则归属 `state`/`match`，战斗文档不承载战前 `reactor_core`。无论 `source` 为何值，一份结构合法的战斗文档都是有效文档；但 `source: simulator` 仅代表模拟器自身的计算产物，**永远不可作为回归钉住（pin）夹具**——关于回归夹具的准入条件由 [`tests/README.md`](../../../tests/README.md) 统一规定。
 
 ---
 
 ## 与布局的投影关系
 
-战斗文档是在布局对象上原位写入结算字段的扩展格式，存在确定的投影还原映射：
+战斗文档由纯净布局字段与独立 `outcome` 字段组成，存在零转换的投影还原映射：
 
 ```text
 layout = project(fight)
 ```
 
-- **投影规则**：剥离根级 `source`、`asserts`、`ticks`、`hash`、双方阵营的 `core_damage` 以及各对象的战后结果字段（`retained`、释放条目的 `grid_rows`）；同时将每支编队的 `exp: begin/final/max` 折叠回 `begin/max`（若 `begin == 0` 则省略整个 `exp` 字段）。其余所有布局字段（包括 `seed`）原样保留。规范形式下战斗文档的投影结果仍是规范形式的布局文档。
-- **双向严格校验**：若 `project(fight)` 无法通过布局合法性校验，则整份战斗文档无论结算为何一律拒绝；反过来，`kind: layout` 文档若夹带任何战斗结果字段，则直接按布局未知字段拒绝（仅凭顶层 `kind` 即可在解析前区隔两类文档）。
-- **`seed` 必填语义**：在 `layout` 中 `seed` 为可选默认参数，但在 `fight` 中 **`seed` 必填**——因为每一份战斗结算结果都是特定种子下的结果。
-- **场内新生对象不入结果**：战斗过程中由技能或机制临时生成的单位、护盾或地形区域在初始布局中不存在条目，因此战斗文档也不对其记录独立结果（其行为已纳入 `hash` 覆盖）。
+- **投影规则**：剥离根级 `source`、`outcome`、`asserts`、`ticks`、`hash`；其余字段（`game_build`、`map_id`、`seed`、`round`、`blue`、`red`）原样保留即得对应的布局文档。规范形式下战斗文档的投影结果仍是规范形式的布局文档。
+- **双向严格校验**：若 `project(fight)` 无法通过布局合法性校验，则整份战斗文档无论 `outcome` 为何一律拒绝；反过来，`kind: layout` 文档若夹带 `outcome` 或任何战斗结果字段，直接按布局未知字段拒绝（仅凭顶层 `kind` 即可在解析前区隔两类文档）。
+- **`seed` 必填语义**：在 `layout` 中 `seed` 为可选默认参数，但在 `fight` 中 **`seed` 必填**——因为每一份战斗结局都是特定种子下的结果。
+- **场内新生对象不入紧凑结算**：战斗过程中由技能或机制临时生成的单位、护盾或地形区域在初始布局中不存在条目，因此在当前紧凑结算形态下不对其记录独立条目（其行为已纳入 `hash` 覆盖）。
 
 ---
 
@@ -60,6 +73,7 @@ layout = project(fight)
 | `kind` | 必填常量 | 固定写作 `fight`（区别于 `layout`）。 |
 | `seed` | 必填 `i32` | 本场战斗实际使用的非零随机种子。 |
 | `source` | 必填枚举 | 执行并产出本结果的一方：`game` 或 `simulator`。 |
+| `outcome` | 必填对象 | 本场战斗的双方结局（`blue` / `red`），见[结局段（`outcome`）](#结局段outcome)。 |
 | `asserts` | 可选列表 | 对本次战斗录制的 SQL 断言及真机回答行（无断言时省略）。 |
 | `ticks` | 可选正整数 | 本场战斗的逻辑总帧数（对应 MCFR 录制的 `tick_count`，须 `>= 1`）。 |
 | `hash` | 可选字符串 | `<profile>:<result>` 形式的轨迹内容哈希，即 MCFR 中的 `hash_profile` 与 64 位小写十六进制 `result_hash`（例如 `23:e4ed…`）。 |
@@ -71,58 +85,58 @@ layout = project(fight)
 
 `source` 与对应 MCFR 录制的元数据 `producer`（[`mcfr.md#file-metadata`](../mcfr/mcfr.md#file-metadata)）保持一致；`hash` 本身不区分两者，因为对齐的场景下双端对同一场战斗生成相同的时间线。
 
-校验一份战斗文档时（见 [`verify`](../mechcore/cli.md#verify)），校验器以文档声明的 `seed` 运行 `project(fight)`，随后逐项比对双方 `core_damage`、每个对象的结果字段、`asserts`（若存在）以及 `ticks` 与 `hash`（若存在）。
+校验一份战斗文档时（见 [`verify`](../mechcore/cli.md#verify)），校验器以文档声明的 `seed` 运行 `project(fight)`，随后逐项比对 `outcome`、`asserts`（若存在）以及 `ticks` 与 `hash`（若存在）。
 
-`ticks` 与 `hash` 必须**成对出现或同时省略**：省略二者意味着仅检验战后结算与断言而不钉住逐帧轨迹；同时写出时，校验器要求 `ticks >= 1`、`<profile>` 为十进制剖面编号且 `<result>` 恰好为 64 位小写十六进制字符（剖面兼容性按 [`mcfr.md#the-hash`](../mcfr/mcfr.md#the-hash) 检查）。
+`ticks` 与 `hash` 必须**成对出现或同时省略**：省略二者意味着仅检验战斗结局与断言而不钉住逐帧轨迹；同时写出时，校验器要求 `ticks >= 1`、`<profile>` 为十进制剖面编号且 `<result>` 恰好为 64 位小写十六进制字符（剖面兼容性按 [`mcfr.md#the-hash`](../mcfr/mcfr.md#the-hash) 检查）。
 
 ---
 
-## 阵营与对象结果字段
+## 结局段（`outcome`）
 
-### 阵营级字段：`core_damage`
+`outcome` 包含 `blue` 与 `red` 两个阵营结局对象，每个对象按以下结构组织：
 
-每个阵营（`blue` / `red`）在自身布局字段之前必须显式声明 `core_damage`：一个非负整数（**包含 `0`**），表示本场战斗中敌方对己方反应堆核心造成的生命扣减量（计算规则见 [`reactor_damage.md`](../../rules/reactor_damage.md)）。
-
-### 对象级结果字段总表
-
-| 所属对象 | 新增结果字段 | 含义 |
+| 字段 | 要求 | 说明 |
 | --- | --- | --- |
-| `units` | `exp: begin/final/max` | 编队战前经验、战后经验与当前等级满槽上限 |
-| `contraptions` | `retained` | 装置在战斗结束时是否依然存留 |
-| `battle_skills`（滞留 `shield_airdrop`） | `retained` | 早先遗留的空投护盾在战斗结束时是否依然存留 |
-| `battle_skills`（本回合释放 `shield_airdrop`） | `retained` | 本回合空投的护盾在战斗结束时是否依然存留 |
-| `battle_skills`（本回合释放 `sticky_oil_bomb`） | `retained`、`grid_rows` | 本回合释放的油弹战后是否仍有区域存留，以及具体存留油斑与裁切掩码 |
+| `core_damage` | 必填非负整数 | 敌方对本方反应堆核心造成的生命扣减量（包含 `0`，计算规则见 [`reactor_damage.md`](../../rules/reactor_damage.md)）。 |
+| `units` | 可选列表 | 编队战后经验结果列表：`{index, exp}`。 |
+| `shields` | 可选列表 | 统一护盾结果列表（合并装置 `shield` 与战场技能 `shield_airdrop`）：`{source, index\|ordinal, retained}`。 |
+| `interceptors` | 可选列表 | 反导拦截器结果列表（对齐 `contraptions` 中 `interceptor`）：`{index, retained}`。 |
+| `missiles` | 可选列表 | 哨兵导弹结果列表（对齐 `contraptions` 中 `missile`）：`{index, retained}`。 |
+| `oils` | 可选列表 | 本回合新释放 `sticky_oil_bomb` 的跨回合油田留存结果：`{ordinal, grid_rows?, retained?}`。 |
 
-### 经验（`exp`）
+### 编队经验（`units`）
 
-`exp` 将布局中的 `current/maximum` 扩展为三段格式 `begin/final/max`：
+- `index` 必须引用本方 `layout.units` 中已声明的编队 `index`，不得重复；
+- `exp` 为该编队战后最终经验值（整数截断，见 [`unit_experience.md#what-a-kill-hands-out`](../../rules/unit_experience.md#what-a-kill-hands-out)），须满足不变式 **`before <= exp <= max`**，其中 `before` 为本方布局中该编队的起始 `exp.current`（省略时为 `0`），`max` 为[单位经验索引](../../rules/unit_experience.md)中该单位当前等级（`1..=9`）的满槽值；
+- 规范形式采用稀疏表示：**当且仅当战后经验有增长（`exp > before`）时写出**；缺席表示战后经验与开局一致（`exp == before`）。列表按 `index` 严格升序排列。
 
-- `begin` 与 `max` 来自起始布局；即使 `begin == 0`（对应投影后布局省略 `exp`），`max` 仍须严格等于[单位经验索引](../../rules/unit_experience.md)中该单位当前等级（`1..=9`）的满槽值。
-- 满足不变式 **`0 <= begin <= final <= max`**：战斗只会增加不会扣除经验；经验槽已满的编队不再分摊战场经验（见 [`unit_experience.md#what-a-full-bar-means`](../../rules/unit_experience.md#what-a-full-bar-means)），因此战斗中攒满时即止步于 `max`；战后各编队经验按整数截断写入 `final`（见 [`unit_experience.md#what-a-kill-hands-out`](../../rules/unit_experience.md#what-a-kill-hands-out)）。
-- 当且仅当 `begin == 0 && final == 0` 时，规范形式省略 `exp` 字段。
+### 统一护盾（`shields`）
 
-### 战后存留（`retained` 与 `grid_rows`）
+将可跨回合留存的两类战场护盾统一收口到 `shields`，以二值枚举 `source` 区分来源：
 
-`retained` 默认值为 `true`，仅在结果为 **`false`** 时显式写出（表示该对象在战斗中被摧毁、拦截或彻底消除）。具体承载规则如下：
+- `source: contraption`：必须且仅填写 `index`（引用本方 `layout.contraptions` 中 `name == shield` 的条目）；
+- `source: battle_skill`：必须且仅填写 `ordinal`（0-based 下标，引用本方 `layout.battle_skills` 中滞留 `shield_airdrop` 或本回合释放 `shield_airdrop` 条目）；
+- `retained` 默认值为 `true`，仅在战后被击破时显式写作 `retained: false`。规范形式仅列出 `retained: false` 的条目，先按 `source`（`contraption` 在前、`battle_skill` 在后），同源内按 `index` / `ordinal` 严格升序排列；无条目时省略 `shields`。
 
-- **所有装置（`contraptions`）**：无论是 `shield`、`interceptor` 还是 `missile`，均允许携带 `retained`。
-- **战场技能（`battle_skills`）**：仅当技能造物有机会跨越本回合继续留存时，才允许携带存留结果；其余全部不携带结果字段：
-  - **滞留 `shield_airdrop`**：携带 `retained`（空投护盾在被击破前持续跨回合存在，存留为 `true` 即作为下一回合的滞留条目）。
-  - **滞留 `sticky_oil_bomb`**：**不携带任何结果字段**（油田仅持续两回合，已处于滞留态的油田这是其第二且最后一个回合，战后绝不留存至下回合）。
-  - **本回合释放 `shield_airdrop`**：携带 `retained`（本回合释放的护盾若在战中被击破，记为 `retained: false`）。
-  - **本回合释放 `sticky_oil_bomb`**：按滞留油田完全相同的规则记录战后存留（以 `positions` 作为 `[p0, p1]` 控制点）：
-    - `grid_rows` 遵循 [`layout.md`](layout.md#滞留条目) 中的 `0..=6` 七点映射与 `12 × 12` 位掩码格式；缺省 `grid_rows` 表示 7 个圆形油斑全部完整存留；
-    - `retained: false` 表示 7 个油斑无一存留（例如全部被提前清除）；**`retained: false` 与非空 `grid_rows` 严格互斥**；
-    - 凡战后仍有存留的释放结果，其描述的形态即下一回合 `layout` 中对应的滞留油田条目。
-  - **其余所有本回合释放的战场技能**：**不携带任何结果字段**（效果在本回合结束前即消散）。
+### 反导装置与哨兵导弹（`interceptors`、`missiles`）
 
-凡在非法对象上声明 `retained`、或在“本回合释放的 `sticky_oil_bomb`”以外的条目外层声明 `grid_rows`（滞留油田自身的 `grid_rows` 留在其 `standing` 载荷内部），一律拒绝。
+- `interceptors[].index` 必须引用本方 `layout.contraptions` 中 `name == interceptor` 的条目，`missiles[].index` 必须引用 `name == missile` 的条目，均不得重复；
+- `retained` 默认值为 `true`；规范形式仅列出战后未存留（`retained: false`）的条目，按 `index` 严格升序排列；无条目时省略对应列表。
+
+### 新释放油田留存（`oils`）
+
+仅用于承载本回合新释放的 `sticky_oil_bomb` 跨回合油田交接（滞留油田处于其第二且最后一回合，战后必不留存，不出现在 `oils` 中）：
+
+- `ordinal`（0-based 下标）必须引用本方 `layout.battle_skills` 中本回合释放的 `sticky_oil_bomb` 条目，不得重复；
+- `grid_rows` 遵循 [`layout.md`](layout.md#滞留条目) 中的 `0..=6` 七点映射与 `12 × 12` 位掩码格式；
+- `retained: false` 表示 7 个油斑无一存留（例如全部被提前清除）；**`retained: false` 与非空 `grid_rows` 严格互斥**；
+- 规范形式下，若某条释放油弹战后 7 个圆点全部完整无裁切留存（`retained == true` 且归一化后 `grid_rows` 为空），则省略该条目；列表按 `ordinal` 严格升序排列，无条目时省略 `oils`。
 
 ---
 
 ## 录制断言（`asserts`）
 
-战后结算字段说明了战斗交接给下一回合的状态，内容哈希钉住了精确轨迹，但二者均未直白阐明“某份测试夹具究竟旨在证明哪条机制结论”。`asserts` 用于显式声明并固化对战斗录制过程的机制断言：
+战斗结局说明了战斗交接给下一回合的状态，内容哈希钉住了精确轨迹，但二者均未直白阐明“某份测试夹具究竟旨在证明哪条机制结论”。`asserts` 用于显式声明并固化对战斗录制过程的机制断言：
 
 ```yaml
 asserts:
@@ -149,14 +163,13 @@ asserts:
 
 ## 规范形式
 
-战斗文档处于规范形式，当且仅当其投影 `project(fight)` 处于布局规范形式，所有结果字段精确附着在其所属对象的规范位置，且满足以下排序与省略规则：
+战斗文档处于规范形式，当且仅当其投影 `project(fight)` 处于布局规范形式，`outcome` 按稀疏与排序规则归一化（当 `battle_skills` 因规范化发生重排时，同步重映射 `shields` 与 `oils` 的 `ordinal`），且满足以下顺序与省略规则：
 
-- **根级字段顺序**：`kind` → `source` → `game_build`（与 `GAME_VERSION` 不同时写入）→ `map_id` → `seed` → `round` → `blue` → `red` → `asserts` → `ticks` → `hash`；
-- **阵营级顺序与默认值**：`core_damage` 必须位于阵营内所有布局字段之前，且恒显式写出（包含 `0`）；
-- **编队 `exp`**：位于布局 `exp` 原本位置，当且仅当 `begin == 0 && final == 0` 时省略；
-- **条目 `grid_rows` 与 `retained`**：追加于该条目的布局字段之后，`grid_rows` 先于 `retained`；`retained: true` 省略；释放条目的 `grid_rows` 若表达 7 个圆点全部完整存留则省略（与滞留油田规范一致）。
+- **根级字段顺序**：`kind` → `source` → `game_build`（与 `GAME_VERSION` 不同时写入）→ `map_id` → `seed` → `round` → `blue` → `red` → `outcome` → `asserts` → `ticks` → `hash`；
+- **`outcome` 阵营内字段顺序**：`core_damage`（恒显式写出，含 `0`）→ `units` → `shields` → `interceptors` → `missiles` → `oils`；空列表省略；
+- **稀疏省略**：`units` 省略经验未增长的编队；`shields` / `interceptors` / `missiles` 省略 `retained: true` 的条目；`oils` 省略 7 点完整无裁切留存的条目。
 
-在 YAML 拼写规范上，内嵌布局对象（含其结算结果字段）沿用 [`match.md#规范形式`](match.md#规范形式) 的统一三条排版规则，使每个编队、装置或技能条目保持单行 `flow` 写法；`asserts` 保持声明顺序且先 `sql` 后 `rows`：`sql` 使用字面块（`|` / `|-`）精确保留换行与前导空格（仅当包含会被字面块规范化改写的控制字符时改用转义引号字符串），每个 `rows` 结果行写作单行 flow 序列，已录制但结果为空集时写 `rows: []`，尚未录制时省略 `rows`。
+在 YAML 拼写规范上，内嵌布局与 `outcome` 均沿用 [`match.md#规范形式`](match.md#规范形式) 的统一三条排版规则（每条列表项为单行 `flow` 写法；若某方 `outcome` 仅含 `core_damage` 等标量字段则折叠为单行 `{core_damage: 0}`）；`asserts` 保持声明顺序且先 `sql` 后 `rows`：`sql` 使用字面块（`|` / `|-`）精确保留换行与前导空格（仅当包含会被字面块规范化改写的控制字符时改用转义引号字符串），每个 `rows` 结果行写作单行 flow 序列，已录制但结果为空集时写 `rows: []`，尚未录制时省略 `rows`。
 
 ---
 
@@ -166,15 +179,12 @@ asserts:
 | --- | --- |
 | `winner` | 单场战斗可能平局；胜负由各阵营核心剩余血量与 `core_damage` 决定 |
 | 战前起始 `reactor_core` | 战斗文档与布局专注于单回合战斗演算与 `core_damage` 结算，不独立判定对局终结；核心血量归属 `state` 与 `match` |
-| 单位战后剩余生命值 | 幸存单位下一回合开局全部满血恢复，战后残血不向后传递，且完整轨迹已受 `hash` 保护 |
-| 累计伤害、击杀统计等计数器 | 已受 `hash` 覆盖，且后续回合规则不读取这些统计量 |
-| 录制文件中的逐帧状态流 | 战斗文档只表征结果；过程路径由录制文件与 `hash` 承载 |
+| 录制文件中的逐帧状态流 | 战斗文档只表征结局；过程路径由录制文件与 `hash` 承载 |
 | 仪表盘通道（instrument channels） | 用于解释机制调试过程而非战斗规则输出，不进入哈希（见 [`mcfr.md`](../mcfr/mcfr.md#instrument-channels)） |
 | 录制本身的构建信息 | 布局自带 `game_build` 声明依据版本，读取器对版本不符者直接拒绝 |
-| 场内动态生成对象的结果 | 起始布局中不存在该条目，无处附着结果字段 |
 
 ---
 
 ## 待决问题
 
-无。
+1. **详细战果档扩展**：后续在 `outcome.{blue, red}` 上按需扩展详细战果字段（`total_score`/`dynamic_score`、全量编队存活/重生/阵亡帧与过程统计、`summons`、`towers`、`constructions` 及护盾/拦截器/导弹的摧毁与伤害明细），并由校验器区分纯粹紧凑结算档与完整详细战果档。

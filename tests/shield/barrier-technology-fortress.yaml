@@ -10,18 +10,29 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 1020
   techs:
     fortress: [barrier]
   units:
-  - {name: fortress, index: 0, position: {x: 0, y: -100}, level: 2, exp: 0/200/3605, source: joined}
+  - {name: fortress, index: 0, position: {x: 0, y: -100}, level: 2, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: wasp, index: 0, position: {x: 5, y: -100}, exp: 0/240/900, source: joined}
-  - {name: wasp, index: 1, position: {x: 5, y: -140}, exp: 0/900/900, source: joined}
-  - {name: wasp, index: 2, position: {x: 5, y: -180}, exp: 0/240/900, source: joined}
-  - {name: wasp, index: 3, position: {x: -55, y: -100}, exp: 0/240/900, source: joined}
-  - {name: wasp, index: 4, position: {x: 65, y: -100}, exp: 0/240/900, source: joined}
+  - {name: wasp, index: 0, position: {x: 5, y: -100}, source: joined}
+  - {name: wasp, index: 1, position: {x: 5, y: -140}, source: joined}
+  - {name: wasp, index: 2, position: {x: 5, y: -180}, source: joined}
+  - {name: wasp, index: 3, position: {x: -55, y: -100}, source: joined}
+  - {name: wasp, index: 4, position: {x: 65, y: -100}, source: joined}
+outcome:
+  blue:
+    core_damage: 1020
+    units:
+    - {index: 0, exp: 200}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 240}
+    - {index: 1, exp: 900}
+    - {index: 2, exp: 240}
+    - {index: 3, exp: 240}
+    - {index: 4, exp: 240}
 ticks: 820
 hash: 27:991a683415762ae76393fe224dcd19773ac61d9d1f0bda6a2c8387d1455ef988

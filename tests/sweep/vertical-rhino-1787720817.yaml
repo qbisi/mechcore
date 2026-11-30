@@ -7,14 +7,18 @@ map_id: 1021
 seed: 1787720817
 round: 1
 blue:
-  core_damage: 0
   techs:
     abyss: [vertical_sweep]
   units:
-  - {name: abyss, index: 0, position: {x: 5, y: -105}, exp: 0/400/4800, source: joined}
+  - {name: abyss, index: 0, position: {x: 5, y: -105}, source: joined}
 red:
-  core_damage: 500
   units:
   - {name: rhino, index: 0, position: {x: 5, y: -105}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 400}
+  red: {core_damage: 500}
 ticks: 170
 hash: 27:1c44680f32aa1927e472471a4365d58bf4122ca108fc9f9475addcd726d58206

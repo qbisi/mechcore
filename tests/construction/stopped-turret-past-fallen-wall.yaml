@@ -8,7 +8,6 @@ map_id: 1021
 seed: 40937278
 round: 4
 blue:
-  core_damage: 0
   officers: [advanced_offensive_tactics, advanced_targeting_system, typhoon_specialist, improved_sabertooth]
   techs:
     sabertooth: [doubleshot, missile_interceptor, field_entrenchment, range_enhancement, field_maintenance, secondary_armament, anti_air_missile]
@@ -16,17 +15,16 @@ blue:
   energy_tower_skills: [enhanced_range]
   tower_strengthen_levels: [4, 1]
   units:
-  - {name: sabertooth, index: 0, position: {x: -185, y: -55}, level: 9, exp: 4373/5795/8746, rotated: true, equipments: [super_heavy_armor]}
-  - {name: typhoon, index: 1, position: {x: -210, y: -290}, exp: 0/83/1950, source: delivered}
-  - {name: raiden, index: 2, position: {x: -190, y: -110}, level: 4, exp: 0/8439/10777, source: joined}
+  - {name: sabertooth, index: 0, position: {x: -185, y: -55}, level: 9, exp: 4373/8746, rotated: true, equipments: [super_heavy_armor]}
+  - {name: typhoon, index: 1, position: {x: -210, y: -290}, source: delivered}
+  - {name: raiden, index: 2, position: {x: -190, y: -110}, level: 4, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   contraptions:
-  - {name: interceptor, index: 0, position: {x: -145, y: -245}, retained: false}
+  - {name: interceptor, index: 0, position: {x: -145, y: -245}}
   battle_skills:
   - {name: underground_threat, positions: [{x: 265, y: -85}]}
 red:
-  core_damage: 350
   officers: [advanced_missile_device, rhino_specialist, extended_range_fortress]
   techs:
     fortress: [doubleshot, barrier, anti_air_barrage, fang_production, armor_enhancement, range_enhancement, launcher_overload, solid_shot, elite_marksman, rocket_punch]
@@ -34,14 +32,30 @@ red:
   tower_strengthen_levels: [1, 2]
   units:
   - {name: rhino, index: 0, position: {x: 25, y: -265}, level: 2, source: delivered}
-  - {name: fortress, index: 1, position: {x: -150, y: -250}, level: 3, exp: 0/5699/5699, rotated: true, equipments: [super_heavy_armor], source: joined}
-  - {name: hacker, index: 2, position: {x: -175, y: -75}, level: 5, exp: 0/1138/2918, source: joined}
+  - {name: fortress, index: 1, position: {x: -150, y: -250}, level: 3, rotated: true, equipments: [super_heavy_armor], source: joined}
+  - {name: hacker, index: 2, position: {x: -175, y: -75}, level: 5, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   contraptions:
-  - {name: missile, index: 0, position: {x: -70, y: -130}, retained: false}
+  - {name: missile, index: 0, position: {x: -70, y: -130}}
   battle_skills:
   - {name: orbital_javelin, positions: [{x: 10, y: 180}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 5795}
+    - {index: 1, exp: 83}
+    - {index: 2, exp: 8439}
+    interceptors:
+    - {index: 0, retained: false}
+  red:
+    core_damage: 350
+    units:
+    - {index: 1, exp: 5699}
+    - {index: 2, exp: 1138}
+    missiles:
+    - {index: 0, retained: false}
 asserts:
 - sql: |
     SELECT tick, turret_rotation, motion_state FROM units

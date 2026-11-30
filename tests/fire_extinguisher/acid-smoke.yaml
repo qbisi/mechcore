@@ -9,17 +9,21 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 350
   techs:
     hound: [fire_extinguisher]
   units:
   - {name: hound, index: 0, position: {x: 0, y: -60}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: fortress, index: 0, position: {x: 0, y: -150}, exp: 0/200/1600, source: joined}
+  - {name: fortress, index: 0, position: {x: 0, y: -150}, source: joined}
   battle_skills:
   - {name: acid_blast, positions: [{x: -60, y: 0}, {x: 60, y: 0}]}
   - {name: smoke_bomb, positions: [{x: -60, y: -40}, {x: 60, y: -40}]}
+outcome:
+  blue: {core_damage: 350}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 200}
 ticks: 284
 hash: 27:a73857d63cb24170081b97d7353ceec71b3804de1778a882e2b533c945a3f5bd

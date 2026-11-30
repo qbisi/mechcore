@@ -11,17 +11,25 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   units:
-  - {name: marksman, index: 0, position: {x: -100, y: -150}, exp: 0/8/650, source: joined}
+  - {name: marksman, index: 0, position: {x: -100, y: -150}, source: joined}
   battle_skills:
   - {name: underground_threat, positions: [{x: 0, y: 60}]}
 red:
-  core_damage: 119
   units:
-  - {name: marksman, index: 0, position: {x: 0, y: -50}, exp: 0/28/650, source: joined}
-  - {name: crawler, index: 1, position: {x: 5, y: -70}, exp: 0/108/450, source: joined}
+  - {name: marksman, index: 0, position: {x: 0, y: -50}, source: joined}
+  - {name: crawler, index: 1, position: {x: 5, y: -70}, source: joined}
   contraptions:
   - {name: shield, index: 2, position: {x: 0, y: -80}}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 8}
+  red:
+    core_damage: 119
+    units:
+    - {index: 0, exp: 28}
+    - {index: 1, exp: 108}
 ticks: 276
 hash: 27:ede375af78fa6b9800b26315cc6ba56b26ae1e10ad419412b75acf733fd1816f

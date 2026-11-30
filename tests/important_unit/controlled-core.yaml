@@ -8,15 +8,19 @@ map_id: 1021
 seed: 536648839
 round: 2
 blue:
-  core_damage: 0
   officers: [fortified_hacker]
   units:
-  - {name: hacker, index: 0, position: {x: 5, y: -25}, level: 9, exp: 0/400/3767, source: joined}
+  - {name: hacker, index: 0, position: {x: 5, y: -25}, level: 9, source: joined}
 red:
-  core_damage: 250
   units:
   - {name: hacker, index: 0, position: {x: 5, y: -25}, equipments: [dominion_core], source: joined}
   - {name: steel_ball, index: 1, position: {x: 105, y: -50}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 400}
+  red: {core_damage: 250}
 asserts:
 - sql: |-
     SELECT tick,unit_id,team_id,life__current,life__maximum FROM units WHERE unit_id=2 AND tick BETWEEN 36 AND 38 ORDER BY tick

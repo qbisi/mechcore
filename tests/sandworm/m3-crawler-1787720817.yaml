@@ -6,12 +6,16 @@ map_id: 1021
 seed: 1787720817
 round: 1
 blue:
-  core_damage: 0
   units:
-  - {name: sandworm, index: 0, position: {x: 0, y: -100}, exp: 0/192/2000, source: joined}
+  - {name: sandworm, index: 0, position: {x: 0, y: -100}, source: joined}
 red:
-  core_damage: 350
   units:
   - {name: crawler, index: 0, position: {x: 5, y: -100}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 192}
+  red: {core_damage: 350}
 ticks: 278
 hash: 27:59225344a2a7d870ed6d4dee14b0221a6cf890b672a89562c26cd85d5d554fd8

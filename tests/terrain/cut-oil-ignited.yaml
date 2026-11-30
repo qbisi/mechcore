@@ -12,18 +12,29 @@ map_id: 1021
 seed: 4242
 round: 2
 blue:
-  core_damage: 212
   units:
-  - {name: marksman, index: 0, position: {x: -20, y: -150}, exp: 0/88/650}
-  - {name: marksman, index: 1, position: {x: 20, y: -150}, exp: 0/80/650}
+  - {name: marksman, index: 0, position: {x: -20, y: -150}}
+  - {name: marksman, index: 1, position: {x: 20, y: -150}}
   battle_skills:
   - {name: shield_airdrop, standing: {position: {x: 0, y: 0}}}
-  - {name: sticky_oil_bomb, positions: [{x: -60, y: -40}, {x: 60, y: -40}], grid_rows: {0: [240, 1020, 2046, 2046, 1023, 255, 63, 31, 14, 6, 0, 0]}}
+  - {name: sticky_oil_bomb, positions: [{x: -60, y: -40}, {x: 60, y: -40}]}
   - {name: incendiary_bomb, positions: [{x: 60, y: -160}, {x: 60, y: -40}]}
 red:
-  core_damage: 0
   units:
-  - {name: sledgehammer, index: 0, position: {x: 5, y: -60}, exp: 0/250/1300}
-  - {name: crawler, index: 1, position: {x: 5, y: -110}, exp: 0/150/450}
+  - {name: sledgehammer, index: 0, position: {x: 5, y: -60}}
+  - {name: crawler, index: 1, position: {x: 5, y: -110}}
+outcome:
+  blue:
+    core_damage: 212
+    units:
+    - {index: 0, exp: 88}
+    - {index: 1, exp: 80}
+    oils:
+    - {ordinal: 1, grid_rows: {0: [240, 1020, 2046, 2046, 1023, 255, 63, 31, 14, 6, 0, 0]}}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 250}
+    - {index: 1, exp: 150}
 ticks: 242
 hash: 27:3bbbfcdca8a001170875bec790f0da2beb09069450b991cca20e3a08ae4e7fdb

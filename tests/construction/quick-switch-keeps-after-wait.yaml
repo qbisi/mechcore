@@ -9,15 +9,14 @@ map_id: 1021
 seed: 1878506588
 round: 3
 blue:
-  core_damage: 0
   officers: [advanced_offensive_tactics, advanced_power_system, fire_badger_specialist, improved_wasp]
   techs:
     wasp: [energy_shield, high_explosive_ammo, ground_specialization, jump_drive, electromagnetic_shot, aerial_specialization, range_enhancement, armor_piercing_bullets, elite_marksman, ignite]
   energy_tower_skills: [enhanced_range]
   units:
-  - {name: wasp, index: 0, position: {x: 65, y: -90}, level: 2, exp: 1014/2028/2028, equipments: [laser_sights]}
-  - {name: fire_badger, index: 1, position: {x: -255, y: -160}, exp: 0/524/1400, source: delivered}
-  - {name: mustang, index: 2, position: {x: -5, y: -260}, level: 4, exp: 0/586/5388, source: joined}
+  - {name: wasp, index: 0, position: {x: 65, y: -90}, level: 2, exp: 1014/2028, equipments: [laser_sights]}
+  - {name: fire_badger, index: 1, position: {x: -255, y: -160}, source: delivered}
+  - {name: mustang, index: 2, position: {x: -5, y: -260}, level: 4, source: joined}
   constructions:
   - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
   contraptions:
@@ -25,22 +24,36 @@ blue:
   battle_skills:
   - {name: underground_threat, positions: [{x: 60, y: -140}]}
 red:
-  core_damage: 580
   officers: [quick_teleport, advanced_offensive_tactics, fire_badger_specialist]
   techs:
     centurion: [range_enhancement]
   blueprints: [attack_enhancement]
   units:
-  - {name: fire_badger, index: 0, position: {x: 35, y: -260}, exp: 0/40/1400, source: delivered}
-  - {name: centurion, index: 1, position: {x: -335, y: 75}, exp: 0/420/2250, equipments: [secondary_laser_sight], travelling: true, source: joined}
-  - {name: rhino, index: 2, position: {x: 125, y: -205}, level: 3, exp: 0/56/4096, source: joined}
+  - {name: fire_badger, index: 0, position: {x: 35, y: -260}, source: delivered}
+  - {name: centurion, index: 1, position: {x: -335, y: 75}, equipments: [secondary_laser_sight], travelling: true, source: joined}
+  - {name: rhino, index: 2, position: {x: 125, y: -205}, level: 3, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
   contraptions:
-  - {name: interceptor, index: 0, position: {x: 45, y: -125}, retained: false}
+  - {name: interceptor, index: 0, position: {x: 45, y: -125}}
   battle_skills:
   - {name: electromagnetic_blast, positions: [{x: -205, y: 60}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 2028}
+    - {index: 1, exp: 524}
+    - {index: 2, exp: 586}
+  red:
+    core_damage: 580
+    units:
+    - {index: 0, exp: 40}
+    - {index: 1, exp: 420}
+    - {index: 2, exp: 56}
+    interceptors:
+    - {index: 0, retained: false}
 asserts:
 - sql: |-
     SELECT tick,unit_id,skill_slot,enabled__state,enabled__attack_phase,enabled__attack_time,enabled__current_attack_interval,enabled__perform_count,enabled__lock_target__id FROM units__skills WHERE unit_id=25 AND tick BETWEEN 71 AND 75 ORDER BY tick,skill_slot

@@ -13,17 +13,23 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 596
   techs:
     melting_point: [electromagnetic_barrage]
   units:
   - {name: melting_point, index: 0, position: {x: 0, y: -50}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: abyss, index: 0, position: {x: 5, y: -45}, exp: 0/800/4800, source: joined}
+  - {name: abyss, index: 0, position: {x: 5, y: -45}, source: joined}
   - {name: crawler, index: 1, position: {x: 125, y: -90}, source: joined}
   contraptions:
-  - {name: shield, index: 2, position: {x: 125, y: -85}, retained: false}
+  - {name: shield, index: 2, position: {x: 125, y: -85}}
+outcome:
+  blue: {core_damage: 596}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 800}
+    shields:
+    - {source: contraption, index: 2, retained: false}
 ticks: 107
 hash: 27:2ad8e0f4c3eac4af3b15969c8b90b8f2f8734609eb5b8ff5a61c323a5032ef07

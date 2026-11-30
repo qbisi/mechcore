@@ -9,20 +9,24 @@ map_id: 1021
 seed: 4242
 round: 2
 blue:
-  core_damage: 0
   officers: [advanced_defensive_tactics, improved_war_factory]
   techs:
     war_factory: [photon_coating]
   blueprints: [defense_enhancement_ii]
   units:
-  - {name: war_factory, index: 0, position: {x: 85, y: -55}, exp: 0/1200/3200}
+  - {name: war_factory, index: 0, position: {x: 85, y: -55}}
 red:
-  core_damage: 500
   officers: [improved_sabertooth]
   techs:
     sabertooth: [doubleshot, field_entrenchment, field_maintenance, secondary_armament]
   units:
   - {name: sabertooth, index: 0, position: {x: -85, y: -55}, level: 2, equipments: [super_heavy_armor]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 1200}
+  red: {core_damage: 500}
 asserts:
 - sql: |-
     SELECT ordinal,source__kind,source__id,target__kind,target__id,skill_slot,weapon_index FROM events WHERE tick=189 AND type='projectile_released' AND source__id=2 ORDER BY ordinal

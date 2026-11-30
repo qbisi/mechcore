@@ -6,14 +6,21 @@ map_id: 1021
 seed: 1787720817
 round: 1
 blue:
-  core_damage: 0
   units:
-  - {name: abyss, index: 0, position: {x: 5, y: -155}, exp: 0/200/4800, source: joined}
+  - {name: abyss, index: 0, position: {x: 5, y: -155}, source: joined}
 red:
-  core_damage: 500
   units:
   - {name: marksman, index: 0, position: {x: 0, y: -80}, source: joined}
   contraptions:
-  - {name: shield, index: 1, position: {x: 1, y: -81}, retained: false}
+  - {name: shield, index: 1, position: {x: 1, y: -81}}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 200}
+  red:
+    core_damage: 500
+    shields:
+    - {source: contraption, index: 1, retained: false}
 ticks: 191
 hash: 27:dba7bf74ec8ea54647292f45040f727ee2bc4d5763ef54e9036e637b80c92cfe

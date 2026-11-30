@@ -7,12 +7,16 @@ map_id: 1021
 seed: 1787720817
 round: 1
 blue:
-  core_damage: 200
   units:
   - {name: arclight, index: 0, position: {x: -60, y: -60}, rotated: true, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: rhino, index: 0, position: {x: -35, y: -95}, exp: 0/200/1150, source: joined}
+  - {name: rhino, index: 0, position: {x: -35, y: -95}, source: joined}
+outcome:
+  blue: {core_damage: 200}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 200}
 ticks: 202
 hash: 27:df8adc177b2540f693cfe1e9c147675005db04f7418c59e1abd8fa36f36fd8f1

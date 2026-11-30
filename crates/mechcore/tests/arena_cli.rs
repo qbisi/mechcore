@@ -143,7 +143,7 @@ for raw in sys.stdin:
                 "timeline": project, "total": {"count": death}, "first": {"first": death},
                 "second": {"nth": 2, "where": death}, "last": {"last": death},
                 "sides": {"count": death, "group_by": "side"}, "cohort": "opening_deaths",
-                "settlement": "settlement",
+                "outcome": "outcome",
             }
             batch = [
                 rpc_req("simulate", {"context": {"ref": ref}, "collect": collect}),
@@ -163,7 +163,7 @@ for raw in sys.stdin:
             assert [full["collect"][k] for k in ["first", "second", "last"]] == [rows[i]["tick"] for i in [0, 1, -1]]
             assert sum(g["value"] for g in full["collect"]["sides"]) == len(rows)
             assert limited["collect"]["timeline"] == [r for r in rows if r["tick"] == rows[0]["tick"]]
-            assert limited["tick"] == rows[0]["tick"] and "settlement" not in limited["collect"]
+            assert limited["tick"] == rows[0]["tick"] and "outcome" not in limited["collect"]
             death_ticks = {r["object"]["id"]: r["tick"] for r in reversed(rows)}
             cohort = full["collect"]["cohort"]
             assert len(cohort) >= 2 and all(c["first_death_tick"] == death_ticks.get(c["object"]["id"]) for c in cohort)
@@ -328,7 +328,7 @@ fn assert_trial_matches_mcfr(dir: &Path, match_bytes: &[u8]) {
     let fight = success(cli(dir, &["convert", "round.mcfr", "--to", "fight"]));
     let fight: Value = serde_yaml::from_slice(&fight).unwrap();
     for side in ["blue", "red"] {
-        assert_eq!(collected["settlement"][side], fight[side]);
+        assert_eq!(collected["outcome"][side], fight["outcome"][side]);
     }
 }
 

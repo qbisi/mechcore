@@ -13,15 +13,20 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 400
   techs:
     mustang: [missile_interceptor]
   units:
   - {name: mustang, index: 0, position: {x: 5, y: -100}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: stormcaller, index: 0, position: {x: 5, y: -40}, exp: 0/170/1100, source: joined}
-  - {name: stormcaller, index: 1, position: {x: -55, y: -40}, exp: 0/238/1100, source: joined}
+  - {name: stormcaller, index: 0, position: {x: 5, y: -40}, source: joined}
+  - {name: stormcaller, index: 1, position: {x: -55, y: -40}, source: joined}
+outcome:
+  blue: {core_damage: 400}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 170}
+    - {index: 1, exp: 238}
 ticks: 341
 hash: 27:9da64e094aeb974dccacbde0f9090c4601e4bb337f975027ed5da117e6eab68d

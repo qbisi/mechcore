@@ -9,14 +9,18 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     melting_point: [energy_absorption]
   units:
-  - {name: melting_point, index: 0, position: {x: 0, y: -100}, exp: 0/200/1400, source: joined}
+  - {name: melting_point, index: 0, position: {x: 0, y: -100}, source: joined}
 red:
-  core_damage: 350
   units:
   - {name: marksman, index: 0, position: {x: 0, y: -50}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 200}
+  red: {core_damage: 350}
 ticks: 104
 hash: 27:bbf59ec7399a24d5d3585b3f67ff911936888221ff69e7e8f5b993b2c8095aff

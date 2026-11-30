@@ -8,7 +8,6 @@ map_id: 1021
 seed: 1689582117
 round: 3
 blue:
-  core_damage: 750
   officers: [advanced_offensive_tactics, advanced_power_system, aerial_specialist]
   techs:
     wasp: [electromagnetic_shot]
@@ -16,17 +15,16 @@ blue:
   energy_tower_skills: [enhanced_range, high_mobility]
   tower_strengthen_levels: [4, 2]
   units:
-  - {name: wasp, index: 0, position: {x: 255, y: -150}, level: 2, exp: 0/236/2028, equipments: [nano_repair_kit], source: joined}
-  - {name: hound, index: 1, position: {x: -50, y: -100}, level: 8, exp: 0/414/5046, source: joined}
+  - {name: wasp, index: 0, position: {x: 255, y: -150}, level: 2, equipments: [nano_repair_kit], source: joined}
+  - {name: hound, index: 1, position: {x: -50, y: -100}, level: 8, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
   contraptions:
-  - {name: interceptor, index: 0, position: {x: -5, y: -85}, retained: false}
+  - {name: interceptor, index: 0, position: {x: -5, y: -85}}
   battle_skills:
   - {name: orbital_bombardment, positions: [{x: 225, y: 310}]}
 red:
-  core_damage: 0
   officers: [advanced_targeting_system, fire_badger_specialist]
   techs:
     typhoon: [field_reassembly, field_entrenchment, reactive_armor, maintenance_array, wreckage_detonation, range_enhancement, air_defense_mark]
@@ -34,14 +32,27 @@ red:
   energy_tower_skills: [high_mobility]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: typhoon, index: 0, position: {x: 160, y: -190}, level: 9, exp: 6559/8883/13118, equipments: [laser_sights]}
+  - {name: typhoon, index: 0, position: {x: 160, y: -190}, level: 9, exp: 6559/13118, equipments: [laser_sights]}
   - {name: fire_badger, index: 1, position: {x: 75, y: -140}, source: delivered}
-  - {name: war_factory, index: 2, position: {x: 255, y: -115}, exp: 0/2420/3200, source: joined}
+  - {name: war_factory, index: 2, position: {x: 255, y: -115}, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
   battle_skills:
   - {name: missile_strike, positions: [{x: -185, y: -50}]}
+outcome:
+  blue:
+    core_damage: 750
+    units:
+    - {index: 0, exp: 236}
+    - {index: 1, exp: 414}
+    interceptors:
+    - {index: 0, retained: false}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 8883}
+    - {index: 2, exp: 2420}
 asserts:
 - sql: |
     SELECT tick, motion_state, body_rotation FROM units

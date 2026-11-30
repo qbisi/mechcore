@@ -11,14 +11,18 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     mustang: [culling_rounds]
   units:
-  - {name: mustang, index: 0, position: {x: 5, y: -100}, exp: 0/192/1200, source: joined}
+  - {name: mustang, index: 0, position: {x: 5, y: -100}, source: joined}
 red:
-  core_damage: 204
   units:
   - {name: crawler, index: 0, position: {x: 5, y: -100}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 192}
+  red: {core_damage: 204}
 ticks: 120
 hash: 27:4dd7b3860112b4d537f502bee651d1e37d012466367fdc423113998d3d918efb

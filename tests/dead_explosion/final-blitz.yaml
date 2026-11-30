@@ -11,17 +11,27 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 36
   techs:
     rhino: [final_blitz]
   units:
-  - {name: rhino, index: 0, position: {x: 5, y: -125}, exp: 0/217/1150, source: joined}
-  - {name: crawler, index: 1, position: {x: 45, y: -150}, exp: 0/177/450, source: joined}
+  - {name: rhino, index: 0, position: {x: 5, y: -125}, source: joined}
+  - {name: crawler, index: 1, position: {x: 45, y: -150}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: marksman, index: 0, position: {x: 0, y: -60}, exp: 0/305/650, source: joined}
-  - {name: fang, index: 1, position: {x: 45, y: -60}, exp: 0/73/600, source: joined}
-  - {name: sledgehammer, index: 2, position: {x: -45, y: -60}, exp: 0/121/1300, source: joined}
+  - {name: marksman, index: 0, position: {x: 0, y: -60}, source: joined}
+  - {name: fang, index: 1, position: {x: 45, y: -60}, source: joined}
+  - {name: sledgehammer, index: 2, position: {x: -45, y: -60}, source: joined}
+outcome:
+  blue:
+    core_damage: 36
+    units:
+    - {index: 0, exp: 217}
+    - {index: 1, exp: 177}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 305}
+    - {index: 1, exp: 73}
+    - {index: 2, exp: 121}
 ticks: 228
 hash: 27:9cbf4e29111fa2dc39e73b75257de430f19419f827ec8355be01e5ba14202b0b

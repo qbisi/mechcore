@@ -8,12 +8,16 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 350
   units:
   - {name: hacker, index: 0, position: {x: -5, y: -105}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: fortress, index: 0, position: {x: 0, y: -100}, exp: 0/400/1600, equipments: [barrier], source: joined}
+  - {name: fortress, index: 0, position: {x: 0, y: -100}, equipments: [barrier], source: joined}
+outcome:
+  blue: {core_damage: 350}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 400}
 ticks: 245
 hash: 27:3c6719cfd9c6d64ea4fb0ec6620eb97f8f8b29c33673ee73f2936ea7de81b412

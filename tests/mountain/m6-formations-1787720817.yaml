@@ -7,14 +7,19 @@ map_id: 1021
 seed: 1787720817
 round: 1
 blue:
-  core_damage: 0
   units:
-  - {name: mountain, index: 0, position: {x: 5, y: -145}, exp: 0/30/3200, source: joined}
-  - {name: mountain, index: 1, position: {x: 5, y: -75}, exp: 0/362/3200, source: joined}
+  - {name: mountain, index: 0, position: {x: 5, y: -145}, source: joined}
+  - {name: mountain, index: 1, position: {x: 5, y: -75}, source: joined}
 red:
-  core_damage: 1000
   units:
   - {name: crawler, index: 0, position: {x: 5, y: -70}, source: joined}
   - {name: marksman, index: 1, position: {x: 0, y: -110}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 30}
+    - {index: 1, exp: 362}
+  red: {core_damage: 1000}
 ticks: 209
 hash: 27:91fe7c6e191822f0afa91a1ad816a4169e157bcab1ee996889357f58336f6790

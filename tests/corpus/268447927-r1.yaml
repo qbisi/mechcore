@@ -11,32 +11,51 @@ map_id: 1011
 seed: 857911261
 round: 1
 blue:
-  core_damage: 0
   officers: [secondary_equipment_expert]
   units:
-  - {name: marksman, index: 0, position: {x: -220, y: -130}, exp: 0/650/650, source: joined}
-  - {name: marksman, index: 1, position: {x: -140, y: -100}, exp: 0/82/650, source: joined}
-  - {name: marksman, index: 2, position: {x: -70, y: -120}, exp: 0/63/650, source: joined}
-  - {name: tarantula, index: 3, position: {x: -105, y: -75}, exp: 0/89/1500, source: joined}
-  - {name: tarantula, index: 4, position: {x: -185, y: -75}, exp: 0/355/1500, rotated: true, equipments: [secondary_fire_control_system], source: joined}
-  - {name: crawler, index: 5, position: {x: -90, y: -115}, exp: 0/277/450, rotated: true, source: joined}
-  - {name: crawler, index: 6, position: {x: -200, y: -115}, exp: 0/326/450, rotated: true, source: joined}
+  - {name: marksman, index: 0, position: {x: -220, y: -130}, source: joined}
+  - {name: marksman, index: 1, position: {x: -140, y: -100}, source: joined}
+  - {name: marksman, index: 2, position: {x: -70, y: -120}, source: joined}
+  - {name: tarantula, index: 3, position: {x: -105, y: -75}, source: joined}
+  - {name: tarantula, index: 4, position: {x: -185, y: -75}, rotated: true, equipments: [secondary_fire_control_system], source: joined}
+  - {name: crawler, index: 5, position: {x: -90, y: -115}, rotated: true, source: joined}
+  - {name: crawler, index: 6, position: {x: -200, y: -115}, rotated: true, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
 red:
-  core_damage: 300
   officers: [typhoon_specialist]
   units:
-  - {name: marksman, index: 0, position: {x: -140, y: -150}, exp: 0/258/650, source: joined}
-  - {name: marksman, index: 1, position: {x: 140, y: -150}, exp: 0/13/650, source: joined}
-  - {name: marksman, index: 2, position: {x: -100, y: -150}, exp: 0/388/650, source: joined}
-  - {name: sledgehammer, index: 3, position: {x: 105, y: -130}, exp: 0/137/1300, source: joined}
-  - {name: sledgehammer, index: 4, position: {x: -105, y: -130}, exp: 0/317/1300, source: joined}
-  - {name: marksman, index: 5, position: {x: -60, y: -150}, exp: 0/323/650, source: joined}
-  - {name: marksman, index: 6, position: {x: 100, y: -150}, exp: 0/53/650, source: joined}
+  - {name: marksman, index: 0, position: {x: -140, y: -150}, source: joined}
+  - {name: marksman, index: 1, position: {x: 140, y: -150}, source: joined}
+  - {name: marksman, index: 2, position: {x: -100, y: -150}, source: joined}
+  - {name: sledgehammer, index: 3, position: {x: 105, y: -130}, source: joined}
+  - {name: sledgehammer, index: 4, position: {x: -105, y: -130}, source: joined}
+  - {name: marksman, index: 5, position: {x: -60, y: -150}, source: joined}
+  - {name: marksman, index: 6, position: {x: 100, y: -150}, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 650}
+    - {index: 1, exp: 82}
+    - {index: 2, exp: 63}
+    - {index: 3, exp: 89}
+    - {index: 4, exp: 355}
+    - {index: 5, exp: 277}
+    - {index: 6, exp: 326}
+  red:
+    core_damage: 300
+    units:
+    - {index: 0, exp: 258}
+    - {index: 1, exp: 13}
+    - {index: 2, exp: 388}
+    - {index: 3, exp: 137}
+    - {index: 4, exp: 317}
+    - {index: 5, exp: 323}
+    - {index: 6, exp: 53}
 ticks: 1195
 hash: 27:da6bcf91cc756f0fc9ba9fc3f9ba68c7dd65cdcdd9a33ad3a8d4b3ba1d05a0e0

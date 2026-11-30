@@ -12,14 +12,12 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   units:
-  - {name: fortress, index: 0, position: {x: -60, y: -160}, exp: 0/940/1600, source: joined}
-  - {name: fortress, index: 1, position: {x: 60, y: -160}, exp: 0/836/1600, source: joined}
+  - {name: fortress, index: 0, position: {x: -60, y: -160}, source: joined}
+  - {name: fortress, index: 1, position: {x: 60, y: -160}, source: joined}
   battle_skills:
   - {name: lightning_storm, positions: [{x: 0, y: -20}]}
 red:
-  core_damage: 700
   units:
   - {name: sledgehammer, index: 0, position: {x: -45, y: -60}, source: joined}
   - {name: sledgehammer, index: 1, position: {x: 5, y: -60}, source: joined}
@@ -27,5 +25,12 @@ red:
   - {name: crawler, index: 3, position: {x: 5, y: -110}, source: joined}
   - {name: crawler, index: 4, position: {x: -55, y: -110}, source: joined}
   - {name: crawler, index: 5, position: {x: 65, y: -110}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 940}
+    - {index: 1, exp: 836}
+  red: {core_damage: 700}
 ticks: 440
 hash: 27:5b65cfc8b481f13db6b660d67fbc1493d8285caf68502b6e83539651cab56804

@@ -9,16 +9,20 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     typhoon: [reactive_armor]
   units:
-  - {name: typhoon, index: 0, position: {x: 0, y: -100}, exp: 0/1224/1950, source: joined}
+  - {name: typhoon, index: 0, position: {x: 0, y: -100}, source: joined}
 red:
-  core_damage: 250
   units:
   - {name: wasp, index: 0, position: {x: 5, y: -100}, source: joined}
   - {name: wasp, index: 1, position: {x: 5, y: -140}, source: joined}
   - {name: wasp, index: 2, position: {x: -55, y: -100}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 1224}
+  red: {core_damage: 250}
 ticks: 340
 hash: 27:0e4fd7be7c5e69994893e546ca5200c7b3d1fc01faf7364141a49d0d9805be91

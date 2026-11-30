@@ -13,15 +13,19 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     centurion: [homing_missile]
   energy_tower_skills: [enhanced_range]
   units:
-  - {name: centurion, index: 0, position: {x: 5, y: -295}, exp: 0/400/2250, source: joined}
+  - {name: centurion, index: 0, position: {x: 5, y: -295}, source: joined}
 red:
-  core_damage: 250
   units:
   - {name: rhino, index: 0, position: {x: 5, y: -295}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 400}
+  red: {core_damage: 250}
 ticks: 537
 hash: 27:2a55673adcf21df69f416fd5dc58522096cd2b3ccc5896b24ffea09983621529

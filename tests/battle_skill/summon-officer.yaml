@@ -13,15 +13,16 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   officers: [advanced_offensive_tactics]
   units:
   - {name: marksman, index: 0, position: {x: -100, y: -150}, source: joined}
   battle_skills:
   - {name: rhino_assault, positions: [{x: 0, y: -60}]}
 red:
-  core_damage: 150
   units:
   - {name: marksman, index: 0, position: {x: 0, y: -150}, source: joined}
+outcome:
+  blue: {core_damage: 0}
+  red: {core_damage: 150}
 ticks: 259
 hash: 27:e21fbff7181d9b91c2b21e1426e97dbe6436c8d5bdee1a8b5831f5b39e81f20f

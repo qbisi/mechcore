@@ -8,16 +8,25 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     typhoon: [maintenance_array]
   units:
-  - {name: typhoon, index: 0, position: {x: 0, y: -150}, level: 4, exp: 0/150/8756, source: joined}
-  - {name: wasp, index: 1, position: {x: 5, y: -130}, exp: 0/167/900, source: joined}
-  - {name: wasp, index: 2, position: {x: 5, y: -170}, exp: 0/90/900, source: joined}
+  - {name: typhoon, index: 0, position: {x: 0, y: -150}, level: 4, source: joined}
+  - {name: wasp, index: 1, position: {x: 5, y: -130}, source: joined}
+  - {name: wasp, index: 2, position: {x: 5, y: -170}, source: joined}
 red:
-  core_damage: 488
   units:
-  - {name: mustang, index: 0, position: {x: 5, y: -100}, exp: 0/340/1200, source: joined}
+  - {name: mustang, index: 0, position: {x: 5, y: -100}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 150}
+    - {index: 1, exp: 167}
+    - {index: 2, exp: 90}
+  red:
+    core_damage: 488
+    units:
+    - {index: 0, exp: 340}
 ticks: 216
 hash: 27:b4de01a322b75b14aa07816f418803ec3490434c9ca6050482bb8608602d3bf5

@@ -9,21 +9,19 @@ map_id: 1021
 seed: 623132064
 round: 3
 blue:
-  core_damage: 603
   officers: [advanced_defensive_tactics]
   techs:
     steel_ball: [energy_absorption, damage_sharing, mechanical_division, fortified_target_lock, armor_enhancement, range_enhancement, kinetic_charge]
   blueprints: [attack_enhancement]
   units:
-  - {name: steel_ball, index: 0, position: {x: -335, y: 40}, level: 4, exp: 4490/4490/4490, rotated: true, equipments: [nano_repair_kit]}
-  - {name: crawler, index: 1, position: {x: 265, y: -180}, level: 5, exp: 0/288/2345, source: joined}
+  - {name: steel_ball, index: 0, position: {x: -335, y: 40}, level: 4, exp: 4490/4490, rotated: true, equipments: [nano_repair_kit]}
+  - {name: crawler, index: 1, position: {x: 265, y: -180}, level: 5, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
   battle_skills:
   - {name: smoke_bomb, positions: [{x: -50, y: -90}, {x: 285, y: -155}]}
 red:
-  core_damage: 0
   officers: [advanced_shield_device, advanced_targeting_system, speed_specialist]
   techs:
     melting_point: [energy_absorption, electromagnetic_barrage, energy_diffraction, crawler_production, armor_enhancement, range_enhancement]
@@ -31,12 +29,22 @@ red:
   energy_tower_skills: [enhanced_range]
   tower_strengthen_levels: [4, 3]
   units:
-  - {name: melting_point, index: 0, position: {x: 150, y: -250}, level: 5, exp: 3647/7295/7295, equipments: [super_heavy_armor]}
-  - {name: wraith, index: 1, position: {x: 85, y: -225}, level: 6, exp: 0/1352/13047, source: joined}
+  - {name: melting_point, index: 0, position: {x: 150, y: -250}, level: 5, exp: 3647/7295, equipments: [super_heavy_armor]}
+  - {name: wraith, index: 1, position: {x: 85, y: -225}, level: 6, source: joined}
   contraptions:
   - {name: shield, index: 0, position: {x: -145, y: -205}}
   battle_skills:
   - {name: incendiary_bomb, positions: [{x: -235, y: 300}, {x: 250, y: -240}]}
+outcome:
+  blue:
+    core_damage: 603
+    units:
+    - {index: 1, exp: 288}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 7295}
+    - {index: 1, exp: 1352}
 asserts:
 - sql: |-
     SELECT tick,object__kind,object__id FROM events WHERE type='unit_died' AND object__id=27

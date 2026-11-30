@@ -10,16 +10,24 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 270
   techs:
     sabertooth: [anti_air_missile]
   units:
-  - {name: sabertooth, index: 0, position: {x: 5, y: -45}, exp: 0/268/1300, source: joined}
+  - {name: sabertooth, index: 0, position: {x: 5, y: -45}, source: joined}
 red:
-  core_damage: 0
   units:
   - {name: marksman, index: 0, position: {x: -40, y: -100}, source: joined}
-  - {name: marksman, index: 1, position: {x: 40, y: -100}, exp: 0/300/650, source: joined}
-  - {name: wasp, index: 2, position: {x: 5, y: -100}, exp: 0/100/900, source: joined}
+  - {name: marksman, index: 1, position: {x: 40, y: -100}, source: joined}
+  - {name: wasp, index: 2, position: {x: 5, y: -100}, source: joined}
+outcome:
+  blue:
+    core_damage: 270
+    units:
+    - {index: 0, exp: 268}
+  red:
+    core_damage: 0
+    units:
+    - {index: 1, exp: 300}
+    - {index: 2, exp: 100}
 ticks: 135
 hash: 27:3a659d0bb94656f1bbc44d6c981d2b3eb6c7d143a60effcc78ab66ca44b42f79

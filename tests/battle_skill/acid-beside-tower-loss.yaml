@@ -14,15 +14,22 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 150
   units:
-  - {name: fortress, index: 0, position: {x: 0, y: -200}, exp: 0/300/1600, source: joined}
+  - {name: fortress, index: 0, position: {x: 0, y: -200}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: steel_ball, index: 0, position: {x: 145, y: -20}, exp: 0/1000/1000, source: joined}
+  - {name: steel_ball, index: 0, position: {x: 145, y: -20}, source: joined}
   - {name: marksman, index: 1, position: {x: 0, y: -230}, source: joined}
   battle_skills:
   - {name: acid_blast, positions: [{x: -135, y: 245}, {x: 40, y: 160}]}
+outcome:
+  blue:
+    core_damage: 150
+    units:
+    - {index: 0, exp: 300}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 1000}
 ticks: 403
 hash: 27:ea7d18db987be31d5a47fa52dfc4c7cd1db7aaa99d39f63d4779bec7ddac9ec4

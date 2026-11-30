@@ -12,14 +12,21 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 50
   units:
-  - {name: fang, index: 0, position: {x: 145, y: -300}, exp: 0/300/600, source: joined}
+  - {name: fang, index: 0, position: {x: 145, y: -300}, source: joined}
   constructions:
   - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
 red:
-  core_damage: 0
   units:
-  - {name: steel_ball, index: 0, position: {x: 145, y: -20}, exp: 0/536/1000, source: joined}
+  - {name: steel_ball, index: 0, position: {x: 145, y: -20}, source: joined}
+outcome:
+  blue:
+    core_damage: 50
+    units:
+    - {index: 0, exp: 300}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 536}
 ticks: 1083
 hash: 27:41ec9cc7eb5e21470ac947d577ccd2c0393a02f2aa32b118b5b77772dedac5ce

@@ -8,7 +8,6 @@ map_id: 1021
 seed: 2075269556
 round: 3
 blue:
-  core_damage: 350
   officers: [advanced_missile_device, advanced_defensive_tactics, fire_badger_specialist, assault_raiden]
   techs:
     raiden: [energy_shield, electromagnetic_shot, chain, ionization, range_enhancement, fork]
@@ -16,26 +15,37 @@ blue:
   energy_tower_skills: [high_mobility]
   tower_strengthen_levels: [3, 3]
   units:
-  - {name: raiden, index: 0, position: {x: 50, y: -40}, level: 3, exp: 4274/8548/8548, equipments: [tank_production_line]}
+  - {name: raiden, index: 0, position: {x: 50, y: -40}, level: 3, exp: 4274/8548, equipments: [tank_production_line]}
   - {name: fire_badger, index: 1, position: {x: -145, y: -190}, source: delivered}
   - {name: vortex, index: 2, position: {x: 210, y: -100}, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   contraptions:
-  - {name: missile, index: 0, position: {x: 135, y: -125}, retained: false}
+  - {name: missile, index: 0, position: {x: 135, y: -125}}
   battle_skills:
   - {name: acid_blast, positions: [{x: -180, y: 270}, {x: 65, y: -145}]}
 red:
-  core_damage: 350
   officers: [advanced_defensive_tactics, advanced_targeting_system, fire_badger_specialist, extended_range_fortress]
   blueprints: [attack_enhancement]
   energy_tower_skills: [enhanced_range]
   units:
-  - {name: fortress, index: 0, position: {x: -140, y: -270}, level: 3, exp: 2849/4169/5699, equipments: [nano_repair_kit]}
+  - {name: fortress, index: 0, position: {x: -140, y: -270}, level: 3, exp: 2849/5699, equipments: [nano_repair_kit]}
   - {name: fire_badger, index: 1, position: {x: -25, y: -210}, source: delivered}
-  - {name: sabertooth, index: 2, position: {x: 205, y: -155}, level: 7, exp: 0/862/8185, source: joined}
+  - {name: sabertooth, index: 2, position: {x: 205, y: -155}, level: 7, source: joined}
   battle_skills:
   - {name: heavy_missile_strike, positions: [{x: 195, y: 230}]}
+outcome:
+  blue:
+    core_damage: 350
+    units:
+    - {index: 0, exp: 8548}
+    missiles:
+    - {index: 0, retained: false}
+  red:
+    core_damage: 350
+    units:
+    - {index: 0, exp: 4169}
+    - {index: 2, exp: 862}
 asserts:
 - sql: |
     SELECT ordinal, type, target__id, buff_id, amount

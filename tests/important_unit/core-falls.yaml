@@ -10,16 +10,22 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 300
   units:
   - {name: marksman, index: 0, position: {x: 0, y: -50}, equipments: [dominion_core], source: joined}
   - {name: fortress, index: 1, position: {x: 0, y: -250}, source: joined}
   - {name: marksman, index: 2, position: {x: 40, y: -250}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: arclight, index: 0, position: {x: 0, y: -50}, exp: 0/133/750, source: joined}
-  - {name: arclight, index: 1, position: {x: 30, y: -50}, exp: 0/33/750, source: joined}
-  - {name: arclight, index: 2, position: {x: -30, y: -50}, exp: 0/33/750, source: joined}
+  - {name: arclight, index: 0, position: {x: 0, y: -50}, source: joined}
+  - {name: arclight, index: 1, position: {x: 30, y: -50}, source: joined}
+  - {name: arclight, index: 2, position: {x: -30, y: -50}, source: joined}
+outcome:
+  blue: {core_damage: 300}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 133}
+    - {index: 1, exp: 33}
+    - {index: 2, exp: 33}
 ticks: 52
 hash: 27:22b156241893a05494ab596f1725bd682192b7d5fff2ad68f094f2870713455b

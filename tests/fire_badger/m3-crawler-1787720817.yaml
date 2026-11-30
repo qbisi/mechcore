@@ -6,12 +6,16 @@ map_id: 1021
 seed: 1787720817
 round: 1
 blue:
-  core_damage: 0
   units:
-  - {name: fire_badger, index: 0, position: {x: -5, y: -100}, exp: 0/192/1400, source: joined}
+  - {name: fire_badger, index: 0, position: {x: -5, y: -100}, source: joined}
 red:
-  core_damage: 201
   units:
   - {name: crawler, index: 0, position: {x: 5, y: -100}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 192}
+  red: {core_damage: 201}
 ticks: 169
 hash: 27:931a003da788113389ba2b857af253c11faf5cb1f0e44f6ae655de47de515d30

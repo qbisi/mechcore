@@ -11,7 +11,6 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 400
   officers: [cost_control_specialist]
   techs:
     rhino: [whirlwind]
@@ -19,9 +18,15 @@ blue:
   units:
   - {name: rhino, index: 0, position: {x: 5, y: -95}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: rhino, index: 0, position: {x: -25, y: -95}, exp: 0/300/1150, source: joined}
-  - {name: rhino, index: 1, position: {x: 35, y: -95}, exp: 0/100/1150, source: joined}
+  - {name: rhino, index: 0, position: {x: -25, y: -95}, source: joined}
+  - {name: rhino, index: 1, position: {x: 35, y: -95}, source: joined}
+outcome:
+  blue: {core_damage: 400}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 300}
+    - {index: 1, exp: 100}
 ticks: 158
 hash: 27:922e763fe4c54c9131d212a977595f3c8631c7c58ef18b887fcdeb59bfa96501

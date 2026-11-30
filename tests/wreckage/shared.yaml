@@ -10,17 +10,22 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     abyss: [wreckage_recycling]
   units:
-  - {name: abyss, index: 0, position: {x: -45, y: -55}, exp: 0/782/4800, source: joined}
-  - {name: abyss, index: 1, position: {x: 45, y: -55}, exp: 0/633/4800, source: joined}
+  - {name: abyss, index: 0, position: {x: -45, y: -55}, source: joined}
+  - {name: abyss, index: 1, position: {x: 45, y: -55}, source: joined}
 red:
-  core_damage: 1000
   units:
   - {name: mustang, index: 0, position: {x: -45, y: -20}, source: joined}
   - {name: mustang, index: 1, position: {x: 45, y: -20}, source: joined}
   - {name: arclight, index: 2, position: {x: 280, y: -300}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 782}
+    - {index: 1, exp: 633}
+  red: {core_damage: 1000}
 ticks: 528
 hash: 27:4d5e77340330232f44958674d1745e976537e7a40c556d115e85bcb864406436

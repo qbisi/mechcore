@@ -8,13 +8,12 @@ map_id: 1021
 seed: 286926227
 round: 3
 blue:
-  core_damage: 100
   officers: [advanced_targeting_system, fire_badger_specialist, extended_range_stormcaller]
   blueprints: [defense_enhancement]
   energy_tower_skills: [enhanced_range]
   tower_strengthen_levels: [1, 2]
   units:
-  - {name: stormcaller, index: 0, position: {x: 335, y: 210}, level: 8, exp: 7400/7400/7400, rotated: true, equipments: [laser_sights]}
+  - {name: stormcaller, index: 0, position: {x: 335, y: 210}, level: 8, exp: 7400/7400, rotated: true, equipments: [laser_sights]}
   - {name: fire_badger, index: 1, position: {x: -225, y: -220}, source: delivered}
   - {name: steel_ball, index: 2, position: {x: 115, y: -290}, level: 3, source: joined}
   constructions:
@@ -22,7 +21,6 @@ blue:
   battle_skills:
   - {name: heavy_missile_strike, positions: [{x: 175, y: -160}]}
 red:
-  core_damage: 0
   officers: [advanced_power_system, fortified_specialist, extended_range_arclight]
   techs:
     arclight: [electromagnetic_shot, armor_enhancement, anti_aircraft_ammunition, shockwave, range_enhancement, elite_marksman, charged_shot]
@@ -30,13 +28,19 @@ red:
   energy_tower_skills: [enhanced_range]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: arclight, index: 0, position: {x: 90, y: -20}, level: 6, exp: 4349/4349/4349, rotated: true, equipments: [small_amplifying_core]}
-  - {name: fang, index: 1, position: {x: -45, y: -160}, level: 4, exp: 0/2148/2694, source: joined}
+  - {name: arclight, index: 0, position: {x: 90, y: -20}, level: 6, exp: 4349/4349, rotated: true, equipments: [small_amplifying_core]}
+  - {name: fang, index: 1, position: {x: -45, y: -160}, level: 4, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
   battle_skills:
   - {name: acid_blast, positions: [{x: -265, y: 65}, {x: -55, y: 60}]}
+outcome:
+  blue: {core_damage: 100}
+  red:
+    core_damage: 0
+    units:
+    - {index: 1, exp: 2148}
 asserts:
 - sql: |
     SELECT

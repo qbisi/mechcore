@@ -11,7 +11,6 @@ map_id: 1021
 seed: 736994826
 round: 4
 blue:
-  core_damage: 562
   officers: [quick_teleport, advanced_power_system, rhino_specialist, smart_marksman]
   techs:
     marksman: [electromagnetic_shot]
@@ -20,20 +19,19 @@ blue:
   tower_strengthen_levels: [4, 3]
   units:
   - {name: rhino, index: 0, position: {x: 265, y: -155}, level: 2, source: delivered}
-  - {name: marksman, index: 1, position: {x: 320, y: 290}, level: 8, exp: 0/4373/4373, equipments: [secondary_laser_sight], travelling: true, source: joined}
+  - {name: marksman, index: 1, position: {x: 320, y: 290}, level: 8, equipments: [secondary_laser_sight], travelling: true, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   contraptions:
-  - {name: interceptor, index: 0, position: {x: -195, y: -135}, retained: false}
+  - {name: interceptor, index: 0, position: {x: -195, y: -135}}
 red:
-  core_damage: 0
   officers: [advanced_offensive_tactics, fortified_specialist]
   techs:
     abyss: [wreckage_recycling, vertical_sweep, range_enhancement, disintegration, dark_companion, swarm_missiles, photon_coating]
   blueprints: [defense_enhancement]
   units:
-  - {name: abyss, index: 0, position: {x: -95, y: -55}, exp: 2400/3800/4800, rotated: true}
-  - {name: abyss, index: 1, position: {x: 195, y: -135}, level: 9, exp: 0/3260/32291, source: joined}
+  - {name: abyss, index: 0, position: {x: -95, y: -55}, exp: 2400/4800, rotated: true}
+  - {name: abyss, index: 1, position: {x: 195, y: -135}, level: 9, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
@@ -41,6 +39,18 @@ red:
   - {name: interceptor, index: 0, position: {x: 15, y: -225}}
   battle_skills:
   - {name: rhino_assault, positions: [{x: 260, y: 50}]}
+outcome:
+  blue:
+    core_damage: 562
+    units:
+    - {index: 1, exp: 4373}
+    interceptors:
+    - {index: 0, retained: false}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 3800}
+    - {index: 1, exp: 3260}
 asserts:
 - sql: |-
     SELECT tick,projectile_id,target__kind,target__id,cached_target_radius,move_range FROM projectiles WHERE projectile_id IN (179,180,181) AND tick IN (453,454,455) ORDER BY tick,projectile_id

@@ -10,36 +10,49 @@ map_id: 1021
 seed: 1580825055
 round: 4
 blue:
-  core_damage: 351
   officers: [quick_teleport, advanced_power_system, typhoon_specialist]
   blueprints: [defense_enhancement_ii]
   energy_tower_skills: [high_mobility]
   units:
   - {name: typhoon, index: 0, position: {x: -270, y: -40}, source: delivered}
-  - {name: sabertooth, index: 1, position: {x: 315, y: 65}, level: 9, exp: 0/465/8746, equipments: [secondary_laser_sight], travelling: true, source: joined}
-  - {name: steel_ball, index: 2, position: {x: 275, y: -20}, level: 3, exp: 0/1355/3562, source: joined}
+  - {name: sabertooth, index: 1, position: {x: 315, y: 65}, level: 9, equipments: [secondary_laser_sight], travelling: true, source: joined}
+  - {name: steel_ball, index: 2, position: {x: 275, y: -20}, level: 3, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
   contraptions:
-  - {name: interceptor, index: 0, position: {x: 155, y: -195}, retained: false}
+  - {name: interceptor, index: 0, position: {x: 155, y: -195}}
   battle_skills:
   - {name: orbital_bombardment, positions: [{x: 195, y: -290}]}
 red:
-  core_damage: 0
   officers: [advanced_shield_device, advanced_offensive_tactics, typhoon_specialist, extended_range_stormcaller]
   blueprints: [attack_enhancement]
   energy_tower_skills: [enhanced_range, high_mobility]
   tower_strengthen_levels: [1, 2]
   units:
   - {name: typhoon, index: 0, position: {x: -280, y: -130}, source: delivered}
-  - {name: stormcaller, index: 1, position: {x: -335, y: 240}, level: 4, exp: 0/748/4939, rotated: true, equipments: [photon_coating], travelling: true, source: joined}
-  - {name: phantom_ray, index: 2, position: {x: 205, y: -60}, level: 8, exp: 0/6727/6727, source: joined}
+  - {name: stormcaller, index: 1, position: {x: -335, y: 240}, level: 4, rotated: true, equipments: [photon_coating], travelling: true, source: joined}
+  - {name: phantom_ray, index: 2, position: {x: 205, y: -60}, level: 8, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
   contraptions:
-  - {name: shield, index: 0, position: {x: 145, y: -115}, retained: false}
+  - {name: shield, index: 0, position: {x: 145, y: -115}}
+outcome:
+  blue:
+    core_damage: 351
+    units:
+    - {index: 1, exp: 465}
+    - {index: 2, exp: 1355}
+    interceptors:
+    - {index: 0, retained: false}
+  red:
+    core_damage: 0
+    units:
+    - {index: 1, exp: 748}
+    - {index: 2, exp: 6727}
+    shields:
+    - {source: contraption, index: 0, retained: false}
 asserts:
 - sql: |-
     SELECT tick,enabled__state,enabled__attack_time,enabled__current_attack_interval FROM units__skills WHERE unit_id=10 AND tick BETWEEN 1265 AND 1268 ORDER BY tick

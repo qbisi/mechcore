@@ -8,15 +8,22 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     crawler: [subterranean_blitz]
   units:
-  - {name: crawler, index: 0, position: {x: 5, y: -100}, exp: 0/200/450, source: joined}
+  - {name: crawler, index: 0, position: {x: 5, y: -100}, source: joined}
 red:
-  core_damage: 84
   units:
-  - {name: marksman, index: 0, position: {x: 0, y: -60}, exp: 0/24/650, source: joined}
+  - {name: marksman, index: 0, position: {x: 0, y: -60}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 200}
+  red:
+    core_damage: 84
+    units:
+    - {index: 0, exp: 24}
 asserts:
 - sql: |
     SELECT

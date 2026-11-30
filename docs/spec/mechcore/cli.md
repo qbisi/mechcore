@@ -427,7 +427,7 @@ any field, once both are in normal form, the recording is removed and the
 refusal names the fields.
 
 **`mcfr` to `fight`, a projection.** Reads a recording for what its fight decided
-and writes it onto the layout the recording embeds, as the
+and writes its `outcome` alongside the layout the recording embeds, as the
 [fight](../document/fight.md) document it records: `source` is `game` for a
 recording the game made and `simulator` for one the simulator wrote, as the
 recording's `producer` says, and `ticks` and `hash` are the recording's.
@@ -440,7 +440,7 @@ The recording holds the fight's objects under its own identities, so each
 layout entry is found by what the two share. A formation is paired with its
 placement by where its members open the fight at the first tick (excluding
 units handed by an officer as the fight is built, which have no placement), and
-its embedded `exp` final term is
+its `outcome` `exp` is
 the formation's experience at the last tick, cut to a whole number as the
 fight's end cuts it; the formation has to open the fight holding the layout's
 experience, and its bar has to be the table's. `core_damage` is what

@@ -1192,11 +1192,12 @@ pub fn settle(
     economy: &Economy,
     round: i32,
     position: &SideState,
-    fight: &crate::fight::FightSide,
+    layout: &crate::layout::Side,
+    outcome: &crate::fight::OutcomeSide,
     red: bool,
     stream: Option<Stream>,
 ) -> Result<SideState, Unsettled> {
-    let mut position = fought(position, fight)?;
+    let mut position = fought(position, layout, outcome)?;
     for entry in &mut position.units {
         entry.travelling = None;
     }
@@ -1207,72 +1208,111 @@ pub fn settle(
 /// Writes what a fight decided onto the position it was fought from.
 ///
 /// `docs/spec/document/match.md` names the four fields a fight decides, and
-/// `docs/spec/document/fight.md` how a fight document states them. The
-/// reactor core falls by the side's `core_damage`; each formation ends on its
-/// `exp`'s `after`; a contraption the fight destroyed is gone; a standing
-/// shield it destroyed leaves its slot, and every standing oil area, which is
-/// in its last round, leaves too; a Shield Airdrop this round released that
-/// is retained, and a Sticky Oil Bomb that leaves any of its area, join their
-/// slot's standing objects.
-///
-/// The fight's entries are this position's own projection, so each is found
-/// by what the projection keeps: a formation and a contraption by `index`, a
-/// standing object by what it is, and a release by its place in the round's
-/// release order.
+/// `docs/spec/document/fight.md` how `outcome` states them alongside the
+/// projected layout.
 ///
 /// # Errors
 ///
-/// Returns [`Unsettled::Missing`] when the fight states an entry the position
-/// does not hold, or holds one the fight does not state.
+/// Returns [`Unsettled::Missing`] when the layout/outcome states an entry the
+/// position does not hold, or holds one the layout does not state.
 pub fn fought(
     position: &SideState,
-    fight: &crate::fight::FightSide,
+    layout: &crate::layout::Side,
+    outcome: &crate::fight::OutcomeSide,
 ) -> Result<SideState, Unsettled> {
-    use crate::fight::FightBattleSkill;
-    use crate::layout::{OilArea, SHIELD_AIRDROP_SKILL, STICKY_OIL_BOMB_SKILL, Standing};
     let mut next = position.clone();
-    next.reactor_core -= fight.core_damage;
-    if next.active_units().count() != fight.units.len() {
+    next.reactor_core -= outcome.core_damage;
+    apply_unit_outcomes(&mut next, layout, outcome)?;
+    retain_contraptions(&mut next, layout, outcome)?;
+    apply_battle_skill_outcomes(&mut next, layout, outcome)?;
+    Ok(next)
+}
+
+fn apply_unit_outcomes(
+    next: &mut SideState,
+    layout: &crate::layout::Side,
+    outcome: &crate::fight::OutcomeSide,
+) -> Result<(), Unsettled> {
+    if next.active_units().count() != layout.units.len() {
         return Err(Unsettled::Missing("formation of the fight"));
     }
     for entry in next.units.iter_mut().filter(|unit| !unit.recovered) {
-        let unit = fight
+        let layout_unit = layout
             .units
             .iter()
             .find(|unit| unit.index == entry.index)
             .ok_or(Unsettled::Missing("formation of the fight"))?;
-        entry.exp = match unit.exp {
-            Some(exp) => Some(Experience {
-                current: exp.after,
-                maximum: exp.maximum,
-            }),
-            None => Experience::at_level(0, &entry.type_name, entry.level.unwrap_or(1)),
-        };
+        let final_exp = outcome
+            .units
+            .iter()
+            .find(|u| u.index == entry.index)
+            .map_or_else(|| layout_unit.exp.map_or(0, |e| e.current), |u| u.exp);
+        entry.exp = Experience::at_level(final_exp, &entry.type_name, entry.level.unwrap_or(1));
     }
-    if next.contraptions.len() != fight.contraptions.len() {
+    Ok(())
+}
+
+fn retain_contraptions(
+    next: &mut SideState,
+    layout: &crate::layout::Side,
+    outcome: &crate::fight::OutcomeSide,
+) -> Result<(), Unsettled> {
+    use crate::fight::ShieldSource;
+
+    if next.contraptions.len() != layout.contraptions.len() {
         return Err(Unsettled::Missing("contraption of the fight"));
     }
     let mut kept = Vec::new();
     for contraption in &next.contraptions {
-        let fought = fight
+        if !layout
             .contraptions
             .iter()
-            .find(|fought| fought.index == contraption.index)
-            .ok_or(Unsettled::Missing("contraption of the fight"))?;
-        if fought.retained {
+            .any(|placed| placed.index == contraption.index)
+        {
+            return Err(Unsettled::Missing("contraption of the fight"));
+        }
+        let destroyed = match contraption.type_name.as_str() {
+            "shield" => outcome.shields.iter().any(|s| {
+                s.source == ShieldSource::Contraption
+                    && s.index == Some(contraption.index)
+                    && !s.retained
+            }),
+            "interceptor" => outcome
+                .interceptors
+                .iter()
+                .any(|i| i.index == contraption.index && !i.retained),
+            "missile" => outcome
+                .missiles
+                .iter()
+                .any(|m| m.index == contraption.index && !m.retained),
+            _ => false,
+        };
+        if !destroyed {
             kept.push(contraption.clone());
         }
     }
     next.contraptions = kept;
+    Ok(())
+}
 
-    // What stood before the fight: a shield stays when it is retained, and an
-    // oil area is in its last round whatever the fight did.
+fn apply_battle_skill_outcomes(
+    next: &mut SideState,
+    layout: &crate::layout::Side,
+    outcome: &crate::fight::OutcomeSide,
+) -> Result<(), Unsettled> {
+    use crate::fight::ShieldSource;
+    use crate::layout::{
+        BattleSkillEntry, OilArea, SHIELD_AIRDROP_SKILL, STICKY_OIL_BOMB_SKILL, Standing,
+    };
+
+    // Match standing and released battle skills from the layout side using
+    // their original 0-based `layout.battle_skills` ordinals.
     let mut standing = Vec::new();
     let mut fought_releases = Vec::new();
-    for entry in &fight.battle_skills {
+    for (ordinal, entry) in layout.battle_skills.iter().enumerate() {
         match entry {
-            FightBattleSkill::Standing(object) => standing.push(object),
-            FightBattleSkill::Release(release) => fought_releases.push(release),
+            BattleSkillEntry::Standing(object) => standing.push((ordinal, object)),
+            BattleSkillEntry::Release(release) => fought_releases.push((ordinal, release)),
         }
     }
     for slot in &mut next.battle_skills {
@@ -1280,10 +1320,13 @@ pub fn fought(
         for object in std::mem::take(&mut slot.standing) {
             let at = standing
                 .iter()
-                .position(|fought| fought.standing == object)
+                .position(|(_, item)| *item == &object)
                 .ok_or(Unsettled::Missing("standing object of the fight"))?;
-            let fought = standing.remove(at);
-            if matches!(object, Standing::Shield { .. }) && fought.retained {
+            let (ordinal, _) = standing.remove(at);
+            let shield_lost = outcome.shields.iter().any(|s| {
+                s.source == ShieldSource::BattleSkill && s.ordinal == Some(ordinal) && !s.retained
+            });
+            if matches!(object, Standing::Shield { .. }) && !shield_lost {
                 remaining.push(object);
             }
         }
@@ -1292,7 +1335,6 @@ pub fn fought(
     if !standing.is_empty() {
         return Err(Unsettled::Missing("standing object of the fight"));
     }
-    // What this round released, in the order the projection lists it.
     let mut slots: Vec<&mut PanelSkill> = next
         .battle_skills
         .iter_mut()
@@ -1302,33 +1344,47 @@ pub fn fought(
     if slots.len() != fought_releases.len() {
         return Err(Unsettled::Missing("release of the fight"));
     }
-    for (slot, fought) in slots.into_iter().zip(fought_releases) {
+    for (slot, (ordinal, release)) in slots.into_iter().zip(fought_releases) {
         let name = crate::catalog::battle_skill_type_from_id(slot.id);
-        if name != Some(fought.release.type_name.as_str()) {
+        if name != Some(release.type_name.as_str()) {
             return Err(Unsettled::Missing("release of the fight"));
         }
-        if !fought.retained {
-            continue;
-        }
-        let positions = fought.release.positions.clone();
+        let positions = release.positions.clone();
         let left = match slot.id {
-            SHIELD_AIRDROP_SKILL => match positions[..] {
-                [position] => Standing::Shield { position },
-                _ => return Err(Unsettled::Missing("release of the fight")),
-            },
-            STICKY_OIL_BOMB_SKILL => Standing::Oil(OilArea {
-                control_points: positions,
-                grid_rows: fought.grid_rows.clone(),
-            }),
+            SHIELD_AIRDROP_SKILL => {
+                let shield_lost = outcome.shields.iter().any(|s| {
+                    s.source == ShieldSource::BattleSkill
+                        && s.ordinal == Some(ordinal)
+                        && !s.retained
+                });
+                if shield_lost {
+                    continue;
+                }
+                match positions[..] {
+                    [position] => Standing::Shield { position },
+                    _ => return Err(Unsettled::Missing("release of the fight")),
+                }
+            }
+            STICKY_OIL_BOMB_SKILL => {
+                let oil_out = outcome.oils.iter().find(|o| o.ordinal == ordinal);
+                if oil_out.is_some_and(|o| !o.retained) {
+                    continue;
+                }
+                let grid_rows =
+                    oil_out.map_or_else(std::collections::BTreeMap::new, |o| o.grid_rows.clone());
+                Standing::Oil(OilArea {
+                    control_points: positions,
+                    grid_rows,
+                })
+            }
             _ => continue,
         };
         slot.standing.push(left);
     }
-    // A slot lists what stands in the order a match writes it.
     for slot in &mut next.battle_skills {
         slot.standing.sort_by_cached_key(Standing::sort_key);
     }
-    Ok(next)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1504,7 +1560,7 @@ mod tests {
 
     /// A fight whose blue side carries every kind of result, and the position
     /// blue deployed that it was fought from.
-    fn fought_fixture() -> (crate::fight::FightSide, SideState) {
+    fn fought_fixture() -> (crate::layout::Side, crate::fight::OutcomeSide, SideState) {
         let fight = crate::fight::parse_yaml(
             b"\
 kind: fight
@@ -1512,24 +1568,36 @@ source: game
 seed: 4242
 round: 3
 blue:
-  core_damage: 37
   units:
-  - {name: marksman, index: 0, position: {x: 0, y: -50}, exp: 12/170/650, source: joined}
-  - {name: arclight, index: 1, position: {x: 60, y: -50}, exp: 0/40/750, source: joined}
+  - {name: marksman, index: 0, position: {x: 0, y: -50}, exp: 12/650, source: joined}
+  - {name: arclight, index: 1, position: {x: 60, y: -50}, source: joined}
   - {name: arclight, index: 2, position: {x: -60, y: -50}, source: joined}
   contraptions:
-  - {name: interceptor, index: 0, position: {x: 5, y: -95}, retained: false}
+  - {name: interceptor, index: 0, position: {x: 5, y: -95}}
   - {name: missile, index: 1, position: {x: -95, y: -95}}
   battle_skills:
-  - {name: shield_airdrop, standing: {position: {x: -150, y: -150}}, retained: false}
+  - {name: shield_airdrop, standing: {position: {x: -150, y: -150}}}
   - {name: shield_airdrop, standing: {position: {x: 150, y: -150}}}
   - {name: sticky_oil_bomb, standing: {control_points: [{x: -24, y: 11}, {x: 80, y: 1}]}}
   - {name: shield_airdrop, positions: [{x: 0, y: -150}]}
-  - {name: sticky_oil_bomb, positions: [{x: -30, y: 150}, {x: 60, y: 150}], grid_rows: {2: [], 3: [], 4: []}}
+  - {name: sticky_oil_bomb, positions: [{x: -30, y: 150}, {x: 60, y: 150}]}
 red:
-  core_damage: 0
   units:
   - {name: arclight, index: 0, position: {x: 0, y: -100}, source: joined}
+outcome:
+  blue:
+    core_damage: 37
+    units:
+    - {index: 0, exp: 170}
+    - {index: 1, exp: 40}
+    shields:
+    - {source: battle_skill, ordinal: 0, retained: false}
+    interceptors:
+    - {index: 0, retained: false}
+    oils:
+    - {ordinal: 4, grid_rows: {2: [], 3: [], 4: []}}
+  red:
+    core_damage: 0
 ticks: 870
 hash: 23:0000000000000000000000000000000000000000000000000000000000000000
 ",
@@ -1541,15 +1609,15 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
             crate::project::project_side(&position, "blue").unwrap(),
             crate::fight::project(&fight).blue
         );
-        (fight.blue, position)
+        (fight.blue, fight.outcome.blue, position)
     }
 
     /// Each field a fight decides is written back onto the position it was
     /// fought from.
     #[test]
     fn a_fight_writes_what_it_decided_onto_its_position() {
-        let (fight, position) = fought_fixture();
-        let next = super::fought(&position, &fight).unwrap();
+        let (layout_side, outcome_side, position) = fought_fixture();
+        let next = super::fought(&position, &layout_side, &outcome_side).unwrap();
         assert_eq!(next.reactor_core, 2963);
         let exp: Vec<Option<(i32, i32)>> = next
             .units
@@ -1576,22 +1644,22 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// that states what the position does not hold is refused.
     #[test]
     fn a_fight_of_another_position_is_refused() {
-        let (fight, mut position) = fought_fixture();
+        let (layout_side, outcome_side, mut position) = fought_fixture();
         position.units.pop();
         assert_eq!(
-            super::fought(&position, &fight),
+            super::fought(&position, &layout_side, &outcome_side),
             Err(Unsettled::Missing("formation of the fight"))
         );
-        let (fight, mut position) = fought_fixture();
+        let (layout_side, outcome_side, mut position) = fought_fixture();
         position.battle_skills[0].standing.pop();
         assert_eq!(
-            super::fought(&position, &fight),
+            super::fought(&position, &layout_side, &outcome_side),
             Err(Unsettled::Missing("standing object of the fight"))
         );
-        let (fight, mut position) = fought_fixture();
+        let (layout_side, outcome_side, mut position) = fought_fixture();
         position.battle_skills[1].release = None;
         assert_eq!(
-            super::fought(&position, &fight),
+            super::fought(&position, &layout_side, &outcome_side),
             Err(Unsettled::Missing("release of the fight"))
         );
     }

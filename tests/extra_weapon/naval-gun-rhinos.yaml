@@ -14,16 +14,23 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     overlord: [overlord_artillery]
   units:
-  - {name: overlord, index: 0, position: {x: 5, y: -95}, exp: 0/992/1750, source: joined}
+  - {name: overlord, index: 0, position: {x: 5, y: -95}, source: joined}
 red:
-  core_damage: 400
   units:
   - {name: rhino, index: 0, position: {x: 5, y: -55}, source: joined}
   - {name: rhino, index: 1, position: {x: 65, y: -95}, source: joined}
-  - {name: crawler, index: 2, position: {x: -55, y: -130}, exp: 0/200/450, source: joined}
+  - {name: crawler, index: 2, position: {x: -55, y: -130}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 992}
+  red:
+    core_damage: 400
+    units:
+    - {index: 2, exp: 200}
 ticks: 608
 hash: 27:d75c8491458a9acd676afe2f1c8ab9c9dedc79543d39b4298eb6463f517e1dae

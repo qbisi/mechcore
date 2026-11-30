@@ -11,17 +11,25 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 162
   techs:
     stormcaller: [incendiary_bomb]
   units:
-  - {name: stormcaller, index: 0, position: {x: 5, y: -150}, exp: 0/66/1100, source: joined}
+  - {name: stormcaller, index: 0, position: {x: 5, y: -150}, source: joined}
 red:
-  core_damage: 0
   techs:
     void_eye: [electromagnetic_armor]
   units:
-  - {name: void_eye, index: 0, position: {x: 0, y: -100}, exp: 0/175/650, source: joined}
-  - {name: crawler, index: 1, position: {x: 65, y: -100}, exp: 0/225/450, source: joined}
+  - {name: void_eye, index: 0, position: {x: 0, y: -100}, source: joined}
+  - {name: crawler, index: 1, position: {x: 65, y: -100}, source: joined}
+outcome:
+  blue:
+    core_damage: 162
+    units:
+    - {index: 0, exp: 66}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 175}
+    - {index: 1, exp: 225}
 ticks: 410
 hash: 27:bc00d2cbf77943f5574b96213a3631713ec42a3cb1e1d0becf33d81c5724a801

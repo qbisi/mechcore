@@ -13,12 +13,16 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 201
   units:
   - {name: rhino, index: 0, position: {x: 5, y: -45}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: phantom_ray, index: 0, position: {x: 5, y: -40}, exp: 0/400/1000, source: joined}
+  - {name: phantom_ray, index: 0, position: {x: 5, y: -40}, source: joined}
+outcome:
+  blue: {core_damage: 201}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 400}
 ticks: 157
 hash: 27:e3f6994695ddf7e529f0c0e2a22dea6daf9b81fd8c67ffad5b9e4f4324641a82

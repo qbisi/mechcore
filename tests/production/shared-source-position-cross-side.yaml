@@ -10,17 +10,24 @@ map_id: 1021
 seed: 432097162
 round: 2
 blue:
-  core_damage: 103
   techs:
     marksman: [shooting_squad]
   units:
-  - {name: marksman, index: 0, position: {x: -80, y: -40}, level: 3, exp: 0/556/2315, source: joined}
+  - {name: marksman, index: 0, position: {x: -80, y: -40}, level: 3, source: joined}
 red:
-  core_damage: 0
   techs:
     marksman: [shooting_squad]
   units:
-  - {name: marksman, index: 1, position: {x: -320, y: 110}, level: 7, exp: 0/1320/4093, rotated: true, travelling: true, source: joined}
+  - {name: marksman, index: 1, position: {x: -320, y: 110}, level: 7, rotated: true, travelling: true, source: joined}
+outcome:
+  blue:
+    core_damage: 103
+    units:
+    - {index: 0, exp: 556}
+  red:
+    core_damage: 0
+    units:
+    - {index: 1, exp: 1320}
 asserts:
 - sql: |-
     SELECT tick,object__id,team_id,position__x,position__z FROM events WHERE type='unit_created' AND unit_type_id=9 ORDER BY tick,ordinal

@@ -9,15 +9,22 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 85
   techs:
     sabertooth: [field_entrenchment]
   units:
-  - {name: sabertooth, index: 0, position: {x: 5, y: -35}, exp: 0/430/1300, source: joined}
+  - {name: sabertooth, index: 0, position: {x: 5, y: -35}, source: joined}
 red:
-  core_damage: 0
   units:
   - {name: crawler, index: 0, position: {x: 5, y: -20}, source: joined}
-  - {name: mustang, index: 1, position: {x: 275, y: -290}, exp: 0/600/1200, source: joined}
+  - {name: mustang, index: 1, position: {x: 275, y: -290}, source: joined}
+outcome:
+  blue:
+    core_damage: 85
+    units:
+    - {index: 0, exp: 430}
+  red:
+    core_damage: 0
+    units:
+    - {index: 1, exp: 600}
 ticks: 725
 hash: 27:70f3edd3581ca5914839e977dd985b079085496b585459f531197e3022be4b0a

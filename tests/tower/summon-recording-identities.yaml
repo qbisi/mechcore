@@ -9,7 +9,6 @@ map_id: 1021
 seed: 582459656
 round: 4
 blue:
-  core_damage: 751
   officers: [advanced_shield_device, cost_control_specialist]
   techs:
     sabertooth: [range_enhancement]
@@ -17,27 +16,38 @@ blue:
   energy_tower_skills: [enhanced_range]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: sabertooth, index: 0, position: {x: 265, y: -115}, level: 3, exp: 4630/4630/4630, equipments: [secondary_heavy_armor]}
-  - {name: fire_badger, index: 1, position: {x: -15, y: -210}, level: 8, exp: 0/1532/9418, source: joined}
+  - {name: sabertooth, index: 0, position: {x: 265, y: -115}, level: 3, exp: 4630/4630, equipments: [secondary_heavy_armor]}
+  - {name: fire_badger, index: 1, position: {x: -15, y: -210}, level: 8, source: joined}
   contraptions:
   - {name: shield, index: 0, position: {x: -220, y: -160}}
   battle_skills:
-  - {name: sticky_oil_bomb, positions: [{x: 290, y: 105}, {x: -55, y: 95}], grid_rows: {0: [], 1: [], 2: [], 3: []}}
+  - {name: sticky_oil_bomb, positions: [{x: 290, y: 105}, {x: -55, y: 95}]}
 red:
-  core_damage: 0
   officers: [advanced_shield_device, advanced_offensive_tactics, typhoon_specialist, improved_steel_ball]
   techs:
     steel_ball: [mechanical_division]
   blueprints: [attack_enhancement]
   energy_tower_skills: [high_mobility]
   units:
-  - {name: steel_ball, index: 0, position: {x: 105, y: -50}, level: 8, exp: 0/6230/6727, equipments: [small_amplifying_core]}
+  - {name: steel_ball, index: 0, position: {x: 105, y: -50}, level: 8, equipments: [small_amplifying_core]}
   - {name: typhoon, index: 1, position: {x: 260, y: -290}, source: delivered}
-  - {name: fortress, index: 2, position: {x: -20, y: -280}, level: 9, exp: 0/2000/10764, source: joined}
+  - {name: fortress, index: 2, position: {x: -20, y: -280}, level: 9, source: joined}
   contraptions:
   - {name: shield, index: 0, position: {x: 0, y: -80}}
   battle_skills:
   - {name: lightning_storm, positions: [{x: 0, y: -125}]}
+outcome:
+  blue:
+    core_damage: 751
+    units:
+    - {index: 1, exp: 1532}
+    oils:
+    - {ordinal: 0, grid_rows: {0: [], 1: [], 2: [], 3: []}}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 6230}
+    - {index: 2, exp: 2000}
 asserts:
 - sql: |
     SELECT target__id FROM events

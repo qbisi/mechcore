@@ -6,14 +6,19 @@ map_id: 1021
 seed: 1787720817
 round: 1
 blue:
-  core_damage: 0
   units:
   - {name: overlord, index: 0, position: {x: -5, y: -225}, source: joined}
-  - {name: overlord, index: 1, position: {x: -5, y: -165}, exp: 0/100/1750, source: joined}
-  - {name: overlord, index: 2, position: {x: -5, y: -105}, exp: 0/300/1750, source: joined}
+  - {name: overlord, index: 1, position: {x: -5, y: -165}, source: joined}
+  - {name: overlord, index: 2, position: {x: -5, y: -105}, source: joined}
 red:
-  core_damage: 1200
   units:
   - {name: rhino, index: 0, position: {x: 5, y: -95}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 1, exp: 100}
+    - {index: 2, exp: 300}
+  red: {core_damage: 1200}
 ticks: 186
 hash: 27:9d23cd31ee8786a97cd3d32813b16f8434db5b63afcc56f862df6696c7cf9b83

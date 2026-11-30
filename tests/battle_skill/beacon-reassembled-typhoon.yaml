@@ -9,21 +9,19 @@ map_id: 1021
 seed: 1843713603
 round: 1
 blue:
-  core_damage: 0
   officers: [advanced_offensive_tactics, advanced_targeting_system, cost_control_specialist]
   techs:
     typhoon: [field_reassembly]
   energy_tower_skills: [enhanced_range, high_mobility]
   tower_strengthen_levels: [2, 1]
   units:
-  - {name: typhoon, index: 0, position: {x: 130, y: -30}, level: 2, exp: 0/2575/4394, rotated: true, equipments: [portable_shield], source: joined}
-  - {name: overlord, index: 1, position: {x: 275, y: -275}, level: 5, exp: 0/7425/9118, source: joined}
+  - {name: typhoon, index: 0, position: {x: 130, y: -30}, level: 2, rotated: true, equipments: [portable_shield], source: joined}
+  - {name: overlord, index: 1, position: {x: 275, y: -275}, level: 5, source: joined}
   contraptions:
   - {name: interceptor, index: 0, position: {x: 205, y: -155}}
   battle_skills:
   - {name: mobile_beacon, positions: [{x: 105, y: -35}, {x: -64, y: -140}, {x: -5, y: -225}]}
 red:
-  core_damage: 400
   officers: [advanced_power_system]
   techs:
     stormcaller: [high_explosive_ammo, incendiary_bomb, electromagnetic_explosion, range_enhancement, launcher_overload, heavy_missile]
@@ -31,10 +29,21 @@ red:
   energy_tower_skills: [enhanced_range]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: stormcaller, index: 0, position: {x: -5, y: -110}, level: 2, exp: 0/675/2479, equipments: [anti_interference_module], source: joined}
-  - {name: vulcan, index: 1, position: {x: -100, y: -50}, level: 6, exp: 0/1125/14033, source: joined}
+  - {name: stormcaller, index: 0, position: {x: -5, y: -110}, level: 2, equipments: [anti_interference_module], source: joined}
+  - {name: vulcan, index: 1, position: {x: -100, y: -50}, level: 6, source: joined}
   battle_skills:
   - {name: photon_emission, positions: [{x: 0, y: -50}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 2575}
+    - {index: 1, exp: 7425}
+  red:
+    core_damage: 400
+    units:
+    - {index: 0, exp: 675}
+    - {index: 1, exp: 1125}
 asserts:
 - sql: |
     SELECT tick, unit_id, motion_state, velocity__x, velocity__z

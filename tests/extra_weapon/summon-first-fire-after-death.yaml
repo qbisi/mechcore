@@ -9,34 +9,42 @@ map_id: 1021
 seed: 330742291
 round: 3
 blue:
-  core_damage: 0
   officers: [advanced_offensive_tactics, advanced_targeting_system, sabertooth_specialist, extended_range_fortress]
   techs:
     fortress: [doubleshot, barrier, anti_air_barrage, fang_production, armor_enhancement, range_enhancement, launcher_overload, solid_shot, elite_marksman, rocket_punch]
   blueprints: [defense_enhancement]
   energy_tower_skills: [enhanced_range]
   units:
-  - {name: fortress, index: 0, position: {x: -260, y: -200}, exp: 1600/1600/1600, equipments: [heavy_armor]}
-  - {name: sabertooth, index: 1, position: {x: 265, y: -105}, exp: 0/68/1300, source: delivered}
-  - {name: mountain, index: 2, position: {x: 165, y: -125}, level: 8, exp: 0/3740/21528, source: joined}
+  - {name: fortress, index: 0, position: {x: -260, y: -200}, exp: 1600/1600, equipments: [heavy_armor]}
+  - {name: sabertooth, index: 1, position: {x: 265, y: -105}, source: delivered}
+  - {name: mountain, index: 2, position: {x: 165, y: -125}, level: 8, source: joined}
   contraptions:
   - {name: interceptor, index: 0, position: {x: -95, y: -175}}
   battle_skills:
   - {name: missile_strike, positions: [{x: -110, y: 285}]}
 red:
-  core_damage: 358
   officers: [advanced_defensive_tactics, advanced_offensive_tactics, fire_badger_specialist, extended_range_vulcan]
   techs:
     vulcan: [incendiary_bomb, best_partner, armor_enhancement, range_enhancement, scorching_fire, sticky_oil_bomb, ignite]
   blueprints: [attack_enhancement]
   units:
   - {name: fire_badger, index: 0, position: {x: 55, y: -80}, source: delivered}
-  - {name: vulcan, index: 1, position: {x: -250, y: -260}, level: 9, exp: 0/16280/16280, equipments: [mustang_production_line], source: joined}
+  - {name: vulcan, index: 1, position: {x: -250, y: -260}, level: 9, equipments: [mustang_production_line], source: joined}
   - {name: rhino, index: 2, position: {x: 185, y: -145}, level: 3, source: joined}
   contraptions:
   - {name: missile, index: 0, position: {x: 255, y: -50}}
   battle_skills:
   - {name: vulcans_descent, positions: [{x: 120, y: -20}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 1, exp: 68}
+    - {index: 2, exp: 3740}
+  red:
+    core_damage: 358
+    units:
+    - {index: 1, exp: 16280}
 asserts:
 - sql: |-
     SELECT tick, type, object__kind, object__id, source__kind, source__id,

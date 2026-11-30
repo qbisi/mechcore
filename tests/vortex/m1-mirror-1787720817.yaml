@@ -6,12 +6,16 @@ map_id: 1021
 seed: 1787720817
 round: 1
 blue:
-  core_damage: 0
-  units:
-  - {name: vortex, index: 0, position: {x: 0, y: -100}, exp: 0/200/750, source: joined}
-red:
-  core_damage: 100
   units:
   - {name: vortex, index: 0, position: {x: 0, y: -100}, source: joined}
+red:
+  units:
+  - {name: vortex, index: 0, position: {x: 0, y: -100}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 200}
+  red: {core_damage: 100}
 ticks: 312
 hash: 27:c1c461bef3941aa2c5d042c470e050cd152393da8255d224d432bea312e6f275

@@ -11,16 +11,23 @@ map_id: 1021
 seed: 4242
 round: 2
 blue:
-  core_damage: 0
   techs:
     sabertooth: [field_entrenchment]
   units:
-  - {name: sabertooth, index: 0, position: {x: -325, y: 25}, exp: 0/800/1300, travelling: true, source: joined}
+  - {name: sabertooth, index: 0, position: {x: -325, y: 25}, travelling: true, source: joined}
   - {name: arclight, index: 1, position: {x: 0, y: -300}, source: joined}
 red:
-  core_damage: 200
   units:
-  - {name: arclight, index: 0, position: {x: 0, y: -20}, exp: 0/600/750, source: joined}
+  - {name: arclight, index: 0, position: {x: 0, y: -20}, source: joined}
   - {name: arclight, index: 1, position: {x: 280, y: -300}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 800}
+  red:
+    core_damage: 200
+    units:
+    - {index: 0, exp: 600}
 ticks: 1815
 hash: 27:624997c3043376054f1133463ddd89c4c9992d8e54ef3bb817785e4b6826d8bb

@@ -6,14 +6,20 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   units:
-  - {name: phoenix, index: 0, position: {x: 0, y: -180}, exp: 0/59/1300, source: joined}
-  - {name: phoenix, index: 1, position: {x: 0, y: -140}, exp: 0/53/1300, source: joined}
-  - {name: phoenix, index: 2, position: {x: 0, y: -100}, exp: 0/79/1300, source: joined}
+  - {name: phoenix, index: 0, position: {x: 0, y: -180}, source: joined}
+  - {name: phoenix, index: 1, position: {x: 0, y: -140}, source: joined}
+  - {name: phoenix, index: 2, position: {x: 0, y: -100}, source: joined}
 red:
-  core_damage: 600
   units:
   - {name: crawler, index: 0, position: {x: 5, y: -100}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 59}
+    - {index: 1, exp: 53}
+    - {index: 2, exp: 79}
+  red: {core_damage: 600}
 ticks: 463
 hash: 27:d1bacc4b2b8103a9048c23d7af76d6a19af781cee69c7b9ea9a9bc20b63f8d16

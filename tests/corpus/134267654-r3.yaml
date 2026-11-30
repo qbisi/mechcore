@@ -8,44 +8,70 @@ map_id: 1011
 seed: 1804683452
 round: 3
 blue:
-  core_damage: 0
   officers: [speed_specialist]
   techs:
     fang: [grenade_launcher]
   tower_strengthen_levels: [1, 0]
   units:
-  - {name: crawler, index: 0, position: {x: 290, y: -265}, exp: 129/162/450, rotated: true}
-  - {name: crawler, index: 1, position: {x: 90, y: -55}, exp: 59/79/450, rotated: true}
-  - {name: crawler, index: 2, position: {x: 140, y: -135}, exp: 86/133/450, rotated: true}
-  - {name: fang, index: 5, position: {x: 185, y: -20}, exp: 439/568/600}
-  - {name: fang, index: 6, position: {x: 275, y: -20}, exp: 418/600/600}
-  - {name: fang, index: 7, position: {x: 330, y: 215}, exp: 600/600/600}
-  - {name: fang, index: 8, position: {x: 330, y: 125}, exp: 433/600/600}
-  - {name: fang, index: 9, position: {x: 185, y: -60}, exp: 380/536/600}
-  - {name: farseer, index: 10, position: {x: 235, y: -95}, exp: 0/1800/1800, source: joined}
-  - {name: fortress, index: 11, position: {x: 340, y: 170}, exp: 0/725/1600, travelling: true, source: joined}
-  - {name: fang, index: 12, position: {x: 275, y: -60}, exp: 0/338/600, source: joined}
+  - {name: crawler, index: 0, position: {x: 290, y: -265}, exp: 129/450, rotated: true}
+  - {name: crawler, index: 1, position: {x: 90, y: -55}, exp: 59/450, rotated: true}
+  - {name: crawler, index: 2, position: {x: 140, y: -135}, exp: 86/450, rotated: true}
+  - {name: fang, index: 5, position: {x: 185, y: -20}, exp: 439/600}
+  - {name: fang, index: 6, position: {x: 275, y: -20}, exp: 418/600}
+  - {name: fang, index: 7, position: {x: 330, y: 215}, exp: 600/600}
+  - {name: fang, index: 8, position: {x: 330, y: 125}, exp: 433/600}
+  - {name: fang, index: 9, position: {x: 185, y: -60}, exp: 380/600}
+  - {name: farseer, index: 10, position: {x: 235, y: -95}, source: joined}
+  - {name: fortress, index: 11, position: {x: 340, y: 170}, travelling: true, source: joined}
+  - {name: fang, index: 12, position: {x: 275, y: -60}, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
 red:
-  core_damage: 672
   officers: [cost_control_specialist]
   techs:
     wraith: [degeneration_beam]
   blueprints: [attack_enhancement]
   units:
-  - {name: vortex, index: 0, position: {x: -250, y: -80}, exp: 274/339/750}
-  - {name: vortex, index: 1, position: {x: -30, y: -80}, exp: 257/342/750}
-  - {name: vortex, index: 2, position: {x: -140, y: -80}, exp: 371/466/750}
-  - {name: fire_badger, index: 3, position: {x: -85, y: -80}, exp: 1393/1400/1400}
-  - {name: fire_badger, index: 4, position: {x: -195, y: -80}, exp: 489/621/1400}
-  - {name: fang, index: 5, position: {x: -200, y: -35}, exp: 175/275/600, rotated: true}
-  - {name: fang, index: 6, position: {x: -80, y: -35}, exp: 393/576/600, rotated: true}
-  - {name: centurion, index: 7, position: {x: -185, y: -105}, exp: 390/573/2250}
-  - {name: fang, index: 8, position: {x: -290, y: -35}, exp: 65/106/600, rotated: true}
-  - {name: wraith, index: 10, position: {x: -245, y: -205}, exp: 0/384/2250, source: joined}
-  - {name: wraith, index: 11, position: {x: 255, y: -145}, exp: 0/236/2250, source: joined}
+  - {name: vortex, index: 0, position: {x: -250, y: -80}, exp: 274/750}
+  - {name: vortex, index: 1, position: {x: -30, y: -80}, exp: 257/750}
+  - {name: vortex, index: 2, position: {x: -140, y: -80}, exp: 371/750}
+  - {name: fire_badger, index: 3, position: {x: -85, y: -80}, exp: 1393/1400}
+  - {name: fire_badger, index: 4, position: {x: -195, y: -80}, exp: 489/1400}
+  - {name: fang, index: 5, position: {x: -200, y: -35}, exp: 175/600, rotated: true}
+  - {name: fang, index: 6, position: {x: -80, y: -35}, exp: 393/600, rotated: true}
+  - {name: centurion, index: 7, position: {x: -185, y: -105}, exp: 390/2250}
+  - {name: fang, index: 8, position: {x: -290, y: -35}, exp: 65/600, rotated: true}
+  - {name: wraith, index: 10, position: {x: -245, y: -205}, source: joined}
+  - {name: wraith, index: 11, position: {x: 255, y: -145}, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 162}
+    - {index: 1, exp: 79}
+    - {index: 2, exp: 133}
+    - {index: 5, exp: 568}
+    - {index: 6, exp: 600}
+    - {index: 8, exp: 600}
+    - {index: 9, exp: 536}
+    - {index: 10, exp: 1800}
+    - {index: 11, exp: 725}
+    - {index: 12, exp: 338}
+  red:
+    core_damage: 672
+    units:
+    - {index: 0, exp: 339}
+    - {index: 1, exp: 342}
+    - {index: 2, exp: 466}
+    - {index: 3, exp: 1400}
+    - {index: 4, exp: 621}
+    - {index: 5, exp: 275}
+    - {index: 6, exp: 576}
+    - {index: 7, exp: 573}
+    - {index: 8, exp: 106}
+    - {index: 10, exp: 384}
+    - {index: 11, exp: 236}
 ticks: 1574
 hash: 27:055f542e7fa9ddedeb084dd51beb08c657f5488a0aec31a77b6407f256734859

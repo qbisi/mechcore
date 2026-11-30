@@ -15,35 +15,45 @@ map_id: 1021
 seed: 2053820027
 round: 2
 blue:
-  core_damage: 498
   officers: [advanced_missile_device, quick_teleport, speed_specialist]
   techs:
     vortex: [grid_integration, field_maintenance, electromagnetic_cloud, machine_learning, range_enhancement, electromagnetic_twin, mobile_power_station, accumulator_shield, emergency_armor]
   blueprints: [attack_enhancement_ii]
   energy_tower_skills: [enhanced_range]
   units:
-  - {name: vortex, index: 0, position: {x: 350, y: 210}, level: 9, exp: 0/3400/5046, rotated: true, equipments: [heavy_armor], travelling: true, source: joined}
+  - {name: vortex, index: 0, position: {x: 350, y: 210}, level: 9, rotated: true, equipments: [heavy_armor], travelling: true, source: joined}
   - {name: tarantula, index: 1, position: {x: 5, y: -225}, source: joined}
   contraptions:
   - {name: missile, index: 0, position: {x: -65, y: -290}}
   battle_skills:
   - {name: mobile_beacon_card, positions: [{x: -75, y: -140}, {x: -159, y: 41}, {x: -120, y: 210}]}
 red:
-  core_damage: 0
   officers: [advanced_defensive_tactics, advanced_targeting_system, marksman_specialist, mass_produced_sandworm]
   techs:
     sandworm: [burrow_maintenance, armor_enhancement, anti_aerial, replicate, sandstorm, strike, mechanical_rage, mechanical_division]
   blueprints: [attack_enhancement]
   tower_strengthen_levels: [3, 4]
   units:
-  - {name: marksman, index: 0, position: {x: 130, y: -60}, level: 3, exp: 0/150/2315, source: delivered}
-  - {name: sandworm, index: 1, position: {x: 160, y: -40}, level: 8, exp: 0/2450/13455, equipments: [barrier], source: joined}
+  - {name: marksman, index: 0, position: {x: 130, y: -60}, level: 3, source: delivered}
+  - {name: sandworm, index: 1, position: {x: 160, y: -40}, level: 8, equipments: [barrier], source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   contraptions:
-  - {name: shield, index: 0, position: {x: -115, y: -130}, retained: false}
+  - {name: shield, index: 0, position: {x: -115, y: -130}}
   battle_skills:
   - {name: incendiary_bomb, positions: [{x: 250, y: 230}, {x: -35, y: 260}]}
+outcome:
+  blue:
+    core_damage: 498
+    units:
+    - {index: 0, exp: 3400}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 150}
+    - {index: 1, exp: 2450}
+    shields:
+    - {source: contraption, index: 0, retained: false}
 asserts:
 - sql: |-
     SELECT tick,ordinal,type,source__id,target__kind,target__id,amount,buff_id,duration,skill_slot FROM events WHERE tick=(SELECT MIN(tick) FROM events WHERE type='buff_applied' AND buff_id=1031 AND source__id=2) AND (source__id IN (2,5)) AND (type='damage' OR buff_id=1031) ORDER BY ordinal

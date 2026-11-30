@@ -12,15 +12,20 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 500
   techs:
     tarantula: [anti_aircraft_ammunition, spider_mine]
   units:
   - {name: tarantula, index: 0, position: {x: 5, y: -105}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: overlord, index: 0, position: {x: -35, y: -75}, exp: 0/306/1750, source: joined}
-  - {name: arclight, index: 1, position: {x: 30, y: -80}, exp: 0/118/750, source: joined}
+  - {name: overlord, index: 0, position: {x: -35, y: -75}, source: joined}
+  - {name: arclight, index: 1, position: {x: 30, y: -80}, source: joined}
+outcome:
+  blue: {core_damage: 500}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 306}
+    - {index: 1, exp: 118}
 ticks: 264
 hash: 27:251f60c2887724c5841a91ae9b9f3c6ba2a1d3a09574747f4695e2de4c97edf9

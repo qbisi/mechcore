@@ -9,20 +9,18 @@ map_id: 1021
 seed: 801003766
 round: 2
 blue:
-  core_damage: 0
   officers: [advanced_missile_device, advanced_power_system, aerial_specialist]
   blueprints: [defense_enhancement]
   energy_tower_skills: [enhanced_range, high_mobility]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: crawler, index: 0, position: {x: -250, y: -265}, level: 3, exp: 0/1603/1603, rotated: true, equipments: [heavy_armor], source: joined}
-  - {name: phantom_ray, index: 1, position: {x: 265, y: -240}, level: 6, exp: 0/1240/5799, source: joined}
+  - {name: crawler, index: 0, position: {x: -250, y: -265}, level: 3, rotated: true, equipments: [heavy_armor], source: joined}
+  - {name: phantom_ray, index: 1, position: {x: 265, y: -240}, level: 6, source: joined}
   contraptions:
-  - {name: missile, index: 0, position: {x: 105, y: -75}, retained: false}
+  - {name: missile, index: 0, position: {x: 105, y: -75}}
   battle_skills:
   - {name: nuke, positions: [{x: 180, y: -60}]}
 red:
-  core_damage: 32
   officers: [advanced_defensive_tactics, advanced_offensive_tactics, aerial_specialist, fortified_overlord]
   techs:
     overlord: [range_enhancement]
@@ -30,12 +28,24 @@ red:
   energy_tower_skills: [enhanced_range]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: overlord, index: 0, position: {x: -135, y: -35}, exp: 875/875/1750, equipments: [tank_production_line]}
-  - {name: hacker, index: 1, position: {x: 45, y: -165}, level: 9, exp: 0/3767/3767, source: joined}
+  - {name: overlord, index: 0, position: {x: -135, y: -35}, exp: 875/1750, equipments: [tank_production_line]}
+  - {name: hacker, index: 1, position: {x: 45, y: -165}, level: 9, source: joined}
   contraptions:
   - {name: interceptor, index: 0, position: {x: -95, y: -285}}
   battle_skills:
   - {name: electromagnetic_impact, positions: [{x: 230, y: -300}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 1603}
+    - {index: 1, exp: 1240}
+    missiles:
+    - {index: 0, retained: false}
+  red:
+    core_damage: 32
+    units:
+    - {index: 1, exp: 3767}
 asserts:
 - sql: |
     SELECT u.tick,u.team_id,s.enabled__lock_target__id

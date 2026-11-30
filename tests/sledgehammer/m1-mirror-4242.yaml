@@ -6,12 +6,19 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 40
   units:
-  - {name: sledgehammer, index: 0, position: {x: -5, y: -100}, exp: 0/320/1300, source: joined}
+  - {name: sledgehammer, index: 0, position: {x: -5, y: -100}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: sledgehammer, index: 0, position: {x: -5, y: -100}, exp: 0/400/1300, source: joined}
+  - {name: sledgehammer, index: 0, position: {x: -5, y: -100}, source: joined}
+outcome:
+  blue:
+    core_damage: 40
+    units:
+    - {index: 0, exp: 320}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 400}
 ticks: 1130
 hash: 27:ca2e7f7361051528116663471a9735972f24d5b318c3b94ff3284e992607ec93

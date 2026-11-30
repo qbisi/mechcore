@@ -10,7 +10,6 @@ map_id: 1021
 seed: 931771128
 round: 2
 blue:
-  core_damage: 600
   officers: [quick_teleport, marksman_specialist]
   techs:
     vortex: [grid_integration, field_maintenance, electromagnetic_cloud, machine_learning, range_enhancement, electromagnetic_twin, mobile_power_station, accumulator_shield, emergency_armor]
@@ -19,16 +18,15 @@ blue:
   tower_strengthen_levels: [2, 1]
   units:
   - {name: marksman, index: 0, position: {x: -30, y: -60}, level: 3, source: delivered}
-  - {name: vortex, index: 1, position: {x: 340, y: 250}, exp: 0/400/750, equipments: [absorption_module], travelling: true, source: joined}
+  - {name: vortex, index: 1, position: {x: 340, y: 250}, equipments: [absorption_module], travelling: true, source: joined}
   - {name: mustang, index: 2, position: {x: 185, y: -110}, level: 3, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   contraptions:
-  - {name: missile, index: 0, position: {x: -230, y: -130}, retained: false}
+  - {name: missile, index: 0, position: {x: -230, y: -130}}
   battle_skills:
   - {name: wasp_swarm, positions: [{x: 45, y: -235}]}
 red:
-  core_damage: 0
   officers: [quick_teleport, marksman_specialist, mass_produced_rhino]
   techs:
     rhino: [field_maintenance, whirlwind, wreckage_recycling, power_armor, final_blitz, armor_enhancement, mechanical_rage, photon_coating, combat_evolvement]
@@ -36,13 +34,26 @@ red:
   energy_tower_skills: [high_mobility]
   tower_strengthen_levels: [1, 4]
   units:
-  - {name: marksman, index: 0, position: {x: 20, y: -80}, level: 3, exp: 0/1000/2315, source: delivered}
-  - {name: rhino, index: 1, position: {x: -315, y: 185}, level: 5, exp: 0/2725/5992, rotated: true, equipments: [secondary_fire_control_system], travelling: true, source: joined}
-  - {name: overlord, index: 2, position: {x: 195, y: -35}, level: 4, exp: 0/583/7858, source: joined}
+  - {name: marksman, index: 0, position: {x: 20, y: -80}, level: 3, source: delivered}
+  - {name: rhino, index: 1, position: {x: -315, y: 185}, level: 5, rotated: true, equipments: [secondary_fire_control_system], travelling: true, source: joined}
+  - {name: overlord, index: 2, position: {x: 195, y: -35}, level: 4, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   battle_skills:
   - {name: mobile_beacon, positions: [{x: 270, y: 220}, {x: 123, y: 83}, {x: -60, y: 162}]}
+outcome:
+  blue:
+    core_damage: 600
+    units:
+    - {index: 1, exp: 400}
+    missiles:
+    - {index: 0, retained: false}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 1000}
+    - {index: 1, exp: 2725}
+    - {index: 2, exp: 583}
 asserts:
 - sql: |-
     SELECT unit_id,life__current,life__maximum FROM units WHERE tick=680 AND unit_id=30

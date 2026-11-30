@@ -13,16 +13,22 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     raiden: [fork]
   units:
-  - {name: raiden, index: 0, position: {x: 0, y: -200}, exp: 0/24/2400, source: joined}
-  - {name: raiden, index: 1, position: {x: 0, y: -150}, exp: 0/80/2400, source: joined}
-  - {name: raiden, index: 2, position: {x: 0, y: -100}, exp: 0/88/2400, source: joined}
+  - {name: raiden, index: 0, position: {x: 0, y: -200}, source: joined}
+  - {name: raiden, index: 1, position: {x: 0, y: -150}, source: joined}
+  - {name: raiden, index: 2, position: {x: 0, y: -100}, source: joined}
 red:
-  core_damage: 1050
   units:
   - {name: crawler, index: 0, position: {x: 5, y: -100}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 24}
+    - {index: 1, exp: 80}
+    - {index: 2, exp: 88}
+  red: {core_damage: 1050}
 ticks: 262
 hash: 27:4f700e1b7ea2f093a230d21374a10f0a628c9460b434967ea6c4626e03419009

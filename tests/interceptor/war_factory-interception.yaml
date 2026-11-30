@@ -10,15 +10,19 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     war_factory: [missile_interceptor]
   units:
-  - {name: war_factory, index: 0, position: {x: 5, y: -125}, exp: 0/800/3200, source: joined}
+  - {name: war_factory, index: 0, position: {x: 5, y: -125}, source: joined}
 red:
-  core_damage: 500
   units:
   - {name: stormcaller, index: 0, position: {x: 5, y: -40}, source: joined}
   - {name: stormcaller, index: 1, position: {x: -55, y: -40}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 800}
+  red: {core_damage: 500}
 ticks: 247
 hash: 27:2edbab758b46e1729b95b7b4da538e6c51ef343252c942eade5863f5ccc0775e

@@ -11,16 +11,26 @@ map_id: 1021
 seed: 4242
 round: 3
 blue:
-  core_damage: 0
   units:
   - {name: marksman, index: 0, position: {x: 0, y: -150}}
-  - {name: hound, index: 1, position: {x: -330, y: 60}, exp: 0/400/750}
-  - {name: arclight, index: 2, position: {x: 330, y: 100}, exp: 0/400/750}
+  - {name: hound, index: 1, position: {x: -330, y: 60}}
+  - {name: arclight, index: 2, position: {x: 330, y: 100}}
 red:
-  core_damage: 140
   units:
-  - {name: marksman, index: 0, position: {x: 0, y: -150}, exp: 0/200/650}
-  - {name: hound, index: 1, position: {x: -330, y: 200}, exp: 0/200/750}
-  - {name: arclight, index: 2, position: {x: 330, y: 250}, exp: 0/320/750}
+  - {name: marksman, index: 0, position: {x: 0, y: -150}}
+  - {name: hound, index: 1, position: {x: -330, y: 200}}
+  - {name: arclight, index: 2, position: {x: 330, y: 250}}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 1, exp: 400}
+    - {index: 2, exp: 400}
+  red:
+    core_damage: 140
+    units:
+    - {index: 0, exp: 200}
+    - {index: 1, exp: 200}
+    - {index: 2, exp: 320}
 ticks: 1250
 hash: 27:ed197e9a3fdce85f374d080ef0919134c4a6cdfccb1374525916e3ef75d258b9

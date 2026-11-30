@@ -10,18 +10,25 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     typhoon: [maintenance_array]
   units:
-  - {name: typhoon, index: 0, position: {x: 0, y: -100}, level: 4, exp: 0/273/8756, source: joined}
-  - {name: rhino, index: 1, position: {x: -55, y: -95}, level: 4, exp: 0/517/5164, source: joined}
-  - {name: rhino, index: 2, position: {x: 65, y: -95}, level: 4, exp: 0/100/5164, source: joined}
-  - {name: wasp, index: 3, position: {x: 5, y: -130}, exp: 0/101/900, source: joined}
+  - {name: typhoon, index: 0, position: {x: 0, y: -100}, level: 4, source: joined}
+  - {name: rhino, index: 1, position: {x: -55, y: -95}, level: 4, source: joined}
+  - {name: rhino, index: 2, position: {x: 65, y: -95}, level: 4, source: joined}
+  - {name: wasp, index: 3, position: {x: 5, y: -130}, source: joined}
 red:
-  core_damage: 854
   units:
   - {name: fortress, index: 0, position: {x: 0, y: -150}, source: joined}
   - {name: crawler, index: 1, position: {x: 5, y: -60}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 273}
+    - {index: 1, exp: 517}
+    - {index: 2, exp: 100}
+    - {index: 3, exp: 101}
+  red: {core_damage: 854}
 ticks: 283
 hash: 27:aec62b0dc592fd75b31f7d13634c59f6c6c895591c61a0112e3568f058a14fe0

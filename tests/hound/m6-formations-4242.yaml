@@ -7,14 +7,23 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   units:
-  - {name: hound, index: 0, position: {x: 0, y: -120}, exp: 0/278/750, source: joined}
-  - {name: hound, index: 1, position: {x: 0, y: -80}, exp: 0/114/750, source: joined}
+  - {name: hound, index: 0, position: {x: 0, y: -120}, source: joined}
+  - {name: hound, index: 1, position: {x: 0, y: -80}, source: joined}
 red:
-  core_damage: 80
   units:
-  - {name: crawler, index: 0, position: {x: 5, y: -70}, exp: 0/20/450, source: joined}
-  - {name: marksman, index: 1, position: {x: 0, y: -110}, exp: 0/220/650, source: joined}
+  - {name: crawler, index: 0, position: {x: 5, y: -70}, source: joined}
+  - {name: marksman, index: 1, position: {x: 0, y: -110}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 278}
+    - {index: 1, exp: 114}
+  red:
+    core_damage: 80
+    units:
+    - {index: 0, exp: 20}
+    - {index: 1, exp: 220}
 ticks: 381
 hash: 27:279fe41e8e55d12f05a7a14d721dd8914118e39a3ec6a36cfe92038da95ef510

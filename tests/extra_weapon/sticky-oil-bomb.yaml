@@ -15,15 +15,22 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     phantom_ray: [sticky_oil_bomb]
   units:
-  - {name: phantom_ray, index: 0, position: {x: 5, y: -50}, exp: 0/800/1000, source: joined}
+  - {name: phantom_ray, index: 0, position: {x: 5, y: -50}, source: joined}
 red:
-  core_damage: 201
   units:
   - {name: rhino, index: 0, position: {x: -45, y: -95}, source: joined}
-  - {name: rhino, index: 1, position: {x: 45, y: -95}, exp: 0/200/1150, source: joined}
+  - {name: rhino, index: 1, position: {x: 45, y: -95}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 800}
+  red:
+    core_damage: 201
+    units:
+    - {index: 1, exp: 200}
 ticks: 707
 hash: 27:ac7d31e7f98219857149c95e70e20e3657934669afa0568a0b746690f8e2609a

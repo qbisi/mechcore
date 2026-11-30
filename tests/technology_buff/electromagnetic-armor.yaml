@@ -13,15 +13,23 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     void_eye: [electromagnetic_armor]
   units:
-  - {name: void_eye, index: 0, position: {x: 0, y: -150}, exp: 0/100/650, source: joined}
-  - {name: void_eye, index: 1, position: {x: 60, y: -150}, exp: 0/300/650, source: joined}
+  - {name: void_eye, index: 0, position: {x: 0, y: -150}, source: joined}
+  - {name: void_eye, index: 1, position: {x: 60, y: -150}, source: joined}
 red:
-  core_damage: 132
   units:
-  - {name: rhino, index: 0, position: {x: 5, y: -95}, exp: 0/132/1150, source: joined}
+  - {name: rhino, index: 0, position: {x: 5, y: -95}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 100}
+    - {index: 1, exp: 300}
+  red:
+    core_damage: 132
+    units:
+    - {index: 0, exp: 132}
 ticks: 273
 hash: 27:8dd6b968454cf81ae100ddadbb72edf1ca06e4be4be8b917d013558762539fef

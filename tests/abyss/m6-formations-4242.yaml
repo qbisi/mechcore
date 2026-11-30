@@ -7,14 +7,19 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   units:
-  - {name: abyss, index: 0, position: {x: 5, y: -145}, exp: 0/34/4800, source: joined}
-  - {name: abyss, index: 1, position: {x: 5, y: -75}, exp: 0/358/4800, source: joined}
+  - {name: abyss, index: 0, position: {x: 5, y: -145}, source: joined}
+  - {name: abyss, index: 1, position: {x: 5, y: -75}, source: joined}
 red:
-  core_damage: 1000
   units:
   - {name: crawler, index: 0, position: {x: 5, y: -70}, source: joined}
   - {name: marksman, index: 1, position: {x: 0, y: -110}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 34}
+    - {index: 1, exp: 358}
+  red: {core_damage: 1000}
 ticks: 271
 hash: 27:1165f16a2b844dcc7dcb7bcc9774020b55a27803191b65938643085bc46b22ae

@@ -8,15 +8,19 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     wasp: [high_explosive_ammo]
   units:
-  - {name: wasp, index: 0, position: {x: 5, y: -100}, exp: 0/384/900, source: joined}
+  - {name: wasp, index: 0, position: {x: 5, y: -100}, source: joined}
 red:
-  core_damage: 204
   units:
   - {name: crawler, index: 0, position: {x: 5, y: -70}, source: joined}
   - {name: crawler, index: 1, position: {x: 5, y: -100}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 384}
+  red: {core_damage: 204}
 ticks: 404
 hash: 27:04493e6a388dcca4dc4620902c7ff9013aaa8d7afe20cd63a53cbf8243ec3f09

@@ -9,14 +9,21 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 100
   techs:
     tarantula: [anti_aircraft_ammunition]
   units:
-  - {name: tarantula, index: 0, position: {x: 5, y: -105}, exp: 0/200/1500, source: joined}
+  - {name: tarantula, index: 0, position: {x: 5, y: -105}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: phoenix, index: 0, position: {x: 20, y: -90}, exp: 0/400/1300, source: joined}
+  - {name: phoenix, index: 0, position: {x: 20, y: -90}, source: joined}
+outcome:
+  blue:
+    core_damage: 100
+    units:
+    - {index: 0, exp: 200}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 400}
 ticks: 203
 hash: 27:0ef6e49b7b678f051da299a870879aa5ebff99ff9a9a322bb719ea3666791058

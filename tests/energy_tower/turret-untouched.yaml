@@ -9,18 +9,22 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   energy_tower_skills: [enhanced_range]
   units:
-  - {name: marksman, index: 0, position: {x: 290, y: -300}, exp: 0/650/650, source: joined}
+  - {name: marksman, index: 0, position: {x: 290, y: -300}, source: joined}
   constructions:
   - {name: anti_armor_turret, index: 2, position: {x: -140, y: -100}}
 red:
-  core_damage: 100
   units:
   - {name: arclight, index: 0, position: {x: 140, y: -100}, source: joined}
   - {name: arclight, index: 1, position: {x: 140, y: -140}, source: joined}
   - {name: arclight, index: 2, position: {x: 140, y: -220}, source: joined}
   - {name: arclight, index: 3, position: {x: 140, y: -260}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 650}
+  red: {core_damage: 100}
 ticks: 836
 hash: 27:31007b416752b8dfeffe4a5af7c9593911cd12965228266850478617bfee07b5

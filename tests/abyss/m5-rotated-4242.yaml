@@ -6,12 +6,16 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   units:
-  - {name: abyss, index: 0, position: {x: -65, y: -65}, exp: 0/400/4800, rotated: true, source: joined}
+  - {name: abyss, index: 0, position: {x: -65, y: -65}, rotated: true, source: joined}
 red:
-  core_damage: 500
   units:
   - {name: rhino, index: 0, position: {x: -35, y: -95}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 400}
+  red: {core_damage: 500}
 ticks: 95
 hash: 27:10bac710389c4daac01d2b6bcc9ae5858e9dfd0962155d1e1819428f3fd0877e

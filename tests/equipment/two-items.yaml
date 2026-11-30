@@ -15,13 +15,17 @@ map_id: 1021
 seed: 1787720817
 round: 1
 blue:
-  core_damage: 0
   officers: [equipment_expansion]
   units:
-  - {name: marksman, index: 0, position: {x: 0, y: -50}, exp: 0/200/650, equipments: [heavy_armor, improved_firepower_control_system], source: joined}
+  - {name: marksman, index: 0, position: {x: 0, y: -50}, equipments: [heavy_armor, improved_firepower_control_system], source: joined}
 red:
-  core_damage: 100
   units:
   - {name: arclight, index: 0, position: {x: 0, y: -50}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 200}
+  red: {core_damage: 100}
 ticks: 83
 hash: 27:b8ff96bb8b6768cb7e9442f4203b0febaa803747090cf56f63da9110ccae1b7f

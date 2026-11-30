@@ -9,7 +9,6 @@ map_id: 1021
 seed: 77061680
 round: 3
 blue:
-  core_damage: 66
   officers: [advanced_shield_device, advanced_offensive_tactics, aerial_specialist, extended_range_phantom_ray]
   techs:
     phantom_ray: [burst_mode]
@@ -17,24 +16,36 @@ blue:
   energy_tower_skills: [enhanced_range]
   tower_strengthen_levels: [2, 1]
   units:
-  - {name: phantom_ray, index: 0, position: {x: -50, y: -175}, level: 7, exp: 3148/4270/6296, rotated: true, equipments: [deployment_module]}
-  - {name: fang, index: 1, position: {x: 65, y: -280}, level: 6, exp: 0/900/3479, source: joined}
+  - {name: phantom_ray, index: 0, position: {x: -50, y: -175}, level: 7, exp: 3148/6296, rotated: true, equipments: [deployment_module]}
+  - {name: fang, index: 1, position: {x: 65, y: -280}, level: 6, source: joined}
   contraptions:
-  - {name: shield, index: 0, position: {x: -105, y: -185}, retained: false}
+  - {name: shield, index: 0, position: {x: -105, y: -185}}
   battle_skills:
   - {name: shield_airdrop, positions: [{x: 50, y: -210}]}
 red:
-  core_damage: 0
   officers: [advanced_offensive_tactics, advanced_power_system, cost_control_specialist, improved_void_eye]
   techs:
     void_eye: [energy_shield, energy_absorption, aerial_mode, range_enhancement, charged_shot, suppression_shots, electromagnetic_armor]
   blueprints: [defense_enhancement_ii]
   tower_strengthen_levels: [3, 4]
   units:
-  - {name: void_eye, index: 0, position: {x: 200, y: -100}, level: 9, exp: 0/4373/4373, rotated: true, equipments: [secondary_fire_control_system], source: joined}
-  - {name: hound, index: 1, position: {x: -210, y: -200}, level: 3, exp: 0/1848/2671, source: joined}
+  - {name: void_eye, index: 0, position: {x: 200, y: -100}, level: 9, rotated: true, equipments: [secondary_fire_control_system], source: joined}
+  - {name: hound, index: 1, position: {x: -210, y: -200}, level: 3, source: joined}
   battle_skills:
   - {name: electromagnetic_blast, positions: [{x: -155, y: -235}]}
+outcome:
+  blue:
+    core_damage: 66
+    units:
+    - {index: 0, exp: 4270}
+    - {index: 1, exp: 900}
+    shields:
+    - {source: contraption, index: 0, retained: false}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 4373}
+    - {index: 1, exp: 1848}
 asserts:
 - sql: |
     SELECT tick, enabled__state, enabled__attack_count, enabled__perform_count

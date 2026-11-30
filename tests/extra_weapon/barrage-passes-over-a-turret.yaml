@@ -11,17 +11,24 @@ map_id: 1021
 seed: 1
 round: 3
 blue:
-  core_damage: 0
   techs:
     melting_point: [electromagnetic_barrage]
   units:
-  - {name: melting_point, index: 0, position: {x: 60, y: -90}, exp: 0/920/1400, source: joined}
+  - {name: melting_point, index: 0, position: {x: 60, y: -90}, source: joined}
 red:
-  core_damage: 350
   units:
-  - {name: farseer, index: 0, position: {x: 205, y: -45}, exp: 0/200/1800, source: joined}
+  - {name: farseer, index: 0, position: {x: 205, y: -45}, source: joined}
   constructions:
   - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 920}
+  red:
+    core_damage: 350
+    units:
+    - {index: 0, exp: 200}
 asserts:
 - sql: |
     SELECT skill_slot, enabled__lock_target__kind, enabled__lock_target__id

@@ -9,15 +9,20 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 400
   techs:
     vulcan: [sticky_oil_bomb]
   units:
   - {name: vulcan, index: 0, position: {x: 0, y: -50}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: rhino, index: 0, position: {x: -45, y: -95}, exp: 0/200/1150, source: joined}
-  - {name: rhino, index: 1, position: {x: 45, y: -95}, exp: 0/600/1150, source: joined}
+  - {name: rhino, index: 0, position: {x: -45, y: -95}, source: joined}
+  - {name: rhino, index: 1, position: {x: 45, y: -95}, source: joined}
+outcome:
+  blue: {core_damage: 400}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 200}
+    - {index: 1, exp: 600}
 ticks: 236
 hash: 27:e94c6d82fb06824b438cb481c2bbc028da001cd34f76e2bdf10531e87baabbdf

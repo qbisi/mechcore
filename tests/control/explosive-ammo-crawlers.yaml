@@ -9,12 +9,19 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 64
   units:
-  - {name: hacker, index: 0, position: {x: -5, y: -105}, exp: 0/56/560, equipments: [explosive_ammo], source: joined}
+  - {name: hacker, index: 0, position: {x: -5, y: -105}, equipments: [explosive_ammo], source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: crawler, index: 0, position: {x: 5, y: -100}, exp: 0/450/450, source: joined}
+  - {name: crawler, index: 0, position: {x: 5, y: -100}, source: joined}
+outcome:
+  blue:
+    core_damage: 64
+    units:
+    - {index: 0, exp: 56}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 450}
 ticks: 324
 hash: 27:2233d819f608c890014ebe7a280091ac693d640f849763c0c868d9666022a974

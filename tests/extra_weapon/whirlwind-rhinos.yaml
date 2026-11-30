@@ -13,15 +13,20 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 400
   techs:
     rhino: [whirlwind]
   units:
   - {name: rhino, index: 0, position: {x: 5, y: -95}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: rhino, index: 0, position: {x: -25, y: -95}, exp: 0/100/1150, source: joined}
-  - {name: rhino, index: 1, position: {x: 35, y: -95}, exp: 0/300/1150, source: joined}
+  - {name: rhino, index: 0, position: {x: -25, y: -95}, source: joined}
+  - {name: rhino, index: 1, position: {x: 35, y: -95}, source: joined}
+outcome:
+  blue: {core_damage: 400}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 100}
+    - {index: 1, exp: 300}
 ticks: 174
 hash: 27:894223ac50b44ee641933fe20bf6a630e8f09822546ce02776c7b72815569f74

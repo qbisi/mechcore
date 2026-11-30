@@ -11,7 +11,6 @@ map_id: 1021
 seed: 1239937823
 round: 4
 blue:
-  core_damage: 0
   officers: [quick_teleport, fortified_specialist, smart_marksman]
   techs:
     marksman: [doubleshot, shooting_squad, electromagnetic_shot, aerial_specialization, assault_mode, range_enhancement, quick_reload, elite_marksman]
@@ -19,14 +18,13 @@ blue:
   energy_tower_skills: [enhanced_range, high_mobility]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: marksman, index: 0, position: {x: -320, y: 130}, level: 7, exp: 0/4093/4093, rotated: true, equipments: [heavy_armor], travelling: true, source: joined}
+  - {name: marksman, index: 0, position: {x: -320, y: 130}, level: 7, rotated: true, equipments: [heavy_armor], travelling: true, source: joined}
   - {name: melting_point, index: 1, position: {x: -110, y: -70}, source: joined}
   contraptions:
   - {name: interceptor, index: 0, position: {x: -235, y: -285}}
   battle_skills:
   - {name: lightning_storm, positions: [{x: -80, y: -225}]}
 red:
-  core_damage: 100
   officers: [advanced_missile_device, quick_teleport, typhoon_specialist]
   techs:
     typhoon: [field_reassembly, field_entrenchment, reactive_armor, maintenance_array, wreckage_detonation, range_enhancement, air_defense_mark]
@@ -34,13 +32,26 @@ red:
   energy_tower_skills: [high_mobility]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: typhoon, index: 0, position: {x: 110, y: -170}, exp: 0/824/1950, source: delivered}
-  - {name: typhoon, index: 1, position: {x: -330, y: 90}, level: 6, exp: 0/200/11308, rotated: true, equipments: [portable_shield], travelling: true, source: joined}
-  - {name: farseer, index: 2, position: {x: -55, y: -235}, level: 7, exp: 0/600/11334, source: joined}
+  - {name: typhoon, index: 0, position: {x: 110, y: -170}, source: delivered}
+  - {name: typhoon, index: 1, position: {x: -330, y: 90}, level: 6, rotated: true, equipments: [portable_shield], travelling: true, source: joined}
+  - {name: farseer, index: 2, position: {x: -55, y: -235}, level: 7, source: joined}
   contraptions:
-  - {name: missile, index: 0, position: {x: 5, y: -115}, retained: false}
+  - {name: missile, index: 0, position: {x: 5, y: -115}}
   battle_skills:
   - {name: sticky_oil_bomb, positions: [{x: -20, y: -115}, {x: 120, y: -130}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 4093}
+  red:
+    core_damage: 100
+    units:
+    - {index: 0, exp: 824}
+    - {index: 1, exp: 200}
+    - {index: 2, exp: 600}
+    missiles:
+    - {index: 0, retained: false}
 asserts:
 - sql: |
     SELECT team_id, score, core_damage FROM settlement_teams ORDER BY team_id;

@@ -9,15 +9,14 @@ map_id: 1021
 seed: 481488675
 round: 1
 blue:
-  core_damage: 0
   officers: [advanced_power_system, advanced_targeting_system, speed_specialist, assault_stormcaller]
   techs:
     stormcaller: [high_explosive_ammo, incendiary_bomb, electromagnetic_explosion, range_enhancement, launcher_overload, heavy_missile]
   blueprints: [defense_enhancement_ii]
   tower_strengthen_levels: [2, 4]
   units:
-  - {name: stormcaller, index: 0, position: {x: -125, y: -130}, level: 5, exp: 0/1057/5732, equipments: [nano_repair_kit], source: joined}
-  - {name: crawler, index: 1, position: {x: -105, y: -240}, level: 3, exp: 0/803/1603, source: joined}
+  - {name: stormcaller, index: 0, position: {x: -125, y: -130}, level: 5, equipments: [nano_repair_kit], source: joined}
+  - {name: crawler, index: 1, position: {x: -105, y: -240}, level: 3, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   contraptions:
@@ -25,14 +24,13 @@ blue:
   battle_skills:
   - {name: photon_emission, positions: [{x: 205, y: -75}]}
 red:
-  core_damage: 248
   officers: [advanced_missile_device, advanced_power_system, fortified_specialist]
   techs:
     vortex: [grid_integration, field_maintenance, electromagnetic_cloud, machine_learning, range_enhancement, electromagnetic_twin, mobile_power_station, accumulator_shield, emergency_armor]
   blueprints: [defense_enhancement]
   energy_tower_skills: [enhanced_range]
   units:
-  - {name: vortex, index: 0, position: {x: 240, y: -260}, level: 3, exp: 0/240/2671, equipments: [secondary_heavy_armor], source: joined}
+  - {name: vortex, index: 0, position: {x: 240, y: -260}, level: 3, equipments: [secondary_heavy_armor], source: joined}
   - {name: farseer, index: 1, position: {x: 285, y: -115}, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
@@ -40,6 +38,16 @@ red:
   - {name: missile, index: 0, position: {x: -280, y: -85}}
   battle_skills:
   - {name: ion_blast, positions: [{x: -170, y: -285}, {x: -40, y: -230}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 1057}
+    - {index: 1, exp: 803}
+  red:
+    core_damage: 248
+    units:
+    - {index: 0, exp: 240}
 asserts:
 - sql: |
     SELECT count(*) FROM shields;

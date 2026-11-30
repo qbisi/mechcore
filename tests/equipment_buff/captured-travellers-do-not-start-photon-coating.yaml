@@ -10,7 +10,6 @@ map_id: 1021
 seed: 1413068083
 round: 2
 blue:
-  core_damage: 660
   officers: [quick_teleport, advanced_defensive_tactics, marksman_specialist, extended_range_stormcaller]
   blueprints: [attack_enhancement]
   energy_tower_skills: [enhanced_range]
@@ -24,19 +23,27 @@ blue:
   battle_skills:
   - {name: sticky_oil_bomb, positions: [{x: 180, y: -170}, {x: 265, y: 65}]}
 red:
-  core_damage: 0
   officers: [advanced_shield_device, marksman_specialist]
   blueprints: [defense_enhancement]
   energy_tower_skills: [enhanced_range, high_mobility]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: hacker, index: 0, position: {x: -255, y: -55}, level: 8, exp: 3767/3767/3767, equipments: [laser_sights]}
-  - {name: marksman, index: 1, position: {x: 170, y: -140}, level: 3, exp: 0/1000/2315, source: delivered}
-  - {name: raiden, index: 2, position: {x: -170, y: -240}, level: 6, exp: 0/10800/13917, source: joined}
+  - {name: hacker, index: 0, position: {x: -255, y: -55}, level: 8, exp: 3767/3767, equipments: [laser_sights]}
+  - {name: marksman, index: 1, position: {x: 170, y: -140}, level: 3, source: delivered}
+  - {name: raiden, index: 2, position: {x: -170, y: -240}, level: 6, source: joined}
   contraptions:
-  - {name: shield, index: 0, position: {x: 105, y: -80}, retained: false}
+  - {name: shield, index: 0, position: {x: 105, y: -80}}
   battle_skills:
   - {name: electromagnetic_impact, positions: [{x: -185, y: -30}]}
+outcome:
+  blue: {core_damage: 660}
+  red:
+    core_damage: 0
+    units:
+    - {index: 1, exp: 1000}
+    - {index: 2, exp: 10800}
+    shields:
+    - {source: contraption, index: 0, retained: false}
 asserts:
 - sql: |-
     SELECT unit_id,team_id FROM units WHERE tick=81 AND unit_id BETWEEN 4 AND 7 ORDER BY unit_id

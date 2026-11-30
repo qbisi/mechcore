@@ -14,18 +14,26 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 408
   techs:
     fortress: [barrier]
   units:
-  - {name: fortress, index: 0, position: {x: 0, y: -100}, level: 2, exp: 0/598/3605, source: joined}
+  - {name: fortress, index: 0, position: {x: 0, y: -100}, level: 2, source: joined}
 red:
-  core_damage: 0
   techs:
     void_eye: [electromagnetic_armor]
   units:
   - {name: void_eye, index: 0, position: {x: 0, y: -60}, source: joined}
-  - {name: wasp, index: 1, position: {x: 5, y: -140}, exp: 0/600/900, source: joined}
-  - {name: wasp, index: 2, position: {x: -55, y: -100}, exp: 0/900/900, source: joined}
+  - {name: wasp, index: 1, position: {x: 5, y: -140}, source: joined}
+  - {name: wasp, index: 2, position: {x: -55, y: -100}, source: joined}
+outcome:
+  blue:
+    core_damage: 408
+    units:
+    - {index: 0, exp: 598}
+  red:
+    core_damage: 0
+    units:
+    - {index: 1, exp: 600}
+    - {index: 2, exp: 900}
 ticks: 1624
 hash: 27:886900599c5339873f96345f9478341875f4de6d712007312037a199c16671f2

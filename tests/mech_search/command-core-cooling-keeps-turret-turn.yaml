@@ -9,14 +9,13 @@ map_id: 1021
 seed: 1196561715
 round: 2
 blue:
-  core_damage: 0
   officers: [advanced_defensive_tactics, advanced_power_system, cost_control_specialist, mass_produced_rhino]
   techs:
     rhino: [field_maintenance, whirlwind, wreckage_recycling, power_armor, final_blitz, armor_enhancement, mechanical_rage, photon_coating, combat_evolvement]
   energy_tower_skills: [high_mobility]
   tower_strengthen_levels: [3, 3]
   units:
-  - {name: rhino, index: 0, position: {x: 45, y: -45}, level: 7, exp: 7241/7241/7241, rotated: true, equipments: [heavy_armor]}
+  - {name: rhino, index: 0, position: {x: 45, y: -45}, level: 7, exp: 7241/7241, rotated: true, equipments: [heavy_armor]}
   - {name: war_factory, index: 1, position: {x: 205, y: -75}, level: 2, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
@@ -25,19 +24,24 @@ blue:
   battle_skills:
   - {name: wasp_swarm, positions: [{x: 75, y: -165}]}
 red:
-  core_damage: 248
   officers: [advanced_power_system, advanced_targeting_system, fortified_specialist, extended_range_marksman]
   techs:
     marksman: [doubleshot, shooting_squad, electromagnetic_shot, aerial_specialization, assault_mode, range_enhancement, quick_reload, elite_marksman]
   blueprints: [defense_enhancement]
   energy_tower_skills: [enhanced_range, high_mobility]
   units:
-  - {name: marksman, index: 0, position: {x: -80, y: -90}, level: 3, exp: 2315/2315/2315, equipments: [haste_module]}
-  - {name: war_factory, index: 1, position: {x: -215, y: -105}, level: 4, exp: 0/4800/14369, source: joined}
+  - {name: marksman, index: 0, position: {x: -80, y: -90}, level: 3, exp: 2315/2315, equipments: [haste_module]}
+  - {name: war_factory, index: 1, position: {x: -215, y: -105}, level: 4, source: joined}
   constructions:
   - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
   battle_skills:
   - {name: mobile_beacon, positions: [{x: -200, y: -135}, {x: 0, y: -144}, {x: -176, y: -50}]}
+outcome:
+  blue: {core_damage: 0}
+  red:
+    core_damage: 248
+    units:
+    - {index: 1, exp: 4800}
 asserts:
 - sql: |
     SELECT

@@ -12,16 +12,20 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     sabertooth: [field_entrenchment]
   units:
-  - {name: sabertooth, index: 0, position: {x: 5, y: -35}, exp: 0/400/1300, source: joined}
+  - {name: sabertooth, index: 0, position: {x: 5, y: -35}, source: joined}
 red:
-  core_damage: 200
   units:
   - {name: rhino, index: 0, position: {x: 5, y: -25}, source: joined}
   battle_skills:
   - {name: electromagnetic_impact, positions: [{x: -5, y: 35}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 400}
+  red: {core_damage: 200}
 ticks: 108
 hash: 27:31731d4ad5c2dc9157f71c44870f443379436519609baf3f586d9b886b282459

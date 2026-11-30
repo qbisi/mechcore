@@ -9,16 +9,25 @@ map_id: 1021
 seed: 4242
 round: 2
 blue:
-  core_damage: 0
   techs:
     crawler: [acidic_explosion]
   units:
-  - {name: marksman, index: 0, position: {x: 0, y: -150}, exp: 0/50/650}
-  - {name: crawler, index: 1, position: {x: -330, y: 45}, exp: 0/450/450, travelling: true, source: joined}
+  - {name: marksman, index: 0, position: {x: 0, y: -150}}
+  - {name: crawler, index: 1, position: {x: -330, y: 45}, travelling: true, source: joined}
 red:
-  core_damage: 48
   units:
-  - {name: marksman, index: 0, position: {x: 280, y: -100}, exp: 0/40/650}
-  - {name: marksman, index: 1, position: {x: -280, y: -100}, exp: 0/456/650}
+  - {name: marksman, index: 0, position: {x: 280, y: -100}}
+  - {name: marksman, index: 1, position: {x: -280, y: -100}}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 50}
+    - {index: 1, exp: 450}
+  red:
+    core_damage: 48
+    units:
+    - {index: 0, exp: 40}
+    - {index: 1, exp: 456}
 ticks: 1274
 hash: 27:34f869cc505a96fcc99cc24439f9eb4998a46a5bc3b12cf0911620304ab698db

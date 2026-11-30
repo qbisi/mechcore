@@ -10,17 +10,21 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     typhoon: [wreckage_detonation]
   units:
-  - {name: typhoon, index: 0, position: {x: 0, y: -100}, level: 6, exp: 0/384/11308, source: joined}
+  - {name: typhoon, index: 0, position: {x: 0, y: -100}, level: 6, source: joined}
 red:
-  core_damage: 250
   units:
   - {name: crawler, index: 0, position: {x: 5, y: -60}, source: joined}
   - {name: crawler, index: 1, position: {x: -55, y: -60}, source: joined}
   battle_skills:
   - {name: electromagnetic_impact, positions: [{x: 0, y: 100}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 384}
+  red: {core_damage: 250}
 ticks: 136
 hash: 27:127a42b31767d3970c9ca93cc12e839356954f8ce8ce8231712e1bc0d42dc299

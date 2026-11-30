@@ -10,18 +10,26 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   units:
-  - {name: melting_point, index: 0, position: {x: 0, y: -30}, exp: 0/162/1400, source: joined}
-  - {name: vulcan, index: 1, position: {x: -90, y: -80}, exp: 0/54/2200, source: joined}
+  - {name: melting_point, index: 0, position: {x: 0, y: -30}, source: joined}
+  - {name: vulcan, index: 1, position: {x: -90, y: -80}, source: joined}
   contraptions:
   - {name: shield, index: 0, position: {x: 0, y: -80}}
 red:
-  core_damage: 350
   units:
-  - {name: fang, index: 0, position: {x: -5, y: -20}, exp: 0/600/600, source: joined}
+  - {name: fang, index: 0, position: {x: -5, y: -20}, source: joined}
   battle_skills:
   - {name: orbital_javelin, positions: [{x: 90, y: 80}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 162}
+    - {index: 1, exp: 54}
+  red:
+    core_damage: 350
+    units:
+    - {index: 0, exp: 600}
 asserts:
 - sql: |
     SELECT tick,shield_id,energy__current

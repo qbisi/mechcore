@@ -10,14 +10,19 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 612
   units:
   - {name: hacker, index: 0, position: {x: -5, y: -105}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: wasp, index: 0, position: {x: 5, y: -100}, exp: 0/300/900, source: joined}
-  - {name: wasp, index: 1, position: {x: 5, y: -140}, exp: 0/100/900, source: joined}
+  - {name: wasp, index: 0, position: {x: 5, y: -100}, source: joined}
+  - {name: wasp, index: 1, position: {x: 5, y: -140}, source: joined}
   - {name: wasp, index: 2, position: {x: 5, y: -180}, source: joined}
+outcome:
+  blue: {core_damage: 612}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 300}
+    - {index: 1, exp: 100}
 ticks: 175
 hash: 27:288fd57ed1f7fa9b44365be85ee7512eb7c84b16e16c72f8390cc0ffb70dc973

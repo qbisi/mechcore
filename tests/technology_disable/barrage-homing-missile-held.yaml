@@ -10,18 +10,26 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     melting_point: [electromagnetic_barrage]
   units:
-  - {name: melting_point, index: 0, position: {x: 0, y: -150}, level: 6, exp: 0/8118/8118, source: joined}
+  - {name: melting_point, index: 0, position: {x: 0, y: -150}, level: 6, source: joined}
   - {name: rhino, index: 1, position: {x: 65, y: -145}, level: 6, source: joined}
 red:
-  core_damage: 350
   techs:
     centurion: [homing_missile]
   units:
-  - {name: centurion, index: 0, position: {x: 5, y: -75}, level: 6, exp: 0/3300/13047, source: joined}
-  - {name: centurion, index: 1, position: {x: -45, y: -75}, level: 6, exp: 0/1100/13047, source: joined}
+  - {name: centurion, index: 0, position: {x: 5, y: -75}, level: 6, source: joined}
+  - {name: centurion, index: 1, position: {x: -45, y: -75}, level: 6, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 8118}
+  red:
+    core_damage: 350
+    units:
+    - {index: 0, exp: 3300}
+    - {index: 1, exp: 1100}
 ticks: 328
 hash: 27:8e025588196c499cef8a37cc2b71df8615b6f1b5705ddd13e98cdf2e278583a1

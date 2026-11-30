@@ -12,16 +12,20 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 200
   techs:
     vulcan: [ignite]
   units:
   - {name: vulcan, index: 0, position: {x: 0, y: -100}, source: joined}
 red:
-  core_damage: 0
   techs:
     rhino: [photon_coating]
   units:
-  - {name: rhino, index: 0, position: {x: 5, y: -95}, exp: 0/800/1150, source: joined}
+  - {name: rhino, index: 0, position: {x: 5, y: -95}, source: joined}
+outcome:
+  blue: {core_damage: 200}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 800}
 ticks: 342
 hash: 27:5e21b1cb567ee50a9f41bd3008739fcf9829cadeef7847bf61270b00e1657ff9

@@ -11,15 +11,14 @@ map_id: 1021
 seed: 1939902493
 round: 2
 blue:
-  core_damage: 0
   officers: [advanced_missile_device, advanced_defensive_tactics, marksman_specialist]
   techs:
     sandworm: [burrow_maintenance, armor_enhancement, anti_aerial, replicate, sandstorm, strike, mechanical_rage, mechanical_division]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: sandworm, index: 0, position: {x: 30, y: -180}, exp: 1000/2000/2000, equipments: [barrier]}
-  - {name: marksman, index: 1, position: {x: 240, y: -150}, level: 3, exp: 0/1457/2315, source: delivered}
-  - {name: sandworm, index: 2, position: {x: -140, y: -140}, level: 5, exp: 0/3000/10421, source: joined}
+  - {name: sandworm, index: 0, position: {x: 30, y: -180}, exp: 1000/2000, equipments: [barrier]}
+  - {name: marksman, index: 1, position: {x: 240, y: -150}, level: 3, source: delivered}
+  - {name: sandworm, index: 2, position: {x: -140, y: -140}, level: 5, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   contraptions:
@@ -27,14 +26,13 @@ blue:
   battle_skills:
   - {name: rhino_assault, positions: [{x: 100, y: -170}]}
 red:
-  core_damage: 910
   officers: [advanced_shield_device, advanced_power_system, marksman_specialist]
   techs:
     hacker: [enhanced_control]
   blueprints: [defense_enhancement_ii]
   energy_tower_skills: [enhanced_range, high_mobility]
   units:
-  - {name: hacker, index: 0, position: {x: 45, y: -175}, level: 4, exp: 2515/2515/2515, rotated: true, equipments: [small_amplifying_core]}
+  - {name: hacker, index: 0, position: {x: 45, y: -175}, level: 4, exp: 2515/2515, rotated: true, equipments: [small_amplifying_core]}
   - {name: marksman, index: 1, position: {x: -100, y: -270}, level: 3, source: delivered}
   - {name: wasp, index: 2, position: {x: -85, y: -70}, level: 9, source: joined}
   constructions:
@@ -43,6 +41,14 @@ red:
   - {name: shield, index: 0, position: {x: -20, y: -200}}
   battle_skills:
   - {name: incendiary_bomb, positions: [{x: 285, y: 250}, {x: 95, y: -70}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 2000}
+    - {index: 1, exp: 1457}
+    - {index: 2, exp: 3000}
+  red: {core_damage: 910}
 asserts:
 - sql: |-
     SELECT u.tick,u.unit_id,u.motion_state,k.enabled__attack_time,k.enabled__current_attack_interval,k.enabled__attack_target__kind,k.enabled__attack_target__id FROM units u JOIN units__skills k USING(tick,unit_id) WHERE k.skill_slot=0 AND ((u.unit_id=3 AND u.tick IN (430,431,437,438,439,459)) OR (u.unit_id IN (1,20,21) AND u.tick IN(430,431,432))) ORDER BY u.tick,u.unit_id

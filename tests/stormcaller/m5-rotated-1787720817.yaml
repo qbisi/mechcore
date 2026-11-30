@@ -7,12 +7,16 @@ map_id: 1021
 seed: 1787720817
 round: 1
 blue:
-  core_damage: 200
   units:
   - {name: stormcaller, index: 0, position: {x: -60, y: -55}, rotated: true, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: rhino, index: 0, position: {x: -35, y: -95}, exp: 0/400/1150, source: joined}
+  - {name: rhino, index: 0, position: {x: -35, y: -95}, source: joined}
+outcome:
+  blue: {core_damage: 200}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 400}
 ticks: 272
 hash: 27:b5d2464757e06f49ccbc856d2ed1d99d429b2e2a5fd5ee0f243a42b564efe358

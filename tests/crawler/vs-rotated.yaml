@@ -7,12 +7,19 @@ map_id: 1021
 seed: 1787833929
 round: 1
 blue:
-  core_damage: 0
   units:
-  - {name: crawler, index: 0, position: {x: 5, y: -100}, exp: 0/192/450, source: joined}
+  - {name: crawler, index: 0, position: {x: 5, y: -100}, source: joined}
 red:
-  core_damage: 36
   units:
-  - {name: crawler, index: 0, position: {x: 0, y: -105}, exp: 0/120/450, rotated: true, source: joined}
+  - {name: crawler, index: 0, position: {x: 0, y: -105}, rotated: true, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 192}
+  red:
+    core_damage: 36
+    units:
+    - {index: 0, exp: 120}
 ticks: 271
 hash: 27:8168d6a6b29c677e87b23200b217085cd9b5743bce978b91f2f4b5fb6927d9e1

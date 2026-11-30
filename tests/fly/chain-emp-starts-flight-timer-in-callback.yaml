@@ -7,34 +7,47 @@ map_id: 1021
 seed: 815289783
 round: 1
 blue:
-  core_damage: 0
   officers: [advanced_missile_device, advanced_targeting_system, fortified_specialist, assault_raiden]
   techs:
     raiden: [energy_shield, electromagnetic_shot, chain, ionization, range_enhancement, fork]
   blueprints: [attack_enhancement]
   energy_tower_skills: [enhanced_range]
   units:
-  - {name: raiden, index: 0, position: {x: 210, y: -40}, level: 3, exp: 0/4598/8548, equipments: [mustang_production_line], source: joined}
-  - {name: hacker, index: 1, position: {x: 15, y: -195}, level: 2, exp: 0/400/1262, source: joined}
+  - {name: raiden, index: 0, position: {x: 210, y: -40}, level: 3, equipments: [mustang_production_line], source: joined}
+  - {name: hacker, index: 1, position: {x: 15, y: -195}, level: 2, source: joined}
   contraptions:
-  - {name: missile, index: 0, position: {x: -10, y: -245}, retained: false}
+  - {name: missile, index: 0, position: {x: -10, y: -245}}
 red:
-  core_damage: 374
   officers: [advanced_missile_device, advanced_offensive_tactics, aerial_specialist]
   techs:
     void_eye: [energy_shield, energy_absorption, aerial_mode, range_enhancement, charged_shot, suppression_shots, electromagnetic_armor]
   blueprints: [attack_enhancement_ii]
   energy_tower_skills: [enhanced_range, high_mobility]
   units:
-  - {name: void_eye, index: 0, position: {x: 230, y: -220}, level: 6, exp: 0/2140/3769, equipments: [portable_shield], source: joined}
-  - {name: wraith, index: 1, position: {x: -255, y: -165}, level: 4, exp: 0/136/10103, source: joined}
+  - {name: void_eye, index: 0, position: {x: 230, y: -220}, level: 6, equipments: [portable_shield], source: joined}
+  - {name: wraith, index: 1, position: {x: -255, y: -165}, level: 4, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   - {name: anti_armor_turret, index: 1, position: {x: -140, y: -100}}
   contraptions:
-  - {name: missile, index: 0, position: {x: -25, y: -75}, retained: false}
+  - {name: missile, index: 0, position: {x: -25, y: -75}}
   battle_skills:
   - {name: rhino_assault, positions: [{x: 5, y: 20}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 4598}
+    - {index: 1, exp: 400}
+    missiles:
+    - {index: 0, retained: false}
+  red:
+    core_damage: 374
+    units:
+    - {index: 0, exp: 2140}
+    - {index: 1, exp: 136}
+    missiles:
+    - {index: 0, retained: false}
 asserts:
 - sql: |
     SELECT tick, domain, position__y FROM units

@@ -7,13 +7,20 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 150
   tower_strengthen_levels: [3, 3]
   units:
-  - {name: fang, index: 0, position: {x: 145, y: -300}, exp: 0/100/600, source: joined}
+  - {name: fang, index: 0, position: {x: 145, y: -300}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: steel_ball, index: 0, position: {x: 145, y: -20}, exp: 0/416/1000, source: joined}
+  - {name: steel_ball, index: 0, position: {x: 145, y: -20}, source: joined}
+outcome:
+  blue:
+    core_damage: 150
+    units:
+    - {index: 0, exp: 100}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 416}
 ticks: 964
 hash: 27:2427714add48d453eeb93a4c087b2e6f0e5fb51661ba9f9dee2132982fe2d955

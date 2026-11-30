@@ -11,12 +11,16 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 200
   units:
   - {name: hacker, index: 0, position: {x: -5, y: -105}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: rhino, index: 0, position: {x: 5, y: -95}, exp: 0/400/1150, equipments: [anti_interference_module], source: joined}
+  - {name: rhino, index: 0, position: {x: 5, y: -95}, equipments: [anti_interference_module], source: joined}
+outcome:
+  blue: {core_damage: 200}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 400}
 ticks: 203
 hash: 27:f0aab56866a7b179c5ffb7c8f1f409083b17731f877e812c2d2457b5b8e3b34b

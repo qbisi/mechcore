@@ -9,29 +9,38 @@ map_id: 1021
 seed: 579928116
 round: 3
 blue:
-  core_damage: 416
   officers: [advanced_missile_device, advanced_power_system, fire_badger_specialist, improved_steel_ball]
   techs:
     steel_ball: [fortified_target_lock]
   blueprints: [defense_enhancement]
   energy_tower_skills: [high_mobility]
   units:
-  - {name: fire_badger, index: 0, position: {x: -165, y: -20}, exp: 0/338/1400, source: delivered}
-  - {name: steel_ball, index: 1, position: {x: 200, y: -275}, level: 2, exp: 0/289/2253, rotated: true, equipments: [haste_module], source: joined}
-  - {name: steel_ball, index: 2, position: {x: 45, y: -130}, level: 8, exp: 0/4141/6727, source: joined}
+  - {name: fire_badger, index: 0, position: {x: -165, y: -20}, source: delivered}
+  - {name: steel_ball, index: 1, position: {x: 200, y: -275}, level: 2, rotated: true, equipments: [haste_module], source: joined}
+  - {name: steel_ball, index: 2, position: {x: 45, y: -130}, level: 8, source: joined}
   contraptions:
   - {name: missile, index: 0, position: {x: -55, y: -130}}
   battle_skills:
   - {name: lightning_storm, positions: [{x: -90, y: -275}]}
 red:
-  core_damage: 0
   officers: [quick_teleport, cost_control_specialist, fortified_overlord]
   blueprints: [attack_enhancement]
   units:
-  - {name: overlord, index: 0, position: {x: -335, y: 185}, level: 6, exp: 0/7534/10148, rotated: true, equipments: [mustang_production_line], travelling: true, source: joined}
+  - {name: overlord, index: 0, position: {x: -335, y: 185}, level: 6, rotated: true, equipments: [mustang_production_line], travelling: true, source: joined}
   - {name: marksman, index: 1, position: {x: -50, y: -70}, level: 9, source: joined}
   battle_skills:
   - {name: underground_threat, positions: [{x: 275, y: -70}]}
+outcome:
+  blue:
+    core_damage: 416
+    units:
+    - {index: 0, exp: 338}
+    - {index: 1, exp: 289}
+    - {index: 2, exp: 4141}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 7534}
 asserts:
 - sql: |-
     SELECT tick,velocity__x,velocity__z FROM units WHERE unit_id=4 AND tick IN (11,12,13) ORDER BY tick

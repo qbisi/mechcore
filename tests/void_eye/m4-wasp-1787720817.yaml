@@ -7,14 +7,19 @@ map_id: 1021
 seed: 1787720817
 round: 1
 blue:
-  core_damage: 612
   units:
   - {name: void_eye, index: 0, position: {x: 0, y: -100}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: wasp, index: 0, position: {x: 5, y: -100}, exp: 0/148/900, source: joined}
-  - {name: wasp, index: 1, position: {x: 5, y: -140}, exp: 0/49/900, source: joined}
+  - {name: wasp, index: 0, position: {x: 5, y: -100}, source: joined}
+  - {name: wasp, index: 1, position: {x: 5, y: -140}, source: joined}
   - {name: wasp, index: 2, position: {x: 5, y: -180}, source: joined}
+outcome:
+  blue: {core_damage: 612}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 148}
+    - {index: 1, exp: 49}
 ticks: 182
 hash: 27:1db1c3f9b47c5979a3786def84ce0aaa3a35c46ceaf61a2a7d1937cb572fc9f4

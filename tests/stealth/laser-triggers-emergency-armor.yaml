@@ -12,32 +12,41 @@ map_id: 1021
 seed: 1294468039
 round: 3
 blue:
-  core_damage: 267
   officers: [advanced_missile_device, advanced_targeting_system, cost_control_specialist]
   techs:
     vortex: [grid_integration, field_maintenance, electromagnetic_cloud, machine_learning, range_enhancement, electromagnetic_twin, mobile_power_station, accumulator_shield, emergency_armor]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: vortex, index: 0, position: {x: 200, y: -20}, level: 9, exp: 5046/5046/5046, rotated: true, equipments: [anti_interference_module]}
-  - {name: mustang, index: 1, position: {x: 195, y: -120}, level: 6, exp: 0/1870/6959, source: joined}
+  - {name: vortex, index: 0, position: {x: 200, y: -20}, level: 9, exp: 5046/5046, rotated: true, equipments: [anti_interference_module]}
+  - {name: mustang, index: 1, position: {x: 195, y: -120}, level: 6, source: joined}
   contraptions:
   - {name: missile, index: 0, position: {x: -100, y: -240}}
   battle_skills:
   - {name: incendiary_bomb, positions: [{x: 205, y: 155}, {x: -30, y: -220}]}
 red:
-  core_damage: 0
   officers: [advanced_defensive_tactics, advanced_offensive_tactics, fire_badger_specialist]
   blueprints: [defense_enhancement_ii]
   energy_tower_skills: [high_mobility]
   tower_strengthen_levels: [4, 2]
   units:
-  - {name: fire_badger, index: 0, position: {x: -265, y: -200}, exp: 0/566/1400, source: delivered}
-  - {name: crawler, index: 1, position: {x: -95, y: -100}, level: 7, exp: 0/2833/2833, equipments: [absorption_module], source: joined}
-  - {name: steel_ball, index: 2, position: {x: -205, y: -100}, level: 4, exp: 0/3388/4490, source: joined}
+  - {name: fire_badger, index: 0, position: {x: -265, y: -200}, source: delivered}
+  - {name: crawler, index: 1, position: {x: -95, y: -100}, level: 7, equipments: [absorption_module], source: joined}
+  - {name: steel_ball, index: 2, position: {x: -205, y: -100}, level: 4, source: joined}
   contraptions:
   - {name: missile, index: 0, position: {x: 25, y: -140}}
   battle_skills:
   - {name: nuke, positions: [{x: -280, y: -150}]}
+outcome:
+  blue:
+    core_damage: 267
+    units:
+    - {index: 1, exp: 1870}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 566}
+    - {index: 1, exp: 2833}
+    - {index: 2, exp: 3388}
 asserts:
 - sql: |-
     SELECT tick,unit_id,targetable,visibility FROM units WHERE unit_id=13 AND tick IN (196,197,198,202,203) ORDER BY tick

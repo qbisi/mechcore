@@ -13,16 +13,25 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 100
   units:
-  - {name: fang, index: 0, position: {x: 145, y: -300}, exp: 0/200/600, source: joined}
-  - {name: fortress, index: 1, position: {x: 0, y: -200}, exp: 0/200/1600, source: joined}
+  - {name: fang, index: 0, position: {x: 145, y: -300}, source: joined}
+  - {name: fortress, index: 1, position: {x: 0, y: -200}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: steel_ball, index: 0, position: {x: 145, y: -20}, exp: 0/1000/1000, source: joined}
-  - {name: marksman, index: 1, position: {x: 0, y: -230}, exp: 0/192/650, source: joined}
+  - {name: steel_ball, index: 0, position: {x: 145, y: -20}, source: joined}
+  - {name: marksman, index: 1, position: {x: 0, y: -230}, source: joined}
   battle_skills:
   - {name: acid_blast, positions: [{x: -135, y: 245}, {x: 40, y: 160}]}
+outcome:
+  blue:
+    core_damage: 100
+    units:
+    - {index: 0, exp: 200}
+    - {index: 1, exp: 200}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 1000}
+    - {index: 1, exp: 192}
 ticks: 696
 hash: 27:5526244481f0b20aa0bc17c0d23078fc9f1e143a449bdab4583b6f8e496e5efa

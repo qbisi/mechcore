@@ -10,7 +10,6 @@ map_id: 1021
 seed: 1923574036
 round: 3
 blue:
-  core_damage: 701
   officers: [advanced_missile_device, advanced_defensive_tactics, aerial_specialist, mass_produced_overlord]
   techs:
     overlord: [high_explosive_ammo, field_maintenance, overlord_artillery, mothership, jump_drive, armor_enhancement, range_enhancement, launcher_overload, photon_emission]
@@ -18,17 +17,16 @@ blue:
   energy_tower_skills: [high_mobility]
   tower_strengthen_levels: [3, 4]
   units:
-  - {name: overlord, index: 0, position: {x: 225, y: -135}, exp: 1750/1750/1750, equipments: [steel_ball_production_line]}
-  - {name: fang, index: 1, position: {x: 65, y: -230}, level: 3, exp: 0/168/2137, source: joined}
+  - {name: overlord, index: 0, position: {x: 225, y: -135}, exp: 1750/1750, equipments: [steel_ball_production_line]}
+  - {name: fang, index: 1, position: {x: 65, y: -230}, level: 3, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
   contraptions:
-  - {name: missile, index: 0, position: {x: -175, y: -115}, retained: false}
+  - {name: missile, index: 0, position: {x: -175, y: -115}}
   battle_skills:
   - {name: electromagnetic_impact, positions: [{x: 135, y: 195}]}
 red:
-  core_damage: 0
   officers: [advanced_offensive_tactics, advanced_power_system, sabertooth_specialist, improved_tarantula]
   techs:
     tarantula: [high_explosive_ammo, field_maintenance, armor_enhancement, anti_aircraft_ammunition, range_enhancement, mechanical_rage, armor_piercing_bullets, spider_mine]
@@ -36,13 +34,28 @@ red:
   energy_tower_skills: [enhanced_range, high_mobility]
   tower_strengthen_levels: [1, 2]
   units:
-  - {name: sabertooth, index: 0, position: {x: -145, y: -65}, exp: 0/124/1300, source: delivered}
-  - {name: tarantula, index: 1, position: {x: 105, y: -35}, level: 4, exp: 0/3077/6735, equipments: [improved_firepower_control_system], source: joined}
-  - {name: mountain, index: 2, position: {x: 205, y: -145}, level: 9, exp: 0/437/21528, source: joined}
+  - {name: sabertooth, index: 0, position: {x: -145, y: -65}, source: delivered}
+  - {name: tarantula, index: 1, position: {x: 105, y: -35}, level: 4, equipments: [improved_firepower_control_system], source: joined}
+  - {name: mountain, index: 2, position: {x: 205, y: -145}, level: 9, source: joined}
   contraptions:
-  - {name: missile, index: 0, position: {x: -120, y: -20}, retained: false}
+  - {name: missile, index: 0, position: {x: -120, y: -20}}
   battle_skills:
   - {name: underground_threat, positions: [{x: -115, y: -220}]}
+outcome:
+  blue:
+    core_damage: 701
+    units:
+    - {index: 1, exp: 168}
+    missiles:
+    - {index: 0, retained: false}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 124}
+    - {index: 1, exp: 3077}
+    - {index: 2, exp: 437}
+    missiles:
+    - {index: 0, retained: false}
 asserts:
 - sql: |-
     SELECT tick,unit_id,life__current FROM units WHERE unit_id IN (81,83) AND tick IN (1017,1018,1019) ORDER BY tick,unit_id

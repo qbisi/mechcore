@@ -8,13 +8,12 @@ map_id: 1021
 seed: 1176626765
 round: 4
 blue:
-  core_damage: 652
   officers: [advanced_shield_device, quick_teleport, rhino_specialist, improved_overlord]
   blueprints: [attack_enhancement_ii]
   energy_tower_skills: [high_mobility]
   units:
   - {name: rhino, index: 0, position: {x: 65, y: -175}, level: 2, source: delivered}
-  - {name: overlord, index: 1, position: {x: -335, y: 45}, level: 6, exp: 0/5720/10148, travelling: true, source: joined}
+  - {name: overlord, index: 1, position: {x: -335, y: 45}, level: 6, travelling: true, source: joined}
   - {name: vulcan, index: 2, position: {x: 50, y: -60}, level: 5, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
@@ -23,7 +22,6 @@ blue:
   battle_skills:
   - {name: acid_blast, positions: [{x: 235, y: -140}, {x: 105, y: 20}]}
 red:
-  core_damage: 0
   officers: [advanced_offensive_tactics, advanced_targeting_system, speed_specialist, improved_war_factory]
   techs:
     war_factory: [high_explosive_ammo, armor_enhancement, missile_interceptor, range_enhancement, launcher_overload, phoenix_production, steel_ball_production, sledgehammer_production, photon_coating]
@@ -31,14 +29,25 @@ red:
   energy_tower_skills: [enhanced_range, high_mobility]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: war_factory, index: 0, position: {x: 15, y: -95}, level: 5, exp: 0/8424/16673, source: joined}
+  - {name: war_factory, index: 0, position: {x: 15, y: -95}, level: 5, source: joined}
   - {name: stormcaller, index: 1, position: {x: 165, y: -270}, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   contraptions:
-  - {name: missile, index: 0, position: {x: 25, y: -35}, retained: false}
+  - {name: missile, index: 0, position: {x: 25, y: -35}}
   battle_skills:
   - {name: ion_blast, positions: [{x: 15, y: -225}, {x: 30, y: 140}]}
+outcome:
+  blue:
+    core_damage: 652
+    units:
+    - {index: 1, exp: 5720}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 8424}
+    missiles:
+    - {index: 0, retained: false}
 asserts:
 - sql: |
     SELECT

@@ -9,15 +9,23 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     mustang: [culling_rounds]
   units:
-  - {name: mustang, index: 0, position: {x: 5, y: -100}, level: 3, exp: 0/400/4274, source: joined}
+  - {name: mustang, index: 0, position: {x: 5, y: -100}, level: 3, source: joined}
 red:
-  core_damage: 136
   units:
-  - {name: marksman, index: 0, position: {x: -20, y: -100}, exp: 0/340/650, source: joined}
-  - {name: marksman, index: 1, position: {x: 20, y: -100}, exp: 0/340/650, source: joined}
+  - {name: marksman, index: 0, position: {x: -20, y: -100}, source: joined}
+  - {name: marksman, index: 1, position: {x: 20, y: -100}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 400}
+  red:
+    core_damage: 136
+    units:
+    - {index: 0, exp: 340}
+    - {index: 1, exp: 340}
 ticks: 147
 hash: 27:fb88f2aa2db02887634ec527a9fed3b3bea96c2bbdb51eb73f4d1ee90d72222a

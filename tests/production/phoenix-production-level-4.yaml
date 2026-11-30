@@ -8,15 +8,19 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     war_factory: [phoenix_production]
   units:
-  - {name: war_factory, index: 0, position: {x: 5, y: -145}, level: 4, exp: 0/400/14369, source: joined}
+  - {name: war_factory, index: 0, position: {x: 5, y: -145}, level: 4, source: joined}
 red:
-  core_damage: 525
   units:
   - {name: rhino, index: 0, position: {x: 5, y: -55}, source: joined}
   - {name: marksman, index: 1, position: {x: 0, y: -150}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 400}
+  red: {core_damage: 525}
 ticks: 200
 hash: 27:b7c5d826873cfac3c89765f9dfc2fb6867ea8ee37dc8f8d445b1ae8d0a77f222

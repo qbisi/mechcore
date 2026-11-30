@@ -15,7 +15,6 @@ map_id: 1021
 seed: 339680190
 round: 3
 blue:
-  core_damage: 0
   officers: [advanced_missile_device, advanced_defensive_tactics, fire_badger_specialist, berserk_rhino]
   techs:
     rhino: [field_maintenance, whirlwind, wreckage_recycling, power_armor, final_blitz, armor_enhancement, mechanical_rage, photon_coating, combat_evolvement]
@@ -23,9 +22,9 @@ blue:
   energy_tower_skills: [high_mobility]
   tower_strengthen_levels: [1, 1]
   units:
-  - {name: rhino, index: 0, position: {x: -265, y: -205}, level: 7, exp: 3620/6810/7241, equipments: [absorption_module]}
+  - {name: rhino, index: 0, position: {x: -265, y: -205}, level: 7, exp: 3620/7241, equipments: [absorption_module]}
   - {name: fire_badger, index: 1, position: {x: 215, y: -50}, source: delivered}
-  - {name: crawler, index: 2, position: {x: -225, y: -150}, level: 3, exp: 0/1090/1603, source: joined}
+  - {name: crawler, index: 2, position: {x: -225, y: -150}, level: 3, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
@@ -34,16 +33,26 @@ blue:
   battle_skills:
   - {name: vulcans_descent, positions: [{x: -45, y: -10}]}
 red:
-  core_damage: 351
   officers: [advanced_power_system, sabertooth_specialist]
   techs:
     hacker: [multi_control]
   units:
-  - {name: hacker, index: 0, position: {x: 255, y: -215}, level: 5, exp: 2918/2918/2918, rotated: true, equipments: [dominion_core]}
-  - {name: sabertooth, index: 1, position: {x: 65, y: -45}, exp: 0/20/1300, source: delivered}
-  - {name: raiden, index: 2, position: {x: -60, y: -180}, level: 6, exp: 0/462/13917, source: joined}
+  - {name: hacker, index: 0, position: {x: 255, y: -215}, level: 5, exp: 2918/2918, rotated: true, equipments: [dominion_core]}
+  - {name: sabertooth, index: 1, position: {x: 65, y: -45}, source: delivered}
+  - {name: raiden, index: 2, position: {x: -60, y: -180}, level: 6, source: joined}
   battle_skills:
   - {name: missile_strike, positions: [{x: 235, y: 75}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 6810}
+    - {index: 2, exp: 1090}
+  red:
+    core_damage: 351
+    units:
+    - {index: 1, exp: 20}
+    - {index: 2, exp: 462}
 asserts:
 - sql: |-
     SELECT tick,type,object__id,source__id FROM events WHERE type='unit_died' AND object__id=14 ORDER BY tick,ordinal

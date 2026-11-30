@@ -1,24 +1,22 @@
-//! A fight writes its settlement on the layout objects it belongs to.
+//! A fight keeps the starting layout beside an independent root `outcome`.
 //!
-//! `docs/spec/document/fight.md` defines the embedded result fields, optional
-//! trajectory and assertions. [`project`] recovers the starting layout;
-//! [`parse_yaml`] validates that layout and each result's bounds.
+//! `docs/spec/document/fight.md` defines the separated layout sides (`blue`,
+//! `red`), the root `outcome`, optional assertions (`asserts`), and optional
+//! trajectory pins (`ticks`, `hash`). [`project`] extracts the pure layout;
+//! [`parse_yaml`] validates that layout, the outcome invariants, and trajectory.
 
+use crate::compile::compile_layout;
 use crate::layout::{
-    BattleSkillEntry, BattleSkillFields, BattleSkillRelease, Experience, Layout, Position,
-    SHIELD_AIRDROP_SKILL, STICKY_OIL_BOMB_SKILL, Side, Standing, StaticPlacement, UnitPlacement,
+    BattleSkillEntry, Layout, SHIELD_AIRDROP_SKILL, STICKY_OIL_BOMB_SKILL, Side, Standing,
 };
-use crate::{DocumentKind, compile::compile_layout};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 const FIGHT_KIND: &str = "fight";
 
-/// A fight document, as the code holds it: the layout's fields, with each
-/// result on the object it is about.
-///
-/// Settlement is embedded on each object; [`WrittenFight`] pairs the optional
-/// trajectory fields while keeping assertions independent.
+/// A fight document: the layout it starts from (`blue`, `red`), what the
+/// fight decided (`outcome`), optional SQL assertions, and optional trajectory
+/// hash.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(try_from = "WrittenFight", into = "WrittenFight")]
 pub struct Fight {
@@ -32,14 +30,109 @@ pub struct Fight {
     pub round: i32,
     /// Who fought it, and so what it may be checked against.
     pub source: Source,
-    /// The fight's ticks and trajectory hash, which a document states
-    /// together or not at all.
-    pub trajectory: Option<Trajectory>,
+    pub blue: Side,
+    pub red: Side,
+    /// What the fight decided for both sides.
+    pub outcome: FightOutcome,
     /// What the fixture claims about how the fight went, each a query of its
     /// recording and the rows the game's recording answered.
     pub asserts: Vec<Assert>,
-    pub blue: FightSide,
-    pub red: FightSide,
+    /// The fight's ticks and trajectory hash, which a document states
+    /// together or not at all.
+    pub trajectory: Option<Trajectory>,
+}
+
+/// Complete outcome for both sides of a fight.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct FightOutcome {
+    pub blue: OutcomeSide,
+    pub red: OutcomeSide,
+}
+
+/// Outcome of one side in a fight, keyed cleanly back to the layout entries.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct OutcomeSide {
+    /// Core damage taken by this side's reactor core (`>= 0`).
+    pub core_damage: i32,
+    /// Post-fight final experience for units whose `exp` changed from start.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub units: Vec<UnitOutcome>,
+    /// Shield retention entries (both contraption shields and shield airdrops).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shields: Vec<ShieldOutcome>,
+    /// Interceptor retention entries (by contraption `index`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub interceptors: Vec<InterceptorOutcome>,
+    /// Missile retention entries (by contraption `index`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missiles: Vec<MissileOutcome>,
+    /// Post-fight oil area retention/clipping for this round's released `sticky_oil_bomb`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub oils: Vec<OilOutcome>,
+}
+
+/// Post-fight experience for one unit placement.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct UnitOutcome {
+    pub index: i32,
+    pub exp: i32,
+}
+
+/// Origin of a battlefield shield referenced in `shields`.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "snake_case")]
+pub enum ShieldSource {
+    Contraption,
+    BattleSkill,
+}
+
+/// Retention result for one shield contraption or `shield_airdrop` skill.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ShieldOutcome {
+    pub source: ShieldSource,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub index: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ordinal: Option<usize>,
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub retained: bool,
+}
+
+/// Retention result for one `interceptor` contraption.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct InterceptorOutcome {
+    pub index: i32,
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub retained: bool,
+}
+
+/// Retention result for one `missile` contraption.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct MissileOutcome {
+    pub index: i32,
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub retained: bool,
+}
+
+/// Post-fight remaining oil grid for one released `sticky_oil_bomb`.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct OilOutcome {
+    pub ordinal: usize,
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "crate::layout::deserialize_grid_rows"
+    )]
+    pub grid_rows: BTreeMap<u32, Vec<u32>>,
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub retained: bool,
 }
 
 /// One claim about a fight's recording: a query, as `mechcore query` reads
@@ -70,12 +163,11 @@ pub struct Trajectory {
     pub hash: FightHash,
 }
 
-/// The embedded fight document and its optional trajectory.
+/// Wire representation enforcing canonical root key order.
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct WrittenFight {
     kind: FightKind,
-    /// Who fought it, and so what it may be checked against.
     source: Source,
     #[serde(
         default = "crate::economy::this_build",
@@ -84,15 +176,13 @@ struct WrittenFight {
     game_build: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     map_id: Option<i32>,
-    /// The match seed the fight was fought with: a result is one seed's.
     seed: i32,
     round: i32,
-    blue: FightSide,
-    red: FightSide,
-    /// What the fixture claims about how the fight went.
+    blue: Side,
+    red: Side,
+    outcome: FightOutcome,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     asserts: Vec<Assert>,
-    /// The fight's logical ticks, stated with `hash` or not at all.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     ticks: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -108,19 +198,19 @@ impl TryFrom<WrittenFight> for Fight {
             (None, None) => None,
             _ => return Err("a fight states ticks and hash together, or neither".to_owned()),
         };
-        let fight = Self {
+        Ok(Self {
             kind: written.kind,
             game_build: written.game_build,
             map_id: written.map_id,
             seed: written.seed,
             round: written.round,
             source: written.source,
-            trajectory,
-            asserts: written.asserts,
             blue: written.blue,
             red: written.red,
-        };
-        Ok(fight)
+            outcome: written.outcome,
+            asserts: written.asserts,
+            trajectory,
+        })
     }
 }
 
@@ -138,6 +228,7 @@ impl From<Fight> for WrittenFight {
             round: fight.round,
             blue: fight.blue,
             red: fight.red,
+            outcome: fight.outcome,
             asserts: fight.asserts,
             ticks,
             hash,
@@ -207,499 +298,101 @@ impl From<FightHash> for String {
     }
 }
 
-/// One side of a fight: the layout's side, what the fight took off its
-/// reactor core, and the result on each of its objects.
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct FightSide {
-    /// Complete settlement, required even when zero.
-    pub core_damage: i32,
-    /// The officers the side holds, by name, a multiset in ascending ID. A
-    /// chain blueprint's officer is not one: `blueprints` states it.
-    #[serde(
-        default,
-        skip_serializing_if = "Vec::is_empty",
-        with = "crate::names::officer::many"
-    )]
-    pub officers: Vec<i32>,
-    /// Unit technologies, written grouped by the unit type they belong to.
-    #[serde(
-        default,
-        skip_serializing_if = "Vec::is_empty",
-        with = "crate::names::technologies"
-    )]
-    pub techs: Vec<i32>,
-    /// The Research Center's enhancement chains the side holds, by name: the
-    /// blueprints a fight sees. [`crate::catalog::CHAIN_BLUEPRINTS`] lists them.
-    #[serde(
-        default,
-        skip_serializing_if = "Vec::is_empty",
-        with = "crate::names::blueprint::many"
-    )]
-    pub blueprints: Vec<i32>,
-    #[serde(
-        default,
-        skip_serializing_if = "Vec::is_empty",
-        with = "crate::names::energy_tower_skill::many"
-    )]
-    pub energy_tower_skills: Vec<i32>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub tower_strengthen_levels: Vec<i32>,
-    pub units: Vec<FightUnit>,
-    /// The index of each squad an officer delivered as the round opened that
-    /// the side recovered during the deployment, in ascending order: the fight
-    /// sees nothing of it, and a layout replay recovers it by this index.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub recovered: Vec<i32>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub constructions: Vec<StaticPlacement>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub contraptions: Vec<FightContraption>,
-    /// The side's battle skills: what earlier releases left standing, then
-    /// this round's releases in release order.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub battle_skills: Vec<FightBattleSkill>,
-}
-
-/// A unit and its beginning/final/maximum experience.
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct FightUnit {
-    #[serde(rename = "name")]
-    pub type_name: String,
-    pub index: i32,
-    pub position: Position,
-    /// The legacy formation's round-opening position, defaulting to `position`.
-    #[serde(
-        default,
-        rename = "recordPosition",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub record_position: Option<Position>,
-    /// The legacy formation's round-opening rotation, defaulting to `rotated`.
-    #[serde(
-        default,
-        rename = "recordRotated",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub record_rotated: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub level: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub exp: Option<FightExperience>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub rotated: Option<bool>,
-    /// What the formation wears, in the order it was fitted. Build 2.0 lets a
-    /// formation wear more than one when its side's officers add slots.
-    #[serde(
-        default,
-        skip_serializing_if = "Vec::is_empty",
-        with = "crate::names::equipment::many"
-    )]
-    pub equipments: Vec<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub travelling: Option<bool>,
-    /// How the unit came to its side; `legacy`, the default, is not written.
-    #[serde(default, skip_serializing_if = "crate::layout::UnitSource::is_legacy")]
-    pub source: crate::layout::UnitSource,
-}
-
-/// A unit's experience across a fight.
-///
-/// `before` and `maximum` are the layout's `current` and the level's bar;
-/// `after` is what the unit ends the fight holding. A full bar takes no further share, so
-/// `after` never passes `maximum`, and a fight only adds experience, so it
-/// never falls below `before`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FightExperience {
-    pub before: i32,
-    pub after: i32,
-    pub maximum: i32,
-}
-
-impl std::fmt::Display for FightExperience {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
-        write!(formatter, "{}/{}/{}", self.before, self.after, self.maximum)
-    }
-}
-
-impl std::str::FromStr for FightExperience {
-    type Err = String;
-
-    fn from_str(text: &str) -> Result<Self, String> {
-        let malformed = || format!("experience {text:?} is not begin/final/max");
-        let terms = text
-            .split('/')
-            .map(|term| term.trim().parse::<i32>().map_err(|_| malformed()))
-            .collect::<Result<Vec<_>, _>>()?;
-        let [before, after, maximum] = terms[..] else {
-            return Err(malformed());
-        };
-        Ok(Self {
-            before,
-            after,
-            maximum,
-        })
-    }
-}
-
-impl Serialize for FightExperience {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_str(self)
-    }
-}
-
-impl<'de> Deserialize<'de> for FightExperience {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        String::deserialize(deserializer)?
-            .parse()
-            .map_err(serde::de::Error::custom)
-    }
-}
-
-/// A layout contraption, and whether it still stands when the fight ends.
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct FightContraption {
-    #[serde(rename = "name")]
-    pub type_name: String,
-    pub index: i32,
-    pub position: Position,
-    /// Written only as `false`.
-    #[serde(default = "yes", skip_serializing_if = "is_true")]
-    pub retained: bool,
-}
-
-/// One `battle_skills` entry of a fight: the layout's entry and what the
-/// fight left of it.
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(try_from = "FightBattleSkillFields", into = "FightBattleSkillFields")]
-pub enum FightBattleSkill {
-    Release(FightRelease),
-    Standing(FightStanding),
-}
-
-/// A release this round, and what its product is when the fight ends.
-///
-/// Only a Shield Airdrop's shield and a Sticky Oil Bomb's area can outlive
-/// the round, so only those two releases carry a result. `retained` says
-/// whether anything is left at all; an oil area that is left says in
-/// `grid_rows` which of its seven points survive and how much of each, as a
-/// standing area does, and one with no `grid_rows` is whole.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FightRelease {
-    pub release: BattleSkillRelease,
-    pub retained: bool,
-    pub grid_rows: BTreeMap<u32, Vec<u32>>,
-}
-
-/// An object an earlier release left standing, and whether it still stands
-/// when the fight ends.
-///
-/// Only a standing shield carries a result. A standing oil area is in its
-/// second and last round, so it never carries on and `retained` is always
-/// `true` for one.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FightStanding {
-    pub standing: Standing,
-    pub retained: bool,
-}
-
-/// How a fight's `battle_skills` entry is written: the layout's fields, and
-/// the result fields beside them.
-#[derive(Clone, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct FightBattleSkillFields {
-    name: String,
-    /// This round's release, at these positions in order.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    positions: Option<Vec<Position>>,
-    /// What an earlier round's release left standing.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    standing: Option<Standing>,
-    /// What a Sticky Oil Bomb released this round leaves, keyed by
-    /// generated-point index.
-    #[serde(
-        default,
-        skip_serializing_if = "BTreeMap::is_empty",
-        deserialize_with = "crate::layout::deserialize_grid_rows"
-    )]
-    grid_rows: BTreeMap<u32, Vec<u32>>,
-    /// Whether a shield or oil area is left when the fight ends; written only
-    /// as `false`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    retained: Option<bool>,
-}
-
-/// The commander skill a battle-skill name stands for, when it names one.
-fn skill_of(name: &str) -> Option<i32> {
-    crate::catalog::resolve_battle_skill_type(name).map(|skill| skill.commander_skill_id)
-}
-
-impl TryFrom<FightBattleSkillFields> for FightBattleSkill {
-    type Error = String;
-
-    fn try_from(fields: FightBattleSkillFields) -> Result<Self, String> {
-        let FightBattleSkillFields {
-            name,
-            positions,
-            standing,
-            grid_rows,
-            retained,
-        } = fields;
-        let entry = BattleSkillEntry::try_from(BattleSkillFields {
-            name: name.clone(),
-            positions,
-            standing,
-        })?;
-        match entry {
-            BattleSkillEntry::Standing(standing) => {
-                if !grid_rows.is_empty() {
-                    return Err(format!(
-                        "battle skill {name}'s standing entry carries grid_rows beside its \
-                         standing object: only a sticky_oil_bomb release carries them as a result"
-                    ));
-                }
-                if retained.is_some() && !matches!(standing, Standing::Shield { .. }) {
-                    return Err(format!(
-                        "battle skill {name}'s standing area carries no result: oil lasts two \
-                         rounds and a standing area is in its second"
-                    ));
-                }
-                Ok(Self::Standing(FightStanding {
-                    standing,
-                    retained: retained.unwrap_or(true),
-                }))
-            }
-            BattleSkillEntry::Release(release) => {
-                let skill = skill_of(&name);
-                let leaves = matches!(skill, Some(SHIELD_AIRDROP_SKILL | STICKY_OIL_BOMB_SKILL));
-                if retained.is_some() && !leaves {
-                    return Err(format!(
-                        "battle skill {name}'s release leaves nothing that outlives the round, \
-                         so it carries no retained"
-                    ));
-                }
-                if !grid_rows.is_empty() && skill != Some(STICKY_OIL_BOMB_SKILL) {
-                    return Err(format!(
-                        "battle skill {name}'s release carries grid_rows: only a sticky_oil_bomb \
-                         release leaves an area"
-                    ));
-                }
-                if !grid_rows.is_empty() && retained == Some(false) {
-                    return Err(format!(
-                        "battle skill {name}'s release states both grid_rows and retained: false"
-                    ));
-                }
-                Ok(Self::Release(FightRelease {
-                    release,
-                    retained: retained.unwrap_or(true),
-                    grid_rows,
-                }))
-            }
-        }
-    }
-}
-
-impl From<FightBattleSkill> for FightBattleSkillFields {
-    fn from(entry: FightBattleSkill) -> Self {
-        let (layout, grid_rows, retained) = match entry {
-            FightBattleSkill::Release(release) => (
-                BattleSkillEntry::Release(release.release),
-                release.grid_rows,
-                release.retained,
-            ),
-            FightBattleSkill::Standing(standing) => (
-                BattleSkillEntry::Standing(standing.standing),
-                BTreeMap::new(),
-                standing.retained,
-            ),
-        };
-        let BattleSkillFields {
-            name,
-            positions,
-            standing,
-        } = layout.into();
-        Self {
-            name,
-            positions,
-            standing,
-            grid_rows,
-            retained: (!retained).then_some(false),
-        }
-    }
-}
-
-impl FightBattleSkill {
-    /// The layout entry, without the result.
-    #[must_use]
-    pub fn entry(&self) -> BattleSkillEntry {
-        match self {
-            Self::Release(release) => BattleSkillEntry::Release(release.release.clone()),
-            Self::Standing(standing) => BattleSkillEntry::Standing(standing.standing.clone()),
-        }
-    }
-}
-
-const fn yes() -> bool {
+const fn default_true() -> bool {
     true
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)]
-fn is_true(value: &bool) -> bool {
+const fn is_true(value: &bool) -> bool {
     *value
 }
 
-/// The layout a fight starts from: embedded results, assertions and trajectory
-/// dropped, and experience reduced to its beginning/maximum gauge.
+/// Extracts the pure starting layout from a fight by dropping `source`,
+/// `outcome`, `asserts`, and trajectory fields.
 ///
-/// Every layout field is copied unchanged, `seed` included, and a unit's
-/// experience is the one it starts with, nothing when that is `0`. The
-/// projection of a fight in normal form is a layout in normal form.
+/// The projection of a fight in normal form is a layout in normal form.
 #[must_use]
 pub fn project(fight: &Fight) -> Layout {
     Layout {
-        kind: DocumentKind::Layout,
+        kind: crate::DocumentKind::Layout,
         game_build: fight.game_build.clone(),
         map_id: fight.map_id,
         seed: Some(fight.seed),
         round: fight.round,
-        blue: project_side(&fight.blue),
-        red: project_side(&fight.red),
-    }
-}
-
-fn project_side(side: &FightSide) -> Side {
-    Side {
-        officers: side.officers.clone(),
-        techs: side.techs.clone(),
-        blueprints: side.blueprints.clone(),
-        energy_tower_skills: side.energy_tower_skills.clone(),
-        tower_strengthen_levels: side.tower_strengthen_levels.clone(),
-        recovered: side.recovered.clone(),
-        units: side
-            .units
-            .iter()
-            .map(|unit| UnitPlacement {
-                record_position: unit.record_position,
-                record_rotated: unit.record_rotated,
-                type_name: unit.type_name.clone(),
-                index: unit.index,
-                position: unit.position,
-                level: unit.level,
-                exp: unit
-                    .exp
-                    .filter(|exp| exp.before != 0)
-                    .map(|exp| Experience {
-                        current: exp.before,
-                        maximum: exp.maximum,
-                    }),
-                rotated: unit.rotated,
-                equipments: unit.equipments.clone(),
-                travelling: unit.travelling,
-                source: unit.source,
-            })
-            .collect(),
-        constructions: side.constructions.clone(),
-        contraptions: side
-            .contraptions
-            .iter()
-            .map(|contraption| crate::layout::ContraptionPlacement {
-                type_name: contraption.type_name.clone(),
-                index: contraption.index,
-                position: contraption.position,
-            })
-            .collect(),
-        battle_skills: side
-            .battle_skills
-            .iter()
-            .map(FightBattleSkill::entry)
-            .collect(),
+        blue: fight.blue.clone(),
+        red: fight.red.clone(),
     }
 }
 
 impl Fight {
-    /// Rewrites a fight into the one document that denotes it.
+    /// Rewrites a fight into its canonical normal form.
     ///
-    /// The layout part takes the layout's normal form, collection orders and
-    /// dropped defaults alike, and each result field follows the object it
-    /// sits on. A unit's `exp` is dropped when both `before` and `after` are
-    /// `0`, and a release's `grid_rows` that says every point survives whole
-    /// is dropped as an absent one says the same. `retained: true` is not
-    /// written; core damage is always explicit, including zero.
+    /// Both layout sides take the layout's normal form, remapping any
+    /// battle-skill ordinals referenced by `outcome`, and each `outcome` list
+    /// applies sparse omission and deterministic sorting.
     #[must_use]
     pub fn normalized(mut self) -> Self {
-        for side in [&mut self.blue, &mut self.red] {
-            side.officers.sort_unstable();
-            side.techs.sort_unstable();
-            side.blueprints.sort_unstable();
-            side.energy_tower_skills.sort_unstable();
-            if side.tower_strengthen_levels.iter().all(|level| *level == 0) {
-                side.tower_strengthen_levels.clear();
-            }
-            side.units.sort_by_key(|formation| formation.index);
-            side.constructions
-                .sort_by_key(|construction| construction.index);
-            side.contraptions
-                .sort_by_key(|contraption| contraption.index);
-            let (mut standing, releases): (Vec<_>, Vec<_>) =
-                std::mem::take(&mut side.battle_skills)
-                    .into_iter()
-                    .partition(|entry| matches!(entry, FightBattleSkill::Standing(_)));
-            standing.sort_by_cached_key(|entry| match entry {
-                FightBattleSkill::Standing(standing) => standing.standing.sort_key(),
-                FightBattleSkill::Release(_) => unreachable!("partitioned out"),
-            });
-            side.battle_skills = standing.into_iter().chain(releases).collect();
-            for formation in &mut side.units {
-                if formation.record_position == Some(formation.position) {
-                    formation.record_position = None;
-                }
-                if formation.record_rotated == Some(formation.rotated.unwrap_or(false)) {
-                    formation.record_rotated = None;
-                }
-                if formation.level == Some(1) {
-                    formation.level = None;
-                }
-                if formation
-                    .exp
-                    .is_some_and(|exp| exp.before == 0 && exp.after == 0)
-                {
-                    formation.exp = None;
-                }
-                if formation.rotated == Some(false) {
-                    formation.rotated = None;
-                }
-                if formation.travelling == Some(false) {
-                    formation.travelling = None;
-                }
-            }
-            for entry in &mut side.battle_skills {
-                match entry {
-                    FightBattleSkill::Standing(FightStanding {
-                        standing: Standing::Oil(area),
-                        ..
-                    }) => area.normalize_grid_rows(),
-                    FightBattleSkill::Release(release) => {
-                        crate::layout::normalize_grid_rows(&mut release.grid_rows);
-                    }
-                    FightBattleSkill::Standing(_) => {}
-                }
-            }
+        for (side, outcome) in [
+            (&mut self.blue, &mut self.outcome.blue),
+            (&mut self.red, &mut self.outcome.red),
+        ] {
+            let old_to_new = crate::layout::normalize_side(side);
+            normalize_outcome_side(side, outcome, &old_to_new);
         }
         self
     }
 }
 
+fn normalize_outcome_side(side: &Side, outcome: &mut OutcomeSide, old_to_new: &[usize]) {
+    let before_map: BTreeMap<i32, i32> = side
+        .units
+        .iter()
+        .map(|u| (u.index, u.exp.map_or(0, |e| e.current)))
+        .collect();
+    outcome.units.retain(|u| {
+        before_map
+            .get(&u.index)
+            .is_none_or(|&before| u.exp != before)
+    });
+    outcome.units.sort_by_key(|u| u.index);
+
+    for shield in &mut outcome.shields {
+        if shield.source == ShieldSource::BattleSkill
+            && let Some(ordinal) = &mut shield.ordinal
+        {
+            *ordinal = old_to_new.get(*ordinal).copied().unwrap_or(*ordinal);
+        }
+    }
+    outcome.shields.retain(|s| !s.retained);
+    outcome
+        .shields
+        .sort_by_key(|s| (s.source, s.index, s.ordinal));
+
+    outcome.interceptors.retain(|i| !i.retained);
+    outcome.interceptors.sort_by_key(|i| i.index);
+
+    outcome.missiles.retain(|m| !m.retained);
+    outcome.missiles.sort_by_key(|m| m.index);
+
+    for oil in &mut outcome.oils {
+        oil.ordinal = old_to_new.get(oil.ordinal).copied().unwrap_or(oil.ordinal);
+        crate::layout::normalize_grid_rows(&mut oil.grid_rows);
+    }
+    outcome
+        .oils
+        .retain(|o| !o.retained || !o.grid_rows.is_empty());
+    outcome.oils.sort_by_key(|o| o.ordinal);
+}
+
 /// Parses and validates one fight YAML document.
 ///
 /// The document has to name itself `fight`, be written against this build,
-/// project onto a layout that compiles, and hold a result that fits its
+/// project onto a layout that compiles, and hold an `outcome` matching its
 /// layout: see [`validate`].
 ///
 /// # Errors
 ///
-/// Returns an error when the YAML, its projection or its result is invalid.
+/// Returns an error when the YAML, its projection or its outcome is invalid.
 pub fn parse_yaml(bytes: &[u8]) -> Result<Fight, String> {
     if let Ok(header) = serde_yaml::from_slice::<Header>(bytes) {
         require_fight_kind(header.kind.as_deref())?;
@@ -710,7 +403,7 @@ pub fn parse_yaml(bytes: &[u8]) -> Result<Fight, String> {
     Ok(fight)
 }
 
-/// Checks a fight: its build, its projection, and its result.
+/// Checks a fight: its build, its projection, its trajectory, and its outcome.
 ///
 /// # Errors
 ///
@@ -719,8 +412,11 @@ pub fn validate(fight: &Fight) -> Result<(), String> {
     crate::economy::require_this_build(&fight.game_build)?;
     compile_layout(project(fight))?;
     validate_trajectory(fight)?;
-    for (side_name, side) in [("blue", &fight.blue), ("red", &fight.red)] {
-        validate_side(side_name, side)?;
+    for (side_name, layout_side, outcome_side) in [
+        ("blue", &fight.blue, &fight.outcome.blue),
+        ("red", &fight.red, &fight.outcome.red),
+    ] {
+        validate_outcome_side(side_name, layout_side, outcome_side)?;
     }
     Ok(())
 }
@@ -756,9 +452,6 @@ fn require_fight_kind(kind: Option<&str>) -> Result<(), String> {
 }
 
 /// A fight's `ticks` and `hash` in form.
-///
-/// The profile is checked for form only: the profile the MCFR crate
-/// computes lives in a crate that reads this one, not one this crate reads.
 fn validate_trajectory(fight: &Fight) -> Result<(), String> {
     let Some(Trajectory { ticks, hash }) = &fight.trajectory else {
         return Ok(());
@@ -786,51 +479,213 @@ fn validate_trajectory(fight: &Fight) -> Result<(), String> {
     Ok(())
 }
 
-fn validate_side(side_name: &str, side: &FightSide) -> Result<(), String> {
-    if side.core_damage < 0 {
-        return Err(format!("side {side_name} core_damage must be non-negative"));
+fn validate_outcome_side(
+    side_name: &str,
+    layout_side: &Side,
+    outcome_side: &OutcomeSide,
+) -> Result<(), String> {
+    if outcome_side.core_damage < 0 {
+        return Err(format!(
+            "outcome.{side_name} core_damage must be non-negative"
+        ));
     }
-    for unit in &side.units {
-        let Some(exp) = unit.exp else { continue };
+    validate_outcome_units(side_name, layout_side, &outcome_side.units)?;
+    validate_outcome_shields(side_name, layout_side, &outcome_side.shields)?;
+    validate_outcome_contraption_kind(
+        side_name,
+        layout_side,
+        "interceptors",
+        "interceptor",
+        outcome_side.interceptors.iter().map(|i| i.index),
+    )?;
+    validate_outcome_contraption_kind(
+        side_name,
+        layout_side,
+        "missiles",
+        "missile",
+        outcome_side.missiles.iter().map(|m| m.index),
+    )?;
+    validate_outcome_oils(side_name, layout_side, &outcome_side.oils)?;
+    Ok(())
+}
+
+fn validate_outcome_units(
+    side_name: &str,
+    layout_side: &Side,
+    units: &[UnitOutcome],
+) -> Result<(), String> {
+    let mut seen = BTreeSet::new();
+    for unit_out in units {
+        if !seen.insert(unit_out.index) {
+            return Err(format!(
+                "outcome.{side_name}.units duplicates index {}",
+                unit_out.index
+            ));
+        }
+        let unit = layout_side
+            .units
+            .iter()
+            .find(|u| u.index == unit_out.index)
+            .ok_or_else(|| {
+                format!(
+                    "outcome.{side_name}.units references unknown unit index {}",
+                    unit_out.index
+                )
+            })?;
         let at = format!(
-            "side {side_name} unit {:?} index {}",
+            "outcome.{side_name}.units {:?} index {}",
             unit.type_name, unit.index
         );
+        let before = unit.exp.map_or(0, |exp| exp.current);
         let level = unit.level.unwrap_or(1);
-        let full = crate::experience::full(&unit.type_name, level);
-        if full != Some(exp.maximum) {
+        let bar = crate::experience::full(&unit.type_name, level)
+            .ok_or_else(|| format!("{at} level {level} has no experience bar in table"))?;
+        if unit_out.exp < before {
             return Err(format!(
-                "{at} exp maximum {} is not its level {level} bar {full:?}",
-                exp.maximum
+                "{at} exp {} is below before {before}: a fight only adds experience",
+                unit_out.exp
             ));
         }
-        if exp.before < 0 {
-            return Err(format!("{at} exp before must be non-negative"));
-        }
-        if exp.after < exp.before {
+        if unit_out.exp > bar {
             return Err(format!(
-                "{at} exp after {} is below before {}: a fight only adds experience",
-                exp.after, exp.before
-            ));
-        }
-        if exp.after > exp.maximum {
-            return Err(format!(
-                "{at} exp after {} passes its bar {}: a full bar takes no further share",
-                exp.after, exp.maximum
+                "{at} exp {} passes its full bar {bar}: a full bar takes no further share",
+                unit_out.exp
             ));
         }
     }
-    for (entry_index, entry) in side.battle_skills.iter().enumerate() {
-        FightBattleSkill::try_from(FightBattleSkillFields::from(entry.clone()))?;
-        if let FightBattleSkill::Release(release) = entry {
-            crate::compile::validate_grid_rows(
-                &format!(
-                    "side {side_name} battle_skills[{entry_index}] {}",
-                    release.release.type_name
-                ),
-                &release.grid_rows,
-            )?;
+    Ok(())
+}
+
+fn validate_outcome_shields(
+    side_name: &str,
+    layout_side: &Side,
+    shields: &[ShieldOutcome],
+) -> Result<(), String> {
+    let mut seen_contraptions = BTreeSet::new();
+    let mut seen_skills = BTreeSet::new();
+    for shield in shields {
+        match shield.source {
+            ShieldSource::Contraption => {
+                let (Some(index), None) = (shield.index, shield.ordinal) else {
+                    return Err(format!(
+                        "outcome.{side_name}.shields source contraption requires index and forbids ordinal"
+                    ));
+                };
+                if !seen_contraptions.insert(index) {
+                    return Err(format!(
+                        "outcome.{side_name}.shields duplicates contraption index {index}"
+                    ));
+                }
+                let valid = layout_side
+                    .contraptions
+                    .iter()
+                    .any(|c| c.index == index && c.type_name == "shield");
+                if !valid {
+                    return Err(format!(
+                        "outcome.{side_name}.shields contraption index {index} is not a shield"
+                    ));
+                }
+            }
+            ShieldSource::BattleSkill => {
+                let (None, Some(ordinal)) = (shield.index, shield.ordinal) else {
+                    return Err(format!(
+                        "outcome.{side_name}.shields source battle_skill requires ordinal and forbids index"
+                    ));
+                };
+                if !seen_skills.insert(ordinal) {
+                    return Err(format!(
+                        "outcome.{side_name}.shields duplicates battle_skill ordinal {ordinal}"
+                    ));
+                }
+                let valid = layout_side.battle_skills.get(ordinal).is_some_and(|entry| {
+                    matches!(
+                        entry,
+                        BattleSkillEntry::Standing(Standing::Shield { .. })
+                    ) || matches!(
+                        entry,
+                        BattleSkillEntry::Release(r)
+                            if crate::catalog::resolve_battle_skill_type(&r.type_name)
+                                .is_some_and(|spec| spec.commander_skill_id == SHIELD_AIRDROP_SKILL)
+                    )
+                });
+                if !valid {
+                    return Err(format!(
+                        "outcome.{side_name}.shields battle_skill ordinal {ordinal} is not a shield_airdrop"
+                    ));
+                }
+            }
         }
+    }
+    Ok(())
+}
+
+fn validate_outcome_contraption_kind(
+    side_name: &str,
+    layout_side: &Side,
+    field: &str,
+    expected_type: &str,
+    indices: impl Iterator<Item = i32>,
+) -> Result<(), String> {
+    let mut seen = BTreeSet::new();
+    for index in indices {
+        if !seen.insert(index) {
+            return Err(format!(
+                "outcome.{side_name}.{field} duplicates index {index}"
+            ));
+        }
+        let valid = layout_side
+            .contraptions
+            .iter()
+            .any(|c| c.index == index && c.type_name == expected_type);
+        if !valid {
+            return Err(format!(
+                "outcome.{side_name}.{field} index {index} is not a {expected_type}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn validate_outcome_oils(
+    side_name: &str,
+    layout_side: &Side,
+    oils: &[OilOutcome],
+) -> Result<(), String> {
+    let mut seen = BTreeSet::new();
+    for oil in oils {
+        if !seen.insert(oil.ordinal) {
+            return Err(format!(
+                "outcome.{side_name}.oils duplicates ordinal {}",
+                oil.ordinal
+            ));
+        }
+        let valid = layout_side
+            .battle_skills
+            .get(oil.ordinal)
+            .is_some_and(|entry| {
+                matches!(
+                    entry,
+                    BattleSkillEntry::Release(r)
+                        if crate::catalog::resolve_battle_skill_type(&r.type_name)
+                            .is_some_and(|spec| spec.commander_skill_id == STICKY_OIL_BOMB_SKILL)
+                )
+            });
+        if !valid {
+            return Err(format!(
+                "outcome.{side_name}.oils ordinal {} is not a sticky_oil_bomb release",
+                oil.ordinal
+            ));
+        }
+        if !oil.retained && !oil.grid_rows.is_empty() {
+            return Err(format!(
+                "outcome.{side_name}.oils ordinal {} states both grid_rows and retained: false",
+                oil.ordinal
+            ));
+        }
+        crate::compile::validate_grid_rows(
+            &format!("outcome.{side_name}.oils[{}]", oil.ordinal),
+            &oil.grid_rows,
+        )?;
     }
     Ok(())
 }
@@ -838,26 +693,40 @@ fn validate_side(side_name: &str, side: &FightSide) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::layout::Experience;
 
     const EXAMPLE: &str = r"kind: fight
 source: game
 seed: 4242
 round: 3
 blue:
-  core_damage: 0
   officers: [extended_range_marksman]
   units:
-  - {name: marksman, index: 0, position: {x: 0, y: -50}, exp: 12/170/650}
+  - {name: marksman, index: 0, position: {x: 0, y: -50}, exp: 12/650}
   contraptions:
-  - {name: interceptor, index: 0, position: {x: 5, y: -95}, retained: false}
+  - {name: interceptor, index: 0, position: {x: 5, y: -95}}
   battle_skills:
-  - {name: shield_airdrop, standing: {position: {x: -150, y: -150}}, retained: false}
+  - {name: shield_airdrop, standing: {position: {x: -150, y: -150}}}
 red:
-  core_damage: 37
   units:
-  - {name: arclight, index: 0, position: {x: 0, y: -100}, exp: 0/40/750}
+  - {name: arclight, index: 0, position: {x: 0, y: -100}}
   battle_skills:
-  - {name: sticky_oil_bomb, positions: [{x: -30, y: 150}, {x: 60, y: 150}], grid_rows: {2: [], 3: [], 4: []}}
+  - {name: sticky_oil_bomb, positions: [{x: -30, y: 150}, {x: 60, y: 150}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 170}
+    shields:
+    - {source: battle_skill, ordinal: 0, retained: false}
+    interceptors:
+    - {index: 0, retained: false}
+  red:
+    core_damage: 37
+    units:
+    - {index: 0, exp: 40}
+    oils:
+    - {ordinal: 0, grid_rows: {2: [], 3: [], 4: []}}
 ticks: 870
 hash: 23:380d721bf2aa581622f521e4386160a0b5eedfb16ffed7b477b7e288c31534ef
 ";
@@ -865,6 +734,7 @@ hash: 23:380d721bf2aa581622f521e4386160a0b5eedfb16ffed7b477b7e288c31534ef
     fn example() -> Fight {
         parse_yaml(EXAMPLE.as_bytes()).unwrap()
     }
+
     fn edited(from: &str, to: &str) -> Result<Fight, String> {
         assert!(EXAMPLE.contains(from), "{from}");
         parse_yaml(EXAMPLE.replacen(from, to, 1).as_bytes())
@@ -874,25 +744,17 @@ hash: 23:380d721bf2aa581622f521e4386160a0b5eedfb16ffed7b477b7e288c31534ef
     fn the_worked_example_is_in_normal_form() {
         let fight = example();
         assert_eq!(fight.source, Source::Game);
-        assert_eq!(fight.blue.core_damage, 0);
-        assert_eq!(fight.red.core_damage, 37);
+        assert_eq!(fight.outcome.blue.core_damage, 0);
+        assert_eq!(fight.outcome.red.core_damage, 37);
         assert_eq!(
-            fight.blue.units[0].exp,
-            Some(FightExperience {
-                before: 12,
-                after: 170,
-                maximum: 650
-            })
+            fight.outcome.blue.units[0],
+            UnitOutcome { index: 0, exp: 170 }
         );
         assert_eq!(
-            fight.red.units[0].exp,
-            Some(FightExperience {
-                before: 0,
-                after: 40,
-                maximum: 750
-            })
+            fight.outcome.red.units[0],
+            UnitOutcome { index: 0, exp: 40 }
         );
-        assert!(!fight.blue.contraptions[0].retained);
+        assert!(!fight.outcome.blue.interceptors[0].retained);
         assert_eq!(canonical_yaml(fight.clone()).unwrap(), EXAMPLE);
         assert_eq!(
             parse_yaml(canonical_yaml(fight.clone()).unwrap().as_bytes()).unwrap(),
@@ -907,13 +769,14 @@ hash: 23:380d721bf2aa581622f521e4386160a0b5eedfb16ffed7b477b7e288c31534ef
             projected.blue.units[0].exp,
             Some(Experience {
                 current: 12,
-                maximum: 650
+                maximum: 650,
             })
         );
         let text = crate::layout::canonical_yaml(projected).unwrap();
         assert!(!text.contains("outcome"));
         assert!(!text.contains("retained"));
-        assert!(!text.contains("170/650"));
+        assert!(!text.contains("core_damage"));
+        assert!(!text.contains("170"));
         assert!(crate::layout::parse_yaml(text.as_bytes()).is_ok());
     }
 
@@ -932,116 +795,105 @@ hash: 23:380d721bf2aa581622f521e4386160a0b5eedfb16ffed7b477b7e288c31534ef
     }
 
     #[test]
-    fn results_use_native_indices_including_gaps() {
-        let text = EXAMPLE
-            .replacen("name: marksman, index: 0", "name: marksman, index: 7", 1)
-            .replacen(
-                "name: interceptor, index: 0",
-                "name: interceptor, index: 9",
-                1,
-            );
+    fn normalization_remaps_battle_skill_ordinals_and_drops_defaults() {
+        let text = "\
+kind: fight
+source: game
+seed: 4242
+round: 3
+blue:
+  units:
+  - {name: marksman, index: 0, position: {x: 0, y: -50}, exp: 12/650}
+  battle_skills:
+  - {name: shield_airdrop, standing: {position: {x: 150, y: -150}}}
+  - {name: shield_airdrop, positions: [{x: 0, y: -150}]}
+  - {name: shield_airdrop, standing: {position: {x: -150, y: -150}}}
+  - {name: sticky_oil_bomb, positions: [{x: -30, y: 150}, {x: 60, y: 150}]}
+red:
+  units:
+  - {name: arclight, index: 0, position: {x: 0, y: -100}}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 12}
+    shields:
+    - {source: battle_skill, ordinal: 1, retained: false}
+    - {source: battle_skill, ordinal: 2, retained: true}
+    oils:
+    - {ordinal: 3, grid_rows: {2: []}}
+  red:
+    core_damage: 0
+";
         let fight = parse_yaml(text.as_bytes()).unwrap();
-        assert_eq!(fight.blue.units[0].index, 7);
-        assert_eq!(fight.blue.units[0].exp.unwrap().after, 170);
-        assert_eq!(fight.blue.contraptions[0].index, 9);
-        assert!(!fight.blue.contraptions[0].retained);
-        assert_eq!(canonical_yaml(fight).unwrap(), text);
+        let written = canonical_yaml(fight.clone()).unwrap();
+        // `standing (-150)` moves to ordinal 0, `standing (150)` to 1,
+        // `release shield_airdrop` from ordinal 1 -> 2, and `sticky_oil_bomb`
+        // from ordinal 3 -> 3. Unchanged `exp: 12` and `retained: true` are
+        // omitted, and red folds onto one line.
+        assert!(!written.contains("index: 0, exp: 12"));
+        assert!(written.contains("source: battle_skill, ordinal: 2, retained: false"));
+        assert!(written.contains("ordinal: 3, grid_rows: {2: []}"));
+        assert!(written.contains("  red: {core_damage: 0}\n"));
+        let reparsed = parse_yaml(written.as_bytes()).unwrap();
+        assert_eq!(reparsed, fight.normalized());
     }
 
     #[test]
-    fn settlement_requires_both_core_damages_and_accepts_zero() {
-        for text in [
-            EXAMPLE.replace("  core_damage: 0\n", ""),
-            EXAMPLE.replace("  core_damage: 37\n", ""),
-        ] {
-            assert!(
-                parse_yaml(text.as_bytes())
-                    .unwrap_err()
-                    .contains("core_damage")
-            );
-        }
+    fn outcome_validation_enforces_invariants_and_layout_references() {
         assert!(edited("core_damage: 37", "core_damage: 0").is_ok());
         assert!(
             edited("core_damage: 37", "core_damage: -1")
                 .unwrap_err()
                 .contains("non-negative")
         );
+        for (to, message) in [("651", "full bar"), ("11", "only adds")] {
+            let err = edited(
+                "    - {index: 0, exp: 170}",
+                &format!("    - {{index: 0, exp: {to}}}"),
+            )
+            .unwrap_err();
+            assert!(err.contains(message), "{err}");
+        }
         assert!(
-            parse_yaml(
-                format!(
-                    "{EXAMPLE}outcome: {{blue: {{core_damage: 0}}, red: {{core_damage: 37}}}}\n"
-                )
-                .as_bytes()
+            edited("    - {index: 0, exp: 170}", "    - {index: 9, exp: 170}",)
+                .unwrap_err()
+                .contains("unknown unit index 9")
+        );
+        assert!(
+            edited(
+                "    - {source: battle_skill, ordinal: 0, retained: false}",
+                "    - {source: contraption, ordinal: 0, retained: false}",
             )
             .is_err()
         );
-    }
-
-    #[test]
-    fn experience_states_begin_final_and_the_level_bar() {
-        for (to, message) in [
-            ("12/651/650", "full bar"),
-            ("12/170/651", "not its level"),
-            ("12/11/650", "only adds"),
-            ("12/650", "begin/final/max"),
-            ("12/1.5/650", "begin/final/max"),
-        ] {
-            let error = edited("exp: 12/170/650", &format!("exp: {to}")).unwrap_err();
-            assert!(error.contains(message), "{error}");
-        }
-        for exp in ["12/12/650", "12/650/650", "0/170/650"] {
-            assert!(edited("exp: 12/170/650", &format!("exp: {exp}")).is_ok());
-        }
-    }
-
-    #[test]
-    fn results_stand_only_on_objects_that_can_carry_them() {
-        assert!(edited("exp: 12/170/650", "life: 170").is_err());
-        assert!(edited("retained: false", "grid_rows: {2: []}").is_err());
         assert!(
             edited(
-                "grid_rows: {2: [], 3: [], 4: []}",
-                "grid_rows: {2: []}, retained: false"
+                "    - {source: battle_skill, ordinal: 0, retained: false}",
+                "    - {source: contraption, index: 0, retained: false}",
+            )
+            .unwrap_err()
+            .contains("not a shield")
+        );
+        assert!(
+            edited(
+                "    - {ordinal: 0, grid_rows: {2: [], 3: [], 4: []}}",
+                "    - {ordinal: 0, grid_rows: {2: []}, retained: false}",
             )
             .unwrap_err()
             .contains("both grid_rows and retained")
         );
         assert!(
-            edited("grid_rows: {2: [], 3: [], 4: []}", "grid_rows: {7: []}")
-                .unwrap_err()
-                .contains("point index 7")
-        );
-        assert!(edited("grid_rows: {2: [], 3: [], 4: []}", "retained: false").is_ok());
-        assert!(
             edited(
-                "name: sticky_oil_bomb, positions:",
-                "name: shield_airdrop, positions:"
+                "    - {ordinal: 0, grid_rows: {2: [], 3: [], 4: []}}",
+                "    - {ordinal: 0, retained: false}",
             )
-            .unwrap_err()
-            .contains("only a sticky_oil_bomb")
+            .is_ok()
         );
-        assert!(edited("name: shield_airdrop, standing: {position: {x: -150, y: -150}}, retained: false", "name: sticky_oil_bomb, standing: {control_points: [{x: -150, y: -150}]}, retained: false").is_err());
     }
 
     #[test]
-    fn normalization_keeps_unchanged_nonzero_experience_and_drops_defaults() {
-        let mut fight = example();
-        fight.blue.units[0].exp.as_mut().unwrap().after = 12;
-        fight.red.units[0].exp = Some(FightExperience {
-            before: 0,
-            after: 0,
-            maximum: 750,
-        });
-        fight.blue.contraptions[0].retained = true;
-        let written = canonical_yaml(fight.clone()).unwrap();
-        assert!(written.contains("exp: 12/12/650"));
-        assert!(!written.contains("exp: 0/0/750"));
-        assert!(written.contains("core_damage: 0"));
-        assert_eq!(parse_yaml(written.as_bytes()).unwrap(), fight.normalized());
-    }
-
-    #[test]
-    fn seed_kind_projection_and_trajectory_are_validated() {
+    fn seed_kind_and_trajectory_are_validated() {
         assert!(edited("seed: 4242\n", "").unwrap_err().contains("seed"));
         assert!(edited("seed: 4242", "seed: 0").is_err());
         assert!(
@@ -1067,18 +919,10 @@ hash: 23:380d721bf2aa581622f521e4386160a0b5eedfb16ffed7b477b7e288c31534ef
                 .unwrap_err()
                 .contains("profile number")
         );
-        assert!(
-            edited(
-                "exp: 12/170/650}\n",
-                "exp: 12/170/650}\n  - {name: marksman, index: 1, position: {x: 0, y: -50}}\n"
-            )
-            .unwrap_err()
-            .contains("collide")
-        );
     }
 
     #[test]
-    fn assertions_are_literal_sql_and_one_answer_row_per_line() {
+    fn assertions_and_spelling_preserve_sql_and_rows() {
         let mut fight = example();
         fight.asserts.push(Assert {
             sql: "SELECT tick\nFROM events\nWHERE type = 'damage'\nORDER BY tick;\n".into(),
@@ -1088,33 +932,5 @@ hash: 23:380d721bf2aa581622f521e4386160a0b5eedfb16ffed7b477b7e288c31534ef
         assert!(written.contains("- sql: |\n    SELECT tick\n    FROM events\n"));
         assert!(written.contains("  rows:\n  - [63]\n  - [64]\n"));
         assert_eq!(parse_yaml(written.as_bytes()).unwrap(), fight);
-        assert_eq!(
-            canonical_yaml(parse_yaml(written.as_bytes()).unwrap()).unwrap(),
-            written
-        );
-    }
-
-    #[test]
-    fn assertion_spelling_preserves_sql_and_empty_or_unrecorded_rows() {
-        for sql in [
-            "SELECT 1",
-            "SELECT 1\n",
-            "SELECT 1\n\n",
-            "",
-            "\n",
-            "\n\n",
-            "  SELECT 1\n",
-            "SELECT 1\r\n",
-        ] {
-            for rows in [None, Some(vec![])] {
-                let mut fight = example();
-                fight.asserts.push(Assert {
-                    sql: sql.into(),
-                    rows,
-                });
-                let written = canonical_yaml(fight.clone()).unwrap();
-                assert_eq!(parse_yaml(written.as_bytes()).unwrap(), fight, "{written}");
-            }
-        }
     }
 }

@@ -11,12 +11,11 @@ map_id: 1021
 seed: 1976646663
 round: 1
 blue:
-  core_damage: 0
   officers: [advanced_missile_device, advanced_power_system]
   blueprints: [defense_enhancement_ii]
   units:
-  - {name: abyss, index: 0, position: {x: 115, y: -45}, level: 8, exp: 0/5150/32291, source: joined}
-  - {name: phoenix, index: 1, position: {x: 280, y: -40}, level: 3, exp: 0/1170/4630, source: joined}
+  - {name: abyss, index: 0, position: {x: 115, y: -45}, level: 8, source: joined}
+  - {name: phoenix, index: 1, position: {x: 280, y: -40}, level: 3, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   - {name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}
@@ -25,18 +24,29 @@ blue:
   battle_skills:
   - {name: underground_threat, positions: [{x: -145, y: -5}]}
 red:
-  core_damage: 700
   officers: [advanced_targeting_system, speed_specialist]
   techs:
     centurion: [summon_hounds, reactive_armor, melee_mode, range_enhancement, dual_wield, homing_missile]
   tower_strengthen_levels: [2, 1]
   units:
-  - {name: centurion, index: 0, position: {x: 195, y: -35}, level: 2, exp: 0/474/5070, equipments: [secondary_laser_sight], source: joined}
+  - {name: centurion, index: 0, position: {x: 195, y: -35}, level: 2, equipments: [secondary_laser_sight], source: joined}
   - {name: vulcan, index: 1, position: {x: -260, y: -220}, level: 3, source: joined}
   contraptions:
-  - {name: shield, index: 0, position: {x: -140, y: -110}, retained: false}
+  - {name: shield, index: 0, position: {x: -140, y: -110}}
   battle_skills:
   - {name: smoke_bomb, positions: [{x: 20, y: 250}, {x: 150, y: 260}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 5150}
+    - {index: 1, exp: 1170}
+  red:
+    core_damage: 700
+    units:
+    - {index: 0, exp: 474}
+    shields:
+    - {source: contraption, index: 0, retained: false}
 asserts:
 - sql: |
     SELECT tick, enabled__state

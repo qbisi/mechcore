@@ -11,16 +11,23 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 200
   units:
   - {name: marksman, index: 0, position: {x: 0, y: -150}, source: joined}
   contraptions:
-  - {name: missile, index: 0, position: {x: 1, y: -11}, retained: false}
+  - {name: missile, index: 0, position: {x: 1, y: -11}}
 red:
-  core_damage: 0
   units:
-  - {name: rhino, index: 0, position: {x: 5, y: -205}, exp: 0/200/1150, source: joined}
+  - {name: rhino, index: 0, position: {x: 5, y: -205}, source: joined}
   battle_skills:
   - {name: shield_airdrop, positions: [{x: -1, y: -39}]}
+outcome:
+  blue:
+    core_damage: 200
+    missiles:
+    - {index: 0, retained: false}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 200}
 ticks: 369
 hash: 27:5fe93d9ccfd10a115f7848ebc9bd46ba3b566101954a3e4907887859d8454432

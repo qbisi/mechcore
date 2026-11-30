@@ -12,7 +12,6 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   units:
   - {name: marksman, index: 0, position: {x: 100, y: -250}, source: joined}
   constructions:
@@ -20,8 +19,13 @@ blue:
   battle_skills:
   - {name: rhino_assault, positions: [{x: -140, y: -155}]}
 red:
-  core_damage: 150
   units:
-  - {name: marksman, index: 0, position: {x: 150, y: -230}, exp: 0/12/650, source: joined}
+  - {name: marksman, index: 0, position: {x: 150, y: -230}, source: joined}
+outcome:
+  blue: {core_damage: 0}
+  red:
+    core_damage: 150
+    units:
+    - {index: 0, exp: 12}
 ticks: 406
 hash: 27:618399e93adf619fd63b1a15e1ecb66689b4234fdd295a4780cd4099b68694d4

@@ -9,14 +9,19 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 200
   units:
   - {name: crawler, index: 0, position: {x: 5, y: -50}, equipments: [dominion_core], source: joined}
   - {name: fortress, index: 1, position: {x: 0, y: -250}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: arclight, index: 0, position: {x: 0, y: -50}, exp: 0/112/750, source: joined}
-  - {name: arclight, index: 1, position: {x: 30, y: -50}, exp: 0/80/750, source: joined}
+  - {name: arclight, index: 0, position: {x: 0, y: -50}, source: joined}
+  - {name: arclight, index: 1, position: {x: 30, y: -50}, source: joined}
+outcome:
+  blue: {core_damage: 200}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 112}
+    - {index: 1, exp: 80}
 ticks: 132
 hash: 27:21e0c5bbc39df61babe188b9676b94d6cee82071d86e27c774f8c7e766e7098d

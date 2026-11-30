@@ -6,12 +6,16 @@ map_id: 1021
 seed: 1787720817
 round: 1
 blue:
-  core_damage: 0
   units:
-  - {name: war_factory, index: 0, position: {x: -65, y: -65}, exp: 0/400/3200, rotated: true, source: joined}
+  - {name: war_factory, index: 0, position: {x: -65, y: -65}, rotated: true, source: joined}
 red:
-  core_damage: 500
   units:
   - {name: rhino, index: 0, position: {x: -35, y: -95}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 400}
+  red: {core_damage: 500}
 ticks: 92
 hash: 27:abc14b1ccf0c666bc1134ea786b72dc205827b3a66590fa4f33485258f6ea7c6

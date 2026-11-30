@@ -9,7 +9,6 @@ map_id: 1032
 seed: 1749991361
 round: 6
 blue:
-  core_damage: 0
   officers: [super_supply_enhancement, efficient_light_manufacturing, rhino_specialist]
   techs:
     fire_badger: [scorching_charge]
@@ -18,58 +17,96 @@ blue:
   blueprints: [attack_enhancement, defense_enhancement_ii]
   tower_strengthen_levels: [2, 0]
   units:
-  - {name: void_eye, index: 0, position: {x: 30, y: -100}, level: 2, exp: 1027/1465/1465}
-  - {name: void_eye, index: 1, position: {x: 250, y: -100}, level: 2, exp: 950/1087/1465}
-  - {name: void_eye, index: 2, position: {x: 140, y: -100}, level: 2, exp: 263/818/1465}
-  - {name: fire_badger, index: 3, position: {x: 195, y: -100}, exp: 671/1090/1400}
-  - {name: fire_badger, index: 4, position: {x: 85, y: -100}, exp: 1277/1400/1400}
-  - {name: crawler, index: 5, position: {x: 140, y: -135}, exp: 441/450/450, rotated: true}
-  - {name: crawler, index: 6, position: {x: 140, y: -225}, exp: 450/450/450, rotated: true}
-  - {name: crawler, index: 8, position: {x: 290, y: -115}, exp: 290/450/450, rotated: true}
-  - {name: phantom_ray, index: 9, position: {x: 145, y: -190}, level: 3, exp: 0/1773/3562}
-  - {name: phantom_ray, index: 10, position: {x: 350, y: 35}, level: 2, exp: 0/304/2253}
-  - {name: fire_badger, index: 12, position: {x: 275, y: -80}, exp: 1189/1400/1400}
-  - {name: void_eye, index: 14, position: {x: 310, y: 30}, level: 2, exp: 206/500/1465}
-  - {name: phantom_ray, index: 15, position: {x: 145, y: -60}, level: 2, exp: 1977/2253/2253}
-  - {name: phoenix, index: 16, position: {x: 230, y: -140}, level: 4, exp: 0/1412/5837, source: joined}
-  - {name: void_eye, index: 17, position: {x: 90, y: -20}, exp: 0/80/650, source: joined}
-  - {name: void_eye, index: 18, position: {x: 190, y: -20}, exp: 0/74/650, source: joined}
-  - {name: phantom_ray, index: 19, position: {x: -240, y: -55}, exp: 0/1000/1000, rotated: true, source: joined}
+  - {name: void_eye, index: 0, position: {x: 30, y: -100}, level: 2, exp: 1027/1465}
+  - {name: void_eye, index: 1, position: {x: 250, y: -100}, level: 2, exp: 950/1465}
+  - {name: void_eye, index: 2, position: {x: 140, y: -100}, level: 2, exp: 263/1465}
+  - {name: fire_badger, index: 3, position: {x: 195, y: -100}, exp: 671/1400}
+  - {name: fire_badger, index: 4, position: {x: 85, y: -100}, exp: 1277/1400}
+  - {name: crawler, index: 5, position: {x: 140, y: -135}, exp: 441/450, rotated: true}
+  - {name: crawler, index: 6, position: {x: 140, y: -225}, exp: 450/450, rotated: true}
+  - {name: crawler, index: 8, position: {x: 290, y: -115}, exp: 290/450, rotated: true}
+  - {name: phantom_ray, index: 9, position: {x: 145, y: -190}, level: 3}
+  - {name: phantom_ray, index: 10, position: {x: 350, y: 35}, level: 2}
+  - {name: fire_badger, index: 12, position: {x: 275, y: -80}, exp: 1189/1400}
+  - {name: void_eye, index: 14, position: {x: 310, y: 30}, level: 2, exp: 206/1465}
+  - {name: phantom_ray, index: 15, position: {x: 145, y: -60}, level: 2, exp: 1977/2253}
+  - {name: phoenix, index: 16, position: {x: 230, y: -140}, level: 4, source: joined}
+  - {name: void_eye, index: 17, position: {x: 90, y: -20}, source: joined}
+  - {name: void_eye, index: 18, position: {x: 190, y: -20}, source: joined}
+  - {name: phantom_ray, index: 19, position: {x: -240, y: -55}, rotated: true, source: joined}
   battle_skills:
   - {name: mobile_beacon, positions: [{x: -236, y: -66}, {x: -36, y: -72}, {x: -61, y: 126}]}
 red:
-  core_damage: 1099
   officers: [advanced_power_system, speed_specialist]
   techs:
     melting_point: [energy_diffraction, range_enhancement]
     sabertooth: [secondary_armament]
     typhoon: [field_entrenchment]
   units:
-  - {name: crawler, index: 0, position: {x: -70, y: -85}, exp: 400/420/450, rotated: true}
-  - {name: crawler, index: 1, position: {x: -150, y: -35}, exp: 450/450/450, rotated: true}
-  - {name: crawler, index: 2, position: {x: -230, y: -85}, exp: 450/450/450, rotated: true}
-  - {name: sabertooth, index: 3, position: {x: -185, y: -45}, exp: 1173/1265/1300}
-  - {name: sabertooth, index: 4, position: {x: -125, y: -45}, exp: 1300/1300/1300}
-  - {name: hound, index: 5, position: {x: -220, y: -50}, exp: 690/731/750}
-  - {name: hound, index: 6, position: {x: -80, y: -50}, exp: 505/584/750}
-  - {name: crawler, index: 7, position: {x: 325, y: 300}, exp: 450/450/450, rotated: true}
-  - {name: hound, index: 8, position: {x: 200, y: -40}, exp: 628/674/750}
-  - {name: hound, index: 9, position: {x: 280, y: -40}, exp: 449/470/750}
-  - {name: typhoon, index: 10, position: {x: -100, y: -80}, exp: 371/450/1950, rotated: true}
-  - {name: typhoon, index: 11, position: {x: -190, y: -80}, exp: 1310/1474/1950, rotated: true}
-  - {name: typhoon, index: 13, position: {x: -140, y: -140}, exp: 192/249/1950, rotated: true}
-  - {name: crawler, index: 14, position: {x: 240, y: -35}, exp: 450/450/450, rotated: true}
-  - {name: steel_ball, index: 15, position: {x: 240, y: -85}, exp: 768/914/1000, rotated: true}
-  - {name: fang, index: 16, position: {x: 160, y: -205}, exp: 600/600/600, rotated: true}
-  - {name: fang, index: 17, position: {x: -150, y: -255}, exp: 17/272/600, rotated: true}
-  - {name: melting_point, index: 18, position: {x: -140, y: -100}, exp: 0/912/1400, source: joined}
-  - {name: melting_point, index: 19, position: {x: -220, y: -130}, exp: 0/1400/1400, source: joined}
-  - {name: melting_point, index: 20, position: {x: -20, y: -120}, exp: 0/1152/1400, source: joined}
+  - {name: crawler, index: 0, position: {x: -70, y: -85}, exp: 400/450, rotated: true}
+  - {name: crawler, index: 1, position: {x: -150, y: -35}, exp: 450/450, rotated: true}
+  - {name: crawler, index: 2, position: {x: -230, y: -85}, exp: 450/450, rotated: true}
+  - {name: sabertooth, index: 3, position: {x: -185, y: -45}, exp: 1173/1300}
+  - {name: sabertooth, index: 4, position: {x: -125, y: -45}, exp: 1300/1300}
+  - {name: hound, index: 5, position: {x: -220, y: -50}, exp: 690/750}
+  - {name: hound, index: 6, position: {x: -80, y: -50}, exp: 505/750}
+  - {name: crawler, index: 7, position: {x: 325, y: 300}, exp: 450/450, rotated: true}
+  - {name: hound, index: 8, position: {x: 200, y: -40}, exp: 628/750}
+  - {name: hound, index: 9, position: {x: 280, y: -40}, exp: 449/750}
+  - {name: typhoon, index: 10, position: {x: -100, y: -80}, exp: 371/1950, rotated: true}
+  - {name: typhoon, index: 11, position: {x: -190, y: -80}, exp: 1310/1950, rotated: true}
+  - {name: typhoon, index: 13, position: {x: -140, y: -140}, exp: 192/1950, rotated: true}
+  - {name: crawler, index: 14, position: {x: 240, y: -35}, exp: 450/450, rotated: true}
+  - {name: steel_ball, index: 15, position: {x: 240, y: -85}, exp: 768/1000, rotated: true}
+  - {name: fang, index: 16, position: {x: 160, y: -205}, exp: 600/600, rotated: true}
+  - {name: fang, index: 17, position: {x: -150, y: -255}, exp: 17/600, rotated: true}
+  - {name: melting_point, index: 18, position: {x: -140, y: -100}, source: joined}
+  - {name: melting_point, index: 19, position: {x: -220, y: -130}, source: joined}
+  - {name: melting_point, index: 20, position: {x: -20, y: -120}, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   contraptions:
-  - {name: missile, index: 4, position: {x: 191, y: -10}, retained: false}
+  - {name: missile, index: 4, position: {x: 191, y: -10}}
   battle_skills:
   - {name: mobile_beacon, positions: [{x: 232, y: -38}, {x: 161, y: 130}, {x: 160, y: 141}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 1465}
+    - {index: 1, exp: 1087}
+    - {index: 2, exp: 818}
+    - {index: 3, exp: 1090}
+    - {index: 4, exp: 1400}
+    - {index: 5, exp: 450}
+    - {index: 8, exp: 450}
+    - {index: 9, exp: 1773}
+    - {index: 10, exp: 304}
+    - {index: 12, exp: 1400}
+    - {index: 14, exp: 500}
+    - {index: 15, exp: 2253}
+    - {index: 16, exp: 1412}
+    - {index: 17, exp: 80}
+    - {index: 18, exp: 74}
+    - {index: 19, exp: 1000}
+  red:
+    core_damage: 1099
+    units:
+    - {index: 0, exp: 420}
+    - {index: 3, exp: 1265}
+    - {index: 5, exp: 731}
+    - {index: 6, exp: 584}
+    - {index: 8, exp: 674}
+    - {index: 9, exp: 470}
+    - {index: 10, exp: 450}
+    - {index: 11, exp: 1474}
+    - {index: 13, exp: 249}
+    - {index: 15, exp: 914}
+    - {index: 17, exp: 272}
+    - {index: 18, exp: 912}
+    - {index: 19, exp: 1400}
+    - {index: 20, exp: 1152}
+    missiles:
+    - {index: 4, retained: false}
 ticks: 1003
 hash: 27:4a1ff9b524c279251d3cc91b5d7a312a3012c0e2719e9b94cc657893031e0299

@@ -7,12 +7,16 @@ map_id: 1021
 seed: 1787720817
 round: 1
 blue:
-  core_damage: 200
   units:
   - {name: centurion, index: 0, position: {x: -65, y: -65}, rotated: true, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: rhino, index: 0, position: {x: -35, y: -95}, exp: 0/600/1150, source: joined}
+  - {name: rhino, index: 0, position: {x: -35, y: -95}, source: joined}
+outcome:
+  blue: {core_damage: 200}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 600}
 ticks: 260
 hash: 27:b8e8e8f575e061a1b92068d0e2177bbd43e7f4573d3d3dc797f6c3239d62e6c2

@@ -11,15 +11,23 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     hacker: [enhanced_control]
   units:
-  - {name: hacker, index: 0, position: {x: -5, y: -125}, exp: 0/60/560, source: joined}
-  - {name: fang, index: 1, position: {x: 45, y: -120}, exp: 0/132/600, source: joined}
+  - {name: hacker, index: 0, position: {x: -5, y: -125}, source: joined}
+  - {name: fang, index: 1, position: {x: 45, y: -120}, source: joined}
 red:
-  core_damage: 308
   units:
-  - {name: crawler, index: 0, position: {x: 5, y: -100}, exp: 0/32/450, source: joined}
+  - {name: crawler, index: 0, position: {x: 5, y: -100}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 60}
+    - {index: 1, exp: 132}
+  red:
+    core_damage: 308
+    units:
+    - {index: 0, exp: 32}
 ticks: 333
 hash: 27:c65d261dfe651e1073deeecf60e3d1b91c741629883c6cafbed3cff6256836a1

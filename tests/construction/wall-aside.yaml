@@ -24,14 +24,18 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 100
   units:
   - {name: marksman, index: 0, position: {x: 140, y: -50}, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
 red:
-  core_damage: 0
   units:
-  - {name: arclight, index: 0, position: {x: -140, y: -50}, exp: 0/200/750, source: joined}
+  - {name: arclight, index: 0, position: {x: -140, y: -50}, source: joined}
+outcome:
+  blue: {core_damage: 100}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 200}
 ticks: 91
 hash: 27:4cb598cc0434f13569e0013728d6cb9577021434b75ecd22382679b32bd5458f

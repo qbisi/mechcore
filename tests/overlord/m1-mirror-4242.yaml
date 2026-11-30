@@ -6,12 +6,16 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
-  units:
-  - {name: overlord, index: 0, position: {x: -5, y: -105}, exp: 0/1000/1750, source: joined}
-red:
-  core_damage: 0
   units:
   - {name: overlord, index: 0, position: {x: -5, y: -105}, source: joined}
+red:
+  units:
+  - {name: overlord, index: 0, position: {x: -5, y: -105}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 1000}
+  red: {core_damage: 0}
 ticks: 197
 hash: 27:1d0ce73c02476ebe655fff96353f4387b18554885ae8f416951526e3f25bf44f

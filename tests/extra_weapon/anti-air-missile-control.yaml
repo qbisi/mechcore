@@ -6,13 +6,18 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 405
   units:
   - {name: sabertooth, index: 0, position: {x: 5, y: -45}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: phantom_ray, index: 0, position: {x: -45, y: -100}, exp: 0/100/1000, source: joined}
-  - {name: wasp, index: 1, position: {x: 45, y: -100}, exp: 0/300/900, source: joined}
+  - {name: phantom_ray, index: 0, position: {x: -45, y: -100}, source: joined}
+  - {name: wasp, index: 1, position: {x: 45, y: -100}, source: joined}
+outcome:
+  blue: {core_damage: 405}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 100}
+    - {index: 1, exp: 300}
 ticks: 156
 hash: 27:0cf7c6db8ebe704c9d94ed97a445926a2b5071e5c673d9b298758c678c7b005b

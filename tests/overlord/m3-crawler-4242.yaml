@@ -8,16 +8,24 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   units:
-  - {name: overlord, index: 0, position: {x: -105, y: -105}, exp: 0/27/1750, source: joined}
-  - {name: overlord, index: 1, position: {x: -55, y: -105}, exp: 0/83/1750, source: joined}
-  - {name: overlord, index: 2, position: {x: -5, y: -105}, exp: 0/7/1750, source: joined}
-  - {name: overlord, index: 3, position: {x: 45, y: -105}, exp: 0/16/1750, source: joined}
-  - {name: overlord, index: 4, position: {x: 95, y: -105}, exp: 0/56/1750, source: joined}
+  - {name: overlord, index: 0, position: {x: -105, y: -105}, source: joined}
+  - {name: overlord, index: 1, position: {x: -55, y: -105}, source: joined}
+  - {name: overlord, index: 2, position: {x: -5, y: -105}, source: joined}
+  - {name: overlord, index: 3, position: {x: 45, y: -105}, source: joined}
+  - {name: overlord, index: 4, position: {x: 95, y: -105}, source: joined}
 red:
-  core_damage: 2000
   units:
   - {name: crawler, index: 0, position: {x: 5, y: -100}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 27}
+    - {index: 1, exp: 83}
+    - {index: 2, exp: 7}
+    - {index: 3, exp: 16}
+    - {index: 4, exp: 56}
+  red: {core_damage: 2000}
 ticks: 281
 hash: 27:20e07ea063f683de6e7359558f71aa483de7d0d261508e2f6aa859a581dad5c8

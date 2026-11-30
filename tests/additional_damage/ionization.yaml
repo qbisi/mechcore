@@ -12,17 +12,25 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 90
   techs:
     raiden: [ionization]
   units:
-  - {name: raiden, index: 0, position: {x: 0, y: -170}, exp: 0/836/2400, source: joined}
+  - {name: raiden, index: 0, position: {x: 0, y: -170}, source: joined}
 red:
-  core_damage: 0
   techs:
     fang: [portable_shield]
   units:
-  - {name: fortress, index: 0, position: {x: 0, y: -50}, exp: 0/200/1600, source: joined}
-  - {name: fang, index: 1, position: {x: 45, y: -60}, exp: 0/600/600, source: joined}
+  - {name: fortress, index: 0, position: {x: 0, y: -50}, source: joined}
+  - {name: fang, index: 1, position: {x: 45, y: -60}, source: joined}
+outcome:
+  blue:
+    core_damage: 90
+    units:
+    - {index: 0, exp: 836}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 200}
+    - {index: 1, exp: 600}
 ticks: 728
 hash: 27:d517f9f0c6558462cdb2c69dcaf51aeacd0f0d6a6c53702e52c25b5993e178c1

@@ -17,20 +17,24 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   officers: [advanced_offensive_tactics, advanced_targeting_system]
   techs:
     marksman: [range_enhancement]
   units:
-  - {name: marksman, index: 0, position: {x: 290, y: -300}, exp: 0/650/650, source: joined}
+  - {name: marksman, index: 0, position: {x: 290, y: -300}, source: joined}
   constructions:
   - {name: anti_armor_turret, index: 2, position: {x: -140, y: -100}}
 red:
-  core_damage: 100
   units:
   - {name: arclight, index: 0, position: {x: 140, y: -100}, source: joined}
   - {name: arclight, index: 1, position: {x: 140, y: -140}, source: joined}
   - {name: arclight, index: 2, position: {x: 140, y: -220}, source: joined}
   - {name: arclight, index: 3, position: {x: 140, y: -260}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 650}
+  red: {core_damage: 100}
 ticks: 837
 hash: 27:b59190a92a8e13d2626bdc26fc6d14a4cb1be8eb4150e07b639857d3d9b80c6f

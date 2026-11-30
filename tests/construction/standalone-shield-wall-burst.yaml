@@ -12,7 +12,6 @@ map_id: 1021
 seed: 1010193077
 round: 2
 blue:
-  core_damage: 500
   officers: [advanced_shield_device, advanced_targeting_system, speed_specialist]
   techs:
     mountain: [saturation_bombardment, mountain_plating, anti_aircraft_ammunition, range_enhancement, extended_range_ammo, gun_launched_missile, smoke_bomb, photon_loop]
@@ -20,25 +19,24 @@ blue:
   energy_tower_skills: [enhanced_range, high_mobility]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: mountain, index: 0, position: {x: -115, y: -215}, level: 9, exp: 21528/21528/21528}
-  - {name: rhino, index: 1, position: {x: 15, y: -95}, level: 2, exp: 0/76/2591, source: joined}
+  - {name: mountain, index: 0, position: {x: -115, y: -215}, level: 9, exp: 21528/21528}
+  - {name: rhino, index: 1, position: {x: 15, y: -95}, level: 2, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
   contraptions:
-  - {name: shield, index: 0, position: {x: -110, y: -125}, retained: false}
+  - {name: shield, index: 0, position: {x: -110, y: -125}}
   battle_skills:
   - {name: wasp_swarm, positions: [{x: -130, y: -280}]}
 red:
-  core_damage: 528
   officers: [advanced_defensive_tactics, speed_specialist]
   techs:
     mountain: [saturation_bombardment, mountain_plating, anti_aircraft_ammunition, range_enhancement, extended_range_ammo, gun_launched_missile, smoke_bomb, photon_loop]
   blueprints: [attack_enhancement_ii]
   tower_strengthen_levels: [2, 1]
   units:
-  - {name: mountain, index: 0, position: {x: 225, y: -125}, level: 7, exp: 0/1630/20148}
-  - {name: rhino, index: 1, position: {x: -15, y: -265}, level: 2, exp: 0/120/2591, source: joined}
+  - {name: mountain, index: 0, position: {x: 225, y: -125}, level: 7}
+  - {name: rhino, index: 1, position: {x: -15, y: -265}, level: 2, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
@@ -46,6 +44,18 @@ red:
   - {name: interceptor, index: 0, position: {x: 115, y: -245}}
   battle_skills:
   - {name: underground_threat, positions: [{x: -10, y: -80}]}
+outcome:
+  blue:
+    core_damage: 500
+    units:
+    - {index: 1, exp: 76}
+    shields:
+    - {source: contraption, index: 0, retained: false}
+  red:
+    core_damage: 528
+    units:
+    - {index: 0, exp: 1630}
+    - {index: 1, exp: 120}
 asserts:
 - sql: |
     SELECT

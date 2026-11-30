@@ -10,16 +10,24 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 1020
   units:
   - {name: fortress, index: 0, position: {x: 0, y: -100}, equipments: [tank_production_line], source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: wasp, index: 0, position: {x: 5, y: -100}, exp: 0/158/900, source: joined}
-  - {name: wasp, index: 1, position: {x: 5, y: -140}, exp: 0/558/900, source: joined}
-  - {name: wasp, index: 2, position: {x: 5, y: -180}, exp: 0/148/900, source: joined}
-  - {name: wasp, index: 3, position: {x: -55, y: -100}, exp: 0/98/900, source: joined}
-  - {name: wasp, index: 4, position: {x: 65, y: -100}, exp: 0/158/900, source: joined}
+  - {name: wasp, index: 0, position: {x: 5, y: -100}, source: joined}
+  - {name: wasp, index: 1, position: {x: 5, y: -140}, source: joined}
+  - {name: wasp, index: 2, position: {x: 5, y: -180}, source: joined}
+  - {name: wasp, index: 3, position: {x: -55, y: -100}, source: joined}
+  - {name: wasp, index: 4, position: {x: 65, y: -100}, source: joined}
+outcome:
+  blue: {core_damage: 1020}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 158}
+    - {index: 1, exp: 558}
+    - {index: 2, exp: 148}
+    - {index: 3, exp: 98}
+    - {index: 4, exp: 158}
 ticks: 361
 hash: 27:9daba813392f588a63239ff5d0ddbee35ee7a0db4ace7b5affbe8a543b6df704

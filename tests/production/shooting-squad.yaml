@@ -9,15 +9,20 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 300
   techs:
     marksman: [shooting_squad]
   units:
   - {name: marksman, index: 0, position: {x: 0, y: -150}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: rhino, index: 0, position: {x: 5, y: -55}, exp: 0/239/1150, source: joined}
-  - {name: marksman, index: 1, position: {x: 60, y: -100}, exp: 0/9/650, source: joined}
+  - {name: rhino, index: 0, position: {x: 5, y: -55}, source: joined}
+  - {name: marksman, index: 1, position: {x: 60, y: -100}, source: joined}
+outcome:
+  blue: {core_damage: 300}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 239}
+    - {index: 1, exp: 9}
 ticks: 272
 hash: 27:8ac56c94982dc70f441f58f6b2a2623527e0c00693f89e5f08147f8aad1c46a1

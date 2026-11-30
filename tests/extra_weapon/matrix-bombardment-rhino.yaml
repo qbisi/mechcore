@@ -17,18 +17,24 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     wraith: [floating_artillery_array]
   units:
   - {name: wraith, index: 0, position: {x: 5, y: -255}, source: joined}
   - {name: wraith, index: 1, position: {x: 5, y: -215}, source: joined}
-  - {name: wraith, index: 2, position: {x: 5, y: -175}, exp: 0/66/2250, source: joined}
-  - {name: wraith, index: 3, position: {x: 5, y: -135}, exp: 0/266/2250, source: joined}
-  - {name: wraith, index: 4, position: {x: 5, y: -95}, exp: 0/66/2250, source: joined}
+  - {name: wraith, index: 2, position: {x: 5, y: -175}, source: joined}
+  - {name: wraith, index: 3, position: {x: 5, y: -135}, source: joined}
+  - {name: wraith, index: 4, position: {x: 5, y: -95}, source: joined}
 red:
-  core_damage: 1250
   units:
   - {name: rhino, index: 0, position: {x: 5, y: -95}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 2, exp: 66}
+    - {index: 3, exp: 266}
+    - {index: 4, exp: 66}
+  red: {core_damage: 1250}
 ticks: 238
 hash: 27:1aac9dce4b5214385cc9c5ed9705e45feca8d05721c6220821048a1e2b1ff96f

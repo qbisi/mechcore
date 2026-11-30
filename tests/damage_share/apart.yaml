@@ -11,16 +11,21 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     sledgehammer: [damage_sharing]
   units:
-  - {name: sledgehammer, index: 0, position: {x: -75, y: -100}, exp: 0/300/1300, source: joined}
-  - {name: sledgehammer, index: 1, position: {x: 65, y: -100}, exp: 0/300/1300, source: joined}
+  - {name: sledgehammer, index: 0, position: {x: -75, y: -100}, source: joined}
+  - {name: sledgehammer, index: 1, position: {x: 65, y: -100}, source: joined}
 red:
-  core_damage: 400
   units:
   - {name: marksman, index: 0, position: {x: 0, y: -100}, source: joined}
   - {name: rhino, index: 1, position: {x: 5, y: -55}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 300}
+    - {index: 1, exp: 300}
+  red: {core_damage: 400}
 ticks: 480
 hash: 27:62cd33f1ed728252eba4a29e6c5b5ecb2b91236ce5ed7ac1d98d42f5e962a57d

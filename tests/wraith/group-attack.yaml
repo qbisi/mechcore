@@ -21,17 +21,28 @@ map_id: 1021
 seed: 1787857041
 round: 1
 blue:
-  core_damage: 0
   units:
-  - {name: wraith, index: 0, position: {x: -5, y: -95}, exp: 0/869/2250, source: joined}
-  - {name: crawler, index: 1, position: {x: 0, y: -135}, exp: 0/48/450, rotated: true, source: joined}
-  - {name: steel_ball, index: 2, position: {x: 20, y: -135}, exp: 0/273/1000, rotated: true, source: joined}
+  - {name: wraith, index: 0, position: {x: -5, y: -95}, source: joined}
+  - {name: crawler, index: 1, position: {x: 0, y: -135}, rotated: true, source: joined}
+  - {name: steel_ball, index: 2, position: {x: 20, y: -135}, rotated: true, source: joined}
 red:
-  core_damage: 250
   units:
-  - {name: wraith, index: 0, position: {x: -5, y: -95}, exp: 0/345/2250, source: joined}
-  - {name: crawler, index: 1, position: {x: 0, y: -135}, exp: 0/47/450, rotated: true, source: joined}
-  - {name: steel_ball, index: 2, position: {x: 20, y: -135}, exp: 0/199/1000, rotated: true, source: joined}
+  - {name: wraith, index: 0, position: {x: -5, y: -95}, source: joined}
+  - {name: crawler, index: 1, position: {x: 0, y: -135}, rotated: true, source: joined}
+  - {name: steel_ball, index: 2, position: {x: 20, y: -135}, rotated: true, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 869}
+    - {index: 1, exp: 48}
+    - {index: 2, exp: 273}
+  red:
+    core_damage: 250
+    units:
+    - {index: 0, exp: 345}
+    - {index: 1, exp: 47}
+    - {index: 2, exp: 199}
 asserts:
 - sql: |
     SELECT

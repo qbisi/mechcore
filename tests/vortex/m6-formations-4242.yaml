@@ -7,14 +7,23 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 152
   units:
-  - {name: vortex, index: 0, position: {x: 0, y: -120}, exp: 0/54/750, source: joined}
-  - {name: vortex, index: 1, position: {x: 0, y: -80}, exp: 0/34/750, source: joined}
+  - {name: vortex, index: 0, position: {x: 0, y: -120}, source: joined}
+  - {name: vortex, index: 1, position: {x: 0, y: -80}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: crawler, index: 0, position: {x: 5, y: -70}, exp: 0/200/450, source: joined}
-  - {name: marksman, index: 1, position: {x: 0, y: -110}, exp: 0/200/650, source: joined}
+  - {name: crawler, index: 0, position: {x: 5, y: -70}, source: joined}
+  - {name: marksman, index: 1, position: {x: 0, y: -110}, source: joined}
+outcome:
+  blue:
+    core_damage: 152
+    units:
+    - {index: 0, exp: 54}
+    - {index: 1, exp: 34}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 200}
+    - {index: 1, exp: 200}
 ticks: 300
 hash: 27:89cd95b173d226017dcf5c3d918068eb76595c3ced2a7241da5533d039fd8000

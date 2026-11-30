@@ -12,31 +12,50 @@ map_id: 1021
 seed: 1685333659
 round: 1
 blue:
-  core_damage: 472
   officers: [typhoon_specialist]
   units:
-  - {name: void_eye, index: 0, position: {x: 70, y: -70}, exp: 0/30/650, source: joined}
-  - {name: void_eye, index: 1, position: {x: 150, y: -70}, exp: 0/92/650, source: joined}
-  - {name: void_eye, index: 2, position: {x: 230, y: -70}, exp: 0/256/650, source: joined}
-  - {name: tarantula, index: 3, position: {x: 105, y: -55}, exp: 0/282/1500, source: joined}
-  - {name: tarantula, index: 4, position: {x: 195, y: -55}, exp: 0/182/1500, source: joined}
-  - {name: crawler, index: 5, position: {x: 135, y: -190}, exp: 0/50/450, source: joined}
-  - {name: crawler, index: 6, position: {x: 150, y: -105}, exp: 0/64/450, rotated: true, source: joined}
+  - {name: void_eye, index: 0, position: {x: 70, y: -70}, source: joined}
+  - {name: void_eye, index: 1, position: {x: 150, y: -70}, source: joined}
+  - {name: void_eye, index: 2, position: {x: 230, y: -70}, source: joined}
+  - {name: tarantula, index: 3, position: {x: 105, y: -55}, source: joined}
+  - {name: tarantula, index: 4, position: {x: 195, y: -55}, source: joined}
+  - {name: crawler, index: 5, position: {x: 135, y: -190}, source: joined}
+  - {name: crawler, index: 6, position: {x: 150, y: -105}, rotated: true, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
 red:
-  core_damage: 0
   officers: [training_specialist]
   units:
-  - {name: arclight, index: 0, position: {x: 0, y: -150}, level: 2, exp: 0/818/1690, source: joined}
-  - {name: arclight, index: 1, position: {x: 140, y: -150}, exp: 0/9/750, source: joined}
-  - {name: arclight, index: 2, position: {x: -140, y: -150}, exp: 0/145/750, source: joined}
-  - {name: sledgehammer, index: 3, position: {x: 75, y: -130}, exp: 0/653/1300, source: joined}
-  - {name: sledgehammer, index: 4, position: {x: -75, y: -130}, exp: 0/140/1300, source: joined}
-  - {name: crawler, index: 5, position: {x: 135, y: -190}, exp: 0/257/450, source: joined}
-  - {name: crawler, index: 6, position: {x: -135, y: -190}, exp: 0/13/450, source: joined}
+  - {name: arclight, index: 0, position: {x: 0, y: -150}, level: 2, source: joined}
+  - {name: arclight, index: 1, position: {x: 140, y: -150}, source: joined}
+  - {name: arclight, index: 2, position: {x: -140, y: -150}, source: joined}
+  - {name: sledgehammer, index: 3, position: {x: 75, y: -130}, source: joined}
+  - {name: sledgehammer, index: 4, position: {x: -75, y: -130}, source: joined}
+  - {name: crawler, index: 5, position: {x: 135, y: -190}, source: joined}
+  - {name: crawler, index: 6, position: {x: -135, y: -190}, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   - {name: rapid_fire_turret, index: 1, position: {x: -140, y: -100}}
+outcome:
+  blue:
+    core_damage: 472
+    units:
+    - {index: 0, exp: 30}
+    - {index: 1, exp: 92}
+    - {index: 2, exp: 256}
+    - {index: 3, exp: 282}
+    - {index: 4, exp: 182}
+    - {index: 5, exp: 50}
+    - {index: 6, exp: 64}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 818}
+    - {index: 1, exp: 9}
+    - {index: 2, exp: 145}
+    - {index: 3, exp: 653}
+    - {index: 4, exp: 140}
+    - {index: 5, exp: 257}
+    - {index: 6, exp: 13}
 ticks: 756
 hash: 27:0af6287a16f0462500a490993a143b8f0031a26395cbf122cc7958de0c16a237

@@ -10,16 +10,20 @@ map_id: 1021
 seed: 4242
 round: 2
 blue:
-  core_damage: 0
   units:
-  - {name: typhoon, index: 0, position: {x: 0, y: -100}, level: 2, exp: 0/400/4394}
+  - {name: typhoon, index: 0, position: {x: 0, y: -100}, level: 2}
   battle_skills:
   - {name: mobile_beacon, positions: [{x: 0, y: -100}, {x: 40, y: -100}, {x: 40, y: -100}]}
   - {name: orbital_javelin, positions: [{x: -5, y: 80}]}
 red:
-  core_damage: 250
   units:
   - {name: stormcaller, index: 0, position: {x: 5, y: -80}}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 400}
+  red: {core_damage: 250}
 asserts:
 - sql: |
     SELECT tick, type, object__id FROM events WHERE type = 'unit_died' ORDER BY tick;

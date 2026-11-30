@@ -7,14 +7,20 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 612
   units:
   - {name: fortress, index: 0, position: {x: 0, y: -100}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: wasp, index: 0, position: {x: 5, y: -100}, exp: 0/133/900, source: joined}
-  - {name: wasp, index: 1, position: {x: 5, y: -140}, exp: 0/133/900, source: joined}
-  - {name: wasp, index: 2, position: {x: 5, y: -180}, exp: 0/533/900, source: joined}
+  - {name: wasp, index: 0, position: {x: 5, y: -100}, source: joined}
+  - {name: wasp, index: 1, position: {x: 5, y: -140}, source: joined}
+  - {name: wasp, index: 2, position: {x: 5, y: -180}, source: joined}
+outcome:
+  blue: {core_damage: 612}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 133}
+    - {index: 1, exp: 133}
+    - {index: 2, exp: 533}
 ticks: 358
 hash: 27:040e766c91e2588971cfbbc12e5fdf287600068fb33aa7138c3d9e9fdab4ee6b

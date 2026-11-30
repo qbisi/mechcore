@@ -12,15 +12,14 @@ map_id: 1021
 seed: 1403942965
 round: 4
 blue:
-  core_damage: 0
   officers: [advanced_missile_device, advanced_offensive_tactics, rhino_specialist, smart_marksman]
   techs:
     marksman: [doubleshot, shooting_squad, electromagnetic_shot, aerial_specialization, assault_mode, range_enhancement, quick_reload, elite_marksman]
   tower_strengthen_levels: [1, 1]
   units:
   - {name: rhino, index: 0, position: {x: -25, y: -295}, level: 2, source: delivered}
-  - {name: marksman, index: 1, position: {x: 260, y: -180}, level: 7, exp: 0/4093/4093, equipments: [secondary_fire_control_system], source: joined}
-  - {name: sandworm, index: 2, position: {x: -60, y: -290}, level: 3, exp: 0/1400/7124, source: joined}
+  - {name: marksman, index: 1, position: {x: 260, y: -180}, level: 7, equipments: [secondary_fire_control_system], source: joined}
+  - {name: sandworm, index: 2, position: {x: -60, y: -290}, level: 3, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   contraptions:
@@ -28,20 +27,29 @@ blue:
   battle_skills:
   - {name: lightning_storm, positions: [{x: 20, y: -210}]}
 red:
-  core_damage: 450
   officers: [advanced_shield_device, advanced_power_system, rhino_specialist]
   techs:
     tarantula: [field_maintenance]
   blueprints: [defense_enhancement]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: tarantula, index: 0, position: {x: -275, y: -45}, level: 9, exp: 5045/5669/10091, rotated: true, equipments: [nano_repair_kit]}
+  - {name: tarantula, index: 0, position: {x: -275, y: -45}, level: 9, exp: 5045/10091, rotated: true, equipments: [nano_repair_kit]}
   - {name: rhino, index: 1, position: {x: 255, y: -255}, level: 2, source: delivered}
   - {name: hacker, index: 2, position: {x: -255, y: -195}, level: 8, source: joined}
   contraptions:
   - {name: shield, index: 0, position: {x: 80, y: -200}}
   battle_skills:
   - {name: mobilize_battleship, positions: [{x: 205, y: -220}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 1, exp: 4093}
+    - {index: 2, exp: 1400}
+  red:
+    core_damage: 450
+    units:
+    - {index: 0, exp: 5669}
 asserts:
 - sql: |-
     SELECT tick,unit_id,unit_type_id,life__current,life__maximum FROM units WHERE unit_id=4 AND tick BETWEEN 82 AND 86 ORDER BY tick

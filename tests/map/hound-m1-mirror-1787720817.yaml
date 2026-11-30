@@ -10,12 +10,19 @@ map_id: 1001
 seed: 1787720817
 round: 1
 blue:
-  core_damage: 20
   units:
-  - {name: hound, index: 0, position: {x: 0, y: -100}, exp: 0/160/750, source: joined}
+  - {name: hound, index: 0, position: {x: 0, y: -100}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: hound, index: 0, position: {x: 0, y: -100}, exp: 0/180/750, source: joined}
+  - {name: hound, index: 0, position: {x: 0, y: -100}, source: joined}
+outcome:
+  blue:
+    core_damage: 20
+    units:
+    - {index: 0, exp: 160}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 180}
 ticks: 458
 hash: 27:0a1c1455b949e4bea57fba864e832ee4deade36ee26cdc81f13364683c6fac31

@@ -6,12 +6,16 @@ map_id: 1021
 seed: 1787720817
 round: 1
 blue:
-  core_damage: 0
   units:
   - {name: wraith, index: 0, position: {x: 5, y: -95}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: wraith, index: 0, position: {x: 5, y: -95}, exp: 0/600/2250, source: joined}
+  - {name: wraith, index: 0, position: {x: 5, y: -95}, source: joined}
+outcome:
+  blue: {core_damage: 0}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 600}
 ticks: 429
 hash: 27:2601e5f1cf41d0ac89b42fff51107ea6108ff24be8b24f4589094b8429190ffb

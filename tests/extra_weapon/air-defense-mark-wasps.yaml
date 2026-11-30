@@ -12,16 +12,23 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 200
   techs:
     typhoon: [air_defense_mark]
   units:
-  - {name: typhoon, index: 0, position: {x: 0, y: -100}, exp: 0/816/1950, source: joined}
+  - {name: typhoon, index: 0, position: {x: 0, y: -100}, source: joined}
 red:
-  core_damage: 0
   units:
   - {name: wasp, index: 0, position: {x: 5, y: -100}, source: joined}
   - {name: wasp, index: 1, position: {x: 5, y: -140}, source: joined}
-  - {name: rhino, index: 2, position: {x: 5, y: -215}, exp: 0/600/1150, source: joined}
+  - {name: rhino, index: 2, position: {x: 5, y: -215}, source: joined}
+outcome:
+  blue:
+    core_damage: 200
+    units:
+    - {index: 0, exp: 816}
+  red:
+    core_damage: 0
+    units:
+    - {index: 2, exp: 600}
 ticks: 432
 hash: 27:744ad7aee2eeca6c2204dc5aaea7008d88f776f03ce71c5dff721a6eb94e9856

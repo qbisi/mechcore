@@ -13,16 +13,25 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 124
   units:
-  - {name: marksman, index: 0, position: {x: -100, y: -150}, exp: 0/504/650, source: joined}
+  - {name: marksman, index: 0, position: {x: -100, y: -150}, source: joined}
   battle_skills:
   - {name: rhino_assault, positions: [{x: -20, y: 20}]}
 red:
-  core_damage: 0
   units:
-  - {name: crawler, index: 0, position: {x: 5, y: -50}, exp: 0/316/450, source: joined}
-  - {name: rhino, index: 1, position: {x: 55, y: -45}, exp: 0/66/1150, source: joined}
-  - {name: marksman, index: 2, position: {x: -50, y: -40}, exp: 0/216/650, source: joined}
+  - {name: crawler, index: 0, position: {x: 5, y: -50}, source: joined}
+  - {name: rhino, index: 1, position: {x: 55, y: -45}, source: joined}
+  - {name: marksman, index: 2, position: {x: -50, y: -40}, source: joined}
+outcome:
+  blue:
+    core_damage: 124
+    units:
+    - {index: 0, exp: 504}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 316}
+    - {index: 1, exp: 66}
+    - {index: 2, exp: 216}
 ticks: 340
 hash: 27:74a8d8bdd3371eac2b267a583c5285dc5fa6e5e3f3511f88d501b7ccce72a690

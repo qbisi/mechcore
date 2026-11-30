@@ -210,7 +210,7 @@ enum Group {
 #[serde(rename_all = "snake_case")]
 enum Preset {
     Preview,
-    Settlement,
+    Outcome,
     CoreDamage,
     OpeningDeaths,
 }
@@ -384,7 +384,7 @@ impl Aggregate {
                 filter, group_by, ..
             } => filter.needs_identity() || group_by.is_some(),
             Collect::AtStop { group_by, .. } => matches!(group_by, Some(Group::Formation)),
-            Collect::Preset(p) => matches!(p, Preset::Settlement | Preset::OpeningDeaths),
+            Collect::Preset(p) => matches!(p, Preset::Outcome | Preset::OpeningDeaths),
         }
     }
     fn observe(&mut self, row: &Row<'_>) {
@@ -507,7 +507,7 @@ fn metric_values(
     })
 }
 
-/// Compiled once per request. A missing projection requests the complete settlement.
+/// Compiled once per request. A missing projection requests the complete outcome.
 pub struct ObservationPlan {
     until: Until,
     collectors: BTreeMap<String, Aggregate>,
@@ -524,7 +524,7 @@ impl ObservationPlan {
             .map_err(|e| e.to_string())?;
         until.validate().map_err(|e| e.to_string())?;
         let fields: BTreeMap<String, Collect> =
-            serde_json::from_value(collect.unwrap_or_else(|| json!({"settlement":"settlement"})))
+            serde_json::from_value(collect.unwrap_or_else(|| json!({"outcome":"outcome"})))
                 .map_err(|e| e.to_string())?;
         let mut collectors = BTreeMap::new();
         for (name, spec) in fields {
@@ -551,10 +551,10 @@ impl ObservationPlan {
     }
 
     #[must_use]
-    pub fn settlement_names(&self) -> Vec<String> {
+    pub fn outcome_names(&self) -> Vec<String> {
         self.collectors
             .iter()
-            .filter(|(_, a)| matches!(a.spec, Collect::Preset(Preset::Settlement)))
+            .filter(|(_, a)| matches!(a.spec, Collect::Preset(Preset::Outcome)))
             .map(|(s, _)| s.clone())
             .collect()
     }
@@ -621,7 +621,7 @@ impl ObservationPlan {
             || self.collectors.values().any(|c| {
                 !matches!(
                     c.spec,
-                    Collect::Preset(Preset::Preview | Preset::CoreDamage | Preset::Settlement)
+                    Collect::Preset(Preset::Preview | Preset::CoreDamage | Preset::Outcome)
                         | Collect::AtStop { .. }
                 )
             });
@@ -699,7 +699,7 @@ struct BattleObserver {
 
 impl BattleObserver {
     fn new(plan: &ObservationPlan, sim: &Simulation, query_events: bool) -> Self {
-        let full = !plan.settlement_names().is_empty();
+        let full = !plan.outcome_names().is_empty();
         let cohort = plan
             .collectors
             .values()

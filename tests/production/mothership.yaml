@@ -7,15 +7,23 @@ map_id: 1021
 seed: 4242
 round: 1
 blue:
-  core_damage: 0
   techs:
     overlord: [mothership]
   units:
-  - {name: overlord, index: 0, position: {x: 5, y: -145}, exp: 0/600/1750, source: joined}
+  - {name: overlord, index: 0, position: {x: 5, y: -145}, source: joined}
 red:
-  core_damage: 400
   units:
-  - {name: rhino, index: 0, position: {x: 5, y: -55}, exp: 0/25/1150, source: joined}
-  - {name: marksman, index: 1, position: {x: 60, y: -100}, exp: 0/144/650, source: joined}
+  - {name: rhino, index: 0, position: {x: 5, y: -55}, source: joined}
+  - {name: marksman, index: 1, position: {x: 60, y: -100}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 600}
+  red:
+    core_damage: 400
+    units:
+    - {index: 0, exp: 25}
+    - {index: 1, exp: 144}
 ticks: 402
 hash: 27:8daabbede949fa7295b6475c22b4d3f7d34baf3c0ea65d2f65761950dcabf0f3

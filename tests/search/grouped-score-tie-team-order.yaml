@@ -9,33 +9,42 @@ map_id: 1021
 seed: 769162702
 round: 1
 blue:
-  core_damage: 772
   officers: [speed_specialist]
   blueprints: [defense_enhancement]
   energy_tower_skills: [enhanced_range]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: sledgehammer, index: 0, position: {x: -95, y: -200}, level: 7, exp: 0/259/8185, equipments: [secondary_laser_sight], source: joined}
-  - {name: crawler, index: 1, position: {x: -175, y: -250}, level: 6, exp: 0/652/2609, source: joined}
+  - {name: sledgehammer, index: 0, position: {x: -95, y: -200}, level: 7, equipments: [secondary_laser_sight], source: joined}
+  - {name: crawler, index: 1, position: {x: -175, y: -250}, level: 6, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   battle_skills:
   - {name: rhino_assault, positions: [{x: -15, y: -215}]}
 red:
-  core_damage: 0
   officers: [advanced_missile_device, advanced_targeting_system, speed_specialist, assault_raiden]
   techs:
     raiden: [fork]
   blueprints: [attack_enhancement]
   units:
-  - {name: raiden, index: 0, position: {x: 270, y: -90}, level: 6, exp: 0/7286/13917, rotated: true, equipments: [mustang_production_line], source: joined}
-  - {name: vulcan, index: 1, position: {x: -130, y: -70}, level: 4, exp: 0/642/10866, source: joined}
+  - {name: raiden, index: 0, position: {x: 270, y: -90}, level: 6, rotated: true, equipments: [mustang_production_line], source: joined}
+  - {name: vulcan, index: 1, position: {x: -130, y: -70}, level: 4, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
   contraptions:
   - {name: missile, index: 0, position: {x: -90, y: -295}}
   battle_skills:
   - {name: mobile_beacon, positions: [{x: -180, y: 200}, {x: -189, y: 0}, {x: -120, y: -25}]}
+outcome:
+  blue:
+    core_damage: 772
+    units:
+    - {index: 0, exp: 259}
+    - {index: 1, exp: 652}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 7286}
+    - {index: 1, exp: 642}
 asserts:
 - sql: |-
     SELECT tick,body_rotation,mech_lock_target__kind,mech_lock_target__id FROM units WHERE unit_id=31 AND tick IN (282,292,293,294,304) ORDER BY tick

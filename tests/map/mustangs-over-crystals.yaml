@@ -12,12 +12,19 @@ map_id: 1001
 seed: 4242
 round: 1
 blue:
-  core_damage: 68
   units:
-  - {name: mustang, index: 0, position: {x: -135, y: -300}, exp: 0/255/1200, source: joined}
+  - {name: mustang, index: 0, position: {x: -135, y: -300}, source: joined}
 red:
-  core_damage: 0
   units:
-  - {name: mustang, index: 0, position: {x: 135, y: -150}, exp: 0/408/1200, source: joined}
+  - {name: mustang, index: 0, position: {x: 135, y: -150}, source: joined}
+outcome:
+  blue:
+    core_damage: 68
+    units:
+    - {index: 0, exp: 255}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 408}
 ticks: 392
 hash: 27:1c2694966438ca7b97ed9f4eead71fb0ba190efe66c2ef33e64a946b684e4cbb
