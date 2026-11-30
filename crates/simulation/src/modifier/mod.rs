@@ -21,17 +21,17 @@ mod technologies;
 
 pub(crate) use energy_tower::EnergyTowerSkillEffects;
 pub(crate) use equipment::{EquipmentEffects, IMPORTANT_SOURCE};
-pub(crate) use officers::{ContraptionRates, OfficerEffects};
+pub(crate) use officers::{ContraptionRates, Officer, OfficerEffects};
 pub(crate) use providers::EffectProvider;
 pub(crate) use sources::{
-    AllCycle, Arrival, AutoRecovery, BuffReach, BuffSource, BuffTrigger, Burrow, CarriedShield,
-    DeadSummon, EnergyShield, FlyTech, KillExplosion, LifeSteal, MeleeMode, MoveAbilityAttack,
-    MoveAbilityRangeItem, ProductionLine, ReactiveArmor, RebirthFollow, RecoveryState, Repair,
-    RvoRadiusChange, SiegeMode, StackCondition, Stealth, SweepIntensify, WreckageRecovery,
-    current as current_source,
+    AllCycle, Arrival, AutoRecovery, BuffReach, BuffSource, BuffTargets, BuffTrigger, Burrow,
+    CarriedShield, DeadSummon, EnergyShield, FlyTech, KillExplosion, LifeSteal, MeleeMode,
+    MoveAbilityAttack, MoveAbilityRangeItem, ProductionLine, ReactiveArmor, RebirthFollow,
+    RecoveryState, Repair, RvoRadiusChange, SiegeMode, StackCondition, Stacking, Stealth,
+    SweepIntensify, WreckageRecovery, current as current_source,
 };
 pub(crate) use technologies::{
     ARMOR_SOURCE, DeadLine, GroupPurpose, MAKE_SOURCE, MainSkill, MechGroup, SEARCH_TARGET_SOURCE,
-    SOURCE as TECHNOLOGY_SOURCE, SecondaryDamage, SingleSources, TechnologyEffects,
+    SOURCE as TECHNOLOGY_SOURCE, SecondaryDamage, SingleSources, Technology, TechnologyEffects,
     UnitInterception,
 };

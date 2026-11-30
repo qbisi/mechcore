@@ -74,7 +74,7 @@ for raw in sys.stdin:
     msg_id = msg["id"]
     if method == "initialize":
         caps = msg["params"]["capabilities"]
-        assert caps["methods"] == ["convert", "act", "simulate"]
+        assert caps["methods"] == ["catalog", "convert", "act", "simulate"]
         reply = {"jsonrpc": "2.0", "id": msg_id, "result": {"name": bot_name}}
         # Delay wire recording until first solve tells us our side, or record on flush once side is known.
         init_host_msg = raw.strip()

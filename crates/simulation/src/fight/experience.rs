@@ -63,7 +63,7 @@ struct ExperienceRow {
 }
 
 /// `config/unit_experience.yaml`: each unit's bars and what it hands out.
-pub(in crate::fight) struct ExperienceTable {
+pub(crate) struct ExperienceTable {
     assist_kill_exp_rate: i64,
     /// Metres.
     assist_exp_range: i64,
@@ -71,7 +71,7 @@ pub(in crate::fight) struct ExperienceTable {
 }
 
 impl ExperienceTable {
-    pub(in crate::fight) fn load() -> Result<Self> {
+    pub(crate) fn load() -> Result<Self> {
         let file: ExperienceFile = serde_yaml::from_str(UNIT_EXPERIENCE)
             .map_err(|error| Error::new(format!("config/unit_experience.yaml: {error}")))?;
         Ok(Self {
@@ -83,6 +83,20 @@ impl ExperienceTable {
                 .map(|row| (row.type_name.clone(), row))
                 .collect(),
         })
+    }
+
+    pub(crate) const fn assist_kill_exp_rate(&self) -> i64 {
+        self.assist_kill_exp_rate
+    }
+
+    pub(crate) const fn assist_exp_range(&self) -> i64 {
+        self.assist_exp_range
+    }
+
+    pub(crate) fn unit_row(&self, type_name: &str) -> Option<(&[i64], &[i64])> {
+        self.units
+            .get(type_name)
+            .map(|row| (row.upgrade_exp.as_slice(), row.loot_exp.as_slice()))
     }
 
     fn row(&self, type_name: &str) -> Result<&ExperienceRow> {

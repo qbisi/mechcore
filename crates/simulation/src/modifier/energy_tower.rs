@@ -40,11 +40,11 @@ pub(crate) struct EnergyTowerSkillEffects {
 }
 
 #[derive(Debug, Clone)]
-struct Skill {
+pub(crate) struct Skill {
     /// Which units the row reaches.
-    targets: Targets,
+    pub(crate) targets: Targets,
     /// What it writes.
-    effect: Vec<(Channel, Index, Correction)>,
+    pub(crate) effect: Vec<(Channel, Index, Correction)>,
 }
 
 /// One row of the table, with every field the extraction writes.
@@ -98,6 +98,10 @@ impl EnergyTowerSkillEffects {
             }
         }
         Ok(Self { skills })
+    }
+
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (i32, &Skill)> {
+        self.skills.iter().map(|(&id, skill)| (id, skill))
     }
 
     /// What the skills a side activated write onto one of its units.

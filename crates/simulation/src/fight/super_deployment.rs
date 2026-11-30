@@ -50,6 +50,12 @@ impl SuperDeploymentConfig {
     }
 }
 
+/// Returns `(travel_time_seconds, initial_life_rate_q32)` from `config/super_deployment.yaml`.
+pub(crate) fn config() -> Result<(i64, i64)> {
+    let loaded = SuperDeploymentConfig::load()?;
+    Ok((loaded.travel_time, loaded.life_rate))
+}
+
 /// One side's `SuperDeploymentController`.
 #[derive(Debug, Clone)]
 pub(in crate::fight) struct Travel {

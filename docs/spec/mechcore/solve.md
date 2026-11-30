@@ -12,7 +12,7 @@
 
 与兄弟契约的分工：
 
-- [`rpc.md`](rpc.md)：定义底层双向 JSON-RPC 2.0 帧协议、并发队列、取消通知（`$/cancel`）、无状态引擎反向方法（`convert`、`act`、`simulate`）以及 JSON-RPC 错误码分类；
+- [`rpc.md`](rpc.md)：定义底层双向 JSON-RPC 2.0 帧协议、并发队列、取消通知（`$/cancel`）、无状态引擎反向方法（`catalog`、`convert`、`act`、`simulate`）以及 JSON-RPC 错误码分类；
 - [`arena.md`](arena.md)：将本契约的 `solve` 请求连续分发到整场对局的两个常驻 Bot，并规定对局级超时/违规裁决与终局文档输出；
 - [`state.md`](../document/state.md)、[`action.md`](../document/action.md) 与 [`match.md`](../document/match.md)：定义状态文档、14 种决策、对局多段流及完整展开格式（`tech_loadout` 与 `reinforce_pool`）；
 - [`cli.md`](cli.md)：定义通用错误分类、退出码与其余命令表面。
@@ -71,7 +71,7 @@ mechcore solve <match.yaml|state.yaml> --side blue|red --bot '<command>' \
 `mechcore solve` 与 `mechcore arena` 使用同一套子进程管理模型：
 
 1. **进程组隔离启动**：宿主以 `sh -c "<command>"` 启动单个常驻子进程；在 Unix 平台上调用 `process_group(0)` 使子进程成为独立进程组组长，以管道接管 `stdin`/`stdout` 作为双向 JSON-RPC 2.0 通道，`stderr` 继承宿主标准错误输出。
-2. **单进程全生命周期**：不再为查询 Bot 名称单独派生短生命周期进程；进程启动后先完成一次 `initialize` 握手，再接收一次（`mechcore solve`）或连续多回合（`mechcore arena`）的 `solve` 请求，期间可通过同一管道反向调用 [`rpc.md`](rpc.md) 定义的 `act`、`simulate` 与 `$/cancel`。
+2. **单进程全生命周期**：不再为查询 Bot 名称单独派生短生命周期进程；进程启动后先完成一次 `initialize` 握手，再接收一次（`mechcore solve`）或连续多回合（`mechcore arena`）的 `solve` 请求，期间可通过同一管道反向调用 [`rpc.md`](rpc.md) 定义的 `catalog`、`convert`、`act`、`simulate` 与 `$/cancel`。
 3. **退出与进程组清理**：
    - 正常结束时，宿主关闭 Bot 的 `stdin`（发送 EOF）并最多等待 **2 秒**让其自行退出；
    - 若超过 2 秒仍未退出，或宿主因超时、断连、协议错误提前终止，宿主向该 Bot 的整个进程组发送 `SIGKILL`（`kill(-pgid, SIGKILL)`），一并回收 Shell 及 Bot 派生的所有后代进程。
@@ -92,7 +92,7 @@ mechcore solve <match.yaml|state.yaml> --side blue|red --bot '<command>' \
     "protocol": "mechcore-rpc",
     "game_build": "<GAME_VERSION>",
     "capabilities": {
-      "methods": ["convert", "act", "simulate"],
+      "methods": ["catalog", "convert", "act", "simulate"],
       "parallel": 8
     }
   }

@@ -3,12 +3,15 @@
 //! The first implemented closure slice is a level-one, no-technology Marksman
 //! versus Arclight fight. Unsupported layout mechanisms fail closed.
 
+mod catalog;
 mod data;
 mod fight;
 mod layout;
 mod modifier;
 mod module;
 mod rules;
+
+pub use catalog::combat_catalog;
 
 use std::{
     fmt, fs,

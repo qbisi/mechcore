@@ -31,7 +31,7 @@ const QUARTER_TURN: i64 = 0x1_921F_B544;
 const DEAD_FACTOR: i64 = 0x1_8000_0000;
 
 /// `SupportUnitCreator.APPEAR_DURATION`, one second, in ticks.
-const APPEAR_TICKS: u64 = 20;
+pub(crate) const APPEAR_TICKS: u64 = 20;
 
 /// `SupportUnitSystem`'s creators and `SummonSystem`'s summons still
 /// appearing.

@@ -123,37 +123,37 @@ pub(crate) struct EquipmentEffects {
 }
 
 #[derive(Debug, Clone)]
-struct Equipment {
+pub(crate) struct Equipment {
     /// Which units the row reaches.
-    targets: Targets,
+    pub(crate) targets: Targets,
     /// What it writes, or why this build will not apply it.
-    effect: std::result::Result<Vec<(Channel, Index, Correction)>, String>,
+    pub(crate) effect: std::result::Result<Vec<(Channel, Index, Correction)>, String>,
     /// What it answers `ILifeSteal` with, if its class is one.
-    lifesteal: Option<LifeSteal>,
+    pub(crate) lifesteal: Option<LifeSteal>,
     /// What it answers `IAutoRecovery` with, if its class is one.
-    auto_recovery: Option<AutoRecovery>,
+    pub(crate) auto_recovery: Option<AutoRecovery>,
     /// The buff it adds as the fight starts, if its class is a buff item's.
-    buff_source: Option<BuffSource>,
+    pub(crate) buff_source: Option<BuffSource>,
     /// The `buffDatas` rows its unit ignores, if its class is an
     /// anti-interference item's.
-    ignored_buffs: Vec<u32>,
+    pub(crate) ignored_buffs: Vec<u32>,
     /// What it answers `IEnergyShieldSource` with, if its class is one.
-    energy_shield: Option<EnergyShield>,
+    pub(crate) energy_shield: Option<EnergyShield>,
     /// What it answers `IAdvancedEnergyShieldSource` with, if its class is
     /// one.
-    carried_shield: Option<CarriedShield>,
+    pub(crate) carried_shield: Option<CarriedShield>,
     /// The production line it runs, if its class is one.
-    production: Option<ProductionLine>,
+    pub(crate) production: Option<ProductionLine>,
     /// `ICommonMechDataChangeDataSource.IsImportantUnit`: whether it makes its
     /// unit one its side cannot outlive.
-    important: bool,
+    pub(crate) important: bool,
     /// `IIgnoreBuffDataSouce.IgnoreControllerBeam`, which every
     /// `IgnoreBuffEquipment` answers true: no control beam turns its unit.
-    ignores_control_beam: bool,
+    pub(crate) ignores_control_beam: bool,
     /// `ISkillDataChangeDataSource.IsExtraSkillEffect`: whether what it
     /// writes onto a skill reaches its unit's extra skills too
     /// (`SkillDataModifier.AvaliableCheck`).
-    reaches_extra_skills: bool,
+    pub(crate) reaches_extra_skills: bool,
 }
 
 /// One row of the table, with every field the extraction writes.
@@ -319,6 +319,10 @@ impl EquipmentEffects {
             }
         }
         Ok(Self { equipment })
+    }
+
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (i32, &Equipment)> {
+        self.equipment.iter().map(|(&id, eq)| (id, eq))
     }
 
     /// What one equipment writes onto the unit wearing it.
