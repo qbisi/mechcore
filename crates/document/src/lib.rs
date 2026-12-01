@@ -56,16 +56,18 @@ pub use catalog::{
 pub use compile::{BattleSkill, Placement, Plan, SidePlan, compile, compile_layout};
 pub use economy::game_build;
 pub use fight::{
-    Fight, FightHash, FightKind, FightOutcome, InterceptorOutcome, MissileOutcome, OilOutcome,
-    OutcomeSide, ShieldOutcome, ShieldSource, Source, Trajectory, UnitOutcome,
+    ConstructionOutcome, Fight, FightHash, FightKind, FightOutcome, InterceptorOutcome,
+    InterceptorOutcomeStats, MissileOutcome, MissileOutcomeStats, MissileStatus, MissileTarget,
+    OilOutcome, OutcomeSide, ShieldOutcome, ShieldOutcomeStats, ShieldSource, Source,
+    SummonOutcome, TowerName, TowerOutcome, Trajectory, UnitOutcome, UnitOutcomeStats,
 };
 pub use grbr::{GrbrRoundRetained, GrbrStanding, retained_from_grbr_round, rotate_oil_grid_rows};
 pub use layout::{
     BattleSkillEntry, BattleSkillRelease, ContraptionPlacement, Experience,
     FIGHT_VISIBLE_ENERGY_TOWER_SKILLS, Layout, MAX_TOWER_STRENGTHEN_LEVEL,
-    MOVEMENT_ENHANCEMENT_SKILL, OilArea, Position, RANGE_ENHANCEMENT_SKILL, Region, Side, Standing,
-    StaticPlacement, TOWER_COUNT, Techs, UnitPlacement, UnitSource, canonical_embedded_yaml,
-    canonical_yaml, parse_embedded_yaml, parse_yaml,
+    MOVEMENT_ENHANCEMENT_SKILL, OilArea, Position, RANGE_ENHANCEMENT_SKILL, Region,
+    SHIELD_AIRDROP_SKILL, Side, Standing, StaticPlacement, TOWER_COUNT, Techs, UnitPlacement,
+    UnitSource, canonical_embedded_yaml, canonical_yaml, parse_embedded_yaml, parse_yaml,
 };
 
 /// Names the kind of document a file carries.

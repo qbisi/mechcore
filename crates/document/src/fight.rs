@@ -51,34 +51,160 @@ pub struct FightOutcome {
 }
 
 /// Outcome of one side in a fight, keyed cleanly back to the layout entries.
-#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(try_from = "RawOutcomeSide")]
 pub struct OutcomeSide {
     /// Core damage taken by this side's reactor core (`>= 0`).
     pub core_damage: i32,
-    /// Post-fight final experience for units whose `exp` changed from start.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// Total attributed score dealt to opposing core (`>= 0`, equal to opponent `core_damage`).
+    pub score: Option<i32>,
+    /// Portion of `score` contributed by dynamic spawned/split units (`>= 0`).
+    pub dynamic_score: Option<i32>,
+    /// Portion of `score` contributed by enemy mind-controlled units surviving on this side (`>= 0`).
+    pub turned_score: Option<i32>,
+    /// Post-fight outcomes for units (sparse `exp != before` in compact, dense in expanded).
     pub units: Vec<UnitOutcome>,
-    /// Shield retention entries (both contraption shields and shield airdrops).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// Dense post-fight outcomes for airdrop summon battle skills (expanded only).
+    pub summons: Vec<SummonOutcome>,
+    /// Fixed 2-element post-fight state for `[energy_tower, research_center]` (expanded only).
+    pub towers: Vec<TowerOutcome>,
+    /// Dense post-fight outcomes for layout constructions (expanded only).
+    pub constructions: Vec<ConstructionOutcome>,
+    /// Shield retention/stat entries (both contraption shields and shield airdrops).
     pub shields: Vec<ShieldOutcome>,
-    /// Interceptor retention entries (by contraption `index`).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// Interceptor retention/stat entries (by contraption `index`).
     pub interceptors: Vec<InterceptorOutcome>,
-    /// Missile retention entries (by contraption `index`).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// Missile retention/stat entries (by contraption `index`).
     pub missiles: Vec<MissileOutcome>,
     /// Post-fight oil area retention/clipping for this round's released `sticky_oil_bomb`.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub oils: Vec<OilOutcome>,
 }
 
-/// Post-fight experience for one unit placement.
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
+impl OutcomeSide {
+    /// Returns whether this side carries expanded outcome fields.
+    #[must_use]
+    pub fn is_expanded(&self) -> bool {
+        self.score.is_some()
+            || self.dynamic_score.is_some()
+            || self.turned_score.is_some()
+            || !self.summons.is_empty()
+            || !self.towers.is_empty()
+            || !self.constructions.is_empty()
+            || self.units.iter().any(|u| u.stats.is_some())
+            || self.shields.iter().any(|s| s.stats.is_some())
+            || self.interceptors.iter().any(|i| i.stats.is_some())
+            || self.missiles.iter().any(|m| m.stats.is_some())
+    }
+
+    fn strip_to_compact(&mut self) {
+        self.score = None;
+        self.dynamic_score = None;
+        self.turned_score = None;
+        self.summons.clear();
+        self.towers.clear();
+        self.constructions.clear();
+        for unit in &mut self.units {
+            unit.stats = None;
+        }
+        for shield in &mut self.shields {
+            shield.stats = None;
+        }
+        for interceptor in &mut self.interceptors {
+            interceptor.stats = None;
+        }
+        for missile in &mut self.missiles {
+            missile.stats = None;
+        }
+    }
+}
+
+impl FightOutcome {
+    /// Returns whether either side of the outcome carries expanded fields.
+    #[must_use]
+    pub fn is_expanded(&self) -> bool {
+        self.blue.is_expanded() || self.red.is_expanded()
+    }
+}
+
+/// Expanded battle statistics for one deployed unit formation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnitOutcomeStats {
+    pub alive: u32,
+    pub alive_reborn: u32,
+    pub alive_turned: u32,
+    pub score: i32,
+    pub turned_score: i32,
+    pub hp: i32,
+    pub max_hp: i32,
+    pub damage: i32,
+    pub damage_real: i32,
+    pub damage_taken: i32,
+    pub kills: i32,
+    pub death_ticks: Vec<u32>,
+}
+
+/// Post-fight outcome for one unit placement.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(try_from = "RawUnitOutcome")]
 pub struct UnitOutcome {
     pub index: i32,
     pub exp: i32,
+    pub stats: Option<UnitOutcomeStats>,
+}
+
+/// Post-fight expanded outcome for one airdrop summon battle skill.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct SummonOutcome {
+    pub ordinal: usize,
+    pub spawned: u32,
+    pub alive: u32,
+    pub alive_reborn: u32,
+    pub alive_turned: u32,
+    pub score: i32,
+    pub turned_score: i32,
+    pub hp: i32,
+    pub max_hp: i32,
+    pub damage: i32,
+    pub damage_real: i32,
+    pub damage_taken: i32,
+    pub kills: i32,
+    pub death_ticks: Vec<u32>,
+}
+
+/// Canonical fixed side tower identifier in `OutcomeSide::towers`.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "snake_case")]
+pub enum TowerName {
+    EnergyTower,
+    ResearchCenter,
+}
+
+/// Post-fight state for one side tower.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct TowerOutcome {
+    pub name: TowerName,
+    pub alive: bool,
+    pub hp: i32,
+    pub max_hp: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub destroyed_tick: Option<u32>,
+}
+
+/// Post-fight expanded outcome for one deployed construction.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ConstructionOutcome {
+    pub index: i32,
+    pub alive_segments: u32,
+    pub hp: i32,
+    pub max_hp: i32,
+    pub destroyed_ticks: Vec<u32>,
+    pub damage: i32,
+    pub damage_real: i32,
+    pub damage_taken: i32,
+    pub kills: i32,
 }
 
 /// Origin of a battlefield shield referenced in `shields`.
@@ -89,35 +215,152 @@ pub enum ShieldSource {
     BattleSkill,
 }
 
+/// Expanded energy and destruction timing for a battlefield shield.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ShieldOutcomeStats {
+    pub energy: i32,
+    pub max_energy: i32,
+    pub destroyed_tick: Option<u32>,
+}
+
 /// Retention result for one shield contraption or `shield_airdrop` skill.
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(try_from = "RawShieldOutcome")]
 pub struct ShieldOutcome {
     pub source: ShieldSource,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub index: Option<i32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ordinal: Option<usize>,
-    #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub retained: bool,
+    pub stats: Option<ShieldOutcomeStats>,
+}
+
+/// Expanded health and destruction timing for an interceptor contraption.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InterceptorOutcomeStats {
+    pub hp: i32,
+    pub max_hp: i32,
+    pub destroyed_tick: Option<u32>,
 }
 
 /// Retention result for one `interceptor` contraption.
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(try_from = "RawInterceptorOutcome")]
 pub struct InterceptorOutcome {
     pub index: i32,
-    #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub retained: bool,
+    pub stats: Option<InterceptorOutcomeStats>,
+}
+
+/// Lifecycle state of a sentry `missile` contraption.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum MissileStatus {
+    Untriggered,
+    Hit,
+    Intercepted,
+    Absorbed,
+    InFlight,
+}
+
+/// Opponent entity locked on when a sentry `missile` fired.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(try_from = "RawMissileTarget", into = "RawMissileTarget")]
+pub enum MissileTarget {
+    Unit(i32),
+    Summon(usize),
+    Construction(i32),
+    Interceptor(i32),
+    Dynamic(String),
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct RawMissileTarget {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    unit: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    summon: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    construction: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    interceptor: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    dynamic: Option<String>,
+}
+
+impl TryFrom<RawMissileTarget> for MissileTarget {
+    type Error = String;
+
+    fn try_from(raw: RawMissileTarget) -> Result<Self, String> {
+        let count = usize::from(raw.unit.is_some())
+            + usize::from(raw.summon.is_some())
+            + usize::from(raw.construction.is_some())
+            + usize::from(raw.interceptor.is_some())
+            + usize::from(raw.dynamic.is_some());
+        if count != 1 {
+            return Err("missile target must specify exactly one of unit, summon, construction, interceptor, or dynamic".into());
+        }
+        if let Some(id) = raw.unit {
+            Ok(Self::Unit(id))
+        } else if let Some(ord) = raw.summon {
+            Ok(Self::Summon(ord))
+        } else if let Some(id) = raw.construction {
+            Ok(Self::Construction(id))
+        } else if let Some(id) = raw.interceptor {
+            Ok(Self::Interceptor(id))
+        } else if let Some(name) = raw.dynamic {
+            Ok(Self::Dynamic(name))
+        } else {
+            unreachable!()
+        }
+    }
+}
+
+impl From<MissileTarget> for RawMissileTarget {
+    fn from(target: MissileTarget) -> Self {
+        match target {
+            MissileTarget::Unit(id) => Self {
+                unit: Some(id),
+                ..Self::default()
+            },
+            MissileTarget::Summon(ord) => Self {
+                summon: Some(ord),
+                ..Self::default()
+            },
+            MissileTarget::Construction(id) => Self {
+                construction: Some(id),
+                ..Self::default()
+            },
+            MissileTarget::Interceptor(id) => Self {
+                interceptor: Some(id),
+                ..Self::default()
+            },
+            MissileTarget::Dynamic(name) => Self {
+                dynamic: Some(name),
+                ..Self::default()
+            },
+        }
+    }
+}
+
+/// Expanded lifecycle, target, and combat statistics for a sentry `missile`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MissileOutcomeStats {
+    pub status: MissileStatus,
+    pub triggered_tick: Option<u32>,
+    pub resolved_tick: Option<u32>,
+    pub target: Option<MissileTarget>,
+    pub damage_real: Option<i64>,
+    pub kills: Option<i32>,
 }
 
 /// Retention result for one `missile` contraption.
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(try_from = "RawMissileOutcome")]
 pub struct MissileOutcome {
     pub index: i32,
-    #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub retained: bool,
+    pub stats: Option<MissileOutcomeStats>,
 }
 
 /// Post-fight remaining oil grid for one released `sticky_oil_bomb`.
@@ -125,14 +368,558 @@ pub struct MissileOutcome {
 #[serde(deny_unknown_fields)]
 pub struct OilOutcome {
     pub ordinal: usize,
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub retained: bool,
     #[serde(
         default,
         skip_serializing_if = "BTreeMap::is_empty",
         deserialize_with = "crate::layout::deserialize_grid_rows"
     )]
     pub grid_rows: BTreeMap<u32, Vec<u32>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawOutcomeSide {
+    core_damage: i32,
+    #[serde(default)]
+    score: Option<i32>,
+    #[serde(default)]
+    dynamic_score: Option<i32>,
+    #[serde(default)]
+    turned_score: Option<i32>,
+    #[serde(default)]
+    units: Vec<UnitOutcome>,
+    #[serde(default)]
+    summons: Vec<SummonOutcome>,
+    #[serde(default)]
+    towers: Vec<TowerOutcome>,
+    #[serde(default)]
+    constructions: Vec<ConstructionOutcome>,
+    #[serde(default)]
+    shields: Vec<ShieldOutcome>,
+    #[serde(default)]
+    interceptors: Vec<InterceptorOutcome>,
+    #[serde(default)]
+    missiles: Vec<MissileOutcome>,
+    #[serde(default)]
+    oils: Vec<OilOutcome>,
+}
+
+impl TryFrom<RawOutcomeSide> for OutcomeSide {
+    type Error = String;
+
+    fn try_from(raw: RawOutcomeSide) -> Result<Self, String> {
+        Ok(Self {
+            core_damage: raw.core_damage,
+            score: raw.score,
+            dynamic_score: raw.dynamic_score,
+            turned_score: raw.turned_score,
+            units: raw.units,
+            summons: raw.summons,
+            towers: raw.towers,
+            constructions: raw.constructions,
+            shields: raw.shields,
+            interceptors: raw.interceptors,
+            missiles: raw.missiles,
+            oils: raw.oils,
+        })
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct RawUnitOutcome {
+    index: i32,
+    exp: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    alive: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    alive_reborn: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    alive_turned: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    score: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    turned_score: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    hp: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    max_hp: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    damage: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    damage_real: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    damage_taken: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    kills: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    death_ticks: Option<Vec<u32>>,
+}
+
+impl TryFrom<RawUnitOutcome> for UnitOutcome {
+    type Error = String;
+
+    fn try_from(raw: RawUnitOutcome) -> Result<Self, String> {
+        let stats = match (
+            raw.alive,
+            raw.alive_reborn,
+            raw.alive_turned,
+            raw.score,
+            raw.turned_score,
+            raw.hp,
+            raw.max_hp,
+            raw.damage,
+            raw.damage_real,
+            raw.damage_taken,
+            raw.kills,
+            raw.death_ticks,
+        ) {
+            (None, None, None, None, None, None, None, None, None, None, None, None) => None,
+            (
+                Some(alive),
+                Some(alive_reborn),
+                Some(alive_turned),
+                Some(score),
+                Some(turned_score),
+                Some(hp),
+                Some(max_hp),
+                Some(damage),
+                Some(damage_real),
+                Some(damage_taken),
+                Some(kills),
+                Some(death_ticks),
+            ) => Some(UnitOutcomeStats {
+                alive,
+                alive_reborn,
+                alive_turned,
+                score,
+                turned_score,
+                hp,
+                max_hp,
+                damage,
+                damage_real,
+                damage_taken,
+                kills,
+                death_ticks,
+            }),
+            _ => {
+                return Err(format!(
+                    "unit outcome {} mixes compact and expanded fields",
+                    raw.index
+                ));
+            }
+        };
+        Ok(Self {
+            index: raw.index,
+            exp: raw.exp,
+            stats,
+        })
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct RawShieldOutcome {
+    source: ShieldSource,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    index: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ordinal: Option<usize>,
     #[serde(default = "default_true", skip_serializing_if = "is_true")]
-    pub retained: bool,
+    retained: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    energy: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    max_energy: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    destroyed_tick: Option<u32>,
+}
+
+impl TryFrom<RawShieldOutcome> for ShieldOutcome {
+    type Error = String;
+
+    fn try_from(raw: RawShieldOutcome) -> Result<Self, String> {
+        let stats = match (raw.energy, raw.max_energy, raw.destroyed_tick) {
+            (None, None, None) => None,
+            (Some(energy), Some(max_energy), destroyed_tick) => Some(ShieldOutcomeStats {
+                energy,
+                max_energy,
+                destroyed_tick,
+            }),
+            _ => {
+                return Err("shield outcome mixes compact and expanded fields".to_owned());
+            }
+        };
+        Ok(Self {
+            source: raw.source,
+            index: raw.index,
+            ordinal: raw.ordinal,
+            retained: raw.retained,
+            stats,
+        })
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct RawInterceptorOutcome {
+    index: i32,
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    retained: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    hp: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    max_hp: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    destroyed_tick: Option<u32>,
+}
+
+impl TryFrom<RawInterceptorOutcome> for InterceptorOutcome {
+    type Error = String;
+
+    fn try_from(raw: RawInterceptorOutcome) -> Result<Self, String> {
+        let stats = match (raw.hp, raw.max_hp, raw.destroyed_tick) {
+            (None, None, None) => None,
+            (Some(hp), Some(max_hp), destroyed_tick) => Some(InterceptorOutcomeStats {
+                hp,
+                max_hp,
+                destroyed_tick,
+            }),
+            _ => {
+                return Err(format!(
+                    "interceptor outcome {} mixes compact and expanded fields",
+                    raw.index
+                ));
+            }
+        };
+        Ok(Self {
+            index: raw.index,
+            retained: raw.retained,
+            stats,
+        })
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct RawMissileOutcome {
+    index: i32,
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    retained: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    status: Option<MissileStatus>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    triggered_tick: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    resolved_tick: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    target: Option<MissileTarget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    damage_real: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    kills: Option<i32>,
+}
+
+impl TryFrom<RawMissileOutcome> for MissileOutcome {
+    type Error = String;
+
+    fn try_from(raw: RawMissileOutcome) -> Result<Self, String> {
+        let stats = match raw.status {
+            None => {
+                if raw.triggered_tick.is_some()
+                    || raw.resolved_tick.is_some()
+                    || raw.target.is_some()
+                    || raw.damage_real.is_some()
+                    || raw.kills.is_some()
+                {
+                    return Err(format!(
+                        "missile outcome {} mixes compact and expanded fields",
+                        raw.index
+                    ));
+                }
+                None
+            }
+            Some(status) => Some(MissileOutcomeStats {
+                status,
+                triggered_tick: raw.triggered_tick,
+                resolved_tick: raw.resolved_tick,
+                target: raw.target,
+                damage_real: raw.damage_real,
+                kills: raw.kills,
+            }),
+        };
+        Ok(Self {
+            index: raw.index,
+            retained: raw.retained,
+            stats,
+        })
+    }
+}
+
+#[derive(Serialize)]
+struct WrittenExpandedShield {
+    source: ShieldSource,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    index: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ordinal: Option<usize>,
+    retained: bool,
+    energy: i32,
+    max_energy: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    destroyed_tick: Option<u32>,
+}
+
+#[derive(Serialize)]
+struct WrittenExpandedInterceptor {
+    index: i32,
+    retained: bool,
+    hp: i32,
+    max_hp: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    destroyed_tick: Option<u32>,
+}
+
+#[derive(Serialize)]
+struct WrittenExpandedMissile<'a> {
+    index: i32,
+    retained: bool,
+    status: MissileStatus,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    triggered_tick: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    resolved_tick: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    target: Option<&'a MissileTarget>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    damage_real: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    kills: Option<i32>,
+}
+
+#[derive(Serialize)]
+struct WrittenExpandedOil<'a> {
+    ordinal: usize,
+    retained: bool,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    grid_rows: &'a BTreeMap<u32, Vec<u32>>,
+}
+
+#[derive(Serialize)]
+struct WrittenExpandedOutcomeSide<'a> {
+    core_damage: i32,
+    score: i32,
+    dynamic_score: i32,
+    turned_score: i32,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    units: Vec<RawUnitOutcome>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    summons: &'a Vec<SummonOutcome>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    towers: &'a Vec<TowerOutcome>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    constructions: &'a Vec<ConstructionOutcome>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    shields: Vec<WrittenExpandedShield>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    interceptors: Vec<WrittenExpandedInterceptor>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    missiles: Vec<WrittenExpandedMissile<'a>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    oils: Vec<WrittenExpandedOil<'a>>,
+}
+
+#[derive(Serialize)]
+struct WrittenCompactOutcomeSide<'a> {
+    core_damage: i32,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    units: Vec<RawUnitOutcome>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    shields: Vec<RawShieldOutcome>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    interceptors: Vec<RawInterceptorOutcome>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    missiles: Vec<RawMissileOutcome>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    oils: &'a Vec<OilOutcome>,
+}
+
+impl OutcomeSide {
+    fn to_compact_wire(&self) -> WrittenCompactOutcomeSide<'_> {
+        WrittenCompactOutcomeSide {
+            core_damage: self.core_damage,
+            units: self
+                .units
+                .iter()
+                .map(|u| RawUnitOutcome {
+                    index: u.index,
+                    exp: u.exp,
+                    alive: None,
+                    alive_reborn: None,
+                    alive_turned: None,
+                    score: None,
+                    turned_score: None,
+                    hp: None,
+                    max_hp: None,
+                    damage: None,
+                    damage_real: None,
+                    damage_taken: None,
+                    kills: None,
+                    death_ticks: None,
+                })
+                .collect(),
+            shields: self
+                .shields
+                .iter()
+                .map(|s| RawShieldOutcome {
+                    source: s.source,
+                    index: s.index,
+                    ordinal: s.ordinal,
+                    retained: s.retained,
+                    energy: None,
+                    max_energy: None,
+                    destroyed_tick: None,
+                })
+                .collect(),
+            interceptors: self
+                .interceptors
+                .iter()
+                .map(|i| RawInterceptorOutcome {
+                    index: i.index,
+                    retained: i.retained,
+                    hp: None,
+                    max_hp: None,
+                    destroyed_tick: None,
+                })
+                .collect(),
+            missiles: self
+                .missiles
+                .iter()
+                .map(|m| RawMissileOutcome {
+                    index: m.index,
+                    retained: m.retained,
+                    status: None,
+                    triggered_tick: None,
+                    resolved_tick: None,
+                    target: None,
+                    damage_real: None,
+                    kills: None,
+                })
+                .collect(),
+            oils: &self.oils,
+        }
+    }
+
+    fn to_expanded_wire(&self) -> WrittenExpandedOutcomeSide<'_> {
+        WrittenExpandedOutcomeSide {
+            core_damage: self.core_damage,
+            score: self.score.unwrap_or(0),
+            dynamic_score: self.dynamic_score.unwrap_or(0),
+            turned_score: self.turned_score.unwrap_or(0),
+            units: self
+                .units
+                .iter()
+                .map(|u| {
+                    let stats = u.stats.as_ref();
+                    RawUnitOutcome {
+                        index: u.index,
+                        exp: u.exp,
+                        alive: stats.map(|s| s.alive),
+                        alive_reborn: stats.map(|s| s.alive_reborn),
+                        alive_turned: stats.map(|s| s.alive_turned),
+                        score: stats.map(|s| s.score),
+                        turned_score: stats.map(|s| s.turned_score),
+                        hp: stats.map(|s| s.hp),
+                        max_hp: stats.map(|s| s.max_hp),
+                        damage: stats.map(|s| s.damage),
+                        damage_real: stats.map(|s| s.damage_real),
+                        damage_taken: stats.map(|s| s.damage_taken),
+                        kills: stats.map(|s| s.kills),
+                        death_ticks: stats.map(|s| s.death_ticks.clone()),
+                    }
+                })
+                .collect(),
+            summons: &self.summons,
+            towers: &self.towers,
+            constructions: &self.constructions,
+            shields: self
+                .shields
+                .iter()
+                .map(|s| {
+                    let st = s.stats.unwrap_or(ShieldOutcomeStats {
+                        energy: 0,
+                        max_energy: 0,
+                        destroyed_tick: None,
+                    });
+                    WrittenExpandedShield {
+                        source: s.source,
+                        index: s.index,
+                        ordinal: s.ordinal,
+                        retained: s.retained,
+                        energy: st.energy,
+                        max_energy: st.max_energy,
+                        destroyed_tick: st.destroyed_tick,
+                    }
+                })
+                .collect(),
+            interceptors: self
+                .interceptors
+                .iter()
+                .map(|i| {
+                    let st = i.stats.unwrap_or(InterceptorOutcomeStats {
+                        hp: 0,
+                        max_hp: 0,
+                        destroyed_tick: None,
+                    });
+                    WrittenExpandedInterceptor {
+                        index: i.index,
+                        retained: i.retained,
+                        hp: st.hp,
+                        max_hp: st.max_hp,
+                        destroyed_tick: st.destroyed_tick,
+                    }
+                })
+                .collect(),
+            missiles: self
+                .missiles
+                .iter()
+                .map(|m| {
+                    let st = m.stats.as_ref();
+                    WrittenExpandedMissile {
+                        index: m.index,
+                        retained: m.retained,
+                        status: st.map_or(MissileStatus::Untriggered, |s| s.status),
+                        triggered_tick: st.and_then(|s| s.triggered_tick),
+                        resolved_tick: st.and_then(|s| s.resolved_tick),
+                        target: st.and_then(|s| s.target.as_ref()),
+                        damage_real: st.and_then(|s| s.damage_real),
+                        kills: st.and_then(|s| s.kills),
+                    }
+                })
+                .collect(),
+            oils: self
+                .oils
+                .iter()
+                .map(|o| WrittenExpandedOil {
+                    ordinal: o.ordinal,
+                    retained: o.retained,
+                    grid_rows: &o.grid_rows,
+                })
+                .collect(),
+        }
+    }
+}
+
+impl Serialize for OutcomeSide {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        if self.is_expanded() {
+            self.to_expanded_wire().serialize(serializer)
+        } else {
+            self.to_compact_wire().serialize(serializer)
+        }
+    }
 }
 
 /// One claim about a fight's recording: a query, as `mechcore query` reads
@@ -325,62 +1112,109 @@ pub fn project(fight: &Fight) -> Layout {
 }
 
 impl Fight {
-    /// Rewrites a fight into its canonical normal form.
-    ///
-    /// Both layout sides take the layout's normal form, remapping any
-    /// battle-skill ordinals referenced by `outcome`, and each `outcome` list
-    /// applies sparse omission and deterministic sorting.
+    /// Rewrites a fight into its canonical normal form, preserving expanded
+    /// `outcome` statistics when present.
     #[must_use]
     pub fn normalized(mut self) -> Self {
-        for (side, outcome) in [
-            (&mut self.blue, &mut self.outcome.blue),
-            (&mut self.red, &mut self.outcome.red),
-        ] {
-            let old_to_new = crate::layout::normalize_side(side);
-            normalize_outcome_side(side, outcome, &old_to_new);
-        }
+        let blue_map = crate::layout::normalize_side(&mut self.blue);
+        let red_map = crate::layout::normalize_side(&mut self.red);
+        normalize_outcome_side(&self.blue, &mut self.outcome.blue, &blue_map, &red_map);
+        normalize_outcome_side(&self.red, &mut self.outcome.red, &red_map, &blue_map);
         self
+    }
+
+    /// Strips any expanded `outcome` fields and normalizes to compact form.
+    #[must_use]
+    pub fn into_compact(mut self) -> Self {
+        self.outcome.blue.strip_to_compact();
+        self.outcome.red.strip_to_compact();
+        self.normalized()
     }
 }
 
-fn normalize_outcome_side(side: &Side, outcome: &mut OutcomeSide, old_to_new: &[usize]) {
-    let before_map: BTreeMap<i32, i32> = side
-        .units
-        .iter()
-        .map(|u| (u.index, u.exp.map_or(0, |e| e.current)))
-        .collect();
-    outcome.units.retain(|u| {
-        before_map
-            .get(&u.index)
-            .is_none_or(|&before| u.exp != before)
-    });
+fn normalize_outcome_side(
+    side: &Side,
+    outcome: &mut OutcomeSide,
+    own_map: &[usize],
+    opp_map: &[usize],
+) {
+    let expanded = outcome.is_expanded();
+    if expanded {
+        for unit in &mut outcome.units {
+            if let Some(stats) = &mut unit.stats {
+                stats.death_ticks.sort_unstable();
+            }
+        }
+    } else {
+        let before_map: BTreeMap<i32, i32> = side
+            .units
+            .iter()
+            .map(|u| (u.index, u.exp.map_or(0, |e| e.current)))
+            .collect();
+        outcome.units.retain(|u| {
+            before_map
+                .get(&u.index)
+                .is_none_or(|&before| u.exp != before)
+        });
+    }
     outcome.units.sort_by_key(|u| u.index);
+
+    for summon in &mut outcome.summons {
+        summon.ordinal = own_map
+            .get(summon.ordinal)
+            .copied()
+            .unwrap_or(summon.ordinal);
+        summon.death_ticks.sort_unstable();
+    }
+    outcome.summons.sort_by_key(|s| s.ordinal);
+
+    outcome.towers.sort_by_key(|t| t.name);
+
+    for construction in &mut outcome.constructions {
+        construction.destroyed_ticks.sort_unstable();
+    }
+    outcome.constructions.sort_by_key(|c| c.index);
 
     for shield in &mut outcome.shields {
         if shield.source == ShieldSource::BattleSkill
             && let Some(ordinal) = &mut shield.ordinal
         {
-            *ordinal = old_to_new.get(*ordinal).copied().unwrap_or(*ordinal);
+            *ordinal = own_map.get(*ordinal).copied().unwrap_or(*ordinal);
         }
     }
-    outcome.shields.retain(|s| !s.retained);
+    if !expanded {
+        outcome.shields.retain(|s| !s.retained);
+    }
     outcome
         .shields
         .sort_by_key(|s| (s.source, s.index, s.ordinal));
 
-    outcome.interceptors.retain(|i| !i.retained);
+    if !expanded {
+        outcome.interceptors.retain(|i| !i.retained);
+    }
     outcome.interceptors.sort_by_key(|i| i.index);
 
-    outcome.missiles.retain(|m| !m.retained);
+    for missile in &mut outcome.missiles {
+        if let Some(stats) = &mut missile.stats
+            && let Some(MissileTarget::Summon(ordinal)) = &mut stats.target
+        {
+            *ordinal = opp_map.get(*ordinal).copied().unwrap_or(*ordinal);
+        }
+    }
+    if !expanded {
+        outcome.missiles.retain(|m| !m.retained);
+    }
     outcome.missiles.sort_by_key(|m| m.index);
 
     for oil in &mut outcome.oils {
-        oil.ordinal = old_to_new.get(oil.ordinal).copied().unwrap_or(oil.ordinal);
+        oil.ordinal = own_map.get(oil.ordinal).copied().unwrap_or(oil.ordinal);
         crate::layout::normalize_grid_rows(&mut oil.grid_rows);
     }
-    outcome
-        .oils
-        .retain(|o| !o.retained || !o.grid_rows.is_empty());
+    if !expanded {
+        outcome
+            .oils
+            .retain(|o| !o.retained || !o.grid_rows.is_empty());
+    }
     outcome.oils.sort_by_key(|o| o.ordinal);
 }
 
@@ -421,11 +1255,35 @@ pub fn validate(fight: &Fight) -> Result<(), String> {
     crate::economy::require_this_build(&fight.game_build)?;
     compile_layout(project(fight))?;
     validate_trajectory(fight)?;
-    for (side_name, layout_side, outcome_side) in [
-        ("blue", &fight.blue, &fight.outcome.blue),
-        ("red", &fight.red, &fight.outcome.red),
+    let blue_exp = fight.outcome.blue.is_expanded();
+    let red_exp = fight.outcome.red.is_expanded();
+    if blue_exp != red_exp {
+        return Err("outcome.blue and outcome.red must both be compact or both be expanded".into());
+    }
+    for (side_name, layout_side, opp_layout, outcome_side, opp_outcome) in [
+        (
+            "blue",
+            &fight.blue,
+            &fight.red,
+            &fight.outcome.blue,
+            &fight.outcome.red,
+        ),
+        (
+            "red",
+            &fight.red,
+            &fight.blue,
+            &fight.outcome.red,
+            &fight.outcome.blue,
+        ),
     ] {
-        validate_outcome_side(side_name, layout_side, outcome_side)?;
+        validate_outcome_side(
+            side_name,
+            layout_side,
+            opp_layout,
+            outcome_side,
+            opp_outcome,
+            blue_exp,
+        )?;
     }
     Ok(())
 }
@@ -441,9 +1299,11 @@ pub fn canonical_yaml(fight: Fight) -> Result<String, String> {
 
 /// Serializes a fight in canonical compact or expanded YAML.
 ///
-/// [`MatchFormat::Expanded`](crate::r#match::MatchFormat::Expanded) expands
-/// deterministic `battle_skills` `sub_effects` onto `blue` and `red` entries
-/// while keeping `outcome` in its current canonical form.
+/// [`MatchFormat::Compact`](crate::r#match::MatchFormat::Compact) strips expanded
+/// `outcome` statistics and `battle_skills` `sub_effects`;
+/// [`MatchFormat::Expanded`](crate::r#match::MatchFormat::Expanded) preserves
+/// expanded `outcome` when present and expands random-circle `battle_skills`
+/// `sub_effects` onto `blue` and `red` entries.
 ///
 /// # Errors
 ///
@@ -454,7 +1314,10 @@ pub fn canonical_yaml_with(
     format: crate::r#match::MatchFormat,
 ) -> Result<String, String> {
     validate(&fight)?;
-    let fight = fight.normalized();
+    let fight = match format {
+        crate::r#match::MatchFormat::Compact => fight.into_compact(),
+        crate::r#match::MatchFormat::Expanded => fight.normalized(),
+    };
     let mut value = serde_yaml::to_value(&fight)
         .map_err(|error| format!("cannot serialize fight YAML: {error}"))?;
     if format == crate::r#match::MatchFormat::Expanded
@@ -529,30 +1392,93 @@ fn validate_trajectory(fight: &Fight) -> Result<(), String> {
 fn validate_outcome_side(
     side_name: &str,
     layout_side: &Side,
+    opp_layout: &Side,
     outcome_side: &OutcomeSide,
+    opp_outcome: &OutcomeSide,
+    expanded: bool,
 ) -> Result<(), String> {
     if outcome_side.core_damage < 0 {
         return Err(format!(
             "outcome.{side_name} core_damage must be non-negative"
         ));
     }
-    validate_outcome_units(side_name, layout_side, &outcome_side.units)?;
-    validate_outcome_shields(side_name, layout_side, &outcome_side.shields)?;
-    validate_outcome_contraption_kind(
+    validate_outcome_units(side_name, layout_side, &outcome_side.units, expanded)?;
+    validate_outcome_summons(side_name, layout_side, &outcome_side.summons, expanded)?;
+    validate_outcome_towers(side_name, &outcome_side.towers, expanded)?;
+    validate_outcome_constructions(
         side_name,
         layout_side,
-        "interceptors",
-        "interceptor",
-        outcome_side.interceptors.iter().map(|i| i.index),
+        &outcome_side.constructions,
+        expanded,
     )?;
-    validate_outcome_contraption_kind(
+    validate_outcome_shields(side_name, layout_side, &outcome_side.shields, expanded)?;
+    validate_outcome_interceptors(side_name, layout_side, &outcome_side.interceptors, expanded)?;
+    validate_outcome_missiles(
         side_name,
         layout_side,
-        "missiles",
-        "missile",
-        outcome_side.missiles.iter().map(|m| m.index),
+        opp_layout,
+        &outcome_side.missiles,
+        expanded,
     )?;
-    validate_outcome_oils(side_name, layout_side, &outcome_side.oils)?;
+    validate_outcome_oils(side_name, layout_side, &outcome_side.oils, expanded)?;
+
+    if expanded {
+        validate_outcome_scores(side_name, outcome_side, opp_outcome)?;
+    }
+    Ok(())
+}
+
+fn validate_outcome_scores(
+    side_name: &str,
+    outcome_side: &OutcomeSide,
+    opp_outcome: &OutcomeSide,
+) -> Result<(), String> {
+    let (Some(score), Some(dynamic_score), Some(turned_score)) = (
+        outcome_side.score,
+        outcome_side.dynamic_score,
+        outcome_side.turned_score,
+    ) else {
+        return Err(format!(
+            "outcome.{side_name} missing score, dynamic_score, or turned_score in expanded mode"
+        ));
+    };
+    if score < 0 || dynamic_score < 0 || turned_score < 0 {
+        return Err(format!(
+            "outcome.{side_name} score, dynamic_score, and turned_score must be non-negative"
+        ));
+    }
+    if score != opp_outcome.core_damage {
+        return Err(format!(
+            "outcome.{side_name}.score ({score}) must equal opposing core_damage ({})",
+            opp_outcome.core_damage
+        ));
+    }
+    let unit_sum: i64 = outcome_side
+        .units
+        .iter()
+        .filter_map(|u| u.stats.as_ref().map(|s| i64::from(s.score)))
+        .sum();
+    let summon_sum: i64 = outcome_side
+        .summons
+        .iter()
+        .map(|s| i64::from(s.score))
+        .sum();
+    let expected = unit_sum + summon_sum + i64::from(dynamic_score) + i64::from(turned_score);
+    if i64::from(score) != expected {
+        return Err(format!(
+            "outcome.{side_name}.score ({score}) != units ({unit_sum}) + summons ({summon_sum}) + dynamic_score ({dynamic_score}) + turned_score ({turned_score})"
+        ));
+    }
+    Ok(())
+}
+
+fn check_ticks_sorted_positive(label: &str, ticks: &[u32]) -> Result<(), String> {
+    if let Some(&bad) = ticks.iter().find(|&&t| t == 0) {
+        return Err(format!("{label} contains non-positive tick {bad}"));
+    }
+    if ticks.windows(2).any(|w| w[0] > w[1]) {
+        return Err(format!("{label} ticks are not sorted ascending"));
+    }
     Ok(())
 }
 
@@ -560,6 +1486,7 @@ fn validate_outcome_units(
     side_name: &str,
     layout_side: &Side,
     units: &[UnitOutcome],
+    expanded: bool,
 ) -> Result<(), String> {
     let mut seen = BTreeSet::new();
     for unit_out in units {
@@ -599,14 +1526,322 @@ fn validate_outcome_units(
                 unit_out.exp
             ));
         }
+        if expanded {
+            let Some(st) = &unit_out.stats else {
+                return Err(format!("{at} missing expanded stats"));
+            };
+            let members = crate::catalog::unit_member_count(&unit.type_name)
+                .ok_or_else(|| format!("{at} has no catalog member count"))?;
+            validate_formation_stats(
+                &at,
+                members,
+                st.alive,
+                st.alive_reborn,
+                st.alive_turned,
+                st.score,
+                st.turned_score,
+                st.hp,
+                st.max_hp,
+                st.damage,
+                st.damage_real,
+                st.damage_taken,
+                st.kills,
+                &st.death_ticks,
+                true,
+            )?;
+        }
+    }
+    if expanded && units.len() != layout_side.units.len() {
+        return Err(format!(
+            "outcome.{side_name}.units count {} must match layout units count {}",
+            units.len(),
+            layout_side.units.len()
+        ));
     }
     Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn validate_formation_stats(
+    at: &str,
+    expected_total: u32,
+    alive: u32,
+    alive_reborn: u32,
+    alive_turned: u32,
+    score: i32,
+    turned_score: i32,
+    hp: i32,
+    max_hp: i32,
+    damage: i32,
+    damage_real: i32,
+    damage_taken: i32,
+    kills: i32,
+    death_ticks: &[u32],
+    require_positive_max_hp: bool,
+) -> Result<(), String> {
+    let exits = u32::try_from(death_ticks.len()).unwrap_or(u32::MAX);
+    if alive.saturating_add(exits) != expected_total {
+        return Err(format!(
+            "{at}: alive ({alive}) + death_ticks.len() ({exits}) != expected total ({expected_total})"
+        ));
+    }
+    if alive_reborn > alive {
+        return Err(format!(
+            "{at}: alive_reborn ({alive_reborn}) > alive ({alive})"
+        ));
+    }
+    if alive_turned > exits {
+        return Err(format!(
+            "{at}: alive_turned ({alive_turned}) > death_ticks.len() ({exits})"
+        ));
+    }
+    if score < 0 || turned_score < 0 || (alive_turned == 0 && turned_score != 0) {
+        return Err(format!(
+            "{at}: invalid score {score} or turned_score {turned_score}"
+        ));
+    }
+    if max_hp < 0
+        || (require_positive_max_hp && expected_total > 0 && max_hp == 0)
+        || (!require_positive_max_hp && expected_total == 0 && max_hp != 0)
+        || hp < 0
+        || hp > max_hp
+        || (alive == 0 && hp != 0)
+    {
+        return Err(format!(
+            "{at}: invalid hp {hp} / max_hp {max_hp} for alive {alive}"
+        ));
+    }
+    if damage < 0 || damage_real < 0 || damage_taken < 0 || kills < 0 {
+        return Err(format!("{at}: negative combat statistic"));
+    }
+    check_ticks_sorted_positive(at, death_ticks)
+}
+
+fn validate_outcome_summons(
+    side_name: &str,
+    layout_side: &Side,
+    summons: &[SummonOutcome],
+    expanded: bool,
+) -> Result<(), String> {
+    if !expanded {
+        if summons.is_empty() {
+            return Ok(());
+        }
+        return Err(format!(
+            "outcome.{side_name}.summons is only valid in expanded mode"
+        ));
+    }
+    let mut expected_ordinals = Vec::new();
+    for (ordinal, entry) in layout_side.battle_skills.iter().enumerate() {
+        if let BattleSkillEntry::Release(release) = entry
+            && let Some(spec) = crate::catalog::resolve_battle_skill_type(&release.type_name)
+            && crate::skill_effects::summon_skill_info(spec.commander_skill_id)?.is_some()
+        {
+            expected_ordinals.push((ordinal, release.type_name.as_str(), spec.commander_skill_id));
+        }
+    }
+    let mut seen = BTreeSet::new();
+    for summon in summons {
+        if !seen.insert(summon.ordinal) {
+            return Err(format!(
+                "outcome.{side_name}.summons duplicates ordinal {}",
+                summon.ordinal
+            ));
+        }
+        let Some(&(_, type_name, skill_id)) = expected_ordinals
+            .iter()
+            .find(|&&(ord, _, _)| ord == summon.ordinal)
+        else {
+            return Err(format!(
+                "outcome.{side_name}.summons ordinal {} is not an airdrop summon release",
+                summon.ordinal
+            ));
+        };
+        let info = crate::skill_effects::summon_skill_info(skill_id)?
+            .ok_or_else(|| format!("missing summon info for {type_name}"))?;
+        let at = format!(
+            "outcome.{side_name}.summons[{}:{type_name}]",
+            summon.ordinal
+        );
+        if summon.spawned > info.max_count {
+            return Err(format!(
+                "{at}: spawned ({}) > max_count ({})",
+                summon.spawned, info.max_count
+            ));
+        }
+        validate_formation_stats(
+            &at,
+            summon.spawned,
+            summon.alive,
+            summon.alive_reborn,
+            summon.alive_turned,
+            summon.score,
+            summon.turned_score,
+            summon.hp,
+            summon.max_hp,
+            summon.damage,
+            summon.damage_real,
+            summon.damage_taken,
+            summon.kills,
+            &summon.death_ticks,
+            false,
+        )?;
+    }
+    if summons.len() != expected_ordinals.len() {
+        return Err(format!(
+            "outcome.{side_name}.summons count {} must match airdrop summon count {}",
+            summons.len(),
+            expected_ordinals.len()
+        ));
+    }
+    Ok(())
+}
+
+fn validate_outcome_towers(
+    side_name: &str,
+    towers: &[TowerOutcome],
+    expanded: bool,
+) -> Result<(), String> {
+    if !expanded {
+        if towers.is_empty() {
+            return Ok(());
+        }
+        return Err(format!(
+            "outcome.{side_name}.towers is only valid in expanded mode"
+        ));
+    }
+    let [first, second] = towers else {
+        return Err(format!(
+            "outcome.{side_name}.towers must contain exactly 2 entries"
+        ));
+    };
+    if first.name != TowerName::EnergyTower || second.name != TowerName::ResearchCenter {
+        return Err(format!(
+            "outcome.{side_name}.towers must be ordered [energy_tower, research_center]"
+        ));
+    }
+    for tower in towers {
+        if tower.max_hp <= 0 || tower.hp < 0 || tower.hp > tower.max_hp {
+            return Err(format!(
+                "outcome.{side_name}.towers {:?} has invalid hp {} / max_hp {}",
+                tower.name, tower.hp, tower.max_hp
+            ));
+        }
+        if tower.alive {
+            if tower.destroyed_tick.is_some() {
+                return Err(format!(
+                    "outcome.{side_name}.towers {:?} is alive but sets destroyed_tick",
+                    tower.name
+                ));
+            }
+        } else if tower.hp != 0 || tower.destroyed_tick.is_none_or(|t| t == 0) {
+            return Err(format!(
+                "outcome.{side_name}.towers {:?} is destroyed and must have hp == 0 and destroyed_tick >= 1",
+                tower.name
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn validate_outcome_constructions(
+    side_name: &str,
+    layout_side: &Side,
+    constructions: &[ConstructionOutcome],
+    expanded: bool,
+) -> Result<(), String> {
+    if !expanded {
+        if constructions.is_empty() {
+            return Ok(());
+        }
+        return Err(format!(
+            "outcome.{side_name}.constructions is only valid in expanded mode"
+        ));
+    }
+    let mut seen = BTreeSet::new();
+    for con_out in constructions {
+        if !seen.insert(con_out.index) {
+            return Err(format!(
+                "outcome.{side_name}.constructions duplicates index {}",
+                con_out.index
+            ));
+        }
+        let Some(con) = layout_side
+            .constructions
+            .iter()
+            .find(|c| c.index == con_out.index)
+        else {
+            return Err(format!(
+                "outcome.{side_name}.constructions references unknown index {}",
+                con_out.index
+            ));
+        };
+        let segments = crate::catalog::construction_segment_count(&con.type_name)
+            .ok_or_else(|| format!("unknown construction type {:?}", con.type_name))?;
+        let at = format!("outcome.{side_name}.constructions[{}]", con_out.index);
+        let destroyed = u32::try_from(con_out.destroyed_ticks.len()).unwrap_or(u32::MAX);
+        if con_out.alive_segments.saturating_add(destroyed) != segments {
+            return Err(format!(
+                "{at}: alive_segments ({}) + destroyed_ticks.len() ({destroyed}) != segments ({segments})",
+                con_out.alive_segments
+            ));
+        }
+        if con_out.max_hp <= 0
+            || con_out.hp < 0
+            || con_out.hp > con_out.max_hp
+            || (con_out.alive_segments == 0 && con_out.hp != 0)
+        {
+            return Err(format!(
+                "{at}: invalid hp {} / max_hp {} for alive_segments {}",
+                con_out.hp, con_out.max_hp, con_out.alive_segments
+            ));
+        }
+        if con_out.damage < 0
+            || con_out.damage_real < 0
+            || con_out.damage_taken < 0
+            || con_out.kills < 0
+        {
+            return Err(format!("{at}: negative combat statistic"));
+        }
+        check_ticks_sorted_positive(&at, &con_out.destroyed_ticks)?;
+    }
+    if constructions.len() != layout_side.constructions.len() {
+        return Err(format!(
+            "outcome.{side_name}.constructions count {} must match layout count {}",
+            constructions.len(),
+            layout_side.constructions.len()
+        ));
+    }
+    Ok(())
+}
+
+fn expected_shield_count(layout_side: &Side) -> usize {
+    let contraptions = layout_side
+        .contraptions
+        .iter()
+        .filter(|c| c.type_name == "shield")
+        .count();
+    let skills = layout_side
+        .battle_skills
+        .iter()
+        .filter(|entry| {
+            matches!(entry, BattleSkillEntry::Standing(Standing::Shield { .. }))
+                || matches!(
+                    entry,
+                    BattleSkillEntry::Release(r)
+                        if crate::catalog::resolve_battle_skill_type(&r.type_name)
+                            .is_some_and(|spec| spec.commander_skill_id == SHIELD_AIRDROP_SKILL)
+                )
+        })
+        .count();
+    contraptions + skills
 }
 
 fn validate_outcome_shields(
     side_name: &str,
     layout_side: &Side,
     shields: &[ShieldOutcome],
+    expanded: bool,
 ) -> Result<(), String> {
     let mut seen_contraptions = BTreeSet::new();
     let mut seen_skills = BTreeSet::new();
@@ -662,6 +1897,211 @@ fn validate_outcome_shields(
                 }
             }
         }
+        if expanded {
+            let Some(st) = shield.stats else {
+                return Err(format!(
+                    "outcome.{side_name}.shields entry missing expanded stats"
+                ));
+            };
+            let invalid_tick = st.destroyed_tick == Some(0)
+                || (shield.retained && st.destroyed_tick.is_some())
+                || (st.destroyed_tick.is_some() && st.energy != 0);
+            let invalid_energy = st.max_energy < 0
+                || st.energy < 0
+                || st.energy > st.max_energy
+                || (shield.retained && st.max_energy == 0);
+            let invalid_contraption = shield.source == ShieldSource::Contraption
+                && (st.max_energy == 0
+                    || (!shield.retained && (st.energy != 0 || st.destroyed_tick.is_none())));
+            if invalid_tick || invalid_energy || invalid_contraption {
+                return Err(format!(
+                    "outcome.{side_name}.shields has inconsistent stats {st:?} for retained={}",
+                    shield.retained
+                ));
+            }
+        }
+    }
+    if expanded && shields.len() != expected_shield_count(layout_side) {
+        return Err(format!(
+            "outcome.{side_name}.shields count {} must match layout shields count {}",
+            shields.len(),
+            expected_shield_count(layout_side)
+        ));
+    }
+    Ok(())
+}
+
+fn validate_outcome_interceptors(
+    side_name: &str,
+    layout_side: &Side,
+    interceptors: &[InterceptorOutcome],
+    expanded: bool,
+) -> Result<(), String> {
+    validate_outcome_contraption_kind(
+        side_name,
+        layout_side,
+        "interceptors",
+        "interceptor",
+        interceptors.iter().map(|i| i.index),
+    )?;
+    if !expanded {
+        return Ok(());
+    }
+    let expected = layout_side
+        .contraptions
+        .iter()
+        .filter(|c| c.type_name == "interceptor")
+        .count();
+    if interceptors.len() != expected {
+        return Err(format!(
+            "outcome.{side_name}.interceptors count {} must match layout count {expected}",
+            interceptors.len()
+        ));
+    }
+    for interceptor in interceptors {
+        let Some(st) = interceptor.stats else {
+            return Err(format!(
+                "outcome.{side_name}.interceptors[{}] missing expanded stats",
+                interceptor.index
+            ));
+        };
+        if st.max_hp <= 0
+            || st.hp < 0
+            || st.hp > st.max_hp
+            || (interceptor.retained && (st.destroyed_tick.is_some() || st.hp == 0))
+            || (!interceptor.retained && (st.hp != 0 || st.destroyed_tick.is_none_or(|t| t == 0)))
+        {
+            return Err(format!(
+                "outcome.{side_name}.interceptors[{}] has invalid stats {st:?} for retained={}",
+                interceptor.index, interceptor.retained
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn validate_missile_target(
+    side_name: &str,
+    opp_layout: &Side,
+    index: i32,
+    target: &MissileTarget,
+) -> Result<(), String> {
+    let valid = match target {
+        MissileTarget::Unit(unit_idx) => opp_layout.units.iter().any(|u| u.index == *unit_idx),
+        MissileTarget::Summon(ordinal) => {
+            opp_layout
+                .battle_skills
+                .get(*ordinal)
+                .is_some_and(|entry| match entry {
+                    BattleSkillEntry::Release(r) => crate::catalog::resolve_battle_skill_type(
+                        &r.type_name,
+                    )
+                    .is_some_and(|spec| {
+                        crate::skill_effects::summon_skill_info(spec.commander_skill_id)
+                            .ok()
+                            .flatten()
+                            .is_some()
+                    }),
+                    BattleSkillEntry::Standing(_) => false,
+                })
+        }
+        MissileTarget::Construction(c_idx) => {
+            opp_layout.constructions.iter().any(|c| c.index == *c_idx)
+        }
+        MissileTarget::Interceptor(i_idx) => opp_layout
+            .contraptions
+            .iter()
+            .any(|c| c.index == *i_idx && c.type_name == "interceptor"),
+        MissileTarget::Dynamic(name) => crate::catalog::is_known_unit_name(name),
+    };
+    if !valid {
+        return Err(format!(
+            "outcome.{side_name}.missiles[{index}] references unknown opposing target {target:?}"
+        ));
+    }
+    Ok(())
+}
+
+fn validate_outcome_missiles(
+    side_name: &str,
+    layout_side: &Side,
+    opp_layout: &Side,
+    missiles: &[MissileOutcome],
+    expanded: bool,
+) -> Result<(), String> {
+    validate_outcome_contraption_kind(
+        side_name,
+        layout_side,
+        "missiles",
+        "missile",
+        missiles.iter().map(|m| m.index),
+    )?;
+    if !expanded {
+        return Ok(());
+    }
+    let expected = layout_side
+        .contraptions
+        .iter()
+        .filter(|c| c.type_name == "missile")
+        .count();
+    if missiles.len() != expected {
+        return Err(format!(
+            "outcome.{side_name}.missiles count {} must match layout count {expected}",
+            missiles.len()
+        ));
+    }
+    for missile in missiles {
+        let Some(st) = &missile.stats else {
+            return Err(format!(
+                "outcome.{side_name}.missiles[{}] missing expanded stats",
+                missile.index
+            ));
+        };
+        let at = format!("outcome.{side_name}.missiles[{}]", missile.index);
+        if missile.retained {
+            if st.status != MissileStatus::Untriggered
+                || st.triggered_tick.is_some()
+                || st.resolved_tick.is_some()
+                || st.target.is_some()
+                || st.damage_real.is_some()
+                || st.kills.is_some()
+            {
+                return Err(format!(
+                    "{at}: retained missile must have status untriggered with no trigger stats"
+                ));
+            }
+            continue;
+        }
+        let Some(triggered) = st.triggered_tick.filter(|&t| t >= 1) else {
+            return Err(format!("{at}: spent missile missing triggered_tick >= 1"));
+        };
+        let Some(target) = &st.target else {
+            return Err(format!("{at}: spent missile missing target"));
+        };
+        validate_missile_target(side_name, opp_layout, missile.index, target)?;
+        let (Some(damage_real), Some(kills)) = (st.damage_real, st.kills) else {
+            return Err(format!("{at}: spent missile missing damage_real or kills"));
+        };
+        if damage_real < 0 || kills < 0 {
+            return Err(format!("{at}: negative damage_real or kills"));
+        }
+        match st.status {
+            MissileStatus::Untriggered => {
+                return Err(format!("{at}: spent missile cannot be untriggered"));
+            }
+            MissileStatus::InFlight => {
+                if st.resolved_tick.is_some() {
+                    return Err(format!("{at}: in_flight missile must omit resolved_tick"));
+                }
+            }
+            MissileStatus::Hit | MissileStatus::Intercepted | MissileStatus::Absorbed => {
+                if st.resolved_tick.is_none_or(|resolved| resolved < triggered) {
+                    return Err(format!(
+                        "{at}: resolved missile requires resolved_tick >= triggered_tick"
+                    ));
+                }
+            }
+        }
     }
     Ok(())
 }
@@ -697,6 +2137,7 @@ fn validate_outcome_oils(
     side_name: &str,
     layout_side: &Side,
     oils: &[OilOutcome],
+    expanded: bool,
 ) -> Result<(), String> {
     let mut seen = BTreeSet::new();
     for oil in oils {
@@ -733,6 +2174,26 @@ fn validate_outcome_oils(
             &format!("outcome.{side_name}.oils[{}]", oil.ordinal),
             &oil.grid_rows,
         )?;
+    }
+    if expanded {
+        let expected = layout_side
+            .battle_skills
+            .iter()
+            .filter(|entry| {
+                matches!(
+                    entry,
+                    BattleSkillEntry::Release(r)
+                        if crate::catalog::resolve_battle_skill_type(&r.type_name)
+                            .is_some_and(|spec| spec.commander_skill_id == STICKY_OIL_BOMB_SKILL)
+                )
+            })
+            .count();
+        if oils.len() != expected {
+            return Err(format!(
+                "outcome.{side_name}.oils count {} must match released sticky_oil_bomb count {expected}",
+                oils.len()
+            ));
+        }
     }
     Ok(())
 }
@@ -795,11 +2256,19 @@ hash: 23:380d721bf2aa581622f521e4386160a0b5eedfb16ffed7b477b7e288c31534ef
         assert_eq!(fight.outcome.red.core_damage, 37);
         assert_eq!(
             fight.outcome.blue.units[0],
-            UnitOutcome { index: 0, exp: 170 }
+            UnitOutcome {
+                index: 0,
+                exp: 170,
+                stats: None,
+            }
         );
         assert_eq!(
             fight.outcome.red.units[0],
-            UnitOutcome { index: 0, exp: 40 }
+            UnitOutcome {
+                index: 0,
+                exp: 40,
+                stats: None,
+            }
         );
         assert!(!fight.outcome.blue.interceptors[0].retained);
         assert_eq!(canonical_yaml(fight.clone()).unwrap(), EXAMPLE);
@@ -1113,5 +2582,192 @@ outcome:
                 "{non_expandable}"
             );
         }
+    }
+
+    fn expanded_outcome_fight_yaml() -> &'static str {
+        "\
+kind: fight
+source: simulator
+seed: 77
+round: 3
+blue:
+  units:
+  - {name: crawler, index: 0, position: {x: 5, y: -60}}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 0, y: -35}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: -40, y: -90}}
+  - {name: interceptor, index: 1, position: {x: 45, y: -45}}
+  - {name: missile, index: 2, position: {x: 5, y: -45}}
+  battle_skills:
+  - {name: shield_airdrop, standing: {position: {x: 0, y: -80}}}
+  - {name: wasp_swarm, positions: [{x: 20, y: -70}]}
+  - {name: sticky_oil_bomb, positions: [{x: -30, y: 120}, {x: 50, y: 120}]}
+red:
+  units:
+  - {name: marksman, index: 0, position: {x: 0, y: -80}}
+  battle_skills:
+  - {name: wasp_swarm, positions: [{x: 0, y: 70}]}
+  - {name: underground_threat, positions: [{x: -20, y: -20}]}
+outcome:
+  blue:
+    core_damage: 100
+    score: 200
+    dynamic_score: 0
+    turned_score: 0
+    units:
+    - {index: 0, exp: 0, alive: 0, alive_reborn: 0, alive_turned: 0, score: 0, turned_score: 0, hp: 0, max_hp: 6000, damage: 120, damage_real: 100, damage_taken: 6000, kills: 0, death_ticks: [10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10]}
+    summons:
+    - {ordinal: 1, spawned: 12, alive: 12, alive_reborn: 0, alive_turned: 0, score: 200, turned_score: 0, hp: 3000, max_hp: 3000, damage: 400, damage_real: 350, damage_taken: 0, kills: 1, death_ticks: []}
+    towers:
+    - {name: energy_tower, alive: true, hp: 3400, max_hp: 3400}
+    - {name: research_center, alive: false, hp: 0, max_hp: 3400, destroyed_tick: 45}
+    constructions:
+    - {index: 0, alive_segments: 4, hp: 4000, max_hp: 5560, destroyed_ticks: [25], damage: 0, damage_real: 0, damage_taken: 1560, kills: 0}
+    shields:
+    - {source: contraption, index: 0, retained: true, energy: 20000, max_energy: 40000}
+    - {source: battle_skill, ordinal: 0, retained: false, energy: 12000, max_energy: 40000}
+    interceptors:
+    - {index: 1, retained: true, hp: 200, max_hp: 200}
+    missiles:
+    - {index: 2, retained: false, status: hit, triggered_tick: 12, resolved_tick: 28, target: {summon: 0}, damage_real: 1500, kills: 1}
+    oils:
+    - {ordinal: 2, retained: true}
+  red:
+    core_damage: 200
+    score: 100
+    dynamic_score: 100
+    turned_score: 0
+    units:
+    - {index: 0, exp: 50, alive: 0, alive_reborn: 0, alive_turned: 0, score: 0, turned_score: 0, hp: 0, max_hp: 1500, damage: 2000, damage_real: 1800, damage_taken: 1500, kills: 24, death_ticks: [50]}
+    summons:
+    - {ordinal: 0, spawned: 12, alive: 0, alive_reborn: 0, alive_turned: 0, score: 0, turned_score: 0, hp: 0, max_hp: 3000, damage: 0, damage_real: 0, damage_taken: 3000, kills: 0, death_ticks: [28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28]}
+    - {ordinal: 1, spawned: 0, alive: 0, alive_reborn: 0, alive_turned: 0, score: 0, turned_score: 0, hp: 0, max_hp: 0, damage: 0, damage_real: 0, damage_taken: 0, kills: 0, death_ticks: []}
+    towers:
+    - {name: energy_tower, alive: true, hp: 3400, max_hp: 3400}
+    - {name: research_center, alive: true, hp: 3400, max_hp: 3400}
+"
+    }
+
+    #[test]
+    fn expanded_outcome_round_trip_cross_side_remap_and_compact_collapse() {
+        let fight = parse_yaml(expanded_outcome_fight_yaml().as_bytes()).unwrap();
+        assert!(fight.outcome.is_expanded());
+        // Cross-side MissileTarget::Summon ordinal remapping:
+        // Insert a standing shield AFTER red's wasp_swarm (index 0), so normalization
+        // partitions Standing before Release, moving wasp_swarm from 0 -> 1.
+        let mut reordered = fight.clone();
+        reordered.red.battle_skills.insert(
+            2,
+            BattleSkillEntry::Standing(Standing::Shield {
+                position: crate::Position { x: 0, y: -150 },
+            }),
+        );
+        reordered.outcome.red.shields.push(ShieldOutcome {
+            source: ShieldSource::BattleSkill,
+            index: None,
+            ordinal: Some(2),
+            retained: false,
+            stats: Some(ShieldOutcomeStats {
+                energy: 1000,
+                max_energy: 40000,
+                destroyed_tick: None,
+            }),
+        });
+        reordered.outcome.blue.missiles[0]
+            .stats
+            .as_mut()
+            .unwrap()
+            .target = Some(MissileTarget::Summon(0));
+        let normalized = reordered.normalized();
+        assert_eq!(
+            normalized.outcome.blue.missiles[0]
+                .stats
+                .as_ref()
+                .unwrap()
+                .target,
+            Some(MissileTarget::Summon(1))
+        );
+        assert_eq!(normalized.outcome.red.shields[0].ordinal, Some(0));
+        assert_eq!(normalized.outcome.red.summons[0].ordinal, 1);
+
+        let yaml_expanded =
+            canonical_yaml_with(normalized.clone(), crate::r#match::MatchFormat::Expanded).unwrap();
+        let reparsed = parse_yaml(yaml_expanded.as_bytes()).unwrap();
+        assert_eq!(
+            canonical_yaml_with(reparsed.clone(), crate::r#match::MatchFormat::Expanded).unwrap(),
+            yaml_expanded
+        );
+
+        let compact_yaml = canonical_yaml(reparsed).unwrap();
+        let compact = parse_yaml(compact_yaml.as_bytes()).unwrap();
+        assert!(!compact.outcome.is_expanded());
+        assert_eq!(compact.outcome.blue.units.len(), 0);
+        assert_eq!(compact.outcome.blue.shields.len(), 1);
+        assert_eq!(compact.outcome.blue.interceptors.len(), 0);
+        assert_eq!(compact.outcome.blue.missiles.len(), 1);
+        assert_eq!(compact.outcome.blue.oils.len(), 0);
+        assert_eq!(compact.outcome.red.units.len(), 1);
+    }
+
+    #[test]
+    fn expanded_outcome_rejects_half_expanded_and_inconsistent_fields() {
+        let base = expanded_outcome_fight_yaml();
+
+        // Missing dynamic_score makes side half-expanded.
+        let missing_dyn = base.replacen("    dynamic_score: 0\n", "", 1);
+        assert!(
+            parse_yaml(missing_dyn.as_bytes())
+                .unwrap_err()
+                .contains("missing score, dynamic_score, or turned_score")
+        );
+
+        // Score mismatch vs opponent core_damage.
+        let bad_score = base.replacen("score: 200", "score: 201", 1);
+        assert!(
+            parse_yaml(bad_score.as_bytes())
+                .unwrap_err()
+                .contains("opposing core_damage")
+        );
+
+        // death_ticks length mismatch.
+        let bad_deaths = base.replacen("death_ticks: [50]", "death_ticks: []", 1);
+        assert!(
+            parse_yaml(bad_deaths.as_bytes())
+                .unwrap_err()
+                .contains("death_ticks.len()")
+        );
+
+        // turned_score != 0 with alive_turned == 0.
+        let bad_turned = base.replacen(
+            "score: 0, turned_score: 0, hp: 0, max_hp: 1500",
+            "score: 0, turned_score: 10, hp: 0, max_hp: 1500",
+            1,
+        );
+        assert!(
+            parse_yaml(bad_turned.as_bytes())
+                .unwrap_err()
+                .contains("turned_score")
+        );
+
+        // Alive tower with destroyed_tick.
+        let bad_tower = base.replacen(
+            "{name: energy_tower, alive: true, hp: 3400, max_hp: 3400}",
+            "{name: energy_tower, alive: true, hp: 3400, max_hp: 3400, destroyed_tick: 12}",
+            1,
+        );
+        assert!(
+            parse_yaml(bad_tower.as_bytes())
+                .unwrap_err()
+                .contains("is alive but sets destroyed_tick")
+        );
+
+        // Unknown opposing missile target summon ordinal.
+        let bad_target = base.replacen("target: {summon: 0}", "target: {summon: 9}", 1);
+        assert!(
+            parse_yaml(bad_target.as_bytes())
+                .unwrap_err()
+                .contains("unknown opposing target")
+        );
     }
 }

@@ -247,10 +247,12 @@ fn verify_fight(path: &Path, bytes: &[u8]) -> Result<Report, String> {
         .tempdir()
         .map_err(|error| format!("cannot stage the recording: {error}"))?;
     let recording = staged.path().join("fight.mcfr");
+    let expanded = document.outcome.is_expanded();
     let fought = if document.asserts.is_empty() {
-        crate::convert::fought(|record| {
-            mechcore_simulation::simulate_document(layout.as_bytes(), record, None)
-        })
+        crate::convert::fought(
+            |record| mechcore_simulation::simulate_document(layout.as_bytes(), record, None),
+            expanded,
+        )
     } else {
         mechcore_simulation::simulate_document(
             layout.as_bytes(),
@@ -258,7 +260,13 @@ fn verify_fight(path: &Path, bytes: &[u8]) -> Result<Report, String> {
             None,
         )
         .map_err(|error| Failure::unsimulated(&error))
-        .and_then(|_| crate::outcome::fight(&recording))
+        .and_then(|_| {
+            if expanded {
+                crate::outcome::fight_expanded(&recording)
+            } else {
+                crate::outcome::fight(&recording)
+            }
+        })
     };
     let simulated = match fought {
         Ok(simulated) => simulated.normalized(),
@@ -389,13 +397,14 @@ async fn fight_in_game(
     update: bool,
 ) -> Result<Report, String> {
     let document = mechcore_document::fight::parse_yaml(bytes)?.normalized();
+    let expanded = document.outcome.is_expanded();
     let staged = tempfile::Builder::new()
         .prefix("mechcore-verify-")
         .tempdir()
         .map_err(|error| format!("cannot stage the recording: {error}"))?;
     let layout = serde_json::to_value(mechcore_document::fight::project(&document))
         .map_err(|error| format!("cannot write the fight's layout: {error}"))?;
-    let recorded = match record(layout, Vec::new(), staged.path(), session).await {
+    let recorded = match record(layout, Vec::new(), staged.path(), session, expanded).await {
         Ok((recorded, recording)) => mechcore_document::Fight {
             asserts: answered(&document.asserts, &recording)?,
             ..recorded
@@ -419,7 +428,12 @@ async fn fight_in_game(
         return Ok(game_report(path, "fight", error, &differences, false));
     }
     let text = String::from_utf8_lossy(bytes);
-    let body = mechcore_document::fight::canonical_yaml(recorded.clone())?;
+    let format = if expanded {
+        mechcore_document::r#match::MatchFormat::Expanded
+    } else {
+        mechcore_document::r#match::MatchFormat::Compact
+    };
+    let body = mechcore_document::fight::canonical_yaml_with(recorded.clone(), format)?;
     let header: String = text
         .lines()
         .take_while(|line| line.starts_with('#') || line.trim().is_empty())
@@ -463,7 +477,8 @@ async fn recording_in_game(
                 .unwrap_or(Path::new(".")),
         )
         .map_err(|error| format!("cannot stage the recording: {error}"))?;
-    let (recorded, written) = match record(layout, instrument, staged.path(), session).await {
+    let (recorded, written) = match record(layout, instrument, staged.path(), session, false).await
+    {
         Ok(recorded) => recorded,
         Err(refused) => return Ok(game_report(path, "mcfr", Some(refused), &[], false)),
     };
@@ -489,6 +504,7 @@ async fn record(
     instrument: Vec<mechcore_protocol::InstrumentChannel>,
     directory: &Path,
     session: &Arc<Session>,
+    expanded: bool,
 ) -> Result<(mechcore_document::Fight, PathBuf), String> {
     let output = directory.join("recording.mcfr");
     crate::game::Record::Layout {
@@ -500,9 +516,13 @@ async fn record(
     .run(session, false)
     .await
     .map_err(|failure| format!("the game does not fight it: {}", failure.reason()))?;
-    let recorded = crate::outcome::fight(&output)
-        .map_err(|failure| failure.reason().to_owned())?
-        .normalized();
+    let recorded = if expanded {
+        crate::outcome::fight_expanded(&output)
+    } else {
+        crate::outcome::fight(&output)
+    }
+    .map_err(|failure| failure.reason().to_owned())?
+    .normalized();
     Ok((recorded, output))
 }
 
@@ -576,9 +596,10 @@ fn verify_match(
     let fights = checked.as_ref().ok().map(|_| {
         mechcore_document::coverage::fights(economy, stated, |layout| {
             let yaml = mechcore_document::canonical_yaml(layout.clone())?;
-            crate::convert::fought(|record| {
-                mechcore_simulation::simulate_document(yaml.as_bytes(), record, None)
-            })
+            crate::convert::fought(
+                |record| mechcore_simulation::simulate_document(yaml.as_bytes(), record, None),
+                false,
+            )
             .map_err(|failure| failure.reason().to_owned())
         })
     });

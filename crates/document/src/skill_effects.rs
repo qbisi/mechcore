@@ -24,6 +24,32 @@ const FLOAT_TOLERANCE: f64 = 1e-3;
 struct EffectsTable {
     schema: String,
     damage_skills: Vec<DamageRow>,
+    support_skills: Vec<SupportRow>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SupportRow {
+    id: i32,
+    unit_type_id: u32,
+    max_count: u32,
+    create_count_per_time: u32,
+    start_time: i64,
+    effect_range: i64,
+    sub_effect_move_speed: i64,
+    sub_effect_move_time: i64,
+    create_interval: i64,
+}
+
+/// Static configuration & schedule for an airdrop summon battle skill.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SummonSkillInfo {
+    pub id: i32,
+    pub unit_type_id: u32,
+    pub max_count: u32,
+    pub create_count_per_time: u32,
+    pub lands_tick: u64,
+    pub interval_ticks: u64,
+    pub spawn_radius_q32: i64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -96,6 +122,39 @@ fn expandable_skill_spec(skill_id: i32) -> Result<Option<ExpandableSkillSpec>, S
 /// Returns an error if the embedded skill effects table fails validation.
 pub fn is_expandable_release_skill(skill_id: i32) -> Result<bool, String> {
     Ok(expandable_skill_spec(skill_id)?.is_some())
+}
+
+/// Returns static summon schedule and spawn geometry for an airdrop support skill.
+///
+/// # Errors
+///
+/// Returns an error if the embedded skill effects table or landing ticks fail validation.
+pub fn summon_skill_info(skill_id: i32) -> Result<Option<SummonSkillInfo>, String> {
+    let table = effects_table()?;
+    let Some(row) = table.support_skills.iter().find(|r| r.id == skill_id) else {
+        return Ok(None);
+    };
+    let lands_tick = skill_lands_on(
+        row.start_time,
+        row.sub_effect_move_time,
+        row.sub_effect_move_speed,
+    )?;
+    let interval_raw = skill_ticks(row.create_interval)?;
+    let interval_ticks = u64::try_from(interval_raw.max(0)).unwrap_or(0);
+    let spawn_radius_q32 = if row.max_count >= 2 {
+        row.effect_range
+    } else {
+        0
+    };
+    Ok(Some(SummonSkillInfo {
+        id: row.id,
+        unit_type_id: row.unit_type_id,
+        max_count: row.max_count,
+        create_count_per_time: row.create_count_per_time,
+        lands_tick,
+        interval_ticks,
+        spawn_radius_q32,
+    }))
 }
 
 /// `CalculateAttackPositions`' line: the `step`th of `count` points

@@ -932,8 +932,20 @@ fn rpc_simulate_defaults_to_outcome_collect() {
     let (replies, stderr, st) = roundtrip(&[&req_str], &[]);
     assert!(st.success(), "stderr={stderr}");
     let outcome = &replies[0]["result"]["collect"]["outcome"];
-    assert!(outcome["blue"]["core_damage"].is_i64(), "{replies:?}");
-    assert!(outcome["red"]["core_damage"].is_i64(), "{replies:?}");
+    for side in ["blue", "red"] {
+        assert!(outcome[side]["core_damage"].is_i64(), "{replies:?}");
+        assert!(outcome[side]["score"].is_i64(), "{replies:?}");
+        assert!(outcome[side]["dynamic_score"].is_i64(), "{replies:?}");
+        assert!(outcome[side]["turned_score"].is_i64(), "{replies:?}");
+        assert_eq!(outcome[side]["towers"].as_array().unwrap().len(), 2);
+        for u in outcome[side]["units"].as_array().unwrap() {
+            assert!(u["alive"].is_u64(), "{u}");
+            assert!(u["max_hp"].is_i64(), "{u}");
+            assert!(u["death_ticks"].is_array(), "{u}");
+        }
+    }
+    assert_eq!(outcome["blue"]["score"], outcome["red"]["core_damage"]);
+    assert_eq!(outcome["red"]["score"], outcome["blue"]["core_damage"]);
     assert!(outcome["blue"].get("techs").is_none());
 }
 
@@ -1017,4 +1029,357 @@ fn rpc_catalog_export_and_param_validation() {
     assert_eq!(by_id(4)["error"]["data"]["kind"], "usage");
     assert_eq!(by_id(5)["error"]["code"], -32602);
     assert_eq!(by_id(5)["error"]["data"]["kind"], "usage");
+}
+
+fn layout_to_state(layout: &Value) -> Value {
+    let mut state = layout.clone();
+    state["kind"] = json!("state");
+    for side in ["blue", "red"] {
+        state[side]["reactor_core"] = json!(4500);
+        state[side]["supply"] = json!(0);
+        state[side]["next_index"] = json!({"unit": 100, "contraption": 100});
+        if let Some(skills) = state[side]
+            .get("battle_skills")
+            .and_then(Value::as_array)
+            .cloned()
+        {
+            let mut release_order = 0_usize;
+            let panel: Vec<Value> = skills
+                .into_iter()
+                .enumerate()
+                .map(|(idx, entry)| {
+                    let name = entry["name"].clone();
+                    if let Some(st) = entry.get("standing") {
+                        json!({"index": idx, "name": name, "cooldown": 0, "standing": [st]})
+                    } else {
+                        let order = release_order;
+                        release_order += 1;
+                        json!({"index": idx, "name": name, "cooldown": 0, "release": {"order": order, "target": {"area": entry["positions"]}}})
+                    }
+                })
+                .collect();
+            state[side]["battle_skills"] = Value::Array(panel);
+        }
+    }
+    state
+}
+
+fn assert_three_way_expanded_parity(dir: &Path, layout_yaml: &str) -> (Value, String) {
+    let layout_path = dir.join("layout.yaml");
+    let mcfr_path = dir.join("round.mcfr");
+    let fight_mcfr_path = dir.join("fight_mcfr.yaml");
+    let fight_layout_path = dir.join("fight_layout.yaml");
+    fs::write(&layout_path, layout_yaml).unwrap();
+
+    let st_mcfr = cli(
+        dir,
+        &["convert", "layout.yaml", "--to", "mcfr", "round.mcfr"],
+    );
+    assert!(
+        st_mcfr.status.success(),
+        "to mcfr failed: {}",
+        String::from_utf8_lossy(&st_mcfr.stderr)
+    );
+    assert!(mcfr_path.exists());
+
+    let from_mcfr_status = cli(
+        dir,
+        &[
+            "convert",
+            "round.mcfr",
+            "--to",
+            "fight",
+            "--expanded",
+            "fight_mcfr.yaml",
+        ],
+    );
+    assert!(
+        from_mcfr_status.status.success(),
+        "mcfr -> expanded fight failed: {}",
+        String::from_utf8_lossy(&from_mcfr_status.stderr)
+    );
+
+    let from_layout_status = cli(
+        dir,
+        &[
+            "convert",
+            "layout.yaml",
+            "--to",
+            "fight",
+            "--expanded",
+            "fight_layout.yaml",
+        ],
+    );
+    assert!(
+        from_layout_status.status.success(),
+        "layout -> expanded fight failed: {}",
+        String::from_utf8_lossy(&from_layout_status.stderr)
+    );
+
+    let fight_mcfr_yaml = fs::read_to_string(&fight_mcfr_path).unwrap();
+    let fight_layout_yaml = fs::read_to_string(&fight_layout_path).unwrap();
+    let fight_mcfr: Value = serde_yaml::from_str(&fight_mcfr_yaml).unwrap();
+    let fight_layout: Value = serde_yaml::from_str(&fight_layout_yaml).unwrap();
+    assert_eq!(fight_mcfr["outcome"], fight_layout["outcome"]);
+
+    let layout_val: Value = serde_yaml::from_str(layout_yaml).unwrap();
+    let req = json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "simulate",
+        "params": {
+            "context": {"state": layout_to_state(&layout_val)}
+        }
+    });
+    let (replies, stderr, st_rpc) = roundtrip(&[&req.to_string()], &[]);
+    assert!(st_rpc.success(), "rpc simulate stderr={stderr}");
+    assert_eq!(replies[0]["result"]["settled"], true, "{replies:?}");
+    let rpc_outcome = &replies[0]["result"]["collect"]["outcome"];
+    assert_eq!(fight_mcfr["outcome"], *rpc_outcome);
+
+    let st_verify = cli(dir, &["verify", "fight_mcfr.yaml"]);
+    assert!(
+        st_verify.status.success(),
+        "verify expanded fight failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&st_verify.stdout),
+        String::from_utf8_lossy(&st_verify.stderr)
+    );
+
+    (fight_mcfr, fight_mcfr_yaml)
+}
+
+#[test]
+fn rpc_expanded_outcome_parity_rebirth_evolution_mind_control_and_towers() {
+    let dir = TempDir::new().unwrap();
+    let layout = "\
+kind: layout
+map_id: 1021
+seed: 4242
+round: 2
+blue:
+  techs:
+    rhino: [combat_evolvement]
+    phoenix: [quantum_reassembly]
+    crawler: [replicate]
+  units:
+  - {name: rhino, index: 0, position: {x: 5, y: -35}}
+  - {name: phoenix, index: 1, position: {x: 0, y: -150}}
+  - {name: crawler, index: 2, position: {x: 5, y: -180}}
+red:
+  units:
+  - {name: hacker, index: 0, position: {x: 5, y: -45}, equipments: [dominion_core]}
+  - {name: arclight, index: 1, position: {x: 0, y: -80}}
+  - {name: phoenix, index: 2, position: {x: 0, y: -220}}
+";
+    let (fight, fight_yaml) = assert_three_way_expanded_parity(dir.path(), layout);
+    let outcome = &fight["outcome"];
+
+    // Aligned totals on both sides.
+    assert_eq!(outcome["blue"]["score"], outcome["red"]["core_damage"]);
+    assert_eq!(outcome["red"]["score"], outcome["blue"]["core_damage"]);
+
+    // Blue Rhino with Combat Evolvement must show dynamically grown max_hp (> base 18758).
+    let rhino = &outcome["blue"]["units"][0];
+    assert_eq!(rhino["index"], 0);
+    assert!(
+        rhino["max_hp"].as_i64().unwrap() > 18758,
+        "expected Combat Evolvement max_hp growth, got {rhino}"
+    );
+    // Mind-controlled / killed exit accounting: alive + death_ticks.len() == catalog member count.
+    assert_eq!(
+        rhino["alive"].as_u64().unwrap() + rhino["death_ticks"].as_array().unwrap().len() as u64,
+        1
+    );
+    if rhino["alive_turned"].as_u64().unwrap() > 0 {
+        assert!(outcome["red"]["turned_score"].as_i64().unwrap() > 0);
+    }
+
+    // Tampering an expanded field (e.g. max_hp) must fail `mechcore verify`.
+    let tampered = fight_yaml.replacen(
+        &format!("max_hp: {}", rhino["max_hp"].as_i64().unwrap()),
+        &format!("max_hp: {}", rhino["max_hp"].as_i64().unwrap() + 1),
+        1,
+    );
+    fs::write(dir.path().join("tampered.yaml"), tampered).unwrap();
+    let st_tampered = cli(dir.path(), &["verify", "tampered.yaml"]);
+    assert!(
+        !st_tampered.status.success(),
+        "verify unexpectedly accepted tampered expanded max_hp"
+    );
+
+    // `format --expanded` preserves expanded outcome byte-for-byte, while `format` collapses to compact.
+    let fmt_exp = cli(dir.path(), &["format", "--expanded", "fight_mcfr.yaml"]);
+    assert!(
+        fmt_exp.status.success(),
+        "{}",
+        String::from_utf8_lossy(&fmt_exp.stderr)
+    );
+    assert_eq!(String::from_utf8(fmt_exp.stdout).unwrap(), fight_yaml);
+
+    let fmt_compact = cli(dir.path(), &["format", "fight_mcfr.yaml"]);
+    assert!(
+        fmt_compact.status.success(),
+        "{}",
+        String::from_utf8_lossy(&fmt_compact.stderr)
+    );
+    let compact_doc: Value = serde_yaml::from_slice(&fmt_compact.stdout).unwrap();
+    assert!(compact_doc["outcome"]["blue"].get("score").is_none());
+    assert!(compact_doc["outcome"]["blue"].get("towers").is_none());
+    assert!(compact_doc["outcome"]["blue"].get("summons").is_none());
+}
+
+#[test]
+fn rpc_expanded_outcome_parity_rebirth_mind_control_and_score_conservation() {
+    let dir = TempDir::new().unwrap();
+    // Phoenix (quantum_reassembly) dies near enemy Fortress then reborns and fights Hacker/Steel Balls.
+    let layout = "\
+kind: layout
+map_id: 1021
+seed: 536648839
+round: 2
+blue:
+  officers: [fortified_hacker]
+  techs:
+    phoenix: [quantum_reassembly]
+  units:
+  - {name: hacker, index: 0, position: {x: 5, y: -25}, level: 9}
+  - {name: phoenix, index: 1, position: {x: -60, y: -40}}
+  - {name: phoenix, index: 2, position: {x: 120, y: -260}}
+red:
+  techs:
+    fortress: [anti_air_barrage]
+  units:
+  - {name: hacker, index: 0, position: {x: 5, y: -25}, equipments: [dominion_core]}
+  - {name: steel_ball, index: 1, position: {x: 105, y: -50}}
+  - {name: fortress, index: 2, position: {x: -40, y: -40}}
+";
+    let (fight, _) = assert_three_way_expanded_parity(dir.path(), layout);
+    let outcome = &fight["outcome"];
+
+    // Verify full score accounting equation on both sides:
+    // side.score == sum(units.score) + sum(summons.score) + dynamic_score + turned_score == opp.core_damage
+    for (side, opp) in [("blue", "red"), ("red", "blue")] {
+        let s = &outcome[side];
+        let u_sum: i64 = s["units"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|u| u["score"].as_i64().unwrap())
+            .sum();
+        let sum_sum: i64 = s.get("summons").and_then(Value::as_array).map_or(0, |arr| {
+            arr.iter().map(|m| m["score"].as_i64().unwrap()).sum()
+        });
+        let expected = u_sum
+            + sum_sum
+            + s["dynamic_score"].as_i64().unwrap()
+            + s["turned_score"].as_i64().unwrap();
+        assert_eq!(s["score"].as_i64().unwrap(), expected, "{side}: {s}");
+        assert_eq!(s["score"], outcome[opp]["core_damage"], "{side}: {s}");
+    }
+
+    // At least one side had alive_turned > 0, and opposite turned_score matched.
+    let blue_turned_from_units: i64 = outcome["blue"]["units"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|u| u["turned_score"].as_i64().unwrap())
+        .sum();
+    let red_turned_from_units: i64 = outcome["red"]["units"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|u| u["turned_score"].as_i64().unwrap())
+        .sum();
+    assert!(
+        blue_turned_from_units > 0 || red_turned_from_units > 0,
+        "expected mind-control turnover in {outcome}"
+    );
+    assert_eq!(
+        outcome["red"]["turned_score"].as_i64().unwrap(),
+        blue_turned_from_units
+    );
+    assert_eq!(
+        outcome["blue"]["turned_score"].as_i64().unwrap(),
+        red_turned_from_units
+    );
+}
+
+#[test]
+fn rpc_expanded_outcome_parity_constructions_shields_missiles_summons_and_oils() {
+    let dir = TempDir::new().unwrap();
+    let layout = "\
+kind: layout
+map_id: 1021
+seed: 4242
+round: 3
+blue:
+  units:
+  - {name: crawler, index: 0, position: {x: 5, y: -80}}
+  - {name: mustang, index: 1, position: {x: 55, y: -120}}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 0, y: -35}}
+  - {name: rapid_fire_turret, index: 1, position: {x: 80, y: -60}}
+  contraptions:
+  - {name: shield, index: 0, position: {x: -50, y: -110}}
+  - {name: interceptor, index: 1, position: {x: 55, y: -65}}
+  - {name: missile, index: 2, position: {x: 5, y: -65}}
+  - {name: missile, index: 3, position: {x: 205, y: -255}}
+  battle_skills:
+  - {name: shield_airdrop, standing: {position: {x: -140, y: -140}}}
+  - {name: wasp_swarm, positions: [{x: 0, y: -90}]}
+  - {name: sticky_oil_bomb, positions: [{x: -30, y: -120}, {x: 60, y: -120}]}
+red:
+  units:
+  - {name: crawler, index: 0, position: {x: 5, y: -40}}
+  - {name: marksman, index: 1, position: {x: -60, y: -180}}
+  constructions:
+  - {name: anti_armor_turret, index: 0, position: {x: -80, y: -60}}
+  contraptions:
+  - {name: interceptor, index: 0, position: {x: -55, y: -65}}
+  - {name: missile, index: 1, position: {x: -5, y: -65}}
+  battle_skills:
+  - {name: shield_airdrop, positions: [{x: 40, y: -90}]}
+";
+    let (fight, _) = assert_three_way_expanded_parity(dir.path(), layout);
+    let outcome = &fight["outcome"];
+
+    // Constuctions: blue has wall (5 segments max) + turret.
+    assert_eq!(
+        outcome["blue"]["constructions"].as_array().unwrap().len(),
+        2
+    );
+    assert_eq!(outcome["red"]["constructions"].as_array().unwrap().len(), 1);
+
+    // Shields: blue has contraption + standing battle_skill; red has airdrop release.
+    assert_eq!(outcome["blue"]["shields"].as_array().unwrap().len(), 2);
+    assert_eq!(outcome["red"]["shields"].as_array().unwrap().len(), 1);
+
+    // Interceptors & Missiles dense.
+    assert_eq!(outcome["blue"]["interceptors"].as_array().unwrap().len(), 1);
+    let blue_missiles = outcome["blue"]["missiles"].as_array().unwrap();
+    assert_eq!(blue_missiles.len(), 2);
+    // Missile index 2 fires at approaching enemies; far corner missile 3 stays untriggered.
+    assert_eq!(blue_missiles[1]["index"], 3);
+    assert_eq!(blue_missiles[1]["retained"], true);
+    assert_eq!(blue_missiles[1]["status"], "untriggered");
+    assert_ne!(blue_missiles[0]["status"], "untriggered");
+    assert!(blue_missiles[0]["triggered_tick"].is_u64());
+    assert!(blue_missiles[0]["target"].is_object());
+    assert!(blue_missiles[0]["damage_real"].is_i64());
+    assert!(blue_missiles[0]["kills"].is_i64());
+
+    // Summons: blue wasp_swarm (ordinal 1 -> normalized 1).
+    let summons = outcome["blue"]["summons"].as_array().unwrap();
+    assert_eq!(summons.len(), 1);
+    assert!(summons[0]["spawned"].as_u64().unwrap() <= 12);
+    assert_eq!(
+        summons[0]["alive"].as_u64().unwrap()
+            + summons[0]["death_ticks"].as_array().unwrap().len() as u64,
+        summons[0]["spawned"].as_u64().unwrap()
+    );
+
+    // Oils: dense entry with explicit retained bool.
+    let oils = outcome["blue"]["oils"].as_array().unwrap();
+    assert_eq!(oils.len(), 1);
+    assert!(oils[0]["retained"].is_boolean());
 }

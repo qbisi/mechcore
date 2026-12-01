@@ -266,7 +266,7 @@ mechcore rpc [--parallel <N>]
 
 - **空对象 `{}`**：不采集任何额外输出，返回 `collect: {}`。省略 `collect` 字段等价于 `{"outcome": "outcome"}`。
 - **内置预设**：
-  - `"outcome"`：仅在 `settled: true` 时产出，返回与 `convert --to fight`（[fight.md](../document/fight.md#结局段outcome)）一致的 `{"blue": ..., "red": ...}` 双方战斗结局结构（含 `core_damage`、战后经验 `units`、未存留 `shields`/`interceptors`/`missiles` 及新油田留存 `oils`，不含重复布局输入）；
+  - `"outcome"`：仅在 `settled: true` 时产出，返回与 `convert --to fight --expanded` 一致的[展开战果](../document/fight.md#展开战果expanded) `{"blue": ..., "red": ...}`（含双方 `core_damage` / `score` / `dynamic_score` / `turned_score`、全量 `units` / `summons` / `towers` / `constructions` 与稠密 `shields` / `interceptors` / `missiles` / `oils` 统计明细，不含重复布局输入）；
   - `"core_damage"`：仅在 `settled: true` 时产出，返回 `{"blue": <i64>, "red": <i64>}`；
   - `"preview"`：在战前初始化完成边界（`tick: 0`）采集完整部署预览（含单位经军官/科技/装备修正后的成员属性、预搜索锁定关系 `locks`/`locked_by` 与护盾/城墙重定向后的攻击关系 `attacks`/`attacked_by`，定义同 [cli.md](cli.md#preview)）；
   - `"opening_deaths"`：返回开局每支编队成员对象及其观测到的首次阵亡帧号列表 `[{"object": <ObjectRef>, "first_death_tick": <u32 | null>}, ...]`。

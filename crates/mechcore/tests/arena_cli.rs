@@ -325,7 +325,10 @@ fn assert_trial_matches_mcfr(dir: &Path, match_bytes: &[u8]) {
         assert_eq!(row["last_hit"]["source"]["id"], sql[11]);
         assert_eq!(row["last_hit"]["amount"], sql[12]);
     }
-    let fight = success(cli(dir, &["convert", "round.mcfr", "--to", "fight"]));
+    let fight = success(cli(
+        dir,
+        &["convert", "round.mcfr", "--to", "fight", "--expanded"],
+    ));
     let fight: Value = serde_yaml::from_slice(&fight).unwrap();
     for side in ["blue", "red"] {
         assert_eq!(collected["outcome"][side], fight["outcome"][side]);

@@ -11,6 +11,7 @@ mod format;
 mod game;
 mod kind;
 mod outcome;
+mod outcome_stats;
 mod play;
 mod preview;
 mod profile;
