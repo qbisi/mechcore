@@ -191,7 +191,7 @@ mechcore solve <match.yaml|state.yaml> --side blue|red --bot '<command>' \
 
 - **`tech_loadout` 恒展开**：`problem.state.blue.tech_loadout` 与 `problem.state.red.tech_loadout` 一律写为 `{unit: [tech, ...]}` 映射（外层按单位 ID 升序、内层按科技 ID 升序），即使属于全科技配置也完整展开，不使用 `"full"` 或 Base64url 位图；
 - **`reinforce_pool` 恒展开**：当 `reinforce: true` 时，`problem.state.reinforce_pool`（含 `round: 0` 开局态的初始普通增援池与 `round >= 1` 常规回合的当前活跃池）以及 `problem.history` 中各回合 `state.reinforce_pool` 一律写为完整卡牌名数组 `[card_name, ...]`（按卡牌 ID 升序，对应 [state.md](../document/state.md#2-共享随机流与普通增援池) 定义的展开形态），不使用 `{removed, added}` 差值；当 `reinforce: false` 时省略；
-- **战场技能 `sub_effects` 恒展开**：`problem.state`（与 `problem.history`）中 `battle_skills` 的滞留 `sticky_oil_bomb`（以及经 `act`/`convert` 展开的打击/地形释放条目）附带 `sub_effects` 子效果坐标与 `coverage`（参见 [state.md](../document/state.md#4-展开态战场技能与-sub_effects-字段)），塔强化等级统一使用 `tower_strengthen_levels`；静态实体 `footprint` 与塔固定局部坐标通过反向 `catalog` 方法读取。
+- **随机圆技能 `sub_effects` 恒展开**：`problem.state` 中经 `act`/`convert` 展开的随机圆战场技能释放条目（`orbital_bombardment`、`lightning_storm`）附带 `sub_effects` 子效果坐标与半径（参见 [state.md](../document/state.md#4-展开态战场技能与-sub_effects-字段)），塔强化等级统一使用 `tower_strengthen_levels`；静态实体 `footprint`、塔固定局部坐标与其余技能的几何/落地调度/油田网格模板通过反向 `catalog` 方法读取。
 - **信息隔离不变量**：`problem` 仅包含当前回合开局态与已完成的历史回合，绝不暴露对手在本回合的任何未结算或已提交决策。
 
 ---

@@ -988,6 +988,30 @@ fn rpc_catalog_export_and_param_validation() {
     assert_eq!(cat1["blueprints"].as_object().unwrap().len(), 4);
     assert_eq!(cat1["equipments"].as_object().unwrap().len(), 22);
     assert_eq!(cat1["energy_tower_skills"].as_object().unwrap().len(), 2);
+    assert_eq!(
+        cat1["battle_skills"]["orbital_bombardment"]["shape"],
+        "random_circle"
+    );
+    assert_eq!(
+        cat1["battle_skills"]["orbital_bombardment"]["sub_effect_count"],
+        15
+    );
+    assert_eq!(cat1["battle_skills"]["ion_blast"]["shape"], "line");
+    assert_eq!(
+        cat1["battle_skills"]["ion_blast"]["landing_ticks"]
+            .as_array()
+            .unwrap()
+            .len(),
+        60
+    );
+    assert_eq!(cat1["battle_skills"]["sticky_oil_bomb"]["grid_size"], 5.0);
+    assert_eq!(
+        cat1["battle_skills"]["sticky_oil_bomb"]["grid_template"]
+            .as_array()
+            .unwrap()
+            .len(),
+        12
+    );
 
     assert_eq!(by_id(4)["error"]["code"], -32602);
     assert_eq!(by_id(4)["error"]["data"]["kind"], "usage");

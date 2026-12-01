@@ -45,7 +45,7 @@ pub(crate) fn expand_round_side_json(
     {
         let expanded_releases =
             crate::skill_effects::expand_side_releases(round, team, &side.battle_skills)?;
-        for (idx, (item, skill)) in skills.iter_mut().zip(&side.battle_skills).enumerate() {
+        for (idx, item) in skills.iter_mut().enumerate() {
             let Some(obj) = item.as_object_mut() else {
                 continue;
             };
@@ -56,19 +56,6 @@ pub(crate) fn expand_round_side_json(
                     "sub_effects".into(),
                     serde_json::to_value(sub_effects).map_err(|e| e.to_string())?,
                 );
-            }
-            if let Some(JsonValue::Array(standing_arr)) = obj.get_mut("standing") {
-                for (s_item, standing) in standing_arr.iter_mut().zip(&skill.standing) {
-                    if let crate::layout::Standing::Oil(oil) = standing
-                        && let Some(s_obj) = s_item.as_object_mut()
-                    {
-                        let sub_effects = crate::skill_effects::expand_standing_oil(team, oil)?;
-                        s_obj.insert(
-                            "sub_effects".into(),
-                            serde_json::to_value(&sub_effects).map_err(|e| e.to_string())?,
-                        );
-                    }
-                }
             }
         }
     }
@@ -110,9 +97,8 @@ fn attach_battle_skill_sub_effects_yaml(
     };
     let expanded_releases = crate::skill_effects::expand_side_releases(round, team, skills)?;
     let key_release = YamlValue::String("release".into());
-    let key_standing = YamlValue::String("standing".into());
     let key_sub = YamlValue::String("sub_effects".into());
-    for (idx, (item, skill)) in seq.iter_mut().zip(skills).enumerate() {
+    for (idx, item) in seq.iter_mut().enumerate() {
         let Some(map) = item.as_mapping_mut() else {
             continue;
         };
@@ -125,22 +111,6 @@ fn attach_battle_skill_sub_effects_yaml(
                 key_sub.clone(),
                 serde_yaml::to_value(sub_effects).map_err(|e| e.to_string())?,
             );
-        }
-        if let Some(standing_seq) = map
-            .get_mut(&key_standing)
-            .and_then(YamlValue::as_sequence_mut)
-        {
-            for (s_item, standing) in standing_seq.iter_mut().zip(&skill.standing) {
-                if let crate::layout::Standing::Oil(oil) = standing
-                    && let Some(s_map) = s_item.as_mapping_mut()
-                {
-                    let sub_effects = crate::skill_effects::expand_standing_oil(team, oil)?;
-                    s_map.insert(
-                        key_sub.clone(),
-                        serde_yaml::to_value(&sub_effects).map_err(|e| e.to_string())?,
-                    );
-                }
-            }
         }
     }
     Ok(())
@@ -239,24 +209,11 @@ fn strip_battle_skill_sub_effects(
             )?;
         }
         for (s_idx, raw_stand) in stand_subs.into_iter().enumerate() {
-            let Some(raw_s) = raw_stand else {
-                continue;
-            };
-            let Some(crate::layout::Standing::Oil(oil)) = skill.standing.get(s_idx) else {
+            if raw_stand.is_some() {
                 return Err(format!(
                     "{side_name} battle_skills[{idx}].standing[{s_idx}] must not carry sub_effects"
                 ));
-            };
-            let expected = crate::skill_effects::expand_standing_oil(team, oil)?;
-            let actual: Vec<crate::skill_effects::ExpandedSubEffect> =
-                serde_yaml::from_value(raw_s).map_err(|e| {
-                    format!("{side_name} battle_skills[{idx}].standing[{s_idx}].sub_effects: {e}")
-                })?;
-            crate::skill_effects::validate_sub_effects(
-                &expected,
-                &actual,
-                &format!("{side_name} battle_skills[{idx}].standing[{s_idx}]"),
-            )?;
+            }
         }
     }
     Ok(())
@@ -277,9 +234,8 @@ pub(crate) fn expand_layout_side_yaml(
     };
     let expanded_releases =
         crate::skill_effects::expand_layout_releases(round, team, &side.battle_skills)?;
-    let key_standing = YamlValue::String("standing".into());
     let key_sub = YamlValue::String("sub_effects".into());
-    for (idx, (item, entry)) in seq.iter_mut().zip(&side.battle_skills).enumerate() {
+    for (idx, item) in seq.iter_mut().enumerate() {
         let Some(map) = item.as_mapping_mut() else {
             continue;
         };
@@ -287,17 +243,6 @@ pub(crate) fn expand_layout_side_yaml(
             map.insert(
                 key_sub.clone(),
                 serde_yaml::to_value(sub_effects).map_err(|e| e.to_string())?,
-            );
-        }
-        if let crate::layout::BattleSkillEntry::Standing(crate::layout::Standing::Oil(oil)) = entry
-            && let Some(s_map) = map
-                .get_mut(&key_standing)
-                .and_then(YamlValue::as_mapping_mut)
-        {
-            let sub_effects = crate::skill_effects::expand_standing_oil(team, oil)?;
-            s_map.insert(
-                key_sub.clone(),
-                serde_yaml::to_value(&sub_effects).map_err(|e| e.to_string())?,
             );
         }
     }
@@ -379,7 +324,7 @@ fn strip_layout_battle_skill_sub_effects(
         .map_err(|e| format!("{side_name} battle_skills: {e}"))?;
     let expected_releases = crate::skill_effects::expand_layout_releases(round, team, &entries)?;
 
-    for (idx, (entry, (top_sub, s_sub))) in entries
+    for (idx, (_entry, (top_sub, s_sub))) in entries
         .iter()
         .zip(item_subs.into_iter().zip(stand_subs))
         .enumerate()
@@ -399,24 +344,10 @@ fn strip_layout_battle_skill_sub_effects(
                 &format!("{side_name} battle_skills[{idx}]"),
             )?;
         }
-        if let Some(raw_stand) = s_sub {
-            let crate::layout::BattleSkillEntry::Standing(crate::layout::Standing::Oil(oil)) =
-                entry
-            else {
-                return Err(format!(
-                    "{side_name} battle_skills[{idx}].standing must not carry sub_effects"
-                ));
-            };
-            let expected = crate::skill_effects::expand_standing_oil(team, oil)?;
-            let actual: Vec<crate::skill_effects::ExpandedSubEffect> =
-                serde_yaml::from_value(raw_stand).map_err(|e| {
-                    format!("{side_name} battle_skills[{idx}].standing.sub_effects: {e}")
-                })?;
-            crate::skill_effects::validate_sub_effects(
-                &expected,
-                &actual,
-                &format!("{side_name} battle_skills[{idx}].standing"),
-            )?;
+        if s_sub.is_some() {
+            return Err(format!(
+                "{side_name} battle_skills[{idx}].standing must not carry sub_effects"
+            ));
         }
     }
     Ok(())

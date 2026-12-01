@@ -675,12 +675,13 @@ match document, `--expanded` writes each side's `tech_loadout` as an
 expanded unit-to-technology mapping (instead of `"full"` or the compact
 Base64url bitset), each round's `reinforce_pool` (including round 0, when
 reinforcements are enabled) as the full active ordinary reinforcement pool card
-list (instead of the `{removed, added}` delta), and expanded `sub_effects`
-(with `coverage`) on expandable battle skill releases and standing
-`sticky_oil_bomb` entries; for a layout or fight document, `--expanded` expands
-deterministic `battle_skills` `sub_effects` (with `coverage` on standing
-`sticky_oil_bomb` entries) on `blue` and `red`. Without `--expanded`, expanded
-inputs are validated and normalized back to compact canonical form.
+list (instead of the `{removed, added}` delta); for a layout or fight document,
+`--expanded` expands `sub_effects` on random-circle `battle_skills` releases
+(`orbital_bombardment`, `lightning_storm`) on `blue` and `red` (standing
+`sticky_oil_bomb` and static-geometry skills stay unexpanded; their geometry,
+landing schedules, and oil grid template live in `catalog`). Without
+`--expanded`, expanded inputs are validated and normalized back to compact
+canonical form.
 
 Fight assertion SQL is formatted with `syntaqlite`'s built-in SQLite dialect
 and default style: 80-column lines, two-space indentation, uppercase keywords

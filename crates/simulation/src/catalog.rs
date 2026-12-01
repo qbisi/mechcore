@@ -14,7 +14,7 @@ use mechcore_document::{
         officer_name, unit_technology_name,
     },
     reactor_damage,
-    skill_effects::skill_lands_on,
+    skill_effects::{oil_circle_template_mask, skill_lands_on, skill_schedule_landings},
     targets::{Targets, UnitSize},
 };
 use serde::Serialize;
@@ -440,9 +440,36 @@ struct MissileBuffSpec {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum SkillShapeSpec {
+    Point,
+    Line,
+    RandomCircle,
+}
+
+fn skill_shape(effect_range_type: i32, skill_id: i32, name: &str) -> Result<SkillShapeSpec> {
+    match effect_range_type {
+        0 => Ok(SkillShapeSpec::Point),
+        1 => Ok(SkillShapeSpec::Line),
+        2 => Ok(SkillShapeSpec::RandomCircle),
+        other => Err(Error::new(format!(
+            "battle skill {skill_id} ({name}) has unsupported effect_range_type {other}"
+        ))),
+    }
+}
+
+#[derive(Serialize)]
 #[serde(tag = "category", rename_all = "snake_case")]
 enum BattleSkillSpec {
     Damage {
+        shape: SkillShapeSpec,
+        radius: f64,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        effect_range: Option<f64>,
+        sub_effect_count: u32,
+        lands_tick: u64,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        landing_ticks: Vec<u64>,
         sub_effect_damage: i64,
         crosses_shields: bool,
         direct_hit: bool,
@@ -450,6 +477,10 @@ enum BattleSkillSpec {
         buff: Option<SkillBuffSpec>,
     },
     Buff {
+        shape: SkillShapeSpec,
+        radius: f64,
+        sub_effect_count: u32,
+        lands_tick: u64,
         sub_effect_damage: i32,
         energy_shield_damage: i64,
         crosses_shields: bool,
@@ -458,6 +489,16 @@ enum BattleSkillSpec {
     },
     Terrain {
         terrain_kind: TerrainKind,
+        shape: SkillShapeSpec,
+        radius: f64,
+        sub_effect_count: u32,
+        lands_tick: u64,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        landing_ticks: Vec<u64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        grid_size: Option<f64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        grid_template: Option<Vec<u32>>,
         rounds: i32,
         #[serde(skip_serializing_if = "Option::is_none")]
         life_time: Option<f64>,
@@ -1534,22 +1575,52 @@ fn support_skill_to_spec(units: &UnitConfigs, row: &SupportSkillRow) -> Result<B
     })
 }
 
-fn build_battle_skills(
-    units: &UnitConfigs,
-    table: &CommanderSkillEffects,
-) -> Result<BTreeMap<String, BattleSkillSpec>> {
-    let mut map = BTreeMap::new();
-    let skill_key = |id: i32, fallback: &str| -> Result<String> {
-        commander_skill_name(id)
-            .map(str::to_owned)
-            .ok_or_else(|| Error::new(format!("commander skill {id} ({fallback}) missing name")))
+fn skill_landing_schedule(
+    start_time: i64,
+    move_time: i64,
+    move_speed: i64,
+    interval_time: i64,
+    sub_effect_count: u32,
+) -> Result<(u32, u64, Vec<u64>)> {
+    let count = sub_effect_count.max(1);
+    let landings = skill_schedule_landings(start_time, move_time, move_speed, interval_time, count)
+        .map_err(Error::new)?;
+    let landing_ticks = if count > 1 {
+        landings.iter().map(|(t, _)| *t).collect()
+    } else {
+        Vec::new()
     };
+    Ok((count, landings[0].0, landing_ticks))
+}
 
+fn skill_key(id: i32, fallback: &str) -> Result<String> {
+    commander_skill_name(id)
+        .map(str::to_owned)
+        .ok_or_else(|| Error::new(format!("commander skill {id} ({fallback}) missing name")))
+}
+
+fn insert_damage_skills(
+    table: &CommanderSkillEffects,
+    map: &mut BTreeMap<String, BattleSkillSpec>,
+) -> Result<()> {
     for row in table.damage_skills() {
-        let name = skill_key(row.id, &row.name)?;
+        let (sub_effect_count, lands_tick, landing_ticks) = skill_landing_schedule(
+            row.start_time,
+            row.sub_effect_move_time,
+            row.sub_effect_move_speed,
+            row.sub_effect_interval_time,
+            row.sub_effect_count,
+        )?;
         map.insert(
-            name,
+            skill_key(row.id, &row.name)?,
             BattleSkillSpec::Damage {
+                shape: skill_shape(row.effect_range_type, row.id, &row.name)?,
+                radius: q32_to_f64_rounded(row.sub_effect_range),
+                effect_range: (row.effect_range != row.sub_effect_range && row.effect_range > 0)
+                    .then(|| q32_to_f64_rounded(row.effect_range)),
+                sub_effect_count,
+                lands_tick,
+                landing_ticks,
                 sub_effect_damage: row.sub_effect_damage,
                 crosses_shields: row.cross_advanced_shield,
                 direct_hit: row.direct_hit,
@@ -1557,16 +1628,31 @@ fn build_battle_skills(
             },
         );
     }
+    Ok(())
+}
 
+fn insert_buff_skills(
+    table: &CommanderSkillEffects,
+    map: &mut BTreeMap<String, BattleSkillSpec>,
+) -> Result<()> {
     for row in table.buff_skills() {
-        let name = skill_key(row.id, &row.name)?;
+        let lands_tick = skill_lands_on(
+            row.start_time,
+            row.sub_effect_move_time,
+            row.sub_effect_move_speed,
+        )
+        .map_err(Error::new)?;
         let buff = buff_row_to_spec(&row.buff);
         let harmful = buff.life_change_rate < 0.0
             || buff.move_speed_rate < 0.0
             || buff.amplify_damage_rate > 0.0;
         map.insert(
-            name,
+            skill_key(row.id, &row.name)?,
             BattleSkillSpec::Buff {
+                shape: skill_shape(row.effect_range_type, row.id, &row.name)?,
+                radius: q32_to_f64_rounded(row.effect_range),
+                sub_effect_count: 1,
+                lands_tick,
                 sub_effect_damage: row.sub_effect_damage,
                 energy_shield_damage: row.energy_shield_damage,
                 crosses_shields: row.cross_advanced_shield,
@@ -1575,13 +1661,36 @@ fn build_battle_skills(
             },
         );
     }
+    Ok(())
+}
 
+fn insert_terrain_skills(
+    table: &CommanderSkillEffects,
+    map: &mut BTreeMap<String, BattleSkillSpec>,
+) -> Result<()> {
     for row in table.terrain_skills() {
-        let name = skill_key(row.id, &row.name)?;
+        let (sub_effect_count, lands_tick, landing_ticks) = skill_landing_schedule(
+            row.start_time,
+            row.sub_effect_move_time,
+            row.sub_effect_move_speed,
+            row.sub_effect_interval_time,
+            row.sub_effect_count,
+        )?;
+        let is_oil = row.kind == TerrainKind::Oil;
         map.insert(
-            name,
+            skill_key(row.id, &row.name)?,
             BattleSkillSpec::Terrain {
                 terrain_kind: row.kind,
+                shape: skill_shape(row.effect_range_type, row.id, &row.name)?,
+                radius: q32_to_f64_rounded(row.sub_effect_range),
+                sub_effect_count,
+                lands_tick,
+                landing_ticks,
+                grid_size: is_oil.then_some(5.0),
+                grid_template: is_oil
+                    .then(|| oil_circle_template_mask(row.sub_effect_range))
+                    .transpose()
+                    .map_err(Error::new)?,
                 rounds: row.effect_duration,
                 life_time: (row.life_time > 0).then(|| q32_to_f64_rounded(row.life_time)),
                 fire_life_time: (row.fire_life_time > 0)
@@ -1593,6 +1702,17 @@ fn build_battle_skills(
             },
         );
     }
+    Ok(())
+}
+
+fn build_battle_skills(
+    units: &UnitConfigs,
+    table: &CommanderSkillEffects,
+) -> Result<BTreeMap<String, BattleSkillSpec>> {
+    let mut map = BTreeMap::new();
+    insert_damage_skills(table, &mut map)?;
+    insert_buff_skills(table, &mut map)?;
+    insert_terrain_skills(table, &mut map)?;
 
     for row in table.support_skills() {
         let name = skill_key(row.id, &row.name)?;
@@ -2973,5 +3093,100 @@ mod tests {
 
         let melee_mode = &cat["technologies"]["centurion"]["melee_mode"]["mechanics"][0];
         assert_eq!(melee_mode["weapon_damage_rate"], 1.0);
+    }
+
+    #[test]
+    fn catalog_exports_battle_skill_geometry_schedules_and_oil_template() {
+        let cat = combat_catalog().unwrap();
+        let skills = &cat["battle_skills"];
+
+        for (name, radius) in [
+            ("missile_strike", 40.0),
+            ("nuke", 100.0),
+            ("orbital_javelin", 30.0),
+            ("heavy_missile_strike", 40.0),
+        ] {
+            let spec = &skills[name];
+            assert_eq!(spec["shape"], "point", "{name}");
+            assert_eq!(spec["radius"], radius, "{name}");
+            assert!(spec.get("effect_range").is_none(), "{name}");
+            assert_eq!(spec["sub_effect_count"], 1, "{name}");
+            assert!(spec["lands_tick"].as_u64().unwrap() > 0, "{name}");
+            assert!(spec.get("landing_ticks").is_none(), "{name}");
+        }
+
+        let ion = &skills["ion_blast"];
+        assert_eq!(ion["shape"], "line");
+        assert_eq!(ion["radius"], 20.0);
+        assert_eq!(ion["effect_range"], 180.0);
+        assert_eq!(ion["sub_effect_count"], 60);
+        let ion_ticks = ion["landing_ticks"].as_array().unwrap();
+        assert_eq!(ion_ticks.len(), 60);
+        let ion_first = ion["lands_tick"].as_u64().unwrap();
+        assert_eq!(ion_ticks[0], ion_first);
+        assert_eq!(ion_ticks[1], ion_first + 5);
+        assert_eq!(ion_ticks[2], ion_first + 11);
+
+        for (name, count) in [("orbital_bombardment", 15_usize), ("lightning_storm", 30)] {
+            let spec = &skills[name];
+            assert_eq!(spec["shape"], "random_circle", "{name}");
+            assert_eq!(spec["radius"], 30.0, "{name}");
+            assert_eq!(spec["effect_range"], 130.0, "{name}");
+            assert_eq!(spec["sub_effect_count"], count as u64, "{name}");
+            assert_eq!(
+                spec["landing_ticks"].as_array().unwrap().len(),
+                count,
+                "{name}"
+            );
+            assert_eq!(spec["landing_ticks"][0], spec["lands_tick"], "{name}");
+        }
+
+        for (name, radius) in [
+            ("electromagnetic_impact", 60.0),
+            ("electromagnetic_blast", 130.0),
+            ("photon_emission", 110.0),
+        ] {
+            let spec = &skills[name];
+            assert_eq!(spec["shape"], "point", "{name}");
+            assert_eq!(spec["radius"], radius, "{name}");
+            assert_eq!(spec["sub_effect_count"], 1, "{name}");
+            assert!(spec["lands_tick"].as_u64().unwrap() > 0, "{name}");
+        }
+
+        for (name, radius) in [
+            ("incendiary_bomb", 40.0),
+            ("sticky_oil_bomb", 30.0),
+            ("smoke_bomb", 50.0),
+            ("acid_blast", 40.0),
+        ] {
+            let spec = &skills[name];
+            assert_eq!(spec["shape"], "line", "{name}");
+            assert_eq!(spec["radius"], radius, "{name}");
+            assert_eq!(spec["sub_effect_count"], 7, "{name}");
+            let first = spec["lands_tick"].as_u64().unwrap();
+            let ticks = spec["landing_ticks"].as_array().unwrap();
+            assert_eq!(ticks.len(), 7, "{name}");
+            assert_eq!(ticks[0].as_u64().unwrap(), first, "{name}[0]");
+            assert!(
+                ticks
+                    .windows(2)
+                    .all(|w| w[1].as_u64().unwrap() > w[0].as_u64().unwrap()),
+                "{name}: strictly increasing ticks {ticks:?}"
+            );
+            assert_eq!(ticks[1].as_u64().unwrap(), first + 4, "{name}[1]");
+            if name == "sticky_oil_bomb" {
+                assert_eq!(spec["grid_size"], 5.0);
+                let tmpl = spec["grid_template"].as_array().unwrap();
+                assert_eq!(tmpl.len(), 12);
+                let total_bits: u32 = tmpl
+                    .iter()
+                    .map(|col| u32::try_from(col.as_u64().unwrap()).unwrap().count_ones())
+                    .sum();
+                assert_eq!(total_bits, 112);
+            } else {
+                assert!(spec.get("grid_size").is_none(), "{name}");
+                assert!(spec.get("grid_template").is_none(), "{name}");
+            }
+        }
     }
 }

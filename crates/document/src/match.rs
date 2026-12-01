@@ -3057,7 +3057,7 @@ mod tests {
     }
 
     #[test]
-    fn expanded_match_round_trips_standing_oil_sub_effects() {
+    fn expanded_match_does_not_expand_standing_oil_and_rejects_sub_effects() {
         let mut game = pool_fixture_match(false);
         let mut grid_rows = std::collections::BTreeMap::new();
         grid_rows.insert(0, Vec::new());
@@ -3103,10 +3103,14 @@ mod tests {
             });
 
         let expanded = super::canonical_yaml_with(&game, super::MatchFormat::Expanded).unwrap();
-        assert!(expanded.contains("sub_effects:"));
+        assert!(!expanded.contains("sub_effects:"));
         assert_eq!(super::read(expanded.as_bytes()).unwrap().unwrap(), game);
 
-        let tampered = expanded.replace("coverage: 1.0", "coverage: 0.5");
+        let tampered = expanded.replace(
+            "control_points: [{x: -30, y: 20}, {x: 30, y: 20}]",
+            "control_points: [{x: -30, y: 20}, {x: 30, y: 20}]\n      sub_effects: []",
+        );
+        assert_ne!(tampered, expanded);
         assert!(super::read(tampered.as_bytes()).is_err());
     }
 }
