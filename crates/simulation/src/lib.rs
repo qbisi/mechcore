@@ -20,7 +20,10 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-pub use fight::observe::{Observation, ObservationPlan, SettlementEvidence};
+pub use fight::observe::{
+    CreatedUnitEvidence, ExpandedEvidence, MissileEvidence, Observation, ObservationPlan,
+    SettlementEvidence,
+};
 pub use fight::{DeploymentPreview, PreviewAttackRelation, PreviewObject, PreviewRelation};
 pub use fight::{
     DivergentTick, Phases, SimulationComparison, SimulationProfile, SimulationResult, SlowestStep,

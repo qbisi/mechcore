@@ -254,7 +254,9 @@ updates a file: a pinned result comes from the game.
 
 `convert <in> --to <kind> [<out>]` derives a file of another kind, with
 `--force` to replace an existing `<out>` and `--expanded` to write expanded
-YAML documents when converting to `match`, `layout`, or `fight`. Passing
+YAML documents when converting to `match`, `layout`, or `fight` (for `fight`,
+expanding both deterministic input `sub_effects` and full entity-level
+`outcome`). Passing
 `--expanded` to `mcfr`, `grbr`, or `html` conversions is a `usage` failure.
 Without `--force` an existing
 destination is refused, because a conversion that silently replaced a file
@@ -675,13 +677,16 @@ match document, `--expanded` writes each side's `tech_loadout` as an
 expanded unit-to-technology mapping (instead of `"full"` or the compact
 Base64url bitset), each round's `reinforce_pool` (including round 0, when
 reinforcements are enabled) as the full active ordinary reinforcement pool card
-list (instead of the `{removed, added}` delta); for a layout or fight document,
-`--expanded` expands `sub_effects` on random-circle `battle_skills` releases
-(`orbital_bombardment`, `lightning_storm`) on `blue` and `red` (standing
-`sticky_oil_bomb` and static-geometry skills stay unexpanded; their geometry,
-landing schedules, and oil grid template live in `catalog`). Without
-`--expanded`, expanded inputs are validated and normalized back to compact
-canonical form.
+list (instead of the `{removed, added}` delta); for a layout or fight document, `--expanded` expands `sub_effects` on
+random-circle `battle_skills` releases (`orbital_bombardment`,
+`lightning_storm`) on `blue` and `red` (standing `sticky_oil_bomb` and
+static-geometry skills stay unexpanded; their geometry, landing schedules, and
+oil grid template live in `catalog`); additionally, on `convert --to fight
+--expanded` it emits the full expanded `outcome` ([fight.md](../document/fight.md#展开战果expanded)),
+and `format --expanded` on a fight document normalizes and preserves an existing
+expanded `outcome` without simulating compact outcomes. Without `--expanded`,
+expanded inputs (both `sub_effects` and expanded `outcome`) are validated and
+normalized back to compact canonical form.
 
 Fight assertion SQL is formatted with `syntaqlite`'s built-in SQLite dialect
 and default style: 80-column lines, two-space indentation, uppercase keywords

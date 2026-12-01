@@ -1009,7 +1009,7 @@ fn execute_simulation(
     })?;
 
     if let Some(evidence) = observation.evidence {
-        let fight = crate::outcome::observed(layout, evidence, observation.tick)
+        let fight = crate::outcome::observed_expanded(layout, evidence, observation.tick)
             .map_err(|f| RpcError::from_failure("simulate", f))?;
         for name in outcome_names {
             observation.values.insert(name, json!(fight.outcome));

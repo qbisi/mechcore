@@ -58,10 +58,12 @@ layout = project(fight)
 ```
 
 - **投影规则**：剥离根级 `source`、`outcome`、`asserts`、`ticks`、`hash`；其余字段（`game_build`、`map_id`、`seed`、`round`、`blue`、`red`）原样保留即得对应的布局文档。规范形式下战斗文档的投影结果仍是规范形式的布局文档。
-- **输入侧展开形态**：`blue` / `red` 同样支持 [`layout.md#展开形态mechcore-format---expanded-与-convert---to-layout---expanded`](layout.md#展开形态mechcore-format---expanded-与-convert---to-layout---expanded) 所定义的 `battle_skills` `sub_effects` 展开读写与回读校验（通过 `mechcore format --expanded` 或 `mechcore convert --to fight --expanded` 导出，紧凑读取/格式化自动校验后剥离）；当前仅展开输入侧布局，`outcome` 仍为紧凑结局段。
+- **输入与结局展开形态**：
+  - 输入侧：`blue` / `red` 支持 [`layout.md#展开形态mechcore-format---expanded-与-convert---to-layout---expanded`](layout.md#展开形态mechcore-format---expanded-与-convert---to-layout---expanded) 所定义的随机落点释放技能 `sub_effects` 展开（通过 `mechcore convert --to fight --expanded` 或 `mechcore format --expanded` 导出）；
+  - 结局侧：`convert --to fight --expanded` 与 `rpc simulate` 同时输出[展开战果](#展开战果expanded)（全量编队与实体生命/伤害/击杀/得分/阵亡帧统计、`summons`/`towers`/`constructions` 及全量护盾/拦截器/导弹/油田明细）；`mechcore format --expanded <fight>` 规范化并保留既有展开 `outcome`（不自动运行战斗补全紧凑 `outcome`），而无参数 `mechcore format <fight>` 会将展开 `sub_effects` 与展开 `outcome` 一并收缩为紧凑规范形式。
 - **双向严格校验**：若 `project(fight)` 无法通过布局合法性校验，则整份战斗文档无论 `outcome` 为何一律拒绝；反过来，`kind: layout` 文档若夹带 `outcome` 或任何战斗结果字段，直接按布局未知字段拒绝（仅凭顶层 `kind` 即可在解析前区隔两类文档）。
 - **`seed` 必填语义**：在 `layout` 中 `seed` 为可选默认参数，但在 `fight` 中 **`seed` 必填**——因为每一份战斗结局都是特定种子下的结果。
-- **场内新生对象不入紧凑结算**：战斗过程中由技能或机制临时生成的单位、护盾或地形区域在初始布局中不存在条目，因此在当前紧凑结算形态下不对其记录独立条目（其行为已纳入 `hash` 覆盖）。
+- **场内新生对象不入紧凑结算**：战斗过程中由技能或机制临时生成的单位在初始布局中不存在条目，因此在紧凑结算形态下不对其记录独立条目（其影响通过 `core_damage` 与 `hash` 覆盖）；在展开战果形态下则分别归入 `summons`（空投召唤技能）与 `dynamic_score`（虫卵、分裂、产卵等场内衍生单位）。
 
 ---
 
@@ -99,10 +101,16 @@ layout = project(fight)
 | 字段 | 要求 | 说明 |
 | --- | --- | --- |
 | `core_damage` | 必填非负整数 | 敌方对本方反应堆核心造成的生命扣减量（包含 `0`，计算规则见 [`reactor_damage.md`](../../rules/reactor_damage.md)）。 |
-| `units` | 可选列表 | 编队战后经验结果列表：`{index, exp}`。 |
-| `shields` | 可选列表 | 统一护盾结果列表（合并装置 `shield` 与战场技能 `shield_airdrop`）：`{source, index\|ordinal, retained}`。 |
-| `interceptors` | 可选列表 | 反导拦截器结果列表（对齐 `contraptions` 中 `interceptor`）：`{index, retained}`。 |
-| `missiles` | 可选列表 | 哨兵导弹结果列表（对齐 `contraptions` 中 `missile`）：`{index, retained}`。 |
+| `score` | 仅展开形态必填非负整数 | 本方最终核心得分总计（恒等于对方 `core_damage`）。 |
+| `dynamic_score` | 仅展开形态必填非负整数 | 本方自有场内动态生成单位（非 `battle_skills` 空投）的存活得分。 |
+| `turned_score` | 仅展开形态必填非负整数 | 战终存活在本方的敌方被黑客转换单位的得分之和。 |
+| `units` | 可选列表 | 编队战后经验结果列表：`{index, exp}`（展开形态另含存活/生命/得分/战斗统计/阵亡帧）。 |
+| `summons` | 仅展开形态可选列表 | 本方空投召唤战场技能的全量统计与存活/阵亡帧明细。 |
+| `towers` | 仅展开形态必填两项 | 本方 `[energy_tower, research_center]` 战终存活、生命与摧毁帧。 |
+| `constructions` | 仅展开形态可选列表 | 本方各建筑（如 `defensive_wall`、炮台）的分节存活、生命、伤害与击杀统计。 |
+| `shields` | 可选列表 | 统一护盾结果列表（合并装置 `shield` 与战场技能 `shield_airdrop`）：`{source, index\|ordinal, retained}`（展开形态另含 `energy`/`max_energy`/`destroyed_tick?`）。 |
+| `interceptors` | 可选列表 | 反导拦截器结果列表（对齐 `contraptions` 中 `interceptor`）：`{index, retained}`（展开形态另含 `hp`/`max_hp`/`destroyed_tick?`）。 |
+| `missiles` | 可选列表 | 哨兵导弹结果列表（对齐 `contraptions` 中 `missile`）：`{index, retained}`（展开形态另含 `status`/`triggered_tick`/`resolved_tick`/`target`/`damage_real`/`kills`）。 |
 | `oils` | 可选列表 | 本回合新释放 `sticky_oil_bomb` 的跨回合油田留存结果：`{ordinal, grid_rows?, retained?}`。 |
 
 ### 编队经验（`units`）
@@ -131,7 +139,34 @@ layout = project(fight)
 - `ordinal`（0-based 下标）必须引用本方 `layout.battle_skills` 中本回合释放的 `sticky_oil_bomb` 条目，不得重复；
 - `grid_rows` 遵循 [`layout.md`](layout.md#滞留条目) 中的 `0..=6` 七点映射与 `12 × 12` 位掩码格式；
 - `retained: false` 表示 7 个油斑无一存留（例如全部被提前清除）；**`retained: false` 与非空 `grid_rows` 严格互斥**；
-- 规范形式下，若某条释放油弹战后 7 个圆点全部完整无裁切留存（`retained == true` 且归一化后 `grid_rows` 为空），则省略该条目；列表按 `ordinal` 严格升序排列，无条目时省略 `oils`。
+- 在**紧凑规范形式**下，若某条释放油弹战后 7 个圆点全部完整无裁切留存（`retained == true` 且归一化后 `grid_rows` 为空），则省略该条目；在**展开战果形式**下，每条释放 `sticky_oil_bomb` 均稠密写出并显式标出 `retained: true | false`。列表按 `ordinal` 严格升序排列，紧凑模式下无条目时省略 `oils`。
+
+### 展开战果（`expanded`）
+
+当通过 `convert --to fight --expanded` 或 `rpc simulate`（`"outcome"` 预设）输出展开战果时，双方 `outcome.{blue, red}` 须完整且一致地展开（不得两侧混用紧凑/展开或在同一条列表内夹杂局部展开字段）：
+
+- **不冗余复制静态目录字段**：成员数（`catalog.units.<name>.count` / `catalog.battle_skills.<name>.max_count`）与建筑节数（`catalog.constructions.<name>.count`）属静态配置，由消费者查 `catalog` 获取，不写入 `outcome`。
+- **阵营总分与归因对齐**：
+  - `score`：本方最终核心得分总计（非负整数），恒等于对方 `core_damage`（`blue.score == red.core_damage`、`red.score == blue.core_damage`）；
+  - `dynamic_score`：本方自有动态生成单位（非 `battle_skills` 空投，如产卵、分裂、复活召唤等）存活贡献的得分；
+  - `turned_score`：战终存活在本方的**敌方被黑客转换单位**所贡献的得分之和（保证 `side.score == sum(side.units[].score) + sum(side.summons[].score) + side.dynamic_score + side.turned_score`）；
+  - 每支己方初始编队与空投召唤的 `turned_score` 则统计“本单位存活在敌方阵营并加给对方核心伤害的分值”（仅在 `alive_turned > 0` 时非零），便于逐单位追踪归因；
+- **全量初始编队统计（`units`）**：对本方 `layout.units` 中每支编队稠密输出 `{index, exp, alive, alive_reborn, alive_turned, score, turned_score, hp, max_hp, damage, damage_real, damage_taken, kills, death_ticks}`：
+  - `alive` / `alive_reborn`：战终仍留在原始阵营存活的成员数与其中发生过重生的成员数（`alive_reborn <= alive`）；
+  - `alive_turned`：战终时因阵营转换（黑客控制）而存活在敌方阵营的成员数（`alive_turned <= death_ticks.len()`）；
+  - `hp`：战终留在原始阵营存活成员的当前生命总和（`alive == 0` 时为 `0`）；
+  - `max_hp`：编队内各成员在其**最后一个有效帧**（存活者取终局快照，阵亡者取其生前最后一帧，创建当帧即亡取创建前最大生命）上的 `life.maximum` 之和（完整反映机械进化等帧内最大生命成长）；
+  - `damage` / `damage_real` / `damage_taken` / `kills`：取该编队对应原始阵营 `Formation` 统计（不含转投敌方后的友军伤害）；
+  - `death_ticks`：升序排列的成员最终退出原始阵营帧号列表——包含“永久阵亡帧”及“（未复原或复原前）末次转为敌方的阵营转换帧”；重生前的临时死亡不计入；恒满足 `alive + death_ticks.len() == count`；
+- **全量空投召唤技能（`summons`）**：对本方 `layout.battle_skills` 中每条空投召唤释放技能稠密输出 `{ordinal, spawned, alive, alive_reborn, alive_turned, score, turned_score, hp, max_hp, damage, damage_real, damage_taken, kills, death_ticks}`（`spawned` 为实际生成的单位数，支持提前结束战斗导致的 `spawned == 0` 或未满额投放；`alive + death_ticks.len() == spawned`）；
+- **固定双塔状态（`towers`）**：固定输出 `[energy_tower, research_center]` 两条 `{name, alive, hp, max_hp, destroyed_tick?}`，其中 `max_hp` 取自塔建筑最后一个有效帧；
+- **全量建筑统计（`constructions`）**：对本方每座 `layout.constructions` 稠密输出 `{index, alive_segments, hp, max_hp, destroyed_ticks, damage, damage_real, damage_taken, kills}`（`max_hp` 取各节最后一个有效帧之和）；
+- **稠密护盾与拦截器明细（`shields`、`interceptors`）**：
+  - `shields` 包含全部开局护盾装置、滞留护盾及本回合 `shield_airdrop` 释放条目，每项附 `{energy, max_energy, destroyed_tick?}`。其中，回合结束才例行拆除的滞留护盾（`Standing::Shield`）若战斗期间未被击破，记作 `retained: false` 且 `destroyed_tick` 省略、`energy` 为战终剩余能量；未被击破且跨回合留存者 `destroyed_tick` 省略；未落地的空投护盾记 `retained: false, energy: 0, max_energy: 0`；
+  - `interceptors` 包含本方全部 `interceptor`，每项附 `{hp, max_hp, destroyed_tick?}`；
+- **稠密哨兵导弹明细（`missiles`）**：包含本方全部 `missile`，按触发与归宿区分：
+  - 未触发留存：`{index, retained: true, status: untriggered}`；
+  - 已发射消耗：`{index, retained: false, status: hit|intercepted|absorbed|in_flight, triggered_tick, resolved_tick?, target, damage_real, kills}`；其中 `target` 指向锁定敌方实体，写作 `{unit: <index>}`、`{summon: <ordinal>}`、`{construction: <index>}`、`{interceptor: <index>}` 或 `{dynamic: <unit_name>}`。
 
 ---
 
@@ -164,11 +199,12 @@ asserts:
 
 ## 规范形式
 
-战斗文档处于规范形式，当且仅当其投影 `project(fight)` 处于布局规范形式，`outcome` 按稀疏与排序规则归一化（当 `battle_skills` 因规范化发生重排时，同步重映射 `shields` 与 `oils` 的 `ordinal`），且满足以下顺序与省略规则：
+战斗文档处于规范形式，当且仅当其投影 `project(fight)` 处于布局规范形式，`outcome` 按对应模式（紧凑或展开）的归一化与排序规则整理完成（当任意一方 `battle_skills` 因规范化发生重排时，同步重映射本方 `shields`/`summons`/`oils` 的 `ordinal` 以及对侧 `missiles[].target.summon` 的 `ordinal`），且满足以下顺序与省略规则：
 
 - **根级字段顺序**：`kind` → `source` → `game_build`（与 `GAME_VERSION` 不同时写入）→ `map_id` → `seed` → `round` → `blue` → `red` → `outcome` → `asserts` → `ticks` → `hash`；
-- **`outcome` 阵营内字段顺序**：`core_damage`（恒显式写出，含 `0`）→ `units` → `shields` → `interceptors` → `missiles` → `oils`；空列表省略；
-- **稀疏省略**：`units` 省略经验未增长的编队；`shields` / `interceptors` / `missiles` 省略 `retained: true` 的条目；`oils` 省略 7 点完整无裁切留存的条目。
+- **`outcome` 阵营内字段顺序**：`core_damage`（恒显式写出，含 `0`）→（仅展开形态：`score` → `dynamic_score` → `turned_score`）→ `units` →（仅展开形态：`summons` → `towers` → `constructions`）→ `shields` → `interceptors` → `missiles` → `oils`；空列表省略；
+- **紧凑形态下的稀疏省略**：`units` 省略经验未增长的编队；`shields` / `interceptors` / `missiles` 省略 `retained: true` 的条目；`oils` 省略 7 点完整无裁切留存的条目（展开形态则上述实体全部稠密写出）；
+- **格式化折叠与保留**：无参数 `mechcore format` 将展开的 `sub_effects` 与展开 `outcome` 一并收缩为紧凑规范形式；`mechcore format --expanded` 保留既有展开 `outcome` 并同步重算确定性展开字段；`mechcore verify` 对紧凑文档校验紧凑结局，对展开文档校验全部展开战果字段。
 
 在 YAML 拼写规范上，内嵌布局与 `outcome` 均沿用 [`match.md#规范形式`](match.md#规范形式) 的统一三条排版规则（每条列表项为单行 `flow` 写法；若某方 `outcome` 仅含 `core_damage` 等标量字段则折叠为单行 `{core_damage: 0}`）；`asserts` 保持声明顺序且先 `sql` 后 `rows`：`sql` 使用字面块（`|` / `|-`）精确保留换行与前导空格（仅当包含会被字面块规范化改写的控制字符时改用转义引号字符串），每个 `rows` 结果行写作单行 flow 序列，已录制但结果为空集时写 `rows: []`，尚未录制时省略 `rows`。
 
@@ -188,4 +224,4 @@ asserts:
 
 ## 待决问题
 
-1. **详细战果档扩展**：后续在 `outcome.{blue, red}` 上按需扩展详细战果字段（`total_score`/`dynamic_score`、全量编队存活/重生/阵亡帧与过程统计、`summons`、`towers`、`constructions` 及护盾/拦截器/导弹的摧毁与伤害明细），并由校验器区分纯粹紧凑结算档与完整详细战果档。
+无。

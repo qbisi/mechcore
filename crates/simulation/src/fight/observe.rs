@@ -8,12 +8,54 @@ use std::sync::{
     atomic::{AtomicBool, Ordering as AtomicOrdering},
 };
 
+/// One unit created mid-fight (`UnitCreated` event in canonical MCFR numbering).
+#[derive(Clone, Debug)]
+pub struct CreatedUnitEvidence {
+    pub unit_id: u64,
+    pub formation_id: u64,
+    pub team_id: u32,
+    pub unit_type_id: u32,
+    pub tick: u32,
+    pub position: QVec3,
+}
+
+/// Lifecycle, target, and combat statistics for one triggered sentry missile projectile.
+#[derive(Clone, Debug)]
+pub struct MissileEvidence {
+    pub projectile_id: u64,
+    pub team_id: u32,
+    pub triggered_tick: u32,
+    pub resolved_tick: Option<u32>,
+    pub spawn_position: QVec3,
+    pub target: Option<ObjectRef>,
+    pub damage_real: i64,
+    pub kills: i32,
+    pub intercepted: bool,
+    pub absorbed_by: Option<ObjectRef>,
+}
+
+/// Incremental per-entity outcome evidence collected alongside `first`/`last` snapshots
+/// so offline `.mcfr` reading and streaming `rpc simulate` produce identical expanded outcomes.
+#[derive(Clone, Debug, Default)]
+pub struct ExpandedEvidence {
+    pub units_seen_live: BTreeSet<u64>,
+    pub unit_max_life: BTreeMap<u64, i32>,
+    pub unit_deaths: BTreeMap<u64, Vec<u32>>,
+    pub unit_team_changes: BTreeMap<u64, Vec<(u32, u32, u32)>>,
+    pub unit_created: Vec<CreatedUnitEvidence>,
+    pub building_max_life: BTreeMap<u64, i32>,
+    pub building_destroyed_tick: BTreeMap<u64, u32>,
+    pub shield_destroyed_tick: BTreeMap<u64, u32>,
+    pub missiles: Vec<MissileEvidence>,
+}
+
 /// The bounded evidence needed to read a fight into a match settlement.
 pub struct SettlementEvidence {
     pub first: WorldSnapshot,
     pub last: WorldSnapshot,
     pub shields: BTreeMap<u64, ShieldState>,
     pub settlement: Settlement,
+    pub expanded: ExpandedEvidence,
 }
 
 pub struct Observation {
@@ -692,6 +734,9 @@ struct BattleObserver {
     first: Option<WorldSnapshot>,
     last: Option<WorldSnapshot>,
     shields: BTreeMap<u64, ShieldState>,
+    last_team: BTreeMap<u64, u32>,
+    missile_index: BTreeMap<u64, usize>,
+    expanded: ExpandedEvidence,
     identity: bool,
     last_hits: bool,
     full: bool,
@@ -784,6 +829,197 @@ impl BattleObserver {
             self.numbering.apply(&mut state, &mut []);
             self.last = Some(state);
         }
+        if self.full {
+            self.record_outcome_step(sim, tick, events, terminal);
+        }
+    }
+
+    fn record_outcome_step(
+        &mut self,
+        sim: &Simulation,
+        tick: u32,
+        events: &[Event],
+        terminal: bool,
+    ) {
+        if tick == 1
+            && let Some(first) = &self.first
+        {
+            for unit in &first.live_units {
+                self.last_team.insert(unit.unit_id, unit.original_team_id);
+                self.expanded.units_seen_live.insert(unit.unit_id);
+                self.expanded
+                    .unit_max_life
+                    .insert(unit.unit_id, unit.life.maximum);
+            }
+            for building in &first.buildings {
+                self.expanded
+                    .building_max_life
+                    .insert(building.building_id, building.life.maximum);
+            }
+        }
+        for e in events {
+            self.record_outcome_event(sim, tick, e);
+        }
+        for (&raw_id, actor) in &sim.actors {
+            if !actor.alive() {
+                continue;
+            }
+            let uid = self.numbering.unit(raw_id);
+            self.expanded.units_seen_live.insert(uid);
+            self.expanded.unit_max_life.insert(
+                uid,
+                i32::try_from(actor.stats.max_life()).unwrap_or(i32::MAX),
+            );
+            if let Some(&prev) = self.last_team.get(&uid) {
+                if prev != actor.placement.team {
+                    self.expanded
+                        .unit_team_changes
+                        .entry(uid)
+                        .or_default()
+                        .push((tick, prev, actor.placement.team));
+                    self.last_team.insert(uid, actor.placement.team);
+                }
+            } else {
+                self.last_team.insert(uid, actor.placement.team);
+            }
+        }
+        if terminal && let Some(last) = &self.last {
+            for building in &last.buildings {
+                self.expanded
+                    .building_max_life
+                    .insert(building.building_id, building.life.maximum);
+            }
+        }
+    }
+
+    fn record_outcome_event(&mut self, sim: &Simulation, tick: u32, e: &Event) {
+        match &e.payload {
+            EventPayload::UnitCreated {
+                formation_id,
+                position,
+                team_id,
+                unit_type_id,
+            } => {
+                if let Some(subj) = e.subject
+                    && subj.kind == ObjectKind::Unit
+                {
+                    let uid = self.numbering.unit(subj.id);
+                    let fid = self.numbering.formation(*formation_id);
+                    self.expanded.unit_created.push(CreatedUnitEvidence {
+                        unit_id: uid,
+                        formation_id: fid,
+                        team_id: *team_id,
+                        unit_type_id: *unit_type_id,
+                        tick,
+                        position: *position,
+                    });
+                    self.last_team.entry(uid).or_insert(*team_id);
+                }
+            }
+            EventPayload::BuildingDestroyed { .. } => {
+                if let Some(subj) = e.subject
+                    && subj.kind == ObjectKind::Building
+                {
+                    self.expanded
+                        .building_destroyed_tick
+                        .entry(subj.id)
+                        .or_insert(tick);
+                }
+            }
+            EventPayload::ShieldDestroyed { .. } => {
+                if let Some(subj) = e.subject
+                    && subj.kind == ObjectKind::Shield
+                {
+                    self.expanded
+                        .shield_destroyed_tick
+                        .entry(subj.id)
+                        .or_insert(tick);
+                }
+            }
+            EventPayload::UnitDied { .. } => {
+                if let Some(subj) = e.subject
+                    && subj.kind == ObjectKind::Unit
+                {
+                    let uid = self.numbering.unit(subj.id);
+                    self.expanded.unit_deaths.entry(uid).or_default().push(tick);
+                    if !self.expanded.units_seen_live.contains(&uid)
+                        && let Some(actor) = sim.actors.get(&subj.id)
+                    {
+                        self.expanded
+                            .unit_max_life
+                            .entry(uid)
+                            .or_insert(i32::try_from(actor.stats.max_life()).unwrap_or(i32::MAX));
+                    }
+                }
+                self.record_missile_event(sim, tick, e);
+            }
+            _ => self.record_missile_event(sim, tick, e),
+        }
+    }
+
+    fn record_missile_event(&mut self, sim: &Simulation, tick: u32, e: &Event) {
+        match &e.payload {
+            EventPayload::ProjectileReleased {
+                skill_slot: None,
+                weapon_index: None,
+            } if e.source.is_none() => {
+                if let Some(subj) = e.subject
+                    && subj.kind == ObjectKind::Projectile
+                    && let Some(proj) = sim.projectiles.iter().find(|p| p.id == subj.id)
+                {
+                    let idx = self.expanded.missiles.len();
+                    self.expanded.missiles.push(MissileEvidence {
+                        projectile_id: subj.id,
+                        team_id: proj.team,
+                        triggered_tick: tick,
+                        resolved_tick: None,
+                        spawn_position: QVec3 {
+                            x: proj.x_q32,
+                            y: proj.y_q32,
+                            z: proj.z_q32,
+                        },
+                        target: e.target.map(|r| canonical(&self.numbering, r)),
+                        damage_real: 0,
+                        kills: 0,
+                        intercepted: false,
+                        absorbed_by: None,
+                    });
+                    self.missile_index.insert(subj.id, idx);
+                }
+            }
+            EventPayload::Damage { amount, .. } => {
+                if let Some(src) = e.source
+                    && src.kind == ObjectKind::Projectile
+                    && let Some(&idx) = self.missile_index.get(&src.id)
+                {
+                    self.expanded.missiles[idx].damage_real += i64::from(*amount);
+                }
+            }
+            EventPayload::UnitDied { .. } => {
+                if let Some(src) = e.source
+                    && src.kind == ObjectKind::Projectile
+                    && let Some(&idx) = self.missile_index.get(&src.id)
+                {
+                    self.expanded.missiles[idx].kills += 1;
+                }
+            }
+            EventPayload::ProjectileRemoved {
+                absorbed_by,
+                intercepted,
+                ..
+            } => {
+                if let Some(subj) = e.subject
+                    && subj.kind == ObjectKind::Projectile
+                    && let Some(&idx) = self.missile_index.get(&subj.id)
+                {
+                    self.expanded.missiles[idx].resolved_tick = Some(tick);
+                    self.expanded.missiles[idx].intercepted = *intercepted;
+                    self.expanded.missiles[idx].absorbed_by =
+                        absorbed_by.map(|r| canonical(&self.numbering, r));
+                }
+            }
+            _ => {}
+        }
     }
     fn events(&mut self, plan: &mut ObservationPlan, tick: u32, events: &[Event]) {
         let mut hits = BTreeMap::new();
@@ -861,6 +1097,7 @@ impl BattleObserver {
                     .ok_or_else(|| Error::new("missing terminal tick"))?,
                 shields: self.shields,
                 settlement,
+                expanded: self.expanded,
             })
         } else {
             None

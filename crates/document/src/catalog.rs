@@ -474,6 +474,122 @@ pub(crate) fn unit_id_from_type(type_name: &str) -> Option<i32> {
     }
 }
 
+struct StaticCatalogTables {
+    unit_members: std::collections::BTreeMap<i32, u32>,
+    unit_names: std::collections::BTreeSet<String>,
+    unit_names_by_id: std::collections::BTreeMap<u32, String>,
+    construction_counts: std::collections::BTreeMap<String, u32>,
+}
+
+fn static_catalog_tables() -> &'static StaticCatalogTables {
+    use serde::Deserialize;
+    use std::sync::OnceLock;
+
+    #[derive(Deserialize)]
+    struct UnitHeader {
+        type_name: String,
+        unit_type_id: i32,
+        formation: UnitFormationHeader,
+    }
+    #[derive(Deserialize)]
+    struct UnitFormationHeader {
+        members: u32,
+    }
+    #[derive(Deserialize)]
+    struct ConstructionFile {
+        constructions: Vec<ConstructionHeader>,
+    }
+    #[derive(Deserialize)]
+    struct ConstructionHeader {
+        #[serde(default)]
+        layout_name: Option<String>,
+        count: u32,
+    }
+
+    static TABLES: OnceLock<StaticCatalogTables> = OnceLock::new();
+    TABLES.get_or_init(|| {
+        let mut unit_members = std::collections::BTreeMap::new();
+        let mut unit_names = std::collections::BTreeSet::new();
+        let mut unit_names_by_id = std::collections::BTreeMap::new();
+        for text in UNIT_CONFIGS {
+            let unit: UnitHeader =
+                serde_yaml::from_str(text).expect("embedded unit YAML must be valid");
+            unit_members.insert(unit.unit_type_id, unit.formation.members);
+            unit_names.insert(unit.type_name.clone());
+            if let Ok(uid) = u32::try_from(unit.unit_type_id) {
+                unit_names_by_id.insert(uid, unit.type_name);
+            }
+        }
+        let constructions: ConstructionFile =
+            serde_yaml::from_str(include_str!("../../../config/constructions.yaml"))
+                .expect("embedded constructions YAML must be valid");
+        let mut construction_counts = std::collections::BTreeMap::new();
+        for row in constructions.constructions {
+            if let Some(name) = row.layout_name {
+                construction_counts.insert(name, row.count);
+            }
+        }
+        StaticCatalogTables {
+            unit_members,
+            unit_names,
+            unit_names_by_id,
+            construction_counts,
+        }
+    })
+}
+
+/// Static member count per deployment placement for a known deployable unit type.
+#[must_use]
+pub fn unit_member_count(type_name: &str) -> Option<u32> {
+    let id = unit_id_from_type(type_name)?;
+    static_catalog_tables().unit_members.get(&id).copied()
+}
+
+/// Returns the canonical snake-case unit name for any pinned unit type ID (including spawned-only units).
+#[must_use]
+pub fn any_unit_name_from_id(id: u32) -> Option<&'static str> {
+    static_catalog_tables()
+        .unit_names_by_id
+        .get(&id)
+        .map(String::as_str)
+}
+
+/// Returns whether `name` identifies any unit type in the pinned build (deployable or spawned).
+#[must_use]
+pub fn is_known_unit_name(name: &str) -> bool {
+    static_catalog_tables().unit_names.contains(name)
+}
+
+/// Static segment count per placement for a known layout construction type.
+#[must_use]
+pub fn construction_segment_count(type_name: &str) -> Option<u32> {
+    static_catalog_tables()
+        .construction_counts
+        .get(type_name)
+        .copied()
+}
+
+/// Returns the native `commander_skill_id` for a battle skill `type_name`.
+#[must_use]
+pub const fn battle_skill_id(type_name: &str) -> Option<i32> {
+    match resolve_battle_skill_type(type_name) {
+        Some(spec) => Some(spec.commander_skill_id),
+        None => None,
+    }
+}
+
+/// Measured world-x offsets in metres relative to the construction center for each segment.
+#[must_use]
+pub fn construction_segment_offsets(type_name: &str) -> Option<&'static [i64]> {
+    static SINGLE: [i64; 1] = [0];
+    static WALL: [i64; 5] = [-24, -12, 0, 12, 24];
+    match type_name {
+        "defensive_wall" => Some(&WALL),
+        "anti_armor_turret" | "rapid_fire_turret" => Some(&SINGLE),
+        _ => None,
+    }
+}
+
 /// Every unit type's `config/units` file: what the simulator builds a unit
 /// from, and what a layout reads a unit's category from.
 pub const UNIT_CONFIGS: [&str; 35] = [

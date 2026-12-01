@@ -27,9 +27,11 @@ use mechcore_mcfr::{
     EventPayload, McfrReader, ObjectKind, Producer, Recording, ShieldRoundPolicy, ShieldSourceKind,
     ShieldState, TerrainType, WorldSnapshot,
 };
+use mechcore_simulation::{CreatedUnitEvidence, ExpandedEvidence, MissileEvidence};
 
 use crate::{
     cli::Failure,
+    outcome_stats::{ExpandedContext, OilOutcomeMap, build_expanded_outcome},
     scene::{self, FIRST_TICK},
     side::Side,
 };
@@ -54,9 +56,19 @@ pub(crate) struct Reading {
     ticks: u32,
     hash: Option<FightHash>,
     sides: [SideReading; 2],
+    expanded: Option<ExpandedBundle>,
     /// What this fight decided that the recording does not answer. A fight
     /// with an entry here converts to no fight document and settles no round.
     pub(crate) unresolved: Vec<String>,
+}
+
+struct ExpandedBundle {
+    formations: BTreeMap<u64, (Side, i32)>,
+    opened: WorldSnapshot,
+    ended: WorldSnapshot,
+    shields: BTreeMap<u64, ShieldState>,
+    settlement: mechcore_mcfr::Settlement,
+    expanded: ExpandedEvidence,
 }
 
 type BattleSkillOutcomeReading = (bool, BTreeMap<u32, Vec<u32>>);
@@ -93,6 +105,11 @@ pub(crate) fn fight(path: &Path) -> Result<Fight, Failure> {
     read(&open(path)?)?.fight()
 }
 
+/// The expanded fight document a recording on disk converts to.
+pub(crate) fn fight_expanded(path: &Path) -> Result<Fight, Failure> {
+    read_expanded(&open(path)?)?.fight_expanded()
+}
+
 /// Reads a recording, open on disk or kept in memory, for what its fight
 /// decided.
 ///
@@ -101,6 +118,15 @@ pub(crate) fn fight(path: &Path) -> Result<Fight, Failure> {
 /// Returns a failure when the recording's scene cannot be matched to the
 /// layout it embeds.
 pub(crate) fn read(reader: &dyn Recording) -> Result<Reading, Failure> {
+    read_recording(reader, false)
+}
+
+/// Reads a recording with full per-tick expanded outcome evidence.
+pub(crate) fn read_expanded(reader: &dyn Recording) -> Result<Reading, Failure> {
+    read_recording(reader, true)
+}
+
+fn read_recording(reader: &dyn Recording, expanded: bool) -> Result<Reading, Failure> {
     let layout = scene::layout(reader)?;
     let last = reader.terminal_tick();
     let opened = scene::snapshot(reader, FIRST_TICK)?;
@@ -113,11 +139,16 @@ pub(crate) fn read(reader: &dyn Recording) -> Result<Reading, Failure> {
         Producer::Game => Source::Game,
         Producer::Simulator => Source::Simulator,
     };
+    let timeline = if expanded {
+        Timeline::read_expanded(reader, &opened, &ended)?
+    } else {
+        Timeline::read(reader, &opened)?
+    };
     read_parts(
         layout,
         &opened,
         ended,
-        &Timeline::read(reader)?,
+        timeline,
         reader.settlement(),
         last,
         source,
@@ -134,8 +165,9 @@ pub(crate) fn observed(
         layout,
         &facts.first,
         facts.last,
-        &Timeline {
+        Timeline {
             shields: facts.shields,
+            expanded: None,
         },
         &facts.settlement,
         tick,
@@ -145,12 +177,33 @@ pub(crate) fn observed(
     .fight()
 }
 
+pub(crate) fn observed_expanded(
+    layout: Layout,
+    facts: mechcore_simulation::SettlementEvidence,
+    tick: u32,
+) -> Result<Fight, Failure> {
+    read_parts(
+        layout,
+        &facts.first,
+        facts.last,
+        Timeline {
+            shields: facts.shields,
+            expanded: Some(facts.expanded),
+        },
+        &facts.settlement,
+        tick,
+        Source::Simulator,
+        None,
+    )?
+    .fight_expanded()
+}
+
 #[allow(clippy::too_many_arguments)]
 fn read_parts(
     layout: Layout,
     opened: &WorldSnapshot,
     mut ended: WorldSnapshot,
-    timeline: &Timeline,
+    timeline: Timeline,
     settlement: &mechcore_mcfr::Settlement,
     last: u32,
     source: Source,
@@ -172,7 +225,7 @@ fn read_parts(
         formations: &formations,
         opened,
         ended: &ended,
-        timeline,
+        timeline: &timeline,
     };
     let sides = Side::BOTH.map(|side| {
         let mut unresolved_here = Vec::new();
@@ -187,12 +240,21 @@ fn read_parts(
     let [(blue, blue_unresolved), (red, red_unresolved)] = sides;
     unresolved.extend(blue_unresolved);
     unresolved.extend(red_unresolved);
+    let expanded = timeline.expanded.map(|exp| ExpandedBundle {
+        formations,
+        opened: opened.clone(),
+        ended,
+        shields: timeline.shields,
+        settlement: settlement.clone(),
+        expanded: exp,
+    });
     Ok(Reading {
         layout,
         source,
         ticks: last,
         hash,
         sides: [blue, red],
+        expanded,
         unresolved,
     })
 }
@@ -206,6 +268,15 @@ impl Reading {
     /// Refuses a reading with anything unresolved, naming all of it, because
     /// a fight document states nothing it did not read.
     pub(crate) fn fight(self) -> Result<Fight, Failure> {
+        self.build_fight(false)
+    }
+
+    /// The expanded fight document with entity-level statistics.
+    pub(crate) fn fight_expanded(self) -> Result<Fight, Failure> {
+        self.build_fight(true)
+    }
+
+    fn build_fight(self, want_expanded: bool) -> Result<Fight, Failure> {
         if !self.unresolved.is_empty() {
             return Err(Failure::refused(format!(
                 "the recording does not answer everything its fight decided: {}",
@@ -223,6 +294,45 @@ impl Reading {
         } = self.layout;
         let seed = seed.ok_or_else(|| Failure::refused("the recording embeds no seed"))?;
         let [blue_reading, red_reading] = self.sides;
+        let outcome = if want_expanded {
+            let bundle = self
+                .expanded
+                .ok_or_else(|| Failure::failed("expanded reading missing ExpandedBundle"))?;
+            let (blue_exps, blue_oils) = side_exp_and_oils(&blue, &blue_reading)?;
+            let (red_exps, red_oils) = side_exp_and_oils(&red, &red_reading)?;
+            let blue_side = outcome_side(&blue, blue_reading)?;
+            let red_side = outcome_side(&red, red_reading)?;
+            let layout_for_ctx = Layout {
+                kind: mechcore_document::DocumentKind::Layout,
+                game_build: game_build.clone(),
+                map_id,
+                seed: Some(seed),
+                round,
+                blue: blue.clone(),
+                red: red.clone(),
+            };
+            let ctx = ExpandedContext {
+                layout: &layout_for_ctx,
+                formations: &bundle.formations,
+                opened: &bundle.opened,
+                ended: &bundle.ended,
+                shields: &bundle.shields,
+                settlement: &bundle.settlement,
+                expanded: &bundle.expanded,
+                last: self.ticks,
+            };
+            build_expanded_outcome(
+                &ctx,
+                [blue_side.core_damage, red_side.core_damage],
+                [&blue_exps, &red_exps],
+                [&blue_oils, &red_oils],
+            )?
+        } else {
+            FightOutcome {
+                blue: outcome_side(&blue, blue_reading)?,
+                red: outcome_side(&red, red_reading)?,
+            }
+        };
         let fight = Fight {
             kind: FightKind::Fight,
             game_build,
@@ -237,10 +347,7 @@ impl Reading {
             // A recording answers queries; which ones a fixture asks is the
             // fixture's.
             asserts: Vec::new(),
-            outcome: FightOutcome {
-                blue: outcome_side(&blue, blue_reading)?,
-                red: outcome_side(&red, red_reading)?,
-            },
+            outcome,
             blue,
             red,
         };
@@ -249,6 +356,33 @@ impl Reading {
         })?;
         Ok(fight.normalized())
     }
+}
+
+fn side_exp_and_oils(
+    side: &mechcore_document::Side,
+    read: &SideReading,
+) -> Result<(Vec<i32>, OilOutcomeMap), Failure> {
+    let answered = || Failure::failed("a result was left unanswered with nothing unresolved");
+    let exps = read
+        .exp
+        .iter()
+        .map(|exp| exp.ok_or_else(answered))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut oils = BTreeMap::new();
+    for ((ordinal, entry), outcome) in side
+        .battle_skills
+        .iter()
+        .enumerate()
+        .zip(&read.battle_skills)
+    {
+        let (retained, grid_rows) = outcome.as_ref().ok_or_else(answered)?;
+        if let BattleSkillEntry::Release(release) = entry
+            && release.type_name == "sticky_oil_bomb"
+        {
+            oils.insert(ordinal, (*retained, grid_rows.clone()));
+        }
+    }
+    Ok((exps, oils))
 }
 
 /// Builds one side's `OutcomeSide` from the layout side and recorded readings.
@@ -266,6 +400,7 @@ fn outcome_side(side: &mechcore_document::Side, read: SideReading) -> Result<Out
             units.push(UnitOutcome {
                 index: unit.index,
                 exp: after,
+                stats: None,
             });
         }
     }
@@ -282,14 +417,17 @@ fn outcome_side(side: &mechcore_document::Side, read: SideReading) -> Result<Out
                     index: Some(contraption.index),
                     ordinal: None,
                     retained: false,
+                    stats: None,
                 }),
                 "interceptor" => interceptors.push(InterceptorOutcome {
                     index: contraption.index,
                     retained: false,
+                    stats: None,
                 }),
                 "missile" => missiles.push(MissileOutcome {
                     index: contraption.index,
                     retained: false,
+                    stats: None,
                 }),
                 other => {
                     return Err(Failure::failed(format!(
@@ -320,6 +458,7 @@ fn outcome_side(side: &mechcore_document::Side, read: SideReading) -> Result<Out
                     index: None,
                     ordinal: Some(ordinal),
                     retained: false,
+                    stats: None,
                 });
             }
             continue;
@@ -337,7 +476,13 @@ fn outcome_side(side: &mechcore_document::Side, read: SideReading) -> Result<Out
 
     Ok(OutcomeSide {
         core_damage,
+        score: None,
+        dynamic_score: None,
+        turned_score: None,
         units,
+        summons: Vec::new(),
+        towers: Vec::new(),
+        constructions: Vec::new(),
         shields,
         interceptors,
         missiles,
@@ -349,31 +494,28 @@ fn outcome_side(side: &mechcore_document::Side, read: SideReading) -> Result<Out
 struct Timeline {
     /// Every shield the fight held at any tick, as it was when first seen.
     shields: BTreeMap<u64, ShieldState>,
+    expanded: Option<ExpandedEvidence>,
 }
 
 impl Timeline {
-    fn read(reader: &dyn Recording) -> Result<Self, Failure> {
+    fn read(reader: &dyn Recording, opened: &WorldSnapshot) -> Result<Self, Failure> {
         let mut timeline = Self {
             shields: BTreeMap::new(),
+            expanded: None,
         };
-        for shield in scene::snapshot(reader, FIRST_TICK)?.shields {
-            timeline.shields.insert(shield.shield_id, shield);
+        for shield in &opened.shields {
+            timeline.shields.insert(shield.shield_id, shield.clone());
         }
         for tick in FIRST_TICK..=reader.terminal_tick() {
             let events = reader.events(tick).map_err(|error| {
                 Failure::refused(format!("recording has no events at tick {tick}: {error}"))
             })?;
-            let mut shielded = false;
-            for event in events.events {
-                let Some(subject) = event.subject else {
-                    continue;
-                };
-                if subject.kind == ObjectKind::Shield
+            let shielded = events.events.iter().any(|event| {
+                event
+                    .subject
+                    .is_some_and(|subject| subject.kind == ObjectKind::Shield)
                     && matches!(event.payload, EventPayload::ShieldCreated { .. })
-                {
-                    shielded = true;
-                }
-            }
+            });
             if !shielded {
                 continue;
             }
@@ -383,6 +525,261 @@ impl Timeline {
             }
         }
         Ok(timeline)
+    }
+
+    fn read_expanded(
+        reader: &dyn Recording,
+        opened: &WorldSnapshot,
+        ended: &WorldSnapshot,
+    ) -> Result<Self, Failure> {
+        let last = reader.terminal_tick();
+        let mut shields = BTreeMap::new();
+        for shield in &opened.shields {
+            shields.insert(shield.shield_id, shield.clone());
+        }
+        let mut expanded = ExpandedEvidence::default();
+        let mut last_team = BTreeMap::new();
+        let mut missile_index: BTreeMap<u64, usize> = BTreeMap::new();
+
+        for unit in &opened.live_units {
+            last_team.insert(unit.unit_id, unit.original_team_id);
+            expanded.units_seen_live.insert(unit.unit_id);
+            expanded
+                .unit_max_life
+                .insert(unit.unit_id, unit.life.maximum);
+        }
+        for building in &opened.buildings {
+            expanded
+                .building_max_life
+                .insert(building.building_id, building.life.maximum);
+        }
+
+        for tick in FIRST_TICK..=last {
+            let state_owned;
+            let state = if tick == FIRST_TICK {
+                opened
+            } else if tick == last {
+                ended
+            } else {
+                state_owned = scene::snapshot(reader, tick)?;
+                &state_owned
+            };
+            let events = reader.events(tick).map_err(|error| {
+                Failure::refused(format!("recording has no events at tick {tick}: {error}"))
+            })?;
+
+            let mut shielded = false;
+            let mut same_tick_damage: BTreeMap<u64, i32> = BTreeMap::new();
+            for event in &events.events {
+                record_expanded_event(
+                    tick,
+                    event,
+                    state,
+                    &mut expanded,
+                    &mut last_team,
+                    &mut missile_index,
+                    &mut same_tick_damage,
+                    &mut shielded,
+                );
+            }
+
+            if shielded {
+                for shield in &state.shields {
+                    shields
+                        .entry(shield.shield_id)
+                        .or_insert_with(|| shield.clone());
+                }
+            }
+
+            for unit in &state.live_units {
+                expanded.units_seen_live.insert(unit.unit_id);
+                expanded
+                    .unit_max_life
+                    .insert(unit.unit_id, unit.life.maximum);
+                if let Some(&prev) = last_team.get(&unit.unit_id) {
+                    if prev != unit.team_id {
+                        expanded
+                            .unit_team_changes
+                            .entry(unit.unit_id)
+                            .or_default()
+                            .push((tick, prev, unit.team_id));
+                        last_team.insert(unit.unit_id, unit.team_id);
+                    }
+                } else {
+                    last_team.insert(unit.unit_id, unit.team_id);
+                }
+            }
+
+            for (uid, dmg) in same_tick_damage {
+                if expanded
+                    .unit_deaths
+                    .get(&uid)
+                    .is_some_and(|ticks| ticks.contains(&tick))
+                    && !expanded.units_seen_live.contains(&uid)
+                {
+                    expanded.unit_max_life.entry(uid).or_insert(dmg);
+                }
+            }
+
+            if tick == last {
+                for building in &ended.buildings {
+                    expanded
+                        .building_max_life
+                        .insert(building.building_id, building.life.maximum);
+                }
+            }
+        }
+
+        Ok(Self {
+            shields,
+            expanded: Some(expanded),
+        })
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn record_expanded_event(
+    tick: u32,
+    event: &mechcore_mcfr::Event,
+    state: &WorldSnapshot,
+    expanded: &mut ExpandedEvidence,
+    last_team: &mut BTreeMap<u64, u32>,
+    missile_index: &mut BTreeMap<u64, usize>,
+    same_tick_damage: &mut BTreeMap<u64, i32>,
+    shielded: &mut bool,
+) {
+    match event.payload {
+        EventPayload::ShieldCreated { .. }
+            if event.subject.is_some_and(|s| s.kind == ObjectKind::Shield) =>
+        {
+            *shielded = true;
+        }
+        EventPayload::UnitCreated {
+            formation_id,
+            position,
+            team_id,
+            unit_type_id,
+        } => {
+            if let Some(subj) = event.subject
+                && subj.kind == ObjectKind::Unit
+            {
+                expanded.unit_created.push(CreatedUnitEvidence {
+                    unit_id: subj.id,
+                    formation_id,
+                    team_id,
+                    unit_type_id,
+                    tick,
+                    position,
+                });
+                last_team.entry(subj.id).or_insert(team_id);
+            }
+        }
+        EventPayload::BuildingDestroyed { .. } => {
+            if let Some(subj) = event.subject
+                && subj.kind == ObjectKind::Building
+            {
+                expanded
+                    .building_destroyed_tick
+                    .entry(subj.id)
+                    .or_insert(tick);
+            }
+        }
+        EventPayload::ShieldDestroyed { .. } => {
+            if let Some(subj) = event.subject
+                && subj.kind == ObjectKind::Shield
+            {
+                expanded
+                    .shield_destroyed_tick
+                    .entry(subj.id)
+                    .or_insert(tick);
+            }
+        }
+        EventPayload::Damage { amount, .. } => {
+            if let Some(tgt) = event.target
+                && tgt.kind == ObjectKind::Unit
+            {
+                *same_tick_damage.entry(tgt.id).or_default() += amount;
+            }
+            record_expanded_missile_event(tick, event, state, expanded, missile_index);
+        }
+        EventPayload::UnitDied { .. } => {
+            if let Some(subj) = event.subject
+                && subj.kind == ObjectKind::Unit
+            {
+                expanded.unit_deaths.entry(subj.id).or_default().push(tick);
+            }
+            record_expanded_missile_event(tick, event, state, expanded, missile_index);
+        }
+        _ => record_expanded_missile_event(tick, event, state, expanded, missile_index),
+    }
+}
+
+fn record_expanded_missile_event(
+    tick: u32,
+    event: &mechcore_mcfr::Event,
+    state: &WorldSnapshot,
+    expanded: &mut ExpandedEvidence,
+    missile_index: &mut BTreeMap<u64, usize>,
+) {
+    match event.payload {
+        EventPayload::ProjectileReleased {
+            skill_slot: None,
+            weapon_index: None,
+        } if event.source.is_none() => {
+            if let Some(subj) = event.subject
+                && subj.kind == ObjectKind::Projectile
+                && let Some(proj) = state
+                    .projectiles
+                    .iter()
+                    .find(|p| p.projectile_id == subj.id)
+            {
+                let idx = expanded.missiles.len();
+                expanded.missiles.push(MissileEvidence {
+                    projectile_id: subj.id,
+                    team_id: proj.team_id,
+                    triggered_tick: tick,
+                    resolved_tick: None,
+                    spawn_position: proj.position,
+                    target: event.target,
+                    damage_real: 0,
+                    kills: 0,
+                    intercepted: false,
+                    absorbed_by: None,
+                });
+                missile_index.insert(subj.id, idx);
+            }
+        }
+        EventPayload::Damage { amount, .. } => {
+            if let Some(src) = event.source
+                && src.kind == ObjectKind::Projectile
+                && let Some(&idx) = missile_index.get(&src.id)
+            {
+                expanded.missiles[idx].damage_real += i64::from(amount);
+            }
+        }
+        EventPayload::UnitDied { .. } => {
+            if let Some(src) = event.source
+                && src.kind == ObjectKind::Projectile
+                && let Some(&idx) = missile_index.get(&src.id)
+            {
+                expanded.missiles[idx].kills += 1;
+            }
+        }
+        EventPayload::ProjectileRemoved {
+            absorbed_by,
+            intercepted,
+            ..
+        } => {
+            if let Some(subj) = event.subject
+                && subj.kind == ObjectKind::Projectile
+                && let Some(&idx) = missile_index.get(&subj.id)
+            {
+                expanded.missiles[idx].resolved_tick = Some(tick);
+                expanded.missiles[idx].intercepted = intercepted;
+                expanded.missiles[idx].absorbed_by = absorbed_by;
+            }
+        }
+        _ => {}
     }
 }
 

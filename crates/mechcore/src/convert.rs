@@ -264,7 +264,11 @@ fn convert(request: &Request, from: Kind, bytes: &[u8]) -> Result<Answer, Failur
             written_layout(projected(request, from, bytes)?, output, request.expanded)
         }
         (Kind::Mcfr, Kind::Fight) => written(
-            crate::outcome::fight(&request.input)?,
+            if request.expanded {
+                crate::outcome::fight_expanded(&request.input)?
+            } else {
+                crate::outcome::fight(&request.input)?
+            },
             output,
             request.expanded,
         ),
@@ -653,7 +657,10 @@ fn fight(
     expanded: bool,
 ) -> Result<Answer, Failure> {
     written(
-        fought(|record| mechcore_simulation::simulate_layout(layout, record, seed))?,
+        fought(
+            |record| mechcore_simulation::simulate_layout(layout, record, seed),
+            expanded,
+        )?,
         output,
         expanded,
     )
@@ -720,7 +727,11 @@ fn in_game(request: &Request, from: Kind, bytes: &[u8], level: u8, format: Forma
     let record = recorded(request, from, bytes, staged.clone())?;
     crate::game::with_game(level, async |session| record.run(session, true).await)??;
     match written(
-        crate::outcome::fight(&staged)?,
+        if request.expanded {
+            crate::outcome::fight_expanded(&staged)?
+        } else {
+            crate::outcome::fight(&staged)?
+        },
         Some(output),
         request.expanded,
     )? {
@@ -751,12 +762,17 @@ pub(crate) fn fought(
         Record<'static>,
     )
         -> Result<mechcore_simulation::SimulationResult, mechcore_simulation::Error>,
+    expanded: bool,
 ) -> Result<mechcore_document::Fight, Failure> {
     let simulated = simulate(Record::Memory).map_err(|error| Failure::unsimulated(&error))?;
     let recording = simulated
         .recording
         .ok_or_else(|| Failure::failed("the simulator kept no recording of the fight"))?;
-    crate::outcome::read(&recording)?.fight()
+    if expanded {
+        crate::outcome::read_expanded(&recording)?.fight_expanded()
+    } else {
+        crate::outcome::read(&recording)?.fight()
+    }
 }
 
 /// A fight document on standard output, or written to `output` and reported.

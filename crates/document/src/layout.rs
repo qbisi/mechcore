@@ -367,7 +367,7 @@ pub(crate) fn normalize_grid_rows(grid_rows: &mut BTreeMap<u32, Vec<u32>>) {
 }
 
 /// The Shield Airdrop commander skill.
-pub(crate) const SHIELD_AIRDROP_SKILL: i32 = 800_001;
+pub const SHIELD_AIRDROP_SKILL: i32 = 800_001;
 /// The Sticky Oil Bomb commander skill.
 pub(crate) const STICKY_OIL_BOMB_SKILL: i32 = 400_002;
 
