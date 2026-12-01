@@ -1020,7 +1020,7 @@ outcome:
         let fight = parse_yaml(expanded_sub_effects_fixture_yaml().as_bytes()).unwrap();
         let expanded_fight =
             canonical_yaml_with(fight.clone(), crate::r#match::MatchFormat::Expanded).unwrap();
-        assert_eq!(expanded_fight.matches("sub_effects:").count(), 4);
+        assert_eq!(expanded_fight.matches("sub_effects:").count(), 2);
         assert_eq!(
             parse_yaml(expanded_fight.as_bytes()).unwrap(),
             fight.clone().normalized()
@@ -1032,7 +1032,7 @@ outcome:
             crate::r#match::MatchFormat::Expanded,
         )
         .unwrap();
-        assert_eq!(expanded_layout.matches("sub_effects:").count(), 4);
+        assert_eq!(expanded_layout.matches("sub_effects:").count(), 2);
         assert_eq!(
             crate::parse_yaml(expanded_layout.as_bytes()).unwrap(),
             layout.normalized()
@@ -1052,19 +1052,16 @@ outcome:
                 .len(),
             30
         );
-        assert_eq!(
-            parsed_val["blue"]["battle_skills"][2]["sub_effects"]
-                .as_sequence()
-                .unwrap()
-                .len(),
-            7
+        assert!(
+            parsed_val["blue"]["battle_skills"][2]
+                .get("sub_effects")
+                .is_none()
         );
-        let oil_subs = parsed_val["red"]["battle_skills"][1]["standing"]["sub_effects"]
-            .as_sequence()
-            .unwrap();
-        assert_eq!(oil_subs.len(), 2);
-        assert_eq!(oil_subs[0]["tick"], 0);
-        assert!(oil_subs[0]["coverage"].as_f64().is_some());
+        assert!(
+            parsed_val["red"]["battle_skills"][1]["standing"]
+                .get("sub_effects")
+                .is_none()
+        );
     }
 
     #[test]
@@ -1090,6 +1087,14 @@ outcome:
         );
 
         for non_expandable in [
+            expanded_layout.replace(
+                "{name: sticky_oil_bomb, positions: [{x: -30, y: 150}, {x: 60, y: 150}]}",
+                "{name: sticky_oil_bomb, positions: [{x: -30, y: 150}, {x: 60, y: 150}], sub_effects: []}",
+            ),
+            expanded_layout.replace(
+                "control_points: [{x: -24, y: 11}, {x: 80, y: 1}]",
+                "control_points: [{x: -24, y: 11}, {x: 80, y: 1}]\n      sub_effects: []",
+            ),
             expanded_layout.replace(
                 "{name: wasp_swarm, positions: [{x: 0, y: 80}]}",
                 "{name: wasp_swarm, positions: [{x: 0, y: 80}], sub_effects: []}",

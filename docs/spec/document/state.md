@@ -290,14 +290,8 @@ reinforce_pool: [supply_specialist, laser_sights, extended_range_fortress]
 - **`energy_tower_skills`**：**本回合内已激活**的能量塔技能列表（空列表省略），按 ID 升序排列。
   - 能量塔技能均仅限当回合有效，因此所有回合开局态均为空并省略，随后在本回合依次执行 `active_energy_tower_skill` 时填入。
   - 状态完整保留标准 1v1 全部五项技能（不同于 `layout` 只保留战斗可见的 `5`、`6`）：其中 `rapid_resupply`（`1`）虽属纯经济技能，却自带“当回合提前支取、下一回合开启时从回合收入抵扣”的跨回合债务，状态若丢弃它就无法正确结算下一回合的开局 `supply`。原生快照会在下一回合延迟一行记录该标志，只能用于辅助反推上一回合补给，绝不可直接抄入新回合的 `energy_tower_skills`。
-- **`tower_strengthen_levels`**（紧凑态） / **`towers`**（展开态，两者在输入时互斥）：
-  - 紧凑态固定为长度 2 的数组，记录两座基础设施的强化等级（各取值 `0..=4`），**统一规范下标**：**`0` 为能量塔（`energy_tower`），`1` 为研发中心（`research_center`）**。
-  - 展开态以实体列表 `towers` 替代 `tower_strengthen_levels`（即使等级全 `0` 仍固定写出两项）：
-    ```yaml
-    towers:
-    - {name: energy_tower, index: 0, position: {x: -140, y: -170}, size: {width: 20, depth: 20}, level: 0}
-    - {name: research_center, index: 1, position: {x: 140, y: -170}, size: {width: 20, depth: 20}, level: 0}
-    ```
+- **`tower_strengthen_levels`**：固定为长度 2 的数组，记录两座基础设施的强化等级（各取值 `0..=4`），**统一规范下标**：**`0` 为能量塔（`energy_tower`），`1` 为研发中心（`research_center`）**。
+  - 静态占位 `footprint: {width: 20, depth: 20}` 与双方固定本方局部坐标由 [`catalog`](../mechcore/rpc.md#catalog请求) 统一提供，状态文档不再按展开形态额外重复 `towers` 列表。
   - 游戏原生 `BuildingManager.buildings` 对红蓝双方的内部排序相反（蓝方 `[EnergyTower, ResearchCenter]`，红方 `[ResearchCenter, EnergyTower]`）；文档格式在转换、导出、编译与采集边界自动完成红方的 `0 <-> 1` 映射（依据 [`config/maps.yaml`](../../../config/maps.yaml)）。
 - **`equipments`**：本阵营当前持有、尚未被任何存活编队穿戴的装备库存（按装备 ID 升序排列的多重集；空列表省略）。
   - 状态采用**未穿戴库存 + 各编队穿戴列表**的差分化存储，两者互斥且共同完备所有装备资产（不同于原生 `equipmentDatas` 把已穿戴和未穿戴全部写在一起）。
@@ -378,28 +372,20 @@ battle_skills:
 
 #### 4. 展开态战场技能与 `sub_effects` 字段
 
-为使下游求解器与评估模型在无需重新模拟团队随机流或重算定点数插值与网格裁切的前提下直接消费全部打击与地形空间落点，展开态（`mechcore format --expanded`、`mechcore rpc convert`/`act` `expanded: true`、以及 `mechcore solve`/`arena` 传入的 `problem`）在 `battle_skills` 对应条目上额外展开只读衍生字段 `sub_effects`（紧凑态严格省略；展开结果仅依赖 `round`、阵营与释放顺序，不依赖 `seed`；静态实体占位与塔坐标统一由 [`catalog`](../mechcore/rpc.md#catalog请求) 提供）：
+遵循 [`rpc.md#catalog请求`](../mechcore/rpc.md#catalog请求) 确立的 **静态目录 vs 动态演算展开** 边界，`expanded` 形态仅展开无法直接从静态规则与输入控制点读出的动态演算结果：单点技能、线式地形/打击与滞留 `sticky_oil_bomb` 的几何形状、半径、静态 `landing_ticks` 与 `12 × 12` 圆格模板 `grid_template` 均已由 `catalog` 完整给出，因此展开态（`mechcore format --expanded`、`mechcore rpc convert`/`act` `expanded: true`、以及 `mechcore solve`/`arena` 传入的 `problem`）**仅**在消费原生团队随机流的两类随机圆打击技能 `release` 上额外展开只读衍生字段 `sub_effects`（紧凑态严格省略）：
 
 - **覆盖范围与数量**：
-  1. **本回合释放的 14 类打击/Buff/地形技能（`battle_skills[].release`）**：
-     - **随机圆打击（2 种）**：`orbital_bombardment`（15 项）、`lightning_storm`（30 项）；
-     - **线式打击与地形（5 种）**：`ion_blast`（60 项）、`incendiary_bomb`（7 项）、`sticky_oil_bomb`（7 项）、`acid_blast`（7 项）、`smoke_bomb`（7 项）；
-     - **单点圆打击与 Buff（7 种）**：`missile_strike`、`heavy_missile_strike`、`nuke`、`orbital_javelin`、`electromagnetic_impact`、`electromagnetic_blast`、`photon_emission`（各 1 项）。
-  2. **跨回合滞留油田（`battle_skills[].standing[]`，仅 `sticky_oil_bomb`）**：
-     - 仅展开依然存活的油斑点位（`grid_rows` 为空时按 `0..=6` 共 7 项；非空时按 `grid_rows` 升序键展开）。
-  3. **保持不展开（禁止携带 `sub_effects`）**：5 种空投召唤技能（`underground_threat`、`rhino_assault`、`wasp_swarm`、`mobilize_battleship`、`vulcans_descent`）、`mobile_beacon` / `mobile_beacon_card`、`shield_airdrop`（含本回合释放与 `standing` 滞留盾），以及部署期技能（`field_recovery`、`redeployment`、`intensive_training`）。
+  1. **仅展开随机圆打击（2 种 `battle_skills[].release`）**：`orbital_bombardment`（15 项）、`lightning_storm`（30 项）。
+  2. **其余全部不展开（禁止携带 `sub_effects`）**：其余 12 类静态几何的打击/Buff/地形技能（`ion_blast`、`incendiary_bomb`、`sticky_oil_bomb`、`acid_blast`、`smoke_bomb`、`missile_strike`、`heavy_missile_strike`、`nuke`、`orbital_javelin`、`electromagnetic_impact`、`electromagnetic_blast`、`photon_emission`）、全部 `standing` 滞留条目（含 `sticky_oil_bomb` 与 `shield_airdrop`）、5 种空投召唤技能、`mobile_beacon` / `mobile_beacon_card`、`shield_airdrop` 释放，以及部署期技能（`field_recovery`、`redeployment`、`intensive_training`）。
 - **结构与坐标系规范**：
   - **释放条目 `release.sub_effects`**：按技能激活/落地顺序排列，每项自包含 `{tick, position: {x, y}, radius}`：
-    - `tick`（`u64`）：该子效果在**未受护盾拦截**时预计落地的逻辑帧号（若不可穿盾的子效果在途中被有效护盾拦截，可能提前耗散，且拦截后的地形技能不会生成地面残留）；
-    - `position: {x, y}`（`f64` 米）：**所属阵营局部坐标系**下的预计落点圆心位置（与同条 `target.area` 及己方 `units[].position` 同系；随机圆按同一阵营 `release.order` 升序共享消耗 `FightTeam.random` 流 `(round + team) * 4444`，线式点由世界坐标定点数线式散射算得再映回局部系）；
-    - `radius`（`f64` 米）：该子效果作用半径（取配置 `sub_effect_range`，单点 Buff/打击等同 `effect_range`）。
-  - **滞留油田 `standing[].sub_effects`**：每项为 `{tick: 0, position: {x, y}, radius: 30.0, coverage}`：
-    - `tick` 固定为 `0`，`radius` 为油斑标准半径 `30.0` 米，`position` 为该存活圆斑在所属阵营局部坐标系下的精确圆心；
-    - `coverage`（`f64`，取值 `[0.0, 1.0]`）：该圆斑与 `12 × 12` 五米网格模板求交并应用 `grid_rows` 裁切掩码后依然存活的格子占比（`grid_rows` 为空或该点对应列表为 `[]` 时为 `1.0`）。
+    - `tick`（`u64`）：该子效果在**未受护盾拦截**时预计落地的逻辑帧号（若不可穿盾的子效果在途中被有效护盾拦截，可能提前耗散）；
+    - `position: {x, y}`（`f64` 米）：**所属阵营局部坐标系**下的预计散射落点圆心位置（与同条 `target.area` 及己方 `units[].position` 同系；仅随机圆释放按同一阵营 `release.order` 升序共享消耗 `FightTeam.random` 流 `(round + team) * 4444`，其余未展开技能均不触碰该随机流）；
+    - `radius`（`f64` 米）：该子效果作用半径（取配置 `sub_effect_range`，两项均为 `30.0` 米）。
 - **读入侧回读校验**：读入状态文档时严格核对 `sub_effects` 后剥离还原为内部紧凑结构：
-  - 若在不支持展开的技能释放、部署期技能或 `standing` 护盾上出现 `sub_effects`，直接拒绝；
-  - 若条目数、排序或 `tick` 与引擎定点数展开结果不一致，直接拒绝；
-  - 对 `position.x`、`position.y`、`radius` 与 `coverage`（释放条目必须省略 `coverage`，滞留油田必须携带且为有限浮点数）要求与重算值绝对误差不超过 `1e-3`（容忍 `Q32.32` 转 `f64` 的定点舍入误差），越界或出现非有限浮点一律拒绝。
+  - 若在非随机圆技能的 `release`、任意 `standing` 条目（含 `sticky_oil_bomb` 与 `shield_airdrop`）或部署期技能上出现 `sub_effects`，直接拒绝；
+  - 若条目数、排序、`tick` 与引擎展开结果不一致，或夹带未知字段（如已废弃的 `coverage`），直接拒绝；
+  - 对 `position.x`、`position.y` 与 `radius` 要求与重算值绝对误差不超过 `1e-3`（容忍 `Q32.32` 转 `f64` 的定点舍入误差），越界或出现非有限浮点一律拒绝。
 
 ---
 
@@ -452,7 +438,7 @@ layout = project(state)
 | `reinforce_pool` | 紧凑态：`removed` / `added` 按卡牌 ID 升序集合；展开态：全量活跃卡牌名列表按卡牌 ID 升序 |
 | `battle_skills[].standing` | 护盾按 `(x, y)` 升序；油田按控制点序 |
 | `reinforce_offers` | 保持发牌原序，末尾接 `supply` 退款项 |
-| `tower_strengthen_levels` / `towers` | 紧凑态：`[energy_tower, research_center]`（下标 0 为能量塔，1 为研发中心）；展开态：`towers` 固定两项 `{name, index, position, size, level}` |
+| `tower_strengthen_levels` | `[energy_tower, research_center]`（下标 0 为能量塔，1 为研发中心） |
 
 - 单位经验 `exp` 写作 `current/maximum`，当前经验为 `0` 时省略；
 - 所有可选空列表（`blueprints`、`energy_tower_skills`、`equipments`、`battle_skills`、`techs`、`constructions`、`contraptions`、`standing`、`reinforce_pool`、`record*`）均在为空时省略；
@@ -463,7 +449,7 @@ layout = project(state)
 - `next_index.unit` 必须严格大于 `units` 中的最大 `index`（无冲突且不复用历史槽位）；`next_index.contraption` 必须严格大于 `contraptions` 中的最大 `index`；
 - `state(0)` 中双方 `reactor_core` 必须 `> 0`；独立状态 `max_round` 若写出必须 `>= 1`；
 - 所有出现的 `random_state` 均须恰好为 4 个 `u64` 且不可全为 `0`；
-- `tower_strengthen_levels`（或 `towers[].level`）存在时必须对应 2 座基础设施，且每项强化等级在 `0..=4`；`towers` 与 `tower_strengthen_levels` 不得同时出现，`size` 与 `towers` 几何须与目录及坐标系严格一致；
+- `tower_strengthen_levels` 存在时必须对应 2 座基础设施，且每项强化等级在 `0..=4`；
 - `reinforce_choice` 与 `reinforce_offers` 严格一致：无牌面回合不得有 `reinforce_choice`，段内开局不得显式写 `reinforce_choice`，已选下标须落在 `0..offers.len()`；
 - `recovered: true` 的墓碑编队仅限部署态出现，且不得残留位置、朝向、经验、穿戴装备或 `travelling` 标记。
 

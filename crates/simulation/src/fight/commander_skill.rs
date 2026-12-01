@@ -517,9 +517,7 @@ impl Simulation {
 mod tests {
     use mechcore_document::r#match::MatchFormat;
     use mechcore_document::rotate_oil_grid_rows;
-    use mechcore_document::skill_effects::{
-        ExpandedSubEffect, oil_circle_template_mask, standing_oil_coverage,
-    };
+    use mechcore_document::skill_effects::{ExpandedSubEffect, oil_circle_template_mask};
     use mechcore_document::standalone::{StandaloneBody, StandaloneState};
     use serde_json::json;
 
@@ -533,15 +531,9 @@ mod tests {
             .recorded();
         let mask = oil_circle_template_mask(radius_q32).unwrap();
         assert_eq!(recorded.rows, mask);
-
-        let sample = vec![
-            240, 1020, 2046, 2046, 4095, 4095, 1023, 511, 254, 126, 60, 48,
-        ];
-        let rotated = rotate_oil_grid_rows(&sample);
-        assert_eq!(
-            standing_oil_coverage(radius_q32, &sample).unwrap(),
-            standing_oil_coverage(radius_q32, &rotated).unwrap()
-        );
+        let total: u32 = mask.iter().map(|col| col.count_ones()).sum();
+        assert_eq!(total, 112);
+        assert_eq!(rotate_oil_grid_rows(&mask), mask);
     }
 
     #[allow(
@@ -628,6 +620,60 @@ mod tests {
         })
     }
 
+    fn assert_sim_random_circle_matches(sim: &Simulation, expanded: &serde_json::Value) {
+        let mut expected_ordered: Vec<(u32, i32, &str, Vec<ExpandedSubEffect>)> = Vec::new();
+        for (team, side_name) in [(0_u32, "blue"), (1_u32, "red")] {
+            for slot in expanded[side_name]["battle_skills"].as_array().unwrap() {
+                if let Some(rel) = slot.get("release")
+                    && let Some(sub_val) = rel.get("sub_effects")
+                {
+                    let order = i32::try_from(rel["order"].as_i64().unwrap()).unwrap();
+                    let name = slot["name"].as_str().unwrap();
+                    let subs: Vec<ExpandedSubEffect> =
+                        serde_json::from_value(sub_val.clone()).unwrap();
+                    expected_ordered.push((team, order, name, subs));
+                }
+            }
+        }
+        expected_ordered.sort_by_key(|(team, order, _, _)| (*team, *order));
+        assert_eq!(expected_ordered.len(), 3);
+
+        let sim_random_circle: Vec<_> = sim
+            .commander
+            .releases
+            .iter()
+            .filter(|r| matches!(r.name.as_str(), "orbital_bombardment" | "lightning_storm"))
+            .collect();
+        assert_eq!(sim_random_circle.len(), expected_ordered.len());
+        for (sim_rel, (team, _, _, doc_subs)) in sim_random_circle.into_iter().zip(expected_ordered)
+        {
+            let (sim_radius, sim_subs) = match &sim_rel.effect {
+                SkillEffect::Strike {
+                    range_q32,
+                    sub_effects,
+                    ..
+                } => (*range_q32, sub_effects),
+                other => panic!("unexpected random-circle release in sim: {other:?}"),
+            };
+            assert_eq!(sim_subs.len(), doc_subs.len());
+            let sim_radius_f = q32_f64(sim_radius);
+            let sign = if team == 1 { -1.0 } else { 1.0 };
+            for (s, d) in sim_subs.iter().zip(&doc_subs) {
+                assert_eq!(s.lands_on, d.tick);
+                assert!((sim_radius_f - d.radius).abs() < 1e-4);
+                let sx_local = q32_f64(s.x_q32) * sign;
+                let sy_local = q32_f64(s.z_q32) * sign;
+                assert!(
+                    (sx_local - d.position.x).abs() < 1e-4
+                        && (sy_local - d.position.y).abs() < 1e-4,
+                    "world mismatch for team {team}: sim=({sx_local}, {sy_local}) vs doc=({}, {})",
+                    d.position.x,
+                    d.position.y
+                );
+            }
+        }
+    }
+
     #[test]
     fn expanded_sub_effects_match_simulation_runtime_sub_effects_exactly() {
         let doc = cross_crate_skill_state_fixture();
@@ -664,73 +710,20 @@ mod tests {
         )
         .unwrap();
 
-        // Collect expanded releases in (team, release.order) order to align 1-to-1 with `sim.commander.releases`.
-        let mut expected_ordered: Vec<(u32, i32, Vec<ExpandedSubEffect>)> = Vec::new();
-        for (team, side_name) in [(0_u32, "blue"), (1_u32, "red")] {
-            for slot in expanded[side_name]["battle_skills"].as_array().unwrap() {
-                if let Some(rel) = slot.get("release")
-                    && let Some(sub_val) = rel.get("sub_effects")
-                {
-                    let order = i32::try_from(rel["order"].as_i64().unwrap()).unwrap();
-                    let subs: Vec<ExpandedSubEffect> =
-                        serde_json::from_value(sub_val.clone()).unwrap();
-                    expected_ordered.push((team, order, subs));
-                }
-            }
-        }
-        expected_ordered.sort_by_key(|(team, order, _)| (*team, *order));
-
-        assert_eq!(sim.commander.releases.len(), expected_ordered.len());
-        for (sim_rel, (team, _, doc_subs)) in sim.commander.releases.iter().zip(expected_ordered) {
-            let (sim_radius, sim_subs) = match &sim_rel.effect {
-                SkillEffect::Strike {
-                    range_q32,
-                    sub_effects,
-                    ..
-                } => (*range_q32, sub_effects),
-                SkillEffect::Terrain {
-                    spec, sub_effects, ..
-                } => (spec.radius_q32, sub_effects),
-                other => panic!("unexpected non-expanded release in sim: {other:?}"),
-            };
-            assert_eq!(sim_subs.len(), doc_subs.len());
-            let sim_radius_f = q32_f64(sim_radius);
-            let sign = if team == 1 { -1.0 } else { 1.0 };
-            for (s, d) in sim_subs.iter().zip(&doc_subs) {
-                assert_eq!(s.lands_on, d.tick);
-                assert!((sim_radius_f - d.radius).abs() < 1e-4);
-                let sx_local = q32_f64(s.x_q32) * sign;
-                let sy_local = q32_f64(s.z_q32) * sign;
-                assert!(
-                    (sx_local - d.position.x).abs() < 1e-4
-                        && (sy_local - d.position.y).abs() < 1e-4,
-                    "world mismatch for team {team}: sim=({sx_local}, {sy_local}) vs doc=({}, {})",
-                    d.position.x,
-                    d.position.y
-                );
-            }
-        }
-
-        // Verify standing oil on Red matches compiled standing_oil coordinates.
-        let red_oil_doc: Vec<ExpandedSubEffect> = serde_json::from_value(
-            expanded["red"]["battle_skills"][3]["standing"][0]["sub_effects"].clone(),
-        )
-        .unwrap();
-        assert_eq!(compiled.standing_oil.len(), 1);
-        let sim_oil = &compiled.standing_oil[0];
-        assert_eq!(red_oil_doc.len(), sim_oil.points.len());
-        for ((pt_idx, _), d) in sim_oil.points.iter().zip(&red_oil_doc) {
-            let (wx, wz) = line_point(
-                sim_oil.from_q32,
-                sim_oil.to_q32,
-                i64::try_from(sim_oil.count).unwrap(),
-                i64::from(*pt_idx),
+        // Non-random-circle releases and standing oil must stay unexpanded.
+        for (side, slot) in [("blue", 1), ("blue", 2), ("red", 1), ("red", 2)] {
+            assert!(
+                expanded[side]["battle_skills"][slot]["release"]
+                    .get("sub_effects")
+                    .is_none()
             );
-            let sx_local = -q32_f64(wx);
-            let sy_local = -q32_f64(wz);
-            assert!((sx_local - d.position.x).abs() < 1e-4);
-            assert!((sy_local - d.position.y).abs() < 1e-4);
-            assert_eq!(d.coverage, Some(1.0));
         }
+        assert!(
+            expanded["red"]["battle_skills"][3]["standing"][0]
+                .get("sub_effects")
+                .is_none()
+        );
+
+        assert_sim_random_circle_matches(&sim, &expanded);
     }
 }

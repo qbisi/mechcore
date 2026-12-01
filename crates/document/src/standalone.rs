@@ -1762,14 +1762,7 @@ mod tests {
         let expanded = parsed.to_json_value(MatchFormat::Expanded, false).unwrap();
 
         let blue_skills = expanded["blue"]["battle_skills"].as_array().unwrap();
-        let oil_subs = blue_skills[0]["standing"][0]["sub_effects"]
-            .as_array()
-            .unwrap();
-        assert_eq!(oil_subs.len(), 2);
-        assert_eq!(oil_subs[0]["tick"], 0);
-        assert_eq!(oil_subs[0]["coverage"], 1.0);
-        assert!(oil_subs[1]["coverage"].as_f64().unwrap() < 1.0);
-
+        assert!(blue_skills[0]["standing"][0].get("sub_effects").is_none());
         for slot in [1, 3, 4, 6] {
             assert!(blue_skills[slot]["release"].get("sub_effects").is_none());
         }
@@ -1790,27 +1783,9 @@ mod tests {
         );
 
         let red_skills = expanded["red"]["battle_skills"].as_array().unwrap();
-        assert_eq!(
-            red_skills[0]["release"]["sub_effects"]
-                .as_array()
-                .unwrap()
-                .len(),
-            60
-        );
-        assert_eq!(
-            red_skills[1]["release"]["sub_effects"]
-                .as_array()
-                .unwrap()
-                .len(),
-            1
-        );
-        assert_eq!(
-            red_skills[2]["standing"][0]["sub_effects"]
-                .as_array()
-                .unwrap()
-                .len(),
-            7
-        );
+        assert!(red_skills[0]["release"].get("sub_effects").is_none());
+        assert!(red_skills[1]["release"].get("sub_effects").is_none());
+        assert!(red_skills[2]["standing"][0].get("sub_effects").is_none());
 
         let reparsed = StandaloneState::from_json_value(&expanded).unwrap();
         assert_eq!(reparsed, parsed);
@@ -1827,7 +1802,7 @@ mod tests {
                 .is_none()
         );
         assert!(
-            compact["blue"]["battle_skills"][0]["standing"][0]
+            compact["blue"]["battle_skills"][5]["release"]
                 .get("sub_effects")
                 .is_none()
         );
@@ -1844,51 +1819,40 @@ mod tests {
 
         let mut bad_pos = expanded.clone();
         let orig_x =
-            bad_pos["red"]["battle_skills"][0]["release"]["sub_effects"][0]["position"]["x"]
+            bad_pos["blue"]["battle_skills"][5]["release"]["sub_effects"][0]["position"]["x"]
                 .as_f64()
                 .unwrap();
-        bad_pos["red"]["battle_skills"][0]["release"]["sub_effects"][0]["position"]["x"] =
+        bad_pos["blue"]["battle_skills"][5]["release"]["sub_effects"][0]["position"]["x"] =
             json!(orig_x + 0.01);
         assert!(StandaloneState::from_json_value(&bad_pos).is_err());
 
-        let mut bad_cov = expanded.clone();
-        bad_cov["blue"]["battle_skills"][0]["standing"][0]["sub_effects"][1]["coverage"] =
-            json!(0.99);
-        assert!(StandaloneState::from_json_value(&bad_cov).is_err());
+        let mut extra_cov = expanded.clone();
+        extra_cov["blue"]["battle_skills"][2]["release"]["sub_effects"][0]["coverage"] = json!(1.0);
+        assert!(StandaloneState::from_json_value(&extra_cov).is_err());
 
-        let mut out_of_range_cov = expanded.clone();
-        out_of_range_cov["blue"]["battle_skills"][0]["standing"][0]["sub_effects"][0]["coverage"] =
-            json!(1.0005);
-        assert!(StandaloneState::from_json_value(&out_of_range_cov).is_err());
-
-        let mut null_release_cov = expanded.clone();
-        null_release_cov["blue"]["battle_skills"][2]["release"]["sub_effects"][0]["coverage"] =
-            json!(null);
-        assert!(StandaloneState::from_json_value(&null_release_cov).is_err());
-
-        let mut malformed_oil_mask = battle_skill_round_trip_fixture();
-        malformed_oil_mask["blue"]["battle_skills"][0]["standing"][0]["grid_rows"] =
-            json!({ "0": [8] });
-        let malformed_parsed = StandaloneState::from_json_value(&malformed_oil_mask).unwrap();
-        assert!(
-            malformed_parsed
-                .to_json_value(MatchFormat::Expanded, false)
-                .is_err()
-        );
-
-        for (slot, field) in [
-            (1, "release"),
-            (3, "release"),
-            (4, "release"),
-            (6, "release"),
+        for (side, slot, field) in [
+            ("blue", 1, "release"),
+            ("blue", 3, "release"),
+            ("blue", 4, "release"),
+            ("blue", 6, "release"),
+            ("red", 0, "release"),
+            ("red", 1, "release"),
         ] {
             let mut bad_non_exp = expanded.clone();
-            bad_non_exp["blue"]["battle_skills"][slot][field]["sub_effects"] = json!([]);
-            assert!(StandaloneState::from_json_value(&bad_non_exp).is_err());
+            bad_non_exp[side]["battle_skills"][slot][field]["sub_effects"] = json!([]);
+            assert!(
+                StandaloneState::from_json_value(&bad_non_exp).is_err(),
+                "{side} slot {slot}"
+            );
         }
-        let mut bad_shield_standing = expanded;
-        bad_shield_standing["blue"]["battle_skills"][1]["standing"][0]["sub_effects"] = json!([]);
-        assert!(StandaloneState::from_json_value(&bad_shield_standing).is_err());
+        for (side, slot) in [("blue", 0), ("blue", 1), ("red", 2)] {
+            let mut bad_standing = expanded.clone();
+            bad_standing[side]["battle_skills"][slot]["standing"][0]["sub_effects"] = json!([]);
+            assert!(
+                StandaloneState::from_json_value(&bad_standing).is_err(),
+                "{side} standing slot {slot}"
+            );
+        }
     }
 
     #[test]
