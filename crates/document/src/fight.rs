@@ -141,6 +141,8 @@ pub struct UnitOutcomeStats {
     pub damage_taken: i32,
     pub kills: i32,
     pub death_ticks: Vec<u32>,
+    pub rebirth_death_ticks: Vec<u32>,
+    pub reborn_death_ticks: Vec<u32>,
 }
 
 /// Post-fight outcome for one unit placement.
@@ -170,6 +172,10 @@ pub struct SummonOutcome {
     pub damage_taken: i32,
     pub kills: i32,
     pub death_ticks: Vec<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rebirth_death_ticks: Vec<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reborn_death_ticks: Vec<u32>,
 }
 
 /// Canonical fixed side tower identifier in `OutcomeSide::towers`.
@@ -456,6 +462,10 @@ struct RawUnitOutcome {
     kills: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     death_ticks: Option<Vec<u32>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rebirth_death_ticks: Option<Vec<u32>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    reborn_death_ticks: Option<Vec<u32>>,
 }
 
 impl TryFrom<RawUnitOutcome> for UnitOutcome {
@@ -476,7 +486,15 @@ impl TryFrom<RawUnitOutcome> for UnitOutcome {
             raw.kills,
             raw.death_ticks,
         ) {
-            (None, None, None, None, None, None, None, None, None, None, None, None) => None,
+            (None, None, None, None, None, None, None, None, None, None, None, None) => {
+                if raw.rebirth_death_ticks.is_some() || raw.reborn_death_ticks.is_some() {
+                    return Err(format!(
+                        "unit outcome {} mixes compact and expanded fields",
+                        raw.index
+                    ));
+                }
+                None
+            }
             (
                 Some(alive),
                 Some(alive_reborn),
@@ -503,6 +521,8 @@ impl TryFrom<RawUnitOutcome> for UnitOutcome {
                 damage_taken,
                 kills,
                 death_ticks,
+                rebirth_death_ticks: raw.rebirth_death_ticks.unwrap_or_default(),
+                reborn_death_ticks: raw.reborn_death_ticks.unwrap_or_default(),
             }),
             _ => {
                 return Err(format!(
@@ -746,6 +766,34 @@ struct WrittenCompactOutcomeSide<'a> {
     oils: &'a Vec<OilOutcome>,
 }
 
+impl UnitOutcome {
+    fn to_expanded_wire(&self) -> RawUnitOutcome {
+        let stats = self.stats.as_ref();
+        RawUnitOutcome {
+            index: self.index,
+            exp: self.exp,
+            alive: stats.map(|s| s.alive),
+            alive_reborn: stats.map(|s| s.alive_reborn),
+            alive_turned: stats.map(|s| s.alive_turned),
+            score: stats.map(|s| s.score),
+            turned_score: stats.map(|s| s.turned_score),
+            hp: stats.map(|s| s.hp),
+            max_hp: stats.map(|s| s.max_hp),
+            damage: stats.map(|s| s.damage),
+            damage_real: stats.map(|s| s.damage_real),
+            damage_taken: stats.map(|s| s.damage_taken),
+            kills: stats.map(|s| s.kills),
+            death_ticks: stats.map(|s| s.death_ticks.clone()),
+            rebirth_death_ticks: stats
+                .filter(|s| !s.rebirth_death_ticks.is_empty())
+                .map(|s| s.rebirth_death_ticks.clone()),
+            reborn_death_ticks: stats
+                .filter(|s| !s.reborn_death_ticks.is_empty())
+                .map(|s| s.reborn_death_ticks.clone()),
+        }
+    }
+}
+
 impl OutcomeSide {
     fn to_compact_wire(&self) -> WrittenCompactOutcomeSide<'_> {
         WrittenCompactOutcomeSide {
@@ -768,6 +816,8 @@ impl OutcomeSide {
                     damage_taken: None,
                     kills: None,
                     death_ticks: None,
+                    rebirth_death_ticks: None,
+                    reborn_death_ticks: None,
                 })
                 .collect(),
             shields: self
@@ -821,25 +871,7 @@ impl OutcomeSide {
             units: self
                 .units
                 .iter()
-                .map(|u| {
-                    let stats = u.stats.as_ref();
-                    RawUnitOutcome {
-                        index: u.index,
-                        exp: u.exp,
-                        alive: stats.map(|s| s.alive),
-                        alive_reborn: stats.map(|s| s.alive_reborn),
-                        alive_turned: stats.map(|s| s.alive_turned),
-                        score: stats.map(|s| s.score),
-                        turned_score: stats.map(|s| s.turned_score),
-                        hp: stats.map(|s| s.hp),
-                        max_hp: stats.map(|s| s.max_hp),
-                        damage: stats.map(|s| s.damage),
-                        damage_real: stats.map(|s| s.damage_real),
-                        damage_taken: stats.map(|s| s.damage_taken),
-                        kills: stats.map(|s| s.kills),
-                        death_ticks: stats.map(|s| s.death_ticks.clone()),
-                    }
-                })
+                .map(UnitOutcome::to_expanded_wire)
                 .collect(),
             summons: &self.summons,
             towers: &self.towers,
@@ -1143,6 +1175,8 @@ fn normalize_outcome_side(
         for unit in &mut outcome.units {
             if let Some(stats) = &mut unit.stats {
                 stats.death_ticks.sort_unstable();
+                stats.rebirth_death_ticks.sort_unstable();
+                stats.reborn_death_ticks.sort_unstable();
             }
         }
     } else {
@@ -1165,6 +1199,8 @@ fn normalize_outcome_side(
             .copied()
             .unwrap_or(summon.ordinal);
         summon.death_ticks.sort_unstable();
+        summon.rebirth_death_ticks.sort_unstable();
+        summon.reborn_death_ticks.sort_unstable();
     }
     outcome.summons.sort_by_key(|s| s.ordinal);
 
@@ -1547,6 +1583,8 @@ fn validate_outcome_units(
                 st.damage_taken,
                 st.kills,
                 &st.death_ticks,
+                &st.rebirth_death_ticks,
+                &st.reborn_death_ticks,
                 true,
             )?;
         }
@@ -1577,12 +1615,17 @@ fn validate_formation_stats(
     damage_taken: i32,
     kills: i32,
     death_ticks: &[u32],
+    rebirth_death_ticks: &[u32],
+    reborn_death_ticks: &[u32],
     require_positive_max_hp: bool,
 ) -> Result<(), String> {
-    let exits = u32::try_from(death_ticks.len()).unwrap_or(u32::MAX);
+    let direct_exits = u32::try_from(death_ticks.len()).unwrap_or(u32::MAX);
+    let rebirth_deaths = u32::try_from(rebirth_death_ticks.len()).unwrap_or(u32::MAX);
+    let reborn_exits = u32::try_from(reborn_death_ticks.len()).unwrap_or(u32::MAX);
+    let exits = direct_exits.saturating_add(reborn_exits);
     if alive.saturating_add(exits) != expected_total {
         return Err(format!(
-            "{at}: alive ({alive}) + death_ticks.len() ({exits}) != expected total ({expected_total})"
+            "{at}: alive ({alive}) + death_ticks.len() ({direct_exits}) + reborn_death_ticks.len() ({reborn_exits}) != expected total ({expected_total})"
         ));
     }
     if alive_reborn > alive {
@@ -1590,9 +1633,14 @@ fn validate_formation_stats(
             "{at}: alive_reborn ({alive_reborn}) > alive ({alive})"
         ));
     }
+    if rebirth_deaths != alive_reborn.saturating_add(reborn_exits) {
+        return Err(format!(
+            "{at}: rebirth_death_ticks.len() ({rebirth_deaths}) != alive_reborn ({alive_reborn}) + reborn_death_ticks.len() ({reborn_exits})"
+        ));
+    }
     if alive_turned > exits {
         return Err(format!(
-            "{at}: alive_turned ({alive_turned}) > death_ticks.len() ({exits})"
+            "{at}: alive_turned ({alive_turned}) > total exits ({exits})"
         ));
     }
     if score < 0 || turned_score < 0 || (alive_turned == 0 && turned_score != 0) {
@@ -1614,7 +1662,9 @@ fn validate_formation_stats(
     if damage < 0 || damage_real < 0 || damage_taken < 0 || kills < 0 {
         return Err(format!("{at}: negative combat statistic"));
     }
-    check_ticks_sorted_positive(at, death_ticks)
+    check_ticks_sorted_positive(at, death_ticks)?;
+    check_ticks_sorted_positive(at, rebirth_death_ticks)?;
+    check_ticks_sorted_positive(at, reborn_death_ticks)
 }
 
 fn validate_outcome_summons(
@@ -1684,6 +1734,8 @@ fn validate_outcome_summons(
             summon.damage_taken,
             summon.kills,
             &summon.death_ticks,
+            &summon.rebirth_death_ticks,
+            &summon.reborn_death_ticks,
             false,
         )?;
     }
@@ -2582,6 +2634,35 @@ outcome:
                 "{non_expandable}"
             );
         }
+    }
+
+    #[test]
+    fn expanded_outcome_rebirth_death_ticks_round_trip_and_validation() {
+        let base = expanded_outcome_fight_yaml();
+
+        // Reborn-then-dead member splits its first death (0.75 mass) and final exit (0.25 mass).
+        let valid_reborn_dead = base.replacen(
+            "death_ticks: [50]",
+            "death_ticks: [], rebirth_death_ticks: [20], reborn_death_ticks: [50]",
+            1,
+        );
+        let parsed_reborn = parse_yaml(valid_reborn_dead.as_bytes()).unwrap();
+        let red_u0 = parsed_reborn.outcome.red.units[0].stats.as_ref().unwrap();
+        assert!(red_u0.death_ticks.is_empty());
+        assert_eq!(red_u0.rebirth_death_ticks, vec![20]);
+        assert_eq!(red_u0.reborn_death_ticks, vec![50]);
+
+        // Mismatched rebirth_death_ticks count vs alive_reborn + reborn_death_ticks.
+        let bad_rebirth_count = base.replacen(
+            "death_ticks: [50]",
+            "death_ticks: [50], rebirth_death_ticks: [20]",
+            1,
+        );
+        assert!(
+            parse_yaml(bad_rebirth_count.as_bytes())
+                .unwrap_err()
+                .contains("rebirth_death_ticks.len()")
+        );
     }
 
     fn expanded_outcome_fight_yaml() -> &'static str {
