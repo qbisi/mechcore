@@ -125,7 +125,7 @@ layout = project(fight)
 
 - `source: contraption`：必须且仅填写 `index`（引用本方 `layout.contraptions` 中 `name == shield` 的条目）；
 - `source: battle_skill`：必须且仅填写 `ordinal`（0-based 下标，引用本方 `layout.battle_skills` 中滞留 `shield_airdrop` 或本回合释放 `shield_airdrop` 条目）；
-- `retained` 默认值为 `true`，仅在战后被击破时显式写作 `retained: false`。规范形式仅列出 `retained: false` 的条目，先按 `source`（`contraption` 在前、`battle_skill` 在后），同源内按 `index` / `ordinal` 严格升序排列；无条目时省略 `shields`。
+- `retained` 默认值为 `true`，仅在战后未留存（战中被击破或空投护盾在战斗结束前未落地）时显式写作 `retained: false`。规范形式仅列出 `retained: false` 的条目，先按 `source`（`contraption` 在前、`battle_skill` 在后），同源内按 `index` / `ordinal` 严格升序排列；无条目时省略 `shields`。
 
 ### 反导装置与哨兵导弹（`interceptors`、`missiles`）
 
@@ -166,7 +166,7 @@ layout = project(fight)
 - **固定双塔状态（`towers`）**：固定输出 `[energy_tower, research_center]` 两条 `{name, alive, hp, max_hp, destroyed_tick?}`，其中 `max_hp` 取自塔建筑最后一个有效帧；
 - **全量建筑统计（`constructions`）**：对本方每座 `layout.constructions` 稠密输出 `{index, alive_segments, hp, max_hp, destroyed_ticks, damage, damage_real, damage_taken, kills}`（`max_hp` 取各节最后一个有效帧之和）；
 - **稠密护盾与拦截器明细（`shields`、`interceptors`）**：
-  - `shields` 包含全部开局护盾装置、滞留护盾及本回合 `shield_airdrop` 释放条目，每项附 `{energy, max_energy, destroyed_tick?}`。其中，回合结束才例行拆除的滞留护盾（`Standing::Shield`）若战斗期间未被击破，记作 `retained: false` 且 `destroyed_tick` 省略、`energy` 为战终剩余能量；未被击破且跨回合留存者 `destroyed_tick` 省略；未落地的空投护盾记 `retained: false, energy: 0, max_energy: 0`；
+  - `shields` 包含全部开局护盾装置（`shield`）、滞留护盾（`Standing::Shield`）及本回合 `shield_airdrop` 释放条目，每项附 `{energy, max_energy, destroyed_tick?}`。凡开局或战中已落地且战斗结束时仍有剩余能量者（`energy > 0`，`destroyed_tick` 省略），均跨回合留存并在下回合回满能量（`retained: true`）；战中被击破归零者记 `retained: false, energy: 0, destroyed_tick: <tick>`；未在战斗结束前落地的空投护盾记 `retained: false, energy: 0, max_energy: 0`（`destroyed_tick` 省略）；
   - `interceptors` 包含本方全部 `interceptor`，每项附 `{hp, max_hp, destroyed_tick?}`；
 - **稠密哨兵导弹明细（`missiles`）**：包含本方全部 `missile`，按触发与归宿区分：
   - 未触发留存：`{index, retained: true, status: untriggered}`；

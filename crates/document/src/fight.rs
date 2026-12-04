@@ -1898,7 +1898,7 @@ fn validate_outcome_shields(
     let mut seen_contraptions = BTreeSet::new();
     let mut seen_skills = BTreeSet::new();
     for shield in shields {
-        match shield.source {
+        let is_standing_shield = match shield.source {
             ShieldSource::Contraption => {
                 let (Some(index), None) = (shield.index, shield.ordinal) else {
                     return Err(format!(
@@ -1919,6 +1919,7 @@ fn validate_outcome_shields(
                         "outcome.{side_name}.shields contraption index {index} is not a shield"
                     ));
                 }
+                true
             }
             ShieldSource::BattleSkill => {
                 let (None, Some(ordinal)) = (shield.index, shield.ordinal) else {
@@ -1931,24 +1932,23 @@ fn validate_outcome_shields(
                         "outcome.{side_name}.shields duplicates battle_skill ordinal {ordinal}"
                     ));
                 }
-                let valid = layout_side.battle_skills.get(ordinal).is_some_and(|entry| {
-                    matches!(
-                        entry,
-                        BattleSkillEntry::Standing(Standing::Shield { .. })
-                    ) || matches!(
-                        entry,
-                        BattleSkillEntry::Release(r)
-                            if crate::catalog::resolve_battle_skill_type(&r.type_name)
-                                .is_some_and(|spec| spec.commander_skill_id == SHIELD_AIRDROP_SKILL)
-                    )
-                });
-                if !valid {
-                    return Err(format!(
-                        "outcome.{side_name}.shields battle_skill ordinal {ordinal} is not a shield_airdrop"
-                    ));
+                match layout_side.battle_skills.get(ordinal) {
+                    Some(BattleSkillEntry::Standing(Standing::Shield { .. })) => true,
+                    Some(BattleSkillEntry::Release(r))
+                        if crate::catalog::resolve_battle_skill_type(&r.type_name).is_some_and(
+                            |spec| spec.commander_skill_id == SHIELD_AIRDROP_SKILL,
+                        ) =>
+                    {
+                        false
+                    }
+                    _ => {
+                        return Err(format!(
+                            "outcome.{side_name}.shields battle_skill ordinal {ordinal} is not a shield_airdrop"
+                        ));
+                    }
                 }
             }
-        }
+        };
         if expanded {
             let Some(st) = shield.stats else {
                 return Err(format!(
@@ -1958,14 +1958,19 @@ fn validate_outcome_shields(
             let invalid_tick = st.destroyed_tick == Some(0)
                 || (shield.retained && st.destroyed_tick.is_some())
                 || (st.destroyed_tick.is_some() && st.energy != 0);
-            let invalid_energy = st.max_energy < 0
-                || st.energy < 0
-                || st.energy > st.max_energy
-                || (shield.retained && st.max_energy == 0);
-            let invalid_contraption = shield.source == ShieldSource::Contraption
-                && (st.max_energy == 0
-                    || (!shield.retained && (st.energy != 0 || st.destroyed_tick.is_none())));
-            if invalid_tick || invalid_energy || invalid_contraption {
+            let invalid_energy = st.max_energy < 0 || st.energy < 0 || st.energy > st.max_energy;
+            let invalid_lifecycle = if st.max_energy == 0 {
+                // Only an unlanded `shield_airdrop` release can end with zero max_energy.
+                is_standing_shield
+                    || shield.retained
+                    || st.energy != 0
+                    || st.destroyed_tick.is_some()
+            } else if shield.retained {
+                st.energy == 0 || st.destroyed_tick.is_some()
+            } else {
+                st.energy != 0 || st.destroyed_tick.is_none()
+            };
+            if invalid_tick || invalid_energy || invalid_lifecycle {
                 return Err(format!(
                     "outcome.{side_name}.shields has inconsistent stats {st:?} for retained={}",
                     shield.retained
@@ -2707,7 +2712,7 @@ outcome:
     - {index: 0, alive_segments: 4, hp: 4000, max_hp: 5560, destroyed_ticks: [25], damage: 0, damage_real: 0, damage_taken: 1560, kills: 0}
     shields:
     - {source: contraption, index: 0, retained: true, energy: 20000, max_energy: 40000}
-    - {source: battle_skill, ordinal: 0, retained: false, energy: 12000, max_energy: 40000}
+    - {source: battle_skill, ordinal: 0, retained: false, energy: 0, max_energy: 40000, destroyed_tick: 18}
     interceptors:
     - {index: 1, retained: true, hp: 200, max_hp: 200}
     missiles:
@@ -2748,7 +2753,7 @@ outcome:
             source: ShieldSource::BattleSkill,
             index: None,
             ordinal: Some(2),
-            retained: false,
+            retained: true,
             stats: Some(ShieldOutcomeStats {
                 energy: 1000,
                 max_energy: 40000,
@@ -2849,6 +2854,30 @@ outcome:
             parse_yaml(bad_target.as_bytes())
                 .unwrap_err()
                 .contains("unknown opposing target")
+        );
+
+        // Non-retained shield with remaining energy / missing destroyed_tick.
+        let bad_shield_not_retained = base.replacen(
+            "{source: battle_skill, ordinal: 0, retained: false, energy: 0, max_energy: 40000, destroyed_tick: 18}",
+            "{source: battle_skill, ordinal: 0, retained: false, energy: 12000, max_energy: 40000}",
+            1,
+        );
+        assert!(
+            parse_yaml(bad_shield_not_retained.as_bytes())
+                .unwrap_err()
+                .contains("inconsistent stats")
+        );
+
+        // Retained shield with zero remaining energy.
+        let bad_shield_retained = base.replacen(
+            "{source: contraption, index: 0, retained: true, energy: 20000, max_energy: 40000}",
+            "{source: contraption, index: 0, retained: true, energy: 0, max_energy: 40000}",
+            1,
+        );
+        assert!(
+            parse_yaml(bad_shield_retained.as_bytes())
+                .unwrap_err()
+                .contains("inconsistent stats")
         );
     }
 }
