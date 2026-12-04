@@ -196,9 +196,9 @@ being specified.
 
 | Kind | Documents | Required sections |
 | --- | --- | --- |
-| Document format | [layout](spec/document/layout.md), [fight](spec/document/fight.md), [state](spec/document/state.md), [match](spec/document/match.md), [action](spec/document/action.md), [mcfr](spec/mcfr/mcfr.md), [unit-rules](spec/simulation/unit-rules.md) | the shape of the document, `Normal form`, `Excluded fields` |
+| Document format | [layout](spec/document/layout.md), [fight](spec/document/fight.md), [state](spec/document/state.md), [match](spec/document/match.md), [action](spec/document/action.md), [mcfr](spec/mcfr/mcfr.md), [unit-rules](spec/simulation/unit-rules.md), [combat-outcome dataset](spec/dataset/combat-outcome.md) | the shape of the document, `Normal form`, `Excluded fields` |
 | Interface contract | [adapter](spec/adapter/adapter.md), [cli](spec/mechcore/cli.md), [session](spec/mechcore/session.md), [rpc](spec/mechcore/rpc.md), [solve](spec/mechcore/solve.md), [arena](spec/mechcore/arena.md) | each operation with its arguments, its result and what it refuses; an error taxonomy |
-| Algorithm contract | [architecture](spec/simulation/architecture.md), [rvo](spec/simulation/rvo.md), [quadtree](spec/simulation/quadtree.md) | the determinism invariants; the fidelity boundary |
+| Algorithm contract | [architecture](spec/simulation/architecture.md), [rvo](spec/simulation/rvo.md), [quadtree](spec/simulation/quadtree.md), [combat-outcome model](spec/model/combat-outcome.md) | the determinism invariants; the fidelity boundary |
 
 A required section may be delegated to the sibling that owns it, and the spec
 that delegates says where. What is not allowed is silence: a missing section
