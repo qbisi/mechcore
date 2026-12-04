@@ -378,6 +378,8 @@ struct LifecycleStats {
     hp: i64,
     max_hp: i64,
     death_ticks: Vec<u32>,
+    rebirth_death_ticks: Vec<u32>,
+    reborn_death_ticks: Vec<u32>,
 }
 
 enum LifecycleEvent {
@@ -448,6 +450,19 @@ fn summarize_members(
             .ok_or_else(|| Failure::refused(format!("missing max_hp for unit {uid}")))?;
         stats.max_hp += i64::from(member_max);
 
+        let reborn_on_orig = ctx.expanded.units_seen_reborn_on_orig.contains(&uid);
+        if reborn_on_orig {
+            let first_death = ctx
+                .expanded
+                .unit_deaths
+                .get(&uid)
+                .and_then(|ticks| ticks.first().copied())
+                .ok_or_else(|| {
+                    Failure::failed(format!("reborn unit {uid} missing first death tick"))
+                })?;
+            stats.rebirth_death_ticks.push(first_death);
+        }
+
         match end_state {
             Some(u) if u.team_id == orig_team => {
                 stats.alive += 1;
@@ -470,7 +485,11 @@ fn summarize_members(
                 let exit = last_exit_tick(ctx, uid, orig_team).ok_or_else(|| {
                     Failure::failed(format!("turned unit {uid} missing team-change tick"))
                 })?;
-                stats.death_ticks.push(exit);
+                if reborn_on_orig {
+                    stats.reborn_death_ticks.push(exit);
+                } else {
+                    stats.death_ticks.push(exit);
+                }
                 let ts = reactor_damage::score(reactor_damage::Survivor {
                     unit_type: u.unit_type_id,
                     level: Some(level),
@@ -485,11 +504,17 @@ fn summarize_members(
                 let exit = last_exit_tick(ctx, uid, orig_team).ok_or_else(|| {
                     Failure::failed(format!("dead unit {uid} missing exit/death tick"))
                 })?;
-                stats.death_ticks.push(exit);
+                if reborn_on_orig {
+                    stats.reborn_death_ticks.push(exit);
+                } else {
+                    stats.death_ticks.push(exit);
+                }
             }
         }
     }
     stats.death_ticks.sort_unstable();
+    stats.rebirth_death_ticks.sort_unstable();
+    stats.reborn_death_ticks.sort_unstable();
     Ok(stats)
 }
 
@@ -629,6 +654,8 @@ fn build_units(
                 damage_taken: stats_row.map_or(0, |r| r.damage_taken),
                 kills: stats_row.map_or(0, |r| r.kills),
                 death_ticks: lc.death_ticks,
+                rebirth_death_ticks: lc.rebirth_death_ticks,
+                reborn_death_ticks: lc.reborn_death_ticks,
             }),
         });
     }
@@ -704,6 +731,8 @@ fn build_summons(
             damage_taken: to_i32(damage_taken, "summon damage_taken")?,
             kills: to_i32(kills, "summon kills")?,
             death_ticks: lc.death_ticks,
+            rebirth_death_ticks: lc.rebirth_death_ticks,
+            reborn_death_ticks: lc.reborn_death_ticks,
         });
     }
 

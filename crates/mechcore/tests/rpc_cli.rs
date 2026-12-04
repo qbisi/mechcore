@@ -1302,6 +1302,78 @@ red:
         outcome["blue"]["turned_score"].as_i64().unwrap(),
         red_turned_from_units
     );
+
+    // Blue Phoenixes carry `quantum_reassembly`: verify rebirth death tick invariants
+    // (`alive + death_ticks + reborn_death_ticks == 2` and `rebirth_death_ticks == alive_reborn + reborn_death_ticks`).
+    for unit in outcome["blue"]["units"].as_array().unwrap() {
+        let idx = unit["index"].as_i64().unwrap();
+        if idx == 1 || idx == 2 {
+            let alive = usize::try_from(unit["alive"].as_u64().unwrap()).unwrap();
+            let alive_reborn = usize::try_from(unit["alive_reborn"].as_u64().unwrap()).unwrap();
+            let deaths = unit["death_ticks"].as_array().unwrap().len();
+            let rebirth_deaths = unit
+                .get("rebirth_death_ticks")
+                .and_then(Value::as_array)
+                .map_or(0, Vec::len);
+            let reborn_deaths = unit
+                .get("reborn_death_ticks")
+                .and_then(Value::as_array)
+                .map_or(0, Vec::len);
+            assert_eq!(alive + deaths + reborn_deaths, 2, "unit={unit}");
+            assert_eq!(rebirth_deaths, alive_reborn + reborn_deaths, "unit={unit}");
+        }
+    }
+}
+
+#[test]
+fn rpc_expanded_outcome_parity_rebirth_death_ticks() {
+    let dir = TempDir::new().unwrap();
+    // Near Phoenixes (`index: 0`, `quantum_reassembly`) die early (ticks 23, 37), revive
+    // behind the far pair (`index: 1`), and later die again (`reborn_death_ticks`).
+    // Far Phoenixes (`index: 1`) die with no Phoenix left to follow, so their rebirth fails
+    // and they record only fatal `death_ticks` (no `rebirth_death_ticks` / `reborn_death_ticks`).
+    let layout = "\
+kind: layout
+map_id: 1021
+seed: 4242
+round: 1
+blue:
+  techs:
+    phoenix: [quantum_reassembly]
+  units:
+  - {name: phoenix, index: 0, position: {x: -60, y: -40}}
+  - {name: phoenix, index: 1, position: {x: 120, y: -260}}
+red:
+  techs:
+    fortress: [anti_air_barrage]
+  units:
+  - {name: fortress, index: 0, position: {x: 0, y: -40}}
+";
+    let (fight, _) = assert_three_way_expanded_parity(dir.path(), layout);
+    let near = &fight["outcome"]["blue"]["units"][0];
+    let far = &fight["outcome"]["blue"]["units"][1];
+    assert_eq!(near["index"], 0);
+    assert_eq!(far["index"], 1);
+
+    // Near pair: both died once, revived, then died again.
+    assert_eq!(near["alive"], 0);
+    assert_eq!(near["alive_reborn"], 0);
+    assert_eq!(near["death_ticks"].as_array().unwrap().len(), 0);
+    let near_rebirth = near["rebirth_death_ticks"].as_array().unwrap();
+    let near_reborn_deaths = near["reborn_death_ticks"].as_array().unwrap();
+    assert_eq!(near_rebirth.len(), 2, "near={near}");
+    assert_eq!(near_reborn_deaths.len(), 2, "near={near}");
+    assert!(
+        near_rebirth[0].as_u64().unwrap() < near_reborn_deaths[0].as_u64().unwrap(),
+        "near={near}"
+    );
+
+    // Far pair: both died without ever reviving -> only `death_ticks`, sparse rebirth fields omitted.
+    assert_eq!(far["alive"], 0);
+    assert_eq!(far["alive_reborn"], 0);
+    assert_eq!(far["death_ticks"].as_array().unwrap().len(), 2, "far={far}");
+    assert!(far.get("rebirth_death_ticks").is_none(), "far={far}");
+    assert!(far.get("reborn_death_ticks").is_none(), "far={far}");
 }
 
 #[test]

@@ -39,6 +39,7 @@ pub struct MissileEvidence {
 #[derive(Clone, Debug, Default)]
 pub struct ExpandedEvidence {
     pub units_seen_live: BTreeSet<u64>,
+    pub units_seen_reborn_on_orig: BTreeSet<u64>,
     pub unit_max_life: BTreeMap<u64, i32>,
     pub unit_deaths: BTreeMap<u64, Vec<u32>>,
     pub unit_team_changes: BTreeMap<u64, Vec<(u32, u32, u32)>>,
@@ -866,6 +867,9 @@ impl BattleObserver {
             }
             let uid = self.numbering.unit(raw_id);
             self.expanded.units_seen_live.insert(uid);
+            if actor.rebirth_count > 0 && actor.placement.team == actor.original_team {
+                self.expanded.units_seen_reborn_on_orig.insert(uid);
+            }
             self.expanded.unit_max_life.insert(
                 uid,
                 i32::try_from(actor.stats.max_life()).unwrap_or(i32::MAX),

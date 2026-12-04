@@ -593,6 +593,9 @@ impl Timeline {
 
             for unit in &state.live_units {
                 expanded.units_seen_live.insert(unit.unit_id);
+                if unit.rebirth_count > 0 && unit.team_id == unit.original_team_id {
+                    expanded.units_seen_reborn_on_orig.insert(unit.unit_id);
+                }
                 expanded
                     .unit_max_life
                     .insert(unit.unit_id, unit.life.maximum);

@@ -151,14 +151,18 @@ layout = project(fight)
   - `dynamic_score`：本方自有动态生成单位（非 `battle_skills` 空投，如产卵、分裂、复活召唤等）存活贡献的得分；
   - `turned_score`：战终存活在本方的**敌方被黑客转换单位**所贡献的得分之和（保证 `side.score == sum(side.units[].score) + sum(side.summons[].score) + side.dynamic_score + side.turned_score`）；
   - 每支己方初始编队与空投召唤的 `turned_score` 则统计“本单位存活在敌方阵营并加给对方核心伤害的分值”（仅在 `alive_turned > 0` 时非零），便于逐单位追踪归因；
-- **全量初始编队统计（`units`）**：对本方 `layout.units` 中每支编队稠密输出 `{index, exp, alive, alive_reborn, alive_turned, score, turned_score, hp, max_hp, damage, damage_real, damage_taken, kills, death_ticks}`：
+- **全量初始编队统计（`units`）**：对本方 `layout.units` 中每支编队稠密输出 `{index, exp, alive, alive_reborn, alive_turned, score, turned_score, hp, max_hp, damage, damage_real, damage_taken, kills, death_ticks, rebirth_death_ticks?, reborn_death_ticks?}`：
   - `alive` / `alive_reborn`：战终仍留在原始阵营存活的成员数与其中发生过重生的成员数（`alive_reborn <= alive`）；
-  - `alive_turned`：战终时因阵营转换（黑客控制）而存活在敌方阵营的成员数（`alive_turned <= death_ticks.len()`）；
+  - `alive_turned`：战终时因阵营转换（黑客控制）而存活在敌方阵营的成员数（`alive_turned <= death_ticks.len() + reborn_death_ticks.len()`）；
   - `hp`：战终留在原始阵营存活成员的当前生命总和（`alive == 0` 时为 `0`）；
   - `max_hp`：编队内各成员在其**最后一个有效帧**（存活者取终局快照，阵亡者取其生前最后一帧，创建当帧即亡取创建前最大生命）上的 `life.maximum` 之和（完整反映机械进化等帧内最大生命成长）；
   - `damage` / `damage_real` / `damage_taken` / `kills`：取该编队对应原始阵营 `Formation` 统计（不含转投敌方后的友军伤害）；
-  - `death_ticks`：升序排列的成员最终退出原始阵营帧号列表——包含“永久阵亡帧”及“（未复原或复原前）末次转为敌方的阵营转换帧”；重生前的临时死亡不计入；恒满足 `alive + death_ticks.len() == count`；
-- **全量空投召唤技能（`summons`）**：对本方 `layout.battle_skills` 中每条空投召唤释放技能稠密输出 `{ordinal, spawned, alive, alive_reborn, alive_turned, score, turned_score, hp, max_hp, damage, damage_real, damage_taken, kills, death_ticks}`（`spawned` 为实际生成的单位数，支持提前结束战斗导致的 `spawned == 0` 或未满额投放；`alive + death_ticks.len() == spawned`）；
+  - `death_ticks`、`rebirth_death_ticks`（空时省略）与 `reborn_death_ticks`（空时省略）：三组互斥升序帧号列表，无冗余刻画成员在原始阵营的每次核心质量损失事件：
+    - `death_ticks`：未曾在原始阵营完成重生即永久退出原始阵营的成员末次帧号（含永久阵亡帧、未完成重生读条即战终的死亡帧及直接转投敌方帧，单条代表 `1.0` 完整质量损失）；
+    - `rebirth_death_ticks`（空时省略）：曾在原始阵营处于重生后存活状态的成员之首次非致命死亡帧号（单条代表 `1 - r_rebirth = 0.75` 质量损失）；
+    - `reborn_death_ticks`（空时省略）：曾在原始阵营处于重生后存活状态、随后再次永久阵亡或转投敌方的成员末次退场帧号（单条代表剩余 `r_rebirth = 0.25` 质量损失）；
+    - 恒满足两条闭合不变式：`alive + death_ticks.len() + reborn_death_ticks.len() == count` 与 `rebirth_death_ticks.len() == alive_reborn + reborn_death_ticks.len()`（若某成员先被敌方黑客转换、后在敌方阵营阵亡重生且未再回到原始阵营，其原始阵营质量已在转换帧一次性归零，记入 `death_ticks` 而不计入后两项；若战终存活于敌方，其 `turned_score` 按 `0.25 × 0.25 = 1/16` 系数计分）；
+- **全量空投召唤技能（`summons`）**：对本方 `layout.battle_skills` 中每条空投召唤释放技能稠密输出 `{ordinal, spawned, alive, alive_reborn, alive_turned, score, turned_score, hp, max_hp, damage, damage_real, damage_taken, kills, death_ticks, rebirth_death_ticks?, reborn_death_ticks?}`（`spawned` 为实际生成的单位数，支持提前结束战斗导致的 `spawned == 0` 或未满额投放；三组帧列表遵循与 `units` 相同的两条不变式，总数对齐 `spawned`）；
 - **固定双塔状态（`towers`）**：固定输出 `[energy_tower, research_center]` 两条 `{name, alive, hp, max_hp, destroyed_tick?}`，其中 `max_hp` 取自塔建筑最后一个有效帧；
 - **全量建筑统计（`constructions`）**：对本方每座 `layout.constructions` 稠密输出 `{index, alive_segments, hp, max_hp, destroyed_ticks, damage, damage_real, damage_taken, kills}`（`max_hp` 取各节最后一个有效帧之和）；
 - **稠密护盾与拦截器明细（`shields`、`interceptors`）**：
