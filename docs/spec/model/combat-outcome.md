@@ -5,7 +5,7 @@
 本规范定义单回合战果预测与共享战斗物理骨干模型（Combat Outcome Model）的整体契约，涵盖：
 
 - 模型在 Bot 搜索与后续策略/价值网络体系中的架构定位与随机性处理边界；
-- 严格脱离 `mechcore` 二进制的三层模型设计：**第一层数据预处理**、**第二层实体编码与 Transformer 骨干**、**第三层 $K$-Mode 联合剧本输出与无参物理组合**；
+- 严格脱离 `mechcore` 二进制的三层模型设计：**第一层数据预处理**、**第二层实体编码与 Transformer 骨干**、**第三层两态互斥门控、条件低秩存活协方差与无参物理组合**；
 - 仅消费 [`catalog.json`](../mechcore/rpc.md#catalog请求) 与 [`expanded fight`](../document/fight.md) 的损失函数、分层评测指标、模型落盘结构与 ONNX 推理导出契约。
 
 与兄弟契约的分工：
@@ -33,7 +33,7 @@
 ### 2. 随机性处理边界
 
 - **宏观可确定落点（直接作为确定输入）**：`orbital_bombardment` 与 `lightning_storm` 的子打击落点由团队流 `(round + team) * 4444` 决定，与 `system_seed` 独立；模型不预测随机技能落点，而是直接消费展开态给出的确定 `sub_effects`；
-- **战内微观随机性与未建模微扰（边缘化为期望与胜负风险）**：尽管 `system_seed` 在对局协议中可见，但神经网络不拟合 PRNG 从整数种子到战内微随机序列（站位 jitter、攻击间隔抖动、空投散布、投射物散射）的映射，也不追求在已知单布局下还原精确尾部概率分布；模型对外提供对微观随机性与未建模细节边缘化后的**稳健期望战果、互斥开关与胜负概率及赢/输条件核伤量级**（可选通过 $K > 1$ 多剧本捕捉跨剧本宏观分叉），而真实对局中的对手动作不确定性与残局精确斩杀验证交由外层对手动作矩阵搜索及 Top-K 精确模拟器终审处理。
+- **战内微观随机性与未建模微扰（边缘化为期望与相关性方差）**：尽管 `system_seed` 在对局协议中可见，但神经网络不拟合 PRNG 从整数种子到战内微随机序列（站位 jitter、攻击间隔抖动、空投散布、投射物散射）的映射，也不追求在已知单布局下还原精确尾部概率分布；模型对外提供对微观随机性与未建模细节边缘化后的**稳健期望战果、互斥开关与胜负概率、赢/输条件核伤量级，以及由单位级条件存活低秩协方差无参组合而成的因果相关核伤方差**，而真实对局中的对手动作不确定性与残局精确斩杀验证交由外层对手动作矩阵搜索及 Top-K 精确模拟器终审处理。
 
 ---
 
@@ -152,28 +152,29 @@ $$\text{effective} = \left(\text{base} + \sum \text{value}\right) \times \left(1
 1. **输入投影层**：4 类实体独立线性投影 + 共享子圆 PointNet MLP，将全部 Token 映射至统一宽度 $d_{\text{model}}$；
 2. **Spatial Entity Backbone**：$L_{\text{enc}}$ 层 Pre-LN Transformer（每层含带 Pairwise Attention Bias 的 Multi-Head Self-Attention 与 SwiGLU / 4d FFN），逐层推演开局接战、前排倒塌与破塔雪崩的多步级联因果。
 
-**初期基准体量**：$d_{\text{model}} = 256$、$n_{\text{heads}} = 8$、$L_{\text{enc}} = 6\text{--}8$、$L_{\text{dec}} = 1\text{--}2$，总参数量约 **6M–9M**，兼顾长程多步物理表达力与毫秒级批量前向吞吐。
+**初期基准体量**：$d_{\text{model}} = 256$、$n_{\text{heads}} = 8$、$L_{\text{enc}} = 6\text{--}8$、条件协方差因子秩 $R = 4\text{--}6$，单程前向即可直接读取全部实体与全局头，总参数量约 **5M–8M**，兼顾长程多步物理表达力与毫秒级批量前向吞吐。
 
 ---
 
-## 第三层：$K$-Mode 联合剧本输出与物理组合
+## 第三层：互斥门控、条件低秩存活协方差与物理组合
 
-模型不把核心伤害作为孤立回归目标，而是通过 $K$ 个可学习 Scenario Query（**$K$ 为可配置超参**，默认基线取 $K = 1$；后续需要捕捉跨剧本宏观分叉时可扩展至 $K > 1$）经 $L_{\text{dec}}$ 层 Cross-Attention 与实体条件更新，并行输出 $K$ 套内部自洽的终局状态与无参组合结果：
+模型不把核心伤害作为孤立回归目标，也不在 `[CLS]` 上隐含拟合各兵种等级的核伤权重，而是直接从单程 Transformer 骨干读取全局门控与全量实体条件表征，并借助单位级低秩因子协方差刻画编队间的生死因果联动与真实核伤方差：
 
-### 1. 剧本全局头与两态互斥开关门控
+### 1. 全局头与两态互斥开关门控
 
-- **剧本先验概率** $\pi_k$（Softmax，$\sum_{k=1}^K \pi_k = 1$；$K = 1$ 时退化为常数 `1`）；
+从 `[CLS]` 全局汇聚表征直接输出：
+
 - **两态互斥开关门控**：输出两个语义正交的 Sigmoid 标量，构成可关闭的全局存活压制结构：
-  - **互斥开关** $q_{\text{mutex}, k} \in [0, 1]$：预测终局是否满足单边存活互斥（仅单方有存活者，即 `own_has_survivor ^ opp_has_survivor == 1` 为 `1`；超时双活或极罕见同归等非互斥终局为 `0`）；
-  - **互斥胜率** $w_k \in [0, 1]$：预测互斥条件下己方为唯一存活方的概率（仅在真实互斥样本上监督）；
+  - **互斥开关** $q_{\text{mutex}} \in [0, 1]$：预测终局是否满足单边存活互斥（仅单方有存活者，即 `own_has_survivor ^ opp_has_survivor == 1` 为 `1`；超时双活或极罕见同归等非互斥终局为 `0`）；
+  - **互斥胜率** $w \in [0, 1]$：预测互斥条件下己方为唯一存活方的概率（仅在真实互斥样本上监督）；
   - 由此确定性派生双侧存活压制门控：
-    $$\gamma_{\text{own}, k} = q_{\text{mutex}, k} \cdot w_k + (1 - q_{\text{mutex}, k}), \qquad \gamma_{\text{opp}, k} = q_{\text{mutex}, k} \cdot (1 - w_k) + (1 - q_{\text{mutex}, k})$$
-    正常互斥局（$q_{\text{mutex}, k} \to 1$）下 $\gamma_{\text{own}, k} + \gamma_{\text{opp}, k} \approx 1$，一方存活概率升高即从结构上压低另一方全体单位存活率并消除败方幽灵核伤；超时僵局（$q_{\text{mutex}, k} \to 0$）下 $\gamma_{\text{own}, k}, \gamma_{\text{opp}, k} \to 1$，互斥压制自动解除，允许双方独立输出存活单位；
-- **压缩战斗总时长** $\hat{g}_{\text{end}, k} \in [0, 1]$（低权重辅助诊断头，拟合 $1 - e^{-T_{\text{end}} / \tau_{\text{fight}}}$，不参与 Soft-EM 匹配距离）。
+    $$\gamma_{\text{own}} = q_{\text{mutex}} \cdot w + (1 - q_{\text{mutex}}), \qquad \gamma_{\text{opp}} = q_{\text{mutex}} \cdot (1 - w) + (1 - q_{\text{mutex}})$$
+    正常互斥局（$q_{\text{mutex}} \to 1$）下 $\gamma_{\text{own}} + \gamma_{\text{opp}} \approx 1$，一方存活概率升高即从结构上压低另一方全体单位存活率并消除败方幽灵核伤；超时僵局（$q_{\text{mutex}} \to 0$）下 $\gamma_{\text{own}}, \gamma_{\text{opp}} \to 1$，互斥压制自动解除，允许双方独立输出存活单位；
+- **压缩战斗总时长** $\hat{g}_{\text{end}} \in [0, 1]$（低权重辅助诊断头，拟合 $1 - e^{-T_{\text{end}} / \tau_{\text{fight}}}$）。
 
-### 2. 实体核心输出：本方存活、被转换存活、物理存活与平均压缩存活时长
+### 2. 实体核心输出：条件存活、低秩协方差因子与平均压缩存活时长
 
-#### 1. `Unit` / `Summon` 独立双头存活指标 $\hat{s}_{ik}^{\text{own}}, \hat{s}_{ik}^{\text{turned}} \in [0, 1]$
+#### 1. `Unit` / `Summon` 独立双头存活指标 $\hat{s}_i^{\text{own}}, \hat{s}_i^{\text{turned}} \in [0, 1]$
 
 保持 [`fight.md`](../document/fight.md) 中 `outcome.<side>.score` 与 `turned_score` 的非负无损契约不变；模型不将黑客转换或重生折算系数硬编码压缩进输出结构，而是对每个单位/空投召唤输出**两个独立且等尺度的 `[0, 1]` 有效核伤存活率头**（本方有效核伤存活率与被敌方黑客转换有效核伤存活率），由下游无参物理组合层聚合核伤：
 
@@ -185,19 +186,30 @@ $$\text{effective} = \left(\text{base} + \sum \text{value}\right) \times \left(1
   展开战果中的 `score_i` 与 `turned_score_i` **已按该规则计入每个重生存活成员的 0.25 折算**（初始单位若既重生又被黑客转换存活，其单成员核伤系数为 `0.25 × 0.25 = 1/16`，向下取整）。因此下方真实监督目标表征的是**经重生折算后的有效核伤存活率**（而非未加权的人头比例 `alive / M_i`）：若带重生科技的编队全员死亡并重生存活至战终，其物理存活人数比例虽为 `1.0`，但 $s_i^{\text{own}} \approx 0.25$（若同时被黑客转换存活，则 $s_i^{\text{turned}} \approx 0.25$，对应核心分约为未重生满编的 `1/16`）。模型无需另拆重生头即可直接保证组合层核伤守恒；
 - 真实监督目标均严格归一化至 `[0, 1]`（当 $C_i^{\text{turned}} = 0$ 时 $s_i^{\text{turned}} = 0$）：
   $$s_i^{\text{own}} = \frac{\text{score}_i}{C_i} \in [0, 1], \qquad s_i^{\text{turned}} = \frac{\text{turned\_score}_i}{C_i^{\text{turned}}} \in [0, 1]$$
-- 模型为己方实体 $i$ 输出两个对称 Sigmoid 分支 $\tilde{s}_{ik}^{\text{own}}, \tilde{s}_{ik}^{\text{turned}} \in [0, 1]$，经两态互斥开关门控分别耦合对应存活方（敌方无 `hacker` 或 $C_i^{\text{turned}} = 0$ 时，$\hat{s}_{ik}^{\text{turned}}$ 硬掩码为 `0`）：
-  $$\hat{s}_{ik}^{\text{own}} = \gamma_{\text{own}, k}\tilde{s}_{ik}^{\text{own}} \in [0, 1], \qquad \hat{s}_{ik}^{\text{turned}} = \gamma_{\text{opp}, k}\cdot\mathbb{I}(\text{opp\_has\_hacker} \land C_i^{\text{turned}} > 0)\cdot\tilde{s}_{ik}^{\text{turned}} \in [0, 1]$$
-  *(对敌方实体 $j$ 严格镜像对称：$\hat{s}_{jk}^{\text{own}}$ 受 $\gamma_{\text{opp}, k}$ 门控，$\hat{s}_{jk}^{\text{turned}}$ 受 $\gamma_{\text{own}, k}\cdot\mathbb{I}(\text{own\_has\_hacker} \land C_j^{\text{turned}} > 0)$ 门控。)*
+- 模型为己方实体 $i$ 输出两个对称 Sigmoid 分支 $\tilde{s}_i^{\text{own}}, \tilde{s}_i^{\text{turned}} \in [0, 1]$，经两态互斥开关门控分别耦合对应存活方（敌方无 `hacker` 或 $C_i^{\text{turned}} = 0$ 时，$\hat{s}_i^{\text{turned}}$ 硬掩码为 `0`）：
+  $$\hat{s}_i^{\text{own}} = \gamma_{\text{own}}\tilde{s}_i^{\text{own}} \in [0, 1], \qquad \hat{s}_i^{\text{turned}} = \gamma_{\text{opp}}\cdot\mathbb{I}(\text{opp\_has\_hacker} \land C_i^{\text{turned}} > 0)\cdot\tilde{s}_i^{\text{turned}} \in [0, 1]$$
+  *(对敌方实体 $j$ 严格镜像对称：$\hat{s}_j^{\text{own}}$ 受 $\gamma_{\text{opp}}$ 门控，$\hat{s}_j^{\text{turned}}$ 受 $\gamma_{\text{own}}\cdot\mathbb{I}(\text{own\_has\_hacker} \land C_j^{\text{turned}} > 0)$ 门控。)*
 
-#### 2. `Structure` / `Device-Shield` 物理存活指标 $\hat{s}_{ik} \in [0, 1]$
+#### 2. 条件存活低秩因子协方差（v1 仅作用于 $s$）
+
+仅把独立实体存活均值 $\tilde{s}_i$ 相加虽然给出无偏期望，但会因忽略单位间的生死正负联动（如破塔雪崩导致的同侧集体生/死、多路分兵相关性）而严重低估核伤方差。为在不暴露单位核伤权重 $C_i$、同时严格保证半正定且无模式坍缩的前提下建模编队间因果协方差，采用**低秩因子 + 对角残差（Low-Rank Factor + Diagonal）**参数化（v1 先仅作用于条件存活率 $s$，暂不对存活时长 $u$ 建协方差头）：
+
+- **实体无量纲协方差因子输出**：在每个 `Unit` / `Summon` 实体的双条件分支上额外输出（共仅 $2(R+1)$ 个无量纲标量）：
+  - 本方存活分支（己方有存活者时贡献给己方胜局核伤）：因子载荷向量 $\tilde{\mathbf{f}}_i^{\text{own}} \in \mathbb{R}^R$ 与特异残差标准差 $\tilde{\sigma}_i^{\text{own}} \ge 0$；
+  - 被转换存活分支（敌方有存活者时通过 `hacker` 贡献给敌方）：因子载荷向量 $\tilde{\mathbf{f}}_i^{\text{turned}} \in \mathbb{R}^R$ 与 $\tilde{\sigma}_i^{\text{turned}} \ge 0$（对无 `hacker` 阵营或 $C_i^{\text{turned}} = 0$ 实体硬掩码置 `0`）；
+- **活跃集与半正定条件协方差矩阵**：记己方存活分支活跃实体集为 $\mathcal{A}_{\text{own}} = \{i \in \mathcal{U}_{\text{own}}\}_{\text{own}} \cup \{j \in \mathcal{U}_{\text{opp}} : \text{own\_has\_hacker} \land C_j^{\text{turned}} > 0\}_{\text{turned}}$（按 `own` 与 `turned` 分支拼成载荷矩阵 $\tilde{F}_{\text{own}} \in \mathbb{R}^{|\mathcal{A}_{\text{own}}| \times R}$ 与残差向量 $\tilde{\boldsymbol{\sigma}}_{\text{own}}$），即构造恒保证半正定且旋转不变的条件存活协方差矩阵：
+  $$\tilde{\Sigma}_{\text{own}}^{(s)} = \tilde{F}_{\text{own}}\tilde{F}_{\text{own}}^\top + \text{diag}(\tilde{\boldsymbol{\sigma}}_{\text{own}}^2) \succeq 0$$
+  *(敌方存活分支严格镜像定义在活跃集 $\mathcal{A}_{\text{opp}}$ 上，得 $\tilde{\Sigma}_{\text{opp}}^{(s)} = \tilde{F}_{\text{opp}}\tilde{F}_{\text{opp}}^\top + \text{diag}(\tilde{\boldsymbol{\sigma}}_{\text{opp}}^2) \succeq 0$。)*
+
+#### 3. `Structure` / `Device-Shield` 物理存活指标 $\hat{s}_i \in [0, 1]$
 
 - 塔（`towers`）、建筑（`constructions`，城墙为 `alive_segments / 5`）与拦截器（`interceptors`）：直接监督终局物理存活比例；
 - **独立战场护盾（`shields`：`contraption shield` 与 `battle_skill shield_airdrop` 含滞留与新释放）**：按游戏规则（`IsShortLifeTime == false, IsResetNextRound == true`，`ShieldRoundPolicy::ResetToMax`），所有非附着于单位的独立战场护盾在战终只要仍有剩余能量（已落地且未被击破），即跨回合留存并于下一回合恢复满能量（`retained: true`）；仅未落地或战中被击破归零者记 `retained: false`（旋风 `accumulator_shield` 战中临时衍生盾属 `SpawnedTemporary`，回合结束销毁且不进入 `outcome.shields`）。因此护盾存活标签统一为：
   $$s_i^{\text{shield}} = \mathbb{I}(\text{retained}_i) = \mathbb{I}(\text{max\_energy}_i > 0 \;\land\; \text{destroyed\_tick}_i \text{ 为空})$$
 
-#### 3. 统一全质量平均压缩存活时长 $\hat{u}_{ik} \in [0, 1]$
+#### 4. 统一全质量平均压缩存活时长 $\hat{u}_i \in [0, 1]$
 
-统一对 `Unit`、`Summon`、`Structure`、`Interceptor` 以及 **`Shield`** 设置单一独立 Sigmoid 头 $\hat{u}_{ik} \in [0, 1]$，直接预测该实体**全质量（含终局存活与战中损失）的等效平均压缩存活时长**（不再额外构造重复监督的 $\hat{L}_{ik}$；$\hat{u}_{ik}$ 自身同时承担过程物理监督与多米诺倒塌序指标，且独立于 $\tilde{s}$ 与门控 $\gamma$ 避免反向污染条件存活率）：
+统一对 `Unit`、`Summon`、`Structure`、`Interceptor` 以及 **`Shield`** 设置单一独立 Sigmoid 头 $\hat{u}_i \in [0, 1]$，直接预测该实体**全质量（含终局存活与战中损失）的等效平均压缩存活时长**（不再额外构造重复监督的 $\hat{L}_i$；$\hat{u}_i$ 自身同时承担过程物理监督与多米诺倒塌序指标，且独立于 $\tilde{s}$ 与门控 $\gamma$ 避免反向污染条件存活率）：
 
 - **通用定义**：将终局留存的有效质量视为存活至 $t = \infty \implies g(\infty) = 1$，将每条战中质量损失事件先逐条计算 $g(t_e) = 1 - e^{-t_e / \tau_0}$，再按质量加权求全编队均值：
   - **`Unit` / `Summon`**（直接消费 [`fight.md`](../document/fight.md) 的互斥三列表：`death_ticks` 单条质量 `1.0`、`rebirth_death_ticks` 非致命首次死亡单条质量 `1 - r_rebirth = 0.75`、`reborn_death_ticks` 重生后再退场单条质量 `r_rebirth = 0.25`，有效总成员数取 $M_i$，空投召唤取实际出场数 `spawned`）：
@@ -207,22 +219,28 @@ $$\text{effective} = \left(\text{base} + \sum \text{value}\right) \times \left(1
 
 ### 3. 无参确定性物理组合层
 
-在物理组合层中直接用 $C_i$ 与 $C_i^{\text{turned}}$（反映 `team_changed` 折算系数）先组合各剧本在“对应方有存活者”下的**条件核伤量级**（未乘存活门控 $\gamma$）：
+在物理组合层中直接用外部静态 `catalog.json` 算得的核伤常数 $C_i$ 与 $C_i^{\text{turned}}$（反映 `team_changed` 折算系数）组合双侧“对应方有存活者”下的**条件核伤均值与条件核伤方差**（未乘存活门控 $\gamma$）：
 
-$$\tilde{\mu}_{\text{opp}, k} = \sum_{i \in \mathcal{U}_{\text{own}}} C_i \tilde{s}_{ik}^{\text{own}} + \sum_{j \in \mathcal{U}_{\text{opp}}} C_j^{\text{turned}} \mathbb{I}(\text{own\_has\_hacker})\tilde{s}_{jk}^{\text{turned}}$$
+$$\tilde{\mu}_{\text{opp}} = \sum_{i \in \mathcal{U}_{\text{own}}} C_i \tilde{s}_i^{\text{own}} + \sum_{j \in \mathcal{U}_{\text{opp}}} C_j^{\text{turned}} \mathbb{I}(\text{own\_has\_hacker})\tilde{s}_j^{\text{turned}}$$
 
-$$\tilde{\mu}_{\text{own}, k} = \sum_{j \in \mathcal{U}_{\text{opp}}} C_j \tilde{s}_{jk}^{\text{own}} + \sum_{i \in \mathcal{U}_{\text{own}}} C_i^{\text{turned}} \mathbb{I}(\text{opp\_has\_hacker})\tilde{s}_{ik}^{\text{turned}}$$
+$$\tilde{\mu}_{\text{own}} = \sum_{j \in \mathcal{U}_{\text{opp}}} C_j \tilde{s}_j^{\text{own}} + \sum_{i \in \mathcal{U}_{\text{own}}} C_i^{\text{turned}} \mathbb{I}(\text{opp\_has\_hacker})\tilde{s}_i^{\text{turned}}$$
 
-再经两态互斥开关门控 $(\gamma_{\text{own}, k}, \gamma_{\text{opp}, k})$ 得到每个剧本的无条件期望双侧核心扣血与净血差：
+- **$O(N \cdot R)$ 无参条件核伤方差**（推理期绝不展开 $N \times N$ 矩阵，恒非负且无需网络记忆任何单位分值）：
+  $$\tilde{v}_{\text{opp}} = \mathbf{c}_{\text{own}}^\top \tilde{\Sigma}_{\text{own}}^{(s)} \mathbf{c}_{\text{own}} = \left\|\sum_{i \in \mathcal{U}_{\text{own}}} C_i \tilde{\mathbf{f}}_i^{\text{own}} + \sum_{j \in \mathcal{U}_{\text{opp}}} \mathbb{I}(\text{own\_has\_hacker})\,C_j^{\text{turned}} \tilde{\mathbf{f}}_j^{\text{turned}}\right\|_2^2 + \sum_{i \in \mathcal{U}_{\text{own}}} C_i^2 (\tilde{\sigma}_i^{\text{own}})^2 + \sum_{j \in \mathcal{U}_{\text{opp}}} \mathbb{I}(\text{own\_has\_hacker})\,(C_j^{\text{turned}})^2 (\tilde{\sigma}_j^{\text{turned}})^2$$
+  $$\tilde{v}_{\text{own}} = \mathbf{c}_{\text{opp}}^\top \tilde{\Sigma}_{\text{opp}}^{(s)} \mathbf{c}_{\text{opp}} = \left\|\sum_{j \in \mathcal{U}_{\text{opp}}} C_j \tilde{\mathbf{f}}_j^{\text{own}} + \sum_{i \in \mathcal{U}_{\text{own}}} \mathbb{I}(\text{opp\_has\_hacker})\,C_i^{\text{turned}} \tilde{\mathbf{f}}_i^{\text{turned}}\right\|_2^2 + \sum_{j \in \mathcal{U}_{\text{opp}}} C_j^2 (\tilde{\sigma}_j^{\text{own}})^2 + \sum_{i \in \mathcal{U}_{\text{own}}} \mathbb{I}(\text{opp\_has\_hacker})\,(C_i^{\text{turned}})^2 (\tilde{\sigma}_i^{\text{turned}})^2$$
 
-$$\widehat{\text{opp\_core\_dmg}}_k = \gamma_{\text{own}, k}\tilde{\mu}_{\text{opp}, k} = \sum_{i \in \mathcal{U}_{\text{own}}} C_i \hat{s}_{ik}^{\text{own}} + \sum_{j \in \mathcal{U}_{\text{opp}}} C_j^{\text{turned}} \hat{s}_{jk}^{\text{turned}}$$
+再经两态互斥开关门控 $(\gamma_{\text{own}}, \gamma_{\text{opp}})$ 得到无条件期望双侧核心扣血、期望净血差，以及由全方差公式合成的**无条件净血差总方差**（同时吸收宏观胜负双峰分叉与胜/负内因果协方差散布）：
 
-$$\widehat{\text{own\_core\_dmg}}_k = \gamma_{\text{opp}, k}\tilde{\mu}_{\text{own}, k} = \sum_{j \in \mathcal{U}_{\text{opp}}} C_j \hat{s}_{jk}^{\text{own}} + \sum_{i \in \mathcal{U}_{\text{own}}} C_i^{\text{turned}} \hat{s}_{ik}^{\text{turned}}$$
+$$\widehat{\text{opp\_core\_dmg}} = \gamma_{\text{own}}\tilde{\mu}_{\text{opp}} = \sum_{i \in \mathcal{U}_{\text{own}}} C_i \hat{s}_i^{\text{own}} + \sum_{j \in \mathcal{U}_{\text{opp}}} C_j^{\text{turned}} \hat{s}_j^{\text{turned}}$$
 
-$$\hat{D}_k = \widehat{\text{opp\_core\_dmg}}_k - \widehat{\text{own\_core\_dmg}}_k = \sum_{i \in \mathcal{U}_{\text{own}}} C_i \hat{s}_{ik}^{\text{net}} - \sum_{j \in \mathcal{U}_{\text{opp}}} C_j \hat{s}_{jk}^{\text{net}}$$
+$$\widehat{\text{own\_core\_dmg}} = \gamma_{\text{opp}}\tilde{\mu}_{\text{own}} = \sum_{j \in \mathcal{U}_{\text{opp}}} C_j \hat{s}_j^{\text{own}} + \sum_{i \in \mathcal{U}_{\text{own}}} C_i^{\text{turned}} \hat{s}_i^{\text{turned}}$$
+
+$$\hat{D} = \widehat{\text{opp\_core\_dmg}} - \widehat{\text{own\_core\_dmg}} = \sum_{i \in \mathcal{U}_{\text{own}}} C_i \hat{s}_i^{\text{net}} - \sum_{j \in \mathcal{U}_{\text{opp}}} C_j \hat{s}_j^{\text{net}}$$
+
+$$\widehat{\text{Var}}(D) = \gamma_{\text{own}}\tilde{v}_{\text{opp}} + \gamma_{\text{opp}}\tilde{v}_{\text{own}} + q_{\text{mutex}}\,w(1 - w)\,(\tilde{\mu}_{\text{opp}} + \tilde{\mu}_{\text{own}})^2$$
 
 - **动态产兵核伤的已知极小缺口**：v1 明确**放弃监督预测场内动态产兵/分裂单位的存活得分**（`outcome.<side>.dynamic_score` 及敌方动态单位被转换得分 `dyn_turned_score`），不设动态残差输出头。训练期双侧核伤损失对齐**可归因核伤和**（`side.score - side.dynamic_score - dyn_turned_score`，避免将动态产兵分误差强行摊派成其他单位存活率的假梯度）；离线评测仍严格对照真实 `core_damage` 汇报误差，如实计入该极小缺口。
-- 其中派生的归一化净存活指标 $\hat{s}_{ik}^{\text{net}} = \hat{s}_{ik}^{\text{own}} - (C_i^{\text{turned}} / C_i)\,\hat{s}_{ik}^{\text{turned}} \in [-r_{\text{turn}}, 1]$ 仅作为归因统计量。下游由此直接读取：**期望净血差** $\hat{D} = \sum_k \pi_k \hat{D}_k$、**互斥开关与互斥胜率** $(q_{\text{mutex}, k}, w_k)$、**赢/输条件核伤量级** $(\tilde{\mu}_{\text{opp}, k}, \tilde{\mu}_{\text{own}, k})$，以及实体归因与多米诺倒塌序 $\hat{u}_{ik}$（当 $K > 1$ 时可额外读取跨剧本波动 $\hat{\sigma}_D$ 与跨剧本实体-胜负协方差）；模型不直接承诺给出单布局精确尾部斩杀/暴毙概率，残局精确斩杀与风险校验交由下游外层对手动作枚举与 Top-K 精确模拟器终审。
+- 其中派生的归一化净存活指标 $\hat{s}_i^{\text{net}} = \hat{s}_i^{\text{own}} - (C_i^{\text{turned}} / C_i)\,\hat{s}_i^{\text{turned}} \in [-r_{\text{turn}}, 1]$ 仅作为归因统计量。下游由此直接读取：**期望净血差** $\hat{D}$、**互斥开关与互斥胜率** $(q_{\text{mutex}}, w)$、**赢/输条件核伤均值与方差** $(\tilde{\mu}_{\text{opp}}, \tilde{v}_{\text{opp}})$ / $(\tilde{\mu}_{\text{own}}, \tilde{v}_{\text{own}})$、**无条件总方差** $\widehat{\text{Var}}(D)$（必要时下游可对有界 $[0, S_{\text{own}}]$ 的 $(\tilde{\mu}_{\text{opp}}, \tilde{v}_{\text{opp}})$ 做零参数矩匹配 Beta 分布近似，依然无需网络记忆任何单位分值），以及实体归因与多米诺倒塌序 $\hat{u}_i$；残局精确斩杀与风险校验交由下游外层对手动作枚举与 Top-K 精确模拟器终审。
 
 ### 4. 跨回合留存状态与训练辅助监督头
 
@@ -241,23 +259,27 @@ $$\hat{D}_k = \widehat{\text{opp\_core\_dmg}}_k - \widehat{\text{own\_core\_dmg}
 
 ## 损失函数与训练协议
 
-给定同一布局下采得的 $M \ge 1$ 条轨迹（Phase 0 全量默认 $M = 8$，初期模型基线取 $K = 1$——可按同布局 `layout_hash` 聚合经验均值监督，后续无缝扩展至 $K > 1$ 多剧本），总目标函数由三部分组成：
+给定同一布局下采得的 $M \ge 1$ 条轨迹（Phase 0 全量默认 $M = 8$，同盘面多种子批内成组输入以便同时监督期望与条件协方差），总目标函数由四部分组成：
 
-$$\mathcal{L}_{\text{total}} = \mathcal{L}_{\text{mode}} + \lambda_{\text{aux}}\mathcal{L}_{\text{aux}} + \lambda_{\text{cf}}(\mathcal{L}_{\text{delta}} + \mathcal{L}_{\text{rank}})$$
+$$\mathcal{L}_{\text{total}} = \mathcal{L}_{\text{core}} + \lambda_{\text{cov}}\mathcal{L}_{\text{cov}} + \lambda_{\text{aux}}\mathcal{L}_{\text{aux}} + \lambda_{\text{cf}}(\mathcal{L}_{\text{delta}} + \mathcal{L}_{\text{rank}})$$
 
 - **盘面总筹码归一化尺度**（消除前期 R1 小盘面与后期 R8+ 大盘面 10× 核伤量级差，同时对齐 BCE 与回归项尺度）：
   $$S_{\text{own}} = \sum_{i \in \mathcal{U}_{\text{own}}} C_i + \sum_{j \in \mathcal{U}_{\text{opp}}} \mathbb{I}(\text{own\_has\_hacker})\,C_j^{\text{turned}}, \qquad S_{\text{opp}} = \sum_{j \in \mathcal{U}_{\text{opp}}} C_j + \sum_{i \in \mathcal{U}_{\text{own}}} \mathbb{I}(\text{opp\_has\_hacker})\,C_i^{\text{turned}}$$
   $$S_{\text{board}} = \frac{1}{2}(S_{\text{own}} + S_{\text{opp}})$$
 
-1. **剧本主损失 $\mathcal{L}_{\text{mode}}$**：
-   - 对单条轨迹 $m$ 与剧本 $k$ 计算无量纲核心匹配误差 $E_{mk}$（各分项带显式无量纲权重）：
-     - **归一化端到端双侧核伤损失**：将预测与真实可归因双侧核伤分别除以 $S_{\text{own}}, S_{\text{opp}}$ 归一化至 `[0, 1]` 后计算无量纲 Huber 损失（$\delta$ 不宜过小，避免非对称焦灼局偏向中位数而非均值）；端到端核伤损失侧对 $q_{\text{mutex}, k}$ 施加 `stop_grad`，确保互斥开关仅由精确二分类标签驱动；
-     - **两态互斥门控损失**：$q_{\text{mutex}, k}$ 的全样本 BCE + $w_k$ 仅在真实互斥样本（`y_mutex == 1`）上的掩码 BCE；
-     - **条件实体存活监督（避免败局样本通过 $\gamma \tilde{s}$ 乘积双重压低 $\tilde{s}$）**：仅在 `own_has_survivor == 1`（或非互斥双灭 `(0, 0)`）样本上，监督己方条件存活率 $\tilde{s}_{ik}^{\text{own}}$ 与敌方被转化条件存活率 $\tilde{s}_{jk}^{\text{turned}}$（限己方含 `hacker` 且 $C_j^{\text{turned}} > 0$，敌方严格镜像对称）；建筑与护盾全样本监督物理存活率 $\hat{s}_{ik}$；
-     - **平均压缩存活时长损失**：独立头 $\hat{u}_{ik}$ 在全部已出场/已落地实体上的全样本 Huber 损失；
-   - 当 $K = 1$ 时直接最小化平均 $E_{m1}$；当 $K > 1$ 时采用温度退火的 Stop-Grad Soft-EM 后验责任度 $r_{mk} = \text{stop\_grad}(\text{softmax}_k(\log(\pi_k + \varepsilon) - E_{mk}/\tau))$ 加权回传，并用软交叉熵监督剧本先验 $\pi_k$；
-2. **辅助与跨回合状态损失 $\mathcal{L}_{\text{aux}}$**：汇总导弹 `status`、油田留存、导弹 `target` 指针、残血比 `hp/max_hp`、残盾比 `energy/max_energy`、单位过程诊断与总时长 `g_end`（全部排除在 Soft-EM 匹配代价 $E_{mk}$ 之外；跨回合留存项赋予高于纯诊断项的权重）；
-3. **反事实对照组损失（$\mathcal{L}_{\text{delta}} + \mathcal{L}_{\text{rank}}$）**：训练 Batch 保留完整的同 `group_id` 基准局与变体；按数据契约，同组 $\{L_0, L_1, \dots, L_m\}$ 共享同一组 $M$ 个随机种子（Common Random Numbers, CRN，默认 $M = 8$），以多种子组内均值 $\bar{D}(L) = \frac{1}{M}\sum_{m=1}^M D(L, s_m)$ 联合优化：
+1. **核心战果主损失 $\mathcal{L}_{\text{core}}$**（在同布局 $M$ 条轨迹或其经验均值上直接回传，各分项带显式无量纲权重）：
+   - **归一化端到端双侧核伤损失**：将预测与真实可归因双侧核伤分别除以 $S_{\text{own}}, S_{\text{opp}}$ 归一化至 `[0, 1]` 后计算无量纲 Huber 损失（$\delta$ 不宜过小，避免非对称焦灼局偏向中位数而非均值）；端到端核伤损失侧对 $q_{\text{mutex}}$ 施加 `stop_grad`，确保互斥开关仅由精确二分类标签驱动；
+   - **两态互斥门控损失**：$q_{\text{mutex}}$ 的全样本 BCE + $w$ 仅在真实互斥样本（`y_mutex == 1`）上的掩码 BCE；
+   - **条件实体存活监督（避免败局样本通过 $\gamma \tilde{s}$ 乘积双重压低 $\tilde{s}$）**：仅在 `own_has_survivor == 1`（或非互斥双灭 `(0, 0)`）样本上，监督己方条件存活率 $\tilde{s}_i^{\text{own}}$ 与敌方被转化条件存活率 $\tilde{s}_j^{\text{turned}}$（限己方含 `hacker` 且 $C_j^{\text{turned}} > 0$，敌方严格镜像对称）；建筑与护盾全样本监督物理存活率 $\hat{s}_i$；
+   - **平均压缩存活时长损失**：独立头 $\hat{u}_i$ 在全部已出场/已落地实体上的全样本 Huber 损失；
+2. **条件存活低秩协方差损失 $\mathcal{L}_{\text{cov}}$**（旋转不变、对恒零阵亡实体无奇异发散、直接以 $M' \ge 2$ 样本无偏协方差作监督）：
+   - 对己方存活分支（筛选同布局中满足 `own_has_survivor == 1` 的 $M_{\text{own}}' \ge 2$ 条轨迹，不足 2 条时掩码跳过）在活跃实体集 $\mathcal{A}_{\text{own}}$ 上计算带贝塞尔校正的无偏经验样本协方差 $S_{\text{emp, own}}^{(s)} = \frac{1}{M_{\text{own}}' - 1}\sum_{m=1}^{M_{\text{own}}'} (\mathbf{s}_m - \bar{\mathbf{s}})(\mathbf{s}_m - \bar{\mathbf{s}})^\top$（敌方存活分支严格镜像计算 $S_{\text{emp, opp}}^{(s)}$），联合监督两项无量纲损失：
+     - **实体对协方差对齐**：
+       $$\mathcal{L}_{\text{cov\_elem}} = \frac{1}{|\mathcal{A}|^2}\left\|\tilde{\Sigma}^{(s)} - S_{\text{emp}}^{(s)}\right\|_F^2$$
+     - **筹码方向投影方差一致性**（沿外部静态 `catalog` 权重 $\mathbf{c}$ 加权对齐条件核伤方差，防止大量低分杂兵稀释关键高价单位的协方差梯度，同时仍不要求网络记忆 $C_i$）：
+       $$\mathcal{L}_{\text{var\_proj}} = \text{Huber}\!\left(\frac{\tilde{v}}{S^2},\; \frac{\mathbf{c}^\top S_{\text{emp}}^{(s)} \mathbf{c}}{S^2}\right)$$
+3. **辅助与跨回合状态损失 $\mathcal{L}_{\text{aux}}$**：汇总导弹 `status`、油田留存、导弹 `target` 指针、残血比 `hp/max_hp`、残盾比 `energy/max_energy`、单位过程诊断与总时长 `g_end`（跨回合留存项赋予高于纯诊断项的权重）；
+4. **反事实对照组损失（$\mathcal{L}_{\text{delta}} + \mathcal{L}_{\text{rank}}$）**：训练 Batch 保留完整的同 `group_id` 基准局与变体；按数据契约，同组 $\{L_0, L_1, \dots, L_m\}$ 共享同一组 $M$ 个随机种子（Common Random Numbers, CRN，默认 $M = 8$），以多种子组内均值 $\bar{D}(L) = \frac{1}{M}\sum_{m=1}^M D(L, s_m)$ 联合优化：
    - $\mathcal{L}_{\text{delta}}$：按基准局筹码尺度 $S_{\text{board}}(L_0)$ 归一化后的预测因果增量 $(\hat{D}(L_v) - \hat{D}(L_0)) / S_{\text{board}}(L_0)$ 对真实多种子均值增量 $(\bar{D}(L_v) - \bar{D}(L_0)) / S_{\text{board}}(L_0)$ 的 Huber 误差；
    - $\mathcal{L}_{\text{rank}}$：同组候选间的成对排序（Pairwise Margin / Logistic）损失，直接对齐 Bot 粗筛排序质量；对归一化组内均值差异低于微弱死区阈值（$|\bar{D}(L_a) - \bar{D}(L_b)| / S_{\text{board}}(L_0) < \epsilon_{\text{rank}}$）的近似平局对施加掩码跳过，避免残余微观随机抖动污染排序梯度。
 
@@ -271,7 +293,7 @@ $$\mathcal{L}_{\text{total}} = \mathcal{L}_{\text{mode}} + \lambda_{\text{aux}}\
 
 | 评测桶 | 核心考核指标 |
 | --- | --- |
-| **`Test-Real`** | 期望净血差 MAE / RMSE、互斥开关准确率与互斥局胜负准确率、胜率 Brier Score 与校准误差 ECE、实体存活与阵亡/破盾时间 MAE。 |
+| **`Test-Real`** | 期望净血差 MAE / RMSE、条件与无条件核伤标准差/方差校准误差（对照 $M=8$ 经验方差）、互斥开关准确率与互斥局胜负准确率、胜率 Brier Score 与校准误差 ECE、实体存活与阵亡/破盾时间 MAE。 |
 | **`Test-Cross`** | 陌生/跨流派错位对阵下的净血差 MAE 与胜率准确率（检验未过拟合人类 Meta）。 |
 | **`Test-CF`（核心）** | 组内候选排序 **Spearman / NDCG / Pairwise 准确率**、因果增量 **$\Delta$-MAE**，并按 `spatial` / `unit` / `tech_equip` / `device_struct` / `battle_skill` **5 大主题分别拆表**；同时单列导弹 `status` 准确率与 `target` Top-1 命中率。 |
 | **`Test-Probes`** | 最小物理探针单调性通过率（打击技能压头致死 vs 放空存活、前后排互换血差下降、导弹遇反导/护盾状态切换、黑客转犀牛净分反转）。 |
@@ -282,7 +304,7 @@ $$\mathcal{L}_{\text{total}} = \mathcal{L}_{\text{mode}} + \lambda_{\text{aux}}\
 
 ```text
 work/models/outcome_<version>/<run_id>/
-├── config.json              # 网络结构、K、损失权重、训练超参
+├── config.json              # 网络结构、协方差因子秩 R、损失权重、训练超参
 ├── manifest.json            # datatype_version、game_build、catalog_sha256、dataset manifest hash、git commit
 ├── checkpoints/
 │   ├── best.pt              # 验证集核心排序/综合指标最优权重
@@ -303,4 +325,4 @@ work/models/outcome_<version>/<run_id>/
 2. **科技机制词条粒度**：`catalog.json` 中 `technologies.*.*.mechanics[].tag` 包含 40 余类机制标签，v1 是全量按原 tag 展开 multi-hot（区分 `ignores_emp` 双轨），还是仅保留高频核心机制子集、其余交由科技 ID 嵌入吸收，待 Phase 0 消融确认。
 3. **连续缩放与距离基标定**：阵亡时间缩放常数 $\tau_0$ 与 Pairwise Edge Bias 的 8 组高斯 RBF 中心/带宽，待首批 `outcome_<version>` 数据落盘后按真实阵亡中位帧与交战距离分布标定。
 4. **推理期对称集成（TTA）策略**：默认单次前向满足毫秒级粗筛；是否对 Top-K 候选开启水平镜像 / 红蓝双视角平均（2× 或 4× TTA）由在线延迟预算与精排收益决定。
-5. **多剧本（$K > 1$）分化与条件散布头扩展**：从 $K = 1$ 基线升级至 $K > 1$ 时，采用胜负槽位结构分区（如半数槽位固定己方赢、半数固定敌方赢，由先验 $\pi_k$ 统一承载胜率以防止剧本坍缩到 $w = 0.5$）还是纯 Soft-EM 配合 Relaxed WTA/负载均衡正则，以及残局场景下是否需要在条件均值 $(\tilde{\mu}_{\text{opp}}, \tilde{\mu}_{\text{own}})$ 旁追加轻量条件散布/分位数头，待 Phase 0 基线与外层对手搜索实测后再定。
+5. **低秩协方差因子秩 $R$ 与存活时长协方差扩展**：当前 v1 仅对条件存活率 $s$ 建模低秩协方差 $\tilde{\Sigma}^{(s)}$；最优因子秩 $R$（如 `4 / 6 / 8`）、是否在后续版本中对全样本压缩存活时长 $u$ 追加低秩协方差 $\Sigma^{(u)}$ 以进一步强化跨阵营多米诺因果表征，以及残局斩杀场景下下游矩匹配 Beta 分布的尾部校准表现，待 Phase 0 基线与外层对手搜索实测后再定。
