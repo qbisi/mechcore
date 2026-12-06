@@ -136,6 +136,8 @@ struct UnitSpec {
     size_class: UnitSize,
     #[serde(skip_serializing_if = "Option::is_none")]
     footprint: Option<FootprintSpec>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    slot_size: Option<i64>,
     members: u32,
     max_life: i64,
     collision_radius: f64,
@@ -1200,6 +1202,11 @@ fn build_units(
             .and_then(unit_type_from_id)
             .map(|(_, size)| FootprintSpec::from(size));
         let deployable = footprint.is_some();
+        let slot_size = if deployable {
+            Some(cfg.formation_slot_size_meters()?)
+        } else {
+            None
+        };
         let reactor_score = reactor_damage::scores(cfg.unit_type_id)
             .ok_or_else(|| {
                 Error::new(format!(
@@ -1237,6 +1244,7 @@ fn build_units(
                 domain: cfg.domain,
                 size_class: cfg.size,
                 footprint,
+                slot_size,
                 members: cfg.formation.members,
                 max_life: cfg.max_life,
                 collision_radius: round4(cfg.collision_radius),
@@ -2814,14 +2822,19 @@ mod tests {
             units["marksman"]["footprint"],
             serde_json::json!({"width": 20, "depth": 20})
         );
+        assert_eq!(units["marksman"]["slot_size"], 20);
         assert_eq!(
             units["crawler"]["footprint"],
             serde_json::json!({"width": 50, "depth": 20})
         );
+        assert_eq!(units["crawler"]["slot_size"], 6);
+        assert_eq!(units["hound"]["slot_size"], 13);
         assert_eq!(units["larva"]["deployable"], false);
         assert!(units["larva"].get("footprint").is_none());
+        assert!(units["larva"].get("slot_size").is_none());
         assert_eq!(units["spider_mine"]["deployable"], false);
         assert!(units["spider_mine"].get("footprint").is_none());
+        assert!(units["spider_mine"].get("slot_size").is_none());
         for (name, unit) in units {
             assert_eq!(unit["reactor_score"].as_array().unwrap().len(), 9, "{name}");
             assert_eq!(unit["upgrade_exp"].as_array().unwrap().len(), 8, "{name}");

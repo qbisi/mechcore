@@ -45,7 +45,7 @@
 
 - **单边局部坐标系**：全盘所有空间实体统一变换至**当前评估方（己方）局部坐标系**（全图 $x \in [-360, 360]$、$y \in [-310, 310]$，`+y` 指向对手、`+x` 指向己方右侧）；
 - **世界跨度折算**：实体 `rotated` 标记按所在区域侧翼异或规则（`rotated ^ is_flank`，见 [`layout.md`](../document/layout.md#区域感知旋转碰撞空间与网格对齐)）折算为实际世界占位宽深 `(w, d)`；
-- **移动信标编队覆盖率**：对己方 `mobile_beacon` / `mobile_beacon_card`（起始作用圆半径 `40m`，见 `catalog.battle_skills.mobile_beacon.radius`），预处理依据 `catalog.units.<name>.members` 的编队成员相对网格坐标，逐成员判定其碰撞边界是否落入起始 `40m` 圆内，直接计算出受影响成员比例 `beacon_coverage ∈ [0, 1]`（单成员或全体命中时为 `1.0`，部分命中为实际比例 `k / members`，无信标或未命中为 `0.0`）；
+- **移动信标编队覆盖率**：对己方 `mobile_beacon` / `mobile_beacon_card`（起始作用圆半径 `40m`，见 `catalog.battle_skills.mobile_beacon.radius`），预处理依据 `catalog.units.<name>` 的 `footprint: {width, depth}`、`slot_size`、`members` 与 `collision_radius` 重建编队成员名义格点坐标：先按未旋转占位计算 `max_cols = width // slot_size`、`rows = ceil(members / max_cols)`，若 `rotated == true` 则交换 `(width, depth)` 与 `(rows, max_cols)`（即 `(width, depth, rows, max_cols) = (depth, width, max_cols, rows)`），取 `row_step = depth // rows`、`col_step = width // max_cols` 计算各成员相对于编队中心（朝向 `+y`）的局部槽位中心 `(local_x, local_y)`，再按所在区域朝向旋转至己方局部坐标（主区 `0°` 取 `(local_x, local_y)`，左侧翼 `x < -300` 朝向 `+x` 取 `(local_y, -local_x)`，右侧翼 `x > 300` 朝向 `-x` 取 `(-local_y, local_x)`）；逐成员判定其碰撞圆是否落入己方**首个**满足 `dist(slot_center, p1) <= 40 + collision_radius` 的移动信标首点 `p1` 作用范围内（边缘化处理亚米级随机微抖动），直接计算出受影响成员比例 `beacon_coverage ∈ [0, 1]`（单成员或全体命中时为 `1.0`，部分命中为实际比例 `k / members`，无信标或未命中为 `0.0`）；
 - **4× 近似对称增广**：不输入 `map_id`，训练期在 DataLoader 中执行水平镜像（$x \to -x$）与红蓝视角互换（$180^\circ$ 旋转 $(x, y) \to (-x, -y)$ 并同步互换阵营标记与战果标签）。镜像与旋转**必须直接同步变换已展开的 `sub_effects` 坐标与信标路径点**，绝不重新调用引擎展开。沙漠地图（`1001/1031/1032`）蓝方底边外及 `y = -310` 底缘仅极少数高优先级中立水晶带来的轻微非对称避障扰动，按未建模微观微扰边缘化处理，以保留完整 4× 增广的数据红利。
 
 ### 2. 时间归并与缩放变换
