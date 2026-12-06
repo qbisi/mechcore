@@ -1455,3 +1455,64 @@ red:
     assert_eq!(oils.len(), 1);
     assert!(oils[0]["retained"].is_boolean());
 }
+
+#[test]
+fn rpc_expanded_outcome_summon_square_scatter_all_assigned() {
+    let dir = TempDir::new().unwrap();
+    let layout = "\
+kind: layout
+map_id: 1021
+seed: 4242
+round: 3
+blue:
+  units:
+  - {name: fortress, index: 0, position: {x: 0, y: -260}}
+  battle_skills:
+  - {name: wasp_swarm, positions: [{x: -180, y: -200}]}
+  - {name: underground_threat, positions: [{x: 180, y: -200}]}
+red:
+  units:
+  - {name: fortress, index: 0, position: {x: 0, y: -260}}
+";
+    let (fight, _) = assert_three_way_expanded_parity(dir.path(), layout);
+    let blue = &fight["outcome"]["blue"];
+    let summons = blue["summons"].as_array().unwrap();
+    assert_eq!(summons.len(), 2, "blue={blue}");
+    assert_eq!(summons[0]["spawned"], 12, "wasp_swarm={}", summons[0]);
+    assert_eq!(
+        summons[1]["spawned"], 36,
+        "underground_threat={}",
+        summons[1]
+    );
+    assert_eq!(blue["dynamic_score"], 0, "blue={blue}");
+}
+
+#[test]
+fn rpc_expanded_outcome_same_tick_missile_absorbed_on_spawn() {
+    let dir = TempDir::new().unwrap();
+    let layout = "\
+kind: layout
+map_id: 1021
+seed: 4242
+round: 3
+blue:
+  units:
+  - {name: marksman, index: 0, position: {x: 0, y: -150}}
+  contraptions:
+  - {name: missile, index: 0, position: {x: 290, y: -10}}
+red:
+  units:
+  - {name: crawler, index: 0, position: {x: -275, y: -20}}
+  battle_skills:
+  - {name: shield_airdrop, standing: {position: {x: -255, y: -10}}}
+";
+    let (fight, _) = assert_three_way_expanded_parity(dir.path(), layout);
+    let missiles = fight["outcome"]["blue"]["missiles"].as_array().unwrap();
+    assert_eq!(missiles.len(), 1, "missiles={missiles:?}");
+    let m0 = &missiles[0];
+    assert_eq!(m0["index"], 0);
+    assert_eq!(m0["retained"], false);
+    assert_eq!(m0["status"], "absorbed");
+    assert_eq!(m0["triggered_tick"], 1);
+    assert_eq!(m0["resolved_tick"], 1);
+}
