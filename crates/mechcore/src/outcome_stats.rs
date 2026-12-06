@@ -170,7 +170,7 @@ struct SummonSlot {
     lands_tick: u64,
     interval_ticks: u64,
     max_count: u32,
-    radius_sq: i128,
+    half_span: i128,
     assigned: u32,
 }
 
@@ -200,7 +200,7 @@ fn collect_summon_slots(layout: &Layout) -> Result<Vec<SummonSlot>, Failure> {
                     release.positions.len()
                 )));
             };
-            let bound = i128::from(info.spawn_radius_q32.saturating_add(ONE));
+            let half_span = i128::from(info.spawn_radius_q32.saturating_add(ONE));
             summon_slots.push(SummonSlot {
                 side,
                 ordinal,
@@ -209,7 +209,7 @@ fn collect_summon_slots(layout: &Layout) -> Result<Vec<SummonSlot>, Failure> {
                 lands_tick: info.lands_tick,
                 interval_ticks: info.interval_ticks,
                 max_count: info.max_count,
-                radius_sq: bound * bound,
+                half_span,
                 assigned: 0,
             });
         }
@@ -255,8 +255,11 @@ fn classify_units(ctx: &ExpandedContext<'_>) -> Result<BTreeMap<u64, UnitOwner>,
             if !tick_ok {
                 continue;
             }
-            let d2 = dist_sq_q32((created.position.x, created.position.z), slot.center);
-            if d2 <= slot.radius_sq
+            let dx = (i128::from(created.position.x) - i128::from(slot.center.0)).abs();
+            let dz = (i128::from(created.position.z) - i128::from(slot.center.1)).abs();
+            let d2 = dx * dx + dz * dz;
+            if dx <= slot.half_span
+                && dz <= slot.half_span
                 && best.is_none_or(|(_, best_d2, best_ord)| {
                     d2 < best_d2 || (d2 == best_d2 && slot.ordinal < best_ord)
                 })

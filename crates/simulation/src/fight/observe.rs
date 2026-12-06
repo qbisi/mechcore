@@ -859,7 +859,7 @@ impl BattleObserver {
             }
         }
         for e in events {
-            self.record_outcome_event(sim, tick, e);
+            self.record_outcome_event(sim, tick, e, events);
         }
         for (&raw_id, actor) in &sim.actors {
             if !actor.alive() {
@@ -896,7 +896,13 @@ impl BattleObserver {
         }
     }
 
-    fn record_outcome_event(&mut self, sim: &Simulation, tick: u32, e: &Event) {
+    fn record_outcome_event(
+        &mut self,
+        sim: &Simulation,
+        tick: u32,
+        e: &Event,
+        tick_events: &[Event],
+    ) {
         match &e.payload {
             EventPayload::UnitCreated {
                 formation_id,
@@ -955,13 +961,78 @@ impl BattleObserver {
                             .or_insert(i32::try_from(actor.stats.max_life()).unwrap_or(i32::MAX));
                     }
                 }
-                self.record_missile_event(sim, tick, e);
+                self.record_missile_event(sim, tick, e, tick_events);
             }
-            _ => self.record_missile_event(sim, tick, e),
+            _ => self.record_missile_event(sim, tick, e, tick_events),
         }
     }
 
-    fn record_missile_event(&mut self, sim: &Simulation, tick: u32, e: &Event) {
+    fn resolve_same_tick_missile(
+        &self,
+        sim: &Simulation,
+        subj: ObjectRef,
+        target: Option<ObjectRef>,
+        tick_events: &[Event],
+    ) -> Option<(u32, QVec3)> {
+        let Event {
+            payload:
+                EventPayload::ProjectileRemoved {
+                    position,
+                    absorbed_by,
+                    ..
+                },
+            ..
+        } = tick_events.iter().find(|ev| {
+            ev.subject == Some(subj) && matches!(ev.payload, EventPayload::ProjectileRemoved { .. })
+        })?
+        else {
+            return None;
+        };
+        let enemy_team = match target {
+            Some(t) if t.kind == ObjectKind::Unit => sim
+                .actors
+                .get(&t.id)
+                .map(|a| a.placement.team)
+                .or_else(|| self.last_team.get(&self.numbering.unit(t.id)).copied()),
+            Some(t) if t.kind == ObjectKind::Building => sim
+                .buildings
+                .iter()
+                .find(|b| b.building_id == t.id)
+                .map(|b| b.team_id)
+                .or_else(|| {
+                    self.first.as_ref().and_then(|f| {
+                        f.buildings
+                            .iter()
+                            .find(|b| b.building_id == t.id)
+                            .map(|b| b.team_id)
+                    })
+                }),
+            _ => None,
+        }
+        .or_else(|| {
+            absorbed_by.and_then(|ab| {
+                if ab.kind == ObjectKind::Shield {
+                    self.shields.get(&ab.id).map(|s| s.team_id).or_else(|| {
+                        sim.shield_states()
+                            .into_iter()
+                            .find(|s| s.shield_id == ab.id)
+                            .map(|s| s.team_id)
+                    })
+                } else {
+                    None
+                }
+            })
+        });
+        enemy_team.map(|et| (u32::from(et == 0), *position))
+    }
+
+    fn record_missile_event(
+        &mut self,
+        sim: &Simulation,
+        tick: u32,
+        e: &Event,
+        tick_events: &[Event],
+    ) {
         match &e.payload {
             EventPayload::ProjectileReleased {
                 skill_slot: None,
@@ -969,26 +1040,37 @@ impl BattleObserver {
             } if e.source.is_none() => {
                 if let Some(subj) = e.subject
                     && subj.kind == ObjectKind::Projectile
-                    && let Some(proj) = sim.projectiles.iter().find(|p| p.id == subj.id)
                 {
-                    let idx = self.expanded.missiles.len();
-                    self.expanded.missiles.push(MissileEvidence {
-                        projectile_id: subj.id,
-                        team_id: proj.team,
-                        triggered_tick: tick,
-                        resolved_tick: None,
-                        spawn_position: QVec3 {
-                            x: proj.x_q32,
-                            y: proj.y_q32,
-                            z: proj.z_q32,
-                        },
-                        target: e.target.map(|r| canonical(&self.numbering, r)),
-                        damage_real: 0,
-                        kills: 0,
-                        intercepted: false,
-                        absorbed_by: None,
-                    });
-                    self.missile_index.insert(subj.id, idx);
+                    let resolved =
+                        if let Some(proj) = sim.projectiles.iter().find(|p| p.id == subj.id) {
+                            Some((
+                                proj.team,
+                                QVec3 {
+                                    x: proj.x_q32,
+                                    y: proj.y_q32,
+                                    z: proj.z_q32,
+                                },
+                            ))
+                        } else {
+                            self.resolve_same_tick_missile(sim, subj, e.target, tick_events)
+                        };
+
+                    if let Some((team_id, spawn_position)) = resolved {
+                        let idx = self.expanded.missiles.len();
+                        self.expanded.missiles.push(MissileEvidence {
+                            projectile_id: subj.id,
+                            team_id,
+                            triggered_tick: tick,
+                            resolved_tick: None,
+                            spawn_position,
+                            target: e.target.map(|r| canonical(&self.numbering, r)),
+                            damage_real: 0,
+                            kills: 0,
+                            intercepted: false,
+                            absorbed_by: None,
+                        });
+                        self.missile_index.insert(subj.id, idx);
+                    }
                 }
             }
             EventPayload::Damage { amount, .. } => {

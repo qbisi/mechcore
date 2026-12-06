@@ -525,7 +525,7 @@ def _write_bucket_atomic(
     if not force_bucket and out_path.exists() and progress.get("completed", {}).get(bucket_key):
         log(f"skip completed bucket {bucket_key}")
         return int(progress["completed"][bucket_key]["records"])
-    part_path = out_path.with_suffix(".jsonl.zst.part")
+    part_path = out_path.with_name(out_path.name + ".part")
     if part_path.exists():
         part_path.unlink()
     count = 0

@@ -568,61 +568,16 @@ impl Timeline {
                 Failure::refused(format!("recording has no events at tick {tick}: {error}"))
             })?;
 
-            let mut shielded = false;
-            let mut same_tick_damage: BTreeMap<u64, i32> = BTreeMap::new();
-            for event in &events.events {
-                record_expanded_event(
-                    tick,
-                    event,
-                    state,
-                    &mut expanded,
-                    &mut last_team,
-                    &mut missile_index,
-                    &mut same_tick_damage,
-                    &mut shielded,
-                );
-            }
-
-            if shielded {
-                for shield in &state.shields {
-                    shields
-                        .entry(shield.shield_id)
-                        .or_insert_with(|| shield.clone());
-                }
-            }
-
-            for unit in &state.live_units {
-                expanded.units_seen_live.insert(unit.unit_id);
-                if unit.rebirth_count > 0 && unit.team_id == unit.original_team_id {
-                    expanded.units_seen_reborn_on_orig.insert(unit.unit_id);
-                }
-                expanded
-                    .unit_max_life
-                    .insert(unit.unit_id, unit.life.maximum);
-                if let Some(&prev) = last_team.get(&unit.unit_id) {
-                    if prev != unit.team_id {
-                        expanded
-                            .unit_team_changes
-                            .entry(unit.unit_id)
-                            .or_default()
-                            .push((tick, prev, unit.team_id));
-                        last_team.insert(unit.unit_id, unit.team_id);
-                    }
-                } else {
-                    last_team.insert(unit.unit_id, unit.team_id);
-                }
-            }
-
-            for (uid, dmg) in same_tick_damage {
-                if expanded
-                    .unit_deaths
-                    .get(&uid)
-                    .is_some_and(|ticks| ticks.contains(&tick))
-                    && !expanded.units_seen_live.contains(&uid)
-                {
-                    expanded.unit_max_life.entry(uid).or_insert(dmg);
-                }
-            }
+            record_expanded_tick(
+                tick,
+                &events.events,
+                opened,
+                state,
+                &mut shields,
+                &mut expanded,
+                &mut last_team,
+                &mut missile_index,
+            );
 
             if tick == last {
                 for building in &ended.buildings {
@@ -641,22 +596,94 @@ impl Timeline {
 }
 
 #[allow(clippy::too_many_arguments)]
+fn record_expanded_tick(
+    tick: u32,
+    tick_events: &[mechcore_mcfr::Event],
+    opened: &WorldSnapshot,
+    state: &WorldSnapshot,
+    shields: &mut BTreeMap<u64, ShieldState>,
+    expanded: &mut ExpandedEvidence,
+    last_team: &mut BTreeMap<u64, u32>,
+    missile_index: &mut BTreeMap<u64, usize>,
+) {
+    let shielded = tick_events.iter().any(|event| {
+        event
+            .subject
+            .is_some_and(|subject| subject.kind == ObjectKind::Shield)
+            && matches!(event.payload, EventPayload::ShieldCreated { .. })
+    });
+    if shielded {
+        for shield in &state.shields {
+            shields
+                .entry(shield.shield_id)
+                .or_insert_with(|| shield.clone());
+        }
+    }
+
+    let mut same_tick_damage: BTreeMap<u64, i32> = BTreeMap::new();
+    for event in tick_events {
+        record_expanded_event(
+            tick,
+            event,
+            tick_events,
+            opened,
+            state,
+            shields,
+            expanded,
+            last_team,
+            missile_index,
+            &mut same_tick_damage,
+        );
+    }
+
+    for unit in &state.live_units {
+        expanded.units_seen_live.insert(unit.unit_id);
+        if unit.rebirth_count > 0 && unit.team_id == unit.original_team_id {
+            expanded.units_seen_reborn_on_orig.insert(unit.unit_id);
+        }
+        expanded
+            .unit_max_life
+            .insert(unit.unit_id, unit.life.maximum);
+        if let Some(&prev) = last_team.get(&unit.unit_id) {
+            if prev != unit.team_id {
+                expanded
+                    .unit_team_changes
+                    .entry(unit.unit_id)
+                    .or_default()
+                    .push((tick, prev, unit.team_id));
+                last_team.insert(unit.unit_id, unit.team_id);
+            }
+        } else {
+            last_team.insert(unit.unit_id, unit.team_id);
+        }
+    }
+
+    for (uid, dmg) in same_tick_damage {
+        if expanded
+            .unit_deaths
+            .get(&uid)
+            .is_some_and(|ticks| ticks.contains(&tick))
+            && !expanded.units_seen_live.contains(&uid)
+        {
+            expanded.unit_max_life.entry(uid).or_insert(dmg);
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn record_expanded_event(
     tick: u32,
     event: &mechcore_mcfr::Event,
+    tick_events: &[mechcore_mcfr::Event],
+    opened: &WorldSnapshot,
     state: &WorldSnapshot,
+    shields: &BTreeMap<u64, ShieldState>,
     expanded: &mut ExpandedEvidence,
     last_team: &mut BTreeMap<u64, u32>,
     missile_index: &mut BTreeMap<u64, usize>,
     same_tick_damage: &mut BTreeMap<u64, i32>,
-    shielded: &mut bool,
 ) {
     match event.payload {
-        EventPayload::ShieldCreated { .. }
-            if event.subject.is_some_and(|s| s.kind == ObjectKind::Shield) =>
-        {
-            *shielded = true;
-        }
         EventPayload::UnitCreated {
             formation_id,
             position,
@@ -703,7 +730,17 @@ fn record_expanded_event(
             {
                 *same_tick_damage.entry(tgt.id).or_default() += amount;
             }
-            record_expanded_missile_event(tick, event, state, expanded, missile_index);
+            record_expanded_missile_event(
+                tick,
+                event,
+                tick_events,
+                opened,
+                state,
+                shields,
+                last_team,
+                expanded,
+                missile_index,
+            );
         }
         EventPayload::UnitDied { .. } => {
             if let Some(subj) = event.subject
@@ -711,16 +748,84 @@ fn record_expanded_event(
             {
                 expanded.unit_deaths.entry(subj.id).or_default().push(tick);
             }
-            record_expanded_missile_event(tick, event, state, expanded, missile_index);
+            record_expanded_missile_event(
+                tick,
+                event,
+                tick_events,
+                opened,
+                state,
+                shields,
+                last_team,
+                expanded,
+                missile_index,
+            );
         }
-        _ => record_expanded_missile_event(tick, event, state, expanded, missile_index),
+        _ => record_expanded_missile_event(
+            tick,
+            event,
+            tick_events,
+            opened,
+            state,
+            shields,
+            last_team,
+            expanded,
+            missile_index,
+        ),
     }
 }
 
+fn resolve_same_tick_recorded_missile(
+    subj: mechcore_mcfr::ObjectRef,
+    target: Option<mechcore_mcfr::ObjectRef>,
+    tick_events: &[mechcore_mcfr::Event],
+    opened: &WorldSnapshot,
+    shields: &BTreeMap<u64, ShieldState>,
+    last_team: &BTreeMap<u64, u32>,
+) -> Option<(u32, mechcore_mcfr::QVec3)> {
+    let mechcore_mcfr::Event {
+        payload:
+            EventPayload::ProjectileRemoved {
+                position,
+                absorbed_by,
+                ..
+            },
+        ..
+    } = tick_events.iter().find(|ev| {
+        ev.subject == Some(subj) && matches!(ev.payload, EventPayload::ProjectileRemoved { .. })
+    })?
+    else {
+        return None;
+    };
+    let enemy_team = match target {
+        Some(t) if t.kind == ObjectKind::Unit => last_team.get(&t.id).copied(),
+        Some(t) if t.kind == ObjectKind::Building => opened
+            .buildings
+            .iter()
+            .find(|b| b.building_id == t.id)
+            .map(|b| b.team_id),
+        _ => None,
+    }
+    .or_else(|| {
+        absorbed_by.and_then(|ab| {
+            if ab.kind == ObjectKind::Shield {
+                shields.get(&ab.id).map(|s| s.team_id)
+            } else {
+                None
+            }
+        })
+    });
+    enemy_team.map(|et| (u32::from(et == 0), *position))
+}
+
+#[allow(clippy::too_many_arguments)]
 fn record_expanded_missile_event(
     tick: u32,
     event: &mechcore_mcfr::Event,
+    tick_events: &[mechcore_mcfr::Event],
+    opened: &WorldSnapshot,
     state: &WorldSnapshot,
+    shields: &BTreeMap<u64, ShieldState>,
+    last_team: &BTreeMap<u64, u32>,
     expanded: &mut ExpandedEvidence,
     missile_index: &mut BTreeMap<u64, usize>,
 ) {
@@ -731,25 +836,40 @@ fn record_expanded_missile_event(
         } if event.source.is_none() => {
             if let Some(subj) = event.subject
                 && subj.kind == ObjectKind::Projectile
-                && let Some(proj) = state
+            {
+                let resolved = if let Some(proj) = state
                     .projectiles
                     .iter()
                     .find(|p| p.projectile_id == subj.id)
-            {
-                let idx = expanded.missiles.len();
-                expanded.missiles.push(MissileEvidence {
-                    projectile_id: subj.id,
-                    team_id: proj.team_id,
-                    triggered_tick: tick,
-                    resolved_tick: None,
-                    spawn_position: proj.position,
-                    target: event.target,
-                    damage_real: 0,
-                    kills: 0,
-                    intercepted: false,
-                    absorbed_by: None,
-                });
-                missile_index.insert(subj.id, idx);
+                {
+                    Some((proj.team_id, proj.position))
+                } else {
+                    resolve_same_tick_recorded_missile(
+                        subj,
+                        event.target,
+                        tick_events,
+                        opened,
+                        shields,
+                        last_team,
+                    )
+                };
+
+                if let Some((team_id, spawn_position)) = resolved {
+                    let idx = expanded.missiles.len();
+                    expanded.missiles.push(MissileEvidence {
+                        projectile_id: subj.id,
+                        team_id,
+                        triggered_tick: tick,
+                        resolved_tick: None,
+                        spawn_position,
+                        target: event.target,
+                        damage_real: 0,
+                        kills: 0,
+                        intercepted: false,
+                        absorbed_by: None,
+                    });
+                    missile_index.insert(subj.id, idx);
+                }
             }
         }
         EventPayload::Damage { amount, .. } => {
