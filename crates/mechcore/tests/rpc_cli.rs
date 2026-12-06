@@ -982,7 +982,9 @@ fn rpc_catalog_export_and_param_validation() {
         cat1["units"]["crawler"]["footprint"],
         json!({"width": 50, "depth": 20})
     );
+    assert_eq!(cat1["units"]["crawler"]["slot_size"], 6);
     assert!(cat1["units"]["larva"].get("footprint").is_none());
+    assert!(cat1["units"]["larva"].get("slot_size").is_none());
     assert_eq!(
         cat1["tower"]["footprint"],
         json!({"width": 20, "depth": 20})
