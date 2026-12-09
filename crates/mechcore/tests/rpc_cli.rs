@@ -184,6 +184,8 @@ fn rpc_initialize_framing_batching_and_cancel() {
     let by_id = |id: Value| replies.iter().find(|r| r["id"] == id).unwrap().clone();
     let init_output = &by_id(json!(1))["result"];
     assert_eq!(init_output["protocol"], "mechcore-rpc");
+    assert_eq!(init_output["version"], mechcore_document::version());
+    assert_eq!(init_output["game_build"], mechcore_document::game_build());
     assert_eq!(init_output["parallel"], 1);
     assert_eq!(
         init_output["capabilities"]["methods"],
@@ -950,21 +952,32 @@ fn rpc_simulate_defaults_to_outcome_collect() {
 }
 
 #[test]
+fn rpc_catalog_rejects_invalid_params() {
+    let unknown_key =
+        json!({"jsonrpc": "2.0", "id": 4, "method": "catalog", "params": {"unexpected": 1}});
+    let array_params = json!({"jsonrpc": "2.0", "id": 5, "method": "catalog", "params": []});
+
+    let (replies, stderr, status) =
+        roundtrip(&[&unknown_key.to_string(), &array_params.to_string()], &[]);
+    assert!(status.success(), "stderr={stderr}");
+    let by_id = |id: i64| replies.iter().find(|r| r["id"] == id).unwrap().clone();
+    assert_eq!(by_id(4)["error"]["code"], -32602);
+    assert_eq!(by_id(4)["error"]["data"]["kind"], "usage");
+    assert_eq!(by_id(5)["error"]["code"], -32602);
+    assert_eq!(by_id(5)["error"]["data"]["kind"], "usage");
+}
+
+#[test]
 fn rpc_catalog_export_and_param_validation() {
     let omit_params = json!({"jsonrpc": "2.0", "id": 1, "method": "catalog"});
     let empty_params = json!({"jsonrpc": "2.0", "id": 2, "method": "catalog", "params": {}});
     let null_params = json!({"jsonrpc": "2.0", "id": 3, "method": "catalog", "params": null});
-    let unknown_key =
-        json!({"jsonrpc": "2.0", "id": 4, "method": "catalog", "params": {"unexpected": 1}});
-    let array_params = json!({"jsonrpc": "2.0", "id": 5, "method": "catalog", "params": []});
 
     let (replies, stderr, status) = roundtrip(
         &[
             &omit_params.to_string(),
             &empty_params.to_string(),
             &null_params.to_string(),
-            &unknown_key.to_string(),
-            &array_params.to_string(),
         ],
         &[],
     );
@@ -976,6 +989,7 @@ fn rpc_catalog_export_and_param_validation() {
     let cat3 = &by_id(3)["result"];
     assert_eq!(cat1, cat2);
     assert_eq!(cat1, cat3);
+    assert_eq!(cat1["version"], mechcore_document::version());
     assert_eq!(cat1["build"], mechcore_document::game_build());
     assert_eq!(cat1["units"].as_object().unwrap().len(), 35);
     assert_eq!(
@@ -1049,11 +1063,6 @@ fn rpc_catalog_export_and_param_validation() {
             .len(),
         12
     );
-
-    assert_eq!(by_id(4)["error"]["code"], -32602);
-    assert_eq!(by_id(4)["error"]["data"]["kind"], "usage");
-    assert_eq!(by_id(5)["error"]["code"], -32602);
-    assert_eq!(by_id(5)["error"]["data"]["kind"], "usage");
 }
 
 fn layout_to_state(layout: &Value) -> Value {

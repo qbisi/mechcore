@@ -27,7 +27,9 @@
     in
     {
       overlays.default = final: _prev: {
-        mechcore = final.callPackage ./package.nix { };
+        mechcore = final.callPackage ./package.nix {
+          gitRev = self.shortRev or self.dirtyShortRev or "unknown";
+        };
       };
 
       packages = forAllSystems (

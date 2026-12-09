@@ -22,7 +22,7 @@
 
 - **无对局会话与无回合提交**：`mechcore rpc` 不持有正在进行的对局草稿，不提供提交回合动作或推进对局文件的接口，也不会写入任何对局文件或 MCFR 录制文件；
 - **战前初始化预览合并于模拟接口**：开战边界的单位初始化属性与首轮索敌/攻击关系预览通过 `simulate` 搭配 `until: {"tick": 0}` 与 `collect` 中的 `"preview"` 预设请求获取，不另设独立预览方法；
-- **无候选动作枚举或跨回合推进方法**：`catalog` 导出当前构建的完整静态规则闭包（纯战斗面 12 键与 `economy` 经济/决策面静态段）；候选动作与依存费用枚举（`candidates`）及跨回合开局推进（`advance`）属于本契约待决项（见[待决问题](#待决问题)）。
+- **无候选动作枚举或跨回合推进方法**：`catalog` 导出当前构建的完整静态规则闭包（`version`、纯战斗面 12 键与 `economy` 经济/决策面静态段）；候选动作与依存费用枚举（`candidates`）及跨回合开局推进（`advance`）属于本契约待决项（见[待决问题](#待决问题)）。
 
 ---
 
@@ -93,6 +93,7 @@ mechcore rpc [--parallel <N>]
   ```json
   {
     "protocol": "mechcore-rpc",
+    "version": "<GAME_VERSION>-<rev>",
     "game_build": "<GAME_VERSION>",
     "parallel": 8,
     "capabilities": {
@@ -103,17 +104,17 @@ mechcore rpc [--parallel <N>]
 
 ### `catalog`（请求）
 
-无状态、纯静态地导出当前构建 `GAME_VERSION` 的**完整静态目录**（包含原纯战斗面静态目录的 12 个顶层键及 `economy` 经济与决策规则静态段），与 `expanded` 形态的 `state`（见 [state.md](../document/state.md)）联立构成战斗模型与完整决策 MDP 所需的全部静态知识。服务端在主事件循环中即时响应，不读写本地磁盘文件，不占用 `--parallel` 计算槽位。
+无状态、纯静态地导出当前构建 `GAME_VERSION` 的**完整静态目录**（包含 `version`、原纯战斗面静态目录的 12 个顶层键及 `economy` 经济与决策规则静态段），与 `expanded` 形态的 `state`（见 [state.md](../document/state.md)）联立构成战斗模型与完整决策 MDP 所需的全部静态知识。服务端在主事件循环中即时响应，不读写本地磁盘文件，不占用 `--parallel` 计算槽位。
 
 - **Params**（可选）：省略、传 `null` 或空对象 `{}`（传入非空对象或非对象值均按 `-32602` `usage` 拒绝）。
 - **设计边界与编码约定**：
   - **`catalog` 与 `expanded` 的职责边界**：`catalog` 汇总**静态规则层**——仅由当前构建 `GAME_VERSION` 决定、与具体对局或回合盘面无关的常量、实体战斗与经济数值、静态占位 `footprint`、固定塔坐标与网格模板、全量战场技能的几何形状与静态落地帧序列，以及完整的商店/科技/蓝图/能量塔/增援发牌与开局先遣队静态表；与之相对，文档与接口的 **`expanded` 形态**汇总**动态演算展开层**——必须依赖本局/本回合上下文、增援差值状态或游戏随机数/模拟演算才能得到的派生数据，包括 `tech_loadout` 解码映射、基于 `seed` 与历史净差展开的 `reinforce_pool` 活跃池，以及 `battle_skills` 中消耗 `GrRandom::team_stream(round, team)` 与释放顺序的随机圆技能（`orbital_bombardment`、`lightning_storm`）`sub_effects`（其余 12 类几何位置与落地时间均属纯静态确定规则，由 `catalog` 与原坐标直接推得）。
-  - **纯战斗面 12 键与 `economy` 经济段的分层**：原有的 12 个纯战斗键（`build`、`constants`、`units`、`tower`、`constructions`、`contraptions`、`battle_skills`、`technologies`、`equipments`、`officers`、`blueprints`、`energy_tower_skills`）严格保持仅覆盖 `layout = project(state)` 战斗模拟可见实体与属性（省略纯经济/部署/发牌条目）；经引擎校验合法的 `expanded` 状态中，若某个实体或修饰器名称在对应纯战斗映射中缺失，即确定性表示其无直接战斗效果。所有经济、部署限额、冷却、开局与发牌池规则统一归入顶层第 13 键 `economy`。
+  - **版本标识、纯战斗面 12 键与 `economy` 经济段的分层**：`version`（`<GAME_VERSION>-<rev>`，工作区有未提交修改时附带 `-dirty`）标识导出该目录的 `mechcore` 引擎修订版本；原有的 12 个纯战斗键（`build`、`constants`、`units`、`tower`、`constructions`、`contraptions`、`battle_skills`、`technologies`、`equipments`、`officers`、`blueprints`、`energy_tower_skills`）严格保持仅覆盖 `layout = project(state)` 战斗模拟可见实体与属性（省略纯经济/部署/发牌条目）；经引擎校验合法的 `expanded` 状态中，若某个实体或修饰器名称在对应纯战斗映射中缺失，即确定性表示其无直接战斗效果。所有经济、部署限额、冷却、开局与发牌池规则统一归入顶层第 14 键 `economy`。
   - **故意省略项（v1 边界）**：省略依赖具体对局上下文或已在 `expanded state` 中动态展开的数据（`max_round` 动态终局选择、`reactor_core`、装饰性中立水晶、以及依赖 `GrRandom::team_stream` 散射的随机圆技能实际落点坐标），以及纯模拟微观运动学细节（凤凰 `quantum_reassembly` 驾驶员跟随偏移/传输速度、产兵线多槽位偏移坐标 `offsets`/`body_frame`、及已由静态落地调度给出地面落点之外的下落高度插值过程）；
   - **规范名键值、单位与省略默认**：所有映射均以规范蛇形名称（字典序）作为 JSON 对象键；`technologies` 单独置于顶层（`economy.technologies` 同构），按 `<unit_name>.<tech_name>` 二级索引。所有原生 `Q32.32` 定点数统一导出为标准国际单位制 `f64`（米、秒、小数倍率，按四舍五入至 4 位小数）。可选布尔字段省略即表示 `false`，可选数值修正/增量字段省略即表示 `0`，可选嵌套子对象省略即表示无，未显式写出 `attack.weapons.mount` 时默认为 `"default"`；各 `*_by_level` 数组均按 0 基索引 `level - 1` 取值，不足 9 项时超出末尾的等级一律钳位复用末项；
-  - **顶层 13 键与标记联合判别器**：响应对象固定包含 13 个顶层键（`build`、`constants`、`units`、`tower`、`constructions`、`contraptions`、`battle_skills`、`technologies`、`equipments`、`officers`、`blueprints`、`energy_tower_skills`、`economy`）；多态结构统一使用内嵌字符串标签字段区分：`contraptions.<name>.category`（`shield`/`missile`/`interceptor`）、`battle_skills.<name>.category`（`damage`/`buff`/`terrain`/`summon`/`shield`/`waypoint`）、`battle_skills.<name>.shape`（`point`/`line`/`random_circle`）、`attack.path.type`（`projectile`/`direct`/`suicide`/`support`/`around`/`laser`/`control_beam`/`sweep`）、`targets.kind`（`every`/`air`/`ground`/`melee`/`ranged`/`size`/`units`/`all_of`/`contraption`/`super_deployment`）与 `mechanics[].tag`；
+  - **顶层 14 键与标记联合判别器**：响应对象固定包含 14 个顶层键（`version`、`build`、`constants`、`units`、`tower`、`constructions`、`contraptions`、`battle_skills`、`technologies`、`equipments`、`officers`、`blueprints`、`energy_tower_skills`、`economy`）；多态结构统一使用内嵌字符串标签字段区分：`contraptions.<name>.category`（`shield`/`missile`/`interceptor`）、`battle_skills.<name>.category`（`damage`/`buff`/`terrain`/`summon`/`shield`/`waypoint`）、`battle_skills.<name>.shape`（`point`/`line`/`random_circle`）、`attack.path.type`（`projectile`/`direct`/`suicide`/`support`/`around`/`laser`/`control_beam`/`sweep`）、`targets.kind`（`every`/`air`/`ground`/`melee`/`ranged`/`size`/`units`/`all_of`/`contraption`/`super_deployment`）与 `mechanics[].tag`；
   - **核心字段**：
-    - `build` 与 `constants`：`GAME_VERSION`，以及逻辑帧率 `tick_rate`（`20`）、强制超时上限 `max_fight_ticks`（`2360`）、`super_deployment`（`travel_time`、`life_rate`）、`reactor_score_rates`（`summon`、`rebirth`、`team_changed`）、`ground_fire`（`damage`、`interval`）与 `experience`（`assist_exp_range`、`assist_kill_exp_rate`）；
+    - `version`、`build` 与 `constants`：`mechcore` 构建版本 `<GAME_VERSION>-<rev>`（脏工作区附 `-dirty`）、`GAME_VERSION`，以及逻辑帧率 `tick_rate`（`20`）、强制超时上限 `max_fight_ticks`（`2360`）、`super_deployment`（`travel_time`、`life_rate`）、`reactor_score_rates`（`summon`、`rebirth`、`team_changed`）、`ground_fire`（`damage`、`interval`）与 `experience`（`assist_exp_range`、`assist_kill_exp_rate`）；
     - `units`：全部 35 个单位（33 可部署单位及 `larva`/`spider_mine` 衍生单位，以 `deployable` 区分），含基础生命/移速/转向/碰撞半径/可部署单位的未旋转基准占宽占深 `footprint: {width, depth}` 与编队成员网格槽距 `slot_size`（衍生单位省略；部署与遮挡判定时实际跨度按 `rotated ^ is_flank` 规则交换宽高，见 [layout.md](../document/layout.md#区域感知旋转碰撞空间与网格对齐)）/`rvo` 避障配置（`outer_radius`/`inner_radius`/`size`/`collider_priority`/`priority`）/人数/域/体型、`reactor_score`（Lv1–Lv9 单成员核伤）、`upgrade_exp`（Lv1→2..Lv8→9）与 `loot_exp`（Lv1–Lv9）、`attack` 主武器面板（含时序偏移、`default_rotation_search`、`weapons` 拓扑/挂点/转角、`projectile` 弹道爬升 `pre_flight_height` 与 `extra_search_range`、完整 `laser` 递增序列、`control_beam` `keeps_buffs` 保留列表与 `sweep` `hit_caps`）及固有 `traits`；
     - `tower`（共享单对象，含 `base_life`、`exp`、`radius`、静态占地 `footprint: {width: 20, depth: 20}`、固定双方本方局部坐标列表 `positions: [{name, index, position}, ...]`、`levels[0..=4]` 累计 `max_life`/`destroyed_buff_id`/`destroyed_buff_duration`，以及含 `divide` 分组与 `additive` 叠时标记的 `destroyed_buff`）、`constructions`（3 类开局建筑及其 `footprint`、`exp` 与炮台 `attack`/`magazine`）、`contraptions`（`shield`/`missile`/`interceptor`，其中具部署占位的 `interceptor` 附带 `footprint: {width: 30, depth: 30}`，含导弹干扰 buff `id`）；
     - `battle_skills`：22 个战斗技能。`damage`、`buff` 与 `terrain` 统一导出几何与落地时间表字段：`shape`（`point`/`line`/`random_circle`）、单发子效果作用 `radius`、`effect_range`（仅当 `effect_range` 与单发 `radius` 不同的散射/线式技能输出，如 `orbital_bombardment`/`lightning_storm` `130.0`、`ion_blast` `180.0`）、`sub_effect_count`、首发射击落地帧 `lands_tick`，以及多发技能（`sub_effect_count > 1`）的精确静态落地帧序列 `landing_ticks`；其中 `sticky_oil_bomb` 额外导出 `grid_size: 5.0` 与 `12 × 12` 原生圆格静态位掩码 `grid_template`（按列低位编码 `y`，共 112 格）。`summon` 给出 `summon_unit`、批次数、落地与入场调度（`lands_tick`/`entry_tick`/`entry_delay`/`appear_duration`）、实际生效的 `spawn_radius` 与 `has_drop_crush`；`shield` 给出 `energy`/`radius`/`start_time`/`move_time` 及落地帧调度（`lands_tick`/`lands_delay`）；buff 字段均显式导出叠加标识 `id`；

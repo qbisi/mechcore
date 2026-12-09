@@ -187,6 +187,7 @@ impl<'a> BotProcess<'a> {
             "method": "initialize",
             "params": {
                 "protocol": "mechcore-rpc",
+                "version": mechcore_document::version(),
                 "game_build": mechcore_document::game_build(),
                 "capabilities": {
                     "methods": ["catalog", "convert", "act", "simulate"],

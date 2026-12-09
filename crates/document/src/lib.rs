@@ -55,7 +55,7 @@ pub use catalog::{
     construction_type_from_id, contraption_type_from_id, unit_type_from_id,
 };
 pub use compile::{BattleSkill, Placement, Plan, SidePlan, compile, compile_layout};
-pub use economy::game_build;
+pub use economy::{game_build, git_rev, version};
 pub use economy_catalog::{EconomyCatalog, economy_catalog};
 pub use fight::{
     ConstructionOutcome, Fight, FightHash, FightKind, FightOutcome, InterceptorOutcome,
