@@ -180,6 +180,7 @@ async fn handle_item(
                 }
                 let result = json!({
                     "protocol": "mechcore-rpc",
+                    "version": mechcore_document::version(),
                     "game_build": mechcore_document::game_build(),
                     "parallel": parallel,
                     "capabilities": {

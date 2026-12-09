@@ -3,6 +3,7 @@
   stdenv,
   rustPlatform,
   withAdapter ? false,
+  gitRev ? "unknown",
 }:
 
 assert lib.assertMsg (
@@ -12,6 +13,10 @@ assert lib.assertMsg (
 rustPlatform.buildRustPackage {
   pname = "mechcore";
   version = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).workspace.package.version;
+
+  env = {
+    MECHCORE_GIT_REV = gitRev;
+  };
 
   src = lib.fileset.toSource {
     root = ./.;

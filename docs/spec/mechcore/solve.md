@@ -90,6 +90,7 @@ mechcore solve <match.yaml|state.yaml> --side blue|red --bot '<command>' \
   "method": "initialize",
   "params": {
     "protocol": "mechcore-rpc",
+    "version": "<GAME_VERSION>-<rev>",
     "game_build": "<GAME_VERSION>",
     "capabilities": {
       "methods": ["catalog", "convert", "act", "simulate"],
@@ -276,7 +277,7 @@ mechcore solve <match.yaml|state.yaml> --side blue|red --bot '<command>' \
 启用 `--log` 时，宿主新建目标文件（若已存在则以 `failed` 拒绝，绝不覆盖），按事件发生的时间顺序每行写入一条 JSON 对象：
 
 ```jsonl
-{"side":"blue","direction":"host_to_bot","phase":"initialize","message":{"jsonrpc":"2.0","id":"init","method":"initialize","params":{"protocol":"mechcore-rpc","game_build":"<GAME_VERSION>","capabilities":{"methods":["convert","act","simulate"],"parallel":8}}}}
+{"side":"blue","direction":"host_to_bot","phase":"initialize","message":{"jsonrpc":"2.0","id":"init","method":"initialize","params":{"protocol":"mechcore-rpc","version":"<GAME_VERSION>-<rev>","game_build":"<GAME_VERSION>","capabilities":{"methods":["convert","act","simulate"],"parallel":8}}}}
 {"side":"blue","direction":"bot_to_host","phase":"initialize","message":{"jsonrpc":"2.0","id":"init","result":{"name":"game-ai"}}}
 {"side":"blue","direction":"host_to_bot","phase":"solve","message":{"jsonrpc":"2.0","id":"solve-1-blue","method":"solve","params":{...}}}
 {"side":"blue","direction":"bot_to_host","phase":"solve","message":{"jsonrpc":"2.0","id":"solve-1-blue","result":{"actions":[]}}}

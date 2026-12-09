@@ -62,6 +62,7 @@ pub fn combat_catalog() -> Result<serde_json::Value> {
 
 #[derive(Serialize)]
 struct CombatCatalog {
+    version: String,
     build: String,
     constants: CombatConstants,
     units: BTreeMap<String, UnitSpec>,
@@ -1145,6 +1146,7 @@ fn build_catalog() -> Result<CombatCatalog> {
     let economy = economy_catalog().map_err(Error::new)?;
 
     Ok(CombatCatalog {
+        version: mechcore_document::version().to_owned(),
         build: sim.game_build,
         constants,
         units,
@@ -2814,6 +2816,7 @@ mod tests {
     fn catalog_exports_complete_combat_closure() {
         let cat = combat_catalog().expect("combat catalog builds cleanly");
         assert_all_numbers_finite(&cat);
+        assert_eq!(cat["version"], mechcore_document::version());
         assert_eq!(cat["build"], mechcore_document::game_build());
         assert_eq!(cat["constants"]["tick_rate"], 20);
         assert_eq!(cat["constants"]["max_fight_ticks"], 2360);
