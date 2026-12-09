@@ -1002,6 +1002,29 @@ fn rpc_catalog_export_and_param_validation() {
     assert_eq!(cat1["blueprints"].as_object().unwrap().len(), 4);
     assert_eq!(cat1["equipments"].as_object().unwrap().len(), 22);
     assert_eq!(cat1["energy_tower_skills"].as_object().unwrap().len(), 2);
+    assert_eq!(cat1["economy"]["units"].as_object().unwrap().len(), 33);
+    assert_eq!(cat1["economy"]["units"]["fortress"]["supply"], 400);
+    assert_eq!(cat1["economy"]["officers"].as_object().unwrap().len(), 104);
+    assert_eq!(cat1["economy"]["blueprints"].as_object().unwrap().len(), 7);
+    assert_eq!(cat1["economy"]["equipments"].as_object().unwrap().len(), 23);
+    assert_eq!(
+        cat1["economy"]["energy_tower_skills"]
+            .as_object()
+            .unwrap()
+            .len(),
+        5
+    );
+    assert_eq!(
+        cat1["economy"]["commander_skills"]
+            .as_object()
+            .unwrap()
+            .len(),
+        25
+    );
+    assert_eq!(
+        cat1["economy"]["advance_teams"].as_object().unwrap().len(),
+        29
+    );
     assert_eq!(
         cat1["battle_skills"]["orbital_bombardment"]["shape"],
         "random_circle"

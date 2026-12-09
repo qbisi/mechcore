@@ -8,32 +8,32 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Deserialize)]
-struct Config {
-    ordinary_count: usize,
-    unit_count: usize,
+pub(crate) struct Config {
+    pub(crate) ordinary_count: usize,
+    pub(crate) unit_count: usize,
     /// Every level-4 commander skill, in the build's order: what a deal that
     /// offers one of them excludes from the next round.
-    level_four_skills: Vec<i32>,
-    cards: BTreeMap<i32, Card>,
+    pub(crate) level_four_skills: Vec<i32>,
+    pub(crate) cards: BTreeMap<i32, Card>,
     units: BTreeMap<i32, UnitCard>,
-    pools: BTreeMap<i32, UnitPool>,
-    weights: BTreeMap<i32, Vec<usize>>,
-    prevented: BTreeMap<i32, Vec<i32>>,
+    pub(crate) pools: BTreeMap<i32, UnitPool>,
+    pub(crate) weights: BTreeMap<i32, Vec<usize>>,
+    pub(crate) prevented: BTreeMap<i32, Vec<i32>>,
     unit_costs: BTreeMap<i32, UnitCost>,
 }
 
 #[derive(Deserialize)]
-struct Card {
-    level: i32,
-    group: i32,
-    earliest: i32,
-    latest: i32,
-    repeated: bool,
-    absent_units: Vec<i32>,
+pub(crate) struct Card {
+    pub(crate) level: i32,
+    pub(crate) group: i32,
+    pub(crate) earliest: i32,
+    pub(crate) latest: i32,
+    pub(crate) repeated: bool,
+    pub(crate) absent_units: Vec<i32>,
     /// `EAppearCondition.SupplyPercent`: the card is offered only while its
     /// units hold a share of every player's investment inside these bounds.
     #[serde(default)]
-    supply_share: Option<SupplyShare>,
+    pub(crate) supply_share: Option<SupplyShare>,
 }
 
 impl Card {
@@ -53,10 +53,10 @@ impl Card {
 
 /// `appearConditionParameter` in percent, and the officer's `unitID`.
 #[derive(Deserialize)]
-struct SupplyShare {
-    low: i64,
-    high: i64,
-    units: Vec<i32>,
+pub(crate) struct SupplyShare {
+    pub(crate) low: i64,
+    pub(crate) high: i64,
+    pub(crate) units: Vec<i32>,
 }
 
 impl SupplyShare {
@@ -95,11 +95,11 @@ struct UnitCard {
 }
 
 #[derive(Deserialize)]
-struct UnitPool {
-    rounds: Vec<i32>,
+pub(crate) struct UnitPool {
+    pub(crate) rounds: Vec<i32>,
     /// What declining the unit offer of the round at the same position in
     /// `rounds` pays.
-    decline_supply: Vec<i32>,
+    pub(crate) decline_supply: Vec<i32>,
     supply_round: i32,
     supplies: Vec<i32>,
 }
@@ -150,7 +150,7 @@ fn delivered_before(economy: &Economy, side: &SideState, round: i32) -> Result<i
 }
 
 impl Config {
-    fn embedded() -> Result<&'static Self, String> {
+    pub(crate) fn embedded() -> Result<&'static Self, String> {
         static CACHE: std::sync::OnceLock<Result<Config, String>> = std::sync::OnceLock::new();
         CACHE
             .get_or_init(|| {

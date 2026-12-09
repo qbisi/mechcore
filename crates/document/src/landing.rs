@@ -22,7 +22,7 @@ use crate::layout::{Position, Region};
 use crate::r#match::SideState;
 
 /// The grid a position aligns to, in metres.
-const GRID: i64 = 10;
+pub(crate) const GRID: i64 = 10;
 
 /// A rectangle, as its two corners.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

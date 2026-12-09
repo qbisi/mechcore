@@ -28,8 +28,8 @@ const UNIT_REINFORCEMENTS: &str = include_str!("../../../config/unit_reinforceme
 
 /// One kind of row, named both ways.
 #[derive(Default)]
-struct Named {
-    names: BTreeMap<i32, String>,
+pub(crate) struct Named {
+    pub(crate) names: BTreeMap<i32, String>,
     ids: BTreeMap<String, i32>,
 }
 
@@ -39,7 +39,7 @@ impl Named {
         self.names.insert(id, name);
     }
 
-    fn name(&self, id: i32) -> Option<&str> {
+    pub(crate) fn name(&self, id: i32) -> Option<&str> {
         self.names.get(&id).map(String::as_str)
     }
 
@@ -48,15 +48,15 @@ impl Named {
     }
 }
 
-struct Names {
-    officers: Named,
-    teams: Named,
-    blueprints: Named,
-    energy_tower_skills: Named,
-    commander_skills: Named,
-    equipment: Named,
+pub(crate) struct Names {
+    pub(crate) officers: Named,
+    pub(crate) teams: Named,
+    pub(crate) blueprints: Named,
+    pub(crate) energy_tower_skills: Named,
+    pub(crate) commander_skills: Named,
+    pub(crate) equipment: Named,
     /// A unit card's name by ID, and its ID by name and round.
-    unit_cards: BTreeMap<i32, String>,
+    pub(crate) unit_cards: BTreeMap<i32, String>,
     unit_card_ids: BTreeMap<(String, i32), i32>,
     /// A unit's technologies by unit ID: a name is only unique within one.
     technologies: BTreeMap<i32, Named>,
@@ -100,7 +100,7 @@ struct Team {
     units: Vec<i32>,
 }
 
-fn names() -> &'static Names {
+pub(crate) fn names() -> &'static Names {
     static NAMES_: OnceLock<Names> = OnceLock::new();
     NAMES_.get_or_init(|| load().unwrap_or_else(|error| panic!("config/names.yaml: {error}")))
 }
