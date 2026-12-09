@@ -77,7 +77,15 @@ pub struct Economy {
     constructions: BTreeMap<String, i32>,
     contraptions: BTreeMap<i32, i32>,
     reinforce_decline: i32,
+    reinforce_levels: Vec<ReinforceLevel>,
     cooldowns: BTreeMap<i32, Cooldown>,
+}
+
+/// What an ordinary reinforcement card without a custom price costs at each level.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+pub struct ReinforceLevel {
+    pub level: i32,
+    pub supply: i32,
 }
 
 /// A commander skill's two cooldowns, in rounds.
@@ -360,6 +368,7 @@ struct EconomyFile {
     tower_strengthen: Vec<TowerLevel>,
     energy_tower_skills: Vec<EnergyTowerRow>,
     round_supply: RoundSupply,
+    reinforce_levels: Vec<ReinforceLevel>,
 }
 
 #[derive(Deserialize)]
@@ -504,6 +513,7 @@ impl Economy {
                 .map(|row| (row.id, row.supply))
                 .collect(),
             reinforce_decline: economy.reinforce_decline,
+            reinforce_levels: economy.reinforce_levels,
             technology_repeat_step: economy.technology_repeat_step,
             round_supply: economy.round_supply,
             cooldowns: skills
@@ -708,6 +718,47 @@ impl Economy {
     #[must_use]
     pub const fn round_supply(&self) -> RoundSupply {
         self.round_supply
+    }
+
+    #[must_use]
+    pub fn reinforce_levels(&self) -> &[ReinforceLevel] {
+        &self.reinforce_levels
+    }
+
+    pub(crate) fn units_iter(&self) -> impl Iterator<Item = &UnitPrice> {
+        self.units.values()
+    }
+
+    pub(crate) fn constructions_iter(&self) -> impl Iterator<Item = (&str, i32)> {
+        self.constructions.iter().map(|(k, v)| (k.as_str(), *v))
+    }
+
+    pub(crate) fn contraptions_iter(&self) -> impl Iterator<Item = (i32, i32)> {
+        self.contraptions.iter().map(|(k, v)| (*k, *v))
+    }
+
+    pub(crate) fn cards_iter(&self) -> impl Iterator<Item = (i32, &Card)> {
+        self.cards.iter().map(|(k, v)| (*k, v))
+    }
+
+    pub(crate) fn unit_reinforcements_iter(
+        &self,
+    ) -> impl Iterator<Item = (i32, &UnitReinforcement)> {
+        self.unit_reinforcements.iter().map(|(k, v)| (*k, v))
+    }
+
+    pub(crate) fn tower_strengthen_iter(&self) -> impl Iterator<Item = (i32, i32)> {
+        self.tower_strengthen.iter().map(|(k, v)| (*k, *v))
+    }
+
+    pub(crate) fn energy_tower_skills_iter(
+        &self,
+    ) -> impl Iterator<Item = (i32, &EnergyTowerSkill)> {
+        self.energy_tower_skills.iter().map(|(k, v)| (*k, v))
+    }
+
+    pub(crate) fn cooldowns_iter(&self) -> impl Iterator<Item = (i32, Cooldown)> {
+        self.cooldowns.iter().map(|(k, v)| (*k, *v))
     }
 }
 

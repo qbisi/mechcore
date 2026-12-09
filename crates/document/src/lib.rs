@@ -22,6 +22,7 @@ pub mod compile;
 pub mod convert;
 pub mod coverage;
 pub mod economy;
+pub mod economy_catalog;
 pub mod experience;
 pub mod fight;
 pub mod fixed;
@@ -55,6 +56,7 @@ pub use catalog::{
 };
 pub use compile::{BattleSkill, Placement, Plan, SidePlan, compile, compile_layout};
 pub use economy::game_build;
+pub use economy_catalog::{EconomyCatalog, economy_catalog};
 pub use fight::{
     ConstructionOutcome, Fight, FightHash, FightKind, FightOutcome, InterceptorOutcome,
     InterceptorOutcomeStats, MissileOutcome, MissileOutcomeStats, MissileStatus, MissileTarget,

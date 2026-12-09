@@ -3,11 +3,12 @@
 use std::{collections::BTreeMap, sync::OnceLock};
 
 use mechcore_document::{
-    Position,
+    EconomyCatalog, Position,
     catalog::{
         CHAIN_BLUEPRINTS, construction_footprint, contraption_footprint, tower_footprint,
         tower_local_positions, unit_type_from_id,
     },
+    economy_catalog,
     fixed::q32_to_f64_rounded,
     names::{
         blueprint_name, commander_skill_name, energy_tower_skill_name, equipment_name,
@@ -43,7 +44,7 @@ use crate::{
 
 static COMBAT_CATALOG: OnceLock<serde_json::Value> = OnceLock::new();
 
-/// Returns the cached combat-only static catalog for the embedded `GAME_VERSION`.
+/// Returns the cached static catalog (combat + economy) for the embedded `GAME_VERSION`.
 ///
 /// # Errors
 ///
@@ -73,6 +74,7 @@ struct CombatCatalog {
     officers: BTreeMap<String, SideModifierSpec>,
     blueprints: BTreeMap<String, SideModifierSpec>,
     energy_tower_skills: BTreeMap<String, SideModifierSpec>,
+    economy: EconomyCatalog,
 }
 
 #[derive(Serialize)]
@@ -1140,6 +1142,7 @@ fn build_catalog() -> Result<CombatCatalog> {
     let equipments = build_equipments(&sim.units, &eq_table)?;
     let (officers, blueprints) = build_officers_and_blueprints(&officer_table)?;
     let energy_tower_skills = build_energy_tower_skills(&tower_skill_table)?;
+    let economy = economy_catalog().map_err(Error::new)?;
 
     Ok(CombatCatalog {
         build: sim.game_build,
@@ -1154,6 +1157,7 @@ fn build_catalog() -> Result<CombatCatalog> {
         officers,
         blueprints,
         energy_tower_skills,
+        economy,
     })
 }
 
@@ -2897,6 +2901,52 @@ mod tests {
 
         assert_eq!(cat["blueprints"].as_object().unwrap().len(), 4);
         assert_eq!(cat["energy_tower_skills"].as_object().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn catalog_exports_complete_economy_closure() {
+        let cat = combat_catalog().expect("catalog builds cleanly");
+        let econ = &cat["economy"];
+        assert!(econ.is_object());
+        assert_eq!(econ["constants"]["buys_per_round"], 2);
+        assert_eq!(econ["constants"]["unlocks_per_round"], 1);
+        assert_eq!(econ["constants"]["contraptions_per_round"], 8);
+        assert_eq!(econ["constants"]["technology_repeat_step"], 200);
+        assert_eq!(econ["constants"]["reinforce_decline"], 50);
+        assert_eq!(econ["round_supply"]["first"], 200);
+        assert_eq!(econ["round_supply"]["increase"], 200);
+        assert_eq!(econ["round_supply"]["max"], 4000);
+        assert_eq!(econ["units"].as_object().unwrap().len(), 33);
+        assert_eq!(econ["units"]["fortress"]["supply"], 400);
+        assert_eq!(econ["units"]["fortress"]["unlock_supply"], 200);
+        assert_eq!(econ["units"]["fortress"]["upgrade_supply"], 200);
+        assert_eq!(econ["officers"].as_object().unwrap().len(), 104);
+        assert_eq!(econ["blueprints"].as_object().unwrap().len(), 7);
+        assert_eq!(econ["equipments"].as_object().unwrap().len(), 23);
+        assert_eq!(econ["energy_tower_skills"].as_object().unwrap().len(), 5);
+        assert_eq!(econ["commander_skills"].as_object().unwrap().len(), 25);
+        assert_eq!(econ["advance_teams"].as_object().unwrap().len(), 29);
+        assert_eq!(
+            econ["reinforcements"]["ordinary_cards"]
+                .as_object()
+                .unwrap()
+                .len(),
+            128
+        );
+        assert_eq!(
+            econ["reinforcements"]["unit_cards"]
+                .as_array()
+                .unwrap()
+                .len(),
+            537
+        );
+        assert_eq!(
+            econ["reinforcements"]["unit_pools"]
+                .as_object()
+                .unwrap()
+                .len(),
+            55
+        );
     }
 
     #[test]
