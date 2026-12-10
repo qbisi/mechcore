@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extract the build's official English names into `config/names.yaml`.
+"""Extract the build's official English names (`names.yaml` & `localization.yaml`).
 
 A match document names what a side holds rather than numbering it: an
 officer, a unit's technologies, a blueprint, an energy tower skill, a
@@ -11,11 +11,11 @@ dropped, and every run of other characters one underscore, so "Vulcan's
 Descent" is `vulcans_descent` as a layout already spells it.
 
 Which rows are named is what a standard 1v1 match can hold: the officers a
-reinforcement card grants (`config/reinforce_items.yaml`) and the opening
-specialists (`config/advance_teams.yaml`); the commander skills a card, one of
+reinforcement card grants (`reinforce_items.yaml`) and the opening
+specialists (`advance_teams.yaml`); the commander skills a card, one of
 those officers or a blueprint grants, and the equipment a card or one of those
-officers hands out; the technologies `config/unit_techs.yaml` lists per unit;
-and the blueprints and energy tower skills `config/economy.yaml` lists.
+officers hands out; the technologies `unit_techs.yaml` lists per unit;
+and the blueprints and energy tower skills `economy.yaml` lists.
 
 Names within one kind have to be distinct, a technology's within its unit, and
 a reinforcement card's across the officers, commander skills and equipment it
@@ -110,7 +110,7 @@ def write_localization(terms, officers, commander_skills, equipment, technologie
         "",
         "# The game's official English and Simplified Chinese names of what a",
         "# match document names, for a reader to find it in the game. Generated",
-        "# by scripts/extract/extract_names.py; config/names.yaml holds the snake-case",
+        "# by scripts/extract/extract_names.py; names.yaml holds the snake-case",
         "# names a document writes. scripts/extract/name-tables.py turns this into the",
         "# name tables of docs/rules/ and docs/terminology/.",
     ]

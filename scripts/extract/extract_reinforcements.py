@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extract the standard 1v1 reinforcement prediction inputs into `config/reinforcements.yaml`.
+"""Extract the standard 1v1 reinforcement prediction inputs (`reinforcements.yaml`).
 
     python3 scripts/extract/extract_reinforcements.py [--build BUILD]
 

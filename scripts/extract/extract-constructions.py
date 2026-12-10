@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extract what a construction is into `config/constructions.yaml`.
+"""Extract what a construction is (`constructions.yaml`).
 
 A construction is not one object. `GroupConstructionManager.CreateConstruction`
 builds a `FightConstruction` per child and hands them back as a list, so the
@@ -277,7 +277,7 @@ def render(entries, skills):
             "#",
             "# Each is the `ProjectileSkillData` row the construction's `skill_id` names,",
             "# read out of `MechSkillGroupData` by `scripts/extract/extract-skills.py`, in the",
-            "# shape `config/units/*.yaml` gives a",
+            "# shape `units/*.yaml` gives a",
             "# unit's `attack`. Two numbers are the construction row's rather than the",
             "# skill's, and the loader refuses a table where they disagree: `base_damage`",
             "# is the row's `damage` (a skill row carries none), and `attack_half_angle`",

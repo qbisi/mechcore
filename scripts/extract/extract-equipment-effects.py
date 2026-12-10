@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extract what an EquipmentData row writes onto a unit into `config/equipment_effects.yaml`.
+"""Extract what an EquipmentData row writes onto a unit (`equipment_effects.yaml`).
 
     python3 scripts/extract/extract-equipment-effects.py [--build BUILD] [--check]
 
@@ -259,8 +259,8 @@ def render(rows):
         "# What an EquipmentData row writes onto the unit that wears it, read out",
         "# of EquipmentGroupData by scripts/extract/extract-equipment-effects.py.",
         "# docs/rules/equipment_effects.md states what each field means. A field",
-        "# is written only when it is set; what an equipment costs is",
-        "# config/reinforce_items.yaml's, and its other pool fields are not here.",
+        "# is written only when it is set; what an equipment costs is in",
+        "# `reinforce_items.yaml`, and its other pool fields are not here.",
         "#",
         "# A row's `kind` is the list of EquipmentGroupData it comes from:",
         "# `equipmentDatas` for an item that does nothing but correct its unit's",

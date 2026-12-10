@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Extract what an officer does to a fight into `config/officer_effects.yaml`.
+"""Extract what an officer does to a fight (`officer_effects.yaml`).
 
     python3 scripts/extract/extract-officer-effects.py [--build BUILD]
 
-`config/officers.yaml` carries what an officer does to a ledger: a discount, an
+`officers.yaml` carries what an officer does to a ledger: a discount, an
 income, a squad it hands out. This carries the other half, the corrections it
 writes onto a unit's numbers, from `ConfigDataContainer.officerDatas` as
 `scripts/build_data.py` reads it. The fields are the ones `GameRiver.OfficerData`
@@ -127,7 +127,7 @@ def main() -> int:
         "schema: mechcore.officer_effects",
         "",
         "# What an officer does to a fight, which is a correction it writes onto",
-        "# the units it targets. `config/officers.yaml` carries what it does to a",
+        "# the units it targets. `officers.yaml` carries what it does to a",
         "# ledger instead. `docs/rules/officer_effects.md` states what each field",
         "# means, how a rate is encoded, and what is not established.",
         "#",

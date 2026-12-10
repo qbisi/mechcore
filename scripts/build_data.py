@@ -58,6 +58,8 @@ _build = None
 
 def select(build):
     global _build
+    if _build == build:
+        return
     directory = DECOMP / build
     if not (directory / "config-data-container.json").exists():
         sys.exit(
@@ -66,6 +68,10 @@ def select(build):
         )
     _build = build
     _load.cache_clear()
+    _terms.cache_clear()
+    _english_by_row.cache_clear()
+    container.cache_clear()
+    level0.cache_clear()
 
 
 def build():
@@ -82,10 +88,12 @@ def _load(relative):
     return json.loads(path.read_text())
 
 
+@functools.cache
 def container():
     return _in_english(_load("config-data-container.json")["m_Structure"])
 
 
+@functools.cache
 def level0(name):
     return _in_english(_load(f"level0/{name}.json")["m_Structure"])
 

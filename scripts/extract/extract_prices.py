@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extract the prices a supply ledger needs into `config/`.
+"""Extract the prices a supply ledger needs (`economy.yaml` et al.).
 
     python3 scripts/extract/extract_prices.py [--build BUILD]
 
@@ -19,7 +19,7 @@ Everything is read through `scripts/build_data.py`, the build's typed export:
 
 It writes `unit_techs`, `unit_prices`, `unit_experience`, `reactor_damage`,
 `commander_skills`, `reinforce_items`, `unit_reinforcements`, `advance_teams`,
-`officers` and `economy`, all under `config/`.
+`officers` and `economy` into the active extract staging directory.
 """
 import pathlib
 import re
@@ -381,7 +381,7 @@ def write_advance_teams(structure):
              "# The round 0 opening. A `units` row hands out that force, and the",
              "# round 1 roster of every side in the local set is exactly one of",
              "# them. An `officer` row grants the officer its own ID names, whose",
-             "# effects config/officers.yaml states. Either way the reactor core",
+             "# effects `officers.yaml` states. Either way the reactor core",
              "# moves by the stated amount, which is the only price an opening",
              "# has: none of them costs supply.",
              "", "teams:"]

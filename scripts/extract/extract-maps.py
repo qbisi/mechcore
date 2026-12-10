@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extract what each standard 1v1 map puts on the board into `config/maps.yaml`.
+"""Extract what each standard 1v1 map puts on the board (`maps.yaml`).
 
     python3 scripts/extract/extract-maps.py [--build BUILD] [--check]
 
@@ -9,7 +9,7 @@ several rows share one. Its `buildingDatas` are every building the map places,
 in the order `FightBuildingLoader.Load` creates them:
 
 * a tower, which a team owns, is created by `FightController.CreateFightTower`
-  and is `config/towers.yaml`'s, so here it is only its place in the order and
+  and is in `towers.yaml`, so here it is only its place in the order and
   where it stands;
 * every other building is a neutral `FightCrystal`. When its
   `enablePathfinding` holds, the `FightCrystal` constructor gives it an
@@ -110,7 +110,7 @@ def render(structure):
     lines += [
         "",
         "# Each map data's buildings in the order the game creates them: a",
-        "# tower, config/towers.yaml's, by team and type and where it stands in",
+        "# tower (from `towers.yaml`) by team and type and where it stands in",
         "# metres; a neutral crystal that runs an RVO controller by its centre,",
         "# its radius and collider priority, life and strength; centre and radius",
         "# are FPoint raw.",
@@ -143,9 +143,9 @@ def main():
     written = render(build_data.container())
     if arguments.check:
         if not OUTPUT.exists() or OUTPUT.read_text() != written:
-            print("config/maps.yaml differs from the build's export", file=sys.stderr)
+            print(f"{OUTPUT} differs from the build's export", file=sys.stderr)
             return 1
-        print("config/maps.yaml agrees with the build's export byte for byte")
+        print(f"{OUTPUT} agrees with the build's export byte for byte")
         return 0
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     OUTPUT.write_text(written)

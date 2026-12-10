@@ -35,9 +35,9 @@ keyboard interruption, or SIGTERM. The combined server log remains at
 | this directory | `record-fights.py`, `test_record_fights.py` | fight documents recorded with the game (`--level 0`), including `--update` mode to compare game vs simulator (`0 SIM_DIFF`), refresh outcomes/ticks, and report or optionally `--strip-asserts` cross-version-broken asserts |
 
 A script under a directory imports `build_data` from here; one whose file name
-is not a module name is loaded by path. `extract/build-catalog.py` runs the
-individual extractors in a temporary staging directory and assembles
-`catalogs/<build>.json`.
+is not a module name is loaded by path. `extract/build-catalog.py` runs the individual extractors in-process (sharing one
+loaded `build_data` export cache) into a temporary staging directory and
+assembles `catalogs/<build>.json`.
 
 `player/skill-icons.py` extracts the twenty native deployment symbols' front-facing
 high-resolution `*_f` variants from the installed game and traces their alpha contours with Potrace into

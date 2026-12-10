@@ -2,20 +2,21 @@
 """Assemble the lossless, versioned `catalogs/<build>.json` from build exports.
 
 Usage:
-    uv run --with pyyaml python3 scripts/extract/build-catalog.py [--check]
-    uv run --with pyyaml python3 scripts/extract/build-catalog.py --from-config config/ [--check]
+    uv run --with pyyaml python3 scripts/extract/build-catalog.py [--build BUILD] [--check] [--verbose]
 
-Without `--from-config`, runs the extraction scripts under `scripts/extract/`
-against the local build export (`work/decomp/<build>/`) in a temporary staging
-directory and assembles `catalogs/<build>.json`.
+Runs the extraction stages under `scripts/extract/` in-process (sharing one
+loaded `scripts/build_data.py` export cache) into a temporary staging directory
+and assembles `catalogs/<build>.json`.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import json
 import os
-import subprocess
+import runpy
 import sys
 import tempfile
 from pathlib import Path
@@ -27,7 +28,9 @@ EXTRACT_DIR = Path(__file__).resolve().parent
 SCRIPTS_DIR = EXTRACT_DIR.parent
 ROOT = SCRIPTS_DIR.parent
 
+sys.path.insert(0, str(SCRIPTS_DIR))
 sys.path.insert(0, str(EXTRACT_DIR))
+import build_data  # noqa: E402
 import catalog_metadata as meta  # noqa: E402
 
 EXTRACTOR_PIPELINE = [
@@ -534,17 +537,37 @@ def card_economy(row: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def run_extractors(staging_dir: Path, build: str) -> None:
-    env = os.environ.copy()
-    env["MECHCORE_EXTRACT_DIR"] = str(staging_dir)
+def run_extractors(staging_dir: Path, build: str, *, verbose: bool = False) -> None:
+    prev_dir = os.environ.get("MECHCORE_EXTRACT_DIR")
+    prev_argv = sys.argv
+    os.environ["MECHCORE_EXTRACT_DIR"] = str(staging_dir)
     (staging_dir / "units").mkdir(parents=True, exist_ok=True)
-    for script in EXTRACTOR_PIPELINE:
-        path = EXTRACT_DIR / script
-        result = subprocess.run(
-            [sys.executable, str(path), "--build", build], env=env, cwd=ROOT
-        )
-        if result.returncode != 0:
-            raise SystemExit(f"{script} failed with exit code {result.returncode}")
+    # Pre-warm shared build export cache once across all extractors.
+    build_data.select(build)
+    try:
+        for script in EXTRACTOR_PIPELINE:
+            path = EXTRACT_DIR / script
+            sys.argv = [str(path), "--build", build]
+            captured = io.StringIO() if not verbose else None
+            cm = contextlib.redirect_stdout(captured) if captured is not None else contextlib.nullcontext()
+            try:
+                with cm:
+                    runpy.run_path(str(path), run_name="__main__")
+            except SystemExit as exc:
+                if exc.code not in (None, 0):
+                    if captured is not None and captured.getvalue():
+                        sys.stdout.write(captured.getvalue())
+                    raise SystemExit(f"{script} failed ({exc.code})") from exc
+            except Exception:
+                if captured is not None and captured.getvalue():
+                    sys.stdout.write(captured.getvalue())
+                raise
+    finally:
+        sys.argv = prev_argv
+        if prev_dir is None:
+            os.environ.pop("MECHCORE_EXTRACT_DIR", None)
+        else:
+            os.environ["MECHCORE_EXTRACT_DIR"] = prev_dir
 
 
 def main() -> None:
@@ -553,12 +576,6 @@ def main() -> None:
         "--build",
         default=(ROOT / "GAME_VERSION").read_text(encoding="utf-8").strip(),
         help="Game build version (defaults to GAME_VERSION).",
-    )
-    parser.add_argument(
-        "--from-config",
-        type=Path,
-        default=None,
-        help="Assemble from an existing extracted YAML directory instead of running extractors.",
     )
     parser.add_argument(
         "--output",
@@ -571,17 +588,20 @@ def main() -> None:
         action="store_true",
         help="Verify that the existing output file matches the assembled catalog byte-for-byte.",
     )
+    parser.add_argument(
+        "-v",
+        "--verbose",
+        action="store_true",
+        help="Show per-extractor staging logs.",
+    )
     args = parser.parse_args()
 
     output = args.output or (ROOT / "catalogs" / f"{args.build}.json")
 
-    if args.from_config is not None:
-        catalog = assemble_catalog(args.from_config, args.build)
-    else:
-        with tempfile.TemporaryDirectory(prefix="mechcore-extract-") as tmp:
-            staging = Path(tmp)
-            run_extractors(staging, args.build)
-            catalog = assemble_catalog(staging, args.build)
+    with tempfile.TemporaryDirectory(prefix="mechcore-extract-") as tmp:
+        staging = Path(tmp)
+        run_extractors(staging, args.build, verbose=args.verbose)
+        catalog = assemble_catalog(staging, args.build)
 
     rendered = json.dumps(catalog, indent=2, ensure_ascii=False) + "\n"
 
