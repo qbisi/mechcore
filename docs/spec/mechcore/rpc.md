@@ -270,7 +270,7 @@ mechcore rpc [--parallel <N>]
 - **内置预设**：
   - `"outcome"`：仅在 `settled: true` 时产出，返回与 `convert --to fight --expanded` 一致的[展开战果](../document/fight.md#展开战果expanded) `{"blue": ..., "red": ...}`（含双方 `core_damage` / `score` / `dynamic_score` / `turned_score`、全量 `units` / `summons` / `towers` / `constructions` 与稠密 `shields` / `interceptors` / `missiles` / `oils` 统计明细，不含重复布局输入）；
   - `"core_damage"`：仅在 `settled: true` 时产出，返回 `{"blue": <i64>, "red": <i64>}`；
-  - `"preview"`：在战前初始化完成边界（`tick: 0`）采集完整部署预览（含单位经军官/科技/装备修正后的成员属性、预搜索锁定关系 `locks`/`locked_by` 与护盾/城墙重定向后的攻击关系 `attacks`/`attacked_by`，定义同 [cli.md](cli.md#preview)）；
+  - `"preview"`：在战前初始化完成边界（`tick: 0`）采集完整部署预览（含单位经军官/科技/装备修正后的成员属性、预搜索锁定关系 `locks`/`locked_by` 与护盾/城墙重定向后的攻击关系 `attacks`/`attacked_by`，详见[部署预览预设](#部署预览预设preview)）；
   - `"opening_deaths"`：返回开局每支编队成员对象及其观测到的首次阵亡帧号列表 `[{"object": <ObjectRef>, "first_death_tick": <u32 | null>}, ...]`。
 - **事件行投影**：`{"from": "events", "where"?: <Filter>, "select": [<Field>, ...]}`。
   - 按 MCFR 事件顺序返回匹配事件列表，可选列包括 `tick`、`ordinal`（该帧内包含被过滤事件在内的 0-based 全局序号）、`type`、`object`（事件主体引用）、`side`、`formation`、`position`（原始定点坐标 `{x, y, z}`）、`source`、`target`、`last_hit`（同帧内在此之前针对该主体的最近一次伤害事件 `{"source": ..., "amount": ...}`）；缺失字段取 `null`。
@@ -284,6 +284,19 @@ mechcore rpc [--parallel <N>]
 {"jsonrpc":"2.0","id":10,"method":"simulate","params":{"context":{"state":{"kind":"state","round":1,"seed":7,"blue":{"reactor_core":4500,"supply":200,"next_index":{"unit":1,"contraption":0},"units":[{"name":"marksman","index":0,"value":100,"position":{"x":0,"y":-50}}]},"red":{"reactor_core":4500,"supply":200,"next_index":{"unit":1,"contraption":0},"units":[{"name":"arclight","index":0,"value":100,"position":{"x":0,"y":-100}}]}}},"until":{"tick":0},"collect":{"board":"preview"}}}
 {"jsonrpc":"2.0","id":11,"method":"simulate","params":{"context":{"ref":"arena:r1"},"actions":{"blue":[{"type":"buy_unit","name":"crawler"}]},"until":"fight_end","collect":{"deaths":{"from":"events","where":{"type":{"in":["unit_died","building_destroyed"]}},"select":["tick","ordinal","type","object","side","formation","position","last_hit"]},"alive":{"at_stop":"alive_members","group_by":"side"},"outcome":"outcome"}}}
 ```
+
+#### 部署预览预设（`preview`）
+
+`"preview"` 预设在战前初始化边界采集当前已部署盘面的静态特征与首轮关系预测，不推进逻辑战斗帧。当 `until` 为 `{"tick": 0}` 时允许空部署阵营；若同时 `collect` 仅请求 `"preview"` 预设，则不进入帧步进循环并直接返回 `tick: 0` 结果。
+
+- **顶层字段**：包含 `seed`（`i32`）、`seed_source`（`"layout"`）、`boundary`（`"fight_start_presearch"`）、`tick`（`0`）与按 `id` 字典序排列的 `objects` 数组。
+- **坐标与量纲**：`position` 为各自所属阵营的本方坐标系米制 `{x, y, height}`（`x` 横向、`y` 朝向敌方、`height` 离地高度）；距离、速度与时间间隔均由底层 `Q32.32` 定点数转为浮点米、米/秒与秒。
+- **`objects` 项字段**：每项固定包含 `id`、`kind`（`"formation"` | `"construction"` | `"contraption"` | `"building"` | `"shield"`）、`side`（`"blue"` | `"red"` | `"neutral"`）、`index`（部署索引或 `null`）、`name`、`lock_basis`、`members`、`locks`、`locked_by`、`attacks` 与 `attacked_by`：
+  - 编队 `id` 为 `"blue/unit/<index>"` / `"red/unit/<index>"`，建筑为 `"<side>/construction/<index>"`（同一输入索引的原生建筑块归并于同一对象）或场地固有建筑 `"<side>/building/<name>"`，装置为 `"<side>/contraption/<index>"`，有部署索引的护盾为 `"<side>/contraption/<index>"`，无部署索引的运行时护盾为 `"shield/<shield_id>"`；
+  - `members` 保留逐机甲或逐实体初始化属性（不假设同一编队内成员属性相同；不适用属性为 `null`）：编队成员含 `unit_id`、`position`、`level`、`domain`、`travelling`、`life`、`personal_shield`、`move_speed`、`collision_radius`、`attack_damage_ground`、`attack_damage_air`、`attack_range_ground`、`attack_range_air`、`damage_reduction_per_hit`、`targetable`、`visibility` 与 `skills`（`slot`、`enabled`、`attack_damage`、`attack_range`、`splash_radius`、`attack_interval`、`min_range`、`targets: {ground, air}`），伤害为减伤前有效值，不预演算条件叠层、激光递增或战中增益；建筑与拦截装置含 `building_id`、`position`、`life`、`targetable`、`attack_damage`、`attack_range`、`min_range`、`attack_interval`、`interception`（仅 `interceptor` 为 `{attack, min_range, max_range}`）；导弹含 `position`、`trigger_range`、`attack_damage`、`splash_radius`；护盾含 `shield_id`、`position`、`energy`、`radius`、`active`、`source_kind`；
+  - `lock_basis` 标明初始位置关系来源：`deployment_presearch`（编队主技能开战预搜索锁定）、`initial_search_forecast`（可索敌建筑在冻结初位下的首次索敌预测）、`initial_trigger_forecast`（导弹在冻结初位下的最近触发目标查询，不实际引爆）、`none`（拦截装置、被动护盾与非索敌建筑）；
+  - `locks` 与 `locked_by` 条目为 `{object, in_range, out_of_range}`，汇总成员级主技能锁定或触发关系计数并在目标侧保持等量反向条目；`travelling` 单位尚未落地，不产生有效锁定边；拦截装置仅在战斗中拦截弹道，初始 `locks` 为空；被动护盾不产生出向锁定；
+  - `attacks` 与 `attacked_by` 条目为 `{object, via_lock, redirected_by, in_range, out_of_range}`，基于冻结开战位置和现有护盾/城墙拦截检查预测主技能实际攻击目标（`redirected_by` 为 `"wall"`、`"shield"` 或 `null`，`via_lock` 保持原始预搜索锁定目标）并在目标侧保留等量反向条目。该预测不推进技能状态机、不发射弹道、不预测护盾/城墙击毁，也不预测副武器或后续转火；导弹触发关系仅体现于 `locks`，被动护盾与拦截装置无 `attacks`。
 
 ### `$/cancel`（通知）
 
