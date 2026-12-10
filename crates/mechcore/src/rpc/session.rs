@@ -7,13 +7,12 @@ use serde_json::{Value, json, value::RawValue};
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Split},
     process::{Child, ChildStdin, ChildStdout, Command},
-    sync::Semaphore,
 };
 
 use crate::{
     cli::Failure,
     rpc::{
-        engine::{ComputeJob, ComputePool, RefStore, StateContext},
+        engine::{ComputeJob, ComputePool, ComputeRuntime, RefStore, StateContext},
         wire::{IncomingMessage, ParsedFrame, RequestId, RpcError, ok_response, parse_line},
     },
     side::Side,
@@ -291,7 +290,7 @@ impl<'a> BotProcess<'a> {
         ctx: Arc<StateContext>,
         timeout: Option<Duration>,
         parallel: usize,
-        slots: Arc<Semaphore>,
+        runtime: ComputeRuntime,
     ) -> SolveOutcome {
         let solve_id = format!("solve-{}-{}", ctx.round(), self.side.name());
         let req = json!({
@@ -308,7 +307,7 @@ impl<'a> BotProcess<'a> {
             }
         });
         let refs: Arc<RefStore> = Arc::new(HashMap::from([(ref_id.to_owned(), ctx)]));
-        let mut pool = ComputePool::with_slots(parallel, slots);
+        let mut pool = ComputePool::with_runtime(parallel, runtime);
 
         let fut = async {
             if let Err(err) = self.send_json("solve", &req).await {

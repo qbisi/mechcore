@@ -3,13 +3,12 @@
 use std::{num::NonZeroUsize, sync::Arc, time::Duration};
 
 use mechcore_document::r#match::{Action, TurnActions};
-use tokio::sync::Semaphore;
 
 use crate::{
     arena_game::{Game, MatchOptions},
     cli::{Args, Failure, Outcome, Verdict},
     rpc::{
-        engine::StateContext,
+        engine::{ComputeRuntime, StateContext},
         session::{BotProcess, SolveOutcome, WireLog},
     },
     side::Side,
@@ -89,10 +88,10 @@ async fn play_match(
         }
     };
     game.set_arena_names([blue_name, red_name]);
-    let slots = Arc::new(Semaphore::new(parallel.max(1)));
+    let runtime = ComputeRuntime::new(parallel);
 
     while !game.over() {
-        if let Err(err) = play_round(game, &mut bots, timeout, parallel, &slots).await {
+        if let Err(err) = play_round(game, &mut bots, timeout, parallel, &runtime).await {
             kill_all(&mut bots).await;
             return Err(err);
         }
@@ -109,7 +108,7 @@ async fn play_round(
     bots: &mut [BotProcess<'_>; 2],
     timeout: Option<Duration>,
     parallel: usize,
-    slots: &Arc<Semaphore>,
+    runtime: &ComputeRuntime,
 ) -> Result<(), Failure> {
     let round = game.round();
     let ref_id = format!("arena:r{round}");
@@ -126,7 +125,7 @@ async fn play_round(
                 Arc::clone(&ctx),
                 timeout,
                 parallel,
-                Arc::clone(slots),
+                runtime.clone(),
             )
             .await;
         let actions = match outcome {

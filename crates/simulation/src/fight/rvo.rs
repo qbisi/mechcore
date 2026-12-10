@@ -328,7 +328,6 @@ pub(crate) struct RvoWorkspace {
     quadtree_capacity: QuadtreeCapacity,
     nodes: Vec<QuadtreeNode>,
     next: Vec<Option<usize>>,
-    obstacles: Vec<VelocityObstacle>,
     solutions: Vec<AgentSolution>,
 }
 
@@ -642,7 +641,7 @@ const fn vec_has_nan(v: FixedVec2) -> bool {
     v.x == FPOINT_NAN || v.y == FPOINT_NAN
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Default)]
 struct VelocityObstacle {
     line1: FixedVec2,
     line2: FixedVec2,
@@ -985,10 +984,47 @@ impl VelocityObstacle {
     }
 }
 
+#[cfg(feature = "parallel")]
+const RVO_PARALLEL_MIN_MOVABLE: usize = 64;
+#[cfg(feature = "parallel")]
+const RVO_PARALLEL_MIN_LEN: usize = 16;
+
+fn solve_single_agent(
+    inputs: &[AgentInput],
+    tree: &NativeQuadtree<'_, '_>,
+    agent: &AgentInput,
+    inverse_delta_time: i64,
+) -> AgentSolution {
+    // `RVOAgentFixed.CalculateVelocity`: a locked agent's target is
+    // where it stands, at no speed.
+    if agent.locked {
+        return AgentSolution {
+            target_delta: FixedVec2::ZERO,
+            speed: 0,
+        };
+    }
+    let (neighbours, neighbour_count) = tree.query_neighbours(agent);
+    // A construction of the agent's own group is still one of its
+    // neighbours — it takes one of the twenty places, as the native
+    // capture showed for a Crawler crossing its own wall — and yields
+    // no velocity obstacle: twenty neighbours, seventeen obstacles.
+    let mut obstacles = [VelocityObstacle::default(); MAX_NEIGHBOURS];
+    let mut obstacle_count = 0usize;
+    for &(index, _) in &neighbours[..neighbour_count] {
+        let other = &inputs[index];
+        if !(other.passable_by_own_group && other.group == agent.group) {
+            obstacles[obstacle_count] = neighbour_obstacle(agent, other, inverse_delta_time);
+            obstacle_count += 1;
+        }
+    }
+    solve_agent(agent, &obstacles[..obstacle_count])
+}
+
 pub(crate) fn solve_agents_into(
     inputs: &[AgentInput],
     inverse_delta_time: i64,
     workspace: &mut RvoWorkspace,
+    parallelism: &crate::Parallelism,
 ) {
     workspace.solutions.clear();
     let Some(tree) = NativeQuadtree::build_in_place(
@@ -1000,31 +1036,30 @@ pub(crate) fn solve_agents_into(
         return;
     };
     workspace.quadtree_capacity = tree.capacity();
-    workspace.solutions.reserve(inputs.len());
-    let obstacles = &mut workspace.obstacles;
-    for agent in inputs {
-        // `RVOAgentFixed.CalculateVelocity`: a locked agent's target is
-        // where it stands, at no speed.
-        if agent.locked {
-            workspace.solutions.push(AgentSolution {
-                target_delta: FixedVec2::ZERO,
-                speed: 0,
+    workspace.solutions.resize(
+        inputs.len(),
+        AgentSolution {
+            target_delta: FixedVec2::ZERO,
+            speed: 0,
+        },
+    );
+    let movable_count = inputs.iter().filter(|agent| !agent.locked).count();
+    #[cfg(feature = "parallel")]
+    if parallelism.should_parallelize(movable_count, RVO_PARALLEL_MIN_MOVABLE) {
+        use rayon::prelude::*;
+        inputs
+            .par_iter()
+            .zip(workspace.solutions.par_iter_mut())
+            .with_min_len(RVO_PARALLEL_MIN_LEN)
+            .for_each(|(agent, slot)| {
+                *slot = solve_single_agent(inputs, &tree, agent, inverse_delta_time);
             });
-            continue;
-        }
-        let (neighbours, neighbour_count) = tree.query_neighbours(agent);
-        // A construction of the agent's own group is still one of its
-        // neighbours — it takes one of the twenty places, as the native
-        // capture showed for a Crawler crossing its own wall — and yields
-        // no velocity obstacle: twenty neighbours, seventeen obstacles.
-        obstacles.clear();
-        for &(index, _) in &neighbours[..neighbour_count] {
-            let other = &inputs[index];
-            if !(other.passable_by_own_group && other.group == agent.group) {
-                obstacles.push(neighbour_obstacle(agent, other, inverse_delta_time));
-            }
-        }
-        workspace.solutions.push(solve_agent(agent, obstacles));
+        return;
+    }
+    #[cfg(not(feature = "parallel"))]
+    let _ = (parallelism, movable_count);
+    for (agent, slot) in inputs.iter().zip(workspace.solutions.iter_mut()) {
+        *slot = solve_single_agent(inputs, &tree, agent, inverse_delta_time);
     }
 }
 
@@ -1038,7 +1073,7 @@ pub(crate) fn solve_agents(
         quadtree_capacity: *capacity,
         ..RvoWorkspace::default()
     };
-    solve_agents_into(inputs, inverse_delta_time, &mut workspace);
+    solve_agents_into(inputs, inverse_delta_time, &mut workspace, &crate::Parallelism::Serial);
     *capacity = workspace.quadtree_capacity;
     inputs
         .iter()

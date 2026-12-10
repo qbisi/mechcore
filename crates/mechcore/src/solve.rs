@@ -13,7 +13,7 @@ use crate::{
     cli::{Args, Failure, Outcome, Verdict, emit},
     kind::Kind,
     rpc::{
-        engine::StateContext,
+        engine::{ComputeRuntime, StateContext},
         session::{BotProcess, SolveOutcome, WireLog},
     },
     side::Side,
@@ -132,9 +132,9 @@ async fn run_bot_solve(
             return Err(err);
         }
     };
-    let slots = Arc::new(tokio::sync::Semaphore::new(parallel.max(1)));
+    let runtime = ComputeRuntime::new(parallel);
     let outcome = bot
-        .solve(problem, ref_id, Arc::clone(&ctx), timeout, parallel, slots)
+        .solve(problem, ref_id, Arc::clone(&ctx), timeout, parallel, runtime)
         .await;
     let (raw_actions, meta) = match outcome {
         SolveOutcome::Answered { raw_actions, meta } => {
