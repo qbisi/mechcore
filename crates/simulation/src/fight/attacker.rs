@@ -593,6 +593,110 @@ impl Simulation {
     /// against. Its damage, interval and splash read its `DataSet` as the
     /// main skill's do: the main skill's for a skill with a damage rate, its own
     /// otherwise.
+    /// Lightweight lookup of a skill's static [`AttackRules`] without
+    /// constructing a full [`Attacker`] view.
+    #[inline]
+    pub(in crate::fight) fn skill_attack_rules(
+        &self,
+        skill_ref: SkillRef,
+    ) -> Option<&AttackConfig> {
+        match (skill_ref.owner, skill_ref.slot) {
+            (FightActorRef::Unit(id), SkillSlot::Main) => Some(&self.actors.get(&id)?.rules.attack),
+            (FightActorRef::Unit(id), SkillSlot::Extra(index)) => {
+                Some(&self.actors.get(&id)?.skills.extras.get(index)?.rules.attack)
+            }
+            (FightActorRef::Building(id), SkillSlot::Main) => {
+                Some(&self.constructions.get(&id)?.attack)
+            }
+            (FightActorRef::Building(_), SkillSlot::Extra(_)) => None,
+        }
+    }
+
+    #[inline]
+    pub(in crate::fight) fn skill_owner_team(&self, skill_ref: SkillRef) -> Option<u32> {
+        match skill_ref.owner {
+            FightActorRef::Unit(id) => Some(self.actors.get(&id)?.placement.team),
+            FightActorRef::Building(id) => Some(self.constructions.get(&id)?.team),
+        }
+    }
+
+    #[inline]
+    pub(in crate::fight) fn skill_has_body(&self, skill_ref: SkillRef) -> Option<bool> {
+        match skill_ref.owner {
+            FightActorRef::Unit(id) => Some(self.actors.get(&id)?.has_body()),
+            FightActorRef::Building(id) => self.constructions.get(&id).map(|_| true),
+        }
+    }
+
+    #[inline]
+    pub(in crate::fight) fn skill_attack_range(&self, skill_ref: SkillRef) -> Option<i64> {
+        match (skill_ref.owner, skill_ref.slot) {
+            (FightActorRef::Unit(id), SkillSlot::Main) => {
+                let actor = self.actors.get(&id)?;
+                Some(
+                    actor
+                        .stats
+                        .attack_range_against(self.main_lock_domain(actor)),
+                )
+            }
+            (FightActorRef::Building(id), SkillSlot::Main) => {
+                Some(self.constructions.get(&id)?.attack.range())
+            }
+            _ => self
+                .skill_attacker(skill_ref)
+                .map(|attacker| attacker.attack_range),
+        }
+    }
+
+    #[inline]
+    pub(in crate::fight) fn skill_targets(&self, skill_ref: SkillRef) -> Option<AttackTargets> {
+        match (skill_ref.owner, skill_ref.slot) {
+            (FightActorRef::Unit(id), SkillSlot::Main) => {
+                let actor = self.actors.get(&id)?;
+                Some(actor.stats.targets(actor.rules.attack.targets))
+            }
+            (FightActorRef::Building(id), SkillSlot::Main) => {
+                Some(self.constructions.get(&id)?.attack.targets)
+            }
+            _ => self
+                .skill_attacker(skill_ref)
+                .map(|attacker| attacker.targets),
+        }
+    }
+
+    #[inline]
+    pub(in crate::fight) fn skill_shield_range(&self, skill_ref: SkillRef) -> i64 {
+        match (
+            self.skill_attack_range(skill_ref),
+            self.skill_attack_rules(skill_ref),
+        ) {
+            (Some(range), Some(attack)) => range.saturating_add(attack.extra_shield_range()),
+            _ => 0,
+        }
+    }
+
+    #[inline]
+    pub(in crate::fight) fn actor_faces_point(
+        &self,
+        actor_id: u64,
+        x_q32: i64,
+        z_q32: i64,
+    ) -> bool {
+        let actor = &self.actors[&actor_id];
+        let facing = if actor.has_body() && actor.skills.main.standalone() {
+            Facing::Weapons(&actor.skills.main.weapon_rotations_q32[..1])
+        } else if actor.has_body() {
+            Facing::Weapons(&actor.skills.main.weapon_rotations_q32)
+        } else {
+            Facing::Root(actor.body_rotation_q32)
+        };
+        facing.faces_offset(
+            x_q32.saturating_sub(actor.x_q32),
+            z_q32.saturating_sub(actor.z_q32),
+            actor.rules.attack.attack_half_angle_mdeg(),
+        )
+    }
+
     #[allow(
         clippy::too_many_lines,
         reason = "one answer per field of the owner's, each with why it differs"

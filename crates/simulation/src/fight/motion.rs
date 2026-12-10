@@ -20,7 +20,9 @@ pub(in crate::fight) struct RvoState {
     // buffer. The internal position read by the first BuildQuadtree remains
     // zero until the subsequent BufferSwitch.
     pub(in crate::fight) first_tree_pending: bool,
-    pub(in crate::fight) quadtree_capacity: rvo::QuadtreeCapacity,
+    pub(in crate::fight) workspace: rvo::RvoWorkspace,
+    pub(in crate::fight) agents: Vec<RvoAgentInput>,
+    pub(in crate::fight) teams: Vec<u32>,
     /// The RVO collider layer of every construction, by building.
     ///
     /// A construction is an obstacle only to the other side: the wall's own
@@ -58,7 +60,9 @@ impl RvoState {
         Self {
             counter: 0,
             first_tree_pending: true,
-            quadtree_capacity: rvo::QuadtreeCapacity::default(),
+            workspace: rvo::RvoWorkspace::default(),
+            agents: Vec::new(),
+            teams: Vec::new(),
             construction_colliders,
             passable_constructions,
             map_crystals,
@@ -524,7 +528,8 @@ impl Simulation {
             }
         }
 
-        let mut agents = Vec::new();
+        let mut agents = std::mem::take(&mut self.rvo.agents);
+        agents.clear();
         let (tower_layer, tower_collides_with) =
             immovable_rvo_collision_masks(TOWER_RVO_COLLIDER_PRIORITY);
         let immovable = |key, layer, collides_with, group, x, z, radius, passable| RvoAgentInput {
@@ -596,14 +601,12 @@ impl Simulation {
         // Each side's buildings, its towers and then its constructions, side
         // by side, then the map's crystals in the order the map lists them:
         // the order their RVO controllers activate in when the fight starts.
-        let mut teams = self
-            .buildings
-            .iter()
-            .map(|building| building.team_id)
-            .collect::<Vec<_>>();
+        let mut teams = std::mem::take(&mut self.rvo.teams);
+        teams.clear();
+        teams.extend(self.buildings.iter().map(|building| building.team_id));
         teams.sort_unstable();
         teams.dedup();
-        for team in teams {
+        for &team in &teams {
             let (constructions, towers): (Vec<_>, Vec<_>) = self
                 .buildings
                 .iter()
@@ -746,18 +749,16 @@ impl Simulation {
         }
 
         let inverse_delta_time = q32_div(Q32_ONE, NATIVE_LOGIC_DELTA_Q32.saturating_mul(4));
-        let solutions =
-            super::rvo::solve_agents(&agents, inverse_delta_time, &mut self.rvo.quadtree_capacity);
+        super::rvo::solve_agents_into(&agents, inverse_delta_time, &mut self.rvo.workspace);
         self.rvo.first_tree_pending = false;
-        for (&actor_id, actor) in self
-            .actors
-            .iter_mut()
-            .filter(|(_, actor)| actor.alive() && !actor.travelling)
-        {
+        for (agent, &solution) in agents.iter().zip(self.rvo.workspace.solutions()) {
+            let RvoAgentKey::Unit(actor_id) = agent.key else {
+                continue;
+            };
+            let Some(actor) = self.actors.get_mut(&actor_id) else {
+                continue;
+            };
             actor.motion.rvo_new_agent = false;
-            let solution = solutions
-                .get(&RvoAgentKey::Unit(actor_id))
-                .expect("every live actor has an RVO solution");
             actor.motion.solver_target_x_q32 = actor.x_q32.saturating_add(solution.target_delta.x);
             actor.motion.solver_target_z_q32 = actor.z_q32.saturating_add(solution.target_delta.y);
             actor.motion.solver_speed_q32 = solution.speed;
@@ -765,6 +766,8 @@ impl Simulation {
             actor.motion.rvo_tree_z_q32 = actor.z_q32;
             actor.motion.rvo_stopped_snap_since_boundary = false;
         }
+        self.rvo.agents = agents;
+        self.rvo.teams = teams;
         self.appearing_agents_built();
     }
 }
@@ -1483,9 +1486,8 @@ impl Simulation {
         let in_touch = edge_distance_q32 & !(Q32_ONE - 1) <= actor.touch_range_q32(state);
         let solve_due = self.rvo_solve_due();
         let attack_range = self
-            .skill_attacker(skill_ref)
-            .expect("skill owner identity is stable")
-            .attack_range;
+            .skill_attack_range(skill_ref)
+            .expect("skill owner identity is stable");
         let attacking_shield = self.motion_attacking_energy_shield(actor_id);
         let actor = self
             .actors
@@ -1660,10 +1662,7 @@ impl Simulation {
         if !self.motion_in_reach(actor_id, target, sees_target, edge_distance_q32) {
             return Ok(update);
         }
-        let in_attack_angle = self
-            .attacker(FightActorRef::Unit(actor_id))
-            .expect("actor identity is stable")
-            .faces_point(view.x_q32, view.z_q32);
+        let in_attack_angle = self.actor_faces_point(actor_id, view.x_q32, view.z_q32);
         let skill_ref = SkillRef::main(FightActorRef::Unit(actor_id));
         self.try_start_attack(
             skill_ref,
@@ -2117,11 +2116,11 @@ impl Simulation {
                     self.fight_actor(*target).is_some_and(|target| {
                         target.alive
                             && self
-                                .skill_attacker(SkillRef {
+                                .skill_targets(SkillRef {
                                     owner: FightActorRef::Unit(actor_id),
                                     slot: actor.motion.attacker,
                                 })
-                                .is_some_and(|source| source.targets.accepts(target.domain))
+                                .is_some_and(|targets| targets.accepts(target.domain))
                     })
                 })
                 .unwrap_or(lock)
@@ -2198,10 +2197,7 @@ impl Simulation {
         // without a body, its root: the motion does not turn anything before
         // the skill asks.
         let view = self.fight_actor(target).expect("target identity is stable");
-        let in_attack_angle = self
-            .attacker(FightActorRef::Unit(actor_id))
-            .expect("actor identity is stable")
-            .faces_point(view.x_q32, view.z_q32);
+        let in_attack_angle = self.actor_faces_point(actor_id, view.x_q32, view.z_q32);
         // `AttackMove` walks a command on with `Move` instead of stopping.
         let walks_on = self.actors[&actor_id].motion.state == MotionState::Attacking
             && self.command_attack_moves(actor_id);

@@ -1421,9 +1421,8 @@ impl Simulation {
             return false;
         };
         let cooling_steps = native_time_units_to_steps(
-            self.skill_attacker(skill_ref)
+            self.skill_attack_rules(skill_ref)
                 .expect("skill owner identity is stable")
-                .attack
                 .cooling_time_units(),
         );
         if step > started.saturating_add(cooling_steps) {
@@ -1474,10 +1473,13 @@ impl Simulation {
         // the main FightSkill. Prepare and Attack retain this private counter;
         // Attack only enters the selector when its private attack target is no
         // longer alive.
-        let attacker = self
-            .skill_attacker(skill_ref)
+        let quick_switch_target = self
+            .skill_attack_rules(skill_ref)
+            .expect("skill owner identity is stable")
+            .quick_switch_target;
+        let team = self
+            .skill_owner_team(skill_ref)
             .expect("skill owner identity is stable");
-        let (quick_switch_target, team) = (attacker.attack.quick_switch_target, attacker.team);
         let skill = self.skill(skill_ref);
         let target = skill
             .attack_target()
@@ -2037,9 +2039,8 @@ impl Simulation {
     /// update. A skill without a magazine never reloads.
     fn update_reload(&mut self, skill_ref: SkillRef, step: u64) -> Flow {
         let Some(magazine) = self
-            .skill_attacker(skill_ref)
+            .skill_attack_rules(skill_ref)
             .expect("skill owner identity is stable")
-            .attack
             .magazine
         else {
             return Flow::Next;
@@ -2087,9 +2088,8 @@ impl Simulation {
         prepare_finished: bool,
     ) {
         let attack = self
-            .skill_attacker(skill_ref)
-            .expect("skill owner identity is stable")
-            .attack;
+            .skill_attack_rules(skill_ref)
+            .expect("skill owner identity is stable");
         let prepare_steps = native_time_units_to_steps(attack.prepare_time_units());
         let attack_point_steps = native_time_units_to_steps(attack.attack_point_time_units());
         let backswing_steps = native_time_units_to_steps(attack.backswing_time_units());
@@ -2320,9 +2320,8 @@ impl Simulation {
         target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
     ) -> Result<Flow> {
         let quick_switch_target = self
-            .skill_attacker(skill_ref)
+            .skill_attack_rules(skill_ref)
             .expect("skill owner identity is stable")
-            .attack
             .quick_switch_target;
         let skill = self.skill(skill_ref);
         // A sweep under way runs on whatever becomes of its target, and so
@@ -2390,9 +2389,8 @@ impl Simulation {
             return;
         }
         let prepare_steps = native_time_units_to_steps(
-            self.skill_attacker(skill_ref)
+            self.skill_attack_rules(skill_ref)
                 .expect("skill owner identity is stable")
-                .attack
                 .prepare_time_units(),
         );
         let skill = self.skill_mut(skill_ref);
@@ -2498,10 +2496,13 @@ impl Simulation {
     /// The blow being wound up follows what the skill fires at, and a bodyless
     /// one whose target left its attack area is dropped.
     fn retarget_pending_blow(&mut self, skill_ref: SkillRef) -> Flow {
-        let attacker = self
-            .skill_attacker(skill_ref)
-            .expect("skill owner identity is stable");
-        let follows = attacker.has_body && attacker.attack.quick_switch_target;
+        let follows = self
+            .skill_has_body(skill_ref)
+            .expect("skill owner identity is stable")
+            && self
+                .skill_attack_rules(skill_ref)
+                .expect("skill owner identity is stable")
+                .quick_switch_target;
         let skill = self.skill(skill_ref);
         let bodyful_quick_switch_target = (follows && skill.pending().is_some())
             .then_some(skill.attack_target())

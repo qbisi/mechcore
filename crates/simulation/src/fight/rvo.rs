@@ -8,6 +8,7 @@
 //! state; private native RVO buffers are neither replay inputs nor capture
 //! requirements.
 
+#[cfg(test)]
 use std::collections::BTreeMap;
 
 use super::{
@@ -319,18 +320,41 @@ impl Default for QuadtreeCapacity {
     }
 }
 
-struct NativeQuadtree<'a> {
+/// Reusable scratch buffers for `solve_agents_into`, avoiding per-solve
+/// `BTreeMap` and `Vec` heap allocations while preserving exact native
+/// quadtree sizing semantics.
+#[derive(Default)]
+pub(crate) struct RvoWorkspace {
+    quadtree_capacity: QuadtreeCapacity,
+    nodes: Vec<QuadtreeNode>,
+    next: Vec<Option<usize>>,
+    obstacles: Vec<VelocityObstacle>,
+    solutions: Vec<AgentSolution>,
+}
+
+impl RvoWorkspace {
+    pub(crate) fn solutions(&self) -> &[AgentSolution] {
+        &self.solutions
+    }
+}
+
+struct NativeQuadtree<'a, 'w> {
     inputs: &'a [AgentInput],
     /// The node array, as long as the native one.
-    nodes: Vec<QuadtreeNode>,
+    nodes: &'w mut Vec<QuadtreeNode>,
     /// Native `filledNodes`: the nodes in use are the first ones.
     filled: usize,
-    next: Vec<Option<usize>>,
+    next: &'w mut Vec<Option<usize>>,
     bounds: QuadtreeRect,
 }
 
-impl<'a> NativeQuadtree<'a> {
-    fn build(inputs: &'a [AgentInput], capacity: QuadtreeCapacity) -> Option<Self> {
+impl<'a, 'w> NativeQuadtree<'a, 'w> {
+    fn build_in_place(
+        inputs: &'a [AgentInput],
+        capacity: QuadtreeCapacity,
+        nodes: &'w mut Vec<QuadtreeNode>,
+        next: &'w mut Vec<Option<usize>>,
+    ) -> Option<Self> {
         let first = inputs.first()?;
         let mut bounds = QuadtreeRect {
             min: first.tree_position,
@@ -343,11 +367,16 @@ impl<'a> NativeQuadtree<'a> {
             bounds.max.y = fpoint_max(bounds.max.y, input.tree_position.y);
         }
 
+        nodes.clear();
+        nodes.resize(capacity.0, QuadtreeNode::default());
+        next.clear();
+        next.resize(inputs.len(), None);
+
         let mut tree = Self {
             inputs,
-            nodes: vec![QuadtreeNode::default(); capacity.0],
+            nodes,
             filled: 1,
-            next: vec![None; inputs.len()],
+            next,
             bounds,
         };
         for index in 0..inputs.len() {
@@ -468,14 +497,14 @@ impl<'a> NativeQuadtree<'a> {
 
     #[cfg(test)]
     fn query(&self, agent: &AgentInput) -> Vec<&'a AgentInput> {
-        let (indices, count) = self.query_indices(agent);
-        indices[..count]
+        let (neighbours, count) = self.query_neighbours(agent);
+        neighbours[..count]
             .iter()
-            .map(|&index| &self.inputs[index])
+            .map(|&(index, _)| &self.inputs[index])
             .collect()
     }
 
-    fn query_indices(&self, agent: &AgentInput) -> ([usize; MAX_NEIGHBOURS], usize) {
+    fn query_neighbours(&self, agent: &AgentInput) -> ([(usize, i64); MAX_NEIGHBOURS], usize) {
         let mut state = QuadtreeQueryState {
             agent,
             neighbours: [(0, 0); MAX_NEIGHBOURS],
@@ -484,14 +513,7 @@ impl<'a> NativeQuadtree<'a> {
             max_radius_sq: 0,
         };
         self.query_rec(0, self.bounds, &mut state);
-        let mut out = [0_usize; MAX_NEIGHBOURS];
-        for (dst, &(index, _)) in out
-            .iter_mut()
-            .zip(state.neighbours[..state.neighbour_count].iter())
-        {
-            *dst = index;
-        }
-        (out, state.neighbour_count)
+        (state.neighbours, state.neighbour_count)
     }
 
     fn query_rec(&self, node_index: usize, rect: QuadtreeRect, state: &mut QuadtreeQueryState<'_>) {
@@ -800,6 +822,7 @@ impl VelocityObstacle {
         q32_mul(relative.x, direction.y).saturating_sub(q32_mul(direction.x, relative.y))
     }
 
+    #[cfg(test)]
     #[inline]
     fn gradient(&self, point: FixedVec2) -> (FixedVec2, i64) {
         if self.has_nan || vec_has_nan(point) {
@@ -844,16 +867,60 @@ impl VelocityObstacle {
     }
 
     #[inline]
-    fn scaled_gradient(&self, point: FixedVec2, point_is_nan: bool) -> (FixedVec2, i64) {
+    fn gradient_weight(&self, point: FixedVec2, point_is_nan: bool) -> i64 {
         if self.has_nan || point_is_nan {
-            return (FixedVec2::ZERO, 0);
+            return 0;
+        }
+        if self.colliding {
+            let distance = Self::signed_distance_finite(point.sub(self.line1), self.dir1);
+            return if fpoint_greater_or_equal(distance, 0) {
+                distance
+            } else {
+                0
+            };
+        }
+        let cutoff_distance =
+            Self::signed_distance_finite(point.sub(self.cutoff_line), self.cutoff_dir);
+        if fpoint_less_or_equal(cutoff_distance, 0) {
+            return 0;
+        }
+        let rel1 = point.sub(self.line1);
+        let distance1 = Self::signed_distance_finite(rel1, self.dir1);
+        if !fpoint_greater_or_equal(distance1, 0) {
+            return 0;
+        }
+        let rel2 = point.sub(self.line2);
+        let distance2 = Self::signed_distance_finite(rel2, self.dir2);
+        if !fpoint_greater_or_equal(distance2, 0) {
+            return 0;
+        }
+        if fpoint_greater_than(rel1.dot(self.dir1), 0) && fpoint_less_than(rel2.dot(self.dir2), 0) {
+            let distance = point.sub(self.circle_center).magnitude();
+            return self.radius.saturating_sub(distance);
+        }
+        if fpoint_less_than(distance1, distance2) {
+            distance1
+        } else {
+            distance2
+        }
+    }
+
+    #[inline]
+    fn scaled_gradient_if_greater(
+        &self,
+        point: FixedVec2,
+        point_is_nan: bool,
+        min_value: i64,
+    ) -> Option<(FixedVec2, i64)> {
+        if self.has_nan || point_is_nan {
+            return None;
         }
         if self.colliding {
             let distance = Self::signed_distance_finite(point.sub(self.line1), self.dir1);
             if !fpoint_greater_or_equal(distance, 0) {
-                return (FixedVec2::ZERO, 0);
+                return None;
             }
-            return if fpoint_greater_than(distance, 0) {
+            let (grad, weight) = if fpoint_greater_than(distance, 0) {
                 (
                     self.scaled_normal1,
                     q32_mul(distance, self.scale).saturating_add(Q32_ONE),
@@ -861,37 +928,43 @@ impl VelocityObstacle {
             } else {
                 (self.normal1, distance)
             };
+            return fpoint_greater_than(weight, min_value).then_some((grad, weight));
         }
         let cutoff_distance =
             Self::signed_distance_finite(point.sub(self.cutoff_line), self.cutoff_dir);
         if fpoint_less_or_equal(cutoff_distance, 0) {
-            return (FixedVec2::ZERO, 0);
+            return None;
         }
         let rel1 = point.sub(self.line1);
         let distance1 = Self::signed_distance_finite(rel1, self.dir1);
         if !fpoint_greater_or_equal(distance1, 0) {
-            return (FixedVec2::ZERO, 0);
+            return None;
         }
         let rel2 = point.sub(self.line2);
         let distance2 = Self::signed_distance_finite(rel2, self.dir2);
         if !fpoint_greater_or_equal(distance2, 0) {
-            return (FixedVec2::ZERO, 0);
+            return None;
         }
         if fpoint_greater_than(rel1.dot(self.dir1), 0) && fpoint_less_than(rel2.dot(self.dir2), 0) {
             let from_center = point.sub(self.circle_center);
             let distance = from_center.magnitude();
             let weight = self.radius.saturating_sub(distance);
-            let grad = from_center.normalized_with_magnitude(distance);
-            return if fpoint_greater_than(weight, 0) {
-                (
-                    grad.mul(self.scale),
-                    q32_mul(weight, self.scale).saturating_add(Q32_ONE),
-                )
+            let positive = fpoint_greater_than(weight, 0);
+            let scaled_weight = if positive {
+                q32_mul(weight, self.scale).saturating_add(Q32_ONE)
             } else {
-                (grad, weight)
+                weight
             };
+            if !fpoint_greater_than(scaled_weight, min_value) {
+                return None;
+            }
+            let grad = from_center.normalized_with_magnitude(distance);
+            return Some((
+                if positive { grad.mul(self.scale) } else { grad },
+                scaled_weight,
+            ));
         }
-        if fpoint_less_than(distance1, distance2) {
+        let (grad, weight) = if fpoint_less_than(distance1, distance2) {
             if fpoint_greater_than(distance1, 0) {
                 (
                     self.scaled_normal1,
@@ -907,48 +980,70 @@ impl VelocityObstacle {
             )
         } else {
             (self.normal2, distance2)
-        }
+        };
+        fpoint_greater_than(weight, min_value).then_some((grad, weight))
     }
 }
 
+pub(crate) fn solve_agents_into(
+    inputs: &[AgentInput],
+    inverse_delta_time: i64,
+    workspace: &mut RvoWorkspace,
+) {
+    workspace.solutions.clear();
+    let Some(tree) = NativeQuadtree::build_in_place(
+        inputs,
+        workspace.quadtree_capacity,
+        &mut workspace.nodes,
+        &mut workspace.next,
+    ) else {
+        return;
+    };
+    workspace.quadtree_capacity = tree.capacity();
+    workspace.solutions.reserve(inputs.len());
+    let obstacles = &mut workspace.obstacles;
+    for agent in inputs {
+        // `RVOAgentFixed.CalculateVelocity`: a locked agent's target is
+        // where it stands, at no speed.
+        if agent.locked {
+            workspace.solutions.push(AgentSolution {
+                target_delta: FixedVec2::ZERO,
+                speed: 0,
+            });
+            continue;
+        }
+        let (neighbours, neighbour_count) = tree.query_neighbours(agent);
+        // A construction of the agent's own group is still one of its
+        // neighbours — it takes one of the twenty places, as the native
+        // capture showed for a Crawler crossing its own wall — and yields
+        // no velocity obstacle: twenty neighbours, seventeen obstacles.
+        obstacles.clear();
+        for &(index, _) in &neighbours[..neighbour_count] {
+            let other = &inputs[index];
+            if !(other.passable_by_own_group && other.group == agent.group) {
+                obstacles.push(neighbour_obstacle(agent, other, inverse_delta_time));
+            }
+        }
+        workspace.solutions.push(solve_agent(agent, obstacles));
+    }
+}
+
+#[cfg(test)]
 pub(crate) fn solve_agents(
     inputs: &[AgentInput],
     inverse_delta_time: i64,
     capacity: &mut QuadtreeCapacity,
 ) -> BTreeMap<AgentKey, AgentSolution> {
-    let Some(tree) = NativeQuadtree::build(inputs, *capacity) else {
-        return BTreeMap::new();
+    let mut workspace = RvoWorkspace {
+        quadtree_capacity: *capacity,
+        ..RvoWorkspace::default()
     };
-    *capacity = tree.capacity();
-    let mut obstacles = Vec::with_capacity(MAX_NEIGHBOURS);
+    solve_agents_into(inputs, inverse_delta_time, &mut workspace);
+    *capacity = workspace.quadtree_capacity;
     inputs
         .iter()
-        .map(|agent| {
-            // `RVOAgentFixed.CalculateVelocity`: a locked agent's target is
-            // where it stands, at no speed.
-            if agent.locked {
-                return (
-                    agent.key,
-                    AgentSolution {
-                        target_delta: FixedVec2::ZERO,
-                        speed: 0,
-                    },
-                );
-            }
-            let (neighbour_indices, neighbour_count) = tree.query_indices(agent);
-            // A construction of the agent's own group is still one of its
-            // neighbours — it takes one of the twenty places, as the native
-            // capture showed for a Crawler crossing its own wall — and yields
-            // no velocity obstacle: twenty neighbours, seventeen obstacles.
-            obstacles.clear();
-            for &index in &neighbour_indices[..neighbour_count] {
-                let other = &inputs[index];
-                if !(other.passable_by_own_group && other.group == agent.group) {
-                    obstacles.push(neighbour_obstacle(agent, other, inverse_delta_time));
-                }
-            }
-            (agent.key, solve_agent(agent, &obstacles))
-        })
+        .zip(workspace.solutions)
+        .map(|(agent, solution)| (agent.key, solution))
         .collect()
 }
 
@@ -1039,8 +1134,9 @@ fn bias_desired_velocity(
     // FPoint.Max for every VO. A negative radial weight therefore clamps to
     // zero; it must not become a negative symmetry-bias angle while the
     // method returns `false`.
+    let desired_is_nan = vec_has_nan(*desired);
     let max_value = obstacles.iter().fold(0, |current, obstacle| {
-        fpoint_max(current, obstacle.gradient(*desired).1)
+        fpoint_max(current, obstacle.gradient_weight(*desired, desired_is_nan))
     });
     let inside = fpoint_less_than(0, max_value);
     if desired_magnitude < EPSILON {
@@ -1089,14 +1185,16 @@ fn trace(
     let mut best_score = 0;
     let mut best_point = point;
     for (step_index, &weight) in TRACE_STEP_WEIGHTS.iter().enumerate() {
-        let step = q32_mul(weight, step_size);
         let (gradient, score) =
             evaluate_gradient(agent, obstacles, point, desired_velocity, desired_speed_sq);
         if trace_score_replaces_incumbent(step_index, score, best_score) {
             best_score = score;
             best_point = point;
         }
-        point = point.add(gradient.normalized().mul(step));
+        if step_index + 1 < TRACE_STEP_WEIGHTS.len() {
+            let step = q32_mul(weight, step_size);
+            point = point.add(gradient.normalized().mul(step));
+        }
     }
     (best_point, best_score)
 }
@@ -1173,8 +1271,9 @@ fn evaluate_gradient(
     let mut value = 0;
     let point_is_nan = vec_has_nan(point);
     for obstacle in obstacles {
-        let (candidate, weight) = obstacle.scaled_gradient(point, point_is_nan);
-        if fpoint_greater_than(weight, value) {
+        if let Some((candidate, weight)) =
+            obstacle.scaled_gradient_if_greater(point, point_is_nan, value)
+        {
             value = weight;
             gradient = candidate;
         }
@@ -1251,16 +1350,31 @@ pub(crate) const fn q32_div(numerator: i64, denominator: i64) -> i64 {
     // `(quotient + 1) >> 1`, so finite values round to nearest magnitude
     // rather than truncating toward zero. Restore the sign only after that
     // rounding step, matching the native routine.
-    let scaled = (numerator.unsigned_abs() as u128) << 32;
-    let divisor = denominator.unsigned_abs() as u128;
-    let quotient = scaled / divisor;
-    let remainder = scaled % divisor;
-    let carry = if remainder.saturating_mul(2) >= divisor {
-        1_u128
+    let num_abs = numerator.unsigned_abs();
+    let div_abs = denominator.unsigned_abs();
+    let rounded = if num_abs <= u32::MAX as u64 {
+        let scaled = num_abs << 32;
+        let quotient = scaled / div_abs;
+        let remainder = scaled % div_abs;
+        let half_ceil = (div_abs >> 1) + (div_abs & 1);
+        let carry = if remainder >= half_ceil {
+            1_u128
+        } else {
+            0_u128
+        };
+        (quotient as u128) + carry
     } else {
-        0_u128
+        let scaled = (num_abs as u128) << 32;
+        let divisor = div_abs as u128;
+        let quotient = scaled / divisor;
+        let remainder = scaled % divisor;
+        let carry = if remainder.saturating_mul(2) >= divisor {
+            1_u128
+        } else {
+            0_u128
+        };
+        quotient.saturating_add(carry)
     };
-    let rounded = quotient.saturating_add(carry);
     let negative = (numerator < 0) != (denominator < 0);
     if negative {
         if rounded <= i64::MAX as u128 {
@@ -1369,7 +1483,7 @@ mod tests {
         }
     }
 
-    fn tree_members(tree: &NativeQuadtree<'_>, node_index: usize) -> Vec<usize> {
+    fn tree_members(tree: &NativeQuadtree<'_, '_>, node_index: usize) -> Vec<usize> {
         let node = tree.nodes[node_index];
         if node.child00 != node_index {
             return (0..4)
@@ -1401,11 +1515,21 @@ mod tests {
             })
             .collect::<Vec<_>>();
 
-        let fresh = NativeQuadtree::build(&inputs, QuadtreeCapacity::default()).unwrap();
+        let (mut nodes_a, mut next_a) = (Vec::new(), Vec::new());
+        let fresh = NativeQuadtree::build_in_place(
+            &inputs,
+            QuadtreeCapacity::default(),
+            &mut nodes_a,
+            &mut next_a,
+        )
+        .unwrap();
         assert_eq!(fresh.capacity(), QuadtreeCapacity(32));
         assert_eq!(tree_members(&fresh, 0), [60]);
 
-        let grown = NativeQuadtree::build(&inputs, fresh.capacity()).unwrap();
+        let grown_cap = fresh.capacity();
+        let (mut nodes_b, mut next_b) = (Vec::new(), Vec::new());
+        let grown =
+            NativeQuadtree::build_in_place(&inputs, grown_cap, &mut nodes_b, &mut next_b).unwrap();
         assert_eq!(grown.capacity(), QuadtreeCapacity(32));
         assert_eq!(tree_members(&grown, 0).len(), 61);
     }
@@ -1449,7 +1573,14 @@ mod tests {
         };
         let inputs = [source, candidate];
 
-        let tree = NativeQuadtree::build(&inputs, QuadtreeCapacity::default()).unwrap();
+        let (mut nodes, mut next) = (Vec::new(), Vec::new());
+        let tree = NativeQuadtree::build_in_place(
+            &inputs,
+            QuadtreeCapacity::default(),
+            &mut nodes,
+            &mut next,
+        )
+        .unwrap();
         assert_eq!(tree.bounds.min, source.tree_position);
         assert_eq!(tree.bounds.max, candidate.tree_position);
         assert_eq!(
