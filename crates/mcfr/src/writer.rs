@@ -148,24 +148,26 @@ impl McfrWriter {
         mut state: WorldSnapshot,
         events: &TransitionEvents,
     ) -> Result<TickHashes> {
-        let tick = u32::try_from(self.tick_hashes.len())
-            .map_err(|_| Error::invalid("tick count overflow"))?
-            .checked_add(1)
-            .ok_or_else(|| Error::invalid("tick count overflow"))?;
         state.canonicalize();
-        state.object_keys()?;
-        if !self.identity_initialized {
-            IdentityAllocator::from_initial(&state)?;
-            self.identity_initialized = true;
-        }
-        canonical::encode_into(&mut self.state_bytes, &state)?;
-        canonical::encode_into(&mut self.event_bytes, events)?;
-        let tick_hash = canonical::tick_hash(tick, &self.state_bytes, &self.event_bytes);
-        self.last_formations.clone_from(&state.formations);
-        self.poisoned = true;
-        if let Some(storage) = &mut self.storage {
-            storage.append_tick(tick, &state, events, tick_hash)?;
-        }
+        self.append_canonical_tick(state, events)
+    }
+
+    /// Appends one already-canonicalized logical tick, where the first state and event batch are
+    /// `S(1)` and `E(1)`.
+    ///
+    /// Callers must pass a snapshot that has already been put in canonical order via
+    /// [`WorldSnapshot::canonicalize`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the state or events are invalid, the tick count overflows, or the
+    /// backing storage cannot append the tick.
+    pub fn append_canonical_tick(
+        &mut self,
+        state: WorldSnapshot,
+        events: &TransitionEvents,
+    ) -> Result<TickHashes> {
+        let tick_hash = self.record_canonical_tick_ref(&state, events)?;
         if let Some(memory) = &mut self.memory {
             memory.push((state, events.clone()));
         }
@@ -174,6 +176,60 @@ impl McfrWriter {
         Ok(TickHashes {
             tick_hash: canonical::hex(&tick_hash),
         })
+    }
+
+    /// Appends one already-canonicalized logical tick without taking ownership of `state`.
+    ///
+    /// Intended for hash-only comparison paths that may need to retain `state` on divergence
+    /// without cloning it on every matching tick.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the state or events are invalid, the tick count overflows, or the
+    /// backing storage cannot append the tick.
+    pub fn append_canonical_tick_ref(
+        &mut self,
+        state: &WorldSnapshot,
+        events: &TransitionEvents,
+    ) -> Result<TickHashes> {
+        let tick_hash = self.record_canonical_tick_ref(state, events)?;
+        if let Some(memory) = &mut self.memory {
+            memory.push((state.clone(), events.clone()));
+        }
+        self.tick_hashes.push(tick_hash);
+        self.poisoned = false;
+        Ok(TickHashes {
+            tick_hash: canonical::hex(&tick_hash),
+        })
+    }
+
+    fn record_canonical_tick_ref(
+        &mut self,
+        state: &WorldSnapshot,
+        events: &TransitionEvents,
+    ) -> Result<[u8; canonical::HASH_BYTES]> {
+        debug_assert!(
+            state.is_canonical(),
+            "append_canonical_tick expects a canonical snapshot"
+        );
+        let tick = u32::try_from(self.tick_hashes.len())
+            .map_err(|_| Error::invalid("tick count overflow"))?
+            .checked_add(1)
+            .ok_or_else(|| Error::invalid("tick count overflow"))?;
+        state.object_keys()?;
+        if !self.identity_initialized {
+            IdentityAllocator::from_initial(state)?;
+            self.identity_initialized = true;
+        }
+        canonical::encode_into(&mut self.state_bytes, state)?;
+        canonical::encode_into(&mut self.event_bytes, events)?;
+        let tick_hash = canonical::tick_hash(tick, &self.state_bytes, &self.event_bytes);
+        self.last_formations.clone_from(&state.formations);
+        self.poisoned = true;
+        if let Some(storage) = &mut self.storage {
+            storage.append_tick(tick, state, events, tick_hash)?;
+        }
+        Ok(tick_hash)
     }
 
     /// Adds rows of an instrument channel to the tick last appended.
