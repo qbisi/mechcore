@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extract what an interceptor, a missile and a shield are into `config/contraptions.yaml`.
+"""Extract what an interceptor, a missile and a shield are (`contraptions.yaml`).
 
     python3 scripts/extract/extract-contraptions.py [--build BUILD] [--check]
 
@@ -202,9 +202,9 @@ def main():
     written = render(build_data.level0("ContraptionGroupData"))
     if arguments.check:
         if not OUTPUT.exists() or OUTPUT.read_text() != written:
-            print("config/contraptions.yaml differs from the build's export", file=sys.stderr)
+            print(f"{OUTPUT} differs from the build's export", file=sys.stderr)
             return 1
-        print("config/contraptions.yaml agrees with the build's export byte for byte")
+        print(f"{OUTPUT} agrees with the build's export byte for byte")
         return 0
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     OUTPUT.write_text(written)

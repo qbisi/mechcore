@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extract what a travelling unit's arrival takes into `config/super_deployment.yaml`.
+"""Extract what a travelling unit's arrival takes (`super_deployment.yaml`).
 
     python3 scripts/extract/extract-super-deployment.py [--build BUILD] [--check]
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extract the standard 1v1 initialization inputs into `config/opening.yaml`.
+"""Extract the standard 1v1 initialization inputs (`opening.yaml`).
 
     python3 scripts/extract/extract_opening.py [--build BUILD]
 

@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Extract what a technology does to a fight into `config/technology_effects.yaml`.
+"""Extract what a technology does to a fight (`technology_effects.yaml`).
 
-`config/unit_techs.yaml` carries which technologies a unit may research and what
+`unit_techs.yaml` carries which technologies a unit may research and what
 each costs. This carries the other half: the corrections one writes onto its
 unit's numbers.
 
 The fields are the ones `GameRiver.TechnologyData` answers
 `ICommonMechDataChangeDataSource` with — the interface `OfficerData`,
 `TechnologyData`, `EquipmentData` and `EnergyTowerSkillData` all implement,
-which is why `config/officer_effects.yaml` has the same shape and why
+which is why `officer_effects.yaml` has the same shape and why
 `docs/rules/officer_effects.md`'s composition rule is this table's too.
 
 **A technology's effect is a list indexed by rank.** `lifeChangeRate` and its
@@ -19,7 +19,7 @@ A technology whose effect does not grow carries a single entry.
 The source is every list of `TechnologyGroupData` in `level0`, as
 `scripts/build_data.py` reads the build's typed export; a subclass's row
 (`BuffTechnologyData`, `SplashTechnologyData` and the rest) carries the same
-fields. The technologies read are the ones `config/unit_techs.yaml` lists.
+fields. The technologies read are the ones `unit_techs.yaml` lists.
 
 Every number the table states has to be in the technology's own English
 description, as the build localizes it with its placeholders filled; and a
@@ -240,7 +240,7 @@ BUFF_SOURCE = {"buffID", "buffTechTrigger", "effectTargetTypes", "probability", 
                "triggerRangeItemBuffId", *SOURCE_CYCLE, *SOURCE_OTHER, *SOURCE_CLIENT, *SOURCE_RANGE_ITEM}
 # The list whose `InterceptMissileTech` makes its unit an interceptor, and
 # what its rows answer `IInterceptData` with, by the field
-# `config/contraptions.yaml`'s interceptor gives each and the build's: whole
+# `contraptions.yaml`'s interceptor gives each and the build's: whole
 # points, a count, a flag, or an FPoint raw integer.
 INTERCEPT = "interceptMissileTechnologyDatas"
 INTERCEPT_FIELDS = (
@@ -558,7 +558,7 @@ def main() -> int:
         "schema: mechcore.technology_effects",
         "",
         "# What a technology does to a fight, which is a correction it writes onto",
-        "# the unit that researched it. `config/unit_techs.yaml` carries which",
+        "# the unit that researched it. `unit_techs.yaml` carries which",
         "# technologies a unit may research and what each costs.",
         "# `docs/rules/technology_effects.md` states what each field means and what",
         "# is not established.",
@@ -609,7 +609,7 @@ def main() -> int:
         "# (`buff_targets`, TargetTypes: 1 is the unit itself), how likely, and",
         "# the buffDatas row it adds, as a buff item does. A missile",
         "# interception technology carries what its unit intercepts with",
-        "# (`intercept`), named as `config/contraptions.yaml`'s interceptor, with",
+        "# (`intercept`), named as `contraptions.yaml`'s interceptor, with",
         "# how many interceptors it is and whether each locks its unit's main",
         "# skill while it intercepts (`weapon_count`, `preemptive`). A",
         "# technology that summons where its unit dies carries the unit type,",

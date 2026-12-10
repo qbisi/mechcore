@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extract the map's towers, their strengthening and their loss into `config/towers.yaml`.
+"""Extract the map's towers, their strengthening and their loss (`towers.yaml`).
 
     python3 scripts/extract/extract-towers.py [--build BUILD] [--check]
 
@@ -153,9 +153,9 @@ def main():
     written = render(build_data.container())
     if arguments.check:
         if not OUTPUT.exists() or OUTPUT.read_text() != written:
-            print("config/towers.yaml differs from the build's export", file=sys.stderr)
+            print(f"{OUTPUT} differs from the build's export", file=sys.stderr)
             return 1
-        print("config/towers.yaml agrees with the build's export byte for byte")
+        print(f"{OUTPUT} agrees with the build's export byte for byte")
         return 0
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     OUTPUT.write_text(written)

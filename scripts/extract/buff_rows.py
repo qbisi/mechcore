@@ -1,4 +1,4 @@
-"""The buff a buff source adds, as `config/` writes it for every kind of source.
+"""The buff a buff source adds, shared across staging extractors.
 
 A `BuffEquipment` and a `BuffTech` are both an `IEffectBuffDataSource`, which
 `BuffEffectProvider` reads the same way whatever owns it: what triggers the

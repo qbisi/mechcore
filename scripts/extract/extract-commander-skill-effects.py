@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extract what a released battle skill does into `config/commander_skill_effects.yaml`.
+"""Extract what a released battle skill does (`commander_skill_effects.yaml`).
 
     python3 scripts/extract/extract-commander-skill-effects.py [--build BUILD] [--check]
 
@@ -411,9 +411,9 @@ def main():
     written = render(build_data.level0("CommanderSkillGroupData"))
     if arguments.check:
         if not OUTPUT.exists() or OUTPUT.read_text() != written:
-            print("config/commander_skill_effects.yaml differs from the build's export", file=sys.stderr)
+            print(f"{OUTPUT} differs from the build's export", file=sys.stderr)
             return 1
-        print("config/commander_skill_effects.yaml agrees with the build's export byte for byte")
+        print(f"{OUTPUT} agrees with the build's export byte for byte")
         return 0
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     OUTPUT.write_text(written)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extract what an Energy Tower skill writes onto a unit into `config/energy_tower_skill_effects.yaml`.
+"""Extract what an Energy Tower skill writes onto a unit (`energy_tower_skill_effects.yaml`).
 
     python3 scripts/extract/extract-energy-tower-skill-effects.py [--build BUILD] [--check]
 
@@ -8,7 +8,7 @@ The rows are `energyTowerSkillDatas` of the config container, as
 `EnergyTowerSkill.IsCommonEffect` holds, which reads two fields and no other:
 its speed value and its attack range value. So a skill is written only when
 one of them is set, with its targeting and those two fields; what it does to a
-ledger is `config/economy.yaml`'s. Q32.32 values are written as raw integers;
+ledger is in `economy.yaml`. Q32.32 values are written as raw integers;
 only the comment beside one reads it as a decimal.
 """
 
@@ -59,7 +59,7 @@ def render(rows):
         "# scripts/extract/extract-energy-tower-skill-effects.py.",
         "# docs/rules/energy_tower_skills.md states what each field means. Only",
         "# a skill that IsCommonEffect admits is here; what a skill costs and",
-        "# pays is config/economy.yaml's.",
+        "# pays is in `economy.yaml`.",
         "#",
         "# A value is an FPoint in the number's own units: 64424509440 is +15 of",
         "# range. A speed value is a plain integer.",

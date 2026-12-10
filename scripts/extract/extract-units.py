@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extract every unit configuration under `config/units/` from the build.
+"""Extract every unit configuration under `units/` from the build.
 
     python3 scripts/extract/extract-units.py [--build BUILD] [--check]
 
@@ -20,7 +20,7 @@ A unit's configuration joins four of the build's tables, as
   `RVOControllerFixed` sizes its avoidance: `Mech_Default_<id>` for every unit
   but the Mountain, whose is `Mech_Default_51`.
 
-Which units are written is which files `config/units/` holds; each file's
+Which units are written is what `unit_techs.yaml` holds; each entry's
 `type_name` has to be the snake case of the unit's official English name. A
 unit the build fields in a standard match but that has no file is listed, not
 written: adding one is a decision, not an extraction. A main skill the
@@ -209,8 +209,7 @@ def render(mech, card, kind, skill, rvo, type_name, extra_weapons, summoned):
 # `ExplosiveDamageCondition`: what an explosion deals, the skill's attack
 # damage or the life its unit had before it took its own.
 EXPLOSION_DAMAGE = {0: "attack", 2: "current_life"}
-# `SupportUnitPositionSpace` and `DynamicMechLevel` as `config/units/` names
-# them.
+# `SupportUnitPositionSpace` and `DynamicMechLevel` names.
 POSITION_SPACES = {1: "parent", 2: "parent_body"}
 PARENT_LEVEL = 3
 # `SupportUnitAppearType`: an appear type whose make waits out the row's
@@ -310,7 +309,7 @@ def extra_weapon_lines(mech, technology, kind, skill, row):
     the oil burns once a fire reaches it. A row's `buffID` is the buff its hit
     writes on what it struck, and an oil's on what stands in it. A row's
     `allWeaponReduceDamageRate` is its technology's number, which
-    `config/technology_effects.yaml` carries. A row whose hit leaves a fog
+    `technology_effects.yaml` carries. A row whose hit leaves a fog
     states the rate on attack range it writes on what stands in it
     (`ExtraWeaponTech` answers `IFogProvider.GetAttackRangeChangeRate` with
     its `fogAttackRangeChangeRate`). A skill that sets
@@ -442,7 +441,7 @@ def buff_row(identifier):
 
 
 def buff_lines(buff, indent):
-    """A buff as `config/units/` states it, each line indented."""
+    """A buff as `units/*.yaml` states it, each line indented."""
     lines = [f"{indent}id: {buff['id']}", f"{indent}duration: {readable(buff['duration'])}",
              f"{indent}step_time: {readable(buff['stepTime'])}"]
     for field, name in BUFF_READ.items():
@@ -464,7 +463,7 @@ def melee_lines(mech, technology, kind, skill):
     (`PermanentPreemptiveActiveConditionType` 2, `AmmoEmpty`), then takes the
     main skill's place after a transition of its condition's seconds, locking
     the extra skills its row names incompatible; what the technology writes
-    then, `config/technology_effects.yaml` carries.
+    then, `technology_effects.yaml` carries.
     """
     if (kind != "skillDatas" or not skill["isPreemptive"] or not skill["isPreemptivePermanent"]
             or skill["permanentPreemptiveActiveConditionType"] != 2
@@ -553,7 +552,7 @@ def explosion_lines(mech, technology, skill, row):
 
 
 def attack_lines(unit, kind, skill, damage_line, attack_angle, indent, angle_absent=None):
-    """A skill's attack, as `config/units/` states it, each line indented.
+    """A skill's attack, as `units/*.yaml` states it, each line indented.
 
     `FightSkill.Init` takes a skill's attack angle from its own row where the
     row sets one, and otherwise an extra skill's is the full circle and a main
@@ -772,14 +771,14 @@ def main():
         and card["specialUnit"] <= 0 and unit in mechs and unit < 1000
     ]
     if unconfigured:
-        print(f"units the build fields with no file under config/units: {', '.join(unconfigured)}")
+        print(f"units the build fields missing from {UNITS}: {', '.join(unconfigured)}")
     if arguments.check:
         if differing:
             print(f"differ from build {build_data.build()}: {', '.join(differing)}", file=sys.stderr)
             return 1
         print(f"{len(files)} unit configurations agree with build {build_data.build()}")
         return 0
-    print(f"{written} unit configurations from build {build_data.build()} -> config/units/")
+    print(f"{written} unit configurations from build {build_data.build()} -> {UNITS}")
     return 0
 
 
