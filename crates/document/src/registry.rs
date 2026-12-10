@@ -516,4 +516,33 @@ red:
         .unwrap_err();
         assert!(err.contains("unsupported game build 0.0.0.0.1"), "{err}");
     }
+
+    #[test]
+    fn every_embedded_catalog_compiles_and_projects_economy() {
+        let registry = CatalogRegistry::embedded().expect("embedded registry");
+        let builds = registry.builds();
+        assert!(
+            builds.len() >= 2,
+            "expected multiple embedded catalogs, got {builds:?}"
+        );
+        for build in builds {
+            let compiled = registry
+                .get(build)
+                .unwrap_or_else(|err| panic!("failed to compile embedded catalog {build}: {err}"));
+            assert_eq!(compiled.build, build);
+            assert!(!compiled.raw.units.is_empty(), "empty units for {build}");
+            assert!(
+                !compiled.raw.equipments.is_empty(),
+                "empty equipments for {build}"
+            );
+            assert!(
+                !compiled.raw.officers.is_empty(),
+                "empty officers for {build}"
+            );
+            assert!(
+                compiled.economy.unit(1).is_some(),
+                "missing fortress economy for {build}"
+            );
+        }
+    }
 }

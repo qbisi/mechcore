@@ -337,7 +337,10 @@ def extra_weapon_lines(mech, technology, kind, skill, row):
     if (item not in (-1, 0, 1, 2) or (row.get("buffID") and buff is None) or (oil and buff is None)
             or (not fire and not oil and any(raw(value) for value in row.get("fireLifeTime") or []))
             or (not fog and raw(row.get("fogAttackRangeChangeRate")))
-            or (fog and (row.get("buffID") or not raw(row.get("fogAttackRangeChangeRate"))))):
+            or (fog and not (
+                (row.get("buffID") and buff is not None and not raw(row.get("fogAttackRangeChangeRate")))
+                or (not row.get("buffID") and raw(row.get("fogAttackRangeChangeRate")))
+            ))):
         return []
     # A skill with no damage rate deals its own damage, one entry a level, or
     # none when its row lists none; an around skill, a control beam, a laser,
@@ -390,7 +393,10 @@ def extra_weapon_lines(mech, technology, kind, skill, row):
     if oil:
         lines.append(f"    oil: {{fire_life_time: [{life}]}}")
     if fog:
-        lines.append(f"    fog: {{attack_range_rate: {readable(row['fogAttackRangeChangeRate'])}}}")
+        if raw(row.get("fogAttackRangeChangeRate")):
+            lines.append(f"    fog: {{attack_range_rate: {readable(row['fogAttackRangeChangeRate'])}}}")
+        else:
+            lines.append("    fog: {}")
     if buff:
         lines += ["    buff:"] + buff_lines(buff, "      ")
     return lines + ["    attack:"] + attack
@@ -405,6 +411,10 @@ BUFF_READ = {
     "attackRangeChangeValue": "attack_range_value",
     "currentLifeDisposableChangeRate": "current_life_rate",
     "disableTechnology": "disable_technology",
+}
+BUFF_OPTIONAL_READ = {
+    "attackRangeChangeRate": "attack_range_rate",
+    "extraAttackRangeChangeRate": "extra_attack_range_rate",
 }
 BUFF_DESCRIPTIVE = {"id", "name", "isTestData", "duration", "stepTime", "effectType",
                     "isClearSelfBuffWhenDisableTech"}
@@ -426,7 +436,7 @@ def buff_row(identifier):
     reads every field it sets."""
     buff = {buff["id"]: buff for buff in build_data.container()["buffDatas"]}[identifier]
     if any(raw(value) not in (0, False, None, "", [], {}) for field, value in buff.items()
-           if field not in BUFF_READ and field not in BUFF_DESCRIPTIVE):
+           if field not in BUFF_READ and field not in BUFF_OPTIONAL_READ and field not in BUFF_DESCRIPTIVE):
         return None
     return buff
 
@@ -438,6 +448,10 @@ def buff_lines(buff, indent):
     for field, name in BUFF_READ.items():
         value = raw(buff[field])
         lines.append(f"{indent}{name}: {boolean(value) if isinstance(value, bool) else value}")
+    for field, name in BUFF_OPTIONAL_READ.items():
+        value = raw(buff.get(field, 0))
+        if value:
+            lines.append(f"{indent}{name}: {value}")
     return lines
 
 

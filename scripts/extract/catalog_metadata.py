@@ -68,8 +68,8 @@ UNIT_SPECS: dict[int, tuple[str, tuple[int, int]]] = {
 
 # Spawned-only unit IDs that have combat configs but cannot be deployed directly.
 SPAWNED_UNIT_NAMES: dict[int, str] = {
-    102: "spider_mine",
-    120: "larva",
+    1001: "larva",
+    1002: "spider_mine",
 }
 
 # Units with a non-default research limit (Titan units allow 6 technologies).

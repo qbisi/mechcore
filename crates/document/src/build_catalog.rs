@@ -682,6 +682,10 @@ pub struct BuffConfig {
     pub attack_range_value: i64,
     pub current_life_rate: i64,
     pub disable_technology: bool,
+    #[serde(default, skip_serializing_if = "is_zero_i64")]
+    pub attack_range_rate: i64,
+    #[serde(default, skip_serializing_if = "is_zero_i64")]
+    pub extra_attack_range_rate: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -731,6 +735,7 @@ pub struct RocketPunch {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExtraWeaponFog {
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub attack_range_rate: f64,
 }
 
@@ -1170,6 +1175,10 @@ pub struct SkillBuffRow {
     pub amplify_damage_rate: i64,
     pub life_change_rate: i64,
     pub step_time: i64,
+    #[serde(default, skip_serializing_if = "is_zero_i64")]
+    pub attack_range_rate: i64,
+    #[serde(default, skip_serializing_if = "is_zero_i64")]
+    pub extra_attack_range_rate: i64,
 }
 
 // ============================================================================
@@ -1218,6 +1227,8 @@ pub struct BuffBlock {
     pub speed_rate: i64,
     pub attack_range_value: i64,
     pub attack_range_rate: i64,
+    #[serde(default, skip_serializing_if = "is_zero_i64")]
+    pub extra_attack_range_rate: i64,
     pub max_life_rate: i64,
     pub step_time: i64,
     pub additive_effect: bool,
@@ -1691,6 +1702,8 @@ pub struct EquipmentSpec {
     reason = "EquipmentData's serialized flags are independent fields"
 )]
 pub struct EquipmentEffectRow {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<i32>,
     pub kind: String,
     pub mech_type: Vec<i32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1703,6 +1716,10 @@ pub struct EquipmentEffectRow {
     pub permanent_effect: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub important_unit: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub inverse_air_attack: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub keep_air_attack: bool,
     #[serde(default, skip_serializing_if = "is_zero_i32")]
     pub round_duration: i32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1757,6 +1774,14 @@ pub struct EquipmentEffectRow {
     pub buff_range_item: Option<RangeItemBlock>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ignored_buffs: Vec<u32>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ignores_buff_effect: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ignored_buff_effect: Option<i32>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ignore_controller_beam: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ignore_buff_duration: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shield_life_rate: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1764,7 +1789,23 @@ pub struct EquipmentEffectRow {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub barrier_energy: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub barrier_recover_time: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub barrier_energy_change: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub barrier_radius_change: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub barrier_energy_per_second: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub in_shield_attack_range_value: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub air_attack_range_value: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ground_attack_range_value: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub production: Option<EquipmentProductionRow>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub composite_effects: Vec<EquipmentEffectRow>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

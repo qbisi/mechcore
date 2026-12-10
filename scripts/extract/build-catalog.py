@@ -585,18 +585,19 @@ def main() -> None:
 
     rendered = json.dumps(catalog, indent=2, ensure_ascii=False) + "\n"
 
+    display = output.relative_to(ROOT) if output.is_relative_to(ROOT) else output
     if args.check:
         if not output.exists():
             sys.exit(f"{output} does not exist")
         existing = output.read_text(encoding="utf-8")
         if existing != rendered:
             sys.exit(f"{output} differs from assembled catalog")
-        print(f"{output.relative_to(ROOT)} agrees with the build's export byte for byte")
+        print(f"{display} agrees with the build's export byte for byte")
         return
 
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(rendered, encoding="utf-8")
-    print(f"wrote {output.relative_to(ROOT)} ({len(rendered):,} bytes)")
+    print(f"wrote {display} ({len(rendered):,} bytes)")
 
 
 if __name__ == "__main__":

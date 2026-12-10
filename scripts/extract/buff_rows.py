@@ -52,6 +52,10 @@ BUFF_READ = {
     "lifeChangeRate": "life_change_rate", "disableRecover": "disable_recover",
     "buffEffectAdditiveResetCondition": "additive_reset_condition",
 }
+# Optional rate fields emitted only when non-zero (keeps pre-2.1 rows unchanged).
+BUFF_OPTIONAL_RATES = {
+    "extraAttackRangeChangeRate": "extra_attack_range_rate",
+}
 # The ones that are Q32.32 raw values, read beside them as a decimal.
 BUFF_RATES = {"amplifyDamageRate", "damageChangeRate", "speedChangeRate", "maxLifeChangeRate",
               "stepTime", "buffEffectAdditiveConditionParam", "attackRangeChangeRate",
@@ -118,7 +122,14 @@ def buff_row_lines(buff, indent):
             lines.append(f"{indent}  {name}: {value}{reading(value) if value else ''}")
         else:
             lines.append(f"{indent}  {name}: {value}")
-    special = set_fields(buff, [field for field in buff if field not in BUFF_READ and field not in BUFF_DESCRIPTIVE])
+    for field, name in BUFF_OPTIONAL_RATES.items():
+        value = raw(buff.get(field, 0))
+        if value:
+            lines.append(f"{indent}  {name}: {value}{reading(value)}")
+    special = set_fields(
+        buff,
+        [field for field in buff if field not in BUFF_READ and field not in BUFF_OPTIONAL_RATES and field not in BUFF_DESCRIPTIVE],
+    )
     if special:
         lines.append(f"{indent}  special: [{', '.join(special)}]")
     return lines
