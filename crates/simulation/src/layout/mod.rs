@@ -20,8 +20,8 @@ use crate::{
     },
     rules::{ExtraWeaponConfig, UnitConfig, UnitConfigs, UnitDomain},
 };
+pub(crate) use commander_skills::CommanderSkillEffects;
 pub(crate) use commander_skills::ticks as terrain_ticks;
-pub(crate) use commander_skills::{BuffRow, CommanderSkillEffects, SupportSkillRow};
 pub(crate) use commander_skills::{
     ItemBuff, Scatter, SkillBuff, SkillEffect, SkillRelease, StandingOil, SubEffect, Summon,
     TerrainEffect, TerrainKind, TerrainSpec, buff_item_terrain, technology_buff,

@@ -72,6 +72,16 @@ fn main() {
         .expect("read GAME_VERSION")
         .trim()
         .to_owned();
+    let catalog_path = repo_root
+        .join("catalogs")
+        .join(format!("{game_build}.json"));
+    let catalog_path = fs::canonicalize(&catalog_path)
+        .unwrap_or_else(|err| panic!("missing catalog {}: {err}", catalog_path.display()));
+    println!("cargo:rerun-if-changed={}", catalog_path.display());
+    println!(
+        "cargo:rustc-env=MECHCORE_CATALOG_PATH={}",
+        catalog_path.display()
+    );
     let rev = resolve_rev(&repo_root);
     println!("cargo:rustc-env=MECHCORE_GIT_REV={rev}");
     println!("cargo:rustc-env=MECHCORE_VERSION={game_build}-{rev}");

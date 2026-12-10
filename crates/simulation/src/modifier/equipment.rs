@@ -23,8 +23,9 @@
 //! not resolve.
 
 use std::collections::BTreeMap;
+use std::ops::Deref;
 
-use serde::Deserialize;
+use mechcore_document::build_catalog::{BuildCatalog, EquipmentEffectRow};
 
 use crate::{
     Error, Result,
@@ -41,8 +42,6 @@ use super::{
     },
 };
 use mechcore_document::targets::Targets;
-
-const DEFAULT_EQUIPMENT_EFFECTS: &str = include_str!("../../../../config/equipment_effects.yaml");
 
 /// The kinds applied, each the list of `EquipmentGroupData` it comes from:
 /// `equipmentDatas`, the plain item; `mobilityIntensifyEquipmentDatas`, whose
@@ -156,173 +155,48 @@ pub(crate) struct Equipment {
     pub(crate) reaches_extra_skills: bool,
 }
 
-/// One row of the table, with every field the extraction writes.
-///
-/// A field is written only when it is set, so every one but the id, the name
-/// and the targeting defaults to zero or false.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-#[allow(
-    clippy::struct_excessive_bools,
-    reason = "EquipmentData's serialized flags are independent fields"
-)]
-struct Row {
+struct Row<'a> {
     id: i32,
-    name: String,
-    /// The list of `EquipmentGroupData` the row comes from.
-    kind: String,
-    mech_type: Vec<i32>,
-    #[serde(default)]
-    units: Vec<i32>,
-    #[serde(default)]
-    main_skill_effect: bool,
-    #[serde(default)]
-    extra_skill_effect: bool,
-    #[serde(default)]
-    permanent_effect: bool,
-    #[serde(default)]
-    important_unit: bool,
-    #[serde(default)]
-    round_duration: i32,
-    #[serde(default)]
-    life_rate: Option<i64>,
-    #[serde(default)]
-    damage_rate: Option<i64>,
-    #[serde(default)]
-    attack_range_rate: Option<i64>,
-    #[serde(default)]
-    attack_interval_rate: Option<i64>,
-    #[serde(default)]
-    projectile_life_rate: Option<i64>,
-    #[serde(default)]
-    attack_range_value: Option<i64>,
-    #[serde(default)]
-    min_attack_range_value: Option<i64>,
-    #[serde(default)]
-    attack_interval_value: Option<i64>,
-    #[serde(default)]
-    splash_range_value: Option<i64>,
-    #[serde(default)]
-    projectile_speed_value: Option<i64>,
-    #[serde(default)]
-    speed_value: Option<i64>,
-    #[serde(default)]
-    exp_rate: Option<i64>,
-    #[serde(default)]
-    grade_upper_limit: Option<i64>,
-    /// `LifestealEquipmentData.lifestealMultiplier`, on a lifesteal row.
-    #[serde(default)]
-    lifesteal_multiplier: Option<i64>,
-    /// `AutoRecoveryEquipmentData`'s three fields, on a repair row.
-    #[serde(default)]
-    start_time: Option<i64>,
-    #[serde(default)]
-    recovery_duration: Option<i64>,
-    #[serde(default)]
-    recovery_life_rate: Option<i64>,
-    /// `SplashEquipmentData.range`, on a splash row.
-    #[serde(default)]
-    splash_range: Option<i64>,
-    /// `BuffEquipmentData`'s trigger, on a buff row.
-    #[serde(default)]
-    buff_trigger: Option<i32>,
-    #[serde(default)]
-    buff_targets: Vec<i32>,
-    #[serde(default)]
-    probability: Option<i64>,
-    /// What its `BuffCycleController` reads, on a buff row.
-    #[serde(default)]
-    buff_cycle: buffs::CycleBlock,
-    /// The other `BuffEquipmentData` fields a buff row sets.
-    #[serde(default)]
-    buff_special: Vec<String>,
-    /// The `buffDatas` row a buff row adds.
-    #[serde(default)]
-    buff: Option<buffs::BuffBlock>,
-    /// What a hit of a buff row leaves where it lands.
-    #[serde(default)]
-    buff_range_item: Option<buffs::RangeItemBlock>,
-    /// The buffs of an anti-interference row's group.
-    #[serde(default)]
-    ignored_buffs: Vec<u32>,
-    /// `EnergyShieldEquipmentData.lifeRate`, on a shield row.
-    #[serde(default)]
-    shield_life_rate: Option<i64>,
-    /// `AdvancedEnergyShieldEquipmentData.radius` and `shieldValue`, on a
-    /// barrier row.
-    #[serde(default)]
-    barrier_radius: Option<i64>,
-    #[serde(default)]
-    barrier_energy: Option<i64>,
-    /// `SupportUnitEquipmentData`'s fields, on a production row.
-    #[serde(default)]
-    production: Option<ProductionRow>,
+    name: &'a str,
+    effect: &'a EquipmentEffectRow,
 }
 
-/// A production row's fields.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ProductionRow {
-    support_unit_id: u32,
-    unit_level: i32,
-    max_batch: u32,
-    max_alive: u32,
-    create_count_per_time: u32,
-    /// `startTime`. A production line makes its first batch on the fight's
-    /// first tick whatever it is; what it gates is not read.
-    #[allow(dead_code, reason = "the first batch comes on the first tick")]
-    start_time: i32,
-    appear_type: i32,
-    max_create_count: u32,
-    create_duration: i64,
-    unit_life_rate: i64,
-    positions: Vec<Offset>,
-}
+impl Deref for Row<'_> {
+    type Target = EquipmentEffectRow;
 
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Offset {
-    x: i64,
-    z: i64,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Table {
-    schema: String,
-    equipment: Vec<Row>,
+    fn deref(&self) -> &Self::Target {
+        self.effect
+    }
 }
 
 impl EquipmentEffects {
-    /// Reads the tracked table.
+    /// Loads equipment effects from [`BuildCatalog`].
     ///
     /// # Errors
     ///
-    /// Returns an error when the table is not the one this build reads.
-    pub(crate) fn load() -> Result<Self> {
-        let table: Table = serde_yaml::from_str(DEFAULT_EQUIPMENT_EFFECTS).map_err(|error| {
-            Error::new(format!("cannot read the equipment effect table: {error}"))
-        })?;
-        if table.schema != "mechcore.equipment_effects" {
-            return Err(Error::new(format!(
-                "equipment effect table declares schema {:?}",
-                table.schema
-            )));
-        }
+    /// Returns an error if duplicate equipment IDs are present.
+    pub(crate) fn from_build_catalog(raw: &BuildCatalog) -> Result<Self> {
         let mut equipment = BTreeMap::new();
-        for row in table.equipment {
-            let id = row.id;
-            if equipment.insert(id, Equipment::of(&row)).is_some() {
+        for spec in raw.equipments.values() {
+            let row = Row {
+                id: spec.id,
+                name: &spec.name,
+                effect: &spec.effect,
+            };
+            if equipment.insert(spec.id, Equipment::of(&row)).is_some() {
                 return Err(Error::new(format!(
-                    "equipment effect table holds equipment {id} twice"
+                    "equipment effect table holds equipment {} twice",
+                    spec.id
                 )));
             }
         }
         Ok(Self { equipment })
     }
 
-    pub(crate) fn iter(&self) -> impl Iterator<Item = (i32, &Equipment)> {
-        self.equipment.iter().map(|(&id, eq)| (id, eq))
+    #[cfg(test)]
+    pub(crate) fn load() -> Result<Self> {
+        let doc = mechcore_document::CompiledCatalog::embedded().map_err(Error::new)?;
+        Self::from_build_catalog(&doc.raw)
     }
 
     /// What one equipment writes onto the unit wearing it.
@@ -517,7 +391,7 @@ impl EquipmentEffects {
 }
 
 impl Equipment {
-    fn of(row: &Row) -> Self {
+    fn of(row: &Row<'_>) -> Self {
         let who = format!("equipment {} ({})", row.id, row.name);
         let targets = if row.units.is_empty() && !row.mech_type.is_empty() {
             Targets::of_list(&row.mech_type, &[], &who)
@@ -585,7 +459,7 @@ impl Equipment {
 }
 
 /// The buff a buff row adds as the fight starts ([`buffs::buff_source`]).
-fn buff_source_of(row: &Row, who: &str) -> std::result::Result<Option<BuffSource>, String> {
+fn buff_source_of(row: &Row<'_>, who: &str) -> std::result::Result<Option<BuffSource>, String> {
     if row.kind != BUFF {
         return Ok(None);
     }
@@ -606,7 +480,7 @@ fn buff_source_of(row: &Row, who: &str) -> std::result::Result<Option<BuffSource
 /// The production line a production row runs, or why this build will not
 /// apply the row: one that makes its units anywhere but at its offsets, at a
 /// level of its own, with a life rate or with a cap on all it makes.
-fn production_of(row: &Row, who: &str) -> std::result::Result<Option<ProductionLine>, String> {
+fn production_of(row: &Row<'_>, who: &str) -> std::result::Result<Option<ProductionLine>, String> {
     if row.kind != PRODUCTION {
         return Ok(None);
     }
@@ -654,7 +528,7 @@ fn production_of(row: &Row, who: &str) -> std::result::Result<Option<ProductionL
 /// it writes reaches an extra skill through `extraSkillEffect`, which
 /// [`EquipmentEffects::reaches_extra_skills`] answers.
 fn corrections_of(
-    row: &Row,
+    row: &Row<'_>,
     who: &str,
 ) -> std::result::Result<Vec<(Channel, Index, Correction)>, String> {
     if !APPLIED.contains(&row.kind.as_str()) {
@@ -1020,15 +894,21 @@ mod tests {
 
     #[test]
     fn an_unimplemented_kind_is_refused_even_with_plain_corrections() {
-        let mut table: super::Table =
-            serde_yaml::from_str(super::DEFAULT_EQUIPMENT_EFFECTS).unwrap();
-        let row = table
-            .equipment
-            .iter_mut()
-            .find(|row| row.id == HEAVY_ARMOR)
+        let doc = mechcore_document::CompiledCatalog::embedded().unwrap();
+        let spec = doc
+            .raw
+            .equipments
+            .values()
+            .find(|item| item.id == HEAVY_ARMOR)
             .unwrap();
-        row.kind = "unimplementedEquipmentDatas".into();
-        let refused = super::corrections_of(row, "test equipment").unwrap_err();
+        let mut effect = spec.effect.clone();
+        effect.kind = "unimplementedEquipmentDatas".into();
+        let row = super::Row {
+            id: spec.id,
+            name: &spec.name,
+            effect: &effect,
+        };
+        let refused = super::corrections_of(&row, "test equipment").unwrap_err();
         assert!(refused.contains("unimplementedEquipmentDatas"), "{refused}");
     }
 }

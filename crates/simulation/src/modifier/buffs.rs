@@ -9,7 +9,7 @@
 //! losing life, each
 //! of which hands its unit a [`BuffSource`].
 
-use serde::Deserialize;
+pub(crate) use mechcore_document::build_catalog::{BuffBlock, CycleBlock, RangeItemBlock};
 
 use super::sources::{
     AllCycle, BuffReach, BuffSource, BuffTargets, BuffTrigger, DeadSummon, StackCondition, Stacking,
@@ -62,89 +62,6 @@ const STACK_BY_TIME: i32 = 1;
 
 /// `BuffEffectAdditiveCondition.Distance`: a stack for so many metres moved.
 const STACK_BY_DISTANCE: i32 = 2;
-
-/// The fields of a buff source its `BuffCycleController` reads, those set.
-#[derive(Debug, Default, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub(crate) struct CycleBlock {
-    /// `max`, Q32.32 metres.
-    range: i64,
-    /// `intervalTime` and `delayTime`, Q32.32 seconds.
-    interval: i64,
-    delay: i64,
-    /// `targetFlyType`, an `AttackTargetType`.
-    fly_type: i32,
-    /// `targetDamageDistanceType`.
-    distance_type: i32,
-    /// `buffTargetUpdateModel`.
-    update_model: i32,
-    /// `isDistanceCalculateTargetRadius` and `isDistanceCalculateSelfRadius`.
-    target_radius: bool,
-    self_radius: bool,
-}
-
-/// A `buffDatas` row a buff source adds, with the fields the simulator reads.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-#[allow(
-    clippy::struct_excessive_bools,
-    reason = "the buff row's flags are independent fields"
-)]
-pub(crate) struct BuffBlock {
-    pub(crate) id: u32,
-    /// The English name the game gives it; none for a buff the game never shows.
-    #[serde(default)]
-    name: String,
-    duration: i64,
-    divide: i32,
-    additive: bool,
-    debuff: bool,
-    invincible: bool,
-    disable_technology: bool,
-    amplify_damage_rate: i64,
-    damage_rate: i64,
-    speed_rate: i64,
-    attack_range_value: i64,
-    attack_range_rate: i64,
-    max_life_rate: i64,
-    step_time: i64,
-    additive_effect: bool,
-    additive_condition: i32,
-    /// `buffEffectAdditiveConditionParam`, Q32.32.
-    additive_condition_param: i64,
-    max_additive_stack: u32,
-    /// `isClearSelfBuffWhenDisableTech`.
-    clear_when_technologies_disabled: bool,
-    /// `summonUnitID` and `isSummonUnitLevelInherit`.
-    summon_unit: i32,
-    summon_level_inherit: bool,
-    /// `lifeChangeRate`, Q32.32.
-    life_change_rate: i64,
-    /// `disableRecover`.
-    disable_recover: bool,
-    /// `buffEffectAdditiveResetCondition`.
-    additive_reset_condition: i32,
-    /// The other fields it sets.
-    #[serde(default)]
-    special: Vec<String>,
-}
-
-/// A source's `BuffRangeItem`, which its constructor makes when the row names
-/// a `triggerRangeItemBuffId`: what a hit leaves where it lands.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct RangeItemBlock {
-    /// `GetShowRangeItemType`, a `RangeItemType`.
-    kind: i32,
-    /// `GetRangeItemRange`, whole metres.
-    range: i64,
-    /// `GetLifeTime`, Q32.32 seconds.
-    life: i64,
-    /// `GetRoundDuration`.
-    rounds: i32,
-    /// The `buffDatas` row of `triggerRangeItemBuffId`.
-    buff: BuffBlock,
-}
 
 /// The buff a source adds, when and to whom, or why this build will not apply
 /// it. `BuffCycleController.OnEnterFight` runs a controller whose listener is

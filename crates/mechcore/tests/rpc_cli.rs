@@ -989,21 +989,27 @@ fn rpc_catalog_export_and_param_validation() {
     let cat3 = &by_id(3)["result"];
     assert_eq!(cat1, cat2);
     assert_eq!(cat1, cat3);
-    assert_eq!(cat1["version"], mechcore_document::version());
+    assert!(cat1.get("version").is_none());
+    assert_eq!(cat1["schema_version"], 1);
     assert_eq!(cat1["build"], mechcore_document::game_build());
+    assert_eq!(cat1["constants"]["tick_rate"], 20);
     assert_eq!(cat1["units"].as_object().unwrap().len(), 35);
+    assert_eq!(cat1["units"]["fortress"]["price"]["supply"], 400);
     assert_eq!(
         cat1["units"]["crawler"]["footprint"],
         json!({"width": 50, "depth": 20})
     );
-    assert_eq!(cat1["units"]["crawler"]["slot_size"], 6);
+    assert_eq!(cat1["units"]["crawler"]["formation"]["slot_size"], 6.0);
     assert!(cat1["units"]["larva"].get("footprint").is_none());
-    assert!(cat1["units"]["larva"].get("slot_size").is_none());
+    assert_eq!(cat1["units"]["larva"]["deployable"], false);
     assert_eq!(
         cat1["tower"]["footprint"],
         json!({"width": 20, "depth": 20})
     );
-    assert_eq!(cat1["tower"]["positions"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        cat1["tower"]["local_positions"].as_array().unwrap().len(),
+        2
+    );
     assert_eq!(
         cat1["constructions"]["defensive_wall"]["footprint"],
         json!({"width": 60, "depth": 10})
@@ -1012,57 +1018,36 @@ fn rpc_catalog_export_and_param_validation() {
         cat1["contraptions"]["interceptor"]["footprint"],
         json!({"width": 30, "depth": 30})
     );
-    assert_eq!(cat1["officers"].as_object().unwrap().len(), 63);
-    assert_eq!(cat1["blueprints"].as_object().unwrap().len(), 4);
-    assert_eq!(cat1["equipments"].as_object().unwrap().len(), 22);
-    assert_eq!(cat1["energy_tower_skills"].as_object().unwrap().len(), 2);
-    assert_eq!(cat1["economy"]["units"].as_object().unwrap().len(), 33);
-    assert_eq!(cat1["economy"]["units"]["fortress"]["supply"], 400);
-    assert_eq!(cat1["economy"]["officers"].as_object().unwrap().len(), 104);
-    assert_eq!(cat1["economy"]["blueprints"].as_object().unwrap().len(), 7);
-    assert_eq!(cat1["economy"]["equipments"].as_object().unwrap().len(), 23);
+    assert_eq!(cat1["officers"].as_object().unwrap().len(), 104);
+    assert_eq!(cat1["blueprints"].as_object().unwrap().len(), 7);
+    assert_eq!(cat1["equipments"].as_object().unwrap().len(), 23);
+    assert_eq!(cat1["energy_tower_skills"].as_object().unwrap().len(), 5);
+    assert_eq!(cat1["commander_skills"].as_object().unwrap().len(), 25);
+    assert_eq!(cat1["advance_teams"].as_object().unwrap().len(), 29);
+    assert_eq!(cat1["unit_reinforcements"].as_array().unwrap().len(), 537);
     assert_eq!(
-        cat1["economy"]["energy_tower_skills"]
-            .as_object()
-            .unwrap()
-            .len(),
-        5
-    );
-    assert_eq!(
-        cat1["economy"]["commander_skills"]
-            .as_object()
-            .unwrap()
-            .len(),
-        25
-    );
-    assert_eq!(
-        cat1["economy"]["advance_teams"].as_object().unwrap().len(),
-        29
-    );
-    assert_eq!(
-        cat1["battle_skills"]["orbital_bombardment"]["shape"],
+        cat1["commander_skills"]["orbital_bombardment"]["deployment"]["shape"]["type"],
         "random_circle"
     );
     assert_eq!(
-        cat1["battle_skills"]["orbital_bombardment"]["sub_effect_count"],
+        cat1["commander_skills"]["orbital_bombardment"]["effect"]["sub_effect_count"],
         15
     );
-    assert_eq!(cat1["battle_skills"]["ion_blast"]["shape"], "line");
     assert_eq!(
-        cat1["battle_skills"]["ion_blast"]["landing_ticks"]
-            .as_array()
-            .unwrap()
-            .len(),
+        cat1["commander_skills"]["ion_blast"]["deployment"]["shape"]["type"],
+        "line"
+    );
+    assert_eq!(
+        cat1["commander_skills"]["ion_blast"]["effect"]["sub_effect_count"],
         60
     );
-    assert_eq!(cat1["battle_skills"]["sticky_oil_bomb"]["grid_size"], 5.0);
     assert_eq!(
-        cat1["battle_skills"]["sticky_oil_bomb"]["grid_template"]
-            .as_array()
-            .unwrap()
-            .len(),
-        12
+        cat1["commander_skills"]["sticky_oil_bomb"]["effect"]["category"],
+        "terrain"
     );
+    let parsed: mechcore_document::BuildCatalog =
+        serde_json::from_value(cat1.clone()).expect("RPC catalog parses losslessly");
+    assert_eq!(parsed.build, mechcore_document::game_build());
 }
 
 fn layout_to_state(layout: &Value) -> Value {

@@ -34,11 +34,12 @@ import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import build_data  # noqa: E402
+import catalog_metadata  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-CATALOG = ROOT / "crates/document/src/catalog.rs"
-OUTPUT = ROOT / "config/constructions.yaml"
+OUTPUT = catalog_metadata.extract_dir() / "constructions.yaml"
 ONE = 1 << 32
 # The side of one deployment grid cell, in metres. `layout.md` states it as the
 # grid a placement is checked against, and it is what turns a row's grid counts
@@ -81,21 +82,11 @@ def snake(name):
 
 
 def catalog_footprints():
-    """What the layout catalog names a construction, and the box it reserves.
-
-    The catalog was written from placements the game accepted, so it is an
-    independent reading of the same three constructions.
-    """
-    text = CATALOG.read_text(encoding="utf-8")
-    body = text.split("pub(crate) const fn resolve_construction_type", 1)[1].split("}", 1)[0]
-    found = {}
-    for name, id_, width, height in re.findall(
-        r'b"(\w+)" => Some\(construction_spec\((\d+), (\d+), (\d+)\)\)', body
-    ):
-        found[int(id_)] = (name, int(width), int(height))
-    if not found:
-        raise SystemExit(f"{CATALOG} lists no construction types")
-    return found
+    """What the layout catalog names a construction, and the box it reserves."""
+    return {
+        cid: (name, width, height)
+        for cid, (name, (width, height), _) in catalog_metadata.CONSTRUCTION_SPECS.items()
+    }
 
 
 def rows():

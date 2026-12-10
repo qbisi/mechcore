@@ -3,7 +3,7 @@
 The 1v1 map IDs a single-round layout may select, and what choosing one
 changes. A map is a `ConfigDataContainer.matchSettings` row, whose `mapData`
 names the `MapData` object of `sharedassets0` that places its buildings.
-[`config/maps.yaml`](../../config/maps.yaml) holds what each places.
+[`config/maps.yaml`](../../catalogs/README.md) holds what each places.
 
 ## Supported map IDs
 
@@ -39,7 +39,7 @@ whatever default the game itself might change.
 
 Every standard map lays out the same board: each map data names
 `map_layout_1V1_default` as its `MapLayout`, and
-[`config/maps.yaml`](../../config/maps.yaml) holds it. The layout gives each
+[`config/maps.yaml`](../../catalogs/README.md) holds it. The layout gives each
 seat a `PlayerTerritory` of three `MapRegion`s, six regions in all, each a
 rectangle on whole metres with a facing and the round it opens. In blue's
 frame, which is the world's:

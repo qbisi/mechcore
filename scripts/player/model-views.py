@@ -404,12 +404,11 @@ def render(triangles, project, depth, light, size=640):
 
 
 def unit_names():
-    """Unit type id to the name config/units/ files it under, a sprite's."""
-    names = {}
-    for path in (Path(__file__).resolve().parents[2] / "config/units").glob("*.yaml"):
-        fields = dict(line.split(":", 1) for line in path.read_text().splitlines()[:4] if ":" in line)
-        names[int(fields["unit_type_id"])] = fields["type_name"].strip()
-    return names
+    """Unit type id to the canonical name in catalogs/<GAME_VERSION>.json."""
+    root = Path(__file__).resolve().parents[2]
+    version = (root / "GAME_VERSION").read_text(encoding="utf-8").strip()
+    catalog = json.loads((root / "catalogs" / f"{version}.json").read_text(encoding="utf-8"))
+    return {int(spec["id"]): name for name, spec in catalog["units"].items()}
 
 
 def recorded_states(path, mechcore):

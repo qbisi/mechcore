@@ -3,11 +3,11 @@
 
 Relative links resolve, section anchors exist, readmes are spelled README.md,
 no document repeats a paragraph unintentionally, the name tables of docs/rules/
-and docs/terminology/ match config/localization.yaml, config/README.md names the
-script that writes every file under config/, GAME_VERSION remains the only
-version pin, and docs/rules/ Evidence sections resolve their fixtures and build
-anchors. Nothing here judges whether a sentence is true; that still needs a
-reader.
+and docs/terminology/ match catalogs/<GAME_VERSION>.json, catalogs/ carries a
+catalog for GAME_VERSION and its generator exists, GAME_VERSION remains the only
+version pin outside versioned catalog files, and docs/rules/ Evidence sections
+resolve their fixtures and build anchors. Nothing here judges whether a sentence
+is true; that still needs a reader.
 
 Run from the repository root: python3 scripts/check/check-docs.py
 """
@@ -217,7 +217,7 @@ def check_version_pins(fail):
         capture_output=True,
     ).stdout.decode().split("\0")
     for name in filter(None, listed):
-        if name in VERSION_WRITERS:
+        if name in VERSION_WRITERS or (name.startswith("catalogs/") and name.endswith(".json")):
             continue
         try:
             text = (REPO / name).read_text()
@@ -230,7 +230,7 @@ def check_version_pins(fail):
 
 
 def check_name_tables(fail):
-    """The name tables of docs/rules/ and docs/terminology/ are what config/localization.yaml gives."""
+    """The name tables of docs/rules/ and docs/terminology/ are what catalogs/<GAME_VERSION>.json gives."""
     import importlib.util
 
     spec = importlib.util.spec_from_file_location("name_tables", REPO / "scripts" / "extract" / "name-tables.py")
@@ -240,24 +240,32 @@ def check_name_tables(fail):
         fail(f"{path.relative_to(REPO)}: a name table is stale; run scripts/extract/name-tables.py")
 
 
-def check_config_generators(fail):
-    """Every file under config/ has a row in its readme naming a script that exists."""
-    readme = REPO / "config" / "README.md"
-    rows = dict(re.findall(r"^\| `([^`]+)` \| `([^`]+\.py)` \|$", readme.read_text(), re.M))
-    tracked = subprocess.run(["git", "ls-files", "config"], cwd=REPO, capture_output=True,
-                             text=True, check=True).stdout.split()
-    for path in tracked:
-        name = path.removeprefix("config/")
+def check_catalogs(fail):
+    """The active GAME_VERSION has a tracked catalog under catalogs/ and its builder script exists."""
+    version = (REPO / "GAME_VERSION").read_text(encoding="utf-8").strip()
+    builder = REPO / "scripts" / "extract" / "build-catalog.py"
+    if not builder.is_file():
+        fail("catalogs/README.md: scripts/extract/build-catalog.py does not exist")
+    tracked = set(
+        subprocess.run(
+            ["git", "ls-files", "--cached", "--others", "--exclude-standard", "catalogs"],
+            cwd=REPO,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.split()
+    )
+    expected = f"catalogs/{version}.json"
+    if expected not in tracked:
+        fail(f"catalogs/: missing catalog {expected} for GAME_VERSION {version}")
+    if "catalogs/README.md" not in tracked:
+        fail("catalogs/: missing catalogs/README.md")
+    for path in sorted(tracked):
+        name = path.removeprefix("catalogs/")
         if name == "README.md":
             continue
-        row = "units/*.yaml" if name.startswith("units/") else name
-        if row not in rows:
-            fail(f"{path}: config/README.md does not say which script writes it")
-    for row, script in rows.items():
-        if not (REPO / "scripts" / "extract" / script).is_file():
-            fail(f"config/README.md: {row} names scripts/extract/{script}, which does not exist")
-        if row != "units/*.yaml" and f"config/{row}" not in tracked:
-            fail(f"config/README.md: a row for {row}, which is not a tracked file")
+        if not name.endswith(".json"):
+            fail(f"{path}: unexpected non-JSON file under catalogs/")
 
 
 def main():
@@ -267,7 +275,7 @@ def main():
     check_readme_naming(problems.append)
     check_repeated_paragraphs(paths, problems.append)
     check_name_tables(problems.append)
-    check_config_generators(problems.append)
+    check_catalogs(problems.append)
     check_rules_evidence(problems.append)
     check_version_pins(problems.append)
     check_rules_evidence_sections(problems.append)

@@ -14,7 +14,7 @@ main region of the map's `MapLayout` territory, and the game places it in the
 world frame, where red's region is blue's turned half a turn.
 
 1. The preferred position is the region's centre, which
-   [`config/opening.yaml`](../../config/opening.yaml) states per map, with the
+   [`config/opening.yaml`](../../catalogs/README.md) states per map, with the
    unit's corner aligned to the ten-metre grid. The corner is the centre
    less half the footprint, divided by ten and rounded half to even, then
    multiplied back. A footprint of odd tens therefore shifts the landing by
@@ -29,7 +29,7 @@ A position is free when the footprint lies inside the region and overlaps no
 unit, construction or contraption already on it, and neither of the side's
 towers, with positive area; edges may touch, and a shield or missile takes no
 part. A tower occupies the square of its `MapData` radius around its centre,
-both of which [`config/towers.yaml`](../../config/towers.yaml) states: a
+both of which [`config/towers.yaml`](../../catalogs/README.md) states: a
 placement on it is refused as `RegionLimit`. A unit's footprint exchanges width
 and height when it is rotated. Squads handed out together land one at a time,
 each clear of the ones before it.

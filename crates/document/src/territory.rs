@@ -10,11 +10,8 @@
 //! (`PlayerController.GetRegionForCommanderSkill`). `docs/rules/map.md` states
 //! both.
 
-use std::collections::BTreeMap;
-
-use serde::Deserialize;
-
 use crate::CompiledCatalog;
+use crate::build_catalog::{BuildCatalog, MapBuilding, MapRegionSpec, PlayerTerritorySpec};
 use crate::layout::{MAX_TOWER_STRENGTHEN_LEVEL, TOWER_COUNT};
 
 /// A rectangle in metres: its least corner and its greatest.
@@ -84,9 +81,9 @@ pub(crate) struct MapDefaults {
 }
 
 impl MapDefaults {
-    pub(crate) fn load_embedded() -> Result<Self, String> {
-        read(include_str!("../../../config/maps.yaml"))
-            .map_err(|error| format!("config/maps.yaml lays out no territory: {error}"))
+    pub(crate) fn from_build_catalog(raw: &BuildCatalog) -> Result<Self, String> {
+        read_maps(&raw.maps)
+            .map_err(|error| format!("catalog maps section lays out no territory: {error}"))
     }
 }
 
@@ -198,73 +195,40 @@ pub fn doc_tower_levels(red: bool, native_levels: &[i32]) -> Result<Vec<i32>, St
     Ok(order.iter().map(|&native| native_levels[native]).collect())
 }
 
-#[derive(Deserialize)]
-struct MapsFile {
-    maps: BTreeMap<i32, String>,
-    layouts: BTreeMap<String, String>,
-    map_layouts: BTreeMap<String, Vec<PlayerTerritory>>,
-    map_data: BTreeMap<String, Vec<MapDataObject>>,
-}
-
-#[derive(Deserialize)]
-struct MapDataObject {
-    kind: String,
-    team_id: Option<i32>,
-    building_type_id: Option<i32>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct PlayerTerritory {
-    main_region: i32,
-    regions: Vec<MapRegion>,
-}
-
-/// A region's id and rectangle; its facing and opening round are the
-/// layout's too, and nothing here reads them.
-#[derive(Deserialize)]
-struct MapRegion {
-    id: i32,
-    x_min: i64,
-    y_min: i64,
-    width: i64,
-    height: i64,
-}
-
-impl MapRegion {
-    const fn rect(&self) -> Rect {
-        Rect {
-            min_x: self.x_min,
-            min_y: self.y_min,
-            max_x: self.x_min + self.width,
-            max_y: self.y_min + self.height,
-        }
+const fn region_rect(region: &MapRegionSpec) -> Rect {
+    Rect {
+        min_x: region.x_min,
+        min_y: region.y_min,
+        max_x: region.x_min + region.width,
+        max_y: region.y_min + region.height,
     }
 }
 
 fn read_tower_order(
     data_name: &str,
-    objects: &[MapDataObject],
+    objects: &[MapBuilding],
 ) -> Result<[[usize; TOWER_COUNT]; 2], String> {
     let mut sides: [[Option<usize>; TOWER_COUNT]; 2] = [[None; TOWER_COUNT]; 2];
     let mut seen = [0usize; 2];
     for object in objects {
-        if object.kind != "tower" {
+        let MapBuilding::Tower {
+            team_id,
+            building_type_id,
+            ..
+        } = *object
+        else {
             continue;
-        }
-        let team = object
-            .team_id
-            .ok_or_else(|| format!("map data {data_name} tower misses team_id"))?;
-        let seat = usize::try_from(team)
+        };
+        let seat = usize::try_from(team_id)
             .ok()
             .filter(|seat| *seat < 2)
-            .ok_or_else(|| format!("map data {data_name} tower has invalid team_id {team}"))?;
-        let doc_index = match object.building_type_id {
-            Some(1) => 0,
-            Some(2) => 1,
+            .ok_or_else(|| format!("map data {data_name} tower has invalid team_id {team_id}"))?;
+        let doc_index = match building_type_id {
+            1 => 0,
+            2 => 1,
             other => {
                 return Err(format!(
-                    "map data {data_name} tower has unsupported building_type_id {other:?}"
+                    "map data {data_name} tower has unsupported building_type_id {other}"
                 ));
             }
         };
@@ -292,8 +256,7 @@ fn read_tower_order(
     Ok(order)
 }
 
-fn read(yaml: &str) -> Result<MapDefaults, String> {
-    let maps: MapsFile = serde_yaml::from_str(yaml).map_err(|error| error.to_string())?;
+fn read_maps(maps: &crate::build_catalog::MapsSpec) -> Result<MapDefaults, String> {
     let mut data_names = maps.maps.values();
     let first_data = data_names.next().ok_or("no map")?;
     let first_objects = maps
@@ -329,18 +292,18 @@ fn read(yaml: &str) -> Result<MapDefaults, String> {
             seats.len()
         ));
     };
-    let regions = |seat: &PlayerTerritory| -> Result<(Rect, Vec<Rect>), String> {
+    let regions = |seat: &PlayerTerritorySpec| -> Result<(Rect, Vec<Rect>), String> {
         let main = seat
             .regions
             .iter()
             .find(|region| region.id == seat.main_region)
-            .ok_or_else(|| format!("layout {name} has no region {}", seat.main_region))?
-            .rect();
+            .ok_or_else(|| format!("layout {name} has no region {}", seat.main_region))
+            .map(region_rect)?;
         let mut flanks = seat
             .regions
             .iter()
             .filter(|region| region.id != seat.main_region)
-            .map(MapRegion::rect)
+            .map(region_rect)
             .collect::<Vec<_>>();
         flanks.sort_by_key(|rect| rect.min_x);
         Ok((main, flanks))

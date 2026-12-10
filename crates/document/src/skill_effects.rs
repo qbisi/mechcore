@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::CompiledCatalog;
+use crate::build_catalog::{BuildCatalog, CommanderSkillEffectSpec};
 
 use crate::fixed::{
     C0_1_RAW, LOGIC_DELTA_RAW, clamp_magnitude_q32_raw, fpcs_sqrt_fastest, fpoint_less_or_equal,
@@ -13,35 +14,81 @@ use crate::layout::Position;
 use crate::r#match::{PanelSkill, SkillTarget};
 use crate::random::GrRandom;
 
-const DEFAULT_EFFECTS: &str = include_str!("../../../config/commander_skill_effects.yaml");
 const GRID_SIZE: i64 = 5 << 32;
 const GRID_HALF_SIZE: i64 = GRID_SIZE / 2;
 /// Native `GridBlockInt` row count (`32 × 32` five-metre cells).
 pub const GRID_TEMPLATE_ROWS: usize = 32;
 const FLOAT_TOLERANCE: f64 = 1e-3;
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug)]
 pub(crate) struct EffectsTable {
-    schema: String,
     damage_skills: Vec<DamageRow>,
     support_skills: Vec<SupportRow>,
 }
 
 impl EffectsTable {
-    pub(crate) fn load_embedded() -> Result<Self, String> {
-        let table: Self = serde_yaml::from_str(DEFAULT_EFFECTS)
-            .map_err(|e| format!("cannot read commander_skill_effects.yaml: {e}"))?;
-        if table.schema != "mechcore.commander_skill_effects" {
-            return Err(format!(
-                "commander skill table declares schema {:?}",
-                table.schema
-            ));
+    pub(crate) fn from_build_catalog(raw: &BuildCatalog) -> Self {
+        let mut damage_skills = Vec::new();
+        let mut support_skills = Vec::new();
+        for skill in raw.commander_skills.values() {
+            match &skill.effect {
+                CommanderSkillEffectSpec::Damage {
+                    effect_range_type,
+                    start_time,
+                    effect_range,
+                    sub_effect_move_speed,
+                    sub_effect_move_time,
+                    sub_effect_count,
+                    sub_effect_range,
+                    sub_effect_interval_time,
+                    ..
+                } => {
+                    damage_skills.push(DamageRow {
+                        id: skill.id,
+                        effect_range_type: *effect_range_type,
+                        start_time: *start_time,
+                        effect_range: *effect_range,
+                        sub_effect_move_speed: *sub_effect_move_speed,
+                        sub_effect_move_time: *sub_effect_move_time,
+                        sub_effect_count: *sub_effect_count,
+                        sub_effect_range: *sub_effect_range,
+                        sub_effect_interval_time: *sub_effect_interval_time,
+                    });
+                }
+                CommanderSkillEffectSpec::Support {
+                    unit_type_id,
+                    max_count,
+                    create_count_per_time,
+                    start_time,
+                    effect_range,
+                    sub_effect_move_speed,
+                    sub_effect_move_time,
+                    create_interval,
+                    ..
+                } => {
+                    support_skills.push(SupportRow {
+                        id: skill.id,
+                        unit_type_id: *unit_type_id,
+                        max_count: *max_count,
+                        create_count_per_time: *create_count_per_time,
+                        start_time: *start_time,
+                        effect_range: *effect_range,
+                        sub_effect_move_speed: *sub_effect_move_speed,
+                        sub_effect_move_time: *sub_effect_move_time,
+                        create_interval: *create_interval,
+                    });
+                }
+                _ => {}
+            }
         }
-        Ok(table)
+        Self {
+            damage_skills,
+            support_skills,
+        }
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug)]
 struct SupportRow {
     id: i32,
     unit_type_id: u32,
@@ -66,7 +113,7 @@ pub struct SummonSkillInfo {
     pub spawn_radius_q32: i64,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug)]
 struct DamageRow {
     id: i32,
     effect_range_type: i32,

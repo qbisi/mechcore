@@ -181,7 +181,7 @@ red:  native(x, y) = local(-x, -y)
 
 ### 命名约定与封闭词表
 
-布局遵循 [`state.md#命名约定`](state.md#命名约定)，统一使用蛇形英文名替代数字 ID（写数字 ID 直接拒绝；所有名称经 [`config/names.yaml`](../../../config/names.yaml) 解析并在排序时按底层数字 ID 升序排列）：
+布局遵循 [`state.md#命名约定`](state.md#命名约定)，统一使用蛇形英文名替代数字 ID（写数字 ID 直接拒绝；所有名称经 [`catalogs/<build>.json`](../../../catalogs/README.md) 解析并在排序时按底层数字 ID 升序排列）：
 
 - **单位封闭词表（32 种）**：`abyss`、`arclight`、`crawler`、`fang`、`farseer`、`fire_badger`、`fortress`、`hacker`、`hound`、`marksman`、`melting_point`、`mountain`、`mustang`、`overlord`、`phantom_ray`、`phoenix`、`raiden`、`rhino`、`sabertooth`、`sandworm`、`scorpion`、`sledgehammer`、`steel_ball`、`stormcaller`、`tarantula`、`typhoon`、`void_eye`、`vortex`、`vulcan`、`war_factory`、`wasp`、`wraith`。
 - **建筑封闭词表（3 种）**：`defensive_wall`、`anti_armor_turret`、`rapid_fire_turret`（标准 1v1 开局所放置的三类建筑）。
@@ -193,7 +193,7 @@ red:  native(x, y) = local(-x, -y)
 
 `officers` 为当前生效于该阵营的持久军官列表（多重集），统一包含开局专家、常规增援军官与单位专项改造军官（原生 `typeID != 0` 的单位改造同样属于军官实体，如 `extended_range_marksman` 即 `30201`，无需单设字段）：
 
-- **重复与唯一性约束**：仅在配置表中标记 `canRepeated` 的军官可重复出现，且重复获取会线形叠加属性（如两份 Advanced Offensive Tactics 叠加 +60% 攻击、两份 Advanced Targeting System 叠加 +20 米射程）；执行器按列表个数逐一添加并校验计数。其余不可重复军官至多出现一次，开局专家（[`config/advance_teams.yaml`](../../../config/advance_teams.yaml) 所列）整阵营至多出现一名，违规重复一并拒绝。
+- **重复与唯一性约束**：仅在配置表中标记 `canRepeated` 的军官可重复出现，且重复获取会线形叠加属性（如两份 Advanced Offensive Tactics 叠加 +60% 攻击、两份 Advanced Targeting System 叠加 +20 米射程）；执行器按列表个数逐一添加并校验计数。其余不可重复军官至多出现一次，开局专家（[`catalogs/<build>.json`](../../../catalogs/README.md) 中带 `opening_reactor_core` 的军官）整阵营至多出现一名，违规重复一并拒绝。
 - **排他边界**：由研发中心攻防强化连锁授予的四名隐形产物军官（`20300`、`20301`、`20310`、`20311`）**禁止写入 `officers`**，须统一在 `blueprints` 中声明。军官随附发放的战场技能、装备与交付小队，分别进入 `battle_skills`、编队 `equipments` 与 `units`，不在此处表示。
 - **确定性语义**：规范形式按军官 ID 升序排列，该序列即执行器按原生 ID 确定性逐一添加并核对 `OfficerManager` 计数的顺序。
 
@@ -228,11 +228,11 @@ red:  native(x, y) = local(-x, -y)
 
 ### 塔强化等级（`tower_strengthen_levels`）
 
-记录双方两座固定基础设施的强化等级（各取值 `0..=4`，对应 [`config/economy.yaml`](../../../config/economy.yaml) 中的定价等级）：
+记录双方两座固定基础设施的强化等级（各取值 `0..=4`，对应 [`catalogs/<build>.json`](../../../catalogs/README.md) `tower.levels` 中的定价等级）：
 
 - 合法形式为**空列表 `[]`**（代表两座塔均为 `0` 级；规范形式直接省略整个字段）或**长度固定为 2 的数组 `[能量塔等级, 研究中心等级]`**。
 - **固定文档下标顺序**：无论蓝方还是红方，下标 `0` 恒为能量塔（`energy_tower`），下标 `1` 恒为研究中心（`research_center`），与 [`state.md`](state.md#2-资源态round-1) 完全一致。
-- 因原生 `BuildingManager.buildings` 与 MCFR 在红方将两塔按逆序 `[ResearchCenter, EnergyTower]` 排列，编译、采集与回放导出均会按 [`config/maps.yaml`](../../../config/maps.yaml) 在边界层自动执行红方 `0 <-> 1` 索引映射。
+- 因原生 `BuildingManager.buildings` 与 MCFR 在红方将两塔按逆序 `[ResearchCenter, EnergyTower]` 排列，编译、采集与回放导出均会按 [`catalogs/<build>.json`](../../../catalogs/README.md) `maps` 在边界层自动执行红方 `0 <-> 1` 索引映射。
 
 ### 编队来源与回收（`source` 与 `recovered`）
 
@@ -272,7 +272,7 @@ recovered: [8]
 - **`level`**：可选等级，范围 `1..=9`，缺省为 `1`。
 - **`exp`**：当前等级内经验槽位进度，写作 `"<current>/<maximum>"` 字符串（如 `12/650`）。`current` 为非负整数，`maximum` 须严格匹配[单位经验索引](../../rules/unit_experience.md)中该单位该等级（`1..=9`）对应的满槽上限（满经验条件为 `current >= maximum`，规范形式在 `current == 0` 时省略整个 `exp` 字段）。
 - **`rotated`**：可选布尔值，缺省 `false`，含义见上文[区域感知旋转](#区域感知旋转碰撞空间与网格对齐)。
-- **`equipments`**：该编队穿戴的装备蛇形英文名列表（缺省 `[]`），**严格按装配先后顺序排列（不可重排）**。每支编队基础拥有 1 个装备槽，每名阵营持有的军官叠加其在 [`config/officers.yaml`](../../../config/officers.yaml) 中定义的 `equipment_slots`（对应原生 `CardElement.GetEquipmentSlotCount`）。列表长度超过可用槽位上限、为不可佩戴装备的单位（`wears_equipment: false`，见 [`config/unit_prices.yaml`](../../../config/unit_prices.yaml)：`war_factory`、`mountain`、`abyss`）佩戴装备、或装备 `mech_type` 与目标单位不匹配，一律拒绝。
+- **`equipments`**：该编队穿戴的装备蛇形英文名列表（缺省 `[]`），**严格按装配先后顺序排列（不可重排）**。每支编队基础拥有 1 个装备槽，每名阵营持有的军官叠加其在 [`catalogs/<build>.json`](../../../catalogs/README.md) `officers.*.economy` 中定义的 `equipment_slots`（对应原生 `CardElement.GetEquipmentSlotCount`）。列表长度超过可用槽位上限、为不可佩戴装备的单位（`wears_equipment: false`，见 [`catalogs/<build>.json`](../../../catalogs/README.md) `units.*.price`：`war_factory`、`mountain`、`abyss`）佩戴装备、或装备 `mech_type` 与目标单位不匹配，一律拒绝。
 - **`travelling`**：可选布尔值，缺省 `false`。仅允许位于侧翼的单位声明 `true`（主区单位写 `true` 非法；第 2 回合侧翼单位写 `false` 或省略同样非法）。
 
 ### 建筑（`constructions`）

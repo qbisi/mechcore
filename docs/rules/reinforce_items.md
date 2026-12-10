@@ -9,11 +9,11 @@ readable and live in `config/`.
 
 | Kind | What taking it changes | Catalogue |
 | --- | --- | --- |
-| Commander skill | The skill joins `battle_skills` | [`config/reinforce_items.yaml`](../../config/reinforce_items.yaml) |
+| Commander skill | The skill joins `battle_skills` | [`config/reinforce_items.yaml`](../../catalogs/README.md) |
 | Equipment | The item joins the side's `equipment` | the same file |
-| Officer | The officer joins a state's `officers` | the same file, effects in [`config/officers.yaml`](../../config/officers.yaml) |
-| Unit | Units arrive | [`config/unit_reinforcements.yaml`](../../config/unit_reinforcements.yaml) |
-| Advance team | The round 0 opening, a force or a specialist officer | [`config/advance_teams.yaml`](../../config/advance_teams.yaml) |
+| Officer | The officer joins a state's `officers` | the same file, effects in [`config/officers.yaml`](../../catalogs/README.md) |
+| Unit | Units arrive | [`config/unit_reinforcements.yaml`](../../catalogs/README.md) |
+| Advance team | The round 0 opening, a force or a specialist officer | [`config/advance_teams.yaml`](../../catalogs/README.md) |
 
 The first three grant the thing their own ID names. There is no second mapping
 to look up: taking card `13030001` adds equipment `13030001`, and taking card
@@ -33,7 +33,7 @@ An advance team is the same shape of thing, chosen once in round 0: a side
 takes one, and its round 1 roster is the unit list of the team it took.
 
 Two kinds share that one choice, and
-[`config/advance_teams.yaml`](../../config/advance_teams.yaml) holds both. A team
+[`config/advance_teams.yaml`](../../catalogs/README.md) holds both. A team
 hands out a force of units. A specialist grants the officer its own ID names
 instead: Marksman Specialist unlocks its unit and hands out a squad of it,
 Supply Specialist adds to every round's income, Missile Specialist puts
@@ -50,7 +50,7 @@ standard play rather than of a mode this format does not describe.
 
 Taking a card is not free. A card either carries its own price or is sold at its
 level's price, `reinforceItemPrices`, which
-[`config/economy.yaml`](../../config/economy.yaml) states as `reinforce_levels`.
+[`config/economy.yaml`](../../catalogs/README.md) states as `reinforce_levels`.
 
 A price of `-1` in the game's own data means the level decides, and the
 extracted tables resolve it, so every row in `config/` states a price a ledger
@@ -71,7 +71,7 @@ means it can. Two familiar groups carry another:
 - a commander skill a blueprint researches. Every blueprint-granted skill is
   excluded, among them Sticky Oil Bomb, Field Recovery, Mobile Beacon and
   Interference Beacon. A side gets them by activating the blueprint, and its
-  `grants_skill` in [`config/economy.yaml`](../../config/economy.yaml) says which.
+  `grants_skill` in [`config/economy.yaml`](../../catalogs/README.md) says which.
 - an officer that belongs to an opening rather than to the pool, which is where
   the specialists are, and an officer neither route reaches, such as Giant
   Hunter and Giant Slayer.
@@ -79,13 +79,13 @@ means it can. Two familiar groups carry another:
 The filter is not universal. Unit cards and advance teams carry a different
 value and are dealt all the same, so `scope` is read for the three kinds whose
 ID is the thing they grant and for nothing else. Officers excluded here still
-appear in [`config/officers.yaml`](../../config/officers.yaml), because a side that
+appear in [`config/officers.yaml`](../../catalogs/README.md), because a side that
 holds one through its opening still gets its discount.
 
 ## What an officer does beyond joining the list
 
 An officer is the only kind of card that keeps changing the match after it
-arrives. [`config/officers.yaml`](../../config/officers.yaml) states the ones
+arrives. [`config/officers.yaml`](../../catalogs/README.md) states the ones
 that do, and the shapes are these:
 
 - a discount on buying, unlocking or upgrading a unit, scoped to an explicit

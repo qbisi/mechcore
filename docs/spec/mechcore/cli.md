@@ -15,8 +15,8 @@ engine protocol is [rpc.md](rpc.md), single-problem bot solving is
 [solve.md](solve.md), continuous arena hosting is [arena.md](arena.md), the
 wire protocol behind the `game` namespace is [adapter.md](../adapter/adapter.md),
 how a process acquires the game is [session.md](session.md). What the game
-itself decides is [`docs/rules/`](../../rules), beside the tables in
-[`config/`](../../../config) that the binary carries and computes with. This
+itself decides is [`docs/rules/`](../../rules), beside the build catalogs in
+[`catalogs/`](../../../catalogs/README.md) that the binary carries and computes with. This
 document says how each operation is invoked and what comes back.
 
 A match played here is a match of standard 1v1 as the documents describe it,

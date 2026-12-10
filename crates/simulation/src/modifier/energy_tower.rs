@@ -15,8 +15,9 @@
 //! writes nothing onto a unit.
 
 use std::collections::BTreeMap;
+use std::ops::Deref;
 
-use serde::Deserialize;
+use mechcore_document::build_catalog::{BuildCatalog, EnergyTowerSkillEffectRow};
 
 use crate::{
     Error, Result,
@@ -26,9 +27,6 @@ use crate::{
 
 use super::effects::{self, Fields};
 use mechcore_document::targets::Targets;
-
-const DEFAULT_ENERGY_TOWER_SKILL_EFFECTS: &str =
-    include_str!("../../../../config/energy_tower_skill_effects.yaml");
 
 /// The module that tags every entry a skill writes.
 pub(crate) const SOURCE: &str = "Modifier";
@@ -47,61 +45,51 @@ pub(crate) struct Skill {
     pub(crate) effect: Vec<(Channel, Index, Correction)>,
 }
 
-/// One row of the table, with every field the extraction writes.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Row {
+struct Row<'a> {
     id: i32,
-    name: String,
-    mech_type: Vec<i32>,
-    #[serde(default)]
-    units: Vec<i32>,
-    #[serde(default)]
-    attack_range_value: Option<i64>,
-    #[serde(default)]
-    speed_value: Option<i64>,
+    name: &'a str,
+    effect: &'a EnergyTowerSkillEffectRow,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Table {
-    schema: String,
-    skills: Vec<Row>,
+impl Deref for Row<'_> {
+    type Target = EnergyTowerSkillEffectRow;
+
+    fn deref(&self) -> &Self::Target {
+        self.effect
+    }
 }
 
 impl EnergyTowerSkillEffects {
-    /// Reads the tracked table.
+    /// Loads energy tower skill effects from [`BuildCatalog`].
     ///
     /// # Errors
     ///
-    /// Returns an error when the table is not the one this build reads.
-    pub(crate) fn load() -> Result<Self> {
-        let table: Table =
-            serde_yaml::from_str(DEFAULT_ENERGY_TOWER_SKILL_EFFECTS).map_err(|error| {
-                Error::new(format!(
-                    "cannot read the energy tower skill effect table: {error}"
-                ))
-            })?;
-        if table.schema != "mechcore.energy_tower_skill_effects" {
-            return Err(Error::new(format!(
-                "energy tower skill effect table declares schema {:?}",
-                table.schema
-            )));
-        }
+    /// Returns an error if duplicate skill IDs are present.
+    pub(crate) fn from_build_catalog(raw: &BuildCatalog) -> Result<Self> {
         let mut skills = BTreeMap::new();
-        for row in table.skills {
-            let id = row.id;
-            if skills.insert(id, Skill::of(&row)).is_some() {
+        for spec in raw.energy_tower_skills.values() {
+            let Some(effect) = &spec.effect else {
+                continue;
+            };
+            let row = Row {
+                id: spec.id,
+                name: &spec.name,
+                effect,
+            };
+            if skills.insert(spec.id, Skill::of(&row)).is_some() {
                 return Err(Error::new(format!(
-                    "energy tower skill effect table holds skill {id} twice"
+                    "energy tower skill effect table holds skill {} twice",
+                    spec.id
                 )));
             }
         }
         Ok(Self { skills })
     }
 
-    pub(crate) fn iter(&self) -> impl Iterator<Item = (i32, &Skill)> {
-        self.skills.iter().map(|(&id, skill)| (id, skill))
+    #[cfg(test)]
+    pub(crate) fn load() -> Result<Self> {
+        let doc = mechcore_document::CompiledCatalog::embedded().map_err(Error::new)?;
+        Self::from_build_catalog(&doc.raw)
     }
 
     /// What the skills a side activated write onto one of its units.
@@ -143,7 +131,7 @@ impl EnergyTowerSkillEffects {
 }
 
 impl Skill {
-    fn of(row: &Row) -> Self {
+    fn of(row: &Row<'_>) -> Self {
         let who = format!("energy tower skill {} ({})", row.id, row.name);
         let targets = match (row.mech_type.as_slice(), row.units.is_empty()) {
             (&[mech_type], true) => Targets::of(mech_type, &[], &who),

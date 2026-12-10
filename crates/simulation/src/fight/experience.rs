@@ -17,12 +17,12 @@
 
 use std::sync::Arc;
 
+use mechcore_document::BuildCatalog;
+
 use super::*;
 use crate::data::ExperienceRate;
 
 const ONE_Q32: i64 = 1 << 32;
-
-const UNIT_EXPERIENCE: &str = include_str!("../../../../config/unit_experience.yaml");
 
 /// `ExpSystem`: what each formation has gained, who has hit what, and what
 /// a kill hands out.
@@ -52,22 +52,12 @@ impl ExpSystem {
     }
 }
 
-#[derive(serde::Deserialize)]
-struct ExperienceFile {
-    assist_kill_exp_rate: i64,
-    assist_exp_range: i64,
-    units: Vec<ExperienceRow>,
-}
-
-#[derive(serde::Deserialize)]
 struct ExperienceRow {
-    #[serde(rename = "type")]
-    type_name: String,
     upgrade_exp: Vec<i64>,
     loot_exp: Vec<i64>,
 }
 
-/// `config/unit_experience.yaml`: each unit's bars and what it hands out.
+/// Each unit's experience bars and kill loot, loaded from [`BuildCatalog`].
 pub(crate) struct ExperienceTable {
     assist_kill_exp_rate: i64,
     /// Metres.
@@ -76,32 +66,24 @@ pub(crate) struct ExperienceTable {
 }
 
 impl ExperienceTable {
-    pub(crate) fn load() -> Result<Self> {
-        let file: ExperienceFile = serde_yaml::from_str(UNIT_EXPERIENCE)
-            .map_err(|error| Error::new(format!("config/unit_experience.yaml: {error}")))?;
-        Ok(Self {
-            assist_kill_exp_rate: file.assist_kill_exp_rate,
-            assist_exp_range: file.assist_exp_range,
-            units: file
+    pub(crate) fn from_build_catalog(raw: &BuildCatalog) -> Self {
+        Self {
+            assist_kill_exp_rate: raw.constants.experience.assist_kill_exp_rate,
+            assist_exp_range: raw.constants.experience.assist_exp_range,
+            units: raw
                 .units
-                .into_iter()
-                .map(|row| (row.type_name.clone(), row))
+                .iter()
+                .map(|(name, spec)| {
+                    (
+                        name.clone(),
+                        ExperienceRow {
+                            upgrade_exp: spec.experience.upgrade_exp.clone(),
+                            loot_exp: spec.experience.loot_exp.clone(),
+                        },
+                    )
+                })
                 .collect(),
-        })
-    }
-
-    pub(crate) const fn assist_kill_exp_rate(&self) -> i64 {
-        self.assist_kill_exp_rate
-    }
-
-    pub(crate) const fn assist_exp_range(&self) -> i64 {
-        self.assist_exp_range
-    }
-
-    pub(crate) fn unit_row(&self, type_name: &str) -> Option<(&[i64], &[i64])> {
-        self.units
-            .get(type_name)
-            .map(|row| (row.upgrade_exp.as_slice(), row.loot_exp.as_slice()))
+        }
     }
 
     fn row(&self, type_name: &str) -> Result<&ExperienceRow> {

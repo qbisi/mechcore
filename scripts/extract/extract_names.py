@@ -36,12 +36,15 @@ import sys
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_data  # noqa: E402
+import catalog_metadata  # noqa: E402
 from extract_opening import MAPS  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
-OUTPUT = ROOT / "config/names.yaml"
-LOCALIZATION = ROOT / "config/localization.yaml"
+OUT = catalog_metadata.extract_dir()
+OUTPUT = OUT / "names.yaml"
+LOCALIZATION = OUT / "localization.yaml"
 # Technologies are spread over every table whose rows are technologies; these
 # two carry some without saying so in their names.
 TECHNOLOGY_TABLES = ("SearchTargetSpecificData", "BurrowData")
@@ -120,10 +123,10 @@ def write_localization(terms, officers, commander_skills, equipment, technologie
 def main():
     build_data.arguments(__doc__)
     terms = language_terms()
-    items = yaml.safe_load((ROOT / "config/reinforce_items.yaml").read_text())["items"]
+    items = yaml.safe_load((OUT / "reinforce_items.yaml").read_text())["items"]
     held = {row["id"] for row in items if row["kind"] == "officer"} | {
         row["id"]
-        for row in yaml.safe_load((ROOT / "config/advance_teams.yaml").read_text())["teams"]
+        for row in yaml.safe_load((OUT / "advance_teams.yaml").read_text())["teams"]
         if row["kind"] == "officer"
     }
     officers = {}
@@ -134,10 +137,10 @@ def main():
         officers[row] = name
     officers = distinct(officers, "officer")
 
-    economy = yaml.safe_load((ROOT / "config/economy.yaml").read_text())
+    economy = yaml.safe_load((OUT / "economy.yaml").read_text())
     delivered = [
         row
-        for row in yaml.safe_load((ROOT / "config/officers.yaml").read_text())["officers"]
+        for row in yaml.safe_load((OUT / "officers.yaml").read_text())["officers"]
         if row["id"] in held
     ]
     by_blueprint = {row["grants_skill"] for row in economy["blueprints"] if "grants_skill" in row}
@@ -179,7 +182,7 @@ def main():
         if "Tech" in table or table.endswith(TECHNOLOGY_TABLES)
     ]
     technologies = {}
-    for unit in yaml.safe_load((ROOT / "config/unit_techs.yaml").read_text())["units"]:
+    for unit in yaml.safe_load((OUT / "unit_techs.yaml").read_text())["units"]:
         rows = {}
         for technology in unit["technologies"]:
             found = {named(terms, table, technology["id"]) for table in tables} - {None}

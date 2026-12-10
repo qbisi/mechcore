@@ -99,7 +99,11 @@ def main():
         else:
             lines.append(f'{key}: {value}')
         lines.append('')
-    (Path(__file__).resolve().parents[2] / 'config/reinforcements.yaml').write_text('\n'.join(lines))
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import catalog_metadata  # noqa: E402
+    output = catalog_metadata.extract_dir() / 'reinforcements.yaml'
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text('\n'.join(lines))
 
 
 if __name__ == '__main__':

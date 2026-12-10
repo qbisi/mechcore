@@ -34,12 +34,15 @@ import struct
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import build_data  # noqa: E402
+import catalog_metadata  # noqa: E402
 import yaml  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-UNITS = ROOT / "config" / "units"
-UNIT_TECHS = ROOT / "config" / "unit_techs.yaml"
+OUT = catalog_metadata.extract_dir()
+UNITS = OUT / "units"
+UNIT_TECHS = OUT / "unit_techs.yaml"
 ONE = 1 << 32
 SIZES = {0: "xs", 1: "s", 2: "m", 3: "l", 4: "xl", 5: "xxl"}
 # `MechData.PreProcess` sets `isFreeMove` for an id of at most 54 whose bit is
@@ -718,10 +721,13 @@ def main():
         if row["id"] in every_researched
     }
 
-    files = {}
-    for path in sorted(UNITS.glob("*.yaml")):
-        match = re.search(r"^unit_type_id: (\d+)$", path.read_text(), re.M)
-        files[int(match.group(1))] = path
+    UNITS.mkdir(parents=True, exist_ok=True)
+    files = {
+        uid: UNITS / f"{name}.yaml"
+        for uid, (name, _) in catalog_metadata.UNIT_SPECS.items()
+    }
+    for uid, name in catalog_metadata.SPAWNED_UNIT_NAMES.items():
+        files[uid] = UNITS / f"{name}.yaml"
     written, differing = 0, []
     for unit, path in sorted(files.items()):
         type_name = snake(names[unit]["en"])

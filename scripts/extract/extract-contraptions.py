@@ -28,11 +28,12 @@ import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import build_data  # noqa: E402
+import catalog_metadata  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-OUTPUT = ROOT / "config/contraptions.yaml"
-CATALOG = ROOT / "crates/document/src/catalog.rs"
+OUTPUT = catalog_metadata.extract_dir() / "contraptions.yaml"
 ONE = 1 << 32
 
 # (field in the row, name here). What is left out is the client's: icon,
@@ -71,15 +72,10 @@ def reading(value):
 
 
 def catalog_footprint():
-    text = CATALOG.read_text(encoding="utf-8")
-    found = re.search(
-        r'b"interceptor" => Some\(formation_spec\(\s*NativeFormation::Contraption\((\d+)\),\s*'
-        r"Some\(\((\d+), (\d+)\)\),?\s*\)\)",
-        text,
-    )
-    if not found:
-        raise SystemExit(f"{CATALOG} gives the interceptor no footprint")
-    return int(found.group(1)), int(found.group(2)), int(found.group(3))
+    for cid, (name, fp) in catalog_metadata.CONTRAPTION_SPECS.items():
+        if name == "interceptor" and fp is not None:
+            return cid, fp[0], fp[1]
+    raise SystemExit("catalog_metadata gives the interceptor no footprint")
 
 
 MISSILE_INTEGERS = (
@@ -210,8 +206,9 @@ def main():
             return 1
         print("config/contraptions.yaml agrees with the build's export byte for byte")
         return 0
+    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     OUTPUT.write_text(written)
-    print(f"contraptions of build {build_data.build()} -> {OUTPUT.relative_to(ROOT)}")
+    print(f"contraptions of build {build_data.build()} -> {OUTPUT}")
     return 0
 
 

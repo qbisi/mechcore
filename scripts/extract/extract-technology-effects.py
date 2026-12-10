@@ -33,12 +33,15 @@ import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import build_data  # noqa: E402
+import catalog_metadata  # noqa: E402
 from buff_rows import SOURCE_CLIENT, SOURCE_CYCLE, SOURCE_OTHER, SOURCE_RANGE_ITEM, buff_lines, buff_row_lines  # noqa: E402
 
 REPOSITORY = pathlib.Path(__file__).resolve().parents[2]
-OUTPUT = REPOSITORY / "config/technology_effects.yaml"
-UNIT_TECHS = REPOSITORY / "config/unit_techs.yaml"
+OUT = catalog_metadata.extract_dir()
+OUTPUT = OUT / "technology_effects.yaml"
+UNIT_TECHS = OUT / "unit_techs.yaml"
 ONE = 1 << 32
 
 # The effect lists this table carries, by the build's field. A
@@ -850,10 +853,11 @@ def main() -> int:
             readings = ", ".join(reading(field, value) for value in values)
             lines.append(f"    {field}: [{raw}]  # {readings}")
 
+    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     OUTPUT.write_text("\n".join(lines) + "\n")
     print(
         f"{written} technologies, {plain} of them plain ->"
-        f" {OUTPUT.relative_to(REPOSITORY)}; every number {checked} of them state"
+        f" {OUTPUT}; every number {checked} of them state"
         f" is in their own description, and every rank list is its first entry"
         f" times the rank"
     )

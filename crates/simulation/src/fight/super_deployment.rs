@@ -13,48 +13,13 @@
 
 use std::collections::BTreeMap;
 
-use serde::Deserialize;
-
+use crate::Result;
 use crate::data::{Channel, Entry};
-use crate::{Error, Result};
 
 use super::{
     ActorMap, NATIVE_LOGIC_DELTA_Q32, Q32_ONE, Simulation,
     rvo::{fpoint_greater_or_equal, q32_div, q32_mul},
 };
-
-const DEFAULT_SUPER_DEPLOYMENT: &str = include_str!("../../../../config/super_deployment.yaml");
-
-/// `Config`'s two numbers.
-#[derive(Debug, Clone, Copy, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct SuperDeploymentConfig {
-    #[allow(dead_code, reason = "the schema tag is checked on load")]
-    schema: Schema,
-    /// `superDeploymentTravelTime`, whole seconds.
-    travel_time: i64,
-    /// `superDeploymentLifeRate`, Q32.32.
-    life_rate: i64,
-}
-
-#[derive(Debug, Clone, Copy, Deserialize)]
-enum Schema {
-    #[serde(rename = "mechcore.super_deployment")]
-    SuperDeployment,
-}
-
-impl SuperDeploymentConfig {
-    fn load() -> Result<Self> {
-        serde_yaml::from_str(DEFAULT_SUPER_DEPLOYMENT)
-            .map_err(|error| Error::new(format!("cannot read the super deployment table: {error}")))
-    }
-}
-
-/// Returns `(travel_time_seconds, initial_life_rate_q32)` from `config/super_deployment.yaml`.
-pub(crate) fn config() -> Result<(i64, i64)> {
-    let loaded = SuperDeploymentConfig::load()?;
-    Ok((loaded.travel_time, loaded.life_rate))
-}
 
 /// One side's `SuperDeploymentController`.
 #[derive(Debug, Clone)]
@@ -85,11 +50,6 @@ pub(in crate::fight) fn enter_travel(
     travel_time_rates: &BTreeMap<u32, i64>,
     (travel_time, life_rate): (i64, i64),
 ) -> Result<BTreeMap<u32, Travel>> {
-    let config = SuperDeploymentConfig {
-        schema: Schema::SuperDeployment,
-        travel_time,
-        life_rate,
-    };
     let mut travels = BTreeMap::<u32, Travel>::new();
     for (&unit_id, actor) in actors.iter_mut() {
         if !actor.placement.travelling {
@@ -126,7 +86,7 @@ pub(in crate::fight) fn enter_travel(
         );
         actor.stats.refresh(&actor.rules)?;
         let max_life_q32 = actor.stats.max_life() << 32;
-        actor.life = q32_mul(max_life_q32, config.life_rate) >> 32;
+        actor.life = q32_mul(max_life_q32, life_rate) >> 32;
         travels
             .entry(actor.placement.team)
             .or_insert_with(|| Travel {
@@ -135,7 +95,7 @@ pub(in crate::fight) fn enter_travel(
                 recovery_q32: 0,
                 // `TravelTime()`: the time scaled by one plus the side's rate.
                 duration_q32: q32_mul(
-                    config.travel_time << 32,
+                    travel_time << 32,
                     Q32_ONE.saturating_add(
                         travel_time_rates
                             .get(&actor.placement.team)
@@ -143,7 +103,7 @@ pub(in crate::fight) fn enter_travel(
                             .unwrap_or(0),
                     ),
                 ),
-                life_rate_q32: config.life_rate,
+                life_rate_q32: life_rate,
                 withheld: BTreeMap::new(),
             });
         let travel = travels

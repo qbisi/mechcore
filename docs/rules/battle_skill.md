@@ -18,10 +18,10 @@ A skill reaches a side by one of two routes, and both name it by this ID. A
 reinforcement card's own ID is the skill it grants, which
 [reinforce_items.md](reinforce_items.md) sets out, and a blueprint names the
 skill it activates in `grants_skill`, which
-[`config/economy.yaml`](../../config/economy.yaml) states alongside what the
+[`config/economy.yaml`](../../catalogs/README.md) states alongside what the
 blueprint costs. A state names the same ID in `battle_skills`, so the panel,
 the card and the blueprint speak one ID space. A skill's two cooldowns are
-[`config/commander_skills.yaml`](../../config/commander_skills.yaml)'s.
+[`config/commander_skills.yaml`](../../catalogs/README.md)'s.
 
 | Layout `type` | ID | Positions | Geometry | Map rule |
 | --- | ---: | ---: | --- | --- |
@@ -53,7 +53,7 @@ by Research Center Blueprint 3, while `1500002` is granted by the ordinary
 reinforcement card. Activating the Blueprint does not exclude the card, and the
 native skill manager does not deduplicate them by ID or name, so both objects
 may coexist. A document names them apart, as
-[`config/names.yaml`](../../config/names.yaml) does, and the compiler maps each
+[`config/names.yaml`](../../catalogs/README.md) does, and the compiler maps each
 name to its own ID. The two share one path and one cooldown.
 
 Heavy Missile Strike (`300016`) is no card: Missile Specialist hands it out,
@@ -147,7 +147,7 @@ Count ticks from the fight's first update, tick 1.
 So the first sub-effect lands on tick `P + 1 + N`, `N` being the ticks its fall
 takes: `s + 3` when `S` is no longer than `T`, and `s + 2` when it is longer.
 The Electromagnetic Impact's row, read from
-[`config/commander_skill_effects.yaml`](../../config/commander_skill_effects.yaml),
+[`config/commander_skill_effects.yaml`](../../catalogs/README.md),
 lands on tick `s + 3`.
 
 A skill with several sub-effects activates the later ones as it performs.
@@ -165,7 +165,7 @@ after the one before.
 
 The Electromagnetic Impact and the Electromagnetic Blast are rows of
 `buffCommanderSkills` that differ in their range alone; both write the same
-buff. [`config/commander_skill_effects.yaml`](../../config/commander_skill_effects.yaml),
+buff. [`config/commander_skill_effects.yaml`](../../catalogs/README.md),
 which `scripts/extract/extract-commander-skill-effects.py` reads out of
 `CommanderSkillGroupData`, holds them with that buff.
 
@@ -225,7 +225,7 @@ A support skill, a row of `supportUnitCommanderSkills`, lands as any
 `CSRC_Common` skill does; with no fall, its sub-effect lands on tick
 `max(1, s) + 2`, and, with no speed, is never tested against a shield, so a
 summon is made inside a shield of either side as anywhere else. Its landing hands the side a creator, which
-[`config/commander_skill_effects.yaml`](../../config/commander_skill_effects.yaml)
+[`config/commander_skill_effects.yaml`](../../catalogs/README.md)
 reads off the row.
 
 **Creation.** The creator updates later in the landing tick, after every
@@ -372,7 +372,7 @@ Impact's does, for both skills' sub-effects are one controller's.
 
 
 A Shield Airdrop is a row of `energyShieldCommanderSkills`, in
-[`config/commander_skill_effects.yaml`](../../config/commander_skill_effects.yaml).
+[`config/commander_skill_effects.yaml`](../../catalogs/README.md).
 It lands as any `CSRC_Common` skill does, and its sub-effect crosses every
 shield on its way down, whatever its row says. Where it lands it stands a
 battlefield shield of its side, on the ground, active and full: its radius is
@@ -403,7 +403,7 @@ does not clamp an injected path again.
 
 A Mobile Beacon lands nothing. It is `CSRC_WayPoint`, a row of
 `wayPointCommanderSkills` in
-[`config/commander_skill_effects.yaml`](../../config/commander_skill_effects.yaml),
+[`config/commander_skill_effects.yaml`](../../catalogs/README.md),
 and its three positions are a path of two segments, each as wide as the row's
 `subEffectRange`, 40 m. As the fight starts, `CSRC_WayPoint.OnFightStart`
 selects the releasing side's units whose bounds meet a circle of that width
@@ -1006,4 +1006,4 @@ calls `MotionController.ChangeToAutoMove` before the unit's motion updates.
 - **Which skills a match can deal.** The table is the layout contract's, and
   which of its skills a standard match reaches is
   [reinforce_items.md](reinforce_items.md)'s and
-  [`config/economy.yaml`](../../config/economy.yaml)'s.
+  [`config/economy.yaml`](../../catalogs/README.md)'s.

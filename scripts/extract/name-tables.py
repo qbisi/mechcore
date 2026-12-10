@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write the name tables of docs/rules/ and docs/terminology/ from config/localization.yaml.
+"""Write the name tables of docs/rules/ and docs/terminology/ from catalogs/<GAME_VERSION>.json.
 
     python3 scripts/extract/name-tables.py            rewrite every table
     python3 scripts/extract/name-tables.py --check    exit 1 when one is stale
@@ -18,12 +18,12 @@ written. The table sits between two markers and is generated, never edited:
 The kinds are `units`, `officers`, `commander_skills`, `equipment`,
 `technologies`, `blueprints`, `energy_tower_skills` and `maps`. Each row gives
 the ID, the English name, the Chinese one in a terminology document, and the
-name a document writes, from config/names.yaml (a unit's is the catalog's,
-the snake case of its English name). A map has no document name: a document
-writes its ID. Only the standard library is used, so
+name a document writes, from `catalogs/<GAME_VERSION>.json`. A map has no
+document name: a document writes its ID. Only the standard library is used, so
 scripts/check/check-docs.py can run it wherever it runs.
 """
 
+import json
 import re
 import sys
 from pathlib import Path
@@ -36,40 +36,50 @@ KINDS = ("units", "officers", "commander_skills", "equipment", "technologies",
          "blueprints", "energy_tower_skills", "maps")
 
 
-def localization():
-    sections, section = {}, None
-    for line in (ROOT / "config" / "localization.yaml").read_text().splitlines():
-        header = re.fullmatch(r"(\w+):", line)
-        if header:
-            section = sections.setdefault(header.group(1), {})
+def load_catalog():
+    build = (ROOT / "GAME_VERSION").read_text(encoding="utf-8").strip()
+    path = ROOT / "catalogs" / f"{build}.json"
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def catalog_tables():
+    """Return (localized, named) tables extracted from catalogs/<GAME_VERSION>.json."""
+    cat = load_catalog()
+    localized = {kind: {} for kind in KINDS}
+    named = {kind: {} for kind in KINDS}
+
+    for doc_name, unit in cat["units"].items():
+        loc = unit.get("localization")
+        if loc is None:
             continue
-        row = re.fullmatch(r'  (\d+): \{en: "((?:[^"\\]|\\.)*)", zh: "((?:[^"\\]|\\.)*)"\}', line)
-        if row and section is not None:
-            section[int(row.group(1))] = (row.group(2), row.group(3))
-    return sections
+        uid = int(unit["id"])
+        localized["units"][uid] = (loc["en"], loc["zh"])
+        named["units"][uid] = (doc_name, None)
 
+    for kind, key in (
+        ("officers", "officers"),
+        ("commander_skills", "commander_skills"),
+        ("equipment", "equipments"),
+        ("blueprints", "blueprints"),
+        ("energy_tower_skills", "energy_tower_skills"),
+    ):
+        for doc_name, entry in cat[key].items():
+            eid = int(entry["id"])
+            loc = entry["localization"]
+            localized[kind][eid] = (loc["en"], loc["zh"])
+            named[kind][eid] = (doc_name, None)
 
-def document_names():
-    """config/names.yaml's snake-case names, technologies keyed by ID with their unit."""
-    names, section, unit = {}, None, None
-    for line in (ROOT / "config" / "names.yaml").read_text().splitlines():
-        header = re.fullmatch(r"(\w+):", line)
-        if header:
-            section, unit = header.group(1), None
-            names.setdefault(section, {})
-            continue
-        owner = re.fullmatch(r"  (\w+):", line)
-        if owner and section == "technologies":
-            unit = owner.group(1)
-            continue
-        row = re.fullmatch(r"\s+(\d+): (\S+)", line)
-        if row and section:
-            names[section][int(row.group(1))] = (row.group(2), unit)
-    return names
+    for unit_name, techs in cat["technologies"].items():
+        for doc_name, tech in techs.items():
+            tid = int(tech["id"])
+            loc = tech["localization"]
+            localized["technologies"][tid] = (loc["en"], loc["zh"])
+            named["technologies"][tid] = (doc_name, unit_name)
 
+    for map_id, loc in cat["maps"].get("localization", {}).items():
+        localized["maps"][int(map_id)] = (loc["en"], loc["zh"])
 
-def snake(text):
-    return re.sub(r"[^a-z0-9]+", "_", text.lower().replace("'", "")).strip("_")
+    return localized, named
 
 
 def cell(text):
@@ -101,8 +111,7 @@ def table(kind, localized, named, chinese):
     lines = [line(["ID", "English", *zh, "Document name"]),
              line(["---:", "---", *["---"] * len(zh), "---"])]
     for row in sorted(rows):
-        en = rows[row][0]
-        document = snake(en) if kind == "units" else named.get(kind, {}).get(row, ("", ""))[0]
+        document = named.get(kind, {}).get(row, ("", ""))[0]
         lines.append(line([str(row), *names(row), f"`{document}`"]))
     return lines
 
@@ -118,12 +127,12 @@ def render(text, localized, named, chinese):
 
 
 def stale():
-    """Every document whose tables differ from what config/localization.yaml gives, with the new text."""
-    localized, named = localization(), document_names()
+    """Every document whose tables differ from what catalogs/<GAME_VERSION>.json gives, with the new text."""
+    localized, named = catalog_tables()
     changed = {}
     for directory, chinese in DIRECTORIES:
         for path in sorted(directory.glob("*.md")):
-            text = path.read_text()
+            text = path.read_text(encoding="utf-8")
             updated = render(text, localized, named, chinese)
             if updated != text:
                 changed[path] = updated
@@ -137,7 +146,7 @@ def main():
             print(f"error: {path.relative_to(ROOT)}: a name table is stale; run scripts/extract/name-tables.py")
         return 1 if changed else 0
     for path, text in changed.items():
-        path.write_text(text)
+        path.write_text(text, encoding="utf-8")
         print(f"wrote {path.relative_to(ROOT)}")
     return 0
 

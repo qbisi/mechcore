@@ -31,7 +31,11 @@ def arguments(parser):
 
 def main():
     args = build_data.arguments(__doc__, arguments)
-    names = yaml.safe_load((ROOT / "config/names.yaml").read_text())
+    catalog = json.loads((ROOT / "catalogs" / f"{build_data.build()}.json").read_text(encoding="utf-8"))
+    names = {
+        "commander_skills": {entry["id"]: kind for kind, entry in catalog["commander_skills"].items()},
+        "equipment": {entry["id"]: kind for kind, entry in catalog["equipments"].items()},
+    }
     result, candidates = {}, set()
     for group, key, table in [("skills", "commander_skills", "CommanderSkillGroupData"), ("equipment", "equipment", "EquipmentGroupData")]:
         rows = {r["id"]: r for values in build_data.level0(table).values()

@@ -18,12 +18,13 @@
 
 use std::collections::BTreeMap;
 
+use mechcore_document::build_catalog::{BuildCatalog, ConstructionRow};
 use mechcore_document::{NativeFormation, Placement};
-use serde::Deserialize;
 
-use crate::{Error, Result, rules::AttackConfig};
-
-const DEFAULT_CONSTRUCTIONS: &str = include_str!("../../../../config/constructions.yaml");
+use crate::{
+    Error, Result,
+    rules::{AttackConfig, attack_config_from_catalog},
+};
 
 /// `GameRiver.BuildingType.Special`, which every construction a recording
 /// holds is. The map's own two towers are `EnergyTower` and `ResearchCenter`.
@@ -97,158 +98,71 @@ fn fixed_to_space(raw: i64) -> i64 {
     i64::try_from(scaled).unwrap_or(i64::MAX)
 }
 
-/// Read-only combat metadata for one layout-placeable construction type.
-#[derive(Debug, Clone)]
-pub(crate) struct ConstructionCatalogEntry {
-    pub(crate) layout_name: String,
-    pub(crate) count: i32,
-    pub(crate) max_life: i32,
-    pub(crate) exp: i32,
-    pub(crate) radius_raw_q32: i64,
-    pub(crate) searchable: bool,
-    pub(crate) tower_buff: bool,
-    pub(crate) rotate_speed: i32,
-    pub(crate) attack: Option<AttackConfig>,
-}
-
 /// Every construction the build holds, by the id a layout compiles to.
 #[derive(Debug, Clone)]
 pub(crate) struct Constructions {
-    rows: BTreeMap<i32, Row>,
+    rows: BTreeMap<i32, ConstructionRow>,
     skills: BTreeMap<i32, SkillRow>,
 }
 
 /// One skill a construction fires, as the table carries it.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone)]
 struct SkillRow {
     id: i32,
-    /// The English name the game gives it; none for a skill the game never shows.
-    #[serde(default)]
     name: String,
     attack: AttackConfig,
 }
 
-/// One row of the table, whole.
-///
-/// Every field is named because the table is read with `deny_unknown_fields`:
-/// the shape is the contract, so a re-extraction that adds, drops or renames
-/// one is refused here rather than read past. Most of them are what a
-/// construction *does*, which nothing in this build reads yet.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-#[allow(
-    dead_code,
-    clippy::struct_excessive_bools,
-    reason = "the table's whole shape is what is checked"
-)]
-struct Row {
-    id: i32,
-    name: String,
-    #[serde(default)]
-    layout_name: Option<String>,
-    count: i32,
-    max_life: i32,
-    damage: i32,
-    durability: i32,
-    block_width: i32,
-    space: i32,
-    grid_column_count: i32,
-    grid_row_count: i32,
-    real_row_count: i32,
-    rotate_speed: i32,
-    skill_id: i32,
-    exp: i32,
-    sell_supply: i32,
-    pathfinding_collider_priority: i32,
-    default_actor_visibility: i32,
-    radius: i64,
-    path_radius: i64,
-    attack_angle: i64,
-    special_damage_reduce_rate: i64,
-    has_durability: bool,
-    can_be_bought: bool,
-    can_be_sold: bool,
-    can_be_effected_by_tower_buff: bool,
-    enable_search_target: bool,
-    quick_search_target: bool,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Table {
-    schema: String,
-    constructions: Vec<Row>,
-    #[serde(default)]
-    skills: Vec<SkillRow>,
-}
-
 impl Constructions {
-    /// Reads the tracked table.
+    /// Reads the construction rows and skills from [`BuildCatalog`].
     ///
     /// # Errors
     ///
-    /// Returns an error when the table is not the one this build reads.
-    pub(crate) fn load() -> Result<Self> {
-        Self::parse(DEFAULT_CONSTRUCTIONS)
-    }
-
-    fn parse(text: &str) -> Result<Self> {
-        let table: Table = serde_yaml::from_str(text)
-            .map_err(|error| Error::new(format!("cannot read the construction table: {error}")))?;
-        if table.schema != "mechcore.constructions" {
-            return Err(Error::new(format!(
-                "construction table declares schema {:?}",
-                table.schema
-            )));
-        }
+    /// Returns an error when duplicate construction or skill IDs are present.
+    pub(crate) fn from_build_catalog(raw: &BuildCatalog) -> Result<Self> {
         let mut rows = BTreeMap::new();
-        for row in table.constructions {
-            let id = row.id;
-            if rows.insert(id, row).is_some() {
+        let mut skills = BTreeMap::new();
+        for spec in raw.constructions.values() {
+            let id = spec.row.id;
+            if rows.insert(id, spec.row.clone()).is_some() {
                 return Err(Error::new(format!(
                     "construction table holds construction {id} twice"
                 )));
             }
+            if let Some(skill) = &spec.skill {
+                let skill_id = skill.id;
+                if skills
+                    .insert(
+                        skill_id,
+                        SkillRow {
+                            id: skill.id,
+                            name: skill.name.clone(),
+                            attack: attack_config_from_catalog(&skill.attack),
+                        },
+                    )
+                    .is_some()
+                {
+                    return Err(Error::new(format!(
+                        "construction table holds skill {skill_id} twice"
+                    )));
+                }
+            }
         }
-        let mut skills = BTreeMap::new();
-        for skill in table.skills {
-            let id = skill.id;
-            if skills.insert(id, skill).is_some() {
+        for row in &raw.extra_constructions {
+            let id = row.id;
+            if rows.insert(id, row.clone()).is_some() {
                 return Err(Error::new(format!(
-                    "construction table holds skill {id} twice"
+                    "construction table holds construction {id} twice"
                 )));
             }
         }
         Ok(Self { rows, skills })
     }
 
-    /// Returns validated catalog metadata for every construction with a `layout_name`.
-    pub(crate) fn catalog_entries(&self) -> Result<Vec<ConstructionCatalogEntry>> {
-        let mut entries = Vec::new();
-        for row in self.rows.values() {
-            let Some(layout_name) = row.layout_name.as_ref() else {
-                continue;
-            };
-            let named = format!("construction {} ({})", row.id, row.name);
-            let attack = if row.damage == 0 {
-                None
-            } else {
-                Some(self.skill(row, &named)?)
-            };
-            entries.push(ConstructionCatalogEntry {
-                layout_name: layout_name.clone(),
-                count: row.count,
-                max_life: row.max_life,
-                exp: row.exp,
-                radius_raw_q32: row.radius,
-                searchable: row.enable_search_target,
-                tower_buff: row.can_be_effected_by_tower_buff,
-                rotate_speed: row.rotate_speed,
-                attack,
-            });
-        }
-        Ok(entries)
+    #[cfg(test)]
+    pub(crate) fn load() -> Result<Self> {
+        let doc = mechcore_document::CompiledCatalog::embedded().map_err(Error::new)?;
+        Self::from_build_catalog(&doc.raw)
     }
 
     /// The buildings one placement puts on the board.
@@ -290,7 +204,7 @@ impl Constructions {
         } else {
             Some(self.skill(row, &named)?)
         };
-        let offsets = row.offsets().ok_or_else(|| {
+        let offsets = construction_offsets(row).ok_or_else(|| {
             Error::new(format!(
                 "{named} places {} objects over {} rows, and where they stand is not measured",
                 row.count, row.real_row_count
@@ -328,7 +242,7 @@ impl Constructions {
 
     /// The skill a construction that attacks fires, checked against the two
     /// numbers the construction's row holds for it.
-    fn skill(&self, row: &Row, named: &str) -> Result<AttackConfig> {
+    fn skill(&self, row: &ConstructionRow, named: &str) -> Result<AttackConfig> {
         let skill = self.skills.get(&row.skill_id).ok_or_else(|| {
             Error::new(format!(
                 "{named} attacks for {} with skill {}, which the table does not carry",
@@ -385,32 +299,24 @@ impl Constructions {
     }
 }
 
-impl Row {
-    /// Where this construction's objects stand, relative to the placement, in
-    /// whole metres along x.
-    ///
-    /// One object stands on the placement itself, whatever the row. More than
-    /// one is answered only for a row whose spacing was measured and which
-    /// places them in a single row: `real_row_count` above one is a second
-    /// dimension nobody has read back, and an even count has no object on the
-    /// placement to measure the others from.
-    fn offsets(&self) -> Option<Vec<i64>> {
-        if self.count == 1 {
-            return Some(vec![0]);
-        }
-        let spacing = MEASURED_SPACING
-            .iter()
-            .find_map(|(id, spacing)| (*id == self.id).then_some(*spacing))?;
-        if self.real_row_count != 1 || self.count % 2 == 0 || self.count < 1 {
-            return None;
-        }
-        let middle = i64::from((self.count - 1) / 2);
-        Some(
-            (0..i64::from(self.count))
-                .map(|index| (index - middle) * spacing)
-                .collect(),
-        )
+/// Where this construction's objects stand, relative to the placement, in
+/// whole metres along x.
+fn construction_offsets(row: &ConstructionRow) -> Option<Vec<i64>> {
+    if row.count == 1 {
+        return Some(vec![0]);
     }
+    let spacing = MEASURED_SPACING
+        .iter()
+        .find_map(|(id, spacing)| (*id == row.id).then_some(*spacing))?;
+    if row.real_row_count != 1 || row.count % 2 == 0 || row.count < 1 {
+        return None;
+    }
+    let middle = i64::from((row.count - 1) / 2);
+    Some(
+        (0..i64::from(row.count))
+            .map(|index| (index - middle) * spacing)
+            .collect(),
+    )
 }
 
 #[cfg(test)]

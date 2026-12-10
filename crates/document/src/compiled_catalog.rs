@@ -13,14 +13,12 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 
-use serde::Deserialize;
-
-use crate::board::{TOWER_FOOTPRINT, TOWER_NAMES};
-use crate::catalog::{
-    BattleSkillShape, BattleSkillSpec, NativeFormation, UNIT_CONFIGS,
-    bootstrap_battle_skill_entries, bootstrap_construction_entries, bootstrap_contraption_entries,
-    bootstrap_unit_entries,
+pub use crate::build_catalog::SemanticBindings;
+use crate::build_catalog::{
+    BattleSkillMapRuleSpec, BattleSkillShapeSpec, BuildCatalog, CommanderSkillEffectSpec,
+    ContraptionSpec,
 };
+use crate::catalog::{BattleSkillMapRule, BattleSkillShape, BattleSkillSpec, NativeFormation};
 use crate::compile::EquipmentRow;
 use crate::economy::Economy;
 use crate::layout::{MAX_TOWER_STRENGTHEN_LEVEL, Position, TOWER_COUNT};
@@ -31,12 +29,6 @@ use crate::reinforcement::Config as ReinforcementConfig;
 use crate::skill_effects::EffectsTable as SkillEffectsTable;
 use crate::targets::{Category, UnitRow};
 use crate::territory::{MapDefaults, Territory};
-
-const CONSTRUCTIONS_YAML: &str = include_str!("../../../config/constructions.yaml");
-const ECONOMY_YAML: &str = include_str!("../../../config/economy.yaml");
-const COMMANDER_SKILL_EFFECTS_YAML: &str =
-    include_str!("../../../config/commander_skill_effects.yaml");
-const TECHNOLOGY_EFFECTS_YAML: &str = include_str!("../../../config/technology_effects.yaml");
 
 thread_local! {
     static SCOPED_CATALOGS: RefCell<Vec<Arc<CompiledCatalog>>> = const { RefCell::new(Vec::new()) };
@@ -108,35 +100,6 @@ pub struct TowerCatalog {
     pub max_strengthen_level: i32,
 }
 
-/// Data-driven semantic ID bindings that replace hardcoded build constants.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SemanticBindings {
-    /// Research Center enhancement chains: `(blueprint_id, granted_officer_id)`.
-    pub chain_blueprints: Vec<(i32, i32)>,
-    /// Equipment IDs that grant persistent redeployment mobility.
-    pub mobility_equipments: Vec<i32>,
-    /// Technology `(tech_id, unit_type_name)` pairs that grant persistent mobility.
-    pub mobility_techs: Vec<(i32, String)>,
-    /// Commander skill IDs that allow moving a formation for the current round.
-    pub redeploy_skills: Vec<i32>,
-    /// Commander skill IDs that recover a formation and refund its value.
-    pub recovery_skills: Vec<i32>,
-    /// Commander skill IDs that fill a formation's experience bar.
-    pub training_skills: Vec<i32>,
-    /// Energy tower skill IDs that grant an extra unit purchase this round.
-    pub mass_recruit_skills: Vec<i32>,
-    /// Officer/card IDs that grant a persistent extra unit purchase per round.
-    pub extra_deployment_officers: Vec<i32>,
-    /// Energy tower skill IDs whose combat effects are visible to fights.
-    pub fight_visible_energy_tower_skills: Vec<i32>,
-    /// Commander skill ID for standing battlefield shield airdrops.
-    pub standing_shield_skill: i32,
-    /// Commander skill ID for standing battlefield oil pools.
-    pub standing_oil_skill: i32,
-    /// Default per-unit technology research limit.
-    pub default_research_limit: usize,
-}
-
 /// One choice in the top HUD Energy Tower or Research Center card list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TowerCardChoiceEntry {
@@ -174,6 +137,7 @@ pub struct SkillPresentation {
 
 /// Complete compiled static catalog for one game build.
 pub struct CompiledCatalog {
+    pub raw: Arc<BuildCatalog>,
     pub build: String,
     pub units: BTreeMap<String, UnitCatalogEntry>,
     units_by_id: BTreeMap<i32, String>,
@@ -279,188 +243,68 @@ impl CompiledCatalog {
         f()
     }
 
-    /// Builds a fresh [`CompiledCatalog`] from the build's embedded YAML sources.
+    /// Builds a fresh [`CompiledCatalog`] from the build's embedded JSON catalog.
     ///
     /// # Errors
     ///
-    /// Returns an error if any configuration table fails to parse or fails cross-table validation.
-    #[allow(clippy::too_many_lines)]
+    /// Returns an error if the embedded catalog fails to parse or fails cross-table validation.
     pub fn load_embedded() -> Result<Self, String> {
-        #[derive(Deserialize)]
-        struct UnitHeader {
-            type_name: String,
-            unit_type_id: i32,
-            formation: UnitFormationHeader,
-            #[serde(default)]
-            underground: Option<UnitUndergroundHeader>,
-        }
-        #[derive(Deserialize)]
-        struct UnitFormationHeader {
-            members: u32,
-        }
-        #[derive(Deserialize)]
-        struct UnitUndergroundHeader {
-            enter: f64,
-            exit: f64,
-            exit_keep: f64,
-            attack_range: f64,
-        }
-        #[derive(Deserialize)]
-        struct ConstructionFile {
-            constructions: Vec<ConstructionHeader>,
-        }
-        #[derive(Deserialize)]
-        struct ConstructionHeader {
-            #[serde(default)]
-            layout_name: Option<String>,
-            count: u32,
-        }
-        #[derive(Deserialize)]
-        struct EconomyTowerCardFile {
-            energy_tower_skills: Vec<TowerCardRow>,
-            blueprints: Vec<TowerCardRow>,
-        }
-        #[derive(Deserialize)]
-        struct TowerCardRow {
-            id: i32,
-            name: String,
-            supply: i32,
-            #[serde(default)]
-            granted: i32,
-        }
-        #[derive(Deserialize)]
-        #[allow(
-            clippy::struct_field_names,
-            reason = "fields mirror config/commander_skill_effects.yaml"
-        )]
-        struct SkillEffectsPresentationFile {
-            terrain_skills: Vec<SkillPresentationRow>,
-            damage_skills: Vec<DamagePresentationRow>,
-            support_skills: Vec<PointPresentationRow>,
-            buff_skills: Vec<PointPresentationRow>,
-            shield_skills: Vec<PointPresentationRow>,
-            waypoint_skills: Vec<WaypointPresentationRow>,
-        }
-        #[derive(Deserialize)]
-        struct SkillPresentationRow {
-            id: i32,
-            start_time: i64,
-            sub_effect_interval_time: i64,
-            sub_effect_count: u32,
-            sub_effect_range: i64,
-        }
-        #[derive(Deserialize)]
-        struct DamagePresentationRow {
-            effect_range: i64,
-            #[serde(flatten)]
-            skill: SkillPresentationRow,
-        }
-        #[derive(Deserialize)]
-        struct PointPresentationRow {
-            id: i32,
-            start_time: i64,
-            effect_range: i64,
-        }
-        #[derive(Deserialize)]
-        struct WaypointPresentationRow {
-            id: i32,
-            sub_effect_range: i64,
-        }
-        #[derive(Deserialize)]
-        struct TechnologyEffectsFile {
-            technologies: Vec<TechnologyExitRateRow>,
-        }
-        #[derive(Deserialize)]
-        struct TechnologyExitRateRow {
-            id: i32,
-            unit: String,
-            #[serde(default)]
-            exit_time_rate: Option<i64>,
-        }
+        let raw = Arc::new(BuildCatalog::embedded()?);
+        Self::from_build_catalog(raw)
+    }
 
-        type DeployableSpec = (i32, Option<(i64, i64)>);
+    /// Compiles a [`CompiledCatalog`] from a parsed [`BuildCatalog`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if any section of `raw` fails cross-table validation.
+    #[allow(clippy::too_many_lines)]
+    pub fn from_build_catalog(raw: Arc<BuildCatalog>) -> Result<Self, String> {
+        let build = raw.build.clone();
 
-        let build = crate::economy::game_build().to_owned();
-
-        // 1. Units (deployable + spawned-only) from bootstrap specs + embedded unit YAMLs.
-        let deployable_specs: BTreeMap<&str, DeployableSpec> = bootstrap_unit_entries()
-            .into_iter()
-            .map(|(name, spec)| {
-                let NativeFormation::Unit(id) = spec.native else {
-                    unreachable!("unit bootstrap entry must be NativeFormation::Unit");
-                };
-                (name, (id, spec.footprint))
-            })
-            .collect();
-
+        // 1. Units (deployable + spawned-only).
         let mut units = BTreeMap::new();
         let mut units_by_id = BTreeMap::new();
-        for text in UNIT_CONFIGS {
-            let header: UnitHeader = serde_yaml::from_str(text)
-                .map_err(|error| format!("embedded unit YAML must be valid: {error}"))?;
-            let (deployable, footprint) = match deployable_specs.get(header.type_name.as_str()) {
-                Some(&(expected_id, fp)) => {
-                    if expected_id != header.unit_type_id {
-                        return Err(format!(
-                            "unit {} has id {} in YAML vs {} in bootstrap catalog",
-                            header.type_name, header.unit_type_id, expected_id
-                        ));
-                    }
-                    (true, fp)
-                }
-                None => (false, None),
-            };
-            let research_limit = if matches!(header.unit_type_id, 17 | 29 | 2002) {
-                6
-            } else {
-                4
-            };
-            let underground = header.underground.map(|u| UnitUndergroundTiming {
+        for (name, spec) in &raw.units {
+            let id = i32::try_from(spec.id)
+                .map_err(|_| format!("unit {name} id {} overflows i32", spec.id))?;
+            let footprint = spec.footprint.map(|fp| (fp.width, fp.depth));
+            let underground = spec.underground.map(|u| UnitUndergroundTiming {
                 enter: u.enter,
                 exit: u.exit,
                 exit_keep: u.exit_keep,
                 attack_range: u.attack_range,
             });
-            units_by_id.insert(header.unit_type_id, header.type_name.clone());
+            units_by_id.insert(id, name.clone());
             units.insert(
-                header.type_name.clone(),
+                name.clone(),
                 UnitCatalogEntry {
-                    id: header.unit_type_id,
-                    name: header.type_name,
-                    deployable,
+                    id,
+                    name: name.clone(),
+                    deployable: spec.deployable,
                     footprint,
-                    members: header.formation.members,
-                    research_limit,
+                    members: spec.formation.members,
+                    research_limit: spec.research_limit,
                     underground,
                 },
             );
         }
 
         // 2. Constructions.
-        let construction_file: ConstructionFile = serde_yaml::from_str(CONSTRUCTIONS_YAML)
-            .map_err(|error| format!("config/constructions.yaml: {error}"))?;
-        let mut construction_counts = BTreeMap::new();
-        for row in construction_file.constructions {
-            if let Some(name) = row.layout_name {
-                construction_counts.insert(name, row.count);
-            }
-        }
         let mut constructions = BTreeMap::new();
         let mut constructions_by_id = BTreeMap::new();
-        for (name, spec, offsets) in bootstrap_construction_entries() {
-            let NativeFormation::Construction(id) = spec.native else {
-                unreachable!("construction bootstrap entry must be NativeFormation::Construction");
-            };
-            let count = construction_counts.get(name).copied().unwrap_or(1);
-            constructions_by_id.insert(id, name.to_owned());
+        for (name, spec) in &raw.constructions {
+            let count = u32::try_from(spec.row.count)
+                .map_err(|_| format!("construction {name} count {} is negative", spec.row.count))?;
+            constructions_by_id.insert(spec.row.id, name.clone());
             constructions.insert(
-                name.to_owned(),
+                name.clone(),
                 ConstructionCatalogEntry {
-                    id,
-                    name: name.to_owned(),
-                    footprint: spec.footprint,
+                    id: spec.row.id,
+                    name: name.clone(),
+                    footprint: Some((spec.footprint.width, spec.footprint.depth)),
                     count,
-                    segment_offsets: offsets.to_vec(),
+                    segment_offsets: spec.segment_offsets.clone(),
                 },
             );
         }
@@ -468,70 +312,178 @@ impl CompiledCatalog {
         // 3. Contraptions.
         let mut contraptions = BTreeMap::new();
         let mut contraptions_by_id = BTreeMap::new();
-        for (name, spec) in bootstrap_contraption_entries() {
-            let NativeFormation::Contraption(id) = spec.native else {
-                unreachable!("contraption bootstrap entry must be NativeFormation::Contraption");
+        for (name, spec) in &raw.contraptions {
+            let (id, footprint) = match spec {
+                ContraptionSpec::Shield { id, footprint, .. }
+                | ContraptionSpec::Missile { id, footprint, .. }
+                | ContraptionSpec::Interceptor { id, footprint, .. } => {
+                    (*id, footprint.map(|fp| (fp.width, fp.depth)))
+                }
             };
-            contraptions_by_id.insert(id, name.to_owned());
+            contraptions_by_id.insert(id, name.clone());
             contraptions.insert(
-                name.to_owned(),
+                name.clone(),
                 ContraptionCatalogEntry {
                     id,
-                    name: name.to_owned(),
-                    footprint: spec.footprint,
+                    name: name.clone(),
+                    footprint,
                 },
             );
         }
 
-        // 4. Battle skills.
+        // 4. Battle skills & player presentation geometry.
         let mut battle_skills = BTreeMap::new();
         let mut battle_skills_by_id = BTreeMap::new();
-        for (name, spec) in bootstrap_battle_skill_entries() {
-            battle_skills_by_id.insert(spec.commander_skill_id, name.to_owned());
-            battle_skills.insert(name.to_owned(), spec);
+        let mut skill_presentations = BTreeMap::new();
+        for (name, skill) in &raw.commander_skills {
+            let Some(deploy) = skill.deployment else {
+                continue;
+            };
+            let shape = match deploy.shape {
+                BattleSkillShapeSpec::Circle { radius } => BattleSkillShape::Circle { radius },
+                BattleSkillShapeSpec::RandomCircle {
+                    outer_radius,
+                    radius,
+                } => BattleSkillShape::RandomCircle {
+                    outer_radius,
+                    radius,
+                },
+                BattleSkillShapeSpec::Line { width } => BattleSkillShape::Line { width },
+                BattleSkillShapeSpec::Path { width, max_segment } => {
+                    BattleSkillShape::Path { width, max_segment }
+                }
+            };
+            let map_rule = match deploy.map_rule {
+                BattleSkillMapRuleSpec::Overlap => BattleSkillMapRule::Overlap,
+                BattleSkillMapRuleSpec::Center => BattleSkillMapRule::Center,
+                BattleSkillMapRuleSpec::Contained => BattleSkillMapRule::Contained,
+            };
+            let spec = BattleSkillSpec {
+                commander_skill_id: skill.id,
+                positions: deploy.positions,
+                shape,
+                map_rule,
+                tower_exclusion_radius: deploy.tower_exclusion_radius,
+            };
+            battle_skills_by_id.insert(skill.id, name.clone());
+            battle_skills.insert(name.clone(), spec);
+
+            let geometry = match shape {
+                BattleSkillShape::Line { .. } => SkillPresentationGeometry::Line,
+                BattleSkillShape::Circle { .. } | BattleSkillShape::RandomCircle { .. } => {
+                    SkillPresentationGeometry::Circle
+                }
+                BattleSkillShape::Path { .. } => SkillPresentationGeometry::Path,
+            };
+            let presentation = match &skill.effect {
+                CommanderSkillEffectSpec::Terrain {
+                    start_time,
+                    sub_effect_interval_time,
+                    sub_effect_count,
+                    sub_effect_range,
+                    ..
+                } => Some(SkillPresentation {
+                    id: skill.id,
+                    geometry,
+                    radius_q32: *sub_effect_range,
+                    start_time_q32: *start_time,
+                    interval_time_q32: *sub_effect_interval_time,
+                    count: *sub_effect_count,
+                }),
+                CommanderSkillEffectSpec::Damage {
+                    effect_range,
+                    start_time,
+                    sub_effect_interval_time,
+                    sub_effect_count,
+                    sub_effect_range,
+                    ..
+                } => {
+                    let radius = match shape {
+                        BattleSkillShape::Line { .. } | BattleSkillShape::Path { .. } => {
+                            *sub_effect_range
+                        }
+                        BattleSkillShape::Circle { .. } | BattleSkillShape::RandomCircle { .. } => {
+                            *effect_range
+                        }
+                    };
+                    Some(SkillPresentation {
+                        id: skill.id,
+                        geometry,
+                        radius_q32: radius,
+                        start_time_q32: *start_time,
+                        interval_time_q32: *sub_effect_interval_time,
+                        count: *sub_effect_count,
+                    })
+                }
+                CommanderSkillEffectSpec::Support {
+                    start_time,
+                    effect_range,
+                    ..
+                } => Some(SkillPresentation {
+                    id: skill.id,
+                    geometry,
+                    radius_q32: *effect_range,
+                    // CS_SupportUnit.GetCountDownEffectLifeTime adds APPEAR_DURATION (1s = 1 << 32).
+                    start_time_q32: *start_time + (1_i64 << 32),
+                    interval_time_q32: 0,
+                    count: 1,
+                }),
+                CommanderSkillEffectSpec::Buff {
+                    start_time,
+                    effect_range,
+                    ..
+                }
+                | CommanderSkillEffectSpec::Shield {
+                    start_time,
+                    effect_range,
+                    ..
+                } => Some(SkillPresentation {
+                    id: skill.id,
+                    geometry,
+                    radius_q32: *effect_range,
+                    start_time_q32: *start_time,
+                    interval_time_q32: 0,
+                    count: 1,
+                }),
+                CommanderSkillEffectSpec::Waypoint { sub_effect_range } => {
+                    Some(SkillPresentation {
+                        id: skill.id,
+                        geometry,
+                        radius_q32: *sub_effect_range,
+                        start_time_q32: 0,
+                        interval_time_q32: 0,
+                        count: 1,
+                    })
+                }
+                CommanderSkillEffectSpec::Other { .. } => None,
+            };
+            if let Some(pres) = presentation {
+                skill_presentations.insert(name.clone(), pres);
+            }
         }
 
         // 5. Towers.
         let towers = TowerCatalog {
-            footprint: (TOWER_FOOTPRINT, TOWER_FOOTPRINT),
-            local_positions: vec![
-                TowerLocalPosition {
-                    name: TOWER_NAMES[0].to_owned(),
-                    index: 0,
-                    position: Position { x: -140, y: -170 },
-                },
-                TowerLocalPosition {
-                    name: TOWER_NAMES[1].to_owned(),
-                    index: 1,
-                    position: Position { x: 140, y: -170 },
-                },
-            ],
+            footprint: (raw.tower.footprint.width, raw.tower.footprint.depth),
+            local_positions: raw
+                .tower
+                .local_positions
+                .iter()
+                .map(|pos| TowerLocalPosition {
+                    name: pos.name.clone(),
+                    index: pos.index,
+                    position: pos.position,
+                })
+                .collect(),
             count: TOWER_COUNT,
             max_strengthen_level: MAX_TOWER_STRENGTHEN_LEVEL,
         };
 
-        // 6. Semantic bindings (all previously hardcoded build IDs).
-        let bindings = SemanticBindings {
-            chain_blueprints: vec![(4, 20_310), (401, 20_311), (5, 20_300), (501, 20_301)],
-            mobility_equipments: vec![13_040_001],
-            mobility_techs: vec![
-                (1606, "wasp".to_owned()),
-                (1611, "overlord".to_owned()),
-                (1616, "phoenix".to_owned()),
-            ],
-            redeploy_skills: vec![1_000_001],
-            recovery_skills: vec![900_001, 900_002, 900_003, 900_004],
-            training_skills: vec![1_100_001],
-            mass_recruit_skills: vec![3],
-            extra_deployment_officers: vec![10_004],
-            fight_visible_energy_tower_skills: vec![5, 6],
-            standing_shield_skill: 800_001,
-            standing_oil_skill: 400_002,
-            default_research_limit: 4,
-        };
+        // 6. Semantic bindings.
+        let bindings = raw.bindings.clone();
 
-        // 7. Sub-tables previously cached in per-module OnceLocks.
-        let economy = Economy::load_embedded()?;
+        // 7. Sub-tables.
+        let economy = Economy::from_build_catalog(&raw)?;
         let deployable_unit_ids: BTreeMap<String, i32> = units
             .values()
             .filter(|entry| entry.deployable)
@@ -542,142 +494,70 @@ impl CompiledCatalog {
             .filter(|entry| entry.deployable)
             .map(|entry| (entry.id, entry.name.clone()))
             .collect();
-        let names = Names::load_embedded(&deployable_unit_ids, &deployable_units_by_id)?;
+        let names = Names::from_build_catalog(&raw, &deployable_unit_ids, &deployable_units_by_id)?;
         let loadout = TechLoadoutCatalog::from_economy(&economy)?;
-        let opening = OpeningSetup::load_embedded()?;
-        let reinforcement = ReinforcementConfig::load_embedded()?;
-        let territory = MapDefaults::load_embedded()?;
-        let experience = crate::experience::load_embedded()?;
-        let reactor_damage = ReactorDamageTable::load_embedded()?;
-        let skill_effects = SkillEffectsTable::load_embedded()?;
-        let equipment_targets = crate::compile::load_equipment_rows()?;
-        let unit_categories = crate::targets::load_unit_rows()?
+        let opening = OpeningSetup::from_build_catalog(&raw);
+        let reinforcement = ReinforcementConfig::from_build_catalog(&raw);
+        let territory = MapDefaults::from_build_catalog(&raw)?;
+        let experience = crate::experience::from_build_catalog(&raw)?;
+        let reactor_damage = ReactorDamageTable::from_build_catalog(&raw);
+        let skill_effects = SkillEffectsTable::from_build_catalog(&raw);
+        let equipment_targets = crate::compile::equipment_rows_from_catalog(&raw, &units_by_id);
+        let unit_categories = crate::targets::unit_rows_from_catalog(&raw)
             .into_iter()
             .map(|row| (row.type_name.clone(), row))
             .collect();
 
-        // 8. Player presentation tables.
-        let tower_card_file: EconomyTowerCardFile = serde_yaml::from_str(ECONOMY_YAML)
-            .map_err(|error| format!("config/economy.yaml: {error}"))?;
+        // 8. Player presentation tables (sorted by ID to match HUD order).
+        let mut energy_tower_cards: Vec<TowerCardChoiceEntry> = raw
+            .energy_tower_skills
+            .values()
+            .map(|row| TowerCardChoiceEntry {
+                id: row.id,
+                name: row.name.clone(),
+                supply: row.supply,
+                granted: row.granted,
+            })
+            .collect();
+        energy_tower_cards.sort_by_key(|row| row.id);
+
+        let mut blueprint_cards: Vec<TowerCardChoiceEntry> = raw
+            .blueprints
+            .values()
+            .map(|row| TowerCardChoiceEntry {
+                id: row.id,
+                name: row.name.clone(),
+                supply: row.supply,
+                granted: 0,
+            })
+            .collect();
+        blueprint_cards.sort_by_key(|row| row.id);
+
         let tower_cards = TowerCardCatalog {
-            energy_tower_skills: tower_card_file
-                .energy_tower_skills
-                .into_iter()
-                .map(|row| TowerCardChoiceEntry {
-                    id: row.id,
-                    name: row.name,
-                    supply: row.supply,
-                    granted: row.granted,
-                })
-                .collect(),
-            blueprints: tower_card_file
-                .blueprints
-                .into_iter()
-                .map(|row| TowerCardChoiceEntry {
-                    id: row.id,
-                    name: row.name,
-                    supply: row.supply,
-                    granted: row.granted,
-                })
-                .collect(),
+            energy_tower_skills: energy_tower_cards,
+            blueprints: blueprint_cards,
         };
 
-        let effects_file: SkillEffectsPresentationFile =
-            serde_yaml::from_str(COMMANDER_SKILL_EFFECTS_YAML)
-                .map_err(|error| format!("config/commander_skill_effects.yaml: {error}"))?;
-        let mut skill_presentations = BTreeMap::new();
-        let mut insert_presentation =
-            |id: i32, radius_q32: i64, start_time_q32: i64, interval_time_q32: i64, count: u32| {
-                if let Some(name) = battle_skills_by_id.get(&id)
-                    && let Some(spec) = battle_skills.get(name)
-                {
-                    let geometry = match spec.shape {
-                        BattleSkillShape::Line { .. } => SkillPresentationGeometry::Line,
-                        BattleSkillShape::Circle { .. } | BattleSkillShape::RandomCircle { .. } => {
-                            SkillPresentationGeometry::Circle
-                        }
-                        BattleSkillShape::Path { .. } => SkillPresentationGeometry::Path,
-                    };
-                    skill_presentations.insert(
-                        name.clone(),
-                        SkillPresentation {
-                            id,
-                            geometry,
-                            radius_q32,
-                            start_time_q32,
-                            interval_time_q32,
-                            count,
-                        },
-                    );
-                }
-            };
-        for row in &effects_file.terrain_skills {
-            insert_presentation(
-                row.id,
-                row.sub_effect_range,
-                row.start_time,
-                row.sub_effect_interval_time,
-                row.sub_effect_count,
-            );
-        }
-        for row in &effects_file.damage_skills {
-            let radius = battle_skills_by_id
-                .get(&row.skill.id)
-                .and_then(|name| battle_skills.get(name))
-                .map_or(row.effect_range, |spec| match spec.shape {
-                    BattleSkillShape::Line { .. } | BattleSkillShape::Path { .. } => {
-                        row.skill.sub_effect_range
-                    }
-                    BattleSkillShape::Circle { .. } | BattleSkillShape::RandomCircle { .. } => {
-                        row.effect_range
-                    }
-                });
-            insert_presentation(
-                row.skill.id,
-                radius,
-                row.skill.start_time,
-                row.skill.sub_effect_interval_time,
-                row.skill.sub_effect_count,
-            );
-        }
-        // CS_SupportUnit.GetCountDownEffectLifeTime adds APPEAR_DURATION (1s = 1 << 32).
-        for row in &effects_file.support_skills {
-            insert_presentation(
-                row.id,
-                row.effect_range,
-                row.start_time + (1_i64 << 32),
-                0,
-                1,
-            );
-        }
-        for row in &effects_file.buff_skills {
-            insert_presentation(row.id, row.effect_range, row.start_time, 0, 1);
-        }
-        for row in &effects_file.shield_skills {
-            insert_presentation(row.id, row.effect_range, row.start_time, 0, 1);
-        }
-        for row in &effects_file.waypoint_skills {
-            insert_presentation(row.id, row.sub_effect_range, 0, 0, 1);
-        }
-
-        let tech_file: TechnologyEffectsFile = serde_yaml::from_str(TECHNOLOGY_EFFECTS_YAML)
-            .map_err(|error| format!("config/technology_effects.yaml: {error}"))?;
         #[allow(
             clippy::cast_precision_loss,
             reason = "Q32.32 rate values fit cleanly within f64 mantissa"
         )]
-        let exit_time_rates = tech_file
-            .technologies
-            .into_iter()
-            .filter_map(|row| {
-                Some((
-                    row.id,
-                    (row.unit, (row.exit_time_rate? as f64) / 4_294_967_296.0),
-                ))
-            })
-            .collect();
+        let mut exit_time_rates = BTreeMap::new();
+        for (unit_name, tech_map) in &raw.technologies {
+            for tech in tech_map.values() {
+                if tech.effect.exit_time_rate != 0 {
+                    #[allow(
+                        clippy::cast_precision_loss,
+                        reason = "Q32.32 rate values fit cleanly within f64 mantissa"
+                    )]
+                    let rate = (tech.effect.exit_time_rate as f64) / 4_294_967_296.0;
+                    exit_time_rates.insert(tech.id, (unit_name.clone(), rate));
+                }
+            }
+        }
 
         Ok(Self {
+            raw,
             build,
             units,
             units_by_id,

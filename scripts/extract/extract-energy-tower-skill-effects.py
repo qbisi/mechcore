@@ -16,7 +16,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_data  # noqa: E402
+import catalog_metadata  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -80,16 +82,17 @@ def render(rows):
 
 def main():
     arguments = build_data.arguments(__doc__, lambda parser: parser.add_argument("--check", action="store_true"))
-    output = ROOT / "config/energy_tower_skill_effects.yaml"
+    output = catalog_metadata.extract_dir() / "energy_tower_skill_effects.yaml"
     rows = extract()
     written = render(rows)
     if arguments.check:
         if not output.exists() or output.read_text() != written:
-            sys.exit("config/energy_tower_skill_effects.yaml differs from the build's export")
+            sys.exit(f"{output} differs from the build's export")
         print(f"{len(rows)} energy tower skills agree byte for byte")
     else:
+        output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(written)
-        print(f"{len(rows)} energy tower skills -> {output.relative_to(ROOT)}")
+        print(f"{len(rows)} energy tower skills -> {output}")
 
 
 if __name__ == "__main__":

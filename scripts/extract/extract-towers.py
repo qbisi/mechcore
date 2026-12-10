@@ -26,10 +26,12 @@ import pathlib
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import build_data  # noqa: E402
+import catalog_metadata  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-OUTPUT = ROOT / "config/towers.yaml"
+OUTPUT = catalog_metadata.extract_dir() / "towers.yaml"
 TRAINING_GROUND = 1021
 ONE = 1 << 32
 # The fields that may differ between the five rows. Everything else is the
@@ -155,8 +157,9 @@ def main():
             return 1
         print("config/towers.yaml agrees with the build's export byte for byte")
         return 0
+    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     OUTPUT.write_text(written)
-    print(f"towers of build {build_data.build()} -> {OUTPUT.relative_to(ROOT)}")
+    print(f"towers of build {build_data.build()} -> {OUTPUT}")
     return 0
 
 

@@ -16,6 +16,7 @@
 use serde::{Deserialize, Serialize};
 
 mod board;
+pub mod build_catalog;
 pub mod catalog;
 pub mod compile;
 pub mod compiled_catalog;
@@ -23,7 +24,6 @@ pub mod compiled_catalog;
 pub mod convert;
 pub mod coverage;
 pub mod economy;
-pub mod economy_catalog;
 pub mod experience;
 pub mod fight;
 pub mod fixed;
@@ -51,14 +51,14 @@ pub mod targets;
 pub mod territory;
 pub mod transition;
 
+pub use build_catalog::BuildCatalog;
 pub use catalog::{
-    CHAIN_BLUEPRINTS, NativeFormation, battle_skill_type_from_id, chain_blueprint, chain_officer,
+    NativeFormation, battle_skill_type_from_id, chain_blueprint, chain_officer,
     construction_type_from_id, contraption_type_from_id, unit_type_from_id,
 };
 pub use compile::{BattleSkill, Placement, Plan, SidePlan, compile, compile_layout};
 pub use compiled_catalog::CompiledCatalog;
 pub use economy::{game_build, git_rev, version};
-pub use economy_catalog::{EconomyCatalog, economy_catalog};
 pub use fight::{
     ConstructionOutcome, Fight, FightHash, FightKind, FightOutcome, InterceptorOutcome,
     InterceptorOutcomeStats, MissileOutcome, MissileOutcomeStats, MissileStatus, MissileTarget,

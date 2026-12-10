@@ -242,7 +242,7 @@ and read the numbers with `show --view stats`.
 5. **A measurement has two halves, and only both agreeing make a rule:** what
    the game stores, and what the game computes.
 6. **A rule lands as a table and code, and a refusal comes before a guess.**
-   The numbers go into `config/`, their source into `docs/rules/`, and the
+   The numbers go into `catalogs/<build>.json`, their source into `docs/rules/`, and the
    cases not reached are refused by name.
 
 ## Standard unit layouts
@@ -287,7 +287,7 @@ Without technology a unit has only its main skill: `FightMech`'s constructor
 adds one skill, `mechData.GetMainSkillID()`, and extra skills reach a mech
 only through a technology's `ExtraSkillSystem`. So the definition's second
 condition is met by the main attack alone, and each unit's main skill row
-agrees with its `config/units/` file.
+agrees with its `units.<unit>` entry in `catalogs/<build>.json`.
 
 Every unit is pinned. Each mechanism the recordings exposed is named in
 [`combat.md`](../docs/rules/combat.md). Two of them were read off five of the

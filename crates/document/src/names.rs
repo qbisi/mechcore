@@ -18,14 +18,10 @@
 //! and only their spelling is a name. A name this build does not carry is
 //! refused, and so is a number where a name belongs.
 
-use serde::Deserialize;
 use std::collections::BTreeMap;
 
 use crate::CompiledCatalog;
-
-const NAMES: &str = include_str!("../../../config/names.yaml");
-const ADVANCE_TEAMS: &str = include_str!("../../../config/advance_teams.yaml");
-const UNIT_REINFORCEMENTS: &str = include_str!("../../../config/unit_reinforcements.yaml");
+use crate::build_catalog::BuildCatalog;
 
 /// One kind of row, named both ways.
 #[derive(Default)]
@@ -65,42 +61,6 @@ pub(crate) struct Names {
     owners: BTreeMap<i32, i32>,
 }
 
-#[derive(Deserialize)]
-struct NameFile {
-    officers: BTreeMap<i32, String>,
-    technologies: BTreeMap<String, BTreeMap<i32, String>>,
-    blueprints: BTreeMap<i32, String>,
-    energy_tower_skills: BTreeMap<i32, String>,
-    commander_skills: BTreeMap<i32, String>,
-    equipment: BTreeMap<i32, String>,
-}
-
-#[derive(Deserialize)]
-struct UnitCardFile {
-    cards: Vec<UnitCard>,
-}
-
-#[derive(Deserialize)]
-struct UnitCard {
-    id: i32,
-    unit: i32,
-    squads: i32,
-    level: i32,
-    from_round: i32,
-}
-
-#[derive(Deserialize)]
-struct TeamFile {
-    teams: Vec<Team>,
-}
-
-#[derive(Deserialize)]
-struct Team {
-    id: i32,
-    #[serde(default)]
-    units: Vec<i32>,
-}
-
 pub(crate) fn names() -> &'static Names {
     &CompiledCatalog::embedded()
         .expect("embedded catalog loads")
@@ -108,51 +68,48 @@ pub(crate) fn names() -> &'static Names {
 }
 
 impl Names {
-    #[allow(clippy::too_many_lines)]
-    pub(crate) fn load_embedded(
+    pub(crate) fn from_build_catalog(
+        raw: &BuildCatalog,
         units_by_name: &BTreeMap<String, i32>,
         units_by_id: &BTreeMap<i32, String>,
     ) -> Result<Self, String> {
-        let file: NameFile = serde_yaml::from_str(NAMES).map_err(|error| error.to_string())?;
         let mut officers = Named::default();
-        for (id, name) in file.officers {
-            officers.insert(id, name);
+        for (name, spec) in &raw.officers {
+            officers.insert(spec.id, name.clone());
         }
         let mut technologies = BTreeMap::new();
         let mut owners = BTreeMap::new();
-        for (unit, rows) in file.technologies {
-            let unit = units_by_name
-                .get(&unit)
+        for (unit, rows) in &raw.technologies {
+            let unit_id = units_by_name
+                .get(unit)
                 .copied()
                 .ok_or_else(|| format!("{unit} is not a unit type"))?;
             let mut named = Named::default();
-            for (id, name) in rows {
-                owners.insert(id, unit);
-                named.insert(id, name);
+            for (name, spec) in rows {
+                owners.insert(spec.id, unit_id);
+                named.insert(spec.id, name.clone());
             }
-            technologies.insert(unit, named);
+            technologies.insert(unit_id, named);
         }
         let mut blueprints = Named::default();
-        for (id, name) in file.blueprints {
-            blueprints.insert(id, name);
+        for (name, spec) in &raw.blueprints {
+            blueprints.insert(spec.id, name.clone());
         }
         let mut energy_tower_skills = Named::default();
-        for (id, name) in file.energy_tower_skills {
-            energy_tower_skills.insert(id, name);
+        for (name, spec) in &raw.energy_tower_skills {
+            energy_tower_skills.insert(spec.id, name.clone());
         }
         let mut commander_skills = Named::default();
-        for (id, name) in file.commander_skills {
-            commander_skills.insert(id, name);
+        for (name, spec) in &raw.commander_skills {
+            commander_skills.insert(spec.id, name.clone());
         }
         let mut equipment = Named::default();
-        for (id, name) in file.equipment {
-            equipment.insert(id, name);
+        for (name, spec) in &raw.equipments {
+            equipment.insert(spec.id, name.clone());
         }
-        let cards: UnitCardFile =
-            serde_yaml::from_str(UNIT_REINFORCEMENTS).map_err(|error| error.to_string())?;
         let mut unit_cards = BTreeMap::new();
         let mut unit_card_ids = BTreeMap::new();
-        for card in cards.cards {
+        for card in &raw.unit_reinforcements {
             let unit = units_by_id
                 .get(&card.unit)
                 .ok_or_else(|| format!("unit card {} holds unit {}", card.id, card.unit))?;
@@ -168,8 +125,6 @@ impl Names {
             }
             unit_cards.insert(card.id, name);
         }
-        // A card is named by what it grants, so no two kinds may share an ID or
-        // a name.
         let mut card_names = BTreeMap::new();
         for (id, name) in officers
             .names
@@ -181,34 +136,9 @@ impl Names {
                 return Err(format!("{name} names two reinforcement cards"));
             }
         }
-        // A team is its two unit types, the one it holds three of first. The
-        // file's officer rows are the specialists, which the deal draws from a
-        // pool of their own and never as a team.
-        let teams_file: TeamFile =
-            serde_yaml::from_str(ADVANCE_TEAMS).map_err(|error| error.to_string())?;
         let mut teams = Named::default();
-        for team in teams_file
-            .teams
-            .into_iter()
-            .filter(|team| !team.units.is_empty())
-        {
-            let mut kinds: Vec<i32> = Vec::new();
-            for unit in team.units {
-                if !kinds.contains(&unit) {
-                    kinds.push(unit);
-                }
-            }
-            let name = kinds
-                .iter()
-                .map(|unit| {
-                    units_by_id
-                        .get(unit)
-                        .map(String::as_str)
-                        .ok_or_else(|| format!("team {} holds unit {unit}", team.id))
-                })
-                .collect::<Result<Vec<_>, _>>()?
-                .join("-");
-            teams.insert(team.id, name);
+        for (name, team) in &raw.advance_teams {
+            teams.insert(team.id, name.clone());
         }
         Ok(Self {
             officers,

@@ -4,7 +4,7 @@ The corrections a technology writes onto the unit that researched it, how they
 are encoded, and how they grow with the unit's rank. Which technologies a unit
 may research and what each costs is [unit_techs.md](unit_techs.md)'s.
 
-[`config/technology_effects.yaml`](../../config/technology_effects.yaml) holds
+[`config/technology_effects.yaml`](../../catalogs/README.md) holds
 every technology a unit may research, with the numbers it writes onto its
 unit; `scripts/extract/extract-technology-effects.py` writes it from every list
 of `TechnologyGroupData` in `level0`. A row's `kind` names the list it comes

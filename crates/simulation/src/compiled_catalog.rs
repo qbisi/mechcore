@@ -10,7 +10,7 @@ use std::sync::{Arc, OnceLock};
 
 use mechcore_document::CompiledCatalog;
 
-use crate::fight::{ExperienceTable, super_deployment_config};
+use crate::fight::ExperienceTable;
 use crate::layout::{CommanderSkillEffects, Constructions, Contraptions};
 use crate::modifier::{
     EnergyTowerSkillEffects, EquipmentEffects, OfficerEffects, TechnologyEffects,
@@ -46,7 +46,7 @@ impl SimulationCatalog {
         EMBEDDED
             .get_or_init(|| {
                 let document = CompiledCatalog::embedded()?;
-                Self::load_embedded(Arc::clone(document))
+                Self::from_document(Arc::clone(document))
                     .map(Arc::new)
                     .map_err(|error| error.to_string())
             })
@@ -54,25 +54,27 @@ impl SimulationCatalog {
             .map_err(|message| Error::new(message.clone()))
     }
 
-    /// Loads a fresh [`SimulationCatalog`] from the embedded YAML tables using `document`.
+    /// Loads a fresh [`SimulationCatalog`] from the [`mechcore_document::BuildCatalog`]
+    /// held inside `document`.
     ///
     /// # Errors
     ///
-    /// Returns an error if any simulation table fails to parse or validate.
-    pub fn load_embedded(document: Arc<CompiledCatalog>) -> Result<Self> {
-        let config = SimulationConfig::load()?;
-        let experience = Arc::new(ExperienceTable::load()?);
-        let super_deployment = super_deployment_config()?;
-        let constructions = Constructions::load()?;
-        let contraptions = Contraptions::load()?;
-        let commander_skills = CommanderSkillEffects::load_with_bindings(
-            document.bindings.standing_shield_skill,
-            document.bindings.standing_oil_skill,
-        )?;
-        let technologies = TechnologyEffects::load_for_units(&config.units, &document)?;
-        let equipment = EquipmentEffects::load()?;
-        let officers = OfficerEffects::load()?;
-        let energy_tower = EnergyTowerSkillEffects::load()?;
+    /// Returns an error if any simulation table fails validation.
+    pub fn from_document(document: Arc<CompiledCatalog>) -> Result<Self> {
+        let raw = &document.raw;
+        let config = SimulationConfig::from_build_catalog(raw)?;
+        let experience = Arc::new(ExperienceTable::from_build_catalog(raw));
+        let super_deployment = (
+            raw.constants.super_deployment.travel_time,
+            raw.constants.super_deployment.life_rate,
+        );
+        let constructions = Constructions::from_build_catalog(raw)?;
+        let contraptions = Contraptions::from_build_catalog(raw);
+        let commander_skills = CommanderSkillEffects::from_build_catalog(raw);
+        let technologies = TechnologyEffects::from_build_catalog(raw, &config.units, &document)?;
+        let equipment = EquipmentEffects::from_build_catalog(raw)?;
+        let officers = OfficerEffects::from_build_catalog(raw)?;
+        let energy_tower = EnergyTowerSkillEffects::from_build_catalog(raw)?;
         Ok(Self {
             document,
             config,
@@ -87,6 +89,15 @@ impl SimulationCatalog {
             energy_tower,
             combat_catalog_cache: OnceLock::new(),
         })
+    }
+
+    /// Loads a fresh [`SimulationCatalog`] from the embedded catalog using `document`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if any simulation table fails validation.
+    pub fn load_embedded(document: Arc<CompiledCatalog>) -> Result<Self> {
+        Self::from_document(document)
     }
 
     /// Game build string this simulation catalog targets.

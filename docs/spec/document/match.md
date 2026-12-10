@@ -106,7 +106,7 @@ red: {reactor_core: -240}
 | 根级 | `build` | 规则不变量 | 匹配表所依据的游戏版本 `Application.version`（由 `GAME_VERSION` 钉住） |
 | 根级 | `source` | 溯源元信息 | 产生对局战斗结果的后端：`game` 或 `simulator` |
 | 根级 | `reinforce` | 规则不变量 | 是否启用增援发牌与选择，默认 `true` |
-| 根级 | `max_round` | 规则不变量 | 最大回合数上限（正整数），默认取 `map_id` 在 [config/opening.yaml](../../../config/opening.yaml) 中的预设（地图 `1012` 为 `13`，其余为 `40`） |
+| 根级 | `max_round` | 规则不变量 | 最大回合数上限（正整数），默认取 `map_id` 在 [`catalogs/<build>.json`](../../../catalogs/README.md) `opening.maps` 中的预设（地图 `1012` 为 `13`，其余为 `40`） |
 | 根级 | `map_id` | 规则不变量 | 地图标识，来源同 `BattleInfo.MapID` |
 | 根级 | `seed` | 规则不变量 | 共享随机种子，来源同 `BattleInfo.SystemSeed` |
 | 阵营级 | `blue`/`red.name` | 溯源元信息 | 玩家或 Bot 展示名（来自 `PlayerRecord.name`，省略默认 `blue`/`red`，规范输出恒写出） |
@@ -163,7 +163,7 @@ red: {reactor_core: -240}
 
 ### 1. 第 0 回合语义（`state(0)` + `action(0)`）
 
-- 在完整对局流中，第 0 回合由 [state.md](state.md#1-第-0-回合开局状态round-0) 定义的 `state(0)` 与 [action.md](action.md#choose_advance_team) 定义的 `action(0)` 构成：`state(0)` 记录双方开局 `reactor_core`、可选玩家 `seed`、各 4 组带显式 `core_modify`（须精确等于 [config/advance_teams.yaml](../../../config/advance_teams.yaml) 先遣队与专家修饰之和）的开局备选 `offers`，以及地图生成的对称初始 `constructions`。
+- 在完整对局流中，第 0 回合由 [state.md](state.md#1-第-0-回合开局状态round-0) 定义的 `state(0)` 与 [action.md](action.md#choose_advance_team) 定义的 `action(0)` 构成：`state(0)` 记录双方开局 `reactor_core`、可选玩家 `seed`、各 4 组带显式 `core_modify`（须精确等于 [`catalogs/<build>.json`](../../../catalogs/README.md) `advance_teams` 与开局专家修饰之和）的开局备选 `offers`，以及地图生成的对称初始 `constructions`。
 - `action(0)` 中各方只能包含唯一一条 `choose_advance_team`，其 `index`、`name` 与 `specialist` 必须匹配 `state(0)` 对应阵营的 `offers[index]`；应用该决策后，按 `core_modify` 调整第 0 回合 `reactor_core` 并交付首回合编队与专家，生成 `state(1)`（标准 1v1 在开局前不解锁其他单位、不授予战场技能、双塔强化等级均为 `0`）。
 
 ### 2. 基于种子的发牌核验（`mechcore verify`）

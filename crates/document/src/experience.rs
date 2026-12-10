@@ -5,33 +5,26 @@
 //! game reads it. A level's bar is full at the experience the game asks of the
 //! next level, which is the `maximum` in a formation's `exp: current/maximum`.
 
-use serde::Deserialize;
 use std::collections::BTreeMap;
 
 use crate::CompiledCatalog;
+use crate::build_catalog::BuildCatalog;
 
-const UNIT_EXPERIENCE: &str = include_str!("../../../config/unit_experience.yaml");
-
-#[derive(Deserialize)]
-struct File {
-    units: Vec<Row>,
-}
-
-#[derive(Deserialize)]
-struct Row {
-    #[serde(rename = "type")]
-    type_name: String,
-    upgrade_exp: Vec<i32>,
-}
-
-pub(crate) fn load_embedded() -> Result<BTreeMap<String, Vec<i32>>, String> {
-    let file: File = serde_yaml::from_str(UNIT_EXPERIENCE)
-        .map_err(|error| format!("config/unit_experience.yaml: {error}"))?;
-    Ok(file
-        .units
-        .into_iter()
-        .map(|row| (row.type_name, row.upgrade_exp))
-        .collect())
+pub(crate) fn from_build_catalog(raw: &BuildCatalog) -> Result<BTreeMap<String, Vec<i32>>, String> {
+    let mut table = BTreeMap::new();
+    for (name, unit) in &raw.units {
+        let levels = unit
+            .experience
+            .upgrade_exp
+            .iter()
+            .map(|&value| {
+                i32::try_from(value)
+                    .map_err(|_| format!("unit {name} upgrade_exp {value} overflows i32"))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        table.insert(name.clone(), levels);
+    }
+    Ok(table)
 }
 
 #[cfg(test)]

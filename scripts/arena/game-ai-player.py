@@ -37,13 +37,12 @@ A side with nothing that hits air facing flyers buys only what does.
 
 import argparse
 from bot_round import serve
+import json
 import pathlib
 import random
-import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-CONFIG = ROOT / "config"
 
 # The side's own half, in its own coordinates, its territory toward
 # negative y; the board refuses what does not fit and a nearby place is tried.
@@ -69,42 +68,41 @@ MAX_ROUND = 10
 SHOPPING_STEPS = 20
 
 
-def sections(path):
-    """`names.yaml`'s `id: name` rows by section."""
-    tables, current = {}, None
-    for line in path.read_text().splitlines():
-        if match := re.match(r"^([a-z_]+):\s*$", line):
-            current = tables.setdefault(match.group(1), {})
-        elif current is not None and (match := re.match(r"^\s+(\d+):\s*(\w+)", line)):
-            current[int(match.group(1))] = match.group(2)
-    return tables
+def load_catalog():
+    build = (ROOT / "GAME_VERSION").read_text(encoding="utf-8").strip()
+    return json.loads((ROOT / "catalogs" / f"{build}.json").read_text(encoding="utf-8"))
 
 
-def catalogue():
-    """Each unit type's price, footprint, domain and whether it hits air."""
+def catalogue(cat):
+    """Each deployable unit type's price, footprint, domain and whether it hits air."""
     units = {}
-    price = None
-    for line in (CONFIG / "unit_prices.yaml").read_text().splitlines():
-        if match := re.match(r"^\s+- type: (\w+)", line):
-            price = units.setdefault(match.group(1), {})
-        elif price is not None and (match := re.match(r"^\s+supply: (\d+)", line)):
-            price["supply"] = int(match.group(1))
-    for name, unit in units.items():
-        text = (CONFIG / "units" / f"{name}.yaml").read_text()
-        footprint = re.search(r"footprint: \{width: (\d+), depth: (\d+)\}", text)
-        unit["width"], unit["depth"] = (int(footprint.group(1)), int(footprint.group(2)))
-        unit["air"] = re.search(r"^domain: air", text, re.M) is not None
-        targets = re.search(r"^attack:.*?targets: \{ground: \w+, air: (\w+)\}", text, re.M | re.S)
-        unit["hits_air"] = targets is not None and targets.group(1) == "true"
+    for name, spec in cat["units"].items():
+        if not spec.get("deployable") or "price" not in spec:
+            continue
+        fp = spec["footprint"]
+        units[name] = {
+            "supply": spec["price"]["supply"],
+            "width": fp["width"],
+            "depth": fp["depth"],
+            "air": spec["domain"] == "air",
+            "hits_air": bool(spec["attack"]["targets"]["air"]),
+        }
     return units
 
 
-def blueprints():
-    """The blueprints that grant an officer rather than a commander skill."""
-    text = (CONFIG / "economy.yaml").read_text()
-    names = sections(CONFIG / "names.yaml")["blueprints"]
-    return [names[int(match.group(1))]
-            for match in re.finditer(r"\{id: (\d+), name: [^,]+, supply: \d+, grants_officer", text)]
+def blueprints(cat):
+    """The blueprints that grant an officer rather than a commander skill, in ID order."""
+    return [
+        name
+        for name, _ in sorted(
+            (
+                (name, spec["id"])
+                for name, spec in cat["blueprints"].items()
+                if spec.get("grants_officer") is not None
+            ),
+            key=lambda item: item[1],
+        )
+    ]
 
 
 def decision_state(view):
@@ -114,9 +112,10 @@ def decision_state(view):
 class Player:
     def __init__(self, seed):
         self.draw = random.Random(seed)
-        self.units = catalogue()
-        self.blueprints = blueprints()
-        self.skills = set(sections(CONFIG / "names.yaml")["commander_skills"].values())
+        cat = load_catalog()
+        self.units = catalogue(cat)
+        self.blueprints = blueprints(cat)
+        self.skills = set(cat["commander_skills"].keys())
 
     # The stream.
 

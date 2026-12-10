@@ -5,18 +5,11 @@
 //! error rather than a zero, because a ledger that quietly prices something at
 //! nothing closes by accident.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 use crate::CompiledCatalog;
-
-const UNIT_PRICES: &str = include_str!("../../../config/unit_prices.yaml");
-const UNIT_TECHS: &str = include_str!("../../../config/unit_techs.yaml");
-const REINFORCE_ITEMS: &str = include_str!("../../../config/reinforce_items.yaml");
-const UNIT_REINFORCEMENTS: &str = include_str!("../../../config/unit_reinforcements.yaml");
-const ADVANCE_TEAMS: &str = include_str!("../../../config/advance_teams.yaml");
-const OFFICERS: &str = include_str!("../../../config/officers.yaml");
-const ECONOMY: &str = include_str!("../../../config/economy.yaml");
+use crate::build_catalog::{BuildCatalog, ContraptionSpec};
 
 /// The game version every document this binary writes belongs to.
 ///
@@ -70,8 +63,6 @@ pub(crate) fn require_this_build(stated: &str) -> Result<(), String> {
         ))
     }
 }
-const COMMANDER_SKILLS: &str = include_str!("../../../config/commander_skills.yaml");
-
 /// The prices and payouts of one build.
 #[derive(Debug)]
 pub struct Economy {
@@ -85,6 +76,7 @@ pub struct Economy {
     unit_reinforcements: BTreeMap<i32, UnitReinforcement>,
     officers: BTreeMap<i32, Officer>,
     blueprints: BTreeMap<i32, Blueprint>,
+    blueprint_successors: BTreeMap<i32, i32>,
     tower_strengthen: BTreeMap<i32, i32>,
     energy_tower_skills: BTreeMap<i32, EnergyTowerSkill>,
     round_supply: RoundSupply,
@@ -96,14 +88,14 @@ pub struct Economy {
 }
 
 /// What an ordinary reinforcement card without a custom price costs at each level.
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ReinforceLevel {
     pub level: i32,
     pub supply: i32,
 }
 
 /// A commander skill's two cooldowns, in rounds.
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Cooldown {
     /// Where a slot starts when the skill joins the panel.
     #[serde(rename = "initial_cooldown")]
@@ -111,18 +103,6 @@ pub struct Cooldown {
     /// Where a slot goes when a round spends the skill.
     #[serde(rename = "cooldown")]
     pub spent: i32,
-}
-
-#[derive(Deserialize)]
-struct CommanderSkillFile {
-    skills: Vec<CommanderSkillRow>,
-}
-
-#[derive(Deserialize)]
-struct CommanderSkillRow {
-    id: i32,
-    #[serde(flatten)]
-    cooldown: Cooldown,
 }
 
 /// What one unit costs to buy, to unlock and to raise one level, and whether
@@ -192,7 +172,7 @@ pub struct AdvanceTeam {
 ///
 /// The two halves arrive in different rounds. The unit joins the shop in
 /// `unlock_round`, and the squad itself in the officer's `active_round`.
-#[derive(Clone, Copy, Debug, Deserialize)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct OpeningUnit {
     pub unit: i32,
     pub level: i32,
@@ -223,44 +203,60 @@ pub struct UnitReinforcement {
     pub from_round: i32,
 }
 
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if requires &T"
+)]
+fn is_zero_i32(value: &i32) -> bool {
+    *value == 0
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if requires &T"
+)]
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 /// An officer that changes what its side pays or earns.
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Officer {
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
     pub unit_supply: i32,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
     pub unlock_supply: i32,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
     pub technology_supply: i32,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
     pub upgrade_supply: i32,
     /// The level a unit the officer covers arrives at when bought.
     ///
     /// Elite Specialist recruits every unit at level 2 and Elite Crawler
     /// recruits Crawlers at level 5. The levels are not free: buying pays the
     /// unit's price plus one upgrade for each level above the first.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
     pub shop_unit_level: i32,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
     pub round_supply: i32,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
     pub first_round_supply: i32,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
     pub granted_supply: i32,
     /// Commander skills the officer puts on the panel when it arrives.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub commander_skills: Vec<i32>,
     /// Equipment it hands out when it arrives.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub equipment: Vec<i32>,
     /// `OfficerData.randomEquipment`: it hands out one of `equipment` each
     /// time rather than all of it, drawn from the side's own stream.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_false")]
     pub random_equipment: bool,
     /// The equipment slots it adds to every formation of its side,
     /// `OfficerData.equipmentCountChangeValue`, which build 2.0 added: Equipment
     /// Expansion adds one.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
     pub equipment_slots: i32,
     /// The rounds the officer hands out what it hands out.
     ///
@@ -270,13 +266,13 @@ pub struct Officer {
     /// round 2" and states 2, while Rhino Specialist states 4. `OfficerData.activeRound` is a list from
     /// build 2.0 on, and an officer hands out in every round it lists. Only an
     /// officer with something to hand out states any.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub active_round: Vec<i32>,
     /// A unit it unlocks and hands out a squad of.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opening_unit: Option<OpeningUnit>,
     /// The units a discount applies to. Empty applies to every unit.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub units: Vec<i32>,
 }
 
@@ -295,107 +291,11 @@ pub struct EnergyTowerSkill {
 }
 
 /// The income a round hands out, which every versus map shares.
-#[derive(Clone, Copy, Debug, Deserialize)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct RoundSupply {
     pub first: i32,
     pub increase: i32,
     pub max: i32,
-}
-
-#[derive(Deserialize)]
-struct UnitPriceFile {
-    units: Vec<UnitPrice>,
-}
-
-#[derive(Deserialize)]
-struct UnitTechFile {
-    units: Vec<UnitTechRow>,
-}
-
-#[derive(Deserialize)]
-struct UnitTechRow {
-    unit_id: i32,
-    technologies: Vec<TechnologyPrice>,
-}
-
-#[derive(Deserialize)]
-struct TechnologyPrice {
-    id: i32,
-    supply: i32,
-}
-
-#[derive(Deserialize)]
-struct CardFile {
-    items: Vec<CardPrice>,
-}
-
-#[derive(Deserialize)]
-struct CardPrice {
-    id: i32,
-    #[serde(flatten)]
-    card: Card,
-}
-
-#[derive(Deserialize)]
-struct AdvanceTeamFile {
-    teams: Vec<AdvanceTeamRow>,
-}
-
-#[derive(Deserialize)]
-struct AdvanceTeamRow {
-    id: i32,
-    #[serde(flatten)]
-    team: AdvanceTeam,
-}
-
-#[derive(Deserialize)]
-struct UnitReinforcementFile {
-    cards: Vec<UnitReinforcementRow>,
-}
-
-#[derive(Deserialize)]
-struct UnitReinforcementRow {
-    id: i32,
-    #[serde(flatten)]
-    card: UnitReinforcement,
-}
-
-#[derive(Deserialize)]
-struct OfficerFile {
-    officers: Vec<OfficerRow>,
-}
-
-#[derive(Deserialize)]
-struct OfficerRow {
-    id: i32,
-    #[serde(flatten)]
-    officer: Officer,
-}
-
-#[derive(Deserialize)]
-struct EconomyFile {
-    blueprints: Vec<BlueprintPrice>,
-    reinforce_decline: i32,
-    technology_repeat_step: i32,
-    contraptions: Vec<ContraptionPrice>,
-    constructions: Vec<ConstructionRecovery>,
-    tower_strengthen: Vec<TowerLevel>,
-    energy_tower_skills: Vec<EnergyTowerRow>,
-    round_supply: RoundSupply,
-    reinforce_levels: Vec<ReinforceLevel>,
-}
-
-#[derive(Deserialize)]
-struct ContraptionPrice {
-    id: i32,
-    supply: i32,
-}
-
-#[derive(Deserialize)]
-struct ConstructionRecovery {
-    #[serde(rename = "type")]
-    type_name: String,
-    recovers: i32,
 }
 
 /// What a blueprint costs and what activating it grants.
@@ -408,30 +308,6 @@ pub struct Blueprint {
     /// The officer it produces, if it is a level of an upgrade chain.
     #[serde(default)]
     pub grants_officer: Option<i32>,
-}
-
-#[derive(Deserialize)]
-struct BlueprintPrice {
-    id: i32,
-    #[serde(flatten)]
-    blueprint: Blueprint,
-}
-
-#[derive(Deserialize)]
-struct TowerLevel {
-    level: i32,
-    supply: i32,
-}
-
-#[derive(Deserialize)]
-struct EnergyTowerRow {
-    id: i32,
-    #[serde(flatten)]
-    skill: EnergyTowerSkill,
-}
-
-fn parse<T: serde::de::DeserializeOwned>(source: &str, name: &str) -> Result<T, String> {
-    serde_yaml::from_str(source).map_err(|error| format!("cannot read {name}: {error}"))
 }
 
 impl Economy {
@@ -450,87 +326,212 @@ impl Economy {
         CompiledCatalog::embedded().map(|catalog| &catalog.economy)
     }
 
-    pub(crate) fn load_embedded() -> Result<Self, String> {
-        let units: UnitPriceFile = parse(UNIT_PRICES, "config/unit_prices.yaml")?;
-        let techs: UnitTechFile = parse(UNIT_TECHS, "config/unit_techs.yaml")?;
-        let cards: CardFile = parse(REINFORCE_ITEMS, "config/reinforce_items.yaml")?;
-        let teams: AdvanceTeamFile = parse(ADVANCE_TEAMS, "config/advance_teams.yaml")?;
-        let reinforcements: UnitReinforcementFile =
-            parse(UNIT_REINFORCEMENTS, "config/unit_reinforcements.yaml")?;
-        let officers: OfficerFile = parse(OFFICERS, "config/officers.yaml")?;
-        let economy: EconomyFile = parse(ECONOMY, "config/economy.yaml")?;
-        let skills: CommanderSkillFile = parse(COMMANDER_SKILLS, "config/commander_skills.yaml")?;
+    #[allow(clippy::too_many_lines)]
+    pub(crate) fn from_build_catalog(raw: &BuildCatalog) -> Result<Self, String> {
+        let mut units = BTreeMap::new();
+        for unit in raw.units.values() {
+            let Some(price) = unit.price else {
+                continue;
+            };
+            let unit_id =
+                i32::try_from(unit.id).map_err(|_| format!("unit id {} overflows i32", unit.id))?;
+            units.insert(
+                unit_id,
+                UnitPrice {
+                    unit_id,
+                    supply: price.supply,
+                    upgrade_supply: price.upgrade_supply,
+                    unlock_supply: price.unlock_supply,
+                    wears_equipment: price.wears_equipment,
+                },
+            );
+        }
+
+        let mut technologies = BTreeMap::new();
+        let mut technology_owner = BTreeMap::new();
+        for (unit_name, tech_map) in &raw.technologies {
+            let unit = raw
+                .units
+                .get(unit_name)
+                .ok_or_else(|| format!("technologies reference unknown unit {unit_name}"))?;
+            let unit_id =
+                i32::try_from(unit.id).map_err(|_| format!("unit id {} overflows i32", unit.id))?;
+            for tech in tech_map.values() {
+                technologies.insert(tech.id, tech.supply);
+                technology_owner.insert(tech.id, unit_id);
+            }
+        }
+
+        let mut cards = BTreeMap::new();
+        let mut cooldowns = BTreeMap::new();
+        for skill in raw.commander_skills.values() {
+            cooldowns.insert(skill.id, skill.cooldown);
+            if let Some(card) = skill.card {
+                cards.insert(
+                    skill.id,
+                    Card {
+                        kind: CardKind::CommanderSkill,
+                        supply: card.supply,
+                        upgrade_supply: card.upgrade_supply,
+                        round_supply: card.round_supply,
+                    },
+                );
+            }
+        }
+        for equip in raw.equipments.values() {
+            if let Some(card) = equip.card {
+                cards.insert(
+                    equip.id,
+                    Card {
+                        kind: CardKind::Equipment,
+                        supply: card.supply,
+                        upgrade_supply: card.upgrade_supply,
+                        round_supply: card.round_supply,
+                    },
+                );
+            }
+        }
+
+        let mut officers = BTreeMap::new();
+        let mut advance_teams = BTreeMap::new();
+        for officer in raw.officers.values() {
+            if let Some(card) = officer.card {
+                cards.insert(
+                    officer.id,
+                    Card {
+                        kind: CardKind::Officer,
+                        supply: card.supply,
+                        upgrade_supply: card.upgrade_supply,
+                        round_supply: card.round_supply,
+                    },
+                );
+            }
+            if let Some(reactor_core) = officer.opening_reactor_core {
+                advance_teams.insert(
+                    officer.id,
+                    AdvanceTeam {
+                        kind: OpeningKind::Officer,
+                        units: Vec::new(),
+                        reactor_core,
+                    },
+                );
+            }
+            if let Some(econ) = &officer.economy {
+                officers.insert(officer.id, econ.clone());
+            }
+        }
+        for supply_officer in &raw.supply_reinforcement_officers {
+            officers.insert(
+                supply_officer.id,
+                Officer {
+                    granted_supply: supply_officer.granted_supply,
+                    ..Officer::default()
+                },
+            );
+        }
+        for team in raw.advance_teams.values() {
+            advance_teams.insert(
+                team.id,
+                AdvanceTeam {
+                    kind: OpeningKind::Units,
+                    units: team.units.clone(),
+                    reactor_core: team.reactor_core,
+                },
+            );
+        }
+
+        let unit_reinforcements = raw
+            .unit_reinforcements
+            .iter()
+            .map(|row| {
+                (
+                    row.id,
+                    UnitReinforcement {
+                        supply: row.supply,
+                        unit: row.unit,
+                        squads: row.squads,
+                        level: row.level,
+                        from_round: row.from_round,
+                    },
+                )
+            })
+            .collect();
+
+        let mut blueprints = BTreeMap::new();
+        let mut blueprint_successors = BTreeMap::new();
+        for bp in raw.blueprints.values() {
+            blueprints.insert(
+                bp.id,
+                Blueprint {
+                    supply: bp.supply,
+                    grants_skill: bp.grants_skill,
+                    grants_officer: bp.grants_officer,
+                },
+            );
+            if let Some(next) = bp.successor {
+                blueprint_successors.insert(bp.id, next);
+            }
+        }
+
+        let tower_strengthen = raw
+            .tower
+            .levels
+            .iter()
+            .filter_map(|lvl| Some((i32::from(lvl.level), lvl.supply?)))
+            .collect();
+
+        let energy_tower_skills = raw
+            .energy_tower_skills
+            .values()
+            .map(|skill| {
+                (
+                    skill.id,
+                    EnergyTowerSkill {
+                        shop_unit_level: skill.shop_unit_level,
+                        supply: skill.supply,
+                        granted: skill.granted,
+                        owed: skill.owed,
+                    },
+                )
+            })
+            .collect();
+
+        let constructions = raw
+            .constructions
+            .iter()
+            .map(|(name, spec)| (name.clone(), spec.recovers))
+            .collect();
+
+        let contraptions = raw
+            .contraptions
+            .values()
+            .map(|spec| match spec {
+                ContraptionSpec::Shield { id, supply, .. }
+                | ContraptionSpec::Missile { id, supply, .. }
+                | ContraptionSpec::Interceptor { id, supply, .. } => (*id, *supply),
+            })
+            .collect();
+
+        let econ = &raw.constants.economy;
         Ok(Self {
-            units: units
-                .units
-                .into_iter()
-                .map(|unit| (unit.unit_id, unit))
-                .collect(),
-            technologies: techs
-                .units
-                .iter()
-                .flat_map(|row| &row.technologies)
-                .map(|tech| (tech.id, tech.supply))
-                .collect(),
-            technology_owner: techs
-                .units
-                .iter()
-                .flat_map(|row| row.technologies.iter().map(|tech| (tech.id, row.unit_id)))
-                .collect(),
-            cards: cards
-                .items
-                .into_iter()
-                .map(|card| (card.id, card.card))
-                .collect(),
-            advance_teams: teams
-                .teams
-                .into_iter()
-                .map(|row| (row.id, row.team))
-                .collect(),
-            unit_reinforcements: reinforcements
-                .cards
-                .into_iter()
-                .map(|row| (row.id, row.card))
-                .collect(),
-            officers: officers
-                .officers
-                .into_iter()
-                .map(|row| (row.id, row.officer))
-                .collect(),
-            blueprints: economy
-                .blueprints
-                .into_iter()
-                .map(|row| (row.id, row.blueprint))
-                .collect(),
-            tower_strengthen: economy
-                .tower_strengthen
-                .into_iter()
-                .map(|level| (level.level, level.supply))
-                .collect(),
-            energy_tower_skills: economy
-                .energy_tower_skills
-                .into_iter()
-                .map(|row| (row.id, row.skill))
-                .collect(),
-            constructions: economy
-                .constructions
-                .into_iter()
-                .map(|row| (row.type_name, row.recovers))
-                .collect(),
-            contraptions: economy
-                .contraptions
-                .into_iter()
-                .map(|row| (row.id, row.supply))
-                .collect(),
-            reinforce_decline: economy.reinforce_decline,
-            reinforce_levels: economy.reinforce_levels,
-            technology_repeat_step: economy.technology_repeat_step,
-            round_supply: economy.round_supply,
-            cooldowns: skills
-                .skills
-                .into_iter()
-                .map(|row| (row.id, row.cooldown))
-                .collect(),
+            units,
+            technologies,
+            technology_owner,
+            technology_repeat_step: econ.technology_repeat_step,
+            cards,
+            advance_teams,
+            unit_reinforcements,
+            officers,
+            blueprints,
+            blueprint_successors,
+            tower_strengthen,
+            energy_tower_skills,
+            round_supply: econ.round_supply,
+            constructions,
+            contraptions,
+            reinforce_decline: econ.reinforce_decline,
+            reinforce_levels: econ.reinforce_levels.clone(),
+            cooldowns,
         })
     }
 
@@ -677,19 +678,15 @@ impl Economy {
     /// The blueprint that replaces this one, if it is the first of a chain.
     #[must_use]
     pub fn blueprint_successor(&self, blueprint: i32) -> Option<i32> {
-        match blueprint {
-            4 => Some(401),
-            5 => Some(501),
-            _ => None,
-        }
+        self.blueprint_successors.get(&blueprint).copied()
     }
 
     /// The blueprint this one replaces, if it is the second of a chain.
     #[must_use]
     pub fn blueprint_predecessor(&self, blueprint: i32) -> Option<i32> {
-        [4, 5]
-            .into_iter()
-            .find(|first| self.blueprint_successor(*first) == Some(blueprint))
+        self.blueprint_successors
+            .iter()
+            .find_map(|(&first, &next)| (next == blueprint).then_some(first))
     }
 
     /// What raising a tower to `level` costs.
@@ -733,42 +730,6 @@ impl Economy {
     #[must_use]
     pub fn reinforce_levels(&self) -> &[ReinforceLevel] {
         &self.reinforce_levels
-    }
-
-    pub(crate) fn units_iter(&self) -> impl Iterator<Item = &UnitPrice> {
-        self.units.values()
-    }
-
-    pub(crate) fn constructions_iter(&self) -> impl Iterator<Item = (&str, i32)> {
-        self.constructions.iter().map(|(k, v)| (k.as_str(), *v))
-    }
-
-    pub(crate) fn contraptions_iter(&self) -> impl Iterator<Item = (i32, i32)> {
-        self.contraptions.iter().map(|(k, v)| (*k, *v))
-    }
-
-    pub(crate) fn cards_iter(&self) -> impl Iterator<Item = (i32, &Card)> {
-        self.cards.iter().map(|(k, v)| (*k, v))
-    }
-
-    pub(crate) fn unit_reinforcements_iter(
-        &self,
-    ) -> impl Iterator<Item = (i32, &UnitReinforcement)> {
-        self.unit_reinforcements.iter().map(|(k, v)| (*k, v))
-    }
-
-    pub(crate) fn tower_strengthen_iter(&self) -> impl Iterator<Item = (i32, i32)> {
-        self.tower_strengthen.iter().map(|(k, v)| (*k, *v))
-    }
-
-    pub(crate) fn energy_tower_skills_iter(
-        &self,
-    ) -> impl Iterator<Item = (i32, &EnergyTowerSkill)> {
-        self.energy_tower_skills.iter().map(|(k, v)| (*k, v))
-    }
-
-    pub(crate) fn cooldowns_iter(&self) -> impl Iterator<Item = (i32, Cooldown)> {
-        self.cooldowns.iter().map(|(k, v)| (*k, *v))
     }
 }
 
@@ -867,7 +828,8 @@ mod tests {
         assert_eq!(economy.officer(10002).unwrap().round_supply, 50);
         // The catalogue's chains are the blueprints the tables grant an
         // officer through.
-        for (blueprint, officer) in crate::catalog::CHAIN_BLUEPRINTS {
+        let catalog = crate::CompiledCatalog::embedded().unwrap();
+        for &(blueprint, officer) in &catalog.bindings.chain_blueprints {
             assert_eq!(economy.blueprint_officer(blueprint), Some(officer));
         }
     }

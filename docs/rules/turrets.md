@@ -4,7 +4,7 @@ What a turret does once it stands: when it locks a target, when it fires, how
 often, at what, and what its shot does. What a turret *is*, one object with its
 own life and box, is [constructions.md](constructions.md)'s.
 
-The numbers are in [`config/constructions.yaml`](../../config/constructions.yaml):
+The numbers are in [`config/constructions.yaml`](../../catalogs/README.md):
 the construction row carries the damage, the attack angle, the rotate speed and
 the radius, and its `skills` section carries the `ProjectileSkillData` row each
 turret's `skill_id` names, in the shape a unit's `attack` has: range, interval

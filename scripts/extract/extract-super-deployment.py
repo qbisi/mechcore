@@ -14,7 +14,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_data  # noqa: E402
+import catalog_metadata  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -38,15 +40,16 @@ def render():
 
 def main():
     arguments = build_data.arguments(__doc__, lambda parser: parser.add_argument("--check", action="store_true"))
-    output = ROOT / "config/super_deployment.yaml"
+    output = catalog_metadata.extract_dir() / "super_deployment.yaml"
     written = render()
     if arguments.check:
         if not output.exists() or output.read_text() != written:
-            sys.exit("config/super_deployment.yaml differs from the build's export")
+            sys.exit(f"{output} differs from the build's export")
         print("super deployment agrees byte for byte")
     else:
+        output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(written)
-        print(f"super deployment -> {output.relative_to(ROOT)}")
+        print(f"super deployment -> {output}")
 
 
 if __name__ == "__main__":

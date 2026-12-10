@@ -26,7 +26,9 @@ import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import build_data  # noqa: E402
+import catalog_metadata  # noqa: E402
 
 CONTRAPTION_TYPES = {10001: "shield", 20001: "missile", 30001: "interceptor"}
 # `limitedScene` lists the modes an item can be offered in, and every card a
@@ -42,17 +44,17 @@ OPENING_SCOPE = 2
 # offers what every versus map offers.
 STANDARD_MAP = 1001
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-CATALOG = ROOT / "crates/document/src/catalog.rs"
-UNIT_TECHS = ROOT / "config/unit_techs.yaml"
-REINFORCE = ROOT / "config/reinforce_items.yaml"
-OFFICERS = ROOT / "config/officers.yaml"
-UNIT_REINFORCEMENTS = ROOT / "config/unit_reinforcements.yaml"
-ADVANCE_TEAMS = ROOT / "config/advance_teams.yaml"
-ECONOMY = ROOT / "config/economy.yaml"
-UNIT_PRICES = ROOT / "config/unit_prices.yaml"
-UNIT_EXPERIENCE = ROOT / "config/unit_experience.yaml"
-REACTOR_DAMAGE = ROOT / "config/reactor_damage.yaml"
-COMMANDER_SKILLS = ROOT / "config/commander_skills.yaml"
+OUT = catalog_metadata.extract_dir()
+UNIT_TECHS = OUT / "unit_techs.yaml"
+REINFORCE = OUT / "reinforce_items.yaml"
+OFFICERS = OUT / "officers.yaml"
+UNIT_REINFORCEMENTS = OUT / "unit_reinforcements.yaml"
+ADVANCE_TEAMS = OUT / "advance_teams.yaml"
+ECONOMY = OUT / "economy.yaml"
+UNIT_PRICES = OUT / "unit_prices.yaml"
+UNIT_EXPERIENCE = OUT / "unit_experience.yaml"
+REACTOR_DAMAGE = OUT / "reactor_damage.yaml"
+COMMANDER_SKILLS = OUT / "commander_skills.yaml"
 
 
 def group_rows(name):
@@ -147,14 +149,8 @@ def technology_prices(identifiers):
 
 
 def unit_names():
-    """The public type name of each unit ID, from the crate's own table."""
-    pattern = re.compile(r"^\s+(\d+) => Some\(\(\"(\w+)\"", re.MULTILINE)
-    source = CATALOG.read_text()
-    section = source[source.index("pub const fn unit_type_from_id") :]
-    return {
-        int(match.group(1)): match.group(2)
-        for match in pattern.finditer(section[: section.index("\n}")])
-    }
+    """The public type name of each deployable unit ID, from catalog_metadata."""
+    return {uid: name for uid, (name, _) in catalog_metadata.UNIT_SPECS.items()}
 
 
 def yaml_scalar(text):
@@ -664,6 +660,7 @@ def main():
         )
         lines.append(f"  - {{id: {row['id']}, {build_data.name_field(row)}"
                      f"kind: {row['kind']}, supply: {row['supply']}{extra}}}")
+    OUT.mkdir(parents=True, exist_ok=True)
     REINFORCE.write_text("\n".join(lines) + "\n")
     print(f"cards a standard match can offer: {len(offered)}")
 
@@ -676,20 +673,14 @@ def main():
     UNIT_TECHS.write_text(yaml_units("mechcore.unit_techs", techs))
     UNIT_PRICES.write_text(yaml_units("mechcore.unit_prices", economy))
     sold = {row["id"] for row in structure["cardDatas"]}
-    # A unit only a technology makes has no catalog name, and its unit file
-    # names it: the Spider Mine.
-    made = {}
-    for path in sorted((ROOT / "config/units").glob("*.yaml")):
-        text = path.read_text()
-        unit_id = int(re.search(r"^unit_type_id: (\d+)$", text, re.M).group(1))
-        if unit_id not in names:
-            made[unit_id] = re.search(r"^type_name: (\w+)$", text, re.M).group(1)
+    # Spawned-only units (spider_mine, larva) come from catalog_metadata.
+    made = dict(catalog_metadata.SPAWNED_UNIT_NAMES)
     write_unit_experience({unit: name for unit, name in {**names, **made}.items() if unit in sold},
                           levels)
     write_reactor_damage(names, levels)
     for path in (UNIT_TECHS, UNIT_PRICES, UNIT_EXPERIENCE, REACTOR_DAMAGE, COMMANDER_SKILLS,
                  REINFORCE, UNIT_REINFORCEMENTS, ADVANCE_TEAMS, OFFICERS, ECONOMY):
-        print(f"wrote {path.relative_to(ROOT)}")
+        print(f"wrote {path}")
 
 
 if __name__ == "__main__":
