@@ -17,11 +17,10 @@ recording studies; the earlier native archive remains in Git history.
 | `test_tournament_replays.py` | checks round-limit admission, early-ending and opening-only filtering, and safe resume without a game |
 | `server_replay.py` | reads original server protobuf identity and optional opening Elo labels for tournament collection |
 | `replay.py` | `sync` fetches the corpus into the untracked `work/replay/`; `path` prints its versioned match directory; `publish --source <dir>` validates and uploads collected match YAML, and `--dry-run` checks without publishing |
-| `export-replay-corpus.py` | converts this checkout's version's replays into `work/match/<version>/`, writes each match back as a replay and converts it again, and fails on one that does not come back the same |
-| `verify-matches.py` | runs `mechcore verify` over those matches, adds up the transition coverage, and lists every round the simulator fights whose result differs from the match, with whether `tests/corpus/` pins it, every round it refuses and every comparison skipped with a warning, each match's last round fought on its own |
-| `match-replays.py` | fights every round of both replays, the corpus's and the one its match writes, in the game, and compares the two |
-| `corpus-fights.py` | fights every corpus round in the game into the fight document it records, under `work/fight/<version>/`, each a fixture candidate for `tests/corpus/`; it needs the game |
-| `divergence-issue.py` | the rounds a master commit fights wrong or refuses that its parent did not, as one issue naming the pull request it merged, from the two runs' `verify-matches.py` reports |
+| `export-replay-corpus.py` | converts a local native GRBR directory (`--replay-dir`) into match YAML, writes each match back as a replay and converts it again, failing on any mismatch |
+| `verify-matches.py` | runs `mechcore verify` in parallel stdin batches over `work/replay/tournaments/` + `work/replay/matches/` (or `--match-dir` recursively), summarizes per-build pass counts and transition coverage, and lists differing or refused rounds |
+| `test_verify_matches.py` | checks recursive match discovery, `build:` header filtering, and stdin-batched summarization without requiring a corpus checkout |
+| `match-replays.py` | fights every round of local native replays (`--replay-dir`) and their converted match files (`--match-dir`) in the game and compares the two |
 
 These scripts are manual research tools. Automatic tournament verification
 lives in [mechcore-replay](https://github.com/qbisi/mechcore-replay): newly

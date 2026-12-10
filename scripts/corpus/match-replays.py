@@ -63,6 +63,16 @@ def parse_arguments(root: Path) -> argparse.Namespace:
     parser.add_argument("--mechcore", type=Path, default=root / "target/release/mechcore")
     parser.add_argument("--version", help="the game version (default: this checkout's)")
     parser.add_argument(
+        "--match-dir",
+        type=Path,
+        help="directory of match YAML files (default: work/match/<version>)",
+    )
+    parser.add_argument(
+        "--replay-dir",
+        type=Path,
+        help="directory of source .grbr files (default: work/replay/replays/<version>)",
+    )
+    parser.add_argument(
         "--out",
         type=Path,
         default=Path("/tmp/mechcore/match-replays"),
@@ -467,16 +477,17 @@ def main() -> int:
     root = Path(__file__).resolve().parents[2]
     arguments = parse_arguments(root)
     version = arguments.version or build_data.configured_build()
-    matches = sorted((root / "work/match" / version).glob("*.yaml"))
-    replays = root / "work/replay/replays" / version
+    match_root = (arguments.match_dir or (root / "work/match" / version)).resolve()
+    matches = sorted(match_root.rglob("*.yaml"))
+    replays = (arguments.replay_dir or (root / "work/replay/replays" / version)).resolve()
     if arguments.only:
         matches = [match_doc for match_doc in matches if arguments.only in match_doc.name]
     if not matches:
-        print(f"no match documents under work/match/{version}", file=sys.stderr)
+        print(f"no match documents under {match_root}", file=sys.stderr)
         return 1
     if arguments.recordings:
         # The numbering counts every match document, so a filter would move it.
-        return check_recordings(arguments, sorted((root / "work/match" / version).glob("*.yaml")))
+        return check_recordings(arguments, sorted(match_root.rglob("*.yaml")))
 
     results = []
     for match_doc in matches:

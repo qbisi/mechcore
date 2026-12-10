@@ -1,27 +1,18 @@
 #!/usr/bin/env python3
-"""Convert the complete native replay archive of one version into match documents.
+"""Convert a local native replay archive of one version into match documents.
 
-The corpus is https://github.com/qbisi/mechcore-replay, fetched to
-``work/replay`` by ``scripts/corpus/replay.py sync``: the replays of a version sit
-directly under ``replays/<version>/``. Each is converted without the game by
-``mechcore convert --to match`` into the match YAML of the same basename under
-``work/match/<version>/``, replacing what is there. New collected match documents live separately under
-``matches/<version>/`` and are not inputs to this native round-trip study. A replay the converter
-refuses is reported and makes the run fail, so a version the converter no
-longer reads cannot pass unnoticed.
-
-Conversion is idempotent across the match format: each match is written back
-as a replay (``mechcore convert <match.yaml> --to grbr <replay.grbr>``) and
-converted again, and the second document has to be the first byte for byte. A
-match that does not come back the same fails the run too.
+Native `.grbr` files remain in `mechcore-replay`'s earlier Git history (or local
+research directories), while new collected match documents live under
+`matches/<version>/` and `tournaments/<date>-<region>/` in `work/replay/`.
+Pass `--replay-dir <dir>` to convert local `.grbr` inputs with
+``mechcore convert --to match`` into `--match-dir` (default: ``work/match/<version>/``).
+A replay the converter refuses fails the run, and each converted match is
+round-tripped back to GRBR and re-converted to verify byte-identical idempotence.
 
 Run from anywhere inside the checkout, after a release build:
 
     cargo build --release -p mechcore
-    python3 scripts/corpus/replay.py sync
-    python3 scripts/corpus/export-replay-corpus.py
-
-The version is this checkout's unless ``--version`` names another.
+    python3 scripts/corpus/export-replay-corpus.py --replay-dir <grbr-dir>
 """
 
 from __future__ import annotations
@@ -44,6 +35,11 @@ def parse_arguments(root: Path) -> argparse.Namespace:
     )
     parser.add_argument("--mechcore", type=Path, default=root / "target/release/mechcore")
     parser.add_argument("--version", help="the game version to convert (default: this checkout's)")
+    parser.add_argument(
+        "--replay-dir",
+        type=Path,
+        help="directory of local .grbr replays (default: work/replay/replays/<version>)",
+    )
     parser.add_argument(
         "--match-dir",
         type=Path,
@@ -75,14 +71,14 @@ def main() -> int:
     args = parse_arguments(root)
     executable = args.mechcore.resolve()
     version = args.version or build_data.configured_build()
-    corpus = root / "work" / "replay" / "replays" / version
+    corpus = (args.replay_dir or (root / "work" / "replay" / "replays" / version)).resolve()
     match_dir = (args.match_dir or root / "work" / "match" / version).resolve()
     if not executable.is_file():
         print(f"mechcore executable does not exist: {executable}", file=sys.stderr)
         return 2
     sources = sorted(corpus.glob("*.grbr"))
     if not sources:
-        print(f"no replays of {version} in {corpus}; run scripts/corpus/replay.py sync", file=sys.stderr)
+        print(f"no .grbr replays in {corpus}; pass --replay-dir <dir>", file=sys.stderr)
         return 2
 
     match_dir.mkdir(parents=True, exist_ok=True)
