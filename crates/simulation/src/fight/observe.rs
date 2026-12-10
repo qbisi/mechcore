@@ -727,9 +727,72 @@ impl ObservationPlan {
     }
 }
 
+const DENSE_UNIT_LIMIT: usize = 65_536;
+
+#[derive(Clone, Copy)]
+struct TrackedUnit {
+    uid: u64,
+    seen_live: bool,
+    seen_reborn_on_orig: bool,
+    max_life: Option<i32>,
+    last_team: Option<u32>,
+}
+
+#[derive(Default)]
+struct TrackedUnitMap {
+    slots: Vec<Option<TrackedUnit>>,
+    overflow: BTreeMap<u64, TrackedUnit>,
+}
+
+impl TrackedUnitMap {
+    #[inline]
+    fn contains(&self, raw_id: u64) -> bool {
+        if let Ok(idx) = usize::try_from(raw_id)
+            && idx < DENSE_UNIT_LIMIT
+        {
+            self.slots.get(idx).is_some_and(Option::is_some)
+        } else {
+            self.overflow.contains_key(&raw_id)
+        }
+    }
+
+    #[inline]
+    fn insert(&mut self, raw_id: u64, entry: TrackedUnit) {
+        if let Ok(idx) = usize::try_from(raw_id)
+            && idx < DENSE_UNIT_LIMIT
+        {
+            if idx >= self.slots.len() {
+                self.slots.resize(idx + 1, None);
+            }
+            self.slots[idx] = Some(entry);
+        } else {
+            self.overflow.insert(raw_id, entry);
+        }
+    }
+
+    #[inline]
+    fn get_or_insert_with(
+        &mut self,
+        raw_id: u64,
+        init: impl FnOnce() -> TrackedUnit,
+    ) -> &mut TrackedUnit {
+        if let Ok(idx) = usize::try_from(raw_id)
+            && idx < DENSE_UNIT_LIMIT
+        {
+            if idx >= self.slots.len() {
+                self.slots.resize(idx + 1, None);
+            }
+            self.slots[idx].get_or_insert_with(init)
+        } else {
+            self.overflow.entry(raw_id).or_insert_with(init)
+        }
+    }
+}
+
 #[derive(Default)]
 struct BattleObserver {
     numbering: UnitNumbering,
+    tracked: TrackedUnitMap,
     identities: BTreeMap<ObjectRef, (Option<Seat>, Option<u64>)>,
     opening_deaths: BTreeMap<u64, Option<u32>>,
     first: Option<WorldSnapshot>,
@@ -801,13 +864,30 @@ impl BattleObserver {
                 || sim
                     .actors
                     .iter()
-                    .any(|(id, a)| a.alive() && !self.numbering.has_unit(*id)))
+                    .any(|(id, a)| a.alive() && !self.tracked.contains(*id)))
         {
             let mut state = sim.snapshot();
             if tick == 1 {
                 self.numbering = UnitNumbering::of_first_snapshot(&state, events);
             } else {
                 self.numbering.number_new_units(&state, events);
+            }
+            for (&raw_id, actor) in &sim.actors {
+                if actor.alive()
+                    && !self.tracked.contains(raw_id)
+                    && self.numbering.has_unit(raw_id)
+                {
+                    self.tracked.insert(
+                        raw_id,
+                        TrackedUnit {
+                            uid: self.numbering.unit(raw_id),
+                            seen_live: false,
+                            seen_reborn_on_orig: false,
+                            max_life: None,
+                            last_team: None,
+                        },
+                    );
+                }
             }
             if self.full && tick == 1 {
                 self.numbering.apply(&mut state, &mut []);
@@ -865,26 +945,58 @@ impl BattleObserver {
             if !actor.alive() {
                 continue;
             }
-            let uid = self.numbering.unit(raw_id);
-            self.expanded.units_seen_live.insert(uid);
-            if actor.rebirth_count > 0 && actor.placement.team == actor.original_team {
-                self.expanded.units_seen_reborn_on_orig.insert(uid);
+            let numbering = &self.numbering;
+            let tracked = self.tracked.get_or_insert_with(raw_id, || TrackedUnit {
+                uid: numbering.unit(raw_id),
+                seen_live: false,
+                seen_reborn_on_orig: false,
+                max_life: None,
+                last_team: None,
+            });
+            let uid = tracked.uid;
+            if !tracked.seen_live {
+                self.expanded.units_seen_live.insert(uid);
+                tracked.seen_live = true;
             }
-            self.expanded.unit_max_life.insert(
-                uid,
-                i32::try_from(actor.stats.max_life()).unwrap_or(i32::MAX),
-            );
-            if let Some(&prev) = self.last_team.get(&uid) {
-                if prev != actor.placement.team {
+            if !tracked.seen_reborn_on_orig
+                && actor.rebirth_count > 0
+                && actor.placement.team == actor.original_team
+            {
+                self.expanded.units_seen_reborn_on_orig.insert(uid);
+                tracked.seen_reborn_on_orig = true;
+            }
+            let max_life = i32::try_from(actor.stats.max_life()).unwrap_or(i32::MAX);
+            if tracked.max_life != Some(max_life) {
+                self.expanded.unit_max_life.insert(uid, max_life);
+                tracked.max_life = Some(max_life);
+            }
+            let team = actor.placement.team;
+            match tracked.last_team {
+                Some(prev) if prev == team => {}
+                Some(prev) => {
                     self.expanded
                         .unit_team_changes
                         .entry(uid)
                         .or_default()
-                        .push((tick, prev, actor.placement.team));
-                    self.last_team.insert(uid, actor.placement.team);
+                        .push((tick, prev, team));
+                    self.last_team.insert(uid, team);
+                    tracked.last_team = Some(team);
                 }
-            } else {
-                self.last_team.insert(uid, actor.placement.team);
+                None => {
+                    if let Some(&prev) = self.last_team.get(&uid) {
+                        if prev != team {
+                            self.expanded
+                                .unit_team_changes
+                                .entry(uid)
+                                .or_default()
+                                .push((tick, prev, team));
+                            self.last_team.insert(uid, team);
+                        }
+                    } else {
+                        self.last_team.insert(uid, team);
+                    }
+                    tracked.last_team = Some(team);
+                }
             }
         }
         if terminal && let Some(last) = &self.last {
