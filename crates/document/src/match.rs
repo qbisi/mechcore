@@ -71,8 +71,8 @@ impl Source {
 
 /// Maximum researched technologies for one unit type on one side.
 #[must_use]
-pub const fn research_limit(unit: i32) -> usize {
-    if matches!(unit, 17 | 29 | 2002) { 6 } else { 4 }
+pub fn research_limit(unit: i32) -> usize {
+    crate::CompiledCatalog::with_current(|catalog| catalog.research_limit(unit))
 }
 
 /// The final score, independent of any next-round opening.
@@ -585,12 +585,13 @@ impl StateUnit {
         !self.recovered
             && (self.source != UnitSource::Legacy
                 || crate::mobility::free(self, side)
-                || side.battle_skills.iter().any(|slot| {
-                    crate::mobility::REDEPLOY_SKILLS.contains(&slot.id)
-                        && slot
-                            .release
-                            .as_ref()
-                            .is_some_and(|release| release.target == SkillTarget::Unit(self.index))
+                || crate::CompiledCatalog::with_current(|catalog| {
+                    side.battle_skills.iter().any(|slot| {
+                        catalog.is_redeploy_skill(slot.id)
+                            && slot.release.as_ref().is_some_and(|release| {
+                                release.target == SkillTarget::Unit(self.index)
+                            })
+                    })
                 }))
     }
 
@@ -622,18 +623,19 @@ impl SideState {
 
     pub(crate) fn check_board(&self, opening: bool) -> Result<(), String> {
         let mut indices = BTreeSet::new();
-        let spent: BTreeSet<_> = self
-            .battle_skills
-            .iter()
-            .filter_map(|slot| {
-                if crate::ledger::RECOVERY_SKILLS.contains(&slot.id)
-                    && let SkillTarget::Unit(index) = slot.release.as_ref()?.target
-                {
-                    return Some(index);
-                }
-                None
-            })
-            .collect();
+        let spent: BTreeSet<_> = crate::CompiledCatalog::with_current(|catalog| {
+            self.battle_skills
+                .iter()
+                .filter_map(|slot| {
+                    if catalog.is_recovery_skill(slot.id)
+                        && let SkillTarget::Unit(index) = slot.release.as_ref()?.target
+                    {
+                        return Some(index);
+                    }
+                    None
+                })
+                .collect()
+        });
         for unit in &self.units {
             if !indices.insert(unit.index) {
                 return Err(format!("formation {} appears twice", unit.index));
@@ -739,13 +741,15 @@ pub struct Release {
 
 impl Release {
     pub(crate) fn is_deployment(skill: i32) -> bool {
-        crate::ledger::RECOVERY_SKILLS.contains(&skill)
-            || crate::mobility::REDEPLOY_SKILLS.contains(&skill)
-            || crate::transition::TRAINING_SKILLS.contains(&skill)
+        crate::CompiledCatalog::with_current(|catalog| {
+            catalog.is_recovery_skill(skill)
+                || catalog.is_redeploy_skill(skill)
+                || catalog.is_training_skill(skill)
+        })
     }
 
     fn require_skill(&self, skill: i32) -> Result<(), String> {
-        let valid = if crate::ledger::RECOVERY_SKILLS.contains(&skill) {
+        let valid = if crate::CompiledCatalog::with_current(|c| c.is_recovery_skill(skill)) {
             self.order.is_none() && !matches!(self.target, SkillTarget::Area(_))
         } else if Self::is_deployment(skill) {
             self.order.is_none() && matches!(self.target, SkillTarget::Unit(_))

@@ -10,10 +10,10 @@ use crate::catalog::{
     resolve_unit_type,
 };
 use crate::layout::{
-    BattleSkillEntry, BattleSkillRelease, ContraptionPlacement, FIGHT_VISIBLE_ENERGY_TOWER_SKILLS,
-    Layout, MAX_TOWER_STRENGTHEN_LEVEL, OIL_TERRAIN_GRID_MASK, OIL_TERRAIN_GRID_SIZE,
-    OIL_TERRAIN_POINT_COUNT, OilArea, Position, Region, Side, Standing, StaticPlacement,
-    TOWER_COUNT, Techs, UnitPlacement, UnitSource, require_layout_kind,
+    BattleSkillEntry, BattleSkillRelease, ContraptionPlacement, Layout, MAX_TOWER_STRENGTHEN_LEVEL,
+    OIL_TERRAIN_GRID_MASK, OIL_TERRAIN_GRID_SIZE, OIL_TERRAIN_POINT_COUNT, OilArea, Position,
+    Region, Side, Standing, StaticPlacement, TOWER_COUNT, Techs, UnitPlacement, UnitSource,
+    require_layout_kind,
 };
 use serde_json::Value;
 #[derive(Debug, PartialEq, Eq)]
@@ -343,13 +343,19 @@ struct EquipmentFile {
 }
 
 #[derive(serde::Deserialize)]
-struct EquipmentRow {
+pub(crate) struct EquipmentRow {
     id: i32,
     name: String,
     #[serde(default)]
     mech_type: Vec<i32>,
     #[serde(default)]
     units: Vec<String>,
+}
+
+pub(crate) fn load_equipment_rows() -> Result<Vec<EquipmentRow>, String> {
+    serde_yaml::from_str::<EquipmentFile>(include_str!("../../../config/equipment_effects.yaml"))
+        .map(|file| file.equipment)
+        .map_err(|error| format!("config/equipment_effects.yaml: {error}"))
 }
 
 /// Whether a unit of `type_name` may wear item `equipment`, as
@@ -362,36 +368,29 @@ struct EquipmentRow {
 ///
 /// Returns why the unit may not wear it.
 pub fn wears(type_name: &str, unit_id: i32, equipment: i32) -> Result<(), String> {
-    static ROWS: std::sync::OnceLock<Result<Vec<EquipmentRow>, String>> =
-        std::sync::OnceLock::new();
-    let rows = ROWS
-        .get_or_init(|| {
-            serde_yaml::from_str::<EquipmentFile>(include_str!(
-                "../../../config/equipment_effects.yaml"
-            ))
-            .map(|file| file.equipment)
-            .map_err(|error| format!("config/equipment_effects.yaml: {error}"))
-        })
-        .as_ref()
-        .map_err(Clone::clone)?;
-    if !crate::economy::Economy::embedded()?
-        .unit(unit_id)
-        .is_none_or(|card| card.wears_equipment)
-    {
-        return Err(format!("the {type_name} card wears no equipment"));
-    }
-    let row = rows
-        .iter()
-        .find(|row| row.id == equipment)
-        .ok_or_else(|| format!("equipment {equipment} is not in the equipment table"))?;
-    let category = crate::targets::category(type_name)
-        .ok_or_else(|| format!("unit type {type_name:?} has no unit file"))?;
-    let who = format!("equipment {} ({})", row.id, row.name);
-    if crate::targets::Targets::of_list(&row.mech_type, &row.units, &who).reaches(&category)? {
-        Ok(())
-    } else {
-        Err(format!("{who} does not reach a {type_name}"))
-    }
+    crate::CompiledCatalog::try_with_current(|catalog| {
+        if !catalog
+            .economy
+            .unit(unit_id)
+            .is_none_or(|card| card.wears_equipment)
+        {
+            return Err(format!("the {type_name} card wears no equipment"));
+        }
+        let row = catalog
+            .equipment_targets
+            .iter()
+            .find(|row| row.id == equipment)
+            .ok_or_else(|| format!("equipment {equipment} is not in the equipment table"))?;
+        let category = catalog
+            .unit_category(type_name)
+            .ok_or_else(|| format!("unit type {type_name:?} has no unit file"))?;
+        let who = format!("equipment {} ({})", row.id, row.name);
+        if crate::targets::Targets::of_list(&row.mech_type, &row.units, &who).reaches(&category)? {
+            Ok(())
+        } else {
+            Err(format!("{who} does not reach a {type_name}"))
+        }
+    })
 }
 
 #[allow(clippy::too_many_lines)]
@@ -575,12 +574,14 @@ fn compile_constructions(
                 index,
                 position,
             } = definition;
-            let spec = resolve_construction_type(&type_name).ok_or_else(|| {
-                format!(
-                    "side {side_name} construction type {type_name:?} at ({}, {}) is unknown",
-                    position.x, position.y
-                )
-            })?;
+            let spec =
+                crate::CompiledCatalog::with_current(|c| c.resolve_construction_type(&type_name))
+                    .ok_or_else(|| {
+                    format!(
+                        "side {side_name} construction type {type_name:?} at ({}, {}) is unknown",
+                        position.x, position.y
+                    )
+                })?;
             Ok(Placement {
                 type_name,
                 native: spec.native,
@@ -1422,8 +1423,11 @@ fn validate_unique_positive_ids(side_name: &str, field: &str, ids: &[i32]) -> Re
 
 fn validate_side_modifiers(side_name: &str, side: &Side) -> Result<(), String> {
     let named = |officer: i32| {
-        let name = <crate::names::Officer as crate::names::Kind>::name(officer).unwrap_or("?");
-        format!("{name} ({officer})")
+        crate::CompiledCatalog::with_current(|catalog| {
+            let name = <crate::names::Officer as crate::names::Kind>::name(catalog, officer)
+                .unwrap_or("?");
+            format!("{name} ({officer})")
+        })
     };
     for (index, &officer) in side.officers.iter().enumerate() {
         if side.officers[..index].contains(&officer) && !crate::reinforcement::repeatable(officer)?
@@ -1457,10 +1461,13 @@ fn validate_side_modifiers(side_name: &str, side: &Side) -> Result<(), String> {
     }
 
     let skills = &side.energy_tower_skills;
+    let visible = crate::CompiledCatalog::with_current(|c| {
+        c.bindings.fight_visible_energy_tower_skills.clone()
+    });
     for (index, &skill) in skills.iter().enumerate() {
-        if !FIGHT_VISIBLE_ENERGY_TOWER_SKILLS.contains(&skill) {
+        if !visible.contains(&skill) {
             return Err(format!(
-                "side {side_name} energy_tower_skills[{index}] is {skill}, which no fight can see: a layout carries {FIGHT_VISIBLE_ENERGY_TOWER_SKILLS:?}"
+                "side {side_name} energy_tower_skills[{index}] is {skill}, which no fight can see: a layout carries {visible:?}"
             ));
         }
         if skills[..index].contains(&skill) {

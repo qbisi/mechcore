@@ -7,7 +7,8 @@
 
 use serde::Deserialize;
 use std::collections::BTreeMap;
-use std::sync::OnceLock;
+
+use crate::CompiledCatalog;
 
 const UNIT_EXPERIENCE: &str = include_str!("../../../config/unit_experience.yaml");
 
@@ -23,16 +24,21 @@ struct Row {
     upgrade_exp: Vec<i32>,
 }
 
+pub(crate) fn load_embedded() -> Result<BTreeMap<String, Vec<i32>>, String> {
+    let file: File = serde_yaml::from_str(UNIT_EXPERIENCE)
+        .map_err(|error| format!("config/unit_experience.yaml: {error}"))?;
+    Ok(file
+        .units
+        .into_iter()
+        .map(|row| (row.type_name, row.upgrade_exp))
+        .collect())
+}
+
+#[cfg(test)]
 fn table() -> &'static BTreeMap<String, Vec<i32>> {
-    static TABLE: OnceLock<BTreeMap<String, Vec<i32>>> = OnceLock::new();
-    TABLE.get_or_init(|| {
-        let file: File = serde_yaml::from_str(UNIT_EXPERIENCE)
-            .expect("config/unit_experience.yaml is the table this crate ships");
-        file.units
-            .into_iter()
-            .map(|row| (row.type_name, row.upgrade_exp))
-            .collect()
-    })
+    &CompiledCatalog::embedded()
+        .expect("embedded catalog loads")
+        .experience
 }
 
 /// The highest level a formation reaches.
@@ -45,14 +51,7 @@ pub const MAX_LEVEL: i32 = 9;
 /// for a unit the table does not name and for a level outside 1 through 9.
 #[must_use]
 pub fn full(type_name: &str, level: i32) -> Option<i32> {
-    if !(1..=MAX_LEVEL).contains(&level) {
-        return None;
-    }
-    let row = table().get(type_name)?;
-    let at = usize::try_from(level - 1)
-        .ok()?
-        .min(row.len().checked_sub(1)?);
-    row.get(at).copied()
+    CompiledCatalog::with_current(|catalog| catalog.experience_full(type_name, level))
 }
 
 #[cfg(test)]

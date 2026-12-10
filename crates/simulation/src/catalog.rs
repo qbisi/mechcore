@@ -1,31 +1,28 @@
 //! Build-pinned pure-combat catalog exported via `mechcore rpc catalog`.
 
-use std::{collections::BTreeMap, sync::OnceLock};
+use std::collections::BTreeMap;
 
 use mechcore_document::{
-    EconomyCatalog, Position,
+    CompiledCatalog, EconomyCatalog, Position,
     catalog::{
-        CHAIN_BLUEPRINTS, construction_footprint, contraption_footprint, tower_footprint,
-        tower_local_positions, unit_type_from_id,
+        construction_footprint, contraption_footprint, tower_footprint, tower_local_positions,
+        unit_type_from_id,
     },
-    economy_catalog,
+    economy_catalog::economy_catalog_with,
     fixed::q32_to_f64_rounded,
     names::{
         blueprint_name, commander_skill_name, energy_tower_skill_name, equipment_name,
         officer_name, unit_technology_name,
     },
-    reactor_damage,
     skill_effects::{oil_circle_template_mask, skill_lands_on, skill_schedule_landings},
     targets::{Targets, UnitSize},
 };
 use serde::Serialize;
 
 use crate::{
-    Error, Result,
+    Error, Result, SimulationCatalog,
     data::{Channel, Correction, Index},
-    fight::{
-        APPEAR_TICKS, ExperienceTable, LOGIC_TICK_RATE, MAX_FIGHT_TICKS, super_deployment_config,
-    },
+    fight::{APPEAR_TICKS, ExperienceTable, LOGIC_TICK_RATE, MAX_FIGHT_TICKS},
     layout::{
         BuffRow, CommanderSkillEffects, Constructions, Contraptions, SupportSkillRow,
         TerrainEffect, TerrainKind,
@@ -42,21 +39,31 @@ use crate::{
     },
 };
 
-static COMBAT_CATALOG: OnceLock<serde_json::Value> = OnceLock::new();
-
 /// Returns the cached static catalog (combat + economy) for the embedded `GAME_VERSION`.
 ///
 /// # Errors
 ///
 /// Returns an error if any embedded config table fails validation or conversion.
 pub fn combat_catalog() -> Result<serde_json::Value> {
-    if let Some(cached) = COMBAT_CATALOG.get() {
+    let catalog = SimulationCatalog::embedded()?;
+    combat_catalog_with(catalog)
+}
+
+/// Returns the cached static catalog (combat + economy) JSON for an explicit [`SimulationCatalog`].
+///
+/// # Errors
+///
+/// Returns an error if any table fails validation or serialization.
+pub fn combat_catalog_with(catalog: &SimulationCatalog) -> Result<serde_json::Value> {
+    if let Some(cached) = catalog.combat_catalog_cache.get() {
         return Ok(cached.clone());
     }
-    let catalog = build_catalog()?;
-    let value = serde_json::to_value(catalog)
-        .map_err(|error| Error::new(format!("cannot serialize combat catalog: {error}")))?;
-    let _ = COMBAT_CATALOG.set(value.clone());
+    let value = catalog.document.scope(|| {
+        let built = build_catalog(catalog)?;
+        serde_json::to_value(built)
+            .map_err(|error| Error::new(format!("cannot serialize combat catalog: {error}")))
+    })?;
+    let _ = catalog.combat_catalog_cache.set(value.clone());
     Ok(value)
 }
 
@@ -1122,32 +1129,33 @@ fn unit_name_from_type_id(units: &UnitConfigs, unit_type_id: u32) -> Result<Stri
     )))
 }
 
-fn build_catalog() -> Result<CombatCatalog> {
-    let sim = SimulationConfig::load()?;
-    let exp_table = ExperienceTable::load()?;
-    let constructions_table = Constructions::load()?;
-    let contraptions_table = Contraptions::load()?;
-    let skills_table = CommanderSkillEffects::load()?;
-    let tech_table = TechnologyEffects::load()?;
-    let eq_table = EquipmentEffects::load()?;
-    let officer_table = OfficerEffects::load()?;
-    let tower_skill_table = EnergyTowerSkillEffects::load()?;
+fn build_catalog(catalog: &SimulationCatalog) -> Result<CombatCatalog> {
+    let sim = &catalog.config;
+    let doc = &catalog.document;
+    let exp_table = &catalog.experience;
+    let constructions_table = &catalog.constructions;
+    let contraptions_table = &catalog.contraptions;
+    let skills_table = &catalog.commander_skills;
+    let tech_table = &catalog.technologies;
+    let eq_table = &catalog.equipment;
+    let officer_table = &catalog.officers;
+    let tower_skill_table = &catalog.energy_tower;
 
-    let constants = build_constants(&exp_table, &skills_table)?;
-    let units = build_units(&sim.units, &exp_table)?;
-    let tower = build_tower(&sim)?;
-    let constructions = build_constructions(&constructions_table)?;
-    let contraptions = build_contraptions(&contraptions_table)?;
-    let battle_skills = build_battle_skills(&sim.units, &skills_table)?;
-    let technologies = build_technologies(&sim.units, &tech_table)?;
-    let equipments = build_equipments(&sim.units, &eq_table)?;
-    let (officers, blueprints) = build_officers_and_blueprints(&officer_table)?;
-    let energy_tower_skills = build_energy_tower_skills(&tower_skill_table)?;
-    let economy = economy_catalog().map_err(Error::new)?;
+    let constants = build_constants(doc, catalog.super_deployment, exp_table, skills_table);
+    let units = build_units(doc, &sim.units, exp_table)?;
+    let tower = build_tower(sim)?;
+    let constructions = build_constructions(constructions_table)?;
+    let contraptions = build_contraptions(contraptions_table)?;
+    let battle_skills = build_battle_skills(&sim.units, skills_table)?;
+    let technologies = build_technologies(&sim.units, tech_table)?;
+    let equipments = build_equipments(&sim.units, eq_table)?;
+    let (officers, blueprints) = build_officers_and_blueprints(doc, officer_table)?;
+    let energy_tower_skills = build_energy_tower_skills(tower_skill_table)?;
+    let economy = economy_catalog_with(doc).map_err(Error::new)?;
 
     Ok(CombatCatalog {
         version: mechcore_document::version().to_owned(),
-        build: sim.game_build,
+        build: sim.game_build.clone(),
         constants,
         units,
         tower,
@@ -1164,17 +1172,18 @@ fn build_catalog() -> Result<CombatCatalog> {
 }
 
 fn build_constants(
+    doc: &CompiledCatalog,
+    (travel_time, life_rate_q32): (i64, i64),
     exp_table: &ExperienceTable,
     skills: &CommanderSkillEffects,
-) -> Result<CombatConstants> {
-    let (travel_time, life_rate_q32) = super_deployment_config()?;
-    let (support_q32, rebirth_q32, team_changed_q32) = reactor_damage::score_rates();
+) -> CombatConstants {
+    let (support_q32, rebirth_q32, team_changed_q32) = doc.reactor_score_rates();
     let gf = skills.ground_fire();
     #[allow(clippy::cast_precision_loss)]
     let super_travel = travel_time as f64;
     #[allow(clippy::cast_precision_loss)]
     let assist_range = exp_table.assist_exp_range() as f64;
-    Ok(CombatConstants {
+    CombatConstants {
         tick_rate: LOGIC_TICK_RATE,
         max_fight_ticks: MAX_FIGHT_TICKS,
         super_deployment: SuperDeploymentConstants {
@@ -1194,10 +1203,11 @@ fn build_constants(
             assist_exp_range: assist_range,
             assist_kill_exp_rate: q32_to_f64_rounded(exp_table.assist_kill_exp_rate()),
         },
-    })
+    }
 }
 
 fn build_units(
+    doc: &CompiledCatalog,
     units_cfg: &UnitConfigs,
     exp_table: &ExperienceTable,
 ) -> Result<BTreeMap<String, UnitSpec>> {
@@ -1205,7 +1215,7 @@ fn build_units(
     for cfg in units_cfg.iter() {
         let footprint = i32::try_from(cfg.unit_type_id)
             .ok()
-            .and_then(unit_type_from_id)
+            .and_then(|id| doc.unit_type_from_id(id))
             .map(|(_, size)| FootprintSpec::from(size));
         let deployable = footprint.is_some();
         let slot_size = if deployable {
@@ -1213,7 +1223,8 @@ fn build_units(
         } else {
             None
         };
-        let reactor_score = reactor_damage::scores(cfg.unit_type_id)
+        let reactor_score = doc
+            .reactor_scores(cfg.unit_type_id)
             .ok_or_else(|| {
                 Error::new(format!(
                     "unit {} ({}) missing reactor_damage row",
@@ -2748,6 +2759,7 @@ fn officer_to_side_modifier(id: i32, officer: &Officer) -> Result<SideModifierSp
 }
 
 fn build_officers_and_blueprints(
+    doc: &CompiledCatalog,
     officer_table: &OfficerEffects,
 ) -> Result<(
     BTreeMap<String, SideModifierSpec>,
@@ -2757,10 +2769,7 @@ fn build_officers_and_blueprints(
     let mut blueprints = BTreeMap::new();
     for (id, officer) in officer_table.iter() {
         let spec = officer_to_side_modifier(id, officer)?;
-        if CHAIN_BLUEPRINTS.iter().any(|(_, o_id)| *o_id == id) {
-            let bp_id = mechcore_document::catalog::chain_blueprint(id).ok_or_else(|| {
-                Error::new(format!("officer {id} missing chain blueprint mapping"))
-            })?;
+        if let Some(bp_id) = doc.chain_blueprint(id) {
             let bp_name = blueprint_name(bp_id)
                 .ok_or_else(|| Error::new(format!("blueprint {bp_id} missing public name")))?;
             blueprints.insert(bp_name.to_owned(), spec);

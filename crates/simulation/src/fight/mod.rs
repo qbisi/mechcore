@@ -902,11 +902,50 @@ impl Simulation {
     }
 
     #[allow(clippy::too_many_lines)]
+    fn new_unprepared_with_catalog(
+        layout: &CompiledLayout,
+        catalog: &crate::SimulationCatalog,
+        seed: i32,
+    ) -> Result<Self> {
+        Self::new_unprepared_parts(
+            layout,
+            &catalog.config.units,
+            &catalog.config.towers,
+            &catalog.config.maps,
+            std::sync::Arc::clone(&catalog.experience),
+            catalog.super_deployment,
+            seed,
+        )
+    }
+
+    #[cfg(test)]
     fn new_unprepared(
         layout: &CompiledLayout,
         configs: &UnitConfigs,
         towers: &TowersConfig,
         maps: &MapsConfig,
+        seed: i32,
+    ) -> Result<Self> {
+        let catalog = crate::SimulationCatalog::embedded()?;
+        Self::new_unprepared_parts(
+            layout,
+            configs,
+            towers,
+            maps,
+            std::sync::Arc::clone(&catalog.experience),
+            catalog.super_deployment,
+            seed,
+        )
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn new_unprepared_parts(
+        layout: &CompiledLayout,
+        configs: &UnitConfigs,
+        towers: &TowersConfig,
+        maps: &MapsConfig,
+        experience: std::sync::Arc<experience::ExperienceTable>,
+        super_deployment: (i64, i64),
         seed: i32,
     ) -> Result<Self> {
         for placement in &layout.placements {
@@ -918,7 +957,11 @@ impl Simulation {
             })?;
         }
         let mut actors = initialize_actors(layout, configs, seed)?;
-        let travels = super_deployment::enter_travel(&mut actors, &layout.travel_time_rates)?;
+        let travels = super_deployment::enter_travel(
+            &mut actors,
+            &layout.travel_time_rates,
+            super_deployment,
+        )?;
         let InitialBuildings {
             states: buildings,
             unsearchable,
@@ -1013,7 +1056,7 @@ impl Simulation {
             },
             buffs: tower::BuffState::default(),
             statistics: statistics::StatisticsSystem::default(),
-            exp: experience::ExpSystem::new(building_exp)?,
+            exp: experience::ExpSystem::new(experience, building_exp),
             kills: kills::KillCounts::default(),
             terrain: terrain::TerrainSystem::default(),
             repair: repair::RepairSystem::default(),

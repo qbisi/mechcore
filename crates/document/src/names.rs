@@ -20,7 +20,8 @@
 
 use serde::Deserialize;
 use std::collections::BTreeMap;
-use std::sync::OnceLock;
+
+use crate::CompiledCatalog;
 
 const NAMES: &str = include_str!("../../../config/names.yaml");
 const ADVANCE_TEAMS: &str = include_str!("../../../config/advance_teams.yaml");
@@ -101,122 +102,133 @@ struct Team {
 }
 
 pub(crate) fn names() -> &'static Names {
-    static NAMES_: OnceLock<Names> = OnceLock::new();
-    NAMES_.get_or_init(|| load().unwrap_or_else(|error| panic!("config/names.yaml: {error}")))
+    &CompiledCatalog::embedded()
+        .expect("embedded catalog loads")
+        .names
 }
 
-fn load() -> Result<Names, String> {
-    let file: NameFile = serde_yaml::from_str(NAMES).map_err(|error| error.to_string())?;
-    let mut officers = Named::default();
-    for (id, name) in file.officers {
-        officers.insert(id, name);
-    }
-    let mut technologies = BTreeMap::new();
-    let mut owners = BTreeMap::new();
-    for (unit, rows) in file.technologies {
-        let unit = crate::catalog::unit_id_from_type(&unit)
-            .ok_or_else(|| format!("{unit} is not a unit type"))?;
-        let mut named = Named::default();
-        for (id, name) in rows {
-            owners.insert(id, unit);
-            named.insert(id, name);
+impl Names {
+    #[allow(clippy::too_many_lines)]
+    pub(crate) fn load_embedded(
+        units_by_name: &BTreeMap<String, i32>,
+        units_by_id: &BTreeMap<i32, String>,
+    ) -> Result<Self, String> {
+        let file: NameFile = serde_yaml::from_str(NAMES).map_err(|error| error.to_string())?;
+        let mut officers = Named::default();
+        for (id, name) in file.officers {
+            officers.insert(id, name);
         }
-        technologies.insert(unit, named);
-    }
-    let mut blueprints = Named::default();
-    for (id, name) in file.blueprints {
-        blueprints.insert(id, name);
-    }
-    let mut energy_tower_skills = Named::default();
-    for (id, name) in file.energy_tower_skills {
-        energy_tower_skills.insert(id, name);
-    }
-    let mut commander_skills = Named::default();
-    for (id, name) in file.commander_skills {
-        commander_skills.insert(id, name);
-    }
-    let mut equipment = Named::default();
-    for (id, name) in file.equipment {
-        equipment.insert(id, name);
-    }
-    let cards: UnitCardFile =
-        serde_yaml::from_str(UNIT_REINFORCEMENTS).map_err(|error| error.to_string())?;
-    let mut unit_cards = BTreeMap::new();
-    let mut unit_card_ids = BTreeMap::new();
-    for card in cards.cards {
-        let (unit, _) = crate::catalog::unit_type_from_id(card.unit)
-            .ok_or_else(|| format!("unit card {} holds unit {}", card.id, card.unit))?;
-        let name = format!("{unit}_{}x_lv{}", card.squads, card.level);
-        if unit_card_ids
-            .insert((name.clone(), card.from_round), card.id)
-            .is_some()
+        let mut technologies = BTreeMap::new();
+        let mut owners = BTreeMap::new();
+        for (unit, rows) in file.technologies {
+            let unit = units_by_name
+                .get(&unit)
+                .copied()
+                .ok_or_else(|| format!("{unit} is not a unit type"))?;
+            let mut named = Named::default();
+            for (id, name) in rows {
+                owners.insert(id, unit);
+                named.insert(id, name);
+            }
+            technologies.insert(unit, named);
+        }
+        let mut blueprints = Named::default();
+        for (id, name) in file.blueprints {
+            blueprints.insert(id, name);
+        }
+        let mut energy_tower_skills = Named::default();
+        for (id, name) in file.energy_tower_skills {
+            energy_tower_skills.insert(id, name);
+        }
+        let mut commander_skills = Named::default();
+        for (id, name) in file.commander_skills {
+            commander_skills.insert(id, name);
+        }
+        let mut equipment = Named::default();
+        for (id, name) in file.equipment {
+            equipment.insert(id, name);
+        }
+        let cards: UnitCardFile =
+            serde_yaml::from_str(UNIT_REINFORCEMENTS).map_err(|error| error.to_string())?;
+        let mut unit_cards = BTreeMap::new();
+        let mut unit_card_ids = BTreeMap::new();
+        for card in cards.cards {
+            let unit = units_by_id
+                .get(&card.unit)
+                .ok_or_else(|| format!("unit card {} holds unit {}", card.id, card.unit))?;
+            let name = format!("{unit}_{}x_lv{}", card.squads, card.level);
+            if unit_card_ids
+                .insert((name.clone(), card.from_round), card.id)
+                .is_some()
+            {
+                return Err(format!(
+                    "two unit cards are {name} in round {}",
+                    card.from_round
+                ));
+            }
+            unit_cards.insert(card.id, name);
+        }
+        // A card is named by what it grants, so no two kinds may share an ID or
+        // a name.
+        let mut card_names = BTreeMap::new();
+        for (id, name) in officers
+            .names
+            .iter()
+            .chain(&commander_skills.names)
+            .chain(&equipment.names)
         {
-            return Err(format!(
-                "two unit cards are {name} in round {}",
-                card.from_round
-            ));
-        }
-        unit_cards.insert(card.id, name);
-    }
-    // A card is named by what it grants, so no two kinds may share an ID or
-    // a name.
-    let mut card_names = BTreeMap::new();
-    for (id, name) in officers
-        .names
-        .iter()
-        .chain(&commander_skills.names)
-        .chain(&equipment.names)
-    {
-        if card_names.insert(name.clone(), *id).is_some() {
-            return Err(format!("{name} names two reinforcement cards"));
-        }
-    }
-    // A team is its two unit types, the one it holds three of first. The
-    // file's officer rows are the specialists, which the deal draws from a
-    // pool of their own and never as a team.
-    let teams_file: TeamFile =
-        serde_yaml::from_str(ADVANCE_TEAMS).map_err(|error| error.to_string())?;
-    let mut teams = Named::default();
-    for team in teams_file
-        .teams
-        .into_iter()
-        .filter(|team| !team.units.is_empty())
-    {
-        let mut kinds: Vec<i32> = Vec::new();
-        for unit in team.units {
-            if !kinds.contains(&unit) {
-                kinds.push(unit);
+            if card_names.insert(name.clone(), *id).is_some() {
+                return Err(format!("{name} names two reinforcement cards"));
             }
         }
-        let name = kinds
-            .iter()
-            .map(|unit| {
-                crate::catalog::unit_type_from_id(*unit)
-                    .map(|(name, _)| name)
-                    .ok_or_else(|| format!("team {} holds unit {unit}", team.id))
-            })
-            .collect::<Result<Vec<_>, _>>()?
-            .join("-");
-        teams.insert(team.id, name);
+        // A team is its two unit types, the one it holds three of first. The
+        // file's officer rows are the specialists, which the deal draws from a
+        // pool of their own and never as a team.
+        let teams_file: TeamFile =
+            serde_yaml::from_str(ADVANCE_TEAMS).map_err(|error| error.to_string())?;
+        let mut teams = Named::default();
+        for team in teams_file
+            .teams
+            .into_iter()
+            .filter(|team| !team.units.is_empty())
+        {
+            let mut kinds: Vec<i32> = Vec::new();
+            for unit in team.units {
+                if !kinds.contains(&unit) {
+                    kinds.push(unit);
+                }
+            }
+            let name = kinds
+                .iter()
+                .map(|unit| {
+                    units_by_id
+                        .get(unit)
+                        .map(String::as_str)
+                        .ok_or_else(|| format!("team {} holds unit {unit}", team.id))
+                })
+                .collect::<Result<Vec<_>, _>>()?
+                .join("-");
+            teams.insert(team.id, name);
+        }
+        Ok(Self {
+            officers,
+            teams,
+            blueprints,
+            energy_tower_skills,
+            commander_skills,
+            equipment,
+            unit_cards,
+            unit_card_ids,
+            technologies,
+            owners,
+        })
     }
-    Ok(Names {
-        officers,
-        teams,
-        blueprints,
-        energy_tower_skills,
-        commander_skills,
-        equipment,
-        unit_cards,
-        unit_card_ids,
-        technologies,
-        owners,
-    })
 }
 
 /// The unit a technology belongs to.
 #[must_use]
 pub fn technology_owner(technology: i32) -> Option<i32> {
-    names().owners.get(&technology).copied()
+    CompiledCatalog::with_current(|catalog| catalog.names.owners.get(&technology).copied())
 }
 
 /// An equipment item's name, which a refusal quotes.
@@ -261,20 +273,28 @@ pub fn commander_skill_name(id: i32) -> Option<&'static str> {
 /// Every equipment item the build names, by ascending ID.
 #[must_use]
 pub fn equipment_ids() -> Vec<i32> {
-    names().equipment.names.keys().copied().collect()
+    CompiledCatalog::with_current(|catalog| catalog.names.equipment.names.keys().copied().collect())
 }
 
 /// Every commander skill the build names, by ascending ID.
 #[must_use]
 pub fn commander_skill_ids() -> Vec<i32> {
-    names().commander_skills.names.keys().copied().collect()
+    CompiledCatalog::with_current(|catalog| {
+        catalog
+            .names
+            .commander_skills
+            .names
+            .keys()
+            .copied()
+            .collect()
+    })
 }
 
 /// A kind of named row, as the serde helpers below use it.
 pub(crate) trait Kind {
     const WHAT: &'static str;
-    fn name(id: i32) -> Option<&'static str>;
-    fn id(name: &str) -> Option<i32>;
+    fn name(catalog: &CompiledCatalog, id: i32) -> Option<&str>;
+    fn id(catalog: &CompiledCatalog, name: &str) -> Option<i32>;
 }
 
 macro_rules! kind {
@@ -282,11 +302,11 @@ macro_rules! kind {
         pub(crate) struct $kind;
         impl Kind for $kind {
             const WHAT: &'static str = $what;
-            fn name(id: i32) -> Option<&'static str> {
-                names().$field.name(id)
+            fn name(catalog: &CompiledCatalog, id: i32) -> Option<&str> {
+                catalog.names.$field.name(id)
             }
-            fn id(name: &str) -> Option<i32> {
-                names().$field.id(name)
+            fn id(catalog: &CompiledCatalog, name: &str) -> Option<i32> {
+                catalog.names.$field.id(name)
             }
         }
     };
@@ -303,11 +323,11 @@ kind!(Equipment, equipment, "equipment item");
 pub(crate) struct Contraption;
 impl Kind for Contraption {
     const WHAT: &'static str = "contraption";
-    fn name(id: i32) -> Option<&'static str> {
-        crate::catalog::contraption_type_from_id(id)
+    fn name(catalog: &CompiledCatalog, id: i32) -> Option<&str> {
+        catalog.contraption_type_from_id(id)
     }
-    fn id(name: &str) -> Option<i32> {
-        match crate::catalog::resolve_contraption_type(name)?.native {
+    fn id(catalog: &CompiledCatalog, name: &str) -> Option<i32> {
+        match catalog.resolve_contraption_type(name)?.native {
             crate::catalog::NativeFormation::Contraption(id) => Some(id),
             _ => None,
         }
@@ -319,8 +339,8 @@ impl Kind for Contraption {
 pub(crate) struct Card;
 impl Kind for Card {
     const WHAT: &'static str = "reinforcement card";
-    fn name(id: i32) -> Option<&'static str> {
-        let names = names();
+    fn name(catalog: &CompiledCatalog, id: i32) -> Option<&str> {
+        let names = &catalog.names;
         names
             .officers
             .name(id)
@@ -328,8 +348,8 @@ impl Kind for Card {
             .or_else(|| names.equipment.name(id))
             .or_else(|| names.unit_cards.get(&id).map(String::as_str))
     }
-    fn id(name: &str) -> Option<i32> {
-        let names = names();
+    fn id(catalog: &CompiledCatalog, name: &str) -> Option<i32> {
+        let names = &catalog.names;
         names
             .officers
             .id(name)
@@ -353,49 +373,71 @@ pub(crate) fn is_unit_card(name: &str) -> bool {
 
 /// A card's ID from its name, a unit card's as `name@round`.
 fn card_id(name: &str) -> Result<i32, String> {
-    if let Some((card, round)) = name.split_once('@') {
-        let round: i32 = round
-            .parse()
-            .map_err(|_| format!("{name} names no round"))?;
-        return names()
-            .unit_card_ids
-            .get(&(card.to_owned(), round))
-            .copied()
-            .ok_or_else(|| format!("no unit card is {card} in round {round}"));
-    }
-    if is_unit_card(name) {
-        return Err(format!("unit card {name} is only read within its round"));
-    }
-    Card::id(name).ok_or_else(|| format!("{name} is not a reinforcement card of this build"))
+    CompiledCatalog::with_current(|catalog| {
+        if let Some((card, round)) = name.split_once('@') {
+            let round: i32 = round
+                .parse()
+                .map_err(|_| format!("{name} names no round"))?;
+            return catalog
+                .names
+                .unit_card_ids
+                .get(&(card.to_owned(), round))
+                .copied()
+                .ok_or_else(|| format!("no unit card is {card} in round {round}"));
+        }
+        if is_unit_card(name) {
+            return Err(format!("unit card {name} is only read within its round"));
+        }
+        Card::id(catalog, name)
+            .ok_or_else(|| format!("{name} is not a reinforcement card of this build"))
+    })
 }
 
-pub(crate) fn name_of<K: Kind, E: serde::ser::Error>(id: i32) -> Result<&'static str, E> {
-    K::name(id).ok_or_else(|| E::custom(format!("{} {id} has no name in this build", K::WHAT)))
+pub(crate) fn name_of<K: Kind, E: serde::ser::Error>(id: i32) -> Result<String, E> {
+    CompiledCatalog::with_current(|catalog| {
+        K::name(catalog, id)
+            .map(str::to_owned)
+            .ok_or_else(|| E::custom(format!("{} {id} has no name in this build", K::WHAT)))
+    })
 }
 
 pub(crate) fn id_of<K: Kind, E: serde::de::Error>(name: &str) -> Result<i32, E> {
-    K::id(name).ok_or_else(|| E::custom(format!("no {} of this build is named {name}", K::WHAT)))
+    CompiledCatalog::with_current(|catalog| {
+        K::id(catalog, name)
+            .ok_or_else(|| E::custom(format!("no {} of this build is named {name}", K::WHAT)))
+    })
 }
 
 /// A technology's name, within its unit.
 pub(crate) fn technology_name<E: serde::ser::Error>(
     unit: i32,
     technology: i32,
-) -> Result<&'static str, E> {
-    unit_technology_name(unit, technology).ok_or_else(|| {
-        E::custom(format!(
-            "technology {technology} is not one of unit {unit}'s"
-        ))
+) -> Result<String, E> {
+    CompiledCatalog::with_current(|catalog| {
+        catalog
+            .names
+            .technologies
+            .get(&unit)
+            .and_then(|named| named.name(technology))
+            .map(str::to_owned)
+            .ok_or_else(|| {
+                E::custom(format!(
+                    "technology {technology} is not one of unit {unit}'s"
+                ))
+            })
     })
 }
 
 /// A technology's ID, from its name within its unit.
 pub(crate) fn technology_id<E: serde::de::Error>(unit: i32, name: &str) -> Result<i32, E> {
-    names()
-        .technologies
-        .get(&unit)
-        .and_then(|named| named.id(name))
-        .ok_or_else(|| E::custom(format!("{name} is not a technology of unit {unit}")))
+    CompiledCatalog::with_current(|catalog| {
+        catalog
+            .names
+            .technologies
+            .get(&unit)
+            .and_then(|named| named.id(name))
+            .ok_or_else(|| E::custom(format!("{name} is not a technology of unit {unit}")))
+    })
 }
 
 /// A technology written by its name. Its ID says which unit it belongs to, so
@@ -452,7 +494,7 @@ macro_rules! shapes {
                 ) -> Result<S::Ok, S::Error> {
                     match id {
                         Some(id) => serializer
-                            .serialize_some(crate::names::name_of::<$kind, S::Error>(*id)?),
+                            .serialize_some(&crate::names::name_of::<$kind, S::Error>(*id)?),
                         None => serializer.serialize_none(),
                     }
                 }
@@ -507,7 +549,7 @@ shapes!(contraption, Contraption);
 pub(crate) mod card {
     use serde::{Deserialize, Deserializer, Serializer};
 
-    pub(crate) fn name<E: serde::ser::Error>(id: i32) -> Result<&'static str, E> {
+    pub(crate) fn name<E: serde::ser::Error>(id: i32) -> Result<String, E> {
         crate::names::name_of::<super::Card, E>(id)
     }
 
@@ -585,7 +627,7 @@ pub(crate) mod card {
         ) -> Result<S::Ok, S::Error> {
             match choice {
                 ReinforceChoice::Card(card) => {
-                    serializer.serialize_str(super::name::<S::Error>(*card)?)
+                    serializer.serialize_str(&super::name::<S::Error>(*card)?)
                 }
                 ReinforceChoice::Refund(amount) if *amount >= 0 => {
                     serializer.serialize_str(&format!("refund_{amount}"))
@@ -665,21 +707,18 @@ pub(crate) mod card {
                 .refund
                 .checked_neg()
                 .ok_or_else(|| S::Error::custom("reinforcement refund overflows cost"))?;
-            let economy = crate::economy::Economy::embedded().map_err(S::Error::custom)?;
+            let catalog = crate::CompiledCatalog::current();
+            let economy = &catalog.economy;
             let mut entries = Vec::with_capacity(offers.dealt.len() + 1);
             for &card in &offers.dealt {
-                let name = super::name::<S::Error>(card)?.to_owned();
+                let name = super::name::<S::Error>(card)?;
                 let cost = economy.card(card).ok_or_else(|| {
                     S::Error::custom(format!("reinforcement card {card} has no price"))
                 })?;
                 if let Some(ur) = economy.unit_reinforcement(card) {
-                    let (unit, _) =
-                        crate::catalog::unit_type_from_id(ur.unit).ok_or_else(|| {
-                            S::Error::custom(format!(
-                                "unit card {card} has unknown unit {}",
-                                ur.unit
-                            ))
-                        })?;
+                    let (unit, _) = catalog.unit_type_from_id(ur.unit).ok_or_else(|| {
+                        S::Error::custom(format!("unit card {card} has unknown unit {}", ur.unit))
+                    })?;
                     entries.push(OfferEntry::Unit {
                         name,
                         unit: unit.to_owned(),
@@ -733,7 +772,8 @@ pub(crate) mod card {
                     ));
                 }
             };
-            let economy = crate::economy::Economy::embedded().map_err(D::Error::custom)?;
+            let catalog = crate::CompiledCatalog::current();
+            let economy = &catalog.economy;
             let mut dealt = Vec::with_capacity(entries.len());
             for entry in entries {
                 let id = match entry {
@@ -762,8 +802,7 @@ pub(crate) mod card {
                         let ur = economy.unit_reinforcement(id).ok_or_else(|| {
                             D::Error::custom(format!("{name} is not a unit reinforcement card"))
                         })?;
-                        let expected_unit =
-                            crate::catalog::unit_type_from_id(ur.unit).map(|(u, _)| u);
+                        let expected_unit = catalog.unit_type_from_id(ur.unit).map(|(u, _)| u);
                         if expected_unit != Some(unit.as_str())
                             || ur.level != level
                             || ur.squads != squads
@@ -843,18 +882,19 @@ pub(crate) mod technologies {
 /// standard 1v1 technology is enabled, otherwise an unpadded Base64url bitset
 /// of enabled standard 1v1 technology IDs sorted ascending), while `--expanded`
 /// formatting writes this mapping by name. Deserialization accepts both forms.
+pub(crate) use loadout::TechLoadoutCatalog;
+
 pub mod loadout {
     use serde::de::MapAccess;
     use serde::{Deserializer, Serializer};
     use std::borrow::Borrow;
     use std::collections::BTreeMap;
     use std::fmt;
-    use std::sync::OnceLock;
 
     const BASE64URL: &[u8; 64] =
         b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
-    struct TechCatalog {
+    pub(crate) struct TechLoadoutCatalog {
         /// `(tech_id, unit_id)` for every standard 1v1 technology, sorted by `tech_id`.
         techs: Vec<(i32, i32)>,
         index_by_id: BTreeMap<i32, usize>,
@@ -864,50 +904,45 @@ pub mod loadout {
         trailing_b64_mask: u8,
     }
 
-    fn catalog() -> Result<&'static TechCatalog, String> {
-        static CATALOG: OnceLock<Result<TechCatalog, String>> = OnceLock::new();
-        CATALOG
-            .get_or_init(|| {
-                let economy = crate::economy::Economy::embedded()?;
-                let mut techs = Vec::new();
-                for (unit, list) in economy.unit_technologies() {
-                    for tech in list {
-                        techs.push((tech, unit));
-                    }
+    impl TechLoadoutCatalog {
+        pub(crate) fn from_economy(economy: &crate::economy::Economy) -> Result<Self, String> {
+            let mut techs = Vec::new();
+            for (unit, list) in economy.unit_technologies() {
+                for tech in list {
+                    techs.push((tech, unit));
                 }
-                techs.sort_unstable_by_key(|(tech, _)| *tech);
-                let mut index_by_id = BTreeMap::new();
-                for (bit, (tech, _)) in techs.iter().enumerate() {
-                    if index_by_id.insert(*tech, bit).is_some() {
-                        return Err(format!("duplicate standard technology ID {tech}"));
-                    }
+            }
+            techs.sort_unstable_by_key(|(tech, _)| *tech);
+            let mut index_by_id = BTreeMap::new();
+            for (bit, (tech, _)) in techs.iter().enumerate() {
+                if index_by_id.insert(*tech, bit).is_some() {
+                    return Err(format!("duplicate standard technology ID {tech}"));
                 }
-                let count = techs.len();
-                let bytes_len = count.div_ceil(8);
-                let encoded_len = (bytes_len * 4).div_ceil(3);
-                let rem_bits = count % 8;
-                let trailing_byte_mask = if rem_bits == 0 {
-                    u8::MAX
-                } else {
-                    (1u8 << rem_bits) - 1
-                };
-                let b64_rem_bits = (bytes_len * 8) % 6;
-                let trailing_b64_mask = if b64_rem_bits == 0 {
-                    0
-                } else {
-                    (1u8 << (6 - b64_rem_bits)) - 1
-                };
-                Ok(TechCatalog {
-                    techs,
-                    index_by_id,
-                    bytes_len,
-                    encoded_len,
-                    trailing_byte_mask,
-                    trailing_b64_mask,
-                })
+            }
+            let count = techs.len();
+            let bytes_len = count.div_ceil(8);
+            let encoded_len = (bytes_len * 4).div_ceil(3);
+            let rem_bits = count % 8;
+            let trailing_byte_mask = if rem_bits == 0 {
+                u8::MAX
+            } else {
+                (1u8 << rem_bits) - 1
+            };
+            let b64_rem_bits = (bytes_len * 8) % 6;
+            let trailing_b64_mask = if b64_rem_bits == 0 {
+                0
+            } else {
+                (1u8 << (6 - b64_rem_bits)) - 1
+            };
+            Ok(Self {
+                techs,
+                index_by_id,
+                bytes_len,
+                encoded_len,
+                trailing_byte_mask,
+                trailing_b64_mask,
             })
-            .as_ref()
-            .map_err(Clone::clone)
+        }
     }
 
     fn encode_b64url(bytes: &[u8]) -> String {
@@ -941,64 +976,66 @@ pub mod loadout {
     }
 
     fn decode_compact(text: &str) -> Result<BTreeMap<i32, Vec<i32>>, String> {
-        let cat = catalog()?;
-        if text == "full" {
-            return Ok(crate::economy::Economy::embedded()?.unit_technologies());
-        }
-        let bytes = text.as_bytes();
-        if bytes.len() != cat.encoded_len {
-            return Err(format!(
-                "compact tech_loadout must be \"full\" or {} base64url characters, not {}",
-                cat.encoded_len,
-                bytes.len()
-            ));
-        }
-        let mut sextets = Vec::with_capacity(bytes.len());
-        for (at, &ch) in bytes.iter().enumerate() {
-            let val = b64url_value(ch).ok_or_else(|| {
-                format!(
-                    "compact tech_loadout has invalid base64url character {:?} at {at}",
-                    ch as char
-                )
-            })?;
-            sextets.push(val);
-        }
-        if let Some(&last) = sextets.last()
-            && (last & cat.trailing_b64_mask) != 0
-        {
-            return Err("compact tech_loadout has nonzero base64url padding bits".into());
-        }
-        let mut raw = Vec::with_capacity(cat.bytes_len);
-        for chunk in sextets.chunks(4) {
-            let (c0, c1) = (chunk[0], chunk[1]);
-            raw.push((c0 << 2) | (c1 >> 4));
-            if chunk.len() >= 3 {
-                let c2 = chunk[2];
-                raw.push((c1 << 4) | (c2 >> 2));
-                if chunk.len() == 4 {
-                    raw.push((c2 << 6) | chunk[3]);
+        crate::CompiledCatalog::try_with_current(|compiled| {
+            let cat = &compiled.loadout;
+            if text == "full" {
+                return Ok(compiled.economy.unit_technologies());
+            }
+            let bytes = text.as_bytes();
+            if bytes.len() != cat.encoded_len {
+                return Err(format!(
+                    "compact tech_loadout must be \"full\" or {} base64url characters, not {}",
+                    cat.encoded_len,
+                    bytes.len()
+                ));
+            }
+            let mut sextets = Vec::with_capacity(bytes.len());
+            for (at, &ch) in bytes.iter().enumerate() {
+                let val = b64url_value(ch).ok_or_else(|| {
+                    format!(
+                        "compact tech_loadout has invalid base64url character {:?} at {at}",
+                        ch as char
+                    )
+                })?;
+                sextets.push(val);
+            }
+            if let Some(&last) = sextets.last()
+                && (last & cat.trailing_b64_mask) != 0
+            {
+                return Err("compact tech_loadout has nonzero base64url padding bits".into());
+            }
+            let mut raw = Vec::with_capacity(cat.bytes_len);
+            for chunk in sextets.chunks(4) {
+                let (c0, c1) = (chunk[0], chunk[1]);
+                raw.push((c0 << 2) | (c1 >> 4));
+                if chunk.len() >= 3 {
+                    let c2 = chunk[2];
+                    raw.push((c1 << 4) | (c2 >> 2));
+                    if chunk.len() == 4 {
+                        raw.push((c2 << 6) | chunk[3]);
+                    }
                 }
             }
-        }
-        debug_assert_eq!(raw.len(), cat.bytes_len);
-        if (raw[cat.bytes_len - 1] & !cat.trailing_byte_mask) != 0 {
-            return Err("compact tech_loadout sets bits past the technology table".into());
-        }
-        let mut enabled = 0usize;
-        let mut map: BTreeMap<i32, Vec<i32>> = BTreeMap::new();
-        for (bit, &(tech, unit)) in cat.techs.iter().enumerate() {
-            if ((raw[bit / 8] >> (bit % 8)) & 1) != 0 {
-                enabled += 1;
-                map.entry(unit).or_default().push(tech);
+            debug_assert_eq!(raw.len(), cat.bytes_len);
+            if (raw[cat.bytes_len - 1] & !cat.trailing_byte_mask) != 0 {
+                return Err("compact tech_loadout sets bits past the technology table".into());
             }
-        }
-        if enabled == cat.techs.len() {
-            return Err("full tech_loadout must be written as `full`".into());
-        }
-        for list in map.values_mut() {
-            list.sort_unstable();
-        }
-        Ok(map)
+            let mut enabled = 0usize;
+            let mut map: BTreeMap<i32, Vec<i32>> = BTreeMap::new();
+            for (bit, &(tech, unit)) in cat.techs.iter().enumerate() {
+                if ((raw[bit / 8] >> (bit % 8)) & 1) != 0 {
+                    enabled += 1;
+                    map.entry(unit).or_default().push(tech);
+                }
+            }
+            if enabled == cat.techs.len() {
+                return Err("full tech_loadout must be written as `full`".into());
+            }
+            for list in map.values_mut() {
+                list.sort_unstable();
+            }
+            Ok(map)
+        })
     }
 
     /// Writes a compact loadout (`"full"` or a 42-char base64url positive bitset).
@@ -1012,7 +1049,8 @@ pub mod loadout {
         M: Borrow<BTreeMap<i32, Vec<i32>>>,
     {
         use serde::ser::Error;
-        let cat = catalog().map_err(S::Error::custom)?;
+        let compiled = crate::CompiledCatalog::current();
+        let cat = &compiled.loadout;
         let mut buf = vec![0u8; cat.bytes_len];
         let mut count = 0usize;
         for (&unit, technologies) in map.borrow() {
@@ -1053,10 +1091,12 @@ pub mod loadout {
         M: Borrow<BTreeMap<i32, Vec<i32>>>,
     {
         use serde::ser::Error;
+        let compiled = crate::CompiledCatalog::current();
         let mut rows = Vec::new();
         for (unit, technologies) in map.borrow() {
-            let name = crate::catalog::unit_type_from_id(*unit)
-                .map(|(name, _)| name)
+            let name = compiled
+                .unit_type_from_id(*unit)
+                .map(|(name, _)| name.to_owned())
                 .ok_or_else(|| {
                     S::Error::custom(format!("unit ID {unit} has no type name in this build"))
                 })?;
@@ -1175,7 +1215,8 @@ pub mod loadout {
             // Last base64 char of 31 bytes has 4 unused low bits -> 'B' sets bit 0.
             assert!(decode_compact(&format!("{}B", "A".repeat(41))).is_err());
             // All-ones encoding for full table must be written as "full".
-            let cat = catalog().unwrap();
+            let compiled = crate::CompiledCatalog::embedded().unwrap();
+            let cat = &compiled.loadout;
             let mut full_bytes = vec![0xffu8; cat.bytes_len];
             full_bytes[cat.bytes_len - 1] = cat.trailing_byte_mask;
             let all_ones = encode_b64url(&full_bytes);

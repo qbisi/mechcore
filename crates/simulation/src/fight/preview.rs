@@ -113,12 +113,11 @@ fn relation(rows: &mut Vec<PreviewRelation>, target: &str, in_range: bool) {
 pub(crate) fn preview(
     layout: &CompiledLayout,
     original: &mechcore_document::Layout,
-    config: &SimulationConfig,
+    catalog: &crate::SimulationCatalog,
     seed: i32,
     seed_source: &'static str,
 ) -> Result<DeploymentPreview> {
-    let mut simulation =
-        Simulation::new_unprepared(layout, &config.units, &config.towers, &config.maps, seed)?;
+    let mut simulation = Simulation::new_unprepared_with_catalog(layout, catalog, seed)?;
     simulation.prepare_and_enter_fight()?;
     // A construction has no deployment presearch lock. Forecast its first
     // lock search at these frozen positions, using the actual shared selector.
@@ -441,12 +440,12 @@ mod tests {
     use super::*;
 
     fn preview_document(document: &[u8]) -> Result<DeploymentPreview> {
-        let config = SimulationConfig::load()?;
+        let catalog = crate::SimulationCatalog::embedded()?;
         let original = mechcore_document::parse_embedded_yaml(document).map_err(Error::new)?;
         let (layout_seed, layout) =
-            crate::layout::compile_deployment(original.clone(), &config.units, true)?;
+            crate::layout::compile_deployment(original.clone(), catalog, true)?;
         let seed = layout_seed.unwrap_or(1);
-        super::preview(&layout, &original, &config, seed, "layout")
+        super::preview(&layout, &original, catalog, seed, "layout")
     }
 
     #[test]
@@ -600,16 +599,14 @@ mod tests {
             b["attack_damage_ground"].as_i64().unwrap()
                 > a["attack_damage_ground"].as_i64().unwrap()
         );
-        let config = SimulationConfig::load().unwrap();
+        let catalog = crate::SimulationCatalog::embedded().unwrap();
         let (_, layout) = crate::layout::compile_deployment(
             mechcore_document::parse_embedded_yaml(MULTI.as_bytes()).unwrap(),
-            &config.units,
+            catalog,
             true,
         )
         .unwrap();
-        let mut simulation =
-            Simulation::new_unprepared(&layout, &config.units, &config.towers, &config.maps, 42)
-                .unwrap();
+        let mut simulation = Simulation::new_unprepared_with_catalog(&layout, catalog, 42).unwrap();
         simulation.prepare_and_enter_fight().unwrap();
         for member in &base
             .objects

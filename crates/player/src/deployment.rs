@@ -1,12 +1,11 @@
 //! The map's committed skill deployments, read from the embedded
 //! layout. Their presentation is independent of the damage or terrain.
 
-use mechcore_document::{BattleSkillEntry, Layout, battle_skill_type_from_id};
-use serde::{Deserialize, Serialize};
+use mechcore_document::compiled_catalog::SkillPresentationGeometry;
+use mechcore_document::{BattleSkillEntry, CompiledCatalog, Layout};
+use serde::Serialize;
 
 use crate::timeline::{centimetres, scaled};
-
-const EFFECTS: &str = include_str!("../../../config/commander_skill_effects.yaml");
 
 /// The shape of a committed release preview.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -17,30 +16,13 @@ pub enum DeploymentGeometry {
     Path,
 }
 
-impl DeploymentGeometry {
-    fn for_skill(kind: &str) -> Option<Self> {
-        Some(match kind {
-            "incendiary_bomb" | "sticky_oil_bomb" | "acid_blast" | "smoke_bomb" | "ion_blast" => {
-                Self::Line
-            }
-            "missile_strike"
-            | "heavy_missile_strike"
-            | "nuke"
-            | "orbital_javelin"
-            | "orbital_bombardment"
-            | "lightning_storm"
-            | "underground_threat"
-            | "rhino_assault"
-            | "wasp_swarm"
-            | "mobilize_battleship"
-            | "vulcans_descent"
-            | "electromagnetic_impact"
-            | "electromagnetic_blast"
-            | "photon_emission"
-            | "shield_airdrop" => Self::Circle,
-            "mobile_beacon" | "mobile_beacon_card" => Self::Path,
-            _ => return None,
-        })
+impl From<SkillPresentationGeometry> for DeploymentGeometry {
+    fn from(value: SkillPresentationGeometry) -> Self {
+        match value {
+            SkillPresentationGeometry::Line => Self::Line,
+            SkillPresentationGeometry::Circle => Self::Circle,
+            SkillPresentationGeometry::Path => Self::Path,
+        }
     }
 }
 
@@ -104,81 +86,13 @@ impl Deployment {
     }
 }
 
-#[derive(Deserialize)]
-#[allow(
-    clippy::struct_field_names,
-    reason = "fields name the extracted configuration tables"
-)]
-struct Effects {
-    terrain_skills: Vec<SkillPresentation>,
-    damage_skills: Vec<DamageSkillPresentation>,
-    support_skills: Vec<PointSkillPresentation>,
-    buff_skills: Vec<PointSkillPresentation>,
-    shield_skills: Vec<PointSkillPresentation>,
-    waypoint_skills: Vec<WaypointPresentation>,
-}
-
-#[derive(Deserialize)]
-struct WaypointPresentation {
-    id: i32,
-    sub_effect_range: i64,
-}
-
-#[derive(Deserialize)]
-struct PointSkillPresentation {
-    id: i32,
-    start_time: i64,
-    effect_range: i64,
-}
-
-#[derive(Deserialize)]
-struct DamageSkillPresentation {
-    effect_range: i64,
-    #[serde(flatten)]
-    skill: SkillPresentation,
-}
-
-#[derive(Deserialize)]
-struct SkillPresentation {
-    id: i32,
-    start_time: i64,
-    sub_effect_interval_time: i64,
-    sub_effect_count: u32,
-    sub_effect_range: i64,
-}
-
-pub(crate) fn deployments(layout: Option<&Layout>) -> Result<Vec<Deployment>, serde_yaml::Error> {
+pub(crate) fn deployments_with(
+    catalog: &CompiledCatalog,
+    layout: Option<&Layout>,
+) -> Vec<Deployment> {
     let Some(layout) = layout else {
-        return Ok(Vec::new());
+        return Vec::new();
     };
-    let effects: Effects = serde_yaml::from_str(EFFECTS)?;
-    // CS_SupportUnit.GetCountDownEffectLifeTime adds the native creator's
-    // one-second APPEAR_DURATION to its configured start time.
-    let points: Vec<_> = effects
-        .support_skills
-        .iter()
-        .map(|row| (row, 1_i64 << 32))
-        .chain(effects.buff_skills.iter().map(|row| (row, 0)))
-        .chain(effects.shield_skills.iter().map(|row| (row, 0)))
-        .map(|(row, appearance_delay)| SkillPresentation {
-            id: row.id,
-            start_time: row.start_time + appearance_delay,
-            sub_effect_interval_time: 0,
-            sub_effect_count: 1,
-            sub_effect_range: row.effect_range,
-        })
-        .collect();
-    let waypoints: Vec<_> = effects
-        .waypoint_skills
-        .iter()
-        .map(|row| SkillPresentation {
-            id: row.id,
-            start_time: 0,
-            sub_effect_interval_time: 0,
-            sub_effect_count: 1,
-            sub_effect_range: row.sub_effect_range,
-        })
-        .collect();
     let mut result = Vec::new();
     for (team, side) in [(0, &layout.blue), (1, &layout.red)] {
         let turn = if team == 0 { 100 } else { -100 };
@@ -186,35 +100,15 @@ pub(crate) fn deployments(layout: Option<&Layout>) -> Result<Vec<Deployment>, se
             let BattleSkillEntry::Release(release) = entry else {
                 continue;
             };
-            let Some(geometry) = DeploymentGeometry::for_skill(&release.type_name) else {
+            let Some(spec) = catalog.skill_presentations.get(&release.type_name) else {
                 continue;
             };
+            let geometry = DeploymentGeometry::from(spec.geometry);
             let (from, to) = match (geometry, release.positions.as_slice()) {
                 (DeploymentGeometry::Line, [from, to])
                 | (DeploymentGeometry::Path, [from, _, to]) => (from, to),
                 (DeploymentGeometry::Circle, [point]) => (point, point),
                 _ => continue,
-            };
-            let Some((row, radius)) = effects
-                .terrain_skills
-                .iter()
-                .map(|row| (row, row.sub_effect_range))
-                .chain(effects.damage_skills.iter().map(|row| {
-                    let radius = match geometry {
-                        DeploymentGeometry::Line | DeploymentGeometry::Path => {
-                            row.skill.sub_effect_range
-                        }
-                        DeploymentGeometry::Circle => row.effect_range,
-                    };
-                    (&row.skill, radius)
-                }))
-                .chain(points.iter().map(|row| (row, row.sub_effect_range)))
-                .chain(waypoints.iter().map(|row| (row, row.sub_effect_range)))
-                .find(|(row, _)| {
-                    battle_skill_type_from_id(row.id) == Some(release.type_name.as_str())
-                })
-            else {
-                continue;
             };
             result.push(Deployment {
                 team,
@@ -225,10 +119,10 @@ pub(crate) fn deployments(layout: Option<&Layout>) -> Result<Vec<Deployment>, se
                 z0: i64::from(from.y) * turn,
                 x1: i64::from(to.x) * turn,
                 z1: i64::from(to.y) * turn,
-                radius: centimetres(radius),
-                start_ms: scaled(row.start_time, 1000),
-                interval_ms: scaled(row.sub_effect_interval_time, 1000),
-                count: row.sub_effect_count,
+                radius: centimetres(spec.radius_q32),
+                start_ms: scaled(spec.start_time_q32, 1000),
+                interval_ms: scaled(spec.interval_time_q32, 1000),
+                count: spec.count,
                 path: if geometry == DeploymentGeometry::Path {
                     release
                         .positions
@@ -242,7 +136,12 @@ pub(crate) fn deployments(layout: Option<&Layout>) -> Result<Vec<Deployment>, se
             });
         }
     }
-    Ok(result)
+    result
+}
+
+#[cfg(test)]
+pub(crate) fn deployments(layout: Option<&Layout>) -> Result<Vec<Deployment>, String> {
+    CompiledCatalog::try_with_current(|catalog| Ok(deployments_with(catalog, layout)))
 }
 
 #[cfg(test)]

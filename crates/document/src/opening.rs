@@ -307,7 +307,7 @@ fn passes(
 
 /// The shipped inputs to initialization, extracted by `scripts/extract/extract_opening.py`.
 #[derive(Deserialize)]
-struct Setup {
+pub(crate) struct Setup {
     officer_groups: BTreeMap<i32, Vec<i32>>,
     unit_round_pools: Vec<i32>,
     maps: BTreeMap<i32, MapSetup>,
@@ -329,7 +329,7 @@ struct Construction {
 }
 
 impl Setup {
-    fn embedded() -> Result<Self, String> {
+    pub(crate) fn load_embedded() -> Result<Self, String> {
         serde_yaml::from_str(include_str!("../../../config/opening.yaml"))
             .map_err(|error| format!("cannot read opening initialization: {error}"))
     }
@@ -374,7 +374,7 @@ pub struct Initialization {
 /// # Errors
 /// Returns an error if the embedded initialization inputs cannot be read.
 pub fn initialize(seed: i32) -> Result<Initialization, String> {
-    Ok(Setup::embedded()?.initialize(seed))
+    crate::CompiledCatalog::try_with_current(|catalog| Ok(catalog.opening.initialize(seed)))
 }
 
 /// Both initial construction lists in the match document's side-local frame.
@@ -409,7 +409,9 @@ pub struct Prediction {
 /// # Errors
 /// Returns an error when the embedded initialization cannot be read.
 pub fn maps() -> Result<Vec<i32>, String> {
-    Ok(Setup::embedded()?.maps.into_keys().collect())
+    crate::CompiledCatalog::try_with_current(|catalog| {
+        Ok(catalog.opening.maps.keys().copied().collect())
+    })
 }
 
 /// The reactor core a seat starts a match on `map_id` with, before its
@@ -422,17 +424,19 @@ pub fn maps() -> Result<Vec<i32>, String> {
 /// # Errors
 /// Refuses a map without a supported opening, or a seat the list cannot name.
 pub fn reactor_core(map_id: i32, seat: usize) -> Result<i32, String> {
-    let setup = Setup::embedded()?;
-    let cores = &setup
-        .maps
-        .get(&map_id)
-        .ok_or_else(|| format!("map {map_id} has no supported opening initialization"))?
-        .reactor_cores;
-    let at = if cores.len() < 2 { 0 } else { seat };
-    cores
-        .get(at)
-        .copied()
-        .ok_or_else(|| format!("map {map_id} states no reactor core for seat {seat}"))
+    crate::CompiledCatalog::try_with_current(|catalog| {
+        let cores = &catalog
+            .opening
+            .maps
+            .get(&map_id)
+            .ok_or_else(|| format!("map {map_id} has no supported opening initialization"))?
+            .reactor_cores;
+        let at = if cores.len() < 2 { 0 } else { seat };
+        cores
+            .get(at)
+            .copied()
+            .ok_or_else(|| format!("map {map_id} states no reactor core for seat {seat}"))
+    })
 }
 
 /// The round limit of the map's `MatchSetting` preset.
@@ -440,11 +444,14 @@ pub fn reactor_core(map_id: i32, seat: usize) -> Result<i32, String> {
 /// # Errors
 /// Refuses a map without a supported initialization preset.
 pub fn max_round(map_id: i32) -> Result<i32, String> {
-    Setup::embedded()?
-        .maps
-        .get(&map_id)
-        .map(|map| map.max_round)
-        .ok_or_else(|| format!("map {map_id} has no supported opening initialization"))
+    crate::CompiledCatalog::try_with_current(|catalog| {
+        catalog
+            .opening
+            .maps
+            .get(&map_id)
+            .map(|map| map.max_round)
+            .ok_or_else(|| format!("map {map_id} has no supported opening initialization"))
+    })
 }
 
 /// Predicts standard 1v1 offers and initial defensive constructions from a seed.
@@ -457,67 +464,70 @@ pub fn predict(economy: &Economy, seed: i32, map_id: i32) -> Result<Prediction, 
     if seed < 0 {
         return Err("negative match seeds are outside the verified opening scope".into());
     }
-    let setup = Setup::embedded()?;
-    let map = setup
-        .maps
-        .get(&map_id)
-        .ok_or_else(|| format!("map {map_id} has no supported opening initialization"))?;
-    let initialization = setup.initialize(seed);
-    let mut stream = initialization.stream;
-    let opening_offset = stream.draws;
-    let opening_state = stream.state();
-    let deal = deal(economy, &mut stream)?;
-    // MapSystem copies GRRandom.seed; it does not draw from Match.random.
-    let mut map_stream = Stream::seeded(seed);
-    let construction_group = map.groups[map_stream.pick(0, map.groups.len())];
-    // GRRandom.NextBool is Next(1000) < 500, including range rejection.
-    let reversed = [
-        map_stream.pick(0, 1000) < 500,
-        map_stream.pick(0, 1000) < 500,
-    ];
-    let group = setup
-        .constructions
-        .get(&construction_group)
-        .ok_or_else(|| format!("construction group {construction_group} is missing"))?;
-    let build_side = |side: usize| -> Result<Vec<StaticPlacement>, String> {
-        group
-            .iter()
-            .enumerate()
-            .map(|(index, unit)| {
-                let (type_name, _) = crate::catalog::construction_type_from_id(unit.unit)
-                    .ok_or_else(|| format!("unknown construction {}", unit.unit))?;
-                Ok(StaticPlacement {
-                    type_name: type_name.into(),
-                    index: i32::try_from(index).map_err(|error| error.to_string())?,
-                    position: Position {
-                        x: map.centers[side].x
-                            + if reversed[side] {
-                                -unit.position.x
-                            } else {
-                                unit.position.x
-                            },
-                        y: map.centers[side].y + unit.position.y,
-                    },
+    crate::CompiledCatalog::try_with_current(|catalog| {
+        let setup = &catalog.opening;
+        let map = setup
+            .maps
+            .get(&map_id)
+            .ok_or_else(|| format!("map {map_id} has no supported opening initialization"))?;
+        let initialization = setup.initialize(seed);
+        let mut stream = initialization.stream;
+        let opening_offset = stream.draws;
+        let opening_state = stream.state();
+        let deal = deal(economy, &mut stream)?;
+        // MapSystem copies GRRandom.seed; it does not draw from Match.random.
+        let mut map_stream = Stream::seeded(seed);
+        let construction_group = map.groups[map_stream.pick(0, map.groups.len())];
+        // GRRandom.NextBool is Next(1000) < 500, including range rejection.
+        let reversed = [
+            map_stream.pick(0, 1000) < 500,
+            map_stream.pick(0, 1000) < 500,
+        ];
+        let group = setup
+            .constructions
+            .get(&construction_group)
+            .ok_or_else(|| format!("construction group {construction_group} is missing"))?;
+        let build_side = |side: usize| -> Result<Vec<StaticPlacement>, String> {
+            group
+                .iter()
+                .enumerate()
+                .map(|(index, unit)| {
+                    let (type_name, _) = catalog
+                        .construction_type_from_id(unit.unit)
+                        .ok_or_else(|| format!("unknown construction {}", unit.unit))?;
+                    Ok(StaticPlacement {
+                        type_name: type_name.into(),
+                        index: i32::try_from(index).map_err(|error| error.to_string())?,
+                        position: Position {
+                            x: map.centers[side].x
+                                + if reversed[side] {
+                                    -unit.position.x
+                                } else {
+                                    unit.position.x
+                                },
+                            y: map.centers[side].y + unit.position.y,
+                        },
+                    })
                 })
-            })
-            .collect()
-    };
-    Ok(Prediction {
-        map_id,
-        seed,
-        initialization,
-        opening_offset,
-        opening_state,
-        after_opening_offset: stream.draws,
-        after_opening_state: stream.state(),
-        deal,
-        construction_group,
-        reversed,
-        construction_draws: map_stream.draws,
-        constructions: Constructions {
-            blue: build_side(0)?,
-            red: build_side(1)?,
-        },
+                .collect()
+        };
+        Ok(Prediction {
+            map_id,
+            seed,
+            initialization,
+            opening_offset,
+            opening_state,
+            after_opening_offset: stream.draws,
+            after_opening_state: stream.state(),
+            deal,
+            construction_group,
+            reversed,
+            construction_draws: map_stream.draws,
+            constructions: Constructions {
+                blue: build_side(0)?,
+                red: build_side(1)?,
+            },
+        })
     })
 }
 

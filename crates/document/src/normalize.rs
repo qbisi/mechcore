@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use crate::catalog::{NativeFormation, resolve_contraption_type, unit_id_from_type};
 use crate::economy::Economy;
 use crate::layout::{Experience, Region};
-use crate::ledger::{Purse, RECOVERY_SKILLS};
+use crate::ledger::Purse;
 use crate::r#match::{Action, Offers, SideState, SkillTarget, StateUnit};
 
 const ENHANCEMENT_MODULE: i32 = 13_030_004;
@@ -363,7 +363,7 @@ impl Builder<'_> {
             }
             Action::ReleaseCommanderSkill { index, id, target } => {
                 self.panel(*index, *id)?;
-                if RECOVERY_SKILLS.contains(id)
+                if crate::CompiledCatalog::with_current(|c| c.is_recovery_skill(*id))
                     && let SkillTarget::Unit(index) = target
                 {
                     let name = self.unit(*index)?.type_name.clone();
@@ -516,12 +516,13 @@ impl Builder<'_> {
     }
 
     fn recoveries(&self) -> Vec<Action> {
-        let mut slots: Vec<_> = self
-            .target
-            .battle_skills
-            .iter()
-            .filter(|slot| RECOVERY_SKILLS.contains(&slot.id) && slot.release.is_some())
-            .collect();
+        let mut slots: Vec<_> = crate::CompiledCatalog::with_current(|catalog| {
+            self.target
+                .battle_skills
+                .iter()
+                .filter(|slot| catalog.is_recovery_skill(slot.id) && slot.release.is_some())
+                .collect()
+        });
         slots.sort_by_key(
             |slot| match slot.release.as_ref().map(|release| &release.target) {
                 Some(SkillTarget::Unit(index)) => (0, *index, slot.index),
@@ -657,7 +658,8 @@ impl Builder<'_> {
     }
 
     fn redeploy(&mut self, index: i32) -> Result<(), String> {
-        for action in self.pending_skill(index, &crate::mobility::REDEPLOY_SKILLS) {
+        let skills = crate::CompiledCatalog::with_current(|c| c.bindings.redeploy_skills.clone());
+        for action in self.pending_skill(index, &skills) {
             self.push(action)?;
         }
         Ok(())
@@ -746,20 +748,16 @@ impl Builder<'_> {
             rotated: false,
         })?;
         if self.wanted(index)?.recovered {
-            let recovery = self
-                .target
-                .battle_skills
-                .iter()
-                .find(|slot| {
-                    RECOVERY_SKILLS.contains(&slot.id)
+            let recovery = crate::CompiledCatalog::with_current(|catalog| {
+                self.target.battle_skills.iter().find(|slot| {
+                    catalog.is_recovery_skill(slot.id)
                         && slot
                             .release
                             .as_ref()
                             .is_some_and(|release| release.target == SkillTarget::Unit(index))
                 })
-                .ok_or_else(|| {
-                    format!("recovered formation {index} has no Field Recovery release")
-                })?;
+            })
+            .ok_or_else(|| format!("recovered formation {index} has no Field Recovery release"))?;
             self.recover(Action::ReleaseCommanderSkill {
                 index: recovery.index,
                 id: recovery.id,
@@ -846,11 +844,9 @@ impl Builder<'_> {
     }
 
     fn upgrade(&mut self, index: i32) -> Result<(), String> {
+        let training = crate::CompiledCatalog::with_current(|c| c.bindings.training_skills.clone());
         if !self.unit(index)?.exp.is_some_and(Experience::is_full)
-            && let Some(action) = self
-                .pending_skill(index, &crate::transition::TRAINING_SKILLS)
-                .into_iter()
-                .next()
+            && let Some(action) = self.pending_skill(index, &training).into_iter().next()
         {
             self.push(action)?;
         }
@@ -858,7 +854,8 @@ impl Builder<'_> {
     }
 
     fn train(&mut self, index: i32) -> Result<(), String> {
-        for action in self.pending_skill(index, &crate::transition::TRAINING_SKILLS) {
+        let training = crate::CompiledCatalog::with_current(|c| c.bindings.training_skills.clone());
+        for action in self.pending_skill(index, &training) {
             self.push(action)?;
         }
         Ok(())
@@ -926,6 +923,7 @@ fn step_aside(
 mod tests {
     use super::*;
     use crate::layout::{Position, UnitSource};
+    use crate::ledger::RECOVERY_SKILLS;
     use crate::r#match::{Allowances, NextIndex, PanelSkill};
 
     fn side() -> SideState {

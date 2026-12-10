@@ -15,6 +15,8 @@
 //! experience the layout brings it when that is above zero; its first gain
 //! starts from zero, and no gain carries it past its bar.
 
+use std::sync::Arc;
+
 use super::*;
 use crate::data::ExperienceRate;
 
@@ -26,7 +28,7 @@ const UNIT_EXPERIENCE: &str = include_str!("../../../../config/unit_experience.y
 /// a kill hands out.
 pub(in crate::fight) struct ExpSystem {
     /// The bars and loot of every unit type.
-    pub(in crate::fight) table: ExperienceTable,
+    pub(in crate::fight) table: Arc<ExperienceTable>,
     /// Each formation's experience, by formation.
     pub(in crate::fight) formations: BTreeMap<u64, FormationExperience>,
     /// Who has hit each target, first hit first.
@@ -37,13 +39,16 @@ pub(in crate::fight) struct ExpSystem {
 
 impl ExpSystem {
     /// No experience gained yet, with each building's loot.
-    pub(in crate::fight) fn new(building_exp: BTreeMap<u64, i64>) -> Result<Self> {
-        Ok(Self {
-            table: ExperienceTable::load()?,
+    pub(in crate::fight) fn new(
+        table: Arc<ExperienceTable>,
+        building_exp: BTreeMap<u64, i64>,
+    ) -> Self {
+        Self {
+            table,
             formations: BTreeMap::new(),
             attackers: BTreeMap::new(),
             building_exp,
-        })
+        }
     }
 }
 

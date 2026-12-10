@@ -148,16 +148,18 @@ impl Execution {
     }
 }
 
+#[allow(clippy::too_many_lines)]
 pub(crate) fn run(
     layout: &CompiledLayout,
-    config: &SimulationConfig,
+    catalog: &crate::SimulationCatalog,
     seed: i32,
     seed_source: &'static str,
     record: Record<'_>,
     replay_layout: &str,
 ) -> Result<SimulationResult> {
+    let config = &catalog.config;
     let generation_started = Instant::now();
-    let execution = execute(layout, config, seed, record, None, Some(replay_layout))?;
+    let execution = execute(layout, catalog, seed, record, None, Some(replay_layout))?;
     let settlement = execution.settlement()?;
     let Execution {
         simulation,
@@ -277,10 +279,11 @@ fn per(total: f64, count: u64) -> f64 {
 
 pub(crate) fn compare(
     layout: &CompiledLayout,
-    config: &SimulationConfig,
+    catalog: &crate::SimulationCatalog,
     seed: i32,
     recording: &McfrReader,
 ) -> Result<SimulationComparison> {
+    let config = &catalog.config;
     if recording.game_build() != config.game_build {
         return Err(Error::new(format!(
             "game_build mismatch: recording={}, simulation={}",
@@ -288,7 +291,7 @@ pub(crate) fn compare(
             config.game_build
         )));
     }
-    let execution = execute(layout, config, seed, Record::Hash, Some(recording), None)?;
+    let execution = execute(layout, catalog, seed, Record::Hash, Some(recording), None)?;
     let settlement = execution
         .first_divergence
         .is_none()
@@ -331,12 +334,13 @@ pub(crate) fn compare(
 
 pub(in crate::fight) fn execute(
     layout: &CompiledLayout,
-    config: &SimulationConfig,
+    catalog: &crate::SimulationCatalog,
     seed: i32,
     record: Record<'_>,
     recording: Option<&McfrReader>,
     replay_layout: Option<&str>,
 ) -> Result<Execution> {
+    let config = &catalog.config;
     let divisor = gcd(LOGIC_TICK_TIME_UNITS, TIME_UNITS_PER_SECOND);
     let context = DurableContext {
         logic_step: Rational {
@@ -352,8 +356,7 @@ pub(in crate::fight) fn execute(
     };
     let mut costs = Costs::default();
     let prepare_started = Instant::now();
-    let mut simulation =
-        Simulation::new_unprepared(layout, &config.units, &config.towers, &config.maps, seed)?;
+    let mut simulation = Simulation::new_unprepared_with_catalog(layout, catalog, seed)?;
     let mut writer = writer(record, replay_layout, seed, config, &context)?;
     simulation.prepare_and_enter_fight()?;
     costs.prepare = prepare_started.elapsed();

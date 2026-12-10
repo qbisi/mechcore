@@ -7,6 +7,7 @@
 //! and technologies supply persistent freedom, and Redeploy is remembered
 //! in the skill panel.
 
+use crate::CompiledCatalog;
 use crate::r#match::{SideState, StateUnit};
 
 /// Equipment `13040001`, Deployment Module: the formation wearing it
@@ -25,8 +26,14 @@ pub const JUMP_DRIVES: [(i32, &str); 3] = [(1606, "wasp"), (1611, "overlord"), (
 /// in, given the side's researched technologies.
 #[must_use]
 pub(crate) fn free(formation: &StateUnit, side: &SideState) -> bool {
-    formation.equipments.contains(&DEPLOYMENT_MODULE)
-        || JUMP_DRIVES
+    CompiledCatalog::with_current(|catalog| {
+        formation
+            .equipments
             .iter()
-            .any(|(tech, unit)| *unit == formation.type_name && side.techs.contains(tech))
+            .any(|&eq| catalog.is_mobility_equipment(eq))
+            || side
+                .techs
+                .iter()
+                .any(|&tech| catalog.is_mobility_tech_for(tech, &formation.type_name))
+    })
 }

@@ -11,10 +11,10 @@
 //! both.
 
 use std::collections::BTreeMap;
-use std::sync::LazyLock;
 
 use serde::Deserialize;
 
+use crate::CompiledCatalog;
 use crate::layout::{MAX_TOWER_STRENGTHEN_LEVEL, TOWER_COUNT};
 
 /// A rectangle in metres: its least corner and its greatest.
@@ -76,22 +76,31 @@ pub struct Territory {
     pub bound: Rect,
 }
 
-struct MapDefaults {
-    territory: Territory,
+pub(crate) struct MapDefaults {
+    pub(crate) territory: Territory,
     /// `tower_order[seat][doc_index] = native_index`, where `doc_index` 0 is the
     /// Energy Tower (`building_type_id: 1`) and 1 is the Research Center (`2`).
-    tower_order: [[usize; TOWER_COUNT]; 2],
+    pub(crate) tower_order: [[usize; TOWER_COUNT]; 2],
 }
 
-static TERRITORY: LazyLock<MapDefaults> = LazyLock::new(|| {
-    read(include_str!("../../../config/maps.yaml"))
-        .unwrap_or_else(|error| panic!("config/maps.yaml lays out no territory: {error}"))
-});
+impl MapDefaults {
+    pub(crate) fn load_embedded() -> Result<Self, String> {
+        read(include_str!("../../../config/maps.yaml"))
+            .map_err(|error| format!("config/maps.yaml lays out no territory: {error}"))
+    }
+}
 
 /// The territory of every standard 1v1 map.
+///
+/// # Panics
+///
+/// Panics if the embedded catalog fails to load.
 #[must_use]
 pub fn territory() -> &'static Territory {
-    &TERRITORY.territory
+    &CompiledCatalog::embedded()
+        .expect("embedded catalog loads")
+        .territory
+        .territory
 }
 
 /// Translates a document tower index (`0 = energy_tower`, `1 = research_center`)
@@ -105,7 +114,7 @@ pub fn native_tower_index(red: bool, doc_index: i32) -> Result<i32, String> {
         .ok()
         .filter(|slot| *slot < TOWER_COUNT)
         .ok_or_else(|| format!("tower index {doc_index} is out of range 0..{TOWER_COUNT}"))?;
-    let native = TERRITORY.tower_order[usize::from(red)][slot];
+    let native = CompiledCatalog::with_current(|c| c.territory.tower_order[usize::from(red)][slot]);
     i32::try_from(native).map_err(|error| error.to_string())
 }
 
@@ -122,10 +131,12 @@ pub fn doc_tower_index(red: bool, native_index: i32) -> Result<i32, String> {
         .ok_or_else(|| {
             format!("native tower index {native_index} is out of range 0..{TOWER_COUNT}")
         })?;
-    let slot = TERRITORY.tower_order[usize::from(red)]
-        .iter()
-        .position(|&entry| entry == native)
-        .ok_or_else(|| format!("native tower index {native_index} has no document slot"))?;
+    let slot = CompiledCatalog::with_current(|c| {
+        c.territory.tower_order[usize::from(red)]
+            .iter()
+            .position(|&entry| entry == native)
+    })
+    .ok_or_else(|| format!("native tower index {native_index} has no document slot"))?;
     i32::try_from(slot).map_err(|error| error.to_string())
 }
 
@@ -146,7 +157,7 @@ pub fn native_tower_levels(red: bool, doc_levels: &[i32]) -> Result<Vec<i32>, St
             doc_levels.len()
         ));
     }
-    let order = TERRITORY.tower_order[usize::from(red)];
+    let order = CompiledCatalog::with_current(|c| c.territory.tower_order[usize::from(red)]);
     let mut native = vec![0; TOWER_COUNT];
     for (doc_index, &level) in doc_levels.iter().enumerate() {
         if !(0..=MAX_TOWER_STRENGTHEN_LEVEL).contains(&level) {
@@ -183,7 +194,7 @@ pub fn doc_tower_levels(red: bool, native_levels: &[i32]) -> Result<Vec<i32>, St
             ));
         }
     }
-    let order = TERRITORY.tower_order[usize::from(red)];
+    let order = CompiledCatalog::with_current(|c| c.territory.tower_order[usize::from(red)]);
     Ok(order.iter().map(|&native| native_levels[native]).collect())
 }
 

@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 mod board;
 pub mod catalog;
 pub mod compile;
+pub mod compiled_catalog;
 #[cfg(feature = "convert")]
 pub mod convert;
 pub mod coverage;
@@ -55,6 +56,7 @@ pub use catalog::{
     construction_type_from_id, contraption_type_from_id, unit_type_from_id,
 };
 pub use compile::{BattleSkill, Placement, Plan, SidePlan, compile, compile_layout};
+pub use compiled_catalog::CompiledCatalog;
 pub use economy::{game_build, git_rev, version};
 pub use economy_catalog::{EconomyCatalog, economy_catalog};
 pub use fight::{
@@ -1357,8 +1359,9 @@ red:
         ] {
             let type_name = battle_skill_type_from_id(id).unwrap();
             // A layout's release and a match's panel name a skill alike.
+            let catalog = CompiledCatalog::embedded().unwrap();
             assert_eq!(
-                <names::CommanderSkill as names::Kind>::name(id),
+                <names::CommanderSkill as names::Kind>::name(catalog, id),
                 Some(type_name),
                 "{id}"
             );

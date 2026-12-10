@@ -1248,7 +1248,7 @@ fn match_tower_cards(
     for (core, state) in timeline.cores.iter_mut().zip(sides) {
         core.tower_cards =
             mechcore_player::tower_cards(&state.energy_tower_skills, &state.blueprints)
-                .map_err(|error| Failure::failed(error.to_string()))?;
+                .map_err(Failure::failed)?;
     }
     Ok(())
 }

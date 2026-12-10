@@ -69,10 +69,7 @@ impl std::fmt::Display for Unsettled {
 /// A deployment skill whose release carries a target and no battle order.
 pub(crate) const TRAINING_SKILLS: [i32; 1] = [1_100_001];
 
-/// Energy tower skill `3`, Mass Recruitment, which adds a purchase to this round.
-pub(crate) const MASS_RECRUIT_SKILL: i32 = 3;
-/// Reinforcement card `10004`, Additional Deployment Slot, which adds one too. It is an officer
-/// the side keeps, so every later round opens with the extra purchase as well.
+#[cfg(test)]
 pub(crate) const EXTRA_DEPLOYMENT_CARD: i32 = 10_004;
 /// How many purchases each of those two adds.
 ///
@@ -228,7 +225,9 @@ pub fn step_placing(
                             hand_out_round(economy, &mut next, officer, None)?;
                         }
                     }
-                    if *card == EXTRA_DEPLOYMENT_CARD {
+                    if crate::CompiledCatalog::with_current(|c| {
+                        c.is_extra_deployment_officer(*card)
+                    }) {
                         next.shop.buys_remaining += EXTRA_BUYS;
                     }
                     next.officers.push(*card);
@@ -425,7 +424,7 @@ pub fn step_placing(
                 .energy_tower_skill(*skill)
                 .ok_or(Unsettled::Unpriced("energy tower skill"))?;
             next.supply -= row.supply - row.granted;
-            if *skill == MASS_RECRUIT_SKILL {
+            if crate::CompiledCatalog::with_current(|c| c.is_mass_recruit_skill(*skill)) {
                 next.shop.buys_remaining += EXTRA_BUYS;
             }
             next.energy_tower_skills.push(*skill);
@@ -577,12 +576,19 @@ fn release(
         }
     }
     let replaced_order = held.battle_order();
-    if crate::mobility::REDEPLOY_SKILLS.contains(&id) {
+    let (is_redeploy, is_training, is_recovery) = crate::CompiledCatalog::with_current(|c| {
+        (
+            c.is_redeploy_skill(id),
+            c.is_training_skill(id),
+            c.is_recovery_skill(id),
+        )
+    });
+    if is_redeploy {
         let SkillTarget::Unit(index) = target else {
             return Err(Unsettled::Missing("redeploy target"));
         };
         formation_mut(next, *index)?;
-    } else if TRAINING_SKILLS.contains(&id) {
+    } else if is_training {
         let SkillTarget::Unit(index) = target else {
             return Err(Unsettled::Missing("training target"));
         };
@@ -603,7 +609,7 @@ fn release(
             current: maximum,
             maximum,
         });
-    } else if crate::ledger::RECOVERY_SKILLS.contains(&id) {
+    } else if is_recovery {
         match target {
             SkillTarget::Unit(index) => recover_formation(economy, next, *index)?,
             SkillTarget::Construction(index) => {
@@ -1020,11 +1026,12 @@ pub fn player_draws(economy: &Economy, officers: &[i32], round: i32) -> u32 {
 /// contraption releases. They follow from the officers alone, which is why a
 /// match does not write them and a reader sets them this way.
 pub fn open_allowances(next: &mut SideState) {
-    let extra = next
-        .officers
-        .iter()
-        .filter(|officer| **officer == EXTRA_DEPLOYMENT_CARD)
-        .count();
+    let extra = crate::CompiledCatalog::with_current(|catalog| {
+        next.officers
+            .iter()
+            .filter(|&&officer| catalog.is_extra_deployment_officer(officer))
+            .count()
+    });
     next.shop.buys_remaining = BUY_COUNT_PER_ROUND + i32::try_from(extra).unwrap_or(0);
     next.shop.unlocks_remaining = UNLOCK_COUNT_PER_ROUND;
     next.shop.contraptions_remaining = CONTRAPTION_RELEASES_PER_ROUND;

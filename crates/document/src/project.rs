@@ -14,10 +14,7 @@
 
 use crate::DocumentKind;
 use crate::catalog::battle_skill_type_from_id;
-use crate::layout::{
-    BattleSkillEntry, BattleSkillRelease, FIGHT_VISIBLE_ENERGY_TOWER_SKILLS, Layout, Side,
-    UnitSource,
-};
+use crate::layout::{BattleSkillEntry, BattleSkillRelease, Layout, Side, UnitSource};
 use crate::r#match::{Action, Offers, SideState, SkillTarget, State, TurnActions};
 
 /// Reads and projects a standalone state, preserving its optional map and seed.
@@ -475,11 +472,13 @@ pub fn chain_blueprints(blueprints: &[i32]) -> Vec<i32> {
 /// business and not a fight's.
 #[must_use]
 pub fn energy_tower_skills(activated: &[i32]) -> Vec<i32> {
-    let mut kept: Vec<i32> = activated
-        .iter()
-        .copied()
-        .filter(|skill| FIGHT_VISIBLE_ENERGY_TOWER_SKILLS.contains(skill))
-        .collect();
+    let mut kept: Vec<i32> = crate::CompiledCatalog::with_current(|catalog| {
+        activated
+            .iter()
+            .copied()
+            .filter(|&skill| catalog.is_fight_visible_energy_tower_skill(skill))
+            .collect()
+    });
     kept.sort_unstable();
     kept
 }

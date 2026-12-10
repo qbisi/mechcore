@@ -38,7 +38,7 @@
 //! technology's reduction is read. A lifesteal or repair source still reads
 //! its first entry, and a row whose list for one grows is refused.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
 
@@ -251,25 +251,6 @@ const AIR_ATTACK: &str = "airAttackTechnologyDatas";
 
 /// The list whose `ExtraWeaponTech` adds a skill beside its unit's main one.
 const EXTRA_WEAPON: &str = "extraWeaponTechnologies";
-
-/// The extra weapon technologies the fight runs. Each member's skill and
-/// what it does beyond a projectile differ, so each joins once a recording
-/// of it agrees: Secondary Armament and Anti-Air Missile, the Sabertooth's,
-/// Incendiary Bomb, the Hound's and the Vulcan's, Scorching Charge, Homing
-/// Missile, Sticky Oil Bomb, the Phantom Ray's and the Vulcan's, Whirlwind,
-/// the Rhino's, Energy Diffraction, the Melting Point's, Spider Mine, the
-/// Tarantula's, Matrix Bombardment, the Wraith's, Anti-Air Barrage, the
-/// Fortress's, Air Defense Mark, the Typhoon's, Disintegration, the Abyss's,
-/// Naval Gun, the Overlord's, Gun-launched Missile, the Mountain's,
-/// Electromagnetic Barrage, the Melting Point's, Dual Wield, the
-/// Centurion's, Fork, the Raiden's, Smoke Bomb, the Mountain's, Swarm
-/// Missiles, the Abyss's, Rocket Punch, the Fortress's, and Multi Control, the
-/// Hacker's.
-pub(crate) const FOUGHT_EXTRA_WEAPONS: [i32; 24] = [
-    1_103, 1_105, 1_106, 1_107, 1_108, 1_109, 11_010, 11_014, 11_020, 11_024, 11_025, 11_028,
-    11_029, 110_181, 110_201, 110_211, 110_212, 110_271, 110_291, 110_321, 110_322, 1_102_022,
-    11_020_021, 11_020_022,
-];
 
 /// `EnergyShieldTech.GetLifeRate`: `FPoint.One`, whatever its row, so the
 /// shield holds the unit's whole maximum life.
@@ -1447,7 +1428,11 @@ fn kill_explosion_of(
 }
 
 /// What a rebirth row brings its unit back as, or why this build will not.
-fn rebirth_of(row: &Row, who: &str) -> std::result::Result<Option<Rebirth>, String> {
+fn rebirth_of(
+    row: &Row,
+    who: &str,
+    document: &mechcore_document::CompiledCatalog,
+) -> std::result::Result<Option<Rebirth>, String> {
     if row.kind != REBIRTH {
         return Ok(None);
     }
@@ -1455,7 +1440,8 @@ fn rebirth_of(row: &Row, who: &str) -> std::result::Result<Option<Rebirth>, Stri
         .rebirth
         .as_ref()
         .ok_or_else(|| format!("{who} carries no rebirth"))?;
-    let own = mechcore_document::unit_type_from_id(i32::try_from(block.unit_id).unwrap_or(-1))
+    let own = document
+        .unit_type_from_id(i32::try_from(block.unit_id).unwrap_or(-1))
         .is_some_and(|(name, _)| name == row.unit);
     if !own || block.unit_count != 1 {
         return Err(format!(
@@ -1587,13 +1573,32 @@ struct Table {
 }
 
 impl TechnologyEffects {
-    /// Reads the tracked table.
+    /// Reads the tracked table, deriving fought extra-weapon technologies from `units`.
     ///
     /// # Errors
     ///
     /// Returns an error when the table is not the one this build reads.
+    pub(crate) fn load_for_units(
+        units: &crate::rules::UnitConfigs,
+        document: &mechcore_document::CompiledCatalog,
+    ) -> Result<Self> {
+        let fought_extra_weapons: BTreeSet<i32> = units
+            .iter()
+            .flat_map(|unit| unit.extra_weapons.iter().map(|weapon| weapon.technology))
+            .collect();
+        Self::parse_with(DEFAULT_TECHNOLOGY_EFFECTS, &fought_extra_weapons, document)
+    }
+
+    #[cfg(test)]
     pub(crate) fn load() -> Result<Self> {
-        Self::parse(DEFAULT_TECHNOLOGY_EFFECTS)
+        let catalog = crate::SimulationCatalog::embedded()?;
+        Ok(catalog.technologies.clone())
+    }
+
+    #[cfg(test)]
+    fn parse(text: &str) -> Result<Self> {
+        let doc = mechcore_document::CompiledCatalog::embedded().map_err(Error::new)?;
+        Self::parse_with(text, &BTreeSet::new(), doc)
     }
 
     pub(crate) fn iter(&self) -> impl Iterator<Item = (i32, &Technology)> {
@@ -1601,7 +1606,11 @@ impl TechnologyEffects {
     }
 
     #[allow(clippy::too_many_lines)]
-    fn parse(text: &str) -> Result<Self> {
+    fn parse_with(
+        text: &str,
+        fought_extra_weapons: &BTreeSet<i32>,
+        document: &mechcore_document::CompiledCatalog,
+    ) -> Result<Self> {
         let table: Table = serde_yaml::from_str(text).map_err(|error| {
             Error::new(format!("cannot read the technology effect table: {error}"))
         })?;
@@ -1682,8 +1691,8 @@ impl TechnologyEffects {
             };
             let (buff_source, effect) = match buff_source {
                 Some(Err(why)) => (None, Err(why)),
-                Some(Ok(buff)) => (Some(buff), corrections_of(&row)),
-                None => (None, corrections_of(&row)),
+                Some(Ok(buff)) => (Some(buff), corrections_of(&row, fought_extra_weapons)),
+                None => (None, corrections_of(&row, fought_extra_weapons)),
             };
             let ((interception, production), effect) = match subclass_of(&row, &who) {
                 Ok(subclass) => (subclass, effect),
@@ -1699,7 +1708,7 @@ impl TechnologyEffects {
                 Ok(group) => (group, effect),
                 Err(why) => (None, Err(why)),
             };
-            let (rebirth, effect) = match rebirth_of(&row, &who) {
+            let (rebirth, effect) = match rebirth_of(&row, &who, document) {
                 Ok(rebirth) => (rebirth, effect),
                 Err(why) => (None, Err(why)),
             };
@@ -2537,8 +2546,11 @@ fn provider_source_read(row: &Row) -> std::result::Result<(), String> {
     }
 }
 
-fn corrections_of(row: &Row) -> std::result::Result<Vec<Written>, String> {
-    let fought_extra_weapon = row.kind == EXTRA_WEAPON && FOUGHT_EXTRA_WEAPONS.contains(&row.id);
+fn corrections_of(
+    row: &Row,
+    fought_extra_weapons: &BTreeSet<i32>,
+) -> std::result::Result<Vec<Written>, String> {
+    let fought_extra_weapon = row.kind == EXTRA_WEAPON && fought_extra_weapons.contains(&row.id);
     if !IMPLEMENTED.contains(&row.kind.as_str()) && !fought_extra_weapon {
         return Err(format!(
             "technology {} ({}) comes from TechnologyGroupData's {} list, and what \

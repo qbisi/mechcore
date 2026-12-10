@@ -6,7 +6,9 @@
 //! nothing closes by accident.
 
 use serde::Deserialize;
-use std::{collections::BTreeMap, sync::OnceLock};
+use std::collections::BTreeMap;
+
+use crate::CompiledCatalog;
 
 const UNIT_PRICES: &str = include_str!("../../../config/unit_prices.yaml");
 const UNIT_TECHS: &str = include_str!("../../../config/unit_techs.yaml");
@@ -445,14 +447,10 @@ impl Economy {
     /// Returns an error when one of the embedded tables cannot be read, which
     /// means the file and the shapes here have drifted apart.
     pub fn embedded() -> Result<&'static Self, String> {
-        static EMBEDDED: OnceLock<Result<Economy, String>> = OnceLock::new();
-        EMBEDDED
-            .get_or_init(Self::load)
-            .as_ref()
-            .map_err(Clone::clone)
+        CompiledCatalog::embedded().map(|catalog| &catalog.economy)
     }
 
-    fn load() -> Result<Self, String> {
+    pub(crate) fn load_embedded() -> Result<Self, String> {
         let units: UnitPriceFile = parse(UNIT_PRICES, "config/unit_prices.yaml")?;
         let techs: UnitTechFile = parse(UNIT_TECHS, "config/unit_techs.yaml")?;
         let cards: CardFile = parse(REINFORCE_ITEMS, "config/reinforce_items.yaml")?;
