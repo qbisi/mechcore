@@ -26,7 +26,7 @@ red:
   tower_strengthen_levels: [4, 4]
   units:
   - {name: rhino, index: 0, position: {x: -205, y: -65}, level: 2, source: delivered}
-  - {name: phantom_ray, index: 1, position: {x: 340, y: 155}, level: 7, equipments: [small_amplifying_core], travelling: true, source: joined}
+  - {name: phantom_ray, index: 1, position: {x: 340, y: 155}, level: 7, equipments: [basic_amplifying_core], travelling: true, source: joined}
   - {name: arclight, index: 2, position: {x: 100, y: -120}, level: 7, source: joined}
   contraptions:
   - {name: shield, index: 0, position: {x: 100, y: -230}}

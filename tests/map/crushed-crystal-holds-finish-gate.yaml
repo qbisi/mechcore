@@ -14,7 +14,7 @@ blue:
     fortress: [range_enhancement]
   energy_tower_skills: [enhanced_range, high_mobility]
   units:
-  - {name: fortress, index: 0, position: {x: -220, y: -50}, level: 6, exp: 9278/9278, equipments: [secondary_fire_control_system]}
+  - {name: fortress, index: 0, position: {x: -220, y: -50}, level: 6, exp: 9278/9278, equipments: [basic_fire_control_system]}
   - {name: fire_badger, index: 1, position: {x: -265, y: -230}, source: delivered}
   - {name: abyss, index: 2, position: {x: -215, y: -155}, level: 7, source: joined}
   constructions:
@@ -60,4 +60,4 @@ asserts:
   - [114, 36441638844, 36441638844]
   - [115, 0, 0]
 ticks: 115
-hash: 27:f72a55cfc5a83ea46e22588813959725b84d42d24e0c2cc3cd11bf2b4372cae6
+hash: 27:2d145e2f4e8174d8692afc07c12b399f6868c212ee5bb22ab142025e3de37686

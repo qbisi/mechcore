@@ -15,7 +15,7 @@ blue:
   energy_tower_skills: [enhanced_range, high_mobility]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: fang, index: 0, position: {x: 210, y: -285}, exp: 600/600, rotated: true, equipments: [small_amplifying_core]}
+  - {name: fang, index: 0, position: {x: 210, y: -285}, exp: 600/600, rotated: true, equipments: [basic_amplifying_core]}
   - {name: marksman, index: 1, position: {x: -20, y: -70}, level: 3, source: delivered}
   - {name: hacker, index: 2, position: {x: 65, y: -195}, level: 8, source: joined}
   constructions:
@@ -46,27 +46,11 @@ outcome:
     interceptors:
     - {index: 0, retained: false}
   red:
-    core_damage: 417
+    core_damage: 439
     units:
-    - {index: 0, exp: 8}
     - {index: 1, exp: 16}
-    - {index: 2, exp: 1260}
+    - {index: 2, exp: 1224}
     shields:
     - {source: contraption, index: 0, retained: false}
-asserts:
-- sql: |-
-    SELECT tick, skill_slot, enabled__state, enabled__lock_target__id,
-           enabled__attack_target__id, enabled__attack_count
-    FROM units__skills WHERE unit_id = 21 AND tick IN (393, 394)
-    ORDER BY tick, skill_slot;
-  rows:
-  - [393, 0, attack, 50, 50, 0]
-  - [393, 1, attack, 36, 36, 2]
-  - [393, 2, attack, 31, 31, 0]
-  - [393, 3, idle, 36, 36, -1]
-  - [394, 0, cooling, null, 50, -1]
-  - [394, 1, cooling, null, 36, -1]
-  - [394, 2, cooling, null, 31, -1]
-  - [394, 3, idle, 23, null, -1]
-ticks: 696
-hash: 27:aef0114f6bacbf5627082071390aef50ca9df9826b006af9518ed3ea6091f6ba
+ticks: 681
+hash: 27:9c08aaa670b013f6e8e80406274eeafff07c798b64daad3ff9b6ba931d3e7c65

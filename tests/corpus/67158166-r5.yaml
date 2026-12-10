@@ -74,43 +74,44 @@ red:
   - {name: missile, index: 1, position: {x: 300, y: -132}}
 outcome:
   blue:
-    core_damage: 912
+    core_damage: 916
     units:
-    - {index: 0, exp: 735}
-    - {index: 1, exp: 146}
-    - {index: 2, exp: 1687}
-    - {index: 3, exp: 1271}
-    - {index: 4, exp: 1352}
-    - {index: 7, exp: 480}
-    - {index: 9, exp: 406}
-    - {index: 10, exp: 788}
-    - {index: 11, exp: 349}
-    - {index: 12, exp: 647}
-    - {index: 13, exp: 477}
+    - {index: 0, exp: 689}
+    - {index: 1, exp: 165}
+    - {index: 2, exp: 1597}
+    - {index: 3, exp: 1273}
+    - {index: 4, exp: 1400}
+    - {index: 7, exp: 472}
+    - {index: 8, exp: 8}
+    - {index: 9, exp: 465}
+    - {index: 10, exp: 749}
+    - {index: 11, exp: 345}
+    - {index: 12, exp: 648}
+    - {index: 13, exp: 480}
     - {index: 14, exp: 1150}
-    - {index: 15, exp: 820}
-    - {index: 16, exp: 118}
-    - {index: 17, exp: 56}
+    - {index: 15, exp: 774}
+    - {index: 16, exp: 156}
+    - {index: 17, exp: 65}
     - {index: 18, exp: 780}
-    - {index: 19, exp: 212}
-    - {index: 20, exp: 305}
+    - {index: 19, exp: 269}
+    - {index: 20, exp: 270}
   red:
     core_damage: 0
     units:
-    - {index: 0, exp: 247}
+    - {index: 0, exp: 260}
     - {index: 5, exp: 650}
-    - {index: 7, exp: 1771}
-    - {index: 8, exp: 228}
-    - {index: 9, exp: 534}
-    - {index: 10, exp: 1096}
-    - {index: 11, exp: 2916}
-    - {index: 13, exp: 74}
+    - {index: 7, exp: 1740}
+    - {index: 8, exp: 238}
+    - {index: 9, exp: 549}
+    - {index: 10, exp: 1127}
+    - {index: 11, exp: 3154}
+    - {index: 13, exp: 73}
     - {index: 14, exp: 1400}
-    - {index: 16, exp: 198}
+    - {index: 16, exp: 263}
     - {index: 18, exp: 1400}
-    - {index: 19, exp: 66}
-    - {index: 20, exp: 159}
+    - {index: 19, exp: 97}
+    - {index: 20, exp: 95}
     missiles:
     - {index: 1, retained: false}
-ticks: 757
-hash: 27:82f959fdb23255c89cb30d7e4280ce4c95ea55af225d9f959b4ab2a7288f6f04
+ticks: 755
+hash: 27:efa6f0bdfe49967d58f2b22d252dd83ce250fe4f7bf48eb47473eb94c060e2b3

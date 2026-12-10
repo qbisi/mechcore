@@ -82,50 +82,51 @@ red:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
 outcome:
   blue:
-    core_damage: 0
+    core_damage: 300
     units:
-    - {index: 3, exp: 1562}
-    - {index: 4, exp: 177}
-    - {index: 5, exp: 540}
+    - {index: 3, exp: 1500}
+    - {index: 4, exp: 179}
+    - {index: 5, exp: 555}
     - {index: 6, exp: 1014}
-    - {index: 7, exp: 292}
-    - {index: 8, exp: 311}
-    - {index: 11, exp: 61}
+    - {index: 7, exp: 293}
+    - {index: 8, exp: 309}
+    - {index: 11, exp: 95}
+    - {index: 12, exp: 917}
     - {index: 13, exp: 767}
-    - {index: 14, exp: 820}
+    - {index: 14, exp: 932}
     - {index: 15, exp: 2704}
     - {index: 16, exp: 2176}
-    - {index: 17, exp: 1554}
+    - {index: 17, exp: 1847}
     - {index: 18, exp: 3154}
     - {index: 19, exp: 407}
-    - {index: 20, exp: 3154}
+    - {index: 20, exp: 3022}
     - {index: 21, exp: 89}
   red:
-    core_damage: 700
+    core_damage: 0
     units:
     - {index: 0, exp: 1465}
     - {index: 1, exp: 1465}
     - {index: 2, exp: 685}
-    - {index: 3, exp: 1470}
-    - {index: 4, exp: 1563}
+    - {index: 3, exp: 3851}
+    - {index: 4, exp: 2394}
     - {index: 5, exp: 2671}
-    - {index: 6, exp: 1341}
-    - {index: 7, exp: 933}
+    - {index: 6, exp: 2671}
+    - {index: 7, exp: 856}
     - {index: 8, exp: 723}
-    - {index: 9, exp: 1434}
+    - {index: 9, exp: 1272}
     - {index: 10, exp: 2028}
-    - {index: 11, exp: 2299}
+    - {index: 11, exp: 2287}
     - {index: 12, exp: 397}
     - {index: 13, exp: 1000}
     - {index: 14, exp: 1000}
     - {index: 15, exp: 174}
     - {index: 16, exp: 195}
-    - {index: 17, exp: 1260}
-    - {index: 18, exp: 1985}
-    - {index: 19, exp: 1623}
+    - {index: 17, exp: 1550}
+    - {index: 18, exp: 1642}
+    - {index: 19, exp: 1983}
     - {index: 20, exp: 1300}
-    - {index: 21, exp: 592}
+    - {index: 21, exp: 644}
     - {index: 22, exp: 114}
     - {index: 23, exp: 450}
-ticks: 1499
-hash: 27:12d19f6a988b2867624e216b465d8aef82229713431e7d334af5264691c96764
+ticks: 1396
+hash: 27:7f37b5760bbc0722fd61e3d9219fb22b08c5002709b839f758ec54110300017a

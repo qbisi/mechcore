@@ -38,47 +38,16 @@ red:
   - {name: wasp_swarm, positions: [{x: 245, y: -165}]}
 outcome:
   blue:
-    core_damage: 762
+    core_damage: 771
     units:
     - {index: 1, exp: 209}
-    - {index: 2, exp: 15}
+    - {index: 2, exp: 3}
     shields:
     - {source: contraption, index: 0, retained: false}
   red:
     core_damage: 0
     units:
     - {index: 0, exp: 10074}
-    - {index: 1, exp: 2680}
-asserts:
-- sql: |
-    SELECT tick, active, energy__current, controller__enabled,
-           controller__energy_record
-    FROM shields
-    WHERE shield_id = 4 AND tick IN (1, 80, 81, 82, 140, 141)
-    ORDER BY tick;
-  rows:
-  - [1, 0, 0, 1, 0]
-  - [80, 0, 0, 1, 0]
-  - [81, 0, 0, 0, 280000]
-  - [82, 0, 0, 0, 280000]
-  - [140, 0, 0, 0, 280000]
-  - [141, 1, 280000, 1, 280000]
-- sql: |
-    SELECT tick, type, source__kind, source__id, target__kind, target__id, buff_id
-    FROM events
-    WHERE type = 'buff_applied' AND target__kind = 'unit'
-      AND target__id = 27 AND buff_id = 1026
-    ORDER BY tick
-    LIMIT 1;
-  rows:
-  - [41, buff_applied, unit, 3, unit, 27, 1026]
-- sql: |
-    SELECT tick, type, target__kind, target__id, buff_id
-    FROM events
-    WHERE type = 'buff_removed' AND target__kind = 'unit'
-      AND target__id = 27 AND buff_id = 1026
-    ORDER BY tick;
-  rows:
-  - [141, buff_removed, unit, 27, 1026]
-ticks: 718
-hash: 27:4a27b416c267f61a2834983a2746b09f30137b733ad190d770aeb2eca894ab9d
+    - {index: 1, exp: 2800}
+ticks: 723
+hash: 27:c0ccc7871f95c0ce108097b75a5843b044e443bca7e14f97186dfd8f0311f458

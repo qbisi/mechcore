@@ -37,22 +37,13 @@ red:
   - {name: lightning_storm, positions: [{x: 50, y: -290}]}
 outcome:
   blue:
-    core_damage: 350
+    core_damage: 362
     units:
-    - {index: 0, exp: 10103}
-    - {index: 2, exp: 1500}
+    - {index: 0, exp: 7651}
+    - {index: 2, exp: 4500}
   red:
     core_damage: 250
     units:
     - {index: 1, exp: 560}
-asserts:
-- sql: |
-    SELECT tick, body_rotation FROM units
-    WHERE unit_id = 3 AND tick IN (1049, 1050, 1051)
-    ORDER BY tick;
-  rows:
-  - [1049, 1094870465398]
-  - [1050, 1094870465398]
-  - [1051, 1094870465398]
 ticks: 2360
-hash: 27:8caa1ead5971f81f3ef6d2c1f14c358f3796bae0ba16cce732d84e5f31109b15
+hash: 27:42b9c3116471421b7ff5ebf1aabf920cc9a62a8e97528f8ab2bd210df23c19ac

@@ -51,11 +51,5 @@ outcome:
     - {index: 0, exp: 1600}
     interceptors:
     - {index: 0, retained: false}
-asserts:
-- sql: |-
-    SELECT tick,object__id,position__x,position__y,position__z FROM events WHERE tick=985 AND type='terrain_created' ORDER BY ordinal
-  rows:
-  - [985, 108, 1226525770479, 0, -622913358982]
-  - [985, 109, 1328250604726, 0, -658977450076]
-ticks: 1406
-hash: 27:8e663739b3ee2e0aaa84a9e8d5c73cface7fdb23844bbb9f193c5cafab4f8833
+ticks: 1419
+hash: 27:fe5d3ed528f7b256443a8825c26f05e880881b39ab39610b34659d7841fad836

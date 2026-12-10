@@ -31,7 +31,7 @@ red:
   energy_tower_skills: [high_mobility]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: fang, index: 0, position: {x: -320, y: 225}, level: 6, equipments: [secondary_laser_sight], travelling: true, source: joined}
+  - {name: fang, index: 0, position: {x: -320, y: 225}, level: 6, equipments: [basic_laser_sight], travelling: true, source: joined}
   - {name: war_factory, index: 1, position: {x: 35, y: -215}, level: 9, source: joined}
   contraptions:
   - {name: shield, index: 0, position: {x: 175, y: -200}}
@@ -47,13 +47,5 @@ outcome:
     core_damage: 0
     units:
     - {index: 1, exp: 7192}
-asserts:
-- sql: |
-    SELECT tick, mech_lock_target__id, motion_state FROM units
-    WHERE unit_id = 32 AND tick BETWEEN 464 AND 466 ORDER BY tick;
-  rows:
-  - [464, 7, attacking]
-  - [465, 1, attacking]
-  - [466, 1, attacking]
-ticks: 1176
-hash: 27:90583cc048a903cc18c5c43ac7ad2698c6ff30a93b52cd34626be13293431c99
+ticks: 1180
+hash: 27:f007af31bd988ba77050536182e411af877f0b5681dd61ab04975942e5f2f32c

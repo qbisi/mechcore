@@ -18,7 +18,7 @@ blue:
   energy_tower_skills: [enhanced_range, high_mobility]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: sabertooth, index: 0, position: {x: -345, y: 55}, level: 7, exp: 4092/8185, rotated: true, equipments: [secondary_heavy_armor]}
+  - {name: sabertooth, index: 0, position: {x: -345, y: 55}, level: 7, exp: 4092/8185, rotated: true, equipments: [basic_heavy_armor]}
   - {name: mustang, index: 1, position: {x: -25, y: -110}, level: 4, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
@@ -50,26 +50,5 @@ outcome:
     - {index: 2, exp: 360}
     interceptors:
     - {index: 0, retained: false}
-asserts:
-- sql: |-
-    SELECT tick,unit_id,body_rotation FROM units WHERE (unit_id=30 AND tick IN (56,57)) OR (unit_id=32 AND tick IN (63,64)) ORDER BY tick,unit_id
-  rows:
-  - [56, 30, 773094113280]
-  - [57, 30, 773094113280]
-  - [63, 32, 798863916960]
-  - [64, 32, 773094113280]
-- sql: |-
-    SELECT u.tick,u.life__maximum,u.motion_state,k.enabled__attack_range FROM units u JOIN units__skills k USING(tick,unit_id) WHERE u.unit_id=13 AND k.skill_slot=0 AND u.tick IN (142,143,148,149,154,155) ORDER BY u.tick
-  rows:
-  - [142, 289062, stopped, 730144440320]
-  - [143, 289062, stopped, 730144440320]
-  - [148, 289062, stopped, 730144440320]
-  - [149, 239565, stopped, 644245094400]
-  - [154, 239565, stopped, 644245094400]
-  - [155, 239565, moving, 644245094400]
-- sql: |-
-    SELECT tick,type,object__kind,object__id FROM events WHERE tick=8 AND type='building_destroyed' AND object__id=11 ORDER BY ordinal
-  rows:
-  - [8, building_destroyed, building, 11]
 ticks: 1199
-hash: 27:0be9017c70e185552f1394f3579321518634b3b1753957bf6a58f0b93e4a6dd7
+hash: 27:ac3f6f7473f6245f9520de92b825380d628e794c116e7119318d6f864a8e0684

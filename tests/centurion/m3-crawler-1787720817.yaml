@@ -13,9 +13,12 @@ red:
   - {name: crawler, index: 0, position: {x: 5, y: -100}, source: joined}
 outcome:
   blue:
+    core_damage: 12
+    units:
+    - {index: 0, exp: 168}
+  red:
     core_damage: 0
     units:
-    - {index: 0, exp: 192}
-  red: {core_damage: 250}
-ticks: 509
-hash: 27:deee202afedcc2192923f676f1317f1739a2b66418b65c4e7bb70cf31d70dbdc
+    - {index: 0, exp: 450}
+ticks: 495
+hash: 27:edd1db5cbf30e53a3dd6da11f098b9d0163bf8587459e51075abb9ae40378d74

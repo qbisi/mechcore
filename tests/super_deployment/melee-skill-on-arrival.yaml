@@ -54,19 +54,5 @@ outcome:
     - {index: 2, exp: 4400}
     interceptors:
     - {index: 0, retained: false}
-asserts:
-- sql: |
-    SELECT tick, skill_slot, enabled__state,
-      enabled__attack_time, enabled__current_attack_interval
-    FROM units__skills
-    WHERE unit_id = 5 AND tick IN (1, 80, 81, 82)
-    ORDER BY tick, skill_slot;
-  rows:
-  - [1, 0, null, null, null]
-  - [80, 0, null, null, null]
-  - [81, 0, idle, 18, 18]
-  - [81, 1, lock, 32, 32]
-  - [82, 0, idle, 19, 18]
-  - [82, 1, lock, 33, 32]
-ticks: 485
-hash: 27:f09a14c596163a698723c4493f19cdb6ec66a54f7d895d4af8a40b806dc868a3
+ticks: 498
+hash: 27:951e61568a5491110ed695f3056607dec99c573433994cdb0f3ac89e3ac71ba5

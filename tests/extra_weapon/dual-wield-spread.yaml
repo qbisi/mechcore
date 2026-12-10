@@ -23,13 +23,9 @@ red:
   - {name: marksman, index: 2, position: {x: 70, y: -120}, source: joined}
 outcome:
   blue:
-    core_damage: 100
-    units:
-    - {index: 0, exp: 200}
-  red:
     core_damage: 0
     units:
-    - {index: 0, exp: 450}
-    - {index: 2, exp: 150}
-ticks: 180
-hash: 27:606d33edb5a144aa5d9907717f7df6862b164f731a0ea994005b892822954b51
+    - {index: 0, exp: 600}
+  red: {core_damage: 250}
+ticks: 188
+hash: 27:82d4fe0ccd1ff51175ea089e90b27500210c96035e5a8dbb36c7af0fa51ae514

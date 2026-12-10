@@ -46,9 +46,9 @@ outcome:
     interceptors:
     - {index: 0, retained: false}
   red:
-    core_damage: 265
+    core_damage: 262
     units:
-    - {index: 1, exp: 440}
+    - {index: 1, exp: 464}
 asserts:
 - sql: |
     SELECT tick, source_team_id, buff_id FROM ev_buff_applied
@@ -68,5 +68,5 @@ asserts:
   - [83, 0]
   - [101, 0]
   - [120, 0]
-ticks: 607
-hash: 27:e59eb5187cfe8e0a59c5e2d7bae00754d3c25cc2827e191ea6264bfd519034a9
+ticks: 671
+hash: 27:458e4f999699e6da7d1a53e1f2223ee9983e2a3a205e02598a6d9e22eace931b

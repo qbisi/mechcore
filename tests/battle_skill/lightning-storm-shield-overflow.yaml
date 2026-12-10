@@ -18,7 +18,7 @@ blue:
   energy_tower_skills: [enhanced_range, high_mobility]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: fortress, index: 0, position: {x: -320, y: 50}, level: 5, exp: 4168/8337, rotated: true, equipments: [small_amplifying_core]}
+  - {name: fortress, index: 0, position: {x: -320, y: 50}, level: 5, exp: 4168/8337, rotated: true, equipments: [basic_amplifying_core]}
   - {name: rhino, index: 1, position: {x: -45, y: -105}, level: 2, source: delivered}
   - {name: fire_badger, index: 2, position: {x: 265, y: -260}, level: 9, source: joined}
   battle_skills:
@@ -63,4 +63,4 @@ asserts:
   - [132, damage, unit, 12, 2000]
   - [132, buff_applied, unit, 12, null]
 ticks: 820
-hash: 27:4056ee95b48fed7cef82aa6d209db6c505bea72410812fa0b7dac82ab6f9947a
+hash: 27:7b4c16f3995d3644b30f6aa0409018c3b1bd0733ad77d22fa4f8c689008ddfbb

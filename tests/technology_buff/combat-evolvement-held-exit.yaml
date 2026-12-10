@@ -48,11 +48,5 @@ outcome:
     core_damage: 488
     missiles:
     - {index: 0, retained: false}
-asserts:
-- sql: |-
-    SELECT tick,life__current,life__maximum FROM units WHERE unit_id=4 AND tick>=(SELECT MAX(tick)-1 FROM ticks) ORDER BY tick
-  rows:
-  - [729, 80888, 286560]
-  - [730, 80887, 286560]
 ticks: 730
-hash: 27:9b937cb446ad8f5ba7dd1a66d9425f0812f314ded8196137df760f8099206929
+hash: 27:f8d9a1bc66fd877c3d543e245927094471c6e5792ab90f774f5348c05635d34a

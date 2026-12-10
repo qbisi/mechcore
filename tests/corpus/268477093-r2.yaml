@@ -43,12 +43,12 @@ red:
   - {name: wasp_swarm, positions: [{x: 0, y: 259}]}
 outcome:
   blue:
-    core_damage: 721
+    core_damage: 727
     units:
     - {index: 0, exp: 236}
     - {index: 1, exp: 273}
     - {index: 2, exp: 200}
-    - {index: 3, exp: 1000}
+    - {index: 3, exp: 988}
     - {index: 4, exp: 558}
     - {index: 5, exp: 34}
     - {index: 6, exp: 70}
@@ -57,14 +57,14 @@ outcome:
   red:
     core_damage: 0
     units:
-    - {index: 0, exp: 489}
-    - {index: 1, exp: 592}
-    - {index: 2, exp: 219}
-    - {index: 3, exp: 576}
-    - {index: 4, exp: 989}
-    - {index: 5, exp: 364}
+    - {index: 0, exp: 486}
+    - {index: 1, exp: 547}
+    - {index: 2, exp: 243}
+    - {index: 3, exp: 659}
+    - {index: 4, exp: 1008}
+    - {index: 5, exp: 313}
     - {index: 6, exp: 124}
-    - {index: 7, exp: 388}
-    - {index: 8, exp: 176}
-ticks: 822
-hash: 27:0ba82e22ca8fb708fb193d3131f42c8f69f8be7ce88d81c7848395d283d2157b
+    - {index: 7, exp: 380}
+    - {index: 8, exp: 158}
+ticks: 853
+hash: 27:bde94b89cacc3519af12c0bc4d51b4fcf550e1b747f339307d3d5e120949faa7

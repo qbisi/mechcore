@@ -95,29 +95,29 @@ red:
   - {name: sticky_oil_bomb, standing: {control_points: [{x: -107, y: 85}, {x: -211, y: 79}]}}
 outcome:
   blue:
-    core_damage: 1839
+    core_damage: 1809
     units:
-    - {index: 1, exp: 590}
+    - {index: 1, exp: 582}
     - {index: 2, exp: 407}
-    - {index: 5, exp: 554}
-    - {index: 7, exp: 1690}
-    - {index: 8, exp: 232}
-    - {index: 10, exp: 755}
-    - {index: 11, exp: 1511}
-    - {index: 12, exp: 358}
-    - {index: 14, exp: 315}
-    - {index: 15, exp: 195}
-    - {index: 16, exp: 2623}
+    - {index: 5, exp: 635}
+    - {index: 7, exp: 1587}
+    - {index: 8, exp: 218}
+    - {index: 10, exp: 763}
+    - {index: 11, exp: 1869}
+    - {index: 12, exp: 275}
+    - {index: 14, exp: 329}
+    - {index: 15, exp: 231}
+    - {index: 16, exp: 2803}
     - {index: 17, exp: 27}
-    - {index: 18, exp: 340}
-    - {index: 19, exp: 599}
-    - {index: 20, exp: 428}
+    - {index: 18, exp: 421}
+    - {index: 19, exp: 617}
+    - {index: 20, exp: 321}
     - {index: 21, exp: 1465}
     - {index: 22, exp: 6}
-    - {index: 23, exp: 261}
+    - {index: 23, exp: 739}
     - {index: 24, exp: 140}
-    - {index: 25, exp: 70}
-    - {index: 26, exp: 126}
+    - {index: 25, exp: 62}
+    - {index: 26, exp: 138}
     interceptors:
     - {index: 0, retained: false}
     missiles:
@@ -125,28 +125,28 @@ outcome:
   red:
     core_damage: 0
     units:
-    - {index: 1, exp: 228}
-    - {index: 3, exp: 1466}
+    - {index: 1, exp: 212}
+    - {index: 3, exp: 1222}
     - {index: 4, exp: 1400}
-    - {index: 5, exp: 483}
-    - {index: 6, exp: 1036}
-    - {index: 7, exp: 2014}
+    - {index: 5, exp: 720}
+    - {index: 6, exp: 709}
+    - {index: 7, exp: 526}
     - {index: 8, exp: 2125}
-    - {index: 12, exp: 1292}
-    - {index: 14, exp: 341}
+    - {index: 12, exp: 877}
+    - {index: 14, exp: 330}
     - {index: 15, exp: 450}
-    - {index: 16, exp: 1289}
-    - {index: 17, exp: 2479}
-    - {index: 18, exp: 1246}
-    - {index: 19, exp: 592}
+    - {index: 16, exp: 1136}
+    - {index: 17, exp: 1299}
+    - {index: 18, exp: 1642}
+    - {index: 19, exp: 431}
     - {index: 20, exp: 750}
     - {index: 21, exp: 750}
-    - {index: 22, exp: 3381}
-    - {index: 23, exp: 217}
+    - {index: 22, exp: 3721}
+    - {index: 23, exp: 182}
     - {index: 24, exp: 45}
     - {index: 25, exp: 2400}
     missiles:
     - {index: 4, retained: false}
     - {index: 5, retained: false}
-ticks: 986
-hash: 27:e9639e4e7bd742f704e437f0736dd4bec279e175fbe31130dfa85c6590a5f1dd
+ticks: 960
+hash: 27:15600921d3b532c900fb6144f22223b3e8ea8343cb6c74488cd20d81233ae4a7

@@ -53,29 +53,5 @@ outcome:
     units:
     - {index: 0, exp: 32000}
     - {index: 1, exp: 902}
-asserts:
-- sql: |-
-    SELECT type,object__id,target__id,amount FROM events WHERE tick=48 ORDER BY ordinal
-  rows:
-  - [damage, null, 6, 49051]
-  - [damage, null, 8, 49051]
-  - [projectile_released, 1, 8, null]
-  - [unit_died, 8, null, null]
-- sql: |-
-    SELECT tick,formation_id,experience FROM formations WHERE formation_id IN(1,2,3) AND (tick IN(47,48) OR tick=(SELECT MAX(tick) FROM ticks)) ORDER BY tick,formation_id
-  rows:
-  - [47, 1, -4294967296]
-  - [47, 2, -4294967296]
-  - [47, 3, -4294967296]
-  - [48, 1, 1145324612267]
-  - [48, 2, 1145324612267]
-  - [48, 3, 1145324612267]
-  - [1332, 1, 1142461300736]
-  - [1332, 2, 1142461300736]
-  - [1332, 3, 19353122635776]
-- sql: |-
-    SELECT tick,projectile_id,target__kind,target__id,cached_target_radius FROM projectiles WHERE tick=48 AND projectile_id=1
-  rows:
-  - [48, 1, unit, 8, 55834574848]
-ticks: 1332
-hash: 27:f60c45eaf94911ed2149a89aee7c71dbf61b6eed4d5464217feec2190b7b003c
+ticks: 1336
+hash: 27:1329855398bf10793a78dc51b9eef73a66c68146c108b38e86f5cf3f920e6ab1

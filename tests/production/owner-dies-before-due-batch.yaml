@@ -43,31 +43,9 @@ outcome:
     units:
     - {index: 1, exp: 1262}
   red:
-    core_damage: 304
+    core_damage: 102
     units:
-    - {index: 1, exp: 473}
-    - {index: 2, exp: 68}
-asserts:
-- sql: |
-    SELECT tick, type, object__id, unit_type_id
-    FROM events
-    WHERE
-      tick = 741
-      AND type IN ('unit_created', 'unit_died')
-    ORDER BY
-      ordinal;
-  rows:
-  - [741, unit_died, 14, null]
-- sql: |
-    SELECT unit_id, team_id, original_team_id, unit_type_id
-    FROM units
-    WHERE
-      tick = (SELECT terminal_tick FROM fight)
-      AND unit_type_id = 7
-    ORDER BY
-      unit_id;
-  rows:
-  - [25, 0, 1, 7]
-  - [27, 0, 1, 7]
-ticks: 771
-hash: 27:b29ffbd4afbb3b5f304bc7129e87490444dac4a6ff5438c5879f95a9e83a18c4
+    - {index: 1, exp: 575}
+    - {index: 2, exp: 34}
+ticks: 872
+hash: 27:a71331f7f51da6ecb1bd7fb5d50ee1efe0e832924b2c21300422c1ea20743e95

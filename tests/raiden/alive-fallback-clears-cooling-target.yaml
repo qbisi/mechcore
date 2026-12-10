@@ -45,7 +45,7 @@ outcome:
     core_damage: 351
     units:
     - {index: 0, exp: 7466}
-    - {index: 1, exp: 56}
+    - {index: 1, exp: 60}
     - {index: 2, exp: 82}
     interceptors:
     - {index: 0, retained: false}
@@ -61,4 +61,4 @@ asserts:
   - [1018, cooling, null, null]
   - [1019, idle, null, null]
 ticks: 1337
-hash: 27:879e2b49cd007882ccd620d8e03908d0c56dd64a04ee25a98bcc112c566e4a15
+hash: 27:aecfc83b145efe289ec96b349ce36239336cfc1eb12410c6c1575a2a1f27014a

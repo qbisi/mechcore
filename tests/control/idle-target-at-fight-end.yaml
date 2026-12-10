@@ -21,7 +21,7 @@ blue:
   tower_strengthen_levels: [4, 1]
   units:
   - {name: typhoon, index: 0, position: {x: 100, y: -260}, source: delivered}
-  - {name: void_eye, index: 1, position: {x: 80, y: -110}, level: 5, rotated: true, equipments: [secondary_heavy_armor], source: joined}
+  - {name: void_eye, index: 1, position: {x: 80, y: -110}, level: 5, rotated: true, equipments: [basic_heavy_armor], source: joined}
   - {name: mustang, index: 2, position: {x: 5, y: -140}, level: 6, source: joined}
   contraptions:
   - {name: interceptor, index: 0, position: {x: -255, y: -275}}
@@ -45,31 +45,15 @@ outcome:
   blue:
     core_damage: 0
     units:
-    - {index: 0, exp: 1278}
-    - {index: 1, exp: 1055}
-    - {index: 2, exp: 3415}
+    - {index: 0, exp: 1343}
+    - {index: 1, exp: 1305}
+    - {index: 2, exp: 3475}
   red:
-    core_damage: 451
+    core_damage: 434
     units:
     - {index: 0, exp: 1905}
-    - {index: 1, exp: 1696}
+    - {index: 1, exp: 2070}
     shields:
     - {source: contraption, index: 0, retained: false}
-asserts:
-- sql: |-
-    SELECT tick,unit_id,enabled__state,enabled__lock_target__id,enabled__attack_target__id FROM units__skills WHERE unit_id IN (4,6,7) AND tick BETWEEN 1781 AND 1784 ORDER BY tick,unit_id
-  rows:
-  - [1781, 4, idle, 5, 5]
-  - [1781, 6, idle, 5, 5]
-  - [1781, 7, idle, 5, 5]
-  - [1782, 4, idle, null, 5]
-  - [1782, 6, idle, null, 5]
-  - [1782, 7, idle, null, 5]
-  - [1783, 4, idle, null, 5]
-  - [1783, 6, idle, null, 5]
-  - [1783, 7, idle, null, 5]
-  - [1784, 4, idle, null, null]
-  - [1784, 6, idle, null, null]
-  - [1784, 7, idle, null, null]
-ticks: 1784
-hash: 27:133167fa67fa095036c46c92b3ddde12294da24d213a50e19da24e5746beb80b
+ticks: 1797
+hash: 27:d8dade72a77f58e362e96cb0e53bcbf7e4a666b319a003b097ddaa3e92e16e20

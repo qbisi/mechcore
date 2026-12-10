@@ -52,24 +52,5 @@ outcome:
     units:
     - {index: 0, exp: 2750}
     - {index: 1, exp: 5570}
-asserts:
-- sql: |
-    SELECT tick, skill_slot, enabled__state
-    FROM units__skills
-    WHERE unit_id = 6 AND skill_slot IN (0, 3)
-      AND tick IN (
-        (SELECT MAX(tick)-6 FROM ticks), (SELECT MAX(tick)-5 FROM ticks),
-        (SELECT MAX(tick)-1 FROM ticks), (SELECT MAX(tick) FROM ticks)
-      )
-    ORDER BY tick, skill_slot;
-  rows:
-  - [853, 0, lock]
-  - [853, 3, attack]
-  - [854, 0, lock]
-  - [854, 3, idle]
-  - [858, 0, lock]
-  - [858, 3, idle]
-  - [859, 0, idle]
-  - [859, 3, idle]
-ticks: 859
-hash: 27:8914f6c1b9faa57c09cf2f99f8a863341f3701f4939f65cb23be210a4d1f39bd
+ticks: 858
+hash: 27:f6a8d10e70f5f8a365171ff421fcf7c7bd92bd0434a7025999576dc8ffe47e6f

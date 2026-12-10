@@ -137,11 +137,38 @@ a once-only buff added again; a range cycle keeps the frame its
 **An anti-interference item makes its unit ignore its buff group, from the
 fight's start.** Anti-Interference Module's group holds the rows of every
 tower's loss and of every electromagnetic buff, the Electromagnetic Impact's
-among them; [`config/equipment_effects.yaml`](../../catalogs/README.md)
-lists them as the row's `ignored_buffs`. A buff its unit ignores is not added
+among them; Nullifier Armor (`IgnoreBuffEquipment`) additionally writes its
+row's life and damage rates, ignores a broader debuff group (including smoke
+and sand fog buffs), ignores `SpeedChangeRate` buff effects
+(`IIgnoreBuffDataSouce.IsIgnoreBuffEffect`) and ignores control beams
+(`IIgnoreBuffDataSouce.IgnoreControllerBeam`). [`config/equipment_effects.yaml`](../../catalogs/README.md)
+lists the ignored rows as `ignored_buffs`. A buff its unit ignores is not added
 and not recorded, whoever writes it. The item is a permanent effect, active
 already during deployment, which changes nothing in the fight: the ignored
-buffs are in force from its start.
+buffs and effect immunities are in force from its start and are not switched
+off by EMP.
+
+## Air-attack and composite barrier items
+
+**An air-attack item (`AirAttackEquipment`) lets a ranged unit target aircraft
+without disabling air attack on units that already have it.** Anti-Air Radar
+targets `Ranged` units (`mech_type: [4]`), sets `isInverseAirAttack` and
+`isKeepAirAttack` on the main skill, and writes `+1` to
+`SkillDataChangeInt.AirAttackValue` under its equipment source when the skill
+does not already target air (`SkillDataModifier.AddData`). Because it is an
+equipment source, EMP does not switch it off.
+
+**A composite item (`CompositeEquipment`) bundles multiple equipment sub-rows
+onto one formation.** Regeneration Barrier combines an
+`AdvancedEnergyShieldEquipment` barrier (`Huge` + `Ground`) with an
+`AdvancedEnergyShieldIntensifyEquipment` modifier (`recoverTime`). While the
+carried shield holds energy, `AdvancedEnergyShieldController.Update` (called
+each tick by `GroupAdvancedEnergyShieldManager.Update`, between
+`TeamTranslationSystem` and `MechGrounpSystem`) pushes its `recoverTick`
+forward to `currentTick + recoverInterval`. Once depleted, when
+`currentTick >= recoverTick` and `!owner.IsTechnologyDisabled()`, it resets
+`recoverTick` and reactivates the carried shield full
+(`AdvancedEnergyShieldSystem.ActiveEnergyShield` with `isReset = true`).
 
 ## Production lines
 
@@ -309,6 +336,17 @@ rather than applying only its plain corrections.
 - Anti-Interference Module keeps an Electromagnetic Impact's buff and a
   tower's loss off its unit: `tests/equipment_buff/anti-interference-emp.yaml`
   and `tests/equipment_buff/anti-interference-tower.yaml`.
+- Nullifier Armor raises life and damage while keeping Smoke Bomb, Sandstorm,
+  EMP, speed-rate debuffs and control beams off its unit:
+  `tests/equipment_buff/nullifier-armor.yaml`.
+- Anti-Air Radar grants air attack to a ground-only ranged unit (including
+  under EMP) and preserves air attack on a unit that already has it:
+  `tests/anti_air/anti-air-radar-arclight.yaml` and
+  `tests/anti_air/anti-air-radar-keep.yaml`.
+- Regeneration Barrier reactivates a depleted carried shield full after its
+  recovery interval, or when EMP expires if disabled at the due tick:
+  `tests/shield/regeneration-barrier.yaml` and
+  `tests/shield/regeneration-barrier-emp-delay.yaml`.
 - A production line makes its first batch on tick 1 and the next a
   `create_duration` later, each make where its offset turned by the wearer's
   facing puts it, and the fight ends while the line could still make:
@@ -439,6 +477,14 @@ rather than applying only its plain corrections.
   `FightCoreSystem.TryDstroyTower` protects a team with processing mechs.
   `FightSkill.RefreshAttackInterval` resets attack time to the composed
   interval when the last lock leaves, making that skill ready on resumption.
+- Air-attack and composite regenerating barriers:
+  `SkillDataModifier.AddData`, `AirAttackEquipment.GetIsInverseAirAttack`,
+  `AirAttackEquipment.IsKeepAirAttack`,
+  `AdvancedEnergyShieldIntensifyProvider.AddEffect`,
+  `AdvancedEnergyShieldController.AddData`,
+  `GroupAdvancedEnergyShieldManager.Update`,
+  `AdvancedEnergyShieldController.Update`,
+  `AdvancedEnergyShieldSystem.ActiveEnergyShield`.
 - Rule `999903` deals the items limited to scene 1300:
   `GameRule.replaceReinforceLabel`, `ItemData.limitedScene`.
 

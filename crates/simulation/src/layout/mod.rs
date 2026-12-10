@@ -12,11 +12,11 @@ use crate::{
     Error, Result,
     data::{Channel, Correction, Entry, ExperienceRate, Index, Stats},
     modifier::{
-        AutoRecovery, BuffSource, CarriedShield, DeadLine, DeadSummon, EffectProvider,
-        EnergyShield, EnergyTowerSkillEffects, EquipmentEffects, LifeSteal, MainSkill, MechGroup,
-        MoveAbilityAttack, OfficerEffects, ProductionLine, ReactiveArmor, SecondaryDamage,
-        SingleSources, SweepIntensify, TECHNOLOGY_SOURCE, TechnologyEffects, UnitInterception,
-        current_source,
+        AutoRecovery, BuffSource, CarriedShield, DeadLine, DeadSummon, EQUIPMENT_SOURCE,
+        EffectProvider, EnergyShield, EnergyTowerSkillEffects, EquipmentAirAttack,
+        EquipmentEffects, LifeSteal, MainSkill, MechGroup, MoveAbilityAttack, OfficerEffects,
+        ProductionLine, ReactiveArmor, SecondaryDamage, SingleSources, SweepIntensify,
+        TECHNOLOGY_SOURCE, TechnologyEffects, UnitInterception, current_source,
     },
     rules::{ExtraWeaponConfig, UnitConfig, UnitConfigs, UnitDomain},
 };
@@ -24,7 +24,7 @@ pub(crate) use commander_skills::CommanderSkillEffects;
 pub(crate) use commander_skills::ticks as terrain_ticks;
 pub(crate) use commander_skills::{
     ItemBuff, Scatter, SkillBuff, SkillEffect, SkillRelease, StandingOil, SubEffect, Summon,
-    TerrainEffect, TerrainKind, TerrainSpec, buff_item_terrain, technology_buff,
+    TerrainEffect, TerrainKind, TerrainSpec, buff_item_terrain, item_skill_buff, technology_buff,
 };
 pub(crate) use constructions::{ConstructionBuilding, Constructions};
 pub(crate) use contraptions::Contraptions;
@@ -1457,6 +1457,9 @@ pub(crate) struct UnitEffects {
     /// Whether its technologies make it ignore buffs' speed rates
     /// (`IgnoreBuffEffectTech`).
     pub(crate) ignores_speed_rate: bool,
+    /// Whether its equipment makes it ignore buffs' speed rates
+    /// (`IgnoreBuffEquipment`), which EMP does not switch off.
+    pub(crate) equipment_ignores_speed_rate: bool,
     /// The extra weapons its technologies add beside its main skill.
     pub(crate) extra_weapons: Vec<ExtraWeapon>,
     /// What a buff that disables technology switches off on it.
@@ -1775,6 +1778,9 @@ fn worn(
     let mut ignored_buffs = Vec::new();
     let mut important = false;
     let mut ignores_control_beam = false;
+    let mut equipment_ignores_speed_rate = false;
+    let mut equipment_air_attacks = Vec::new();
+    let mut barrier_recover_ticks = 0_u32;
     for &id in equipment {
         if let Some(provider) =
             refused.hold(loadouts.equipment.hit_provider(id, rules).map_err(on_side))?
@@ -1793,6 +1799,25 @@ fn worn(
                 .ignores_control_beam(id, rules)
                 .map_err(on_side),
         )?;
+        equipment_ignores_speed_rate |= refused.hold(
+            loadouts
+                .equipment
+                .ignores_speed_rate(id, rules)
+                .map_err(on_side),
+        )?;
+        if let Some(air_attack) =
+            refused.hold(loadouts.equipment.air_attack(id, rules).map_err(on_side))?
+        {
+            equipment_air_attacks.push(air_attack);
+        }
+        if let Some(ticks) = refused.hold(
+            loadouts
+                .equipment
+                .barrier_recover_ticks(id, rules)
+                .map_err(on_side),
+        )? {
+            barrier_recover_ticks = barrier_recover_ticks.saturating_add(ticks);
+        }
         ignored_buffs
             .extend(refused.hold(loadouts.equipment.ignored_buffs(id, rules).map_err(on_side))?);
         buff_sources
@@ -1836,6 +1861,9 @@ fn worn(
         .map_err(on_side),
     )?;
     switch_air_attack(&main_skill, rules, &mut corrections, &mut extra_weapons);
+    for air_attack in equipment_air_attacks {
+        apply_equipment_air_attack(air_attack, rules, &mut corrections, &mut extra_weapons);
+    }
     let mut domain_corrections = Vec::new();
     if let Some(fly) = sources.single.fly {
         domain_corrections = refused.hold(
@@ -1898,12 +1926,18 @@ fn worn(
             side_name,
             type_name,
         ))?,
-        carried_shield: refused.hold(current_source(&carried_shields).map_err(in_force))?,
+        carried_shield: refused
+            .hold(current_source(&carried_shields).map_err(in_force))?
+            .map(|mut shield| {
+                shield.recover_ticks = shield.recover_ticks.saturating_add(barrier_recover_ticks);
+                shield
+            }),
         buff_sources,
         ignored_buffs,
         important,
         ignores_control_beam,
         ignores_speed_rate: sources.ignores_speed_rate,
+        equipment_ignores_speed_rate,
         extra_weapons,
         technology_disable: TechnologyDisable::default(),
         dead_summon: sources.dead_summon.map(|summon| summon.at(level)),
@@ -1974,16 +2008,27 @@ fn extra_weapon_terrain(
     loadouts: &Loadouts,
 ) -> Result<Option<TerrainSpec>> {
     match (&weapon.fire, &weapon.oil, buff) {
-        (None, None, _) => Ok(weapon.fog.as_ref().map(|fog| TerrainSpec {
-            kind: TerrainKind::Fog,
-            radius_q32: crate::rules::metres_q32(weapon.attack.splash_radius),
-            life_ticks: None,
-            rounds: 1,
-            effect: TerrainEffect::Fog {
-                attack_range_rate: fog.attack_range_rate_q32(),
-            },
-            burns: None,
-        })),
+        (None, None, buff) => weapon
+            .fog
+            .as_ref()
+            .map(|fog| {
+                let effect = if let Some(buff) = buff {
+                    commander_skills::buff_terrain(named, buff)?
+                } else {
+                    TerrainEffect::Fog {
+                        attack_range_rate: fog.attack_range_rate_q32(),
+                    }
+                };
+                Ok(TerrainSpec {
+                    kind: TerrainKind::Fog,
+                    radius_q32: crate::rules::metres_q32(weapon.attack.splash_radius),
+                    life_ticks: None,
+                    rounds: 1,
+                    effect,
+                    burns: None,
+                })
+            })
+            .transpose(),
         (Some(_), None, _) if weapon.fog.is_none() => {
             extra_weapon_fire(unit_fire, loadouts).map(Some)
         }
@@ -2238,6 +2283,43 @@ fn switch_air_attack(
             .filter(|weapon| weapon.rules.damage_rate <= 0.0)
         {
             weapon.skill_corrections.push(entry);
+        }
+    }
+}
+
+/// `AirAttackEffectProvider.Active` for an `AirAttackEquipment`: adds +1 to
+/// `AirAttackValue` under `EQUIPMENT_SOURCE` when `inverse` is set and the
+/// skill does not already attack air (or -1 when it does and `keep` is false).
+fn apply_equipment_air_attack(
+    air_attack: EquipmentAirAttack,
+    rules: &UnitConfig,
+    corrections: &mut Vec<(Channel, Entry)>,
+    extra_weapons: &mut [ExtraWeapon],
+) {
+    if !air_attack.inverse {
+        return;
+    }
+    let entry_for = |targets_air: bool| -> Option<Entry> {
+        if targets_air && air_attack.keep {
+            return None;
+        }
+        Some(Entry {
+            index: Index::AttackValueFor(UnitDomain::Air),
+            source: EQUIPMENT_SOURCE,
+            correction: Correction::Value(if targets_air { -1 } else { 1 }),
+        })
+    };
+    if let Some(entry) = entry_for(rules.attack.targets.air) {
+        corrections.push((Channel::Skill, entry));
+    }
+    if air_attack.extra_skills {
+        for weapon in extra_weapons
+            .iter_mut()
+            .filter(|weapon| weapon.rules.damage_rate <= 0.0)
+        {
+            if let Some(entry) = entry_for(weapon.rules.attack.targets.air) {
+                weapon.skill_corrections.push(entry);
+            }
         }
     }
 }

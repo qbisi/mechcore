@@ -40,7 +40,7 @@ outcome:
     core_damage: 0
     units:
     - {index: 0, exp: 9418}
-    - {index: 1, exp: 2570}
+    - {index: 1, exp: 3250}
   red:
     core_damage: 551
     units:
@@ -52,5 +52,5 @@ asserts:
     WHERE tick = 785 AND object__kind = 'unit' AND object__id = 31;
   rows:
   - [1]
-ticks: 953
-hash: 27:6651aedeefaf264113a7ab97fedaed0853957974ce88a6cd9de5eed50d9327fd
+ticks: 968
+hash: 27:9ecd47fab23f0e9d73c33539c89763723c8f3aa16ff467f36ed14a5d6421aecb

@@ -8,7 +8,7 @@ map_id: 1012
 seed: 1703129254
 round: 7
 blue:
-  officers: [additional_deployment_slot, mass_production_fire_control_system, cost_control_specialist]
+  officers: [additional_deployment_slot, mass_produced_fire_control_system, cost_control_specialist]
   techs:
     rhino: [whirlwind, armor_enhancement]
     wasp: [ground_specialization, range_enhancement]
@@ -24,9 +24,9 @@ blue:
   - {name: crawler, index: 9, position: {x: 245, y: -20}, exp: 432/450}
   - {name: wraith, index: 10, position: {x: 345, y: 235}, exp: 1003/2250, equipments: [nano_repair_kit]}
   - {name: crawler, index: 11, position: {x: 310, y: 235}, exp: 265/450}
-  - {name: wasp, index: 12, position: {x: 350, y: 275}, level: 3, equipments: [secondary_fire_control_system]}
-  - {name: wasp, index: 13, position: {x: 350, y: 195}, level: 2, equipments: [secondary_fire_control_system]}
-  - {name: wasp, index: 14, position: {x: 245, y: -40}, level: 2, exp: 1049/2028, equipments: [secondary_fire_control_system]}
+  - {name: wasp, index: 12, position: {x: 350, y: 275}, level: 3, equipments: [basic_fire_control_system]}
+  - {name: wasp, index: 13, position: {x: 350, y: 195}, level: 2, equipments: [basic_fire_control_system]}
+  - {name: wasp, index: 14, position: {x: 245, y: -40}, level: 2, exp: 1049/2028, equipments: [basic_fire_control_system]}
   - {name: rhino, index: 15, position: {x: 315, y: 275}, level: 2, exp: 528/2591}
   - {name: rhino, index: 16, position: {x: 315, y: 195}, level: 2, exp: 186/2591}
   - {name: sandworm, index: 17, position: {x: 320, y: 130}, exp: 920/2000}
@@ -42,7 +42,7 @@ blue:
   battle_skills:
   - {name: mobile_beacon, positions: [{x: -77, y: -33}, {x: -137, y: 157}, {x: -153, y: 205}]}
 red:
-  officers: [mass_production_fire_control_system, speed_specialist]
+  officers: [mass_produced_fire_control_system, speed_specialist]
   techs:
     melting_point: [energy_absorption, electromagnetic_barrage]
     centurion: [range_enhancement]
@@ -58,11 +58,11 @@ red:
   - {name: centurion, index: 8, position: {x: -175, y: -185}, level: 2, exp: 3299/5070, equipments: [nano_repair_kit]}
   - {name: crawler, index: 9, position: {x: -290, y: -225}, exp: 360/450, rotated: true}
   - {name: hound, index: 10, position: {x: -280, y: -190}, exp: 568/750}
-  - {name: centurion, index: 11, position: {x: -245, y: -185}, exp: 2050/2250, equipments: [secondary_fire_control_system]}
+  - {name: centurion, index: 11, position: {x: -245, y: -185}, exp: 2050/2250, equipments: [basic_fire_control_system]}
   - {name: crawler, index: 12, position: {x: -325, y: 130}, exp: 16/450, rotated: true}
-  - {name: centurion, index: 13, position: {x: -45, y: -185}, level: 2, exp: 1269/5070, equipments: [secondary_fire_control_system]}
+  - {name: centurion, index: 13, position: {x: -45, y: -185}, level: 2, exp: 1269/5070, equipments: [basic_fire_control_system]}
   - {name: centurion, index: 14, position: {x: -165, y: -275}, exp: 1525/2250}
-  - {name: centurion, index: 15, position: {x: -165, y: -245}, exp: 895/2250, equipments: [secondary_fire_control_system]}
+  - {name: centurion, index: 15, position: {x: -165, y: -245}, exp: 895/2250, equipments: [basic_fire_control_system]}
   - {name: melting_point, index: 16, position: {x: -200, y: -220}, level: 2}
   - {name: steel_ball, index: 17, position: {x: 205, y: -20}, exp: 291/1000}
   - {name: crawler, index: 18, position: {x: -205, y: -300}, exp: 9/450}
@@ -81,41 +81,41 @@ outcome:
     units:
     - {index: 8, exp: 1387}
     - {index: 9, exp: 449}
-    - {index: 10, exp: 1256}
+    - {index: 10, exp: 1252}
     - {index: 11, exp: 450}
-    - {index: 12, exp: 1725}
+    - {index: 12, exp: 527}
     - {index: 13, exp: 2028}
     - {index: 14, exp: 2028}
     - {index: 15, exp: 602}
-    - {index: 16, exp: 371}
-    - {index: 17, exp: 1140}
+    - {index: 16, exp: 372}
+    - {index: 17, exp: 1152}
     - {index: 18, exp: 2028}
     - {index: 19, exp: 2028}
     - {index: 20, exp: 191}
     - {index: 21, exp: 900}
-    - {index: 22, exp: 461}
+    - {index: 22, exp: 521}
     missiles:
     - {index: 2, retained: false}
   red:
-    core_damage: 637
+    core_damage: 769
     units:
     - {index: 2, exp: 350}
     - {index: 5, exp: 235}
-    - {index: 6, exp: 1016}
-    - {index: 8, exp: 5070}
+    - {index: 6, exp: 981}
+    - {index: 8, exp: 4840}
     - {index: 9, exp: 379}
     - {index: 10, exp: 583}
-    - {index: 11, exp: 2108}
+    - {index: 11, exp: 2107}
     - {index: 12, exp: 66}
-    - {index: 13, exp: 3067}
+    - {index: 13, exp: 2991}
     - {index: 14, exp: 2250}
-    - {index: 15, exp: 2164}
-    - {index: 16, exp: 558}
+    - {index: 15, exp: 1850}
+    - {index: 16, exp: 567}
     - {index: 17, exp: 302}
-    - {index: 18, exp: 372}
-    - {index: 19, exp: 1739}
-    - {index: 20, exp: 684}
+    - {index: 18, exp: 381}
+    - {index: 19, exp: 2130}
+    - {index: 20, exp: 1358}
     missiles:
     - {index: 1, retained: false}
-ticks: 857
-hash: 27:c272f27bf736e85bab7c292e9dd9d043841568c41960bf14edf2383e87aae4b1
+ticks: 777
+hash: 27:5eb279833edae51bb5d89304974fb3355ee37add95951fbc402a502432208697

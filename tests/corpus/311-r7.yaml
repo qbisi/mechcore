@@ -101,42 +101,42 @@ outcome:
     - {index: 15, exp: 165}
     - {index: 16, exp: 9}
     - {index: 20, exp: 1995}
-    - {index: 21, exp: 373}
-    - {index: 22, exp: 600}
+    - {index: 21, exp: 414}
+    - {index: 22, exp: 450}
     - {index: 23, exp: 459}
     - {index: 24, exp: 750}
     - {index: 25, exp: 560}
     - {index: 26, exp: 62}
     - {index: 27, exp: 600}
-    - {index: 28, exp: 764}
-    - {index: 29, exp: 1486}
-    - {index: 30, exp: 310}
+    - {index: 28, exp: 1022}
+    - {index: 29, exp: 1527}
+    - {index: 30, exp: 351}
     - {index: 31, exp: 365}
-    - {index: 32, exp: 520}
-    - {index: 33, exp: 431}
+    - {index: 32, exp: 600}
+    - {index: 33, exp: 430}
   red:
-    core_damage: 2094
+    core_damage: 2116
     units:
-    - {index: 0, exp: 1631}
-    - {index: 1, exp: 1975}
-    - {index: 2, exp: 1151}
-    - {index: 3, exp: 1399}
-    - {index: 4, exp: 1269}
+    - {index: 0, exp: 1641}
+    - {index: 1, exp: 2021}
+    - {index: 2, exp: 1155}
+    - {index: 3, exp: 1386}
+    - {index: 4, exp: 943}
     - {index: 7, exp: 1000}
-    - {index: 8, exp: 458}
+    - {index: 8, exp: 368}
     - {index: 9, exp: 2704}
-    - {index: 10, exp: 387}
-    - {index: 11, exp: 1611}
-    - {index: 13, exp: 387}
-    - {index: 14, exp: 1347}
-    - {index: 15, exp: 1010}
-    - {index: 17, exp: 1061}
+    - {index: 10, exp: 381}
+    - {index: 11, exp: 1697}
+    - {index: 13, exp: 392}
+    - {index: 14, exp: 1352}
+    - {index: 15, exp: 1318}
+    - {index: 17, exp: 635}
     - {index: 18, exp: 600}
-    - {index: 19, exp: 589}
+    - {index: 19, exp: 417}
     - {index: 20, exp: 650}
-    - {index: 21, exp: 339}
-    - {index: 22, exp: 959}
-    - {index: 23, exp: 451}
+    - {index: 21, exp: 346}
+    - {index: 22, exp: 965}
+    - {index: 23, exp: 459}
 asserts:
 - sql: |-
     SELECT u.tick,u.team_id,u.mech_lock_target__id,u.motion_state,
@@ -148,5 +148,5 @@ asserts:
   - [387, 1, null, idle, lock, null]
   - [388, 0, null, attacking, idle, null]
   - [389, 0, 451, attacking, idle, 451]
-ticks: 972
-hash: 27:4f3cfd0787d94983450d968b977c0ff5e05a7ed1498a8b520e88607c7a227a74
+ticks: 983
+hash: 27:12bde92563bee306dec58d7ce0363b291db3e35b613088f54566817337f838e6

@@ -36,7 +36,7 @@ outcome:
     core_damage: 300
     units:
     - {index: 0, exp: 104}
-    - {index: 1, exp: 128}
+    - {index: 1, exp: 116}
     - {index: 2, exp: 400}
     - {index: 3, exp: 315}
     - {index: 4, exp: 357}
@@ -46,11 +46,11 @@ outcome:
     core_damage: 0
     units:
     - {index: 0, exp: 157}
-    - {index: 1, exp: 148}
+    - {index: 1, exp: 144}
     - {index: 2, exp: 100}
-    - {index: 3, exp: 1135}
-    - {index: 4, exp: 407}
-    - {index: 5, exp: 728}
-    - {index: 6, exp: 276}
-ticks: 2267
-hash: 27:feb73083dcc5d1471d1d308cbf14bb816684654f8ff81f80f7a578987941c8eb
+    - {index: 3, exp: 1225}
+    - {index: 4, exp: 423}
+    - {index: 5, exp: 632}
+    - {index: 6, exp: 270}
+ticks: 2271
+hash: 27:e5d103723fcb4271b6cdc6ae064a3d0224e13d3546a9326bc2df3a0e6b5ceac1

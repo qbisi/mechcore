@@ -35,7 +35,7 @@ blue:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
 red:
-  officers: [mass_production_fire_control_system, cost_control_specialist, extended_range_phantom_ray]
+  officers: [mass_produced_fire_control_system, cost_control_specialist, extended_range_phantom_ray]
   techs:
     steel_ball: [energy_absorption]
     crawler: [mechanical_rage]
@@ -44,14 +44,14 @@ red:
   - {name: crawler, index: 0, position: {x: -105, y: -190}, exp: 84/450}
   - {name: crawler, index: 1, position: {x: -235, y: -190}, exp: 190/450}
   - {name: crawler, index: 2, position: {x: 105, y: -190}, exp: 130/450}
-  - {name: mustang, index: 3, position: {x: -105, y: -210}, exp: 1022/1200, equipments: [secondary_fire_control_system]}
-  - {name: mustang, index: 4, position: {x: 105, y: -210}, exp: 984/1200, equipments: [secondary_fire_control_system]}
+  - {name: mustang, index: 3, position: {x: -105, y: -210}, exp: 1022/1200, equipments: [basic_fire_control_system]}
+  - {name: mustang, index: 4, position: {x: 105, y: -210}, exp: 984/1200, equipments: [basic_fire_control_system]}
   - {name: crawler, index: 5, position: {x: 225, y: -190}, exp: 133/450}
   - {name: steel_ball, index: 6, position: {x: 105, y: -170}, level: 2}
   - {name: steel_ball, index: 7, position: {x: -105, y: -170}, level: 2}
   - {name: steel_ball, index: 8, position: {x: -235, y: -170}, level: 2}
   - {name: steel_ball, index: 9, position: {x: 225, y: -170}, exp: 340/1000}
-  - {name: mustang, index: 10, position: {x: -235, y: -210}, exp: 455/1200, equipments: [secondary_fire_control_system]}
+  - {name: mustang, index: 10, position: {x: -235, y: -210}, exp: 455/1200, equipments: [basic_fire_control_system]}
   - {name: wasp, index: 11, position: {x: -320, y: 275}, level: 3, travelling: true, source: joined}
   - {name: mustang, index: 12, position: {x: 225, y: -210}, source: joined}
   battle_skills:

@@ -171,6 +171,7 @@ pub(crate) fn buff_source(
         speed_rate: buff.speed_rate,
         attack_range_value: buff.attack_range_value,
         attack_range_rate: buff.attack_range_rate,
+        extra_attack_range_rate: buff.extra_attack_range_rate,
         max_life_rate: buff.max_life_rate,
         step_q32: buff.step_time,
         life_change_rate: buff.life_change_rate,
@@ -231,6 +232,7 @@ fn stacking(who: &str, buff: &BuffBlock) -> std::result::Result<Option<Stacking>
         buff.speed_rate,
         buff.attack_range_value,
         buff.attack_range_rate,
+        buff.extra_attack_range_rate,
         buff.max_life_rate,
     ]
     .iter()
@@ -291,14 +293,12 @@ fn range_item_terrain(
 /// whose `BuffItemController` keeps `buff` on the units standing in it, as a
 /// battle skill's acid does; a buff that writes what a terrain's buff here
 /// does not is refused.
-pub(crate) fn acid_terrain(
+pub(crate) fn terrain_skill_buff(
     who: &str,
-    (range, life, rounds): (i64, i64, i32),
     buff: &BuffBlock,
-) -> std::result::Result<TerrainSpec, String> {
+) -> std::result::Result<crate::layout::SkillBuff, String> {
     let unread = [
         ("damageChangeRate", buff.damage_rate != 0),
-        ("attackRangeChangeRate", buff.attack_range_rate != 0),
         ("maxLifeChangeRate", buff.max_life_rate != 0),
         ("isAdditiveEffect", buff.additive_effect),
         ("summonUnitID", buff.summon_unit != 0),
@@ -311,16 +311,15 @@ pub(crate) fn acid_terrain(
     .collect::<Vec<_>>();
     if !unread.is_empty() {
         return Err(format!(
-            "{who} leaves an acid whose buff {} ({}) sets {}, which a terrain's buff here does \
+            "{who} leaves a terrain whose buff {} ({}) sets {}, which a terrain's buff here does \
              not write",
             buff.id,
             buff.name,
             unread.join(", ")
         ));
     }
-    crate::layout::buff_item_terrain(
+    crate::layout::item_skill_buff(
         who,
-        (range, life, rounds),
         &crate::layout::ItemBuff {
             id: buff.id,
             divide: buff.divide,
@@ -334,9 +333,21 @@ pub(crate) fn acid_terrain(
             life_change_rate: buff.life_change_rate,
             step_time_raw: buff.step_time,
             attack_range_value: buff.attack_range_value,
+            attack_range_rate: buff.attack_range_rate,
+            extra_attack_range_rate: buff.extra_attack_range_rate,
         },
     )
     .map_err(|error| error.to_string())
+}
+
+pub(crate) fn acid_terrain(
+    who: &str,
+    (range, life, rounds): (i64, i64, i32),
+    buff: &BuffBlock,
+) -> std::result::Result<TerrainSpec, String> {
+    let skill_buff = terrain_skill_buff(who, buff)?;
+    crate::layout::buff_item_terrain(who, (range, life, rounds), skill_buff)
+        .map_err(|error| error.to_string())
 }
 
 /// `Utility.ConvertProbability`: an `FPoint` chance in whole thousandths,

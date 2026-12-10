@@ -108,9 +108,12 @@ a `MechSearchTargetController` of its own, and `FightMech.SetMotionAttackerAfter
 makes the unit itself its motion's attacker:
 
 - **Its own search.** `MechSearchTargetController.Update` runs first in the
-  unit's update, before its skills. While its lock lives it counts its timer
-  down, and searches once the lock is gone or the timer has run out
-  (`SearchTargetController.CanStartSearch`), then waits ten updates: a search
+  unit's update, before its skills. While `FightMech.GetMainSkill`'s
+  `FightSkillBase.GetFirstSkill` is in `Attack` state
+  (`SkillStateController.IsAttackState`), or while its lock lives and the
+  timer has not run out (`SearchTargetController.CanStartSearch`), it only
+  counts its timer down (`SearchTargetController.RefreshSearchTargetTime`) and
+  keeps its lock; otherwise it searches and waits ten updates: a search
   every eleventh update. It scores from where the unit stands and its root
   points as it updates, over the whole turn. Its normal selector receives
   the opponent's actor list, preserving that list's order when scores tie,

@@ -37,8 +37,8 @@ use super::{
     EffectProvider, buffs,
     effects::{self, Fields, PROJECTILE, VALUE_ELSEWHERE},
     sources::{
-        AutoRecovery, BuffSource, CarriedShield, EnergyShield, LifeSteal, ProductionLine,
-        RecoveryState,
+        AutoRecovery, BuffSource, CarriedShield, EnergyShield, EquipmentAirAttack, LifeSteal,
+        ProductionLine, RecoveryState,
     },
 };
 use mechcore_document::targets::Targets;
@@ -49,7 +49,7 @@ use mechcore_document::targets::Targets;
 /// formation during deployment, which a fight does not read; [`LIFESTEAL`];
 /// [`AUTO_RECOVERY`]; [`SPLASH`]; [`BUFF`]; [`IGNORE_BUFF`];
 /// [`ENERGY_SHIELD`]; [`BARRIER`]; and [`PRODUCTION`].
-const APPLIED: [&str; 10] = [
+const APPLIED: [&str; 13] = [
     "equipmentDatas",
     "mobilityIntensifyEquipmentDatas",
     LIFESTEAL,
@@ -60,7 +60,28 @@ const APPLIED: [&str; 10] = [
     ENERGY_SHIELD,
     BARRIER,
     PRODUCTION,
+    AIR_ATTACK,
+    BARRIER_INTENSIFY,
+    COMPOSITE,
 ];
+
+/// The list whose `AirAttackEquipment` implements `IAirAttackDataSource`.
+const AIR_ATTACK: &str = "airAttackEquipmentDatas";
+
+/// The list whose `AdvancedEnergyShieldIntensifyEquipment` implements
+/// `IAdvancedEnergyShieldIntensifyDataSource`.
+const BARRIER_INTENSIFY: &str = "advancedEnergyShieldIntensifyEquipmentDatas";
+
+/// The list whose `CompositeEquipment` composes sub-equipments through
+/// `ICompositeEffect`.
+const COMPOSITE: &str = "compositeEquipmentDatas";
+
+/// `BuffEffectType.SpeedChangeRate`: the buff effect type `Nullifier Armor`
+/// ignores alongside its buff group.
+const SPEED_CHANGE_RATE: i32 = 0;
+
+/// Logic ticks per second for `FightUtility.ConvertTimeToTick(recoverTime)`.
+const TICKS_PER_SECOND: u32 = 20;
 
 /// The list whose `SupportUnitEquipment` is an `ISupportDataSource`, which
 /// hands its unit a [`ProductionLine`].
@@ -121,6 +142,17 @@ pub(crate) struct EquipmentEffects {
     equipment: BTreeMap<i32, Equipment>,
 }
 
+/// What an `IgnoreBuffEquipment` answers `IIgnoreBuffDataSouce` with.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct IgnoredBuffs {
+    /// The `buffDatas` rows its unit ignores.
+    pub(crate) ids: Vec<u32>,
+    /// `IgnoreControllerBeam`: no control beam turns its unit.
+    pub(crate) control_beam: bool,
+    /// `IsIgnoreBuffEffect` for `SpeedChangeRate`.
+    pub(crate) speed_rate: bool,
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct Equipment {
     /// Which units the row reaches.
@@ -133,9 +165,8 @@ pub(crate) struct Equipment {
     pub(crate) auto_recovery: Option<AutoRecovery>,
     /// The buff it adds as the fight starts, if its class is a buff item's.
     pub(crate) buff_source: Option<BuffSource>,
-    /// The `buffDatas` rows its unit ignores, if its class is an
-    /// anti-interference item's.
-    pub(crate) ignored_buffs: Vec<u32>,
+    /// What its unit ignores, if its class is an anti-interference item's.
+    pub(crate) ignored_buffs: IgnoredBuffs,
     /// What it answers `IEnergyShieldSource` with, if its class is one.
     pub(crate) energy_shield: Option<EnergyShield>,
     /// What it answers `IAdvancedEnergyShieldSource` with, if its class is
@@ -143,12 +174,14 @@ pub(crate) struct Equipment {
     pub(crate) carried_shield: Option<CarriedShield>,
     /// The production line it runs, if its class is one.
     pub(crate) production: Option<ProductionLine>,
+    /// `IAirAttackDataSource` when the equipment is an `AirAttackEquipment`.
+    pub(crate) air_attack: Option<EquipmentAirAttack>,
+    /// `IAdvancedEnergyShieldIntensifyDataSource.GetRecoverTime` converted to
+    /// logic ticks.
+    pub(crate) barrier_recover_ticks: Option<u32>,
     /// `ICommonMechDataChangeDataSource.IsImportantUnit`: whether it makes its
     /// unit one its side cannot outlive.
     pub(crate) important: bool,
-    /// `IIgnoreBuffDataSouce.IgnoreControllerBeam`, which every
-    /// `IgnoreBuffEquipment` answers true: no control beam turns its unit.
-    pub(crate) ignores_control_beam: bool,
     /// `ISkillDataChangeDataSource.IsExtraSkillEffect`: whether what it
     /// writes onto a skill reaches its unit's extra skills too
     /// (`SkillDataModifier.AvaliableCheck`).
@@ -344,7 +377,7 @@ impl EquipmentEffects {
     pub(crate) fn ignored_buffs(&self, id: i32, unit: &UnitConfig) -> Result<Vec<u32>> {
         Ok(self
             .worn(id, unit)?
-            .map(|equipment| equipment.ignored_buffs.clone())
+            .map(|equipment| equipment.ignored_buffs.ids.clone())
             .unwrap_or_default())
     }
 
@@ -356,7 +389,44 @@ impl EquipmentEffects {
     pub(crate) fn ignores_control_beam(&self, id: i32, unit: &UnitConfig) -> Result<bool> {
         Ok(self
             .worn(id, unit)?
-            .is_some_and(|equipment| equipment.ignores_control_beam))
+            .is_some_and(|equipment| equipment.ignored_buffs.control_beam))
+    }
+
+    /// Whether the item makes its unit ignore speed-rate buff effects.
+    ///
+    /// # Errors
+    ///
+    /// See [`Self::ignored_buffs`].
+    pub(crate) fn ignores_speed_rate(&self, id: i32, unit: &UnitConfig) -> Result<bool> {
+        Ok(self
+            .worn(id, unit)?
+            .is_some_and(|equipment| equipment.ignored_buffs.speed_rate))
+    }
+
+    /// The `IAirAttackDataSource` effect the item adds, if any.
+    ///
+    /// # Errors
+    ///
+    /// See [`Self::corrections`].
+    pub(crate) fn air_attack(
+        &self,
+        id: i32,
+        unit: &UnitConfig,
+    ) -> Result<Option<EquipmentAirAttack>> {
+        Ok(self
+            .worn(id, unit)?
+            .and_then(|equipment| equipment.air_attack))
+    }
+
+    /// The carried-barrier recovery interval in ticks, if any.
+    ///
+    /// # Errors
+    ///
+    /// See [`Self::corrections`].
+    pub(crate) fn barrier_recover_ticks(&self, id: i32, unit: &UnitConfig) -> Result<Option<u32>> {
+        Ok(self
+            .worn(id, unit)?
+            .and_then(|equipment| equipment.barrier_recover_ticks))
     }
 
     /// Whether what one equipment writes onto its unit's skills reaches the
@@ -420,42 +490,164 @@ impl Equipment {
             state: RecoveryState::Normal,
             priority: PRIORITY,
         });
-        let (effect, buff_source, production) = match (
-            corrections_of(row, &who),
-            buff_source_of(row, &who),
-            production_of(row, &who),
-        ) {
-            (Ok(corrections), Ok(buff_source), Ok(production)) => {
-                (Ok(corrections), buff_source, production)
-            }
-            (Err(why), _, _) | (_, Err(why), _) | (_, _, Err(why)) => (Err(why), None, None),
-        };
-        Self {
+        let (mut effect, buff_source, production, ignored_buffs, air_attack, barrier_recover_ticks) =
+            match (
+                corrections_of(row, &who),
+                buff_source_of(row, &who),
+                production_of(row, &who),
+                ignored_buffs_of(row, &who),
+                air_attack_of(row, &who),
+                barrier_recover_ticks_of(row, &who),
+            ) {
+                (Ok(c), Ok(b), Ok(p), Ok(ib), Ok(aa), Ok(brt)) => (Ok(c), b, p, ib, aa, brt),
+                (Err(why), _, _, _, _, _)
+                | (_, Err(why), _, _, _, _)
+                | (_, _, Err(why), _, _, _)
+                | (_, _, _, Err(why), _, _)
+                | (_, _, _, _, Err(why), _)
+                | (_, _, _, _, _, Err(why)) => {
+                    (Err(why), None, None, IgnoredBuffs::default(), None, None)
+                }
+            };
+        if row.kind == COMPOSITE && row.composite_effects.is_empty() && effect.is_ok() {
+            effect = Err(format!("{who} has no composite_effects"));
+        }
+        let mut equipment = Self {
             targets,
             effect,
             lifesteal,
             auto_recovery,
             buff_source,
-            ignored_buffs: row.ignored_buffs.clone(),
-            // `EnergyShieldEquipment.GetLifeRate` answers its row's.
+            ignored_buffs,
             energy_shield: (row.kind == ENERGY_SHIELD).then(|| EnergyShield {
                 life_rate_q32: row.shield_life_rate.unwrap_or(0),
                 priority: PRIORITY,
                 can_disable: false,
             }),
-            // `AdvancedEnergyShieldEquipment.GetRadius` and `GetShieldValue`
-            // answer its row's.
-            production,
             carried_shield: (row.kind == BARRIER).then(|| CarriedShield {
                 radius: row.barrier_radius.unwrap_or(0),
                 energy: row.barrier_energy.unwrap_or(0),
                 priority: PRIORITY,
+                recover_ticks: 0,
             }),
+            production,
+            air_attack,
+            barrier_recover_ticks,
             important: row.important_unit,
-            ignores_control_beam: row.kind == IGNORE_BUFF,
             reaches_extra_skills: row.extra_skill_effect,
+        };
+        if row.kind == COMPOSITE {
+            for sub in &row.composite_effects {
+                let sub_row = Row {
+                    id: sub.id.unwrap_or(row.id),
+                    name: row.name,
+                    effect: sub,
+                };
+                equipment.merge(Self::of(&sub_row));
+            }
+        }
+        equipment
+    }
+
+    fn merge(&mut self, sub: Self) {
+        match (&mut self.effect, sub.effect) {
+            (Ok(list), Ok(sub_list)) => list.extend(sub_list),
+            (Ok(_), Err(why)) => self.effect = Err(why),
+            (Err(_), _) => {}
+        }
+        self.lifesteal = self.lifesteal.or(sub.lifesteal);
+        self.auto_recovery = self.auto_recovery.or(sub.auto_recovery);
+        self.buff_source = self.buff_source.or(sub.buff_source);
+        self.ignored_buffs.ids.extend(sub.ignored_buffs.ids);
+        self.ignored_buffs.control_beam |= sub.ignored_buffs.control_beam;
+        self.ignored_buffs.speed_rate |= sub.ignored_buffs.speed_rate;
+        self.energy_shield = self.energy_shield.or(sub.energy_shield);
+        self.carried_shield = self.carried_shield.or(sub.carried_shield);
+        if self.production.is_none() {
+            self.production = sub.production;
+        }
+        self.air_attack = self.air_attack.or(sub.air_attack);
+        if let Some(ticks) = sub.barrier_recover_ticks {
+            self.barrier_recover_ticks = Some(
+                self.barrier_recover_ticks
+                    .unwrap_or(0)
+                    .saturating_add(ticks),
+            );
+        }
+        self.important |= sub.important;
+        self.reaches_extra_skills |= sub.reaches_extra_skills;
+    }
+}
+
+fn ignored_buffs_of(row: &Row<'_>, who: &str) -> std::result::Result<IgnoredBuffs, String> {
+    let mut ignored = IgnoredBuffs {
+        ids: row.ignored_buffs.clone(),
+        control_beam: row.ignore_controller_beam
+            || (row.kind == IGNORE_BUFF && !row.ignores_buff_effect),
+        speed_rate: false,
+    };
+    if row.kind == IGNORE_BUFF {
+        if row.ignore_buff_duration.is_some_and(|d| d != 0) {
+            return Err(format!(
+                "{who} sets ignore_buff_duration, which this build does not read"
+            ));
+        }
+        if row.ignores_buff_effect {
+            if row.ignored_buff_effect == Some(SPEED_CHANGE_RATE) {
+                ignored.speed_rate = true;
+            } else {
+                return Err(format!(
+                    "{who} ignores BuffEffectType {:?}, and only SpeedChangeRate is read",
+                    row.ignored_buff_effect
+                ));
+            }
         }
     }
+    Ok(ignored)
+}
+
+fn air_attack_of(
+    row: &Row<'_>,
+    who: &str,
+) -> std::result::Result<Option<EquipmentAirAttack>, String> {
+    if row.kind != AIR_ATTACK {
+        return Ok(None);
+    }
+    if row.air_attack_range_value.is_some_and(|v| v != 0)
+        || row.ground_attack_range_value.is_some_and(|v| v != 0)
+    {
+        return Err(format!(
+            "{who} sets air/ground attack range offset, which this build does not read"
+        ));
+    }
+    Ok(Some(EquipmentAirAttack {
+        inverse: row.inverse_air_attack,
+        keep: row.keep_air_attack,
+        extra_skills: row.extra_skill_effect,
+    }))
+}
+
+fn barrier_recover_ticks_of(row: &Row<'_>, who: &str) -> std::result::Result<Option<u32>, String> {
+    if row.kind != BARRIER_INTENSIFY {
+        return Ok(None);
+    }
+    if row.barrier_energy_change.is_some_and(|v| v != 0)
+        || row.barrier_radius_change.is_some_and(|v| v != 0)
+        || row.barrier_energy_per_second.is_some_and(|v| v != 0)
+        || row.in_shield_attack_range_value.is_some_and(|v| v != 0)
+    {
+        return Err(format!(
+            "{who} sets barrier intensify fields beyond recover_time, which this build does not read"
+        ));
+    }
+    let Some(seconds) = row.barrier_recover_time else {
+        return Ok(None);
+    };
+    u32::try_from(seconds)
+        .ok()
+        .and_then(|s| s.checked_mul(TICKS_PER_SECOND))
+        .map(Some)
+        .ok_or_else(|| format!("{who} has invalid barrier_recover_time {seconds}"))
 }
 
 /// The buff a buff row adds as the fight starts ([`buffs::buff_source`]).

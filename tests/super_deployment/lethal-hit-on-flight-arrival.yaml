@@ -50,4 +50,4 @@ outcome:
     missiles:
     - {index: 0, retained: false}
 ticks: 1301
-hash: 27:7f367d48d9588ef3c80845d2c9d93afdf54c05352a1fd285d550bbb643ed5920
+hash: 27:e3e14e1ddbd699153ac7e0bba3cbefe4ad2cb1102ce267908649e01c48e1192c

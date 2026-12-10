@@ -13,7 +13,7 @@ blue:
   energy_tower_skills: [enhanced_range, high_mobility]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: steel_ball, index: 0, position: {x: 335, y: 160}, level: 6, rotated: true, equipments: [secondary_fire_control_system], travelling: true, source: joined}
+  - {name: steel_ball, index: 0, position: {x: 335, y: 160}, level: 6, rotated: true, equipments: [basic_fire_control_system], travelling: true, source: joined}
   - {name: melting_point, index: 1, position: {x: 270, y: -170}, level: 2, source: joined}
   battle_skills:
   - {name: shield_airdrop, positions: [{x: 285, y: -25}]}
@@ -74,4 +74,4 @@ asserts:
   - [unit_died, 3]
   - [unit_died, 4]
 ticks: 1708
-hash: 27:fc75768e5c3353a31febb8775c96e8f1d8d696398524d8499e8dd599c26dc242
+hash: 27:68216c88b6a8f28a39205877a9ad485edf8197300e24285fd567df835ec5ad43

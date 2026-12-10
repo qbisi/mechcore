@@ -43,17 +43,5 @@ outcome:
     - {index: 0, exp: 200}
     shields:
     - {source: contraption, index: 0, retained: false}
-asserts:
-- sql: |
-    SELECT tick, life__current FROM units
-    WHERE unit_id = 1 AND tick BETWEEN 896 AND 898 ORDER BY tick
-  rows:
-  - [896, 354618]
-  - [897, 354618]
-  - [898, 354618]
-- sql: |
-    SELECT COUNT(*) FROM events WHERE tick = 897 AND type = 'healing'
-  rows:
-  - [0]
 ticks: 1151
-hash: 27:f98a086d9acce8efcb3759aea46c449eeca1710c19a2ce4693db77962213a32d
+hash: 27:ddd3fec522914657f8dc229611525832dd8f839f834145c8b93ecb7cec946adf

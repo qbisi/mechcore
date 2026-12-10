@@ -32,7 +32,7 @@ red:
   blueprints: [attack_enhancement]
   energy_tower_skills: [enhanced_range]
   units:
-  - {name: fortress, index: 0, position: {x: 320, y: 90}, rotated: true, equipments: [secondary_fire_control_system], travelling: true, source: joined}
+  - {name: fortress, index: 0, position: {x: 320, y: 90}, rotated: true, equipments: [basic_fire_control_system], travelling: true, source: joined}
   - {name: mustang, index: 1, position: {x: -155, y: -150}, level: 9, source: joined}
   contraptions:
   - {name: shield, index: 0, position: {x: -200, y: -115}}
@@ -43,6 +43,8 @@ outcome:
     core_damage: 0
     units:
     - {index: 0, exp: 5210}
+    shields:
+    - {source: contraption, index: 0, retained: false}
   red:
     core_damage: 201
     units:
@@ -66,5 +68,5 @@ asserts:
   - [288, 1, normal]
   - [289, 0, disappear]
   - [290, 0, disappear]
-ticks: 772
-hash: 27:e80cbe6ed1f071b1bb28ddcc6e6f4e858e49b47fa8ca7849c4cc83fb27df6765
+ticks: 881
+hash: 27:722b9022a930ff10a8e09c48faa29dd9cbf9d8b738dd157d3f3296d13e34ccf6

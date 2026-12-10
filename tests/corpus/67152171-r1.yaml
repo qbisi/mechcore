@@ -21,7 +21,7 @@ blue:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
 red:
-  officers: [secondary_equipment_expert]
+  officers: [basic_equipment_specialist]
   units:
   - {name: crawler, index: 0, position: {x: -140, y: -265}, rotated: true, source: joined}
   - {name: crawler, index: 1, position: {x: 140, y: -265}, rotated: true, source: joined}
@@ -37,21 +37,21 @@ outcome:
   blue:
     core_damage: 0
     units:
-    - {index: 0, exp: 270}
-    - {index: 1, exp: 228}
-    - {index: 2, exp: 223}
-    - {index: 3, exp: 360}
-    - {index: 4, exp: 172}
-    - {index: 5, exp: 678}
+    - {index: 0, exp: 245}
+    - {index: 1, exp: 247}
+    - {index: 2, exp: 363}
+    - {index: 3, exp: 425}
+    - {index: 4, exp: 176}
+    - {index: 5, exp: 579}
   red:
-    core_damage: 437
+    core_damage: 404
     units:
     - {index: 0, exp: 39}
-    - {index: 1, exp: 58}
+    - {index: 1, exp: 109}
     - {index: 2, exp: 63}
-    - {index: 3, exp: 221}
-    - {index: 4, exp: 789}
+    - {index: 3, exp: 272}
+    - {index: 4, exp: 600}
     - {index: 5, exp: 34}
-    - {index: 6, exp: 272}
-ticks: 1467
-hash: 27:0449096a6c5ec964a1571a01f4319cbc9665df88c9e899ff5f3cf6f65c14c415
+    - {index: 6, exp: 271}
+ticks: 1388
+hash: 27:a38d826419861f026c655eeadf53bb8db582f0c2569eb8c8e1aa620e9826eece

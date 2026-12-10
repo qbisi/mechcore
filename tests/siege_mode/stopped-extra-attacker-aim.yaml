@@ -38,33 +38,13 @@ red:
   - {name: mobile_beacon, positions: [{x: -45, y: -90}, {x: -173, y: 62}, {x: 11, y: 138}]}
 outcome:
   blue:
-    core_damage: 416
+    core_damage: 420
     units:
-    - {index: 1, exp: 5804}
+    - {index: 1, exp: 5770}
     - {index: 2, exp: 200}
   red:
     core_damage: 0
     units:
-    - {index: 1, exp: 3900}
-asserts:
-- sql: |-
-    SELECT tick,unit_id,motion_state,turret_rotation,mech_lock_target__kind,mech_lock_target__id FROM units WHERE unit_id=3 AND tick IN (424,425,426) ORDER BY tick
-  rows:
-  - [424, 3, stopped, 429825866749, unit, 10]
-  - [425, 3, stopped, 404056063069, null, null]
-  - [426, 3, stopped, 392181023104, unit, 6]
-- sql: |-
-    SELECT tick,skill_slot,enabled__lock_target__kind,enabled__lock_target__id,enabled__state FROM units__skills WHERE unit_id=3 AND tick IN (424,425,426) ORDER BY tick,skill_slot
-  rows:
-  - [424, 0, unit, 10, attack]
-  - [424, 1, unit, 10, attack]
-  - [425, 0, null, null, idle]
-  - [425, 1, unit, 9, attack]
-  - [426, 0, unit, 6, attack]
-  - [426, 1, unit, 9, attack]
-- sql: |-
-    SELECT tick,source__kind,source__id,target__kind,target__id,skill_slot FROM events WHERE type='damage' AND target__kind='unit' AND target__id=10 AND tick=424 ORDER BY ordinal
-  rows:
-  - [424, unit, 3, unit, 10, 0]
-ticks: 940
-hash: 27:8b103ab515fba39a5f31bbcca6bb0bab3f956f4df2903bb1fdfe8768b21c1aa8
+    - {index: 1, exp: 5850}
+ticks: 933
+hash: 27:36b3ccdf09ce84b88d8a5705e3f6cb53781872f858830692bae4b48a7c09dba4

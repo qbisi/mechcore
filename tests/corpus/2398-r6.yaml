@@ -74,46 +74,46 @@ red:
   - {name: shield_airdrop, positions: [{x: 130, y: -96}]}
 outcome:
   blue:
-    core_damage: 799
+    core_damage: 715
     units:
     - {index: 0, exp: 600}
-    - {index: 5, exp: 1020}
-    - {index: 7, exp: 968}
-    - {index: 8, exp: 972}
-    - {index: 10, exp: 1826}
-    - {index: 11, exp: 911}
+    - {index: 5, exp: 1120}
+    - {index: 7, exp: 983}
+    - {index: 8, exp: 1120}
+    - {index: 10, exp: 1952}
+    - {index: 11, exp: 1002}
     - {index: 12, exp: 2028}
     - {index: 13, exp: 2028}
     - {index: 15, exp: 16}
-    - {index: 17, exp: 505}
-    - {index: 18, exp: 183}
+    - {index: 17, exp: 511}
+    - {index: 18, exp: 37}
     - {index: 19, exp: 20}
-    - {index: 20, exp: 741}
-    - {index: 21, exp: 53}
-    - {index: 22, exp: 266}
+    - {index: 20, exp: 739}
+    - {index: 21, exp: 103}
+    - {index: 22, exp: 211}
   red:
     core_damage: 0
     units:
-    - {index: 0, exp: 2174}
-    - {index: 1, exp: 1893}
-    - {index: 2, exp: 476}
-    - {index: 4, exp: 845}
-    - {index: 5, exp: 186}
-    - {index: 8, exp: 452}
+    - {index: 0, exp: 2056}
+    - {index: 1, exp: 2315}
+    - {index: 2, exp: 651}
+    - {index: 4, exp: 788}
+    - {index: 5, exp: 176}
+    - {index: 8, exp: 361}
     - {index: 10, exp: 2704}
-    - {index: 12, exp: 1309}
+    - {index: 12, exp: 1436}
     - {index: 13, exp: 1465}
-    - {index: 14, exp: 1197}
-    - {index: 15, exp: 1298}
+    - {index: 14, exp: 1198}
+    - {index: 15, exp: 1465}
     - {index: 16, exp: 1007}
-    - {index: 17, exp: 934}
+    - {index: 17, exp: 937}
     - {index: 18, exp: 1200}
-    - {index: 19, exp: 960}
+    - {index: 19, exp: 954}
     - {index: 20, exp: 189}
-    - {index: 21, exp: 375}
-    - {index: 22, exp: 971}
+    - {index: 21, exp: 445}
+    - {index: 22, exp: 259}
     - {index: 23, exp: 2704}
     shields:
     - {source: battle_skill, ordinal: 0, retained: false}
-ticks: 1327
-hash: 27:b609851aa315206e4f1e7197177d74ea48d315fca94988635cc05eade97fd37c
+ticks: 1373
+hash: 27:c6fa8ecd753f258bd86d160fdfc518a9359b6a82f815b92772bc8219dd9d079d

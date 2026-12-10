@@ -15,7 +15,7 @@ blue:
   energy_tower_skills: [high_mobility]
   units:
   - {name: typhoon, index: 0, position: {x: -270, y: -40}, source: delivered}
-  - {name: sabertooth, index: 1, position: {x: 315, y: 65}, level: 9, equipments: [secondary_laser_sight], travelling: true, source: joined}
+  - {name: sabertooth, index: 1, position: {x: 315, y: 65}, level: 9, equipments: [basic_laser_sight], travelling: true, source: joined}
   - {name: steel_ball, index: 2, position: {x: 275, y: -20}, level: 3, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
@@ -62,4 +62,4 @@ asserts:
   - [1267, idle, 4, 132]
   - [1268, idle, 5, 132]
 ticks: 1356
-hash: 27:c5ed25cd1dafb224278df5f0eca99a833144d06f773a26d61fbf87027872cd2a
+hash: 27:8611ebcc162e183c69173247eba1b19653df9658fb9980ab8ebac6c82dabcdcc

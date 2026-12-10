@@ -468,9 +468,11 @@ fn write_battle_skill_panel(
     for area in &side.standing_oil {
         slots.push((STICKY_OIL_BOMB_SKILL, true, oil_range_item(area, sign)));
     }
-    // A Field Recovery follows the fight's slots, so none of them moves.
-    if !deployment.recovered.is_empty() {
-        slots.push((FIELD_RECOVERY_SKILL, true, String::from("<rangeItems />")));
+    // Field Recovery slots follow the fight's slots, one inactive slot per
+    // recovered squad (2.1+ `CanReleaseCommanderSkill` refuses an already-active
+    // unit-effect skill).
+    for _ in &deployment.recovered {
+        slots.push((FIELD_RECOVERY_SKILL, false, String::from("<rangeItems />")));
     }
     // Auxiliary deployment slots follow the fight's slots and recovery, so
     // none of their indices changes. Each training target gets its own slot.
@@ -840,14 +842,15 @@ fn delivering(economy: &crate::economy::Economy, side: &SidePlan, round: i32) ->
 /// their scatter in, and the end of the side's deployment.
 fn write_actions(xml: &mut String, side: &SidePlan, deployment: &Deployment, sign: i32) {
     let mut actions: Vec<(&str, String)> = Vec::new();
-    // The recovery slot is the panel's last.
+    // Recovery slots follow the fight's slots, one per recovered squad.
     let recovery_slot =
         side.battle_skills.len() + side.standing_shields.len() + side.standing_oil.len();
-    for index in &deployment.recovered {
+    for (offset, index) in deployment.recovered.iter().enumerate() {
+        let slot = recovery_slot + offset;
         actions.push((
             "PAD_ReleaseCommanderSkill",
             format!(
-                "<ID>0</ID><SkillIndex>{recovery_slot}</SkillIndex><Positions />\
+                "<ID>0</ID><SkillIndex>{slot}</SkillIndex><Positions />\
                  <UnitIndex>{index}</UnitIndex><ConstructionIndex>-1</ConstructionIndex>"
             ),
         ));
@@ -959,7 +962,7 @@ fn train(actions: &mut Vec<(&str, String)>, side: &SidePlan, deployment: &Deploy
     let slot = side.battle_skills.len()
         + side.standing_shields.len()
         + side.standing_oil.len()
-        + usize::from(!deployment.recovered.is_empty())
+        + deployment.recovered.len()
         + offset;
     actions.push((
         "PAD_ReleaseCommanderSkill",

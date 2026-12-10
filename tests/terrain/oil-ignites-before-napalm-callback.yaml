@@ -13,7 +13,7 @@ blue:
     fire_badger: [napalm, field_maintenance, range_enhancement, scorching_fire, scorching_charge, ignite, counter_fire]
   energy_tower_skills: [enhanced_range, high_mobility]
   units:
-  - {name: fire_badger, index: 0, position: {x: -335, y: 260}, level: 7, exp: 8815/8815, rotated: true, equipments: [secondary_heavy_armor]}
+  - {name: fire_badger, index: 0, position: {x: -335, y: 260}, level: 7, exp: 8815/8815, rotated: true, equipments: [basic_heavy_armor]}
   - {name: sandworm, index: 1, position: {x: -60, y: -170}, level: 8, source: joined}
   contraptions:
   - {name: missile, index: 0, position: {x: -190, y: -225}}
@@ -26,7 +26,7 @@ red:
   energy_tower_skills: [enhanced_range, high_mobility]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: phantom_ray, index: 0, position: {x: 110, y: -65}, level: 5, exp: 2605/5210, rotated: true, equipments: [secondary_heavy_armor]}
+  - {name: phantom_ray, index: 0, position: {x: 110, y: -65}, level: 5, exp: 2605/5210, rotated: true, equipments: [basic_heavy_armor]}
   - {name: typhoon, index: 1, position: {x: -120, y: -80}, source: delivered}
   - {name: void_eye, index: 2, position: {x: -110, y: -140}, level: 9, source: joined}
   contraptions:
@@ -53,4 +53,4 @@ asserts:
   - [93, 438229918504, 40085712219, 435740905761, 171798691840]
   - [94, 601295421492, 0, 730144440300, 51539607552]
 ticks: 1291
-hash: 27:2815de3c7c6fb949dcd816e781299940e8d08288af2c2aa317c54b9be81304f5
+hash: 27:b6cb18e08253ce294daa326a55920690d63f505d5705412808d00250adda48ef

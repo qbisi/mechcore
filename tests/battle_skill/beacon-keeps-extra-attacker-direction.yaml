@@ -13,7 +13,7 @@ blue:
   blueprints: [defense_enhancement]
   energy_tower_skills: [enhanced_range]
   units:
-  - {name: marksman, index: 0, position: {x: -180, y: -260}, level: 4, exp: 1459/2919, rotated: true, equipments: [secondary_heavy_armor]}
+  - {name: marksman, index: 0, position: {x: -180, y: -260}, level: 4, exp: 1459/2919, rotated: true, equipments: [basic_heavy_armor]}
   - {name: typhoon, index: 1, position: {x: -30, y: -250}, source: delivered}
   - {name: war_factory, index: 2, position: {x: -25, y: -155}, level: 6, source: joined}
   constructions:
@@ -60,5 +60,5 @@ asserts:
   - [177, 941789844996]
   - [178, 931052426796]
   - [179, 920315008596]
-ticks: 522
-hash: 27:630f7dccc383d9310eeab9d0aa4140b15e6b1bd9f664bfddf8ae1badbad2043b
+ticks: 521
+hash: 27:8ed8efcc8b4a4e27e2448677a49b1bf6e3b993b9d6c6e0bbccd0bdea09b72533

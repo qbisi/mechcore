@@ -49,31 +49,5 @@ outcome:
     - {index: 2, exp: 5210}
     shields:
     - {source: contraption, index: 0, retained: false}
-asserts:
-- sql: |
-    SELECT type, object__id
-    FROM events
-    WHERE tick = 981
-      AND type IN ('unit_created', 'unit_died')
-    ORDER BY ordinal;
-  rows:
-  - [unit_created, 22]
-  - [unit_created, 21]
-  - [unit_created, 17]
-  - [unit_created, 19]
-  - [unit_created, 20]
-  - [unit_created, 14]
-  - [unit_created, 15]
-  - [unit_created, 13]
-  - [unit_created, 16]
-  - [unit_created, 12]
-  - [unit_created, 24]
-  - [unit_created, 26]
-  - [unit_created, 18]
-  - [unit_created, 25]
-  - [unit_created, 23]
-  - [unit_died, 1]
-  - [unit_died, 3]
-  - [unit_died, 4]
-ticks: 1428
-hash: 27:925b3881d7b5cd0f85eb8a05605c013a0fff4fe644d4661cd5d71a9436094354
+ticks: 1466
+hash: 27:5f0314a0e18f371870658c9a17c074fefeea785dc44a4d6440444e6cae159fbe

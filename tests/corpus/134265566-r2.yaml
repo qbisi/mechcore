@@ -42,29 +42,29 @@ red:
   - {name: shield_airdrop, positions: [{x: 135, y: -119}]}
 outcome:
   blue:
-    core_damage: 0
+    core_damage: 402
     units:
     - {index: 0, exp: 650}
     - {index: 1, exp: 76}
     - {index: 2, exp: 650}
-    - {index: 3, exp: 606}
-    - {index: 4, exp: 607}
-    - {index: 5, exp: 374}
-    - {index: 6, exp: 329}
-    - {index: 7, exp: 286}
-    - {index: 8, exp: 96}
+    - {index: 3, exp: 528}
+    - {index: 4, exp: 392}
+    - {index: 5, exp: 364}
+    - {index: 6, exp: 336}
+    - {index: 7, exp: 252}
+    - {index: 8, exp: 186}
   red:
-    core_damage: 139
+    core_damage: 0
     units:
     - {index: 0, exp: 27}
-    - {index: 1, exp: 308}
-    - {index: 4, exp: 853}
-    - {index: 5, exp: 406}
-    - {index: 6, exp: 263}
-    - {index: 7, exp: 53}
-    - {index: 8, exp: 785}
-    - {index: 9, exp: 599}
+    - {index: 1, exp: 299}
+    - {index: 4, exp: 901}
+    - {index: 5, exp: 423}
+    - {index: 6, exp: 278}
+    - {index: 7, exp: 65}
+    - {index: 8, exp: 864}
+    - {index: 9, exp: 715}
     shields:
     - {source: battle_skill, ordinal: 0, retained: false}
-ticks: 1449
-hash: 27:4b38ef9f614ac7371e32c8f65e01e3419cde5c1eb4fa052665fb1721022fb6ca
+ticks: 1286
+hash: 27:47a0830ff2d0083841533e822e44df121ad8f5eb6f59f5b4825319be6328492b

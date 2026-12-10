@@ -58,12 +58,15 @@ creates one inventory object through `MAD_AddEquipment` and lets
 <!-- names: equipment -->
 | ID | English | Document name |
 | ---: | --- | --- |
+| 131603 | Regeneration Barrier | `regeneration_barrier` |
+| 131801 | Anti-Air Radar | `anti_air_radar` |
 | 1305003 | Photon Coating | `photon_coating` |
 | 1306001 | Tank Production Line | `tank_production_line` |
 | 1306002 | Mustang Production Line | `mustang_production_line` |
 | 1306003 | Steel Ball Production Line | `steel_ball_production_line` |
 | 1307001 | Barrier | `barrier` |
 | 1308001 | Anti-Interference Module | `anti_interference_module` |
+| 1308003 | Nullifier Armor | `nullifier_armor` |
 | 1309001 | Absorption Module | `absorption_module` |
 | 13010001 | Portable Shield | `portable_shield` |
 | 13020001 | Nano Repair Kit | `nano_repair_kit` |
@@ -74,11 +77,11 @@ creates one inventory object through `MAD_AddEquipment` and lets
 | 13030005 | Haste Module | `haste_module` |
 | 13030006 | Super Heavy Armor | `super_heavy_armor` |
 | 13030007 | Amplifying Core | `amplifying_core` |
-| 13030009 | Small Amplifying Core | `small_amplifying_core` |
+| 13030009 | Basic Amplifying Core | `basic_amplifying_core` |
 | 13030010 | Dominion Core | `dominion_core` |
-| 13030521 | Secondary Laser Sight | `secondary_laser_sight` |
-| 13030522 | Secondary Fire Control System | `secondary_fire_control_system` |
-| 13030523 | Secondary Heavy Armor | `secondary_heavy_armor` |
+| 13030521 | Basic Laser Sight | `basic_laser_sight` |
+| 13030522 | Basic Fire Control System | `basic_fire_control_system` |
+| 13030523 | Basic Heavy Armor | `basic_heavy_armor` |
 | 13040001 | Deployment Module | `deployment_module` |
 | 13150101 | Explosive Ammo | `explosive_ammo` |
 <!-- /names -->

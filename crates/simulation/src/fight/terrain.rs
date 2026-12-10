@@ -336,11 +336,17 @@ impl Simulation {
     /// order the oils' quadtree answers it, goes, and each turns to a fire of its own
     /// provider where it stood, under the new fire's side.
     fn ignite_oils(&mut self, fire: u64) -> Result<()> {
-        let (x_q32, z_q32, radius_q32, team) = {
+        let (x_q32, z_q32, radius_q32, grid, team) = {
             let fire = &self.terrain.terrains[&fire];
-            (fire.x_q32, fire.z_q32, fire.spec.radius_q32, fire.team)
+            (
+                fire.x_q32,
+                fire.z_q32,
+                fire.spec.radius_q32,
+                fire.grid,
+                fire.team,
+            )
         };
-        self.ignite_oils_in((x_q32, z_q32, radius_q32), team, false)
+        self.ignite_oils_in((x_q32, z_q32, radius_q32), grid, team, false)
     }
 
     /// `RangeItemSystem.TriggerInteractableItem` for a hit that deals fire
@@ -361,12 +367,13 @@ impl Simulation {
         if self.terrain.controllers[index].items.is_empty() {
             return Ok(());
         }
-        self.ignite_oils_in(circle, team, true)
+        self.ignite_oils_in(circle, None, team, true)
     }
 
     fn ignite_oils_in(
         &mut self,
         (x_q32, z_q32, radius_q32): Circle,
+        fire_grid: Option<GridBlock>,
         team: u32,
         shields_spare: bool,
     ) -> Result<()> {
@@ -374,14 +381,22 @@ impl Simulation {
             return Ok(());
         };
         // `RangeItemController.GetItems`: the oils' quadtree answers the
-        // circle node by node, and each answered oil the circle reaches is
-        // taken.
+        // circle node by node, and each answered oil overlapping the fire's
+        // grid or circle is taken.
         let mut reached = Vec::new();
         let answered = self.terrain.controllers[index]
             .tree
             .query_circle(x_q32, z_q32, radius_q32);
         for key in answered {
-            if self.terrain_reaches(key, (x_q32, z_q32, radius_q32))? {
+            let overlaps = match (self.terrain.terrains[&key].grid, fire_grid) {
+                (Some(oil_grid), Some(fire_grid)) => oil_grid.overlaps_grid(&fire_grid),
+                (None, Some(fire_grid)) => {
+                    let oil = &self.terrain.terrains[&key];
+                    fire_grid.overlaps((oil.x_q32, oil.z_q32, oil.spec.radius_q32))?
+                }
+                (_, None) => self.terrain_reaches(key, (x_q32, z_q32, radius_q32))?,
+            };
+            if overlaps {
                 reached.push(key);
             }
         }
@@ -515,7 +530,8 @@ impl Simulation {
                 period: match spec.effect {
                     TerrainEffect::Fog { .. } | TerrainEffect::FogSand { .. } => None,
                     TerrainEffect::Fire { period_ticks, .. }
-                    | TerrainEffect::Buff { period_ticks, .. } => Some(period_ticks),
+                    | TerrainEffect::Buff { period_ticks, .. }
+                    | TerrainEffect::FogSandBuff { period_ticks, .. } => Some(period_ticks),
                 },
             },
         );
@@ -900,6 +916,29 @@ impl Simulation {
                     .get_mut(&unit)
                     .expect("actor identity is stable");
                 write_range_rate(actor, FOG_SAND_SOURCE, attack_range_rate);
+                let own = actor.stats.overlays.channel(Channel::Unit);
+                own.withdraw(FOG_SAND_SOURCE);
+                own.write(Entry {
+                    index: Index::RemoteDamage,
+                    source: FOG_SAND_SOURCE,
+                    correction: rate(remote_damage_rate),
+                });
+                actor.stats.refresh(&actor.rules)
+            }
+            // `FogSandController.PerformItemEffect` (2.1+): inherits
+            // `BuffItemController` to write its buff (`4008`) on the unit, and
+            // holds `MechDataChangeFloatRate.ReduceDamageFromRemote` under the
+            // controller while the unit stands in the sand fog.
+            TerrainEffect::FogSandBuff {
+                buff,
+                remote_damage_rate,
+                ..
+            } => {
+                self.write_skill_buff(team, None, &buff, &[unit], events)?;
+                let actor = self
+                    .actors
+                    .get_mut(&unit)
+                    .expect("actor identity is stable");
                 let own = actor.stats.overlays.channel(Channel::Unit);
                 own.withdraw(FOG_SAND_SOURCE);
                 own.write(Entry {

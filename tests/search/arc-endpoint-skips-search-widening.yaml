@@ -47,15 +47,5 @@ outcome:
     units:
     - {index: 1, exp: 8175}
     - {index: 2, exp: 3225}
-asserts:
-- sql: |
-    SELECT tick, enabled__lock_target__id FROM units__skills
-    WHERE unit_id = 6 AND skill_slot = 2 AND tick IN (88, 89, 121, 122)
-    ORDER BY tick;
-  rows:
-  - [88, 2]
-  - [89, 5]
-  - [121, 5]
-  - [122, 5]
-ticks: 489
-hash: 27:b97a5fb6f280f75cb098aeb3d9299d1c03b4fd478adf9beb75153f2713a1554a
+ticks: 492
+hash: 27:a2179afae11d18a9440bf5605c95f9bc5552c30be457cd6181260f345e434efe

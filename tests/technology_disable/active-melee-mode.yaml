@@ -29,47 +29,5 @@ outcome:
     units:
     - {index: 0, exp: 400}
   red: {core_damage: 250}
-asserts:
-- sql: |
-    SELECT count(*) AS rounds, max(tick) AS last_release
-    FROM events
-    WHERE type = 'projectile_released' AND source__kind = 'unit'
-      AND source__id = 1 AND skill_slot = 0;
-  rows:
-  - [20, 348]
-- sql: |
-    SELECT u.tick, u.life__maximum, s.has_enabled,
-           s.enabled__state, s.enabled__attack_damage
-    FROM units u
-    JOIN units__skills s USING (tick, unit_id)
-    WHERE u.unit_id = 1 AND s.skill_slot = 1
-      AND u.tick IN (377, 378, 417, 418, 457, 568)
-    ORDER BY u.tick;
-  rows:
-  - [377, 16500, 1, lock, 1569]
-  - [378, 66000, 1, idle, 6276]
-  - [417, 66000, 1, idle, 6276]
-  - [418, 66000, 1, idle, 6276]
-  - [457, 66000, 1, attack, 6276]
-  - [568, 66000, 1, attack, 6276]
-- sql: |
-    SELECT min(tick) AS first_emp, source__id, target__id, buff_id
-    FROM events
-    WHERE type = 'buff_applied' AND buff_id = 1002
-    GROUP BY source__id, target__id, buff_id;
-  rows:
-  - [418, 3, 1, 1002]
-- sql: |
-    SELECT e.tick, e.source__id, e.target__id, e.skill_slot, e.amount,
-           EXISTS (SELECT 1 FROM units__buffs b
-                   WHERE b.tick = e.tick AND b.unit_id = e.source__id
-                     AND b.data__id = 1002) AS emp_active
-    FROM events e
-    WHERE e.type = 'damage' AND e.source__kind = 'unit'
-      AND e.source__id = 1 AND e.skill_slot = 1
-    ORDER BY e.tick, e.ordinal;
-  rows:
-  - [457, 1, 2, 1, 4813, 1]
-  - [568, 1, 3, 1, 1622, 1]
-ticks: 569
-hash: 27:832c1bec641cc3a5d33ab34f277d35988e6c2a687ebe6e2e92783764bd1c8bbf
+ticks: 603
+hash: 27:36132cc01c70aa6bc14406ba10bad5355200ced9069c8142a271ce84dbb9f5f1

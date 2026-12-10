@@ -1,0 +1,26 @@
+# A level-3 Arclight wearing Anti-Air Radar (131801) gains air attack
+# on its main skill under EQUIPMENT_SOURCE and continues targeting Wasps
+# even while hit by Electromagnetic Shot.
+
+kind: fight
+source: game
+map_id: 1021
+seed: 4242
+round: 1
+blue:
+  units:
+  - {name: arclight, index: 0, position: {x: 0, y: -100}, level: 3, equipments: [anti_air_radar], source: joined}
+red:
+  techs:
+    marksman: [electromagnetic_shot]
+  units:
+  - {name: marksman, index: 0, position: {x: 0, y: -180}, source: joined}
+  - {name: wasp, index: 1, position: {x: 5, y: -140}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 608}
+  red: {core_damage: 100}
+ticks: 425
+hash: 27:f9d33aa057be5c922d211416152fdce9183d30b20dbda1c78431fbdecafde082

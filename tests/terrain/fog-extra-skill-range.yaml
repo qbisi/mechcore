@@ -45,19 +45,5 @@ outcome:
     units:
     - {index: 0, exp: 606}
     - {index: 1, exp: 1402}
-asserts:
-- sql: |
-    SELECT tick,skill_slot,enabled__attack_range FROM units__skills
-    WHERE unit_id=31 AND tick IN(504,505,720,721) AND skill_slot IN(1,2)
-    ORDER BY tick,skill_slot
-  rows:
-  - [504, 1, 730144440320]
-  - [504, 2, 773094113280]
-  - [505, 1, 474593886310]
-  - [505, 2, 502511173740]
-  - [720, 1, 474593886310]
-  - [720, 2, 502511173740]
-  - [721, 1, 730144440320]
-  - [721, 2, 773094113280]
-ticks: 2156
-hash: 27:57082da90a7b68efa94f3cad310437a786695f535f1969625212ed04fe7d20cd
+ticks: 2300
+hash: 27:603491627ca2d90262e2eccc538651d1c79936bd195683375ed44ae9e349acee

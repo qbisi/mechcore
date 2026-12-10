@@ -14,10 +14,10 @@ The officers a reinforcement card grants and the opening specialists.
 | 10010 | Quick Supply Specialist | 快速补给专家 | `quick_supply_specialist` |
 | 10011 | Missile Specialist | 导弹专家 | `missile_specialist` |
 | 10014 | Training Specialist | 训练专家 | `training_specialist` |
-| 10015 | Secondary Equipment Expert | 次级装备专家 | `secondary_equipment_expert` |
-| 10524 | Mass-produced laser sight | 量产激光瞄具 | `mass_produced_laser_sight` |
-| 10525 | Mass Production Fire Control System | 量产火控系统 | `mass_production_fire_control_system` |
-| 10526 | Mass Production Heavy Armor | 量产重型装甲 | `mass_production_heavy_armor` |
+| 10015 | Basic Equipment Specialist | 基础装备专家 | `basic_equipment_specialist` |
+| 10524 | Mass-Produced Laser Sight | 量产激光瞄具 | `mass_produced_laser_sight` |
+| 10525 | Mass-Produced Fire Control System | 量产火控系统 | `mass_produced_fire_control_system` |
+| 10526 | Mass-Produced Heavy Armor | 量产重型装甲 | `mass_produced_heavy_armor` |
 | 10540 | Equipment Expansion | 装备扩容 | `equipment_expansion` |
 | 20001 | Advanced Defensive Tactics | 先进防御战术 | `advanced_defensive_tactics` |
 | 20002 | Advanced Offensive Tactics | 先进进攻战术 | `advanced_offensive_tactics` |

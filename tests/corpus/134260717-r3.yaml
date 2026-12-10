@@ -43,7 +43,7 @@ red:
   - {name: marksman, index: 11, position: {x: 60, y: -170}, source: joined}
 outcome:
   blue:
-    core_damage: 800
+    core_damage: 700
     units:
     - {index: 0, exp: 66}
     - {index: 3, exp: 216}
@@ -54,16 +54,16 @@ outcome:
   red:
     core_damage: 0
     units:
-    - {index: 0, exp: 419}
+    - {index: 0, exp: 386}
     - {index: 1, exp: 650}
     - {index: 2, exp: 650}
-    - {index: 3, exp: 528}
+    - {index: 3, exp: 506}
     - {index: 4, exp: 1218}
-    - {index: 6, exp: 650}
-    - {index: 7, exp: 842}
+    - {index: 6, exp: 552}
+    - {index: 7, exp: 857}
     - {index: 8, exp: 536}
     - {index: 9, exp: 100}
-    - {index: 10, exp: 564}
-    - {index: 11, exp: 377}
-ticks: 1178
-hash: 27:8ff6681b5e70afe69f8b9180f60fc146cd36d88fa516c7c579ba57ae0324939a
+    - {index: 10, exp: 650}
+    - {index: 11, exp: 624}
+ticks: 1269
+hash: 27:32bbec57660bfc1fa9ca3c2093959bd622abe1b8271e97e2633b1469ec0e47ee

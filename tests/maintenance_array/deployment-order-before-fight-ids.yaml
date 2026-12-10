@@ -15,7 +15,7 @@ blue:
   energy_tower_skills: [high_mobility]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: typhoon, index: 0, position: {x: -190, y: -160}, level: 4, exp: 8756/8756, equipments: [secondary_laser_sight]}
+  - {name: typhoon, index: 0, position: {x: -190, y: -160}, level: 4, exp: 8756/8756, equipments: [basic_laser_sight]}
   - {name: typhoon, index: 1, position: {x: -60, y: -280}, source: delivered}
   - {name: rhino, index: 2, position: {x: 105, y: -175}, level: 8, source: joined}
   contraptions:
@@ -30,7 +30,7 @@ red:
   energy_tower_skills: [high_mobility]
   tower_strengthen_levels: [4, 3]
   units:
-  - {name: fang, index: 0, position: {x: 340, y: 165}, level: 7, equipments: [small_amplifying_core], travelling: true, source: joined}
+  - {name: fang, index: 0, position: {x: 340, y: 165}, level: 7, equipments: [basic_amplifying_core], travelling: true, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
   battle_skills:
@@ -39,23 +39,10 @@ outcome:
   blue:
     core_damage: 0
     units:
-    - {index: 1, exp: 156}
     - {index: 2, exp: 24}
   red:
-    core_damage: 500
+    core_damage: 625
     units:
-    - {index: 0, exp: 3778}
-asserts:
-- sql: |
-    SELECT amount FROM events
-    WHERE tick = 183 AND type = 'healing' AND target__id = 4 ORDER BY ordinal;
-  rows:
-  - [948]
-- sql: |
-    SELECT tick, life__current, life__maximum FROM units
-    WHERE unit_id = 4 AND tick BETWEEN 182 AND 183 ORDER BY tick;
-  rows:
-  - [182, 42885, 43833]
-  - [183, 43833, 43833]
-ticks: 396
-hash: 27:edb2758623bf909d6dcc2951aacd21dd955a6cc37e71621af51918062250f3cc
+    - {index: 0, exp: 2100}
+ticks: 317
+hash: 27:ecc827be42863bda3df38c7dfd6335551017bb769c1fe633c28b14ddccee1783

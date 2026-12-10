@@ -114,29 +114,31 @@ makes them: fire, oil, fog, sand fog, acid, recovery zone.
    last first, from zero as it entered; one whose count reaches the period
    counts it back off and takes the effect again.
 
-**A fog** writes its row's `attackRangeChangeRate`, Smoke Bomb's `-0.35`, on
-every non-melee skill of a unit that enters it, as that skill's
-`attack_range_rate`, and takes it back as the unit leaves. `FogController`
-walks `FightMech.GetSkills` and checks each skill's `IsMeleeAttack`; each
-independent `DataSet` receives its own modifier. Skills sharing one set retain
-one copy of that controller's entry. The controller is the modifier, so a
-skill carries one fog's rate however many fogs its unit stands in. Melee
-skills receive no range correction. The range retains `FPoint` precision:
-a Sledgehammer's 95 metres become 61.75, and independent extra weapons
-receive and lose the correction through their own range properties.
-A unit's death invokes the controller's virtual `OnActorExit`, registered
-with `FightMech.OnMechDead`, and removes the fog's range modifier as well as
-its affected-list entry. If the unit rises again inside the fog after the
-terrain update, its rebirth frame has no fog correction; the next terrain
-update enters it again and reapplies the correction.
-The rate also scales a domain-specific range addition: Aerial Specialization's
-30 metres is added before the fog multiplies the range by 0.65.
+**A fog** (`FogController`, inheriting `BuffItemController`) periodically
+writes its provider's buff (`CS_Fog` and `ExtraWeaponTech` both answer
+`IBuffDataSource.GetBuffData`, period the buff's duration less one tick) on
+every ground unit standing in it, of either side, with no source. That buff
+writes its `attackRangeChangeRate` and `extraAttackRangeChangeRate` (Smoke
+Bomb's `-0.35`) in the unit's `BuffManager`, which `AttackRangeProperty.Refresh`
+reads for every non-melee skill (main skill via `GetAttackRangeAddRate` /
+`GetAttackRangeReduceRate`, extra skills via `GetExtraAttackRangeAddRate` /
+`GetExtraAttackRangeReduceRate`). Melee skills receive no range correction.
+The range retains `FPoint` precision: a Sledgehammer's 95 metres become 61.75,
+and independent extra weapons receive the correction through their own range
+properties. Because the range penalty lives in the buff rather than on the
+controller, leaving the fog or being reborn does not withdraw it immediately;
+it lasts until the buff expires (and a unit that ignores that buff ID, such as
+Nullifier Armor, never receives it). The rate also scales a domain-specific
+range addition: Aerial Specialization's 30 metres is added before the fog
+multiplies the range by 0.65.
 
-**A sand fog** writes its row's `FogAttackRangeChangeRate` on the non-melee
-skills of a unit that enters it, as a fog
-does, and its `reduceDamageFromRemote` in every unit that enters it as the
-unit's `MechDataChangeFloatRate.ReduceDamageFromRemote`; it takes both back
-as the unit leaves, its controller the modifier of both. A hit whose
+**A sand fog** (`FogSandController`, inheriting `BuffItemController`) writes
+its provider's buff periodically as a fog does (providing the range rate on
+non-melee skills until the buff expires), and writes its
+`reduceDamageFromRemote` directly in every unit that enters it as the unit's
+`MechDataChangeFloatRate.ReduceDamageFromRemote`; `FogSandController.OnActorExit`
+takes `ReduceDamageFromRemote` back as the unit leaves or dies while leaving
+the buff to expire on its own clock. A hit whose
 `IDamageProvider.GetAttackDistanceType` is `remote` is then multiplied by
 what the unit's rates leave of one, in `FPoint`, its whole part kept, after
 the rate on damage taken and before the unit's damage reduction. A
@@ -465,9 +467,10 @@ already exists.
 ### Read
 
 - A controller registers its virtual exit callback with a unit's death
-  event, so death also withdraws fog modifiers:
+  event, so death removes the unit from the affected set and withdraws
+  controller-held modifiers such as sand fog's `ReduceDamageFromRemote`:
   `RangeItemController.OnActorEnter`, `RangeItemController.OnActorExit`,
-  `FogController.OnActorExit`, `FightMech.OnDead`.
+  `FogSandController.OnActorExit`, `FightMech.OnDead`.
 
 - A hit that deals fire burns the oil its splash reaches:
   `ProjectileSkillData.damageType`, `EDamageType`,
@@ -487,10 +490,15 @@ already exists.
 - Every controller takes ground units of either side: `FogController.GetAttackTarget`,
   `GroundFireController.GetAttackTarget`, `BuffItemController.GetAttackTarget`,
   `RangeItemController.GetEffectTargetType`.
-- A fog rates every ranged skill's range, the controller its modifier:
-  `FogController.PerformItemEffect`, `FogController.OnActorExit`,
-  `SkillDataChangeFloatRate.AttackRangeRate`, `FightSkill.IsMeleeAttack`,
-  `AttackRangeProperty.Refresh`, `AttackRangeAirProperty.GetAttackRange`,
+- A fog and a sand fog write their buff periodically through
+  `BuffItemController.PerformItemEffect` (sand fog also writes and withdraws
+  `MechDataChangeFloatRate.ReduceDamageFromRemote` in
+  `FogSandController.PerformItemEffect` and `FogSandController.OnActorExit`);
+  `AttackRangeProperty.Refresh` reads `BuffManager.GetAttackRangeAddRate`,
+  `BuffManager.GetAttackRangeReduceRate`,
+  `BuffManager.GetExtraAttackRangeAddRate` and
+  `BuffManager.GetExtraAttackRangeReduceRate` for every non-melee skill
+  (`FightSkill.IsMeleeAttack`), `AttackRangeAirProperty.GetAttackRange`,
   `AttackRangeGroundProperty.GetAttackRange`.
 - A fire's lifetime is its own count, and its controller hits with the
   setting's damage every interval: `FightGroundFire.Update`,

@@ -45,29 +45,29 @@ red:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
 outcome:
   blue:
-    core_damage: 913
+    core_damage: 965
     units:
-    - {index: 0, exp: 221}
+    - {index: 0, exp: 219}
     - {index: 1, exp: 750}
-    - {index: 2, exp: 205}
+    - {index: 2, exp: 203}
     - {index: 3, exp: 495}
     - {index: 4, exp: 574}
-    - {index: 5, exp: 43}
-    - {index: 6, exp: 169}
-    - {index: 7, exp: 43}
-    - {index: 8, exp: 130}
+    - {index: 5, exp: 45}
+    - {index: 6, exp: 207}
+    - {index: 7, exp: 27}
+    - {index: 8, exp: 84}
   red:
     core_damage: 0
     units:
-    - {index: 0, exp: 38}
-    - {index: 1, exp: 544}
-    - {index: 2, exp: 610}
-    - {index: 3, exp: 381}
-    - {index: 4, exp: 293}
-    - {index: 5, exp: 61}
-    - {index: 6, exp: 204}
-    - {index: 7, exp: 705}
-    - {index: 8, exp: 591}
+    - {index: 0, exp: 41}
+    - {index: 1, exp: 562}
+    - {index: 2, exp: 695}
+    - {index: 3, exp: 426}
+    - {index: 4, exp: 275}
+    - {index: 5, exp: 58}
+    - {index: 6, exp: 287}
+    - {index: 7, exp: 721}
+    - {index: 8, exp: 366}
     - {index: 9, exp: 288}
-ticks: 575
-hash: 27:25aa77c0e26be47fa8335ff84ca4a00d65b712748ba043a6f79487fc209a5891
+ticks: 584
+hash: 27:6dbda4523ddaf29b9775967b804837d816930186cda4a59253eabc78c6d08e92

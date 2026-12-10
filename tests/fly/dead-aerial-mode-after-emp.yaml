@@ -15,7 +15,7 @@ blue:
   blueprints: [defense_enhancement_ii]
   energy_tower_skills: [high_mobility]
   units:
-  - {name: void_eye, index: 0, position: {x: -10, y: -60}, level: 3, exp: 2315/2315, rotated: true, equipments: [secondary_heavy_armor]}
+  - {name: void_eye, index: 0, position: {x: -10, y: -60}, level: 3, exp: 2315/2315, rotated: true, equipments: [basic_heavy_armor]}
   - {name: war_factory, index: 1, position: {x: 25, y: -215}, level: 7, source: joined}
   contraptions:
   - {name: shield, index: 0, position: {x: 155, y: -160}}
@@ -30,7 +30,7 @@ red:
   tower_strengthen_levels: [1, 1]
   units:
   - {name: sabertooth, index: 0, position: {x: 65, y: -195}, source: delivered}
-  - {name: wasp, index: 1, position: {x: 290, y: -45}, level: 2, rotated: true, equipments: [small_amplifying_core], source: joined}
+  - {name: wasp, index: 1, position: {x: 290, y: -45}, level: 2, rotated: true, equipments: [basic_amplifying_core], source: joined}
   - {name: phantom_ray, index: 2, position: {x: -275, y: -130}, level: 4, source: joined}
   contraptions:
   - {name: shield, index: 0, position: {x: 140, y: -220}}
@@ -57,4 +57,4 @@ asserts:
   - [237, 2, 536870912000, 0]
   - [238, 2, 536870912000, 0]
 ticks: 489
-hash: 27:42a37aea6c02d533fc06906d473dce4d75cbb8de6a01969385c77e3e8db1dd96
+hash: 27:d0bd90142311643fd9d546e4e542d3548b1c342fd8a8cd43d393eca27735a553

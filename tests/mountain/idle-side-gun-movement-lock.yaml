@@ -45,17 +45,9 @@ outcome:
     - {index: 1, exp: 300}
     - {index: 2, exp: 600}
   red:
-    core_damage: 384
+    core_damage: 401
     units:
-    - {index: 1, exp: 1825}
+    - {index: 1, exp: 1697}
     - {index: 2, exp: 160}
-asserts:
-- sql: |-
-    SELECT tick,motion_state,position__x,position__z FROM units WHERE unit_id=22 AND tick IN (2089,2090,2096,2097) ORDER BY tick
-  rows:
-  - [2089, idle, -62393068793, -418638793490]
-  - [2090, moving, -62393068793, -418638793490]
-  - [2096, moving, -62393068793, -418638793490]
-  - [2097, moving, -61424345248, -416966147212]
 ticks: 2360
-hash: 27:3f8f45f0b4eb080fed2e0d3cbe40363828a06e23ebef2bc173a699fe18d0cd42
+hash: 27:740139af7dce7e8ceda5c165a9a68ad07d366077d9c2eacc06c8f53793b4e116

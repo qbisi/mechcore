@@ -31,7 +31,7 @@ red:
     stormcaller: [high_explosive_ammo, incendiary_bomb, electromagnetic_explosion, range_enhancement, launcher_overload, heavy_missile]
   tower_strengthen_levels: [2, 1]
   units:
-  - {name: stormcaller, index: 0, position: {x: 135, y: -230}, level: 6, exp: 3189/6379, equipments: [secondary_heavy_armor]}
+  - {name: stormcaller, index: 0, position: {x: 135, y: -230}, level: 6, exp: 3189/6379, equipments: [basic_heavy_armor]}
   - {name: sabertooth, index: 1, position: {x: 5, y: -175}, source: delivered}
   - {name: hacker, index: 2, position: {x: 85, y: -215}, level: 3, source: joined}
   constructions:
@@ -72,5 +72,5 @@ asserts:
       AND object__kind = 'projectile' AND object__id = 11;
   rows:
   - [0]
-ticks: 709
-hash: 27:1e2d1fa3d6a1cd647b9bc897e4ad37edd5b889f21a07f8a1965bc5f3a04f2d0b
+ticks: 831
+hash: 27:ed8e44afc16d1856d78a2b8b7fa8f34cd30e6ca8e05d38364af76babeb75b03d

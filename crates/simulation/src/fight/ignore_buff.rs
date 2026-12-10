@@ -24,7 +24,10 @@ impl Simulation {
     /// travelling unit is applied as it lands ([`Self::add_ignore_buff_unit`]).
     pub(in crate::fight) fn enter_ignore_buff_fight(&mut self) {
         for actor in self.actors.values_mut() {
-            if !actor.travelling && actor.placement.effects.ignores_speed_rate {
+            if !actor.travelling
+                && (actor.placement.effects.ignores_speed_rate
+                    || actor.placement.effects.equipment_ignores_speed_rate)
+            {
                 actor.ignores_speed_rate = true;
             }
         }
@@ -37,7 +40,9 @@ impl Simulation {
             .actors
             .get_mut(&unit)
             .expect("actor identity is stable");
-        if actor.placement.effects.ignores_speed_rate {
+        if actor.placement.effects.ignores_speed_rate
+            || actor.placement.effects.equipment_ignores_speed_rate
+        {
             actor.ignores_speed_rate = true;
         }
     }
@@ -51,7 +56,7 @@ impl Simulation {
             .get_mut(&unit)
             .expect("actor identity is stable");
         if actor.placement.effects.ignores_speed_rate {
-            actor.ignores_speed_rate = on;
+            actor.ignores_speed_rate = on || actor.placement.effects.equipment_ignores_speed_rate;
         }
     }
 }

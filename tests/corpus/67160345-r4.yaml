@@ -63,33 +63,34 @@ red:
   - {name: mobile_beacon, positions: [{x: 232, y: -66}, {x: 232, y: 34}, {x: 180, y: 111}]}
 outcome:
   blue:
-    core_damage: 981
+    core_damage: 766
     units:
-    - {index: 0, exp: 363}
+    - {index: 0, exp: 399}
     - {index: 2, exp: 501}
-    - {index: 4, exp: 901}
-    - {index: 5, exp: 92}
+    - {index: 3, exp: 804}
+    - {index: 4, exp: 905}
+    - {index: 5, exp: 161}
     - {index: 6, exp: 450}
-    - {index: 7, exp: 202}
-    - {index: 8, exp: 301}
-    - {index: 11, exp: 675}
-    - {index: 12, exp: 79}
-    - {index: 13, exp: 1140}
-    - {index: 14, exp: 104}
-    - {index: 15, exp: 134}
-    - {index: 16, exp: 24}
+    - {index: 7, exp: 203}
+    - {index: 8, exp: 340}
+    - {index: 11, exp: 1042}
+    - {index: 12, exp: 181}
+    - {index: 13, exp: 538}
+    - {index: 14, exp: 181}
+    - {index: 15, exp: 324}
+    - {index: 16, exp: 100}
   red:
     core_damage: 0
     units:
-    - {index: 0, exp: 589}
+    - {index: 0, exp: 308}
     - {index: 1, exp: 750}
     - {index: 5, exp: 115}
     - {index: 6, exp: 450}
-    - {index: 7, exp: 1904}
-    - {index: 8, exp: 2253}
+    - {index: 7, exp: 2214}
+    - {index: 8, exp: 1042}
     - {index: 10, exp: 1000}
-    - {index: 12, exp: 919}
-    - {index: 13, exp: 80}
+    - {index: 12, exp: 1993}
+    - {index: 13, exp: 168}
     - {index: 14, exp: 1000}
-ticks: 1138
-hash: 27:f10728357fe7b930ee16873a4bc3202d348995b3f679de4e8c6e0b02d24df0df
+ticks: 925
+hash: 27:253a84a8415ecc3b52a15774c96d135f578be60fc4051d4fb23193bef2b0bac1

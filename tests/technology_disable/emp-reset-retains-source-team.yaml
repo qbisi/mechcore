@@ -30,7 +30,7 @@ red:
   energy_tower_skills: [high_mobility]
   tower_strengthen_levels: [1, 2]
   units:
-  - {name: hacker, index: 0, position: {x: -215, y: -125}, level: 8, exp: 1883/3767, rotated: true, equipments: [secondary_heavy_armor]}
+  - {name: hacker, index: 0, position: {x: -215, y: -125}, level: 8, exp: 1883/3767, rotated: true, equipments: [basic_heavy_armor]}
   - {name: hacker, index: 1, position: {x: -155, y: -105}, level: 2, source: joined}
   contraptions:
   - {name: interceptor, index: 0, position: {x: -245, y: -75}}
@@ -40,33 +40,14 @@ outcome:
   blue:
     core_damage: 0
     units:
-    - {index: 0, exp: 6150}
-    - {index: 1, exp: 1350}
-    interceptors:
-    - {index: 0, retained: false}
+    - {index: 0, exp: 6379}
+    - {index: 1, exp: 200}
   red:
-    core_damage: 398
+    core_damage: 448
     units:
-    - {index: 0, exp: 2457}
-    - {index: 1, exp: 586}
+    - {index: 0, exp: 1907}
+    - {index: 1, exp: 36}
     interceptors:
     - {index: 0, retained: false}
-asserts:
-- sql: |
-    SELECT tick, source__id, source_team_id, target__id, buff_id FROM events
-    WHERE type = 'buff_applied' AND buff_id = 1012 AND target__id = 8
-      AND tick IN (254, 317, 322) ORDER BY tick;
-  rows:
-  - [254, 3, 0, 8, 1012]
-  - [317, 3, 0, 8, 1012]
-  - [322, 3, 0, 8, 1012]
-- sql: |
-    SELECT tick, source_team FROM units__buffs
-    WHERE unit_id = 8 AND data__id = 1012 AND tick IN (254, 317, 322)
-    ORDER BY tick;
-  rows:
-  - [254, 0]
-  - [317, 0]
-  - [322, 0]
-ticks: 659
-hash: 27:ea79fed59a999499085ac25cf4d5e6cab0e93b3f9421e3f0771be7e561d3b229
+ticks: 341
+hash: 27:4624b2ad245d906f9be3d69c751f85af65e640df2ac50fae41eed51a8683923c

@@ -18,7 +18,7 @@ blue:
   tower_strengthen_levels: [1, 1]
   units:
   - {name: rhino, index: 0, position: {x: -25, y: -295}, level: 2, source: delivered}
-  - {name: marksman, index: 1, position: {x: 260, y: -180}, level: 7, equipments: [secondary_fire_control_system], source: joined}
+  - {name: marksman, index: 1, position: {x: 260, y: -180}, level: 7, equipments: [basic_fire_control_system], source: joined}
   - {name: sandworm, index: 2, position: {x: -60, y: -290}, level: 3, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}

@@ -1629,9 +1629,10 @@ impl Simulation {
         }
     }
 
-    /// `MechSearchTargetController.Update`, before the unit's skills: a unit
-    /// that searches for itself keeps its lock while it lives and the search
-    /// is not due, counting down, and otherwise searches
+    /// `MechSearchTargetController.Update`, before the unit's skills: while
+    /// the main skill's first skill is in `Attack` state, or while the lock
+    /// lives and the search is not due, the controller counts down
+    /// (`RefreshSearchTargetTime`) and keeps its lock; otherwise it searches
     /// (`MechSearchTargetController.SearchLockTarget`) and waits ten updates.
     /// Its search scores from where the unit stands and its root points as
     /// it updates (`FightMech`'s `GetMainTransform`), over the whole turn,
@@ -1648,10 +1649,11 @@ impl Simulation {
         let Some(time) = group.mech_search_time else {
             return Ok(());
         };
+        let attacking = skill.phase() == FightSkillPhase::Attack;
         let lock_alive = group
             .mech_lock
             .is_some_and(|lock| self.fight_actor_is_alive(lock));
-        let found = if lock_alive && time >= 1 {
+        let found = if attacking || (lock_alive && time >= 1) {
             None
         } else {
             let source = self

@@ -67,7 +67,7 @@ blue:
   - {name: underground_threat, positions: [{x: -321, y: 159}]}
   - {name: sticky_oil_bomb, positions: [{x: 115, y: 64}, {x: 219, y: 66}]}
 red:
-  officers: [additional_deployment_slot, quick_supply_specialist, mass_production_heavy_armor, advanced_targeting_system]
+  officers: [additional_deployment_slot, quick_supply_specialist, mass_produced_heavy_armor, advanced_targeting_system]
   techs:
     vulcan: [range_enhancement]
     mustang: [culling_rounds, range_enhancement]
@@ -82,13 +82,13 @@ red:
   - {name: void_eye, index: 2, position: {x: 90, y: -150}, level: 4}
   - {name: mustang, index: 3, position: {x: 195, y: -260}, level: 4, exp: 5388/5388}
   - {name: mustang, index: 4, position: {x: -195, y: -260}, level: 3, exp: 1043/4274}
-  - {name: steel_ball, index: 5, position: {x: -85, y: -300}, level: 3, equipments: [secondary_heavy_armor]}
-  - {name: steel_ball, index: 6, position: {x: 85, y: -300}, level: 5, equipments: [secondary_heavy_armor]}
+  - {name: steel_ball, index: 5, position: {x: -85, y: -300}, level: 3, equipments: [basic_heavy_armor]}
+  - {name: steel_ball, index: 6, position: {x: 85, y: -300}, level: 5, equipments: [basic_heavy_armor]}
   - {name: crawler, index: 7, position: {x: -140, y: -205}, exp: 269/450, rotated: true}
   - {name: crawler, index: 8, position: {x: 140, y: -205}, exp: 414/450, rotated: true}
   - {name: mustang, index: 9, position: {x: -85, y: -260}, level: 4, exp: 5388/5388, equipments: [haste_module]}
   - {name: crawler, index: 10, position: {x: -290, y: -285}, exp: 450/450, rotated: true}
-  - {name: steel_ball, index: 11, position: {x: 195, y: -300}, level: 3, exp: 1998/3562, equipments: [secondary_heavy_armor]}
+  - {name: steel_ball, index: 11, position: {x: 195, y: -300}, level: 3, exp: 1998/3562, equipments: [basic_heavy_armor]}
   - {name: crawler, index: 12, position: {x: -140, y: -285}, exp: 406/450, rotated: true}
   - {name: mustang, index: 13, position: {x: 85, y: -260}, level: 3, exp: 4274/4274}
   - {name: crawler, index: 14, position: {x: 290, y: -285}, exp: 416/450, rotated: true}
@@ -129,38 +129,39 @@ red:
   - {name: sticky_oil_bomb, positions: [{x: -26, y: 104}, {x: -121, y: 61}]}
 outcome:
   blue:
-    core_damage: 1303
+    core_damage: 987
     units:
-    - {index: 3, exp: 1769}
+    - {index: 3, exp: 1610}
     - {index: 5, exp: 2315}
-    - {index: 6, exp: 2919}
-    - {index: 9, exp: 2500}
-    - {index: 10, exp: 2174}
-    - {index: 11, exp: 1415}
-    - {index: 12, exp: 2511}
+    - {index: 6, exp: 2696}
+    - {index: 9, exp: 2804}
+    - {index: 10, exp: 2251}
+    - {index: 11, exp: 1787}
+    - {index: 12, exp: 1279}
     - {index: 14, exp: 3918}
-    - {index: 16, exp: 3918}
+    - {index: 16, exp: 3818}
     - {index: 17, exp: 3918}
     - {index: 19, exp: 2479}
-    - {index: 20, exp: 2447}
-    - {index: 21, exp: 1930}
-    - {index: 22, exp: 4296}
-    - {index: 23, exp: 527}
-    - {index: 24, exp: 789}
-    - {index: 26, exp: 994}
-    - {index: 27, exp: 218}
-    - {index: 28, exp: 255}
+    - {index: 20, exp: 1676}
+    - {index: 21, exp: 1855}
+    - {index: 22, exp: 5042}
+    - {index: 23, exp: 524}
+    - {index: 24, exp: 900}
+    - {index: 26, exp: 936}
+    - {index: 27, exp: 210}
+    - {index: 28, exp: 244}
     - {index: 29, exp: 53}
-    - {index: 30, exp: 234}
-    - {index: 31, exp: 208}
+    - {index: 30, exp: 289}
+    - {index: 31, exp: 243}
     - {index: 32, exp: 450}
-    - {index: 33, exp: 1209}
-    - {index: 34, exp: 808}
-    - {index: 35, exp: 671}
-    - {index: 36, exp: 812}
-    - {index: 38, exp: 179}
-    - {index: 39, exp: 781}
-    - {index: 40, exp: 474}
+    - {index: 33, exp: 1093}
+    - {index: 34, exp: 697}
+    - {index: 35, exp: 1500}
+    - {index: 36, exp: 410}
+    - {index: 37, exp: 24}
+    - {index: 38, exp: 258}
+    - {index: 39, exp: 898}
+    - {index: 40, exp: 60}
     shields:
     - {source: contraption, index: 2, retained: false}
     - {source: contraption, index: 3, retained: false}
@@ -172,33 +173,33 @@ outcome:
     units:
     - {index: 0, exp: 3387}
     - {index: 1, exp: 2919}
-    - {index: 2, exp: 380}
-    - {index: 4, exp: 2994}
-    - {index: 5, exp: 1267}
-    - {index: 6, exp: 3687}
-    - {index: 7, exp: 358}
+    - {index: 2, exp: 477}
+    - {index: 4, exp: 2712}
+    - {index: 5, exp: 445}
+    - {index: 6, exp: 5210}
+    - {index: 7, exp: 364}
     - {index: 8, exp: 450}
-    - {index: 11, exp: 3562}
+    - {index: 11, exp: 2185}
     - {index: 12, exp: 450}
     - {index: 14, exp: 450}
-    - {index: 15, exp: 175}
-    - {index: 16, exp: 181}
-    - {index: 17, exp: 612}
+    - {index: 15, exp: 174}
+    - {index: 16, exp: 182}
+    - {index: 17, exp: 617}
     - {index: 19, exp: 218}
     - {index: 20, exp: 2028}
     - {index: 21, exp: 2028}
     - {index: 22, exp: 2315}
-    - {index: 23, exp: 2315}
-    - {index: 24, exp: 1294}
+    - {index: 23, exp: 1951}
+    - {index: 24, exp: 1465}
     - {index: 25, exp: 1465}
-    - {index: 26, exp: 54}
-    - {index: 28, exp: 424}
-    - {index: 35, exp: 2200}
-    - {index: 36, exp: 89}
-    - {index: 37, exp: 177}
+    - {index: 26, exp: 53}
+    - {index: 28, exp: 430}
+    - {index: 35, exp: 1909}
+    - {index: 36, exp: 90}
+    - {index: 37, exp: 178}
     - {index: 38, exp: 1465}
     - {index: 39, exp: 1465}
-    - {index: 40, exp: 1465}
+    - {index: 40, exp: 905}
     - {index: 41, exp: 1465}
     missiles:
     - {index: 2, retained: false}
@@ -206,5 +207,5 @@ outcome:
     - {index: 4, retained: false}
     oils:
     - {ordinal: 2, retained: false}
-ticks: 1003
-hash: 27:84bd602a07a3667643301bae0a8bda4ab08af1a634a6fd0db70438074367759b
+ticks: 1221
+hash: 27:d20152ddd78d5108dc9368c07d3df842d1ad88767c0607946ea25d1db694f0cb

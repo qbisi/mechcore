@@ -15,7 +15,7 @@ blue:
   blueprints: [attack_enhancement]
   energy_tower_skills: [high_mobility]
   units:
-  - {name: sandworm, index: 0, position: {x: 10, y: -190}, level: 8, exp: 6727/13455, rotated: true, equipments: [secondary_fire_control_system]}
+  - {name: sandworm, index: 0, position: {x: 10, y: -190}, level: 8, exp: 6727/13455, rotated: true, equipments: [basic_fire_control_system]}
   - {name: farseer, index: 1, position: {x: 265, y: -165}, level: 7, source: joined}
   battle_skills:
   - {name: shield_airdrop, positions: [{x: -285, y: -290}]}
@@ -47,4 +47,4 @@ outcome:
     - {index: 1, exp: 50}
     - {index: 2, exp: 150}
 ticks: 1371
-hash: 27:5d7567df9b6ab87bfdf4e0814bc9a69ac472e1610d62bf7b9701c7ea51af5788
+hash: 27:742ed6249d25fef3a961a5bf839c507371af94b7198d65751c57d1afb56ed0b1

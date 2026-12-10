@@ -91,54 +91,56 @@ red:
   - {name: sticky_oil_bomb, positions: [{x: -202, y: -38}, {x: -97, y: -36}]}
 outcome:
   blue:
-    core_damage: 0
+    core_damage: 200
     units:
-    - {index: 1, exp: 1465}
-    - {index: 2, exp: 1264}
-    - {index: 3, exp: 2550}
+    - {index: 1, exp: 817}
+    - {index: 2, exp: 526}
+    - {index: 3, exp: 2129}
     - {index: 4, exp: 1400}
     - {index: 6, exp: 450}
     - {index: 7, exp: 1400}
-    - {index: 8, exp: 249}
+    - {index: 8, exp: 299}
     - {index: 11, exp: 3154}
-    - {index: 12, exp: 160}
+    - {index: 12, exp: 157}
     - {index: 14, exp: 1500}
     - {index: 15, exp: 3380}
-    - {index: 16, exp: 183}
-    - {index: 17, exp: 61}
+    - {index: 16, exp: 232}
+    - {index: 17, exp: 48}
     - {index: 18, exp: 1500}
-    - {index: 19, exp: 953}
-    - {index: 20, exp: 820}
-    - {index: 21, exp: 1045}
-    - {index: 22, exp: 32}
-    - {index: 23, exp: 596}
+    - {index: 19, exp: 726}
+    - {index: 20, exp: 1461}
+    - {index: 21, exp: 1161}
+    - {index: 22, exp: 23}
+    - {index: 23, exp: 585}
     - {index: 24, exp: 19}
     - {index: 25, exp: 11}
-    - {index: 26, exp: 1000}
+    - {index: 26, exp: 330}
     missiles:
     - {index: 0, retained: false}
     oils:
     - {ordinal: 0, retained: false}
   red:
-    core_damage: 1184
+    core_damage: 0
     units:
-    - {index: 3, exp: 2873}
-    - {index: 4, exp: 1512}
-    - {index: 5, exp: 1179}
-    - {index: 6, exp: 449}
-    - {index: 7, exp: 196}
+    - {index: 3, exp: 2754}
+    - {index: 4, exp: 1470}
+    - {index: 5, exp: 1187}
+    - {index: 6, exp: 467}
+    - {index: 7, exp: 212}
     - {index: 11, exp: 160}
-    - {index: 12, exp: 1654}
-    - {index: 13, exp: 123}
-    - {index: 14, exp: 256}
+    - {index: 12, exp: 2929}
+    - {index: 13, exp: 125}
+    - {index: 14, exp: 205}
     - {index: 15, exp: 1500}
     - {index: 16, exp: 105}
-    - {index: 17, exp: 616}
+    - {index: 17, exp: 1392}
     - {index: 21, exp: 2929}
-    - {index: 22, exp: 11}
-    - {index: 23, exp: 168}
-    - {index: 24, exp: 274}
+    - {index: 22, exp: 32}
+    - {index: 23, exp: 176}
+    - {index: 24, exp: 290}
     shields:
     - {source: contraption, index: 2, retained: false}
-ticks: 1166
-hash: 27:5400392009c0b1073756d5bb277e18826308d17b0ebdedda1b59029b00863d58
+    oils:
+    - {ordinal: 0, retained: false}
+ticks: 1600
+hash: 27:05430936c38249ce8e161206ac023c774cce1da04dd5485cdcd7ff8b041b4c6e

@@ -227,6 +227,12 @@ pub(crate) struct BuffConfig {
     pub(crate) current_life_rate: i64,
     /// `disableTechnology`: while it runs, the unit's technologies are off.
     pub(crate) disable_technology: bool,
+    /// `attackRangeChangeRate`, an `FPoint` raw rate on the main skill's range.
+    #[serde(default)]
+    pub(crate) attack_range_rate: i64,
+    /// `extraAttackRangeChangeRate`, an `FPoint` raw rate on extra skills' range.
+    #[serde(default)]
+    pub(crate) extra_attack_range_rate: i64,
 }
 
 /// An `ExplosionSkillData` as `IDeadExplosive`: its unit's death deals what
@@ -1835,6 +1841,8 @@ fn buff_config_from_catalog(src: &bc::BuffConfig) -> BuffConfig {
         attack_range_value: src.attack_range_value,
         current_life_rate: src.current_life_rate,
         disable_technology: src.disable_technology,
+        attack_range_rate: src.attack_range_rate,
+        extra_attack_range_rate: src.extra_attack_range_rate,
     }
 }
 

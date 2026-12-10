@@ -52,5 +52,5 @@ asserts:
     WHERE unit_id IN (7, 8) AND tick BETWEEN 1397 AND 1402;
   rows:
   - [0]
-ticks: 1403
-hash: 27:2fa78d2a4a2e03c82454f774a50a08d0add8dfca983624703df3993d5442ceee
+ticks: 1385
+hash: 27:4fad1a624b97002ea9cd354fef2c586e1e23e42cfaec58b3ee608bfce03f2665

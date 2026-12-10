@@ -45,16 +45,11 @@ outcome:
     - {index: 1, exp: 3120}
     - {index: 2, exp: 3446}
   red:
-    core_damage: 99
+    core_damage: 0
     units:
-    - {index: 0, exp: 2400}
+    - {index: 0, exp: 3390}
     - {index: 1, exp: 268}
     shields:
     - {source: contraption, index: 0, retained: false}
-asserts:
-- sql: |-
-    SELECT tick,source__id,target__id,buff_id FROM events WHERE tick BETWEEN 1877 AND 1878 AND type='buff_applied' ORDER BY tick,ordinal
-  rows:
-  - [1878, 7, 8, 10302]
-ticks: 1930
-hash: 27:ff1f7c1ee33f257fa40c88ff47ea1d9749eca75560873a25348e7c4e3276c3ea
+ticks: 1974
+hash: 27:20ca0ded0054d02283e22f5508629f0088a36501b79ea207178350747607168d

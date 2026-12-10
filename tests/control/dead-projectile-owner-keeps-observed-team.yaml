@@ -43,7 +43,7 @@ outcome:
     core_damage: 0
     units:
     - {index: 0, exp: 3479}
-    - {index: 1, exp: 400}
+    - {index: 1, exp: 800}
     - {index: 2, exp: 7556}
   red:
     core_damage: 496
@@ -61,5 +61,5 @@ asserts:
   - [62, projectile_released, 0]
   - [69, damage, 0]
   - [69, projectile_removed, 1]
-ticks: 629
-hash: 27:cfd2706a403024a15922a6ea4b13c09c4496692e49c9b96f238cf045009b3600
+ticks: 626
+hash: 27:86420e6d09e582428dff6dc75213669d98ce315bb71082d687d6231d9d236e14

@@ -17,7 +17,7 @@ blue:
     hacker: [barrier, enhanced_control, electromagnetic_interference, range_enhancement, multi_control]
   blueprints: [defense_enhancement_ii]
   units:
-  - {name: hacker, index: 0, position: {x: -65, y: -215}, level: 6, exp: 3247/3247, equipments: [secondary_fire_control_system]}
+  - {name: hacker, index: 0, position: {x: -65, y: -215}, level: 6, exp: 3247/3247, equipments: [basic_fire_control_system]}
   - {name: fire_badger, index: 1, position: {x: 215, y: -260}, source: delivered}
   - {name: phantom_ray, index: 2, position: {x: 35, y: -20}, level: 5, source: joined}
   constructions:

@@ -34,5 +34,5 @@ outcome:
     core_damage: 0
     units:
     - {index: 0, exp: 400}
-ticks: 274
-hash: 27:23668c1e270bfa60f161516f92192b0702ec95a0c0252374041ffad8d3569ef0
+ticks: 283
+hash: 27:41c602fbaad13f4e52d31ccac944009b5e5e9a3e4886946aee58cfe13ac54070

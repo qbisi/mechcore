@@ -100,10 +100,10 @@ outcome:
     - {index: 7, exp: 2643}
     - {index: 8, exp: 832}
     - {index: 11, exp: 178}
-    - {index: 14, exp: 3071}
-    - {index: 15, exp: 1755}
+    - {index: 14, exp: 2969}
+    - {index: 15, exp: 2555}
     - {index: 16, exp: 450}
-    - {index: 18, exp: 1190}
+    - {index: 18, exp: 1493}
     - {index: 19, exp: 1300}
     - {index: 20, exp: 532}
     - {index: 21, exp: 750}
@@ -111,7 +111,7 @@ outcome:
     - {index: 23, exp: 750}
     - {index: 24, exp: 1690}
     - {index: 25, exp: 675}
-    - {index: 26, exp: 1558}
+    - {index: 26, exp: 557}
     - {index: 27, exp: 406}
     - {index: 28, exp: 1400}
     - {index: 29, exp: 154}
@@ -138,5 +138,5 @@ outcome:
     missiles:
     - {index: 1, retained: false}
     - {index: 2, retained: false}
-ticks: 728
-hash: 27:bc1d18c095b4eba145ea1b8cc8a2a577de1f3cb603cc810eeb0ba37ec105297c
+ticks: 733
+hash: 27:7c0f871fc1af758724512757fa6588b1040545c652c81bc9734526baa1abe504

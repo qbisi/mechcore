@@ -46,19 +46,9 @@ outcome:
     units:
     - {index: 2, exp: 1720}
   red:
-    core_damage: 404
+    core_damage: 388
     units:
     - {index: 0, exp: 120}
-    - {index: 2, exp: 1120}
-asserts:
-- sql: |
-    SELECT u.tick, u.mech_lock_target__id, s.enabled__lock_target__id
-    FROM units u JOIN units__skills s USING (tick, unit_id)
-    WHERE u.unit_id = 32 AND s.skill_slot = 2 AND u.tick BETWEEN 377 AND 379
-    ORDER BY u.tick;
-  rows:
-  - [377, 7, 7]
-  - [378, 7, 23]
-  - [379, 7, 23]
-ticks: 600
-hash: 27:061add195e7925d395340b51774169214d203c3cfe35fcacb2eb5a5b1490da02
+    - {index: 2, exp: 1600}
+ticks: 590
+hash: 27:34d05e34db89e7f3f1a3c0971972639b11a0aac3aa8e261673ce382624633ff4

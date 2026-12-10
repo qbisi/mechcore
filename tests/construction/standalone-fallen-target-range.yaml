@@ -12,7 +12,7 @@ blue:
   energy_tower_skills: [high_mobility]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: sabertooth, index: 0, position: {x: 255, y: -285}, level: 4, exp: 5837/5837, rotated: true, equipments: [secondary_heavy_armor]}
+  - {name: sabertooth, index: 0, position: {x: 255, y: -285}, level: 4, exp: 5837/5837, rotated: true, equipments: [basic_heavy_armor]}
   - {name: hacker, index: 1, position: {x: 95, y: -175}, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
@@ -55,5 +55,5 @@ asserts:
   - [204, attacking]
   - [205, attacking]
   - [206, attacking]
-ticks: 711
-hash: 27:25f9a725acfe1fa255603c2bc128eca03a77eba6164555d469853516c8ad2a28
+ticks: 684
+hash: 27:689e89642700adbdda05e429a82d69747e13e97e0d2bce01b23473ea456c3bdb

@@ -2552,10 +2552,14 @@ not the game's native attack-type enum.
   and `DamageIntensifyTechnologyData.airDamageChangeRate` the same way.
 - Turning onto or off aircraft: `FightSkill.IsAirAttack` sums the row's
   flag, `SkillDataChangeInt.AirAttackValue` and `SkillDataChangeInt.CanAttackAir`;
-  `AirAttackEffectProvider.SwitchMechAirAttackEnabled` adds -1 to a
-  `FightMech`'s main skill's `AirAttackValue` when `ISkillData.IsAirAttack` and 1
-  otherwise, and, when `ISkillDataChangeDataSource.IsExtraSkillEffect`, the
-  same to each of `ISkillOwner.GetExtralSkills` that does not hold it already.
+  `SkillDataModifier.AddData` reads `ICommonMechDataChangeDataSource.GetIsInverseAirAttack`
+  and `IAirAttackDataSource.IsKeepAirAttack`, adding -1 to `AirAttackValue`
+  when `ISkillData.IsAirAttack` (unless `IsKeepAirAttack` holds) and 1 otherwise,
+  and applying the same to each of `ISkillOwner.GetExtralSkills` passing
+  `SkillDataModifier.CheckExtraSkillCanAddAirAttack` when
+  `ISkillDataChangeDataSource.IsExtraSkillEffect`. `AirAttackEffectProvider`
+  applies air/ground attack range offsets (`AirAttackEffectProvider.DoChangeAttackRangeOffsetValue`)
+  when a row specifies them.
 - A second damage: `DamagePerformer.PerformRangeEffect` calls
   `DamagePerformer.PerformSecondaryEffect` after `IDamageProvider.DispatchHitDamageEvent`;
   `DamagePerformer.CheckSecondaryDamageApplied` refuses it while
@@ -2567,7 +2571,8 @@ not the game's native attack-type enum.
   `SecondaryDamageInfo.Damage` by `BuffManager.GetTowerBuffDamageChangeAddRate`
   and `BuffManager.GetTowerBuffDamageChangeReduceRate`,
   `DamagePerformer.CalculateSecondaryDamageByTargetBuff` by the struck unit's
-  `BuffManager.GetAmplifyDamageAddRate` and `BuffManager.GetAmplifyDamageReduceRate`,
+  `BuffManager.GetAmplifyDamageAddRate`, `BuffManager.GetAmplifyDamageReduceRate`,
+  `FightMech.GetDataFloatAddRate` and `FightMech.GetDataFloatReduceRate`,
   each when `SecondaryDamageInfo.CanBeAffectedByBuff`, and
   `DamagePerformer.PerformSecondaryHitTargetEffect` hands it to
   `FightCalculator.PerformHitTargetEffect` with `isAmplifyDamageAffected` false.

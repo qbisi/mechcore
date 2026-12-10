@@ -16,7 +16,7 @@ blue:
   energy_tower_skills: [enhanced_range, high_mobility]
   units:
   - {name: sabertooth, index: 0, position: {x: -235, y: -265}, source: delivered}
-  - {name: crawler, index: 1, position: {x: -325, y: 180}, level: 2, rotated: true, equipments: [secondary_fire_control_system], travelling: true, source: joined}
+  - {name: crawler, index: 1, position: {x: -325, y: 180}, level: 2, rotated: true, equipments: [basic_fire_control_system], travelling: true, source: joined}
   - {name: raiden, index: 2, position: {x: 60, y: -220}, level: 4, source: joined}
   contraptions:
   - {name: missile, index: 0, position: {x: 235, y: -40}}

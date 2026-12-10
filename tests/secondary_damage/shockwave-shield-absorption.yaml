@@ -38,17 +38,17 @@ red:
   - {name: ion_blast, positions: [{x: -240, y: 195}, {x: 115, y: -235}]}
 outcome:
   blue:
-    core_damage: 449
+    core_damage: 99
     units:
-    - {index: 1, exp: 320}
+    - {index: 1, exp: 1120}
     - {index: 2, exp: 402}
     interceptors:
     - {index: 0, retained: false}
   red:
     core_damage: 0
     units:
-    - {index: 1, exp: 950}
-    - {index: 2, exp: 2250}
+    - {index: 1, exp: 100}
+    - {index: 2, exp: 3100}
     shields:
     - {source: contraption, index: 0, retained: false}
 asserts:
@@ -57,5 +57,5 @@ asserts:
     FROM ev_projectile_removed WHERE tick = 173 AND object__id = 37;
   rows:
   - [173, 37, shield, 1]
-ticks: 1803
-hash: 27:59fcafb43f079215c293f27dc6cbd149f4a1f057f733872f93d57adb8f84bed8
+ticks: 1822
+hash: 27:270b1651662b5834959a5e9d11ef6160916fb07b830b5608ea17404e5c5a5517

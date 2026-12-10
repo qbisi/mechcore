@@ -31,7 +31,7 @@ red:
   energy_tower_skills: [enhanced_range, high_mobility]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: overlord, index: 0, position: {x: -185, y: -55}, level: 5, exp: 9118/9118, equipments: [secondary_fire_control_system]}
+  - {name: overlord, index: 0, position: {x: -185, y: -55}, level: 5, exp: 9118/9118, equipments: [basic_fire_control_system]}
   - {name: wraith, index: 1, position: {x: -255, y: -95}, level: 4, source: joined}
   contraptions:
   - {name: shield, index: 0, position: {x: 25, y: -135}}
@@ -47,4 +47,4 @@ outcome:
     units:
     - {index: 1, exp: 2403}
 ticks: 600
-hash: 27:24b362883d4140a06e46a6536afbb76c42c7e94f9a5f23f55e23cfd023e32b8b
+hash: 27:faec6a292e692eaa2c9462c6646953178f5bd31acf9f308814eb0733b990afd0

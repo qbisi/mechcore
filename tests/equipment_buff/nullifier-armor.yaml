@@ -1,0 +1,34 @@
+# A Marksman wearing Nullifier Armor (1308003) gains +50% life and
+# damage while ignoring Smoke Bomb (4007), Sandstorm (4008), EMP,
+# speed-rate debuffs and Hacker's control beam.
+
+kind: fight
+source: game
+map_id: 1021
+seed: 4242
+round: 1
+blue:
+  units:
+  - {name: marksman, index: 0, position: {x: 0, y: -100}, equipments: [nullifier_armor], source: joined}
+  - {name: arclight, index: 1, position: {x: 30, y: -100}, source: joined}
+red:
+  techs:
+    marksman: [electromagnetic_shot]
+    sandworm: [sandstorm]
+  units:
+  - {name: hacker, index: 0, position: {x: 5, y: -85}, source: joined}
+  - {name: marksman, index: 1, position: {x: 30, y: -140}, source: joined}
+  - {name: sandworm, index: 2, position: {x: -40, y: -120}, source: joined}
+  battle_skills:
+  - {name: smoke_bomb, positions: [{x: 0, y: 100}, {x: 30, y: 100}]}
+outcome:
+  blue:
+    core_damage: 350
+    units:
+    - {index: 0, exp: 600}
+  red:
+    core_damage: 0
+    units:
+    - {index: 2, exp: 400}
+ticks: 274
+hash: 27:31da82e6f136263cfefbb683db375d8fef54d8d2a3bb35dc83187533a5743c84

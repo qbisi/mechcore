@@ -114,9 +114,9 @@ outcome:
     - {index: 15, exp: 88}
     - {index: 16, exp: 137}
     - {index: 17, exp: 1200}
-    - {index: 18, exp: 1401}
+    - {index: 18, exp: 1379}
     - {index: 19, exp: 2250}
-    - {index: 20, exp: 416}
-    - {index: 21, exp: 731}
-ticks: 1042
-hash: 27:ebcad9f162d751bc2cc995bf9cb2a8fac829185185ccc3b3ddc1002bbf49f78a
+    - {index: 20, exp: 569}
+    - {index: 21, exp: 709}
+ticks: 1032
+hash: 27:ee1299a44a7112d00cc255312c5fe8a56ea365fa6993768b5a42fb8477ad3631

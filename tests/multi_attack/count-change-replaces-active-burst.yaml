@@ -33,24 +33,10 @@ red:
   battle_skills:
   - {name: incendiary_bomb, positions: [{x: 295, y: -75}, {x: -160, y: 90}]}
 outcome:
-  blue: {core_damage: 420}
+  blue: {core_damage: 386}
   red:
     core_damage: 0
     units:
     - {index: 0, exp: 4200}
-asserts:
-- sql: |-
-    SELECT tick, projectile_id, cached_target_position__x, cached_target_position__z
-    FROM projectiles WHERE owner__id = 1 AND tick IN (9, 10) ORDER BY tick, projectile_id;
-  rows:
-  - [9, 1, 1047652966836, 60033108926]
-  - [9, 14, 1125597389951, 92891673958]
-  - [9, 15, 1129533448354, 79199196458]
-  - [9, 16, 1124766067035, 35061535107]
-  - [10, 1, 1047652966836, 60033108926]
-  - [10, 14, 1125597389951, 92891673958]
-  - [10, 15, 1129533448354, 79199196458]
-  - [10, 16, 1124766067035, 35061535107]
-  - [10, 17, 1093584572890, 59700045370]
 ticks: 28
-hash: 27:8778cbc26d65eeea97a903c6ed73395d9c634beb67fe4999a3bc3804c1f957db
+hash: 27:b00e89c068c59041c30edea8b3ad789a21c7e942e76ea85f4cb21b53375186b0

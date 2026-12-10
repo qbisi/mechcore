@@ -26,7 +26,7 @@ red:
     wasp: [energy_shield, high_explosive_ammo, ground_specialization, jump_drive, electromagnetic_shot, aerial_specialization, range_enhancement, armor_piercing_bullets, elite_marksman, ignite]
   energy_tower_skills: [high_mobility]
   units:
-  - {name: wasp, index: 0, position: {x: -200, y: -55}, level: 2, exp: 1014/2028, rotated: true, equipments: [secondary_laser_sight]}
+  - {name: wasp, index: 0, position: {x: -200, y: -55}, level: 2, exp: 1014/2028, rotated: true, equipments: [basic_laser_sight]}
   - {name: marksman, index: 1, position: {x: -50, y: -210}, level: 3, source: delivered}
   contraptions:
   - {name: missile, index: 0, position: {x: 60, y: -70}}
@@ -54,4 +54,4 @@ asserts:
   - [buff_removed, 3000]
   - [buff_removed, 1006]
 ticks: 478
-hash: 27:ae875683817e94c379a0fd4bf31c962ef4e8f68b5e0c3bbf7f8e57ef1bf9f985
+hash: 27:4eea8fc75f6b2a5bf555dc3eb2de8189b9491b05ad151002ffdfdd6405b0640a

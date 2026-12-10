@@ -1326,14 +1326,23 @@ impl TechnologyEffects {
                         splash_range_q32: row.strike_splash_range,
                     },
                 ),
-                move_ability_range_item: (row.kind == MOVE_ABILITY_RANGE_ITEM).then_some(
-                    MoveAbilityRangeItem {
+                move_ability_range_item: if row.kind == MOVE_ABILITY_RANGE_ITEM {
+                    let buff = row
+                        .buff
+                        .as_ref()
+                        .map(|buff| buffs::terrain_skill_buff(&who, buff))
+                        .transpose()
+                        .map_err(Error::new)?;
+                    Some(MoveAbilityRangeItem {
                         range: row.range_item_range,
                         life_time: row.range_item_life_time,
                         attack_range_rate: row.fog_attack_range_rate,
                         remote_damage_rate: row.reduce_damage_from_remote,
-                    },
-                ),
+                        buff,
+                    })
+                } else {
+                    None
+                },
                 sweep,
                 reduce_damage,
                 distance_intensify: row.kind == SEARCH_TARGET_SPECIFIC,
@@ -1749,6 +1758,7 @@ impl TechnologyEffects {
                 radius: at_level(radius).unwrap_or_default(),
                 energy: at_level(energy).unwrap_or_default(),
                 priority: PRIORITY,
+                recover_ticks: 0,
             }))
     }
 

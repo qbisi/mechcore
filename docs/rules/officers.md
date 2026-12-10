@@ -89,10 +89,10 @@ raises every formation's equipment slots from one to two
 | 10010 | Quick Supply Specialist | `quick_supply_specialist` |
 | 10011 | Missile Specialist | `missile_specialist` |
 | 10014 | Training Specialist | `training_specialist` |
-| 10015 | Secondary Equipment Expert | `secondary_equipment_expert` |
-| 10524 | Mass-produced laser sight | `mass_produced_laser_sight` |
-| 10525 | Mass Production Fire Control System | `mass_production_fire_control_system` |
-| 10526 | Mass Production Heavy Armor | `mass_production_heavy_armor` |
+| 10015 | Basic Equipment Specialist | `basic_equipment_specialist` |
+| 10524 | Mass-Produced Laser Sight | `mass_produced_laser_sight` |
+| 10525 | Mass-Produced Fire Control System | `mass_produced_fire_control_system` |
+| 10526 | Mass-Produced Heavy Armor | `mass_produced_heavy_armor` |
 | 10540 | Equipment Expansion | `equipment_expansion` |
 | 20001 | Advanced Defensive Tactics | `advanced_defensive_tactics` |
 | 20002 | Advanced Offensive Tactics | `advanced_offensive_tactics` |

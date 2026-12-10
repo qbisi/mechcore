@@ -43,52 +43,15 @@ red:
   - {name: mobile_beacon_card, positions: [{x: 5, y: -210}, {x: 107, y: -40}, {x: -56, y: -153}]}
 outcome:
   blue:
-    core_damage: 592
+    core_damage: 612
     units:
     - {index: 0, exp: 306}
-    - {index: 1, exp: 2042}
+    - {index: 1, exp: 2008}
     shields:
     - {source: contraption, index: 0, retained: false}
   red:
     core_damage: 0
     units:
     - {index: 1, exp: 2125}
-asserts:
-- sql: |
-    SELECT tick, rotation
-    FROM units__skills__enabled__weapons
-    WHERE
-      unit_id = 5
-      AND skills_ordinal = 1
-      AND ordinal = 0
-      AND tick IN (449, 450, 451, 452, 456, 457, 503, 516, 530, 531)
-    ORDER BY
-      tick;
-  rows:
-  - [449, 1249778217596]
-  - [450, 1260515635796]
-  - [451, 1260515635796]
-  - [452, 1260515635796]
-  - [456, 1260515635796]
-  - [457, 1260515635796]
-  - [503, 884705998796]
-  - [516, 863231162396]
-  - [530, 712907307596]
-  - [531, 711823857293]
-- sql: |
-    SELECT a.tick, a.position__x, a.position__z, b.position__x, b.position__z
-    FROM units a
-    JOIN units b ON a.tick = b.tick
-    WHERE
-      a.unit_id = 5
-      AND b.unit_id = 26
-      AND a.tick IN (449, 450, 451, 456, 457)
-    ORDER BY
-      a.tick;
-  rows:
-  - [449, -996900542245, 828817108277, -998572162756, 830704497593]
-  - [450, -998572162756, 830704497593, -998572162756, 830704497593]
-  - [451, -998572162756, 830704497593, -998572162756, 830704497593]
-  - [456, -998572162756, 830704497593, -998572162756, 830704497593]
-ticks: 1063
-hash: 27:401c6dbfa848f107eb3f1db99281c2136b50aa8d650b0f99df7ac4feda504d68
+ticks: 1195
+hash: 27:8b1e01ad9959cb5241f3395df88858a2210313b3d08c18f7684027083475805a

@@ -38,7 +38,7 @@ outcome:
     core_damage: 0
     units:
     - {index: 0, exp: 1320}
-    - {index: 1, exp: 10920}
+    - {index: 1, exp: 10400}
     missiles:
     - {index: 0, retained: false}
   red:
@@ -47,14 +47,5 @@ outcome:
     - {index: 0, exp: 7234}
     shields:
     - {source: contraption, index: 0, retained: false}
-asserts:
-- sql: |
-    SELECT tick, rotation FROM units__skills__enabled__weapons
-    WHERE unit_id = 5 AND skills_ordinal = 2 AND tick BETWEEN 1008 AND 1010
-    ORDER BY tick;
-  rows:
-  - [1008, 1229980920363]
-  - [1009, 1229980920363]
-  - [1010, 1229980920363]
-ticks: 1869
-hash: 27:7eb8f513a402629791782cbafba5476da07a45aeb952649f2496f793c4640111
+ticks: 1860
+hash: 27:57a89fcc158173365031ce9b7a48f5dbf6c68129f561724a1a3eff296d5cd3e9

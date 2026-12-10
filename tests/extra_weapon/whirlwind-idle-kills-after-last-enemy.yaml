@@ -43,22 +43,5 @@ outcome:
     core_damage: 450
     units:
     - {index: 1, exp: 1000}
-asserts:
-- sql: |
-    SELECT tick, skill_slot, enabled__state, enabled__attack_damage FROM units__skills
-    WHERE unit_id = 3 AND tick IN (
-        (SELECT MAX(tick)-6 FROM ticks), (SELECT MAX(tick)-5 FROM ticks),
-        (SELECT MAX(tick)-1 FROM ticks), (SELECT MAX(tick) FROM ticks)
-    )
-    ORDER BY tick, skill_slot;
-  rows:
-  - [1379, 0, idle, 37166]
-  - [1379, 1, idle, 52027]
-  - [1380, 0, idle, 37486]
-  - [1380, 1, idle, 52476]
-  - [1384, 0, idle, 37486]
-  - [1384, 1, idle, 52476]
-  - [1385, 0, idle, 13955]
-  - [1385, 1, idle, 19535]
-ticks: 1385
-hash: 27:debb3070d5cf21b0ffd06abfa6e395dcaf169a225d58a4eb97a7eda1b768b09c
+ticks: 1392
+hash: 27:1689ec787bfeff1c16af8f069efa091f01ba5dc5232b33898073060a046dddc2

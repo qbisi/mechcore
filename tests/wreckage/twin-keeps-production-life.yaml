@@ -35,7 +35,7 @@ red:
   tower_strengthen_levels: [1, 4]
   units:
   - {name: marksman, index: 0, position: {x: 20, y: -80}, level: 3, source: delivered}
-  - {name: rhino, index: 1, position: {x: -315, y: 185}, level: 5, rotated: true, equipments: [secondary_fire_control_system], travelling: true, source: joined}
+  - {name: rhino, index: 1, position: {x: -315, y: 185}, level: 5, rotated: true, equipments: [basic_fire_control_system], travelling: true, source: joined}
   - {name: overlord, index: 2, position: {x: 195, y: -35}, level: 4, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
@@ -65,4 +65,4 @@ asserts:
   - [920]
   - [1]
 ticks: 1456
-hash: 27:b287486c6af59ecd8237200b0ea7141d6fdc309b951711a0f24a9aec693d4547
+hash: 27:067f687c1d6ba3a5160c2eacab7342a292ddde952cd343a2b4cfa370026e794e

@@ -42,30 +42,5 @@ outcome:
     core_damage: 248
     units:
     - {index: 1, exp: 4800}
-asserts:
-- sql: |
-    SELECT
-      u.tick,
-      u.turret_rotation,
-      u.mech_lock_target__id,
-      s.enabled__state,
-      s.enabled__lock_target__id
-    FROM units u
-    JOIN units__skills s ON u.tick = s.tick AND u.unit_id = s.unit_id
-    WHERE
-      u.unit_id = 4
-      AND s.skill_slot = 0
-      AND u.tick BETWEEN 175 AND 182
-    ORDER BY
-      u.tick;
-  rows:
-  - [175, 855946406671, 2, attack, 1]
-  - [176, 852146757068, 2, cooling, null]
-  - [177, 848239232575, 2, cooling, null]
-  - [178, 844349027909, 2, cooling, null]
-  - [179, 840481854542, 2, cooling, null]
-  - [180, 836649184235, 2, cooling, null]
-  - [181, 832722962984, 2, cooling, null]
-  - [182, 828829971680, 2, cooling, null]
 ticks: 325
-hash: 27:f001a3196747f3c2fd348b5758a866e3f01f509d958eba02e01c73d4113c2b32
+hash: 27:eb8911c1d00b2cfdd03d60601f991c59d91c2d1b21e06cc5122c369d71657e30

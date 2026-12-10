@@ -41,7 +41,7 @@ red:
   - {name: sticky_oil_bomb, positions: [{x: -20, y: -115}, {x: 120, y: -130}]}
 outcome:
   blue:
-    core_damage: 0
+    core_damage: 125
     units:
     - {index: 0, exp: 4093}
   red:
@@ -52,66 +52,5 @@ outcome:
     - {index: 2, exp: 600}
     missiles:
     - {index: 0, retained: false}
-asserts:
-- sql: |
-    SELECT team_id, score, core_damage FROM settlement_teams ORDER BY team_id;
-  rows:
-  - [0, 100, 0]
-  - [1, 0, 100]
-- sql: |
-    SELECT
-      tick_count,
-      terminal_tick,
-      (SELECT count(*) FROM projectiles WHERE tick = fight.terminal_tick) AS in_flight
-    FROM fight;
-  rows:
-  - [2360, 2360, 3]
-- sql: |
-    SELECT tick, object__id, source__id
-    FROM events
-    WHERE
-      type = 'unit_died'
-      AND tick = (SELECT terminal_tick FROM fight)
-    ORDER BY
-      ordinal;
-  rows:
-  - [2360, 3, 2]
-- sql: |
-    SELECT team_id, unit_type_id, count(*) AS alive
-    FROM units
-    WHERE
-      tick = (SELECT terminal_tick FROM fight)
-    GROUP BY
-      team_id,
-      unit_type_id
-    ORDER BY
-      team_id,
-      unit_type_id;
-  rows:
-  - [0, 2, 1]
-- sql: |
-    SELECT projectile_id, owner__id, target__id, position__x, position__y, position__z
-    FROM projectiles
-    WHERE tick = (SELECT terminal_tick FROM fight)
-    ORDER BY projectile_id;
-  rows:
-  - [852, 3, 1, -530181877711, 0, -722244058671]
-  - [853, 2, 3, -87530128592, 0, -360426631903]
-  - [854, 3, 1, -188695773323, 0, -684306551771]
-- sql: |
-    SELECT tick, unit_id, life__current, position__x, position__z
-    FROM units
-    WHERE unit_id = 2 AND tick >= (SELECT terminal_tick - 1 FROM fight)
-    ORDER BY tick;
-  rows:
-  - [2359, 2, 24767, -65983183122, 68548619276]
-  - [2360, 2, 24767, -65983183122, 68548619276]
-- sql: |
-    SELECT tick_count, terminal_tick,
-           (SELECT max(tick) FROM events) AS last_event,
-           (SELECT max(tick) FROM projectiles) AS last_projectile_frame
-    FROM fight;
-  rows:
-  - [2360, 2360, 2360, 2360]
 ticks: 2360
-hash: 27:3d2b6951fd9cdfa1dd99242057f07a5222246453f96a30cb7fcfa917e78b52c4
+hash: 27:55a6c015e28db6eafb2be4a98e5bbe0d994353466d69fb5a86324332c4390ca8

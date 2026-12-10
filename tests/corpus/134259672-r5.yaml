@@ -100,7 +100,7 @@ outcome:
     - {index: 4, exp: 845}
     - {index: 5, exp: 450}
     - {index: 6, exp: 138}
-    - {index: 8, exp: 311}
+    - {index: 8, exp: 307}
     - {index: 9, exp: 55}
     - {index: 10, exp: 1982}
     - {index: 11, exp: 195}
@@ -114,4 +114,4 @@ outcome:
     - {index: 2, retained: false}
     - {index: 3, retained: false}
 ticks: 586
-hash: 27:1cb4ae02f5cdbed9cef9cc0c0daff6782a9081d4ea35484e39f970c34322a74e
+hash: 27:8839758c96622e3e3eb4609e681f4ea669f154bc1ba7295237c0d185a5d7f8c5

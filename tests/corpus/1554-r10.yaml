@@ -91,57 +91,58 @@ red:
   - {name: missile, index: 4, position: {x: 10, y: -13}}
 outcome:
   blue:
-    core_damage: 0
+    core_damage: 1323
     units:
-    - {index: 0, exp: 1920}
-    - {index: 1, exp: 817}
-    - {index: 2, exp: 1346}
-    - {index: 3, exp: 171}
+    - {index: 0, exp: 1411}
+    - {index: 1, exp: 959}
+    - {index: 2, exp: 1279}
+    - {index: 3, exp: 107}
     - {index: 4, exp: 2253}
-    - {index: 7, exp: 4093}
+    - {index: 5, exp: 775}
+    - {index: 7, exp: 695}
     - {index: 8, exp: 3769}
-    - {index: 9, exp: 217}
-    - {index: 10, exp: 972}
-    - {index: 11, exp: 1079}
-    - {index: 12, exp: 256}
+    - {index: 9, exp: 497}
+    - {index: 10, exp: 962}
+    - {index: 11, exp: 1180}
+    - {index: 12, exp: 241}
     - {index: 13, exp: 3380}
-    - {index: 14, exp: 822}
-    - {index: 15, exp: 5210}
+    - {index: 14, exp: 559}
+    - {index: 15, exp: 3131}
     - {index: 16, exp: 3562}
-    - {index: 17, exp: 2578}
-    - {index: 18, exp: 484}
+    - {index: 17, exp: 2184}
+    - {index: 18, exp: 602}
     - {index: 19, exp: 2704}
-    - {index: 20, exp: 1079}
+    - {index: 20, exp: 1179}
     - {index: 21, exp: 450}
-    - {index: 22, exp: 609}
-    - {index: 23, exp: 873}
+    - {index: 22, exp: 475}
+    - {index: 23, exp: 908}
     - {index: 24, exp: 450}
-    - {index: 25, exp: 1278}
-    - {index: 26, exp: 4630}
-    - {index: 27, exp: 2315}
+    - {index: 25, exp: 2595}
+    - {index: 26, exp: 912}
+    - {index: 27, exp: 1427}
     - {index: 28, exp: 1465}
-    - {index: 29, exp: 1465}
-    - {index: 30, exp: 479}
+    - {index: 29, exp: 489}
+    - {index: 30, exp: 1200}
     - {index: 31, exp: 25}
-    - {index: 32, exp: 94}
+    - {index: 32, exp: 75}
   red:
-    core_damage: 301
+    core_damage: 0
     units:
     - {index: 5, exp: 778}
     - {index: 7, exp: 356}
-    - {index: 8, exp: 254}
-    - {index: 9, exp: 1692}
-    - {index: 12, exp: 9824}
-    - {index: 14, exp: 1027}
-    - {index: 15, exp: 550}
-    - {index: 16, exp: 329}
-    - {index: 17, exp: 3123}
-    - {index: 18, exp: 5450}
-    - {index: 19, exp: 1475}
-    - {index: 20, exp: 2929}
-    - {index: 21, exp: 464}
+    - {index: 8, exp: 249}
+    - {index: 9, exp: 1002}
+    - {index: 12, exp: 10950}
+    - {index: 14, exp: 1069}
+    - {index: 15, exp: 560}
+    - {index: 16, exp: 311}
+    - {index: 17, exp: 3200}
+    - {index: 18, exp: 2747}
+    - {index: 19, exp: 1762}
+    - {index: 20, exp: 2819}
+    - {index: 21, exp: 330}
     - {index: 22, exp: 3200}
     missiles:
     - {index: 4, retained: false}
-ticks: 1982
-hash: 27:d17587313804265311a8634a5927a15f51cd4499558ad4f2bba755f782a3843b
+ticks: 1649
+hash: 27:c3484e0889e495f3820023deb6c8c3f0f3667608cd397fb7bee79117ba9841c4

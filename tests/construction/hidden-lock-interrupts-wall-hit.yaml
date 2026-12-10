@@ -80,4 +80,4 @@ asserts:
   - [152, 26, normal, attack, after, unit, 29, building, 11, 1112]
   - [152, 29, hide, idle, null, unit, 26, unit, 26, 1112]
 ticks: 1299
-hash: 27:1fcc6cec9931014b8bb426b6fd4389cff5267b65f95bb79529f70bbc0623ee7a
+hash: 27:ed571efdcf3601fd8bbe5a2cb0751add40231212d5f758b64f3443da47eea0c8

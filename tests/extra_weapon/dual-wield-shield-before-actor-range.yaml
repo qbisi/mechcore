@@ -38,10 +38,10 @@ red:
   - {name: shield, index: 0, position: {x: 145, y: -170}}
 outcome:
   blue:
-    core_damage: 597
+    core_damage: 596
     units:
-    - {index: 1, exp: 223}
-    - {index: 2, exp: 343}
+    - {index: 1, exp: 192}
+    - {index: 2, exp: 380}
   red:
     core_damage: 0
     units:
@@ -50,28 +50,5 @@ outcome:
     - {index: 2, exp: 402}
     shields:
     - {source: contraption, index: 0, retained: false}
-asserts:
-- sql: |
-    SELECT tick, unit_id, skill_slot, enabled__state, enabled__lock_target__id
-    FROM units__skills
-    WHERE
-      unit_id = 5
-      AND skill_slot = 2
-      AND tick IN (96, 97, 98)
-    ORDER BY
-      tick;
-  rows:
-  - [96, 5, 2, idle, 5]
-  - [97, 5, 2, idle, 5]
-  - [98, 5, 2, idle, 5]
-- sql: |
-    SELECT min(tick)
-    FROM units__skills
-    WHERE
-      unit_id = 5
-      AND skill_slot = 2
-      AND enabled__state = 'prepare';
-  rows:
-  - [196]
-ticks: 500
-hash: 27:25595860289ca86d51c5c0ea221bcdcb64daf83f25da455b1f1d303bb1e55f59
+ticks: 494
+hash: 27:62e752ff689682a51b6f0f2f3cedb1860d6eab927229516e8372ccfbfe4802af

@@ -16,7 +16,7 @@ blue:
   energy_tower_skills: [enhanced_range]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: sabertooth, index: 0, position: {x: 265, y: -115}, level: 3, exp: 4630/4630, equipments: [secondary_heavy_armor]}
+  - {name: sabertooth, index: 0, position: {x: 265, y: -115}, level: 3, exp: 4630/4630, equipments: [basic_heavy_armor]}
   - {name: fire_badger, index: 1, position: {x: -15, y: -210}, level: 8, source: joined}
   contraptions:
   - {name: shield, index: 0, position: {x: -220, y: -160}}
@@ -29,7 +29,7 @@ red:
   blueprints: [attack_enhancement]
   energy_tower_skills: [high_mobility]
   units:
-  - {name: steel_ball, index: 0, position: {x: 105, y: -50}, level: 8, equipments: [small_amplifying_core]}
+  - {name: steel_ball, index: 0, position: {x: 105, y: -50}, level: 8, equipments: [basic_amplifying_core]}
   - {name: typhoon, index: 1, position: {x: 260, y: -290}, source: delivered}
   - {name: fortress, index: 2, position: {x: -20, y: -280}, level: 9, source: joined}
   contraptions:
@@ -71,4 +71,4 @@ asserts:
   - [12]
   - [16]
 ticks: 738
-hash: 27:43bd6e5e0477cc4f2d28ae3f2cb476029979ca6d40feb1032a67694491e2baf0
+hash: 27:f1e4e43e2e7bdca5f32b2829e9ab3b5db32435b3dd0d3e5be9120d320016d401

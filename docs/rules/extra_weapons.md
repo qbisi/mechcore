@@ -375,16 +375,20 @@ source, so the oil's renewals name the Phantom Ray whose bomb struck first.
 
 A row whose `rangeItemType` is a fog leaves one where each of its shots
 lands, as an oil's row leaves an oil: `ExtraSkillProvider.PerformHitEffect`
+writes the row's buff on struck units through `BuffSystem.AddBuff`, then
 adds the range item with the technology as its provider, at the point the
 hit struck, its height kept, under the unit's side. `ExtraWeaponTech` answers
 `IRangeItemProvider` for it as for an oil, as wide as its skill splashes, for
-no set time, and one round, and `IFogProvider.GetAttackRangeChangeRate` with
-its row's `fogAttackRangeChangeRate`. The fog then does what a battle skill's
-does ([terrain.md](terrain.md)): it rates the range of every ranged skill of a
-ground unit standing in it, of either side, and goes as the fight ends.
+no set time, and one round, implements `IFogProvider`, and answers
+`IBuffDataSource.GetBuffData` with its row's buff. The fog then does what a
+battle skill's does ([terrain.md](terrain.md)): `FogController` inherits
+`BuffItemController`, periodically writing that buff on ground units of either
+side standing in it so their ranged skills' range is rated until the buff
+expires, and goes as the fight ends.
 
-Smoke Bomb's eight shells leave eight fogs of 18 metres, each taking 35% off
-the range of what stands in it: a Marksman's 140 metres become 91.
+Smoke Bomb's eight shells leave eight fogs of 18 metres, each writing the fog
+buff taking 35% off the range of what stands in it: a Marksman's 140 metres
+become 91.
 
 ## A wave from its unit
 
@@ -1299,9 +1303,9 @@ that is not melee, so the simulator refuses it.
   `SummonSystem.RemoveMech`, `FightController.DestroyMech`,
   `FightEffectSystem.ClearEffect`,
   `RangeItemSystem.DoAddItem`, `RangeItemSystem.GetRepeatItem`.
-- Its fog: `ExtraWeaponTech`'s `IFogProvider.GetAttackRangeChangeRate`,
-  which reads its row's `fogAttackRangeChangeRate`, and its
-  `IRangeItemProvider` as for an oil.
+- Its fog: `ExtraWeaponTech` implements `IFogProvider`, `IBuffDataSource.GetBuffData`
+  and `IRangeItemProvider` as for an oil; `FogController` inherits
+  `BuffItemController`.
 - Its buff and oil: `ExtraSkillProvider.PerformHitEffect` writes
   `IBuffDataSource.GetBuffData` through `BuffSystem.AddBuff` from the skill's
   owner, then adds the range item of `IExtraSkill.GetRangeItemType` with the

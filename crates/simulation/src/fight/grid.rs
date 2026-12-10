@@ -49,6 +49,12 @@ fn circle_overlaps_rect((x, y, radius): Circle, (centre_x, centre_y, width, heig
     q32_mul(dx, dx) + q32_mul(dy, dy) < q32_mul(radius, radius)
 }
 
+/// `RectRange.Overlaps(RectRange)`: strict overlap on both axes.
+fn rects_overlap((ax, ay, aw, ah): Rect, (bx, by, bw, bh): Rect) -> bool {
+    const HALF: i64 = 1 << 31;
+    (ax - bx).abs() < q32_mul(aw + bw, HALF) && (ay - by).abs() < q32_mul(ah + bh, HALF)
+}
+
 /// A `RectRange`: its centre and its size.
 type Rect = (i64, i64, i64, i64);
 
@@ -175,6 +181,19 @@ impl GridBlock {
                 .zip(target.rows)
                 .any(|(row, other)| row & other != 0)
         }))
+    }
+
+    /// `GridBlockInt.Overlaps(GridBlockInt)`: whether two grids share a set cell.
+    pub(in crate::fight) fn overlaps_grid(&self, other: &Self) -> bool {
+        if !rects_overlap(self.bounds(), other.bounds()) {
+            return false;
+        }
+        let mut target = *other;
+        self.convert_to_local(&mut target);
+        self.rows
+            .iter()
+            .zip(target.rows)
+            .any(|(row, other)| row & other != 0)
     }
 
     /// The grid as a recording reads it: the native rows taken as columns,

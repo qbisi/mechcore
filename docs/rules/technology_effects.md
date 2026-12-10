@@ -626,7 +626,7 @@ the trench corrections, so that final clock retains the entrenched interval.
 
 A row of `fireIntensifyTechnologies` is a `FireIntensifyTech`: Incendiary
 Bomb, the Stormcaller's, and Napalm, the Fire Badger's. Its numbers are a
-plain technology's (-20 metres of range, -0.3 of life), and it answers
+plain technology's (-15 metres of range, -0.3 of life), and it answers
 `IFireIntensify` with its `fire_range` and `fire_life_time` at its unit's
 level (`FireIntensifyTechnologyData.GetRange`, `GetLIfeTime`): 5.5 metres
 for 15 seconds, and 12 metres for 8. `FireIntensifyEffectProvider.AddEffect`
@@ -642,8 +642,9 @@ passes for an extra skill). Its `PerformHitEffect` leaves
 `GroundFireController.GetFireMech`, the fire of the unit's numbers, under
 the unit's side through `RangeItemSystem.AddItem`, at the point the hit
 landed: every shell of a Stormcaller's volley leaves one, the shells that
-strike nothing too. It leaves none for a second damage's hit, and none
-while the unit's technologies are off. Where the skill's lock stands on
+strike nothing too. It leaves none for a second damage's hit, none while
+the unit's technologies are off, and none when
+`IDamageProvider.GetMainTarget` is currently flying (`FightActor.IsFly`). Where the skill's lock stands on
 another side than the first unit the hit struck, or it holds none, the
 provider takes another point: on the shield the skill fires at
 (`GetTargetEnergyShield`, `FightUtility.GetAttackPositionOnEnergyShield`
@@ -2945,8 +2946,8 @@ derive (a minimum range):
   `IBEC_AdditiveEffectBuff.ResetAdditiveStackNormal` to the reset controller
   `BuffAdditiveStackResetControllerFactory.Create` made, whose
   `BuffAdditiveStackResetHittedController.Register` passes it to
-  `FightMech.RegisterMainSkillHittedAttack`, the unit's
-  `FightMech.OnMainSkillPerformHitted`, which `FightMech.PerformMainSkillHitted`
+  `FightMech.RegisterSkillHittedAttack`, the unit's
+  `FightMech.OnSkillPerformHitted`, which `FightMech.PerformSkillHitted`
   raises. A projectile's dispatch of its hit
   (`FightProjectile.DispatchHitDamageEvent`) calls it on its owner after the
   skill's hit effects when `IProjectileDataSource.IsMainSkill`, and it is the

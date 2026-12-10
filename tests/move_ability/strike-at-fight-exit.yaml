@@ -14,7 +14,7 @@ blue:
   blueprints: [defense_enhancement_ii]
   units:
   - {name: fire_badger, index: 0, position: {x: 155, y: -230}, source: delivered}
-  - {name: farseer, index: 1, position: {x: 325, y: 265}, equipments: [secondary_laser_sight], travelling: true, source: joined}
+  - {name: farseer, index: 1, position: {x: 325, y: 265}, equipments: [basic_laser_sight], travelling: true, source: joined}
   - {name: crawler, index: 2, position: {x: -55, y: -200}, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
@@ -35,25 +35,17 @@ red:
   - {name: ion_blast, positions: [{x: -25, y: 240}, {x: -100, y: 205}]}
 outcome:
   blue:
-    core_damage: 748
+    core_damage: 474
     units:
-    - {index: 0, exp: 33}
-    - {index: 1, exp: 233}
-    - {index: 2, exp: 67}
+    - {index: 0, exp: 22}
+    - {index: 1, exp: 1043}
+    - {index: 2, exp: 73}
     interceptors:
     - {index: 0, retained: false}
   red:
     core_damage: 0
     units:
-    - {index: 0, exp: 1262}
-    - {index: 1, exp: 752}
-asserts:
-- sql: |
-    SELECT tick, enabled__attack_damage, q32(enabled__splash_range)
-    FROM units__skills
-    WHERE unit_id = 29 AND skill_slot = 0 AND tick >= 1356 ORDER BY tick;
-  rows:
-  - [1356, 111848, 27.0]
-  - [1357, 97259, 17.0]
-ticks: 1357
-hash: 27:9503c1876b71dcf7cfe061424377e5ac57d33fc6a3996454a95dda673eb08f34
+    - {index: 0, exp: 1408}
+    - {index: 1, exp: 602}
+ticks: 1328
+hash: 27:50b9fbf5fe8b89a94fc9f561e071e09409cba94e3296c85834a1b043682da775

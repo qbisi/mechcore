@@ -42,9 +42,9 @@ red:
   - {name: orbital_bombardment, positions: [{x: 300, y: 165}]}
 outcome:
   blue:
-    core_damage: 836
+    core_damage: 824
     units:
-    - {index: 0, exp: 4873}
+    - {index: 0, exp: 4973}
     - {index: 1, exp: 100}
     missiles:
     - {index: 0, retained: false}
@@ -52,7 +52,7 @@ outcome:
     core_damage: 0
     units:
     - {index: 1, exp: 800}
-    - {index: 2, exp: 3074}
+    - {index: 2, exp: 3824}
 asserts:
 - sql: |
     SELECT tick, source__id, weapon_index FROM ev_projectile_released
@@ -63,5 +63,5 @@ asserts:
   - [563, 5, 3]
   - [568, 5, 2]
   - [573, 5, 3]
-ticks: 719
-hash: 27:b3cafaafcdff78b1137a0db2238ead61361a8343876146ffba02d0370df5b4fe
+ticks: 695
+hash: 27:42aa7b99f86cd042f61fa34201c6b05f3b99bc5f4359b1a846d6bb15269ae85a

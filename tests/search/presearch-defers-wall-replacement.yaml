@@ -41,7 +41,7 @@ outcome:
   red:
     core_damage: 0
     units:
-    - {index: 0, exp: 15358}
+    - {index: 0, exp: 15324}
     - {index: 1, exp: 603}
     - {index: 2, exp: 600}
 asserts:
@@ -54,5 +54,5 @@ asserts:
   rows:
   - [1, 4, 7, 7]
   - [2, 4, 6, 6]
-ticks: 813
-hash: 27:997d0d792d53727d9b4d13391bee44ab95fcb89c98a1f5f2db4d5e8409be90e7
+ticks: 817
+hash: 27:8a6d0715dae3bf5728d4579924a3a51bd93687d5ea4608a3ec56a8ab017a7b92
