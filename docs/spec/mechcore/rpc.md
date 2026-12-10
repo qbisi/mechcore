@@ -6,7 +6,7 @@
 
 - `mechcore rpc` 命令行入口与并发工作池；
 - 基于标准输入输出（stdio）JSON Lines 的双向 JSON-RPC 2.0 帧协议、流水线并发与批量请求规则；
-- 不可变上下文 `context` 的两种形态及版本告警行为；
+- 不可变上下文 `context` 的两种形态及多版本构建路由语义；
 - 无状态引擎方法（`initialize`、`catalog`、`convert`、`act`、`simulate`）与单请求取消通知（`$/cancel`）；
 - 有限战斗模拟的停止谓词 `until` 与采集投影 `collect`；
 - JSON-RPC 错误码与 `mechcore.error` 的统一映射。
@@ -22,7 +22,7 @@
 
 - **无对局会话与无回合提交**：`mechcore rpc` 不持有正在进行的对局草稿，不提供提交回合动作或推进对局文件的接口，也不会写入任何对局文件或 MCFR 录制文件；
 - **战前初始化预览合并于模拟接口**：开战边界的单位初始化属性与首轮索敌/攻击关系预览通过 `simulate` 搭配 `until: {"tick": 0}` 与 `collect` 中的 `"preview"` 预设请求获取，不另设独立预览方法；
-- **无候选动作枚举或跨回合推进方法**：`catalog` 直接导出当前构建 `GAME_VERSION` 的无损静态目录（`catalogs/<build>.json` 同构的 `BuildCatalog`，不含 `mechcore` 修订号 `rev`/`version`）；候选动作与依存费用枚举（`candidates`）及跨回合开局推进（`advance`）属于本契约待决项（见[待决问题](#待决问题)）。
+- **无候选动作枚举或跨回合推进方法**：`catalog` 按指定 `build`（缺省为 `GAME_VERSION`）直接导出对应构建的无损静态目录（`catalogs/<build>.json` 同构的 `BuildCatalog`，不含 `mechcore` 修订号 `rev`/`version`）；候选动作与依存费用枚举（`candidates`）及跨回合开局推进（`advance`）属于本契约待决项（见[待决问题](#待决问题)）。
 
 ---
 
@@ -33,7 +33,7 @@ mechcore rpc [--parallel <N>]
 ```
 
 - `--parallel <N>`：可选正整数，限制服务端并发执行 `convert`、`act` 与 `simulate` 计算请求的最大工作线程数；省略时默认为当前进程可用的逻辑 CPU 核心数（无法获取时为 `1`）。传入 `0`、负数、非整数或多余参数均返回 `usage` 错误并退出 `2`。
-- **标准流分工**：`stdin` 专用于接收 JSON-RPC 2.0 请求与通知，`stdout` 专用于写回 JSON-RPC 2.0 响应，诊断信息与版本兼容告警统一输出到 `stderr`。
+- **标准流分工**：`stdin` 专用于接收 JSON-RPC 2.0 请求与通知，`stdout` 专用于写回 JSON-RPC 2.0 响应，诊断信息统一输出到 `stderr`。
 - **生命周期**：进程启动后持续读取并处理 `stdin`，当 `stdin` 收到 EOF 且所有已接收的非取消请求处理完毕并刷出响应后以退出码 `0` 正常结束。
 
 ---
@@ -75,7 +75,7 @@ mechcore rpc [--parallel <N>]
 
 原始 YAML 文档字符串（`match` 或 `state` 文本）不直接进入 `context`，统一通过 [`convert`](#convert请求) 导出为标准 JSON `state` 对象，使 Bot 与上层工具无需依赖 YAML 解析库即可直接消费与构造 `context`。
 
-**版本处理规则**：若 `state` 声明了与当前程序 `GAME_VERSION` 不一致的 `build`，服务端向 `stderr` 输出版本告警并按当前二进制内嵌的目录与规则继续计算（见 [match.md](../document/match.md#2-source-溯源与-build-版本兼容)）。
+**版本处理规则**：`state` 声明 `build` 时（缺省取 `GAME_VERSION`），服务端按内置多版本目录注册表路由到对应构建的目录与规则进行转换、动作校验与战斗模拟；若声明了未注册或空 `build`，直接按 `-32001`（`refused`）严格拒绝（见 [match.md](../document/match.md#2-source-溯源与-build-版本兼容)）。
 
 ---
 
@@ -104,15 +104,17 @@ mechcore rpc [--parallel <N>]
 
 ### `catalog`（请求）
 
-无状态、纯静态地导出当前构建 `GAME_VERSION` 的**无损完整静态目录**（与仓库 [`catalogs/<build>.json`](../../../catalogs/README.md) 及 `BuildCatalog` 结构完全同构），与 `expanded` 形态的 `state`（见 [state.md](../document/state.md)）联立构成战斗模拟与完整决策 MDP 所需的全部静态知识。服务端在主事件循环中即时响应，不读写本地磁盘文件，不占用 `--parallel` 计算槽位。
+无状态、纯静态地导出已注册构建（默认当前 `GAME_VERSION`）的**无损完整静态目录**（与仓库 [`catalogs/<build>.json`](../../../catalogs/README.md) 及 `BuildCatalog` 结构完全同构），与 `expanded` 形态的 `state`（见 [state.md](../document/state.md)）联立构成战斗模拟与完整决策 MDP 所需的全部静态知识。服务端在主事件循环中即时响应，不读写本地磁盘文件，不占用 `--parallel` 计算槽位。
 
-- **Params**（可选）：省略、传 `null` 或空对象 `{}`（传入非空对象或非对象值均按 `-32602` `usage` 拒绝）。
+- **Params**（可选）：省略、`null`、空对象 `{}` 或 `{"build"?: "<build>"}`。
+  - `build`（可选字符串）：指定导出的构建版本号；省略或为 `null` 时等价于 `GAME_VERSION`。传入未知键、非对象或非字符串 `build` 按 `-32602`（`usage`）拒绝；传入未注册构建或空字符串按 `-32001`（`refused`）拒绝。
 - **设计边界与编码约定**：
   - **版本标识与去修订号**：顶层包含 `schema_version`（当前为 `1`）与 `build`（游戏构建号 `GAME_VERSION`），**不携带 `mechcore` 自身的 git `rev`/`version`**（引擎版本通过 `initialize` 响应获取）；目录内容完全由对应游戏构建的数据决定，可作为跨版本兼容的单一事实源；
   - **实体内联与无损存储**：各具名实体映射均以规范蛇形名称（字典序）作为 JSON 对象键，并在实体对象内直接内联原生 `id`、官方中英本地化 `localization`、部署几何（`footprint`/`deployment`）、经济属性（`price`/`card`/`economy`/`supply`）及无损战斗效果参数（原生 `Q32.32` 定点数保留精确 `i64` 原值，单位/塔标量保留提取表原值）；
   - **顶层段结构**：响应对象包含 `schema_version`、`build`、`rules`（显式语义规则策略开关）、`constants`（逻辑帧率 `tick_rate`、最大帧数 `max_fight_ticks`、超距部署、核伤系数、地面火、经验与经济常量）、`bindings`（语义 ID 绑定表）、`units`（全部 35 个单位含可部署与衍生单位）、`extra_reactor_scores`、`tower`（占地、固定双塔坐标、4 塔基础属性、摧毁 debuff 与 0–4 级强化表）、`maps`（1v1 地图映射、领地布局、中立水晶与地图名本地化）、`constructions`（3 类可部署建筑及其炮台武器）、`extra_constructions`、`contraptions`（按 `category` 标记的 `shield`/`missile`/`interceptor`）、`commander_skills`（全量 25 项指挥官技能，按 `effect.category` 标记，战场技能附带 `deployment` 几何规则）、`technologies`（按 `<unit_name>.<tech_name>` 二级索引的全量 241 项科技）、`equipments`（全量 23 件装备）、`officers`（全量 104 名军官）、`supply_reinforcement_officers`、`blueprints`（全量 7 项蓝图及其连锁后继与战斗效果）、`energy_tower_skills`（全量 5 项能量塔技能）、`advance_teams`（29 组开局先遣队）、`unit_reinforcements`（537 张单位增援卡）、`opening`（开局初始化表）与 `reinforcements`（增援发牌预测表）。
 - **拒绝与错误**：
-  - 重复复用的在途请求 `id`，或 `params` 携带未知字段/非对象：返回 `-32602`（`usage`）。
+  - 重复复用的在途请求 `id`，或 `params` 携带未知字段/非对象/`build` 类型非字符串：返回 `-32602`（`usage`）；
+  - 请求未注册或空字符串 `build`：返回 `-32001`（`refused`）。
 
 ### `convert`（请求）
 
@@ -127,7 +129,7 @@ mechcore rpc [--parallel <N>]
 - **转换与展开规则**：
   - **`match` → `state`**：将对局头文件中的规则不变量（`build`、`reinforce`、`max_round`、`map_id`、`seed`、双边 `tech_loadout`）并入所选回合的 `state`，丢弃展示溯源字段（`source`、`name`、`elo_score`）。当 `round == 0` 且 `apply_actions == false` 时产出第 0 回合独立开局态；当 `reinforce == true` 且 `expanded == true` 时，`round == 0` 导出由 `seed` 初始化的初始普通增援池，`round >= 1` 依据初始池与当回合 `reinforce_pool` 差值展开完整活跃列表 `initial \ removed ∪ added`；当 `reinforce == false` 时省略 `reinforce_pool`。允许导出流内任意合法存在的回合（包括末回合核心已归零的终局状态）。
   - **`state` → `state`**：解析并校验独立 `kind: state`。`expanded == true` 时若存在 `tech_loadout` 则完整展开（原文档省略时保持省略）；当 `reinforce == true` 时，若源文档已有展开数组 `reinforce_pool` 则校验排序后输出，若为紧凑差值映射或省略则依据 `state.seed` 展开全量列表（缺失 `seed` 时无法推算初始池，按 `-32001` `refused` 拒绝）。
-  - **版本告警**：输入声明的 `build` 与当前程序不一致时，向 `stderr` 输出版本告警并按当前目录继续转换（同 [match.md](../document/match.md#2-source-溯源与-build-版本兼容)）。
+  - **构建路由**：按输入声明的 `build` 从多版本目录注册表解析对应目录执行转换并保留原 `build`；声明未注册构建时按 `-32001`（`refused`）拒绝（同 [match.md](../document/match.md#2-source-溯源与-build-版本兼容)）。
 - **Result**：
   ```json
   {

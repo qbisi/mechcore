@@ -320,7 +320,7 @@ fn classify_buildings(ctx: &ExpandedContext<'_>) -> Result<BTreeMap<u64, Buildin
                     Failure::failed(format!("unknown construction type {:?}", con.type_name))
                 })?;
             let center = raw_pos(con.position, side);
-            for &offset in offsets {
+            for &offset in &offsets {
                 let target_pos = (center.0 + offset * ONE, center.1);
                 let found = ctx.opened.buildings.iter().find(|b| {
                     b.team_id == team
@@ -1104,7 +1104,7 @@ fn resolve_missile_target(
                 let name = catalog::any_unit_name_from_id(utype).ok_or_else(|| {
                     Failure::failed(format!("unknown unit_type_id {utype} for missile target"))
                 })?;
-                Ok(MissileTarget::Dynamic(name.to_owned()))
+                Ok(MissileTarget::Dynamic(name))
             }
             _ => {
                 // Fallback if a live/created unit type can be looked up directly.
@@ -1134,7 +1134,7 @@ fn resolve_missile_target(
                 let name = catalog::any_unit_name_from_id(utype).ok_or_else(|| {
                     Failure::failed(format!("unknown unit_type_id {utype} for missile target"))
                 })?;
-                Ok(MissileTarget::Dynamic(name.to_owned()))
+                Ok(MissileTarget::Dynamic(name))
             }
         },
         ObjectKind::Building => match building_owners.get(&target.id).copied() {

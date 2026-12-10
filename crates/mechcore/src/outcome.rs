@@ -127,33 +127,38 @@ pub(crate) fn read_expanded(reader: &dyn Recording) -> Result<Reading, Failure> 
 }
 
 fn read_recording(reader: &dyn Recording, expanded: bool) -> Result<Reading, Failure> {
-    let layout = scene::layout(reader)?;
-    let last = reader.terminal_tick();
-    let opened = scene::snapshot(reader, FIRST_TICK)?;
-    let ended = scene::snapshot(reader, last)?;
-    let hash = Some(FightHash {
-        profile: mechcore_mcfr::HASH_PROFILE.to_owned(),
-        result: reader.hashes().result_hash.clone(),
-    });
-    let source = match reader.producer() {
-        Producer::Game => Source::Game,
-        Producer::Simulator => Source::Simulator,
-    };
-    let timeline = if expanded {
-        Timeline::read_expanded(reader, &opened, &ended)?
-    } else {
-        Timeline::read(reader, &opened)?
-    };
-    read_parts(
-        layout,
-        &opened,
-        ended,
-        timeline,
-        reader.settlement(),
-        last,
-        source,
-        hash,
-    )
+    let catalog =
+        mechcore_document::CatalogRegistry::resolve_active_or_embedded(Some(reader.game_build()))
+            .map_err(Failure::refused)?;
+    catalog.scope_if_needed(|| {
+        let layout = scene::layout(reader)?;
+        let last = reader.terminal_tick();
+        let opened = scene::snapshot(reader, FIRST_TICK)?;
+        let ended = scene::snapshot(reader, last)?;
+        let hash = Some(FightHash {
+            profile: mechcore_mcfr::HASH_PROFILE.to_owned(),
+            result: reader.hashes().result_hash.clone(),
+        });
+        let source = match reader.producer() {
+            Producer::Game => Source::Game,
+            Producer::Simulator => Source::Simulator,
+        };
+        let timeline = if expanded {
+            Timeline::read_expanded(reader, &opened, &ended)?
+        } else {
+            Timeline::read(reader, &opened)?
+        };
+        read_parts(
+            layout,
+            &opened,
+            ended,
+            timeline,
+            reader.settlement(),
+            last,
+            source,
+            hash,
+        )
+    })
 }
 
 pub(crate) fn observed(
@@ -161,20 +166,25 @@ pub(crate) fn observed(
     facts: mechcore_simulation::SettlementEvidence,
     tick: u32,
 ) -> Result<Fight, Failure> {
-    read_parts(
-        layout,
-        &facts.first,
-        facts.last,
-        Timeline {
-            shields: facts.shields,
-            expanded: None,
-        },
-        &facts.settlement,
-        tick,
-        Source::Simulator,
-        None,
-    )?
-    .fight()
+    let catalog =
+        mechcore_document::CatalogRegistry::resolve_active_or_embedded(Some(&layout.game_build))
+            .map_err(Failure::refused)?;
+    catalog.scope_if_needed(|| {
+        read_parts(
+            layout,
+            &facts.first,
+            facts.last,
+            Timeline {
+                shields: facts.shields,
+                expanded: None,
+            },
+            &facts.settlement,
+            tick,
+            Source::Simulator,
+            None,
+        )?
+        .fight()
+    })
 }
 
 pub(crate) fn observed_expanded(
@@ -182,20 +192,25 @@ pub(crate) fn observed_expanded(
     facts: mechcore_simulation::SettlementEvidence,
     tick: u32,
 ) -> Result<Fight, Failure> {
-    read_parts(
-        layout,
-        &facts.first,
-        facts.last,
-        Timeline {
-            shields: facts.shields,
-            expanded: Some(facts.expanded),
-        },
-        &facts.settlement,
-        tick,
-        Source::Simulator,
-        None,
-    )?
-    .fight_expanded()
+    let catalog =
+        mechcore_document::CatalogRegistry::resolve_active_or_embedded(Some(&layout.game_build))
+            .map_err(Failure::refused)?;
+    catalog.scope_if_needed(|| {
+        read_parts(
+            layout,
+            &facts.first,
+            facts.last,
+            Timeline {
+                shields: facts.shields,
+                expanded: Some(facts.expanded),
+            },
+            &facts.settlement,
+            tick,
+            Source::Simulator,
+            None,
+        )?
+        .fight_expanded()
+    })
 }
 
 #[allow(clippy::too_many_arguments)]

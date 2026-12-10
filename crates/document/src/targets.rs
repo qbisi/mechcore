@@ -170,16 +170,3 @@ pub(crate) fn unit_rows_from_catalog(raw: &crate::build_catalog::BuildCatalog) -
         })
         .collect()
 }
-
-/// What `IsEffectTarget` reads of a unit type as its card deploys it, from
-/// its `config/units` file, or `None` for a type no file names.
-///
-/// # Panics
-///
-/// Panics if the embedded catalog fails to load.
-#[must_use]
-pub fn category(type_name: &str) -> Option<Category<'static>> {
-    crate::CompiledCatalog::embedded()
-        .expect("embedded catalog loads")
-        .unit_category(type_name)
-}

@@ -28,9 +28,12 @@ struct InitializeParams {
     client: Option<Value>,
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct CatalogParams {}
+struct CatalogParams {
+    #[serde(default)]
+    build: Option<String>,
+}
 
 /// Validates and serves a stateless `catalog` request without claiming a worker slot.
 pub(crate) fn handle_catalog_request(
@@ -45,13 +48,31 @@ pub(crate) fn handle_catalog_request(
         )
         .to_response(Some(id));
     }
-    if let Some(params_val) = params
-        && let Err(e) = serde_json::from_value::<CatalogParams>(params_val)
-    {
-        return RpcError::invalid_params("catalog", Failure::usage(e.to_string()))
-            .to_response(Some(id));
-    }
-    match mechcore_simulation::combat_catalog() {
+    let params = match params {
+        Some(params_val) => match serde_json::from_value::<CatalogParams>(params_val) {
+            Ok(parsed) => parsed,
+            Err(e) => {
+                return RpcError::invalid_params("catalog", Failure::usage(e.to_string()))
+                    .to_response(Some(id));
+            }
+        },
+        None => CatalogParams::default(),
+    };
+    let registry = match mechcore_simulation::SimulationCatalogRegistry::embedded() {
+        Ok(registry) => registry,
+        Err(e) => {
+            return RpcError::from_failure("catalog", Failure::failed(e.to_string()))
+                .to_response(Some(id));
+        }
+    };
+    let catalog = match registry.resolve(params.build.as_deref()) {
+        Ok(catalog) => catalog,
+        Err(e) => {
+            return RpcError::from_failure("catalog", Failure::refused(e.to_string()))
+                .to_response(Some(id));
+        }
+    };
+    match mechcore_simulation::combat_catalog_with(catalog) {
         Ok(catalog) => ok_response(id, &catalog),
         Err(e) => {
             RpcError::from_failure("catalog", Failure::failed(e.to_string())).to_response(Some(id))

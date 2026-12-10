@@ -139,7 +139,6 @@ fn one(path: &Path) -> Result<Report, String> {
         Kind::Match => {
             let stated = mechcore_document::opening::stated(&bytes)?
                 .ok_or("the document names itself a match and holds no match stream")?;
-            crate::cli::warn_build(&stated.build);
             verify_match(path, &stated)
         }
         Kind::Mcfr => verify_recording(path),
@@ -570,97 +569,111 @@ fn verify_match(
     path: &Path,
     stated: &mechcore_document::opening::Stated,
 ) -> Result<Report, String> {
-    let economy = mechcore_document::economy::Economy::embedded()?;
-    let checked = mechcore_document::opening::verify(economy, stated).and_then(|opening| {
-        mechcore_document::reinforcement::verify(economy, stated, &opening)
-            .map(|reinforcements| (opening, reinforcements))
-    });
-    let coverage = mechcore_document::coverage::measure(
-        economy,
-        stated,
-        match &checked {
-            Ok((_, reinforcements)) => Ok(reinforcements),
-            Err(error) => Err(error.as_str()),
-        },
-    );
-    // Every round, projected from where it opens and from where it deploys,
-    // has to be a layout the compiler takes: a match is what fights are run
-    // from, so a round that cannot become one is not a match this build reads.
-    let projected = checked
-        .as_ref()
-        .ok()
-        .map(|_| mechcore_document::project::every_round(economy, stated));
-    // Every round's fight, each from the position the match states for it,
-    // so a round that does not agree does not keep the rounds after it from
-    // being fought.
-    let fights = checked.as_ref().ok().map(|_| {
-        mechcore_document::coverage::fights(economy, stated, |layout| {
-            let yaml = mechcore_document::canonical_yaml(layout.clone())?;
-            crate::convert::fought(
-                |record| mechcore_simulation::simulate_document(yaml.as_bytes(), record, None),
-                false,
-            )
-            .map_err(|failure| failure.reason().to_owned())
-        })
-    });
-    if let Some(fights) = &fights {
-        for round in &fights.rounds {
-            if let mechcore_document::coverage::Fought::Warning { warnings, .. } = round {
-                for warning in warnings {
-                    eprintln!("warning: {warning}");
+    let doc_catalog = mechcore_document::CatalogRegistry::embedded()?.get(&stated.build)?;
+    let sim_catalog = mechcore_simulation::SimulationCatalogRegistry::embedded()
+        .map_err(|error| error.to_string())?
+        .get(&stated.build)
+        .map_err(|error| error.to_string())?;
+    doc_catalog.scope_if_needed(|| {
+        let economy = &doc_catalog.economy;
+        let checked = mechcore_document::opening::verify(economy, stated).and_then(|opening| {
+            mechcore_document::reinforcement::verify(economy, stated, &opening)
+                .map(|reinforcements| (opening, reinforcements))
+        });
+        let coverage = mechcore_document::coverage::measure(
+            economy,
+            stated,
+            match &checked {
+                Ok((_, reinforcements)) => Ok(reinforcements),
+                Err(error) => Err(error.as_str()),
+            },
+        );
+        // Every round, projected from where it opens and from where it deploys,
+        // has to be a layout the compiler takes: a match is what fights are run
+        // from, so a round that cannot become one is not a match this build reads.
+        let projected = checked
+            .as_ref()
+            .ok()
+            .map(|_| mechcore_document::project::every_round(economy, stated));
+        // Every round's fight, each from the position the match states for it,
+        // so a round that does not agree does not keep the rounds after it from
+        // being fought.
+        let fights = checked.as_ref().ok().map(|_| {
+            mechcore_document::coverage::fights(economy, stated, |layout| {
+                let yaml = mechcore_document::canonical_yaml(layout.clone())?;
+                crate::convert::fought(
+                    |record| {
+                        mechcore_simulation::simulate_document_with_catalog(
+                            yaml.as_bytes(),
+                            sim_catalog,
+                            record,
+                            None,
+                        )
+                    },
+                    false,
+                )
+                .map_err(|failure| failure.reason().to_owned())
+            })
+        });
+        if let Some(fights) = &fights {
+            for round in &fights.rounds {
+                if let mechcore_document::coverage::Fought::Warning { warnings, .. } = round {
+                    for warning in warnings {
+                        eprintln!("warning: {warning}");
+                    }
                 }
             }
         }
-    }
-    let error = match &checked {
-        Err(error) => Some(error.clone()),
-        Ok(_) if matches!(projected, Some(Err(_))) => projected.clone().and_then(Result::err),
-        Ok(_) if !coverage.complete() => Some(format!(
-            "transitions are not fully predicted: {} leaves unequal, {} unimplemented",
-            coverage.total.unequal, coverage.total.unimplemented
-        )),
-        Ok(_) => fights.as_ref().and_then(|fights| {
-            use mechcore_document::coverage::Fought;
-            fights.first_stop().map(|stopped| match stopped {
-                Fought::Equal { .. } | Fought::Warning { .. } => {
-                    unreachable!("a passing round does not stop a match")
-                }
-                Fought::NotProjected { round, reason } => {
-                    format!("round {round} is not fought: {reason}")
-                }
-                Fought::Unsupported { round, reason } => {
-                    format!("the simulator does not fight round {round}: {reason}")
-                }
-                Fought::Differs { round, differences } => format!(
-                    "round {round}'s fight is not what the match says it decided: {}",
-                    differences
-                        .iter()
-                        .map(|difference| format!("{} {}", difference.side, difference.path))
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                ),
-            })
-        }),
-    };
-    let found = checked.as_ref().ok();
-    Ok(Report {
-        schema: SCHEMA,
-        valid: error.is_none(),
-        kind: "match",
-        path: path.display().to_string(),
-        error,
-        detail: serde_json::json!({
-            "seed": stated.seed,
-            "openings": 2,
-            "map_id": stated.map_id,
-            "prediction": found.map(|(opening, _)| opening),
-            "reinforcement_rounds": found.map(|(_, checked)| checked.rounds.len()),
-            "reinforcement_offers_checked": found.map(|(_, checked)| checked.offers_checked),
-            "projected_layouts": projected.and_then(Result::ok),
-            "reinforcements": found.map(|(_, checked)| &checked.rounds),
-            "coverage": coverage,
-            "fights": fights,
-        }),
+        let error = match &checked {
+            Err(error) => Some(error.clone()),
+            Ok(_) if matches!(projected, Some(Err(_))) => projected.clone().and_then(Result::err),
+            Ok(_) if !coverage.complete() => Some(format!(
+                "transitions are not fully predicted: {} leaves unequal, {} unimplemented",
+                coverage.total.unequal, coverage.total.unimplemented
+            )),
+            Ok(_) => fights.as_ref().and_then(|fights| {
+                use mechcore_document::coverage::Fought;
+                fights.first_stop().map(|stopped| match stopped {
+                    Fought::Equal { .. } | Fought::Warning { .. } => {
+                        unreachable!("a passing round does not stop a match")
+                    }
+                    Fought::NotProjected { round, reason } => {
+                        format!("round {round} is not fought: {reason}")
+                    }
+                    Fought::Unsupported { round, reason } => {
+                        format!("the simulator does not fight round {round}: {reason}")
+                    }
+                    Fought::Differs { round, differences } => format!(
+                        "round {round}'s fight is not what the match says it decided: {}",
+                        differences
+                            .iter()
+                            .map(|difference| format!("{} {}", difference.side, difference.path))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ),
+                })
+            }),
+        };
+        let found = checked.as_ref().ok();
+        Ok(Report {
+            schema: SCHEMA,
+            valid: error.is_none(),
+            kind: "match",
+            path: path.display().to_string(),
+            error,
+            detail: serde_json::json!({
+                "seed": stated.seed,
+                "openings": 2,
+                "map_id": stated.map_id,
+                "prediction": found.map(|(opening, _)| opening),
+                "reinforcement_rounds": found.map(|(_, checked)| checked.rounds.len()),
+                "reinforcement_offers_checked": found.map(|(_, checked)| checked.offers_checked),
+                "projected_layouts": projected.and_then(Result::ok),
+                "reinforcements": found.map(|(_, checked)| &checked.rounds),
+                "coverage": coverage,
+                "fights": fights,
+            }),
+        })
     })
 }
 

@@ -13,6 +13,9 @@ pub trait Recording {
     /// What produced the fight: the game or the simulator.
     fn producer(&self) -> Producer;
 
+    /// The game build this recording was produced under.
+    fn game_build(&self) -> &str;
+
     /// The canonical layout the fight started from, under its resolved seed.
     fn layout_yaml(&self) -> &str;
 
@@ -49,6 +52,10 @@ impl Recording for McfrReader {
         McfrReader::producer(self)
     }
 
+    fn game_build(&self) -> &str {
+        McfrReader::game_build(self)
+    }
+
     fn layout_yaml(&self) -> &str {
         McfrReader::layout_yaml(self)
     }
@@ -79,6 +86,7 @@ impl Recording for McfrReader {
 #[derive(Debug)]
 pub struct MemoryRecording {
     pub(crate) producer: Producer,
+    pub(crate) game_build: String,
     pub(crate) layout_yaml: String,
     pub(crate) hashes: Hashes,
     pub(crate) settlement: crate::Settlement,
@@ -101,6 +109,10 @@ impl MemoryRecording {
 impl Recording for MemoryRecording {
     fn producer(&self) -> Producer {
         self.producer
+    }
+
+    fn game_build(&self) -> &str {
+        &self.game_build
     }
 
     fn layout_yaml(&self) -> &str {

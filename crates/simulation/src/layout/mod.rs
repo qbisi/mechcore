@@ -210,10 +210,16 @@ pub(crate) fn load(
     path: &Path,
     catalog: &crate::SimulationCatalog,
 ) -> Result<(Option<i32>, CompiledLayout, String)> {
-    let bytes = fs::read(path)
-        .map_err(|error| Error::new(format!("failed to read {}: {error}", path.display())))?;
+    let bytes = read_file(path)?;
     read(&bytes, catalog)
         .map_err(|error| error.context(format!("cannot simulate layout {}", path.display())))
+}
+
+pub(crate) fn read_file(path: &Path) -> Result<Vec<u8>> {
+    fs::read(path).map_err(|error| {
+        Error::new(format!("failed to read {}: {error}", path.display()))
+            .context(format!("cannot simulate layout {}", path.display()))
+    })
 }
 
 /// A layout held in memory, compiled and kept in its normal form.
@@ -225,10 +231,12 @@ pub(crate) fn read(
     bytes: &[u8],
     catalog: &crate::SimulationCatalog,
 ) -> Result<(Option<i32>, CompiledLayout, String)> {
-    let (seed, layout) = compile_with_seed(bytes, catalog)?;
-    let parsed = mechcore_document::parse_yaml(bytes).map_err(Error::new)?;
-    let canonical = mechcore_document::canonical_yaml(parsed).map_err(Error::new)?;
-    Ok((seed, layout, canonical))
+    catalog.document.scope_if_needed(|| {
+        let (seed, layout) = compile_with_seed(bytes, catalog)?;
+        let parsed = mechcore_document::parse_yaml(bytes).map_err(Error::new)?;
+        let canonical = mechcore_document::canonical_yaml(parsed).map_err(Error::new)?;
+        Ok((seed, layout, canonical))
+    })
 }
 
 #[cfg(test)]
@@ -341,11 +349,13 @@ pub(crate) fn compile_with_seed(
     bytes: &[u8],
     catalog: &crate::SimulationCatalog,
 ) -> Result<(Option<i32>, CompiledLayout)> {
-    compile_deployment(
-        mechcore_document::parse_embedded_yaml(bytes).map_err(Error::new)?,
-        catalog,
-        false,
-    )
+    catalog.document.scope_if_needed(|| {
+        compile_deployment(
+            mechcore_document::parse_embedded_yaml(bytes).map_err(Error::new)?,
+            catalog,
+            false,
+        )
+    })
 }
 
 pub(crate) fn compile_deployment(
@@ -353,7 +363,9 @@ pub(crate) fn compile_deployment(
     catalog: &crate::SimulationCatalog,
     preview: bool,
 ) -> Result<(Option<i32>, CompiledLayout)> {
-    compile_deployment_with_units(layout, &catalog.config.units, catalog, preview)
+    catalog.document.scope_if_needed(|| {
+        compile_deployment_with_units(layout, &catalog.config.units, catalog, preview)
+    })
 }
 
 #[allow(
@@ -366,6 +378,13 @@ fn compile_deployment_with_units(
     catalog: &crate::SimulationCatalog,
     preview: bool,
 ) -> Result<(Option<i32>, CompiledLayout)> {
+    if layout.game_build != catalog.build() {
+        return Err(Error::new(format!(
+            "layout is written against game build {}, and simulation catalog is {}",
+            layout.game_build,
+            catalog.build()
+        )));
+    }
     let plan = if preview {
         mechcore_document::compile::compile_placement_layout(layout)
     } else {

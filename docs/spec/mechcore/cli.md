@@ -25,12 +25,13 @@ The game is driven, never asked to decide: if a running game ever gains the
 operations to take a player's decisions, that is another contract and not a
 second engine behind this one.
 
-A match header always writes its game version as `build`. Operations accept
-older match versions and preserve the declared version when rewriting the
-match, with a warning on standard error when it differs from this binary.
-Validation, projection and simulation still use the current catalogues and
-rules, so their answers may differ from the historical game. A version warning
-does not change the exit code; malformed or unsupported data still can fail.
+A match header always writes its game version as `build`, and layouts and
+fights carry `game_build` when it differs from `GAME_VERSION`. Operations
+route documents through the multi-build catalog registry bundled from
+`catalogs/<build>.json`: every declared build whose catalog is registered runs
+against its own tables and simulation catalog without warning and preserves its
+declared version when formatted or projected, while an unregistered or empty
+build fails closed. Native `.grbr` conversion still targets `GAME_VERSION`.
 
 The binary carries no matchmaking, no accounts and no persistent match
 coordination state: two-player matches run in memory under [`arena`](#arena)

@@ -84,16 +84,11 @@ fn table() -> &'static Table {
 }
 
 /// The Lv1..Lv9 per-member reactor damage scores for a unit type ID.
-///
-/// # Panics
-///
-/// Panics if the embedded catalog fails to load.
 #[must_use]
-pub fn scores(unit_id: u32) -> Option<&'static [i32]> {
-    CompiledCatalog::embedded()
-        .expect("embedded catalog loads")
-        .reactor_damage
-        .scores(unit_id)
+pub fn scores(unit_id: u32) -> Option<Vec<i32>> {
+    CompiledCatalog::with_current(|catalog| {
+        catalog.reactor_damage.scores(unit_id).map(<[i32]>::to_vec)
+    })
 }
 
 /// The raw Q32.32 reactor damage multipliers for `(support, rebirth, team_changed)` units.

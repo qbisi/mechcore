@@ -30,37 +30,41 @@ pub fn read(grbr: &[u8], round: i32) -> Result<Layout, String> {
         grbr,
         u32::try_from(round).map_err(|_| "layout replay round must be positive")?,
     )?;
-    let side = |at: usize, red: bool, standing: Vec<crate::GrbrStanding>| {
-        let turn = record.players.entries[at]
-            .rounds
-            .entries
-            .iter()
-            .find(|turn| turn.round == round)
-            .ok_or("layout replay has no selected snapshot")?;
-        restored_side(turn, red, round, standing)
-    };
-    let layout = Layout {
-        kind: crate::DocumentKind::Layout,
-        game_build: crate::game_build().to_owned(),
-        map_id: Some(record.info.map_id),
-        seed: Some(record.info.system_seed),
-        round,
-        blue: side(0, false, retained.blue)?,
-        red: side(1, true, retained.red)?,
-    };
-    let plan = crate::compile_layout(layout.clone())?;
-    let encoded = super::layout_replay(&plan, crate::game_build())?;
-    if crate::record::embedded_xml(&encoded)? != crate::record::embedded_xml(grbr)? {
-        return Err(
-            "synthetic replay is not a canonical layout replay: its restored layout \
-            does not reproduce the native snapshot and commands"
-                .into(),
-        );
-    }
-    Ok(layout)
+    let catalog = crate::CompiledCatalog::embedded()?;
+    catalog.scope_if_needed(|| {
+        let side = |at: usize, red: bool, standing: Vec<crate::GrbrStanding>| {
+            let turn = record.players.entries[at]
+                .rounds
+                .entries
+                .iter()
+                .find(|turn| turn.round == round)
+                .ok_or("layout replay has no selected snapshot")?;
+            restored_side(&catalog.economy, turn, red, round, standing)
+        };
+        let layout = Layout {
+            kind: crate::DocumentKind::Layout,
+            game_build: crate::game_build().to_owned(),
+            map_id: Some(record.info.map_id),
+            seed: Some(record.info.system_seed),
+            round,
+            blue: side(0, false, retained.blue)?,
+            red: side(1, true, retained.red)?,
+        };
+        let plan = crate::compile_layout(layout.clone())?;
+        let encoded = super::layout_replay(&plan, crate::game_build())?;
+        if crate::record::embedded_xml(&encoded)? != crate::record::embedded_xml(grbr)? {
+            return Err(
+                "synthetic replay is not a canonical layout replay: its restored layout \
+                does not reproduce the native snapshot and commands"
+                    .into(),
+            );
+        }
+        Ok(layout)
+    })
 }
 
 fn restored_side(
+    economy: &crate::economy::Economy,
     turn: &PlayerRoundRecord,
     red: bool,
     round: i32,
@@ -72,7 +76,6 @@ fn restored_side(
         .map(|entry| BattleSkillEntry::Standing(entry.standing))
         .collect();
     let mut next = turn.data.unit_index;
-    let economy = crate::economy::Economy::embedded()?;
     for officer in &side.officers {
         if let Some(squad) = economy
             .officer(*officer)
@@ -106,7 +109,7 @@ fn added(id: i32, index: i32, level: i32, source: UnitSource) -> Result<UnitPlac
     Ok(UnitPlacement {
         record_position: None,
         record_rotated: None,
-        type_name: name.to_owned(),
+        type_name: name,
         index,
         position: Position { x: 0, y: 0 },
         level: Some(level).filter(|level| *level != 1),
@@ -282,7 +285,7 @@ fn restore_skill(
             .ok_or("battle skill release has no Positions")?;
         side.battle_skills
             .push(BattleSkillEntry::Release(BattleSkillRelease {
-                type_name: name.to_owned(),
+                type_name: name,
                 positions: positions
                     .entries
                     .iter()

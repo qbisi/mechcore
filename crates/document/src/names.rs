@@ -61,12 +61,6 @@ pub(crate) struct Names {
     owners: BTreeMap<i32, i32>,
 }
 
-pub(crate) fn names() -> &'static Names {
-    &CompiledCatalog::embedded()
-        .expect("embedded catalog loads")
-        .names
-}
-
 impl Names {
     pub(crate) fn from_build_catalog(
         raw: &BuildCatalog,
@@ -163,41 +157,53 @@ pub fn technology_owner(technology: i32) -> Option<i32> {
 
 /// An equipment item's name, which a refusal quotes.
 #[must_use]
-pub fn equipment_name(id: i32) -> Option<&'static str> {
-    names().equipment.name(id)
+pub fn equipment_name(id: i32) -> Option<String> {
+    CompiledCatalog::with_current(|catalog| catalog.names.equipment.name(id).map(str::to_owned))
 }
 
 /// An officer's name, which a report quotes.
 #[must_use]
-pub fn officer_name(id: i32) -> Option<&'static str> {
-    names().officers.name(id)
+pub fn officer_name(id: i32) -> Option<String> {
+    CompiledCatalog::with_current(|catalog| catalog.names.officers.name(id).map(str::to_owned))
 }
 
 /// A unit technology's public snake-case name under its owning unit ID.
 #[must_use]
-pub fn unit_technology_name(unit_id: i32, technology_id: i32) -> Option<&'static str> {
-    names()
-        .technologies
-        .get(&unit_id)
-        .and_then(|named| named.name(technology_id))
+pub fn unit_technology_name(unit_id: i32, technology_id: i32) -> Option<String> {
+    CompiledCatalog::with_current(|catalog| {
+        catalog
+            .names
+            .technologies
+            .get(&unit_id)
+            .and_then(|named| named.name(technology_id))
+            .map(str::to_owned)
+    })
 }
 
 /// A blueprint's public snake-case name.
 #[must_use]
-pub fn blueprint_name(id: i32) -> Option<&'static str> {
-    names().blueprints.name(id)
+pub fn blueprint_name(id: i32) -> Option<String> {
+    CompiledCatalog::with_current(|catalog| catalog.names.blueprints.name(id).map(str::to_owned))
 }
 
 /// An energy tower skill's public snake-case name.
 #[must_use]
-pub fn energy_tower_skill_name(id: i32) -> Option<&'static str> {
-    names().energy_tower_skills.name(id)
+pub fn energy_tower_skill_name(id: i32) -> Option<String> {
+    CompiledCatalog::with_current(|catalog| {
+        catalog
+            .names
+            .energy_tower_skills
+            .name(id)
+            .map(str::to_owned)
+    })
 }
 
 /// A commander skill's public snake-case name.
 #[must_use]
-pub fn commander_skill_name(id: i32) -> Option<&'static str> {
-    names().commander_skills.name(id)
+pub fn commander_skill_name(id: i32) -> Option<String> {
+    CompiledCatalog::with_current(|catalog| {
+        catalog.names.commander_skills.name(id).map(str::to_owned)
+    })
 }
 
 /// Every equipment item the build names, by ascending ID.

@@ -221,10 +221,6 @@ impl Config {
         }
     }
 
-    pub(crate) fn embedded() -> Result<&'static Self, String> {
-        crate::CompiledCatalog::embedded().map(|catalog| &catalog.reinforcement)
-    }
-
     fn decline_supply(&self, economy: &Economy, pool: i32, round: i32) -> Result<i32, String> {
         let schedule = self
             .pools
@@ -253,7 +249,9 @@ impl Config {
 /// Refuses a pool this build does not configure, or one that states no figure
 /// for the round.
 pub fn decline_supply(economy: &Economy, pool: i32, round: i32) -> Result<i32, String> {
-    Config::embedded()?.decline_supply(economy, pool, round)
+    crate::CompiledCatalog::try_with_current(|catalog| {
+        catalog.reinforcement.decline_supply(economy, pool, round)
+    })
 }
 
 /// One computed draw with exact stream boundaries, excluding seed warm-up.
@@ -328,7 +326,13 @@ pub struct Pool {
 /// # Errors
 /// Refuses a reinforcement configuration that does not parse.
 pub fn repeatable(card: i32) -> Result<bool, String> {
-    Config::embedded().map(|config| config.cards.get(&card).is_some_and(|card| card.repeated))
+    crate::CompiledCatalog::try_with_current(|catalog| {
+        Ok(catalog
+            .reinforcement
+            .cards
+            .get(&card)
+            .is_some_and(|card| card.repeated))
+    })
 }
 
 /// Every level-4 commander skill, in the order a replay's
@@ -337,7 +341,9 @@ pub fn repeatable(card: i32) -> Result<bool, String> {
 /// # Errors
 /// Refuses a reinforcement configuration that does not parse.
 pub fn level_four_skills() -> Result<Vec<i32>, String> {
-    Config::embedded().map(|config| config.level_four_skills.clone())
+    crate::CompiledCatalog::try_with_current(|catalog| {
+        Ok(catalog.reinforcement.level_four_skills.clone())
+    })
 }
 
 /// The initial ordinary reinforcement pool initialized by `seed`, in card ID order.
@@ -345,8 +351,13 @@ pub fn level_four_skills() -> Result<Vec<i32>, String> {
 /// # Errors
 /// Refuses an unreadable reinforcement or opening configuration.
 pub fn initial_members(seed: i32) -> Result<Vec<i32>, String> {
-    let config = Config::embedded()?;
-    Ok(config.initial_members(seed)?.into_iter().collect())
+    crate::CompiledCatalog::try_with_current(|catalog| {
+        Ok(catalog
+            .reinforcement
+            .initial_members(seed)?
+            .into_iter()
+            .collect())
+    })
 }
 
 /// Expands a compact `PoolDelta` into the full sorted active ordinary reinforcement pool.
@@ -354,9 +365,11 @@ pub fn initial_members(seed: i32) -> Result<Vec<i32>, String> {
 /// # Errors
 /// Refuses an unreadable configuration or a delta that violates pool membership invariants.
 pub fn expand_pool(seed: i32, delta: &PoolDelta) -> Result<Vec<i32>, String> {
-    let config = Config::embedded()?;
-    let initial = config.initial_members(seed)?;
-    Ok(config.apply_delta(&initial, delta)?.into_iter().collect())
+    crate::CompiledCatalog::try_with_current(|catalog| {
+        let config = &catalog.reinforcement;
+        let initial = config.initial_members(seed)?;
+        Ok(config.apply_delta(&initial, delta)?.into_iter().collect())
+    })
 }
 
 /// Compacts a full expanded ordinary reinforcement pool list into a `PoolDelta` relative to `seed`.
@@ -364,12 +377,14 @@ pub fn expand_pool(seed: i32, delta: &PoolDelta) -> Result<Vec<i32>, String> {
 /// # Errors
 /// Refuses duplicate, unsorted, unknown, or mutually exclusive group cards.
 pub fn compact_pool(seed: i32, members: &[i32]) -> Result<PoolDelta, String> {
-    let config = Config::embedded()?;
-    let active = config.validate_members(members)?;
-    let initial = config.initial_members(seed)?;
-    Ok(PoolDelta {
-        removed: initial.difference(&active).copied().collect(),
-        added: active.difference(&initial).copied().collect(),
+    crate::CompiledCatalog::try_with_current(|catalog| {
+        let config = &catalog.reinforcement;
+        let active = config.validate_members(members)?;
+        let initial = config.initial_members(seed)?;
+        Ok(PoolDelta {
+            removed: initial.difference(&active).copied().collect(),
+            added: active.difference(&initial).copied().collect(),
+        })
     })
 }
 
@@ -378,7 +393,9 @@ pub fn compact_pool(seed: i32, members: &[i32]) -> Result<PoolDelta, String> {
 /// # Errors
 /// Refuses duplicate, unsorted, unknown, or mutually exclusive group cards.
 pub fn validate_members(members: &[i32]) -> Result<(), String> {
-    Config::embedded()?.validate_members(members).map(|_| ())
+    crate::CompiledCatalog::try_with_current(|catalog| {
+        catalog.reinforcement.validate_members(members).map(|_| ())
+    })
 }
 
 impl Config {
@@ -444,8 +461,8 @@ impl Config {
     }
 }
 
-struct Dealer {
-    config: &'static Config,
+struct Dealer<'a> {
+    config: &'a Config,
     stream: Stream,
     offset: u32,
     pool_id: i32,
@@ -458,9 +475,8 @@ struct Dealer {
     choices: Vec<std::ops::Range<usize>>,
 }
 
-impl Dealer {
-    fn new(opening: &Prediction) -> Result<Self, String> {
-        let config = Config::embedded()?;
+impl<'a> Dealer<'a> {
+    fn new(config: &'a Config, opening: &Prediction) -> Result<Self, String> {
         let mut pools: BTreeMap<i32, Vec<i32>> = BTreeMap::new();
         let mut groups: BTreeMap<i32, Vec<i32>> = BTreeMap::new();
         for (&id, card) in &config.cards {
@@ -1053,71 +1069,73 @@ pub(crate) fn fill_recorded_checkpoints(
     game: &mut crate::r#match::Match,
     recorded: &[crate::record::MatchRound],
 ) -> Result<(), String> {
-    let yaml = crate::r#match::canonical_yaml(game)?;
-    let stated = crate::opening::stated(yaml.as_bytes())?.ok_or("not a match")?;
-    let opening = crate::opening::verify(economy, &stated)?;
-    for (turn, source) in game.turns.iter_mut().zip(recorded.iter().skip(1)) {
-        let mut dealer = Dealer::new(&opening)?;
-        let initial = dealer.members();
-        let mut members = initial.clone();
-        for operation in &source.pool_operations.entries {
-            match operation.operation {
-                0 if members.remove(&operation.id) => {}
-                1 if dealer.config.cards.contains_key(&operation.id)
-                    && members.insert(operation.id) => {}
-                _ => {
-                    return Err(format!(
-                        "round {} has invalid pool operation {} on card {}",
-                        source.round, operation.operation, operation.id
-                    ));
+    crate::CompiledCatalog::try_with_current(|catalog| {
+        let yaml = crate::r#match::canonical_yaml(game)?;
+        let stated = crate::opening::stated(yaml.as_bytes())?.ok_or("not a match")?;
+        let opening = crate::opening::verify(economy, &stated)?;
+        for (turn, source) in game.turns.iter_mut().zip(recorded.iter().skip(1)) {
+            let mut dealer = Dealer::new(&catalog.reinforcement, &opening)?;
+            let initial = dealer.members();
+            let mut members = initial.clone();
+            for operation in &source.pool_operations.entries {
+                match operation.operation {
+                    0 if members.remove(&operation.id) => {}
+                    1 if dealer.config.cards.contains_key(&operation.id)
+                        && members.insert(operation.id) => {}
+                    _ => {
+                        return Err(format!(
+                            "round {} has invalid pool operation {} on card {}",
+                            source.round, operation.operation, operation.id
+                        ));
+                    }
                 }
             }
-        }
-        let random_state = source
-            .random_state
-            .states
-            .values
-            .as_slice()
-            .try_into()
-            .map_err(|_| {
-                format!(
-                    "round {} requires a four-word reinforcement stream",
-                    source.round
-                )
+            let random_state = source
+                .random_state
+                .states
+                .values
+                .as_slice()
+                .try_into()
+                .map_err(|_| {
+                    format!(
+                        "round {} requires a four-word reinforcement stream",
+                        source.round
+                    )
+                })?;
+            dealer.restore(&State {
+                random_state,
+                reinforce_pool: PoolDelta {
+                    removed: initial.difference(&members).copied().collect(),
+                    added: members.difference(&initial).copied().collect(),
+                },
+                ..Default::default()
             })?;
-        dealer.restore(&State {
-            random_state,
-            reinforce_pool: PoolDelta {
-                removed: initial.difference(&members).copied().collect(),
-                added: members.difference(&initial).copied().collect(),
-            },
-            ..Default::default()
-        })?;
-        for exclusion in &source.excluded_rounds.entries {
-            if !same_excluded_cards(&exclusion.ids.values, &dealer.config.level_four_skills) {
+            for exclusion in &source.excluded_rounds.entries {
+                if !same_excluded_cards(&exclusion.ids.values, &dealer.config.level_four_skills) {
+                    return Err(format!(
+                        "round {} excludes unknown reinforcement cards",
+                        source.round
+                    ));
+                }
+                dealer.excluded_rounds.insert(exclusion.round);
+            }
+            let offers = dealer
+                .deal(economy, &stated, turn)
+                .map_err(|error| format!("round {} reinforcement: {error}", turn.round))?;
+            if offers != turn.state.reinforce_offers {
                 return Err(format!(
-                    "round {} excludes unknown reinforcement cards",
-                    source.round
+                    "round {} native checkpoint deals {offers:?}, recorded {:?}",
+                    turn.round, turn.state.reinforce_offers
                 ));
             }
-            dealer.excluded_rounds.insert(exclusion.round);
+            dealer.checkpoint(&initial).write_to(&mut turn.state);
         }
-        let offers = dealer
-            .deal(economy, &stated, turn)
-            .map_err(|error| format!("round {} reinforcement: {error}", turn.round))?;
-        if offers != turn.state.reinforce_offers {
-            return Err(format!(
-                "round {} native checkpoint deals {offers:?}, recorded {:?}",
-                turn.round, turn.state.reinforce_offers
-            ));
-        }
-        dealer.checkpoint(&initial).write_to(&mut turn.state);
-    }
-    // Check transitions between available checkpoints as well as each deal.
-    let yaml = crate::r#match::canonical_yaml(game)?;
-    let stated = crate::opening::stated(yaml.as_bytes())?.ok_or("not a match")?;
-    verify(economy, &stated, &opening)?;
-    Ok(())
+        // Check transitions between available checkpoints as well as each deal.
+        let yaml = crate::r#match::canonical_yaml(game)?;
+        let stated = crate::opening::stated(yaml.as_bytes())?.ok_or("not a match")?;
+        verify(economy, &stated, &opening)?;
+        Ok(())
+    })
 }
 
 /// Exclusions are membership tests; their serialized enumeration order is immaterial.
@@ -1134,41 +1152,44 @@ pub(crate) fn same_excluded_cards(recorded: &[i32], expected: &[i32]) -> bool {
 /// Refuses a missing opening, nonconsecutive checkpoints, invalid pool changes
 /// or stream state, invalid choices, and an exhausted or unsupported deal.
 pub fn deal_checkpoint(economy: &Economy, stated: &Stated) -> Result<Dealt, String> {
-    let next = stated.turns.last().ok_or("no deployment opening to deal")?;
-    let opening = crate::opening::predict(economy, stated.seed, stated.map_id)?;
-    let mut dealer = Dealer::new(&opening)?;
-    let initial = dealer.members();
-    if !stated.reinforce {
-        return Ok(Dealt {
-            offers: None,
-            checkpoint: dealer.checkpoint(&initial),
-        });
-    }
-    if next.round > 1 {
-        let current = stated
-            .turns
-            .iter()
-            .rev()
-            .nth(1)
-            .ok_or("next opening needs the preceding round checkpoint")?;
-        if current.round + 1 != next.round {
-            return Err("checkpoint rounds are not consecutive".into());
+    crate::CompiledCatalog::try_with_current(|catalog| {
+        let next = stated.turns.last().ok_or("no deployment opening to deal")?;
+        let opening = crate::opening::predict(economy, stated.seed, stated.map_id)?;
+        let mut dealer = Dealer::new(&catalog.reinforcement, &opening)?;
+        let initial = dealer.members();
+        if !stated.reinforce {
+            return Ok(Dealt {
+                offers: None,
+                checkpoint: dealer.checkpoint(&initial),
+            });
         }
-        dealer.continue_after(economy, current, false)?;
-    }
-    let offers = dealer.deal(economy, stated, next)?;
-    Ok(Dealt {
-        offers,
-        checkpoint: dealer.checkpoint(&initial),
+        if next.round > 1 {
+            let current = stated
+                .turns
+                .iter()
+                .rev()
+                .nth(1)
+                .ok_or("next opening needs the preceding round checkpoint")?;
+            if current.round + 1 != next.round {
+                return Err("checkpoint rounds are not consecutive".into());
+            }
+            dealer.continue_after(economy, current, false)?;
+        }
+        let offers = dealer.deal(economy, stated, next)?;
+        Ok(Dealt {
+            offers,
+            checkpoint: dealer.checkpoint(&initial),
+        })
     })
 }
 
 fn without_reinforcements(
+    config: &Config,
     stated: &Stated,
     opening: &Prediction,
     check_state: bool,
 ) -> Result<Verified, String> {
-    let dealer = Dealer::new(opening)?;
+    let dealer = Dealer::new(config, opening)?;
     let initial = dealer.members();
     let checkpoint = dealer.checkpoint(&initial);
     for turn in &stated.turns {
@@ -1205,104 +1226,106 @@ fn walk(
     opening: &Prediction,
     check_state: bool,
 ) -> Result<Verified, String> {
-    // A match that has not opened its first round has no draw to check. That
-    // is a match in progress rather than a match missing something: the
-    // header and the openings are all a dealt match has.
-    if stated.turns.is_empty() {
-        return Ok(Verified {
-            rounds: Vec::new(),
-            offers_checked: 0,
-            pools: Vec::new(),
-            checkpoints: Vec::new(),
-        });
-    }
-    if !stated.reinforce {
-        return without_reinforcements(stated, opening, check_state);
-    }
-    let mut dealer = Dealer::new(opening)?;
-    let initial = dealer.members();
-    let mut checkpoints = Vec::new();
-    let mut rounds = Vec::new();
-    let mut offers_checked = 0;
-    let mut pools = Vec::new();
-    for (at, turn) in stated.turns.iter().enumerate() {
-        let first = if stated.has_opening {
-            1
-        } else {
-            stated.turns[0].round
-        };
-        let expected = first
-            .checked_add(i32::try_from(at).map_err(|error| error.to_string())?)
-            .ok_or("reinforcement round overflow")?;
-        if turn.round != expected {
-            return Err(format!(
-                "reinforcement turns must be contiguous: expected round {expected}, found {}",
-                turn.round
-            ));
-        }
-        if at == 0 && !stated.has_opening {
-            // This state is already post-deal. Its missing prefix cannot be
-            // checked against the seed, only subsequent transitions can.
-            dealer.continue_after(economy, turn, at + 1 == stated.turns.len())?;
-            continue;
-        }
-        pools.push(Pool {
-            log: dealer.log.clone(),
-            choices: dealer.choices.clone(),
-            excluded: dealer.excluded_rounds.iter().copied().collect(),
-        });
-        let before_state = dealer.stream.state();
-        let before_offset = dealer.offset + dealer.stream.draws();
-        let unit_reinforcement = dealer.config.pools[&dealer.pool_id]
-            .rounds
-            .contains(&turn.round);
-        let expected_offers = dealer
-            .deal(economy, stated, turn)
-            .map_err(|error| format!("round {} reinforcement: {error}", turn.round))?;
-        let offers = expected_offers
-            .as_ref()
-            .map_or_else(Vec::new, |offers| offers.dealt.clone());
-        let last = at + 1 == stated.turns.len();
-        let declined = dealer
-            .config
-            .decline_supply(economy, dealer.pool_id, turn.round)?;
-        if turn.state.reinforce_offers != expected_offers {
-            return Err(format!(
-                "round {} reinforcement offers disagree: predicted {expected_offers:?}, stated {:?}",
-                turn.round, turn.state.reinforce_offers
-            ));
-        }
-        let checkpoint = dealer.checkpoint(&initial);
-        if check_state
-            && (turn.state.random_state != checkpoint.random_state
-                || turn.state.reinforce_pool != checkpoint.reinforce_pool)
-        {
-            return Err(format!(
-                "round {} reinforcement checkpoint disagrees with its seeded deal",
-                turn.round
-            ));
-        }
-        checkpoints.push(checkpoint);
-        dealer.apply_choices(turn, &offers, last)?;
-        if turn.round > 1 {
-            offers_checked += offers.len();
-            rounds.push(Round {
-                round: turn.round,
-                unit_reinforcement,
-                offers,
-                declined,
-                before_offset,
-                after_offset: dealer.offset + dealer.stream.draws(),
-                before_state,
-                after_state: dealer.stream.state(),
+    crate::CompiledCatalog::try_with_current(|catalog| {
+        // A match that has not opened its first round has no draw to check. That
+        // is a match in progress rather than a match missing something: the
+        // header and the openings are all a dealt match has.
+        if stated.turns.is_empty() {
+            return Ok(Verified {
+                rounds: Vec::new(),
+                offers_checked: 0,
+                pools: Vec::new(),
+                checkpoints: Vec::new(),
             });
         }
-    }
-    Ok(Verified {
-        rounds,
-        offers_checked,
-        pools,
-        checkpoints,
+        if !stated.reinforce {
+            return without_reinforcements(&catalog.reinforcement, stated, opening, check_state);
+        }
+        let mut dealer = Dealer::new(&catalog.reinforcement, opening)?;
+        let initial = dealer.members();
+        let mut checkpoints = Vec::new();
+        let mut rounds = Vec::new();
+        let mut offers_checked = 0;
+        let mut pools = Vec::new();
+        for (at, turn) in stated.turns.iter().enumerate() {
+            let first = if stated.has_opening {
+                1
+            } else {
+                stated.turns[0].round
+            };
+            let expected = first
+                .checked_add(i32::try_from(at).map_err(|error| error.to_string())?)
+                .ok_or("reinforcement round overflow")?;
+            if turn.round != expected {
+                return Err(format!(
+                    "reinforcement turns must be contiguous: expected round {expected}, found {}",
+                    turn.round
+                ));
+            }
+            if at == 0 && !stated.has_opening {
+                // This state is already post-deal. Its missing prefix cannot be
+                // checked against the seed, only subsequent transitions can.
+                dealer.continue_after(economy, turn, at + 1 == stated.turns.len())?;
+                continue;
+            }
+            pools.push(Pool {
+                log: dealer.log.clone(),
+                choices: dealer.choices.clone(),
+                excluded: dealer.excluded_rounds.iter().copied().collect(),
+            });
+            let before_state = dealer.stream.state();
+            let before_offset = dealer.offset + dealer.stream.draws();
+            let unit_reinforcement = dealer.config.pools[&dealer.pool_id]
+                .rounds
+                .contains(&turn.round);
+            let expected_offers = dealer
+                .deal(economy, stated, turn)
+                .map_err(|error| format!("round {} reinforcement: {error}", turn.round))?;
+            let offers = expected_offers
+                .as_ref()
+                .map_or_else(Vec::new, |offers| offers.dealt.clone());
+            let last = at + 1 == stated.turns.len();
+            let declined = dealer
+                .config
+                .decline_supply(economy, dealer.pool_id, turn.round)?;
+            if turn.state.reinforce_offers != expected_offers {
+                return Err(format!(
+                    "round {} reinforcement offers disagree: predicted {expected_offers:?}, stated {:?}",
+                    turn.round, turn.state.reinforce_offers
+                ));
+            }
+            let checkpoint = dealer.checkpoint(&initial);
+            if check_state
+                && (turn.state.random_state != checkpoint.random_state
+                    || turn.state.reinforce_pool != checkpoint.reinforce_pool)
+            {
+                return Err(format!(
+                    "round {} reinforcement checkpoint disagrees with its seeded deal",
+                    turn.round
+                ));
+            }
+            checkpoints.push(checkpoint);
+            dealer.apply_choices(turn, &offers, last)?;
+            if turn.round > 1 {
+                offers_checked += offers.len();
+                rounds.push(Round {
+                    round: turn.round,
+                    unit_reinforcement,
+                    offers,
+                    declined,
+                    before_offset,
+                    after_offset: dealer.offset + dealer.stream.draws(),
+                    before_state,
+                    after_state: dealer.stream.state(),
+                });
+            }
+        }
+        Ok(Verified {
+            rounds,
+            offers_checked,
+            pools,
+            checkpoints,
+        })
     })
 }
 
@@ -1384,7 +1407,8 @@ mod tests {
                 actions: TurnActions::default(),
             }],
         };
-        let mut dealer = Dealer::new(&opening).unwrap();
+        let config = &crate::CompiledCatalog::embedded().unwrap().reinforcement;
+        let mut dealer = Dealer::new(config, &opening).unwrap();
         let initial = dealer.members();
         for round in 2..5 {
             dealer.ordinary(round, &Context::default()).unwrap();
@@ -1442,9 +1466,10 @@ mod tests {
         let mut replacements = 0;
         let mut removals = 0;
         let mut exclusions = 0;
+        let config = &crate::CompiledCatalog::embedded().unwrap().reinforcement;
         for seed in 1..=32 {
             let opening = crate::opening::predict(economy, seed, 1011).unwrap();
-            let mut dealer = Dealer::new(&opening).unwrap();
+            let mut dealer = Dealer::new(config, &opening).unwrap();
             let initial = dealer.members();
             let mut context = Context::default();
             let mut offers = dealer.ordinary(2, &context).unwrap();
@@ -1468,7 +1493,7 @@ mod tests {
                     reinforce_pool: checkpoint.reinforce_pool,
                     ..Default::default()
                 };
-                let mut resumed = Dealer::new(&opening).unwrap();
+                let mut resumed = Dealer::new(config, &opening).unwrap();
                 resumed.restore(&state).unwrap();
                 if offers
                     .iter()
@@ -1499,8 +1524,9 @@ mod tests {
 
     #[test]
     fn a_pool_checkpoint_refuses_noncanonical_or_impossible_membership() {
+        let config = &crate::CompiledCatalog::embedded().unwrap().reinforcement;
         let opening = crate::opening::predict(Economy::embedded().unwrap(), 1, 1011).unwrap();
-        let initial = Dealer::new(&opening).unwrap();
+        let initial = Dealer::new(config, &opening).unwrap();
         let id = *initial.members().first().unwrap();
         for delta in [
             PoolDelta {
@@ -1520,7 +1546,7 @@ mod tests {
                 ..Default::default()
             },
         ] {
-            let mut restored = Dealer::new(&opening).unwrap();
+            let mut restored = Dealer::new(config, &opening).unwrap();
             assert!(
                 restored
                     .restore(&State {

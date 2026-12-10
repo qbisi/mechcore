@@ -172,7 +172,7 @@ pub fn lead_in(
             if let Some((unit_kind, _)) = mechcore_document::names::technology_owner(id)
                 .and_then(mechcore_document::unit_type_from_id)
             {
-                let ids = by_unit.entry(unit_kind.to_string()).or_default();
+                let ids = by_unit.entry(unit_kind).or_default();
                 if !ids.contains(&id) {
                     ids.push(id);
                 }
@@ -494,7 +494,7 @@ mod tests {
         )
         .unwrap()
         .unwrap();
-        assert_eq!(lead.techs[0].get(owner), Some(&vec![209]));
+        assert_eq!(lead.techs[0].get(&owner), Some(&vec![209]));
         assert!(lead.techs[1].is_empty());
     }
 

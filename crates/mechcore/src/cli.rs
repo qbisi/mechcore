@@ -348,14 +348,6 @@ impl Args {
     }
 }
 
-/// Emits a non-fatal build mismatch warning to stderr when a match/state document
-/// declares a different game build than the current binary.
-pub(crate) fn warn_build(build: &str) {
-    if let Some(warning) = mechcore_document::r#match::build_warning(build) {
-        eprintln!("warning: {warning}");
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::{Args, Format};

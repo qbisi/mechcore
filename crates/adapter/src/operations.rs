@@ -4061,7 +4061,7 @@ fn release_battle_skill(
             .iter()
             .map(|p| mechcore_document::layout::Position { x: p.x, y: p.y })
             .collect();
-        mechcore_document::compile::validate_battle_skill_path(name, &points)
+        mechcore_document::compile::validate_battle_skill_path(&name, &points)
             .map_err(OperationError::InvalidArguments)?;
     }
     let current = require_training_deploying(runtime)?;

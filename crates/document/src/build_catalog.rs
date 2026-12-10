@@ -101,7 +101,15 @@ pub struct BuildCatalog {
     pub reinforcements: ReinforcementSpec,
 }
 
+include!(concat!(env!("OUT_DIR"), "/embedded_catalogs.rs"));
+
 impl BuildCatalog {
+    /// Returns all `(build, raw_json)` catalogs discovered under `catalogs/*.json`.
+    #[must_use]
+    pub const fn embedded_catalog_texts() -> &'static [(&'static str, &'static str)] {
+        EMBEDDED_CATALOGS
+    }
+
     /// Returns the embedded default build's raw JSON text.
     #[must_use]
     pub const fn embedded_json() -> &'static str {
@@ -2024,5 +2032,23 @@ mod tests {
         let serialized = serde_json::to_string(&catalog).expect("catalog serializes");
         let reparsed = BuildCatalog::from_json(&serialized).expect("round-tripped catalog parses");
         assert_eq!(catalog, reparsed);
+    }
+
+    #[test]
+    fn all_embedded_catalogs_match_filenames_and_roundtrip() {
+        let entries = BuildCatalog::embedded_catalog_texts();
+        assert!(
+            entries
+                .iter()
+                .any(|(build, _)| *build == crate::economy::game_build())
+        );
+        for &(build, json) in entries {
+            let parsed = BuildCatalog::from_json(json)
+                .unwrap_or_else(|err| panic!("embedded catalog {build} failed to parse: {err}"));
+            assert_eq!(parsed.build, build);
+            let roundtrip = BuildCatalog::from_json(&serde_json::to_string(&parsed).unwrap())
+                .expect("round-trip");
+            assert_eq!(parsed, roundtrip);
+        }
     }
 }

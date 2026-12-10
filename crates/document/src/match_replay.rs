@@ -46,80 +46,83 @@ pub fn match_replay(
     stated: &Stated,
     game_build: &str,
 ) -> Result<Vec<u8>, String> {
-    if !stated.has_opening {
-        return Err("a partial match cannot reconstruct a complete native replay".into());
-    }
-    if !stated.ends_on_actions {
-        return Err(
-            "a replay records no position after its last decisions, and this match states one"
-                .into(),
-        );
-    }
-    let version = build_number(game_build)?;
-    let (match_states, pools) = match_states(economy, stated)?;
-    let level_four_skills = crate::reinforcement::level_four_skills()?;
-    let mut xml = String::from("\u{feff}");
-    xml.push_str(
-        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<BattleRecord \
-         xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" \
-         xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">",
-    );
-    let _ = write!(
-        xml,
-        "<MechcoreMatch><Source>{}</Source><Reinforcements>{}</Reinforcements></MechcoreMatch><playerRecords>",
-        stated.source.as_str(),
-        stated.reinforce
-    );
-    for (id, name, side, sign) in [(1, "blue", &stated.blue, 1), (2, "red", &stated.red, -1)] {
-        write_player(&mut xml, economy, stated, id, name, side, sign)?;
-    }
-    xml.push_str("</playerRecords><matchDatas>");
-    for (round, state) in match_states.iter().enumerate() {
-        let offers = usize::checked_sub(round, 1)
-            .and_then(|at| stated.turns.get(at))
-            .and_then(|turn| turn.state.reinforce_offers.as_ref());
-        let _ = write!(xml, "<MatchSnapshotData><round>{round}</round>");
-        write_random(&mut xml, "randomStateData", Some(state));
-        match offers {
-            Some(offers) => {
-                xml.push_str("<reinforceItems>");
-                write_ints(&mut xml, "ArrayOfInt", &offers.dealt);
-                xml.push_str("</reinforceItems>");
-            }
-            None => xml.push_str("<reinforceItems />"),
+    let catalog = crate::CatalogRegistry::resolve_active_or_embedded(Some(game_build))?;
+    catalog.scope_if_needed(|| {
+        if !stated.has_opening {
+            return Err("a partial match cannot reconstruct a complete native replay".into());
         }
+        if !stated.ends_on_actions {
+            return Err(
+                "a replay records no position after its last decisions, and this match states one"
+                    .into(),
+            );
+        }
+        let version = build_number(game_build)?;
+        let (match_states, pools) = match_states(economy, stated)?;
+        let level_four_skills = crate::reinforcement::level_four_skills()?;
+        let mut xml = String::from("\u{feff}");
         xml.push_str(
-            "<teamRanks><int>0</int><int>1</int></teamRanks><useConstruction>false</useConstruction>",
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<BattleRecord \
+             xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" \
+             xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">",
         );
-        let pool = usize::checked_sub(round, 1).and_then(|at| pools.get(at));
-        write_pool(&mut xml, pool, &level_four_skills);
-        xml.push_str("</MatchSnapshotData>");
-    }
-    let _ = write!(
-        xml,
-        "</matchDatas><reinforceItems /><Version>{version}</Version><Seat>0</Seat><BattleInfo>\
-         <gameRules /><StartTime>0</StartTime><SystemSeed>{}</SystemSeed>\
-         <BattleID>{BATTLE_ID}</BattleID><PrepareTime>30</PrepareTime><DeployTime>{}</DeployTime>\
-         <FightTime>120</FightTime><MapID>{}</MapID><MaxRound>{}</MaxRound>\
-         <BlueprintIncreaseSupply>0</BlueprintIncreaseSupply>\
-         <EnableAdvanceTeam>true</EnableAdvanceTeam><EnableReinforcement>{reinforcements}</EnableReinforcement>\
-         <EnableUnitReinforcement>{reinforcements}</EnableUnitReinforcement>\
-         <EnableConstruction>true</EnableConstruction><GameMode>Normal</GameMode>\
-         <MatchMode>VS_1_1</MatchMode><ScoreMode>ReduceScore</ScoreMode><HostID>0</HostID>\
-         <SurviveModeDifficulty>VeryEasy</SurviveModeDifficulty></BattleInfo>\
-         <CreateTime>0001-01-01T00:00:00</CreateTime></BattleRecord>",
-        stated.seed,
-        DEFAULT_DEPLOY_TIME,
-        stated.map_id,
-        stated.max_round,
-        reinforcements = stated.reinforce
-    );
-    Ok(binary_formatter(
-        BATTLE_ID,
-        version,
-        stated.map_id,
-        xml.as_bytes(),
-    ))
+        let _ = write!(
+            xml,
+            "<MechcoreMatch><Source>{}</Source><Reinforcements>{}</Reinforcements></MechcoreMatch><playerRecords>",
+            stated.source.as_str(),
+            stated.reinforce
+        );
+        for (id, name, side, sign) in [(1, "blue", &stated.blue, 1), (2, "red", &stated.red, -1)] {
+            write_player(&mut xml, economy, stated, id, name, side, sign)?;
+        }
+        xml.push_str("</playerRecords><matchDatas>");
+        for (round, state) in match_states.iter().enumerate() {
+            let offers = usize::checked_sub(round, 1)
+                .and_then(|at| stated.turns.get(at))
+                .and_then(|turn| turn.state.reinforce_offers.as_ref());
+            let _ = write!(xml, "<MatchSnapshotData><round>{round}</round>");
+            write_random(&mut xml, "randomStateData", Some(state));
+            match offers {
+                Some(offers) => {
+                    xml.push_str("<reinforceItems>");
+                    write_ints(&mut xml, "ArrayOfInt", &offers.dealt);
+                    xml.push_str("</reinforceItems>");
+                }
+                None => xml.push_str("<reinforceItems />"),
+            }
+            xml.push_str(
+                "<teamRanks><int>0</int><int>1</int></teamRanks><useConstruction>false</useConstruction>",
+            );
+            let pool = usize::checked_sub(round, 1).and_then(|at| pools.get(at));
+            write_pool(&mut xml, pool, &level_four_skills);
+            xml.push_str("</MatchSnapshotData>");
+        }
+        let _ = write!(
+            xml,
+            "</matchDatas><reinforceItems /><Version>{version}</Version><Seat>0</Seat><BattleInfo>\
+             <gameRules /><StartTime>0</StartTime><SystemSeed>{}</SystemSeed>\
+             <BattleID>{BATTLE_ID}</BattleID><PrepareTime>30</PrepareTime><DeployTime>{}</DeployTime>\
+             <FightTime>120</FightTime><MapID>{}</MapID><MaxRound>{}</MaxRound>\
+             <BlueprintIncreaseSupply>0</BlueprintIncreaseSupply>\
+             <EnableAdvanceTeam>true</EnableAdvanceTeam><EnableReinforcement>{reinforcements}</EnableReinforcement>\
+             <EnableUnitReinforcement>{reinforcements}</EnableUnitReinforcement>\
+             <EnableConstruction>true</EnableConstruction><GameMode>Normal</GameMode>\
+             <MatchMode>VS_1_1</MatchMode><ScoreMode>ReduceScore</ScoreMode><HostID>0</HostID>\
+             <SurviveModeDifficulty>VeryEasy</SurviveModeDifficulty></BattleInfo>\
+             <CreateTime>0001-01-01T00:00:00</CreateTime></BattleRecord>",
+            stated.seed,
+            DEFAULT_DEPLOY_TIME,
+            stated.map_id,
+            stated.max_round,
+            reinforcements = stated.reinforce
+        );
+        Ok(binary_formatter(
+            BATTLE_ID,
+            version,
+            stated.map_id,
+            xml.as_bytes(),
+        ))
+    })
 }
 
 /// The match's reinforcement stream as each round opened, and the pool as
@@ -801,7 +804,7 @@ fn native_actions(
                 let type_name = crate::catalog::unit_type_from_id(*unit)
                     .ok_or("unknown purchase unit")?
                     .0;
-                let landing = crate::landing::landing(&native.position, type_name, red)
+                let landing = crate::landing::landing(&native.position, &type_name, red)
                     .ok_or("native purchase has no default landing")?;
                 let index = native.position.next_index.unit;
                 native.push(Action::BuyUnit {

@@ -21,8 +21,20 @@ pub(crate) const FIRST_TICK: u32 = 1;
 /// The layout a recording embeds, which is the document its formations are
 /// matched against.
 pub(crate) fn layout(reader: &dyn Recording) -> Result<Layout, Failure> {
-    mechcore_document::parse_yaml(reader.layout_yaml().as_bytes())
-        .map_err(|error| Failure::refused(format!("recording embeds no layout: {error}")))
+    let catalog =
+        mechcore_document::CatalogRegistry::resolve_active_or_embedded(Some(reader.game_build()))
+            .map_err(|error| Failure::refused(format!("recording embeds no layout: {error}")))?;
+    catalog.scope_if_needed(|| {
+        let layout = mechcore_document::parse_yaml(reader.layout_yaml().as_bytes())
+            .map_err(|error| Failure::refused(format!("recording embeds no layout: {error}")))?;
+        if layout.game_build != catalog.build {
+            return Err(Failure::refused(format!(
+                "recording declares game build {}, and its embedded layout declares {}",
+                catalog.build, layout.game_build
+            )));
+        }
+        Ok(layout)
+    })
 }
 
 pub(crate) fn snapshot(reader: &dyn Recording, tick: u32) -> Result<WorldSnapshot, Failure> {
@@ -88,7 +100,7 @@ pub(crate) fn formations(
             let of_type = || {
                 recorded
                     .iter()
-                    .filter(move |(_, owner, kind, _)| *owner == side && *kind == name)
+                    .filter(move |(_, owner, kind, _)| *owner == side && kind.as_str() == name)
             };
             let formation = match nearest(
                 of_type().map(|(formation, _, _, centre)| (*formation, distance(at, *centre))),
@@ -156,7 +168,7 @@ fn nearest<T>(candidates: impl Iterator<Item = (T, i64)>) -> Nearest<T> {
     answer
 }
 
-fn type_name(unit_type: u32) -> Result<&'static str, Failure> {
+fn type_name(unit_type: u32) -> Result<String, Failure> {
     i32::try_from(unit_type)
         .ok()
         .and_then(mechcore_document::unit_type_from_id)

@@ -222,7 +222,7 @@ asserts:
 | 战前起始 `reactor_core` | 战斗文档与布局专注于单回合战斗演算与 `core_damage` 结算，不独立判定对局终结；核心血量归属 `state` 与 `match` |
 | 录制文件中的逐帧状态流 | 战斗文档只表征结局；过程路径由录制文件与 `hash` 承载 |
 | 仪表盘通道（instrument channels） | 用于解释机制调试过程而非战斗规则输出，不进入哈希（见 [`mcfr.md`](../mcfr/mcfr.md#instrument-channels)） |
-| 录制本身的构建信息 | 布局自带 `game_build` 声明依据版本，读取器对版本不符者直接拒绝 |
+| 录制本身的构建信息 | 布局自带 `game_build` 声明依据版本；读取器按构建注册表切换对应目录，未注册构建直接拒绝 |
 
 ---
 

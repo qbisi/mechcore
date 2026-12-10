@@ -476,8 +476,11 @@ pub fn timeline(
     recording: &dyn Recording,
     poses: Option<&[(u32, UnitPose)]>,
 ) -> Result<Timeline, Error> {
-    let catalog = CompiledCatalog::current();
-    timeline_with(&catalog, recording, poses)
+    let catalog = mechcore_document::CatalogRegistry::resolve_active_or_embedded(Some(
+        recording.game_build(),
+    ))
+    .map_err(|error| Error(format!("cannot load build catalog: {error}")))?;
+    catalog.scope_if_needed(|| timeline_with(&catalog, recording, poses))
 }
 
 /// Lays a recording out for the page against an explicit [`CompiledCatalog`].
@@ -534,8 +537,8 @@ pub fn timeline_with(
         layout.as_ref().map_or(0, |layout| layout.round),
     );
     if let Some(layout) = &layout {
-        timeline.rosters =
-            [&layout.blue, &layout.red].map(|side| crate::unit_roster(side, &[], None));
+        timeline.rosters = [&layout.blue, &layout.red]
+            .map(|side| crate::unit_roster_with(catalog, side, &[], None));
         for (team, side) in [&layout.blue, &layout.red].into_iter().enumerate() {
             timeline.cores[team].tower_cards =
                 crate::tower_cards_with(catalog, &side.energy_tower_skills, &side.blueprints);
@@ -1431,7 +1434,7 @@ mod tests {
         assert_eq!(unit_kind(1002), "spider_mine");
         for id in (1..=32).chain([2002]) {
             let (expected, _) = mechcore_document::unit_type_from_id(id).unwrap();
-            assert_eq!(unit_kind(u32::try_from(id).unwrap()), expected);
+            assert_eq!(unit_kind(u32::try_from(id).unwrap()), expected.as_str());
         }
         let catalog = CompiledCatalog::embedded().unwrap();
         assert_eq!(

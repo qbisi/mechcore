@@ -97,6 +97,12 @@ impl McfrTables {
         &self.metadata
     }
 
+    /// The game build stated in `ticks.parquet`'s metadata, if present.
+    #[must_use]
+    pub fn game_build(&self) -> Option<&str> {
+        self.metadata.get("game_build").map(String::as_str)
+    }
+
     /// The embedded layout, as stored.
     #[must_use]
     pub fn layout_yaml(&self) -> &str {

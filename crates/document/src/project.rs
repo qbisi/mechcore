@@ -25,18 +25,41 @@ use crate::r#match::{Action, Offers, SideState, SkillTarget, State, TurnActions}
 /// Returns a malformed state or a side whose effects cannot be projected.
 pub fn read_state(bytes: &[u8]) -> Result<Layout, String> {
     let standalone = crate::standalone::StandaloneState::from_yaml_bytes(bytes)?;
+    read_state_from_standalone(standalone, None)
+}
+
+/// Reads and projects a standalone state against an explicit [`crate::CatalogRegistry`].
+///
+/// # Errors
+///
+/// Returns a malformed state, an unregistered build, or a side whose effects cannot be projected.
+pub fn read_state_in(bytes: &[u8], registry: &crate::CatalogRegistry) -> Result<Layout, String> {
+    let standalone = crate::standalone::StandaloneState::from_yaml_bytes_in(bytes, registry)?;
+    read_state_from_standalone(standalone, Some(registry))
+}
+
+fn read_state_from_standalone(
+    standalone: crate::standalone::StandaloneState,
+    registry: Option<&crate::CatalogRegistry>,
+) -> Result<Layout, String> {
     let build = standalone.effective_build().to_owned();
-    let crate::standalone::StandaloneBody::Round(round_body) = standalone.body else {
-        return Err("state needs round >= 1".into());
+    let catalog = match registry {
+        Some(registry) => std::sync::Arc::clone(registry.get(&build)?),
+        None => crate::CatalogRegistry::resolve_active_or_embedded(Some(&build))?,
     };
-    Ok(Layout {
-        kind: DocumentKind::Layout,
-        game_build: build,
-        map_id: standalone.map_id,
-        seed: Some(standalone.seed),
-        round: standalone.round,
-        blue: project_side(&round_body.state.blue, "blue")?,
-        red: project_side(&round_body.state.red, "red")?,
+    catalog.scope_if_needed(|| {
+        let crate::standalone::StandaloneBody::Round(round_body) = standalone.body else {
+            return Err("state needs round >= 1".into());
+        };
+        Ok(Layout {
+            kind: DocumentKind::Layout,
+            game_build: build,
+            map_id: standalone.map_id,
+            seed: Some(standalone.seed),
+            round: standalone.round,
+            blue: project_side(&round_body.state.blue, "blue")?,
+            red: project_side(&round_body.state.red, "red")?,
+        })
     })
 }
 
@@ -222,14 +245,11 @@ pub fn project(
     map_id: i32,
     seed: i32,
 ) -> Result<Layout, String> {
-    project_standalone(
-        opening,
-        state,
-        round,
-        crate::economy::game_build(),
-        Some(map_id),
-        Some(seed),
-    )
+    let build = crate::CompiledCatalog::active().map_or_else(
+        || crate::economy::game_build().to_owned(),
+        |c| c.build.clone(),
+    );
+    project_standalone(opening, state, round, &build, Some(map_id), Some(seed))
 }
 
 /// Projects one round's position onto a layout for standalone `state` inputs
@@ -247,14 +267,17 @@ pub fn project_standalone(
     map_id: Option<i32>,
     seed: Option<i32>,
 ) -> Result<Layout, String> {
-    Ok(Layout {
-        kind: DocumentKind::Layout,
-        game_build: build.to_owned(),
-        map_id,
-        seed,
-        round,
-        blue: with_opening(&opening.blue, &state.blue, "blue")?,
-        red: with_opening(&opening.red, &state.red, "red")?,
+    let catalog = crate::CatalogRegistry::resolve_active_or_embedded(Some(build))?;
+    catalog.scope_if_needed(|| {
+        Ok(Layout {
+            kind: DocumentKind::Layout,
+            game_build: build.to_owned(),
+            map_id,
+            seed,
+            round,
+            blue: with_opening(&opening.blue, &state.blue, "blue")?,
+            red: with_opening(&opening.red, &state.red, "red")?,
+        })
     })
 }
 
@@ -293,30 +316,33 @@ pub fn record_legacy_pose(before: &SideState, after: &mut SideState) {
 ///
 /// Returns an error when the build's officer table cannot be read.
 pub fn assign_sources(side: &mut Side, allocator: i32, round: i32) -> Result<(), String> {
-    let economy = crate::economy::Economy::embedded()?;
-    let deliveries = side
-        .officers
-        .iter()
-        .filter(|officer| {
-            economy
-                .officer(**officer)
-                .is_some_and(|row| row.opening_unit.is_some() && row.active_round.contains(&round))
-        })
-        .count();
-    let delivered_from = allocator - i32::try_from(deliveries).unwrap_or(i32::MAX);
-    for unit in &mut side.units {
-        unit.source = if unit.index >= allocator || (round == 1 && unit.index < delivered_from) {
-            UnitSource::Joined
-        } else if unit.index >= delivered_from {
-            UnitSource::Delivered
-        } else {
-            UnitSource::Legacy
-        };
-    }
-    side.recovered = (delivered_from..allocator)
-        .filter(|index| side.units.iter().all(|unit| unit.index != *index))
-        .collect();
-    Ok(())
+    crate::CompiledCatalog::try_with_current(|catalog| {
+        let economy = &catalog.economy;
+        let deliveries = side
+            .officers
+            .iter()
+            .filter(|officer| {
+                economy.officer(**officer).is_some_and(|row| {
+                    row.opening_unit.is_some() && row.active_round.contains(&round)
+                })
+            })
+            .count();
+        let delivered_from = allocator - i32::try_from(deliveries).unwrap_or(i32::MAX);
+        for unit in &mut side.units {
+            unit.source = if unit.index >= allocator || (round == 1 && unit.index < delivered_from)
+            {
+                UnitSource::Joined
+            } else if unit.index >= delivered_from {
+                UnitSource::Delivered
+            } else {
+                UnitSource::Legacy
+            };
+        }
+        side.recovered = (delivered_from..allocator)
+            .filter(|index| side.units.iter().all(|unit| unit.index != *index))
+            .collect();
+        Ok(())
+    })
 }
 
 fn with_opening(opening: &SideState, closed: &SideState, side_name: &str) -> Result<Side, String> {
@@ -545,7 +571,7 @@ fn project_releases(state: &SideState, side_name: &str) -> Result<Vec<BattleSkil
                 ));
             };
             Ok(BattleSkillRelease {
-                type_name: type_name.to_owned(),
+                type_name,
                 positions: positions.clone(),
             })
         })
@@ -887,10 +913,17 @@ mod tests {
     fn standalone_state_accepts_public_header_loadout_and_shop() {
         let base_side = "random_state: [1, 2, 3, 4]\n  reactor_core: 4500\n  supply: 200\n  unlocked_units: [fang]\n  next_index: {unit: 1, contraption: 0}\n  units: []\n";
         let yaml = format!(
-            "kind: state\nbuild: another-version\nreinforce: false\nmax_round: 13\nmap_id: 1012\nseed: 42\nround: 3\nrandom_state: [5, 6, 7, 8]\nblue:\n  tech_loadout: full\n  shop: {{buys_remaining: 2, unlocks_remaining: 1, contraptions_remaining: 8}}\n  {base_side}red:\n  tech_loadout: {{}}\n  {base_side}"
+            "kind: state\nbuild: {}\nreinforce: false\nmax_round: 13\nmap_id: 1012\nseed: 42\nround: 3\nrandom_state: [5, 6, 7, 8]\nblue:\n  tech_loadout: full\n  shop: {{buys_remaining: 2, unlocks_remaining: 1, contraptions_remaining: 8}}\n  {base_side}red:\n  tech_loadout: {{}}\n  {base_side}",
+            crate::game_build()
+        );
+        let foreign = yaml.replacen(crate::game_build(), "another-version", 1);
+        let error = super::read_state(foreign.as_bytes()).unwrap_err();
+        assert!(
+            error.contains("unsupported game build another-version"),
+            "{error}"
         );
         let layout = super::read_state(yaml.as_bytes()).unwrap();
-        assert_eq!(layout.game_build, "another-version");
+        assert_eq!(layout.game_build, crate::game_build());
         assert_eq!(layout.map_id, Some(1012));
         assert_eq!(layout.seed, Some(42));
         assert_eq!(layout.round, 3);

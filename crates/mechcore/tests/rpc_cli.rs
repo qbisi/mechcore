@@ -649,7 +649,7 @@ fn build_restricted_legality_state(dir: &Path) -> (Value, String, Vec<String>, S
         .0;
     game.blue.tech_loadout = available.clone();
     let full_prob = mechcore_document::standalone::problem_json(&game, 1, None).unwrap();
-    let unit_techs = full_prob["state"]["blue"]["tech_loadout"][unit_name]
+    let unit_techs = full_prob["state"]["blue"]["tech_loadout"][&unit_name]
         .as_array()
         .unwrap();
     let excluded_arclight_tech = full_prob["state"]["blue"]["tech_loadout"]["arclight"][1]
@@ -676,7 +676,7 @@ fn build_restricted_legality_state(dir: &Path) -> (Value, String, Vec<String>, S
     let prob = mechcore_document::standalone::problem_json(&game, 1, None).unwrap();
     (
         prob["state"].clone(),
-        unit_name.to_owned(),
+        unit_name,
         unit_techs
             .iter()
             .map(|t| t.as_str().unwrap().to_owned())
@@ -956,15 +956,33 @@ fn rpc_catalog_rejects_invalid_params() {
     let unknown_key =
         json!({"jsonrpc": "2.0", "id": 4, "method": "catalog", "params": {"unexpected": 1}});
     let array_params = json!({"jsonrpc": "2.0", "id": 5, "method": "catalog", "params": []});
+    let non_string_build =
+        json!({"jsonrpc": "2.0", "id": 6, "method": "catalog", "params": {"build": 123}});
+    let unknown_build =
+        json!({"jsonrpc": "2.0", "id": 7, "method": "catalog", "params": {"build": "0.0.0.0.1"}});
+    let empty_build =
+        json!({"jsonrpc": "2.0", "id": 8, "method": "catalog", "params": {"build": ""}});
 
-    let (replies, stderr, status) =
-        roundtrip(&[&unknown_key.to_string(), &array_params.to_string()], &[]);
+    let (replies, stderr, status) = roundtrip(
+        &[
+            &unknown_key.to_string(),
+            &array_params.to_string(),
+            &non_string_build.to_string(),
+            &unknown_build.to_string(),
+            &empty_build.to_string(),
+        ],
+        &[],
+    );
     assert!(status.success(), "stderr={stderr}");
     let by_id = |id: i64| replies.iter().find(|r| r["id"] == id).unwrap().clone();
-    assert_eq!(by_id(4)["error"]["code"], -32602);
-    assert_eq!(by_id(4)["error"]["data"]["kind"], "usage");
-    assert_eq!(by_id(5)["error"]["code"], -32602);
-    assert_eq!(by_id(5)["error"]["data"]["kind"], "usage");
+    for id in [4, 5, 6] {
+        assert_eq!(by_id(id)["error"]["code"], -32602, "id={id}");
+        assert_eq!(by_id(id)["error"]["data"]["kind"], "usage", "id={id}");
+    }
+    for id in [7, 8] {
+        assert_eq!(by_id(id)["error"]["code"], -32001, "id={id}");
+        assert_eq!(by_id(id)["error"]["data"]["kind"], "refused", "id={id}");
+    }
 }
 
 #[test]
@@ -972,12 +990,19 @@ fn rpc_catalog_export_and_param_validation() {
     let omit_params = json!({"jsonrpc": "2.0", "id": 1, "method": "catalog"});
     let empty_params = json!({"jsonrpc": "2.0", "id": 2, "method": "catalog", "params": {}});
     let null_params = json!({"jsonrpc": "2.0", "id": 3, "method": "catalog", "params": null});
+    let explicit_build = json!({
+        "jsonrpc": "2.0",
+        "id": 4,
+        "method": "catalog",
+        "params": {"build": mechcore_document::game_build()}
+    });
 
     let (replies, stderr, status) = roundtrip(
         &[
             &omit_params.to_string(),
             &empty_params.to_string(),
             &null_params.to_string(),
+            &explicit_build.to_string(),
         ],
         &[],
     );
@@ -987,8 +1012,10 @@ fn rpc_catalog_export_and_param_validation() {
     let cat1 = &by_id(1)["result"];
     let cat2 = &by_id(2)["result"];
     let cat3 = &by_id(3)["result"];
+    let cat4 = &by_id(4)["result"];
     assert_eq!(cat1, cat2);
     assert_eq!(cat1, cat3);
+    assert_eq!(cat1, cat4);
     assert!(cat1.get("version").is_none());
     assert_eq!(cat1["schema_version"], 1);
     assert_eq!(cat1["build"], mechcore_document::game_build());

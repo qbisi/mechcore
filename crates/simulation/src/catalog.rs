@@ -3,7 +3,7 @@
 //! `mechcore rpc catalog` returns the build's [`mechcore_document::BuildCatalog`]
 //! directly without lossy re-projection or a `mechcore` revision field.
 
-use crate::{Error, Result, SimulationCatalog};
+use crate::{Error, Result, SimulationCatalog, SimulationCatalogRegistry};
 
 /// Returns the cached lossless [`mechcore_document::BuildCatalog`] JSON for the
 /// embedded `GAME_VERSION`.
@@ -12,7 +12,17 @@ use crate::{Error, Result, SimulationCatalog};
 ///
 /// Returns an error if the embedded catalog fails validation or serialization.
 pub fn combat_catalog() -> Result<serde_json::Value> {
-    let catalog = SimulationCatalog::embedded()?;
+    combat_catalog_for(None)
+}
+
+/// Returns the cached lossless [`mechcore_document::BuildCatalog`] JSON for the
+/// requested `build` (defaulting to `GAME_VERSION` when `None`).
+///
+/// # Errors
+///
+/// Fails closed if `build` is unsupported or if serialization fails.
+pub fn combat_catalog_for(build: Option<&str>) -> Result<serde_json::Value> {
+    let catalog = SimulationCatalogRegistry::embedded()?.resolve(build)?;
     combat_catalog_with(catalog)
 }
 

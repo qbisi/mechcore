@@ -711,7 +711,7 @@ fn arena_default_loadout_completeness_and_disabled_reinforcements() {
         for (unit, technologies) in &available {
             let name = catalog::unit_type_from_id(*unit).unwrap().0;
             let chosen = &side.tech_loadout[unit];
-            let slots = if matches!(name, "war_factory" | "abyss" | "mountain") {
+            let slots = if matches!(name.as_str(), "war_factory" | "abyss" | "mountain") {
                 6
             } else {
                 4
