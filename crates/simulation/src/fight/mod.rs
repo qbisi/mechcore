@@ -871,6 +871,7 @@ struct Simulation {
     mech_groups: mech_group::MechGroupSystem,
     /// The RVO simulator's state and the obstacles besides the units.
     rvo: RvoState,
+    parallelism: crate::Parallelism,
     building_collisions: building_collide::BuildingCollisions,
     /// The buffs on constructions and the buff events a tick holds back.
     buffs: tower::BuffState,
@@ -1034,6 +1035,7 @@ impl Simulation {
             prepared_target_quadtrees: target_quadtrees.clone(),
             target_quadtrees,
             mech_quadtrees,
+            parallelism: crate::Parallelism::Serial,
             rvo: RvoState::new(
                 initial_rvo_units,
                 construction_colliders,
@@ -1095,6 +1097,10 @@ impl Simulation {
     /// `SiegeModeEffectSystem.OnEnterFight` digs its units in after each
     /// skill drew its first interval as it was deployed, from the interval
     /// the trench has not shortened yet.
+    pub(in crate::fight) fn set_parallelism(&mut self, parallelism: crate::Parallelism) {
+        self.parallelism = parallelism;
+    }
+
     pub(in crate::fight) fn prepare_and_enter_fight(&mut self) -> Result<()> {
         self.initialize_presearch_targets()?;
         self.enter_siege_fight()?;

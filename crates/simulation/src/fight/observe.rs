@@ -638,10 +638,30 @@ impl ObservationPlan {
     /// # Errors
     /// Reports compilation, simulation, observation or cancellation failures.
     pub fn run_with_catalog(
+        self,
+        catalog: &crate::SimulationCatalog,
+        layout: &mechcore_document::Layout,
+        cancel: &AtomicBool,
+    ) -> Result<Observation> {
+        self.run_with_catalog_and_parallelism(
+            catalog,
+            layout,
+            cancel,
+            crate::Parallelism::Serial,
+        )
+    }
+
+    /// Runs the plan on the supplied deployment in memory against an explicit catalog and
+    /// intra-fight parallelism policy.
+    ///
+    /// # Errors
+    /// Reports compilation, simulation, observation or cancellation failures.
+    pub fn run_with_catalog_and_parallelism(
         mut self,
         catalog: &crate::SimulationCatalog,
         layout: &mechcore_document::Layout,
         cancel: &AtomicBool,
+        parallelism: crate::Parallelism,
     ) -> Result<Observation> {
         if cancel.load(AtomicOrdering::Relaxed) {
             return Err(Error::cancelled("simulation cancelled"));
@@ -664,6 +684,7 @@ impl ObservationPlan {
                 });
             }
             let mut sim = Simulation::new_unprepared_with_catalog(&compiled, catalog, seed)?;
+            sim.set_parallelism(parallelism);
             sim.prepare_and_enter_fight()?;
             let query_events = self.until.needs_events()
                 || self.collectors.values().any(|c| {

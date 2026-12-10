@@ -19,6 +19,7 @@ use std::{
     fmt, fs,
     path::Path,
     process,
+    sync::{Arc, atomic::AtomicUsize},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -30,6 +31,48 @@ pub use fight::{
     DivergentTick, Phases, SimulationComparison, SimulationProfile, SimulationResult, SlowestStep,
     TimelineSummary,
 };
+
+/// Intra-fight parallelism policy injected by callers such as the RPC compute pool.
+#[derive(Clone, Debug, Default)]
+pub enum Parallelism {
+    /// Always execute intra-fight kernels serially on the calling thread.
+    #[default]
+    Serial,
+    /// Dispatch intra-fight Rayon kernels only when the shared compute pool has
+    /// spare worker threads (`active_jobs < max_threads`) and the kernel work
+    /// item count reaches its granularity threshold.
+    Adaptive {
+        active_jobs: Arc<AtomicUsize>,
+        max_threads: usize,
+    },
+}
+
+impl Parallelism {
+    #[cfg(feature = "parallel")]
+    #[inline]
+    #[must_use]
+    pub(crate) fn should_parallelize(&self, work_items: usize, min_items: usize) -> bool {
+        #[cfg(feature = "parallel")]
+        {
+            match self {
+                Self::Serial => false,
+                Self::Adaptive {
+                    active_jobs,
+                    max_threads,
+                } => {
+                    *max_threads > 1
+                        && work_items >= min_items
+                        && active_jobs.load(std::sync::atomic::Ordering::Relaxed) < *max_threads
+                }
+            }
+        }
+        #[cfg(not(feature = "parallel"))]
+        {
+            let _ = (work_items, min_items);
+            false
+        }
+    }
+}
 
 /// Where a fight's timeline goes.
 #[derive(Clone, Copy, Debug)]

@@ -5,7 +5,7 @@ use std::{
     collections::{HashMap, VecDeque},
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
 };
 
@@ -19,7 +19,7 @@ use mechcore_document::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::{
-    sync::{Notify, Semaphore},
+    sync::{Notify, Semaphore, oneshot},
     task::JoinSet,
 };
 
@@ -888,6 +888,7 @@ pub(crate) fn run_simulate(
     params: Option<Value>,
     refs: &RefStore,
     cancel: &AtomicBool,
+    parallelism: mechcore_simulation::Parallelism,
 ) -> Result<Value, RpcError> {
     if cancel.load(Ordering::Relaxed) {
         return Err(RpcError::cancelled("simulate"));
@@ -983,7 +984,7 @@ pub(crate) fn run_simulate(
     )
     .map_err(|e| RpcError::from_failure("simulate", Failure::refused(e)))?;
 
-    execute_simulation(layout, is_tick_zero, plan, &warnings, cancel)
+    execute_simulation(layout, is_tick_zero, plan, &warnings, cancel, parallelism)
 }
 
 fn execute_simulation(
@@ -992,6 +993,7 @@ fn execute_simulation(
     plan: mechcore_simulation::ObservationPlan,
     warnings: &[String],
     cancel: &AtomicBool,
+    parallelism: mechcore_simulation::Parallelism,
 ) -> Result<Value, RpcError> {
     let sim_registry = mechcore_simulation::SimulationCatalogRegistry::embedded()
         .map_err(|e| RpcError::from_failure("simulate", Failure::failed(e.to_string())))?;
@@ -1009,7 +1011,7 @@ fn execute_simulation(
 
         let outcome_names = plan.outcome_names();
         let mut observation = plan
-            .run_with_catalog(sim_catalog, &layout, cancel)
+            .run_with_catalog_and_parallelism(sim_catalog, &layout, cancel, parallelism)
             .map_err(|e| {
                 if e.is_cancelled() {
                     RpcError::cancelled("simulate")
@@ -1066,11 +1068,15 @@ impl ComputeJob {
         }
     }
 
-    fn execute(self, cancel: &AtomicBool) -> Result<Value, RpcError> {
+    fn execute(
+        self,
+        cancel: &AtomicBool,
+        parallelism: mechcore_simulation::Parallelism,
+    ) -> Result<Value, RpcError> {
         match self {
             Self::Convert { params } => run_convert(params, cancel),
             Self::Act { params, refs } => run_act(params, &refs, cancel),
-            Self::Simulate { params, refs } => run_simulate(params, &refs, cancel),
+            Self::Simulate { params, refs } => run_simulate(params, &refs, cancel, parallelism),
         }
     }
 }
@@ -1089,10 +1095,64 @@ struct InFlight {
     operation: &'static str,
 }
 
-/// Bounded FIFO + blocking-threadpool scheduler for concurrent `convert`/`act`/`simulate`.
+/// Shared bounded compute runtime (single Rayon thread pool + slot semaphore + active job
+/// counter) shared across `ComputePool` instances in a process (`rpc`, `solve`, `arena`) so
+/// inter-fight concurrency and intra-fight work-stealing never oversubscribe CPU cores.
+#[derive(Clone)]
+pub(crate) struct ComputeRuntime {
+    max_threads: usize,
+    slots: Arc<Semaphore>,
+    pool: Arc<rayon::ThreadPool>,
+    active_jobs: Arc<AtomicUsize>,
+}
+
+impl ComputeRuntime {
+    pub(crate) fn new(parallel: usize) -> Self {
+        let max_threads = parallel.max(1);
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(max_threads)
+            .thread_name(|index| format!("mechcore-compute-{index}"))
+            .build()
+            .expect("building mechcore compute rayon thread pool");
+        Self {
+            max_threads,
+            slots: Arc::new(Semaphore::new(max_threads)),
+            pool: Arc::new(pool),
+            active_jobs: Arc::new(AtomicUsize::new(0)),
+        }
+    }
+
+    fn parallelism(&self) -> mechcore_simulation::Parallelism {
+        if self.max_threads <= 1 {
+            mechcore_simulation::Parallelism::Serial
+        } else {
+            mechcore_simulation::Parallelism::Adaptive {
+                active_jobs: Arc::clone(&self.active_jobs),
+                max_threads: self.max_threads,
+            }
+        }
+    }
+}
+
+struct ActiveJobGuard(Arc<AtomicUsize>);
+
+impl ActiveJobGuard {
+    fn enter(counter: &Arc<AtomicUsize>) -> Self {
+        counter.fetch_add(1, Ordering::Relaxed);
+        Self(Arc::clone(counter))
+    }
+}
+
+impl Drop for ActiveJobGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+/// Bounded FIFO + shared Rayon threadpool scheduler for concurrent `convert`/`act`/`simulate`.
 pub(crate) struct ComputePool {
     parallel: usize,
-    slots: Arc<Semaphore>,
+    runtime: ComputeRuntime,
     queue: VecDeque<QueuedTask>,
     running: JoinSet<(RequestId, Result<Value, RpcError>)>,
     in_flight: HashMap<RequestId, InFlight>,
@@ -1101,13 +1161,13 @@ pub(crate) struct ComputePool {
 impl ComputePool {
     pub(crate) fn new(parallel: usize) -> Self {
         let cap = parallel.max(1);
-        Self::with_slots(cap, Arc::new(Semaphore::new(cap)))
+        Self::with_runtime(cap, ComputeRuntime::new(cap))
     }
 
-    pub(crate) fn with_slots(parallel: usize, slots: Arc<Semaphore>) -> Self {
+    pub(crate) fn with_runtime(parallel: usize, runtime: ComputeRuntime) -> Self {
         Self {
             parallel: parallel.max(1),
-            slots,
+            runtime,
             queue: VecDeque::new(),
             running: JoinSet::new(),
             in_flight: HashMap::new(),
@@ -1209,7 +1269,7 @@ impl ComputePool {
             let notify = task.cancel_notify;
             let job = task.job;
             let operation = job.operation();
-            let slots = Arc::clone(&self.slots);
+            let runtime = self.runtime.clone();
             self.running.spawn(async move {
                 if cancel.load(Ordering::Relaxed) {
                     return (id, Err(RpcError::cancelled(operation)));
@@ -1219,7 +1279,7 @@ impl ComputePool {
                     () = notify.notified() => {
                         return (id, Err(RpcError::cancelled(operation)));
                     }
-                    acquired = Arc::clone(&slots).acquire_owned() => match acquired {
+                    acquired = Arc::clone(&runtime.slots).acquire_owned() => match acquired {
                         Ok(permit) => permit,
                         Err(_) => return (id, Err(RpcError::cancelled(operation))),
                     }
@@ -1228,23 +1288,27 @@ impl ComputePool {
                     return (id, Err(RpcError::cancelled(operation)));
                 }
                 let cancel_exec = Arc::clone(&cancel);
-                let result = tokio::task::spawn_blocking(move || {
+                let parallelism = runtime.parallelism();
+                let active_jobs = Arc::clone(&runtime.active_jobs);
+                let (tx, rx) = oneshot::channel();
+                runtime.pool.spawn(move || {
                     let _permit = permit;
-                    let res = job.execute(&cancel_exec);
-                    if cancel_exec.load(Ordering::Relaxed) {
+                    let _active = ActiveJobGuard::enter(&active_jobs);
+                    let res = job.execute(&cancel_exec, parallelism);
+                    let out = if cancel_exec.load(Ordering::Relaxed) {
                         Err(RpcError::cancelled(operation))
                     } else {
                         res
-                    }
-                })
-                .await;
-                match result {
+                    };
+                    let _ = tx.send(out);
+                });
+                match rx.await {
                     Ok(res) => (id, res),
-                    Err(e) => (
+                    Err(_) => (
                         id,
                         Err(RpcError::from_failure(
                             operation,
-                            Failure::failed(e.to_string()),
+                            Failure::failed("compute worker terminated unexpectedly"),
                         )),
                     ),
                 }

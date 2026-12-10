@@ -749,7 +749,12 @@ impl Simulation {
         }
 
         let inverse_delta_time = q32_div(Q32_ONE, NATIVE_LOGIC_DELTA_Q32.saturating_mul(4));
-        super::rvo::solve_agents_into(&agents, inverse_delta_time, &mut self.rvo.workspace);
+        super::rvo::solve_agents_into(
+            &agents,
+            inverse_delta_time,
+            &mut self.rvo.workspace,
+            &self.parallelism,
+        );
         self.rvo.first_tree_pending = false;
         for (agent, &solution) in agents.iter().zip(self.rvo.workspace.solutions()) {
             let RvoAgentKey::Unit(actor_id) = agent.key else {

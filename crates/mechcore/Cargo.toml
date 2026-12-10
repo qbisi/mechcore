@@ -14,7 +14,8 @@ mechcore-document = { path = "../document", features = ["convert"] }
 mechcore-mcfr = { path = "../mcfr" }
 mechcore-player = { path = "../player" }
 mechcore-protocol = { path = "../protocol" }
-mechcore-simulation = { path = "../simulation" }
+mechcore-simulation = { path = "../simulation", features = ["parallel"] }
+rayon = "1"
 pprof = { version = "0.15", default-features = false, features = ["flamegraph"] }
 rusqlite = { version = "0.40.2", features = ["bundled", "hooks", "functions"] }
 serde = { version = "1", features = ["derive"] }
