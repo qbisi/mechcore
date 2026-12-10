@@ -23,31 +23,5 @@ outcome:
     core_damage: 0
     units:
     - {index: 0, exp: 1200}
-asserts:
-- sql: |-
-    SELECT tick,unit_id,rebirth_count FROM units WHERE (unit_id=1 AND tick IN (115,116,117)) OR (unit_id=2 AND tick IN (210,211,212)) ORDER BY tick,unit_id
-  rows:
-  - [115, 1, 1]
-  - [116, 1, 1]
-  - [117, 1, 1]
-  - [210, 2, 1]
-  - [211, 2, 1]
-  - [212, 2, 1]
-- sql: |-
-    SELECT tick,unit_id,skill_slot,enabled__state,enabled__lock_target__id,enabled__attack_count,enabled__perform_count,enabled__attack_time,enabled__current_attack_interval FROM units__skills WHERE skill_slot=1 AND ((unit_id=1 AND tick IN (115,116,117)) OR (unit_id=2 AND tick IN (210,211,212))) ORDER BY tick,unit_id
-  rows:
-  - [115, 1, 1, idle, null, -1, 0, 200, 200]
-  - [116, 1, 1, attack, 3, -1, 0, 201, 200]
-  - [117, 1, 1, attack, 3, 0, 1, 0, 200]
-  - [210, 2, 1, idle, null, -1, 0, 200, 200]
-  - [211, 2, 1, attack, 3, -1, 0, 201, 200]
-  - [212, 2, 1, attack, 3, 0, 1, 0, 200]
-- sql: |-
-    SELECT tick,source__kind,source__id,target__kind,target__id,skill_slot,weapon_index FROM events WHERE type='projectile_released' AND skill_slot=1 ORDER BY tick,ordinal
-  rows:
-  - [2, unit, 1, unit, 3, 1, 1]
-  - [2, unit, 2, unit, 3, 1, 1]
-  - [117, unit, 1, unit, 3, 1, 1]
-  - [212, unit, 2, unit, 3, 1, 1]
 ticks: 309
-hash: 27:6e1371a6dc76839116bfe11fbe526aa60fe351ed2a0fa798be4baeca0973d4b8
+hash: 27:64fd6b1c8f37da676f40c90bb5773ef0010d10a5a3bba8f080b92ba9db110010

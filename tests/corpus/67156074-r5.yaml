@@ -9,7 +9,7 @@ map_id: 1011
 seed: 718623077
 round: 5
 blue:
-  officers: [training_specialist, mass_production_fire_control_system]
+  officers: [training_specialist, mass_produced_fire_control_system]
   techs:
     mustang: [range_enhancement]
   tower_strengthen_levels: [1, 0]
@@ -25,10 +25,10 @@ blue:
   - {name: marksman, index: 8, position: {x: -60, y: -170}, exp: 278/650}
   - {name: mustang, index: 9, position: {x: -105, y: -240}, level: 2}
   - {name: crawler, index: 10, position: {x: -140, y: -205}, exp: 73/450, rotated: true}
-  - {name: mustang, index: 11, position: {x: 35, y: -240}, level: 2, exp: 1191/2704, equipments: [secondary_fire_control_system]}
-  - {name: mustang, index: 12, position: {x: -35, y: -240}, level: 2, exp: 1517/2704, equipments: [secondary_fire_control_system]}
+  - {name: mustang, index: 11, position: {x: 35, y: -240}, level: 2, exp: 1191/2704, equipments: [basic_fire_control_system]}
+  - {name: mustang, index: 12, position: {x: -35, y: -240}, level: 2, exp: 1517/2704, equipments: [basic_fire_control_system]}
   - {name: crawler, index: 13, position: {x: -140, y: -285}, exp: 75/450, rotated: true}
-  - {name: mustang, index: 14, position: {x: -225, y: -240}, exp: 399/1200, equipments: [secondary_fire_control_system]}
+  - {name: mustang, index: 14, position: {x: -225, y: -240}, exp: 399/1200, equipments: [basic_fire_control_system]}
   - {name: centurion, index: 15, position: {x: -185, y: -175}, level: 2, source: joined}
   - {name: centurion, index: 16, position: {x: -95, y: -175}, level: 2, source: joined}
   - {name: void_eye, index: 17, position: {x: -130, y: -140}, source: joined}
@@ -66,49 +66,49 @@ red:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
 outcome:
   blue:
-    core_damage: 1412
+    core_damage: 1408
     units:
-    - {index: 0, exp: 91}
-    - {index: 1, exp: 125}
-    - {index: 2, exp: 1028}
+    - {index: 0, exp: 41}
+    - {index: 1, exp: 139}
+    - {index: 2, exp: 1029}
     - {index: 3, exp: 427}
-    - {index: 4, exp: 1285}
+    - {index: 4, exp: 1342}
     - {index: 5, exp: 450}
-    - {index: 6, exp: 244}
+    - {index: 6, exp: 246}
     - {index: 7, exp: 650}
-    - {index: 8, exp: 319}
-    - {index: 9, exp: 495}
-    - {index: 10, exp: 87}
-    - {index: 11, exp: 1678}
-    - {index: 12, exp: 2094}
-    - {index: 13, exp: 111}
-    - {index: 14, exp: 793}
-    - {index: 15, exp: 375}
-    - {index: 16, exp: 589}
-    - {index: 17, exp: 43}
-    - {index: 18, exp: 86}
+    - {index: 8, exp: 347}
+    - {index: 9, exp: 685}
+    - {index: 10, exp: 85}
+    - {index: 11, exp: 1651}
+    - {index: 12, exp: 2050}
+    - {index: 13, exp: 125}
+    - {index: 14, exp: 674}
+    - {index: 15, exp: 177}
+    - {index: 16, exp: 719}
+    - {index: 17, exp: 42}
+    - {index: 18, exp: 94}
   red:
     core_damage: 0
     units:
-    - {index: 0, exp: 546}
+    - {index: 0, exp: 555}
     - {index: 1, exp: 600}
-    - {index: 3, exp: 894}
-    - {index: 4, exp: 2001}
-    - {index: 5, exp: 557}
-    - {index: 6, exp: 283}
+    - {index: 3, exp: 811}
+    - {index: 4, exp: 1282}
+    - {index: 5, exp: 572}
+    - {index: 6, exp: 300}
     - {index: 7, exp: 543}
-    - {index: 8, exp: 1327}
-    - {index: 9, exp: 2436}
+    - {index: 8, exp: 875}
+    - {index: 9, exp: 2285}
     - {index: 10, exp: 1690}
-    - {index: 11, exp: 765}
-    - {index: 12, exp: 811}
+    - {index: 11, exp: 703}
+    - {index: 12, exp: 1014}
     - {index: 13, exp: 450}
     - {index: 14, exp: 750}
-    - {index: 15, exp: 45}
+    - {index: 15, exp: 46}
     - {index: 16, exp: 750}
-    - {index: 17, exp: 2902}
-    - {index: 18, exp: 1121}
-    - {index: 19, exp: 25}
-    - {index: 20, exp: 15}
-ticks: 875
-hash: 27:a2f3b64e509e7be75cb9d3cbc1c365475e8c4aee3518017ea3260a0ac1f08f16
+    - {index: 17, exp: 3103}
+    - {index: 18, exp: 1120}
+    - {index: 19, exp: 22}
+    - {index: 20, exp: 16}
+ticks: 880
+hash: 27:20af9cb44ee05af05da798cd8d305b2b896457891fafa0284955fbc06e276985

@@ -54,33 +54,33 @@ outcome:
   blue:
     core_damage: 0
     units:
-    - {index: 0, exp: 190}
-    - {index: 1, exp: 455}
-    - {index: 3, exp: 782}
-    - {index: 5, exp: 216}
-    - {index: 6, exp: 150}
-    - {index: 8, exp: 989}
-    - {index: 9, exp: 233}
-    - {index: 10, exp: 86}
-    - {index: 11, exp: 638}
-    - {index: 12, exp: 279}
-    - {index: 13, exp: 2553}
-    - {index: 14, exp: 53}
+    - {index: 0, exp: 231}
+    - {index: 1, exp: 438}
+    - {index: 3, exp: 766}
+    - {index: 5, exp: 201}
+    - {index: 6, exp: 143}
+    - {index: 8, exp: 791}
+    - {index: 9, exp: 265}
+    - {index: 10, exp: 80}
+    - {index: 11, exp: 624}
+    - {index: 12, exp: 277}
+    - {index: 13, exp: 3004}
+    - {index: 14, exp: 52}
     shields:
     - {source: battle_skill, ordinal: 0, retained: false}
   red:
-    core_damage: 827
+    core_damage: 811
     units:
-    - {index: 0, exp: 710}
-    - {index: 1, exp: 173}
-    - {index: 2, exp: 182}
-    - {index: 4, exp: 853}
-    - {index: 5, exp: 237}
+    - {index: 0, exp: 736}
+    - {index: 1, exp: 145}
+    - {index: 2, exp: 134}
+    - {index: 4, exp: 872}
+    - {index: 5, exp: 228}
     - {index: 8, exp: 1200}
-    - {index: 9, exp: 1099}
-    - {index: 10, exp: 694}
+    - {index: 9, exp: 1200}
+    - {index: 10, exp: 936}
     - {index: 11, exp: 600}
-    - {index: 12, exp: 236}
-    - {index: 13, exp: 228}
-ticks: 1163
-hash: 27:34b13e4655e517a8bad06bcb67e522bdb3a7049a8741f1bbb6f085e46be15063
+    - {index: 12, exp: 171}
+    - {index: 13, exp: 191}
+ticks: 1187
+hash: 27:687d0ca855b602728a07a56d944ad7d63a1d74d3597d33e1dba42118b71f2b30

@@ -25,11 +25,10 @@ outcome:
   blue:
     core_damage: 0
     units:
-    - {index: 0, exp: 100}
-    - {index: 1, exp: 300}
+    - {index: 1, exp: 400}
   red:
-    core_damage: 132
+    core_damage: 99
     units:
-    - {index: 0, exp: 132}
-ticks: 273
-hash: 27:8dd6b968454cf81ae100ddadbb72edf1ca06e4be4be8b917d013558762539fef
+    - {index: 0, exp: 198}
+ticks: 334
+hash: 27:8c2284c5cf9741a27178c2e15618639aa24e95e9734d67f2c95ef5fbbcd08416

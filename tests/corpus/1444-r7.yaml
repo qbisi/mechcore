@@ -90,24 +90,24 @@ outcome:
   blue:
     core_damage: 0
     units:
-    - {index: 0, exp: 1344}
-    - {index: 1, exp: 596}
-    - {index: 2, exp: 95}
-    - {index: 3, exp: 2855}
-    - {index: 4, exp: 764}
+    - {index: 0, exp: 1465}
+    - {index: 1, exp: 854}
+    - {index: 2, exp: 97}
+    - {index: 3, exp: 2416}
+    - {index: 4, exp: 889}
     - {index: 6, exp: 180}
     - {index: 10, exp: 1300}
-    - {index: 11, exp: 709}
-    - {index: 12, exp: 135}
+    - {index: 11, exp: 812}
+    - {index: 12, exp: 161}
     - {index: 13, exp: 2919}
-    - {index: 14, exp: 822}
-    - {index: 15, exp: 774}
+    - {index: 14, exp: 820}
+    - {index: 15, exp: 775}
     - {index: 16, exp: 205}
     - {index: 17, exp: 600}
-    - {index: 18, exp: 878}
-    - {index: 20, exp: 191}
-    - {index: 21, exp: 290}
-    - {index: 22, exp: 678}
+    - {index: 18, exp: 1300}
+    - {index: 20, exp: 650}
+    - {index: 21, exp: 553}
+    - {index: 22, exp: 673}
     - {index: 23, exp: 26}
     - {index: 24, exp: 1750}
     - {index: 25, exp: 43}
@@ -118,21 +118,21 @@ outcome:
     missiles:
     - {index: 1, retained: false}
   red:
-    core_damage: 1115
+    core_damage: 1076
     units:
-    - {index: 0, exp: 1230}
+    - {index: 0, exp: 1111}
     - {index: 5, exp: 450}
     - {index: 7, exp: 5070}
     - {index: 9, exp: 72}
     - {index: 11, exp: 892}
     - {index: 12, exp: 40}
     - {index: 13, exp: 2000}
-    - {index: 14, exp: 4327}
+    - {index: 14, exp: 3531}
     - {index: 15, exp: 85}
     - {index: 16, exp: 106}
-    - {index: 17, exp: 752}
-    - {index: 18, exp: 316}
-    - {index: 19, exp: 1042}
+    - {index: 17, exp: 948}
+    - {index: 18, exp: 559}
+    - {index: 19, exp: 1004}
     - {index: 20, exp: 394}
-ticks: 1299
-hash: 27:570ef7b671535a4c71746975eb2d1679113c762ec9b32f251b1951e30e442022
+ticks: 1400
+hash: 27:6cb12da660cd015ee0a83d73544f0b17dd214ed5a1a0245ce8b99045a2f7444d

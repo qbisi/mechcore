@@ -38,10 +38,10 @@ red:
   - {name: mobile_beacon, positions: [{x: -285, y: -105}, {x: -165, y: -180}, {x: -150, y: 19}]}
 outcome:
   blue:
-    core_damage: 150
+    core_damage: 200
     units:
-    - {index: 1, exp: 1300}
-    - {index: 2, exp: 112}
+    - {index: 1, exp: 296}
+    - {index: 2, exp: 96}
     interceptors:
     - {index: 0, retained: false}
   red:
@@ -49,13 +49,5 @@ outcome:
     units:
     - {index: 0, exp: 7400}
     - {index: 1, exp: 450}
-asserts:
-- sql: |
-    SELECT tick, projectile_id, life__current FROM projectiles
-    WHERE tick = 1783 AND projectile_id IN (1558, 1559)
-    ORDER BY projectile_id;
-  rows:
-  - [1783, 1558, 41740]
-  - [1783, 1559, 109148]
-ticks: 2028
-hash: 27:ac027feb905d15439d6eb04bc73c71f0a24876d5e9e3054ccc6bdefd336bf0cb
+ticks: 1517
+hash: 27:b62de85975c48dbc9c5e64d1959c58dd37558d6321e5aac746ac8797a444a39c

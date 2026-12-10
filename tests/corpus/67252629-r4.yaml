@@ -15,15 +15,15 @@ blue:
   tower_strengthen_levels: [1, 0]
   units:
   - {name: void_eye, index: 0, position: {x: 50, y: -90}, level: 2, exp: 395/1465}
-  - {name: void_eye, index: 1, position: {x: 150, y: -70}, level: 2, equipments: [secondary_laser_sight]}
+  - {name: void_eye, index: 1, position: {x: 150, y: -70}, level: 2, equipments: [basic_laser_sight]}
   - {name: void_eye, index: 2, position: {x: 240, y: -80}, level: 2, exp: 251/1465}
   - {name: fire_badger, index: 3, position: {x: 105, y: -70}, exp: 875/1400}
   - {name: fire_badger, index: 4, position: {x: 195, y: -70}, exp: 895/1400}
   - {name: crawler, index: 5, position: {x: 50, y: -125}, exp: 450/450, rotated: true}
   - {name: crawler, index: 6, position: {x: 240, y: -115}, exp: 450/450, rotated: true}
-  - {name: phoenix, index: 7, position: {x: 110, y: -150}, level: 2, equipments: [secondary_laser_sight]}
+  - {name: phoenix, index: 7, position: {x: 110, y: -150}, level: 2, equipments: [basic_laser_sight]}
   - {name: crawler, index: 8, position: {x: -275, y: -20}, exp: 166/450}
-  - {name: wasp, index: 9, position: {x: -275, y: -40}, level: 2, equipments: [secondary_laser_sight]}
+  - {name: wasp, index: 9, position: {x: -275, y: -40}, level: 2, equipments: [basic_laser_sight]}
   - {name: crawler, index: 10, position: {x: 335, y: 210}, exp: 49/450, rotated: true}
   - {name: crawler, index: 11, position: {x: 250, y: -285}, exp: 183/450, rotated: true}
   - {name: fire_badger, index: 12, position: {x: 5, y: -70}, source: joined}
@@ -55,33 +55,33 @@ red:
   - {name: orbital_bombardment, positions: [{x: -125, y: 52}]}
 outcome:
   blue:
-    core_damage: 1110
+    core_damage: 1130
     units:
-    - {index: 0, exp: 471}
-    - {index: 1, exp: 276}
-    - {index: 2, exp: 444}
-    - {index: 3, exp: 1007}
-    - {index: 4, exp: 1137}
+    - {index: 0, exp: 440}
+    - {index: 1, exp: 727}
+    - {index: 2, exp: 361}
+    - {index: 3, exp: 1001}
+    - {index: 4, exp: 1117}
     - {index: 8, exp: 178}
-    - {index: 9, exp: 207}
+    - {index: 9, exp: 153}
     - {index: 10, exp: 89}
-    - {index: 11, exp: 218}
-    - {index: 12, exp: 39}
+    - {index: 11, exp: 219}
+    - {index: 12, exp: 34}
   red:
     core_damage: 0
     units:
-    - {index: 0, exp: 244}
-    - {index: 1, exp: 315}
-    - {index: 2, exp: 266}
+    - {index: 0, exp: 229}
+    - {index: 1, exp: 375}
+    - {index: 2, exp: 310}
     - {index: 5, exp: 750}
-    - {index: 6, exp: 682}
-    - {index: 8, exp: 1179}
+    - {index: 6, exp: 472}
+    - {index: 8, exp: 1206}
     - {index: 9, exp: 750}
-    - {index: 10, exp: 1577}
-    - {index: 11, exp: 684}
-    - {index: 12, exp: 310}
+    - {index: 10, exp: 1496}
+    - {index: 11, exp: 693}
+    - {index: 12, exp: 284}
     - {index: 13, exp: 750}
-    - {index: 14, exp: 694}
-    - {index: 15, exp: 635}
-ticks: 775
-hash: 27:ad75272b829347d99da48e3b53593fed44bca527ccf6133992b8eadac4983256
+    - {index: 14, exp: 706}
+    - {index: 15, exp: 992}
+ticks: 731
+hash: 27:9bccda5e8f93521aeb04577b6b031eb761b11bbade54863c7af602556b518311

@@ -76,6 +76,10 @@ pub(crate) enum Index {
     AttackDamage,
     AttackInterval,
     AttackRange,
+    /// `BuffDataFloatRate.ExtraAttackRangeChangeRate`: a buff's rate on an
+    /// extra skill's range (`BuffManager.GetExtraAttackRangeAddRate`,
+    /// `GetExtraAttackRangeReduceRate`).
+    ExtraAttackRange,
     /// `SkillDataChangeFloat.SplashRangeValue`: `FightSkill.GetSplashRange`
     /// adds the skill `DataSet`'s value to the skill row's `splashRange`.
     SplashRange,
@@ -207,6 +211,7 @@ impl Index {
             Self::AttackDamage => "attack damage",
             Self::AttackInterval => "attack interval",
             Self::AttackRange => "attack range",
+            Self::ExtraAttackRange => "extra attack range",
             Self::SplashRange => "splash range",
             Self::AmplifyDamage => "damage taken",
             Self::DamagePerKill => "damage per kill",
@@ -631,15 +636,22 @@ impl Overlays {
         i64::try_from((raised * aggregate.remaining / ONE) >> 32).unwrap_or(i64::MAX)
     }
 
-    /// `DamagePerformer.CalculateSecondaryDamageByTargetBuff` reads only the
-    /// target's `BuffManager` rates, leaving its own numeric modifiers out.
+    /// `DamagePerformer.CalculateSecondaryDamageByTargetBuff`: scales by
+    /// `(1 + buff_add + mech_add) * buff_reduce * mech_reduce`
+    /// (`BuffManager.GetAmplifyDamage{Add,Reduce}Rate` and, for a `FightMech`,
+    /// `FightMech.GetDataFloat{Add,Reduce}Rate(AmplifyDamageRate)`).
     pub(crate) fn secondary_damage_by_target_buffs(&self, amount: i64) -> i64 {
-        let aggregate = self
+        let buff = self
             .buff
             .aggregate(Index::AmplifyDamage)
             .unwrap_or_default();
-        let raised = (i128::from(amount) << 32) * (ONE + aggregate.enhance) / ONE;
-        i64::try_from((raised * aggregate.remaining / ONE) >> 32).unwrap_or(i64::MAX)
+        let unit = self
+            .unit
+            .aggregate(Index::AmplifyDamage)
+            .unwrap_or_default();
+        let raised = (i128::from(amount) << 32) * (ONE + buff.enhance + unit.enhance) / ONE;
+        let after_buff = raised * buff.remaining / ONE;
+        i64::try_from((after_buff * unit.remaining / ONE) >> 32).unwrap_or(i64::MAX)
     }
 
     #[allow(dead_code, reason = "a mechanism reaches for a channel to write it")]
@@ -1179,8 +1191,22 @@ impl Stats {
     ///
     /// Returns an error when the range leaves the signed range.
     pub(crate) fn extra_attack_range_q32(&self, base: i64, skill: Option<&[Entry]>) -> Result<i64> {
+        let buff = Overlay {
+            entries: self
+                .overlays
+                .buff
+                .entries
+                .iter()
+                .filter(|entry| entry.index == Index::ExtraAttackRange)
+                .map(|entry| Entry {
+                    index: Index::AttackRange,
+                    ..*entry
+                })
+                .collect(),
+        };
         Overlays {
             skill: skill.map_or_else(|| self.overlays.skill.clone(), Overlay::of),
+            buff,
             ..Overlays::default()
         }
         .resolve_scaled(
@@ -1319,6 +1345,7 @@ impl Stats {
             Index::AttackDamage,
             Index::AttackInterval,
             Index::AttackRange,
+            Index::ExtraAttackRange,
             Index::SplashRange,
             Index::AmplifyDamage,
             Index::DamagePerKill,

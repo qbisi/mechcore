@@ -24,9 +24,9 @@ red:
   - {name: wasp, index: 3, position: {x: 5, y: -140}, source: joined}
 outcome:
   blue:
-    core_damage: 438
+    core_damage: 421
     units:
-    - {index: 0, exp: 340}
+    - {index: 0, exp: 374}
   red:
     core_damage: 0
     units:
@@ -34,5 +34,5 @@ outcome:
     - {index: 1, exp: 75}
     - {index: 2, exp: 75}
     - {index: 3, exp: 375}
-ticks: 167
-hash: 27:8d7447eb1d8e5cee954357b32785e00ebcaa3080ac3a2186a8734b72e7ca9025
+ticks: 165
+hash: 27:c18fd52f639c01712fe186168aafa278ba46bde16cc39c55c84f2ee3f1009080

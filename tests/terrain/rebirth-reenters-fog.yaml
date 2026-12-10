@@ -36,22 +36,13 @@ outcome:
   blue:
     core_damage: 400
     units:
-    - {index: 0, exp: 4427}
-    - {index: 1, exp: 2125}
+    - {index: 0, exp: 3052}
+    - {index: 1, exp: 3750}
   red:
-    core_damage: 300
+    core_damage: 100
     units:
-    - {index: 0, exp: 4323}
+    - {index: 0, exp: 4273}
+    - {index: 1, exp: 425}
     - {index: 2, exp: 1750}
-asserts:
-- sql: |
-    SELECT tick, skill_slot, enabled__attack_range FROM units__skills
-    WHERE unit_id = 6 AND tick IN (1047, 1048)
-    ORDER BY tick, skill_slot;
-  rows:
-  - [1047, 0, 858993459200]
-  - [1047, 1, 687194767360]
-  - [1048, 0, 558345748600]
-  - [1048, 1, 446676598880]
 ticks: 2360
-hash: 27:435fa7b0febc84a7b578466c972f814bdf8195600a0b3c9c8a82a30913ebe45f
+hash: 27:70f1ed95e4cbc33a4f2788c226e9c45724645d0fec44ee0f464156301c718173

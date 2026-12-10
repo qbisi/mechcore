@@ -514,7 +514,7 @@
     },
     "2610": {
       "name": "Subterranean Blitz",
-      "effect": "Increases movement speed by 3. Tunnels underground when there are no enemies within 50 meters and nullify 40% of damage received, and emerge from beneath the ground and attack upon arriving near an enemy",
+      "effect": "Increases movement speed by 3. Tunnels underground when there are no enemies within 50 meters and nullify 35% of damage received, and emerge from beneath the ground and attack upon arriving near an enemy",
       "icon": "UT_Burrow"
     },
     "2710": {
@@ -594,7 +594,7 @@
     },
     "812": {
       "name": "Incendiary Bomb",
-      "effect": "Decreases range by 20, the unit's attacks will ignite an area of 5.5m for 15s, dealing 270 damage per second. Allied forces are vulnerable to this damage.",
+      "effect": "Decreases range by 15, the unit's attacks will ignite an area of 5.5m for 15s, dealing 270 damage per second. Allied forces are vulnerable to this damage.",
       "icon": "UT_Fire"
     },
     "1812": {
@@ -609,7 +609,7 @@
     },
     "10312": {
       "name": "Launcher Overload",
-      "effect": "The attack interval of the Stormcaller is reduced by 50%, the range is reduced by 40m, and the movement speed is increased by 5",
+      "effect": "The attack interval of the Stormcaller is reduced by 50%, the range is reduced by 30m, and the movement speed is increased by 5",
       "icon": "UT_Overdrive"
     },
     "10912": {
@@ -914,7 +914,7 @@
     },
     "4721": {
       "name": "Field Entrenchment ",
-      "effect": "Deploys a trench at the start of battle. While entrenched, Sabertooth cannot move, HP increases by 50%, Range increases by 20, and Attack Interval decreases by 20%. If no enemies are in range for 7 seconds, Sabertooth will leave and destroy the trench.",
+      "effect": "Deploys a trench at the start of battle. While entrenched, Sabertooth cannot move, HP increases by 50%, Range increases by 30, and Attack Interval decreases by 20%. If no enemies are in range for 7 seconds, Sabertooth will leave and destroy the trench.",
       "icon": "UT_Tank_trench"
     },
     "10221": {
@@ -934,17 +934,17 @@
     },
     "110212": {
       "name": "Anti-Air Missile",
-      "effect": "Fire 1 anti-air missiles every 3 seconds to attack air enemies, each missile dealing 2500 damage",
+      "effect": "Fires 1 anti-air missiles at aerial enemies every 3s, sharing the unit's attack range. Each missile deals 2000 damage, increasing by 2000 per unit Rank.",
       "icon": "UT_Rockets2"
     },
     "2922": {
       "name": "Field Reassembly",
-      "effect": "When destroyed, the Typhoon begins field reassembly and returns to combat in 5 seconds with 100% HP. Limited to 1 activation per round.",
+      "effect": "When destroyed, the Typhoon begins field reassembly and returns to combat in 3 seconds with 100% HP. Limited to 1 activation per round.",
       "icon": "UT_Resurrect"
     },
     "4722": {
       "name": "Field Entrenchment ",
-      "effect": "At the start of battle, deploys a trench in place. While garrisoned, cannot move. HP increased by 70%, range increased by 20. If no enemies are within range for 7s, the Typhoon leaves and destroys the trench.",
+      "effect": "At the start of battle, deploys a trench in place. While garrisoned, cannot move. HP increased by 70%, range increased by 30. If no enemies are within range for 7s, the Typhoon leaves and destroys the trench.",
       "icon": "UT_Tank_trench"
     },
     "5122": {
@@ -1094,7 +1094,7 @@
     },
     "726": {
       "name": "Burst Mode",
-      "effect": "Each attack launches 12 missiles, but increases reload time by 200%.",
+      "effect": "Each attack launches 14 missiles, but increases reload time by 200%.",
       "icon": "UT_Full_launch"
     },
     "1826": {
@@ -1294,7 +1294,7 @@
     },
     "493101": {
       "name": "Accumulator Shield",
-      "effect": "Accumulates energy while attacking. Every 5 attacks, deploys a shield with a radius of 40 at the current location , and increases the required attacks for the next shield by 5. The shield has a base HP of 2000, increasing by an additional 2000 HP per Vortex level.",
+      "effect": "Accumulates energy while attacking. Every 5 attacks, deploys a shield with a radius of 40 at the current location , and increases the required attacks for the next shield by 5. The shield has a base HP of 2500, increasing by an additional 2500 HP per Vortex level.",
       "icon": "UT_Summon_Barrier"
     },
     "503101": {
@@ -1309,7 +1309,7 @@
     },
     "5132": {
       "name": "Reactive Armor",
-      "effect": "Reduces incoming damage by 80%, up to 5 times.",
+      "effect": "Reduces incoming damage by 80%, up to 7 times.",
       "icon": "UT_Reactive_Armor"
     },
     "5532": {
@@ -1364,7 +1364,7 @@
     },
     "11020022": {
       "name": "Smoke Bomb",
-      "effect": "Launches 8 Smoke Bombs towards the enemy every 25s. The Smoke Bombs have a max range of 180m and a minimum range of 60m. The range of units within the smoke is reduced by 35%.",
+      "effect": "Launches 8 Smoke Bombs towards the enemy every 25s. The Smoke Bombs have a max range of 180m and a minimum range of 80m. The range of units within the smoke is reduced by 35%.",
       "icon": "UT_Smoke_Barrage"
     },
     "18032002": {

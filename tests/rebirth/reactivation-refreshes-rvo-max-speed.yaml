@@ -33,7 +33,7 @@ red:
   - {name: orbital_javelin, positions: [{x: 130, y: 60}]}
 outcome:
   blue:
-    core_damage: 262
+    core_damage: 356
     units:
     - {index: 1, exp: 4987}
     missiles:
@@ -41,7 +41,7 @@ outcome:
   red:
     core_damage: 0
     units:
-    - {index: 0, exp: 216}
-    - {index: 1, exp: 4182}
-ticks: 971
-hash: 27:48dcd314ea1eecfabd716c68522455f88cbae08e63ddbf545bcbefd351461e47
+    - {index: 0, exp: 66}
+    - {index: 1, exp: 4332}
+ticks: 953
+hash: 27:962a912cccee02d3d241ec380c93aaedc41a0199a42136a0d7c494c633a76857

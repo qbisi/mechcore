@@ -14,7 +14,7 @@ blue:
   blueprints: [attack_enhancement_ii]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: arclight, index: 0, position: {x: 110, y: -40}, level: 5, exp: 3908/3908, equipments: [small_amplifying_core]}
+  - {name: arclight, index: 0, position: {x: 110, y: -40}, level: 5, exp: 3908/3908, equipments: [basic_amplifying_core]}
   - {name: typhoon, index: 1, position: {x: -270, y: -120}, source: delivered}
   - {name: typhoon, index: 2, position: {x: 60, y: -100}, level: 6, source: joined}
   battle_skills:
@@ -41,7 +41,7 @@ outcome:
   red:
     core_damage: 0
     units:
-    - {index: 2, exp: 3450}
+    - {index: 2, exp: 1800}
 asserts:
 - sql: |
     SELECT u.tick, u.unit_id, u.mech_lock_target__kind, u.mech_lock_target__id,
@@ -54,5 +54,5 @@ asserts:
   - [1, 2, building, 4, disappear, 0]
   - [2, 1, building, 4, disappear, 0]
   - [2, 2, building, 4, disappear, 0]
-ticks: 575
-hash: 27:fb6187b4929d1fb5fd3f01ac69b1cfb68d56a5f1b9241bfcfa06e2ad44f59283
+ticks: 578
+hash: 27:cae05f926ffb2a7610a4089b6ffb259a8c807f4c5ff6141ea4dca6c591f71eb1

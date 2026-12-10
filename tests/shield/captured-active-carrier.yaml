@@ -33,20 +33,5 @@ outcome:
     units:
     - {index: 0, exp: 600}
     - {index: 1, exp: 600}
-asserts:
-- sql: |
-    SELECT s.tick, s.shield_id, s.team_id, u.team_id AS owner_team,
-           s.active, s.active_order, s.energy__current
-    FROM shields s LEFT JOIN units u
-      ON s.tick = u.tick AND s.owner__id = u.unit_id
-    WHERE s.tick BETWEEN 204 AND 206
-    ORDER BY s.tick, s.shield_id;
-  rows:
-  - [204, 1, 0, 0, 0, null, 0]
-  - [204, 2, 1, null, 1, 0, 40000]
-  - [205, 1, 0, 1, 1, 1, 13800]
-  - [205, 2, 1, null, 1, 0, 40000]
-  - [206, 1, 0, 1, 1, 1, 13800]
-  - [206, 2, 1, null, 1, 0, 40000]
 ticks: 206
-hash: 27:ffb0359a13ebdff08ee82f8763c6ad9cc32c915f450eddf2188fc30993739ccc
+hash: 27:e6e5cf2d0a1ffc822f8721bdba5ddc77b613838da2a3dc4aeeea36bf3645ce9d

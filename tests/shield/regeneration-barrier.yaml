@@ -1,0 +1,26 @@
+# A level-3 Fortress carrying Regeneration Barrier (131603) against
+# Stormcallers, Marksman and Fangs: its 80000-energy barrier breaks at
+# tick 432 and reactivates full 400 ticks (20 s) later at tick 832.
+
+kind: fight
+source: game
+map_id: 1021
+seed: 4242
+round: 1
+blue:
+  units:
+  - {name: fortress, index: 0, position: {x: 0, y: -120}, level: 3, equipments: [regeneration_barrier], source: joined}
+red:
+  units:
+  - {name: stormcaller, index: 0, position: {x: 5, y: -180}, source: joined}
+  - {name: stormcaller, index: 1, position: {x: 65, y: -180}, source: joined}
+  - {name: marksman, index: 2, position: {x: -40, y: -220}, source: joined}
+  - {name: fang, index: 3, position: {x: 5, y: -260}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 1216}
+  red: {core_damage: 350}
+ticks: 1152
+hash: 27:22e157ce9b719552ff1c9e2b4c2d38ea3429c9e51e37bf90f46e52d32ab1d2dd

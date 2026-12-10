@@ -473,6 +473,8 @@ impl Simulation {
             entries: [
                 (Index::MoveSpeed, buff.move_speed_rate),
                 (Index::AmplifyDamage, buff.amplify_damage_rate),
+                (Index::AttackRange, buff.attack_range_rate),
+                (Index::ExtraAttackRange, buff.extra_attack_range_rate),
             ]
             .into_iter()
             .filter(|&(_, rate)| rate != 0)

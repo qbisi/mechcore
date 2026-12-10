@@ -20,15 +20,15 @@ mod sources;
 mod technologies;
 
 pub(crate) use energy_tower::EnergyTowerSkillEffects;
-pub(crate) use equipment::{EquipmentEffects, IMPORTANT_SOURCE};
+pub(crate) use equipment::{EquipmentEffects, IMPORTANT_SOURCE, SOURCE as EQUIPMENT_SOURCE};
 pub(crate) use officers::{ContraptionRates, OfficerEffects};
 pub(crate) use providers::EffectProvider;
 pub(crate) use sources::{
     AllCycle, Arrival, AutoRecovery, BuffReach, BuffSource, BuffTrigger, Burrow, CarriedShield,
-    DeadSummon, EnergyShield, FlyTech, KillExplosion, LifeSteal, MeleeMode, MoveAbilityAttack,
-    MoveAbilityRangeItem, ProductionLine, ReactiveArmor, RebirthFollow, RecoveryState, Repair,
-    RvoRadiusChange, SiegeMode, StackCondition, Stealth, SweepIntensify, WreckageRecovery,
-    current as current_source,
+    DeadSummon, EnergyShield, EquipmentAirAttack, FlyTech, KillExplosion, LifeSteal, MeleeMode,
+    MoveAbilityAttack, MoveAbilityRangeItem, ProductionLine, ReactiveArmor, RebirthFollow,
+    RecoveryState, Repair, RvoRadiusChange, SiegeMode, StackCondition, Stealth, SweepIntensify,
+    WreckageRecovery, current as current_source,
 };
 pub(crate) use technologies::{
     ARMOR_SOURCE, DeadLine, GroupPurpose, MAKE_SOURCE, MainSkill, MechGroup, SEARCH_TARGET_SOURCE,

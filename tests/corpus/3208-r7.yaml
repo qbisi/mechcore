@@ -24,10 +24,10 @@ blue:
   - {name: sabertooth, index: 4, position: {x: 185, y: -75}, level: 2, exp: 1386/2929}
   - {name: crawler, index: 5, position: {x: 140, y: -35}, exp: 416/450, rotated: true}
   - {name: crawler, index: 6, position: {x: 140, y: -115}, exp: 450/450, rotated: true}
-  - {name: phantom_ray, index: 7, position: {x: 175, y: -140}, level: 3, equipments: [secondary_laser_sight]}
+  - {name: phantom_ray, index: 7, position: {x: 175, y: -140}, level: 3, equipments: [basic_laser_sight]}
   - {name: crawler, index: 8, position: {x: 260, y: -285}, exp: 437/450, rotated: true}
-  - {name: mustang, index: 9, position: {x: 225, y: -250}, level: 2, exp: 1724/2704, equipments: [secondary_laser_sight]}
-  - {name: mustang, index: 10, position: {x: -65, y: -240}, level: 2, exp: 1958/2704, equipments: [secondary_laser_sight]}
+  - {name: mustang, index: 9, position: {x: 225, y: -250}, level: 2, exp: 1724/2704, equipments: [basic_laser_sight]}
+  - {name: mustang, index: 10, position: {x: -65, y: -240}, level: 2, exp: 1958/2704, equipments: [basic_laser_sight]}
   - {name: crawler, index: 11, position: {x: -100, y: -205}, exp: 442/450, rotated: true}
   - {name: hound, index: 12, position: {x: -100, y: -170}, level: 2}
   - {name: hound, index: 13, position: {x: 50, y: -80}, level: 3}
@@ -60,7 +60,7 @@ red:
   - {name: crawler, index: 0, position: {x: 180, y: -115}, level: 2, exp: 429/1014, rotated: true}
   - {name: crawler, index: 1, position: {x: 90, y: -115}, level: 2, exp: 193/1014, rotated: true}
   - {name: crawler, index: 2, position: {x: 135, y: -190}, level: 2, exp: 87/1014}
-  - {name: tarantula, index: 3, position: {x: 185, y: -75}, level: 2, equipments: [secondary_laser_sight]}
+  - {name: tarantula, index: 3, position: {x: 185, y: -75}, level: 2, equipments: [basic_laser_sight]}
   - {name: tarantula, index: 4, position: {x: 95, y: -75}, level: 2, exp: 1028/3380, equipments: [photon_coating]}
   - {name: void_eye, index: 5, position: {x: 220, y: -70}, level: 3, exp: 631/2315}
   - {name: void_eye, index: 6, position: {x: 140, y: -70}, level: 2, exp: 1143/1465}
@@ -69,10 +69,10 @@ red:
   - {name: fang, index: 9, position: {x: 140, y: -225}, exp: 290/600, rotated: true}
   - {name: fang, index: 10, position: {x: -140, y: -205}, exp: 388/600, rotated: true}
   - {name: fang, index: 11, position: {x: 140, y: -35}, exp: 344/600, rotated: true}
-  - {name: tarantula, index: 12, position: {x: -95, y: -195}, level: 2, equipments: [secondary_laser_sight]}
+  - {name: tarantula, index: 12, position: {x: -95, y: -195}, level: 2, equipments: [basic_laser_sight]}
   - {name: phoenix, index: 13, position: {x: 270, y: -120}, level: 2, exp: 2358/2929, rotated: true}
   - {name: crawler, index: 14, position: {x: 0, y: -285}, exp: 100/450, rotated: true}
-  - {name: tarantula, index: 15, position: {x: 255, y: -65}, level: 2, equipments: [secondary_laser_sight]}
+  - {name: tarantula, index: 15, position: {x: 255, y: -65}, level: 2, equipments: [basic_laser_sight]}
   - {name: crawler, index: 16, position: {x: 230, y: -35}, exp: 36/450, rotated: true}
   - {name: void_eye, index: 17, position: {x: 260, y: -90}, exp: 580/650}
   - {name: void_eye, index: 18, position: {x: 60, y: -100}, exp: 471/650}
@@ -92,55 +92,53 @@ outcome:
     core_damage: 0
     units:
     - {index: 0, exp: 1690}
-    - {index: 1, exp: 964}
-    - {index: 2, exp: 703}
-    - {index: 3, exp: 1501}
-    - {index: 4, exp: 1695}
-    - {index: 7, exp: 1018}
+    - {index: 1, exp: 1288}
+    - {index: 2, exp: 727}
+    - {index: 3, exp: 53}
+    - {index: 4, exp: 2409}
+    - {index: 7, exp: 447}
     - {index: 8, exp: 450}
     - {index: 9, exp: 1831}
     - {index: 10, exp: 2704}
     - {index: 11, exp: 450}
-    - {index: 12, exp: 279}
-    - {index: 13, exp: 1403}
+    - {index: 12, exp: 365}
+    - {index: 13, exp: 2606}
     - {index: 14, exp: 450}
-    - {index: 15, exp: 698}
-    - {index: 16, exp: 60}
-    - {index: 17, exp: 162}
-    - {index: 18, exp: 630}
-    - {index: 20, exp: 65}
-    - {index: 21, exp: 4226}
-    - {index: 22, exp: 1690}
-    - {index: 23, exp: 25}
-    - {index: 24, exp: 342}
+    - {index: 15, exp: 752}
+    - {index: 16, exp: 66}
+    - {index: 18, exp: 1300}
+    - {index: 20, exp: 76}
+    - {index: 21, exp: 3853}
+    - {index: 22, exp: 982}
+    - {index: 23, exp: 31}
+    - {index: 24, exp: 404}
   red:
-    core_damage: 1295
+    core_damage: 1592
     units:
-    - {index: 0, exp: 497}
+    - {index: 0, exp: 493}
     - {index: 1, exp: 199}
-    - {index: 2, exp: 126}
-    - {index: 3, exp: 1032}
-    - {index: 4, exp: 1987}
-    - {index: 5, exp: 1118}
+    - {index: 2, exp: 93}
+    - {index: 3, exp: 1004}
+    - {index: 4, exp: 1894}
+    - {index: 5, exp: 1218}
     - {index: 6, exp: 1465}
     - {index: 7, exp: 77}
-    - {index: 9, exp: 322}
-    - {index: 10, exp: 407}
-    - {index: 11, exp: 356}
-    - {index: 12, exp: 564}
-    - {index: 13, exp: 2366}
-    - {index: 15, exp: 606}
+    - {index: 9, exp: 306}
+    - {index: 10, exp: 416}
+    - {index: 11, exp: 360}
+    - {index: 12, exp: 565}
+    - {index: 15, exp: 656}
     - {index: 16, exp: 38}
     - {index: 17, exp: 650}
-    - {index: 18, exp: 638}
+    - {index: 18, exp: 650}
     - {index: 20, exp: 499}
-    - {index: 21, exp: 34}
-    - {index: 22, exp: 2120}
-    - {index: 23, exp: 57}
-    - {index: 24, exp: 2}
+    - {index: 21, exp: 37}
+    - {index: 22, exp: 2018}
+    - {index: 23, exp: 60}
+    - {index: 24, exp: 14}
     shields:
     - {source: contraption, index: 0, retained: false}
     oils:
     - {ordinal: 0, grid_rows: {0: [], 1: [], 2: [], 3: [240, 1020, 2046, 2046, 4095, 2047, 2047, 1023, 1022, 1022, 1020, 240], 4: [240, 1020, 1022, 1022, 511, 511, 511, 511, 510, 510, 508, 240], 5: [240, 508, 510, 510, 511, 511, 511, 511, 1022, 1022, 1020, 240], 6: [240, 252, 254, 254, 255, 511, 511, 1023, 1022, 2046, 1020, 240]}}
-ticks: 1292
-hash: 27:51b56a844ac54762f1dc788d49c9cbf774b37038e90c6e5e1f04986aaf23d276
+ticks: 1272
+hash: 27:9c13529cfb92d6353a08ddcd56e4628f029161f809bfac74d38ec0a58255ef41

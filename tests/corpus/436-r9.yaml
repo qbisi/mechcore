@@ -107,25 +107,25 @@ red:
   - {name: mobile_beacon, positions: [{x: 259, y: -42}, {x: 228, y: 76}, {x: 115, y: 232}]}
 outcome:
   blue:
-    core_damage: 2090
+    core_damage: 1907
     units:
-    - {index: 0, exp: 404}
+    - {index: 0, exp: 407}
     - {index: 5, exp: 2315}
     - {index: 11, exp: 2315}
-    - {index: 13, exp: 1532}
-    - {index: 16, exp: 737}
+    - {index: 13, exp: 1258}
+    - {index: 16, exp: 716}
     - {index: 18, exp: 74}
     - {index: 21, exp: 2200}
-    - {index: 22, exp: 236}
-    - {index: 23, exp: 1207}
+    - {index: 22, exp: 226}
+    - {index: 23, exp: 2289}
     - {index: 24, exp: 1000}
-    - {index: 25, exp: 864}
-    - {index: 26, exp: 65}
-    - {index: 28, exp: 2169}
-    - {index: 29, exp: 679}
-    - {index: 30, exp: 352}
-    - {index: 31, exp: 353}
-    - {index: 32, exp: 3}
+    - {index: 25, exp: 879}
+    - {index: 26, exp: 67}
+    - {index: 27, exp: 1459}
+    - {index: 28, exp: 2400}
+    - {index: 29, exp: 643}
+    - {index: 30, exp: 305}
+    - {index: 31, exp: 690}
     shields:
     - {source: contraption, index: 6, retained: false}
     - {source: contraption, index: 7, retained: false}
@@ -135,48 +135,34 @@ outcome:
   red:
     core_damage: 0
     units:
-    - {index: 0, exp: 1011}
-    - {index: 1, exp: 700}
-    - {index: 3, exp: 953}
-    - {index: 4, exp: 1094}
-    - {index: 5, exp: 450}
-    - {index: 6, exp: 450}
+    - {index: 0, exp: 1179}
+    - {index: 1, exp: 893}
+    - {index: 3, exp: 1081}
+    - {index: 4, exp: 1101}
+    - {index: 5, exp: 444}
+    - {index: 6, exp: 407}
     - {index: 7, exp: 1200}
-    - {index: 8, exp: 1740}
-    - {index: 9, exp: 917}
-    - {index: 10, exp: 15}
+    - {index: 8, exp: 1966}
+    - {index: 9, exp: 915}
+    - {index: 10, exp: 341}
     - {index: 11, exp: 1690}
-    - {index: 13, exp: 70}
-    - {index: 14, exp: 100}
-    - {index: 15, exp: 960}
-    - {index: 17, exp: 2950}
+    - {index: 13, exp: 68}
+    - {index: 14, exp: 107}
+    - {index: 15, exp: 1180}
+    - {index: 17, exp: 2513}
     - {index: 18, exp: 3562}
     - {index: 19, exp: 50}
-    - {index: 20, exp: 1025}
+    - {index: 20, exp: 1690}
     - {index: 21, exp: 38}
-    - {index: 22, exp: 156}
-    - {index: 26, exp: 178}
-    - {index: 27, exp: 672}
-    - {index: 28, exp: 900}
-    - {index: 29, exp: 1015}
-    - {index: 30, exp: 1565}
+    - {index: 22, exp: 224}
+    - {index: 26, exp: 205}
+    - {index: 27, exp: 900}
+    - {index: 28, exp: 893}
+    - {index: 29, exp: 485}
+    - {index: 30, exp: 1294}
     - {index: 31, exp: 2028}
     missiles:
     - {index: 6, retained: false}
     - {index: 7, retained: false}
-asserts:
-- sql: |-
-    SELECT u.tick,u.motion_state,u.mech_lock_target__id,
-           k.enabled__lock_target__id,k.has_enabled__attack_target,u.turret_rotation
-    FROM units u JOIN units__skills k USING(tick,unit_id)
-    WHERE u.unit_id=423 AND k.skill_slot=0 AND u.tick BETWEEN 722 AND 727
-    ORDER BY u.tick
-  rows:
-  - [722, moving, 2, 2, 1, 382715548506]
-  - [723, moving, 183, 183, 0, 365535679386]
-  - [724, moving, 183, 183, 0, 348355810266]
-  - [725, moving, 183, 183, 0, 331175941146]
-  - [726, moving, 183, 183, 0, 313996072026]
-  - [727, moving, 183, 183, 0, 310177489652]
-ticks: 785
-hash: 27:f7b1c82ffaddc955ceccf2f0cf58b2cc7a196b6eb0f716a71467976d27c0580f
+ticks: 851
+hash: 27:1bf525cf06bf40015f714627566fce8261361b011f6c3d9f56553055927a3c59

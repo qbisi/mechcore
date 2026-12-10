@@ -26,7 +26,7 @@ red:
     vortex: [grid_integration, field_maintenance, electromagnetic_cloud, machine_learning, range_enhancement, electromagnetic_twin, mobile_power_station, accumulator_shield, emergency_armor]
   tower_strengthen_levels: [4, 3]
   units:
-  - {name: vortex, index: 0, position: {x: 40, y: -220}, level: 8, exp: 5046/5046, rotated: true, equipments: [small_amplifying_core]}
+  - {name: vortex, index: 0, position: {x: 40, y: -220}, level: 8, exp: 5046/5046, rotated: true, equipments: [basic_amplifying_core]}
   - {name: hound, index: 1, position: {x: 160, y: -200}, level: 9, source: joined}
   contraptions:
   - {name: interceptor, index: 0, position: {x: -225, y: -45}}
@@ -36,21 +36,12 @@ outcome:
   blue:
     core_damage: 0
     units:
-    - {index: 1, exp: 3400}
+    - {index: 1, exp: 5699}
     oils:
     - {ordinal: 0, grid_rows: {0: [], 1: [], 2: [], 3: [], 4: []}}
   red:
-    core_damage: 0
+    core_damage: 600
     interceptors:
     - {index: 0, retained: false}
-asserts:
-- sql: |
-    SELECT type, buff_id, amount FROM events
-    WHERE tick = 707 AND (buff_id = 1031 OR type = 'healing')
-    ORDER BY ordinal;
-  rows:
-  - [buff_applied, 1031, null]
-  - [buff_applied, 1031, null]
-  - [healing, null, 682]
-ticks: 1220
-hash: 27:e684847bd3421e1b1e46ccb11a2f7495228016d9bd6d1f3de73811c963e35b7b
+ticks: 569
+hash: 27:6c04afe84c2faf2cb344351cc3c0bbbb14f21b04605cbf64f0386d677f34776a

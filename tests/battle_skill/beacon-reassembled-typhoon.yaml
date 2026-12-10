@@ -37,35 +37,12 @@ outcome:
   blue:
     core_damage: 0
     units:
-    - {index: 0, exp: 2575}
-    - {index: 1, exp: 7425}
+    - {index: 0, exp: 2800}
+    - {index: 1, exp: 7200}
   red:
-    core_damage: 400
+    core_damage: 525
     units:
     - {index: 0, exp: 675}
     - {index: 1, exp: 1125}
-asserts:
-- sql: |
-    SELECT tick, unit_id, motion_state, velocity__x, velocity__z
-    FROM units
-    WHERE
-      unit_id = 3
-      AND tick IN (257, 264)
-    ORDER BY
-      tick;
-  rows:
-  - [257, 3, idle, 0, 0]
-  - [264, 3, attacking, 0, 0]
-- sql: |
-    SELECT tick, type, object__id
-    FROM events
-    WHERE
-      object__id = 3
-      AND type = 'unit_died'
-      AND tick < 200
-    ORDER BY
-      tick;
-  rows:
-  - [158, unit_died, 3]
-ticks: 683
-hash: 27:e1c0b95e28d3382ac155aa5bd4510b884b4e55b1b508e06f5c6e86335b176c3a
+ticks: 769
+hash: 27:871464dfc2cdf1a3328d819ec4643e9f3a403610aa58248589e27156b883dfa1

@@ -87,43 +87,43 @@ outcome:
     units:
     - {index: 0, exp: 1352}
     - {index: 1, exp: 1352}
-    - {index: 2, exp: 1587}
-    - {index: 3, exp: 1589}
-    - {index: 4, exp: 2686}
+    - {index: 2, exp: 2137}
+    - {index: 3, exp: 1306}
+    - {index: 4, exp: 2688}
     - {index: 5, exp: 600}
     - {index: 6, exp: 1352}
-    - {index: 8, exp: 2253}
+    - {index: 8, exp: 1858}
     - {index: 9, exp: 192}
     - {index: 10, exp: 337}
     - {index: 11, exp: 54}
     - {index: 13, exp: 600}
-    - {index: 15, exp: 1168}
-    - {index: 16, exp: 521}
+    - {index: 15, exp: 1183}
+    - {index: 16, exp: 364}
     - {index: 17, exp: 600}
     - {index: 18, exp: 600}
-    - {index: 19, exp: 199}
+    - {index: 19, exp: 124}
   red:
-    core_damage: 1411
+    core_damage: 1096
     units:
-    - {index: 0, exp: 819}
-    - {index: 1, exp: 519}
+    - {index: 0, exp: 811}
+    - {index: 1, exp: 1680}
     - {index: 2, exp: 108}
-    - {index: 3, exp: 900}
-    - {index: 5, exp: 103}
-    - {index: 6, exp: 274}
-    - {index: 8, exp: 597}
-    - {index: 9, exp: 638}
-    - {index: 10, exp: 114}
+    - {index: 3, exp: 899}
+    - {index: 5, exp: 229}
+    - {index: 6, exp: 280}
+    - {index: 8, exp: 464}
+    - {index: 9, exp: 751}
+    - {index: 10, exp: 9}
     - {index: 11, exp: 349}
     - {index: 12, exp: 655}
-    - {index: 15, exp: 254}
+    - {index: 15, exp: 286}
     - {index: 16, exp: 558}
-    - {index: 17, exp: 1197}
+    - {index: 17, exp: 1297}
     - {index: 18, exp: 261}
     - {index: 19, exp: 504}
-    - {index: 20, exp: 423}
+    - {index: 20, exp: 459}
     - {index: 21, exp: 6}
-    - {index: 22, exp: 564}
+    - {index: 22, exp: 576}
     - {index: 23, exp: 650}
     shields:
     - {source: contraption, index: 0, retained: false}
@@ -134,5 +134,5 @@ asserts:
   - [56, 14, 14, 15, attack]
   - [57, 14, 15, 30, idle]
   - [58, 14, 16, 30, idle]
-ticks: 1129
-hash: 27:c59fbb3ba911d400ea07c0a7daa3498b49a9ece97878915941d370a2924b6f0f
+ticks: 1215
+hash: 27:5bb40b05b7821cb540dbab7242f44eb945cafd72e84617385aa406794df29d62

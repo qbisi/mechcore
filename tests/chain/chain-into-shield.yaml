@@ -31,7 +31,7 @@ red:
   blueprints: [attack_enhancement_ii]
   energy_tower_skills: [enhanced_range]
   units:
-  - {name: fortress, index: 0, position: {x: 220, y: -30}, level: 4, exp: 7184/7184, equipments: [secondary_laser_sight]}
+  - {name: fortress, index: 0, position: {x: 220, y: -30}, level: 4, exp: 7184/7184, equipments: [basic_laser_sight]}
   - {name: phantom_ray, index: 1, position: {x: -235, y: -20}, level: 5, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
@@ -46,4 +46,4 @@ outcome:
     units:
     - {index: 1, exp: 100}
 ticks: 1621
-hash: 27:5b4efccd83ffdf43c44d09d008e94056b3767a30c3264285038257d16b1307dd
+hash: 27:4f87e789f2738b560eddf1b2885f208535fed226715fc8b809093becb0aedabb

@@ -76,8 +76,8 @@
   },
   "10015": {
     "id": 10015,
-    "name": "Secondary Equipment Expert",
-    "effect": "At the start of each turn, randomly gain a piece of lesser equipment."
+    "name": "Basic Equipment Specialist",
+    "effect": "At the start of each round, gain 1 random Basic Equipment."
   },
   "20001": {
     "id": 20001,
@@ -146,23 +146,23 @@
   },
   "10524": {
     "id": 10524,
-    "name": "Mass-produced laser sight",
-    "effect": "Gain 3 Secondary Laser Sight(s) (Units equipped with this item gain 8 meters of range)"
+    "name": "Mass-Produced Laser Sight",
+    "effect": "[Equipment] Gain 3 Basic Laser Sight(s) (Increases range by 8m)."
   },
   "10525": {
     "id": 10525,
-    "name": "Mass Production Fire Control System",
-    "effect": "Obtain 3 Secondary Fire Control Systems（Units equipped with this item gain 25% ATK）"
+    "name": "Mass-Produced Fire Control System",
+    "effect": "[Equipment] Gain 3 Basic Fire Control System(s) (Increases ATK by 25%)."
   },
   "10526": {
     "id": 10526,
-    "name": "Mass Production Heavy Armor",
-    "effect": "Gain 3 Lesser Heavy Armor (Increases the HP of the unit equipped with this item by 30%)"
+    "name": "Mass-Produced Heavy Armor",
+    "effect": "[Equipment] Gain 3 Basic Heavy Armor (Increases HP by 30%)."
   },
   "10540": {
     "id": 10540,
     "name": "Equipment Expansion",
-    "effect": "The number of equipment a unit can wear is increased to 2"
+    "effect": "Increases the maximum Equipment per unit to 2."
   },
   "30101": {
     "id": 30101,

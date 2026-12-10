@@ -66,42 +66,42 @@ red:
   - {name: mobile_beacon, positions: [{x: 265, y: -30}, {x: 146, y: 130}, {x: -50, y: 168}]}
 outcome:
   blue:
-    core_damage: 540
-    units:
-    - {index: 0, exp: 196}
-    - {index: 1, exp: 105}
-    - {index: 2, exp: 129}
-    - {index: 3, exp: 1500}
-    - {index: 4, exp: 618}
-    - {index: 6, exp: 650}
-    - {index: 7, exp: 2947}
-    - {index: 8, exp: 69}
-    - {index: 9, exp: 214}
-    - {index: 11, exp: 149}
-    - {index: 12, exp: 468}
-    - {index: 13, exp: 1876}
-    - {index: 14, exp: 298}
-    - {index: 15, exp: 119}
-    - {index: 16, exp: 50}
-  red:
     core_damage: 0
     units:
-    - {index: 0, exp: 750}
-    - {index: 1, exp: 320}
-    - {index: 2, exp: 119}
-    - {index: 3, exp: 2838}
-    - {index: 4, exp: 183}
-    - {index: 5, exp: 270}
-    - {index: 7, exp: 535}
+    - {index: 0, exp: 190}
+    - {index: 1, exp: 161}
+    - {index: 2, exp: 129}
+    - {index: 3, exp: 1500}
+    - {index: 4, exp: 612}
+    - {index: 6, exp: 650}
+    - {index: 7, exp: 3380}
+    - {index: 8, exp: 69}
+    - {index: 9, exp: 206}
+    - {index: 11, exp: 153}
+    - {index: 12, exp: 600}
+    - {index: 13, exp: 1754}
+    - {index: 14, exp: 299}
+    - {index: 15, exp: 149}
+    - {index: 16, exp: 49}
+  red:
+    core_damage: 468
+    units:
+    - {index: 0, exp: 756}
+    - {index: 1, exp: 349}
+    - {index: 2, exp: 160}
+    - {index: 3, exp: 570}
+    - {index: 4, exp: 78}
+    - {index: 5, exp: 285}
+    - {index: 7, exp: 527}
     - {index: 8, exp: 412}
-    - {index: 9, exp: 188}
-    - {index: 10, exp: 413}
-    - {index: 11, exp: 774}
-    - {index: 13, exp: 308}
+    - {index: 9, exp: 182}
+    - {index: 10, exp: 450}
+    - {index: 11, exp: 760}
+    - {index: 13, exp: 292}
     - {index: 14, exp: 900}
-    - {index: 15, exp: 900}
+    - {index: 15, exp: 446}
     - {index: 16, exp: 31}
-    - {index: 17, exp: 155}
-    - {index: 18, exp: 295}
-ticks: 1143
-hash: 27:dcee5d6f3452144bb41b0842b1103fb24d8640c6aa054e7e342721ab7811e04e
+    - {index: 17, exp: 127}
+    - {index: 18, exp: 221}
+ticks: 1664
+hash: 27:4b325e118ad0fa0bc60f24f573d23f5b816a942e967b614fad08c6895d038fab

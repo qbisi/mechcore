@@ -1285,7 +1285,7 @@ impl Simulation {
                             );
                         }
                         EffectProvider::FireIntensify if main && !secondary => {
-                            self.leave_main_fire(skill, targets, center)?;
+                            self.leave_main_fire(skill, hit.aimed, targets, center)?;
                         }
                         EffectProvider::KillExplosion => {
                             ends.absorb_ends(self.explode_kills(owner.id, slot, targets, events)?);
@@ -1328,6 +1328,7 @@ impl Simulation {
     fn leave_main_fire(
         &mut self,
         skill: SkillRef,
+        aimed: Option<FightActorRef>,
         targets: &[FightActorRef],
         center: (i64, i64, i64),
     ) -> Result<()> {
@@ -1341,6 +1342,14 @@ impl Simulation {
             return Ok(());
         };
         if actor.technology_disabled() {
+            return Ok(());
+        }
+        // `FireIntensifyEffectProvider.PerformHitEffect`: skips creating ground
+        // fire when `damageProvider.GetMainTarget()` is currently flying.
+        if aimed
+            .and_then(|target| self.fight_actor(target))
+            .is_some_and(|view| view.domain == UnitDomain::Air)
+        {
             return Ok(());
         }
         let team = actor.placement.team;

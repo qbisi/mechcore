@@ -67,39 +67,37 @@ outcome:
     - {index: 0, exp: 750}
     - {index: 1, exp: 434}
     - {index: 2, exp: 740}
-    - {index: 3, exp: 676}
-    - {index: 4, exp: 1371}
+    - {index: 3, exp: 884}
+    - {index: 4, exp: 1571}
     - {index: 5, exp: 137}
     - {index: 6, exp: 730}
-    - {index: 7, exp: 816}
-    - {index: 8, exp: 524}
+    - {index: 7, exp: 593}
+    - {index: 8, exp: 510}
     - {index: 9, exp: 1000}
-    - {index: 10, exp: 1556}
-    - {index: 11, exp: 925}
-    - {index: 12, exp: 817}
-    - {index: 13, exp: 392}
-    - {index: 14, exp: 242}
+    - {index: 10, exp: 856}
+    - {index: 11, exp: 1737}
+    - {index: 12, exp: 717}
+    - {index: 13, exp: 250}
+    - {index: 14, exp: 251}
     missiles:
     - {index: 5, retained: false}
     - {index: 6, retained: false}
   red:
-    core_damage: 1671
+    core_damage: 1677
     units:
     - {index: 0, exp: 342}
     - {index: 1, exp: 161}
     - {index: 2, exp: 264}
     - {index: 3, exp: 782}
-    - {index: 4, exp: 722}
+    - {index: 4, exp: 682}
     - {index: 5, exp: 481}
     - {index: 6, exp: 1300}
     - {index: 7, exp: 930}
-    - {index: 8, exp: 482}
+    - {index: 8, exp: 289}
     - {index: 9, exp: 231}
     - {index: 11, exp: 155}
     - {index: 12, exp: 354}
-    - {index: 13, exp: 752}
-    - {index: 14, exp: 332}
-    shields:
-    - {source: contraption, index: 2, retained: false}
-ticks: 595
-hash: 27:2992ce3c5880cff712fa8fdc302c0dfcbc4ffcfd9f56b33d3cfd04684dde4095
+    - {index: 13, exp: 803}
+    - {index: 14, exp: 383}
+ticks: 594
+hash: 27:0893ac271b4a47fd9d36c695c1d705759fc17df1594fb84f3ed1b8ff54c647f5

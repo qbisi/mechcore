@@ -18,7 +18,7 @@ blue:
   energy_tower_skills: [enhanced_range, high_mobility]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: fortress, index: 0, position: {x: 320, y: 150}, exp: 1600/1600, equipments: [secondary_heavy_armor]}
+  - {name: fortress, index: 0, position: {x: 320, y: 150}, exp: 1600/1600, equipments: [basic_heavy_armor]}
   - {name: vortex, index: 1, position: {x: -50, y: -80}, source: joined}
   constructions:
   - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
@@ -46,7 +46,7 @@ outcome:
   red:
     core_damage: 363
     units:
-    - {index: 0, exp: 396}
+    - {index: 0, exp: 350}
 asserts:
 - sql: |
     SELECT
@@ -69,5 +69,5 @@ asserts:
   - [190, 5, 1, unit, 30, unit, 30, idle]
   - [191, 5, 1, unit, 26, unit, 26, idle]
   - [192, 5, 1, unit, 26, unit, 26, idle]
-ticks: 906
-hash: 27:ff02022ee10a2f1ec66251d4126921d2f1ee69f548e9689478a83e13a4eae111
+ticks: 897
+hash: 27:67764d588a3294c687969ba892f8d651cfdd7ccd7f909de5ead72657e992facb

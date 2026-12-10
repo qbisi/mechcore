@@ -692,6 +692,12 @@ fn buff_row(buff: &BuffSource) -> Result<BuffRow> {
             source: SOURCE,
             correction: super::tower::rate(buff.attack_range_rate),
         }))
+        // `extraAttackRangeChangeRate`: a rate on extra skills' range.
+        .chain((buff.extra_attack_range_rate != 0).then(|| Entry {
+            index: Index::ExtraAttackRange,
+            source: SOURCE,
+            correction: super::tower::rate(buff.extra_attack_range_rate),
+        }))
         // `attackRangeChangeValue`: whole metres on the main skill's range.
         .chain((buff.attack_range_value != 0).then(|| Entry {
             index: Index::AttackRange,

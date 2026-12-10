@@ -32,7 +32,7 @@ red:
   tower_strengthen_levels: [2, 1]
   units:
   - {name: sabertooth, index: 0, position: {x: 5, y: -215}, source: delivered}
-  - {name: melting_point, index: 1, position: {x: 320, y: 230}, level: 8, rotated: true, equipments: [secondary_fire_control_system], travelling: true, source: joined}
+  - {name: melting_point, index: 1, position: {x: 320, y: 230}, level: 8, rotated: true, equipments: [basic_fire_control_system], travelling: true, source: joined}
   - {name: centurion, index: 2, position: {x: -265, y: -95}, level: 6, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
@@ -106,4 +106,4 @@ asserts:
   rows:
   - [0]
 ticks: 896
-hash: 27:7964d7865177e907fff517d21b6d12bfc969cbeaa42b0fd65dfae4ccce6f27d0
+hash: 27:f634424a092eb100c7291955aa44a92cf5e5a5477e3743897821dec39f00461e

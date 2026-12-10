@@ -55,7 +55,7 @@ outcome:
   red:
     core_damage: 0
     units:
-    - {index: 0, exp: 1062}
+    - {index: 0, exp: 1074}
     - {index: 1, exp: 360}
 asserts:
 - sql: |-
@@ -68,4 +68,4 @@ asserts:
   - [31, 2, idle, unit, 5]
   - [32, 2, idle, unit, 5]
 ticks: 348
-hash: 27:0b6d64682d6079418aa142f080141fd64c9905bc76e0d587bebb05252dc31a4a
+hash: 27:373d1923da5dae34a9565f54b6f7bb3e4e316b880a05f3b3de15f4a6a92a240a

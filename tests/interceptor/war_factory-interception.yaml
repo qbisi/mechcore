@@ -24,5 +24,5 @@ outcome:
     units:
     - {index: 0, exp: 800}
   red: {core_damage: 500}
-ticks: 247
-hash: 27:2edbab758b46e1729b95b7b4da538e6c51ef343252c942eade5863f5ccc0775e
+ticks: 251
+hash: 27:9c126ed98aa1b0f47952e48ce2a6eab3f1e1b285ca14ecb02f5fb7bdb8b1976d

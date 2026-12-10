@@ -11,7 +11,7 @@ blue:
   energy_tower_skills: [high_mobility]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: stormcaller, index: 0, position: {x: 350, y: 85}, level: 7, equipments: [small_amplifying_core], travelling: true, source: joined}
+  - {name: stormcaller, index: 0, position: {x: 350, y: 85}, level: 7, equipments: [basic_amplifying_core], travelling: true, source: joined}
   - {name: melting_point, index: 1, position: {x: 150, y: -30}, level: 2, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}

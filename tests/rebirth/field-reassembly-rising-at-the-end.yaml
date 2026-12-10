@@ -35,8 +35,8 @@ outcome:
     - {index: 5, exp: 57}
     - {index: 6, exp: 57}
   red:
-    core_damage: 1231
+    core_damage: 1262
     units:
     - {index: 0, exp: 600}
-ticks: 190
-hash: 27:eb70ad4dbd332cd2a54ac84b770b11baa9cc3a29086226c6cb177ee4cd700fc2
+ticks: 191
+hash: 27:cea79169a640f9af8a52ff6d1dec42d0e5e46736a5beb8d549228d3061553334

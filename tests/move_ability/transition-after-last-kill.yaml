@@ -32,7 +32,7 @@ red:
   blueprints: [defense_enhancement_ii]
   energy_tower_skills: [enhanced_range, high_mobility]
   units:
-  - {name: hacker, index: 0, position: {x: 45, y: -175}, level: 4, exp: 2515/2515, rotated: true, equipments: [small_amplifying_core]}
+  - {name: hacker, index: 0, position: {x: 45, y: -175}, level: 4, exp: 2515/2515, rotated: true, equipments: [basic_amplifying_core]}
   - {name: marksman, index: 1, position: {x: -100, y: -270}, level: 3, source: delivered}
   - {name: wasp, index: 2, position: {x: -85, y: -70}, level: 9, source: joined}
   constructions:
@@ -74,4 +74,4 @@ asserts:
   - [431, unit_created, 22, 1001, 11]
   - [439, unit_created, 23, 1001, 12]
 ticks: 459
-hash: 27:b3c179675ea58eaeb5f6b3b84f27c631c87517fce3f39f9df59ae88aaaca03e1
+hash: 27:7a24be2683a5942afd15faf0b314d9a0b392faff74fb714285df240f75c2617a

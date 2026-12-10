@@ -32,5 +32,5 @@ asserts:
   rows:
   - [1, 0, prepare, unit, 2]
   - [1, 1, attack, unit, 8]
-ticks: 169
-hash: 27:411be83e9ebe7fab8ab5c41a980356d05870a01c9ece6078b815b16750896ddf
+ticks: 168
+hash: 27:c5f9c3515e0c4485af6d328561a23db47f2ecac06926d84351773eb0104a9b64

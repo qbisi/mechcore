@@ -38,7 +38,7 @@ red:
   blueprints: [attack_enhancement]
   energy_tower_skills: [enhanced_range]
   units:
-  - {name: hacker, index: 0, position: {x: -335, y: 255}, level: 8, equipments: [secondary_heavy_armor], travelling: true, source: joined}
+  - {name: hacker, index: 0, position: {x: -335, y: 255}, level: 8, equipments: [basic_heavy_armor], travelling: true, source: joined}
   - {name: hacker, index: 1, position: {x: 265, y: -55}, level: 2, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}

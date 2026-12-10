@@ -63,7 +63,7 @@ outcome:
     - {index: 6, exp: 153}
     - {index: 8, exp: 386}
     - {index: 9, exp: 170}
-    - {index: 10, exp: 1950}
+    - {index: 10, exp: 1656}
     - {index: 11, exp: 343}
     - {index: 12, exp: 293}
     missiles:
@@ -85,5 +85,5 @@ outcome:
     - {index: 11, exp: 204}
     - {index: 12, exp: 119}
     - {index: 13, exp: 25}
-ticks: 978
-hash: 27:e7adbbed3a85c3773dd8ceae34c0bfa644485619276de77b055e504d77e068de
+ticks: 968
+hash: 27:8720b93ed7236793f4e3eb0daeed35581d6e751805f0f988bc79085f73a79fae

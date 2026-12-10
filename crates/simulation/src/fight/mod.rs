@@ -512,6 +512,7 @@ fn carried_shields(actors: &ActorMap) -> Vec<shield::CarriedShieldPlacement> {
                     energy: carried.energy,
                     owner: id,
                     travelling: actor.travelling,
+                    recover_ticks: carried.recover_ticks,
                 })
         })
         .collect()
@@ -1550,6 +1551,9 @@ impl Simulation {
         // they deal can bring a unit below its accumulated control progress
         // before that unit updates in `FightCoreSystem` on the same tick.
         self.update_translations(step, &mut events)?;
+        // `AdvancedEnergyShieldSystem` updates after `TeamTranslationSystem`
+        // and before `MechGrounpSystem`.
+        self.step_carried_shield_recovery(step);
         // `MechGrounpSystem` updates before `RangeItemSystem`.
         self.step_groups();
         // `RangeItemSystem` updates after `MineSystem` and before

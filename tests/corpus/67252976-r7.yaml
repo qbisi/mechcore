@@ -98,9 +98,9 @@ outcome:
     - {index: 2, exp: 1260}
     - {index: 3, exp: 1041}
     - {index: 5, exp: 2694}
-    - {index: 6, exp: 2109}
-    - {index: 9, exp: 1845}
-    - {index: 10, exp: 1050}
+    - {index: 6, exp: 2190}
+    - {index: 9, exp: 1870}
+    - {index: 10, exp: 959}
     - {index: 11, exp: 1352}
     - {index: 12, exp: 1658}
     - {index: 13, exp: 2137}
@@ -108,36 +108,36 @@ outcome:
     - {index: 17, exp: 1664}
     - {index: 18, exp: 1662}
     - {index: 20, exp: 82}
-    - {index: 21, exp: 2242}
+    - {index: 21, exp: 2230}
     - {index: 22, exp: 442}
     shields:
     - {source: contraption, index: 3, retained: false}
     - {source: contraption, index: 4, retained: false}
   red:
-    core_damage: 288
+    core_damage: 324
     units:
     - {index: 0, exp: 534}
     - {index: 2, exp: 792}
     - {index: 5, exp: 600}
-    - {index: 6, exp: 2137}
+    - {index: 6, exp: 2107}
     - {index: 9, exp: 600}
-    - {index: 10, exp: 1591}
+    - {index: 10, exp: 1779}
     - {index: 11, exp: 688}
     - {index: 12, exp: 1352}
     - {index: 13, exp: 600}
     - {index: 14, exp: 600}
-    - {index: 15, exp: 935}
-    - {index: 16, exp: 1255}
+    - {index: 15, exp: 817}
+    - {index: 16, exp: 925}
     - {index: 17, exp: 93}
     - {index: 18, exp: 113}
     - {index: 19, exp: 73}
     - {index: 20, exp: 839}
-    - {index: 21, exp: 1093}
+    - {index: 21, exp: 1149}
     - {index: 22, exp: 183}
     - {index: 23, exp: 28}
     - {index: 24, exp: 600}
-    - {index: 25, exp: 514}
-    - {index: 26, exp: 2801}
+    - {index: 25, exp: 584}
+    - {index: 26, exp: 2693}
     - {index: 27, exp: 180}
     shields:
     - {source: contraption, index: 2, retained: false}
@@ -147,5 +147,5 @@ outcome:
     missiles:
     - {index: 6, retained: false}
     - {index: 7, retained: false}
-ticks: 891
-hash: 27:c426c0a3d39b7729b988f97762e8ac04e8e8b70a6439ddbe9dac970895ecb92e
+ticks: 883
+hash: 27:300c6af3e325e406ee3c524130b243fbd0b98371feeb1fbd025785ccf85d8eea

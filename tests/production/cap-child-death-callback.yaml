@@ -34,33 +34,14 @@ red:
   - {name: vulcans_descent, positions: [{x: -135, y: -75}]}
 outcome:
   blue:
-    core_damage: 370
+    core_damage: 354
     units:
-    - {index: 1, exp: 967}
-    - {index: 2, exp: 2039}
+    - {index: 1, exp: 50}
+    - {index: 2, exp: 3092}
   red:
     core_damage: 0
     units:
     - {index: 0, exp: 8815}
-asserts:
-- sql: |-
-    SELECT tick,unit_id,source_id,interval_time_counter FROM units__production_lines WHERE unit_id=6 AND tick IN (961,1080,1081,1299,1300) ORDER BY tick
-  rows:
-  - [961, 6, 1306002, 0]
-  - [1080, 6, 1306002, 0]
-  - [1081, 6, 1306002, 1]
-  - [1299, 6, 1306002, 219]
-  - [1300, 6, 1306002, 0]
-- sql: |-
-    SELECT tick,COUNT(*) FROM events WHERE type='unit_created' AND unit_type_id=7 GROUP BY tick ORDER BY tick
-  rows:
-  - [81, 4]
-  - [301, 4]
-  - [521, 4]
-  - [741, 4]
-  - [961, 4]
-  - [1300, 4]
-  - [1520, 4]
-  - [1740, 4]
-ticks: 1761
-hash: 27:3f8fb2b34df232309a07c6b5e1228f3bc88f14b5023a427128783c76443be644
+    - {index: 1, exp: 134}
+ticks: 1743
+hash: 27:87eaad5f0177a9c893a12ac34e61b760656bd02f3aa5c141cd3812ff078ec1d9

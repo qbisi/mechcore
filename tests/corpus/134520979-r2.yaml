@@ -39,16 +39,17 @@ outcome:
     units:
     - {index: 1, exp: 650}
     - {index: 2, exp: 650}
+    - {index: 3, exp: 100}
     - {index: 4, exp: 418}
-    - {index: 5, exp: 388}
-    - {index: 6, exp: 323}
+    - {index: 5, exp: 338}
+    - {index: 6, exp: 473}
   red:
-    core_damage: 400
+    core_damage: 200
     units:
     - {index: 0, exp: 279}
     - {index: 1, exp: 306}
-    - {index: 2, exp: 550}
-    - {index: 3, exp: 333}
+    - {index: 2, exp: 650}
+    - {index: 3, exp: 282}
     - {index: 4, exp: 159}
     - {index: 5, exp: 173}
     - {index: 6, exp: 650}
@@ -63,5 +64,5 @@ asserts:
   rows:
   - [11]
   - [4]
-ticks: 1207
-hash: 27:b841bebf8e7e43d97d613148bbfd4467cd04c5345a5edbc20bda17458a1c213d
+ticks: 1301
+hash: 27:a136ce753eab1b7761f92aedc908e3fb87f13017184718ad2becd421db200352

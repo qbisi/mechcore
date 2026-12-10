@@ -20,14 +20,14 @@ red:
   - {name: wasp, index: 2, position: {x: -55, y: -100}, source: joined}
 outcome:
   blue:
-    core_damage: 425
+    core_damage: 442
     units:
-    - {index: 0, exp: 374}
+    - {index: 0, exp: 340}
   red:
     core_damage: 0
     units:
-    - {index: 0, exp: 400}
+    - {index: 0, exp: 100}
     - {index: 1, exp: 100}
-    - {index: 2, exp: 100}
+    - {index: 2, exp: 400}
 ticks: 256
-hash: 27:4607bcd5267c9cbc30d6c0d9a2e8cf9ac323f51b2195e746692919663edc0b2d
+hash: 27:4cdabf0d35db7aa6fc7e8f52c2eaee2702e7987115b1050e60a521c38f0a5dde

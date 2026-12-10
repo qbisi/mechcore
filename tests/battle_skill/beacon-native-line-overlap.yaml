@@ -44,10 +44,10 @@ outcome:
     - {index: 1, exp: 1400}
     - {index: 2, exp: 1995}
   red:
-    core_damage: 499
+    core_damage: 500
     units:
     - {index: 0, exp: 2371}
-    - {index: 1, exp: 112}
+    - {index: 1, exp: 104}
     interceptors:
     - {index: 0, retained: false}
 asserts:
@@ -70,5 +70,5 @@ asserts:
   - [259, 30, attacking, 251088250340, 1005199237775, -3464846241, -5934835640]
   - [260, 30, attacking, 250915009156, 1004902497926, 0, 0]
   - [261, 30, attacking, 250915009156, 1004902497926, 0, 0]
-ticks: 819
-hash: 27:0457cf4657b19486432ebbc3fe41084b1a9ace1bcc869cb9e7aa97321c353cf7
+ticks: 817
+hash: 27:b8c83a752615269d37bbe78976d19667b1b66ea1a1072ec8a0cc01668d1db876

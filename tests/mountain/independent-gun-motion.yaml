@@ -33,7 +33,7 @@ red:
   energy_tower_skills: [enhanced_range]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: phantom_ray, index: 0, position: {x: -290, y: -185}, level: 7, exp: 6296/6296, rotated: true, equipments: [secondary_fire_control_system]}
+  - {name: phantom_ray, index: 0, position: {x: -290, y: -185}, level: 7, exp: 6296/6296, rotated: true, equipments: [basic_fire_control_system]}
   - {name: mountain, index: 1, position: {x: -245, y: -135}, level: 4, source: joined}
   contraptions:
   - {name: missile, index: 0, position: {x: 35, y: -255}}
@@ -82,4 +82,4 @@ asserts:
   - [618, unit, 5, unit, 9, 0, 3]
   - [618, unit, 5, unit, 9, 1, 4]
 ticks: 1731
-hash: 27:ad8797c064335c32c378f1c6d05aa272915d66bbdcb32aa5bad3d1476b991b1a
+hash: 27:09b6742f5cb55777c465462616d25de888a35080f6391f3ca565b6930e31eea0

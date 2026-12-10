@@ -37,14 +37,14 @@ red:
   - {name: incendiary_bomb, positions: [{x: -235, y: 300}, {x: 250, y: -240}]}
 outcome:
   blue:
-    core_damage: 603
+    core_damage: 600
     units:
-    - {index: 1, exp: 288}
+    - {index: 1, exp: 312}
   red:
     core_damage: 0
     units:
     - {index: 0, exp: 7295}
-    - {index: 1, exp: 1352}
+    - {index: 1, exp: 1064}
 asserts:
 - sql: |-
     SELECT tick,object__kind,object__id FROM events WHERE type='unit_died' AND object__id=27
@@ -56,5 +56,5 @@ asserts:
   - [177, 33, 26, 1628, 3]
   - [181, 33, 26, 1949, 3]
   - [185, 33, 26, 2299, 3]
-ticks: 1266
-hash: 27:82b07d092d88263e10dcb18cd4ad8a031a38b1a294af0a5a17c73ea8b1edc57e
+ticks: 1301
+hash: 27:2f967092ed46349fb0488f1f99bba59b8e4a4838027ca4326ca2b047be164653

@@ -23,7 +23,7 @@ red:
   blueprints: [attack_enhancement_ii]
   tower_strengthen_levels: [4, 3]
   units:
-  - {name: hacker, index: 0, position: {x: -325, y: 215}, level: 8, exp: 1883/3767, rotated: true, equipments: [secondary_heavy_armor]}
+  - {name: hacker, index: 0, position: {x: -325, y: 215}, level: 8, exp: 1883/3767, rotated: true, equipments: [basic_heavy_armor]}
   - {name: rhino, index: 1, position: {x: 45, y: -55}, level: 2, source: delivered}
   - {name: fortress, index: 2, position: {x: -70, y: -220}, level: 6, source: joined}
   constructions:
@@ -48,4 +48,4 @@ outcome:
     - {index: 1, exp: 925}
     - {index: 2, exp: 3000}
 ticks: 968
-hash: 27:1c1011d60c05117f481032fc076b96ce345c3c985c7bf9e189b5ac1357017b81
+hash: 27:8545e38bd42086f79f9ac08e3edd73d6230a69a24141ecdf6fff4379ba2b796b

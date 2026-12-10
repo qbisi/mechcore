@@ -14,7 +14,7 @@ blue:
     vulcan: [incendiary_bomb, best_partner, armor_enhancement, range_enhancement, scorching_fire, sticky_oil_bomb, ignite]
   blueprints: [attack_enhancement_ii]
   units:
-  - {name: vulcan, index: 0, position: {x: -320, y: 130}, level: 5, equipments: [secondary_fire_control_system]}
+  - {name: vulcan, index: 0, position: {x: -320, y: 130}, level: 5, equipments: [basic_fire_control_system]}
   - {name: phantom_ray, index: 1, position: {x: -5, y: -240}, level: 7, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
@@ -28,7 +28,7 @@ red:
   energy_tower_skills: [high_mobility]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: phoenix, index: 0, position: {x: -330, y: 90}, level: 9, exp: 4373/8746, equipments: [secondary_fire_control_system]}
+  - {name: phoenix, index: 0, position: {x: -330, y: 90}, level: 9, exp: 4373/8746, equipments: [basic_fire_control_system]}
   - {name: fire_badger, index: 1, position: {x: 25, y: -300}, source: delivered}
   - {name: arclight, index: 2, position: {x: -120, y: -290}, level: 7, source: joined}
   constructions:
@@ -53,4 +53,4 @@ asserts:
   - [365, 30, oil, -983409914698, 11565284912, 679119584915, null]
   - [369, 30, oil, -983409914698, 11565284912, 679119584915, null]
 ticks: 1120
-hash: 27:779b7fc87a360d6bf56928c9d0db2b5f302f92a5016d372dcbc165e47a12ba68
+hash: 27:4d3b09bc88dd768d318ade0216ca3ec2d4c8d0927d41040eb335af479d4548cb

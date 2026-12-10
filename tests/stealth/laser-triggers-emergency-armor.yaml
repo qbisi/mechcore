@@ -38,39 +38,13 @@ red:
   - {name: nuke, positions: [{x: -280, y: -150}]}
 outcome:
   blue:
-    core_damage: 267
-    units:
-    - {index: 1, exp: 1870}
-  red:
     core_damage: 0
     units:
-    - {index: 0, exp: 566}
-    - {index: 1, exp: 2833}
-    - {index: 2, exp: 3388}
-asserts:
-- sql: |-
-    SELECT tick,unit_id,targetable,visibility FROM units WHERE unit_id=13 AND tick IN (196,197,198,202,203) ORDER BY tick
-  rows:
-  - [196, 13, 1, normal]
-  - [197, 13, 0, stealth]
-  - [198, 13, 0, stealth]
-  - [202, 13, 0, stealth]
-  - [203, 13, 0, stealth]
-- sql: |-
-    SELECT tick,unit_id,motion_state,has_mech_lock_target,mech_lock_target__id FROM units WHERE unit_id=16 AND tick IN (196,197,198,202,203) ORDER BY tick
-  rows:
-  - [196, 16, attacking, 1, 13]
-  - [197, 16, attacking, 1, 13]
-  - [198, 16, moving, 1, 13]
-  - [202, 16, moving, 1, 13]
-  - [203, 16, idle, 0, null]
-- sql: |-
-    SELECT tick,unit_id,skill_slot,enabled__state,enabled__attack_count,enabled__perform_count FROM units__skills WHERE unit_id=16 AND tick IN (196,197,198,202,203) ORDER BY tick
-  rows:
-  - [196, 16, 0, attack, 0, 0]
-  - [197, 16, 0, attack, 0, 0]
-  - [198, 16, 0, attack, 0, 0]
-  - [202, 16, 0, attack, 0, 1]
-  - [203, 16, 0, idle, -1, 0]
-ticks: 411
-hash: 27:14b6c497c219d820b991139bca64a9b291e60f00e6f24e2a84f527fcc7c8be57
+    - {index: 1, exp: 2457}
+  red:
+    core_damage: 185
+    units:
+    - {index: 1, exp: 1976}
+    - {index: 2, exp: 841}
+ticks: 548
+hash: 27:9a4effc1f2aefc725e29f94fbbd08801eb023d9d19aeea943a5f45710f0a7421

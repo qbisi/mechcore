@@ -28,7 +28,7 @@ red:
   tower_strengthen_levels: [4, 4]
   units:
   - {name: marksman, index: 0, position: {x: -250, y: -70}, level: 3, source: delivered}
-  - {name: centurion, index: 1, position: {x: -345, y: 225}, level: 2, rotated: true, equipments: [secondary_heavy_armor], travelling: true, source: joined}
+  - {name: centurion, index: 1, position: {x: -345, y: 225}, level: 2, rotated: true, equipments: [basic_heavy_armor], travelling: true, source: joined}
   - {name: arclight, index: 2, position: {x: 80, y: -190}, level: 4, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
@@ -55,5 +55,5 @@ asserts:
   - [3, 10056, 4508]
   - [4, 10056, 4508]
   - [5, 10056, 4508]
-ticks: 1119
-hash: 27:882a050e4b0f31186f367dd823400f2f93b87779c391a61a438cde7d0e9b7b0c
+ticks: 1111
+hash: 27:b6a865a318e8faa02c5cbf5cdde0c03728bda41b1d55e96089135ecf28cd1848

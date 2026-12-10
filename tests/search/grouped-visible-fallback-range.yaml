@@ -44,7 +44,7 @@ outcome:
   red:
     core_damage: 0
     units:
-    - {index: 0, exp: 841}
+    - {index: 0, exp: 688}
     - {index: 1, exp: 12593}
     - {index: 2, exp: 7000}
     shields:
@@ -57,5 +57,5 @@ asserts:
   - [34, idle, 16, 16]
   - [35, idle, 16, 16]
   - [45, idle, 16, 16]
-ticks: 504
-hash: 27:c4d8d0848747403a777fb6033609b4161bf3175149df38c074007578e2da5aea
+ticks: 472
+hash: 27:b8d4f3aac9b643d8460f5c83465b5cc53fbad6cd7558f4f2634af87c1a215a01

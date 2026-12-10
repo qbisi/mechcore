@@ -85,10 +85,12 @@ pub(crate) struct MoveAbilityRangeItem {
     pub(crate) range: i64,
     /// `GetLifeTime`, Q32.32 seconds.
     pub(crate) life_time: i64,
-    /// `IFogSandProvider.GetAttackRangeChangeRate`, Q32.32.
+    /// `IFogSandProvider.GetAttackRangeChangeRate`, Q32.32 (pre-2.1 builds).
     pub(crate) attack_range_rate: i64,
     /// `IFogSandProvider.GetReduceDamageFromRemote`, Q32.32.
     pub(crate) remote_damage_rate: i64,
+    /// `IFogSandProvider.GetBuffData` (2.1+ buff-backed sand fog).
+    pub(crate) buff: Option<crate::layout::SkillBuff>,
 }
 
 /// What an `IStealthTechDataSource` answers: `StealthTechSystem` puts its
@@ -418,6 +420,8 @@ pub(crate) struct BuffSource {
     pub(crate) attack_range_value: i64,
     /// `attackRangeChangeRate`, Q32.32: the rate on the main skill's range.
     pub(crate) attack_range_rate: i64,
+    /// `extraAttackRangeChangeRate`, Q32.32: the rate on extra skills' range.
+    pub(crate) extra_attack_range_rate: i64,
     /// `maxLifeChangeRate`, Q32.32: what `IBEC_ChangeMaxLife` adds to the
     /// unit's own life rate.
     pub(crate) max_life_rate: i64,
@@ -594,6 +598,18 @@ pub(crate) struct CarriedShield {
     pub(crate) energy: i64,
     /// `GetPriority`: 1 for an equipment, 0 for a technology.
     pub(crate) priority: i32,
+    /// `AdvancedEnergyShieldDataChangeInt.RecoverInterval`, in logic ticks
+    /// (`IAdvancedEnergyShieldIntensifyDataSource.GetRecoverTime` * 20). Zero
+    /// means no recovery.
+    pub(crate) recover_ticks: u32,
+}
+
+/// What an `AirAttackEquipment` answers `IAirAttackDataSource` with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct EquipmentAirAttack {
+    pub(crate) inverse: bool,
+    pub(crate) keep: bool,
+    pub(crate) extra_skills: bool,
 }
 
 /// What an `IReactiveArmorTechDataSource` answers: the rate on the damage

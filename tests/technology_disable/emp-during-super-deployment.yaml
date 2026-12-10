@@ -13,7 +13,7 @@ blue:
   energy_tower_skills: [enhanced_range, high_mobility]
   tower_strengthen_levels: [1, 1]
   units:
-  - {name: melting_point, index: 0, position: {x: 200, y: -60}, level: 9, exp: 9418/9418, equipments: [secondary_heavy_armor]}
+  - {name: melting_point, index: 0, position: {x: 200, y: -60}, level: 9, exp: 9418/9418, equipments: [basic_heavy_armor]}
   - {name: fire_badger, index: 1, position: {x: -185, y: -260}, source: delivered}
   - {name: rhino, index: 2, position: {x: -135, y: -235}, source: joined}
   constructions:

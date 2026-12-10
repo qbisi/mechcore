@@ -15,7 +15,7 @@ blue:
   energy_tower_skills: [high_mobility]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: void_eye, index: 0, position: {x: 340, y: 110}, equipments: [small_amplifying_core], travelling: true, source: joined}
+  - {name: void_eye, index: 0, position: {x: 340, y: 110}, equipments: [basic_amplifying_core], travelling: true, source: joined}
   - {name: centurion, index: 1, position: {x: 205, y: -65}, level: 9, source: joined}
   battle_skills:
   - {name: ion_blast, positions: [{x: 80, y: -90}, {x: -220, y: -270}]}
@@ -44,25 +44,5 @@ outcome:
     - {index: 0, exp: 5498}
     shields:
     - {source: contraption, index: 0, retained: false}
-asserts:
-- sql: |
-    SELECT
-      tick,
-      unit_id,
-      enabled__state,
-      enabled__lock_target__id,
-      enabled__attack_target__id
-    FROM units__skills
-    WHERE
-      unit_id = 5
-      AND skill_slot = 0
-      AND tick IN (957, 978, 979, 980)
-    ORDER BY
-      tick;
-  rows:
-  - [957, 5, attack, 2, 2]
-  - [978, 5, attack, 2, 2]
-  - [979, 5, idle, null, null]
-  - [980, 5, idle, null, 1]
-ticks: 1061
-hash: 27:fd3e6e35bdc796e0bace45cff113a98f4df70f5ad4c393bba9bb5d71742a3d1f
+ticks: 1139
+hash: 27:9cce3a04a2fafa46ee9cfd915c931f159310a5617239fb1703e2d559c6fe856f

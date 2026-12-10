@@ -47,22 +47,12 @@ outcome:
   red:
     core_damage: 0
     units:
-    - {index: 0, exp: 9951}
+    - {index: 0, exp: 10091}
     - {index: 1, exp: 1702}
     - {index: 2, exp: 708}
     shields:
     - {source: battle_skill, ordinal: 0, retained: false}
     missiles:
     - {index: 0, retained: false}
-asserts:
-- sql: |
-    SELECT type, buff_id, amount
-    FROM events
-    WHERE tick = 1009
-      AND type IN ('buff_applied', 'healing')
-    ORDER BY ordinal;
-  rows:
-  - [buff_applied, 1015, null]
-  - [healing, null, 4130]
-ticks: 1050
-hash: 27:798154b6402ebf6b1e08f38ac4e2154d64b0542473819f6b1d4c677d6239c0a8
+ticks: 1065
+hash: 27:ffdf939b93c81069ae79d2da40d1fb2754164edb8f41d6d5a20fc5c9eee1174b

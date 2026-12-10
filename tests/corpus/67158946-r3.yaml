@@ -32,14 +32,14 @@ blue:
   contraptions:
   - {name: missile, index: 0, position: {x: -143, y: -76}}
 red:
-  officers: [additional_deployment_slot, secondary_equipment_expert]
+  officers: [additional_deployment_slot, basic_equipment_specialist]
   blueprints: [attack_enhancement]
   units:
   - {name: fang, index: 0, position: {x: 160, y: -185}, exp: 123/600, rotated: true}
   - {name: fang, index: 1, position: {x: -160, y: -185}, exp: 185/600, rotated: true}
   - {name: fang, index: 2, position: {x: 0, y: -105}, exp: 110/600, rotated: true}
-  - {name: sabertooth, index: 3, position: {x: 55, y: -165}, level: 2, equipments: [secondary_heavy_armor]}
-  - {name: sabertooth, index: 4, position: {x: -55, y: -165}, level: 2, equipments: [secondary_fire_control_system]}
+  - {name: sabertooth, index: 3, position: {x: 55, y: -165}, level: 2, equipments: [basic_heavy_armor]}
+  - {name: sabertooth, index: 4, position: {x: -55, y: -165}, level: 2, equipments: [basic_fire_control_system]}
   - {name: hound, index: 5, position: {x: -110, y: -170}, exp: 224/750}
   - {name: hound, index: 6, position: {x: 0, y: -170}, exp: 90/750}
   - {name: hound, index: 7, position: {x: -210, y: -170}, exp: 129/750}
@@ -51,33 +51,33 @@ red:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
 outcome:
   blue:
-    core_damage: 0
+    core_damage: 224
     units:
-    - {index: 0, exp: 301}
+    - {index: 0, exp: 264}
     - {index: 1, exp: 650}
-    - {index: 2, exp: 567}
+    - {index: 2, exp: 650}
     - {index: 3, exp: 1500}
-    - {index: 4, exp: 1500}
+    - {index: 4, exp: 1210}
     - {index: 5, exp: 83}
-    - {index: 6, exp: 161}
-    - {index: 7, exp: 139}
-    - {index: 8, exp: 394}
-    - {index: 9, exp: 214}
+    - {index: 6, exp: 165}
+    - {index: 7, exp: 120}
+    - {index: 8, exp: 392}
+    - {index: 9, exp: 225}
     missiles:
     - {index: 0, retained: false}
   red:
-    core_damage: 600
+    core_damage: 0
     units:
-    - {index: 0, exp: 256}
-    - {index: 1, exp: 191}
+    - {index: 0, exp: 405}
+    - {index: 1, exp: 347}
     - {index: 2, exp: 165}
-    - {index: 3, exp: 594}
-    - {index: 4, exp: 618}
-    - {index: 5, exp: 327}
-    - {index: 6, exp: 133}
-    - {index: 7, exp: 252}
-    - {index: 8, exp: 86}
-    - {index: 9, exp: 424}
-    - {index: 11, exp: 80}
-ticks: 1248
-hash: 27:f78d59e67d65747280772e56c9b0a49408049b1ee57cdb3d6f4ee1e626cadcff
+    - {index: 3, exp: 1461}
+    - {index: 4, exp: 873}
+    - {index: 5, exp: 301}
+    - {index: 6, exp: 155}
+    - {index: 7, exp: 247}
+    - {index: 8, exp: 84}
+    - {index: 9, exp: 421}
+    - {index: 11, exp: 96}
+ticks: 1687
+hash: 27:c202162912013f7308f96ea220f44d237c8b17a62c51073aeebc13bb7ee8b55f

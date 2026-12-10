@@ -66,40 +66,40 @@ red:
   - {name: shield, index: 2, position: {x: 93, y: -132}}
 outcome:
   blue:
-    core_damage: 50
+    core_damage: 375
     units:
     - {index: 0, exp: 451}
     - {index: 1, exp: 750}
-    - {index: 2, exp: 727}
-    - {index: 3, exp: 1298}
-    - {index: 4, exp: 785}
+    - {index: 2, exp: 1240}
+    - {index: 3, exp: 1300}
+    - {index: 4, exp: 1332}
     - {index: 5, exp: 448}
     - {index: 6, exp: 31}
     - {index: 7, exp: 164}
-    - {index: 8, exp: 389}
-    - {index: 9, exp: 277}
-    - {index: 10, exp: 1056}
+    - {index: 8, exp: 471}
+    - {index: 9, exp: 635}
+    - {index: 10, exp: 673}
     - {index: 11, exp: 4394}
     - {index: 12, exp: 358}
     - {index: 13, exp: 134}
-    - {index: 14, exp: 462}
+    - {index: 14, exp: 309}
     - {index: 15, exp: 58}
-    - {index: 16, exp: 1600}
+    - {index: 16, exp: 323}
     - {index: 17, exp: 2479}
-    - {index: 18, exp: 1080}
-    - {index: 19, exp: 523}
-    - {index: 20, exp: 876}
+    - {index: 18, exp: 1035}
+    - {index: 19, exp: 295}
+    - {index: 20, exp: 1000}
   red:
     core_damage: 0
     units:
-    - {index: 0, exp: 1565}
+    - {index: 0, exp: 2110}
     - {index: 1, exp: 2315}
     - {index: 2, exp: 2315}
-    - {index: 9, exp: 1823}
+    - {index: 9, exp: 1814}
     - {index: 11, exp: 2929}
-    - {index: 12, exp: 1171}
-    - {index: 13, exp: 221}
-    - {index: 14, exp: 181}
-    - {index: 15, exp: 429}
-ticks: 1360
-hash: 27:a27b63ea05e840bc76209e7ef8ee8e07d3c4522ff6b3149baccb6b0a0f1a623c
+    - {index: 12, exp: 1148}
+    - {index: 13, exp: 27}
+    - {index: 14, exp: 274}
+    - {index: 15, exp: 385}
+ticks: 1343
+hash: 27:dbcdc08bb5c252aad93c0aa5e619712966958816687293c4bea146f92cbd853a

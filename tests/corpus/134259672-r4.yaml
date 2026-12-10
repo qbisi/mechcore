@@ -65,35 +65,35 @@ outcome:
   blue:
     core_damage: 0
     units:
-    - {index: 3, exp: 1326}
+    - {index: 3, exp: 942}
     - {index: 4, exp: 1500}
-    - {index: 5, exp: 314}
+    - {index: 5, exp: 307}
     - {index: 6, exp: 162}
     - {index: 8, exp: 1058}
     - {index: 9, exp: 109}
     - {index: 10, exp: 709}
-    - {index: 11, exp: 811}
-    - {index: 13, exp: 326}
+    - {index: 11, exp: 837}
+    - {index: 13, exp: 351}
     - {index: 14, exp: 1569}
-    - {index: 15, exp: 1992}
+    - {index: 15, exp: 1847}
   red:
     core_damage: 400
     units:
     - {index: 1, exp: 398}
     - {index: 2, exp: 594}
     - {index: 3, exp: 1097}
-    - {index: 4, exp: 673}
+    - {index: 4, exp: 679}
     - {index: 5, exp: 404}
     - {index: 6, exp: 101}
     - {index: 8, exp: 1200}
     - {index: 9, exp: 1200}
     - {index: 10, exp: 1359}
-    - {index: 11, exp: 143}
+    - {index: 11, exp: 132}
     - {index: 12, exp: 178}
     - {index: 13, exp: 560}
-    - {index: 14, exp: 300}
+    - {index: 14, exp: 377}
     shields:
     - {source: contraption, index: 0, retained: false}
     - {source: contraption, index: 1, retained: false}
-ticks: 1124
-hash: 27:9ffd5ff280172d42ba849d227d848aed56f2c85be915709687663027359bf586
+ticks: 1105
+hash: 27:43987b0624da5048154fefa81f4b7ed88c0b6b8558ae529abf1985e17d7c8dd5

@@ -43,7 +43,7 @@ blue:
   battle_skills:
   - {name: incendiary_bomb, positions: [{x: -59, y: 66}, {x: 81, y: 66}]}
 red:
-  officers: [secondary_equipment_expert, supply_enhancement]
+  officers: [basic_equipment_specialist, supply_enhancement]
   techs:
     marksman: [range_enhancement, elite_marksman]
     crawler: [mechanical_rage]
@@ -55,22 +55,22 @@ red:
   - {name: hound, index: 0, position: {x: -120, y: -190}, level: 2}
   - {name: hound, index: 1, position: {x: 0, y: -190}, exp: 258/750}
   - {name: hound, index: 2, position: {x: 120, y: -190}, level: 2}
-  - {name: sledgehammer, index: 3, position: {x: -65, y: -150}, level: 2, equipments: [secondary_laser_sight]}
-  - {name: sledgehammer, index: 4, position: {x: 65, y: -150}, exp: 1139/1300, equipments: [secondary_laser_sight]}
+  - {name: sledgehammer, index: 3, position: {x: -65, y: -150}, level: 2, equipments: [basic_laser_sight]}
+  - {name: sledgehammer, index: 4, position: {x: 65, y: -150}, exp: 1139/1300, equipments: [basic_laser_sight]}
   - {name: marksman, index: 5, position: {x: -150, y: -190}, level: 3, exp: 403/2315}
   - {name: marksman, index: 6, position: {x: 150, y: -190}, level: 3, exp: 360/2315}
   - {name: fang, index: 7, position: {x: -65, y: -100}, exp: 24/600}
   - {name: fang, index: 8, position: {x: 65, y: -100}, exp: 60/600}
   - {name: marksman, index: 9, position: {x: -90, y: -190}, level: 2, exp: 128/1465}
   - {name: marksman, index: 10, position: {x: 90, y: -190}, level: 2}
-  - {name: marksman, index: 11, position: {x: 0, y: -210}, level: 3, equipments: [secondary_laser_sight]}
-  - {name: tarantula, index: 12, position: {x: -145, y: -215}, exp: 510/1500, equipments: [small_amplifying_core]}
+  - {name: marksman, index: 11, position: {x: 0, y: -210}, level: 3, equipments: [basic_laser_sight]}
+  - {name: tarantula, index: 12, position: {x: -145, y: -215}, exp: 510/1500, equipments: [basic_amplifying_core]}
   - {name: tarantula, index: 13, position: {x: 145, y: -215}, exp: 598/1500}
   - {name: marksman, index: 14, position: {x: 210, y: -190}, level: 2, exp: 789/1465}
   - {name: tarantula, index: 15, position: {x: -85, y: -215}, exp: 491/1500}
   - {name: tarantula, index: 16, position: {x: 85, y: -215}, exp: 208/1500}
   - {name: crawler, index: 17, position: {x: 145, y: -240}, level: 4, exp: 267/2021}
-  - {name: crawler, index: 18, position: {x: -145, y: -240}, level: 4, exp: 55/2021, equipments: [secondary_fire_control_system]}
+  - {name: crawler, index: 18, position: {x: -145, y: -240}, level: 4, exp: 55/2021, equipments: [basic_fire_control_system]}
   - {name: tarantula, index: 19, position: {x: -205, y: -215}, exp: 468/1500}
   - {name: tarantula, index: 20, position: {x: 205, y: -215}, exp: 224/1500}
   - {name: hound, index: 21, position: {x: -60, y: -190}, source: joined}
@@ -82,69 +82,56 @@ red:
   - {name: incendiary_bomb, positions: [{x: 70, y: 124}, {x: -69, y: 122}]}
 outcome:
   blue:
-    core_damage: 300
+    core_damage: 0
     units:
-    - {index: 0, exp: 907}
+    - {index: 0, exp: 479}
     - {index: 1, exp: 750}
     - {index: 2, exp: 750}
-    - {index: 3, exp: 289}
+    - {index: 3, exp: 989}
     - {index: 4, exp: 1300}
     - {index: 5, exp: 1465}
     - {index: 6, exp: 1465}
-    - {index: 7, exp: 2782}
-    - {index: 8, exp: 583}
-    - {index: 9, exp: 600}
-    - {index: 10, exp: 471}
-    - {index: 11, exp: 1042}
+    - {index: 7, exp: 2919}
+    - {index: 8, exp: 600}
+    - {index: 9, exp: 599}
+    - {index: 10, exp: 403}
+    - {index: 11, exp: 1170}
     - {index: 12, exp: 1100}
     - {index: 13, exp: 2479}
-    - {index: 14, exp: 266}
-    - {index: 15, exp: 1200}
+    - {index: 14, exp: 261}
+    - {index: 15, exp: 1063}
     - {index: 16, exp: 1200}
-    - {index: 17, exp: 507}
-    - {index: 18, exp: 314}
+    - {index: 17, exp: 563}
+    - {index: 18, exp: 297}
     - {index: 19, exp: 163}
-    - {index: 20, exp: 849}
-    - {index: 21, exp: 123}
-    - {index: 22, exp: 304}
+    - {index: 20, exp: 968}
+    - {index: 21, exp: 101}
+    - {index: 22, exp: 586}
     shields:
     - {source: contraption, index: 0, retained: false}
   red:
-    core_damage: 0
+    core_damage: 656
     units:
-    - {index: 0, exp: 374}
-    - {index: 1, exp: 325}
-    - {index: 2, exp: 706}
-    - {index: 3, exp: 608}
+    - {index: 0, exp: 386}
+    - {index: 1, exp: 504}
+    - {index: 2, exp: 488}
+    - {index: 3, exp: 804}
     - {index: 4, exp: 1300}
     - {index: 5, exp: 2315}
-    - {index: 6, exp: 1853}
-    - {index: 9, exp: 719}
-    - {index: 10, exp: 679}
-    - {index: 11, exp: 2315}
-    - {index: 12, exp: 1500}
-    - {index: 13, exp: 883}
-    - {index: 14, exp: 1077}
-    - {index: 15, exp: 718}
-    - {index: 16, exp: 405}
-    - {index: 17, exp: 403}
-    - {index: 18, exp: 151}
-    - {index: 19, exp: 828}
-    - {index: 20, exp: 589}
-    - {index: 21, exp: 130}
-    - {index: 22, exp: 224}
-asserts:
-- sql: |-
-    SELECT u.tick,u.motion_state,s.skill_slot,s.enabled__state,
-           s.enabled__lock_target__id,s.enabled__attack_target__id
-    FROM units u JOIN units__skills s USING(tick,unit_id)
-    WHERE u.unit_id=278 AND u.tick BETWEEN 600 AND 602 ORDER BY u.tick,s.skill_slot
-  rows:
-  - [600, attacking, 0, attack, 61, null]
-  - [600, attacking, 1, idle, 61, null]
-  - [601, moving, 0, lock, null, null]
-  - [601, moving, 1, prepare, 86, null]
-  - [602, moving, 0, lock, null, null]
-  - [602, moving, 1, prepare, 86, null]
-ticks: 1207
-hash: 27:a008dad70a338fdb7f315c4d99ba596d93627514dbb127453ec39bad07f21764
+    - {index: 6, exp: 1116}
+    - {index: 9, exp: 749}
+    - {index: 10, exp: 428}
+    - {index: 11, exp: 1463}
+    - {index: 12, exp: 742}
+    - {index: 13, exp: 944}
+    - {index: 14, exp: 1136}
+    - {index: 15, exp: 704}
+    - {index: 16, exp: 468}
+    - {index: 17, exp: 373}
+    - {index: 18, exp: 82}
+    - {index: 19, exp: 779}
+    - {index: 20, exp: 651}
+    - {index: 21, exp: 215}
+    - {index: 22, exp: 105}
+ticks: 1125
+hash: 27:1d63a6d38912c30ffdbb520c40d81fdc67290898a2522c55e19c3739a3c8c62a

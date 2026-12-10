@@ -25,15 +25,14 @@ red:
   - {name: smoke_bomb, positions: [{x: 60, y: -40}, {x: -60, y: -40}]}
 outcome:
   blue:
-    core_damage: 350
+    core_damage: 570
     units:
     - {index: 0, exp: 80}
-    - {index: 1, exp: 200}
-    - {index: 2, exp: 320}
+    - {index: 2, exp: 80}
   red:
     core_damage: 0
     units:
-    - {index: 1, exp: 200}
-    - {index: 2, exp: 400}
-ticks: 521
-hash: 27:66ac890a668b715ccf9d2c90a1fb7733bb97464cf8d4f16502993dd9f65f979f
+    - {index: 0, exp: 250}
+    - {index: 1, exp: 350}
+ticks: 397
+hash: 27:b08ea596e6c18a837e72a5f931d15c830e241108478a4510b6546a805373d6d8

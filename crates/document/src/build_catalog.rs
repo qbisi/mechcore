@@ -2064,7 +2064,7 @@ mod tests {
         assert_eq!(catalog.constructions.len(), 3);
         assert_eq!(catalog.contraptions.len(), 3);
         assert_eq!(catalog.commander_skills.len(), 25);
-        assert_eq!(catalog.equipments.len(), 23);
+        assert_eq!(catalog.equipments.len(), 26);
         assert_eq!(catalog.officers.len(), 104);
         assert_eq!(catalog.blueprints.len(), 7);
         assert_eq!(catalog.energy_tower_skills.len(), 5);

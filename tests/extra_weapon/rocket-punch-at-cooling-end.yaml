@@ -15,7 +15,7 @@ blue:
   blueprints: [defense_enhancement_ii]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: fortress, index: 0, position: {x: -210, y: -50}, level: 8, exp: 10764/10764, equipments: [small_amplifying_core]}
+  - {name: fortress, index: 0, position: {x: -210, y: -50}, level: 8, exp: 10764/10764, equipments: [basic_amplifying_core]}
   - {name: rhino, index: 1, position: {x: -65, y: -155}, level: 2, source: delivered}
   - {name: arclight, index: 2, position: {x: -120, y: -250}, level: 7, source: joined}
   constructions:
@@ -66,4 +66,4 @@ asserts:
   - [113, 0, lock, -1, 0]
   - [113, 2, attack, 0, 0]
 ticks: 1154
-hash: 27:16ed4b07372ab7063b3840980d8b170c682c330e03d246c12bfaeb8c1679714f
+hash: 27:51dfbba8425eb56b95544ec3532bf415cf484ae5fee112f84174481b15448b75

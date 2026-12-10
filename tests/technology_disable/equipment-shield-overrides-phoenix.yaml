@@ -34,15 +34,15 @@ red:
   - {name: mobile_beacon, positions: [{x: 240, y: 115}, {x: 46, y: 63}, {x: 155, y: -35}]}
 outcome:
   blue:
-    core_damage: 113
+    core_damage: 33
     units:
     - {index: 0, exp: 5297}
-    - {index: 1, exp: 3800}
+    - {index: 1, exp: 6200}
   red:
     core_damage: 0
     units:
     - {index: 0, exp: 2919}
-    - {index: 1, exp: 4700}
+    - {index: 1, exp: 2450}
     missiles:
     - {index: 0, retained: false}
 asserts:
@@ -64,5 +64,5 @@ asserts:
   - [158, 1, 1, 57]
   - [159, 1, 1, 57]
   - [160, 1, 1, 57]
-ticks: 1577
-hash: 27:04bc128475e3c575c8ac0f40de0cadc3095df945ed45841be6228e6e8faa2231
+ticks: 1665
+hash: 27:169fff928071acb1a9332cde43a82b1d5146a92d464f237f6c642a898a89b865

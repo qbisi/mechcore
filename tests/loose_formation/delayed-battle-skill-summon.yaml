@@ -26,7 +26,7 @@ red:
     crawler: [subterranean_blitz, acidic_explosion, loose_formation, mechanical_rage, impact_drill, replicate]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: crawler, index: 0, position: {x: 75, y: -290}, level: 4, exp: 1010/2021, equipments: [secondary_fire_control_system]}
+  - {name: crawler, index: 0, position: {x: 75, y: -290}, level: 4, exp: 1010/2021, equipments: [basic_fire_control_system]}
   - {name: typhoon, index: 1, position: {x: 190, y: -300}, source: delivered}
   - {name: fortress, index: 2, position: {x: -260, y: -190}, level: 5, source: joined}
   constructions:
@@ -40,15 +40,14 @@ outcome:
   blue:
     core_damage: 0
     units:
-    - {index: 0, exp: 870}
-    - {index: 1, exp: 8118}
-    - {index: 2, exp: 346}
-    missiles:
-    - {index: 0, retained: false}
+    - {index: 0, exp: 787}
+    - {index: 1, exp: 7883}
+    - {index: 2, exp: 879}
   red:
     core_damage: 350
     units:
-    - {index: 0, exp: 2021}
+    - {index: 0, exp: 1310}
+    - {index: 1, exp: 1950}
     - {index: 2, exp: 320}
 asserts:
 - sql: |
@@ -63,5 +62,5 @@ asserts:
   - [56, 32, 39921695100, -108875615481]
   - [56, 33, 44042775273, -107263012671]
   - [56, 34, 68675883704, -74680250304]
-ticks: 963
-hash: 27:5e5d68258c810553dfa821fce5403432a5ed0a8958be14e487fac314fec01a4c
+ticks: 934
+hash: 27:d5f614210b63687fad2809d7316912099b069f96b5c1d10e6cd9d83c6c29d786

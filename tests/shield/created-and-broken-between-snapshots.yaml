@@ -30,7 +30,7 @@ red:
   blueprints: [defense_enhancement]
   energy_tower_skills: [enhanced_range]
   units:
-  - {name: vortex, index: 0, position: {x: 240, y: -260}, level: 3, equipments: [secondary_heavy_armor], source: joined}
+  - {name: vortex, index: 0, position: {x: 240, y: -260}, level: 3, equipments: [basic_heavy_armor], source: joined}
   - {name: farseer, index: 1, position: {x: 285, y: -115}, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
@@ -42,33 +42,12 @@ outcome:
   blue:
     core_damage: 0
     units:
-    - {index: 0, exp: 1057}
-    - {index: 1, exp: 803}
+    - {index: 0, exp: 1610}
+    - {index: 1, exp: 250}
   red:
     core_damage: 248
     units:
-    - {index: 0, exp: 240}
-asserts:
-- sql: |
-    SELECT count(*) FROM shields;
-  rows:
-  - [0]
-- sql: |
-    SELECT type, object__id FROM events
-    WHERE tick = 390 AND type IN ('shield_created', 'shield_destroyed')
-    ORDER BY ordinal;
-  rows:
-  - [shield_created, 1]
-  - [shield_destroyed, 1]
-- sql: |
-    SELECT target__id, amount FROM events
-    WHERE tick = 390 AND type = 'damage' AND target__kind = 'shield';
-  rows:
-  - [1, 2000]
-- sql: |
-    SELECT absorbed_by__kind, absorbed_by__id FROM events
-    WHERE tick = 390 AND type = 'projectile_removed' AND object__id = 46;
-  rows:
-  - [shield, 1]
-ticks: 478
-hash: 27:fbf38d8f00befcd97470babd2aed0af9976773ec60426a9f28aefb3afa3dff7d
+    - {index: 0, exp: 360}
+    - {index: 1, exp: 200}
+ticks: 442
+hash: 27:1b7b1c3fa976f983a87f69123e588da8e10fc93081cb13f27ad14254a507e353

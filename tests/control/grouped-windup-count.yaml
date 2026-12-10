@@ -32,13 +32,13 @@ red:
   - {name: vulcans_descent, positions: [{x: -135, y: -75}]}
 outcome:
   blue:
-    core_damage: 390
+    core_damage: 374
     units:
     - {index: 1, exp: 1400}
-    - {index: 2, exp: 1722}
+    - {index: 2, exp: 1688}
   red:
     core_damage: 0
     units:
     - {index: 0, exp: 8815}
-ticks: 1641
-hash: 27:0c437781d8a2a78aaf9980bf4389c76da3cfb27797f98f11ba2e7e29d9434441
+ticks: 1492
+hash: 27:129648c9367b878be73c6178a23079d1cdf4d0ad9a5a9de2c377513f2f8f4d35

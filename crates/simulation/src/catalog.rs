@@ -66,11 +66,11 @@ mod tests {
         assert_eq!(parsed.constructions.len(), 3);
         assert_eq!(parsed.contraptions.len(), 3);
         assert_eq!(parsed.commander_skills.len(), 25);
-        assert_eq!(parsed.equipments.len(), 23);
+        assert_eq!(parsed.equipments.len(), 26);
         assert_eq!(parsed.officers.len(), 104);
         assert_eq!(parsed.blueprints.len(), 7);
         assert_eq!(parsed.energy_tower_skills.len(), 5);
         assert_eq!(parsed.advance_teams.len(), 29);
-        assert_eq!(parsed.unit_reinforcements.len(), 537);
+        assert_eq!(parsed.unit_reinforcements.len(), 497);
     }
 }

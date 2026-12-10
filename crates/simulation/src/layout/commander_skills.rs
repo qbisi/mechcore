@@ -54,9 +54,17 @@ pub(crate) enum TerrainEffect {
     /// `FogController`: an attack range rate on every ranged skill.
     Fog { attack_range_rate: i64 },
     /// `FogSandController`: an attack range rate on every ranged skill, as
-    /// a fog's, and a rate on the remote hits every unit takes.
+    /// a fog's, and a rate on the remote hits every unit takes (pre-2.1).
     FogSand {
         attack_range_rate: i64,
+        remote_damage_rate: i64,
+    },
+    /// `FogSandController` (2.1+): inherits `BuffItemController` to write its
+    /// buff (`4008`) on units standing in the sand fog while holding a rate on
+    /// remote hits in the unit's `DataSet`.
+    FogSandBuff {
+        buff: SkillBuff,
+        period_ticks: i32,
         remote_damage_rate: i64,
     },
     /// `GroundFireController`: `Config.groundFireDamage` on entering, and
@@ -424,6 +432,10 @@ pub(crate) struct SkillBuff {
     /// `currentLifeDisposableChangeRate`, an `FPoint` raw rate of the unit's
     /// life it changes by once, as it is written.
     pub(crate) current_life_rate: i64,
+    /// `attackRangeChangeRate`, an `FPoint` raw rate on the main skill's range.
+    pub(crate) attack_range_rate: i64,
+    /// `extraAttackRangeChangeRate`, an `FPoint` raw rate on extra skills' range.
+    pub(crate) extra_attack_range_rate: i64,
 }
 
 impl SkillBuff {
@@ -436,6 +448,8 @@ impl SkillBuff {
             || self.move_speed_rate < 0
             || self.amplify_damage_rate > 0
             || self.attack_range_value < 0
+            || self.attack_range_rate < 0
+            || self.extra_attack_range_rate < 0
     }
 }
 
@@ -1001,9 +1015,15 @@ fn terrain_effect(named: &str, row: &TerrainSkillRow, fire: GroundFire) -> Resul
     let fire_period = i32::try_from(ticks(fire.interval)?)
         .map_err(|_| Error::new("a fire's interval outlasts a fight"))?;
     let effect = match row.kind {
-        TerrainKind::Fog => TerrainEffect::Fog {
-            attack_range_rate: row.attack_range_change_rate,
-        },
+        TerrainKind::Fog => {
+            if let Some(buff) = &row.buff {
+                buff_terrain(named, skill_buff(named, buff)?)?
+            } else {
+                TerrainEffect::Fog {
+                    attack_range_rate: row.attack_range_change_rate,
+                }
+            }
+        }
         TerrainKind::Oil | TerrainKind::Acid => {
             let Some(buff) = &row.buff else {
                 return Err(Error::new(format!(
@@ -1211,7 +1231,7 @@ fn buff_effect(named: &str, row: &BuffSkillRow) -> Result<SkillEffect> {
 
 /// The buff a sub-effect writes, as `BuffSystem.AddBuff` reads its row.
 /// A terrain that writes its buff on what stands in it.
-fn buff_terrain(named: &str, buff: SkillBuff) -> Result<TerrainEffect> {
+pub(crate) fn buff_terrain(named: &str, buff: SkillBuff) -> Result<TerrainEffect> {
     Ok(TerrainEffect::Buff {
         buff,
         // `BuffItemController.Add`: the buff's duration in ticks, less one,
@@ -1242,26 +1262,17 @@ pub(crate) struct ItemBuff {
     pub(crate) life_change_rate: i64,
     pub(crate) step_time_raw: i64,
     pub(crate) attack_range_value: i64,
+    pub(crate) attack_range_rate: i64,
+    pub(crate) extra_attack_range_rate: i64,
 }
 
-/// A buff source's `BuffRangeItem` as the terrain it leaves: an acid of
-/// `range` whole metres, `life` `FPoint` raw seconds and `rounds`, whose
-/// `BuffItemController` keeps its buff on the units in it as a battle
-/// skill's acid does.
-///
-/// # Errors
-///
-/// Returns an error when the terrain or its buff outlasts a fight.
-pub(crate) fn buff_item_terrain(
-    named: &str,
-    (range, life, rounds): (i64, i64, i32),
-    buff: &ItemBuff,
-) -> Result<TerrainSpec> {
+/// Convert an [`ItemBuff`] into a [`SkillBuff`].
+pub(crate) fn item_skill_buff(named: &str, buff: &ItemBuff) -> Result<SkillBuff> {
     let fight_ticks = |raw: i64, what: &str| -> Result<u32> {
         u32::try_from(ticks(raw)?)
             .map_err(|_| Error::new(format!("{named}'s {what} outlasts a fight")))
     };
-    let skill_buff = SkillBuff {
+    Ok(SkillBuff {
         id: buff.id,
         divide: buff.divide,
         additive: buff.additive,
@@ -1275,12 +1286,32 @@ pub(crate) fn buff_item_terrain(
         step_ticks: fight_ticks(buff.step_time_raw, "buff's step")?,
         attack_range_value: buff.attack_range_value,
         current_life_rate: 0,
-    };
+        attack_range_rate: buff.attack_range_rate,
+        extra_attack_range_rate: buff.extra_attack_range_rate,
+    })
+}
+
+/// A buff source's `BuffRangeItem` as the terrain it leaves: an acid of
+/// `range` whole metres, `life` `FPoint` raw seconds and `rounds`, whose
+/// `BuffItemController` keeps its buff on the units in it as a battle
+/// skill's acid does.
+///
+/// # Errors
+///
+/// Returns an error when the terrain or its buff outlasts a fight.
+pub(crate) fn buff_item_terrain(
+    named: &str,
+    (range, life, rounds): (i64, i64, i32),
+    skill_buff: SkillBuff,
+) -> Result<TerrainSpec> {
     let life_ticks = match life {
         0 => None,
         life => Some(
-            i32::try_from(fight_ticks(life, "terrain")?)
-                .map_err(|_| Error::new(format!("{named}'s terrain outlasts a fight")))?,
+            i32::try_from(
+                u32::try_from(ticks(life)?)
+                    .map_err(|_| Error::new(format!("{named}'s terrain outlasts a fight")))?,
+            )
+            .map_err(|_| Error::new(format!("{named}'s terrain outlasts a fight")))?,
         ),
     };
     Ok(TerrainSpec {
@@ -1322,6 +1353,8 @@ pub(crate) fn technology_buff(named: &str, buff: &BuffConfig) -> Result<SkillBuf
             .map_err(|_| Error::new(format!("{named}'s buff steps beyond a fight")))?,
         attack_range_value: buff.attack_range_value,
         current_life_rate: buff.current_life_rate,
+        attack_range_rate: buff.attack_range_rate,
+        extra_attack_range_rate: buff.extra_attack_range_rate,
     })
 }
 
@@ -1354,6 +1387,8 @@ fn skill_buff(named: &str, buff: &BuffRow) -> Result<SkillBuff> {
             .map_err(|_| Error::new(format!("{named}'s buff steps beyond a fight")))?,
         attack_range_value: 0,
         current_life_rate: 0,
+        attack_range_rate: buff.attack_range_rate,
+        extra_attack_range_rate: buff.extra_attack_range_rate,
     })
 }
 
@@ -1521,15 +1556,28 @@ fn fall(start_raw: i64, move_time_raw: i64, speed_raw: i64, floor_raw: i64) -> R
 pub(crate) fn sand_fog(source: crate::modifier::MoveAbilityRangeItem) -> Result<TerrainSpec> {
     let life_ticks = i32::try_from(ticks(source.life_time)?)
         .map_err(|_| Error::new("a sand fog outlasts a fight"))?;
+    let effect = if let Some(buff) = source.buff {
+        let period_ticks = i32::try_from(buff.ticks)
+            .map_err(|_| Error::new("a sand fog's buff outlasts a fight"))?
+            .saturating_sub(1)
+            .max(1);
+        TerrainEffect::FogSandBuff {
+            buff,
+            period_ticks,
+            remote_damage_rate: source.remote_damage_rate,
+        }
+    } else {
+        TerrainEffect::FogSand {
+            attack_range_rate: source.attack_range_rate,
+            remote_damage_rate: source.remote_damage_rate,
+        }
+    };
     Ok(TerrainSpec {
         kind: TerrainKind::FogSand,
         radius_q32: source.range,
         life_ticks: Some(life_ticks),
         rounds: 1,
-        effect: TerrainEffect::FogSand {
-            attack_range_rate: source.attack_range_rate,
-            remote_damage_rate: source.remote_damage_rate,
-        },
+        effect,
         burns: None,
     })
 }

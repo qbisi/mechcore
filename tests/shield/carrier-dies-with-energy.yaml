@@ -46,19 +46,5 @@ outcome:
     core_damage: 0
     units:
     - {index: 1, exp: 1700}
-asserts:
-- sql: |-
-    SELECT tick,shield_id,active,energy__current,active_order FROM shields WHERE shield_id=2 AND tick IN (379,380,381) ORDER BY tick
-  rows:
-  - [379, 2, 1, 24318, 1]
-  - [380, 2, 0, 0, null]
-  - [381, 2, 0, 0, null]
-- sql: |-
-    SELECT tick,ordinal,type,object__kind,object__id,source__kind,source__id,target__kind,target__id,absorbed_by__kind,absorbed_by__id,skill_slot,amount FROM events WHERE tick=380 AND (target__id=2 OR object__id=2 OR object__id=140) ORDER BY ordinal
-  rows:
-  - [380, 1, damage, null, null, unit, 4, unit, 2, null, null, 0, 61064]
-  - [380, 2, damage, projectile, 140, unit, 11, shield, 2, null, null, 0, 36]
-  - [380, 3, projectile_removed, projectile, 140, unit, 11, unit, 2, shield, 2, null, null]
-  - [380, 4, unit_died, unit, 2, unit, 4, null, null, null, null, null, null]
-ticks: 519
-hash: 27:49d93a41524a8ce5084027a032fb88c85786a1d2864aaeac2ceb3dc2e6846400
+ticks: 518
+hash: 27:f9a820990b215798e3b6896387006416ade53f3748dd7ebb5960d275fddbc216

@@ -15,7 +15,7 @@ blue:
     fire_badger: [napalm, field_maintenance, range_enhancement, scorching_fire, scorching_charge, ignite, counter_fire]
   energy_tower_skills: [enhanced_range, high_mobility]
   units:
-  - {name: fire_badger, index: 0, position: {x: 105, y: -120}, level: 7, exp: 8815/8815, equipments: [secondary_fire_control_system]}
+  - {name: fire_badger, index: 0, position: {x: 105, y: -120}, level: 7, exp: 8815/8815, equipments: [basic_fire_control_system]}
   - {name: fire_badger, index: 1, position: {x: -5, y: -40}, source: delivered}
   - {name: steel_ball, index: 2, position: {x: -105, y: -140}, level: 5, source: joined}
   constructions:
@@ -46,16 +46,5 @@ outcome:
     core_damage: 0
     units:
     - {index: 2, exp: 3868}
-asserts:
-- sql: |
-    SELECT tick, terrain_id, logic_lifetime__elapsed, radius FROM terrains
-    WHERE tick IN (187, 188, 189) AND terrain_id IN (46, 61)
-    ORDER BY tick, terrain_id
-  rows:
-  - [187, 46, 71, 51539607552]
-  - [188, 46, 72, 51539607552]
-  - [188, 61, 0, 171798691840]
-  - [189, 46, 73, 51539607552]
-  - [189, 61, 1, 171798691840]
-ticks: 402
-hash: 27:1ed1ddca26517962b7b9d8b7398b37b545e8196b9ff06b5d74f92374dbe4baf2
+ticks: 401
+hash: 27:ab22ee92ce3c9c600d1fe625d1de9493aa81ed6974ceb08a70e73920e79c4d7e

@@ -35,11 +35,12 @@ red:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
 outcome:
   blue:
-    core_damage: 586
+    core_damage: 570
     units:
-    - {index: 0, exp: 176}
+    - {index: 0, exp: 209}
+    - {index: 1, exp: 8}
     - {index: 2, exp: 145}
-    - {index: 3, exp: 138}
+    - {index: 3, exp: 96}
     - {index: 4, exp: 82}
     - {index: 5, exp: 60}
     - {index: 6, exp: 79}
@@ -49,8 +50,8 @@ outcome:
     - {index: 0, exp: 455}
     - {index: 1, exp: 207}
     - {index: 2, exp: 166}
-    - {index: 3, exp: 486}
+    - {index: 3, exp: 728}
     - {index: 5, exp: 35}
     - {index: 6, exp: 157}
-ticks: 842
-hash: 27:f17ad82fa0b8767fe0362a61f333ebb773995a2ca5eef164697b6196ab68f6cf
+ticks: 913
+hash: 27:469dd6938d6b5ef46ba8e8b9ac88f516ac76b1d1ac307d950a1e3a4d54f790bd

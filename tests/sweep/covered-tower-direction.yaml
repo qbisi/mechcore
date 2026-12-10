@@ -36,8 +36,8 @@ outcome:
   blue:
     core_damage: 596
     units:
-    - {index: 0, exp: 1175}
-    - {index: 1, exp: 150}
+    - {index: 0, exp: 1275}
+    - {index: 1, exp: 50}
     shields:
     - {source: contraption, index: 0, retained: false}
   red:
@@ -53,4 +53,4 @@ asserts:
   - [638, shield, 1, 30872]
   - [640, shield, 1, 25127]
 ticks: 961
-hash: 27:a97f0af59e10717fb5e18bf8ac103af697b4aa411d8fd453815d73ed895f5886
+hash: 27:090ba37aba3fb1a2f906661530df9a3776a009883bc2f2ae2d36c01a2944b538

@@ -26,7 +26,7 @@ red:
   blueprints: [defense_enhancement_ii]
   energy_tower_skills: [enhanced_range, high_mobility]
   units:
-  - {name: arclight, index: 0, position: {x: -90, y: -30}, level: 2, exp: 845/1690, rotated: true, equipments: [secondary_heavy_armor]}
+  - {name: arclight, index: 0, position: {x: -90, y: -30}, level: 2, exp: 845/1690, rotated: true, equipments: [basic_heavy_armor]}
   - {name: marksman, index: 1, position: {x: -280, y: -140}, level: 3, source: delivered}
   - {name: marksman, index: 2, position: {x: 160, y: -220}, level: 2, source: joined}
   constructions:

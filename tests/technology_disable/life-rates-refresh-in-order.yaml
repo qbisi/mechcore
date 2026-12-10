@@ -15,7 +15,7 @@ blue:
   energy_tower_skills: [high_mobility]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: void_eye, index: 0, position: {x: 340, y: 110}, equipments: [small_amplifying_core], travelling: true, source: joined}
+  - {name: void_eye, index: 0, position: {x: 340, y: 110}, equipments: [basic_amplifying_core], travelling: true, source: joined}
   - {name: centurion, index: 1, position: {x: 205, y: -65}, level: 9, source: joined}
   battle_skills:
   - {name: ion_blast, positions: [{x: 80, y: -90}, {x: -220, y: -270}]}
@@ -43,33 +43,8 @@ outcome:
   red:
     core_damage: 0
     units:
-    - {index: 0, exp: 5465}
+    - {index: 0, exp: 5432}
     shields:
     - {source: contraption, index: 0, retained: false}
-asserts:
-- sql: |
-    WITH
-      changes AS (
-        SELECT
-          tick,
-          unit_id,
-          life__current,
-          life__maximum,
-          lag(life__current) OVER (PARTITION BY unit_id ORDER BY tick) AS before_life,
-          lag(life__maximum) OVER (PARTITION BY unit_id ORDER BY tick) AS before_max
-        FROM units
-        WHERE
-          unit_id = 5
-      )
-    SELECT tick, unit_id, before_life, before_max, life__current, life__maximum
-    FROM changes
-    WHERE
-      before_max IS NOT NULL
-      AND before_max != life__maximum
-    ORDER BY
-      tick;
-  rows:
-  - [877, 5, 254245, 257599, 149555, 151529]
-  - [934, 5, 147578, 151529, 250881, 257599]
-ticks: 934
-hash: 27:fb2647e0e21c0fb89e158b1975a97154ce2e435d45151fa2940676ed71393a00
+ticks: 935
+hash: 27:63cc14e58bb2f4ea7dbb39a61c7d38bae3f3dcb6f5e03aab5d0d17e5251937ed

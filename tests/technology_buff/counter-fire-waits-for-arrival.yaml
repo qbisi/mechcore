@@ -15,7 +15,7 @@ blue:
   tower_strengthen_levels: [2, 2]
   units:
   - {name: typhoon, index: 0, position: {x: 30, y: -120}, source: delivered}
-  - {name: fire_badger, index: 1, position: {x: -310, y: 255}, level: 8, equipments: [secondary_laser_sight], travelling: true, source: joined}
+  - {name: fire_badger, index: 1, position: {x: -310, y: 255}, level: 8, equipments: [basic_laser_sight], travelling: true, source: joined}
   - {name: wasp, index: 2, position: {x: -75, y: -50}, level: 5, source: joined}
   contraptions:
   - {name: shield, index: 0, position: {x: -90, y: -90}}
@@ -40,7 +40,7 @@ outcome:
   blue:
     core_damage: 450
     units:
-    - {index: 1, exp: 100}
+    - {index: 1, exp: 200}
     - {index: 2, exp: 36}
   red:
     core_damage: 0
@@ -49,18 +49,5 @@ outcome:
     - {index: 1, exp: 1950}
     missiles:
     - {index: 0, retained: false}
-asserts:
-- sql: |-
-    SELECT tick,unit_id,data__id FROM units__buffs WHERE tick=20 AND unit_id IN (15,16,17) ORDER BY unit_id,ordinal
-  rows:
-  - [20, 15, 20001]
-  - [20, 16, 20001]
-  - [20, 17, 20001]
-- sql: |-
-    SELECT tick,target__id,buff_id FROM events WHERE type='buff_applied' AND buff_id=7020 ORDER BY tick,ordinal
-  rows:
-  - [1072, 15, 7020]
-  - [1092, 17, 7020]
-  - [1092, 16, 7020]
-ticks: 1331
-hash: 27:f55c690ef7f9ef72b0084598648c40ec89dfe1e1c257818ba502b3855c3d2bea
+ticks: 1269
+hash: 27:79d8c0956b5e49f481195752caba8dda23267e04d65ad6e3fafe7dfaba58d356

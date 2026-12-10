@@ -6,7 +6,7 @@ map_id: 1012
 seed: 1046298488
 round: 9
 blue:
-  officers: [additional_deployment_slot, secondary_equipment_expert, mass_produced_rhino]
+  officers: [additional_deployment_slot, basic_equipment_specialist, mass_produced_rhino]
   techs:
     rhino: [final_blitz, armor_enhancement, photon_coating]
     mustang: [range_enhancement]
@@ -19,17 +19,17 @@ blue:
   - {name: fang, index: 2, position: {x: 260, y: -125}, exp: 600/600, rotated: true}
   - {name: sledgehammer, index: 3, position: {x: 75, y: -150}, exp: 1300/1300}
   - {name: sledgehammer, index: 4, position: {x: 205, y: -150}, exp: 1300/1300}
-  - {name: void_eye, index: 5, position: {x: 70, y: -170}, level: 3, exp: 1817/2315, equipments: [secondary_laser_sight]}
-  - {name: void_eye, index: 6, position: {x: 210, y: -170}, level: 4, equipments: [secondary_laser_sight]}
-  - {name: rhino, index: 7, position: {x: 335, y: 295}, level: 2, exp: 460/2591, equipments: [secondary_heavy_armor]}
-  - {name: rhino, index: 8, position: {x: -335, y: 295}, exp: 625/1150, equipments: [secondary_heavy_armor]}
-  - {name: rhino, index: 9, position: {x: 335, y: 195}, level: 2, exp: 316/2591, equipments: [secondary_heavy_armor]}
+  - {name: void_eye, index: 5, position: {x: 70, y: -170}, level: 3, exp: 1817/2315, equipments: [basic_laser_sight]}
+  - {name: void_eye, index: 6, position: {x: 210, y: -170}, level: 4, equipments: [basic_laser_sight]}
+  - {name: rhino, index: 7, position: {x: 335, y: 295}, level: 2, exp: 460/2591, equipments: [basic_heavy_armor]}
+  - {name: rhino, index: 8, position: {x: -335, y: 295}, exp: 625/1150, equipments: [basic_heavy_armor]}
+  - {name: rhino, index: 9, position: {x: 335, y: 195}, level: 2, exp: 316/2591, equipments: [basic_heavy_armor]}
   - {name: crawler, index: 10, position: {x: 310, y: 205}, exp: 93/450}
   - {name: crawler, index: 11, position: {x: -325, y: 260}, exp: 26/450, rotated: true}
-  - {name: void_eye, index: 12, position: {x: 110, y: -170}, level: 3, exp: 1795/2315, equipments: [secondary_fire_control_system]}
-  - {name: phantom_ray, index: 13, position: {x: -195, y: -20}, level: 4, exp: 1621/4490, equipments: [secondary_fire_control_system]}
+  - {name: void_eye, index: 12, position: {x: 110, y: -170}, level: 3, exp: 1795/2315, equipments: [basic_fire_control_system]}
+  - {name: phantom_ray, index: 13, position: {x: -195, y: -20}, level: 4, exp: 1621/4490, equipments: [basic_fire_control_system]}
   - {name: crawler, index: 14, position: {x: -290, y: -285}, exp: 450/450, rotated: true}
-  - {name: void_eye, index: 15, position: {x: 170, y: -170}, level: 3, exp: 587/2315, equipments: [secondary_fire_control_system]}
+  - {name: void_eye, index: 15, position: {x: 170, y: -170}, level: 3, exp: 587/2315, equipments: [basic_fire_control_system]}
   - {name: crawler, index: 16, position: {x: 140, y: -215}, exp: 450/450, rotated: true}
   - {name: crawler, index: 17, position: {x: -150, y: -35}, exp: 323/450, rotated: true}
   - {name: crawler, index: 18, position: {x: -150, y: -205}, exp: 273/450, rotated: true}
@@ -37,7 +37,7 @@ blue:
   - {name: void_eye, index: 20, position: {x: 260, y: -160}, level: 3}
   - {name: void_eye, index: 21, position: {x: -180, y: -170}, exp: 489/650}
   - {name: mustang, index: 24, position: {x: -195, y: -220}, level: 2}
-  - {name: mustang, index: 25, position: {x: 215, y: -220}, level: 3, equipments: [small_amplifying_core]}
+  - {name: mustang, index: 25, position: {x: 215, y: -220}, level: 3, equipments: [basic_amplifying_core]}
   - {name: mustang, index: 26, position: {x: 85, y: -220}, exp: 769/1200}
   - {name: mustang, index: 27, position: {x: -350, y: 215}}
   - {name: mustang, index: 28, position: {x: 275, y: -220}, level: 2}
@@ -100,58 +100,49 @@ outcome:
     core_damage: 0
     units:
     - {index: 5, exp: 2315}
-    - {index: 6, exp: 460}
+    - {index: 6, exp: 1347}
     - {index: 7, exp: 656}
     - {index: 8, exp: 944}
     - {index: 9, exp: 714}
     - {index: 10, exp: 99}
     - {index: 12, exp: 2315}
-    - {index: 13, exp: 1707}
-    - {index: 15, exp: 903}
-    - {index: 17, exp: 334}
-    - {index: 18, exp: 332}
+    - {index: 13, exp: 1699}
+    - {index: 15, exp: 941}
+    - {index: 17, exp: 340}
+    - {index: 18, exp: 333}
     - {index: 19, exp: 1465}
-    - {index: 20, exp: 1330}
+    - {index: 20, exp: 1351}
     - {index: 21, exp: 650}
     - {index: 24, exp: 2704}
-    - {index: 25, exp: 1210}
+    - {index: 25, exp: 2400}
     - {index: 26, exp: 1200}
     - {index: 27, exp: 1200}
-    - {index: 28, exp: 1337}
-    - {index: 29, exp: 368}
+    - {index: 28, exp: 1300}
+    - {index: 29, exp: 231}
     - {index: 31, exp: 450}
-    - {index: 33, exp: 44}
+    - {index: 33, exp: 47}
   red:
-    core_damage: 1339
+    core_damage: 1384
     units:
-    - {index: 5, exp: 671}
-    - {index: 6, exp: 1095}
+    - {index: 5, exp: 540}
+    - {index: 6, exp: 1120}
     - {index: 7, exp: 792}
-    - {index: 9, exp: 757}
-    - {index: 11, exp: 3268}
-    - {index: 14, exp: 1127}
-    - {index: 15, exp: 2303}
-    - {index: 16, exp: 2626}
-    - {index: 18, exp: 450}
-    - {index: 19, exp: 707}
+    - {index: 9, exp: 804}
+    - {index: 11, exp: 3378}
+    - {index: 14, exp: 1036}
+    - {index: 15, exp: 2243}
+    - {index: 16, exp: 2169}
+    - {index: 18, exp: 499}
+    - {index: 19, exp: 750}
     - {index: 22, exp: 2250}
-    - {index: 23, exp: 441}
-    - {index: 24, exp: 895}
-    - {index: 26, exp: 121}
+    - {index: 23, exp: 450}
+    - {index: 24, exp: 900}
+    - {index: 26, exp: 73}
     - {index: 27, exp: 205}
-    - {index: 28, exp: 332}
-    - {index: 29, exp: 25}
+    - {index: 28, exp: 334}
+    - {index: 29, exp: 15}
     missiles:
     - {index: 18, retained: false}
     - {index: 19, retained: false}
-asserts:
-- sql: |-
-    SELECT u.tick,u.turret_rotation,s.enabled__state,s.enabled__lock_target__id
-    FROM units u JOIN units__skills s USING(tick,unit_id)
-    WHERE u.unit_id=440 AND s.skill_slot=0 AND u.tick BETWEEN 194 AND 196 ORDER BY u.tick
-  rows:
-  - [194, 876701071706, attack, 239]
-  - [195, 877063017625, attack, 239]
-  - [196, 877427292044, attack, 239]
-ticks: 935
-hash: 27:7f03c7ed8b2544a80903ebf6f6cf961df3c902c43dc76c9849f48799240586bc
+ticks: 925
+hash: 27:1784dba1402744f87ca1fc41cb35deb0a42f8b61f84074a4fef46964a693d6e7

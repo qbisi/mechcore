@@ -16,7 +16,7 @@ blue:
   blueprints: [defense_enhancement_ii]
   energy_tower_skills: [high_mobility]
   units:
-  - {name: wraith, index: 0, position: {x: -15, y: -215}, level: 7, exp: 14167/14167, equipments: [secondary_laser_sight]}
+  - {name: wraith, index: 0, position: {x: -15, y: -215}, level: 7, exp: 14167/14167, equipments: [basic_laser_sight]}
   - {name: hound, index: 1, position: {x: 180, y: -170}, level: 4, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}

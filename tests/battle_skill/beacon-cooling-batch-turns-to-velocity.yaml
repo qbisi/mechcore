@@ -15,7 +15,7 @@ blue:
   energy_tower_skills: [high_mobility]
   units:
   - {name: typhoon, index: 0, position: {x: 80, y: -70}, source: delivered}
-  - {name: hound, index: 1, position: {x: 310, y: 250}, level: 2, equipments: [secondary_fire_control_system], travelling: true, source: joined}
+  - {name: hound, index: 1, position: {x: 310, y: 250}, level: 2, equipments: [basic_fire_control_system], travelling: true, source: joined}
   - {name: phoenix, index: 2, position: {x: 190, y: -120}, level: 6, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
@@ -70,4 +70,4 @@ asserts:
   - [84, 837858864815, null]
   - [85, 827121446615, 9]
 ticks: 110
-hash: 27:3acc0750c08619a8c6578b1de5c8dcc09ec8c97011d21b353df7ffe5eeea9fbe
+hash: 27:d65fe27f1c9838b60bfe595f432815060a6544b1aa178cf3a007a886a0490c98

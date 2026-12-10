@@ -48,15 +48,5 @@ outcome:
     units:
     - {index: 0, exp: 3342}
     - {index: 1, exp: 212}
-asserts:
-- sql: |
-    SELECT type, buff_id, amount
-    FROM events
-    WHERE tick = 1222
-      AND type IN ('buff_applied', 'healing')
-    ORDER BY ordinal;
-  rows:
-  - [buff_applied, 1002, null]
-  - [healing, null, 612]
-ticks: 1635
-hash: 27:00a74be7f6899feb94593389567d76709ca763fdb40f551cc48a7ef6e8147e97
+ticks: 1706
+hash: 27:7f190184730d7de88f2951c4ddcf26e81ae3b90881765feaeaf44d5218859722

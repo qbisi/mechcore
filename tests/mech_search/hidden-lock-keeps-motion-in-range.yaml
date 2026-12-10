@@ -15,7 +15,7 @@ blue:
   energy_tower_skills: [enhanced_range, high_mobility]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: sandworm, index: 0, position: {x: 340, y: 170}, level: 4, exp: 8981/8981, rotated: true, equipments: [secondary_fire_control_system]}
+  - {name: sandworm, index: 0, position: {x: 340, y: 170}, level: 4, exp: 8981/8981, rotated: true, equipments: [basic_fire_control_system]}
   - {name: typhoon, index: 1, position: {x: -280, y: -100}, source: delivered}
   - {name: sandworm, index: 2, position: {x: 150, y: -230}, level: 3, source: joined}
   constructions:
@@ -44,7 +44,7 @@ red:
   - {name: underground_threat, positions: [{x: -250, y: -255}]}
 outcome:
   blue:
-    core_damage: 827
+    core_damage: 837
     units:
     - {index: 1, exp: 120}
     - {index: 2, exp: 1300}
@@ -66,5 +66,5 @@ asserts:
   - [20, normal, attacking, unit, 4]
   - [21, hide, attacking, unit, 4]
   - [22, hide, attacking, unit, 4]
-ticks: 1311
-hash: 27:2640af5705e124c8ae3704df3ae23867f3093056782d7a8e33c4919ea879082b
+ticks: 1346
+hash: 27:9e4c51d9264417ffaad005302a492849e1e8f21211b1c3b4ead11c0420073405

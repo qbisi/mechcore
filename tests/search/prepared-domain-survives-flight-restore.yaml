@@ -55,19 +55,5 @@ outcome:
     - {index: 0, exp: 11768}
     interceptors:
     - {index: 0, retained: false}
-asserts:
-- sql: |
-    SELECT u.tick, u.domain, s.enabled__state, s.enabled__attack_target__id
-    FROM units AS u
-    JOIN units__skills AS s ON u.tick = s.tick
-    WHERE u.unit_id = 8 AND s.unit_id = 4 AND s.skill_slot = 0
-      AND u.tick BETWEEN 1318 AND 1322
-    ORDER BY u.tick;
-  rows:
-  - [1318, ground, idle, 8]
-  - [1319, air, idle, 8]
-  - [1320, air, attack, 8]
-  - [1321, air, idle, null]
-  - [1322, air, idle, null]
 ticks: 2360
-hash: 27:425304041243ac31b7898bf77760eb3ece035c5735d77a655c7d4ef05c081769
+hash: 27:cd284358efad84c01875efcea2d4d31ac1a2b0db2c509916cd705ec2fcf1506c

@@ -14,7 +14,7 @@ blue:
   energy_tower_skills: [enhanced_range]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: sledgehammer, index: 0, position: {x: -95, y: -200}, level: 7, equipments: [secondary_laser_sight], source: joined}
+  - {name: sledgehammer, index: 0, position: {x: -95, y: -200}, level: 7, equipments: [basic_laser_sight], source: joined}
   - {name: crawler, index: 1, position: {x: -175, y: -250}, level: 6, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
@@ -62,4 +62,4 @@ asserts:
   - [5, 1724]
   - [13, 1724]
 ticks: 1940
-hash: 27:ca826f995f295cc00824fe2c5711a29b690b1f1bd161c05309d7f06c35517e1b
+hash: 27:4b4577a8b2cfa8c5c7aaa73df125cb58cd9e7731fd7ccea0c46270a86b6e3aa2

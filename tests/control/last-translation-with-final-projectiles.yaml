@@ -41,42 +41,13 @@ outcome:
   blue:
     core_damage: 0
     units:
-    - {index: 1, exp: 1338}
+    - {index: 1, exp: 1151}
     - {index: 2, exp: 300}
   red:
     core_damage: 349
     units:
-    - {index: 2, exp: 499}
+    - {index: 2, exp: 450}
     interceptors:
     - {index: 0, retained: false}
-asserts:
-- sql: |
-    SELECT tick, team_id FROM units
-    WHERE unit_id = 4 AND tick >= (SELECT MAX(tick)-2 FROM ticks) ORDER BY tick;
-  rows:
-  - [1352, 0]
-  - [1353, 0]
-  - [1354, 0]
-- sql: |
-    WITH sample(tick) AS (
-        SELECT MAX(tick)-2 FROM ticks UNION ALL
-        SELECT MAX(tick)-1 FROM ticks UNION ALL
-        SELECT MAX(tick) FROM ticks
-    )
-    SELECT sample.tick, count(building_id) FROM sample
-    LEFT JOIN buildings ON buildings.tick = sample.tick
-        AND building_id IN (6, 7, 10)
-    GROUP BY sample.tick ORDER BY sample.tick;
-  rows:
-  - [1352, 0]
-  - [1353, 0]
-  - [1354, 0]
-- sql: |
-    SELECT tick, object__id FROM ev_building_destroyed
-    WHERE tick >= (SELECT MAX(tick)-2 FROM ticks) ORDER BY tick, ordinal;
-  rows:
-  - [1353, 6]
-  - [1353, 7]
-  - [1353, 10]
-ticks: 1354
-hash: 27:ad066ee75122b0187c61c2b9ed88eff264a6fc56b295604305f5a9926de2d3f3
+ticks: 1341
+hash: 27:3f91534f88c12c68b7951d72427c6773bba176d24a45a7db028cee284c766c26

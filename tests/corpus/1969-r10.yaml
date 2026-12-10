@@ -7,7 +7,7 @@ map_id: 1012
 seed: 1771558635
 round: 10
 blue:
-  officers: [mass_production_fire_control_system, efficient_tech_research, fortified_specialist]
+  officers: [mass_produced_fire_control_system, efficient_tech_research, fortified_specialist]
   techs:
     vulcan: [range_enhancement, scorching_fire]
     mustang: [aerial_specialization, range_enhancement]
@@ -34,11 +34,11 @@ blue:
   - {name: wasp, index: 16, position: {x: 245, y: -20}, exp: 900/900}
   - {name: wasp, index: 17, position: {x: 70, y: -155}, exp: 900/900, rotated: true}
   - {name: wasp, index: 18, position: {x: 120, y: -135}, level: 2, exp: 1228/2028, rotated: true}
-  - {name: vulcan, index: 19, position: {x: -200, y: -130}, level: 2, exp: 1421/5453, equipments: [secondary_fire_control_system]}
+  - {name: vulcan, index: 19, position: {x: -200, y: -130}, level: 2, exp: 1421/5453, equipments: [basic_fire_control_system]}
   - {name: crawler, index: 20, position: {x: 310, y: 35}, exp: 103/450}
   - {name: mustang, index: 21, position: {x: -85, y: -200}, level: 3}
-  - {name: mustang, index: 22, position: {x: 255, y: -80}, level: 4, equipments: [secondary_fire_control_system]}
-  - {name: mustang, index: 23, position: {x: -175, y: -210}, level: 3, equipments: [secondary_fire_control_system]}
+  - {name: mustang, index: 22, position: {x: 255, y: -80}, level: 4, equipments: [basic_fire_control_system]}
+  - {name: mustang, index: 23, position: {x: -175, y: -210}, level: 3, equipments: [basic_fire_control_system]}
   - {name: hound, index: 25, position: {x: -220, y: -50}, level: 2, exp: 107/1690}
   - {name: hound, index: 26, position: {x: -50, y: -40}, level: 2, exp: 123/1690}
   - {name: crawler, index: 27, position: {x: -95, y: -20}, exp: 41/450}
@@ -56,7 +56,7 @@ blue:
   - {name: vulcans_descent, positions: [{x: -271, y: -101}]}
   - {name: electromagnetic_impact, positions: [{x: 203, y: 105}]}
 red:
-  officers: [supply_specialist, mass_production_fire_control_system, efficient_tech_research]
+  officers: [supply_specialist, mass_produced_fire_control_system, efficient_tech_research]
   techs:
     wasp: [aerial_specialization, range_enhancement]
     fang: [portable_shield]
@@ -71,7 +71,7 @@ red:
   - {name: crawler, index: 2, position: {x: 140, y: -135}, exp: 450/450, rotated: true}
   - {name: fire_badger, index: 3, position: {x: 85, y: -70}, level: 2, exp: 3154/3154}
   - {name: fire_badger, index: 4, position: {x: 175, y: -70}, level: 2, exp: 3154/3154}
-  - {name: void_eye, index: 5, position: {x: 130, y: -80}, level: 5, equipments: [secondary_fire_control_system]}
+  - {name: void_eye, index: 5, position: {x: 130, y: -80}, level: 5, equipments: [basic_fire_control_system]}
   - {name: void_eye, index: 6, position: {x: 220, y: -80}, level: 4, exp: 1916/2919}
   - {name: marksman, index: 7, position: {x: 190, y: -90}, level: 4, exp: 2919/2919}
   - {name: void_eye, index: 8, position: {x: 20, y: -80}, level: 3}
@@ -86,8 +86,8 @@ red:
   - {name: phantom_ray, index: 17, position: {x: 15, y: -100}, exp: 868/1000}
   - {name: void_eye, index: 18, position: {x: 170, y: -100}, level: 4, rotated: true}
   - {name: void_eye, index: 19, position: {x: -20, y: -110}, level: 2, rotated: true}
-  - {name: wasp, index: 20, position: {x: -215, y: -130}, level: 2, exp: 2028/2028, equipments: [secondary_fire_control_system]}
-  - {name: wasp, index: 21, position: {x: -265, y: -130}, level: 2, exp: 125/2028, equipments: [secondary_fire_control_system]}
+  - {name: wasp, index: 20, position: {x: -215, y: -130}, level: 2, exp: 2028/2028, equipments: [basic_fire_control_system]}
+  - {name: wasp, index: 21, position: {x: -265, y: -130}, level: 2, exp: 125/2028, equipments: [basic_fire_control_system]}
   - {name: wasp, index: 22, position: {x: -165, y: -130}, level: 3, exp: 2722/3206, equipments: [explosive_ammo]}
   - {name: wasp, index: 23, position: {x: 235, y: -220}, level: 2, exp: 2028/2028}
   - {name: wasp, index: 24, position: {x: -115, y: -130}, level: 2, exp: 646/2028}
@@ -116,32 +116,32 @@ red:
   - {name: electromagnetic_impact, positions: [{x: -105, y: 73}]}
 outcome:
   blue:
-    core_damage: 99
+    core_damage: 33
     units:
-    - {index: 2, exp: 807}
-    - {index: 3, exp: 836}
-    - {index: 4, exp: 848}
-    - {index: 5, exp: 360}
+    - {index: 2, exp: 789}
+    - {index: 3, exp: 859}
+    - {index: 4, exp: 859}
+    - {index: 5, exp: 355}
     - {index: 6, exp: 450}
     - {index: 9, exp: 198}
-    - {index: 11, exp: 826}
-    - {index: 12, exp: 1579}
-    - {index: 13, exp: 5390}
-    - {index: 14, exp: 274}
+    - {index: 11, exp: 837}
+    - {index: 12, exp: 1531}
+    - {index: 13, exp: 5432}
+    - {index: 14, exp: 247}
     - {index: 15, exp: 4410}
-    - {index: 18, exp: 1232}
-    - {index: 19, exp: 2541}
+    - {index: 18, exp: 1245}
+    - {index: 19, exp: 2689}
     - {index: 20, exp: 132}
-    - {index: 21, exp: 366}
-    - {index: 22, exp: 4906}
-    - {index: 23, exp: 2434}
+    - {index: 21, exp: 434}
+    - {index: 22, exp: 5377}
+    - {index: 23, exp: 1700}
     - {index: 25, exp: 162}
     - {index: 26, exp: 126}
     - {index: 28, exp: 2704}
-    - {index: 29, exp: 3072}
+    - {index: 29, exp: 4274}
     - {index: 30, exp: 1500}
-    - {index: 31, exp: 1241}
-    - {index: 32, exp: 1500}
+    - {index: 31, exp: 1242}
+    - {index: 32, exp: 711}
     shields:
     - {source: contraption, index: 5, retained: false}
     - {source: contraption, index: 6, retained: false}
@@ -155,20 +155,20 @@ outcome:
     - {index: 1, exp: 392}
     - {index: 5, exp: 3387}
     - {index: 6, exp: 2919}
-    - {index: 8, exp: 1872}
-    - {index: 17, exp: 949}
+    - {index: 8, exp: 1686}
+    - {index: 17, exp: 953}
     - {index: 18, exp: 2919}
     - {index: 19, exp: 1465}
     - {index: 21, exp: 167}
     - {index: 22, exp: 2777}
     - {index: 24, exp: 2028}
     - {index: 25, exp: 450}
-    - {index: 26, exp: 1226}
+    - {index: 26, exp: 1132}
     - {index: 27, exp: 789}
-    - {index: 28, exp: 404}
+    - {index: 28, exp: 393}
     - {index: 29, exp: 1343}
     - {index: 30, exp: 30}
-    - {index: 31, exp: 796}
+    - {index: 31, exp: 753}
     - {index: 32, exp: 210}
     - {index: 33, exp: 30}
     - {index: 34, exp: 650}
@@ -182,5 +182,5 @@ outcome:
     - {index: 10, retained: false}
     - {index: 11, retained: false}
     - {index: 12, retained: false}
-ticks: 1322
-hash: 27:dc8c8904fbff660600642507e4cedd3b9f83a45828e193e22e5d0edd66ad9bd9
+ticks: 1387
+hash: 27:c9720794cf7c42ef8645849f83f95ee49b7fb7e59912c4e4d1a479270a88ed28

@@ -19,7 +19,7 @@ blue:
   energy_tower_skills: [enhanced_range]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: wasp, index: 0, position: {x: 275, y: -200}, level: 5, exp: 2344/4689, equipments: [secondary_laser_sight]}
+  - {name: wasp, index: 0, position: {x: 275, y: -200}, level: 5, exp: 2344/4689, equipments: [basic_laser_sight]}
   - {name: sabertooth, index: 1, position: {x: 165, y: -65}, source: delivered}
   - {name: wasp, index: 2, position: {x: 5, y: -180}, level: 8, source: joined}
   contraptions:

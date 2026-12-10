@@ -55,36 +55,36 @@ outcome:
   blue:
     core_damage: 0
     units:
-    - {index: 0, exp: 381}
+    - {index: 0, exp: 514}
     - {index: 1, exp: 600}
-    - {index: 2, exp: 480}
-    - {index: 4, exp: 909}
-    - {index: 5, exp: 2191}
-    - {index: 6, exp: 827}
-    - {index: 7, exp: 387}
-    - {index: 8, exp: 386}
-    - {index: 9, exp: 1946}
-    - {index: 10, exp: 1592}
-    - {index: 11, exp: 187}
-    - {index: 12, exp: 250}
-    - {index: 13, exp: 2677}
-    - {index: 14, exp: 15}
+    - {index: 2, exp: 466}
+    - {index: 4, exp: 906}
+    - {index: 5, exp: 1374}
+    - {index: 6, exp: 1185}
+    - {index: 7, exp: 373}
+    - {index: 8, exp: 420}
+    - {index: 9, exp: 1735}
+    - {index: 10, exp: 1415}
+    - {index: 11, exp: 168}
+    - {index: 12, exp: 254}
+    - {index: 13, exp: 3384}
+    - {index: 14, exp: 16}
   red:
-    core_damage: 486
+    core_damage: 350
     units:
-    - {index: 0, exp: 404}
-    - {index: 1, exp: 208}
-    - {index: 2, exp: 416}
-    - {index: 3, exp: 387}
-    - {index: 4, exp: 1000}
-    - {index: 5, exp: 1276}
+    - {index: 0, exp: 411}
+    - {index: 1, exp: 120}
+    - {index: 2, exp: 439}
+    - {index: 3, exp: 456}
+    - {index: 4, exp: 803}
+    - {index: 5, exp: 1690}
     - {index: 6, exp: 1690}
-    - {index: 7, exp: 359}
-    - {index: 8, exp: 1821}
-    - {index: 9, exp: 1018}
-    - {index: 10, exp: 178}
-    - {index: 11, exp: 121}
-    - {index: 12, exp: 116}
-    - {index: 13, exp: 41}
-ticks: 1038
-hash: 27:5d920d76649f450b12a9c35d9ee091bdc546f4e57be123de5bbd908bfd2ea05b
+    - {index: 7, exp: 443}
+    - {index: 8, exp: 2593}
+    - {index: 9, exp: 1279}
+    - {index: 10, exp: 169}
+    - {index: 11, exp: 128}
+    - {index: 12, exp: 55}
+    - {index: 13, exp: 66}
+ticks: 1194
+hash: 27:da92f9522cba1cc7b3229c5f8e10210fa61624bc1c3ba79581b62fb961f1fa65

@@ -41,21 +41,21 @@ outcome:
   blue:
     core_damage: 0
     units:
-    - {index: 1, exp: 100}
-    - {index: 3, exp: 66}
-    - {index: 8, exp: 1066}
+    - {index: 1, exp: 200}
+    - {index: 3, exp: 266}
+    - {index: 8, exp: 766}
     - {index: 9, exp: 1966}
   red:
     core_damage: 250
     units:
     - {index: 0, exp: 287}
     - {index: 1, exp: 482}
-    - {index: 2, exp: 403}
+    - {index: 2, exp: 415}
     - {index: 3, exp: 314}
-    - {index: 4, exp: 686}
+    - {index: 4, exp: 626}
     - {index: 5, exp: 471}
     - {index: 7, exp: 256}
-    - {index: 8, exp: 805}
+    - {index: 8, exp: 853}
     - {index: 9, exp: 33}
-ticks: 1483
-hash: 27:b0bcbe1c652f7f4988b469472528b2d53242fc0c1cfc9d8359ff8746106f36af
+ticks: 1447
+hash: 27:cf9baca5176c439a7ce424594c2cdcaa3f5a7fe1b63790fc72d99f8feac02c61

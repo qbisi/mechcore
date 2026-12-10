@@ -63,41 +63,41 @@ red:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
 outcome:
   blue:
-    core_damage: 466
+    core_damage: 0
     units:
-    - {index: 0, exp: 450}
+    - {index: 0, exp: 473}
     - {index: 1, exp: 600}
     - {index: 2, exp: 543}
-    - {index: 5, exp: 206}
-    - {index: 6, exp: 337}
-    - {index: 7, exp: 862}
-    - {index: 8, exp: 600}
-    - {index: 9, exp: 1167}
-    - {index: 10, exp: 600}
+    - {index: 5, exp: 307}
+    - {index: 6, exp: 344}
+    - {index: 7, exp: 871}
+    - {index: 8, exp: 583}
+    - {index: 9, exp: 1222}
+    - {index: 10, exp: 594}
     - {index: 11, exp: 1400}
-    - {index: 12, exp: 392}
-    - {index: 14, exp: 797}
+    - {index: 12, exp: 263}
+    - {index: 14, exp: 831}
     - {index: 15, exp: 1400}
     - {index: 16, exp: 64}
-    - {index: 17, exp: 57}
+    - {index: 17, exp: 73}
     missiles:
     - {index: 0, retained: false}
   red:
-    core_damage: 0
+    core_damage: 350
     units:
     - {index: 0, exp: 750}
-    - {index: 2, exp: 750}
-    - {index: 5, exp: 406}
-    - {index: 6, exp: 427}
-    - {index: 9, exp: 1826}
+    - {index: 2, exp: 647}
+    - {index: 5, exp: 228}
+    - {index: 6, exp: 450}
+    - {index: 9, exp: 1032}
     - {index: 10, exp: 23}
-    - {index: 11, exp: 913}
+    - {index: 11, exp: 528}
     - {index: 12, exp: 592}
     - {index: 13, exp: 34}
     - {index: 14, exp: 38}
-    - {index: 15, exp: 288}
-    - {index: 16, exp: 649}
-    - {index: 17, exp: 2250}
-    - {index: 18, exp: 220}
-ticks: 1326
-hash: 27:7765254c107643bccde3d8079b00dff7c079c1a6c3ef385e0d8cc2b12e4abc56
+    - {index: 15, exp: 281}
+    - {index: 16, exp: 1561}
+    - {index: 17, exp: 1675}
+    - {index: 18, exp: 170}
+ticks: 1516
+hash: 27:963f2d5b1945c7c31d3a063a546dfade2c75485acadbe629c9b9ffc9d5c5a240

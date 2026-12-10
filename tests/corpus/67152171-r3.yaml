@@ -32,7 +32,7 @@ blue:
   battle_skills:
   - {name: heavy_missile_strike, positions: [{x: -168, y: 218}]}
 red:
-  officers: [secondary_equipment_expert]
+  officers: [basic_equipment_specialist]
   techs:
     steel_ball: [kinetic_charge]
   units:
@@ -43,10 +43,10 @@ red:
   - {name: steel_ball, index: 4, position: {x: 185, y: -280}, level: 2}
   - {name: vortex, index: 5, position: {x: -140, y: -140}, exp: 68/750}
   - {name: vortex, index: 6, position: {x: 140, y: -140}, exp: 526/750}
-  - {name: mustang, index: 7, position: {x: -185, y: -250}, exp: 422/1200, equipments: [secondary_fire_control_system]}
-  - {name: mustang, index: 8, position: {x: 185, y: -250}, exp: 657/1200, equipments: [secondary_fire_control_system]}
+  - {name: mustang, index: 7, position: {x: -185, y: -250}, exp: 422/1200, equipments: [basic_fire_control_system]}
+  - {name: mustang, index: 8, position: {x: 185, y: -250}, exp: 657/1200, equipments: [basic_fire_control_system]}
   - {name: wasp, index: 9, position: {x: 280, y: -165}, rotated: true, source: joined}
-  - {name: wasp, index: 10, position: {x: -280, y: -175}, rotated: true, equipments: [small_amplifying_core], source: joined}
+  - {name: wasp, index: 10, position: {x: -280, y: -175}, rotated: true, equipments: [basic_amplifying_core], source: joined}
   - {name: crawler, index: 11, position: {x: 250, y: -155}, rotated: true, source: joined}
   - {name: crawler, index: 12, position: {x: -250, y: -165}, rotated: true, source: joined}
   constructions:
@@ -59,32 +59,32 @@ outcome:
   blue:
     core_damage: 0
     units:
-    - {index: 0, exp: 929}
+    - {index: 0, exp: 405}
     - {index: 1, exp: 650}
     - {index: 2, exp: 650}
     - {index: 3, exp: 1200}
-    - {index: 4, exp: 702}
+    - {index: 4, exp: 969}
     - {index: 5, exp: 1200}
-    - {index: 6, exp: 822}
-    - {index: 7, exp: 493}
+    - {index: 6, exp: 820}
+    - {index: 7, exp: 760}
     - {index: 8, exp: 449}
     - {index: 9, exp: 402}
-    - {index: 10, exp: 580}
+    - {index: 10, exp: 147}
     - {index: 11, exp: 168}
   red:
-    core_damage: 571
+    core_damage: 572
     units:
     - {index: 0, exp: 272}
     - {index: 1, exp: 231}
     - {index: 2, exp: 211}
     - {index: 3, exp: 1000}
-    - {index: 4, exp: 1529}
+    - {index: 4, exp: 1458}
     - {index: 6, exp: 750}
-    - {index: 7, exp: 680}
+    - {index: 7, exp: 646}
     - {index: 8, exp: 1200}
     - {index: 9, exp: 11}
     - {index: 11, exp: 3}
     shields:
     - {source: contraption, index: 1, retained: false}
-ticks: 1561
-hash: 27:3028215bd5c07543abdf024d01527264aee6ac33fa9cfae10b289e260e0b52d5
+ticks: 1462
+hash: 27:212ba431d57b9fcee0b1620fcc942bc23ab14cb156fc5837daa95d66e25233e6

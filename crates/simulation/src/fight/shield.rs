@@ -53,6 +53,12 @@ pub(in crate::fight) struct EnergyShield {
     /// `AdvancedEnergyShieldController.energyRecord`: the energy it had as
     /// it was switched off, which it gets back.
     energy_record: i64,
+    /// `AdvancedEnergyShieldController.GetRecoverInterval`: ticks before a
+    /// depleted carried shield reactivates full (`0` = never).
+    recover_ticks: u32,
+    /// `AdvancedEnergyShieldController.recoverTick`: next tick at which a
+    /// depleted shield may reactivate.
+    recover_due_tick: u64,
 }
 
 /// A shield a unit carries into the fight: its side, where it starts, how
@@ -67,6 +73,8 @@ pub(in crate::fight) struct CarriedShieldPlacement {
     pub(in crate::fight) owner: u64,
     /// Whether its owner opens the fight travelling in from a flank.
     pub(in crate::fight) travelling: bool,
+    /// Ticks before a depleted carried shield reactivates full (`0` = never).
+    pub(in crate::fight) recover_ticks: u32,
 }
 
 /// `AdvancedEnergyShieldSystem`: every battlefield shield standing, and what
@@ -134,6 +142,8 @@ fn initialize_shields(
             active: true,
             enabled: true,
             energy_record: 0,
+            recover_ticks: 0,
+            recover_due_tick: 0,
         })
         .chain(carried.iter().map(|shield| EnergyShield {
             deployment_index: None,
@@ -154,6 +164,8 @@ fn initialize_shields(
             active: !shield.travelling,
             enabled: true,
             energy_record: 0,
+            recover_ticks: shield.recover_ticks,
+            recover_due_tick: 0,
         }))
         .collect::<Vec<_>>();
     // A shield whose owner travels in comes after its side's others: of 14
@@ -384,6 +396,39 @@ impl Simulation {
         self.shield.standing.insert(after, shield);
     }
 
+    /// `GroupAdvancedEnergyShieldManager.Update` ->
+    /// `AdvancedEnergyShieldController.Update`: while a carried shield holds
+    /// energy, push its `recover_due_tick` forward to `step + recover_ticks`;
+    /// once depleted, reactivate it full when `step >= recover_due_tick` and
+    /// its owner's technologies are not disabled.
+    pub(in crate::fight) fn step_carried_shield_recovery(&mut self, step: u64) {
+        let mut reactivate = Vec::new();
+        for shield in &mut self.shield.standing {
+            let Some(owner) = shield.owner else {
+                continue;
+            };
+            if shield.recover_ticks == 0 || !shield.enabled {
+                continue;
+            }
+            let Some(actor) = self.actors.get(&owner) else {
+                continue;
+            };
+            if !actor.alive() || actor.travelling {
+                continue;
+            }
+            let interval = u64::from(shield.recover_ticks);
+            if shield.energy > 0 {
+                shield.recover_due_tick = step.saturating_add(interval);
+            } else if step >= shield.recover_due_tick && !actor.technology_disabled() {
+                shield.recover_due_tick = step.saturating_add(interval);
+                reactivate.push(owner);
+            }
+        }
+        for owner in reactivate {
+            self.activate_carried_shield(owner);
+        }
+    }
+
     /// Every standing shield as the snapshot holds it.
     pub(in crate::fight) fn shield_states(&self) -> Vec<ShieldState> {
         let mut order = BTreeMap::<u32, u32>::new();
@@ -479,6 +524,8 @@ impl Simulation {
             active: true,
             enabled: true,
             energy_record: 0,
+            recover_ticks: 0,
+            recover_due_tick: 0,
         };
         self.shield.created.push(event(
             Some(shield.object_ref()),

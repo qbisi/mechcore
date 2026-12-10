@@ -41,7 +41,7 @@ blue:
   battle_skills:
   - {name: shield_airdrop, positions: [{x: -141, y: -42}]}
 red:
-  officers: [mass_production_fire_control_system, advanced_targeting_system, cost_control_specialist]
+  officers: [mass_produced_fire_control_system, advanced_targeting_system, cost_control_specialist]
   techs:
     hound: [range_enhancement]
   blueprints: [defense_enhancement, attack_enhancement_ii]
@@ -53,7 +53,7 @@ red:
   - {name: sledgehammer, index: 4, position: {x: -80, y: -175}, level: 2, exp: 606/2929, rotated: true}
   - {name: crawler, index: 5, position: {x: -135, y: -190}, exp: 450/450}
   - {name: crawler, index: 6, position: {x: 135, y: -190}, exp: 127/450}
-  - {name: hound, index: 7, position: {x: -110, y: -170}, level: 2, exp: 781/1690, equipments: [secondary_fire_control_system]}
+  - {name: hound, index: 7, position: {x: -110, y: -170}, level: 2, exp: 781/1690, equipments: [basic_fire_control_system]}
   - {name: hound, index: 8, position: {x: 110, y: -170}, level: 2}
   - {name: hound, index: 9, position: {x: 0, y: -250}, level: 3, equipments: [haste_module]}
   - {name: fang, index: 10, position: {x: -140, y: -225}, exp: 42/600, rotated: true}
@@ -67,8 +67,8 @@ red:
   - {name: fang, index: 18, position: {x: 240, y: -285}, rotated: true}
   - {name: crawler, index: 19, position: {x: 130, y: -285}, exp: 25/450, rotated: true}
   - {name: fang, index: 20, position: {x: -140, y: -115}, exp: 50/600, rotated: true}
-  - {name: fortress, index: 21, position: {x: 260, y: -200}, equipments: [secondary_fire_control_system], source: joined}
-  - {name: fortress, index: 22, position: {x: -280, y: -50}, equipments: [secondary_fire_control_system], source: joined}
+  - {name: fortress, index: 21, position: {x: 260, y: -200}, equipments: [basic_fire_control_system], source: joined}
+  - {name: fortress, index: 22, position: {x: -280, y: -50}, equipments: [basic_fire_control_system], source: joined}
   - {name: crawler, index: 23, position: {x: -275, y: -20}, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
@@ -123,4 +123,4 @@ outcome:
     - {index: 21, exp: 1600}
     - {index: 22, exp: 138}
 ticks: 980
-hash: 27:45561e5fa0a5f965b009952e7c668e5184d597c36ad62125d865c4bbc354ec95
+hash: 27:50acbfc315dedccfff10ffdcfcce4f8c6546830c3edc0df540d05bedef4dfc08

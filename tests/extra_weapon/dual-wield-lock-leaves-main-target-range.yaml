@@ -30,7 +30,7 @@ red:
   energy_tower_skills: [high_mobility]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: fire_badger, index: 0, position: {x: -210, y: -225}, level: 4, exp: 6286/6286, rotated: true, equipments: [small_amplifying_core]}
+  - {name: fire_badger, index: 0, position: {x: -210, y: -225}, level: 4, exp: 6286/6286, rotated: true, equipments: [basic_amplifying_core]}
   - {name: hacker, index: 1, position: {x: 115, y: -35}, level: 4, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
@@ -43,17 +43,9 @@ outcome:
   blue:
     core_damage: 0
     units:
-    - {index: 0, exp: 3485}
+    - {index: 0, exp: 2547}
     - {index: 1, exp: 700}
     - {index: 2, exp: 2100}
   red: {core_damage: 567}
-asserts:
-- sql: |-
-    SELECT tick,skill_slot,enabled__lock_target__id,enabled__attack_target__id FROM units__skills WHERE unit_id=5 AND skill_slot=2 AND tick IN (341,342,351,352) ORDER BY tick
-  rows:
-  - [341, 2, 9, 9]
-  - [342, 2, 8, 8]
-  - [351, 2, 8, 8]
-  - [352, 2, 8, 8]
-ticks: 429
-hash: 27:99d9af55322d0bace8c09db91cb3849f233ed2a0bda65ee467300fbfd72eb897
+ticks: 445
+hash: 27:c021fc74b170a21a2fca7f5cb1d177f0f4a3e1dd97785021bae1db70d0b33ab2

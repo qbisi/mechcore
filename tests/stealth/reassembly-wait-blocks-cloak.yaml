@@ -15,7 +15,7 @@ blue:
   blueprints: [attack_enhancement_ii]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: typhoon, index: 0, position: {x: -350, y: 50}, level: 2, equipments: [small_amplifying_core], travelling: true, source: joined}
+  - {name: typhoon, index: 0, position: {x: -350, y: 50}, level: 2, equipments: [basic_amplifying_core], travelling: true, source: joined}
   - {name: melting_point, index: 1, position: {x: -190, y: -230}, level: 6, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
@@ -60,4 +60,4 @@ asserts:
   - [5, 32, 32]
   - [7, 32, 32]
 ticks: 1136
-hash: 27:21b63aa897d2431229510896413f8b455a5ee300b2d1209b1108dd9a74c6eed1
+hash: 27:c975d977abbdc808bc573cbd06b7caaeb6ee5e38adb1a8f7d914cac05f03b2d3

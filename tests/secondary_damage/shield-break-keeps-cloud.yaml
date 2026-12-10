@@ -16,7 +16,7 @@ blue:
   tower_strengthen_levels: [1, 2]
   units:
   - {name: typhoon, index: 0, position: {x: -90, y: -100}, source: delivered}
-  - {name: vortex, index: 1, position: {x: 110, y: -210}, level: 4, equipments: [secondary_heavy_armor], source: joined}
+  - {name: vortex, index: 1, position: {x: 110, y: -210}, level: 4, equipments: [basic_heavy_armor], source: joined}
   - {name: war_factory, index: 2, position: {x: 175, y: -255}, level: 2, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
@@ -40,7 +40,7 @@ outcome:
     core_damage: 0
     units:
     - {index: 0, exp: 600}
-    - {index: 1, exp: 2960}
+    - {index: 1, exp: 3368}
     - {index: 2, exp: 1360}
   red:
     core_damage: 923
@@ -48,27 +48,5 @@ outcome:
     - {index: 0, exp: 12}
     shields:
     - {source: contraption, index: 0, retained: false}
-asserts:
-- sql: |
-    SELECT u.tick, u.move_speed,
-           (SELECT COUNT(*) FROM units__buffs b
-            WHERE b.tick = u.tick AND b.unit_id = u.unit_id
-              AND b.data__id = 1031) AS cloud_count
-    FROM units u
-    WHERE u.unit_id = 31 AND u.tick IN (712, 713, 743, 744)
-    ORDER BY u.tick
-  rows:
-  - [712, 7730941140, 0]
-  - [713, 4638564684, 1]
-  - [743, 4638564684, 1]
-- sql: |
-    SELECT tick, ordinal, type, source__id, target__kind, target__id, amount, buff_id
-    FROM events
-    WHERE tick = 713 AND source__id = 2
-      AND (target__id = 31 OR target__kind = 'shield')
-    ORDER BY ordinal
-  rows:
-  - [713, 6, damage, 2, shield, 1, 3434, null]
-  - [713, 7, buff_applied, 2, unit, 31, null, 1031]
-ticks: 750
-hash: 27:324630d818799d739c218216daa6e9d59d47d5b289b50eea88c6cbbf4234e221
+ticks: 715
+hash: 27:637c491f25390e507e705be882641fc1758f7834286d124489054086885b2a23

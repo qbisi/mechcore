@@ -61,5 +61,5 @@ asserts:
     WHERE unit_id = 14 AND skill_slot = 1 AND tick = 1032;
   rows:
   - [544387104885]
-ticks: 1280
-hash: 27:0082fec0257e6ab1ec37941b7a7cad2b5d2379c4ab53c29fcf9c2c826a2aa1b5
+ticks: 1265
+hash: 27:4e19c8613f32d51f00c09295497a33943ee31924af60960060c5127c8934949d

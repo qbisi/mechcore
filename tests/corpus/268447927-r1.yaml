@@ -11,13 +11,13 @@ map_id: 1011
 seed: 857911261
 round: 1
 blue:
-  officers: [secondary_equipment_expert]
+  officers: [basic_equipment_specialist]
   units:
   - {name: marksman, index: 0, position: {x: -220, y: -130}, source: joined}
   - {name: marksman, index: 1, position: {x: -140, y: -100}, source: joined}
   - {name: marksman, index: 2, position: {x: -70, y: -120}, source: joined}
   - {name: tarantula, index: 3, position: {x: -105, y: -75}, source: joined}
-  - {name: tarantula, index: 4, position: {x: -185, y: -75}, rotated: true, equipments: [secondary_fire_control_system], source: joined}
+  - {name: tarantula, index: 4, position: {x: -185, y: -75}, rotated: true, equipments: [basic_fire_control_system], source: joined}
   - {name: crawler, index: 5, position: {x: -90, y: -115}, rotated: true, source: joined}
   - {name: crawler, index: 6, position: {x: -200, y: -115}, rotated: true, source: joined}
   constructions:
