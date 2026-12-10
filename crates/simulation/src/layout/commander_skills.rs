@@ -204,13 +204,6 @@ pub(crate) struct ShieldSkillRow {
     pub(crate) sub_effect_move_time: i64,
 }
 
-/// The Shield Airdrop an earlier round left standing: `CS_EnergyShield`
-/// 800001, the only one a standard match holds.
-const STANDING_SHIELD_SKILL: i32 = 800_001;
-
-/// The Sticky Oil Bomb, whose oil stands into the next round.
-const STANDING_OIL_SKILL: i32 = 400_002;
-
 /// The oil a Sticky Oil Bomb of an earlier round left on a side: the line it
 /// was released along, and which of the points that line expands into still
 /// stand.
@@ -522,15 +515,20 @@ pub(crate) struct CommanderSkillEffects {
     terrains: Vec<TerrainSkillRow>,
     ground_fire: GroundFire,
     others: Vec<OtherSkillRow>,
+    standing_shield_skill: i32,
+    standing_oil_skill: i32,
 }
 
 impl CommanderSkillEffects {
-    /// Reads the tracked table.
+    /// Reads the tracked table using build bindings for standing shield and oil skills.
     ///
     /// # Errors
     ///
     /// Returns an error when the table is not the one this build reads.
-    pub(crate) fn load() -> Result<Self> {
+    pub(crate) fn load_with_bindings(
+        standing_shield_skill: i32,
+        standing_oil_skill: i32,
+    ) -> Result<Self> {
         let table: Table = serde_yaml::from_str(DEFAULT_EFFECTS).map_err(|error| {
             Error::new(format!("cannot read the commander skill table: {error}"))
         })?;
@@ -549,7 +547,18 @@ impl CommanderSkillEffects {
             terrains: table.terrain_skills,
             ground_fire: table.ground_fire,
             others: table.other_skills,
+            standing_shield_skill,
+            standing_oil_skill,
         })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn load() -> Result<Self> {
+        let doc = mechcore_document::CompiledCatalog::embedded().map_err(Error::new)?;
+        Self::load_with_bindings(
+            doc.bindings.standing_shield_skill,
+            doc.bindings.standing_oil_skill,
+        )
     }
 
     pub(crate) fn buff_skills(&self) -> &[BuffSkillRow] {
@@ -659,7 +668,7 @@ impl CommanderSkillEffects {
         let row = self
             .shields
             .iter()
-            .find(|row| row.id == STANDING_SHIELD_SKILL)
+            .find(|row| row.id == self.standing_shield_skill)
             .ok_or_else(|| Error::new("the Shield Airdrop is not in the table"))?;
         let (local_x, local_z) = (i64::from(position.x), i64::from(position.y));
         let (x, z) = if team == 0 {
@@ -688,7 +697,7 @@ impl CommanderSkillEffects {
         let row = self
             .terrains
             .iter()
-            .find(|row| row.id == STANDING_OIL_SKILL)
+            .find(|row| row.id == self.standing_oil_skill)
             .ok_or_else(|| Error::new("the Sticky Oil Bomb is not in the table"))?;
         let name = "sticky_oil_bomb";
         let SkillEffect::Terrain {

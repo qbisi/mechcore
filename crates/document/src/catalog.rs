@@ -55,7 +55,7 @@ pub(crate) const fn construction_spec(id: i32, width: i64, height: i64) -> Forma
     formation_spec(NativeFormation::Construction(id), Some((width, height)))
 }
 
-pub(crate) const fn resolve_unit_type(type_name: &str) -> Option<FormationSpec> {
+const fn bootstrap_resolve_unit_type(type_name: &str) -> Option<FormationSpec> {
     match type_name.as_bytes() {
         b"fortress" => Some(unit_spec(1, 40, 40)),
         b"marksman" => Some(unit_spec(2, 20, 20)),
@@ -103,7 +103,7 @@ pub(crate) const fn resolve_construction_type(type_name: &str) -> Option<Formati
     }
 }
 
-pub(crate) const fn resolve_contraption_type(type_name: &str) -> Option<FormationSpec> {
+const fn bootstrap_resolve_contraption_type(type_name: &str) -> Option<FormationSpec> {
     match type_name.as_bytes() {
         b"shield" => Some(formation_spec(NativeFormation::Contraption(10001), None)),
         b"missile" => Some(formation_spec(NativeFormation::Contraption(20001), None)),
@@ -180,21 +180,15 @@ pub const fn contraption_type_from_id(id: i32) -> Option<&'static str> {
 
 /// Static unrotated deployment footprint `(width, depth)` in metres for a construction type.
 #[must_use]
-pub const fn construction_footprint(type_name: &str) -> Option<(i64, i64)> {
-    match resolve_construction_type(type_name) {
-        Some(spec) => spec.footprint,
-        None => None,
-    }
+pub fn construction_footprint(type_name: &str) -> Option<(i64, i64)> {
+    crate::CompiledCatalog::with_current(|catalog| catalog.construction_footprint(type_name))
 }
 
 /// Static unrotated deployment footprint `(width, depth)` in metres for a contraption type,
 /// when that contraption occupies deployment space.
 #[must_use]
-pub const fn contraption_footprint(type_name: &str) -> Option<(i64, i64)> {
-    match resolve_contraption_type(type_name) {
-        Some(spec) => spec.footprint,
-        None => None,
-    }
+pub fn contraption_footprint(type_name: &str) -> Option<(i64, i64)> {
+    crate::CompiledCatalog::with_current(|catalog| catalog.contraption_footprint(type_name))
 }
 
 /// Static deployment footprint `(width, depth)` in metres shared by both fixed side towers.
@@ -251,7 +245,7 @@ pub const fn battle_skill_type_from_id(id: i32) -> Option<&'static str> {
 }
 
 #[allow(clippy::too_many_lines)] // Keep the build-pinned public catalog one-to-one and auditable.
-pub(crate) const fn resolve_battle_skill_type(type_name: &str) -> Option<BattleSkillSpec> {
+const fn bootstrap_resolve_battle_skill_type(type_name: &str) -> Option<BattleSkillSpec> {
     let spec = match type_name.as_bytes() {
         b"incendiary_bomb" => battle_skill_spec(
             100_002,
@@ -452,142 +446,196 @@ pub const CHAIN_BLUEPRINTS: [(i32, i32); 4] =
 /// The officer a chain blueprint hands out.
 #[must_use]
 pub fn chain_officer(blueprint: i32) -> Option<i32> {
-    CHAIN_BLUEPRINTS
-        .iter()
-        .find(|(chain, _)| *chain == blueprint)
-        .map(|(_, officer)| *officer)
+    crate::CompiledCatalog::with_current(|catalog| catalog.chain_officer(blueprint))
 }
 
 /// The chain blueprint that hands out an officer.
 #[must_use]
 pub fn chain_blueprint(officer: i32) -> Option<i32> {
-    CHAIN_BLUEPRINTS
-        .iter()
-        .find(|(_, granted)| *granted == officer)
-        .map(|(blueprint, _)| *blueprint)
+    crate::CompiledCatalog::with_current(|catalog| catalog.chain_blueprint(officer))
 }
 
 pub(crate) fn unit_id_from_type(type_name: &str) -> Option<i32> {
-    match resolve_unit_type(type_name)?.native {
-        NativeFormation::Unit(id) => Some(id),
-        NativeFormation::Construction(_) | NativeFormation::Contraption(_) => None,
-    }
+    crate::CompiledCatalog::with_current(|catalog| catalog.unit_id_from_type(type_name))
 }
 
-struct StaticCatalogTables {
-    unit_members: std::collections::BTreeMap<i32, u32>,
-    unit_names: std::collections::BTreeSet<String>,
-    unit_names_by_id: std::collections::BTreeMap<u32, String>,
-    construction_counts: std::collections::BTreeMap<String, u32>,
+pub(crate) fn resolve_unit_type(type_name: &str) -> Option<FormationSpec> {
+    crate::CompiledCatalog::with_current(|catalog| catalog.resolve_unit_type(type_name))
 }
 
-fn static_catalog_tables() -> &'static StaticCatalogTables {
-    use serde::Deserialize;
-    use std::sync::OnceLock;
+pub(crate) fn resolve_contraption_type(type_name: &str) -> Option<FormationSpec> {
+    crate::CompiledCatalog::with_current(|catalog| catalog.resolve_contraption_type(type_name))
+}
 
-    #[derive(Deserialize)]
-    struct UnitHeader {
-        type_name: String,
-        unit_type_id: i32,
-        formation: UnitFormationHeader,
-    }
-    #[derive(Deserialize)]
-    struct UnitFormationHeader {
-        members: u32,
-    }
-    #[derive(Deserialize)]
-    struct ConstructionFile {
-        constructions: Vec<ConstructionHeader>,
-    }
-    #[derive(Deserialize)]
-    struct ConstructionHeader {
-        #[serde(default)]
-        layout_name: Option<String>,
-        count: u32,
-    }
+pub(crate) fn resolve_battle_skill_type(type_name: &str) -> Option<BattleSkillSpec> {
+    crate::CompiledCatalog::with_current(|catalog| catalog.resolve_battle_skill_type(type_name))
+}
 
-    static TABLES: OnceLock<StaticCatalogTables> = OnceLock::new();
-    TABLES.get_or_init(|| {
-        let mut unit_members = std::collections::BTreeMap::new();
-        let mut unit_names = std::collections::BTreeSet::new();
-        let mut unit_names_by_id = std::collections::BTreeMap::new();
-        for text in UNIT_CONFIGS {
-            let unit: UnitHeader =
-                serde_yaml::from_str(text).expect("embedded unit YAML must be valid");
-            unit_members.insert(unit.unit_type_id, unit.formation.members);
-            unit_names.insert(unit.type_name.clone());
-            if let Ok(uid) = u32::try_from(unit.unit_type_id) {
-                unit_names_by_id.insert(uid, unit.type_name);
-            }
-        }
-        let constructions: ConstructionFile =
-            serde_yaml::from_str(include_str!("../../../config/constructions.yaml"))
-                .expect("embedded constructions YAML must be valid");
-        let mut construction_counts = std::collections::BTreeMap::new();
-        for row in constructions.constructions {
-            if let Some(name) = row.layout_name {
-                construction_counts.insert(name, row.count);
-            }
-        }
-        StaticCatalogTables {
-            unit_members,
-            unit_names,
-            unit_names_by_id,
-            construction_counts,
-        }
+/// Stage-1 bootstrap entries for deployable units (used only by [`crate::CompiledCatalog::load_embedded`]).
+pub(crate) fn bootstrap_unit_entries() -> Vec<(&'static str, FormationSpec)> {
+    const NAMES: [&str; 33] = [
+        "fortress",
+        "marksman",
+        "vulcan",
+        "melting_point",
+        "rhino",
+        "wasp",
+        "mustang",
+        "steel_ball",
+        "fang",
+        "crawler",
+        "overlord",
+        "stormcaller",
+        "sledgehammer",
+        "hacker",
+        "arclight",
+        "phoenix",
+        "war_factory",
+        "wraith",
+        "scorpion",
+        "fire_badger",
+        "sabertooth",
+        "typhoon",
+        "sandworm",
+        "tarantula",
+        "phantom_ray",
+        "farseer",
+        "raiden",
+        "hound",
+        "abyss",
+        "void_eye",
+        "vortex",
+        "centurion",
+        "mountain",
+    ];
+    NAMES
+        .into_iter()
+        .map(|name| {
+            (
+                name,
+                bootstrap_resolve_unit_type(name).expect("bootstrap unit exists"),
+            )
+        })
+        .collect()
+}
+
+/// Stage-1 bootstrap entries for constructions (used only by [`crate::CompiledCatalog::load_embedded`]).
+pub(crate) fn bootstrap_construction_entries() -> Vec<(&'static str, FormationSpec, &'static [i64])>
+{
+    static SINGLE: [i64; 1] = [0];
+    static WALL: [i64; 5] = [-24, -12, 0, 12, 24];
+    [
+        ("defensive_wall", WALL.as_slice()),
+        ("anti_armor_turret", SINGLE.as_slice()),
+        ("rapid_fire_turret", SINGLE.as_slice()),
+    ]
+    .into_iter()
+    .map(|(name, offsets)| {
+        (
+            name,
+            resolve_construction_type(name).expect("bootstrap construction exists"),
+            offsets,
+        )
     })
+    .collect()
+}
+
+/// Stage-1 bootstrap entries for contraptions (used only by [`crate::CompiledCatalog::load_embedded`]).
+pub(crate) fn bootstrap_contraption_entries() -> Vec<(&'static str, FormationSpec)> {
+    ["shield", "missile", "interceptor"]
+        .into_iter()
+        .map(|name| {
+            (
+                name,
+                bootstrap_resolve_contraption_type(name).expect("bootstrap contraption exists"),
+            )
+        })
+        .collect()
+}
+
+/// Stage-1 bootstrap entries for battle skills (used only by [`crate::CompiledCatalog::load_embedded`]).
+pub(crate) fn bootstrap_battle_skill_entries() -> Vec<(&'static str, BattleSkillSpec)> {
+    const NAMES: [&str; 22] = [
+        "incendiary_bomb",
+        "electromagnetic_impact",
+        "electromagnetic_blast",
+        "photon_emission",
+        "missile_strike",
+        "heavy_missile_strike",
+        "orbital_bombardment",
+        "nuke",
+        "lightning_storm",
+        "ion_blast",
+        "orbital_javelin",
+        "sticky_oil_bomb",
+        "acid_blast",
+        "smoke_bomb",
+        "shield_airdrop",
+        "underground_threat",
+        "rhino_assault",
+        "wasp_swarm",
+        "mobilize_battleship",
+        "vulcans_descent",
+        "mobile_beacon",
+        "mobile_beacon_card",
+    ];
+    NAMES
+        .into_iter()
+        .map(|name| {
+            (
+                name,
+                bootstrap_resolve_battle_skill_type(name).expect("bootstrap battle skill exists"),
+            )
+        })
+        .collect()
 }
 
 /// Static member count per deployment placement for a known deployable unit type.
 #[must_use]
 pub fn unit_member_count(type_name: &str) -> Option<u32> {
-    let id = unit_id_from_type(type_name)?;
-    static_catalog_tables().unit_members.get(&id).copied()
+    crate::CompiledCatalog::with_current(|catalog| catalog.unit_member_count(type_name))
 }
 
 /// Returns the canonical snake-case unit name for any pinned unit type ID (including spawned-only units).
+///
+/// # Panics
+///
+/// Panics if the embedded catalog fails to load.
 #[must_use]
 pub fn any_unit_name_from_id(id: u32) -> Option<&'static str> {
-    static_catalog_tables()
-        .unit_names_by_id
-        .get(&id)
-        .map(String::as_str)
+    crate::CompiledCatalog::embedded()
+        .expect("embedded catalog loads")
+        .any_unit_name_from_id(id)
 }
 
 /// Returns whether `name` identifies any unit type in the pinned build (deployable or spawned).
 #[must_use]
 pub fn is_known_unit_name(name: &str) -> bool {
-    static_catalog_tables().unit_names.contains(name)
+    crate::CompiledCatalog::with_current(|catalog| catalog.is_known_unit_name(name))
 }
 
 /// Static segment count per placement for a known layout construction type.
 #[must_use]
 pub fn construction_segment_count(type_name: &str) -> Option<u32> {
-    static_catalog_tables()
-        .construction_counts
-        .get(type_name)
-        .copied()
+    crate::CompiledCatalog::with_current(|catalog| catalog.construction_segment_count(type_name))
 }
 
 /// Returns the native `commander_skill_id` for a battle skill `type_name`.
 #[must_use]
-pub const fn battle_skill_id(type_name: &str) -> Option<i32> {
-    match resolve_battle_skill_type(type_name) {
-        Some(spec) => Some(spec.commander_skill_id),
-        None => None,
-    }
+pub fn battle_skill_id(type_name: &str) -> Option<i32> {
+    crate::CompiledCatalog::with_current(|catalog| catalog.battle_skill_id(type_name))
 }
 
 /// Measured world-x offsets in metres relative to the construction center for each segment.
+///
+/// # Panics
+///
+/// Panics if the embedded catalog fails to load.
 #[must_use]
 pub fn construction_segment_offsets(type_name: &str) -> Option<&'static [i64]> {
-    static SINGLE: [i64; 1] = [0];
-    static WALL: [i64; 5] = [-24, -12, 0, 12, 24];
-    match type_name {
-        "defensive_wall" => Some(&WALL),
-        "anti_armor_turret" | "rapid_fire_turret" => Some(&SINGLE),
-        _ => None,
-    }
+    crate::CompiledCatalog::embedded()
+        .expect("embedded catalog loads")
+        .construction_segment_offsets(type_name)
 }
 
 /// Every unit type's `config/units` file: what the simulator builds a unit

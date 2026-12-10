@@ -1,9 +1,9 @@
 //! Shared native battle-skill timing, scatter, oil grid mask, and `expanded`
 //! `sub_effects` expansion.
 
-use std::sync::OnceLock;
-
 use serde::{Deserialize, Serialize};
+
+use crate::CompiledCatalog;
 
 use crate::fixed::{
     C0_1_RAW, LOGIC_DELTA_RAW, clamp_magnitude_q32_raw, fpcs_sqrt_fastest, fpoint_less_or_equal,
@@ -21,10 +21,24 @@ pub const GRID_TEMPLATE_ROWS: usize = 32;
 const FLOAT_TOLERANCE: f64 = 1e-3;
 
 #[derive(Debug, Deserialize)]
-struct EffectsTable {
+pub(crate) struct EffectsTable {
     schema: String,
     damage_skills: Vec<DamageRow>,
     support_skills: Vec<SupportRow>,
+}
+
+impl EffectsTable {
+    pub(crate) fn load_embedded() -> Result<Self, String> {
+        let table: Self = serde_yaml::from_str(DEFAULT_EFFECTS)
+            .map_err(|e| format!("cannot read commander_skill_effects.yaml: {e}"))?;
+        if table.schema != "mechcore.commander_skill_effects" {
+            return Err(format!(
+                "commander skill table declares schema {:?}",
+                table.schema
+            ));
+        }
+        Ok(table)
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -76,41 +90,29 @@ struct ExpandableSkillSpec {
     count: u32,
 }
 
-fn effects_table() -> Result<&'static EffectsTable, String> {
-    static TABLE: OnceLock<Result<EffectsTable, String>> = OnceLock::new();
-    TABLE
-        .get_or_init(|| {
-            let table: EffectsTable = serde_yaml::from_str(DEFAULT_EFFECTS)
-                .map_err(|e| format!("cannot read commander_skill_effects.yaml: {e}"))?;
-            if table.schema != "mechcore.commander_skill_effects" {
-                return Err(format!(
-                    "commander skill table declares schema {:?}",
-                    table.schema
-                ));
-            }
-            Ok(table)
-        })
-        .as_ref()
-        .map_err(Clone::clone)
-}
-
 fn expandable_skill_spec(skill_id: i32) -> Result<Option<ExpandableSkillSpec>, String> {
-    let table = effects_table()?;
-    let Some(row) = table.damage_skills.iter().find(|r| r.id == skill_id) else {
-        return Ok(None);
-    };
-    if row.effect_range_type != 2 {
-        return Ok(None);
-    }
-    Ok(Some(ExpandableSkillSpec {
-        scatter_radius_q32: row.effect_range.saturating_sub(row.sub_effect_range),
-        radius_q32: row.sub_effect_range,
-        start_time: row.start_time,
-        move_time: row.sub_effect_move_time,
-        move_speed: row.sub_effect_move_speed,
-        interval_time: row.sub_effect_interval_time,
-        count: row.sub_effect_count.max(1),
-    }))
+    CompiledCatalog::try_with_current(|catalog| {
+        let Some(row) = catalog
+            .skill_effects
+            .damage_skills
+            .iter()
+            .find(|r| r.id == skill_id)
+        else {
+            return Ok(None);
+        };
+        if row.effect_range_type != 2 {
+            return Ok(None);
+        }
+        Ok(Some(ExpandableSkillSpec {
+            scatter_radius_q32: row.effect_range.saturating_sub(row.sub_effect_range),
+            radius_q32: row.sub_effect_range,
+            start_time: row.start_time,
+            move_time: row.sub_effect_move_time,
+            move_speed: row.sub_effect_move_speed,
+            interval_time: row.sub_effect_interval_time,
+            count: row.sub_effect_count.max(1),
+        }))
+    })
 }
 
 /// Returns whether a released commander skill expands into `sub_effects`
@@ -130,31 +132,37 @@ pub fn is_expandable_release_skill(skill_id: i32) -> Result<bool, String> {
 ///
 /// Returns an error if the embedded skill effects table or landing ticks fail validation.
 pub fn summon_skill_info(skill_id: i32) -> Result<Option<SummonSkillInfo>, String> {
-    let table = effects_table()?;
-    let Some(row) = table.support_skills.iter().find(|r| r.id == skill_id) else {
-        return Ok(None);
-    };
-    let lands_tick = skill_lands_on(
-        row.start_time,
-        row.sub_effect_move_time,
-        row.sub_effect_move_speed,
-    )?;
-    let interval_raw = skill_ticks(row.create_interval)?;
-    let interval_ticks = u64::try_from(interval_raw.max(0)).unwrap_or(0);
-    let spawn_radius_q32 = if row.max_count >= 2 {
-        row.effect_range
-    } else {
-        0
-    };
-    Ok(Some(SummonSkillInfo {
-        id: row.id,
-        unit_type_id: row.unit_type_id,
-        max_count: row.max_count,
-        create_count_per_time: row.create_count_per_time,
-        lands_tick,
-        interval_ticks,
-        spawn_radius_q32,
-    }))
+    CompiledCatalog::try_with_current(|catalog| {
+        let Some(row) = catalog
+            .skill_effects
+            .support_skills
+            .iter()
+            .find(|r| r.id == skill_id)
+        else {
+            return Ok(None);
+        };
+        let lands_tick = skill_lands_on(
+            row.start_time,
+            row.sub_effect_move_time,
+            row.sub_effect_move_speed,
+        )?;
+        let interval_raw = skill_ticks(row.create_interval)?;
+        let interval_ticks = u64::try_from(interval_raw.max(0)).unwrap_or(0);
+        let spawn_radius_q32 = if row.max_count >= 2 {
+            row.effect_range
+        } else {
+            0
+        };
+        Ok(Some(SummonSkillInfo {
+            id: row.id,
+            unit_type_id: row.unit_type_id,
+            max_count: row.max_count,
+            create_count_per_time: row.create_count_per_time,
+            lands_tick,
+            interval_ticks,
+            spawn_radius_q32,
+        }))
+    })
 }
 
 /// `CalculateAttackPositions`' line: the `step`th of `count` points

@@ -142,11 +142,22 @@ impl Targets {
 }
 
 #[derive(Deserialize)]
-struct UnitRow {
-    type_name: String,
+pub(crate) struct UnitRow {
+    pub(crate) type_name: String,
     domain: Domain,
     size: UnitSize,
     attack: AttackRow,
+}
+
+impl UnitRow {
+    pub(crate) fn as_category(&self) -> Category<'_> {
+        Category {
+            type_name: &self.type_name,
+            melee: self.attack.melee,
+            ground: self.domain == Domain::Ground,
+            size: self.size,
+        }
+    }
 }
 
 #[derive(Deserialize, PartialEq, Eq)]
@@ -162,29 +173,24 @@ struct AttackRow {
     melee: bool,
 }
 
+pub(crate) fn load_unit_rows() -> Result<Vec<UnitRow>, String> {
+    crate::catalog::UNIT_CONFIGS
+        .iter()
+        .map(|text| {
+            serde_yaml::from_str(text).map_err(|error| format!("embedded unit file: {error}"))
+        })
+        .collect()
+}
+
 /// What `IsEffectTarget` reads of a unit type as its card deploys it, from
 /// its `config/units` file, or `None` for a type no file names.
 ///
 /// # Panics
 ///
-/// Panics if an embedded unit file does not parse, which the simulator's
-/// own load refuses first.
+/// Panics if the embedded catalog fails to load.
 #[must_use]
 pub fn category(type_name: &str) -> Option<Category<'static>> {
-    static UNITS: std::sync::OnceLock<Vec<UnitRow>> = std::sync::OnceLock::new();
-    UNITS
-        .get_or_init(|| {
-            crate::catalog::UNIT_CONFIGS
-                .iter()
-                .map(|text| serde_yaml::from_str(text).expect("an embedded unit file parses"))
-                .collect()
-        })
-        .iter()
-        .find(|row| row.type_name == type_name)
-        .map(|row| Category {
-            type_name: &row.type_name,
-            melee: row.attack.melee,
-            ground: row.domain == Domain::Ground,
-            size: row.size,
-        })
+    crate::CompiledCatalog::embedded()
+        .expect("embedded catalog loads")
+        .unit_category(type_name)
 }

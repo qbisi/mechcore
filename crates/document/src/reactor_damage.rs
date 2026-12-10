@@ -8,7 +8,8 @@
 
 use serde::Deserialize;
 use std::collections::BTreeMap;
-use std::sync::OnceLock;
+
+use crate::CompiledCatalog;
 
 const REACTOR_DAMAGE: &str = include_str!("../../../config/reactor_damage.yaml");
 
@@ -29,19 +30,18 @@ struct Row {
     score: Vec<i32>,
 }
 
-struct Table {
+pub(crate) struct Table {
     support: i64,
     rebirth: i64,
     team_changed: i64,
     scores: BTreeMap<u32, Vec<i32>>,
 }
 
-fn table() -> &'static Table {
-    static TABLE: OnceLock<Table> = OnceLock::new();
-    TABLE.get_or_init(|| {
+impl Table {
+    pub(crate) fn load_embedded() -> Result<Self, String> {
         let file: File = serde_yaml::from_str(REACTOR_DAMAGE)
-            .expect("config/reactor_damage.yaml is the table this crate ships");
-        Table {
+            .map_err(|error| format!("config/reactor_damage.yaml: {error}"))?;
+        Ok(Self {
             support: file.support_unit_score_rate,
             rebirth: file.rebirth_unit_score_rate,
             team_changed: file.team_changed_unit_score_rate,
@@ -50,21 +50,74 @@ fn table() -> &'static Table {
                 .into_iter()
                 .map(|row| (row.unit_id, row.score))
                 .collect(),
+        })
+    }
+
+    pub(crate) fn scores(&self, unit_id: u32) -> Option<&[i32]> {
+        self.scores.get(&unit_id).map(Vec::as_slice)
+    }
+
+    pub(crate) const fn score_rates(&self) -> (i64, i64, i64) {
+        (self.support, self.rebirth, self.team_changed)
+    }
+
+    pub(crate) fn score(&self, unit: Survivor) -> Result<i64, String> {
+        let row = self
+            .scores
+            .get(&unit.unit_type)
+            .ok_or_else(|| format!("unit type {} has no score", unit.unit_type))?;
+        let value = match unit.level {
+            // `MechExpData.GetData` reads past the last level as the last.
+            Some(level) => {
+                let at = usize::try_from(level.max(1) - 1).unwrap_or(0);
+                row[at.min(row.len() - 1)]
+            }
+            None if row.iter().all(|value| *value == row[0]) => row[0],
+            None => {
+                return Err(format!(
+                    "unit type {} scores by level, and the unit's level is not known",
+                    unit.unit_type
+                ));
+            }
+        };
+        let mut rate = ONE;
+        if unit.support {
+            rate = multiply(rate, self.support);
         }
-    })
+        if unit.reborn {
+            rate = multiply(rate, self.rebirth);
+        }
+        if unit.team_changed {
+            rate = multiply(rate, self.team_changed);
+        }
+        Ok(multiply(i64::from(value) << 32, rate) >> 32)
+    }
+}
+
+#[cfg(test)]
+fn table() -> &'static Table {
+    &CompiledCatalog::embedded()
+        .expect("embedded catalog loads")
+        .reactor_damage
 }
 
 /// The Lv1..Lv9 per-member reactor damage scores for a unit type ID.
+///
+/// # Panics
+///
+/// Panics if the embedded catalog fails to load.
 #[must_use]
 pub fn scores(unit_id: u32) -> Option<&'static [i32]> {
-    table().scores.get(&unit_id).map(Vec::as_slice)
+    CompiledCatalog::embedded()
+        .expect("embedded catalog loads")
+        .reactor_damage
+        .scores(unit_id)
 }
 
 /// The raw Q32.32 reactor damage multipliers for `(support, rebirth, team_changed)` units.
 #[must_use]
 pub fn score_rates() -> (i64, i64, i64) {
-    let t = table();
-    (t.support, t.rebirth, t.team_changed)
+    CompiledCatalog::with_current(CompiledCatalog::reactor_score_rates)
 }
 
 /// One unit alive at a fight's end, as far as its score depends on it.
@@ -92,36 +145,7 @@ pub struct Survivor {
 /// Returns why a score cannot be answered: the type has no row, or the row
 /// scores levels differently and the unit's level is not known.
 pub fn score(unit: Survivor) -> Result<i64, String> {
-    let table = table();
-    let row = table
-        .scores
-        .get(&unit.unit_type)
-        .ok_or_else(|| format!("unit type {} has no score", unit.unit_type))?;
-    let value = match unit.level {
-        // `MechExpData.GetData` reads past the last level as the last.
-        Some(level) => {
-            let at = usize::try_from(level.max(1) - 1).unwrap_or(0);
-            row[at.min(row.len() - 1)]
-        }
-        None if row.iter().all(|value| *value == row[0]) => row[0],
-        None => {
-            return Err(format!(
-                "unit type {} scores by level, and the unit's level is not known",
-                unit.unit_type
-            ));
-        }
-    };
-    let mut rate = ONE;
-    if unit.support {
-        rate = multiply(rate, table.support);
-    }
-    if unit.reborn {
-        rate = multiply(rate, table.rebirth);
-    }
-    if unit.team_changed {
-        rate = multiply(rate, table.team_changed);
-    }
-    Ok(multiply(i64::from(value) << 32, rate) >> 32)
+    CompiledCatalog::with_current(|catalog| catalog.reactor_damage.score(unit))
 }
 
 /// `FPoint` multiplication.

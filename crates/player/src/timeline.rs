@@ -9,9 +9,8 @@
 //! differences a track writes short.
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::OnceLock;
 
-use mechcore_document::{Layout, Position, Region};
+use mechcore_document::{CompiledCatalog, Layout, Position, Region};
 use mechcore_mcfr::{
     BuildingState, Domain, Event, EventPayload, LiveUnitState, MotionState, ObjectKind, ObjectRef,
     ProjectileState, QVec3, Recording, ShieldSourceKind, ShieldState, TerrainGridState,
@@ -19,7 +18,7 @@ use mechcore_mcfr::{
 };
 use serde::{Deserialize, Serialize, Serializer};
 
-use crate::deployment::{Deployment, deployments};
+use crate::deployment::{Deployment, deployments_with};
 use crate::track::Track;
 
 pub const SCHEMA: &str = "mechcore.player";
@@ -467,21 +466,34 @@ pub enum Cue {
     },
 }
 
-/// Lays a recording out for the page, with the units' poses when the
-/// recording holds its `unit_pose` channel.
+/// Lays a recording out for the page using the active compiled catalog.
 ///
 /// # Errors
 ///
 /// Returns an error when a tick of the recording cannot be read or the
-/// embedded deployment-presentation table is invalid.
+/// embedded catalog fails to load.
 pub fn timeline(
+    recording: &dyn Recording,
+    poses: Option<&[(u32, UnitPose)]>,
+) -> Result<Timeline, Error> {
+    let catalog = CompiledCatalog::current();
+    timeline_with(&catalog, recording, poses)
+}
+
+/// Lays a recording out for the page against an explicit [`CompiledCatalog`].
+///
+/// # Errors
+///
+/// Returns an error when a tick of the recording cannot be read.
+pub fn timeline_with(
+    catalog: &CompiledCatalog,
     recording: &dyn Recording,
     poses: Option<&[(u32, UnitPose)]>,
 ) -> Result<Timeline, Error> {
     let layout = mechcore_document::parse_embedded_yaml(recording.layout_yaml().as_bytes()).ok();
     let ticks = recording.terminal_tick();
-    let mut builder = Builder::new(layout.as_ref());
-    for deployment in deployments(layout.as_ref())? {
+    let mut builder = Builder::new(catalog, layout.as_ref());
+    for deployment in deployments_with(catalog, layout.as_ref()) {
         builder.reach(
             deployment.x0.abs() + deployment.radius,
             deployment.z0.abs() + deployment.radius,
@@ -526,8 +538,7 @@ pub fn timeline(
             [&layout.blue, &layout.red].map(|side| crate::unit_roster(side, &[], None));
         for (team, side) in [&layout.blue, &layout.red].into_iter().enumerate() {
             timeline.cores[team].tower_cards =
-                crate::tower_cards(&side.energy_tower_skills, &side.blueprints)
-                    .map_err(|error| Error(format!("cannot read tower cards: {error}")))?;
+                crate::tower_cards_with(catalog, &side.energy_tower_skills, &side.blueprints);
             timeline.arsenals[team] = crate::arsenal::released(side)
                 .map_err(|error| Error(format!("cannot read skill artwork: {error}")))?;
         }
@@ -555,6 +566,7 @@ pub fn timeline(
 }
 
 struct Builder<'a> {
+    catalog: &'a CompiledCatalog,
     layout: Option<&'a Layout>,
     units: BTreeMap<u64, Unit>,
     buildings: BTreeMap<u64, Building>,
@@ -574,8 +586,9 @@ struct Builder<'a> {
 }
 
 impl<'a> Builder<'a> {
-    const fn new(layout: Option<&'a Layout>) -> Self {
+    const fn new(catalog: &'a CompiledCatalog, layout: Option<&'a Layout>) -> Self {
         Self {
+            catalog,
             layout,
             units: BTreeMap::new(),
             buildings: BTreeMap::new(),
@@ -636,10 +649,11 @@ impl<'a> Builder<'a> {
                 .insert((state.unit_id, skill.skill_slot), splash);
         }
         self.reach(position.0, position.2);
+        let catalog = self.catalog;
         let unit = self
             .units
             .entry(state.unit_id)
-            .or_insert_with(|| new_unit(tick, state));
+            .or_insert_with(|| new_unit(catalog, tick, state));
         if self.poses.is_some() && unit.pose.is_none() {
             let mut pose = Pose {
                 clip: Track::default(),
@@ -993,7 +1007,7 @@ impl<'a> Builder<'a> {
             self.reach(region.x1, region.z1);
         }
         for unit in self.units.values_mut() {
-            unit.underground = underground_for_unit(unit, self.layout);
+            unit.underground = underground_for_unit(self.catalog, unit, self.layout);
         }
         Timeline {
             schema: SCHEMA,
@@ -1053,14 +1067,14 @@ fn terrain_grid(grid: &TerrainGridState) -> TerrainGrid {
     }
 }
 
-fn new_unit(tick: u32, state: &LiveUnitState) -> Unit {
+fn new_unit(catalog: &CompiledCatalog, tick: u32, state: &LiveUnitState) -> Unit {
     Unit {
         id: state.unit_id,
         level: None,
         team: state.team_id,
         formation: state.formation_id,
         unit_type: state.unit_type_id,
-        kind: unit_kind(state.unit_type_id),
+        kind: unit_kind_with(catalog, state.unit_type_id),
         air: state.domain == Domain::Air,
         radius: centimetres(state.collision_radius),
         max_life: state.life.maximum,
@@ -1171,80 +1185,6 @@ const fn shield_source(kind: ShieldSourceKind) -> &'static str {
     }
 }
 
-#[derive(Deserialize)]
-struct UnitConfigRow {
-    unit_type_id: u32,
-    type_name: String,
-    #[serde(default)]
-    underground: Option<UndergroundConfig>,
-}
-
-#[derive(Clone, Copy, Deserialize)]
-struct UndergroundConfig {
-    enter: f64,
-    exit: f64,
-}
-
-#[derive(Deserialize)]
-struct TechnologyEffectsTable {
-    technologies: Vec<TechnologyEffectRow>,
-}
-
-#[derive(Deserialize)]
-struct TechnologyEffectRow {
-    id: i32,
-    unit: String,
-    #[serde(default)]
-    exit_time_rate: Option<i64>,
-}
-
-struct UnitCatalog {
-    kinds: HashMap<u32, String>,
-    underground: HashMap<String, UndergroundConfig>,
-    exit_time_rates: HashMap<i32, (String, f64)>,
-}
-
-impl UnitCatalog {
-    fn get() -> &'static Self {
-        static CATALOG: OnceLock<UnitCatalog> = OnceLock::new();
-        CATALOG.get_or_init(Self::load)
-    }
-
-    fn load() -> Self {
-        let mut kinds = HashMap::new();
-        let mut underground = HashMap::new();
-        for yaml in mechcore_document::catalog::UNIT_CONFIGS {
-            let row: UnitConfigRow =
-                serde_yaml::from_str(yaml).expect("embedded unit config must parse");
-            if let Some(ug) = row.underground {
-                underground.insert(row.type_name.clone(), ug);
-            }
-            kinds.insert(row.unit_type_id, row.type_name);
-        }
-        let table: TechnologyEffectsTable =
-            serde_yaml::from_str(include_str!("../../../config/technology_effects.yaml"))
-                .expect("embedded technology_effects config must parse");
-        let exit_time_rates = table
-            .technologies
-            .into_iter()
-            .filter_map(|row| Some((row.id, (row.unit, q32_to_f64(row.exit_time_rate?)))))
-            .collect();
-        Self {
-            kinds,
-            underground,
-            exit_time_rates,
-        }
-    }
-}
-
-#[allow(
-    clippy::cast_precision_loss,
-    reason = "Q32.32 rate values fit cleanly within f64 mantissa"
-)]
-fn q32_to_f64(raw: i64) -> f64 {
-    (raw as f64) / 4_294_967_296.0
-}
-
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
@@ -1256,19 +1196,27 @@ fn ticks_from_seconds(seconds: f64) -> u32 {
         .clamp(1.0, f64::from(u32::MAX)) as u32
 }
 
-fn unit_kind(unit_type: u32) -> String {
-    if let Some(name) = UnitCatalog::get().kinds.get(&unit_type) {
-        return name.clone();
+fn unit_kind_with(catalog: &CompiledCatalog, unit_type: u32) -> String {
+    if let Some(name) = catalog.any_unit_name_from_id(unit_type) {
+        return name.to_owned();
     }
     i32::try_from(unit_type)
         .ok()
-        .and_then(mechcore_document::unit_type_from_id)
+        .and_then(|id| catalog.unit_type_from_id(id))
         .map_or_else(|| format!("unit_{unit_type}"), |(name, _)| name.to_owned())
 }
 
-fn underground_for_unit(unit: &Unit, layout: Option<&Layout>) -> Option<Underground> {
-    let catalog = UnitCatalog::get();
-    let config = catalog.underground.get(&unit.kind)?;
+#[cfg(test)]
+fn unit_kind(unit_type: u32) -> String {
+    CompiledCatalog::with_current(|catalog| unit_kind_with(catalog, unit_type))
+}
+
+fn underground_for_unit(
+    catalog: &CompiledCatalog,
+    unit: &Unit,
+    layout: Option<&Layout>,
+) -> Option<Underground> {
+    let config = catalog.unit_underground(&unit.kind)?;
     let side_techs = layout.and_then(|layout| match unit.team {
         0 => Some(layout.blue.techs.as_slice()),
         1 => Some(layout.red.techs.as_slice()),
@@ -1424,7 +1372,7 @@ fn launcher(layout: Option<&Layout>, team: u32, (x, _, z): (i64, i64, i64)) -> O
 #[cfg(test)]
 mod tests {
     use super::{
-        UndergroundTransition, UndergroundTransitionKind, UnitCatalog, centimetres,
+        CompiledCatalog, UndergroundTransition, UndergroundTransitionKind, centimetres,
         classify_underground_transitions, tenths_of_a_degree, terrain_grid, ticks_from_seconds,
         unit_kind,
     };
@@ -1485,12 +1433,15 @@ mod tests {
             let (expected, _) = mechcore_document::unit_type_from_id(id).unwrap();
             assert_eq!(unit_kind(u32::try_from(id).unwrap()), expected);
         }
-        let catalog = UnitCatalog::get();
+        let catalog = CompiledCatalog::embedded().unwrap();
         assert_eq!(
-            ticks_from_seconds(catalog.underground["sandworm"].enter),
+            ticks_from_seconds(catalog.unit_underground("sandworm").unwrap().enter),
             20
         );
-        assert_eq!(ticks_from_seconds(catalog.underground["larva"].exit), 30);
+        assert_eq!(
+            ticks_from_seconds(catalog.unit_underground("larva").unwrap().exit),
+            30
+        );
     }
 
     #[test]

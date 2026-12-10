@@ -30,7 +30,7 @@ pub use roster::{RosterEntry, RosterTechnology, unit_roster};
 pub use timeline::{
     Building, Core, Cue, DeploymentRegion, Error, Field, Officer, Pose, Projectile, Ref, SCHEMA,
     ScoreSource, Shield, Terrain, TerrainFrame, TerrainGrid, TerrainShape, Timeline, Underground,
-    UndergroundTransition, UndergroundTransitionKind, Unit, timeline,
+    UndergroundTransition, UndergroundTransitionKind, Unit, timeline, timeline_with,
 };
-pub use tower::{TowerCards, TowerChoice, tower_cards};
+pub use tower::{TowerCards, TowerChoice, tower_cards, tower_cards_with};
 pub use track::{Step, Track};

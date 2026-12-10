@@ -3,10 +3,7 @@ use super::*;
 use mechcore_mcfr::{EventKind, Settlement, ShieldState, UnitNumbering};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::sync::{
-    LazyLock,
-    atomic::{AtomicBool, Ordering as AtomicOrdering},
-};
+use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 
 /// One unit created mid-fight (`UnitCreated` event in canonical MCFR numbering).
 #[derive(Clone, Debug)]
@@ -606,7 +603,7 @@ impl ObservationPlan {
         &self,
         compiled: &CompiledLayout,
         layout: &mechcore_document::Layout,
-        config: &SimulationConfig,
+        catalog: &crate::SimulationCatalog,
         seed: i32,
     ) -> Result<BTreeMap<String, Value>> {
         let mut result = BTreeMap::new();
@@ -615,7 +612,7 @@ impl ObservationPlan {
         });
         let mut names = names.peekable();
         if names.peek().is_some() {
-            let preview = json!(super::preview(compiled, layout, config, seed, "layout")?);
+            let preview = json!(super::preview(compiled, layout, catalog, seed, "layout")?);
             for name in names {
                 result.insert(name.clone(), preview.clone());
             }
@@ -623,106 +620,121 @@ impl ObservationPlan {
         Ok(result)
     }
 
-    /// Runs the plan on the supplied deployment in memory.
+    /// Runs the plan on the supplied deployment in memory using the embedded catalog.
+    ///
     /// # Errors
     /// Reports compilation, simulation, observation or cancellation failures.
     pub fn run(
-        mut self,
+        self,
         layout: &mechcore_document::Layout,
         cancel: &AtomicBool,
     ) -> Result<Observation> {
-        static CONFIG: LazyLock<Result<SimulationConfig>> = LazyLock::new(SimulationConfig::load);
+        let catalog = crate::SimulationCatalog::embedded()?;
+        self.run_with_catalog(catalog, layout, cancel)
+    }
+
+    /// Runs the plan on the supplied deployment in memory against an explicit catalog.
+    ///
+    /// # Errors
+    /// Reports compilation, simulation, observation or cancellation failures.
+    pub fn run_with_catalog(
+        mut self,
+        catalog: &crate::SimulationCatalog,
+        layout: &mechcore_document::Layout,
+        cancel: &AtomicBool,
+    ) -> Result<Observation> {
         if cancel.load(AtomicOrdering::Relaxed) {
             return Err(Error::cancelled("simulation cancelled"));
         }
-        let config = CONFIG.as_ref().map_err(|e| Error::new(e.to_string()))?;
-        let zero = matches!(self.until, Until::Tick(0));
-        let (_, compiled) =
-            crate::layout::compile_deployment(layout.clone().normalized(), &config.units, zero)?;
-        let seed = layout
-            .seed
-            .ok_or_else(|| Error::new("arena simulation requires the match seed"))?;
-        let mut values = self.previews(&compiled, layout, config, seed)?;
-        if zero && values.len() == self.collectors.len() && !values.is_empty() {
-            return Ok(Observation {
-                tick: 0,
-                settled: false,
-                stop: json!(self.until),
-                values,
-                evidence: None,
-            });
-        }
-        let mut sim = Simulation::new_unprepared(
-            &compiled,
-            &config.units,
-            &config.towers,
-            &config.maps,
-            seed,
-        )?;
-        sim.prepare_and_enter_fight()?;
-        let query_events = self.until.needs_events()
-            || self.collectors.values().any(|c| {
-                !matches!(
-                    c.spec,
-                    Collect::Preset(Preset::Preview | Preset::CoreDamage | Preset::Outcome)
-                        | Collect::AtStop { .. }
-                )
-            });
-        let mut observer = BattleObserver::new(&self, &sim, query_events);
-        let mut reason = self.until.reason(0, &[], &sim, &observer.numbering);
-        let (tick, settled) = if self.until.matches(0, &[], &sim, &observer.numbering) {
-            (0, false)
-        } else {
-            let (tick, end) = advance_fight(&mut sim, |sim, tick, events, _| {
-                if cancel.load(AtomicOrdering::Relaxed) {
-                    return Err(Error::cancelled("simulation cancelled"));
-                }
-                let events = &events.events;
-                let terminal = sim.ready_to_finish() || u64::from(tick) == fight_ticks();
-                observer.snapshots(sim, tick, events, terminal);
-                if query_events {
-                    observer.events(&mut self, tick, events);
-                }
-                if !terminal && self.until.matches(tick, events, sim, &observer.numbering) {
-                    reason = self.until.reason(tick, events, sim, &observer.numbering);
-                    return Ok(true);
-                }
-                Ok(false)
-            })?;
-            (tick, end != "observer")
-        };
-        if settled {
-            reason = json!("fight_end");
-        }
-        for (name, c) in self.collectors {
-            match &c.spec {
-                Collect::Preset(Preset::CoreDamage) if settled => {
-                    let [b, r] = sim.ending.scores;
-                    let (blue, red) =
-                        mechcore_document::reactor_damage::damage(i64::from(b), i64::from(r));
-                    values.insert(name, json!({"blue":blue,"red":red}));
-                }
-                Collect::Preset(Preset::OpeningDeaths) => {
-                    let units = observer.opening_deaths.iter().map(|(id, tick)| {
-                        json!({"object": ObjectRef::new(ObjectKind::Unit, observer.numbering.unit(*id)),
-                               "first_death_tick": tick})
-                    }).collect::<Vec<_>>();
-                    values.insert(name, json!(units));
-                }
-                _ => {
-                    if let Some(v) = c.finish(&sim, &observer.numbering) {
-                        values.insert(name, v);
+        catalog.document.scope(|| {
+            let zero = matches!(self.until, Until::Tick(0));
+            let (_, compiled) =
+                crate::layout::compile_deployment(layout.clone().normalized(), catalog, zero)?;
+            let seed = layout
+                .seed
+                .ok_or_else(|| Error::new("arena simulation requires the match seed"))?;
+            let mut values = self.previews(&compiled, layout, catalog, seed)?;
+            if zero && values.len() == self.collectors.len() && !values.is_empty() {
+                return Ok(Observation {
+                    tick: 0,
+                    settled: false,
+                    stop: json!(self.until),
+                    values,
+                    evidence: None,
+                });
+            }
+            let mut sim = Simulation::new_unprepared_with_catalog(&compiled, catalog, seed)?;
+            sim.prepare_and_enter_fight()?;
+            let query_events = self.until.needs_events()
+                || self.collectors.values().any(|c| {
+                    !matches!(
+                        c.spec,
+                        Collect::Preset(Preset::Preview | Preset::CoreDamage | Preset::Outcome)
+                            | Collect::AtStop { .. }
+                    )
+                });
+            let mut observer = BattleObserver::new(&self, &sim, query_events);
+            let mut reason = self.until.reason(0, &[], &sim, &observer.numbering);
+            let (tick, settled) = if self.until.matches(0, &[], &sim, &observer.numbering) {
+                (0, false)
+            } else {
+                let (tick, end) = advance_fight(&mut sim, |sim, tick, events, _| {
+                    if cancel.load(AtomicOrdering::Relaxed) {
+                        return Err(Error::cancelled("simulation cancelled"));
+                    }
+                    let events = &events.events;
+                    let terminal = sim.ready_to_finish() || u64::from(tick) == fight_ticks();
+                    observer.snapshots(sim, tick, events, terminal);
+                    if query_events {
+                        observer.events(&mut self, tick, events);
+                    }
+                    if !terminal && self.until.matches(tick, events, sim, &observer.numbering) {
+                        reason = self.until.reason(tick, events, sim, &observer.numbering);
+                        return Ok(true);
+                    }
+                    Ok(false)
+                })?;
+                (tick, end != "observer")
+            };
+            if settled {
+                reason = json!("fight_end");
+            }
+            for (name, c) in self.collectors {
+                match &c.spec {
+                    Collect::Preset(Preset::CoreDamage) if settled => {
+                        let [b, r] = sim.ending.scores;
+                        let (blue, red) = mechcore_document::reactor_damage::damage(
+                            i64::from(b),
+                            i64::from(r),
+                        );
+                        values.insert(name, json!({"blue":blue,"red":red}));
+                    }
+                    Collect::Preset(Preset::OpeningDeaths) => {
+                        let units = observer
+                            .opening_deaths
+                            .iter()
+                            .map(|(id, tick)| {
+                                json!({"object": ObjectRef::new(ObjectKind::Unit, observer.numbering.unit(*id)),
+                                       "first_death_tick": tick})
+                            })
+                            .collect::<Vec<_>>();
+                        values.insert(name, json!(units));
+                    }
+                    _ => {
+                        if let Some(v) = c.finish(&sim, &observer.numbering) {
+                            values.insert(name, v);
+                        }
                     }
                 }
             }
-        }
-        let evidence = observer.evidence(&sim, settled)?;
-        Ok(Observation {
-            tick,
-            settled,
-            stop: reason,
-            values,
-            evidence,
+            let evidence = observer.evidence(&sim, settled)?;
+            Ok(Observation {
+                tick,
+                settled,
+                stop: reason,
+                values,
+                evidence,
+            })
         })
     }
 }

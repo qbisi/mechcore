@@ -4,6 +4,7 @@
 //! versus Arclight fight. Unsupported layout mechanisms fail closed.
 
 mod catalog;
+mod compiled_catalog;
 mod data;
 mod fight;
 mod layout;
@@ -11,7 +12,8 @@ mod modifier;
 mod module;
 mod rules;
 
-pub use catalog::combat_catalog;
+pub use catalog::{combat_catalog, combat_catalog_with};
+pub use compiled_catalog::SimulationCatalog;
 
 use std::{
     fmt, fs,
@@ -132,10 +134,24 @@ pub struct BattleSkillForecast {
 /// Returns an error if the embedded layout has no seed or cannot be initialized
 /// by the current simulator. The plan does not predict shield interceptions.
 pub fn battle_skill_forecasts(document: &[u8]) -> Result<Vec<BattleSkillForecast>> {
-    let config = rules::SimulationConfig::load()?;
-    let (seed, layout) = layout::compile_with_seed(document, &config.units)?;
-    let seed = seed.ok_or_else(|| Error::new("a strike forecast needs an explicit layout seed"))?;
-    fight::commander_forecasts(&layout, &config, seed)
+    let catalog = SimulationCatalog::embedded()?;
+    battle_skill_forecasts_with_catalog(document, catalog)
+}
+
+/// Reconstructs random strike plans against an explicit [`SimulationCatalog`].
+///
+/// # Errors
+/// Returns an error if the layout has no seed or cannot be initialized.
+pub fn battle_skill_forecasts_with_catalog(
+    document: &[u8],
+    catalog: &SimulationCatalog,
+) -> Result<Vec<BattleSkillForecast>> {
+    catalog.document.scope(|| {
+        let (seed, layout) = layout::compile_with_seed(document, catalog)?;
+        let seed =
+            seed.ok_or_else(|| Error::new("a strike forecast needs an explicit layout seed"))?;
+        fight::commander_forecasts(&layout, catalog, seed)
+    })
 }
 
 /// Simulates a supported layout, recording its timeline where `record` says.
@@ -152,10 +168,27 @@ pub fn simulate_layout(
     record: Record<'_>,
     seed: Option<i32>,
 ) -> Result<SimulationResult> {
+    let catalog = SimulationCatalog::embedded()?;
+    simulate_layout_with_catalog(layout_path, catalog, record, seed)
+}
+
+/// Simulates a layout file against an explicit [`SimulationCatalog`].
+///
+/// # Errors
+///
+/// Returns an error for unsupported layout features, invalid files, an
+/// existing requested output, simulation failure, or MCFR generation failure.
+pub fn simulate_layout_with_catalog(
+    layout_path: impl AsRef<Path>,
+    catalog: &SimulationCatalog,
+    record: Record<'_>,
+    seed: Option<i32>,
+) -> Result<SimulationResult> {
     let layout_path = layout_path.as_ref();
-    let config = rules::SimulationConfig::load()?;
-    let loaded = layout::load(layout_path, &config.units)?;
-    run_loaded(loaded, &config, record, seed, || generate_seed(layout_path))
+    catalog.document.scope(|| {
+        let loaded = layout::load(layout_path, catalog)?;
+        run_loaded(loaded, catalog, record, seed, || generate_seed(layout_path))
+    })
 }
 
 /// Simulates a layout held in memory, which is what a match does with the
@@ -170,19 +203,36 @@ pub fn simulate_document(
     record: Record<'_>,
     seed: Option<i32>,
 ) -> Result<SimulationResult> {
-    let config = rules::SimulationConfig::load()?;
-    let loaded = layout::read(layout, &config.units)?;
-    run_loaded(loaded, &config, record, seed, || {
-        Err(Error::new(
-            "a layout with no seed cannot be simulated from memory: name the seed",
-        ))
+    let catalog = SimulationCatalog::embedded()?;
+    simulate_document_with_catalog(layout, catalog, record, seed)
+}
+
+/// Simulates an in-memory layout against an explicit [`SimulationCatalog`].
+///
+/// # Errors
+///
+/// Returns an error for unsupported layout features, an invalid document, an
+/// existing requested output, simulation failure, or MCFR generation failure.
+pub fn simulate_document_with_catalog(
+    layout: &[u8],
+    catalog: &SimulationCatalog,
+    record: Record<'_>,
+    seed: Option<i32>,
+) -> Result<SimulationResult> {
+    catalog.document.scope(|| {
+        let loaded = layout::read(layout, catalog)?;
+        run_loaded(loaded, catalog, record, seed, || {
+            Err(Error::new(
+                "a layout with no seed cannot be simulated from memory: name the seed",
+            ))
+        })
     })
 }
 
 /// Runs a compiled layout, whichever way it was read.
 fn run_loaded(
     (layout_seed, layout, replay_layout): (Option<i32>, layout::CompiledLayout, String),
-    config: &rules::SimulationConfig,
+    catalog: &SimulationCatalog,
     record: Record<'_>,
     seed: Option<i32>,
     generate: impl FnOnce() -> Result<i32>,
@@ -197,7 +247,7 @@ fn run_loaded(
         (None, Some(seed)) => (seed, "layout"),
         (None, None) => (generate()?, "generated"),
     };
-    fight::run(&layout, config, seed, source, record, &replay_layout)
+    fight::run(&layout, catalog, seed, source, record, &replay_layout)
 }
 
 /// Simulates the layout embedded in an MCFR and compares canonical ticks
@@ -211,14 +261,28 @@ fn run_loaded(
 /// Returns an error for an invalid layout or config, a build mismatch, or a
 /// simulation/MCFR failure.
 pub fn compare_recording(recording: &mechcore_mcfr::McfrReader) -> Result<SimulationComparison> {
-    let config = rules::SimulationConfig::load()?;
-    let (seed, layout) =
-        layout::compile_with_seed(recording.layout_yaml().as_bytes(), &config.units)
+    let catalog = SimulationCatalog::embedded()?;
+    compare_recording_with_catalog(recording, catalog)
+}
+
+/// Compares an MCFR recording against an explicit [`SimulationCatalog`].
+///
+/// # Errors
+///
+/// Returns an error for an invalid layout or config, a build mismatch, or a
+/// simulation/MCFR failure.
+pub fn compare_recording_with_catalog(
+    recording: &mechcore_mcfr::McfrReader,
+    catalog: &SimulationCatalog,
+) -> Result<SimulationComparison> {
+    catalog.document.scope(|| {
+        let (seed, layout) = layout::compile_with_seed(recording.layout_yaml().as_bytes(), catalog)
             .map_err(|error| error.context("cannot simulate embedded layout"))?;
-    let seed = seed.ok_or_else(|| {
-        Error::new("embedded layout has no seed, so the recording cannot be reproduced")
-    })?;
-    fight::compare(&layout, &config, seed, recording)
+        let seed = seed.ok_or_else(|| {
+            Error::new("embedded layout has no seed, so the recording cannot be reproduced")
+        })?;
+        fight::compare(&layout, catalog, seed, recording)
+    })
 }
 
 fn generate_seed(layout_path: &Path) -> Result<i32> {

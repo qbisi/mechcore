@@ -150,15 +150,13 @@ fn delivered_before(economy: &Economy, side: &SideState, round: i32) -> Result<i
 }
 
 impl Config {
+    pub(crate) fn load_embedded() -> Result<Self, String> {
+        serde_yaml::from_str(include_str!("../../../config/reinforcements.yaml"))
+            .map_err(|error| format!("cannot read reinforcement configuration: {error}"))
+    }
+
     pub(crate) fn embedded() -> Result<&'static Self, String> {
-        static CACHE: std::sync::OnceLock<Result<Config, String>> = std::sync::OnceLock::new();
-        CACHE
-            .get_or_init(|| {
-                serde_yaml::from_str(include_str!("../../../config/reinforcements.yaml"))
-                    .map_err(|error| format!("cannot read reinforcement configuration: {error}"))
-            })
-            .as_ref()
-            .map_err(Clone::clone)
+        crate::CompiledCatalog::embedded().map(|catalog| &catalog.reinforcement)
     }
 
     fn decline_supply(&self, economy: &Economy, pool: i32, round: i32) -> Result<i32, String> {

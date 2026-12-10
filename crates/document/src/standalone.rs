@@ -964,7 +964,7 @@ fn parse_opening_body(
 fn serialize_cards(ids: &[i32]) -> Result<JsonValue, String> {
     let names = ids
         .iter()
-        .map(|&id| crate::names::card::name::<serde_json::Error>(id).map(str::to_owned))
+        .map(|&id| crate::names::card::name::<serde_json::Error>(id))
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| e.to_string())?;
     Ok(JsonValue::Array(

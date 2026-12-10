@@ -38,11 +38,10 @@ const SKILL_SOURCE: &str = "BuffSystem.CommanderSkill";
 
 pub(crate) fn forecasts(
     layout: &CompiledLayout,
-    config: &SimulationConfig,
+    catalog: &crate::SimulationCatalog,
     seed: i32,
 ) -> Result<Vec<crate::BattleSkillForecast>> {
-    let simulation =
-        Simulation::new_unprepared(layout, &config.units, &config.towers, &config.maps, seed)?;
+    let simulation = Simulation::new_unprepared_with_catalog(layout, catalog, seed)?;
     let mut result = Vec::new();
     for release in simulation.commander.releases {
         let SkillEffect::Strike {
@@ -698,17 +697,10 @@ mod tests {
         )
         .unwrap();
         let yaml = mechcore_document::canonical_yaml(layout).unwrap();
-        let config = SimulationConfig::load().unwrap();
-        let (seed, compiled) =
-            crate::layout::compile_with_seed(yaml.as_bytes(), &config.units).unwrap();
-        let sim = Simulation::new_unprepared(
-            &compiled,
-            &config.units,
-            &config.towers,
-            &config.maps,
-            seed.unwrap(),
-        )
-        .unwrap();
+        let catalog = crate::SimulationCatalog::embedded().unwrap();
+        let (seed, compiled) = crate::layout::compile_with_seed(yaml.as_bytes(), catalog).unwrap();
+        let sim =
+            Simulation::new_unprepared_with_catalog(&compiled, catalog, seed.unwrap()).unwrap();
 
         // Non-random-circle releases and standing oil must stay unexpanded.
         for (side, slot) in [("blue", 1), ("blue", 2), ("red", 1), ("red", 2)] {

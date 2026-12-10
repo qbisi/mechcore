@@ -5,27 +5,18 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 
 use crate::{
-    catalog::{
-        battle_skill_type_from_id, contraption_type_from_id, tower_local_positions,
-        unit_type_from_id,
-    },
+    CompiledCatalog,
     economy::{CardKind, Economy, OpeningKind, ReinforceLevel},
     experience::MAX_LEVEL,
     landing::GRID,
-    layout::MAX_TOWER_STRENGTHEN_LEVEL,
-    ledger::RECOVERY_SKILLS,
-    r#match::research_limit,
-    mobility::{DEPLOYMENT_MODULE, JUMP_DRIVES, REDEPLOY_SKILLS},
     names::{
-        blueprint_name, commander_skill_name, energy_tower_skill_name, equipment_name, names,
+        blueprint_name, commander_skill_name, energy_tower_skill_name, equipment_name,
         officer_name, unit_technology_name,
     },
     opening::{CHOOSE_COUNT, DIFFERENT_UNIT_FLOOR, maps, max_round, reactor_core},
     reinforcement::Config as ReinforcementConfig,
-    territory::territory,
     transition::{
-        BUY_COUNT_PER_ROUND, CONTRAPTION_RELEASES_PER_ROUND, EXTRA_BUYS, EXTRA_DEPLOYMENT_CARD,
-        MASS_RECRUIT_SKILL, TRAINING_SKILLS, UNLOCK_COUNT_PER_ROUND,
+        BUY_COUNT_PER_ROUND, CONTRAPTION_RELEASES_PER_ROUND, EXTRA_BUYS, UNLOCK_COUNT_PER_ROUND,
     },
 };
 
@@ -331,31 +322,38 @@ pub struct EconomyUnitPoolSpec {
     pub decline_supply: Vec<i32>,
 }
 
-fn resolve_known_units(ids: &[i32]) -> Vec<String> {
+fn resolve_known_units(catalog: &CompiledCatalog, ids: &[i32]) -> Vec<String> {
     let mut resolved: Vec<String> = ids
         .iter()
-        .filter_map(|&id| unit_type_from_id(id).map(|(name, _)| name.to_owned()))
+        .filter_map(|&id| {
+            catalog
+                .unit_type_from_id(id)
+                .map(|(name, _)| name.to_owned())
+        })
         .collect();
     resolved.sort();
     resolved.dedup();
     resolved
 }
 
-fn unit_name(unit_id: i32) -> Result<String, String> {
-    unit_type_from_id(unit_id)
+fn unit_name(catalog: &CompiledCatalog, unit_id: i32) -> Result<String, String> {
+    catalog
+        .unit_type_from_id(unit_id)
         .map(|(name, _)| name.to_owned())
         .ok_or_else(|| format!("economy catalog cannot resolve unit id {unit_id}"))
 }
 
-fn build_constants(economy: &Economy, reinf: &ReinforcementConfig) -> EconomyConstants {
+fn build_constants(catalog: &CompiledCatalog) -> EconomyConstants {
+    let economy = &catalog.economy;
+    let reinf = &catalog.reinforcement;
     EconomyConstants {
         buys_per_round: BUY_COUNT_PER_ROUND,
         unlocks_per_round: UNLOCK_COUNT_PER_ROUND,
         contraptions_per_round: CONTRAPTION_RELEASES_PER_ROUND,
         base_equipment_slots: economy.equipment_slots(&[]),
         max_unit_level: MAX_LEVEL,
-        max_tower_strengthen_level: MAX_TOWER_STRENGTHEN_LEVEL,
-        default_tech_limit: research_limit(1),
+        max_tower_strengthen_level: catalog.towers.max_strengthen_level,
+        default_tech_limit: catalog.bindings.default_research_limit,
         technology_repeat_step: economy.technology_repeat_step(),
         reinforce_decline: economy.reinforce_decline(),
         reinforce_levels: economy
@@ -387,10 +385,10 @@ fn build_maps() -> Result<BTreeMap<String, EconomyMapSpec>, String> {
     Ok(map)
 }
 
-fn build_units(economy: &Economy) -> Result<BTreeMap<String, EconomyUnitSpec>, String> {
+fn build_units(catalog: &CompiledCatalog) -> Result<BTreeMap<String, EconomyUnitSpec>, String> {
     let mut map = BTreeMap::new();
-    for row in economy.units_iter() {
-        let name = unit_name(row.unit_id)?;
+    for row in catalog.economy.units_iter() {
+        let name = unit_name(catalog, row.unit_id)?;
         map.insert(
             name,
             EconomyUnitSpec {
@@ -398,7 +396,7 @@ fn build_units(economy: &Economy) -> Result<BTreeMap<String, EconomyUnitSpec>, S
                 unlock_supply: row.unlock_supply,
                 upgrade_supply: row.upgrade_supply,
                 wears_equipment: row.wears_equipment,
-                tech_limit: research_limit(row.unit_id),
+                tech_limit: catalog.research_limit(row.unit_id),
             },
         );
     }
@@ -413,17 +411,18 @@ fn build_constructions(economy: &Economy) -> BTreeMap<String, EconomyConstructio
 }
 
 fn build_contraptions(
-    economy: &Economy,
+    catalog: &CompiledCatalog,
 ) -> Result<BTreeMap<String, EconomyContraptionSpec>, String> {
     let mut map = BTreeMap::new();
-    for (id, supply) in economy.contraptions_iter() {
-        let name = contraption_type_from_id(id)
+    for (id, supply) in catalog.economy.contraptions_iter() {
+        let name = catalog
+            .contraption_type_from_id(id)
             .ok_or_else(|| format!("economy catalog cannot resolve contraption id {id}"))?;
         map.insert(
             name.to_owned(),
             EconomyContraptionSpec {
                 supply,
-                requires_free_footprint: !matches!(name, "shield" | "missile"),
+                requires_free_footprint: catalog.contraption_footprint(name).is_some(),
             },
         );
     }
@@ -431,11 +430,12 @@ fn build_contraptions(
 }
 
 fn build_technologies(
-    economy: &Economy,
+    catalog: &CompiledCatalog,
 ) -> Result<BTreeMap<String, BTreeMap<String, EconomyTechnologySpec>>, String> {
+    let economy = &catalog.economy;
     let mut map: BTreeMap<String, BTreeMap<String, EconomyTechnologySpec>> = BTreeMap::new();
     for (unit_id, tech_ids) in economy.unit_technologies() {
-        let u_name = unit_name(unit_id)?;
+        let u_name = unit_name(catalog, unit_id)?;
         let unit_entry = map.entry(u_name).or_default();
         for tech_id in tech_ids {
             let tech_name = unit_technology_name(unit_id, tech_id).ok_or_else(|| {
@@ -444,7 +444,7 @@ fn build_technologies(
             let supply = economy
                 .technology(tech_id)
                 .ok_or_else(|| format!("economy catalog missing price for tech {tech_id}"))?;
-            let grants_mobility = JUMP_DRIVES.iter().any(|(id, _)| *id == tech_id);
+            let grants_mobility = catalog.is_mobility_tech(tech_id);
             unit_entry.insert(
                 tech_name.to_owned(),
                 EconomyTechnologySpec {
@@ -457,9 +457,11 @@ fn build_technologies(
     Ok(map)
 }
 
-fn build_equipments(economy: &Economy) -> BTreeMap<String, EconomyEquipmentSpec> {
+fn build_equipments(catalog: &CompiledCatalog) -> BTreeMap<String, EconomyEquipmentSpec> {
+    let economy = &catalog.economy;
     let cards: BTreeMap<i32, &crate::economy::Card> = economy.cards_iter().collect();
-    names()
+    catalog
+        .names
         .equipment
         .names
         .iter()
@@ -471,7 +473,7 @@ fn build_equipments(economy: &Economy) -> BTreeMap<String, EconomyEquipmentSpec>
                     card_supply: card.map(|c| c.supply),
                     upgrade_supply: economy.equipment_upgrade_supply(id),
                     round_supply: economy.equipment_round_supply(id),
-                    grants_mobility: id == DEPLOYMENT_MODULE,
+                    grants_mobility: catalog.is_mobility_equipment(id),
                 },
             )
         })
@@ -479,12 +481,13 @@ fn build_equipments(economy: &Economy) -> BTreeMap<String, EconomyEquipmentSpec>
 }
 
 fn build_officers(
-    economy: &Economy,
-    reinf: &ReinforcementConfig,
+    catalog: &CompiledCatalog,
 ) -> Result<BTreeMap<String, EconomyOfficerSpec>, String> {
+    let economy = &catalog.economy;
+    let reinf = &catalog.reinforcement;
     let cards: BTreeMap<i32, &crate::economy::Card> = economy.cards_iter().collect();
     let mut map = BTreeMap::new();
-    for (&id, name) in &names().officers.names {
+    for (&id, name) in &catalog.names.officers.names {
         let row = economy.officer(id);
         let card_supply = cards
             .get(&id)
@@ -527,7 +530,7 @@ fn build_officers(
             .and_then(|r| r.opening_unit)
             .map(|opening| {
                 Ok::<_, String>(EconomyOpeningUnitSpec {
-                    unit: unit_name(opening.unit)?,
+                    unit: unit_name(catalog, opening.unit)?,
                     level: opening.level,
                     unlock_round: opening.unlock_round,
                 })
@@ -537,7 +540,7 @@ fn build_officers(
         let prevents_unit_reinforcements = reinf
             .prevented
             .get(&id)
-            .map(|ids| resolve_known_units(ids))
+            .map(|ids| resolve_known_units(catalog, ids))
             .unwrap_or_default();
 
         map.insert(
@@ -553,13 +556,13 @@ fn build_officers(
                 round_supply: row.map_or(0, |r| r.round_supply),
                 first_round_supply: row.map_or(0, |r| r.first_round_supply),
                 granted_supply: row.map_or(0, |r| r.granted_supply),
-                extra_buys: if id == EXTRA_DEPLOYMENT_CARD {
+                extra_buys: if catalog.is_extra_deployment_officer(id) {
                     EXTRA_BUYS
                 } else {
                     0
                 },
                 equipment_slots: row.map_or(0, |r| r.equipment_slots),
-                units: row.map_or_else(Vec::new, |r| resolve_known_units(&r.units)),
+                units: row.map_or_else(Vec::new, |r| resolve_known_units(catalog, &r.units)),
                 active_rounds: row.map_or_else(Vec::new, |r| r.active_round.clone()),
                 commander_skills,
                 equipment,
@@ -572,9 +575,12 @@ fn build_officers(
     Ok(map)
 }
 
-fn build_blueprints(economy: &Economy) -> Result<BTreeMap<String, EconomyBlueprintSpec>, String> {
+fn build_blueprints(
+    catalog: &CompiledCatalog,
+) -> Result<BTreeMap<String, EconomyBlueprintSpec>, String> {
+    let economy = &catalog.economy;
     let mut map = BTreeMap::new();
-    for (&id, name) in &names().blueprints.names {
+    for (&id, name) in &catalog.names.blueprints.names {
         let supply = economy
             .blueprint(id)
             .ok_or_else(|| format!("blueprint {id} ({name}) missing price"))?;
@@ -617,10 +623,10 @@ fn build_blueprints(economy: &Economy) -> Result<BTreeMap<String, EconomyBluepri
 }
 
 fn build_energy_tower_skills(
-    economy: &Economy,
+    catalog: &CompiledCatalog,
 ) -> Result<BTreeMap<String, EconomyEnergyTowerSkillSpec>, String> {
     let mut map = BTreeMap::new();
-    for (id, skill) in economy.energy_tower_skills_iter() {
+    for (id, skill) in catalog.economy.energy_tower_skills_iter() {
         let name = energy_tower_skill_name(id)
             .ok_or_else(|| format!("energy tower skill {id} missing public name"))?;
         map.insert(
@@ -630,7 +636,7 @@ fn build_energy_tower_skills(
                 granted: skill.granted,
                 owed: skill.owed,
                 shop_unit_level: skill.shop_unit_level,
-                extra_buys: if id == MASS_RECRUIT_SKILL {
+                extra_buys: if catalog.is_mass_recruit_skill(id) {
                     EXTRA_BUYS
                 } else {
                     0
@@ -642,20 +648,21 @@ fn build_energy_tower_skills(
 }
 
 fn build_commander_skills(
-    economy: &Economy,
+    catalog: &CompiledCatalog,
 ) -> Result<BTreeMap<String, EconomyCommanderSkillSpec>, String> {
+    let economy = &catalog.economy;
     let cards: BTreeMap<i32, &crate::economy::Card> = economy.cards_iter().collect();
     let mut map = BTreeMap::new();
     for (id, cd) in economy.cooldowns_iter() {
         let name = commander_skill_name(id)
             .ok_or_else(|| format!("commander skill {id} missing public name"))?;
-        let phase = if RECOVERY_SKILLS.contains(&id)
-            || REDEPLOY_SKILLS.contains(&id)
-            || TRAINING_SKILLS.contains(&id)
+        let phase = if catalog.is_recovery_skill(id)
+            || catalog.is_redeploy_skill(id)
+            || catalog.is_training_skill(id)
         {
             "deployment"
         } else {
-            let _ = battle_skill_type_from_id(id).ok_or_else(|| {
+            let _ = catalog.battle_skill_type_from_id(id).ok_or_else(|| {
                 format!("commander skill {id} ({name}) is neither deployment nor battle skill")
             })?;
             "battle"
@@ -678,21 +685,22 @@ fn build_commander_skills(
 }
 
 fn build_advance_teams(
-    economy: &Economy,
+    catalog: &CompiledCatalog,
 ) -> Result<BTreeMap<String, EconomyAdvanceTeamSpec>, String> {
     let mut map = BTreeMap::new();
-    for (id, team) in economy.advance_teams() {
+    for (id, team) in catalog.economy.advance_teams() {
         if team.kind != OpeningKind::Units {
             continue;
         }
-        let name = names()
+        let name = catalog
+            .names
             .teams
             .name(id)
             .ok_or_else(|| format!("advance team {id} missing public name"))?;
         let units = team
             .units
             .iter()
-            .map(|&uid| unit_name(uid))
+            .map(|&uid| unit_name(catalog, uid))
             .collect::<Result<Vec<_>, _>>()?;
         map.insert(
             name.to_owned(),
@@ -706,9 +714,10 @@ fn build_advance_teams(
 }
 
 fn build_ordinary_cards(
-    economy: &Economy,
+    catalog: &CompiledCatalog,
     reinf: &ReinforcementConfig,
 ) -> Result<BTreeMap<String, EconomyOrdinaryCardSpec>, String> {
+    let economy = &catalog.economy;
     let cards: BTreeMap<i32, &crate::economy::Card> = economy.cards_iter().collect();
     let mut ordinary_cards = BTreeMap::new();
     for (&id, card) in &reinf.cards {
@@ -743,7 +752,7 @@ fn build_ordinary_cards(
             .map(|share| EconomySupplyShareSpec {
                 low: share.low,
                 high: share.high,
-                units: resolve_known_units(&share.units),
+                units: resolve_known_units(catalog, &share.units),
             });
         ordinary_cards.insert(
             name.to_owned(),
@@ -755,7 +764,7 @@ fn build_ordinary_cards(
                 earliest: card.earliest,
                 latest: card.latest,
                 repeated: card.repeated,
-                absent_units: resolve_known_units(&card.absent_units),
+                absent_units: resolve_known_units(catalog, &card.absent_units),
                 supply_share,
             },
         );
@@ -763,18 +772,20 @@ fn build_ordinary_cards(
     Ok(ordinary_cards)
 }
 
-fn build_unit_cards(economy: &Economy) -> Result<Vec<EconomyUnitCardSpec>, String> {
-    let mut unit_cards: Vec<EconomyUnitCardSpec> = economy
+fn build_unit_cards(catalog: &CompiledCatalog) -> Result<Vec<EconomyUnitCardSpec>, String> {
+    let mut unit_cards: Vec<EconomyUnitCardSpec> = catalog
+        .economy
         .unit_reinforcements_iter()
         .map(|(id, uc)| {
-            let name = names()
+            let name = catalog
+                .names
                 .unit_cards
                 .get(&id)
                 .cloned()
                 .ok_or_else(|| format!("unit reinforcement {id} missing name"))?;
             Ok(EconomyUnitCardSpec {
                 name,
-                unit: unit_name(uc.unit)?,
+                unit: unit_name(catalog, uc.unit)?,
                 squads: uc.squads,
                 level: uc.level,
                 from_round: uc.from_round,
@@ -789,10 +800,10 @@ fn build_unit_cards(economy: &Economy) -> Result<Vec<EconomyUnitCardSpec>, Strin
 }
 
 fn build_reinforcements(
-    economy: &Economy,
+    catalog: &CompiledCatalog,
     reinf: &ReinforcementConfig,
 ) -> Result<EconomyReinforcementsSpec, String> {
-    let ordinary_cards = build_ordinary_cards(economy, reinf)?;
+    let ordinary_cards = build_ordinary_cards(catalog, reinf)?;
     let level_four_skills = reinf
         .level_four_skills
         .iter()
@@ -803,7 +814,7 @@ fn build_reinforcements(
         .iter()
         .map(|(round, weights)| (round.to_string(), weights.clone()))
         .collect();
-    let unit_cards = build_unit_cards(economy)?;
+    let unit_cards = build_unit_cards(catalog)?;
     let unit_pools = reinf
         .pools
         .iter()
@@ -827,20 +838,19 @@ fn build_reinforcements(
     })
 }
 
-/// Builds the complete static economy and decision-space catalog for `GAME_VERSION`.
+/// Builds the complete static economy and decision-space catalog from a compiled catalog.
 ///
 /// # Errors
 ///
-/// Returns an error if any embedded economy, opening, or reinforcement table fails
+/// Returns an error if any economy, opening, or reinforcement table fails
 /// validation or name resolution.
-pub fn economy_catalog() -> Result<EconomyCatalog, String> {
-    let economy = Economy::embedded()?;
-    let reinf = ReinforcementConfig::embedded()?;
-    let t = territory();
-    let _ = tower_local_positions();
+pub fn economy_catalog_with(catalog: &CompiledCatalog) -> Result<EconomyCatalog, String> {
+    let economy = &catalog.economy;
+    let reinf = &catalog.reinforcement;
+    let t = catalog.territory();
 
     Ok(EconomyCatalog {
-        constants: build_constants(economy, reinf),
+        constants: build_constants(catalog),
         round_supply: EconomyRoundSupplySpec {
             first: economy.round_supply().first,
             increase: economy.round_supply().increase,
@@ -853,22 +863,32 @@ pub fn economy_catalog() -> Result<EconomyCatalog, String> {
             bound: t.bound.into(),
         },
         maps: build_maps()?,
-        units: build_units(economy)?,
+        units: build_units(catalog)?,
         constructions: build_constructions(economy),
-        contraptions: build_contraptions(economy)?,
-        technologies: build_technologies(economy)?,
-        equipments: build_equipments(economy),
-        officers: build_officers(economy, reinf)?,
-        blueprints: build_blueprints(economy)?,
+        contraptions: build_contraptions(catalog)?,
+        technologies: build_technologies(catalog)?,
+        equipments: build_equipments(catalog),
+        officers: build_officers(catalog)?,
+        blueprints: build_blueprints(catalog)?,
         tower_strengthen: economy
             .tower_strengthen_iter()
             .map(|(level, supply)| EconomyTowerStrengthenSpec { level, supply })
             .collect(),
-        energy_tower_skills: build_energy_tower_skills(economy)?,
-        commander_skills: build_commander_skills(economy)?,
-        advance_teams: build_advance_teams(economy)?,
-        reinforcements: build_reinforcements(economy, reinf)?,
+        energy_tower_skills: build_energy_tower_skills(catalog)?,
+        commander_skills: build_commander_skills(catalog)?,
+        advance_teams: build_advance_teams(catalog)?,
+        reinforcements: build_reinforcements(catalog, reinf)?,
     })
+}
+
+/// Builds the complete static economy and decision-space catalog for the active build.
+///
+/// # Errors
+///
+/// Returns an error if any embedded economy, opening, or reinforcement table fails
+/// validation or name resolution.
+pub fn economy_catalog() -> Result<EconomyCatalog, String> {
+    CompiledCatalog::try_with_current(economy_catalog_with)
 }
 
 #[cfg(test)]

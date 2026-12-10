@@ -83,8 +83,13 @@ pub(in crate::fight) struct Travel {
 pub(in crate::fight) fn enter_travel(
     actors: &mut ActorMap,
     travel_time_rates: &BTreeMap<u32, i64>,
+    (travel_time, life_rate): (i64, i64),
 ) -> Result<BTreeMap<u32, Travel>> {
-    let config = SuperDeploymentConfig::load()?;
+    let config = SuperDeploymentConfig {
+        schema: Schema::SuperDeployment,
+        travel_time,
+        life_rate,
+    };
     let mut travels = BTreeMap::<u32, Travel>::new();
     for (&unit_id, actor) in actors.iter_mut() {
         if !actor.placement.travelling {

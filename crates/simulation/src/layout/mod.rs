@@ -208,11 +208,11 @@ impl CompiledLayout {
 
 pub(crate) fn load(
     path: &Path,
-    units: &UnitConfigs,
+    catalog: &crate::SimulationCatalog,
 ) -> Result<(Option<i32>, CompiledLayout, String)> {
     let bytes = fs::read(path)
         .map_err(|error| Error::new(format!("failed to read {}: {error}", path.display())))?;
-    read(&bytes, units)
+    read(&bytes, catalog)
         .map_err(|error| error.context(format!("cannot simulate layout {}", path.display())))
 }
 
@@ -223,9 +223,9 @@ pub(crate) fn load(
 /// read from.
 pub(crate) fn read(
     bytes: &[u8],
-    units: &UnitConfigs,
+    catalog: &crate::SimulationCatalog,
 ) -> Result<(Option<i32>, CompiledLayout, String)> {
-    let (seed, layout) = compile_with_seed(bytes, units)?;
+    let (seed, layout) = compile_with_seed(bytes, catalog)?;
     let parsed = mechcore_document::parse_yaml(bytes).map_err(Error::new)?;
     let canonical = mechcore_document::canonical_yaml(parsed).map_err(Error::new)?;
     Ok((seed, layout, canonical))
@@ -233,7 +233,14 @@ pub(crate) fn read(
 
 #[cfg(test)]
 fn compile(bytes: &[u8], units: &UnitConfigs) -> Result<CompiledLayout> {
-    compile_with_seed(bytes, units).map(|(_, layout)| layout)
+    let catalog = crate::SimulationCatalog::embedded()?;
+    compile_deployment_with_units(
+        mechcore_document::parse_embedded_yaml(bytes).map_err(Error::new)?,
+        units,
+        catalog,
+        false,
+    )
+    .map(|(_, layout)| layout)
 }
 
 /// The tables a side's corrections are read from.
@@ -241,23 +248,23 @@ fn compile(bytes: &[u8], units: &UnitConfigs) -> Result<CompiledLayout> {
 /// One per source of an `ICommonMechDataChangeDataSource`: officers,
 /// technologies, equipment and the energy tower's skills; and the battle
 /// skills', whose `Config` fire an extra weapon's fire deals.
-struct Loadouts {
-    officers: OfficerEffects,
-    technologies: TechnologyEffects,
-    equipment: EquipmentEffects,
-    energy_tower: EnergyTowerSkillEffects,
-    skill_effects: CommanderSkillEffects,
+struct Loadouts<'a> {
+    officers: &'a OfficerEffects,
+    technologies: &'a TechnologyEffects,
+    equipment: &'a EquipmentEffects,
+    energy_tower: &'a EnergyTowerSkillEffects,
+    skill_effects: &'a CommanderSkillEffects,
 }
 
-impl Loadouts {
-    fn load() -> Result<Self> {
-        Ok(Self {
-            officers: OfficerEffects::load()?,
-            technologies: TechnologyEffects::load()?,
-            equipment: EquipmentEffects::load()?,
-            energy_tower: EnergyTowerSkillEffects::load()?,
-            skill_effects: CommanderSkillEffects::load()?,
-        })
+impl<'a> Loadouts<'a> {
+    const fn from_catalog(catalog: &'a crate::SimulationCatalog) -> Self {
+        Self {
+            officers: &catalog.officers,
+            technologies: &catalog.technologies,
+            equipment: &catalog.equipment,
+            energy_tower: &catalog.energy_tower,
+            skill_effects: &catalog.commander_skills,
+        }
     }
 }
 
@@ -332,22 +339,31 @@ fn formations_of(
 
 pub(crate) fn compile_with_seed(
     bytes: &[u8],
-    units: &UnitConfigs,
+    catalog: &crate::SimulationCatalog,
 ) -> Result<(Option<i32>, CompiledLayout)> {
     compile_deployment(
         mechcore_document::parse_embedded_yaml(bytes).map_err(Error::new)?,
-        units,
+        catalog,
         false,
     )
+}
+
+pub(crate) fn compile_deployment(
+    layout: mechcore_document::Layout,
+    catalog: &crate::SimulationCatalog,
+    preview: bool,
+) -> Result<(Option<i32>, CompiledLayout)> {
+    compile_deployment_with_units(layout, &catalog.config.units, catalog, preview)
 }
 
 #[allow(
     clippy::too_many_lines,
     reason = "compiles each admitted layout component through its existing owner"
 )]
-pub(crate) fn compile_deployment(
+fn compile_deployment_with_units(
     layout: mechcore_document::Layout,
     units: &UnitConfigs,
+    catalog: &crate::SimulationCatalog,
     preview: bool,
 ) -> Result<(Option<i32>, CompiledLayout)> {
     let plan = if preview {
@@ -356,10 +372,10 @@ pub(crate) fn compile_deployment(
         mechcore_document::compile_layout(layout)
     }
     .map_err(Error::new)?;
-    let loadouts = Loadouts::load()?;
-    let table = Constructions::load()?;
-    let contraptions = Contraptions::load()?;
-    let skill_effects = &loadouts.skill_effects;
+    let loadouts = Loadouts::from_catalog(catalog);
+    let table = &catalog.constructions;
+    let contraptions = &catalog.contraptions;
+    let skill_effects = loadouts.skill_effects;
 
     // Both sides are asked everything before either is refused. The registry
     // speaks first, one clause a side naming every field it owes; what the
@@ -391,18 +407,12 @@ pub(crate) fn compile_deployment(
                 &mut refused,
             ));
         }
-        constructions.extend(compile_constructions(
-            name,
-            team,
-            side,
-            &table,
-            &mut refused,
-        ));
+        constructions.extend(compile_constructions(name, team, side, table, &mut refused));
         compile_contraptions(
             name,
             team,
             side,
-            (&contraptions, &loadouts.officers),
+            (contraptions, loadouts.officers),
             &mut refused,
             (&mut interceptors, &mut missiles, &mut shields),
         );
@@ -453,7 +463,7 @@ pub(crate) fn compile_deployment(
             legacy: formations_of(&sides, mechcore_document::UnitSource::Legacy),
             delivered: formations_of(&sides, mechcore_document::UnitSource::Delivered),
             // The rate a side's officers set on its travel time, where one does.
-            travel_time_rates: travel_time_rates(&sides, &loadouts.officers),
+            travel_time_rates: travel_time_rates(&sides, loadouts.officers),
             tower_levels,
             map_id: plan
                 .map_id

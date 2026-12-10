@@ -2659,16 +2659,17 @@ mod tests {
         // The native crossing skill is pinned by
         // tests/shield/underground-sandworm-crosses.yaml. This synthetic skill
         // checks the refusal for an unsupported underground approach.
-        let configs = crate::rules::SimulationConfig::load().unwrap();
+        let catalog = crate::SimulationCatalog::embedded().unwrap();
         let (_, layout) = crate::layout::compile_with_seed(
-                b"kind: layout\nround: 1\nblue:\n  units:\n  - {name: sandworm, index: 0, position: {x: 0, y: -120}}\nred:\n  units:\n  - {name: vulcan, index: 0, position: {x: 0, y: -120}, equipments: [barrier]}\n",
-                &configs.units,
-            ).unwrap();
+            b"kind: layout\nround: 1\nblue:\n  units:\n  - {name: sandworm, index: 0, position: {x: 0, y: -120}}\nred:\n  units:\n  - {name: vulcan, index: 0, position: {x: 0, y: -120}, equipments: [barrier]}\n",
+            catalog,
+        )
+        .unwrap();
         let mut simulation = super::super::Simulation::new(
             &layout,
-            &configs.units,
-            &configs.towers,
-            &configs.maps,
+            &catalog.config.units,
+            &catalog.config.towers,
+            &catalog.config.maps,
             4242,
         )
         .unwrap();

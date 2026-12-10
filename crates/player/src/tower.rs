@@ -1,6 +1,7 @@
 //! Deployment activation states and build-configured names for top HUD cards.
 
-use serde::{Deserialize, Serialize};
+use mechcore_document::CompiledCatalog;
+use serde::Serialize;
 
 #[derive(Debug, Default, Serialize)]
 pub struct TowerCards {
@@ -17,33 +18,20 @@ pub struct TowerChoice {
     pub supply: i32,
 }
 
-#[derive(Deserialize)]
-struct Names {
-    energy_tower_skills: Vec<ChoiceName>,
-    blueprints: Vec<ChoiceName>,
-}
-
-#[derive(Deserialize)]
-struct ChoiceName {
-    id: i32,
-    name: String,
-    supply: i32,
-    #[serde(default)]
-    granted: i32,
-}
-
-/// Missing activations, including layout-omitted economic skills, default off.
-///
-/// # Errors
-/// Returns malformed embedded economy configuration.
-pub fn tower_cards(energy: &[i32], blueprints: &[i32]) -> Result<TowerCards, serde_yaml::Error> {
-    let names: Names = serde_yaml::from_str(include_str!("../../../config/economy.yaml"))?;
-    let choices = |rows: Vec<ChoiceName>, held: &[i32]| {
-        rows.into_iter()
+/// Builds tower card choices against an explicit [`CompiledCatalog`].
+#[must_use]
+pub fn tower_cards_with(
+    catalog: &CompiledCatalog,
+    energy: &[i32],
+    blueprints: &[i32],
+) -> TowerCards {
+    let choices = |rows: &[mechcore_document::compiled_catalog::TowerCardChoiceEntry],
+                   held: &[i32]| {
+        rows.iter()
             .map(|row| TowerChoice {
                 id: row.id,
                 active: held.contains(&row.id),
-                name: row.name,
+                name: row.name.clone(),
                 supply: if row.granted == 0 {
                     row.supply
                 } else {
@@ -52,8 +40,16 @@ pub fn tower_cards(energy: &[i32], blueprints: &[i32]) -> Result<TowerCards, ser
             })
             .collect()
     };
-    Ok(TowerCards {
-        energy: choices(names.energy_tower_skills, energy),
-        blueprints: choices(names.blueprints, blueprints),
-    })
+    TowerCards {
+        energy: choices(&catalog.tower_cards.energy_tower_skills, energy),
+        blueprints: choices(&catalog.tower_cards.blueprints, blueprints),
+    }
+}
+
+/// Missing activations, including layout-omitted economic skills, default off.
+///
+/// # Errors
+/// Returns malformed embedded catalog configuration.
+pub fn tower_cards(energy: &[i32], blueprints: &[i32]) -> Result<TowerCards, String> {
+    CompiledCatalog::try_with_current(|catalog| Ok(tower_cards_with(catalog, energy, blueprints)))
 }
