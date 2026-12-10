@@ -553,6 +553,7 @@ impl Simulation {
         // CSRC_WayPoint.OnMechChangeTeam cancels the path and immediately
         // calls ChangeToAutoMove, including when a dead unit returns.
         actor.command = None;
+        self.team_change_epoch = self.team_change_epoch.wrapping_add(1);
         self.unit_recorder_changes_side(unit_id, old_team, team);
         self.shields_change_side(unit_id);
         self.add_opponent_actor(unit, team);
@@ -783,6 +784,7 @@ impl Simulation {
         // CSRC_WayPoint.OnMechChangeTeam cancels the old side's command
         // and restores automatic movement before MotionController updates.
         actor.command = None;
+        self.team_change_epoch = self.team_change_epoch.wrapping_add(1);
         // `OnChangeTeam` reaches `MechGrounpSystem.ChangeMechGroup`.
         self.change_group_side(unit_id, old_team);
         self.unit_recorder_changes_side(unit_id, old_team, team);

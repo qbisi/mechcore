@@ -140,7 +140,7 @@ impl Simulation {
                     rvo::fpoint_less_than(self.burrow_distance(unit, target), relieve_q32)
                 })
             };
-            let nearest = skill.nearest_actor.get();
+            let nearest = skill.nearest_actor;
             let up = if nearest.is_none() {
                 true
             } else {

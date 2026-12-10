@@ -230,7 +230,7 @@ fn normal_selector_split_query_remains_order_independent_for_a_unique_best() {
         (0_i32..18).map(|index| placement(1, "arclight", index, i64::from(index) * 20 - 170, 100)),
     );
     let layout = CompiledLayout::of_units(1, placements);
-    let simulation = raw_test_simulation(&layout, &config, 7);
+    let mut simulation = raw_test_simulation(&layout, &config, 7);
     assert_eq!(simulation.select_normal_unit_target(1).unwrap(), Some(10));
 }
 
