@@ -28,7 +28,7 @@ keyboard interruption, or SIGTERM. The combined server log remains at
 | [`decomp/`](decomp/) | `decompile.py`, `test_decompile.py`, `decomp-diff.py`, `query.py`, `test_query.py`, `rules-anchors.py`, `fight-structure.py`, `ghidra.py` and `ghidra/*.java` | the build's decompilation under `work/decomp/<build>/`: making it locally from the installed game, comparing two builds, querying `index.sqlite`/`cpp2il`/tables (`query.py`), holding `docs/rules/`'s anchors to it, reading the fight architecture out of its index, and decompiling a method to C with Ghidra; game-free tests cover AssetRipper process cleanup and decomp queries |
 | [`extract/`](extract/) | `build-catalog.py`, `catalog_metadata.py`, `extract-*.py`, `extract_*.py`, `name-tables.py`, `buff_rows.py` | [`catalogs/`](../catalogs/README.md), read out of the build's typed export and assembled into `catalogs/<build>.json`; `name-tables.py` writes the name tables of `docs/rules/` and `docs/terminology/` from `catalogs/<GAME_VERSION>.json`, and `buff_rows.py` is the buff source the equipment and technology extractions both write |
 | [`corpus/`](corpus/README.md) | `replay.py`, `default-loadout.py`, `collect-replays.py`, `tournament-replays.py`, `export-replay-corpus.py`, `verify-matches.py`, `match-replays.py`, `divergence-issue.py` | the collected match corpus and local native replay studies |
-| [`player/`](player/) | `model-views.py`, `export-models.mjs`, `pose-timing.py`, `rhino-slash.py`, `sandworm-motion.py`, `shot-effects.py`, `skill-icons.py`, `hud-font.py`, `officers.py`, `unit-panels.py`, `arsenal.py`, `tower-cards.py` | the player's sprites in `crates/player/web/`: the game's models seen from above, which they are drawn after, also in the poses a recording shows; the sprites exported as [`assets/models/`](../assets/models/README.md); the attack timings read off a recording's poses; the Rhino's strike and its Whirlwind spin, keyed off their clips; the Sandworm's 3D burrow, emerge, and ground/air attack kinematics generated into `crates/player/web/sandworm-motion.js`; the effects the game flies for each weapon; native skill icons traced into vectors; the HUD's numeric font subset; native officer names and descriptions; and unit portraits and technology icons for the side drawers |
+| [`player/`](player/) | `model-views.py`, `export-models.mjs`, `pose-timing.py`, `rhino-slash.py`, `sandworm-motion.py`, `shot-effects.py`, `skill-icons.py`, `hud-font.py`, `hud-assets.py` | the player's sprites in `crates/player/web/`: the game's models seen from above, which they are drawn after, also in the poses a recording shows; the sprites exported as [`assets/models/`](../assets/models/README.md); the attack timings read off a recording's poses; the Rhino's strike and its Whirlwind spin, keyed off their clips; the Sandworm's 3D burrow, emerge, and ground/air attack kinematics generated into `crates/player/web/sandworm-motion.js`; the effects the game flies for each weapon; native skill icons traced into vectors; the HUD's numeric font subset; and native officer, tower/blueprint, skill/equipment, and unit-panel text and WebP thumbnails |
 | [`arena/`](arena/) | `random-player.py`, `game-ai-player.py`, `bot_round.py` | Two reference bots and their shared pure-stdlib Python 3 JSON-RPC 2.0 client. The random bot buys legal placements; the game AI models the game's computer opponent over expanded pure-JSON `problem` inputs. |
 | [`check/`](check/) | `check-docs.py`, `check-fixture-readers.py`, `check-scripts.sh` | the repository itself: CI runs all three, with `check-fixture-readers.py` holding that no crate's code reads a fixture |
 | this directory | `build_data.py` | the build's typed export, which every script reading the build imports |
@@ -51,26 +51,7 @@ Its `--check` also needs the installed game and is a local generation check
 rather than a CI prerequisite. The HUD's SVG borders and repeating texture
 are designed in the player and are not extracted from game artwork.
 
-`player/officers.py` extracts native English officer names and resolved effect
-descriptions into `crates/player/web/officers.json`, limited to the officers
-named in `catalogs/<GAME_VERSION>.json`. Its `--check` requires the local build export.
-The player carries only each deployment's held officers into the offline page.
-
-`player/unit-panels.py` reads the native CardData portraits and
-TechnologyGroupData icons and descriptions for the player's closed side
-drawers. It writes deduplicated WebP thumbnails and text into
-`crates/player/web/unit-panels.json`; the page selects only assets its rounds
-use. Its `--check` needs the installed game and local build export.
-
-`player/tower-cards.py` reads EnergyTowerSkillData and blueprint icon names from
-the local build export and extracts their native sprites from the installed
-game into `crates/player/web/tower-cards.json`. Both teams and all rounds share
-one embedded copy. Its `--check` requires the installed game and matching export.
-
-`player/arsenal.py` reads CommanderSkillGroupData and EquipmentGroupData for
-the adjacent skill and unequipped-inventory strips. It writes native names,
-resolved effects and deduplicated WebP icons to `crates/player/web/arsenal.json`.
-Its `--check` requires the installed game and matching local build export.
+`player/hud-assets.py` reads the active `catalogs/<GAME_VERSION>.json` and the local build export (plus `sharedassets0.assets` from the installed game for sprite targets) to generate and `--check` `crates/player/web/officers.json`, `tower-cards.json`, `arsenal.json`, and `unit-panels.json` in a single asset-bundle pass (`--only officers` runs with only the local build export and stdlib Python). `scripts/check/check-docs.py` verifies without the game that all four JSON files remain in sync with `catalogs/<GAME_VERSION>.json`.
 
 `check/check-scripts.sh` verifies every tracked fight fixture in parallel and
 keeps a report for every fixture under a fresh run directory in

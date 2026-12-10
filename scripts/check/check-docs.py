@@ -12,6 +12,7 @@ is true; that still needs a reader.
 Run from the repository root: python3 scripts/check/check-docs.py
 """
 
+import json
 import re
 import subprocess
 import sys
@@ -268,6 +269,58 @@ def check_catalogs(fail):
             fail(f"{path}: unexpected non-JSON file under catalogs/")
 
 
+def check_player_hud_assets(fail):
+    """Player HUD JSON assets cover every entity in catalogs/<GAME_VERSION>.json and resolve every image key."""
+    version = (REPO / "GAME_VERSION").read_text(encoding="utf-8").strip()
+    catalog_path = REPO / "catalogs" / f"{version}.json"
+    if not catalog_path.is_file():
+        return
+    cat = json.loads(catalog_path.read_text(encoding="utf-8"))
+    web = REPO / "crates" / "player" / "web"
+
+    def load_web(name):
+        path = web / name
+        if not path.is_file():
+            fail(f"crates/player/web/{name}: file is missing; run scripts/player/hud-assets.py")
+            return None
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    if (officers := load_web("officers.json")) is not None:
+        expected = {str(entry["id"]) for entry in cat["officers"].values()}
+        if set(officers) != expected:
+            fail("crates/player/web/officers.json: keys differ from active catalog; rerun scripts/player/hud-assets.py")
+
+    if (towers := load_web("tower-cards.json")) is not None:
+        expected_energy = {str(entry["id"]) for entry in cat["energy_tower_skills"].values()}
+        expected_blueprints = {str(entry["id"]) for entry in cat["blueprints"].values()}
+        images = towers.get("images") or {}
+        if set(towers.get("energy", {})) != expected_energy or set(towers.get("blueprints", {})) != expected_blueprints:
+            fail("crates/player/web/tower-cards.json: keys differ from active catalog; rerun scripts/player/hud-assets.py")
+        referenced = set(towers.get("energy", {}).values()) | set(towers.get("blueprints", {}).values())
+        if missing := referenced - images.keys():
+            fail(f"crates/player/web/tower-cards.json: missing image keys {sorted(missing)[:5]}")
+
+    if (arsenal := load_web("arsenal.json")) is not None:
+        expected_skills = {str(entry["id"]) for entry in cat["commander_skills"].values()}
+        expected_equip = {str(entry["id"]) for entry in cat["equipments"].values()}
+        images = arsenal.get("images") or {}
+        if set(arsenal.get("skills", {})) != expected_skills or set(arsenal.get("equipment", {})) != expected_equip:
+            fail("crates/player/web/arsenal.json: keys differ from active catalog; rerun scripts/player/hud-assets.py")
+        referenced = {row["icon"] for row in (*arsenal.get("skills", {}).values(), *arsenal.get("equipment", {}).values())}
+        if missing := referenced - images.keys():
+            fail(f"crates/player/web/arsenal.json: missing image keys {sorted(missing)[:5]}")
+
+    if (panels := load_web("unit-panels.json")) is not None:
+        expected_units = set(cat["technologies"].keys())
+        expected_techs = {str(t["id"]) for m in cat["technologies"].values() for t in m.values()}
+        images = panels.get("images") or {}
+        if set(panels.get("units", {})) != expected_units or set(panels.get("techs", {})) != expected_techs:
+            fail("crates/player/web/unit-panels.json: keys differ from active catalog; rerun scripts/player/hud-assets.py")
+        referenced = {u["portrait"] for u in panels.get("units", {}).values()} | {t["icon"] for t in panels.get("techs", {}).values()}
+        if missing := referenced - images.keys():
+            fail(f"crates/player/web/unit-panels.json: missing image keys {sorted(missing)[:5]}")
+
+
 def main():
     problems = []
     paths = tracked_markdown()
@@ -276,6 +329,7 @@ def main():
     check_repeated_paragraphs(paths, problems.append)
     check_name_tables(problems.append)
     check_catalogs(problems.append)
+    check_player_hud_assets(problems.append)
     check_rules_evidence(problems.append)
     check_version_pins(problems.append)
     check_rules_evidence_sections(problems.append)

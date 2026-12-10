@@ -43,10 +43,7 @@ Split catalog extraction and schema adaptation into its own PR so multi-build em
    ```
 4. Refresh Player HUD assets and check vectors/snapshots:
    ```bash
-   uv run --with UnityPy==1.25.3 --with pillow --with pyyaml python3 scripts/player/unit-panels.py
-   uv run --with UnityPy==1.25.3 --with pillow --with pyyaml python3 scripts/player/arsenal.py
-   uv run --with pyyaml python3 scripts/player/officers.py
-   uv run --with UnityPy==1.25.3 --with pillow --with pyyaml python3 scripts/player/tower-cards.py
+   uv run --with UnityPy==1.25.3 --with pillow python3 scripts/player/hud-assets.py
    node scripts/player/export-models.mjs --check
    node --test crates/player/tests/snapshot.test.mjs
    ```
