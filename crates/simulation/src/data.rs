@@ -886,6 +886,13 @@ pub(crate) struct Stats {
     /// and a rate on it lands between two millimetres.
     attack_range_q32: [i64; 2],
     splash_radius: i64,
+    score_offset: [i64; 2],
+    attack_value_for: [i128; 2],
+    projectile_speed_add: i64,
+    projectile_burst_add: ProjectileBurstAdd,
+    min_range_add: i64,
+    inverse_lock_target: i64,
+    projectile_life_rate: ProjectileLifeRate,
 }
 
 impl Stats {
@@ -918,6 +925,13 @@ impl Stats {
             attack_range: [0; 2],
             attack_range_q32: [0; 2],
             splash_radius: 0,
+            score_offset: [0; 2],
+            attack_value_for: [0; 2],
+            projectile_speed_add: 0,
+            projectile_burst_add: ProjectileBurstAdd::default(),
+            min_range_add: 0,
+            inverse_lock_target: 0,
+            projectile_life_rate: ProjectileLifeRate::default(),
         };
         stats.refresh(rules)?;
         Ok(stats)
@@ -1000,6 +1014,25 @@ impl Stats {
             }
         }
         self.splash_radius = self.splash_of(rules.attack.splash_radius(), None)?;
+        self.score_offset = [
+            self.skill_value(Index::ScoreOffsetFor(UnitDomain::Ground)),
+            self.skill_value(Index::ScoreOffsetFor(UnitDomain::Air)),
+        ];
+        self.attack_value_for = [
+            self.overlays
+                .skill
+                .aggregate(Index::AttackValueFor(UnitDomain::Ground))
+                .map_or(0, |aggregate| aggregate.value),
+            self.overlays
+                .skill
+                .aggregate(Index::AttackValueFor(UnitDomain::Air))
+                .map_or(0, |aggregate| aggregate.value),
+        ];
+        self.projectile_speed_add = self.skill_value(Index::ProjectileSpeed);
+        self.projectile_burst_add = self.overlays.skill.projectile_burst_add();
+        self.min_range_add = self.skill_value(Index::MinAttackRange);
+        self.inverse_lock_target = self.skill_value(Index::InverseLockTarget);
+        self.projectile_life_rate = self.overlays.skill.projectile_life_rate();
         Ok(())
     }
 
@@ -1375,44 +1408,55 @@ impl Stats {
     /// `domain`'s distance, millimetres: the skill's `AttackRangeValueAir` or
     /// `AttackRangeValueGround`, which `SetTargetSelector` hands the selector
     /// as it makes it.
-    pub(crate) fn score_offset_for(&self, domain: UnitDomain) -> i64 {
-        self.skill_value(Index::ScoreOffsetFor(domain))
+    pub(crate) const fn score_offset_for(&self, domain: UnitDomain) -> i64 {
+        match domain {
+            UnitDomain::Ground => self.score_offset[0],
+            UnitDomain::Air => self.score_offset[1],
+        }
     }
 
     /// Which domains the main skill attacks: its row's, switched by what its
     /// `DataSet` holds ([`switched_targets`]).
-    pub(crate) fn targets(&self, row: AttackTargets) -> AttackTargets {
-        switched_targets(row, &self.overlays.skill)
+    pub(crate) const fn targets(&self, row: AttackTargets) -> AttackTargets {
+        AttackTargets {
+            ground: (row.ground as i128) + self.attack_value_for[0] > 0,
+            air: (row.air as i128) + self.attack_value_for[1] > 0,
+        }
     }
 
     /// What the main skill's projectiles' speed gains, millimetres a second.
-    pub(crate) fn projectile_speed_add(&self) -> i64 {
-        self.skill_value(Index::ProjectileSpeed)
+    pub(crate) const fn projectile_speed_add(&self) -> i64 {
+        self.projectile_speed_add
     }
 
     /// What the main skill's `DataSet` adds to its projectiles: how many a
     /// burst fires, the Q32.32 seconds between two, and the millimetres
     /// each may land from its target.
-    pub(crate) fn projectile_burst_add(&self) -> ProjectileBurstAdd {
-        self.overlays.skill.projectile_burst_add()
+    pub(crate) const fn projectile_burst_add(&self) -> ProjectileBurstAdd {
+        self.projectile_burst_add
     }
 
     /// What the main skill's `DataSet` adds to its minimum range,
     /// millimetres.
-    pub(crate) fn min_range_add(&self) -> i64 {
-        self.skill_value(Index::MinAttackRange)
+    pub(crate) const fn min_range_add(&self) -> i64 {
+        self.min_range_add
     }
 
     /// `FightSkill.IsLockTarget` of a skill whose row says `row` and whose
     /// `DataSet` is the main skill's, the unit's main skill's row saying
     /// `main_row`: the row's flag plus its `IsLockTarget`, equal to one.
-    pub(crate) fn lock_target(&self, main_row: bool, row: bool) -> bool {
-        lock_target(&self.overlays.skill, main_row, row)
+    pub(crate) const fn lock_target(&self, main_row: bool, row: bool) -> bool {
+        let written = if main_row {
+            -self.inverse_lock_target
+        } else {
+            self.inverse_lock_target
+        };
+        (row as i64).saturating_add(written) == 1
     }
 
     /// What the main skill's `DataSet` holds for its projectiles' life.
-    pub(crate) fn projectile_life_rate(&self) -> ProjectileLifeRate {
-        self.overlays.skill.projectile_life_rate()
+    pub(crate) const fn projectile_life_rate(&self) -> ProjectileLifeRate {
+        self.projectile_life_rate
     }
 
     /// The values the skill's `DataSet` sums for one number.

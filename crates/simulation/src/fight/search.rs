@@ -1202,6 +1202,15 @@ impl Simulation {
         widening: i64,
     ) -> Option<BTreeSet<FightActorRef>> {
         let source = self.attacker(owner)?;
+        Some(self.search_candidates_for(&source, prepared, widening))
+    }
+
+    fn search_candidates_for(
+        &self,
+        source: &super::attacker::Attacker<'_>,
+        prepared: bool,
+        widening: i64,
+    ) -> BTreeSet<FightActorRef> {
         let radius_q32 = space_to_q32(
             source
                 .attack_range
@@ -1226,7 +1235,7 @@ impl Simulation {
                 });
             }
         }
-        Some(candidates)
+        candidates
     }
 
     /// `MainSkillSearchTargetController`: the other side's candidates around
@@ -1400,7 +1409,15 @@ impl Simulation {
             target_search_order
         };
         let nearby = widening.and_then(|widening| {
-            self.search_candidates(source.owner, !use_live_candidate_positions, widening * 1000)
+            if source.skill.slot == SkillSlot::Main {
+                Some(self.search_candidates_for(
+                    source,
+                    !use_live_candidate_positions,
+                    widening * 1000,
+                ))
+            } else {
+                self.search_candidates(source.owner, !use_live_candidate_positions, widening * 1000)
+            }
         });
         let mut scoring = Scoring::default();
         let (targets, score_offsets) = match source.owner {

@@ -26,9 +26,7 @@ impl Simulation {
         // `SearchTargetShield` first: a lock its side's shield covers makes
         // the shield what the skill fires at.
         let lock = self.skill(skill_ref).lock_target;
-        let range = self
-            .skill_attacker(skill_ref)
-            .map_or(0, |attacker| attacker.shield_range());
+        let range = self.skill_shield_range(skill_ref);
         let shield = lock.and_then(|target| self.search_target_shield_in(skill_ref, target, range));
         // Then `CheckWallConstruction`, whatever the lock is, a unit or a
         // building: toward the lock, or, when the skill fires at a shield,
@@ -99,8 +97,8 @@ impl Simulation {
         search_shield: Option<(u64, FightActorRef)>,
     ) {
         let shares = self
-            .skill_attacker(skill_ref)
-            .is_some_and(|attacker| attacker.attack.weapons.allow_same_target.unwrap_or(false));
+            .skill_attack_rules(skill_ref)
+            .is_some_and(|attack| attack.weapons.allow_same_target.unwrap_or(false));
         if !shares {
             return;
         }
@@ -182,8 +180,8 @@ impl Simulation {
             self.fight_actor(lock).is_some_and(|target| {
                 target.alive
                     && self
-                        .skill_attacker(skill_ref)
-                        .is_some_and(|source| source.targets.accepts(target.domain))
+                        .skill_targets(skill_ref)
+                        .is_some_and(|targets| targets.accepts(target.domain))
             })
         }) {
             // Every skill of a group checks whether it gives its lock up but
@@ -303,9 +301,8 @@ impl Simulation {
         slot: Option<usize>,
     ) -> i64 {
         let range = self
-            .skill_attacker(skill_ref)
-            .expect("skill owner identity is stable")
-            .attack_range;
+            .skill_attack_range(skill_ref)
+            .expect("skill owner identity is stable");
         // A main skill's slot reaches beyond its parent's range by what its
         // row adds (`FightSkill.GetAttackRange`); an extra row's own group
         // is checked against its own range already.
@@ -540,8 +537,8 @@ impl Simulation {
     /// `!IsSelfSplash`. A Whirlwind winding up goes on naming a lock another
     /// unit kills, and its motion idles on the dead lock until it strikes.
     pub(in crate::fight) fn self_splash_winding_up(&self, skill_ref: SkillRef, step: u64) -> bool {
-        self.skill_attacker(skill_ref)
-            .is_some_and(|attacker| attacker.attack.self_splash)
+        self.skill_attack_rules(skill_ref)
+            .is_some_and(|attack| attack.self_splash)
             && self
                 .skill(skill_ref)
                 .pending()
@@ -716,9 +713,8 @@ impl Simulation {
             self.force_side_arm_end_fire_turn(skill_ref);
         }
         let cooling_steps = native_time_units_to_steps(
-            self.skill_attacker(skill_ref)
+            self.skill_attack_rules(skill_ref)
                 .expect("skill owner identity is stable")
-                .attack
                 .cooling_time_units(),
         );
         if cooling_steps == 0 {
