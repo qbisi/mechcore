@@ -411,6 +411,14 @@ impl Simulation {
         match owner {
             FightActorRef::Unit(id) => {
                 let actor = self.actors.get(&id)?;
+                let default_frame = actor.default_search_frame(&actor.rules.attack, 0);
+                let lock_domain = self.main_lock_domain(actor);
+                let attack_domain =
+                    if actor.skills.main.named_attack_target() == actor.skills.main.lock_target {
+                        lock_domain
+                    } else {
+                        self.attack_domain(actor.skills.main.named_attack_target())
+                    };
                 Some(Attacker {
                     owner,
                     skill: SkillRef::main(owner),
@@ -421,8 +429,7 @@ impl Simulation {
                     z_q32: actor.z_q32,
                     query_x_q32: actor.target_query_x_q32,
                     query_z_q32: actor.target_query_z_q32,
-                    query_rotation_q32: actor
-                        .default_search_frame(&actor.rules.attack, 0)
+                    query_rotation_q32: default_frame
                         .map_or(actor.target_query_source_rotation_q32, |(rotation, _)| {
                             rotation
                         }),
@@ -437,10 +444,14 @@ impl Simulation {
                         actor.rules.attack.lock_target,
                         actor.rules.attack.lock_target,
                     ),
-                    min_range: self.main_min_range(id),
-                    attack_range: self.main_attack_range(id),
+                    min_range: actor
+                        .rules
+                        .attack
+                        .min_range()
+                        .saturating_add(actor.stats.min_range_add()),
+                    attack_range: actor.stats.attack_range_against(lock_domain),
                     range_check: RangeCheck::Skill,
-                    attack_damage: self.main_attack_damage(id),
+                    attack_damage: actor.stats.attack_damage_against(attack_domain),
                     splash_radius: actor.stats.splash_radius(),
                     attack_interval_q32: actor.stats.attack_interval_q32(),
                     // A standalone weapon's skill faces with its own weapon:
@@ -454,9 +465,7 @@ impl Simulation {
                     },
                     has_body: actor.has_body(),
                     turn_q32: actor.turn_q32(),
-                    rotation_window_q32: actor
-                        .default_search_frame(&actor.rules.attack, 0)
-                        .and_then(|(_, window)| window),
+                    rotation_window_q32: default_frame.and_then(|(_, window)| window),
                     searches: true,
                     life_priority: actor.life_priority,
                     // SearchTargetSpecificProvider activation turns the main

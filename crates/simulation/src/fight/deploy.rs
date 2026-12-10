@@ -179,7 +179,7 @@ pub(in crate::fight) fn initialize_actors(
     layout: &CompiledLayout,
     configs: &UnitConfigs,
     seed: i32,
-) -> Result<BTreeMap<u64, Actor>> {
+) -> Result<ActorMap> {
     let flanked = flanked_sides(&layout.placements);
     let mut initial = Vec::new();
     for placement in &layout.placements {
@@ -229,7 +229,7 @@ pub(in crate::fight) fn initialize_actors(
 
     let mut identities = IdentityAllocator::new();
     let mut formation_ids = BTreeMap::new();
-    let mut actors = BTreeMap::new();
+    let mut actors = ActorMap::new();
     for mut actor in initial {
         let unit_id = identities.allocate_object(ObjectKind::Unit)?.id;
         let formation_key = (actor.placement.team, actor.placement.formation_index);
@@ -912,7 +912,7 @@ impl Simulation {
 /// replays 201370830 and 67152171, round 1, where two such units draw their
 /// first intervals, and act each tick, in that order.
 pub(in crate::fight) fn prepare_actors(
-    actors: &BTreeMap<u64, Actor>,
+    actors: &ActorMap,
     buildings: &[BuildingState],
     interceptors: &BTreeSet<u64>,
 ) -> Vec<FightActorRef> {

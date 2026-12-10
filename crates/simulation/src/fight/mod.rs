@@ -487,7 +487,7 @@ impl PersonalShield {
 /// The production lines the units run, one creator each, made as the fight
 /// starts in the order the units were placed, each unit's in the order its
 /// lines reach it.
-fn production_creators(actors: &BTreeMap<u64, Actor>) -> Vec<support_unit::Creator> {
+fn production_creators(actors: &ActorMap) -> Vec<support_unit::Creator> {
     actors
         .values()
         .flat_map(|actor| {
@@ -503,7 +503,7 @@ fn production_creators(actors: &BTreeMap<u64, Actor>) -> Vec<support_unit::Creat
 /// The battlefield shields the units carry into the fight, each where its
 /// owner stands as it is placed: `AdvancedEnergyShieldProvider` creates one
 /// for a unit whose equipment is a Barrier.
-fn carried_shields(actors: &BTreeMap<u64, Actor>) -> Vec<shield::CarriedShieldPlacement> {
+fn carried_shields(actors: &ActorMap) -> Vec<shield::CarriedShieldPlacement> {
     actors
         .iter()
         .filter_map(|(&id, actor)| {
@@ -556,8 +556,218 @@ struct Ending {
     scores: [i32; 2],
 }
 
+/// Dense `u64 -> Actor` map with O(1) indexed lookup for small actor IDs and
+/// exact `BTreeMap` ascending key iteration order.
+#[derive(Debug, Clone, Default)]
+pub(in crate::fight) struct ActorMap {
+    slots: Vec<Option<(u64, Actor)>>,
+    overflow: BTreeMap<u64, Actor>,
+    dense_len: usize,
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "preserves BTreeMap<&u64> lookup ergonomics across fight call sites"
+)]
+impl ActorMap {
+    const DENSE_LIMIT: u64 = 65_536;
+
+    pub(in crate::fight) fn new() -> Self {
+        Self::default()
+    }
+
+    #[inline]
+    pub(in crate::fight) fn len(&self) -> usize {
+        self.dense_len + self.overflow.len()
+    }
+
+    #[inline]
+    #[allow(dead_code)]
+    pub(in crate::fight) fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    #[inline]
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "checked against DENSE_LIMIT (65536)"
+    )]
+    pub(in crate::fight) fn get(&self, id: &u64) -> Option<&Actor> {
+        let key = *id;
+        if key < Self::DENSE_LIMIT {
+            return self
+                .slots
+                .get(key as usize)
+                .and_then(Option::as_ref)
+                .map(|(_, actor)| actor);
+        }
+        if self.overflow.is_empty() {
+            None
+        } else {
+            self.overflow.get(id)
+        }
+    }
+
+    #[inline]
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "checked against DENSE_LIMIT (65536)"
+    )]
+    pub(in crate::fight) fn get_mut(&mut self, id: &u64) -> Option<&mut Actor> {
+        let key = *id;
+        if key < Self::DENSE_LIMIT {
+            return self
+                .slots
+                .get_mut(key as usize)
+                .and_then(Option::as_mut)
+                .map(|(_, actor)| actor);
+        }
+        if self.overflow.is_empty() {
+            None
+        } else {
+            self.overflow.get_mut(id)
+        }
+    }
+
+    #[inline]
+    pub(in crate::fight) fn contains_key(&self, id: &u64) -> bool {
+        self.get(id).is_some()
+    }
+
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "checked against DENSE_LIMIT (65536)"
+    )]
+    pub(in crate::fight) fn insert(&mut self, id: u64, actor: Actor) -> Option<Actor> {
+        if id < Self::DENSE_LIMIT {
+            let idx = id as usize;
+            if idx >= self.slots.len() {
+                self.slots.resize_with(idx + 1, || None);
+            }
+            let prev = self.slots[idx].replace((id, actor)).map(|(_, old)| old);
+            if prev.is_none() {
+                self.dense_len += 1;
+            }
+            return prev;
+        }
+        self.overflow.insert(id, actor)
+    }
+
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "checked against DENSE_LIMIT (65536)"
+    )]
+    pub(in crate::fight) fn remove(&mut self, id: &u64) -> Option<Actor> {
+        let key = *id;
+        if key < Self::DENSE_LIMIT {
+            let prev = self
+                .slots
+                .get_mut(key as usize)
+                .and_then(Option::take)
+                .map(|(_, old)| old);
+            if prev.is_some() {
+                self.dense_len -= 1;
+            }
+            return prev;
+        }
+        self.overflow.remove(id)
+    }
+
+    pub(in crate::fight) fn iter(&self) -> impl Iterator<Item = (&u64, &Actor)> {
+        self.slots
+            .iter()
+            .filter_map(|slot| slot.as_ref().map(|(id, actor)| (id, actor)))
+            .chain(self.overflow.iter())
+    }
+
+    pub(in crate::fight) fn iter_mut(&mut self) -> impl Iterator<Item = (&u64, &mut Actor)> {
+        self.slots
+            .iter_mut()
+            .filter_map(|slot| slot.as_mut().map(|(id, actor)| (&*id, actor)))
+            .chain(self.overflow.iter_mut())
+    }
+
+    pub(in crate::fight) fn keys(&self) -> impl Iterator<Item = &u64> {
+        self.slots
+            .iter()
+            .filter_map(|slot| slot.as_ref().map(|(id, _)| id))
+            .chain(self.overflow.keys())
+    }
+
+    pub(in crate::fight) fn values(&self) -> impl Iterator<Item = &Actor> {
+        self.slots
+            .iter()
+            .filter_map(|slot| slot.as_ref().map(|(_, actor)| actor))
+            .chain(self.overflow.values())
+    }
+
+    pub(in crate::fight) fn values_mut(&mut self) -> impl Iterator<Item = &mut Actor> {
+        self.slots
+            .iter_mut()
+            .filter_map(|slot| slot.as_mut().map(|(_, actor)| actor))
+            .chain(self.overflow.values_mut())
+    }
+}
+
+impl std::ops::Index<&u64> for ActorMap {
+    type Output = Actor;
+
+    #[inline]
+    fn index(&self, id: &u64) -> &Actor {
+        self.get(id).expect("actor id exists in ActorMap")
+    }
+}
+
+impl std::ops::IndexMut<&u64> for ActorMap {
+    #[inline]
+    fn index_mut(&mut self, id: &u64) -> &mut Actor {
+        self.get_mut(id).expect("actor id exists in ActorMap")
+    }
+}
+
+pub(in crate::fight) struct ActorMapIter<'a> {
+    slots: std::slice::Iter<'a, Option<(u64, Actor)>>,
+    overflow: std::collections::btree_map::Iter<'a, u64, Actor>,
+}
+
+impl<'a> Iterator for ActorMapIter<'a> {
+    type Item = (&'a u64, &'a Actor);
+
+    #[inline]
+    fn next(&mut self) -> Option<Self::Item> {
+        for slot in self.slots.by_ref() {
+            if let Some((id, actor)) = slot.as_ref() {
+                return Some((id, actor));
+            }
+        }
+        self.overflow.next()
+    }
+}
+
+impl<'a> IntoIterator for &'a ActorMap {
+    type Item = (&'a u64, &'a Actor);
+    type IntoIter = ActorMapIter<'a>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        ActorMapIter {
+            slots: self.slots.iter(),
+            overflow: self.overflow.iter(),
+        }
+    }
+}
+
+impl FromIterator<(u64, Actor)> for ActorMap {
+    fn from_iter<T: IntoIterator<Item = (u64, Actor)>>(iter: T) -> Self {
+        let mut map = Self::new();
+        for (id, actor) in iter {
+            map.insert(id, actor);
+        }
+        map
+    }
+}
+
 struct Simulation {
-    actors: BTreeMap<u64, Actor>,
+    actors: ActorMap,
     /// `TeamTranslationSystem.translatingDatas`, which a `SyncDictionary`
     /// keeps in the order of its keys: two units due on one tick are turned
     /// the lower identity first, whichever beam began first.
@@ -1280,7 +1490,17 @@ impl Simulation {
         // prepared at the start of this FightCore update.
         let target_search_order = self.target_search_order();
         self.prepared_target_quadtrees
-            .clone_from(&self.target_quadtrees);
+            .retain(|team, _| self.target_quadtrees.contains_key(team));
+        for (&team, tree) in &self.target_quadtrees {
+            self.prepared_target_quadtrees
+                .entry(team)
+                .and_modify(|prepared| prepared.copy_for_query_from(tree))
+                .or_insert_with(|| {
+                    let mut prepared = TargetActorQuadtree::with_max_depth(tree.max_depth());
+                    prepared.copy_for_query_from(tree);
+                    prepared
+                });
+        }
         // `CloakSystem` is the first module to update.
         self.step_cloaks();
         // `BuffSystem` updates before `CommanderSkillSystem`.
