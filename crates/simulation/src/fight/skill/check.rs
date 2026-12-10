@@ -34,7 +34,9 @@ impl Simulation {
         // Badger whose lock stands in a shield beyond a wall off the line to
         // the shield keeps firing at the shield.
         let found = lock.and_then(|target| {
-            let wall = self.skill(skill_ref).nearest_wall.get().or_else(|| {
+            let wall = if let Some(wall) = self.skill(skill_ref).nearest_wall {
+                Some(wall)
+            } else {
                 let point = if let Some(shield) = shield {
                     let (x, z, _) = self.shield_transform(shield)?;
                     (x, z)
@@ -43,9 +45,9 @@ impl Simulation {
                     (aimed.x_q32, aimed.z_q32)
                 };
                 let wall = self.wall_in_the_way_at(skill_ref, None, point);
-                self.skill(skill_ref).nearest_wall.set(wall);
+                self.skill_mut(skill_ref).nearest_wall = wall;
                 wall
-            });
+            };
             wall.filter(|&wall| {
                 shield
                     .is_none_or(|shield| !self.shield_holds(shield, FightActorRef::Building(wall)))
@@ -777,7 +779,7 @@ impl Simulation {
     /// that has itself died since sends the search to every enemy
     /// ([`Simulation::select_normal_target_with_order`]).
     pub(in crate::fight) fn select_lock_replacement(
-        &self,
+        &mut self,
         skill_ref: SkillRef,
         target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
     ) -> Result<Option<FightActorRef>> {

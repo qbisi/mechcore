@@ -881,9 +881,19 @@ struct Simulation {
     ids: Identities,
     /// How the fight ends, and what its end still owes the recording.
     ending: Ending,
-    /// Reusable per-search scratch buffers for target selection.
-    search_scratch: std::cell::RefCell<SearchScratch>,
+    /// Monotonic counter incremented whenever an actor changes side mid-fight,
+    /// invalidating tick-start precomputed prepared searches.
+    team_change_epoch: u64,
+    /// Reusable per-search scratch buffers for serial target selection.
+    search_scratch: SearchScratch,
+    /// Optional tick-start batch cache of parallelized `search_prepared` results.
+    prepared_search_cache: PreparedSearchCache,
 }
+
+const _: fn() = || {
+    fn assert_sync<T: Sync>() {}
+    assert_sync::<Simulation>();
+};
 
 impl Simulation {
     #[cfg(test)]
@@ -1067,7 +1077,9 @@ impl Simulation {
             burrow: burrow::BurrowSystem::default(),
             rebirth: rebirth::RebirthSystem::default(),
             mech_groups: mech_group::MechGroupSystem::default(),
-            search_scratch: std::cell::RefCell::new(SearchScratch::default()),
+            team_change_epoch: 0,
+            search_scratch: SearchScratch::default(),
+            prepared_search_cache: PreparedSearchCache::default(),
         };
         simulation.number_joiners();
         simulation.enter_effects_fight();
@@ -1568,6 +1580,7 @@ impl Simulation {
         // `RangeItemSystem` updates after `MineSystem` and before
         // `FightCoreSystem`.
         self.step_terrains(&mut events)?;
+        self.precompute_prepared_searches(&target_search_order);
         // A side whose every unit a beam turned has none left, and is counted
         // all the same: its towers fall as a wiped-out side's do.
         let team_ids = self

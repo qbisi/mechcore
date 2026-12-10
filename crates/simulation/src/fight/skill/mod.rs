@@ -622,7 +622,7 @@ pub(in crate::fight) struct Skill {
     pub(in crate::fight) in_the_way: Option<(u64, FightActorRef)>,
     /// `WallConstructionTargetChecker.nearestWall`: the first block found
     /// during this skill update, reused even after its lock changes.
-    pub(in crate::fight) nearest_wall: std::cell::Cell<Option<u64>>,
+    pub(in crate::fight) nearest_wall: Option<u64>,
     /// The attack target `FightSkill.SearchLockTarget` left in place as it
     /// changed the lock, and the lock it changed to: until the next
     /// `SearchAttackTarget`, the skill fires at what it fired at. Paired as
@@ -641,7 +641,7 @@ pub(in crate::fight) struct Skill {
     /// alike, the candidate it measured nearest (`Selector.Calculate`), none
     /// when it had none. The selectors take the fight by reference, as the
     /// build's write their out parameter.
-    pub(in crate::fight) nearest_actor: std::cell::Cell<Option<FightActorRef>>,
+    pub(in crate::fight) nearest_actor: Option<FightActorRef>,
     /// Whether `FightCoreSystem.PreCalculate` put this skill among the
     /// attackers it prepared at the tick's start. `TrySelect` answers only for
     /// one of them; any other search is `PerformSearch`. See
@@ -763,14 +763,14 @@ impl Skill {
             attack_time_step: -1,
             lock_target: None,
             in_the_way: None,
-            nearest_wall: std::cell::Cell::new(None),
+            nearest_wall: None,
             kept_attack_target: None,
             target_shield: None,
             // FightSkill owns a second SearchTargetController. FightPrepareState
             // replaces this constructor value with the presearch batch ordinal.
             search_target_time: SEARCH_TARGET_RESET_TICKS,
             searched_this_tick: false,
-            nearest_actor: std::cell::Cell::new(None),
+            nearest_actor: None,
             search_prepared: false,
             started_from_idle: None,
             state: SkillState::Idle { ready_step: None },
@@ -1948,7 +1948,7 @@ impl Simulation {
         events: &mut Vec<Event>,
     ) -> Result<Option<SkillUpdate>> {
         // FightSkill.Update clears its wall checker before updating the FSM.
-        self.skill(skill_ref).nearest_wall.set(None);
+        self.skill_mut(skill_ref).nearest_wall = None;
         self.skill_mut(skill_ref).attack_time_step = i64::try_from(step).unwrap_or(i64::MAX);
         // `SkillLockState` does not update.
         if self.skill(skill_ref).state == SkillState::Locked {

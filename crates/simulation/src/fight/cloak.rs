@@ -232,7 +232,7 @@ impl Simulation {
         if skill.idle {
             return false;
         }
-        let Some(nearest) = skill.nearest_actor.get() else {
+        let Some(nearest) = skill.nearest_actor else {
             return true;
         };
         let Some(view) = self.fight_actor(nearest) else {
