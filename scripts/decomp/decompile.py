@@ -43,7 +43,6 @@ GitHub releases on first use.
 """
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import hashlib
 from html.parser import HTMLParser
@@ -406,9 +405,11 @@ def exported_objects(ripper, collections):
             if kind == LANGUAGE_SOURCE[0] and object_name != LANGUAGE_SOURCE[1]:
                 return None
             return {"file": name, "path_id": path_id, "name": object_name, "class": kind}
-        # map preserves serialized order (including duplicate-name suffixes).
-        with ThreadPoolExecutor(max_workers=8) as workers:
-            found.extend(entry for entry in workers.map(read_object, rows) if entry is not None)
+        # Query sequentially in serialized order: AssetRipper's
+        # BaseManager.TryGetSerializableType mutates a non-thread-safe
+        # Dictionary cache and throws duplicate-key HTTP 500s under
+        # concurrent /Assets/View requests.
+        found.extend(entry for row in rows if (entry := read_object(row)) is not None)
         say(f"enumerated {name}: {sum(entry['file'] == name for entry in found)} data objects")
     return found
 
