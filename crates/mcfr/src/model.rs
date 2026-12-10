@@ -338,6 +338,21 @@ impl WorldSnapshot {
             .sort_by_key(|formation| formation.formation_id);
     }
 
+    #[must_use]
+    pub(crate) fn is_canonical(&self) -> bool {
+        self.live_units.is_sorted_by_key(|value| value.unit_id)
+            && self
+                .projectiles
+                .is_sorted_by_key(|value| value.projectile_id)
+            && self.buildings.is_sorted_by_key(|value| value.building_id)
+            && self.shields.is_sorted_by_key(|value| value.shield_id)
+            && self.terrains.is_sorted_by_key(|value| value.terrain_id)
+            && self.statistics.is_sorted_by_key(DamageStatistics::key)
+            && self
+                .formations
+                .is_sorted_by_key(|formation| formation.formation_id)
+    }
+
     /// Returns all top-level object identities in the snapshot.
     ///
     /// # Errors

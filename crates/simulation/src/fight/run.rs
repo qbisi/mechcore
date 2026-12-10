@@ -361,53 +361,26 @@ pub(in crate::fight) fn execute(
     simulation.prepare_and_enter_fight()?;
     costs.prepare = prepare_started.elapsed();
     let mut numbering = mechcore_mcfr::UnitNumbering::default();
-    let mut first_divergence = None;
-    let mut divergent_tick = None;
-    let (ticks, mut end_reason) = advance_fight(
-        &mut simulation,
-        |simulation, tick, mut events, step_started| {
-            let stepped = step_started.elapsed();
-            let snapshot_started = Instant::now();
-            let state = simulation.recorded(tick, &mut numbering, &mut events.events);
-            costs.snapshot += snapshot_started.elapsed();
-            costs.stepped(tick, stepped, state.live_units.len());
-            // The writer takes the state; only a run held to a recording keeps a
-            // copy, to show the tick it parts from it at.
-            let compared = recording.map(|_| state.clone());
-            let record_started = Instant::now();
-            let tick_hashes = writer.append_tick(state, &events)?;
-            costs.record += record_started.elapsed();
-            if let (Some(recording), Some(state)) = (recording, compared) {
-                let expected_hash = if tick <= recording.tick_count() {
-                    Some(recording.tick_hash(tick)?)
-                } else {
-                    None
-                };
-                if expected_hash.as_deref() != Some(&tick_hashes.tick_hash) {
-                    first_divergence = Some(tick);
-                    divergent_tick = Some(DivergentTick {
-                        recording: if expected_hash.is_some() {
-                            Some(recording.tick(tick)?)
-                        } else {
-                            None
-                        },
-                        simulation: Some(TickSlice {
-                            tick,
-                            state,
-                            events,
-                            tick_hash: tick_hashes.tick_hash,
-                        }),
-                    });
-                    return Ok(true);
-                }
-            }
-            Ok(false)
+    let (
+        ticks,
+        mut end_reason,
+        RecorderOutcome {
+            mut first_divergence,
+            mut divergent_tick,
         },
+    ) = execute_pipelined(
+        &mut simulation,
+        &mut writer,
+        &mut numbering,
+        recording,
+        &mut costs,
     )?;
-    if first_divergence.is_some() {
+    let steps = if let Some(div_tick) = first_divergence {
         end_reason = "first_divergence";
-    }
-    let steps = u64::from(ticks);
+        u64::from(div_tick)
+    } else {
+        u64::from(ticks)
+    };
     if first_divergence.is_none()
         && let Some(recording) = recording
         && steps < u64::from(recording.tick_count())
@@ -432,6 +405,153 @@ pub(in crate::fight) fn execute(
         first_divergence,
         divergent_tick,
         costs,
+    })
+}
+
+
+const RECORD_CHANNEL_CAPACITY: usize = 32;
+
+struct RecordedTick {
+    tick: u32,
+    state: WorldSnapshot,
+    events: TransitionEvents,
+}
+
+struct RecorderOutcome {
+    first_divergence: Option<u32>,
+    divergent_tick: Option<DivergentTick>,
+}
+
+fn run_recorder_loop(
+    rx: &std::sync::mpsc::Receiver<RecordedTick>,
+    writer: &mut McfrWriter,
+    recording: Option<&McfrReader>,
+    stop_early: &std::sync::atomic::AtomicBool,
+) -> Result<RecorderOutcome> {
+    use std::sync::atomic::Ordering;
+
+    let mut first_divergence = None;
+    let mut divergent_tick = None;
+    while let Ok(RecordedTick {
+        tick,
+        state,
+        events,
+    }) = rx.recv()
+    {
+        if let Some(recording) = recording {
+            let tick_hashes = match writer.append_canonical_tick_ref(&state, &events) {
+                Ok(hashes) => hashes,
+                Err(err) => {
+                    stop_early.store(true, Ordering::Release);
+                    return Err(err.into());
+                }
+            };
+            let expected_hash = if tick <= recording.tick_count() {
+                match recording.tick_hash(tick) {
+                    Ok(hash) => Some(hash),
+                    Err(err) => {
+                        stop_early.store(true, Ordering::Release);
+                        return Err(err.into());
+                    }
+                }
+            } else {
+                None
+            };
+            if expected_hash.as_deref() != Some(&tick_hashes.tick_hash) {
+                let recording_slice = if expected_hash.is_some() {
+                    match recording.tick(tick) {
+                        Ok(slice) => Some(slice),
+                        Err(err) => {
+                            stop_early.store(true, Ordering::Release);
+                            return Err(err.into());
+                        }
+                    }
+                } else {
+                    None
+                };
+                first_divergence = Some(tick);
+                divergent_tick = Some(DivergentTick {
+                    recording: recording_slice,
+                    simulation: Some(TickSlice {
+                        tick,
+                        state,
+                        events,
+                        tick_hash: tick_hashes.tick_hash,
+                    }),
+                });
+                stop_early.store(true, Ordering::Release);
+                break;
+            }
+        } else if let Err(err) = writer.append_canonical_tick(state, &events) {
+            stop_early.store(true, Ordering::Release);
+            return Err(err.into());
+        }
+    }
+    Ok(RecorderOutcome {
+        first_divergence,
+        divergent_tick,
+    })
+}
+
+/// Runs the simulation loop on the calling thread while overlapping canonical
+/// hashing, optional recording comparison, and Parquet encoding on a scoped
+/// consumer thread fed through a bounded channel.
+fn execute_pipelined(
+    simulation: &mut Simulation,
+    writer: &mut McfrWriter,
+    numbering: &mut mechcore_mcfr::UnitNumbering,
+    recording: Option<&McfrReader>,
+    costs: &mut Costs,
+) -> Result<(u32, &'static str, RecorderOutcome)> {
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc::sync_channel,
+    };
+
+    let (tx, rx) = sync_channel::<RecordedTick>(RECORD_CHANNEL_CAPACITY);
+    let stop_early = AtomicBool::new(false);
+
+    std::thread::scope(|scope| {
+        let stop_ref = &stop_early;
+        let recorder = scope.spawn(move || run_recorder_loop(&rx, writer, recording, stop_ref));
+
+        let mut sender = Some(tx);
+        let sim_result = advance_fight(
+            simulation,
+            |simulation, tick, mut events, step_started| {
+                let stepped = step_started.elapsed();
+                let snapshot_started = Instant::now();
+                let state = simulation.recorded(tick, numbering, &mut events.events);
+                costs.snapshot += snapshot_started.elapsed();
+                costs.stepped(tick, stepped, state.live_units.len());
+                let record_started = Instant::now();
+                if stop_early.load(Ordering::Acquire) {
+                    costs.record += record_started.elapsed();
+                    return Ok(true);
+                }
+                let send_res = sender
+                    .as_ref()
+                    .expect("sender stays open until loop completes")
+                    .send(RecordedTick {
+                        tick,
+                        state,
+                        events,
+                    });
+                costs.record += record_started.elapsed();
+                Ok(send_res.is_err())
+            },
+        );
+        let drain_started = Instant::now();
+        drop(sender.take());
+        let recorder_result = match recorder.join() {
+            Ok(result) => result,
+            Err(payload) => std::panic::resume_unwind(payload),
+        };
+        costs.record += drain_started.elapsed();
+
+        let (ticks, end_reason) = sim_result?;
+        let outcome = recorder_result?;
+        Ok((ticks, end_reason, outcome))
     })
 }
 
