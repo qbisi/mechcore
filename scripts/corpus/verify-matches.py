@@ -1,45 +1,27 @@
 #!/usr/bin/env python3
-"""Verify every tracked match's transitions and summarize the coverage.
+"""Verify collected or exported match documents and summarize transition/fight coverage.
 
-Runs ``mechcore verify`` over each match YAML in one batch. Each match's
-report holds the opening and reinforcement checks and the transition coverage
-that ``docs/spec/document/match.md`` defines: every leaf of each next opening
-is equal, unequal, unimplemented or decided by the fight. Each report also fights
-every round of the match, each from the position the match states for it, and
-says whether the simulator refused it or whether its result is the next round's
-opening. This script adds the reports up by field group, lists every unequal
-leaf, says for each match how many rounds it fought as the match says before
-the first that is not and where that was, and lists every round the simulator
-fights whose result differs from the match, the divergences left to find, with
-whether `tests/corpus/` pins the round already. It lists every round the
-simulator refuses, or that does not project onto a layout, with the reason:
-`verify` fights rounds with a next position or a final result, so the
-script fights an otherwise untargeted last round on its own, `convert --to layout` then
-`convert --to mcfr`, unless a side concedes it, as a concession ends the match
-unfought.
-The documents are the ones `scripts/corpus/export-replay-corpus.py` converts from the
-corpus's replays of this checkout's version.
+Runs `mechcore verify` in parallel batches (reading paths on stdin so large
+corpora never exceed argv limits) over `work/replay/tournaments` + `work/replay/matches`
+by default, or `--match-dir <dir>` recursively. Outputs transition coverage per
+field group, any unequal leaves, how many leading rounds fought to agreement,
+any diverging or refused rounds, and per-build pass counts.
 
-The exit status is 0 only when every match verifies, which needs no unequal
-and no unimplemented leaf anywhere, and every compared round fought as the match says,
-and no last round is refused. Explicit projection warnings skip fight comparison
-without failing the match and are counted separately from equal fights.
-
-Run from anywhere inside the checkout, after a release build and a corpus
-fetch:
+Examples:
 
     cargo build --release -p mechcore
     python3 scripts/corpus/replay.py sync
-    python3 scripts/corpus/export-replay-corpus.py
     python3 scripts/corpus/verify-matches.py
-    python3 scripts/corpus/verify-matches.py --json > coverage.json
-    python3 scripts/corpus/verify-matches.py --json-out coverage.json
+    python3 scripts/corpus/verify-matches.py --build <build> --only 20261024-
+    python3 scripts/corpus/verify-matches.py --match-dir work/replay/tournaments --json-out coverage.json
 """
 
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -63,8 +45,21 @@ def parse_arguments(root: Path) -> argparse.Namespace:
     parser.add_argument(
         "--match-dir",
         type=Path,
-        help="the match documents (default: work/match/<version>, as "
-        "scripts/corpus/export-replay-corpus.py writes them)",
+        action="append",
+        help="directory of match YAML files scanned recursively (may be repeated; "
+        "default: work/replay/tournaments and work/replay/matches, or work/match/<GAME_VERSION>)",
+    )
+    parser.add_argument(
+        "--build",
+        default="all",
+        help="filter matches by header `build` (`current` for GAME_VERSION, `all` for any; default: all)",
+    )
+    parser.add_argument("--only", help="only matches whose relative path contains this text")
+    parser.add_argument(
+        "--jobs",
+        type=int,
+        default=os.cpu_count() or 4,
+        help="parallel `mechcore verify` workers (default: CPU count)",
     )
     parser.add_argument(
         "--json",
@@ -80,32 +75,101 @@ def parse_arguments(root: Path) -> argparse.Namespace:
         "--limit",
         type=int,
         default=50,
-        help="unequal leaves to print, 0 for all (default: 50)",
+        help="unequal leaves and per-file rows limit, 0 for all (default: 50)",
     )
     return parser.parse_args()
 
 
-def verify(executable: Path, matches: list[Path]) -> list[dict[str, Any]]:
-    """One report per match, in the order named."""
+def match_header_build(path: Path) -> str | None:
+    """Read optional `build:` from a match document header without external YAML parsers."""
+    with path.open(encoding="utf-8", errors="replace") as handle:
+        for _ in range(32):
+            line = handle.readline()
+            if not line:
+                break
+            stripped = line.strip()
+            if stripped == "---":
+                break
+            if stripped.startswith("build:"):
+                val = stripped.split(":", 1)[1].strip().strip("\"'")
+                return val or None
+    return None
+
+
+def discover_matches(root: Path, match_dirs: list[Path] | None, build_filter: str, only: str | None) -> tuple[list[Path], dict[Path, str | None]]:
+    if match_dirs:
+        roots = [d.resolve() for d in match_dirs]
+    else:
+        replay = root / "work" / "replay"
+        candidates = [d for d in (replay / "tournaments", replay / "matches") if d.is_dir()]
+        roots = candidates or [root / "work" / "match" / build_data.configured_build()]
+
+    seen: set[Path] = set()
+    files: list[Path] = []
+    for folder in roots:
+        if not folder.is_dir():
+            continue
+        for path in sorted(folder.rglob("*.yaml")):
+            resolved = path.resolve()
+            if resolved in seen:
+                continue
+            seen.add(resolved)
+            if only:
+                rel = str(resolved.relative_to(root)) if resolved.is_relative_to(root) else str(resolved)
+                if only not in rel:
+                    continue
+            files.append(resolved)
+
+    want_build = None if build_filter == "all" else (
+        build_data.configured_build() if build_filter == "current" else build_filter
+    )
+    builds: dict[Path, str | None] = {}
+    filtered: list[Path] = []
+    for path in files:
+        build = match_header_build(path)
+        if want_build is not None and build != want_build:
+            continue
+        builds[path] = build
+        filtered.append(path)
+    return filtered, builds
+
+
+def verify_chunk(executable: Path, chunk: list[Path]) -> list[dict[str, Any]]:
     result = subprocess.run(
-        [str(executable), "verify", *map(str, matches)],
+        [str(executable), "verify"],
+        input="".join(f"{path}\n" for path in chunk),
         text=True,
         capture_output=True,
         check=False,
     )
     reports = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
-    if len(reports) != len(matches):
+    if len(reports) != len(chunk):
         raise RuntimeError(
-            f"mechcore verify printed {len(reports)} reports for {len(matches)} matches:\n"
+            f"mechcore verify printed {len(reports)} reports for {len(chunk)} matches:\n"
             f"{result.stderr}"
         )
     return reports
 
 
+def verify(executable: Path, matches: list[Path], jobs: int) -> list[dict[str, Any]]:
+    """One report per match, in the order named."""
+    if not matches:
+        return []
+    workers = max(1, min(jobs, len(matches)))
+    if workers == 1:
+        return verify_chunk(executable, matches)
+    chunk_size = (len(matches) + workers - 1) // workers
+    chunks = [matches[i : i + chunk_size] for i in range(0, len(matches), chunk_size)]
+    reports: list[dict[str, Any]] = []
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for chunk_reports in pool.map(lambda c: verify_chunk(executable, c), chunks):
+            reports.extend(chunk_reports)
+    return reports
+
+
 def last_round(path: Path) -> int | None:
-    """The match's last round, which no position follows, unless a side
-    concedes it: a concession ends the match with no fight."""
-    text = path.read_text()
+    """The match's last round, which no position follows, unless settled or conceded."""
+    text = path.read_text(encoding="utf-8", errors="replace")
     if re.search(r"^kind: result$", text, flags=re.MULTILINE):
         return None  # mechcore verify already compares the final core settlement.
     stated = sum(1 for line in text.splitlines() if line == "kind: state")
@@ -121,34 +185,33 @@ def last_round(path: Path) -> int | None:
 
 
 def fight_last_round(executable: Path, path: Path, room: Path) -> dict[str, Any] | None:
-    """The last round fought on its own: why it does not project or the
-    simulator refuses it, or nothing when it is fought."""
+    """The last round fought on its own when no result segment follows it."""
     round_number = last_round(path)
     if round_number is None:
         return None
-    layout = room / "last-round.yaml"
-    projected = subprocess.run(
-        [str(executable), "convert", str(path), "--to", "layout", "--round", str(round_number),
-         str(layout), "--force"],
-        text=True,
-        capture_output=True,
-        check=False,
-    )
-    if projected.returncode != 0:
-        return {"round": round_number, "result": "not_projected", "reason": reason_of(projected.stderr)}
-    fought = subprocess.run(
-        [str(executable), "convert", str(layout), "--to", "mcfr"],
-        text=True,
-        capture_output=True,
-        check=False,
-    )
-    if fought.returncode != 0:
-        return {"round": round_number, "result": "unsupported", "reason": reason_of(fought.stderr)}
+    with tempfile.TemporaryDirectory(dir=room) as slot:
+        layout = Path(slot) / "last-round.yaml"
+        projected = subprocess.run(
+            [str(executable), "convert", str(path), "--to", "layout", "--round", str(round_number),
+             str(layout), "--force"],
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        if projected.returncode != 0:
+            return {"round": round_number, "result": "not_projected", "reason": reason_of(projected.stderr)}
+        fought = subprocess.run(
+            [str(executable), "convert", str(layout), "--to", "mcfr"],
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        if fought.returncode != 0:
+            return {"round": round_number, "result": "unsupported", "reason": reason_of(fought.stderr)}
     return None
 
 
 def reason_of(stderr: str) -> str:
-    """The reason a refusal names, from the error object it prints."""
     for line in reversed(stderr.splitlines()):
         try:
             return json.loads(line)["reason"]
@@ -163,12 +226,10 @@ def add(total: dict[str, int], counts: dict[str, Any]) -> None:
 
 
 def match_id(path: Path) -> str:
-    """The replay's match number, the digits after `--` in the document's name."""
     return path.stem.split("--", 1)[-1].split("_", 1)[0]
 
 
 def pinned(path: Path, round_number: int) -> bool:
-    """Whether `tests/corpus/` pins the round, under the name its readme gives."""
     root = Path(__file__).resolve().parents[2]
     return (root / "tests/corpus" / f"{match_id(path)}-r{round_number}.yaml").is_file()
 
@@ -184,10 +245,14 @@ def refusal(path: Path, fought: dict[str, Any]) -> dict[str, Any]:
 
 
 def summarize(
-    matches: list[Path], reports: list[dict[str, Any]], last: list[dict[str, Any] | None]
+    matches: list[Path],
+    builds: dict[Path, str | None],
+    reports: list[dict[str, Any]],
+    last: list[dict[str, Any] | None],
 ) -> dict[str, Any]:
     total: dict[str, int] = {}
     fields: dict[str, dict[str, int]] = {}
+    by_build: dict[str, dict[str, int]] = {}
     files = []
     unequal = []
     equal = 0
@@ -195,6 +260,11 @@ def summarize(
     refused = []
     warnings = []
     for path, report, last_fought in zip(matches, reports, last):
+        bkey = builds.get(path) or "unspecified"
+        bstat = by_build.setdefault(bkey, {"matches": 0, "valid": 0})
+        bstat["matches"] += 1
+        if report.get("valid"):
+            bstat["valid"] += 1
         coverage = report.get("coverage") or {}
         counts = coverage.get("total") or {}
         add(total, counts)
@@ -236,6 +306,7 @@ def summarize(
         files.append(
             {
                 "match": path.name,
+                "build": bkey,
                 "valid": bool(report.get("valid")),
                 "error": report.get("error"),
                 **{name: int(counts.get(name, 0)) for name in CLASSES},
@@ -251,6 +322,7 @@ def summarize(
     return {
         "matches": len(matches),
         "valid": sum(file["valid"] for file in files),
+        "builds": dict(sorted(by_build.items())),
         "fought": sum(file["fought"] for file in files),
         "stops": dict(sorted(stops.items())),
         "total": {name: total.get(name, 0) for name in CLASSES},
@@ -265,7 +337,6 @@ def summarize(
 
 
 def width(text: str) -> int:
-    """Terminal columns: a wide character, such as CJK, takes two."""
     return sum(2 if unicodedata.east_asian_width(char) in "WF" else 1 for char in text)
 
 
@@ -298,16 +369,30 @@ def print_summary(summary: dict[str, Any], limit: int) -> None:
     print(table(rows, numbers))
     print()
 
-    rows = [["match", *CLASSES, "fought", "stopped", "error"]]
-    for file in summary["files"]:
-        rows.append([
-            *counted(file["match"], file),
-            str(file["fought"]),
-            file["stopped"],
-            "" if file["valid"] else file["error"] or "",
-        ])
-    print(table(rows, numbers | {len(CLASSES) + 1}))
-    print()
+    if len(summary["builds"]) > 1 or summary["builds"]:
+        b_rows = [["build", "matches", "valid"]]
+        for build, stat in summary["builds"].items():
+            b_rows.append([build, str(stat["matches"]), str(stat["valid"])])
+        print(table(b_rows, {1, 2}))
+        print()
+
+    bad_files = [f for f in summary["files"] if not f["valid"]]
+    shown_files = bad_files if limit == 0 else bad_files[:limit]
+    if shown_files:
+        rows = [["match", "build", *CLASSES, "fought", "stopped", "error"]]
+        for file in shown_files:
+            rows.append([
+                file["match"],
+                file["build"],
+                *(str(file[k]) for k in CLASSES),
+                str(file["fought"]),
+                file["stopped"],
+                file["error"] or "",
+            ])
+        print(table(rows, set(range(2, len(CLASSES) + 3))))
+        if len(shown_files) < len(bad_files):
+            print(f"... {len(bad_files) - len(shown_files)} more failing matches; --limit 0 lists all")
+        print()
 
     unequal = summary["unequal"]
     if unequal:
@@ -334,7 +419,7 @@ def print_summary(summary: dict[str, Any], limit: int) -> None:
     print("rounds the simulator fights whose result differs from the match")
     if differing:
         rows = [["match", "round", "pinned", "differences"]]
-        for found in differing:
+        for found in differing[:limit] if limit else differing:
             leaves = found["differences"]
             shown = ", ".join(leaves[:4]) + (f", +{len(leaves) - 4} more" if len(leaves) > 4 else "")
             rows.append([found["id"], str(found["round"]), "yes" if found["pinned"] else "no", shown])
@@ -345,7 +430,7 @@ def print_summary(summary: dict[str, Any], limit: int) -> None:
     print("rounds the simulator refuses, or that do not project onto a layout")
     if refused:
         rows = [["match", "round", "result", "reason"]]
-        for found in refused:
+        for found in refused[:limit] if limit else refused:
             rows.append([found["id"], str(found["round"]), found["result"], found["reason"]])
         print(table(rows, {1}))
     print()
@@ -376,15 +461,18 @@ def main() -> int:
             file=sys.stderr,
         )
         return 2
-    match_dir = args.match_dir or root / "work" / "match" / build_data.configured_build()
-    matches = sorted(match_dir.resolve().glob("*.yaml"))
+    matches, builds = discover_matches(root, args.match_dir, args.build, args.only)
     if not matches:
-        print(f"no match YAML in {match_dir}; run scripts/corpus/export-replay-corpus.py", file=sys.stderr)
+        print(
+            "no matching corpus YAML found; run `python3 scripts/corpus/replay.py sync` "
+            "or pass `--match-dir <dir>`",
+            file=sys.stderr,
+        )
         return 2
 
     with tempfile.TemporaryDirectory() as room:
         last = [fight_last_round(executable, path, Path(room)) for path in matches]
-    summary = summarize(matches, verify(executable, matches), last)
+    summary = summarize(matches, builds, verify(executable, matches, args.jobs), last)
     if args.json_out:
         args.json_out.write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n")
     if args.json:
@@ -396,4 +484,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())

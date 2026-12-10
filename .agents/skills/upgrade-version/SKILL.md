@@ -62,4 +62,4 @@ Split catalog extraction and schema adaptation into its own PR so multi-build em
    - `cargo test -p mechcore-adapter && cargo test -p mechcore --bin mechcore acquire::`
    - `python3 scripts/check/check-docs.py && python3 scripts/check/check-fixture-readers.py`
    - `scripts/check/check-scripts.sh` (all fixtures pass)
-   - Backward compatibility spot-check: sync `work/replay/` with `python3 scripts/corpus/replay.py sync` and verify prior-version match documents (`mechcore format` and `mechcore verify`) still succeed.
+   - Backward compatibility spot-check: sync `work/replay/` with `python3 scripts/corpus/replay.py sync` and verify prior-version match documents with `python3 scripts/corpus/verify-matches.py --build <old-build>` (or `--match-dir work/replay/tournaments`).
