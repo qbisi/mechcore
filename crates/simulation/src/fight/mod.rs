@@ -880,6 +880,8 @@ struct Simulation {
     ids: Identities,
     /// How the fight ends, and what its end still owes the recording.
     ending: Ending,
+    /// Reusable per-search scratch buffers for target selection.
+    search_scratch: std::cell::RefCell<SearchScratch>,
 }
 
 impl Simulation {
@@ -1063,6 +1065,7 @@ impl Simulation {
             burrow: burrow::BurrowSystem::default(),
             rebirth: rebirth::RebirthSystem::default(),
             mech_groups: mech_group::MechGroupSystem::default(),
+            search_scratch: std::cell::RefCell::new(SearchScratch::default()),
         };
         simulation.number_joiners();
         simulation.enter_effects_fight();
