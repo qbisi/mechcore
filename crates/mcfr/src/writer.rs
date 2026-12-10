@@ -217,6 +217,10 @@ impl McfrWriter {
         let producer = self
             .producer
             .ok_or_else(|| Error::invalid("writer producer is unavailable"))?;
+        let game_build = self
+            .game_build
+            .take()
+            .ok_or_else(|| Error::invalid("writer game build is unavailable"))?;
         let layout_yaml = self
             .layout_yaml
             .take()
@@ -224,6 +228,7 @@ impl McfrWriter {
         let hashes = self.finish(&settlement)?;
         Ok(MemoryRecording {
             producer,
+            game_build,
             layout_yaml,
             hashes,
             settlement,

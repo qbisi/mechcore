@@ -43,6 +43,7 @@ pub mod random;
 pub mod reactor_damage;
 #[cfg(feature = "convert")]
 pub mod record;
+pub mod registry;
 pub mod reinforcement;
 pub mod skill_effects;
 mod spelling;
@@ -73,6 +74,7 @@ pub use layout::{
     SHIELD_AIRDROP_SKILL, Side, Standing, StaticPlacement, TOWER_COUNT, Techs, UnitPlacement,
     UnitSource, canonical_embedded_yaml, canonical_yaml, parse_embedded_yaml, parse_yaml,
 };
+pub use registry::CatalogRegistry;
 
 /// Names the kind of document a file carries.
 ///
@@ -196,12 +198,9 @@ red:
   units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]
 ";
         let error = parse_embedded_yaml(foreign).unwrap_err();
-        assert_eq!(
-            error,
-            format!(
-                "document is written against game build 0.0.0.0.1, and this binary carries {}",
-                game_build()
-            )
+        assert!(
+            error.contains("unsupported game build 0.0.0.0.1"),
+            "{error}"
         );
 
         let silent = br"
@@ -1344,9 +1343,12 @@ red:
         );
         assert_eq!(resolve_contraption_type("shield").unwrap().footprint, None);
         assert_eq!(resolve_contraption_type("missile").unwrap().footprint, None);
-        assert_eq!(contraption_type_from_id(10_001), Some("shield"));
-        assert_eq!(contraption_type_from_id(20_001), Some("missile"));
-        assert_eq!(contraption_type_from_id(30_001), Some("interceptor"));
+        assert_eq!(contraption_type_from_id(10_001).as_deref(), Some("shield"));
+        assert_eq!(contraption_type_from_id(20_001).as_deref(), Some("missile"));
+        assert_eq!(
+            contraption_type_from_id(30_001).as_deref(),
+            Some("interceptor")
+        );
         assert_eq!(contraption_type_from_id(0), None);
     }
 
@@ -1362,20 +1364,23 @@ red:
             let catalog = CompiledCatalog::embedded().unwrap();
             assert_eq!(
                 <names::CommanderSkill as names::Kind>::name(catalog, id),
-                Some(type_name),
+                Some(type_name.as_str()),
                 "{id}"
             );
             assert_eq!(
-                resolve_battle_skill_type(type_name)
+                resolve_battle_skill_type(&type_name)
                     .unwrap()
                     .commander_skill_id,
                 id
             );
         }
         // The blueprint's Mobile Beacon and the card's are named apart.
-        assert_eq!(battle_skill_type_from_id(1_500_001), Some("mobile_beacon"));
         assert_eq!(
-            battle_skill_type_from_id(1_500_002),
+            battle_skill_type_from_id(1_500_001).as_deref(),
+            Some("mobile_beacon")
+        );
+        assert_eq!(
+            battle_skill_type_from_id(1_500_002).as_deref(),
             Some("mobile_beacon_card")
         );
         assert_eq!(battle_skill_type_from_id(0), None);
@@ -1458,7 +1463,7 @@ red:
             }),
         ] {
             assert_eq!(
-                battle_skill_type_from_id(standing.skill()),
+                battle_skill_type_from_id(standing.skill()).as_deref(),
                 Some(standing.skill_name())
             );
         }

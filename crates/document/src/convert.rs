@@ -81,87 +81,90 @@ pub fn match_from_grbr(grbr: &[u8]) -> Result<Match, String> {
 
     let match_rounds = validate_round_sequence(&record.match_rounds, [&blue, &red])?;
 
-    let economy = Economy::embedded()?;
-    let has_opening = match_rounds[1] == 1
-        && [&blue, &red]
+    let catalog = crate::CompiledCatalog::embedded()?;
+    catalog.scope_if_needed(|| {
+        let economy = &catalog.economy;
+        let has_opening = match_rounds[1] == 1
+            && [&blue, &red]
+                .iter()
+                .any(|player| !net_actions(&player.rounds.entries[0].actions.entries).is_empty());
+        let predicted = opening::predict(economy, record.info.system_seed, record.info.map_id)?;
+        let pool = predicted.initialization.unit_round_pool;
+        // The opening is round 0, and it has no state: every side enters it holding
+        // nothing. Read its decision only when the captured prefix is complete;
+        // otherwise the turns start at the first available deployment.
+        let mut turns = Vec::with_capacity(match_rounds.len() - 1);
+        for (position, round) in match_rounds
             .iter()
-            .any(|player| !net_actions(&player.rounds.entries[0].actions.entries).is_empty());
-    let predicted = opening::predict(economy, record.info.system_seed, record.info.map_id)?;
-    let pool = predicted.initialization.unit_round_pool;
-    // The opening is round 0, and it has no state: every side enters it holding
-    // nothing. Read its decision only when the captured prefix is complete;
-    // otherwise the turns start at the first available deployment.
-    let mut turns = Vec::with_capacity(match_rounds.len() - 1);
-    for (position, round) in match_rounds
-        .iter()
-        .copied()
-        .enumerate()
-        .skip(OPENING_ROUNDS)
-    {
-        // A round that deals offers also offers the decline, and what the
-        // decline pays depends on the pool the seed selects.
-        let offers = record.match_rounds.entries[position]
-            .reinforce_items
-            .arrays
-            .first()
-            .map(|array| {
-                Ok::<_, String>(Offers {
-                    dealt: array.values.clone(),
-                    refund: crate::reinforcement::decline_supply(economy, pool, round)?,
+            .copied()
+            .enumerate()
+            .skip(OPENING_ROUNDS)
+        {
+            // A round that deals offers also offers the decline, and what the
+            // decline pays depends on the pool the seed selects.
+            let offers = record.match_rounds.entries[position]
+                .reinforce_items
+                .arrays
+                .first()
+                .map(|array| {
+                    Ok::<_, String>(Offers {
+                        dealt: array.values.clone(),
+                        refund: crate::reinforcement::decline_supply(economy, pool, round)?,
+                    })
                 })
-            })
-            .transpose()?;
-        turns.push(turn(grbr, economy, [&blue, &red], position, round, offers)?);
-    }
+                .transpose()?;
+            turns.push(turn(grbr, economy, [&blue, &red], position, round, offers)?);
+        }
 
-    // The four combinations each side was dealt are recorded nowhere, and are
-    // not lost: the seed determines them. A client opening snapshot is already
-    // initialized; a server opening snapshot is still the raw seeded stream.
-    let dealt = if has_opening && !blue.rounds.entries[0].data.special_supply {
-        opening_offers(economy, &record.match_rounds.entries[0])?
-    } else {
-        predicted.deal.clone()
-    };
+        // The four combinations each side was dealt are recorded nowhere, and are
+        // not lost: the seed determines them. A client opening snapshot is already
+        // initialized; a server opening snapshot is still the raw seeded stream.
+        let dealt = if has_opening && !blue.rounds.entries[0].data.special_supply {
+            opening_offers(economy, &record.match_rounds.entries[0])?
+        } else {
+            predicted.deal.clone()
+        };
 
-    settle_concession(&mut turns)?;
+        settle_concession(&mut turns)?;
 
-    let max_round = resolve_max_round(&record.info)?;
-    let (blue_core, red_core) = resolve_opening_cores(&record.info, &blue, &red)?;
+        let max_round = resolve_max_round(&record.info)?;
+        let (blue_core, red_core) = resolve_opening_cores(&record.info, &blue, &red)?;
 
-    let mut converted = Match {
-        source,
-        reinforce,
-        max_round,
-        result: None,
-        has_opening,
-        game_build: crate::economy::game_build().to_owned(),
-        map_id: record.info.map_id,
-        seed: record.info.system_seed,
-        blue: match_side(
-            economy,
-            &blue,
-            Seat::Blue,
-            dealt.blue,
-            blue_core,
+        let mut converted = Match {
+            source,
+            reinforce,
+            max_round,
+            result: None,
             has_opening,
-        )?,
-        red: match_side(economy, &red, Seat::Red, dealt.red, red_core, has_opening)?,
-        turns,
-    };
-    if has_opening {
-        crate::reinforcement::fill_checkpoints(economy, &mut converted)?;
-    } else {
-        converted.blue.constructions = Vec::new();
-        converted.red.constructions = Vec::new();
-        converted.blue.opening.offers = Vec::new();
-        converted.red.opening.offers = Vec::new();
-        crate::reinforcement::fill_recorded_checkpoints(
-            economy,
-            &mut converted,
-            &record.match_rounds.entries,
-        )?;
-    }
-    Ok(converted)
+            game_build: crate::economy::game_build().to_owned(),
+            map_id: record.info.map_id,
+            seed: record.info.system_seed,
+            blue: match_side(
+                economy,
+                &blue,
+                Seat::Blue,
+                dealt.blue,
+                blue_core,
+                has_opening,
+            )?,
+            red: match_side(economy, &red, Seat::Red, dealt.red, red_core, has_opening)?,
+            turns,
+        };
+        if has_opening {
+            crate::reinforcement::fill_checkpoints(economy, &mut converted)?;
+        } else {
+            converted.blue.constructions = Vec::new();
+            converted.red.constructions = Vec::new();
+            converted.blue.opening.offers = Vec::new();
+            converted.red.opening.offers = Vec::new();
+            crate::reinforcement::fill_recorded_checkpoints(
+                economy,
+                &mut converted,
+                &record.match_rounds.entries,
+            )?;
+        }
+        Ok(converted)
+    })
 }
 
 fn validate_round_sequence(
@@ -962,7 +965,7 @@ fn formations(data: &PlayerData, seat: Seat) -> Result<Vec<StateUnit>, String> {
         let position = if (unit.position.x == i32::MIN && unit.position.y == i32::MIN)
             || (unit.position.x == 0 && unit.position.y == 0)
         {
-            crate::landing::landing(&board, type_name, seat == Seat::Red)
+            crate::landing::landing(&board, &type_name, seat == Seat::Red)
                 .ok_or_else(|| format!("no landing position for recorded unit {}", unit.index))?
         } else {
             if unit.position.x == i32::MIN || unit.position.y == i32::MIN {
@@ -973,24 +976,23 @@ fn formations(data: &PlayerData, seat: Seat) -> Result<Vec<StateUnit>, String> {
             }
             seat.position(&unit.position)
         };
+        let exp = Experience::at_level(unit.exp, &type_name, unit.level + 1).ok_or_else(|| {
+            format!(
+                "no experience bar for {type_name} at level {}",
+                unit.level + 1
+            )
+        })?;
         board.units.push(StateUnit {
             value: Some(unit.sell_supply),
             record_position: None,
             record_rotated: None,
-            type_name: type_name.to_owned(),
+            type_name,
             index: unit.index,
             position: Some(position),
             // The record counts paid upgrades from zero; a layout displays the
             // level from one.
             level: Some(unit.level + 1).filter(|level| *level != 1),
-            exp: Some(
-                Experience::at_level(unit.exp, type_name, unit.level + 1).ok_or_else(|| {
-                    format!(
-                        "no experience bar for {type_name} at level {}",
-                        unit.level + 1
-                    )
-                })?,
-            ),
+            exp: Some(exp),
             rotated: Some(unit.rotated).filter(|rotated| *rotated),
             equipments: unit.equipments.entries.iter().map(|item| item.id).collect(),
             // No recorded field states it; see docs/spec/document/match.md.
@@ -1050,7 +1052,7 @@ fn constructions(data: &PlayerData, seat: Seat) -> Result<Vec<StaticPlacement>, 
             )
         })?;
         constructions.push(StaticPlacement {
-            type_name: type_name.to_owned(),
+            type_name,
             index: construction.index,
             position: seat.position(&construction.position),
         });
@@ -1070,7 +1072,7 @@ fn contraptions(data: &PlayerData, seat: Seat) -> Result<Vec<ContraptionPlacemen
             )
         })?;
         contraptions.push(ContraptionPlacement {
-            type_name: type_name.to_owned(),
+            type_name,
             index: contraption.index,
             position: seat.position(&contraption.position),
         });

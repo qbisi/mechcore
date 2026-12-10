@@ -192,6 +192,20 @@ impl StandaloneState {
         Self::from_yaml_value(value)
     }
 
+    /// Parses a standalone `kind: state` document from UTF-8 YAML or JSON bytes against an
+    /// explicit [`crate::CatalogRegistry`].
+    ///
+    /// # Errors
+    /// Returns an error when the bytes are not a valid `kind: state` document, name an
+    /// unregistered build, or violate state invariants.
+    pub fn from_yaml_bytes_in(
+        bytes: &[u8],
+        registry: &crate::CatalogRegistry,
+    ) -> Result<Self, String> {
+        let value: YamlValue = serde_yaml::from_slice(bytes).map_err(|e| e.to_string())?;
+        Self::from_yaml_value_in(value, registry)
+    }
+
     /// Parses a standalone `kind: state` document from a parsed JSON value,
     /// preserving full `u64` precision for `random_state` words.
     ///
@@ -203,12 +217,46 @@ impl StandaloneState {
         Self::from_yaml_value(yaml)
     }
 
+    /// Parses a standalone `kind: state` document from a parsed JSON value against an
+    /// explicit [`crate::CatalogRegistry`], preserving full `u64` precision for
+    /// `random_state` words.
+    ///
+    /// # Errors
+    /// Returns an error when the JSON value is not a valid `kind: state` object, names an
+    /// unregistered build, or violates state invariants.
+    pub fn from_json_value_in(
+        value: &JsonValue,
+        registry: &crate::CatalogRegistry,
+    ) -> Result<Self, String> {
+        let yaml = json_to_yaml(value)?;
+        Self::from_yaml_value_in(yaml, registry)
+    }
+
     /// Parses a standalone `kind: state` document from a `serde_yaml::Value`.
     ///
     /// # Errors
     /// Returns an error when fields, types, or invariants are invalid.
+    pub fn from_yaml_value(value: YamlValue) -> Result<Self, String> {
+        Self::from_yaml_value_with(value, None)
+    }
+
+    /// Parses a standalone `kind: state` document from a `serde_yaml::Value` against an
+    /// explicit [`crate::CatalogRegistry`].
+    ///
+    /// # Errors
+    /// Returns an error when fields, types, build, or invariants are invalid.
+    pub fn from_yaml_value_in(
+        value: YamlValue,
+        registry: &crate::CatalogRegistry,
+    ) -> Result<Self, String> {
+        Self::from_yaml_value_with(value, Some(registry))
+    }
+
     #[allow(clippy::too_many_lines)]
-    pub fn from_yaml_value(mut value: YamlValue) -> Result<Self, String> {
+    fn from_yaml_value_with(
+        mut value: YamlValue,
+        registry: Option<&crate::CatalogRegistry>,
+    ) -> Result<Self, String> {
         if value.get("kind").and_then(YamlValue::as_str) != Some("state") {
             return Err("expected kind: state".into());
         }
@@ -219,37 +267,167 @@ impl StandaloneState {
             .filter(|n| *n >= 0)
             .ok_or("state needs round >= 0")?;
 
-        let fields = value.as_mapping_mut().ok_or("state must be a mapping")?;
-        let build = remove_opt(fields, "build")
-            .map(|v| serde_yaml::from_value::<Option<String>>(v).map_err(|e| format!("build: {e}")))
-            .transpose()?
-            .flatten();
+        let build = {
+            let fields = value.as_mapping_mut().ok_or("state must be a mapping")?;
+            remove_opt(fields, "build")
+                .map(|v| {
+                    serde_yaml::from_value::<Option<String>>(v).map_err(|e| format!("build: {e}"))
+                })
+                .transpose()?
+                .flatten()
+        };
         if let Some(ref b) = build
             && b.trim().is_empty()
         {
             return Err("state build must not be empty".into());
         }
-        let reinforce = remove_opt(fields, "reinforce")
-            .map(|v| {
-                serde_yaml::from_value::<Option<bool>>(v).map_err(|e| format!("reinforce: {e}"))
-            })
-            .transpose()?
-            .flatten();
-        let max_round = optional_i32(fields, "max_round")?;
-        if let Some(mr) = max_round
-            && mr < 1
-        {
-            return Err(format!("state max_round must be >= 1, not {mr}"));
-        }
-        let map_id = optional_i32(fields, "map_id")?;
-        let seed = match optional_i32(fields, "seed")? {
-            Some(0) => return Err("state seed 0 is not valid".into()),
-            Some(s) => s,
-            None => DEFAULT_SEED,
+        let catalog = match registry {
+            Some(registry) => std::sync::Arc::clone(registry.resolve(build.as_deref())?),
+            None => crate::CatalogRegistry::resolve_active_or_embedded(build.as_deref())?,
         };
+        catalog.scope_if_needed(|| {
+            let fields = value.as_mapping_mut().ok_or("state must be a mapping")?;
+            let reinforce = remove_opt(fields, "reinforce")
+                .map(|v| {
+                    serde_yaml::from_value::<Option<bool>>(v).map_err(|e| format!("reinforce: {e}"))
+                })
+                .transpose()?
+                .flatten();
+            let max_round = optional_i32(fields, "max_round")?;
+            if let Some(mr) = max_round
+                && mr < 1
+            {
+                return Err(format!("state max_round must be >= 1, not {mr}"));
+            }
+            let map_id = optional_i32(fields, "map_id")?;
+            let seed = match optional_i32(fields, "seed")? {
+                Some(0) => return Err("state seed 0 is not valid".into()),
+                Some(s) => s,
+                None => DEFAULT_SEED,
+            };
 
-        if round == 0 {
-            let body = parse_opening_body(fields, reinforce, seed)?;
+            if round == 0 {
+                let body = parse_opening_body(fields, reinforce, seed)?;
+                let parsed = Self {
+                    build,
+                    reinforce,
+                    max_round,
+                    map_id,
+                    seed,
+                    round,
+                    body: StandaloneBody::Opening(Box::new(body)),
+                };
+                parsed.validate()?;
+                return Ok(parsed);
+            }
+
+            let pool_key = YamlValue::String("reinforce_pool".into());
+            let mut compacted_pool = None;
+            if let Some(pool_val) = fields.get(&pool_key) {
+                if reinforce == Some(false) {
+                    return Err(
+                        "state states reinforce_pool while reinforcements are disabled".into(),
+                    );
+                }
+                if pool_val.is_sequence()
+                    && let Some(seq) = fields.remove(&pool_key)
+                {
+                    let members = crate::names::card::many::deserialize(seq)
+                        .map_err(|e| format!("reinforce_pool: {e}"))?;
+                    compacted_pool = Some(crate::reinforcement::compact_pool(seed, &members)?);
+                }
+            }
+
+            let has_random_state = extract_random_state(fields, "state")?;
+            let mut side_has_random_state = [false, false];
+            let mut tech_loadout = [None, None];
+            let mut explicit_shop = [false, false];
+            let mut parsed_shop = [None, None];
+            let mut reinforce_chosen = [None, None];
+
+            for (idx, side_name) in ["blue", "red"].into_iter().enumerate() {
+                let side_val = fields
+                    .get_mut(YamlValue::String(side_name.into()))
+                    .ok_or_else(|| format!("state is missing side {side_name}"))?;
+                let side_map = side_val
+                    .as_mapping_mut()
+                    .ok_or_else(|| format!("state side {side_name} must be a mapping"))?;
+                crate::board::normalize_expanded_round_side(
+                    side_map,
+                    side_name,
+                    round,
+                    u32::try_from(idx).unwrap_or(0),
+                )?;
+                side_has_random_state[idx] = extract_random_state(side_map, side_name)?;
+                if let Some(loadout) = remove_opt(side_map, "tech_loadout") {
+                    tech_loadout[idx] = Some(
+                        crate::names::loadout::deserialize(loadout)
+                            .map_err(|e| format!("{side_name} tech_loadout: {e}"))?,
+                    );
+                }
+                if let Some(shop_val) = remove_opt(side_map, "shop") {
+                    let shop: Allowances = serde_yaml::from_value(shop_val)
+                        .map_err(|e| format!("{side_name} shop: {e}"))?;
+                    check_shop(&shop, side_name)?;
+                    parsed_shop[idx] = Some(shop);
+                    explicit_shop[idx] = true;
+                }
+                reinforce_chosen[idx] = remove_opt(side_map, "reinforce_chosen")
+                    .map(|v| {
+                        serde_yaml::from_value::<bool>(v)
+                            .map_err(|e| format!("{side_name} reinforce_chosen: {e}"))
+                    })
+                    .transpose()?;
+                let unlocked_key = YamlValue::String("unlocked_units".into());
+                if !side_map.contains_key(&unlocked_key) {
+                    side_map.insert(unlocked_key, YamlValue::Sequence(Vec::new()));
+                }
+                let towers_key = YamlValue::String("tower_strengthen_levels".into());
+                if !side_map.contains_key(&towers_key) {
+                    side_map.insert(
+                        towers_key,
+                        YamlValue::Sequence(vec![
+                            YamlValue::Number(0.into());
+                            crate::layout::TOWER_COUNT
+                        ]),
+                    );
+                }
+            }
+
+            let mut state: State = crate::r#match::payload(value).map_err(|e| e.to_string())?;
+            if let Some(delta) = compacted_pool {
+                state.reinforce_pool = delta;
+            }
+            if reinforce == Some(false)
+                && (state.reinforce_offers.is_some() || !state.reinforce_pool.is_empty())
+            {
+                return Err("state states reinforcements while reinforcements are disabled".into());
+            }
+            if round == 1 && state.reinforce_offers.is_some() {
+                return Err("round 1 cannot hold reinforce_offers".into());
+            }
+
+            for (idx, (side_name, side)) in [("blue", &mut state.blue), ("red", &mut state.red)]
+                .into_iter()
+                .enumerate()
+            {
+                if state.reinforce_offers.is_some() && side.reinforce_choice.is_none() {
+                    side.reinforce_choice = Some(Offers::UNANSWERED);
+                }
+                if let Some(chosen) = reinforce_chosen[idx]
+                    && chosen != side.reinforce_choice.is_some_and(|i| i >= 0)
+                {
+                    return Err(format!(
+                        "{side_name} reinforce_chosen disagrees with reinforce_choice"
+                    ));
+                }
+                if let Some(shop) = parsed_shop[idx].take() {
+                    side.shop = shop;
+                } else {
+                    crate::transition::open_allowances(side);
+                }
+            }
+
             let parsed = Self {
                 build,
                 reinforce,
@@ -257,134 +435,17 @@ impl StandaloneState {
                 map_id,
                 seed,
                 round,
-                body: StandaloneBody::Opening(Box::new(body)),
+                body: StandaloneBody::Round(Box::new(StandaloneRound {
+                    state,
+                    has_random_state,
+                    side_has_random_state,
+                    tech_loadout,
+                    explicit_shop,
+                })),
             };
             parsed.validate()?;
-            return Ok(parsed);
-        }
-
-        let pool_key = YamlValue::String("reinforce_pool".into());
-        let mut compacted_pool = None;
-        if let Some(pool_val) = fields.get(&pool_key) {
-            if reinforce == Some(false) {
-                return Err("state states reinforce_pool while reinforcements are disabled".into());
-            }
-            if pool_val.is_sequence()
-                && let Some(seq) = fields.remove(&pool_key)
-            {
-                let members = crate::names::card::many::deserialize(seq)
-                    .map_err(|e| format!("reinforce_pool: {e}"))?;
-                compacted_pool = Some(crate::reinforcement::compact_pool(seed, &members)?);
-            }
-        }
-
-        let has_random_state = extract_random_state(fields, "state")?;
-        let mut side_has_random_state = [false, false];
-        let mut tech_loadout = [None, None];
-        let mut explicit_shop = [false, false];
-        let mut parsed_shop = [None, None];
-        let mut reinforce_chosen = [None, None];
-
-        for (idx, side_name) in ["blue", "red"].into_iter().enumerate() {
-            let side_val = fields
-                .get_mut(YamlValue::String(side_name.into()))
-                .ok_or_else(|| format!("state is missing side {side_name}"))?;
-            let side_map = side_val
-                .as_mapping_mut()
-                .ok_or_else(|| format!("state side {side_name} must be a mapping"))?;
-            crate::board::normalize_expanded_round_side(
-                side_map,
-                side_name,
-                round,
-                u32::try_from(idx).unwrap_or(0),
-            )?;
-            side_has_random_state[idx] = extract_random_state(side_map, side_name)?;
-            if let Some(loadout) = remove_opt(side_map, "tech_loadout") {
-                tech_loadout[idx] = Some(
-                    crate::names::loadout::deserialize(loadout)
-                        .map_err(|e| format!("{side_name} tech_loadout: {e}"))?,
-                );
-            }
-            if let Some(shop_val) = remove_opt(side_map, "shop") {
-                let shop: Allowances = serde_yaml::from_value(shop_val)
-                    .map_err(|e| format!("{side_name} shop: {e}"))?;
-                check_shop(&shop, side_name)?;
-                parsed_shop[idx] = Some(shop);
-                explicit_shop[idx] = true;
-            }
-            reinforce_chosen[idx] = remove_opt(side_map, "reinforce_chosen")
-                .map(|v| {
-                    serde_yaml::from_value::<bool>(v)
-                        .map_err(|e| format!("{side_name} reinforce_chosen: {e}"))
-                })
-                .transpose()?;
-            let unlocked_key = YamlValue::String("unlocked_units".into());
-            if !side_map.contains_key(&unlocked_key) {
-                side_map.insert(unlocked_key, YamlValue::Sequence(Vec::new()));
-            }
-            let towers_key = YamlValue::String("tower_strengthen_levels".into());
-            if !side_map.contains_key(&towers_key) {
-                side_map.insert(
-                    towers_key,
-                    YamlValue::Sequence(vec![
-                        YamlValue::Number(0.into());
-                        crate::layout::TOWER_COUNT
-                    ]),
-                );
-            }
-        }
-
-        let mut state: State = crate::r#match::payload(value).map_err(|e| e.to_string())?;
-        if let Some(delta) = compacted_pool {
-            state.reinforce_pool = delta;
-        }
-        if reinforce == Some(false)
-            && (state.reinforce_offers.is_some() || !state.reinforce_pool.is_empty())
-        {
-            return Err("state states reinforcements while reinforcements are disabled".into());
-        }
-        if round == 1 && state.reinforce_offers.is_some() {
-            return Err("round 1 cannot hold reinforce_offers".into());
-        }
-
-        for (idx, (side_name, side)) in [("blue", &mut state.blue), ("red", &mut state.red)]
-            .into_iter()
-            .enumerate()
-        {
-            if state.reinforce_offers.is_some() && side.reinforce_choice.is_none() {
-                side.reinforce_choice = Some(Offers::UNANSWERED);
-            }
-            if let Some(chosen) = reinforce_chosen[idx]
-                && chosen != side.reinforce_choice.is_some_and(|i| i >= 0)
-            {
-                return Err(format!(
-                    "{side_name} reinforce_chosen disagrees with reinforce_choice"
-                ));
-            }
-            if let Some(shop) = parsed_shop[idx].take() {
-                side.shop = shop;
-            } else {
-                crate::transition::open_allowances(side);
-            }
-        }
-
-        let parsed = Self {
-            build,
-            reinforce,
-            max_round,
-            map_id,
-            seed,
-            round,
-            body: StandaloneBody::Round(Box::new(StandaloneRound {
-                state,
-                has_random_state,
-                side_has_random_state,
-                tech_loadout,
-                explicit_shop,
-            })),
-        };
-        parsed.validate()?;
-        Ok(parsed)
+            Ok(parsed)
+        })
     }
 
     /// Validates all structural, reinforcement, board, and stream invariants of a standalone state.
@@ -392,72 +453,76 @@ impl StandaloneState {
     /// # Errors
     /// Returns an error if any standalone state invariant is violated.
     pub fn validate(&self) -> Result<(), String> {
-        if self.seed == 0 {
-            return Err("state seed 0 is not valid".into());
-        }
-        if let Some(mr) = self.max_round
-            && mr < 1
-        {
-            return Err(format!("state max_round must be >= 1, not {mr}"));
-        }
-        match &self.body {
-            StandaloneBody::Opening(opening) => {
-                for (name, side) in [("blue", &opening.blue), ("red", &opening.red)] {
-                    if side.reactor_core <= 0 {
-                        return Err(format!(
-                            "{name} round 0 reactor_core must be > 0, not {}",
-                            side.reactor_core
-                        ));
+        let catalog =
+            crate::CatalogRegistry::resolve_active_or_embedded(Some(self.effective_build()))?;
+        catalog.scope_if_needed(|| {
+            if self.seed == 0 {
+                return Err("state seed 0 is not valid".into());
+            }
+            if let Some(mr) = self.max_round
+                && mr < 1
+            {
+                return Err(format!("state max_round must be >= 1, not {mr}"));
+            }
+            match &self.body {
+                StandaloneBody::Opening(opening) => {
+                    for (name, side) in [("blue", &opening.blue), ("red", &opening.red)] {
+                        if side.reactor_core <= 0 {
+                            return Err(format!(
+                                "{name} round 0 reactor_core must be > 0, not {}",
+                                side.reactor_core
+                            ));
+                        }
+                        if side.offers.len() != crate::opening::CHOOSE_COUNT {
+                            return Err(format!(
+                                "{name} opening requires {} offers, got {}",
+                                crate::opening::CHOOSE_COUNT,
+                                side.offers.len()
+                            ));
+                        }
+                        if let Some(ref shop) = side.shop {
+                            check_shop(shop, name)?;
+                        }
+                        if side.reinforce_chosen == Some(true) {
+                            return Err(format!("{name} round 0 reinforce_chosen cannot be true"));
+                        }
                     }
-                    if side.offers.len() != crate::opening::CHOOSE_COUNT {
-                        return Err(format!(
-                            "{name} opening requires {} offers, got {}",
-                            crate::opening::CHOOSE_COUNT,
-                            side.offers.len()
-                        ));
+                }
+                StandaloneBody::Round(round) => {
+                    let s = &round.state;
+                    if round.has_random_state && s.random_state == [0; 4] {
+                        return Err("state random_state must not be all zeros".into());
                     }
-                    if let Some(ref shop) = side.shop {
-                        check_shop(shop, name)?;
+                    if self.reinforce == Some(false)
+                        && (s.reinforce_offers.is_some() || !s.reinforce_pool.is_empty())
+                    {
+                        return Err(
+                            "state states reinforcements while reinforcements are disabled".into(),
+                        );
                     }
-                    if side.reinforce_chosen == Some(true) {
-                        return Err(format!("{name} round 0 reinforce_chosen cannot be true"));
+                    if self.round == 1 && s.reinforce_offers.is_some() {
+                        return Err("round 1 cannot hold reinforce_offers".into());
+                    }
+                    if self.effective_reinforce() {
+                        crate::reinforcement::expand_pool(self.seed, &s.reinforce_pool)?;
+                    }
+                    s.check_reinforcement(false)?;
+                    s.check_towers(true)?;
+                    s.blue.check_board(false)?;
+                    s.red.check_board(false)?;
+                    for (idx, (side_name, side)) in
+                        [("blue", &s.blue), ("red", &s.red)].into_iter().enumerate()
+                    {
+                        if round.side_has_random_state[idx] && side.random_state == [0; 4] {
+                            return Err(format!("{side_name} random_state must not be all zeros"));
+                        }
+                        check_shop(&side.shop, side_name)?;
+                        check_next_index(side, side_name)?;
                     }
                 }
             }
-            StandaloneBody::Round(round) => {
-                let s = &round.state;
-                if round.has_random_state && s.random_state == [0; 4] {
-                    return Err("state random_state must not be all zeros".into());
-                }
-                if self.reinforce == Some(false)
-                    && (s.reinforce_offers.is_some() || !s.reinforce_pool.is_empty())
-                {
-                    return Err(
-                        "state states reinforcements while reinforcements are disabled".into(),
-                    );
-                }
-                if self.round == 1 && s.reinforce_offers.is_some() {
-                    return Err("round 1 cannot hold reinforce_offers".into());
-                }
-                if self.effective_reinforce() {
-                    crate::reinforcement::expand_pool(self.seed, &s.reinforce_pool)?;
-                }
-                s.check_reinforcement(false)?;
-                s.check_towers(true)?;
-                s.blue.check_board(false)?;
-                s.red.check_board(false)?;
-                for (idx, (side_name, side)) in
-                    [("blue", &s.blue), ("red", &s.red)].into_iter().enumerate()
-                {
-                    if round.side_has_random_state[idx] && side.random_state == [0; 4] {
-                        return Err(format!("{side_name} random_state must not be all zeros"));
-                    }
-                    check_shop(&side.shop, side_name)?;
-                    check_next_index(side, side_name)?;
-                }
-            }
-        }
-        Ok(())
+            Ok(())
+        })
     }
 
     /// Extracts the standalone opening state of `round` from an immutable [`Match`].
@@ -548,96 +613,101 @@ impl StandaloneState {
         format: MatchFormat,
         runtime_fields: bool,
     ) -> Result<JsonValue, String> {
-        let mut root = JsonMap::new();
-        root.insert("kind".into(), JsonValue::String("state".into()));
-        if let Some(build) = &self.build {
-            root.insert("build".into(), JsonValue::String(build.clone()));
-        }
-        if let Some(reinforce) = self.reinforce {
-            root.insert("reinforce".into(), JsonValue::Bool(reinforce));
-        }
-        if let Some(max_round) = self.max_round {
-            root.insert("max_round".into(), JsonValue::from(max_round));
-        }
-        if let Some(map_id) = self.map_id {
-            root.insert("map_id".into(), JsonValue::from(map_id));
-        }
-        root.insert("seed".into(), JsonValue::from(self.seed));
-        root.insert("round".into(), JsonValue::from(self.round));
-
-        match &self.body {
-            StandaloneBody::Opening(opening) => {
-                if format == MatchFormat::Expanded && self.effective_reinforce() {
-                    let members = crate::reinforcement::initial_members(self.seed)?;
-                    root.insert("reinforce_pool".into(), serialize_cards(&members)?);
-                }
-                for (name, side) in [("blue", &opening.blue), ("red", &opening.red)] {
-                    root.insert(
-                        name.into(),
-                        opening_side_to_json(side, format, runtime_fields)?,
-                    );
-                }
+        let catalog =
+            crate::CatalogRegistry::resolve_active_or_embedded(Some(self.effective_build()))?;
+        catalog.scope_if_needed(|| {
+            let mut root = JsonMap::new();
+            root.insert("kind".into(), JsonValue::String("state".into()));
+            if let Some(build) = &self.build {
+                root.insert("build".into(), JsonValue::String(build.clone()));
             }
-            StandaloneBody::Round(round) => {
-                if round.has_random_state {
-                    root.insert(
-                        "random_state".into(),
-                        random_state_to_json(round.state.random_state),
-                    );
+            if let Some(reinforce) = self.reinforce {
+                root.insert("reinforce".into(), JsonValue::Bool(reinforce));
+            }
+            if let Some(max_round) = self.max_round {
+                root.insert("max_round".into(), JsonValue::from(max_round));
+            }
+            if let Some(map_id) = self.map_id {
+                root.insert("map_id".into(), JsonValue::from(map_id));
+            }
+            root.insert("seed".into(), JsonValue::from(self.seed));
+            root.insert("round".into(), JsonValue::from(self.round));
+
+            match &self.body {
+                StandaloneBody::Opening(opening) => {
+                    if format == MatchFormat::Expanded && self.effective_reinforce() {
+                        let members = crate::reinforcement::initial_members(self.seed)?;
+                        root.insert("reinforce_pool".into(), serialize_cards(&members)?);
+                    }
+                    for (name, side) in [("blue", &opening.blue), ("red", &opening.red)] {
+                        root.insert(
+                            name.into(),
+                            opening_side_to_json(side, format, runtime_fields)?,
+                        );
+                    }
                 }
-                if self.effective_reinforce() {
-                    match format {
-                        MatchFormat::Expanded => {
-                            let members = crate::reinforcement::expand_pool(
-                                self.seed,
-                                &round.state.reinforce_pool,
-                            )?;
-                            root.insert("reinforce_pool".into(), serialize_cards(&members)?);
-                        }
-                        MatchFormat::Compact => {
-                            if !round.state.reinforce_pool.is_empty() {
-                                root.insert(
-                                    "reinforce_pool".into(),
-                                    serde_json::to_value(&round.state.reinforce_pool)
-                                        .map_err(|e| e.to_string())?,
-                                );
+                StandaloneBody::Round(round) => {
+                    if round.has_random_state {
+                        root.insert(
+                            "random_state".into(),
+                            random_state_to_json(round.state.random_state),
+                        );
+                    }
+                    if self.effective_reinforce() {
+                        match format {
+                            MatchFormat::Expanded => {
+                                let members = crate::reinforcement::expand_pool(
+                                    self.seed,
+                                    &round.state.reinforce_pool,
+                                )?;
+                                root.insert("reinforce_pool".into(), serialize_cards(&members)?);
+                            }
+                            MatchFormat::Compact => {
+                                if !round.state.reinforce_pool.is_empty() {
+                                    root.insert(
+                                        "reinforce_pool".into(),
+                                        serde_json::to_value(&round.state.reinforce_pool)
+                                            .map_err(|e| e.to_string())?,
+                                    );
+                                }
                             }
                         }
                     }
-                }
-                if let Some(offers) = &round.state.reinforce_offers {
-                    root.insert(
-                        "reinforce_offers".into(),
-                        serde_json::to_value(offers).map_err(|e| e.to_string())?,
-                    );
-                }
-                let choice_visibility = if !runtime_fields && self.is_round_opening() {
-                    ChoiceVisibility::HideOpening
-                } else {
-                    ChoiceVisibility::Keep
-                };
-                for (idx, (name, side)) in [("blue", &round.state.blue), ("red", &round.state.red)]
-                    .into_iter()
-                    .enumerate()
-                {
-                    let side_json = round_side_to_json(
-                        side,
-                        round.tech_loadout[idx].as_ref(),
-                        SideJsonOpts {
-                            has_random_state: round.side_has_random_state[idx],
-                            explicit_shop: round.explicit_shop[idx],
-                            runtime_fields,
-                            choice_visibility,
-                            format,
-                            round: self.round,
-                            team: u32::try_from(idx).unwrap_or(0),
-                        },
-                    )?;
-                    root.insert(name.into(), side_json);
+                    if let Some(offers) = &round.state.reinforce_offers {
+                        root.insert(
+                            "reinforce_offers".into(),
+                            serde_json::to_value(offers).map_err(|e| e.to_string())?,
+                        );
+                    }
+                    let choice_visibility = if !runtime_fields && self.is_round_opening() {
+                        ChoiceVisibility::HideOpening
+                    } else {
+                        ChoiceVisibility::Keep
+                    };
+                    for (idx, (name, side)) in
+                        [("blue", &round.state.blue), ("red", &round.state.red)]
+                            .into_iter()
+                            .enumerate()
+                    {
+                        let side_json = round_side_to_json(
+                            side,
+                            round.tech_loadout[idx].as_ref(),
+                            SideJsonOpts {
+                                has_random_state: round.side_has_random_state[idx],
+                                explicit_shop: round.explicit_shop[idx],
+                                runtime_fields,
+                                choice_visibility,
+                                format,
+                                round: self.round,
+                                team: u32::try_from(idx).unwrap_or(0),
+                            },
+                        )?;
+                        root.insert(name.into(), side_json);
+                    }
                 }
             }
-        }
-        Ok(JsonValue::Object(root))
+            Ok(JsonValue::Object(root))
+        })
     }
 
     /// Builds an expanded pure-JSON `problem` object for a standalone state (`history` omitted).
@@ -647,36 +717,37 @@ impl StandaloneState {
     /// # Errors
     /// Returns an error if the state cannot be serialized in expanded form.
     pub fn problem_json(&self, ref_id: Option<&str>) -> Result<JsonValue, String> {
-        let mut materialized = self.clone();
-        let full_loadout = || -> Result<BTreeMap<i32, Vec<i32>>, String> {
-            Ok(crate::economy::Economy::embedded()?.unit_technologies())
-        };
-        match &mut materialized.body {
-            StandaloneBody::Opening(opening) => {
-                if opening.blue.tech_loadout.is_none() {
-                    opening.blue.tech_loadout = Some(full_loadout()?);
+        let catalog = crate::CatalogRegistry::resolve_active_or_embedded(self.build.as_deref())?;
+        catalog.scope_if_needed(|| {
+            let mut materialized = self.clone();
+            let full_loadout = || catalog.economy.unit_technologies();
+            match &mut materialized.body {
+                StandaloneBody::Opening(opening) => {
+                    if opening.blue.tech_loadout.is_none() {
+                        opening.blue.tech_loadout = Some(full_loadout());
+                    }
+                    if opening.red.tech_loadout.is_none() {
+                        opening.red.tech_loadout = Some(full_loadout());
+                    }
                 }
-                if opening.red.tech_loadout.is_none() {
-                    opening.red.tech_loadout = Some(full_loadout()?);
-                }
-            }
-            StandaloneBody::Round(round) => {
-                for slot in &mut round.tech_loadout {
-                    if slot.is_none() {
-                        *slot = Some(full_loadout()?);
+                StandaloneBody::Round(round) => {
+                    for slot in &mut round.tech_loadout {
+                        if slot.is_none() {
+                            *slot = Some(full_loadout());
+                        }
                     }
                 }
             }
-        }
-        let mut problem = JsonMap::new();
-        problem.insert(
-            "state".into(),
-            materialized.to_json_value(MatchFormat::Expanded, false)?,
-        );
-        if let Some(ref_id) = ref_id {
-            problem.insert("ref".into(), JsonValue::String(ref_id.into()));
-        }
-        Ok(JsonValue::Object(problem))
+            let mut problem = JsonMap::new();
+            problem.insert(
+                "state".into(),
+                materialized.to_json_value(MatchFormat::Expanded, false)?,
+            );
+            if let Some(ref_id) = ref_id {
+                problem.insert("ref".into(), JsonValue::String(ref_id.into()));
+            }
+            Ok(JsonValue::Object(problem))
+        })
     }
 }
 
@@ -704,50 +775,53 @@ pub fn problem_json(
     target_round: i32,
     ref_id: Option<&str>,
 ) -> Result<JsonValue, String> {
-    let state = StandaloneState::from_match_round(game, target_round)?
-        .to_json_value(MatchFormat::Expanded, false)?;
-    let mut problem = JsonMap::new();
-    problem.insert("state".into(), state);
+    let catalog = crate::CatalogRegistry::resolve_active_or_embedded(Some(&game.game_build))?;
+    catalog.scope_if_needed(|| {
+        let state = StandaloneState::from_match_round(game, target_round)?
+            .to_json_value(MatchFormat::Expanded, false)?;
+        let mut problem = JsonMap::new();
+        problem.insert("state".into(), state);
 
-    let mut history = Vec::new();
-    if target_round >= 1 && game.has_opening {
-        let mut open_state = JsonMap::new();
-        open_state.insert("kind".into(), JsonValue::String("state".into()));
-        open_state.insert("round".into(), JsonValue::from(0));
-        if game.reinforce {
-            let members = crate::reinforcement::initial_members(game.seed)?;
-            open_state.insert("reinforce_pool".into(), serialize_cards(&members)?);
+        let mut history = Vec::new();
+        if target_round >= 1 && game.has_opening {
+            let mut open_state = JsonMap::new();
+            open_state.insert("kind".into(), JsonValue::String("state".into()));
+            open_state.insert("round".into(), JsonValue::from(0));
+            if game.reinforce {
+                let members = crate::reinforcement::initial_members(game.seed)?;
+                open_state.insert("reinforce_pool".into(), serialize_cards(&members)?);
+            }
+            open_state.insert(
+                "blue".into(),
+                match_opening_side_to_json(&game.blue, "blue")?,
+            );
+            open_state.insert("red".into(), match_opening_side_to_json(&game.red, "red")?);
+            let blue_open: Vec<Action> = game.blue.opening.action().into_iter().collect();
+            let red_open: Vec<Action> = game.red.opening.action().into_iter().collect();
+            history.push(serde_json::json!({
+                "round": 0,
+                "state": JsonValue::Object(open_state),
+                "actions": {
+                    "blue": blue_open,
+                    "red": red_open,
+                },
+            }));
         }
-        open_state.insert(
-            "blue".into(),
-            match_opening_side_to_json(&game.blue, "blue")?,
-        );
-        open_state.insert("red".into(), match_opening_side_to_json(&game.red, "red")?);
-        let blue_open: Vec<Action> = game.blue.opening.action().into_iter().collect();
-        let red_open: Vec<Action> = game.red.opening.action().into_iter().collect();
-        history.push(serde_json::json!({
-            "round": 0,
-            "state": JsonValue::Object(open_state),
-            "actions": {
-                "blue": blue_open,
-                "red": red_open,
-            },
-        }));
-    }
-    let economy = crate::economy::Economy::embedded()?;
-    for turn in &game.turns {
-        if turn.round >= target_round {
-            break;
+        let economy = &catalog.economy;
+        for turn in &game.turns {
+            if turn.round >= target_round {
+                break;
+            }
+            history.push(history_round_entry(game, economy, turn)?);
         }
-        history.push(history_round_entry(game, economy, turn)?);
-    }
-    if !history.is_empty() {
-        problem.insert("history".into(), JsonValue::Array(history));
-    }
-    if let Some(ref_id) = ref_id {
-        problem.insert("ref".into(), JsonValue::String(ref_id.into()));
-    }
-    Ok(JsonValue::Object(problem))
+        if !history.is_empty() {
+            problem.insert("history".into(), JsonValue::Array(history));
+        }
+        if let Some(ref_id) = ref_id {
+            problem.insert("ref".into(), JsonValue::String(ref_id.into()));
+        }
+        Ok(JsonValue::Object(problem))
+    })
 }
 
 fn history_round_entry(
@@ -1020,7 +1094,7 @@ fn opening_side_to_json(
         for &id in &side.officers {
             let name =
                 crate::names::officer_name(id).ok_or_else(|| format!("unknown officer ID {id}"))?;
-            names.push(JsonValue::String(name.to_owned()));
+            names.push(JsonValue::String(name));
         }
         map.insert("officers".into(), JsonValue::Array(names));
     }

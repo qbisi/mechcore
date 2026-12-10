@@ -629,7 +629,7 @@ impl ObservationPlan {
         layout: &mechcore_document::Layout,
         cancel: &AtomicBool,
     ) -> Result<Observation> {
-        let catalog = crate::SimulationCatalog::embedded()?;
+        let catalog = crate::SimulationCatalogRegistry::embedded()?.get(&layout.game_build)?;
         self.run_with_catalog(catalog, layout, cancel)
     }
 
@@ -646,7 +646,7 @@ impl ObservationPlan {
         if cancel.load(AtomicOrdering::Relaxed) {
             return Err(Error::cancelled("simulation cancelled"));
         }
-        catalog.document.scope(|| {
+        catalog.document.scope_if_needed(|| {
             let zero = matches!(self.until, Until::Tick(0));
             let (_, compiled) =
                 crate::layout::compile_deployment(layout.clone().normalized(), catalog, zero)?;

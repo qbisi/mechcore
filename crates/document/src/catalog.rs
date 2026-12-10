@@ -42,39 +42,31 @@ pub(crate) struct BattleSkillSpec {
 }
 
 /// Resolves a build-pinned native unit type ID to the public layout name and footprint.
-///
-/// # Panics
-///
-/// Panics if the embedded catalog fails to load.
 #[must_use]
-pub fn unit_type_from_id(id: i32) -> Option<(&'static str, (i64, i64))> {
-    crate::CompiledCatalog::embedded()
-        .expect("embedded catalog loads")
-        .unit_type_from_id(id)
+pub fn unit_type_from_id(id: i32) -> Option<(String, (i64, i64))> {
+    crate::CompiledCatalog::with_current(|catalog| {
+        catalog
+            .unit_type_from_id(id)
+            .map(|(name, footprint)| (name.to_owned(), footprint))
+    })
 }
 
 /// Resolves a native construction type ID to the public layout name and footprint.
-///
-/// # Panics
-///
-/// Panics if the embedded catalog fails to load.
 #[must_use]
-pub fn construction_type_from_id(id: i32) -> Option<(&'static str, (i64, i64))> {
-    crate::CompiledCatalog::embedded()
-        .expect("embedded catalog loads")
-        .construction_type_from_id(id)
+pub fn construction_type_from_id(id: i32) -> Option<(String, (i64, i64))> {
+    crate::CompiledCatalog::with_current(|catalog| {
+        catalog
+            .construction_type_from_id(id)
+            .map(|(name, footprint)| (name.to_owned(), footprint))
+    })
 }
 
 /// Resolves a build-pinned native contraption type ID to the public layout name.
-///
-/// # Panics
-///
-/// Panics if the embedded catalog fails to load.
 #[must_use]
-pub fn contraption_type_from_id(id: i32) -> Option<&'static str> {
-    crate::CompiledCatalog::embedded()
-        .expect("embedded catalog loads")
-        .contraption_type_from_id(id)
+pub fn contraption_type_from_id(id: i32) -> Option<String> {
+    crate::CompiledCatalog::with_current(|catalog| {
+        catalog.contraption_type_from_id(id).map(str::to_owned)
+    })
 }
 
 /// Static unrotated deployment footprint `(width, depth)` in metres for a construction type.
@@ -114,15 +106,11 @@ pub const fn tower_local_positions() -> [(&'static str, i32, crate::layout::Posi
 }
 
 /// Resolves a build-pinned native commander-skill ID to the public layout name.
-///
-/// # Panics
-///
-/// Panics if the embedded catalog fails to load.
 #[must_use]
-pub fn battle_skill_type_from_id(id: i32) -> Option<&'static str> {
-    crate::CompiledCatalog::embedded()
-        .expect("embedded catalog loads")
-        .battle_skill_type_from_id(id)
+pub fn battle_skill_type_from_id(id: i32) -> Option<String> {
+    crate::CompiledCatalog::with_current(|catalog| {
+        catalog.battle_skill_type_from_id(id).map(str::to_owned)
+    })
 }
 
 /// The officer a chain blueprint hands out.
@@ -164,15 +152,11 @@ pub fn unit_member_count(type_name: &str) -> Option<u32> {
 }
 
 /// Returns the canonical snake-case unit name for any pinned unit type ID (including spawned-only units).
-///
-/// # Panics
-///
-/// Panics if the embedded catalog fails to load.
 #[must_use]
-pub fn any_unit_name_from_id(id: u32) -> Option<&'static str> {
-    crate::CompiledCatalog::embedded()
-        .expect("embedded catalog loads")
-        .any_unit_name_from_id(id)
+pub fn any_unit_name_from_id(id: u32) -> Option<String> {
+    crate::CompiledCatalog::with_current(|catalog| {
+        catalog.any_unit_name_from_id(id).map(str::to_owned)
+    })
 }
 
 /// Returns whether `name` identifies any unit type in the pinned build (deployable or spawned).
@@ -194,13 +178,11 @@ pub fn battle_skill_id(type_name: &str) -> Option<i32> {
 }
 
 /// Measured world-x offsets in metres relative to the construction center for each segment.
-///
-/// # Panics
-///
-/// Panics if the embedded catalog fails to load.
 #[must_use]
-pub fn construction_segment_offsets(type_name: &str) -> Option<&'static [i64]> {
-    crate::CompiledCatalog::embedded()
-        .expect("embedded catalog loads")
-        .construction_segment_offsets(type_name)
+pub fn construction_segment_offsets(type_name: &str) -> Option<Vec<i64>> {
+    crate::CompiledCatalog::with_current(|catalog| {
+        catalog
+            .construction_segment_offsets(type_name)
+            .map(<[i64]>::to_vec)
+    })
 }

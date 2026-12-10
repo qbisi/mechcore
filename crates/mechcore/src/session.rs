@@ -548,6 +548,14 @@ impl Session {
         force: bool,
         instrument: Vec<InstrumentChannel>,
     ) -> Result<Value, String> {
+        if let Some(build) = layout.get("game_build").and_then(Value::as_str)
+            && build != mechcore_document::game_build()
+        {
+            return Err(format!(
+                "the installed game runs build {}, and the layout specifies build {build}",
+                mechcore_document::game_build()
+            ));
+        }
         let mut plan = mechcore_document::compile(&layout)?;
         plan.seed = seed.or(plan.seed);
         let replay = mechcore_document::layout_replay::layout_replay(

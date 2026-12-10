@@ -12,8 +12,8 @@ mod modifier;
 mod module;
 mod rules;
 
-pub use catalog::{combat_catalog, combat_catalog_with};
-pub use compiled_catalog::SimulationCatalog;
+pub use catalog::{combat_catalog, combat_catalog_for, combat_catalog_with};
+pub use compiled_catalog::{SimulationCatalog, SimulationCatalogRegistry};
 
 use std::{
     fmt, fs,
@@ -134,7 +134,8 @@ pub struct BattleSkillForecast {
 /// Returns an error if the embedded layout has no seed or cannot be initialized
 /// by the current simulator. The plan does not predict shield interceptions.
 pub fn battle_skill_forecasts(document: &[u8]) -> Result<Vec<BattleSkillForecast>> {
-    let catalog = SimulationCatalog::embedded()?;
+    let build = mechcore_document::layout::peek_build(document).map_err(Error::new)?;
+    let catalog = SimulationCatalogRegistry::embedded()?.resolve(build.as_deref())?;
     battle_skill_forecasts_with_catalog(document, catalog)
 }
 
@@ -146,7 +147,7 @@ pub fn battle_skill_forecasts_with_catalog(
     document: &[u8],
     catalog: &SimulationCatalog,
 ) -> Result<Vec<BattleSkillForecast>> {
-    catalog.document.scope(|| {
+    catalog.document.scope_if_needed(|| {
         let (seed, layout) = layout::compile_with_seed(document, catalog)?;
         let seed =
             seed.ok_or_else(|| Error::new("a strike forecast needs an explicit layout seed"))?;
@@ -168,8 +169,20 @@ pub fn simulate_layout(
     record: Record<'_>,
     seed: Option<i32>,
 ) -> Result<SimulationResult> {
-    let catalog = SimulationCatalog::embedded()?;
-    simulate_layout_with_catalog(layout_path, catalog, record, seed)
+    let layout_path = layout_path.as_ref();
+    let bytes = layout::read_file(layout_path)?;
+    let catalog = mechcore_document::layout::peek_build(&bytes)
+        .map_err(Error::new)
+        .and_then(|build| SimulationCatalogRegistry::embedded()?.resolve(build.as_deref()))
+        .map_err(|error| {
+            error.context(format!("cannot simulate layout {}", layout_path.display()))
+        })?;
+    catalog.document.scope_if_needed(|| {
+        let loaded = layout::read(&bytes, catalog).map_err(|error| {
+            error.context(format!("cannot simulate layout {}", layout_path.display()))
+        })?;
+        run_loaded(loaded, catalog, record, seed, || generate_seed(layout_path))
+    })
 }
 
 /// Simulates a layout file against an explicit [`SimulationCatalog`].
@@ -185,7 +198,7 @@ pub fn simulate_layout_with_catalog(
     seed: Option<i32>,
 ) -> Result<SimulationResult> {
     let layout_path = layout_path.as_ref();
-    catalog.document.scope(|| {
+    catalog.document.scope_if_needed(|| {
         let loaded = layout::load(layout_path, catalog)?;
         run_loaded(loaded, catalog, record, seed, || generate_seed(layout_path))
     })
@@ -203,7 +216,8 @@ pub fn simulate_document(
     record: Record<'_>,
     seed: Option<i32>,
 ) -> Result<SimulationResult> {
-    let catalog = SimulationCatalog::embedded()?;
+    let build = mechcore_document::layout::peek_build(layout).map_err(Error::new)?;
+    let catalog = SimulationCatalogRegistry::embedded()?.resolve(build.as_deref())?;
     simulate_document_with_catalog(layout, catalog, record, seed)
 }
 
@@ -219,7 +233,7 @@ pub fn simulate_document_with_catalog(
     record: Record<'_>,
     seed: Option<i32>,
 ) -> Result<SimulationResult> {
-    catalog.document.scope(|| {
+    catalog.document.scope_if_needed(|| {
         let loaded = layout::read(layout, catalog)?;
         run_loaded(loaded, catalog, record, seed, || {
             Err(Error::new(
@@ -261,7 +275,7 @@ fn run_loaded(
 /// Returns an error for an invalid layout or config, a build mismatch, or a
 /// simulation/MCFR failure.
 pub fn compare_recording(recording: &mechcore_mcfr::McfrReader) -> Result<SimulationComparison> {
-    let catalog = SimulationCatalog::embedded()?;
+    let catalog = SimulationCatalogRegistry::embedded()?.get(recording.game_build())?;
     compare_recording_with_catalog(recording, catalog)
 }
 
@@ -275,7 +289,7 @@ pub fn compare_recording_with_catalog(
     recording: &mechcore_mcfr::McfrReader,
     catalog: &SimulationCatalog,
 ) -> Result<SimulationComparison> {
-    catalog.document.scope(|| {
+    catalog.document.scope_if_needed(|| {
         let (seed, layout) = layout::compile_with_seed(recording.layout_yaml().as_bytes(), catalog)
             .map_err(|error| error.context("cannot simulate embedded layout"))?;
         let seed = seed.ok_or_else(|| {

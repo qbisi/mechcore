@@ -115,36 +115,39 @@ pub fn match_yaml_with(
 ) -> Result<String, String> {
     let stated = crate::opening::stated(bytes)?.ok_or("not a match document")?;
     let mut game = crate::r#match::read(bytes)?.ok_or("not a match document")?;
-    let economy = Economy::embedded()?;
-    let last = game.turns.len().saturating_sub(1);
-    for (at, turn) in game.turns.iter_mut().enumerate() {
-        if at == last && !stated.ends_on_actions {
-            continue;
+    let catalog = crate::CatalogRegistry::resolve_active_or_embedded(Some(&game.game_build))?;
+    catalog.scope_if_needed(|| {
+        let economy = &catalog.economy;
+        let last = game.turns.len().saturating_sub(1);
+        for (at, turn) in game.turns.iter_mut().enumerate() {
+            if at == last && !stated.ends_on_actions {
+                continue;
+            }
+            let offers = turn.state.reinforce_offers.as_ref();
+            for (red, opened, actions) in [
+                (false, &turn.state.blue, &mut turn.actions.blue),
+                (true, &turn.state.red, &mut turn.actions.red),
+            ] {
+                *actions = normalize_turn_side(economy, turn.round, opened, actions, offers, red)?;
+            }
         }
-        let offers = turn.state.reinforce_offers.as_ref();
-        for (red, opened, actions) in [
-            (false, &turn.state.blue, &mut turn.actions.blue),
-            (true, &turn.state.red, &mut turn.actions.red),
-        ] {
-            *actions = normalize_turn_side(economy, turn.round, opened, actions, offers, red)?;
+        let mut values = crate::r#match::segment_values_with(&game, format)?;
+        if !game.turns.is_empty()
+            && !stated.ends_on_actions
+            && values
+                .last()
+                .and_then(|value| value.get("kind"))
+                .and_then(serde_yaml::Value::as_str)
+                == Some("action")
+        {
+            values.pop();
         }
-    }
-    let mut values = crate::r#match::segment_values_with(&game, format)?;
-    if !game.turns.is_empty()
-        && !stated.ends_on_actions
-        && values
-            .last()
-            .and_then(|value| value.get("kind"))
-            .and_then(serde_yaml::Value::as_str)
-            == Some("action")
-    {
-        values.pop();
-    }
-    values
-        .iter()
-        .map(crate::spelling::document)
-        .collect::<Result<Vec<_>, _>>()
-        .map(|segments| segments.join("---\n"))
+        values
+            .iter()
+            .map(crate::spelling::document)
+            .collect::<Result<Vec<_>, _>>()
+            .map(|segments| segments.join("---\n"))
+    })
 }
 
 /// Reconstructs a standard deployment solely from its endpoints and round's deal.
@@ -739,7 +742,7 @@ impl Builder<'_> {
         let name = crate::catalog::unit_type_from_id(unit)
             .ok_or("unknown purchased unit")?
             .0;
-        if crate::landing::landing(&self.position, name, self.red).is_none() {
+        if crate::landing::landing(&self.position, &name, self.red).is_none() {
             return Err(format!("default purchase of {name} has no landing space"));
         }
         self.push(Action::BuyUnit {

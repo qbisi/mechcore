@@ -11,7 +11,8 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::sync::{Arc, OnceLock};
+use std::fmt;
+use std::sync::Arc;
 
 pub use crate::build_catalog::SemanticBindings;
 use crate::build_catalog::{
@@ -165,18 +166,29 @@ pub struct CompiledCatalog {
     pub exit_time_rates: BTreeMap<i32, (String, f64)>,
 }
 
+impl fmt::Debug for CompiledCatalog {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("CompiledCatalog")
+            .field("build", &self.build)
+            .finish_non_exhaustive()
+    }
+}
+
 impl CompiledCatalog {
-    /// Returns the single embedded build's compiled catalog, initializing it once.
+    /// Returns the default embedded build's compiled catalog via [`crate::CatalogRegistry`].
     ///
     /// # Errors
     ///
     /// Returns an error if any embedded configuration table fails to parse or validate.
     pub fn embedded() -> Result<&'static Arc<Self>, String> {
-        static EMBEDDED: OnceLock<Result<Arc<CompiledCatalog>, String>> = OnceLock::new();
-        EMBEDDED
-            .get_or_init(|| Self::load_embedded().map(Arc::new))
-            .as_ref()
-            .map_err(Clone::clone)
+        crate::CatalogRegistry::embedded()?.default_catalog()
+    }
+
+    /// Returns the innermost active thread-local scoped catalog, if a scope is active.
+    #[must_use]
+    pub fn active() -> Option<Arc<Self>> {
+        SCOPED_CATALOGS.with(|stack| stack.borrow().last().cloned())
     }
 
     /// Returns the currently scoped catalog on this thread, or the embedded default.
@@ -186,10 +198,7 @@ impl CompiledCatalog {
     /// Panics if no scope is active and the embedded catalog fails to load.
     #[must_use]
     pub fn current() -> Arc<Self> {
-        SCOPED_CATALOGS.with(|stack| {
-            if let Some(active) = stack.borrow().last() {
-                return Arc::clone(active);
-            }
+        Self::active().unwrap_or_else(|| {
             Arc::clone(
                 Self::embedded()
                     .unwrap_or_else(|error| panic!("embedded compiled catalog failed: {error}")),
@@ -203,16 +212,13 @@ impl CompiledCatalog {
     ///
     /// Panics if no scope is active and the embedded catalog fails to load.
     pub fn with_current<R>(f: impl FnOnce(&Self) -> R) -> R {
-        SCOPED_CATALOGS.with(|stack| {
-            let active = stack.borrow().last().cloned();
-            if let Some(catalog) = active {
-                f(&catalog)
-            } else {
-                let catalog = Self::embedded()
-                    .unwrap_or_else(|error| panic!("embedded compiled catalog failed: {error}"));
-                f(catalog)
-            }
-        })
+        if let Some(catalog) = Self::active() {
+            f(&catalog)
+        } else {
+            let catalog = Self::embedded()
+                .unwrap_or_else(|error| panic!("embedded compiled catalog failed: {error}"));
+            f(catalog)
+        }
     }
 
     /// Fallible variant of [`Self::with_current`].
@@ -221,15 +227,12 @@ impl CompiledCatalog {
     ///
     /// Returns an error if the embedded catalog fails to load or if `f` returns an error.
     pub fn try_with_current<R>(f: impl FnOnce(&Self) -> Result<R, String>) -> Result<R, String> {
-        SCOPED_CATALOGS.with(|stack| {
-            let active = stack.borrow().last().cloned();
-            if let Some(catalog) = active {
-                f(&catalog)
-            } else {
-                let catalog = Self::embedded()?;
-                f(catalog)
-            }
-        })
+        if let Some(catalog) = Self::active() {
+            f(&catalog)
+        } else {
+            let catalog = Self::embedded()?;
+            f(catalog)
+        }
     }
 
     /// Installs `self` as the active catalog on the current thread for the duration of `f`.
@@ -241,6 +244,18 @@ impl CompiledCatalog {
         });
         let _guard = ScopeGuard;
         f()
+    }
+
+    /// Runs `f` with `self` active on this thread, skipping redundant stack push when
+    /// `self` is already the innermost active catalog.
+    pub fn scope_if_needed<R>(self: &Arc<Self>, f: impl FnOnce() -> R) -> R {
+        let already_active = SCOPED_CATALOGS.with(|stack| {
+            stack
+                .borrow()
+                .last()
+                .is_some_and(|active| Arc::ptr_eq(active, self))
+        });
+        if already_active { f() } else { self.scope(f) }
     }
 
     /// Builds a fresh [`CompiledCatalog`] from the build's embedded JSON catalog.

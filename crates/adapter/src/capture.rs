@@ -4818,16 +4818,17 @@ fn read_native_side(
         let native_index = api
             .invoke_value::<i32>(unit_manager, "GetUnitIndex", &mut [object_argument(unit)])
             .map_err(|error| error.to_string())?;
+        let exp = Experience::of(exp, &type_name, displayed_level)?;
         indexed_units.push((
             native_index,
             UnitPlacement {
                 record_position,
                 record_rotated,
-                type_name: type_name.to_owned(),
+                type_name,
                 index: native_index,
                 position: Position { x, y },
                 level: Some(displayed_level),
-                exp: Experience::of(exp, type_name, displayed_level)?,
+                exp,
                 rotated: Some(rotated),
                 equipments: equipment,
                 travelling: Some(travelling),
@@ -5452,7 +5453,7 @@ fn read_native_constructions(
             )
             .map_err(|error| error.to_string())?;
         constructions.push(StaticPlacement {
-            type_name: type_name.to_owned(),
+            type_name,
             index: native_index,
             position: Position { x, y },
         });
@@ -5563,7 +5564,7 @@ fn read_native_contraptions(
         }
         let source = invoke_object(api, mine, "GetDataSource")?;
         let id = invoke_value::<i32>(api, source, "get_ID")?;
-        if contraption_type_from_id(id) != Some("missile") {
+        if contraption_type_from_id(id).as_deref() != Some("missile") {
             return Err(format!("unsupported live mine contraption ID {id}"));
         }
         let position = vec3(invoke_value::<FixedVec3>(api, mine, "GetPosition")?);
@@ -5928,7 +5929,7 @@ fn read_native_battle_skills(
             local_positions.push(Position { x, y });
         }
         result.push(BattleSkillRelease {
-            type_name: type_name.to_owned(),
+            type_name,
             positions: local_positions,
         });
     }

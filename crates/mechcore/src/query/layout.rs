@@ -35,6 +35,12 @@ CREATE TABLE layout_units (side TEXT NOT NULL, team_id INTEGER NOT NULL, placeme
 /// every placement where the matching refuses, has a null `formation_id`; the
 /// refusal is kept in `meta` as `layout_formations_refused`.
 pub(super) fn fill(transaction: &Transaction<'_>, recording: &McfrTables) -> Result<(), String> {
+    let catalog =
+        mechcore_document::CatalogRegistry::resolve_active_or_embedded(recording.game_build())?;
+    catalog.scope_if_needed(|| fill_scoped(transaction, recording))
+}
+
+fn fill_scoped(transaction: &Transaction<'_>, recording: &McfrTables) -> Result<(), String> {
     let sql = |error: rusqlite::Error| error.to_string();
     let layout = mechcore_document::parse_yaml(recording.layout_yaml().as_bytes())
         .map_err(|error| format!("the embedded layout does not read: {error}"))?;

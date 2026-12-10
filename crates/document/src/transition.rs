@@ -501,7 +501,7 @@ pub fn step_placing(
             let type_name =
                 contraption_type_from_id(*contraption).ok_or(Unsettled::Unpriced("contraption"))?;
             next.contraptions.push(ContraptionPlacement {
-                type_name: type_name.to_owned(),
+                type_name,
                 index: next.next_index.contraption,
                 position: *position,
             });
@@ -718,19 +718,20 @@ fn place(
     placement: &mut dyn FnMut(&SideState, &str) -> Option<Position>,
 ) -> Result<(), Unsettled> {
     let (type_name, _) = unit_type_from_id(unit).ok_or(Unsettled::Unpriced("unit"))?;
-    let Some(position) = placement(next, type_name) else {
+    let Some(position) = placement(next, &type_name) else {
         return Err(Unsettled::GrantedPosition);
     };
     let index = next.next_index.unit;
     next.next_index.unit += 1;
+    let exp = Experience::at_level(0, &type_name, level);
     next.units.push(StateUnit {
         record_position: None,
         record_rotated: None,
-        type_name: type_name.to_owned(),
+        type_name,
         index,
         position: Some(position),
         level: Some(level).filter(|level| *level != 1),
-        exp: Experience::at_level(0, type_name, level),
+        exp,
         rotated: None,
         equipments: Vec::new(),
         travelling: None,
@@ -878,7 +879,13 @@ pub fn check_place(state: &SideState, action: &Action) -> Result<(), Unsettled> 
             ..
         } => {
             let (type_name, _) = unit_type_from_id(*unit).ok_or(Unsettled::Unpriced("unit"))?;
-            crate::landing::unit_fits(state, state.next_index.unit, type_name, *position, *rotated)
+            crate::landing::unit_fits(
+                state,
+                state.next_index.unit,
+                &type_name,
+                *position,
+                *rotated,
+            )
         }
         Action::MoveUnit {
             index,
@@ -897,7 +904,7 @@ pub fn check_place(state: &SideState, action: &Action) -> Result<(), Unsettled> 
         } => {
             let type_name =
                 contraption_type_from_id(*contraption).ok_or(Unsettled::Unpriced("contraption"))?;
-            crate::landing::contraption_fits(state, type_name, *position)
+            crate::landing::contraption_fits(state, &type_name, *position)
         }
         _ => true,
     };
@@ -1353,7 +1360,7 @@ fn apply_battle_skill_outcomes(
     }
     for (slot, (ordinal, release)) in slots.into_iter().zip(fought_releases) {
         let name = crate::catalog::battle_skill_type_from_id(slot.id);
-        if name != Some(release.type_name.as_str()) {
+        if name.as_deref() != Some(release.type_name.as_str()) {
             return Err(Unsettled::Missing("release of the fight"));
         }
         let positions = release.positions.clone();

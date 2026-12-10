@@ -88,16 +88,9 @@ impl MapDefaults {
 }
 
 /// The territory of every standard 1v1 map.
-///
-/// # Panics
-///
-/// Panics if the embedded catalog fails to load.
 #[must_use]
-pub fn territory() -> &'static Territory {
-    &CompiledCatalog::embedded()
-        .expect("embedded catalog loads")
-        .territory
-        .territory
+pub fn territory() -> Territory {
+    CompiledCatalog::with_current(|catalog| catalog.territory.territory)
 }
 
 /// Translates a document tower index (`0 = energy_tower`, `1 = research_center`)

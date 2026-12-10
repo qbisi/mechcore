@@ -128,15 +128,39 @@ impl Plan {
 /// Returns an error when the JSON does not match [`Layout`] or violates any
 /// shared static layout rule.
 pub fn compile(value: &Value) -> Result<Plan, String> {
+    compile_with_registry(value, None)
+}
+
+/// Deserializes, validates, and normalizes a JSON layout against an explicit registry.
+///
+/// # Errors
+///
+/// Returns an error when the JSON does not match [`Layout`], violates any
+/// shared static layout rule, or names an unregistered build.
+pub fn compile_in(value: &Value, registry: &crate::CatalogRegistry) -> Result<Plan, String> {
+    compile_with_registry(value, Some(registry))
+}
+
+fn compile_with_registry(
+    value: &Value,
+    registry: Option<&crate::CatalogRegistry>,
+) -> Result<Plan, String> {
     match value.get("kind") {
         Some(Value::String(kind)) => require_layout_kind(Some(kind))?,
         // A non-string `kind` is a type error, which serde reports better.
         Some(_) => {}
         None => require_layout_kind(None)?,
     }
-    let layout: Layout = serde_json::from_value(value.clone())
-        .map_err(|error| format!("invalid layout: {error}"))?;
-    compile_layout(layout)
+    let stated_build = value.get("game_build").and_then(Value::as_str);
+    let catalog = match registry {
+        Some(registry) => std::sync::Arc::clone(registry.resolve(stated_build)?),
+        None => crate::CatalogRegistry::resolve_active_or_embedded(stated_build)?,
+    };
+    catalog.scope_if_needed(|| {
+        let layout: Layout = serde_json::from_value(value.clone())
+            .map_err(|error| format!("invalid layout: {error}"))?;
+        compile_layout(layout)
+    })
 }
 
 /// Validates and normalizes a parsed public layout into an execution plan.
@@ -158,6 +182,11 @@ pub fn compile_placement_layout(layout: Layout) -> Result<Plan, String> {
 }
 
 fn compile_layout_inner(layout: Layout, allow_empty: bool) -> Result<Plan, String> {
+    let catalog = crate::CatalogRegistry::resolve_active_or_embedded(Some(&layout.game_build))?;
+    catalog.scope_if_needed(|| compile_layout_scoped(layout, allow_empty))
+}
+
+fn compile_layout_scoped(layout: Layout, allow_empty: bool) -> Result<Plan, String> {
     if layout.round < 1 {
         return Err("layout round must be at least 1".to_owned());
     }
@@ -225,7 +254,9 @@ fn compile_side(
             .filter_map(|blueprint| crate::catalog::chain_officer(*blueprint)),
     );
     officers.sort_unstable();
-    let slots = crate::economy::Economy::embedded()?.equipment_slots(&officers);
+    let slots = crate::CompiledCatalog::try_with_current(|catalog| {
+        Ok(catalog.economy.equipment_slots(&officers))
+    })?;
     let units = compile_units(side_name, units, round, slots, allow_empty)?;
     validate_sources(side_name, &units, &recovered)?;
     let constructions = compile_constructions(side_name, constructions)?;
@@ -1446,17 +1477,19 @@ fn validate_side_modifiers(side_name: &str, side: &Side) -> Result<(), String> {
         }
     }
     // A side picks one opening in round 0, a team of units or a specialist.
-    let economy = crate::economy::Economy::embedded()?;
-    let specialists: Vec<i32> = side
-        .officers
-        .iter()
-        .copied()
-        .filter(|officer| {
-            economy
-                .advance_team(*officer)
-                .is_some_and(|team| team.kind == crate::economy::OpeningKind::Officer)
-        })
-        .collect();
+    let specialists: Vec<i32> = crate::CompiledCatalog::try_with_current(|catalog| {
+        Ok(side
+            .officers
+            .iter()
+            .copied()
+            .filter(|officer| {
+                catalog
+                    .economy
+                    .advance_team(*officer)
+                    .is_some_and(|team| team.kind == crate::economy::OpeningKind::Officer)
+            })
+            .collect())
+    })?;
     if let [first, second, ..] = specialists[..] {
         return Err(format!(
             "side {side_name} holds opening specialists {} and {}: a side of a standard 1v1 picks \

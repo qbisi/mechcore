@@ -26,7 +26,7 @@ pub use arsenal::{Arsenal, HeldItem, SkillSlot, arsenal, released as released_ar
 pub use deployment::{Deployment, DeploymentGeometry, StrikeForecast, StrikePoint};
 pub use lead_in::{Change, LeadIn, LeadInEntry, LeadInFormation, Stance, lead_in};
 pub use page::{LiveRoundMeta, live_page, live_page_json, match_page, page};
-pub use roster::{RosterEntry, RosterTechnology, unit_roster};
+pub use roster::{RosterEntry, RosterTechnology, unit_roster, unit_roster_with};
 pub use timeline::{
     Building, Core, Cue, DeploymentRegion, Error, Field, Officer, Pose, Projectile, Ref, SCHEMA,
     ScoreSource, Shield, Terrain, TerrainFrame, TerrainGrid, TerrainShape, Timeline, Underground,

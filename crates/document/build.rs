@@ -1,4 +1,11 @@
-use std::{env, fs, path::Path, process::Command};
+use std::{
+    collections::BTreeMap,
+    env,
+    fmt::Write as _,
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 fn git(repo_root: &Path, args: &[&str]) -> Option<String> {
     let output = Command::new("git")
@@ -72,16 +79,50 @@ fn main() {
         .expect("read GAME_VERSION")
         .trim()
         .to_owned();
-    let catalog_path = repo_root
-        .join("catalogs")
-        .join(format!("{game_build}.json"));
-    let catalog_path = fs::canonicalize(&catalog_path)
-        .unwrap_or_else(|err| panic!("missing catalog {}: {err}", catalog_path.display()));
-    println!("cargo:rerun-if-changed={}", catalog_path.display());
+    let catalogs_dir = repo_root.join("catalogs");
+    println!("cargo:rerun-if-changed={}", catalogs_dir.display());
+    let mut catalogs: BTreeMap<String, PathBuf> = BTreeMap::new();
+    for entry in fs::read_dir(&catalogs_dir)
+        .unwrap_or_else(|err| panic!("read {}: {err}", catalogs_dir.display()))
+    {
+        let entry = entry.unwrap_or_else(|err| panic!("read catalog entry: {err}"));
+        let path = entry.path();
+        if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
+            continue;
+        }
+        let stem = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or_else(|| panic!("invalid catalog filename {}", path.display()))
+            .to_owned();
+        let canonical = fs::canonicalize(&path)
+            .unwrap_or_else(|err| panic!("canonicalize {}: {err}", path.display()));
+        println!("cargo:rerun-if-changed={}", canonical.display());
+        assert!(
+            catalogs.insert(stem.clone(), canonical).is_none(),
+            "duplicate catalog build stem {stem:?}"
+        );
+    }
+    let catalog_path = catalogs.get(&game_build).unwrap_or_else(|| {
+        panic!(
+            "missing catalog {}/{game_build}.json for GAME_VERSION",
+            catalogs_dir.display()
+        )
+    });
     println!(
         "cargo:rustc-env=MECHCORE_CATALOG_PATH={}",
         catalog_path.display()
     );
+    let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
+    let mut generated = String::from("pub(crate) const EMBEDDED_CATALOGS: &[(&str, &str)] = &[\n");
+    for (build, path) in &catalogs {
+        let path_str = path
+            .to_str()
+            .unwrap_or_else(|| panic!("non-UTF-8 catalog path {}", path.display()));
+        writeln!(generated, "    ({build:?}, include_str!({path_str:?})),").expect("write string");
+    }
+    generated.push_str("];\n");
+    fs::write(out_dir.join("embedded_catalogs.rs"), generated).expect("write embedded_catalogs.rs");
     let rev = resolve_rev(&repo_root);
     println!("cargo:rustc-env=MECHCORE_GIT_REV={rev}");
     println!("cargo:rustc-env=MECHCORE_VERSION={game_build}-{rev}");

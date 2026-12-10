@@ -32,9 +32,11 @@ pub const fn version() -> &'static str {
     env!("MECHCORE_VERSION")
 }
 
-/// The same, as a document's own field reads when it states nothing.
+/// Default build version when a document omits `build`/`game_build`: uses the active
+/// thread-local catalog scope when set, or `GAME_VERSION` otherwise.
 pub(crate) fn this_build() -> String {
-    game_build().to_owned()
+    CompiledCatalog::active()
+        .map_or_else(|| game_build().to_owned(), |catalog| catalog.build.clone())
 }
 
 /// Whether a layout or fight writer leaves the build out: when it is this
@@ -44,25 +46,6 @@ pub(crate) fn is_this_build(stated: &str) -> bool {
     stated == game_build()
 }
 
-/// Refuses a document written against another build.
-///
-/// A document that states nothing is this build's, because a reader has no
-/// other build to read it as. One that names another is refused rather than
-/// read with the wrong tables under it.
-///
-/// # Errors
-///
-/// Returns the two builds when they differ.
-pub(crate) fn require_this_build(stated: &str) -> Result<(), String> {
-    if stated == game_build() {
-        Ok(())
-    } else {
-        Err(format!(
-            "document is written against game build {stated}, and this binary carries {}",
-            game_build()
-        ))
-    }
-}
 /// The prices and payouts of one build.
 #[derive(Debug)]
 pub struct Economy {
