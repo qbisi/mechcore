@@ -9,6 +9,7 @@ To inspect the game's actual implementation, classes, methods, or C# / C decompi
 
 Each script documents its CLI and usage in its own docstring (`--help` or read top of file). Key entry points:
 
+- `scripts/decomp/query.py`: Queries `index.sqlite` (`symbols`, `calls`), prints or diffs `IsilDump` method bodies (`isil --since <old>`), prints `DiffableCs` stubs (`cs`), and inspects `build_data` config tables (`data`). Uses only the Python standard library.
 - `scripts/decomp/ghidra.py`: Decompiles a specific method to C (`ghidra.py decompile Class.Method`).
 - `scripts/decomp/decompile.py`: Generates the installed game's decompilation and `index.sqlite` locally under `work/decomp/<build>`. Requires the game on this machine; artifacts stay local.
 - `scripts/decomp/decomp-diff.py`: Diffs C# declarations or config tables (`--config`) across builds.
@@ -19,37 +20,11 @@ Each script documents its CLI and usage in its own docstring (`--help` or read t
 
 ## Quick queries
 
-### Query `index.sqlite`
-
-Tables:
-- `sources(id, path, kind, sha256, size)`
-- `symbols(id, assembly, namespace, type_name, name, kind, signature, source_id, start_line, end_line, low_level)`
-- `calls(caller_id, target_label, target_id, resolution)`
-
 ```bash
-# Find callers or callees of a method, and its source line span
-sqlite3 "work/decomp/$(cat GAME_VERSION)/index.sqlite" "
-  SELECT s.type_name, s.name, c.target_label, src.path, s.start_line, s.end_line
-  FROM calls c
-  JOIN symbols s ON c.caller_id = s.id
-  JOIN sources src ON s.source_id = src.id
-  WHERE (c.target_label LIKE '%BuffItemController%'
-         OR (s.type_name = 'BuffItemController' AND s.kind = 'method'))
-    AND c.target_label NOT LIKE '0x%'
-    AND c.target_label NOT LIKE '%il2cpp%'
-    AND LENGTH(c.target_label) > 3
-  LIMIT 40;
-"
+python3 scripts/decomp/query.py symbols BuffItemController
+python3 scripts/decomp/query.py calls BuffItemController.PerformItemEffect --direction both
+python3 scripts/decomp/query.py isil FogSandController.PerformItemEffect --since <old-build>
+python3 scripts/decomp/query.py data buffDatas --id 4007 --describe
 ```
 
-### Query exported tables with `scripts/build_data.py`
-
-```bash
-python3 -c '
-import sys; sys.path.insert(0, "scripts")
-import build_data
-build_data.select(build_data.configured_build())
-container = build_data.container()          # ConfigDataContainer.m_Structure
-techs = build_data.level0("TechnologyGroupData")
-'
-```
+For ad-hoc SQL against `index.sqlite` (`sources`, `symbols`, `calls`) or custom table scripts over `scripts/build_data.py`, `query.py --json` also emits structured output.
