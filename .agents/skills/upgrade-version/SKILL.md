@@ -51,8 +51,12 @@ Split catalog extraction and schema adaptation into its own PR so multi-build em
 5. Migrate and re-record `tests/` against the live game (`--level 0`):
    - Update any renamed entity slugs in `tests/` first.
    - Build release CLI + Adapter (`CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 CARGO_PROFILE_RELEASE_LTO=false cargo build --release -p mechcore && cargo build --release -p mechcore-adapter`) and collect failing fixtures via `scripts/check/check-scripts.sh`.
-   - Record each affected fixture with the live game (`mechcore convert --to mcfr --backend game --level 0`), compare game vs simulator via `mechcore diff`, resolve every `SIM_DIFF` in simulator code, then update outcomes/ticks (`source: game` hashes come only from the running game).
-   - Check any failing `asserts:` blocks: fix underlying causes or explicitly confirm with the user if cross-version-fragile asserts should be trimmed.
+   - Re-record failing fixtures and check `0 SIM_DIFF` in one resumable pass:
+     ```bash
+     python3 scripts/record-fights.py --update \
+       --from-failures work/check/fixtures/<run-id>/failures.jsonl
+     ```
+     Any `SIM_DIFF` preserves `.game.mcfr` / `.sim.mcfr` under `--out` for `mechcore diff`; resolve real simulator divergences first, then rerun (or confirm `--strip-asserts` when cross-version asserts need trimming).
    - Record new `tests/<topic>/*.yaml` fixtures for newly introduced mechanics.
 6. Final verification:
    - `cargo fmt --all -- --check` and `git diff --check`
