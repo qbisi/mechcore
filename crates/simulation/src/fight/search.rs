@@ -878,6 +878,97 @@ impl Scoring {
     }
 }
 
+const DENSE_STAMP_LIMIT: usize = 65_536;
+
+/// Reusable generation-stamped membership set for target-search candidate
+/// filtering, keeping `Unit` and `Building` ID namespaces disjoint.
+#[derive(Default)]
+pub(in crate::fight) struct CandidateStampSet {
+    epoch: u32,
+    unit_stamps: Vec<u32>,
+    building_stamps: Vec<u32>,
+    overflow: BTreeSet<FightActorRef>,
+}
+
+impl CandidateStampSet {
+    #[inline]
+    fn clear(&mut self) {
+        if self.epoch == u32::MAX {
+            self.unit_stamps.fill(0);
+            self.building_stamps.fill(0);
+            self.epoch = 1;
+        } else {
+            self.epoch += 1;
+        }
+        if !self.overflow.is_empty() {
+            self.overflow.clear();
+        }
+    }
+
+    #[inline]
+    fn insert(&mut self, actor: FightActorRef) {
+        let epoch = self.epoch;
+        match actor {
+            FightActorRef::Unit(id) => {
+                if let Ok(idx) = usize::try_from(id)
+                    && idx < DENSE_STAMP_LIMIT
+                {
+                    if idx >= self.unit_stamps.len() {
+                        self.unit_stamps.resize(idx + 1, 0);
+                    }
+                    self.unit_stamps[idx] = epoch;
+                    return;
+                }
+            }
+            FightActorRef::Building(id) => {
+                if let Ok(idx) = usize::try_from(id)
+                    && idx < DENSE_STAMP_LIMIT
+                {
+                    if idx >= self.building_stamps.len() {
+                        self.building_stamps.resize(idx + 1, 0);
+                    }
+                    self.building_stamps[idx] = epoch;
+                    return;
+                }
+            }
+        }
+        self.overflow.insert(actor);
+    }
+
+    #[inline]
+    fn contains(&self, actor: FightActorRef) -> bool {
+        let epoch = self.epoch;
+        match actor {
+            FightActorRef::Unit(id) => {
+                if let Ok(idx) = usize::try_from(id)
+                    && idx < DENSE_STAMP_LIMIT
+                {
+                    self.unit_stamps.get(idx).copied() == Some(epoch)
+                } else {
+                    self.overflow.contains(&actor)
+                }
+            }
+            FightActorRef::Building(id) => {
+                if let Ok(idx) = usize::try_from(id)
+                    && idx < DENSE_STAMP_LIMIT
+                {
+                    self.building_stamps.get(idx).copied() == Some(epoch)
+                } else {
+                    self.overflow.contains(&actor)
+                }
+            }
+        }
+    }
+}
+
+/// Reusable per-search scratch buffers; passed by `&mut` into the core
+/// selector so future parallel prepared searches can own one per worker.
+#[derive(Default)]
+pub(in crate::fight) struct SearchScratch {
+    nearby: CandidateStampSet,
+    admitted: Vec<(FightActorRef, FightActorView)>,
+}
+
 impl Simulation {
     /// `MainSkillSearchTargetController.PrepareSearch` reads its skill's
     /// ranges, attacked domains and scoring offsets as it prepares, after
@@ -1195,22 +1286,27 @@ impl Simulation {
     /// 4 answers a Centurion 417 metres off for its square, and the tree by
     /// the Crawler's turn on tick 42 does not. One performed when it runs
     /// asks them as they stand then, about where the searcher stands.
-    pub(in crate::fight) fn search_candidates(
+    fn fill_search_candidates(
         &self,
         owner: FightActorRef,
         prepared: bool,
         widening: i64,
-    ) -> Option<BTreeSet<FightActorRef>> {
-        let source = self.attacker(owner)?;
-        Some(self.search_candidates_for(&source, prepared, widening))
+        out: &mut CandidateStampSet,
+    ) -> bool {
+        let Some(source) = self.attacker(owner) else {
+            return false;
+        };
+        self.fill_search_candidates_for(&source, prepared, widening, out);
+        true
     }
 
-    fn search_candidates_for(
+    fn fill_search_candidates_for(
         &self,
         source: &super::attacker::Attacker<'_>,
         prepared: bool,
         widening: i64,
-    ) -> BTreeSet<FightActorRef> {
+        out: &mut CandidateStampSet,
+    ) {
         let radius_q32 = space_to_q32(
             source
                 .attack_range
@@ -1227,19 +1323,18 @@ impl Simulation {
             (&self.target_quadtrees, source.x_q32, source.z_q32)
         };
         let size_q32 = radius_q32.saturating_mul(2);
-        let mut candidates = BTreeSet::new();
+        out.clear();
         for (&team, tree) in trees {
             if team != source.team {
                 tree.query_square_visit(x_q32, z_q32, size_q32, &mut |actor| {
-                    candidates.insert(actor);
+                    out.insert(actor);
                 });
             }
         }
-        candidates
     }
 
     /// `MainSkillSearchTargetController`: the other side's candidates around
-    /// the owner ([`Simulation::search_candidates`]) in the order the target
+    /// the owner (`fill_search_candidates`) in the order the target
     /// trees hold them, scored from where the owner stood and
     /// pointed at the tick's start, the lowest score taken. A unit's skill and
     /// a construction's ask the same selector.
@@ -1383,10 +1478,6 @@ impl Simulation {
     /// every enemy for none. With `passed_over`, that actor is not among the
     /// candidates, nor a building no shield of its side holds
     /// ([`Simulation::search_extra_skill`]).
-    #[allow(
-        clippy::too_many_lines,
-        reason = "keep the native candidate filtering, scoring and attacker fallback together"
-    )]
     fn select_in_square(
         &self,
         source: &super::attacker::Attacker<'_>,
@@ -1395,30 +1486,30 @@ impl Simulation {
         widening: Option<i64>,
         passed_over: Option<FightActorRef>,
     ) -> Option<FightActorRef> {
-        // `PerformSearch` queries the live tree again: movement can change
-        // traversal order, which breaks score ties. Only `TrySelect` keeps
-        // the order prepared at the tick's start. The unbounded fallback is
-        // `GetActors`, not a quadtree query.
-        let live_order;
-        let target_search_order = if widening.is_none() {
-            self.opponent_actor_order(source.targets)
-        } else if use_live_candidate_positions {
-            live_order = self.target_search_order();
-            &live_order
-        } else {
-            target_search_order
-        };
-        let nearby = widening.and_then(|widening| {
-            if source.skill.slot == SkillSlot::Main {
-                Some(self.search_candidates_for(
-                    source,
-                    !use_live_candidate_positions,
-                    widening * 1000,
-                ))
-            } else {
-                self.search_candidates(source.owner, !use_live_candidate_positions, widening * 1000)
-            }
-        });
+        let mut scratch = self.search_scratch.borrow_mut();
+        self.select_in_square_with_scratch(
+            source,
+            target_search_order,
+            use_live_candidate_positions,
+            widening,
+            passed_over,
+            &mut scratch,
+        )
+    }
+
+    #[allow(
+        clippy::too_many_lines,
+        reason = "keep the native candidate filtering, scoring and attacker fallback together"
+    )]
+    pub(in crate::fight) fn select_in_square_with_scratch(
+        &self,
+        source: &super::attacker::Attacker<'_>,
+        target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
+        use_live_candidate_positions: bool,
+        widening: Option<i64>,
+        passed_over: Option<FightActorRef>,
+        scratch: &mut SearchScratch,
+    ) -> Option<FightActorRef> {
         let mut scoring = Scoring::default();
         let (targets, score_offsets) = match source.owner {
             FightActorRef::Unit(id)
@@ -1449,70 +1540,15 @@ impl Simulation {
         // `Selector.Calculate`: the first candidate strictly nearer than any
         // before it, under the skill's minimum range or not.
         let mut nearest: Option<(FightActorRef, i64)> = None;
+        let life_priority = source.life_priority;
+        if life_priority {
+            scratch.admitted.clear();
+        }
 
-        let mut admitted = Vec::new();
-        for (&team, candidates) in target_search_order {
-            // The prepared trees hold each unit on the side it stood on as the
-            // tick opened; a search made where everything stands now asks the
-            // side it stands on, which a beam may have turned since.
-            if team == source.team && !use_live_candidate_positions {
-                continue;
-            }
-            for &candidate in candidates {
-                let Some(mut target) = self.fight_actor(candidate) else {
-                    continue;
-                };
-                if !use_live_candidate_positions {
-                    // The queued job owns TargetData.isFly, not the actor's
-                    // flight after this tick's timers and modules ran.
-                    target.domain = target.query_domain;
-                }
-                // A unit turned since the tick opened has left the tree the
-                // job's candidates came from; the job still holds it.
-                let turned_since = !use_live_candidate_positions && target.team != team;
-                if !turned_since
-                    && nearby
-                        .as_ref()
-                        .is_some_and(|nearby| !nearby.contains(&candidate))
-                {
-                    continue;
-                }
-                if use_live_candidate_positions && target.team == source.team {
-                    continue;
-                }
-                let (candidate_alive, candidate_targetable) = if use_live_candidate_positions {
-                    (target.alive, target.targetable)
-                } else {
-                    (target.query_alive, target.query_targetable)
-                };
-                // The prepared job scores each unit as the tick opened, on
-                // the side it stood on then, a unit a beam has turned since
-                // among them. `AttackTargetFilter` passes over a unit in
-                // stealth, though not one underground.
-                if !candidate_alive
-                    || !candidate_targetable
-                    || !target.searchable(!use_live_candidate_positions)
-                    || matches!(candidate, FightActorRef::Building(id)
-                        if self.unsearchable_buildings.contains(&id))
-                    || (matches!(candidate, FightActorRef::Building(_))
-                        && !self.is_construction(candidate)
-                        && !self.tower_attackable(source.skill, candidate))
-                    || !targets.accepts(target.domain)
-                    || passed_over.is_some_and(|passed| {
-                        candidate == passed
-                            || (matches!(candidate, FightActorRef::Building(_))
-                                && self.shield_around(candidate).is_none())
-                    })
-                {
-                    continue;
-                }
-                admitted.push((candidate, target));
-            }
-        }
-        if source.life_priority {
-            admitted = self.life_priority(source, admitted);
-        }
-        for (candidate, target) in admitted {
+        let score_one = |candidate: FightActorRef,
+                         target: FightActorView,
+                         nearest: &mut Option<(FightActorRef, i64)>,
+                         scoring: &mut Scoring| {
             let (candidate_x_q32, candidate_z_q32) = if use_live_candidate_positions {
                 (target.x_q32, target.z_q32)
             } else {
@@ -1532,7 +1568,7 @@ impl Simulation {
                 target.radius,
             );
             if nearest.is_none_or(|(_, least)| distance_q32 < least) {
-                nearest = Some((candidate, distance_q32));
+                *nearest = Some((candidate, distance_q32));
             }
             if let Some(score) = full_rotation_target_score_q32(
                 source.query_x_q32,
@@ -1549,6 +1585,167 @@ impl Simulation {
             ) {
                 scoring.consider(candidate, score, visible);
             }
+        };
+
+        let admits = |candidate: FightActorRef, target: FightActorView| -> bool {
+            let (candidate_alive, candidate_targetable) = if use_live_candidate_positions {
+                (target.alive, target.targetable)
+            } else {
+                (target.query_alive, target.query_targetable)
+            };
+            // The prepared job scores each unit as the tick opened, on
+            // the side it stood on then, a unit a beam has turned since
+            // among them. `AttackTargetFilter` passes over a unit in
+            // stealth, though not one underground.
+            candidate_alive
+                && candidate_targetable
+                && target.searchable(!use_live_candidate_positions)
+                && !matches!(candidate, FightActorRef::Building(id)
+                    if self.unsearchable_buildings.contains(&id))
+                && !(matches!(candidate, FightActorRef::Building(_))
+                    && !self.is_construction(candidate)
+                    && !self.tower_attackable(source.skill, candidate))
+                && targets.accepts(target.domain)
+                && !passed_over.is_some_and(|passed| {
+                    candidate == passed
+                        || (matches!(candidate, FightActorRef::Building(_))
+                            && self.shield_around(candidate).is_none())
+                })
+        };
+
+        // Live square search (`PerformSearch`): `FightQuadtree::query_square_visit`
+        // visits every overlapping node in exact `query_order` DFS order with no
+        // duplicates, and live search has no `turned_since` cross-team retention.
+        // Walking `self.target_quadtrees` directly avoids both allocating a full
+        // `target_search_order` map and populating `scratch.nearby`.
+        let live_query = if use_live_candidate_positions && let Some(widening_m) = widening {
+            if source.skill.slot == SkillSlot::Main {
+                Some((
+                    source.team,
+                    source.attack_range,
+                    source.x_q32,
+                    source.z_q32,
+                    widening_m * 1000,
+                ))
+            } else {
+                self.attacker(source.owner).map(|owner_source| {
+                    (
+                        owner_source.team,
+                        owner_source.attack_range,
+                        owner_source.x_q32,
+                        owner_source.z_q32,
+                        widening_m * 1000,
+                    )
+                })
+            }
+        } else {
+            None
+        };
+
+        if let Some((query_team, query_range, x_q32, z_q32, widening_space)) = live_query {
+            let radius_q32 = space_to_q32(
+                query_range
+                    .max(SEARCH_MIN_RADIUS)
+                    .saturating_add(widening_space),
+            );
+            let size_q32 = radius_q32.saturating_mul(2);
+            for (&team, tree) in &self.target_quadtrees {
+                if team == query_team {
+                    continue;
+                }
+                tree.query_square_visit(x_q32, z_q32, size_q32, &mut |candidate| {
+                    let Some(target) = self.fight_actor(candidate) else {
+                        return;
+                    };
+                    if target.team == source.team || !admits(candidate, target) {
+                        return;
+                    }
+                    if life_priority {
+                        scratch.admitted.push((candidate, target));
+                    } else {
+                        score_one(candidate, target, &mut nearest, &mut scoring);
+                    }
+                });
+            }
+        } else {
+            // `PerformSearch` queries the live tree again: movement can change
+            // traversal order, which breaks score ties. Only `TrySelect` keeps
+            // the order prepared at the tick's start. The unbounded fallback is
+            // `GetActors`, not a quadtree query.
+            let live_order;
+            let target_search_order = if widening.is_none() {
+                self.opponent_actor_order(source.targets)
+            } else if use_live_candidate_positions {
+                live_order = self.target_search_order();
+                &live_order
+            } else {
+                target_search_order
+            };
+            let has_nearby = if let Some(widening_m) = widening {
+                if source.skill.slot == SkillSlot::Main {
+                    self.fill_search_candidates_for(
+                        source,
+                        !use_live_candidate_positions,
+                        widening_m * 1000,
+                        &mut scratch.nearby,
+                    );
+                    true
+                } else {
+                    self.fill_search_candidates(
+                        source.owner,
+                        !use_live_candidate_positions,
+                        widening_m * 1000,
+                        &mut scratch.nearby,
+                    )
+                }
+            } else {
+                false
+            };
+
+            for (&team, candidates) in target_search_order {
+                // The prepared trees hold each unit on the side it stood on as the
+                // tick opened; a search made where everything stands now asks the
+                // side it stands on, which a beam may have turned since.
+                if team == source.team && !use_live_candidate_positions {
+                    continue;
+                }
+                for &candidate in candidates {
+                    let Some(mut target) = self.fight_actor(candidate) else {
+                        continue;
+                    };
+                    if !use_live_candidate_positions {
+                        // The queued job owns TargetData.isFly, not the actor's
+                        // flight after this tick's timers and modules ran.
+                        target.domain = target.query_domain;
+                    }
+                    // A unit turned since the tick opened has left the tree the
+                    // job's candidates came from; the job still holds it.
+                    let turned_since = !use_live_candidate_positions && target.team != team;
+                    if !turned_since && has_nearby && !scratch.nearby.contains(candidate) {
+                        continue;
+                    }
+                    if use_live_candidate_positions && target.team == source.team {
+                        continue;
+                    }
+                    if !admits(candidate, target) {
+                        continue;
+                    }
+                    if life_priority {
+                        scratch.admitted.push((candidate, target));
+                    } else {
+                        score_one(candidate, target, &mut nearest, &mut scoring);
+                    }
+                }
+            }
+        }
+
+        if life_priority {
+            let mut admitted = self.life_priority(source, std::mem::take(&mut scratch.admitted));
+            for &(candidate, target) in &admitted {
+                score_one(candidate, target, &mut nearest, &mut scoring);
+            }
+            admitted.clear();
+            scratch.admitted = admitted;
         }
 
         self.skill(source.skill)
@@ -1983,5 +2180,50 @@ impl Simulation {
             return Ok(select(true).or(selected));
         }
         Ok(selected)
+    }
+}
+
+#[cfg(test)]
+mod stamp_tests {
+    use super::*;
+
+    #[test]
+    fn candidate_stamp_set_isolates_unit_and_building_namespaces() {
+        let mut set = CandidateStampSet::default();
+        set.clear();
+        set.insert(FightActorRef::Unit(7));
+        assert!(set.contains(FightActorRef::Unit(7)));
+        assert!(!set.contains(FightActorRef::Building(7)));
+
+        set.insert(FightActorRef::Building(7));
+        assert!(set.contains(FightActorRef::Unit(7)));
+        assert!(set.contains(FightActorRef::Building(7)));
+
+        set.clear();
+        assert!(!set.contains(FightActorRef::Unit(7)));
+        assert!(!set.contains(FightActorRef::Building(7)));
+    }
+
+    #[test]
+    fn candidate_stamp_set_handles_epoch_wrap_and_overflow_ids() {
+        let mut set = CandidateStampSet {
+            epoch: u32::MAX - 1,
+            ..Default::default()
+        };
+        set.clear();
+        assert_eq!(set.epoch, u32::MAX);
+        let big_unit = FightActorRef::Unit(DENSE_STAMP_LIMIT as u64 + 42);
+        let big_building = FightActorRef::Building(DENSE_STAMP_LIMIT as u64 + 42);
+        set.insert(FightActorRef::Unit(3));
+        set.insert(big_unit);
+        assert!(set.contains(FightActorRef::Unit(3)));
+        assert!(set.contains(big_unit));
+        assert!(!set.contains(big_building));
+
+        // Wrap around u32::MAX -> 1 clears both dense stamps and overflow.
+        set.clear();
+        assert_eq!(set.epoch, 1);
+        assert!(!set.contains(FightActorRef::Unit(3)));
+        assert!(!set.contains(big_unit));
     }
 }
