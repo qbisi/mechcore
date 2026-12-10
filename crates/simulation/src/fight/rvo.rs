@@ -1073,7 +1073,12 @@ pub(crate) fn solve_agents(
         quadtree_capacity: *capacity,
         ..RvoWorkspace::default()
     };
-    solve_agents_into(inputs, inverse_delta_time, &mut workspace, &crate::Parallelism::Serial);
+    solve_agents_into(
+        inputs,
+        inverse_delta_time,
+        &mut workspace,
+        &crate::Parallelism::Serial,
+    );
     *capacity = workspace.quadtree_capacity;
     inputs
         .iter()

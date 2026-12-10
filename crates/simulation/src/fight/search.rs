@@ -1007,7 +1007,8 @@ impl PreparedSearchCache {
             && idx < DENSE_STAMP_LIMIT
         {
             if idx >= self.dense.len() {
-                self.dense.resize(idx + 1, (0, PreparedSearchResult::default()));
+                self.dense
+                    .resize(idx + 1, (0, PreparedSearchResult::default()));
             }
             self.dense[idx] = (self.epoch, value);
         } else {
@@ -1436,7 +1437,10 @@ impl Simulation {
     /// The selector, restricted to units. A test asks for one; the fight
     /// itself takes whatever stands nearest, buildings included.
     #[cfg(test)]
-    pub(in crate::fight) fn select_normal_unit_target(&mut self, actor_id: u64) -> Result<Option<u64>> {
+    pub(in crate::fight) fn select_normal_unit_target(
+        &mut self,
+        actor_id: u64,
+    ) -> Result<Option<u64>> {
         let target_search_order = self.target_search_order();
         self.select_normal_unit_target_with_order(actor_id, &target_search_order, false)
     }
@@ -1603,12 +1607,10 @@ impl Simulation {
                 && self.prepared_search_cache.team_change_epoch == self.team_change_epoch
                 && let FightActorRef::Unit(id) = source.owner
             {
-                self.prepared_search_cache
-                    .get(id)
-                    .filter(|entry| {
-                        entry.source_team == source.team
-                            && entry.source_attack_range == source.attack_range
-                    })
+                self.prepared_search_cache.get(id).filter(|entry| {
+                    entry.source_team == source.team
+                        && entry.source_attack_range == source.attack_range
+                })
             } else {
                 None
             };

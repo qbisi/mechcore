@@ -408,7 +408,6 @@ pub(in crate::fight) fn execute(
     })
 }
 
-
 const RECORD_CHANNEL_CAPACITY: usize = 32;
 
 struct RecordedTick {
@@ -516,31 +515,28 @@ fn execute_pipelined(
         let recorder = scope.spawn(move || run_recorder_loop(&rx, writer, recording, stop_ref));
 
         let mut sender = Some(tx);
-        let sim_result = advance_fight(
-            simulation,
-            |simulation, tick, mut events, step_started| {
-                let stepped = step_started.elapsed();
-                let snapshot_started = Instant::now();
-                let state = simulation.recorded(tick, numbering, &mut events.events);
-                costs.snapshot += snapshot_started.elapsed();
-                costs.stepped(tick, stepped, state.live_units.len());
-                let record_started = Instant::now();
-                if stop_early.load(Ordering::Acquire) {
-                    costs.record += record_started.elapsed();
-                    return Ok(true);
-                }
-                let send_res = sender
-                    .as_ref()
-                    .expect("sender stays open until loop completes")
-                    .send(RecordedTick {
-                        tick,
-                        state,
-                        events,
-                    });
+        let sim_result = advance_fight(simulation, |simulation, tick, mut events, step_started| {
+            let stepped = step_started.elapsed();
+            let snapshot_started = Instant::now();
+            let state = simulation.recorded(tick, numbering, &mut events.events);
+            costs.snapshot += snapshot_started.elapsed();
+            costs.stepped(tick, stepped, state.live_units.len());
+            let record_started = Instant::now();
+            if stop_early.load(Ordering::Acquire) {
                 costs.record += record_started.elapsed();
-                Ok(send_res.is_err())
-            },
-        );
+                return Ok(true);
+            }
+            let send_res = sender
+                .as_ref()
+                .expect("sender stays open until loop completes")
+                .send(RecordedTick {
+                    tick,
+                    state,
+                    events,
+                });
+            costs.record += record_started.elapsed();
+            Ok(send_res.is_err())
+        });
         let drain_started = Instant::now();
         drop(sender.take());
         let recorder_result = match recorder.join() {
