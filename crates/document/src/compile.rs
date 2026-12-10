@@ -337,25 +337,31 @@ fn validate_sources(side_name: &str, units: &[Placement], recovered: &[i32]) -> 
     Ok(())
 }
 
-#[derive(serde::Deserialize)]
-struct EquipmentFile {
-    equipment: Vec<EquipmentRow>,
-}
-
-#[derive(serde::Deserialize)]
 pub(crate) struct EquipmentRow {
     id: i32,
     name: String,
-    #[serde(default)]
     mech_type: Vec<i32>,
-    #[serde(default)]
     units: Vec<String>,
 }
 
-pub(crate) fn load_equipment_rows() -> Result<Vec<EquipmentRow>, String> {
-    serde_yaml::from_str::<EquipmentFile>(include_str!("../../../config/equipment_effects.yaml"))
-        .map(|file| file.equipment)
-        .map_err(|error| format!("config/equipment_effects.yaml: {error}"))
+pub(crate) fn equipment_rows_from_catalog(
+    raw: &crate::build_catalog::BuildCatalog,
+    units_by_id: &std::collections::BTreeMap<i32, String>,
+) -> Vec<EquipmentRow> {
+    raw.equipments
+        .values()
+        .map(|spec| EquipmentRow {
+            id: spec.id,
+            name: spec.name.clone(),
+            mech_type: spec.effect.mech_type.clone(),
+            units: spec
+                .effect
+                .units
+                .iter()
+                .filter_map(|id| units_by_id.get(id).cloned())
+                .collect(),
+        })
+        .collect()
 }
 
 /// Whether a unit of `type_name` may wear item `equipment`, as

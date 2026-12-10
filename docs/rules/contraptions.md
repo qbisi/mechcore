@@ -3,7 +3,7 @@
 How many contraptions a side may release in one round, and which of them a
 fight leaves standing into the next. What a contraption is
 and where one may stand are [layout.md](../spec/document/layout.md)'s; what one
-costs is [`config/economy.yaml`](../../config/economy.yaml)'s.
+costs is [`config/economy.yaml`](../../catalogs/README.md)'s.
 
 ## Eight a round
 
@@ -45,7 +45,7 @@ An interceptor is a building of its side: `InterceptSystem` builds it through
 row's life, a box and an RVO radius of its `pathRadius`, and its
 `pathfindingColliderPriority`. Units may target it as any building, and it is an
 obstacle to both sides, its own included: unlike a construction, it does not let
-its own side through. [`config/contraptions.yaml`](../../config/contraptions.yaml)
+its own side through. [`config/contraptions.yaml`](../../catalogs/README.md)
 holds its numbers.
 
 **What it reaches.** A projectile its skill marks `canBeIntercept`, aimed at the
@@ -101,7 +101,7 @@ the attack without a search, and the weapons go on naming the block.
 
 A missile is `FightLandMine`: it stands where it was released and is not a
 building, so nothing targets it and it takes no part in movement.
-[`config/contraptions.yaml`](../../config/contraptions.yaml) holds its numbers
+[`config/contraptions.yaml`](../../catalogs/README.md) holds its numbers
 and the buff its hit writes.
 
 **When it fires.** `MineSystem` updates before `FightCoreSystem`, so on every
@@ -160,7 +160,7 @@ No unit made a kill a missile makes, so its experience goes to the pool
 
 A shield is a sphere of its side standing on the ground at its placement's
 centre, as wide as its row's `range` and holding its row's `energy`, both in
-[`config/contraptions.yaml`](../../config/contraptions.yaml), the energy raised
+[`config/contraptions.yaml`](../../catalogs/README.md), the energy raised
 by its side's officers (below). It is active from
 the start, is no actor, and takes no part in movement. A side's shields are in
 the order `CompareEnergyShield` sorts them at the fight's start: their centre's

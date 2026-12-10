@@ -27,7 +27,8 @@ def arguments(parser):
 
 def main():
     args = build_data.arguments(__doc__, arguments)
-    admitted = yaml.safe_load((ROOT / "config/names.yaml").read_text())["officers"]
+    catalog_doc = json.loads((ROOT / "catalogs" / f"{build_data.build()}.json").read_text(encoding="utf-8"))
+    admitted = {entry["id"]: name for name, entry in catalog_doc["officers"].items()}
     rows = build_data.container()["officerDatas"]
     catalog = {}
     for row in rows:

@@ -91,11 +91,11 @@ only on the machine that made them.
 own `Application.version`. The server matches games and spectators by it, so
 one version is one rule set; a Steam update that keeps the version (a new
 buildid) is not a new version. Crates embed it, `scripts/build_data.py` reads
-it, and the corpus and decompilation directories are named by it; `config/`,
+it, and the corpus, catalogs and decompilation directories are named by it;
 tests and docs never write a version of their own. Changing version is
-changing this line on a branch and moving the decompilation, the extraction,
-the recordings and pins in `tests/`, and the corpus to it, then merging when
-all is green. `scripts/decomp/rules-anchors.py --since <old>` lists the rules whose
+changing this line on a branch and moving the decompilation, the extraction
+(`catalogs/<build>.json`), the recordings and pins in `tests/`, and the corpus
+to it, then merging when all is green. `scripts/decomp/rules-anchors.py --since <old>` lists the rules whose
 anchors moved, each reread on the new version (see `docs/README.md`).
 
 For a new version, the session with the game runs `scripts/decomp/decompile.py`,

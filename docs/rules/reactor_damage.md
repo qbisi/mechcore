@@ -5,7 +5,7 @@ when the fight ends scores for the side it serves, and each side that scores
 takes its score off the other side's core.
 
 The machine-readable table is
-[`config/reactor_damage.yaml`](../../config/reactor_damage.yaml).
+[`config/reactor_damage.yaml`](../../catalogs/README.md).
 `scripts/extract/extract_prices.py` copies it verbatim out of the build: each unit's
 `score` per level from `mechExpDatas`, and the three rates below from the
 `Config` object of `level0`.

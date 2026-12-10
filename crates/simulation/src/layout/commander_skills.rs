@@ -6,10 +6,14 @@
 //! `docs/rules/battle_skill.md` states what they do. Every other battle skill
 //! is refused by name.
 
+pub(crate) use mechcore_document::build_catalog::TerrainKind;
+use mechcore_document::build_catalog::{
+    BuildCatalog, CommanderSkillEffectSpec, GroundFireConstants as GroundFire,
+    SkillBuffRow as BuffRow,
+};
 use mechcore_document::fixed::{LOGIC_DELTA_RAW, q32_mul};
 use mechcore_document::skill_effects::{skill_lands_on, skill_schedule_landings, skill_ticks};
 use mechcore_document::{BattleSkill, OilArea};
-use serde::{Deserialize, Serialize};
 
 use super::contraptions::{ShieldKind, ShieldPlacement};
 use crate::{
@@ -17,27 +21,11 @@ use crate::{
     rules::{BuffConfig, UnitConfig, UnitConfigs},
 };
 
-const DEFAULT_EFFECTS: &str = include_str!("../../../../config/commander_skill_effects.yaml");
 const SPACE: i64 = 1_000;
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Table {
-    schema: String,
-    buff_skills: Vec<BuffSkillRow>,
-    support_skills: Vec<SupportSkillRow>,
-    shield_skills: Vec<ShieldSkillRow>,
-    damage_skills: Vec<DamageSkillRow>,
-    waypoint_skills: Vec<WaypointSkillRow>,
-    terrain_skills: Vec<TerrainSkillRow>,
-    ground_fire: GroundFire,
-    other_skills: Vec<OtherSkillRow>,
-}
 
 /// A terrain skill's row: a line of sub-effects, each leaving a `RangeItem`
 /// of its kind where it lands.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone)]
 pub(crate) struct TerrainSkillRow {
     pub(crate) id: i32,
     pub(crate) name: String,
@@ -57,28 +45,7 @@ pub(crate) struct TerrainSkillRow {
     pub(crate) fire_life_time: i64,
     pub(crate) attack_range_change_rate: i64,
     pub(crate) cross_advanced_shield: bool,
-    #[serde(default)]
     pub(crate) buff: Option<BuffRow>,
-}
-
-/// `Config.groundFireDamage` and `fireAttackInterval`.
-#[derive(Debug, Clone, Copy, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct GroundFire {
-    pub(crate) damage: i64,
-    pub(crate) interval: i64,
-}
-
-/// `RangeItemType`: which `RangeItemController` holds a terrain.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum TerrainKind {
-    Fire,
-    Oil,
-    Fog,
-    /// `FogSand`, which a move ability's technology leaves.
-    FogSand,
-    Acid,
 }
 
 /// What a terrain does to the units standing in it, read off its row.
@@ -148,8 +115,7 @@ impl TerrainSpec {
 
 /// A standard skill of a kind the fight does not release: which
 /// `CommanderSkillGroupData` list it comes from, which its refusal names.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone)]
 struct OtherSkillRow {
     id: i32,
     name: String,
@@ -158,16 +124,14 @@ struct OtherSkillRow {
 
 /// A `CSD_WayPoint` row: the width of its path. Every standard beacon walks
 /// its own side's units and writes no buff, which the extraction checks.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone)]
 pub(crate) struct WaypointSkillRow {
     pub(crate) id: i32,
     pub(crate) name: String,
     pub(crate) sub_effect_range: i64,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone)]
 pub(crate) struct DamageSkillRow {
     pub(crate) id: i32,
     pub(crate) name: String,
@@ -186,12 +150,10 @@ pub(crate) struct DamageSkillRow {
     pub(crate) cross_advanced_shield: bool,
     pub(crate) direct_hit: bool,
     /// The `buffDatas` row its `subEffectBuffID` names, when it names one.
-    #[serde(default)]
     pub(crate) buff: Option<BuffRow>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone)]
 pub(crate) struct ShieldSkillRow {
     pub(crate) id: i32,
     pub(crate) name: String,
@@ -223,8 +185,7 @@ pub(crate) struct StandingOil {
     pub(crate) points: Vec<(u32, Option<Vec<u32>>)>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone)]
 pub(crate) struct SupportSkillRow {
     pub(crate) id: i32,
     pub(crate) name: String,
@@ -242,8 +203,7 @@ pub(crate) struct SupportSkillRow {
     pub(crate) create_interval: i64,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone)]
 pub(crate) struct BuffSkillRow {
     pub(crate) id: i32,
     pub(crate) name: String,
@@ -257,31 +217,6 @@ pub(crate) struct BuffSkillRow {
     pub(crate) sub_effect_move_time: i64,
     pub(crate) cross_advanced_shield: bool,
     pub(crate) buff: BuffRow,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-#[allow(
-    clippy::struct_excessive_bools,
-    reason = "the buff row's flags are independent fields"
-)]
-pub(crate) struct BuffRow {
-    pub(crate) id: u32,
-    /// The English name the game gives it; none for a buff the game never shows.
-    #[serde(default)]
-    pub(crate) name: String,
-    pub(crate) divide: i32,
-    pub(crate) duration: i64,
-    pub(crate) additive: bool,
-    pub(crate) debuff: bool,
-    pub(crate) disable_technology: bool,
-    pub(crate) invincible: bool,
-    pub(crate) can_affect_construction: bool,
-    pub(crate) can_affect_tower: bool,
-    pub(crate) move_speed_rate: i64,
-    pub(crate) amplify_damage_rate: i64,
-    pub(crate) life_change_rate: i64,
-    pub(crate) step_time: i64,
 }
 
 /// One battle skill a side releases, as `CommanderSkillReleaseState` carries
@@ -520,73 +455,202 @@ pub(crate) struct CommanderSkillEffects {
 }
 
 impl CommanderSkillEffects {
-    /// Reads the tracked table using build bindings for standing shield and oil skills.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the table is not the one this build reads.
-    pub(crate) fn load_with_bindings(
-        standing_shield_skill: i32,
-        standing_oil_skill: i32,
-    ) -> Result<Self> {
-        let table: Table = serde_yaml::from_str(DEFAULT_EFFECTS).map_err(|error| {
-            Error::new(format!("cannot read the commander skill table: {error}"))
-        })?;
-        if table.schema != "mechcore.commander_skill_effects" {
-            return Err(Error::new(format!(
-                "commander skill table declares schema {:?}",
-                table.schema
-            )));
+    /// Loads commander skill effects from [`BuildCatalog`].
+    #[allow(clippy::too_many_lines)]
+    pub(crate) fn from_build_catalog(raw: &BuildCatalog) -> Self {
+        let mut buffs = Vec::new();
+        let mut summons = Vec::new();
+        let mut shields = Vec::new();
+        let mut strikes = Vec::new();
+        let mut waypoints = Vec::new();
+        let mut terrains = Vec::new();
+        let mut others = Vec::new();
+        for skill in raw.commander_skills.values() {
+            match &skill.effect {
+                CommanderSkillEffectSpec::Buff {
+                    effect_range_type,
+                    effect_type,
+                    sub_effect_damage,
+                    energy_shield_damage,
+                    start_time,
+                    effect_range,
+                    sub_effect_move_speed,
+                    sub_effect_move_time,
+                    cross_advanced_shield,
+                    buff,
+                } => buffs.push(BuffSkillRow {
+                    id: skill.id,
+                    name: skill.name.clone(),
+                    effect_range_type: *effect_range_type,
+                    effect_type: *effect_type,
+                    sub_effect_damage: *sub_effect_damage,
+                    energy_shield_damage: *energy_shield_damage,
+                    start_time: *start_time,
+                    effect_range: *effect_range,
+                    sub_effect_move_speed: *sub_effect_move_speed,
+                    sub_effect_move_time: *sub_effect_move_time,
+                    cross_advanced_shield: *cross_advanced_shield,
+                    buff: buff.clone(),
+                }),
+                CommanderSkillEffectSpec::Support {
+                    effect_range_type,
+                    effect_type,
+                    unit_type_id,
+                    max_count,
+                    create_count_per_time,
+                    max_batch,
+                    appear_type,
+                    start_time,
+                    effect_range,
+                    sub_effect_move_speed,
+                    sub_effect_move_time,
+                    create_interval,
+                } => summons.push(SupportSkillRow {
+                    id: skill.id,
+                    name: skill.name.clone(),
+                    effect_range_type: *effect_range_type,
+                    effect_type: *effect_type,
+                    unit_type_id: *unit_type_id,
+                    max_count: *max_count,
+                    create_count_per_time: *create_count_per_time,
+                    max_batch: *max_batch,
+                    appear_type: *appear_type,
+                    start_time: *start_time,
+                    effect_range: *effect_range,
+                    sub_effect_move_speed: *sub_effect_move_speed,
+                    sub_effect_move_time: *sub_effect_move_time,
+                    create_interval: *create_interval,
+                }),
+                CommanderSkillEffectSpec::Shield {
+                    effect_range_type,
+                    effect_type,
+                    energy,
+                    start_time,
+                    effect_range,
+                    sub_effect_move_speed,
+                    sub_effect_move_time,
+                } => shields.push(ShieldSkillRow {
+                    id: skill.id,
+                    name: skill.name.clone(),
+                    effect_range_type: *effect_range_type,
+                    effect_type: *effect_type,
+                    energy: *energy,
+                    start_time: *start_time,
+                    effect_range: *effect_range,
+                    sub_effect_move_speed: *sub_effect_move_speed,
+                    sub_effect_move_time: *sub_effect_move_time,
+                }),
+                CommanderSkillEffectSpec::Damage {
+                    effect_range_type,
+                    effect_type,
+                    sub_effect_damage,
+                    sub_effect_buff_id,
+                    start_time,
+                    effect_range,
+                    sub_effect_move_speed,
+                    sub_effect_move_time,
+                    sub_effect_default_height,
+                    sub_effect_count,
+                    sub_effect_range,
+                    sub_effect_interval_time,
+                    cross_advanced_shield,
+                    direct_hit,
+                    buff,
+                } => strikes.push(DamageSkillRow {
+                    id: skill.id,
+                    name: skill.name.clone(),
+                    effect_range_type: *effect_range_type,
+                    effect_type: *effect_type,
+                    sub_effect_damage: *sub_effect_damage,
+                    sub_effect_buff_id: *sub_effect_buff_id,
+                    start_time: *start_time,
+                    effect_range: *effect_range,
+                    sub_effect_move_speed: *sub_effect_move_speed,
+                    sub_effect_move_time: *sub_effect_move_time,
+                    sub_effect_default_height: *sub_effect_default_height,
+                    sub_effect_count: *sub_effect_count,
+                    sub_effect_range: *sub_effect_range,
+                    sub_effect_interval_time: *sub_effect_interval_time,
+                    cross_advanced_shield: *cross_advanced_shield,
+                    direct_hit: *direct_hit,
+                    buff: buff.clone(),
+                }),
+                CommanderSkillEffectSpec::Waypoint { sub_effect_range } => {
+                    waypoints.push(WaypointSkillRow {
+                        id: skill.id,
+                        name: skill.name.clone(),
+                        sub_effect_range: *sub_effect_range,
+                    });
+                }
+                CommanderSkillEffectSpec::Terrain {
+                    kind,
+                    effect_range_type,
+                    effect_type,
+                    sub_effect_count,
+                    effect_duration,
+                    start_time,
+                    sub_effect_range,
+                    sub_effect_move_speed,
+                    sub_effect_move_time,
+                    sub_effect_default_height,
+                    sub_effect_interval_time,
+                    life_time,
+                    fire_life_time,
+                    attack_range_change_rate,
+                    cross_advanced_shield,
+                    buff,
+                } => terrains.push(TerrainSkillRow {
+                    id: skill.id,
+                    name: skill.name.clone(),
+                    kind: *kind,
+                    effect_range_type: *effect_range_type,
+                    effect_type: *effect_type,
+                    sub_effect_count: *sub_effect_count,
+                    effect_duration: *effect_duration,
+                    start_time: *start_time,
+                    sub_effect_range: *sub_effect_range,
+                    sub_effect_move_speed: *sub_effect_move_speed,
+                    sub_effect_move_time: *sub_effect_move_time,
+                    sub_effect_default_height: *sub_effect_default_height,
+                    sub_effect_interval_time: *sub_effect_interval_time,
+                    life_time: *life_time,
+                    fire_life_time: *fire_life_time,
+                    attack_range_change_rate: *attack_range_change_rate,
+                    cross_advanced_shield: *cross_advanced_shield,
+                    buff: buff.clone(),
+                }),
+                CommanderSkillEffectSpec::Other { kind } => others.push(OtherSkillRow {
+                    id: skill.id,
+                    name: skill.name.clone(),
+                    kind: kind.clone(),
+                }),
+            }
         }
-        Ok(Self {
-            buffs: table.buff_skills,
-            summons: table.support_skills,
-            shields: table.shield_skills,
-            strikes: table.damage_skills,
-            waypoints: table.waypoint_skills,
-            terrains: table.terrain_skills,
-            ground_fire: table.ground_fire,
-            others: table.other_skills,
-            standing_shield_skill,
-            standing_oil_skill,
-        })
+        buffs.sort_by_key(|row| row.id);
+        summons.sort_by_key(|row| row.id);
+        shields.sort_by_key(|row| row.id);
+        strikes.sort_by_key(|row| row.id);
+        waypoints.sort_by_key(|row| row.id);
+        terrains.sort_by_key(|row| row.id);
+        others.sort_by_key(|row| row.id);
+        Self {
+            buffs,
+            summons,
+            shields,
+            strikes,
+            waypoints,
+            terrains,
+            ground_fire: raw.constants.ground_fire,
+            others,
+            standing_shield_skill: raw.bindings.standing_shield_skill,
+            standing_oil_skill: raw.bindings.standing_oil_skill,
+        }
     }
 
     #[cfg(test)]
     pub(crate) fn load() -> Result<Self> {
         let doc = mechcore_document::CompiledCatalog::embedded().map_err(Error::new)?;
-        Self::load_with_bindings(
-            doc.bindings.standing_shield_skill,
-            doc.bindings.standing_oil_skill,
-        )
-    }
-
-    pub(crate) fn buff_skills(&self) -> &[BuffSkillRow] {
-        &self.buffs
-    }
-
-    pub(crate) fn support_skills(&self) -> &[SupportSkillRow] {
-        &self.summons
-    }
-
-    pub(crate) fn shield_skills(&self) -> &[ShieldSkillRow] {
-        &self.shields
-    }
-
-    pub(crate) fn damage_skills(&self) -> &[DamageSkillRow] {
-        &self.strikes
-    }
-
-    pub(crate) fn waypoint_skills(&self) -> &[WaypointSkillRow] {
-        &self.waypoints
-    }
-
-    pub(crate) fn terrain_skills(&self) -> &[TerrainSkillRow] {
-        &self.terrains
-    }
-
-    pub(crate) const fn ground_fire(&self) -> GroundFire {
-        self.ground_fire
+        Ok(Self::from_build_catalog(&doc.raw))
     }
 
     /// The fire a unit's extra weapon leaves where its shot lands

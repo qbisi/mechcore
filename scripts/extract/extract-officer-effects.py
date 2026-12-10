@@ -22,12 +22,15 @@ import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import build_data  # noqa: E402
+import catalog_metadata  # noqa: E402
 from extract_prices import standard_officers  # noqa: E402
 
 REPOSITORY = pathlib.Path(__file__).resolve().parents[2]
-OUTPUT = REPOSITORY / "config/officer_effects.yaml"
-UNIT_TECHS = REPOSITORY / "config/unit_techs.yaml"
+OUT = catalog_metadata.extract_dir()
+OUTPUT = OUT / "officer_effects.yaml"
+UNIT_TECHS = OUT / "unit_techs.yaml"
 
 # A rate is an `FPoint`, which the export writes as its Q32.32 raw integer. A
 # value is a plain `int` in the runtime getter, and the export writes it as one.
@@ -167,9 +170,10 @@ def main() -> int:
         print(f"error: {problem}", file=sys.stderr)
     if disagreed:
         return 1
+    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     OUTPUT.write_text(table)
     print(
-        f"{written} officers with a combat effect -> {OUTPUT.relative_to(REPOSITORY)}"
+        f"{written} officers with a combat effect -> {OUTPUT}"
         f"; {checked} of them agree with the percentages their descriptions state"
     )
     return 0

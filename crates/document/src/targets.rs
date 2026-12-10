@@ -141,43 +141,32 @@ impl Targets {
     }
 }
 
-#[derive(Deserialize)]
 pub(crate) struct UnitRow {
     pub(crate) type_name: String,
-    domain: Domain,
+    ground: bool,
     size: UnitSize,
-    attack: AttackRow,
+    melee: bool,
 }
 
 impl UnitRow {
     pub(crate) fn as_category(&self) -> Category<'_> {
         Category {
             type_name: &self.type_name,
-            melee: self.attack.melee,
-            ground: self.domain == Domain::Ground,
+            melee: self.melee,
+            ground: self.ground,
             size: self.size,
         }
     }
 }
 
-#[derive(Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-enum Domain {
-    Ground,
-    Air,
-}
-
-#[derive(Deserialize)]
-struct AttackRow {
-    #[serde(default)]
-    melee: bool,
-}
-
-pub(crate) fn load_unit_rows() -> Result<Vec<UnitRow>, String> {
-    crate::catalog::UNIT_CONFIGS
+pub(crate) fn unit_rows_from_catalog(raw: &crate::build_catalog::BuildCatalog) -> Vec<UnitRow> {
+    raw.units
         .iter()
-        .map(|text| {
-            serde_yaml::from_str(text).map_err(|error| format!("embedded unit file: {error}"))
+        .map(|(name, spec)| UnitRow {
+            type_name: name.clone(),
+            ground: spec.domain == crate::build_catalog::UnitDomain::Ground,
+            size: spec.size,
+            melee: spec.attack.melee,
         })
         .collect()
 }

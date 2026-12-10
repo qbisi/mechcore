@@ -292,7 +292,7 @@ reinforce_pool: [supply_specialist, laser_sights, extended_range_fortress]
   - 状态完整保留标准 1v1 全部五项技能（不同于 `layout` 只保留战斗可见的 `5`、`6`）：其中 `rapid_resupply`（`1`）虽属纯经济技能，却自带“当回合提前支取、下一回合开启时从回合收入抵扣”的跨回合债务，状态若丢弃它就无法正确结算下一回合的开局 `supply`。原生快照会在下一回合延迟一行记录该标志，只能用于辅助反推上一回合补给，绝不可直接抄入新回合的 `energy_tower_skills`。
 - **`tower_strengthen_levels`**：固定为长度 2 的数组，记录两座基础设施的强化等级（各取值 `0..=4`），**统一规范下标**：**`0` 为能量塔（`energy_tower`），`1` 为研发中心（`research_center`）**。
   - 静态占位 `footprint: {width: 20, depth: 20}` 与双方固定本方局部坐标由 [`catalog`](../mechcore/rpc.md#catalog请求) 统一提供，状态文档不再按展开形态额外重复 `towers` 列表。
-  - 游戏原生 `BuildingManager.buildings` 对红蓝双方的内部排序相反（蓝方 `[EnergyTower, ResearchCenter]`，红方 `[ResearchCenter, EnergyTower]`）；文档格式在转换、导出、编译与采集边界自动完成红方的 `0 <-> 1` 映射（依据 [`config/maps.yaml`](../../../config/maps.yaml)）。
+  - 游戏原生 `BuildingManager.buildings` 对红蓝双方的内部排序相反（蓝方 `[EnergyTower, ResearchCenter]`，红方 `[ResearchCenter, EnergyTower]`）；文档格式在转换、导出、编译与采集边界自动完成红方的 `0 <-> 1` 映射（依据 [`catalogs/<build>.json`](../../../catalogs/README.md) `maps`）。
 - **`equipments`**：本阵营当前持有、尚未被任何存活编队穿戴的装备库存（按装备 ID 升序排列的多重集；空列表省略）。
   - 状态采用**未穿戴库存 + 各编队穿戴列表**的差分化存储，两者互斥且共同完备所有装备资产（不同于原生 `equipmentDatas` 把已穿戴和未穿戴全部写在一起）。
   - 回收带装备编队时，其佩戴装备必须同时全部退回本字段；空列表省略。
@@ -394,7 +394,7 @@ battle_skills:
 文档统一使用游戏实体对应的蛇形英文名替代数字 ID：
 
 - 单位类型名与装置名沿用 [layout.md](layout.md) 约定；
-- 军官、科技、蓝图、能量塔技能、战场技能与装备名均来自 [`config/names.yaml`](../../../config/names.yaml)（对应游戏英文名去撇号转蛇形，例如 `supply_specialist`、`grenade_launcher`、`field_recovery`、`rapid_resupply`、`intensive_training`、`photon_coating`）；
+- 军官、科技、蓝图、能量塔技能、战场技能与装备名均来自 [`catalogs/<build>.json`](../../../catalogs/README.md)（对应游戏英文名去撇号转蛇形，例如 `supply_specialist`、`grenade_launcher`、`field_recovery`、`rapid_resupply`、`intensive_training`、`photon_coating`）；
 - 同名冲突由规则显式消歧：增援卡授予的移动信标写为 `mobile_beacon_card`，研发中心蓝图授予的写为 `mobile_beacon`；
 - **单位增援卡按回合上下文消歧**：卡面名称按 `<unit>_<squads>x_lv<level>` 拼写，不包含回合号；解析 ID 时结合所在状态段或独立状态的 `round` 上下文定位；
 - 虽然文档按名称拼写，但所有集合排序仍以底层**数字 ID 升序**为准；出现当前版本目录未知的名称时一律拒绝。

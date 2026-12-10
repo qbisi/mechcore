@@ -12,8 +12,9 @@
 //! applied: a fight is not fought with half an officer on it.
 
 use std::collections::BTreeMap;
+use std::ops::Deref;
 
-use serde::Deserialize;
+use mechcore_document::build_catalog::{BuildCatalog, OfficerEffectRow};
 
 use crate::{
     Error, Result,
@@ -23,8 +24,6 @@ use crate::{
 
 use super::effects::{self, Fields};
 use mechcore_document::targets::{Category, Targets};
-
-const DEFAULT_OFFICER_EFFECTS: &str = include_str!("../../../../config/officer_effects.yaml");
 
 /// The module that tags every entry an officer writes, so that taking the
 /// officer away takes its corrections with it.
@@ -63,90 +62,60 @@ pub(crate) struct Officer {
     pub(crate) effect: Vec<(Channel, Index, Correction)>,
 }
 
-/// One row of the table, with every field the extraction writes.
-///
-/// Unknown fields are refused rather than ignored: a field this build has
-/// never seen is a decision about what it corrects, not a value to skip. That
-/// holds for a field the build's officers answer but no standard officer
-/// carries, such as a tower's life or a life per kill.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Row {
+struct Row<'a> {
     id: i32,
-    name: String,
-    mech_type: i32,
-    #[serde(default)]
-    units: Vec<String>,
-    #[serde(default)]
-    damage_rate: Option<i64>,
-    #[serde(default)]
-    damage_rate_by_kill_count: Option<i64>,
-    #[serde(default)]
-    life_rate: Option<i64>,
-    #[serde(default)]
-    attack_interval_rate: Option<i64>,
-    #[serde(default)]
-    attack_range_rate: Option<i64>,
-    #[serde(default)]
-    energy_shield_rate: Option<i64>,
-    #[serde(default)]
-    land_mine_rate: Option<i64>,
-    #[serde(default)]
-    super_deployment_time_rate: Option<i64>,
-    #[serde(default)]
-    attack_range_value: Option<i64>,
-    #[serde(default)]
-    attack_interval_value: Option<i64>,
-    #[serde(default)]
-    splash_range_value: Option<i64>,
-    #[serde(default)]
-    speed_value: Option<i64>,
-    #[serde(default)]
-    exp_rate: Option<i64>,
+    name: &'a str,
+    effect: &'a OfficerEffectRow,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Table {
-    schema: String,
-    officers: Vec<Row>,
+impl Deref for Row<'_> {
+    type Target = OfficerEffectRow;
+
+    fn deref(&self) -> &Self::Target {
+        self.effect
+    }
 }
 
 impl OfficerEffects {
-    /// Reads the tracked table.
+    /// Loads officer and chain-blueprint combat effects from [`BuildCatalog`].
     ///
     /// # Errors
     ///
-    /// Returns an error when the table is not the one this build reads.
-    pub(crate) fn load() -> Result<Self> {
-        Self::parse(DEFAULT_OFFICER_EFFECTS)
-    }
-
-    pub(crate) fn iter(&self) -> impl Iterator<Item = (i32, &Officer)> {
-        self.officers.iter().map(|(&id, officer)| (id, officer))
-    }
-
-    fn parse(text: &str) -> Result<Self> {
-        let table: Table = serde_yaml::from_str(text).map_err(|error| {
-            Error::new(format!("cannot read the officer effect table: {error}"))
-        })?;
-        if table.schema != "mechcore.officer_effects" {
-            return Err(Error::new(format!(
-                "officer effect table declares schema {:?}",
-                table.schema
-            )));
-        }
+    /// Returns an error if duplicate officer IDs or multiple super-deployment
+    /// time-rate setters are present.
+    pub(crate) fn from_build_catalog(raw: &BuildCatalog) -> Result<Self> {
         let mut officers = BTreeMap::new();
-        for row in table.officers {
-            let id = row.id;
-            if officers.insert(id, Officer::of(&row)).is_some() {
+        for spec in raw.officers.values() {
+            let Some(effect) = &spec.effect else {
+                continue;
+            };
+            let row = Row {
+                id: spec.id,
+                name: &spec.name,
+                effect,
+            };
+            if officers.insert(spec.id, Officer::of(&row)).is_some() {
                 return Err(Error::new(format!(
-                    "officer effect table holds officer {id} twice"
+                    "officer effect table holds officer {} twice",
+                    spec.id
                 )));
             }
         }
-        // Which of two officers that set the travel time rate holds is not
-        // measured, and no standard side can hold two.
+        for bp in raw.blueprints.values() {
+            let (Some(officer_id), Some(effect)) = (bp.grants_officer, &bp.officer_effect) else {
+                continue;
+            };
+            let row = Row {
+                id: officer_id,
+                name: &bp.name,
+                effect,
+            };
+            if officers.insert(officer_id, Officer::of(&row)).is_some() {
+                return Err(Error::new(format!(
+                    "officer effect table holds officer {officer_id} twice"
+                )));
+            }
+        }
         let setters = officers
             .values()
             .filter(|officer| officer.super_deployment_time_rate != 0)
@@ -157,6 +126,12 @@ impl OfficerEffects {
             )));
         }
         Ok(Self { officers })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn load() -> Result<Self> {
+        let doc = mechcore_document::CompiledCatalog::embedded().map_err(Error::new)?;
+        Self::from_build_catalog(&doc.raw)
     }
 
     /// `FightTeam.superDeploymentTimeChangeRate`: the rate a side's officers
@@ -310,7 +285,7 @@ impl OfficerEffects {
 }
 
 impl Officer {
-    fn of(row: &Row) -> Self {
+    fn of(row: &Row<'_>) -> Self {
         let who = format!("officer {} ({})", row.id, row.name);
         let targets = Targets::of(row.mech_type, &row.units, &who);
         Self {

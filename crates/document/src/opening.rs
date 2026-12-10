@@ -10,6 +10,7 @@
 //! the build. Initialization advances the reinforcement stream explicitly;
 //! map constructions use a separate stream seeded with the same match seed.
 
+use crate::build_catalog::BuildCatalog;
 use crate::economy::{Economy, OpeningKind};
 use crate::layout::{Position, StaticPlacement};
 use crate::r#match::{Action, OpeningOffer, Turn, TurnActions};
@@ -305,8 +306,7 @@ fn passes(
     Ok(true)
 }
 
-/// The shipped inputs to initialization, extracted by `scripts/extract/extract_opening.py`.
-#[derive(Deserialize)]
+/// The shipped inputs to initialization, loaded from [`BuildCatalog::opening`].
 pub(crate) struct Setup {
     officer_groups: BTreeMap<i32, Vec<i32>>,
     unit_round_pools: Vec<i32>,
@@ -314,7 +314,6 @@ pub(crate) struct Setup {
     constructions: BTreeMap<i32, Vec<Construction>>,
 }
 
-#[derive(Deserialize)]
 struct MapSetup {
     groups: Vec<i32>,
     centers: [Position; 2],
@@ -322,16 +321,49 @@ struct MapSetup {
     max_round: i32,
 }
 
-#[derive(Deserialize)]
 struct Construction {
     unit: i32,
     position: Position,
 }
 
 impl Setup {
-    pub(crate) fn load_embedded() -> Result<Self, String> {
-        serde_yaml::from_str(include_str!("../../../config/opening.yaml"))
-            .map_err(|error| format!("cannot read opening initialization: {error}"))
+    pub(crate) fn from_build_catalog(raw: &BuildCatalog) -> Self {
+        Self {
+            officer_groups: raw.opening.officer_groups.clone(),
+            unit_round_pools: raw.opening.unit_round_pools.clone(),
+            maps: raw
+                .opening
+                .maps
+                .iter()
+                .map(|(&id, map)| {
+                    (
+                        id,
+                        MapSetup {
+                            groups: map.groups.clone(),
+                            centers: map.centers,
+                            reactor_cores: map.reactor_cores.clone(),
+                            max_round: map.max_round,
+                        },
+                    )
+                })
+                .collect(),
+            constructions: raw
+                .opening
+                .constructions
+                .iter()
+                .map(|(&id, list)| {
+                    (
+                        id,
+                        list.iter()
+                            .map(|c| Construction {
+                                unit: c.unit,
+                                position: c.position,
+                            })
+                            .collect(),
+                    )
+                })
+                .collect(),
+        }
     }
 
     fn initialize(&self, seed: i32) -> Initialization {

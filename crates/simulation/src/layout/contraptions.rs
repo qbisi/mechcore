@@ -5,29 +5,18 @@
 //! missile and the shield a layout places; `docs/rules/contraptions.md` states
 //! what they do.
 
+use mechcore_document::build_catalog::{BuildCatalog, ContraptionSpec, MissileBuffRow};
 use mechcore_document::{NativeFormation, Placement};
-use serde::Deserialize;
 
 use crate::{Error, Result, modifier::ContraptionRates};
 
-const DEFAULT_CONTRAPTIONS: &str = include_str!("../../../../config/contraptions.yaml");
 const SPACE: i64 = 1_000;
 const FIXED_ONE: i64 = 1 << 32;
 /// `FightUtility.LogicDeltaTime`, the seconds of one tick as the build's
 /// `FPoint` holds them, which a row's times are divided by.
 const LOGIC_DELTA_RAW: i64 = 0x0CCC_CCCC;
 
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Table {
-    schema: String,
-    interceptors: Vec<InterceptorRow>,
-    missiles: Vec<MissileRow>,
-    shields: Vec<ShieldRow>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone)]
 pub(crate) struct ShieldRow {
     pub(crate) id: i32,
     pub(crate) name: String,
@@ -38,8 +27,7 @@ pub(crate) struct ShieldRow {
     pub(crate) radius: i64,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone)]
 pub(crate) struct MissileRow {
     pub(crate) id: i32,
     pub(crate) name: String,
@@ -57,23 +45,7 @@ pub(crate) struct MissileRow {
     pub(crate) buff: MissileBuffRow,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct MissileBuffRow {
-    pub(crate) id: u32,
-    /// The English name the game gives it; none for a buff the game never shows.
-    #[serde(default)]
-    pub(crate) name: String,
-    pub(crate) divide: i32,
-    pub(crate) additive: bool,
-    pub(crate) debuff: bool,
-    pub(crate) duration: i64,
-    pub(crate) can_affect_construction: bool,
-    pub(crate) move_speed_rate: i64,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone)]
 pub(crate) struct InterceptorRow {
     pub(crate) id: i32,
     pub(crate) name: String,
@@ -217,37 +189,120 @@ pub(crate) struct Contraptions {
 }
 
 impl Contraptions {
-    /// Reads the tracked table.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the table is not the one this build reads.
-    pub(crate) fn load() -> Result<Self> {
-        let table: Table = serde_yaml::from_str(DEFAULT_CONTRAPTIONS)
-            .map_err(|error| Error::new(format!("cannot read the contraption table: {error}")))?;
-        if table.schema != "mechcore.contraptions" {
-            return Err(Error::new(format!(
-                "contraption table declares schema {:?}",
-                table.schema
-            )));
+    /// Loads contraption rows from [`BuildCatalog`].
+    #[allow(clippy::too_many_lines)]
+    pub(crate) fn from_build_catalog(raw: &BuildCatalog) -> Self {
+        let mut interceptors = Vec::new();
+        let mut missiles = Vec::new();
+        let mut shields = Vec::new();
+        for (layout_name, spec) in &raw.contraptions {
+            match spec {
+                ContraptionSpec::Shield {
+                    id,
+                    name,
+                    energy,
+                    effect_type,
+                    effect_range_type,
+                    radius,
+                    ..
+                } => shields.push(ShieldRow {
+                    id: *id,
+                    name: name.clone(),
+                    layout_name: layout_name.clone(),
+                    energy: *energy,
+                    effect_type: *effect_type,
+                    effect_range_type: *effect_range_type,
+                    radius: *radius,
+                }),
+                ContraptionSpec::Missile {
+                    id,
+                    name,
+                    count,
+                    damage,
+                    max_life,
+                    effect_type,
+                    effect_range_type,
+                    trigger_range,
+                    splash_radius,
+                    speed,
+                    interceptible,
+                    can_attack_construction,
+                    buff,
+                    ..
+                } => missiles.push(MissileRow {
+                    id: *id,
+                    name: name.clone(),
+                    layout_name: layout_name.clone(),
+                    count: *count,
+                    damage: *damage,
+                    max_life: *max_life,
+                    effect_type: *effect_type,
+                    effect_range_type: *effect_range_type,
+                    trigger_range: *trigger_range,
+                    splash_radius: *splash_radius,
+                    speed: *speed,
+                    interceptible: *interceptible,
+                    can_attack_construction: *can_attack_construction,
+                    buff: buff.clone(),
+                }),
+                ContraptionSpec::Interceptor {
+                    id,
+                    name,
+                    max_life,
+                    exp,
+                    slot_size,
+                    path_radius,
+                    collider_priority,
+                    attack,
+                    effect_type,
+                    effect_range_type,
+                    range_max,
+                    range_min,
+                    prepare_time,
+                    interval,
+                    cooling_time,
+                    rise_interval,
+                    decline,
+                    lower_limit,
+                    rise,
+                    judgment_probability,
+                    ..
+                } => interceptors.push(InterceptorRow {
+                    id: *id,
+                    name: name.clone(),
+                    layout_name: layout_name.clone(),
+                    max_life: *max_life,
+                    exp: *exp,
+                    slot_size: *slot_size,
+                    path_radius: *path_radius,
+                    collider_priority: *collider_priority,
+                    attack: *attack,
+                    effect_type: *effect_type,
+                    effect_range_type: *effect_range_type,
+                    range_max: *range_max,
+                    range_min: *range_min,
+                    prepare_time: *prepare_time,
+                    interval: *interval,
+                    cooling_time: *cooling_time,
+                    rise_interval: *rise_interval,
+                    decline: *decline,
+                    lower_limit: *lower_limit,
+                    rise: *rise,
+                    judgment_probability: *judgment_probability,
+                }),
+            }
         }
-        Ok(Self {
-            interceptors: table.interceptors,
-            missiles: table.missiles,
-            shields: table.shields,
-        })
+        Self {
+            interceptors,
+            missiles,
+            shields,
+        }
     }
 
-    pub(crate) fn shields(&self) -> &[ShieldRow] {
-        &self.shields
-    }
-
-    pub(crate) fn missiles(&self) -> &[MissileRow] {
-        &self.missiles
-    }
-
-    pub(crate) fn interceptors(&self) -> &[InterceptorRow] {
-        &self.interceptors
+    #[cfg(test)]
+    pub(crate) fn load() -> Result<Self> {
+        let doc = mechcore_document::CompiledCatalog::embedded().map_err(Error::new)?;
+        Ok(Self::from_build_catalog(&doc.raw))
     }
 
     /// The shield a placement puts on the board, as `CRC_EnergyShield`

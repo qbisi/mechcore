@@ -37,7 +37,7 @@ later damage conversions truncate. The `FightMech` getters are the fight's
 formula, independently of the card display's `MechUtility` getters.
 
 For a Marksman, whose description life and damage are
-[`config/units/marksman.yaml`](../../config/units/marksman.yaml)'s, life and
+[`config/units/marksman.yaml`](../../catalogs/README.md)'s, life and
 damage are twice those at level two and three times at level three. With
 Advanced Offensive Tactics, level two still has twice the description's damage
 as its base, and the skill overlay carries only the officer's rate, applied to

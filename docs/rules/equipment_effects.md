@@ -22,7 +22,7 @@ type on the same side carries none of it. A formation wearing two
 ([equipment.md](equipment.md)) goes through the same writers twice.
 
 `tests/equipment/` holds a level-one Marksman, whose description
-[`config/units/marksman.yaml`](../../config/units/marksman.yaml) holds, with
+[`config/units/marksman.yaml`](../../catalogs/README.md) holds, with
 each of three items, alone and beside the officer that corrects the same
 number: Heavy Armor's life rate, Improved Firepower Control System's damage
 rate, and Laser Sights' range value. Beside the officer, the recording reads
@@ -50,7 +50,7 @@ simulator does not give a unit.
 
 ## The table
 
-[`config/equipment_effects.yaml`](../../config/equipment_effects.yaml) holds
+[`config/equipment_effects.yaml`](../../catalogs/README.md) holds
 the rows of every `EquipmentGroupData` list a standard 1v1 can obtain, which
 [`extract-equipment-effects.py`](../../scripts/extract/extract-equipment-effects.py)
 reads from the build's typed export. A row's `kind` is the list it comes from.
@@ -69,7 +69,7 @@ writes its row's numbers, none, and its effect is the deployment rule
 [mobility.md](mobility.md) states. A field is written only when it is set,
 and only the fields that say what a row does in a fight: its targeting, its
 skill selection, its lifetime and its corrections. What an item costs is
-[`config/reinforce_items.yaml`](../../config/reinforce_items.yaml)'s, and its
+[`config/reinforce_items.yaml`](../../catalogs/README.md)'s, and its
 names are [equipment.md](equipment.md)'s.
 
 ## Across rounds
@@ -106,10 +106,10 @@ Electromagnetic Impact's among them, does not reach a unit a running buff
 makes invincible: nothing is written and nothing is recorded, so neither its
 slow nor its disabling of technologies applies. A tower's loss writes no
 debuff and still reaches it. `debuff` is
-[`config/commander_skill_effects.yaml`](../../config/commander_skill_effects.yaml)'s,
-[`config/towers.yaml`](../../config/towers.yaml)'s and
-[`config/contraptions.yaml`](../../config/contraptions.yaml)'s, and the item's
-buff is [`config/equipment_effects.yaml`](../../config/equipment_effects.yaml)'s.
+[`config/commander_skill_effects.yaml`](../../catalogs/README.md)'s,
+[`config/towers.yaml`](../../catalogs/README.md)'s and
+[`config/contraptions.yaml`](../../catalogs/README.md)'s, and the item's
+buff is [`config/equipment_effects.yaml`](../../catalogs/README.md)'s.
 
 Its buff may also raise the unit's damage, its speed and its maximum life,
 and stack a step at a time, the item may keep it on the units around its
@@ -137,7 +137,7 @@ a once-only buff added again; a range cycle keeps the frame its
 **An anti-interference item makes its unit ignore its buff group, from the
 fight's start.** Anti-Interference Module's group holds the rows of every
 tower's loss and of every electromagnetic buff, the Electromagnetic Impact's
-among them; [`config/equipment_effects.yaml`](../../config/equipment_effects.yaml)
+among them; [`config/equipment_effects.yaml`](../../catalogs/README.md)
 lists them as the row's `ignored_buffs`. A buff its unit ignores is not added
 and not recorded, whoever writes it. The item is a permanent effect, active
 already during deployment, which changes nothing in the fight: the ignored
@@ -192,7 +192,7 @@ side, `z` and `x` among the layout's
 ([mcfr.md](../spec/mcfr/mcfr.md#normal-form)). Each is then a summon at level 1, carrying what
 its side's officers and technologies write onto its type, and appears for a
 second as [battle_skill.md](battle_skill.md#a-summon) states. The rows are
-[`config/equipment_effects.yaml`](../../config/equipment_effects.yaml)'s
+[`config/equipment_effects.yaml`](../../catalogs/README.md)'s
 `production`.
 
 Each delayed make has its own appearance timer. A later make with a shorter

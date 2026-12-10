@@ -30,7 +30,11 @@ def arguments(parser):
 
 def main():
     args = build_data.arguments(__doc__, arguments)
-    names = yaml.safe_load((ROOT / "config/names.yaml").read_text())
+    catalog = json.loads((ROOT / "catalogs" / f"{build_data.build()}.json").read_text(encoding="utf-8"))
+    names = {
+        "energy_tower_skills": {entry["id"]: name for name, entry in catalog["energy_tower_skills"].items()},
+        "blueprints": {entry["id"]: name for name, entry in catalog["blueprints"].items()},
+    }
     container = build_data.container()
     result, wanted = {}, set()
     for group, key, table in [("energy", "energy_tower_skills", "energyTowerSkillDatas"),

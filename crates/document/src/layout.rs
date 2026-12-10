@@ -97,7 +97,7 @@ pub struct Side {
     )]
     pub techs: Vec<i32>,
     /// The Research Center's enhancement chains the side holds, by name: the
-    /// blueprints a fight sees. [`crate::catalog::CHAIN_BLUEPRINTS`] lists them.
+    /// blueprints a fight sees (configured in `CompiledCatalog::bindings`).
     #[serde(
         default,
         skip_serializing_if = "Vec::is_empty",

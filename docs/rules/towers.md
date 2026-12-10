@@ -16,7 +16,7 @@ life and chooses the buff the tower's loss writes. Both are
 the levels below it, and names the `buffDatas` row a loss writes. Level 0 is
 the tower's own life and buff, which no strengthen row names.
 [`scripts/extract/extract-towers.py`](../../scripts/extract/extract-towers.py) writes them to
-[`config/towers.yaml`](../../config/towers.yaml).
+[`config/towers.yaml`](../../catalogs/README.md).
 
 `towerDefaultDatas` gives a tower's own `life`, `protectionRange` and
 `rvoRadius` per scene (`limitedScene`), and `addBufToOwner`, which the next
@@ -28,7 +28,7 @@ section reads.
 `BuildingManager.buildings` order; `FightTeam.AddTower` registers each with
 `AddActor`, and `FightTeam.CreateQuadtree` inserts `activeActors` in that order.
 The fixed tower order is therefore the map's, as
-[`config/towers.yaml`](../../config/towers.yaml) records it, rather than their
+[`config/towers.yaml`](../../catalogs/README.md) records it, rather than their
 building-kind or recording-ID order. Candidate order matters when scores tie:
 `ScoreRatingTargetSelector.Selector.CheckResultTarget` retains the first equal
 score. On the fixed map, the red Research Center precedes the red Energy

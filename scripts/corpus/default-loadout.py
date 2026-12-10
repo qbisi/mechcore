@@ -16,6 +16,7 @@ Requires PyYAML.
 import argparse
 import base64
 from collections import Counter, defaultdict
+import json
 from pathlib import Path
 import re
 import sys
@@ -55,19 +56,21 @@ def main():
     parser.add_argument("corpus", type=Path)
     args = parser.parse_args()
     version = (ROOT / "GAME_VERSION").read_text().strip()
-    names = yaml.load((ROOT / "config/names.yaml").read_text(), Loader=LOADER)
-    units = yaml.load((ROOT / "config/unit_techs.yaml").read_text(), Loader=LOADER)["units"]
+    catalog = json.loads((ROOT / "catalogs" / f"{version}.json").read_text(encoding="utf-8"))
     table = [
-        (unit, tech)
-        for _, unit, tech in sorted(
-            (tech["id"], row["type"], names["technologies"][row["type"]][tech["id"]])
-            for row in units
-            for tech in row["technologies"]
+        (unit, tech_name)
+        for _, unit, tech_name in sorted(
+            (tech["id"], unit, tech_name)
+            for unit, techs in catalog["technologies"].items()
+            for tech_name, tech in techs.items()
         )
     ]
     full = {
-        row["type"]: [names["technologies"][row["type"]][tech["id"]] for tech in row["technologies"]]
-        for row in units
+        unit: [
+            tech_name
+            for _, tech_name in sorted((tech["id"], tech_name) for tech_name, tech in techs.items())
+        ]
+        for unit, techs in catalog["technologies"].items()
     }
     counts = defaultdict(Counter)
     seen = set()

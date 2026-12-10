@@ -6,29 +6,13 @@
 //! for each way it did not come from its own side's formations, and every side
 //! that scores takes its score off every other side's core.
 
-use serde::Deserialize;
 use std::collections::BTreeMap;
 
 use crate::CompiledCatalog;
-
-const REACTOR_DAMAGE: &str = include_str!("../../../config/reactor_damage.yaml");
+use crate::build_catalog::BuildCatalog;
 
 /// `FPoint`'s one.
 const ONE: i64 = 1 << 32;
-
-#[derive(Deserialize)]
-struct File {
-    support_unit_score_rate: i64,
-    rebirth_unit_score_rate: i64,
-    team_changed_unit_score_rate: i64,
-    units: Vec<Row>,
-}
-
-#[derive(Deserialize)]
-struct Row {
-    unit_id: u32,
-    score: Vec<i32>,
-}
 
 pub(crate) struct Table {
     support: i64,
@@ -38,19 +22,17 @@ pub(crate) struct Table {
 }
 
 impl Table {
-    pub(crate) fn load_embedded() -> Result<Self, String> {
-        let file: File = serde_yaml::from_str(REACTOR_DAMAGE)
-            .map_err(|error| format!("config/reactor_damage.yaml: {error}"))?;
-        Ok(Self {
-            support: file.support_unit_score_rate,
-            rebirth: file.rebirth_unit_score_rate,
-            team_changed: file.team_changed_unit_score_rate,
-            scores: file
-                .units
-                .into_iter()
-                .map(|row| (row.unit_id, row.score))
-                .collect(),
-        })
+    pub(crate) fn from_build_catalog(raw: &BuildCatalog) -> Self {
+        let mut scores = raw.extra_reactor_scores.clone();
+        for unit in raw.units.values() {
+            scores.insert(unit.id, unit.reactor_score.clone());
+        }
+        Self {
+            support: raw.constants.reactor_score_rates.support,
+            rebirth: raw.constants.reactor_score_rates.rebirth,
+            team_changed: raw.constants.reactor_score_rates.team_changed,
+            scores,
+        }
     }
 
     pub(crate) fn scores(&self, unit_id: u32) -> Option<&[i32]> {

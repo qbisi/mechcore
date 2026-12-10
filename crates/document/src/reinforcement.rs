@@ -1,13 +1,13 @@
 //! Stateful reinforcement prediction; see `docs/rules/reinforcements.md`.
 
+use crate::build_catalog::BuildCatalog;
 use crate::catalog::{NativeFormation, resolve_unit_type};
 use crate::economy::Economy;
 use crate::r#match::{Action, Offers, PoolDelta, SideState, State, Turn};
 use crate::opening::{Prediction, Stated, Stream};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Deserialize)]
 pub(crate) struct Config {
     pub(crate) ordinary_count: usize,
     pub(crate) unit_count: usize,
@@ -22,7 +22,6 @@ pub(crate) struct Config {
     unit_costs: BTreeMap<i32, UnitCost>,
 }
 
-#[derive(Deserialize)]
 pub(crate) struct Card {
     pub(crate) level: i32,
     pub(crate) group: i32,
@@ -32,7 +31,6 @@ pub(crate) struct Card {
     pub(crate) absent_units: Vec<i32>,
     /// `EAppearCondition.SupplyPercent`: the card is offered only while its
     /// units hold a share of every player's investment inside these bounds.
-    #[serde(default)]
     pub(crate) supply_share: Option<SupplyShare>,
 }
 
@@ -52,7 +50,6 @@ impl Card {
 }
 
 /// `appearConditionParameter` in percent, and the officer's `unitID`.
-#[derive(Deserialize)]
 pub(crate) struct SupplyShare {
     pub(crate) low: i64,
     pub(crate) high: i64,
@@ -88,13 +85,11 @@ struct Investment {
     total: i64,
 }
 
-#[derive(Deserialize)]
 struct UnitCard {
     unit: i32,
     round: i32,
 }
 
-#[derive(Deserialize)]
 pub(crate) struct UnitPool {
     pub(crate) rounds: Vec<i32>,
     /// What declining the unit offer of the round at the same position in
@@ -104,7 +99,6 @@ pub(crate) struct UnitPool {
     supplies: Vec<i32>,
 }
 
-#[derive(Deserialize)]
 struct UnitCost {
     supply: i32,
     unlock: i32,
@@ -150,9 +144,81 @@ fn delivered_before(economy: &Economy, side: &SideState, round: i32) -> Result<i
 }
 
 impl Config {
-    pub(crate) fn load_embedded() -> Result<Self, String> {
-        serde_yaml::from_str(include_str!("../../../config/reinforcements.yaml"))
-            .map_err(|error| format!("cannot read reinforcement configuration: {error}"))
+    pub(crate) fn from_build_catalog(raw: &BuildCatalog) -> Self {
+        let src = &raw.reinforcements;
+        Self {
+            ordinary_count: src.ordinary_count,
+            unit_count: src.unit_count,
+            level_four_skills: src.level_four_skills.clone(),
+            cards: src
+                .cards
+                .iter()
+                .map(|(&id, card)| {
+                    (
+                        id,
+                        Card {
+                            level: card.level,
+                            group: card.group,
+                            earliest: card.earliest,
+                            latest: card.latest,
+                            repeated: card.repeated,
+                            absent_units: card.absent_units.clone(),
+                            supply_share: card.supply_share.as_ref().map(|share| SupplyShare {
+                                low: share.low,
+                                high: share.high,
+                                units: share.units.clone(),
+                            }),
+                        },
+                    )
+                })
+                .collect(),
+            units: src
+                .units
+                .iter()
+                .map(|(&id, card)| {
+                    (
+                        id,
+                        UnitCard {
+                            unit: card.unit,
+                            round: card.round,
+                        },
+                    )
+                })
+                .collect(),
+            pools: src
+                .pools
+                .iter()
+                .map(|(&id, pool)| {
+                    (
+                        id,
+                        UnitPool {
+                            rounds: pool.rounds.clone(),
+                            decline_supply: pool.decline_supply.clone(),
+                            supply_round: pool.supply_round,
+                            supplies: pool.supplies.clone(),
+                        },
+                    )
+                })
+                .collect(),
+            weights: src.weights.clone(),
+            prevented: src.prevented.clone(),
+            unit_costs: src
+                .unit_costs
+                .iter()
+                .map(|(&id, cost)| {
+                    (
+                        id,
+                        UnitCost {
+                            supply: cost.supply,
+                            unlock: cost.unlock,
+                            upgrade: cost.upgrade,
+                            tech_step: cost.tech_step,
+                            tech_cap: cost.tech_cap,
+                        },
+                    )
+                })
+                .collect(),
+        }
     }
 
     pub(crate) fn embedded() -> Result<&'static Self, String> {

@@ -1,11 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use mechcore_document::build_catalog as bc;
 use serde::{Deserialize, Serialize};
 
 use crate::{Error, Result};
-
-const DEFAULT_TOWERS: &str = include_str!("../../../config/towers.yaml");
-const DEFAULT_MAPS: &str = include_str!("../../../config/maps.yaml");
 
 /// The integer form of [`SPACE_UNITS_PER_METER`], for whole-meter checks on
 /// values that have already been quantized.
@@ -25,7 +23,6 @@ const MILLIDEGREES_PER_DEGREE: f64 = 1_000.0;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UnitConfig {
-    schema: String,
     pub(crate) type_name: String,
     pub(crate) unit_type_id: u32,
     /// `MechData.mainSkillID`: its main skill's ID, which orders it among the
@@ -696,53 +693,27 @@ pub(crate) struct SimulationConfig {
     pub(crate) maps: MapsConfig,
 }
 
-/// `config/maps.yaml`: what each standard 1v1 map puts on the board.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
+/// `maps` section of [`bc::BuildCatalog`]: what each standard 1v1 map puts on the board.
+#[derive(Debug, Clone)]
 pub(crate) struct MapsConfig {
-    schema: String,
     /// The map data each map id plays on; several share one.
     maps: BTreeMap<i32, String>,
     /// The `MapLayout` each map data lays its territories out by.
     layouts: BTreeMap<String, String>,
-    /// Each layout's territories, one per seat. The fight reads none of it;
-    /// the board does (`docs/rules/map.md`).
-    map_layouts: BTreeMap<String, serde_yaml::Value>,
+    /// Layout names present in `map_layouts`.
+    map_layouts: BTreeSet<String>,
     /// Each map data's buildings, in the order `FightBuildingLoader.Load`
     /// creates them.
     map_data: BTreeMap<String, Vec<MapBuilding>>,
 }
 
 /// One building a map places, as movement and projectile hits see it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub(crate) enum MapBuilding {
-    /// A tower, `config/towers.yaml`'s: only its place in the order is the
-    /// map's, and the map is held to stand it where that file does.
-    Tower {
-        team_id: u32,
-        building_type_id: u32,
-        x: i64,
-        z: i64,
-    },
-    /// A neutral `FightCrystal` that runs an `RVOControllerFixed`: its centre
-    /// and radius, `FPoint` raw, and its collider priority.
-    Crystal {
-        x: i64,
-        z: i64,
-        radius: i64,
-        collider_priority: i32,
-        life: i64,
-        strength: i32,
-    },
-}
+pub(crate) use bc::MapBuilding;
 
-/// `config/towers.yaml`: the map's towers, what strengthening one adds and
+/// `tower` section of [`bc::BuildCatalog`]: the map's towers, what strengthening one adds and
 /// what losing one writes on its side.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone)]
 pub(crate) struct TowersConfig {
-    schema: String,
     /// The Training Ground's four towers, measured on a capture.
     pub(crate) buildings: Vec<BuildingConfig>,
     /// `buffDatas` 1 to 5, one buff that differs only in duration.
@@ -751,47 +722,7 @@ pub(crate) struct TowersConfig {
     pub(crate) levels: Vec<TowerLevel>,
 }
 
-/// The buff a tower's loss writes on its side.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-#[allow(
-    clippy::struct_excessive_bools,
-    reason = "the buff row's flags are independent fields"
-)]
-pub(crate) struct DestroyedBuff {
-    /// The English name the game gives it; none for a buff the game never shows.
-    #[serde(default)]
-    pub(crate) name: String,
-    pub(crate) buff_divide: i32,
-    pub(crate) additive: bool,
-    /// `debuff`: a unit a buff makes invincible does not take it.
-    pub(crate) debuff: bool,
-    pub(crate) max_additive_stack: i32,
-    pub(crate) can_affect_construction: bool,
-    /// `isClearSelfBuffWhenDisableTech`: a tower's loss is written by no
-    /// unit, so it never clears one.
-    pub(crate) clear_when_technologies_disabled: bool,
-    pub(crate) move_speed_rate: i64,
-    pub(crate) damage_rate: i64,
-    pub(crate) amplify_damage_rate: i64,
-    /// `canAffectTower`, which build 2.0 added when a tower became a buff
-    /// target. This simulator puts no buff on a tower, so nothing reads it.
-    #[allow(dead_code, reason = "no mechanism here puts a buff on a tower")]
-    #[serde(default)]
-    pub(crate) can_affect_tower: bool,
-}
-
-/// One strengthen level: the life it adds and the buff its loss writes.
-#[derive(Debug, Clone, Copy, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct TowerLevel {
-    pub(crate) level: u8,
-    pub(crate) life: i64,
-    /// The `buffDatas` row its loss writes, which the buff's events name.
-    pub(crate) buff: u32,
-    /// Seconds.
-    pub(crate) duration: u32,
-}
+pub(crate) use bc::{DestroyedBuff, TowerLevel};
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -814,26 +745,53 @@ pub(crate) struct BuildingPosition {
 }
 
 impl SimulationConfig {
-    pub(crate) fn load() -> Result<Self> {
-        let towers = parse_towers(DEFAULT_TOWERS.as_bytes(), "embedded tower config")?;
-        towers.validate()?;
-        let maps: MapsConfig = serde_yaml::from_slice(DEFAULT_MAPS.as_bytes())
-            .map_err(|error| Error::new(format!("invalid embedded map config: {error}")))?;
-        maps.validate(&towers)?;
+    pub(crate) fn from_build_catalog(raw: &bc::BuildCatalog) -> Result<Self> {
+        let towers = TowersConfig::from_build_catalog(raw)?;
+        let maps = MapsConfig::from_build_catalog(raw, &towers)?;
+        let units = UnitConfigs::from_build_catalog(raw)?;
         Ok(Self {
-            game_build: mechcore_document::game_build().to_owned(),
-            units: UnitConfigs::load()?,
+            game_build: raw.build.clone(),
+            units,
             towers,
             maps,
         })
     }
+
+    #[cfg(test)]
+    pub(crate) fn load() -> Result<Self> {
+        let doc = mechcore_document::CompiledCatalog::embedded().map_err(Error::new)?;
+        Self::from_build_catalog(&doc.raw)
+    }
 }
 
 impl TowersConfig {
+    fn from_build_catalog(raw: &bc::BuildCatalog) -> Result<Self> {
+        let towers = Self {
+            buildings: raw
+                .tower
+                .buildings
+                .iter()
+                .map(|b| BuildingConfig {
+                    team_id: b.team_id,
+                    building_type_id: b.building_type_id,
+                    position: BuildingPosition {
+                        x: b.position.x,
+                        z: b.position.z,
+                    },
+                    life: b.life,
+                    exp: b.exp,
+                    radius: b.radius,
+                    collision_enabled: b.collision_enabled,
+                })
+                .collect(),
+            destroyed_buff: raw.tower.destroyed_buff.clone(),
+            levels: raw.tower.levels.clone(),
+        };
+        towers.validate()?;
+        Ok(towers)
+    }
+
     fn validate(&self) -> Result<()> {
-        if self.schema != "mechcore.towers" {
-            return Err(Error::new("unsupported tower config type"));
-        }
         if self.buildings.is_empty() {
             return Err(Error::new("tower config must contain native building rows"));
         }
@@ -868,6 +826,17 @@ impl TowersConfig {
 }
 
 impl MapsConfig {
+    fn from_build_catalog(raw: &bc::BuildCatalog, towers: &TowersConfig) -> Result<Self> {
+        let maps = Self {
+            maps: raw.maps.maps.clone(),
+            layouts: raw.maps.layouts.clone(),
+            map_layouts: raw.maps.map_layouts.keys().cloned().collect(),
+            map_data: raw.maps.map_data.clone(),
+        };
+        maps.validate(towers)?;
+        Ok(maps)
+    }
+
     /// The buildings map `map_id` places, in the order the game creates them.
     ///
     /// # Errors
@@ -888,12 +857,9 @@ impl MapsConfig {
     }
 
     /// Every map data a map names exists, stands the towers where
-    /// `config/towers.yaml` does, in its order, and gives each crystal a
+    /// `tower` does, in its order, and gives each crystal a
     /// collider priority an RVO layer can hold.
     fn validate(&self, towers: &TowersConfig) -> Result<()> {
-        if self.schema != "mechcore.maps" {
-            return Err(Error::new("unsupported map config type"));
-        }
         let expected = towers
             .buildings
             .iter()
@@ -910,7 +876,7 @@ impl MapsConfig {
             if !self
                 .layouts
                 .get(name)
-                .is_some_and(|layout| self.map_layouts.contains_key(layout))
+                .is_some_and(|layout| self.map_layouts.contains(layout))
             {
                 return Err(Error::new(format!(
                     "map {map_id} names map data {name}, whose layout is not in the config"
@@ -935,7 +901,7 @@ impl MapsConfig {
                 .collect::<Vec<_>>();
             if placed != expected {
                 return Err(Error::new(format!(
-                    "map data {name} does not stand config/towers.yaml's towers"
+                    "map data {name} does not stand tower config's towers"
                 )));
             }
             if buildings.iter().any(|building| {
@@ -966,12 +932,19 @@ impl BuildingConfig {
 }
 
 impl UnitConfigs {
-    pub(crate) fn load() -> Result<Self> {
-        let configs = mechcore_document::catalog::UNIT_CONFIGS
+    pub(crate) fn from_build_catalog(raw: &bc::BuildCatalog) -> Result<Self> {
+        let configs = raw
+            .units
             .iter()
-            .map(|text| parse(text.as_bytes(), "embedded unit config"))
-            .collect::<Result<Vec<_>>>()?;
+            .map(|(name, spec)| unit_config_from_catalog(name, spec))
+            .collect::<Vec<_>>();
         Self::from_configs(configs)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn load() -> Result<Self> {
+        let doc = mechcore_document::CompiledCatalog::embedded().map_err(Error::new)?;
+        Self::from_build_catalog(&doc.raw)
     }
 
     pub(crate) fn get(&self, type_name: &str) -> Option<&UnitConfig> {
@@ -1019,9 +992,6 @@ impl UnitConfig {
     }
 
     fn validate(&self) -> Result<()> {
-        if self.schema != "mechcore.unit" {
-            return Err(Error::new("unsupported unit config type"));
-        }
         if self.type_name.trim().is_empty()
             || self.unit_type_id == 0
             || self.max_life <= 0
@@ -1592,14 +1562,296 @@ fn quantize_u64(value: f64, scale: f64) -> u64 {
     (value * scale).round() as u64
 }
 
-fn parse(bytes: &[u8], source: &str) -> Result<UnitConfig> {
-    serde_yaml::from_slice(bytes)
-        .map_err(|error| Error::new(format!("invalid unit config {source}: {error}")))
+fn unit_config_from_catalog(type_name: &str, src: &bc::UnitSpec) -> UnitConfig {
+    UnitConfig {
+        type_name: type_name.to_owned(),
+        unit_type_id: src.id,
+        main_skill: src.main_skill,
+        formation: FormationConfig {
+            members: src.formation.members,
+            slot_size: src.formation.slot_size,
+            footprint: FormationFootprint {
+                width: src.formation.footprint.width,
+                depth: src.formation.footprint.depth,
+            },
+        },
+        domain: match src.domain {
+            bc::UnitDomain::Ground => UnitDomain::Ground,
+            bc::UnitDomain::Air => UnitDomain::Air,
+        },
+        size: src.size,
+        max_life: src.max_life,
+        collision_radius: src.collision_radius,
+        move_speed: src.move_speed,
+        rotate_speed: src.rotate_speed,
+        has_body: src.has_body,
+        free_move: src.free_move,
+        independent_aim: src.independent_aim,
+        mech_search: src.mech_search,
+        rvo: RvoConfig {
+            outer_radius: src.rvo.outer_radius,
+            inner_radius: src.rvo.inner_radius,
+            size: match src.rvo.size {
+                bc::RvoSize::Xs => RvoSize::Xs,
+                bc::RvoSize::S => RvoSize::S,
+                bc::RvoSize::M => RvoSize::M,
+                bc::RvoSize::L => RvoSize::L,
+                bc::RvoSize::Xl => RvoSize::Xl,
+                bc::RvoSize::Xxl => RvoSize::Xxl,
+            },
+            collider_priority: src.rvo.collider_priority,
+            priority: src.rvo.priority,
+        },
+        underground: src.underground.map(|u| UndergroundConfig {
+            enter: u.enter,
+            exit: u.exit,
+            exit_keep: u.exit_keep,
+            attack_range: u.attack_range,
+        }),
+        attack: attack_config_from_catalog(&src.attack),
+        extra_weapons: src
+            .extra_weapons
+            .iter()
+            .map(extra_weapon_from_catalog)
+            .collect(),
+        explosion: src.explosion.as_ref().map(explosion_from_catalog),
+    }
 }
 
-fn parse_towers(bytes: &[u8], source: &str) -> Result<TowersConfig> {
-    serde_yaml::from_slice(bytes)
-        .map_err(|error| Error::new(format!("invalid tower config {source}: {error}")))
+#[allow(clippy::too_many_lines)]
+pub(crate) fn attack_config_from_catalog(src: &bc::AttackConfig) -> AttackConfig {
+    AttackConfig {
+        projectile_strength: src.projectile_strength,
+        base_damage: src.base_damage,
+        min_range: src.min_range,
+        range: src.range,
+        attack_half_angle: src.attack_half_angle,
+        targets: AttackTargets {
+            ground: src.targets.ground,
+            air: src.targets.air,
+        },
+        lock_target: src.lock_target,
+        quick_switch_target: src.quick_switch_target,
+        timing: AttackTiming {
+            interval: src.timing.interval,
+            interval_offset: src.timing.interval_offset,
+            initial_cooldown: src.timing.initial_cooldown,
+            prepare: src.timing.prepare,
+            attack_point: src.timing.attack_point,
+            backswing: src.timing.backswing,
+            cooling: src.timing.cooling,
+        },
+        splash_radius: src.splash_radius,
+        fire_damage: src.fire_damage,
+        weapons: WeaponTopology {
+            mode: match src.weapons.mode {
+                bc::WeaponMode::Normal => WeaponMode::Normal,
+                bc::WeaponMode::Group => WeaponMode::Group,
+                bc::WeaponMode::Standalone => WeaponMode::Standalone,
+                bc::WeaponMode::SideArm => WeaponMode::SideArm,
+            },
+            indices: src.weapons.indices.clone(),
+            per_skill: src.weapons.per_skill,
+            fusillade: src.weapons.fusillade,
+            allow_same_target: src.weapons.allow_same_target,
+            rotation_speed: src.weapons.rotation_speed,
+            fixed_to_body: src.weapons.fixed_to_body,
+            arcs: src.weapons.arcs.as_ref().map(|arcs| {
+                arcs.iter()
+                    .map(|arc| WeaponArc {
+                        default: arc.default,
+                        left: arc.left,
+                        right: arc.right,
+                    })
+                    .collect()
+            }),
+            mount: match src.weapons.mount {
+                bc::WeaponMount::Default => WeaponMount::Default,
+                bc::WeaponMount::Mech => WeaponMount::Mech,
+                bc::WeaponMount::MechBody => WeaponMount::MechBody,
+            },
+        },
+        melee: src.melee,
+        crosses_shields: src.crosses_shields,
+        extra_shield_range: src.extra_shield_range,
+        default_rotation_search: src.default_rotation_search,
+        self_splash: src.self_splash,
+        diffusion: src.diffusion.map(|d| Diffusion {
+            interval: d.interval,
+            speed: d.speed,
+        }),
+        side_arm: src.side_arm.map(|s| SideArm {
+            search_range: s.search_range,
+            fire_delay: s.fire_delay,
+        }),
+        path: match &src.path {
+            bc::AttackPath::Projectile {
+                count,
+                release_interval,
+                speed,
+                target_offset_radius,
+                evenly_allocate_targets,
+                extra_search_range,
+                pre_flight_height,
+                simulated_motion,
+                interceptible,
+                max_life,
+            } => AttackPath::Projectile {
+                count: *count,
+                release_interval: *release_interval,
+                speed: *speed,
+                target_offset_radius: *target_offset_radius,
+                evenly_allocate_targets: *evenly_allocate_targets,
+                extra_search_range: *extra_search_range,
+                pre_flight_height: *pre_flight_height,
+                simulated_motion: *simulated_motion,
+                interceptible: *interceptible,
+                max_life: *max_life,
+            },
+            bc::AttackPath::Direct => AttackPath::Direct,
+            bc::AttackPath::Suicide => AttackPath::Suicide,
+            bc::AttackPath::Support => AttackPath::Support,
+            bc::AttackPath::Around {
+                select_radius,
+                target_count,
+            } => AttackPath::Around {
+                select_radius: *select_radius,
+                target_count: *target_count,
+            },
+            bc::AttackPath::Laser { damage_multipliers } => AttackPath::Laser {
+                damage_multipliers: damage_multipliers.clone(),
+            },
+            bc::AttackPath::ControlBeam {
+                warmup_attack_count,
+                warmup_damage_multiplier,
+                keeps_buffs,
+            } => AttackPath::ControlBeam {
+                warmup_attack_count: *warmup_attack_count,
+                warmup_damage_multiplier: *warmup_damage_multiplier,
+                keeps_buffs: keeps_buffs.clone(),
+            },
+            bc::AttackPath::Sweep {
+                perpendicular,
+                length,
+                width,
+                sweeps,
+                damage_times,
+                damage_interval,
+                damage_delay,
+                hit_caps,
+            } => AttackPath::Sweep {
+                perpendicular: *perpendicular,
+                length: *length,
+                width: *width,
+                sweeps: *sweeps,
+                damage_times: *damage_times,
+                damage_interval: *damage_interval,
+                damage_delay: *damage_delay,
+                hit_caps: hit_caps
+                    .iter()
+                    .map(|cap| SweepHitCap {
+                        radius: cap.radius,
+                        hits: cap.hits,
+                    })
+                    .collect(),
+            },
+        },
+        magazine: src.magazine.map(|m| Magazine {
+            capacity: m.capacity,
+            reload: m.reload,
+        }),
+    }
+}
+
+fn extra_weapon_from_catalog(src: &bc::ExtraWeaponConfig) -> ExtraWeaponConfig {
+    ExtraWeaponConfig {
+        technology: src.technology,
+        skill: src.skill,
+        use_main_skill_range: src.use_main_skill_range,
+        damage_by_level: src.damage_by_level.clone(),
+        damage_rate: src.damage_rate,
+        ignore_equipment: src.ignore_equipment,
+        loading_type: src.loading_type,
+        shield_damage: src.shield_damage,
+        fire: src.fire.as_ref().map(|f| ExtraWeaponFire {
+            life_time: f.life_time.clone(),
+        }),
+        oil: src.oil.as_ref().map(|o| ExtraWeaponOil {
+            fire_life_time: o.fire_life_time.clone(),
+        }),
+        fog: src.fog.as_ref().map(|f| ExtraWeaponFog {
+            attack_range_rate: f.attack_range_rate,
+        }),
+        buff: src.buff.as_ref().map(buff_config_from_catalog),
+        production: src.production.as_ref().map(|p| TechnologyProduction {
+            unit_type_id: p.unit_type_id,
+            level: match p.level {
+                bc::ProductionLevel::Parent => ProductionLevel::Parent,
+            },
+            max_batch: p.max_batch,
+            max_alive: p.max_alive,
+            per_time: p.per_time,
+            interval: p.interval,
+            appear: p.appear,
+            frame: match p.frame {
+                bc::ProductionFrame::Parent => ProductionFrame::Parent,
+                bc::ProductionFrame::ParentBody => ProductionFrame::ParentBody,
+            },
+            offsets: p
+                .offsets
+                .iter()
+                .map(|o| ProductionOffset { x: o.x, y: o.y })
+                .collect(),
+        }),
+        preemptive: src.preemptive.as_ref().map(|p| PermanentPreemptive {
+            life_below: p.life_below,
+            buff: p.buff.as_ref().map(buff_config_from_catalog),
+            ammo_empty: p.ammo_empty.as_ref().map(|a| AmmoEmpty {
+                transition: a.transition,
+                incompatible: a.incompatible.clone(),
+            }),
+        }),
+        rocket_punch: src.rocket_punch.as_ref().map(|r| RocketPunch {
+            life_conditions: r.life_conditions.clone(),
+            trigger_count: r.trigger_count,
+        }),
+        explosion: src.explosion.as_ref().map(explosion_from_catalog),
+        attack: attack_config_from_catalog(&src.attack),
+    }
+}
+
+fn buff_config_from_catalog(src: &bc::BuffConfig) -> BuffConfig {
+    BuffConfig {
+        id: src.id,
+        duration: src.duration,
+        step_time: src.step_time,
+        divide: src.divide,
+        additive: src.additive,
+        debuff: src.debuff,
+        invincible: src.invincible,
+        move_speed_value: src.move_speed_value,
+        move_speed_rate: src.move_speed_rate,
+        amplify_damage_rate: src.amplify_damage_rate,
+        attack_range_value: src.attack_range_value,
+        current_life_rate: src.current_life_rate,
+        disable_technology: src.disable_technology,
+    }
+}
+
+fn explosion_from_catalog(src: &bc::ExplosionConfig) -> ExplosionConfig {
+    ExplosionConfig {
+        damage: match src.damage {
+            bc::ExplosionDamage::Attack => ExplosionDamage::Attack,
+            bc::ExplosionDamage::MaxLife => ExplosionDamage::MaxLife,
+            bc::ExplosionDamage::CurrentLife => ExplosionDamage::CurrentLife,
+        },
+        damage_multiplier: src.damage_multiplier,
+        friendly_fire: src.friendly_fire,
+        dead_fire: src.dead_fire.map(|d| DeadFire {
+            life_time: d.life_time,
+            radius: d.radius,
+        }),
+    }
 }
 
 #[cfg(test)]
@@ -1628,29 +1880,39 @@ mod tests {
 
     #[test]
     fn formation_slot_size_is_required_whole_meter_data() {
-        let source = include_str!("../../../config/units/marksman.yaml");
-        let missing = source.replace("  slot_size: 20\n", "");
-        assert!(parse(missing.as_bytes(), "missing slot size").is_err());
+        let marksman = UnitConfigs::load()
+            .unwrap()
+            .get("marksman")
+            .unwrap()
+            .clone();
+        let mut json = serde_json::to_value(&marksman).unwrap();
+        json["formation"]
+            .as_object_mut()
+            .unwrap()
+            .remove("slot_size");
+        assert!(serde_json::from_value::<UnitConfig>(json).is_err());
 
-        let fractional = source.replace("  slot_size: 20\n", "  slot_size: 20.5\n");
-        let config = parse(fractional.as_bytes(), "fractional slot size").unwrap();
-        assert!(config.validate().is_err());
+        let mut fractional = marksman;
+        fractional.formation.slot_size = 20.5;
+        assert!(fractional.validate().is_err());
     }
 
     #[test]
     fn rvo_profile_is_required_and_inner_radius_cannot_exceed_outer_radius() {
-        let source = include_str!("../../../config/units/marksman.yaml");
-        let missing = source.replace(
-            "rvo: {outer_radius: 8, inner_radius: 4, size: l, collider_priority: 6, priority: 0.006}\n",
-            "",
-        );
-        assert!(parse(missing.as_bytes(), "missing RVO profile").is_err());
+        let marksman = UnitConfigs::load()
+            .unwrap()
+            .get("marksman")
+            .unwrap()
+            .clone();
+        let mut json = serde_json::to_value(&marksman).unwrap();
+        json.as_object_mut().unwrap().remove("rvo");
+        assert!(serde_json::from_value::<UnitConfig>(json).is_err());
 
-        let mut invalid = parse(source.as_bytes(), "invalid RVO radii").unwrap();
+        let mut invalid = marksman.clone();
         invalid.rvo.inner_radius = invalid.rvo.outer_radius + 0.5;
         assert!(invalid.validate().is_err());
 
-        let mut invalid = parse(source.as_bytes(), "invalid RVO priority").unwrap();
+        let mut invalid = marksman;
         invalid.rvo.collider_priority = 11;
         assert!(invalid.validate().is_err());
         invalid.rvo.collider_priority = 10;

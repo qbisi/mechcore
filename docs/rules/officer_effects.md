@@ -4,9 +4,9 @@ The corrections an officer writes onto the units it targets, how those
 corrections are encoded, and which units each one reaches. What an officer
 does to a ledger, a discount, an income, a squad it hands out, is
 [reinforce_items.md](reinforce_items.md)'s and
-[`config/officers.yaml`](../../config/officers.yaml)'s.
+[`config/officers.yaml`](../../catalogs/README.md)'s.
 
-[`config/officer_effects.yaml`](../../config/officer_effects.yaml) holds every
+[`config/officer_effects.yaml`](../../catalogs/README.md) holds every
 officer a standard 1v1 side can hold that carries a correction:
 a card the pool deals, an opening's specialist, a chain blueprint's officer
 and a unit round's supply. `scripts/extract/extract-officer-effects.py` writes

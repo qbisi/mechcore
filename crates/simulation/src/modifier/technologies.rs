@@ -39,8 +39,11 @@
 //! its first entry, and a row whose list for one grows is refused.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Deref;
 
-use serde::Deserialize;
+use mechcore_document::build_catalog::{
+    BuildCatalog, InterceptBlock, SiegeModeBlock, StealthBlock, SupportBlock, TechnologyEffectRow,
+};
 
 use crate::{
     Error, Result,
@@ -50,7 +53,7 @@ use crate::{
 };
 
 use super::{
-    buffs::{self, BuffBlock, CycleBlock},
+    buffs,
     effects::{self, Fields},
     providers::EffectProvider,
     sources::{
@@ -61,8 +64,6 @@ use super::{
         SpawnShield, Stealth, SweepIntensify, WreckageRecovery,
     },
 };
-
-const DEFAULT_TECHNOLOGY_EFFECTS: &str = include_str!("../../../../config/technology_effects.yaml");
 
 /// The list of `TechnologyGroupData` a plain technology comes from.
 const PLAIN: &str = "technologyDatas";
@@ -578,29 +579,6 @@ pub(crate) struct SingleSources {
     pub(crate) melee: Option<MeleeMode>,
 }
 
-/// What a move ability summon row answers `IMoveAbilitySummon` and
-/// `ISupportDataSource` with.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct MoveSummonBlock {
-    /// `MoveAbilityTimeType`.
-    summon_time: i32,
-    support_unit_id: u32,
-    /// `DynamicMechLevel`.
-    unit_level: i32,
-    max_batch: u32,
-    max_alive: u32,
-    create_count_per_time: u32,
-    /// `MoveAbilitySummonTech.GetStartTime`; what it delays is not read.
-    #[allow(dead_code, reason = "every row's is 0")]
-    start_time: i64,
-    /// `SupportUnitAppearType`.
-    appear_type: i32,
-    product_time: i64,
-    create_duration: i64,
-    positions: Vec<SupportOffset>,
-}
-
 /// `MoveAbilityTimeType.OnExitMoveBegin`: as its unit begins to surface.
 const ON_EXIT_MOVE_BEGIN: i32 = 2;
 
@@ -701,19 +679,6 @@ impl UnitDeadSummon {
     }
 }
 
-/// What a dead summon row answers `IDeadSummon` with.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct DeadSummonBlock {
-    #[serde(rename = "unit_id")]
-    type_id: u32,
-    #[serde(rename = "unit_count")]
-    counts: Vec<u32>,
-    /// `DynamicMechLevel`.
-    #[serde(rename = "unit_level")]
-    level: i32,
-}
-
 /// What a dead summon row makes its unit summon, or why this build will not.
 fn dead_summon_of(row: &Row, who: &str) -> std::result::Result<Option<UnitDeadSummon>, String> {
     if row.kind != DEAD_SUMMON {
@@ -725,16 +690,16 @@ fn dead_summon_of(row: &Row, who: &str) -> std::result::Result<Option<UnitDeadSu
         .ok_or_else(|| format!("{who} carries no dead summon"))?;
     // `DeadSummonController.PerformDeadEffect` takes its unit's level for
     // `DynamicMechLevel.Parent`.
-    if ![LEVEL_ONE, PARENT_LEVEL].contains(&block.level) {
+    if ![LEVEL_ONE, PARENT_LEVEL].contains(&block.unit_level) {
         return Err(format!(
             "{who} summons where its unit dies at a unitLevel of {}, which is not read",
-            block.level
+            block.unit_level
         ));
     }
     Ok(Some(UnitDeadSummon {
-        unit_type_id: block.type_id,
-        counts: block.counts.clone(),
-        parent_level: block.level == PARENT_LEVEL,
+        unit_type_id: block.unit_id,
+        counts: block.unit_count.clone(),
+        parent_level: block.unit_level == PARENT_LEVEL,
     }))
 }
 
@@ -756,403 +721,22 @@ pub(crate) struct MainSkill {
 
 /// One row of the table. Every effect is a list because a technology's effect
 /// can grow with the unit's level.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-#[allow(
-    clippy::struct_excessive_bools,
-    reason = "each is a column of the build's row"
-)]
+#[cfg_attr(test, derive(serde::Deserialize))]
+#[cfg_attr(test, serde(deny_unknown_fields))]
 struct Row {
     id: i32,
     name: String,
     unit: String,
-    /// The list of `TechnologyGroupData` the row comes from.
-    kind: String,
-    /// The fields a plain, a lifesteal or a repair row sets beyond what this
-    /// table carries.
-    #[serde(default)]
-    special: Vec<String>,
-    #[serde(default)]
-    life_rate: Vec<i64>,
-    #[serde(default)]
-    damage_rate: Vec<i64>,
-    #[serde(default)]
-    speed_value: Vec<i64>,
-    #[serde(default)]
-    min_attack_range_value: Vec<i64>,
-    #[serde(default)]
-    attack_range_value: Vec<i64>,
-    #[serde(default)]
-    attack_range_rate: Vec<i64>,
-    #[serde(default)]
-    attack_interval_value: Vec<i64>,
-    #[serde(default)]
-    attack_interval_rate: Vec<i64>,
-    #[serde(default)]
-    splash_range_value: Vec<i64>,
-    #[serde(default)]
-    projectile_speed_value: Vec<i64>,
-    #[serde(default)]
-    projectile_life_rate: Vec<i64>,
-    /// `expChangeRate`, which `GetExpChangeRate` answers the unit's
-    /// `MechDataModifer.TryAddCommonData` with.
-    #[serde(default)]
-    exp_rate: Vec<i64>,
-    /// `LifestealTechnologyData.lifestealMultiplier`, on a lifesteal row.
-    #[serde(default)]
-    lifesteal_multiplier: Vec<i64>,
-    /// `AutoRecoveryTechnologyData`'s fields, on a repair row.
-    #[serde(default)]
-    start_time: i64,
-    #[serde(default)]
-    auto_recovery_state_type: i64,
-    #[serde(default)]
-    recovery_duration: Vec<i64>,
-    #[serde(default)]
-    recovery_life_rate: Vec<i64>,
-    /// `ArmorStrengthenTechnologyData.reduceDamageValue`, on an armour row:
-    /// one entry per unit level.
-    #[serde(default)]
-    reduce_damage_value: Vec<i64>,
-    /// `SearchTargetSpecificData`'s fields, on a row of its list: whole
-    /// metres, and a rate by the unit's level, which a
-    /// `DamageIntensifyTechnologyData` row carries too.
-    #[serde(default)]
-    air_target_score_offset: i64,
-    #[serde(default)]
-    ground_target_score_offset: i64,
-    #[serde(default)]
-    air_damage_change_rate: Vec<i64>,
-    #[serde(default)]
-    ground_damage_change_rate: Vec<i64>,
-    /// `TechnologyData.extraSkillEffect`, on an air-attack, grouping or
-    /// kill-explosion row.
-    #[serde(default)]
-    extra_skill_effect: bool,
-    /// `SecondaryDamageIntensifyTechData`'s fields, on a row of its list:
-    /// whole damage, `FPoint` metres, and its flags and buff.
-    #[serde(default)]
-    secondary_damage: i64,
-    #[serde(default)]
-    secondary_splash_range: i64,
-    #[serde(default)]
-    secondary_hits_main_target: bool,
-    #[serde(default)]
-    secondary_buffed: bool,
-    #[serde(default)]
-    secondary_disables_technology: bool,
-    #[serde(default)]
-    secondary_buff_id: i64,
-    /// `BuffTechnologyData`'s source fields and the `buffDatas` row it adds,
-    /// on a row of its list.
-    #[serde(default)]
-    buff_trigger: Option<i32>,
-    #[serde(default)]
-    buff_targets: Vec<i32>,
-    #[serde(default)]
-    probability: Option<i64>,
-    #[serde(default)]
-    buff_cycle: CycleBlock,
-    #[serde(default)]
-    buff_special: Vec<String>,
-    #[serde(default)]
-    buff: Option<BuffBlock>,
-    #[serde(default)]
-    buff_range_item: Option<buffs::RangeItemBlock>,
-    /// `ExtraWeaponTechnologyData.allWeaponReduceDamageRate`, on an extra
-    /// weapon row that sets it.
-    #[serde(default)]
-    all_weapon_reduce_damage_rate: i64,
-    #[serde(default)]
-    sweep_skill_id: i64,
-    #[serde(default)]
-    sweep_width_value: i32,
-    #[serde(default)]
-    sweep_length_value: i32,
-    #[serde(default)]
-    sweep_perpendicular: bool,
-    #[serde(default)]
-    sweep_reverse: bool,
-    #[serde(default)]
-    sweep_fixed_direction: bool,
-    /// `SplashTechnologyData.range`, on a splash row: `FPoint` metres by the
-    /// unit's level.
-    #[serde(default)]
-    splash_range: Vec<i64>,
-    /// `TechnologyData.isInverseIsLockTarget`: whether it turns its unit's
-    /// skills' locking of their target over.
-    #[serde(default)]
-    inverse_lock_target: bool,
-    /// `TechnologyData.ignoreElectricEffect`: whether a buff that disables
-    /// technology leaves it on (`Technology.CanDisable` answers false).
-    #[serde(default)]
-    ignore_electric_effect: bool,
-    /// `MultiAttackTechnologyData`'s `countIncrease`, `durationChangeValue`
-    /// and `randomRangeChangeValue`, on a row of its list: whole projectiles,
-    /// `FPoint` seconds and `FPoint` metres by the unit's level.
-    #[serde(default)]
-    projectile_count_value: Vec<i64>,
-    #[serde(default)]
-    projectile_duration_value: Vec<i64>,
-    #[serde(default)]
-    projectile_random_range_value: Vec<i64>,
-    /// `InterceptMissileTechnologyData`'s fields, on a row of its list.
-    #[serde(default)]
-    intercept: Option<InterceptBlock>,
-    /// `StealthTechData`'s fields, on a row of its list.
-    #[serde(default)]
-    stealth: Option<StealthBlock>,
-    /// `SiegeModeTechData`'s fields, on a row of its list.
-    #[serde(default)]
-    siege_mode: Option<SiegeModeBlock>,
-    /// `WreckageRecoveryTechnologyData`'s fields, on a row of its list.
-    #[serde(default)]
-    wreckage: Option<WreckageBlock>,
-    /// `RebirthTechnologyData`'s fields, on a row of its list.
-    #[serde(default)]
-    rebirth: Option<RebirthBlock>,
-    /// `RVORadiusChangeTechnologyTechData.moveRadius` and
-    /// `nearTargetThreshold`, `FPoint` metres, on a row of its list.
-    #[serde(default)]
-    rvo_move_radius: i64,
-    #[serde(default)]
-    rvo_near_target_threshold: i64,
-    /// `ClearRangeItemTechData.radius`, whole metres, and `rangeItemTypes`,
-    /// on a row of its list.
-    #[serde(default)]
-    clear_radius: i32,
-    #[serde(default)]
-    clear_range_item_types: Vec<i32>,
-    /// `RecoveryTechData`'s `life`, whole life by level, `maxLifeRate`,
-    /// `interval` and `range`, `FPoint`, and `canRecoverEnemy`,
-    /// `isOnlyRecoverMech` and `canRecoverAir`, on a row of its list.
-    #[serde(default)]
-    repair_life: Vec<i64>,
-    #[serde(default)]
-    repair_max_life_rate: i64,
-    #[serde(default)]
-    repair_interval: i64,
-    #[serde(default)]
-    repair_range: i64,
-    #[serde(default)]
-    repair_enemy: bool,
-    #[serde(default)]
-    repair_only_mech: bool,
-    #[serde(default)]
-    repair_air: bool,
-    /// `KillExplosionTechData`'s `explosionDamage`, whole damage by level,
-    /// `explosionRange`, `FPoint`, and `canExplosionTriggerExplosion`,
-    /// `canHitAlly` and `canBeAffectedByBuff`, on a row of its list;
-    /// `main_skill_effect` and `extra_skill_effect` are read beside them.
-    #[serde(default)]
-    kill_explosion_damage: Vec<i64>,
-    #[serde(default)]
-    kill_explosion_range: i64,
-    #[serde(default)]
-    kill_explosion_chains: bool,
-    #[serde(default)]
-    kill_explosion_hits_allies: bool,
-    #[serde(default)]
-    kill_explosion_buffed: bool,
-    /// `FlyTechData.landingDuration`, Q32.32 seconds, on a row of its list.
-    #[serde(default)]
-    fly_landing_duration: i64,
-    /// `IgnoreBuffEffectTechnologyData.useIgnoredBuffEffectType` and
-    /// `buffEffectType`, on a row of its list.
-    #[serde(default)]
-    ignores_buff_effect: bool,
-    #[serde(default)]
-    ignored_buff_effect: i32,
-    /// `SearchTargetModifyTechnologyData.searchTargetType`, on a row of its
-    /// list.
-    #[serde(default)]
-    search_target_type: i32,
-    /// `DeadExplosiveTechnologyData`'s `explosiveDamageCondition`,
-    /// `damageMultiplier`, `range` and `enableFriendlyFire`, on a row of its
-    /// list.
-    #[serde(default)]
-    dead_explosion_damage: i32,
-    #[serde(default)]
-    dead_explosion_multiplier: Vec<i64>,
-    #[serde(default)]
-    dead_explosion_range: Vec<i64>,
-    #[serde(default)]
-    dead_explosion_hits_allies: bool,
-    /// `AdditionalDamageTechData.additionalDamageByTargetLife`, an `FPoint`
-    /// raw rate, on a row of its list.
-    #[serde(default)]
-    additional_damage_rate: i64,
-    /// `ControllBeamLifeRecoveryTechnologyData.recoveryRate`, `FPoint` raw
-    /// rates by the unit's level, on a row of its list.
-    #[serde(default)]
-    control_recovery_rate: Vec<i64>,
-    /// `IterationHitDamageTechData`'s fields, `FPoint` raw but the count, on
-    /// a row of its list.
-    /// `MoveAbilityDynamicTechData.delay` and `delayExit`, `FPoint` seconds,
-    /// on a row of its list.
-    /// `MeleeModeTechData`'s fields, on a row of its list.
-    #[serde(default)]
-    melee_ammo: u32,
-    #[serde(default)]
-    melee_extra_ammo: u32,
-    #[serde(default)]
-    melee_skill: i32,
-    #[serde(default)]
-    melee_life_rate: i64,
-    #[serde(default)]
-    melee_damage_rate: i64,
-    #[serde(default)]
-    melee_speed_value: i64,
-    #[serde(default)]
-    melee_recovers_life: bool,
-    #[serde(default)]
-    melee_recovery_ignores_disable: bool,
-    /// `SpawnAdvancedShieldTechData`'s fields, on a row of its list.
-    #[serde(default)]
-    spawn_shield_radius: Vec<i64>,
-    #[serde(default)]
-    spawn_shield_energy: Vec<i64>,
-    #[serde(default)]
-    spawn_shield_attacks: u32,
-    #[serde(default)]
-    spawn_shield_attacks_increment: u32,
-    #[serde(default)]
-    spawn_shield_max: u32,
-    #[serde(default)]
-    cloak_delay: i64,
-    #[serde(default)]
-    cloak_exit_delay: i64,
-    #[serde(default)]
-    chain_select_range: i64,
-    #[serde(default)]
-    chain_preferred_range: i64,
-    #[serde(default)]
-    chain_delay: i64,
-    #[serde(default)]
-    chain_count: u32,
-    #[serde(default)]
-    chain_damage_rate: i64,
-    /// `BurrowData.amplifyDamageRate`, `relieveDistance` and
-    /// `isEnterUnderGround`, on a row of its list.
-    #[serde(default)]
-    burrow_amplify_damage_rate: Vec<i64>,
-    #[serde(default)]
-    burrow_relieve_distance: Vec<i64>,
-    #[serde(default)]
-    burrow_enters_underground: bool,
-    /// `DeadAcidRangeItemTechnologyData`'s fields, on a row of its list.
-    #[serde(default)]
-    dead_acid: Option<DeadAcidBlock>,
-    /// `DeadLineTechData`'s `deadLineValue`, whole life by the unit's level,
-    /// and `ignoreEnergyShield`, on a row of its list.
-    #[serde(default)]
-    dead_line_value: Vec<i64>,
-    #[serde(default)]
-    dead_line_ignores_shield: bool,
-    /// `DamageShareTechnologyData.distance`, on a row of its list: `FPoint`
-    /// metres by the unit's level.
-    #[serde(default)]
-    share_distance: Vec<i64>,
-    /// `DamageShareTechnologyData`'s `mechGroupPurpose`, `floatRateValue`
-    /// and `maxCount`, and `TechnologyData.mainSkillEffect`, on a row of
-    /// its list; `extra_skill_effect` is read beside them.
-    #[serde(default)]
-    group_purpose: i32,
-    #[serde(default)]
-    group_damage_rate: i64,
-    #[serde(default)]
-    group_max_count: i32,
-    #[serde(default)]
-    main_skill_effect: bool,
-    /// `AdvancedEnergyShieldTechData.shieldValues` and `radius`, on a row of
-    /// its list: energy and whole metres by the unit's level.
-    #[serde(default)]
-    barrier_energy: Vec<i64>,
-    #[serde(default)]
-    barrier_radius: Vec<i64>,
-    /// `ReactiveArmorTechData.damageReduceRate`, an `FPoint` raw rate, and
-    /// `damageReduceCount`, on a row of its list.
-    #[serde(default)]
-    reactive_armor_rate: i64,
-    #[serde(default)]
-    reactive_armor_count: i32,
-    /// `FireIntensifyTechnologyData.range` and `lifeTime`, on a row of its
-    /// list: `FPoint` metres and seconds by the unit's level.
-    #[serde(default)]
-    fire_range: Vec<i64>,
-    #[serde(default)]
-    fire_life_time: Vec<i64>,
-    /// `MoveAbilityAttackIntensifyTechData`'s fields and the
-    /// `exitTimeChangeRate` its tech answers, on a row of its list.
-    #[serde(default)]
-    exit_time_rate: i64,
-    #[serde(default)]
-    strike_trigger_count: i32,
-    #[serde(default)]
-    strike_damage_rate: i64,
-    #[serde(default)]
-    strike_splash_range: i64,
-    #[serde(default)]
-    strike_attack_point: i64,
-    /// `MoveAbilityRangeItemTechData`'s fields, on a row of its list.
-    #[serde(default)]
-    range_item_time: i32,
-    #[serde(default)]
-    range_item_move_type: i32,
-    #[serde(default)]
-    range_item_range: i64,
-    #[serde(default)]
-    range_item_life_time: i64,
-    #[serde(default)]
-    fog_attack_range_rate: i64,
-    #[serde(default)]
-    reduce_damage_from_remote: i64,
-    /// `SupportUnitTechnologyData`'s fields, on a row of its list.
-    #[serde(default)]
-    production: Option<SupportBlock>,
-    /// `DeadSummonTechnologyData`'s fields, on a row of its list.
-    #[serde(default)]
-    dead_summon: Option<DeadSummonBlock>,
-    /// `MoveAbilitySummonTechData`'s fields, on a row of its list.
-    #[serde(default)]
-    move_summon: Option<MoveSummonBlock>,
+    #[cfg_attr(test, serde(flatten))]
+    effect: TechnologyEffectRow,
 }
 
-/// What a production row answers `ISupportDataSource` with.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct SupportBlock {
-    support_unit_id: u32,
-    /// `DynamicMechLevel`.
-    unit_level: i32,
-    max_batch: u32,
-    max_alive: u32,
-    create_count_per_time: u32,
-    /// What it delays is not read: a production item's line makes its first
-    /// batch on the fight's first tick whatever its `startTime`.
-    #[allow(dead_code, reason = "the first batch comes on the first tick")]
-    start_time: i64,
-    /// `SupportUnitAppearType`.
-    appear_type: i32,
-    /// How long a make of type 6 or 8 takes to appear.
-    product_time: i64,
-    max_create_count: u32,
-    create_duration: i64,
-    /// `SupportUnitPositionSpace`.
-    position_space: i32,
-    unit_life_rate: i64,
-    unit_damage_rate: i64,
-    unit_attack_range_value: i32,
-    intensify_mode: bool,
-    inherit_technology: bool,
-    positions: Vec<SupportOffset>,
-}
+impl Deref for Row {
+    type Target = TechnologyEffectRow;
 
-#[derive(Debug, Clone, Copy, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct SupportOffset {
-    x: i64,
-    z: i64,
+    fn deref(&self) -> &Self::Target {
+        &self.effect
+    }
 }
 
 /// `DynamicMechLevel.Level1` and `Parent`.
@@ -1197,167 +781,94 @@ fn appear_q32(appear_type: i32, product_time: i64) -> i64 {
     }
 }
 
-impl SupportBlock {
-    /// How long its makes take to appear, [`appear_q32`] of its row.
-    fn appear_q32(&self) -> i64 {
-        appear_q32(self.appear_type, self.product_time)
+fn support_block_line(
+    block: &SupportBlock,
+    id: i32,
+    who: &str,
+) -> std::result::Result<ProductionLine, String> {
+    let appear = appear_q32(block.appear_type, block.product_time);
+    let unread = [
+        (
+            ![IMMEDIATE, IMMEDIATE_WITH_EFFECT, TRANSITION, COMES_OUT].contains(&block.appear_type)
+                && !PRODUCED.contains(&block.appear_type),
+            "an appearType other than 0, 1, 5, 6, 7 or 8",
+        ),
+        (
+            appear > 0 && block.positions.is_empty(),
+            "an appearance that takes time and no positions",
+        ),
+        (
+            ![LEVEL_ONE, PARENT_LEVEL].contains(&block.unit_level),
+            "a unitLevel of its own",
+        ),
+        (
+            ![NO_SPACE, PARENT_SPACE, PARENT_BODY_SPACE].contains(&block.position_space),
+            "a positionSpace other than 0, 1 or 2",
+        ),
+        (block.max_create_count != 0, "a maxCreateCount"),
+        (
+            block.unit_attack_range_value != 0,
+            "a correction of its makes' attack range",
+        ),
+        (block.intensify_mode, "its intensifyMode"),
+        (
+            !block.inherit_technology,
+            "makes without its side's technologies",
+        ),
+    ];
+    if let Some((_, what)) = unread.iter().find(|(set, _)| *set) {
+        return Err(format!(
+            "{who} runs a production line with {what}, which is not read"
+        ));
     }
-
-    fn takes_time_to_appear(&self) -> bool {
-        self.appear_q32() > 0
-    }
-
-    /// The line it runs, or why this build will not run it: one whose makes
-    /// appear any way but at once or in their time at their offsets, at a
-    /// level of their own, whose attack range the row corrects, capped in
-    /// all, made in its intensify mode or without its side's technologies.
-    /// `id` is the technology's.
-    fn line(&self, id: i32, who: &str) -> std::result::Result<ProductionLine, String> {
-        let unread = [
-            (
-                ![IMMEDIATE, IMMEDIATE_WITH_EFFECT, TRANSITION, COMES_OUT]
-                    .contains(&self.appear_type)
-                    && !PRODUCED.contains(&self.appear_type),
-                "an appearType other than 0, 1, 5, 6, 7 or 8",
-            ),
-            (
-                self.takes_time_to_appear() && self.positions.is_empty(),
-                "an appearance that takes time and no positions",
-            ),
-            (
-                ![LEVEL_ONE, PARENT_LEVEL].contains(&self.unit_level),
-                "a unitLevel of its own",
-            ),
-            (
-                ![NO_SPACE, PARENT_SPACE, PARENT_BODY_SPACE].contains(&self.position_space),
-                "a positionSpace other than 0, 1 or 2",
-            ),
-            (self.max_create_count != 0, "a maxCreateCount"),
-            (
-                self.unit_attack_range_value != 0,
-                "a correction of its makes' attack range",
-            ),
-            (self.intensify_mode, "its intensifyMode"),
-            (
-                !self.inherit_technology,
-                "makes without its side's technologies",
-            ),
-        ];
-        if let Some((_, what)) = unread.iter().find(|(set, _)| *set) {
-            return Err(format!(
-                "{who} runs a production line with {what}, which is not read"
-            ));
-        }
-        Ok(ProductionLine {
-            unit_type_id: self.support_unit_id,
-            source_id: id,
-            max_batch: self.max_batch,
-            max_alive: self.max_alive,
-            per_time: self.create_count_per_time,
-            interval_q32: self.create_duration,
-            offsets: self
-                .positions
-                .iter()
-                .map(|offset| (offset.x, offset.z))
-                .collect(),
-            appear_q32: self.appear_q32(),
-            parent_level: self.unit_level == PARENT_LEVEL,
-            body_frame: self.position_space == PARENT_BODY_SPACE,
-            arrival: if self.appear_type == COMES_OUT {
-                super::sources::Arrival::ComesOut
-            } else {
-                super::sources::Arrival::InPlace
-            },
-            make_corrections: effects::corrections(&Fields {
-                life_rate: Some(self.unit_life_rate),
-                damage_rate: Some(self.unit_damage_rate),
-                ..Fields::default()
-            })
-            .into_iter()
-            .map(|(channel, index, correction)| {
-                (
-                    channel,
-                    Entry {
-                        index,
-                        source: MAKE_SOURCE,
-                        correction,
-                    },
-                )
-            })
+    Ok(ProductionLine {
+        unit_type_id: block.support_unit_id,
+        source_id: id,
+        max_batch: block.max_batch,
+        max_alive: block.max_alive,
+        per_time: block.create_count_per_time,
+        interval_q32: block.create_duration,
+        offsets: block
+            .positions
+            .iter()
+            .map(|offset| (offset.x, offset.z))
             .collect(),
-            gated: false,
-            technology: None,
+        appear_q32: appear,
+        parent_level: block.unit_level == PARENT_LEVEL,
+        body_frame: block.position_space == PARENT_BODY_SPACE,
+        arrival: if block.appear_type == COMES_OUT {
+            super::sources::Arrival::ComesOut
+        } else {
+            super::sources::Arrival::InPlace
+        },
+        make_corrections: effects::corrections(&Fields {
+            life_rate: Some(block.unit_life_rate),
+            damage_rate: Some(block.unit_damage_rate),
+            ..Fields::default()
         })
+        .into_iter()
+        .map(|(channel, index, correction)| {
+            (
+                channel,
+                Entry {
+                    index,
+                    source: MAKE_SOURCE,
+                    correction,
+                },
+            )
+        })
+        .collect(),
+        gated: false,
+        technology: None,
+    })
+}
+
+const fn stealth_block_source(block: StealthBlock, can_disable: bool) -> Stealth {
+    Stealth {
+        trigger_life_rate_q32: block.trigger_life_rate,
+        duration_q32: block.duration,
+        can_disable,
     }
-}
-
-/// What a stealth row answers `IStealthTechDataSource` with: `FPoint` raw
-/// integers.
-#[derive(Debug, Clone, Copy, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct StealthBlock {
-    trigger_life_rate: i64,
-    duration: i64,
-}
-
-impl StealthBlock {
-    const fn source(self, can_disable: bool) -> Stealth {
-        Stealth {
-            trigger_life_rate_q32: self.trigger_life_rate,
-            duration_q32: self.duration,
-            can_disable,
-        }
-    }
-}
-
-/// What a wreckage-recovery row answers `IWreckageRecovery` with: `FPoint`
-/// seconds, and whole metres by the dying unit's level. No row sets
-/// `ignoreElectricEffect`, so each answers `CanDisable` true.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct WreckageBlock {
-    time: i64,
-    distance: Vec<i64>,
-}
-
-/// What a dead-acid row answers `IRangeItemProvider` with: whole metres of
-/// range (`GetRangeItemRange`, `subEffectRange`) and the rounds it stands
-/// (`GetRoundDuration`), and the `buffDatas` row of its `buffID`, which
-/// `PreProcess` makes its `BuffData`. `GetLifeTime` answers none.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct DeadAcidBlock {
-    range: i64,
-    rounds: i32,
-    buff: BuffBlock,
-}
-
-/// What a rebirth row answers `IRebirthData` with: whole seconds, counts and
-/// the unit it rises as, then what a pilot that follows an ally flies by,
-/// `FPoint` raw.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-#[allow(
-    dead_code,
-    reason = "its rotation's rate turns a pilot no recording reads"
-)]
-struct RebirthBlock {
-    cost_time: i64,
-    count: i64,
-    rebirthing_time: f64,
-    unit_id: u32,
-    unit_count: i64,
-    follow_others: bool,
-    interval_x: i64,
-    interval_z: i64,
-    interval_from_mech_center_z: i64,
-    random_offset_range: [i64; 3],
-    follow_start_offset_range: [i64; 3],
-    transfer_distance_min: i64,
-    speed_in_transfer: i64,
-    per_r: i64,
-    follow_rate: i64,
-    follow_rotate_rate: i64,
 }
 
 /// The terrain a fire-extinguisher row clears, by `RangeItemType`'s
@@ -1474,98 +985,53 @@ fn rebirth_of(
     }))
 }
 
-/// What a siege-mode row answers `ISiegeModeEffectDataSource` with: `FPoint`
-/// raw integers.
-#[derive(Debug, Clone, Copy, Deserialize)]
-#[serde(deny_unknown_fields)]
-#[allow(
-    clippy::struct_field_names,
-    reason = "the fields are the row's own names"
-)]
-struct SiegeModeBlock {
-    life_rate: i64,
-    attack_interval_rate: i64,
-    attack_interval_value: i64,
-    damage_rate: i64,
-    attack_range_value: i64,
-    attack_range_rate: i64,
-    splash_range_value: i64,
-    projectile_speed_value: i64,
-    duration: i64,
-    animation_delay: i64,
-}
-
-impl SiegeModeBlock {
-    /// Its numbers as a technology's own fields would write them:
-    /// `SiegeModeEffectSystem.AddEffect` writes them on the unit's main skill
-    /// (`FightSkill.AddData`) and the unit (`FightMech.AddData`) as
-    /// `SkillDataModifier.AddData` writes a technology's.
-    fn source(self) -> SiegeMode {
-        let fields = Fields {
-            life_rate: Some(self.life_rate),
-            damage_rate: Some(self.damage_rate),
-            attack_range_rate: Some(self.attack_range_rate),
-            attack_interval_rate: Some(self.attack_interval_rate),
-            attack_range_value: Some(self.attack_range_value),
-            attack_interval_value: Some(self.attack_interval_value),
-            splash_range_value: Some(self.splash_range_value),
-            projectile_speed_value: Some(self.projectile_speed_value),
-            ..Fields::default()
-        };
-        SiegeMode {
-            written: effects::corrections(&fields),
-            duration_q32: self.duration,
-            animation_delay_q32: self.animation_delay,
-        }
+fn siege_mode_block_source(block: SiegeModeBlock) -> SiegeMode {
+    let fields = Fields {
+        life_rate: Some(block.life_rate),
+        damage_rate: Some(block.damage_rate),
+        attack_range_rate: Some(block.attack_range_rate),
+        attack_interval_rate: Some(block.attack_interval_rate),
+        attack_range_value: Some(block.attack_range_value),
+        attack_interval_value: Some(block.attack_interval_value),
+        splash_range_value: Some(block.splash_range_value),
+        projectile_speed_value: Some(block.projectile_speed_value),
+        ..Fields::default()
+    };
+    SiegeMode {
+        written: effects::corrections(&fields),
+        duration_q32: block.duration,
+        animation_delay_q32: block.animation_delay,
     }
 }
 
-/// What an interception row answers `IInterceptData` with, named as
-/// `config/contraptions.yaml`'s interceptor names them.
-#[derive(Debug, Clone, Copy, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct InterceptBlock {
-    attack: i32,
-    range_max: i64,
-    range_min: i64,
-    prepare_time: i64,
-    interval: i64,
-    cooling_time: i64,
-    rise_interval: i64,
-    decline: i64,
-    lower_limit: i64,
-    rise: i64,
-    judgment_probability: i64,
-    weapon_count: u32,
-    preemptive: bool,
-}
-
-impl InterceptBlock {
-    fn interception(&self, named: &str) -> std::result::Result<UnitInterception, String> {
-        let interception = InterceptNumbers {
-            attack: self.attack,
-            range_max: self.range_max,
-            range_min: self.range_min,
-            prepare_time: self.prepare_time,
-            interval: self.interval,
-            cooling_time: self.cooling_time,
-            rise_interval: self.rise_interval,
-            decline: self.decline,
-            lower_limit: self.lower_limit,
-            rise: self.rise,
-            judgment_probability: self.judgment_probability,
-        }
-        .interception(named)
-        .map_err(|error| error.to_string())?;
-        Ok(UnitInterception {
-            interception,
-            weapons: self.weapon_count,
-            preemptive: self.preemptive,
-        })
+fn intercept_block_interception(
+    block: &InterceptBlock,
+    named: &str,
+) -> std::result::Result<UnitInterception, String> {
+    let interception = InterceptNumbers {
+        attack: block.attack,
+        range_max: block.range_max,
+        range_min: block.range_min,
+        prepare_time: block.prepare_time,
+        interval: block.interval,
+        cooling_time: block.cooling_time,
+        rise_interval: block.rise_interval,
+        decline: block.decline,
+        lower_limit: block.lower_limit,
+        rise: block.rise,
+        judgment_probability: block.judgment_probability,
     }
+    .interception(named)
+    .map_err(|error| error.to_string())?;
+    Ok(UnitInterception {
+        interception,
+        weapons: block.weapon_count,
+        preemptive: block.preemptive,
+    })
 }
 
-#[derive(Debug, Deserialize)]
+#[cfg(test)]
+#[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Table {
     schema: String,
@@ -1573,12 +1039,14 @@ struct Table {
 }
 
 impl TechnologyEffects {
-    /// Reads the tracked table, deriving fought extra-weapon technologies from `units`.
+    /// Loads technology effects from [`BuildCatalog`], deriving fought extra-weapon
+    /// technologies from `units`.
     ///
     /// # Errors
     ///
-    /// Returns an error when the table is not the one this build reads.
-    pub(crate) fn load_for_units(
+    /// Returns an error if duplicate technology IDs are present.
+    pub(crate) fn from_build_catalog(
+        raw: &BuildCatalog,
         units: &crate::rules::UnitConfigs,
         document: &mechcore_document::CompiledCatalog,
     ) -> Result<Self> {
@@ -1586,7 +1054,18 @@ impl TechnologyEffects {
             .iter()
             .flat_map(|unit| unit.extra_weapons.iter().map(|weapon| weapon.technology))
             .collect();
-        Self::parse_with(DEFAULT_TECHNOLOGY_EFFECTS, &fought_extra_weapons, document)
+        let mut rows = Vec::new();
+        for (unit_name, tech_map) in &raw.technologies {
+            for tech in tech_map.values() {
+                rows.push(Row {
+                    id: tech.id,
+                    name: tech.name.clone(),
+                    unit: unit_name.clone(),
+                    effect: tech.effect.clone(),
+                });
+            }
+        }
+        Self::from_rows(rows, &fought_extra_weapons, document)
     }
 
     #[cfg(test)]
@@ -1597,20 +1076,6 @@ impl TechnologyEffects {
 
     #[cfg(test)]
     fn parse(text: &str) -> Result<Self> {
-        let doc = mechcore_document::CompiledCatalog::embedded().map_err(Error::new)?;
-        Self::parse_with(text, &BTreeSet::new(), doc)
-    }
-
-    pub(crate) fn iter(&self) -> impl Iterator<Item = (i32, &Technology)> {
-        self.technologies.iter().map(|(&id, tech)| (id, tech))
-    }
-
-    #[allow(clippy::too_many_lines)]
-    fn parse_with(
-        text: &str,
-        fought_extra_weapons: &BTreeSet<i32>,
-        document: &mechcore_document::CompiledCatalog,
-    ) -> Result<Self> {
         let table: Table = serde_yaml::from_str(text).map_err(|error| {
             Error::new(format!("cannot read the technology effect table: {error}"))
         })?;
@@ -1620,8 +1085,18 @@ impl TechnologyEffects {
                 table.schema
             )));
         }
+        let doc = mechcore_document::CompiledCatalog::embedded().map_err(Error::new)?;
+        Self::from_rows(table.technologies, &BTreeSet::new(), doc)
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn from_rows(
+        rows: Vec<Row>,
+        fought_extra_weapons: &BTreeSet<i32>,
+        document: &mechcore_document::CompiledCatalog,
+    ) -> Result<Self> {
         let mut technologies = BTreeMap::new();
-        for row in table.technologies {
+        for row in rows {
             let id = row.id;
             let can_disable = !row.ignore_electric_effect;
             // `LifestealTech.GetLifestealMuliplier` reads its row's list at
@@ -1737,8 +1212,10 @@ impl TechnologyEffects {
                 lifesteal,
                 auto_recovery,
                 energy_shield,
-                stealth: row.stealth.map(|block| block.source(can_disable)),
-                siege_mode: row.siege_mode.map(SiegeModeBlock::source),
+                stealth: row
+                    .stealth
+                    .map(|block| stealth_block_source(block, can_disable)),
+                siege_mode: row.siege_mode.map(siege_mode_block_source),
                 wreckage: row.wreckage.clone().map(|block| WreckageRecovery {
                     time_q32: block.time,
                     distance: block.distance,
@@ -2399,7 +1876,7 @@ fn subclass_of(
         let block = row
             .intercept
             .ok_or_else(|| format!("{who} carries no interception"))?;
-        Some(block.interception(who)?)
+        Some(intercept_block_interception(&block, who)?)
     } else {
         None
     };
@@ -2410,7 +1887,7 @@ fn subclass_of(
             .ok_or_else(|| format!("{who} carries no production line"))?;
         Some(ProductionLine {
             technology: Some(row.id),
-            ..block.line(row.id, who)?
+            ..support_block_line(block, row.id, who)?
         })
     } else {
         None

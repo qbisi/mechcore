@@ -25,7 +25,7 @@ rustPlatform.buildRustPackage {
       ./Cargo.lock
       ./GAME_VERSION
       ./crates
-      ./config
+      ./catalogs
       ./docs
     ];
   };

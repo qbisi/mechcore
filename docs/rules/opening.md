@@ -32,7 +32,7 @@ in ascending type ID order and their members sorted by officer ID. A singleton
 is retained without drawing. A group with multiple members calls
 `ServerRand(0, member_count)` once to retain one member. Type zero rows do not
 participate in this selection. The groups and their members, in draw order,
-are `officer_groups` in [config/opening.yaml](../../config/opening.yaml).
+are `officer_groups` in [config/opening.yaml](../../catalogs/README.md).
 
 `InitUnitReinforce` then filters `unitReinforceRoundPool` by the same scene,
 sorts by ID and calls `ServerRand(0, count)` once over the eligible pools,
@@ -40,14 +40,14 @@ sorts by ID and calls `ServerRand(0, count)` once over the eligible pools,
 before `BattleOpeningController` deals blue and then red. Later reinforcement
 consumption follows [reinforcement dealing](reinforcements.md).
 
-[config/opening.yaml](../../config/opening.yaml) retains the group members and
+[config/opening.yaml](../../catalogs/README.md) retains the group members and
 pool IDs, rather than only their counts. All IDs and counts are integers read
 from `ConfigDataContainer`; no measurement or scaling is involved.
 
 ## Defensive construction layout
 
 A map's `MatchSetting.constructionGroupID` lists the groups it may lay, which
-[config/opening.yaml](../../config/opening.yaml) states per map as `groups`.
+[config/opening.yaml](../../catalogs/README.md) states per map as `groups`.
 `MapSystem.LoadConstructionLayout` chooses one with
 `RandomElementSync` using the map stream. Each selected group permits
 horizontal reversal and has `isOnlyMirrorSymmetry = false` and

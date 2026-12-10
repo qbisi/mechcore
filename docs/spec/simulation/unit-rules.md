@@ -7,11 +7,9 @@ unit has one YAML file named `<type_name>.yaml`. The configuration does not
 contain the simulation clock, numeric precision, RNG implementation, layout,
 technologies, statuses, equipment, or research-only diagnostics.
 
-The files under [`config/units`](../../../config/units) cover the 23 ordinary,
-non-Huge Formation Units in the current P0 build. Unknown fields are rejected;
-`type_name` and `unit_type_id` must each be unique within one configuration
-root. No table under `config/` names a game version: the repository's one pin,
-`GAME_VERSION`, does, and the binary embeds it.
+The `units` entries in [`catalogs/<build>.json`](../../../catalogs/README.md) cover all
+Formation Units (deployable and spawned) in the current build. Unknown fields are rejected;
+`type_name` (the map key) and `id` must each be unique within one catalog.
 
 ## File shape
 

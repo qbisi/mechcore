@@ -35,14 +35,15 @@ def main():
     cards = {r["id"]: r for r in build_data.container()["cardDatas"]}
     technologies = {r["id"]: r for rows in build_data.level0("TechnologyGroupData").values()
                     if isinstance(rows, list) for r in rows if isinstance(r, dict) and "id" in r}
-    groups = yaml.safe_load((ROOT / "config/unit_techs.yaml").read_text())["units"]
+    catalog_doc = json.loads((ROOT / "catalogs" / f"{build_data.build()}.json").read_text(encoding="utf-8"))
     units, techs, wanted = {}, {}, set()
-    for group in groups:
-        row = cards[group["unit_id"]]
+    for unit_type, tech_map in sorted(catalog_doc["technologies"].items(), key=lambda item: catalog_doc["units"][item[0]]["id"]):
+        unit_id = catalog_doc["units"][unit_type]["id"]
+        row = cards[unit_id]
         portrait = row["advancePortraitName"]
-        units[group["type"]] = {"id": group["unit_id"], "name": row["name"], "portrait": portrait}
+        units[unit_type] = {"id": unit_id, "name": row["name"], "portrait": portrait}
         wanted.add(portrait)
-        for tech in group["technologies"]:
+        for tech in sorted(tech_map.values(), key=lambda t: t["id"]):
             row = technologies[tech["id"]]
             name, icon = row["name"], row["iconName"]
             tables = [term.split('/')[1] for term, languages in build_data._terms().items()

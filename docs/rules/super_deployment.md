@@ -42,7 +42,7 @@ Its formation stands where a settled one does, turned to face the middle
 `SuperDeploymentController.EnterTravel` sets each unit's life to its maximum
 times `superDeploymentLifeRate`, an FPoint product truncated to an integer:
 0.4, stored a hair under it, so 4813 starts at 1925.
-[`config/super_deployment.yaml`](../../config/super_deployment.yaml) holds the
+[`config/super_deployment.yaml`](../../catalogs/README.md) holds the
 rate and `superDeploymentTravelTime`, 8 seconds, as
 [`extract-super-deployment.py`](../../scripts/extract/extract-super-deployment.py)
 reads them from `Config`.
