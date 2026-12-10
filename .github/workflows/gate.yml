@@ -58,7 +58,7 @@ jobs:
           fi
 
           # The checks a pull request must pass, by job name: ci's Linux Rust
-          # and fixture jobs, plus docs'. Nix packages and the macOS adapter do
+          # and fixture jobs, plus docs'. Nix packages run only on master and do
           # not gate PRs. Every required job runs on every change, so each is
           # expected rather than discovered: a check that has not appeared yet is
           # one still to come, not one that was skipped. Adding a job means
