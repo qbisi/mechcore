@@ -643,12 +643,7 @@ impl ObservationPlan {
         layout: &mechcore_document::Layout,
         cancel: &AtomicBool,
     ) -> Result<Observation> {
-        self.run_with_catalog_and_parallelism(
-            catalog,
-            layout,
-            cancel,
-            crate::Parallelism::Serial,
-        )
+        self.run_with_catalog_and_parallelism(catalog, layout, cancel, crate::Parallelism::Serial)
     }
 
     /// Runs the plan on the supplied deployment in memory against an explicit catalog and

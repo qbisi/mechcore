@@ -134,7 +134,14 @@ async fn run_bot_solve(
     };
     let runtime = ComputeRuntime::new(parallel);
     let outcome = bot
-        .solve(problem, ref_id, Arc::clone(&ctx), timeout, parallel, runtime)
+        .solve(
+            problem,
+            ref_id,
+            Arc::clone(&ctx),
+            timeout,
+            parallel,
+            runtime,
+        )
         .await;
     let (raw_actions, meta) = match outcome {
         SolveOutcome::Answered { raw_actions, meta } => {
