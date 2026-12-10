@@ -32,7 +32,7 @@ keyboard interruption, or SIGTERM. The combined server log remains at
 | [`arena/`](arena/) | `random-player.py`, `game-ai-player.py`, `bot_round.py` | Two reference bots and their shared pure-stdlib Python 3 JSON-RPC 2.0 client. The random bot buys legal placements; the game AI models the game's computer opponent over expanded pure-JSON `problem` inputs. |
 | [`check/`](check/) | `check-docs.py`, `check-fixture-readers.py`, `check-scripts.sh` | the repository itself: CI runs all three, with `check-fixture-readers.py` holding that no crate's code reads a fixture |
 | this directory | `build_data.py` | the build's typed export, which every script reading the build imports |
-| this directory | `record-fights.py` | fight documents recorded with the game, keeping the recordings for a study, usually with instrument channels |
+| this directory | `record-fights.py`, `test_record_fights.py` | fight documents recorded with the game (`--level 0`), including `--update` mode to compare game vs simulator (`0 SIM_DIFF`), refresh outcomes/ticks, and report or optionally `--strip-asserts` cross-version-broken asserts |
 
 A script under a directory imports `build_data` from here; one whose file name
 is not a module name is loaded by path. `extract/build-catalog.py` runs the
