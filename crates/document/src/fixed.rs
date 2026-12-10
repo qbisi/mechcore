@@ -7,6 +7,7 @@ pub const LOGIC_DELTA_RAW: i64 = 0x0CCC_CCCC;
 /// `FPoint.RawSqrt`, the polynomial approximation of `FPCSMath.SqrtFastest`.
 /// Both the input and output are Q32.32 values. A negative input returns
 /// the native NaN sentinel; zero returns zero.
+#[inline]
 #[must_use]
 pub fn fpcs_sqrt_fastest(value: i64) -> i64 {
     if value < 0 {
@@ -50,6 +51,7 @@ pub fn fpcs_sqrt_fastest(value: i64) -> i64 {
 
 /// `FPoint.op_Multiply`: finite products retain their low 64 bits; its
 /// infinity and NaN sentinels are handled before the ordinary product.
+#[inline]
 #[must_use]
 #[allow(
     clippy::cast_possible_truncation,
@@ -71,16 +73,26 @@ pub fn q32_mul(left: i64, right: i64) -> i64 {
 }
 
 /// `FPoint.RawDiv`: Q32.32 division rounding the quotient's magnitude to nearest.
+#[inline]
 #[must_use]
 pub fn q32_div(numerator: i64, denominator: i64) -> i64 {
     if denominator == 0 {
         return if numerator < 0 { i64::MIN } else { i64::MAX };
     }
-    let scaled = u128::from(numerator.unsigned_abs()) << 32;
-    let divisor = u128::from(denominator.unsigned_abs());
-    let quotient = scaled / divisor;
-    let remainder = scaled % divisor;
-    let rounded = quotient.saturating_add(u128::from(remainder.saturating_mul(2) >= divisor));
+    let num_abs = numerator.unsigned_abs();
+    let den_abs = denominator.unsigned_abs();
+    let rounded = if u32::try_from(num_abs).is_ok() {
+        let scaled = num_abs << 32;
+        let quotient = scaled / den_abs;
+        let remainder = scaled % den_abs;
+        u128::from(quotient + u64::from(remainder >= den_abs.div_ceil(2)))
+    } else {
+        let scaled = u128::from(num_abs) << 32;
+        let divisor = u128::from(den_abs);
+        let quotient = scaled / divisor;
+        let remainder = scaled % divisor;
+        quotient.saturating_add(u128::from(remainder.saturating_mul(2) >= divisor))
+    };
     if (numerator < 0) == (denominator < 0) {
         i64::try_from(rounded).unwrap_or(i64::MAX)
     } else {
@@ -92,6 +104,7 @@ pub fn q32_div(numerator: i64, denominator: i64) -> i64 {
 }
 
 /// `FPoint.op_LessThan`: within 43 raw either way counts as equal, false against sentinel.
+#[inline]
 #[must_use]
 #[allow(
     clippy::cast_sign_loss,
@@ -107,6 +120,7 @@ pub fn fpoint_less_than(left: i64, right: i64) -> bool {
 }
 
 /// `FPoint.op_LessThanOrEqual`: differences of up to 43 raw count as equal.
+#[inline]
 #[must_use]
 pub fn fpoint_less_or_equal(left: i64, right: i64) -> bool {
     const NAN: i64 = i64::MIN + 1;
@@ -118,12 +132,14 @@ pub fn fpoint_less_or_equal(left: i64, right: i64) -> bool {
 }
 
 /// Native 2D magnitude via `fpcs_sqrt_fastest`.
+#[inline]
 #[must_use]
 pub fn native_q32_magnitude(x: i64, z: i64) -> i64 {
     fpcs_sqrt_fastest(q32_mul(x, x).saturating_add(q32_mul(z, z)))
 }
 
 /// Clamps `(dx, dz)` to `maximum` using native Q32.32 arithmetic.
+#[inline]
 #[must_use]
 pub fn clamp_magnitude_q32_raw(dx: i64, dz: i64, maximum: i64) -> (i64, i64) {
     let squared_magnitude = q32_mul(dx, dx).saturating_add(q32_mul(dz, dz));
@@ -154,4 +170,77 @@ pub fn q32_to_f64_rounded(raw: i64) -> f64 {
     let val = raw as f64 / Q32_ONE as f64;
     let rounded = (val * 10_000.0).round() / 10_000.0;
     if rounded == 0.0 { 0.0 } else { rounded }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn q32_div_reference(numerator: i64, denominator: i64) -> i64 {
+        if denominator == 0 {
+            return if numerator < 0 { i64::MIN } else { i64::MAX };
+        }
+        let scaled = u128::from(numerator.unsigned_abs()) << 32;
+        let divisor = u128::from(denominator.unsigned_abs());
+        let quotient = scaled / divisor;
+        let remainder = scaled % divisor;
+        let rounded = quotient.saturating_add(u128::from(remainder.saturating_mul(2) >= divisor));
+        if (numerator < 0) == (denominator < 0) {
+            i64::try_from(rounded).unwrap_or(i64::MAX)
+        } else {
+            i64::try_from(rounded)
+                .ok()
+                .and_then(i64::checked_neg)
+                .unwrap_or(i64::MIN)
+        }
+    }
+
+    #[test]
+    fn q32_div_fast_path_matches_u128_reference() {
+        let nums = [
+            0,
+            1,
+            -1,
+            2,
+            -2,
+            3,
+            -3,
+            7,
+            -7,
+            Q32_ONE - 1,
+            -(Q32_ONE - 1),
+            Q32_ONE,
+            -Q32_ONE,
+            i64::from(u32::MAX),
+            -i64::from(u32::MAX),
+            i64::from(u32::MAX) + 1,
+            -(i64::from(u32::MAX) + 1),
+            i64::MAX,
+            i64::MIN,
+        ];
+        let dens = [
+            0,
+            1,
+            -1,
+            2,
+            -2,
+            3,
+            -3,
+            4,
+            -4,
+            5,
+            -5,
+            Q32_ONE,
+            -Q32_ONE,
+            i64::from(u32::MAX),
+            -i64::from(u32::MAX),
+            i64::MAX,
+            i64::MIN,
+        ];
+        for n in nums {
+            for d in dens {
+                assert_eq!(q32_div(n, d), q32_div_reference(n, d), "n={n}, d={d}");
+            }
+        }
+    }
 }
