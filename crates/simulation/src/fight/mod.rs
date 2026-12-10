@@ -112,7 +112,6 @@ use mechcore_document::fixed::{C0_1_RAW, Q32_ONE};
 use mine::*;
 use motion::*;
 pub(crate) use preview::preview;
-pub use preview::{DeploymentPreview, PreviewAttackRelation, PreviewObject, PreviewRelation};
 use projectile::*;
 use random::GrRandom;
 pub(crate) use run::*;

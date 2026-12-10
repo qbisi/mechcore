@@ -3,44 +3,44 @@ use super::*;
 use serde_json::{Value, json};
 
 #[derive(Debug, Clone, Serialize)]
-pub struct PreviewRelation {
-    pub object: String,
-    pub in_range: u32,
-    pub out_of_range: u32,
+pub(crate) struct PreviewRelation {
+    pub(crate) object: String,
+    pub(crate) in_range: u32,
+    pub(crate) out_of_range: u32,
 }
 
 #[derive(Debug, Clone, Serialize)]
-pub struct PreviewAttackRelation {
-    pub object: String,
-    pub via_lock: String,
-    pub redirected_by: Option<&'static str>,
-    pub in_range: u32,
-    pub out_of_range: u32,
+pub(crate) struct PreviewAttackRelation {
+    pub(crate) object: String,
+    pub(crate) via_lock: String,
+    pub(crate) redirected_by: Option<&'static str>,
+    pub(crate) in_range: u32,
+    pub(crate) out_of_range: u32,
 }
 
 #[derive(Debug, Serialize)]
-pub struct PreviewObject {
-    pub id: String,
-    pub kind: &'static str,
-    pub side: &'static str,
-    pub index: Option<i32>,
-    pub name: String,
-    pub lock_basis: &'static str,
+pub(crate) struct PreviewObject {
+    pub(crate) id: String,
+    pub(crate) kind: &'static str,
+    pub(crate) side: &'static str,
+    pub(crate) index: Option<i32>,
+    pub(crate) name: String,
+    pub(crate) lock_basis: &'static str,
     /// Exact member-level initialization values; formation members can differ.
-    pub members: Vec<Value>,
-    pub locks: Vec<PreviewRelation>,
-    pub locked_by: Vec<PreviewRelation>,
-    pub attacks: Vec<PreviewAttackRelation>,
-    pub attacked_by: Vec<PreviewAttackRelation>,
+    pub(crate) members: Vec<Value>,
+    pub(crate) locks: Vec<PreviewRelation>,
+    pub(crate) locked_by: Vec<PreviewRelation>,
+    pub(crate) attacks: Vec<PreviewAttackRelation>,
+    pub(crate) attacked_by: Vec<PreviewAttackRelation>,
 }
 
 #[derive(Debug, Serialize)]
-pub struct DeploymentPreview {
-    pub seed: i32,
-    pub seed_source: &'static str,
-    pub boundary: &'static str,
-    pub tick: u64,
-    pub objects: Vec<PreviewObject>,
+pub(crate) struct DeploymentPreview {
+    pub(crate) seed: i32,
+    pub(crate) seed_source: &'static str,
+    pub(crate) boundary: &'static str,
+    pub(crate) tick: u64,
+    pub(crate) objects: Vec<PreviewObject>,
 }
 
 fn side(team: u32) -> &'static str {
@@ -440,12 +440,21 @@ fn attack_relation(
 mod tests {
     use super::*;
 
+    fn preview_document(document: &[u8]) -> Result<DeploymentPreview> {
+        let config = SimulationConfig::load()?;
+        let original = mechcore_document::parse_embedded_yaml(document).map_err(Error::new)?;
+        let (layout_seed, layout) =
+            crate::layout::compile_deployment(original.clone(), &config.units, true)?;
+        let seed = layout_seed.unwrap_or(1);
+        super::preview(&layout, &original, &config, seed, "layout")
+    }
+
     #[test]
     fn attack_forecasts_keep_locks_and_distinguish_walls_shields_and_crossing() {
         // Wall geometry from the native line-of-fire fixture; the crate test
         // states its layout and never reads the recording fixture.
         let wall = b"kind: layout\nseed: 4242\nround: 1\nblue:\n  units:\n  - {name: marksman, index: 0, position: {x: -90, y: -90}}\n  constructions:\n  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}\nred:\n  units:\n  - {name: marksman, index: 0, position: {x: 170, y: -20}}\n";
-        let result = crate::preview_document(wall, None).unwrap();
+        let result = preview_document(wall).unwrap();
         let shooter = result
             .objects
             .iter()
@@ -466,7 +475,7 @@ mod tests {
             let layout = format!(
                 "kind: layout\nseed: 4242\nround: 1\nblue:\n  units:\n  - {{name: {unit}, index: 0, position: {{x: 5, y: -30}}}}\nred:\n  units:\n  - {{name: marksman, index: 0, position: {{x: 0, y: -80}}}}\n  contraptions:\n  - {{name: shield, index: 1, position: {{x: 1, y: -81}}}}\n"
             );
-            let result = crate::preview_document(layout.as_bytes(), None).unwrap();
+            let result = preview_document(layout.as_bytes()).unwrap();
             let shooter = result
                 .objects
                 .iter()
@@ -530,7 +539,7 @@ mod tests {
 
     #[test]
     fn formation_graph_keeps_multiple_targets_ranges_and_reverse_edges() {
-        let result = crate::preview_document(MULTI.as_bytes(), None).unwrap();
+        let result = preview_document(MULTI.as_bytes()).unwrap();
         assert_eq!(result.tick, 0);
         let crawlers = result
             .objects
@@ -562,18 +571,18 @@ mod tests {
         }
         assert_eq!(
             serde_json::to_value(&result).unwrap(),
-            serde_json::to_value(crate::preview_document(MULTI.as_bytes(), None).unwrap()).unwrap()
+            serde_json::to_value(preview_document(MULTI.as_bytes()).unwrap()).unwrap()
         );
     }
 
     #[test]
     fn effective_properties_include_officer_effects_without_moving_members() {
-        let base = crate::preview_document(MULTI.as_bytes(), None).unwrap();
+        let base = preview_document(MULTI.as_bytes()).unwrap();
         let buffed = MULTI.replace(
             "blue:\n",
             "blue:\n  officers: [advanced_offensive_tactics]\n",
         );
-        let buffed = crate::preview_document(buffed.as_bytes(), None).unwrap();
+        let buffed = preview_document(buffed.as_bytes()).unwrap();
         let a = &base
             .objects
             .iter()
@@ -592,7 +601,12 @@ mod tests {
                 > a["attack_damage_ground"].as_i64().unwrap()
         );
         let config = SimulationConfig::load().unwrap();
-        let (_, layout) = crate::layout::compile_preview(MULTI.as_bytes(), &config.units).unwrap();
+        let (_, layout) = crate::layout::compile_deployment(
+            mechcore_document::parse_embedded_yaml(MULTI.as_bytes()).unwrap(),
+            &config.units,
+            true,
+        )
+        .unwrap();
         let mut simulation =
             Simulation::new_unprepared(&layout, &config.units, &config.towers, &config.maps, 42)
                 .unwrap();
@@ -616,9 +630,9 @@ mod tests {
 
     #[test]
     fn buildings_devices_and_overlapping_shields_keep_distinct_identities() {
-        let input=b"kind: layout\nround: 1\nblue:\n  units: []\n  constructions:\n  - {name: anti_armor_turret, index: 7, position: {x: -100, y: -50}}\n  contraptions:\n  - {name: shield, index: 0, position: {x: 0, y: -150}}\n  - {name: shield, index: 1, position: {x: 0, y: -150}}\n  - {name: interceptor, index: 2, position: {x: 5, y: -105}}\n  - {name: missile, index: 3, position: {x: 200, y: -100}}\nred:\n  units:\n  - {name: rhino, index: 0, position: {x: 105, y: -55}}\n";
-        let result = crate::preview_document(input, None).unwrap();
-        assert_eq!(result.seed_source, "default");
+        let input = b"kind: layout\nround: 1\nblue:\n  units: []\n  constructions:\n  - {name: anti_armor_turret, index: 7, position: {x: -100, y: -50}}\n  contraptions:\n  - {name: shield, index: 0, position: {x: 0, y: -150}}\n  - {name: shield, index: 1, position: {x: 0, y: -150}}\n  - {name: interceptor, index: 2, position: {x: 5, y: -105}}\n  - {name: missile, index: 3, position: {x: 200, y: -100}}\nred:\n  units:\n  - {name: rhino, index: 0, position: {x: 105, y: -55}}\n";
+        let result = preview_document(input).unwrap();
+        assert_eq!(result.seed_source, "layout");
         for id in [
             "blue/contraption/0",
             "blue/contraption/1",
@@ -640,6 +654,5 @@ mod tests {
             .find(|o| o.id == "blue/contraption/2")
             .unwrap();
         assert!(interceptor.locks.is_empty());
-        assert!(crate::preview_document(input, Some(0)).is_err());
     }
 }

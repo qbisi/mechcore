@@ -341,17 +341,6 @@ pub(crate) fn compile_with_seed(
     )
 }
 
-pub(crate) fn compile_preview(
-    bytes: &[u8],
-    units: &UnitConfigs,
-) -> Result<(Option<i32>, CompiledLayout)> {
-    compile_deployment(
-        mechcore_document::parse_embedded_yaml(bytes).map_err(Error::new)?,
-        units,
-        true,
-    )
-}
-
 #[allow(
     clippy::too_many_lines,
     reason = "compiles each admitted layout component through its existing owner"

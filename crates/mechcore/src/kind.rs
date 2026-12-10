@@ -153,10 +153,9 @@ impl Kind {
     /// reaches.
     pub(crate) const fn verbs(self) -> &'static [&'static str] {
         match self {
-            Self::Layout => &["verify", "convert", "diff", "play", "format", "preview"],
-            Self::Fight => &["verify", "convert", "diff", "play", "format"],
+            Self::Layout | Self::Fight => &["verify", "convert", "diff", "play", "format"],
             Self::Match => &["verify", "convert", "play", "format", "solve"],
-            Self::State => &["preview", "solve"],
+            Self::State => &["solve"],
             Self::Action | Self::Html => &[],
             Self::Mcfr => &["verify", "convert", "diff", "query", "play"],
             Self::Grbr => &["convert", "play"],
@@ -244,7 +243,7 @@ mod tests {
 
     /// The file verbs the command line holds.
     const VERBS: &[&str] = &[
-        "verify", "convert", "diff", "query", "play", "format", "preview", "solve",
+        "verify", "convert", "diff", "query", "play", "format", "solve",
     ];
 
     #[test]
@@ -323,6 +322,9 @@ mod tests {
         assert!(Kind::Grbr.require("play").is_ok());
         assert!(Kind::Html.verbs().is_empty());
         assert!(Kind::Fight.require("verify").is_ok());
+        assert!(Kind::State.require("solve").is_ok());
+        assert!(Kind::State.require("preview").is_err());
+        assert!(Kind::Layout.require("preview").is_err());
         assert!(
             Kind::State
                 .require("verify")

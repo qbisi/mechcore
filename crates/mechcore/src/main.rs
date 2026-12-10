@@ -13,7 +13,6 @@ mod kind;
 mod outcome;
 mod outcome_stats;
 mod play;
-mod preview;
 mod profile;
 mod query;
 mod rpc;
@@ -38,7 +37,6 @@ fn usage(program: &str) {
         "       {program} play <file> [--seed <i32>] [--port <u16>] [--no-open] [--no-cache]"
     );
     eprintln!("       {program} format <document.yaml> [--write] [--expanded]");
-    eprintln!("       {program} preview <layout|state> [--seed <i32>]");
     eprintln!(
         "       {program} arena new --blue <command> --red <command> [--seed <n>] [--map <id>] [--max-round <n>] [--base-core <n>] [--no-reinforce] [--full-tech] [--timeout <seconds>] [--parallel <n>] [--log <file.jsonl>]"
     );
@@ -88,7 +86,6 @@ pub(crate) fn dispatch(command: &str, arguments: Args) -> Option<Outcome> {
         "query" => query::run(arguments),
         "play" => play::run(arguments),
         "format" => format::run(arguments),
-        "preview" => preview::run(arguments),
         "arena" => arena::run(arguments),
         "rpc" => rpc::run(arguments),
         "solve" => solve::run(arguments),

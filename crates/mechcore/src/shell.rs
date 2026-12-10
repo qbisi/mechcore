@@ -49,13 +49,12 @@ without the game
                                   serve interactive playback over HTTP
   format <document.yaml> [--write] [--expanded]
                                   write documents in normal form
-  preview <layout|state>          effective attributes and initial target relations
 shell
   help                            this list
   quit | exit                     leave the shell";
 
 /// The commands a line may name beside the game's, which need no session.
-const SESSIONLESS: &[&str] = &["verify", "convert", "diff", "play", "format", "preview"];
+const SESSIONLESS: &[&str] = &["verify", "convert", "diff", "play", "format"];
 
 pub(crate) fn run() -> Result<(), String> {
     tokio::runtime::Builder::new_multi_thread()
@@ -330,8 +329,8 @@ mod tests {
             ["convert", "match.yaml", "--to", "layout", "--round", "2"]
         );
         assert_eq!(
-            words(r#"preview {kind: layout, note: "a b"}"#),
-            ["preview", r#"{kind: layout, note: "a b"}"#]
+            words(r#"verify {kind: layout, note: "a b"}"#),
+            ["verify", r#"{kind: layout, note: "a b"}"#]
         );
     }
 

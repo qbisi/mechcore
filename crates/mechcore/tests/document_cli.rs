@@ -889,10 +889,12 @@ fn shell_handles_help_sessionless_commands_and_rejects_obsolete_flags() {
     );
     let stdout = String::from_utf8(out.stdout).unwrap();
     assert!(stdout.contains("game launch"));
+    assert!(!stdout.contains("preview"));
     assert!(stdout.contains("\"valid\":true"));
 
     for bad in [
-        &["shell", "--json"][..],
+        &["preview", layout.to_str().unwrap()][..],
+        &["shell", "--json"],
         &["shell", "m.yaml", "--side", "blue"],
     ] {
         let refused = Command::new(env!("CARGO_BIN_EXE_mechcore"))
