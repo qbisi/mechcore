@@ -27,7 +27,7 @@ fn historical_rotation_changes_preparation_members_without_moving_combat_members
             4242,
         )
         .unwrap();
-        let members = |actors: &BTreeMap<u64, Actor>| {
+        let members = |actors: &ActorMap| {
             let mut positions = actors
                 .values()
                 .map(|actor| (actor.x_q32, actor.z_q32))

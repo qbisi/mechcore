@@ -518,7 +518,7 @@ fn metric_values(
     let actors = alive
         .then_some(&sim.actors)
         .into_iter()
-        .flat_map(|actors| actors.values())
+        .flat_map(super::ActorMap::values)
         .filter(|a| a.alive())
         .map(|a| {
             (

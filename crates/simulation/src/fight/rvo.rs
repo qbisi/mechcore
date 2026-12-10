@@ -46,8 +46,32 @@ const DEFAULT_SYMMETRY_BIAS: i64 = Q32_ONE / 10;
 // with the Q32.32 value 12. `UpdateAgentProperties` then copies that field to
 // the sampled RVO agent on every refresh.
 const DEFAULT_AGENT_TIME_HORIZON: i64 = Q32_ONE * 12;
+const DEFAULT_INVERSE_HORIZON: i64 = q32_div(Q32_ONE, DEFAULT_AGENT_TIME_HORIZON);
 const QUADTREE_LEAF_SIZE: u8 = 15;
 const QUADTREE_MAX_DEPTH: u8 = 11;
+
+// Precomputed native `Agent.Trace` step schedule: divides the Q32.32 iteration
+// counter by 50, subtracts that rounded quotient from one, and squares it.
+// Matches the runtime division/multiplication bit-for-bit without 100 u128
+// divisions per obstructed agent per tick.
+#[allow(
+    clippy::cast_possible_wrap,
+    reason = "TRACE_ITERATIONS is 50, well within i64"
+)]
+const TRACE_STEP_WEIGHTS: [i64; 50] = {
+    let mut table = [0_i64; 50];
+    let mut i = 0_usize;
+    while i < 50 {
+        let elapsed = q32_div(
+            (i as i64).saturating_mul(Q32_ONE),
+            TRACE_ITERATIONS.saturating_mul(Q32_ONE),
+        );
+        let remaining = Q32_ONE.saturating_sub(elapsed);
+        table[i] = q32_mul(remaining, remaining);
+        i += 1;
+    }
+    table
+};
 
 /// Native `GRPF.RVO.AgentSizeType` ordering.
 ///
@@ -126,8 +150,13 @@ impl FixedVec2 {
         fpcs_sqrt_fastest(q32_mul(self.x, self.x).saturating_add(q32_mul(self.y, self.y)))
     }
 
+    #[inline]
     pub(crate) fn normalized(self) -> Self {
-        let magnitude = self.magnitude();
+        self.normalized_with_magnitude(self.magnitude())
+    }
+
+    #[inline]
+    fn normalized_with_magnitude(self, magnitude: i64) -> Self {
         // Native `FVector2.Normalize()` returns zero only while the magnitude
         // is strictly below `FPoint.C1em5`; equality takes the division path.
         if normalization_divides(magnitude) {
@@ -437,18 +466,32 @@ impl<'a> NativeQuadtree<'a> {
         max_speed
     }
 
+    #[cfg(test)]
     fn query(&self, agent: &AgentInput) -> Vec<&'a AgentInput> {
+        let (indices, count) = self.query_indices(agent);
+        indices[..count]
+            .iter()
+            .map(|&index| &self.inputs[index])
+            .collect()
+    }
+
+    fn query_indices(&self, agent: &AgentInput) -> ([usize; MAX_NEIGHBOURS], usize) {
         let mut state = QuadtreeQueryState {
             agent,
-            neighbours: Vec::new(),
+            neighbours: [(0, 0); MAX_NEIGHBOURS],
+            neighbour_count: 0,
             max_radius: None,
+            max_radius_sq: 0,
         };
         self.query_rec(0, self.bounds, &mut state);
-        state
-            .neighbours
-            .into_iter()
-            .map(|(index, _)| &self.inputs[index])
-            .collect()
+        let mut out = [0_usize; MAX_NEIGHBOURS];
+        for (dst, &(index, _)) in out
+            .iter_mut()
+            .zip(state.neighbours[..state.neighbour_count].iter())
+        {
+            *dst = index;
+        }
+        (out, state.neighbour_count)
     }
 
     fn query_rec(&self, node_index: usize, rect: QuadtreeRect, state: &mut QuadtreeQueryState<'_>) {
@@ -474,12 +517,14 @@ impl<'a> NativeQuadtree<'a> {
                     candidate_index,
                     leaf_range_sq,
                     &mut state.neighbours,
+                    &mut state.neighbour_count,
                 );
-                let narrows_range = state.max_radius.is_none_or(|max_radius| {
-                    fpoint_less_than(returned_range_sq, q32_mul(max_radius, max_radius))
-                });
+                let narrows_range = state.max_radius.is_none()
+                    || fpoint_less_than(returned_range_sq, state.max_radius_sq);
                 if narrows_range {
-                    state.max_radius = Some(fpcs_sqrt_fastest(returned_range_sq));
+                    let radius = fpcs_sqrt_fastest(returned_range_sq);
+                    state.max_radius = Some(radius);
+                    state.max_radius_sq = q32_mul(radius, radius);
                 }
                 current = self.next[candidate_index];
             }
@@ -522,8 +567,10 @@ impl<'a> NativeQuadtree<'a> {
 
 struct QuadtreeQueryState<'a> {
     agent: &'a AgentInput,
-    neighbours: Vec<(usize, i64)>,
+    neighbours: [(usize, i64); MAX_NEIGHBOURS],
+    neighbour_count: usize,
     max_radius: Option<i64>,
+    max_radius_sq: i64,
 }
 
 fn insert_neighbour(
@@ -531,7 +578,8 @@ fn insert_neighbour(
     inputs: &[AgentInput],
     candidate_index: usize,
     range_sq: i64,
-    neighbours: &mut Vec<(usize, i64)>,
+    neighbours: &mut [(usize, i64); MAX_NEIGHBOURS],
+    neighbour_count: &mut usize,
 ) -> i64 {
     let candidate = &inputs[candidate_index];
     if candidate.key == agent.key
@@ -545,17 +593,31 @@ fn insert_neighbour(
         return range_sq;
     }
 
-    let insertion = neighbours
+    let len = *neighbour_count;
+    let insertion = neighbours[..len]
         .iter()
         .position(|(_, current)| fpoint_less_than(distance, *current))
-        .unwrap_or(neighbours.len());
-    neighbours.insert(insertion, (candidate_index, distance));
-    neighbours.truncate(MAX_NEIGHBOURS);
-    if neighbours.len() == MAX_NEIGHBOURS {
+        .unwrap_or(len);
+    if insertion < MAX_NEIGHBOURS {
+        let new_len = (len + 1).min(MAX_NEIGHBOURS);
+        if insertion + 1 < new_len {
+            neighbours.copy_within(insertion..new_len - 1, insertion + 1);
+        }
+        neighbours[insertion] = (candidate_index, distance);
+        *neighbour_count = new_len;
+    }
+    if *neighbour_count == MAX_NEIGHBOURS {
         neighbours[MAX_NEIGHBOURS - 1].1
     } else {
         range_sq
     }
+}
+
+const FPOINT_NAN: i64 = i64::MIN + 1;
+
+#[inline]
+const fn vec_has_nan(v: FixedVec2) -> bool {
+    v.x == FPOINT_NAN || v.y == FPOINT_NAN
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -564,15 +626,26 @@ struct VelocityObstacle {
     line2: FixedVec2,
     dir1: FixedVec2,
     dir2: FixedVec2,
+    normal1: FixedVec2,
+    normal2: FixedVec2,
+    scaled_normal1: FixedVec2,
+    scaled_normal2: FixedVec2,
     cutoff_line: FixedVec2,
     cutoff_dir: FixedVec2,
     circle_center: FixedVec2,
-    colliding: bool,
     radius: i64,
+    scale: i64,
+    #[cfg(test)]
     weight_factor: i64,
+    colliding: bool,
+    has_nan: bool,
 }
 
 impl VelocityObstacle {
+    #[allow(
+        clippy::too_many_lines,
+        reason = "precomputes colliding and non-colliding VO geometry and scaled normals in one constructor"
+    )]
     fn new(
         center: FixedVec2,
         offset: FixedVec2,
@@ -580,9 +653,10 @@ impl VelocityObstacle {
         inverse_horizon: i64,
         inverse_delta_time: i64,
     ) -> Self {
-        let circle_center = center.mul(inverse_horizon).add(offset);
-        let center_magnitude = center.magnitude();
+        let scaled_center = center.mul(inverse_horizon);
+        let circle_center = scaled_center.add(offset);
         let center_sqr_magnitude = center.sqr_magnitude();
+        let center_magnitude = fpcs_sqrt_fastest(center_sqr_magnitude);
         let radius_sq = q32_mul(radius, radius);
         let ratio = if radius_sq > 0 {
             // Native `Agent.VO..ctor` reads `center.sqrMagnitude`, divides it
@@ -598,12 +672,13 @@ impl VelocityObstacle {
         let weight_factor = Q32_ONE
             .saturating_add(q32_mul(Q32_ONE * 4, q32_exp(exponent)))
             .max(Q32_ONE);
+        let scale = q32_mul(VO_SCALE, weight_factor);
         // The build calls `FPoint.op_LessThan(centerMagnitude, radius)` and
         // enters the collision branch only when that strict comparison holds.
         // Exact contact therefore takes the non-colliding tangent path.
         if fpoint_less_than(center_magnitude, radius) {
             let line1 = center
-                .normalized()
+                .normalized_with_magnitude(center_magnitude)
                 .mul(
                     center_magnitude
                         .saturating_sub(radius)
@@ -612,28 +687,38 @@ impl VelocityObstacle {
                 .mul(COLLISION_RESPONSE)
                 .mul(inverse_delta_time)
                 .add(offset);
+            let dir1 = line1.sub(offset).clockwise_tangent().normalized();
+            let normal1 = dir1.counter_clockwise_tangent();
+            let has_nan = vec_has_nan(line1) || vec_has_nan(dir1);
             return Self {
                 line1,
                 line2: FixedVec2::ZERO,
-                dir1: line1.sub(offset).clockwise_tangent().normalized(),
+                dir1,
                 dir2: FixedVec2::ZERO,
+                normal1,
+                normal2: FixedVec2::ZERO,
+                scaled_normal1: normal1.mul(scale),
+                scaled_normal2: FixedVec2::ZERO,
                 cutoff_line: FixedVec2::ZERO,
                 cutoff_dir: FixedVec2::ZERO,
                 circle_center,
-                colliding: true,
                 radius: 0,
+                scale,
+                #[cfg(test)]
                 weight_factor,
+                colliding: true,
+                has_nan,
             };
         }
 
-        let scaled_center = center.mul(inverse_horizon);
         let scaled_radius = q32_mul(radius, inverse_horizon);
         let scaled_magnitude = scaled_center.magnitude();
-        let global_center = scaled_center.add(offset);
         let cutoff_distance = scaled_magnitude
             .saturating_sub(scaled_radius)
             .saturating_add(EPSILON);
-        let cutoff_relative = scaled_center.normalized().mul(cutoff_distance);
+        let cutoff_relative = scaled_center
+            .normalized_with_magnitude(scaled_magnitude)
+            .mul(cutoff_distance);
         let cutoff_line = cutoff_relative.add(offset);
         let cutoff_dir = cutoff_relative.counter_clockwise_tangent().normalized();
 
@@ -651,12 +736,19 @@ impl VelocityObstacle {
                 line2: FixedVec2::NAN,
                 dir1: FixedVec2::NAN,
                 dir2: FixedVec2::NAN,
+                normal1: FixedVec2::ZERO,
+                normal2: FixedVec2::ZERO,
+                scaled_normal1: FixedVec2::ZERO,
+                scaled_normal2: FixedVec2::ZERO,
                 cutoff_line,
                 cutoff_dir,
                 circle_center,
-                colliding: false,
                 radius: scaled_radius,
+                scale,
+                #[cfg(test)]
                 weight_factor,
+                colliding: false,
+                has_nan: true,
             };
         }
         let tangent_delta = fpcs_acos_fastest(cosine).abs();
@@ -670,74 +762,152 @@ impl VelocityObstacle {
             x: fpcs_cos_fastest(second_angle),
             y: fpcs_sin_fastest(second_angle),
         };
-        let line1 = circle_dir1.mul(scaled_radius).add(global_center);
-        let line2 = circle_dir2.mul(scaled_radius).add(global_center);
+        let line1 = circle_dir1.mul(scaled_radius).add(circle_center);
+        let line2 = circle_dir2.mul(scaled_radius).add(circle_center);
+        let dir1 = circle_dir1.clockwise_tangent();
+        let dir2 = circle_dir2.clockwise_tangent();
+        let normal1 = dir1.counter_clockwise_tangent();
+        let normal2 = dir2.counter_clockwise_tangent();
+        let has_nan = vec_has_nan(cutoff_line)
+            || vec_has_nan(cutoff_dir)
+            || vec_has_nan(line1)
+            || vec_has_nan(dir1)
+            || vec_has_nan(line2)
+            || vec_has_nan(dir2);
         Self {
             line1,
             line2,
-            dir1: circle_dir1.clockwise_tangent(),
-            dir2: circle_dir2.clockwise_tangent(),
+            dir1,
+            dir2,
+            normal1,
+            normal2,
+            scaled_normal1: normal1.mul(scale),
+            scaled_normal2: normal2.mul(scale),
             cutoff_line,
             cutoff_dir,
             circle_center,
-            colliding: false,
             radius: scaled_radius,
+            scale,
+            #[cfg(test)]
             weight_factor,
+            colliding: false,
+            has_nan,
         }
     }
 
-    fn signed_distance(line: FixedVec2, direction: FixedVec2, point: FixedVec2) -> i64 {
-        // FPoint arithmetic propagates NaN; comparisons against it are false.
-        if [line.x, line.y, direction.x, direction.y, point.x, point.y].contains(&(i64::MIN + 1)) {
-            return i64::MIN + 1;
-        }
-        let relative = point.sub(line);
+    #[inline]
+    fn signed_distance_finite(relative: FixedVec2, direction: FixedVec2) -> i64 {
         q32_mul(relative.x, direction.y).saturating_sub(q32_mul(direction.x, relative.y))
     }
 
-    fn gradient(self, point: FixedVec2) -> (FixedVec2, i64) {
+    #[inline]
+    fn gradient(&self, point: FixedVec2) -> (FixedVec2, i64) {
+        if self.has_nan || vec_has_nan(point) {
+            return (FixedVec2::ZERO, 0);
+        }
         if self.colliding {
-            let distance = Self::signed_distance(self.line1, self.dir1, point);
+            let distance = Self::signed_distance_finite(point.sub(self.line1), self.dir1);
             return if fpoint_greater_or_equal(distance, 0) {
-                (self.dir1.counter_clockwise_tangent(), distance)
+                (self.normal1, distance)
             } else {
                 (FixedVec2::ZERO, 0)
             };
         }
-        let cutoff_distance = Self::signed_distance(self.cutoff_line, self.cutoff_dir, point);
+        let cutoff_distance =
+            Self::signed_distance_finite(point.sub(self.cutoff_line), self.cutoff_dir);
         if fpoint_less_or_equal(cutoff_distance, 0) {
             return (FixedVec2::ZERO, 0);
         }
-        let distance1 = Self::signed_distance(self.line1, self.dir1, point);
-        let distance2 = Self::signed_distance(self.line2, self.dir2, point);
-        if !fpoint_greater_or_equal(distance1, 0) || !fpoint_greater_or_equal(distance2, 0) {
+        let rel1 = point.sub(self.line1);
+        let distance1 = Self::signed_distance_finite(rel1, self.dir1);
+        if !fpoint_greater_or_equal(distance1, 0) {
             return (FixedVec2::ZERO, 0);
         }
-        if fpoint_greater_than(point.sub(self.line1).dot(self.dir1), 0)
-            && fpoint_less_than(point.sub(self.line2).dot(self.dir2), 0)
-        {
+        let rel2 = point.sub(self.line2);
+        let distance2 = Self::signed_distance_finite(rel2, self.dir2);
+        if !fpoint_greater_or_equal(distance2, 0) {
+            return (FixedVec2::ZERO, 0);
+        }
+        if fpoint_greater_than(rel1.dot(self.dir1), 0) && fpoint_less_than(rel2.dot(self.dir2), 0) {
             let from_center = point.sub(self.circle_center);
             let distance = from_center.magnitude();
             return (
-                from_center.normalized(),
+                from_center.normalized_with_magnitude(distance),
                 self.radius.saturating_sub(distance),
             );
         }
         if fpoint_less_than(distance1, distance2) {
-            (self.dir1.counter_clockwise_tangent(), distance1)
+            (self.normal1, distance1)
         } else {
-            (self.dir2.counter_clockwise_tangent(), distance2)
+            (self.normal2, distance2)
         }
     }
 
-    fn scaled_gradient(self, point: FixedVec2) -> (FixedVec2, i64) {
-        let (mut gradient, mut weight) = self.gradient(point);
-        if fpoint_greater_than(weight, 0) {
-            let scale = q32_mul(VO_SCALE, self.weight_factor);
-            gradient = gradient.mul(scale);
-            weight = q32_mul(weight, scale).saturating_add(Q32_ONE);
+    #[inline]
+    fn scaled_gradient(&self, point: FixedVec2, point_is_nan: bool) -> (FixedVec2, i64) {
+        if self.has_nan || point_is_nan {
+            return (FixedVec2::ZERO, 0);
         }
-        (gradient, weight)
+        if self.colliding {
+            let distance = Self::signed_distance_finite(point.sub(self.line1), self.dir1);
+            if !fpoint_greater_or_equal(distance, 0) {
+                return (FixedVec2::ZERO, 0);
+            }
+            return if fpoint_greater_than(distance, 0) {
+                (
+                    self.scaled_normal1,
+                    q32_mul(distance, self.scale).saturating_add(Q32_ONE),
+                )
+            } else {
+                (self.normal1, distance)
+            };
+        }
+        let cutoff_distance =
+            Self::signed_distance_finite(point.sub(self.cutoff_line), self.cutoff_dir);
+        if fpoint_less_or_equal(cutoff_distance, 0) {
+            return (FixedVec2::ZERO, 0);
+        }
+        let rel1 = point.sub(self.line1);
+        let distance1 = Self::signed_distance_finite(rel1, self.dir1);
+        if !fpoint_greater_or_equal(distance1, 0) {
+            return (FixedVec2::ZERO, 0);
+        }
+        let rel2 = point.sub(self.line2);
+        let distance2 = Self::signed_distance_finite(rel2, self.dir2);
+        if !fpoint_greater_or_equal(distance2, 0) {
+            return (FixedVec2::ZERO, 0);
+        }
+        if fpoint_greater_than(rel1.dot(self.dir1), 0) && fpoint_less_than(rel2.dot(self.dir2), 0) {
+            let from_center = point.sub(self.circle_center);
+            let distance = from_center.magnitude();
+            let weight = self.radius.saturating_sub(distance);
+            let grad = from_center.normalized_with_magnitude(distance);
+            return if fpoint_greater_than(weight, 0) {
+                (
+                    grad.mul(self.scale),
+                    q32_mul(weight, self.scale).saturating_add(Q32_ONE),
+                )
+            } else {
+                (grad, weight)
+            };
+        }
+        if fpoint_less_than(distance1, distance2) {
+            if fpoint_greater_than(distance1, 0) {
+                (
+                    self.scaled_normal1,
+                    q32_mul(distance1, self.scale).saturating_add(Q32_ONE),
+                )
+            } else {
+                (self.normal1, distance1)
+            }
+        } else if fpoint_greater_than(distance2, 0) {
+            (
+                self.scaled_normal2,
+                q32_mul(distance2, self.scale).saturating_add(Q32_ONE),
+            )
+        } else {
+            (self.normal2, distance2)
+        }
     }
 }
 
@@ -750,6 +920,7 @@ pub(crate) fn solve_agents(
         return BTreeMap::new();
     };
     *capacity = tree.capacity();
+    let mut obstacles = Vec::with_capacity(MAX_NEIGHBOURS);
     inputs
         .iter()
         .map(|agent| {
@@ -764,16 +935,18 @@ pub(crate) fn solve_agents(
                     },
                 );
             }
-            let neighbours = tree.query(agent);
+            let (neighbour_indices, neighbour_count) = tree.query_indices(agent);
             // A construction of the agent's own group is still one of its
             // neighbours — it takes one of the twenty places, as the native
             // capture showed for a Crawler crossing its own wall — and yields
             // no velocity obstacle: twenty neighbours, seventeen obstacles.
-            let obstacles = neighbours
-                .into_iter()
-                .filter(|other| !(other.passable_by_own_group && other.group == agent.group))
-                .map(|other| neighbour_obstacle(agent, other, inverse_delta_time))
-                .collect::<Vec<_>>();
+            obstacles.clear();
+            for &index in &neighbour_indices[..neighbour_count] {
+                let other = &inputs[index];
+                if !(other.passable_by_own_group && other.group == agent.group) {
+                    obstacles.push(neighbour_obstacle(agent, other, inverse_delta_time));
+                }
+            }
             (agent.key, solve_agent(agent, &obstacles))
         })
         .collect()
@@ -826,7 +999,7 @@ fn neighbour_obstacle(
         center,
         center_velocity,
         radius,
-        q32_div(Q32_ONE, DEFAULT_AGENT_TIME_HORIZON),
+        DEFAULT_INVERSE_HORIZON,
         inverse_delta_time,
     )
 }
@@ -912,20 +1085,13 @@ fn trace(
     // FPoint.op_LessThan is not equivalent: a negative first score wraps the
     // internal subtraction and can be rejected even though it is the only
     // minimum (observed for a Fang avoidance solve).
+    let desired_speed_sq = q32_mul(agent.desired_speed, agent.desired_speed);
     let mut best_score = 0;
     let mut best_point = point;
-    for step_index in 0..TRACE_ITERATIONS {
-        // Native `Agent.Trace` divides the Q32.32 iteration counter by 50 and
-        // then subtracts that rounded quotient from one. Do not rewrite this
-        // as `(50 - i) / 50`: native fixed-point rounding can make the two
-        // schedules differ by raw units.
-        let elapsed = q32_div(
-            step_index.saturating_mul(Q32_ONE),
-            TRACE_ITERATIONS.saturating_mul(Q32_ONE),
-        );
-        let remaining = Q32_ONE.saturating_sub(elapsed);
-        let step = q32_mul(q32_mul(remaining, remaining), step_size);
-        let (gradient, score) = evaluate_gradient(agent, obstacles, point, desired_velocity);
+    for (step_index, &weight) in TRACE_STEP_WEIGHTS.iter().enumerate() {
+        let step = q32_mul(weight, step_size);
+        let (gradient, score) =
+            evaluate_gradient(agent, obstacles, point, desired_velocity, desired_speed_sq);
         if trace_score_replaces_incumbent(step_index, score, best_score) {
             best_score = score;
             best_point = point;
@@ -935,7 +1101,7 @@ fn trace(
     (best_point, best_score)
 }
 
-fn trace_score_replaces_incumbent(step_index: i64, score: i64, incumbent: i64) -> bool {
+fn trace_score_replaces_incumbent(step_index: usize, score: i64, incumbent: i64) -> bool {
     step_index == 0 || fpoint_less_than(score, incumbent)
 }
 
@@ -1001,11 +1167,13 @@ fn evaluate_gradient(
     obstacles: &[VelocityObstacle],
     point: FixedVec2,
     desired_velocity: FixedVec2,
+    desired_speed_sq: i64,
 ) -> (FixedVec2, i64) {
     let mut gradient = FixedVec2::ZERO;
     let mut value = 0;
+    let point_is_nan = vec_has_nan(point);
     for obstacle in obstacles {
-        let (candidate, weight) = obstacle.scaled_gradient(point);
+        let (candidate, weight) = obstacle.scaled_gradient(point, point_is_nan);
         if fpoint_greater_than(weight, value) {
             value = weight;
             gradient = candidate;
@@ -1022,10 +1190,10 @@ fn evaluate_gradient(
         value = value.saturating_add(q32_mul(desired_distance, DESIRED_VELOCITY_WEIGHT));
     }
     let speed_sq = point.sqr_magnitude();
-    let desired_speed_sq = q32_mul(agent.desired_speed, agent.desired_speed);
     if fpoint_less_than(desired_speed_sq, speed_sq) {
         // `FPoint.Sqrt` delegates to `FPCSMath.SqrtFastest` in the build.
         let speed = fpcs_sqrt_fastest(speed_sq);
+        let unit_point = point.div(speed);
         if fpoint_greater_than(speed, agent.max_speed) {
             value = value.saturating_add(q32_mul(
                 MAX_SPEED_WEIGHT,
@@ -1035,13 +1203,13 @@ fn evaluate_gradient(
             // the vector first and only then applies the scalar weight.  The
             // two Q32.32 truncations make this observably different from
             // `point * (weight / speed)`.
-            gradient = gradient.sub(point.div(speed).mul(MAX_SPEED_WEIGHT));
+            gradient = gradient.sub(unit_point.mul(MAX_SPEED_WEIGHT));
         }
         value = value.saturating_add(q32_mul(
             GRADIENT_SPEED_WEIGHT,
             speed.saturating_sub(agent.desired_speed),
         ));
-        gradient = gradient.sub(point.div(speed).mul(GRADIENT_SPEED_WEIGHT));
+        gradient = gradient.sub(unit_point.mul(GRADIENT_SPEED_WEIGHT));
     }
     (gradient, value)
 }
@@ -1061,15 +1229,21 @@ fn lerp(left: FixedVec2, right: FixedVec2, amount: i64) -> FixedVec2 {
     clippy::cast_possible_wrap,
     reason = "the 32-bit truncation and sign reinterpretation reproduce the build's Q32.32 arithmetic"
 )]
-pub(crate) fn q32_mul(left: i64, right: i64) -> i64 {
-    let low = ((u64::from(left as u32) * u64::from(right as u32)) >> 32) as i64;
+pub(crate) const fn q32_mul(left: i64, right: i64) -> i64 {
+    let low = (((left as u32 as u64) * (right as u32 as u64)) >> 32) as i64;
     (left >> 32)
         .wrapping_mul(right)
-        .wrapping_add((right >> 32).wrapping_mul(i64::from(left as u32)))
+        .wrapping_add((right >> 32).wrapping_mul(left as u32 as i64))
         .wrapping_add(low)
 }
 
-pub(crate) fn q32_div(numerator: i64, denominator: i64) -> i64 {
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_possible_wrap,
+    reason = "const-compatible Q32.32 saturation matches i64::try_from rounding semantics"
+)]
+pub(crate) const fn q32_div(numerator: i64, denominator: i64) -> i64 {
     if denominator == 0 {
         return if numerator < 0 { i64::MIN } else { i64::MAX };
     }
@@ -1077,19 +1251,27 @@ pub(crate) fn q32_div(numerator: i64, denominator: i64) -> i64 {
     // `(quotient + 1) >> 1`, so finite values round to nearest magnitude
     // rather than truncating toward zero. Restore the sign only after that
     // rounding step, matching the native routine.
-    let scaled = u128::from(numerator.unsigned_abs()) << 32;
-    let divisor = u128::from(denominator.unsigned_abs());
+    let scaled = (numerator.unsigned_abs() as u128) << 32;
+    let divisor = denominator.unsigned_abs() as u128;
     let quotient = scaled / divisor;
     let remainder = scaled % divisor;
-    let rounded = quotient.saturating_add(u128::from(remainder.saturating_mul(2) >= divisor));
+    let carry = if remainder.saturating_mul(2) >= divisor {
+        1_u128
+    } else {
+        0_u128
+    };
+    let rounded = quotient.saturating_add(carry);
     let negative = (numerator < 0) != (denominator < 0);
     if negative {
-        i64::try_from(rounded)
-            .ok()
-            .and_then(i64::checked_neg)
-            .unwrap_or(i64::MIN)
+        if rounded <= i64::MAX as u128 {
+            -(rounded as i64)
+        } else {
+            i64::MIN
+        }
+    } else if rounded <= i64::MAX as u128 {
+        rounded as i64
     } else {
-        i64::try_from(rounded).unwrap_or(i64::MAX)
+        i64::MAX
     }
 }
 
@@ -1563,9 +1745,17 @@ mod tests {
             )
         };
         let found = |agent: &AgentInput, candidate: AgentInput| {
-            let mut neighbours = Vec::new();
-            insert_neighbour(agent, &[candidate], 0, i64::MAX, &mut neighbours);
-            neighbours.len()
+            let mut neighbours = [(0, 0); MAX_NEIGHBOURS];
+            let mut neighbour_count = 0;
+            insert_neighbour(
+                agent,
+                &[candidate],
+                0,
+                i64::MAX,
+                &mut neighbours,
+                &mut neighbour_count,
+            );
+            neighbour_count
         };
         assert_eq!(found(&unit(1), wall(0)), 1, "the other side counts it");
         assert_eq!(found(&unit(0), wall(0)), 1, "and so does its own");
@@ -1583,6 +1773,23 @@ mod tests {
             solved(&[unit(1), wall(0)]),
             alone,
             "the other side avoids it"
+        );
+    }
+
+    #[test]
+    fn trace_step_weights_match_native_division_schedule() {
+        for (i, &weight) in TRACE_STEP_WEIGHTS.iter().enumerate() {
+            let step_index = i64::try_from(i).unwrap();
+            let elapsed = q32_div(
+                step_index.saturating_mul(Q32_ONE),
+                TRACE_ITERATIONS.saturating_mul(Q32_ONE),
+            );
+            let remaining = Q32_ONE.saturating_sub(elapsed);
+            assert_eq!(weight, q32_mul(remaining, remaining));
+        }
+        assert_eq!(
+            DEFAULT_INVERSE_HORIZON,
+            q32_div(Q32_ONE, DEFAULT_AGENT_TIME_HORIZON)
         );
     }
 }

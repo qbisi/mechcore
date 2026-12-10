@@ -18,12 +18,45 @@ pub(in crate::fight) struct FightQuadtreeNode<E> {
     pub(in crate::fight) children: Option<Box<[FightQuadtreeNode<E>; 4]>>,
 }
 
+/// Inline path from the quadtree root to a node (up to 12 levels, zero heap allocation).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+struct QuadtreePath {
+    steps: [u8; 12],
+    len: u8,
+}
+
+impl QuadtreePath {
+    const fn is_empty(self) -> bool {
+        self.len == 0
+    }
+
+    fn as_slice(&self) -> &[u8] {
+        &self.steps[..usize::from(self.len)]
+    }
+
+    fn push(&mut self, child_index: u8) {
+        self.steps[usize::from(self.len)] = child_index;
+        self.len += 1;
+    }
+
+    fn pop(&mut self) {
+        self.len -= 1;
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::fight) struct QuadtreeEntry {
+    range: TargetActorRect,
+    path: QuadtreePath,
+}
+
 /// A `FightQuadtree`: a side's units for the target trees, or a terrain
-/// controller's items, each with the range it was put in by.
+/// controller's items, each with the range it was put in by and its cached
+/// node path for O(depth) updates/removals.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::fight) struct FightQuadtree<E: Ord> {
     pub(in crate::fight) root: FightQuadtreeNode<E>,
-    pub(in crate::fight) ranges: BTreeMap<E, TargetActorRect>,
+    pub(in crate::fight) ranges: BTreeMap<E, QuadtreeEntry>,
     /// `MaxDepth`: a node this deep never splits.
     max_depth: u8,
 }
@@ -135,16 +168,42 @@ impl<E: Copy + Ord> FightQuadtreeNode<E> {
             .position(|child| child.rect.contains(range))
     }
 
-    pub(in crate::fight) fn insert(
+    fn copy_from(&mut self, source: &Self) {
+        self.rect = source.rect;
+        self.depth = source.depth;
+        self.elements.clone_from(&source.elements);
+        match (&mut self.children, &source.children) {
+            (Some(dst_children), Some(src_children)) => {
+                for (dst, src) in dst_children.iter_mut().zip(src_children.iter()) {
+                    dst.copy_from(src);
+                }
+            }
+            (dst, Some(src_children)) => {
+                *dst = Some(src_children.clone());
+            }
+            (dst, None) => {
+                *dst = None;
+            }
+        }
+    }
+
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "quadtree child index is always in 0..4"
+    )]
+    fn insert(
         &mut self,
         candidate: E,
-        ranges: &BTreeMap<E, TargetActorRect>,
+        ranges: &mut BTreeMap<E, QuadtreeEntry>,
         max_depth: u8,
+        path: &mut QuadtreePath,
     ) {
-        let range = ranges[&candidate];
+        let range = ranges[&candidate].range;
         if let Some(child_index) = self.child_containing(range) {
+            path.push(child_index as u8);
             self.children.as_mut().expect("observed child exists")[child_index]
-                .insert(candidate, ranges, max_depth);
+                .insert(candidate, ranges, max_depth, path);
+            path.pop();
             return;
         }
 
@@ -160,50 +219,41 @@ impl<E: Copy + Ord> FightQuadtreeNode<E> {
             // FightQuadtreeNode.Distribute scans the old list backwards.
             for index in (0..self.elements.len()).rev() {
                 let old = self.elements[index];
-                if let Some(child_index) = self.child_containing(ranges[&old]) {
+                if let Some(child_index) = self.child_containing(ranges[&old].range) {
                     self.elements.remove(index);
+                    path.push(child_index as u8);
                     self.children.as_mut().expect("split children exist")[child_index]
-                        .insert(old, ranges, max_depth);
+                        .insert(old, ranges, max_depth, path);
+                    path.pop();
                 }
             }
             if let Some(child_index) = self.child_containing(range) {
+                path.push(child_index as u8);
                 self.children.as_mut().expect("split children exist")[child_index]
-                    .insert(candidate, ranges, max_depth);
+                    .insert(candidate, ranges, max_depth, path);
+                path.pop();
                 return;
             }
         }
         self.elements.push(candidate);
+        ranges
+            .get_mut(&candidate)
+            .expect("quadtree entry exists")
+            .path = *path;
     }
 
-    pub(in crate::fight) fn find_path(&self, candidate: E, path: &mut Vec<usize>) -> bool {
-        if self.elements.contains(&candidate) {
-            return true;
-        }
-        let Some(children) = self.children.as_ref() else {
-            return false;
-        };
-        for (index, child) in children.iter().enumerate() {
-            path.push(index);
-            if child.find_path(candidate, path) {
-                return true;
-            }
-            path.pop();
-        }
-        false
-    }
-
-    pub(in crate::fight) fn node_at_path(&self, path: &[usize]) -> &Self {
+    fn node_at_path(&self, path: &[u8]) -> &Self {
         let mut node = self;
         for &index in path {
-            node = &node.children.as_ref().expect("quadtree child exists")[index];
+            node = &node.children.as_ref().expect("quadtree child exists")[usize::from(index)];
         }
         node
     }
 
-    pub(in crate::fight) fn node_at_path_mut(&mut self, path: &[usize]) -> &mut Self {
+    fn node_at_path_mut(&mut self, path: &[u8]) -> &mut Self {
         let mut node = self;
         for &index in path {
-            node = &mut node.children.as_mut().expect("quadtree child exists")[index];
+            node = &mut node.children.as_mut().expect("quadtree child exists")[usize::from(index)];
         }
         node
     }
@@ -211,12 +261,22 @@ impl<E: Copy + Ord> FightQuadtreeNode<E> {
     /// `FightQuadtreeNode.Query`: a node the range overlaps answers its
     /// elements, then each child's, children in order.
     fn query(&self, overlaps: &impl Fn(TargetActorRect) -> bool, found: &mut Vec<E>) -> bool {
+        self.query_visit(overlaps, &mut |elem| found.push(elem))
+    }
+
+    fn query_visit(
+        &self,
+        overlaps: &impl Fn(TargetActorRect) -> bool,
+        visit: &mut impl FnMut(E),
+    ) -> bool {
         if !overlaps(self.rect) {
             return false;
         }
-        found.extend(self.elements.iter().copied());
+        for &element in &self.elements {
+            visit(element);
+        }
         for child in self.children.iter().flat_map(|children| children.iter()) {
-            child.query(overlaps, found);
+            child.query_visit(overlaps, visit);
         }
         true
     }
@@ -251,12 +311,25 @@ impl<E: Copy + Ord> FightQuadtree<E> {
         self.insert_range(candidate, TargetActorRect::around(x_q32, z_q32, radius));
     }
 
+    pub(in crate::fight) const fn max_depth(&self) -> u8 {
+        self.max_depth
+    }
+
+    /// Copies the spatial node structure in place for read-only queries,
+    /// reusing existing child boxes and element vectors without copying `ranges`.
+    pub(in crate::fight) fn copy_for_query_from(&mut self, source: &Self) {
+        self.max_depth = source.max_depth;
+        self.root.copy_from(&source.root);
+    }
+
     /// `FightQuadtree.Insert` of an element by its bounds: into the deepest
     /// node holding them, the root when they leave the battlefield.
     pub(in crate::fight) fn insert_range(&mut self, candidate: E, range: TargetActorRect) {
-        self.ranges.insert(candidate, range);
+        let mut path = QuadtreePath::default();
+        self.ranges.insert(candidate, QuadtreeEntry { range, path });
         if self.root.rect.contains(range) {
-            self.root.insert(candidate, &self.ranges, self.max_depth);
+            self.root
+                .insert(candidate, &mut self.ranges, self.max_depth, &mut path);
         } else {
             self.root.elements.push(candidate);
         }
@@ -267,20 +340,16 @@ impl<E: Copy + Ord> FightQuadtree<E> {
         self.root.rename_elements(rename);
         self.ranges = std::mem::take(&mut self.ranges)
             .into_iter()
-            .map(|(element, range)| (rename(element), range))
+            .map(|(element, entry)| (rename(element), entry))
             .collect();
     }
 
     /// Takes an element out, keeping the order of the rest.
     pub(in crate::fight) fn remove(&mut self, candidate: E) {
-        if !self.ranges.contains_key(&candidate) {
+        let Some(entry) = self.ranges.remove(&candidate) else {
             return;
-        }
-        let mut path = Vec::new();
-        if !self.root.find_path(candidate, &mut path) {
-            return;
-        }
-        let node = self.root.node_at_path_mut(&path);
+        };
+        let node = self.root.node_at_path_mut(entry.path.as_slice());
         if let Some(index) = node
             .elements
             .iter()
@@ -288,9 +357,12 @@ impl<E: Copy + Ord> FightQuadtree<E> {
         {
             node.elements.remove(index);
         }
-        self.ranges.remove(&candidate);
     }
 
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "quadtree child index is always in 0..4"
+    )]
     pub(in crate::fight) fn position_changed(
         &mut self,
         candidate: E,
@@ -298,34 +370,32 @@ impl<E: Copy + Ord> FightQuadtree<E> {
         z_q32: i64,
         radius: i64,
     ) {
-        if !self.ranges.contains_key(&candidate) {
-            self.insert(candidate, x_q32, z_q32, radius);
-            return;
-        }
-        let mut path = Vec::new();
-        if !self.root.find_path(candidate, &mut path) {
-            self.insert(candidate, x_q32, z_q32, radius);
-            return;
-        }
-
         let new_range = TargetActorRect::around(x_q32, z_q32, radius);
-        self.ranges.insert(candidate, new_range);
-        if self.root.node_at_path(&path).rect.contains(new_range) {
-            let Some(child_index) = self.root.node_at_path(&path).child_containing(new_range)
-            else {
+        let Some(entry) = self.ranges.get_mut(&candidate) else {
+            self.insert_range(candidate, new_range);
+            return;
+        };
+        let mut path = entry.path;
+        entry.range = new_range;
+
+        let current = self.root.node_at_path(path.as_slice());
+        if current.rect.contains(new_range) {
+            let Some(child_index) = current.child_containing(new_range) else {
                 return;
             };
-            let node = self.root.node_at_path_mut(&path);
+            let node = self.root.node_at_path_mut(path.as_slice());
             let index = node
                 .elements
                 .iter()
                 .position(|element| *element == candidate)
                 .expect("located quadtree element exists");
             node.elements.remove(index);
+            path.push(child_index as u8);
             node.children.as_mut().expect("located child exists")[child_index].insert(
                 candidate,
-                &self.ranges,
+                &mut self.ranges,
                 self.max_depth,
+                &mut path,
             );
             return;
         }
@@ -335,19 +405,28 @@ impl<E: Copy + Ord> FightQuadtree<E> {
         if path.is_empty() {
             return;
         }
-        let node = self.root.node_at_path_mut(&path);
+        let node = self.root.node_at_path_mut(path.as_slice());
         let index = node
             .elements
             .iter()
             .position(|element| *element == candidate)
             .expect("located quadtree element exists");
         node.elements.remove(index);
-        while !path.is_empty() && !self.root.node_at_path(&path).rect.contains(new_range) {
+        while !path.is_empty()
+            && !self
+                .root
+                .node_at_path(path.as_slice())
+                .rect
+                .contains(new_range)
+        {
             path.pop();
         }
-        self.root
-            .node_at_path_mut(&path)
-            .insert(candidate, &self.ranges, self.max_depth);
+        self.root.node_at_path_mut(path.as_slice()).insert(
+            candidate,
+            &mut self.ranges,
+            self.max_depth,
+            &mut path,
+        );
     }
 
     /// `FightQuadtree.Query` for a square of full width `size` around a
@@ -361,6 +440,20 @@ impl<E: Copy + Ord> FightQuadtree<E> {
         center_z_q32: i64,
         size_q32: i64,
     ) -> Vec<E> {
+        let mut found = Vec::new();
+        self.query_square_visit(center_x_q32, center_z_q32, size_q32, &mut |elem| {
+            found.push(elem);
+        });
+        found
+    }
+
+    pub(in crate::fight) fn query_square_visit(
+        &self,
+        center_x_q32: i64,
+        center_z_q32: i64,
+        size_q32: i64,
+        visit: &mut impl FnMut(E),
+    ) {
         let overlaps = |rect: TargetActorRect| {
             let axis = |min: i64, max: i64, center: i64| {
                 let twice_delta =
@@ -369,11 +462,11 @@ impl<E: Copy + Ord> FightQuadtree<E> {
             };
             axis(rect.min_x, rect.max_x, center_x_q32) && axis(rect.min_z, rect.max_z, center_z_q32)
         };
-        let mut found = Vec::new();
-        if !self.root.query(&overlaps, &mut found) {
-            found.extend(self.root.elements.iter().copied());
+        if !self.root.query_visit(&overlaps, visit) {
+            for &element in &self.root.elements {
+                visit(element);
+            }
         }
-        found
     }
 
     /// `FightQuadtree.Query` for a rect: the root's elements always, then,
@@ -484,7 +577,7 @@ impl<E: Copy + Ord> FightQuadtree<E> {
 /// Each side's `FightTeam.mechQuadtree`: its units alone, in the order the
 /// target trees take them.
 pub(in crate::fight) fn initialize_mech_quadtrees(
-    actors: &BTreeMap<u64, Actor>,
+    actors: &ActorMap,
     prepared: &[FightActorRef],
 ) -> BTreeMap<u32, TargetActorQuadtree> {
     let mut trees = BTreeMap::<u32, TargetActorQuadtree>::new();
@@ -507,7 +600,7 @@ pub(in crate::fight) fn initialize_mech_quadtrees(
 }
 
 pub(in crate::fight) fn initialize_target_quadtrees(
-    actors: &BTreeMap<u64, Actor>,
+    actors: &ActorMap,
     buildings: &[BuildingState],
     prepared: &[FightActorRef],
 ) -> BTreeMap<u32, TargetActorQuadtree> {
@@ -1124,13 +1217,16 @@ impl Simulation {
         } else {
             (&self.target_quadtrees, source.x_q32, source.z_q32)
         };
-        Some(
-            trees
-                .iter()
-                .filter(|(team, _)| **team != source.team)
-                .flat_map(|(_, tree)| tree.query_square(x_q32, z_q32, radius_q32.saturating_mul(2)))
-                .collect(),
-        )
+        let size_q32 = radius_q32.saturating_mul(2);
+        let mut candidates = BTreeSet::new();
+        for (&team, tree) in trees {
+            if team != source.team {
+                tree.query_square_visit(x_q32, z_q32, size_q32, &mut |actor| {
+                    candidates.insert(actor);
+                });
+            }
+        }
+        Some(candidates)
     }
 
     /// `MainSkillSearchTargetController`: the other side's candidates around

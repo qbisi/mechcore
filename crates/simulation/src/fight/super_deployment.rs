@@ -19,7 +19,7 @@ use crate::data::{Channel, Entry};
 use crate::{Error, Result};
 
 use super::{
-    Actor, NATIVE_LOGIC_DELTA_Q32, Q32_ONE, Simulation,
+    ActorMap, NATIVE_LOGIC_DELTA_Q32, Q32_ONE, Simulation,
     rvo::{fpoint_greater_or_equal, q32_div, q32_mul},
 };
 
@@ -81,7 +81,7 @@ pub(in crate::fight) struct Travel {
 /// `SuperDeploymentController.EnterTravel` for every travelling unit: each
 /// side's controller, and each unit on the share of its life it starts with.
 pub(in crate::fight) fn enter_travel(
-    actors: &mut BTreeMap<u64, Actor>,
+    actors: &mut ActorMap,
     travel_time_rates: &BTreeMap<u32, i64>,
 ) -> Result<BTreeMap<u32, Travel>> {
     let config = SuperDeploymentConfig::load()?;
