@@ -363,4 +363,36 @@ red:
             "{unknown}"
         );
     }
+
+    #[test]
+    fn every_embedded_catalog_compiles_for_simulation_and_combat_catalog() {
+        let doc_registry = mechcore_document::CatalogRegistry::embedded().expect("doc registry");
+        let sim_registry = SimulationCatalogRegistry::embedded().expect("sim registry");
+        let builds = doc_registry.builds();
+        assert!(
+            builds.len() >= 2,
+            "expected multiple embedded catalogs, got {builds:?}"
+        );
+        for build in builds {
+            let sim = sim_registry.get(build).unwrap_or_else(|err| {
+                panic!("failed to compile simulation catalog {build}: {err}")
+            });
+            assert_eq!(sim.build(), build);
+            let combat = crate::catalog::combat_catalog_for(Some(build))
+                .unwrap_or_else(|err| panic!("failed to project combat catalog {build}: {err}"));
+            assert_eq!(combat["build"].as_str(), Some(build));
+            assert!(
+                combat["units"]
+                    .as_object()
+                    .is_some_and(|units| !units.is_empty()),
+                "empty combat units for {build}"
+            );
+            assert!(
+                combat["equipments"]
+                    .as_object()
+                    .is_some_and(|equipments| !equipments.is_empty()),
+                "empty combat equipments for {build}"
+            );
+        }
+    }
 }

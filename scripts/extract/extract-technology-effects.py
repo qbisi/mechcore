@@ -405,7 +405,7 @@ def rows_by_id() -> dict[int, dict]:
                         effect[field] = [raw(value) for value in row[source]]
                 for field, source, owner in SUBCLASS_SCALARS + SET_SCALARS:
                     if kind == owner:
-                        effect[field] = raw(row[source])
+                        effect[field] = raw(row.get(source, 0))
                 for field, source in FLAGS:
                     effect[field] = bool(row.get(source))
                 rows[row["id"]] = effect
@@ -426,6 +426,7 @@ def special(row: dict) -> list[str]:
               else WRECKAGE_FIELDS if row["kind"] == WRECKAGE
               else {field for _, field in REBIRTH_FIELDS} if row["kind"] == REBIRTH
               else DEAD_ACID_FIELDS if row["kind"] == DEAD_ACID
+              else {"buffID"} if row["kind"] == "moveAbilityRangeItemTechDatas"
               else set())
     return sorted(
         field
@@ -779,6 +780,8 @@ def main() -> int:
             lines += buff_lines(row["row"], buffs)
         if row["kind"] == "secondaryDamageIntensifyTechDatas" and row["row"].get("hitEMPBuffID"):
             lines += buff_row_lines(buffs[row["row"]["hitEMPBuffID"]], "    ")
+        if row["kind"] == "moveAbilityRangeItemTechDatas" and row["row"].get("buffID"):
+            lines += buff_row_lines(buffs[row["row"]["buffID"]], "    ")
         if row["kind"] == DEAD_ACID:
             source = row["row"]
             lines.append("    dead_acid:")

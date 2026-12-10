@@ -73,6 +73,10 @@ BUFF_RATES = {
     "lifeChangeRate": "life_change_rate",
     "stepTime": "step_time",
 }
+BUFF_OPTIONAL_RATES = {
+    "attackRangeChangeRate": "attack_range_rate",
+    "extraAttackRangeChangeRate": "extra_attack_range_rate",
+}
 BUFF_FLAGS = (
     ("isAdditiveMode", "additive"),
     ("debuff", "debuff"),
@@ -85,8 +89,8 @@ BUFF_ZERO = (
     "maxLifeChangeRate", "lifeChangeDisposableValue",
     "currentLifeDisposableChangeRate", "speedChangeValue", "attackDurationChangeRate",
     "extraAttackDurationChangeRate", "damageChangeRate",
-    "attackRangeChangeValue", "extraAttackRangeChangeValue", "attackRangeChangeRate",
-    "extraAttackRangeChangeRate", "summonUnitID", "freeze", "disableRecover",
+    "attackRangeChangeValue", "extraAttackRangeChangeValue",
+    "summonUnitID", "freeze", "disableRecover",
     "isAdditiveEffect", "isDeadingLeavingRangeItem", "disableSkill",
 )
 
@@ -126,6 +130,10 @@ def buff_lines(buff):
     for field, name in BUFF_RATES.items():
         value = raw(buff.get(field, 0))
         lines.append(f"      {name}: {value}{reading(value)}")
+    for field, name in BUFF_OPTIONAL_RATES.items():
+        value = raw(buff.get(field, 0))
+        if value:
+            lines.append(f"      {name}: {value}{reading(value)}")
     return lines
 
 

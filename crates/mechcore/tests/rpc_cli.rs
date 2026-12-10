@@ -986,6 +986,39 @@ fn rpc_catalog_rejects_invalid_params() {
 }
 
 #[test]
+fn rpc_catalog_serves_every_embedded_build() {
+    let registry = mechcore_document::CatalogRegistry::embedded().unwrap();
+    let builds = registry.builds();
+    assert!(
+        builds.len() >= 2,
+        "expected multiple embedded catalogs, got {builds:?}"
+    );
+    let requests: Vec<String> = builds
+        .iter()
+        .enumerate()
+        .map(|(index, build)| {
+            json!({
+                "jsonrpc": "2.0",
+                "id": index + 1,
+                "method": "catalog",
+                "params": {"build": build}
+            })
+            .to_string()
+        })
+        .collect();
+    let request_refs: Vec<&str> = requests.iter().map(String::as_str).collect();
+    let (replies, stderr, status) = roundtrip(&request_refs, &[]);
+    assert!(status.success(), "stderr={stderr}");
+    for (index, build) in builds.iter().enumerate() {
+        let id = index + 1;
+        let reply = replies.iter().find(|r| r["id"] == id).unwrap();
+        assert_eq!(reply["result"]["schema_version"], 1);
+        assert_eq!(reply["result"]["build"], *build);
+        assert!(reply["result"].get("version").is_none());
+    }
+}
+
+#[test]
 fn rpc_catalog_export_and_param_validation() {
     let omit_params = json!({"jsonrpc": "2.0", "id": 1, "method": "catalog"});
     let empty_params = json!({"jsonrpc": "2.0", "id": 2, "method": "catalog", "params": {}});
