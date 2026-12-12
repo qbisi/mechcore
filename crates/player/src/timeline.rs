@@ -71,6 +71,8 @@ pub struct Timeline {
     pub score_sources: Vec<ScoreSource>,
     pub field: Field,
     pub regions: Vec<DeploymentRegion>,
+    /// Deployed footprints by recorded formation ID, including standalone fights.
+    pub formation_bounds: BTreeMap<u64, crate::Stance>,
     pub units: Vec<Unit>,
     pub buildings: Vec<Building>,
     pub projectiles: Vec<Projectile>,
@@ -546,6 +548,34 @@ pub fn timeline_with(
         }
     }
     let mut timeline = builder.finish(recording.producer().as_str(), ticks, layout.round);
+    for f in &recording.identities().formations {
+        let side = match f.team_id {
+            0 => &layout.blue,
+            1 => &layout.red,
+            _ => continue,
+        };
+        let Some(unit) = side
+            .units
+            .iter()
+            .find(|unit| unit.index == f.placement_index)
+        else {
+            continue;
+        };
+        if let Some(extents) = mechcore_document::compile::unit_footprint_with(
+            catalog,
+            &unit.type_name,
+            unit.position,
+            unit.rotated.unwrap_or(false),
+        ) {
+            let stance = crate::lead_in::placement_stance(
+                f.team_id,
+                unit.position,
+                extents,
+                unit.level.unwrap_or(1),
+            );
+            timeline.formation_bounds.insert(f.formation_id, stance);
+        }
+    }
     {
         timeline.rosters = [&layout.blue, &layout.red]
             .map(|side| crate::unit_roster_with(catalog, side, &[], None));
@@ -1086,6 +1116,7 @@ impl<'a> Builder<'a> {
                 half_depth: self.reach.1 + MARGIN,
             },
             regions,
+            formation_bounds: BTreeMap::new(),
             units: self.units.into_values().collect(),
             buildings: self.buildings.into_values().collect(),
             projectiles: self.projectiles.into_values().collect(),

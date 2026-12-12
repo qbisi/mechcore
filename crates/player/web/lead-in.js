@@ -198,7 +198,7 @@ const LeadIn = (() => {
   // turned with the region's facing, turned once more if the formation was
   // rotated differently, and fitted to the footprint.
   function membersAt(f, s) {
-    const last = f.last;
+    const last = f.last || f.opening || s;
     const turn = wrap(s.facing - last.facing);
     const a = rad(turn), cos = Math.cos(a), sin = Math.sin(a);
     const quarter = Math.round(turn / 900) % 2 !== 0;
@@ -705,7 +705,7 @@ const LeadIn = (() => {
         const s = hist.after;
         const appear = span(k, 0.45, 0.6), fade = 1 - span(k, 0.85, 1);
         if (appear <= 0) continue;
-        plate(c, h.sx(s.x), h.sy(s.z + s.d / 2) - 10 * ui - 6 * ui * (1 - easeOut(appear)), ui, appear * fade, team,
+        plate(c, h.sx(s.x, s.z + s.d / 2), h.sy(s.z + s.d / 2, s.x) - 10 * ui - 6 * ui * (1 - easeOut(appear)), ui, appear * fade, team,
           `Lv ${hist.before.level}`, `Lv ${hist.after.level}`, span(k, 0.55, 0.7));
       } else if (!ANIMATED.has(entry.action) && entry.formations?.length) {
         const pulse = Math.sin(Math.PI * k);
@@ -713,7 +713,7 @@ const LeadIn = (() => {
           const fs = state.formations.find((x) => x.f === f);
           const s = fs?.stance || fs?.active?.after || fs?.active?.before;
           if (!s) continue;
-          diamond(c, h.sx(s.x), h.sy(s.z + s.d / 2) - 11 * ui, ui, 0.85 * pulse, team);
+          diamond(c, h.sx(s.x, s.z + s.d / 2), h.sy(s.z + s.d / 2, s.x) - 11 * ui, ui, 0.85 * pulse, team);
         }
       }
     }
@@ -726,7 +726,7 @@ const LeadIn = (() => {
         const promoted = doneChanges.some((dc) => dc.entry.action === 'upgrade_unit') && !activeUpgrade.has(f.i);
         if (!promoted) continue;
         const team = h.teams[f.team];
-        levelPill(c, h.sx(stance.x), h.sy(stance.z + stance.d / 2) - 11 * ui, ui, 0.88 * persistAlpha, team, `↑Lv.${stance.level}`);
+        levelPill(c, h.sx(stance.x, stance.z + stance.d / 2), h.sy(stance.z + stance.d / 2, stance.x) - 11 * ui, ui, 0.88 * persistAlpha, team, `↑Lv.${stance.level}`);
       }
     }
   }
@@ -800,5 +800,5 @@ const LeadIn = (() => {
     c.restore();
   }
 
-  return { prepare, sample, supplyAt, describe, formationTechs, combatTechs, draw, drawOverlay, membersAt, ANIMATED };
+  return { prepare, sample, supplyAt, describe, formationTechs, combatTechs, draw, drawOverlay, membersAt, metres, ANIMATED };
 })();

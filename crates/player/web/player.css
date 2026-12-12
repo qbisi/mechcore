@@ -179,6 +179,9 @@ html, body {
 #fullscreen .exit, #fullscreen.active .enter { display: none; }
 #fullscreen.active .exit { display: inline; }
 #play.playing .pause-icon { display: inline; }
+#view-mode { display:flex; flex:none; padding:2px; gap:2px; background:#0b111bc9; border:1px solid #526479; border-radius:6px; }
+#view-mode button { width:34px; height:24px; font:600 12px/1 system-ui,sans-serif; color:#adbdd1; }
+#view-mode button[aria-pressed="true"] { color:#ecfaff; background:#165577; box-shadow:inset 0 0 0 1px #4295b9; }
 #controls button:hover, #controls select:hover, #display-settings summary:hover { color: #38bdf8; }
 #controls button:disabled { opacity: .25; cursor: default; }
 #controls button[hidden], #controls select[hidden] { display: none; }

@@ -1,8 +1,8 @@
 # mechcore-player
 
-Plays an MCFR recording back as a flat, top-down picture of the battlefield:
-the map's towers, the constructions, the shields, the units and their shots,
-moving and fighting as the recording says they did.
+Plays an MCFR recording back in a top-down 2D view or on a 3D board.
+Both show the map's towers, constructions, shields, units and shots on the
+same timeline.
 During the deployment lead-in, formations newly joined or delivered in that
 round (`joined`, `delivered`, or purchased/reinforced during the round) receive
 a blue or red dashed rectangular outline matching their occupied deployment
@@ -35,6 +35,14 @@ view centre. Hold a key to keep moving, including while paused. Dragging pans,
 the wheel zooms at the pointer, and the bottom bar seeks through the fight
 with each side's losses marked along it.
 
+Choose 2D or 3D on the bottom bar or press V. Switching keeps the playhead,
+playback state, speed, camera centre and zoom relative to the fit of each
+view. The default is 2D. Append `#3d` to the page URL to start in 3D.
+Right-drag or Shift-drag to orbit the board. Drag up for a steeper view,
+down for a lower one. R resets the angle, pan and zoom.
+The player creates a WebGL 2 context on first use of 3D and falls
+back to 2D if the context is unavailable or lost.
+
 A match file plays every completed deployment in one page. When a round records
 deployment decisions, `web/lead-in.js` replays them ahead of tick 1 from
 `window.player.startTick` through `0`, running blue and red on independent clocks
@@ -63,7 +71,7 @@ the previous/next buttons are hidden for a single round. The lower controls
 overlay the map on a transparent-to-dark gradient: a full-width seek bar
 above the button row shows elapsed progress, loss marks and the settlement
 tail. The row contains playback, round navigation, elapsed/total time, round
-selection, speed (0.5×, 1.0×, 2.0× or 4.0×), settings, fit and SVG export. A compact dark settings
+selection, speed (0.5×, 1.0×, 2.0× or 4.0×), view, settings, fit and image export. A compact dark settings
 popover lists life bars, damage numbers and the skills/equipment panel with labels on the left and cyan
 on/grey off switches on the right. Focusing a switch and pressing Space
 toggles it without starting playback.
@@ -92,7 +100,7 @@ round's field bounds change. Interactive camera zoom and pan do not change
 that natural scale. Available viewport width still bounds bar length, and
 the lower playback controls retain their own responsive layout.
 The rendered ground extends 30 metres beyond each map edge; deployment
-regions and simulation bounds stay unchanged. The default camera centres
+regions and simulation bounds stay unchanged. The default 2D camera centres
 this ground and fits its height exactly to the browser, without reserving
 space for the overlaid HUD or playback controls. Narrow windows may crop
 the sides; manual camera movement remains unrestricted. The circular locator
@@ -276,12 +284,13 @@ backwards seek and a round change restore that round's starting health.
 The former surviving-unit roster panels and battle-information box are not
 shown. The file's title stays in the browser tab and the SVG download name.
 
-The download button pauses at the current integer tick and downloads a vector
-image of the battlefield in the current pan and zoom, with the enabled life
-bars and damage numbers. It carries the ground, grid, buildings,
+The download button pauses at the current integer tick and saves the current
+view, including enabled life bars and damage numbers. In 3D it captures a PNG
+at the canvas resolution. In 2D the SVG carries the ground, grid, buildings,
 units and effects as paths, gradients and text, with no embedded bitmap.
 The page's HTML controls and core HUD are not part of the image.
-`window.player.snapshot(frame)` returns the same SVG for an integer frame
+`window.player.snapshot(frame)` always renders a top-down SVG and restores
+the active view. It accepts an integer frame
 from `window.player.startTick` through `window.player.endTick`, covering any
 deployment lead-in before tick 1, the combat ticks and the presentation tail.
 Frames through the recording's last tick are the original combat ticks;
@@ -512,6 +521,43 @@ The Ion forecast uses nominal configuration time. The recorded resolution
 can be earlier, for example when a shield intercepts a strike. Damage
 numbers and shield state come from the recording.
 
+## The 3D board and unit models
+
+`web/scene3d.js` shares one orthographic projection between pointer picking,
+the layered deck in `web/board3d.js`, projected Canvas effects and the WebGL
+pass. The latter draws instanced parts with depth testing, projected shadows
+and extra detail at close range. `web/models3d.js` defines the buildings
+and registers the articulated models in `web/models/` by catalog type ID.
+The models are original geometry. Their poses use the same movement, facing,
+attack cues and available clip phases as the sprites. Mechanical details such
+as individual steps and recoil illustrate the action and have no simulation
+effect.
+
+The resting rigs are calibrated in metres from `web/model-sizes.js`.
+With the game installed, run
+`uv run --with UnityPy --with pillow python3 scripts/player/model-views.py --dimensions check`
+to compare those measurements to the assembled models. Use
+`--dimensions write` to regenerate them. Width and depth are measured in
+the local ground plane. Height runs from the deck to the top for ground
+units and from the lowest to the highest point for flyers.
+
+On entry to 3D, the player checks the posed vertices at both detail levels
+against each formation's occupied rectangle, in every standing deployment
+position and at tick 1. If any member overhangs, the whole formation shrinks
+uniformly just enough to fit. Recorded positions, facings, flight altitude
+and simulation radii stay unchanged. The fit holds through tick 1, then
+eases back to measured size over one second of combat. Zoom has no effect
+on world dimensions. Units created in combat keep their calibrated size.
+
+Run `node scripts/player/preview-3d.mjs work/player/units.html` to build
+an offline viewer in catalog order. Open the page with a type ID fragment
+such as `#9` to inspect one unit. Drag to orbit, zoom with the wheel and
+scrub through sample actions. The viewer uses the player's models and
+illustrative inputs. For recorded timing use the battle player.
+`tests/scene3d.test.mjs` checks the board projection and each catalog ID at
+both detail levels, including dimensions, deployment bounds, motion, attacks,
+team colours and rewinding.
+
 ## The sprites
 
 `web/sprites.js` draws each unit and building after the game's own model,
@@ -519,7 +565,7 @@ seen from straight above in its attack pose: the silhouette, the parts that
 move in a fight, the white armour, the team colour where the model's texture
 masks it, and each unit's emissive colour. Original model meshes and textures
 are not embedded here. [`scripts/player/model-views.py`](../../scripts/player/model-views.py)
-renders the views the sprites follow from the installed game, into the
+renders top, side and oblique reference views from the installed game into the
 untracked `work/player/models/`, so a sprite is checked against its model
 again whenever either changes. [`scripts/player/sandworm-motion.py`](../../scripts/player/sandworm-motion.py)
 (`--write` / `--check`) extracts Sandworm and Larva 3D bone trajectories across
@@ -535,7 +581,7 @@ calls the script records. CI fails when a sprite changes and its file does
 not.
 
 `web/snapshot.js` is the Canvas drawing vocabulary used by both the model exporter
-and the page's download button. Exporting a battle runs the page's normal frame
+and the page's 2D download button. Exporting SVG runs the page's normal 2D frame
 drawing with that context, including a vector version of the cached ground;
 it does not assemble a separate illustration from the recording.
 
@@ -544,6 +590,6 @@ it does not assemble a separate illustration from the recording.
 | Path | Holds |
 | --- | --- |
 | `src/` | the timeline the page plays and the page that carries it |
-| `web/` | the page's shell, style, sprites and player, built into the binary |
+| `web/` | the page's shell, style, sprites, 3D models and player, built into the binary |
 | `scenes/` | `six-units.yaml`, the demo the test fights: six of the units with sprites, each side's constructions and a shield |
-| `tests/` | the demo and terrain shapes fought by the simulator and read back from the page; Canvas/SVG semantics and terrain masks, checked with `node --test crates/player/tests/*.test.mjs` |
+| `tests/` | the demo and terrain shapes fought by the simulator and read back from the page, plus Canvas/SVG, 3D camera, unit model and terrain tests run with `node --test crates/player/tests/*.test.mjs` |
