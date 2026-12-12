@@ -20,6 +20,31 @@ pub(crate) const TIME_UNITS_PER_SECOND_SCALE: i64 = 2_000;
 const TIME_UNITS_PER_SECOND: f64 = TIME_UNITS_PER_SECOND_SCALE as f64;
 const MILLIDEGREES_PER_DEGREE: f64 = 1_000.0;
 
+/// The catalog stores metres. Keep the validated millimetres shared by all
+/// searches and movement checks instead of rounding every candidate again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "f64", into = "f64")]
+struct CollisionRadius(i64);
+
+impl TryFrom<f64> for CollisionRadius {
+    type Error = Error;
+
+    fn try_from(metres: f64) -> Result<Self> {
+        validate_scaled(metres, SPACE_UNITS_PER_METER, "collision_radius", true)?;
+        Ok(Self(quantize_i64(metres, SPACE_UNITS_PER_METER)))
+    }
+}
+
+impl From<CollisionRadius> for f64 {
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "the validated radius is below 2^53"
+    )]
+    fn from(radius: CollisionRadius) -> Self {
+        radius.0 as f64 / SPACE_UNITS_PER_METER
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UnitConfig {
@@ -33,7 +58,7 @@ pub(crate) struct UnitConfig {
     /// `MechData.mechType`, a `UnitType`.
     pub(crate) size: UnitSize,
     pub(crate) max_life: i64,
-    pub(crate) collision_radius: f64,
+    collision_radius: CollisionRadius,
     pub(crate) move_speed: f64,
     pub(crate) rotate_speed: f64,
     pub(crate) has_body: bool,
@@ -943,7 +968,7 @@ impl UnitConfigs {
             .units
             .iter()
             .map(|(name, spec)| unit_config_from_catalog(name, spec))
-            .collect::<Vec<_>>();
+            .collect::<Result<Vec<_>>>()?;
         Self::from_configs(configs)
     }
 
@@ -1009,12 +1034,6 @@ impl UnitConfig {
                 self.type_name
             )));
         }
-        validate_scaled(
-            self.collision_radius,
-            SPACE_UNITS_PER_METER,
-            "collision_radius",
-            true,
-        )?;
         validate_scaled(self.move_speed, SPACE_UNITS_PER_METER, "move_speed", true)?;
         validate_scaled(
             self.rotate_speed,
@@ -1115,7 +1134,7 @@ impl UnitConfig {
     }
 
     pub(crate) fn collision_radius(&self) -> i64 {
-        quantize_i64(self.collision_radius, SPACE_UNITS_PER_METER)
+        self.collision_radius.0
     }
 
     pub(crate) fn formation_footprint_meters(&self) -> Result<(i64, i64)> {
@@ -1567,8 +1586,8 @@ fn quantize_u64(value: f64, scale: f64) -> u64 {
     (value * scale).round() as u64
 }
 
-fn unit_config_from_catalog(type_name: &str, src: &bc::UnitSpec) -> UnitConfig {
-    UnitConfig {
+fn unit_config_from_catalog(type_name: &str, src: &bc::UnitSpec) -> Result<UnitConfig> {
+    Ok(UnitConfig {
         type_name: type_name.to_owned(),
         unit_type_id: src.id,
         main_skill: src.main_skill,
@@ -1586,7 +1605,7 @@ fn unit_config_from_catalog(type_name: &str, src: &bc::UnitSpec) -> UnitConfig {
         },
         size: src.size,
         max_life: src.max_life,
-        collision_radius: src.collision_radius,
+        collision_radius: src.collision_radius.try_into()?,
         move_speed: src.move_speed,
         rotate_speed: src.rotate_speed,
         has_body: src.has_body,
@@ -1620,7 +1639,7 @@ fn unit_config_from_catalog(type_name: &str, src: &bc::UnitSpec) -> UnitConfig {
             .map(extra_weapon_from_catalog)
             .collect(),
         explosion: src.explosion.as_ref().map(explosion_from_catalog),
-    }
+    })
 }
 
 #[allow(clippy::too_many_lines)]
@@ -1864,6 +1883,23 @@ fn explosion_from_catalog(src: &bc::ExplosionConfig) -> ExplosionConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn collision_radius_preserves_catalog_metres_and_rejects_off_grid_values() {
+        for (metres, millimetres) in [(0.0, 0), (0.001, 1), (4.125, 4_125)] {
+            let radius = CollisionRadius::try_from(metres).unwrap();
+            assert_eq!(radius.0, millimetres);
+            let json = serde_json::to_value(radius).unwrap();
+            assert_eq!(json, serde_json::json!(metres));
+            assert_eq!(
+                serde_json::from_value::<CollisionRadius>(json).unwrap(),
+                radius
+            );
+        }
+        for invalid in [-0.001, 0.0005, f64::NAN, f64::INFINITY, 1e14] {
+            assert!(CollisionRadius::try_from(invalid).is_err());
+        }
+    }
 
     #[test]
     fn si_values_quantize_to_the_internal_integer_grid() {
