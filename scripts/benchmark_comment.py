@@ -53,16 +53,14 @@ def current(run, number, base):
         return False
     if not isinstance(base, str) or not re.fullmatch("[0-9a-f]{40}", base):
         return False
-    if run["pull_requests"] and not any(
-        pr["number"] == number and pr["base"]["sha"] == base for pr in run["pull_requests"]
-    ):
+    if run["pull_requests"] and not any(pr["number"] == number for pr in run["pull_requests"]):
         return False
     pr = json.loads(api(f"pulls/{number}"))
     head = pr["head"]
-    if not run["pull_requests"] and pr["base"]["sha"] != base:
-        return False
-    return (
-        pr["state"] == "open"
+    # The gate can merge the PR while the optional release builds are running.
+    # A closed, unmerged PR and a superseded head still get no comment.
+    if not (
+        (pr["state"] == "open" or pr.get("merged"))
         and head["sha"] == run["head_sha"]
         and head["ref"] == run["head_branch"]
         and (head["repo"] or {}).get("id") == run["head_repository"]["id"]
@@ -70,7 +68,15 @@ def current(run, number, base):
             re.match(r"perf(?:\([^()]+\))?!?:", pr["title"], re.I) is not None
             or any(label["name"].lower() == "perf" for label in pr["labels"])
         )
-    )
+    ):
+        return False
+    target = pr["base"]["sha"]
+    if base == target:
+        return True
+    # The target branch can advance before publication. Only report an
+    # earlier base if it is an ancestor of the current target.
+    comparison = json.loads(api(f"compare/{base}...{target}?per_page=1"))
+    return comparison["merge_base_commit"]["sha"] == base
 
 
 def publish(run):

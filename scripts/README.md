@@ -88,5 +88,6 @@ The [perf workflow](../.github/workflows/perf.yml) uses separate release builds
 of the PR base and head on one Linux runner. Both read the base checkout's
 fixtures. The [comment workflow](../.github/workflows/perf-comment.yml) runs
 from the default branch and formats the uploaded numbers after checking
-that the PR still has the measured head. Only this workflow can write the
-bot comment. Neither workflow participates in `gate`.
+that the PR still has the measured head. If auto-merge finishes first, the
+comment still shows the original base and head on the merged PR. Closed
+unmerged PRs are skipped. Neither workflow participates in `gate`.
