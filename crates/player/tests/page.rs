@@ -8,6 +8,38 @@ use mechcore_player::{Cue, Step, Timeline, Track, UndergroundTransitionKind};
 use mechcore_simulation::{Record, simulate_layout};
 
 #[test]
+fn opening_footprints_follow_formation_ids_across_seats_rotations_and_flanks() {
+    let timeline = simulated_timeline(
+        br"
+kind: layout
+seed: 7
+round: 5
+blue:
+  units:
+  - {name: fang, index: 0, position: {x: 0, y: -65}, rotated: true}
+red:
+  units:
+  - {name: fang, index: 0, position: {x: -320, y: 195}}
+  - {name: fang, index: 1, position: {x: -325, y: 50}, rotated: true}
+",
+        false,
+    );
+    assert!(timeline.lead_in.is_none());
+    assert_eq!(timeline.formation_bounds.len(), 3);
+    let mut members = [0; 3];
+    for u in &timeline.units {
+        let b = timeline.formation_bounds[&u.formation.unwrap()];
+        match (u.team, b.x, b.z, b.width, b.depth, b.facing) {
+            (0, 0, -6500, 2000, 5000, 0) => members[0] += 1,
+            (1, 32000, -19500, 2000, 5000, 2700) => members[1] += 1,
+            (1, 32500, -5000, 5000, 2000, 2700) => members[2] += 1,
+            other => panic!("unexpected formation {other:?}"),
+        }
+    }
+    assert_eq!(members, [18, 18, 18]);
+}
+
+#[test]
 fn created_units_keep_their_creation_cues_separate_from_first_visibility() {
     let document = br"
 kind: layout

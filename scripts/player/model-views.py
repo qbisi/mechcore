@@ -1,4 +1,4 @@
-"""Render the game's models from above, the views the player's sprites follow.
+"""Render reference views of the installed game's models.
 
     uv run --with UnityPy --with pillow python3 scripts/player/model-views.py [sprite...]
 
@@ -8,12 +8,18 @@ prefab is a hierarchy of transforms whose renderers hold its parts, and a
 skinned body leaves its weapons and limbs wherever its bind pose puts them
 until an animation poses the bones. So this assembles each prefab the way the
 game does: it composes every transform from the root, poses the bones with one
-sample of the clip its animator controller plays in the unit's ordinary
-attack state, skins each vertex to its bones, keeps only the renderers a LOD group shows first, and
-colours each triangle from its material's albedo texture.
+sample from a named animator state where available, skins each vertex to
+its bones, keeps only the renderers a LOD group shows first, and colours
+each triangle from its material's albedo texture.
 
-It writes `<sprite>-top.png` and `<sprite>-side.png` for each, and
+It writes top, side and oblique PNGs for each sprite in unit type order, and
 `models.png` with all of them, into `work/player/models/`.
+
+    uv run --with UnityPy --with pillow python3 scripts/player/model-views.py --dimensions write
+
+measures the battle-ready poses of all catalog units into the 3D player's
+`model-sizes.js`. Use `--dimensions check` to compare with a fresh measurement.
+These modes need the game and write no reference images.
 
     uv run --with UnityPy --with pillow \
         python3 scripts/player/model-views.py --recording <recording.mcfr> [sprite...]
@@ -31,6 +37,7 @@ read through, `mechcore query`.
 """
 
 import argparse
+import json
 import math
 import struct
 import sys
@@ -47,23 +54,58 @@ DATA = Path.home() / (
 )
 OUT = Path(__file__).resolve().parents[2] / "work/player/models"
 
-# sprite: (asset file, prefab, animator state or None, seconds into its clip).
-# A unit is posed by a state named as its controller names it, never by a
-# clip's name: one controller may hold two clips of one name for different
-# stances, as the Arclight's holds two `attack` clips that swing its shields
-# forward, while its ordinary attack, `normalAttack`, keeps them at its sides.
-# The state is the unit's ordinary attack, except the Rhino's, which is posed
-# walking, as its sprite stands.
-# A tower is a node of the battle scene rather than a prefab of its own.
-MODELS = {
-    "marksman": ("sharedassets0.assets", "Mech_Default_2_1", "Attack", 0.3),
-    "arclight": ("sharedassets0.assets", "Mech_Default_15_1", "normalAttack", 0.2),
-    "rhino": ("sharedassets0.assets", "Mech_Default_5_1", "Walk", 0.0),
-    "crawler": ("sharedassets0.assets", "Mech_Default_10_1", "Attack", 0.2),
-    "sledgehammer": ("sharedassets0.assets", "Mech_Default_13_1", None, 0.0),
-    "wasp": ("sharedassets0.assets", "Mech_Default_6_1", "Attack", 0.2),
-    "sandworm": ("sharedassets0.assets", "Mech_Default_23_1", "UpIdle", 0.0),
-    "larva": ("sharedassets0.assets", "Mech_Default_1001_1", "UpIdle", 0.0),
+# Pose by state, not clip name. For example, Arclight has two clips
+# named attack. Prefer a deployed pose where the idle state is folded.
+# Units without a suitable controller keep their prefab transforms.
+POSES = {
+    "fortress": ("Attack_idle_2", 0.0),
+    "marksman": ("Attack", 0.3),
+    "vulcan": ("Battle_Idle", 0.0),
+    "melting_point": ("Attack", 0.2),
+    "rhino": ("Walk", 0.0),
+    "wasp": ("Attack", 0.2),
+    "mustang": ("BattleIdle", 0.0),
+    "fang": ("AttackGroud", 0.2),
+    "crawler": ("Attack", 0.2),
+    "stormcaller": ("AttackIdle", 0.0),
+    "hacker": ("Attack", 0.2),
+    "arclight": ("normalAttack", 0.2),
+    "phoenix": ("BattleIdle", 0.0),
+    "war_factory": ("Idle", 0.0),
+    "wraith": ("RingIdle", 0.0),
+    "scorpion": ("Mode0_BattleIdle", 0.0),
+    "fire_badger": ("FireBadger_BattleIdle", 0.0),
+    "sabertooth": ("TigerTank_BattleIdle", 0.0),
+    "typhoon": ("BattleIdle", 0.0),
+    "sandworm": ("UpIdle", 0.0),
+    "tarantula": ("BattleIdle", 0.0),
+    "phantom_ray": ("Idle", 0.0),
+    "farseer": ("BattleIdle", 0.0),
+    "raiden": ("Thunderbolt_BattleIdle", 0.0),
+    "hound": ("Hound_BattleIdle", 0.0),
+    "abyss": ("Kraken_BattleIdle", 0.0),
+    "void_eye": ("Oculus_BattleIdle", 0.0),
+    "vortex": ("BattleIdle", 0.0),
+    "centurion": ("Idle", 0.0),
+    "larva": ("UpIdle", 0.0),
+    "spider_mine": ("BattleIdle", 0.0),
+    "mountain": ("BattleIdle", 0.0),
+}
+# For scale use the resting version of the deployed rig, before its first
+# stride or shot. Leave the extended poses used for artwork above untouched.
+READY = {
+    "marksman": "Idle",
+    "melting_point": "Idle",
+    "rhino": "Idle",
+    "wasp": "BattleIdle",
+    "fang": "battleidle",
+    "crawler": "BattleIdle",
+    "stormcaller": "BattleIdle",
+    "hacker": "Idle",
+    "arclight": "Idle",
+}
+SIZES = Path(__file__).resolve().parents[2] / "crates/player/web/model-sizes.js"
+BUILDINGS = {
     "defensive_wall": ("sharedassets0.assets", "Construction_Default_1", None, 0.0),
     "anti_armor_turret": ("sharedassets0.assets", "Construction_Default_2", None, 0.0),
     "rapid_fire_turret": ("sharedassets0.assets", "Construction_Default_3", None, 0.0),
@@ -194,21 +236,27 @@ def transform_pose(clip, time):
 
 
 # -------------------------------------------------------------- assembly
-def find_root(env, name):
-    best = None
+def find_roots(env, names):
+    """Scan the asset once for the requested prefabs and scene nodes."""
+    roots = {}
     for obj in env.objects:
         if obj.type.name != "Transform":
             continue
         transform = obj.read()
         try:
-            if transform.m_GameObject.deref().read().m_Name != name:
+            name = transform.m_GameObject.deref().read().m_Name
+            if name not in names:
                 continue
         except Exception:
             continue
         # a prefab's root, or the fullest node of that name in a scene
-        if best is None or len(transform.m_Children) > len(best.m_Children):
-            best = transform
-    return best
+        if name not in roots or len(transform.m_Children) > len(roots[name].m_Children):
+            roots[name] = transform
+    return roots
+
+
+def find_root(env, name):
+    return find_roots(env, {name}).get(name)
 
 
 def states(root):
@@ -403,18 +451,21 @@ def render(triangles, project, depth, light, size=640):
     return image
 
 
-def unit_names():
-    """Unit type id to the canonical name in catalogs/<GAME_VERSION>.json."""
+def catalog_units():
     root = Path(__file__).resolve().parents[2]
     version = (root / "GAME_VERSION").read_text(encoding="utf-8").strip()
     catalog = json.loads((root / "catalogs" / f"{version}.json").read_text(encoding="utf-8"))
-    return {int(spec["id"]): name for name, spec in catalog["units"].items()}
+    return catalog["units"]
+
+
+def unit_names():
+    """Unit type id to the canonical name in catalogs/<GAME_VERSION>.json."""
+    return {int(spec["id"]): name for name, spec in catalog_units().items()}
 
 
 def recorded_states(path, mechcore):
     """{sprite: {(layer name, state hash): [normalized time within a cycle]}}
     for every base-layer pose a recording holds."""
-    import json
     import subprocess
 
     def read(sql):
@@ -476,7 +527,7 @@ def render_states(out, sprite, root, animator, found, played):
         median = sorted(times)[len(times) // 2]
         triangles = assemble(root, posed_transforms(animator, clip, median * clip.m_MuscleClip.m_StopTime))
         top = render(triangles, lambda p: (p[0], p[2]), lambda p: p[1], (0.3, 0.9, 0.3))
-        side = render(triangles, lambda p: (p[2], p[1]), lambda p: -p[0], (0.8, 0.5, 0.2))
+        side = render(triangles, lambda p: (p[2], p[1]), lambda p: p[0], (0.8, 0.5, 0.2))
         top.save(out / f"{sprite}-{name}-top.png")
         side.save(out / f"{sprite}-{name}-side.png")
         print(f"{sprite}: {name} ({clip.m_Name}), {len(times)} ticks, at {median:.2f}")
@@ -492,11 +543,53 @@ def render_states(out, sprite, root, animator, found, played):
         sheet.save(out / f"{sprite}-states.png")
 
 
+def dimensions(data, models, mode):
+    """Measure the assembled, skinned vertices, including prefab transforms."""
+    units = catalog_units()
+    env = UnityPy.load(str(data / "sharedassets0.assets"))
+    roots = find_roots(env, {spec[1] for spec in models.values()})
+    lines = [
+        "// Generated by scripts/player/model-views.py --dimensions write.",
+        "// Width, depth and height in metres at rest. Ground height starts at the deck.",
+        "const MODEL_SIZES_3D = {",
+    ]
+    for kind, (_, prefab, state, _) in models.items():
+        root = roots[prefab]
+        state = READY.get(kind, state)
+        posed = {}
+        if state:
+            animator, found = states(root)
+            clip = next((clip for name, clip, _ in found if name == state), None)
+            if not clip:
+                sys.exit(f"{kind}: missing reference state {state}")
+            posed = posed_transforms(animator, clip, 0)
+        triangles = assemble(root, posed)
+        if not triangles:
+            sys.exit(f"{kind}: no visible mesh in {prefab}")
+        xs, ys, zs = zip(*(p for tri in triangles for p in tri[:3]))
+        # Flying units rotate about their flight altitude. A burrower's
+        # hidden tail below the deck contributes nothing to visible height.
+        air = units[kind]["domain"] == "air"
+        bottom = min(ys) if air else 0
+        size = max(xs) - min(xs), max(zs) - min(zs), max(ys) - bottom
+        if not all(math.isfinite(value) and value > 0 for value in size):
+            sys.exit(f"{kind}: invalid dimensions {size}")
+        fields = ", ".join(f"{key}: {v:.2f}" for key, v in zip(("width", "depth", "height"), size))
+        lines.append(f"  {kind}: {{{fields}{', air: true' if air else ''}}},")
+    text = "\n".join([*lines, "};", ""])
+    if mode == "write":
+        SIZES.write_text(text)
+    elif SIZES.read_text() != text:
+        sys.exit(f"{SIZES} differs from the installed models")
+    print(f"{len(models)} units measured, {SIZES}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("sprites", nargs="*", help="sprites to render; all when none is named")
     parser.add_argument("--data", type=Path, default=DATA, help="the game's Data directory")
     parser.add_argument("--out", type=Path, default=OUT)
+    parser.add_argument("--dimensions", choices=("write", "check"), help="measure every 3D unit in metres")
     parser.add_argument("--recording", type=Path, help="a recording with the unit_pose channel")
     parser.add_argument(
         "--mechcore",
@@ -505,18 +598,32 @@ def main():
         help="the binary the recording is read through",
     )
     arguments = parser.parse_args()
-    wanted = arguments.sprites or list(MODELS)
-    unknown = [name for name in wanted if name not in MODELS]
+    # Mountain's prefab number differs from its type, as in extract-units.py.
+    models = {
+        name: ("sharedassets0.assets", f"Mech_Default_{51 if name == 'mountain' else uid}_1",
+               *POSES.get(name, (None, 0.0)))
+        for uid, name in sorted(unit_names().items())
+    }
+    if arguments.dimensions:
+        if arguments.sprites or arguments.recording:
+            parser.error("--dimensions requires the full catalog and no recording")
+        dimensions(arguments.data, models, arguments.dimensions)
+        return
+    models.update(BUILDINGS)
+    wanted = arguments.sprites or list(models)
+    unknown = [name for name in wanted if name not in models]
     if unknown:
-        sys.exit(f"no model for {', '.join(unknown)}; known: {', '.join(MODELS)}")
+        sys.exit(f"no model for {', '.join(unknown)}; known: {', '.join(models)}")
     arguments.out.mkdir(parents=True, exist_ok=True)
     played = recorded_states(arguments.recording, arguments.mechcore) if arguments.recording else None
-    environments, views = {}, []
+    roots, views = {}, []
     for sprite in wanted:
-        asset, prefab, state_name, time = MODELS[sprite]
-        if asset not in environments:
-            environments[asset] = UnityPy.load(str(arguments.data / asset))
-        root = find_root(environments[asset], prefab)
+        asset, prefab, state_name, time = models[sprite]
+        if asset not in roots:
+            names = {models[name][1] for name in wanted if models[name][0] == asset}
+            env = UnityPy.load(str(arguments.data / asset))
+            roots[asset] = find_roots(env, names)
+        root = roots[asset].get(prefab)
         if root is None:
             print(f"{sprite}: {prefab} is not in {asset}", file=sys.stderr)
             continue
@@ -540,21 +647,34 @@ def main():
             continue
         # Unity is y-up with +z forward: from above, x right and z up the page
         top = render(triangles, lambda p: (p[0], p[2]), lambda p: p[1], (0.3, 0.9, 0.3))
-        side = render(triangles, lambda p: (p[2], p[1]), lambda p: -p[0], (0.8, 0.5, 0.2))
+        side = render(triangles, lambda p: (p[2], p[1]), lambda p: p[0], (0.8, 0.5, 0.2))
         top.save(arguments.out / f"{sprite}-top.png")
         side.save(arguments.out / f"{sprite}-side.png")
+        # Same camera as preview-3d.mjs with the model facing the viewer.
+        yaw = -0.63 if sprite == "fang" else 0.63
+        c, s = math.cos(yaw), math.sin(yaw)
+        rise, lift = math.sin(0.54), math.cos(0.54)
+        oblique = render(
+            triangles,
+            lambda p: (-c * p[0] + s * p[2], lift * p[1] - rise * (s * p[0] + c * p[2])),
+            lambda p: lift * (s * p[0] + c * p[2]) + rise * p[1],
+            (0.3, 0.9, 0.3),
+        )
+        oblique.save(arguments.out / f"{sprite}-oblique.png")
         xs = [p[0] for t in triangles for p in t[:3]]
         zs = [p[2] for t in triangles for p in t[:3]]
         print(f"{sprite}: {len(triangles)} triangles, {max(xs) - min(xs):.1f} m wide, {max(zs) - min(zs):.1f} m long")
-        views.append((sprite, top, side))
+        views.append((sprite, top, side, oblique))
     if views:
-        cell = 256
-        sheet = Image.new("RGB", (cell * len(views), cell * 2 + 18), (0, 0, 0))
+        cell, columns = 224, min(6, len(views))
+        rows = math.ceil(len(views) / columns)
+        sheet = Image.new("RGB", (cell * columns, (cell * 3 + 18) * rows), (0, 0, 0))
         draw = ImageDraw.Draw(sheet)
-        for i, (sprite, top, side) in enumerate(views):
-            sheet.paste(top.resize((cell, cell)), (i * cell, 18))
-            sheet.paste(side.resize((cell, cell)), (i * cell, cell + 18))
-            draw.text((i * cell + 4, 3), sprite, fill=(255, 255, 0))
+        for i, (sprite, *images) in enumerate(views):
+            x, y = i % columns * cell, i // columns * (cell * 3 + 18)
+            draw.text((x + 4, y + 3), sprite, fill=(255, 255, 0))
+            for j, image in enumerate(images):
+                sheet.paste(image.resize((cell, cell)), (x, y + 18 + j * cell))
         sheet.save(arguments.out / "models.png")
         print(arguments.out / "models.png")
 

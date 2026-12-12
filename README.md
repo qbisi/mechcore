@@ -11,10 +11,11 @@ or export standalone offline HTML with `convert --to html`):
 cargo run --release -p mechcore -- play tests/corpus/67158166-r5.yaml
 ```
 
-Space pauses, the timeline seeks, and the mouse wheel zooms. To write a
-self-contained HTML file with code and battle data bundled offline, pass
-`--to html <out.html>` to `convert`. The download button exports the current
-tick as an SVG vector image.
+Space pauses, the timeline seeks, and the mouse wheel zooms. Press V or use
+the 2D / 3D buttons to change views. In 3D, right-drag or Shift-drag to
+orbit and press R to reset. The 3D view requires WebGL 2.
+Pass `--to html <out.html>` to `convert` for an offline page with both views.
+The download button exports the current tick as SVG in 2D or PNG in 3D.
 
 [CLI manual](docs/spec/mechcore/cli.md) ·
 [Game rules](docs/rules/combat.md) · [Terminology](docs/terminology/README.md)

@@ -276,7 +276,21 @@ fn build_track(
 fn stance(team: u32, unit: &StateUnit) -> Option<Stance> {
     let position = unit.position?;
     let rotated = unit.rotated.unwrap_or(false);
-    let (width, depth) = unit_footprint(&unit.type_name, position, rotated)?;
+    let extents = unit_footprint(&unit.type_name, position, rotated)?;
+    Some(placement_stance(
+        team,
+        position,
+        extents,
+        unit.level.unwrap_or(1),
+    ))
+}
+
+pub(crate) fn placement_stance(
+    team: u32,
+    position: mechcore_document::Position,
+    (width, depth): (i64, i64),
+    level: i32,
+) -> Stance {
     let turn = if team == 0 { 100 } else { -100 };
     let x = i64::from(position.x) * turn;
     let z = i64::from(position.y) * turn;
@@ -286,14 +300,14 @@ fn stance(team: u32, unit: &StateUnit) -> Option<Stance> {
         _ if x < 0 => 900,
         _ => 2700,
     };
-    Some(Stance {
+    Stance {
         x,
         z,
         width: width * 100,
         depth: depth * 100,
         facing,
-        level: unit.level.unwrap_or(1),
-    })
+        level,
+    }
 }
 
 #[cfg(test)]

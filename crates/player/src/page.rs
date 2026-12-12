@@ -12,6 +12,16 @@ const ARSENAL: &str = include_str!("../web/arsenal.js");
 const TOWER_ASSETS: &str = include_str!("../web/tower-cards.json");
 const SANDWORM_MOTION: &str = include_str!("../web/sandworm-motion.js");
 const SPRITES: &str = include_str!("../web/sprites.js");
+const SCENE_3D: &str = include_str!("../web/scene3d.js");
+const BOARD_3D: &str = include_str!("../web/board3d.js");
+const MODELS_3D: &str = concat!(
+    include_str!("../web/model-sizes.js"),
+    include_str!("../web/models3d.js"),
+    include_str!("../web/models/01-12.js"),
+    include_str!("../web/models/13-24.js"),
+    include_str!("../web/models/worm.js"),
+    include_str!("../web/models/25-2002.js"),
+);
 const SNAPSHOT: &str = include_str!("../web/snapshot.js");
 const TERRAIN: &str = include_str!("../web/terrain.js");
 const SKILL_ICONS: &str = include_str!("../web/skill-icons.js");
@@ -131,6 +141,9 @@ fn render_raw(
         .replace("/*{{arsenal}}*/", ARSENAL)
         .replace("/*{{sandworm-motion}}*/", SANDWORM_MOTION)
         .replace("/*{{sprites}}*/", SPRITES)
+        .replace("/*{{scene3d}}*/", SCENE_3D)
+        .replace("/*{{board3d}}*/", BOARD_3D)
+        .replace("/*{{models3d}}*/", MODELS_3D)
         .replace("/*{{snapshot}}*/", SNAPSHOT)
         .replace("/*{{terrain}}*/", TERRAIN)
         .replace("/*{{skill-icons}}*/", SKILL_ICONS)

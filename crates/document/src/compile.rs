@@ -1352,7 +1352,20 @@ pub fn placement_footprint(placement: &Placement) -> Option<(i64, i64)> {
 /// as [`placement_footprint`] gives it for the unit's placement.
 #[must_use]
 pub fn unit_footprint(type_name: &str, position: Position, rotated: bool) -> Option<(i64, i64)> {
-    let (width, height) = resolve_unit_type(type_name)?.footprint?;
+    crate::CompiledCatalog::with_current(|catalog| {
+        unit_footprint_with(catalog, type_name, position, rotated)
+    })
+}
+
+/// Resolves the same occupied extents against a recording's explicit catalog.
+#[must_use]
+pub fn unit_footprint_with(
+    catalog: &crate::CompiledCatalog,
+    type_name: &str,
+    position: Position,
+    rotated: bool,
+) -> Option<(i64, i64)> {
+    let (width, height) = catalog.resolve_unit_type(type_name)?.footprint?;
     Some(if turned(rotated, position) {
         (height, width)
     } else {

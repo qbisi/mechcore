@@ -645,8 +645,17 @@ advances across rounds after score settlement. Recordings with `unit_pose`
 channels draw recorded animation clips while simulator fights animate from
 motion and cues, negative/zero lead-in frames replay deployment actions on
 independent per-side clocks, the presentation tail settles survivor scores onto
-the opposing core, and the SVG download / `window.player.snapshot(frame)`
-exports a deterministic vector snapshot at any frame.
+the opposing core.
+
+Both live and offline pages start in 2D unless the URL ends with `#3d`.
+The view buttons or V switch between 2D and 3D without moving the playhead
+or changing playback state. The selected view carries across rounds.
+Right-drag or Shift-drag orbits the 3D board. Dragging up raises the view
+toward overhead. R resets the camera. When
+WebGL 2 is unavailable or lost, the page uses 2D. Download pauses at the
+current integer frame and saves SVG in 2D or PNG in 3D.
+`window.player.snapshot(frame)` returns a deterministic top-down SVG in
+either mode.
 
 ## `format`
 

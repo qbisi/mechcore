@@ -3605,8 +3605,17 @@ const Sprites = (() => {
     return canvas;
   }
 
+  function materials(kind, level, team) {
+    return {
+      ...(ARMOUR_BY_LEVEL[Math.min(level, 4) - 1] || BASE_MATERIALS),
+      team: team.accent, deep: team.deep, light: team.light,
+      glow: GLOW[kind] || team.light, ice: '#58edff', hot: '#ff9a2e',
+    };
+  }
+
   return {
     TEAMS, GLOW, SIZE, weaponMuzzles, setScale, pose, drawUnit, drawBuilding, shieldGenerator, icon,
+    materials, sandwormFrame,
     has: (kind) => kind in UNITS || kind in BUILDINGS,
     glow, flash, ease,
   };

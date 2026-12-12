@@ -170,7 +170,7 @@
     const units = data.units.map((u) => {
       const n = u.to - u.from + 1;
       const o = {
-        what: 'unit', id: u.id, team: u.team, kind: u.kind, air: u.air, formation: u.formation,
+        what: 'unit', id: u.id, unit_type: u.unit_type, team: u.team, kind: u.kind, air: u.air, formation: u.formation,
         level: u.level, radius: u.radius / 100, maxLife: u.max_life, from: u.from, to: u.to, n,
         X: decode(u.x, n, 0.01), Y: decode(u.y, n, 0.01), Z: decode(u.z, n, 0.01),
         B: decode(u.body, n), R: u.turret ? decode(u.turret, n) : null,
@@ -239,7 +239,10 @@
         case 'fire': {
           const owner = ref(c.by);
           const projectile = projectiles.get(c.p);
-          if (owner) owner.fires.push(c.t);
+          if (owner) {
+            owner.fires.push(c.t);
+            (owner.fireSlots ??= []).push(c.slot);
+          }
           if (projectile) {
             projectile.by = owner || null;
             projectile.splash = (c.splash || 0) / 100;
@@ -443,7 +446,7 @@
     const at = flownAt(p, tau);
     if (!at) return null;
     const remaining = p.span > 0 ? Math.min(1, Math.hypot(p.end.x - at.x, p.end.z - at.z) / p.span) : 0;
-    const k = remaining * enlargement();
+    const k = remaining * unitScale(p.by, p.fired - 1);
     const offset = p.offsets[nozzle];
     return { x: at.x + offset.x * k, y: at.y, z: at.z + offset.z * k };
   }
@@ -479,6 +482,7 @@
     if (last >= 0) {
       pose.fireAge = (tau - (o.fires[last] - 1)) / TPS;
       pose.fireIndex = last;
+      pose.fireSlot = o.fireSlots[last];
     }
     const next = last + 1 < o.fires.length ? o.fires[last + 1] - 1 : Infinity;
     pose.chargeIn = (next - tau) / TPS;
@@ -573,17 +577,57 @@
   let hover = null;
   let pointer = null;
 
+  let camera = null, orbit = null, renderer = null;
+  let pausedFrame;
+  const topButton = document.getElementById('view-2d');
+  const orbitButton = document.getElementById('view-3d');
+  const exportButton = document.getElementById('export-svg');
+  const project = (x,z,y=0) => camera ? camera.point(x,z,y) : {x:sx(x),y:sy(z)};
+  const delta = (dx,dy) => camera ? camera.delta(dx,dy) : {x:dx/view.s,z:-dy/view.s};
+  function unavailable() {
+    setMode(false);
+    renderer = null;
+    orbitButton.disabled = true;
+    orbitButton.title = '3D requires WebGL 2';
+  }
+  function setMode(enable) {
+    if (enable === Boolean(camera) || (enable && orbitButton.disabled)) return;
+    const zoom = view.s / fittedScale();
+    if (enable) {
+      try {
+        renderer ??= Scene3D.renderer(unavailable);
+      } catch (err) {
+        console.warn('3D view unavailable',err);
+        unavailable();
+        return;
+      }
+    }
+    camera = enable ? (orbit ??= new Scene3D.Camera(view)) : null;
+    view.s = zoom * fittedScale();
+    topButton.setAttribute('aria-pressed', String(!enable));
+    orbitButton.setAttribute('aria-pressed', String(enable));
+    exportButton.title = enable ? 'Pause and export this 3D view as PNG' : 'Pause and export this tick as SVG';
+    exportButton.setAttribute('aria-label',enable ? 'Export 3D view as PNG' : 'Export tick as SVG');
+    hover = null;
+  }
+  topButton.addEventListener('click', () => setMode(false));
+  orbitButton.addEventListener('click', () => setMode(true));
+  function fittedScale() {
+    return camera ? camera.fit(ground.hw,ground.hd) : naturalFitScale();
+  }
   function naturalFitScale() {
     const hd = data.field.half_depth / 100 + 30;
     return view.h / (2 * hd);
   }
   function fit() {
-    view.s = naturalFitScale();
+    if (orbit) orbit.orbit();
+    view.s = fittedScale();
     view.x = 0;
     view.z = 0;
     resizeHud();
   }
   function resize() {
+    pausedFrame = null;
     view.dpr = window.devicePixelRatio || 1;
     view.w = canvas.clientWidth || window.innerWidth;
     view.h = canvas.clientHeight || window.innerHeight;
@@ -592,10 +636,9 @@
   }
   const sx = (x) => view.w / 2 + (x - view.x) * view.s;
   const sy = (z) => view.h / 2 - (z - view.z) * view.s;
-  const wx = (px) => view.x + (px - view.w / 2) / view.s;
-  const wz = (py) => view.z - (py - view.h / 2) / view.s;
   // Draw in metres at a world point, turned by a recorded facing.
-  function place(x, z, facingTenths = 0, enlarge = 1) {
+  function place(x, z, facingTenths = 0, enlarge = 1, height = 0) {
+    if (camera) return camera.plane(ctx,x,z,rad(facingTenths),enlarge,height);
     const k = view.s * view.dpr * enlarge;
     const a = rad(facingTenths);
     const cos = Math.cos(a) * k;
@@ -692,6 +735,7 @@
   let vectorGround;
 
   function drawGround() {
+    if (camera) return Board3D.draw(ctx,camera,ground,data.regions);
     screen();
     ctx.fillStyle = '#0e1114';
     ctx.fillRect(0, 0, view.w, view.h);
@@ -796,16 +840,26 @@
   }
 
   // ------------------------------------------------------------ the scene
+  function inView(kind,x,z,altitude,scale) {
+    if (!camera || !MODEL_SIZES_3D[kind]) return true;
+    const p = camera.point(x,z);
+    // Include the projected shadow, tall rigs and extended attack poses.
+    const {width,depth,height}=MODEL_SIZES_3D[kind];
+    const pad = (altitude + Math.max(width,depth,height)*scale*2.5)*view.s;
+    return p.x >= -pad && p.y >= -pad && p.x <= view.w+pad && p.y <= view.h+pad;
+  }
+
   const pose = Sprites.pose();
-  function resetPose(team) {
+  function resetPose(team, time = tau) {
     const p = pose;
-    p.t = tau / TPS;
+    p.t = time / TPS;
     p.team = TEAMS[team] || TEAMS[0];
     p.turret = 0;
     p.speed = 0;
     p.walk = 0;
     p.fireAge = Infinity;
     p.fireIndex = 0;
+    p.fireSlot = undefined;
     p.chargeIn = Infinity;
     p.strike = -1;
     p.strikeIndex = 0;
@@ -828,7 +882,7 @@
   function drawBuildings(bars) {
     for (const b of buildings) {
       const s = slot(b, tau);
-      if (!s) continue;
+      if (!s || !inView(b.kind,b.x,b.z,0,1)) continue;
       const p = resetPose(b.team);
       p.life = b.L[s[0]] / b.maxLife;
       weaponState(b, tau, p);
@@ -836,6 +890,12 @@
         ? b.rest : buildingTurret(b, tau);
       // a construction's chassis keeps its rest facing; only its gun turns
       p.turret = rad(facing - b.rest);
+      if (camera) {
+        Models3D.draw(renderer.rig,b,p,b.x,b.z,0,rad(b.rest),1,view.s);
+        if (p.life < 1) bars.push([b.x,b.z,Math.max(b.width,b.depth)*.55,b.L[s[0]],b.maxLife,b.team,true,
+          b.kind==='energy_tower' || b.kind==='research_center' ? 30 : 10]);
+        continue;
+      }
       place(b.x, b.z, b.rest);
       // shadow
       ctx.fillStyle = 'rgba(0,0,0,0.18)';
@@ -868,18 +928,55 @@
   }
 
   const AIR_SHADOW = [0.10, -0.16];
-  // Zoomed far out a unit would shrink to a few pixels: it is drawn larger,
-  // up to half again its size, so its silhouette still reads.
-  const enlargement = () => Math.max(1, Math.min(1.6, 2.2 / view.s));
+  // Only 2D icons grow at distant zooms. Hold the formation fit through
+  // deployment and tick 1, easing back to native size over one fight second.
+  function unitScale(o, time = tau) {
+    if (!camera) return Math.max(1, Math.min(1.6, 2.2 / view.s));
+    const fit = o.fit3d ?? 1;
+    return fit === 1 ? 1 : fit + (1 - fit) * Sprites.ease((time - 1) / TPS);
+  }
+
+  // Compute once per round on first use of 3D, even if entered mid-fight.
+  // Keep recorded centres and facings. The most constrained member sets
+  // the common, uniform fit at all the formation's deployment positions.
+  function fitFormations() {
+    const probe = new Scene3D.Rig(), scales = new Map();
+    for (const u of units) {
+      if (u.from !== 1 || u.formation == null) continue;
+      const box = LeadIn.metres(data.formation_bounds?.[u.formation]);
+      if (!box) continue;
+      const s = unitAt(u, 1);
+      const ug = !u.air && u.underground ? undergroundState(u, 1, s) : null;
+      const p = unitPose(u, s, ug, 1);
+      const limit = Models3D.fit(probe, u, p, s.x, s.z, box);
+      scales.set(u.formation, Math.min(scales.get(u.formation) ?? 1, limit));
+    }
+    for (const f of leadIn.formations) {
+      let scale = scales.get(f.source) ?? 1;
+      for (const box of [f.opening, ...f.history.map(h => h.after)]) {
+        if (!box) continue;
+        for (const m of LeadIn.membersAt(f, box)) {
+          const p = leadPose(f, m, {});
+          scale = Math.min(scale, Models3D.fit(probe, m.m, p, m.x, m.z, box));
+        }
+      }
+      f.fit3d = scale;
+      if (f.source != null) scales.set(f.source, scale);
+    }
+    for (const u of units) {
+      if (u.from === 1) u.fit3d = scales.get(u.formation) ?? 1;
+    }
+    leadIn.sized3d = true;
+  }
   // Distance-anchored earthen chevron trench left behind a moving burrowed
   // Sandworm or Larva (after efx_2023_sandworm_move_01 / _move_02), fading out
   // over 2.5 seconds of travel.
   function drawUndergroundWakes() {
-    const big = enlargement();
     const maxAgeTicks = 2.5 * TPS;
     for (const u of units) {
       const action = ACTIONS[u.kind];
       if (u.air || !u.underground || !action?.wakeStep || !u.V || tau < u.from) continue;
+      const big = unitScale(u);
       const cur = unitAt(u, tau);
       const step = action.wakeStep;
       const wScale = action.wakeScale;
@@ -935,26 +1032,30 @@
     }
   }
 
+  function unitPose(u, s, ug, time) {
+    const p = resetPose(u.team, time);
+    p.facing = rad(s.body);
+    p.turret = rad(s.turret - s.body);
+    p.speed = s.speed;
+    p.walk = s.walk + u.id * 1.7;
+    p.attacking = s.motion === 2;
+    p.life = s.life / u.maxLife;
+    p.stance = s.stance;
+    p.seed = u.id;
+    if (ug) {
+      p.burrow = ug.burrow;
+      p.emerge = ug.emerge;
+      p.underground = ug.underground;
+      p.crater = 1;
+    }
+    weaponState(u, time, p);
+    if (s.clip) posed(u.kind, s.clip, s.clipTime, p);
+    return p;
+  }
   function drawUnits(air, bars) {
-    const big = enlargement();
     const drawOne = (u, s, ug) => {
-      const p = resetPose(u.team);
-      p.facing = rad(s.body);
-      p.turret = rad(s.turret - s.body);
-      p.speed = s.speed;
-      p.walk = s.walk + u.id * 1.7;
-      p.attacking = s.motion === 2;
-      p.life = s.life / u.maxLife;
-      p.stance = s.stance;
-      p.seed = u.id;
-      if (ug) {
-        p.burrow = ug.burrow;
-        p.emerge = ug.emerge;
-        p.underground = ug.underground;
-        p.crater = 1;
-      }
-      weaponState(u, tau, p);
-      if (s.clip) posed(u.kind, s.clip, s.clipTime, p);
+      const big = unitScale(u);
+      const p = unitPose(u, s, ug, tau);
       // a unit fades out over the tick it dies in
       const dying = u.death && tau > u.to ? 1 - (tau - u.to) : 1;
       const birth=SpawnEffects.state(u.spawn,u.from,tau,TPS);
@@ -964,6 +1065,19 @@
         SpawnEffects.draw(ctx,birth,u.radius*big,air,TEAMS[u.team],view.s,u.id);
       }
       const alt = air ? s.y : 0;
+      if (camera) {
+        Models3D.draw(renderer.rig,u,p,s.x,s.z,alt,p.facing,bodySize,view.s,opacity);
+        if (s.shield > 0) {
+          place(s.x,s.z,s.body,bodySize,alt);
+          ctx.strokeStyle = TEAMS[u.team].light;
+          ctx.lineWidth = .55;
+          ctx.beginPath();
+          ctx.arc(0,0,u.radius*1.15,0,2*Math.PI);
+          ctx.stroke();
+        }
+        if (s.life < u.maxLife) bars.push([s.x,s.z,u.radius*big,s.life,u.maxLife,u.team,false,alt+u.radius*big]);
+        return;
+      }
       if (air) {
         // its shadow on the ground, cast away from the sun by its height
         place(s.x + alt * AIR_SHADOW[0], s.z + alt * AIR_SHADOW[1], s.body, bodySize);
@@ -1008,7 +1122,7 @@
     for (const u of units) {
       if (u.air !== air) continue;
       const s = unitAt(u, tau);
-      if (!s) continue;
+      if (!s || !inView(u.kind,s.x,s.z,s.y,unitScale(u))) continue;
       const ug = !air && u.underground ? undergroundState(u, tau, s) : null;
       const underClip = ACTIONS[u.kind]?.underground;
       const inUnder = ug && (s.clip && underClip
@@ -1029,17 +1143,28 @@
     ctx.closePath();
   }
 
-  function drawLeadInUnit(f, member, level, alpha, opts = {}) {
-    if (alpha <= 0) return;
-    const big = enlargement();
+  function leadPose(f, member, opts) {
     const m = member.m;
-    const p = resetPose(f.team);
+    const p = resetPose(f.team, 1);
     p.facing = rad(member.body);
     p.turret = rad(member.turret - member.body);
     p.speed = opts.speed ?? 0;
     p.walk = (opts.walk ?? 0) + m.id * 1.7;
     p.seed = m.id;
     if (ACTIONS[m.kind]?.underground) p.crater = opts.ghost ? 0 : 1;
+    return p;
+  }
+  function drawLeadInUnit(f, member, level, alpha, opts = {}) {
+    if (alpha <= 0) return;
+    const big = unitScale(f);
+    const m = member.m;
+    const p = leadPose(f, member, opts);
+    if (camera) {
+      const progress = opts.print ?? 1;
+      Models3D.draw(renderer.rig,{...m,level},p,member.x,member.z,m.air ? member.y : 0,
+        p.facing,big*progress,view.s,alpha*progress,opts.clip);
+      return;
+    }
     if (opts.clip) {
       const span = Math.max(m.radius * 4, 16);
       const uMin = member.x + member.z - span, uMax = member.x + member.z + span;
@@ -1129,7 +1254,7 @@
 
   function leadHelpers() {
     return {
-      place, sx, sy, scale: view.s, teams: TEAMS,
+      place, sx: (x,z) => project(x,z).x, sy: (z,x) => project(x,z).y, scale: view.s, teams: TEAMS,
       ui: HudFrame.uiScale(naturalFitScale()),
       unit: drawLeadInUnit,
     };
@@ -1238,18 +1363,19 @@
         screen();
         ctx.save();
         ctx.lineCap = 'round';
-        const g = ctx.createLinearGradient(sx(back.x), sy(back.z), sx(head.x), sy(head.z));
+        const start = project(back.x,back.z,back.y), end = project(head.x,head.z,head.y);
+        const g = ctx.createLinearGradient(start.x,start.y,end.x,end.y);
         g.addColorStop(0, 'rgba(160,160,160,0)');
         g.addColorStop(1, 'rgba(200,200,200,0.5)');
         ctx.strokeStyle = g;
         ctx.lineWidth = Math.max(2, 1.6 * view.s);
         ctx.beginPath();
-        ctx.moveTo(sx(back.x), sy(back.z));
-        ctx.lineTo(sx(head.x), sy(head.z));
+        ctx.moveTo(start.x,start.y);
+        ctx.lineTo(end.x,end.y);
         ctx.stroke();
         ctx.restore();
         const pose = resetPose(p.team);
-        place(head.x, head.z, facing);
+        place(head.x,head.z,facing,1,head.y);
         Sprites.drawUnit(ctx, 'sentry_missile', pose, 1);
         continue;
       }
@@ -1280,14 +1406,15 @@
     ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = alpha;
     ctx.lineCap = 'round';
-    const g = ctx.createLinearGradient(sx(from.x), sy(from.z), sx(to.x), sy(to.z));
+    const start = project(from.x,from.z,from.y), end = project(to.x,to.z,to.y);
+    const g = ctx.createLinearGradient(start.x,start.y,end.x,end.y);
     g.addColorStop(0, tail);
     g.addColorStop(1, colour);
     ctx.strokeStyle = g;
     ctx.lineWidth = Math.max(1, width * view.s);
     ctx.beginPath();
-    ctx.moveTo(sx(from.x), sy(from.z));
-    ctx.lineTo(sx(to.x), sy(to.z));
+    ctx.moveTo(start.x,start.y);
+    ctx.lineTo(end.x,end.y);
     ctx.stroke();
     ctx.restore();
   }
@@ -1296,7 +1423,7 @@
     for (let j = 1; j <= 5; j++) {
       const at = projectileAt(p, Math.max(p.from - 1, tau - j * 1.6));
       if (!at || at === head) continue;
-      place(at.x, at.z);
+      place(at.x,at.z,0,1,at.y);
       ctx.globalAlpha = 0.16 * (1 - j / 6);
       ctx.fillStyle = '#c8c8c8';
       ctx.beginPath();
@@ -1311,7 +1438,7 @@
       const f = j / 6;
       const x = head.x + (tail.x - head.x) * f + (rnd() - 0.5) * look.size * 0.3;
       const z = head.z + (tail.z - head.z) * f + (rnd() - 0.5) * look.size * 0.3;
-      place(x, z);
+      place(x,z,0,1,head.y+(tail.y-head.y)*f);
       Sprites.glow(ctx, 0, 0, look.size * (0.5 + f * 0.6), j < 2 ? '#fff1b0' : look.colour, 0.75 * (1 - f * 0.7) * fade);
     }
   }
@@ -1321,7 +1448,7 @@
       const far = look.tail ? look.tail.replace('#', '') : null;
       streak(tail, head, look.colour, far ? `rgba(${parseInt(far.slice(0, 2), 16)},${parseInt(far.slice(2, 4), 16)},${parseInt(far.slice(4, 6), 16)},0)` : 'rgba(255,255,255,0)', look.width);
       if (look.tail) streak(tail, head, look.tail, 'rgba(255,255,255,0)', look.width * 0.45, 0.8);
-      place(head.x, head.z);
+      place(head.x,head.z,0,1,head.y);
       Sprites.glow(ctx, 0, 0, look.head * 3, look.core || look.colour, 1);
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
@@ -1332,7 +1459,7 @@
       const [tail, facing] = flight(p, head, 0.25);
       if (look.smoke) smokeTrail(p, head, look.smoke);
       streak(tail, head, look.sparks, 'rgba(255,255,255,0)', 0.35);
-      place(head.x, head.z, facing);
+      place(head.x,head.z,facing,1,head.y);
       Sprites.glow(ctx, 0, 0, look.head * 2.4, look.colour, 0.9);
       ctx.fillStyle = '#3a3f47';
       ctx.beginPath();
@@ -1347,7 +1474,7 @@
       const [, facing] = flight(p, head, 0.3);
       smokeTrail(p, head, look.smoke);
       const L = look.length, W = look.width;
-      place(head.x, head.z, facing);
+      place(head.x,head.z,facing,1,head.y);
       Sprites.glow(ctx, 0, L * 0.55, W * 2.2, look.flame, 0.9);
       ctx.fillStyle = '#d9dde3';
       ctx.strokeStyle = '#0a0c0f';
@@ -1380,7 +1507,7 @@
     orb(p, head, look) {
       const [tail] = flight(p, head, 0.15);
       streak(tail, head, look.ring, 'rgba(255,255,255,0)', look.size * 0.25, 0.7);
-      place(head.x, head.z);
+      place(head.x,head.z,0,1,head.y);
       Sprites.glow(ctx, 0, 0, look.size * 1.4, look.colour, 0.9);
       ctx.strokeStyle = look.ring;
       ctx.lineWidth = Math.max(0.15, look.size * 0.06);
@@ -1415,8 +1542,13 @@
         Sprites.shieldGenerator(ctx, T, tau / TPS);
       }
       screen();
-      const cx = sx(s.x);
-      const cy = sy(s.z);
+      const {x:cx,y:cy} = project(s.x,s.z);
+      if (camera) {
+        ctx.save();
+        ctx.translate(cx,cy);
+        ctx.scale(1,camera.rise);
+        ctx.translate(-cx,-cy);
+      }
       const r = s.r * view.s;
       ctx.save();
       if (!s.active) {
@@ -1427,6 +1559,7 @@
         ctx.arc(cx, cy, r, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
+        if (camera) ctx.restore();
         continue;
       }
       const g = ctx.createRadialGradient(cx, cy, r * 0.2, cx, cy, r);
@@ -1473,6 +1606,7 @@
       ctx.beginPath();
       ctx.arc(cx, cy, r + Math.max(3, 1.2 * view.s), -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac);
       ctx.stroke();
+      if (camera) ctx.restore();
     }
   }
 
@@ -1574,7 +1708,12 @@
     ctx.lineJoin = 'round';
     const path = () => {
       ctx.beginPath();
-      pts.forEach(([x, z], i) => (i ? ctx.lineTo(sx(x), sy(z)) : ctx.moveTo(sx(x), sy(z))));
+      pts.forEach(([x,z],i) => {
+        const t = i / (pts.length-1);
+        const at = project(x,z,(from.y || 0)*(1-t)+(to.y || 0)*t);
+        if (i) ctx.lineTo(at.x,at.y);
+        else ctx.moveTo(at.x,at.y);
+      });
     };
     path();
     ctx.globalAlpha = 0.5 * k;
@@ -1596,9 +1735,9 @@
       ctx.setLineDash([]);
     }
     ctx.restore();
-    place(bx, bz);
+    place(bx,bz,0,1,to.y);
     Sprites.glow(ctx, 0, 0, look.width * 2.5, look.end || look.outer, k);
-    place(ax, az);
+    place(ax,az,0,1,from.y);
     Sprites.glow(ctx, 0, 0, look.width * 1.6, look.outer, k * 0.8);
   }
 
@@ -1661,7 +1800,8 @@
             const mount = Sprites.weaponMuzzles(by?.kind, c.slot)?.[0];
             if (from && mount) {
               const offset = muzzleOffset(mount, unitAt(by, Math.min(Math.max(c.t, by.from), by.to)).turret);
-              from.x += offset.x * enlargement(); from.z += offset.z * enlargement();
+              const k = unitScale(by, c.t);
+              from.x += offset.x * k; from.z += offset.z * k;
             }
             if (by && at && from && BEAMS[by.kind]) beam(from, at, age, BEAMS[by.kind], c.seed);
             else if (by && at && by.what === 'unit') slash(at.x, at.z, age, by.kind, c.seed, by.team);
@@ -1669,7 +1809,7 @@
           }
           if (numbers) {
             const at = placeOf(c.at, c.t);
-            if (at) numbers.push([at.x, at.z, age, c.n, c.seed]);
+            if (at) numbers.push([at.x, at.z, age, c.n, c.seed, at.y]);
           }
           break;
         }
@@ -1710,14 +1850,17 @@
           ctx.strokeStyle = `rgba(${T.rgb},${1 - k})`;
           ctx.lineWidth = Math.max(1, 1.5 * view.s * (1 - k));
           ctx.beginPath();
-          ctx.arc(sx(c.x / 100), sy(c.z / 100), r * view.s * (1 + 0.15 * k), 0, Math.PI * 2);
+          const center = project(c.x/100,c.z/100);
+          const radius = r * view.s * (1 + 0.15 * k);
+          ctx.ellipse(center.x,center.y,radius,radius*(camera?.rise ?? 1),0,0,Math.PI*2);
           ctx.stroke();
           const rnd = random(c.seed);
           ctx.fillStyle = `rgba(${T.rgb},${0.8 * (1 - k)})`;
           for (let j = 0; j < 40; j++) {
             const a = rnd() * Math.PI * 2;
             const d = r * (0.9 + 0.35 * k * rnd());
-            ctx.fillRect(sx(c.x / 100 + Math.sin(a) * d) - 2, sy(c.z / 100 + Math.cos(a) * d) - 2, 4, 4);
+            const point = project(c.x/100+Math.sin(a)*d,c.z/100+Math.cos(a)*d);
+            ctx.fillRect(point.x-2,point.y-2,4,4);
           }
           ctx.restore();
           break;
@@ -1975,11 +2118,12 @@
   function drawBars(bars) {
     if (!options.life) return;
     screen();
-    for (const [x, z, r, life, max, team, building] of bars) {
+    for (const [x, z, r, life, max, team, building, height] of bars) {
       const w = Math.max(building ? 26 : 14, Math.min(60, r * 2 * view.s));
       const h = building ? 4 : 3;
-      const px = sx(x) - w / 2;
-      const py = sy(z) - r * view.s - (building ? 10 : 7);
+      const anchor = project(x,z,height);
+      const px = anchor.x - w / 2;
+      const py = anchor.y - r * view.s - (building ? 10 : 7);
       const frac = Math.max(0, Math.min(1, life / max));
       ctx.fillStyle = 'rgba(0,0,0,0.6)';
       ctx.fillRect(px - 1, py - 1, w + 2, h + 2);
@@ -1993,20 +2137,22 @@
     ctx.save();
     ctx.textAlign = 'center';
     ctx.font = '600 11px system-ui, sans-serif';
-    for (const [x, z, age, n, seed] of numbers) {
+    for (const [x, z, age, n, seed, y] of numbers) {
+      const anchor = project(x,z,y);
       const k = age / 0.9;
       const jitter = ((seed * 37) % 11) - 5;
       ctx.globalAlpha = 1 - k * k;
       ctx.fillStyle = '#000';
-      ctx.fillText(String(n), sx(x) + jitter + 1, sy(z) - 10 - k * 22 + 1);
+      ctx.fillText(String(n), anchor.x + jitter + 1, anchor.y - 10 - k * 22 + 1);
       ctx.fillStyle = '#ffe9a8';
-      ctx.fillText(String(n), sx(x) + jitter, sy(z) - 10 - k * 22);
+      ctx.fillText(String(n), anchor.x + jitter, anchor.y - 10 - k * 22);
     }
     ctx.restore();
   }
 
   // ---------------------------------------------------------------- frame
   function frame() {
+    if (camera && !leadIn.sized3d) fitFormations();
     Sprites.setScale(1 / (view.s * view.dpr));
     const leadState = LeadIn.sample(leadIn, cursor);
     drawGround();
@@ -2025,6 +2171,7 @@
       LeadIn.draw(ctx, leadState, h, false);
       drawShields();
       LeadIn.draw(ctx, leadState, h, true);
+      if (camera) renderer.paint(ctx,camera);
       screen();
       LeadIn.drawOverlay(ctx, leadState, h);
       if (ctx === canvasCtx) syncDeployTechs(leadState, h.ui, 1);
@@ -2038,10 +2185,14 @@
       }
       drawUndergroundWakes();
       drawUnits(false, bars);
+      if (camera) {
+        drawUnits(true,bars);
+        renderer.paint(ctx,camera);
+      }
       drawShields();
       drawProjectiles();
       drawEffects(numbers);
-      drawUnits(true, bars);
+      if (!camera) drawUnits(true, bars);
       drawTerrains(true);
       screen();
     }
@@ -2054,7 +2205,7 @@
         return {x:r.left,y:r.top,w:r.width,h:r.height};
       });
       ScoreSettlement.draw(ctx,settlement,(cursor-LAST)/TPS,
-        p=>({x:sx(p.x/100),y:sy(p.z/100)-p.y/100*view.s}),targets,TEAMS,view.w,view.h,
+        p=>camera ? project(p.x/100,p.z/100,p.y/100) : ({x:sx(p.x/100),y:sy(p.z/100)-p.y/100*view.s}),targets,TEAMS,view.w,view.h,
         HudFrame.uiScale(naturalFitScale()));
     }
   }
@@ -2208,8 +2359,9 @@
         entry.size = badgeSize;
         entry.el.style.setProperty('--deploy-tech-size', `${badgeSize}px`);
       }
-      const left = `${sx(info.anchor.x).toFixed(1)}px`;
-      const top = `${sy(info.anchor.z).toFixed(1)}px`;
+      const anchor = project(info.anchor.x,info.anchor.z);
+      const left = `${anchor.x.toFixed(1)}px`;
+      const top = `${anchor.y.toFixed(1)}px`;
       const opacity = (info.alpha * alphaScale).toFixed(3);
       if (entry.left !== left) { entry.left = left; entry.el.style.left = left; }
       if (entry.top !== top) { entry.top = top; entry.el.style.top = top; }
@@ -2530,15 +2682,16 @@
   // ------------------------------------------------------------- hovering
   const tooltip = document.getElementById('tooltip');
   function pick(px, py) {
-    const x = wx(px);
-    const z = wz(py);
+    const offset = delta(px-view.w/2,py-view.h/2);
+    const x = view.x+offset.x, z = view.z+offset.z;
     let best = null;
     let bestD = Infinity;
     for (const u of units) {
       const s = unitAt(u, tau);
       if (!s) continue;
-      const d = Math.hypot(s.x - x, s.z - z);
-      const reach = Math.max(u.radius * 1.2, 8 / view.s);
+      const anchor = project(s.x,s.z,u.air ? s.y : u.radius*unitScale(u)*.65);
+      const d = Math.hypot(anchor.x-px,anchor.y-py)/view.s;
+      const reach = Math.max(u.radius * (camera ? unitScale(u) : 1) * 1.2, 8 / view.s);
       if (d < reach && d < bestD) { best = { o: u, state: s }; bestD = d; }
     }
     if (!best) {
@@ -2560,7 +2713,8 @@
       ctx.strokeStyle = 'rgba(255,255,255,0.8)';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.arc(sx(s.x), sy(s.z), Math.max(8, o.radius * 1.4 * view.s), 0, Math.PI * 2);
+      const anchor = project(s.x,s.z,o.air ? s.y : o.radius*unitScale(o)*.65);
+      ctx.arc(anchor.x, anchor.y, Math.max(8, o.radius * (camera ? unitScale(o) : 1) * 1.4 * view.s), 0, Math.PI * 2);
       ctx.stroke();
       const name = NAMES[o.kind] || o.kind;
       const aim = s.aim > 0 ? `unit ${s.aim}` : s.aim < 0 ? `building ${-s.aim}` : 'nothing';
@@ -2607,9 +2761,10 @@
     if (!Number.isInteger(value) || value < START || value > END) throw new RangeError(`frame must be an integer from ${START} to ${END}`);
     playing = false;
     setTau(value);
-    const previous = [ctx, ground, view.dpr, hover];
+    const previous = [ctx, ground, view.dpr, hover, camera];
     const svg = new SnapshotContext();
     try {
+      camera = null;
       ctx = svg;
       ground = vectorGround || (vectorGround = makeGround(true));
       view.dpr = 1;
@@ -2619,11 +2774,21 @@
       const title = `${document.title} · round ${data.round} · ${stage}`;
       return svg.snapshot(title, view.w, view.h);
     } finally {
-      [ctx, ground, view.dpr, hover] = previous;
+      [ctx, ground, view.dpr, hover, camera] = previous;
       frame(); updateHud();
     }
   }
-  document.getElementById('export-svg').addEventListener('click', () => {
+  exportButton.addEventListener('click', () => {
+    if (camera) {
+      playing = false;
+      setTau(Math.floor(cursor));
+      frame();
+      const link = document.createElement('a');
+      link.href = canvas.toDataURL('image/png');
+      link.download = `mechcore-round-${data.round}-frame-${cursor}.png`;
+      link.click();
+      return;
+    }
     const svg = snapshot();
     const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
     const link = document.createElement('a');
@@ -2814,9 +2979,10 @@
   function moveCamera(keys, dt) {
     const x = Number(keys.has('d')) - Number(keys.has('a'));
     const z = Number(keys.has('w')) - Number(keys.has('s'));
-    const distance = 0.65 * view.h / view.s * dt / Math.max(1, Math.hypot(x, z));
-    view.x += x * distance;
-    view.z += z * distance;
+    const distance = 0.65 * view.h * dt / Math.max(1, Math.hypot(x, z));
+    const move = delta(x * distance, -z * distance);
+    view.x += move.x;
+    view.z += move.z;
     const zoom = Number(keys.has('t')) - Number(keys.has('g'));
     if (zoom) view.s = clampZoom(view.s * 2 ** (zoom * dt));
   }
@@ -2844,6 +3010,10 @@
     }
     const step = e.shiftKey ? TPS : 1;
     switch (e.key) {
+      case 'v': case 'V':
+        if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.target.isContentEditable) return;
+        setMode(!camera);
+        break;
       case 'r': case 'R':
         if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.target.isContentEditable) return;
         fit();
@@ -2864,6 +3034,7 @@
     e.preventDefault();
   });
 
+  canvas.addEventListener('contextmenu', e => { if (camera) e.preventDefault(); });
   const pointers = new Map();
   let pinch = null;
   canvas.addEventListener('pointerdown', (e) => {
@@ -2880,8 +3051,14 @@
     const last = pointers.get(e.pointerId);
     if (last) {
       if (pointers.size === 1) {
-        view.x -= (e.clientX - last[0]) / view.s;
-        view.z += (e.clientY - last[1]) / view.s;
+        const dx=e.clientX-last[0], dy=e.clientY-last[1];
+        if (camera && (e.shiftKey || (e.buttons & 2))) {
+          camera.dragOrbit(dx,dy);
+        } else {
+          const move = delta(dx,dy);
+          view.x -= move.x;
+          view.z -= move.z;
+        }
       }
       pointers.set(e.pointerId, [e.clientX, e.clientY]);
       if (pointers.size === 2 && pinch) {
@@ -2901,16 +3078,18 @@
   canvas.addEventListener('pointerleave', () => { pointer = null; hover = null; });
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
-    const x = wx(e.clientX);
-    const z = wz(e.clientY);
+    const dx=e.clientX-view.w/2, dy=e.clientY-view.h/2;
+    const before = delta(dx,dy);
     view.s = clampZoom(view.s * Math.exp(-e.deltaY * 0.0015));
-    view.x = x - (e.clientX - view.w / 2) / view.s;
-    view.z = z + (e.clientY - view.h / 2) / view.s;
+    const after = delta(dx,dy);
+    view.x += before.x-after.x;
+    view.z += before.z-after.z;
   }, { passive: false });
 
   window.addEventListener('resize', () => { resize(); fit(); drawMarks(); });
   resize();
   fit();
+  if (window.location?.hash === '#3d') setMode(true);
   drawMarks();
 
   let then = performance.now();
@@ -2928,7 +3107,12 @@
       tau=Math.max(1,Math.min(LAST,cursor));
     }
     try {
-      frame();
+      // A paused mesh pass can be expensive on software WebGL. The HUD
+      // still has its own wall-clock timers for panel and control fades.
+      const key = camera && !playing ? [roundIndex,cursor,view.w,view.h,view.dpr,view.x,view.z,
+        view.s,camera.yaw,camera.pitch,options.life,options.damage,pointer,hover] : null;
+      if (!key || !pausedFrame || key.some((value,i)=>value!==pausedFrame[i])) frame();
+      pausedFrame = key;
       if (now - hudAt > 100 || cursor >= END || !playing) { updateHud(); hudAt = now; }
     } finally {
       requestAnimationFrame(tick);
