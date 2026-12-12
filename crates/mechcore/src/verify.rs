@@ -52,6 +52,26 @@ use crate::session::Session;
 /// cannot be read, when `--update` is asked of the simulator, and
 /// `unavailable` when the game backend finds no game.
 pub(crate) fn run(mut arguments: Args) -> Outcome {
+    if arguments.flag("--candidate")? {
+        let recordings = match (
+            arguments.value("--game-recording")?,
+            arguments.value("--simulator-recording")?,
+        ) {
+            (Some(game), Some(simulator)) => Some((PathBuf::from(game), PathBuf::from(simulator))),
+            (None, None) => None,
+            _ => {
+                return Err(Failure::usage(
+                    "--candidate takes both --game-recording and --simulator-recording together",
+                ));
+            }
+        };
+        let path = arguments.path("one fight document")?;
+        arguments.finish()?;
+        let report =
+            candidate(&path, recordings).unwrap_or_else(|error| Report::refused(&path, error));
+        write_report(&report)?;
+        return Ok(report.valid.into());
+    }
     let backend = arguments
         .value("--backend")?
         .map_or(Ok(Backend::Simulator), |name| Backend::parse(&name))?;
@@ -68,12 +88,7 @@ pub(crate) fn run(mut arguments: Args) -> Outcome {
     let mut valid = true;
     let mut emit = |report: &Report| -> Result<(), Failure> {
         valid &= report.valid;
-        println!(
-            "{}",
-            serde_json::to_string(report)
-                .map_err(|error| Failure::failed(format!("cannot write the report: {error}")))?
-        );
-        Ok(())
+        write_report(report)
     };
     match backend {
         Backend::Simulator => {
@@ -91,6 +106,15 @@ pub(crate) fn run(mut arguments: Args) -> Outcome {
         }
     }
     Ok(valid.into())
+}
+
+fn write_report(report: &Report) -> Result<(), Failure> {
+    println!(
+        "{}",
+        serde_json::to_string(report)
+            .map_err(|error| Failure::failed(format!("cannot write the report: {error}")))?
+    );
+    Ok(())
 }
 
 /// Checks one file.
@@ -426,21 +450,157 @@ async fn fight_in_game(
     if error.is_none() || !update {
         return Ok(game_report(path, "fight", error, &differences, false));
     }
+    let yaml = fight_yaml(bytes, recorded, expanded)?;
+    std::fs::write(path, yaml)
+        .map_err(|error| format!("cannot write {}: {error}", path.display()))?;
+    Ok(game_report(path, "fight", None, &differences, true))
+}
+
+fn fight_yaml(
+    bytes: &[u8],
+    recorded: mechcore_document::Fight,
+    expanded: bool,
+) -> Result<String, String> {
     let text = String::from_utf8_lossy(bytes);
     let format = if expanded {
         mechcore_document::r#match::MatchFormat::Expanded
     } else {
         mechcore_document::r#match::MatchFormat::Compact
     };
-    let body = mechcore_document::fight::canonical_yaml_with(recorded.clone(), format)?;
+    let body = mechcore_document::fight::canonical_yaml_with(recorded, format)?;
     let header: String = text
         .lines()
         .take_while(|line| line.starts_with('#') || line.trim().is_empty())
         .flat_map(|line| [line, "\n"])
         .collect();
-    std::fs::write(path, header + &body)
-        .map_err(|error| format!("cannot write {}: {error}", path.display()))?;
-    Ok(game_report(path, "fight", None, &differences, true))
+    Ok(header + &body)
+}
+
+/// A batch can check a template and identify its queries before acquiring
+/// the game. The same check runs again when the two recordings are ready.
+fn candidate(path: &Path, recordings: Option<(PathBuf, PathBuf)>) -> Result<Report, String> {
+    let (kind, bytes) = read(path)?;
+    if kind != Kind::Fight {
+        return Err("--candidate requires a fight document".to_owned());
+    }
+    let mut document = mechcore_document::fight::parse_yaml(&bytes)?.normalized();
+    if document.source != mechcore_document::fight::Source::Game {
+        return Err("--candidate requires source: game".to_owned());
+    }
+    if document.game_build != mechcore_document::game_build() {
+        return Err("the fight is for a different game build".to_owned());
+    }
+    let sql: Vec<_> = document.asserts.iter().map(|a| &a.sql).collect();
+    let queries = serde_json::to_vec(&sql).map_err(|error| error.to_string())?;
+    let mut report = Report {
+        schema: SCHEMA,
+        valid: true,
+        kind: "fight",
+        path: path.display().to_string(),
+        error: None,
+        detail: serde_json::json!({
+            "source": document.source,
+            "template": {
+                "mcfr_format": mechcore_mcfr::MCFR_FORMAT,
+                "hash_profile": mechcore_mcfr::HASH_PROFILE,
+                "game_build": document.game_build,
+                "sql_blake3": blake3::hash(&queries).to_hex().as_str(),
+            }
+        }),
+    };
+    if let Some((game, simulator)) = recordings {
+        let recorded = checked_recordings(&document, &game, &simulator)?;
+        let yaml = fight_yaml(&bytes, recorded.clone(), document.outcome.is_expanded())?;
+        if mechcore_document::fight::parse_yaml(yaml.as_bytes())?.normalized() != recorded {
+            return Err("the candidate changed when written as YAML".to_owned());
+        }
+        // Different profiles never yield comparable hashes. All other
+        // changes, including a hash change within a profile, need review.
+        if let (Some(previous), Some(next)) = (&mut document.trajectory, &recorded.trajectory)
+            && previous.hash.profile != next.hash.profile
+        {
+            previous.hash.clone_from(&next.hash);
+        }
+        let (_, differences) = compared(&document, &recorded, "the game's fight")?;
+        report.detail["differences"] = serde_json::json!(differences);
+        report.detail["candidate"] = Value::String(yaml);
+    }
+    Ok(report)
+}
+
+fn checked_recordings(
+    document: &mechcore_document::Fight,
+    game_path: &Path,
+    simulator_path: &Path,
+) -> Result<mechcore_document::Fight, String> {
+    use mechcore_mcfr::Producer;
+    let open = |path: &Path, producer: Producer| {
+        let reader = crate::outcome::open(path).map_err(|failure| failure.reason().to_owned())?;
+        if reader.producer() != producer {
+            return Err(format!(
+                "{} must have producer {}",
+                path.display(),
+                producer.as_str()
+            ));
+        }
+        let mut embedded =
+            crate::scene::layout(&reader).map_err(|failure| failure.reason().to_owned())?;
+        let mut expected = mechcore_document::fight::project(document);
+        for layout in [&mut embedded, &mut expected] {
+            layout
+                .map_id
+                .get_or_insert(mechcore_document::layout_replay::DEFAULT_MAP_ID);
+        }
+        if let Some(diff) = crate::diff::layout_differences(expected, embedded)?.first() {
+            return Err(format!(
+                "{} differs from the fight's layout in {}",
+                path.display(),
+                diff.path
+            ));
+        }
+        Ok(reader)
+    };
+    let game = open(game_path, Producer::Game)?;
+    let simulator = open(simulator_path, Producer::Simulator)?;
+    if game.context() != simulator.context()
+        || game.context().match_seed != document.seed
+        || Some(game.context().combat_round) != u32::try_from(document.round).ok()
+    {
+        return Err("the recordings and the fight disagree on context".to_owned());
+    }
+    if game.hashes() != simulator.hashes() {
+        return Err("the recordings have different content hashes".to_owned());
+    }
+    let read_fight = |reader: &mechcore_mcfr::McfrReader, path: &Path| {
+        let mut fight = if document.outcome.is_expanded() {
+            crate::outcome::read_expanded(reader).and_then(crate::outcome::Reading::fight_expanded)
+        } else {
+            crate::outcome::read(reader).and_then(crate::outcome::Reading::fight)
+        }
+        .map_err(|failure| failure.reason().to_owned())?
+        .normalized();
+        fight.map_id = document.map_id;
+        fight.asserts = answered(&document.asserts, path)?;
+        Ok::<_, String>(fight)
+    };
+    let recorded = read_fight(&game, game_path)?;
+    let simulated = read_fight(&simulator, simulator_path)?;
+    if recorded.outcome != simulated.outcome
+        || recorded.trajectory != simulated.trajectory
+        || recorded.asserts != simulated.asserts
+    {
+        return Err(
+            "the recordings give different outcomes, trajectories or assertion rows".to_owned(),
+        );
+    }
+    for (index, (before, after)) in document.asserts.iter().zip(&recorded.asserts).enumerate() {
+        if after.rows.as_ref().is_some_and(Vec::is_empty)
+            && !before.rows.as_ref().is_some_and(Vec::is_empty)
+        {
+            return Err(format!("asserts[{index}] unexpectedly returned no rows"));
+        }
+    }
+    Ok(recorded)
 }
 
 /// Records a recording's own layout again in the game, with its seed and the

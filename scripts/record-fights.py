@@ -9,23 +9,31 @@ Recording mode (default): records each fight document in the headless game to
 
 Update / upgrade triage mode (`--update`): reads fight documents from arguments
 or `--from-failures work/check/fixtures/run.XXXXXX/failures.jsonl`, records
-both the live game (`--level 0`) and the simulator, checks `mechcore diff` for
-`0 SIM_DIFF` before touching the fixture YAML, and preserves dual `.mcfr` files
-on any real divergence or failing assert:
+both the live game (`--level 0`) and the simulator, checks `mechcore diff`,
+then verifies a candidate made from that game's answers. Failures keep the
+original YAML and both recordings. Review NEEDS_REVIEW entries in their
+review.json before passing the printed digest for that specific change.
 
     scripts/record-fights.py --update \
         --from-failures work/check/fixtures/<run>/failures.jsonl
-    scripts/record-fights.py --update --strip-asserts \
-        --from-failures work/check/fixtures/<run>/failures.jsonl
+    scripts/record-fights.py --update --accept <digest> tests/topic/fight.yaml
+
+Rerun with the same arguments to resume. --force starts a separate attempt.
 """
 
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
+from functools import lru_cache
+import hashlib
 import json
+import os
 from pathlib import Path
+import stat
 import subprocess
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -53,12 +61,14 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--update",
         action="store_true",
-        help="compare game vs simulator and update outcome/ticks on 0 SIM_DIFF",
+        help="compare game vs simulator and verify the game's fight before replacing the fixture",
     )
     parser.add_argument(
-        "--strip-asserts",
-        action="store_true",
-        help="with --update: drop cross-version broken asserts when 0 SIM_DIFF holds",
+        "--accept",
+        action="append",
+        default=[],
+        metavar="DIGEST",
+        help="with --update: approve one reviewed change by digest (repeatable)",
     )
     parser.add_argument(
         "--keep-mcfr",
@@ -76,7 +86,12 @@ def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="with --update: disable checkpoint state file",
     )
-    return parser.parse_args(argv)
+    arguments = parser.parse_args(argv)
+    if arguments.accept and not arguments.update:
+        parser.error("--accept requires --update")
+    arguments.mechcore = arguments.mechcore.resolve()
+    arguments.out = arguments.out.resolve()
+    return arguments
 
 
 def run(command: list[str]) -> subprocess.CompletedProcess[str]:
@@ -119,7 +134,7 @@ def resolve_fights(arguments: argparse.Namespace) -> list[Path]:
     seen: set[Path] = set()
     unique: list[Path] = []
     for path in raw_paths:
-        resolved = path if path.is_absolute() else (ROOT / path)
+        resolved = (ROOT / path).resolve()
         if resolved not in seen:
             seen.add(resolved)
             unique.append(resolved)
@@ -156,181 +171,204 @@ def record(
     return refusal(result)
 
 
-def split_sections(text: str) -> tuple[str, str, str, str, str]:
-    lines = text.splitlines(keepends=True)
-    i = 0
-    while i < len(lines) and (lines[i].startswith("#") or lines[i].strip() == ""):
-        i += 1
-    leading = "".join(lines[:i])
-    rest = lines[i:]
-    idx_outcome = next((idx for idx, line in enumerate(rest) if line.startswith("outcome:")), None)
-    idx_asserts = next((idx for idx, line in enumerate(rest) if line.startswith("asserts:")), None)
-    idx_ticks = next((idx for idx, line in enumerate(rest) if line.startswith("ticks:")), None)
-    if idx_outcome is None or idx_ticks is None:
-        raise ValueError("Missing outcome: or ticks:")
-    before_outcome = "".join(rest[:idx_outcome])
-    outcome_end = idx_asserts if idx_asserts is not None else idx_ticks
-    outcome_block = "".join(rest[idx_outcome:outcome_end])
-    asserts_block = "".join(rest[idx_asserts:idx_ticks]) if idx_asserts is not None else ""
-    tail = "".join(rest[idx_ticks:])
-    return leading, before_outcome, outcome_block, asserts_block, tail
-
-
-def is_expanded_outcome(outcome_block: str) -> bool:
-    first_line = outcome_block.splitlines()[0].strip() if outcome_block else ""
-    return first_line == "outcome:"
-
-
-def extract_outcome_and_tail(fresh_yaml: str) -> tuple[str, str]:
-    lines = fresh_yaml.splitlines(keepends=True)
-    idx_outcome = next((idx for idx, line in enumerate(lines) if line.startswith("outcome:")), None)
-    idx_ticks = next((idx for idx, line in enumerate(lines) if line.startswith("ticks:")), None)
-    if idx_outcome is None or idx_ticks is None:
-        raise ValueError("Fresh fight YAML missing outcome: or ticks:")
-    return "".join(lines[idx_outcome:idx_ticks]), "".join(lines[idx_ticks:])
-
-
 def rel_key(path: Path) -> str:
     try:
-        return str(path.resolve().relative_to(ROOT.resolve()))
+        return str(path.relative_to(ROOT))
     except ValueError:
         return str(path)
 
 
-def slug_for(rel: str) -> str:
-    return rel.replace("/", "__").removesuffix(".yaml")
+def digest(path: Path) -> str:
+    value = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            value.update(chunk)
+    return value.hexdigest()
 
 
-def save_state(state_path: Path | None, state: dict) -> None:
-    if state_path is None:
-        return
-    state_path.parent.mkdir(parents=True, exist_ok=True)
-    state_path.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
+@lru_cache(maxsize=8)
+def tool_digest(path: Path, metadata: os.stat_result) -> str:
+    # Large binaries can be shared by a batch until the file changes.
+    return digest(path)
+
+
+def tool_key(binary: Path) -> dict:
+    libraries = (binary.parent, binary.parent.parent / "lib")
+    adapter = next(
+        (lib for directory in libraries
+         if (lib := directory / "libmechcore_adapter.dylib").is_file()), None
+    )
+    return {
+        "binary_sha256": tool_digest(binary, binary.stat()),
+        "adapter_sha256": tool_digest(adapter, adapter.stat()) if adapter else None,
+        "version": (ROOT / "GAME_VERSION").read_text(encoding="utf-8").strip(),
+    }
+
+
+@contextmanager
+def staged(path: Path, data: bytes):
+    """Close the complete file beside its destination before checking it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    output = tempfile.NamedTemporaryFile(dir=path.parent, suffix=path.suffix, delete=False)
+    temp = Path(output.name)
+    try:
+        with output:
+            output.write(data)
+            output.flush()
+            os.fsync(output.fileno())
+        if path.exists():
+            temp.chmod(stat.S_IMODE(path.stat().st_mode))
+        yield temp
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def save_state(path: Path | None, state: dict) -> None:
+    if path is not None:
+        with staged(path, (json.dumps(state, indent=2) + "\n").encode()) as temp:
+            os.replace(temp, path)
+
+
+class Refused(Exception):
+    def __init__(self, status: str, message):
+        super().__init__(str(message))
+        self.status = status
+
+
+def verify(binary: Path, path: Path, *options: str) -> dict:
+    result = run([str(binary), "verify", *options, str(path)])
+    if result.returncode:
+        raise Refused("CANDIDATE_ERR" if options else "VERIFY_ERR",
+                      (result.stdout or result.stderr)[-800:])
+    report = json.loads(result.stdout)
+    if (report.get("schema") != "mechcore.verify-result" or report.get("valid") is not True
+            or report.get("kind") != "fight" or report.get("source") != "game"):
+        raise Refused("VERIFY_ERR", "expected a valid game fight report")
+    return report
+
+
+def update_one(args, path: Path, entry: dict, checkpoint) -> bool:
+    """Return True for a new publication, False for a matching checkpoint."""
+    tools = tool_key(args.mechcore)
+    rel = rel_key(path)
+    original = digest(path)
+    template = verify(args.mechcore, path, "--candidate")["template"]
+    if not all(template.get(k) for k in ("game_build", "mcfr_format", "hash_profile", "sql_blake3")):
+        raise Refused("CANDIDATE_ERR", "missing template metadata")
+    if template["game_build"] != tools["version"]:
+        raise Refused("BUILD_ERR", "binary and GAME_VERSION disagree")
+    key = {
+        "template": template,
+        "tools": tools,
+        "instrument": args.instrument,
+        "input_sha256": original,
+    }
+    # An interruption immediately after rename can leave the final checkpoint
+    # pending. The exact verified output identifies a completed replacement.
+    if not args.force and entry.get("status") in ("PUBLISHING", "UPDATED_OK"):
+        if entry.get("published_key") == key:
+            return False
+
+    if args.force or entry.get("key") != key or entry.get("out") != str(args.out):
+        entry.clear()
+    if not entry.get("attempt"):
+        attempt = Path(tempfile.mkdtemp(dir=args.out, prefix=path.stem[:48] + "-"))
+        entry.update(key=key, out=str(args.out), attempt=attempt.name, recordings={})
+    else:
+        attempt = (args.out / entry["attempt"]).resolve()
+        if attempt.parent != args.out:
+            raise Refused("STATE_ERR", "invalid recording directory")
+        attempt.mkdir(exist_ok=True)
+
+    game = attempt / "fight.game.mcfr"
+    simulator = attempt / "fight.sim.mcfr"
+    for backend, output in (("game", game), ("simulator", simulator)):
+        previous = entry["recordings"].get(backend)
+        if previous and output.is_file() and digest(output) == previous:
+            continue
+        if output.exists():
+            raise Refused("STATE_ERR", f"{output} is unverified or changed, retry with --force")
+        err = record(args.mechcore, path, output, backend=backend, level=args.level,
+                     instrument=args.instrument if backend == "game" else None)
+        if err is not None:
+            raise Refused("GAME_ERR" if backend == "game" else "SIM_ERR", err)
+        entry["recordings"][backend] = digest(output)
+        entry["status"] = "RECORDED_" + backend.upper()
+        checkpoint()
+
+    diff = run([str(args.mechcore), "diff", str(game), str(simulator)])
+    if diff.returncode:
+        raise Refused("SIM_DIFF" if diff.returncode == 1 else "DIFF_ERR",
+                      (diff.stdout or diff.stderr)[:800])
+
+    report = verify(args.mechcore, path, "--candidate", "--game-recording", str(game),
+                    "--simulator-recording", str(simulator))
+    if report["template"] != template or not isinstance(report["differences"], list):
+        raise Refused("CANDIDATE_ERR", "the template or its assertions changed")
+    if not isinstance(report.get("candidate"), str) or not report["candidate"]:
+        raise Refused("CANDIDATE_ERR", "empty candidate")
+    candidate = report["candidate"].encode()
+    published = hashlib.sha256(candidate).hexdigest()
+    with staged(path, candidate) as temp:
+        verify(args.mechcore, temp)
+        if tool_key(args.mechcore) != tools or digest(temp) != published or digest(path) != original:
+            raise Refused("INPUT_ERR", "tools, fixture or candidate changed during verification")
+        if {"game": digest(game), "simulator": digest(simulator)} != entry["recordings"]:
+            raise Refused("INPUT_ERR", "a recording changed during verification")
+        if report["differences"]:
+            review = {"path": rel, "key": key, "candidate_sha256": published,
+                      "differences": report["differences"]}
+            token = hashlib.sha256(json.dumps(review, sort_keys=True).encode()).hexdigest()
+            save_state(attempt / "review.json", {**review, "candidate": report["candidate"]})
+            entry["review"] = token
+            if token not in args.accept:
+                raise Refused("NEEDS_REVIEW", f"{attempt / 'review.json'} (--accept {token})")
+
+        entry.update(status="PUBLISHING", published_key={**key, "input_sha256": published})
+        checkpoint()
+        if published != original:
+            if digest(path) != original:
+                raise Refused("INPUT_ERR", "the original changed before replacement")
+            os.replace(temp, path)
+
+    return True
 
 
 def update_fixtures(arguments: argparse.Namespace, fights: list[Path]) -> int:
     state_path = None if arguments.no_state else arguments.state
-    state: dict = (
-        json.loads(state_path.read_text(encoding="utf-8"))
-        if state_path and state_path.is_file() and not arguments.force
-        else {}
-    )
-    done_statuses = {"UPDATED_OK", "UPDATED_OK_STRIPPED_ASSERTS"}
+    if state_path and state_path.resolve() in fights:
+        raise ValueError("--state cannot name an input fight")
+    state = (json.loads(state_path.read_text(encoding="utf-8"))
+             if state_path and state_path.is_file() else {})
     arguments.out.mkdir(parents=True, exist_ok=True)
 
-    # First handle already-recorded ASSERT_FAILED entries when --strip-asserts is set.
-    if arguments.strip_asserts:
-        for rel, info in list(state.items()):
-            if info.get("status") != "ASSERT_FAILED":
-                continue
-            fpath = ROOT / rel if not Path(rel).is_absolute() else Path(rel)
-            leading, before_outcome, outcome_block, asserts_block, tail = split_sections(
-                fpath.read_text(encoding="utf-8")
-            )
-            if asserts_block:
-                fpath.write_text(leading + before_outcome + outcome_block + tail, encoding="utf-8")
-            ver = run([str(arguments.mechcore), "verify", str(fpath)])
-            if ver.returncode == 0:
-                if not arguments.keep_mcfr:
-                    slug = slug_for(rel)
-                    (arguments.out / f"{slug}.game.mcfr").unlink(missing_ok=True)
-                    (arguments.out / f"{slug}.sim.mcfr").unlink(missing_ok=True)
-                state[rel] = {"status": "UPDATED_OK_STRIPPED_ASSERTS"}
-                print(f"{rel}: UPDATED_OK_STRIPPED_ASSERTS")
-            else:
-                state[rel] = {"status": "VERIFY_ERR", "error": (ver.stdout or ver.stderr)[-400:]}
-                print(f"{rel}: VERIFY_ERR after stripping asserts")
+    def checkpoint():
         save_state(state_path, state)
 
-    total = len(fights)
-    for idx, fpath in enumerate(fights, 1):
-        rel = rel_key(fpath)
-        if not arguments.force and state.get(rel, {}).get("status") in done_statuses:
-            print(f"[{idx}/{total}] {rel}: {state[rel]['status']} (cached)")
-            continue
-        slug = slug_for(rel)
-        game_mcfr = arguments.out / f"{slug}.game.mcfr"
-        sim_mcfr = arguments.out / f"{slug}.sim.mcfr"
-
-        err = record(
-            arguments.mechcore,
-            fpath.resolve(),
-            game_mcfr,
-            backend="game",
-            level=arguments.level,
-            instrument=arguments.instrument,
-        )
-        if err is not None:
-            state[rel] = {"status": "GAME_ERR", "error": err.get("reason", err)}
-            save_state(state_path, state)
-            print(f"[{idx}/{total}] {rel}: GAME_ERR: {state[rel]['error']}")
-            continue
-
-        err = record(arguments.mechcore, fpath.resolve(), sim_mcfr, backend="simulator")
-        if err is not None:
-            state[rel] = {"status": "SIM_ERR", "error": err.get("reason", err)}
-            save_state(state_path, state)
-            print(f"[{idx}/{total}] {rel}: SIM_ERR: {state[rel]['error']}")
-            continue
-
-        diff = run([str(arguments.mechcore), "diff", str(game_mcfr), str(sim_mcfr)])
-        if diff.returncode != 0:
-            state[rel] = {"status": "SIM_DIFF", "diff": (diff.stdout or diff.stderr)[:600]}
-            save_state(state_path, state)
-            print(f"[{idx}/{total}] {rel}: SIM_DIFF ({game_mcfr} vs {sim_mcfr})")
-            continue
-
-        orig_text = fpath.read_text(encoding="utf-8")
-        leading, before_outcome, old_outcome, asserts_block, _ = split_sections(orig_text)
-        to_fight_cmd = [str(arguments.mechcore), "convert", str(game_mcfr), "--to", "fight"]
-        if is_expanded_outcome(old_outcome):
-            to_fight_cmd.append("--expanded")
-        fight_res = run(to_fight_cmd)
-        if fight_res.returncode != 0:
-            state[rel] = {"status": "CONVERT_ERR", "error": (fight_res.stderr or fight_res.stdout)[-400:]}
-            save_state(state_path, state)
-            print(f"[{idx}/{total}] {rel}: CONVERT_ERR")
-            continue
-
-        outcome_block, tail = extract_outcome_and_tail(fight_res.stdout)
-        fpath.write_text(leading + before_outcome + outcome_block + asserts_block + tail, encoding="utf-8")
-        ver = run([str(arguments.mechcore), "verify", str(fpath)])
-        if ver.returncode == 0:
-            if not arguments.keep_mcfr:
-                game_mcfr.unlink(missing_ok=True)
-                sim_mcfr.unlink(missing_ok=True)
-            state[rel] = {"status": "UPDATED_OK"}
-            print(f"[{idx}/{total}] {rel}: UPDATED_OK")
-        elif asserts_block:
-            if arguments.strip_asserts:
-                fpath.write_text(leading + before_outcome + outcome_block + tail, encoding="utf-8")
-                ver2 = run([str(arguments.mechcore), "verify", str(fpath)])
-                if ver2.returncode == 0:
-                    if not arguments.keep_mcfr:
-                        game_mcfr.unlink(missing_ok=True)
-                        sim_mcfr.unlink(missing_ok=True)
-                    state[rel] = {"status": "UPDATED_OK_STRIPPED_ASSERTS"}
-                    print(f"[{idx}/{total}] {rel}: UPDATED_OK_STRIPPED_ASSERTS")
-                else:
-                    state[rel] = {"status": "VERIFY_ERR", "verify": (ver2.stdout or ver2.stderr)[:600]}
-                    print(f"[{idx}/{total}] {rel}: VERIFY_ERR")
-            else:
-                if not arguments.keep_mcfr:
-                    sim_mcfr.unlink(missing_ok=True)
-                state[rel] = {"status": "ASSERT_FAILED", "verify": (ver.stdout or ver.stderr)[:600]}
-                print(f"[{idx}/{total}] {rel}: ASSERT_FAILED (0 SIM_DIFF; rerun with --strip-asserts to clear)")
-        else:
-            state[rel] = {"status": "VERIFY_ERR", "verify": (ver.stdout or ver.stderr)[:600]}
-            print(f"[{idx}/{total}] {rel}: VERIFY_ERR")
-        save_state(state_path, state)
-
-    counts: dict[str, int] = {}
-    for rel in (rel_key(f) for f in fights):
-        st = state.get(rel, {}).get("status", "UNKNOWN")
-        counts[st] = counts.get(st, 0) + 1
-    print(f"Summary: {counts}")
-    bad = sum(c for st, c in counts.items() if st not in done_statuses)
-    return 1 if bad else 0
+    failed = 0
+    for index, path in enumerate(fights, 1):
+        rel = rel_key(path)
+        entry = state.setdefault(rel, {})
+        entry.pop("error", None)
+        published = False
+        try:
+            published = update_one(arguments, path, entry, checkpoint)
+            entry["status"] = "UPDATED_OK"
+        except (Refused, OSError, ValueError, KeyError) as error:
+            entry["status"] = error.status if isinstance(error, Refused) else "TOOL_ERR"
+            entry["error"] = str(error)
+            failed += 1
+        checkpoint()
+        if published and not arguments.keep_mcfr:
+            attempt = arguments.out / entry["attempt"]
+            for name in ("fight.game.mcfr", "fight.sim.mcfr"):
+                (attempt / name).unlink(missing_ok=True)
+            if not any(attempt.iterdir()):
+                attempt.rmdir()
+        detail = entry.get("error", "" if published else "(cached)")
+        print(f"[{index}/{len(fights)}] {rel}: {entry['status']} {detail}")
+    print(f"{len(fights) - failed} of {len(fights)} fights updated")
+    return 1 if failed else 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -340,8 +378,15 @@ def main(argv: list[str] | None = None) -> int:
         print("no fight documents given (pass paths or --from-failures)", file=sys.stderr)
         return 2
     if arguments.update:
-        return update_fixtures(arguments, fights)
+        try:
+            return update_fixtures(arguments, fights)
+        except (ValueError, OSError) as error:
+            print(f"update failed: {error}", file=sys.stderr)
+            return 2
 
+    if len({path.stem for path in fights}) != len(fights):
+        print("same-named recordings require separate --out directories", file=sys.stderr)
+        return 2
     arguments.out.mkdir(parents=True, exist_ok=True)
     failed = 0
     for fight in fights:
