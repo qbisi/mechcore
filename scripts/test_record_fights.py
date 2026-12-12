@@ -1,7 +1,10 @@
-"""Unit tests for scripts/record-fights.py without requiring the game."""
+"""Exercise the recording scheduler without the game or a YAML parser."""
 
+from contextlib import redirect_stderr, redirect_stdout
 import importlib.util
+import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -13,85 +16,219 @@ SPEC = importlib.util.spec_from_file_location("record_fights", Path(__file__).wi
 rf = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(rf)
 
-SAMPLE_FIGHT = """# Sample fixture comment
-schema: mechcore.fight
-source: simulator
-ticks: 10
-outcome: {winner: blue, remaining: []}
-asserts:
-  - sql: SELECT 1
-    rows: [[1]]
-ticks: 10
-hashes: [abc]
-"""
-
 
 class RecordFightsTests(unittest.TestCase):
-    def test_split_and_failures_resolution(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            failures = root / "failures.jsonl"
-            failures.write_text(
-                json.dumps({"valid": False, "path": "tests/a.yaml"}) + "\n"
-                + json.dumps({"valid": True, "path": "tests/ok.yaml"}) + "\n"
-                + json.dumps({"valid": False, "path": "tests/a.yaml"}) + "\n",
-                encoding="utf-8",
-            )
-            with patch.object(rf, "ROOT", root):
-                args = rf.parse_arguments(["--from-failures", str(failures), "--update"])
-                fights = rf.resolve_fights(args)
-            self.assertEqual(fights, [root / "tests/a.yaml"])
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.output = self.root / "out"
+        self.state = self.root / "state.json"
+        self.binary = self.root / "mechcore"
+        self.binary.write_bytes(b"test binary")
+        (self.root / "GAME_VERSION").write_text("test-build\n")
+        self.fight = self.root / "tests/one/fight.yaml"
+        self.fight.parent.mkdir(parents=True)
+        self.original = b"# template\noriginal fixture\n"
+        self.fight.write_bytes(self.original)
+        self.template = dict(game_build="test-build", mcfr_format="format",
+                             hash_profile="profile", sql_blake3="original-query")
+        self.candidate = "# template\nverified candidate\n"
+        self.differences = []
+        self.converted = []
+        self.failure = None
+        for mock in (patch.object(rf, "ROOT", self.root), patch.object(rf, "run", side_effect=self.run_cli)):
+            mock.start()
+            self.addCleanup(mock.stop)
 
-        text = "# header\nschema: mechcore.fight\nsource: game\noutcome:\n  winner: blue\nasserts:\n  - sql: SELECT 1\nticks:\n  blue: []\n"
-        leading, before, outcome, asserts, tail = rf.split_sections(text)
-        self.assertEqual(leading, "# header\n")
-        self.assertTrue(rf.is_expanded_outcome(outcome))
-        self.assertIn("asserts:", asserts)
-        self.assertIn("ticks:", tail)
+    def run_cli(self, command):
+        def result(returncode=0, **fields):
+            return subprocess.CompletedProcess(command, returncode, json.dumps(fields), "")
 
-    def test_update_triage_sim_diff_assert_failed_and_strip(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            f_ok = root / "tests/topic/ok.yaml"
-            f_diff = root / "tests/topic/diff.yaml"
-            f_ok.parent.mkdir(parents=True)
-            fixture_body = "# note\nschema: mechcore.fight\nsource: game\noutcome: {winner: blue}\nasserts:\n  - sql: SELECT 1\n    rows: [[1]]\nticks:\n  seed: 1\n"
-            f_ok.write_text(fixture_body, encoding="utf-8")
-            f_diff.write_text(fixture_body, encoding="utf-8")
-            state_file = root / "state.json"
+        verb = command[1]
+        if verb == "convert":
+            backend = command[command.index("--backend") + 1]
+            if self.failure == "interrupt" and backend == "simulator":
+                raise KeyboardInterrupt
+            self.converted.append(backend)
+            if backend == "game":
+                self.assertEqual(command[command.index("--level") + 1], "0")
+            Path(command[command.index("--backend") + 2]).write_bytes(backend.encode())
+            return result()
+        if verb == "diff":
+            self.assertEqual(len(command), 4)
+            self.assertEqual(Path(command[2]).read_bytes(), b"game")
+            self.assertEqual(Path(command[3]).read_bytes(), b"simulator")
+            return result({"SIM_DIFF": 1, "DIFF_ERR": 3}.get(self.failure, 0))
+        self.assertEqual(verb, "verify")
+        report = dict(schema="mechcore.verify-result", valid=True, kind="fight", source="game")
+        if "--candidate" in command:
+            report["template"] = self.template
+            if self.failure == "source":
+                report["source"] = "simulator"
+            if "--game-recording" in command:
+                for backend in ("game", "simulator"):
+                    path = Path(command[command.index(f"--{backend}-recording") + 1])
+                    self.assertEqual(path.read_bytes(), backend.encode())
+                if self.failure == "CANDIDATE_ERR":
+                    return result(1, error="unexpectedly empty SQL result")
+                if self.failure == "lost-query":
+                    report["template"] = {**self.template, "sql_blake3": "different"}
+                report.update(candidate=self.candidate, differences=self.differences)
+        else:
+            staged = Path(command[-1])
+            self.assertNotEqual(staged, self.fight)
+            self.assertEqual(staged.read_text(), self.candidate)
+            if self.failure == "VERIFY_ERR":
+                return result(1, error="mismatched assertion")
+            if self.failure == "concurrent-edit":
+                self.fight.write_bytes(b"other edit")
+        return result(**report)
 
-            def fake_run(cmd):
-                if "convert" in cmd and "--to" in cmd and "mcfr" in cmd:
-                    out = Path(cmd[cmd.index("mcfr") + 3])
-                    out.parent.mkdir(parents=True, exist_ok=True)
-                    out.write_bytes(b"mcfr")
-                    return subprocess.CompletedProcess(cmd, 0, "", "")
-                if "diff" in cmd:
-                    rc = 1 if "diff.yaml" in cmd[2] or "tests__topic__diff" in cmd[2] else 0
-                    return subprocess.CompletedProcess(cmd, rc, "tick 5 differs\n" if rc else "", "")
-                if "convert" in cmd and "fight" in cmd:
-                    return subprocess.CompletedProcess(cmd, 0, "schema: mechcore.fight\noutcome: {winner: red}\nticks:\n  seed: 2\n", "")
-                if "verify" in cmd:
-                    txt = Path(cmd[-1]).read_text(encoding="utf-8")
-                    rc = 1 if "asserts:" in txt else 0
-                    return subprocess.CompletedProcess(cmd, rc, "assert mismatch" if rc else "ok", "")
-                raise AssertionError(cmd)
+    def update(self, *args):
+        with redirect_stdout(io.StringIO()):
+            return rf.main(["--update", "--mechcore", str(self.binary), "--out", str(self.output),
+                            "--state", str(self.state), str(self.fight), *args])
 
-            with patch.object(rf, "ROOT", root), patch.object(rf, "run", side_effect=fake_run):
-                rc = rf.main(["--update", "--out", str(root / "mcfr"), "--state", str(state_file), str(f_ok), str(f_diff)])
-                self.assertEqual(rc, 1)
-                state = json.loads(state_file.read_text(encoding="utf-8"))
-                self.assertEqual(state["tests/topic/ok.yaml"]["status"], "ASSERT_FAILED")
-                self.assertEqual(state["tests/topic/diff.yaml"]["status"], "SIM_DIFF")
-                self.assertTrue((root / "mcfr/tests__topic__diff.game.mcfr").exists())
-                self.assertTrue((root / "mcfr/tests__topic__diff.sim.mcfr").exists())
+    def entry(self, path=None):
+        return json.loads(self.state.read_text())[rf.rel_key(path or self.fight)]
 
-                rc2 = rf.main(["--update", "--strip-asserts", "--out", str(root / "mcfr"), "--state", str(state_file), str(f_ok)])
-                self.assertEqual(rc2, 0)
-                updated = f_ok.read_text(encoding="utf-8")
-                self.assertIn("outcome: {winner: red}", updated)
-                self.assertNotIn("asserts:", updated)
-                self.assertFalse((root / "mcfr/tests__topic__ok.game.mcfr").exists())
+    def assert_preserved(self, status):
+        entry = self.entry()
+        self.assertEqual(entry["status"], status)
+        self.assertEqual(self.fight.read_bytes(), self.original)
+        self.assertEqual(list(self.fight.parent.glob("*.yaml")), [self.fight])
+        attempt = self.output / entry["attempt"]
+        self.assertEqual((attempt / "fight.game.mcfr").read_bytes(), b"game")
+        self.assertEqual((attempt / "fight.sim.mcfr").read_bytes(), b"simulator")
+
+    def test_failure_list_and_no_stripping(self):
+        report = self.root / "failures.jsonl"
+        report.write_text('{"valid":false,"path":"a.yaml"}\n{"valid":true,"path":"b.yaml"}\na.yaml\n')
+        args = rf.parse_arguments(["--from-failures", str(report)])
+        self.assertEqual(rf.resolve_fights(args), [self.root / "a.yaml"])
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            rf.parse_arguments(["--update", "--strip-asserts"])
+
+    def test_refuses_a_simulator_template_before_recording(self):
+        self.failure = "source"
+        self.assertEqual(self.update(), 1)
+        self.assertFalse(self.converted)
+        self.assertEqual(self.fight.read_bytes(), self.original)
+
+    def test_differences_tool_errors_and_bad_answers_preserve_evidence(self):
+        for failure in ("SIM_DIFF", "DIFF_ERR", "CANDIDATE_ERR", "lost-query", "VERIFY_ERR"):
+            with self.subTest(failure=failure):
+                self.failure = failure
+                self.assertEqual(self.update(), 1)
+                self.assert_preserved("CANDIDATE_ERR" if failure == "lost-query" else failure)
+        self.assertEqual(self.converted, ["game", "simulator"])
+
+    def test_review_is_specific_to_the_change_and_reuses_both_recordings(self):
+        self.differences = [dict(path="/asserts/0/rows/0/0", expected=1, actual=2)]
+        self.assertEqual(self.update(), 1)
+        self.assert_preserved("NEEDS_REVIEW")
+        token = self.entry()["review"]
+        review = json.loads((self.output / self.entry()["attempt"] / "review.json").read_text())
+        self.assertEqual(review["differences"], self.differences)
+        self.candidate += "different answer\n"
+        self.assertEqual(self.update("--accept", token), 1)
+        self.assert_preserved("NEEDS_REVIEW")
+        self.assertEqual(self.update("--accept", self.entry()["review"]), 0)
+        self.assertEqual(self.fight.read_text(), self.candidate)
+        self.assertEqual(self.converted, ["game", "simulator"])
+        self.assertFalse(list(self.output.rglob("*.mcfr")))
+
+    def test_interruption_and_resume(self):
+        self.failure = "interrupt"
+        with self.assertRaises(KeyboardInterrupt):
+            self.update()
+        self.assertEqual(self.entry()["status"], "RECORDED_GAME")
+        self.assertEqual(self.fight.read_bytes(), self.original)
+        self.failure = None
+        self.assertEqual(self.update(), 0)
+        self.assertEqual(self.update(), 0)
+        self.assertEqual(self.converted, ["game", "simulator"])
+
+    def test_resume_refuses_a_changed_recording(self):
+        self.failure = "SIM_DIFF"
+        self.assertEqual(self.update(), 1)
+        game = self.output / self.entry()["attempt"] / "fight.game.mcfr"
+        game.write_bytes(b"modified")
+        self.failure = None
+        self.assertEqual(self.update(), 1)
+        self.assertEqual(self.entry()["status"], "STATE_ERR")
+        self.assertEqual(self.update("--force"), 0)
+        self.assertEqual(game.read_bytes(), b"modified")
+
+    def test_success_cache_tracks_versions_binary_inputs_and_sql(self):
+        self.state.write_text(json.dumps({rf.rel_key(self.fight): {"status": "UPDATED_OK"}}))
+        self.assertEqual(self.update(), 0)
+        self.assertEqual(self.update(), 0)
+        self.fight.write_bytes(b"changed")
+        self.assertEqual(self.update(), 0)
+        self.template["sql_blake3"] = "changed-query"
+        self.assertEqual(self.update(), 0)
+        self.template["hash_profile"] = "next-profile"
+        self.assertEqual(self.update(), 0)
+        self.template["mcfr_format"] = "next-format"
+        self.assertEqual(self.update(), 0)
+        self.binary.write_bytes(b"new executable")
+        self.assertEqual(self.update(), 0)
+        (self.root / "libmechcore_adapter.dylib").write_bytes(b"new adapter")
+        self.assertEqual(self.update(), 0)
+        (self.root / "GAME_VERSION").write_text("new-build")
+        self.template["game_build"] = "new-build"
+        self.assertEqual(self.update(), 0)
+        self.assertEqual(self.converted, ["game", "simulator"] * 8)
+
+    def test_same_stem_distinct_attempts(self):
+        other = self.root / "tests/two/fight.yaml"
+        other.parent.mkdir(parents=True)
+        other.write_bytes(self.original)
+        self.assertEqual(self.update(str(other), "--keep-mcfr"), 0)
+        self.assertNotEqual(self.entry()["attempt"], self.entry(other)["attempt"])
+        self.assertEqual(len(list(self.output.rglob("*.mcfr"))), 4)
+        self.assertEqual(other.read_text(), self.candidate)
+
+    def test_replace_failure_keeps_original_recordings_and_permissions(self):
+        replace = os.replace
+        self.fight.chmod(0o640)
+
+        def fail_replace(src, dst):
+            if dst == self.fight:
+                self.assertEqual(src.parent, dst.parent)
+                self.assertEqual(self.fight.read_bytes(), self.original)
+                raise OSError("out of space")
+            replace(src, dst)
+
+        with patch.object(rf.os, "replace", side_effect=fail_replace):
+            self.assertEqual(self.update(), 1)
+        self.assert_preserved("TOOL_ERR")
+        self.assertEqual(self.update(), 0)
+        self.assertEqual(self.fight.stat().st_mode & 0o777, 0o640)
+        self.assertEqual(self.converted, ["game", "simulator"])
+
+    def test_interruption_after_rename_recovers_published_output(self):
+        replace = os.replace
+
+        def interrupt(src, dst):
+            replace(src, dst)
+            if dst == self.fight:
+                raise KeyboardInterrupt
+
+        with patch.object(rf.os, "replace", side_effect=interrupt), self.assertRaises(KeyboardInterrupt):
+            self.update()
+        self.assertEqual(self.entry()["status"], "PUBLISHING")
+        self.assertEqual(self.update(), 0)
+        self.assertEqual(self.entry()["status"], "UPDATED_OK")
+        self.assertEqual(self.converted, ["game", "simulator"])
+
+    def test_concurrent_edit_is_never_overwritten(self):
+        self.failure = "concurrent-edit"
+        self.assertEqual(self.update(), 1)
+        self.assertEqual(self.entry()["status"], "INPUT_ERR")
+        self.assertEqual(self.fight.read_bytes(), b"other edit")
 
 
 if __name__ == "__main__":

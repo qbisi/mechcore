@@ -251,6 +251,29 @@ recorded again from its layout all the same. The report says `updated`, still
 lists the `differences` it wrote over, and is valid. The simulator never
 updates a file: a pinned result comes from the game.
 
+`verify --candidate <fight>` checks one `source: game` template for the
+binary's game build. Its `template` object gives `game_build`, `mcfr_format`,
+`hash_profile` and `sql_blake3`, the lowercase hexadecimal BLAKE3 digest of
+the ordered SQL strings serialized as a compact JSON array. This check
+starts no game and runs no simulation.
+
+Adding `--game-recording <game.mcfr> --simulator-recording <sim.mcfr>`
+together reads that pair and returns a `candidate` YAML string. Neither
+mode writes any files or takes `--backend`, `--level` or `--update`.
+Each recording must have the named producer and the template's layout,
+build, seed and round. An omitted map resolves to the default map.
+Both recordings must agree on timing, content hash, trajectory, outcome
+and every query answer. A query failure or empty answer where the template
+did not explicitly expect one fails the check. An invalid report gives
+no candidate.
+
+The game supplies the outcome, ticks, hash and assertion rows. The template
+supplies the leading comment, compact or expanded form, and ordered queries.
+`differences` lists the changes to review against the template, including
+changed rows and any hash change within one profile. Hashes from different
+profiles are incomparable and omitted from this list. A valid candidate
+can still have changes that need review.
+
 ## `convert`
 
 `convert <in> --to <kind> [<out>]` derives a file of another kind, with
