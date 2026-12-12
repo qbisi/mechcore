@@ -564,7 +564,6 @@ impl ActorMap {
         Self::default()
     }
 
-    #[cfg(any(test, feature = "parallel"))]
     #[inline]
     pub(in crate::fight) fn len(&self) -> usize {
         self.dense_len + self.overflow.len()
@@ -1063,7 +1062,7 @@ impl Simulation {
         simulation.deploy_attack_intervals()?;
         simulation.refresh_opponent_actor_lists();
         simulation.face_constructions_at_fight_start(&layout.legacy, &layout.delivered);
-        simulation.snapshot_search_ranges();
+        simulation.snapshot_search_ranges(false);
         Ok(simulation)
     }
 
@@ -1081,7 +1080,7 @@ impl Simulation {
         self.initialize_presearch_targets()?;
         self.enter_siege_fight()?;
         self.start_interceptions_fight();
-        self.snapshot_search_ranges();
+        self.snapshot_search_ranges(false);
         Ok(())
     }
 
@@ -1550,6 +1549,7 @@ impl Simulation {
         // `RangeItemSystem` updates after `MineSystem` and before
         // `FightCoreSystem`.
         self.step_terrains(&mut events)?;
+        #[cfg(feature = "parallel")]
         self.precompute_prepared_searches(&target_search_order);
         // A side whose every unit a beam turned has none left, and is counted
         // all the same: its towers fall as a wiped-out side's do.
