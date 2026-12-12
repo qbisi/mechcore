@@ -41,7 +41,6 @@ import build_data  # noqa: E402
 import catalog_metadata  # noqa: E402
 from extract_opening import MAPS  # noqa: E402
 
-ROOT = Path(__file__).resolve().parents[2]
 OUT = catalog_metadata.extract_dir()
 OUTPUT = OUT / "names.yaml"
 LOCALIZATION = OUT / "localization.yaml"
@@ -50,18 +49,9 @@ LOCALIZATION = OUT / "localization.yaml"
 TECHNOLOGY_TABLES = ("SearchTargetSpecificData", "BurrowData")
 
 
-def language_terms() -> dict[str, list[str]]:
-    """Every configuration term, English first."""
-    return {term: [english, chinese] for term, (english, chinese) in build_data._terms().items()}
-
-
-def snake(text: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "_", text.lower().replace("'", "")).strip("_")
-
-
 def named(terms, table: str, row: int) -> str | None:
     value = terms.get(f"ConfigData/{table}/name_{row}")
-    return snake(value[0]) if value and value[0] else None
+    return build_data.snake(value[0]) if value and value[0] else None
 
 
 def distinct(rows: dict[int, str], kind: str) -> dict[int, str]:
@@ -90,7 +80,7 @@ def write_localization(terms, officers, commander_skills, equipment, technologie
     """The official English and Chinese names of what a match names, for readers."""
     cards = build_data.container()["cardDatas"]
     units = {
-        card["mechID"]: snake(official(terms, ["MechData"], card["mechID"])[0])
+        card["mechID"]
         for card in cards
         if build_data.in_standard(card) and not card["isTestUnit"] and card["specialUnit"] <= 0
     }
@@ -122,7 +112,7 @@ def write_localization(terms, officers, commander_skills, equipment, technologie
 
 def main():
     build_data.arguments(__doc__)
-    terms = language_terms()
+    terms = build_data._terms()
     items = yaml.safe_load((OUT / "reinforce_items.yaml").read_text())["items"]
     held = {row["id"] for row in items if row["kind"] == "officer"} | {
         row["id"]

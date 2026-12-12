@@ -10,7 +10,7 @@ any diverging or refused rounds, and per-build pass counts.
 Examples:
 
     cargo build --release -p mechcore
-    python3 scripts/corpus/replay.py sync
+    uv run --with pyyaml python scripts/corpus/replay.py sync
     python3 scripts/corpus/verify-matches.py
     python3 scripts/corpus/verify-matches.py --build <build> --only 20261024-
     python3 scripts/corpus/verify-matches.py --match-dir work/replay/tournaments --json-out coverage.json
@@ -168,20 +168,13 @@ def verify(executable: Path, matches: list[Path], jobs: int) -> list[dict[str, A
 
 
 def last_round(path: Path) -> int | None:
-    """The match's last round, which no position follows, unless settled or conceded."""
-    text = path.read_text(encoding="utf-8", errors="replace")
-    if re.search(r"^kind: result$", text, flags=re.MULTILINE):
-        return None  # mechcore verify already compares the final core settlement.
-    stated = sum(1 for line in text.splitlines() if line == "kind: state")
-    for segment in re.split(r"^---$", text, flags=re.MULTILINE):
-        found = re.match(r"\s*kind: action\nround: (\d+)$", segment, flags=re.MULTILINE)
-        if (
-            found
-            and int(found.group(1)) == stated
-            and re.search(r"^- \{type: concede\}$", segment, flags=re.MULTILINE)
-        ):
-            return None
-    return stated or None
+    """Only a final deployment action lacks a following state or result to verify."""
+    # Canonical streams can start at round zero or at an arbitrary checkpoint.
+    last = path.read_text(encoding="utf-8", errors="replace").rsplit("\n---\n", 1)[-1]
+    found = re.match(r"\s*kind: action\nround: (\d+)$", last, flags=re.MULTILINE)
+    if not found or re.search(r"^\s*- (?:\{type: concede\}|type: concede)$", last, re.MULTILINE):
+        return None
+    return int(found.group(1)) or None
 
 
 def fight_last_round(executable: Path, path: Path, room: Path) -> dict[str, Any] | None:
@@ -273,20 +266,20 @@ def summarize(
         for difference in coverage.get("unequal") or []:
             unequal.append({"match": path.name, **difference})
         rounds = (report.get("fights") or {}).get("rounds") or []
-        stopped = next(
-            (fought for fought in rounds if fought["result"] not in ("equal", "warning")), None
-        )
-        leading = next(
-            (at for at, fought in enumerate(rounds)
-             if fought["result"] not in ("equal", "warning")), len(rounds)
-        )
-        leading = sum(fought["result"] == "equal" for fought in rounds[:leading])
+        stopped = None
+        leading = 0
         for fought in rounds:
             if fought["result"] == "equal":
                 equal += 1
-            elif fought["result"] == "warning":
+                if stopped is None:
+                    leading += 1
+                continue
+            if fought["result"] == "warning":
                 warnings.append({"match": path.name, **fought})
-            elif fought["result"] == "differs":
+                continue
+            if stopped is None:
+                stopped = fought
+            if fought["result"] == "differs":
                 differing.append(
                     {
                         "match": path.name,
@@ -369,7 +362,7 @@ def print_summary(summary: dict[str, Any], limit: int) -> None:
     print(table(rows, numbers))
     print()
 
-    if len(summary["builds"]) > 1 or summary["builds"]:
+    if summary["builds"]:
         b_rows = [["build", "matches", "valid"]]
         for build, stat in summary["builds"].items():
             b_rows.append([build, str(stat["matches"]), str(stat["valid"])])
@@ -464,7 +457,7 @@ def main() -> int:
     matches, builds = discover_matches(root, args.match_dir, args.build, args.only)
     if not matches:
         print(
-            "no matching corpus YAML found; run `python3 scripts/corpus/replay.py sync` "
+            "no matching corpus YAML found; run `uv run --with pyyaml python scripts/corpus/replay.py sync` "
             "or pass `--match-dir <dir>`",
             file=sys.stderr,
         )

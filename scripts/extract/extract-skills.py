@@ -19,8 +19,7 @@ import sys
 import pathlib
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import build_data  # noqa: E402
-
-ONE = 1 << 32
+from build_data import ONE  # noqa: E402
 
 
 def units(value):

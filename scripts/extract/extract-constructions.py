@@ -14,7 +14,7 @@ Two checks stand between the export and the table.
 
 * Every construction the layout catalog names must have a grid whose cells are
   ten metres: `gridColumnCount x 10` by `gridRowCount x 10` has to equal the
-  footprint `crates/document/src/catalog.rs` pins, and that footprint was read
+  footprint `scripts/extract/catalog_metadata.py` pins, and that footprint was read
   off placements the game accepted rather than out of this object.
 * Every row must carry a positive `count` and `maxLife`, because both are per
   child and a zero would mean the fields are not the ones they are named.
@@ -36,11 +36,11 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import build_data  # noqa: E402
+from build_data import ONE  # noqa: E402
 import catalog_metadata  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 OUTPUT = catalog_metadata.extract_dir() / "constructions.yaml"
-ONE = 1 << 32
 # The side of one deployment grid cell, in metres. `layout.md` states it as the
 # grid a placement is checked against, and it is what turns a row's grid counts
 # into the footprint the catalog carries.

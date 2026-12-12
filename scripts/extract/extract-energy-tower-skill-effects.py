@@ -18,13 +18,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_data  # noqa: E402
+from build_data import raw, signed_reading  # noqa: E402
 import catalog_metadata  # noqa: E402
-
-ROOT = Path(__file__).resolve().parents[2]
-
-
-def raw(value):
-    return value["m_rawValue"] if isinstance(value, dict) else value
 
 
 def extract():
@@ -43,11 +38,6 @@ def extract():
             "speed_value": speed,
         })
     return rows
-
-
-def reading(value):
-    text = f"{value / (1 << 32):+.4f}".rstrip("0").rstrip(".")
-    return f"  # {text}"
 
 
 def render(rows):
@@ -74,7 +64,7 @@ def render(rows):
             lines.append(f"    units: [{', '.join(map(str, d['units']))}]")
         if d["attack_range_value"]:
             value = d["attack_range_value"]
-            lines.append(f"    attack_range_value: {value}{reading(value)}")
+            lines.append(f"    attack_range_value: {value}{signed_reading(value)}")
         if d["speed_value"]:
             lines.append(f"    speed_value: {d['speed_value']}")
     return "\n".join(lines) + "\n"

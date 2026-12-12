@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Extract every unit configuration under `units/` from the build.
 
-    python3 scripts/extract/extract-units.py [--build BUILD] [--check]
+    uv run --with pyyaml python3 scripts/extract/extract-units.py [--build BUILD] [--check]
 
 A unit's configuration joins four of the build's tables, as
 `scripts/build_data.py` reads them:
@@ -10,7 +10,7 @@ A unit's configuration joins four of the build's tables, as
   rotate speed, whether it flies and whether it has a body, `mainSkillID`, and
   for a unit that moves underground the four numbers its move ability reads.
   `isFreeMove` is not read from the table, where it is false for every unit:
-  `MechData.PreProcess` sets it on load for the ids in `FREE_MOVE_IDS`.
+  `MechData.PreProcess` sets it on load for the ids in `FREE_MOVE_MASK`.
 * `ConfigDataContainer.cardDatas`, the row whose `mechID` is the unit: how many
   members a formation has, their slot size and the formation's footprint.
 * `MechSkillGroupData`, the main skill's row, and the list it is in, which is
@@ -20,37 +20,33 @@ A unit's configuration joins four of the build's tables, as
   `RVOControllerFixed` sizes its avoidance: `Mech_Default_<id>` for every unit
   but the Mountain, whose is `Mech_Default_51`.
 
-Which units are written is what `unit_techs.yaml` holds; each entry's
-`type_name` has to be the snake case of the unit's official English name. A
-unit the build fields in a standard match but that has no file is listed, not
-written: adding one is a decision, not an extraction. A main skill the
+`catalog_metadata.py` selects deployable and spawned units. Their file names
+must match the snake case of each unit's official English name. The staged
+`unit_techs.yaml` supplies the technologies each unit can research. The script
+lists standard units missing from the catalog for review. A main skill the
 simulator's shape cannot state (a loading skill, an initial cooldown, an
 unknown kind of path) stops the script for that unit.
 """
 
 import pathlib
-import re
 import struct
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import build_data  # noqa: E402
+from build_data import ONE, raw  # noqa: E402
 import catalog_metadata  # noqa: E402
 import yaml  # noqa: E402
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
 OUT = catalog_metadata.extract_dir()
 UNITS = OUT / "units"
 UNIT_TECHS = OUT / "unit_techs.yaml"
-ONE = 1 << 32
 SIZES = {0: "xs", 1: "s", 2: "m", 3: "l", 4: "xl", 5: "xxl"}
 # `MechData.PreProcess` sets `isFreeMove` for an id of at most 54 whose bit is
 # set in the literal 0x40000000040010: the Melting Point, the Wraith and the
 # id 54 unit. The table's own column is false for every unit.
 FREE_MOVE_MASK = 0x40000000040010
-
-
 
 # `MechData.mechType`, a `UnitType`: what `UnitUtility.IsEffectTarget` reads
 # for a row targeting small, medium or huge units.
@@ -84,10 +80,6 @@ DAMAGE_FIRE = 1
 WEAPON_MOUNTS = {1: "mech", 2: "mech_body"}
 
 
-def raw(value):
-    return value["m_rawValue"] if isinstance(value, dict) else value
-
-
 def boolean(value):
     return "true" if value else "false"
 
@@ -116,10 +108,6 @@ def single(value):
     if struct.pack("<f", float(text)) != struct.pack("<f", value):
         raise SystemExit(f"{value} does not round-trip as a single")
     return text
-
-
-def snake(name):
-    return re.sub(r"[^a-z0-9]+", "_", name.lower().replace("'", "")).strip("_")
 
 
 def skill_rows():
@@ -743,7 +731,7 @@ def main():
         files[uid] = UNITS / f"{name}.yaml"
     written, differing = 0, []
     for unit, path in sorted(files.items()):
-        type_name = snake(names[unit]["en"])
+        type_name = build_data.snake(names[unit]["en"])
         if path.stem != type_name:
             raise SystemExit(f"{path.name} holds unit {unit}, whose English name is {names[unit]['en']!r}")
         kind, skill = skills[mechs[unit]["mainSkillID"]]

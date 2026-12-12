@@ -4,7 +4,6 @@ import importlib.util
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
 
 
 SPEC = importlib.util.spec_from_file_location(
@@ -53,8 +52,7 @@ class VerifyMatchesTests(unittest.TestCase):
                 "fights": {"rounds": []},
             },
         ]
-        with patch.object(verify_matches, "pinned", return_value=False):
-            summary = verify_matches.summarize([p1, p2], {p1: "2.0.0.1", p2: "2.1.0.1"}, reports, [None, None])
+        summary = verify_matches.summarize([p1, p2], {p1: "2.0.0.1", p2: "2.1.0.1"}, reports, [None, None])
         self.assertEqual(summary["matches"], 2)
         self.assertEqual(summary["valid"], 1)
         self.assertEqual(summary["builds"], {"2.0.0.1": {"matches": 1, "valid": 1}, "2.1.0.1": {"matches": 1, "valid": 0}})

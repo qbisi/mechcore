@@ -15,7 +15,7 @@ written on what the projectile hits. `docs/rules/contraptions.md` states what
 each field does.
 
 One check stands between the export and the table: the row's `slotSize` has
-to be the footprint `crates/document/src/catalog.rs` gives an interceptor,
+to be the footprint `scripts/extract/catalog_metadata.py` gives an interceptor,
 which was read off placements the game accepted.
 
 A time, a distance and a rate are the FPoint Q32.32 raw integers the build
@@ -24,17 +24,15 @@ integers.
 """
 
 import pathlib
-import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import build_data  # noqa: E402
+from build_data import raw, reading  # noqa: E402
 import catalog_metadata  # noqa: E402
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
 OUTPUT = catalog_metadata.extract_dir() / "contraptions.yaml"
-ONE = 1 << 32
 
 # (field in the row, name here). What is left out is the client's: icon,
 # description, story and audio.
@@ -60,15 +58,6 @@ FIXED = (
     ("rise", "rise"),
     ("judgmentProbability", "judgment_probability"),
 )
-
-
-def raw(value):
-    return value["m_rawValue"] if isinstance(value, dict) else value
-
-
-def reading(value):
-    text = f"{value / ONE:.6f}".rstrip("0").rstrip(".")
-    return f"  # {text}"
 
 
 def catalog_footprint():

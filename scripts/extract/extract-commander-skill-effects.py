@@ -34,12 +34,11 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import build_data  # noqa: E402
+from build_data import raw, reading  # noqa: E402
 import catalog_metadata  # noqa: E402
 from extract_prices import standard_commander_skills  # noqa: E402
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
 OUTPUT = catalog_metadata.extract_dir() / "commander_skill_effects.yaml"
-ONE = 1 << 32
 # The Electromagnetic Impact's buff, which every row here writes.
 BUFF = 200001
 
@@ -98,15 +97,6 @@ BUFF_ZERO = (
 def kept(row, standard):
     """A row a standard side can hold, and no test data."""
     return not row.get("isTestData") and row["id"] in standard
-
-
-def raw(value):
-    return value["m_rawValue"] if isinstance(value, dict) else value
-
-
-def reading(value):
-    text = f"{value / ONE:.6f}".rstrip("0").rstrip(".")
-    return f"  # {text}"
 
 
 def carried(buff):

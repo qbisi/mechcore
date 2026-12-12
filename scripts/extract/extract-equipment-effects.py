@@ -20,11 +20,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_data  # noqa: E402
+from build_data import raw, signed_reading  # noqa: E402
 import catalog_metadata  # noqa: E402
 from buff_rows import buff_lines  # noqa: E402
 from extract_prices import standard_equipment  # noqa: E402
 
-ROOT = Path(__file__).resolve().parents[2]
 # The build's field for each column this table writes.
 FIELDS = {
     "life_rate": "lifeChangeRate", "damage_rate": "damageChangeRate",
@@ -92,16 +92,12 @@ def production_lines(row):
     for name, field in PRODUCTION:
         lines.append(f"      {name}: {row[field]}")
     duration = raw(row["createDuration"])
-    lines.append(f"      create_duration: {duration}{reading(duration)}")
+    lines.append(f"      create_duration: {duration}{signed_reading(duration)}")
     rate = raw(row["unitLifeChangerate"])
-    lines.append(f"      unit_life_rate: {rate}{reading(rate) if rate else ''}")
+    lines.append(f"      unit_life_rate: {rate}{signed_reading(rate) if rate else ''}")
     offsets = ", ".join(f"{{x: {raw(p['x'])}, z: {raw(p['y'])}}}" for p in row["positions"])
     lines.append(f"      positions: [{offsets}]")
     return lines
-
-
-def raw(value):
-    return value["m_rawValue"] if isinstance(value, dict) else value
 
 
 def scalar(value):
@@ -179,19 +175,12 @@ def extract():
 # A rate and an FPoint value are Q32.32 raw integers, and a comment reads each
 # one; speed and the two unit-effect integers are plain.
 RATES = ("life_rate", "damage_rate", "attack_range_rate", "attack_interval_rate",
-         "projectile_life_rate")
+         "projectile_life_rate", "exp_rate")
 VALUES = ("attack_range_value", "min_attack_range_value", "attack_interval_value",
           "splash_range_value", "projectile_speed_value")
 INTEGERS = ("speed_value", "grade_upper_limit")
-# An int percentage on 1.11 builds, an FPoint rate from 2.0 on.
-RATES += ("exp_rate",)
 # Which skills and for how long, written only when set.
 FLAGS = ("main_skill_effect", "extra_skill_effect", "permanent_effect", "important_unit")
-
-
-def reading(value):
-    text = f"{value / (1 << 32):+.4f}".rstrip("0").rstrip(".")
-    return f"  # {text}"
 
 
 def render_entry(d, buffs, groups, indent="    ", include_name=True):
@@ -212,7 +201,7 @@ def render_entry(d, buffs, groups, indent="    ", include_name=True):
         lines.append(f"{indent}round_duration: {d['round_duration']}")
     for field in RATES + VALUES:
         if d[field]:
-            lines.append(f"{indent}{field}: {d[field]}{reading(d[field])}")
+            lines.append(f"{indent}{field}: {d[field]}{signed_reading(d[field])}")
     for field in INTEGERS:
         if d[field]:
             lines.append(f"{indent}{field}: {d[field]}")
@@ -237,10 +226,10 @@ def render_entry(d, buffs, groups, indent="    ", include_name=True):
         lines.append(f"{indent}ignore_controller_beam: true")
     if d.get("ignore_buff_duration"):
         dur = d["ignore_buff_duration"]
-        lines.append(f"{indent}ignore_buff_duration: {dur}{reading(dur)}")
+        lines.append(f"{indent}ignore_buff_duration: {dur}{signed_reading(dur)}")
     for field in SUBCLASS_FIELDS:
         if field in d:
-            comment = reading(d[field]) if d[field] and field not in SUBCLASS_INTEGERS else ""
+            comment = signed_reading(d[field]) if d[field] and field not in SUBCLASS_INTEGERS else ""
             lines.append(f"{indent}{field}: {d[field]}{comment}")
     if d.get("composite_effects"):
         lines.append(f"{indent}composite_effects:")

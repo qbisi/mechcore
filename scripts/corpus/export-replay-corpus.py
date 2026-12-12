@@ -9,7 +9,7 @@ Pass `--replay-dir <dir>` to convert local `.grbr` inputs with
 A replay the converter refuses fails the run, and each converted match is
 round-tripped back to GRBR and re-converted to verify byte-identical idempotence.
 
-Run from anywhere inside the checkout, after a release build:
+Run from the repository root after a release build:
 
     cargo build --release -p mechcore
     python3 scripts/corpus/export-replay-corpus.py --replay-dir <grbr-dir>
@@ -25,8 +25,6 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import build_data  # noqa: E402
-
-
 
 
 def parse_arguments(root: Path) -> argparse.Namespace:
