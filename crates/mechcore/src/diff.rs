@@ -246,6 +246,30 @@ pub(crate) struct FieldDifference {
     pub(crate) right: Option<Value>,
 }
 
+/// Like tick fields, document groups omit list positions and object identities.
+fn selected(
+    selection: &Selection,
+    section: &str,
+    differences: Vec<FieldDifference>,
+) -> Vec<FieldDifference> {
+    differences
+        .into_iter()
+        .filter(|difference| {
+            let group = difference
+                .path
+                .split('/')
+                .filter(|part| {
+                    !part.is_empty()
+                        && part.parse::<usize>().is_err()
+                        && !part.starts_with("index=")
+                })
+                .collect::<Vec<_>>()
+                .join(".");
+            selection.admits(&format!("{section}.{group}"))
+        })
+        .collect()
+}
+
 /// Compare two recordings, returning the verdict and the structured report.
 ///
 /// The verdict comes from the stored tick
@@ -253,8 +277,8 @@ pub(crate) struct FieldDifference {
 /// the two recordings differ, and `at` explains one tick of it: the first
 /// divergence of the selected groups, or the tick asked for.
 ///
-/// The verdict is the hashes' unless groups are selected, in which
-/// case it is whether those groups agree on every tick both recordings hold.
+/// Layout is outside the hashes. Report differences separately and let them
+/// affect the verdict only when explicitly selected.
 pub(crate) fn compare(
     left_path: &Path,
     right_path: &Path,
@@ -266,18 +290,23 @@ pub(crate) fn compare(
     let first_divergence = left
         .first_divergence(&right)
         .map_err(|error| error.to_string())?;
-    let settlement = document_differences(left.settlement(), right.settlement())?
-        .into_iter()
-        .filter(|difference| {
-            let group = difference
-                .path
-                .split('/')
-                .filter(|part| !part.is_empty() && part.parse::<usize>().is_err())
-                .collect::<Vec<_>>()
-                .join(".");
-            selection.admits(&format!("settlement.{group}"))
-        })
-        .collect::<Vec<_>>();
+    let settlement = selected(
+        selection,
+        "settlement",
+        document_differences(left.settlement(), right.settlement())?,
+    );
+    let layout = if left.layout_yaml() == right.layout_yaml() {
+        Vec::new()
+    } else {
+        selected(
+            selection,
+            "layout",
+            layout_differences(
+                mechcore_document::parse_embedded_yaml(left.layout_yaml().as_bytes())?,
+                mechcore_document::parse_embedded_yaml(right.layout_yaml().as_bytes())?,
+            )?,
+        )
+    };
     let fields = difference::fields(&left, &right, selection)?;
     let at = tick
         .or_else(|| fields.first_divergence())
@@ -287,7 +316,7 @@ pub(crate) fn compare(
     let verdict = if selection.is_everything() {
         equal
     } else {
-        fields.equal() && settlement.is_empty()
+        fields.equal() && settlement.is_empty() && layout.is_empty()
     };
     let report = CompareReport {
         schema: COMPARE_SCHEMA,
@@ -304,6 +333,7 @@ pub(crate) fn compare(
         compared_ticks: fields.compared_ticks,
         fields_equal: fields.equal(),
         settlement,
+        layout,
         fields: fields.nested(),
         at,
     };
@@ -332,10 +362,10 @@ fn print_comparison(report: &serde_json::Value) {
         report["left"]["tick_count"],
         report["right"]["tick_count"],
     );
-    if let Some(differences) = report["settlement"].as_array() {
-        for difference in differences {
+    for section in ["layout", "settlement"] {
+        for difference in report[section].as_array().into_iter().flatten() {
             println!(
-                "settlement {}: {} -> {}",
+                "{section} {}: {} -> {}",
                 difference["path"], difference["left"], difference["right"]
             );
         }
@@ -430,6 +460,7 @@ struct CompareReport<'a> {
     right: RecordingSummary<'a>,
     first_divergence: Option<u32>,
     settlement: Vec<FieldDifference>,
+    layout: Vec<FieldDifference>,
     compared_ticks: u32,
     fields_equal: bool,
     fields: serde_json::Value,
@@ -475,6 +506,10 @@ mod tests {
         assert_eq!(differences[1].path, "/units/index=7/position/x");
         assert_eq!(differences[2].path, "/units/index=9");
         assert!(differences[2].left.is_none());
+        let selection = Selection::of(["layout.units.position".into()]);
+        let selected = selected(&selection, "layout", differences);
+        assert_eq!(selected.len(), 1);
+        assert_eq!(selected[0].path, "/units/index=7/position/x");
     }
 
     #[test]

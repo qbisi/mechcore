@@ -1,8 +1,9 @@
 use std::{path::Path, process::Command};
 
 use mechcore_mcfr::{
-    DurableContext, Event, EventPayload, McfrWriter, ObjectKind, ObjectRef, Producer, QVec3,
-    Rational, ShieldSourceKind, TransitionEvents, WorldSnapshot,
+    DamageStatistics, DurableContext, Event, EventPayload, FormationState, McfrWriter, ObjectKind,
+    ObjectRef, Producer, QVec3, Rational, RecorderKind, ShieldSourceKind, TransitionEvents,
+    WorldSnapshot,
 };
 
 #[test]
@@ -130,6 +131,115 @@ fn a_selection_of_fields_is_the_verdict() {
     assert_eq!(report["at"]["tick"], 2);
 }
 
+#[test]
+fn a_formation_gain_is_visible_before_settlement() {
+    let difference = middle_tick_difference("formations.experience", |state, _| {
+        state.formations[0].experience = 1 << 32;
+    });
+    assert_eq!(difference["object"], "formation 1");
+    assert_eq!(difference["field"], "experience");
+    assert_eq!(difference["left"], "0");
+    assert_eq!(difference["right"], "4294967296");
+}
+
+#[test]
+fn statistics_keep_team_kind_and_id_distinct() {
+    let difference = middle_tick_difference("statistics.damage_real", |state, _| {
+        state.statistics[0].damage_real = 1;
+    });
+    assert_eq!(difference["object"], "statistic team 0 formation 1");
+    assert_eq!(difference["field"], "damage_real");
+    assert_eq!(difference["left"], "0");
+    assert_eq!(difference["right"], "1");
+}
+
+#[test]
+fn a_missing_recorder_does_not_shift_the_others() {
+    let difference = middle_tick_difference("statistics.present", |state, _| {
+        state.statistics.remove(0);
+    });
+    assert_eq!(difference["object"], "statistic team 0 formation 1");
+    assert_eq!(difference["field"], "present");
+    assert_eq!(difference["left"], "true");
+    assert_eq!(difference["right"], "false");
+}
+
+#[test]
+fn a_change_in_source_team_alone_changes_the_event() {
+    let difference = middle_tick_difference("events", |_, events| {
+        events.events[0].source_team_id = Some(1);
+    });
+    assert!(
+        difference["left"]
+            .as_str()
+            .unwrap()
+            .contains("source_team_id=0")
+    );
+    assert!(
+        difference["right"]
+            .as_str()
+            .unwrap()
+            .contains("source_team_id=1")
+    );
+}
+
+#[test]
+fn the_order_of_events_matters() {
+    let difference = middle_tick_difference("events", |_, events| {
+        events.events.swap(0, 1);
+    });
+    for (side, first, second) in [
+        ("left", "amount=1", "amount=2"),
+        ("right", "amount=2", "amount=1"),
+    ] {
+        let line = difference[side].as_str().unwrap();
+        assert!(line.find(first).unwrap() < line.find(second).unwrap());
+    }
+}
+
+/// Change just one field or event order at t2. Both recordings agree again
+/// at t3 and have the same settlement.
+fn middle_tick_difference(
+    group: &str,
+    change: fn(&mut WorldSnapshot, &mut TransitionEvents),
+) -> serde_json::Value {
+    let directory = tempfile::tempdir().unwrap();
+    let left = directory.path().join("left.mcfr");
+    let right = directory.path().join("right.mcfr");
+    write_three_ticks(&left, |_, _| {});
+    write_three_ticks(&right, change);
+    let differing = |options: &[&str]| {
+        let output = compare_with(&left, &right, options);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
+    };
+    let report = differing(&[]);
+    assert_eq!(report, differing(&["--fields", group]));
+    assert_eq!(report["equal"], false);
+    assert_eq!(report["first_divergence"], 2);
+    assert_eq!(report["fields_equal"], false);
+    assert_eq!(report["settlement"], serde_json::json!([]));
+    let span = group
+        .split('.')
+        .fold(&report["fields"], |node, key| &node[key]);
+    assert_eq!(span["first_divergence"], 2);
+    assert_eq!(span["last_divergence"], 2);
+    assert_eq!(span["divergent_ticks"], 1);
+    assert_eq!(report["at"]["tick"], 2);
+    assert_eq!(report["at"]["differences"].as_array().unwrap().len(), 1);
+    let output = compare_with(
+        &left,
+        &right,
+        &["--fields", "statistics.damage,formations.max_experience"],
+    );
+    assert!(output.status.success(), "{output:?}");
+    let filtered: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(filtered["equal"], false);
+    assert_eq!(filtered["fields_equal"], true);
+    assert!(filtered.get("at").is_none());
+    report["at"]["differences"][0].clone()
+}
+
 /// A tick can be explained whether or not it differs, and one neither side
 /// holds is refused.
 #[test]
@@ -165,7 +275,7 @@ fn the_text_rendering_names_the_verdict_and_the_groups() {
 }
 
 #[test]
-fn compare_ignores_context_when_ticks_are_equal() {
+fn layout_differences_are_diagnostic_unless_selected() {
     let directory = tempfile::tempdir().unwrap();
     let left = directory.path().join("left.mcfr");
     let right = directory.path().join("right.mcfr");
@@ -177,6 +287,19 @@ fn compare_ignores_context_when_ticks_are_equal() {
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(report["equal"], true);
     assert!(report.get("scenario_hash").is_none());
+    assert_eq!(
+        report["layout"],
+        serde_json::json!([{"path": "/seed", "left": 42, "right": 43}])
+    );
+    assert!(report["first_divergence"].is_null());
+    assert_eq!(report["fields_equal"], true);
+    let selected = compare_with(&left, &right, &["--fields", "layout.seed"]);
+    assert_eq!(selected.status.code(), Some(1));
+    let ignored = compare_with(&left, &right, &["--fields", "layout.blue,events"]);
+    assert!(ignored.status.success());
+    let output = compare_with(&left, &right, &["--format", "text"]);
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("layout \"/seed\": 42 -> 43"), "{text}");
 }
 
 fn compare(left: &Path, right: &Path) -> std::process::Output {
@@ -193,7 +316,7 @@ fn compare_with(left: &Path, right: &Path, options: &[&str]) -> std::process::Ou
         .unwrap()
 }
 
-fn write_recording(path: &Path, seed: i32, damages: &[i32]) {
+fn recording_writer(path: &Path, seed: i32) -> McfrWriter {
     let context = DurableContext {
         logic_step: Rational {
             numerator: 1,
@@ -206,8 +329,77 @@ fn write_recording(path: &Path, seed: i32, damages: &[i32]) {
     let layout = format!(
         "kind: layout\nseed: {seed}\nround: 1\nblue:\n  units:\n  - name: marksman\n    index: 0\n    position: {{x: 0, y: -50}}\nred:\n  units:\n  - name: arclight\n    index: 0\n    position: {{x: 0, y: -50}}\n"
     );
-    let mut writer =
-        McfrWriter::create(path, Producer::Simulator, "test-build", &context, &layout).unwrap();
+    McfrWriter::create(path, Producer::Simulator, "test-build", &context, &layout).unwrap()
+}
+
+fn write_three_ticks(path: &Path, change: fn(&mut WorldSnapshot, &mut TransitionEvents)) {
+    let mut writer = recording_writer(path, 42);
+    let mut settlement = test_settlement();
+    let formation = FormationState {
+        team_id: 0,
+        formation_id: 1,
+        experience: 0,
+        max_experience: 100 << 32,
+    };
+    // Every component of the first recorder's key has a collision if omitted.
+    let statistic = DamageStatistics {
+        team_id: 0,
+        recorder: RecorderKind::Formation,
+        recorder_id: 1,
+        damage: 2,
+        damage_real: 0,
+        damage_taken: 0,
+        kills: 0,
+    };
+    for tick in 1..=3 {
+        let mut state = WorldSnapshot {
+            formations: vec![formation],
+            statistics: vec![
+                statistic,
+                DamageStatistics {
+                    recorder_id: 2,
+                    ..statistic
+                },
+                DamageStatistics {
+                    recorder: RecorderKind::Unit,
+                    ..statistic
+                },
+                DamageStatistics {
+                    team_id: 1,
+                    ..statistic
+                },
+            ],
+            ..WorldSnapshot::default()
+        };
+        if tick == 3 {
+            state.formations[0].experience = 1 << 32;
+            state.statistics[0].damage_real = 1;
+            settlement.formations.push(state.formations[0]);
+        }
+        let mut events = TransitionEvents {
+            events: [1, 2]
+                .map(|amount| Event {
+                    subject: None,
+                    source: Some(ObjectRef::new(ObjectKind::Unit, 2)),
+                    source_team_id: Some(0),
+                    target: Some(ObjectRef::new(ObjectKind::Unit, 1)),
+                    payload: EventPayload::Damage {
+                        amount,
+                        skill_slot: None,
+                    },
+                })
+                .to_vec(),
+        };
+        if tick == 2 {
+            change(&mut state, &mut events);
+        }
+        writer.append_tick(state, &events).unwrap();
+    }
+    writer.finish(&settlement).unwrap();
+}
+
+fn write_recording(path: &Path, seed: i32, damages: &[i32]) {
+    let mut writer = recording_writer(path, seed);
     for &damage in damages {
         writer
             .append_tick(
