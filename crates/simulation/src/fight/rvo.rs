@@ -110,6 +110,10 @@ impl FixedVec2 {
         y: i64::MIN + 1,
     };
 
+    fn within(self, limit: u64) -> bool {
+        self.x.unsigned_abs() <= limit && self.y.unsigned_abs() <= limit
+    }
+
     pub(crate) fn add(self, other: Self) -> Self {
         Self {
             x: self.x.saturating_add(other.x),
@@ -662,6 +666,13 @@ struct VelocityObstacle {
     has_nan: bool,
 }
 
+// With point and line components strictly below 2^60 in magnitude,
+// their differences are below 2^61. For directions up to 2.0 in Q32,
+// each product then has magnitude below 2^62. Subtracting the products
+// cannot saturate or reach either of the two lowest sentinel values.
+const TRACE_COORDINATE_LIMIT: u64 = (1 << 60) - 1;
+const TRACE_DIRECTION_LIMIT: u64 = 2 << 32;
+
 impl VelocityObstacle {
     #[allow(
         clippy::too_many_lines,
@@ -817,8 +828,13 @@ impl VelocityObstacle {
     }
 
     #[inline]
-    fn signed_distance_finite(relative: FixedVec2, direction: FixedVec2) -> i64 {
-        q32_mul(relative.x, direction.y).saturating_sub(q32_mul(direction.x, relative.y))
+    fn signed_distance_finite<const BOUNDED: bool>(
+        relative: FixedVec2,
+        direction: FixedVec2,
+    ) -> i64 {
+        let x = q32_mul(relative.x, direction.y);
+        let y = q32_mul(direction.x, relative.y);
+        if BOUNDED { x - y } else { x.saturating_sub(y) }
     }
 
     #[cfg(test)]
@@ -828,7 +844,7 @@ impl VelocityObstacle {
             return (FixedVec2::ZERO, 0);
         }
         if self.colliding {
-            let distance = Self::signed_distance_finite(point.sub(self.line1), self.dir1);
+            let distance = Self::signed_distance_finite::<false>(point.sub(self.line1), self.dir1);
             return if fpoint_greater_or_equal(distance, 0) {
                 (self.normal1, distance)
             } else {
@@ -836,17 +852,17 @@ impl VelocityObstacle {
             };
         }
         let cutoff_distance =
-            Self::signed_distance_finite(point.sub(self.cutoff_line), self.cutoff_dir);
+            Self::signed_distance_finite::<false>(point.sub(self.cutoff_line), self.cutoff_dir);
         if fpoint_less_or_equal(cutoff_distance, 0) {
             return (FixedVec2::ZERO, 0);
         }
         let rel1 = point.sub(self.line1);
-        let distance1 = Self::signed_distance_finite(rel1, self.dir1);
+        let distance1 = Self::signed_distance_finite::<false>(rel1, self.dir1);
         if !fpoint_greater_or_equal(distance1, 0) {
             return (FixedVec2::ZERO, 0);
         }
         let rel2 = point.sub(self.line2);
-        let distance2 = Self::signed_distance_finite(rel2, self.dir2);
+        let distance2 = Self::signed_distance_finite::<false>(rel2, self.dir2);
         if !fpoint_greater_or_equal(distance2, 0) {
             return (FixedVec2::ZERO, 0);
         }
@@ -871,7 +887,7 @@ impl VelocityObstacle {
             return 0;
         }
         if self.colliding {
-            let distance = Self::signed_distance_finite(point.sub(self.line1), self.dir1);
+            let distance = Self::signed_distance_finite::<false>(point.sub(self.line1), self.dir1);
             return if fpoint_greater_or_equal(distance, 0) {
                 distance
             } else {
@@ -879,17 +895,17 @@ impl VelocityObstacle {
             };
         }
         let cutoff_distance =
-            Self::signed_distance_finite(point.sub(self.cutoff_line), self.cutoff_dir);
+            Self::signed_distance_finite::<false>(point.sub(self.cutoff_line), self.cutoff_dir);
         if fpoint_less_or_equal(cutoff_distance, 0) {
             return 0;
         }
         let rel1 = point.sub(self.line1);
-        let distance1 = Self::signed_distance_finite(rel1, self.dir1);
+        let distance1 = Self::signed_distance_finite::<false>(rel1, self.dir1);
         if !fpoint_greater_or_equal(distance1, 0) {
             return 0;
         }
         let rel2 = point.sub(self.line2);
-        let distance2 = Self::signed_distance_finite(rel2, self.dir2);
+        let distance2 = Self::signed_distance_finite::<false>(rel2, self.dir2);
         if !fpoint_greater_or_equal(distance2, 0) {
             return 0;
         }
@@ -904,18 +920,39 @@ impl VelocityObstacle {
         }
     }
 
+    fn bounded(&self) -> bool {
+        !self.has_nan
+            && self.line1.within(TRACE_COORDINATE_LIMIT)
+            && self.line2.within(TRACE_COORDINATE_LIMIT)
+            && self.cutoff_line.within(TRACE_COORDINATE_LIMIT)
+            && self.dir1.within(TRACE_DIRECTION_LIMIT)
+            && self.dir2.within(TRACE_DIRECTION_LIMIT)
+            && self.cutoff_dir.within(TRACE_DIRECTION_LIMIT)
+    }
+
     #[inline]
-    fn scaled_gradient_if_greater(
+    fn scaled_gradient_if_greater<const BOUNDED: bool>(
         &self,
         point: FixedVec2,
         point_is_nan: bool,
         min_value: i64,
     ) -> Option<(FixedVec2, i64)> {
-        if self.has_nan || point_is_nan {
+        if !BOUNDED && (self.has_nan || point_is_nan) {
             return None;
         }
+        let relative = |line: FixedVec2| {
+            if BOUNDED {
+                FixedVec2 {
+                    x: point.x - line.x,
+                    y: point.y - line.y,
+                }
+            } else {
+                point.sub(line)
+            }
+        };
+        let distance_to = Self::signed_distance_finite::<BOUNDED>;
         if self.colliding {
-            let distance = Self::signed_distance_finite(point.sub(self.line1), self.dir1);
+            let distance = distance_to(relative(self.line1), self.dir1);
             if !fpoint_greater_or_equal(distance, 0) {
                 return None;
             }
@@ -929,18 +966,22 @@ impl VelocityObstacle {
             };
             return fpoint_greater_than(weight, min_value).then_some((grad, weight));
         }
-        let cutoff_distance =
-            Self::signed_distance_finite(point.sub(self.cutoff_line), self.cutoff_dir);
-        if fpoint_less_or_equal(cutoff_distance, 0) {
+        let cutoff_distance = distance_to(relative(self.cutoff_line), self.cutoff_dir);
+        let outside = if BOUNDED {
+            cutoff_distance <= 43
+        } else {
+            fpoint_less_or_equal(cutoff_distance, 0)
+        };
+        if outside {
             return None;
         }
-        let rel1 = point.sub(self.line1);
-        let distance1 = Self::signed_distance_finite(rel1, self.dir1);
+        let rel1 = relative(self.line1);
+        let distance1 = distance_to(rel1, self.dir1);
         if !fpoint_greater_or_equal(distance1, 0) {
             return None;
         }
-        let rel2 = point.sub(self.line2);
-        let distance2 = Self::signed_distance_finite(rel2, self.dir2);
+        let rel2 = relative(self.line2);
+        let distance2 = distance_to(rel2, self.dir2);
         if !fpoint_greater_or_equal(distance2, 0) {
             return None;
         }
@@ -1195,8 +1236,11 @@ fn gradient_descent(
     second: FixedVec2,
     desired_velocity: FixedVec2,
 ) -> FixedVec2 {
-    let (first_point, first_score) = trace(agent, obstacles, first, desired_velocity);
-    let (second_point, second_score) = trace(agent, obstacles, second, desired_velocity);
+    // Check the geometry once for both traces. Each iteration still
+    // checks its changing point before using the same bounds.
+    let bounded = obstacles.iter().all(VelocityObstacle::bounded);
+    let (first_point, first_score) = trace(agent, obstacles, first, desired_velocity, bounded);
+    let (second_point, second_score) = trace(agent, obstacles, second, desired_velocity, bounded);
     if fpoint_less_than(first_score, second_score) {
         first_point
     } else {
@@ -1209,6 +1253,7 @@ fn trace(
     obstacles: &[VelocityObstacle],
     mut point: FixedVec2,
     desired_velocity: FixedVec2,
+    bounded: bool,
 ) -> (FixedVec2, i64) {
     // Native Max returns the speed term within tolerance, even when it is
     // six raw smaller than a Steel Ball's radius (trace-step-tolerance.yaml).
@@ -1225,8 +1270,14 @@ fn trace(
     let mut best_score = 0;
     let mut best_point = point;
     for (step_index, &weight) in TRACE_STEP_WEIGHTS.iter().enumerate() {
-        let (gradient, score) =
-            evaluate_gradient(agent, obstacles, point, desired_velocity, desired_speed_sq);
+        let (gradient, score) = evaluate_gradient(
+            agent,
+            obstacles,
+            point,
+            desired_velocity,
+            desired_speed_sq,
+            bounded,
+        );
         if trace_score_replaces_incumbent(step_index, score, best_score) {
             best_score = score;
             best_point = point;
@@ -1300,24 +1351,38 @@ fn fpoint_max(first: i64, second: i64) -> i64 {
     }
 }
 
-fn evaluate_gradient(
-    agent: &AgentInput,
+#[inline]
+fn obstacle_gradient<const BOUNDED: bool>(
     obstacles: &[VelocityObstacle],
     point: FixedVec2,
-    desired_velocity: FixedVec2,
-    desired_speed_sq: i64,
 ) -> (FixedVec2, i64) {
     let mut gradient = FixedVec2::ZERO;
     let mut value = 0;
     let point_is_nan = vec_has_nan(point);
     for obstacle in obstacles {
         if let Some((candidate, weight)) =
-            obstacle.scaled_gradient_if_greater(point, point_is_nan, value)
+            obstacle.scaled_gradient_if_greater::<BOUNDED>(point, point_is_nan, value)
         {
             value = weight;
             gradient = candidate;
         }
     }
+    (gradient, value)
+}
+
+fn evaluate_gradient(
+    agent: &AgentInput,
+    obstacles: &[VelocityObstacle],
+    point: FixedVec2,
+    desired_velocity: FixedVec2,
+    desired_speed_sq: i64,
+    bounded: bool,
+) -> (FixedVec2, i64) {
+    let (mut gradient, mut value) = if bounded && point.within(TRACE_COORDINATE_LIMIT) {
+        obstacle_gradient::<true>(obstacles, point)
+    } else {
+        obstacle_gradient::<false>(obstacles, point)
+    };
     // `RVOAgentFixed.CalculateVelocity` passes `sync_desiredVelocity` (+0x1E0)
     // by reference to `BiasDesiredVelocity`, and its `EvaluateGradient`
     // override reads that same field. Both traces therefore evaluate against
@@ -1880,6 +1945,56 @@ mod tests {
             alone,
             "the other side avoids it"
         );
+    }
+
+    #[test]
+    fn bounded_gradients_match_saturating_arithmetic_at_the_limits() {
+        let edge = (1_i64 << 60) - 1;
+        let corner = FixedVec2 { x: -edge, y: edge };
+        let direction = FixedVec2 {
+            x: 2 * Q32_ONE,
+            y: 2 * Q32_ONE,
+        };
+        let limit = VelocityObstacle {
+            line1: corner,
+            dir1: direction,
+            colliding: true,
+            scale: Q32_ONE,
+            ..VelocityObstacle::default()
+        };
+        let obstacle = |x| {
+            VelocityObstacle::new(
+                FixedVec2 { x, y: 0 },
+                FixedVec2::ZERO,
+                Q32_ONE,
+                DEFAULT_INVERSE_HORIZON,
+                5 * Q32_ONE,
+            )
+        };
+        let values = [-edge, -Q32_ONE, -44, -43, 0, 43, 44, Q32_ONE, edge];
+        for vo in [limit, obstacle(Q32_ONE / 2), obstacle(3 * Q32_ONE)] {
+            assert!(vo.bounded());
+            for x in values {
+                for y in values {
+                    let point = FixedVec2 { x, y };
+                    assert!(point.within(TRACE_COORDINATE_LIMIT));
+                    assert_eq!(
+                        obstacle_gradient::<true>(&[vo], point),
+                        obstacle_gradient::<false>(&[vo], point),
+                    );
+                }
+            }
+        }
+        let mut outside = limit;
+        outside.line1.x -= 1;
+        assert!(!outside.bounded());
+        assert!(!outside.line1.within(TRACE_COORDINATE_LIMIT));
+        outside = limit;
+        outside.dir1.y += 1;
+        assert!(!outside.bounded());
+        outside = limit;
+        outside.has_nan = true;
+        assert!(!outside.bounded());
     }
 
     #[test]
