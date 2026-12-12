@@ -5,15 +5,17 @@
     python3 scripts/benchmark.py ./before ./after convert fight.mcfr --to fight
     python3 scripts/benchmark.py ./before ./after simulate match.yaml --round 3 --parallel 8 --batch 16
     python3 scripts/benchmark.py ./before ./after simulate state.yaml --preview
+    uv run --with pyyaml python scripts/benchmark.py ./before ./after simulate fight.yaml --fight
 
 Redirect stdout to keep the JSON report. Each binary warms up once. Timed
 runs alternate order and include process startup for convert. RPC uses two
 persistent processes and measures sending the requests through receiving
 all replies. For simulate, --round uses a match's deployment after its
-recorded actions. Without it, RPC convert reads a standalone state or a
-match's last opening. Projection happens before timing. Every reply,
-including warmups and concurrent replies, must match before a speedup is
-reported. Conversion reports exclude profiling and destination paths.
+recorded actions. --fight uses a pinned fight's deployment. By default,
+RPC convert reads a standalone state or a match's last opening.
+Projection happens before timing. Every reply, including warmups and
+concurrent replies, must match before a speedup is reported. Conversion
+reports exclude profiling and destination paths.
 """
 
 import argparse
@@ -58,7 +60,10 @@ def arguments(argv=None):
     stop.add_argument("--preview", action="store_true", help="collect only the tick-zero preview")
     for mode in [convert, simulate]:
         mode.add_argument("input", type=Path)
-        mode.add_argument("--round", type=positive, help="select a match round and apply its actions")
+        source = mode.add_mutually_exclusive_group()
+        source.add_argument("--round", type=positive, help="select a match round and apply its actions")
+        if mode is simulate:
+            source.add_argument("--fight", action="store_true", help="use a pinned fight (PyYAML)")
         mode.add_argument(
             "--parallel", type=positive, help="worker count for both binaries, default one"
         )
@@ -116,7 +121,61 @@ def reply(line):
     return message["id"], message["result"]
 
 
+def fight_state(fight):
+    """Supply the state-only fields needed to simulate a fixed deployment without actions."""
+    if not isinstance(fight, dict) or fight.get("kind") != "fight":
+        raise ValueError("--fight requires a fight document")
+    state = dict(kind="state", round=fight["round"], seed=fight["seed"])
+    if "game_build" in fight:
+        state["build"] = fight["game_build"]
+    if "map_id" in fight:
+        state["map_id"] = fight["map_id"]
+    for color in ("blue", "red"):
+        side = dict(fight[color])
+        # Indices can have gaps after a sale. No purchases or other actions
+        # use the economy fields during this benchmark.
+        side.update(reactor_core=4500, supply=0, next_index={
+            kind: 1 + max((item["index"] for item in side.get(kind + "s", [])), default=-1)
+            for kind in ("unit", "contraption")
+        })
+        if "battle_skills" in side:
+            releases = []
+            for order, skill in enumerate(side["battle_skills"]):
+                if set(skill) != {"name", "positions"}:
+                    raise ValueError("--fight supports only this round's area releases")
+                release = dict(order=order, target={"area": skill["positions"]})
+                releases.append(dict(index=order, name=skill["name"], cooldown=0, release=release))
+            side["battle_skills"] = releases
+        state[color] = side
+    return state
+
+
+def read_fight(text):
+    try:
+        import yaml
+    except ImportError as error:
+        raise ValueError("--fight needs PyYAML (uv run --with pyyaml python ...)") from error
+
+    try:
+        return yaml.safe_load(text)
+    except yaml.YAMLError as error:
+        raise ValueError(f"invalid fight YAML: {error}") from error
+
+
+def check_fight(fight, result):
+    if result["stop"] != "fight_end" or result["tick"] != fight["ticks"]:
+        raise ResultMismatch("RPC did not finish at the pinned tick")
+    for color in ("blue", "red"):
+        damage = result["collect"]["outcome"][color]["core_damage"]
+        if damage != fight["outcome"][color]["core_damage"]:
+            raise ResultMismatch(f"RPC disagreed with the pinned {color} core damage")
+
+
 def simulation(binary, workers, args, stack):
+    document = args.input.read_text(encoding="utf-8")
+    if args.fight:
+        fight = read_fight(document)
+        document = json.dumps(fight_state(fight))
     process = stack.enter_context(
         subprocess.Popen(
             [binary, "rpc", "--parallel", str(workers or 1)],
@@ -129,7 +188,7 @@ def simulation(binary, workers, args, stack):
         process.stdin.write(data)
         process.stdin.flush()
 
-    params = dict(input=args.input.read_text(encoding="utf-8"), to="state", expanded=False)
+    params = dict(input=document, to="state", expanded=False)
     if args.round is not None:
         params.update(round=args.round, apply_actions=True)
     send(request("convert", params, 0))
@@ -159,6 +218,8 @@ def simulation(binary, workers, args, stack):
         answers = dict(map(reply, lines))
         if answers.keys() != set(ids):
             raise ValueError("missing, duplicate or unexpected RPC reply IDs")
+        if args.fight and not args.preview and args.ticks is None:
+            check_fight(fight, answers[1])
         first = encode(answers[1])
         if any(encode(answers[i]) != first for i in ids if i != 1):
             raise ResultMismatch(f"{binary} disagreed with itself inside a batch")
@@ -214,5 +275,5 @@ def compare(args):
 if __name__ == "__main__":
     try:
         print(json.dumps(compare(arguments()), indent=2, default=str))
-    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
         raise SystemExit(str(error)) from error
