@@ -35,7 +35,11 @@ def positive(text):
     return value
 
 
-def arguments():
+class ResultMismatch(ValueError):
+    """The binaries did not simulate the same input or return the same answer."""
+
+
+def arguments(argv=None):
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
@@ -61,7 +65,7 @@ def arguments():
         mode.add_argument(
             "--after-parallel", type=positive, help="override worker count for the second binary"
         )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.mode == "convert" and args.write and args.to != "mcfr":
         parser.error("--write requires --to mcfr")
     if args.mode == "simulate" and args.ticks is not None and args.ticks < 0:
@@ -157,14 +161,13 @@ def simulation(binary, workers, args, stack):
             raise ValueError("missing, duplicate or unexpected RPC reply IDs")
         first = encode(answers[1])
         if any(encode(answers[i]) != first for i in ids if i != 1):
-            raise ValueError(f"{binary} disagreed with itself inside a batch")
+            raise ResultMismatch(f"{binary} disagreed with itself inside a batch")
         return elapsed, first, {}
 
     return sample, payload
 
 
-def main():
-    args = arguments()
+def compare(args):
     results = {"before": [], "after": []}
     samples = {}
     reference = None
@@ -181,7 +184,7 @@ def main():
                 if key == "before":
                     original = payload
                 elif payload != original:
-                    raise ValueError("RPC projections produced different inputs")
+                    raise ResultMismatch("RPC projections produced different inputs")
         for run in range(args.runs + 1):
             for key in (reversed(results) if run % 2 else results):
                 elapsed, answer, phases = samples[key]()
@@ -189,7 +192,7 @@ def main():
                 if reference is None:
                     reference = digest
                 elif digest != reference:
-                    raise ValueError(f"{key} run {run} result differs ({digest} versus {reference})")
+                    raise ResultMismatch(f"{key} run {run} result differs ({digest} versus {reference})")
                 if run:
                     results[key].append((elapsed / 1e6, phases))
 
@@ -205,11 +208,11 @@ def main():
             }
         report[key] = summary
     report["speedup"] = report["before"]["median_ms"] / report["after"]["median_ms"]
-    print(json.dumps(report, indent=2, default=str))
+    return report
 
 
 if __name__ == "__main__":
     try:
-        main()
+        print(json.dumps(compare(arguments()), indent=2, default=str))
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         raise SystemExit(str(error)) from error

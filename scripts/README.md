@@ -32,7 +32,7 @@ keyboard interruption, or SIGTERM. The combined server log remains at
 | [`arena/`](arena/) | `random-player.py`, `game-ai-player.py`, `bot_round.py` | Two reference bots and their shared pure-stdlib Python 3 JSON-RPC 2.0 client. The random bot buys legal placements; the game AI models the game's computer opponent over expanded pure-JSON `problem` inputs. |
 | [`check/`](check/) | `check-docs.py`, `check-fixture-readers.py`, `check-scripts.sh` | the repository itself: CI runs all three, with `check-fixture-readers.py` holding that no crate's code reads a fixture |
 | this directory | `build_data.py` | shared access to the build's typed export, Q32.32 values and localized names |
-| this directory | [`benchmark.py`](benchmark.py) | compare two local binaries on repeated conversions or warm RPC simulations, checking every result and emitting timings as JSON |
+| this directory | [`benchmark.py`](benchmark.py), [`benchmark_ci.py`](benchmark_ci.py), [`benchmark_comment.py`](benchmark_comment.py), `test_benchmark_ci.py` | [performance comparisons](#performance-comparisons) for local binaries and the optional PR report |
 | this directory | `record-fights.py`, `test_record_fights.py` | resumable game recordings (`--level 0`). Before the first fresh recording, `--update` uses `game launch` to check the Adapter of a lingering session. A failed launch stops at the current checkpoint. It compares each pair, verifies the game-derived candidate including its SQL answers, and replaces the original atomically. Review changes in `review.json` before passing `--accept <digest>` for each reviewed candidate. Failed attempts keep both recordings. |
 
 A script under a directory imports `build_data` from here; one whose file name
@@ -65,3 +65,28 @@ CI uploads the complete run as its `fixture-verify` artifact on success or
 failure. A fight document can report every outcome, assert, tick-count and
 hash difference; a hash alone cannot locate a differing tick. Comparing
 per-tick fields still needs the game's recording and `mechcore diff`.
+
+## Performance comparisons
+
+From the repository root, pass two release binaries in base, head order.
+
+```sh
+python3 scripts/benchmark_ci.py ./before ./after /tmp/mechcore-perf.json
+python3 scripts/benchmark.py ./before ./after convert tests/corpus/1572-r11.yaml --write
+python3 -m unittest discover -s scripts -p test_benchmark_ci.py
+```
+
+The first command runs the full PR suite. The second selects a single case.
+The suite measures hashing and writing MCFR for two pinned fights, then a
+single simulation, a batch of four and a tick-zero preview on a seeded
+deployment with ten formations per side. Each RPC process stays warm.
+After one warmup per binary, five samples alternate order. The table uses
+median elapsed time per sample and the JSON keeps the individual timings.
+A different answer or input suppresses the comparison for that row.
+
+The [perf workflow](../.github/workflows/perf.yml) uses separate release builds
+of the PR base and head on one Linux runner. Both read the base checkout's
+fixtures. The [comment workflow](../.github/workflows/perf-comment.yml) runs
+from the default branch and formats the uploaded numbers after checking
+that the PR still has the measured head. Only this workflow can write the
+bot comment. Neither workflow participates in `gate`.
