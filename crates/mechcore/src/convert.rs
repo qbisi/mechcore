@@ -19,7 +19,7 @@ use serde_json::Value;
 
 use crate::cli::{Args, Failure, Format, Outcome, Verdict};
 use crate::kind::{Conversion, Kind};
-use mechcore_simulation::{Parallelism, Record};
+use mechcore_simulation::{Parallelism, Record, SimulationInput};
 
 /// How many unequal leaves to name before counting the rest.
 const FAILURES_SHOWN: usize = 5;
@@ -291,15 +291,13 @@ fn convert(request: &Request, from: Kind, bytes: &[u8]) -> Result<Answer, Failur
             request.expanded,
         ),
         (_, Kind::Mcfr | Kind::Fight) => {
-            // Keep a layout's original bytes for the existing recording path.
-            let staged = if from == Kind::Layout {
-                None
+            let input = if from == Kind::Layout {
+                SimulationInput::from_yaml(&request.input, bytes)
+                    .map_err(|error| Failure::unsimulated(&error))?
             } else {
-                Some(stage_layout(projected(request, from, bytes)?)?)
+                SimulationInput::from_projection(&request.input, projected(request, from, bytes)?)
+                    .map_err(|error| Failure::failed(error.to_string()))?
             };
-            let input = staged
-                .as_ref()
-                .map_or(request.input.as_path(), |file| file.path());
             compute(request, input)
         }
         _ => unreachable!("every pair the kind table names is converted here"),
@@ -308,16 +306,9 @@ fn convert(request: &Request, from: Kind, bytes: &[u8]) -> Result<Answer, Failur
 
 /// Give a single conversion its own pool only when requested. The kernels
 /// use the same work thresholds as RPC, with just one active fight.
-fn compute(request: &Request, input: &Path) -> Result<Answer, Failure> {
+fn compute(request: &Request, input: SimulationInput<'_>) -> Result<Answer, Failure> {
     let run = |parallelism| {
-        let simulate = |record: Record<'_>| {
-            mechcore_simulation::simulate_layout_with_parallelism(
-                input,
-                record,
-                request.seed,
-                parallelism,
-            )
-        };
+        let simulate = |record: Record<'_>| input.run(record, request.seed, parallelism);
         let output = request.output.as_deref();
         if request.to == Kind::Mcfr {
             recording(simulate, output)
@@ -724,17 +715,6 @@ fn recording(
     std::fs::rename(&staged, output).map_err(unwritable)?;
     result.output = Some(output.display().to_string());
     report(&result, None)
-}
-
-/// Stage a projection for the simulator's file input.
-fn stage_layout(layout: mechcore_document::Layout) -> Result<tempfile::NamedTempFile, Failure> {
-    let layout = mechcore_document::canonical_yaml(layout).map_err(Failure::failed)?;
-    let staged = tempfile::Builder::new()
-        .suffix(".yaml")
-        .tempfile()
-        .map_err(|error| Failure::failed(format!("cannot stage the fight's layout: {error}")))?;
-    write(staged.path(), layout)?;
-    Ok(staged)
 }
 
 /// Prepare the native recording before acquiring a game. GRBR stays a native

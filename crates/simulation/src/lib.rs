@@ -204,36 +204,63 @@ pub fn simulate_layout(
     record: Record<'_>,
     seed: Option<i32>,
 ) -> Result<SimulationResult> {
-    simulate_layout_with_parallelism(layout_path, record, seed, Parallelism::Serial)
+    let path = layout_path.as_ref();
+    SimulationInput::from_yaml(path, &layout::read_file(path)?)?.run(
+        record,
+        seed,
+        Parallelism::Serial,
+    )
 }
 
-/// Simulates a layout with the caller's intra-fight scheduling policy.
-///
-/// # Errors
-///
-/// Returns the same layout, simulation and recording errors as [`simulate_layout`].
-pub fn simulate_layout_with_parallelism(
-    layout_path: impl AsRef<Path>,
-    record: Record<'_>,
-    seed: Option<i32>,
-    parallelism: Parallelism,
-) -> Result<SimulationResult> {
-    let layout_path = layout_path.as_ref();
-    let bytes = layout::read_file(layout_path)?;
-    let catalog = mechcore_document::layout::peek_build(&bytes)
-        .map_err(Error::new)
-        .and_then(|build| SimulationCatalogRegistry::embedded()?.resolve(build.as_deref()))
-        .map_err(|error| {
-            error.context(format!("cannot simulate layout {}", layout_path.display()))
+/// A validated layout and the original file used for diagnostics and seed generation.
+pub struct SimulationInput<'a> {
+    path: &'a Path,
+    layout: mechcore_document::Layout,
+}
+
+impl<'a> SimulationInput<'a> {
+    /// Uses the bytes already read when identifying a layout file.
+    ///
+    /// # Errors
+    /// Returns an error naming the file when the layout is invalid.
+    pub fn from_yaml(path: &'a Path, bytes: &[u8]) -> Result<Self> {
+        let layout = mechcore_document::parse_yaml(bytes).map_err(|error| {
+            Error::new(error).context(format!("cannot simulate layout {}", path.display()))
         })?;
-    catalog.document.scope_if_needed(|| {
-        let loaded = layout::read(&bytes, catalog).map_err(|error| {
-            error.context(format!("cannot simulate layout {}", layout_path.display()))
-        })?;
-        run_loaded(loaded, catalog, record, seed, parallelism, || {
-            generate_seed(layout_path)
+        Ok(Self { path, layout })
+    }
+
+    /// Takes ownership of a projected layout and checks it before normalization.
+    ///
+    /// # Errors
+    /// Returns an error if the projection violates the shared layout rules.
+    pub fn from_projection(path: &'a Path, layout: mechcore_document::Layout) -> Result<Self> {
+        mechcore_document::compile_layout(layout.clone()).map_err(Error::new)?;
+        Ok(Self { path, layout })
+    }
+
+    /// Simulates this input with the caller's intra-fight scheduling policy.
+    ///
+    /// # Errors
+    /// Returns the same simulation and recording errors as [`simulate_layout`].
+    pub fn run(
+        self,
+        record: Record<'_>,
+        seed: Option<i32>,
+        parallelism: Parallelism,
+    ) -> Result<SimulationResult> {
+        let context =
+            |error: Error| error.context(format!("cannot simulate layout {}", self.path.display()));
+        let catalog = SimulationCatalogRegistry::embedded()
+            .and_then(|registry| registry.get(&self.layout.game_build))
+            .map_err(context)?;
+        catalog.document.scope_if_needed(|| {
+            let loaded = layout::prepare(self.layout, catalog).map_err(context)?;
+            run_loaded(loaded, catalog, record, seed, parallelism, || {
+                generate_seed(self.path)
+            })
         })
-    })
+    }
 }
 
 /// Simulates a layout file against an explicit [`SimulationCatalog`].
