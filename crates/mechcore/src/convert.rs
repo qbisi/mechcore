@@ -8,14 +8,18 @@
 //! unless the caller says to replace it: a conversion that silently replaced a
 //! file would make a document's provenance unrecoverable.
 
-use std::path::{Path, PathBuf};
+use std::{
+    num::NonZeroUsize,
+    path::{Path, PathBuf},
+    sync::{Arc, atomic::AtomicUsize},
+};
 
 use serde::Serialize;
 use serde_json::Value;
 
 use crate::cli::{Args, Failure, Format, Outcome, Verdict};
 use crate::kind::{Conversion, Kind};
-use mechcore_simulation::Record;
+use mechcore_simulation::{Parallelism, Record};
 
 /// How many unequal leaves to name before counting the rest.
 const FAILURES_SHOWN: usize = 5;
@@ -33,6 +37,8 @@ pub(crate) struct Request {
     pub(crate) expanded: bool,
     /// Who fights a computation into a recording.
     pub(crate) backend: Option<Backend>,
+    /// Limit on simulator compute workers for one fight.
+    parallel: Option<NonZeroUsize>,
     /// The instrument channels the game records into it.
     pub(crate) instrument: Vec<mechcore_protocol::InstrumentChannel>,
 }
@@ -84,6 +90,8 @@ pub(crate) fn run(mut arguments: Args) -> Outcome {
     let expanded = arguments.flag("--expanded")?;
     let seed = arguments.parsed::<i32>("--seed", "a signed 32-bit integer")?;
     let round = arguments.parsed::<i32>("--round", "a round number")?;
+    let parallel =
+        arguments.parsed::<NonZeroUsize>("--parallel", "a positive number of worker threads")?;
     let backend = arguments
         .value("--backend")?
         .map(|name| Backend::parse(&name))
@@ -111,6 +119,7 @@ pub(crate) fn run(mut arguments: Args) -> Outcome {
         force,
         expanded,
         backend,
+        parallel,
         instrument,
     };
     let (from, bytes) = Kind::read(&request.input)?;
@@ -190,6 +199,15 @@ fn validate(request: &Request, from: Kind) -> Result<(), Failure> {
     if request.backend.is_some() && how != Conversion::Computation {
         return Err(Failure::usage(
             "--backend belongs to a computation; this conversion runs no fight",
+        ));
+    }
+    if request.parallel.is_some()
+        && (how != Conversion::Computation
+            || !matches!(request.to, Kind::Mcfr | Kind::Fight)
+            || request.backend == Some(Backend::Game))
+    {
+        return Err(Failure::usage(
+            "--parallel applies only when the simulator computes a fight or mcfr",
         ));
     }
     if !request.instrument.is_empty() && request.backend != Some(Backend::Game) {
@@ -282,14 +300,55 @@ fn convert(request: &Request, from: Kind, bytes: &[u8]) -> Result<Answer, Failur
             let input = staged
                 .as_ref()
                 .map_or(request.input.as_path(), |file| file.path());
-            if request.to == Kind::Mcfr {
-                simulate(input, request.seed, output)
-            } else {
-                fight(input, request.seed, output, request.expanded)
-            }
+            compute(request, input)
         }
         _ => unreachable!("every pair the kind table names is converted here"),
     }
+}
+
+/// Give a single conversion its own pool only when requested. The kernels
+/// use the same work thresholds as RPC, with just one active fight.
+fn compute(request: &Request, input: &Path) -> Result<Answer, Failure> {
+    let run = |parallelism| {
+        let simulate = |record: Record<'_>| {
+            mechcore_simulation::simulate_layout_with_parallelism(
+                input,
+                record,
+                request.seed,
+                parallelism,
+            )
+        };
+        let output = request.output.as_deref();
+        if request.to == Kind::Mcfr {
+            recording(simulate, output)
+        } else {
+            written(
+                fought(simulate, request.expanded)?,
+                output,
+                request.expanded,
+            )
+        }
+    };
+    let Some(limit) = request.parallel.filter(|n| n.get() > 1) else {
+        return run(Parallelism::Serial);
+    };
+    let max_threads = limit
+        .min(std::thread::available_parallelism().unwrap_or(NonZeroUsize::MIN))
+        .get();
+    if max_threads == 1 {
+        return run(Parallelism::Serial);
+    }
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(max_threads)
+        .thread_name(|index| format!("mechcore-convert-{index}"))
+        .build()
+        .map_err(|error| Failure::failed(format!("cannot start conversion workers: {error}")))?;
+    pool.install(|| {
+        run(Parallelism::Adaptive {
+            active_jobs: Arc::new(AtomicUsize::new(1)),
+            max_threads,
+        })
+    })
 }
 
 /// The common boundary between multi-round documents, completed fights and
@@ -636,10 +695,14 @@ fn written_layout(
 /// The recording writer never replaces a file, so a recording that replaces
 /// one is written beside it and moved over it once the fight has run: a fight
 /// that is refused leaves the old file as it was.
-fn simulate(layout: &Path, seed: Option<i32>, output: Option<&Path>) -> Result<Answer, Failure> {
+fn recording(
+    run: impl FnOnce(
+        Record<'_>,
+    ) -> Result<mechcore_simulation::SimulationResult, mechcore_simulation::Error>,
+    output: Option<&Path>,
+) -> Result<Answer, Failure> {
     let simulate = |at: Option<&Path>| {
-        mechcore_simulation::simulate_layout(layout, at.map_or(Record::Hash, Record::File), seed)
-            .map_err(|error| Failure::unsimulated(&error))
+        run(at.map_or(Record::Hash, Record::File)).map_err(|error| Failure::unsimulated(&error))
     };
     let Some(output) = output.filter(|output| output.exists()) else {
         return report(&simulate(output)?, None);
@@ -661,25 +724,6 @@ fn simulate(layout: &Path, seed: Option<i32>, output: Option<&Path>) -> Result<A
     std::fs::rename(&staged, output).map_err(unwritable)?;
     result.output = Some(output.display().to_string());
     report(&result, None)
-}
-
-/// Fights a layout in the simulator and reads the recording it makes, which
-/// is `convert --to mcfr` followed by `convert --to fight`: the document's
-/// `source` is the simulator, because the simulator made the recording.
-fn fight(
-    layout: &Path,
-    seed: Option<i32>,
-    output: Option<&Path>,
-    expanded: bool,
-) -> Result<Answer, Failure> {
-    written(
-        fought(
-            |record| mechcore_simulation::simulate_layout(layout, record, seed),
-            expanded,
-        )?,
-        output,
-        expanded,
-    )
 }
 
 /// Stage a projection for the simulator's file input.
@@ -857,6 +901,7 @@ mod tests {
             force: false,
             expanded: false,
             backend: Some(Backend::Game),
+            parallel: None,
             instrument: Vec::new(),
         };
         assert!(projected(&request, Kind::Grbr, &bytes).is_err());

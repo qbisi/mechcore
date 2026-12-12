@@ -204,6 +204,20 @@ pub fn simulate_layout(
     record: Record<'_>,
     seed: Option<i32>,
 ) -> Result<SimulationResult> {
+    simulate_layout_with_parallelism(layout_path, record, seed, Parallelism::Serial)
+}
+
+/// Simulates a layout with the caller's intra-fight scheduling policy.
+///
+/// # Errors
+///
+/// Returns the same layout, simulation and recording errors as [`simulate_layout`].
+pub fn simulate_layout_with_parallelism(
+    layout_path: impl AsRef<Path>,
+    record: Record<'_>,
+    seed: Option<i32>,
+    parallelism: Parallelism,
+) -> Result<SimulationResult> {
     let layout_path = layout_path.as_ref();
     let bytes = layout::read_file(layout_path)?;
     let catalog = mechcore_document::layout::peek_build(&bytes)
@@ -216,7 +230,9 @@ pub fn simulate_layout(
         let loaded = layout::read(&bytes, catalog).map_err(|error| {
             error.context(format!("cannot simulate layout {}", layout_path.display()))
         })?;
-        run_loaded(loaded, catalog, record, seed, || generate_seed(layout_path))
+        run_loaded(loaded, catalog, record, seed, parallelism, || {
+            generate_seed(layout_path)
+        })
     })
 }
 
@@ -235,7 +251,9 @@ pub fn simulate_layout_with_catalog(
     let layout_path = layout_path.as_ref();
     catalog.document.scope_if_needed(|| {
         let loaded = layout::load(layout_path, catalog)?;
-        run_loaded(loaded, catalog, record, seed, || generate_seed(layout_path))
+        run_loaded(loaded, catalog, record, seed, Parallelism::Serial, || {
+            generate_seed(layout_path)
+        })
     })
 }
 
@@ -270,7 +288,7 @@ pub fn simulate_document_with_catalog(
 ) -> Result<SimulationResult> {
     catalog.document.scope_if_needed(|| {
         let loaded = layout::read(layout, catalog)?;
-        run_loaded(loaded, catalog, record, seed, || {
+        run_loaded(loaded, catalog, record, seed, Parallelism::Serial, || {
             Err(Error::new(
                 "a layout with no seed cannot be simulated from memory: name the seed",
             ))
@@ -288,6 +306,7 @@ fn run_loaded(
     catalog: &SimulationCatalog,
     record: Record<'_>,
     seed: Option<i32>,
+    parallelism: Parallelism,
     generate: impl FnOnce() -> Result<i32>,
 ) -> Result<SimulationResult> {
     let (seed, source) = match (seed, layout_seed) {
@@ -300,7 +319,15 @@ fn run_loaded(
         (None, Some(seed)) => (seed, "layout"),
         (None, None) => (generate()?, "generated"),
     };
-    fight::run(&layout, catalog, seed, source, record, &replay_layout)
+    fight::run(
+        &layout,
+        catalog,
+        seed,
+        source,
+        record,
+        &replay_layout,
+        parallelism,
+    )
 }
 
 /// Simulates the layout embedded in an MCFR and compares canonical ticks

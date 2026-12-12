@@ -38,6 +38,29 @@ fn layout(at: &Path) {
 }
 
 #[test]
+fn parallel_conversion_preserves_the_recorded_fight() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("crowd.yaml");
+    let file = dir.path().join("crowd.mcfr");
+    let side = "
+  units:
+  - {name: crawler, index: 0, position: {x: -45, y: -30}}
+  - {name: crawler, index: 1, position: {x: 45, y: -30}}";
+    fs::write(
+        &input,
+        format!("kind: layout\nseed: 7\nround: 1\nblue:{side}\nred:{side}\n"),
+    )
+    .unwrap();
+    let serial = converted(&input, "mcfr", None, &[]);
+    let parallel = converted(&input, "mcfr", Some(&file), &["--parallel", "4"]);
+    assert_eq!(serial["hashes"], parallel["hashes"]);
+    let projected = run(&file, "fight", None, &[]);
+    let computed = run(&input, "fight", None, &["--parallel", "1"]);
+    assert!(projected.status.success() && computed.status.success());
+    assert_eq!(projected.stdout, computed.stdout);
+}
+
+#[test]
 fn synthetic_replay_and_recording_share_the_same_layout_and_simulation() {
     let dir = tempfile::tempdir().unwrap();
     let input = dir.path().join("input.yaml");
@@ -104,6 +127,11 @@ fn conversion_options_are_refused_before_acquiring_a_game() {
         }
     }
     for (source, to, flag, value) in [
+        (&input, "mcfr", "--parallel", "0"),
+        (&mcfr, "fight", "--parallel", "2"),
+        (&fight, "layout", "--parallel", "2"),
+        (&input, "grbr", "--parallel", "2"),
+        (&input, "html", "--parallel", "2"),
         (&fight, "mcfr", "--round", "3"),
         (&mcfr, "layout", "--round", "3"),
         (&input, "grbr", "--round", "3"),
@@ -121,6 +149,14 @@ fn conversion_options_are_refused_before_acquiring_a_game() {
         );
         assert!(!output.exists());
     }
+    let game = run(
+        &input,
+        "mcfr",
+        Some(&output),
+        &["--backend", "game", "--parallel", "2"],
+    );
+    assert_eq!(game.status.code(), Some(2));
+    assert!(!output.exists());
     for source in [&fight, &mcfr] {
         assert_eq!(
             run(source, "match", Some(&output), &[]).status.code(),
