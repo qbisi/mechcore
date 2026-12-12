@@ -791,6 +791,63 @@ pub(crate) fn normalize_side(side: &mut Side) -> Vec<usize> {
     old_to_new
 }
 
+const MAX_EMBEDDED_BYTES: usize = 1 << 20;
+
+/// Writes the complete, compact MCFR layout with the resolved seed and build.
+///
+/// # Errors
+///
+/// Rejects an illegal layout, an unresolved seed or an oversized member.
+pub fn canonical_json(layout: &Layout) -> Result<String, String> {
+    let catalog = crate::CatalogRegistry::resolve_active_or_embedded(Some(&layout.game_build))?;
+    catalog.scope_if_needed(|| {
+        if layout.kind != DocumentKind::Layout || layout.seed.is_none_or(|seed| seed == 0) {
+            return Err("layout.json requires kind layout and a resolved nonzero seed".into());
+        }
+        validate_embedded_categories(layout)?;
+        compile_layout(layout.clone())?;
+        let mut value = serde_json::to_value(layout.clone().normalized())
+            .map_err(|error| format!("cannot serialize layout.json: {error}"))?;
+        // Public documents omit the current build. A recording must be self-contained.
+        value["game_build"] = serde_json::Value::String(layout.game_build.clone());
+        // All layout keys are ASCII field names, catalog names or grid indices.
+        // For this vocabulary byte order is also UTF-16 code unit order.
+        value.sort_all_objects();
+        let json = serde_json::to_string(&value).map_err(|error| error.to_string())?;
+        if json.len() > MAX_EMBEDDED_BYTES {
+            return Err("layout.json exceeds 1 MiB".into());
+        }
+        Ok(json)
+    })
+}
+
+/// Reads the exact MCFR layout representation, including its explicit build.
+///
+/// # Errors
+///
+/// Rejects invalid, noncanonical or expanded documents.
+pub fn parse_json(bytes: &[u8]) -> Result<Layout, String> {
+    if !(1..=MAX_EMBEDDED_BYTES).contains(&bytes.len()) {
+        return Err("layout.json must contain 1 byte to 1 MiB".into());
+    }
+    let header: DocumentHeader = serde_json::from_slice(bytes)
+        .map_err(|error| format!("invalid layout.json header: {error}"))?;
+    require_layout_kind(header.kind.as_deref())?;
+    let build = header
+        .game_build
+        .as_deref()
+        .ok_or("layout.json lacks game_build")?;
+    let catalog = crate::CatalogRegistry::resolve_active_or_embedded(Some(build))?;
+    catalog.scope_if_needed(|| {
+        let layout: Layout = serde_json::from_slice(bytes)
+            .map_err(|error| format!("invalid layout.json: {error}"))?;
+        if canonical_json(&layout)?.as_bytes() != bytes {
+            return Err("layout.json is not canonical".into());
+        }
+        Ok(layout)
+    })
+}
+
 /// Parses and validates one public layout YAML document.
 ///
 /// # Errors
@@ -1049,4 +1106,74 @@ pub fn canonical_embedded_yaml(layout: Layout) -> Result<String, String> {
             .map_err(|error| format!("cannot serialize layout YAML: {error}"))?;
         crate::spelling::document(&value)
     })
+}
+
+#[cfg(test)]
+mod recording_json {
+    use super::*;
+
+    fn layout() -> Layout {
+        parse_yaml(
+            br"kind: layout
+seed: -42
+round: 1
+blue:
+  units:
+  - {name: marksman, index: 9, position: {x: 0, y: -250}, level: 1}
+  battle_skills:
+  - {name: missile_strike, positions: [{x: 25, y: 100}]}
+  - {name: missile_strike, positions: [{x: -25, y: 100}]}
+red:
+  units:
+  - {name: marksman, index: 4, position: {x: 150, y: -230}}
+",
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn compact_explicit_build_and_signed_seed_preserve_release_order() {
+        let input = layout();
+        let json = canonical_json(&input).unwrap();
+        assert!(json.starts_with(
+            r#"{"blue":{"battle_skills":[{"name":"missile_strike","positions":[{"x":25,"y":100}]}"#
+        ));
+        assert!(json.contains(&format!(
+            r#""game_build":"{}","kind":"layout""#,
+            input.game_build
+        )));
+        assert!(json.ends_with(r#""round":1,"seed":-42}"#));
+        assert!(!json.contains("level"));
+        assert_eq!(parse_json(json.as_bytes()).unwrap(), input.normalized());
+    }
+
+    #[test]
+    fn only_canonical_executable_documents_are_admitted() {
+        let mut input = layout();
+        let json = canonical_json(&input).unwrap();
+        for invalid in [
+            format!("\u{feff}{json}"),
+            format!("{json}\r"),
+            format!("{json} "),
+            json.replace(r#""round":1"#, r#""round":1,"round":1"#),
+            json.replace(r#""round":1,"seed":-42"#, r#""seed":-42,"round":1"#),
+            json.replace(r#","seed":-42"#, ""),
+            json.replace("-42", "0"),
+            json.replace(&format!(r#""game_build":"{}","#, input.game_build), ""),
+            json.replace(r#""kind":"layout""#, r#""kind":"match""#),
+            json.replace(r#""index":9"#, r#""index":9,"level":1"#),
+            json.replace(r#""y":-250"#, r#""y":-9999"#),
+            json.replace(r#""positions":["#, r#""sub_effects":[],"positions":["#),
+            " ".repeat(MAX_EMBEDDED_BYTES + 1),
+        ] {
+            assert!(
+                parse_json(invalid.as_bytes()).is_err(),
+                "accepted {invalid}"
+            );
+        }
+        for seed in [None, Some(0)] {
+            input.seed = seed;
+            assert!(canonical_json(&input).is_err());
+        }
+    }
 }
