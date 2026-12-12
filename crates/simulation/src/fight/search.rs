@@ -1130,145 +1130,177 @@ const PREPARED_SEARCH_MIN_TASKS: usize = 48;
 const PREPARED_SEARCH_MIN_LEN: usize = 16;
 
 impl Simulation {
-    /// `MainSkillSearchTargetController.PrepareSearch` reads its skill's
-    /// ranges, attacked domains and scoring offsets as it prepares, after
-    /// the last tick's modules: a technology an
-    /// Electromagnetic Impact switches off on this tick reaches the next
-    /// tick's searches, not this one's.
-    /// Batch-computes tick-start `search_prepared` main-skill scores across
-    /// Rayon workers when the shared compute pool has spare threads and enough
-    /// eligible units exist. Results are cached strictly as a pure optimization:
-    /// any mid-tick side change or uncached unit seamlessly falls back to the
-    /// identical serial scorer.
+    /// Spare workers can score eligible main skills from the tick snapshot.
+    /// A team or weapon frame change falls back to the serial scorer.
+    #[cfg(feature = "parallel")]
     pub(in crate::fight) fn precompute_prepared_searches(
         &mut self,
         target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
     ) {
-        #[cfg(feature = "parallel")]
+        use rayon::prelude::*;
+        if !self
+            .parallelism
+            .should_parallelize(self.actors.len(), PREPARED_SEARCH_MIN_TASKS)
         {
-            use rayon::prelude::*;
-            if !self
-                .parallelism
-                .should_parallelize(self.actors.len(), PREPARED_SEARCH_MIN_TASKS)
-            {
-                return;
-            }
-            let actor_ids: Vec<u64> = self
-                .actors
-                .iter()
-                .filter_map(|(&id, actor)| {
-                    if !actor.alive()
-                        || actor.travelling
-                        || !actor.skills_active
-                        || !actor.skills.main.search_prepared
-                    {
-                        return None;
-                    }
-                    let needs_search = match actor.skills.main.lock_target {
-                        None => true,
-                        Some(lock) => match self.fight_actor(lock) {
-                            None => true,
-                            Some(target) => {
-                                if !target.alive || target.team == actor.placement.team {
-                                    true
-                                } else if matches!(
-                                    actor.skills.main.state,
-                                    skill::SkillState::Idle { .. }
-                                ) && actor.skills.main.search_target_time <= 0
-                                {
-                                    let reach_q32 = space_to_q32(
-                                        actor
-                                            .target_query_ranges
-                                            .0
-                                            .saturating_add(actor.rules.collision_radius())
-                                            .saturating_add(target.radius),
-                                    );
-                                    target.x_q32.abs_diff(actor.x_q32) > reach_q32.unsigned_abs()
-                                        || target.z_q32.abs_diff(actor.z_q32)
-                                            > reach_q32.unsigned_abs()
-                                } else {
-                                    false
-                                }
-                            }
-                        },
-                    };
-                    if !needs_search || self.is_side_arm(SkillRef::main(FightActorRef::Unit(id))) {
-                        return None;
-                    }
-                    Some(id)
-                })
-                .collect();
-            if !self
-                .parallelism
-                .should_parallelize(actor_ids.len(), PREPARED_SEARCH_MIN_TASKS)
-            {
-                return;
-            }
-            let computed: Vec<(u64, PreparedSearchResult)> = actor_ids
-                .par_iter()
-                .with_min_len(PREPARED_SEARCH_MIN_LEN)
-                .map_init(SearchScratch::default, |scratch, &id| {
-                    let skill_ref = SkillRef::main(FightActorRef::Unit(id));
-                    let source = self.skill_attacker(skill_ref)?;
-                    if !source.searches {
-                        return None;
-                    }
-                    let (nearest_actor, scoring) = self.score_prepared_main_with_scratch(
-                        &source,
-                        target_search_order,
-                        scratch,
-                    );
-                    Some((
-                        id,
-                        PreparedSearchResult {
-                            nearest_actor,
-                            scoring,
-                            source: PreparedSearchSource::from(&source),
-                        },
-                    ))
-                })
-                .flatten()
-                .collect();
-            self.prepared_search_cache.team_change_epoch = self.team_change_epoch;
-            for (id, result) in computed {
-                self.prepared_search_cache.insert(id, result);
-            }
+            return;
         }
-        #[cfg(not(feature = "parallel"))]
-        let _ = target_search_order;
+        let actor_ids: Vec<u64> = self
+            .actors
+            .iter()
+            .filter_map(|(&id, actor)| {
+                if !actor.alive()
+                    || actor.travelling
+                    || !actor.skills_active
+                    || !actor.skills.main.search_prepared
+                {
+                    return None;
+                }
+                let needs_search = match actor.skills.main.lock_target {
+                    None => true,
+                    Some(lock) => match self.fight_actor(lock) {
+                        None => true,
+                        Some(target) => {
+                            if !target.alive || target.team == actor.placement.team {
+                                true
+                            } else if matches!(
+                                actor.skills.main.state,
+                                skill::SkillState::Idle { .. }
+                            ) && actor.skills.main.search_target_time <= 0
+                            {
+                                let reach_q32 = space_to_q32(
+                                    actor
+                                        .target_query_ranges
+                                        .0
+                                        .saturating_add(actor.rules.collision_radius())
+                                        .saturating_add(target.radius),
+                                );
+                                target.x_q32.abs_diff(actor.x_q32) > reach_q32.unsigned_abs()
+                                    || target.z_q32.abs_diff(actor.z_q32) > reach_q32.unsigned_abs()
+                            } else {
+                                false
+                            }
+                        }
+                    },
+                };
+                if !needs_search || self.is_side_arm(SkillRef::main(FightActorRef::Unit(id))) {
+                    return None;
+                }
+                Some(id)
+            })
+            .collect();
+        if !self
+            .parallelism
+            .should_parallelize(actor_ids.len(), PREPARED_SEARCH_MIN_TASKS)
+        {
+            return;
+        }
+        let computed: Vec<(u64, PreparedSearchResult)> = actor_ids
+            .par_iter()
+            .with_min_len(PREPARED_SEARCH_MIN_LEN)
+            .map_init(SearchScratch::default, |scratch, &id| {
+                let skill_ref = SkillRef::main(FightActorRef::Unit(id));
+                let source = self.skill_attacker(skill_ref)?;
+                if !source.searches {
+                    return None;
+                }
+                let (nearest_actor, scoring) =
+                    self.score_prepared_main_with_scratch(&source, target_search_order, scratch);
+                Some((
+                    id,
+                    PreparedSearchResult {
+                        nearest_actor,
+                        scoring,
+                        source: PreparedSearchSource::from(&source),
+                    },
+                ))
+            })
+            .flatten()
+            .collect();
+        self.prepared_search_cache.team_change_epoch = self.team_change_epoch;
+        for (id, result) in computed {
+            self.prepared_search_cache.insert(id, result);
+        }
     }
 
-    pub(in crate::fight) fn snapshot_search_ranges(&mut self) {
-        let ranges = self
-            .actors
-            .keys()
-            .map(|&id| {
-                let source = self
-                    .attacker(FightActorRef::Unit(id))
-                    .expect("actor exists");
-                (
-                    (source.attack_range, source.min_range),
-                    source.targets,
-                    source.score_offsets,
-                )
-            })
-            .collect::<Vec<_>>();
-        for (actor, (ranges, targets, offsets)) in self.actors.values_mut().zip(ranges) {
+    /// `MainSkillSearchTargetController.PrepareSearch` reads the skill's
+    /// ranges, attacked domains and scoring offsets after the previous
+    /// tick's modules. A technology disabled by Electromagnetic Impact
+    /// during this tick affects the next tick's searches.
+    pub(in crate::fight) fn refresh_target_query_snapshot(&mut self) {
+        self.prepared_search_cache.clear();
+        self.buildings_query_alive = super::standing_buildings(&self.buildings);
+        self.snapshot_search_ranges(true);
+    }
+
+    /// Read the selectors before any actor updates and then install their
+    /// snapshots in the same order. Deployment needs just the ranges.
+    pub(in crate::fight) fn snapshot_search_ranges(&mut self, prepare_searches: bool) {
+        let mut queued = Vec::with_capacity(if prepare_searches {
+            self.actors.len()
+        } else {
+            0
+        });
+        let mut ranges = Vec::with_capacity(self.actors.len());
+        for (&id, actor) in &self.actors {
+            // `MainSkillSearchTargetController.PrepareSearch` prepares no
+            // skill a `SkillGroup` holds: a Wraith's or a Raiden's search is
+            // a `Select` whenever it searches. A unit with one grouped skill,
+            // the Vortex, and a batch of standalone weapons have none.
+            let main = &actor.skills.main;
+            // Only ScoreRatingTargetSelector queues work. FightingState.Update
+            // first calls PreCalculate after its modules have run.
+            let eligible = self.step_now > 0
+                && actor.alive()
+                && !actor.travelling
+                && !actor.life_priority
+                && (main.group_size() <= 1 || main.standalone());
+
+            // Idle and attack PreCalculate read the lock's life at this
+            // instant, before any timer or module can change it. The same
+            // value becomes query_alive in the write pass below.
+            let slots = if !prepare_searches {
+                0
+            } else if main.standalone() {
+                main.group_size()
+            } else {
+                1
+            };
+            for slot in 0..slots {
+                let skill = main.group_skill(slot);
+                let lock_gone = || {
+                    skill
+                        .lock_target
+                        .and_then(|lock| self.fight_actor(lock))
+                        .is_none_or(|lock| !lock.alive)
+                };
+                let prepared = eligible
+                    && match skill.state {
+                        SkillState::Idle { .. } => skill.search_target_time < 1 || lock_gone(),
+                        SkillState::Attack(_) => lock_gone(),
+                        SkillState::Prepare { .. }
+                        | SkillState::Cooling { .. }
+                        | SkillState::Reloading { .. }
+                        | SkillState::Locked => false,
+                    };
+                queued.push(prepared);
+            }
+            ranges.push((
+                (self.main_attack_range(id), self.main_min_range(id)),
+                self.skill_targets(SkillRef::main(FightActorRef::Unit(id)))
+                    .expect("actor exists"),
+                actor.main_score_offsets(),
+                slots,
+            ));
+        }
+        let mut queued = queued.into_iter();
+        for (actor, (ranges, targets, offsets, slots)) in self.actors.values_mut().zip(ranges) {
             actor.target_query_ranges = ranges;
             actor.target_query_targets = targets;
             actor.target_query_score_offsets = offsets;
-        }
-    }
-
-    pub(in crate::fight) fn refresh_target_query_snapshot(&mut self) {
-        self.prepared_search_cache.clear();
-        // The build prepares selector inputs before FightCore updates actors
-        // sequentially. Red actors must therefore score the tick-start pose,
-        // not positions already advanced by blue actors in the same tick.
-        // FightSkill::GetMainTransform returns its first valid owned weapon transform;
-        // bodyless weapons without one fall back to the mech's root transform.
-        self.snapshot_search_ranges();
-        for actor in self.actors.values_mut() {
+            if !prepare_searches {
+                continue;
+            }
+            // Tick-start poses stay fixed while earlier actors move.
             actor.target_query_x_q32 = actor.x_q32;
             actor.target_query_z_q32 = actor.z_q32;
             actor.target_query_source_rotation_q32 =
@@ -1291,59 +1323,12 @@ impl Simulation {
             actor.target_query_visibility = actor.visibility;
             actor.target_query_domain = actor.domain;
             actor.skills.main.searched_this_tick = false;
-            // `MainSkillSearchTargetController.PrepareSearch` prepares no
-            // skill a `SkillGroup` holds: a Wraith's or a Raiden's search is
-            // a `Select` whenever it searches. A unit with one grouped skill,
-            // the Vortex, and a batch of standalone weapons have none.
-            let skill = &actor.skills.main;
-            // Nor one whose selector is no `ScoreRatingTargetSelector`.
-            // FightingState.Update first calls PreCalculate after its modules
-            // have run. Tick one has no queued job and searches live, after
-            // CloakSystem can change an opponent's visibility.
-            actor.skills.main.search_prepared = self.step_now > 0
-                && actor.alive()
-                && !actor.travelling
-                && !actor.life_priority
-                && (skill.group_size() <= 1 || skill.standalone());
-        }
-        self.buildings_query_alive = super::standing_buildings(&self.buildings);
-        // `SkillIdleState.PreCalculate` and `SkillAttackState.PreCalculate`
-        // decide now whether a job is queued. A later team change can clear
-        // the lock and search timer, but cannot retroactively queue that job.
-        let mut queued = Vec::new();
-        for (&id, actor) in &self.actors {
-            let main = &actor.skills.main;
-            let slots = if main.standalone() {
-                main.group_size()
-            } else {
-                1
-            };
             for slot in 0..slots {
-                let skill = main.group_skill(slot);
-                let lock_gone = skill
-                    .lock_target
-                    .and_then(|lock| self.fight_actor(lock))
-                    .is_none_or(|lock| !lock.query_alive);
-                let requested = match skill.state {
-                    SkillState::Idle { .. } => lock_gone || skill.search_target_time < 1,
-                    SkillState::Attack(_) => lock_gone,
-                    SkillState::Prepare { .. }
-                    | SkillState::Cooling { .. }
-                    | SkillState::Reloading { .. }
-                    | SkillState::Locked => false,
-                };
-                queued.push((id, slot, main.search_prepared && requested));
+                actor.skills.main.group_skill_mut(slot).search_prepared =
+                    queued.next().expect("one decision per prepared skill");
             }
         }
-        for (id, slot, prepared) in queued {
-            self.actors
-                .get_mut(&id)
-                .expect("the snapshotted unit exists")
-                .skills
-                .main
-                .group_skill_mut(slot)
-                .search_prepared = prepared;
-        }
+        debug_assert!(queued.next().is_none());
     }
 
     /// Whether this skill's search is one `FightCoreSystem.PreCalculate`

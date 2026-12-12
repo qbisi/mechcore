@@ -468,20 +468,7 @@ impl Simulation {
                     rotation_window_q32: default_frame.and_then(|(_, window)| window),
                     searches: true,
                     life_priority: actor.life_priority,
-                    // SearchTargetSpecificProvider activation turns the main
-                    // skill's selector to `DistanceIntensify` after it has
-                    // written the values the selector reads. Travel's
-                    // DoDeactive returns it to Normal until arrival.
-                    score_offsets: if actor.placement.effects.distance_intensify
-                        && !actor.travelling
-                    {
-                        ScoreOffsets {
-                            air: actor.stats.score_offset_for(UnitDomain::Air),
-                            ground: actor.stats.score_offset_for(UnitDomain::Ground),
-                        }
-                    } else {
-                        ScoreOffsets::default()
-                    },
+                    score_offsets: actor.main_score_offsets(),
                 })
             }
             FightActorRef::Building(id) => {
@@ -1288,6 +1275,19 @@ pub(in crate::fight) fn draw_interval(
 }
 
 impl Actor {
+    /// `SearchTargetSpecificProvider` activates `DistanceIntensify` after it
+    /// writes the offsets. Travel's `DoDeactive` restores Normal until arrival.
+    pub(in crate::fight) fn main_score_offsets(&self) -> ScoreOffsets {
+        if self.placement.effects.distance_intensify && !self.travelling {
+            ScoreOffsets {
+                air: self.stats.score_offset_for(UnitDomain::Air),
+                ground: self.stats.score_offset_for(UnitDomain::Ground),
+            }
+        } else {
+            ScoreOffsets::default()
+        }
+    }
+
     /// `FightSkill.IsMelee` of the skill at a slot of `GetSkills()`: its
     /// owner's row for the main skill's slots, its technology's for an extra
     /// skill's.
