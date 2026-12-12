@@ -1,37 +1,41 @@
-# MCFR, format 0.28.0
+# MCFR 规范（格式 0.29.0）
 
-## Scope
+## 范围
 
-This contract defines the MCFR logical model: the container's members, the
-schema of each, the identity and ordering rules that make two recordings of one
-fight the same recording, and what a reader must validate before trusting one.
+本契约定义 **MCFR（MechCore Combat Fight Recording）** 的权威逻辑与物理格式，包括：
+
+- ZIP 容器成员集、录制元数据（`meta.json`）、内嵌布局（`layout.json`）与实体清单（`identities.json`）的规范结构；
+- 帧索引（`ticks.parquet`）、逐帧状态表、迁移事件表（`events.parquet`）、战斗结算（`Settlement`）与仪表盘通道（`instrument/*`）的完整 Schema、类型、可空性与枚举标签；
+- 使同一场战斗在不同来源录制中严格等价的源中立身份编号、规范形式、BLAKE3 内容哈希与入哈希准入规则；
+- 写入器原子发布保证与读取器 fail-closed 校验契约。
 
 ```text
-format = "0.28.0"
+format = "0.29.0"
+hash_profile = "28"
 ```
 
-The native field mapping is bound to the game version the repository pins in
-`GAME_VERSION`. Another version may produce the same format, provided its producer has verified that the native
-interfaces it reads mean what this document says they mean.
+原生字段映射绑定到仓库 `GAME_VERSION` 所钉住的游戏构建。其他构建只要其生产者验证所读取的原生接口与本文档定义一致，即可产出同一格式。
 
-The embedded `layout.yaml` is [layout.md](../document/layout.md) and is not
-restated here. The operation that captures a recording is
-[adapter.md](../adapter/adapter.md). What this document owns is what ends up
-inside the file.
+与兄弟规范的分工：
 
-One hash is specified, over the timeline and complete fight settlement. Two recordings are
-the same fight when every field of every tick agrees: the hash never lets a
-difference go unseen to spare a re-record. What it reads is admitted field by
-field, under [Admission to the hash](#admission-to-the-hash).
+- [`layout.md`](../document/layout.md)：定义战斗起始布局的语义、合法性校验与阵营局部坐标系（本文仅规定其在容器内以 `layout.json` 嵌入的规范表示）；
+- [`fight.md`](../document/fight.md)：定义战斗文档、`<profile>:<result>` 形式的轨迹钉住引用，以及容器外的战斗结局（`FightOutcome`，与原生 `Settlement` 的边界与投影契约见[与战斗结局（`FightOutcome`）的边界与投影契约](#与战斗结局fightoutcome的边界与投影契约)）；
+- [`adapter.md`](../adapter/adapter.md)：定义原生游戏采集与录制操作协议；
+- [`cli.md`](../mechcore/cli.md)：定义 `query`、`diff`、`verify`、`convert` 等消费端契约。
 
-## Container shape
+本文档只定义一种内容哈希，覆盖完整时间轴与战斗结算。两份录制代表同一场战斗，当且仅当每一帧的每一已入哈希字段与最终结算完全一致；内容哈希按[入哈希准入条件](#入哈希准入条件)逐字段纳管。
 
-An `.mcfr` is a STORE-only ZIP64 whose member set is fixed, apart from the
-instrument channels a recording asked for:
+---
+
+## 容器结构
+
+一个 `.mcfr` 文件是仅使用 **STORE（无压缩）** 方式的 **ZIP64** 归档。除可选的仪表盘通道外，容器成员集合与排列顺序固定：
 
 ```text
 recording.mcfr
-├── layout.yaml
+├── meta.json
+├── layout.json
+├── identities.json
 ├── ticks.parquet
 ├── units.parquet
 ├── rebirths.parquet
@@ -42,1302 +46,1110 @@ recording.mcfr
 ├── statistics.parquet
 ├── formations.parquet
 ├── events.parquet
-└── instrument/<channel>.parquet   zero or more
+└── instrument/<channel>.parquet   零个或多个
 ```
 
-The nine tables from `units.parquet` to `events.parquet` are present only when
-they hold a row: a recording with no projectile has no `projectiles.parquet`,
-and a reader reads a missing table as empty.
+从 `units.parquet` 到 `events.parquet` 的九张逐帧表仅在包含至少一行数据时写入容器；空表不写入，读取器将缺席表视为空表。四个根级必需成员（`meta.json`、`layout.json`、`identities.json`、`ticks.parquet`）恒存在。
 
-| Member | Logical content | Time covered | Physical encoding |
-| --- | --- | --- | --- |
-| `layout.yaml` | the replayable canonical scene layout, first line `kind: layout` | recording | UTF-8 YAML, LF endings |
-| `ticks.parquet` | DurableContext, recording metadata, per-tick digests | `T(1)..T(n)` | Parquet + Zstd level 6 |
-| `units.parquet` | complete state of every live FightMech | `S(1)..S(n)` | Parquet + Zstd level 6 |
-| `rebirths.parquet` | every unit dead and waiting to be reborn, where it will stand | `S(1)..S(n)` | Parquet + Zstd level 6 |
-| `projectiles.parquet` | complete state of every projectile in ProjectileSystem | `S(1)..S(n)` | Parquet + Zstd level 6 |
-| `buildings.parquet` | each FightTeam's live Crystal and Construction state | `S(1)..S(n)` | Parquet + Zstd level 6 |
-| `shields.parquet` | battlefield shields still present in AdvancedEnergyShieldSystem | `S(1)..S(n)` | Parquet + Zstd level 6 |
-| `terrains.parquet` | dynamic battlefield terrain in RangeItemSystem, with its unit applications | `S(1)..S(n)` | Parquet + Zstd level 6 |
-| `statistics.parquet` | the build's damage and kill counters for the fight so far | `S(1)..S(n)` | Parquet + Zstd level 6 |
-| `formations.parquet` | every formation's experience | `S(1)..S(n)` | Parquet + Zstd level 6 |
-| `events.parquet` | ordered discrete events between adjacent snapshots | `E(1)..E(n)` | Parquet + Zstd level 6 |
-| `instrument/<channel>.parquet` | one [instrument channel](#instrument-channels), outside the hash | the ticks it has rows for | Parquet + Zstd level 6 |
+| 成员路径 | 必需 | 逻辑内容 | 覆盖时间 | 物理编码 |
+| --- | --- | --- | --- | --- |
+| `meta.json` | 是 | 录制级元数据（版本、生产者、回合上下文、战斗结算与汇总哈希） | 整场录制 | Canonical JSON |
+| `layout.json` | 是 | 规范紧凑战斗起始布局（含解析后的非零 `seed`、`round` 与显式 `game_build`） | 整场录制 | Canonical JSON |
+| `identities.json` | 是 | 不可变实体来源、编队成员槽位与跨表归属清单 | 整场录制 | Canonical JSON |
+| `ticks.parquet` | 是 | 纯 2 列逐帧摘要表（`tick`、`tick_hash`） | `T(1)..T(n)` | Parquet（ZSTD） |
+| `units.parquet` | 否 | 存活 `FightMech` 的完整逐帧状态 | `S(1)..S(n)` | Parquet（ZSTD） |
+| `rebirths.parquet` | 否 | 阵亡后处于复活等待任务中的单位逐帧状态 | `S(1)..S(n)` | Parquet（ZSTD） |
+| `projectiles.parquet` | 否 | `ProjectileSystem` 中全部飞行投射物的逐帧状态 | `S(1)..S(n)` | Parquet（ZSTD） |
+| `buildings.parquet` | 否 | 双方存活双塔、防御建筑与拦截器装置的逐帧状态 | `S(1)..S(n)` | Parquet（ZSTD） |
+| `shields.parquet` | 否 | `AdvancedEnergyShieldSystem` 全集中的战场护盾逐帧状态 | `S(1)..S(n)` | Parquet（ZSTD） |
+| `terrains.parquet` | 否 | `RangeItemSystem` 中的动态战场地形及其受影响单位列表 | `S(1)..S(n)` | Parquet（ZSTD） |
+| `statistics.parquet` | 否 | 原生 `BattleStatisticManager` 当回合累计战损与击杀统计 | `S(1)..S(n)` | Parquet（ZSTD） |
+| `formations.parquet` | 否 | 原生 `MechTeam` 的逐帧经验与经验槽上限 | `S(1)..S(n)` | Parquet（ZSTD） |
+| `events.parquet` | 否 | 帧内严格有序的离散迁移事件流 | `E(1)..E(n)` | Parquet（ZSTD） |
+| `instrument/<channel>.parquet` | 否 | 单条[仪表盘通道](#仪表盘通道) | 观测到记录的帧 | Parquet（ZSTD） |
 
-The ZIP layer stores; compression is the Parquet pages' Zstd. The per-tick
-tables flush a row group every 1024 logical ticks, with at most 1,000,000 rows
-in one row group. State tables sort by `(tick, object_id)` and events by
-`(tick, ordinal)`.
+物理封装、压缩与行组布局详见[物理编码与非规范写入提示](#物理编码与非规范写入提示)。
 
-The timeline is:
+时间轴定义为：
 
 ```text
-T(t) = { S(t), E(t), tick_hash(t) }, 1 <= t <= n
-S(1) = the state after the first native logic update completes
+T(t) = { S(t), E(t), tick_hash(t) },  1 <= t <= n
+S(1) = 第一次原生逻辑推进完成后的完整世界状态
 ```
 
-State, events and per-tick digests all begin at tick 1. The post-deployment
-`S(0)` is never written. `tick_count` is at least 1, and `terminal_tick` equals
-`tick_count`.
+状态快照、迁移事件与逐帧摘要均从第 `1` 帧开始。部署结束、尚未推进的 `S(0)` 与 `E(0)` 永不写入。合法录制满足 `tick_count >= 1` 且 `terminal_tick == tick_count`。
 
-### The embedded layout
+### 规范 JSON 成员通用约定
 
-The adapter reads the game objects during `StartCapture`'s deployment phase and
-caches the layout before combat sampling begins. Both sides come from
-`PlayerManager.GetPlayerControllers()`. Units read the `CardElement` type,
-native index, level, MapElement position and facing, equipment, and
-`SuperDeploymentSystem.IsTravellingUnit()` out of `UnitManager.GetUnits()`;
-constructions come from `ConstructionManager.GetConstructionElements()`. Officer
-technologies come from `OfficerManager` and unit technologies from the
-`TechnologyManager` of the full unit catalogue. The Research Center, Energy
-Tower, contraptions and battle skills each read their manager's current
-deployment state, release record and landing positions.
+容器根目录下的三个 JSON 成员（`meta.json`、`layout.json`、`identities.json`）均采用 **Canonical JSON** 编码并共享以下约束：
 
-An unknown type, a duplicate identity, a broken upgrade chain or an incomplete
-release record makes the capture fail closed.
+- 编码为 UTF-8 无 BOM、不含 `\r`、采用 JCS 字典序键且无多余空白；读取器按规范重序列化结果校验字节等价性；
+- `meta.json` 与 `layout.json` 单文件大小均须位于 `1..=1,048,576` 字节（`1 MiB`）之内；`identities.json` 须非空且随战斗实体规模线性增长，不设固定 1 MiB 上限；
+- 除 `meta.json.settlement` 参与 `result_hash` 外，三个 JSON 成员的其余内容均不参与内容哈希（见[内容哈希](#内容哈希)），其一致性由读取器交叉校验保证。
 
-The layout is canonical YAML: `seed` is explicit, a field whose native value is
-the format default is omitted, and `formations` keeps declaration order by
-native Unit index. The four opening defensive buildings are recorded in manager
-order under a sibling `constructions`. This member exists for self-contained
-replay and `mechcore verify`. It does not enter the hash.
+### 内嵌布局（`layout.json`）
 
-## Ticks and scene context
+`layout.json` 遵循[规范 JSON 成员通用约定](#规范-json-成员通用约定)，承载该场战斗的规范紧凑起始布局，语义与校验规则完全遵循 [`layout.md`](../document/layout.md)：
 
-`ticks.parquet` is the container index. It carries the format identifier, the
-DurableContext, the result hash, and the per-tick hashes from `T(1)`.
+- 顶层 `kind` 固定为 `"layout"`；
+- `seed` 必填且为最终解析得到的非零 `i32`（拒绝缺失或 `0`）；
+- `round` 必填且必须与 `meta.json` 中的 `durable_context.combat_round` 相等；
+- `game_build` 显式写出，标明该布局所依据的构建目录；
+- 严格采用紧凑形态，**不包含** `layout --expanded` 的只读衍生 `sub_effects` 浮点展开字段，省略与 [`layout.md#规范形式`](../document/layout.md#规范形式) 默认值等价的可选字段；
+- `blue` / `red` 各集合保持 [`layout.md#规范形式`](../document/layout.md#规范形式) 的规范顺序（本回合释放的 `battle_skills` 严格保持释放顺序）。
 
-```text
-tick       : UINT32 required
-tick_hash  : FIXED_LEN_BYTE_ARRAY(32) required
+`layout.json` 服务于自包含回放、`mechcore verify`、导出与元数据校验；外部 CLI 仍支持 YAML 布局文档读写。
+
+---
+
+## 实体清单（`identities.json`）
+
+`identities.json` 遵循[规范 JSON 成员通用约定](#规范-json-成员通用约定)，一次性记录整场战斗中所有跨帧不变的实体元数据、部署槽位与因果来源索引，免除下游消费者重复解析布局或按坐标距离启发式反推实体归属；作为容器权威索引，读取器在打开容器时校验其结构与跨表交叉一致性。
+
+顶层固定包含且仅包含以下 **7 个键**（按字母序排列；无条目时写为空数组 `[]`，不省略键）：`buildings`、`formations`、`missiles`、`shields`、`skills`、`terrains`、`units`。
+
+```json
+{
+  "buildings": [
+    {
+      "building_type_id": 1,
+      "kind": "tower",
+      "members": [1],
+      "name": "energy_tower",
+      "team_id": 0
+    },
+    {
+      "building_type_id": 2,
+      "kind": "tower",
+      "members": [2],
+      "name": "research_center",
+      "team_id": 0
+    },
+    {
+      "building_type_id": 3,
+      "construction_index": 0,
+      "kind": "construction",
+      "members": [3, 4, 5, 6, 7],
+      "name": "defensive_wall",
+      "recorder_id": 3,
+      "team_id": 0
+    },
+    {
+      "building_type_id": 3,
+      "contraption_index": 0,
+      "kind": "interceptor",
+      "members": [8],
+      "name": "interceptor",
+      "team_id": 0
+    }
+  ],
+  "formations": [
+    {
+      "formation_id": 1,
+      "level": 1,
+      "members": [1, 2, 3, 4],
+      "name": "steel_ball",
+      "placement_index": 0,
+      "team_id": 0,
+      "unit_type_id": 8
+    }
+  ],
+  "missiles": [
+    {
+      "contraption_index": 1,
+      "projectile_id": 12,
+      "team_id": 0
+    }
+  ],
+  "shields": [
+    {
+      "contraption_index": 2,
+      "shield_id": 1,
+      "source_kind": "contraption",
+      "team_id": 0
+    },
+    {
+      "layout_ordinal": 0,
+      "shield_id": 2,
+      "source_kind": "commander_skill",
+      "team_id": 0
+    },
+    {
+      "shield_id": 3,
+      "skill_id": 2,
+      "source_kind": "commander_skill",
+      "team_id": 0
+    },
+    {
+      "owner": { "id": 1, "kind": "unit" },
+      "shield_id": 4,
+      "source_kind": "owner_advanced",
+      "team_id": 0
+    },
+    {
+      "owner": { "id": 2, "kind": "unit" },
+      "shield_id": 5,
+      "source_kind": "spawned_temporary",
+      "team_id": 0
+    }
+  ],
+  "skills": [
+    {
+      "layout_ordinal": 1,
+      "name": "orbital_javelin",
+      "positions": [{ "x": 0, "y": 0, "z": 214748364800 }],
+      "skill_id": 1,
+      "skill_type_id": 300007,
+      "team_id": 0,
+      "trigger_tick": 45
+    },
+    {
+      "layout_ordinal": 2,
+      "name": "shield_airdrop",
+      "positions": [{ "x": 0, "y": 0, "z": -429496729600 }],
+      "skill_id": 2,
+      "skill_type_id": 800001,
+      "team_id": 0,
+      "trigger_tick": 45
+    },
+    {
+      "layout_ordinal": 3,
+      "name": "underground_threat",
+      "positions": [{ "x": 429496729600, "y": 0, "z": 429496729600 }],
+      "skill_id": 3,
+      "skill_type_id": 1200001,
+      "team_id": 0,
+      "trigger_tick": 22
+    }
+  ],
+  "terrains": [
+    {
+      "origin": { "kind": "standing_oil", "layout_ordinal": 0, "sub_index": 2 },
+      "team_id": 1,
+      "terrain_id": 1,
+      "terrain_type": "oil"
+    },
+    {
+      "origin": {
+        "ignited_by": { "id": 1, "kind": "unit" },
+        "kind": "ignited_oil",
+        "oil_origin": { "kind": "standing_oil", "layout_ordinal": 0, "sub_index": 2 }
+      },
+      "team_id": 0,
+      "terrain_id": 2,
+      "terrain_type": "fire"
+    }
+  ],
+  "units": [
+    {
+      "level": 1,
+      "origin": { "formation_id": 1, "kind": "deployed" },
+      "original_team_id": 0,
+      "unit_id": 1,
+      "unit_type_id": 8
+    },
+    {
+      "level": 1,
+      "origin": { "formation_id": 1, "kind": "deployed" },
+      "original_team_id": 0,
+      "unit_id": 2,
+      "unit_type_id": 8
+    },
+    {
+      "level": 1,
+      "origin": { "formation_id": 1, "kind": "deployed" },
+      "original_team_id": 0,
+      "unit_id": 3,
+      "unit_type_id": 8
+    },
+    {
+      "level": 1,
+      "origin": { "formation_id": 1, "kind": "deployed" },
+      "original_team_id": 0,
+      "unit_id": 4,
+      "unit_type_id": 8
+    },
+    {
+      "level": 1,
+      "origin": { "kind": "summon", "skill_id": 3 },
+      "original_team_id": 0,
+      "unit_id": 5,
+      "unit_type_id": 10
+    },
+    {
+      "level": 1,
+      "origin": { "cause": "death_split", "kind": "produced", "parent_unit_id": 1 },
+      "original_team_id": 0,
+      "unit_id": 6,
+      "unit_type_id": 10
+    }
+  ]
+}
 ```
 
-The legal `tick` sequence is exactly `1..=tick_count`. `tick_hash` covers that
-tick's complete `S(t)` and `E(t)`, and `result_hash` covers settlement and every `tick_hash` in
-order. Both are defined under [The hash](#the-hash).
+> 所有 `*_type_id` 均为游戏目录原生整数 ID（与 `catalogs/<build>.json` 一致），不另建私有类型编号空间。
 
-### File metadata
+### 各节结构与不变式
 
-Parquet key-value metadata keys and values are both UTF-8 strings.
+1. **`buildings[]`**（按 `min(members)` 严格升序）：
+   - 统一覆盖所有已进入 `buildings.parquet` 或 `building_destroyed` 事件的阵营建筑实体，按部署对象归组（不含地图中立水晶，见[建筑](#建筑buildingsparquet)）。
+   - 每条记录通过非空数组 `members: [u64]` 列出该部署对象对应的全部 `building_id`：双塔、单节建筑与拦截器长度为 `1`；多节建筑（如 5 节 `defensive_wall`）严格按原生 `FightConstruction.constructionChildIndex`（`0..k-1`）排列。
+   - 按 `kind` 区分三种形态：
+     - `tower`：`{ building_type_id: u32, kind: "tower", members: [u64], name: "energy_tower" | "research_center", team_id: u32 }`；
+     - `construction`：`{ building_type_id: u32, construction_index: i32, kind: "construction", members: [u64, ...], name: string, recorder_id: u64, team_id: u32 }`，其中 `construction_index` 引用 `layout.json` 对应阵营 `constructions[].index`，`recorder_id` 恒等于 `min(members)` 并与 `statistics.parquet` 中 `recorder = construction` 的 `recorder_id` 精确对齐；
+     - `interceptor`：`{ building_type_id: u32, contraption_index: i32, kind: "interceptor", members: [u64], name: "interceptor", team_id: u32 }`，其中 `contraption_index` 引用 `layout.json` 对应阵营 `contraptions[].index`。
+   - 不变式：所有条目的 `members` 互不相交，其并集等于录制中出现的全部 `building_id`。
 
-| Key | Data | Meaning |
+2. **`formations[]`**（按 `formation_id` 严格升序）：
+   - **仅包含开局部署的原生 `MechTeam`**（`formation_id = 1..=D`），与 `formations.parquet`、`Settlement.formations` 及 `statistics.parquet`（`recorder = formation`）严格 1:1 对应。
+   - 字段：`{ formation_id: u64, level: u32, members: [u64, ...], name: string, placement_index: i32, team_id: u32, unit_type_id: u32 }`。
+   - `placement_index` 为该编队在 `layout.json` 对应阵营 `units[].index` 中的稀疏部署索引（原生 `CardElement` 索引）。
+   - `members` 按原生 `MechTeam.GetMechIndex`（`0..k-1`）严格排列。在四种部署主朝向（蓝方主区 `0°`、世界左侧翼 `90°`、红方主区 `180°`、世界右侧翼 `270°`）与 `rotated: false | true` 下，该序列精确等价于抖动前编队网格中“面向前进方向从前排最左到后排最右”的槽位顺序。
+
+3. **`missiles[]`**（按 `projectile_id` 严格升序）：
+   - 稀疏记录本场战斗中实际触发发射的哨兵导弹（`contraptions` 中 `name == "missile"`）。
+   - 字段：`{ contraption_index: i32, projectile_id: u64, team_id: u32 }`，对应原生 `FightProjectile.dataSource` 指向的 `FightLandMine` 及其部署索引。
+
+4. **`shields[]`**（按 `shield_id` 严格升序）：
+   - 覆盖录制中出现过的全部战场护盾，按 `source_kind` 区分来源关联：
+     - `contraption`：`{ contraption_index: i32, shield_id: u64, source_kind: "contraption", team_id: u32 }`；
+     - 本回合空投 `commander_skill`：`{ shield_id: u64, skill_id: u64, source_kind: "commander_skill", team_id: u32 }`（引用 `skills[].skill_id`）；
+     - 跨回合滞留 `commander_skill`：`{ layout_ordinal: u32, shield_id: u64, source_kind: "commander_skill", team_id: u32 }`（引用 `layout.json` 对应阵营 `battle_skills` 的 0-based 数组下标；与 `skill_id` 严格互斥）；
+     - `owner_advanced`：`{ owner: ObjectRef, shield_id: u64, source_kind: "owner_advanced", team_id: u32 }`；
+     - `spawned_temporary`：`{ owner: ObjectRef, shield_id: u64, source_kind: "spawned_temporary", team_id: u32 }`。
+
+5. **`skills[]`**（按 `skill_id` 严格升序）：
+   - 覆盖 `layout.json` 双方 `battle_skills` 中的全部**本回合战斗释放条目**（带 `positions` 者；不含早先回合的 `standing` 滞留条目）。
+   - `skill_id` 按[身份编号与平局规则](#身份编号与平局规则)从 `1` 起连续分配。
+   - 字段：`{ layout_ordinal: u32, name: string, positions: [QVec3, ...], skill_id: u64, skill_type_id: u32, team_id: u32, trigger_tick: u32 | null }`。
+   - `positions` 为世界坐标系 Q32.32 `QVec3` 数组（单点技能长度 1，线式技能 `[起点, 终点]` 长度 2，`mobile_beacon` / `mobile_beacon_card` 长度 3），保持声明顺序。
+   - `trigger_tick` 为该技能首个子效果在战斗中落地结算的逻辑帧（即最早一条 `battle_skill_resolved` 的 `tick`）；若战斗结束前尚未落地，或该技能为开战前生效的路径技能（`mobile_beacon` / `mobile_beacon_card`），则为 `null`。
+
+6. **`terrains[]`**（按 `terrain_id` 严格升序）：
+   - 覆盖录制中出现过的全部动态地形来源。
+   - 字段：`{ origin: TerrainOrigin, team_id: u32 | null, terrain_id: u64, terrain_type: TerrainType }`（`terrain_type` 使用枚举名字符串，如 `"fire"`、`"oil"`、`"acid"`）。
+   - `origin` 按 `kind` 区分四种形态：
+     - `{ kind: "battle_skill", skill_id: u64, sub_index: u32 }`（本回合地形战场技能生成的地块，`sub_index` 为 `0`-based 子效果下标）；
+     - `{ kind: "standing_oil", layout_ordinal: u32, sub_index: u32 }`（跨回合滞留油田地块，`layout_ordinal` 指向 `layout.json` 对应阵营 `battle_skills` 下标，`sub_index ∈ 0..=6`）；
+     - `{ kind: "unit", owner: ObjectRef }`（由单位技能或死亡效果直接留下的地形，如火焰、酸液、沙雾 `fog_sand`）；
+     - `{ ignited_by: ObjectRef, kind: "ignited_oil", oil_origin: OilOrigin }`（由油田被引燃转换而成的火焰地形，同时保留引燃者 `ignited_by` 与原油田来源 `oil_origin`：`ignited_by` 合法类型为 `unit`（单位火伤引燃）、`battle_skill`（战场技能引燃）或 `terrain`（相邻火焰地形连锁引燃，直接引用触发连锁引燃的相邻火焰 `terrain(terrain_id)`）；`OilOrigin` 为 `{ kind: "battle_skill", skill_id: u64, sub_index: u32 }` 或 `{ kind: "standing_oil", layout_ordinal: u32, sub_index: u32 }`）。
+
+7. **`units[]`**（按 `unit_id` 严格升序）：
+   - 完整覆盖 `units.parquet`、`rebirths.parquet` 与 `unit_created` 事件中出现过的每一个 `unit_id`（含开局部署、动态召唤/生产/分裂/复制，以及同帧创建并阵亡而未进入任何状态快照的单位），保留唯一不可变记录。
+   - 字段：`{ level: u32, origin: UnitOrigin, original_team_id: u32, unit_id: u64, unit_type_id: u32 }`。
+   - `origin` 按 `kind` 区分三种形态：
+     - `{ formation_id: u64, kind: "deployed" }`（开局部署单位，必与 `formations[formation_id].members` 互为双射，且 `original_team_id`、`unit_type_id`、`level` 与对应编队一致）；
+     - `{ kind: "summon", skill_id: u64 }`（战场技能召唤出的单位，`skill_id` 引用 `skills[]`）；
+     - `{ cause: "production" | "death_split" | "buff_summon", kind: "produced", parent_unit_id: u64 }`（单位衍生出的单位：`production` 对应产兵创建器、`death_split` 对应自身死亡分裂 `DeadSummonTech`、`buff_summon` 对应增益死亡召唤 `IBEC_DeadSummon`，其中 `parent_unit_id` 为宿主单位或施加该增益的来源单位 `buff.source`）。
+
+---
+
+## 录制元数据（`meta.json`）与帧索引（`ticks.parquet`）
+
+### 文件元数据
+
+`meta.json` 遵循[规范 JSON 成员通用约定](#规范-json-成员通用约定)，以原生 JSON 字段直接承载全部录制级元数据（禁止将 `durable_context` 或 `settlement` 二次转义为 JSON 字符串）。顶层固定包含且仅包含以下 **9 个键**（按字母序排列）：
+
+```json
+{
+  "durable_context": {
+    "combat_round": 3,
+    "logic_step": { "denominator": 20, "numerator": 1 },
+    "time_units_per_second": 2000
+  },
+  "format": "0.29.0",
+  "game_build": "<GAME_VERSION>",
+  "hash_profile": "28",
+  "producer": "game",
+  "result_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+  "settlement": {
+    "formations": [
+      {
+        "experience": 644245094400,
+        "formation_id": 1,
+        "max_experience": 4294967296000,
+        "team_id": 0
+      }
+    ],
+    "teams": [
+      {
+        "retained_contraptions": [0, 2],
+        "score": 400,
+        "team_id": 0
+      },
+      {
+        "retained_contraptions": [],
+        "score": 0,
+        "team_id": 1
+      }
+    ]
+  },
+  "terminal_tick": 420,
+  "tick_count": 420
+}
+```
+
+| 字段 | JSON 类型与取值 | 含义 |
 | --- | --- | --- |
-| `format` | exactly `0.28.0` | the logical and physical contract version |
-| `producer` | `game` or `simulator` | what wrote the recording: the game, through the adapter, or the simulator |
-| `game_build` | non-empty UTF-8 | capture provenance; the adapter reads `UnityEngine.Application.get_version()` |
-| `durable_context` | canonical JSON | the context `D` that holds steady for one round |
-| `settlement` | canonical JSON | complete native results after exiting the fight, independent of combat ticks |
-| `hash_profile` | exactly `27` | the hash definition's number, [below](#the-hash) |
-| `result_hash` | 64 lowercase hex digits | ordered digest of every `tick_hash` and settlement; what regression compares |
-| `tick_count` | canonical decimal `u32` | logical ticks recorded, counting from `S(1)` |
-| `terminal_tick` | canonical decimal `u32` | the confirmed final logical boundary, equal to `tick_count` on a continuous timeline |
+| `durable_context` | 对象（`DurableContext`） | 单回合内恒定的时间步与回合上下文 `D` |
+| `format` | 字符串，固定 `"0.29.0"` | 物理容器与逻辑契约版本（`MCFR_FORMAT`） |
+| `game_build` | 非空 UTF-8 字符串 | 录制构建标识；适配器读取 `UnityEngine.Application.get_version()` |
+| `hash_profile` | 字符串，固定 `"28"` | 内容哈希剖面编号（`HASH_PROFILE`），独立于 `format` |
+| `producer` | 字符串，`"game"` 或 `"simulator"` | 录制生产者：原生游戏适配器或本仓库模拟器 |
+| `result_hash` | 字符串，64 位小写十六进制 | 全部 `tick_hash` 与 `settlement` 的有序汇总摘要（BLAKE3） |
+| `settlement` | 对象（`Settlement`） | 战斗退出清理后的完整原生结算（参与 `result_hash`，详见[战斗结算（`Settlement`）](#战斗结算settlement)） |
+| `terminal_tick` | 整数 `u32` | 确认终止逻辑帧号，连续时间轴上恒等于 `tick_count` |
+| `tick_count` | 整数 `u32` | 逻辑总帧数（从 `T(1)` 计起，须 `>= 1`） |
 
-### DurableContext
+### `DurableContext`
 
-| Field | Type and data | Meaning | Native source |
+| 字段 | 类型与约束 | 含义 | 原生来源 |
 | --- | --- | --- | --- |
-| `logic_step` | `Rational<u32>`, both parts above 0 | seconds per logic advance | the adapter fixes `1/20` |
-| `time_units_per_second` | `u32 > 0` | native discrete time density | the build fixes `2000` |
-| `combat_round` | `u32 > 0` | the combat round | `CurrentMatch.get_RoundCount()` |
+| `combat_round` | `u32 > 0` | 战斗回合号 | `CurrentMatch.get_RoundCount()` |
+| `logic_step` | `Rational { denominator: u32, numerator: u32 }`（均 `> 0`） | 单逻辑帧步长（秒） | 适配器固定为 `1/20` |
+| `time_units_per_second` | `u32 > 0` | 原生离散时间密度 | 构建固定为 `2000` |
 
-`match_seed` is not written to `ticks.parquet`. The writer still validates the
-embedded layout against the caller's seed, and the reader recovers the public
-`DurableContext.match_seed` from the canonical `layout.yaml.seed`. `game_build`
-describes the capture source as its own file metadata.
+`match_seed` 不重复写入 `meta.json` 的 `durable_context`。写入器校验调用方传入种子与 `layout.json.seed` 一致；读取器从 `layout.json.seed` 恢复公开的 `DurableContext.match_seed`。
 
-`producer` is the one thing a recording says about who made it: `game` for
-a recording the adapter captured, `simulator` for one the simulator wrote.
-Both write the same timeline for the same fight, so it stays outside the hash,
-as `game_build` does, and two recordings of one fight from the two producers
-share every hash. A reader uses it to tell evidence of what the game does from
-a statement of what the simulator computed.
+`producer` 区分权威游戏证据（`game`）与模拟器计算产物（`simulator`）；二者对齐同一场战斗时产出完全相同的时间轴与哈希。
 
-## Units
+### 帧索引（`ticks.parquet`）
 
-Each row is one `LiveUnitState`. The adapter walks `FightTeam.GetMeches()` per
-team and takes the objects where `FightMech.IsAlive()` holds. Every tick is a
-complete snapshot; once a unit leaves the live set, the discrete fact of its
-death survives as a `unit_died` event.
+`ticks.parquet` 是纯粹的 2 列逐帧摘要表，承载从 `T(1)` 起的每帧内容哈希摘要，总行数必须等于 `meta.json.tick_count`。
 
-| Field | Parquet type | Meaning | Native source |
+| 列名 | Parquet / Arrow 类型 | 可空 | 含义 |
 | --- | --- | --- | --- |
-| `tick` | `UINT32 required` | the logical moment this state belongs to | the adapter's logic frame counter |
-| `unit_id` | `UINT64 required` | stable ID inside the Unit namespace | the identity rule under [Normal form](#normal-form) |
-| `team_id` | `UINT32 required` | the team it is on now | `FightTeam` controller index |
-| `original_team_id` | `UINT32 required` | the team it was on when first seen | the first sampled `team_id` |
-| `formation_id` | `UINT64 required` | formation identity | `FightMech.GetMechTeam()` pointer mapping |
-| `unit_type_id` | `UINT32 required` | native unit type | `FightMech.GetMechID()` |
-| `domain` | `UINT8 required` | ground or air | `FightMech.IsFly()` |
-| `position` | `QVec3 required` | world coordinates | FightTransform `GetPositionInt3D()` |
-| `body_rotation` | `INT64 required` | body facing, Q32.32 raw | FightTransform `GetRotationInt()` |
-| `turret_rotation` | `INT64 nullable` | turret facing, Q32.32 raw; null for a unit without a body | `FightMech.mechBody`'s FightTransform `GetRotationInt()` |
-| `velocity` | `QPlanar required` | current velocity on the ground plane, world `x` and `z` | MotionController native velocity, whose vertical part the build always sets to 0 (the capture refuses anything else) |
-| `motion_state` | `UINT8 required` | idle, moving, attacking, stopped, transitioning; [below](#what-a-unit-is-directed-at) | native motion state machine mapping |
-| `mech_lock_target` | nullable `ObjectRef` | what the unit's body is directed at; [below](#what-a-unit-is-directed-at) | `FightMech.lockTarget` |
-| `collision_radius` | `INT64 required` | collision radius, Q32.32 raw | `FightMech.GetRadius()` |
-| `life` | `GaugeI32 required` | current and maximum life | `GetLife()` / `GetMaxLife()` |
-| `active` | `BOOLEAN required` | current activation | `get_IsActive()` |
-| `targetable` | `BOOLEAN required` | whether it is a legal target now | `IsValidTarget(visibility=0)` |
-| `visibility` | `UINT8 required` | native visibility state | `GetVisibility()` |
-| `buffs` | required list | every buff the unit holds, as the build carries it from tick to tick | below |
-| `personal_shield` | required struct | the unit's own energy shield | below |
-| `move_speed` | `INT64 required` | the speed the fight moves the unit at, after every correction, Q32.32 raw | `FightMech.GetMoveSpeed()` |
-| `skills` | required list | every skill the unit holds, its state and its weapons | below |
-| `rebirth_count` | `UINT32 nullable` | the times the unit has been reborn in this fight; null for none, which is how a unit never reborn is written, and never 0 | `FightMech.rebirthCount`, which `RebirthTask.RebirthMech` raises through `AddRebirthCount` |
-| `siege_elapsed` | `INT64 nullable` | nonnegative Q32.32 seconds since the active trench last found an enemy or received a successful main-skill attack notification; null outside the active list | `SiegeModeEffectSystem.siegeModeOwnerDurations[owner]` while the owner is in `activeMeches` |
-| `production_lines` | list of structs, required | unit-owned production clocks, [below](#unit-owned-production-clocks) | `TeamSupportUnitManager.creators` |
-| `control` | nullable struct | while a control beam is turning the unit: `progress`, `INT32`, the power its beams' hits have added, and `sources`, `list<ObjectRef>`, the owners of the skills whose beams hold it, in the order the build keeps them; null while none is | the unit's entry in `TeamTranslationSystem.translatingDatas`: `TranslationData.progress` and `sources` |
+| `tick` | `UINT32` | 否 | 逻辑帧号，合法序列严格为 `1..=tick_count` |
+| `tick_hash` | `FIXED_LEN_BYTE_ARRAY(32)` | 否 | 第 `tick` 帧 `S(t)` 与 `E(t)` 的原始 32 字节 BLAKE3 摘要 |
 
-#### Active entrenchment clock
+---
 
-`siege_elapsed` reads the native duration map only for owners in the active
-trench list. The field is omitted from canonical JSON while absent, so fights
-without an active trench omit this field. An active clock
-of zero is present, not null. Removing a trench removes its clock from the
-snapshot; the retained dictionary entry no longer governs a trench transition.
-The timer controls the later removal of life, range and interval modifiers,
-so a missed burst notification must diverge when the clock first differs.
+## 公共类型与枚举标签
 
-### Unit-owned production clocks
-
-`production_lines` is a required Parquet list of structs on each live unit,
-empty when no permanent creator is owned by it. Empty lists are omitted from
-canonical JSON. It covers `TeamSupportUnitManager.creators`, not the temporary
-creators of battle skills. The owner comes from `SupportUnitData.GetParent()`;
-a permanent creator whose owner is not a `FightMech` is refused by name.
-
-| Field | Parquet type | Native source |
-| --- | --- | --- |
-| `source_id` | `INT32 required` | `SupportUnitData.GetID()` |
-| `interval_time_counter` | `INT32 required`, nonnegative | `SupportUnitCreator.intervalTimeCounter` |
-
-Lines are strictly ascending by `source_id`, with no duplicate source on one
-owner. The counter is read after all modules and death callbacks of the tick.
-It carries the elapsed production interval across ticks, including pauses at
-the alive cap; current life and the current snapshot do not determine it.
-The source identifies the unit's permanent line and remains fixed when its
-owner changes side. Rows are bounded by the number of unit-owned creators.
-
-## `buffs`
+空间坐标、半径、边界尺寸、速度与朝向均使用原生 **Q32.32** 有符号 64 位定点数原始整数（`INT64`）：
 
 ```text
-buffs = list<{
-  data        : struct required  { kind : UINT8 (0=buff, 1=technology), id : UINT32 }
-  source      : nullable ObjectRef
-  source_team : UINT32 required
-  elapsed     : INT32 required   ticks the buff has run since it was written or last reset
-  duration    : INT32 required   ticks it runs for in all
-  step        : INT32 required   its periodic clock
-  stacks      : INT32 required   its additive stack, 0 for a buff that does not stack
-}>
+real_value = raw / 2^32
 ```
 
-One row for each `Buff` in the unit's `BuffManager.buffs`, in the order the
-build keeps them. A row holds what the buff carries from tick to tick and
-nothing the build works out from it:
-
-| Field | Native source | Why it is stored |
-| --- | --- | --- |
-| `data` | `Buff.data`, its kind and `id`; the build's buffs use `BuffData` rows | which numbers the buff writes: `BuffData.GetData` answers the row's `floatDatas` whatever unit it is asked about |
-| `source` | `Buff.source` | who the buff counts as from; null for a buff no unit wrote, an oil's or an acid's |
-| `source_team` | `Buff.sourceTeamController` | the side it is from, which a sourceless buff still has |
-| `elapsed` | `Buff.durationTime` | counts up each update, and back to 0 on a `Reset` of a row not in additive mode |
-| `duration` | `Buff.maxDurationtime` | fixed as it is written, from `BuffManager.GetBuffDuration` (the row's, or the match's for a tower buff), and lengthened by a `Reset` of a row in additive mode: a value fixed at an earlier moment |
-| `step` | `Buff.stepTime` | the phase of its periodic effect against the row's `stepTime`: an acid's loss, a time-stacking buff's next stack |
-| `stacks` | `IBEC_AdditiveEffectBuff.additiveStack` | Combat Evolvement's and Kinetic Charge's stacks, which change with no event |
-
-The buffs answer what the build reads from them. Every number a buff writes,
-on the unit's `BuffManager` or on its `DataSet`, is the row's times the stack
-it last wrote (`additiveStackRecord`), which is `stacks` except after a
-disable has written it at none and before its next step writes it again; what
-those numbers come to is recorded where the fight reads them, in `life`,
-`move_speed` and each skill's `attack_range` and `attack_damage`, so a stack
-written wrong diverges on its tick. Whether the unit is invincible, frozen, has its technologies off or
-its recovery off (`BuffManager.IsInvincible`, `IsFreeze`,
-`FightMech.IsTechnologyDisabled`, `IsRecoverDisabled`) is whether a live buff's
-row sets `invincible`, `freeze`, `disableTechnology` or `disableRecover`.
-Rebuilt from the buff events, that holds on every unit and tick of the 795
-recordings of format 0.19.0.
-
-### `personal_shield`
+长度、位置、半径与建筑尺寸单位为**米**，速度单位为**米/秒**，旋转角度单位为**度**（Unity 左手 Y 轴朝上平面：`0°` 指向 `+z`，顺时针 `+90°` 指向 `+x`）。
 
 ```text
-personal_shield = {
+QVec3     = { x: i64, y: i64, z: i64 }           // Parquet: 3 个 required INT64 子列
+QPlanar   = { x: i64, z: i64 }                   // Parquet: 2 个 required INT64 子列
+QPose     = { position: QVec3, rotation: i64 }   // JSON 结构体；Parquet 展平详见 units.skills
+GaugeI32  = { current: i32, maximum: i32 }       // Parquet: 2 个 required INT32 子列（保留原生有符号值）
+Rational  = { numerator: u32, denominator: u32 } // 分子与分母均须 > 0
+ObjectRef = { kind: ObjectKind, id: u64 }        // Parquet: kind (UINT8 required), id (UINT64 required)
+```
+
+每个 `ObjectKind` 命名空间以及原生编队 `formation_id` 命名空间均独立从 `1` 开始连续递增编号，生命周期内稳定不变，`0` 恒为非法 ID。
+
+所有枚举在 Parquet 中以无符号 8 位整数（`UINT8`）编码，在 Canonical JSON 中以 `snake_case` 字符串编码：
+
+| 枚举类型 | Parquet 整数标签与名称 |
+| --- | --- |
+| `ObjectKind` | `0=unit`, `1=projectile`, `2=building`, `3=shield`, `4=terrain`, `5=battle_skill` |
+| `Domain` | `0=ground`, `1=air` |
+| `MotionState` | `0=idle`, `1=moving`, `2=attacking`, `3=stopped`, `4=transitioning` |
+| `Visibility` | `0=normal`, `1=disappear`, `2=stealth`, `3=hide` |
+| `BuffDataKind` | `0=buff`, `1=technology` |
+| `SkillMachineState` | `0=idle`, `1=prepare`, `2=attack`, `3=cooling`, `4=reloading`, `5=lock` |
+| `AttackPhase` | `0=before`, `1=attacking`, `2=after` |
+| `RebirthAction` | `0=standing`, `1=following`, `2=rebirthing` |
+| `ShieldSourceKind` | `0=contraption`, `1=commander_skill`, `2=owner_advanced`, `3=spawned_temporary` |
+| `ShieldRoundPolicy` | `0=destroy_at_round_end`, `1=reset_to_max`, `2=retain_state` |
+| `TerrainType` | `0=fire`, `1=oil`, `2=fog`, `3=acid`, `4=recovery_zone`, `5=fog_sand` |
+| `RecorderKind` | `0=formation`, `1=construction`, `2=unit` |
+| `EventKind` (`events.type`) | `0=projectile_released`, `1=projectile_removed`, `2=damage`, `3=unit_created`, `4=unit_died`, `5=building_destroyed`, `6=unit_team_changed`, `7=shield_created`, `8=shield_destroyed`, `9=terrain_created`, `10=terrain_removed`, `11=healing`, `12=buff_applied`, `13=buff_removed`, `14=battle_skill_resolved` |
+| `UnitDeathReason` (`events.reason`, `unit_died`) | `0=combat`, `1=suicide`, `2=dominion_core` |
+| `BuildingDestroyedReason` (`events.reason`, `building_destroyed`) | `0=combat`, `1=team_defeated` |
+| `ShieldDestroyedReason` (`events.reason`, `shield_destroyed`) | `0=energy_depleted`, `1=owner_destroyed`, `2=round_end`, `3=scripted`, `4=unknown` |
+| `TerrainRemovedReason` (`events.reason`, `terrain_removed`) | `0=time_expired`, `1=round_expired`, `2=grid_depleted`, `3=cleared`, `4=unknown` |
+| `BuffRemovedReason` (`events.reason`, `buff_removed`) | `0=expired`, `1=removed`, `2=team_changed`, `3=technology_disabled`, `4=cleared`, `5=unknown` |
+
+---
+
+## 逐帧状态表
+
+### 单位（`units.parquet`）
+
+每行对应一个存活 `LiveUnitState`。适配器遍历各阵营 `FightTeam.GetMeches()` 并采集所有满足 `FightMech.IsAlive()` 的对象，按 `(tick, unit_id)` 升序存储。单位阵亡后即离开本表（若进入复活任务则转入 `rebirths.parquet`），其死亡事实由 `unit_died` 事件记录。
+
+| 列名 | Parquet / Arrow 类型 | 可空 | 含义 | 原生来源 |
+| --- | --- | --- | --- | --- |
+| `tick` | `UINT32` | 否 | 逻辑帧号 | 逻辑帧计数器 |
+| `unit_id` | `UINT64` | 否 | `ObjectKind::unit` 稳定 ID | [身份编号与平局规则](#身份编号与平局规则) |
+| `team_id` | `UINT32` | 否 | 当前所属阵营 | `FightTeam` 控制器索引 |
+| `original_team_id` | `UINT32` | 否 | 诞生时原始阵营（终身不变） | 首次采样 `team_id` |
+| `formation_id` | `UINT64` | **是** | 原生编队 ID（`1..=D`）；仅当部署单位当前位于 `original_team_id` 时非空，被策反部署单位及所有 `summon`/`produced` 单位恒为 `null` | `FightMech.GetMechTeam()` |
+| `unit_type_id` | `UINT32` | 否 | 原生单位类型 ID | `FightMech.GetMechID()` |
+| `domain` | `UINT8` (`Domain`) | 否 | 地面或空中 | `FightMech.IsFly()` |
+| `position` | `QVec3` | 否 | 世界坐标（Q32.32 米） | `FightTransform.GetPositionInt3D()` |
+| `body_rotation` | `INT64` | 否 | 底盘朝向（Q32.32 度） | `FightTransform.GetRotationInt()` |
+| `turret_rotation` | `INT64` | 是 | 炮塔朝向（Q32.32 度）；无独立炮塔机甲为 `null` | `FightMech.mechBody` 的 `FightTransform.GetRotationInt()` |
+| `velocity` | `QPlanar` | 否 | 水平面速度（Q32.32 米/秒）；垂直分量非零时采集拒绝 | `MotionController` 原生速度 |
+| `motion_state` | `UINT8` (`MotionState`) | 否 | 运动状态机当前态，见[单位朝向与瞄准目标](#单位朝向与瞄准目标) | 原生运动状态机 |
+| `mech_lock_target` | `ObjectRef` | 是 | 机身锁定目标，见[单位朝向与瞄准目标](#单位朝向与瞄准目标) | `FightMech.lockTarget` |
+| `collision_radius` | `INT64` | 否 | 碰撞半径（Q32.32 米） | `FightMech.GetRadius()` |
+| `life` | `GaugeI32` | 否 | 当前生命与最大生命 | `GetLife()` / `GetMaxLife()` |
+| `active` | `BOOLEAN` | 否 | 当前激活标志 | `get_IsActive()` |
+| `targetable` | `BOOLEAN` | 否 | 当前是否为合法攻击目标 | `IsValidTarget(visibility=0)` |
+| `visibility` | `UINT8` (`Visibility`) | 否 | 原生可见性状态 | `GetVisibility()` |
+| `buffs` | `list<BuffState>` | 否 | 单位持有的全部增益，见下节 | `BuffManager.buffs` |
+| `personal_shield` | `PersonalShieldState` | 否 | 单位自身个人护盾，见下节 | `GetEnergyShieldController()` |
+| `move_speed` | `INT64` | 否 | 全部修正后的移动速度（Q32.32 米/秒） | `FightMech.GetMoveSpeed()` |
+| `skills` | `list<SkillState>` | 否 | 单位持有的全部武器技能，见下节 | `FightMech.GetSkills()` |
+| `control` | `ControlState` | 是 | 策反光束作用中的进度 `progress: INT32` 与施控源列表 `sources: list<ObjectRef>`（按原生序）；无策反时为 `null` | `TeamTranslationSystem.translatingDatas` |
+| `rebirth_count` | `UINT32` | 是 | 本场已完成复活次数；未复活过写 `null`（永不写 `0`） | `FightMech.rebirthCount` |
+| `siege_elapsed` | `INT64` | 是 | 活跃掘进计时（非负 Q32.32 秒）；不在活跃掘进列表时为 `null` | `SiegeModeEffectSystem.siegeModeOwnerDurations[owner]`（仅当 `owner ∈ activeMeches`） |
+| `production_lines` | `list<ProductionLineState>` | 否 | 单位自有常驻产兵时钟列表，见下节 | `TeamSupportUnitManager.creators` |
+
+部署编队血缘与槽位次序由 `identities.json` 承载，复活等待单位由 `rebirths.parquet` 承载；省略字段的设计依据见[排除字段](#排除字段)。
+
+#### 活跃掘进计时（`siege_elapsed`）
+
+`siege_elapsed` 仅对位于 `SiegeModeEffectSystem.activeMeches` 中的单位读取，表示自上次发现敌人或收到有效主武器攻击通知以来经过的非负 Q32.32 秒数。活跃值为 `0` 时显式存在而非 `null`；退出掘进后立刻变为 `null`。
+
+#### 单位自有产兵时钟（`production_lines`）
+
+`production_lines` 为非空列表列（无常驻产兵线时为空列表 `[]`），仅覆盖属于 `FightMech` 的 `TeamSupportUnitManager.creators`（不含战场技能临时创建器；非 `FightMech` 归属的常驻创建器按名拒绝）：
+
+| 字段 | Parquet / Arrow 类型 | 可空 | 约束与原生来源 |
+| --- | --- | --- | --- |
+| `interval_time_counter` | `INT32` | 否 | 非负逻辑帧计数，`SupportUnitCreator.intervalTimeCounter`（在帧末全部模块与死亡回调结束后读取） |
+| `source_id` | `INT32` | 否 | `SupportUnitData.GetID()`；同一单位内按 `source_id` 严格升序且无重复，跨阵营转换保持不变 |
+
+#### 增益列表（`buffs`）
+
+每条记录对应 `BuffManager.buffs` 中的一个活跃 `Buff`，**严格保留游戏原生列表顺序**：
+
+```text
+BuffState = {
+  data        : struct required { kind: UINT8 (BuffDataKind), id: UINT32 },
+  source      : ObjectRef nullable,
+  source_team : UINT32 required,
+  elapsed     : INT32 required,
+  duration    : INT32 required,
+  step        : INT32 required,
+  stacks      : INT32 required
+}
+```
+
+- `data`：`Buff.data` 的类别与表项 ID。
+- `source`：`Buff.source`（原生 `FightActor` 引用）；由战场技能或地形施加的增益在原生层无 `FightActor` 来源，故 `BuffState.source` 保持为 `null`，其技能/地形因果由 `events.parquet` 的 `buff_applied.source` 表达。
+- `source_team`：`Buff.sourceTeamController` 所属阵营，即使 `source` 为 `null` 亦恒存在。
+- `elapsed`：`Buff.durationTime`（逻辑帧；非叠加态重置时归 `0`）。
+- `duration`：`Buff.maxDurationtime`（逻辑帧总时长；叠加态重置时延长）。
+- `step`：`Buff.stepTime`（周期效果时钟）。
+- `stacks`：`IBEC_AdditiveEffectBuff.additiveStack`（非叠加增益恒为 `0`）。
+
+#### 个人护盾（`personal_shield`）
+
+```text
+PersonalShieldState = {
   active  : BOOLEAN required,
   enabled : BOOLEAN required,
   energy  : GaugeI32 required
 }
 ```
 
-The adapter reads `IsActive()`, `IsEnable()`, `GetEnergy()` and
-`GetMaxEnergy()` through `GetEnergyShieldController()`. A unit's own shield gets
-no Shield ID and never appears in `shields.parquet`.
+读取自 `GetEnergyShieldController()` 的 `IsActive()`、`IsEnable()`、`GetEnergy()` 与 `GetMaxEnergy()`。单位自身个人护盾**与 `shields.parquet` 严格互斥**：不分配 `shield_id`，永不出现在 `shields.parquet` 中。
 
-### `skills`
+#### 武器技能（`skills`）
 
-```text
-skill_slot : UINT16 required   the skill's index in FightMech.GetSkills()
-enabled    : nullable struct   null while FightSkill.IsEnable() is false or the unit travels
-  lock_target             : ObjectRef nullable   FightSkill.lockTarget
-  attack_target           : ObjectRef nullable   FightSkill.GetAttackTarget()
-  state                   : UINT8 required       SkillStateController state
-  attack_phase            : UINT8 nullable       SkillAttackController phase
-  attack_time             : INT32 required       FightSkill.attackTime
-  current_attack_interval : INT32 required       FightSkill.GetCurrentAttackInterval()
-  attack_count            : INT32 required       FightSkill.GetAttackCount()
-  perform_count           : INT32 required       SkillAttackController.performCount
-  attack_range            : INT64 required       FightSkill.GetAttackRange(), Q32.32 raw
-  splash_range            : INT64 required       FightSkill.GetSplashRange(), Q32.32 raw
-  attack_damage           : INT32 required       FightSkill.GetNormalDamage(0)
-  weapons                 : required list
-    weapon_index : INT32 required    WeaponData.get_Index()
-    position     : QVec3 nullable    the weapon's FightTransform GetPositionInt3D()
-    rotation     : INT64 nullable    the weapon's FightTransform GetRotationInt()
-```
-
-The list holds every `FightSkill` that `GetSkills()` returns, strictly
-ascending by `skill_slot`. A grouped unit's skills are its group's slots: a
-Wraith's four, eight with Floating Artillery Array. An extra weapon's skills
-follow the main skill's, a grouped row's slots each its own: a Melting Point
-with Electromagnetic Barrage and Energy Diffraction holds its beam at slot 0,
-the barrage at 1, and the four diffracted beams at 2 to 5.
-
-**A switched-off skill keeps its slot and nothing else.** A buff that disables
-technology switches off the extra weapon skills its technologies added
-(`ExtraSkillProvider.DisableSkill`, `FightSkill.Disable`), and the skill's
-`enabled` is null for as long as it lasts: nothing it holds meanwhile is in the
-hash. The build keeps running the skill's clock while it is off, and the skill
-takes up where that clock is when it is switched on again, so a clock that
-drifted while the skill was off shows on the tick it comes back. A Melting
-Point whose barrage and diffracted beams are switched off at tick 36 counts
-their `attack_time` on every tick until 219, and switched on again they read the
-count they reached, neither reset nor stopped. The barrage, mid-attack when it
-was switched off, is back in its idle state with its `attack_count` cleared one
-tick later, and that is what tick 219 shows.
-
-**A travelling unit's skills are not read.** While `FightMech.IsSuperDeployment`
-holds, every skill's `enabled` is null, the skill enabled or not: a travelling
-unit does not update (`FightCoreSystem.TeamUpdate`), so nothing its skills hold
-changes what it does, and all of it shows from the tick it arrives. Whether its
-extra weapons are on through the travel depends on the order a match placed it
-and researched them, which no layout states
-([`super_deployment.md`](../../rules/super_deployment.md)), and two recordings
-of one fight differing in it alone would otherwise hash apart.
-
-`state` is the class of the state `SkillStateController` holds:
-
-| Tag | State | Native class |
-| ---: | --- | --- |
-| 0 | `idle` | `SkillIdleState` |
-| 1 | `prepare` | `SkillPrepareState` |
-| 2 | `attack` | `SkillAttackState` |
-| 3 | `cooling` | `SkillCoolingState` |
-| 4 | `reloading` | `SkillReloadingState` |
-| 5 | `lock` | `SkillLockState` |
-
-`attack_phase` is which of `SkillAttackController`'s phase controllers is
-current: `0=before`, the wait for the attack point; `1=attacking`, the blow
-being released; `2=after`, the backswing. It is null while no blow is under
-way, which is most of an attack state: between one blow and the next, and
-throughout a blow that begins and ends inside one update, as one with neither
-attack point nor backswing does. A Sandworm reads `before` for 19 ticks,
-`attacking` for one and `after` for 30, its attack point of 1 s and backswing
-of 1.5 s; a Phantom Ray's burst reads `attacking` for the seven ticks its
-projectiles leave over.
-
-`attack_time` counts the logic ticks since the skill's last blow began, and
-the skill attacks once it reaches `current_attack_interval`, the interval the
-cycle in progress was scheduled with. **The interval is not the
-description's.** Every cycle draws a stagger from the team's random stream, so
-the number changes as a fight runs and two units of one kind read different
-numbers at one tick: three Marksmen read 55, 65 and 56 at tick one against a
-description of 62. [`combat.md`](../../rules/combat.md) measures the draw. An
-interval is the build's own integer rather than the `FPoint` seconds its
-property answers, because `RefreshAttackInterval` divides the property by the
-step and truncates, and an integer is the one form both sides can hold without
-deciding whose rounding is authoritative.
-
-`attack_count` is the blows started since the skill entered its attack state,
-less one: `-1` outside it. A beam's damage multiplier is the one at that index.
-`perform_count` is the blows whose cycle has run out, backswing and all, since
-the skill entered its attack state, and 0 outside it: whether a blow that
-loses its target gives its interval back turns on it
-([combat.md](../../rules/combat.md)).
-
-`attack_range`, `splash_range` and `attack_damage` are what the skill's own
-properties answer after every correction on it. Every skill has a splash
-range: its row's `splashRange` plus what corrections add to its
-`SplashRangeValue` (`FightSkill.GetSplashRange`), 0 for one that does not
-splash. A slot of a grouped main skill other than its first reaches 10 m
-beyond the main skill (a Wraith's slots read 60 and 70), and an extra skill
-parented by the main skill reaches its own range beyond the main skill's. The
-damage is the normal damage at attack count zero: a beam's first step, whatever
-step it is on.
-
-`weapons` lists the skill's `GetWeapons()`, strictly ascending by
-`weapon_index`. A weapon with no FightTransform has null position and null
-rotation together, never one of the two.
-
-### What a unit is directed at
-
-Three fields answer three different questions about a unit's intent, and a
-reader who takes any one of them for another misreads the fight.
-
-| Field | Answers | Owned by |
-| --- | --- | --- |
-| `mech_lock_target` | what the unit's **body** is directed at | the mech |
-| `skills[].enabled.attack_target` | what each **skill's weapons** fire at | the skill |
-| `motion_state` | whether the body is travelling, holding to attack, idle or stopped, or between two of those while a move ability runs | the mech's motion state machine |
-
-**`mech_lock_target` is the body's target.** It is what the mech's own search
-found, or for a grouped skill the target it most recently allocated to one of
-its slots: the unit moves toward it while `moving`, and a unit with a body keeps
-its body facing it while `attacking`. A slot is allocated a target and then
-fires at whatever stands in the way of it, so an object in the line of fire is
-never what the lock reports. It is not a statement about what is being
-shot at, and it is null when the mech holds no target.
-
-**`attack_target` is the weapon's target.** It is what the owning skill fires
-that channel at, and it may differ from `mech_lock_target`: a skill hands its
-weapons an object standing in the line of fire while the mech keeps its lock,
-and the channels of one grouped skill may each hold a different target. A unit
-without a body has no facing of its own apart from its weapon's, so its
-`body_rotation` follows its attack target rather than its lock.
-
-**`turret_rotation` is where a unit with a body aims.** Such a unit carries
-its turret, `FightMech.mechBody`, on the chassis: `body_rotation` stays where
-the chassis faces while `turret_rotation` turns toward the attack target at
-the unit's rotate speed, and the attack angle is measured from it. A Fortress
-standing still at 0.68° fires at a Crawler 32° off once its turret has turned
-within 20° of it. A unit without a body has no turret, and the field is null.
-
-**`motion_state` follows the attack target, not the lock.** `attacking` means a
-weapon's attack target is within reach and the body has stopped for it; `moving`
-is the only state in which the body travels, and it travels toward
-`mech_lock_target`. A unit can therefore be `attacking` while its lock is out of
-reach, whenever something it can shoot stands in reach in front of it.
-
-A capture records all three as the native objects report them and derives none
-from another, which is what lets a reader compare them. The hash reads all
-three, so a fight whose units move and hit alike but disagree in them is a
-different fight.
-
-## Projectiles
-
-Each row is one `ProjectileState`. The adapter locates `ProjectileSystem` in the
-current Fight's module set, walks its `projectileControllers`, and takes each
-projectile through the controller's `GetFightProjectile()`. Every tick stores
-the complete set the system enumerates.
-
-| Field | Parquet type | Meaning | Native source |
-| --- | --- | --- | --- |
-| `tick` | `UINT32 required` | the logical moment | the adapter's logic frame counter |
-| `projectile_id` | `UINT64 required` | stable ID inside the Projectile namespace | pointer mapped to a source-neutral ID |
-| `team_id` | `UINT32 required` | the owning team | controller `GetTeamController().GetTeamIndex()` |
-| `owner` | nullable `ObjectRef` | what fired it | `FightProjectile.GetOwner()` |
-| `position` | `QVec3 required` | world coordinates | FightTransform `GetPositionInt3D()` |
-| `target` | nullable `ObjectRef` | the current target | `FightProjectile.GetTarget()` |
-| `cached_target_position` | `QVec3 required` | the target position the projectile cached | `GetTargetInfo().GetPosition()` |
-| `cached_target_radius` | `INT64 required` | the target radius it cached | `GetTargetInfo().GetRadius()` |
-| `move_range` | `INT64 required` | the reach it was given as it was made, Q32.32 raw: a projectile that locks its target lands only within it of its owner | `FightProjectile.moveRange` |
-| `life` | `GaugeI32 required` | current and maximum life | `GetLife()` / `GetMaxLife()` |
-| `spawn_containing_shields` | required `list<ObjectRef>` | the shields its own hit test considers that already contained it at creation, by Shield ID | `ProjectileController.inEnergyShields` |
-
-`owner` and `target` may reference objects that have already left the current
-snapshot. A reference identity stays valid for the whole recording.
-
-A live projectile has no facing and no release flag here. It never rotates
-(`GetRotationInt()` is always 0), and `isReleased` is set only by the pool's
-reset on the way back, so a live projectile always reads false; the capture
-refuses a build where either is otherwise. The fact of firing is the
-`projectile_released` event.
-
-`spawn_containing_shields` is the projectile's birth exemption: the shields it
-can never hit because it was born inside them. `ProjectileController.Init`
-fills it once, after the projectile has its muzzle position, with
-`GetInEnergyShields`: the shields of the groups the projectile's
-`GetEffectTargetType()` names (its own team for `Self`, the opponents for
-`Opponent`, all for `Both`) whose radius contains that position. The hit test,
-`IsProjectileHitEnergyShield`, rebuilds the shields containing the projectile
-now and takes the first one not in the list, and nothing edits the list until
-the projectile returns to the pool: the exemption lasts its whole life, not
-until it leaves the shield.
-
-So the list is non-empty only when a projectile is fired from inside a shield
-its own hit test looks at, which for a damaging shot means a shooter standing
-inside an enemy's dome. It is empty in nearly every row. Every element must be
-`ObjectKind::Shield`.
-
-## Buildings
-
-Each row is one live `BuildingState`. For each FightTeam the adapter merges
-three native collections and deduplicates by object pointer:
+按 `skill_slot` 严格升序记录 `FightMech.GetSkills()` 返回的全部 `FightSkill`（包含主武器、分组单位各子槽位及科技赋予的额外武器槽位）：
 
 ```text
-FightTeam.GetTowers()
-FightTeam.buildings
-FightTeam.constructions
-```
+SkillState = {
+  skill_slot : UINT16 required,             // FightMech.GetSkills() 中的槽位下标
+  enabled    : EnabledSkill nullable        // FightSkill.IsEnable() 为假，或单位处于侧翼传送时为 null
+}
 
-A member enters the snapshot through `IsAlive()`. The enumeration covers tower
-FightCrystals such as the Research Center, team buildings and constructions, and
-also objects the team holds that evolve as FightCrystals, the Rapid-Fire Turret
-among them. A dead object leaves the state set, and `building_destroyed`
-preserves the fact.
-
-| Field | Parquet type | Meaning | Native source |
-| --- | --- | --- | --- |
-| `tick` | `UINT32 required` | the logical moment | the adapter's logic frame counter |
-| `building_id` | `UINT64 required` | stable ID inside the Building namespace | assigned in the capture order under [Normal form](#normal-form), dynamic objects appended |
-| `team_id` | `UINT32 required` | the owning team | the FightTeam controller index |
-| `building_type_id` | `UINT32 required` | native building type | `FightCrystal.GetBuildingType()` |
-| `position` | `QVec3 required` | world coordinates | FightTransform `GetPositionInt3D()` |
-| `bounds_width` | `INT64 required` | bounds width, Q32.32 raw | `GetBoundsRect().size.x` |
-| `bounds_height` | `INT64 required` | bounds height, Q32.32 raw | `GetBoundsRect().size.y` |
-| `life` | `GaugeI32 required` | current and maximum life | `GetLife()` / `GetMaxLife()` |
-| `available` | `BOOLEAN required` | native availability | `IsAvaliable()` |
-| `targetable` | `BOOLEAN required` | whether it is a legal target now | `IsValidTarget(visibility=0)` |
-| `collision_enabled` | `BOOLEAN required` | collision enabled in building data | `GetBuildingData().get_EnableCollision()` |
-| `skill` | `BuildingSkill nullable` | a construction that searches for targets: its main skill's lock and each weapon's facing; null for every other building, a tower or a wall | `FightConstruction.GetConstructionData().IsEnableSearchTarget()`, `GetMainSkill()` |
-
-A `BuildingSkill` holds `lock_target`, `ObjectRef nullable`, the skill's
-`FightSkill.lockTarget`, and `weapons`, a list of `{weapon_index, rotation}`
-strictly ascending by `weapon_index`: `WeaponData.get_Index()` and the weapon's
-`FightTransform.GetRotationInt()`, Q32.32 degrees raw, which the skill turns
-towards its lock and measures its attack angle from.
-
-This collection is also the definition of what a building is: an object inside a
-team's evolution lists, currently alive, and assignable a stable Building ID.
-
-## Shields
-
-Each row is one `FightEnergyShield` still present in the full
-`AdvancedEnergyShieldSystem` collection. The adapter takes the native
-`IFightGroup` from `FightTeam.GetFightGroup()` and reads
-`GetEnergyShields(fightGroup)`. An inactive shield that can be reactivated
-later, or refilled across a round, stays in the state track.
-
-This track is for battlefield shields, which are what projectile spheres
-intersect. A unit's own `EnergyShieldController` lives in
-`LiveUnitState.personal_shield`. Battlefield shields take no part in RVO, unit
-movement blocking, or layout deployment footprints.
-
-| Field | Parquet type | Meaning | Native source |
-| --- | --- | --- | --- |
-| `tick` | `UINT32 required` | the logical moment | the adapter's logic frame counter |
-| `shield_id` | `UINT64 required` | stable ID inside the Shield namespace | assigned once at S(1), see [Normal form](#normal-form) |
-| `team_id` | `UINT32 required` | the owning team | `GetTeamController().GetTeamIndex()` |
-| `source_kind` | `UINT8 required` | what produced it | the runtime type of `get_EnergyShieldData()` |
-| `owner` | nullable `ObjectRef` | the bound FightActor; null for a fixed deployed shield | `GetOwner()` |
-| `controller` | nullable struct | present exactly for `owner_advanced`; its saved state while the battlefield shield is inactive | the `AdvancedEnergyShieldController` returned by `get_EnergyShieldData()` |
-| `position` | `QVec3 required` | the sphere's centre | FightTransform `GetPositionInt3D()` |
-| `radius` | `INT64 required` | the intersection sphere radius, Q32.32 raw | `GetRadius()` |
-| `energy` | `GaugeI32 required` | current energy and the effective maximum | `GetEnergy()` / `GetMaxEnergy()` |
-| `round_policy` | `UINT8 required` | what happens to it at a round's end | `IsShortLifeTime()` / `IsResetNextRound()`, normalised by native branch priority |
-| `active` | `BOOLEAN required` | whether it intercepts projectiles now | `get_IsActive()` |
-| `active_order` | nullable `UINT32` | zero-based order within its FightGroup's active set | the actual index in `GetActiveEnergyShields(fightGroup)` |
-
-The four `source_kind` values are `EnergyShieldContraption`, `CS_EnergyShield`,
-`AdvancedEnergyShieldController` and `SpawnAdvancedShieldController`. An unknown
-data source makes the adapter fail closed.
-
-`round_policy` is decided in order: a short-lived object is
-`destroy_at_round_end`; of the rest, a reset-next-round object is
-`reset_to_max`; everything else is `retain_state`. `reset_to_max` uses the
-effective maximum the data source reports at the round's end, so a Shield
-Specialist refreshing an existing ordinary shield's maximum energy shows up
-directly as a change in the gauge.
-
-### Controller state
-
-`controller = { enabled: BOOLEAN required, energy_record: INT32 required }`
-records `EnergyShieldBehaviour.IsEnable()` and
-`AdvancedEnergyShieldController.energyRecord`. They are independent of the
-battlefield shield's `active` flag and current energy. Disabling a carried
-shield saves its energy and deactivates the battlefield object; enabling the
-controller later restores that saved energy. An inactive, empty battlefield
-shield therefore does not determine either controller value.
-
-### Active order
-
-The native system maintains the full collection and the active collection
-separately, and `ActiveEnergyShield()` appends a reactivated object to the
-active collection, including one reactivated across a round. The two orders can
-therefore differ, and `active_order` cannot in general be derived from
-`shield_id` and `active`.
-
-For `owner_advanced`, changing the owner's team transfers the active shield
-to the new FightGroup's active list, appended after its other shields. The
-full collection and the readonly `GetTeamController()` remain on the original
-side, so `team_id` does not change. The active list's group is the live owner's
-current team; for other sources it is `team_id`. These existing fields identify
-the group without storing it again. An inactive carried shield has no active
-order, and may retain an owner that has left the state set.
-
-A legal state satisfies all of:
-
-- `active_order` is null exactly when `active` is false, and present otherwise;
-- the non-null `active_order` values inside one FightGroup cover `0..k-1`
-  contiguously;
-- an active `owner_advanced` shield has a live actor as its `owner`;
-- `radius` is positive;
-- the snapshot is strictly ascending by `shield_id`;
-- `owner` may reference an object that has left the state set but still holds a
-  recording-stable identity.
-
-`system_order` is used only for initial ID assignment and the adapter's own
-consistency check. It is not a field of the file.
-
-## Terrains
-
-Each row is one dynamic terrain in some `RangeItemController.GetItems()`
-collection of `RangeItemSystem`. The adapter enumerates controllers by native
-`RangeItemType` and assigns a Terrain ID to each member. A controller not yet
-instantiated and an item collection returning null both mean that type's row set
-is currently empty. When an object leaves the collection, its last state and its
-identity remain available to events.
-
-`TerrainType` covers the six native types: `fire`, `oil`, `fog`, `acid`,
-`recovery_zone`, `fog_sand`. Four match deployable battle skills: the incendiary
-bomb is `fire`, the sticky oil bomb `oil`, the smoke bomb `fog`, and the acid
-bomb `acid`.
-
-| Field | Parquet type | Meaning | Native source |
-| --- | --- | --- | --- |
-| `tick` | `UINT32 required` | the logical moment | the adapter's logic frame counter |
-| `terrain_id` | `UINT64 required` | stable ID inside the Terrain namespace | `RangeItem` pointer, in first-observed order |
-| `team_id` | nullable `UINT32` | the team that created or holds it; null when it has no owner | `RangeItem.GetTeamController()` |
-| `terrain_type` | `UINT8 required` | one of the six native `RangeItemType` | its controller cross-checked against `RangeItem.GetRangeItemType()` |
-| `position` | `QVec3 required` | the centre, or a segment node | `RangeItem.GetPosition()` |
-| `radius` | `INT64 required` | nonnegative effect radius, Q32.32 raw; zero remains a controller member | `RangeItem.GetRange()` |
-| `grid` | nullable struct | a grid terrain's origin, size and per-row bit mask | `IsGridMode()` / `GetGridBlock()` |
-| `remaining_rounds` | nullable `UINT32` | cross-round uses left at this boundary | `GetDuration() - get_Round()`, written only for cross-round terrain |
-| `logic_lifetime` | nullable struct | lifetime in logic frames, `{elapsed, limit}` | `RangeItem.time/lifeTime`; `FightGroundFire` uses its own same-named fields |
-| `applications` | required list | the units it currently affects, with their periodic clocks | the controller's `affectedUnits` and `affectedUnitTimes` |
-
-```text
-grid = {
-  origin_x : INT64 required,
-  origin_y : INT64 required,
-  size_x   : UINT32 required,
-  size_y   : UINT32 required,
-  rows     : list<UINT32> required
+EnabledSkill = {
+  lock_target             : ObjectRef nullable,        // FightSkill.lockTarget
+  attack_target           : ObjectRef nullable,        // FightSkill.GetAttackTarget()
+  state                   : UINT8 required,            // SkillMachineState (0..=5)
+  attack_phase            : UINT8 nullable,            // AttackPhase (0..=2); 无进行中的攻击释放时为 null
+  attack_time             : INT32 required,            // FightSkill.attackTime（逻辑帧）
+  current_attack_interval : INT32 required,            // FightSkill.GetCurrentAttackInterval()（含错峰抽样的整数逻辑帧）
+  attack_count            : INT32 required,            // FightSkill.GetAttackCount()
+  perform_count           : INT32 required,            // SkillAttackController.performCount
+  attack_range            : INT64 required,            // FightSkill.GetAttackRange()（Q32.32 米）
+  splash_range            : INT64 required,            // FightSkill.GetSplashRange()（Q32.32 米，无溅射为 0）
+  attack_damage           : INT32 required,            // FightSkill.GetNormalDamage(0)
+  weapons                 : list<WeaponState> required // 按 weapon_index 严格升序
 }
 ```
 
-`origin_x` and `origin_y` are Q32.32 raw. `rows` has `size_y` entries, and each
-row's low `size_x` bits mark the live cells. The native `GridBlockInt` caps both
-dimensions at 32.
+关键语义约束：
+
+- **被禁用技能**：当增益禁用科技并关闭额外武器技能（`FightSkill.IsEnable() == false`）时，仅保留 `skill_slot` 并将 `enabled` 置为 `null`；禁用期间内部计时不进入内容哈希，重新启用当帧起完整恢复记录。
+- **侧翼传送单位（`FightMech.IsSuperDeployment`）**：单位尚在传送途中时，其**全部**技能槽位的 `enabled` 一律记为 `null`（无论原生启用标志真假），因为传送中的单位不参与逻辑更新，抵达当帧起完整记录。
+- **`attack_phase`**：仅在单次攻击经历前摇（`before`）、释放（`attacking`）或后摇（`after`）期间非空；两次攻击间隙以及同帧瞬时起止的攻击在快照边界均为 `null`。
+- **`attack_time` 与 `current_attack_interval`**：`attack_time` 记录自上次攻击开始经过的逻辑帧数；达到当前周期抽样后的整数间隔 `current_attack_interval`（含错峰随机偏移并按步长截断为整数）时触发下一次攻击。
+- **`attack_count` 与 `perform_count`**：`attack_count` 为**本次进入攻击状态以来**已发起攻击次数减 `1`，处于攻击状态之外恒为 `-1`（光束递增倍率即按该下标查表）；`perform_count` 为本次进入攻击状态以来完整走完后摇的攻击周期次数，攻击状态之外恒为 `0`。
+- **`attack_damage`**：固定读取 `FightSkill.GetNormalDamage(0)`（即第 `0` 阶常规伤害，递增光束亦读取首阶基准而非当前倍率阶）。
+- **`weapons` 的逻辑与 Parquet 展平表示**：
+  - 在逻辑模型与 Canonical JSON 中，每个挂点元素为 `{ pose: Option<QPose>, weapon_index: i32 }`（键按字节序）；
+  - 在 `units.parquet` 的 Arrow/Parquet Schema 中，`pose` 展平为两个直接子列：`weapon_index: INT32 required`、`position: QVec3 nullable`、`rotation: INT64 nullable`；无 `FightTransform` 的武器挂点其 `position` 与 `rotation` **必须同时为 `null` 或同时非 `null`**，禁止单边为空。
+
+#### 单位朝向与瞄准目标
+
+下列四个字段各自回答不同问题，采集时分别直读对应原生对象，绝不相互推演：
+
+| 字段 | 回答的问题 | 所属对象 |
+| --- | --- | --- |
+| `mech_lock_target` | 单位**机身**朝向并追击哪个目标 | `FightMech` |
+| `skills[].enabled.attack_target` | 各条**技能武器**实际开火攻击哪个目标 | `FightSkill` |
+| `turret_rotation` | 有独立炮塔的单位其**炮塔**当前瞄准方位 | `FightMech.mechBody` |
+| `motion_state` | 机身正在行进、停步攻击、空闲、停止还是处于移动技能过渡中 | `MotionFSM` |
+
+- **`mech_lock_target` 是机身目标**：由机甲自身索敌（或分组技能最近一次分配给槽位的目标）决定；单位在 `moving` 时朝它行进，有独立炮塔的单位在 `attacking` 时保持底盘朝向它。射线上临时挡路的物体不会覆盖机身锁定。
+- **`attack_target` 是武器目标**：由所属技能实际交火目标决定，可与 `mech_lock_target` 不同（例如射击挡路建筑或分组武器多槽位分射不同目标）。无独立炮塔的单位其 `body_rotation` 跟随 `attack_target` 转动。
+- **`turret_rotation` 是炮塔瞄准角**：有独立炮塔的单位由 `body_rotation` 保持底盘朝向、由 `turret_rotation` 按转向速度转向 `attack_target` 并据此度量攻击夹角。
+- **`motion_state` 跟随武器攻击目标而非机身锁定**：只要武器 `attack_target` 进入射程，即使 `mech_lock_target` 仍在射程外，单位亦可进入 `attacking` 停步开火；仅在 `moving` 状态下机身朝 `mech_lock_target` 移动。
+
+---
+
+### 复活等待（`rebirths.parquet`）
+
+`rebirths.parquet` 为独立可选表（全场无复活等待任务时省略），逐帧记录 `DeadRebirthController.rebirthTasks` 中的全部活跃 `RebirthTask`，按 `(tick, unit_id)` 严格升序。同一帧内，`rebirths.parquet` 与 `units.parquet` 的 `unit_id` 集合严格互斥。
+
+| 列名 | Parquet / Arrow 类型 | 可空 | 含义与约束 | 原生来源 |
+| --- | --- | --- | --- | --- |
+| `tick` | `UINT32` | 否 | 逻辑帧号 | 逻辑帧计数器 |
+| `unit_id` | `UINT64` | 否 | 复活中的单位 ID（沿用生前 `unit_id`） | `RebirthTask.mFightMech` |
+| `team_id` | `UINT32` | 否 | 目标复活阵营（保留阵亡前被策反的目标阵营） | `(rebirthToTeam ?? mFightMech.currentTeamController).GetTeamIndex()` |
+| `position` | `QVec3` | 否 | 预计复活落点（原地复活固定在阵亡点；跟随友军则随飞行员移动） | `RebirthTask.GetPosAndRotation` |
+| `action` | `UINT8` (`RebirthAction`) | 否 | 复活阶段（原生 `None` 永不出现在快照边界） | `RebirthTask.moveState` |
+| `elapsed` | `INT32` | 否 | 已流逝逻辑帧数，满足 `0 <= elapsed < duration`；跨阶段单调递增，进入 `rebirthing` 不重置 | `RebirthTask.taskTime` |
+| `duration` | `INT32` | 否 | 任务总逻辑帧时长，满足 `duration > 0` | `RebirthTask.rebirthCostTime` |
+| `follow_target` | `UINT64` | 是 | 跟随目标的 `unit_id`；`standing` 时恒为 `null`；`following` 时若同帧创建且无存活同类友军可为 `null`（1 帧）；`rebirthing` 尾段可继续保持非空 | `RebirthTask.followTarget` |
+
+当 `follow_target = Some(t)` 时须满足 `t != unit_id`（不要求 `t` 仍位于同帧 `units.parquet`，因为 `t` 可能在同帧后续死亡连锁中阵亡）。复活完成后的下一帧，单位以原 `unit_id` 返回 `units.parquet` 且 `rebirth_count` 递增；若任务因失去可跟随友军或战斗结束而取消，则直接离开本表且不再回到 `units.parquet`。
+
+---
+
+### 投射物（`projectiles.parquet`）
+
+每行对应 `ProjectileSystem.projectileControllers` 中的一个存活 `FightProjectile`（按 `(tick, projectile_id)` 升序）：
+
+| 列名 | Parquet / Arrow 类型 | 可空 | 含义 | 原生来源 |
+| --- | --- | --- | --- | --- |
+| `tick` | `UINT32` | 否 | 逻辑帧号 | 逻辑帧计数器 |
+| `projectile_id` | `UINT64` | 否 | `ObjectKind::projectile` 稳定 ID | 释放观测序编号 |
+| `team_id` | `UINT32` | 否 | 投射物所属阵营 | `controller.GetTeamController().GetTeamIndex()` |
+| `owner` | `ObjectRef` | 是 | 发射者引用（哨兵导弹等无主投射物为 `null`） | `FightProjectile.GetOwner()` |
+| `position` | `QVec3` | 否 | 世界坐标（Q32.32 米） | `FightTransform.GetPositionInt3D()` |
+| `target` | `ObjectRef` | 是 | 当前目标引用 | `FightProjectile.GetTarget()` |
+| `cached_target_position` | `QVec3` | 否 | 投射物缓存的目标坐标 | `GetTargetInfo().GetPosition()` |
+| `cached_target_radius` | `INT64` | 否 | 投射物缓存的目标半径（Q32.32 米） | `GetTargetInfo().GetRadius()` |
+| `move_range` | `INT64` | 否 | 生成时固化的射程上限（Q32.32 米） | `FightProjectile.moveRange` |
+| `life` | `GaugeI32` | 否 | 当前与最大生命（可拦截投射物） | `GetLife()` / `GetMaxLife()` |
+| `spawn_containing_shields` | `list<ObjectRef>` | 否 | 生成瞬间已包裹该投射物并免于碰撞的护盾列表（每项必为 `ObjectKind::shield`，按 `ObjectRef` 严格升序） | `ProjectileController.inEnergyShields` |
+
+`owner` 与 `target` 可继续引用已离开当前快照的历史对象，其身份在整场录制中持续有效。存活投射物原生不旋转（`GetRotationInt() == 0`）且 `isReleased == false`，若构建违背则采集拒绝。
+
+---
+
+### 建筑（`buildings.parquet`）
+
+每行对应一个存活 `BuildingState`。对双方分别合并 `FightTeam.GetTowers()`、`FightTeam.buildings`（含拦截器）与 `FightTeam.constructions` 并按对象指针去重，仅采集满足 `IsAlive()` 的成员，按 `(tick, building_id)` 升序存储。仅注册在 `BuildingSystem` 中的地图中立水晶（`teamType == -1`）不属于阵营建筑集合，不写入本表或 `identities.json.buildings`，其销毁亦不产生 `building_destroyed` 事件。
+
+| 列名 | Parquet / Arrow 类型 | 可空 | 含义 | 原生来源 |
+| --- | --- | --- | --- | --- |
+| `tick` | `UINT32` | 否 | 逻辑帧号 | 逻辑帧计数器 |
+| `building_id` | `UINT64` | 否 | `ObjectKind::building` 稳定 ID | [身份编号与平局规则](#身份编号与平局规则) |
+| `team_id` | `UINT32` | 否 | 所属阵营 | `FightTeam` 控制器索引 |
+| `building_type_id` | `UINT32` | 否 | 原生建筑类型（`1=energy_tower`, `2=research_center`, `3=construction/interceptor`） | `FightCrystal.GetBuildingType()` |
+| `position` | `QVec3` | 否 | 世界坐标（Q32.32 米） | `FightTransform.GetPositionInt3D()` |
+| `bounds_width` | `INT64` | 否 | 包围盒宽（Q32.32 米） | `GetBoundsRect().size.x` |
+| `bounds_height` | `INT64` | 否 | 包围盒高（Q32.32 米） | `GetBoundsRect().size.y` |
+| `life` | `GaugeI32` | 否 | 当前与最大生命 | `GetLife()` / `GetMaxLife()` |
+| `available` | `BOOLEAN` | 否 | 原生可用性标志 | `IsAvaliable()` |
+| `targetable` | `BOOLEAN` | 否 | 当前是否为合法目标 | `IsValidTarget(visibility=0)` |
+| `collision_enabled` | `BOOLEAN` | 否 | 建筑配置碰撞开关 | `GetBuildingData().get_EnableCollision()` |
+| `skill` | `BuildingSkill` | 是 | 可索敌建筑（炮台）的主技能状态；双塔、城墙与拦截器恒为 `null` | `GetConstructionData().IsEnableSearchTarget()`, `GetMainSkill()` |
+
+`BuildingSkill` 结构体包含：`lock_target: ObjectRef nullable`（`FightSkill.lockTarget`）与 `weapons: list<BuildingWeapon> required`（按 `weapon_index` 严格升序，每项 `{ weapon_index: INT32 required, rotation: INT64 required }`，其中 `rotation` 为 Q32.32 度）。
+
+---
+
+### 战场护盾（`shields.parquet`）
+
+每行对应 `AdvancedEnergyShieldSystem.GetEnergyShields(fightGroup)` 全集中的一个 `FightEnergyShield`（按 `(tick, shield_id)` 升序）。本表仅覆盖战场球形护盾（不含单位自身 `personal_shield`）；失活但可重新激活或跨回合复原的护盾保留在本表中。
+
+| 列名 | Parquet / Arrow 类型 | 可空 | 含义 | 原生来源 |
+| --- | --- | --- | --- | --- |
+| `tick` | `UINT32` | 否 | 逻辑帧号 | 逻辑帧计数器 |
+| `shield_id` | `UINT64` | 否 | `ObjectKind::shield` 稳定 ID | [身份编号与平局规则](#身份编号与平局规则) |
+| `team_id` | `UINT32` | 否 | 原生只读所属阵营（策反携带者时不改变） | `GetTeamController().GetTeamIndex()` |
+| `source_kind` | `UINT8` (`ShieldSourceKind`) | 否 | 护盾来源类型（未知运行时类采集拒绝） | `get_EnergyShieldData()` 运行时类型 |
+| `owner` | `ObjectRef` | 是 | 绑定携带者；固定部署/技能盾为 `null` | `GetOwner()` |
+| `position` | `QVec3` | 否 | 球心世界坐标（Q32.32 米） | `FightTransform.GetPositionInt3D()` |
+| `radius` | `INT64` | 否 | 拦截球半径（Q32.32 米） | `GetRadius()` |
+| `energy` | `GaugeI32` | 否 | 当前能量与有效上限 | `GetEnergy()` / `GetMaxEnergy()` |
+| `round_policy` | `UINT8` (`ShieldRoundPolicy`) | 否 | 回合结束策略 | `IsShortLifeTime()` / `IsResetNextRound()` |
+| `active` | `BOOLEAN` | 否 | 当前是否参与拦截投射物 | `get_IsActive()` |
+| `active_order` | `UINT32` | 是 | 在活跃集合中的 0-based 序号 | `GetActiveEnergyShields(fightGroup)` 索引 |
+| `controller` | `ShieldControllerState` | 是 | 携带护盾控制器状态 | `AdvancedEnergyShieldController` |
+
+`source_kind` 对应原生类型：`contraption`（`EnergyShieldContraption`）、`commander_skill`（`CS_EnergyShield`）、`owner_advanced`（`AdvancedEnergyShieldController`）、`spawned_temporary`（`SpawnAdvancedShieldController`）。`round_policy` 按原生分支优先级判定：`IsShortLifeTime()` 为真取 `destroy_at_round_end`；否则 `IsResetNextRound()` 为真取 `reset_to_max`；其余取 `retain_state`。
+
+#### 携带护盾控制器（`controller`）与生命周期区别
 
 ```text
-applications[] = {
-  unit_id        : UINT64 required,
-  periodic_clock : struct<elapsed: INT32, duration: INT32> nullable
+ShieldControllerState = {
+  enabled          : BOOLEAN required,  // EnergyShieldBehaviour.IsEnable()
+  energy_record    : INT32 required,    // AdvancedEnergyShieldController.energyRecord
+  recover_due_tick : UINT32 nullable    // 1-based MCFR 逻辑帧 = native_recover_tick / 100
 }
 ```
 
-The list is strictly ascending by `unit_id`, and each `unit_id` must reference a
-unit alive on the same tick. `periodic_clock` is written when the controller
-supplies a positive `effectTimeDuration`; a continuous effect with no periodic
-trigger, a sustained slow or range reduction, uses null. Both clock integers
-count logic advances and convert to seconds through `DurableContext.logic_step`;
-they do not use the `time_units_per_second` scale.
+- **单位携带护盾（`owner_advanced`）**：
+  - 能量耗尽、被 EMP 禁用或携带者阵亡时不从全集销毁，继续保留在 `shields.parquet` 并**维持同一 `shield_id`**（`active = false`、`active_order = null`），不触发 `shield_destroyed`。
+  - 被 EMP 禁用时在 `controller` 中记录 `enabled = false` 与 `energy_record`（禁用前保存的剩余能量），解除禁用后恢复该保存能量。
+  - `recover_due_tick` 严格镜像原生 `AdvancedEnergyShieldController.recoverTick`（按 `native_recover_tick / 100` 换算为 1-based MCFR 逻辑帧）：
+    - 无自动恢复能力的携带护盾（`recoverInterval == 0`，如常规屏障科技或普通屏障装备）恒为 `null`；
+    - 具备自动恢复冷却的携带护盾（`recoverInterval > 0`，如再生屏障）恒为 `Some(tick)`：护盾尚有能量（`energy.current > 0`）且启用时，每帧将 `recover_due_tick` 向前推进至 `current_tick + recover_ticks`；被 EMP 禁用期间冻结不推进；能量归零后保持目标帧号不变，直至达到 `current_tick >= recover_due_tick` 且携带者存活、未受科技禁用时，**复用同一 `shield_id`** 重置满能量重新激活并追加至所属活跃队列末尾。
+- **独立部署 / 技能 / 临时生成护盾（`contraption`、`commander_skill`、`spawned_temporary`）**：
+  - 能量耗尽或被移除时即离开全集并触发 `shield_destroyed`；后续再次生成的护盾视为全新实体，分配新的 `shield_id` 并触发 `shield_created`。
 
-`remaining_rounds` is a sparse derived field. Among the four deployable
-terrains, sticky oil is the one that survives a round in current 1v1 native
-scenes. The field stores the subtraction's result, and a reader interprets
-cross-round remainder from that single value. Ordinary fire, acid and fog rows
-use null.
+#### 活跃序号与策反归属
 
-### Terrain identity and lifecycle
+- 对于 `owner_advanced`，当携带者被策反切换阵营时，护盾在全集中的归属与只读 `team_id` **保持原阵营不变**，但其活跃列表跟随活体 `owner` 转移并追加至 `owner` 当前阵营活跃集合的末尾；其余三种来源护盾的活跃集合所属阵营恒为 `team_id`。
+- 合法快照必须满足以下 5 条不变式：
+  1. `controller.is_some() == (source_kind == owner_advanced)`；
+  2. `active == active_order.is_some()`；
+  3. 每个活跃阵营（`owner_advanced` 取活体 `owner` 当前 `team_id`，其余取 `shield.team_id`）内全部非空 `active_order` 严格连续覆盖 `0..k-1`；
+  4. 活跃的 `owner_advanced` 护盾必须拥有同帧存活的 `owner`；
+  5. `radius > 0`。
 
-Initial terrains take IDs by `(terrain_type, controller item index)`, and
-objects appearing during combat are appended in first-observed order. At each
-snapshot, controllers are read by increasing terrain-type tag and their items
-by controller item index; this is not the controllers' combat update order. A native
-pointer that leaves the collection is tombstoned, and no later terrain in the
-same recording may inherit its ID.
+---
 
-A row existing on a tick is exactly the claim that the terrain belongs to its
-controller's authoritative item set. `terrain_created` and `terrain_removed`
-record membership changes between adjacent boundaries. A membership diff catches
-every instance that spans at least one snapshot boundary; a producer with native
-lifecycle hooks may additionally record an instance created and removed inside
-one logic advance, which a diff cannot see.
+### 地形（`terrains.parquet`）
 
-## Settlement
+每行对应 `RangeItemSystem` 中某一 `RangeItemController.GetItems()` 内的动态地形（按 `(tick, terrain_id)` 升序）。尚未实例化或返回空集合的控制器视作无行。
 
-`ticks.parquet` metadata holds one required `settlement`, canonical compact
-JSON after `BattleSystem.OnFightOver` has pruned experience and
-`FightResultController.CalculateResult` has returned with both complete reports. Publication
-waits for this result, whether the fight ends naturally or by forced timeout.
-Missing results are refused, never supplied as zero. Settlement belongs to no
-combat tick and does not overwrite the last snapshot or add a tick.
+| 列名 | Parquet / Arrow 类型 | 可空 | 含义 | 原生来源 |
+| --- | --- | --- | --- | --- |
+| `tick` | `UINT32` | 否 | 逻辑帧号 | 逻辑帧计数器 |
+| `terrain_id` | `UINT64` | 否 | `ObjectKind::terrain` 稳定 ID | [身份编号与平局规则](#身份编号与平局规则) |
+| `team_id` | `UINT32` | 是 | 创建或归属阵营；无主地形为 `null` | `RangeItem.GetTeamController()` |
+| `terrain_type` | `UINT8` (`TerrainType`) | 否 | 六种原生 `RangeItemType` 之一（与控制器交叉校验） | `RangeItem.GetRangeItemType()` |
+| `position` | `QVec3` | 否 | 中心坐标（Q32.32 米） | `RangeItem.GetPosition()` |
+| `radius` | `INT64` | 否 | 非负作用半径（Q32.32 米；允许为 `0`） | `RangeItem.GetRange()` |
+| `grid` | `TerrainGridState` | 是 | 网格位图地形的原点、尺寸与逐行位掩码 | `IsGridMode()` / `GetGridBlock()` |
+| `remaining_rounds` | `UINT32` | 是 | 跨回合剩余轮次（仅跨回合地形非空） | `GetDuration() - get_Round()` |
+| `logic_lifetime` | `TerrainLogicLifetime` | 是 | 逻辑帧寿命 `{ elapsed: INT32, limit: INT32 }`（`elapsed >= 0, limit > 0`） | `RangeItem.time/lifeTime`（`FightGroundFire` 读自身同名字段） |
+| `applications` | `list<TerrainApplicationState>` | 否 | 当前作用中的存活单位与周期时钟，按 `unit_id` 严格升序 | `affectedUnits` 与 `affectedUnitTimes` |
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `formations` | array of `FormationState` | every formation's experience and full bar after `MechTeam.PruneExp`, including dead formations |
-| `teams` | array of `TeamSettlement` | exactly teams 0 and 1, in that order |
-| `TeamSettlement.retained_contraptions` | array of `i32` | deployment indices in native `FightReport.Contraptions`, strictly ascending, nonnegative, without duplicates |
-| `TeamSettlement.score` | nonnegative `i32` | native `FightResultController.CalculateScore(team, true)` after fight exit |
-| `TeamSettlement.team_id` | `u32` | 0 for blue, 1 for red |
+子结构约束：
 
-Formations sort by `formation_id`, without duplicates, and use the timeline's
-identities. Their experience is whole Q32.32, the native -1 sentinel permitted
-until any gain, and their maximum is positive and whole. The settlement holds
-the same formations as the timeline. Core damage is derived from the opposing
-side's score, as [reactor_damage.md](../../rules/reactor_damage.md) defines;
-experience gains are derived from the starting layout and the final value.
-Neither is stored a second time. A contraption is retained exactly when its
-deployment index occurs in its side's required `retained_contraptions` list; an
-empty list means none remain. The game reads the completed report, whose
-`CalculateResult` selects available historical contraption records and preserves
-their original indices. The simulator carries those indices on its shield,
-missile and interceptor objects and collects the ones still available after
-exit. Skills are read from the recorded object states and lifecycles.
+- `TerrainGridState = { origin_x: INT64, origin_y: INT64, size_x: UINT32, size_y: UINT32, rows: list<UINT32> }`：`origin_x`/`origin_y` 为 Q32.32 米；`1 <= size_x <= 32` 且 `1 <= size_y <= 32`；`rows.len() == size_y`；每行仅低 `size_x` 位允许置 `1`。
+- `TerrainApplicationState = { unit_id: UINT64 required, periodic_clock: struct<elapsed: INT32, duration: INT32> nullable }`：每条 `unit_id` 必引用同帧 `units.parquet` 中的存活单位；持续效果（如减速、减射程）无周期触发时 `periodic_clock` 为 `null`；周期效果要求 `elapsed >= 0 && duration > 0`，其时间单位为 `DurableContext.logic_step` 对应的**逻辑帧数**，而非 `time_units_per_second`。
 
-Natural endings wait for the projectile system to drain. Forced timeout exits
-immediately, discards projectiles without resolving pending hits and settles
-without another combat update. Its last snapshot can therefore precede
-experience truncation and exit cleanup.
+---
 
-## Statistics
+### 编队经验（`formations.parquet`）
 
-`statistics.parquet` holds `BattleStatisticManager`'s current round at each
-snapshot: one row per recorder, strictly ascending by
-`(tick, team_id, recorder, recorder_id)`. `FightController.OnActorHitted`
-updates it inside the logic tick, so it is fight state, though nothing in the
-fight reads it back.
+仅记录开局部署的原生 `MechTeam`（`1..=D`，含已全灭编队），按 `(tick, formation_id)` 严格升序：
 
-| Column | Parquet type | Meaning |
-| --- | --- | --- |
-| `tick` | `UINT32` required | the snapshot |
-| `team_id` | `UINT32` required | the team whose dictionary holds the entry, or for a unit counted alone the side it serves |
-| `recorder` | `UINT8` required | `0=formation` (`MechTeam`), `1=construction` (`FightConstructionCombination`, or a construction outside one), `2=unit` (a unit with no `MechTeam`: a summon, or a mind-controlled unit) |
-| `recorder_id` | `UINT64` required | the formation's `formation_id`; a construction's lowest `building_id`; a unit's `unit_id` |
-| `damage` | `INT32` required | `DamageMax`: each hit's damage after every mitigation, before it is held to what the target had left |
-| `damage_real` | `INT32` required | `DamageReal`: the life, or personal shield energy, the hits took |
-| `kills` | `INT32` required | `KillCount`: hits after which the target was no longer alive |
-| `damage_taken` | `INT32` required | `DamageTaken`: what the recorder's members were hit for, raised by what increases damage taken and before anything reduces it |
+| 列名 | Parquet / Arrow 类型 | 可空 | 含义 | 原生来源 |
+| --- | --- | --- | --- | --- |
+| `tick` | `UINT32` | 否 | 逻辑帧号 | 逻辑帧计数器 |
+| `formation_id` | `UINT64` | 否 | 原生 `MechTeam` 编队 ID（与 `identities.json.formations` 1:1 对应） | [身份编号与平局规则](#身份编号与平局规则) |
+| `team_id` | `UINT32` | 否 | 所属原始阵营 | 编队原始阵营 |
+| `experience` | `INT64` | 否 | 当前累计经验（Q32.32 原值；初始无经验且尚未获得任何经验时为 `-1.0` 即 `-2^32`） | `MechTeam.expFloat` |
+| `max_experience` | `INT64` | 否 | 满槽经验上限（Q32.32 严格正值） | `MechTeam.maxExpFloat` |
 
-A hit credits the recorder of its `HitDamageInfo.sourceSkillOwner` and charges
-the recorder of its target. A unit's recorder is its formation; a
-construction's is its construction group; a tower is no recorder, so it earns
-nothing and is charged nothing, though a hit on it credits its attacker. A hit
-with no skill owner, such as ground fire, buff damage over time, a commander
-skill or an air drop, credits nobody. A target already dead is skipped before
-anything counts. Every formation and construction group has its row, at zero,
-from deployment, and a formation that dies keeps it. A summon has no formation
-and is counted alone, from the first hit it counts; so is a mind-controlled
-unit, in the round's temporary dictionary, under the side it serves. A unit's
-side is its current side even when it changes side and dies between snapshots;
-its last live snapshot does not decide that recorder's side.
+战斗自然结束时，`BattleSystem.OnFightOver` 在末帧逻辑步内将经验截断为整数；强制超时则在末帧快照之后截断，因此强制超时的末帧快照可保留小数部分，整数化终值统一见 `Settlement`。
 
-The counters are the build's `int`, and each row restarts at zero with each
-fight.
+---
 
-## Formations
+### 战损统计（`statistics.parquet`）
 
-`formations.parquet` holds every formation's experience at each snapshot, one
-row per `MechTeam` the recording has numbered, dead or alive, strictly
-ascending by `(tick, formation_id)`.
+逐帧记录 `BattleStatisticManager` 当前回合累计统计，按 `(tick, team_id, recorder, recorder_id)` 严格升序：
 
-| Column | Parquet type | Meaning |
-| --- | --- | --- |
-| `tick` | `UINT32` required | the snapshot |
-| `formation_id` | `UINT64` required | the formation, as `units.parquet` numbers it |
-| `team_id` | `UINT32` required | its side, its first unit's original team |
-| `experience` | `INT64` required | `MechTeam.expFloat`, FPoint raw; -1.0 until the formation first gains any |
-| `max_experience` | `INT64` required | `MechTeam.maxExpFloat`, FPoint raw: the full bar gains stop at |
-
-`ExpSystem` hands experience out inside the tick, as a kill happens, so it is
-fight state. What a kill hands out and to whom
-is [`docs/rules/unit_experience.md`](../../rules/unit_experience.md#what-a-kill-hands-out).
-As the fight ends, `BattleSystem.OnFightOver` prunes each gain to a whole
-number. A fight that ends before its time runs out is pruned inside its last
-logic tick, so its last snapshot holds whole numbers; one that runs out of
-time is pruned after its last tick, so its last snapshot holds the fractions
-the cut removes.
-
-## Rebirths
-
-`rebirths.parquet` holds every unit dead and waiting to be reborn at each
-snapshot, one row per `RebirthTask` in `DeadRebirthController.rebirthTasks`,
-strictly ascending by `(tick, unit_id)`.
-
-| Column | Parquet type | Meaning | Native source |
+| 列名 | Parquet / Arrow 类型 | 可空 | 含义与约束 |
 | --- | --- | --- | --- |
-| `tick` | `UINT32` required | the snapshot | the adapter's logic frame counter |
-| `unit_id` | `UINT64` required | the unit, under the id it had alive | `RebirthTask.mFightMech` |
-| `position` | `QVec3` required | where the unit will stand again | `RebirthTask.GetPosAndRotation` |
+| `tick` | `UINT32` | 否 | 逻辑帧号 |
+| `team_id` | `UINT32` | 否 | 统计字典所属阵营（`< 2^8`）；独立统计单位记在其当前服务阵营下 |
+| `recorder` | `UINT8` (`RecorderKind`) | 否 | `formation`（原生 `MechTeam`）、`construction`（`FightConstructionCombination` 或单体建筑）、`unit`（无 `MechTeam` 的单位：技能召唤、衍生单位及被策反单位） |
+| `recorder_id` | `UINT64` | 否 | 正整数（`1 <= recorder_id < 2^48`）：`formation` 为 `formation_id`；`construction` 为该建筑组合内最小的 `building_id`（与 `identities.json.buildings[].recorder_id` 一致）；`unit` 为 `unit_id` |
+| `damage` | `INT32` | 否 | 非负，`DamageMax`（全部减伤后、目标残血截断前的累计伤害） |
+| `damage_real` | `INT32` | 否 | 非负，`DamageReal`（实际扣减的生命与个人护盾能量总和） |
+| `kills` | `INT32` | 否 | 非负，`KillCount`（命中后目标不再存活的次数） |
+| `damage_taken` | `INT32` | 否 | 非负，`DamageTaken`（承受的增伤后、减伤前伤害总和） |
 
-`DeadRebirthController.PerformDeadEffect` starts a unit's task as it dies, so
-its row starts on the tick of its `unit_died`, while it is gone from
-`units.parquet`. `DoTaskEndProcess` ends the task: the unit is reborn under the
-same `unit_id`, back in `units.parquet` on the next tick with its
-`rebirth_count` raised, or the task fails, as a pilot finds no ally left to
-follow, and the unit is gone for the fight. A unit reborn where it fell, a
-Typhoon's Field Reassembly, answers where it fell on every row. One that
-follows an ally, a Phoenix's Quantum Reassembly, answers where its pilot flies,
-which leaves where the unit fell. What the rows mean for the fight's rule is
-[`docs/rules/technology_effects.md`](../../rules/technology_effects.md)'s.
+原生规则下，双塔不设统计记录器（击中双塔仍计入攻击方输出）；无技能归属者的命中（火焰、酸液、战场技能打击、空投落地等）不计入 `statistics.parquet`，其完整统计由 `events.parquet` 因果归因字段提供。每场战斗开局全部部署编队与建筑组合即从 `0` 起建行，无 `MechTeam` 的单位在首次触发统计时建行。
 
-## Events
+---
 
-`events.parquet` holds one row per event. Within one tick, `ordinal` increases
-contiguously from 0. The whole table is strictly ascending by
-`(tick, ordinal)`, and `tick` lies in `1..=tick_count`.
+## 迁移事件（`events.parquet`）
 
-| Column | Parquet type | Meaning |
-| --- | --- | --- |
-| `tick` | `UINT32` required | the advance this event belongs to |
-| `ordinal` | `UINT32` required | observation order within the tick |
-| `type` | `UINT8` required | the event kind tag, the row number of the table below counting from 0 (`0=projectile_released` … `14=buff_removed`) |
-| `object` | `ObjectRef` nullable | the subject |
-| `source` | `ObjectRef` nullable | the direct source |
-| `source_team_id` | `UINT32` nullable | the team of the source or subject at the event boundary |
-| `target` | `ObjectRef` nullable | the direct target |
+`events.parquet` 逐条记录逻辑帧推进期间的离散事件，全表按 `(tick, ordinal)` 严格升序。同一帧内 `ordinal` 从 `0` 起连续递增，且 `1 <= tick <= tick_count`。
 
-Every payload field below has a nullable column of its own, of the payload
-field's type: `skill_slot` `UINT16`, `weapon_index` `INT32`, `position`
-`QVec3`, `intercepted` `BOOLEAN`, `absorbed_by` `ObjectRef`, `amount` `INT32`,
-`team_id` `UINT32`, `formation_id` `UINT64`, `unit_type_id` `UINT32`,
-`previous_team_id` and `new_team_id` `UINT32`, `source_kind` `UINT8`
-(`ShieldSourceKind`), `reason` `UINT8`, `terrain_type` `UINT8` (`TerrainType`),
-`radius` `INT64` Q32.32, `buff_id` `UINT32` and `duration` `INT32`. A row sets exactly the fields its type carries and
-leaves every other payload column null; a reader refuses a row that sets a
-field its type does not carry or lacks one it requires.
+### 公共列与载荷列
 
-| `type` | Required reference | Payload | Meaning |
+前 7 列为全部事件共享的头与引用列；Parquet 列名保持为 **`object`**（对应逻辑/JSON 结构 `Event.subject`）：
+
+| 列名 | Parquet / Arrow 类型 | 可空 | 含义 |
 | --- | --- | --- | --- |
-| `projectile_released` | `object` | `skill_slot: u16\|null`, `weapon_index: i32\|null` | a projectile was created and joined ProjectileSystem, with its weapon channel; the two channel fields are both present or both null |
-| `projectile_removed` | `object` | `position: QVec3`, `intercepted: bool`, `absorbed_by: ObjectRef\|null` | it left the system; `absorbed_by` names the battlefield shield that took it |
-| `damage` | `target`; `object` is the projectile that carried it, if one did | `amount: i32`, `skill_slot: u16\|null` | one positive damage result on one actual target; an Actor uses the native `damageReal`. `skill_slot` is the dealing skill's index in the source's `GetSkills()`, taken at release for a projectile and retained after its skill leaves that list; null when no skill deals it |
-| `unit_created` | `object` | `team_id: u32`, `formation_id: u64`, `unit_type_id: u32`, `position: QVec3` | a unit's lifecycle start |
-| `unit_died` | `object` | `position: QVec3` | a unit's death boundary |
-| `building_destroyed` | `object` | `position: QVec3` | a building's destruction boundary |
-| `unit_team_changed` | `object` | `previous_team_id: u32`, `new_team_id: u32` | a unit changed side |
-| `shield_created` | `object` | `team_id: u32`, `source_kind: ShieldSourceKind`, `position: QVec3` | a shield joined the full collection and took an identity |
-| `shield_destroyed` | `object` | `position: QVec3`, `reason: ShieldDestroyedReason` | it left the full collection, ending its lifecycle |
-| `terrain_created` | `object`, no `source` | `team_id: u32\|null`, `terrain_type: TerrainType`, `position: QVec3`, `radius: i64` | a terrain joined a controller item set and took an identity |
-| `terrain_removed` | `object` | `position: QVec3`, `reason: TerrainRemovedReason` | it left the controller item set, ending its lifecycle |
-| `terrain_converted` | `object` | `position: QVec3` | one terrain changed native type or ownership |
-| `healing` | `target` | `amount: i32` | one positive recovery result |
-| `buff_applied` | `target`; `source` is the actor that put it on, if one did, and `source_team_id` its side's | `buff_id: u32`, `duration: i32` | a buff put on the target, or put on again; `buff_id` is its data's `GetID()`, `duration` the ticks left on it once applied |
-| `buff_removed` | `target` | `buff_id: u32`, `reason: BuffRemovedReason` | a buff taken off the target |
+| `tick` | `UINT32` | 否 | 事件所属逻辑帧 |
+| `ordinal` | `UINT32` | 否 | 帧内 0-based 严格递增观测序 |
+| `type` | `UINT8` (`EventKind`) | 否 | 事件类型标签（`0..=14`） |
+| `object` | `ObjectRef` | 是 | 事件主体（JSON 字段名 `subject`） |
+| `source` | `ObjectRef` | 是 | 直接因果来源 |
+| `source_team_id` | `UINT32` | 是 | 来源或主体在事件边界时的阵营 |
+| `target` | `ObjectRef` | 是 | 直接作用目标 |
 
-For `buff_applied`, `source_team_id` reads the running buff's
-`sourceTeamController`, including after `Buff.Reset`. Reapplying a buff
-from a different side does not substitute that caller's team for the
-source team retained by the buff.
+随后 18 列为扁平化可空载荷列（每列均为 nullable）：
 
-For `unit_died`, `source` and `source_team_id` come from the active damage
-context at the death boundary when one exists, otherwise from the unit's
-most recent positive traced damage result. This fallback includes damage
-absorbed by its personal shield, even when it lost no life. The source team is the
-team at that damage boundary; a later team change does not rewrite it.
-These fields record damage provenance, independently of experience credit.
-Life loss that raises no hit event, such as Ionization's additional life
-share, does not replace that traced source.
+| 列名 | Parquet / Arrow 类型 | 适用事件 |
+| --- | --- | --- |
+| `skill_slot` | `UINT16` | `projectile_released`, `damage` |
+| `weapon_index` | `INT32` | `projectile_released` |
+| `position` | `QVec3` | `projectile_removed`, `unit_created`, `unit_died`, `building_destroyed`, `shield_created`, `shield_destroyed`, `terrain_created`, `terrain_removed`, `battle_skill_resolved` |
+| `intercepted` | `BOOLEAN` | `projectile_removed` |
+| `absorbed_by` | `ObjectRef` | `projectile_removed` |
+| `amount` | `INT32` | `damage`, `healing` |
+| `team_id` | `UINT32` | `unit_created`, `shield_created`, `terrain_created` |
+| `unit_type_id` | `UINT32` | `unit_created` |
+| `previous_team_id` | `UINT32` | `unit_team_changed` |
+| `new_team_id` | `UINT32` | `unit_team_changed` |
+| `source_kind` | `UINT8` (`ShieldSourceKind`) | `shield_created` |
+| `reason` | `UINT8` | `unit_died` (`UnitDeathReason`), `building_destroyed` (`BuildingDestroyedReason`), `shield_destroyed` (`ShieldDestroyedReason`), `terrain_removed` (`TerrainRemovedReason`), `buff_removed` (`BuffRemovedReason`) |
+| `terrain_type` | `UINT8` (`TerrainType`) | `terrain_created` |
+| `radius` | `INT64` | `terrain_created`, `battle_skill_resolved` |
+| `buff_id` | `UINT32` | `buff_applied`, `buff_removed` |
+| `duration` | `INT32` | `buff_applied` |
+| `sub_index` | `UINT32` | `battle_skill_resolved` |
+| `interrupted_by` | `ObjectRef` | `battle_skill_resolved` |
 
-For `projectile_released` and `projectile_removed`, `source_team_id` resolves
-the owner against the most recent live-unit snapshot at the capture boundary.
-An absent or dead owner keeps its last observed side. This attribution is
-independent of the projectile's stored team and its damage payload: a projectile
-fired before its owner was controlled can deal damage for its launch side,
-then be removed with the owner's last observed controlled side after that
-owner dies.
+每行**必须且仅允许**填充所属 `type` 定义的载荷列，其余所有载荷列必须为 `null`；读取器对任何多余非空列或缺失必填列一律拒绝。
 
-`projectile_removed` admits exactly three combinations. Native interception is
-`intercepted=true, absorbed_by=null`. Absorption by a battlefield shield is
-`intercepted=false, absorbed_by=ShieldRef`. Any other removal has neither.
-`absorbed_by` may only reference a Shield.
+### 15 种事件类型契约
 
-`shield_destroyed.reason` is one of `0=energy_depleted`, `1=owner_destroyed`,
-`2=round_end`, `3=scripted` or `4=unknown`. A producer writes a specific value only
-where the native destruction entry point determines the cause.
+| `type` | 必填引用与引用约束 | 载荷字段 | 语义 |
+| --- | --- | --- | --- |
+| `0` `projectile_released` | `object`（`projectile`）；`source` 为发射者（无主导弹为 `null`） | `skill_slot: u16\|null`, `weapon_index: i32\|null` | 投射物加入 `ProjectileSystem`；`skill_slot` 与 `weapon_index` 必须同非空或同为 `null` |
+| `1` `projectile_removed` | `object`（`projectile`） | `position: QVec3`, `intercepted: bool`, `absorbed_by: ObjectRef\|null` | 投射物离开系统；`absorbed_by` 仅可引用 `ObjectKind::shield`，合法组合见[其余事件归因与边界细则](#其余事件归因与边界细则) |
+| `2` `damage` | `target`；若由投射物携带则 `object` 为 `projectile`（否则 `null`）；`source` 为伤害来源（`unit`、`building`、`projectile`、`battle_skill` 或 `terrain`，细则见下节） | `amount: i32`, `skill_slot: u16\|null` | 一次正值实际伤害结果（`FightActor` 取 `damageReal`，护盾取实际扣能）；`skill_slot` 为出手技能槽位（投射物在发射时固化，主技能死亡后保留），非技能伤害（死亡/击杀爆炸、战场技能、空投落地、地形持续伤害）为 `null` |
+| `3` `unit_created` | `object`（`unit`）；`source` 与 `source_team_id` 必填（来源见下节） | `position: QVec3`, `team_id: u32`, `unit_type_id: u32` | 战斗帧内新单位创建（不含开局部署，也不含 `isRebirth == true` 的复活重入） |
+| `4` `unit_died` | `object`（`unit`） | `position: QVec3`, `reason: UnitDeathReason` | 单位死亡边界，携带显式死因与精确因果来源 |
+| `5` `building_destroyed` | `object`（`building`） | `position: QVec3`, `reason: BuildingDestroyedReason` | 建筑摧毁边界，区分战斗摧毁与战终崩塌 |
+| `6` `unit_team_changed` | `object`（`unit`）；`source = null`；`source_team_id = null`；`target = null` | `previous_team_id: u32`, `new_team_id: u32`（须 `previous_team_id != new_team_id`） | 战斗内策反或反策反切换阵营（触发范围见[其余事件归因与边界细则](#其余事件归因与边界细则)） |
+| `7` `shield_created` | `object`（`shield`）；`source` 必填（来源见下节，开局已存在者不发事件） | `position: QVec3`, `team_id: u32`, `source_kind: ShieldSourceKind` | 护盾加入全集并获分配身份 |
+| `8` `shield_destroyed` | `object`（`shield`）；`energy_depleted` 时填充致破 `source` / `source_team_id` | `position: QVec3`, `reason: ShieldDestroyedReason` | 护盾离开全集并结束生命周期 |
+| `9` `terrain_created` | `object`（`terrain`）；`source` 按下节因果归因填充 | `position: QVec3`, `radius: i64`, `team_id: u32\|null`, `terrain_type: TerrainType` | 地形加入控制器集合并获分配身份 |
+| `10` `terrain_removed` | `object`（`terrain`） | `position: QVec3`, `reason: TerrainRemovedReason` | 地形离开控制器集合并结束生命周期 |
+| `11` `healing` | `target` | `amount: i32`（`> 0`） | 一次正值显示血条的治疗结果（`FightActor.AddLife` / `FightConstruction.AddLife` 前后生命差；排除 `isShowLifeBar == false` 的复活回满、侧翼传送恢复与 `ForceRecoveryLife`；无 `source`） |
+| `12` `buff_applied` | `target`；`source` 按下节因果归因填充 | `buff_id: u32`, `duration: i32` | 增益新施加或刷新重置；`buff_id` 为 `BuffData.GetID()`，`duration` 为施加后剩余总帧数 |
+| `13` `buff_removed` | `target` | `buff_id: u32`, `reason: BuffRemovedReason` | 增益从目标移除 |
+| `14` `battle_skill_resolved` | `object`（必为 `ObjectKind::battle_skill`）；`source = null`；`source_team_id` 必填（释放阵营）；`target = null` | `interrupted_by: ObjectRef\|null`, `position: QVec3`, `radius: i64`（`>= 0`）, `sub_index: u32` | 战场技能第 `sub_index`（0-based）个子效果在 `position` 落地或被护盾截停结算；`radius` 为非负生效半径（Q32.32 米，无随机散布的单体召唤为 `0`）；被战场护盾截停时 `interrupted_by` 必为 `ObjectKind::shield`，正常结算为 `null` |
 
-`terrain_removed.reason` is one of `0=time_expired`, `1=round_expired`,
-`2=grid_depleted`, `3=cleared` or `4=unknown`, under the same rule.
+### 四通道因果归因与显式死因规范
 
-`buff_removed.reason` is one of `0=expired`, `1=removed` (a skill or
-technology took it off by its data), `2=team_changed`, `3=technology_disabled`,
-`4=cleared` (its actor was torn down, as a unit is when it dies) or
-`5=unknown`.
+所有迁移事件共同构成闭合的因果链，跨 `producer = game` 与 `producer = simulator` 严格一致并全部进入内容哈希：
 
-A `terrain_created` object is fully determined by the terrain's identity, team,
-type, position and radius. Causation from a projectile is observed jointly, from
-a `projectile_removed` at the same tick and position together with the terrain
-state change.
+1. **战场技能直接打击、扩散打击、EMP 护盾打击与空投落地冲击**：
+   - 凡由战场技能直接打击、扩散打击、EMP 护盾扣能或空投单位落地冲击（`rhino_assault`、`vulcans_descent`）引发的 `damage`、`unit_died`（`reason = combat`）、`building_destroyed`（`reason = combat`）与 `shield_destroyed`（`reason = energy_depleted`），其 `source` 一律记为 `battle_skill(skill_id)`，`source_team_id` 记为技能释放阵营。
+   - 空投单位落地后的常规作战攻击与击杀记为 `source = unit(unit_id)`，通过 `identities.json.units[unit_id].origin` 关联回 `skill_id`。
+2. **火焰与酸液地形持续伤害（含引燃油田与单位地形）**：
+   - 地面火焰（`incendiary_bomb`、引燃油田、单位火源）与酸液增益持续扣血（`acid_blast`、单位酸液）引发的 `damage` 与 `unit_died`（`reason = combat`），其 `source` 一律记为 `terrain(terrain_id)`（由目标当前绑定的唯一 `RangeItem` 决定），并通过 `identities.json.terrains[terrain_id].origin` 无歧义追溯到具体 `battle_skill`、`standing_oil`、`unit` 或 `ignited_oil`。
+   - 单位或建筑施加的 `buff_applied` 记 `source = unit` 或 `building`，战场技能施加的记 `source = battle_skill(skill_id)`，地形施加或刷新的记 `source = terrain(terrain_id)`（`units.parquet.buffs[].source` 语义见[增益列表](#增益列表buffs)）。
+3. **实体创建、无主哨兵导弹与护盾击破因果**：
+   - `unit_created` 必填 `source`（技能召唤为 `battle_skill(skill_id)`，产兵/自身死亡分裂/增益死亡召唤为 `unit(parent_unit_id)`，其中 `IBEC_DeadSummon` 取施加增益的 `buff.source` 单位）及 `source_team_id`；`shield_created` 必填 `source`（`battle_skill(skill_id)` 或 `unit(owner_unit_id)`）；`terrain_created` 的 `source` 记为 `battle_skill(skill_id)`、`unit(owner_unit_id)`，或相邻火焰地形连锁引燃油田（`ignite_oils`）时的直接触发火焰 `terrain(fire_terrain_id)`。
+   - 无主哨兵导弹（`FightProjectile.GetOwner() == null`）造成的 `damage`、`unit_died`（`reason = combat`）、`building_destroyed`（`reason = combat`）与 `shield_destroyed`（`reason = energy_depleted`），其 `source` 记为 `projectile(projectile_id)`、`source_team_id` 记为发射阵营，并通过 `identities.json.missiles` 关联回部署装置 `contraption_index`。
+   - `shield_destroyed` 在 `reason == energy_depleted` 时，从致破伤害上下文填充 `source` 与 `source_team_id`（覆盖 `unit`、`building`、`projectile`、`battle_skill`）。
+4. **显式 `UnitDeathReason`（杜绝陈旧伤害源误归因）**：
+   - **`combat`**：由致命伤害导致的死亡。`source` 与 `source_team_id` 取自死亡边界的活跃伤害上下文；若无活跃上下文，则回退至该单位最近一次正值已追踪伤害结果（包含被个人护盾吸收的命中，保持该伤害边界的阵营且不被后续阵营转换改写；不触发命中事件的生命扣除如电离额外扣血不覆盖该记录）。
+   - **`suicide`**：由 `SuicideEffect` 自爆技能导致的死亡。`source = Some(unit(self_id))`，`source_team_id = Some(self_team)`，**绝不继承**此前历史 `last_damage_source`。
+   - **`dominion_core`**：由统御核心（Dominion Core）崩解触发的友军全体销毁（含最后一名统御核心单位阵亡，以及最后一名统御核心单位被策反离队两种触发路径）。`source = Some(unit(trigger_dominion_uid))`（触发崩解的那名统御核心单位），`source_team_id = Some(collapsed_team_id)`，**绝不继承**此前历史 `last_damage_source`。
+5. **显式 `BuildingDestroyedReason`**：
+   - **`combat`**：生命被伤害打空而摧毁；`source` 与 `source_team_id` 填充自致毁伤害来源。
+   - **`team_defeated`**：当一方再无存活单位、无复活中单位且无待入场召唤物时，`FightCoreSystem.TryDstroyTower` 在战终拆除该方剩余双塔与防御建筑（不含拦截器）；该事件按原生逻辑于拆除帧的下一逻辑帧（经 `DeadEffectSystem` 回调，仍在 `1..=terminal_tick` 内）写出，`source = null`、`source_team_id = null`。
 
-### Which events a producer can emit
+#### 其余原因枚举触发条件
 
-The MCFR model and the event table implement every event above. What a given
-producer can actually observe is narrower, and the adapter covers:
+- **`ShieldDestroyedReason`**（在 `GroupAdvancedEnergyShieldManager.Destroy(FightEnergyShield)` 入口判定）：
+  - `energy_depleted`：护盾能量已耗尽（仅伤害会在销毁前打空能量）；
+  - `owner_destroyed`：能量未耗尽且护盾绑定有携带者（`owner != null`）；
+  - `scripted`：其余非耗尽、无携带者的销毁入口；
+  - `round_end`：回合结束移除发生在末帧快照之后，不写入事件流；
+  - `unknown`：仅在原生销毁入口无法归入上述明确分支时使用。
+- **`TerrainRemovedReason`**（在 `RangeItem.Remove()` 入口判定）：
+  - `round_expired`：在 `RangeItemController.OnExitFight` 内移除（包括火焰，其控制器随战斗结束一并移除而不论轮次）；
+  - `time_expired`：`IsTimeOver()` 为真；
+  - `grid_depleted`：网格位图全部存活格均已清空；
+  - `unknown`：油田被引燃转换为火焰，或被技能清除；`cleared` 不由原生入口写出。
+- **`BuffRemovedReason`**（在 `BuffManager.RemoveBuff(Buff)` 回收至对象池前按调用入口判定）：
+  - `expired`：`BuffManager.Update` 检测到持续时间耗尽；
+  - `removed`：`RemoveBuff(IBuffData)` 按增益数据定向移除；
+  - `team_changed`：`RemoveBuffEffect`（单位阵营转换清除增益）；
+  - `technology_disabled`：`ClearSelfResourceBuffByDisableTech`（科技被禁用清除自源增益）；
+  - `cleared`：`Clear`（承载对象退场清理，如单位阵亡）；
+  - `unknown`：无法由上述入口确定的移除。
 
-| Event | Native source |
-| --- | --- |
-| `projectile_released` | the nested trace from `ProjectileSystem.Create` to `AddProjectile`, which also resolves owner, target, skill slot and weapon index |
-| `projectile_removed` | the ProjectileSystem destruction path, capturing final position and interception; `absorbed_by` is added when the same damage chain hits a shield |
-| `damage` | `DamagePerformer.Perform` gives the provider attribution scope, each `FightController.OnActorHitted(HitDamageInfo)` gives the Actor target and `damageReal`, and the battlefield shield damage helper gives the per-shield actual result. The provider names the dealing skill: a `SkillDamageProvider`'s or `HitEffectControl`'s `fightSkill`, or a `FightProjectile`'s `dataSource`; a skill `GetSkills()` lacks answers for its `ParentSkill`. Projectile damage retains the skill slot resolved at release, even if the owner's death removes that skill before impact. A death explosion, a kill explosion, a commander skill, an air drop, ground fire and buff damage over time deal for no skill |
-| `unit_created` | `FightController.CreateMech(team, mech, position, rotation, createType, mechTeam, isRebirth)`, the funnel deployment, summons, spawns on death, production and air drops all pass. Only calls inside the logic tick are recorded, which leaves deployment out, and a unit rising from its death passes it again with `isRebirth` set and is not recorded. The position is the unit's once the call returns |
-| `unit_died` | the `FightMech.OnDead` trace |
-| `building_destroyed` | the `FightCrystal.OnDead` trace |
-| `healing` | `FightActor.AddLife(value, isShowLifeBar)`, which units, towers and crystals heal through, and `FightConstruction.AddLife`. The amount is the life read after the call less the life read before it, since the gauge clamps at full life and the call returns nothing. Every heal shows the life bar; the three that do not, the refill of a unit rising from its death, the heal a super deployment gives each second a unit travels ([super_deployment.md](../../rules/super_deployment.md)) and the whole life a melee mode gives back as its skill takes over (`FightMech.ForceRecoveryLife`), are not recorded. No `source`: the call does not carry one |
-| `shield_created` | first entry into the full `GetEnergyShields(fightGroup)` collection between adjacent sampling boundaries. Shields that join between the same two boundaries are written in identity order, which is the order the snapshot reads them in, team by team and each team's collection in its own order, not in the order of their native addresses. `GroupAdvancedEnergyShieldManager.Create(FightEnergyShield)` retains births inside the tick; a shield also destroyed before the next boundary gets creation and destruction events despite having no state row |
-| `shield_destroyed` | disappearance from that collection. The reason is read as `GroupAdvancedEnergyShieldManager.Destroy(FightEnergyShield)`, the one method that takes a shield out of it, begins: spent energy is `energy_depleted`, since only damage empties a shield before destroying it; a shield with an owner is `owner_destroyed`; any other is `scripted`. A shield leaving as the round ends goes after the last recorded tick, so `round_end` is not written. Shields that leave between the same two boundaries are written in identity order |
-| `terrain_created` | first entry into the owning `RangeItemController.GetItems()` collection between adjacent boundaries |
-| `terrain_removed` | disappearance from that collection. The reason is read as `RangeItem.Remove()` begins: inside `RangeItemController.OnExitFight` it is `round_expired`, fire included, whose controller ends it with the fight whatever its round count; otherwise `IsTimeOver()` is `time_expired`, and a grid whose cells are all cleared is `grid_depleted`. Oil burnt into fire and oil cleared by a skill are `unknown`, and `cleared` is not written |
+#### 其余事件归因与边界细则
 
-`unit_team_changed` and `terrain_converted` have a shared schema, a canonical
-form and reader and writer support, for a producer able to observe the
-evolution directly.
+- **`unit_team_changed` 触发边界**：仅在战斗内策反或反策反完成时（`TeamTranslationSystem.Update` → `TeamTranslationSystem.ChangeTeam`）写出，**排除**战终退场还原（`OnFightEnd`）、被策反单位阵亡还原（`OnMechDead`）与复活任务落位（`RebirthTask.RebirthMech`，其目标阵营已由 `rebirths.parquet.team_id` 与复活首帧 `units.parquet.team_id` 承载）。原生策反由累计 `control.sources` 触发而无单一施控者参数，故 `source` 与 `source_team_id` 恒为 `null`；若策反触发统御核心崩解，本事件按帧内 `ordinal` 严格排在随之产生的 `dominion_core` `unit_died` 之前。
+- **`buff_applied.source_team_id`**：读取运行中增益的 `sourceTeamController`（含 `Buff.Reset` 后保留的原来源阵营，不被异阵营重复施加覆盖）。开战前已附加的增益不产出 `buff_applied`。
+- **`projectile_released` / `projectile_removed` 的 `source_team_id`**：按采集边界最近一次存活快照解析发射者阵营（已阵亡发射者保留其最后观测阵营），独立于投射物自身的 `team_id`（发射后被策反的单位其滞空投射物仍按发射阵营造成伤害，但移除事件按发射者最后观测阵营记账）。
+- **`projectile_removed` 三种合法组合**：原生拦截为 `intercepted = true, absorbed_by = null`；战场护盾吸收为 `intercepted = false, absorbed_by = Some(shield_ref)`；其余移除为 `intercepted = false, absorbed_by = null`。
+- **同帧护盾与地形事件顺序**：同一采样边界内新加入的多个护盾/地形按其稳定 ID 顺序写出创建事件，随后按稳定 ID 顺序写出移除事件；同帧内生灭而无状态行的护盾仍写出成对的 `shield_created` 与 `shield_destroyed`。
 
-Summons pin `unit_created`, and lifesteal, repair, wreckage recovery and the
-maintenance array pin `healing`. Which other summons and heals reach the two
-entry points is checked as each mechanism is researched.
+---
 
-A buff enters and leaves through three `BuffManager` methods, and the adapter
-hooks each. `buff_applied` comes from `AddBuff(Buff)`, the private method a new
-buff joins its actor's list through once `Buff.Init` has filled it, and from
-`Buff.Reset`, which the same buff put on again runs instead of adding a second;
-the event names the running buff's row, which a merge does not change.
-`buff_removed` comes from `RemoveBuff(Buff)`, read before it returns the buff
-to its pool. Its reason is the method it runs under: `RemoveBuff(IBuffData)`,
-`RemoveBuffEffect`, `ClearSelfResourceBuffByDisableTech` or `Clear`, or else
-`BuffManager.Update` finding the buff's time run out. Buffs a fight starts
-with, put on before its first tick, have no event.
+## 战斗结算（`Settlement`）
 
-What a buff does is on the unit state track, in the unit's `buffs`. The
-pinned fights exercise the buffs a tower's loss and Electromagnetic Impact
-write, and buff removal by expiry and by clearing; which other buffs
-reach these methods, and whether each other removal reason is the one the
-build means, is checked as each mechanism is researched.
+`Settlement` 作为原生 JSON 对象存于 `meta.json` 的 `settlement` 字段中，采集自 `BattleSystem.OnFightOver` 经验截断与 `FightResultController.CalculateResult` 双方报告完成之后，独立于最后一帧战斗快照，既不修改末帧快照也不增加额外帧。无论自然结束或强制超时均须等待完整结算返回；缺失结果一律拒绝，禁止补零。
 
-## Instrument channels
+| 字段 | 类型与约束 | 含义 |
+| --- | --- | --- |
+| `formations` | `FormationState[]` | 全部原生 `MechTeam` 经 `MechTeam.PruneExp` 截断后的战后累计整数经验与满槽上限（含已全灭编队），按 `formation_id` 严格升序且无重复 |
+| `teams` | `TeamSettlement[]` | 长度固定为 `2`，严格按 `team_id = 0, 1` 顺序排列 |
+| `TeamSettlement.retained_contraptions` | `i32[]` | `FightReport.Contraptions` 中战后存留装置的部署索引，非负、严格升序、无重复 |
+| `TeamSettlement.score` | 非负 `i32` | 战斗退出清理后的 `FightResultController.CalculateScore(team, true)` |
+| `TeamSettlement.team_id` | `u32` | `0`（蓝方）或 `1`（红方） |
 
-A channel is what a study asked to see of how the fight did what the
-recording says it did: a skill's state machine, every call of a decision
-method. It rides in the recording as `instrument/<channel>.parquet`, and
-the hash does not read it, so asking for a channel never changes a pin and a
-channel's schema can change without a format version.
+结算中每支编队的 `experience` 为经 `PruneExp` 截断后的战后累计整数化 Q32.32 经验（`experience % 2^32 == 0`，初始无经验且本场未获任何经验时保持原生哨兵 `-2^32`），`max_experience` 为正整数 Q32.32，且 `formations` 的 `(formation_id, team_id, max_experience)` 序列必须与终帧 `S(terminal_tick)` 的 `formations` 完全一致。自然结束等待投射物系统排空，强制超时则立即丢弃滞空投射物并直接结算。
 
-- A channel's rows are one Rust type, and its Arrow schema is traced from that
-  type (`serde_arrow`, enums without data as strings). The member's first
-  column is `tick`, `u32`, the tick the row was observed on; the type's own
-  fields follow and never include `tick`.
-- A channel a recording asked for is published even if it observed nothing, as
-  a member with no rows. A channel it did not ask for is absent, and a reader
-  answers `None` for it rather than an empty list.
-- Rows are written as the fight is, in the row groups of the state tables, not
-  held until the recording finishes.
-- A channel's volume per tick is bounded by a constant times the number of
-  entities: what it records per entity has an upper bound, and pairs of
-  entities are not recorded.
+### 与战斗结局（`FightOutcome`）的边界与投影契约
 
-The channels the Adapter records are `target_refs`,
-`skill_attackable_checker`, `target_search`, `target_candidate`,
-`rvo_solve`, `rvo_neighbour`, `rvo_vo`, `unit_pose`, `projectile_reach` and
-`exp_range`
-([adapter.md](../adapter/adapter.md#record_replay_round)).
+`mcfr::Settlement`（战斗结算）与 [`fight.md#结局段outcome`](../document/fight.md#结局段outcome) 定义的 `document::FightOutcome`（战斗结局）分属两个职责清晰的层次，不混为一谈：
 
-## Writing, reading and validation
+- **`mcfr::Settlement`（底层原生结算，位于 `meta.json.settlement` 并入 `result_hash`）**：保持布局无关、严格镜像 `BattleSystem.OnFightOver` / `FightResultController.CalculateResult` 退出后状态，仅记录无法单凭 `S(terminal_tick)` 唯一得到的原生终值（强制超时截断后的经验、权威得分与 `FightReport.Contraptions`）。
+- **`document::FightOutcome`（顶层文档结局，位于 `.mcfr` 之外且不入哈希）**：按布局阵营与索引（`blue`/`red`、`index`/`ordinal`）组织，承载面向 `fight`/`match`/`state`/`rpc` 的跨回合结转边（紧凑态）与全量战报（展开态）。
 
-The writer's public lifecycle is:
+消费端（`mechcore convert --to fight`、`rpc simulate`）按以下四条确定性投影规则从 MCFR（`meta.json.settlement`、`layout.json`、`identities.json` 与首终帧 `S(1)`、`S(terminal_tick)`）无启发式构造紧凑 `FightOutcome`：
+
+1. **核心扣血与得分**：`meta.json.settlement.teams[opp].score` 经 [`reactor_damage.md`](../../rules/reactor_damage.md) 规则映射为 `Outcome.<side>.core_damage`（对应展开态 `Outcome.<opp>.score`）；
+2. **编队累计经验**：`meta.json.settlement.formations[fid].experience` 经 `identities.json.formations[].placement_index` 1:1 关联至 `layout.json` 对应编队，直接换算为战后累计整数经验 `after = (raw == -2^32 ? 0 : raw / 2^32)`（须满足 `before <= after <= max_experience / 2^32`，其中 `before` 取自 `layout.json` 起始 `exp` 且须与首帧 `S(1)` 一致），映射为 `Outcome.<side>.units[index].exp`（紧凑态省略 `after == before` 的未增长编队）；
+3. **装置存留判定**：`meta.json.settlement.teams[t].retained_contraptions` 映射为 `Outcome.<side>.{shields(source=contraption), interceptors, missiles}` 的 `retained` 标志；
+4. **战场技能滞留物结转**：终帧 `S(terminal_tick)` 的 `shields.parquet` 与 `terrains.parquet` 结合 `identities.json.{shields, skills, terrains}`，零启发式映射为 `Outcome.<side>.{shields(source=battle_skill), oils}`（空投护盾存留与本回合释放油田的 7 点 `12×12` 网格）。
+
+---
+
+## 仪表盘通道
+
+仪表盘通道用于随录制旁路保存研究诊断数据（如索敌评分过程、RVO 邻域与速度障碍、技能检查调用、动画姿态等）。通道存储为 `instrument/<channel>.parquet`（`<channel>` 仅允许小写字母、数字与下划线 `[a-z0-9_]+`），**完全不参与内容哈希**，其 Schema 演进不触发 `MCFR_FORMAT` 或 `HASH_PROFILE` 变更。
+
+- 每条通道对应一个 Rust 行类型，其 Arrow Schema 由该类型通过 `serde_arrow` 推导（无数据枚举编码为字符串）。成员首列固定为 `tick: UINT32 required`，其余列为行类型自身字段（行类型不得包含 `tick` 字段）。
+- 请求录制的通道即使整场未观测到任何行，也必须以空表成员写入容器；未请求的通道不写入成员，读取器对缺席通道返回 `None`（区别于空列表 `Some([])`）。
+- 通道行随状态表行组流式写入，不延迟至录制结束再整表缓存。
+- 每条通道单帧行数受限于 `O(实体数)`（单个实体每帧有常数上界，禁止记录实体对的二次规模数据）。
+
+适配器支持的通道包括：`target_refs`、`skill_attackable_checker`、`target_search`、`target_candidate`、`rvo_solve`、`rvo_neighbour`、`rvo_vo`、`unit_pose`、`projectile_reach`、`exp_range`（见 [`adapter.md#record_replay_round`](../adapter/adapter.md#record_replay_round)）。
+
+---
+
+## 物理存储与读写校验
+
+### 物理编码与非规范写入提示
+
+**规范性物理约束**（读取器严格校验）：
+
+- ZIP 封装遵循[容器结构](#容器结构)的 STORE-only ZIP64 与固定成员顺序（九张可选逐帧表为空时省略，仪表盘通道位于末尾并按路径 ASCII 字典序排列），所有 ZIP 条目使用固定零值时间戳。
+- 全部 Parquet 成员**不嵌入** `ARROW:schema` 元数据，亦**不携带**自定义 Parquet File Key/Value Metadata（读取器以本文档规定的规范 Arrow Schema 校验逐帧表；仪表盘通道从自身 Parquet Footer 读取 Schema；录制级元数据统一存于 `meta.json`）。
+- 所有 Parquet 列块均须使用 **ZSTD** 压缩。
+- 关闭 Page 级统计与 Page Offset Index；保留 **ColumnChunk 级 min/max 统计信息**以支持按 `tick` 裁剪 RowGroup。
+- 逐帧表保持 **tick 优先**物理排序，每 `1,024` 逻辑帧（且单行组不超过 `1,000,000` 行）刷写一个 RowGroup。
+- 必需列表以空列表 `[]` 表示“当前无元素”，可空结构体表示 `Option<T>`；每张状态表逐帧完整存储当前集合，允许任意单帧独立重建 `S(t)` 而不回放前置帧。
+- 基于外层 ZIP STORE 偏移，读取器可按字节范围直接懒加载任意成员的 Parquet Footer 与目标 RowGroup，无需全量解压或预先扫描全部成员字节。
+
+**非规范写入提示（Writer Hints）**（不影响格式兼容性，读取器不锁定）：
+
+- ZSTD 压缩等级推荐设为 **`6`**；读取器接受任意合法 ZSTD 压缩等级。
+- 列编码策略属于非规范写入优化提示，读取器校验规范 Arrow Schema 与 ZSTD 压缩即可，不拒绝其他合法 Parquet 编码组合：
+  - 全局字典默认关闭，对低基数列按列开启 `RLE_DICTIONARY`（包括枚举、阵营、类型 ID、固定半径、生命/能量上限，以及使用嵌套列路径寻址的子结构字段如 `life.maximum`、`mech_lock_target.kind` 等）；
+  - 各表非递减 `tick` 列启用 `DELTA_BINARY_PACKED`；
+  - `units.parquet` 与 `projectiles.parquet` 中的 Q32.32 `INT64` 坐标、速度与朝向列推荐使用 `BYTE_STREAM_SPLIT`（分离高 4 字节整数/符号位与低 4 字节小数位）配合 ZSTD 压缩。
+
+### 写入生命周期与原子发布
+
+写入器公开生命周期：
 
 ```text
-create(producer, game_build, context, layout_yaml)
+create(producer, game_build, context, layout_json)
 append_tick(S(1), E(1))
 ...
 append_tick(S(n), E(n))
-finish()
+finish(settlement, identities)
 ```
 
-`append_instrument(rows)` may follow any `append_tick`, and adds rows of one
-channel to the tick last appended.
+- `append_instrument(rows)` 可跟在任意 `append_tick` 之后，将指定通道的行追加到最近写入的逻辑帧。
+- 写入器在目标文件同目录创建临时成员与 `.zip.part` 文件；在 `finish()` 阶段写出 `meta.json`、`identities.json` 与全部 Parquet Footer 并完成 ZIP 封装后，使用 `McfrReader` 回读校验容器结构、元数据与哈希，最终通过 `persist_noclobber` 原子发布。目标路径创建时必须空闲，拒绝覆盖既有文件。
+- `in_memory` / `finish_in_memory` 执行同等规范化与校验并在内存中返回实现 `Recording` 接口的时间轴；`hash_only` 仅计算并校验哈希而不写盘。
+- 每次写入前自动按[规范形式](#规范形式)整理 `WorldSnapshot` 并校验对象 ID、列表顺序与字段不变式；任意一次写失败即永久毒化写入器，仅完整成功的 `finish()` 会发布文件。
 
-It creates temporary members and a `.zip.part` beside the target, completes the
-Parquet footers and the ZIP envelope, reopens the result with
-`McfrReader` to re-check its structure and persisted hash metadata, and
-publishes through `persist_noclobber`. The target path is required to be free at
-creation, and publication refuses to overwrite.
+### 读取器校验清单
 
-`in_memory(producer, game_build, context, layout_yaml)` takes the same checks
-and keeps each canonicalised tick instead of storing it, and
-`finish_in_memory()` hands the timeline back with its hashes and no file. A
-reader of one fight reads it through `Recording`, which `McfrReader` and that
-timeline both answer: the embedded layout, the producer, the hashes, the
-terminal tick, and each tick's state and events. The simulator keeps a fight
-this way when its reader is the only use it has, as `verify` and
-`convert --to fight` read a layout's fight.
+打开容器时，读取器必须校验以下全部项，任一项不通过即 fail-closed 拒绝：
 
-Before each write, the WorldSnapshot is canonicalised into the order under
-[Normal form](#normal-form), then checked for object IDs and list order. One failed partial write poisons the writer, and only
-a successful `finish()` publishes a file.
+1. **容器结构**：ZIP64 可读性、STORE 存储方式、成员名唯一性，以及成员集合与固定顺序符合[容器结构](#容器结构)与[仪表盘通道](#仪表盘通道)命名约束；
+2. **录制元数据（`meta.json`，须在打开任何 Parquet 成员前完成）**：满足[规范 JSON 成员通用约定](#规范-json-成员通用约定)与[文件元数据](#文件元数据)的全部结构、字段类型、版本匹配、`durable_context` 与 `settlement` 约束；
+3. **内嵌布局（`layout.json`）**：满足[规范 JSON 成员通用约定](#规范-json-成员通用约定)与[内嵌布局（`layout.json`）](#内嵌布局layoutjson)的全部校验约束；
+4. **实体清单（`identities.json`）**：满足[规范 JSON 成员通用约定](#规范-json-成员通用约定)与[实体清单（`identities.json`）](#实体清单identitiesjson)的全部结构、排序及与 `layout.json`、`meta.json.settlement`、各逐帧表和事件的交叉一致性不变式；
+5. **Parquet 物理层与 Schema**：`ticks.parquet`（行数等于 `meta.json.tick_count`）及全部已存在逐帧表符合[物理编码与非规范写入提示](#物理编码与非规范写入提示)的规范性约束及各自表定义的 Arrow Schema 与可空性；
+6. **时间轴与帧内排序**：帧号严格覆盖 `1..=tick_count`，各状态表与事件表的物理与帧内顺序符合[规范形式](#规范形式)（含事件帧内 `ordinal` 从 `0` 连续递增）；
+7. **行级与跨表语义不变式**：全部非零 ID 与合法枚举标签、首帧初始编号顺序、[复活等待](#复活等待rebirthsparquet)与[单位](#单位unitsparquet)互斥及字段约束、[战场护盾](#战场护盾shieldsparquet)全部不变式、[地形](#地形terrainsparquet)网格与存活作用列表约束，以及[迁移事件](#迁移事件eventsparquet)各类型的精确引用、载荷列集与边界约束；
+8. **汇总哈希校验**：`ticks.parquet` 的 `tick_hash` 列连续且为 32 字节宽度，按[内容哈希](#内容哈希)由 `tick_hash` 列与规范序列化后的 `meta.json.settlement` 复算得到的摘要严格等于 `meta.json.result_hash`；
+9. **结算一致性**：`meta.json.settlement` 满足[战斗结算（`Settlement`）](#战斗结算settlement)的全部结构、整值及与终帧 `S(terminal_tick)` 中 `formations` 的一致对应约束。
 
-### What a reader validates
+性能与按需校验边界：
 
-On opening a container, a reader verifies:
+- `McfrReader::published()` 仅读取 `meta.json` 与 `ticks.parquet`（校验 `format`/`hash_profile` 并复算 `result_hash == BLAKE3(domain || tick_hashes || canonical(meta.json.settlement))`），无需打开任何状态表或事件表；
+- `McfrReader::open()` 信任已持久化的 `tick_hash` 列，不在打开时逐帧重建并重算整条时间轴；
+- `first_divergence()` 直接比较已持久化的 `tick_hash` 序列；
+- 读取单帧 `tick(t)` 时，读取器必须按[内容哈希](#内容哈希)重算该帧 `S(t)` 与 `E(t)` 的 `tick_hash` 并与持久化值比对，不匹配即拒绝；
+- 仪表盘通道在被调用方读取时按需解码，校验其 Schema 与行类型一致且每行 `tick ∈ 1..=tick_count`。
 
-- the ZIP member set, the STORE method, ZIP64 readability and member uniqueness;
-  a member outside the fixed set is admitted only as `instrument/<channel>.parquet`
-  with a channel name of lowercase letters, digits and underscores;
-- `layout.yaml` as UTF-8, its shared structure, its canonical representation,
-  and its round's agreement with the DurableContext;
-- the six Parquet schemas, their required and nullable structure, and Zstd
-  column compression;
-- `producer`, `game_build`, the DurableContext canonical JSON, metadata types
-  and the format identifier;
-- tick contiguity, state table ordering, event ordering and ordinal contiguity;
-- ObjectRefs, enum tags, initial identity order and list order;
-- the contiguity, width and encoding of the tick hash column, the encoding of
-  the result hash and its profile, and that the result hash is the digest of
-  the tick hash column and settlement;
-- complete settlement scores, canonical JSON, whole experience and formation
-  identities and bars agreeing with the terminal snapshot.
+---
 
-A reader trusts the tick hashes the recording persisted.
-`McfrReader::open()` does not rebuild `S(t)` and `E(t)` tick by tick to
-re-derive them, and does not recompute the timeline. `first_divergence()`
-compares the persisted `tick_hash` values directly. Reading one tick whole,
-`tick(t)`, rehashes its state and events and refuses a tick whose stored
-`tick_hash` does not match them, so a caller that has located a divergence
-reads content the hash vouches for.
+## 规范形式
 
-A legal recording has at least `T(1)`, no tick 0 state or event, and ends
-completely at `terminal_tick`.
+### 身份编号与平局规则
 
-A channel is decoded when it is read, not when the recording is opened: its
-rows are checked against the row type the reader asks for, and each tick
-against `1..=tick_count`.
+所有实体身份完全由战斗场景确定，独立于内存指针与采集来源：
 
-## Common types and enum tags
+- **单位（`unit_id`）**：
+  - 开局已部署单位按 `(team_id, position.z, position.x)`（Q32.32 原值）严格升序分配 `unit_id = 1..=N`；同阵营开局部署单位坐标相等直接失败拒绝。
+  - **第 1 帧即时生成的非部署单位**（如无延迟产兵线在首帧创建、且 `formation_id = null` 的单位）排在**全部开局已部署单位之后**连续编号，绝不与开局部署单位交错。
+  - 战斗中新出现的单位按帧连续递增编号：同一帧新进入快照的单位按 `(team_id, position.z, position.x)` 排序；随后接本帧已创建但尚未进入快照的延迟单位及同帧创建并阵亡而未入快照的单位，按创建事件发生顺序编号。历史引用在整个录制生命周期内保持首次分配的 `unit_id`。
+- **编队（`formation_id`）**：
+  - 仅对应开局已部署的原生 `MechTeam`，按上述开局已部署单位排序中首次出现的次序连续分配 `formation_id = 1..=D`。
+  - 技能召唤、单位生产/分裂/复制及被策反单位**不分配**新的 `formation_id`（其 `units.parquet.formation_id` 为 `null`）。
+- **建筑（`building_id`）**：
+  - 开局建筑按 `(team_id, building_type_id, position.x, position.y, position.z)`（Q32.32 原值）严格升序分配 `building_id = 1..=B`；任意两座建筑排序键相等则失败拒绝（禁止使用原生指针或创建计数器破平局）。多节城墙的每一节按自身坐标独立取号；战斗中新增建筑按首次观测顺序追加。
+- **战场护盾（`shield_id`）**：
+  - 在 `S(1)` 一次性编号：按阵营分组（`0` 先于 `1`），每组内先活跃护盾按 `active_order` 升序，再该阵营非活跃护盾；首帧已移除但仍被 `E(1)` 引用的护盾排在全部 `S(1)` 护盾之后并按阵营分组，保证首帧在场护盾 ID 从 `1` 连续。
+  - 非活跃组与首帧移除组内的确定性排序键为 `(source_kind, owner, position.x, position.y, position.z, radius, round_policy, energy.maximum, energy.current)`（已移除护盾取最后观测状态）；排序键不可区分时失败拒绝。
+  - 首帧完成编号后同步重映射 `E(1)` 及缓存引用，之后永不因失活、重新激活或 `active_order` 变化而重编号。后续新护盾按首次观测顺序追加（同一采样边界内先快照中护盾按阵营及集合序，再同帧生灭无状态行的护盾按创建序）；离开全集的护盾指针永久墓碑化，其 `shield_id` 永不复用。
+- **地形（`terrain_id`）**：
+  - 开局已存在地形按 `(terrain_type, controller_item_index)` 升序编号；战斗中新出现地形按首次观测顺序追加。离开控制器集合的地形指针永久墓碑化，其 `terrain_id` 永不复用。
+- **战场技能（`skill_id`）**：
+  - 全部本回合战斗释放条目按 `(team_id, layout_ordinal)` 严格升序连续编号 `1..=K`（先蓝方 `team_id = 0` 按 `layout.blue.battle_skills` 数组下标序，再红方 `team_id = 1` 按 `layout.red.battle_skills` 数组下标序）。
+- **投射物（`projectile_id`）**：
+  - 按 `projectile_released` 观测顺序从 `1` 连续递增编号。
 
-Space, rotation and native fixed-point values use signed `i64` raw bits:
+**快照与集合内部规范顺序**：
 
-```text
-real_value = raw / 2^32
-```
-
-`QVec3 = { x: i64, y: i64, z: i64 }`, three required `INT64` children in
-Parquet, and `QPlanar = { x: i64, z: i64 }` the same on the ground plane.
-Position, radius and bounds are metres, velocity metres per second, and
-rotation degrees.
-
-```text
-GaugeI32 = { current: i32, maximum: i32 }
-Rational = { numerator: u32, denominator: u32 }
-ObjectRef = { kind: ObjectKind, id: u64 }
-```
-
-A gauge keeps the native signed values. Both parts of a rational are above 0.
-Each ObjectKind has its own ID namespace, numbered from 1, stable for the
-recording's lifetime.
-
-| Type | Parquet tags |
+| 集合 | 规范顺序 |
 | --- | --- |
-| `ObjectKind` | `0=unit`, `1=projectile`, `2=building`, `3=shield`, `4=terrain` |
-| `Domain` | `0=ground`, `1=air` |
-| `MotionState` | `0=idle`, `1=moving`, `2=attacking`, `3=stopped`, `4=transitioning` |
-| `Visibility` | `0=normal`, `1=disappear`, `2=stealth`, `3=hide` |
-| `ShieldSourceKind` | `0=contraption`, `1=commander_skill`, `2=owner_advanced`, `3=spawned_temporary` |
-| `ShieldRoundPolicy` | `0=destroy_at_round_end`, `1=reset_to_max`, `2=retain_state` |
-| `TerrainType` | `0=fire`, `1=oil`, `2=fog`, `3=acid`, `4=recovery_zone`, `5=fog_sand` |
+| `WorldSnapshot` 各状态集合 | `live_units` / `rebirths` 按 `unit_id`；`projectiles` 按 `projectile_id`；`buildings` 按 `building_id`；`shields` 按 `shield_id`；`terrains` 按 `terrain_id`；`formations` 按 `formation_id`；`statistics` 按 `(team_id, recorder, recorder_id)` |
+| `TransitionEvents.events` | 按帧内观测序 `ordinal`（`0..m-1`） |
+| `LiveUnitState` 内部列表 | `buffs` 与 `control.sources` 保持原生顺序；`skills` 按 `skill_slot` 升序；`weapons` 按 `weapon_index` 升序；`production_lines` 按 `source_id` 升序 |
+| `ProjectileState.spawn_containing_shields` | 按 `ObjectRef`（`kind`, `id`）严格升序 |
+| `BuildingSkill.weapons` | 按 `weapon_index` 严格升序 |
+| `TerrainState.applications` | 按 `unit_id` 严格升序 |
+| `Settlement` 集合 | `teams` 固定 `0, 1`；`retained_contraptions` 严格升序；`formations` 按 `formation_id` 严格升序 |
+| `identities.json` 7 个数组 | `buildings` 按 `min(members)`；`formations` 按 `formation_id`；`missiles` 按 `projectile_id`；`shields` 按 `shield_id`；`skills` 按 `skill_id`；`terrains` 按 `terrain_id`；`units` 按 `unit_id` |
 
-## Normal form
+单帧关系：`E(t)` 为从 `S(t-1)` 推进至 `S(t)` 过程中观测到的离散事件，`S(t)` 为该帧逻辑推进完全结束后的帧末状态；对象在同一帧内发出死亡/摧毁事件并从 `S(t)` 消失属于正常边界行为。
 
-Identity is what makes two recordings of one fight the same recording, so
-every namespace numbers its objects by a rule that depends on the scene rather
-than on the pointer that happened to be observed first.
+### 内容哈希
 
-Format `0.28.0` uses `team_zx_sequential_v1`.
-
-**Units.** Initial units sort strictly ascending by `(team_id, position.z,
-position.x)` and take `unit_id = 1..N` in that order. Initial units on one team
-have unique `(z, x)`, which is what lets an adapter and a simulator number the
-same scene identically. A unit first appearing during combat takes the next
-number in the namespace, which increases monotonically from 1, and a historical
-reference keeps whatever number the object first received. The units one
-snapshot finds new are numbered together: those it holds by `(team_id,
-position.z, position.x)`, then those the tick made that have not joined yet,
-in the order they were made. A unit created and destroyed before any snapshot
-holds it takes its identity after the snapshot's units, in event order too.
-Thus a production line's batch that joins at once takes its numbers by where
-its makes stand, while summons destroyed on their creation tick keep event
-order (`tests/dead_summon/division-destroyed-before-snapshot.yaml`).
-
-**Formations.** `formation_id` is assigned to formations in the order the unit
-ordering above first meets them, so initial formation IDs are exactly `1..F` by
-first appearance. This numbers formations by their members' world `z` and `x`
-ordering, and is not the layout's formation declaration index. The layout keeps
-declaration order by native Unit index, because formation member scatter uses
-`match_seed + unit_index`, where `unit_index` is the layout's `index` and not
-the declaration position: a sold unit leaves a gap in it.
-
-**Buildings.** Initial buildings sort strictly ascending by `(team_id,
-building_type_id, position.x, position.y, position.z)` using Q32.32 raw
-integers, and take `building_id = 1..N`. Two objects with the same key fail the
-capture; a native pointer or a creation counter is not an acceptable
-tie-breaker, because neither is stable. One construction may be several wall
-segments, and each segment takes its own ID from its own position. The layout
-stores no construction index, and neither the native building or construction
-index nor the layout declaration order takes part in this assignment. Both game
-modes use the same rule.
-
-**Shields.** Initial shields are grouped by team at S(1): active shields in
-ascending `active_order`, then that team's inactive shields. Shields already
-removed on the first tick, which events may still reference, sort after every
-S(1) object and are then grouped by team, so that the IDs present in the initial
-state run contiguously from 1. Inside the inactive and removed group the sort key
-is `(source_kind, owner, position.x/y/z, radius, round_policy, energy.maximum,
-energy.current)`, a removed item using its last observed state; an
-indistinguishable key fails the capture. This numbering happens exactly once,
-converting `E(1)` and cached references with it. Shields are never renumbered
-per tick from `active_order`, and an ID never changes because a shield
-deactivated, reactivated, or moved within the active set. Later shields are
-appended in first-observed order. At a boundary, shields present in the
-collection are numbered first; shields created and destroyed since the
-previous boundary, with no state row, follow in native creation order. Their
-references remain valid for the recording, including damage and absorption.
-
-**Terrains.** Initial terrains take `(terrain_type, native controller item
-index)`, and later ones are appended in first-observed order.
-
-Once a shield or terrain leaves its authoritative collection, its native pointer
-is tombstoned so that the historical ID stays unique.
-
-**Ordering inside a snapshot.** State snapshots sort by object ID.
-`buffs` keep the build's order, `skills` sort by
-`skill_slot` and a skill's `weapons` by `weapon_index`, a projectile's `spawn_containing_shields` by
-Shield ObjectRef, and `rebirths` by `unit_id`.
-
-**States and events in one frame.** `E(t)` is what hooks observed directly
-while advancing from `S(t-1)` to `S(t)`, and `S(t)` is the authoritative
-complete state after that advance finishes. A death or destruction event may
-therefore share a tick with the object's absence from `S(t)`, and that is not a
-contradiction.
-
-## The hash
-
-BLAKE3 throughout. Every digest begins with a fixed prefix and a domain, and the
-prefix, the domain and each later input segment are encoded as:
+全部哈希均采用 **BLAKE3**。每个摘要计算都以固定前缀开始，随后将域字符串及每个输入分段按定长前缀帧格式拼接喂入：
 
 ```text
-LE_u64(byte_length) || bytes
+prefix  = b"mechcore.mcfr.canonical\0"
+segment = LE_u64(byte_length) || bytes
 ```
 
-The fixed prefix is `mechcore.mcfr.canonical\0`. Integers are little-endian
-two's complement raw bits at the stated width. Every public digest is 64
-lowercase hex digits, and the Parquet tick column holds the raw 32 bytes.
+所有整型分段均采用指定宽度的**小端二进制补码原始字节**。公开文本摘要（如 `result_hash`）固定为 64 位小写十六进制字符；`ticks.parquet` 的 `tick_hash` 列存储原始 32 字节。
 
-State and events are first encoded as canonical JSON: UTF-8, compact
-encoding, every object's keys in the order its type declares them, and the
-array order the schema defines. Every type of `S(t)`, `E(t)` and settlement declares its
-fields in byte order, so an object's keys are sorted, but for an event's
-`payload`, whose `kind` comes first and its other keys after it in byte order.
-The JSON is what `serde_json` writes for the value as it is, so no object is
-sorted at encoding time, and a field added out of order would move the hash;
-the crate's tests hold every declaration to byte order. A unit's
-`rebirth_count` is left out of the JSON while it is 0, its null in
-`units.parquet`, so a unit never reborn encodes as it would without the field,
-and a building's `skill` while it is null, so a building that does not search
-encodes as it would without it. A unit's absent `siege_elapsed` and empty
-`production_lines` are omitted too. Every other field is written, null included. The hash covers every `S(t)` and `E(t)` field and every settlement field.
-It excludes the layout, DurableContext, provenance and digest metadata.
+**哈希 Canonical JSON 编码规则**（适用于 `S(t)`、`E(t)` 与 `settlement`）：
+
+- 紧凑 UTF-8 JSON（无多余空白）；
+- 全部哈希类型的结构体字段均按字段名字节序声明并直接序列化，故除 `EventPayload` 外每个 JSON 对象的键均按 UTF-8 字节序严格递增；
+- `EventPayload` 采用内部标签，其判别键 `"kind"` 恒排首位，其余载荷字段按字节序紧随其后；
+- 仅下列 **4 项**在缺省/为空时从 JSON 对象中省略，其余全部字段（含可空字段的 `null` 值，如 `LiveUnitState.formation_id`、`RebirthState.follow_target`、`ShieldControllerState.recover_due_tick`、`BattleSkillResolved.interrupted_by`）均显式写出：
+  1. `LiveUnitState.rebirth_count` 为 `0` 时省略；
+  2. `LiveUnitState.siege_elapsed` 为 `null` 时省略；
+  3. `LiveUnitState.production_lines` 为空列表 `[]` 时省略；
+  4. `BuildingState.skill` 为 `null` 时省略。
+
+哈希计算公式（`HASH_PROFILE = "28"`，域字符串将剖面编号 `n` 拼写为 `0.n.0`）：
 
 ```text
-tick_hash(t) = H_content-tick-0.27.0(LE_u32(t), JSON(S(t)), JSON(E(t)))
-result_hash  = H_content-result-0.27.0(
+tick_hash(t) = H_content-tick-0.28.0(
+    LE_u32(t),
+    JSON(S(t)),
+    JSON(E(t))
+)
+
+result_hash = H_content-result-0.28.0(
     LE_u32(tick_count),
-    tick_hash(1)..tick_hash(n),
+    tick_hash(1),
+    ...,
+    tick_hash(n),
     JSON(settlement)
 )
 ```
 
-The definition is numbered on its own, apart from the format: `hash_profile`
-is that number, and the domain strings spell profile `n` as `0.n.0`, the form
-they were written in while the profile was the format's, so profile 27's are
-the strings above. The profile moves when what the hash reads or how changes,
-and with it every hash and every pin, which is recorded again; a change to the
-format that leaves `S(t)`, `E(t)` and settlement encoding the same leaves it, and the pins.
-A hash is never compared across two profiles.
+- **排除范围**：`meta.json` 中除 `settlement` 以外的全部录制级元数据（`format`、`hash_profile`、`producer`、`game_build`、`durable_context`、`result_hash`、`tick_count`、`terminal_tick`）、`layout.json`、`identities.json`、`instrument/*` 以及列编码/压缩等级等物理写入提示均**不参与**内容哈希（`result_hash` 中的 `JSON(settlement)` 仅对 `meta.json.settlement` 按上述哈希 Canonical JSON 规则序列化）。
+- **格式与剖面解耦**：物理容器、索引元数据或非规范写入编码变更只递增 `MCFR_FORMAT` 而不移动 `HASH_PROFILE` 与钉住哈希；凡改变 `S(t)`、`E(t)`、`settlement` 的入哈希字节流定义则递增 `HASH_PROFILE`。禁止跨不同 `hash_profile` 比较内容哈希。
+- **真值基准约束**：测试与回归夹具中的钉住哈希（pinned hashes）必须且只能来源于本机真实游戏录制，禁止使用模拟器输出回填基准哈希。
 
-`mechcore diff` and `mechcore verify` decide `equal` and the
-first divergence from this hash. `diff` also says where two recordings
-differ field by field, which a hash cannot:
-[cli.md](../mechcore/cli.md#diff) defines its field groups.
+### 入哈希准入条件
 
-## Admission to the hash
+内容哈希是衡量模拟器的裁判，`crates/mcfr/hashed-content.txt` 逐行锁死 `S(t)`、`E(t)` 与 `settlement` 的全部字段、枚举变体与取值，单元测试同时强制每一张参与哈希的逐帧表（除定位与标签列 `tick`、`ordinal`、`type`）的每一列均须出现在该清单中。
 
-The hash is what a simulator is scored against, so what it reads is a decision
-of its own. `crates/mcfr/hashed-content.txt` lists every field, variant, enum
-and enum value that `S(t)`, `E(t)` and settlement carry, and a test holds the
-types to it: a change to what the hash reads is a change to that file.
+**即时分歧原则**：内容哈希直接读取战斗赖以演进的携带状态与因果事件，确保机制错误在其首次发生的逻辑帧即触发 `first_divergence()`，而非延迟至数帧后或结算阶段才暴露。
 
-**The hash reports a divergence on the tick it happens.** A simulator that
-gets a mechanism wrong is wrong first in some quantity the build keeps, and
-only later, or never, in what the round settles. The hash reads the state the
-fight goes on from, so a wrong turn shows on the tick it is taken and
-`first_divergence()` points at it, rather than at the tick its consequences
-surface.
+**单调增长原则**：内容哈希所覆盖的信息集合只能增长不能削弱；删减字段或放松语义会弱化全部既有比对。以下三类变更**不属于**移除：
 
-**What the hash reads only grows.** Every fight it has compared was compared
-on all of it, so taking a field out, or loosening what one means, weakens every
-comparison already made. Three changes are not removals: re-encoding the same
-information, when the old encoding and the new each determine the other;
-correcting a field a producer read wrong; and leaving out a value while the
-build neither updates nor reads it, when what it holds once the build does
-again is recorded then, such as the state of a switched-off skill.
+1. **双射重编码**：旧表示与新表示可互相无损唯一推导；
+2. **修正生产者误读**：修正此前偏离游戏原生语义的采集实现；
+3. **省略未读写窗口内的沉睡值**：在游戏既不更新也不读取某对象状态的期间省略其值，并在其重新启用时完整记录（如被禁用技能或传送中单位的技能状态）。
 
-**A quantity enters when it meets all four conditions.**
+**四项必要准入条件**（新字段须同时满足全部四项方可进入 `hashed-content.txt`）：
 
-1. **It is part of the fight.** It is one of:
-   - **settled**: it feeds what a round settles, core damage, the statistics,
-     experience, a score;
-   - **a cause**: it names what caused a change the timeline already records,
-     such as the skill, projectile or landing behind a damage, a buff or a new
-     unit;
-   - **carried state**: the build keeps it from one tick to the next and a
-     later tick depends on it, such as a timer, a counter, a progress, or a
-     state machine's state.
+1. **属于战斗本身**：必须属于以下三类之一——
+   - **结算输入（`settled`）**：直接决定核心伤害、战损统计、编队经验或得分；
+   - **因果归因（`a cause`）**：指明时间轴已有变化（伤害、增益、创建、死亡、摧毁）的直接诱因；
+   - **跨帧携带状态（`carried state`）**：由引擎跨帧保存并影响后续逻辑推进的计时器、计数器、进度值或状态机阶段。
+   每帧临时重算的中间推理过程（如索敌候选评分、RVO 采样项）不属于战斗本身，归入[仪表盘通道](#仪表盘通道)。
+2. **为游戏原生所有**：生产者须直读对应原生构建成员；可由同帧其余已记录字段直接推导的派生值不重复入表；但引擎在更早时刻固化保存的值（如投射物生成时固化的 `move_range`）允许准入。
+3. **跨来源唯一一致**：原生回放录制、合成布局回放录制与模拟器对同一场战斗必须产出完全一致的值。
+4. **单帧体积有界**：单帧数据量受限于 `O(实体数)`。
 
-   A quantity the build works out afresh each tick, or that only shows how a
-   decision was reached, such as the candidates a search weighed or the
-   terms of a solve, is not part of the fight. It is an
-   [instrument channel](#instrument-channels).
-2. **It is the game's own.** A producer reads it at a build member, as every
-   field above names one. A value the same tick's other recorded values
-   determine is not stored. One the build fixed at an earlier moment is, such
-   as the reach a projectile was given as it was made: what it was computed
-   from may have changed since, and a wrong formula would show only when the
-   value is next read.
-3. **It is one value per fight, whoever writes it.** A recording made from a
-   replay and one made from its layout agree on it, and a simulator of the
-   same fight writes it too.
-4. **Its volume per tick is bounded** by a constant times the number of
-   entities.
+**滞后分歧即准入缺口**：若某机制偏移 1 帧或微调数值后仅在远晚于作用帧的时刻才首次分歧，说明承载该误差的状态尚未纳入哈希，应通过准入补齐该状态（仪表盘通道仅用于定位问题，不替代准入）。
 
-**A late divergence is a missing admission.** When a mechanism nudged by a
-tick or a number first diverges far after the tick it acts, or only in what
-the round settles, the state that carried the error is not in the hash, and
-the gap is closed by admitting it. An instrument channel can locate the error
-meanwhile, but does not close the gap. So a channel that reads a member the
-build carries from tick to tick names, in [Excluded fields](#excluded-fields),
-the condition the member fails.
+**准入落地与影响范围**：修改 `crates/mcfr/hashed-content.txt` 的拉取请求必须逐行说明每条新增满足上述哪项条件、或每条移除属于三类非移除变更中的哪一类，并在真实游戏上重新录制所有受影响的钉住夹具。新增事件类型或枚举值仅移动实际触发它们的夹具哈希；新增普通字段或表会移动全部夹具哈希，除非采用缺省省略规则（如 `rebirth_count`、`siege_elapsed`、`production_lines`、`BuildingState.skill`），此时仅移动实际携带该字段的夹具哈希；在既有字段上出现新的配置表 ID（如新增益 ID）不属于结构准入。
 
-**How an admission lands.** A pull request that changes `hashed-content.txt`
-names, for each line it adds or removes, the condition above it meets or the
-kind of change that is not a removal. It needs no other sign-off. It re-records
-on the game every fixture whose pin it moves, and merges like any other.
+---
 
-**What an admission moves.** A new event kind or enum value
-appears only in the fights where it happens, and moves only their pins. A new
-field of a state object or of an event, or a new state collection, is written
-in every tick, null or empty where nothing has it, and moves every pin, unless
-it is left out of the JSON while it holds nothing, as `rebirth_count` and a
-building's `skill` are: then it moves only the pins of the fights where it
-holds something, and every other hash stays what it was under the same
-profile. A new
-value of a field already admitted, such as a buff's `data` naming another
-buff row, is not an admission.
+## 排除字段
 
-## Physical encoding
+以下内容出于格式边界有意排除在对应表或哈希之外，而非遗漏：
 
-- ZIP member order is fixed: `layout`, `ticks`, `units`, `projectiles`,
-  `buildings`, `shields`, `terrains`, `events`, then the instrument channels by
-  name; a table without rows is left out of the order.
-- No Parquet member embeds its Arrow schema: every table's schema is this
-  document's. `ticks.parquet`'s metadata is Parquet file key/value metadata.
-- Column statistics are kept per column chunk; no page statistics or page
-  index is written.
-- ZIP members use STORE with a fixed timestamp; Parquet column chunks use Zstd
-  level 6.
-- The Parquet global dictionary is off. Low-cardinality columns enable a
-  dictionary per column: team, type, enum, fixed radius and maximum.
-- Every `tick` column uses `DELTA_BINARY_PACKED`.
-- A required list expresses "this object currently has none" as an empty list; a
-  nullable struct expresses `Option<T>`.
-- State hashing uses the expanded zero defaults, and canonicalisation drops an
-  all-zero skill entry, so the sparse physical encoding rebuilds exactly the
-  same canonical state.
-- Each state table stores the complete current set every tick, so reading any
-  one tick rebuilds `S(t)` without replaying the ones before it.
-- An event's field set is determined exactly by its type, and a reader checks
-  required references and the field set row by row.
+| 排除内容 | 排除原因 |
+| --- | --- |
+| `S(0)` 与 `E(0)` | 时间轴统一起始于第 1 次逻辑推进完成后的 `T(1)`，避免两套起始约定 |
+| `meta.json` 中的 `match_seed` | 种子已唯一存储于 `layout.json.seed`，避免与 `meta.json.durable_context` 双份真值冲突 |
+| `ticks.parquet` 中的自定义 Parquet File KV Metadata | 录制级元数据统一存于 `meta.json`，`ticks.parquet` 保持纯粹 2 列结构 |
+| `.mcfr` 与 `Settlement` 中的 `FightOutcome`（战斗结局与展开战报） | 依赖布局索引并聚合终帧滞留物与战报统计，由消费端按[与战斗结局（`FightOutcome`）的边界与投影契约](#与战斗结局fightoutcome的边界与投影契约)确定性投影，不重复写入容器 |
+| `units.parquet` 中的 `original_formation_id`、`member_index` 与 `lifecycle` | 不可变来源与部署槽位次序归属 `identities.json`，无需在每帧重复存储；复活态保留在独立可选表 `rebirths.parquet`，保持 `units.parquet` 全部存活战斗列非空 |
+| 合成逻辑 `formation_id`（用于召唤/衍生/被策反单位） | `formation_id` 严格镜像原生 `FightMech.GetMechTeam()`，确保 `units`、`formations`、`Settlement`、`statistics` 与 `identities.json.formations` 语义 100% 一致 |
+| 建筑的 `rotation` 字段 | 建筑在状态快照、Parquet Schema 与内容哈希中均不携带旋转角（可索敌炮台的武器旋转记于 `skill.weapons[].rotation`） |
+| 地图中立水晶（`teamType == -1`） | 仅属于地图障碍与 RVO 环境，不属于双方阵营建筑集合，不写入 `buildings.parquet`、`identities.json.buildings` 或 `building_destroyed` |
+| `BuildingDestroyedReason` 的碰撞压毁变体 | 全部已记录阵营建筑（双塔、防御建筑、拦截器）在引擎规则下均不可被碰撞压毁，仅存在 `combat` 与 `team_defeated` 两种合法死因 |
+| `terrain_converted` 事件类型 | 油田被引燃转火在原生引擎中是移除油田并新建火焰地形，已由 `terrain_removed`、`terrain_created` 与 `identities.json.terrains[].origin = ignited_oil` 完整镜像 |
+| 单位 `BuffManager` 的 `beHitDelayBuffInfos` 与 `ignoredBuffs` | `beHitDelayBuffInfos` 为受击 0–1 帧瞬态队列，次帧即在 `buff_applied` 与 `units.buffs` 显露；`ignoredBuffs` 为常驻装备/科技免疫清单，可由布局与 `units.buffs` 确定性推导，无独立计时器 |
+| 建筑的 `BuffManager`（含 `towerBuffDatas`） | 拦截器无 `BuffManager`，双塔在标准对战中无可生效增益，防御建筑仅受失塔减益等少数增益且已由 `buff_applied` / `buff_removed` 完整见证 |
+| 护盾的 `system_order` | 原生全集下标仅用于首帧编号与适配器内部一致性检查，`shield_id` 与 `active_order` 已完整表达所需顺序 |
+| 参与内容哈希的 `layout.json`、`identities.json` 与 `meta.json` 非结算字段 | 上述内容属场景输入、静态元数据索引或容器头，不属战斗演化轨迹本身；一致性由读取器容器校验保证 |
+| 单位累计移动距离（`GetTotalMoveDistanceWithoutDisableTech`） | 所有构成项（位置、运动状态、禁用科技增益与 RVO 求解周期）均已记录，仅由特定叠加增益读取并在增益层数变化时显露 |
+| 属性修正明细（Corrections） | 增益、科技、军官与装备写入的修正明细可由 `buffs` 与布局推导，战斗实际读取的终值已记录于 `life`、`move_speed` 与技能 `attack_range`/`splash_range`/`attack_damage` |
+| 派生战斗分析汇总 | 录制只存储引擎持有的状态与事件，不落盘随查询问题变化的派生报表（由 `mechcore query` 实时计算） |
+| 进入内容哈希的仪表盘通道 | 通道记录单帧决策推理过程或视图动画姿态，不满足入哈希第一条件 |
 
-## Excluded fields
+---
 
-The following are deliberately absent, and each absence is a decision rather
-than an omission.
+## 待决问题
 
-- **`S(0)`.** The post-deployment state before the first logic update is not
-  written. A recording starts at tick 1, so there is one convention for where
-  time begins rather than two.
-- **`match_seed` in `ticks.parquet`.** The seed is already in the embedded
-  layout, and storing it twice invites two answers. A reader recovers the public
-  `DurableContext.match_seed` from the canonical `layout.yaml.seed`.
-- **A building `rotation`.** Buildings carry no rotation field in the JSON
-  state, in the Parquet schema, or in the hash. A unit's `body_rotation` and
-  a weapon pose's `rotation` are unaffected.
-- **`system_order` for shields.** The native full-collection index is used for
-  initial ID assignment and the adapter's consistency check and never reaches
-  the file, because `shield_id` and `active_order` already carry everything a
-  reader needs.
-- **The layout in the hash.** `layout.yaml` does not enter the hash. It is the
-  scene's input, not its outcome, and a
-  recording's identity is what happened rather than what was asked for.
-- **The distance a unit has moved.** Kinetic Charge stacks by
-  `FightMech.GetTotalMoveDistanceWithoutDisableTech`, the planar distance
-  between where successive `Move` calls found the unit, those on the update
-  before an RVO solve, counted only while its technologies are on. Every
-  term is recorded: the positions, the motion state, the buffs that answer
-  whether its technologies are off, and the tick the solve counter follows.
-  A simulator that counts it wrong with every position right is found at the
-  next stack, which `buffs` holds, rather than on the tick: a late divergence
-  kept on purpose, since the stack is the only thing that reads the distance.
-
-- **Corrections.** No unit records what was written onto it, by a buff, a
-  technology, an officer or an equipment. A buff's writes follow from the
-  unit's `buffs` and their rows, and the rest from the layout: a technology,
-  an officer or an equipment writes once, as the unit enters the fight or, one
-  travelling in, as it arrives, which its `skills` show as they are enabled,
-  and the writes go and come back with `IsTechnologyDisabled`, which the
-  buffs answer. Each skill's `attack_range` and `attack_damage` and the unit's
-  `move_speed` hold the values a fight reads.
-
-- **Analyses of the fight.** A recording holds what the build holds, and
-  nothing computed from it: a formation's kills over the fight, the distance
-  a unit travelled, a timeline of deaths are answers to questions about the
-  tables, which [`mechcore query`](../mechcore/cli.md#query) asks of them, and
-  a member holding them would be a second answer that goes stale when the
-  question changes. A counter the build keeps itself, such as `statistics`, is
-  what the build holds and is recorded. Every column of the per-tick tables is
-  a field the hash reads; only the instrument channels stand outside it.
-
-- **What instrument channels read.** A channel's rows are not in the hash.
-  They fail the first condition: `target_search`, `target_candidate`,
-  `skill_attackable_checker`, `exp_range`, `projectile_reach` and the `rvo_*`
-  channels show how a decision was reached, which the build works out afresh
-  each time, and `unit_pose` is the view's, which the fight does not read.
-  The carried state some of them read is in the rows: what `target_refs`
-  reads in the unit's, the `performCount` that `skill_attackable_checker`
-  reads on either side of a call in the skill's, and the `moveRange` that
-  `projectile_reach` reads in the projectile's.
-
-## Unresolved
-
-**What else a unit's `BuffManager` carries.** `beHitDelayBuffInfos` holds
-buffs a hit will write after a delay, and `ignoredBuffs` the buffs the unit
-is kept from; neither is in `buffs`. No recorded fight is known to fill the
-first, and the second follows from the layout's equipment; each is admitted
-once a fight shows it changing.
-
-**A building's buffs.** A tower or a construction has a `BuffManager` too,
-and `towerBuffDatas` holds a tower's own; buildings record none of it.
-
-**Should the format define events no producer emits?** `unit_team_changed`
-and `terrain_converted` have schema, canonical form, and reader and writer
-support, and no producer observes them today.
-Defining them keeps a later producer from inventing an incompatible shape;
-defining them also means a reader cannot tell an event that never happened from
-one nobody can see.
+无。

@@ -131,7 +131,7 @@ Scorching Charge researched after both, the one a commander skill, an item and
 an upgrade then passed off and the other on, fight that round as its layout
 does from tick 161 on, every tick before differing only in that charge. A
 recording therefore reads no skill of a travelling unit
-([mcfr.md](../spec/mcfr/mcfr.md#skills)).
+([mcfr.md](../spec/mcfr/mcfr.md#武器技能skills)).
 
 **A production line makes nothing on the way.** Switching a travelling unit's
 effects off disables its lines (`SupportUnitProvider.Deactive`,

@@ -161,7 +161,7 @@ simulator alone, without the game.
   mechanism's first divergence lands near the tick it first acts. One that
   lands far later, or only in what the round settles, means the hash lacks the
   state that carried the error: propose its admission
-  ([mcfr.md](../docs/spec/mcfr/mcfr.md#admission-to-the-hash)). An
+  ([mcfr.md](../docs/spec/mcfr/mcfr.md#入哈希准入条件)). An
   instrument channel may locate it meanwhile, but does not pass this check.
 - **Cause.** A damage, buff or unit the mechanism makes carries the cause the
   build has. An event whose cause is null where the build's call has one is a
@@ -198,7 +198,7 @@ things it holds are easy to misread:
 ## Recording with instrument channels
 
 What a recording does not hash, an instrument channel records beside it
-([mcfr.md](../docs/spec/mcfr/mcfr.md#instrument-channels)). Any pinned fight is
+([mcfr.md](../docs/spec/mcfr/mcfr.md#仪表盘通道)). Any pinned fight is
 recorded again with channels by `scripts/record-fights.py`, and a layout by
 `convert`:
 

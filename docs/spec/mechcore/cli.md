@@ -415,7 +415,7 @@ recorded, or with `--to fight` the fight document that recording states, read
 as [`mcfr` to `fight`](#convert) reads one, the recording itself not kept; it
 requires `<out>`, takes `--instrument a,b`, the instrument
 channels to record into the MCFR by name
-([mcfr.md](../mcfr/mcfr.md#instrument-channels)), and, as a command, joins a
+([mcfr.md](../mcfr/mcfr.md#仪表盘通道)), and, as a command, joins a
 game somebody started, with the `--level` the [`game`](#game) namespace's
 commands take. A run step names it `backend: game`, and the run declares a
 game for it as it does for `game.*`. A client that finds the game served
@@ -566,7 +566,7 @@ by one rule read off its schema:
   scalar. A deeper list's table names its parent's `ordinal` after the parent's
   list, so `units__skills__enabled__weapons` is keyed by `tick`, `unit_id`,
   `skills_ordinal` and `ordinal`;
-- an enum is its tag's name as [mcfr.md](../mcfr/mcfr.md#common-types-and-enum-tags)
+- an enum is its tag's name as [mcfr.md](../mcfr/mcfr.md#公共类型与枚举标签)
   names it, `ObjectRef`'s `kind` included, and `events.reason`, whose enum
   depends on the event's type, its integer tag, which each kind's view names;
 - a fixed-point value, a `tick_hash` and every other value is the stored one,
