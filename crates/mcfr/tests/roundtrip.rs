@@ -440,6 +440,121 @@ fn writer_rejects_initial_formation_ids_outside_zx_first_appearance_order() {
 }
 
 #[test]
+fn rebirths_are_ordered_before_hashing_and_storage() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("rebirths.mcfr");
+    let mut writer =
+        McfrWriter::create(&path, Producer::Game, "build-a", &context(), LAYOUT_YAML).unwrap();
+    let mut ordered = state(75);
+    ordered.rebirths.push(RebirthState {
+        unit_id: 4,
+        ..ordered.rebirths[0]
+    });
+    let mut reversed = ordered.clone();
+    reversed.rebirths.reverse();
+    writer
+        .append_tick(reversed.clone(), &damage_events())
+        .unwrap();
+    assert_eq!(
+        writer.finish(&test_settlement()).unwrap(),
+        hash_tick(&context(), ordered.clone(), &damage_events())
+    );
+    assert_eq!(McfrReader::open(path).unwrap().state(1).unwrap(), ordered);
+
+    for borrowed in [false, true] {
+        let mut writer = McfrWriter::hash_only(&context()).unwrap();
+        writer
+            .append_canonical_tick_ref(&ordered, &damage_events())
+            .unwrap();
+        let result = if borrowed {
+            writer.append_canonical_tick_ref(&reversed, &damage_events())
+        } else {
+            writer.append_canonical_tick(reversed.clone(), &damage_events())
+        };
+        assert!(result.unwrap_err().to_string().contains("canonical order"));
+        assert!(writer.finish(&test_settlement()).is_err());
+    }
+}
+
+#[test]
+fn rebirths_share_the_positive_unique_ids_of_live_units() {
+    for unit_id in [0, 1, 3] {
+        let mut writer = McfrWriter::hash_only(&context()).unwrap();
+        writer.append_tick(state(100), &damage_events()).unwrap();
+        let mut invalid = state(75);
+        invalid.rebirths.push(RebirthState {
+            unit_id,
+            ..invalid.rebirths[0]
+        });
+        assert!(writer.append_tick(invalid, &damage_events()).is_err());
+        assert!(writer.append_tick(state(75), &damage_events()).is_err());
+        assert!(writer.finish(&test_settlement()).is_err());
+    }
+}
+
+#[test]
+fn invalid_events_permanently_stop_every_writer() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("invalid-events.mcfr");
+    let mut invalid = damage_events();
+    invalid.events[0].target = None;
+    let mut memory =
+        McfrWriter::in_memory(Producer::Game, "build-a", &context(), LAYOUT_YAML).unwrap();
+    let mut file =
+        McfrWriter::create(&path, Producer::Game, "build-a", &context(), LAYOUT_YAML).unwrap();
+    let mut hash = McfrWriter::hash_only(&context()).unwrap();
+    for writer in [&mut memory, &mut file, &mut hash] {
+        writer.append_tick(state(100), &damage_events()).unwrap();
+        writer.append_instrument::<TargetRefs>(&[]).unwrap();
+        let error = writer
+            .append_canonical_tick_ref(&state(75), &invalid)
+            .unwrap_err();
+        assert!(error.to_string().contains("damage event requires target"));
+        assert!(writer.append_instrument::<TargetRefs>(&[]).is_err());
+        assert!(
+            writer
+                .append_canonical_tick_ref(&state(75), &damage_events())
+                .is_err()
+        );
+        assert!(
+            writer
+                .append_canonical_tick(state(75), &damage_events())
+                .is_err()
+        );
+        assert!(writer.append_tick(state(75), &damage_events()).is_err());
+    }
+    assert!(memory.finish_in_memory(test_settlement()).is_err());
+    assert!(hash.finish(&test_settlement()).is_err());
+    assert!(file.finish(&test_settlement()).is_err());
+    assert!(!path.exists());
+}
+
+#[test]
+fn failed_instrument_appends_cannot_be_retried_or_published() {
+    #[derive(serde::Serialize, serde::Deserialize)]
+    struct InvalidChannel;
+
+    impl mechcore_mcfr::InstrumentRow for InvalidChannel {
+        const CHANNEL: &'static str = "invalid channel";
+    }
+
+    let mut hash = McfrWriter::hash_only(&context()).unwrap();
+    assert!(hash.append_instrument::<TargetRefs>(&[]).is_err());
+    assert!(hash.append_tick(state(75), &damage_events()).is_err());
+
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("invalid-channel.mcfr");
+    let mut writer =
+        McfrWriter::create(&path, Producer::Game, "build-a", &context(), LAYOUT_YAML).unwrap();
+    writer.append_tick(state(75), &damage_events()).unwrap();
+    assert!(writer.append_instrument(&[InvalidChannel]).is_err());
+    assert!(writer.append_instrument::<TargetRefs>(&[]).is_err());
+    assert!(writer.append_tick(state(75), &damage_events()).is_err());
+    assert!(writer.finish(&test_settlement()).is_err());
+    assert!(!path.exists());
+}
+
+#[test]
 fn writer_rejects_partial_projectile_channel() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("invalid-event.mcfr");
@@ -717,7 +832,6 @@ fn instrument_channels_ride_in_the_recording_outside_the_hash() {
     let path = directory.path().join("instrumented.mcfr");
     let mut writer =
         McfrWriter::create(&path, Producer::Game, "build-a", &context(), LAYOUT_YAML).unwrap();
-    assert!(writer.append_instrument::<TargetRefs>(&[]).is_err());
     writer.append_tick(state(75), &damage_events()).unwrap();
     let refs = TargetRefs {
         unit: ObjectRef::new(ObjectKind::Unit, 1),

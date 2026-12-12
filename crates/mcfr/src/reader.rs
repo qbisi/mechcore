@@ -179,9 +179,7 @@ impl McfrReader {
     /// Returns an error when `tick` is out of range or a stored value is malformed.
     pub fn state(&self, tick: u32) -> Result<WorldSnapshot> {
         let state = self.storage.state(tick)?;
-        let mut normalized = state.clone();
-        normalized.canonicalize();
-        if normalized != state {
+        if !state.is_canonical() {
             return Err(Error::invalid(format!(
                 "state {tick} object collections are not in canonical order"
             )));

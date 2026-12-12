@@ -226,9 +226,6 @@ impl StorageWriter {
         tick_hash: [u8; canonical::HASH_BYTES],
     ) -> Result<()> {
         self.append_state(tick, state);
-        for event in &events.events {
-            validate_event_refs(event)?;
-        }
         for (ordinal, event) in events.events.iter().cloned().enumerate() {
             self.event_rows.push((
                 tick,
@@ -1844,7 +1841,7 @@ fn read_events(member: MemberSlice) -> Result<Vec<(u32, u32, Event)>> {
     clippy::match_same_arms,
     reason = "the payload arms stay in variant order so each event's JSON shape reads in one place"
 )]
-fn validate_event_refs(event: &Event) -> Result<()> {
+pub(crate) fn validate_event_refs(event: &Event) -> Result<()> {
     if matches!(event.payload, EventPayload::TerrainCreated { .. }) && event.source.is_some() {
         return Err(Error::invalid("terrain_created does not record source"));
     }

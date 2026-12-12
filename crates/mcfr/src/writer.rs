@@ -12,6 +12,8 @@ use crate::{
     parquet_storage::{self, StorageWriter},
 };
 
+/// A failed append invalidates the recording. No further tick, instrument
+/// rows or final result can be accepted after that failure.
 pub struct McfrWriter {
     target: Option<PathBuf>,
     temporary: Option<TempPath>,
@@ -20,7 +22,6 @@ pub struct McfrWriter {
     game_build: Option<String>,
     layout_yaml: Option<String>,
     context_bytes: Vec<u8>,
-    identity_initialized: bool,
     /// Every tick appended, for a writer that keeps the timeline in memory.
     memory: Option<Vec<(WorldSnapshot, TransitionEvents)>>,
     tick_hashes: Vec<[u8; canonical::HASH_BYTES]>,
@@ -70,7 +71,6 @@ impl McfrWriter {
             game_build: Some(game_build.to_owned()),
             layout_yaml: Some(layout_yaml),
             context_bytes,
-            identity_initialized: false,
             memory: None,
             tick_hashes: Vec::new(),
             state_bytes: Vec::new(),
@@ -95,7 +95,6 @@ impl McfrWriter {
             game_build: None,
             layout_yaml: None,
             context_bytes: parquet_storage::encode_durable_context(context)?,
-            identity_initialized: false,
             memory: None,
             tick_hashes: Vec::new(),
             state_bytes: Vec::new(),
@@ -127,7 +126,6 @@ impl McfrWriter {
             game_build: Some(game_build.to_owned()),
             layout_yaml: Some(layout_yaml),
             context_bytes: parquet_storage::encode_durable_context(context)?,
-            identity_initialized: false,
             memory: Some(Vec::new()),
             tick_hashes: Vec::new(),
             state_bytes: Vec::new(),
@@ -135,6 +133,23 @@ impl McfrWriter {
             poisoned: false,
             last_formations: Vec::new(),
         })
+    }
+
+    fn ensure_writable(&self) -> Result<()> {
+        if self.poisoned {
+            return Err(Error::invalid(
+                "cannot use an MCFR writer after a failed append",
+            ));
+        }
+        Ok(())
+    }
+
+    // Only a successful append clears the flag, including when validation
+    // fails before the first storage operation.
+    fn begin_append(&mut self) -> Result<()> {
+        self.ensure_writable()?;
+        self.poisoned = true;
+        Ok(())
     }
 
     /// Appends one logical tick, where the first state and event batch are `S(1)` and `E(1)`.
@@ -208,24 +223,26 @@ impl McfrWriter {
         state: &WorldSnapshot,
         events: &TransitionEvents,
     ) -> Result<[u8; canonical::HASH_BYTES]> {
-        debug_assert!(
-            state.is_canonical(),
-            "append_canonical_tick expects a canonical snapshot"
-        );
+        self.begin_append()?;
+        if !state.is_canonical() {
+            return Err(Error::invalid("snapshot is not in canonical order"));
+        }
         let tick = u32::try_from(self.tick_hashes.len())
             .map_err(|_| Error::invalid("tick count overflow"))?
             .checked_add(1)
             .ok_or_else(|| Error::invalid("tick count overflow"))?;
-        state.object_keys()?;
-        if !self.identity_initialized {
+        if tick == 1 {
             IdentityAllocator::from_initial(state)?;
-            self.identity_initialized = true;
+        } else {
+            state.object_keys()?;
+        }
+        for event in &events.events {
+            parquet_storage::validate_event_refs(event)?;
         }
         canonical::encode_into(&mut self.state_bytes, state)?;
         canonical::encode_into(&mut self.event_bytes, events)?;
         let tick_hash = canonical::tick_hash(tick, &self.state_bytes, &self.event_bytes);
         self.last_formations.clone_from(&state.formations);
-        self.poisoned = true;
         if let Some(storage) = &mut self.storage {
             storage.append_tick(tick, state, events, tick_hash)?;
         }
@@ -242,6 +259,7 @@ impl McfrWriter {
     /// Returns an error before the first tick, for a channel whose rows cannot be
     /// stored, or if the backing storage cannot append them.
     pub fn append_instrument<R: InstrumentRow>(&mut self, rows: &[R]) -> Result<()> {
+        self.begin_append()?;
         let tick = u32::try_from(self.tick_hashes.len())
             .map_err(|_| Error::invalid("tick count overflow"))?;
         if tick == 0 {
@@ -249,11 +267,9 @@ impl McfrWriter {
                 "an instrument row belongs to a tick, and none has been appended",
             ));
         }
-        let Some(storage) = &mut self.storage else {
-            return Ok(());
-        };
-        self.poisoned = true;
-        storage.append_instrument(tick, rows)?;
+        if let Some(storage) = &mut self.storage {
+            storage.append_instrument(tick, rows)?;
+        }
         self.poisoned = false;
         Ok(())
     }
@@ -264,7 +280,7 @@ impl McfrWriter {
     /// # Errors
     ///
     /// Returns an error for a writer that keeps no timeline, when no tick was
-    /// written, and after a partial append failure.
+    /// written, and after any append failure.
     pub fn finish_in_memory(mut self, settlement: crate::Settlement) -> Result<MemoryRecording> {
         let ticks = self
             .memory
@@ -296,9 +312,10 @@ impl McfrWriter {
     ///
     /// # Errors
     ///
-    /// Returns an error when no tick was written, after a partial append failure, or if metadata
+    /// Returns an error when no tick was written, after any append failure, or if metadata
     /// finalization and atomic publication fail.
     pub fn finish(mut self, settlement: &crate::Settlement) -> Result<Hashes> {
+        self.ensure_writable()?;
         settlement.validate()?;
         if settlement
             .formations
@@ -314,11 +331,6 @@ impl McfrWriter {
             ));
         }
         let settlement_bytes = canonical::encode(settlement)?;
-        if self.poisoned {
-            return Err(Error::invalid(
-                "cannot finish an MCFR after a partial write failure",
-            ));
-        }
         if self.tick_hashes.is_empty() {
             return Err(Error::invalid("an MCFR must contain at least tick 1"));
         }
