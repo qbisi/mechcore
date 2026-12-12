@@ -46,7 +46,11 @@ impl Simulation {
         let radius_q32 = super::burrow::level_value(&source.radius, level);
         let energy = super::burrow::level_value(&source.energy, level);
         self.create_shield(
-            (team, mechcore_mcfr::ShieldSourceKind::SpawnedTemporary),
+            (
+                team,
+                mechcore_mcfr::ShieldSourceKind::SpawnedTemporary,
+                ObjectRef::new(ObjectKind::Unit, owner),
+            ),
             x_q32,
             z_q32,
             radius_q32,

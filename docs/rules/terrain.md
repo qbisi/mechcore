@@ -117,7 +117,9 @@ makes them: fire, oil, fog, sand fog, acid, recovery zone.
 **A fog** (`FogController`, inheriting `BuffItemController`) periodically
 writes its provider's buff (`CS_Fog` and `ExtraWeaponTech` both answer
 `IBuffDataSource.GetBuffData`, period the buff's duration less one tick) on
-every ground unit standing in it, of either side, with no source. That buff
+every ground unit standing in it, of either side. The native buff has
+no source actor. The recording's application event names the terrain.
+That buff
 writes its `attackRangeChangeRate` and `extraAttackRangeChangeRate` (Smoke
 Bomb's `-0.35`) in the unit's `BuffManager`, which `AttackRangeProperty.Refresh`
 reads for every non-melee skill (main skill via `GetAttackRangeAddRate` /

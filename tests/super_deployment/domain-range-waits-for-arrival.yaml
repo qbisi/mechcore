@@ -1,9 +1,5 @@
-# A travelling Phantom Ray's Ground Targeting range waits for arrival.
-# Native presearch scores with 150 m, selecting Fire Badger 3 within that
-# range. The full 210 m range is enabled when travel ends at t81. Applying
-# the extra 60 m before presearch instead selected tower 1 and changed blue
-# core damage from 134 to 67. The complete generated fight repeats all 980
-# ticks; the asserts hold its first facing/lock and the arrival range.
+# The travelling Phantom Ray locks Fire Badger 3 within its initial 150 m
+# range. Ground Targeting raises the range to 210 m on arrival at tick 81.
 # Control: search-preference-waits.yaml holds the selector's domain bias.
 
 kind: fight
@@ -66,4 +62,4 @@ asserts:
   - [81, 6, 0, 3, 901943132160]
   - [82, 6, 0, 3, 901943132160]
 ticks: 981
-hash: 27:8f612c6a41276c3e327e79d61fd368a1683a49d51f66994741e029ba59e824cc
+hash: 28:d136a601dd121e3da6b13f6a1e00de3b667b798f3637f8b99aac2426647b84a2

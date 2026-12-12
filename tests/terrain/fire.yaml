@@ -1,10 +1,10 @@
 # Incendiary Bomb across red's Sledgehammers and Crawlers.
 #
 # Its seven fires of 40 metres land every four ticks from tick 63, each
-# burning for 700 ticks. A unit that enters one takes the fire's 54 at once,
-# with no owner under blue, and 54 again every four ticks it stays, the units
-# a fire holds counting last first: the three Crawlers that enter on tick 137
-# are struck in the order they entered, and on tick 140 in the order back.
+# burning for 700 ticks. A unit that enters one takes 54 damage at once
+# and 54 again every four ticks it stays. Damage names the fire as its
+# source and blue as its team. At tick 137 fires 2, 4 and 5 hit Crawlers
+# 8, 12 and 13 in that order. At tick 140 the order reverses.
 
 kind: fight
 source: game
@@ -29,4 +29,4 @@ outcome:
     - {index: 1, exp: 336}
   red: {core_damage: 200}
 ticks: 288
-hash: 27:f77380c0b346af1a41687bb71f8be2ba49e9ddf7c0d1849d238b8c801240c7a2
+hash: 28:4766411b4bf84a764bf99dc7a191609d586a751418e6c4c5dbd62da31e14c4b7

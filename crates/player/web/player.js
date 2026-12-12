@@ -1610,6 +1610,13 @@
       if (c.t > tau + 1) break;
       const age = (tau - c.t) / TPS;
       switch (c.k) {
+        case 'battle_skill_resolved': {
+          if (age < 0 || age > 0.9) break;
+          const x = c.x / 100, z = c.z / 100;
+          if (c.interrupted_by != null) shieldRipple(c.interrupted_by, x, z, age, c.seed);
+          else if (c.radius > 0) splashRing(x, z, c.radius / 100, age, c.team === 0 ? '#74ceff' : '#ff897c');
+          break;
+        }
         case 'gone': {
           if (age < 0) break;
           const x = c.x / 100;

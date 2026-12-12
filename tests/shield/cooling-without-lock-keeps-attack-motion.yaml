@@ -68,4 +68,4 @@ asserts:
   - [440, moving, idle, null]
   - [441, attacking, idle, 6]
 ticks: 1060
-hash: 27:7847b5b4259fc18099a81da7e4190efb5208f2f6b97ccbbc156b2378c2e3118b
+hash: 28:8ecee52cc9f8c00fca6450def6c9dde8c49d39d2a3f38fcec4208db889c00007

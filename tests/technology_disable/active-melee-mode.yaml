@@ -1,9 +1,8 @@
-# The Centurion naturally fires all twenty rounds, enters Melee Mode at tick
-# 378, then receives the Marksman's EMP at tick 418. Its melee skill stays
-# enabled and deals damage at ticks 457 and 568 while EMP is active. The
-# battlefield shield keeps the Arclight alive for the magazine to run out; the
-# distant Marksman arrives after the switch. ../extra_weapon/melee-mode.yaml
-# controls the natural switch without EMP.
+# Centurion 1 fires its twentieth round on tick 386 and stops through
+# tick 415. Melee Mode raises its speed to 28 and life limit to 66000 on
+# tick 416. Marksman 3's EMP begins on tick 449. The melee skill still
+# hits at ticks 502 and 602. The bonuses end at fight exit on tick 603.
+# Control: ../extra_weapon/melee-mode.yaml ends before the switch.
 
 kind: fight
 source: game
@@ -30,4 +29,4 @@ outcome:
     - {index: 0, exp: 400}
   red: {core_damage: 250}
 ticks: 603
-hash: 27:36132cc01c70aa6bc14406ba10bad5355200ced9069c8142a271ce84dbb9f5f1
+hash: 28:72420cd355c9a1bb1f5606a177cfbe3aa02050c6983ca329f32d26d391290acd

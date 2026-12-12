@@ -1,7 +1,7 @@
-# Mechanical Division creates Crawlers in the same tick a tower falls.
-# Snapshot numbering assigns them IDs 15, 14, 13, 12, 16 in creation order.
-# Tower-loss buffs retain that join order and must resolve their target
-# references through the same numbering, rather than keeping temporary IDs.
+# Mechanical Division creates five Crawlers as a tower falls on tick 388.
+# The Crawlers get IDs 15, 14, 13, 12 and 16 in creation order. They share
+# parent 6 and have no formation. Tower-loss buffs use the same IDs and
+# order as the creation events.
 # Control: tests/tower/ holds ordinary tower-loss recipient ordering.
 kind: fight
 source: game
@@ -61,14 +61,15 @@ asserts:
   - [12]
   - [16]
 - sql: |
-    SELECT object__id FROM events
-    WHERE tick = 388 AND type = 'unit_created' AND object__id >= 12
-    ORDER BY ordinal
+    SELECT e.object__id, e.source__kind, e.source__id,
+           i.cause, i.parent_unit_id, i.formation_id
+    FROM ev_unit_created e JOIN identities_units i ON i.unit_id = e.object__id
+    WHERE e.tick = 388 AND e.object__id >= 12 ORDER BY e.ordinal
   rows:
-  - [15]
-  - [14]
-  - [13]
-  - [12]
-  - [16]
+  - [15, unit, 6, death_split, 6, null]
+  - [14, unit, 6, death_split, 6, null]
+  - [13, unit, 6, death_split, 6, null]
+  - [12, unit, 6, death_split, 6, null]
+  - [16, unit, 6, death_split, 6, null]
 ticks: 738
-hash: 27:f1e4e43e2e7bdca5f32b2829e9ab3b5db32435b3dd0d3e5be9120d320016d401
+hash: 28:a2b265c67e80ac1dc96432d49ef7560350119413b85df306d349ff3b47356025

@@ -1508,7 +1508,7 @@ fn drain_recording(
             Some(CaptureMessage::Initial {
                 game_build,
                 context,
-                layout_yaml,
+                layout,
             }) => {
                 if writer.is_some() {
                     return Drained::Failed(
@@ -1531,7 +1531,7 @@ fn drain_recording(
                     mechcore_mcfr::Producer::Game,
                     &game_build,
                     &context,
-                    &layout_yaml,
+                    &layout,
                 ) {
                     Ok(created) => writer = Some(created),
                     Err(error) => {
@@ -1639,11 +1639,10 @@ fn drain_recording(
                 },
                 None => None,
             };
-            let hashes = match writer
-                .take()
-                .expect("writer checked above")
-                .finish(settlement.as_ref().expect("settlement checked above"))
-            {
+            let hashes = match writer.take().expect("writer checked above").finish(
+                settlement.as_ref().expect("settlement checked above"),
+                &capture::identities(),
+            ) {
                 Ok(hashes) => hashes,
                 Err(error) => {
                     remove_published(arguments.video_output.as_deref());

@@ -1,5 +1,5 @@
 # Control power is dispatched to hit effects, including Absorption Module.
-# Native Hacker unit 12 heals 5 on tick 24 without taking life off its control
+# Native Hacker unit 4 heals 5 on tick 24 without taking life off its control
 # target. Bypassing shared hit-effect dispatch missed this healing and yielded
 # red core damage 356 instead of 355. Existing control and lifesteal fixtures
 # provide ordinary control and damaging-hit controls.
@@ -61,6 +61,6 @@ asserts:
       tick,
       ordinal;
   rows:
-  - [24, 12, 5]
+  - [24, 4, 5]
 ticks: 1305
-hash: 27:ce70be9b4439c314171484fc12ce0d48f50d9d32643e29c0c173fa9fabbdbbf8
+hash: 28:f4e0730e4d99b81e394144e74a9482ff87c8cd089687873fe61320feb5b06468

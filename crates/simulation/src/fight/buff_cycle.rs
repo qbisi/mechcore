@@ -478,7 +478,15 @@ impl Simulation {
                     .skill(self.skill_at_slot(FightActorRef::Unit(owner_id), usize::from(slot)));
                 let aimed = skill.attack_target().or(skill.lock_target);
                 if aimed.is_some_and(|aimed| self.domain_of(aimed) == UnitDomain::Ground) {
-                    self.add_terrain((team, &format!("unit {owner_id}")), team, terrain, center)?;
+                    self.add_terrain(
+                        (team, &format!("unit {owner_id}")),
+                        team,
+                        terrain,
+                        center,
+                        mechcore_mcfr::TerrainOrigin::Unit {
+                            owner: ObjectRef::new(ObjectKind::Unit, owner_id),
+                        },
+                    )?;
                 }
             }
         }
@@ -666,7 +674,7 @@ fn buff_row(buff: &BuffSource) -> Result<BuffRow> {
         stacking: buff.stacking.map(|stacking| StackRule {
             max: stacking.max,
             condition: stacking.condition,
-            resets_on_main_hit: stacking.resets_on_main_hit,
+            resets_on_projectile_hit: stacking.resets_on_projectile_hit,
         }),
         divide: buff.divide,
         additive: buff.additive,

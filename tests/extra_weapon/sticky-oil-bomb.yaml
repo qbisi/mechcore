@@ -5,9 +5,10 @@
 # reach them. Every 12 seconds each fires a bomb that deals nothing: its hit
 # writes the oil's buff, a second of -0.55 of move speed, on the Rhino it
 # struck, from the Phantom Ray, and leaves an oil 40 metres wide where it
-# lands. The oil writes the buff again every 19 ticks on what stands in it,
-# the buff keeping the Phantom Ray as its source, and stands until the fight
-# ends. The control is `sticky-oil-bomb-control.yaml`.
+# lands. The oil lasts until the fight ends. Oil 1 reapplies the buff to
+# Rhino 5 on ticks 49, 67, 86 and 105. These applications name the terrain
+# as their source. The live buff keeps the Phantom Ray as its source.
+# The control is `sticky-oil-bomb-control.yaml`.
 
 kind: fight
 source: game
@@ -33,4 +34,4 @@ outcome:
     units:
     - {index: 1, exp: 200}
 ticks: 707
-hash: 27:ac7d31e7f98219857149c95e70e20e3657934669afa0568a0b746690f8e2609a
+hash: 28:5b6fd4d969867c25f44513388d9d8d125db31e7cb5e72fcb553177d91a28bb5b

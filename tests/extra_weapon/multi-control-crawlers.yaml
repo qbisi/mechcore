@@ -1,8 +1,9 @@
 # Multi Control against a Crawler swarm and a Marksman.
 #
 # Two Hackers with Multi Control turn Crawlers by the handful. The six
-# turned at t216 take their formations as the recorder numbers them, by
-# where each stands, `z` before `x`: units 5, 4, 9, 10, 7 and 14. At t320
+# conversions at t216 name units 9, 7, 10, 4, 14 and 5 in event order.
+# Each loses its live formation and keeps its original deployment in the
+# identity table. At t320
 # the idle beams that search after Crawler 21 turned pass over it, though
 # the trees prepared as the tick opened still held it on red's side.
 
@@ -33,4 +34,4 @@ outcome:
     - {index: 0, exp: 100}
     - {index: 1, exp: 36}
 ticks: 568
-hash: 27:57e3895b024ebcdbfe6827ee54219416f7a9eca6cc0a829bc3a321d68626dd3c
+hash: 28:9cbc05efaf37d4c14b338d498c1a0166426b60c6334d228c1d84b4ba7b1fac2f

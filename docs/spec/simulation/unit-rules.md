@@ -110,9 +110,11 @@ are laid out facing `+z` and turned with the formation's facing: none for
 blue's main region, half a turn for red's, and a quarter turn on a flank,
 where a formation faces the middle, `+x` on the world's left flank and `-x` on
 its right, whichever side stands there. Jitter constants, member RNG, update order, and identity allocation
-are kernel mechanisms. They are not duplicated in unit YAML. The Adapter assigns initial unit identities after
-sorting by team, world `z`, then world `x`; native member creation order is not
-the MCFR identity order.
+are kernel mechanisms. They are not duplicated in unit YAML. The Adapter assigns deployment IDs at
+`S(0)` by team, world `z`, then world `x`. The formation's member list
+retains native slot order. Units born during the first update follow every
+deployment and have no native formation. See the
+[MCFR numbering rules](../mcfr/mcfr.md#身份编号与平局规则).
 
 `independent_aim` remains meaningful for units with a mech body. For bodyless
 units there is no body direction to compare against, so the field must be

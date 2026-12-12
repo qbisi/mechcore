@@ -1,4 +1,4 @@
-# Fortress 9 follows a placement-limited Mobile Beacon while its main skill
+# Fortress 5 follows a placement-limited Mobile Beacon while its main skill
 # cools. Rocket Punch temporarily owns the motion; the turret reverses its
 # turn at 177 towards that extra attacker rather than following velocity.
 # Control: beacon-turns-past-fallen-wall.yaml.
@@ -50,7 +50,7 @@ asserts:
     SELECT tick, turret_rotation
     FROM units
     WHERE
-      unit_id = 9
+      unit_id = 5
       AND tick BETWEEN 175 AND 179
     ORDER BY
       tick;
@@ -61,4 +61,4 @@ asserts:
   - [178, 931052426796]
   - [179, 920315008596]
 ticks: 521
-hash: 27:8ed8efcc8b4a4e27e2448677a49b1bf6e3b993b9d6c6e0bbccd0bdea09b72533
+hash: 28:a7d3c5e6ce60ea2d65a676c1cc05169cc6434e173d37d5973e91f7f0dc98e23b

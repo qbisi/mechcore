@@ -847,7 +847,7 @@ impl Actor {
             unit_id: self.placement.unit_id,
             team_id: self.placement.team,
             original_team_id: self.original_team,
-            formation_id: self.placement.formation_id,
+            formation_id: (self.placement.formation_id != 0).then_some(self.placement.formation_id),
             unit_type_id: self.rules.unit_type_id,
             domain: match self.domain {
                 UnitDomain::Ground => Domain::Ground,

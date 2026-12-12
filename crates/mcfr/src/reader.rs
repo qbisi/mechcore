@@ -1,14 +1,12 @@
 use std::{collections::BTreeMap, fs, path::Path};
 
 use crate::{
-    DurableContext, Error, Hashes, InstrumentRow, Producer, Result, TickSlice, TransitionEvents,
-    WorldSnapshot, canonical, model::IdentityAllocator, parquet_storage::StorageReader,
+    DurableContext, Error, Hashes, Identities, InstrumentRow, Meta, Producer, Result, TickSlice,
+    TransitionEvents, WorldSnapshot, canonical, parquet_storage::StorageReader,
 };
 
 pub struct McfrReader {
     file_size_bytes: u64,
-    producer: Producer,
-    game_build: String,
     context: DurableContext,
     tick_count: u32,
     terminal_tick: u32,
@@ -38,49 +36,32 @@ impl McfrReader {
         let path = path.as_ref();
         let file_size_bytes = fs::metadata(path)?.len();
         let storage = StorageReader::open(path)?;
-        let producer = storage.metadata().producer;
-        let game_build = storage.metadata().game_build.clone();
-        let context = storage.metadata().context.clone();
-        let tick_count = storage.metadata().tick_count;
-        let terminal_tick = storage.metadata().terminal_tick;
-        let hashes = storage.metadata().hashes.clone();
+        let context = storage.metadata.durable_context.with_match_seed(
+            storage
+                .layout
+                .seed
+                .ok_or_else(|| Error::invalid("missing seed"))?,
+        );
         let reader = Self {
             file_size_bytes,
-            producer,
-            game_build,
             context,
-            tick_count,
-            terminal_tick,
-            hashes,
+            tick_count: storage.metadata.tick_count,
+            terminal_tick: storage.metadata.terminal_tick,
+            hashes: storage.metadata.hashes(),
             storage,
         };
-        IdentityAllocator::from_initial(&reader.state(1)?)?;
-        let final_state = reader.state(reader.terminal_tick)?;
-        if reader
-            .settlement()
-            .formations
-            .iter()
-            .map(|f| (f.formation_id, f.team_id, f.max_experience))
-            .ne(final_state
-                .formations
-                .iter()
-                .map(|f| (f.formation_id, f.team_id, f.max_experience)))
-        {
-            return Err(Error::invalid(
-                "settlement formation identities or bars differ from the terminal snapshot",
-            ));
-        }
+        crate::validation::timeline(reader.identities(), reader.meta(), &reader.storage.ticks)?;
         Ok(reader)
     }
 
     /// A published container's hashes and sizes, read from its
-    /// `ticks.parquet` without its timeline: the result hash is held to the
+    /// `meta.json` and `ticks.parquet`. The result hash is held to the
     /// tick hash column and settlement, and neither is held to the states and events.
     ///
     /// # Errors
     ///
     /// Returns an error for I/O failures, an unsupported format, or a
-    /// `ticks.parquet` whose metadata or tick hash column is malformed.
+    /// malformed metadata or tick hash column.
     pub fn published(path: impl AsRef<Path>) -> Result<Published> {
         let path = path.as_ref();
         let file_size_bytes = fs::metadata(path)?.len();
@@ -95,12 +76,12 @@ impl McfrReader {
     /// What wrote the recording: the game or the simulator.
     #[must_use]
     pub const fn producer(&self) -> Producer {
-        self.producer
+        self.storage.metadata.producer
     }
 
     #[must_use]
     pub fn game_build(&self) -> &str {
-        &self.game_build
+        &self.storage.metadata.game_build
     }
 
     #[must_use]
@@ -110,13 +91,23 @@ impl McfrReader {
 
     /// Returns the canonical replay layout embedded in the container.
     #[must_use]
-    pub fn layout_yaml(&self) -> &str {
-        self.storage.layout_yaml()
+    pub const fn layout(&self) -> &mechcore_document::Layout {
+        &self.storage.layout
+    }
+
+    #[must_use]
+    pub const fn identities(&self) -> &Identities {
+        &self.storage.identities
+    }
+
+    #[must_use]
+    pub const fn meta(&self) -> &Meta {
+        &self.storage.metadata
     }
 
     #[must_use]
     pub fn settlement(&self) -> &crate::Settlement {
-        &self.storage.metadata().settlement
+        &self.storage.metadata.settlement
     }
 
     #[must_use]
@@ -178,14 +169,7 @@ impl McfrReader {
     ///
     /// Returns an error when `tick` is out of range or a stored value is malformed.
     pub fn state(&self, tick: u32) -> Result<WorldSnapshot> {
-        let state = self.storage.state(tick)?;
-        if !state.is_canonical() {
-            return Err(Error::invalid(format!(
-                "state {tick} object collections are not in canonical order"
-            )));
-        }
-        state.object_keys()?;
-        Ok(state)
+        self.storage.state(tick)
     }
 
     /// Reads the native event batch associated with one tick. Events at tick

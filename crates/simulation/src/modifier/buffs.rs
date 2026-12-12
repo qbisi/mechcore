@@ -238,15 +238,15 @@ fn stacking(who: &str, buff: &BuffBlock) -> std::result::Result<Option<Stacking>
     .iter()
     .any(|rate| *rate < 0);
     // `BuffAdditiveStackResetControllerFactory.Create`: a stack that resets
-    // on a hit registers with its unit's main skill's hits.
-    let resets_on_main_hit = match buff.additive_reset_condition {
+    // on a hit registers with the projectile owner's hit event.
+    let resets_on_projectile_hit = match buff.additive_reset_condition {
         NO_RESET => false,
         RESET_ON_HIT if buff.max_life_rate == 0 => true,
         other => {
             return Err(format!(
                 "{who} adds buff {} ({}), which resets its stack on \
                  BuffEffectAdditiveResetCondition {other} or holds a life rate, and only a \
-                 reset on its unit's main skill's hit of a buff with no life rate is read",
+                 reset on projectile damage for a buff with no life rate is read",
                 buff.id, buff.name
             ));
         }
@@ -255,7 +255,7 @@ fn stacking(who: &str, buff: &BuffBlock) -> std::result::Result<Option<Stacking>
         Some(condition) if buff.step_time > 0 && !lowers => Ok(Some(Stacking {
             max: buff.max_additive_stack,
             condition,
-            resets_on_main_hit,
+            resets_on_projectile_hit,
         })),
         _ => Err(format!(
             "{who} adds buff {} ({}), which stacks on condition {} or lowers what it stacks, \

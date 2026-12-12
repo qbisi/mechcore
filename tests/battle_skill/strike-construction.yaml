@@ -33,19 +33,19 @@ outcome:
     - {index: 0, exp: 200}
 asserts:
 - sql: |
-    SELECT tick, target__kind, target__id, amount
+    SELECT tick, target__kind, target__id, amount, source__id, source_team_id
     FROM events
     WHERE
       type = 'damage'
-      AND source__kind IS NULL
+      AND source__kind = 'battle_skill'
       AND tick = 63
     ORDER BY
       ordinal;
   rows:
-  - [63, building, 5, 3000]
-  - [63, building, 6, 1112]
-  - [63, building, 7, 1112]
-  - [63, building, 8, 1112]
-  - [63, building, 9, 1112]
+  - [63, building, 5, 3000, 1, 0]
+  - [63, building, 6, 1112, 1, 0]
+  - [63, building, 7, 1112, 1, 0]
+  - [63, building, 8, 1112, 1, 0]
+  - [63, building, 9, 1112, 1, 0]
 ticks: 514
-hash: 27:580800be24536a7b05180ad01a5f2b9495d9ee9e0956436e3d42b7522d360646
+hash: 28:e04752e45e37b950096db262252d57a56f6e6c00cf37faaa38ce8c37bfdc014f

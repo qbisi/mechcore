@@ -295,18 +295,16 @@ pub(crate) fn compare(
         "settlement",
         document_differences(left.settlement(), right.settlement())?,
     );
-    let layout = if left.layout_yaml() == right.layout_yaml() {
-        Vec::new()
-    } else {
-        selected(
-            selection,
-            "layout",
-            layout_differences(
-                mechcore_document::parse_embedded_yaml(left.layout_yaml().as_bytes())?,
-                mechcore_document::parse_embedded_yaml(right.layout_yaml().as_bytes())?,
-            )?,
-        )
-    };
+    let layout = selected(
+        selection,
+        "layout",
+        layout_differences(left.layout().clone(), right.layout().clone())?,
+    );
+    let identities = selected(
+        selection,
+        "identities",
+        document_differences(left.identities(), right.identities())?,
+    );
     let fields = difference::fields(&left, &right, selection)?;
     let at = tick
         .or_else(|| fields.first_divergence())
@@ -316,7 +314,7 @@ pub(crate) fn compare(
     let verdict = if selection.is_everything() {
         equal
     } else {
-        fields.equal() && settlement.is_empty() && layout.is_empty()
+        fields.equal() && settlement.is_empty() && layout.is_empty() && identities.is_empty()
     };
     let report = CompareReport {
         schema: COMPARE_SCHEMA,
@@ -334,6 +332,7 @@ pub(crate) fn compare(
         fields_equal: fields.equal(),
         settlement,
         layout,
+        identities,
         fields: fields.nested(),
         at,
     };
@@ -362,7 +361,7 @@ fn print_comparison(report: &serde_json::Value) {
         report["left"]["tick_count"],
         report["right"]["tick_count"],
     );
-    for section in ["layout", "settlement"] {
+    for section in ["layout", "identities", "settlement"] {
         for difference in report[section].as_array().into_iter().flatten() {
             println!(
                 "{section} {}: {} -> {}",
@@ -461,6 +460,7 @@ struct CompareReport<'a> {
     first_divergence: Option<u32>,
     settlement: Vec<FieldDifference>,
     layout: Vec<FieldDifference>,
+    identities: Vec<FieldDifference>,
     compared_ticks: u32,
     fields_equal: bool,
     fields: serde_json::Value,

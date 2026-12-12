@@ -1,10 +1,6 @@
-# Melee Mode: a Centurion fires its twenty rounds, then takes its melee skill
-# up after a stop of a second and a half.
-#
-# Its twentieth round leaves at t411; on that tick its main skill locks, its
-# turret stays where its body points, and it stands `stopped` until t440. From
-# t441 it moves on at 28 with 66000 life, four times its 16500, its whole
-# life kept; on the fight's last tick, t534, the melee mode's numbers leave it.
+# Centurion 1 fires 17 rounds from tick 90 through tick 410. It keeps
+# maximum life 16500 and speed 10 through tick 498. The fight ends
+# before it exhausts its ammunition.
 
 kind: fight
 source: game
@@ -30,4 +26,4 @@ outcome:
     - {index: 1, exp: 434}
   red: {core_damage: 600}
 ticks: 498
-hash: 27:2ccf5b5aa140f815156f0266949b07fa8ee0787f499f0206092c8778ed5309f9
+hash: 28:6a189dcfdd2d38cf028850eb55fec35f137fa643b5ded004e2908f96df33330d

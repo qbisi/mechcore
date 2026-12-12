@@ -145,6 +145,11 @@ impl Simulation {
             FightActorRef::Building(id) => (ObjectKind::Building, id, 0),
         };
         let projectile_id = self.ids.objects.allocate_object(ObjectKind::Projectile)?.id;
+        self.manifest.missiles.push(mechcore_mcfr::MissileIdentity {
+            projectile_id,
+            team_id: mine.team,
+            contraption_index: mine.deployment_index,
+        });
         let mut projectile = Projectile {
             hit_buildings: Vec::new(),
             id: projectile_id,

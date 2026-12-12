@@ -355,6 +355,14 @@ unregister or remove them. Selecting map 1021 produces 27 neutral
 crystals with zero RVO controllers, while map 1001 produces 891 with 73 RVO
 controllers. These are map inputs, not a Training Ground cleanup category.
 
+Before the first combat update, capture fixes the deployed units and
+their native formation slots. Units created on the first update take
+IDs after all deployed units. The seven sections of
+[`identities.json`](../mcfr/mcfr.md#实体清单identitiesjson) retain each
+object's original association across team changes, death and rebirth.
+A skill's release ordinal comes from the normalized layout. Each resolved
+sub-effect records its actual position and any interrupting shield.
+
 Replay and Training Ground capture allocate MCFR Building IDs by
 `(team_id, building_type_id, position.x, position.y, position.z)` using raw Q32.32
 coordinates; duplicate keys fail closed. Native construction/building counters

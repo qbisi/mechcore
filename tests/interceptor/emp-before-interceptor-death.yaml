@@ -1,7 +1,6 @@
-# Complete generated layout: EMP clears Mustang 13's interception lock
-# during a projectile hit at tick 1769, before it dies in that same hit.
-# Its reserved damage must no longer exclude rocket 1558 from later locks.
-# Control: interceptor/mustang-interception.yaml.
+# Projectile 955 hits Mustang 13 for 4201 on tick 1353. The EMP buff
+# (1012) takes effect before death in the same tick.
+# Control: mustang-interception.yaml.
 
 kind: fight
 source: game
@@ -50,4 +49,4 @@ outcome:
     - {index: 0, exp: 7400}
     - {index: 1, exp: 450}
 ticks: 1517
-hash: 27:b62de85975c48dbc9c5e64d1959c58dd37558d6321e5aac746ac8797a444a39c
+hash: 28:e2c8cbc41ad1040a9197dfbc50bdfb2fec7ba6efa0ab1fc690eb92a85699de4b

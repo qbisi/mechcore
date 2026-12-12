@@ -1,5 +1,5 @@
 # A complete generated layout recorded with the game. Repeated control of
-# one Stormcaller reuses its first unit-keyed recorder formation.
+# one Stormcaller preserves its deployment identity across each change of team.
 
 kind: fight
 source: game
@@ -44,15 +44,16 @@ outcome:
     - {index: 2, exp: 150}
 asserts:
 - sql: |
-    SELECT tick, team_id, formation_id FROM units
+    SELECT tick, team_id, formation_id,
+           (SELECT i.formation_id FROM identities_units i WHERE i.unit_id = units.unit_id) AS deployed FROM units
     WHERE unit_id = 7 AND tick IN (269, 270, 351, 352, 439, 440)
     ORDER BY tick;
   rows:
-  - [269, 1, 4]
-  - [270, 0, 47]
-  - [351, 1, 4]
-  - [352, 0, 47]
-  - [439, 1, 4]
-  - [440, 0, 47]
+  - [269, 1, 4, 4]
+  - [270, 0, null, 4]
+  - [351, 1, 4, 4]
+  - [352, 0, null, 4]
+  - [439, 1, 4, 4]
+  - [440, 0, null, 4]
 ticks: 865
-hash: 27:519819ea4d0a495204580c9a2960fbaa5ac19bcfd8bc1b931ad9652c553efa41
+hash: 28:2f7a449ce1a92dcde47595fc22628c8a0d466454783dc38d8fae754d37215960

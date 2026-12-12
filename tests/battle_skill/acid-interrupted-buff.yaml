@@ -30,17 +30,20 @@ outcome:
     - {source: contraption, index: 0, retained: false}
 asserts:
 - sql: |
-    SELECT tick,target__id,buff_id,duration
-    FROM events
-    WHERE type='buff_applied' AND tick=61
-    ORDER BY ordinal;
+    SELECT b.tick, b.target__id, b.buff_id, b.duration, b.source__kind, b.source__id,
+           r.sub_index, r.interrupted_by__kind, r.interrupted_by__id
+    FROM ev_buff_applied b
+    LEFT JOIN ev_battle_skill_resolved r
+      ON r.tick = b.tick AND b.source__kind = 'battle_skill' AND b.source__id = r.object__id
+    WHERE b.tick = 61 ORDER BY b.ordinal, r.ordinal;
   rows:
-  - [61, 7, 500001, 20]
+  - [61, 7, 500001, 20, battle_skill, 1, 0, shield, 1]
 - sql: |
-    SELECT count(*) AS terrains
-    FROM terrains
-    WHERE tick=61;
+    SELECT (SELECT count(*) FROM terrains WHERE tick = 61) AS terrains,
+           (SELECT min(tick) FROM terrains) AS first_terrain,
+           tick, amount, source__kind, source__id
+    FROM ev_damage WHERE tick = 70 AND target__kind = 'unit' AND target__id = 7;
   rows:
-  - [0]
+  - [0, 75, 70, 2, battle_skill, 1]
 ticks: 552
-hash: 27:91cf9218574fdf8a68ba631e4f2c74acf9fab3e1a4978b90e79884aef8ff3c93
+hash: 28:0e570c74c7d400855cad7792211347967fe545dfa56f6c949e0dbdeae3154404

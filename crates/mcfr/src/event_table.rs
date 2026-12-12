@@ -15,8 +15,8 @@ use arrow_buffer::NullBuffer;
 use arrow_schema::{DataType, Field, Fields, Schema, SchemaRef};
 
 use crate::{
-    BuffRemovedReason, Error, Event, EventKind, EventPayload, ObjectRef, QVec3, Result,
-    ShieldDestroyedReason, TerrainRemovedReason,
+    BuffRemovedReason, BuildingDestroyedReason, Error, Event, EventKind, EventPayload, ObjectRef,
+    QVec3, Result, ShieldDestroyedReason, TerrainRemovedReason, UnitDeathReason,
     parquet_storage::{
         decode_kind as decode_object_kind, decode_shield_source, decode_terrain_type,
         encode_kind as encode_object_kind, encode_shield_source, encode_terrain_type,
@@ -50,7 +50,6 @@ pub(crate) fn event_schema() -> SchemaRef {
         Field::new("absorbed_by", DataType::Struct(object_ref()), true),
         Field::new("amount", DataType::Int32, true),
         Field::new("team_id", DataType::UInt32, true),
-        Field::new("formation_id", DataType::UInt64, true),
         Field::new("unit_type_id", DataType::UInt32, true),
         Field::new("previous_team_id", DataType::UInt32, true),
         Field::new("new_team_id", DataType::UInt32, true),
@@ -60,6 +59,8 @@ pub(crate) fn event_schema() -> SchemaRef {
         Field::new("radius", DataType::Int64, true),
         Field::new("buff_id", DataType::UInt32, true),
         Field::new("duration", DataType::Int32, true),
+        Field::new("sub_index", DataType::UInt32, true),
+        Field::new("interrupted_by", DataType::Struct(object_ref()), true),
     ]))
 }
 
@@ -73,7 +74,6 @@ struct Payload {
     absorbed_by: Option<ObjectRef>,
     amount: Option<i32>,
     team_id: Option<u32>,
-    formation_id: Option<u64>,
     unit_type_id: Option<u32>,
     previous_team_id: Option<u32>,
     new_team_id: Option<u32>,
@@ -83,6 +83,8 @@ struct Payload {
     radius: Option<i64>,
     buff_id: Option<u32>,
     duration: Option<i32>,
+    sub_index: Option<u32>,
+    interrupted_by: Option<ObjectRef>,
 }
 
 impl Payload {
@@ -114,18 +116,32 @@ impl Payload {
             }
             EventPayload::UnitCreated {
                 team_id,
-                formation_id,
                 unit_type_id,
                 position,
             } => {
                 flat.team_id = Some(team_id);
-                flat.formation_id = Some(formation_id);
                 flat.unit_type_id = Some(unit_type_id);
                 flat.position = Some(position);
             }
-            EventPayload::UnitDied { position }
-            | EventPayload::BuildingDestroyed { position }
-            | EventPayload::TerrainConverted { position } => flat.position = Some(position),
+            EventPayload::UnitDied { position, reason } => {
+                flat.position = Some(position);
+                flat.reason = Some(encode_unit_reason(reason));
+            }
+            EventPayload::BuildingDestroyed { position, reason } => {
+                flat.position = Some(position);
+                flat.reason = Some(encode_building_reason(reason));
+            }
+            EventPayload::BattleSkillResolved {
+                position,
+                radius,
+                sub_index,
+                interrupted_by,
+            } => {
+                flat.position = Some(position);
+                flat.radius = Some(radius);
+                flat.sub_index = Some(sub_index);
+                flat.interrupted_by = interrupted_by;
+            }
             EventPayload::UnitTeamChanged {
                 previous_team_id,
                 new_team_id,
@@ -196,18 +212,22 @@ impl Payload {
             },
             EventKind::UnitCreated => EventPayload::UnitCreated {
                 team_id: required(self.team_id.take(), label, "team_id")?,
-                formation_id: required(self.formation_id.take(), label, "formation_id")?,
                 unit_type_id: required(self.unit_type_id.take(), label, "unit_type_id")?,
                 position: required(self.position.take(), label, "position")?,
             },
             EventKind::UnitDied => EventPayload::UnitDied {
                 position: required(self.position.take(), label, "position")?,
+                reason: decode_unit_reason(required(self.reason.take(), label, "reason")?)?,
             },
             EventKind::BuildingDestroyed => EventPayload::BuildingDestroyed {
                 position: required(self.position.take(), label, "position")?,
+                reason: decode_building_reason(required(self.reason.take(), label, "reason")?)?,
             },
-            EventKind::TerrainConverted => EventPayload::TerrainConverted {
+            EventKind::BattleSkillResolved => EventPayload::BattleSkillResolved {
                 position: required(self.position.take(), label, "position")?,
+                radius: required(self.radius.take(), label, "radius")?,
+                sub_index: required(self.sub_index.take(), label, "sub_index")?,
+                interrupted_by: self.interrupted_by.take(),
             },
             EventKind::UnitTeamChanged => EventPayload::UnitTeamChanged {
                 previous_team_id: required(
@@ -267,7 +287,6 @@ impl Payload {
             ("absorbed_by", self.absorbed_by.is_some()),
             ("amount", self.amount.is_some()),
             ("team_id", self.team_id.is_some()),
-            ("formation_id", self.formation_id.is_some()),
             ("unit_type_id", self.unit_type_id.is_some()),
             ("previous_team_id", self.previous_team_id.is_some()),
             ("new_team_id", self.new_team_id.is_some()),
@@ -277,6 +296,8 @@ impl Payload {
             ("radius", self.radius.is_some()),
             ("buff_id", self.buff_id.is_some()),
             ("duration", self.duration.is_some()),
+            ("sub_index", self.sub_index.is_some()),
+            ("interrupted_by", self.interrupted_by.is_some()),
         ];
         if let Some((field, _)) = stray.iter().find(|(_, set)| *set) {
             return Err(Error::invalid(format!(
@@ -295,13 +316,14 @@ pub(crate) const fn payload_fields(kind: EventKind) -> &'static [&'static str] {
         EventKind::ProjectileRemoved => &["position", "intercepted", "absorbed_by"],
         EventKind::Damage => &["skill_slot", "amount"],
         EventKind::Healing => &["amount"],
-        EventKind::UnitCreated => &["position", "team_id", "formation_id", "unit_type_id"],
-        EventKind::UnitDied | EventKind::BuildingDestroyed | EventKind::TerrainConverted => {
-            &["position"]
-        }
+        EventKind::UnitCreated => &["position", "team_id", "unit_type_id"],
+        EventKind::BattleSkillResolved => &["position", "radius", "sub_index", "interrupted_by"],
         EventKind::UnitTeamChanged => &["previous_team_id", "new_team_id"],
         EventKind::ShieldCreated => &["position", "team_id", "source_kind"],
-        EventKind::ShieldDestroyed | EventKind::TerrainRemoved => &["position", "reason"],
+        EventKind::UnitDied
+        | EventKind::BuildingDestroyed
+        | EventKind::ShieldDestroyed
+        | EventKind::TerrainRemoved => &["position", "reason"],
         EventKind::TerrainCreated => &["position", "team_id", "terrain_type", "radius"],
         EventKind::BuffApplied => &["buff_id", "duration"],
         EventKind::BuffRemoved => &["reason", "buff_id"],
@@ -323,6 +345,8 @@ pub(crate) fn reason_tags(kind: EventKind) -> Option<Vec<(u8, String)>> {
             .collect()
     }
     match kind {
+        EventKind::UnitDied => Some(named(decode_unit_reason)),
+        EventKind::BuildingDestroyed => Some(named(decode_building_reason)),
         EventKind::ShieldDestroyed => Some(named(decode_shield_reason)),
         EventKind::TerrainRemoved => Some(named(decode_terrain_reason)),
         EventKind::BuffRemoved => Some(named(decode_buff_reason)),
@@ -371,9 +395,6 @@ pub(crate) fn event_batch(rows: &[(u32, u32, Event)]) -> Result<Option<RecordBat
         object_refs(payloads.iter().map(|p| p.absorbed_by)),
         Arc::new(Int32Array::from_iter(payloads.iter().map(|p| p.amount))),
         Arc::new(UInt32Array::from_iter(payloads.iter().map(|p| p.team_id))),
-        Arc::new(UInt64Array::from_iter(
-            payloads.iter().map(|p| p.formation_id),
-        )),
         Arc::new(UInt32Array::from_iter(
             payloads.iter().map(|p| p.unit_type_id),
         )),
@@ -393,6 +414,8 @@ pub(crate) fn event_batch(rows: &[(u32, u32, Event)]) -> Result<Option<RecordBat
         Arc::new(Int64Array::from_iter(payloads.iter().map(|p| p.radius))),
         Arc::new(UInt32Array::from_iter(payloads.iter().map(|p| p.buff_id))),
         Arc::new(Int32Array::from_iter(payloads.iter().map(|p| p.duration))),
+        Arc::new(UInt32Array::from_iter(payloads.iter().map(|p| p.sub_index))),
+        object_refs(payloads.iter().map(|p| p.interrupted_by)),
     ];
     Ok(Some(RecordBatch::try_new(event_schema(), columns)?))
 }
@@ -413,7 +436,6 @@ pub(crate) fn batch_events(batch: &RecordBatch) -> Result<Vec<(u32, u32, Event)>
     let absorbed_by = structs(batch, "absorbed_by")?;
     let amount = primitive::<Int32Array>(batch, "amount")?;
     let team_id = primitive::<UInt32Array>(batch, "team_id")?;
-    let formation_id = primitive::<UInt64Array>(batch, "formation_id")?;
     let unit_type_id = primitive::<UInt32Array>(batch, "unit_type_id")?;
     let previous_team_id = primitive::<UInt32Array>(batch, "previous_team_id")?;
     let new_team_id = primitive::<UInt32Array>(batch, "new_team_id")?;
@@ -423,6 +445,8 @@ pub(crate) fn batch_events(batch: &RecordBatch) -> Result<Vec<(u32, u32, Event)>
     let radius = primitive::<Int64Array>(batch, "radius")?;
     let buff_id = primitive::<UInt32Array>(batch, "buff_id")?;
     let duration = primitive::<Int32Array>(batch, "duration")?;
+    let sub_index = primitive::<UInt32Array>(batch, "sub_index")?;
+    let interrupted_by = structs(batch, "interrupted_by")?;
     let mut rows = Vec::with_capacity(batch.num_rows());
     for index in 0..batch.num_rows() {
         if tick.is_null(index) || ordinal.is_null(index) || kind.is_null(index) {
@@ -440,7 +464,6 @@ pub(crate) fn batch_events(batch: &RecordBatch) -> Result<Vec<(u32, u32, Event)>
             absorbed_by: object_ref(absorbed_by, index)?,
             amount: value(amount, index),
             team_id: value(team_id, index),
-            formation_id: value(formation_id, index),
             unit_type_id: value(unit_type_id, index),
             previous_team_id: value(previous_team_id, index),
             new_team_id: value(new_team_id, index),
@@ -450,6 +473,8 @@ pub(crate) fn batch_events(batch: &RecordBatch) -> Result<Vec<(u32, u32, Event)>
             radius: value(radius, index),
             buff_id: value(buff_id, index),
             duration: value(duration, index),
+            sub_index: value(sub_index, index),
+            interrupted_by: object_ref(interrupted_by, index)?,
         }
         .into_payload(decode_kind_tag(kind.value(index))?)?;
         rows.push((
@@ -563,10 +588,10 @@ pub(crate) const KINDS: [EventKind; 15] = [
     EventKind::ShieldDestroyed,
     EventKind::TerrainCreated,
     EventKind::TerrainRemoved,
-    EventKind::TerrainConverted,
     EventKind::Healing,
     EventKind::BuffApplied,
     EventKind::BuffRemoved,
+    EventKind::BattleSkillResolved,
 ];
 
 fn encode_kind_tag(kind: EventKind) -> u8 {
@@ -597,10 +622,44 @@ pub(crate) fn kind_name(kind: EventKind) -> &'static str {
         EventKind::ShieldDestroyed => "shield_destroyed",
         EventKind::TerrainCreated => "terrain_created",
         EventKind::TerrainRemoved => "terrain_removed",
-        EventKind::TerrainConverted => "terrain_converted",
+        EventKind::BattleSkillResolved => "battle_skill_resolved",
         EventKind::Healing => "healing",
         EventKind::BuffApplied => "buff_applied",
         EventKind::BuffRemoved => "buff_removed",
+    }
+}
+
+const fn encode_unit_reason(reason: UnitDeathReason) -> u8 {
+    match reason {
+        UnitDeathReason::Combat => 0,
+        UnitDeathReason::Suicide => 1,
+        UnitDeathReason::DominionCore => 2,
+    }
+}
+
+fn decode_unit_reason(tag: u8) -> Result<UnitDeathReason> {
+    match tag {
+        0 => Ok(UnitDeathReason::Combat),
+        1 => Ok(UnitDeathReason::Suicide),
+        2 => Ok(UnitDeathReason::DominionCore),
+        _ => Err(Error::invalid(format!("invalid UnitDeathReason tag {tag}"))),
+    }
+}
+
+const fn encode_building_reason(reason: BuildingDestroyedReason) -> u8 {
+    match reason {
+        BuildingDestroyedReason::Combat => 0,
+        BuildingDestroyedReason::TeamDefeated => 1,
+    }
+}
+
+fn decode_building_reason(tag: u8) -> Result<BuildingDestroyedReason> {
+    match tag {
+        0 => Ok(BuildingDestroyedReason::Combat),
+        1 => Ok(BuildingDestroyedReason::TeamDefeated),
+        _ => Err(Error::invalid(format!(
+            "invalid BuildingDestroyedReason tag {tag}"
+        ))),
     }
 }
 
@@ -680,7 +739,7 @@ mod payload_field_tests {
     use super::*;
     use crate::ObjectKind;
 
-    const FIELDS: [&str; 17] = [
+    const FIELDS: [&str; 18] = [
         "skill_slot",
         "weapon_index",
         "position",
@@ -688,7 +747,6 @@ mod payload_field_tests {
         "absorbed_by",
         "amount",
         "team_id",
-        "formation_id",
         "unit_type_id",
         "previous_team_id",
         "new_team_id",
@@ -698,6 +756,8 @@ mod payload_field_tests {
         "radius",
         "buff_id",
         "duration",
+        "sub_index",
+        "interrupted_by",
     ];
 
     /// A payload with exactly the named fields set.
@@ -710,7 +770,6 @@ mod payload_field_tests {
             absorbed_by: set("absorbed_by").then_some(ObjectRef::new(ObjectKind::Shield, 1)),
             amount: set("amount").then_some(1),
             team_id: set("team_id").then_some(0),
-            formation_id: set("formation_id").then_some(1),
             unit_type_id: set("unit_type_id").then_some(1),
             previous_team_id: set("previous_team_id").then_some(0),
             new_team_id: set("new_team_id").then_some(1),
@@ -720,6 +779,8 @@ mod payload_field_tests {
             radius: set("radius").then_some(1),
             buff_id: set("buff_id").then_some(1),
             duration: set("duration").then_some(1),
+            sub_index: set("sub_index").then_some(0),
+            interrupted_by: set("interrupted_by").then_some(ObjectRef::new(ObjectKind::Shield, 1)),
         }
     }
 

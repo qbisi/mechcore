@@ -78,4 +78,4 @@ outcome:
     shields:
     - {source: battle_skill, ordinal: 0, retained: false}
 ticks: 1413
-hash: 27:bb9c6d1057e03eee89dc5027daf8b119156f4d02e8f75fcfd7ebf2ee6cd31da3
+hash: 28:b1c14364ad5f30bcfb8c3f87d072d2f6b9cf6afb4459e29b9186c45f74eaa21c

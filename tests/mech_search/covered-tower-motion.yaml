@@ -63,7 +63,7 @@ asserts:
                AND k.enabled__lock_target__id = u.mech_lock_target__id
                AND k.enabled__state != 'idle')
     FROM units u JOIN units__skills k ON k.tick = u.tick AND k.unit_id = u.unit_id
-    WHERE u.unit_id = 7 AND u.tick IN (536, 537, 538, 545, 546, 547)
+    WHERE u.unit_id = 2 AND u.tick IN (536, 537, 538, 545, 546, 547)
     GROUP BY u.tick, u.motion_state ORDER BY u.tick;
   rows:
   - [536, moving, 0]
@@ -73,4 +73,4 @@ asserts:
   - [546, attacking, 2]
   - [547, attacking, 2]
 ticks: 726
-hash: 27:07f2008686dc81b286466943312f8b69a61698939c700e5a9a637bd8b44cd55b
+hash: 28:21f8c0c727743d4d7dfa2527e30c65cd01718b06efd14249740116a3218b825f

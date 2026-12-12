@@ -1,4 +1,4 @@
-use serde::{Serialize, de::DeserializeOwned};
+use serde::Serialize;
 
 use crate::{Error, Result};
 
@@ -20,16 +20,6 @@ pub(crate) fn encode_into<T: Serialize>(out: &mut Vec<u8>, value: &T) -> Result<
     out.clear();
     serde_json::to_writer(out, value)?;
     Ok(())
-}
-
-pub(crate) fn decode<T: DeserializeOwned + Serialize>(bytes: &[u8], label: &str) -> Result<T> {
-    let value: T = serde_json::from_slice(bytes)?;
-    if encode(&value)? != bytes {
-        return Err(Error::invalid(format!(
-            "{label} is not encoded in canonical form"
-        )));
-    }
-    Ok(value)
 }
 
 pub(crate) struct CanonicalHasher(blake3::Hasher);
@@ -178,6 +168,35 @@ mod tests {
             sorted.sort();
             assert_eq!(fields, sorted, "{name} declares its fields out of order");
         }
+    }
+
+    #[test]
+    fn profile_28_frames_domains_counts_and_segments_in_little_endian() {
+        fn digest(segments: &[&[u8]]) -> [u8; 32] {
+            let mut bytes = b"mechcore.mcfr.canonical\0".to_vec();
+            for part in segments {
+                bytes.extend_from_slice(&(part.len() as u64).to_le_bytes());
+                bytes.extend_from_slice(part);
+            }
+            *blake3::hash(&bytes).as_bytes()
+        }
+        let state = br#"{"rebirths":[]}"#;
+        let events = br#"{"events":[]}"#;
+        let settlement = br#"{"formations":[],"teams":[]}"#;
+        let first = digest(&[b"content-tick-0.28.0", &[1, 0, 0, 0], state, events]);
+        let second = digest(&[b"content-tick-0.28.0", &[2, 0, 0, 0], state, events]);
+        assert_eq!(super::tick_hash(1, state, events), first);
+        assert_eq!(super::tick_hash(2, state, events), second);
+        assert_eq!(
+            super::result_hash(&[first, second], settlement),
+            digest(&[
+                b"content-result-0.28.0",
+                &[2, 0, 0, 0],
+                &first,
+                &second,
+                settlement
+            ])
+        );
     }
 
     /// An event payload's `kind` is its tag, which comes before its fields.

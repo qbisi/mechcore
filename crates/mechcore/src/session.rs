@@ -871,7 +871,7 @@ fn fought_as_given(
 ) -> Result<(), String> {
     let reader = mechcore_mcfr::McfrReader::open(output)
         .map_err(|error| format!("cannot reopen {}: {error}", output.display()))?;
-    let fought = mechcore_document::parse_yaml(reader.layout_yaml().as_bytes())?;
+    let fought = reader.layout().clone();
     layout_as_fought(layout, plan, fought)
 }
 

@@ -97,6 +97,7 @@ impl Simulation {
         let team = actor.placement.team;
         let dead = &self.actors[&unit];
         let hit = DamageHit {
+            cause: None,
             source: Some(actor.object_ref()),
             source_team: team,
             team,

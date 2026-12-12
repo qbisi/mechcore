@@ -1,7 +1,6 @@
-# EMP replaces the Phantom Ray projectile performer while it is firing.
-# Leaving its attack stops that performer: it must not restart after cooling
-# at tick 204. The complete game recording ends at 765 ticks, blue/red core
-# damage 66/0. Control: ../phantom_ray/m2-rhino-4242.yaml.
+# The Phantom Ray's projectile performer exits during an EMP hit.
+# Its cooling ends on tick 204 without restarting the performer.
+# Control: ../phantom_ray/m2-rhino-4242.yaml.
 
 kind: fight
 source: game
@@ -64,4 +63,4 @@ asserts:
   rows:
   - [0]
 ticks: 662
-hash: 27:ef04d974b7eeda3dafcf23722e3712b2f8329ec9f4678f268bbce759fc2d56c7
+hash: 28:639e31371368bce85c78880db5ff271d7acceac3284a73093348555ac34dd439

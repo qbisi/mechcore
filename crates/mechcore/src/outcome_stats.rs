@@ -2,18 +2,18 @@
 //! on-disk/in-memory [`mechcore_mcfr::Recording`] and streaming
 //! [`mechcore_simulation::SettlementEvidence`].
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use mechcore_document::{
     BattleSkillEntry, ConstructionOutcome, FightOutcome, InterceptorOutcome,
     InterceptorOutcomeStats, Layout, MissileOutcome, MissileOutcomeStats, MissileStatus,
-    MissileTarget, OilOutcome, OutcomeSide, Position, SHIELD_AIRDROP_SKILL, ShieldOutcome,
-    ShieldOutcomeStats, ShieldSource, Standing, SummonOutcome, TowerName, TowerOutcome,
-    UnitOutcome, UnitOutcomeStats, catalog, reactor_damage, skill_effects,
+    MissileTarget, OilOutcome, OutcomeSide, ShieldOutcome, ShieldOutcomeStats, ShieldSource,
+    Standing, SummonOutcome, TowerName, TowerOutcome, UnitOutcome, UnitOutcomeStats, catalog,
+    reactor_damage, skill_effects,
 };
 use mechcore_mcfr::{
-    DamageStatistics, LiveUnitState, ObjectKind, ObjectRef, RecorderKind, Settlement,
-    ShieldSourceKind, ShieldState, WorldSnapshot,
+    BuildingKind, DamageStatistics, Identities, LiveUnitState, ObjectKind, ObjectRef, RecorderKind,
+    Settlement, ShieldOrigin, ShieldState, UnitOrigin, WorldSnapshot,
 };
 use mechcore_simulation::ExpandedEvidence;
 
@@ -21,10 +21,9 @@ use crate::{cli::Failure, scene, side::Side};
 
 pub(crate) type OilOutcomeMap = BTreeMap<usize, (bool, BTreeMap<u32, Vec<u32>>)>;
 
-const ONE: i64 = 1 << 32;
-
 #[derive(Clone, Copy)]
 pub(crate) struct ExpandedContext<'a> {
+    pub(crate) identities: &'a Identities,
     pub(crate) layout: &'a Layout,
     pub(crate) formations: &'a BTreeMap<u64, (Side, i32)>,
     pub(crate) opened: &'a WorldSnapshot,
@@ -77,17 +76,6 @@ const fn side_from_team(team: u32) -> Option<Side> {
         1 => Some(Side::Red),
         _ => None,
     }
-}
-
-fn raw_pos(position: Position, side: Side) -> (i64, i64) {
-    let (x, z) = scene::world(position, side);
-    (x * ONE, z * ONE)
-}
-
-fn dist_sq_q32(a: (i64, i64), b: (i64, i64)) -> i128 {
-    let dx = i128::from(a.0) - i128::from(b.0);
-    let dz = i128::from(a.1) - i128::from(b.1);
-    dx * dx + dz * dz
 }
 
 fn to_i32(value: i64, label: &str) -> Result<i32, Failure> {
@@ -162,212 +150,58 @@ fn finalize_side(draft: DraftSide, dynamic_score: i32, turned_score: i32) -> Out
     }
 }
 
-struct SummonSlot {
-    side: Side,
-    ordinal: usize,
-    unit_type_id: u32,
-    center: (i64, i64),
-    lands_tick: u64,
-    interval_ticks: u64,
-    max_count: u32,
-    half_span: i128,
-    assigned: u32,
-}
-
-fn collect_summon_slots(layout: &Layout) -> Result<Vec<SummonSlot>, Failure> {
-    let mut summon_slots = Vec::new();
-    for side in Side::BOTH {
-        for (ordinal, entry) in scene::side_of(layout, side)
-            .battle_skills
-            .iter()
-            .enumerate()
-        {
-            let BattleSkillEntry::Release(release) = entry else {
-                continue;
-            };
-            let Some(skill_id) = mechcore_document::catalog::battle_skill_id(&release.type_name)
-            else {
-                continue;
-            };
-            let Some(info) = skill_effects::summon_skill_info(skill_id).map_err(Failure::failed)?
-            else {
-                continue;
-            };
-            let [pos] = release.positions.as_slice() else {
-                return Err(Failure::failed(format!(
-                    "{} summon battle_skills[{ordinal}] has {} positions",
-                    side.name(),
-                    release.positions.len()
-                )));
-            };
-            let half_span = i128::from(info.spawn_radius_q32.saturating_add(ONE));
-            summon_slots.push(SummonSlot {
-                side,
-                ordinal,
-                unit_type_id: info.unit_type_id,
-                center: raw_pos(*pos, side),
-                lands_tick: info.lands_tick,
-                interval_ticks: info.interval_ticks,
-                max_count: info.max_count,
-                half_span,
-                assigned: 0,
-            });
-        }
-    }
-    Ok(summon_slots)
-}
-
 fn classify_units(ctx: &ExpandedContext<'_>) -> Result<BTreeMap<u64, UnitOwner>, Failure> {
     let mut owners = BTreeMap::new();
-    for unit in &ctx.opened.live_units {
-        if let Some(&(side, index)) = ctx.formations.get(&unit.formation_id) {
-            owners.insert(unit.unit_id, UnitOwner::Initial(side, index));
-        }
-    }
-
-    let mut summon_slots = collect_summon_slots(ctx.layout)?;
-
-    for created in &ctx.expanded.unit_created {
-        if owners.contains_key(&created.unit_id) {
-            continue;
-        }
-        let Some(side) = side_from_team(created.team_id) else {
-            return Err(Failure::refused(format!(
-                "unit {} created on invalid team {}",
-                created.unit_id, created.team_id
-            )));
+    for u in &ctx.identities.units {
+        let side = side_from_team(u.original_team_id)
+            .ok_or_else(|| Failure::refused("invalid original team"))?;
+        let owner = match u.origin {
+            UnitOrigin::Deployed { formation_id } => {
+                let &(s, index) = ctx
+                    .formations
+                    .get(&formation_id)
+                    .ok_or_else(|| Failure::refused(format!("unknown formation {formation_id}")))?;
+                UnitOwner::Initial(s, index)
+            }
+            UnitOrigin::Summon { skill_id } => {
+                let skill = ctx
+                    .identities
+                    .skills
+                    .iter()
+                    .find(|s| s.skill_id == skill_id)
+                    .ok_or_else(|| Failure::refused(format!("unknown skill {skill_id}")))?;
+                UnitOwner::Summon(side, skill.layout_ordinal as usize)
+            }
+            UnitOrigin::Produced { .. } => UnitOwner::Dynamic(side, u.unit_type_id),
         };
-        let created_tick = u64::from(created.tick);
-        let mut best: Option<(usize, i128, usize)> = None;
-        for (slot_idx, slot) in summon_slots.iter().enumerate() {
-            if slot.side != side
-                || slot.unit_type_id != created.unit_type_id
-                || slot.assigned >= slot.max_count
-                || created_tick < slot.lands_tick
-            {
-                continue;
-            }
-            let tick_ok = if slot.interval_ticks > 0 {
-                (created_tick - slot.lands_tick).is_multiple_of(slot.interval_ticks)
-            } else {
-                created_tick == slot.lands_tick
-            };
-            if !tick_ok {
-                continue;
-            }
-            let dx = (i128::from(created.position.x) - i128::from(slot.center.0)).abs();
-            let dz = (i128::from(created.position.z) - i128::from(slot.center.1)).abs();
-            let d2 = dx * dx + dz * dz;
-            if dx <= slot.half_span
-                && dz <= slot.half_span
-                && best.is_none_or(|(_, best_d2, best_ord)| {
-                    d2 < best_d2 || (d2 == best_d2 && slot.ordinal < best_ord)
-                })
-            {
-                best = Some((slot_idx, d2, slot.ordinal));
-            }
-        }
-        if let Some((slot_idx, _, ord)) = best {
-            summon_slots[slot_idx].assigned += 1;
-            owners.insert(created.unit_id, UnitOwner::Summon(side, ord));
-        } else {
-            owners.insert(
-                created.unit_id,
-                UnitOwner::Dynamic(side, created.unit_type_id),
-            );
-        }
+        owners.insert(u.unit_id, owner);
     }
-
     Ok(owners)
 }
 
 fn classify_buildings(ctx: &ExpandedContext<'_>) -> Result<BTreeMap<u64, BuildingOwner>, Failure> {
     let mut owners = BTreeMap::new();
-    let mut used = BTreeSet::new();
-
-    for side in Side::BOTH {
-        let team = team_of(side);
-        let side_layout = scene::side_of(ctx.layout, side);
-
-        // Towers: exactly 2 buildings with building_type_id 1 (EnergyTower) and 2 (ResearchCenter).
-        for (bt_id, name) in [
-            (1_u32, TowerName::EnergyTower),
-            (2, TowerName::ResearchCenter),
-        ] {
-            let found: Vec<u64> = ctx
-                .opened
-                .buildings
-                .iter()
-                .filter(|b| b.team_id == team && b.building_type_id == bt_id)
-                .map(|b| b.building_id)
-                .collect();
-            let [bid] = found[..] else {
-                return Err(Failure::refused(format!(
-                    "{} holds {} buildings for tower {:?}, expected 1",
-                    side.name(),
-                    found.len(),
-                    name
-                )));
-            };
-            used.insert(bid);
-            owners.insert(bid, BuildingOwner::Tower(side, name));
-        }
-
-        // Constructions: match exact world segment coordinates in building_type_id == 3.
-        for con in &side_layout.constructions {
-            let offsets =
-                catalog::construction_segment_offsets(&con.type_name).ok_or_else(|| {
-                    Failure::failed(format!("unknown construction type {:?}", con.type_name))
-                })?;
-            let center = raw_pos(con.position, side);
-            for &offset in &offsets {
-                let target_pos = (center.0 + offset * ONE, center.1);
-                let found = ctx.opened.buildings.iter().find(|b| {
-                    b.team_id == team
-                        && b.building_type_id == 3
-                        && !used.contains(&b.building_id)
-                        && (b.position.x, b.position.z) == target_pos
-                });
-                let Some(b) = found else {
-                    return Err(Failure::refused(format!(
-                        "{} construction {} segment missing from opened buildings",
-                        side.name(),
-                        con.index
-                    )));
-                };
-                used.insert(b.building_id);
-                owners.insert(b.building_id, BuildingOwner::Construction(side, con.index));
+    for b in &ctx.identities.buildings {
+        let side =
+            side_from_team(b.team_id).ok_or_else(|| Failure::refused("invalid building team"))?;
+        let owner = match b.kind {
+            BuildingKind::Tower => BuildingOwner::Tower(
+                side,
+                match b.name.as_str() {
+                    "energy_tower" => TowerName::EnergyTower,
+                    "research_center" => TowerName::ResearchCenter,
+                    _ => return Err(Failure::refused(format!("unknown tower {}", b.name))),
+                },
+            ),
+            BuildingKind::Construction {
+                construction_index, ..
+            } => BuildingOwner::Construction(side, construction_index),
+            BuildingKind::Interceptor { contraption_index } => {
+                BuildingOwner::Interceptor(side, contraption_index)
             }
-        }
-
-        // Interceptors: remaining contraptions matched by exact world position.
-        for contraption in side_layout
-            .contraptions
-            .iter()
-            .filter(|c| c.type_name == "interceptor")
-        {
-            let target_pos = raw_pos(contraption.position, side);
-            let found = ctx.opened.buildings.iter().find(|b| {
-                b.team_id == team
-                    && b.building_type_id == 3
-                    && !used.contains(&b.building_id)
-                    && (b.position.x, b.position.z) == target_pos
-            });
-            let Some(b) = found else {
-                return Err(Failure::refused(format!(
-                    "{} interceptor {} missing from opened buildings",
-                    side.name(),
-                    contraption.index
-                )));
-            };
-            used.insert(b.building_id);
-            owners.insert(
-                b.building_id,
-                BuildingOwner::Interceptor(side, contraption.index),
-            );
-        }
+        };
+        owners.extend(b.members.iter().map(|id| (*id, owner)));
     }
-
     Ok(owners)
 }
 
@@ -450,6 +284,13 @@ fn summarize_members(
         let member_max = end_state
             .map(|u| u.life.maximum)
             .or_else(|| ctx.expanded.unit_max_life.get(&uid).copied())
+            .or_else(|| {
+                ctx.identities
+                    .units
+                    .iter()
+                    .find(|u| u.unit_id == uid)?
+                    .initial_max_life
+            })
             .ok_or_else(|| Failure::refused(format!("missing max_hp for unit {uid}")))?;
         stats.max_hp += i64::from(member_max);
 
@@ -858,26 +699,26 @@ fn build_constructions(
 
 fn summarize_shield_state(
     ctx: &ExpandedContext<'_>,
-    fs: &ShieldState,
-) -> (bool, i32, i32, Option<u32>) {
-    let end_s = ctx
-        .ended
-        .shields
-        .iter()
-        .find(|s| s.shield_id == fs.shield_id);
-    let retained = end_s
-        .is_some_and(|s| s.round_policy != mechcore_mcfr::ShieldRoundPolicy::DestroyAtRoundEnd);
-    if let Some(s) = end_s {
-        (retained, s.energy.current, s.energy.maximum, None)
-    } else {
-        let destroyed_tick = ctx
-            .expanded
-            .shield_destroyed_tick
-            .get(&fs.shield_id)
-            .copied()
-            .unwrap_or(ctx.last);
-        (retained, 0, fs.energy.maximum, Some(destroyed_tick))
+    identity: &mechcore_mcfr::ShieldIdentity,
+) -> Result<(bool, i32, i32, Option<u32>), Failure> {
+    let id = identity.shield_id;
+    if let Some(s) = ctx.ended.shields.iter().find(|s| s.shield_id == id) {
+        let retained = s.round_policy != mechcore_mcfr::ShieldRoundPolicy::DestroyAtRoundEnd;
+        return Ok((retained, s.energy.current, s.energy.maximum, None));
     }
+    let maximum = ctx
+        .shields
+        .get(&id)
+        .map(|s| s.energy.maximum)
+        .or(identity.initial_max_energy)
+        .ok_or_else(|| Failure::refused(format!("missing energy maximum for shield {id}")))?;
+    let destroyed = ctx
+        .expanded
+        .shield_destroyed_tick
+        .get(&id)
+        .copied()
+        .ok_or_else(|| Failure::refused(format!("missing destruction of shield {id}")))?;
+    Ok((false, 0, maximum, Some(destroyed)))
 }
 
 fn build_shields(
@@ -902,26 +743,21 @@ fn collect_contraption_shields(
         .iter()
         .filter(|c| c.type_name == "shield")
     {
-        let pos = raw_pos(contraption.position, side);
-        let found: Vec<&ShieldState> = ctx
-            .opened
+        let identity = ctx
+            .identities
             .shields
             .iter()
-            .filter(|s| {
+            .find(|s| {
                 s.team_id == team
-                    && s.source_kind == ShieldSourceKind::Contraption
-                    && (s.position.x, s.position.z) == pos
+                    && s.source
+                        == ShieldOrigin::Contraption {
+                            contraption_index: contraption.index,
+                        }
             })
-            .collect();
-        let [first_s] = found[..] else {
-            return Err(Failure::refused(format!(
-                "{} contraption shield {} matched {} opened shields",
-                side.name(),
-                contraption.index,
-                found.len()
-            )));
-        };
-        let (retained, energy, max_energy, destroyed_tick) = summarize_shield_state(ctx, first_s);
+            .ok_or_else(|| {
+                Failure::refused(format!("missing team {team} shield {}", contraption.index))
+            })?;
+        let (retained, energy, max_energy, destroyed_tick) = summarize_shield_state(ctx, identity)?;
         out.push(ShieldOutcome {
             source: ShieldSource::Contraption,
             index: Some(contraption.index),
@@ -944,83 +780,17 @@ fn collect_battle_skill_shields(
 ) -> Result<Vec<ShieldOutcome>, Failure> {
     let team = team_of(side);
     let mut out = Vec::new();
-    let mut standing_ids = Vec::new();
-
-    for entry in &side_layout.battle_skills {
-        if let BattleSkillEntry::Standing(Standing::Shield { position }) = entry {
-            let pos = raw_pos(*position, side);
-            standing_ids.extend(
-                ctx.opened
-                    .shields
-                    .iter()
-                    .filter(|s| {
-                        s.team_id == team
-                            && s.source_kind == ShieldSourceKind::CommanderSkill
-                            && (s.position.x, s.position.z) == pos
-                    })
-                    .map(|s| s.shield_id),
-            );
-        }
-    }
-
     for (ordinal, entry) in side_layout.battle_skills.iter().enumerate() {
-        let first_s: Option<&ShieldState> = match entry {
-            BattleSkillEntry::Standing(Standing::Shield { position }) => {
-                let pos = raw_pos(*position, side);
-                let found: Vec<&ShieldState> = ctx
-                    .opened
-                    .shields
-                    .iter()
-                    .filter(|s| {
-                        s.team_id == team
-                            && s.source_kind == ShieldSourceKind::CommanderSkill
-                            && (s.position.x, s.position.z) == pos
-                    })
-                    .collect();
-                let [shield] = found[..] else {
-                    return Err(Failure::refused(format!(
-                        "{} standing shield [{ordinal}] matched {} opened shields",
-                        side.name(),
-                        found.len()
-                    )));
-                };
-                Some(shield)
-            }
-            BattleSkillEntry::Release(r)
-                if mechcore_document::catalog::battle_skill_id(&r.type_name)
-                    == Some(SHIELD_AIRDROP_SKILL) =>
-            {
-                let [pos] = r.positions.as_slice() else {
-                    return Err(Failure::failed("shield_airdrop release expects 1 position"));
-                };
-                let pos = raw_pos(*pos, side);
-                let made: Vec<&ShieldState> = ctx
-                    .shields
-                    .values()
-                    .filter(|s| {
-                        s.team_id == team
-                            && s.source_kind == ShieldSourceKind::CommanderSkill
-                            && (s.position.x, s.position.z) == pos
-                            && !standing_ids.contains(&s.shield_id)
-                    })
-                    .collect();
-                if made.len() > 1 {
-                    return Err(Failure::refused(format!(
-                        "{} shield_airdrop [{ordinal}] matched {} shields",
-                        side.name(),
-                        made.len()
-                    )));
-                }
-                made.into_iter().next()
-            }
+        match entry {
+            BattleSkillEntry::Standing(Standing::Shield { .. }) => {}
+            BattleSkillEntry::Release(r) if r.type_name == "shield_airdrop" => {}
             _ => continue,
-        };
-
-        let (retained, energy, max_energy, destroyed_tick) = if let Some(fs) = first_s {
-            summarize_shield_state(ctx, fs)
-        } else {
-            (false, 0, 0, None)
-        };
+        }
+        let (retained, energy, max_energy, destroyed_tick) =
+            crate::outcome::skill_shield(ctx.identities, team, ordinal)
+                .map(|s| summarize_shield_state(ctx, s))
+                .transpose()?
+                .unwrap_or((false, 0, 0, None));
         out.push(ShieldOutcome {
             source: ShieldSource::BattleSkill,
             index: None,
@@ -1169,7 +939,7 @@ fn build_missiles(
         Side::Red => Side::Blue,
     };
     let retained_list = &ctx.settlement.teams[side.seat()].retained_contraptions;
-    let mut used_projectiles = BTreeSet::new();
+
     let mut out = Vec::new();
 
     for c in side_layout
@@ -1193,28 +963,24 @@ fn build_missiles(
             });
             continue;
         }
-        let pos = raw_pos(c.position, side);
         let ev = ctx
-            .expanded
+            .identities
             .missiles
             .iter()
-            .filter(|m| m.team_id == team && !used_projectiles.contains(&m.projectile_id))
-            .min_by_key(|m| {
-                (
-                    dist_sq_q32((m.spawn_position.x, m.spawn_position.z), pos),
-                    m.triggered_tick,
-                    m.projectile_id,
-                )
+            .find(|m| m.team_id == team && m.contraption_index == c.index)
+            .and_then(|m| {
+                ctx.expanded
+                    .missiles
+                    .iter()
+                    .find(|e| e.projectile_id == m.projectile_id)
             })
             .ok_or_else(|| {
                 Failure::refused(format!(
-                    "{} spent missile {} has no triggered projectile event",
+                    "{} spent missile {} has no release event",
                     side.name(),
                     c.index
                 ))
             })?;
-        used_projectiles.insert(ev.projectile_id);
-
         let status = match ev.resolved_tick {
             None => MissileStatus::InFlight,
             Some(_) if ev.intercepted => MissileStatus::Intercepted,

@@ -879,9 +879,9 @@ fn parse_yaml_with(
     })
 }
 
-/// Parses the shared layout structure used by an embedded MCFR member.
+/// Parses the shared layout structure before gameplay validation.
 ///
-/// This level preserves optional-field gaps captured by Adapter. Consumers that execute the
+/// This level permits partial deployment observations. Consumers that execute the
 /// layout call [`parse_yaml`] to additionally apply the complete gameplay legality rules.
 ///
 /// # Errors
@@ -1092,7 +1092,7 @@ pub fn canonical_yaml_with(
     })
 }
 
-/// Serializes an embedded MCFR layout while preserving optional-field gaps.
+/// Serializes the compact layout syntax while preserving optional-field gaps.
 ///
 /// # Errors
 ///

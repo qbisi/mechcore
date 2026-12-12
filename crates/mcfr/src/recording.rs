@@ -5,28 +5,31 @@
 //! make every reader pay for a file nobody keeps. Both answer [`Recording`],
 //! so what reads a fight is written once against it.
 
-use crate::{Error, Hashes, McfrReader, Producer, Result, TransitionEvents, WorldSnapshot};
+use crate::{
+    Error, Hashes, Identities, McfrReader, Meta, Producer, Result, TransitionEvents, WorldSnapshot,
+};
+use mechcore_document::Layout;
 
 /// One fight's timeline: the layout it started from, and each tick's state
 /// and the events that led to it, from `S(1)` to the terminal tick.
 pub trait Recording {
-    /// What produced the fight: the game or the simulator.
-    fn producer(&self) -> Producer;
-
-    /// The game build this recording was produced under.
-    fn game_build(&self) -> &str;
-
-    /// The canonical layout the fight started from, under its resolved seed.
-    fn layout_yaml(&self) -> &str;
-
+    fn meta(&self) -> &Meta;
+    fn layout(&self) -> &Layout;
+    fn identities(&self) -> &Identities;
     fn hashes(&self) -> &Hashes;
 
-    /// Complete native settlement, outside the tick timeline.
-    fn settlement(&self) -> &crate::Settlement;
-
-    /// The last tick, which is the tick count: a recording holds every tick
-    /// from 1 to it.
-    fn terminal_tick(&self) -> u32;
+    fn producer(&self) -> Producer {
+        self.meta().producer
+    }
+    fn game_build(&self) -> &str {
+        &self.meta().game_build
+    }
+    fn settlement(&self) -> &crate::Settlement {
+        &self.meta().settlement
+    }
+    fn terminal_tick(&self) -> u32 {
+        self.meta().terminal_tick
+    }
 
     /// The state at one tick.
     ///
@@ -48,28 +51,17 @@ pub trait Recording {
 // Each method is the reader's own, which a path through the type names ahead
 // of the trait's.
 impl Recording for McfrReader {
-    fn producer(&self) -> Producer {
-        McfrReader::producer(self)
+    fn meta(&self) -> &Meta {
+        self.meta()
     }
-
-    fn game_build(&self) -> &str {
-        McfrReader::game_build(self)
+    fn layout(&self) -> &Layout {
+        self.layout()
     }
-
-    fn layout_yaml(&self) -> &str {
-        McfrReader::layout_yaml(self)
+    fn identities(&self) -> &Identities {
+        self.identities()
     }
-
     fn hashes(&self) -> &Hashes {
-        McfrReader::hashes(self)
-    }
-
-    fn settlement(&self) -> &crate::Settlement {
-        McfrReader::settlement(self)
-    }
-
-    fn terminal_tick(&self) -> u32 {
-        McfrReader::terminal_tick(self)
+        self.hashes()
     }
 
     fn state(&self, tick: u32) -> Result<WorldSnapshot> {
@@ -85,11 +77,10 @@ impl Recording for McfrReader {
 /// what the MCFR would hold, as the writer had it before storing it.
 #[derive(Debug)]
 pub struct MemoryRecording {
-    pub(crate) producer: Producer,
-    pub(crate) game_build: String,
-    pub(crate) layout_yaml: String,
+    pub(crate) meta: Meta,
+    pub(crate) layout: Layout,
+    pub(crate) identities: Identities,
     pub(crate) hashes: Hashes,
-    pub(crate) settlement: crate::Settlement,
     /// Tick `t`'s state and events at index `t - 1`.
     pub(crate) ticks: Vec<(WorldSnapshot, TransitionEvents)>,
 }
@@ -107,28 +98,17 @@ impl MemoryRecording {
 }
 
 impl Recording for MemoryRecording {
-    fn producer(&self) -> Producer {
-        self.producer
+    fn meta(&self) -> &Meta {
+        &self.meta
     }
-
-    fn game_build(&self) -> &str {
-        &self.game_build
+    fn layout(&self) -> &Layout {
+        &self.layout
     }
-
-    fn layout_yaml(&self) -> &str {
-        &self.layout_yaml
+    fn identities(&self) -> &Identities {
+        &self.identities
     }
-
     fn hashes(&self) -> &Hashes {
         &self.hashes
-    }
-
-    fn settlement(&self) -> &crate::Settlement {
-        &self.settlement
-    }
-
-    fn terminal_tick(&self) -> u32 {
-        u32::try_from(self.ticks.len()).expect("the writer counts ticks in u32")
     }
 
     fn state(&self, tick: u32) -> Result<WorldSnapshot> {

@@ -182,9 +182,8 @@ no lock goes straight to its point.
 - Units Mechanical Division creates on a tower's falling tick receive its
   buff in creation order, even when snapshot identities are spatially
   numbered in a different order: `tests/tower/summon-recording-identities.yaml`.
-- A tower falling before a unit killed under Replicate on the same tick
-  leaves the new Crawlers without its debuff:
-  `tests/tower/tower-before-replicate.yaml`.
+- In `tests/tower/tower-before-replicate.yaml` the last building falls
+  three ticks before Replicate creates five Crawlers.
 
 - An air-dropped Vulcan equidistant from both red towers takes Research Center
   first: `tests/search/map-building-order.yaml`.

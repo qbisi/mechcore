@@ -1,6 +1,6 @@
 # Dominion Core on a blue formation of Crawlers, a Fortress far behind,
 # against two Arclights. Every Crawler wears it: the Fortress stands while
-# any Crawler lives, and dies, credited to no one, on tick 132, after the
+# any Crawler lives, and dies, in the collapse, on tick 132, after the
 # last Crawler. Red wins on tick 132.
 
 kind: fight
@@ -24,4 +24,4 @@ outcome:
     - {index: 0, exp: 112}
     - {index: 1, exp: 80}
 ticks: 132
-hash: 27:21e0c5bbc39df61babe188b9676b94d6cee82071d86e27c774f8c7e766e7098d
+hash: 28:d88ff34f1151ccf1e89c26c97e7e5ebb46fef24baf6e47853c66c195eb821dee

@@ -68,6 +68,6 @@ asserts:
       ordinal;
   rows:
   - [256, damage, 6, 7, null]
-  - [256, building_destroyed, null, null, 7]
+  - [256, building_destroyed, 6, null, 7]
 ticks: 1679
-hash: 27:73a44f7e2e821d71a27e2ba440687b6506fe1c745e26f0131ed4a14c43b9162b
+hash: 28:d90917a3e0e453d7290335e611889160c976b5ebdcd385b8d3e30c0fd7b2f093

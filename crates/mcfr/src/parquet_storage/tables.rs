@@ -6,11 +6,10 @@
 //! instrument channels beside them. What it answers is the stored form, with
 //! enum tags as the integers the format writes; [`column_tags`] names them.
 
-use std::{collections::BTreeMap, io::Read, path::Path};
+use std::{collections::BTreeMap, path::Path};
 
 use arrow_array::RecordBatch;
 use arrow_schema::{Fields, Schema, SchemaRef};
-use parquet::{arrow::arrow_reader::ParquetRecordBatchReaderBuilder, file::reader::ChunkReader};
 use serde::Serialize;
 
 use super::{
@@ -18,16 +17,17 @@ use super::{
     SKILL_MACHINE_STATES, TABLE_MEMBERS, building_schema, checked_builder, decode_domain,
     decode_kind, decode_motion, decode_shield_round_policy, decode_shield_source,
     decode_terrain_type, decode_visibility, formation_schema, instrument_channel,
-    object_ref_fields, open_members, projectile_schema, read_units, rebirth_schema, shield_schema,
+    object_ref_fields, open_members, projectile_schema, rebirth_schema, shield_schema,
     statistic_schema, terrain_schema, tick_fields, unit_schema,
 };
-use crate::{Error, LiveUnitState, MCFR_FORMAT, Result, event_table};
+use crate::{Error, Identities, Meta, Result, event_table};
 
 /// One recording's tables, read on demand.
 pub struct McfrTables {
     members: BTreeMap<String, MemberSlice>,
-    metadata: BTreeMap<String, String>,
-    layout_yaml: String,
+    metadata: Meta,
+    layout: mechcore_document::Layout,
+    identities: Identities,
 }
 
 /// Where a table's rows come from, and whether the content hash reads them.
@@ -40,73 +40,40 @@ pub enum TableOrigin {
 }
 
 impl McfrTables {
-    /// Opens a recording of the format this crate writes, reading its member
-    /// set and `ticks.parquet`'s file metadata and nothing else.
+    /// Opens the ZIP directory and three JSON members. Table data is read on demand.
     ///
     /// # Errors
     ///
-    /// Returns an error for a file that is not a recording, or one of another
-    /// format: its tables are not the ones this crate names.
+    /// Rejects malformed or unsupported recording headers.
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let members = open_members(path.as_ref())?;
-        let ticks = members
-            .get("ticks.parquet")
-            .cloned()
-            .ok_or_else(|| Error::invalid("missing ticks.parquet"))?;
-        let metadata = ParquetRecordBatchReaderBuilder::try_new(ticks)?
-            .schema()
-            .metadata()
-            .iter()
-            .map(|(key, value)| (key.clone(), value.clone()))
-            .collect::<BTreeMap<_, _>>();
-        match metadata.get("format") {
-            Some(format) if format == MCFR_FORMAT => {}
-            Some(format) => {
-                return Err(Error::invalid(format!(
-                    "unsupported MCFR format {format:?}; this reader reads {MCFR_FORMAT}"
-                )));
-            }
-            None => return Err(Error::invalid("ticks.parquet names no format")),
-        }
-        let settlement: crate::Settlement = super::canonical::decode(
-            metadata
-                .get("settlement")
-                .ok_or_else(|| Error::invalid("missing settlement"))?
-                .as_bytes(),
-            "settlement",
-        )?;
-        settlement.validate()?;
-        let layout = members
-            .get("layout.yaml")
-            .cloned()
-            .ok_or_else(|| Error::invalid("missing layout.yaml"))?;
-        let mut bytes = Vec::new();
-        layout.get_read(0)?.read_to_end(&mut bytes)?;
-        let layout_yaml =
-            String::from_utf8(bytes).map_err(|_| Error::invalid("layout.yaml is not UTF-8"))?;
+        let (metadata, layout, identities) = super::read_headers(&members)?;
         Ok(Self {
             members,
             metadata,
-            layout_yaml,
+            layout,
+            identities,
         })
     }
 
-    /// `ticks.parquet`'s key-value metadata, by key.
     #[must_use]
-    pub const fn metadata(&self) -> &BTreeMap<String, String> {
+    pub const fn meta(&self) -> &Meta {
         &self.metadata
     }
 
-    /// The game build stated in `ticks.parquet`'s metadata, if present.
     #[must_use]
-    pub fn game_build(&self) -> Option<&str> {
-        self.metadata.get("game_build").map(String::as_str)
+    pub fn game_build(&self) -> &str {
+        &self.metadata.game_build
     }
 
-    /// The embedded layout, as stored.
     #[must_use]
-    pub fn layout_yaml(&self) -> &str {
-        &self.layout_yaml
+    pub const fn layout(&self) -> &mechcore_document::Layout {
+        &self.layout
+    }
+
+    #[must_use]
+    pub const fn identities(&self) -> &Identities {
+        &self.identities
     }
 
     /// Every table the recording answers, in container order: `ticks`, the
@@ -153,9 +120,7 @@ impl McfrTables {
     /// channel whose footer does not read.
     pub fn schema(&self, table: &str) -> Result<SchemaRef> {
         if let Some(member) = self.instrument_member(table) {
-            return Ok(ParquetRecordBatchReaderBuilder::try_new(member)?
-                .schema()
-                .clone());
+            return Ok(super::instrument_builder(member, table)?.schema().clone());
         }
         fixed_schema(table).ok_or_else(|| unknown(table))
     }
@@ -169,7 +134,7 @@ impl McfrTables {
     /// whose stored schema is not the format's.
     pub fn batches(&self, table: &str) -> Result<Vec<RecordBatch>> {
         let builder = if let Some(member) = self.instrument_member(table) {
-            ParquetRecordBatchReaderBuilder::try_new(member)?
+            super::instrument_builder(member, table)?
         } else {
             let schema = fixed_schema(table).ok_or_else(|| unknown(table))?;
             let Some(member) = self.members.get(&format!("{table}.parquet")).cloned() else {
@@ -180,25 +145,6 @@ impl McfrTables {
         Ok(builder
             .build()?
             .collect::<std::result::Result<Vec<_>, _>>()?)
-    }
-
-    /// The live units one tick holds, in stored order, decoded as the model
-    /// holds them: what a reader that matches the recording to its layout
-    /// reads, without decoding any other table.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for a units table whose stored schema is not the
-    /// format's.
-    pub fn live_units(&self, tick: u32) -> Result<Vec<LiveUnitState>> {
-        let Some(member) = self.members.get("units.parquet").cloned() else {
-            return Ok(Vec::new());
-        };
-        Ok(read_units(member)?
-            .into_iter()
-            .filter(|(at, _)| *at == tick)
-            .map(|(_, unit)| unit)
-            .collect())
     }
 
     /// A per-tick table's schema, the format's own whether a recording
@@ -257,6 +203,7 @@ pub fn column_tags(table: &str, path: &[&str], parent: &Fields) -> Option<Vec<(u
         ("units", ["skills", "enabled", "state"]) => positional(&SKILL_MACHINE_STATES),
         ("units", ["skills", "enabled", "attack_phase"]) => positional(&ATTACK_PHASES),
         ("statistics", ["recorder"]) => positional(&RECORDER_KINDS),
+        ("rebirths", ["action"]) => positional(&super::REBIRTH_ACTIONS),
         ("shields" | "events", ["source_kind"]) => decoded(decode_shield_source),
         ("shields", ["round_policy"]) => decoded(decode_shield_round_policy),
         ("terrains" | "events", ["terrain_type"]) => decoded(decode_terrain_type),

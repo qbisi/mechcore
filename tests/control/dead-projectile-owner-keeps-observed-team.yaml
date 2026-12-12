@@ -1,10 +1,7 @@
-# Projectile trace attribution keeps a dead controlled owner's observed side.
-#
-# The complete generated layout: Mustang 24 fires projectile 56 for blue at
-# 62, is controlled onto red before 67, and dies at 68. The projectile deals
-# damage for blue at 69, but its removal names the owner's last observed red
-# side. Damage provenance remains the projectile's cached launch side.
-# Control: last-translation-with-final-projectiles.yaml, a turn with shots in flight.
+# Fang 24 fires projectile 56 for blue at tick 62, turns red on tick 63
+# and dies on tick 68. The projectile deals damage for blue on tick 69.
+# Its removal names the owner's last observed team, red.
+# Control: last-translation-with-final-projectiles.yaml.
 
 kind: fight
 source: game
@@ -62,4 +59,4 @@ asserts:
   - [69, damage, 0]
   - [69, projectile_removed, 1]
 ticks: 626
-hash: 27:86420e6d09e582428dff6dc75213669d98ce315bb71082d687d6231d9d236e14
+hash: 28:91404983464bbf87bfc860c34c2a9a10d8647cfdb48c9849cca9ad9a4839ec57

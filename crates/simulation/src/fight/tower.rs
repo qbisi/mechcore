@@ -84,6 +84,8 @@ pub(in crate::fight) struct RunningBuff {
     /// `Buff.source`: the actor that first added it, which `Buff.Reset`
     /// keeps unless the buff summons.
     source_actor: Option<ObjectRef>,
+    /// Causal source fixed when the life-change controller is initialized.
+    cause: Option<ObjectRef>,
     /// `IsDisableTechnology`: while it runs, `BuffManager` holds the unit's
     /// `DisableTechnology` count above zero.
     disables_technology: bool,
@@ -204,8 +206,8 @@ struct StackStep {
 pub(in crate::fight) struct StackRule {
     pub(in crate::fight) max: u32,
     pub(in crate::fight) condition: StackCondition,
-    /// Whether its unit's main skill's hit sets its stack back to none.
-    pub(in crate::fight) resets_on_main_hit: bool,
+    /// Whether damage by the unit's projectile resets its stack.
+    pub(in crate::fight) resets_on_projectile_hit: bool,
 }
 
 /// A buff source's chance that is never drawn: `BuffSystem.DoAddBuff` adds
@@ -476,18 +478,18 @@ impl super::Actor {
         }
     }
 
-    /// `FightMech.PerformMainSkillHitted` after a projectile of the unit's
-    /// main skill hits: each stacking buff whose `BuffAdditiveStackResetHittedController`
+    /// `FightMech.PerformSkillHitted` after a projectile deals damage.
+    /// Each stacking buff whose `BuffAdditiveStackResetHittedController`
     /// registered with it runs `IBEC_AdditiveEffectBuff.ResetAdditiveStackNormal`,
     /// its stack and the stack it is written at back to none and its rates
     /// written at none (`Buff.RefreshEffect`). Its step runs on.
-    pub(in crate::fight) fn reset_stacks_on_main_hit(&mut self) -> Result<()> {
+    pub(in crate::fight) fn reset_stacks_on_projectile_hit(&mut self) -> Result<()> {
         let mut reset = false;
         for index in 0..self.buffs.len() {
             let Some(stack) = self.buffs[index].stack.as_mut() else {
                 continue;
             };
-            if !stack.rule.resets_on_main_hit {
+            if !stack.rule.resets_on_projectile_hit {
                 continue;
             }
             stack.count = 0;
@@ -854,12 +856,19 @@ impl Simulation {
                 .clear_self_buffs(events)?;
         }
         if row.current_life_rate != 0 {
-            self.change_current_life(actor_id, team, row.current_life_rate, events)?;
+            // Buff.ReEnableDisposableEffect runs before Buff.Reset. The
+            // controller still belongs to the first wave. Only the
+            // application event below names the wave renewing the buff.
+            self.change_current_life(
+                actor_id,
+                (running.team, running.cause),
+                row.current_life_rate,
+                events,
+            )?;
         }
-        events.push(buff_applied(
-            ObjectRef::new(ObjectKind::Unit, actor_id),
-            &running,
-        ));
+        let mut application = buff_applied(ObjectRef::new(ObjectKind::Unit, actor_id), &running);
+        application.source = source;
+        events.push(application);
         Ok(())
     }
 
@@ -871,7 +880,7 @@ impl Simulation {
     fn change_current_life(
         &mut self,
         actor_id: u64,
-        team: u32,
+        cause: (u32, Option<ObjectRef>),
         rate: i64,
         events: &mut Vec<Event>,
     ) -> Result<()> {
@@ -879,7 +888,7 @@ impl Simulation {
         match change.cmp(&0) {
             std::cmp::Ordering::Less => {
                 let target = super::FightActorRef::Unit(actor_id);
-                self.hit_with_no_object(target, team, (-change, false), true, events)
+                self.hit_with_no_object(target, cause, (-change, false), true, events)
             }
             std::cmp::Ordering::Equal => Ok(()),
             std::cmp::Ordering::Greater => Err(Error::new(format!(
@@ -1174,7 +1183,7 @@ impl Simulation {
         running.step = 0;
         actor.step_stack(index)?;
         let running = &actor.buffs[index];
-        let (rate, team) = (running.life_change_rate, running.team);
+        let (rate, cause) = (running.life_change_rate, (running.team, running.cause));
         if rate == 0 {
             return Ok(());
         }
@@ -1186,7 +1195,7 @@ impl Simulation {
         match change.cmp(&0) {
             std::cmp::Ordering::Less => {
                 let target = super::FightActorRef::Unit(actor_id);
-                self.hit_with_no_object(target, team, (-change, false), true, events)?;
+                self.hit_with_no_object(target, cause, (-change, false), true, events)?;
             }
             std::cmp::Ordering::Equal => {}
             std::cmp::Ordering::Greater => {
@@ -1430,7 +1439,9 @@ fn add_buff(
         source: row.source,
         entries: entries.clone(),
         held,
-        source_actor,
+        cause: source_actor,
+        source_actor: source_actor
+            .filter(|source| matches!(source.kind, ObjectKind::Unit | ObjectKind::Building)),
         disables_technology: row.disables_technology,
         invincible: row.invincible,
         disables_recover: row.disables_recover,

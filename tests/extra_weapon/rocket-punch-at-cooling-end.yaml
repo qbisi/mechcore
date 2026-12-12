@@ -1,7 +1,7 @@
-# A Fortress finishes cooling and Rocket Punch takes the main skill place
-# in the same tick, 112. Later skills see the new idle state immediately;
-# the idle state itself first updates next tick. Complete native trajectory
-# and blue/red core damage 0/359. Control: rocket-punch-rhinos.yaml.
+# Rocket Punch locks the Fortress's main skill as it finishes cooling on
+# tick 112. Its attack enters the before phase on tick 113. The main
+# skill stays locked through tick 119 and reads idle on tick 120.
+# Control: rocket-punch-rhinos.yaml.
 
 kind: fight
 source: game
@@ -55,7 +55,7 @@ asserts:
     SELECT tick, skill_slot, enabled__state, enabled__attack_count,
            enabled__perform_count
     FROM units__skills
-    WHERE unit_id = 7 AND skill_slot IN (0, 2)
+    WHERE unit_id = 3 AND skill_slot IN (0, 2)
       AND tick BETWEEN 111 AND 113
     ORDER BY tick, skill_slot;
   rows:
@@ -66,4 +66,4 @@ asserts:
   - [113, 0, lock, -1, 0]
   - [113, 2, attack, 0, 0]
 ticks: 1154
-hash: 27:51dfbba8425eb56b95544ec3532bf415cf484ae5fee112f84174481b15448b75
+hash: 28:aa2f4403b7ce52db34a2b5e45d5ce53f1e6714a3f9ce7d03bc59d85be38ba617

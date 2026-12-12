@@ -26,12 +26,13 @@ outcome:
   red: {core_damage: 250}
 asserts:
 - sql: |
-    SELECT tick, type, object__id FROM events WHERE type = 'unit_died' ORDER BY tick;
+    SELECT tick, object__id, source__kind, source__id, reason
+    FROM ev_unit_died ORDER BY tick, ordinal;
   rows:
-  - [62, unit_died, 3]
-  - [62, unit_died, 4]
-  - [62, unit_died, 5]
-  - [62, unit_died, 6]
+  - [62, 3, battle_skill, 2, combat]
+  - [62, 4, battle_skill, 2, combat]
+  - [62, 5, battle_skill, 2, combat]
+  - [62, 6, battle_skill, 2, combat]
 - sql: |
     SELECT tick, unit_id, motion_state, velocity__x, velocity__z
     FROM units
@@ -49,4 +50,4 @@ asserts:
   - [84, 1, moving, 38653333695, 591894891]
   - [85, 1, idle, 38653333695, 591894891]
 ticks: 91
-hash: 27:bb12549c4e520bb9efc01306517fe361a583658e0a7ab6cd08fc45be6e985323
+hash: 28:27002eb5ba8bb036a1423d964c0e4be5b3203a63de8bd1924797568edf15af86

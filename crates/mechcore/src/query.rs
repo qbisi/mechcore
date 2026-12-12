@@ -473,12 +473,18 @@ impl Database {
         Ok(Answer { columns, rows })
     }
 
-    /// Fills every table one statement reads, which preparing it names to
-    /// the authorizer, through the views it reads too.
+    /// Find reads through views and attached schemas before executing a statement.
     fn fill_for(&mut self, statement: &str) -> Result<(), Failure> {
         self.read.lock().expect("one thread").clear();
-        drop(self.connection().prepare(statement).map_err(sqlite)?);
-        let read = std::mem::take(&mut *self.read.lock().expect("one thread"));
+        let explain = self
+            .connection()
+            .prepare(statement)
+            .map_err(sqlite)?
+            .is_explain();
+        let mut read = std::mem::take(&mut *self.read.lock().expect("one thread"));
+        if explain == 0 {
+            self.scanned_tables(statement, &mut read).map_err(sqlite)?;
+        }
         for recording in &mut self.recordings {
             let tables = read
                 .iter()
@@ -486,6 +492,49 @@ impl Database {
                 .map(|(_, table)| table.clone())
                 .collect();
             recording.fill(&tables)?;
+        }
+        Ok(())
+    }
+
+    // SQLite's authorizer reports column reads. For count(*) over JOIN
+    // USING it can omit the entire left input, including inside a view.
+    // The bundled SQLite's OpenRead and ReopenIdx name the actual B-tree by
+    // root page (P2) and database number (P3). Resolve both tables and
+    // covering indexes to their owners, independent of SQL aliases.
+    fn scanned_tables(
+        &self,
+        sql: &str,
+        read: &mut BTreeSet<(String, String)>,
+    ) -> rusqlite::Result<()> {
+        let connection = self.connection();
+        let mut plan = connection.prepare(&format!("EXPLAIN {sql}"))?;
+        let mut operations = plan.raw_query();
+        let mut roots = BTreeSet::new();
+        while let Some(op) = operations.next()? {
+            if matches!(op.get_ref(1)?.as_str()?, "OpenRead" | "ReopenIdx") {
+                roots.insert((op.get::<_, i64>(4)?, op.get::<_, i64>(3)?));
+            }
+        }
+        if roots.is_empty() {
+            return Ok(());
+        }
+        let mut list = connection.prepare("PRAGMA database_list")?;
+        let mut databases = list.query([])?;
+        while let Some(row) = databases.next()? {
+            let index: i64 = row.get(0)?;
+            let schema: String = row.get(1)?;
+            let Some(recording) = self.recordings.iter().find(|r| r.schema == schema) else {
+                continue;
+            };
+            let mut objects = recording
+                .connection
+                .prepare("SELECT rootpage, tbl_name FROM main.sqlite_schema WHERE rootpage > 0")?;
+            let mut pages = objects.query([])?;
+            while let Some(page) = pages.next()? {
+                if roots.contains(&(index, page.get(0)?)) {
+                    read.insert((schema.clone(), page.get(1)?));
+                }
+            }
         }
         Ok(())
     }
@@ -541,9 +590,10 @@ fn functions(connection: &Connection) -> Result<(), Failure> {
     Ok(())
 }
 
-/// Makes one recording's tables, views and `meta`, every table empty.
+/// Make one recording's tables and views. Headers are already open and can
+/// populate all their tables together. Parquet members stay lazy.
 fn make(
-    connection: &Connection,
+    connection: &rusqlite::Transaction<'_>,
     input: &Path,
     recording: &McfrTables,
     members: &BTreeMap<String, Table>,
@@ -556,18 +606,18 @@ fn make(
     connection
         .execute_batch(
             "CREATE TABLE mechcore_filled (name TEXT PRIMARY KEY);
-             CREATE TABLE meta (key TEXT NOT NULL, value TEXT NOT NULL);
+             CREATE TABLE meta (key TEXT NOT NULL PRIMARY KEY, value TEXT NOT NULL);
              CREATE VIEW fight AS SELECT
                (SELECT value FROM meta WHERE key = 'producer') AS producer,
                (SELECT value FROM meta WHERE key = 'game_build') AS game_build,
                (SELECT value FROM meta WHERE key = 'format') AS format,
+               (SELECT value FROM meta WHERE key = 'hash_profile') AS hash_profile,
                (SELECT value FROM meta WHERE key = 'result_hash') AS result_hash,
                CAST((SELECT value FROM meta WHERE key = 'tick_count') AS INTEGER) AS tick_count,
                CAST((SELECT value FROM meta WHERE key = 'terminal_tick') AS INTEGER) AS terminal_tick,
                json_extract((SELECT value FROM meta WHERE key = 'durable_context'), '$.combat_round') AS combat_round;",
         )
         .map_err(sqlite)?;
-    connection.execute_batch(layout::CREATE).map_err(sqlite)?;
     connection.execute_batch(
         "CREATE VIEW settlement_teams AS
          SELECT json_extract(value, '$.team_id') AS team_id,
@@ -594,15 +644,37 @@ fn make(
     let mut insert = connection
         .prepare("INSERT INTO meta (key, value) VALUES (?1, ?2)")
         .map_err(sqlite)?;
-    for (key, value) in recording.metadata() {
-        insert.execute((key, value)).map_err(sqlite)?;
+    let encode = |error: serde_json::Error| Failure::failed(error.to_string());
+    let mut meta = serde_json::to_value(recording.meta()).map_err(encode)?;
+    meta.sort_all_objects();
+    let Value::Object(meta) = meta else {
+        return Err(Failure::failed("meta.json must be an object"));
+    };
+    for (key, value) in meta {
+        let text = if let Value::String(text) = value {
+            text
+        } else {
+            value.to_string()
+        };
+        insert.execute((key, text)).map_err(sqlite)?;
     }
+    let layout =
+        mechcore_document::layout::canonical_json(recording.layout()).map_err(Failure::failed)?;
+    insert.execute(("layout.json", layout)).map_err(sqlite)?;
+    let mut identities = serde_json::to_value(recording.identities()).map_err(encode)?;
+    identities.sort_all_objects();
     insert
-        .execute(("layout.yaml", recording.layout_yaml()))
+        .execute(("identities.json", identities.to_string()))
         .map_err(sqlite)?;
     insert
         .execute(("path", input.display().to_string()))
         .map_err(sqlite)?;
+    // SQLite may omit one side of a JOIN USING from the authorizer's
+    // reads for count(*). Never leave a linked header table partly filled.
+    for table in layout::TABLES {
+        table.create(connection).map_err(sqlite)?;
+        table.fill(connection, recording.layout()).map_err(sqlite)?;
+    }
     Ok(())
 }
 
@@ -629,7 +701,7 @@ fn settlement_schema(database: Option<&str>) -> Vec<SchemaTable> {
         tables.push(SchemaTable {
             database: database.map(str::to_owned),
             name: name.to_owned(),
-            member: "ticks.parquet metadata settlement".to_owned(),
+            member: "meta.json".to_owned(),
             origin: "settlement",
             key: key.iter().map(|key| (*key).to_owned()).collect(),
             columns: columns
@@ -759,26 +831,6 @@ impl Attached {
             transaction.commit().map_err(sqlite)?;
             self.filled.extend(wanted);
         }
-        if layout::TABLES
-            .iter()
-            .any(|table| read.contains(*table) && !self.filled.contains(*table))
-        {
-            let transaction = self
-                .connection
-                .transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(sqlite)?;
-            let tables = layout::TABLES
-                .iter()
-                .map(|table| (*table).to_owned())
-                .collect::<BTreeSet<_>>();
-            if filled(&transaction)?.is_disjoint(&tables) {
-                layout::fill(&transaction, &self.recording)
-                    .map_err(|error| Failure::failed(format!("layout.yaml: {error}")))?;
-                record_filled(&transaction, &tables)?;
-            }
-            transaction.commit().map_err(sqlite)?;
-            self.filled.extend(tables);
-        }
         Ok(())
     }
 
@@ -827,22 +879,31 @@ impl Attached {
             }
         }
         tables.extend(settlement_schema(database.as_deref()));
-        for table in layout::TABLES {
+        for (name, origin, key) in layout::TABLES
+            .iter()
+            .map(|table| (table.name, table.origin(), table.key))
+            .chain([("meta", "meta", &["key"][..]), ("fight", "meta", &[][..])])
+        {
+            let member = format!("{origin}.json");
             let mut statement = self
                 .connection
-                .prepare(&format!("PRAGMA table_info(\"{table}\")"))
+                .prepare(&format!("PRAGMA table_info(\"{name}\")"))
                 .map_err(sqlite)?;
             let columns = statement
                 .query_map([], |row| {
                     Ok(SchemaColumn {
                         name: row.get(1)?,
                         sql_type: match row.get::<_, String>(2)?.as_str() {
+                            _ if name == "fight" => match row.get::<_, String>(1)?.as_str() {
+                                "tick_count" | "terminal_tick" | "combat_round" => "INTEGER",
+                                _ => "TEXT",
+                            },
                             "INTEGER" => "INTEGER",
                             "TEXT" => "TEXT",
                             _ => "ANY",
                         },
-                        nullable: row.get::<_, i64>(3)? == 0,
-                        path: "layout.yaml".to_owned(),
+                        nullable: name != "fight" && row.get::<_, i64>(3)? == 0,
+                        path: member.clone(),
                         tags: None,
                     })
                 })
@@ -851,13 +912,10 @@ impl Attached {
                 .map_err(sqlite)?;
             tables.push(SchemaTable {
                 database: database.clone(),
-                name: (*table).to_owned(),
-                member: "layout.yaml".to_owned(),
-                origin: "layout",
-                key: layout::key(table)
-                    .iter()
-                    .map(|name| (*name).to_owned())
-                    .collect(),
+                name: name.to_owned(),
+                member,
+                origin,
+                key: key.iter().map(|name| (*name).to_owned()).collect(),
                 columns,
             });
         }

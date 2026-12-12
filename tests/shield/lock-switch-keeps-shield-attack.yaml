@@ -1,6 +1,6 @@
 # Steel Balls keep attacking a shield as their dead lock is replaced.
-# Fang 3 dies at t491. Steel Balls 11 and 14 take Fortress 6 at t492,
-# continuing their attack and unit 14's shield hit on that tick. The native
+# Fang 11 dies at t491. Steel Balls 3 and 6 take Fortress 1 at t492,
+# continuing their attack and unit 6's shield hit on that tick. The native
 # quick-switch guard compares attackTarget, null on both sides of the shield
 # replacement, rather than the lock used for range and angle.
 # Full generated layout, native repeats 1437 ticks and core damage 0/351.
@@ -52,17 +52,17 @@ outcome:
     - {source: contraption, index: 0, retained: false}
 asserts:
 - sql: |-
-    SELECT tick,unit_id,enabled__lock_target__id,enabled__attack_target__id,enabled__state,enabled__attack_count,enabled__perform_count FROM units__skills WHERE tick BETWEEN 491 AND 493 AND unit_id IN (11,14) ORDER BY tick,unit_id
+    SELECT tick,unit_id,enabled__lock_target__id,enabled__attack_target__id,enabled__state,enabled__attack_count,enabled__perform_count FROM units__skills WHERE tick BETWEEN 491 AND 493 AND unit_id IN (3,6) ORDER BY tick,unit_id
   rows:
-  - [491, 11, 3, null, attack, 18, 19]
-  - [491, 14, 3, null, attack, 17, 18]
-  - [492, 11, 6, null, attack, 18, 19]
-  - [492, 14, 6, null, attack, 18, 19]
-  - [493, 11, 6, null, attack, 19, 20]
-  - [493, 14, 6, null, attack, 18, 19]
+  - [491, 3, 11, null, attack, 18, 19]
+  - [491, 6, 11, null, attack, 17, 18]
+  - [492, 3, 1, null, attack, 18, 19]
+  - [492, 6, 1, null, attack, 18, 19]
+  - [493, 3, 1, null, attack, 19, 20]
+  - [493, 6, 1, null, attack, 18, 19]
 - sql: |-
-    SELECT tick,source__id,target__kind,target__id,amount,skill_slot FROM events WHERE tick=492 AND type='damage' AND source__id=14 ORDER BY ordinal
+    SELECT tick,source__id,target__kind,target__id,amount,skill_slot FROM events WHERE tick=492 AND type='damage' AND source__kind='unit' AND source__id=6 ORDER BY ordinal
   rows:
-  - [492, 14, shield, 1, 5136, 0]
+  - [492, 6, shield, 1, 5136, 0]
 ticks: 1437
-hash: 27:1475e9f4a6e7c89c14940fde3a7c20aec19067301cc1381ff25c0dd9e290387f
+hash: 28:259c0e8b03952bab425ed629c6305fc5c03141adbc10b32f75db83bd276e5a15

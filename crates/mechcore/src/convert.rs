@@ -304,7 +304,7 @@ fn projected(
         Kind::Fight => mechcore_document::fight::parse_yaml(bytes)
             .map(|fight| mechcore_document::fight::project(&fight))
             .map_err(Failure::refused),
-        Kind::Mcfr => crate::scene::layout(&crate::outcome::open(&request.input)?),
+        Kind::Mcfr => Ok(crate::outcome::open(&request.input)?.layout().clone()),
         Kind::Match => match_layout(bytes, request.round),
         Kind::Grbr => {
             let selected = mechcore_document::record::select_round(bytes, request.round)

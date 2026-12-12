@@ -53,15 +53,16 @@ outcome:
     - {index: 0, retained: false}
 asserts:
 - sql: |-
-    SELECT tick,object__id,position__x,position__z FROM events WHERE type='unit_created' AND unit_type_id=9 AND team_id=1 ORDER BY tick,ordinal
+    SELECT tick, object__id, position__x, position__z, source__kind, source__id
+    FROM ev_unit_created WHERE unit_type_id = 9 AND team_id = 1 ORDER BY tick, ordinal
   rows:
-  - [1, 7, -353783917354, 610148671469]
-  - [1, 8, -311037794394, 606140344819]
-  - [1, 9, -268291671434, 602132018169]
-  - [1, 10, -225545548474, 598123691519]
-  - [81, 20, 1316901975197, -583220923985]
-  - [81, 21, 1262756019837, -420112803785]
-  - [81, 22, 1276292508677, -460889833835]
-  - [81, 23, 1289828997517, -501666863885]
+  - [1, 7, -353783917354, 610148671469, unit, 6]
+  - [1, 8, -311037794394, 606140344819, unit, 6]
+  - [1, 9, -268291671434, 602132018169, unit, 6]
+  - [1, 10, -225545548474, 598123691519, unit, 6]
+  - [81, 20, 1316901975197, -583220923985, unit, 4]
+  - [81, 21, 1262756019837, -420112803785, unit, 4]
+  - [81, 22, 1276292508677, -460889833835, unit, 4]
+  - [81, 23, 1289828997517, -501666863885, unit, 4]
 ticks: 1459
-hash: 27:2787fbcae5802f0b42a5f2fe876b0e33608afd6eb68b7c38ae3ac4a0c20517cd
+hash: 28:7d2da90181f3a29a3cbb09d1379bddeb208754735b88db7a17e3d12f06eb67e2

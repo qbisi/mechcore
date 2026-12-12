@@ -352,7 +352,6 @@ impl Simulation {
             .iter()
             .map(|entry| entry.target)
             .collect::<Vec<_>>();
-        let mut turned = Vec::new();
         for target in keys {
             let Some(entry) = self
                 .translations
@@ -386,97 +385,12 @@ impl Simulation {
                 .unwrap_or_default();
             if let (true, Some((team, kept))) = (due, turner)
                 && self.change_team(target, (team, &kept), step, events)?
+                && recovery_q32 > 0
             {
-                if recovery_q32 > 0 {
-                    self.recover_turned(target, recovery_q32, events)?;
-                }
-                if !self.actors[&target].summoned
-                    && self.actors[&target].placement.team != self.actors[&target].original_team
-                    && !self.ids.turned_formations.contains_key(&target)
-                {
-                    turned.push(target);
-                }
+                self.recover_turned(target, recovery_q32, events)?;
             }
         }
-        self.turned_unnamed.append(&mut turned);
         Ok(())
-    }
-
-    /// The formation a turned unit is recorded under: `FightMech.GetMechTeam`
-    /// answers none away from its original side, so the recorder numbers
-    /// one for the unit itself
-    /// as it first records it, walking the units by side, then by where they
-    /// stand, `z` before `x`. The units turned on one tick take their
-    /// formations in that order as the tick ends, wherever they stood as they
-    /// turned: six Crawlers Multi Control turned at once number by how far
-    /// up the field each stands. Only a unit's first turn needs numbering;
-    /// `capture.formation_ids` keeps its unit-pointer key across later turns.
-    /// Newly created units share this snapshot pass; creations not yet in
-    /// the snapshot take the following numbers in creation-event order.
-    /// A capture that dies before the snapshot consumes no formation number.
-    pub(in crate::fight) fn name_new_formations(&mut self, first: u64, events: &mut [Event]) {
-        if first == self.ids.next_formation {
-            return;
-        }
-        // capture_frame numbers newly captured and newly created units in
-        // one live-unit pass. Unobserved creations follow in trace order.
-        let mut formations = (first..self.ids.next_formation)
-            .filter(|formation| {
-                self.actors
-                    .values()
-                    .any(|actor| actor.alive() && actor.placement.formation_id == *formation)
-                    || events.iter().any(|event| {
-                        matches!(event.payload, EventPayload::UnitCreated { formation_id, .. }
-                        if formation_id == *formation)
-                    })
-            })
-            .collect::<Vec<_>>();
-        formations.sort_by_key(|formation| {
-            self.actors
-                .values()
-                .find(|actor| actor.alive() && actor.placement.formation_id == *formation)
-                .map_or((true, 0, 0, 0, *formation), |actor| {
-                    (
-                        false,
-                        actor.placement.team,
-                        actor.z_q32,
-                        actor.x_q32,
-                        *formation,
-                    )
-                })
-        });
-        self.ids.next_formation = first + u64::try_from(formations.len()).unwrap_or(u64::MAX);
-        let renamed = formations
-            .into_iter()
-            .zip(first..self.ids.next_formation)
-            .collect::<BTreeMap<_, _>>();
-        let rename = |formation: &mut u64| {
-            if let Some(&recorded) = renamed.get(formation) {
-                *formation = recorded;
-            }
-        };
-        for actor in self.actors.values_mut() {
-            rename(&mut actor.placement.formation_id);
-        }
-        for appearing in &mut self.support.appearing {
-            rename(&mut appearing.actor.placement.formation_id);
-        }
-        for formation in self.ids.turned_formations.values_mut() {
-            rename(formation);
-        }
-        for event in events {
-            if let EventPayload::UnitCreated { formation_id, .. } = &mut event.payload {
-                rename(formation_id);
-            }
-        }
-        for id in std::mem::take(&mut self.turned_unnamed) {
-            let actor = &self.actors[&id];
-            if actor.alive() && actor.placement.team != actor.original_team {
-                self.ids
-                    .turned_formations
-                    .insert(id, actor.placement.formation_id);
-            }
-        }
     }
 
     /// A stroke that killed a turned unit: `DeadEffectSystem` queues it, and
@@ -518,6 +432,8 @@ impl Simulation {
             .expect("actor identity is stable")
             .placement
             .formation_id = formation_id;
+        // OnMechDead restores membership for death effects. Only a
+        // TeamTranslationSystem.Update capture emits UnitTeamChanged.
         self.returned_dead.insert(unit_id);
         self.important_unit_change_team(unit_id, old_team, events)?;
         Ok(())
@@ -757,23 +673,11 @@ impl Simulation {
                 tree.insert(unit, x_q32, z_q32, radius);
             }
         }
-        // It leaves its `MechTeam` for one of its own on the new side
-        // (`FightMech.GetMechTeam` answers none for a turned unit), and its
-        // skill lets go of what it was after and searches again. A summon
-        // has no `MechTeam` to leave, and keeps the formation it is recorded
-        // under.
-        let formation_id = if self.actors[&unit_id].summoned {
-            self.actors[&unit_id].placement.formation_id
-        } else if team == self.actors[&unit_id].original_team {
+        // GetMechTeam returns the original formation only on the deployment side.
+        let formation_id = if team == self.actors[&unit_id].original_team {
             self.actors[&unit_id].original_formation
-        } else if let Some(&formation_id) = self.ids.turned_formations.get(&unit_id) {
-            // capture.formation_ids retains the unit-pointer key even while
-            // GetMechTeam temporarily answers its original formation again.
-            formation_id
         } else {
-            let formation_id = self.ids.next_formation;
-            self.ids.next_formation += 1;
-            formation_id
+            0
         };
         let actor = self
             .actors
@@ -815,6 +719,16 @@ impl Simulation {
         for (skill_ref, offset) in locked {
             self.lock_changed_team(skill_ref, offset, step.saturating_sub(1));
         }
+        events.push(event(
+            Some(ObjectRef::new(ObjectKind::Unit, unit_id)),
+            None,
+            None,
+            None,
+            EventPayload::UnitTeamChanged {
+                previous_team_id: old_team,
+                new_team_id: team,
+            },
+        ));
         self.important_unit_change_team(unit_id, old_team, events)?;
         Ok(true)
     }

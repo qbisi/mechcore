@@ -43,35 +43,35 @@ outcome:
     - {index: 0, retained: false}
 asserts:
 - sql: |
-    SELECT type, object__id
-    FROM events
-    WHERE tick = 1401
-      AND type IN ('unit_created', 'unit_died')
-    ORDER BY ordinal;
+    SELECT e.type, e.object__id, e.source__kind, e.source__id,
+           i.origin, i.cause, i.parent_unit_id, i.formation_id
+    FROM events e JOIN identities_units i ON i.unit_id = e.object__id
+    WHERE e.tick = 1401 AND e.type IN ('unit_created', 'unit_died')
+    ORDER BY e.ordinal;
   rows:
-  - [unit_created, 21]
-  - [unit_created, 22]
-  - [unit_created, 26]
-  - [unit_created, 25]
-  - [unit_created, 23]
-  - [unit_created, 20]
-  - [unit_created, 14]
-  - [unit_created, 19]
-  - [unit_created, 15]
-  - [unit_created, 18]
-  - [unit_created, 27]
-  - [unit_created, 30]
-  - [unit_created, 24]
-  - [unit_created, 29]
-  - [unit_created, 28]
-  - [unit_created, 11]
-  - [unit_created, 13]
-  - [unit_created, 12]
-  - [unit_created, 17]
-  - [unit_created, 16]
-  - [unit_died, 5]
-  - [unit_died, 2]
-  - [unit_died, 3]
-  - [unit_died, 4]
+  - [unit_created, 21, unit, 5, produced, death_split, 5, null]
+  - [unit_created, 22, unit, 5, produced, death_split, 5, null]
+  - [unit_created, 26, unit, 5, produced, death_split, 5, null]
+  - [unit_created, 25, unit, 5, produced, death_split, 5, null]
+  - [unit_created, 23, unit, 5, produced, death_split, 5, null]
+  - [unit_created, 20, unit, 2, produced, death_split, 2, null]
+  - [unit_created, 14, unit, 2, produced, death_split, 2, null]
+  - [unit_created, 19, unit, 2, produced, death_split, 2, null]
+  - [unit_created, 15, unit, 2, produced, death_split, 2, null]
+  - [unit_created, 18, unit, 2, produced, death_split, 2, null]
+  - [unit_created, 27, unit, 3, produced, death_split, 3, null]
+  - [unit_created, 30, unit, 3, produced, death_split, 3, null]
+  - [unit_created, 24, unit, 3, produced, death_split, 3, null]
+  - [unit_created, 29, unit, 3, produced, death_split, 3, null]
+  - [unit_created, 28, unit, 3, produced, death_split, 3, null]
+  - [unit_created, 11, unit, 4, produced, death_split, 4, null]
+  - [unit_created, 13, unit, 4, produced, death_split, 4, null]
+  - [unit_created, 12, unit, 4, produced, death_split, 4, null]
+  - [unit_created, 17, unit, 4, produced, death_split, 4, null]
+  - [unit_created, 16, unit, 4, produced, death_split, 4, null]
+  - [unit_died, 5, unit, 7, deployed, null, null, 2]
+  - [unit_died, 2, unit, 7, deployed, null, null, 2]
+  - [unit_died, 3, unit, 7, deployed, null, null, 2]
+  - [unit_died, 4, unit, 7, deployed, null, null, 2]
 ticks: 1708
-hash: 27:68216c88b6a8f28a39205877a9ad485edf8197300e24285fd567df835ec5ad43
+hash: 28:b1ba4b73904d235b7ae74fed2247abc8d823f6ebaf5382253e99c536df912a1a

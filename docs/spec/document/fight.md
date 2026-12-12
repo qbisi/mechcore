@@ -155,7 +155,7 @@ layout = project(fight)
   - `alive` / `alive_reborn`：战终仍留在原始阵营存活的成员数与其中发生过重生的成员数（`alive_reborn <= alive`）；
   - `alive_turned`：战终时因阵营转换（黑客控制）而存活在敌方阵营的成员数（`alive_turned <= death_ticks.len() + reborn_death_ticks.len()`）；
   - `hp`：战终留在原始阵营存活成员的当前生命总和（`alive == 0` 时为 `0`）；
-  - `max_hp`：编队内各成员在其**最后一个有效帧**（存活者取终局快照，阵亡者取其生前最后一帧，创建当帧即亡取创建前最大生命）上的 `life.maximum` 之和（完整反映机械进化等帧内最大生命成长）；
+  - `max_hp`：编队内各成员在其**最后一个有效帧**（存活者取终局快照，阵亡者取其生前最后一帧，未进入任何存活快照的技能召唤物取身份清单的 `initial_max_life`，落地即亡时包含入场加成）上的 `life.maximum` 之和（完整反映机械进化等帧内最大生命成长）；
   - `damage` / `damage_real` / `damage_taken` / `kills`：取该编队对应原始阵营 `Formation` 统计（不含转投敌方后的友军伤害）；
   - `death_ticks`、`rebirth_death_ticks`（空时省略）与 `reborn_death_ticks`（空时省略）：三组互斥升序帧号列表，无冗余刻画成员在原始阵营的每次核心质量损失事件：
     - `death_ticks`：未曾在原始阵营完成重生即永久退出原始阵营的成员末次帧号（含永久阵亡帧、未完成重生读条即战终的死亡帧及直接转投敌方帧，单条代表 `1.0` 完整质量损失）；
@@ -166,7 +166,7 @@ layout = project(fight)
 - **固定双塔状态（`towers`）**：固定输出 `[energy_tower, research_center]` 两条 `{name, alive, hp, max_hp, destroyed_tick?}`，其中 `max_hp` 取自塔建筑最后一个有效帧；
 - **全量建筑统计（`constructions`）**：对本方每座 `layout.constructions` 稠密输出 `{index, alive_segments, hp, max_hp, destroyed_ticks, damage, damage_real, damage_taken, kills}`（`max_hp` 取各节最后一个有效帧之和）；
 - **稠密护盾与拦截器明细（`shields`、`interceptors`）**：
-  - `shields` 包含全部开局护盾装置（`shield`）、滞留护盾（`Standing::Shield`）及本回合 `shield_airdrop` 释放条目，每项附 `{energy, max_energy, destroyed_tick?}`。凡开局或战中已落地且战斗结束时仍有剩余能量者（`energy > 0`，`destroyed_tick` 省略），均跨回合留存并在下回合回满能量（`retained: true`）；战中被击破归零者记 `retained: false, energy: 0, destroyed_tick: <tick>`；未在战斗结束前落地的空投护盾记 `retained: false, energy: 0, max_energy: 0`（`destroyed_tick` 省略）；
+  - `shields` 包含全部开局护盾装置（`shield`）、滞留护盾（`Standing::Shield`）及本回合 `shield_airdrop` 释放条目，每项附 `{energy, max_energy, destroyed_tick?}`。凡开局或战中已落地且战斗结束时仍有剩余能量者（`energy > 0`，`destroyed_tick` 省略），均跨回合留存并在下回合回满能量（`retained: true`）；战中被击破归零者记 `retained: false, energy: 0, destroyed_tick: <tick>`；落地即破且全程无快照的护盾取身份清单的 `initial_max_energy` 作为上限；未在战斗结束前落地的空投护盾记 `retained: false, energy: 0, max_energy: 0`（`destroyed_tick` 省略）；
   - `interceptors` 包含本方全部 `interceptor`，每项附 `{hp, max_hp, destroyed_tick?}`；
 - **稠密哨兵导弹明细（`missiles`）**：包含本方全部 `missile`，按触发与归宿区分：
   - 未触发留存：`{index, retained: true, status: untriggered}`；

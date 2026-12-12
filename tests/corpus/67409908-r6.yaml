@@ -1,6 +1,7 @@
-# Projected round 6 of corpus match sample 20261016--67409908-r6. The native
-# game fights the projected layout; Photon Coating targets retain prepared
-# actor/quadtree order.
+# Photon Coating in projected round 6 of corpus match 20261016--67409908-r6.
+# Unit 345 first applies the buff to 40 targets in the prepared actor and
+# quadtree order. Unit 347 then refreshes it on 267, 315 and 323. Those
+# events name 347 while the live buffs keep their original source 345.
 
 kind: fight
 source: game
@@ -104,55 +105,56 @@ outcome:
     - {index: 19, exp: 314}
 asserts:
 - sql: |
-    SELECT target__id
-    FROM events
-    WHERE tick = 9
-      AND source__id = 345
-      AND buff_id = 10001
-    ORDER BY ordinal;
+    SELECT e.target__id, e.source__kind, e.source__id
+    FROM ev_buff_applied e
+    JOIN units__buffs b ON b.tick = e.tick AND b.unit_id = e.target__id
+      AND b.data__kind = 'buff' AND b.data__id = e.buff_id
+    WHERE e.tick = 9 AND e.target__kind = 'unit' AND e.buff_id = 10001
+      AND b.source__kind = 'unit' AND b.source__id = 345
+    ORDER BY e.ordinal;
   rows:
-  - [252]
-  - [247]
-  - [288]
-  - [276]
-  - [262]
-  - [267]
-  - [268]
-  - [311]
-  - [315]
-  - [323]
-  - [324]
-  - [337]
-  - [298]
-  - [299]
-  - [295]
-  - [293]
-  - [292]
-  - [291]
-  - [257]
-  - [255]
-  - [253]
-  - [258]
-  - [259]
-  - [307]
-  - [312]
-  - [319]
-  - [335]
-  - [338]
-  - [345]
-  - [245]
-  - [302]
-  - [297]
-  - [296]
-  - [294]
-  - [256]
-  - [254]
-  - [260]
-  - [308]
-  - [309]
-  - [325]
-  - [267]
-  - [315]
-  - [323]
+  - [252, unit, 345]
+  - [247, unit, 345]
+  - [288, unit, 345]
+  - [276, unit, 345]
+  - [262, unit, 345]
+  - [267, unit, 345]
+  - [268, unit, 345]
+  - [311, unit, 345]
+  - [315, unit, 345]
+  - [323, unit, 345]
+  - [324, unit, 345]
+  - [337, unit, 345]
+  - [298, unit, 345]
+  - [299, unit, 345]
+  - [295, unit, 345]
+  - [293, unit, 345]
+  - [292, unit, 345]
+  - [291, unit, 345]
+  - [257, unit, 345]
+  - [255, unit, 345]
+  - [253, unit, 345]
+  - [258, unit, 345]
+  - [259, unit, 345]
+  - [307, unit, 345]
+  - [312, unit, 345]
+  - [319, unit, 345]
+  - [335, unit, 345]
+  - [338, unit, 345]
+  - [345, unit, 345]
+  - [245, unit, 345]
+  - [302, unit, 345]
+  - [297, unit, 345]
+  - [296, unit, 345]
+  - [294, unit, 345]
+  - [256, unit, 345]
+  - [254, unit, 345]
+  - [260, unit, 345]
+  - [308, unit, 345]
+  - [309, unit, 345]
+  - [325, unit, 345]
+  - [267, unit, 347]
+  - [315, unit, 347]
+  - [323, unit, 347]
 ticks: 734
-hash: 27:eef2846feb1ae057d9e24be626b29594c90c673111f2938f3ff06c5d40d18b58
+hash: 28:dc5740d10664505aa8420676bc1109a21dcc5030466d3ba749f7a5d4f882e18f

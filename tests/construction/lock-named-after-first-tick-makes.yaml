@@ -1,10 +1,7 @@
-# A construction's lock names its target as the recording numbers the units
-# of its first snapshot. Red's Fortress makes its Fangs with Fang Production
-# on tick 1, and they join at once, so the first snapshot counts them among
-# the initial units and numbers the Fortress among them by position. Blue's
-# Rapid-Fire Turret locks the Fortress as tick 1 begins, before the Fangs are
-# made, and the recording names that lock by the Fortress's number in the
-# first snapshot, unit 6, not by the number it took before the Fangs.
+# Blue's Rapid-Fire Turret locks red's Fortress as tick 1 begins, before
+# Fang Production makes its eight Fangs. The Fortress keeps deployment ID 2
+# in the turret's lock and in the first snapshot. The Fangs join on that
+# tick as units 3 through 10, with the Fortress as parent and no formation.
 
 kind: fight
 source: game
@@ -39,6 +36,6 @@ asserts:
       b.has_skill
       AND b.tick = 1;
   rows:
-  - [6, 1]
+  - [2, 1]
 ticks: 475
-hash: 27:d9b4c5b7e718000afc584af1615a12378fa69203794df271af14855ffa702ac3
+hash: 28:fa945f8aa2a6cadfbfd9c1fc9dfc05cf4e923b06f38760ccea3d56ebf451031a

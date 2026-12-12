@@ -543,8 +543,8 @@ pub(crate) struct Stacking {
     pub(crate) max: u32,
     pub(crate) condition: StackCondition,
     /// `buffEffectAdditiveResetCondition` `Hitted`: its stack goes back to
-    /// none each time its unit's main skill hits.
-    pub(crate) resets_on_main_hit: bool,
+    /// none when its unit's projectile deals positive damage.
+    pub(crate) resets_on_projectile_hit: bool,
 }
 
 /// `BuffEffectAdditiveCondition`: what a step's stack counts.

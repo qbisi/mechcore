@@ -1,9 +1,8 @@
-# A complete generated layout, recorded with the game. Fang 5 loses only
-# personal-shield energy to Rapid-Fire Turret 3, keeping life 818. Hacker
-# converts it; Dominion Core then destroys it with its new side. The death
-# trace retains building 3 as the source of its last positive damage result,
-# even though none of those hits took life. The death notification also
-# returns all three converted Fangs' unit recorders to their original side.
+# Rapid-Fire Turret 3 only spends Fang 5's personal shield. Its life
+# remains 818. A Hacker converts it and the loss of the new side's last
+# Dominion Core destroys it. The death identifies the core, while the
+# damage rows identify the turret. All three converted Fangs' unit
+# recorders return to their original side.
 
 kind: fight
 source: game
@@ -68,13 +67,13 @@ asserts:
   - [39, building, 3, 82]
   - [92, building, 3, 80]
 - sql: |
-    SELECT tick, object__id, source__kind, source__id FROM ev_unit_died
+    SELECT tick, object__id, reason, source__kind, source__id, source_team_id FROM ev_unit_died
     WHERE tick = 186 AND object__id IN (5, 7, 8)
     ORDER BY tick, ordinal;
   rows:
-  - [186, 5, building, 3]
-  - [186, 8, building, 3]
-  - [186, 7, building, 3]
+  - [186, 5, dominion_core, unit, 4, 0]
+  - [186, 8, dominion_core, unit, 4, 0]
+  - [186, 7, dominion_core, unit, 4, 0]
 - sql: |
     SELECT tick, team_id, recorder_id FROM statistics
     WHERE recorder = 'unit' AND recorder_id IN (5, 7, 8)
@@ -91,4 +90,4 @@ asserts:
   - [192, 1, 7]
   - [192, 1, 8]
 ticks: 192
-hash: 27:b74a921be765664c654969c3bfd2c6cd0acbe6918f7a73818a5906252072c701
+hash: 28:b55aab18829bd8be7f9ed00eda875de2b63a1bd83a610c969fe53757239c06c1

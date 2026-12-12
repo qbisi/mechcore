@@ -1,6 +1,6 @@
 # A Crawler first captured at tick 195 dies before its new side is recorded.
-# It consumes no recorder formation; subsequent captures take IDs 20 and 21.
-# Control: capture-and-replication-share-formation-order.yaml.
+# Later captures lose their current formation while under control.
+# Control: capture-and-replication-have-distinct-origins.yaml.
 
 kind: fight
 source: game
@@ -52,6 +52,10 @@ asserts:
 - sql: |
     WITH samples(tick) AS (VALUES (194), (195), (203), (217))
     SELECT s.tick,
+           (SELECT new_team_id FROM ev_unit_team_changed
+            WHERE tick = s.tick AND object__id = 7) AS captured_by,
+           (SELECT reason FROM ev_unit_died
+            WHERE tick = s.tick AND object__id = 7) AS death,
            (SELECT COUNT(*) FROM units u
             WHERE u.tick = s.tick AND u.unit_id = 7) AS crawler7_present,
            (SELECT formation_id FROM units u
@@ -61,9 +65,9 @@ asserts:
     FROM samples s
     ORDER BY s.tick
   rows:
-  - [194, 1, 2, 2]
-  - [195, 0, 2, 2]
-  - [203, 0, 20, 2]
-  - [217, 0, 20, 21]
+  - [194, null, null, 1, 2, 2]
+  - [195, 1, combat, 0, 2, 2]
+  - [203, null, null, 0, null, 2]
+  - [217, null, null, 0, null, null]
 ticks: 557
-hash: 27:dc201b067ff32b4093e3145560c3c56be7bbc28ef87b2427f7e486a8b4d0a7a5
+hash: 28:9ca80567ce68a9572d2e401a8dc7370cfab8530f5a1d3dc6a65a3f1644a9c7df

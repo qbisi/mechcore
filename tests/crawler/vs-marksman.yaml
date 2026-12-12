@@ -58,4 +58,4 @@ asserts:
   - [141, 1, idle, null, null, 0, null, null]
   - [142, 1, attacking, unit, 7, 0, unit, 7]
 ticks: 161
-hash: 27:aa2b2b6994cc78a1d8f05ed6d53014fb515a0183a2abf3ce81b4d2eb570185f4
+hash: 28:e84a0ffeebe6a753963fbdc3fea3cc2b8c465797fdee930e88d5ee2c8ae59d69

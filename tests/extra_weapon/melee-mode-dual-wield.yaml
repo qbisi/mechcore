@@ -1,15 +1,8 @@
-# Melee Mode with Dual Wield: a level-3 Centurion with the side arm, a
-# Fortress before it, against six Crawlers and two Marksmen. The melee skill
-# names Dual Wield's skill incompatible, so
-# `MeleeModeEffectSystem.UpdateMainSkillAmmoCapacity` gives the main skill the
-# technology's 20 rounds and its 20 extra, and the side arm, a skill of a
-# loading type, spends them with it (`AmmoSkillPool.CollectPoolSkills`): the
-# main gun and the side arm fire 20 each, and the side arm's last, at t420,
-# takes the melee skill up as its blow ends
-# (`SkillManager.TryTriggerAmmoEmptyPreemptiveCheck`), its weapon held where it
-# points. The melee skill disables the body (`MechDataChangeInt.DisableBody`):
-# from t450 it attacks, the Centurion turning its root to the Crawler it
-# strikes and choosing the next by the root's facing, the body held at 3.73°.
+# The Centurion spends 20 rounds with each gun. The main gun finishes
+# on tick 490 and the side arm on tick 495. The Centurion stops through
+# tick 524 and its maximum life rises from 49500 to 198000 on tick 525.
+# The first melee hit lands on tick 544.
+# Control: ../technology_disable/active-melee-mode.yaml uses one magazine.
 
 kind: fight
 source: game
@@ -50,4 +43,4 @@ outcome:
     - {index: 6, exp: 2315}
     - {index: 7, exp: 550}
 ticks: 678
-hash: 27:5d64b072c1d2d338634faa5ebba00b81b56e0bfc9b15af8bee8a406e99b384fe
+hash: 28:99c282de172f94424a763ddc672a840b22433ebdb13b5091eb40edf950c1b06d

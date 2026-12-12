@@ -1,0 +1,874 @@
+//! Cross-checks for facts that live in more than one recording member.
+//! The checks do not compute any content hashes.
+
+use crate::{
+    BuildingKind, Error, EventPayload, Identities, Meta, ObjectKind, ObjectRef, OilOrigin,
+    RecorderKind, Result, ShieldOrigin, ShieldSourceKind, TerrainOrigin, TerrainType,
+    TransitionEvents, UnitOrigin, WorldSnapshot,
+};
+use mechcore_document::{BattleSkillEntry, Layout, Side, Standing, catalog};
+use std::collections::{BTreeMap, BTreeSet};
+
+fn row<'a, T>(rows: &'a [T], id: u64, name: &str) -> Result<&'a T> {
+    id.checked_sub(1)
+        .and_then(|n| usize::try_from(n).ok())
+        .and_then(|i| rows.get(i))
+        .ok_or_else(|| Error::invalid(format!("unknown {name} ID {id}")))
+}
+
+fn side(layout: &Layout, team: u32) -> Result<&Side> {
+    match team {
+        0 => Ok(&layout.blue),
+        1 => Ok(&layout.red),
+        _ => Err(Error::invalid(format!("unknown team {team}"))),
+    }
+}
+
+fn sequential(ids: impl Iterator<Item = u64>, name: &str) -> Result<()> {
+    for (id, expected) in ids.zip(1_u64..) {
+        if id != expected {
+            return Err(Error::invalid(format!(
+                "{name} expected ID {expected}, found {id}"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn check_device(layout: &Layout, team: u32, index: i32, name: &str) -> Result<()> {
+    if side(layout, team)?
+        .contraptions
+        .iter()
+        .any(|c| c.index == index && c.type_name == name)
+    {
+        Ok(())
+    } else {
+        Err(Error::invalid(format!(
+            "unknown team {team} {name} contraption {index}"
+        )))
+    }
+}
+
+fn release(layout: &Layout, team: u32, ordinal: u32) -> Result<&BattleSkillEntry> {
+    side(layout, team)?
+        .battle_skills
+        .get(ordinal as usize)
+        .ok_or_else(|| Error::invalid("battle skill ordinal is out of range"))
+}
+
+impl Identities {
+    pub(crate) fn validate(&self, layout: &Layout, meta: &Meta) -> Result<()> {
+        let catalog = mechcore_document::CatalogRegistry::resolve_active_or_embedded(Some(
+            &layout.game_build,
+        ))
+        .map_err(Error::invalid)?;
+        catalog.scope_if_needed(|| {
+            self.check_deployments(layout, meta)?;
+            self.check_skills(layout, meta)?;
+            self.check_buildings(layout)?;
+            self.check_devices(layout, meta)?;
+            self.check_terrains(layout)
+        })
+    }
+
+    fn check_deployments(&self, layout: &Layout, meta: &Meta) -> Result<()> {
+        sequential(self.units.iter().map(|u| u.unit_id), "unit")?;
+        sequential(self.formations.iter().map(|f| f.formation_id), "formation")?;
+        if self.formations.len() != layout.blue.units.len() + layout.red.units.len()
+            || self
+                .formations
+                .iter()
+                .map(|f| (f.formation_id, f.team_id))
+                .ne(meta
+                    .settlement
+                    .formations
+                    .iter()
+                    .map(|f| (f.formation_id, f.team_id)))
+        {
+            return Err(Error::invalid(
+                "formation identities disagree with layout or settlement",
+            ));
+        }
+        let mut members = BTreeSet::new();
+        let mut slots = BTreeSet::new();
+        for f in &self.formations {
+            let placement = side(layout, f.team_id)?
+                .units
+                .iter()
+                .find(|u| u.index == f.placement_index)
+                .ok_or_else(|| Error::invalid("missing formation placement"))?;
+            if !slots.insert((f.team_id, f.placement_index))
+                || f.members.is_empty()
+                || f.name != placement.type_name
+                || u32::try_from(placement.level.unwrap_or(1)).ok() != Some(f.level)
+                || catalog::any_unit_name_from_id(f.unit_type_id).as_deref() != Some(&f.name)
+            {
+                return Err(Error::invalid(format!(
+                    "formation {} disagrees with its placement",
+                    f.formation_id
+                )));
+            }
+            for &id in &f.members {
+                let u = row(&self.units, id, "formation member")?;
+                if !members.insert(id)
+                    || (u.original_team_id, u.level, u.unit_type_id)
+                        != (f.team_id, f.level, f.unit_type_id)
+                    || u.origin
+                        != (UnitOrigin::Deployed {
+                            formation_id: f.formation_id,
+                        })
+                {
+                    return Err(Error::invalid(format!(
+                        "invalid member {id} of formation {}",
+                        f.formation_id
+                    )));
+                }
+            }
+        }
+        sequential(members.iter().copied(), "deployed unit")?;
+        let mut formations = BTreeSet::new();
+        let mut team = 0;
+        for u in &self.units {
+            side(layout, u.original_team_id)?;
+            if u.level == 0 || u.unit_type_id == 0 {
+                return Err(Error::invalid("unit level and type must be positive"));
+            }
+            match u.origin {
+                UnitOrigin::Deployed { formation_id } => {
+                    if !members.contains(&u.unit_id)
+                        || u.original_team_id < team
+                        || (formations.insert(formation_id)
+                            && formation_id != formations.len() as u64)
+                    {
+                        return Err(Error::invalid(
+                            "invalid deployed unit or first formation order",
+                        ));
+                    }
+                    team = u.original_team_id;
+                }
+                UnitOrigin::Summon { skill_id } => {
+                    if row(&self.skills, skill_id, "summoning skill")?.team_id != u.original_team_id
+                    {
+                        return Err(Error::invalid("summon and skill teams differ"));
+                    }
+                }
+                UnitOrigin::Produced { parent_unit_id, .. } => {
+                    row(&self.units, parent_unit_id, "parent unit")?;
+                    if parent_unit_id == u.unit_id {
+                        return Err(Error::invalid("unit is its own parent"));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn check_skills(&self, layout: &Layout, meta: &Meta) -> Result<()> {
+        sequential(self.skills.iter().map(|s| s.skill_id), "battle skill")?;
+        let mut skills = self.skills.iter();
+        for (team_id, side) in [(0, &layout.blue), (1, &layout.red)] {
+            for (ordinal, entry) in side.battle_skills.iter().enumerate() {
+                let BattleSkillEntry::Release(r) = entry else {
+                    continue;
+                };
+                let skill = skills
+                    .next()
+                    .ok_or_else(|| Error::invalid("missing battle skill identity"))?;
+                if skill.team_id != team_id
+                    || skill.layout_ordinal as usize != ordinal
+                    || skill.name != r.type_name
+                    || catalog::battle_skill_id(&skill.name).and_then(|id| u32::try_from(id).ok())
+                        != Some(skill.skill_type_id)
+                    || skill
+                        .positions
+                        .iter()
+                        .copied()
+                        .ne(r.positions.iter().map(|p| {
+                            let sign = if team_id == 0 { 1 } else { -1 };
+                            crate::QVec3 {
+                                x: (sign * i64::from(p.x)) << 32,
+                                y: 0,
+                                z: (sign * i64::from(p.y)) << 32,
+                            }
+                        }))
+                    || skill.trigger_tick.is_some_and(|t| {
+                        t == 0
+                            || t > meta.tick_count
+                            || matches!(skill.name.as_str(), "mobile_beacon" | "mobile_beacon_card")
+                    })
+                {
+                    return Err(Error::invalid(format!(
+                        "battle skill {} disagrees with its release",
+                        skill.skill_id
+                    )));
+                }
+            }
+        }
+        if skills.next().is_some() {
+            return Err(Error::invalid("unexpected battle skill identity"));
+        }
+        Ok(())
+    }
+
+    fn check_buildings(&self, layout: &Layout) -> Result<()> {
+        let mut ids = BTreeSet::new();
+        let mut previous = 0;
+        let mut slots = BTreeSet::new();
+        for b in &self.buildings {
+            let s = side(layout, b.team_id)?;
+            let minimum = b
+                .members
+                .iter()
+                .copied()
+                .min()
+                .ok_or_else(|| Error::invalid("empty building group"))?;
+            if minimum <= previous || b.members.iter().any(|id| !ids.insert(*id)) {
+                return Err(Error::invalid("duplicate or unordered building identity"));
+            }
+            previous = minimum;
+            let valid = match b.kind {
+                BuildingKind::Tower => {
+                    b.members.len() == 1
+                        && matches!(b.name.as_str(), "energy_tower" | "research_center")
+                        && slots.insert((b.team_id, b.name.as_str(), -1))
+                }
+                BuildingKind::Construction {
+                    construction_index,
+                    recorder_id,
+                } => {
+                    recorder_id == minimum
+                        && s.constructions
+                            .iter()
+                            .any(|c| c.type_name == b.name && c.index == construction_index)
+                        && slots.insert((b.team_id, b.name.as_str(), construction_index))
+                        && catalog::construction_segment_count(&b.name)
+                            .is_some_and(|n| n as usize == b.members.len())
+                }
+                BuildingKind::Interceptor { contraption_index } => {
+                    check_device(layout, b.team_id, contraption_index, "interceptor")?;
+                    b.members.len() == 1
+                        && b.name == "interceptor"
+                        && slots.insert((b.team_id, b.name.as_str(), contraption_index))
+                }
+            };
+            if !valid {
+                return Err(Error::invalid(format!(
+                    "invalid building group starting at {minimum}"
+                )));
+            }
+        }
+        sequential(ids.into_iter(), "building")
+    }
+
+    fn check_devices(&self, layout: &Layout, meta: &Meta) -> Result<()> {
+        let mut last = 0;
+        let mut devices = BTreeSet::new();
+        for missile in &self.missiles {
+            if missile.projectile_id <= last
+                || !devices.insert((missile.team_id, missile.contraption_index))
+            {
+                return Err(Error::invalid("duplicate or unordered missile identity"));
+            }
+            last = missile.projectile_id;
+            check_device(
+                layout,
+                missile.team_id,
+                missile.contraption_index,
+                "missile",
+            )?;
+            // A fired missile is spent. The converse does not hold: a mine
+            // can also be cleared without firing.
+            if meta.settlement.teams[missile.team_id as usize]
+                .retained_contraptions
+                .binary_search(&missile.contraption_index)
+                .is_ok()
+            {
+                return Err(Error::invalid(format!(
+                    "fired missile {} is retained at settlement",
+                    missile.projectile_id
+                )));
+            }
+        }
+        sequential(self.shields.iter().map(|s| s.shield_id), "shield")?;
+        for s in &self.shields {
+            side(layout, s.team_id)?;
+            let valid = match s.source {
+                ShieldOrigin::Contraption { contraption_index } => {
+                    check_device(layout, s.team_id, contraption_index, "shield")?;
+                    devices.insert((s.team_id, contraption_index))
+                }
+                ShieldOrigin::CommanderSkill {
+                    skill_id: Some(id),
+                    layout_ordinal: None,
+                } => {
+                    let skill = row(&self.skills, id, "shield skill")?;
+                    skill.team_id == s.team_id && skill.name == "shield_airdrop"
+                }
+                ShieldOrigin::CommanderSkill {
+                    skill_id: None,
+                    layout_ordinal: Some(ordinal),
+                } => matches!(
+                    release(layout, s.team_id, ordinal)?,
+                    BattleSkillEntry::Standing(Standing::Shield { .. })
+                ),
+                ShieldOrigin::CommanderSkill { .. } => false,
+                ShieldOrigin::OwnerAdvanced { owner }
+                | ShieldOrigin::SpawnedTemporary { owner } => {
+                    owner.kind == ObjectKind::Unit
+                        && row(&self.units, owner.id, "shield owner").is_ok()
+                }
+            };
+            if !valid {
+                return Err(Error::invalid(format!(
+                    "invalid shield {} origin",
+                    s.shield_id
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    fn missile_team(&self, projectile_id: u64) -> Option<u32> {
+        let index = self
+            .missiles
+            .binary_search_by_key(&projectile_id, |m| m.projectile_id)
+            .ok()?;
+        Some(self.missiles[index].team_id)
+    }
+
+    fn check_terrains(&self, layout: &Layout) -> Result<()> {
+        sequential(self.terrains.iter().map(|t| t.terrain_id), "terrain")?;
+        let standing = |team, ordinal, sub| -> Result<bool> {
+            Ok(sub <= 6
+                && matches!(
+                    release(layout, team, ordinal)?,
+                    BattleSkillEntry::Standing(Standing::Oil(_))
+                ))
+        };
+        for t in &self.terrains {
+            if let Some(team) = t.team_id {
+                side(layout, team)?;
+            }
+            let valid = match t.origin {
+                TerrainOrigin::BattleSkill { skill_id, .. } => {
+                    Some(row(&self.skills, skill_id, "terrain skill")?.team_id) == t.team_id
+                }
+                TerrainOrigin::StandingOil {
+                    layout_ordinal,
+                    sub_index,
+                } => {
+                    t.terrain_type == TerrainType::Oil
+                        && standing(
+                            t.team_id
+                                .ok_or_else(|| Error::invalid("standing oil lacks team"))?,
+                            layout_ordinal,
+                            sub_index,
+                        )?
+                }
+                TerrainOrigin::Unit { owner } => {
+                    owner.kind == ObjectKind::Unit
+                        && row(&self.units, owner.id, "terrain owner").is_ok()
+                }
+                TerrainOrigin::IgnitedOil {
+                    ignited_by,
+                    oil_origin,
+                } => {
+                    let igniter = match ignited_by.kind {
+                        ObjectKind::Unit => row(&self.units, ignited_by.id, "oil igniter").is_ok(),
+                        ObjectKind::BattleSkill => {
+                            row(&self.skills, ignited_by.id, "oil igniter").is_ok()
+                        }
+                        ObjectKind::Terrain => {
+                            ignited_by.id < t.terrain_id
+                                && row(&self.terrains, ignited_by.id, "oil igniter")?.terrain_type
+                                    == TerrainType::Fire
+                        }
+                        _ => false,
+                    };
+                    let oil = match oil_origin {
+                        OilOrigin::Unit { owner } => {
+                            owner.kind == ObjectKind::Unit
+                                && row(&self.units, owner.id, "oil provider").is_ok()
+                        }
+                        OilOrigin::BattleSkill {
+                            skill_id,
+                            sub_index,
+                        } => {
+                            sub_index <= 6
+                                && row(&self.skills, skill_id, "oil skill")?.name
+                                    == "sticky_oil_bomb"
+                        }
+                        OilOrigin::StandingOil {
+                            layout_ordinal,
+                            sub_index,
+                            team_id,
+                        } => standing(team_id, layout_ordinal, sub_index)?,
+                    };
+                    igniter && oil && t.terrain_type == TerrainType::Fire
+                }
+            };
+            if !valid {
+                return Err(Error::invalid(format!(
+                    "invalid terrain {} origin",
+                    t.terrain_id
+                )));
+            }
+        }
+        Ok(())
+    }
+}
+
+struct Observed<'a> {
+    ids: &'a Identities,
+    buildings: BTreeMap<u64, &'a crate::BuildingIdentity>,
+    seen: BTreeSet<ObjectRef>,
+    live_units: Vec<bool>,
+    live_shields: Vec<bool>,
+    triggers: BTreeMap<u64, u32>,
+    resolved: BTreeSet<(u64, u32)>,
+    units: u64,
+    projectiles: u64,
+}
+
+impl Observed<'_> {
+    fn check_initial_gauges(&self) -> Result<()> {
+        for (unit, live) in self.ids.units.iter().zip(&self.live_units) {
+            let needed = !live && matches!(unit.origin, UnitOrigin::Summon { .. });
+            if unit.initial_max_life.is_some() != needed
+                || unit.initial_max_life.is_some_and(|n| n <= 0)
+            {
+                return Err(Error::invalid(format!(
+                    "invalid initial_max_life for unit {}",
+                    unit.unit_id
+                )));
+            }
+        }
+        for (shield, live) in self.ids.shields.iter().zip(&self.live_shields) {
+            let needed = !live
+                && matches!(
+                    shield.source,
+                    ShieldOrigin::Contraption { .. } | ShieldOrigin::CommanderSkill { .. }
+                );
+            if shield.initial_max_energy.is_some() != needed
+                || shield.initial_max_energy.is_some_and(|n| n <= 0)
+            {
+                return Err(Error::invalid(format!(
+                    "invalid initial_max_energy for shield {}",
+                    shield.shield_id
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    fn reference(&self, object: ObjectRef) -> Result<()> {
+        let id = object.id;
+        let known = match object.kind {
+            ObjectKind::Unit => id <= self.ids.units.len() as u64,
+            ObjectKind::Building => self.buildings.contains_key(&id),
+            ObjectKind::Projectile => id <= self.projectiles,
+            ObjectKind::Terrain => id <= self.ids.terrains.len() as u64,
+            ObjectKind::Shield => id <= self.ids.shields.len() as u64,
+            ObjectKind::BattleSkill => id <= self.ids.skills.len() as u64,
+        };
+        if id == 0 || !known {
+            return Err(Error::invalid(format!(
+                "unknown object reference {object:?}"
+            )));
+        }
+        Ok(())
+    }
+
+    fn projectile_snapshot(&mut self, state: &WorldSnapshot) -> Result<()> {
+        for p in &state.projectiles {
+            let id = p.projectile_id;
+            if let Some(team) = self.ids.missile_team(id) {
+                if id > self.projectiles {
+                    return Err(Error::invalid(format!(
+                        "missile {id} lacks projectile release"
+                    )));
+                }
+                if p.owner.is_some() || p.team_id != team {
+                    return Err(Error::invalid(format!(
+                        "missile {id} disagrees with its snapshot"
+                    )));
+                }
+            } else if id > self.projectiles {
+                // The adapter also allocates IDs on first sight in a snapshot.
+                // An absent owner there alone does not establish a mine launch.
+                if id != self.projectiles + 1 {
+                    return Err(Error::invalid("nonsequential projectile observation"));
+                }
+                self.projectiles = id;
+            }
+        }
+        Ok(())
+    }
+
+    fn snapshot(&mut self, state: &WorldSnapshot) -> Result<()> {
+        if !state.is_canonical() {
+            return Err(Error::invalid("unordered snapshot"));
+        }
+        self.seen.extend(
+            state
+                .object_keys()?
+                .into_iter()
+                .filter(|o| o.kind != ObjectKind::Projectile),
+        );
+        for unit in &state.live_units {
+            let u = row(&self.ids.units, unit.unit_id, "unit")?;
+            self.live_units[usize::try_from(unit.unit_id - 1).expect("checked by row")] = true;
+            let expected = match u.origin {
+                UnitOrigin::Deployed { formation_id } if unit.team_id == u.original_team_id => {
+                    Some(formation_id)
+                }
+                _ => None,
+            };
+            if unit.unit_id > self.units
+                || unit.unit_type_id != u.unit_type_id
+                || unit.original_team_id != u.original_team_id
+                || unit.formation_id != expected
+            {
+                return Err(Error::invalid(format!(
+                    "unit {} disagrees with its identity",
+                    unit.unit_id
+                )));
+            }
+        }
+        for task in &state.rebirths {
+            row(&self.ids.units, task.unit_id, "rebirth unit")?;
+            if let Some(target) = task.follow_target {
+                row(&self.ids.units, target, "rebirth follow target")?;
+            }
+        }
+        self.projectile_snapshot(state)?;
+        for b in &state.buildings {
+            if !self
+                .buildings
+                .get(&b.building_id)
+                .is_some_and(|i| i.team_id == b.team_id && i.building_type_id == b.building_type_id)
+            {
+                return Err(Error::invalid(format!(
+                    "building {} disagrees with its identity",
+                    b.building_id
+                )));
+            }
+        }
+        for s in &state.shields {
+            let identity = row(&self.ids.shields, s.shield_id, "shield")?;
+            self.live_shields[usize::try_from(s.shield_id - 1).expect("checked by row")] = true;
+            let pair = match identity.source {
+                ShieldOrigin::Contraption { .. } => (ShieldSourceKind::Contraption, None),
+                ShieldOrigin::CommanderSkill { .. } => (ShieldSourceKind::CommanderSkill, None),
+                ShieldOrigin::OwnerAdvanced { owner } => {
+                    (ShieldSourceKind::OwnerAdvanced, Some(owner))
+                }
+                // The creator belongs to the identity and birth event.
+                // GetOwner() only identifies a shield's carrier.
+                ShieldOrigin::SpawnedTemporary { .. } => (ShieldSourceKind::SpawnedTemporary, None),
+            };
+            if s.team_id != identity.team_id || (s.source_kind, s.owner) != pair {
+                return Err(Error::invalid(format!(
+                    "shield {} disagrees with its identity",
+                    s.shield_id
+                )));
+            }
+        }
+        for t in &state.terrains {
+            let identity = row(&self.ids.terrains, t.terrain_id, "terrain")?;
+            if identity.team_id != t.team_id || identity.terrain_type != t.terrain_type {
+                return Err(Error::invalid(format!(
+                    "terrain {} disagrees with its identity",
+                    t.terrain_id
+                )));
+            }
+        }
+        if state
+            .formations
+            .iter()
+            .map(|f| (f.team_id, f.formation_id))
+            .ne(self
+                .ids
+                .formations
+                .iter()
+                .map(|f| (f.team_id, f.formation_id)))
+        {
+            return Err(Error::invalid("formation rows disagree with identities"));
+        }
+        self.recorders(state)
+    }
+
+    fn recorders(&self, state: &WorldSnapshot) -> Result<()> {
+        let mut recorders = 0;
+        for stat in &state.statistics {
+            let valid=match stat.recorder {
+                RecorderKind::Unit=> row(&self.ids.units,stat.recorder_id,"statistic unit").is_ok(),
+                RecorderKind::Formation=>{
+                    recorders+=1;
+                    row(&self.ids.formations,stat.recorder_id,"formation recorder")?.team_id==stat.team_id
+                }
+                RecorderKind::Construction=>self.buildings.get(&stat.recorder_id).is_some_and(|b|b.team_id==stat.team_id && matches!(b.kind,BuildingKind::Construction{recorder_id,..} if recorder_id==stat.recorder_id)),
+            };
+            if !valid {
+                return Err(Error::invalid(format!(
+                    "invalid statistic recorder {:?}",
+                    stat.key()
+                )));
+            }
+        }
+        if recorders != self.ids.formations.len() {
+            return Err(Error::invalid("missing formation statistics"));
+        }
+        Ok(())
+    }
+
+    fn events(&mut self, tick: u32, state: &WorldSnapshot, batch: &TransitionEvents) -> Result<()> {
+        let mut created = Vec::new();
+        for event in &batch.events {
+            if matches!(event.payload, EventPayload::ProjectileReleased { .. }) {
+                self.projectiles += 1;
+                if event.subject.map(|o| o.id) != Some(self.projectiles) {
+                    return Err(Error::invalid("nonsequential projectile release"));
+                }
+                if self.ids.missile_team(self.projectiles).is_some() != event.source.is_none() {
+                    return Err(Error::invalid(format!(
+                        "projectile {} release disagrees with missile identities",
+                        self.projectiles
+                    )));
+                }
+            }
+            if let Some(source) = event.source
+                && source.kind == ObjectKind::Projectile
+                && let Some(team) = self.ids.missile_team(source.id)
+                && event.source_team_id != Some(team)
+            {
+                return Err(Error::invalid(format!(
+                    "wrong source team for missile {}",
+                    source.id
+                )));
+            }
+            if matches!(event.payload, EventPayload::Damage { .. })
+                && let Some(subject) = event.subject
+                && self.ids.missile_team(subject.id).is_some()
+                && event.source != Some(subject)
+            {
+                return Err(Error::invalid(format!(
+                    "wrong damage source for missile {}",
+                    subject.id
+                )));
+            }
+            for object in [event.subject, event.source, event.target]
+                .into_iter()
+                .flatten()
+            {
+                self.reference(object)?;
+            }
+            let Some(subject) = event.subject else {
+                continue;
+            };
+            if subject.kind != ObjectKind::Projectile {
+                self.seen.insert(subject);
+            }
+            self.creation_or_resolution(event, subject.id, tick, &mut created)?;
+        }
+        created.sort_by_key(|id| {
+            state
+                .live_units
+                .binary_search_by_key(id, |u| u.unit_id)
+                .map_or((true, 0, 0, 0), |i| {
+                    let u = &state.live_units[i];
+                    (false, u.team_id, u.position.z, u.position.x)
+                })
+        });
+        for id in created {
+            self.units += 1;
+            if id != self.units {
+                return Err(Error::invalid(format!(
+                    "expected created unit {}, got {id}",
+                    self.units
+                )));
+            }
+        }
+        Ok(())
+    }
+    fn creation_or_resolution(
+        &mut self,
+        event: &crate::Event,
+        id: u64,
+        tick: u32,
+        created: &mut Vec<u64>,
+    ) -> Result<()> {
+        match event.payload {
+            EventPayload::UnitCreated {
+                team_id,
+                unit_type_id,
+                ..
+            } => {
+                let u = row(&self.ids.units, id, "created unit")?;
+                let source = match u.origin {
+                    UnitOrigin::Deployed { .. } => {
+                        return Err(Error::invalid("deployment has unit_created event"));
+                    }
+                    UnitOrigin::Summon { skill_id } => {
+                        ObjectRef::new(ObjectKind::BattleSkill, skill_id)
+                    }
+                    UnitOrigin::Produced { parent_unit_id, .. } => {
+                        ObjectRef::new(ObjectKind::Unit, parent_unit_id)
+                    }
+                };
+                if event.source != Some(source)
+                    || u.original_team_id != team_id
+                    || u.unit_type_id != unit_type_id
+                {
+                    return Err(Error::invalid(format!(
+                        "unit_created disagrees with unit {id}"
+                    )));
+                }
+                created.push(id);
+            }
+            EventPayload::BattleSkillResolved {
+                sub_index,
+                interrupted_by,
+                ..
+            } => {
+                if let Some(shield) = interrupted_by {
+                    self.reference(shield)?;
+                }
+                let skill = row(&self.ids.skills, id, "resolved battle skill")?;
+                if event.source_team_id != Some(skill.team_id)
+                    || !self.resolved.insert((id, sub_index))
+                {
+                    return Err(Error::invalid(format!(
+                        "invalid resolution for skill {id} effect {sub_index}"
+                    )));
+                }
+                self.triggers.entry(id).or_insert(tick);
+            }
+            EventPayload::TerrainCreated {
+                team_id,
+                terrain_type,
+                ..
+            } => {
+                let t = row(&self.ids.terrains, id, "created terrain")?;
+                let source = match t.origin {
+                    TerrainOrigin::Unit { owner } => owner,
+                    TerrainOrigin::BattleSkill { skill_id, .. } => {
+                        ObjectRef::new(ObjectKind::BattleSkill, skill_id)
+                    }
+                    TerrainOrigin::IgnitedOil { ignited_by, .. } => ignited_by,
+                    TerrainOrigin::StandingOil { .. } => {
+                        return Err(Error::invalid("standing oil has a creation event"));
+                    }
+                };
+                if event.source != Some(source)
+                    || team_id != t.team_id
+                    || terrain_type != t.terrain_type
+                {
+                    return Err(Error::invalid(format!(
+                        "terrain_created disagrees with terrain {id}"
+                    )));
+                }
+            }
+            EventPayload::ShieldCreated { team_id, .. } => {
+                let s = row(&self.ids.shields, id, "created shield")?;
+                let source = match s.source {
+                    ShieldOrigin::CommanderSkill {
+                        skill_id: Some(skill_id),
+                        ..
+                    } => ObjectRef::new(ObjectKind::BattleSkill, skill_id),
+                    ShieldOrigin::OwnerAdvanced { owner }
+                    | ShieldOrigin::SpawnedTemporary { owner } => owner,
+                    _ => return Err(Error::invalid("deployed shield has a creation event")),
+                };
+                if s.team_id != team_id || event.source != Some(source) {
+                    return Err(Error::invalid(format!(
+                        "shield_created disagrees with shield {id}"
+                    )));
+                }
+            }
+            EventPayload::ProjectileRemoved {
+                absorbed_by: Some(shield),
+                ..
+            } => self.reference(shield)?,
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn timeline(
+    ids: &Identities,
+    meta: &Meta,
+    ticks: &[(WorldSnapshot, TransitionEvents)],
+) -> Result<()> {
+    let mut observed = Observed {
+        ids,
+        buildings: ids
+            .buildings
+            .iter()
+            .flat_map(|b| b.members.iter().map(move |id| (*id, b)))
+            .collect(),
+        seen: BTreeSet::new(),
+        live_units: vec![false; ids.units.len()],
+        live_shields: vec![false; ids.shields.len()],
+        triggers: BTreeMap::new(),
+        resolved: BTreeSet::new(),
+        units: ids.formations.iter().map(|f| f.members.len() as u64).sum(),
+        projectiles: 0,
+    };
+    for (tick, (state, events)) in (1u32..).zip(ticks) {
+        observed
+            .events(tick, state, events)
+            .and_then(|()| observed.snapshot(state))
+            .map_err(|e| Error::invalid(format!("tick {tick}: {e}")))?;
+    }
+    observed.check_initial_gauges()?;
+    let (terminal, _) = ticks
+        .last()
+        .ok_or_else(|| Error::invalid("missing terminal snapshot"))?;
+    if terminal
+        .formations
+        .iter()
+        .map(|f| (f.formation_id, f.team_id, f.max_experience))
+        .ne(meta
+            .settlement
+            .formations
+            .iter()
+            .map(|f| (f.formation_id, f.team_id, f.max_experience)))
+    {
+        return Err(Error::invalid(
+            "settlement formation identities or bars differ from the terminal snapshot",
+        ));
+    }
+    for skill in &ids.skills {
+        if observed.triggers.get(&skill.skill_id).copied() != skill.trigger_tick {
+            return Err(Error::invalid(format!(
+                "wrong trigger_tick on skill {}",
+                skill.skill_id
+            )));
+        }
+    }
+    if observed.units != ids.units.len() as u64 {
+        return Err(Error::invalid("unit lacks creation event"));
+    }
+    for missile in &ids.missiles {
+        if missile.projectile_id > observed.projectiles {
+            return Err(Error::invalid("missile lacks projectile release"));
+        }
+    }
+    for (kind, count) in [
+        (ObjectKind::Unit, ids.units.len()),
+        (ObjectKind::Building, observed.buildings.len()),
+        (ObjectKind::Terrain, ids.terrains.len()),
+        (ObjectKind::Shield, ids.shields.len()),
+    ] {
+        for id in 1..=count as u64 {
+            if !observed.seen.contains(&ObjectRef::new(kind, id)) {
+                return Err(Error::invalid(format!(
+                    "unobserved {kind:?} {id} in identities.json"
+                )));
+            }
+        }
+    }
+    Ok(())
+}

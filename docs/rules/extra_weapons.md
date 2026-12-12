@@ -440,6 +440,8 @@ is underground; its wave is still centred on the Abyss.
   buff applied. A buff the unit already runs is renewed, and takes its share
   again (`Buff.ReEnableDisposableEffect` before `Buff.Reset`): two Abysses'
   waves reaching a Crawler on one tick take 50 of its 250 and then 40.
+  Both hits use the source that initialized the buff. Each application
+  event identifies the Abyss that sent that wave.
 - **The skill names its target through its wind-up.** A skill that splashes
   about itself checks no target as it winds up, so it neither finishes nor
   searches anew when its target dies: Disintegration goes on naming a Fang
@@ -578,8 +580,8 @@ place for the rest of the fight. The row also raises the unit's life by 80%.
   Invincibility does not keep a fire from burning it.
 - **Its blow is the unit's own death.** The skill is a melee one of range 1:
   the unit charges what it locks, unit or building, and its blow
-  (`SuicideEffect`) takes the whole of its life from itself. Who last hurt the
-  unit keeps the credit for its death. Its agent still moves on that update,
+  (`SuicideEffect`) takes the whole of its life from itself. The recording
+  identifies the unit itself as the cause of its suicide. Its agent still moves on that update,
   as it was moving, and the unit dies where that leaves it.
 - **Its registered death effect explodes, however it dies.** `FightExplosionSkill.EnterFight`
   hands the unit to `DeadEffectSystem` with the skill as its dead effect, or,
@@ -852,10 +854,9 @@ that is not melee, so the simulator refuses it.
   its living lock through the backswing:
   `tests/extra_weapon/melee-turns-to-lock-after-wall-kill.yaml`.
 
-- An Overlord Artillery weapon keeps its facing when its lock shares its
-  owner's horizontal position, then turns from that facing when the target
-  moves away:
-  `tests/extra_weapon/overlapping-target-keeps-weapon-facing.yaml`.
+- In `tests/extra_weapon/weapon-facing-after-target-death.yaml`
+  an Overlord's artillery retains its dead attack target after losing
+  its lock. Its weapons keep their facing until it locks a building.
 
 - A Sabertooth's Secondary Armament selects a Scorpion while its original
   rotation window begins at zero; that endpoint skips angle widening and
@@ -1028,12 +1029,11 @@ that is not melee, so the simulator refuses it.
   `tests/extra_weapon/homing-missile-secondary-fire-control.yaml`,
   `tests/extra_weapon/whirlwind-haste-module.yaml` and
   `tests/extra_weapon/sabertooth-amplifying-core.yaml`.
-- Sticky Oil Bomb's bomb writes its buff on the Rhino it strikes, from the
-  Phantom Ray, and leaves an oil of its splash that renews the buff every 19
-  ticks, keeping the Phantom Ray as its source, and stands to the fight's
-  end; the unit carries the oil's fire's range and life time:
-  `tests/extra_weapon/sticky-oil-bomb.yaml`, beside its control
-  `tests/extra_weapon/sticky-oil-bomb-control.yaml`.
+- In `tests/extra_weapon/sticky-oil-bomb.yaml` the Phantom Ray applies
+  Sticky Oil Bomb's buff to the Rhino. The oil refreshes it on ticks 49,
+  67, 86 and 105 and lasts until the end of the fight. Each refresh names
+  the oil, while the active buff keeps the Phantom Ray as its source.
+  The control is `tests/extra_weapon/sticky-oil-bomb-control.yaml`.
 - A Sticky Oil Bomb landing on a Hound's fire leaves a fire of its splash
   that burns the row's 7 seconds:
   `tests/extra_weapon/sticky-oil-bomb-fire.yaml`.

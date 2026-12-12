@@ -518,24 +518,15 @@ impl Simulation {
     fn rebirth_mech(&mut self, task: &Task, follow: Option<u64>) -> Result<()> {
         // `FightActor.ChangeTeam` to the side that had turned it, and
         // `TeamTranslationSystem.AddTranslatedMech`: it rises turned again,
-        // under the same unit-keyed recorder formation as its first turn,
-        // and its next death hands it back.
+        // with no native formation until it returns to its own side.
         if let Some(team) = task.rebirth_to {
             self.actor_change_team(task.unit, team);
             self.returned_dead.remove(&task.unit);
-            let formation_id = if let Some(&id) = self.ids.turned_formations.get(&task.unit) {
-                id
-            } else {
-                let id = self.ids.next_formation;
-                self.ids.next_formation += 1;
-                self.turned_unnamed.push(task.unit);
-                id
-            };
             self.actors
                 .get_mut(&task.unit)
                 .expect("actor identity is stable")
                 .placement
-                .formation_id = formation_id;
+                .formation_id = 0;
         }
         let facing = follow.map(|ally| self.actors[&ally].body_rotation_q32);
         let actor = self
@@ -615,6 +606,18 @@ impl Simulation {
             .iter()
             .map(|task| RebirthState {
                 unit_id: task.unit,
+                team_id: task
+                    .rebirth_to
+                    .unwrap_or(self.actors[&task.unit].placement.team),
+                action: match task.action {
+                    Action::Standing => mechcore_mcfr::RebirthAction::Standing,
+                    Action::Following => mechcore_mcfr::RebirthAction::Following,
+                    Action::Rebirthing => mechcore_mcfr::RebirthAction::Rebirthing,
+                    Action::None => unreachable!("inactive rebirth task at a tick boundary"),
+                },
+                duration: i32::try_from(task.cost).expect("rebirth cost fits a logic clock"),
+                elapsed: i32::try_from(task.time).expect("rebirth elapsed fits a logic clock"),
+                follow_target: task.pilot.as_ref().and_then(|pilot| pilot.target),
                 position: QVec3 {
                     x: task.position[0],
                     y: task.position[1],

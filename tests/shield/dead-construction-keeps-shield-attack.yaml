@@ -3,8 +3,7 @@
 # it at t41, with a null actor attackTarget because the shield replaces it.
 # At t42 the ordinary checker replaces the locks with building 2 and keeps
 # all four attacks. Testing the effective dead actor instead ended all four.
-# The complete generated layout repeats all 2345 native ticks and settles
-# core damage 0/352; the premature cooling instead settled 500/0.
+# The fight lasts 2345 ticks and settles with core damage 0/351.
 # Control: ../construction/wall-line-of-fire.yaml ends an exposed dead block.
 # Control: lock-switch-keeps-shield-attack.yaml checks the raw quick-switch field.
 # Assert rows come from native queries.
@@ -88,4 +87,4 @@ asserts:
   - [92, 4, 0, 2]
   - [96, 4, 3, 2]
 ticks: 2345
-hash: 27:92bf1f8f9123b351c4d30047b1a41fd3c2c2d833af8550c2ed18b9327d9f74b6
+hash: 28:62b6a33b3a695b723cde670e14f14bb4a8a2095840d76c05bb79d2579be54b59

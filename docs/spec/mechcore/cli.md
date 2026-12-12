@@ -246,8 +246,8 @@ file it differs from: a fight document becomes what `convert --to fight`
 reads from the new recording, with its leading comment kept, no
 `game_build` where it stated none, and each assert's rows the new
 recording's answer to its query, and a recording is replaced by the new one.
-A recording that no longer reads as a fight, one of an older MCFR format, is
-recorded again from its layout all the same. The report says `updated`, still
+The input recording must be readable by this binary. An older format
+requires its original fight or layout for a fresh recording. The report says `updated`, still
 lists the `differences` it wrote over, and is valid. The simulator never
 updates a file: a pinned result comes from the game.
 
@@ -262,7 +262,7 @@ together reads that pair and returns a `candidate` YAML string. Neither
 mode writes any files or takes `--backend`, `--level` or `--update`.
 Each recording must have the named producer and the template's layout,
 build, seed and round. An omitted map resolves to the default map.
-Both recordings must agree on timing, content hash, trajectory, outcome
+Both recordings must agree on timing, identities, content hash, trajectory, outcome
 and every query answer. A query failure or empty answer where the template
 did not explicitly expect one fails the check. An invalid report gives
 no candidate.
@@ -424,8 +424,8 @@ it does not convert through match or layout, and does not inherit their
 admission limits. An unsupported simulator projection is refused without
 switching backends.
 
-**`mcfr` to `layout`, a projection.** Reads `layout.yaml` from a valid MCFR,
-without interpreting its timeline or settlement. A recording whose result
+**`mcfr` to `layout`, a projection.** Reads `layout.json` from a validated MCFR
+and emits the standard layout document. A recording whose result
 cannot be mapped to a fight may still yield its starting layout. It preserves
 the stored seed and round. Layout, fight and MCFR inputs refuse `--round`;
 GRBR and match accept it only when selecting one layout, fight or MCFR.
@@ -523,9 +523,10 @@ tick it differs on and how many; `fields_equal` says none does.
 
 Formations align by `formation_id`, statistics by `(team_id, recorder,
 recorder_id)`, and events by ordinal including the full payload and source
-team. The `layout` and `settlement` arrays report differences outside the
-tick fields. The normalized layout is outside the content hash and affects
-the verdict only when selected with `--fields layout` or one of its paths.
+team. The `layout`, `identities` and `settlement` arrays report differences
+outside the tick fields. The normalized layout and identity manifest are
+outside the content hash. Their differences affect the verdict only when
+selected with `--fields layout,identities` or individual paths under either.
 
 `at` explains one tick: the first divergence of the selected groups, or the
 tick `--tick <n>` names. It lists each differing leaf with both sides' values,
@@ -606,11 +607,11 @@ A member's own table is keyed by `tick` and the identity the format orders its
 rows by: `unit_id`, `projectile_id`, `building_id`, `shield_id`,
 `terrain_id`, `formation_id`, the recorder for `statistics` and `ordinal` for
 `events`. An instrument channel has no identity and is keyed by `row`, its
-row's place in the member. `meta` holds `ticks.parquet`'s file metadata as
-`key` and `value`, with the embedded layout under `layout.yaml`, and `fight`
-is one row of it: `producer`, which says whether the game or the simulator
-made the recording, `game_build`, `format`, `result_hash`, `tick_count`,
-`terminal_tick` and `combat_round`. `--schema` names each table's recording under
+row's place in the member. `meta` holds the nine fields of `meta.json` as
+`key` and `value`, plus `layout.json`, `identities.json` and the input `path`.
+The single row in `fight` exposes `producer`, `game_build`, `format`,
+`hash_profile`, `result_hash`, `tick_count`, `terminal_tick` and `combat_round`.
+`--schema` names each table's recording under
 `database` when several are read, says of each table whether the content hash
 reads it, and gives each column its place in the member and each
 enum column its tags.
@@ -621,23 +622,32 @@ enum column its tags.
 set and no others. Its `reason`, where it carries one, is the tag's name as
 the kind's own enum names it.
 
-**Formations by placement.** The embedded layout is read as it is written,
-from `meta`'s `layout.yaml`; two tables hold what naming a formation takes.
-`layout` is one row of `game_build`, `map_id`, `seed` and `round`, and
-`layout_units` one row per formation placement, keyed by `side` and
-`placement`, the placement's `index`, with the `team_id` the recording records
-the side under, its `name`, and `formation_id`, the recorded formation the
-placement is, matched by where
-the formation's members stand at the first tick. A placement no formation is
-matched to has none, and where the matching refuses every one is null and
-`meta` holds the refusal as `layout_formations_refused`.
+**Formations by placement.** The `layout` row holds `game_build`, `map_id`,
+`seed` and `round`. The rows in `layout_units` are keyed by `side` and
+`placement`, the sparse deployment index. The manifest supplies `team_id`,
+`name` and the original `formation_id`. A live unit's current formation can be
+null after a team change or when a unit was created during combat.
+
+**Identity and origin.** The seven sections of `identities.json` appear as
+`identities_buildings`, `identities_formations`, `identities_missiles`,
+`identities_shields`, `identities_skills`, `identities_terrains` and
+`identities_units`. The tables `identities_buildings__members`,
+`identities_formations__members` and `identities_skills__positions` preserve
+the ordinal within each array. A unit created and killed between snapshots
+still has an identity. Join it to its parent or summoning skill by the
+corresponding ID. A skill release is identified by team and layout ordinal,
+and its actual resolutions appear in `ev_battle_skill_resolved`.
+Only a summoned unit that never reached a live snapshot carries
+`identities_units.initial_max_life`. A deployed or airdropped shield
+that never reached a snapshot carries `identities_shields.initial_max_energy`.
 
 Beside SQLite's own functions, `q32(x)` reads a fixed-point value as a real
 number, and `sqrt(x)` and `hypot(x, y)` are the square root and the length of a
 vector.
 
-A table is decoded only once a statement reads it, so a statement pays for the
-members it names and no others.
+The query cache reads the three JSON headers when created. It materializes
+Parquet tables on demand. Opening the complete recording for validation
+separately checks all states and events.
 
 **The cache.** A recording's tables are kept in a database file named by the
 recording's content and by the binary, so a later query of the same recording
@@ -652,7 +662,7 @@ cannot be written is read in memory, which standard error says.
 `query` also exposes `settlement_teams(team_id, score, core_damage)`,
 `settlement_contraptions(team_id, deployment_index)` and
 `settlement_formations(formation_id, team_id, experience, max_experience)`
-from `ticks.parquet`'s settlement metadata. They have no tick column. Formation
+from `meta.json`'s settlement object. They have no tick column. Formation
 experience and maximum retain Q32.32 encoding and can be read with `q32()`;
 core damage is the opposing team's score. `--schema` lists these views.
 

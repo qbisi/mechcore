@@ -1,6 +1,9 @@
 use std::{fs, path::PathBuf};
 
-use mechcore_mcfr::{EventKind, McfrReader, Recording};
+use mechcore_mcfr::{
+    EventKind, EventPayload, McfrReader, ObjectKind, ObjectRef, OilOrigin, Recording,
+    TerrainOrigin, UnitOrigin,
+};
 use mechcore_simulation::{Record, simulate_layout};
 
 fn fixture() -> PathBuf {
@@ -60,7 +63,16 @@ fn a_fight_kept_in_memory_reads_as_its_recording() {
     let reader = McfrReader::open(&output).unwrap();
     let written: &dyn Recording = &reader;
     assert_eq!(kept.producer(), written.producer());
-    assert_eq!(kept.layout_yaml(), written.layout_yaml());
+    assert_eq!(kept.layout(), written.layout());
+    assert_eq!(kept.identities(), written.identities());
+    assert_eq!(kept.identities().formations.len(), 2);
+    assert_eq!(kept.identities().buildings.len(), 4);
+    assert_eq!(kept.identities().units.len(), 2);
+    let hashed = simulate_layout(fixture(), Record::Hash, Some(7)).unwrap();
+    assert_eq!(&hashed.hashes, written.hashes());
+    let comparison = mechcore_simulation::compare_recording(&reader).unwrap();
+    assert!(comparison.equal);
+    assert_eq!(comparison.identities_equal, Some(true));
     assert_eq!(kept.hashes(), written.hashes());
     assert_eq!(kept.terminal_tick(), written.terminal_tick());
     for tick in 1..=written.terminal_tick() {
@@ -115,4 +127,407 @@ fn the_zero_seed_sentinel_is_refused_from_either_source() {
             .to_string()
             .contains("system-random request")
     );
+}
+
+fn memory(layout: &str) -> mechcore_mcfr::MemoryRecording {
+    mechcore_simulation::simulate_document(layout.as_bytes(), Record::Memory, Some(4242))
+        .unwrap()
+        .recording
+        .unwrap()
+}
+
+#[test]
+fn immediate_production_follows_every_deployed_id() {
+    let fight = memory(
+        r"kind: layout
+round: 1
+blue:
+  techs: {abyss: [dark_companion]}
+  units:
+  - {name: abyss, index: 7, position: {x: 5, y: -145}}
+red:
+  units:
+  - {name: rhino, index: 2, position: {x: 5, y: -55}}
+  - {name: marksman, index: 8, position: {x: 0, y: -150}}
+",
+    );
+    let identities = fight.identities();
+    assert_eq!(identities.formations.len(), 3);
+    assert_eq!(identities.formations[0].placement_index, 7);
+    let first = fight.state(1).unwrap();
+    assert_eq!(first.formations.len(), 3);
+    let created = fight
+        .events(1)
+        .unwrap()
+        .events
+        .into_iter()
+        .find(|e| e.kind() == EventKind::UnitCreated)
+        .unwrap();
+    let id = created.subject.unwrap().id;
+    assert_eq!(id, 4);
+    assert_eq!(created.source, Some(ObjectRef::new(ObjectKind::Unit, 1)));
+    assert_eq!(
+        first
+            .live_units
+            .iter()
+            .find(|u| u.unit_id == id)
+            .unwrap()
+            .formation_id,
+        None
+    );
+    assert!(matches!(
+        identities.units[3].origin,
+        UnitOrigin::Produced {
+            parent_unit_id: 1,
+            cause: mechcore_mcfr::ProductionCause::Production
+        }
+    ));
+}
+
+#[test]
+fn intercepted_acid_keeps_the_skill_as_periodic_damage_source() {
+    let fight = memory(
+        r"kind: layout
+round: 1
+blue:
+  units:
+  - {name: melting_point, index: 0, position: {x: 0, y: -30}}
+  battle_skills:
+  - {name: acid_blast, positions: [{x: 0, y: 30}, {x: 150, y: 200}]}
+red:
+  units:
+  - {name: fang, index: 0, position: {x: -5, y: -20}}
+  contraptions:
+  - {name: shield, index: 3, position: {x: 0, y: -80}}
+",
+    );
+    let skill = ObjectRef::new(ObjectKind::BattleSkill, 1);
+    let first = fight.identities().skills[0].trigger_tick.unwrap();
+    let events = fight.events(first).unwrap().events;
+    assert!(events.iter().any(|e| e.subject == Some(skill)
+        && matches!(
+            e.payload,
+            EventPayload::BattleSkillResolved {
+                sub_index: 0,
+                interrupted_by: Some(ObjectRef {
+                    kind: ObjectKind::Shield,
+                    ..
+                }),
+                ..
+            }
+        )));
+    let target = events
+        .iter()
+        .find(|e| e.source == Some(skill) && e.kind() == EventKind::BuffApplied)
+        .unwrap()
+        .target
+        .unwrap();
+    let first_state = fight.state(first).unwrap();
+    assert!(first_state.terrains.is_empty());
+    assert!(
+        first_state
+            .live_units
+            .iter()
+            .find(|u| u.unit_id == target.id)
+            .unwrap()
+            .buffs
+            .iter()
+            .any(|b| b.source.is_none())
+    );
+    assert!(
+        (first + 1..=fight.terminal_tick())
+            .take_while(|&tick| fight.state(tick).unwrap().terrains.is_empty())
+            .any(|tick| fight
+                .events(tick)
+                .unwrap()
+                .events
+                .iter()
+                .any(|e| e.target == Some(target)
+                    && e.kind() == EventKind::Damage
+                    && e.source == Some(skill)))
+    );
+}
+
+#[test]
+fn an_ignited_oil_keeps_its_original_side_and_the_direct_igniter() {
+    let fight = memory(
+        r"kind: layout
+round: 3
+blue:
+  units:
+  - {name: marksman, index: 3, position: {x: -20, y: -150}}
+  - {name: marksman, index: 5, position: {x: 20, y: -150}}
+  battle_skills:
+  - {name: sticky_oil_bomb, standing: {control_points: [{x: -60, y: -40}, {x: 60, y: -40}], grid_rows: {0: [], 1: [], 2: [], 4: [], 5: [], 6: []}}}
+red:
+  units:
+  - {name: sledgehammer, index: 1, position: {x: 5, y: -60}}
+  - {name: crawler, index: 6, position: {x: 5, y: -110}}
+  battle_skills:
+  - {name: incendiary_bomb, positions: [{x: -60, y: 160}, {x: -60, y: 40}]}
+",
+    );
+    let identities = fight.identities();
+    let ignited = identities
+        .terrains
+        .iter()
+        .filter(|tile| {
+            matches!(
+                tile.origin,
+                TerrainOrigin::IgnitedOil {
+                    ignited_by: ObjectRef {
+                        kind: ObjectKind::Terrain,
+                        ..
+                    },
+                    oil_origin: OilOrigin::StandingOil {
+                        team_id: 0,
+                        layout_ordinal: 0,
+                        ..
+                    }
+                }
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(ignited.len(), 6);
+    assert!(ignited.iter().all(|tile| tile.team_id == Some(1)));
+    assert_eq!(identities.skills[0].positions[0].x, 60 << 32);
+    assert_eq!(identities.skills[0].positions[0].z, -160 << 32);
+}
+
+/// The streaming path keeps bounded evidence; the disk path sees only
+/// canonical snapshots, events, and identities. Both must tell the same story.
+fn stream_and_read(layout: &str) -> mechcore_simulation::Observation {
+    let directory = tempfile::tempdir().unwrap();
+    let output = directory.path().join("dual.mcfr");
+    mechcore_simulation::simulate_document(layout.as_bytes(), Record::File(&output), Some(4242))
+        .unwrap();
+    let recording = McfrReader::open(&output).unwrap();
+    let plan = mechcore_simulation::ObservationPlan::parse(
+        None,
+        Some(serde_json::json!({
+            "changes": {"from": "events", "where": {"type": "unit_team_changed"},
+                "select": ["tick", "object", "source", "side", "formation"]},
+            "outcome": "outcome"
+        })),
+    )
+    .unwrap();
+    let observation = plan
+        .run(
+            recording.layout(),
+            &std::sync::atomic::AtomicBool::new(false),
+        )
+        .unwrap();
+    let streaming = observation.evidence.as_ref().unwrap();
+    assert_eq!(&streaming.identities, recording.identities());
+    assert_eq!(streaming.first, recording.state(1).unwrap());
+    assert_eq!(
+        streaming.last,
+        recording.state(recording.terminal_tick()).unwrap()
+    );
+    assert_eq!(&streaming.settlement, recording.settlement());
+    let mut expanded = mechcore_simulation::ExpandedEvidence::default();
+    let mut shields = std::collections::BTreeMap::new();
+    for tick in 1..=recording.terminal_tick() {
+        let state = recording.state(tick).unwrap();
+        let events = recording.events(tick).unwrap();
+        expanded.record_tick(tick, &state, &events.events, recording.identities());
+        for shield in state.shields {
+            shields.entry(shield.shield_id).or_insert(shield);
+        }
+    }
+    assert_eq!(streaming.shields, shields);
+    assert_eq!(streaming.expanded, expanded);
+    observation
+}
+
+#[test]
+fn simultaneous_missiles_use_projectile_ids_even_when_deployment_order_is_reversed() {
+    let observation = stream_and_read(
+        r"kind: layout
+round: 1
+blue:
+  units:
+  - {name: crawler, index: 3, position: {x: -95, y: -20}}
+  - {name: crawler, index: 5, position: {x: 105, y: -20}}
+red:
+  units:
+  - {name: rhino, index: 0, position: {x: 5, y: -295}}
+  contraptions:
+  - {name: missile, index: 2, position: {x: -100, y: -40}}
+  - {name: missile, index: 9, position: {x: 100, y: -40}}
+",
+    );
+    let evidence = observation.evidence.unwrap();
+    let missiles = &evidence.identities.missiles;
+    assert_eq!(missiles.len(), 2);
+    assert_eq!(
+        (missiles[0].contraption_index, missiles[1].contraption_index),
+        (9, 2)
+    );
+    assert_eq!(evidence.expanded.missiles.len(), 2);
+    for (projectile, identity) in evidence.expanded.missiles.iter().zip(missiles) {
+        assert_eq!(projectile.projectile_id, identity.projectile_id);
+        assert_eq!(projectile.triggered_tick, 1);
+        assert!(projectile.resolved_tick.is_some());
+        assert!(projectile.kills > 0);
+    }
+}
+
+#[test]
+fn capture_drops_the_formation_without_creating_a_recorder_formation() {
+    let observation = stream_and_read(
+        r"kind: layout
+round: 1
+blue:
+  units:
+  - {name: hacker, index: 0, position: {x: -5, y: -105}}
+red:
+  units:
+  - {name: crawler, index: 0, position: {x: 5, y: -100}}
+",
+    );
+    let changes = observation.values["changes"].as_array().unwrap();
+    let evidence = observation.evidence.unwrap();
+    assert!(!changes.is_empty());
+    assert!(
+        changes
+            .iter()
+            .all(|row| row["formation"].is_null() && row["source"].is_null())
+    );
+    assert_eq!(evidence.identities.formations.len(), 2);
+    assert_eq!(
+        evidence
+            .expanded
+            .unit_team_changes
+            .values()
+            .map(Vec::len)
+            .sum::<usize>(),
+        changes.len()
+    );
+}
+
+#[test]
+fn wall_slots_and_skill_effect_geometry_are_independent_of_runtime_order_and_scatter() {
+    let fight = memory(
+        r"kind: layout
+round: 1
+blue:
+  units:
+  - {name: marksman, index: 3, position: {x: 0, y: -200}}
+  constructions:
+  - {name: defensive_wall, index: 2, position: {x: -140, y: -55}}
+  battle_skills:
+  - {name: rhino_assault, positions: [{x: 100, y: -170}]}
+red:
+  units:
+  - {name: marksman, index: 6, position: {x: 0, y: -200}}
+  constructions:
+  - {name: defensive_wall, index: 4, position: {x: -140, y: -55}}
+  battle_skills:
+  - {name: shield_airdrop, positions: [{x: 0, y: -100}]}
+",
+    );
+    let identities = fight.identities();
+    let slots = identities
+        .buildings
+        .iter()
+        .filter(|b| b.members.len() == 5)
+        .map(|b| b.members.as_slice())
+        .collect::<Vec<_>>();
+    assert_eq!(slots, [[5, 6, 4, 7, 3], [12, 13, 11, 14, 10]]);
+    for (skill, (height, range)) in identities.skills.iter().zip([(0, 20_i64), (70, 70)]) {
+        let event = fight
+            .events(skill.trigger_tick.unwrap())
+            .unwrap()
+            .events
+            .into_iter()
+            .find(|e| e.subject == Some(ObjectRef::new(ObjectKind::BattleSkill, skill.skill_id)))
+            .unwrap();
+        let EventPayload::BattleSkillResolved {
+            position, radius, ..
+        } = event.payload
+        else {
+            panic!("missing resolution")
+        };
+        assert_eq!(position.y, i64::from(height) << 32);
+        assert_eq!(radius, range << 32);
+    }
+}
+
+#[test]
+fn a_summon_killed_by_its_landing_has_no_live_row_but_keeps_its_original_health() {
+    let observation = stream_and_read(
+        r"kind: layout
+round: 3
+blue:
+  units:
+  - {name: fortress, index: 0, level: 5, position: {x: 0, y: -60}}
+  battle_skills:
+  - {name: vulcans_descent, positions: [{x: 0, y: 60}]}
+red:
+  units:
+  - {name: fortress, index: 0, level: 5, position: {x: 0, y: -60}}
+",
+    );
+    let evidence = observation.evidence.unwrap();
+    let summon = evidence
+        .identities
+        .units
+        .iter()
+        .find(|unit| matches!(unit.origin, UnitOrigin::Summon { .. }))
+        .unwrap();
+    assert!(summon.initial_max_life.is_some_and(|hp| hp > 0));
+    assert!(!evidence.expanded.units_seen_live.contains(&summon.unit_id));
+    assert!(evidence.expanded.unit_deaths.contains_key(&summon.unit_id));
+    assert_eq!(
+        evidence
+            .identities
+            .units
+            .iter()
+            .filter(|unit| unit.initial_max_life.is_some())
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn a_slot_permutation_fails_comparison_even_if_the_timeline_hash_matches() {
+    let layout = br"kind: layout
+round: 1
+blue:
+  units:
+  - {name: crawler, index: 3, position: {x: -95, y: -20}}
+red:
+  units:
+  - {name: rhino, index: 0, position: {x: 5, y: -295}}
+  contraptions:
+  - {name: missile, index: 9, position: {x: 100, y: -40}}
+";
+    let directory = tempfile::tempdir().unwrap();
+    let original = directory.path().join("original.mcfr");
+    let permuted = directory.path().join("permuted.mcfr");
+    mechcore_simulation::simulate_document(layout, Record::File(&original), Some(4242)).unwrap();
+    let source = McfrReader::open(&original).unwrap();
+    let mut writer = mechcore_mcfr::McfrWriter::create(
+        &permuted,
+        source.producer(),
+        source.game_build(),
+        source.context(),
+        source.layout(),
+    )
+    .unwrap();
+    for tick in 1..=source.terminal_tick() {
+        writer
+            .append_tick(source.state(tick).unwrap(), &source.events(tick).unwrap())
+            .unwrap();
+    }
+    let mut identities = source.identities().clone();
+    identities.formations[0].members.swap(0, 1);
+    let hashes = writer.finish(source.settlement(), &identities).unwrap();
+    assert_eq!(&hashes, source.hashes());
+    let result =
+        mechcore_simulation::compare_recording(&McfrReader::open(&permuted).unwrap()).unwrap();
+    assert_eq!(result.first_divergence, None);
+    assert_eq!(result.identities_equal, Some(false));
+    assert!(!result.equal);
 }

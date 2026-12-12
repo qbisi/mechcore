@@ -62,7 +62,7 @@ asserts:
   - [61, 20, 269, 1, 1, 269]
   - [61, 33, 269, 1, 1, 269]
 - sql: |
-    SELECT tick, type, coalesce(target__id, object__id) AS unit_id, amount
+    SELECT tick, type, coalesce(target__id, object__id) AS unit_id, amount, source__kind, source__id
     FROM events
     WHERE
       tick = 62
@@ -73,11 +73,11 @@ asserts:
     ORDER BY
       ordinal;
   rows:
-  - [62, damage, 33, 269]
-  - [62, damage, 17, 269]
-  - [62, damage, 20, 269]
-  - [62, unit_died, 33, null]
-  - [62, unit_died, 17, null]
-  - [62, unit_died, 20, null]
+  - [62, damage, 33, 269, battle_skill, 2]
+  - [62, damage, 17, 269, battle_skill, 2]
+  - [62, damage, 20, 269, battle_skill, 2]
+  - [62, unit_died, 33, null, battle_skill, 2]
+  - [62, unit_died, 17, null, battle_skill, 2]
+  - [62, unit_died, 20, null, battle_skill, 2]
 ticks: 448
-hash: 27:91676e1ce076a5d40312601a0cfb96332eba40c33d5cb32b61ad1a0b1053f8d2
+hash: 28:0fb0203b36782e9d953d3e2abb9ea55a414b52bf1c1b8ec657e3bd793cb6ea85

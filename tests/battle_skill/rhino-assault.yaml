@@ -1,9 +1,9 @@
 # When a summon is made, where, and when it joins the fight.
 #
 # Blue releases Rhino Assault away from everything. Its sub-effect lands on
-# tick 28, and its creator makes the Rhino that tick: unit 3, a formation of
-# its own, at level 1, exactly on the release point. It stays out of the
-# snapshots until it joins on tick 48, and moves from tick 56.
+# tick 28 and makes level 1 Rhino 3 exactly on the release point. The Rhino
+# has skill 1 as its origin and no formation. It first appears in live state
+# when it joins on tick 48 and moves from tick 56.
 
 kind: fight
 source: game
@@ -22,4 +22,4 @@ outcome:
   blue: {core_damage: 0}
   red: {core_damage: 150}
 ticks: 259
-hash: 27:e24cca962ff3a9a502204e9837991f30f848bed91b3264c765832446b1754b21
+hash: 28:e9711838ba8dadf3ef533f3ed22d1723d5432a30a2dde45b350bc9ed0b472bce

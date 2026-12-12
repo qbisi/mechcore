@@ -1,12 +1,8 @@
-# EMP removes Land Cruiser's unit-state data before its physical flight timer.
-# At t553 Farseer 6 hits Wraith 2 for 6815 and applies buff 1026. Its domain
-# remains ground, but RefreshOtherEffect immediately restores Aerial
-# Specialist: maximum life 74244 and each main slot's damage 1089, rather
-# than 70574 and 990. Delaying the rates changed blue core damage 283 to 250.
-# Full generated layout; native repeats all 1049 ticks, core damage 283/0.
+# The Wraith is grounded on ticks 543 and 544. The EMP hit on tick 544
+# deals 6815 and applies buff 1026. Maximum life changes from 88924 to
+# 74244 and main-slot damage from 693 to 1089. Flight resumes on tick 564.
 # Control: aerial-specialist-leaves-a-landed-wraith.yaml for initial landing,
 # and emp-removes-air-attack-before-landing.yaml for delayed physical landing.
-# Assert rows are queries of the native recording.
 
 kind: fight
 source: game
@@ -54,4 +50,4 @@ outcome:
     - {index: 1, exp: 7718}
     - {index: 2, exp: 1465}
 ticks: 1052
-hash: 27:6d3e6f6b387b4ef048333c2da0ff771ad9d854c6127427cf165c8c59114d2d1f
+hash: 28:2529364a0748c18f89c7f72e5d78028b27469c651cd70ed96b73b7b6b22546f6

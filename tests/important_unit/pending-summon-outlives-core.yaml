@@ -26,7 +26,7 @@ outcome:
     - {index: 0, exp: 200}
 asserts:
 - sql: |
-    SELECT tick, type, object__id, source__id, amount, team_id
+    SELECT tick, type, object__id, source__kind, source__id, amount, team_id, reason
     FROM events
     WHERE
       type IN ('unit_created', 'unit_died')
@@ -34,10 +34,10 @@ asserts:
       tick,
       ordinal;
   rows:
-  - [28, unit_created, 4, null, null, 0]
-  - [35, unit_died, 2, 3, null, null]
-  - [35, unit_died, 1, null, null, null]
-  - [121, unit_died, 3, 4, null, null]
+  - [28, unit_created, 4, battle_skill, 1, null, 0, null]
+  - [35, unit_died, 2, unit, 3, null, null, 0]
+  - [35, unit_died, 1, unit, 2, null, null, 2]
+  - [121, unit_died, 3, unit, 4, null, null, 0]
 - sql: |
     SELECT unit_id, min(tick) AS first_tick, max(tick) AS last_tick
     FROM units
@@ -56,4 +56,4 @@ asserts:
   - [0, 100, 0]
   - [1, 0, 100]
 ticks: 135
-hash: 27:c9479d4adf6d12ff7b64b7aadbf9f22995c771fca271194d87c74052d0b6abe8
+hash: 28:1af9a9ce16b8973cee81f1f7d197b622c92c195ed93f0d29216ee6baac0b430c

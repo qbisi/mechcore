@@ -543,8 +543,7 @@ fn checked_recordings(
                 producer.as_str()
             ));
         }
-        let mut embedded =
-            crate::scene::layout(&reader).map_err(|failure| failure.reason().to_owned())?;
+        let mut embedded = reader.layout().clone();
         let mut expected = mechcore_document::fight::project(document);
         for layout in [&mut embedded, &mut expected] {
             layout
@@ -567,6 +566,9 @@ fn checked_recordings(
         || Some(game.context().combat_round) != u32::try_from(document.round).ok()
     {
         return Err("the recordings and the fight disagree on context".to_owned());
+    }
+    if game.identities() != simulator.identities() {
+        return Err("the recordings have different identity manifests".to_owned());
     }
     if game.hashes() != simulator.hashes() {
         return Err("the recordings have different content hashes".to_owned());
@@ -605,9 +607,7 @@ fn checked_recordings(
 
 /// Records a recording's own layout again in the game, with its seed and the
 /// instrument channels it holds, and compares the two as fights. `--update`
-/// replaces the file with the new recording, which is how a recording moves
-/// to a new format: one that no longer reads as a fight is recorded again from
-/// the layout it embeds all the same.
+/// replaces a readable recording with the new recording.
 async fn recording_in_game(
     path: &Path,
     session: &Arc<Session>,
@@ -621,7 +621,7 @@ async fn recording_in_game(
                 .map_err(|_| format!("{name:?} is no instrument channel this build records"))
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let layout: Value = serde_yaml::from_str(reader.layout_yaml())
+    let layout: Value = serde_json::to_value(reader.layout())
         .map_err(|error| format!("the recording's layout does not read: {error}"))?;
     let read = crate::outcome::read(&reader)
         .and_then(crate::outcome::Reading::fight)

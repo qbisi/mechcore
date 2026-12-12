@@ -482,12 +482,13 @@ and electrical traces. Each 30-metre circle appears only when its planned
 strike arrives, including strikes that hit nothing. Seeking and SVG export
 produce the same effects.
 
-These are simulator-reconstructed ground arrivals, not recorded commander
-events. A shield may intercept a falling effect before it reaches that point;
-the forecast does not reconstruct interception. Shield state, damage and buffs
-remain those of the recording. If the current simulator cannot initialize the
-embedded layout, playback warns and retains the release preview alone, timed by
-its nominal configured delay. MCFR is unchanged.
+The preview uses planned ground arrivals. Playback also reads each
+`battle_skill_resolved` event and the matching release in `identities.json`.
+It shows a ripple on the shield that intercepted the effect or a ring at the
+recorded impact. Each cue retains the team, release ordinal and sub-effect
+index. Empty impacts appear too. An effect that never resolves has no cue.
+If the simulator cannot initialize the embedded layout, playback warns and
+times the preview by the nominal delay. Recorded impacts still play.
 
 `web/skill-icons.js` contains all twenty native deployment symbols, traced
 from the front-facing high-resolution `iconName + "_f"` alpha silhouettes
@@ -507,12 +508,9 @@ fading residual lasting at most 0.6 seconds. The placement band and central
 symbol dim while the forecast moves. All of these ground overlays draw below
 the units, and their radius remains in world metres when zooming.
 
-MCFR does not identify commander sub-effects or record empty impacts and
-their shield-interception positions. The forecast therefore does not claim
-observed damage timing or predict an interception. Shield state and damage
-feedback continue to come from the recording; a forecast flash creates no
-damage event or damage number. The Ion forecast uses nominal configuration time,
-so it does not reproduce the simulation's fixed-point update offsets.
+The Ion forecast uses nominal configuration time. The recorded resolution
+can be earlier, for example when a shield intercepts a strike. Damage
+numbers and shield state come from the recording.
 
 ## The sprites
 

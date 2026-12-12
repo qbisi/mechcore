@@ -1,4 +1,4 @@
-# Abyss 1 has recently struck Void Eye 6. Its lethal sweep on tick 897
+# Abyss 1 has recently struck Void Eye 5. Its lethal sweep on tick 897
 # triggers Electromagnetic Armor before OnMechDead runs. Disabling Wreckage
 # Recycling removes the holder and all remembered hits, so the death gives
 # no 25002-point heal. The old record-only guard retained an earlier hit.
@@ -44,4 +44,4 @@ outcome:
     shields:
     - {source: contraption, index: 0, retained: false}
 ticks: 1151
-hash: 27:ddd3fec522914657f8dc229611525832dd8f839f834145c8b93ecb7cec946adf
+hash: 28:e688c865730725f5635350419327270dc023dfed7fd5dedb37ad28c31649c61b

@@ -1,6 +1,6 @@
 # Complete generated layout: Mechanical Division creates ten Crawlers,
 # then loss of the last Dominion Core destroys them before any snapshot.
-# These event-only units retain creation-order unit and formation identities.
+# These event-only units retain their creation order and parent without a deployment slot.
 
 kind: fight
 source: game
@@ -47,21 +47,22 @@ outcome:
     - {index: 2, exp: 535}
 asserts:
 - sql: |
-    SELECT c.object__id AS unit_id, c.formation_id,
+    SELECT c.object__id AS unit_id, i.origin, i.cause, i.parent_unit_id, i.formation_id,
            c.position__x AS x, c.position__z AS z, d.tick AS death_tick,
            (SELECT COUNT(*) FROM units u WHERE u.unit_id = c.object__id) AS snapshot_rows
-    FROM events c JOIN events d ON d.type = 'unit_died' AND d.object__id = c.object__id
+    FROM events c JOIN identities_units i ON i.unit_id = c.object__id
+    JOIN events d ON d.type = 'unit_died' AND d.object__id = c.object__id
     WHERE c.tick = 182 AND c.type = 'unit_created' ORDER BY c.ordinal;
   rows:
-  - [30, 16, -1112245485616, 960356431412, 182, 0]
-  - [31, 17, -1140463420750, 979039539149, 182, 0]
-  - [32, 18, -1103140154948, 948330522983, 182, 0]
-  - [33, 19, -1106404330093, 971136799324, 182, 0]
-  - [34, 20, -1103311953640, 971738094746, 182, 0]
-  - [35, 21, -1191375007453, 947409109974, 182, 0]
-  - [36, 22, -1205891996914, 980179710442, 182, 0]
-  - [37, 23, -1186092197679, 961926099434, 182, 0]
-  - [38, 24, -1212033800147, 964846677195, 182, 0]
-  - [39, 25, -1188454429692, 981425250958, 182, 0]
+  - [30, produced, death_split, 5, null, -1112245485616, 960356431412, 182, 0]
+  - [31, produced, death_split, 5, null, -1140463420750, 979039539149, 182, 0]
+  - [32, produced, death_split, 5, null, -1103140154948, 948330522983, 182, 0]
+  - [33, produced, death_split, 5, null, -1106404330093, 971136799324, 182, 0]
+  - [34, produced, death_split, 5, null, -1103311953640, 971738094746, 182, 0]
+  - [35, produced, death_split, 6, null, -1191375007453, 947409109974, 182, 0]
+  - [36, produced, death_split, 6, null, -1205891996914, 980179710442, 182, 0]
+  - [37, produced, death_split, 6, null, -1186092197679, 961926099434, 182, 0]
+  - [38, produced, death_split, 6, null, -1212033800147, 964846677195, 182, 0]
+  - [39, produced, death_split, 6, null, -1188454429692, 981425250958, 182, 0]
 ticks: 189
-hash: 27:cfcbbea29b368e906d939b8df5065b0936da53aee0c81c02145c2dcf9d3182e7
+hash: 28:a8c5a4666c7c97dc0ab2d656a4ba5e71e6afc0af8aed62acf79e28b47d9ed868

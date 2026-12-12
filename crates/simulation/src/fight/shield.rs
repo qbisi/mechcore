@@ -27,6 +27,7 @@ use mechcore_mcfr::{ShieldDestroyedReason, ShieldRoundPolicy, ShieldSourceKind, 
 /// One `FightEnergyShield` still standing.
 #[derive(Debug, Clone)]
 pub(in crate::fight) struct EnergyShield {
+    pub(in crate::fight) origin: mechcore_mcfr::ShieldOrigin,
     pub(in crate::fight) deployment_index: Option<i32>,
     pub(in crate::fight) id: u64,
     /// `FightEnergyShield.GetTeamController`, fixed at creation.
@@ -80,6 +81,8 @@ pub(in crate::fight) struct CarriedShieldPlacement {
 /// `AdvancedEnergyShieldSystem`: every battlefield shield standing, and what
 /// the tick did to them, which the recording reads at the tick's end.
 pub(in crate::fight) struct ShieldSystem {
+    /// Only IDs differing from the runtime creation order need a translation.
+    recorded: BTreeMap<u64, u64>,
     /// Every battlefield shield still standing, each side's in its active
     /// order.
     pub(in crate::fight) standing: Vec<EnergyShield>,
@@ -97,12 +100,116 @@ pub(in crate::fight) struct ShieldSystem {
 }
 
 impl ShieldSystem {
+    pub(super) fn recorded_id(&self, id: u64) -> u64 {
+        self.recorded.get(&id).copied().unwrap_or(id)
+    }
+
+    /// The simulation keeps creation IDs in locks and projectile caches.
+    /// Translate at recording boundaries only, including references to a
+    /// shield destroyed before its first snapshot.
+    pub(super) fn publish(&mut self, first: bool, events: &mut Vec<Event>) -> Result<()> {
+        if first || !self.created.is_empty() {
+            self.number_new(first)?;
+        }
+        if !self.recorded.is_empty() {
+            self.translate_events(events);
+            self.created.sort_by_key(|event| event.subject);
+        }
+        self.destroyed.sort_by_key(|event| event.subject);
+        events.append(&mut self.created);
+        events.append(&mut self.destroyed);
+        Ok(())
+    }
+
+    fn translate_events(&mut self, events: &mut [Event]) {
+        for event in events
+            .iter_mut()
+            .chain(&mut self.created)
+            .chain(&mut self.destroyed)
+        {
+            let payload = match &mut event.payload {
+                EventPayload::ProjectileRemoved { absorbed_by, .. } => absorbed_by.as_mut(),
+                EventPayload::BattleSkillResolved { interrupted_by, .. } => interrupted_by.as_mut(),
+                _ => None,
+            };
+            for reference in [
+                event.subject.as_mut(),
+                event.source.as_mut(),
+                event.target.as_mut(),
+                payload,
+            ]
+            .into_iter()
+            .flatten()
+            {
+                if reference.kind == ObjectKind::Shield
+                    && let Some(id) = self.recorded.get(&reference.id)
+                {
+                    reference.id = *id;
+                }
+            }
+        }
+    }
+
+    fn number_new(&mut self, first: bool) -> Result<()> {
+        let start = if first {
+            1
+        } else {
+            self.next_id - u64::try_from(self.created.len()).expect("shield count")
+        };
+        let mut ordered = self
+            .standing
+            .iter()
+            .filter(|s| s.id >= start)
+            .collect::<Vec<_>>();
+        let mut removed = self
+            .broken
+            .iter()
+            .filter(|s| s.id >= start)
+            .collect::<Vec<_>>();
+        if first {
+            let key = |s: &&EnergyShield| {
+                (
+                    s.team,
+                    s.source_kind as u8,
+                    s.owner,
+                    s.x_q32,
+                    s.z_q32,
+                    s.radius_q32,
+                    s.max_energy,
+                    s.energy,
+                )
+            };
+            // Stable sort keeps active order. Height is zero for all shields
+            // and the round policy is determined by the source kind.
+            ordered.sort_by_key(|s| (s.team, !s.active, (!s.active).then(|| key(s))));
+            removed.sort_by_key(key);
+            if ordered
+                .windows(2)
+                .any(|pair| !pair[0].active && !pair[1].active && key(&pair[0]) == key(&pair[1]))
+                || removed
+                    .windows(2)
+                    .any(|pair| key(&pair[0]) == key(&pair[1]))
+            {
+                return Err(Error::new("ambiguous first-tick shield identity"));
+            }
+        } else {
+            removed.sort_by_key(|s| s.id);
+        }
+        for (shield, id) in ordered.into_iter().chain(removed).zip(start..) {
+            if shield.id != id {
+                self.recorded.insert(shield.id, id);
+            }
+        }
+        Ok(())
+    }
+
     /// The shields a layout stands, before the first tick.
     pub(in crate::fight) fn new(
         placed: &[ShieldPlacement],
         carried: &[CarriedShieldPlacement],
     ) -> Self {
         Self {
+            recorded: BTreeMap::new(),
             standing: initialize_shields(placed, carried),
             destroyed: Vec::new(),
             created: Vec::new(),
@@ -122,11 +229,23 @@ fn initialize_shields(
     placed: &[ShieldPlacement],
     carried: &[CarriedShieldPlacement],
 ) -> Vec<EnergyShield> {
+    let mut ordinals = BTreeMap::<u32, u32>::new();
     let mut shields = placed
         .iter()
         .map(|shield| EnergyShield {
             id: 0,
             deployment_index: shield.deployment_index,
+            origin: if let Some(contraption_index) = shield.deployment_index {
+                mechcore_mcfr::ShieldOrigin::Contraption { contraption_index }
+            } else {
+                let ordinal = ordinals.entry(shield.team).or_default();
+                let layout_ordinal = *ordinal;
+                *ordinal += 1;
+                mechcore_mcfr::ShieldOrigin::CommanderSkill {
+                    skill_id: None,
+                    layout_ordinal: Some(layout_ordinal),
+                }
+            },
             team: shield.team,
             group: shield.team,
             x_q32: space_to_q32(shield.x),
@@ -147,6 +266,9 @@ fn initialize_shields(
         })
         .chain(carried.iter().map(|shield| EnergyShield {
             deployment_index: None,
+            origin: mechcore_mcfr::ShieldOrigin::OwnerAdvanced {
+                owner: ObjectRef::new(ObjectKind::Unit, shield.owner),
+            },
             id: 0,
             team: shield.team,
             group: shield.team,
@@ -438,9 +560,13 @@ impl Simulation {
             .map(|shield| {
                 let active_order = order.entry(shield.group).or_insert(0);
                 let state = ShieldState {
-                    shield_id: shield.id,
+                    shield_id: self.shield.recorded_id(shield.id),
                     controller: shield.owner.map(|_| mechcore_mcfr::ShieldControllerState {
                         enabled: shield.enabled,
+                        recover_due_tick: (shield.recover_ticks != 0).then(|| {
+                            u32::try_from(shield.recover_due_tick + 1)
+                                .expect("shield recovery fits the fight clock")
+                        }),
                         energy_record: i32::try_from(shield.energy_record)
                             .expect("shield energy fits i32"),
                     }),
@@ -481,13 +607,18 @@ impl Simulation {
     pub(in crate::fight) fn drop_shield(
         &mut self,
         team: u32,
+        skill_id: u64,
         x: i64,
         z: i64,
         radius_q32: i64,
         energy: i64,
     ) {
         self.create_shield(
-            (team, ShieldSourceKind::CommanderSkill),
+            (
+                team,
+                ShieldSourceKind::CommanderSkill,
+                ObjectRef::new(ObjectKind::BattleSkill, skill_id),
+            ),
             space_to_q32(x),
             space_to_q32(z),
             radius_q32,
@@ -501,7 +632,7 @@ impl Simulation {
     /// taking the next identity.
     pub(in crate::fight) fn create_shield(
         &mut self,
-        (team, source_kind): (u32, ShieldSourceKind),
+        (team, source_kind, source): (u32, ShieldSourceKind, ObjectRef),
         x_q32: i64,
         z_q32: i64,
         radius_q32: i64,
@@ -509,7 +640,24 @@ impl Simulation {
     ) {
         let id = self.shield.next_id;
         self.shield.next_id += 1;
+        let origin = match source_kind {
+            ShieldSourceKind::CommanderSkill => mechcore_mcfr::ShieldOrigin::CommanderSkill {
+                skill_id: Some(source.id),
+                layout_ordinal: None,
+            },
+            ShieldSourceKind::SpawnedTemporary => {
+                mechcore_mcfr::ShieldOrigin::SpawnedTemporary { owner: source }
+            }
+            _ => unreachable!("only skills and units create a new shield during combat"),
+        };
+        self.manifest.shields.push(mechcore_mcfr::ShieldIdentity {
+            initial_max_energy: None,
+            shield_id: id,
+            team_id: team,
+            source: origin,
+        });
         let shield = EnergyShield {
+            origin,
             deployment_index: None,
             id,
             team,
@@ -529,8 +677,8 @@ impl Simulation {
         };
         self.shield.created.push(event(
             Some(shield.object_ref()),
-            None,
-            None,
+            Some(source),
+            Some(team),
             None,
             EventPayload::ShieldCreated {
                 team_id: team,
@@ -640,7 +788,7 @@ impl Simulation {
         if taken > 0 {
             events.push(event(
                 hit.projectile,
-                hit.source,
+                hit.recorded_source(),
                 Some(hit.source_team),
                 Some(shield.object_ref()),
                 EventPayload::Damage {
@@ -654,11 +802,27 @@ impl Simulation {
             shield.active = false;
         } else if shield.energy <= 0 {
             let shield = self.shield.standing.remove(index);
+            // A starting shield lost on tick one and an airdrop lost on
+            // landing never have an energy gauge in the recording.
+            if matches!(
+                shield.source_kind,
+                ShieldSourceKind::CommanderSkill | ShieldSourceKind::Contraption
+            ) && (self.step_now == 0
+                || self
+                    .shield
+                    .created
+                    .iter()
+                    .any(|e| e.subject == Some(shield.object_ref())))
+            {
+                let index = usize::try_from(shield.id - 1).expect("shield index");
+                self.manifest.shields[index].initial_max_energy =
+                    Some(i32::try_from(shield.max_energy).expect("shield energy fits i32"));
+            }
             self.shield.broken.push(shield.clone());
             self.shield.destroyed.push(event(
                 Some(shield.object_ref()),
-                None,
-                None,
+                hit.recorded_source(),
+                Some(hit.source_team),
                 None,
                 EventPayload::ShieldDestroyed {
                     position: QVec3 {

@@ -116,7 +116,17 @@ impl Simulation {
             self.turned_fallen.push(actor_id);
         }
         // `ExpSystem.OnActorHitted` of a hit with no side hands nothing out.
-        self.record_deaths(vec![(actor_id, position)], events);
+        let subject = ObjectRef::new(ObjectKind::Unit, actor_id);
+        events.push(event(
+            Some(subject),
+            Some(subject),
+            Some(unit.placement.team),
+            None,
+            EventPayload::UnitDied {
+                position,
+                reason: mechcore_mcfr::UnitDeathReason::Suicide,
+            },
+        ));
         Ok(())
     }
 
@@ -150,19 +160,14 @@ impl Simulation {
                 .actors
                 .get_mut(&actor_id)
                 .expect("actor identity is stable");
-            let (x_q32, z_q32) = (unit.x_q32, unit.z_q32);
             unit.exit_fight_on_death();
-            let object = Some(ObjectRef::new(ObjectKind::Unit, actor_id));
-            if let Some(EventPayload::UnitDied { position }) = events
-                .iter_mut()
-                .find(|event| {
-                    event.subject == object
-                        && matches!(event.payload, EventPayload::UnitDied { .. })
-                })
-                .map(|event| &mut event.payload)
-            {
-                position.x = x_q32;
-                position.z = z_q32;
+            for event in &mut *events {
+                if event.subject == Some(unit.object_ref())
+                    && let EventPayload::UnitDied { position, .. } = &mut event.payload
+                {
+                    position.x = unit.x_q32;
+                    position.z = unit.z_q32;
+                }
             }
         }
         let Some(blast) = blast else {
@@ -210,6 +215,7 @@ impl Simulation {
         let amount = q32_mul(base << 32, multiplier_q32) >> 32;
         if amount > 0 {
             let hit = DamageHit {
+                cause: None,
                 source: Some(actor.object_ref()),
                 source_team: team,
                 team,
@@ -245,7 +251,6 @@ impl Simulation {
         // `RangeItemSystem.AddItem` under the unit's own side as it died,
         // `currentTeamController`: a turned unit's fire is its new side's.
         if let Some(fire) = dead_fire {
-            let side = self.actors[&actor_id].placement.team;
             // The IRangeItemProvider is the shared ExplosionSkillData,
             // not this unit's GroundFireController.FireMech. Its identity
             // has no owning side; the fire still belongs to the dying side.
@@ -254,11 +259,15 @@ impl Simulation {
                 SkillSlot::Main => actor.rules.main_skill,
                 SkillSlot::Extra(index) => actor.skills.extras[index].rules.skill,
             };
+            let origin = mechcore_mcfr::TerrainOrigin::Unit {
+                owner: actor.object_ref(),
+            };
             self.add_terrain(
                 (0, &format!("explosion skill {skill}")),
-                side,
+                actor.placement.team,
                 fire,
                 (x_q32, center_y_q32, z_q32),
+                origin,
             )?;
         }
         Ok(())

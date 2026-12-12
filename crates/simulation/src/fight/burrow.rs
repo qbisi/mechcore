@@ -92,23 +92,6 @@ impl Simulation {
         Ok(())
     }
 
-    /// The units a production line made this tick renumbered as a recording
-    /// numbers them.
-    pub(in crate::fight) fn renumber_burrow_units(&mut self, renamed: &BTreeMap<u64, (u64, u64)>) {
-        let rename = |id: &mut u64| {
-            if let Some(&(new, _)) = renamed.get(id) {
-                *id = new;
-            }
-        };
-        self.burrow.order.iter_mut().for_each(rename);
-        for set in [&mut self.burrow.burrowed, &mut self.burrow.deactive] {
-            *set = set
-                .iter()
-                .map(|&id| renamed.get(&id).map_or(id, |&(new, _)| new))
-                .collect();
-        }
-    }
-
     /// `TeamBurrowManager.Update`: each held unit comes up when its main
     /// skill's search measured no enemy nearest, or when that enemy or its
     /// attack target stands within its source's distance

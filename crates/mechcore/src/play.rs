@@ -392,9 +392,7 @@ fn prepare_session(
                 Failure::refused(format!("cannot read {}: {error}", input.display()))
             })?;
             let catalog = build_catalog(reader.game_build())?;
-            let round = catalog
-                .scope_if_needed(|| crate::scene::layout(&reader))
-                .map_or(1, |layout| layout.round);
+            let round = reader.layout().round;
             let producer = if reader.producer().as_str() == "game" {
                 "game"
             } else {
@@ -766,13 +764,11 @@ fn compute_match_round(
         .ok_or_else(|| Failure::failed("the simulator kept no recording of the fight"))?;
     let mut timeline = player_timeline(&recording, None)
         .map_err(|error| Failure::failed(format!("cannot read round {}: {error}", turn.round)))?;
-    let formation_ids: BTreeMap<(u32, i32), u64> = crate::scene::layout(&recording)
-        .and_then(|layout| {
-            let opened = crate::scene::snapshot(&recording, 1)?;
-            crate::scene::formations(&layout, &opened)
-        })?
-        .into_iter()
-        .map(|(id, (side, index))| ((u32::from(side == crate::side::Side::Red), index), id))
+    let formation_ids: BTreeMap<(u32, i32), u64> = recording
+        .identities()
+        .formations
+        .iter()
+        .map(|f| ((f.team_id, f.placement_index), f.formation_id))
         .collect();
     timeline.lead_in = mechcore_player::lead_in(
         economy,
@@ -1473,11 +1469,12 @@ fn player_timeline(
             .iter()
             .any(|d| matches!(d.kind.as_str(), "orbital_bombardment" | "lightning_storm"))
         {
+            let document = mechcore_document::layout::canonical_json(recording.layout())?;
             let forecast_result = mechcore_simulation::SimulationCatalogRegistry::embedded()
                 .and_then(|registry| registry.get(recording.game_build()))
                 .and_then(|sim_catalog| {
                     mechcore_simulation::battle_skill_forecasts_with_catalog(
-                        recording.layout_yaml().as_bytes(),
+                        document.as_bytes(),
                         sim_catalog,
                     )
                 });
@@ -1486,7 +1483,7 @@ fn player_timeline(
                     for plan in plans {
                         // Repeated releases of the same skill keep their panel order.
                         if let Some(deployment) = timeline.deployments.iter_mut().find(|d| {
-                            d.team == plan.team && d.kind == plan.kind && d.forecast.is_none()
+                            d.team == plan.team && d.ordinal == plan.layout_ordinal as usize && d.kind == plan.kind
                         }) {
                             deployment.set_strike_forecast(plan.radius, plan.points);
                         }
@@ -1503,23 +1500,17 @@ fn player_timeline(
 
 /// Match by original unit ID so control and rebirth retain the deployment level.
 fn deployed_levels(recording: &dyn Recording) -> Result<BTreeMap<u64, Option<i32>>, Failure> {
-    let layout = crate::scene::layout(recording)?;
-    let initial = crate::scene::snapshot(recording, 1)?;
-    let formations = crate::scene::formations(&layout, &initial)?;
-    let levels = formations
-        .into_iter()
-        .filter_map(|(formation, (side, index))| {
-            crate::scene::units_of(&layout, side)
-                .iter()
-                .find(|p| p.index == index)
-                .map(|p| (formation, p.level))
-        })
-        .collect::<BTreeMap<_, _>>();
-    Ok(initial
-        .live_units
+    recording
+        .identities()
+        .units
         .iter()
-        .filter_map(|u| levels.get(&u.formation_id).map(|level| (u.unit_id, *level)))
-        .collect())
+        .filter(|u| matches!(u.origin, mechcore_mcfr::UnitOrigin::Deployed { .. }))
+        .map(|u| {
+            i32::try_from(u.level)
+                .map(|level| (u.unit_id, Some(level)))
+                .map_err(|_| Failure::refused("deployment level out of range"))
+        })
+        .collect()
 }
 
 fn score_sources(

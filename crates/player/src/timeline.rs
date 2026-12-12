@@ -170,7 +170,7 @@ pub struct Unit {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub level: Option<i32>,
     pub team: u32,
-    pub formation: u64,
+    pub formation: Option<u64>,
     pub unit_type: u32,
     /// The layout's name for the type, which picks the sprite.
     pub kind: String,
@@ -356,6 +356,7 @@ impl Ref {
             ObjectKind::Building => 'b',
             ObjectKind::Shield => 's',
             ObjectKind::Terrain => 't',
+            ObjectKind::BattleSkill => 'k',
         }
     }
 
@@ -388,6 +389,19 @@ pub enum Cue {
     Spawn {
         t: u32,
         u: u64,
+    },
+    /// A recorded effect, including interception above the ground.
+    BattleSkillResolved {
+        t: u32,
+        skill_id: u64,
+        team: u32,
+        ordinal: u32,
+        sub_index: u32,
+        x: i64,
+        y: i64,
+        z: i64,
+        radius: i64,
+        interrupted_by: Option<u64>,
     },
     /// A weapon released projectile `p`.
     Fire {
@@ -493,10 +507,10 @@ pub fn timeline_with(
     recording: &dyn Recording,
     poses: Option<&[(u32, UnitPose)]>,
 ) -> Result<Timeline, Error> {
-    let layout = mechcore_document::parse_embedded_yaml(recording.layout_yaml().as_bytes()).ok();
+    let layout = recording.layout();
     let ticks = recording.terminal_tick();
-    let mut builder = Builder::new(catalog, layout.as_ref());
-    for deployment in deployments_with(catalog, layout.as_ref()) {
+    let mut builder = Builder::new(catalog, Some(layout));
+    for deployment in deployments_with(catalog, Some(layout)) {
         builder.reach(
             deployment.x0.abs() + deployment.radius,
             deployment.z0.abs() + deployment.radius,
@@ -528,15 +542,11 @@ pub fn timeline_with(
             builder.terrain(tick, terrain);
         }
         for event in &recording.events(tick)?.events {
-            builder.cue(tick, event);
+            builder.recorded_cue(tick, event, recording)?;
         }
     }
-    let mut timeline = builder.finish(
-        recording.producer().as_str(),
-        ticks,
-        layout.as_ref().map_or(0, |layout| layout.round),
-    );
-    if let Some(layout) = &layout {
+    let mut timeline = builder.finish(recording.producer().as_str(), ticks, layout.round);
+    {
         timeline.rosters = [&layout.blue, &layout.red]
             .map(|side| crate::unit_roster_with(catalog, side, &[], None));
         for (team, side) in [&layout.blue, &layout.red].into_iter().enumerate() {
@@ -551,7 +561,7 @@ pub fn timeline_with(
             .map_err(|error| Error(format!("cannot read officer descriptions: {error}")))?;
     for (team, core) in timeline.cores.iter_mut().enumerate() {
         core.damage = recording.settlement().teams[1 - team].score;
-        if let Some(layout) = &layout {
+        {
             core.officers = [&layout.blue, &layout.red][team]
                 .officers
                 .iter()
@@ -904,6 +914,47 @@ impl<'a> Builder<'a> {
         })
     }
 
+    fn recorded_cue(
+        &mut self,
+        tick: u32,
+        event: &Event,
+        recording: &dyn Recording,
+    ) -> Result<(), Error> {
+        if let EventPayload::BattleSkillResolved {
+            position,
+            radius,
+            sub_index,
+            interrupted_by,
+        } = event.payload
+        {
+            let skill = event
+                .subject
+                .and_then(|o| {
+                    recording
+                        .identities()
+                        .skills
+                        .get(usize::try_from(o.id.checked_sub(1)?).ok()?)
+                })
+                .ok_or_else(|| Error("unidentified battle skill".into()))?;
+            let (x, y, z) = centimetres3(position);
+            self.cues.push(Cue::BattleSkillResolved {
+                t: tick,
+                skill_id: skill.skill_id,
+                team: skill.team_id,
+                ordinal: skill.layout_ordinal,
+                sub_index,
+                x,
+                y,
+                z,
+                radius: centimetres(radius),
+                interrupted_by: interrupted_by.map(|s| s.id),
+            });
+        } else {
+            self.cue(tick, event);
+        }
+        Ok(())
+    }
+
     fn cue(&mut self, t: u32, event: &Event) {
         let cue = match &event.payload {
             EventPayload::UnitCreated { .. } => {
@@ -956,7 +1007,7 @@ impl<'a> Builder<'a> {
                     s: absorbed_by.map(|shield| shield.id),
                 }
             }
-            EventPayload::UnitDied { position } => {
+            EventPayload::UnitDied { position, .. } => {
                 let Some(unit) = event.subject else {
                     return;
                 };
@@ -968,7 +1019,7 @@ impl<'a> Builder<'a> {
                     z,
                 }
             }
-            EventPayload::BuildingDestroyed { position } => {
+            EventPayload::BuildingDestroyed { position, .. } => {
                 let Some(building) = event.subject else {
                     return;
                 };

@@ -1,7 +1,6 @@
-# Raiden slot 2 has no lock before its tick-1009 check. The failed normal
-# search falls back on shield-covered Melting Point 4, clearing the actor
-# attack target. The
-# slot cools through tick 1018 naming nothing, despite that live fallback.
+# Raiden 8's slot 2 loses its lock on shield-covered Melting Point 2
+# at tick 1009. The failed normal search falls back on that live unit.
+# The slot cools through tick 1018 with neither lock nor attack target.
 
 kind: fight
 source: game
@@ -53,12 +52,12 @@ asserts:
 - sql: |
     SELECT tick, enabled__state, enabled__lock_target__id,
            enabled__attack_target__id FROM units__skills
-    WHERE unit_id = 16 AND skill_slot = 2 AND tick IN (1008, 1009, 1018, 1019)
+    WHERE unit_id = 8 AND skill_slot = 2 AND tick IN (1008, 1009, 1018, 1019)
     ORDER BY tick;
   rows:
-  - [1008, attack, 4, null]
+  - [1008, attack, 2, null]
   - [1009, cooling, null, null]
   - [1018, cooling, null, null]
   - [1019, idle, null, null]
 ticks: 1337
-hash: 27:aecfc83b145efe289ec96b349ce36239336cfc1eb12410c6c1575a2a1f27014a
+hash: 28:9be0e2b8dcd9aaea8d839ce95d84f447d5e686465dd28aa5885db3142bcc923b

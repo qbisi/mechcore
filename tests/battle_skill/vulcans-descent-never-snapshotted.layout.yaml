@@ -1,8 +1,8 @@
 # Native capture probe: Vulcan's Descent makes a unit on tick 28 that dies
 # on tick 48 before any snapshot holds it. Its temporary damage statistics
-# still need the side recorded by its creation event. This remains a layout
-# probe: the original comparison retains a settlement experience difference
-# while both core damage pairs agree.
+# still need the side recorded by its creation event. Its expanded report
+# uses the life limit at entry, before landing damage. Both recordings now
+# agree on all 380 ticks and the settlement, including formation experience.
 
 kind: layout
 seed: 1559675080

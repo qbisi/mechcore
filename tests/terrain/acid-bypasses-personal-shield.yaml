@@ -32,10 +32,10 @@ asserts:
   - [80, 93450, 94874]
   - [81, 93450, 94874]
 - sql: |
-    SELECT tick, amount FROM events WHERE type = 'damage'
-      AND source__kind IS NULL AND target__kind = 'unit' AND target__id = 2
+    SELECT tick, amount, source__id, source_team_id FROM events WHERE type = 'damage'
+      AND source__kind = 'terrain' AND target__kind = 'unit' AND target__id = 2
       AND tick = 80;
   rows:
-  - [80, 1424]
+  - [80, 1424, 3, 0]
 ticks: 210
-hash: 27:f69cf23fac19d908e43e5a0e7c56f989d5b579d12e3aac523d8035d3712cfe89
+hash: 28:7e7f87000fadd7bec45e0b5f7dbc899d18c8c794782b98bd04e89f8d353e567a

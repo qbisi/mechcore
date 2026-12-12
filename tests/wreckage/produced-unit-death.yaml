@@ -46,7 +46,7 @@ outcome:
     units:
     - {index: 1, exp: 2640}
     oils:
-    - {ordinal: 0, grid_rows: {0: [], 1: [], 2: [240, 508, 510, 1022, 1023, 2047, 2047, 4095, 2046, 2046, 1020, 240], 3: [], 4: []}}
+    - {ordinal: 0, grid_rows: {0: [], 1: [], 2: [240, 508, 510, 1022, 1023, 2047, 2047, 4095, 2046, 2046, 1020, 240], 3: [], 4: [], 5: [], 6: []}}
 asserts:
 - sql: |-
     SELECT tick,type,object__kind,object__id,target__kind,target__id,amount FROM events WHERE tick=874 ORDER BY ordinal
@@ -62,4 +62,4 @@ asserts:
   - [873, 26, 5043, 5043]
   - [874, 6, 45578, 144727]
 ticks: 973
-hash: 27:e43ce25449add19c60bfa24eb4d2dba9012f057f09d8394e5ec4c152021fae01
+hash: 28:b38d98bfc1afb88bdc99e33963b6023f716196abefde1a9458c7b35f3380dd0f

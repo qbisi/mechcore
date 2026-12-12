@@ -87,6 +87,7 @@ fn direct_kill_emits_damage_before_death_with_raw_target_position() {
     assert_eq!(
         events[1].payload,
         EventPayload::UnitDied {
+            reason: mechcore_mcfr::UnitDeathReason::Combat,
             position: expected_position
         }
     );
@@ -550,4 +551,85 @@ fn forced_exit_clears_the_projectile_container() {
     // tests/settlement/timeout-on-final-kill.yaml.
     simulation.stop_fight().unwrap();
     assert!(simulation.projectiles.is_empty());
+}
+
+#[test]
+fn same_tick_broken_airdrop_follows_standing_shields_and_keeps_both_events() {
+    let config = SimulationConfig::load().unwrap();
+    let layout = CompiledLayout::of_units(
+        1,
+        vec![test_placement(0, 0, 0, 0), test_placement(1, 0, 0, 20)],
+    );
+    let mut sim = raw_test_simulation(&layout, &config, 7);
+    sim.drop_shield(1, 1, 0, 0, 70 << 32, 100);
+    sim.drop_shield(0, 2, 0, 0, 70 << 32, 100);
+    let mut events = vec![event(
+        Some(ObjectRef::new(ObjectKind::BattleSkill, 2)),
+        None,
+        Some(0),
+        None,
+        EventPayload::BattleSkillResolved {
+            sub_index: 0,
+            radius: 70 << 32,
+            position: point(0, 0),
+            interrupted_by: Some(ObjectRef::new(ObjectKind::Shield, 1)),
+        },
+    )];
+    let hit = DamageHit::of_skill(
+        &sim.actors[&1],
+        0,
+        (unit_target(2), UnitDomain::Ground),
+        200,
+    );
+    sim.hit_shield(1, &hit, &mut events).unwrap();
+    sim.shield.publish(true, &mut events).unwrap();
+    let states = sim.shield_states();
+    assert_eq!(states.len(), 1);
+    assert_eq!(states[0].shield_id, 1);
+    let broken = ObjectRef::new(ObjectKind::Shield, 2);
+    assert!(
+        matches!(events[0].payload, EventPayload::BattleSkillResolved { interrupted_by: Some(shield), .. } if shield == broken)
+    );
+    assert_eq!(events[1].target, Some(broken));
+    assert_eq!(
+        events[2].subject,
+        Some(ObjectRef::new(ObjectKind::Shield, 1))
+    );
+    assert_eq!(events[3].subject, Some(broken));
+    assert_eq!(
+        events[3].source,
+        Some(ObjectRef::new(ObjectKind::BattleSkill, 1))
+    );
+    assert_eq!(events[4].subject, Some(broken));
+    assert_eq!(events[4].source, Some(ObjectRef::new(ObjectKind::Unit, 1)));
+    let manifest = sim.identities(&mechcore_mcfr::UnitNumbering::default());
+    assert_eq!(manifest.shields.len(), 2);
+    assert_eq!(manifest.shields[0].initial_max_energy, None);
+    assert_eq!(manifest.shields[1].initial_max_energy, Some(100));
+    assert_eq!(manifest.shields[1].team_id, 1);
+    assert_eq!(manifest.shields[1].shield_id, broken.id);
+}
+
+#[test]
+fn inactive_shields_use_owner_order_only_at_the_first_boundary() {
+    let carried = |owner, x_q32| shield::CarriedShieldPlacement {
+        owner,
+        x_q32,
+        team: 0,
+        z_q32: 0,
+        radius_q32: 10 << 32,
+        energy: 100,
+        travelling: true,
+        recover_ticks: 0,
+    };
+    let mut shields =
+        shield::ShieldSystem::new(&[], &[carried(2, -10 << 32), carried(1, 10 << 32)]);
+    shields.publish(true, &mut Vec::new()).unwrap();
+    assert_eq!(shields.recorded_id(1), 2);
+    assert_eq!(shields.recorded_id(2), 1);
+    shields.standing[0].active = true;
+    shields.publish(false, &mut Vec::new()).unwrap();
+    assert_eq!(shields.recorded_id(1), 2);
+    let mut tied = shield::ShieldSystem::new(&[], &[carried(1, 0), carried(1, 0)]);
+    assert!(tied.publish(true, &mut Vec::new()).is_err());
 }

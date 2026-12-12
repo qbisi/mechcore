@@ -1,3 +1,6 @@
+mod causes;
+mod provenance;
+
 use crate::control::{self, ControlMetadata};
 use crate::exp_range;
 use crate::production::{self, ProductionMetadata};
@@ -15,8 +18,8 @@ use jpeg_encoder::{ColorType, Encoder};
 use mechcore_document::{
     BattleSkillEntry, BattleSkillRelease, ContraptionPlacement, DocumentKind, Experience,
     FIGHT_VISIBLE_ENERGY_TOWER_SKILLS, Layout, OilArea, Position, Side, Standing, StaticPlacement,
-    TOWER_COUNT, UnitPlacement, battle_skill_type_from_id, canonical_embedded_yaml,
-    chain_blueprint, construction_type_from_id, contraption_type_from_id, unit_type_from_id,
+    TOWER_COUNT, UnitPlacement, battle_skill_type_from_id, chain_blueprint,
+    construction_type_from_id, contraption_type_from_id, unit_type_from_id,
 };
 use mechcore_mcfr::{
     AttackPhase, BuffDataKind, BuffDataRef, BuffRemovedReason, BuffState, BuildingSkill,
@@ -28,6 +31,7 @@ use mechcore_mcfr::{
     TerrainLogicLifetime, TerrainRemovedReason, TerrainState, TerrainType, TransitionEvents,
     Visibility, WeaponState, WorldSnapshot,
 };
+use mechcore_mcfr::{BuildingDestroyedReason, Identities, UnitDeathReason};
 use mechcore_mcfr::{
     CheckedSkill, ExpRange, PoseClip, ProjectileReach, RvoNeighbour, RvoSolve, RvoVo,
     SkillAttackableCheck, TargetCandidate, TargetRefs, TargetSearch, UnitPose,
@@ -236,7 +240,7 @@ pub(crate) enum CaptureMessage {
     Initial {
         game_build: String,
         context: DurableContext,
-        layout_yaml: String,
+        layout: Layout,
     },
     Transition {
         events: TransitionEvents,
@@ -396,7 +400,7 @@ pub(crate) struct CaptureState {
     await_replay_deployment: bool,
     last_native_tick: Option<u64>,
     native_tick_step: Option<u64>,
-    deployment_layout_yaml: Option<String>,
+    deployment_layout: Option<Layout>,
     /// Each side's unit allocator as the replayed round opened, read once it
     /// entered that round's deployment, before its decisions replay.
     opening_next_units: Option<[i32; 2]>,
@@ -410,11 +414,7 @@ pub(crate) struct CaptureState {
     projectile_skill_slots: BTreeMap<u64, Option<u16>>,
     shield_ids: BTreeMap<usize, u64>,
     shield_ids_finalized: bool,
-    /// Whether S(1) has been written, after which unit identities are final.
-    unit_ids_finalized: bool,
-    /// Units numbered only for the tick's events: their temporary formation
-    /// aliases leave after those events; unit identities remain for statistics.
-    fleeting_unit_pointers: Vec<usize>,
+    provenance: provenance::Bindings,
     terrain_ids: BTreeMap<usize, u64>,
     live_shield_pointers: BTreeSet<usize>,
     retired_shield_pointers: BTreeSet<usize>,
@@ -477,7 +477,7 @@ impl CaptureState {
         self.await_replay_deployment = false;
         self.last_native_tick = None;
         self.native_tick_step = None;
-        self.deployment_layout_yaml = None;
+        self.deployment_layout = None;
         self.opening_next_units = None;
         self.instruments = Instruments::default();
         rvo::arm(RvoChannels::default());
@@ -494,8 +494,7 @@ impl CaptureState {
         self.projectile_skill_slots.clear();
         self.shield_ids.clear();
         self.shield_ids_finalized = false;
-        self.unit_ids_finalized = false;
-        self.fleeting_unit_pointers.clear();
+        self.provenance = provenance::Bindings::default();
         self.terrain_ids.clear();
         self.live_shield_pointers.clear();
         self.retired_shield_pointers.clear();
@@ -1162,7 +1161,7 @@ thread_local! {
 
 #[derive(Clone, Copy, Default)]
 struct DamageContext {
-    source: Option<ObjectRef>,
+    source: Option<provenance::Cause>,
     source_team_id: Option<u32>,
     provider: Option<ObjectRef>,
     /// The index of the skill that dealt the hit in its owner's skills.
@@ -1179,11 +1178,24 @@ impl DamageContext {
 
 #[derive(Clone, Copy, Default)]
 struct DamageAttribution {
-    source: Option<ObjectRef>,
+    source: Option<provenance::Cause>,
     source_team_id: Option<u32>,
 }
 
 enum NativeTrace {
+    BattleSkillResolved {
+        skill_id: u64,
+        team_id: u32,
+        sub_index: u32,
+        position: QVec3,
+        radius: i64,
+        interrupted_by: usize,
+    },
+    UnitTeamChanged {
+        unit: usize,
+        previous_team_id: u32,
+        new_team_id: u32,
+    },
     ProjectileReleased {
         projectile_id: u64,
         owner: usize,
@@ -1202,7 +1214,7 @@ enum NativeTrace {
         absorbed_by_pointer: Option<usize>,
     },
     Damage {
-        source: Option<ObjectRef>,
+        source: Option<provenance::Cause>,
         source_team_id: Option<u32>,
         target: ObjectRef,
         amount: i32,
@@ -1212,7 +1224,7 @@ enum NativeTrace {
     /// Damage to an object that joined the fight this tick, before any
     /// snapshot numbered it, resolved once the tick's snapshot has.
     DamageUnresolved {
-        source: Option<ObjectRef>,
+        source: Option<provenance::Cause>,
         source_team_id: Option<u32>,
         target: usize,
         amount: i32,
@@ -1243,20 +1255,24 @@ enum NativeTrace {
         reason: TerrainRemovedReason,
     },
     UnitDied {
+        reason: UnitDeathReason,
         unit_id: u64,
         position: QVec3,
-        source: Option<ObjectRef>,
+        source: Option<provenance::Cause>,
         source_team_id: Option<u32>,
     },
     /// The death of a unit no snapshot has numbered, which joined the fight
     /// and left it within one tick.
     UnitDiedUnresolved {
+        reason: UnitDeathReason,
         unit: usize,
         position: QVec3,
-        source: Option<ObjectRef>,
+        source: Option<provenance::Cause>,
         source_team_id: Option<u32>,
     },
     BuildingDestroyed {
+        reason: BuildingDestroyedReason,
+        attribution: DamageAttribution,
         building_id: u64,
         position: QVec3,
     },
@@ -1268,18 +1284,16 @@ enum NativeTrace {
         unit: usize,
         team_id: u32,
         unit_type_id: u32,
-        /// Its `MechTeam`, or zero for a unit with no formation.
-        formation: usize,
+        origin: provenance::Birth,
+        level: u32,
         position: QVec3,
     },
     /// Life an actor gained, clamped at its full life.
-    Healing {
-        target: usize,
-        amount: i32,
-    },
+    Healing { target: usize, amount: i32 },
     BuffApplied {
         target: usize,
         source: usize,
+        applied_by: Option<provenance::Cause>,
         source_team_id: Option<u32>,
         buff_id: u32,
         duration: i32,
@@ -1560,6 +1574,7 @@ fn initialize_inner(runtime: &Runtime) -> Result<Metadata, String> {
         install_projectile_add_hook(api, projectile_add)?;
         install_projectile_destroy_hook(api, projectile_destroy)?;
         install_damage_perform_hook(api, damage_perform)?;
+        causes::install(api)?;
         install_fight_actor_reduce_life_hook(api, fight_actor_reduce_life)?;
         install_fight_controller_on_actor_hitted_hook(api, fight_controller_on_actor_hitted)?;
         install_advanced_shield_damage_hook(api, advanced_shield_damage)?;
@@ -1854,7 +1869,7 @@ pub(crate) fn start(
     if current_match.is_null() && mode == CaptureStartMode::TrainingGround {
         return Err("active match disappeared before recording started".into());
     }
-    let layout_yaml = match mode {
+    let layout = match mode {
         CaptureStartMode::TrainingGround => {
             let (_, context) = recording_context(runtime)?;
             Some(read_native_layout(
@@ -1867,7 +1882,7 @@ pub(crate) fn start(
         CaptureStartMode::Replay(_) => None,
     };
     state.reset_session();
-    state.deployment_layout_yaml = layout_yaml;
+    state.deployment_layout = layout;
     if speed_up && !visual {
         state.restore_time_scale = Some(time_scale(runtime.api)?);
     }
@@ -2110,6 +2125,16 @@ pub(crate) fn poll() -> Option<CaptureMessage> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .queue
         .pop_front()
+}
+
+/// Called by the writer after both the terminal tick and settlement arrived.
+/// Settlement may be emitted inside the final update, before its new objects
+/// have been numbered, so the manifest cannot travel with settlement itself.
+pub(crate) fn identities() -> Identities {
+    let mut state = capture_state()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    std::mem::take(&mut state.provenance.identities)
 }
 
 pub(crate) fn abort(reason: &str) {
@@ -2407,9 +2432,9 @@ unsafe extern "C" fn update_hook(controller: *mut Object, method: *const MethodI
                     state.in_update = false;
                     return Ok(());
                 }
-                if state.deployment_layout_yaml.is_none() {
+                if state.deployment_layout.is_none() {
                     let (_, context) = recording_context(runtime)?;
-                    state.deployment_layout_yaml = Some(read_native_layout(
+                    state.deployment_layout = Some(read_native_layout(
                         runtime,
                         &context,
                         &state.metadata,
@@ -2420,8 +2445,8 @@ unsafe extern "C" fn update_hook(controller: *mut Object, method: *const MethodI
             }
             let initial = snapshot(runtime, &mut state, true)?;
             let (game_build, context) = recording_context(runtime)?;
-            let layout_yaml = state
-                .deployment_layout_yaml
+            let layout = state
+                .deployment_layout
                 .take()
                 .ok_or_else(|| "deployment layout disappeared before initial capture".to_owned())?;
             state.initialized = true;
@@ -2429,10 +2454,11 @@ unsafe extern "C" fn update_hook(controller: *mut Object, method: *const MethodI
             if let Some(visual) = state.visual.as_ref() {
                 visual.apply_calibration()?;
             }
+            provenance::bind(runtime, &mut state, &layout, &initial.world)?;
             state.push(CaptureMessage::Initial {
                 game_build,
                 context,
-                layout_yaml,
+                layout,
             })?;
             Ok::<(), String>(())
         })();
@@ -2476,7 +2502,7 @@ unsafe extern "C" fn update_hook(controller: *mut Object, method: *const MethodI
             if !state.initialized {
                 if fighting && state.await_replay_deployment {
                     let (game_build, context) = recording_context(runtime)?;
-                    let layout_yaml = read_native_layout(
+                    let layout = read_native_layout(
                         runtime,
                         &context,
                         &state.metadata,
@@ -2493,10 +2519,11 @@ unsafe extern "C" fn update_hook(controller: *mut Object, method: *const MethodI
                     state.initialized = true;
                     state.entered_fighting = true;
                     state.last_native_tick = Some(initial.native_tick);
+                    provenance::bind(runtime, &mut state, &layout, &initial.world)?;
                     state.push(CaptureMessage::Initial {
                         game_build,
                         context,
-                        layout_yaml,
+                        layout,
                     })?;
                 } else if fighting {
                     return Err(
@@ -2574,14 +2601,29 @@ unsafe extern "C" fn update_hook(controller: *mut Object, method: *const MethodI
             if !state.shield_ids_finalized {
                 return Err("combat snapshot preceded final shield identity assignment".into());
             }
-            // This snapshot is S(1) or later, and its numbering is written.
-            state.unit_ids_finalized = true;
             let traces = std::mem::take(&mut state.traces);
             let events = transition_events(&traces, &state)?;
-            for pointer in std::mem::take(&mut state.fleeting_unit_pointers) {
-                // BattleStatisticManager retains the unit as a recorder
-                // after its death, including units no snapshot ever held.
-                state.formation_ids.remove(&pointer);
+            provenance::sampled_units(&mut state, &next.world.live_units)?;
+            state.provenance.tick += 1;
+            if let Some(shield) = next
+                .world
+                .shields
+                .iter()
+                .find(|s| s.controller.is_some_and(|c| c.recover_due_tick == Some(0)))
+            {
+                return Err(format!(
+                    "shield recovery due at zero @ tick {} (native {}): {shield:?}",
+                    state.provenance.tick, next.native_tick
+                ));
+            }
+            if let Some(damage) = events.events.iter().find(|e| {
+                matches!(e.payload, EventPayload::Damage { .. })
+                    && (e.source.is_none() || e.source_team_id.is_none())
+            }) {
+                return Err(format!(
+                    "damage attribution missing @ tick {}: {damage:?}",
+                    state.provenance.tick
+                ));
             }
             if let Some(visual) = state.visual.as_ref() {
                 visual.apply_calibration()?;
@@ -2769,7 +2811,7 @@ fn capture_replay_initial_before_final_deploy(
         return Ok(());
     }
     let (game_build, context) = recording_context(runtime)?;
-    let layout_yaml = read_native_layout(runtime, &context, &state.metadata, Some(opened(state)?))?;
+    let layout = read_native_layout(runtime, &context, &state.metadata, Some(opened(state)?))?;
     state.traces.clear();
     let initial = snapshot(runtime, state, true)?;
     if initial.native_tick != 0 {
@@ -2781,10 +2823,11 @@ fn capture_replay_initial_before_final_deploy(
     state.await_replay_deployment = false;
     state.initialized = true;
     state.last_native_tick = Some(initial.native_tick);
+    provenance::bind(runtime, state, &layout, &initial.world)?;
     state.push(CaptureMessage::Initial {
         game_build,
         context,
-        layout_yaml,
+        layout,
     })
 }
 
@@ -2994,7 +3037,10 @@ unsafe extern "C" fn damage_perform_hook(
 
 fn resolve_damage_context(provider: *mut Object) -> DamageContext {
     if provider.is_null() {
-        return DamageContext::default();
+        return DamageContext {
+            source: causes::effect(),
+            ..DamageContext::default()
+        };
     }
     let runtime = RUNTIME.load(Ordering::Acquire);
     if runtime.is_null() {
@@ -3048,9 +3094,17 @@ fn resolve_damage_context(provider: *mut Object) -> DamageContext {
             .ok()
             .and_then(|value| u32::try_from(value).ok())
     };
-    let state = capture_state()
+    let mut state = capture_state()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let attributed = match causes::provider(runtime.api, &mut state, provider) {
+        Ok(source) => source,
+        Err(error) => {
+            drop(state);
+            abort(&error);
+            return DamageContext::default();
+        }
+    };
     let source = object_ref_from_pointer(owner as usize, &state)
         .or_else(|| object_ref_from_pointer(owner_actor as usize, &state))
         .or(provider_reference);
@@ -3071,7 +3125,9 @@ fn resolve_damage_context(provider: *mut Object) -> DamageContext {
             }
         };
     DamageContext {
-        source,
+        source: attributed
+            .or_else(|| source.map(provenance::Cause::Known))
+            .or_else(causes::effect),
         source_team_id,
         provider: provider_reference,
         skill_slot,
@@ -3212,10 +3268,16 @@ fn resolve_hit_damage_context(hit: NativeHitDamageInfo) -> DamageContext {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let source = object_ref_from_pointer(hit.source_skill_owner as usize, &state)
-        .or_else(|| object_ref_from_pointer(source_actor as usize, &state))
-        .or(provider_context.source);
+        .or_else(|| object_ref_from_pointer(source_actor as usize, &state));
     DamageContext {
-        source,
+        source: provider_context
+            .source
+            .or_else(|| source.map(provenance::Cause::Known))
+            .or_else(|| {
+                ACTIVE_DAMAGE_CONTEXT
+                    .get()
+                    .and_then(|context| context.source)
+            }),
         source_team_id: native_team_id
             .or(provider_context.source_team_id)
             .or_else(|| source.and_then(|value| state.object_teams.get(&value).copied())),
@@ -3281,7 +3343,9 @@ unsafe extern "C" fn advanced_shield_damage_hook(
     }
     // SAFETY: hook installer stored the trampoline for this exact method ABI.
     let original: AdvancedShieldDamageFn = unsafe { std::mem::transmute(original) };
-    let context = ACTIVE_DAMAGE_CONTEXT.with(Cell::get).unwrap_or_default();
+    let context = ACTIVE_DAMAGE_CONTEXT
+        .with(Cell::get)
+        .unwrap_or_else(|| causes::performer(performer));
     // SAFETY: IL2CPP arguments are forwarded unchanged.
     let result = unsafe { original(performer, shield, damage, position, is_main_target, method) };
     let _ = catch_unwind(AssertUnwindSafe(|| {
@@ -3359,7 +3423,7 @@ unsafe extern "C" fn create_mech_hook(
         return;
     }
     let _ = catch_unwind(AssertUnwindSafe(|| {
-        record_unit_created(team_controller, mech, mech_team);
+        record_unit_created(team_controller, mech);
     }));
 }
 
@@ -3519,7 +3583,7 @@ fn read_retained_contraptions(
     Ok(indices)
 }
 
-fn record_unit_created(team_controller: *mut Object, mech: *mut Object, mech_team: *mut Object) {
+fn record_unit_created(team_controller: *mut Object, mech: *mut Object) {
     let runtime = RUNTIME.load(Ordering::Acquire);
     if runtime.is_null() {
         return;
@@ -3542,13 +3606,26 @@ fn record_unit_created(team_controller: *mut Object, mech: *mut Object, mech_tea
             transform,
             "GetPositionInt3D",
         )?);
+        let origin = causes::birth()?;
+        state.provenance.births.insert(mech as usize, origin);
+        if matches!(origin, provenance::Birth::Summon(_)) {
+            state
+                .provenance
+                .summoned_life
+                .insert(mech as usize, invoke_value(api, mech, "GetMaxLife")?);
+        }
+        state.original_unit_teams.insert(
+            mech as usize,
+            u32::try_from(team_index).map_err(|_| "invalid birth team")?,
+        );
         state.traces.push(NativeTrace::UnitCreated {
             unit: mech as usize,
             team_id: u32::try_from(team_index)
                 .map_err(|_| format!("invalid native team index {team_index}"))?,
             unit_type_id: u32::try_from(unit_type)
                 .map_err(|_| format!("invalid unit type {unit_type}"))?,
-            formation: mech_team as usize,
+            level: provenance::level(api, mech)?,
+            origin,
             position,
         });
         Ok::<(), String>(())
@@ -3715,6 +3792,7 @@ unsafe extern "C" fn shield_manager_create_hook(
                 u32::try_from(team).map_err(|_| format!("invalid shield birth team {team}"))?;
             let data = invoke_object(api, shield, "get_EnergyShieldData")?;
             let source_kind = shield_source_kind(api, data, &state.metadata)?;
+            provenance::witness_shield(api, &mut state, shield, data, source_kind)?;
             let transform = invoke_object(api, shield, "GetFightTransform")?;
             let position = vec3(invoke_value::<FixedVec3>(
                 api,
@@ -3923,7 +4001,7 @@ unsafe extern "C" fn buff_manager_add_hook(
     let original: ObjectArgumentFn = unsafe { std::mem::transmute(original) };
     // SAFETY: IL2CPP arguments are forwarded unchanged.
     unsafe { original(manager, buff, method) };
-    let _ = catch_unwind(AssertUnwindSafe(|| record_buff_applied(buff)));
+    let _ = catch_unwind(AssertUnwindSafe(|| record_buff_applied(buff, None)));
 }
 
 /// `Buff.Reset(newSource, data)`: the same buff put on an actor that already
@@ -3942,7 +4020,7 @@ unsafe extern "C" fn buff_reset_hook(
     let original: BuffResetFn = unsafe { std::mem::transmute(original) };
     // SAFETY: IL2CPP arguments are forwarded unchanged.
     unsafe { original(buff, source, data, method) };
-    let _ = catch_unwind(AssertUnwindSafe(|| record_buff_applied(buff)));
+    let _ = catch_unwind(AssertUnwindSafe(|| record_buff_applied(buff, Some(source))));
 }
 
 /// `BuffManager.RemoveBuff(Buff)`, the private method every buff leaves
@@ -4009,6 +4087,7 @@ unsafe extern "C" fn buff_manager_remove_effect_hook(
         // SAFETY: IL2CPP arguments are forwarded unchanged.
         unsafe { original(manager, ignored, method) };
     });
+    let _ = catch_unwind(AssertUnwindSafe(causes::team_changed));
 }
 
 /// `BuffManager.ClearSelfResourceBuffByDisableTech`, run when an actor's
@@ -4054,7 +4133,10 @@ fn buff_field<T: Copy>(api: Api, buff: *mut Object, name: &str) -> Result<T, Str
 
 /// Runs `read` under the capture lock while a capture records the logic
 /// tick, and fails the capture, naming `label`, if it errs.
-fn record_buff_trace(label: &str, read: impl FnOnce(Api) -> Result<NativeTrace, String>) {
+fn record_buff_trace(
+    label: &str,
+    read: impl FnOnce(Api, &mut CaptureState) -> Result<NativeTrace, String>,
+) {
     let runtime = RUNTIME.load(Ordering::Acquire);
     if runtime.is_null() {
         return;
@@ -4067,14 +4149,14 @@ fn record_buff_trace(label: &str, read: impl FnOnce(Api) -> Result<NativeTrace, 
     if !state.armed || !state.in_update {
         return;
     }
-    match read(runtime.api) {
+    match read(runtime.api, &mut state) {
         Ok(trace) => state.traces.push(trace),
         Err(error) => state.fail(format!("{label} trace failed: {error}")),
     }
 }
 
-fn record_buff_applied(buff: *mut Object) {
-    record_buff_trace("BuffManager.AddBuff", |api| {
+fn record_buff_applied(buff: *mut Object, reset_source: Option<*mut Object>) {
+    record_buff_trace("BuffManager.AddBuff", |api, state| {
         let buff_id = invoke_value::<i32>(api, buff, "GetBuffID")?;
         let team_controller: *mut Object = buff_field(api, buff, "sourceTeamController")?;
         let source_team_id = if team_controller.is_null() {
@@ -4085,9 +4167,18 @@ fn record_buff_applied(buff: *mut Object) {
         };
         let elapsed: i32 = buff_field(api, buff, "durationTime")?;
         let limit: i32 = buff_field(api, buff, "maxDurationtime")?;
+        let applied_by = causes::effect();
+        let source = match reset_source {
+            Some(source) => source,
+            None => buff_field::<*mut Object>(api, buff, "source")?,
+        } as usize;
+        state
+            .provenance
+            .buff_applied(buff as usize, reset_source.is_some(), source, applied_by);
         Ok(NativeTrace::BuffApplied {
+            applied_by,
             target: buff_field::<*mut Object>(api, buff, "owner")? as usize,
-            source: buff_field::<*mut Object>(api, buff, "source")? as usize,
+            source,
             source_team_id,
             buff_id: u32::try_from(buff_id).map_err(|_| format!("invalid buff id {buff_id}"))?,
             duration: limit.saturating_sub(elapsed),
@@ -4097,7 +4188,8 @@ fn record_buff_applied(buff: *mut Object) {
 
 fn record_buff_removed(buff: *mut Object) {
     let scope = BUFF_REMOVAL_SCOPE.with(Cell::get);
-    record_buff_trace("BuffManager.RemoveBuff", |api| {
+    record_buff_trace("BuffManager.RemoveBuff", |api, state| {
+        state.provenance.buff_effects.remove(&(buff as usize));
         let buff_id = invoke_value::<i32>(api, buff, "GetBuffID")?;
         let reason = match scope {
             Some(reason) => reason,
@@ -4171,19 +4263,7 @@ fn record_actor_death(actor: *mut Object, kind: ObjectKind) {
     }
     let pointer = actor as usize;
     let active_damage_context = ACTIVE_DAMAGE_CONTEXT.with(Cell::get);
-    let reference = match kind {
-        ObjectKind::Unit => state
-            .unit_ids
-            .get(&pointer)
-            .copied()
-            .map(|id| ObjectRef::new(ObjectKind::Unit, id)),
-        ObjectKind::Building => state
-            .building_ids
-            .get(&pointer)
-            .copied()
-            .map(|id| ObjectRef::new(ObjectKind::Building, id)),
-        ObjectKind::Projectile | ObjectKind::Shield | ObjectKind::Terrain => None,
-    };
+    let reference = object_ref_from_pointer(pointer, &state).filter(|r| r.kind == kind);
     if reference.is_none() && kind == ObjectKind::Building {
         return;
     }
@@ -4198,7 +4278,9 @@ fn record_actor_death(actor: *mut Object, kind: ObjectKind) {
         return;
     }
     let previous = reference.and_then(|reference| state.last_damage_sources.remove(&reference));
+    let death = state.provenance.deaths.remove(&pointer);
     let attribution = active_damage_context
+        .filter(|context| context.source.is_some())
         .map(|context| DamageAttribution {
             source: context.source,
             source_team_id: context.source_team_id,
@@ -4222,6 +4304,7 @@ fn record_actor_death(actor: *mut Object, kind: ObjectKind) {
             })
         })
         .unwrap_or_default();
+    let (reason, attribution) = causes::unit_death(death, attribution);
     let result = (|| {
         let transform = invoke_object(runtime.api, actor, "GetFightTransform")?;
         let position = vec3(invoke_value::<FixedVec3>(
@@ -4231,12 +4314,14 @@ fn record_actor_death(actor: *mut Object, kind: ObjectKind) {
         )?);
         state.traces.push(match (kind, reference) {
             (ObjectKind::Unit, Some(reference)) => NativeTrace::UnitDied {
+                reason,
                 unit_id: reference.id,
                 position,
                 source: attribution.source,
                 source_team_id: attribution.source_team_id,
             },
             (ObjectKind::Unit, None) => NativeTrace::UnitDiedUnresolved {
+                reason,
                 unit: pointer,
                 position,
                 source: attribution.source,
@@ -4245,6 +4330,12 @@ fn record_actor_death(actor: *mut Object, kind: ObjectKind) {
             (ObjectKind::Building, Some(reference)) => NativeTrace::BuildingDestroyed {
                 building_id: reference.id,
                 position,
+                reason: if matches!(death, Some(causes::Death::TeamDefeated)) {
+                    BuildingDestroyedReason::TeamDefeated
+                } else {
+                    BuildingDestroyedReason::Combat
+                },
+                attribution,
             },
             _ => unreachable!(),
         });
@@ -4339,6 +4430,9 @@ fn record_projectile_release(controller: *mut Object) {
             .api
             .invoke(projectile, "GetOwner", &mut [])
             .map_err(|error| error.to_string())? as usize;
+        if owner == 0 {
+            provenance::missile(runtime.api, &mut state, projectile, id)?;
+        }
         let target = runtime
             .api
             .invoke(projectile, "GetTarget", &mut [])
@@ -4471,7 +4565,9 @@ fn record_damage(
             });
             return Ok(());
         };
-        if target.kind == ObjectKind::Unit && !state.emitted_deaths.contains(&target) {
+        if matches!(target.kind, ObjectKind::Unit | ObjectKind::Building)
+            && !state.emitted_deaths.contains(&target)
+        {
             state.last_damage_sources.insert(
                 target,
                 DamageAttribution {
@@ -4649,7 +4745,7 @@ fn read_native_layout(
     context: &DurableContext,
     metadata: &Metadata,
     opening_next_units: Option<[i32; 2]>,
-) -> Result<String, String> {
+) -> Result<Layout, String> {
     let round = i32::try_from(context.combat_round)
         .map_err(|_| format!("round {} exceeds layout range", context.combat_round))?;
     let layout = read_native_layout_inner(
@@ -4659,7 +4755,10 @@ fn read_native_layout(
         metadata,
         opening_next_units,
     )?;
-    canonical_embedded_yaml(layout).map_err(|error| format!("cannot encode native layout: {error}"))
+    let layout = layout.normalized();
+    mechcore_document::compile_layout(layout.clone())
+        .map_err(|error| format!("invalid native layout: {error}"))?;
+    Ok(layout)
 }
 
 fn read_native_layout_inner(
@@ -4863,12 +4962,12 @@ fn read_native_side(
     battle_skills.extend(
         read_native_standing_oil(api, controller, range_item_system, team, metadata)?
             .into_iter()
-            .map(|area| BattleSkillEntry::Standing(Standing::Oil(area))),
+            .map(|(_, area)| BattleSkillEntry::Standing(Standing::Oil(area))),
     );
     battle_skills.extend(
         read_native_battle_skills(api, controller, team)?
             .into_iter()
-            .map(BattleSkillEntry::Release),
+            .map(|(_, _, release)| BattleSkillEntry::Release(release)),
     );
     let officers = read_native_officers(api, controller)?;
     Ok(Side {
@@ -4903,8 +5002,9 @@ fn read_native_standing_oil(
     range_item_system: *mut Object,
     team: usize,
     metadata: &Metadata,
-) -> Result<Vec<OilArea>, String> {
+) -> Result<Vec<(usize, OilArea)>, String> {
     struct TerrainGroup {
+        provider: usize,
         point_count: usize,
         centers: BTreeMap<u32, [i64; 3]>,
         grid_rows: BTreeMap<u32, Vec<u32>>,
@@ -4988,6 +5088,7 @@ fn read_native_standing_oil(
                 } else {
                     let group_index = groups.len();
                     groups.push(TerrainGroup {
+                        provider: provider as usize,
                         point_count: usize::try_from(point_count)
                             .map_err(|_| "negative oil terrain point count".to_owned())?,
                         centers: BTreeMap::new(),
@@ -5020,7 +5121,7 @@ fn read_native_standing_oil(
     }
     groups
         .into_iter()
-        .map(|mut group| -> Result<OilArea, String> {
+        .map(|mut group| -> Result<(usize, OilArea), String> {
             let start = group.centers.get(&0).ok_or_else(|| {
                 "live retained-oil export requires surviving native endpoint index 0".to_owned()
             })?;
@@ -5075,10 +5176,13 @@ fn read_native_standing_oil(
             {
                 group.grid_rows.clear();
             }
-            Ok(OilArea {
-                control_points,
-                grid_rows: group.grid_rows,
-            })
+            Ok((
+                group.provider,
+                OilArea {
+                    control_points,
+                    grid_rows: group.grid_rows,
+                },
+            ))
         })
         .collect::<Result<Vec<_>, _>>()
 }
@@ -5819,7 +5923,10 @@ fn finalize_initial_shield_ids(
     capture.last_damage_sources = std::mem::take(&mut capture.last_damage_sources)
         .into_iter()
         .map(|(reference, mut attribution)| {
-            attribution.source = attribution.source.map(map_ref).transpose()?;
+            attribution.source = attribution
+                .source
+                .map(|cause| cause.remap(map_ref))
+                .transpose()?;
             Ok((map_ref(reference)?, attribution))
         })
         .collect::<Result<_, String>>()?;
@@ -5833,7 +5940,7 @@ fn finalize_initial_shield_ids(
     for trace in &mut capture.traces {
         match trace {
             NativeTrace::Damage { source, target, .. } => {
-                *source = source.map(map_ref).transpose()?;
+                *source = source.map(|cause| cause.remap(map_ref)).transpose()?;
                 *target = map_ref(*target)?;
             }
             NativeTrace::ProjectileRemoved { absorbed_by, .. } => {
@@ -5842,11 +5949,13 @@ fn finalize_initial_shield_ids(
             NativeTrace::DamageUnresolved { source, .. }
             | NativeTrace::UnitDied { source, .. }
             | NativeTrace::UnitDiedUnresolved { source, .. } => {
-                *source = source.map(map_ref).transpose()?;
+                *source = source.map(|cause| cause.remap(map_ref)).transpose()?;
             }
             NativeTrace::ShieldCreated { shield_id, .. }
             | NativeTrace::ShieldDestroyed { shield_id, .. } => *shield_id = map_id(*shield_id)?,
             NativeTrace::ProjectileReleased { .. }
+            | NativeTrace::BattleSkillResolved { .. }
+            | NativeTrace::UnitTeamChanged { .. }
             | NativeTrace::BuildingDestroyed { .. }
             | NativeTrace::TerrainCreated { .. }
             | NativeTrace::TerrainRemoved { .. }
@@ -5866,7 +5975,7 @@ fn read_native_battle_skills(
     api: Api,
     controller: *mut Object,
     team: usize,
-) -> Result<Vec<BattleSkillRelease>, String> {
+) -> Result<Vec<(usize, u32, BattleSkillRelease)>, String> {
     let manager = invoke_object(api, controller, "GetCommanderSkillManager")?;
     let skills = invoke_object(api, manager, "GetCommanderSkills")?;
     // A side may hold one skill twice and release both, so the panel's order,
@@ -5928,10 +6037,14 @@ fn read_native_battle_skills(
             let (x, y) = side_local_position(position, team)?;
             local_positions.push(Position { x, y });
         }
-        result.push(BattleSkillRelease {
-            type_name,
-            positions: local_positions,
-        });
+        result.push((
+            skill as usize,
+            u32::try_from(id).map_err(|_| "negative skill ID")?,
+            BattleSkillRelease {
+                type_name,
+                positions: local_positions,
+            },
+        ));
     }
     Ok(result)
 }
@@ -6179,37 +6292,7 @@ fn snapshot(
             &capture.metadata,
         )?);
     }
-    raw_units.sort_by_key(|unit| {
-        (
-            unit.state.team_id,
-            unit.state.position.z,
-            unit.state.position.x,
-            unit.pointer,
-        )
-    });
-    // Units can join as the fight starts, and the initial numbering is the
-    // scene S(1) holds, so until S(1) is written each snapshot numbers the
-    // units, and their formations, afresh from its own scene.
-    let renumbered = if capture.unit_ids_finalized {
-        None
-    } else {
-        for pair in raw_units.windows(2) {
-            if pair[0].state.team_id == pair[1].state.team_id
-                && pair[0].state.position.x == pair[1].state.position.x
-                && pair[0].state.position.z == pair[1].state.position.z
-            {
-                return Err("two initial same-team units have equal world coordinates".into());
-            }
-        }
-        capture.next_unit_id = 1;
-        capture.next_formation_id = 1;
-        capture.formation_ids.clear();
-        capture.formation_teams.clear();
-        capture
-            .object_teams
-            .retain(|reference, _| reference.kind != ObjectKind::Unit);
-        Some(std::mem::take(&mut capture.unit_ids))
-    };
+    provenance::order_units(capture, &mut raw_units, initial)?;
     let mut units = Vec::with_capacity(raw_units.len());
     let mut raw_mech_lock_targets = Vec::with_capacity(raw_units.len());
     let mut raw_buff_sources = Vec::with_capacity(raw_units.len());
@@ -6233,23 +6316,24 @@ fn snapshot(
             .original_unit_teams
             .entry(unit.pointer)
             .or_insert(unit.state.team_id);
-        let formation_key = if unit.formation == 0 {
-            unit.pointer
+        let formation_id = if initial {
+            if unit.formation == 0 {
+                return Err("deployment unit has no MechTeam".into());
+            }
+            let id = match capture.formation_ids.get(&unit.formation) {
+                Some(id) => *id,
+                None => allocate(&mut capture.next_formation_id, "formation")?,
+            };
+            capture.formation_ids.insert(unit.formation, id);
+            capture.formation_teams.insert(id, original_team_id);
+            Some(id)
         } else {
-            unit.formation
+            capture
+                .formation_ids
+                .get(&unit.formation)
+                .copied()
+                .filter(|_| unit.state.team_id == original_team_id)
         };
-        let formation_id = match capture.formation_ids.get(&formation_key) {
-            Some(id) => *id,
-            None => allocate(&mut capture.next_formation_id, "formation")?,
-        };
-        capture
-            .formation_ids
-            .entry(formation_key)
-            .or_insert(formation_id);
-        capture
-            .formation_teams
-            .entry(formation_id)
-            .or_insert(original_team_id);
         unit.state.siege_elapsed = siege_elapsed.remove(&unit.pointer);
         unit.state.unit_id = unit_id;
         unit.state.original_team_id = original_team_id;
@@ -6279,10 +6363,9 @@ fn snapshot(
     if !siege_elapsed.is_empty() {
         return Err("an active Field Entrenchment owner has no unit snapshot".into());
     }
-    if let Some(previous) = renumbered {
-        renumber_unit_references(capture, &previous)?;
+    if !initial {
+        provenance::births(capture)?;
     }
-    number_fleeting_units(capture)?;
 
     sort_buildings(&mut raw_buildings)?;
     let mut buildings = Vec::with_capacity(raw_buildings.len());
@@ -6334,6 +6417,14 @@ fn snapshot(
         };
         capture.shield_ids.insert(shield.pointer, id);
         shield.state.shield_id = id;
+        if let Some(tick) = capture.provenance.exit_recovery.remove(&shield.pointer) {
+            let controller = shield
+                .state
+                .controller
+                .as_mut()
+                .ok_or("recovering shield has no controller")?;
+            controller.recover_due_tick = Some(tick);
+        }
         shield.state.owner = resolve_target_ref(
             runtime.api,
             shield.owner,
@@ -6349,6 +6440,9 @@ fn snapshot(
     }
     if !initial {
         trace_shield_membership(capture, &current_shield_pointers)?;
+        if capture.shield_ids_finalized {
+            provenance::shields(capture)?;
+        }
     }
     // Membership traces have consumed reasons for boundary-visible and
     // fleeting shields alike; none carries into the next tick.
@@ -6681,6 +6775,9 @@ fn read_terrains(
     }
     record_terrain_lifecycle(capture, current_pointers, initial)?;
     terrains.sort_by_key(|terrain| terrain.terrain_id);
+    if !initial {
+        provenance::terrains(capture, &terrains)?;
+    }
     Ok(terrains)
 }
 
@@ -7084,7 +7181,7 @@ fn read_unit(
             unit_id: 0,
             team_id,
             original_team_id: team_id,
-            formation_id: 0,
+            formation_id: None,
             unit_type_id: u32::try_from(unit_type)
                 .map_err(|_| format!("invalid unit type {unit_type}"))?,
             domain: if invoke_value::<bool>(api, unit, "IsFly")? {
@@ -7624,6 +7721,7 @@ fn read_team_shields(
                         .field(class, "energyRecord")
                         .map_err(|error| error.to_string())?;
                     Some(ShieldControllerState {
+                        recover_due_tick: provenance::shield_recovery(api, data)?,
                         enabled: invoke_value::<bool>(api, data, "IsEnable")
                             .map_err(|error| format!("EnergyShieldBehaviour.IsEnable: {error}"))?,
                         energy_record: api.field_value::<i32>(data, field).map_err(|error| {
@@ -7887,9 +7985,58 @@ fn transition_events(
     traces: &[NativeTrace],
     capture: &CaptureState,
 ) -> Result<TransitionEvents, String> {
-    let mut events = Vec::new();
+    let mut events = Vec::<Event>::new();
+    let resolve =
+        |source: Option<provenance::Cause>| source.map(|cause| cause.resolve(capture)).transpose();
     for trace in traces {
         match *trace {
+            NativeTrace::BattleSkillResolved {
+                skill_id,
+                team_id,
+                sub_index,
+                position,
+                radius,
+                interrupted_by,
+            } => {
+                let interrupted_by = (interrupted_by != 0)
+                    .then(|| {
+                        capture
+                            .shield_ids
+                            .get(&interrupted_by)
+                            .map(|id| ObjectRef::new(ObjectKind::Shield, *id))
+                            .ok_or("intercepting shield was never numbered")
+                    })
+                    .transpose()?;
+                events.push(event(
+                    Some(ObjectRef::new(ObjectKind::BattleSkill, skill_id)),
+                    None,
+                    Some(team_id),
+                    None,
+                    EventPayload::BattleSkillResolved {
+                        interrupted_by,
+                        position,
+                        radius,
+                        sub_index,
+                    },
+                ));
+            }
+            NativeTrace::UnitTeamChanged {
+                unit,
+                previous_team_id,
+                new_team_id,
+            } => {
+                let reference = provenance::Cause::Pending(unit).resolve(capture)?;
+                events.push(event(
+                    Some(reference),
+                    None,
+                    None,
+                    None,
+                    EventPayload::UnitTeamChanged {
+                        previous_team_id,
+                        new_team_id,
+                    },
+                ));
+            }
             NativeTrace::ProjectileReleased {
                 projectile_id,
                 owner,
@@ -7948,6 +8095,7 @@ fn transition_events(
                 projectile,
                 skill_slot,
             } => {
+                let source = resolve(source)?;
                 events.push(event(
                     projectile,
                     source,
@@ -7966,6 +8114,7 @@ fn transition_events(
                 projectile,
                 skill_slot,
             } => {
+                let source = resolve(source)?;
                 let target = object_ref_from_pointer(target, capture).ok_or_else(|| {
                     format!(
                         "damage target 0x{target:x}, a {}, is absent from the MCFR identity map",
@@ -7987,7 +8136,9 @@ fn transition_events(
                 position,
                 source,
                 source_team_id,
+                reason,
             } => {
+                let source = resolve(source)?;
                 let subject = object_ref_from_pointer(unit, capture)
                     .ok_or_else(|| format!("dead unit 0x{unit:x} was never numbered"))?;
                 events.push(event(
@@ -7997,7 +8148,7 @@ fn transition_events(
                         source.and_then(|value| capture.object_teams.get(&value).copied())
                     }),
                     None,
-                    EventPayload::UnitDied { position },
+                    EventPayload::UnitDied { position, reason },
                 ));
             }
             NativeTrace::UnitDied {
@@ -8005,7 +8156,9 @@ fn transition_events(
                 position,
                 source,
                 source_team_id,
+                reason,
             } => {
+                let source = resolve(source)?;
                 events.push(event(
                     Some(ObjectRef::new(ObjectKind::Unit, unit_id)),
                     source,
@@ -8013,19 +8166,21 @@ fn transition_events(
                         source.and_then(|value| capture.object_teams.get(&value).copied())
                     }),
                     None,
-                    EventPayload::UnitDied { position },
+                    EventPayload::UnitDied { position, reason },
                 ));
             }
             NativeTrace::BuildingDestroyed {
                 building_id,
                 position,
+                reason,
+                attribution,
             } => {
                 events.push(event(
                     Some(ObjectRef::new(ObjectKind::Building, building_id)),
+                    resolve(attribution.source)?,
+                    attribution.source_team_id,
                     None,
-                    None,
-                    None,
-                    EventPayload::BuildingDestroyed { position },
+                    EventPayload::BuildingDestroyed { position, reason },
                 ));
             }
             NativeTrace::ShieldCreated {
@@ -8036,8 +8191,8 @@ fn transition_events(
             } => {
                 events.push(event(
                     Some(ObjectRef::new(ObjectKind::Shield, shield_id)),
-                    None,
-                    None,
+                    Some(provenance::shield_event_source(capture, shield_id)?),
+                    Some(team_id),
                     None,
                     EventPayload::ShieldCreated {
                         team_id,
@@ -8051,10 +8206,19 @@ fn transition_events(
                 position,
                 reason,
             } => {
+                let subject = ObjectRef::new(ObjectKind::Shield, shield_id);
+                let hit = (reason == ShieldDestroyedReason::EnergyDepleted)
+                    .then(|| {
+                        events.iter().rev().find(|e| {
+                            e.target == Some(subject)
+                                && matches!(e.payload, EventPayload::Damage { .. })
+                        })
+                    })
+                    .flatten();
                 events.push(event(
-                    Some(ObjectRef::new(ObjectKind::Shield, shield_id)),
-                    None,
-                    None,
+                    Some(subject),
+                    hit.and_then(|e| e.source),
+                    hit.and_then(|e| e.source_team_id),
                     None,
                     EventPayload::ShieldDestroyed { position, reason },
                 ));
@@ -8068,7 +8232,7 @@ fn transition_events(
             } => {
                 events.push(event(
                     Some(ObjectRef::new(ObjectKind::Terrain, terrain_id)),
-                    None,
+                    Some(provenance::terrain_event_source(capture, terrain_id)?),
                     team_id,
                     None,
                     EventPayload::TerrainCreated {
@@ -8096,41 +8260,42 @@ fn transition_events(
                 unit,
                 team_id,
                 unit_type_id,
-                formation,
                 position,
+                ..
             } => {
-                let unit_id = capture
-                    .unit_ids
-                    .get(&unit)
-                    .copied()
-                    .ok_or_else(|| format!("created unit 0x{unit:x} was never numbered"))?;
-                let formation_key = if formation == 0 { unit } else { formation };
-                let formation_id = capture
-                    .formation_ids
-                    .get(&formation_key)
-                    .copied()
-                    .ok_or_else(|| format!("created unit {unit_id} has no formation_id"))?;
+                let unit_id = *capture.unit_ids.get(&unit).ok_or("unresolved unit birth")?;
+                let source = provenance::birth_source(capture, unit_id)?;
                 events.push(event(
                     Some(ObjectRef::new(ObjectKind::Unit, unit_id)),
-                    None,
-                    None,
+                    Some(source),
+                    Some(team_id),
                     None,
                     EventPayload::UnitCreated {
                         team_id,
-                        formation_id,
                         unit_type_id,
                         position,
                     },
                 ));
             }
             NativeTrace::BuffApplied {
+                applied_by,
                 target,
                 source,
                 source_team_id,
                 buff_id,
                 duration,
             } => {
-                let source = object_ref_from_pointer(source, capture);
+                // Buff.Init and Buff.Reset pass the actor that applied the buff.
+                // A hit inside a terrain or skill effect can trigger a separate
+                // self buff. Only an actorless application inherits that scope.
+                let source = match object_ref_from_pointer(source, capture) {
+                    Some(actor)
+                        if matches!(actor.kind, ObjectKind::Unit | ObjectKind::Building) =>
+                    {
+                        Some(actor)
+                    }
+                    other => resolve(applied_by)?.or(other),
+                };
                 events.push(event(
                     None,
                     source,
@@ -8182,167 +8347,6 @@ fn buff_target(target: usize, capture: &CaptureState) -> Result<ObjectRef, Strin
             native_class_name(target)
         )
     })
-}
-
-/// Numbers event-only units after the snapshot's, in event order. Unit
-/// identities last through the recording because native statistics retain
-/// their recorders; only temporary formation aliases leave after the events.
-fn number_fleeting_units(capture: &mut CaptureState) -> Result<(), String> {
-    let named = capture
-        .traces
-        .iter()
-        .filter_map(|trace| match trace {
-            NativeTrace::UnitDiedUnresolved { unit, .. }
-            | NativeTrace::UnitCreated { unit, .. } => Some(*unit),
-            NativeTrace::DamageUnresolved { target, .. }
-                if !is_native_shield(*target, &capture.metadata) =>
-            {
-                Some(*target)
-            }
-            NativeTrace::Healing { target, .. }
-            | NativeTrace::BuffApplied { target, .. }
-            | NativeTrace::BuffRemoved { target, .. }
-                if !capture.building_ids.contains_key(target) =>
-            {
-                Some(*target)
-            }
-            _ => None,
-        })
-        .collect::<Vec<_>>();
-    // A unit created within the tick and still standing keeps its number: a
-    // summon joins the fight's actors only once it has appeared, some ticks
-    // after `CreateMech`, and the snapshot that first holds it has to find
-    // the number its `unit_created` gave it. One that died within the tick
-    // keeps that identity too: statistics can still name it later.
-    let died = capture
-        .traces
-        .iter()
-        .filter_map(|trace| match trace {
-            NativeTrace::UnitDiedUnresolved { unit, .. } => Some(*unit),
-            _ => None,
-        })
-        .collect::<BTreeSet<_>>();
-    let appearing = capture
-        .traces
-        .iter()
-        .filter_map(|trace| match trace {
-            NativeTrace::UnitCreated { unit, .. } if !died.contains(unit) => Some(*unit),
-            _ => None,
-        })
-        .collect::<BTreeSet<_>>();
-    for pointer in named {
-        if capture.unit_ids.contains_key(&pointer) {
-            continue;
-        }
-        let id = allocate(&mut capture.next_unit_id, "unit")?;
-        capture.unit_ids.insert(pointer, id);
-        if !appearing.contains(&pointer) {
-            capture.fleeting_unit_pointers.push(pointer);
-        }
-    }
-    // A fleeting unit's formation is numbered after the snapshot's. One with
-    // no `MechTeam` is keyed by the unit's own pointer, which is released
-    // with the unit.
-    let created = capture
-        .traces
-        .iter()
-        .filter_map(|trace| match trace {
-            NativeTrace::UnitCreated {
-                unit,
-                team_id,
-                formation,
-                ..
-            } => Some((
-                *unit,
-                if *formation == 0 { *unit } else { *formation },
-                *team_id,
-            )),
-            _ => None,
-        })
-        .collect::<Vec<_>>();
-    for (unit, formation_key, team_id) in created {
-        // A created unit can die before any snapshot observes it. Its
-        // statistics still need the native creation team; a later observed
-        // current team takes precedence over that initial identity.
-        let unit_id = capture.unit_ids[&unit];
-        capture
-            .object_teams
-            .entry(ObjectRef::new(ObjectKind::Unit, unit_id))
-            .or_insert(team_id);
-        if capture.formation_ids.contains_key(&formation_key) {
-            continue;
-        }
-        let id = allocate(&mut capture.next_formation_id, "formation")?;
-        capture.formation_ids.insert(formation_key, id);
-        capture.formation_teams.insert(id, team_id);
-    }
-    Ok(())
-}
-
-/// Carries every unit reference a capture holds from an earlier numbering of
-/// the units, `previous` by native pointer, to the current one. Before S(1)
-/// only the tick in progress can have recorded any.
-fn renumber_unit_references(
-    capture: &mut CaptureState,
-    previous: &BTreeMap<usize, u64>,
-) -> Result<(), String> {
-    let remap = previous
-        .iter()
-        .filter_map(|(pointer, old)| capture.unit_ids.get(pointer).map(|new| (*old, *new)))
-        .collect::<BTreeMap<_, _>>();
-    let map_id = |old: u64| {
-        remap
-            .get(&old)
-            .copied()
-            .ok_or_else(|| format!("unit {old} left the board before the first combat tick"))
-    };
-    let map_ref = |mut reference: ObjectRef| -> Result<ObjectRef, String> {
-        if reference.kind == ObjectKind::Unit {
-            reference.id = map_id(reference.id)?;
-        }
-        Ok(reference)
-    };
-    capture.emitted_deaths = std::mem::take(&mut capture.emitted_deaths)
-        .into_iter()
-        .map(map_ref)
-        .collect::<Result<_, _>>()?;
-    capture.last_damage_sources = std::mem::take(&mut capture.last_damage_sources)
-        .into_iter()
-        .map(|(reference, mut attribution)| {
-            attribution.source = attribution.source.map(map_ref).transpose()?;
-            Ok((map_ref(reference)?, attribution))
-        })
-        .collect::<Result<_, String>>()?;
-    for trace in &mut capture.traces {
-        match trace {
-            NativeTrace::Damage { source, target, .. } => {
-                *source = source.map(map_ref).transpose()?;
-                *target = map_ref(*target)?;
-            }
-            NativeTrace::DamageUnresolved { source, .. }
-            | NativeTrace::UnitDiedUnresolved { source, .. } => {
-                *source = source.map(map_ref).transpose()?;
-            }
-            NativeTrace::UnitDied {
-                unit_id, source, ..
-            } => {
-                *unit_id = map_id(*unit_id)?;
-                *source = source.map(map_ref).transpose()?;
-            }
-            NativeTrace::ProjectileReleased { .. }
-            | NativeTrace::ProjectileRemoved { .. }
-            | NativeTrace::ShieldCreated { .. }
-            | NativeTrace::ShieldDestroyed { .. }
-            | NativeTrace::TerrainCreated { .. }
-            | NativeTrace::TerrainRemoved { .. }
-            | NativeTrace::BuildingDestroyed { .. }
-            | NativeTrace::UnitCreated { .. }
-            | NativeTrace::Healing { .. }
-            | NativeTrace::BuffApplied { .. }
-            | NativeTrace::BuffRemoved { .. } => {}
-        }
-    }
-    Ok(())
 }
 
 /// Whether a native object is a battlefield shield, `FightEnergyShield` or a
@@ -9483,8 +9487,8 @@ mod tests {
             unit_id: id,
             team_id: team,
             original_team_id: team,
-            formation_id: formation,
-            unit_type_id: 1,
+            formation_id: Some(formation),
+            unit_type_id: 2,
             domain: Domain::Ground,
             position: QVec3 {
                 x: i64::from(team) * 1_000,
@@ -9732,13 +9736,13 @@ mod tests {
         capture.last_damage_sources.insert(
             unit,
             DamageAttribution {
-                source: Some(shield(1)),
+                source: Some(provenance::Cause::Known(shield(1))),
                 source_team_id: Some(1),
             },
         );
         capture.traces = vec![
             NativeTrace::Damage {
-                source: Some(unit),
+                source: Some(provenance::Cause::Known(unit)),
                 source_team_id: Some(0),
                 target: shield(1),
                 amount: 100,
@@ -9762,13 +9766,14 @@ mod tests {
             NativeTrace::ShieldCreated {
                 shield_id: 2,
                 team_id: 1,
-                source_kind: ShieldSourceKind::Contraption,
+                source_kind: ShieldSourceKind::SpawnedTemporary,
                 position: QVec3 { x: 0, y: 0, z: 0 },
             },
             NativeTrace::UnitDied {
+                reason: UnitDeathReason::Combat,
                 unit_id: 1,
                 position: QVec3 { x: 0, y: 0, z: 0 },
-                source: Some(shield(1)),
+                source: Some(provenance::Cause::Known(shield(1))),
                 source_team_id: Some(1),
             },
         ];
@@ -9792,7 +9797,20 @@ mod tests {
         assert_eq!(capture.object_teams[&shield(4)], 0);
         assert_eq!(capture.object_teams[&unit], 0);
         assert_eq!(capture.pending_projectile_absorptions[&8], shield(4));
-        assert_eq!(capture.last_damage_sources[&unit].source, Some(shield(4)));
+        assert_eq!(
+            capture.last_damage_sources[&unit].source,
+            Some(provenance::Cause::Known(shield(4)))
+        );
+        capture
+            .provenance
+            .identities
+            .shields
+            .push(mechcore_mcfr::ShieldIdentity {
+                initial_max_energy: None,
+                shield_id: 2,
+                team_id: 1,
+                source: mechcore_mcfr::ShieldOrigin::SpawnedTemporary { owner: unit },
+            });
         let events = transition_events(&capture.traces, &capture).unwrap().events;
         assert_eq!(events[0].target, Some(shield(4)));
         assert_eq!(events[1].target, Some(shield(4)));
@@ -9826,7 +9844,10 @@ mod tests {
         }
         capture.traces = vec![
             NativeTrace::DamageUnresolved {
-                source: Some(ObjectRef::new(ObjectKind::Unit, 1)),
+                source: Some(provenance::Cause::Known(ObjectRef::new(
+                    ObjectKind::Unit,
+                    1,
+                ))),
                 source_team_id: Some(0),
                 target: 0x2000,
                 amount: 2000,
@@ -9847,6 +9868,20 @@ mod tests {
         assert_eq!(capture.shield_ids[&0x2000], 2);
         assert_eq!(capture.shield_ids[&0x1000], 3);
         assert!(!capture.shield_last_states.contains_key(&0x2000));
+        for shield_id in [2, 3] {
+            capture
+                .provenance
+                .identities
+                .shields
+                .push(mechcore_mcfr::ShieldIdentity {
+                    initial_max_energy: None,
+                    shield_id,
+                    team_id: 1,
+                    source: mechcore_mcfr::ShieldOrigin::SpawnedTemporary {
+                        owner: ObjectRef::new(ObjectKind::Unit, 2),
+                    },
+                });
+        }
         let events = transition_events(&capture.traces, &capture).unwrap().events;
         assert_eq!(
             events[0].target,
@@ -9878,6 +9913,8 @@ mod tests {
             EventPayload::ShieldDestroyed { .. }
         ));
         assert!(capture.shield_births.is_empty());
+        assert_eq!(events[2].source, Some(ObjectRef::new(ObjectKind::Unit, 2)));
+        assert_eq!(events[4].source, events[0].source);
     }
 
     #[test]
@@ -10123,7 +10160,7 @@ mod tests {
     }
 
     /// A summon is created ticks before it joins the fight's actors: its
-    /// number and its formation's are kept for the snapshot that first holds
+    /// number is kept for the snapshot that first holds
     /// it; one created and killed within a tick keeps its unit identity too.
     #[test]
     fn a_unit_created_outside_the_snapshot_keeps_its_number_until_it_appears() {
@@ -10131,7 +10168,8 @@ mod tests {
             unit,
             team_id: 0,
             unit_type_id: 5,
-            formation: 0,
+            origin: provenance::Birth::Summon(1),
+            level: 1,
             position: QVec3 { x: 0, y: 0, z: 0 },
         };
         let mut capture = CaptureState {
@@ -10142,6 +10180,7 @@ mod tests {
                 created(33),
                 created(44),
                 NativeTrace::UnitDiedUnresolved {
+                    reason: UnitDeathReason::Combat,
                     unit: 44,
                     position: QVec3 { x: 0, y: 0, z: 0 },
                     source: None,
@@ -10150,10 +10189,11 @@ mod tests {
             ],
             ..CaptureState::default()
         };
-        number_fleeting_units(&mut capture).unwrap();
+        provenance::births(&mut capture).unwrap();
         assert_eq!(capture.unit_ids.get(&33), Some(&3));
         assert_eq!(capture.unit_ids.get(&44), Some(&4));
-        assert_eq!(capture.fleeting_unit_pointers, vec![44]);
+        assert_eq!(capture.provenance.identities.units.len(), 2);
+        assert!(capture.formation_ids.is_empty());
         assert_eq!(
             capture.object_teams[&ObjectRef::new(ObjectKind::Unit, 3)],
             1
@@ -10165,13 +10205,249 @@ mod tests {
     }
 
     #[test]
-    fn same_tick_native_projectile_events_are_preserved_in_order() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("same-tick.mcfr");
+    fn deployment_rejects_a_tie_but_combat_uses_creation_order() {
+        let raw = |pointer| RawUnit {
+            pointer,
+            formation: 0,
+            mech_lock_target: 0,
+            skill_targets: vec![],
+            buff_sources: vec![],
+            target_refs: None,
+            poses: vec![],
+            state: unit(0, 0, 0),
+        };
+        let mut units = [raw(10), raw(20)];
+        let mut capture = CaptureState::default();
+        assert!(provenance::order_units(&capture, &mut units, true).is_err());
+        assert!(provenance::order_units(&capture, &mut units, false).is_err());
+        for pointer in [20, 10] {
+            capture.traces.push(NativeTrace::UnitCreated {
+                unit: pointer,
+                team_id: 0,
+                unit_type_id: 2,
+                level: 1,
+                origin: provenance::Birth::Summon(1),
+                position: QVec3 { x: 0, y: 0, z: 0 },
+            });
+        }
+        provenance::order_units(&capture, &mut units, false).unwrap();
+        assert_eq!(units[0].pointer, 20);
+        assert_eq!(units[1].pointer, 10);
+        units[1].state.position.z = -1;
+        provenance::order_units(&capture, &mut units, true).unwrap();
+        assert_eq!(units[0].pointer, 10);
+    }
+
+    #[test]
+    fn self_buff_nested_in_fire_has_its_own_actor_but_ownerless_buffs_inherit_the_effect() {
+        let mut capture = CaptureState::default();
+        capture.unit_ids.insert(11, 1);
+        let terrain = ObjectRef::new(ObjectKind::Terrain, 51);
+        let apply = |source| NativeTrace::BuffApplied {
+            applied_by: Some(provenance::Cause::Known(terrain)),
+            target: 11,
+            source,
+            source_team_id: Some(0),
+            buff_id: 7020,
+            duration: 400,
+        };
+        let events = transition_events(&[apply(11), apply(0)], &capture)
+            .unwrap()
+            .events;
+        assert_eq!(events[0].source, Some(ObjectRef::new(ObjectKind::Unit, 1)));
+        assert_eq!(events[1].source, Some(terrain));
+        assert_eq!(events[0].source_team_id, Some(0));
+    }
+
+    #[test]
+    fn acid_periodic_damage_keeps_its_first_terrain_across_a_reset_and_pointer_reuse() {
+        use provenance::Cause;
+        let mut capture = CaptureState::default();
+        capture.terrain_ids.insert(42, 3);
+        let apply = |state: &mut CaptureState, reset, actor| {
+            state
+                .provenance
+                .buff_applied(100, reset, actor, Some(Cause::Pending(42)));
+        };
+        apply(&mut capture, false, 0);
+        provenance::terrains(&mut capture, &[]).unwrap();
+        capture.terrain_ids.insert(42, 4);
+        apply(&mut capture, true, 0);
+        provenance::terrains(&mut capture, &[]).unwrap();
+        assert_eq!(
+            capture.provenance.buff_effects[&100],
+            Cause::Known(ObjectRef::new(ObjectKind::Terrain, 3))
+        );
+        capture.provenance.buff_effects.remove(&100);
+        apply(&mut capture, false, 11);
+        apply(&mut capture, true, 0);
+        assert!(!capture.provenance.buff_effects.contains_key(&100));
+        apply(&mut capture, false, 0);
+        provenance::terrains(&mut capture, &[]).unwrap();
+        assert_eq!(
+            capture.provenance.buff_effects[&100],
+            Cause::Known(ObjectRef::new(ObjectKind::Terrain, 4))
+        );
+    }
+
+    #[test]
+    fn scripted_death_is_never_attributed_to_the_units_previous_attacker() {
+        let attacker = DamageAttribution {
+            source: Some(provenance::Cause::Known(ObjectRef::new(
+                ObjectKind::Unit,
+                1,
+            ))),
+            source_team_id: Some(0),
+        };
+        let cause = DamageAttribution {
+            source: Some(provenance::Cause::Known(ObjectRef::new(
+                ObjectKind::Unit,
+                7,
+            ))),
+            source_team_id: Some(1),
+        };
+        for (death, expected) in [
+            (
+                causes::Death::Dominion(cause),
+                UnitDeathReason::DominionCore,
+            ),
+            (causes::Death::Suicide(cause), UnitDeathReason::Suicide),
+        ] {
+            let (reason, attributed) = causes::unit_death(Some(death), attacker);
+            assert_eq!(reason, expected);
+            assert_eq!(attributed.source, cause.source);
+            assert_eq!(attributed.source_team_id, Some(1));
+        }
+        let (_, attributed) = causes::unit_death(Some(causes::Death::TeamDefeated), attacker);
+        assert_eq!(attributed.source, None);
+        assert_eq!(attributed.source_team_id, None);
+    }
+
+    #[test]
+    fn only_unobserved_summons_require_native_max_life() {
+        let mut state = CaptureState {
+            next_unit_id: 1,
+            ..CaptureState::default()
+        };
+        for (pointer, maximum) in [(444, 123), (333, 456)] {
+            state.provenance.summoned_life.insert(pointer, maximum);
+            state.traces.push(NativeTrace::UnitCreated {
+                unit: pointer,
+                team_id: 0,
+                unit_type_id: 2,
+                level: 1,
+                origin: provenance::Birth::Summon(1),
+                position: QVec3 { x: 0, y: 0, z: 0 },
+            });
+        }
+        provenance::summon_landed(&mut state, 444, 234).unwrap();
+        provenance::births(&mut state).unwrap();
+        provenance::sampled_units(&mut state, &[]).unwrap();
+        provenance::summon_landed(&mut state, 333, 567).unwrap();
+        assert_eq!(
+            state.provenance.identities.units[0].initial_max_life,
+            Some(234)
+        );
+        let mut appeared = unit(1, 0, 0);
+        appeared.formation_id = None;
+        provenance::sampled_units(&mut state, &[appeared]).unwrap();
+        assert_eq!(state.provenance.identities.units[0].initial_max_life, None);
+        assert_eq!(
+            state.provenance.identities.units[1].initial_max_life,
+            Some(567)
+        );
+    }
+
+    #[test]
+    fn deployed_shield_lost_before_the_first_snapshot_keeps_maximum() {
+        let mut state = CaptureState::default();
+        for (ptr, id) in [(11, 1), (22, 2)] {
+            state.shield_ids.insert(ptr, id);
+            state
+                .object_teams
+                .insert(ObjectRef::new(ObjectKind::Shield, id), 0);
+            let mut shield = layout_test_shield(ptr, 0, 0, Some(0)).state;
+            shield.shield_id = id;
+            shield.team_id = 0;
+            state.shield_last_states.insert(ptr, shield);
+            state.provenance.shields.insert(
+                ptr,
+                provenance::ShieldSource::Bound(mechcore_mcfr::ShieldOrigin::Contraption {
+                    contraption_index: 0,
+                }),
+            );
+        }
+        state.retired_shield_pointers.insert(22);
+        provenance::shields(&mut state).unwrap();
+        assert_eq!(
+            state.provenance.identities.shields[0].initial_max_energy,
+            None
+        );
+        assert_eq!(
+            state.provenance.identities.shields[1].initial_max_energy,
+            Some(40_000)
+        );
+    }
+
+    fn marksman_deployment() -> (WorldSnapshot, Identities) {
+        let formations: Vec<_> = (0..2)
+            .map(|team_id| mechcore_mcfr::FormationState {
+                team_id,
+                formation_id: u64::from(team_id) + 1,
+                experience: 0,
+                max_experience: 650 << 32,
+            })
+            .collect();
+        let mut identities = Identities::default();
+        for formation in &formations {
+            let team_id = formation.team_id;
+            let id = formation.formation_id;
+            identities
+                .formations
+                .push(mechcore_mcfr::FormationIdentity {
+                    team_id,
+                    formation_id: id,
+                    unit_type_id: 2,
+                    level: 1,
+                    name: "marksman".to_owned(),
+                    members: vec![id],
+                    placement_index: 0,
+                });
+            identities.units.push(mechcore_mcfr::UnitIdentity {
+                initial_max_life: None,
+                original_team_id: team_id,
+                unit_id: id,
+                unit_type_id: 2,
+                level: 1,
+                origin: mechcore_mcfr::UnitOrigin::Deployed { formation_id: id },
+            });
+        }
         let state = WorldSnapshot {
+            statistics: formations
+                .iter()
+                .map(|f| mechcore_mcfr::DamageStatistics {
+                    team_id: f.team_id,
+                    recorder: mechcore_mcfr::RecorderKind::Formation,
+                    recorder_id: f.formation_id,
+                    damage: 0,
+                    damage_real: 0,
+                    damage_taken: 0,
+                    kills: 0,
+                })
+                .collect(),
+            formations,
             live_units: vec![unit(1, 0, 1), unit(2, 1, 2)],
             ..WorldSnapshot::default()
         };
+        (state, identities)
+    }
+
+    #[test]
+    fn same_tick_native_projectile_events_are_preserved_in_order() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("same-tick.mcfr");
+        let (state, identities) = marksman_deployment();
+        let formations = state.formations.clone();
         let mut capture = CaptureState::default();
         capture.unit_ids.insert(11, 1);
         capture.unit_ids.insert(22, 2);
@@ -10184,11 +10460,14 @@ mod tests {
                 weapon_index: Some(4),
             },
             NativeTrace::Damage {
-                source: Some(ObjectRef::new(ObjectKind::Projectile, 1)),
+                source: Some(provenance::Cause::Known(ObjectRef::new(
+                    ObjectKind::Unit,
+                    1,
+                ))),
                 source_team_id: Some(0),
                 target: ObjectRef::new(ObjectKind::Unit, 2),
                 amount: 10,
-                projectile: None,
+                projectile: Some(ObjectRef::new(ObjectKind::Projectile, 1)),
                 skill_slot: None,
             },
             NativeTrace::ProjectileRemoved {
@@ -10209,34 +10488,37 @@ mod tests {
             },
             time_units_per_second: 2_000,
             combat_round: 1,
-            match_seed: 0,
+            match_seed: 7,
         };
-        let layout = "kind: layout\nseed: 0\nround: 1\nblue:\n  units:\n  - {name: marksman, index: 0, position: {x: 0, y: -50}}\nred:\n  units:\n  - {name: arclight, index: 0, position: {x: 0, y: -50}}\n";
+        let layout = mechcore_document::parse_yaml(b"kind: layout\nseed: 7\nround: 1\nblue:\n  units:\n  - {name: marksman, index: 0, source: joined, position: {x: 0, y: -50}}\nred:\n  units:\n  - {name: marksman, index: 0, source: joined, position: {x: 0, y: -50}}\n").unwrap();
         let mut writer = mechcore_mcfr::McfrWriter::create(
             &path,
             mechcore_mcfr::Producer::Game,
-            "test",
+            mechcore_document::game_build(),
             &context,
-            layout,
+            &layout,
         )
         .unwrap();
         writer.append_tick(state, &events).unwrap();
         writer
-            .finish(&mechcore_mcfr::Settlement {
-                formations: Vec::new(),
-                teams: vec![
-                    mechcore_mcfr::TeamSettlement {
-                        retained_contraptions: Vec::new(),
-                        score: 0,
-                        team_id: 0,
-                    },
-                    mechcore_mcfr::TeamSettlement {
-                        retained_contraptions: Vec::new(),
-                        score: 0,
-                        team_id: 1,
-                    },
-                ],
-            })
+            .finish(
+                &mechcore_mcfr::Settlement {
+                    formations,
+                    teams: vec![
+                        mechcore_mcfr::TeamSettlement {
+                            retained_contraptions: Vec::new(),
+                            score: 0,
+                            team_id: 0,
+                        },
+                        mechcore_mcfr::TeamSettlement {
+                            retained_contraptions: Vec::new(),
+                            score: 0,
+                            team_id: 1,
+                        },
+                    ],
+                },
+                &identities,
+            )
             .unwrap();
         let reader = mechcore_mcfr::McfrReader::open(path).unwrap();
         let events = reader.events(1).unwrap();
@@ -10250,7 +10532,7 @@ mod tests {
         ));
         assert_eq!(
             events.events[1].source,
-            Some(ObjectRef::new(ObjectKind::Projectile, 1))
+            Some(ObjectRef::new(ObjectKind::Unit, 1))
         );
         assert!(matches!(
             events.events[1].payload,
@@ -10268,9 +10550,10 @@ mod tests {
         let mut capture = CaptureState::default();
         capture.object_teams.insert(source, 0);
         let traces = [NativeTrace::UnitDied {
+            reason: UnitDeathReason::Combat,
             unit_id: 2,
             position: QVec3 { x: 1, y: 2, z: 3 },
-            source: Some(source),
+            source: Some(provenance::Cause::Known(source)),
             source_team_id: Some(0),
         }];
 

@@ -2,8 +2,9 @@
 # position, 40 metres ahead of the Abyss, whose make appears at once
 # (`appearType` 0, which differs from 1 only in what the client shows). The
 # line keeps up to a hundred alive, so its one make is scattered by up to a
-# metre each way by two draws of blue's stream, x then z, and joins at once,
-# an initial unit to the recording numbered between the Abyss and red's.
+# metre each way by two draws of blue's stream, x then z, and joins at once.
+# The three deployed units already have IDs. The companion is unit 4,
+# produced by unit 1 on tick 1, and has no formation.
 
 kind: fight
 source: game
@@ -26,4 +27,4 @@ outcome:
     - {index: 0, exp: 600}
   red: {core_damage: 562}
 ticks: 350
-hash: 27:00e862e65b41721c859fc3e76bac4a24759d622456b9b211b2601114842daa81
+hash: 28:0437f4d99c632784d984063003caa83f02bbcbfb62254b0634645ef4e2f1d5d2

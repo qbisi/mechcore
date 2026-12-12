@@ -66,4 +66,4 @@ asserts:
   - [84, buff_applied, unit, 3, unit, 4, null, 1002]
   - [84, projectile_removed, unit, 3, unit, 4, null, null]
 ticks: 1142
-hash: 27:fcbe3320b5fe4d7007f4a4bbf8422453d8e5e612ab432aefbb721c4814bcbacf
+hash: 28:886a7faf6b5e6c1daf21a05e9bb287370dcc1a1bf5a2b14394d269224dda83e8

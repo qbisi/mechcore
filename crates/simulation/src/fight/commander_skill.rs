@@ -55,6 +55,9 @@ pub(crate) fn forecasts(
         };
         result.push(crate::BattleSkillForecast {
             team: release.team,
+            layout_ordinal: layout.skills
+                [usize::try_from(release.skill_id - 1).expect("skill index")]
+            .layout_ordinal,
             kind: release.name,
             radius: range_q32,
             points: sub_effects
@@ -124,6 +127,7 @@ impl Simulation {
             };
             let count = i64::try_from(sub_effects.len()).unwrap_or(i64::MAX);
             for (step, sub_effect) in (0_i64..).zip(sub_effects.iter_mut()) {
+                sub_effect.sub_index = u32::try_from(step).expect("bounded sub-effect count");
                 let (x_q32, z_q32) = (sub_effect.x_q32, sub_effect.z_q32);
                 (sub_effect.x_q32, sub_effect.z_q32) =
                     place_sub_effect_position((x_q32, z_q32), scatter_kind, count, step, || {
@@ -259,16 +263,46 @@ impl Simulation {
                 | SkillEffect::Terrain { .. }
                 | SkillEffect::Path { .. } => {}
                 SkillEffect::Shield { radius_q32, energy } => {
-                    self.drop_shield(release.team, release.x, release.z, *radius_q32, *energy);
+                    self.resolve_skill(
+                        &release,
+                        0,
+                        // GetSubEffectPosition is at the top of the sphere.
+                        // The shield itself stands on the ground.
+                        (
+                            space_to_q32(release.x),
+                            *radius_q32,
+                            space_to_q32(release.z),
+                        ),
+                        *radius_q32,
+                        None,
+                        events,
+                    );
+                    self.drop_shield(
+                        release.team,
+                        release.skill_id,
+                        release.x,
+                        release.z,
+                        *radius_q32,
+                        *energy,
+                    );
                 }
                 // `SupportUnitEffectController.PerformEffect`: a creator for
                 // the side's `TeamSupportUnitManager`, which updates later in
                 // this very tick.
                 SkillEffect::Summon(summon) => {
+                    self.resolve_skill(
+                        &release,
+                        0,
+                        (space_to_q32(release.x), 0, space_to_q32(release.z)),
+                        summon.range_q32,
+                        None,
+                        events,
+                    );
                     self.support
                         .creators
                         .push(super::support_unit::Creator::new(
                             release.team,
+                            release.skill_id,
                             release.x,
                             release.z,
                             (**summon).clone(),
@@ -277,6 +311,34 @@ impl Simulation {
             }
         }
         Ok(())
+    }
+
+    fn resolve_skill(
+        &mut self,
+        release: &SkillRelease,
+        sub_index: u32,
+        (x, y, z): (i64, i64, i64),
+        radius: i64,
+        shield: Option<u64>,
+        events: &mut Vec<Event>,
+    ) {
+        let skill =
+            &mut self.manifest.skills[usize::try_from(release.skill_id - 1).expect("skill index")];
+        skill
+            .trigger_tick
+            .get_or_insert(u32::try_from(self.step_now + 1).expect("fight tick fits u32"));
+        events.push(event(
+            Some(ObjectRef::new(ObjectKind::BattleSkill, release.skill_id)),
+            None,
+            Some(release.team),
+            None,
+            EventPayload::BattleSkillResolved {
+                sub_index,
+                radius,
+                position: QVec3 { x, y, z },
+                interrupted_by: shield.map(|id| ObjectRef::new(ObjectKind::Shield, id)),
+            },
+        ));
     }
 
     /// `CSRS_Perform`'s update of a skill's agents, in the order they were
@@ -304,18 +366,43 @@ impl Simulation {
                 && let Some(height) = fall.height_on(tick)
             {
                 let last = fall.height_on(tick - 1).unwrap_or(fall.start_q32);
-                if let Some((_, point)) =
+                if let Some((shield, point)) =
                     self.falling_into_shield((x_q32, height, z_q32), (x_q32, last, z_q32))
                 {
+                    self.resolve_skill(
+                        release,
+                        sub_effect.sub_index,
+                        point,
+                        circle.range_q32,
+                        Some(shield),
+                        events,
+                    );
                     self.perform_hit_effect(release, circle, point, target_search_order, events)?;
                     continue;
                 }
             }
             if sub_effect.lands_on == tick {
                 let point = (x_q32, 0, z_q32);
+                self.resolve_skill(
+                    release,
+                    sub_effect.sub_index,
+                    point,
+                    circle.range_q32,
+                    None,
+                    events,
+                );
                 if let Some(spec) = terrain {
                     // RangeItemEffectController overrides PerformEffect only.
-                    self.add_terrain((release.team, &release.name), release.team, spec, point)?;
+                    self.add_terrain(
+                        (release.team, &release.name),
+                        release.team,
+                        spec,
+                        point,
+                        mechcore_mcfr::TerrainOrigin::BattleSkill {
+                            skill_id: release.skill_id,
+                            sub_index: sub_effect.sub_index,
+                        },
+                    )?;
                 } else {
                     self.perform_hit_effect(release, circle, point, target_search_order, events)?;
                 }
@@ -393,6 +480,7 @@ impl Simulation {
             intercept_shields: !circle.crosses_shields,
             crosses_shields: circle.crosses_shields,
             provider: Provider::CommanderSkill,
+            cause: Some(ObjectRef::new(ObjectKind::BattleSkill, release.skill_id)),
             direct_hit: circle.direct_hit,
             shield_damage: circle
                 .shield_damage
@@ -445,7 +533,13 @@ impl Simulation {
         reached: &[u64],
         events: &mut Vec<Event>,
     ) -> Result<()> {
-        self.write_skill_buff(release.team, None, buff, reached, events)
+        self.write_skill_buff(
+            release.team,
+            Some(ObjectRef::new(ObjectKind::BattleSkill, release.skill_id)),
+            buff,
+            reached,
+            events,
+        )
     }
 
     /// `BuffSystem.AddBuff` of the skill's row on every unit it reached,

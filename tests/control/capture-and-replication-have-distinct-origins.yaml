@@ -1,6 +1,5 @@
-# Crawler 16 is captured on the same tick that Replicate creates Crawler
-# 41. The snapshot numbers the new summon before the captured unit by
-# their positions, although control ran before replication.
+# Captured Crawler 16 and new Crawler 41 both lack a current formation.
+# The original deployment and the replication parent remain distinct.
 # Control: ../extra_weapon/multi-control-crawlers.yaml.
 
 kind: fight
@@ -51,12 +50,15 @@ outcome:
     - {index: 2, exp: 612}
 asserts:
 - sql: |-
-    SELECT tick,unit_id,formation_id FROM units WHERE unit_id IN (16,41) AND tick BETWEEN 528 AND 530 ORDER BY tick,unit_id
+    SELECT tick, u.unit_id, u.team_id, u.formation_id, i.formation_id AS deployed,
+           i.origin, i.parent_unit_id
+    FROM units u JOIN identities_units i ON i.unit_id = u.unit_id
+    WHERE u.unit_id IN (16,41) AND tick BETWEEN 528 AND 530 ORDER BY tick, u.unit_id
   rows:
-  - [528, 16, 3]
-  - [529, 16, 30]
-  - [529, 41, 29]
-  - [530, 16, 30]
-  - [530, 41, 29]
+  - [528, 16, 0, 3, 3, deployed, null]
+  - [529, 16, 1, null, 3, deployed, null]
+  - [529, 41, 0, null, null, produced, 3]
+  - [530, 16, 1, null, 3, deployed, null]
+  - [530, 41, 0, null, null, produced, 3]
 ticks: 967
-hash: 27:fd46f3265447ed74fc08f72f8299f24bf8cb57badfce075f7510bcb85f975db3
+hash: 28:f41e5c331bea911cc65fb0b2b47980702e97783bfa4b3b8c71641fa84f926d8f

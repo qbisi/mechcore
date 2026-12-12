@@ -1,5 +1,5 @@
 # Anti-Air Barrage does not divert its missiles to a defensive wall.
-# Fortress unit 5's slot 1 keeps air unit 26 as its attack target on ticks
+# Fortress unit 2's slot 1 keeps air unit 26 as its attack target on ticks
 # 191-192 and remains idle. Without the IsGroundAttack gate it attacked
 # wall block 8 instead, settling red core damage at 362 instead of 363.
 # Removing the red defensive wall provides a native control; the ground
@@ -60,14 +60,14 @@ asserts:
       enabled__state
     FROM units__skills
     WHERE
-      unit_id = 5
+      unit_id = 2
       AND skill_slot = 1
       AND tick BETWEEN 190 AND 192
     ORDER BY
       tick;
   rows:
-  - [190, 5, 1, unit, 30, unit, 30, idle]
-  - [191, 5, 1, unit, 26, unit, 26, idle]
-  - [192, 5, 1, unit, 26, unit, 26, idle]
+  - [190, 2, 1, unit, 30, unit, 30, idle]
+  - [191, 2, 1, unit, 26, unit, 26, idle]
+  - [192, 2, 1, unit, 26, unit, 26, idle]
 ticks: 897
-hash: 27:67764d588a3294c687969ba892f8d651cfdd7ccd7f909de5ead72657e992facb
+hash: 28:21abb41fda85817da3c2d76fbbbbd561d272665d6bb52823b7796c2cdad93771

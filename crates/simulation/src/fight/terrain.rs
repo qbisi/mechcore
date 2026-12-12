@@ -24,6 +24,7 @@ use crate::{
     },
     layout::{StandingOil, TerrainEffect, TerrainKind, TerrainSpec},
 };
+use mechcore_mcfr::{OilOrigin, TerrainIdentity, TerrainOrigin};
 use mechcore_mcfr::{
     TerrainApplicationState, TerrainLogicLifetime, TerrainRemovedReason, TerrainState, TerrainType,
 };
@@ -53,7 +54,7 @@ pub(in crate::fight) struct TerrainSystem {
     /// from the numbers its `DataSet` holds when a hit first asks for fire.
     unit_fires: BTreeMap<u64, TerrainSpec>,
     /// The identity a recording gave each terrain it saw, by key.
-    ids: BTreeMap<u64, u64>,
+    pub(super) ids: BTreeMap<u64, u64>,
     next_id: u64,
     /// The terrains the last snapshot held, by key.
     seen: Vec<u64>,
@@ -64,6 +65,7 @@ pub(in crate::fight) struct TerrainSystem {
 
 /// A `RangeItem`.
 struct Terrain {
+    origin: TerrainOrigin,
     /// The skill that left it, for a refusal, and with `provider_team` and
     /// `provider_area` its `IRangeItemProvider`: a fire an oil turns to keeps
     /// the oil's.
@@ -184,6 +186,32 @@ impl Simulation {
         Ok(fire)
     }
 
+    fn ignition(oil: &Terrain, ignited_by: ObjectRef) -> TerrainOrigin {
+        let oil_origin = match oil.origin {
+            TerrainOrigin::StandingOil {
+                layout_ordinal,
+                sub_index,
+            } => OilOrigin::StandingOil {
+                layout_ordinal,
+                sub_index,
+                team_id: oil.team,
+            },
+            TerrainOrigin::BattleSkill {
+                skill_id,
+                sub_index,
+            } => OilOrigin::BattleSkill {
+                skill_id,
+                sub_index,
+            },
+            TerrainOrigin::Unit { owner } => OilOrigin::Unit { owner },
+            TerrainOrigin::IgnitedOil { .. } => unreachable!("only unburnt oil can ignite"),
+        };
+        TerrainOrigin::IgnitedOil {
+            ignited_by,
+            oil_origin,
+        }
+    }
+
     /// `RangeItemSystem.AddItem` from a landing sub-effect: the terrain
     /// joins its kind's controller. The provider's identity is independent
     /// of the side it lands under: an explosion uses shared skill data.
@@ -197,6 +225,7 @@ impl Simulation {
         team: u32,
         spec: TerrainSpec,
         position: (i64, i64, i64),
+        origin: TerrainOrigin,
     ) -> Result<()> {
         let layout = match spec.kind {
             // `FogSandController.CreateRangeItemEffectLayer` overrides to
@@ -205,14 +234,31 @@ impl Simulation {
             TerrainKind::FogSand => Layout::Circle,
             _ => Layout::Cut { converted: false },
         };
-        let key = self.add_item((provider.0, provider.1, None), team, spec, position, layout)?;
+        let key = self.add_item(
+            (provider.0, provider.1, None),
+            team,
+            spec,
+            position,
+            layout,
+            origin,
+        )?;
         if let Some(fire) = spec.burning()
-            && self.fire_reaches((position.0, position.2, spec.radius_q32))?
+            && let Some(igniter) = self.fire_reaches((position.0, position.2, spec.radius_q32))?
         {
             let layout = self.terrain.terrains[&key]
                 .grid
                 .map_or(Layout::Cut { converted: true }, Layout::Held);
-            self.add_item((provider.0, provider.1, None), team, fire, position, layout)?;
+            self.add_item(
+                (provider.0, provider.1, None),
+                team,
+                fire,
+                position,
+                layout,
+                Self::ignition(
+                    &self.terrain.terrains[&key],
+                    ObjectRef::new(ObjectKind::Terrain, igniter),
+                ),
+            )?;
         }
         Ok(())
     }
@@ -248,6 +294,10 @@ impl Simulation {
                     oil.spec,
                     (position.0, 0, position.1),
                     layout,
+                    TerrainOrigin::StandingOil {
+                        layout_ordinal: oil.layout_ordinal,
+                        sub_index: *point,
+                    },
                 )?;
                 self.terrain
                     .terrains
@@ -272,6 +322,7 @@ impl Simulation {
         spec: TerrainSpec,
         (x_q32, y_q32, z_q32): (i64, i64, i64),
         layout: Layout,
+        origin: TerrainOrigin,
     ) -> Result<u64> {
         if spec.kind == TerrainKind::Fire
             && let Some(repeat) = self.controller_of(TerrainKind::Fire).and_then(|index| {
@@ -307,6 +358,7 @@ impl Simulation {
         self.terrain.terrains.insert(
             key,
             Terrain {
+                origin,
                 name: name.to_owned(),
                 provider_team,
                 provider_area,
@@ -346,7 +398,13 @@ impl Simulation {
                 fire.team,
             )
         };
-        self.ignite_oils_in((x_q32, z_q32, radius_q32), grid, team, false)
+        self.ignite_oils_in(
+            (x_q32, z_q32, radius_q32),
+            grid,
+            team,
+            false,
+            ObjectRef::new(ObjectKind::Terrain, fire),
+        )
     }
 
     /// `RangeItemSystem.TriggerInteractableItem` for a hit that deals fire
@@ -360,14 +418,19 @@ impl Simulation {
     /// battlefield shield of either side with energy left
     /// (`AdvancedEnergyShieldSystem.GetActiveEnergyShields`,
     /// `FightCalculator.IsInEnergyShield`) is passed over and stays.
-    pub(in crate::fight) fn ignite_oils_hit(&mut self, circle: Circle, team: u32) -> Result<()> {
+    pub(in crate::fight) fn ignite_oils_hit(
+        &mut self,
+        circle: Circle,
+        team: u32,
+        ignited_by: ObjectRef,
+    ) -> Result<()> {
         let Some(index) = self.controller_of(TerrainKind::Oil) else {
             return Ok(());
         };
         if self.terrain.controllers[index].items.is_empty() {
             return Ok(());
         }
-        self.ignite_oils_in(circle, None, team, true)
+        self.ignite_oils_in(circle, None, team, true, ignited_by)
     }
 
     fn ignite_oils_in(
@@ -376,6 +439,7 @@ impl Simulation {
         fire_grid: Option<GridBlock>,
         team: u32,
         shields_spare: bool,
+        ignited_by: ObjectRef,
     ) -> Result<()> {
         let Some(index) = self.controller_of(TerrainKind::Oil) else {
             return Ok(());
@@ -432,6 +496,7 @@ impl Simulation {
                 spec,
                 position,
                 layout,
+                Self::ignition(oil, ignited_by),
             )?;
         }
         Ok(())
@@ -439,9 +504,9 @@ impl Simulation {
 
     /// `RangeItemController.IsInteractable` of the fire controller: whether
     /// any fire reaches a circle.
-    fn fire_reaches(&self, circle: Circle) -> Result<bool> {
+    fn fire_reaches(&self, circle: Circle) -> Result<Option<u64>> {
         let Some(index) = self.controller_of(TerrainKind::Fire) else {
-            return Ok(false);
+            return Ok(None);
         };
         // IsInteractable first queries the controller's quadtree. Its
         // stored bounds can exclude a circle that the final overlap test
@@ -451,10 +516,10 @@ impl Simulation {
             .query_circle(circle.0, circle.1, circle.2)
         {
             if self.terrain_reaches(key, circle)? {
-                return Ok(true);
+                return Ok(Some(key));
             }
         }
-        Ok(false)
+        Ok(None)
     }
 
     /// Whether a terrain reaches a circle, as `GetItems` and `IsInteractable`
@@ -636,9 +701,23 @@ impl Simulation {
             let id = self.terrain.next_id;
             self.terrain.ids.insert(key, id);
             let terrain = &self.terrain.terrains[&key];
+            self.manifest.terrains.push(TerrainIdentity {
+                terrain_id: id,
+                team_id: Some(terrain.team),
+                terrain_type: terrain_type(terrain.spec.kind),
+                origin: terrain.origin,
+            });
+            let source = match terrain.origin {
+                TerrainOrigin::Unit { owner } => Some(owner),
+                TerrainOrigin::BattleSkill { skill_id, .. } => {
+                    Some(ObjectRef::new(ObjectKind::BattleSkill, skill_id))
+                }
+                TerrainOrigin::StandingOil { .. } => None,
+                TerrainOrigin::IgnitedOil { ignited_by, .. } => Some(ignited_by),
+            };
             created.push(event(
                 Some(ObjectRef::new(ObjectKind::Terrain, id)),
-                None,
+                source,
                 Some(terrain.team),
                 None,
                 EventPayload::TerrainCreated {
@@ -877,18 +956,19 @@ impl Simulation {
         events: &mut Vec<Event>,
     ) -> Result<()> {
         let team = self.terrain.terrains[&item].team;
+        let cause = Some(ObjectRef::new(ObjectKind::Terrain, item));
         match self.terrain.terrains[&item].spec.effect {
             // `BuffItemController.PerformItemEffect`: the buff, written by no
             // object under the terrain's side, `BuffSystem.AddBuff`.
             TerrainEffect::Buff { buff, .. } => {
-                self.write_skill_buff(team, None, &buff, &[unit], events)
+                self.write_skill_buff(team, cause, &buff, &[unit], events)
             }
             // `GroundFireController.PerformItemEffect`: a hit of the fire's
             // damage through `PerformHitTargetEffect`, with no owner, under
             // the fire's side.
             TerrainEffect::Fire { damage, .. } => self.hit_with_no_object(
                 FightActorRef::Unit(unit),
-                team,
+                (team, cause),
                 (damage, true),
                 false,
                 events,
@@ -934,7 +1014,7 @@ impl Simulation {
                 remote_damage_rate,
                 ..
             } => {
-                self.write_skill_buff(team, None, &buff, &[unit], events)?;
+                self.write_skill_buff(team, cause, &buff, &[unit], events)?;
                 let actor = self
                     .actors
                     .get_mut(&unit)

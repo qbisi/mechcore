@@ -1,6 +1,7 @@
-# Subterranean Blitz on the Crawlers blue's Melting Point makes (Crawler
-# Production). The manager holds each made Crawler as it joins, renumbered
-# as the recording numbers it, and the first batch burrows on tick 2.
+# Subterranean Blitz on the Crawlers blue's Melting Point makes with
+# Crawler Production. They join on tick 1 after the deployed units have
+# their IDs. The burrow manager tracks each Crawler by that unit's ID
+# and the first batch burrows on tick 2.
 
 kind: fight
 source: game
@@ -28,4 +29,4 @@ outcome:
     - {index: 0, exp: 42}
     - {index: 1, exp: 22}
 ticks: 444
-hash: 27:360ed3831ae5d7195f9dd64ca859bc35de01a2af80f3b9b0268d79fa53dff357
+hash: 28:8849317f9b482962f7f2180ec7635c1016ad11c3a710e2ad23f44d61608d2def

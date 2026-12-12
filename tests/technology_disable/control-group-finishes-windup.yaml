@@ -1,7 +1,7 @@
 # EMP disables Multi Control while its extra beams are winding up.
 # At t334 Hacker 2 loses its technology. Its disabled beams retain their
 # control entries at t335 and finish their pending blows with their own
-# damage reduction: t336 adds 79 control power to Mustangs 12 and 14, while
+# damage reduction: t336 adds 79 control power to Mustangs 4 and 6, while
 # slot 1 damages shield 4 for 23. Main-skill reduction is removed by EMP;
 # the extra skills' copies remain. The complete generated battle repeats
 # 619 ticks and settles blue core damage 537, rather than 554 when pending
@@ -51,42 +51,42 @@ outcome:
     - {index: 1, exp: 2178}
 asserts:
 - sql: |-
-    SELECT tick,unit_id,control__progress FROM units WHERE unit_id IN (12,14,17) AND tick BETWEEN 334 AND 338 ORDER BY tick,unit_id
+    SELECT tick,unit_id,control__progress FROM units WHERE unit_id IN (4,6,9) AND tick BETWEEN 334 AND 338 ORDER BY tick,unit_id
   rows:
-  - [334, 12, 1583]
-  - [334, 14, 3008]
-  - [334, 17, 1583]
-  - [335, 12, 1583]
-  - [335, 14, 3008]
-  - [335, 17, 1583]
-  - [336, 12, 1662]
-  - [336, 14, 3087]
-  - [336, 17, 1583]
-  - [337, 12, null]
-  - [337, 14, 3087]
-  - [337, 17, 1583]
-  - [338, 12, null]
-  - [338, 14, 3554]
-  - [338, 17, 1662]
+  - [334, 4, 1583]
+  - [334, 6, 3008]
+  - [334, 9, 1583]
+  - [335, 4, 1583]
+  - [335, 6, 3008]
+  - [335, 9, 1583]
+  - [336, 4, 1662]
+  - [336, 6, 3087]
+  - [336, 9, 1583]
+  - [337, 4, null]
+  - [337, 6, 3087]
+  - [337, 9, 1583]
+  - [338, 4, null]
+  - [338, 6, 3554]
+  - [338, 9, 1662]
 - sql: |-
-    SELECT tick,unit_id,ordinal,id FROM units__control__sources WHERE unit_id IN (12,14,17) AND id=2 AND tick BETWEEN 334 AND 338 ORDER BY tick,unit_id,ordinal
+    SELECT tick,unit_id,ordinal,id FROM units__control__sources WHERE unit_id IN (4,6,9) AND id=2 AND tick BETWEEN 334 AND 338 ORDER BY tick,unit_id,ordinal
   rows:
-  - [334, 12, 0, 2]
-  - [334, 14, 0, 2]
-  - [334, 14, 1, 2]
-  - [334, 17, 0, 2]
-  - [335, 12, 0, 2]
-  - [335, 14, 0, 2]
-  - [335, 14, 1, 2]
-  - [335, 17, 0, 2]
-  - [336, 12, 0, 2]
-  - [336, 14, 0, 2]
-  - [336, 14, 1, 2]
-  - [336, 17, 0, 2]
-  - [337, 14, 0, 2]
-  - [337, 17, 0, 2]
-  - [338, 14, 0, 2]
-  - [338, 17, 0, 2]
+  - [334, 4, 0, 2]
+  - [334, 6, 0, 2]
+  - [334, 6, 1, 2]
+  - [334, 9, 0, 2]
+  - [335, 4, 0, 2]
+  - [335, 6, 0, 2]
+  - [335, 6, 1, 2]
+  - [335, 9, 0, 2]
+  - [336, 4, 0, 2]
+  - [336, 6, 0, 2]
+  - [336, 6, 1, 2]
+  - [336, 9, 0, 2]
+  - [337, 6, 0, 2]
+  - [337, 9, 0, 2]
+  - [338, 6, 0, 2]
+  - [338, 9, 0, 2]
 - sql: |-
     SELECT tick,unit_id,skill_slot,has_enabled FROM units__skills WHERE unit_id=2 AND skill_slot>0 AND tick=336 ORDER BY skill_slot
   rows:
@@ -99,4 +99,4 @@ asserts:
   rows:
   - [336, 2, shield, 4, 23, 1]
 ticks: 619
-hash: 27:a7782d28da67651785145dc5ccffe708fc788b3474421da337d6c2e0a3fffdb5
+hash: 28:048fdcbb10d383585a96ccc2a959b668f8ced3e55416473a1d8e497e224f885e

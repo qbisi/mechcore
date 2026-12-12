@@ -253,7 +253,7 @@ mechcore rpc [--parallel <N>]
 
 **`Filter` 过滤条件与 `Metric` 指标**：
 
-- `Filter` 各可选字段按逻辑与（AND）组合：`type`（单个事件类型名或 `{"in": [<event_kind>, ...]}`，亦接受别名 `event`）、`side`（`"blue"` | `"red"`）、`formation`（MCFR 编队编号 `u64`）、`object`（`{"kind": ..., "id": ...}`）。
+- `Filter` 各可选字段按逻辑与（AND）组合：`type`（单个事件类型名或 `{"in": [<event_kind>, ...]}`，亦接受别名 `event`）、`side`（`"blue"` | `"red"`）、`formation`（MCFR 原生编队编号 `u64`，不匹配无编队对象）、`object`（`{"kind": ..., "id": ...}`）。
 - 支持的 `Metric` 指标：`alive_members`（存活机甲数）、`damage_real`（累计真实伤害）、`damage_taken`（累计承受伤害）、`kills`（累计击杀数）。
 
 **`collect` 采集投影**：
@@ -268,7 +268,7 @@ mechcore rpc [--parallel <N>]
   - 按 MCFR 事件顺序返回匹配事件列表，可选列包括 `tick`、`ordinal`（该帧内包含被过滤事件在内的 0-based 全局序号）、`type`、`object`（事件主体引用）、`side`、`formation`、`position`（原始定点坐标 `{x, y, z}`）、`source`、`target`、`last_hit`（同帧内在此之前针对该主体的最近一次伤害事件 `{"source": ..., "amount": ...}`）；缺失字段取 `null`。
 - **聚合投影**：`{"count": <Filter>}`、`{"first": <Filter>}`、`{"last": <Filter>}`、`{"nth": <usize >= 1>, "where": <Filter>}`。
   - 可附加 `"group_by": "side" | "formation" | "object"`；不分组时 `count` 返回整数、其余返回匹配帧号或 `null`；分组时返回 `[{"key": <group_key>, "value": <count | tick>}, ...]`。
-- **停帧指标投影**：`{"at_stop": <Metric>, "group_by"?: "side" | "formation"}`（不支持按 `object` 分组）。不分组时返回总和整数，分组时返回按组汇总数组。
+- **停帧指标投影**：`{"at_stop": <Metric>, "group_by"?: "side" | "formation"}`（不支持按 `object` 分组）。不分组时返回总和整数，分组时返回按组汇总数组。按编队分组时，无编队的对象计入 `key: null` 组，未指定编队过滤条件的总和包含该组。
 
 **请求示例**：
 

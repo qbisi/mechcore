@@ -196,6 +196,7 @@ impl Simulation {
             .expect("the selected actor is present");
         let (x_q32, z_q32) = (struck_actor.x_q32, struck_actor.z_q32);
         let hit = DamageHit {
+            cause: None,
             source: Some(owner.object_ref()),
             source_team: jump.team,
             team: jump.team,

@@ -62,7 +62,7 @@ asserts:
   - [895, 5, buff_applied, 2, unit, 3, null, 1031, 40, null]
   - [895, 6, buff_applied, 2, unit, 3, null, 1031, 40, null]
   - [895, 7, damage, 5, unit, 3, 984, null, null, 0]
-  - [895, 8, buff_applied, 2, unit, 3, null, 1031, 40, null]
+  - [895, 8, buff_applied, 5, unit, 3, null, 1031, 40, null]
 - sql: |-
     SELECT tick,unit_id,enabled__lock_target__id,enabled__attack_target__id,enabled__state,enabled__attack_time FROM units__skills WHERE tick IN (970,971,992) AND unit_id IN (3,7,8,9) ORDER BY tick,unit_id
   rows:
@@ -79,4 +79,4 @@ asserts:
   - [992, 8, null, 5, idle, 383]
   - [992, 9, null, 5, idle, 27]
 ticks: 1077
-hash: 27:04139169738fda4da2c7cc1d9e667061238580909df8a1a0aa0aa5780d9f61a7
+hash: 28:e5003e630290a61e7c1f89d2e50a6f04e6cdbdd93a652a913b647eb047f1c87c

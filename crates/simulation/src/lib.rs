@@ -163,6 +163,7 @@ type Result<T> = std::result::Result<T, Error>;
 /// arrivals, before any battlefield shield intercepts a falling sub-effect.
 #[derive(Debug, Clone)]
 pub struct BattleSkillForecast {
+    pub layout_ordinal: u32,
     pub team: u32,
     pub kind: String,
     pub radius: i64,
@@ -288,7 +289,11 @@ pub fn simulate_document_with_catalog(
 
 /// Runs a compiled layout, whichever way it was read.
 fn run_loaded(
-    (layout_seed, layout, replay_layout): (Option<i32>, layout::CompiledLayout, String),
+    (layout_seed, layout, replay_layout): (
+        Option<i32>,
+        layout::CompiledLayout,
+        mechcore_document::Layout,
+    ),
     catalog: &SimulationCatalog,
     record: Record<'_>,
     seed: Option<i32>,
@@ -333,7 +338,7 @@ pub fn compare_recording_with_catalog(
     catalog: &SimulationCatalog,
 ) -> Result<SimulationComparison> {
     catalog.document.scope_if_needed(|| {
-        let (seed, layout) = layout::compile_with_seed(recording.layout_yaml().as_bytes(), catalog)
+        let (seed, layout) = layout::compile_deployment(recording.layout().clone(), catalog, false)
             .map_err(|error| error.context("cannot simulate embedded layout"))?;
         let seed = seed.ok_or_else(|| {
             Error::new("embedded layout has no seed, so the recording cannot be reproduced")
@@ -416,6 +421,25 @@ red:
             super::battle_skill_forecasts(serde_yaml::to_string(&changed).unwrap().as_bytes())
                 .unwrap();
         assert_ne!(plans[0].points, other_round[0].points);
+        changed["blue"]["battle_skills"]
+            .as_sequence_mut()
+            .unwrap()
+            .push(
+                serde_yaml::from_str(
+                    "{name: shield_airdrop, standing: {position: {x: -80, y: -100}}}",
+                )
+                .unwrap(),
+            );
+        let standing =
+            super::battle_skill_forecasts(serde_yaml::to_string(&changed).unwrap().as_bytes())
+                .unwrap();
+        assert_eq!(
+            standing
+                .iter()
+                .map(|plan| plan.layout_ordinal)
+                .collect::<Vec<_>>(),
+            [1, 2, 0]
+        );
     }
 
     #[test]
