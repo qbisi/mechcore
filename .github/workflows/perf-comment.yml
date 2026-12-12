@@ -1,0 +1,32 @@
+name: perf comment
+
+# Only the default branch handles the write token, including for fork PRs.
+on:
+  workflow_run:
+    workflows: [perf]
+    types: [completed]
+
+jobs:
+  comment:
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.path == '.github/workflows/perf.yml' &&
+      startsWith(github.event.workflow_run.display_title, 'perf') &&
+      github.event.workflow_run.conclusion != 'cancelled'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency: perf-comment-${{ github.event.workflow_run.head_sha }}
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Create or update the benchmark comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/benchmark_comment.py

@@ -1,0 +1,71 @@
+name: perf
+# Give labelled PRs the same prefix so the publisher can skip unrelated runs.
+run-name: "${{ contains(github.event.pull_request.labels.*.name, 'perf') && 'perf: ' || '' }}${{ github.event.pull_request.title }}"
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited, labeled]
+
+permissions:
+  contents: read
+
+jobs:
+  # Independent of ci and docs. Neither timings nor failures enter gate.
+  benchmark:
+    if: >-
+      (github.event.action != 'edited' || github.event.changes.title || github.event.changes.base) &&
+      (github.event.action != 'labeled' || github.event.label.name == 'perf') &&
+      (startsWith(github.event.pull_request.title, 'perf:') ||
+       startsWith(github.event.pull_request.title, 'perf!:') ||
+       (startsWith(github.event.pull_request.title, 'perf(') &&
+        (contains(github.event.pull_request.title, '):') ||
+         contains(github.event.pull_request.title, ')!:'))) ||
+       contains(github.event.pull_request.labels.*.name, 'perf'))
+    concurrency:
+      group: perf-${{ github.event.number }}
+      cancel-in-progress: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Identify the comparison even if a build fails
+        run: jq '{number, base:.pull_request.base.sha}' "$GITHUB_EVENT_PATH" > pr.json
+
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: head
+          persist-credentials: false
+
+      - name: Test the comparison and comment logic offline
+        working-directory: head
+        run: python3 -m unittest discover -s scripts -p test_benchmark_ci.py
+
+      # Keep both production release builds on the same machine, with separate
+      # target directories. Neither checkout uses the synthetic merge commit.
+      - name: Build base and PR
+        run: |
+          cargo +stable --version
+          (cd base && cargo +stable build --release --locked -p mechcore)
+          (cd head && cargo +stable build --release --locked -p mechcore)
+
+      - name: Compare convert and warm RPC on the base fixtures
+        working-directory: base
+        run: |
+          python3 ../head/scripts/benchmark_ci.py target/release/mechcore \
+            ../head/target/release/mechcore ../results.json | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+
+      - name: Keep samples for the PR comment
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: perf-${{ github.run_attempt }}
+          path: |
+            pr.json
+            results.json
+          retention-days: 14
