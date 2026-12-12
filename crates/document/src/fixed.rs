@@ -50,14 +50,22 @@ pub fn fpcs_sqrt_fastest(value: i64) -> i64 {
     }
 }
 
-/// `FPoint.op_Multiply`: finite products retain their low 64 bits; its
-/// infinity and NaN sentinels are handled before the ordinary product.
+/// Raw Q32.32 product, including the wraparound used by the RVO solver.
+/// An arithmetic shift retains bits 32 through 95 even for negative products.
 #[inline]
 #[must_use]
 #[allow(
     clippy::cast_possible_truncation,
     reason = "native finite FPoint multiplication wraps"
 )]
+pub const fn q32_raw_mul(left: i64, right: i64) -> i64 {
+    ((left as i128 * right as i128) >> 32) as i64
+}
+
+/// `FPoint.op_Multiply`: finite products retain their low 64 bits; its
+/// infinity and NaN sentinels are handled before the ordinary product.
+#[inline]
+#[must_use]
 pub fn q32_mul(left: i64, right: i64) -> i64 {
     const NAN: i64 = i64::MIN + 1;
     if left == NAN || right == NAN {
@@ -70,37 +78,48 @@ pub fn q32_mul(left: i64, right: i64) -> i64 {
             _ => i64::MIN,
         };
     }
-    ((i128::from(left) * i128::from(right)) >> 32) as i64
+    q32_raw_mul(left, right)
 }
 
 /// `FPoint.RawDiv`: Q32.32 division rounding the quotient's magnitude to nearest.
 #[inline]
 #[must_use]
-pub fn q32_div(numerator: i64, denominator: i64) -> i64 {
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    reason = "the rounded magnitude is checked before conversion in this const function"
+)]
+pub const fn q32_div(numerator: i64, denominator: i64) -> i64 {
     if denominator == 0 {
         return if numerator < 0 { i64::MIN } else { i64::MAX };
     }
     let num_abs = numerator.unsigned_abs();
     let den_abs = denominator.unsigned_abs();
-    let rounded = if u32::try_from(num_abs).is_ok() {
+    let rounded = if num_abs <= u32::MAX as u64 {
         let scaled = num_abs << 32;
         let quotient = scaled / den_abs;
         let remainder = scaled % den_abs;
-        u128::from(quotient + u64::from(remainder >= den_abs.div_ceil(2)))
+        (quotient + (remainder >= den_abs.div_ceil(2)) as u64) as u128
+    } else if num_abs == Q32_ONE as u64 {
+        // Normalizing a vector divides 1 by its length. Its scaled numerator
+        // is 2^64. Divide 2^64 - 1 and count the missing bit in the remainder
+        // so this frequent reciprocal still takes one 64-bit division.
+        let quotient = u64::MAX / den_abs;
+        let remainder = u64::MAX % den_abs;
+        quotient as u128 + (remainder + 1 >= den_abs.div_ceil(2)) as u128
     } else {
-        let scaled = u128::from(num_abs) << 32;
-        let divisor = u128::from(den_abs);
-        let quotient = scaled / divisor;
-        let remainder = scaled % divisor;
-        quotient.saturating_add(u128::from(remainder.saturating_mul(2) >= divisor))
+        // The scaled magnitude uses at most 96 bits, leaving room to round
+        // ties away from zero before the division.
+        let scaled = (num_abs as u128) << 32;
+        (scaled + (den_abs >> 1) as u128) / den_abs as u128
     };
-    if (numerator < 0) == (denominator < 0) {
-        i64::try_from(rounded).unwrap_or(i64::MAX)
+    let negative = (numerator < 0) != (denominator < 0);
+    if rounded > i64::MAX as u128 {
+        if negative { i64::MIN } else { i64::MAX }
+    } else if negative {
+        -(rounded as i64)
     } else {
-        i64::try_from(rounded)
-            .ok()
-            .and_then(i64::checked_neg)
-            .unwrap_or(i64::MIN)
+        rounded as i64
     }
 }
 
@@ -177,6 +196,15 @@ pub fn q32_to_f64_rounded(raw: i64) -> f64 {
 mod tests {
     use super::*;
 
+    #[test]
+    fn raw_products_keep_the_middle_bits_even_at_sentinels() {
+        assert_eq!(q32_raw_mul(-1, Q32_ONE / 2), -1);
+        assert_eq!(q32_raw_mul(i64::MAX, 2 * Q32_ONE), -2);
+        assert_eq!(q32_raw_mul(i64::MIN, -Q32_ONE), i64::MIN);
+        assert_eq!(q32_raw_mul(i64::MIN + 1, 0), 0);
+        assert_eq!(q32_mul(i64::MIN + 1, 0), i64::MIN + 1);
+    }
+
     fn q32_div_reference(numerator: i64, denominator: i64) -> i64 {
         if denominator == 0 {
             return if numerator < 0 { i64::MIN } else { i64::MAX };
@@ -209,6 +237,8 @@ mod tests {
             7,
             -7,
             Q32_ONE - 1,
+            Q32_ONE + 1,
+            -(Q32_ONE + 1),
             -(Q32_ONE - 1),
             Q32_ONE,
             -Q32_ONE,

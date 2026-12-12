@@ -1362,72 +1362,7 @@ fn lerp(left: FixedVec2, right: FixedVec2, amount: i64) -> FixedVec2 {
         .add(right.mul(amount))
 }
 
-#[allow(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    clippy::cast_possible_wrap,
-    reason = "the 32-bit truncation and sign reinterpretation reproduce the build's Q32.32 arithmetic"
-)]
-pub(crate) const fn q32_mul(left: i64, right: i64) -> i64 {
-    let low = (((left as u32 as u64) * (right as u32 as u64)) >> 32) as i64;
-    (left >> 32)
-        .wrapping_mul(right)
-        .wrapping_add((right >> 32).wrapping_mul(left as u32 as i64))
-        .wrapping_add(low)
-}
-
-#[allow(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    clippy::cast_possible_wrap,
-    reason = "const-compatible Q32.32 saturation matches i64::try_from rounding semantics"
-)]
-pub(crate) const fn q32_div(numerator: i64, denominator: i64) -> i64 {
-    if denominator == 0 {
-        return if numerator < 0 { i64::MIN } else { i64::MAX };
-    }
-    // The build's `FPoint.RawDiv` computes one extra quotient bit and ends in
-    // `(quotient + 1) >> 1`, so finite values round to nearest magnitude
-    // rather than truncating toward zero. Restore the sign only after that
-    // rounding step, matching the native routine.
-    let num_abs = numerator.unsigned_abs();
-    let div_abs = denominator.unsigned_abs();
-    let rounded = if num_abs <= u32::MAX as u64 {
-        let scaled = num_abs << 32;
-        let quotient = scaled / div_abs;
-        let remainder = scaled % div_abs;
-        let half_ceil = (div_abs >> 1) + (div_abs & 1);
-        let carry = if remainder >= half_ceil {
-            1_u128
-        } else {
-            0_u128
-        };
-        (quotient as u128) + carry
-    } else {
-        let scaled = (num_abs as u128) << 32;
-        let divisor = div_abs as u128;
-        let quotient = scaled / divisor;
-        let remainder = scaled % divisor;
-        let carry = if remainder.saturating_mul(2) >= divisor {
-            1_u128
-        } else {
-            0_u128
-        };
-        quotient.saturating_add(carry)
-    };
-    let negative = (numerator < 0) != (denominator < 0);
-    if negative {
-        if rounded <= i64::MAX as u128 {
-            -(rounded as i64)
-        } else {
-            i64::MIN
-        }
-    } else if rounded <= i64::MAX as u128 {
-        rounded as i64
-    } else {
-        i64::MAX
-    }
-}
+pub(crate) use mechcore_document::fixed::{q32_div, q32_raw_mul as q32_mul};
 
 #[allow(
     clippy::cast_possible_truncation,
