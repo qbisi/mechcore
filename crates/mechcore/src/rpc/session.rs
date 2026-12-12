@@ -341,7 +341,7 @@ impl<'a> BotProcess<'a> {
                         Err(e) => return SolveOutcome::Failed(Failure::failed(e.to_string())),
                     };
                     let reply = match result {
-                        Ok(output) => ok_response(&id, &output),
+                        Ok(output) => ok_response(&id, output),
                         Err(err) => err.to_response(Some(&id)),
                     };
                     if let Err(e) = self.send_json("solve", &reply).await {
