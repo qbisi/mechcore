@@ -8,8 +8,8 @@ use mechcore_document::Layout;
 use tempfile::TempPath;
 
 use crate::{
-    DurableContext, Error, Hashes, Identities, InstrumentRow, McfrReader, MemoryRecording, Meta,
-    Producer, Result, TickHashes, TransitionEvents, WorldSnapshot, canonical,
+    DurableContext, Error, Hashes, Identities, InstrumentRow, MemoryRecording, Meta, Producer,
+    Result, TickHashes, TransitionEvents, WorldSnapshot, canonical,
     parquet_storage::{self, StorageWriter},
 };
 
@@ -367,13 +367,11 @@ impl McfrWriter {
             .ok_or_else(|| Error::invalid("writer temporary output is unavailable"))?;
         let directory = storage.finish(&meta, layout, identities)?;
         parquet_storage::package_members(directory.path(), temporary)?;
-        let verified = McfrReader::open(temporary)?;
-        if verified.hashes() != &hashes {
+        if parquet_storage::StorageReader::verify(temporary)? != hashes {
             return Err(Error::invalid(
                 "published MCFR hashes differ after structural verification",
             ));
         }
-        drop(verified);
         self.temporary
             .take()
             .ok_or_else(|| Error::invalid("writer temporary output is unavailable"))?

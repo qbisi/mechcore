@@ -2047,6 +2047,15 @@ pub(crate) fn published(path: &Path) -> Result<(Hashes, BTreeMap<String, u64>)> 
 
 impl StorageReader {
     pub(crate) fn open(path: &Path) -> Result<Self> {
+        Self::read(path, true)
+    }
+
+    /// Publication checks the entire timeline but has no subsequent reader.
+    pub(crate) fn verify(path: &Path) -> Result<Hashes> {
+        Self::read(path, false).map(|storage| storage.metadata.hashes())
+    }
+
+    fn read(path: &Path, retain_units: bool) -> Result<Self> {
         let members = open_members(path)?;
         let member_sizes = members
             .iter()
@@ -2070,7 +2079,6 @@ impl StorageReader {
                 }
                 Ok(())
             };
-        read("units.parquet", read_units)?;
         read("rebirths.parquet", read_rebirths)?;
         read("projectiles.parquet", read_projectiles)?;
         read("buildings.parquet", read_buildings)?;
@@ -2079,6 +2087,32 @@ impl StorageReader {
         read("statistics.parquet", read_statistics)?;
         read("formations.parquet", read_formations)?;
         read("events.parquet", read_events)?;
+
+        // Read the largest table last. When the unit cursor advances, all
+        // tracks of each earlier tick are complete, even across batch
+        // boundaries and gaps. Reuse its vector when checking publication.
+        let mut observed = crate::validation::Observed::new(&identities);
+        let mut checked = 0;
+        let mut through = |ticks: &mut Timeline, end: usize| -> Result<()> {
+            while checked < end {
+                let (state, events) = &ticks[checked];
+                let tick = u32::try_from(checked + 1)
+                    .map_err(|_| Error::invalid("tick index is too large"))?;
+                observed.tick(tick, state, events)?;
+                if !retain_units && checked + 1 < ticks.len() {
+                    let mut units = std::mem::take(&mut ticks[checked].0.live_units);
+                    units.clear();
+                    ticks[checked + 1].0.live_units = units;
+                }
+                checked += 1;
+            }
+            Ok(())
+        };
+        if let Some(member) = members.get("units.parquet") {
+            read_units(member.clone(), &mut ticks, &mut through)?;
+        }
+        through(&mut ticks, tick_hashes.len())?;
+        observed.finish(&metadata, ticks.last().map(|(state, _)| state))?;
         let instrument = members
             .iter()
             .filter_map(|(name, slice)| {
@@ -2212,13 +2246,12 @@ type Timeline = [(WorldSnapshot, TransitionEvents)];
 /// Check and append one table in (tick, id) order, keeping the last
 /// key across Arrow batches. The snapshot owns each row as it decodes.
 fn state_rows<T>(
-    ticks: &mut Timeline,
     label: &'static str,
     select: fn(&mut WorldSnapshot) -> &mut Vec<T>,
     identity: fn(&T) -> u64,
-) -> impl FnMut(&UInt32Array, usize, T) -> Result<()> {
+) -> impl FnMut(&mut Timeline, &UInt32Array, usize, T) -> Result<()> {
     let mut previous = None;
-    move |column, offset, row| {
+    move |ticks, column, offset, row| {
         let tick = column.value(offset);
         let index = state_tick_index(tick, ticks.len())?;
         let key = (tick, identity(&row));
@@ -2274,8 +2307,12 @@ fn read_events(member: MemberSlice, ticks: &mut Timeline) -> Result<()> {
     Ok(())
 }
 
-fn read_units(member: MemberSlice, ticks: &mut Timeline) -> Result<()> {
-    let mut append = state_rows(ticks, "unit", |s| &mut s.live_units, |r| r.unit_id);
+fn read_units(
+    member: MemberSlice,
+    ticks: &mut Timeline,
+    mut through: impl FnMut(&mut Timeline, usize) -> Result<()>,
+) -> Result<()> {
+    let mut append = state_rows("unit", |s| &mut s.live_units, |r| r.unit_id);
     for batch in checked_builder(member, unit_schema().as_ref(), "units")?.build()? {
         let batch = batch?;
         let tick = column::<UInt32Array>(&batch, "tick")?;
@@ -2306,7 +2343,12 @@ fn read_units(member: MemberSlice, ticks: &mut Timeline) -> Result<()> {
         let production_lines =
             production_lines_reader(column::<ListArray>(&batch, "production_lines")?)?;
         for index in 0..batch.num_rows() {
+            if index == 0 || tick.value(index - 1) != tick.value(index) {
+                let next = state_tick_index(tick.value(index), ticks.len())?;
+                through(ticks, next)?;
+            }
             append(
+                ticks,
                 tick,
                 index,
                 LiveUnitState {
@@ -2347,12 +2389,7 @@ fn read_units(member: MemberSlice, ticks: &mut Timeline) -> Result<()> {
 }
 
 fn read_statistics(member: MemberSlice, ticks: &mut Timeline) -> Result<()> {
-    let mut append = state_rows(
-        ticks,
-        "statistics",
-        |s| &mut s.statistics,
-        statistic_identity,
-    );
+    let mut append = state_rows("statistics", |s| &mut s.statistics, statistic_identity);
     for batch in checked_builder(member, statistic_schema().as_ref(), "statistics")?.build()? {
         let batch = batch?;
         let tick = column::<UInt32Array>(&batch, "tick")?;
@@ -2365,6 +2402,7 @@ fn read_statistics(member: MemberSlice, ticks: &mut Timeline) -> Result<()> {
         let damage_taken = column::<Int32Array>(&batch, "damage_taken")?;
         for index in 0..batch.num_rows() {
             append(
+                ticks,
                 tick,
                 index,
                 DamageStatistics {
@@ -2399,7 +2437,7 @@ fn read_rebirth_count(column: &UInt32Array, index: usize) -> Result<u32> {
 }
 
 fn read_rebirths(member: MemberSlice, ticks: &mut Timeline) -> Result<()> {
-    let mut append = state_rows(ticks, "rebirth", |s| &mut s.rebirths, |r| r.unit_id);
+    let mut append = state_rows("rebirth", |s| &mut s.rebirths, |r| r.unit_id);
     for batch in checked_builder(member, rebirth_schema().as_ref(), "rebirths")?.build()? {
         let batch = batch?;
         let tick = column::<UInt32Array>(&batch, "tick")?;
@@ -2412,6 +2450,7 @@ fn read_rebirths(member: MemberSlice, ticks: &mut Timeline) -> Result<()> {
         let follow = column::<UInt64Array>(&batch, "follow_target")?;
         for index in 0..batch.num_rows() {
             append(
+                ticks,
                 tick,
                 index,
                 RebirthState {
@@ -2432,12 +2471,7 @@ fn read_rebirths(member: MemberSlice, ticks: &mut Timeline) -> Result<()> {
 }
 
 fn read_formations(member: MemberSlice, ticks: &mut Timeline) -> Result<()> {
-    let mut append = state_rows(
-        ticks,
-        "formation",
-        |s| &mut s.formations,
-        |r| r.formation_id,
-    );
+    let mut append = state_rows("formation", |s| &mut s.formations, |r| r.formation_id);
     for batch in checked_builder(member, formation_schema().as_ref(), "formations")?.build()? {
         let batch = batch?;
         let tick = column::<UInt32Array>(&batch, "tick")?;
@@ -2447,6 +2481,7 @@ fn read_formations(member: MemberSlice, ticks: &mut Timeline) -> Result<()> {
         let max_experience = column::<Int64Array>(&batch, "max_experience")?;
         for index in 0..batch.num_rows() {
             append(
+                ticks,
                 tick,
                 index,
                 FormationState {
@@ -2462,7 +2497,7 @@ fn read_formations(member: MemberSlice, ticks: &mut Timeline) -> Result<()> {
 }
 
 fn read_shields(member: MemberSlice, ticks: &mut Timeline) -> Result<()> {
-    let mut append = state_rows(ticks, "shield", |s| &mut s.shields, |r| r.shield_id);
+    let mut append = state_rows("shield", |s| &mut s.shields, |r| r.shield_id);
     for batch in checked_builder(member, shield_schema().as_ref(), "shields")?.build()? {
         let batch = batch?;
         let tick = column::<UInt32Array>(&batch, "tick")?;
@@ -2482,6 +2517,7 @@ fn read_shields(member: MemberSlice, ticks: &mut Timeline) -> Result<()> {
         let recover_due = struct_child::<UInt32Array>(controller, "recover_due_tick")?;
         for index in 0..batch.num_rows() {
             append(
+                ticks,
                 tick,
                 index,
                 ShieldState {
@@ -2510,7 +2546,7 @@ fn read_shields(member: MemberSlice, ticks: &mut Timeline) -> Result<()> {
 }
 
 fn read_terrains(member: MemberSlice, ticks: &mut Timeline) -> Result<()> {
-    let mut append = state_rows(ticks, "terrain", |s| &mut s.terrains, |r| r.terrain_id);
+    let mut append = state_rows("terrain", |s| &mut s.terrains, |r| r.terrain_id);
     for batch in checked_builder(member, terrain_schema().as_ref(), "terrains")?.build()? {
         let batch = batch?;
         let tick = column::<UInt32Array>(&batch, "tick")?;
@@ -2525,6 +2561,7 @@ fn read_terrains(member: MemberSlice, ticks: &mut Timeline) -> Result<()> {
         let applications = column::<ListArray>(&batch, "applications")?;
         for index in 0..batch.num_rows() {
             append(
+                ticks,
                 tick,
                 index,
                 TerrainState {
@@ -2609,12 +2646,7 @@ fn read_u32_list(array: &ListArray, index: usize, label: &str) -> Result<Vec<u32
 }
 
 fn read_projectiles(member: MemberSlice, ticks: &mut Timeline) -> Result<()> {
-    let mut append = state_rows(
-        ticks,
-        "projectile",
-        |s| &mut s.projectiles,
-        |r| r.projectile_id,
-    );
+    let mut append = state_rows("projectile", |s| &mut s.projectiles, |r| r.projectile_id);
     for batch in checked_builder(member, projectile_schema().as_ref(), "projectiles")?.build()? {
         let batch = batch?;
         let tick = column::<UInt32Array>(&batch, "tick")?;
@@ -2630,6 +2662,7 @@ fn read_projectiles(member: MemberSlice, ticks: &mut Timeline) -> Result<()> {
         let spawn_containing_shields = column::<ListArray>(&batch, "spawn_containing_shields")?;
         for index in 0..batch.num_rows() {
             append(
+                ticks,
                 tick,
                 index,
                 ProjectileState {
@@ -2655,7 +2688,7 @@ fn read_projectiles(member: MemberSlice, ticks: &mut Timeline) -> Result<()> {
 }
 
 fn read_buildings(member: MemberSlice, ticks: &mut Timeline) -> Result<()> {
-    let mut append = state_rows(ticks, "building", |s| &mut s.buildings, |r| r.building_id);
+    let mut append = state_rows("building", |s| &mut s.buildings, |r| r.building_id);
     for batch in checked_builder(member, building_schema().as_ref(), "buildings")?.build()? {
         let batch = batch?;
         let tick = column::<UInt32Array>(&batch, "tick")?;
@@ -2672,6 +2705,7 @@ fn read_buildings(member: MemberSlice, ticks: &mut Timeline) -> Result<()> {
         let skill = struct_column(&batch, "skill")?;
         for index in 0..batch.num_rows() {
             append(
+                ticks,
                 tick,
                 index,
                 BuildingState {
@@ -3356,22 +3390,17 @@ mod tests {
             max_experience: 1,
         };
         {
-            let mut append = state_rows(
-                &mut ticks,
-                "formation",
-                |s| &mut s.formations,
-                |r| r.formation_id,
-            );
+            let mut append = state_rows("formation", |s| &mut s.formations, |r| r.formation_id);
             let first = UInt32Array::from(vec![1, 1]);
             let second = UInt32Array::from(vec![1, 2]);
-            append(&first, 0, row(1)).unwrap();
-            append(&first, 1, row(2)).unwrap();
-            assert!(append(&second, 0, row(2)).is_err());
-            append(&second, 0, row(3)).unwrap();
-            append(&second, 1, row(1)).unwrap();
-            assert!(append(&first, 0, row(4)).is_err());
+            append(&mut ticks, &first, 0, row(1)).unwrap();
+            append(&mut ticks, &first, 1, row(2)).unwrap();
+            assert!(append(&mut ticks, &second, 0, row(2)).is_err());
+            append(&mut ticks, &second, 0, row(3)).unwrap();
+            append(&mut ticks, &second, 1, row(1)).unwrap();
+            assert!(append(&mut ticks, &first, 0, row(4)).is_err());
             for invalid in [0, 3] {
-                assert!(append(&UInt32Array::from(vec![invalid]), 0, row(1)).is_err());
+                assert!(append(&mut ticks, &UInt32Array::from(vec![invalid]), 0, row(1)).is_err());
             }
         }
         assert_eq!(ticks[0].0.formations, [row(1), row(2), row(3)]);
