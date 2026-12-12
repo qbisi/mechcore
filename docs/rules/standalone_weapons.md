@@ -1,7 +1,7 @@
 # Standalone weapons
 
 How a unit whose weapons are each a skill of their own fights: the four guns
-of the Mountain and of the War Factory. Its `config/units/` file marks them
+of the Mountain and of the War Factory. Each [unit's `attack`](../../catalogs/README.md) marks them
 `weapons.mode: standalone`, gives each weapon's arc under `weapons.arcs` and
 what it turns about under `weapons.mount`, and sets `default_rotation_search`;
 the War Factory's also gives its guns' own `weapons.rotation_speed` and sets

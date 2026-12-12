@@ -2,9 +2,9 @@
 
 How a sweep, the Abyss's main skill, strikes: a strip swept across its
 target, one stretch of it at a time, each unit it crosses struck as often as
-its radius allows. Its numbers are the `path` block of its `config/units/`
-file, `type: sweep`, which `scripts/extract/extract-units.py` writes from the
-skill's `sweepSkillDatas` row.
+its radius allows. The [catalog](../../catalogs/README.md) stores its numbers
+in `units.abyss.attack.path`, which `scripts/extract/extract-units.py` reads
+from the skill's `sweepSkillDatas` row.
 
 ## The strip
 

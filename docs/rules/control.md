@@ -2,9 +2,8 @@
 
 How a control beam, the Hacker's main skill, turns an enemy unit to its own
 side, what it strikes instead when it may not, and what the turn does to the
-skills around it. Its numbers are the `path` block of its `config/units/`
-file: `warmup_attack_count` and `warmup_damage_multiplier`, beside the skill's
-damage.
+skills around it. The [catalog](../../catalogs/README.md) stores
+`warmup_attack_count` and `warmup_damage_multiplier` in `units.hacker.attack.path`.
 
 ## What a hit does
 

@@ -9,26 +9,26 @@ each a row of one of `TechnologyGroupData`'s lists in `level0`.
 A layout or a state names a unit by the snake case of its official English
 name, which the document crate's unit catalog carries, and names its
 technologies under it in `techs` by the name
-[`config/names.yaml`](../../catalogs/README.md) gives each. `apply_layout` adds
+[`technologies`](../../catalogs/README.md) gives each. `apply_layout` adds
 and activates each declared technology in ascending ID order, then verifies
 the active state.
 
 A technology belongs to the unit whose card lists it. Reading the owner off the
 end of an ID is a rule of thumb that fails on some (`1106` is Melting Point's,
-`503101` Vortex's); [`config/unit_techs.yaml`](../../catalogs/README.md)
+`503101` Vortex's); [`technologies`](../../catalogs/README.md)
 and the tables below group by the card.
 
 ## Prices
 
-[`config/unit_techs.yaml`](../../catalogs/README.md) gives each technology's
-own `supply`, and [`config/unit_prices.yaml`](../../catalogs/README.md) what
+[`technologies`](../../catalogs/README.md) gives each technology's
+own `supply`, and [`units.*.price`](../../catalogs/README.md) what
 a unit costs to buy, to unlock and to raise one level; `scripts/extract/extract_prices.py`
 writes both. What researching one costs in a match is
 `UnitUtility.CalculateUpgradeTechnologyCost`: its own supply plus the number of
 the unit's technologies already active times a step, the unit's positive
 `techUpgradeIncreaseSupplyPerCount` or the match-wide
 `Config.upgradeTechnologyCostIncreaseDelta` otherwise, capped by a positive
-`techUpgradeMaxSupplyLimit`. [`config/economy.yaml`](../../catalogs/README.md)
+`techUpgradeMaxSupplyLimit`. [`constants.economy`](../../catalogs/README.md)
 carries the step. The sum also takes the technology's own
 `PlayerDataChangeInt.Supply`, which no standard officer writes.
 

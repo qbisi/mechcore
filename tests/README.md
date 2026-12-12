@@ -142,11 +142,11 @@ place a version is written. The file stays as `convert` wrote it, and a
 comment added above it does not change what it states. CI finds it by its
 directory; nothing else lists it.
 
-Two kinds of fixture live outside `tests/`. The native replays themselves, and
-the match documents converted from them, are the corpus
-[`../scripts/corpus/`](../scripts/corpus/README.md) describes: `verify` over the
-match documents fights their rounds in order where the corpus is, and only a
-round pinned in [`corpus/`](corpus/README.md) is held by CI. Synthetic layouts
+Two kinds of fixture live outside `tests/`. The
+[replay corpus](../scripts/corpus/README.md) supplies match documents.
+Native GRBR replays stay local. `verify` fights each match's rounds in order,
+and this repository's CI checks rounds pinned in
+[`corpus/`](corpus/README.md). Synthetic layouts
 used by crate tests live under their own crate's `tests/fixtures/`; they are
 inputs for software contracts, not native evidence.
 
@@ -236,7 +236,10 @@ were designed so that the outcome separates the candidates, which is why one
 reads a tick count and another the life left. A recording carries each unit's
 speed and each skill's range, damage and interval as the build computed them,
 so a new correction needs no such design: put it on a unit, record one tick,
-and read the numbers with `show --view stats`.
+and read its speed, range and damage with
+`mechcore query <recording> --query unit-at --param unit=<id> --param tick=1`.
+For the attack interval, select `enabled__current_attack_interval` from
+`units__skills` at the same tick and unit ID.
 
 1. **Reduce the question to one number.** A question that does not reduce to
    one makes no experiment.

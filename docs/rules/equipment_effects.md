@@ -21,15 +21,13 @@ An equipment is worn by one formation. Another formation of the same unit
 type on the same side carries none of it. A formation wearing two
 ([equipment.md](equipment.md)) goes through the same writers twice.
 
-`tests/equipment/` holds a level-one Marksman, whose description
-[`config/units/marksman.yaml`](../../catalogs/README.md) holds, with
-each of three items, alone and beside the officer that corrects the same
-number: Heavy Armor's life rate, Improved Firepower Control System's damage
-rate, and Laser Sights' range value. Beside the officer, the recording reads
-one aggregate holding both rates, and the fight is the one a single summed rate
-gives, not a second multiplicative bracket. Laser Sights at a distance beyond
-the unequipped range opens fire without walking where the unequipped Marksman
-walks first, so the written range acts, not only reads.
+The fixtures in `tests/equipment/` give a level-one Marksman
+([`units.marksman`](../../catalogs/README.md)) each of three items, alone
+and beside an officer that modifies the same property. Heavy Armor raises
+life and Improved Firepower Control System raises damage. In each case the
+result reflects the sum of the item's and the officer's rates. With Laser
+Sights the Marksman opens fire from a distance at which an unequipped
+Marksman has to walk first.
 
 ## Which units an equipment reaches
 
@@ -50,7 +48,7 @@ simulator does not give a unit.
 
 ## The table
 
-[`config/equipment_effects.yaml`](../../catalogs/README.md) holds
+[`equipments.*.effect`](../../catalogs/README.md) holds
 the rows of every `EquipmentGroupData` list a standard 1v1 can obtain, which
 [`extract-equipment-effects.py`](../../scripts/extract/extract-equipment-effects.py)
 reads from the build's typed export. A row's `kind` is the list it comes from.
@@ -69,7 +67,7 @@ writes its row's numbers, none, and its effect is the deployment rule
 [mobility.md](mobility.md) states. A field is written only when it is set,
 and only the fields that say what a row does in a fight: its targeting, its
 skill selection, its lifetime and its corrections. What an item costs is
-[`config/reinforce_items.yaml`](../../catalogs/README.md)'s, and its
+[`equipments.*.card`](../../catalogs/README.md)'s, and its
 names are [equipment.md](equipment.md)'s.
 
 ## Across rounds
@@ -106,10 +104,10 @@ Electromagnetic Impact's among them, does not reach a unit a running buff
 makes invincible: nothing is written and nothing is recorded, so neither its
 slow nor its disabling of technologies applies. A tower's loss writes no
 debuff and still reaches it. `debuff` is
-[`config/commander_skill_effects.yaml`](../../catalogs/README.md)'s,
-[`config/towers.yaml`](../../catalogs/README.md)'s and
-[`config/contraptions.yaml`](../../catalogs/README.md)'s, and the item's
-buff is [`config/equipment_effects.yaml`](../../catalogs/README.md)'s.
+[`commander_skills.*.effect`](../../catalogs/README.md)'s,
+[`tower`](../../catalogs/README.md)'s and
+[`contraptions`](../../catalogs/README.md)'s, and the item's
+buff is [`equipments.*.effect`](../../catalogs/README.md)'s.
 
 Its buff may also raise the unit's damage, its speed and its maximum life,
 and stack a step at a time, the item may keep it on the units around its
@@ -141,7 +139,7 @@ among them; Nullifier Armor (`IgnoreBuffEquipment`) additionally writes its
 row's life and damage rates, ignores a broader debuff group (including smoke
 and sand fog buffs), ignores `SpeedChangeRate` buff effects
 (`IIgnoreBuffDataSouce.IsIgnoreBuffEffect`) and ignores control beams
-(`IIgnoreBuffDataSouce.IgnoreControllerBeam`). [`config/equipment_effects.yaml`](../../catalogs/README.md)
+(`IIgnoreBuffDataSouce.IgnoreControllerBeam`). [`equipments.*.effect`](../../catalogs/README.md)
 lists the ignored rows as `ignored_buffs`. A buff its unit ignores is not added
 and not recorded, whoever writes it. The item is a permanent effect, active
 already during deployment, which changes nothing in the fight: the ignored
@@ -218,7 +216,7 @@ tick, it is in the recording's first snapshot. Its unit ID follows all the
 deployed units ([MCFR](../spec/mcfr/mcfr.md#身份编号与平局规则)). Each is then a summon at level 1, carrying what
 its side's officers and technologies write onto its type, and appears for a
 second as [battle_skill.md](battle_skill.md#a-summon) states. The rows are
-[`config/equipment_effects.yaml`](../../catalogs/README.md)'s
+[`equipments.*.effect`](../../catalogs/README.md)'s
 `production`.
 
 Each delayed make has its own appearance timer. A later make with a shorter
@@ -311,14 +309,9 @@ rather than applying only its plain corrections.
   loadout while the first batch remains on its original side:
   `tests/production/captured-owner-current-side.yaml`.
 
-- Heavy Armor's life rate lands in the unit's channel, and sums with an
-  officer's life rate in one aggregate: `tests/equipment/`.
-- Improved Firepower Control System's damage rate lands in the skill's channel,
-  and sums with an officer's damage rate in one aggregate:
-  `tests/equipment/`.
-- Laser Sights' range value lands in the skill's channel, and the fight uses it:
-  `tests/equipment/`.
-- Two items on one formation each write in their own channel:
+- Heavy Armor's life rate and Improved Firepower Control System's damage
+  rate each sum with the corresponding officer rate. Laser Sights extends
+  attack range. Two items on one formation can affect different properties:
   `tests/equipment/`.
 - A `Ranged` row reaches the ranged units of a side and not its melee ones, as an
   officer's does: `tests/modifier/`.

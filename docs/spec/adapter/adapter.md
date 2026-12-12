@@ -99,7 +99,7 @@ command line: `-batchmode` keeps the process out of the Dock, and
 that would stop it before logging in
 ([session.md](../mechcore/session.md#headless)). An offline game is started
 inside `sandbox-exec` with rules that refuse every IP connection, and the
-Adapter refuses `record_watch_replay` in a sandboxed process
+Adapter refuses `record_watch_replay` and `tournament` in a sandboxed process
 ([session.md](../mechcore/session.md#offline)).
 
 [session.md](../mechcore/session.md) defines which of the two applies, what each verb
@@ -324,7 +324,7 @@ Replay export reads the actual `Match.GetBattleInfo().MapID`, so replay roundtri
 selects the source map rather than assuming the default scene is equivalent.
 
 Input is the complete layout object defined by [layout.md](../document/layout.md), with a
-positive top-level `round` and `sides.blue` and `sides.red` fields.
+positive `round` and both `blue` and `red` at the top level.
 A layout is valid at any round, but this operation stages every earlier setup
 round inside one timeout budget, so it refuses a `round` above
 `MAX_STAGED_ROUND`, which is `15`. That budget is an executor limit, not a game
@@ -349,11 +349,6 @@ Same-seed opening constructions are retained when `(type, position)` matches
 and otherwise removed. Missing constructions are applied in declaration order
 with native-allocated indices, without index placeholders. Contraptions and modifiers are then applied in the activation
 round, whose deployment timer is reset before the operation returns.
-
-Prepare only counts neutral scene FightCrystals; it does not deactivate, hide,
-unregister or remove them. Selecting map 1021 produces 27 neutral
-crystals with zero RVO controllers, while map 1001 produces 891 with 73 RVO
-controllers. These are map inputs, not a Training Ground cleanup category.
 
 Before the first combat update, capture fixes the deployed units and
 their native formation slots. Units created on the first update take
@@ -419,14 +414,11 @@ selects whether the recording runs on scaled time:
 terminal tick the adapter holds Unity's `Time.timeScale` at 50, setting it again on every
 `FightController.Update` because the game's `FightSpeedUpController` sets its own play speed while it
 fights, and then puts back the value it found when it armed; a failed or stopped recording puts it back
-too. The fight advances in logic ticks whatever the frame rate and the capture samples every tick, so
-the scale changes how long a recording takes and nothing it records: a Rhino mirror of 210 ticks, a
-Crawler against Wasps of 417 and a replay round of 2289 hash the same at 1x and 50x. It is set at
-arming, not at the first fighting tick, because the transition into fighting runs on scaled time too
-and took two of a recording's seconds unscaled. Above 50 a recording is bound by the game's own work
-per tick: the Crawler swarm takes about 4 ms a tick at 50x and at 100x alike. The recording
-does not vote for the game's speed-up (`RequestSpeedUp`), which the separate `speed_up` operation
-still does. `record_replay_round` has no such field: it fights without a scene, so no frame paces it.
+too. The transition into fighting also runs on scaled time. Capture samples
+every logic tick regardless of frame rate, so changing the scale must leave
+the content hash unchanged. Only the separate `speed_up` operation votes for
+the game's speed-up (`RequestSpeedUp`). `record_replay_round` has no such field
+because no scene paces it.
 
 The optional path must be absolute, non-existing, distinct from `output`, and use `.mov`. A game
 started with `-nographics` renders no frame, so it refuses a `video_output` with
@@ -436,9 +428,7 @@ work occurs. With it enabled, the adapter uses the deterministic `calibration_to
 Cinemachine and mouse/keyboard pan, orbit, and zoom controllers are suspended; the main camera is
 fixed at world `(0,1070,-1070)`, rotated to `(45,0,0)`, and given a perspective field of view of
 `20` degrees. It points at the battlefield origin along equal Y and Z offsets. The render is fixed at
-1920x1080. Because the field of view is vertical and unchanged, vertical coverage is the same as the
-earlier 2560x1600 render while horizontal coverage is wider, so frames from the two resolutions are
-not pixel-comparable. Native perspective rendering is used so tower shadow decals do not become
+1920x1080. Native perspective rendering is used so tower shadow decals do not become
 opaque black quads. A renderer reproduces the calibration from the reported camera position,
 rotation, field of view and media dimensions rather than from a fixed scale factor. A visual
 recording temporarily sets `Application.targetFrameRate` to 20 and runs on unscaled time: the render
@@ -458,7 +448,7 @@ capture, starts combat, and records from `S(1)` after the first combat update th
 `FightController.Update` boundary through the unique fighting-to-over transition. When video capture
 is disabled, time is scaled as `speed_up` describes. It calls `mechcore-mcfr::McfrWriter` directly, whose `finish` reads the
 packaged file back and checks its hash before publishing it atomically, and returns the
-state/transition counts and `hashes.result_hash`.
+`tick_count`, `terminal_tick` and `hashes.result_hash`.
 
 Projectile release/removal and damage use narrow native hooks so objects created and removed inside
 one logic step remain in `E`. The release hook records the native projectile, owner and target; the
@@ -467,18 +457,17 @@ removal hook additionally records position and the native `intercepted` argument
 `FightController.OnActorHitted(HitDamageInfo)` then records one actor target and its positive
 `damageReal`; `FightActor.ReduceLife(HitDamageInfo)` scopes that same attribution around synchronous
 death processing. Battlefield Shield damage is recorded per actual Shield result. The same native
-chain attaches the Shield reference to the subsequent projectile removal as `absorbed_by`. A target
-no snapshot has numbered yet, a unit or shield that joined the fight within the tick, such as a
-Rhino Assault's rhinos, is held by its native object and resolved once the tick's snapshot has
-numbered it; a target that snapshot does not hold fails the recording. A unit that stands alive
-again after its death, as a Phoenix does, may die again.
+chain attaches the Shield reference to the subsequent projectile removal as `absorbed_by`.
+Targets created during the tick are resolved from their native objects,
+including units and shields destroyed before the snapshot. Each retains its
+identity in the manifest. A unit that returns after death, as a Phoenix does,
+keeps its ID and may die again.
 
 The native snapshot closure directly reads units, projectiles, the alive `FightCrystal` union
 from every FightTeam's towers, buildings, and constructions, battlefield shields from
-`AdvancedEnergyShieldSystem`, dynamic battlefield terrain from `RangeItemSystem`, personal shields, the four native status bits, the three
-numeric-modifier channels, and every weapon of every entry returned by `FightMech.GetSkills()`.
-Modifier getters are read in full and fail the recording on error; MCFR persistence then encodes
-successfully read zero values as nullable sparse fields whose semantic default is no modifier.
+`AdvancedEnergyShieldSystem`, dynamic battlefield terrain from `RangeItemSystem`,
+personal shields, buffs, pending rebirths and the skills returned by
+`FightMech.GetSkills()`. [MCFR](../mcfr/mcfr.md) defines the recorded fields.
 Neutral map crystals registered only in `BuildingSystem` are outside the Building domain; their
 `FightCrystal.OnDead` calls do not emit `building_destroyed`.
 
@@ -491,20 +480,20 @@ reactivation appends an object and can change the interception order independent
 Unknown shield data-source classes, inconsistent active-list membership and dangling projectile birth
 containment references fail the recording. A destroyed shield's address can be handed to a later
 object, so a pointer that has left the full list and appears again is a new shield with a new
-Shield ID, as a terrain's is. Whether the game pools the objects or the collector reuses the
-memory was not read. Shield lifecycle
-events are generated from authoritative changes in full-list membership at consecutive native
-snapshot boundaries; the removal source proves destruction but not a narrower cause, so
-`shield_destroyed.reason` is `unknown`.
+Shield ID, as a terrain's is. Shield lifecycle events track full-list
+membership, including creation and destruction within one tick.
+`GroupAdvancedEnergyShieldManager.Destroy` supplies the removal context.
+When energy is depleted, `shield_destroyed` carries the source and team of
+the damage that broke the shield.
 
-Embedded layout contraptions are read from current native inventory, not
-`GetFightObjectRecorder().GeRecords()`: full contraption shields (including
+Embedded layout contraptions come from the live inventory of
+contraption shields (including
 inactive reset-next-round objects), `TeamMineManager.GetLandMines()`, and the
 live interceptor subset of `TeamInterceptSourceManager` sources. This retains
 earlier-round objects without resurrecting consumed missiles or destroyed
-interceptors. Unit interception sources are not layout contraptions. Layout
-retains native full-list shield order at deployment and is not delayed or
-reordered from S(1).
+interceptors. Unit interception sources are not layout contraptions. Current
+and historical release records supply the deployment index for each live
+object. The layout orders contraptions by that index.
 
 The same shield collection also holds standing Shield Airdrops. Those are
 commander-skill objects, so export splits them out of `contraptions` into
@@ -512,11 +501,7 @@ standing `shield_airdrop` entries of the side's `battle_skills`. Each standing
 Sticky Oil Bomb area, read from `RangeItemSystem` and grouped by its provider,
 is exported as a standing entry named by that provider's skill.
 
-Units are numbered afresh by every snapshot before S(1), because units can join as the fight
-starts and the initial numbering is S(1)'s scene; the numbering S(1) writes is final, references the
-first combat tick cached are carried over to it, and later units append IDs.
-An ID assigned to a unit seen only in within-tick events remains valid for
-the recording. The battle statistics dictionaries can retain that unit as
+The battle statistics dictionaries can retain a unit seen only in within-tick events as
 a recorder after it dies, even though no snapshot ever held it alive.
 Before a unit has an ID, its death still carries the last hit's attribution
 from that tick's unresolved native traces. Numbering resolves the unit
@@ -532,7 +517,6 @@ fail closed. Cached references and first-tick traces are remapped before state,
 projectile, instrument and event references are finalized. Removed objects
 retain identities for E(1). After that boundary, IDs remain pointer-stable even
 when active order changes; later new shields append IDs without reuse.
-The layout still uses only `type`, `x`, `y` and ordinary placement bounds.
 
 Dynamic terrain is enumerated by the six native `RangeItemType` controllers. A controller or item
 list that has not been instantiated contributes an empty collection; each member returned by
@@ -543,16 +527,12 @@ team, type, position, radius, optional grid mask, optional cross-round remainder
 lifetime, and the controller's direct unit applications. `affectedUnits` is joined to Unit IDs;
 `affectedUnitTimes` and positive `effectTimeDuration` provide an optional periodic clock.
 Terrain creation and removal events follow authoritative item-list membership changes at consecutive
-snapshot boundaries. Removed pointers are tombstoned, and the removal source records
-`terrain_removed.reason=unknown`. These snapshot-difference events are synthesized,
+snapshot boundaries. Removed pointers are tombstoned. `RangeItem.Remove`
+distinguishes round expiry, time expiry and grid depletion. Other removals
+carry `unknown`. These snapshot-difference events are synthesized,
 not native callback traces: creation events are appended first, then removal
 events, with each batch ordered by stable Terrain ID rather than process-local
 pointer address. Previously captured combat callbacks retain their original order.
-
-Native capture coverage includes `oil`, `fire`, `acid`, and `fog` battle-skill
-layouts. In those recordings all four terrain types were present in `terrains.parquet` and their
-application lists referenced the affected enemy units. Oil populated the sparse
-`remaining_rounds` field; fire, acid, and fog used null.
 
 ### record_replay_round
 
@@ -789,15 +769,12 @@ operation waits for the call to return before it answers or stops the capture.
 The call returns once the fight is over. A fight that runs out of time ends
 outside `FightController.Update`, so the capture never sees its fighting-to-over
 edge; the tick last captured before the call returns is then the terminal one.
-Two corpus rounds that ran out of time both end at tick 2360.
 
-Replay formations remain ordered by and export their stable native unit index,
-but those indices may contain gaps left by units removed in earlier rounds.
-Each formation also exports its integer `MechTeam` experience. Replay
-constructions export only `type/x/y`, sorted by that tuple, without native
-construction indices. Negative and duplicate unit indices and negative experience fail
-closed. Active commander
-abilities enter `battle_skills` only when native
+Replay formations, constructions and contraptions each retain their native
+deployment indices, including gaps left by earlier removals. Within each list
+indices are sorted and must be nonnegative and unique. Each formation also
+exports its integer `MechTeam` experience. Negative experience fails closed.
+Active commander abilities enter `battle_skills` only when native
 `TryGetReleaseCommanderSkillData` supplies positional release data; active
 non-release abilities are outside that layout field.
 
@@ -956,7 +933,7 @@ Typical output:
 
 The operation requests that the active Training Ground, replay, or spectated
 match exit. It refuses with `invalid_game_state` when there is no active match.
-The MCP layer additionally waits for `main_menu`.
+The CLI session waits for `main_menu` before returning.
 
 ### speed_up
 
@@ -975,10 +952,10 @@ call completing normally is the authoritative completion condition.
 
 ### start_test
 
-Input optionally specifies the native match seed:
+Input optionally specifies the native match seed and a positive map ID.
 
 ```json
-{"seed":1787720817}
+{"seed":1787720817,"map_id":1021}
 ```
 
 Omitting `seed`, or passing `0`, preserves the game's system-generated seed
@@ -991,15 +968,15 @@ denote one scenario.
 Typical output:
 
 ```json
-{"created":true,"initial_supply":10000,"requested_seed":1787720817}
+{"created":true,"initial_supply":10000,"requested_seed":1787720817,"map_id":1021}
 ```
 
 The operation creates the single fixed Training Ground mode used by
 `apply_layout`. Both sides start with 10000 supply; advanced teams and all
 reinforcement systems are disabled. Native constructions remain enabled during
 room creation to preserve standard round-one deployment depth, then
-`apply_layout` clears them before applying the requested layout. The MCP layer
-additionally waits for first-round deployment readiness.
+`apply_layout` reconciles them with the requested layout. The CLI session
+waits for first-round deployment readiness.
 
 Both `PlayerAgent` objects are configured with `FirstRoundSupply=10000` and
 `MaxRoundSupply=10000` before `CreateHost`, with exact getter readback
@@ -1072,8 +1049,7 @@ Typical output:
 ```
 
 The operation changes the Training Ground process state from deployment to
-fight. The MCP layer additionally observes the fight transition before
-returning.
+fight. The CLI session waits until fighting begins or the round advances.
 
 ## Errors
 
@@ -1119,35 +1095,21 @@ cause is addressed.
 | Code | Raised when |
 | --- | --- |
 | `capture_failed` | the capture itself broke, including a second recording header |
-| `deployment_capture_failed`, `deployment_capture_timeout` | a named round's readback failed or did not reach its opening/finish boundaries |
-| `match_capture_failed` | round/source coverage, state continuity or match writing failed, or the whole-match resource budget expired |
-| `match_publication_failed` | destination creation, source identity recheck, syncing or no-clobber publication failed |
 | `mcfr_error` | the recording could not be written, or did not read back as written |
 | `video_error`, `video_verification_failed` | the optional video output could not be written or did not verify |
 | `watch_history_io` | the work directory's visit history could not be read or saved |
 
-**The teardown failed.** `replay_cleanup_failed` and `watch_cleanup_failed`
-replace whatever code the operation would otherwise have returned, so the
-original cause survives only in the message. They mean the game may not be back
-at the main menu, which makes them the one class where the next operation's
-precondition is genuinely unknown.
+**Watch cleanup failed.** When a watch request fails and returning to the
+main menu also fails, the response keeps the original error code and appends
+the cleanup failure to the message. Check `status` before the next operation.
 
 ## Unresolved
 
 **Should the error codes be a closed set?** A code is a free-form `String`
-constructed at each failure site, and only `evicted` has a named constant in
+constructed at each failure site. `evicted` and `game_stopped` have named constants in
 `mechcore-protocol`. A caller cannot match exhaustively, and a typo at one site
 is indistinguishable from a new code. Making them an enum would settle it, at
 the cost of a protocol change every time a failure mode is added.
 
-**Should a teardown failure hide the failure it followed?** Today the cleanup
-code wins and the original error survives only as text. The alternative is
-reporting both, which needs a shape the response format does not currently
-have.
-
-**Whose limit is `MAX_STAGED_ROUND`?** This contract refuses a round above it
-because staging every earlier round must fit one timeout budget, and says so as
-an executor limit rather than a schema rule.
-[layout.md](../document/layout.md) leaves the matching question open from the
-other side: whether a layout above that round is a valid document nothing can
-currently apply, or not a document at all.
+**Should a watch cleanup failure have its own structured field alongside the
+original error?**

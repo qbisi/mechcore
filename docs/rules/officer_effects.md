@@ -4,13 +4,12 @@ The corrections an officer writes onto the units it targets, how those
 corrections are encoded, and which units each one reaches. What an officer
 does to a ledger, a discount, an income, a squad it hands out, is
 [reinforce_items.md](reinforce_items.md)'s and
-[`config/officers.yaml`](../../catalogs/README.md)'s.
+[`officers`](../../catalogs/README.md)'s.
 
-[`config/officer_effects.yaml`](../../catalogs/README.md) holds every
-officer a standard 1v1 side can hold that carries a correction:
-a card the pool deals, an opening's specialist, a chain blueprint's officer
-and a unit round's supply. `scripts/extract/extract-officer-effects.py` writes
-it from `ConfigDataContainer.officerDatas`. An officer no standard side can
+[`officers.*.effect`](../../catalogs/README.md) and
+`blueprints.*.officer_effect` hold the corrections for officers and chain
+blueprints. `scripts/extract/extract-officer-effects.py` extracts them
+from `ConfigDataContainer.officerDatas`. An officer no standard side can
 hold is in no table, and a layout cannot name it.
 
 **The numbers are checked against the game's own words.** Every percentage an
@@ -41,11 +40,9 @@ all four sources.
 | `*_value` | `FPoint` in the number's own units | `42949672960` is `+10` of range |
 | `speed_value`, `extra_life` | a plain integer, by the runtime getter's own return type | `3` |
 
-The raw integer is what the file carries, because it is what the build stores
-and what a fixed-point simulation needs. Each line's comment is the same number
-read as a decimal, and is a comment because the decimal is the lossy one:
-`1288490188 / 2^32` is `0.29999999981`, and the build never computes with
-`0.3`.
+The catalog preserves the raw integer used by the build. Decimal renderings
+can lose precision. For example, `1288490188 / 2^32` is approximately
+`0.29999999981`.
 
 ## How a correction composes
 
@@ -55,14 +52,11 @@ read as a decimal, and is a comment because the decimal is the lossy one:
 
 truncated toward zero once, at the end. The shape is the build's own, and
 [`architecture.md`](../spec/simulation/architecture.md) reads it out of
-`DataSet`'s aggregation classes. The fixtures in
-[`tests/modifier/`](../../tests/modifier/) each put one clause on one
-unit, and their README gives what the game answered.
+`DataSet`'s aggregation classes. Each fixture in
+[`tests/modifier/`](../../tests/modifier/) isolates one rule on one unit.
 
-**Enhancements sum.** Two enhancements on one number sum before they multiply
-the description once, and the build sums them where it writes them: a
-recording holds one entry of their sum, not two entries. Summing entries in a
-simulator mirrors the build rather than inventing an order over them.
+**Enhancements sum.** Two enhancements to the same property add together
+before the resulting factor multiplies the value once.
 
 **An impairment is not a negative enhancement.** Enhancements sum inside one
 bracket; impairments each contribute their own factor. Cost Control
@@ -95,23 +89,10 @@ shows, and not a proportion of anything.
 
 ## Which channel a field lands in
 
-A recording keeps exactly one place for each field, so which channel a
-correction lives in is the recording's own shape rather than a choice: MCFR's
-skill modifier set holds `damage_rate`, `attack_range_rate` and
-`attack_interval_rate`, and its unit modifier set holds `life_rate` and the
-move-speed fields. An officer's damage rate lands in the skill channel and not
-on the unit; its life rate lands in the unit channel.
-
-## What the simulator applies
-
-`crates/simulation/src/modifier/officers.rs` turns a row of the table into
-corrections on the units it reaches, tagged `Modifier` so removing the officer
-removes them. Every field a standard officer carries is a rate, a value or a
-plain integer on a number the simulator derives (damage, life, attack interval,
-attack range, splash radius, movement speed), or one of the side's own numbers
-below. A field the build's officers answer but no standard officer carries, a
-tower's life, a life per kill, a side's lives, a projectile's numbers, is not
-read: a table that came to hold one fails to load rather than drop it.
+The skill overlay receives `damage_rate`, `attack_range_rate` and
+`attack_interval_rate`. The unit overlay receives `life_rate` and the
+move-speed fields. [MCFR](../spec/mcfr/mcfr.md#排除字段) records the
+resulting combat values and omits the intermediate corrections.
 
 ## A rate per kill
 
@@ -187,15 +168,12 @@ to a gain.
 
 ### Recorded
 
-- One enhancement multiplies the description once, and two on one number sum
-  into one stored entry: `tests/modifier/`.
-- An officer's damage rate lands in the skill channel, and its life rate in the
-  unit channel: `tests/modifier/`.
-- Two impairments compound into one stored reduction:
+- One enhancement multiplies the description once, and two on one number
+  sum before multiplication. Two impairments compound:
   `tests/modifier/`.
 - A range value is added in metres, beside an impairment on the same unit:
   `tests/modifier/`.
-- A technology's range value and an officer's sum into one stored entry:
+- A technology's range value and an officer's add together:
   `tests/modifier/`.
 - Two speed values sum: `tests/modifier/`.
 - A `Ranged` row reaches the ranged units of a side and not its melee ones:
@@ -206,7 +184,8 @@ to a gain.
   `tests/modifier/officer-kills-crawlers.yaml`,
   `tests/modifier/officer-kills-assist.yaml`,
   `tests/modifier/officer-kills-others.yaml`.
-- An experience rate is on no unit's modifier set:
+- Smart Marksman raises the Marksman's formation experience while the
+  Arclight's gain stays unchanged:
   `tests/modifier/officer-exp-rate-marksman.yaml`.
 - Skill exit clears kill-count damage before a decided fight has drained:
   `tests/endgame/last-kill-damage-and-cooling.yaml`.

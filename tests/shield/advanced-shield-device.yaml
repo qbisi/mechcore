@@ -1,6 +1,6 @@
-# Advanced Shield Device on red: `config/officer_effects.yaml` gives it an
-# `energy_shield_rate` of +0.4, raw 1717986918, a hair under it. Everything
-# else is `projectiles.yaml`.
+# Red has Advanced Shield Device. The catalog entry
+# `officers.advanced_shield_device.effect` gives an `energy_shield_rate` of
+# +0.4, raw 1717986918, a hair under it. Everything else is `projectiles.yaml`.
 #
 # Red's shield opens holding 55999 rather than 40000: the row's energy times
 # 1.4 in `FPoint`, cut to an integer. Blue's shots take off what they take in

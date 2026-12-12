@@ -18,7 +18,7 @@ unverified however obvious an extension of it looks.
 that integer is what MCFR's `derived.attack_interval` carries. **It is not the
 description's interval.** It differs from it by a stagger drawn per member from
 the skill's `attackDurationRandomValue`, which
-[`config/units/`](../../catalogs/README.md) calls `interval_offset`.
+[`units`](../../catalogs/README.md) calls `interval_offset`.
 
 - **A unit whose offset is zero never deviates**, and takes nothing from the
   stream.
@@ -1106,8 +1106,8 @@ the item's multiplier alone; the two do not sum. A technology's source does
 nothing while its owner's technologies are disabled, and an item's is never
 disabled.
 
-The rows are [`config/equipment_effects.yaml`](../../catalogs/README.md)'s
-and [`config/technology_effects.yaml`](../../catalogs/README.md)'s
+The rows are [`equipments.*.effect`](../../catalogs/README.md)'s
+and [`technologies.*.*.effect`](../../catalogs/README.md)'s
 `lifesteal_multiplier`; each source also writes its row's corrections, as any
 item and technology does.
 
@@ -1141,8 +1141,8 @@ every second tick.
 
 Nano Repair Kit and Field Maintenance are repair sources, one per unit as
 lifesteal's are, the item's priority above the technology's. Their numbers
-are [`config/equipment_effects.yaml`](../../catalogs/README.md)'s
-and [`config/technology_effects.yaml`](../../catalogs/README.md)'s
+are [`equipments.*.effect`](../../catalogs/README.md)'s
+and [`technologies.*.*.effect`](../../catalogs/README.md)'s
 `start_time`, `recovery_duration` and `recovery_life_rate`.
 
 **A repair of state 1 runs only while its unit is below.** A technology whose
@@ -1218,7 +1218,7 @@ enables for a travelling unit only as it leaves its travel
 travels in records no `reduce_damage_value` until the tick it arrives, while
 its technologies' corrections are on it from the start.
 
-The rows are [`config/technology_effects.yaml`](../../catalogs/README.md)'s
+The rows are [`technologies.*.*.effect`](../../catalogs/README.md)'s
 `reduce_damage_value`; an armour technology also writes its row's
 corrections, as any technology does.
 
@@ -1553,10 +1553,10 @@ turned reads all five idle on the last tick,
 
 ## Reference unit fields
 
-[`config/units/marksman.yaml`](../../catalogs/README.md) and
-[`config/units/arclight.yaml`](../../catalogs/README.md) hold the two
+[`units.marksman`](../../catalogs/README.md) and
+[`units.arclight`](../../catalogs/README.md) hold the two
 units most of the rules above were measured on. Their fractional times are the
-YAML rendering of the build's raw Q32.32 fields. Native logic converts each
+catalog representation of the build's raw Q32.32 fields. Native logic converts each
 field to ticks separately, so these are not interchangeable with tick counts.
 
 Marksman targets ground and air, Arclight ground only. Both are ground units

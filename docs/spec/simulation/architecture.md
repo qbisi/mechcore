@@ -258,10 +258,9 @@ the search that finds one is the ordinary one
 | `FightInterceptor` | an interception source, held by `InterceptSystem` |
 | `Projectile` | a shot in flight, held by `ProjectileSystem` |
 
-Each of those has a column in a recording, which is what makes a mechanism
-acceptable on its own: [mcfr.md](../mcfr/mcfr.md) records units, buildings,
-shields, terrains and projectiles as separate collections, and the object model
-above is one-to-one with them.
+[MCFR](../mcfr/mcfr.md) records live units, pending rebirths, buildings,
+shields, terrains, projectiles, formations and statistics in separate
+collections. Skills remain nested under their owners.
 
 ## The data layer
 
@@ -343,9 +342,8 @@ with saturation guards — and the class carries `Min` and `Max` with
 zero and the other to a metadata constant of one, then walks its entries and
 routes each by `FPoint.op_GreaterThan` — by its sign — summing into the first
 and multiplying into the second. `GetDataFloatAddRate` returns the first and
-`GetDataFloatReduceRate` the second, which is why one recorded `reduce` can
-stand for several impairments: the build has already multiplied them together,
-and MCFR stores `1 − that product`.
+`GetDataFloatReduceRate` the second. Several impairments therefore contribute
+one product to the property calculation.
 
 `FightMech.CalculateMaxLife` shows the assembly: it loads `0x100000000`, the
 Q32.32 one, adds the add-rate to it, shifts an integer from the data source
@@ -362,12 +360,10 @@ clause against the game, and
 [`officer_effects.md`](../../rules/officer_effects.md) records what they
 answered.
 
-Two things fall out of that table. An attack interval is clamped from below and
-a range is not, which is a difference in kind and not an accident. And a
-property's inputs are exactly the recorded columns, so **a mechanism can be
-checked before its arithmetic is known**: whether the table it fills produces
-the number the game stored is one question, and whether the composition turns
-that number into the right damage is another.
+An attack interval has a lower clamp. A range has none. A recording lets a
+reader check the active buffs and resulting values such as attack range and
+damage. Reconstructing the intermediate aggregates also requires the layout
+and the build catalog.
 
 ## Damage
 
@@ -502,10 +498,10 @@ filling modules rather than by editing the kernel:
 | `IModuleManager` + `FightModule` | the module registry, one entry per system, each declaring the layout fields it claims |
 | `DataSet` over a shared description | the two overlays, per actor and per skill, each entry tagged with the mechanism that wrote it |
 | `BuffManager` aggregates | the buff channel, summed per actor |
-| `FightProperty` | a derived value read through `stat(...)`, never a direct field read |
+| `FightProperty` | a derived value read through `Stats` in `data.rs` |
 | `IDamageProvider` + `DamagePerformer` | one hit description and one resolution, [above](#damage) |
 | `SearchAttackTarget` + `SkillAttackableChecker` | one answer to what the weapons fire at, [above](#attack-target) |
-| the recording's columns | what each layer is accepted against, per tick |
+| the recording's columns | the observable result of the layers working together, per tick |
 
 A module that is not implemented is present, claims its fields, and refuses
 them, and [`scripts/corpus/verify-matches.py`](../../../scripts/corpus/verify-matches.py)

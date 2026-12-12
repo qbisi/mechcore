@@ -4,7 +4,7 @@ The corrections a technology writes onto the unit that researched it, how they
 are encoded, and how they grow with the unit's rank. Which technologies a unit
 may research and what each costs is [unit_techs.md](unit_techs.md)'s.
 
-[`config/technology_effects.yaml`](../../catalogs/README.md) holds
+[`technologies.*.*.effect`](../../catalogs/README.md) holds
 every technology a unit may research, with the numbers it writes onto its
 unit; `scripts/extract/extract-technology-effects.py` writes it from every list
 of `TechnologyGroupData` in `level0`. A row's `kind` names the list it comes
@@ -50,9 +50,8 @@ between rounds), so the entry is read once.
 | `*_value` | `FPoint` in the number's own units | `21474836480` is `+5` of range |
 | `speed_value`, `min_attack_range_value` | plain integers | `5` |
 
-The raw integer is what the file carries, because it is what the build stores;
-each line's comment is the same number read as a decimal, and is a comment
-because the decimal is the lossy one.
+The catalog preserves the raw integer used by the build to avoid losing
+precision during decimal conversion.
 
 A technology commonly trades one number for another: Launcher Overload is an
 `attack_interval_rate` below zero **and** an `attack_range_value` below zero.
