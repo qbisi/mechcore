@@ -1,0 +1,215 @@
+"""Compare two existing mechcore binaries on the same local input.
+
+    python3 scripts/benchmark.py ./before ./after convert fight.yaml --write
+    python3 scripts/benchmark.py ./before ./after convert layout.yaml --seed 7 --after-parallel 8
+    python3 scripts/benchmark.py ./before ./after convert fight.mcfr --to fight
+    python3 scripts/benchmark.py ./before ./after simulate match.yaml --round 3 --parallel 8 --batch 16
+    python3 scripts/benchmark.py ./before ./after simulate state.yaml --preview
+
+Redirect stdout to keep the JSON report. Each binary warms up once. Timed
+runs alternate order and include process startup for convert. RPC uses two
+persistent processes and measures sending the requests through receiving
+all replies. For simulate, --round uses a match's deployment after its
+recorded actions. Without it, RPC convert reads a standalone state or a
+match's last opening. Projection happens before timing. Every reply,
+including warmups and concurrent replies, must match before a speedup is
+reported. Conversion reports exclude profiling and destination paths.
+"""
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
+import hashlib
+import json
+from pathlib import Path
+from statistics import median
+import subprocess
+import tempfile
+import time
+
+
+def positive(text):
+    value = int(text)
+    if value < 1:
+        raise argparse.ArgumentTypeError("expected a positive integer")
+    return value
+
+
+def arguments():
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("before", type=Path)
+    parser.add_argument("after", type=Path)
+    parser.add_argument("--runs", type=positive, default=5, help="timed runs per binary")
+    modes = parser.add_subparsers(dest="mode", required=True)
+    convert = modes.add_parser("convert")
+    convert.add_argument("--to", choices=["mcfr", "fight"], default="mcfr")
+    convert.add_argument("--seed", type=int)
+    convert.add_argument("--write", action="store_true", help="include publishing a temporary MCFR")
+    simulate = modes.add_parser("simulate")
+    simulate.add_argument("--batch", type=positive, default=1, help="simultaneous requests per sample")
+    stop = simulate.add_mutually_exclusive_group()
+    stop.add_argument("--ticks", type=int)
+    stop.add_argument("--preview", action="store_true", help="collect only the tick-zero preview")
+    for mode in [convert, simulate]:
+        mode.add_argument("input", type=Path)
+        mode.add_argument("--round", type=positive, help="select a match round and apply its actions")
+        mode.add_argument(
+            "--parallel", type=positive, help="worker count for both binaries, default one"
+        )
+        mode.add_argument(
+            "--after-parallel", type=positive, help="override worker count for the second binary"
+        )
+    args = parser.parse_args()
+    if args.mode == "convert" and args.write and args.to != "mcfr":
+        parser.error("--write requires --to mcfr")
+    if args.mode == "simulate" and args.ticks is not None and args.ticks < 0:
+        parser.error("--ticks must be nonnegative")
+    return args
+
+
+def encode(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+
+
+def conversion(binary, workers, args):
+    command = [binary, "convert", args.input, "--to", args.to]
+    for option, value in [("--parallel", workers), ("--seed", args.seed), ("--round", args.round)]:
+        if value is not None:
+            command.extend([option, str(value)])
+
+    def sample():
+        with ExitStack() as files:
+            output = []
+            if args.write:
+                output = [Path(files.enter_context(tempfile.TemporaryDirectory())) / "fight.mcfr"]
+            start = time.perf_counter_ns()
+            data = subprocess.check_output(command + output)
+            elapsed = time.perf_counter_ns() - start
+            if args.to == "fight":
+                return elapsed, data, {}
+            report = json.loads(data)
+            if report["seed_source"] == "generated":
+                raise ValueError("supply --seed for a layout without a seed")
+            report.pop("output", None)
+            phases = report.pop("profiling")["phases_milliseconds"]
+            return elapsed, encode(report), phases
+
+    return sample
+
+
+def request(method, params, index):
+    return encode(dict(jsonrpc="2.0", method=method, params=params, id=index)) + b"\n"
+
+
+def reply(line):
+    if not line:
+        raise ValueError("RPC closed before replying")
+    message = json.loads(line)
+    if "error" in message:
+        raise ValueError(f"RPC error {message['error']}")
+    return message["id"], message["result"]
+
+
+def simulation(binary, workers, args, stack):
+    process = stack.enter_context(
+        subprocess.Popen(
+            [binary, "rpc", "--parallel", str(workers or 1)],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+        )
+    )
+
+    def send(data):
+        process.stdin.write(data)
+        process.stdin.flush()
+
+    params = dict(input=args.input.read_text(encoding="utf-8"), to="state", expanded=False)
+    if args.round is not None:
+        params.update(round=args.round, apply_actions=True)
+    send(request("convert", params, 0))
+    index, result = reply(process.stdout.readline())
+    if index != 0:
+        raise ValueError("unexpected RPC conversion reply ID")
+    params = dict(context={"state": result["state"]})
+    if args.preview:
+        params.update(until={"tick": 0}, collect={"board": "preview"})
+    elif args.ticks is not None:
+        params.update(until={"tick": args.ticks})
+    ids = range(1, args.batch + 1)
+    payload = b"".join(request("simulate", params, i) for i in ids)
+    # A large request batch and its replies can fill both pipes at once.
+    sender = stack.enter_context(ThreadPoolExecutor(1)) if args.batch > 1 else None
+
+    def sample():
+        start = time.perf_counter_ns()
+        if sender:
+            sent = sender.submit(send, payload)
+        else:
+            send(payload)
+        lines = [process.stdout.readline() for _ in ids]
+        if sender:
+            sent.result()
+        elapsed = time.perf_counter_ns() - start
+        answers = dict(map(reply, lines))
+        if answers.keys() != set(ids):
+            raise ValueError("missing, duplicate or unexpected RPC reply IDs")
+        first = encode(answers[1])
+        if any(encode(answers[i]) != first for i in ids if i != 1):
+            raise ValueError(f"{binary} disagreed with itself inside a batch")
+        return elapsed, first, {}
+
+    return sample, payload
+
+
+def main():
+    args = arguments()
+    results = {"before": [], "after": []}
+    samples = {}
+    reference = None
+    with ExitStack() as stack:
+        for key in results:
+            binary = str(getattr(args, key).resolve(strict=True))
+            workers = args.parallel
+            if key == "after" and args.after_parallel:
+                workers = args.after_parallel
+            if args.mode == "convert":
+                samples[key] = conversion(binary, workers, args)
+            else:
+                samples[key], payload = simulation(binary, workers, args, stack)
+                if key == "before":
+                    original = payload
+                elif payload != original:
+                    raise ValueError("RPC projections produced different inputs")
+        for run in range(args.runs + 1):
+            for key in (reversed(results) if run % 2 else results):
+                elapsed, answer, phases = samples[key]()
+                digest = hashlib.sha256(answer).hexdigest()
+                if reference is None:
+                    reference = digest
+                elif digest != reference:
+                    raise ValueError(f"{key} run {run} result differs ({digest} versus {reference})")
+                if run:
+                    results[key].append((elapsed / 1e6, phases))
+
+    report = {"options": vars(args), "answer_sha256": reference}
+    for key, rows in results.items():
+        times = [ms for ms, _ in rows]
+        summary = {"samples_ms": times, "median_ms": median(times)}
+        if args.mode == "simulate":
+            summary["requests_per_second"] = args.batch * 1000 / median(times)
+        elif rows[0][1]:
+            summary["median_phases_ms"] = {
+                phase: median(values[phase] for _, values in rows) for phase in rows[0][1]
+            }
+        report[key] = summary
+    report["speedup"] = report["before"]["median_ms"] / report["after"]["median_ms"]
+    print(json.dumps(report, indent=2, default=str))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        raise SystemExit(str(error)) from error
