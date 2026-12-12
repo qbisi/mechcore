@@ -43,6 +43,25 @@ pub(crate) struct DeploymentPreview {
     pub(crate) objects: Vec<PreviewObject>,
 }
 
+impl DeploymentPreview {
+    /// Each member already owns its JSON, including all of its skills.
+    /// Serialize the small headers and relations and move the members in.
+    pub(super) fn into_value(mut self) -> Value {
+        let objects = std::mem::take(&mut self.objects)
+            .into_iter()
+            .map(|mut object| {
+                let members = std::mem::take(&mut object.members);
+                let mut value = json!(object);
+                value["members"] = Value::Array(members);
+                value
+            })
+            .collect();
+        let mut value = json!(self);
+        value["objects"] = Value::Array(objects);
+        value
+    }
+}
+
 fn side(team: u32) -> &'static str {
     match team {
         0 => "blue",
@@ -150,7 +169,7 @@ pub(crate) fn preview(
         });
         node.lock_basis = "deployment_presearch";
         let state = simulation.unit_snapshot(id);
-        let mut skills = Vec::new();
+        let mut skills = Vec::with_capacity(state.skills.len());
         for snapshot in &state.skills {
             let slot = usize::from(snapshot.skill_slot);
             let (owner, _) = actor.skills.at_slot(slot);
@@ -167,8 +186,7 @@ pub(crate) fn preview(
                 "min_range":attacker.as_ref().map(|a|q(space_to_q32(a.min_range))),
                 "targets":attacker.as_ref().map(|a|json!({"ground":a.targets.ground,"air":a.targets.air}))}));
         }
-        node.members.push(
-            json!({"unit_id":id,"position":position(state.position,p.team),
+        let mut member = json!({"unit_id":id,"position":position(state.position,p.team),
             "level":p.level,"domain":state.domain,"travelling":actor.travelling,
             "life":state.life,"personal_shield":state.personal_shield,
             "move_speed":q(state.move_speed),"collision_radius":q(state.collision_radius),
@@ -177,8 +195,9 @@ pub(crate) fn preview(
             "attack_range_ground":q(actor.stats.attack_range_q32_against(UnitDomain::Ground)),
             "attack_range_air":q(actor.stats.attack_range_q32_against(UnitDomain::Air)),
             "damage_reduction_per_hit":actor.stats.reduce_damage(),"targetable":state.targetable,
-            "visibility":state.visibility,"skills":skills}),
-        );
+            "visibility":state.visibility});
+        member["skills"] = Value::Array(skills);
+        node.members.push(member);
         // Travelling units are not active target-search owners until arrival.
         if !actor.travelling
             && !actor.skills.main.disabled
@@ -569,7 +588,7 @@ mod tests {
             }
         }
         assert_eq!(
-            serde_json::to_value(&result).unwrap(),
+            result.into_value(),
             serde_json::to_value(preview_document(MULTI.as_bytes()).unwrap()).unwrap()
         );
     }
