@@ -657,7 +657,7 @@ impl ActorMap {
             .chain(self.overflow.keys())
     }
 
-    pub(in crate::fight) fn values(&self) -> impl Iterator<Item = &Actor> {
+    pub(in crate::fight) fn values(&self) -> impl DoubleEndedIterator<Item = &Actor> {
         self.slots
             .iter()
             .filter_map(|slot| slot.as_ref().map(|(_, actor)| actor))
@@ -1797,12 +1797,12 @@ impl Simulation {
             .iter()
             .any(|event| matches!(&event.payload, EventPayload::UnitDied { .. }));
         let projectile_finished_fight = !naturally_finished_before_projectiles
-            && self.naturally_finished()
             // Draining alone means the core had already finished before
             // this update. A last enemy translated this tick still loses
             // its side's buildings, even if the final shots also land now.
             && core_step_was_finished
-            && !unit_died_this_tick;
+            && !unit_died_this_tick
+            && self.naturally_finished();
         // `FightingState.Update` runs `FightCoreSystem.TryDstroyTower` after
         // every module has updated: a side that has lost its last unit loses
         // its towers on that tick, whatever dealt the last blow, and their
@@ -2236,23 +2236,26 @@ impl Simulation {
     /// `FightCoreSystem.IsStepFinish` counts active living or rebirthing
     /// mechs, independently of the summons that hold other modules open.
     fn core_step_finished(&self) -> bool {
-        let living_teams = self
+        let mut teams = self
             .actors
             .values()
             .filter(|actor| actor.alive() || actor.rebirthing)
-            .map(|actor| actor.placement.team)
-            .collect::<std::collections::BTreeSet<_>>();
-        living_teams.len() < 2
+            .map(|actor| actor.placement.team);
+        // Deployments tend to put the two teams at opposite ends of the ID
+        // range. Any second team suffices, even after summons or transfers.
+        teams
+            .next()
+            .is_none_or(|first| teams.rev().all(|team| team == first))
     }
 
     fn naturally_finished(&self) -> bool {
         // `SupportUnitSystem.IsStepFinish` and `SummonSystem.IsStepFinish`:
         // a battle skill's creator still alive, or a summon still appearing,
         // holds the fight; a production line never does.
-        self.core_step_finished()
-            && self.projectiles.is_empty()
+        self.projectiles.is_empty()
             && self.support.creators.is_empty()
             && self.support.appearing.is_empty()
+            && self.core_step_finished()
     }
 
     /// What happens between a tick's work and its snapshot: intervals settle
