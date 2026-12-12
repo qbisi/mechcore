@@ -573,7 +573,7 @@ A channel is a view of the fight's inside that a study asks for. Channels
 combine freely, every requested channel is written as the fight is, one member
 `instrument/<channel>.parquet` each, and the hash does not read them, so a
 recording with channels hashes the same as one without
-([mcfr.md](../mcfr/mcfr.md#instrument-channels)). A tick whose captured rows
+([mcfr.md](../mcfr/mcfr.md#仪表盘通道)). A tick whose captured rows
 do not answer exactly the requested channels fails the recording with
 `capture_failed`. A channel whose hooks could not be resolved is refused before
 arming, naming the channel and why.

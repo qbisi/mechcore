@@ -401,7 +401,7 @@ A claim about any of those is unverified, however natural an extension of a
 covered one it looks.
 
 Instrument channels exist for research and for locating a divergence
-([mcfr.md](../mcfr/mcfr.md#instrument-channels)). None substitutes for a full
+([mcfr.md](../mcfr/mcfr.md#仪表盘通道)). None substitutes for a full
 MCFR fight hash, and none is a layout field.
 
 ## Unresolved

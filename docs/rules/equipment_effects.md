@@ -216,7 +216,7 @@ the next make's scatter; it is made after every unit has updated, so its
 clock holds at its interval until its first update. Made on the fight's first
 tick, it is in the recording's first snapshot, an initial unit numbered by
 side, `z` and `x` among the layout's
-([mcfr.md](../spec/mcfr/mcfr.md#normal-form)). Each is then a summon at level 1, carrying what
+([mcfr.md](../spec/mcfr/mcfr.md#规范形式)). Each is then a summon at level 1, carrying what
 its side's officers and technologies write onto its type, and appears for a
 second as [battle_skill.md](battle_skill.md#a-summon) states. The rows are
 [`config/equipment_effects.yaml`](../../catalogs/README.md)'s
