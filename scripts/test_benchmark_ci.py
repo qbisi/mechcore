@@ -18,6 +18,51 @@ def timings():
 
 
 class ComparisonTests(unittest.TestCase):
+    def test_each_fight_drives_both_convert_and_all_rpc_modes(self):
+        self.assertEqual(len(suite.CASES), 5 * len(suite.FIGHTS))
+        for fight in suite.FIGHTS:
+            cases = [benchmark.arguments(["before", "after", *case])
+                     for name, case in suite.CASES.items() if fight in name]
+            self.assertEqual({str(case.input) for case in cases}, {f"tests/corpus/{fight}.yaml"})
+            self.assertCountEqual([case.write for case in cases if case.mode == "convert"],
+                                  [False, True])
+            rpc = [case for case in cases if case.mode == "simulate"]
+            self.assertTrue(all(case.fight for case in rpc))
+            self.assertCountEqual([(case.batch, case.parallel, case.preview) for case in rpc],
+                                  [(1, None, False), (4, 4, False), (1, None, True)])
+
+    def test_standalone_deployment_keeps_indices_and_ordered_releases(self):
+        targets = [dict(x=1, y=2), dict(x=3, y=4)]
+        blue = dict(units=[dict(index=7)], contraptions=[dict(index=2), dict(index=4)],
+                    battle_skills=[dict(name="ion_blast", positions=targets),
+                                   dict(name="rhino_assault", positions=targets[:1])])
+        fight = dict(kind="fight", map_id=1012, seed=7, round=11, blue=blue, red=dict(units=[]),
+                     source="game", ticks=123, outcome={})
+        state = benchmark.fight_state(fight)
+        self.assertEqual((state["kind"], state["map_id"], state["seed"], state["round"]),
+                         ("state", 1012, 7, 11))
+        self.assertFalse({"source", "ticks", "outcome"} & state.keys())
+        self.assertEqual(state["blue"]["units"], blue["units"])
+        self.assertEqual(state["blue"]["next_index"], dict(unit=8, contraption=5))
+        self.assertEqual(state["red"]["next_index"], dict(unit=0, contraption=0))
+        first, second = state["blue"]["battle_skills"]
+        self.assertEqual(first["release"], dict(order=0, target=dict(area=targets)))
+        self.assertEqual(second["release"], dict(order=1, target=dict(area=targets[:1])))
+        blue["battle_skills"] = [dict(name="shield_airdrop", position=targets[0])]
+        with self.assertRaises(ValueError):
+            benchmark.fight_state(fight)
+
+    def test_identical_replies_still_have_to_match_the_pinned_fight(self):
+        outcome = dict(blue=dict(core_damage=10), red=dict(core_damage=0))
+        fight = dict(ticks=25, outcome=outcome)
+        answer = dict(tick=25, stop="fight_end", collect=dict(outcome=outcome))
+        benchmark.check_fight(fight, answer)
+        with self.assertRaises(benchmark.ResultMismatch):
+            benchmark.check_fight(fight, dict(answer, tick=24))
+        changed = dict(outcome, red=dict(core_damage=1))
+        with self.assertRaises(benchmark.ResultMismatch):
+            benchmark.check_fight(fight, dict(answer, collect=dict(outcome=changed)))
+
     def test_mismatch_isolated_from_later_cases(self):
         reports = [benchmark.ResultMismatch("changed"), OSError("failed")]
         reports.extend(timings() for _ in range(len(suite.CASES) - 2))

@@ -71,15 +71,24 @@ per-tick fields still needs the game's recording and `mechcore diff`.
 From the repository root, pass two release binaries in base, head order.
 
 ```sh
-python3 scripts/benchmark_ci.py ./before ./after /tmp/mechcore-perf.json
+uv run --with pyyaml python scripts/benchmark_ci.py ./before ./after /tmp/mechcore-perf.json
 python3 scripts/benchmark.py ./before ./after convert tests/corpus/1572-r11.yaml --write
+uv run --with pyyaml python scripts/benchmark.py ./before ./after simulate tests/corpus/1572-r11.yaml --fight
 python3 -m unittest discover -s scripts -p test_benchmark_ci.py
 ```
 
-The first command runs the full PR suite. The second selects a single case.
-The suite measures hashing and writing MCFR for two pinned fights, then a
-single simulation, a batch of four and a tick-zero preview on a seeded
-deployment with ten formations per side. Each RPC process stays warm.
+The first command runs the full PR suite. The next two select individual
+cases. Each pinned fight supplies five rows in the report. `convert` hashes
+the fight and writes MCFR in separate runs. Warm `rpc simulate` measures a
+single request, four requests on four workers and a tick-zero preview.
+
+Before timing, `simulate --fight` turns the same fight into a standalone
+deployment, preserving the seed, map, round, formations and ordered skill
+targets. It fills in the state-only economy and allocator fields and sends
+no deployment actions. The reader supports this round's area releases.
+Full simulations must match the fixture's end tick and both core damage
+values. Only reading fights for RPC needs PyYAML.
+
 After one warmup per binary, five samples alternate order. The table uses
 median elapsed time per sample and the JSON keeps the individual timings.
 A different answer or input suppresses the comparison for that row.

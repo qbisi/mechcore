@@ -1,6 +1,6 @@
 """Run the PR comparison from the checkout supplying the fight fixtures.
 
-    python3 scripts/benchmark_ci.py ./before ./after results.json
+    uv run --with pyyaml python scripts/benchmark_ci.py ./before ./after results.json
 
 Print a Markdown table and keep the checked samples and phase timings in JSON.
 A failed case leaves the other comparisons usable and never gets a speedup.
@@ -12,59 +12,36 @@ from pathlib import Path
 from statistics import median
 import subprocess
 import sys
-import tempfile
 
 import benchmark
 
 
 RUNS = 5
-CASES = {
-    "convert · 67158166-r5 · hash": ("convert", "tests/corpus/67158166-r5.yaml"),
-    "convert · 67158166-r5 · write": ("convert", "tests/corpus/67158166-r5.yaml", "--write"),
-    "convert · 1572-r11 · hash": ("convert", "tests/corpus/1572-r11.yaml"),
-    "convert · 1572-r11 · write": ("convert", "tests/corpus/1572-r11.yaml", "--write"),
-    "rpc simulate · single": ("simulate",),
-    "rpc simulate · 4 requests / 4 workers": ("simulate", "--batch", "4", "--parallel", "4"),
-    "rpc simulate · preview": ("simulate", "--preview"),
-}
-
-
-def rpc_state():
-    # A fixed deployment without a replay download or any work in the timed loop.
-    def side(names):
-        units = []
-        for i in range(10):
-            name = names[i % len(names)]
-            x = (i % 5 - 2) * 60 + (5 if name in ("crawler", "fang") else 0)
-            position = dict(x=x, y=-30 - 40 * (i // 5))
-            units.append(dict(name=name, index=i, value=100, position=position))
-        return dict(
-            reactor_core=4500, supply=200, next_index=dict(unit=len(units), contraption=0),
-            units=units,
-        )
-
-    return dict(
-        kind="state", round=1, seed=7,
-        blue=side(["crawler", "marksman", "fang"]),
-        red=side(["arclight", "crawler", "fang"]),
+FIGHTS = ("67158166-r5", "1572-r11")
+CASES = {}
+for fight in FIGHTS:
+    fixture = f"tests/corpus/{fight}.yaml"
+    convert = ("convert", fixture)
+    simulate = ("simulate", fixture, "--fight")
+    CASES[f"convert · {fight} · hash"] = convert
+    CASES[f"convert · {fight} · write"] = (*convert, "--write")
+    CASES[f"rpc simulate · {fight} · single"] = simulate
+    CASES[f"rpc simulate · {fight} · 4 requests / 4 workers"] = (
+        *simulate, "--batch", "4", "--parallel", "4"
     )
+    CASES[f"rpc simulate · {fight} · preview"] = (*simulate, "--preview")
 
 
 def measure(before, after):
     results = {}
-    with tempfile.TemporaryDirectory() as directory:
-        state = Path(directory) / "state.json"
-        state.write_text(json.dumps(rpc_state()), encoding="utf-8")
-        for name, case in CASES.items():
-            print(name, file=sys.stderr, flush=True)
-            argv = [before, after, "--runs", str(RUNS), *case]
-            if case[0] == "simulate":
-                argv.append(str(state))
-            try:
-                results[name] = benchmark.compare(benchmark.arguments(argv))
-            except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
-                print(f"{name} failed: {error}", file=sys.stderr)
-                results[name] = "mismatch" if isinstance(error, benchmark.ResultMismatch) else "failed"
+    for name, case in CASES.items():
+        print(name, file=sys.stderr, flush=True)
+        argv = [before, after, "--runs", str(RUNS), *case]
+        try:
+            results[name] = benchmark.compare(benchmark.arguments(argv))
+        except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
+            print(f"{name} failed: {error}", file=sys.stderr)
+            results[name] = "mismatch" if isinstance(error, benchmark.ResultMismatch) else "failed"
     return results
 
 
@@ -102,6 +79,7 @@ def table(results):
         )
     lines.append("")
     lines.append(
+        "Both commands use the same fights. RPC state preparation is outside the timed interval. "
         f"One warmup, then {RUNS} alternating runs per binary on the same runner. "
         "Times are medians per sample, including the whole batch. Lower is faster. "
         "Only matching results are compared."
