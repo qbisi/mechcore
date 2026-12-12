@@ -68,6 +68,8 @@ class CommentTests(unittest.TestCase):
             return data.getvalue()
         if path == "pulls/1":
             return json.dumps(self.pr)
+        if path == f"compare/{self.meta['base']}...{self.pr['base']['sha']}?per_page=1":
+            return json.dumps(dict(merge_base_commit=dict(sha=self.ancestor)))
         if path == "issues/1/comments?per_page=100":
             self.assertEqual(options, ("--paginate", "--slurp"))
             return json.dumps(self.pages)
@@ -103,6 +105,21 @@ class CommentTests(unittest.TestCase):
         self.meta["number"] = 2
         bot.publish(self.run)
         self.assertFalse(self.writes)
+
+    def test_auto_merge_before_announcement_keeps_the_measured_base(self):
+        self.run["pull_requests"] = []
+        self.pr.update(state="closed", merged=True, base=dict(sha="c" * 40))
+        self.ancestor = "d" * 40
+        bot.publish(self.run)
+        self.assertFalse(self.writes)
+        self.ancestor = self.meta["base"]
+        bot.publish(self.run)
+        write, = self.writes
+        self.assertEqual(write[:3], ("issues/1/comments", "-X", "POST"))
+        self.assertIn("Base `aaaaaaaaaaaa`", write[-1])
+        self.pr["head"]["sha"] = "e" * 40
+        bot.publish(self.run)
+        self.assertEqual(len(self.writes), 1)
 
     def test_older_attempt_cannot_replace_a_newer_comment(self):
         self.pages = [[dict(id=5, user=dict(login="github-actions[bot]"),
