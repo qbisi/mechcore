@@ -418,7 +418,7 @@ impl Identities {
     }
 }
 
-struct Observed<'a> {
+pub(crate) struct Observed<'a> {
     ids: &'a Identities,
     buildings: BTreeMap<u64, &'a crate::BuildingIdentity>,
     seen: BTreeSet<ObjectRef>,
@@ -800,74 +800,91 @@ pub(crate) fn timeline(
     meta: &Meta,
     ticks: &[(WorldSnapshot, TransitionEvents)],
 ) -> Result<()> {
-    let mut observed = Observed {
-        ids,
-        buildings: ids
-            .buildings
-            .iter()
-            .flat_map(|b| b.members.iter().map(move |id| (*id, b)))
-            .collect(),
-        seen: BTreeSet::new(),
-        live_units: vec![false; ids.units.len()],
-        live_shields: vec![false; ids.shields.len()],
-        triggers: BTreeMap::new(),
-        resolved: BTreeSet::new(),
-        units: ids.formations.iter().map(|f| f.members.len() as u64).sum(),
-        projectiles: 0,
-    };
+    let mut observed = Observed::new(ids);
     for (tick, (state, events)) in (1u32..).zip(ticks) {
-        observed
-            .events(tick, state, events)
-            .and_then(|()| observed.snapshot(state))
-            .map_err(|e| Error::invalid(format!("tick {tick}: {e}")))?;
+        observed.tick(tick, state, events)?;
     }
-    observed.check_initial_gauges()?;
-    let (terminal, _) = ticks
-        .last()
-        .ok_or_else(|| Error::invalid("missing terminal snapshot"))?;
-    if terminal
-        .formations
-        .iter()
-        .map(|f| (f.formation_id, f.team_id, f.max_experience))
-        .ne(meta
-            .settlement
+    observed.finish(meta, ticks.last().map(|(state, _)| state))
+}
+
+impl<'a> Observed<'a> {
+    pub(crate) fn new(ids: &'a Identities) -> Self {
+        Self {
+            ids,
+            buildings: ids
+                .buildings
+                .iter()
+                .flat_map(|b| b.members.iter().map(move |id| (*id, b)))
+                .collect(),
+            seen: BTreeSet::new(),
+            live_units: vec![false; ids.units.len()],
+            live_shields: vec![false; ids.shields.len()],
+            triggers: BTreeMap::new(),
+            resolved: BTreeSet::new(),
+            units: ids.formations.iter().map(|f| f.members.len() as u64).sum(),
+            projectiles: 0,
+        }
+    }
+
+    pub(crate) fn tick(
+        &mut self,
+        tick: u32,
+        state: &WorldSnapshot,
+        events: &TransitionEvents,
+    ) -> Result<()> {
+        self.events(tick, state, events)
+            .and_then(|()| self.snapshot(state))
+            .map_err(|e| Error::invalid(format!("tick {tick}: {e}")))
+    }
+
+    pub(crate) fn finish(self, meta: &Meta, terminal: Option<&WorldSnapshot>) -> Result<()> {
+        let ids = self.ids;
+        self.check_initial_gauges()?;
+        let terminal = terminal.ok_or_else(|| Error::invalid("missing terminal snapshot"))?;
+        if terminal
             .formations
             .iter()
-            .map(|f| (f.formation_id, f.team_id, f.max_experience)))
-    {
-        return Err(Error::invalid(
-            "settlement formation identities or bars differ from the terminal snapshot",
-        ));
-    }
-    for skill in &ids.skills {
-        if observed.triggers.get(&skill.skill_id).copied() != skill.trigger_tick {
-            return Err(Error::invalid(format!(
-                "wrong trigger_tick on skill {}",
-                skill.skill_id
-            )));
+            .map(|f| (f.formation_id, f.team_id, f.max_experience))
+            .ne(meta
+                .settlement
+                .formations
+                .iter()
+                .map(|f| (f.formation_id, f.team_id, f.max_experience)))
+        {
+            return Err(Error::invalid(
+                "settlement formation identities or bars differ from the terminal snapshot",
+            ));
         }
-    }
-    if observed.units != ids.units.len() as u64 {
-        return Err(Error::invalid("unit lacks creation event"));
-    }
-    for missile in &ids.missiles {
-        if missile.projectile_id > observed.projectiles {
-            return Err(Error::invalid("missile lacks projectile release"));
-        }
-    }
-    for (kind, count) in [
-        (ObjectKind::Unit, ids.units.len()),
-        (ObjectKind::Building, observed.buildings.len()),
-        (ObjectKind::Terrain, ids.terrains.len()),
-        (ObjectKind::Shield, ids.shields.len()),
-    ] {
-        for id in 1..=count as u64 {
-            if !observed.seen.contains(&ObjectRef::new(kind, id)) {
+        for skill in &ids.skills {
+            if self.triggers.get(&skill.skill_id).copied() != skill.trigger_tick {
                 return Err(Error::invalid(format!(
-                    "unobserved {kind:?} {id} in identities.json"
+                    "wrong trigger_tick on skill {}",
+                    skill.skill_id
                 )));
             }
         }
+        if self.units != ids.units.len() as u64 {
+            return Err(Error::invalid("unit lacks creation event"));
+        }
+        for missile in &ids.missiles {
+            if missile.projectile_id > self.projectiles {
+                return Err(Error::invalid("missile lacks projectile release"));
+            }
+        }
+        for (kind, count) in [
+            (ObjectKind::Unit, ids.units.len()),
+            (ObjectKind::Building, self.buildings.len()),
+            (ObjectKind::Terrain, ids.terrains.len()),
+            (ObjectKind::Shield, ids.shields.len()),
+        ] {
+            for id in 1..=count as u64 {
+                if !self.seen.contains(&ObjectRef::new(kind, id)) {
+                    return Err(Error::invalid(format!(
+                        "unobserved {kind:?} {id} in identities.json"
+                    )));
+                }
+            }
+        }
+        Ok(())
     }
-    Ok(())
 }

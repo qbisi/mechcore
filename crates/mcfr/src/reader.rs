@@ -42,16 +42,14 @@ impl McfrReader {
                 .seed
                 .ok_or_else(|| Error::invalid("missing seed"))?,
         );
-        let reader = Self {
+        Ok(Self {
             file_size_bytes,
             context,
             tick_count: storage.metadata.tick_count,
             terminal_tick: storage.metadata.terminal_tick,
             hashes: storage.metadata.hashes(),
             storage,
-        };
-        crate::validation::timeline(reader.identities(), reader.meta(), &reader.storage.ticks)?;
-        Ok(reader)
+        })
     }
 
     /// A published container's hashes and sizes, read from its

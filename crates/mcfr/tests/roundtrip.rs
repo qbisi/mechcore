@@ -477,6 +477,62 @@ fn table_batches_and_instruments_stay_in_their_tick_window() {
 }
 
 #[test]
+fn publication_checks_a_split_unit_tick_and_preserves_empty_ticks() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut full = state(75);
+    let mut ids = identities(&full);
+    for unit_id in 4..=10 {
+        ids.formations[1].members.push(unit_id);
+        ids.units.push(UnitIdentity {
+            unit_id,
+            ..ids.units[1]
+        });
+        full.live_units.push(LiveUnitState {
+            unit_id,
+            ..full.live_units[1].clone()
+        });
+    }
+    let mut empty = full.clone();
+    empty.live_units.clear();
+    empty.terrains[0].applications.clear();
+    empty.rebirths[0].follow_target = None;
+    let events = TransitionEvents { events: Vec::new() };
+    for invalid in [false, true] {
+        let path = directory.path().join(format!("split-{invalid}.mcfr"));
+        let mut writer =
+            McfrWriter::create(&path, Producer::Game, game_build(), &context(), &layout()).unwrap();
+        // Nine units per tick put the first two units of tick 911 at the
+        // end of the first 8192-row batch. Unit 10 is in the next batch.
+        for _ in 1..=910 {
+            writer.append_canonical_tick_ref(&full, &events).unwrap();
+        }
+        let mut split = full.clone();
+        if invalid {
+            split.live_units.last_mut().unwrap().formation_id = Some(1);
+        }
+        for state in [&split, &empty, &empty, &full, &empty] {
+            writer.append_canonical_tick_ref(state, &events).unwrap();
+        }
+        let result = writer.finish(&test_settlement(), &ids);
+        if invalid {
+            let error = result.unwrap_err().to_string();
+            assert!(
+                error.contains("tick 911") && error.contains("unit 10"),
+                "{error}"
+            );
+            assert!(!path.exists());
+        } else {
+            let hashes = result.unwrap();
+            let reader = McfrReader::open(&path).unwrap();
+            assert_eq!(reader.hashes(), &hashes);
+            for (tick, expected) in (911..).zip([&full, &empty, &empty, &full, &empty]) {
+                assert_eq!(&reader.state(tick).unwrap(), expected);
+            }
+        }
+    }
+}
+
+#[test]
 fn a_single_tick_spanning_the_row_limit_splits_within_its_window() {
     #[derive(Clone, serde::Serialize, serde::Deserialize)]
     struct Sample {
