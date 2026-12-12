@@ -329,6 +329,7 @@ impl DamageStatistics {
 impl WorldSnapshot {
     pub fn canonicalize(&mut self) {
         self.live_units.sort_by_key(|value| value.unit_id);
+        self.rebirths.sort_by_key(|value| value.unit_id);
         self.projectiles.sort_by_key(|value| value.projectile_id);
         self.buildings.sort_by_key(|value| value.building_id);
         self.shields.sort_by_key(|value| value.shield_id);
@@ -341,6 +342,7 @@ impl WorldSnapshot {
     #[must_use]
     pub(crate) fn is_canonical(&self) -> bool {
         self.live_units.is_sorted_by_key(|value| value.unit_id)
+            && self.rebirths.is_sorted_by_key(|value| value.unit_id)
             && self
                 .projectiles
                 .is_sorted_by_key(|value| value.projectile_id)
@@ -614,6 +616,11 @@ impl WorldSnapshot {
         self.live_units
             .iter()
             .map(|value| ObjectRef::new(ObjectKind::Unit, value.unit_id))
+            .chain(
+                self.rebirths
+                    .iter()
+                    .map(|value| ObjectRef::new(ObjectKind::Unit, value.unit_id)),
+            )
             .chain(
                 self.projectiles
                     .iter()
