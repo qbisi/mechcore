@@ -1,4 +1,5 @@
 use std::{
+    borrow::Cow,
     fs,
     path::{Path, PathBuf},
 };
@@ -177,15 +178,7 @@ impl McfrWriter {
         state: WorldSnapshot,
         events: &TransitionEvents,
     ) -> Result<TickHashes> {
-        let tick_hash = self.record_canonical_tick_ref(&state, events)?;
-        if let Some(memory) = &mut self.memory {
-            memory.push((state, events.clone()));
-        }
-        self.tick_hashes.push(tick_hash);
-        self.poisoned = false;
-        Ok(TickHashes {
-            tick_hash: canonical::hex(&tick_hash),
-        })
+        self.record_canonical_tick(Cow::Owned(state), events)
     }
 
     /// Appends one already-canonicalized logical tick without taking ownership of `state`.
@@ -202,22 +195,14 @@ impl McfrWriter {
         state: &WorldSnapshot,
         events: &TransitionEvents,
     ) -> Result<TickHashes> {
-        let tick_hash = self.record_canonical_tick_ref(state, events)?;
-        if let Some(memory) = &mut self.memory {
-            memory.push((state.clone(), events.clone()));
-        }
-        self.tick_hashes.push(tick_hash);
-        self.poisoned = false;
-        Ok(TickHashes {
-            tick_hash: canonical::hex(&tick_hash),
-        })
+        self.record_canonical_tick(Cow::Borrowed(state), events)
     }
 
-    fn record_canonical_tick_ref(
+    fn record_canonical_tick(
         &mut self,
-        state: &WorldSnapshot,
+        state: Cow<'_, WorldSnapshot>,
         events: &TransitionEvents,
-    ) -> Result<[u8; canonical::HASH_BYTES]> {
+    ) -> Result<TickHashes> {
         self.begin_append()?;
         if !state.is_canonical() {
             return Err(Error::invalid("snapshot is not in canonical order"));
@@ -230,14 +215,20 @@ impl McfrWriter {
         for event in &events.events {
             parquet_storage::validate_event_refs(event)?;
         }
-        canonical::encode_into(&mut self.state_bytes, state)?;
+        canonical::encode_into(&mut self.state_bytes, state.as_ref())?;
         canonical::encode_into(&mut self.event_bytes, events)?;
         let tick_hash = canonical::tick_hash(tick, &self.state_bytes, &self.event_bytes);
         self.last_formations.clone_from(&state.formations);
         if let Some(storage) = &mut self.storage {
-            storage.append_tick(tick, state, events, tick_hash)?;
+            storage.append_tick(tick, state.into_owned(), events, tick_hash)?;
+        } else if let Some(memory) = &mut self.memory {
+            memory.push((state.into_owned(), events.clone()));
         }
-        Ok(tick_hash)
+        self.tick_hashes.push(tick_hash);
+        self.poisoned = false;
+        Ok(TickHashes {
+            tick_hash: canonical::hex(&tick_hash),
+        })
     }
 
     /// Adds rows of an instrument channel to the tick last appended.

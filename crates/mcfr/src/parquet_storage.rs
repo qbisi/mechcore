@@ -75,6 +75,11 @@ const INSTRUMENT_DIRECTORY: &str = "instrument";
 
 const TICKS_PER_ROW_GROUP: u64 = 1024;
 const ROWS_PER_TICK_GROUP: usize = 1024;
+
+/// Hand each table to Arrow in bounded batches while the simulation is
+/// running. Only tick boundaries and the Parquet row limit end a row group.
+const ROWS_PER_BATCH: usize = 8192;
+
 pub(crate) struct StorageWriter {
     directory: TempDir,
     units: Option<ArrowWriter<File>>,
@@ -177,29 +182,29 @@ impl StorageWriter {
         Ok(())
     }
 
-    fn append_state(&mut self, tick: u32, state: &WorldSnapshot) {
+    fn append_state(&mut self, tick: u32, state: WorldSnapshot) {
         self.unit_rows
-            .extend(state.live_units.iter().cloned().map(|row| (tick, row)));
+            .extend(state.live_units.into_iter().map(|row| (tick, row)));
         self.rebirth_rows
-            .extend(state.rebirths.iter().copied().map(|row| (tick, row)));
+            .extend(state.rebirths.into_iter().map(|row| (tick, row)));
         self.projectile_rows
-            .extend(state.projectiles.iter().cloned().map(|row| (tick, row)));
+            .extend(state.projectiles.into_iter().map(|row| (tick, row)));
         self.building_rows
-            .extend(state.buildings.iter().cloned().map(|row| (tick, row)));
+            .extend(state.buildings.into_iter().map(|row| (tick, row)));
         self.shield_rows
-            .extend(state.shields.iter().cloned().map(|row| (tick, row)));
+            .extend(state.shields.into_iter().map(|row| (tick, row)));
         self.terrain_rows
-            .extend(state.terrains.iter().cloned().map(|row| (tick, row)));
+            .extend(state.terrains.into_iter().map(|row| (tick, row)));
         self.statistic_rows
-            .extend(state.statistics.iter().copied().map(|row| (tick, row)));
+            .extend(state.statistics.into_iter().map(|row| (tick, row)));
         self.formation_rows
-            .extend(state.formations.iter().copied().map(|row| (tick, row)));
+            .extend(state.formations.into_iter().map(|row| (tick, row)));
     }
 
     pub(crate) fn append_tick(
         &mut self,
         tick: u32,
-        state: &WorldSnapshot,
+        state: WorldSnapshot,
         events: &TransitionEvents,
         tick_hash: [u8; canonical::HASH_BYTES],
     ) -> Result<()> {
@@ -222,77 +227,83 @@ impl StorageWriter {
             ));
         }
         self.tick_hashes.push(tick_hash);
-        if u64::from(tick).is_multiple_of(TICKS_PER_ROW_GROUP) {
-            self.flush()?;
-        }
-        Ok(())
+        self.write_batches(u64::from(tick).is_multiple_of(TICKS_PER_ROW_GROUP))
     }
 
-    fn flush(&mut self) -> Result<()> {
+    fn write_batches(&mut self, end_group: bool) -> Result<()> {
         let directory = self.directory.path();
         write_buffer(
             directory,
             &mut self.units,
             Track::Units,
-            unit_batch(&self.unit_rows)?,
+            &mut self.unit_rows,
+            unit_batch,
+            end_group,
         )?;
         write_buffer(
             directory,
             &mut self.rebirths,
             Track::Rebirths,
-            rebirth_batch(&self.rebirth_rows)?,
+            &mut self.rebirth_rows,
+            rebirth_batch,
+            end_group,
         )?;
         write_buffer(
             directory,
             &mut self.projectiles,
             Track::Projectiles,
-            projectile_batch(&self.projectile_rows)?,
+            &mut self.projectile_rows,
+            projectile_batch,
+            end_group,
         )?;
         write_buffer(
             directory,
             &mut self.buildings,
             Track::Buildings,
-            building_batch(&self.building_rows)?,
+            &mut self.building_rows,
+            building_batch,
+            end_group,
         )?;
         write_buffer(
             directory,
             &mut self.shields,
             Track::Shields,
-            shield_batch(&self.shield_rows)?,
+            &mut self.shield_rows,
+            shield_batch,
+            end_group,
         )?;
         write_buffer(
             directory,
             &mut self.terrains,
             Track::Terrains,
-            terrain_batch(&self.terrain_rows)?,
+            &mut self.terrain_rows,
+            terrain_batch,
+            end_group,
         )?;
         write_buffer(
             directory,
             &mut self.statistics,
             Track::Statistics,
-            statistic_batch(&self.statistic_rows)?,
+            &mut self.statistic_rows,
+            statistic_batch,
+            end_group,
         )?;
         write_buffer(
             directory,
             &mut self.formations,
             Track::Formations,
-            formation_batch(&self.formation_rows)?,
+            &mut self.formation_rows,
+            formation_batch,
+            end_group,
         )?;
         write_buffer(
             directory,
             &mut self.events,
             Track::Events,
-            event_batch(&self.event_rows)?,
+            &mut self.event_rows,
+            event_batch,
+            end_group,
         )?;
-        self.unit_rows.clear();
-        self.rebirth_rows.clear();
-        self.projectile_rows.clear();
-        self.building_rows.clear();
-        self.shield_rows.clear();
-        self.statistic_rows.clear();
-        self.formation_rows.clear();
-        self.terrain_rows.clear();
-        self.event_rows.clear();
         Ok(())
     }
 
@@ -302,7 +313,7 @@ impl StorageWriter {
         layout: &Layout,
         identities: &Identities,
     ) -> Result<TempDir> {
-        self.flush()?;
+        self.write_batches(true)?;
         // A table nothing was written to is left out of the container.
         for table in [
             &mut self.units,
@@ -352,27 +363,35 @@ impl StorageWriter {
     }
 }
 
-/// Writes one row group of a table, opening its member on the first rows.
-fn write_buffer(
+/// Feed a table independently of the others, opening its member on the
+/// first rows. A group can end exactly on a previous batch boundary.
+fn write_buffer<T>(
     directory: &Path,
     writer: &mut Option<ArrowWriter<File>>,
     track: Track,
-    batch: Option<RecordBatch>,
+    rows: &mut Vec<T>,
+    encode: fn(&[T]) -> Result<Option<RecordBatch>>,
+    end_group: bool,
 ) -> Result<()> {
-    let Some(batch) = batch else {
+    if !end_group && rows.len() < ROWS_PER_BATCH {
         return Ok(());
-    };
-    if writer.is_none() {
-        let (name, schema) = track
-            .table()
-            .ok_or_else(|| Error::invalid("a row group was written to a non-table member"))?;
-        *writer = Some(create_member(directory.join(name), schema, track)?);
     }
-    let writer = writer
-        .as_mut()
-        .ok_or_else(|| Error::invalid("Parquet member writer is closed"))?;
-    writer.write(&batch)?;
-    writer.flush()?;
+    if let Some(batch) = encode(rows)? {
+        if writer.is_none() {
+            let (name, schema) = track
+                .table()
+                .ok_or_else(|| Error::invalid("a row group was written to a non-table member"))?;
+            *writer = Some(create_member(directory.join(name), schema, track)?);
+        }
+        writer
+            .as_mut()
+            .ok_or_else(|| Error::invalid("Parquet member writer is closed"))?
+            .write(&batch)?;
+        rows.clear();
+    }
+    if end_group && let Some(writer) = writer {
+        writer.flush()?;
+    }
     Ok(())
 }
 

@@ -401,22 +401,31 @@ fn published_and_unrelated_queries_skip_corrupt_state() {
 }
 
 #[test]
-fn instruments_appended_after_tick_1024_stay_in_its_window() {
+fn table_batches_and_instruments_stay_in_their_tick_window() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("tick-window.mcfr");
     let mut writer =
         McfrWriter::create(&path, Producer::Game, game_build(), &context(), &layout()).unwrap();
     let snapshot = state(75);
-    let events = TransitionEvents { events: Vec::new() };
+    // Two full batches early in the first window, with no buffered tail
+    // when tick 1024 closes the group. One event starts the next group.
+    let empty = TransitionEvents { events: Vec::new() };
+    let one = damage_events();
+    let batch = TransitionEvents {
+        events: vec![one.events[0].clone(); 8192],
+    };
     let sample = ExpRange {
         target: Some(ObjectRef::new(ObjectKind::Unit, 1)),
         before: vec![1],
         added: vec![2],
     };
     for tick in 1..=1025 {
-        writer
-            .append_canonical_tick_ref(&snapshot, &events)
-            .unwrap();
+        let events = match tick {
+            1 | 2 => &batch,
+            1025 => &one,
+            _ => &empty,
+        };
+        writer.append_canonical_tick_ref(&snapshot, events).unwrap();
         if tick >= 1023 {
             writer
                 .append_instrument(std::slice::from_ref(&sample))
@@ -432,6 +441,9 @@ fn instruments_appended_after_tick_1024_stay_in_its_window() {
         .finish(&test_settlement(), &identities(&snapshot))
         .unwrap();
     let reader = McfrReader::open(&path).unwrap();
+    assert_eq!(reader.events(2).unwrap(), batch);
+    assert_eq!(reader.events(1024).unwrap(), empty);
+    assert_eq!(reader.events(1025).unwrap(), one);
     let observed = reader.instrument::<ExpRange>().unwrap().unwrap();
     assert_eq!(
         observed.iter().map(|(tick, _)| *tick).collect::<Vec<_>>(),
@@ -441,6 +453,7 @@ fn instruments_appended_after_tick_1024_stay_in_its_window() {
     for (member, expected) in [
         ("ticks.parquet", [1024, 1]),
         ("units.parquet", [2048, 2]),
+        ("events.parquet", [16384, 1]),
         ("instrument/exp_range.parquet", [3, 1]),
     ] {
         let mut bytes = Vec::new();
