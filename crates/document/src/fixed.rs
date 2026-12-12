@@ -17,17 +17,11 @@ pub fn fpcs_sqrt_fastest(value: i64) -> i64 {
     if value == 0 {
         return 0;
     }
-    let exponent = 31 - i32::try_from(value.leading_zeros()).unwrap_or(64);
-    let normalized = if exponent >= 0 {
-        value >> exponent
-    } else {
-        value.wrapping_shl(exponent.unsigned_abs())
-    };
-    let mut variable = (i64::from_ne_bytes(0xC000_0000_0000_0000_u64.to_ne_bytes())
-        .wrapping_add(normalized.wrapping_shl(30)))
-        >> 32;
-    let coefficient = variable;
-    variable = variable.wrapping_mul(0x0664_5730);
+    // The polynomial reads just the 30 bits below the leading one.
+    // Align that one to bit 63 and discard it after shifting the fraction.
+    let leading = value.leading_zeros();
+    let coefficient = ((value << leading) >> 33) & 0x3fff_ffff;
+    let mut variable = coefficient.wrapping_mul(0x0664_5730);
     variable =
         (i64::from_ne_bytes(0xF90F_54C4_0000_0000_u64.to_ne_bytes()).wrapping_add(variable)) >> 32;
     let coefficient = coefficient.wrapping_shl(2);
@@ -35,19 +29,16 @@ pub fn fpcs_sqrt_fastest(value: i64) -> i64 {
     variable = (0x1FDA_0F0B_0000_0000_i64.wrapping_add(variable)) >> 32;
     variable = coefficient.wrapping_mul(variable);
     variable = (0x4000_0000_0000_0000_i64.wrapping_add(variable)) >> 32;
-    let odd_factor = if exponent & 1 == 0 {
-        Q32_ONE
-    } else {
+    // The Q32.32 exponent is 31 - leading, odd for an even leading count.
+    let odd_factor = if leading & 1 == 0 {
         0x0001_6A09_E664
-    };
-    let mut result = odd_factor.wrapping_mul(variable) >> 30;
-    result &= !3;
-    let half_exponent = exponent >> 1;
-    if half_exponent >= 0 {
-        result.wrapping_shl(half_exponent.cast_unsigned())
     } else {
-        result >> half_exponent.unsigned_abs()
-    }
+        Q32_ONE
+    };
+    let result = (odd_factor.wrapping_mul(variable) >> 30) & !3;
+    // floor((31 - leading) / 2) = 15 - floor(leading / 2). The shift
+    // by 30 above leaves ample headroom to apply the left shift first.
+    (result << 15) >> (leading / 2)
 }
 
 /// Raw Q32.32 product, including the wraparound used by the RVO solver.
@@ -195,6 +186,22 @@ pub fn q32_to_f64_rounded(raw: i64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn square_root_keeps_the_polynomial_at_exponent_boundaries() {
+        assert_eq!(fpcs_sqrt_fastest(i64::MIN), i64::MIN + 1);
+        assert_eq!(fpcs_sqrt_fastest(-1), i64::MIN + 1);
+        assert_eq!(fpcs_sqrt_fastest(0), 0);
+        for k in 0..=31 {
+            // The square root of 4^k raw is 2^(k+16) raw.
+            assert_eq!(fpcs_sqrt_fastest(1 << (2 * k)), 1 << (k + 16));
+        }
+        // The polynomial discards two low bits before rescaling.
+        assert_eq!(fpcs_sqrt_fastest(2), 92_681);
+        assert_eq!(fpcs_sqrt_fastest(Q32_ONE - 1), Q32_ONE - 6);
+        assert_eq!(fpcs_sqrt_fastest(Q32_ONE + 1), Q32_ONE);
+        assert_eq!(fpcs_sqrt_fastest(i64::MAX), 199_032_864_636_928);
+    }
 
     #[test]
     fn raw_products_keep_the_middle_bits_even_at_sentinels() {
