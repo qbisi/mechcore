@@ -169,6 +169,11 @@ pub(in crate::fight) fn q32_distance_within(
 }
 
 pub(in crate::fight) fn space_to_q32(value: i64) -> i64 {
+    // Map coordinates and attack ranges fit in the integer half of Q32.32.
+    // Keep the wider calculation for outliers, including saturated ranges.
+    if let Some(scaled) = value.checked_mul(Q32_ONE) {
+        return scaled / SPACE_UNITS_PER_METER;
+    }
     i64::try_from(i128::from(value) * i128::from(Q32_ONE) / i128::from(SPACE_UNITS_PER_METER))
         .unwrap_or(if value < 0 { i64::MIN } else { i64::MAX })
 }
@@ -498,6 +503,30 @@ pub(in crate::fight) fn direction_degrees_q32_raw(dx: i64, dz: i64) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::fpcs_pow_fastest;
+
+    #[test]
+    fn space_conversion_truncates_towards_zero_on_both_sides_of_the_fast_path() {
+        use super::{Q32_ONE, SPACE_UNITS_PER_METER, space_to_q32};
+        for value in [
+            i64::MIN,
+            i64::from(i32::MIN) - 1,
+            i64::from(i32::MIN),
+            -1001,
+            -1,
+            0,
+            1,
+            1001,
+            i64::from(i32::MAX),
+            i64::from(i32::MAX) + 1,
+            i64::MAX,
+        ] {
+            let wide = i128::from(value) * i128::from(Q32_ONE) / i128::from(SPACE_UNITS_PER_METER);
+            assert_eq!(
+                i128::from(space_to_q32(value)),
+                wide.clamp(i128::from(i64::MIN), i128::from(i64::MAX))
+            );
+        }
+    }
 
     #[test]
     fn line_overlap_preserves_native_cross_square_overflow() {
