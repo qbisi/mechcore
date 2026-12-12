@@ -9,6 +9,7 @@ fields set of those), and the `buffDatas` row it adds. `extract-equipment-effect
 """
 
 import build_data
+from build_data import raw, signed_reading
 
 # The fields of a source its `BuffCycleController` reads, written under
 # `buff_cycle` when set; `max` and the times are Q32.32.
@@ -63,15 +64,6 @@ BUFF_RATES = {"amplifyDamageRate", "damageChangeRate", "speedChangeRate", "maxLi
 BUFF_DESCRIPTIVE = {"id", "name", "isTestData", "duration", "effectType"}
 
 
-def raw(value):
-    return value["m_rawValue"] if isinstance(value, dict) else value
-
-
-def reading(value):
-    text = f"{value / (1 << 32):+.4f}".rstrip("0").rstrip(".")
-    return f"  # {text}"
-
-
 def set_fields(row, fields):
     return [field for field in fields if raw(row.get(field)) not in (0, False, None, "", [], {})]
 
@@ -81,7 +73,7 @@ def buff_lines(row, buffs, indent="    "):
     lines = [
         f"{indent}buff_trigger: {row['buffTechTrigger']}",
         f"{indent}buff_targets: [{', '.join(map(str, row['effectTargetTypes']))}]",
-        f"{indent}probability: {raw(row['probability'])}{reading(raw(row['probability']))}",
+        f"{indent}probability: {raw(row['probability'])}{signed_reading(raw(row['probability']))}",
     ]
     cycle = set_fields(row, SOURCE_CYCLE)
     if cycle:
@@ -91,7 +83,7 @@ def buff_lines(row, buffs, indent="    "):
             if isinstance(value, bool):
                 lines.append(f"{indent}  {SOURCE_CYCLE[field]}: {str(value).lower()}")
             elif field in SOURCE_CYCLE_RATES:
-                lines.append(f"{indent}  {SOURCE_CYCLE[field]}: {value}{reading(value)}")
+                lines.append(f"{indent}  {SOURCE_CYCLE[field]}: {value}{signed_reading(value)}")
             else:
                 lines.append(f"{indent}  {SOURCE_CYCLE[field]}: {value}")
     special = set_fields(row, SOURCE_OTHER)
@@ -101,7 +93,7 @@ def buff_lines(row, buffs, indent="    "):
         lines.append(f"{indent}buff_range_item:")
         for field, name in SOURCE_RANGE_ITEM.items():
             value = raw(row[field])
-            lines.append(f"{indent}  {name}: {value}{reading(value) if field == 'triggerLifeTime' else ''}")
+            lines.append(f"{indent}  {name}: {value}{signed_reading(value) if field == 'triggerLifeTime' else ''}")
         lines += buff_row_lines(buffs[row["triggerRangeItemBuffId"]], f"{indent}  ")
     return lines + buff_row_lines(buffs[row["buffID"]], indent)
 
@@ -112,20 +104,20 @@ def buff_row_lines(buff, indent):
         f"{indent}buff:",
         f"{indent}  id: {buff['id']}",
         *build_data.name_lines(buff, f"{indent}  "),
-        f"{indent}  duration: {raw(buff['duration'])}{reading(raw(buff['duration']))}",
+        f"{indent}  duration: {raw(buff['duration'])}{signed_reading(raw(buff['duration']))}",
     ]
     for field, name in BUFF_READ.items():
         value = raw(buff[field])
         if isinstance(value, bool):
             lines.append(f"{indent}  {name}: {str(value).lower()}")
         elif field in BUFF_RATES:
-            lines.append(f"{indent}  {name}: {value}{reading(value) if value else ''}")
+            lines.append(f"{indent}  {name}: {value}{signed_reading(value) if value else ''}")
         else:
             lines.append(f"{indent}  {name}: {value}")
     for field, name in BUFF_OPTIONAL_RATES.items():
         value = raw(buff.get(field, 0))
         if value:
-            lines.append(f"{indent}  {name}: {value}{reading(value)}")
+            lines.append(f"{indent}  {name}: {value}{signed_reading(value)}")
     special = set_fields(
         buff,
         [field for field in buff if field not in BUFF_READ and field not in BUFF_OPTIONAL_RATES and field not in BUFF_DESCRIPTIVE],

@@ -28,24 +28,14 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import build_data  # noqa: E402
+from build_data import ONE, raw, signed_reading  # noqa: E402
 import catalog_metadata  # noqa: E402
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
 OUTPUT = catalog_metadata.extract_dir() / "towers.yaml"
 TRAINING_GROUND = 1021
-ONE = 1 << 32
 # The fields that may differ between the five rows. Everything else is the
 # one buff, and has to agree.
 PER_ROW = {"id", "duration", "name"}
-
-
-def raw(value):
-    return value["m_rawValue"] if isinstance(value, dict) else value
-
-
-def reading(value):
-    text = f"{value / ONE:+.4f}".rstrip("0").rstrip(".")
-    return f"  # {text}"
 
 
 def metres(value):
@@ -127,9 +117,9 @@ def render(structure):
         f"  max_additive_stack: {first['maxAdditiveStack']}",
         f"  can_affect_construction: {str(first['canAffectConstruction']).lower()}",
         f"  clear_when_technologies_disabled: {str(first['isClearSelfBuffWhenDisableTech']).lower()}",
-        f"  move_speed_rate: {raw(first['speedChangeRate'])}{reading(raw(first['speedChangeRate']))}",
-        f"  damage_rate: {raw(first['damageChangeRate'])}{reading(raw(first['damageChangeRate']))}",
-        f"  amplify_damage_rate: {raw(first['amplifyDamageRate'])}{reading(raw(first['amplifyDamageRate']))}",
+        f"  move_speed_rate: {raw(first['speedChangeRate'])}{signed_reading(raw(first['speedChangeRate']))}",
+        f"  damage_rate: {raw(first['damageChangeRate'])}{signed_reading(raw(first['damageChangeRate']))}",
+        f"  amplify_damage_rate: {raw(first['amplifyDamageRate'])}{signed_reading(raw(first['amplifyDamageRate']))}",
     ]
     if "canAffectTower" in first:
         lines.append(f"  can_affect_tower: {str(first['canAffectTower']).lower()}")

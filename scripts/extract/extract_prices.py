@@ -22,7 +22,6 @@ It writes `unit_techs`, `unit_prices`, `unit_experience`, `reactor_damage`,
 `officers` and `economy` into the active extract staging directory.
 """
 import pathlib
-import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
@@ -30,7 +29,6 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import build_data  # noqa: E402
 import catalog_metadata  # noqa: E402
 
-CONTRAPTION_TYPES = {10001: "shield", 20001: "missile", 30001: "interceptor"}
 # `limitedScene` lists the modes an item can be offered in, and every card a
 # ranked replay records carries this one.
 STANDARD_SCENE = 1
@@ -43,7 +41,6 @@ OPENING_SCOPE = 2
 # The map `docs/spec/document/layout.md` treats as the 1v1 reference, whose research centre
 # offers what every versus map offers.
 STANDARD_MAP = 1001
-ROOT = pathlib.Path(__file__).resolve().parents[2]
 OUT = catalog_metadata.extract_dir()
 UNIT_TECHS = OUT / "unit_techs.yaml"
 REINFORCE = OUT / "reinforce_items.yaml"
@@ -89,7 +86,7 @@ def contraption_prices():
     """What releasing each contraption costs, by `ContraptionData` id."""
     rows = group_rows("ContraptionGroupData")
     return {identifier: (rows[identifier].get("name"), rows[identifier]["supply"])
-            for identifier in sorted(CONTRAPTION_TYPES)}
+            for identifier in sorted(catalog_metadata.CONTRAPTION_SPECS)}
 
 
 def reinforce_items(group):
@@ -167,13 +164,6 @@ def yaml_units(rows, body):
     lines.extend(body)
     return "\n".join(lines) + "\n"
 
-
-# The three a layout can name, in the crate's own words.
-CONSTRUCTION_TYPES = {
-    1: "defensive_wall",
-    2: "anti_armor_turret",
-    3: "rapid_fire_turret",
-}
 
 GRANTS = (
     ("commander_skills", "commanderSkillIds"),
@@ -525,16 +515,18 @@ def write_economy(structure, contraptions, config):
               "# object of `level0`.",
               "contraptions:"]
     for identifier, (name, supply) in sorted(contraptions.items()):
-        lines.append(f"  - {{type: {CONTRAPTION_TYPES[identifier]}, id: {identifier}, "
+        type_name, _ = catalog_metadata.CONTRAPTION_SPECS[identifier]
+        lines.append(f"  - {{type: {type_name}, id: {identifier}, "
                      f"name: {yaml_scalar(name)}, supply: {supply}}}")
     lines += ["", "# What recovering a construction pays back. Unlike a unit's,",
               "# this is a property of the construction and not of its history.",
               "constructions:"]
     seen = set()
     for row in sorted(structure["constructionDatas"], key=lambda row: row["id"]):
-        name = CONSTRUCTION_TYPES.get(row["id"])
-        if name is None or name in seen:
+        spec = catalog_metadata.CONSTRUCTION_SPECS.get(row["id"])
+        if spec is None or spec[0] in seen:
             continue
+        name = spec[0]
         seen.add(name)
         lines.append(f"  - {{type: {name}, id: {row['id']}, "
                      f"recovers: {row.get('sellSupply', 0)}}}")

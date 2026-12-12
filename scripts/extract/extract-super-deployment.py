@@ -16,16 +16,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_data  # noqa: E402
+from build_data import signed_reading  # noqa: E402
 import catalog_metadata  # noqa: E402
-
-ROOT = Path(__file__).resolve().parents[2]
 
 
 def render():
     config = build_data.level0("Config")
     travel_time = config["superDeploymentTravelTime"]
     life_rate = config["superDeploymentLifeRate"]["m_rawValue"]
-    reading = f"{life_rate / (1 << 32):+.4f}".rstrip("0").rstrip(".")
     return "\n".join([
         "schema: mechcore.super_deployment",
         "",
@@ -34,7 +32,7 @@ def render():
         "# docs/rules/super_deployment.md states what each field means.",
         "",
         f"travel_time: {travel_time}",
-        f"life_rate: {life_rate}  # {reading}",
+        f"life_rate: {life_rate}{signed_reading(life_rate)}",
     ]) + "\n"
 
 

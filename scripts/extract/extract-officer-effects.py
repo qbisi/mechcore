@@ -24,10 +24,10 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import build_data  # noqa: E402
+from build_data import ONE  # noqa: E402
 import catalog_metadata  # noqa: E402
 from extract_prices import standard_officers  # noqa: E402
 
-REPOSITORY = pathlib.Path(__file__).resolve().parents[2]
 OUT = catalog_metadata.extract_dir()
 OUTPUT = OUT / "officer_effects.yaml"
 UNIT_TECHS = OUT / "unit_techs.yaml"
@@ -63,11 +63,10 @@ INTEGERS = (
     ("speed_value", "speedChangeValue"),
     ("extra_life", "extraLife"),
 )
-ONE = 1 << 32
 
 
 def unit_names() -> dict[int, str]:
-    """Unit IDs to the type names a document writes, from the tracked table."""
+    """Unit IDs to the type names a document writes, from the staged unit_techs.yaml."""
     names = {}
     unit_id = None
     for line in UNIT_TECHS.read_text().splitlines():

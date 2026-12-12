@@ -35,14 +35,13 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import build_data  # noqa: E402
+from build_data import ONE, raw  # noqa: E402
 import catalog_metadata  # noqa: E402
 from buff_rows import SOURCE_CLIENT, SOURCE_CYCLE, SOURCE_OTHER, SOURCE_RANGE_ITEM, buff_lines, buff_row_lines  # noqa: E402
 
-REPOSITORY = pathlib.Path(__file__).resolve().parents[2]
 OUT = catalog_metadata.extract_dir()
 OUTPUT = OUT / "technology_effects.yaml"
 UNIT_TECHS = OUT / "unit_techs.yaml"
-ONE = 1 << 32
 
 # The effect lists this table carries, by the build's field. A
 # `speedChangeValue` is a plain integer for the same reason an officer's is:
@@ -387,10 +386,6 @@ INTEGERS = {"speed_value", "min_attack_range_value", "reduce_damage_value", "pro
             "kill_explosion_damage", "spawn_shield_energy"}
 
 
-def raw(value):
-    return value["m_rawValue"] if isinstance(value, dict) else value
-
-
 def rows_by_id() -> dict[int, dict]:
     """Every technology row of every list, by id."""
     rows = {}
@@ -447,7 +442,7 @@ def described(row: dict) -> str | None:
 
 
 def technologies() -> dict[int, str]:
-    """Every technology the tracked table knows, with the unit that owns it."""
+    """Every technology in the staged unit_techs.yaml and the unit that owns it."""
     owned = {}
     unit = None
     for line in UNIT_TECHS.read_text().splitlines():
@@ -463,8 +458,6 @@ def technologies() -> dict[int, str]:
 def reading(field: str, value: int) -> str:
     if field in INTEGERS:
         return str(value)
-    if field in RATES:
-        return f"{value / ONE:+.6g}"
     return f"{value / ONE:+.6g}"
 
 

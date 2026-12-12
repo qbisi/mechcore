@@ -34,12 +34,11 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import build_data  # noqa: E402
+from build_data import ONE  # noqa: E402
 import catalog_metadata  # noqa: E402
 from extract_opening import MAPS  # noqa: E402
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
 OUTPUT = catalog_metadata.extract_dir() / "maps.yaml"
-ONE = 1 << 32
 FACINGS = ["forward", "right", "back", "left"]
 
 

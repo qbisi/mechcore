@@ -20,7 +20,7 @@ recording studies; the earlier native archive remains in Git history.
 | `export-replay-corpus.py` | converts a local native GRBR directory (`--replay-dir`) into match YAML, writes each match back as a replay and converts it again, failing on any mismatch |
 | `verify-matches.py` | runs `mechcore verify` in parallel stdin batches over `work/replay/tournaments/` + `work/replay/matches/` (or `--match-dir` recursively), summarizes per-build pass counts and transition coverage, and lists differing or refused rounds |
 | `test_verify_matches.py` | checks recursive match discovery, `build:` header filtering, and stdin-batched summarization without requiring a corpus checkout |
-| `match-replays.py` | fights every round of local native replays (`--replay-dir`) and their converted match files (`--match-dir`) in the game and compares the two |
+| `match-replays.py` | compares local native replays (`--replay-dir`) with their converted matches (`--match-dir`) in the game, or checks existing recordings with `--recordings`. Run with `uv run --with pyyaml python scripts/corpus/match-replays.py` |
 
 These scripts are manual research tools. Automatic tournament verification
 lives in [mechcore-replay](https://github.com/qbisi/mechcore-replay): newly

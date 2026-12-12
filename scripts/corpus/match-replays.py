@@ -4,11 +4,11 @@
 ``mechcore convert <match.yaml> --to grbr <replay.grbr>`` writes a match back as
 a replay that converts to the same match again. This asks the other half:
 whether the game plays that replay as it plays the match's own. For every
-match ``scripts/corpus/export-replay-corpus.py`` writes under
-``work/match/<version>/``, the replay of the same basename in
-``work/replay/replays/<version>/`` and the replay the match writes are fought
-round by round headlessly (``game record --round``), and each pair of
-recordings is compared tick for tick, physics and content.
+match ``scripts/corpus/export-replay-corpus.py`` writes to ``--match-dir``,
+the original replay of the same basename in ``--replay-dir`` and the replay
+the match writes are fought round by round headlessly
+(``convert <replay.grbr> --to mcfr --backend game --round <n> <out.mcfr>``).
+The CLI compares each pair's content hashes and reports the first divergent tick.
 
 Each round is recorded by one command against a game that lingers between
 them, started headless when none answers; a round the game refuses is
@@ -17,13 +17,13 @@ disk is kept, so an interrupted run resumes where it stopped. What the game
 logged while recording a match is kept beside the recordings as
 ``game-<n>.log``, since the game names every decision it refused there.
 
-Run from anywhere inside the checkout, with the game installed:
+Run from the repository root with PyYAML, the game and a local GRBR archive.
+``replay.py sync`` retrieves match documents only.
 
     cargo build --release -p mechcore
-    python3 scripts/corpus/replay.py sync
-    python3 scripts/corpus/export-replay-corpus.py
-    python3 scripts/corpus/match-replays.py
-    python3 scripts/corpus/match-replays.py --only Chemtrails --json
+    python3 scripts/corpus/export-replay-corpus.py --replay-dir <grbr-dir>
+    uv run --with pyyaml python scripts/corpus/match-replays.py --replay-dir <grbr-dir>
+    uv run --with pyyaml python scripts/corpus/match-replays.py --replay-dir <grbr-dir> --only Chemtrails --json
 
 A round in which a side concedes is listed and not compared: a concession made
 during the fight ends it at a moment the match does not record.
@@ -45,6 +45,7 @@ equal, and states every leaf the fight decides as the match document does.
 from __future__ import annotations
 
 import argparse
+from functools import lru_cache
 import json
 import os
 from pathlib import Path
@@ -52,8 +53,12 @@ import re
 import subprocess
 import sys
 
+import yaml
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_data  # noqa: E402
+import replay  # noqa: E402
 
 
 def parse_arguments(root: Path) -> argparse.Namespace:
@@ -89,36 +94,28 @@ def parse_arguments(root: Path) -> argparse.Namespace:
     return parser.parse_args()
 
 
-def rounds_of(match_doc: Path) -> tuple[list[int], set[int]]:
-    """The rounds a match decides, and those of them in which a side concedes.
-
-    A concession is kept as its round's last decision, but one made during the
-    fight ends it at a moment the match does not record, so such a round is not
-    compared."""
-    text = match_doc.read_text(encoding="utf-8")
-    rounds, conceded = [], set()
-    for segment in re.split(r"^---$", text, flags=re.MULTILINE):
-        found = re.match(r"\s*kind: action\nround: (\d+)$", segment, flags=re.MULTILINE)
-        if found and int(found.group(1)) >= 1:
-            rounds.append(int(found.group(1)))
-            if re.search(r"^- \{type: concede\}$", segment, flags=re.MULTILINE):
-                conceded.add(int(found.group(1)))
-    return sorted(rounds), conceded
-
-
 FIELDS = ("core_damage", "exp", "contraptions", "standing")
 """The leaves a fight decides, as ``match.md`` names them."""
 
 
-def states(match_doc: Path) -> dict[int, dict]:
-    """Each state segment of a match document, by the round it opens."""
-    text = match_doc.read_text(encoding="utf-8")
-    found = {}
-    for segment in re.split(r"^---$", text, flags=re.MULTILINE):
-        if re.match(r"\s*kind: state\n", segment):
-            state = parse_yaml(segment)
-            found[state["round"]] = state
-    return found
+@lru_cache(maxsize=1)
+def match_rounds(match_doc: Path) -> tuple[list[int], set[int], dict[int, dict]]:
+    """Read a match once, including consecutive --recordings from the same match."""
+    segments, _ = replay.read_match(match_doc)
+    rounds, conceded, states = [], set(), {}
+    for segment in segments[1:]:
+        if segment["kind"] == "state":
+            states[segment["round"]] = segment
+        elif segment["kind"] == "action" and segment["round"] > 0:
+            number = segment["round"]
+            rounds.append(number)
+            if any(
+                action["type"] == "concede"
+                for side in ("blue", "red")
+                for action in segment[side]
+            ):
+                conceded.add(number)
+    return rounds, conceded, states
 
 
 def fight_leaves(mechcore: Path, recording: str, cores: dict, number: int) -> dict:
@@ -132,7 +129,7 @@ def fight_leaves(mechcore: Path, recording: str, cores: dict, number: int) -> di
     if result.returncode != 0:
         refused = "not converted: " + reason(result.stdout + result.stderr)
         return {field: refused for field in FIELDS}
-    fight = parse_yaml(result.stdout)
+    fight = yaml.safe_load(result.stdout)
     before, after = cores[number], cores[number + 1]
     compared = {field: [] for field in FIELDS}
     for side in ("blue", "red"):
@@ -219,106 +216,7 @@ def fight_leaves(mechcore: Path, recording: str, cores: dict, number: int) -> di
     return {field: "; ".join(found) or "equal" for field, found in compared.items()}
 
 
-def parse_yaml(text: str):
-    """The YAML subset mechcore's canonical writer spells a document in: block
-    mappings and sequences, flow collections and plain scalars. A match
-    document's header, which can quote a player's name, is not read."""
-    lines = [
-        line.rstrip()
-        for line in text.splitlines()
-        if line.strip() and line.strip() != "---" and not line.lstrip().startswith("#")
-    ]
-    value, _ = parse_block(lines, 0, 0)
-    return value
-
-
-def parse_block(lines: list[str], at: int, indent: int):
-    if at < len(lines) and lines[at][indent:].startswith("- "):
-        items = []
-        while at < len(lines) and indent_of(lines[at]) == indent and lines[at][indent:].startswith("- "):
-            rest = lines[at][indent + 2 :]
-            if re.match(r"^[\w]+:( |$)", rest) and not rest.startswith("{"):
-                # A block mapping inside a sequence item.
-                item, at = parse_block([" " * (indent + 2) + rest] + lines[at + 1 :], 0, indent + 2)
-                items.append(item)
-                continue
-            items.append(parse_flow(rest))
-            at += 1
-        return items, at
-    mapping = {}
-    while at < len(lines) and indent_of(lines[at]) == indent:
-        key, _, rest = lines[at][indent:].partition(":")
-        rest = rest.strip()
-        at += 1
-        if rest:
-            mapping[scalar(key)] = parse_flow(rest)
-        elif at < len(lines) and indent_of(lines[at]) == indent and lines[at][indent:].startswith("- "):
-            mapping[scalar(key)], at = parse_block(lines, at, indent)
-        elif at < len(lines) and indent_of(lines[at]) > indent:
-            mapping[scalar(key)], at = parse_block(lines, at, indent_of(lines[at]))
-        else:
-            mapping[scalar(key)] = None
-    return mapping, at
-
-
-def indent_of(line: str) -> int:
-    return len(line) - len(line.lstrip(" "))
-
-
-def parse_flow(text: str):
-    """One value written on one line: a flow collection or a plain scalar."""
-    if not text.startswith(("{", "[")):
-        return scalar(text)
-    value, at = flow_at(text, 0)
-    if text[at:].strip():
-        raise ValueError(f"unread YAML after {text[:at]!r}")
-    return value
-
-
-def flow_at(text: str, at: int):
-    """The flow value starting at ``at``, and where it ends."""
-    while text[at] == " ":
-        at += 1
-    opener = text[at]
-    if opener in "{[":
-        closer = "}" if opener == "{" else "]"
-        collection = {} if opener == "{" else []
-        at += 1
-        while True:
-            while text[at] in " ,":
-                at += 1
-            if text[at] == closer:
-                return collection, at + 1
-            if opener == "{":
-                colon = text.index(":", at)
-                key = scalar(text[at:colon])
-                collection[key], at = flow_at(text, colon + 1)
-            else:
-                item, at = flow_at(text, at)
-                collection.append(item)
-    if opener in "'\"":
-        end = text.index(opener, at + 1)
-        return text[at + 1 : end], end + 1
-    end = at
-    while end < len(text) and text[end] not in ",]}":
-        end += 1
-    return scalar(text[at:end]), end
-
-
-def scalar(text: str):
-    text = text.strip()
-    if re.fullmatch(r"-?\d+", text):
-        return int(text)
-    if text in ("true", "false"):
-        return text == "true"
-    if text in ("null", "~"):
-        return None
-    if len(text) >= 2 and text[0] == text[-1] and text[0] in "'\"":
-        return text[1:-1]
-    return text
-
-
-def check_recordings(arguments: argparse.Namespace, matches: list[Path]) -> int:
+def check_recordings(arguments: argparse.Namespace, matches: dict[int, Path]) -> int:
     """The comparison of what each fight decided alone, over recordings
     already made, reported per field."""
     compared = 0
@@ -326,11 +224,12 @@ def check_recordings(arguments: argparse.Namespace, matches: list[Path]) -> int:
     whole = 0
     for recording in sorted(arguments.recordings.glob("m*-r*.mcfr")):
         found = re.fullmatch(r"m(\d+)-r(\d+)", recording.stem)
-        if not found or int(found.group(1)) >= len(matches):
+        if not found or int(found.group(1)) not in matches:
             continue
         match_doc, number = matches[int(found.group(1))], int(found.group(2))
         entry = {"match": match_doc.stem, "round": number}
-        entry.update(fight_leaves(arguments.mechcore, str(recording), states(match_doc), number))
+        _, _, cores = match_rounds(match_doc)
+        entry.update(fight_leaves(arguments.mechcore, str(recording), cores, number))
         compared += 1
         for field in FIELDS:
             equal[field] += entry[field] == "equal"
@@ -365,18 +264,16 @@ def reason(output: str) -> str:
     return output.strip()[-400:]
 
 
-def record(mechcore: Path, steps: list[dict], folder: Path, to: str = "mcfr") -> dict[int, str]:
-    """Records each step's replay round in the game, one command each,
-    converted `to` a recording or to the fight document the recording states;
-    a refused step does not stop the ones after it. Answers the refusal of
-    each step that failed, by position."""
+def record(mechcore: Path, steps: list[dict], folder: Path) -> dict[int, str]:
+    """Record each replay round as MCFR and return refusals by step index.
+    A refused step does not stop the ones after it."""
     failed: dict[int, str] = {}
     start = GAME_LOG.stat().st_size if game_running() and GAME_LOG.exists() else 0
     for index, step in enumerate(steps):
         if Path(step["output"]).exists():
             continue
         command = [
-            str(mechcore), "convert", step["grbr"], "--to", to, "--backend", "game",
+            str(mechcore), "convert", step["grbr"], "--to", "mcfr", "--backend", "game",
             "--round", str(step["round"]), step["output"],
         ]
         result = run(command)
@@ -478,19 +375,21 @@ def main() -> int:
     arguments = parse_arguments(root)
     version = arguments.version or build_data.configured_build()
     match_root = (arguments.match_dir or (root / "work/match" / version)).resolve()
-    matches = sorted(match_root.rglob("*.yaml"))
-    replays = (arguments.replay_dir or (root / "work/replay/replays" / version)).resolve()
-    if arguments.only:
-        matches = [match_doc for match_doc in matches if arguments.only in match_doc.name]
+    # Recording names use the index in the complete directory, before --only.
+    matches = {
+        index: path
+        for index, path in enumerate(sorted(match_root.rglob("*.yaml")))
+        if not arguments.only or arguments.only in path.name
+    }
     if not matches:
         print(f"no match documents under {match_root}", file=sys.stderr)
         return 1
     if arguments.recordings:
-        # The numbering counts every match document, so a filter would move it.
-        return check_recordings(arguments, sorted(match_root.rglob("*.yaml")))
+        return check_recordings(arguments, matches)
 
+    replays = (arguments.replay_dir or (root / "work/replay/replays" / version)).resolve()
     results = []
-    for match_doc in matches:
+    for match_doc in matches.values():
         folder = arguments.out / match_doc.stem
         folder.mkdir(parents=True, exist_ok=True)
         written = folder / "written.grbr"
@@ -505,7 +404,7 @@ def main() -> int:
                 "--force",
             ]
         )
-        numbers, conceded = rounds_of(match_doc)
+        numbers, conceded, cores = match_rounds(match_doc)
         skipped = [
             {"match": match_doc.stem, "round": number, "conceded": True} for number in conceded
         ]
@@ -529,7 +428,6 @@ def main() -> int:
                         }
                     )
             failed = record(arguments.mechcore, steps, folder)
-            cores = states(match_doc)
             for at, entry in enumerate(entries):
                 left, right = 2 * at, 2 * at + 1
                 if left in failed or right in failed:
