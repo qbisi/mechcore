@@ -233,7 +233,7 @@ S(1) = 第一次原生逻辑推进完成后的完整世界状态
       "origin": {
         "ignited_by": { "id": 1, "kind": "unit" },
         "kind": "ignited_oil",
-        "oil_origin": { "kind": "standing_oil", "layout_ordinal": 0, "sub_index": 2 }
+        "oil_origin": { "kind": "standing_oil", "layout_ordinal": 0, "sub_index": 2, "team_id": 1 }
       },
       "team_id": 0,
       "terrain_id": 2,
@@ -332,7 +332,7 @@ S(1) = 第一次原生逻辑推进完成后的完整世界状态
      - `{ kind: "battle_skill", skill_id: u64, sub_index: u32 }`（本回合地形战场技能生成的地块，`sub_index` 为 `0`-based 子效果下标）；
      - `{ kind: "standing_oil", layout_ordinal: u32, sub_index: u32 }`（跨回合滞留油田地块，`layout_ordinal` 指向 `layout.json` 对应阵营 `battle_skills` 下标，`sub_index ∈ 0..=6`）；
      - `{ kind: "unit", owner: ObjectRef }`（由单位技能或死亡效果直接留下的地形，如火焰、酸液、沙雾 `fog_sand`）；
-     - `{ ignited_by: ObjectRef, kind: "ignited_oil", oil_origin: OilOrigin }`（由油田被引燃转换而成的火焰地形，同时保留引燃者 `ignited_by` 与原油田来源 `oil_origin`：`ignited_by` 合法类型为 `unit`（单位火伤引燃）、`battle_skill`（战场技能引燃）或 `terrain`（相邻火焰地形连锁引燃，直接引用触发连锁引燃的相邻火焰 `terrain(terrain_id)`）；`OilOrigin` 为 `{ kind: "battle_skill", skill_id: u64, sub_index: u32 }` 或 `{ kind: "standing_oil", layout_ordinal: u32, sub_index: u32 }`）。
+     - `{ ignited_by: ObjectRef, kind: "ignited_oil", oil_origin: OilOrigin }`（由油田被引燃转换而成的火焰地形，同时保留引燃者 `ignited_by` 与原油田来源 `oil_origin`：`ignited_by` 合法类型为 `unit`（单位火伤引燃）、`battle_skill`（战场技能引燃）或 `terrain`（相邻火焰地形连锁引燃，直接引用触发连锁引燃的相邻火焰 `terrain(terrain_id)`）；`OilOrigin` 为 `{ kind: "battle_skill", skill_id: u64, sub_index: u32 }` 或 `{ kind: "standing_oil", layout_ordinal: u32, sub_index: u32, team_id: u32 }`）。嵌套的 `team_id` 为原油田的部署阵营，与 `layout_ordinal`、`sub_index` 一起定位原油田。外层 `team_id` 为火焰所属阵营，两者可不同。未引燃的滞留油田直接使用外层阵营。
 
 7. **`units[]`**（按 `unit_id` 严格升序）：
    - 完整覆盖 `units.parquet`、`rebirths.parquet` 与 `unit_created` 事件中出现过的每一个 `unit_id`（含开局部署、动态召唤/生产/分裂/复制，以及同帧创建并阵亡而未进入任何状态快照的单位），保留唯一不可变记录。
@@ -858,7 +858,9 @@ ShieldControllerState = {
    - 凡由战场技能直接打击、扩散打击、EMP 护盾扣能或空投单位落地冲击（`rhino_assault`、`vulcans_descent`）引发的 `damage`、`unit_died`（`reason = combat`）、`building_destroyed`（`reason = combat`）与 `shield_destroyed`（`reason = energy_depleted`），其 `source` 一律记为 `battle_skill(skill_id)`，`source_team_id` 记为技能释放阵营。
    - 空投单位落地后的常规作战攻击与击杀记为 `source = unit(unit_id)`，通过 `identities.json.units[unit_id].origin` 关联回 `skill_id`。
 2. **火焰与酸液地形持续伤害（含引燃油田与单位地形）**：
-   - 地面火焰（`incendiary_bomb`、引燃油田、单位火源）与酸液增益持续扣血（`acid_blast`、单位酸液）引发的 `damage` 与 `unit_died`（`reason = combat`），其 `source` 一律记为 `terrain(terrain_id)`（由目标当前绑定的唯一 `RangeItem` 决定），并通过 `identities.json.terrains[terrain_id].origin` 无歧义追溯到具体 `battle_skill`、`standing_oil`、`unit` 或 `ignited_oil`。
+   - 地面火焰引发的 `damage` 与 `unit_died`（`reason = combat`）引用实际造成扣血的 `terrain(terrain_id)`。地块的创建来源由 `identities.json.terrains` 给出。
+   - 酸液增益在初始化时绑定周期扣血的来源。地块施加时绑定 `terrain(terrain_id)`，战场技能被护盾截停并直接施加时绑定 `battle_skill(skill_id)`。例如第一个技能被护盾截停，尚无任何地块时，其 `buff_applied`、后续周期 `damage` 和由此致死的 `unit_died` 都引用 `battle_skill(1)`。禁止为此虚构地块或按扣血时的坐标寻找来源。
+   - 同一酸液增益刷新时，`buff_applied.source` 指向本次施加者，`source_team_id` 保留增益的原生 `sourceTeamController`。刷新不重启周期时钟，后续周期伤害继续使用初始化时的来源与阵营，即使原地块已消失。增益移除时解除绑定，复用对象必须重新绑定。事件归因不改变快照的原生 `buffs[].source`。
    - 单位或建筑施加的 `buff_applied` 记 `source = unit` 或 `building`，战场技能施加的记 `source = battle_skill(skill_id)`，地形施加或刷新的记 `source = terrain(terrain_id)`（`units.parquet.buffs[].source` 语义见[增益列表](#增益列表buffs)）。
 3. **实体创建、无主哨兵导弹与护盾击破因果**：
    - `unit_created` 必填 `source`（技能召唤为 `battle_skill(skill_id)`，产兵/自身死亡分裂/增益死亡召唤为 `unit(parent_unit_id)`，其中 `IBEC_DeadSummon` 取施加增益的 `buff.source` 单位）及 `source_team_id`；`shield_created` 必填 `source`（`battle_skill(skill_id)` 或 `unit(owner_unit_id)`）；`terrain_created` 的 `source` 记为 `battle_skill(skill_id)`、`unit(owner_unit_id)`，或相邻火焰地形连锁引燃油田（`ignite_oils`）时的直接触发火焰 `terrain(fire_terrain_id)`。
@@ -987,7 +989,7 @@ finish(settlement, identities)
 
 ### 读取器校验清单
 
-打开容器时，读取器必须校验以下全部项，任一项不通过即 fail-closed 拒绝：
+完整打开容器（`McfrReader::open()`）时，读取器必须校验以下全部项，任一项不通过即 fail-closed 拒绝：
 
 1. **容器结构**：ZIP64 可读性、STORE 存储方式、成员名唯一性，以及成员集合与固定顺序符合[容器结构](#容器结构)与[仪表盘通道](#仪表盘通道)命名约束；
 2. **录制元数据（`meta.json`，须在打开任何 Parquet 成员前完成）**：满足[规范 JSON 成员通用约定](#规范-json-成员通用约定)与[文件元数据](#文件元数据)的全部结构、字段类型、版本匹配、`durable_context` 与 `settlement` 约束；
@@ -1001,8 +1003,9 @@ finish(settlement, identities)
 
 性能与按需校验边界：
 
-- `McfrReader::published()` 仅读取 `meta.json` 与 `ticks.parquet`（校验 `format`/`hash_profile` 并复算 `result_hash == BLAKE3(domain || tick_hashes || canonical(meta.json.settlement))`），无需打开任何状态表或事件表；
-- `McfrReader::open()` 信任已持久化的 `tick_hash` 列，不在打开时逐帧重建并重算整条时间轴；
+- `McfrReader::published()` 校验 ZIP 目录后仅读取 `meta.json` 与 `ticks.parquet`（校验 `format`/`hash_profile` 并复算 `result_hash == BLAKE3(domain || tick_hashes || canonical(meta.json.settlement))`），无需打开任何状态表或事件表；
+- `McfrReader::open()` 扫描全部状态及事件行以校验语义，汇总时使用已持久化的 `tick_hash` 列，无须逐帧重算；
+- SQL 的 `McfrTables::open()` 校验目录和根成员，查询时检查所访问表及所需依赖。只读取部分表的查询不为未访问的表提供完整性保证；
 - `first_divergence()` 直接比较已持久化的 `tick_hash` 序列；
 - 读取单帧 `tick(t)` 时，读取器必须按[内容哈希](#内容哈希)重算该帧 `S(t)` 与 `E(t)` 的 `tick_hash` 并与持久化值比对，不匹配即拒绝；
 - 仪表盘通道在被调用方读取时按需解码，校验其 Schema 与行类型一致且每行 `tick ∈ 1..=tick_count`。
@@ -1016,9 +1019,9 @@ finish(settlement, identities)
 所有实体身份完全由战斗场景确定，独立于内存指针与采集来源：
 
 - **单位（`unit_id`）**：
-  - 开局已部署单位按 `(team_id, position.z, position.x)`（Q32.32 原值）严格升序分配 `unit_id = 1..=N`；同阵营开局部署单位坐标相等直接失败拒绝。
+  - 生产者在部署结束、首次逻辑更新前的 `S(0)` 按 `(team_id, position.z, position.x)`（Q32.32 原值）严格升序为部署单位分配 `unit_id = 1..=N`。同阵营部署坐标相等直接拒绝。文件无 `S(0)`，读取器校验部署成员恰好覆盖此前缀、原始阵营顺序和编队首次出现顺序，不以移动后的坐标重排。
   - **第 1 帧即时生成的非部署单位**（如无延迟产兵线在首帧创建、且 `formation_id = null` 的单位）排在**全部开局已部署单位之后**连续编号，绝不与开局部署单位交错。
-  - 战斗中新出现的单位按帧连续递增编号：同一帧新进入快照的单位按 `(team_id, position.z, position.x)` 排序；随后接本帧已创建但尚未进入快照的延迟单位及同帧创建并阵亡而未入快照的单位，按创建事件发生顺序编号。历史引用在整个录制生命周期内保持首次分配的 `unit_id`。
+  - 战斗中新出现的单位按帧连续递增编号：同一帧首次编号且进入快照的单位按 `(team_id, position.z, position.x)` 排序，同键按 `unit_created` 的 `ordinal` 升序。随后接本帧已创建但尚未进入快照的延迟单位及同帧创建并阵亡而未入快照的单位，按创建事件发生顺序编号。历史引用在整个录制生命周期内保持首次分配的 `unit_id`。
 - **编队（`formation_id`）**：
   - 仅对应开局已部署的原生 `MechTeam`，按上述开局已部署单位排序中首次出现的次序连续分配 `formation_id = 1..=D`。
   - 技能召唤、单位生产/分裂/复制及被策反单位**不分配**新的 `formation_id`（其 `units.parquet.formation_id` 为 `null`）。
