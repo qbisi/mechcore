@@ -33,7 +33,7 @@ fn usage(program: &str) {
         "       {program} verify --candidate <fight> [--game-recording <file> --simulator-recording <file>]"
     );
     eprintln!(
-        "       {program} convert <file> --to <kind> [<out>] [--backend simulator|game] [--seed <i32>] [--round <n>] [--profile <svg>] [--force] [--expanded]"
+        "       {program} convert <file> --to <kind> [<out>] [--backend simulator|game] [--parallel <n>] [--seed <i32>] [--round <n>] [--profile <svg>] [--force] [--expanded]"
     );
     eprintln!("       {program} diff <left> <right> [--fields <group>,...] [--tick <n>]");
     eprintln!(

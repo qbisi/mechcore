@@ -155,10 +155,19 @@ pub(crate) fn run(
     seed_source: &'static str,
     record: Record<'_>,
     replay_layout: &mechcore_document::Layout,
+    parallelism: crate::Parallelism,
 ) -> Result<SimulationResult> {
     let config = &catalog.config;
     let generation_started = Instant::now();
-    let execution = execute(layout, catalog, seed, record, None, Some(replay_layout))?;
+    let execution = execute(
+        layout,
+        catalog,
+        seed,
+        record,
+        None,
+        Some(replay_layout),
+        parallelism,
+    )?;
     let settlement = execution.settlement()?;
     let identities = match record {
         Record::Hash => mechcore_mcfr::Identities::default(),
@@ -294,7 +303,15 @@ pub(crate) fn compare(
             config.game_build
         )));
     }
-    let execution = execute(layout, catalog, seed, Record::Hash, Some(recording), None)?;
+    let execution = execute(
+        layout,
+        catalog,
+        seed,
+        Record::Hash,
+        Some(recording),
+        None,
+        crate::Parallelism::Serial,
+    )?;
     let identities_equal = execution
         .first_divergence
         .is_none()
@@ -351,6 +368,7 @@ pub(in crate::fight) fn execute(
     record: Record<'_>,
     recording: Option<&McfrReader>,
     replay_layout: Option<&mechcore_document::Layout>,
+    parallelism: crate::Parallelism,
 ) -> Result<Execution> {
     let config = &catalog.config;
     let divisor = gcd(LOGIC_TICK_TIME_UNITS, TIME_UNITS_PER_SECOND);
@@ -369,6 +387,7 @@ pub(in crate::fight) fn execute(
     let mut costs = Costs::default();
     let prepare_started = Instant::now();
     let mut simulation = Simulation::new_unprepared_with_catalog(layout, catalog, seed)?;
+    simulation.parallelism = parallelism;
     let mut writer = writer(record, replay_layout, seed, config, &context)?;
     simulation.prepare_and_enter_fight()?;
     costs.prepare = prepare_started.elapsed();

@@ -278,6 +278,14 @@ would make a document's provenance unrecoverable; the input is read, never
 written. A pair [the table](#kinds-and-verbs) does not name is refused, naming
 both kinds.
 
+When the simulator computes a `fight` or `mcfr`, `--parallel <n>` sets a
+positive limit on compute workers for that fight. The default is one.
+The limit is capped at the parallelism available to the process. Small
+groups of units run serially, and the recording thread is separate.
+Changing this limit preserves the fight and its content hash. Passing
+`--parallel` to a projection, transcode, HTML conversion or the game is
+a `usage` failure.
+
 **`grbr` to `match`, a transcode.** Reads a native replay and writes the match
 document it records to `<out>`. It answers what it wrote and how much of each
 transition the rules predict. A replay this converter does not read is refused
