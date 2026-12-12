@@ -1827,17 +1827,6 @@ fn read_headers(members: &BTreeMap<String, MemberSlice>) -> Result<(Meta, Layout
     Ok((meta, layout, identities))
 }
 
-fn read_events(member: MemberSlice) -> Result<Vec<(u32, u32, Event)>> {
-    let mut rows = Vec::new();
-    for batch in checked_builder(member, event_schema().as_ref(), "events")?.build()? {
-        for row in batch_events(&batch?)? {
-            validate_event_refs(&row.2)?;
-            rows.push(row);
-        }
-    }
-    Ok(rows)
-}
-
 pub(crate) fn validate_event_refs(event: &Event) -> Result<()> {
     let name = crate::event_table::kind_name(event.kind());
     for reference in [event.subject, event.source, event.target]
@@ -2065,56 +2054,31 @@ impl StorageReader {
             .collect();
         let (metadata, layout, identities) = read_headers(&members)?;
         let tick_hashes = read_ticks(member(&members, "ticks.parquet")?, &metadata)?;
-        let tick_count = metadata.tick_count;
-        let mut units = group_state_rows(
-            table(&members, "units.parquet", read_units)?,
-            tick_count,
-            |row| row.unit_id,
-            "unit",
-        )?;
-        let mut rebirths = group_state_rows(
-            table(&members, "rebirths.parquet", read_rebirths)?,
-            tick_count,
-            |row| row.unit_id,
-            "rebirth",
-        )?;
-        let mut projectiles = group_state_rows(
-            table(&members, "projectiles.parquet", read_projectiles)?,
-            tick_count,
-            |row| row.projectile_id,
-            "projectile",
-        )?;
-        let mut buildings = group_state_rows(
-            table(&members, "buildings.parquet", read_buildings)?,
-            tick_count,
-            |row| row.building_id,
-            "building",
-        )?;
-        let mut shields = group_state_rows(
-            table(&members, "shields.parquet", read_shields)?,
-            tick_count,
-            |row| row.shield_id,
-            "shield",
-        )?;
-        let mut terrains = group_state_rows(
-            table(&members, "terrains.parquet", read_terrains)?,
-            tick_count,
-            |row| row.terrain_id,
-            "terrain",
-        )?;
-        let mut statistics = group_state_rows(
-            table(&members, "statistics.parquet", read_statistics)?,
-            tick_count,
-            statistic_identity,
-            "statistics",
-        )?;
-        let mut formations = group_state_rows(
-            table(&members, "formations.parquet", read_formations)?,
-            tick_count,
-            |row| row.formation_id,
-            "formation",
-        )?;
-        let events = group_event_rows(table(&members, "events.parquet", read_events)?, tick_count)?;
+        let mut ticks = vec![
+            (
+                WorldSnapshot::default(),
+                TransitionEvents { events: Vec::new() }
+            );
+            tick_hashes.len()
+        ];
+        // A missing table contributes no rows. Each decoder validates
+        // its ordering across batches and writes straight into the ticks.
+        let mut read =
+            |name: &str, decode: fn(MemberSlice, &mut Timeline) -> Result<()>| -> Result<()> {
+                if let Some(member) = members.get(name) {
+                    decode(member.clone(), &mut ticks)?;
+                }
+                Ok(())
+            };
+        read("units.parquet", read_units)?;
+        read("rebirths.parquet", read_rebirths)?;
+        read("projectiles.parquet", read_projectiles)?;
+        read("buildings.parquet", read_buildings)?;
+        read("shields.parquet", read_shields)?;
+        read("terrains.parquet", read_terrains)?;
+        read("statistics.parquet", read_statistics)?;
+        read("formations.parquet", read_formations)?;
+        read("events.parquet", read_events)?;
         let instrument = members
             .iter()
             .filter_map(|(name, slice)| {
@@ -2127,25 +2091,7 @@ impl StorageReader {
             identities,
             member_sizes,
             tick_hashes,
-            ticks: {
-                let mut ticks = Vec::with_capacity(events.len() - 1);
-                for (tick, events) in events.into_iter().enumerate().skip(1) {
-                    ticks.push((
-                        WorldSnapshot {
-                            live_units: std::mem::take(&mut units[tick]),
-                            rebirths: std::mem::take(&mut rebirths[tick]),
-                            projectiles: std::mem::take(&mut projectiles[tick]),
-                            buildings: std::mem::take(&mut buildings[tick]),
-                            shields: std::mem::take(&mut shields[tick]),
-                            terrains: std::mem::take(&mut terrains[tick]),
-                            statistics: std::mem::take(&mut statistics[tick]),
-                            formations: std::mem::take(&mut formations[tick]),
-                        },
-                        TransitionEvents { events },
-                    ));
-                }
-                ticks
-            },
+            ticks,
             instrument,
         })
     }
@@ -2195,26 +2141,14 @@ impl StorageReader {
     }
 
     pub(crate) fn state(&self, tick: u32) -> Result<WorldSnapshot> {
-        let index = state_tick_index(tick, self.metadata.tick_count)?;
-        Ok(self.ticks[index - 1].0.clone())
+        let index = state_tick_index(tick, self.ticks.len())?;
+        Ok(self.ticks[index].0.clone())
     }
 
     pub(crate) fn events(&self, tick: u32) -> Result<TransitionEvents> {
-        let index = state_tick_index(tick, self.metadata.tick_count)?;
-        Ok(self.ticks[index - 1].1.clone())
+        let index = state_tick_index(tick, self.ticks.len())?;
+        Ok(self.ticks[index].1.clone())
     }
-}
-
-/// The rows of a per-tick table, none when the recording left it out.
-fn table<T>(
-    members: &BTreeMap<String, MemberSlice>,
-    name: &str,
-    read: impl FnOnce(MemberSlice) -> Result<Vec<T>>,
-) -> Result<Vec<T>> {
-    members
-        .get(name)
-        .cloned()
-        .map_or_else(|| Ok(Vec::new()), read)
 }
 
 fn member(members: &BTreeMap<String, MemberSlice>, name: &str) -> Result<MemberSlice> {
@@ -2224,11 +2158,12 @@ fn member(members: &BTreeMap<String, MemberSlice>, name: &str) -> Result<MemberS
         .ok_or_else(|| Error::invalid(format!("missing {name}")))
 }
 
-fn state_tick_index(tick: u32, tick_count: u32) -> Result<usize> {
-    if tick == 0 || tick > tick_count {
+fn state_tick_index(tick: u32, tick_count: usize) -> Result<usize> {
+    let index = usize::try_from(tick).map_err(|_| Error::invalid("tick index is too large"))?;
+    if index == 0 || index > tick_count {
         return Err(Error::invalid(format!("tick {tick} is out of range")));
     }
-    usize::try_from(tick).map_err(|_| Error::invalid("tick index is too large"))
+    Ok(index - 1)
 }
 
 fn read_ticks(member: MemberSlice, meta: &Meta) -> Result<Vec<[u8; canonical::HASH_BYTES]>> {
@@ -2272,69 +2207,75 @@ fn read_ticks(member: MemberSlice, meta: &Meta) -> Result<Vec<[u8; canonical::HA
     Ok(tick_hashes_out)
 }
 
-fn group_state_rows<T>(
-    rows: Vec<(u32, T)>,
-    tick_count: u32,
-    identity: impl Fn(&T) -> u64,
-    label: &str,
-) -> Result<Vec<Vec<T>>> {
-    let len = usize::try_from(tick_count)
-        .map_err(|_| Error::invalid("tick count is too large"))?
-        .checked_add(1)
-        .ok_or_else(|| Error::invalid("tick count is too large"))?;
-    let mut grouped = (0..len).map(|_| Vec::new()).collect::<Vec<Vec<T>>>();
-    let mut previous = None::<(u32, u64)>;
-    for (tick, row) in rows {
-        let id = identity(&row);
-        let index = state_tick_index(tick, tick_count)?;
-        if let Some((old_tick, old_id)) = previous
-            && (tick < old_tick || (tick == old_tick && id <= old_id))
-        {
+type Timeline = [(WorldSnapshot, TransitionEvents)];
+
+/// Check and append one table in (tick, id) order, keeping the last
+/// key across Arrow batches. The snapshot owns each row as it decodes.
+fn state_rows<T>(
+    ticks: &mut Timeline,
+    label: &'static str,
+    select: fn(&mut WorldSnapshot) -> &mut Vec<T>,
+    identity: fn(&T) -> u64,
+) -> impl FnMut(&UInt32Array, usize, T) -> Result<()> {
+    let mut previous = None;
+    move |column, offset, row| {
+        let tick = column.value(offset);
+        let index = state_tick_index(tick, ticks.len())?;
+        let key = (tick, identity(&row));
+        if previous.is_some_and(|old| key <= old) {
             return Err(Error::invalid(format!(
                 "{label} rows are not strictly ordered by (tick, id)"
             )));
         }
-        previous = Some((tick, id));
-        grouped[index].push(row);
+        let output = select(&mut ticks[index].0);
+        if offset == 0 || previous.is_none_or(|(last, _)| last != tick) {
+            // A tick may straddle batches. Reserve just its contiguous
+            // run here, keeping the timeline's many large rows compact.
+            let remaining = column.values()[offset..]
+                .iter()
+                .take_while(|&&t| t == tick)
+                .count();
+            output.reserve_exact(remaining);
+        }
+        previous = Some(key);
+        output.push(row);
+        Ok(())
     }
-    Ok(grouped)
 }
 
-fn group_event_rows(rows: Vec<(u32, u32, Event)>, tick_count: u32) -> Result<Vec<Vec<Event>>> {
-    let len = usize::try_from(tick_count)
-        .map_err(|_| Error::invalid("tick count is too large"))?
-        .checked_add(1)
-        .ok_or_else(|| Error::invalid("tick count is too large"))?;
-    let mut grouped = (0..len).map(|_| Vec::new()).collect::<Vec<Vec<Event>>>();
+fn read_events(member: MemberSlice, ticks: &mut Timeline) -> Result<()> {
     let mut previous_tick = None;
     let mut expected_ordinal = 0_u32;
-    for (tick, ordinal, event) in rows {
-        if tick == 0 {
-            return Err(Error::invalid("events.parquet contains E(0)"));
-        }
-        let index = state_tick_index(tick, tick_count)?;
-        if previous_tick != Some(tick) {
-            if previous_tick.is_some_and(|old| tick <= old) {
-                return Err(Error::invalid("event rows are not ordered by tick"));
+    for batch in checked_builder(member, event_schema().as_ref(), "events")?.build()? {
+        for (tick, ordinal, event) in batch_events(&batch?)? {
+            validate_event_refs(&event)?;
+            if tick == 0 {
+                return Err(Error::invalid("events.parquet contains E(0)"));
             }
-            previous_tick = Some(tick);
-            expected_ordinal = 0;
+            let index = state_tick_index(tick, ticks.len())?;
+            if previous_tick != Some(tick) {
+                if previous_tick.is_some_and(|old| tick <= old) {
+                    return Err(Error::invalid("event rows are not ordered by tick"));
+                }
+                previous_tick = Some(tick);
+                expected_ordinal = 0;
+            }
+            if ordinal != expected_ordinal {
+                return Err(Error::invalid(format!(
+                    "event tick {tick} expected ordinal {expected_ordinal}, found {ordinal}"
+                )));
+            }
+            expected_ordinal = expected_ordinal
+                .checked_add(1)
+                .ok_or_else(|| Error::invalid("event ordinal overflow"))?;
+            ticks[index].1.events.push(event);
         }
-        if ordinal != expected_ordinal {
-            return Err(Error::invalid(format!(
-                "event tick {tick} expected ordinal {expected_ordinal}, found {ordinal}"
-            )));
-        }
-        expected_ordinal = expected_ordinal
-            .checked_add(1)
-            .ok_or_else(|| Error::invalid("event ordinal overflow"))?;
-        grouped[index].push(event);
     }
-    Ok(grouped)
+    Ok(())
 }
 
-fn read_units(member: MemberSlice) -> Result<Vec<(u32, LiveUnitState)>> {
-    let mut rows = Vec::new();
+fn read_units(member: MemberSlice, ticks: &mut Timeline) -> Result<()> {
+    let mut append = state_rows(ticks, "unit", |s| &mut s.live_units, |r| r.unit_id);
     for batch in checked_builder(member, unit_schema().as_ref(), "units")?.build()? {
         let batch = batch?;
         let tick = column::<UInt32Array>(&batch, "tick")?;
@@ -2365,8 +2306,9 @@ fn read_units(member: MemberSlice) -> Result<Vec<(u32, LiveUnitState)>> {
         let production_lines =
             production_lines_reader(column::<ListArray>(&batch, "production_lines")?)?;
         for index in 0..batch.num_rows() {
-            rows.push((
-                tick.value(index),
+            append(
+                tick,
+                index,
                 LiveUnitState {
                     unit_id: id.value(index),
                     team_id: team.value(index),
@@ -2398,14 +2340,19 @@ fn read_units(member: MemberSlice) -> Result<Vec<(u32, LiveUnitState)>> {
                         .then(|| siege_elapsed.value(index)),
                     production_lines: production_lines(index)?,
                 },
-            ));
+            )?;
         }
     }
-    Ok(rows)
+    Ok(())
 }
 
-fn read_statistics(member: MemberSlice) -> Result<Vec<(u32, DamageStatistics)>> {
-    let mut rows = Vec::new();
+fn read_statistics(member: MemberSlice, ticks: &mut Timeline) -> Result<()> {
+    let mut append = state_rows(
+        ticks,
+        "statistics",
+        |s| &mut s.statistics,
+        statistic_identity,
+    );
     for batch in checked_builder(member, statistic_schema().as_ref(), "statistics")?.build()? {
         let batch = batch?;
         let tick = column::<UInt32Array>(&batch, "tick")?;
@@ -2417,8 +2364,9 @@ fn read_statistics(member: MemberSlice) -> Result<Vec<(u32, DamageStatistics)>> 
         let kills = column::<Int32Array>(&batch, "kills")?;
         let damage_taken = column::<Int32Array>(&batch, "damage_taken")?;
         for index in 0..batch.num_rows() {
-            rows.push((
-                tick.value(index),
+            append(
+                tick,
+                index,
                 DamageStatistics {
                     team_id: team.value(index),
                     recorder: *RECORDER_KINDS
@@ -2432,10 +2380,10 @@ fn read_statistics(member: MemberSlice) -> Result<Vec<(u32, DamageStatistics)>> 
                     kills: kills.value(index),
                     damage_taken: damage_taken.value(index),
                 },
-            ));
+            )?;
         }
     }
-    Ok(rows)
+    Ok(())
 }
 
 /// A unit's `rebirth_count`, which the table leaves null for 0, its one
@@ -2450,8 +2398,8 @@ fn read_rebirth_count(column: &UInt32Array, index: usize) -> Result<u32> {
     }
 }
 
-fn read_rebirths(member: MemberSlice) -> Result<Vec<(u32, RebirthState)>> {
-    let mut rows = Vec::new();
+fn read_rebirths(member: MemberSlice, ticks: &mut Timeline) -> Result<()> {
+    let mut append = state_rows(ticks, "rebirth", |s| &mut s.rebirths, |r| r.unit_id);
     for batch in checked_builder(member, rebirth_schema().as_ref(), "rebirths")?.build()? {
         let batch = batch?;
         let tick = column::<UInt32Array>(&batch, "tick")?;
@@ -2463,8 +2411,9 @@ fn read_rebirths(member: MemberSlice) -> Result<Vec<(u32, RebirthState)>> {
         let duration = column::<Int32Array>(&batch, "duration")?;
         let follow = column::<UInt64Array>(&batch, "follow_target")?;
         for index in 0..batch.num_rows() {
-            rows.push((
-                tick.value(index),
+            append(
+                tick,
+                index,
                 RebirthState {
                     unit_id: id.value(index),
                     team_id: team.value(index),
@@ -2476,14 +2425,19 @@ fn read_rebirths(member: MemberSlice) -> Result<Vec<(u32, RebirthState)>> {
                     duration: duration.value(index),
                     follow_target: follow.is_valid(index).then(|| follow.value(index)),
                 },
-            ));
+            )?;
         }
     }
-    Ok(rows)
+    Ok(())
 }
 
-fn read_formations(member: MemberSlice) -> Result<Vec<(u32, FormationState)>> {
-    let mut rows = Vec::new();
+fn read_formations(member: MemberSlice, ticks: &mut Timeline) -> Result<()> {
+    let mut append = state_rows(
+        ticks,
+        "formation",
+        |s| &mut s.formations,
+        |r| r.formation_id,
+    );
     for batch in checked_builder(member, formation_schema().as_ref(), "formations")?.build()? {
         let batch = batch?;
         let tick = column::<UInt32Array>(&batch, "tick")?;
@@ -2492,22 +2446,23 @@ fn read_formations(member: MemberSlice) -> Result<Vec<(u32, FormationState)>> {
         let experience = column::<Int64Array>(&batch, "experience")?;
         let max_experience = column::<Int64Array>(&batch, "max_experience")?;
         for index in 0..batch.num_rows() {
-            rows.push((
-                tick.value(index),
+            append(
+                tick,
+                index,
                 FormationState {
                     formation_id: id.value(index),
                     team_id: team.value(index),
                     experience: experience.value(index),
                     max_experience: max_experience.value(index),
                 },
-            ));
+            )?;
         }
     }
-    Ok(rows)
+    Ok(())
 }
 
-fn read_shields(member: MemberSlice) -> Result<Vec<(u32, ShieldState)>> {
-    let mut rows = Vec::new();
+fn read_shields(member: MemberSlice, ticks: &mut Timeline) -> Result<()> {
+    let mut append = state_rows(ticks, "shield", |s| &mut s.shields, |r| r.shield_id);
     for batch in checked_builder(member, shield_schema().as_ref(), "shields")?.build()? {
         let batch = batch?;
         let tick = column::<UInt32Array>(&batch, "tick")?;
@@ -2526,8 +2481,9 @@ fn read_shields(member: MemberSlice) -> Result<Vec<(u32, ShieldState)>> {
         let controller_energy = struct_child::<Int32Array>(controller, "energy_record")?;
         let recover_due = struct_child::<UInt32Array>(controller, "recover_due_tick")?;
         for index in 0..batch.num_rows() {
-            rows.push((
-                tick.value(index),
+            append(
+                tick,
+                index,
                 ShieldState {
                     shield_id: id.value(index),
                     team_id: team.value(index),
@@ -2547,14 +2503,14 @@ fn read_shields(member: MemberSlice) -> Result<Vec<(u32, ShieldState)>> {
                             .then(|| recover_due.value(index)),
                     }),
                 },
-            ));
+            )?;
         }
     }
-    Ok(rows)
+    Ok(())
 }
 
-fn read_terrains(member: MemberSlice) -> Result<Vec<(u32, TerrainState)>> {
-    let mut rows = Vec::new();
+fn read_terrains(member: MemberSlice, ticks: &mut Timeline) -> Result<()> {
+    let mut append = state_rows(ticks, "terrain", |s| &mut s.terrains, |r| r.terrain_id);
     for batch in checked_builder(member, terrain_schema().as_ref(), "terrains")?.build()? {
         let batch = batch?;
         let tick = column::<UInt32Array>(&batch, "tick")?;
@@ -2568,8 +2524,9 @@ fn read_terrains(member: MemberSlice) -> Result<Vec<(u32, TerrainState)>> {
         let logic_lifetime = struct_column(&batch, "logic_lifetime")?;
         let applications = column::<ListArray>(&batch, "applications")?;
         for index in 0..batch.num_rows() {
-            rows.push((
-                tick.value(index),
+            append(
+                tick,
+                index,
                 TerrainState {
                     terrain_id: id.value(index),
                     team_id: (!team.is_null(index)).then(|| team.value(index)),
@@ -2582,10 +2539,10 @@ fn read_terrains(member: MemberSlice) -> Result<Vec<(u32, TerrainState)>> {
                     logic_lifetime: read_terrain_lifetime(logic_lifetime, index)?,
                     applications: read_terrain_applications(applications, index)?,
                 },
-            ));
+            )?;
         }
     }
-    Ok(rows)
+    Ok(())
 }
 
 fn read_terrain_grid(array: &StructArray, index: usize) -> Result<Option<TerrainGridState>> {
@@ -2651,8 +2608,13 @@ fn read_u32_list(array: &ListArray, index: usize, label: &str) -> Result<Vec<u32
     Ok(values.values()[range].to_vec())
 }
 
-fn read_projectiles(member: MemberSlice) -> Result<Vec<(u32, ProjectileState)>> {
-    let mut rows = Vec::new();
+fn read_projectiles(member: MemberSlice, ticks: &mut Timeline) -> Result<()> {
+    let mut append = state_rows(
+        ticks,
+        "projectile",
+        |s| &mut s.projectiles,
+        |r| r.projectile_id,
+    );
     for batch in checked_builder(member, projectile_schema().as_ref(), "projectiles")?.build()? {
         let batch = batch?;
         let tick = column::<UInt32Array>(&batch, "tick")?;
@@ -2667,8 +2629,9 @@ fn read_projectiles(member: MemberSlice) -> Result<Vec<(u32, ProjectileState)>> 
         let life = struct_column(&batch, "life")?;
         let spawn_containing_shields = column::<ListArray>(&batch, "spawn_containing_shields")?;
         for index in 0..batch.num_rows() {
-            rows.push((
-                tick.value(index),
+            append(
+                tick,
+                index,
                 ProjectileState {
                     projectile_id: id.value(index),
                     team_id: team.value(index),
@@ -2685,14 +2648,14 @@ fn read_projectiles(member: MemberSlice) -> Result<Vec<(u32, ProjectileState)>> 
                         "spawn_containing_shields",
                     )?,
                 },
-            ));
+            )?;
         }
     }
-    Ok(rows)
+    Ok(())
 }
 
-fn read_buildings(member: MemberSlice) -> Result<Vec<(u32, BuildingState)>> {
-    let mut rows = Vec::new();
+fn read_buildings(member: MemberSlice, ticks: &mut Timeline) -> Result<()> {
+    let mut append = state_rows(ticks, "building", |s| &mut s.buildings, |r| r.building_id);
     for batch in checked_builder(member, building_schema().as_ref(), "buildings")?.build()? {
         let batch = batch?;
         let tick = column::<UInt32Array>(&batch, "tick")?;
@@ -2708,8 +2671,9 @@ fn read_buildings(member: MemberSlice) -> Result<Vec<(u32, BuildingState)>> {
         let collision = column::<BooleanArray>(&batch, "collision_enabled")?;
         let skill = struct_column(&batch, "skill")?;
         for index in 0..batch.num_rows() {
-            rows.push((
-                tick.value(index),
+            append(
+                tick,
+                index,
                 BuildingState {
                     building_id: id.value(index),
                     team_id: team.value(index),
@@ -2723,10 +2687,10 @@ fn read_buildings(member: MemberSlice) -> Result<Vec<(u32, BuildingState)>> {
                     collision_enabled: collision.value(index),
                     skill: read_building_skill(skill, index)?,
                 },
-            ));
+            )?;
         }
     }
-    Ok(rows)
+    Ok(())
 }
 
 fn read_vec3(array: &StructArray, index: usize) -> Result<QVec3> {
@@ -2971,7 +2935,7 @@ fn checked_builder(
         )));
     }
     check_physical(&builder, label, false)?;
-    Ok(builder)
+    Ok(builder.with_batch_size(ROWS_PER_BATCH))
 }
 
 fn instrument_builder(
@@ -3372,9 +3336,47 @@ fn decode_visibility(value: u8) -> Result<Visibility> {
 #[cfg(test)]
 mod tests {
     use super::{
-        ListArray, ObjectKind, ObjectRef, object_ref_list_values, read_object_ref_list,
-        read_u32_list,
+        FormationState, ListArray, ObjectKind, ObjectRef, TransitionEvents, UInt32Array,
+        WorldSnapshot, object_ref_list_values, read_object_ref_list, read_u32_list, state_rows,
     };
+
+    #[test]
+    fn state_rows_validate_keys_across_batches_and_tick_boundaries() {
+        let mut ticks = vec![
+            (
+                WorldSnapshot::default(),
+                TransitionEvents { events: vec![] }
+            );
+            2
+        ];
+        let row = |formation_id| FormationState {
+            formation_id,
+            team_id: 0,
+            experience: 0,
+            max_experience: 1,
+        };
+        {
+            let mut append = state_rows(
+                &mut ticks,
+                "formation",
+                |s| &mut s.formations,
+                |r| r.formation_id,
+            );
+            let first = UInt32Array::from(vec![1, 1]);
+            let second = UInt32Array::from(vec![1, 2]);
+            append(&first, 0, row(1)).unwrap();
+            append(&first, 1, row(2)).unwrap();
+            assert!(append(&second, 0, row(2)).is_err());
+            append(&second, 0, row(3)).unwrap();
+            append(&second, 1, row(1)).unwrap();
+            assert!(append(&first, 0, row(4)).is_err());
+            for invalid in [0, 3] {
+                assert!(append(&UInt32Array::from(vec![invalid]), 0, row(1)).is_err());
+            }
+        }
+        assert_eq!(ticks[0].0.formations, [row(1), row(2), row(3)]);
+        assert_eq!(ticks[1].0.formations, [row(1)]);
+    }
 
     #[test]
     fn sliced_lists_keep_absolute_offsets_and_distinguish_null_from_empty() {
