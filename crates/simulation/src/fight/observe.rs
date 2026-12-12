@@ -728,7 +728,7 @@ impl ObservationPlan {
             matches!(collector.spec, Collect::Preset(Preset::Preview)).then_some(name)
         });
         if let Some(first) = names.next() {
-            let preview = json!(super::preview(compiled, layout, catalog, seed, "layout")?);
+            let preview = super::preview(compiled, layout, catalog, seed, "layout")?.into_value();
             for name in names {
                 result.insert(name.clone(), preview.clone());
             }
