@@ -1026,6 +1026,9 @@ impl CandidateStampSet {
 pub(in crate::fight) struct SearchScratch {
     nearby: CandidateStampSet,
     admitted: Vec<(FightActorRef, FightActorView)>,
+    /// Indexed by unit ID during deployment presearch only. Buildings and
+    /// sparse IDs beyond the initial units still use the regular lookup.
+    pub(in crate::fight) presearch_units: Vec<Option<FightActorView>>,
 }
 
 /// Standalone weapons share the owner's main skill reference. Each
@@ -2003,7 +2006,15 @@ impl Simulation {
                     continue;
                 }
                 for &candidate in candidates {
-                    let Some(mut target) = self.fight_actor(candidate) else {
+                    let view = if let FightActorRef::Unit(id) = candidate
+                        && let Ok(index) = usize::try_from(id)
+                        && let Some(&unit) = scratch.presearch_units.get(index)
+                    {
+                        unit
+                    } else {
+                        self.fight_actor(candidate)
+                    };
+                    let Some(mut target) = view else {
                         continue;
                     };
                     if !use_live_candidate_positions {

@@ -718,6 +718,12 @@ impl Simulation {
         // answer: a Defensive Wall in front of a deployment is what the other
         // side presearches, which is what it does in the game.
         let target_search_order = self.target_search_order();
+        // Presearch selects all locks before applying them. The nearest
+        // actor written to each skill does not change any candidate's
+        // view. Initial unit IDs start at one.
+        self.search_scratch.presearch_units = (0..=self.actors.len() as u64)
+            .map(|id| self.fight_actor(FightActorRef::Unit(id)))
+            .collect();
         let selections = actor_ids
             .iter()
             .map(|&actor_id| {
@@ -730,8 +736,9 @@ impl Simulation {
                     )?,
                 ))
             })
-            .collect::<Result<Vec<_>>>()?;
-        for (ordinal, (actor_id, target)) in selections.into_iter().enumerate() {
+            .collect::<Result<Vec<_>>>();
+        self.search_scratch.presearch_units = Vec::new();
+        for (ordinal, (actor_id, target)) in selections?.into_iter().enumerate() {
             self.actors
                 .get_mut(&actor_id)
                 .expect("initial actor identity is stable")
