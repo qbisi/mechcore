@@ -1,7 +1,7 @@
 # Abyss Swarm Missiles registers Wreckage Recycling independently of
 # main-skill damage corrections. Its Fire Badger kill at 423 restores 5488.
-# A first-tick battleship summon changes initial numbering: the Phoenix
-# waiting to reassemble at 439 must retain its recorded unit identity 13.
+# Dark Companion joins on tick 1 as unit 14, after the deployments.
+# The Phoenix waiting to reassemble at 439 keeps its deployment ID 12.
 # Control: abyss.yaml. Full native trajectory and settlement are pinned.
 
 kind: fight
@@ -61,6 +61,6 @@ asserts:
 - sql: |-
     SELECT tick,unit_id FROM rebirths WHERE tick=439 ORDER BY unit_id
   rows:
-  - [439, 13]
+  - [439, 12]
 ticks: 715
-hash: 27:9de200cbc9058ceef48b13a1ed719c5b4bc1441b8fe6642b9e5c5aac0ec5515c
+hash: 28:25f77256d344261c936e66b9ad8e720b47d92d32f543a7aa01ce4551fa5d2a12

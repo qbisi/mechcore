@@ -1,5 +1,5 @@
 # An Ignite attempt against photon protection rolls before being rejected.
-# The protected Fire Badger keeps only its photon buff; the consumed red
+# Fire Badger 19 keeps only its photon buff. The consumed red
 # random draw is observed in the following Mustang attack interval.
 # Acid Blast is removed from the generated layout to isolate this question.
 
@@ -48,9 +48,11 @@ outcome:
     - {index: 2, exp: 622}
 asserts:
 - sql: |-
-    SELECT data__id FROM units__buffs WHERE tick=243 AND unit_id=24 ORDER BY ordinal
+    SELECT i.unit_type_id, b.data__id
+    FROM units__buffs b JOIN identities_units i USING (unit_id)
+    WHERE b.tick = 243 AND b.unit_id = 19 ORDER BY b.ordinal
   rows:
-  - [40000]
+  - [20, 40000]
 - sql: |-
     SELECT tick,enabled__current_attack_interval FROM units__skills WHERE unit_id=33 AND skill_slot=0 AND tick IN (243,244,245) ORDER BY tick
   rows:
@@ -58,4 +60,4 @@ asserts:
   - [244, 6]
   - [245, 6]
 ticks: 765
-hash: 27:8f3aa1487086cec580765e6d9f64405b88ec1df81d528ced66c535818e88b9f9
+hash: 28:d788d734e2c07ca5c974bafe67e0bad4575860359557cdd0a4f0a8b25d3b59ac

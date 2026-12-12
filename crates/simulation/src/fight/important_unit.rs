@@ -152,17 +152,12 @@ impl Simulation {
                 actor.placement.team == team && actor.alive()
             })
             .collect::<Vec<_>>();
-        let mut deaths = Vec::with_capacity(side.len());
         for unit_id in side {
             let unit = self
                 .actors
                 .get_mut(&unit_id)
                 .expect("actor identity is stable");
-            // `DestroySelf` is a suicide's `ReduceLife` of its whole life:
-            // no shield takes it, and its death names the last unit that
-            // struck it, as any death does: a Sledgehammer a Phoenix
-            // struck six ticks before reads it as its killer, a Fang
-            // nothing ever struck reads none.
+            // DestroySelf bypasses damage. The departing core caused the collapse.
             unit.life = 0;
             let position = QVec3 {
                 x: unit.x_q32,
@@ -176,9 +171,17 @@ impl Simulation {
                 self.turned_fallen.push(unit_id);
             }
             self.on_actor_dead(unit_id);
-            deaths.push((unit_id, position));
+            events.push(event(
+                Some(ObjectRef::new(ObjectKind::Unit, unit_id)),
+                Some(ObjectRef::new(ObjectKind::Unit, trigger)),
+                Some(team),
+                None,
+                EventPayload::UnitDied {
+                    position,
+                    reason: mechcore_mcfr::UnitDeathReason::DominionCore,
+                },
+            ));
         }
-        self.record_deaths(deaths, events);
         Ok(())
     }
 }

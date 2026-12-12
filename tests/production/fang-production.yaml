@@ -5,9 +5,9 @@
 #
 # A make that takes no time to appear joins at once (`SummonSystem.AddMech`),
 # so each Fang draws its first interval before the next one's scatter, and its
-# clock holds until its first update. Present in the first snapshot, the
-# eight are initial units to the recording, numbered by side, z and x among
-# the Fortress and red's units.
+# clock holds until its first update. All eight join on tick 1. They have
+# no formation and take IDs after both sides' deployed units, ordered by
+# end-of-tick position, z then x.
 
 kind: fight
 source: game
@@ -33,4 +33,4 @@ outcome:
     units:
     - {index: 1, exp: 36}
 ticks: 405
-hash: 27:e4d6a0fa6f93ce75dd52ef76f25c0f7a12751b30538847a65d27b64fc2a8d97f
+hash: 28:8946f67d93fc4e06e8c2fe83dbb95ed2fff954a54fdf0dab66d5294cbabb1901

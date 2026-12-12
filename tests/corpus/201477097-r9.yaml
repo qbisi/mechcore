@@ -4,6 +4,10 @@
 # again without its stagger all the same (`Technology.RemoveData`,
 # `FightSkill.RefreshDatas`), 36 ticks for the 33 it drew, from tick 174.
 
+# On tick 7 two Hounds each have three stacks of Chamber Compression.
+# Projectile 47 takes 574 life and clears the stacks of unit 324.
+# Projectile 46 deals no damage. Unit 323 keeps its three stacks.
+
 kind: fight
 source: game
 map_id: 1011
@@ -118,35 +122,35 @@ outcome:
   blue:
     core_damage: 0
     units:
-    - {index: 0, exp: 2572}
+    - {index: 0, exp: 2445}
     - {index: 1, exp: 2671}
-    - {index: 2, exp: 2487}
-    - {index: 4, exp: 972}
+    - {index: 2, exp: 2671}
+    - {index: 4, exp: 1301}
     - {index: 5, exp: 450}
-    - {index: 7, exp: 3463}
+    - {index: 7, exp: 2295}
     - {index: 8, exp: 450}
     - {index: 9, exp: 234}
     - {index: 10, exp: 336}
     - {index: 11, exp: 297}
-    - {index: 12, exp: 637}
+    - {index: 12, exp: 904}
     - {index: 16, exp: 270}
     - {index: 17, exp: 119}
     - {index: 18, exp: 149}
     - {index: 19, exp: 250}
     - {index: 20, exp: 121}
-    - {index: 21, exp: 2068}
+    - {index: 21, exp: 1993}
     - {index: 22, exp: 1150}
     - {index: 23, exp: 750}
-    - {index: 25, exp: 2127}
-    - {index: 26, exp: 1093}
-    - {index: 27, exp: 2438}
+    - {index: 25, exp: 1577}
+    - {index: 26, exp: 943}
+    - {index: 27, exp: 2169}
     - {index: 28, exp: 1200}
-    - {index: 29, exp: 2388}
+    - {index: 29, exp: 2929}
     - {index: 30, exp: 400}
     - {index: 31, exp: 87}
     - {index: 32, exp: 55}
-    - {index: 33, exp: 264}
-    - {index: 35, exp: 613}
+    - {index: 33, exp: 230}
+    - {index: 35, exp: 681}
     - {index: 36, exp: 779}
     shields:
     - {source: contraption, index: 7, retained: false}
@@ -155,36 +159,36 @@ outcome:
     - {index: 5, retained: false}
     - {index: 8, retained: false}
   red:
-    core_damage: 1471
+    core_damage: 1591
     units:
     - {index: 0, exp: 1779}
     - {index: 1, exp: 2671}
     - {index: 2, exp: 2671}
     - {index: 5, exp: 359}
-    - {index: 7, exp: 2401}
-    - {index: 8, exp: 316}
-    - {index: 9, exp: 1690}
+    - {index: 7, exp: 2421}
+    - {index: 8, exp: 384}
+    - {index: 9, exp: 1437}
     - {index: 10, exp: 440}
     - {index: 12, exp: 379}
-    - {index: 14, exp: 1819}
+    - {index: 14, exp: 2105}
     - {index: 15, exp: 327}
     - {index: 16, exp: 110}
-    - {index: 17, exp: 938}
+    - {index: 17, exp: 1140}
     - {index: 19, exp: 181}
     - {index: 20, exp: 22}
-    - {index: 21, exp: 2929}
+    - {index: 21, exp: 2724}
     - {index: 22, exp: 1690}
     - {index: 23, exp: 643}
     - {index: 24, exp: 200}
-    - {index: 25, exp: 825}
-    - {index: 26, exp: 592}
-    - {index: 28, exp: 292}
-    - {index: 29, exp: 1957}
+    - {index: 25, exp: 923}
+    - {index: 26, exp: 668}
+    - {index: 28, exp: 116}
+    - {index: 29, exp: 1737}
     - {index: 30, exp: 120}
     - {index: 31, exp: 1200}
     - {index: 32, exp: 284}
     - {index: 33, exp: 1200}
-    - {index: 34, exp: 553}
+    - {index: 34, exp: 889}
     - {index: 35, exp: 1300}
     - {index: 36, exp: 275}
     - {index: 37, exp: 272}
@@ -192,5 +196,20 @@ outcome:
     - {index: 39, exp: 240}
     missiles:
     - {index: 10, retained: false}
-ticks: 769
-hash: 27:9c62c1872bbf7f9204b1861c2d05e7cd20ef359fb91355b2dc47c24e8d8391cb
+asserts:
+- sql: |-
+    SELECT e.tick, e.object__id, e.source__id, coalesce(sum(d.amount), 0) AS dealt,
+           prev.stacks AS before_hit, b.stacks AS after_hit
+    FROM events e
+    JOIN units__buffs b ON b.tick = e.tick AND b.unit_id = e.source__id AND b.data__id = 8028
+    JOIN units__buffs prev ON prev.tick = e.tick - 1 AND prev.unit_id = b.unit_id AND prev.data__id = b.data__id
+    LEFT JOIN events d ON d.tick = e.tick AND d.type = 'damage'
+      AND d.object__kind = 'projectile' AND d.object__id = e.object__id
+    WHERE e.tick = 7 AND e.type = 'projectile_removed' AND e.object__id IN (46, 47)
+    GROUP BY e.tick, e.ordinal, e.object__id, e.source__id, prev.stacks, b.stacks
+    ORDER BY e.ordinal
+  rows:
+  - [7, 47, 324, 574, 3, 0]
+  - [7, 46, 323, 0, 3, 3]
+ticks: 691
+hash: 28:584587e8fbd93b7a61f773517039628f6bb2a7d489fafb91cdaa606b949ea0a1

@@ -32,16 +32,13 @@ outcome:
     - {index: 0, exp: 100}
 asserts:
 - sql: |
-    SELECT unit_type_id
-    FROM events
-    WHERE
-      type = 'unit_created'
-      AND tick = 1
-    ORDER BY
-      ordinal;
+    SELECT e.unit_type_id, e.object__id, e.source__kind, e.source__id,
+           i.cause, i.parent_unit_id, i.formation_id
+    FROM ev_unit_created e JOIN identities_units i ON i.unit_id = e.object__id
+    WHERE e.tick = 1 ORDER BY e.ordinal;
   rows:
-  - [16]
-  - [13]
-  - [8]
+  - [16, 3, unit, 1, production, 1, null]
+  - [13, 4, unit, 1, production, 1, null]
+  - [8, 5, unit, 1, production, 1, null]
 ticks: 257
-hash: 27:5a03dbe45dfe739040fd253ac7e4746c2af69cedace2f50841b1df2fe094d3a7
+hash: 28:8187bf4a32489d508bc7ca686ebf0c24de218417f27b8eae49e84bd6ab9cbc42

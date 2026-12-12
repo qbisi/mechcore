@@ -306,6 +306,10 @@ order each side's target tree holds them, as a hit with no owner: its damage
 and the deaths it causes are credited to no one, under the releasing side, and
 a kill counts for the dead unit's enemies.
 
+The [recording](../spec/mcfr/mcfr.md) identifies the release behind both
+kinds of hit by its battle skill ID. That cause is separate from the
+game's kill credit. The summoned unit's own attacks name the unit.
+
 A battle skill's strike and a summon's drop are special attacks
 (`IDamageProvider.IsSpecialAttack`). Their range takes every actor of each
 side's tree, towers included, but a special attack passes over each tower it
@@ -604,10 +608,9 @@ calls `MotionController.ChangeToAutoMove` before the unit's motion updates.
   point, joins a second later, is found from the tick after, and moves from
   the next solve: `tests/battle_skill/rhino-assault.yaml`,
   `tests/battle_skill/mobilize-battleship.yaml`.
-- A delayed Rhino's creation on tick 28 splits its side's target tree:
-  Explosive Ammo hits Fire Badger 3 then 5 on tick 27, but 5 then 3 on tick
-  29, before the Rhino appears on tick 48:
-  `tests/battle_skill/delayed-summon-splits-target-tree.yaml`.
+- In `tests/battle_skill/delayed-summon-splits-target-tree.yaml` the
+  Vulcan's splash hits Fire Badgers 3 then 5 on tick 27 and 5 then 3 on
+  tick 29. The delayed Rhino is created on tick 28 and enters on tick 48.
 - An air drop deals the summon's life around it, and the summon loses what it
   took; an appearing summon turns units aside:
   `tests/battle_skill/rhino-drop.yaml`.

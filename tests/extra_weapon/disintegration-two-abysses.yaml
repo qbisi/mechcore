@@ -1,12 +1,8 @@
-# Disintegration from two Abysses against Rhinos, Crawlers and a Wasp.
-#
-# Both waves land on t62 and reach the Crawlers on t112, the first Abyss's
-# before the second's. The second writes the buff again on what the first
-# wrote it on: a Crawler loses 40 of the 200 it has left, and the buff
-# applied names the first Abyss, whose buff it renews (`Buff.Reset`). So
-# does a Rhino the second Abyss's wave reached at t92 for 1544: the first's
-# takes 1236 more at t112, and the buff names the second. The waves strike
-# the ground alone: the Wasp is never struck.
+# Both Abysses reach Crawler 18 at tick 112. The two hits take 50 and
+# 40 life. The second application's source is 2. The running buff and
+# both hits keep source 1. Rhino 15 shows the reverse order across ticks
+# 92 and 112. The buff deals damage before the second wave resets it.
+# The waves strike the ground alone. The Wasp is never struck.
 
 kind: fight
 source: game
@@ -35,5 +31,22 @@ outcome:
     core_damage: 1000
     units:
     - {index: 3, exp: 200}
+asserts:
+- sql: |-
+    SELECT e.tick, e.target__id, e.type, e.amount, e.source__id AS event_source, b.source__id AS buff_source
+    FROM events AS e
+    JOIN units__buffs AS b ON b.tick = e.tick AND b.unit_id = e.target__id AND b.data__id = 4029
+    WHERE e.tick IN (92,112) AND e.target__kind = 'unit' AND e.target__id IN (15,18)
+      AND (e.type = 'damage' OR (e.type = 'buff_applied' AND e.buff_id = 4029))
+    ORDER BY e.tick, e.ordinal
+  rows:
+  - [92, 15, damage, 1544, 2, 2]
+  - [92, 15, buff_applied, null, 2, 2]
+  - [112, 15, damage, 1236, 2, 2]
+  - [112, 15, buff_applied, null, 1, 2]
+  - [112, 18, damage, 50, 1, 1]
+  - [112, 18, buff_applied, null, 1, 1]
+  - [112, 18, damage, 40, 1, 1]
+  - [112, 18, buff_applied, null, 2, 1]
 ticks: 545
-hash: 27:f29701f1deec4d0f31fa6cbabd6edf5e3e8ad08f084e2fad6d914cc8c93963b8
+hash: 28:5d61895a9e219ae31a9cb4ffe1a6aaf4351708ebfe9db3d55e576c49ce10114e

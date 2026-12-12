@@ -13,7 +13,7 @@
 
 use crate::capture::{CaptureState, list_count, list_item, object_ref_from_pointer};
 use crate::il2cpp::{Api, Class, FieldInfo, MethodInfo, Object};
-use mechcore_mcfr::{ObjectKind, QVec3, RebirthState};
+use mechcore_mcfr::{ObjectKind, QVec3, RebirthAction, RebirthState};
 
 /// A `FVector3`, three `FPoint`s.
 #[repr(C)]
@@ -123,6 +123,25 @@ pub(crate) fn read(
     for index in 0..list_count(api, values, 10_000)? {
         let task = list_item(api, values, index)?;
         let unit: *mut Object = field(api, task, metadata.task_unit, "RebirthTask.mFightMech")?;
+        let mut team: *mut Object = own_field(api, task, "rebirthToTeam")?;
+        if team.is_null() {
+            team = api
+                .call0(unit, "GetCurrentTeamController")
+                .map_err(|err| err.to_string())?;
+        }
+        let team_id = api
+            .call0::<i32>(team, "GetTeamIndex")
+            .map_err(|err| err.to_string())?;
+        let follow: *mut Object = own_field(api, task, "followTarget")?;
+        let follow_target = (!follow.is_null())
+            .then(|| {
+                capture
+                    .unit_ids
+                    .get(&(follow as usize))
+                    .copied()
+                    .ok_or("unknown rebirth follow target")
+            })
+            .transpose()?;
         let unit = object_ref_from_pointer(unit as usize, capture)
             .filter(|reference| reference.kind == ObjectKind::Unit)
             .ok_or("a unit waiting to be reborn has no recorded identity")?;
@@ -138,6 +157,16 @@ pub(crate) fn read(
             );
         }
         rows.push(RebirthState {
+            action: match own_field::<i32>(api, task, "moveState")? {
+                1 => RebirthAction::Following,
+                2 => RebirthAction::Standing,
+                3 => RebirthAction::Rebirthing,
+                value => return Err(format!("unexpected RebirthTask.moveState {value}")),
+            },
+            duration: own_field(api, task, "rebirthCostTime")?,
+            elapsed: own_field(api, task, "taskTime")?,
+            follow_target,
+            team_id: u32::try_from(team_id).map_err(|_| "invalid rebirth team")?,
             unit_id: unit.id,
             position: QVec3 {
                 x: at.x,

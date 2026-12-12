@@ -1,6 +1,6 @@
-# Acidic Explosion on the Crawlers blue's Melting Point makes (Crawler
-# Production): each made Crawler that dies leaves its acid, whose units the
-# recording numbers as it numbers the made Crawlers.
+# Acidic Explosion on the Crawlers blue's Melting Point makes with
+# Crawler Production. The Crawlers have no formation. Each one leaves
+# acid on death, and the terrain identity names that Crawler as owner.
 
 kind: fight
 source: game
@@ -28,4 +28,4 @@ outcome:
     - {index: 0, exp: 16}
     - {index: 1, exp: 48}
 ticks: 490
-hash: 27:0c226482da119c1202e81629f3879a184ad81b38544e376dd0bf5b7d687ad1f2
+hash: 28:d795d73d885681f37fbd32b6d483dc255dff145c60805a6de5989c61b15804af

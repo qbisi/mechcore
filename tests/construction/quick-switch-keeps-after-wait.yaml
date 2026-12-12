@@ -69,4 +69,4 @@ asserts:
   - [56, damage, unit, 25, building, 12, 0]
   - [56, projectile_removed, unit, 25, building, 12, null]
 ticks: 888
-hash: 27:3eef82b0a95ce6408f23a6b89544f72daadbdcd7f647d5ab3f37f5353858f321
+hash: 28:6432bd2a34f9bfca886a2f266488c3747caf4ec6c0bfdd4878a1d0a58ba7aeb7

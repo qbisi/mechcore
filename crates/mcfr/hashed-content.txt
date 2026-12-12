@@ -18,6 +18,8 @@ BuffState.source: ObjectRef | null
 BuffState.source_team: integer(uint32)
 BuffState.stacks: integer(int32)
 BuffState.step: integer(int32)
+BuildingDestroyedReason::combat
+BuildingDestroyedReason::team_defeated
 BuildingSkill.lock_target: ObjectRef | null
 BuildingSkill.weapons: [BuildingWeapon]
 BuildingState.available: boolean
@@ -61,6 +63,11 @@ Event.source: ObjectRef | null
 Event.source_team_id: integer(uint32) | null
 Event.subject: ObjectRef | null
 Event.target: ObjectRef | null
+EventPayload::battle_skill_resolved
+EventPayload::battle_skill_resolved.interrupted_by: ObjectRef | null
+EventPayload::battle_skill_resolved.position: QVec3
+EventPayload::battle_skill_resolved.radius: integer(int64)
+EventPayload::battle_skill_resolved.sub_index: integer(uint32)
 EventPayload::buff_applied
 EventPayload::buff_applied.buff_id: integer(uint32)
 EventPayload::buff_applied.duration: integer(int32)
@@ -69,6 +76,7 @@ EventPayload::buff_removed.buff_id: integer(uint32)
 EventPayload::buff_removed.reason: BuffRemovedReason
 EventPayload::building_destroyed
 EventPayload::building_destroyed.position: QVec3
+EventPayload::building_destroyed.reason: BuildingDestroyedReason
 EventPayload::damage
 EventPayload::damage.amount: integer(int32)
 EventPayload::damage.skill_slot: integer(uint16) | null
@@ -88,8 +96,6 @@ EventPayload::shield_created.team_id: integer(uint32)
 EventPayload::shield_destroyed
 EventPayload::shield_destroyed.position: QVec3
 EventPayload::shield_destroyed.reason: ShieldDestroyedReason
-EventPayload::terrain_converted
-EventPayload::terrain_converted.position: QVec3
 EventPayload::terrain_created
 EventPayload::terrain_created.position: QVec3
 EventPayload::terrain_created.radius: integer(int64)
@@ -99,12 +105,12 @@ EventPayload::terrain_removed
 EventPayload::terrain_removed.position: QVec3
 EventPayload::terrain_removed.reason: TerrainRemovedReason
 EventPayload::unit_created
-EventPayload::unit_created.formation_id: integer(uint64)
 EventPayload::unit_created.position: QVec3
 EventPayload::unit_created.team_id: integer(uint32)
 EventPayload::unit_created.unit_type_id: integer(uint32)
 EventPayload::unit_died
 EventPayload::unit_died.position: QVec3
+EventPayload::unit_died.reason: UnitDeathReason
 EventPayload::unit_team_changed
 EventPayload::unit_team_changed.new_team_id: integer(uint32)
 EventPayload::unit_team_changed.previous_team_id: integer(uint32)
@@ -120,7 +126,7 @@ LiveUnitState.buffs: [BuffState]
 LiveUnitState.collision_radius: integer(int64)
 LiveUnitState.control: ControlState | null
 LiveUnitState.domain: Domain
-LiveUnitState.formation_id: integer(uint64)
+LiveUnitState.formation_id: integer(uint64) | null
 LiveUnitState.life: GaugeI32
 LiveUnitState.mech_lock_target: ObjectRef | null
 LiveUnitState.motion_state: MotionState
@@ -144,6 +150,7 @@ MotionState::idle
 MotionState::moving
 MotionState::stopped
 MotionState::transitioning
+ObjectKind::battle_skill
 ObjectKind::building
 ObjectKind::projectile
 ObjectKind::shield
@@ -173,7 +180,15 @@ QPose.rotation: integer(int64)
 QVec3.x: integer(int64)
 QVec3.y: integer(int64)
 QVec3.z: integer(int64)
+RebirthAction::following
+RebirthAction::rebirthing
+RebirthAction::standing
+RebirthState.action: RebirthAction
+RebirthState.duration: integer(int32)
+RebirthState.elapsed: integer(int32)
+RebirthState.follow_target: integer(uint64) | null
 RebirthState.position: QVec3
+RebirthState.team_id: integer(uint32)
 RebirthState.unit_id: integer(uint64)
 RecorderKind::construction
 RecorderKind::formation
@@ -182,6 +197,7 @@ Settlement.formations: [FormationState]
 Settlement.teams: [TeamSettlement]
 ShieldControllerState.enabled: boolean
 ShieldControllerState.energy_record: integer(int32)
+ShieldControllerState.recover_due_tick: integer(uint32) | null
 ShieldDestroyedReason::energy_depleted
 ShieldDestroyedReason::owner_destroyed
 ShieldDestroyedReason::round_end
@@ -248,6 +264,9 @@ TerrainType::fog_sand
 TerrainType::oil
 TerrainType::recovery_zone
 TransitionEvents.events: [Event]
+UnitDeathReason::combat
+UnitDeathReason::dominion_core
+UnitDeathReason::suicide
 Visibility::disappear
 Visibility::hide
 Visibility::normal

@@ -4,7 +4,9 @@
 # `IBEC_DeadSummon.OnMechDead` makes them through `SummonSystem.CreateMech`
 # for its parent's `currentTeamController`, and `FightController.CreateMech`
 # describes each from that side's technologies: blue's, which hold none for
-# the Crawler.
+# the Crawler. The captured unit keeps its deployment identity but has no
+# live formation. Each child has no formation and names the buff's source
+# as its parent with cause `buff_summon`.
 
 kind: fight
 source: game
@@ -29,4 +31,4 @@ outcome:
     units:
     - {index: 0, exp: 332}
 ticks: 382
-hash: 27:c0c60c3fa39712af7bc00efb66cb7797bff1fb062b0b1b2f7785603234e45ad0
+hash: 28:672d2d23a6c8571ba8ad45905b68630aaacc99459a99e71d42f897266df0477a

@@ -1,7 +1,7 @@
-# The last active blue unit dies at 966; pending Steel Balls arrive at 981.
+# The last active blue unit dies at 966. Pending Steel Balls arrive at 981.
 # During the pause, locked Spider Mines exit their skills and unregister
-# their death explosions. Mine 82 suicides at 1018 without harming Mine 81
-# or Steel Ball 83; the Tarantula kills that Steel Ball at 1019.
+# their death explosions. Mine 82 kills itself at 1018, leaving Mine 81
+# and Steel Ball 83 unharmed. Tarantula 20 kills the Steel Ball at 1019.
 # Control: spider-mine-rhino.yaml.
 
 kind: fight
@@ -66,9 +66,14 @@ asserts:
   - [1018, 83, 596]
   - [1019, 81, 4349]
 - sql: |-
-    SELECT tick,type,source__id,object__id FROM events WHERE tick BETWEEN 1018 AND 1019 AND (source__id=82 OR object__id IN (82,83)) ORDER BY tick,ordinal
+    SELECT e.tick, e.type, e.source__kind, e.source__id, e.object__id, d.reason
+    FROM events e LEFT JOIN ev_unit_died d USING (tick, ordinal)
+    WHERE e.tick BETWEEN 1018 AND 1019
+      AND ((e.source__kind = 'unit' AND e.source__id = 82)
+        OR (e.object__kind = 'unit' AND e.object__id IN (82, 83)))
+    ORDER BY e.tick, e.ordinal
   rows:
-  - [1018, unit_died, 83, 82]
-  - [1019, unit_died, 25, 83]
+  - [1018, unit_died, unit, 82, 82, suicide]
+  - [1019, unit_died, unit, 20, 83, combat]
 ticks: 1026
-hash: 27:dd954066eed6dbbfa88196ce26673dcc962cdc4383337cbcdee592890aac934c
+hash: 28:5da7bc38b1dcbf0635e469d4d893de4c344cf6f0f9f34f50906ea93e33734857

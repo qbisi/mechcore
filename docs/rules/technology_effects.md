@@ -304,11 +304,12 @@ fourth tick: the straight line from where the last such count found it, none
 on the first. Kinetic Charge's buff steps every half second with a metre of
 range for every 7 metres rolled, to 100.
 
-**A stack that resets on a hit goes back to none each time its unit's main
-skill hits.** After the hit's effects, its stack and the stack its rates are
-written at are none, and it builds again from its next step, which runs on.
-Chamber Compression's buff stacks every 0.1 seconds, 6.5% more damage a
-stack and with no bound, and a Hound's shot that lands sets it back to none.
+**A stack that resets on a hit returns to zero when its unit's projectile
+deals positive damage.** After the hit's effects, both the stack and the
+stack used to write its rates return to zero. The next step keeps its
+schedule. Chamber Compression adds a stack every 0.1 seconds, 6.5% more
+damage per stack with no bound. A Hound's shot that deals no damage
+leaves its stacks intact.
 A reset on another condition, or on a buff that holds a life rate, is
 refused.
 
@@ -772,9 +773,8 @@ Its officer and technology corrections therefore apply again when it rises.
 
 A controlled Typhoon keeps the controlling side for its Field Reassembly
 task, before its death returns it to its original side. It rises on the
-controlling side again. The same unit
-object returns, so its recorder formation reuses the identity allocated for
-its first control rather than a new identity.
+controlling side again. Its deployment identity survives the change of side.
+Its current formation stays empty while it belongs to the controlling side.
 
 **A pilot follows the nearest of its kind.** Quantum Reassembly's unit is not
 marked rising: its pilot (`RebirthSurvival`, starting where it fell) follows
@@ -1078,10 +1078,11 @@ until the technologies come back, when each is enabled and returns to idle
 again (`DoEnable`). The lock is released immediately, including when the
 buff is applied inside a projectile hit before the target dies. Its reserved
 attack no longer counts against that projectile's life as another
-interceptor chooses its target. The complete generated fight
-[`interceptor/emp-hit-releases-reserved-damage.yaml`](../../tests/interceptor/emp-hit-releases-reserved-damage.yaml)
-holds this: EMP disables Mustang 13 on tick 1769; subsequent interceptors can
-lock rocket 1558 without counting the disabled interceptor's 8426 attack.
+interceptor chooses its target. In
+[`interceptor/emp-before-interceptor-death.yaml`](../../tests/interceptor/emp-before-interceptor-death.yaml)
+the EMP hit disables Mustang 13 just before it dies on tick 1353.
+The recording shows the order of these events. The interceptor's lock
+and reserved damage are internal to the build.
 
 ## Production lines
 
@@ -1940,8 +1941,8 @@ derive (a minimum range):
   `tests/technology_buff/combat-evolvement-held-exit.yaml`.
 
 - A controlled Typhoon rises through Field Reassembly on the controlling
-  side under its first controlled recorder formation:
-  `tests/rebirth/controlled-unit-reuses-formation.yaml`.
+  side with no current formation in
+  `tests/rebirth/controlled-unit-rises-without-formation.yaml`.
 
 - An Overlord continues its four-projectile burst after its Typhoon target
   dies while the opposing side's last units wait to rise:
@@ -1958,9 +1959,9 @@ derive (a minimum range):
 - A lethal EMP hit suppresses already-queued Scorching Charge explosions and
   their fires: `tests/technology_disable/lethal-emp-skips-queued-explosion.yaml`.
 
-- Replicated Crawlers retain creation order for avoidance after the recording
-  assigns their identities by position:
-  `tests/tower/tower-before-replicate.yaml`.
+- In `tests/tower/tower-before-replicate.yaml` Replicate creates five
+  Crawlers in the order 69, 65, 68, 66, 67. The recording assigns the
+  identities of these newcomers by position.
 
 - EMP removing Land Cruiser restores Aerial Specialist's life and damage
   rates before the physical flight timer:
@@ -2228,12 +2229,13 @@ derive (a minimum range):
 - Accumulator Shield spawns a 40-metre shield of 2000 where a Vortex
   stands on its fifth hit, which the Crawlers empty:
   `tests/shield/accumulator-shield.yaml`.
-- Melee Mode takes a Centurion's melee skill up after its twentieth round,
-  stopped for 1.5 seconds, then at 28 speed and four times its life, which
-  the fight's end takes away: `tests/extra_weapon/melee-mode.yaml`.
-- A Centurion already in Melee Mode when EMP reaches it keeps its melee
-  skill and the mode's life and damage corrections, and strikes while EMP
-  is active: `tests/technology_disable/active-melee-mode.yaml`.
+- In `tests/technology_disable/active-melee-mode.yaml` the Centurion
+  fires its twentieth round, stops for 30 ticks and enters Melee Mode at
+  speed 28 with four times its maximum life. EMP leaves its melee skill
+  and the mode's life and damage corrections active. The Centurion strikes
+  during EMP and loses the corrections at fight end. The Centurion in
+  `tests/extra_weapon/melee-mode.yaml` fires only 17 rounds and keeps
+  its initial maximum life throughout.
 - With Dual Wield the main gun and the side arm spend forty rounds between
   them, the side arm's last bringing the melee skill as its blow ends; the
   melee skill then strikes, the Centurion turning its root to each Crawler
@@ -2358,9 +2360,11 @@ derive (a minimum range):
   makes its drawn interval of 35 its plain 36; without the refresh the
   simulator parts from the recording at t164:
   `tests/shield/barrier-technology-void_eye.yaml`.
-- Chamber Compression's stack goes back to none as each of a Hound's shots
-  lands; without the reset the simulator parts from the recording at t189:
-  `tests/technology_buff/chamber-compression.yaml`.
+- Chamber Compression resets when a Hound deals projectile damage in
+  `tests/technology_buff/chamber-compression.yaml`. In
+  `tests/corpus/201477097-r9.yaml` two Hounds each hold three stacks before
+  tick 7. Projectile 47 deals 574 damage and its owner loses all three.
+  Projectile 46 deals zero damage and its owner keeps all three.
 - Scanning Radar keeps its range on the Farseer and a Marksman 55 m off, and
   never on a Rhino beside it, whose attack is melee:
   `tests/technology_buff/scanning-radar.yaml`.
@@ -2949,11 +2953,11 @@ derive (a minimum range):
   `FightMech.RegisterSkillHittedAttack`, the unit's
   `FightMech.OnSkillPerformHitted`, which `FightMech.PerformSkillHitted`
   raises. A projectile's dispatch of its hit
-  (`FightProjectile.DispatchHitDamageEvent`) calls it on its owner after the
-  skill's hit effects when `IProjectileDataSource.IsMainSkill`, and it is the
-  only caller: `SkillDamageProvider.DispatchHitDamageEvent`, a direct blow's or
-  a laser's, hands its hit to `FightSkill.DispatchHitDamageEvent` alone, so a
-  main skill that does not fire projectiles never resets the stack.
+  (`FightProjectile.DispatchHitDamageEvent`) invokes the data source
+  and `OnHitted` before testing the damage. It calls
+  `ISkillOwner.PerformSkillHitted` on the owner only for a positive total.
+  `SkillDamageProvider.DispatchHitDamageEvent` hands a direct attack or
+  laser hit to `FightSkill.DispatchHitDamageEvent` alone.
   `ResetAdditiveStackNormal` sets
   `IBEC_AdditiveEffectBuff.additiveStack` and
   `IBEC_AdditiveEffectBuff.additiveStackRecord` to zero and calls

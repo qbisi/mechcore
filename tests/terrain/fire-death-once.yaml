@@ -48,9 +48,10 @@ outcome:
     - {index: 1, exp: 236}
 asserts:
 - sql: |
-    SELECT count(*) FROM ev_unit_died
-    WHERE tick = 785 AND object__kind = 'unit' AND object__id = 31;
+    SELECT count(*), source__kind, source__id, reason FROM ev_unit_died
+    WHERE tick = 785 AND object__kind = 'unit' AND object__id = 31
+    GROUP BY source__kind, source__id, reason ORDER BY source__kind, source__id, reason;
   rows:
-  - [1]
+  - [1, terrain, 46, combat]
 ticks: 968
-hash: 27:9ecd47fab23f0e9d73c33539c89763723c8f3aa16ff467f36ed14a5d6421aecb
+hash: 28:4faade1f25bae50c7be76abcfe4b4ae68b64c5dee3867eb664dba730b28b9084

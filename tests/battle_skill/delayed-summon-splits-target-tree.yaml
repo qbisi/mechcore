@@ -1,7 +1,6 @@
-# Complete generated layout: the Rhino made on tick 28 briefly enters
-# and leaves the target trees before its delayed appearance. The blue tree
-# splits and retains its redistributed order: Mustang Explosive Ammo hits
-# Fire Badger 5 before 3 from tick 29, while the Rhino joins on tick 48.
+# The Vulcan's splash hits Fire Badgers 3 then 5 at tick 27, and 5 then 3
+# at tick 29. Creating the Rhino at tick 28 splits the target tree. The
+# Rhino first appears in the live units at tick 48.
 
 kind: fight
 source: game
@@ -59,7 +58,7 @@ asserts:
 - sql: |
     SELECT tick, ordinal, object__id, target__id, amount
     FROM ev_damage
-    WHERE tick IN (27, 29) AND source__id = 11
+    WHERE tick IN (27, 29) AND source__kind = 'unit' AND source__id = 11
     ORDER BY tick, ordinal;
   rows:
   - [27, 2, 55, 3, 755]
@@ -67,11 +66,12 @@ asserts:
   - [29, 0, 61, 5, 755]
   - [29, 1, 61, 3, 755]
 - sql: |
-    SELECT e.tick, e.object__id, e.unit_type_id, MIN(u.tick)
-    FROM ev_unit_created e JOIN units u ON u.unit_id = e.object__id
-    WHERE e.tick = 28 AND e.object__id = 26
-    GROUP BY e.tick, e.object__id, e.unit_type_id;
+    SELECT e.tick, e.object__id, e.unit_type_id,
+           (SELECT min(u.tick) FROM units u WHERE u.unit_id = e.object__id) AS joined,
+           e.source__kind, e.source__id, i.origin, i.skill_id, i.formation_id
+    FROM ev_unit_created e JOIN identities_units i ON i.unit_id = e.object__id
+    WHERE e.tick = 28 AND e.object__id = 26;
   rows:
-  - [28, 26, 5, 48]
+  - [28, 26, 5, 48, battle_skill, 1, summon, 1, null]
 ticks: 969
-hash: 27:b4ac6b90c72bbe558cbe4589806e724c7ba577d71aa59b95f70d3e3a5ff57b8d
+hash: 28:0e28ef9d03efc950e200553e59d640b269fa03d6605fd4bd3cdef160c6613d2b

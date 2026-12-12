@@ -1,4 +1,4 @@
-# A complete generated layout, recorded with the game. Fortress 8's death
+# A complete generated layout, recorded with the game. Fortress 3's death
 # triggers Dominion Core's collateral deaths on tick 1651. Summoned Fang 27
 # runs OnDead in the same queue, removing Attack Enhancement II's correction.
 # Its in-flight projectile lands for base damage 63, rather than the 85 it
@@ -50,7 +50,7 @@ asserts:
   rows:
   - [1651, 23]
   - [1651, 26]
-  - [1651, 8]
+  - [1651, 3]
   - [1651, 25]
   - [1651, 24]
   - [1651, 29]
@@ -60,6 +60,6 @@ asserts:
     SELECT tick, source__id, target__id, amount FROM ev_damage
     WHERE source__id = 27 AND tick >= 1651 ORDER BY tick, ordinal;
   rows:
-  - [1658, 27, 12, 63]
+  - [1658, 27, 4, 63]
 ticks: 1671
-hash: 27:ca8655e9377d9f839946e642c16aa3d7073091693330849d19a7b01f57662383
+hash: 28:9fcf91da7c374a628af7c0fe166a57b6ad878b949e368383f76e5f991c24bb5e

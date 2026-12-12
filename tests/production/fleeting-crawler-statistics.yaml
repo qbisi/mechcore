@@ -56,24 +56,29 @@ outcome:
     - {index: 0, retained: false}
 asserts:
 - sql: |-
-    SELECT tick,type,object__id,source__kind,source__id FROM events WHERE tick=801 AND object__id BETWEEN 18 AND 25 AND type IN('unit_created','unit_died') ORDER BY ordinal
+    SELECT e.tick, e.type, e.object__id, e.source__kind, e.source__id,
+           i.origin, i.cause, i.parent_unit_id, i.formation_id
+    FROM events e JOIN identities_units i ON i.unit_id = e.object__id
+    WHERE e.tick = 801 AND e.object__id BETWEEN 18 AND 25
+      AND e.type IN ('unit_created', 'unit_died')
+    ORDER BY e.ordinal
   rows:
-  - [801, unit_created, 18, null, null]
-  - [801, unit_created, 19, null, null]
-  - [801, unit_created, 20, null, null]
-  - [801, unit_created, 21, null, null]
-  - [801, unit_created, 22, null, null]
-  - [801, unit_created, 23, null, null]
-  - [801, unit_created, 24, null, null]
-  - [801, unit_created, 25, null, null]
-  - [801, unit_died, 18, unit, 6]
-  - [801, unit_died, 19, unit, 6]
-  - [801, unit_died, 20, unit, 6]
-  - [801, unit_died, 21, unit, 6]
-  - [801, unit_died, 22, unit, 6]
-  - [801, unit_died, 23, unit, 6]
-  - [801, unit_died, 24, unit, 6]
-  - [801, unit_died, 25, unit, 6]
+  - [801, unit_created, 18, unit, 7, produced, production, 7, null]
+  - [801, unit_created, 19, unit, 7, produced, production, 7, null]
+  - [801, unit_created, 20, unit, 7, produced, production, 7, null]
+  - [801, unit_created, 21, unit, 7, produced, production, 7, null]
+  - [801, unit_created, 22, unit, 7, produced, production, 7, null]
+  - [801, unit_created, 23, unit, 7, produced, production, 7, null]
+  - [801, unit_created, 24, unit, 7, produced, production, 7, null]
+  - [801, unit_created, 25, unit, 7, produced, production, 7, null]
+  - [801, unit_died, 18, unit, 6, produced, production, 7, null]
+  - [801, unit_died, 19, unit, 6, produced, production, 7, null]
+  - [801, unit_died, 20, unit, 6, produced, production, 7, null]
+  - [801, unit_died, 21, unit, 6, produced, production, 7, null]
+  - [801, unit_died, 22, unit, 6, produced, production, 7, null]
+  - [801, unit_died, 23, unit, 6, produced, production, 7, null]
+  - [801, unit_died, 24, unit, 6, produced, production, 7, null]
+  - [801, unit_died, 25, unit, 6, produced, production, 7, null]
 - sql: |-
     SELECT tick,recorder_id,damage_taken FROM statistics WHERE recorder='unit' AND recorder_id BETWEEN 18 AND 25 AND tick IN(801,802,896) ORDER BY tick,recorder_id
   rows:
@@ -106,4 +111,4 @@ asserts:
   rows:
   - [0]
 ticks: 896
-hash: 27:f634424a092eb100c7291955aa44a92cf5e5a5477e3743897821dec39f00461e
+hash: 28:f5eb6aae19f090339a323aad2f809f5aaa6a41645d50ffb1a43b88b00bfc89fd

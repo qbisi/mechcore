@@ -511,22 +511,9 @@ impl Simulation {
         // kills nine Crawlers and fells a block between them reads the block's
         // fall between their deaths, and a tick that lands two shots on a
         // wall reads both removals before the block falls.
-        for (target, position) in struck.ends {
-            match target {
-                FightActorRef::Unit(dead_id) => {
-                    let mut death = Vec::new();
-                    self.record_deaths(vec![(dead_id, position)], &mut death);
-                    self.fallen_buildings.extend(death);
-                }
-                FightActorRef::Building(building_id) => self.fallen_buildings.push(event(
-                    Some(ObjectRef::new(ObjectKind::Building, building_id)),
-                    None,
-                    None,
-                    None,
-                    EventPayload::BuildingDestroyed { position },
-                )),
-            }
-        }
+        let mut ends = Vec::new();
+        self.record_ends(struck.ends, &mut ends);
+        self.fallen_buildings.extend(ends);
         Ok(())
     }
 
@@ -676,7 +663,15 @@ impl Simulation {
             } else {
                 terrain
             };
-            self.add_terrain((team, &name), team, terrain, center)?;
+            self.add_terrain(
+                (team, &name),
+                team,
+                terrain,
+                center,
+                mechcore_mcfr::TerrainOrigin::Unit {
+                    owner: ObjectRef::new(ObjectKind::Unit, id),
+                },
+            )?;
         }
         Ok(())
     }

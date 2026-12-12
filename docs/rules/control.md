@@ -97,33 +97,19 @@ The turn (`TeamTranslationSystem.ChangeTeam`):
 - **moves it** to the other side's lists (`FightActor.ChangeTeam`), at
   their end (`FightTeamController.AddActor`): it updates after every unit
   already on that side, its summons among them, and a unit handed back on
-  its death after every unit of the side it returns to. It leaves
-  its formation for one of its own on the new side. `FightMech.GetMechTeam`
-  answers none for a turned unit, so the recorder numbers a formation for
-  the unit itself as it first records it, walking each side's units by where
-  they stand, `z` before `x`: the units turned on one tick take theirs in that
-  order as the tick ends, together with summons first seen in that snapshot.
-  Creations absent from the snapshot take the following numbers in creation
-  event order. A unit first captured and killed before that snapshot takes
-  no new recorder formation: neither the live-unit pass nor a creation event
-  observes a new identity for it. A turned unit's damage and kills are recorded
-  under a recorder of its own. A summon, a Spider Mine among them, has no `MechTeam`
-  to leave: it is recorded under the formation it was made with, before the
-  turn and after, and it counts under the recorder of its own it had, which
-  moves to the new side with what it has counted.
-  If control takes a unit back to its original side while it is alive,
-  `TeamTranslationSystem.ChangeTeam` removes it from `translatedMeches`.
-  `FightMech.GetMechTeam` then answers its original formation again: no new
-  recorder formation is allocated, and its later experience belongs to that
-  original formation
+  its death after every unit of the side it returns to.
+  `FightMech.GetMechTeam` answers none for a turned unit. Its damage
+  and kills are recorded under a recorder of its own. A summon, a Spider
+  Mine among them, has no `MechTeam` to leave. Its own recorder moves to
+  the new side with what it has counted.
+  If control takes a deployed unit back to its original side while it is
+  alive, `TeamTranslationSystem.ChangeTeam` removes it from
+  `translatedMeches`. `FightMech.GetMechTeam` then answers its original
+  formation again and its later experience belongs to that formation
   ([`recaptured-unit-restores-original-formation.yaml`](../../tests/control/recaptured-unit-restores-original-formation.yaml)).
-  The recorder retains the unit-keyed formation identity while the unit is
-  back on its original side. Controlling it away again reuses that identity
-  rather than allocating another
-  ([`repeated-control-reuses-formation.yaml`](../../tests/control/repeated-control-reuses-formation.yaml)).
-  A controlled unit rising again after Field Reassembly retains that same
-  unit-keyed recorder formation
-  ([`controlled-unit-reuses-formation.yaml`](../../tests/rebirth/controlled-unit-reuses-formation.yaml)).
+  The [recording](../spec/mcfr/mcfr.md) keeps the deployment identity
+  throughout. The current formation is absent while the unit is controlled,
+  including after Field Reassembly on the controlling side.
 - **leaves its shots in the air on the side they were fired from.** A
   projectile strikes for the side its controller was handed as it was
   released (`ProjectileSystem.Create`, `ProjectileController.Init`), so one
@@ -239,21 +225,20 @@ the shield does not count against the turn.
 
 ### Recorded
 
-- A Crawler first captured and killed between snapshots consumes no recorder
-  formation ID, leaving later captures contiguous:
-  `tests/control/captured-unit-dies-before-snapshot.yaml`.
+- A Crawler captured and killed between snapshots changes side before it dies.
+  Later captures have no current formation while controlled.
+  See `tests/control/captured-unit-dies-before-snapshot.yaml`.
 
-- A controlled Typhoon retains its first controlled formation after Field
-  Reassembly: `tests/rebirth/controlled-unit-reuses-formation.yaml`.
+- A controlled Typhoon returns to the controlling side after Field
+  Reassembly in `tests/rebirth/controlled-unit-rises-without-formation.yaml`.
 
 - Ion Blast lowers a Steel Ball's life below its accumulated control progress;
   the Steel Ball changes side before its own update on that tick:
   `tests/control/ion-blast-before-control-update.yaml`.
 
-- A Stormcaller repeatedly controlled away from its original side reuses
-  formation 47 at ticks 270, 352 and 440, with its original formation 4
-  between those turns:
-  `tests/control/repeated-control-reuses-formation.yaml`.
+- A Stormcaller's current formation is absent when it is controlled at
+  ticks 270, 352 and 440. It returns to its original formation between turns
+  in `tests/control/repeated-control-keeps-deployment.yaml`.
 
 - The last translation coinciding with the final projectiles tears down the
   defeated side's constructions before final exit:
@@ -312,15 +297,11 @@ the shield does not count against the turn.
   `tests/hacker/m3-crawler-1787720817.yaml`, ticks 199 to 203, and
   `tests/hacker/m3-crawler-4242.yaml`, tick 126. A bodyless start fires
   a tick later: `tests/hacker/m6-formations-4242.yaml`, tick 156.
-- Two Hackers turned on one tick take their formations in the recorder's
-  order, which is their identity order there:
-  `tests/hacker/m6-formations-1787720817.yaml`, tick 189. Six Crawlers
-  turned on one tick take theirs by where they stand, units 5, 4, 9, 10, 7
-  and 14, not by identity: `tests/extra_weapon/multi-control-crawlers.yaml`,
-  tick 216.
-- A captured Crawler and a newly replicated Crawler take new formations in
-  snapshot order together, although control runs before replication:
-  `tests/control/capture-and-replication-share-formation-order.yaml`.
+- Two Hackers turn on tick 189 in `tests/hacker/m6-formations-1787720817.yaml`
+  and six Crawlers turn on tick 216 in `tests/extra_weapon/multi-control-crawlers.yaml`.
+- A captured Crawler and a newly replicated Crawler both have no current
+  formation. The former has a deployment and the latter has a parent in
+  `tests/control/capture-and-replication-have-distinct-origins.yaml`.
 - A skill that searches while the unit it would take was turned on that tick
   passes over it, a grouped skill as a skill of its own does:
   `tests/extra_weapon/multi-control-crawlers.yaml`, tick 320.

@@ -50,10 +50,10 @@ asserts:
     WHERE tick = 271 AND type = 'buff_removed' ORDER BY ordinal;
   rows:
   - [2, building, 3, 1]
-  - [3, unit, 7, 40000]
-  - [4, unit, 5, 40000]
-  - [5, unit, 9, 40000]
-  - [6, unit, 4, 40000]
-  - [7, unit, 8, 40000]
+  - [3, unit, 8, 40000]
+  - [4, unit, 7, 40000]
+  - [5, unit, 10, 40000]
+  - [6, unit, 6, 40000]
+  - [7, unit, 9, 40000]
 ticks: 271
-hash: 27:739efabeef048301fb33c2b7f7ea58aeee2dfeb60dd5bfa2669e7b9ca0a95657
+hash: 28:78b918ae2122b9e16921350c3689a7686e399f254fa753fab64125a8a46747a8

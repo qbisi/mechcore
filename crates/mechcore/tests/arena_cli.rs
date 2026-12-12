@@ -303,6 +303,8 @@ fn assert_trial_matches_mcfr(dir: &Path, match_bytes: &[u8]) {
         serde_json::from_slice(&fs::read(dir.join("trial.json")).unwrap()).unwrap();
     let rows = collected["timeline"].as_array().unwrap();
     let expected = offline["rows"].as_array().unwrap();
+    let columns = offline["columns"].as_array().unwrap();
+    let column = |name: &str| columns.iter().position(|c| c == name).unwrap();
     assert_eq!(rows.len(), expected.len());
     let positions = positions["rows"].as_array().unwrap();
     assert_eq!(rows.len(), positions.len());
@@ -314,16 +316,31 @@ fn assert_trial_matches_mcfr(dir: &Path, match_bytes: &[u8]) {
                 &row["object"]["id"],
                 &row["formation"],
             ],
-            [&sql[0], &sql[1], &sql[2], &sql[5]]
+            [
+                &sql[column("tick")],
+                &sql[column("ordinal")],
+                &sql[column("unit_id")],
+                &sql[column("formation_id")]
+            ]
         );
-        assert_eq!(row["side"], if sql[4] == 0 { "blue" } else { "red" });
+        assert_eq!(
+            row["side"],
+            if sql[column("team_id")] == 0 {
+                "blue"
+            } else {
+                "red"
+            }
+        );
         assert_eq!(
             row["position"],
             json!({"x": position[0], "y": position[1], "z": position[2]})
         );
-        assert_eq!(row["last_hit"]["source"]["kind"], sql[10]);
-        assert_eq!(row["last_hit"]["source"]["id"], sql[11]);
-        assert_eq!(row["last_hit"]["amount"], sql[12]);
+        assert_eq!(
+            row["last_hit"]["source"]["kind"],
+            sql[column("last_hit_kind")]
+        );
+        assert_eq!(row["last_hit"]["source"]["id"], sql[column("last_hit_id")]);
+        assert_eq!(row["last_hit"]["amount"], sql[column("last_hit_amount")]);
     }
     let fight = success(cli(
         dir,

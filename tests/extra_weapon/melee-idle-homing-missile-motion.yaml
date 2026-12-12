@@ -51,7 +51,5 @@ outcome:
     - {index: 1, exp: 1000}
     missiles:
     - {index: 0, retained: false}
-    oils:
-    - {ordinal: 0, grid_rows: {0: [], 1: [], 2: [], 3: []}}
 ticks: 1530
-hash: 27:f0d7f8cb308277b6911a6e2037ab945e17d7bf4c0afba44d89a947666d9e2c48
+hash: 28:9ddc3b907aa971deeda034be694e6eec0604c578ad32ae1f92a51f3e12316a9d

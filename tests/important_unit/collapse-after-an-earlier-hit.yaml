@@ -1,10 +1,6 @@
-# A unit its side's last important unit takes down with it names the last
-# unit that struck it as its killer. Red's Sledgehammers wear Dominion Core;
-# blue's Phoenix strikes red's Rhino on tick 352, and when the last
-# Sledgehammer dies on tick 358 the Rhino is destroyed (`DestroySelf`) and
-# its unit_died names the Phoenix, unit 1, though no damage of that tick
-# reached it. A unit nothing struck names none, as core-crawlers.yaml's
-# Fortress does. A fight drawn by the generator, recorded with the game.
+# Phoenix 1 hits Rhino 4 on tick 352. When the last Dominion Core
+# Sledgehammer falls six ticks later it takes the Rhino with it.
+# The two events identify the last attacker and the cause of death.
 
 kind: fight
 source: game
@@ -51,12 +47,13 @@ outcome:
     - {index: 2, exp: 1600}
 asserts:
 - sql: |
-    SELECT object__id, source__kind, source__id
-    FROM events
-    WHERE
-      type = 'unit_died'
-      AND object__id = 4;
+    SELECT d.tick, d.object__id, d.reason, d.source__kind, d.source__id, d.source_team_id,
+           h.tick, h.source__kind, h.source__id, h.amount
+    FROM ev_unit_died d JOIN ev_damage h
+      ON h.target__kind = 'unit' AND h.target__id = d.object__id
+    WHERE d.object__id = 4 AND h.tick <= d.tick
+    ORDER BY h.tick DESC, h.ordinal DESC LIMIT 1;
   rows:
-  - [4, unit, 1]
+  - [358, 4, dominion_core, unit, 10, 1, 352, unit, 1, 13168]
 ticks: 358
-hash: 27:372af24318b153e6c88121e22f3f4e4fc54c52f7a99301d9a51f34e64ad5d0a3
+hash: 28:da4a16e570b2c12db87577d28e8e5f4b3c3536999d624ed6ca51a8d7fe353756

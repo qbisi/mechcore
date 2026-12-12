@@ -19,6 +19,9 @@ review.json before passing the printed digest for that specific change.
     scripts/record-fights.py --update --accept <digest> tests/topic/fight.yaml
 
 Rerun with the same arguments to resume. --force starts a separate attempt.
+Before the first new game recording in an update, game launch checks that
+a lingering game has the installed Adapter. A failed launch stops the batch
+at that checkpoint. A cached review needs no game.
 """
 
 from __future__ import annotations
@@ -247,7 +250,7 @@ def verify(binary: Path, path: Path, *options: str) -> dict:
     return report
 
 
-def update_one(args, path: Path, entry: dict, checkpoint) -> bool:
+def update_one(args, path: Path, entry: dict, checkpoint, prepare_game) -> bool:
     """Return True for a new publication, False for a matching checkpoint."""
     tools = tool_key(args.mechcore)
     rel = rel_key(path)
@@ -288,6 +291,8 @@ def update_one(args, path: Path, entry: dict, checkpoint) -> bool:
             continue
         if output.exists():
             raise Refused("STATE_ERR", f"{output} is unverified or changed, retry with --force")
+        if backend == "game":
+            prepare_game(tools)
         err = record(args.mechcore, path, output, backend=backend, level=args.level,
                      instrument=args.instrument if backend == "game" else None)
         if err is not None:
@@ -345,6 +350,20 @@ def update_fixtures(arguments: argparse.Namespace, fights: list[Path]) -> int:
     def checkpoint():
         save_state(state_path, state)
 
+    # convert joins any listening game. After a rebuild only launch checks
+    # the library loaded in a lingering process against the one on disk.
+    prepared = None
+    launch_failed = False
+
+    def prepare_game(tools):
+        nonlocal prepared, launch_failed
+        if prepared != tools:
+            launch = run([str(arguments.mechcore), "game", "launch", "--level", str(arguments.level)])
+            if launch.returncode:
+                launch_failed = True
+                raise Refused("GAME_ERR", refusal(launch))
+            prepared = tools
+
     failed = 0
     for index, path in enumerate(fights, 1):
         rel = rel_key(path)
@@ -352,7 +371,7 @@ def update_fixtures(arguments: argparse.Namespace, fights: list[Path]) -> int:
         entry.pop("error", None)
         published = False
         try:
-            published = update_one(arguments, path, entry, checkpoint)
+            published = update_one(arguments, path, entry, checkpoint, prepare_game)
             entry["status"] = "UPDATED_OK"
         except (Refused, OSError, ValueError, KeyError) as error:
             entry["status"] = error.status if isinstance(error, Refused) else "TOOL_ERR"
@@ -367,6 +386,11 @@ def update_fixtures(arguments: argparse.Namespace, fights: list[Path]) -> int:
                 attempt.rmdir()
         detail = entry.get("error", "" if published else "(cached)")
         print(f"[{index}/{len(fights)}] {rel}: {entry['status']} {detail}")
+        if launch_failed:
+            # This precondition is shared by all subsequent fresh recordings.
+            # Leave their checkpoints untouched so the same command can resume.
+            print(f"Game launch failed. Stopped with {len(fights) - index} fights unprocessed.")
+            return 1
     print(f"{len(fights) - failed} of {len(fights)} fights updated")
     return 1 if failed else 0
 

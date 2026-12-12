@@ -47,6 +47,8 @@ const MEASURED_SPACING: &[(i32, i64)] = &[(1, 12)];
 /// reach `BuildingState` the same way.
 #[derive(Debug, Clone)]
 pub(crate) struct ConstructionBuilding {
+    pub(crate) name: String,
+    pub(crate) placement_index: i32,
     pub(crate) team: u32,
     pub(crate) building_type_id: u32,
     pub(crate) x: i64,
@@ -222,6 +224,8 @@ impl Constructions {
         Ok(offsets
             .into_iter()
             .map(|offset| ConstructionBuilding {
+                name: placement.type_name.clone(),
+                placement_index: placement.index.expect("indexed construction"),
                 team,
                 building_type_id: SPECIAL,
                 x: (centre_x + offset) * SPACE,

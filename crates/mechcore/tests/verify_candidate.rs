@@ -2,10 +2,10 @@
 
 use std::{fs, path::Path, process::Command};
 
+mod support;
 use mechcore_mcfr::{
-    Domain, DurableContext, FormationState, GaugeI32, HASH_PROFILE, LiveUnitState, MCFR_FORMAT,
-    McfrWriter, MotionState, PersonalShieldState, Producer, QPlanar, QVec3, Rational, Settlement,
-    TeamSettlement, TransitionEvents, Visibility, WorldSnapshot,
+    DurableContext, HASH_PROFILE, MCFR_FORMAT, McfrWriter, Producer, Rational, Settlement,
+    TeamSettlement, TransitionEvents,
 };
 use serde_json::{Value, json};
 
@@ -25,50 +25,6 @@ asserts:
   rows: [[9]]
 ";
 
-fn unit(team_id: u32) -> LiveUnitState {
-    LiveUnitState {
-        active: true,
-        body_rotation: 0,
-        buffs: vec![],
-        collision_radius: 1,
-        control: None,
-        domain: Domain::Ground,
-        formation_id: u64::from(team_id) + 1,
-        life: GaugeI32 {
-            current: 1,
-            maximum: 1,
-        },
-        mech_lock_target: None,
-        motion_state: MotionState::Idle,
-        move_speed: 0,
-        original_team_id: team_id,
-        personal_shield: PersonalShieldState {
-            active: false,
-            enabled: false,
-            energy: GaugeI32 {
-                current: 0,
-                maximum: 0,
-            },
-        },
-        position: QVec3 {
-            x: 0,
-            y: 0,
-            z: if team_id == 0 { -50 } else { 50 } << 32,
-        },
-        production_lines: vec![],
-        rebirth_count: 0,
-        siege_elapsed: None,
-        skills: vec![],
-        targetable: true,
-        team_id,
-        turret_rotation: None,
-        unit_id: u64::from(team_id) + 1,
-        unit_type_id: 2,
-        velocity: QPlanar { x: 0, z: 0 },
-        visibility: Visibility::Normal,
-    }
-}
-
 fn recording(path: &Path, producer: Producer, seed: i32, rate: u32, ticks: u32) {
     let document = mechcore_document::fight::parse_yaml(TEMPLATE.as_bytes()).unwrap();
     let mut layout = mechcore_document::fight::project(&document);
@@ -86,39 +42,29 @@ fn recording(path: &Path, producer: Producer, seed: i32, rate: u32, ticks: u32) 
             match_seed: seed,
             time_units_per_second: rate,
         },
-        &mechcore_document::canonical_yaml(layout).unwrap(),
+        &layout,
     )
     .unwrap();
-    let state = WorldSnapshot {
-        live_units: (0..=1).map(unit).collect(),
-        formations: (0..=1)
-            .map(|team_id| FormationState {
-                team_id,
-                formation_id: u64::from(team_id) + 1,
-                experience: 0,
-                max_experience: i64::from(
-                    mechcore_document::experience::full("marksman", 1).unwrap(),
-                ) << 32,
-            })
-            .collect(),
-        ..WorldSnapshot::default()
-    };
+    let (state, ids) = support::deployment();
     for _ in 0..ticks {
         writer
             .append_tick(state.clone(), &TransitionEvents { events: vec![] })
             .unwrap();
     }
     writer
-        .finish(&Settlement {
-            formations: state.formations,
-            teams: (0..=1)
-                .map(|team_id| TeamSettlement {
-                    team_id,
-                    score: 0,
-                    retained_contraptions: vec![],
-                })
-                .collect(),
-        })
+        .finish(
+            &Settlement {
+                formations: state.formations,
+                teams: (0..=1)
+                    .map(|team_id| TeamSettlement {
+                        team_id,
+                        score: 0,
+                        retained_contraptions: vec![],
+                    })
+                    .collect(),
+            },
+            &ids,
+        )
         .unwrap();
 }
 

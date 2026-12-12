@@ -35,11 +35,13 @@ asserts:
   - [37, 2, 1]
   - [38, 2, 1]
 - sql: |-
-    SELECT tick,object__id FROM events WHERE type='unit_died' ORDER BY tick,ordinal
+    SELECT tick, type, object__id, reason, source__id, source_team_id, new_team_id
+    FROM events WHERE type IN ('unit_died', 'unit_team_changed') ORDER BY tick, ordinal
   rows:
-  - [37, 3]
-  - [37, 4]
-  - [37, 5]
-  - [37, 6]
+  - [37, unit_team_changed, 2, null, null, null, 0]
+  - [37, unit_died, 3, 2, 2, 1, null]
+  - [37, unit_died, 4, 2, 2, 1, null]
+  - [37, unit_died, 5, 2, 2, 1, null]
+  - [37, unit_died, 6, 2, 2, 1, null]
 ticks: 38
-hash: 27:576d169caccc89626e37bf0ef6fdf5379b40ed01bc7dc970635805c5d8cec27c
+hash: 28:4557f8661af869e5b4d9cbdf58caa9ec02d8eb17ef0190dfde0f65497a936a3f

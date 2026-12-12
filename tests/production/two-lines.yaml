@@ -1,9 +1,9 @@
 # Phoenix Production on blue's War Factory and Crawler Production on red's
 # Melting Point: each side's line makes a unit on the first tick. Blue's
-# Phoenix waits out its `productTime` before it joins, so it is not an initial
-# unit, though the build numbered it before red's Crawlers, which join at once:
-# the recording numbers the first snapshot's units first and the Phoenix after
-# them, as `crates/mcfr/src/numbering.rs` states.
+# Phoenix waits out its `productTime` before it joins. The build creates it
+# before red's Crawlers, which join at once. After the deployed units, the
+# recording numbers the Crawlers visible on tick 1 and then the Phoenix.
+# Neither production line adds a formation.
 
 kind: fight
 source: game
@@ -30,4 +30,4 @@ outcome:
     units:
     - {index: 0, exp: 200}
 ticks: 396
-hash: 27:743be6b9ae8dbe979472b74123a1ae1d784fc84681880fa6b1be14851686b815
+hash: 28:8661b2c28e7593a719fc390c96e54b19eef947336c90245455267f1c554a096a

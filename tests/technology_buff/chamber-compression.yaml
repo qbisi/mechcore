@@ -1,10 +1,9 @@
 # Chamber Compression: a Hound's stack of damage resets as its shot lands.
 #
 # Buff 8028 adds a stack every 0.1 s, 6.5% more damage each, with no bound.
-# Each time the Hound's main skill hits, the stack goes back to none (the
-# reset condition `Hitted`), and it builds again from the next step. Without
-# that reset the simulator parts from this recording at t189. Red wins at
-# t323.
+# A projectile dealing positive damage resets the stack. The next step
+# keeps its schedule. A shot that deals no damage keeps the stack in
+# ../corpus/201477097-r9.yaml.
 
 kind: fight
 source: game
@@ -26,4 +25,4 @@ outcome:
     units:
     - {index: 0, exp: 200}
 ticks: 323
-hash: 27:8b5c805bc47d3c322ee8af27519aa08c9181e5a44cb1be41bed80c7aa20d5462
+hash: 28:d922aadcb1e507af45da6b7b737f54da27c6bd59ce7ff354e1efd3819b253877

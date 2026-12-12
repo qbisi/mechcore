@@ -179,6 +179,7 @@ pub(crate) struct ShieldSkillRow {
 /// stand.
 #[derive(Debug, Clone)]
 pub(crate) struct StandingOil {
+    pub(crate) layout_ordinal: u32,
     pub(crate) team: u32,
     pub(crate) name: String,
     pub(crate) spec: TerrainSpec,
@@ -231,6 +232,7 @@ pub(crate) struct BuffSkillRow {
 /// it to the tick its sub-effect lands.
 #[derive(Debug, Clone)]
 pub(crate) struct SkillRelease {
+    pub(crate) skill_id: u64,
     pub(crate) team: u32,
     /// The skill's name, for a refusal the fight makes.
     pub(crate) name: String,
@@ -327,6 +329,7 @@ pub(crate) enum Scatter {
 /// raw metres in the world, when, and how it falls there.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct SubEffect {
+    pub(crate) sub_index: u32,
     pub(crate) x_q32: i64,
     pub(crate) z_q32: i64,
     pub(crate) lands_on: u64,
@@ -379,10 +382,9 @@ pub(crate) struct Summon {
     pub(crate) per_time: u32,
     /// `createInterval` in whole ticks: how long between two creations.
     pub(crate) interval_ticks: u32,
-    /// How far from the landing point a summon may stand, `FPoint` raw
-    /// metres: the skill's range when it summons two or more, and none
-    /// otherwise.
-    pub(crate) random_range_q32: i64,
+    /// Support skill's effect radius, or production scatter radius.
+    /// A single support unit still has an effect radius but never scatters.
+    pub(crate) range_q32: i64,
     /// Whether a summon deals its life around it as it lands:
     /// `appearType` 2, an air drop.
     pub(crate) drop_damage: bool,
@@ -818,6 +820,7 @@ impl CommanderSkillEffects {
                 .collect()
         };
         Ok(StandingOil {
+            layout_ordinal: 0,
             team,
             name: name.to_owned(),
             spec,
@@ -995,6 +998,7 @@ fn released(
         lands = sub_effects.last().map_or(lands, |last| last.lands_on);
     }
     Ok(SkillRelease {
+        skill_id: 0,
         team,
         name: skill.type_name.clone(),
         x: x * SPACE,
@@ -1076,6 +1080,7 @@ fn terrain_effect(named: &str, row: &TerrainSkillRow, fire: GroundFire) -> Resul
         sub_effects: schedule(&Timing::of_terrain(row))?
             .into_iter()
             .map(|(lands_on, fall)| SubEffect {
+                sub_index: 0,
                 x_q32: 0,
                 z_q32: 0,
                 lands_on,
@@ -1122,6 +1127,7 @@ fn strike_effect(named: &str, row: &DamageSkillRow) -> Result<SkillEffect> {
         sub_effects: schedule(&Timing::of_strike(row))?
             .into_iter()
             .map(|(lands_on, fall)| SubEffect {
+                sub_index: 0,
                 x_q32: 0,
                 z_q32: 0,
                 lands_on,
@@ -1220,6 +1226,7 @@ fn buff_effect(named: &str, row: &BuffSkillRow) -> Result<SkillEffect> {
         sub_effects: schedule(&Timing::of_buff(row))?
             .into_iter()
             .map(|(lands_on, fall)| SubEffect {
+                sub_index: 0,
                 x_q32: 0,
                 z_q32: 0,
                 lands_on,
@@ -1424,11 +1431,7 @@ fn summon(named: &str, row: &SupportSkillRow, units: &UnitConfigs) -> Result<Sum
         per_time: row.create_count_per_time,
         interval_ticks: u32::try_from(ticks(row.create_interval)?)
             .map_err(|_| Error::new(format!("{named} creates too seldom")))?,
-        random_range_q32: if row.max_count >= 2 {
-            row.effect_range
-        } else {
-            0
-        },
+        range_q32: row.effect_range,
         drop_damage: row.appear_type == 2,
         finish_time_q32: Some(life),
         effects: crate::layout::UnitEffects::default(),
@@ -1613,6 +1616,7 @@ fn path_release(
         })
         .collect::<Vec<_>>();
     Ok(SkillRelease {
+        skill_id: 0,
         team,
         name: skill.type_name.clone(),
         x: points[0].0,

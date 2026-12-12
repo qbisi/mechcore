@@ -272,7 +272,7 @@ fn converting_battle_inputs_to_html_writes_offline_player_pages() {
 }
 
 #[test]
-fn extracting_mcfr_layout_does_not_depend_on_mapping_the_fight_outcome() {
+fn publishing_an_mcfr_rejects_a_unit_that_disagrees_with_its_identity() {
     let dir = tempfile::tempdir().unwrap();
     let input = dir.path().join("input.yaml");
     let mcfr = dir.path().join("input.mcfr");
@@ -285,7 +285,7 @@ fn extracting_mcfr_layout_does_not_depend_on_mapping_the_fight_outcome() {
         recording.producer(),
         recording.game_build(),
         recording.context(),
-        recording.layout_yaml(),
+        recording.layout(),
     )
     .unwrap();
     for tick in 1..=recording.tick_count() {
@@ -295,9 +295,15 @@ fn extracting_mcfr_layout_does_not_depend_on_mapping_the_fight_outcome() {
         }
         writer.append_tick(slice.state, &slice.events).unwrap();
     }
-    writer.finish(recording.settlement()).unwrap();
-    assert_eq!(run(&unmapped, "fight", None, &[]).status.code(), Some(3));
-    let answer = run(&unmapped, "layout", None, &[]);
+    let error = writer
+        .finish(recording.settlement(), recording.identities())
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("disagrees with its identity"),
+        "{error}"
+    );
+    assert!(!unmapped.exists());
+    let answer = run(&mcfr, "layout", None, &[]);
     assert!(
         answer.status.success(),
         "{}",

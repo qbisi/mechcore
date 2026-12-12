@@ -214,9 +214,8 @@ or 1 joins its side as it is made (`SummonSystem.AddMech`) rather than a
 second on, drawing its skills' first intervals from its side's stream before
 the next make's scatter; it is made after every unit has updated, so its
 clock holds at its interval until its first update. Made on the fight's first
-tick, it is in the recording's first snapshot, an initial unit numbered by
-side, `z` and `x` among the layout's
-([mcfr.md](../spec/mcfr/mcfr.md#规范形式)). Each is then a summon at level 1, carrying what
+tick, it is in the recording's first snapshot. Its unit ID follows all the
+deployed units ([MCFR](../spec/mcfr/mcfr.md#身份编号与平局规则)). Each is then a summon at level 1, carrying what
 its side's officers and technologies write onto its type, and appears for a
 second as [battle_skill.md](battle_skill.md#a-summon) states. The rows are
 [`config/equipment_effects.yaml`](../../catalogs/README.md)'s
@@ -259,9 +258,10 @@ ordinary row does, once. When the tick's deaths are taken, after every unit
 has updated and every shot landed, the death of an important unit that
 leaves its side none standing destroys every other unit of the side still
 standing. Each loses its whole life, which no shield takes and no damage event
-records, and dies after every other death of the tick, in its side's order,
-credited to the last unit that struck it, as any death is, and to no one if
-nothing ever did. An important unit that dies while another of its side
+records, and dies after every other death of the tick, in its side's order.
+The [recording](../spec/mcfr/mcfr.md) names the last important unit as the
+cause of that collapse. Earlier hits remain separate damage events.
+An important unit that dies while another of its side
 stands destroys nothing.
 
 Those deaths join the same `DeadEffectSystem.Update` list, which is read by
@@ -364,16 +364,16 @@ rather than applying only its plain corrections.
 - A side's last important unit dying destroys the rest of the side on that
   tick, after it, through a full shield and whether a shot or a direct hit
   killed it; one dying while another stands destroys nothing:
-  `tests/important_unit/`. A destroyed unit nothing struck is credited to no
-  one, and one a Phoenix struck six ticks before to the Phoenix:
-  `tests/important_unit/destroyed-unit-credits-its-last-striker.yaml`.
-- A Scorpion destroyed after the last Dominion Core Mustangs die retains
-  its Raiden hit as the recorded death source, across Ionization's untraced
-  life loss on that same tick:
-  `tests/important_unit/ionization-preserves-last-hit.yaml`.
-- A pending summon survives the last important unit's death and enters
-  later, with attacks paused until the step after it enters:
-  `tests/important_unit/pending-summon-outlives-core.yaml`.
+  `tests/important_unit/`. The Phoenix hit on a Rhino precedes the
+  collapse by six ticks in
+  `tests/important_unit/collapse-after-an-earlier-hit.yaml`.
+- A Scorpion's last traced hit comes from a Raiden. Ionization's life loss
+  leaves no new hit before the last Dominion Core Mustang falls and takes
+  the Scorpion with it in
+  `tests/important_unit/ionization-before-collapse.yaml`.
+- In `tests/important_unit/pending-summon-outlives-core.yaml` the pending
+  Overlord survives its last important ally's death. Target acquisition
+  resumes one tick after entry, and the Overlord first fires on tick 76.
 - Control removes an important unit's data and its original side loses the
   remaining units when that was its last registered important unit:
   `tests/important_unit/controlled-core.yaml`. Ordinary equipment data stays

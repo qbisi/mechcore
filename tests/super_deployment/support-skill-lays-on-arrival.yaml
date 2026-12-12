@@ -25,19 +25,13 @@ outcome:
     - {index: 0, exp: 230}
 asserts:
 - sql: |
-    SELECT tick, object__id
-    FROM events
-    WHERE
-      type = 'unit_created'
-      AND unit_type_id = 1002
-    ORDER BY
-      tick,
-      ordinal
-    LIMIT 4;
+    SELECT tick, object__id, source__kind, source__id
+    FROM ev_unit_created WHERE unit_type_id = 1002
+    ORDER BY tick, ordinal LIMIT 4;
   rows:
-  - [161, 3]
-  - [161, 4]
-  - [461, 5]
-  - [461, 6]
+  - [161, 3, unit, 1]
+  - [161, 4, unit, 1]
+  - [461, 5, unit, 1]
+  - [461, 6, unit, 1]
 ticks: 905
-hash: 27:e2b10153636b76da19ca842cac4258e90b1f15c0b48fe922d8aa8121750302c3
+hash: 28:263304f98e963fb8aab9712b63388a48a1388acbec29c6f51b93401eb196289c

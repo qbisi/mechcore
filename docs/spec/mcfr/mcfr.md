@@ -318,6 +318,8 @@ S(1) = 第一次原生逻辑推进完成后的完整世界状态
      - `owner_advanced`：`{ owner: ObjectRef, shield_id: u64, source_kind: "owner_advanced", team_id: u32 }`；
      - `spawned_temporary`：`{ owner: ObjectRef, shield_id: u64, source_kind: "spawned_temporary", team_id: u32 }`。
 
+   - 仅当装置或战场技能护盾（`contraption` 或 `commander_skill`，含滞留盾）在整场录制中从未出现于 `shields.parquet` 时，上述记录须额外包含 `initial_max_energy: i32`，值为创建时原生 `GetMaxEnergy()` 的正整数结果。其余记录禁止该键。
+
 5. **`skills[]`**（按 `skill_id` 严格升序）：
    - 覆盖 `layout.json` 双方 `battle_skills` 中的全部**本回合战斗释放条目**（带 `positions` 者；不含早先回合的 `standing` 滞留条目）。
    - `skill_id` 按[身份编号与平局规则](#身份编号与平局规则)从 `1` 起连续分配。
@@ -332,15 +334,18 @@ S(1) = 第一次原生逻辑推进完成后的完整世界状态
      - `{ kind: "battle_skill", skill_id: u64, sub_index: u32 }`（本回合地形战场技能生成的地块，`sub_index` 为 `0`-based 子效果下标）；
      - `{ kind: "standing_oil", layout_ordinal: u32, sub_index: u32 }`（跨回合滞留油田地块，`layout_ordinal` 指向 `layout.json` 对应阵营 `battle_skills` 下标，`sub_index ∈ 0..=6`）；
      - `{ kind: "unit", owner: ObjectRef }`（由单位技能或死亡效果直接留下的地形，如火焰、酸液、沙雾 `fog_sand`）；
-     - `{ ignited_by: ObjectRef, kind: "ignited_oil", oil_origin: OilOrigin }`（由油田被引燃转换而成的火焰地形，同时保留引燃者 `ignited_by` 与原油田来源 `oil_origin`：`ignited_by` 合法类型为 `unit`（单位火伤引燃）、`battle_skill`（战场技能引燃）或 `terrain`（相邻火焰地形连锁引燃，直接引用触发连锁引燃的相邻火焰 `terrain(terrain_id)`）；`OilOrigin` 为 `{ kind: "battle_skill", skill_id: u64, sub_index: u32 }` 或 `{ kind: "standing_oil", layout_ordinal: u32, sub_index: u32, team_id: u32 }`）。嵌套的 `team_id` 为原油田的部署阵营，与 `layout_ordinal`、`sub_index` 一起定位原油田。外层 `team_id` 为火焰所属阵营，两者可不同。未引燃的滞留油田直接使用外层阵营。
+     - `{ ignited_by: ObjectRef, kind: "ignited_oil", oil_origin: OilOrigin }`（由油田被引燃转换而成的火焰地形，同时保留引燃者 `ignited_by` 与原油田来源 `oil_origin`：`ignited_by` 合法类型为 `unit`（单位火伤引燃）、`battle_skill`（战场技能引燃）或 `terrain`（相邻火焰地形连锁引燃，直接引用触发连锁引燃的相邻火焰 `terrain(terrain_id)`）；`OilOrigin` 为单位额外武器铺油的 `{ kind: "unit", owner: ObjectRef }`、本回合释放的 `{ kind: "battle_skill", skill_id: u64, sub_index: u32 }` 或 `{ kind: "standing_oil", layout_ordinal: u32, sub_index: u32, team_id: u32 }`）。嵌套的 `team_id` 为原油田的部署阵营，与 `layout_ordinal`、`sub_index` 一起定位原油田。外层 `team_id` 为火焰所属阵营，两者可不同。未引燃的滞留油田直接使用外层阵营。
 
 7. **`units[]`**（按 `unit_id` 严格升序）：
    - 完整覆盖 `units.parquet`、`rebirths.parquet` 与 `unit_created` 事件中出现过的每一个 `unit_id`（含开局部署、动态召唤/生产/分裂/复制，以及同帧创建并阵亡而未进入任何状态快照的单位），保留唯一不可变记录。
    - 字段：`{ level: u32, origin: UnitOrigin, original_team_id: u32, unit_id: u64, unit_type_id: u32 }`。
+   - 仅当战场技能召唤单位（`summon`）整场从未进入 `units.parquet` 时，须额外包含 `initial_max_life: i32`，值为原生 `GetMaxLife()` 的正整数结果。已进入空投伤害处理的单位取入场加成生效后、首次落地伤害结算前的值。尚在等待入场的单位取创建时的值。其余记录禁止该键。
    - `origin` 按 `kind` 区分三种形态：
      - `{ formation_id: u64, kind: "deployed" }`（开局部署单位，必与 `formations[formation_id].members` 互为双射，且 `original_team_id`、`unit_type_id`、`level` 与对应编队一致）；
      - `{ kind: "summon", skill_id: u64 }`（战场技能召唤出的单位，`skill_id` 引用 `skills[]`）；
      - `{ cause: "production" | "death_split" | "buff_summon", kind: "produced", parent_unit_id: u64 }`（单位衍生出的单位：`production` 对应产兵创建器、`death_split` 对应自身死亡分裂 `DeadSummonTech`、`buff_summon` 对应增益死亡召唤 `IBEC_DeadSummon`，其中 `parent_unit_id` 为宿主单位或施加该增益的来源单位 `buff.source`）。
+
+这两个初始上限仅用于展开战报。它们随身份清单独立比对，不参与内容哈希。已有快照的对象只取快照值，禁止用累计伤害估算上限。
 
 ---
 
@@ -686,7 +691,7 @@ EnabledSkill = {
 | `shield_id` | `UINT64` | 否 | `ObjectKind::shield` 稳定 ID | [身份编号与平局规则](#身份编号与平局规则) |
 | `team_id` | `UINT32` | 否 | 原生只读所属阵营（策反携带者时不改变） | `GetTeamController().GetTeamIndex()` |
 | `source_kind` | `UINT8` (`ShieldSourceKind`) | 否 | 护盾来源类型（未知运行时类采集拒绝） | `get_EnergyShieldData()` 运行时类型 |
-| `owner` | `ObjectRef` | 是 | 绑定携带者；固定部署/技能盾为 `null` | `GetOwner()` |
+| `owner` | `ObjectRef` | 是 | 绑定携带者，仅携带盾非空。临时生成盾的创建者记录在身份和创建事件中 | `GetOwner()` |
 | `position` | `QVec3` | 否 | 球心世界坐标（Q32.32 米） | `FightTransform.GetPositionInt3D()` |
 | `radius` | `INT64` | 否 | 拦截球半径（Q32.32 米） | `GetRadius()` |
 | `energy` | `GaugeI32` | 否 | 当前能量与有效上限 | `GetEnergy()` / `GetMaxEnergy()` |
@@ -848,7 +853,7 @@ ShieldControllerState = {
 | `11` `healing` | `target` | `amount: i32`（`> 0`） | 一次正值显示血条的治疗结果（`FightActor.AddLife` / `FightConstruction.AddLife` 前后生命差；排除 `isShowLifeBar == false` 的复活回满、侧翼传送恢复与 `ForceRecoveryLife`；无 `source`） |
 | `12` `buff_applied` | `target`；`source` 按下节因果归因填充 | `buff_id: u32`, `duration: i32` | 增益新施加或刷新重置；`buff_id` 为 `BuffData.GetID()`，`duration` 为施加后剩余总帧数 |
 | `13` `buff_removed` | `target` | `buff_id: u32`, `reason: BuffRemovedReason` | 增益从目标移除 |
-| `14` `battle_skill_resolved` | `object`（必为 `ObjectKind::battle_skill`）；`source = null`；`source_team_id` 必填（释放阵营）；`target = null` | `interrupted_by: ObjectRef\|null`, `position: QVec3`, `radius: i64`（`>= 0`）, `sub_index: u32` | 战场技能第 `sub_index`（0-based）个子效果在 `position` 落地或被护盾截停结算；`radius` 为非负生效半径（Q32.32 米，无随机散布的单体召唤为 `0`）；被战场护盾截停时 `interrupted_by` 必为 `ObjectKind::shield`，正常结算为 `null` |
+| `14` `battle_skill_resolved` | `object`（必为 `ObjectKind::battle_skill`）；`source = null`；`source_team_id` 必填（释放阵营）；`target = null` | `interrupted_by: ObjectRef\|null`, `position: QVec3`, `radius: i64`（`>= 0`）, `sub_index: u32` | 战场技能第 `sub_index`（0-based）个子效果在 `position` 落地或被护盾截停结算；`radius` 为`GetSubEffectRange()` 的非负生效半径（Q32.32 米），单体召唤也保留该值，不能用随机散布范围替代；被战场护盾截停时 `interrupted_by` 必为 `ObjectKind::shield`，正常结算为 `null` |
 
 ### 四通道因果归因与显式死因规范
 
@@ -861,6 +866,7 @@ ShieldControllerState = {
    - 地面火焰引发的 `damage` 与 `unit_died`（`reason = combat`）引用实际造成扣血的 `terrain(terrain_id)`。地块的创建来源由 `identities.json.terrains` 给出。
    - 酸液增益在初始化时绑定周期扣血的来源。地块施加时绑定 `terrain(terrain_id)`，战场技能被护盾截停并直接施加时绑定 `battle_skill(skill_id)`。例如第一个技能被护盾截停，尚无任何地块时，其 `buff_applied`、后续周期 `damage` 和由此致死的 `unit_died` 都引用 `battle_skill(1)`。禁止为此虚构地块或按扣血时的坐标寻找来源。
    - 同一酸液增益刷新时，`buff_applied.source` 指向本次施加者，`source_team_id` 保留增益的原生 `sourceTeamController`。刷新不重启周期时钟，后续周期伤害继续使用初始化时的来源与阵营，即使原地块已消失。增益移除时解除绑定，复用对象必须重新绑定。事件归因不改变快照的原生 `buffs[].source`。
+   - 解体波重复施加时，`Buff.ReEnableDisposableEffect` 先于 `Buff.Reset`。本次即时扣血仍归属存续增益初始化时的来源与阵营，随后的 `buff_applied.source` 记录本次施加者。
    - 单位或建筑施加的 `buff_applied` 记 `source = unit` 或 `building`，战场技能施加的记 `source = battle_skill(skill_id)`，地形施加或刷新的记 `source = terrain(terrain_id)`（`units.parquet.buffs[].source` 语义见[增益列表](#增益列表buffs)）。
 3. **实体创建、无主哨兵导弹与护盾击破因果**：
    - `unit_created` 必填 `source`（技能召唤为 `battle_skill(skill_id)`，产兵/自身死亡分裂/增益死亡召唤为 `unit(parent_unit_id)`，其中 `IBEC_DeadSummon` 取施加增益的 `buff.source` 单位）及 `source_team_id`；`shield_created` 必填 `source`（`battle_skill(skill_id)` 或 `unit(owner_unit_id)`）；`terrain_created` 的 `source` 记为 `battle_skill(skill_id)`、`unit(owner_unit_id)`，或相邻火焰地形连锁引燃油田（`ignite_oils`）时的直接触发火焰 `terrain(fire_terrain_id)`。

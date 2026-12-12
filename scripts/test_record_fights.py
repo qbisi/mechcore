@@ -36,6 +36,7 @@ class RecordFightsTests(unittest.TestCase):
         self.candidate = "# template\nverified candidate\n"
         self.differences = []
         self.converted = []
+        self.launches = 0
         self.failure = None
         for mock in (patch.object(rf, "ROOT", self.root), patch.object(rf, "run", side_effect=self.run_cli)):
             mock.start()
@@ -46,6 +47,10 @@ class RecordFightsTests(unittest.TestCase):
             return subprocess.CompletedProcess(command, returncode, json.dumps(fields), "")
 
         verb = command[1]
+        if verb == "game":
+            self.assertEqual(command[2:], ["launch", "--level", "0"])
+            self.launches += 1
+            return result(3 if self.failure == "launch" else 0)
         if verb == "convert":
             backend = command[command.index("--backend") + 1]
             if self.failure == "interrupt" and backend == "simulator":
@@ -114,7 +119,29 @@ class RecordFightsTests(unittest.TestCase):
         self.failure = "source"
         self.assertEqual(self.update(), 1)
         self.assertFalse(self.converted)
+        self.assertEqual(self.launches, 0)
         self.assertEqual(self.fight.read_bytes(), self.original)
+
+    def test_an_unavailable_adapter_stops_publication_before_recording(self):
+        self.failure = "launch"
+        self.assertEqual(self.update(), 1)
+        self.assertEqual(self.launches, 1)
+        self.assertEqual(self.converted, [])
+        self.assertEqual(self.fight.read_bytes(), self.original)
+        self.assertEqual(self.entry()["status"], "GAME_ERR")
+
+    def test_launch_preflight_stops_the_batch_and_resumes_with_the_same_inputs(self):
+        other = self.fight.with_name("later.yaml")
+        other.write_bytes(self.original)
+        self.failure = "launch"
+        self.assertEqual(self.update(str(other)), 1)
+        self.assertEqual(self.launches, 1)
+        self.assertNotIn(rf.rel_key(other), json.loads(self.state.read_text()))
+        self.assertEqual(other.read_bytes(), self.original)
+        self.failure = None
+        self.assertEqual(self.update(str(other)), 0)
+        self.assertEqual(self.launches, 2)
+        self.assertEqual(self.converted, ["game", "simulator"] * 2)
 
     def test_differences_tool_errors_and_bad_answers_preserve_evidence(self):
         for failure in ("SIM_DIFF", "DIFF_ERR", "CANDIDATE_ERR", "lost-query", "VERIFY_ERR"):
@@ -190,6 +217,9 @@ class RecordFightsTests(unittest.TestCase):
         self.assertNotEqual(self.entry()["attempt"], self.entry(other)["attempt"])
         self.assertEqual(len(list(self.output.rglob("*.mcfr"))), 4)
         self.assertEqual(other.read_text(), self.candidate)
+        self.assertEqual(self.launches, 1)
+        self.assertEqual(self.update(str(other), "--keep-mcfr"), 0)
+        self.assertEqual(self.launches, 1)
 
     def test_replace_failure_keeps_original_recordings_and_permissions(self):
         replace = os.replace

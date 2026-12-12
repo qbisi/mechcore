@@ -1,8 +1,8 @@
 # Mustang Production Line reaches its 20-child cap at tick 961.
-# Child 15 dies at 1080, after the support update still reads the full cap.
-# The clock stays zero on 1080, resumes at 1081 and makes its next batch at
-# 1300. Moving the Vortex ten metres left preserves this ordering after its
-# damage adjustment. Assertions below are read from the native recording.
+# Child 15 dies at 1117, after the support update still reads the full cap.
+# The clock stays zero on 1117, resumes at 1118 and makes its next batch
+# at 1337. Moving the Vortex ten metres left preserves this ordering
+# after its damage adjustment.
 
 kind: fight
 source: game
@@ -44,4 +44,4 @@ outcome:
     - {index: 0, exp: 8815}
     - {index: 1, exp: 134}
 ticks: 1743
-hash: 27:87eaad5f0177a9c893a12ac34e61b760656bd02f3aa5c141cd3812ff078ec1d9
+hash: 28:77b0d4eefea84adb1f568ac1c1b4fecb7e0412614d08bcda850af3c3f3ab48ef

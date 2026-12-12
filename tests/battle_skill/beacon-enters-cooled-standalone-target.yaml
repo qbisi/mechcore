@@ -1,5 +1,5 @@
 # A Mountain on a beacon enters attacking at tick 308 during gun cooling.
-# The gun retains Fang 29 without a lock, and clears it at tick 310.
+# The gun retains Fire Badger 24 without a lock and clears it at tick 310.
 # Control: beacon-cooling-batch-turns-to-velocity.yaml.
 
 kind: fight
@@ -58,9 +58,9 @@ asserts:
     WHERE u.unit_id = 3 AND s.skill_slot = 0 AND u.tick BETWEEN 307 AND 310
     ORDER BY u.tick
   rows:
-  - [307, moving, cooling, null, 29]
-  - [308, attacking, cooling, null, 29]
-  - [309, attacking, cooling, null, 29]
+  - [307, moving, cooling, null, 24]
+  - [308, attacking, cooling, null, 24]
+  - [309, attacking, cooling, null, 24]
   - [310, moving, idle, null, null]
 ticks: 947
-hash: 27:c21f4ee375a9ddbb62f38fb3afb41f0184d2202b0ed96f2fb0ce58f4a106699e
+hash: 28:3e8248597b0c82ed2895373a59e7f1721f80ed05d1b854774b5f0398db446e76

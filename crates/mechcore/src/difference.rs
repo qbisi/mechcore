@@ -294,6 +294,11 @@ fn read(reader: &McfrReader, tick: u32) -> Result<TickSlice, String> {
 /// An object only one side holds differs once, in its `present` field,
 /// rather than in every leaf it has.
 fn differences(left: &TickSlice, right: &TickSlice) -> Vec<Difference> {
+    // Both reads already verified the tick hashes. Compare the typed rows,
+    // including event order, before building a path for every scalar.
+    if left == right {
+        return Vec::new();
+    }
     let (left_objects, right_objects) = (objects(&left.state), objects(&right.state));
     let keys: BTreeSet<_> = left_objects.keys().chain(right_objects.keys()).collect();
     let mut out = Vec::new();
@@ -554,6 +559,7 @@ fn describe(reader: &McfrReader, at: &TickSlice, reference: ObjectRef) -> Result
             .iter()
             .any(|shield| shield.shield_id == reference.id)
             .then(|| "standing".to_owned()),
+        ObjectKind::BattleSkill => None,
         ObjectKind::Terrain => state
             .terrains
             .iter()
@@ -569,6 +575,7 @@ fn describe(reader: &McfrReader, at: &TickSlice, reference: ObjectRef) -> Result
         ObjectKind::Projectile => Some((EventKind::ProjectileRemoved, "removed")),
         ObjectKind::Shield => Some((EventKind::ShieldDestroyed, "destroyed")),
         ObjectKind::Terrain => Some((EventKind::TerrainRemoved, "removed")),
+        ObjectKind::BattleSkill => None,
     };
     if let Some((kind, verb)) = ended {
         for tick in (1..=at.tick).rev() {

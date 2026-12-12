@@ -141,6 +141,22 @@ fn a_named_query_takes_its_parameters() {
     assert!(!answer["rows"].as_array().unwrap().is_empty());
     let (code, answer) = query(&path, &["--query", "death-timeline"]);
     assert_eq!(code, 0, "{answer}");
+    let columns = answer["columns"].as_array().unwrap();
+    for name in [
+        "reason",
+        "source__kind",
+        "source_team_id",
+        "last_hit_kind",
+        "original_formation_id",
+    ] {
+        assert!(columns.iter().any(|column| column == name), "{name}");
+    }
+    assert_eq!(
+        answer["rows"].as_array().unwrap().len() as u64,
+        single(&path, "SELECT count(*) FROM ev_unit_died")
+            .as_u64()
+            .unwrap()
+    );
 }
 
 #[test]
@@ -159,10 +175,110 @@ fn the_schema_names_every_table_and_query() {
         serde_json::json!(["tick", "unit_id", "skills_ordinal", "ordinal"])
     );
     assert!(tables.iter().all(|table| {
-        ["hashed", "layout", "view", "settlement"].contains(&table["origin"].as_str().unwrap())
+        [
+            "hashed",
+            "meta",
+            "layout",
+            "identities",
+            "view",
+            "settlement",
+        ]
+        .contains(&table["origin"].as_str().unwrap())
     }));
     assert!(tables.iter().any(|table| table["name"] == "layout_units"));
+    for (name, key) in [
+        ("identities_units", vec!["unit_id"]),
+        ("identities_formations", vec!["formation_id"]),
+        (
+            "identities_formations__members",
+            vec!["formation_id", "ordinal"],
+        ),
+        ("identities_buildings", vec!["building_id"]),
+        (
+            "identities_buildings__members",
+            vec!["building_id", "ordinal"],
+        ),
+        ("identities_skills", vec!["skill_id"]),
+        ("identities_skills__positions", vec!["skill_id", "ordinal"]),
+        ("identities_missiles", vec!["projectile_id"]),
+        ("identities_shields", vec!["shield_id"]),
+        ("identities_terrains", vec!["terrain_id"]),
+    ] {
+        let table = tables.iter().find(|table| table["name"] == name).unwrap();
+        assert_eq!(table["origin"], "identities");
+        assert_eq!(table["member"], "identities.json");
+        assert_eq!(table["key"], serde_json::json!(key));
+    }
     assert_eq!(schema["queries"].as_array().unwrap().len(), 7);
+}
+
+#[test]
+fn headers_and_identity_links_do_not_load_a_tick_table() {
+    let directory = tempfile::tempdir().unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let path = recording(directory.path());
+    let (code, answer) = queries_in(cache.path(), &[path.as_os_str()], &["--sql", "
+        SELECT f.hash_profile, l.seed,
+               (SELECT count(*) FROM meta WHERE key IN ('layout.json', 'identities.json')),
+               (SELECT count(*) FROM identities_units u
+                 JOIN identities_formations__members m ON m.value = u.unit_id AND m.formation_id = u.formation_id
+                 JOIN identities_formations g ON g.formation_id = u.formation_id
+                 JOIN layout_units p ON p.formation_id = g.formation_id
+                 WHERE u.origin = 'deployed' AND g.team_id = u.original_team_id AND g.placement_index = p.placement
+                   AND u.skill_id IS NULL AND u.cause IS NULL AND u.parent_unit_id IS NULL),
+               (SELECT count(*) FROM identities_buildings__members m JOIN identities_buildings b USING (building_id)),
+               (SELECT count(*) FROM identities_skills__positions p JOIN identities_skills s USING (skill_id)),
+               (SELECT count(*) FROM identities_missiles),
+               (SELECT count(*) FROM identities_shields),
+               (SELECT count(*) FROM identities_terrains)
+        FROM layout l CROSS JOIN fight f"]);
+    assert_eq!(code, 0, "{answer}");
+    let row = &answer["rows"][0];
+    assert_eq!(row[0], mechcore_mcfr::HASH_PROFILE);
+    assert_eq!(row[1], 7);
+    assert_eq!(row[2], 2);
+    assert_eq!(row[3], 2);
+    assert_eq!(row[4], 4);
+    for value in &row.as_array().unwrap()[5..] {
+        assert_eq!(value, 0);
+    }
+    let (code, answer) = queries_in(
+        cache.path(),
+        &[path.as_os_str()],
+        &[
+            "--sql",
+            "SELECT name FROM mechcore_filled WHERE name NOT LIKE 'identities_%' AND name NOT LIKE 'layout%'",
+        ],
+    );
+    assert_eq!(code, 0, "{answer}");
+    assert!(answer["rows"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn a_join_key_is_a_read_even_without_explicit_column_references() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = recording(directory.path());
+    let expected = McfrReader::open(&path).unwrap().tick_count();
+    let (code, answer) = query(
+        &path,
+        &[
+            "--no-cache",
+            "--sql",
+            "SELECT count(*) FROM ticks t JOIN formations f USING (tick)",
+        ],
+    );
+    assert_eq!(code, 0, "{answer}");
+    assert_eq!(answer["rows"][0][0], expected * 2);
+    let (code, both) = queries(
+        &[path.as_os_str(), path.as_os_str()],
+        &[
+            "--no-cache",
+            "--sql",
+            "CREATE TEMP VIEW linked AS SELECT count(*) AS n FROM left.ticks a JOIN right.ticks b USING (tick); SELECT n FROM linked",
+        ],
+    );
+    assert_eq!(code, 0, "{both}");
+    assert_eq!(both["rows"][0][0], expected);
 }
 
 #[test]
@@ -324,6 +440,15 @@ fn every_event_is_a_row_of_its_kinds_view() {
         .map(|table| table["name"].as_str().unwrap().to_owned())
         .collect::<Vec<_>>();
     assert_eq!(views.len(), 15);
+    assert!(views.iter().any(|name| name == "ev_battle_skill_resolved"));
+    assert!(!views.iter().any(|name| name == "ev_terrain_converted"));
+    assert_eq!(
+        single(
+            &path,
+            "SELECT count(*) FROM ev_unit_died WHERE reason NOT IN ('combat','suicide','dominion_core') OR reason IS NULL"
+        ),
+        0
+    );
     let total = views
         .iter()
         .map(|view| format!("(SELECT count(*) FROM {view})"))

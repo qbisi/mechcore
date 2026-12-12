@@ -37,11 +37,9 @@ outcome:
     core_damage: 0
     units:
     - {index: 1, exp: 5699}
-    oils:
-    - {ordinal: 0, grid_rows: {0: [], 1: [], 2: [], 3: [], 4: []}}
   red:
     core_damage: 600
     interceptors:
     - {index: 0, retained: false}
 ticks: 569
-hash: 27:6c04afe84c2faf2cb344351cc3c0bbbb14f21b04605cbf64f0386d677f34776a
+hash: 28:944d9891cd3da267b56ca13ada403de22ced8a830a7934e7dfcc7457fcd0aa0f

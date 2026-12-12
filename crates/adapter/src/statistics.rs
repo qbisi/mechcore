@@ -228,13 +228,6 @@ pub(crate) fn read_formations(
     let mut rows = Vec::new();
     for (pointer, formation_id) in &capture.formation_ids {
         let team = *pointer as *mut Object;
-        // A unit with no formation is keyed by its own pointer.
-        let is_team = api
-            .object_class(team)
-            .is_some_and(|class| api.class_is_or_inherits(class, metadata.mech_team as *mut Class));
-        if !is_team {
-            continue;
-        }
         let team_id = capture
             .formation_teams
             .get(formation_id)

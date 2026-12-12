@@ -54,10 +54,10 @@ outcome:
 asserts:
 - sql: |-
     SELECT tick, velocity__x, velocity__z FROM units
-    WHERE unit_id = 6 AND tick IN (200, 204, 208) ORDER BY tick;
+    WHERE unit_id = 4 AND tick IN (200, 204, 208) ORDER BY tick;
   rows:
   - [200, -13539605949, -36209798829]
   - [204, -14480137629, -35844051888]
   - [208, -7591624687, -36896917288]
 ticks: 1967
-hash: 27:8c3c43fa9d7a8a86365c43241f300afee4ba368d655a24118a34c6d4031524e8
+hash: 28:acad5888e3d416fb8a860a25198f30f6293cc2e6df5438fba7dda30cf435bb0e

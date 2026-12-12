@@ -32,6 +32,7 @@ WITH joined AS (
          l.move_speed AS left_move_speed, r.move_speed AS right_move_speed,
          l.has_control AS left_has_control, r.has_control AS right_has_control,
          l.control__progress AS left_control__progress, r.control__progress AS right_control__progress,
+         l.siege_elapsed AS left_siege_elapsed, r.siege_elapsed AS right_siege_elapsed,
          l.rebirth_count AS left_rebirth_count, r.rebirth_count AS right_rebirth_count
   FROM (SELECT * FROM left.units WHERE tick = :tick) l
   FULL OUTER JOIN (SELECT * FROM right.units WHERE tick = :tick) r USING (unit_id)
@@ -68,6 +69,7 @@ SELECT unit_id, "column", left, right FROM (
   UNION ALL SELECT unit_id, 'move_speed', left_move_speed, right_move_speed FROM joined WHERE left_move_speed IS NOT right_move_speed
   UNION ALL SELECT unit_id, 'has_control', left_has_control, right_has_control FROM joined WHERE left_has_control IS NOT right_has_control
   UNION ALL SELECT unit_id, 'control__progress', left_control__progress, right_control__progress FROM joined WHERE left_control__progress IS NOT right_control__progress
+  UNION ALL SELECT unit_id, 'siege_elapsed', left_siege_elapsed, right_siege_elapsed FROM joined WHERE left_siege_elapsed IS NOT right_siege_elapsed
   UNION ALL SELECT unit_id, 'rebirth_count', left_rebirth_count, right_rebirth_count FROM joined WHERE left_rebirth_count IS NOT right_rebirth_count
 )
 ORDER BY unit_id, "column"

@@ -1,6 +1,5 @@
-# A Typhoon controlled at tick 1009 is recorded under formation 5. Its
-# Field Reassembly brings the same unit back on the controlling side at
-# tick 1176, retaining that unit-keyed formation rather than allocating one.
+# A captured Typhoon returns from Field Reassembly on the controlling side.
+# Its deployment identity stays fixed and its current formation stays null.
 
 kind: fight
 source: game
@@ -49,14 +48,15 @@ outcome:
     - {source: contraption, index: 0, retained: false}
 asserts:
 - sql: |
-    SELECT tick, team_id, formation_id, rebirth_count FROM units
+    SELECT tick, team_id, formation_id,
+           (SELECT i.formation_id FROM identities_units i WHERE i.unit_id = units.unit_id) AS deployed, rebirth_count FROM units
     WHERE unit_id = 4 AND tick IN (1008, 1009, 1076, 1176, 1177)
     ORDER BY tick;
   rows:
-  - [1008, 1, 3, null]
-  - [1009, 0, 5, null]
-  - [1076, 0, 5, null]
-  - [1176, 0, 5, 1]
-  - [1177, 0, 5, 1]
+  - [1008, 1, 3, 3, null]
+  - [1009, 0, null, 3, null]
+  - [1076, 0, null, 3, null]
+  - [1176, 0, null, 3, 1]
+  - [1177, 0, null, 3, 1]
 ticks: 1759
-hash: 27:6731bdb5813dea6629418d17c0326ea05dc2fd50bed04336549eae14f0932131
+hash: 28:522a6c8ba9c886ce5c83920b7f66a6e7decf0179d341a384b5b215fbb05fee2d

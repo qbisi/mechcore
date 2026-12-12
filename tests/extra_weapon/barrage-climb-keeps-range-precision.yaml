@@ -58,8 +58,8 @@ asserts:
   - [1034, 96638095618]
 - sql: |
     SELECT enabled__attack_range FROM units__skills
-    WHERE unit_id = 14 AND skill_slot = 1 AND tick = 1032;
+    WHERE unit_id = 8 AND skill_slot = 1 AND tick = 1032;
   rows:
   - [544387104885]
 ticks: 1265
-hash: 27:4e19c8613f32d51f00c09295497a33943ee31924af60960060c5127c8934949d
+hash: 28:e12fef3bc0ccbea5feb2442c7ae6ad6694fb0049a80c44078f7c339413e9fc25

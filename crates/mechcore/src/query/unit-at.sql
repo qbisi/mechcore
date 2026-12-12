@@ -1,6 +1,7 @@
 -- One unit at one tick: where it stands, its life and motion, and its buffs
 -- and skills as JSON arrays.
-SELECT u.tick, u.unit_id, u.team_id, u.formation_id, l.placement, l.name, u.unit_type_id,
+SELECT u.tick, u.unit_id, u.team_id, u.formation_id, i.original_team_id,
+       i.formation_id AS original_formation_id, i.origin, l.placement, l.name, u.unit_type_id,
        q32(u.position__x) AS x, q32(u.position__z) AS z,
        u.life__current, u.life__maximum, u.motion_state, q32(u.move_speed) AS move_speed,
        (SELECT json_group_array(json_object(
@@ -17,5 +18,6 @@ SELECT u.tick, u.unit_id, u.team_id, u.formation_id, l.placement, l.name, u.unit
         FROM units__skills k
         WHERE k.tick = u.tick AND k.unit_id = u.unit_id) AS skills
 FROM units u
-LEFT JOIN layout_units l ON l.formation_id = u.formation_id
+JOIN identities_units i ON i.unit_id = u.unit_id
+LEFT JOIN layout_units l ON l.formation_id = i.formation_id
 WHERE u.unit_id = :unit AND u.tick = :tick

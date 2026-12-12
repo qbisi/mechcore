@@ -1,13 +1,8 @@
-# A fallen tower's callback precedes a later Replicate death on the same tick.
-# At t958, tower 9 falls before Fire Badger 4 dies; new Crawlers 65-69 join
-# afterwards, without tower buff 5. Native core damage is 306/0; batching all
-# buff death summons before towers gave the new Crawlers the debuff and 301/0.
-# Full generated layout, repeated natively for all 1077 ticks.
-# Later crowd avoidance also observes native RVO creation order: the recording
-# renumbers new units spatially, while their agents retain creation order.
-# Control: ../technology_buff/replicate.yaml summons without a same-tick tower.
-# Control: ../dead_summon/mechanical-division.yaml summons in the dead controller.
-# Assert rows come from native queries, including post-renumbering velocities.
+# The last building falls on tick 846. Replicate creates Crawlers
+# 69, 65, 68, 66, 67 from parent 33 on tick 849. The recording assigns
+# their IDs by position. Their first nonzero velocities appear on tick 856.
+# Control: ../technology_buff/replicate.yaml.
+# Control: ../dead_summon/mechanical-division.yaml.
 
 kind: fight
 source: game
@@ -62,4 +57,4 @@ outcome:
     units:
     - {index: 1, exp: 1122}
 ticks: 1063
-hash: 27:e50877e595e0712c8e6f25cb9e50ad0ee94681bf2b4da683a9eba4a1fc57a493
+hash: 28:856707039203eeb5dd6f47259d751a92e4c497a6e2c6f9fd0042e18e64751bbd

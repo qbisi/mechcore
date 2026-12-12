@@ -136,6 +136,7 @@ pub(crate) struct CompiledLayout {
     /// The battle skills both sides release, each side's in the order its
     /// layout lists them.
     pub(crate) battle_skills: Vec<SkillRelease>,
+    pub(crate) skills: Vec<mechcore_mcfr::SkillIdentity>,
     /// The oil earlier rounds left, blue's and then red's, each side's in the
     /// order its layout lists them.
     pub(crate) standing_oil: Vec<StandingOil>,
@@ -193,6 +194,7 @@ impl CompiledLayout {
             missiles: Vec::new(),
             shields: Vec::new(),
             battle_skills: Vec::new(),
+            skills: Vec::new(),
             standing_oil: Vec::new(),
             legacy: BTreeSet::new(),
             delivered: BTreeSet::new(),
@@ -209,7 +211,7 @@ impl CompiledLayout {
 pub(crate) fn load(
     path: &Path,
     catalog: &crate::SimulationCatalog,
-) -> Result<(Option<i32>, CompiledLayout, String)> {
+) -> Result<(Option<i32>, CompiledLayout, mechcore_document::Layout)> {
     let bytes = read_file(path)?;
     read(&bytes, catalog)
         .map_err(|error| error.context(format!("cannot simulate layout {}", path.display())))
@@ -230,12 +232,13 @@ pub(crate) fn read_file(path: &Path) -> Result<Vec<u8>> {
 pub(crate) fn read(
     bytes: &[u8],
     catalog: &crate::SimulationCatalog,
-) -> Result<(Option<i32>, CompiledLayout, String)> {
+) -> Result<(Option<i32>, CompiledLayout, mechcore_document::Layout)> {
     catalog.document.scope_if_needed(|| {
-        let (seed, layout) = compile_with_seed(bytes, catalog)?;
-        let parsed = mechcore_document::parse_yaml(bytes).map_err(Error::new)?;
-        let canonical = mechcore_document::canonical_yaml(parsed).map_err(Error::new)?;
-        Ok((seed, layout, canonical))
+        let parsed = mechcore_document::parse_yaml(bytes)
+            .map_err(Error::new)?
+            .normalized();
+        let (seed, layout) = compile_deployment(parsed.clone(), catalog, false)?;
+        Ok((seed, layout, parsed))
     })
 }
 
@@ -410,6 +413,7 @@ fn compile_deployment_with_units(
     let mut missiles = Vec::new();
     let mut shields = Vec::new();
     let mut battle_skills = Vec::new();
+    let mut skills = Vec::new();
     let mut standing_oil = Vec::new();
     let mut tower_levels = BTreeMap::new();
     let mut death_summons = BTreeMap::new();
@@ -438,7 +442,7 @@ fn compile_deployment_with_units(
         let standing = compile_standing(name, team, side, skill_effects, &mut refused);
         shields.extend(standing.0);
         standing_oil.extend(standing.1);
-        let side_skills = compile_battle_skills(
+        let mut side_skills = compile_battle_skills(
             name,
             team,
             side,
@@ -454,6 +458,28 @@ fn compile_deployment_with_units(
             &loadouts,
             &mut refused,
         ));
+        let offset = side.standing_shields.len() + side.standing_oil.len();
+        for (i, (release, skill)) in side_skills.iter_mut().zip(&side.battle_skills).enumerate() {
+            let direction = if team == 0 { 1 } else { -1 };
+            release.skill_id = u64::try_from(skills.len()).expect("skill count fits u64") + 1;
+            skills.push(mechcore_mcfr::SkillIdentity {
+                skill_id: release.skill_id,
+                layout_ordinal: u32::try_from(offset + i).expect("skill ordinal fits u32"),
+                name: skill.type_name.clone(),
+                team_id: team,
+                skill_type_id: u32::try_from(skill.commander_skill_id).expect("positive skill id"),
+                positions: skill
+                    .positions
+                    .iter()
+                    .map(|p| mechcore_mcfr::QVec3 {
+                        x: (i64::from(p.x) * direction) << 32,
+                        y: 0,
+                        z: (i64::from(p.y) * direction) << 32,
+                    })
+                    .collect(),
+                trigger_tick: None,
+            });
+        }
         battle_skills.extend(side_skills);
         if let Some(levels) = refused.hold(tower_strengthen_levels(side)) {
             tower_levels.insert(team, levels);
@@ -478,6 +504,7 @@ fn compile_deployment_with_units(
             missiles,
             shields,
             battle_skills,
+            skills,
             standing_oil,
             legacy: formations_of(&sides, mechcore_document::UnitSource::Legacy),
             delivered: formations_of(&sides, mechcore_document::UnitSource::Delivered),
@@ -870,7 +897,13 @@ fn compile_standing(
     let oil = side
         .standing_oil
         .iter()
-        .filter_map(|area| refused.hold(skill_effects.standing_oil(team, area).map_err(named)))
+        .enumerate()
+        .filter_map(|(i, area)| {
+            let mut oil = refused.hold(skill_effects.standing_oil(team, area).map_err(named))?;
+            oil.layout_ordinal =
+                u32::try_from(side.standing_shields.len() + i).expect("standing ordinal fits u32");
+            Some(oil)
+        })
         .collect();
     (shields, oil)
 }

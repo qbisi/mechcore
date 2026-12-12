@@ -1,11 +1,15 @@
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::BTreeMap,
     fs::File,
     io::{self, Read, Seek, Write},
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
 
+use crate::{
+    Identities, Meta,
+    metadata::{MAX_HEADER_BYTES, decode_json, encode_json},
+};
 use arrow_array::{
     Array, ArrayRef, BooleanArray, FixedSizeBinaryArray, Int32Array, Int64Array, ListArray,
     RecordBatch, StructArray, UInt8Array, UInt16Array, UInt32Array, UInt64Array,
@@ -13,6 +17,7 @@ use arrow_array::{
 use arrow_buffer::{NullBuffer, OffsetBuffer, ScalarBuffer};
 use arrow_schema::{DataType, Field, Fields, Schema, SchemaRef};
 use bytes::Bytes;
+use mechcore_document::Layout;
 use parquet::{
     arrow::{
         ArrowWriter, arrow_reader::ParquetRecordBatchReaderBuilder,
@@ -20,26 +25,23 @@ use parquet::{
     },
     basic::{Compression, Encoding, ZstdLevel},
     file::{
-        metadata::KeyValue,
         properties::{EnabledStatistics, WriterProperties},
         reader::{ChunkReader, Length},
     },
     schema::types::ColumnPath,
 };
-use serde::{Deserialize, Serialize};
 use tempfile::TempDir;
 use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 use crate::{
     AttackPhase, BuffDataKind, BuffDataRef, BuffState, BuildingSkill, BuildingState,
-    BuildingWeapon, ControlState, DamageStatistics, Domain, DurableContext, EnabledSkill, Error,
-    Event, EventPayload, FormationState, GaugeI32, HASH_PROFILE, Hashes, LiveUnitState,
-    MCFR_FORMAT, MotionState, ObjectKind, ObjectRef, PersonalShieldState, Producer,
-    ProjectileState, QPlanar, QPose, QVec3, RebirthState, RecorderKind, Result,
-    ShieldControllerState, ShieldRoundPolicy, ShieldSourceKind, ShieldState, SkillMachineState,
-    SkillState, TerrainApplicationState, TerrainEffectClock, TerrainGridState,
-    TerrainLogicLifetime, TerrainState, TerrainType, TransitionEvents, Visibility, WeaponState,
-    WorldSnapshot, canonical,
+    BuildingWeapon, ControlState, DamageStatistics, Domain, EnabledSkill, Error, Event,
+    EventPayload, FormationState, GaugeI32, Hashes, LiveUnitState, MCFR_FORMAT, MotionState,
+    ObjectKind, ObjectRef, PersonalShieldState, ProjectileState, QPlanar, QPose, QVec3,
+    RebirthState, RecorderKind, Result, ShieldControllerState, ShieldRoundPolicy, ShieldSourceKind,
+    ShieldState, SkillMachineState, SkillState, TerrainApplicationState, TerrainEffectClock,
+    TerrainGridState, TerrainLogicLifetime, TerrainState, TerrainType, TransitionEvents,
+    Visibility, WeaponState, WorldSnapshot, canonical,
     event_table::{batch_events, event_batch, event_schema},
     instrument::{self, ChannelSchema, InstrumentRow},
 };
@@ -47,7 +49,12 @@ use crate::{
 pub(crate) mod tables;
 
 /// The members every recording holds.
-const REQUIRED_MEMBERS: [&str; 2] = ["layout.yaml", "ticks.parquet"];
+const REQUIRED_MEMBERS: [&str; 4] = [
+    "meta.json",
+    "layout.json",
+    "identities.json",
+    "ticks.parquet",
+];
 
 /// The per-tick tables, in container order. A table no row was written to is
 /// left out, and reads as having none.
@@ -68,35 +75,6 @@ const INSTRUMENT_DIRECTORY: &str = "instrument";
 
 const TICKS_PER_ROW_GROUP: u64 = 1024;
 const ROWS_PER_TICK_GROUP: usize = 1024;
-const MAX_LAYOUT_BYTES: u64 = 1024 * 1024;
-
-#[derive(Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct StoredDurableContext {
-    combat_round: u32,
-    logic_step: crate::Rational,
-    time_units_per_second: u32,
-}
-
-impl StoredDurableContext {
-    fn with_match_seed(self, match_seed: i32) -> DurableContext {
-        DurableContext {
-            logic_step: self.logic_step,
-            time_units_per_second: self.time_units_per_second,
-            combat_round: self.combat_round,
-            match_seed,
-        }
-    }
-}
-
-pub(crate) fn encode_durable_context(context: &DurableContext) -> Result<Vec<u8>> {
-    canonical::encode(&StoredDurableContext {
-        logic_step: context.logic_step,
-        time_units_per_second: context.time_units_per_second,
-        combat_round: context.combat_round,
-    })
-}
-
 pub(crate) struct StorageWriter {
     directory: TempDir,
     units: Option<ArrowWriter<File>>,
@@ -225,6 +203,16 @@ impl StorageWriter {
         events: &TransitionEvents,
         tick_hash: [u8; canonical::HASH_BYTES],
     ) -> Result<()> {
+        // The channel rows for tick 1024 are appended after its state.
+        if tick > 1 && u64::from(tick - 1).is_multiple_of(TICKS_PER_ROW_GROUP) {
+            for channel in self.channels.values_mut() {
+                channel
+                    .writer
+                    .as_mut()
+                    .ok_or_else(|| Error::invalid("instrument channel writer is closed"))?
+                    .flush()?;
+            }
+        }
         self.append_state(tick, state);
         for (ordinal, event) in events.events.iter().cloned().enumerate() {
             self.event_rows.push((
@@ -296,13 +284,6 @@ impl StorageWriter {
             Track::Events,
             event_batch(&self.event_rows)?,
         )?;
-        for channel in self.channels.values_mut() {
-            channel
-                .writer
-                .as_mut()
-                .ok_or_else(|| Error::invalid("instrument channel writer is closed"))?
-                .flush()?;
-        }
         self.unit_rows.clear();
         self.rebirth_rows.clear();
         self.projectile_rows.clear();
@@ -317,12 +298,9 @@ impl StorageWriter {
 
     pub(crate) fn finish(
         mut self,
-        producer: Producer,
-        game_build: &str,
-        context_bytes: &[u8],
-        layout_yaml: &str,
-        hashes: &Hashes,
-        settlement_bytes: &[u8],
+        meta: &Meta,
+        layout: &Layout,
+        identities: &Identities,
     ) -> Result<TempDir> {
         self.flush()?;
         // A table nothing was written to is left out of the container.
@@ -344,39 +322,24 @@ impl StorageWriter {
         for channel in self.channels.values_mut() {
             close_writer(&mut channel.writer)?;
         }
-        let mut layout = File::create(self.directory.path().join("layout.yaml"))?;
-        layout.write_all(layout_yaml.as_bytes())?;
-        layout.sync_all()?;
-
-        let tick_count = u32::try_from(self.tick_hashes.len())
-            .map_err(|_| Error::invalid("tick count overflow"))?;
-        if tick_count == 0 {
-            return Err(Error::invalid("an MCFR must contain at least T(1)"));
-        }
-        let terminal_tick = tick_count;
-        let context_json = std::str::from_utf8(context_bytes)
-            .map_err(|_| Error::invalid("canonical durable context is not UTF-8"))?;
-        let metadata = HashMap::from([
-            ("format".to_owned(), MCFR_FORMAT.to_owned()),
-            ("producer".to_owned(), producer.as_str().to_owned()),
-            ("game_build".to_owned(), game_build.to_owned()),
-            ("durable_context".to_owned(), context_json.to_owned()),
+        for (name, bytes) in [
+            ("meta.json", encode_json(meta)?),
             (
-                "settlement".to_owned(),
-                std::str::from_utf8(settlement_bytes)
-                    .map_err(|_| Error::invalid("settlement is not UTF-8"))?
-                    .to_owned(),
+                "layout.json",
+                mechcore_document::layout::canonical_json(layout)
+                    .map_err(Error::invalid)?
+                    .into_bytes(),
             ),
-            ("hash_profile".to_owned(), HASH_PROFILE.to_owned()),
-            ("result_hash".to_owned(), hashes.result_hash.clone()),
-            ("tick_count".to_owned(), tick_count.to_string()),
-            ("terminal_tick".to_owned(), terminal_tick.to_string()),
-        ]);
-        let mut ticks = create_member_with_metadata(
+            ("identities.json", encode_json(identities)?),
+        ] {
+            let mut file = File::create(self.directory.path().join(name))?;
+            file.write_all(&bytes)?;
+            file.sync_all()?;
+        }
+        let mut ticks = create_member(
             self.directory.path().join("ticks.parquet"),
             Arc::new(Schema::new(tick_fields())),
             Track::Ticks,
-            metadata,
         )?;
         for start in (0..self.tick_hashes.len()).step_by(ROWS_PER_TICK_GROUP) {
             let end = (start + ROWS_PER_TICK_GROUP).min(self.tick_hashes.len());
@@ -456,25 +419,7 @@ impl Track {
 }
 
 fn create_member(path: PathBuf, schema: SchemaRef, track: Track) -> Result<ArrowWriter<File>> {
-    create_member_with_metadata(path, schema, track, HashMap::new())
-}
-
-/// Opens a member. The Arrow schema is not embedded: every reader knows each
-/// table's schema, and in a short recording the embedded copy outweighed the
-/// data. File metadata, which `ticks.parquet` carries, is Parquet key/value
-/// metadata instead.
-fn create_member_with_metadata(
-    path: PathBuf,
-    schema: SchemaRef,
-    track: Track,
-    metadata: HashMap<String, String>,
-) -> Result<ArrowWriter<File>> {
-    let mut metadata = metadata
-        .into_iter()
-        .map(|(key, value)| KeyValue::new(key, value))
-        .collect::<Vec<_>>();
-    metadata.sort_by(|left, right| left.key.cmp(&right.key));
-    let properties = writer_properties(track, metadata)?;
+    let properties = writer_properties(track)?;
     Ok(ArrowWriter::try_new_with_options(
         File::create(path)?,
         schema,
@@ -484,7 +429,7 @@ fn create_member_with_metadata(
     )?)
 }
 
-fn writer_properties(track: Track, metadata: Vec<KeyValue>) -> Result<WriterProperties> {
+fn writer_properties(track: Track) -> Result<WriterProperties> {
     let mut builder = WriterProperties::builder()
         .set_compression(Compression::ZSTD(ZstdLevel::try_new(6)?))
         .set_dictionary_enabled(false)
@@ -492,8 +437,7 @@ fn writer_properties(track: Track, metadata: Vec<KeyValue>) -> Result<WriterProp
         // Statistics per column chunk, not per page: no reader seeks by page,
         // and the page index repeated in every row group of a short recording.
         .set_statistics_enabled(EnabledStatistics::Chunk)
-        .set_offset_index_disabled(true)
-        .set_key_value_metadata((!metadata.is_empty()).then_some(metadata));
+        .set_offset_index_disabled(true);
     for path in dictionary_paths(track) {
         builder = builder.set_column_dictionary_enabled(ColumnPath::from(*path), true);
     }
@@ -592,7 +536,7 @@ fn unit_batch(rows: &[(u32, LiveUnitState)]) -> Result<Option<RecordBatch>> {
             u64_values(units.iter().map(|row| row.unit_id)),
             u32_values(units.iter().map(|row| row.team_id)),
             u32_values(units.iter().map(|row| row.original_team_id)),
-            u64_values(units.iter().map(|row| row.formation_id)),
+            optional_u64_values(units.iter().map(|row| row.formation_id)),
             u32_values(units.iter().map(|row| row.unit_type_id)),
             u8_values(units.iter().map(|row| encode_domain(row.domain))),
             vec3_values(units.iter().map(|row| row.position)),
@@ -686,6 +630,20 @@ fn statistic_identity(row: &DamageStatistics) -> u64 {
         | row.recorder_id
 }
 
+const REBIRTH_ACTIONS: [crate::RebirthAction; 3] = [
+    crate::RebirthAction::Standing,
+    crate::RebirthAction::Following,
+    crate::RebirthAction::Rebirthing,
+];
+
+fn encode_rebirth_action(action: crate::RebirthAction) -> u8 {
+    REBIRTH_ACTIONS
+        .iter()
+        .position(|candidate| *candidate == action)
+        .and_then(|index| u8::try_from(index).ok())
+        .expect("every rebirth action has a tag")
+}
+
 fn rebirth_batch(rows: &[(u32, RebirthState)]) -> Result<Option<RecordBatch>> {
     if rows.is_empty() {
         return Ok(None);
@@ -696,7 +654,12 @@ fn rebirth_batch(rows: &[(u32, RebirthState)]) -> Result<Option<RecordBatch>> {
         vec![
             u32_values(rows.iter().map(|(tick, _)| *tick)),
             u64_values(values.iter().map(|row| row.unit_id)),
+            u32_values(values.iter().map(|row| row.team_id)),
             vec3_values(values.iter().map(|row| row.position)),
+            u8_values(values.iter().map(|row| encode_rebirth_action(row.action))),
+            i32_values(values.iter().map(|row| row.elapsed)),
+            i32_values(values.iter().map(|row| row.duration)),
+            optional_u64_values(values.iter().map(|row| row.follow_target)),
         ],
     )?))
 }
@@ -906,6 +869,10 @@ fn u64_values(values: impl IntoIterator<Item = u64>) -> ArrayRef {
     Arc::new(UInt64Array::from_iter_values(values))
 }
 
+fn optional_u64_values(values: impl IntoIterator<Item = Option<u64>>) -> ArrayRef {
+    Arc::new(UInt64Array::from_iter(values))
+}
+
 fn i32_values(values: impl IntoIterator<Item = i32>) -> ArrayRef {
     Arc::new(Int32Array::from_iter_values(values))
 }
@@ -990,6 +957,11 @@ fn shield_controller_values(
                     .iter()
                     .map(|value| value.map_or(0, |value| value.energy_record)),
             ),
+            optional_u32_values(
+                values
+                    .iter()
+                    .map(|value| value.and_then(|controller| controller.recover_due_tick)),
+            ),
         ],
         Some(values.iter().map(Option::is_some).collect::<NullBuffer>()),
     ))
@@ -999,6 +971,7 @@ fn shield_controller_fields() -> Fields {
     vec![
         Field::new("enabled", DataType::Boolean, false),
         Field::new("energy_record", DataType::Int32, false),
+        Field::new("recover_due_tick", DataType::UInt32, true),
     ]
     .into()
 }
@@ -1473,7 +1446,7 @@ fn unit_schema() -> SchemaRef {
         Field::new("unit_id", DataType::UInt64, false),
         Field::new("team_id", DataType::UInt32, false),
         Field::new("original_team_id", DataType::UInt32, false),
-        Field::new("formation_id", DataType::UInt64, false),
+        Field::new("formation_id", DataType::UInt64, true),
         Field::new("unit_type_id", DataType::UInt32, false),
         Field::new("domain", DataType::UInt8, false),
         struct_field("position", vec3_fields(), false),
@@ -1515,7 +1488,12 @@ fn rebirth_schema() -> SchemaRef {
     Arc::new(Schema::new(vec![
         Field::new("tick", DataType::UInt32, false),
         Field::new("unit_id", DataType::UInt64, false),
+        Field::new("team_id", DataType::UInt32, false),
         struct_field("position", vec3_fields(), false),
+        Field::new("action", DataType::UInt8, false),
+        Field::new("elapsed", DataType::Int32, false),
+        Field::new("duration", DataType::Int32, false),
+        Field::new("follow_target", DataType::UInt64, true),
     ]))
 }
 
@@ -1794,36 +1772,37 @@ fn list_field(name: &str, fields: Fields) -> Field {
     )
 }
 
-fn read_layout_yaml(member: &MemberSlice, combat_round: u32) -> Result<(String, i32)> {
-    if member.len() == 0 || member.len() > MAX_LAYOUT_BYTES {
-        return Err(Error::invalid(format!(
-            "layout.yaml size must be within 1..={MAX_LAYOUT_BYTES} bytes"
-        )));
+fn read_json(members: &BTreeMap<String, MemberSlice>, name: &str) -> Result<Bytes> {
+    let slice = member(members, name)?;
+    let length =
+        usize::try_from(slice.len()).map_err(|_| Error::invalid("invalid member length"))?;
+    if length == 0 || (name != "identities.json" && length > MAX_HEADER_BYTES) {
+        return Err(Error::invalid(format!("invalid {name} size {length}")));
     }
-    let mut bytes = Vec::new();
-    member.get_read(0)?.read_to_end(&mut bytes)?;
-    if bytes.starts_with(&[0xef, 0xbb, 0xbf]) || bytes.contains(&b'\r') {
+    Ok(slice.get_bytes(0, length)?)
+}
+
+fn read_meta(members: &BTreeMap<String, MemberSlice>) -> Result<Meta> {
+    let meta: Meta = decode_json(&read_json(members, "meta.json")?, "meta.json")?;
+    meta.validate()?;
+    Ok(meta)
+}
+
+fn read_headers(members: &BTreeMap<String, MemberSlice>) -> Result<(Meta, Layout, Identities)> {
+    let meta = read_meta(members)?;
+    let layout = mechcore_document::layout::parse_json(&read_json(members, "layout.json")?)
+        .map_err(Error::invalid)?;
+    if meta.game_build != layout.game_build
+        || u32::try_from(layout.round).ok() != Some(meta.durable_context.combat_round)
+    {
         return Err(Error::invalid(
-            "layout.yaml must be UTF-8 without BOM and use LF line endings",
+            "layout.json build or round differs from meta.json",
         ));
     }
-    let text = std::str::from_utf8(&bytes)
-        .map_err(|_| Error::invalid("layout.yaml is not valid UTF-8"))?;
-    let layout = mechcore_document::parse_embedded_yaml(&bytes).map_err(Error::invalid)?;
-    if u32::try_from(layout.round).ok() != Some(combat_round) {
-        return Err(Error::invalid(format!(
-            "layout.yaml round {} differs from durable context combat_round {}",
-            layout.round, combat_round
-        )));
-    }
-    let match_seed = layout.seed.ok_or_else(|| {
-        Error::invalid("layout.yaml has no seed; a recording embeds the resolved match seed")
-    })?;
-    let canonical = mechcore_document::canonical_embedded_yaml(layout).map_err(Error::invalid)?;
-    if text != canonical {
-        return Err(Error::invalid("layout.yaml is not canonical"));
-    }
-    Ok((canonical, match_seed))
+    let identities: Identities =
+        decode_json(&read_json(members, "identities.json")?, "identities.json")?;
+    identities.validate(&layout, &meta)?;
+    Ok((meta, layout, identities))
 }
 
 fn read_events(member: MemberSlice) -> Result<Vec<(u32, u32, Event)>> {
@@ -1837,106 +1816,144 @@ fn read_events(member: MemberSlice) -> Result<Vec<(u32, u32, Event)>> {
     Ok(rows)
 }
 
-#[allow(
-    clippy::match_same_arms,
-    reason = "the payload arms stay in variant order so each event's JSON shape reads in one place"
-)]
 pub(crate) fn validate_event_refs(event: &Event) -> Result<()> {
-    if matches!(event.payload, EventPayload::TerrainCreated { .. }) && event.source.is_some() {
-        return Err(Error::invalid("terrain_created does not record source"));
-    }
-    if let EventPayload::ProjectileReleased {
-        skill_slot,
-        weapon_index,
-    } = event.payload
-        && skill_slot.is_some() != weapon_index.is_some()
+    let name = crate::event_table::kind_name(event.kind());
+    for reference in [event.subject, event.source, event.target]
+        .into_iter()
+        .flatten()
     {
-        return Err(Error::invalid(
-            "projectile_released skill_slot and weapon_index must both be present or null",
-        ));
-    }
-    if let EventPayload::ProjectileRemoved {
-        intercepted,
-        absorbed_by,
-        ..
-    } = event.payload
-    {
-        if intercepted && absorbed_by.is_some() {
-            return Err(Error::invalid(
-                "projectile_removed cannot be intercepted and absorbed_by a shield",
-            ));
-        }
-        if absorbed_by.is_some_and(|reference| reference.kind != ObjectKind::Shield) {
-            return Err(Error::invalid(
-                "projectile_removed absorbed_by must reference a shield",
-            ));
+        if reference.id == 0 {
+            return Err(Error::invalid(format!("{name} has a zero object identity")));
         }
     }
-    let required_subject = matches!(
-        event.payload,
-        EventPayload::ProjectileReleased { .. }
-            | EventPayload::ProjectileRemoved { .. }
-            | EventPayload::UnitCreated { .. }
-            | EventPayload::UnitDied { .. }
-            | EventPayload::BuildingDestroyed { .. }
-            | EventPayload::UnitTeamChanged { .. }
-            | EventPayload::ShieldCreated { .. }
-            | EventPayload::ShieldDestroyed { .. }
-            | EventPayload::TerrainCreated { .. }
-            | EventPayload::TerrainRemoved { .. }
-            | EventPayload::TerrainConverted { .. }
-    );
-    if required_subject && event.subject.is_none() {
-        return Err(Error::invalid(format!(
-            "{} event requires object",
-            event_type_name(event.payload.kind())
-        )));
-    }
-    let required_target = matches!(
+    let subject = event.subject.map(|reference| reference.kind);
+    let source = event.source.map(|reference| reference.kind);
+    let target_required = matches!(
         event.payload,
         EventPayload::Damage { .. }
             | EventPayload::Healing { .. }
-            | EventPayload::TerrainConverted { .. }
             | EventPayload::BuffApplied { .. }
             | EventPayload::BuffRemoved { .. }
     );
-    if required_target && event.target.is_none() {
+    if target_required && event.target.is_none() {
+        return Err(Error::invalid(format!("{name} event requires target")));
+    }
+    let expected = match event.payload {
+        EventPayload::ProjectileReleased { .. } | EventPayload::ProjectileRemoved { .. } => {
+            Some(ObjectKind::Projectile)
+        }
+        EventPayload::UnitCreated { .. }
+        | EventPayload::UnitDied { .. }
+        | EventPayload::UnitTeamChanged { .. } => Some(ObjectKind::Unit),
+        EventPayload::BuildingDestroyed { .. } => Some(ObjectKind::Building),
+        EventPayload::ShieldCreated { .. } | EventPayload::ShieldDestroyed { .. } => {
+            Some(ObjectKind::Shield)
+        }
+        EventPayload::TerrainCreated { .. } | EventPayload::TerrainRemoved { .. } => {
+            Some(ObjectKind::Terrain)
+        }
+        EventPayload::BattleSkillResolved { .. } => Some(ObjectKind::BattleSkill),
+        EventPayload::Damage { .. } if subject.is_some() => Some(ObjectKind::Projectile),
+        _ => None,
+    };
+    if subject != expected {
+        return Err(Error::invalid(format!("{name} has an invalid object kind")));
+    }
+    if !valid_event_cause(event, source) {
         return Err(Error::invalid(format!(
-            "{} event requires target",
-            event_type_name(event.payload.kind())
+            "invalid {name} payload or attribution"
         )));
-    }
-    // A damage event's subject is the projectile that carried it, if one did.
-    if matches!(event.payload, EventPayload::Damage { .. })
-        && event
-            .subject
-            .is_some_and(|subject| subject.kind != ObjectKind::Projectile)
-    {
-        return Err(Error::invalid("damage object must be a projectile"));
-    }
-    if matches!(event.payload, EventPayload::Healing { amount } if amount <= 0) {
-        return Err(Error::invalid("healing amount must be positive"));
     }
     Ok(())
 }
 
-fn event_type_name(kind: crate::EventKind) -> &'static str {
-    match kind {
-        crate::EventKind::ProjectileReleased => "projectile_released",
-        crate::EventKind::ProjectileRemoved => "projectile_removed",
-        crate::EventKind::Damage => "damage",
-        crate::EventKind::UnitCreated => "unit_created",
-        crate::EventKind::UnitDied => "unit_died",
-        crate::EventKind::BuildingDestroyed => "building_destroyed",
-        crate::EventKind::UnitTeamChanged => "unit_team_changed",
-        crate::EventKind::ShieldCreated => "shield_created",
-        crate::EventKind::ShieldDestroyed => "shield_destroyed",
-        crate::EventKind::TerrainCreated => "terrain_created",
-        crate::EventKind::TerrainRemoved => "terrain_removed",
-        crate::EventKind::TerrainConverted => "terrain_converted",
-        crate::EventKind::Healing => "healing",
-        crate::EventKind::BuffApplied => "buff_applied",
-        crate::EventKind::BuffRemoved => "buff_removed",
+fn valid_event_cause(event: &Event, source: Option<ObjectKind>) -> bool {
+    use crate::{BuildingDestroyedReason, ShieldDestroyedReason, UnitDeathReason};
+    let from_damage = matches!(
+        source,
+        Some(
+            ObjectKind::Unit
+                | ObjectKind::Building
+                | ObjectKind::Projectile
+                | ObjectKind::BattleSkill
+                | ObjectKind::Terrain
+        )
+    ) && event.source_team_id.is_some();
+    let shield = |reference: ObjectRef| reference.kind == ObjectKind::Shield && reference.id > 0;
+    match event.payload {
+        EventPayload::ProjectileReleased {
+            skill_slot,
+            weapon_index,
+        } => skill_slot.is_some() == weapon_index.is_some(),
+        EventPayload::ProjectileRemoved {
+            intercepted,
+            absorbed_by,
+            ..
+        } => absorbed_by.is_none_or(|reference| !intercepted && shield(reference)),
+        EventPayload::Damage { amount, .. } => amount > 0 && from_damage,
+        EventPayload::UnitCreated { .. } => {
+            matches!(source, Some(ObjectKind::BattleSkill | ObjectKind::Unit))
+                && event.source_team_id.is_some()
+        }
+        EventPayload::UnitDied { reason, .. } => match reason {
+            UnitDeathReason::Combat => from_damage,
+            UnitDeathReason::Suicide => {
+                event.subject == event.source && event.source_team_id.is_some()
+            }
+            UnitDeathReason::DominionCore => {
+                source == Some(ObjectKind::Unit) && event.source_team_id.is_some()
+            }
+        },
+        EventPayload::BuildingDestroyed { reason, .. } => match reason {
+            BuildingDestroyedReason::Combat => from_damage,
+            BuildingDestroyedReason::TeamDefeated => {
+                source.is_none() && event.source_team_id.is_none()
+            }
+        },
+        EventPayload::UnitTeamChanged {
+            previous_team_id,
+            new_team_id,
+        } => {
+            previous_team_id != new_team_id
+                && source.is_none()
+                && event.source_team_id.is_none()
+                && event.target.is_none()
+        }
+        EventPayload::ShieldCreated { .. } => {
+            matches!(source, Some(ObjectKind::BattleSkill | ObjectKind::Unit))
+        }
+        EventPayload::ShieldDestroyed { reason, .. } => {
+            reason != ShieldDestroyedReason::EnergyDepleted || from_damage
+        }
+        EventPayload::TerrainCreated { radius, .. } => {
+            radius >= 0
+                && matches!(
+                    source,
+                    Some(ObjectKind::BattleSkill | ObjectKind::Unit | ObjectKind::Terrain)
+                )
+        }
+        EventPayload::Healing { amount } => amount > 0 && source.is_none(),
+        EventPayload::BattleSkillResolved {
+            radius,
+            interrupted_by,
+            ..
+        } => {
+            radius >= 0
+                && interrupted_by.is_none_or(shield)
+                && source.is_none()
+                && event.source_team_id.is_some()
+                && event.target.is_none()
+        }
+        EventPayload::BuffApplied { .. } => matches!(
+            source,
+            None | Some(
+                ObjectKind::BattleSkill
+                    | ObjectKind::Unit
+                    | ObjectKind::Terrain
+                    | ObjectKind::Building
+            )
+        ),
+        EventPayload::TerrainRemoved { .. } | EventPayload::BuffRemoved { .. } => true,
     }
 }
 
@@ -1995,56 +2012,26 @@ fn instrument_channel(member: &str) -> Option<&str> {
         .filter(|channel| instrument::valid_channel_name(channel))
 }
 
-pub(crate) struct StoredMetadata {
-    pub(crate) producer: Producer,
-    pub(crate) game_build: String,
-    pub(crate) context: DurableContext,
-    pub(crate) tick_count: u32,
-    pub(crate) terminal_tick: u32,
-    pub(crate) hashes: Hashes,
-    pub(crate) settlement: crate::Settlement,
-}
-
-struct TickMetadata {
-    settlement: crate::Settlement,
-    producer: Producer,
-    game_build: String,
-    context: StoredDurableContext,
-    tick_count: u32,
-    terminal_tick: u32,
-    hashes: Hashes,
-}
-
 pub(crate) struct StorageReader {
-    metadata: StoredMetadata,
-    layout_yaml: String,
+    pub(crate) metadata: Meta,
+    pub(crate) layout: Layout,
+    pub(crate) identities: Identities,
     member_sizes: BTreeMap<String, u64>,
     tick_hashes: Vec<[u8; canonical::HASH_BYTES]>,
-    units: Vec<Vec<LiveUnitState>>,
-    rebirths: Vec<Vec<RebirthState>>,
-    projectiles: Vec<Vec<ProjectileState>>,
-    buildings: Vec<Vec<BuildingState>>,
-    shields: Vec<Vec<ShieldState>>,
-    terrains: Vec<Vec<TerrainState>>,
-    statistics: Vec<Vec<DamageStatistics>>,
-    formations: Vec<Vec<FormationState>>,
-    events: Vec<Vec<Event>>,
+    pub(crate) ticks: Vec<(WorldSnapshot, TransitionEvents)>,
     instrument: BTreeMap<String, MemberSlice>,
 }
 
-/// A published container's hashes, read from its `ticks.parquet` alone with
-/// the result hash held to its tick hash column, and its members' sizes.
+/// Validate the published summary without reading the timeline or instruments.
 pub(crate) fn published(path: &Path) -> Result<(Hashes, BTreeMap<String, u64>)> {
     let members = open_members(path)?;
     let member_sizes = members
         .iter()
         .map(|(name, member)| (name.clone(), member.len()))
         .collect();
-    let ticks = members
-        .get("ticks.parquet")
-        .ok_or_else(|| Error::invalid("missing ticks.parquet"))?;
-    let (metadata, _) = read_ticks(ticks.clone())?;
-    Ok((metadata.hashes, member_sizes))
+    let meta = read_meta(&members)?;
+    read_ticks(member(&members, "ticks.parquet")?, &meta)?;
+    Ok((meta.hashes(), member_sizes))
 }
 
 impl StorageReader {
@@ -2054,67 +2041,52 @@ impl StorageReader {
             .iter()
             .map(|(name, member)| (name.clone(), member.len()))
             .collect();
-        let ticks = members
-            .get("ticks.parquet")
-            .ok_or_else(|| Error::invalid("missing ticks.parquet"))?;
-        let (tick_metadata, tick_hashes) = read_ticks(ticks.clone())?;
-        let (layout_yaml, match_seed) = read_layout_yaml(
-            &member(&members, "layout.yaml")?,
-            tick_metadata.context.combat_round,
-        )?;
-        let tick_count = tick_metadata.tick_count;
-        let metadata = StoredMetadata {
-            producer: tick_metadata.producer,
-            game_build: tick_metadata.game_build,
-            context: tick_metadata.context.with_match_seed(match_seed),
-            tick_count,
-            terminal_tick: tick_metadata.terminal_tick,
-            hashes: tick_metadata.hashes,
-            settlement: tick_metadata.settlement,
-        };
-        let units = group_state_rows(
+        let (metadata, layout, identities) = read_headers(&members)?;
+        let tick_hashes = read_ticks(member(&members, "ticks.parquet")?, &metadata)?;
+        let tick_count = metadata.tick_count;
+        let mut units = group_state_rows(
             table(&members, "units.parquet", read_units)?,
             tick_count,
             |row| row.unit_id,
             "unit",
         )?;
-        let rebirths = group_state_rows(
+        let mut rebirths = group_state_rows(
             table(&members, "rebirths.parquet", read_rebirths)?,
             tick_count,
             |row| row.unit_id,
             "rebirth",
         )?;
-        let projectiles = group_state_rows(
+        let mut projectiles = group_state_rows(
             table(&members, "projectiles.parquet", read_projectiles)?,
             tick_count,
             |row| row.projectile_id,
             "projectile",
         )?;
-        let buildings = group_state_rows(
+        let mut buildings = group_state_rows(
             table(&members, "buildings.parquet", read_buildings)?,
             tick_count,
             |row| row.building_id,
             "building",
         )?;
-        let shields = group_state_rows(
+        let mut shields = group_state_rows(
             table(&members, "shields.parquet", read_shields)?,
             tick_count,
             |row| row.shield_id,
             "shield",
         )?;
-        let terrains = group_state_rows(
+        let mut terrains = group_state_rows(
             table(&members, "terrains.parquet", read_terrains)?,
             tick_count,
             |row| row.terrain_id,
             "terrain",
         )?;
-        let statistics = group_state_rows(
+        let mut statistics = group_state_rows(
             table(&members, "statistics.parquet", read_statistics)?,
             tick_count,
             statistic_identity,
             "statistics",
         )?;
-        let formations = group_state_rows(
+        let mut formations = group_state_rows(
             table(&members, "formations.parquet", read_formations)?,
             tick_count,
             |row| row.formation_id,
@@ -2129,18 +2101,29 @@ impl StorageReader {
             .collect();
         Ok(Self {
             metadata,
-            layout_yaml,
+            layout,
+            identities,
             member_sizes,
             tick_hashes,
-            units,
-            rebirths,
-            projectiles,
-            buildings,
-            shields,
-            terrains,
-            statistics,
-            formations,
-            events,
+            ticks: {
+                let mut ticks = Vec::with_capacity(events.len() - 1);
+                for (tick, events) in events.into_iter().enumerate().skip(1) {
+                    ticks.push((
+                        WorldSnapshot {
+                            live_units: std::mem::take(&mut units[tick]),
+                            rebirths: std::mem::take(&mut rebirths[tick]),
+                            projectiles: std::mem::take(&mut projectiles[tick]),
+                            buildings: std::mem::take(&mut buildings[tick]),
+                            shields: std::mem::take(&mut shields[tick]),
+                            terrains: std::mem::take(&mut terrains[tick]),
+                            statistics: std::mem::take(&mut statistics[tick]),
+                            formations: std::mem::take(&mut formations[tick]),
+                        },
+                        TransitionEvents { events },
+                    ));
+                }
+                ticks
+            },
             instrument,
         })
     }
@@ -2157,7 +2140,7 @@ impl StorageReader {
         };
         let tick_count = self.metadata.tick_count;
         let mut rows = Vec::new();
-        for batch in ParquetRecordBatchReaderBuilder::try_new(slice.clone())?.build()? {
+        for batch in instrument_builder(slice.clone(), R::CHANNEL)?.build()? {
             for (tick, row) in instrument::batch_rows::<R>(&batch?)? {
                 if tick == 0 || tick > tick_count {
                     return Err(Error::invalid(format!(
@@ -2169,14 +2152,6 @@ impl StorageReader {
             }
         }
         Ok(Some(rows))
-    }
-
-    pub(crate) const fn metadata(&self) -> &StoredMetadata {
-        &self.metadata
-    }
-
-    pub(crate) fn layout_yaml(&self) -> &str {
-        &self.layout_yaml
     }
 
     pub(crate) const fn member_sizes(&self) -> &BTreeMap<String, u64> {
@@ -2199,26 +2174,12 @@ impl StorageReader {
 
     pub(crate) fn state(&self, tick: u32) -> Result<WorldSnapshot> {
         let index = state_tick_index(tick, self.metadata.tick_count)?;
-        Ok(WorldSnapshot {
-            live_units: self.units[index].clone(),
-            rebirths: self.rebirths[index].clone(),
-            projectiles: self.projectiles[index].clone(),
-            buildings: self.buildings[index].clone(),
-            shields: self.shields[index].clone(),
-            terrains: self.terrains[index].clone(),
-            statistics: self.statistics[index].clone(),
-            formations: self.formations[index].clone(),
-        })
+        Ok(self.ticks[index - 1].0.clone())
     }
 
     pub(crate) fn events(&self, tick: u32) -> Result<TransitionEvents> {
-        if tick == 0 {
-            return Err(Error::invalid("E(0) does not exist in format 0.3.0"));
-        }
         let index = state_tick_index(tick, self.metadata.tick_count)?;
-        Ok(TransitionEvents {
-            events: self.events[index].clone(),
-        })
+        Ok(self.ticks[index - 1].1.clone())
     }
 }
 
@@ -2248,55 +2209,10 @@ fn state_tick_index(tick: u32, tick_count: u32) -> Result<usize> {
     usize::try_from(tick).map_err(|_| Error::invalid("tick index is too large"))
 }
 
-/// Tick metadata paired with the per-tick state and trace hash columns.
-type TickColumns = (TickMetadata, Vec<[u8; canonical::HASH_BYTES]>);
-
-fn read_ticks(member: MemberSlice) -> Result<TickColumns> {
+fn read_ticks(member: MemberSlice, meta: &Meta) -> Result<Vec<[u8; canonical::HASH_BYTES]>> {
     let builder = checked_builder(member, &Schema::new(tick_fields()), "ticks")?;
-    let metadata = builder.schema().metadata();
-    let format = required_metadata(metadata, "format")?;
-    if format != MCFR_FORMAT {
-        return Err(Error::invalid(format!(
-            "unsupported MCFR format {format:?}"
-        )));
-    }
-    if metadata.contains_key("scenario_hash") {
-        return Err(Error::invalid(
-            "format 0.3.0 ticks.parquet must not contain scenario_hash",
-        ));
-    }
-    let context_bytes = required_metadata(metadata, "durable_context")?.as_bytes();
-    let context: StoredDurableContext = canonical::decode(context_bytes, "durable context")?;
-    context.clone().with_match_seed(0).validate()?;
-    let producer = Producer::parse(required_metadata(metadata, "producer")?)?;
-    let game_build = required_metadata(metadata, "game_build")?.to_owned();
-    if game_build.trim().is_empty() {
-        return Err(Error::invalid(
-            "ticks.parquet metadata game_build must not be empty",
-        ));
-    }
-    // A recording made while the profile was named by the format names it
-    // so; only a game recording reproduces one, and none is kept in git.
-    let profile = required_metadata(metadata, "hash_profile")?;
-    if profile != HASH_PROFILE {
-        return Err(Error::invalid("unsupported hash profile"));
-    }
-    let settlement_bytes = required_metadata(metadata, "settlement")?
-        .as_bytes()
-        .to_vec();
-    let settlement: crate::Settlement = canonical::decode(&settlement_bytes, "settlement")?;
-    settlement.validate()?;
-    let hashes = Hashes {
-        result_hash: required_metadata(metadata, "result_hash")?.to_owned(),
-    };
-    hashes.validate_encoding()?;
-    let tick_count = parse_metadata_u32(metadata, "tick_count")?;
-    let terminal_tick = parse_metadata_u32(metadata, "terminal_tick")?;
-    if tick_count == 0 || terminal_tick != tick_count {
-        return Err(Error::invalid(
-            "MCFR must contain T(1) and terminal_tick must equal tick_count",
-        ));
-    }
+    let settlement_bytes = canonical::encode(&meta.settlement)?;
+    let tick_count = meta.tick_count;
     let mut tick_hashes_out = Vec::new();
     let mut expected_tick = 1_u32;
     for batch in builder.build()? {
@@ -2325,37 +2241,13 @@ fn read_ticks(member: MemberSlice) -> Result<TickColumns> {
         )));
     }
     if canonical::hex(&canonical::result_hash(&tick_hashes_out, &settlement_bytes))
-        != hashes.result_hash
+        != meta.result_hash
     {
         return Err(Error::invalid(
             "result_hash metadata is not the hash of the tick_hash column",
         ));
     }
-    Ok((
-        TickMetadata {
-            settlement,
-            producer,
-            game_build,
-            context,
-            tick_count,
-            terminal_tick,
-            hashes,
-        },
-        tick_hashes_out,
-    ))
-}
-
-fn required_metadata<'a>(metadata: &'a HashMap<String, String>, name: &str) -> Result<&'a str> {
-    metadata
-        .get(name)
-        .map(String::as_str)
-        .ok_or_else(|| Error::invalid(format!("ticks.parquet metadata lacks {name}")))
-}
-
-fn parse_metadata_u32(metadata: &HashMap<String, String>, name: &str) -> Result<u32> {
-    required_metadata(metadata, name)?
-        .parse()
-        .map_err(|_| Error::invalid(format!("ticks.parquet metadata {name} is not a u32")))
+    Ok(tick_hashes_out)
 }
 
 fn group_state_rows<T>(
@@ -2396,7 +2288,7 @@ fn group_event_rows(rows: Vec<(u32, u32, Event)>, tick_count: u32) -> Result<Vec
     let mut expected_ordinal = 0_u32;
     for (tick, ordinal, event) in rows {
         if tick == 0 {
-            return Err(Error::invalid("events.jsonl contains E(0)"));
+            return Err(Error::invalid("events.parquet contains E(0)"));
         }
         let index = state_tick_index(tick, tick_count)?;
         if previous_tick != Some(tick) {
@@ -2456,7 +2348,7 @@ fn read_units(member: MemberSlice) -> Result<Vec<(u32, LiveUnitState)>> {
                     unit_id: id.value(index),
                     team_id: team.value(index),
                     original_team_id: original_team.value(index),
-                    formation_id: formation.value(index),
+                    formation_id: formation.is_valid(index).then(|| formation.value(index)),
                     unit_type_id: type_id.value(index),
                     domain: decode_domain(domain.value(index))?,
                     position: read_vec3(position, index)?,
@@ -2541,13 +2433,25 @@ fn read_rebirths(member: MemberSlice) -> Result<Vec<(u32, RebirthState)>> {
         let batch = batch?;
         let tick = column::<UInt32Array>(&batch, "tick")?;
         let id = column::<UInt64Array>(&batch, "unit_id")?;
+        let team = column::<UInt32Array>(&batch, "team_id")?;
         let position = struct_column(&batch, "position")?;
+        let action = column::<UInt8Array>(&batch, "action")?;
+        let elapsed = column::<Int32Array>(&batch, "elapsed")?;
+        let duration = column::<Int32Array>(&batch, "duration")?;
+        let follow = column::<UInt64Array>(&batch, "follow_target")?;
         for index in 0..batch.num_rows() {
             rows.push((
                 tick.value(index),
                 RebirthState {
                     unit_id: id.value(index),
+                    team_id: team.value(index),
                     position: read_vec3(position, index)?,
+                    action: *REBIRTH_ACTIONS
+                        .get(usize::from(action.value(index)))
+                        .ok_or_else(|| Error::invalid("invalid rebirth action"))?,
+                    elapsed: elapsed.value(index),
+                    duration: duration.value(index),
+                    follow_target: follow.is_valid(index).then(|| follow.value(index)),
                 },
             ));
         }
@@ -2597,6 +2501,7 @@ fn read_shields(member: MemberSlice) -> Result<Vec<(u32, ShieldState)>> {
         let controller = struct_column(&batch, "controller")?;
         let controller_enabled = struct_child::<BooleanArray>(controller, "enabled")?;
         let controller_energy = struct_child::<Int32Array>(controller, "energy_record")?;
+        let recover_due = struct_child::<UInt32Array>(controller, "recover_due_tick")?;
         for index in 0..batch.num_rows() {
             rows.push((
                 tick.value(index),
@@ -2614,6 +2519,9 @@ fn read_shields(member: MemberSlice) -> Result<Vec<(u32, ShieldState)>> {
                     controller: (!controller.is_null(index)).then(|| ShieldControllerState {
                         enabled: controller_enabled.value(index),
                         energy_record: controller_energy.value(index),
+                        recover_due_tick: recover_due
+                            .is_valid(index)
+                            .then(|| recover_due.value(index)),
                     }),
                 },
             ));
@@ -3023,8 +2931,76 @@ fn checked_builder(
             "{label}.parquet schema does not match format {MCFR_FORMAT}"
         )));
     }
+    check_physical(&builder, label, false)?;
+    Ok(builder)
+}
+
+fn instrument_builder(
+    slice: MemberSlice,
+    label: &str,
+) -> Result<ParquetRecordBatchReaderBuilder<MemberSlice>> {
+    let builder = ParquetRecordBatchReaderBuilder::try_new(slice)?;
+    check_physical(&builder, label, true)?;
+    Ok(builder)
+}
+
+fn check_physical(
+    builder: &ParquetRecordBatchReaderBuilder<MemberSlice>,
+    label: &str,
+    instrument: bool,
+) -> Result<()> {
+    use parquet::file::statistics::Statistics;
+    let file = builder.metadata().file_metadata();
+    if file
+        .key_value_metadata()
+        .is_some_and(|pairs| !pairs.is_empty())
+    {
+        return Err(Error::invalid(format!(
+            "{label}.parquet carries key/value metadata"
+        )));
+    }
+    if !instrument && file.num_rows() == 0 {
+        return Err(Error::invalid(format!("{label}.parquet is empty")));
+    }
+    let mut previous = None;
     for row_group in builder.metadata().row_groups() {
+        if !(1..=1_000_000).contains(&row_group.num_rows()) {
+            return Err(Error::invalid(format!("invalid {label} row group size")));
+        }
         for column in row_group.columns() {
+            if column.column_index_offset().is_some()
+                || column.offset_index_offset().is_some()
+                || column.statistics().is_none()
+            {
+                return Err(Error::invalid(format!(
+                    "invalid {label} column statistics or page index"
+                )));
+            }
+            if column.column_path().string() == "tick" {
+                let Some(Statistics::Int32(stats)) = column.statistics() else {
+                    return Err(Error::invalid("missing tick statistics"));
+                };
+                let (Some(&min), Some(&max)) = (stats.min_opt(), stats.max_opt()) else {
+                    return Err(Error::invalid("missing tick range"));
+                };
+                let (min, max) = (
+                    u64::from(min.cast_unsigned()),
+                    u64::from(max.cast_unsigned()),
+                );
+                let window = |t: u64| (t - 1) / TICKS_PER_ROW_GROUP;
+                if min == 0
+                    || min > max
+                    || window(min) != window(max)
+                    || previous.is_some_and(|(last, rows)| {
+                        min < last || window(min) == window(last) && rows != 1_000_000
+                    })
+                {
+                    return Err(Error::invalid(format!(
+                        "invalid {label} row group tick window {min}..{max}"
+                    )));
+                }
+                previous = Some((max, row_group.num_rows()));
+            }
             if !matches!(column.compression(), Compression::ZSTD(_)) {
                 return Err(Error::invalid(format!(
                     "{label}.parquet column {} is not ZSTD compressed",
@@ -3033,47 +3009,87 @@ fn checked_builder(
             }
         }
     }
-    Ok(builder)
+    Ok(())
 }
 
 fn open_members(path: &Path) -> Result<BTreeMap<String, MemberSlice>> {
-    let archive_file = File::open(path)?;
-    let mut archive = ZipArchive::new(archive_file)?;
-    let expected = REQUIRED_MEMBERS
-        .into_iter()
-        .map(str::to_owned)
-        .collect::<BTreeSet<_>>();
-    let mut seen = BTreeSet::new();
+    let file = File::open(path)?;
+    let mut archive = ZipArchive::new(file.try_clone()?)?;
+    let directory = archive.central_directory_start();
+    let shared = Arc::new(Mutex::new(file));
+    let mut central = directory;
+    let mut end = 0;
+    let mut names = Vec::new();
     let mut ranges = BTreeMap::new();
     for index in 0..archive.len() {
-        let mut entry = archive.by_index(index)?;
+        let entry = archive.by_index(index)?;
         let name = entry.name().to_owned();
-        let known = expected.contains(&name)
-            || TABLE_MEMBERS.contains(&name.as_str())
-            || instrument_channel(&name).is_some();
-        if !known || !seen.insert(name.clone()) {
-            return Err(Error::invalid(format!(
-                "unexpected or duplicate MCFR member {name:?}"
-            )));
-        }
-        if entry.is_dir()
+        if !entry.is_file()
+            || entry.encrypted()
             || entry.compression() != CompressionMethod::Stored
             || entry.size() != entry.compressed_size()
+            || entry.last_modified() != Some(zip::DateTime::default())
         {
             return Err(Error::invalid(format!(
-                "MCFR member {name:?} must be a STORE file"
+                "MCFR member {name:?} must be a STORE file with fixed timestamp"
             )));
         }
-        let data_start = entry.data_start();
-        let size = entry.size();
-        io::copy(&mut entry, &mut io::sink())?;
-        ranges.insert(name, (data_start, size));
+        // The zip crate indexes by name and can silently coalesce duplicates.
+        // Walk the directory offsets as well so no hidden entry is skipped.
+        if entry.central_header_start() != central || entry.header_start() < end {
+            return Err(Error::invalid(
+                "duplicate, overlapping or unordered ZIP member",
+            ));
+        }
+        let mut header = [0u8; 46];
+        read_exact_at(&shared, central, &mut header)?;
+        let lengths = header[28..34]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| u64::from(u16::from_le_bytes(*pair)))
+            .sum::<u64>();
+        central = central
+            .checked_add(46 + lengths)
+            .ok_or_else(|| Error::invalid("invalid ZIP directory offset"))?;
+        let start = entry.data_start();
+        end = start
+            .checked_add(entry.size())
+            .filter(|n| *n <= directory)
+            .ok_or_else(|| Error::invalid("invalid ZIP member bounds"))?;
+        let mut local = [0u8; 30];
+        read_exact_at(&shared, entry.header_start(), &mut local)?;
+        let mut local_name = vec![0u8; usize::from(u16::from_le_bytes([local[26], local[27]]))];
+        read_exact_at(&shared, entry.header_start() + 30, &mut local_name)?;
+        if local_name != entry.name_raw() || local[8..14] != header[10..16] {
+            return Err(Error::invalid("ZIP local header disagrees with directory"));
+        }
+        names.push(name.clone());
+        ranges.insert(name, (start, entry.size()));
     }
-    if !expected.is_subset(&seen) {
-        return Err(Error::invalid("MCFR member set is incomplete"));
+    let mut signature = [0u8; 4];
+    read_exact_at(&shared, central, &mut signature)?;
+    if signature == *b"PK\x01\x02" {
+        return Err(Error::invalid("duplicate ZIP directory entry"));
     }
-
-    let shared = Arc::new(Mutex::new(File::open(path)?));
+    let expected = REQUIRED_MEMBERS
+        .into_iter()
+        .chain(
+            TABLE_MEMBERS
+                .into_iter()
+                .filter(|name| ranges.contains_key(*name)),
+        )
+        .chain(
+            ranges
+                .keys()
+                .filter(|name| instrument_channel(name).is_some())
+                .map(String::as_str),
+        );
+    if names.iter().map(String::as_str).ne(expected) {
+        return Err(Error::invalid(
+            "unexpected, missing or unordered MCFR members",
+        ));
+    }
     Ok(ranges
         .into_iter()
         .map(|(name, (offset, length))| {
@@ -3180,6 +3196,7 @@ pub(crate) const fn encode_kind(value: ObjectKind) -> u8 {
         ObjectKind::Building => 2,
         ObjectKind::Shield => 3,
         ObjectKind::Terrain => 4,
+        ObjectKind::BattleSkill => 5,
     }
 }
 
@@ -3190,6 +3207,7 @@ pub(crate) fn decode_kind(value: u8) -> Result<ObjectKind> {
         2 => Ok(ObjectKind::Building),
         3 => Ok(ObjectKind::Shield),
         4 => Ok(ObjectKind::Terrain),
+        5 => Ok(ObjectKind::BattleSkill),
         _ => Err(Error::invalid(format!("invalid ObjectKind tag {value}"))),
     }
 }

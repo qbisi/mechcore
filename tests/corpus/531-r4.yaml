@@ -101,9 +101,9 @@ asserts:
   - [48, 211, 43]
   - [48, 211, 334]
 - sql: |-
-    SELECT tick,type,object__id FROM events
-    WHERE tick=48 AND type='unit_died' AND object__id=211
+    SELECT tick, object__id, source__kind, source__id, reason
+    FROM ev_unit_died WHERE tick = 48 AND object__id = 211
   rows:
-  - [48, unit_died, 211]
+  - [48, 211, battle_skill, 1, combat]
 ticks: 1393
-hash: 27:733a26ed06c3d722490c9e2923c7f35f383f67db11b0471bbbba8f3a2a9ac0f5
+hash: 28:ba6427798edf29e1ea7188e13f66f78f33b8345cd1e7bbf30ef271b3239e0586

@@ -1,6 +1,6 @@
 # A placement-limited generated layout recorded with the game. Energy
 # Diffraction kills the newly acquired target before the commanded Melting
-# Point checks its range. Unit 7 still enters attacking at 100; the later
+# Point checks its range. Unit 5 still enters attacking at 100. The later
 # snapshot also pins its commanded motion and turret.
 
 kind: fight
@@ -53,7 +53,7 @@ asserts:
     SELECT tick, motion_state
     FROM units
     WHERE
-      unit_id = 7
+      unit_id = 5
       AND tick BETWEEN 99 AND 101
     ORDER BY
       tick;
@@ -65,9 +65,9 @@ asserts:
     SELECT tick, motion_state, turret_rotation
     FROM units
     WHERE
-      unit_id = 7
+      unit_id = 5
       AND tick = 722;
   rows:
   - [722, moving, 1445734600289]
 ticks: 812
-hash: 27:19825eaa3793af1e96e6a675a4714f6362c5529031b5fe1f8dc2f029c79f10a4
+hash: 28:77d32348f2da903edcb46812e5d09653f62d6139ad1a789571e6279aaeab92eb

@@ -32,6 +32,16 @@ SELECT 'units__control__sources' AS "table", min(tick) AS first_tick, count(DIST
   UNION ALL
   SELECT tick FROM (SELECT * FROM right.units__control__sources EXCEPT SELECT * FROM left.units__control__sources))
 UNION ALL
+SELECT 'units__production_lines' AS "table", min(tick) AS first_tick, count(DISTINCT tick) AS ticks FROM (
+  SELECT tick FROM (SELECT * FROM left.units__production_lines EXCEPT SELECT * FROM right.units__production_lines)
+  UNION ALL
+  SELECT tick FROM (SELECT * FROM right.units__production_lines EXCEPT SELECT * FROM left.units__production_lines))
+UNION ALL
+SELECT 'buildings__skill__weapons' AS "table", min(tick) AS first_tick, count(DISTINCT tick) AS ticks FROM (
+  SELECT tick FROM (SELECT * FROM left.buildings__skill__weapons EXCEPT SELECT * FROM right.buildings__skill__weapons)
+  UNION ALL
+  SELECT tick FROM (SELECT * FROM right.buildings__skill__weapons EXCEPT SELECT * FROM left.buildings__skill__weapons))
+UNION ALL
 SELECT 'rebirths' AS "table", min(tick) AS first_tick, count(DISTINCT tick) AS ticks FROM (
   SELECT tick FROM (SELECT * FROM left.rebirths EXCEPT SELECT * FROM right.rebirths)
   UNION ALL

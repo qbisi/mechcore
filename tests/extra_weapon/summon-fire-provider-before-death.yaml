@@ -47,19 +47,20 @@ outcome:
     - {index: 2, exp: 20}
 asserts:
 - sql: |-
-    SELECT tick, type, object__id, source__id FROM events WHERE type='unit_died' AND object__kind='unit' AND object__id=22 ORDER BY tick,ordinal;
+    SELECT tick, object__id, source__kind, source__id, reason
+    FROM ev_unit_died WHERE object__id = 22 ORDER BY tick, ordinal;
   rows:
-  - [140, unit_died, 22, 5]
+  - [140, 22, unit, 1, combat]
 - sql: |-
     SELECT t.tick, t.terrain_id, q32(t.radius) AS radius,
-           t.logic_lifetime__limit
-    FROM terrains t
+           t.logic_lifetime__limit, i.origin, i.owner__kind, i.owner__id
+    FROM terrains t JOIN identities_terrains i USING (terrain_id)
     WHERE t.terrain_type = 'fire' AND q32(t.radius) = 36
       AND t.tick = (SELECT min(b.tick) FROM terrains b WHERE b.terrain_id = t.terrain_id)
       AND t.tick IN (134, 142)
     ORDER BY t.tick, t.terrain_id;
   rows:
-  - [134, 2, 36.0, 480]
-  - [142, 11, 36.0, 480]
+  - [134, 2, 36.0, 480, unit, unit, 22]
+  - [142, 11, 36.0, 480, unit, unit, 22]
 ticks: 674
-hash: 27:008bafa719c0aa9155174c84a20b190925a57b767262e112083b4e028ab8f64a
+hash: 28:ba2a41bda8f71b6720ae5816c626b5008dc551e697547ad0ae932764b10b4066

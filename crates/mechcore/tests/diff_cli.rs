@@ -1,9 +1,9 @@
 use std::{path::Path, process::Command};
+mod support;
 
 use mechcore_mcfr::{
-    DamageStatistics, DurableContext, Event, EventPayload, FormationState, McfrWriter, ObjectKind,
-    ObjectRef, Producer, QVec3, Rational, RecorderKind, ShieldSourceKind, TransitionEvents,
-    WorldSnapshot,
+    DamageStatistics, DurableContext, Event, EventPayload, McfrWriter, ObjectKind, ObjectRef,
+    Producer, QVec3, Rational, RecorderKind, ShieldSourceKind, TransitionEvents, WorldSnapshot,
 };
 
 #[test]
@@ -76,13 +76,13 @@ fn compare_reports_the_first_divergent_tick_and_fails() {
     assert_eq!(report["at"]["tick"], 1);
     assert_eq!(
         report["at"]["events"]["left"],
-        serde_json::json!(["t1 damage at unit 1 amount=1"])
+        serde_json::json!(["t1 damage from unit 2 at unit 1 source_team_id=1 amount=1"])
     );
     assert_eq!(
         report["at"]["events"]["right"],
-        serde_json::json!(["t1 damage at unit 1 amount=2"])
+        serde_json::json!(["t1 damage from unit 2 at unit 1 source_team_id=1 amount=2"])
     );
-    assert_eq!(report["at"]["references"]["unit 1"]["left"], "absent");
+    assert_eq!(report["at"]["references"]["unit 1"]["left"], "life 1 of 1");
     assert_ne!(
         report["left"]["result_hash"],
         report["right"]["result_hash"]
@@ -156,9 +156,9 @@ fn statistics_keep_team_kind_and_id_distinct() {
 #[test]
 fn a_missing_recorder_does_not_shift_the_others() {
     let difference = middle_tick_difference("statistics.present", |state, _| {
-        state.statistics.remove(0);
+        state.statistics.remove(1);
     });
-    assert_eq!(difference["object"], "statistic team 0 formation 1");
+    assert_eq!(difference["object"], "statistic team 0 unit 1");
     assert_eq!(difference["field"], "present");
     assert_eq!(difference["left"], "true");
     assert_eq!(difference["right"], "false");
@@ -327,54 +327,38 @@ fn recording_writer(path: &Path, seed: i32) -> McfrWriter {
         match_seed: seed,
     };
     let layout = format!(
-        "kind: layout\nseed: {seed}\nround: 1\nblue:\n  units:\n  - name: marksman\n    index: 0\n    position: {{x: 0, y: -50}}\nred:\n  units:\n  - name: arclight\n    index: 0\n    position: {{x: 0, y: -50}}\n"
+        "kind: layout\nseed: {seed}\nround: 1\nblue:\n  units:\n  - name: marksman\n    index: 0\n    position: {{x: 0, y: -50}}\nred:\n  units:\n  - name: marksman\n    index: 0\n    position: {{x: 0, y: -50}}\n"
     );
-    McfrWriter::create(path, Producer::Simulator, "test-build", &context, &layout).unwrap()
+    let layout = mechcore_document::parse_yaml(layout.as_bytes()).unwrap();
+    McfrWriter::create(
+        path,
+        Producer::Simulator,
+        mechcore_document::game_build(),
+        &context,
+        &layout,
+    )
+    .unwrap()
 }
 
 fn write_three_ticks(path: &Path, change: fn(&mut WorldSnapshot, &mut TransitionEvents)) {
     let mut writer = recording_writer(path, 42);
     let mut settlement = test_settlement();
-    let formation = FormationState {
-        team_id: 0,
-        formation_id: 1,
-        experience: 0,
-        max_experience: 100 << 32,
-    };
-    // Every component of the first recorder's key has a collision if omitted.
-    let statistic = DamageStatistics {
-        team_id: 0,
-        recorder: RecorderKind::Formation,
-        recorder_id: 1,
-        damage: 2,
-        damage_real: 0,
-        damage_taken: 0,
-        kills: 0,
-    };
+    let (initial, ids) = support::deployment();
     for tick in 1..=3 {
-        let mut state = WorldSnapshot {
-            formations: vec![formation],
-            statistics: vec![
-                statistic,
-                DamageStatistics {
-                    recorder_id: 2,
-                    ..statistic
-                },
-                DamageStatistics {
-                    recorder: RecorderKind::Unit,
-                    ..statistic
-                },
-                DamageStatistics {
-                    team_id: 1,
-                    ..statistic
-                },
-            ],
-            ..WorldSnapshot::default()
-        };
+        let mut state = initial.clone();
+        // Independent unit recorders share an ID across both teams.
+        for team_id in [0, 1] {
+            state.statistics.push(DamageStatistics {
+                team_id,
+                recorder: RecorderKind::Unit,
+                ..state.statistics[0]
+            });
+        }
+        state.canonicalize();
         if tick == 3 {
             state.formations[0].experience = 1 << 32;
             state.statistics[0].damage_real = 1;
-            settlement.formations.push(state.formations[0]);
+            settlement.formations.clone_from(&state.formations);
         }
         let mut events = TransitionEvents {
             events: [1, 2]
@@ -395,20 +379,21 @@ fn write_three_ticks(path: &Path, change: fn(&mut WorldSnapshot, &mut Transition
         }
         writer.append_tick(state, &events).unwrap();
     }
-    writer.finish(&settlement).unwrap();
+    writer.finish(&settlement, &ids).unwrap();
 }
 
 fn write_recording(path: &Path, seed: i32, damages: &[i32]) {
     let mut writer = recording_writer(path, seed);
+    let (state, ids) = support::deployment();
     for &damage in damages {
         writer
             .append_tick(
-                WorldSnapshot::default(),
+                state.clone(),
                 &TransitionEvents {
                     events: vec![Event {
                         subject: None,
-                        source: None,
-                        source_team_id: None,
+                        source: Some(ObjectRef::new(ObjectKind::Unit, 2)),
+                        source_team_id: Some(1),
                         target: Some(ObjectRef::new(ObjectKind::Unit, 1)),
                         payload: EventPayload::Damage {
                             amount: damage,
@@ -419,7 +404,7 @@ fn write_recording(path: &Path, seed: i32, damages: &[i32]) {
             )
             .unwrap();
     }
-    writer.finish(&test_settlement()).unwrap();
+    writer.finish(&test_settlement(), &ids).unwrap();
 }
 
 fn write_shield_recording(path: &Path, source_kind: ShieldSourceKind) {
@@ -432,17 +417,71 @@ fn write_shield_recording(path: &Path, source_kind: ShieldSourceKind) {
         combat_round: 1,
         match_seed: 42,
     };
-    let layout = "kind: layout\nseed: 42\nround: 1\nblue:\n  units:\n  - {name: marksman, index: 0, position: {x: 0, y: -50}}\nred:\n  units:\n  - {name: arclight, index: 0, position: {x: 0, y: -50}}\n";
-    let mut writer =
-        McfrWriter::create(path, Producer::Simulator, "build-test", &context, layout).unwrap();
+    let mut layout=mechcore_document::parse_yaml(b"kind: layout\nseed: 42\nround: 1\nblue:\n  units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]\nred:\n  units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]\n").unwrap();
+    let (state, mut ids) = support::deployment();
+    let (origin, source) = if source_kind == ShieldSourceKind::CommanderSkill {
+        let name = "shield_airdrop";
+        layout
+            .red
+            .battle_skills
+            .push(mechcore_document::BattleSkillEntry::Release(
+                mechcore_document::BattleSkillRelease {
+                    type_name: name.into(),
+                    positions: vec![mechcore_document::Position { x: 0, y: -50 }],
+                },
+            ));
+        ids.skills.push(mechcore_mcfr::SkillIdentity {
+            layout_ordinal: 0,
+            name: name.into(),
+            positions: vec![QVec3 {
+                x: 0,
+                y: 0,
+                z: 50 << 32,
+            }],
+            skill_id: 1,
+            skill_type_id: u32::try_from(
+                mechcore_document::catalog::battle_skill_id(name).unwrap(),
+            )
+            .unwrap(),
+            team_id: 1,
+            trigger_tick: None,
+        });
+        (
+            mechcore_mcfr::ShieldOrigin::CommanderSkill {
+                skill_id: Some(1),
+                layout_ordinal: None,
+            },
+            ObjectRef::new(ObjectKind::BattleSkill, 1),
+        )
+    } else {
+        let owner = ObjectRef::new(ObjectKind::Unit, 2);
+        (
+            mechcore_mcfr::ShieldOrigin::SpawnedTemporary { owner },
+            owner,
+        )
+    };
+    ids.shields.push(mechcore_mcfr::ShieldIdentity {
+        initial_max_energy: (source_kind == ShieldSourceKind::CommanderSkill).then_some(1000),
+        shield_id: 1,
+        team_id: 1,
+        source: origin,
+    });
+    let mut writer = McfrWriter::create(
+        path,
+        Producer::Simulator,
+        mechcore_document::game_build(),
+        &context,
+        &layout,
+    )
+    .unwrap();
     writer
         .append_tick(
-            WorldSnapshot::default(),
+            state,
             &TransitionEvents {
                 events: vec![Event {
                     subject: Some(ObjectRef::new(ObjectKind::Shield, 1)),
-                    source: None,
-                    source_team_id: None,
+                    source: Some(source),
+                    source_team_id: Some(1),
                     target: None,
                     payload: EventPayload::ShieldCreated {
                         team_id: 1,
@@ -453,12 +492,12 @@ fn write_shield_recording(path: &Path, source_kind: ShieldSourceKind) {
             },
         )
         .unwrap();
-    writer.finish(&test_settlement()).unwrap();
+    writer.finish(&test_settlement(), &ids).unwrap();
 }
 
 fn test_settlement() -> mechcore_mcfr::Settlement {
     mechcore_mcfr::Settlement {
-        formations: Vec::new(),
+        formations: support::deployment().0.formations,
         teams: vec![
             mechcore_mcfr::TeamSettlement {
                 retained_contraptions: Vec::new(),
@@ -486,7 +525,7 @@ fn settlement_only_diff_has_no_divergent_tick_and_selects_as_its_own_group() {
         reader.producer(),
         reader.game_build(),
         reader.context(),
-        reader.layout_yaml(),
+        reader.layout(),
     )
     .unwrap();
     for tick in 1..=reader.tick_count() {
@@ -495,7 +534,7 @@ fn settlement_only_diff_has_no_divergent_tick_and_selects_as_its_own_group() {
     }
     let mut settlement = reader.settlement().clone();
     settlement.teams[0].score = 200;
-    writer.finish(&settlement).unwrap();
+    writer.finish(&settlement, reader.identities()).unwrap();
     let output = compare(&left, &right);
     assert_eq!(output.status.code(), Some(1));
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();

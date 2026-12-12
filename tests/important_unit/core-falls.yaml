@@ -1,7 +1,7 @@
 # Dominion Core on blue's front Marksman, a Fortress and a Marksman far
 # behind it, against three Arclights. The Arclights kill the Marksman wearing
 # the core on tick 52, and on that tick the Fortress and the other Marksman
-# die after it, in that order, with no damage recorded and no one credited.
+# die after it, in that order, with no further damage event.
 # Red wins on tick 52.
 
 kind: fight
@@ -28,4 +28,4 @@ outcome:
     - {index: 1, exp: 33}
     - {index: 2, exp: 33}
 ticks: 52
-hash: 27:22b156241893a05494ab596f1725bd682192b7d5fff2ad68f094f2870713455b
+hash: 28:36b3708e032d3765b82f0b57961e751a868e07eb2a59ca7f2e091d575e5ac943

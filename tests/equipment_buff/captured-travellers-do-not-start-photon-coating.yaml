@@ -46,16 +46,18 @@ outcome:
     - {source: contraption, index: 0, retained: false}
 asserts:
 - sql: |-
-    SELECT unit_id,team_id FROM units WHERE tick=81 AND unit_id BETWEEN 4 AND 7 ORDER BY unit_id
+    SELECT u.unit_id, u.team_id, u.formation_id, i.formation_id AS deployed
+    FROM units u JOIN identities_units i USING (unit_id)
+    WHERE u.tick = 81 AND u.unit_id BETWEEN 4 AND 7 ORDER BY u.unit_id
   rows:
-  - [4, 1]
-  - [5, 0]
-  - [6, 1]
-  - [7, 0]
+  - [4, 1, null, 3]
+  - [5, 0, 3, 3]
+  - [6, 1, null, 3]
+  - [7, 0, 3, 3]
 - sql: |-
     SELECT source__id,target__id,buff_id FROM events WHERE tick=82 AND type='buff_applied' ORDER BY ordinal
   rows:
   - [5, 5, 4000]
   - [7, 7, 4000]
 ticks: 1156
-hash: 27:78fabca2b94e4354061b26279c8fa2e149e7eb9b362f64bece54033a1ba62267
+hash: 28:736c1d1c112a9e31838040ebfbb5ad2b04ecd5771d07fbe9e8fb4eabb5f9699c

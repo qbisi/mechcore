@@ -108,6 +108,7 @@ pub struct SimulationComparison {
     pub game_build: String,
     pub seed: i32,
     pub equal: bool,
+    pub identities_equal: Option<bool>,
     pub recording: TimelineSummary,
     pub simulation: TimelineSummary,
     pub first_divergence: Option<u32>,
@@ -142,9 +143,7 @@ pub(in crate::fight) struct Execution {
 
 impl Execution {
     fn settlement(&self) -> Result<mechcore_mcfr::Settlement> {
-        let mut settlement = self.simulation.settlement()?;
-        self.numbering.apply_settlement(&mut settlement);
-        Ok(settlement)
+        self.simulation.settlement()
     }
 }
 
@@ -155,12 +154,16 @@ pub(crate) fn run(
     seed: i32,
     seed_source: &'static str,
     record: Record<'_>,
-    replay_layout: &str,
+    replay_layout: &mechcore_document::Layout,
 ) -> Result<SimulationResult> {
     let config = &catalog.config;
     let generation_started = Instant::now();
     let execution = execute(layout, catalog, seed, record, None, Some(replay_layout))?;
     let settlement = execution.settlement()?;
+    let identities = match record {
+        Record::Hash => mechcore_mcfr::Identities::default(),
+        Record::File(_) | Record::Memory => execution.simulation.identities(&execution.numbering),
+    };
     let Execution {
         simulation,
         writer,
@@ -174,10 +177,10 @@ pub(crate) fn run(
     let finish_started = Instant::now();
     let (hashes, recording) = match record {
         Record::Memory => {
-            let recording = writer.finish_in_memory(settlement)?;
+            let recording = writer.finish_in_memory(settlement, identities)?;
             (recording.hashes().clone(), Some(recording))
         }
-        Record::Hash | Record::File(_) => (writer.finish(&settlement)?, None),
+        Record::Hash | Record::File(_) => (writer.finish(&settlement, &identities)?, None),
     };
     let output = match record {
         Record::File(path) => Some(path),
@@ -292,6 +295,10 @@ pub(crate) fn compare(
         )));
     }
     let execution = execute(layout, catalog, seed, Record::Hash, Some(recording), None)?;
+    let identities_equal = execution
+        .first_divergence
+        .is_none()
+        .then(|| execution.simulation.identities(&execution.numbering) == *recording.identities());
     let settlement = execution
         .first_divergence
         .is_none()
@@ -305,7 +312,10 @@ pub(crate) fn compare(
         ..
     } = execution;
     let simulation_hashes = if first_divergence.is_none() {
-        Some(writer.finish(settlement.as_ref().expect("a complete execution settled"))?)
+        Some(writer.finish(
+            settlement.as_ref().expect("a complete execution settled"),
+            &mechcore_mcfr::Identities::default(),
+        )?)
     } else {
         None
     };
@@ -313,9 +323,11 @@ pub(crate) fn compare(
         schema: "mechcore.sim-compare-result",
         game_build: config.game_build.clone(),
         seed,
-        equal: simulation_hashes
-            .as_ref()
-            .is_some_and(|hashes| hashes == recording.hashes()),
+        identities_equal,
+        equal: identities_equal == Some(true)
+            && simulation_hashes
+                .as_ref()
+                .is_some_and(|hashes| hashes == recording.hashes()),
         recording: TimelineSummary {
             result_hash: Some(recording.hashes().result_hash.clone()),
             tick_count: recording.tick_count(),
@@ -338,7 +350,7 @@ pub(in crate::fight) fn execute(
     seed: i32,
     record: Record<'_>,
     recording: Option<&McfrReader>,
-    replay_layout: Option<&str>,
+    replay_layout: Option<&mechcore_document::Layout>,
 ) -> Result<Execution> {
     let config = &catalog.config;
     let divisor = gcd(LOGIC_TICK_TIME_UNITS, TIME_UNITS_PER_SECOND);
@@ -567,12 +579,11 @@ pub(super) fn advance_fight(
     let mut tick = 0_u32;
     while u64::from(tick) < max_steps {
         let started = Instant::now();
-        let first_formation = simulation.ids.next_formation;
-        let mut events = simulation.step(u64::from(tick))?;
+        let events = simulation.step(u64::from(tick))?;
         tick = tick
             .checked_add(1)
             .ok_or_else(|| Error::new("tick index exceeds u32"))?;
-        simulation.close_tick(first_formation, &mut events.events)?;
+        simulation.close_tick()?;
         if observe(simulation, tick, events, started)? {
             return Ok((tick, "observer"));
         }
@@ -585,11 +596,8 @@ pub(super) fn advance_fight(
 }
 
 impl Simulation {
-    /// The tick's snapshot as a recording numbers it: a unit made on the
-    /// first tick that joins at once is an initial unit to the recording,
-    /// which numbers it among the layout's, every tick after keeps that
-    /// numbering, and the units a later tick makes are numbered as that
-    /// tick's snapshot finds them.
+    /// Deployed IDs come from S(0). Dynamic IDs follow snapshot order,
+    /// then creation order for units absent from their first snapshot.
     fn recorded(
         &self,
         tick: u32,
@@ -613,7 +621,7 @@ impl Simulation {
 /// the hash.
 fn writer(
     record: Record<'_>,
-    replay_layout: Option<&str>,
+    replay_layout: Option<&mechcore_document::Layout>,
     seed: i32,
     config: &SimulationConfig,
     context: &DurableContext,
@@ -623,14 +631,10 @@ fn writer(
         Record::File(path) => Some(path),
         Record::Memory => None,
     };
-    let mut replay_layout = mechcore_document::parse_yaml(
-        replay_layout
-            .ok_or_else(|| Error::new("a recorded fight requires a replay layout"))?
-            .as_bytes(),
-    )
-    .map_err(Error::new)?;
+    let mut replay_layout = replay_layout
+        .ok_or_else(|| Error::new("a recorded fight requires a replay layout"))?
+        .clone();
     replay_layout.seed = Some(seed);
-    let replay_layout = mechcore_document::canonical_yaml(replay_layout).map_err(Error::new)?;
     match path {
         Some(path) => McfrWriter::create(
             path,

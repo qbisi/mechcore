@@ -30,4 +30,4 @@ outcome:
     - {index: 1, exp: 100}
     - {index: 2, exp: 400}
 ticks: 256
-hash: 27:4cdabf0d35db7aa6fc7e8f52c2eaee2702e7987115b1050e60a521c38f0a5dde
+hash: 28:99e0601d70feca39fb49b3c8112b9203cea466337d791479307958ae6c1ae972

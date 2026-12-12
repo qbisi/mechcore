@@ -38,7 +38,9 @@ fn converting_a_layout_to_mcfr_writes_it_and_prints_the_result() {
             "buildings.parquet",
             "events.parquet",
             "formations.parquet",
-            "layout.yaml",
+            "identities.json",
+            "layout.json",
+            "meta.json",
             "projectiles.parquet",
             "statistics.parquet",
             "ticks.parquet",
@@ -132,7 +134,7 @@ fn verify_reports_the_first_divergent_tick_of_each_recording() {
         recording.producer(),
         recording.game_build(),
         recording.context(),
-        recording.layout_yaml(),
+        recording.layout(),
     )
     .unwrap();
     for tick in 1..=recording.tick_count() {
@@ -142,7 +144,9 @@ fn verify_reports_the_first_divergent_tick_of_each_recording() {
         }
         writer.append_tick(slice.state, &slice.events).unwrap();
     }
-    let divergent_hashes = writer.finish(recording.settlement()).unwrap();
+    let divergent_hashes = writer
+        .finish(recording.settlement(), recording.identities())
+        .unwrap();
     assert_ne!(divergent_hashes.result_hash, recording.hashes().result_hash);
 
     drop(recording);

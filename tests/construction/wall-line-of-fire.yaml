@@ -77,4 +77,4 @@ asserts:
   - [18, 2, attacking, unit, 1, attack, building, 6]
   - [19, 2, idle, null, null, cooling, building, 6]
 ticks: 20
-hash: 27:5afd8e4d77580961debcab8d055f32cbad13cab5fe1b658da649bb37925e6ad5
+hash: 28:e6b8d215f596991c45238db938fae7e39c1062a084586ea89e9ba7c76c543c60

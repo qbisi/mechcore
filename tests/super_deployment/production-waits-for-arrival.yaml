@@ -31,18 +31,12 @@ outcome:
     - {index: 1, exp: 280}
 asserts:
 - sql: |
-    SELECT tick, count(*)
-    FROM events
-    WHERE
-      type = 'unit_created'
-      AND tick <= 700
-    GROUP BY
-      tick
-    ORDER BY
-      tick;
+    SELECT tick, count(*), source__kind, source__id FROM ev_unit_created
+    WHERE tick <= 700 GROUP BY tick, source__kind, source__id
+    ORDER BY tick, source__kind, source__id;
   rows:
-  - [161, 2]
-  - [421, 2]
-  - [681, 2]
+  - [161, 2, unit, 2]
+  - [421, 2, unit, 2]
+  - [681, 2, unit, 2]
 ticks: 930
-hash: 27:cae71feaf87763af8dba3b23aafbfad3e9757aeed54c7714f6e5c6a82542b66b
+hash: 28:e8f2ddb8b11f75502fe2cc5ca6b91c41b4a2a8f06711a880172f7d3fc694ee19

@@ -58,14 +58,14 @@ outcome:
     - {index: 0, retained: false}
 asserts:
 - sql: |-
-    SELECT tick,type,object__id,source__id,target__id,buff_id,amount FROM events WHERE tick=169 AND ((target__id IN(14,15) AND type IN('damage','buff_applied')) OR (type='unit_died' AND object__id IN(14,15)) OR type='terrain_created') ORDER BY ordinal
+    SELECT tick,type,object__id,source__kind,source__id,target__id,buff_id,amount FROM events WHERE tick=169 AND ((target__id IN(14,15) AND type IN('damage','buff_applied')) OR (type='unit_died' AND object__id IN(14,15)) OR type='terrain_created') ORDER BY ordinal
   rows:
-  - [169, damage, null, 13, 14, null, 7684]
-  - [169, buff_applied, null, 13, 14, 1027, null]
-  - [169, damage, null, 13, 15, null, 7684]
-  - [169, buff_applied, null, 13, 15, 1027, null]
-  - [169, unit_died, 14, 13, null, null, null]
-  - [169, unit_died, 15, 13, null, null, null]
-  - [169, terrain_created, 17, null, null, null, null]
+  - [169, damage, null, unit, 13, 14, null, 7684]
+  - [169, buff_applied, null, unit, 13, 14, 1027, null]
+  - [169, damage, null, unit, 13, 15, null, 7684]
+  - [169, buff_applied, null, unit, 13, 15, 1027, null]
+  - [169, unit_died, 14, unit, 13, null, null, null]
+  - [169, unit_died, 15, unit, 13, null, null, null]
+  - [169, terrain_created, 17, unit, 16, null, null, null]
 ticks: 1061
-hash: 27:2a91e1ed522c6fb54024c392929a3699dc40de3803e38512ed0053718ca58246
+hash: 28:eee96abf11aa3ca67c46a3969df9c0fd25ca32e0a8f954516e34de12406eedb7

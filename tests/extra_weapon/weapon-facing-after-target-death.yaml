@@ -1,7 +1,8 @@
-# Overlord 5 and its artillery lock 26 coincide on ticks 450-456. The legal
-# beacon keeps the original first-segment direction using (102,170).
-# The weapon update from 451 retains the preceding rotation while its
-# direction is zero, then turns again when the target moves away.
+# Overlord 3 kills unit 26 at tick 449. Its artillery retains 26 as its
+# attack target through tick 455 while the lock is clear. The weapons
+# keep their rotation through tick 456 and turn again at 457 as the
+# artillery locks building 1. The legal beacon preserves the original
+# first-segment direction using (102,170).
 # Control: ../search/coincident-target-has-zero-angle.yaml.
 
 kind: fight
@@ -54,4 +55,4 @@ outcome:
     units:
     - {index: 1, exp: 2125}
 ticks: 1195
-hash: 27:8b1e01ad9959cb5241f3395df88858a2210313b3d08c18f7684027083475805a
+hash: 28:e33707efdae53b4e1201ec02bca20393348b01d1ff54f93049be1739411b66a8

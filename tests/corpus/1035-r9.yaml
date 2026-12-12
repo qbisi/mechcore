@@ -1,4 +1,4 @@
-# Native replay 20261029--1035, round 9: Tarantulas 432 and 436 retain
+# Native replay 20261029--1035, round 9: Tarantulas 417 and 421 retain
 # shield targets as Spider Mine takes over, remaining attacking at tick 2.
 # Recorded directly from the original server GRBR.
 kind: fight
@@ -172,4 +172,4 @@ outcome:
     oils:
     - {ordinal: 1, retained: false}
 ticks: 1165
-hash: 27:cb2949db116ed7f8869ddc4f2bf0ebedc0d5a031f2c86de0606e430a92ae5d36
+hash: 28:15bb47997638c98d8f192cd29cfb96c71dad9da0c1d20fe8f52760f12dd59370

@@ -50,11 +50,12 @@ outcome:
     - {index: 2, exp: 2918}
 asserts:
 - sql: |
-    SELECT tick, team_id, formation_id FROM units
+    SELECT tick, team_id, formation_id,
+           (SELECT i.formation_id FROM identities_units i WHERE i.unit_id = units.unit_id) AS deployed FROM units
     WHERE unit_id = 6 AND tick BETWEEN 617 AND 619 ORDER BY tick;
   rows:
-  - [617, 0, 15]
-  - [618, 1, 4]
-  - [619, 1, 4]
+  - [617, 0, null, 4]
+  - [618, 1, 4, 4]
+  - [619, 1, 4, 4]
 ticks: 791
-hash: 27:87aa76b8169e0f3abd3bfd77a27f42de47a7e45b32fdd3d11219dc5764a4397d
+hash: 28:7057c790ad856bfc330eb3e7e72d5294c00f6dabaa315f59d785c3a85f67f9f8

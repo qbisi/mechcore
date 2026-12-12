@@ -3,12 +3,12 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use mechcore_document::Layout;
 use tempfile::TempPath;
 
 use crate::{
-    DurableContext, Error, Hashes, InstrumentRow, McfrReader, MemoryRecording, Producer, Result,
-    TickHashes, TransitionEvents, WorldSnapshot, canonical,
-    model::IdentityAllocator,
+    DurableContext, Error, Hashes, Identities, InstrumentRow, McfrReader, MemoryRecording, Meta,
+    Producer, Result, TickHashes, TransitionEvents, WorldSnapshot, canonical,
     parquet_storage::{self, StorageWriter},
 };
 
@@ -19,9 +19,8 @@ pub struct McfrWriter {
     temporary: Option<TempPath>,
     storage: Option<StorageWriter>,
     producer: Option<Producer>,
-    game_build: Option<String>,
-    layout_yaml: Option<String>,
-    context_bytes: Vec<u8>,
+    layout: Option<Layout>,
+    context: DurableContext,
     /// Every tick appended, for a writer that keeps the timeline in memory.
     memory: Option<Vec<(WorldSnapshot, TransitionEvents)>>,
     tick_hashes: Vec<[u8; canonical::HASH_BYTES]>,
@@ -44,7 +43,7 @@ impl McfrWriter {
         producer: Producer,
         game_build: &str,
         context: &DurableContext,
-        layout_yaml: &str,
+        layout: &Layout,
     ) -> Result<Self> {
         let target = path.as_ref().to_path_buf();
         if target.exists() {
@@ -55,8 +54,7 @@ impl McfrWriter {
         }
         let parent = target.parent().unwrap_or_else(|| Path::new("."));
         fs::create_dir_all(parent)?;
-        let layout_yaml = embedded_layout(game_build, context, layout_yaml)?;
-        let context_bytes = parquet_storage::encode_durable_context(context)?;
+        let layout = embedded_layout(game_build, context, layout)?;
         let temporary = tempfile::Builder::new()
             .prefix(".mcfr-")
             .suffix(".zip.part")
@@ -68,9 +66,8 @@ impl McfrWriter {
             temporary: Some(temporary),
             storage: Some(storage),
             producer: Some(producer),
-            game_build: Some(game_build.to_owned()),
-            layout_yaml: Some(layout_yaml),
-            context_bytes,
+            layout: Some(layout),
+            context: context.clone(),
             memory: None,
             tick_hashes: Vec::new(),
             state_bytes: Vec::new(),
@@ -92,9 +89,8 @@ impl McfrWriter {
             temporary: None,
             storage: None,
             producer: None,
-            game_build: None,
-            layout_yaml: None,
-            context_bytes: parquet_storage::encode_durable_context(context)?,
+            layout: None,
+            context: context.clone(),
             memory: None,
             tick_hashes: Vec::new(),
             state_bytes: Vec::new(),
@@ -115,17 +111,16 @@ impl McfrWriter {
         producer: Producer,
         game_build: &str,
         context: &DurableContext,
-        layout_yaml: &str,
+        layout: &Layout,
     ) -> Result<Self> {
-        let layout_yaml = embedded_layout(game_build, context, layout_yaml)?;
+        let layout = embedded_layout(game_build, context, layout)?;
         Ok(Self {
             target: None,
             temporary: None,
             storage: None,
             producer: Some(producer),
-            game_build: Some(game_build.to_owned()),
-            layout_yaml: Some(layout_yaml),
-            context_bytes: parquet_storage::encode_durable_context(context)?,
+            layout: Some(layout),
+            context: context.clone(),
             memory: Some(Vec::new()),
             tick_hashes: Vec::new(),
             state_bytes: Vec::new(),
@@ -231,11 +226,7 @@ impl McfrWriter {
             .map_err(|_| Error::invalid("tick count overflow"))?
             .checked_add(1)
             .ok_or_else(|| Error::invalid("tick count overflow"))?;
-        if tick == 1 {
-            IdentityAllocator::from_initial(state)?;
-        } else {
-            state.object_keys()?;
-        }
+        state.object_keys()?;
         for event in &events.events {
             parquet_storage::validate_event_refs(event)?;
         }
@@ -274,47 +265,7 @@ impl McfrWriter {
         Ok(())
     }
 
-    /// Finalizes the timeline hash and hands back the timeline a writer made
-    /// by [`Self::in_memory`] kept.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for a writer that keeps no timeline, when no tick was
-    /// written, and after any append failure.
-    pub fn finish_in_memory(mut self, settlement: crate::Settlement) -> Result<MemoryRecording> {
-        let ticks = self
-            .memory
-            .take()
-            .ok_or_else(|| Error::invalid("this writer does not keep its timeline in memory"))?;
-        let producer = self
-            .producer
-            .ok_or_else(|| Error::invalid("writer producer is unavailable"))?;
-        let game_build = self
-            .game_build
-            .take()
-            .ok_or_else(|| Error::invalid("writer game build is unavailable"))?;
-        let layout_yaml = self
-            .layout_yaml
-            .take()
-            .ok_or_else(|| Error::invalid("writer layout is unavailable"))?;
-        let hashes = self.finish(&settlement)?;
-        Ok(MemoryRecording {
-            producer,
-            game_build,
-            layout_yaml,
-            hashes,
-            settlement,
-            ticks,
-        })
-    }
-
-    /// Finalizes the timeline hash and atomically publishes the container.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when no tick was written, after any append failure, or if metadata
-    /// finalization and atomic publication fail.
-    pub fn finish(mut self, settlement: &crate::Settlement) -> Result<Hashes> {
+    fn final_hashes(&self, settlement: &crate::Settlement) -> Result<Hashes> {
         self.ensure_writable()?;
         settlement.validate()?;
         if settlement
@@ -334,33 +285,96 @@ impl McfrWriter {
         if self.tick_hashes.is_empty() {
             return Err(Error::invalid("an MCFR must contain at least tick 1"));
         }
-        let hashes = Hashes::from_raw(canonical::result_hash(&self.tick_hashes, &settlement_bytes));
-        let Some(storage) = self.storage.take() else {
-            return Ok(hashes);
+        Ok(Hashes::from_raw(canonical::result_hash(
+            &self.tick_hashes,
+            &settlement_bytes,
+        )))
+    }
+
+    /// Finalizes the timeline hash and hands back the timeline a writer made
+    /// by [`Self::in_memory`] kept.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for a writer that keeps no timeline, when no tick was
+    /// written, and after any append failure.
+    pub fn finish_in_memory(
+        mut self,
+        settlement: crate::Settlement,
+        identities: Identities,
+    ) -> Result<MemoryRecording> {
+        let hashes = self.final_hashes(&settlement)?;
+        let meta = self.meta(settlement, &hashes)?;
+        let layout = self
+            .layout
+            .take()
+            .ok_or_else(|| Error::invalid("writer layout is unavailable"))?;
+        let ticks = self
+            .memory
+            .take()
+            .ok_or_else(|| Error::invalid("this writer does not keep its timeline in memory"))?;
+        identities.validate(&layout, &meta)?;
+        let recording = MemoryRecording {
+            meta,
+            layout,
+            identities,
+            hashes,
+            ticks,
         };
+        crate::validation::timeline(&recording.identities, &recording.meta, &recording.ticks)?;
+        Ok(recording)
+    }
+
+    fn meta(&self, settlement: crate::Settlement, hashes: &Hashes) -> Result<Meta> {
         let producer = self
             .producer
             .ok_or_else(|| Error::invalid("writer producer is unavailable"))?;
-        let game_build = self
-            .game_build
-            .as_deref()
-            .ok_or_else(|| Error::invalid("writer game build is unavailable"))?;
-        let layout_yaml = self
-            .layout_yaml
-            .as_deref()
+        let layout = self
+            .layout
+            .as_ref()
+            .ok_or_else(|| Error::invalid("writer layout is unavailable"))?;
+        let tick_count = u32::try_from(self.tick_hashes.len())
+            .map_err(|_| Error::invalid("tick count overflow"))?;
+        Meta::new(
+            producer,
+            layout.game_build.clone(),
+            &self.context,
+            settlement,
+            hashes,
+            tick_count,
+        )
+    }
+
+    /// Finalizes the timeline hash and atomically publishes the container.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when no tick was written, after any append failure, or if metadata
+    /// finalization and atomic publication fail.
+    pub fn finish(
+        mut self,
+        settlement: &crate::Settlement,
+        identities: &Identities,
+    ) -> Result<Hashes> {
+        let hashes = self.final_hashes(settlement)?;
+        if self.memory.is_some() {
+            return Err(Error::invalid(
+                "an in-memory recording requires finish_in_memory",
+            ));
+        }
+        let Some(storage) = self.storage.take() else {
+            return Ok(hashes);
+        };
+        let meta = self.meta(settlement.clone(), &hashes)?;
+        let layout = self
+            .layout
+            .as_ref()
             .ok_or_else(|| Error::invalid("writer layout is unavailable"))?;
         let temporary = self
             .temporary
             .as_ref()
             .ok_or_else(|| Error::invalid("writer temporary output is unavailable"))?;
-        let directory = storage.finish(
-            producer,
-            game_build,
-            &self.context_bytes,
-            layout_yaml,
-            &hashes,
-            &settlement_bytes,
-        )?;
+        let directory = storage.finish(&meta, layout, identities)?;
         parquet_storage::package_members(directory.path(), temporary)?;
         let verified = McfrReader::open(temporary)?;
         if verified.hashes() != &hashes {
@@ -385,17 +399,16 @@ impl McfrWriter {
 /// The layout a recording embeds, in canonical form, once it is checked
 /// against the build and the durable context: its seed is the match seed and
 /// its round the combat round.
-fn embedded_layout(
-    game_build: &str,
-    context: &DurableContext,
-    layout_yaml: &str,
-) -> Result<String> {
+fn embedded_layout(game_build: &str, context: &DurableContext, layout: &Layout) -> Result<Layout> {
     if game_build.trim().is_empty() {
         return Err(Error::invalid("game_build must not be empty"));
     }
     context.validate()?;
-    let layout =
-        mechcore_document::parse_embedded_yaml(layout_yaml.as_bytes()).map_err(Error::invalid)?;
+    if layout.game_build != game_build {
+        return Err(Error::invalid(
+            "layout game_build differs from the writer's build",
+        ));
+    }
     match layout.seed {
         None => {
             return Err(Error::invalid(
@@ -416,5 +429,6 @@ fn embedded_layout(
             layout.round, context.combat_round
         )));
     }
-    mechcore_document::canonical_embedded_yaml(layout).map_err(Error::invalid)
+    mechcore_document::layout::canonical_json(layout).map_err(Error::invalid)?;
+    Ok(layout.clone().normalized())
 }

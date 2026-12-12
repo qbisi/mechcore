@@ -52,9 +52,9 @@ asserts:
     SELECT tick,type,object__kind,object__id,source__kind,source__id,target__kind,target__id,amount,skill_slot FROM events WHERE (object__kind='projectile' AND object__id=61) OR (object__kind='building' AND object__id=11 AND type='building_destroyed') ORDER BY tick,ordinal
   rows:
   - [287, projectile_released, projectile, 61, building, 11, unit, 14, null, 0]
-  - [289, building_destroyed, building, 11, null, null, null, null, null, null]
+  - [289, building_destroyed, building, 11, unit, 2, null, null, null, null]
   - [293, damage, projectile, 61, building, 11, unit, 14, 82, 0]
   - [293, damage, projectile, 61, building, 11, unit, 16, 82, 0]
   - [293, projectile_removed, projectile, 61, building, 11, unit, 14, null, null]
 ticks: 444
-hash: 27:39288219faa014cbb582eca16b12b5cc2c652434a86ef345b0f26e14d2d9f2aa
+hash: 28:f8bfcaa4b260d16e27ae6e348f62801cb6d17d61c3f2bd43cf8de92c2a593463

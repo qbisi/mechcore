@@ -51,10 +51,10 @@ asserts:
   rows:
   - [157, unit, 27]
 - sql: |-
-    SELECT tick,source__id,target__id,amount,skill_slot FROM events WHERE type='damage' AND source__id=33 AND target__id=26 AND tick IN (177,181,185) ORDER BY tick,ordinal
+    SELECT tick,source__id,target__id,amount,skill_slot FROM events WHERE type='damage' AND source__kind='unit' AND source__id=30 AND target__kind='unit' AND target__id=26 AND tick IN (177,181,185) ORDER BY tick,ordinal
   rows:
-  - [177, 33, 26, 1628, 3]
-  - [181, 33, 26, 1949, 3]
-  - [185, 33, 26, 2299, 3]
+  - [177, 30, 26, 1628, 3]
+  - [181, 30, 26, 1949, 3]
+  - [185, 30, 26, 2299, 3]
 ticks: 1301
-hash: 27:2f967092ed46349fb0488f1f99bba59b8e4a4838027ca4326ca2b047be164653
+hash: 28:1e46e56f8a1a722622ab18bc6c6019928c61fb899ef0714b46b4c0d33eaad3c5

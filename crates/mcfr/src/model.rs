@@ -10,7 +10,7 @@ use crate::{Error, Result, canonical};
 /// The format: how a recording is stored, which the hash does not read.
 macro_rules! format_version {
     () => {
-        "0.28.0"
+        "0.29.0"
     };
 }
 
@@ -21,7 +21,7 @@ macro_rules! format_version {
 /// `n` as `0.n.0`, the form used while this was the format's number.
 macro_rules! hash_profile {
     () => {
-        "27"
+        "28"
     };
 }
 pub(crate) use hash_profile;
@@ -51,16 +51,6 @@ impl Producer {
         match self {
             Self::Game => "game",
             Self::Simulator => "simulator",
-        }
-    }
-
-    pub(crate) fn parse(name: &str) -> Result<Self> {
-        match name {
-            "game" => Ok(Self::Game),
-            "simulator" => Ok(Self::Simulator),
-            other => Err(Error::invalid(format!(
-                "ticks.parquet metadata producer {other:?} is neither game nor simulator"
-            ))),
         }
     }
 }
@@ -266,16 +256,30 @@ const fn is_zero(value: &u32) -> bool {
     *value == 0
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum RebirthAction {
+    Standing,
+    Following,
+    Rebirthing,
+}
+
 /// A unit dead and waiting to be reborn: a `RebirthTask` of
 /// `DeadRebirthController.rebirthTasks`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct RebirthState {
+    pub action: RebirthAction,
+    pub duration: i32,
+    pub elapsed: i32,
+    pub follow_target: Option<u64>,
     /// `RebirthTask.GetPosAndRotation`: where the unit will stand again. A
     /// unit reborn where it fell answers where it fell; one that follows an
     /// ally answers where its pilot is.
     pub position: QVec3,
+    pub team_id: u32,
     pub unit_id: u64,
 }
 
@@ -377,7 +381,30 @@ impl WorldSnapshot {
                 )));
             }
         }
+        for task in &self.rebirths {
+            if !(0..task.duration).contains(&task.elapsed)
+                || task.follow_target.is_some_and(|target| {
+                    target == 0 || target == task.unit_id || task.action == RebirthAction::Standing
+                })
+                || (task.action == RebirthAction::Following
+                    && task.elapsed != 0
+                    && task.follow_target.is_none())
+            {
+                return Err(Error::invalid(format!(
+                    "invalid rebirth task for unit {}",
+                    task.unit_id
+                )));
+            }
+        }
         for unit in &self.live_units {
+            if unit.formation_id.is_some()
+                && (unit.formation_id == Some(0) || unit.original_team_id != unit.team_id)
+            {
+                return Err(Error::invalid(format!(
+                    "invalid formation on unit {}",
+                    unit.unit_id
+                )));
+            }
             if unit.siege_elapsed.is_some_and(|elapsed| elapsed < 0) {
                 return Err(Error::invalid(format!(
                     "unit {} has a negative siege clock",
@@ -442,6 +469,12 @@ impl WorldSnapshot {
         }
         let mut active_orders = BTreeMap::<u32, BTreeSet<u32>>::new();
         for shield in &self.shields {
+            if shield
+                .controller
+                .is_some_and(|controller| controller.recover_due_tick == Some(0))
+            {
+                return Err(Error::invalid("shield recovery tick must be positive"));
+            }
             if shield.controller.is_some()
                 != (shield.source_kind == ShieldSourceKind::OwnerAdvanced)
             {
@@ -653,17 +686,11 @@ pub enum ObjectKind {
     Building,
     Shield,
     Terrain,
+    BattleSkill,
 }
 
 impl ObjectKind {
-    const COUNT: usize = 5;
-    const ALL: [Self; Self::COUNT] = [
-        Self::Unit,
-        Self::Projectile,
-        Self::Building,
-        Self::Shield,
-        Self::Terrain,
-    ];
+    const COUNT: usize = 6;
 
     const fn index(self) -> usize {
         match self {
@@ -672,6 +699,7 @@ impl ObjectKind {
             Self::Building => 2,
             Self::Shield => 3,
             Self::Terrain => 4,
+            Self::BattleSkill => 5,
         }
     }
 }
@@ -757,48 +785,6 @@ impl IdentityAllocator {
             .ok_or_else(|| Error::invalid("formation identity overflow"))?;
         Ok(id)
     }
-
-    pub(crate) fn from_initial(snapshot: &WorldSnapshot) -> Result<Self> {
-        let keys = snapshot.object_keys()?;
-        let mut allocator = Self::new();
-        for kind in ObjectKind::ALL {
-            for key in keys.iter().filter(|key| key.kind == kind) {
-                let expected = allocator.allocate_object(kind)?;
-                if *key != expected {
-                    return Err(Error::invalid(format!(
-                        "initial {kind:?} identities must be contiguous from one; expected {}, found {}",
-                        expected.id, key.id
-                    )));
-                }
-            }
-        }
-        validate_initial_unit_order(snapshot)?;
-        validate_initial_formation_order(snapshot)?;
-        allocator.observe_formations(snapshot)?;
-        Ok(allocator)
-    }
-
-    pub(crate) fn observe_formations(&mut self, snapshot: &WorldSnapshot) -> Result<()> {
-        let formation_ids = snapshot
-            .live_units
-            .iter()
-            .map(|unit| unit.formation_id)
-            .collect::<BTreeSet<_>>();
-        for formation_id in formation_ids {
-            if formation_id == 0 {
-                return Err(Error::invalid("formation identity must be positive"));
-            }
-            if formation_id >= self.next_formation_id {
-                let expected = self.allocate_formation()?;
-                if formation_id != expected {
-                    return Err(Error::invalid(format!(
-                        "formation identities must be contiguous; expected {expected}, found {formation_id}"
-                    )));
-                }
-            }
-        }
-        Ok(())
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -874,7 +860,8 @@ pub struct LiveUnitState {
     #[serde(default)]
     pub control: Option<ControlState>,
     pub domain: Domain,
-    pub formation_id: u64,
+    /// Present only for a deployed unit on its original team.
+    pub formation_id: Option<u64>,
     pub life: GaugeI32,
     pub mech_lock_target: Option<ObjectRef>,
     pub motion_state: MotionState,
@@ -1048,57 +1035,6 @@ pub fn compare_initial_unit_order(
         .then_with(|| left_position.x.cmp(&right_position.x))
 }
 
-fn validate_initial_unit_order(snapshot: &WorldSnapshot) -> Result<()> {
-    for pair in snapshot.live_units.windows(2) {
-        let ordering = compare_initial_unit_order(
-            pair[0].team_id,
-            &pair[0].position,
-            pair[1].team_id,
-            &pair[1].position,
-        );
-        if ordering != Ordering::Less {
-            let [left, right] = [&pair[0], &pair[1]].map(|unit| {
-                format!(
-                    "unit {} (type {}, formation {}, team {}) at world x {} z {}",
-                    unit.unit_id,
-                    unit.unit_type_id,
-                    unit.formation_id,
-                    unit.team_id,
-                    unit.position.x,
-                    unit.position.z
-                )
-            });
-            return Err(Error::invalid(format!(
-                "initial unit identities must follow ascending team, world z, then world x: \
-                 {left} comes before {right}"
-            )));
-        }
-    }
-    Ok(())
-}
-
-fn validate_initial_formation_order(snapshot: &WorldSnapshot) -> Result<()> {
-    let mut seen = BTreeSet::new();
-    let mut expected = 1_u64;
-    for unit in &snapshot.live_units {
-        if unit.formation_id == 0 {
-            return Err(Error::invalid("formation identity must be positive"));
-        }
-        if seen.insert(unit.formation_id) {
-            if unit.formation_id != expected {
-                return Err(Error::invalid(format!(
-                    "initial formation identities must follow first appearance in unit identity order; expected {expected}, found {}",
-                    unit.formation_id
-                )));
-            }
-            expected = expected
-                .checked_add(1)
-                .ok_or_else(|| Error::invalid("formation identity overflow"))?;
-        }
-    }
-    Ok(())
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -1249,6 +1185,23 @@ pub enum ShieldRoundPolicy {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
+pub enum UnitDeathReason {
+    Combat,
+    Suicide,
+    DominionCore,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum BuildingDestroyedReason {
+    Combat,
+    TeamDefeated,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
 pub enum ShieldDestroyedReason {
     EnergyDepleted,
     OwnerDestroyed,
@@ -1297,6 +1250,8 @@ pub enum BuffRemovedReason {
 pub struct ShieldControllerState {
     pub enabled: bool,
     pub energy_record: i32,
+    /// The one-based recovery tick, absent when the shield cannot regenerate.
+    pub recover_due_tick: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1431,10 +1386,10 @@ pub enum EventKind {
     ShieldDestroyed,
     TerrainCreated,
     TerrainRemoved,
-    TerrainConverted,
     Healing,
     BuffApplied,
     BuffRemoved,
+    BattleSkillResolved,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1460,16 +1415,17 @@ pub enum EventPayload {
         skill_slot: Option<u16>,
     },
     UnitCreated {
-        formation_id: u64,
         position: QVec3,
         team_id: u32,
         unit_type_id: u32,
     },
     UnitDied {
         position: QVec3,
+        reason: UnitDeathReason,
     },
     BuildingDestroyed {
         position: QVec3,
+        reason: BuildingDestroyedReason,
     },
     UnitTeamChanged {
         new_team_id: u32,
@@ -1494,9 +1450,6 @@ pub enum EventPayload {
         position: QVec3,
         reason: TerrainRemovedReason,
     },
-    TerrainConverted {
-        position: QVec3,
-    },
     Healing {
         amount: i32,
     },
@@ -1509,6 +1462,12 @@ pub enum EventPayload {
     BuffRemoved {
         buff_id: u32,
         reason: BuffRemovedReason,
+    },
+    BattleSkillResolved {
+        interrupted_by: Option<ObjectRef>,
+        position: QVec3,
+        radius: i64,
+        sub_index: u32,
     },
 }
 
@@ -1527,10 +1486,10 @@ impl EventPayload {
             Self::ShieldDestroyed { .. } => EventKind::ShieldDestroyed,
             Self::TerrainCreated { .. } => EventKind::TerrainCreated,
             Self::TerrainRemoved { .. } => EventKind::TerrainRemoved,
-            Self::TerrainConverted { .. } => EventKind::TerrainConverted,
             Self::Healing { .. } => EventKind::Healing,
             Self::BuffApplied { .. } => EventKind::BuffApplied,
             Self::BuffRemoved { .. } => EventKind::BuffRemoved,
+            Self::BattleSkillResolved { .. } => EventKind::BattleSkillResolved,
         }
     }
 }

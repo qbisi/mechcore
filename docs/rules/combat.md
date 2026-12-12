@@ -1718,9 +1718,9 @@ not the game's native attack-type enum.
   same tick, 112, locking the main skill:
   `tests/extra_weapon/rocket-punch-at-cooling-end.yaml`.
 
-- An idle skill whose controlled target dies retains its actor target after
-  losing its lock while projectiles drain, and clears it on final exit:
-  `tests/control/idle-target-at-fight-end.yaml`.
+- In `tests/control/idle-target-at-fight-end.yaml` Mustang 7 loses its
+  lock and attack target when the controlled Mustang dies on tick 1795.
+  The final two projectiles leave on ticks 1796 and 1797.
 
 - A Mustang projectile released and removed on the same tick strikes its
   living main tower outside the impact point's reach:
@@ -2615,8 +2615,8 @@ not the game's native attack-type enum.
   writes on it only when it is a second damage's own
   (`BuffCycleController.PerformHitEffect` and
   `ISecondaryDamageIntensifyEffectDataSource`), and the main skill's fire
-  leaves none (`FireIntensifyEffectProvider`). No `PerformMainSkillHitted`
-  follows, which a projectile's own dispatch raises. An Arclight with
+  leaves none (`FireIntensifyEffectProvider`). A secondary hit skips
+  `PerformSkillHitted`, the owner callback for positive projectile damage. An Arclight with
   Shockwave and an Absorption Module takes back a share of each, a second
   heal after its shell's. Read from the build; no pinned fight records it.
 - **A row that disables technologies or writes a buff** (Electromagnetic

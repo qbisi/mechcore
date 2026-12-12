@@ -59,7 +59,7 @@ asserts:
 - sql: |
     SELECT tick,skill_slot,enabled__state,enabled__lock_target__id,enabled__attack_target__id
     FROM units__skills
-    WHERE unit_id=10 AND skill_slot IN (0,3) AND tick BETWEEN 601 AND 603
+    WHERE unit_id=8 AND skill_slot IN (0,3) AND tick BETWEEN 601 AND 603
     ORDER BY tick,skill_slot;
   rows:
   - [601, 0, prepare, 5, 7]
@@ -69,4 +69,4 @@ asserts:
   - [603, 0, attack, 5, 7]
   - [603, 3, prepare, 4, 4]
 ticks: 723
-hash: 27:7616061d471c0c505ec2a39a8b86ebdf402d98fba98e15c6f74314e3ddd7afd5
+hash: 28:e024aab1b44bcdb5c8beb8850cf43ab7648cf6b7b77eeb719d28236361c30b96

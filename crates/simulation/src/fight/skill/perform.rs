@@ -1187,9 +1187,10 @@ impl Simulation {
                     climb_q32.map(|climb_q32| projectile.y_q32.saturating_add(climb_q32));
                 Ok(())
             }
-            ObjectKind::Projectile | ObjectKind::Shield | ObjectKind::Terrain => {
-                Err(Error::new("projectile target kind is unsupported"))
-            }
+            ObjectKind::Projectile
+            | ObjectKind::Shield
+            | ObjectKind::Terrain
+            | ObjectKind::BattleSkill => Err(Error::new("projectile target kind is unsupported")),
         };
         result?;
         self.perform_skill_attack(skill_ref, pending.skill_slot);

@@ -52,15 +52,13 @@ outcome:
     - {index: 2, exp: 1200}
 asserts:
 - sql: |
-    SELECT tick, type, target__kind, target__id, amount
-    FROM events
-    WHERE
-      tick = 132
-    ORDER BY
-      ordinal;
+    SELECT tick, type, target__kind, target__id, amount,
+           object__id, source__kind, source__id, sub_index, interrupted_by__kind, interrupted_by__id
+    FROM events WHERE tick = 132 ORDER BY ordinal;
   rows:
-  - [132, damage, shield, 1, 2000]
-  - [132, damage, unit, 12, 2000]
-  - [132, buff_applied, unit, 12, null]
+  - [132, battle_skill_resolved, null, null, null, 2, null, null, 9, shield, 1]
+  - [132, damage, shield, 1, 2000, null, battle_skill, 2, null, null, null]
+  - [132, damage, unit, 12, 2000, null, battle_skill, 2, null, null, null]
+  - [132, buff_applied, unit, 12, null, null, battle_skill, 2, null, null, null]
 ticks: 820
-hash: 27:7b4c16f3995d3644b30f6aa0409018c3b1bd0733ad77d22fa4f8c689008ddfbb
+hash: 28:5a218914ce79f96a156e28f6a536fcaf5d3894c8f987c8a10cff3c7675ffd855

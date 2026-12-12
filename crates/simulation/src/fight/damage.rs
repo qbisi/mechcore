@@ -20,6 +20,8 @@ use crate::{
     reason = "a hit's flags are its provider's, independent of each other"
 )]
 pub(in crate::fight) struct DamageHit {
+    /// The recording can name a direct cause even for a hit with no native owner.
+    pub(in crate::fight) cause: Option<ObjectRef>,
     /// Its owner, `IDamageProvider.GetOwner`: none for a hit no object
     /// dealt, which is recorded under its team alone.
     pub(in crate::fight) source: Option<ObjectRef>,
@@ -78,6 +80,10 @@ pub(in crate::fight) struct DamageHit {
 }
 
 impl DamageHit {
+    pub(super) fn recorded_source(&self) -> Option<ObjectRef> {
+        self.cause.or(self.source)
+    }
+
     /// A skill's own hit, `SkillDamageProvider`'s: the unit that fired it owns
     /// it, it strikes the other side, and what it was aimed at is struck
     /// wherever that stands. It splashes and crosses shields as the unit's
@@ -95,6 +101,7 @@ impl DamageHit {
         amount: i64,
     ) -> Self {
         Self {
+            cause: None,
             source: Some(attacker.object_ref()),
             source_team: attacker.placement.team,
             team: attacker.placement.team,
@@ -133,6 +140,7 @@ impl DamageHit {
         reach: Reach,
     ) -> Self {
         Self {
+            cause: None,
             source: Some(projectile.object_ref()),
             source_team: projectile.team,
             team: projectile.team,
@@ -194,6 +202,7 @@ impl DamageHit {
         splash_radius: i64,
     ) -> Self {
         Self {
+            cause: None,
             source: None,
             source_team: team,
             team,
@@ -488,7 +497,7 @@ impl Simulation {
     pub(in crate::fight) fn hit_with_no_object(
         &mut self,
         target: FightActorRef,
-        team: u32,
+        (team, cause): (u32, Option<ObjectRef>),
         hit: (i64, bool),
         direct_hit: bool,
         events: &mut Vec<Event>,
@@ -504,9 +513,10 @@ impl Simulation {
             self.count_hit(None, team, struck, &stroke)?;
             self.turned_unit_fell(struck, &stroke);
             if stroke.actual > 0 {
+                self.trace_cause(struck, cause, team, &stroke);
                 events.push(event(
                     None,
-                    None,
+                    cause,
                     Some(team),
                     Some(struck.object_ref()),
                     EventPayload::Damage {
@@ -689,8 +699,7 @@ impl Simulation {
             let absorbed = shield.energy.min(amount);
             shield.energy -= absorbed;
             // A positive OnHitted result records its source even when the
-            // personal shield takes it all. A later suicide's death trace
-            // uses that last damage attribution, without requiring life loss.
+            // personal shield takes it all.
             unit.last_damage_source = recorded_source.or(unit.last_damage_source);
             return Ok(Stroke {
                 actual: absorbed,
@@ -963,9 +972,10 @@ impl Simulation {
                 self.turned_unit_fell(reached, &stroke);
                 struck.lost += stroke.actual;
                 if stroke.actual > 0 {
+                    self.trace_cause(reached, hit.recorded_source(), hit.source_team, &stroke);
                     events.push(event(
                         carrier,
-                        hit.source,
+                        hit.recorded_source(),
                         Some(hit.source_team),
                         Some(reached.object_ref()),
                         EventPayload::Damage {
@@ -992,7 +1002,12 @@ impl Simulation {
         // dispatches hit callbacks, including FireIntensify's own new fire.
         if hit.fire {
             let (x_q32, z_q32) = hit.center_q32;
-            self.ignite_oils_hit((x_q32, z_q32, space_to_q32(hit.splash_radius)), hit.team)?;
+            self.ignite_oils_hit(
+                (x_q32, z_q32, space_to_q32(hit.splash_radius)),
+                hit.team,
+                hit.recorded_source()
+                    .ok_or_else(|| Error::new("fire hit has no source"))?,
+            )?;
         }
         let effects =
             self.dispatch_hit_damage(hit, (&struck.targets, struck.lost, false), events)?;
@@ -1173,9 +1188,10 @@ impl Simulation {
                 self.turned_unit_fell(reached, &stroke);
                 lost += stroke.actual;
                 if stroke.actual > 0 {
+                    self.trace_cause(reached, hit.recorded_source(), hit.source_team, &stroke);
                     events.push(event(
                         hit.projectile,
-                        hit.source,
+                        hit.recorded_source(),
                         Some(hit.source_team),
                         Some(reached.object_ref()),
                         EventPayload::Damage {
@@ -1216,10 +1232,9 @@ impl Simulation {
     /// provider therefore registers after a technology's buff controller,
     /// while an earlier lifesteal technology registers before it. Technology
     /// switching can remove and append callbacks after that initial order. A
-    /// projectile's dispatch alone then raises
-    /// `ISkillOwner.PerformMainSkillHitted` on its owner when its skill is the
-    /// main one (`IProjectileDataSource.IsMainSkill`); `SkillDamageProvider`'s,
-    /// a direct blow's or a laser's, does not. Answers the deaths and falls
+    /// projectile's dispatch then raises `ISkillOwner.PerformSkillHitted`
+    /// on its owner if it dealt positive damage. Direct attacks and lasers
+    /// use `SkillDamageProvider` and skip this call. Answers the deaths and falls
     /// the hit effects dealt.
     /// A hit no unit's skill dealt — a turret's, a mine's, a battle skill's —
     /// reaches no unit's skill.
@@ -1232,7 +1247,7 @@ impl Simulation {
     /// asks `ISecondaryDamageIntensifyEffectDataSource`), Electromagnetic
     /// Cloud's, and the main skill's fire leaves none
     /// (`FireIntensifyEffectProvider` returns). Nor does it raise
-    /// `PerformMainSkillHitted`, which only a projectile's own dispatch does.
+    /// `PerformSkillHitted`, which only a projectile's own dispatch does.
     pub(in crate::fight) fn dispatch_hit_damage(
         &mut self,
         hit: &DamageHit,
@@ -1296,13 +1311,15 @@ impl Simulation {
                         _ => {}
                     }
                 }
-                // `PerformMainSkillHitted`, which only a projectile raises.
-                if main
+                // FightProjectile.DispatchHitDamageEvent runs the skill's
+                // callbacks before testing damage for the owner callback.
+                // A shield can take energy even with an empty actor list.
+                if damage > 0
                     && !secondary
                     && hit.provider == Provider::Projectile
                     && let Some(actor) = self.actors.get_mut(&owner.id)
                 {
-                    actor.reset_stacks_on_main_hit()?;
+                    actor.reset_stacks_on_projectile_hit()?;
                 }
                 Ok(ends)
             }
@@ -1355,7 +1372,15 @@ impl Simulation {
         let team = actor.placement.team;
         let point = self.hit_point(skill, targets, center);
         let fire = self.unit_fire(owner, fire)?;
-        self.add_terrain((team, &format!("unit {owner}")), team, fire, point)
+        self.add_terrain(
+            (team, &format!("unit {owner}")),
+            team,
+            fire,
+            point,
+            mechcore_mcfr::TerrainOrigin::Unit {
+                owner: ObjectRef::new(ObjectKind::Unit, owner),
+            },
+        )
     }
 
     /// Where a skill's hit landed, as `SkillDamageProvider.
@@ -1521,6 +1546,29 @@ impl Simulation {
             .collect()
     }
 
+    /// Keep the damage boundary attribution through deferred death callbacks.
+    /// Never feed a terrain or a skill into native attacker accounting.
+    fn trace_cause(
+        &mut self,
+        target: FightActorRef,
+        source: Option<ObjectRef>,
+        team: u32,
+        stroke: &Stroke,
+    ) {
+        match target {
+            FightActorRef::Unit(id) => {
+                self.actors
+                    .get_mut(&id)
+                    .expect("damaged unit")
+                    .last_damage_source = Some((source, team));
+            }
+            FightActorRef::Building(id) if stroke.fallen.is_some() => {
+                self.fallen_sources.insert(id, (source, team));
+            }
+            FightActorRef::Building(_) => {}
+        }
+    }
+
     /// Records the units a hit killed, each credited to whoever last hurt it.
     pub(in crate::fight) fn record_deaths(
         &self,
@@ -1536,7 +1584,10 @@ impl Simulation {
                 source,
                 source_team_id,
                 None,
-                EventPayload::UnitDied { position },
+                EventPayload::UnitDied {
+                    position,
+                    reason: mechcore_mcfr::UnitDeathReason::Combat,
+                },
             ));
         }
     }
@@ -1807,10 +1858,13 @@ impl Simulation {
                 }
                 FightActorRef::Building(building_id) => events.push(event(
                     Some(ObjectRef::new(ObjectKind::Building, building_id)),
+                    self.fallen_sources[&building_id].0,
+                    Some(self.fallen_sources[&building_id].1),
                     None,
-                    None,
-                    None,
-                    EventPayload::BuildingDestroyed { position },
+                    EventPayload::BuildingDestroyed {
+                        position,
+                        reason: mechcore_mcfr::BuildingDestroyedReason::Combat,
+                    },
                 )),
             }
         }
@@ -1951,7 +2005,10 @@ impl Simulation {
                     Some(attacker_ref),
                     Some(attacker_team),
                     None,
-                    EventPayload::UnitDied { position },
+                    EventPayload::UnitDied {
+                        position,
+                        reason: mechcore_mcfr::UnitDeathReason::Combat,
+                    },
                 ));
             }
             if stroke.actual > 0 {
@@ -1981,10 +2038,13 @@ impl Simulation {
         for (reached, position) in fallen {
             events.push(event(
                 Some(reached.object_ref()),
+                Some(attacker_ref),
+                Some(attacker_team),
                 None,
-                None,
-                None,
-                EventPayload::BuildingDestroyed { position },
+                EventPayload::BuildingDestroyed {
+                    position,
+                    reason: mechcore_mcfr::BuildingDestroyedReason::Combat,
+                },
             ));
         }
         Ok(())

@@ -1,7 +1,8 @@
-# Dominion Core Fire Badger 5 dies on tick 259. Its remaining allies
-# 1-3 die during the OnDead loop, after the explosion controller ran.
-# Their explosion skills unregister in that same death loop, leaving
-# only terrain 33 from the original death and no new fires on tick 260.
+# Dominion Core Fire Badger 5 dies in combat on tick 259. Its remaining
+# allies 1 through 4 die from Dominion Core during the OnDead loop, after
+# the explosion controller ran. The other Fire Badgers' explosion skills
+# unregister in that same death loop, leaving only terrain 33 from the
+# original death and no new fires on tick 260.
 # Control: scorching-charge-survivor.yaml.
 
 kind: fight
@@ -54,13 +55,16 @@ outcome:
     - {index: 1, exp: 120}
 asserts:
 - sql: |-
-    SELECT tick,type,object__id FROM events WHERE tick BETWEEN 259 AND 260 AND type IN ('unit_died','terrain_created') ORDER BY tick,ordinal
+    SELECT e.tick, e.type, e.object__id, e.source__kind, e.source__id, d.reason
+    FROM events e LEFT JOIN ev_unit_died d USING (tick, ordinal)
+    WHERE e.tick BETWEEN 259 AND 260 AND e.type IN ('unit_died', 'terrain_created')
+    ORDER BY e.tick, e.ordinal
   rows:
-  - [259, unit_died, 5]
-  - [259, unit_died, 1]
-  - [259, unit_died, 2]
-  - [259, unit_died, 3]
-  - [259, unit_died, 4]
-  - [259, terrain_created, 33]
+  - [259, unit_died, 5, unit, 9, combat]
+  - [259, unit_died, 1, unit, 5, dominion_core]
+  - [259, unit_died, 2, unit, 5, dominion_core]
+  - [259, unit_died, 3, unit, 5, dominion_core]
+  - [259, unit_died, 4, unit, 5, dominion_core]
+  - [259, terrain_created, 33, unit, 5, null]
 ticks: 263
-hash: 27:c9b199ff2d1e52f53bd79a396381345d6dd896fcd16e62b3cfcfa0b388880e77
+hash: 28:9c517993470261aa8620beef710ae514fdce1c17c375770c2251910fb9c28032

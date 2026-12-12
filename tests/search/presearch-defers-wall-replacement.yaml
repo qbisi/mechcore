@@ -1,6 +1,6 @@
 # Presearch locks a unit and sets facing without checking the wall. On
 # tick 1 the War Factory first gun takes wall block 7, and only its next
-# check replaces that with block 6. Its independent mech lock stays on 4.
+# check replaces that with block 6. Its independent mech lock stays on 1.
 
 kind: fight
 source: game
@@ -49,10 +49,10 @@ asserts:
     SELECT u.tick, u.mech_lock_target__id, s.enabled__lock_target__id,
            s.enabled__attack_target__id
     FROM units u JOIN units__skills s USING (tick, unit_id)
-    WHERE u.unit_id = 16 AND s.skill_slot = 0 AND u.tick IN (1, 2)
+    WHERE u.unit_id = 8 AND s.skill_slot = 0 AND u.tick IN (1, 2)
     ORDER BY u.tick;
   rows:
-  - [1, 4, 7, 7]
-  - [2, 4, 6, 6]
+  - [1, 1, 7, 7]
+  - [2, 1, 6, 6]
 ticks: 817
-hash: 27:8a6d0715dae3bf5728d4579924a3a51bd93687d5ea4608a3ec56a8ab017a7b92
+hash: 28:2314d05412dc1e46abcebf5eadcb50b8476f33c8f2a75a419d2e5bff45f74c0a

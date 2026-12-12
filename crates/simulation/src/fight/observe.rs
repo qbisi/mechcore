@@ -6,10 +6,9 @@ use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 
 /// One unit created mid-fight (`UnitCreated` event in canonical MCFR numbering).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CreatedUnitEvidence {
     pub unit_id: u64,
-    pub formation_id: u64,
     pub team_id: u32,
     pub unit_type_id: u32,
     pub tick: u32,
@@ -17,13 +16,11 @@ pub struct CreatedUnitEvidence {
 }
 
 /// Lifecycle, target, and combat statistics for one triggered sentry missile projectile.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MissileEvidence {
     pub projectile_id: u64,
-    pub team_id: u32,
     pub triggered_tick: u32,
     pub resolved_tick: Option<u32>,
-    pub spawn_position: QVec3,
     pub target: Option<ObjectRef>,
     pub damage_real: i64,
     pub kills: i32,
@@ -33,7 +30,7 @@ pub struct MissileEvidence {
 
 /// Incremental per-entity outcome evidence collected alongside `first`/`last` snapshots
 /// so offline `.mcfr` reading and streaming `rpc simulate` produce identical expanded outcomes.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ExpandedEvidence {
     pub units_seen_live: BTreeSet<u64>,
     pub units_seen_reborn_on_orig: BTreeSet<u64>,
@@ -47,8 +44,140 @@ pub struct ExpandedEvidence {
     pub missiles: Vec<MissileEvidence>,
 }
 
+impl ExpandedEvidence {
+    /// Accumulate one complete recorded tick. The streaming observer visits
+    /// only changes to live actors, but consumes exactly the same events.
+    pub fn record_tick(
+        &mut self,
+        tick: u32,
+        state: &WorldSnapshot,
+        events: &[Event],
+        identities: &mechcore_mcfr::Identities,
+    ) {
+        self.record_events(tick, events, identities, std::convert::identity);
+        for unit in &state.live_units {
+            self.units_seen_live.insert(unit.unit_id);
+            if unit.rebirth_count > 0 && unit.team_id == unit.original_team_id {
+                self.units_seen_reborn_on_orig.insert(unit.unit_id);
+            }
+            self.unit_max_life.insert(unit.unit_id, unit.life.maximum);
+        }
+        for building in &state.buildings {
+            self.building_max_life
+                .insert(building.building_id, building.life.maximum);
+        }
+    }
+
+    fn record_events(
+        &mut self,
+        tick: u32,
+        events: &[Event],
+        identities: &mechcore_mcfr::Identities,
+        recorded: impl Fn(ObjectRef) -> ObjectRef,
+    ) {
+        for event in events {
+            let subject = event.subject.map(&recorded);
+            match event.payload {
+                EventPayload::UnitCreated {
+                    position,
+                    team_id,
+                    unit_type_id,
+                } => {
+                    if let Some(unit) = subject {
+                        self.unit_created.push(CreatedUnitEvidence {
+                            unit_id: unit.id,
+                            team_id,
+                            unit_type_id,
+                            tick,
+                            position,
+                        });
+                    }
+                }
+                EventPayload::UnitTeamChanged {
+                    previous_team_id,
+                    new_team_id,
+                } => {
+                    if let Some(unit) = subject {
+                        self.unit_team_changes.entry(unit.id).or_default().push((
+                            tick,
+                            previous_team_id,
+                            new_team_id,
+                        ));
+                    }
+                }
+                EventPayload::BuildingDestroyed { .. } => {
+                    if let Some(building) = subject {
+                        self.building_destroyed_tick
+                            .entry(building.id)
+                            .or_insert(tick);
+                    }
+                }
+                EventPayload::ShieldDestroyed { .. } => {
+                    if let Some(shield) = subject {
+                        self.shield_destroyed_tick.entry(shield.id).or_insert(tick);
+                    }
+                }
+                EventPayload::UnitDied { .. } => {
+                    if let Some(unit) = subject {
+                        self.unit_deaths.entry(unit.id).or_default().push(tick);
+                    }
+                    if let Some(missile) = self.missile(event.source) {
+                        missile.kills += 1;
+                    }
+                }
+                EventPayload::ProjectileReleased { .. } => {
+                    // Same-tick removal leaves no position or projectile row.
+                    // The manifest identifies the exact triggered contraption.
+                    if let Some(projectile) = subject
+                        && identities
+                            .missiles
+                            .binary_search_by_key(&projectile.id, |missile| missile.projectile_id)
+                            .is_ok()
+                    {
+                        self.missiles.push(MissileEvidence {
+                            projectile_id: projectile.id,
+                            triggered_tick: tick,
+                            resolved_tick: None,
+                            target: event.target.map(&recorded),
+                            damage_real: 0,
+                            kills: 0,
+                            intercepted: false,
+                            absorbed_by: None,
+                        });
+                    }
+                }
+                EventPayload::Damage { amount, .. } => {
+                    if let Some(missile) = self.missile(event.source) {
+                        missile.damage_real += i64::from(amount);
+                    }
+                }
+                EventPayload::ProjectileRemoved {
+                    absorbed_by,
+                    intercepted,
+                    ..
+                } => {
+                    if let Some(missile) = self.missile(subject) {
+                        missile.resolved_tick = Some(tick);
+                        missile.intercepted = intercepted;
+                        missile.absorbed_by = absorbed_by.map(&recorded);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn missile(&mut self, reference: Option<ObjectRef>) -> Option<&mut MissileEvidence> {
+        let projectile = reference.filter(|o| o.kind == ObjectKind::Projectile)?;
+        self.missiles
+            .iter_mut()
+            .find(|m| m.projectile_id == projectile.id)
+    }
+}
+
 /// The bounded evidence needed to read a fight into a match settlement.
 pub struct SettlementEvidence {
+    pub identities: mechcore_mcfr::Identities,
     pub first: WorldSnapshot,
     pub last: WorldSnapshot,
     pub shields: BTreeMap<u64, ShieldState>,
@@ -188,19 +317,13 @@ impl Until {
             _ => false,
         }
     }
-    fn matches(
-        &self,
-        tick: u32,
-        events: &[Event],
-        sim: &Simulation,
-        numbering: &UnitNumbering,
-    ) -> bool {
+    fn matches(&self, tick: u32, events: &[Event], sim: &Simulation) -> bool {
         match self {
             Self::FightEnd => false,
             Self::Tick(n) => tick >= *n,
             Self::Event(kind) => events.iter().any(|e| e.payload.kind() == *kind),
-            Self::Any(xs) => xs.iter().any(|x| x.matches(tick, events, sim, numbering)),
-            Self::All(xs) => xs.iter().all(|x| x.matches(tick, events, sim, numbering)),
+            Self::Any(xs) => xs.iter().any(|x| x.matches(tick, events, sim)),
+            Self::All(xs) => xs.iter().all(|x| x.matches(tick, events, sim)),
             Self::Count { at_least, seen, .. } => seen >= at_least,
             Self::Metric {
                 field,
@@ -208,18 +331,18 @@ impl Until {
                 side,
                 formation,
             } => {
-                metric_values(*field, sim, numbering, *side, *formation)
+                metric_values(*field, sim, *side, *formation)
                     .map(|(_, _, n)| n)
                     .sum::<i64>()
                     >= *at_least
             }
         }
     }
-    fn reason(&self, tick: u32, events: &[Event], sim: &Simulation, n: &UnitNumbering) -> Value {
+    fn reason(&self, tick: u32, events: &[Event], sim: &Simulation) -> Value {
         if let Self::Any(xs) = self
-            && let Some(x) = xs.iter().find(|x| x.matches(tick, events, sim, n))
+            && let Some(x) = xs.iter().find(|x| x.matches(tick, events, sim))
         {
-            return x.reason(tick, events, sim, n);
+            return x.reason(tick, events, sim);
         }
         json!(self)
     }
@@ -340,15 +463,15 @@ impl Row<'_> {
                 Field::Position => (
                     "position",
                     match &self.event.payload {
-                        EventPayload::UnitDied { position }
-                        | EventPayload::BuildingDestroyed { position }
+                        EventPayload::UnitDied { position, .. }
+                        | EventPayload::BuildingDestroyed { position, .. }
                         | EventPayload::ShieldDestroyed { position, .. }
                         | EventPayload::ShieldCreated { position, .. }
                         | EventPayload::UnitCreated { position, .. }
                         | EventPayload::ProjectileRemoved { position, .. }
                         | EventPayload::TerrainCreated { position, .. }
                         | EventPayload::TerrainRemoved { position, .. }
-                        | EventPayload::TerrainConverted { position } => json!(position),
+                        | EventPayload::BattleSkillResolved { position, .. } => json!(position),
                         _ => Value::Null,
                     },
                 ),
@@ -459,14 +582,13 @@ impl Aggregate {
         }
     }
 
-    fn finish(self, sim: &Simulation, n: &UnitNumbering) -> Option<Value> {
+    fn finish(self, sim: &Simulation) -> Option<Value> {
         let group = match self.spec {
             Collect::Rows { .. } => return Some(json!(self.rows)),
             Collect::AtStop { at_stop, group_by } => {
                 let mut map = BTreeMap::<Key, i64>::new();
-                for (s, f, value) in metric_values(at_stop, sim, n, None, None) {
-                    *map.entry(Key::of(group_by, Some(s), Some(f), None))
-                        .or_default() += value;
+                for (s, f, value) in metric_values(at_stop, sim, None, None) {
+                    *map.entry(Key::of(group_by, Some(s), f, None)).or_default() += value;
                 }
                 return Some(if group_by.is_none() {
                     json!(map.values().sum::<i64>())
@@ -507,10 +629,9 @@ impl Aggregate {
 fn metric_values(
     field: Metric,
     sim: &Simulation,
-    n: &UnitNumbering,
     side: Option<Seat>,
     formation: Option<u64>,
-) -> impl Iterator<Item = (Seat, u64, i64)> {
+) -> impl Iterator<Item = (Seat, Option<u64>, i64)> {
     let alive = matches!(field, Metric::AliveMembers);
     let actors = alive
         .then_some(&sim.actors)
@@ -520,7 +641,7 @@ fn metric_values(
         .map(|a| {
             (
                 Seat::of(a.placement.team),
-                n.formation(a.placement.formation_id),
+                (a.placement.formation_id != 0).then_some(a.placement.formation_id),
                 1,
             )
         });
@@ -536,14 +657,10 @@ fn metric_values(
                 Metric::Kills => s.kills,
                 Metric::AliveMembers => 0,
             };
-            (
-                Seat::of(s.team_id),
-                n.formation(s.recorder_id),
-                i64::from(v),
-            )
+            (Seat::of(s.team_id), Some(s.recorder_id), i64::from(v))
         });
     actors.chain(statistics).filter(move |(s, f, _)| {
-        side.is_none_or(|seat| seat == *s) && formation.is_none_or(|id| id == *f)
+        side.is_none_or(|seat| seat == *s) && formation.is_none_or(|id| Some(id) == *f)
     })
 }
 
@@ -690,8 +807,8 @@ impl ObservationPlan {
                     )
                 });
             let mut observer = BattleObserver::new(&self, &sim, query_events);
-            let mut reason = self.until.reason(0, &[], &sim, &observer.numbering);
-            let (tick, settled) = if self.until.matches(0, &[], &sim, &observer.numbering) {
+            let mut reason = self.until.reason(0, &[], &sim);
+            let (tick, settled) = if self.until.matches(0, &[], &sim) {
                 (0, false)
             } else {
                 let (tick, end) = advance_fight(&mut sim, |sim, tick, events, _| {
@@ -704,8 +821,8 @@ impl ObservationPlan {
                     if query_events {
                         observer.events(&mut self, tick, events);
                     }
-                    if !terminal && self.until.matches(tick, events, sim, &observer.numbering) {
-                        reason = self.until.reason(tick, events, sim, &observer.numbering);
+                    if !terminal && self.until.matches(tick, events, sim) {
+                        reason = self.until.reason(tick, events, sim);
                         return Ok(true);
                     }
                     Ok(false)
@@ -737,7 +854,7 @@ impl ObservationPlan {
                         values.insert(name, json!(units));
                     }
                     _ => {
-                        if let Some(v) = c.finish(&sim, &observer.numbering) {
+                        if let Some(v) = c.finish(&sim) {
                             values.insert(name, v);
                         }
                     }
@@ -763,7 +880,6 @@ struct TrackedUnit {
     seen_live: bool,
     seen_reborn_on_orig: bool,
     max_life: Option<i32>,
-    last_team: Option<u32>,
 }
 
 #[derive(Default)]
@@ -822,12 +938,11 @@ struct BattleObserver {
     numbering: UnitNumbering,
     tracked: TrackedUnitMap,
     identities: BTreeMap<ObjectRef, (Option<Seat>, Option<u64>)>,
+    deployment: BTreeMap<u64, (u32, u64)>,
     opening_deaths: BTreeMap<u64, Option<u32>>,
     first: Option<WorldSnapshot>,
     last: Option<WorldSnapshot>,
     shields: BTreeMap<u64, ShieldState>,
-    last_team: BTreeMap<u64, u32>,
-    missile_index: BTreeMap<u64, usize>,
     expanded: ExpandedEvidence,
     identity: bool,
     last_hits: bool,
@@ -855,6 +970,8 @@ impl BattleObserver {
         if identity && query_events {
             for (&id, a) in &sim.actors {
                 let key = ObjectRef::new(ObjectKind::Unit, id);
+                this.deployment
+                    .insert(id, (a.original_team, a.original_formation));
                 this.identities.insert(
                     key,
                     (
@@ -866,16 +983,16 @@ impl BattleObserver {
                     this.opening_deaths.insert(id, None);
                 }
             }
+            for skill in &sim.manifest.skills {
+                this.identities.insert(
+                    ObjectRef::new(ObjectKind::BattleSkill, skill.skill_id),
+                    (Some(Seat::of(skill.team_id)), None),
+                );
+            }
             for b in &sim.buildings {
                 this.identities.insert(
                     ObjectRef::new(ObjectKind::Building, b.building_id),
                     (Some(Seat::of(b.team_id)), None),
-                );
-            }
-            for s in sim.shield_states() {
-                this.identities.insert(
-                    ObjectRef::new(ObjectKind::Shield, s.shield_id),
-                    (Some(Seat::of(s.team_id)), None),
                 );
             }
         }
@@ -883,6 +1000,14 @@ impl BattleObserver {
     }
 
     fn snapshots(&mut self, sim: &Simulation, tick: u32, events: &[Event], terminal: bool) {
+        if tick == 1 && self.identity {
+            for shield in &sim.manifest.shields {
+                self.identities.insert(
+                    ObjectRef::new(ObjectKind::Shield, sim.shield.recorded_id(shield.shield_id)),
+                    (Some(Seat::of(shield.team_id)), None),
+                );
+            }
+        }
         // Only new identities require a snapshot for canonical MCFR numbering.
         if self.identity
             && (tick == 1
@@ -895,6 +1020,7 @@ impl BattleObserver {
                     .any(|(id, a)| a.alive() && !self.tracked.contains(*id)))
         {
             let mut state = sim.snapshot();
+            state.canonicalize();
             if tick == 1 {
                 self.numbering = UnitNumbering::of_first_snapshot(&state, events);
             } else {
@@ -912,7 +1038,6 @@ impl BattleObserver {
                             seen_live: false,
                             seen_reborn_on_orig: false,
                             max_life: None,
-                            last_team: None,
                         },
                     );
                 }
@@ -935,6 +1060,7 @@ impl BattleObserver {
         }
         if self.full && terminal {
             let mut state = sim.snapshot();
+            state.canonicalize();
             self.numbering.apply(&mut state, &mut []);
             self.last = Some(state);
         }
@@ -954,7 +1080,6 @@ impl BattleObserver {
             && let Some(first) = &self.first
         {
             for unit in &first.live_units {
-                self.last_team.insert(unit.unit_id, unit.original_team_id);
                 self.expanded.units_seen_live.insert(unit.unit_id);
                 self.expanded
                     .unit_max_life
@@ -966,9 +1091,10 @@ impl BattleObserver {
                     .insert(building.building_id, building.life.maximum);
             }
         }
-        for e in events {
-            self.record_outcome_event(sim, tick, e, events);
-        }
+        self.expanded
+            .record_events(tick, events, &sim.manifest, |reference| {
+                canonical(&self.numbering, reference)
+            });
         for (&raw_id, actor) in &sim.actors {
             if !actor.alive() {
                 continue;
@@ -979,7 +1105,6 @@ impl BattleObserver {
                 seen_live: false,
                 seen_reborn_on_orig: false,
                 max_life: None,
-                last_team: None,
             });
             let uid = tracked.uid;
             if !tracked.seen_live {
@@ -998,34 +1123,6 @@ impl BattleObserver {
                 self.expanded.unit_max_life.insert(uid, max_life);
                 tracked.max_life = Some(max_life);
             }
-            let team = actor.placement.team;
-            match tracked.last_team {
-                Some(prev) if prev == team => {}
-                Some(prev) => {
-                    self.expanded
-                        .unit_team_changes
-                        .entry(uid)
-                        .or_default()
-                        .push((tick, prev, team));
-                    self.last_team.insert(uid, team);
-                    tracked.last_team = Some(team);
-                }
-                None => {
-                    if let Some(&prev) = self.last_team.get(&uid) {
-                        if prev != team {
-                            self.expanded
-                                .unit_team_changes
-                                .entry(uid)
-                                .or_default()
-                                .push((tick, prev, team));
-                            self.last_team.insert(uid, team);
-                        }
-                    } else {
-                        self.last_team.insert(uid, team);
-                    }
-                    tracked.last_team = Some(team);
-                }
-            }
         }
         if terminal && let Some(last) = &self.last {
             for building in &last.buildings {
@@ -1036,217 +1133,6 @@ impl BattleObserver {
         }
     }
 
-    fn record_outcome_event(
-        &mut self,
-        sim: &Simulation,
-        tick: u32,
-        e: &Event,
-        tick_events: &[Event],
-    ) {
-        match &e.payload {
-            EventPayload::UnitCreated {
-                formation_id,
-                position,
-                team_id,
-                unit_type_id,
-            } => {
-                if let Some(subj) = e.subject
-                    && subj.kind == ObjectKind::Unit
-                {
-                    let uid = self.numbering.unit(subj.id);
-                    let fid = self.numbering.formation(*formation_id);
-                    self.expanded.unit_created.push(CreatedUnitEvidence {
-                        unit_id: uid,
-                        formation_id: fid,
-                        team_id: *team_id,
-                        unit_type_id: *unit_type_id,
-                        tick,
-                        position: *position,
-                    });
-                    self.last_team.entry(uid).or_insert(*team_id);
-                }
-            }
-            EventPayload::BuildingDestroyed { .. } => {
-                if let Some(subj) = e.subject
-                    && subj.kind == ObjectKind::Building
-                {
-                    self.expanded
-                        .building_destroyed_tick
-                        .entry(subj.id)
-                        .or_insert(tick);
-                }
-            }
-            EventPayload::ShieldDestroyed { .. } => {
-                if let Some(subj) = e.subject
-                    && subj.kind == ObjectKind::Shield
-                {
-                    self.expanded
-                        .shield_destroyed_tick
-                        .entry(subj.id)
-                        .or_insert(tick);
-                }
-            }
-            EventPayload::UnitDied { .. } => {
-                if let Some(subj) = e.subject
-                    && subj.kind == ObjectKind::Unit
-                {
-                    let uid = self.numbering.unit(subj.id);
-                    self.expanded.unit_deaths.entry(uid).or_default().push(tick);
-                    if !self.expanded.units_seen_live.contains(&uid)
-                        && let Some(actor) = sim.actors.get(&subj.id)
-                    {
-                        self.expanded
-                            .unit_max_life
-                            .entry(uid)
-                            .or_insert(i32::try_from(actor.stats.max_life()).unwrap_or(i32::MAX));
-                    }
-                }
-                self.record_missile_event(sim, tick, e, tick_events);
-            }
-            _ => self.record_missile_event(sim, tick, e, tick_events),
-        }
-    }
-
-    fn resolve_same_tick_missile(
-        &self,
-        sim: &Simulation,
-        subj: ObjectRef,
-        target: Option<ObjectRef>,
-        tick_events: &[Event],
-    ) -> Option<(u32, QVec3)> {
-        let Event {
-            payload:
-                EventPayload::ProjectileRemoved {
-                    position,
-                    absorbed_by,
-                    ..
-                },
-            ..
-        } = tick_events.iter().find(|ev| {
-            ev.subject == Some(subj) && matches!(ev.payload, EventPayload::ProjectileRemoved { .. })
-        })?
-        else {
-            return None;
-        };
-        let enemy_team = match target {
-            Some(t) if t.kind == ObjectKind::Unit => sim
-                .actors
-                .get(&t.id)
-                .map(|a| a.placement.team)
-                .or_else(|| self.last_team.get(&self.numbering.unit(t.id)).copied()),
-            Some(t) if t.kind == ObjectKind::Building => sim
-                .buildings
-                .iter()
-                .find(|b| b.building_id == t.id)
-                .map(|b| b.team_id)
-                .or_else(|| {
-                    self.first.as_ref().and_then(|f| {
-                        f.buildings
-                            .iter()
-                            .find(|b| b.building_id == t.id)
-                            .map(|b| b.team_id)
-                    })
-                }),
-            _ => None,
-        }
-        .or_else(|| {
-            absorbed_by.and_then(|ab| {
-                if ab.kind == ObjectKind::Shield {
-                    self.shields.get(&ab.id).map(|s| s.team_id).or_else(|| {
-                        sim.shield_states()
-                            .into_iter()
-                            .find(|s| s.shield_id == ab.id)
-                            .map(|s| s.team_id)
-                    })
-                } else {
-                    None
-                }
-            })
-        });
-        enemy_team.map(|et| (u32::from(et == 0), *position))
-    }
-
-    fn record_missile_event(
-        &mut self,
-        sim: &Simulation,
-        tick: u32,
-        e: &Event,
-        tick_events: &[Event],
-    ) {
-        match &e.payload {
-            EventPayload::ProjectileReleased {
-                skill_slot: None,
-                weapon_index: None,
-            } if e.source.is_none() => {
-                if let Some(subj) = e.subject
-                    && subj.kind == ObjectKind::Projectile
-                {
-                    let resolved =
-                        if let Some(proj) = sim.projectiles.iter().find(|p| p.id == subj.id) {
-                            Some((
-                                proj.team,
-                                QVec3 {
-                                    x: proj.x_q32,
-                                    y: proj.y_q32,
-                                    z: proj.z_q32,
-                                },
-                            ))
-                        } else {
-                            self.resolve_same_tick_missile(sim, subj, e.target, tick_events)
-                        };
-
-                    if let Some((team_id, spawn_position)) = resolved {
-                        let idx = self.expanded.missiles.len();
-                        self.expanded.missiles.push(MissileEvidence {
-                            projectile_id: subj.id,
-                            team_id,
-                            triggered_tick: tick,
-                            resolved_tick: None,
-                            spawn_position,
-                            target: e.target.map(|r| canonical(&self.numbering, r)),
-                            damage_real: 0,
-                            kills: 0,
-                            intercepted: false,
-                            absorbed_by: None,
-                        });
-                        self.missile_index.insert(subj.id, idx);
-                    }
-                }
-            }
-            EventPayload::Damage { amount, .. } => {
-                if let Some(src) = e.source
-                    && src.kind == ObjectKind::Projectile
-                    && let Some(&idx) = self.missile_index.get(&src.id)
-                {
-                    self.expanded.missiles[idx].damage_real += i64::from(*amount);
-                }
-            }
-            EventPayload::UnitDied { .. } => {
-                if let Some(src) = e.source
-                    && src.kind == ObjectKind::Projectile
-                    && let Some(&idx) = self.missile_index.get(&src.id)
-                {
-                    self.expanded.missiles[idx].kills += 1;
-                }
-            }
-            EventPayload::ProjectileRemoved {
-                absorbed_by,
-                intercepted,
-                ..
-            } => {
-                if let Some(subj) = e.subject
-                    && subj.kind == ObjectKind::Projectile
-                    && let Some(&idx) = self.missile_index.get(&subj.id)
-                {
-                    self.expanded.missiles[idx].resolved_tick = Some(tick);
-                    self.expanded.missiles[idx].intercepted = *intercepted;
-                    self.expanded.missiles[idx].absorbed_by =
-                        absorbed_by.map(|r| canonical(&self.numbering, r));
-                }
-            }
-            _ => {}
-        }
-    }
     fn events(&mut self, plan: &mut ObservationPlan, tick: u32, events: &[Event]) {
         let mut hits = BTreeMap::new();
         for (ordinal, e) in events.iter().enumerate() {
@@ -1254,24 +1140,24 @@ impl BattleObserver {
                 && let Some(subject) = e.subject
             {
                 match e.payload {
-                    EventPayload::UnitCreated {
-                        team_id,
-                        formation_id,
-                        ..
-                    } => {
+                    EventPayload::UnitCreated { team_id, .. }
+                    | EventPayload::ShieldCreated { team_id, .. } => {
                         self.identities
-                            .insert(subject, (Some(Seat::of(team_id)), Some(formation_id)));
+                            .insert(subject, (Some(Seat::of(team_id)), None));
                     }
                     EventPayload::UnitTeamChanged { new_team_id, .. } => {
-                        self.identities.entry(subject).or_default().0 = Some(Seat::of(new_team_id));
+                        let formation =
+                            self.deployment
+                                .get(&subject.id)
+                                .and_then(|&(team, formation)| {
+                                    (team == new_team_id).then_some(formation)
+                                });
+                        self.identities
+                            .insert(subject, (Some(Seat::of(new_team_id)), formation));
                     }
                     EventPayload::TerrainCreated { team_id, .. } => {
                         self.identities
                             .insert(subject, (team_id.map(Seat::of), None));
-                    }
-                    EventPayload::ShieldCreated { team_id, .. } => {
-                        self.identities
-                            .insert(subject, (Some(Seat::of(team_id)), None));
                     }
                     EventPayload::UnitDied { .. } => {
                         if let Some(death) = self.opening_deaths.get_mut(&subject.id) {
@@ -1292,7 +1178,7 @@ impl BattleObserver {
                 event: e,
                 object: e.subject.map(|o| canonical(&self.numbering, o)),
                 side,
-                formation: formation.map(|f| self.numbering.formation(f)),
+                formation,
                 numbering: &self.numbering,
                 last_hit: e.subject.and_then(|o| hits.get(&o)).copied(),
             };
@@ -1314,9 +1200,9 @@ impl BattleObserver {
 
     fn evidence(self, sim: &Simulation, settled: bool) -> Result<Option<SettlementEvidence>> {
         Ok(if self.full && settled {
-            let mut settlement = sim.settlement()?;
-            self.numbering.apply_settlement(&mut settlement);
+            let settlement = sim.settlement()?;
             Some(SettlementEvidence {
+                identities: sim.identities(&self.numbering),
                 first: self.first.ok_or_else(|| Error::new("missing first tick"))?,
                 last: self
                     .last

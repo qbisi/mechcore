@@ -2,8 +2,9 @@
 #
 # Blue drops the Rhino among red's Crawlers. On joining, on tick 48, it deals
 # its full life to every unit its 11 metres reach: twelve Crawlers die for
-# their 250 each, credited to no one on blue's side, and the Rhino loses the
-# 3000 they lost, counted under a recorder of its own. Blue's Marksman takes
+# their 250 each. The damage events name Rhino Assault as the source, while
+# no blue formation gets the damage credit. The Rhino's own unit recorder
+# counts the 3000 life it loses in return. Blue's Marksman takes
 # the kills' experience. Red's units find the Rhino from tick 49, and before
 # it joined, a Crawler already turned aside from it on tick 32.
 
@@ -34,4 +35,4 @@ outcome:
     - {index: 1, exp: 66}
     - {index: 2, exp: 216}
 ticks: 340
-hash: 27:74a8d8bdd3371eac2b267a583c5285dc5fa6e5e3f3511f88d501b7ccce72a690
+hash: 28:13265f5f5e4616ed247ff9a7770f7324bec885bb82413c776244c63e96bed37b

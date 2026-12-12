@@ -1,7 +1,7 @@
 # Replay 2328_20261007--201477097, round 4, map 1011. Red's Steel Ball 370
-# lays its beam on blue's Crawler 117 for one blow, whose ramp deals nothing,
+# lays its beam on blue's Hound 117 for one blow, whose ramp deals nothing,
 # and turns away; Steel Balls 373 and 368 of the formation beside it burn the
-# Crawler down, and 373 kills it on tick 715. The blow that dealt nothing is
+# Hound down, and 373 kills it on tick 715. The blow that dealt nothing is
 # no hit, so formation 32 takes no share and formation 31 the whole pool.
 
 kind: fight
@@ -108,4 +108,4 @@ outcome:
     - {index: 0, retained: false}
     - {index: 1, retained: false}
 ticks: 1419
-hash: 27:ee092e1f5d33854cfd9533d92bad7bf7240ae5df6a27bad982a0ae5d8a2aca13
+hash: 28:7fe15e80aef81a8ab619f37e04db0ddadaa9836dc715cd5dab32a2cc18df471f

@@ -13,21 +13,18 @@
 //! other an MCFR on disk, both read as a [`Recording`], so what turns one into
 //! a fight document, and a match's next position, is written once, here.
 
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    path::Path,
-};
+use std::{collections::BTreeMap, path::Path};
 
 use mechcore_document::{
     BattleSkillEntry, Fight, FightHash, FightKind, FightOutcome, InterceptorOutcome, Layout,
-    MissileOutcome, OilOutcome, OutcomeSide, Position, ShieldOutcome, ShieldSource, Source,
-    Standing, UnitOutcome, reactor_damage,
+    MissileOutcome, OilOutcome, OutcomeSide, ShieldOutcome, ShieldSource, Source, Standing,
+    UnitOutcome, reactor_damage,
 };
 use mechcore_mcfr::{
-    EventPayload, McfrReader, ObjectKind, Producer, Recording, ShieldRoundPolicy, ShieldSourceKind,
-    ShieldState, TerrainType, WorldSnapshot,
+    EventPayload, Identities, McfrReader, Producer, Recording, ShieldOrigin, ShieldRoundPolicy,
+    ShieldState, TerrainOrigin, TerrainType, WorldSnapshot,
 };
-use mechcore_simulation::{CreatedUnitEvidence, ExpandedEvidence, MissileEvidence};
+use mechcore_simulation::ExpandedEvidence;
 
 use crate::{
     cli::Failure,
@@ -38,16 +35,6 @@ use crate::{
 
 /// `FPoint`'s one, the recording's fixed point.
 const ONE: i64 = 1 << 32;
-
-/// How far a Sticky Oil Bomb's point may stand from the line its control
-/// points span, raw. The build steps along the line with a fixed-point square
-/// root and clamp, so its five inner points differ slightly from linear
-/// interpolation; this bound only refuses a point that belongs to no such
-/// line.
-const OIL_POINT_REACH: i64 = 1 << 16;
-
-/// The seven points a Sticky Oil Bomb's line expands into.
-const OIL_POINTS: i64 = 7;
 
 /// A recording read for what its fight decided.
 pub(crate) struct Reading {
@@ -63,6 +50,7 @@ pub(crate) struct Reading {
 }
 
 struct ExpandedBundle {
+    identities: Identities,
     formations: BTreeMap<u64, (Side, i32)>,
     opened: WorldSnapshot,
     ended: WorldSnapshot,
@@ -131,7 +119,7 @@ fn read_recording(reader: &dyn Recording, expanded: bool) -> Result<Reading, Fai
         mechcore_document::CatalogRegistry::resolve_active_or_embedded(Some(reader.game_build()))
             .map_err(Failure::refused)?;
     catalog.scope_if_needed(|| {
-        let layout = scene::layout(reader)?;
+        let layout = reader.layout().clone();
         let last = reader.terminal_tick();
         let opened = scene::snapshot(reader, FIRST_TICK)?;
         let ended = scene::snapshot(reader, last)?;
@@ -146,13 +134,17 @@ fn read_recording(reader: &dyn Recording, expanded: bool) -> Result<Reading, Fai
         let timeline = if expanded {
             Timeline::read_expanded(reader, &opened, &ended)?
         } else {
-            Timeline::read(reader, &opened)?
+            Timeline {
+                shields: BTreeMap::new(),
+                expanded: None,
+            }
         };
         read_parts(
             layout,
             &opened,
             ended,
             timeline,
+            reader.identities(),
             reader.settlement(),
             last,
             source,
@@ -178,6 +170,7 @@ pub(crate) fn observed(
                 shields: facts.shields,
                 expanded: None,
             },
+            &facts.identities,
             &facts.settlement,
             tick,
             Source::Simulator,
@@ -204,6 +197,7 @@ pub(crate) fn observed_expanded(
                 shields: facts.shields,
                 expanded: Some(facts.expanded),
             },
+            &facts.identities,
             &facts.settlement,
             tick,
             Source::Simulator,
@@ -219,13 +213,14 @@ fn read_parts(
     opened: &WorldSnapshot,
     mut ended: WorldSnapshot,
     timeline: Timeline,
+    identities: &Identities,
     settlement: &mechcore_mcfr::Settlement,
     last: u32,
     source: Source,
     hash: Option<FightHash>,
 ) -> Result<Reading, Failure> {
     ended.formations.clone_from(&settlement.formations);
-    let formations = scene::formations(&layout, opened)?;
+    let formations = scene::formations(identities);
 
     let mut unresolved = Vec::new();
     let scores = scores(settlement)?;
@@ -240,7 +235,7 @@ fn read_parts(
         formations: &formations,
         opened,
         ended: &ended,
-        timeline: &timeline,
+        identities,
     };
     let sides = Side::BOTH.map(|side| {
         let mut unresolved_here = Vec::new();
@@ -256,6 +251,7 @@ fn read_parts(
     unresolved.extend(blue_unresolved);
     unresolved.extend(red_unresolved);
     let expanded = timeline.expanded.map(|exp| ExpandedBundle {
+        identities: identities.clone(),
         formations,
         opened: opened.clone(),
         ended,
@@ -327,6 +323,7 @@ impl Reading {
                 red: red.clone(),
             };
             let ctx = ExpandedContext {
+                identities: &bundle.identities,
                 layout: &layout_for_ctx,
                 formations: &bundle.formations,
                 opened: &bundle.opened,
@@ -513,35 +510,6 @@ struct Timeline {
 }
 
 impl Timeline {
-    fn read(reader: &dyn Recording, opened: &WorldSnapshot) -> Result<Self, Failure> {
-        let mut timeline = Self {
-            shields: BTreeMap::new(),
-            expanded: None,
-        };
-        for shield in &opened.shields {
-            timeline.shields.insert(shield.shield_id, shield.clone());
-        }
-        for tick in FIRST_TICK..=reader.terminal_tick() {
-            let events = reader.events(tick).map_err(|error| {
-                Failure::refused(format!("recording has no events at tick {tick}: {error}"))
-            })?;
-            let shielded = events.events.iter().any(|event| {
-                event
-                    .subject
-                    .is_some_and(|subject| subject.kind == ObjectKind::Shield)
-                    && matches!(event.payload, EventPayload::ShieldCreated { .. })
-            });
-            if !shielded {
-                continue;
-            }
-            let state = scene::snapshot(reader, tick)?;
-            for shield in state.shields {
-                timeline.shields.entry(shield.shield_id).or_insert(shield);
-            }
-        }
-        Ok(timeline)
-    }
-
     fn read_expanded(
         reader: &dyn Recording,
         opened: &WorldSnapshot,
@@ -553,22 +521,6 @@ impl Timeline {
             shields.insert(shield.shield_id, shield.clone());
         }
         let mut expanded = ExpandedEvidence::default();
-        let mut last_team = BTreeMap::new();
-        let mut missile_index: BTreeMap<u64, usize> = BTreeMap::new();
-
-        for unit in &opened.live_units {
-            last_team.insert(unit.unit_id, unit.original_team_id);
-            expanded.units_seen_live.insert(unit.unit_id);
-            expanded
-                .unit_max_life
-                .insert(unit.unit_id, unit.life.maximum);
-        }
-        for building in &opened.buildings {
-            expanded
-                .building_max_life
-                .insert(building.building_id, building.life.maximum);
-        }
-
         for tick in FIRST_TICK..=last {
             let state_owned;
             let state = if tick == FIRST_TICK {
@@ -583,22 +535,16 @@ impl Timeline {
                 Failure::refused(format!("recording has no events at tick {tick}: {error}"))
             })?;
 
-            record_expanded_tick(
-                tick,
-                &events.events,
-                opened,
-                state,
-                &mut shields,
-                &mut expanded,
-                &mut last_team,
-                &mut missile_index,
-            );
-
-            if tick == last {
-                for building in &ended.buildings {
-                    expanded
-                        .building_max_life
-                        .insert(building.building_id, building.life.maximum);
+            expanded.record_tick(tick, state, &events.events, reader.identities());
+            if events
+                .events
+                .iter()
+                .any(|e| matches!(e.payload, EventPayload::ShieldCreated { .. }))
+            {
+                for shield in &state.shields {
+                    shields
+                        .entry(shield.shield_id)
+                        .or_insert_with(|| shield.clone());
                 }
             }
         }
@@ -610,323 +556,12 @@ impl Timeline {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn record_expanded_tick(
-    tick: u32,
-    tick_events: &[mechcore_mcfr::Event],
-    opened: &WorldSnapshot,
-    state: &WorldSnapshot,
-    shields: &mut BTreeMap<u64, ShieldState>,
-    expanded: &mut ExpandedEvidence,
-    last_team: &mut BTreeMap<u64, u32>,
-    missile_index: &mut BTreeMap<u64, usize>,
-) {
-    let shielded = tick_events.iter().any(|event| {
-        event
-            .subject
-            .is_some_and(|subject| subject.kind == ObjectKind::Shield)
-            && matches!(event.payload, EventPayload::ShieldCreated { .. })
-    });
-    if shielded {
-        for shield in &state.shields {
-            shields
-                .entry(shield.shield_id)
-                .or_insert_with(|| shield.clone());
-        }
-    }
-
-    let mut same_tick_damage: BTreeMap<u64, i32> = BTreeMap::new();
-    for event in tick_events {
-        record_expanded_event(
-            tick,
-            event,
-            tick_events,
-            opened,
-            state,
-            shields,
-            expanded,
-            last_team,
-            missile_index,
-            &mut same_tick_damage,
-        );
-    }
-
-    for unit in &state.live_units {
-        expanded.units_seen_live.insert(unit.unit_id);
-        if unit.rebirth_count > 0 && unit.team_id == unit.original_team_id {
-            expanded.units_seen_reborn_on_orig.insert(unit.unit_id);
-        }
-        expanded
-            .unit_max_life
-            .insert(unit.unit_id, unit.life.maximum);
-        if let Some(&prev) = last_team.get(&unit.unit_id) {
-            if prev != unit.team_id {
-                expanded
-                    .unit_team_changes
-                    .entry(unit.unit_id)
-                    .or_default()
-                    .push((tick, prev, unit.team_id));
-                last_team.insert(unit.unit_id, unit.team_id);
-            }
-        } else {
-            last_team.insert(unit.unit_id, unit.team_id);
-        }
-    }
-
-    for (uid, dmg) in same_tick_damage {
-        if expanded
-            .unit_deaths
-            .get(&uid)
-            .is_some_and(|ticks| ticks.contains(&tick))
-            && !expanded.units_seen_live.contains(&uid)
-        {
-            expanded.unit_max_life.entry(uid).or_insert(dmg);
-        }
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn record_expanded_event(
-    tick: u32,
-    event: &mechcore_mcfr::Event,
-    tick_events: &[mechcore_mcfr::Event],
-    opened: &WorldSnapshot,
-    state: &WorldSnapshot,
-    shields: &BTreeMap<u64, ShieldState>,
-    expanded: &mut ExpandedEvidence,
-    last_team: &mut BTreeMap<u64, u32>,
-    missile_index: &mut BTreeMap<u64, usize>,
-    same_tick_damage: &mut BTreeMap<u64, i32>,
-) {
-    match event.payload {
-        EventPayload::UnitCreated {
-            formation_id,
-            position,
-            team_id,
-            unit_type_id,
-        } => {
-            if let Some(subj) = event.subject
-                && subj.kind == ObjectKind::Unit
-            {
-                expanded.unit_created.push(CreatedUnitEvidence {
-                    unit_id: subj.id,
-                    formation_id,
-                    team_id,
-                    unit_type_id,
-                    tick,
-                    position,
-                });
-                last_team.entry(subj.id).or_insert(team_id);
-            }
-        }
-        EventPayload::BuildingDestroyed { .. } => {
-            if let Some(subj) = event.subject
-                && subj.kind == ObjectKind::Building
-            {
-                expanded
-                    .building_destroyed_tick
-                    .entry(subj.id)
-                    .or_insert(tick);
-            }
-        }
-        EventPayload::ShieldDestroyed { .. } => {
-            if let Some(subj) = event.subject
-                && subj.kind == ObjectKind::Shield
-            {
-                expanded
-                    .shield_destroyed_tick
-                    .entry(subj.id)
-                    .or_insert(tick);
-            }
-        }
-        EventPayload::Damage { amount, .. } => {
-            if let Some(tgt) = event.target
-                && tgt.kind == ObjectKind::Unit
-            {
-                *same_tick_damage.entry(tgt.id).or_default() += amount;
-            }
-            record_expanded_missile_event(
-                tick,
-                event,
-                tick_events,
-                opened,
-                state,
-                shields,
-                last_team,
-                expanded,
-                missile_index,
-            );
-        }
-        EventPayload::UnitDied { .. } => {
-            if let Some(subj) = event.subject
-                && subj.kind == ObjectKind::Unit
-            {
-                expanded.unit_deaths.entry(subj.id).or_default().push(tick);
-            }
-            record_expanded_missile_event(
-                tick,
-                event,
-                tick_events,
-                opened,
-                state,
-                shields,
-                last_team,
-                expanded,
-                missile_index,
-            );
-        }
-        _ => record_expanded_missile_event(
-            tick,
-            event,
-            tick_events,
-            opened,
-            state,
-            shields,
-            last_team,
-            expanded,
-            missile_index,
-        ),
-    }
-}
-
-fn resolve_same_tick_recorded_missile(
-    subj: mechcore_mcfr::ObjectRef,
-    target: Option<mechcore_mcfr::ObjectRef>,
-    tick_events: &[mechcore_mcfr::Event],
-    opened: &WorldSnapshot,
-    shields: &BTreeMap<u64, ShieldState>,
-    last_team: &BTreeMap<u64, u32>,
-) -> Option<(u32, mechcore_mcfr::QVec3)> {
-    let mechcore_mcfr::Event {
-        payload:
-            EventPayload::ProjectileRemoved {
-                position,
-                absorbed_by,
-                ..
-            },
-        ..
-    } = tick_events.iter().find(|ev| {
-        ev.subject == Some(subj) && matches!(ev.payload, EventPayload::ProjectileRemoved { .. })
-    })?
-    else {
-        return None;
-    };
-    let enemy_team = match target {
-        Some(t) if t.kind == ObjectKind::Unit => last_team.get(&t.id).copied(),
-        Some(t) if t.kind == ObjectKind::Building => opened
-            .buildings
-            .iter()
-            .find(|b| b.building_id == t.id)
-            .map(|b| b.team_id),
-        _ => None,
-    }
-    .or_else(|| {
-        absorbed_by.and_then(|ab| {
-            if ab.kind == ObjectKind::Shield {
-                shields.get(&ab.id).map(|s| s.team_id)
-            } else {
-                None
-            }
-        })
-    });
-    enemy_team.map(|et| (u32::from(et == 0), *position))
-}
-
-#[allow(clippy::too_many_arguments)]
-fn record_expanded_missile_event(
-    tick: u32,
-    event: &mechcore_mcfr::Event,
-    tick_events: &[mechcore_mcfr::Event],
-    opened: &WorldSnapshot,
-    state: &WorldSnapshot,
-    shields: &BTreeMap<u64, ShieldState>,
-    last_team: &BTreeMap<u64, u32>,
-    expanded: &mut ExpandedEvidence,
-    missile_index: &mut BTreeMap<u64, usize>,
-) {
-    match event.payload {
-        EventPayload::ProjectileReleased {
-            skill_slot: None,
-            weapon_index: None,
-        } if event.source.is_none() => {
-            if let Some(subj) = event.subject
-                && subj.kind == ObjectKind::Projectile
-            {
-                let resolved = if let Some(proj) = state
-                    .projectiles
-                    .iter()
-                    .find(|p| p.projectile_id == subj.id)
-                {
-                    Some((proj.team_id, proj.position))
-                } else {
-                    resolve_same_tick_recorded_missile(
-                        subj,
-                        event.target,
-                        tick_events,
-                        opened,
-                        shields,
-                        last_team,
-                    )
-                };
-
-                if let Some((team_id, spawn_position)) = resolved {
-                    let idx = expanded.missiles.len();
-                    expanded.missiles.push(MissileEvidence {
-                        projectile_id: subj.id,
-                        team_id,
-                        triggered_tick: tick,
-                        resolved_tick: None,
-                        spawn_position,
-                        target: event.target,
-                        damage_real: 0,
-                        kills: 0,
-                        intercepted: false,
-                        absorbed_by: None,
-                    });
-                    missile_index.insert(subj.id, idx);
-                }
-            }
-        }
-        EventPayload::Damage { amount, .. } => {
-            if let Some(src) = event.source
-                && src.kind == ObjectKind::Projectile
-                && let Some(&idx) = missile_index.get(&src.id)
-            {
-                expanded.missiles[idx].damage_real += i64::from(amount);
-            }
-        }
-        EventPayload::UnitDied { .. } => {
-            if let Some(src) = event.source
-                && src.kind == ObjectKind::Projectile
-                && let Some(&idx) = missile_index.get(&src.id)
-            {
-                expanded.missiles[idx].kills += 1;
-            }
-        }
-        EventPayload::ProjectileRemoved {
-            absorbed_by,
-            intercepted,
-            ..
-        } => {
-            if let Some(subj) = event.subject
-                && subj.kind == ObjectKind::Projectile
-                && let Some(&idx) = missile_index.get(&subj.id)
-            {
-                expanded.missiles[idx].resolved_tick = Some(tick);
-                expanded.missiles[idx].intercepted = intercepted;
-                expanded.missiles[idx].absorbed_by = absorbed_by;
-            }
-        }
-        _ => {}
-    }
-}
-
 /// What every reading of one side is taken against.
 struct Scene<'a> {
     formations: &'a BTreeMap<u64, (Side, i32)>,
     opened: &'a WorldSnapshot,
     ended: &'a WorldSnapshot,
-    timeline: &'a Timeline,
+    identities: &'a Identities,
 }
 
 /// The team a side is recorded under.
@@ -935,13 +570,6 @@ const fn team(side: Side) -> u32 {
         Side::Blue => 0,
         Side::Red => 1,
     }
-}
-
-/// Where a layout position stands in the world, in the recording's raw fixed
-/// point.
-fn raw(position: Position, side: Side) -> (i64, i64) {
-    let (x, z) = scene::world(position, side);
-    (x * ONE, z * ONE)
 }
 
 /// The native scores, recorded after exit independently of combat ticks.
@@ -1072,40 +700,6 @@ fn contraptions(
         .collect()
 }
 
-/// Whether the shield standing at `position` when the fight opens still
-/// stands when it ends.
-///
-/// A shield stands until it is destroyed and resets between rounds, so one
-/// the recording still holds at its last tick carries on, spent or not; one
-/// the build destroys as the round ends does not. `taken` are shields another
-/// entry already answers for.
-fn standing_shield(
-    scene: &Scene,
-    side: Side,
-    source: ShieldSourceKind,
-    position: (i64, i64),
-    taken: &[u64],
-) -> Result<bool, String> {
-    let found: Vec<&ShieldState> = scene
-        .opened
-        .shields
-        .iter()
-        .filter(|shield| {
-            shield.team_id == team(side)
-                && shield.source_kind == source
-                && (shield.position.x, shield.position.z) == position
-                && !taken.contains(&shield.shield_id)
-        })
-        .collect();
-    let [shield] = found[..] else {
-        return Err(format!(
-            "the fight opens with {} shields of its kind where it stands",
-            found.len()
-        ));
-    };
-    Ok(stands(scene.ended, shield.shield_id))
-}
-
 /// Whether a shield stands at the end and carries into the next round.
 fn stands(ended: &WorldSnapshot, shield: u64) -> bool {
     ended.shields.iter().any(|standing| {
@@ -1114,83 +708,30 @@ fn stands(ended: &WorldSnapshot, shield: u64) -> bool {
     })
 }
 
-/// Each `battle_skills` entry with what the fight left of it.
-///
-/// A standing shield is read as a shield contraption is, from the shields of
-/// the commander-skill source. A standing oil area is in its last round and
-/// carries nothing. A Shield Airdrop released this round is retained when a
-/// commander-skill shield of the side stands where it was released at the
-/// end; a Sticky Oil Bomb released this round leaves the points of its line
-/// the fight created and still holds as oil that outlives the round. Every
-/// other release carries nothing.
+/// Identify each standing object by its layout ordinal, including repeated
+/// releases at exactly the same point.
 fn battle_skills(
     layout: &Layout,
     side: Side,
     scene: &Scene,
     unresolved: &mut Vec<String>,
 ) -> Vec<Option<BattleSkillOutcomeReading>> {
-    let entries = &scene::side_of(layout, side).battle_skills;
-    // A shield a standing entry answers for is not also a release's.
-    let mut standing_ids = Vec::new();
-    for entry in entries {
-        if let BattleSkillEntry::Standing(Standing::Shield { position }) = entry {
-            let position = raw(*position, side);
-            standing_ids.extend(
-                scene
-                    .opened
-                    .shields
-                    .iter()
-                    .filter(|shield| {
-                        shield.team_id == team(side)
-                            && shield.source_kind == ShieldSourceKind::CommanderSkill
-                            && (shield.position.x, shield.position.z) == position
-                    })
-                    .map(|shield| shield.shield_id),
-            );
-        }
-    }
-    // Where this round's Shield Airdrops dropped, and how many at each place.
-    let place = |positions: &[Position]| -> Vec<(i32, i32)> {
-        positions
-            .iter()
-            .map(|position| (position.x, position.y))
-            .collect()
-    };
-    let mut dropped_at: BTreeMap<Vec<(i32, i32)>, usize> = BTreeMap::new();
-    for entry in entries {
-        if let BattleSkillEntry::Release(release) = entry
-            && release.type_name == "shield_airdrop"
-        {
-            *dropped_at.entry(place(&release.positions)).or_default() += 1;
-        }
-    }
-    entries
+    let ids = scene.identities;
+    scene::side_of(layout, side)
+        .battle_skills
         .iter()
         .enumerate()
         .map(|(at, entry)| {
-            let answer = match entry {
-                BattleSkillEntry::Standing(standing) => match standing {
-                    Standing::Shield { position } => standing_shield(
-                        scene,
-                        side,
-                        ShieldSourceKind::CommanderSkill,
-                        raw(*position, side),
-                        &[],
-                    )
-                    .map(|retained| (retained, BTreeMap::new())),
-                    Standing::Oil(_) => Ok((true, BTreeMap::new())),
-                },
-                BattleSkillEntry::Release(release) => match release.type_name.as_str() {
-                    "shield_airdrop" if dropped_at[&place(&release.positions)] > 1 => Err(
-                        "another Shield Airdrop is released at the same place, and one shield \
-                         there cannot answer for both"
-                            .to_owned(),
-                    ),
-                    "shield_airdrop" => airdrop(scene, side, &release.positions, &standing_ids)
-                        .map(|retained| (retained, BTreeMap::new())),
-                    "sticky_oil_bomb" => oil(scene, side, &release.positions),
-                    _ => Ok((true, BTreeMap::new())),
-                },
+            let answer = match entry_name(entry) {
+                "shield_airdrop" => {
+                    let retained = skill_shield(ids, team(side), at)
+                        .is_some_and(|s| stands(scene.ended, s.shield_id));
+                    Ok((retained, BTreeMap::new()))
+                }
+                "sticky_oil_bomb" if matches!(entry, BattleSkillEntry::Release(_)) => {
+                    oil(scene, side, at)
+                }
+                _ => Ok((true, BTreeMap::new())),
             };
             answer
                 .map_err(|reason| {
@@ -1205,6 +746,30 @@ fn battle_skills(
         .collect()
 }
 
+pub(crate) fn skill_shield(
+    ids: &Identities,
+    team: u32,
+    ordinal: usize,
+) -> Option<&mechcore_mcfr::ShieldIdentity> {
+    let skill = ids
+        .skills
+        .iter()
+        .find(|s| s.team_id == team && s.layout_ordinal as usize == ordinal);
+    ids.shields.iter().find(|s| {
+        s.team_id == team
+            && match s.source {
+                ShieldOrigin::CommanderSkill {
+                    layout_ordinal: Some(at),
+                    ..
+                } => at as usize == ordinal,
+                ShieldOrigin::CommanderSkill {
+                    skill_id: Some(id), ..
+                } => skill.is_some_and(|skill| skill.skill_id == id),
+                _ => false,
+            }
+    })
+}
+
 fn entry_name(entry: &BattleSkillEntry) -> &str {
     match entry {
         BattleSkillEntry::Release(release) => &release.type_name,
@@ -1213,103 +778,31 @@ fn entry_name(entry: &BattleSkillEntry) -> &str {
     }
 }
 
-/// Whether the shield a Shield Airdrop released this round stands at the
-/// fight's end: a commander-skill shield of the side, at the release's one
-/// position, that no standing entry answers for. The fight may have made
-/// one and destroyed it, or never made one; either way none stands.
-fn airdrop(
-    scene: &Scene,
-    side: Side,
-    positions: &[Position],
-    standing: &[u64],
-) -> Result<bool, String> {
-    let [position] = positions else {
-        return Err(format!(
-            "a release names {} positions, and a Shield Airdrop drops one shield",
-            positions.len()
-        ));
-    };
-    let position = raw(*position, side);
-    let made: Vec<u64> = scene
-        .timeline
-        .shields
-        .values()
-        .filter(|shield| {
-            shield.team_id == team(side)
-                && shield.source_kind == ShieldSourceKind::CommanderSkill
-                && (shield.position.x, shield.position.z) == position
-                && !standing.contains(&shield.shield_id)
-        })
-        .map(|shield| shield.shield_id)
-        .collect();
-    if made.len() > 1 {
-        return Err(format!(
-            "the fight made {} shields where it dropped one",
-            made.len()
-        ));
-    }
-    Ok(made.iter().any(|shield| stands(scene.ended, *shield)))
-}
-
-/// What a Sticky Oil Bomb released this round leaves: whether any of its
-/// points does, and `grid_rows` for those that do, in the side's own frame.
-///
-/// Its seven points lie on the line between its two positions, and each the
-/// fight created is an oil terrain of the side at one of them. One that still
-/// stands at the end with a round left to run carries into the next round,
-/// whole when it holds no grid, and as its grid's rows when it does.
-fn oil(
-    scene: &Scene,
-    side: Side,
-    positions: &[Position],
-) -> Result<(bool, BTreeMap<u32, Vec<u32>>), String> {
-    let [start, end] = positions else {
-        return Err(format!(
-            "a release names {} positions, and a Sticky Oil Bomb's line two",
-            positions.len()
-        ));
-    };
-    let (start, end) = (raw(*start, side), raw(*end, side));
-    let points: Vec<(i64, i64)> = (0..OIL_POINTS)
-        .map(|index| {
-            let along = |from: i64, to: i64| {
-                let step = i128::from(to - from) * i128::from(index) / i128::from(OIL_POINTS - 1);
-                from + i64::try_from(step).unwrap_or(0)
-            };
-            (along(start.0, end.0), along(start.1, end.1))
-        })
-        .collect();
-    let there_before: BTreeSet<u64> = scene
-        .opened
-        .terrains
+fn oil(scene: &Scene, side: Side, ordinal: usize) -> Result<BattleSkillOutcomeReading, String> {
+    let ids = scene.identities;
+    let release = ids
+        .skills
         .iter()
-        .map(|terrain| terrain.terrain_id)
-        .collect();
+        .find(|s| s.team_id == team(side) && s.layout_ordinal as usize == ordinal)
+        .ok_or("missing skill identity")?;
     let mut grid_rows = BTreeMap::new();
-    for terrain in scene.ended.terrains.iter().filter(|terrain| {
-        terrain.terrain_type == TerrainType::Oil
-            && terrain.team_id == Some(team(side))
-            && !there_before.contains(&terrain.terrain_id)
-    }) {
-        let beside: Vec<usize> = points
+    for terrain in &scene.ended.terrains {
+        if terrain.terrain_type != TerrainType::Oil || terrain.remaining_rounds.unwrap_or(0) == 0 {
+            continue;
+        }
+        let identity = ids
+            .terrains
             .iter()
-            .enumerate()
-            .filter(|(_, point)| {
-                (terrain.position.x - point.0).abs() <= OIL_POINT_REACH
-                    && (terrain.position.z - point.1).abs() <= OIL_POINT_REACH
-            })
-            .map(|(index, _)| index)
-            .collect();
-        let point = match beside[..] {
-            [] => continue,
-            [point] => u32::try_from(point).unwrap_or(u32::MAX),
-            _ => {
-                return Err(format!(
-                    "an oil terrain stands on points {beside:?} at once"
-                ));
-            }
+            .find(|t| t.terrain_id == terrain.terrain_id)
+            .ok_or("missing terrain identity")?;
+        let TerrainOrigin::BattleSkill {
+            skill_id,
+            sub_index: point,
+        } = identity.origin
+        else {
+            continue;
         };
-        if terrain.remaining_rounds.unwrap_or(0) == 0 {
+        if skill_id != release.skill_id {
             continue;
         }
         let rows = match &terrain.grid {

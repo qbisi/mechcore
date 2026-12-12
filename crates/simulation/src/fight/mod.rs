@@ -58,6 +58,7 @@ mod experience;
 mod explosion;
 mod fly;
 mod grid;
+mod identities;
 mod ignore_buff;
 mod important_unit;
 mod intercept;
@@ -522,15 +523,11 @@ fn carried_shields(actors: &ActorMap) -> Vec<shield::CarriedShieldPlacement> {
 const CONSTRUCTION_BUILDING_TYPE: u32 = 3;
 
 /// The identities the fight hands out as it goes: to projectiles, and to the
-/// units and formations that join it.
+/// units that join it.
 struct Identities {
     /// The projectiles', and every other object's the recording numbers.
     objects: IdentityAllocator,
-    /// The identity the next unit to join takes, and its formation's.
     next_unit: u64,
-    next_formation: u64,
-    /// The recorder's unit-keyed formation survives a return to its team.
-    turned_formations: BTreeMap<u64, u64>,
 }
 
 /// `FightingState` as the fight ends: the step it stops on, and what its end
@@ -647,26 +644,6 @@ impl ActorMap {
         self.overflow.insert(id, actor)
     }
 
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "checked against DENSE_LIMIT (65536)"
-    )]
-    pub(in crate::fight) fn remove(&mut self, id: &u64) -> Option<Actor> {
-        let key = *id;
-        if key < Self::DENSE_LIMIT {
-            let prev = self
-                .slots
-                .get_mut(key as usize)
-                .and_then(Option::take)
-                .map(|(_, old)| old);
-            if prev.is_some() {
-                self.dense_len -= 1;
-            }
-            return prev;
-        }
-        self.overflow.remove(id)
-    }
-
     pub(in crate::fight) fn iter(&self) -> impl Iterator<Item = (&u64, &Actor)> {
         self.slots
             .iter()
@@ -761,6 +738,8 @@ impl FromIterator<(u64, Actor)> for ActorMap {
 }
 
 struct Simulation {
+    manifest: mechcore_mcfr::Identities,
+    fallen_sources: BTreeMap<u64, (Option<ObjectRef>, u32)>,
     actors: ActorMap,
     /// `TeamTranslationSystem.translatingDatas`, which a `SyncDictionary`
     /// keeps in the order of its keys: two units due on one tick are turned
@@ -779,9 +758,6 @@ struct Simulation {
     /// `GRTimerManager` timers of their `HitEffectControl`s.
     chains: Vec<chain::ChainJump>,
     turned_fallen: Vec<u64>,
-    /// The units a beam turned on this tick, whose formations of their own
-    /// the recorder numbers as it records the tick.
-    turned_unnamed: Vec<u64>,
     /// `DeadEffectSystem.deadEffectMeches` of `DeadExplosiveController`: the
     /// units with an explosion that died this tick, in the order they died,
     /// and whether each took its own life.
@@ -1006,9 +982,10 @@ impl Simulation {
         let productions = production_creators(&actors);
         let mut simulation = Self {
             actors,
+            manifest: mechcore_mcfr::Identities::default(),
+            fallen_sources: BTreeMap::new(),
             translations: Vec::new(),
             turned_fallen: Vec::new(),
-            turned_unnamed: Vec::new(),
             returned_dead: BTreeSet::new(),
             diffusions: Vec::new(),
             chains: Vec::new(),
@@ -1034,8 +1011,6 @@ impl Simulation {
             ids: Identities {
                 objects: IdentityAllocator::new(),
                 next_unit: 0,
-                next_formation: 0,
-                turned_formations: BTreeMap::new(),
             },
             ending: Ending::default(),
             buildings,
@@ -1081,6 +1056,7 @@ impl Simulation {
             search_scratch: SearchScratch::default(),
             prepared_search_cache: PreparedSearchCache::default(),
         };
+        simulation.seed_identities(layout);
         simulation.number_joiners();
         simulation.enter_effects_fight();
         simulation.restore_standing_oil(&layout.standing_oil)?;
@@ -1121,16 +1097,9 @@ impl Simulation {
         Ok(())
     }
 
-    /// A unit joining the fight later takes the next number, and its
-    /// formation the next formation's.
+    /// Dynamic units take the next numbers after the deployed units.
     fn number_joiners(&mut self) {
         self.ids.next_unit = self.actors.keys().max().map_or(1, |id| id + 1);
-        self.ids.next_formation = self
-            .actors
-            .values()
-            .map(|actor| actor.placement.formation_id)
-            .max()
-            .map_or(1, |id| id + 1);
     }
 
     /// What a recording holds of one unit.
@@ -1324,7 +1293,17 @@ impl Simulation {
                 .map(|actor| self.unit_snapshot(actor.placement.unit_id))
                 .collect(),
             rebirths: self.rebirth_states(),
-            projectiles: self.projectiles.iter().map(Projectile::snapshot).collect(),
+            projectiles: self
+                .projectiles
+                .iter()
+                .map(|projectile| {
+                    let mut state = projectile.snapshot();
+                    for shield in &mut state.spawn_containing_shields {
+                        shield.id = self.shield.recorded_id(shield.id);
+                    }
+                    state
+                })
+                .collect(),
             buildings: self
                 .buildings
                 .iter()
@@ -1537,7 +1516,10 @@ impl Simulation {
                     None,
                     None,
                     None,
-                    EventPayload::BuildingDestroyed { position },
+                    EventPayload::BuildingDestroyed {
+                        position,
+                        reason: mechcore_mcfr::BuildingDestroyedReason::TeamDefeated,
+                    },
                 ));
             }
         }
@@ -1692,7 +1674,6 @@ impl Simulation {
         // The rebirth controller after it, and every controller's
         // `PerformDeadEffect` and `Update` before any `OnDead`.
         let dead = std::mem::take(&mut self.dead_exits);
-        let mut made = Vec::new();
         for &unit_id in &dead {
             let technology = self.actors[&unit_id]
                 .placement
@@ -1701,7 +1682,7 @@ impl Simulation {
                 .filter(|_| self.technology_dead_effect_held(unit_id));
             if let Some(summon) = technology {
                 let mut before = Vec::new();
-                made.extend(self.summon_by_technology(unit_id, summon, &mut before)?);
+                self.summon_by_technology(unit_id, summon, &mut before)?;
                 self.support
                     .summoned_events
                     .entry(unit_id)
@@ -1740,7 +1721,7 @@ impl Simulation {
                     let actor = &self.actors[&unit_id];
                     for event in events.iter_mut().chain(self.fallen_buildings.iter_mut()) {
                         if event.subject == Some(actor.object_ref())
-                            && let EventPayload::UnitDied { position } = &mut event.payload
+                            && let EventPayload::UnitDied { position, .. } = &mut event.payload
                         {
                             *position = actor.recorded_position();
                         }
@@ -1751,7 +1732,7 @@ impl Simulation {
                     self.dead_explosions.retain(|&(id, _)| id != unit_id);
                     // `BuffManager.OnMechDead` runs before ExitFight and
                     // OnMechDead listeners, and joins its summons immediately.
-                    made.extend(self.summon_from_the_dead(unit_id)?);
+                    self.summon_from_the_dead(unit_id)?;
                     // FightMech.OnDead deactivates summons itself; ordinary
                     // units are deactivated by DeadEffectSystem after OnDead,
                     // including its travel-finished death listener.
@@ -1792,9 +1773,8 @@ impl Simulation {
             }
         }
         self.dead_actors.clear();
-        self.number_as_recorded(&made);
         // Every death controller runs before any actor's OnDead. Publish
-        // their summons together, once the frame assigned recording IDs;
+        // their summons together in callback order;
         // a buff's summons still belong to its individual OnDead call.
         for unit_id in &dead {
             if let Some((before, _)) = self.support.summoned_events.get_mut(unit_id) {
@@ -2018,21 +1998,6 @@ impl Simulation {
         if !ready_to_finish {
             self.step_rvo();
         }
-        for death in events
-            .iter_mut()
-            .filter(|event| matches!(&event.payload, EventPayload::UnitDied { .. }))
-        {
-            let Some(dead_id) = death
-                .subject
-                .filter(|subject| subject.kind == ObjectKind::Unit)
-                .map(|subject| subject.id)
-            else {
-                continue;
-            };
-            (death.source, death.source_team_id) = self.actors[&dead_id]
-                .last_damage_source
-                .map_or((None, None), |(source, team_id)| (source, Some(team_id)));
-        }
         // The deaths and falls the units' own hits caused come after the
         // rest of the tick, in the order they happened, as
         // `DeadEffectSystem.Update` takes its `deadActors`: a block one
@@ -2125,18 +2090,29 @@ impl Simulation {
                 tree.remove(FightActorRef::Building(building_id));
             }
         }
-        events.append(&mut self.shield.created);
-        // Shield membership is sampled at the boundary. As in the Adapter's
-        // `trace_shield_membership`, departures use identity order, even when
-        // this tick's hits emptied the shields in the opposite order.
-        self.shield.destroyed.sort_by_key(|event| event.subject);
-        events.append(&mut self.shield.destroyed);
+        self.shield.publish(step == 0, &mut events)?;
         events.extend(self.take_terrain_events());
+        // A terrain can apply its first buff before the snapshot numbers it.
+        for event in &mut events {
+            if let Some(source) = &mut event.source
+                && source.kind == ObjectKind::Terrain
+            {
+                source.id = *self
+                    .terrain
+                    .ids
+                    .get(&source.id)
+                    .ok_or_else(|| Error::new("terrain source disappeared before numbering"))?;
+            }
+        }
         // The Adapter resolves projectile trace owners after reading this
         // boundary's live units. Dead owners keep their last observed side,
         // even when death returned the native actor to its original side.
         for actor in self.actors.values_mut().filter(|actor| actor.alive()) {
             actor.last_snapshot_team = actor.placement.team;
+            if actor.summoned {
+                let index = usize::try_from(actor.placement.unit_id - 1).expect("unit index");
+                self.manifest.units[index].initial_max_life = None;
+            }
         }
         for event in &mut events {
             if matches!(
@@ -2298,11 +2274,10 @@ impl Simulation {
     /// A fight that finishes was scored as it left ([`Self::score_the_fight`]).
     /// Forced timeout settles after its last recorded tick; that snapshot
     /// retains unpruned experience, and settlement records the final value.
-    fn close_tick(&mut self, first_formation: u64, events: &mut [Event]) -> Result<()> {
+    fn close_tick(&mut self) -> Result<()> {
         if self.ready_to_finish() {
             self.end_super_deployment()?;
         }
-        self.name_new_formations(first_formation, events);
         self.settle_intervals_if_finishing();
         if self.ready_to_finish() {
             // Skills exit and refresh their clocks before the siege module

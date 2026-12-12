@@ -41,7 +41,15 @@ impl Simulation {
                 actor.z_q32,
             );
             let team = actor.placement.team;
-            self.add_terrain((team, &format!("unit {unit}")), team, spec, position)?;
+            self.add_terrain(
+                (team, &format!("unit {unit}")),
+                team,
+                spec,
+                position,
+                mechcore_mcfr::TerrainOrigin::Unit {
+                    owner: ObjectRef::new(ObjectKind::Unit, unit),
+                },
+            )?;
         }
         Ok(())
     }

@@ -41,12 +41,12 @@ asserts:
   - [62, 1, 37543]
   - [63, 1, 37543]
 - sql: |
-    SELECT tick,type,target__kind,target__id,amount
+    SELECT tick, type, target__kind, target__id, amount, source__kind, source__id
     FROM events
     WHERE tick=62 AND type='damage'
     ORDER BY ordinal;
   rows:
-  - [62, damage, unit, 1, 30279]
-  - [62, damage, unit, 5, 5]
+  - [62, damage, unit, 1, 30279, battle_skill, 1]
+  - [62, damage, unit, 5, 5, unit, 2]
 ticks: 300
-hash: 27:cf25da5ebd4d07b1e3d215b46a5b382df10969f67822fafe74f21d77add750c6
+hash: 28:7a70f3552da962f290c1fa9f0fdaf4a06f1334c50e386b78c93e1368a6d621bb

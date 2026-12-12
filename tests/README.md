@@ -117,8 +117,12 @@ CI verifies every fight: `scripts/check/check-scripts.sh` hands every
 through the simulator and holds it to what the document states. Where the game
 runs, `mechcore verify --backend game` records the fights again and holds each
 recording to its fixture, and `--update` writes back each one the game now
-records differently, which is how every pin moves to a new MCFR format at
-once. Recordings never enter the repository, and are not published anywhere
+records differently. For a format change,
+[`record-fights.py`](../scripts/record-fights.py) with `--update` records
+both producers, compares the trajectory and identity manifest, and verifies
+the candidate made from the game's answers before replacing the fixture.
+Review changed ticks, outcomes and assertion rows against the retained
+recordings. Recordings never enter the repository, and are not published anywhere
 else: what the repository keeps is what reproduces them, the fights and the
 scripts, which any machine with the game records again. The Research section
 of [`AGENTS.md`](../AGENTS.md) says who records them and where a pinned hash
@@ -180,19 +184,22 @@ blocks the mechanism: it lands first, and the mechanism waits.
 `mechcore query <recording> --schema` lists what a recording holds. A few
 things it holds are easy to misread:
 
-- A battle skill's effect names no source: its `buff_applied` events, and an
-  air drop's `damage` and the deaths it causes, carry only the team that
-  released it. A summon is a unit from its `unit_created` on, though it first
-  stands in a snapshot a second later, as it joins the fight.
-- A control beam's hit that turns writes no `damage`; the turning shows in the
-  unit's `control`, the progress its beams have added and whose they are.
-- A missile's projectile is the one whose `projectile_released` names no
-  source.
-- A reborn unit stands again under the same unit id, with no event: while it
-  waits it is a row in `rebirths`, and after, its `rebirth_count` reads 1.
-- A building row names its `BuildingType`, not the construction that placed
-  it; `show --view buildings` matches the rows back to the layout's
-  placements.
+- Each resolved battle skill sub-effect names the release, the impact
+  position and any intercepting shield. Look up the release by `skill_id`
+  in `identities_skills`. An air drop's direct hits and deaths name that
+  release. The summoned unit's later attacks name the unit.
+- A control beam's turning hit has no damage row. Look for
+  `ev_unit_team_changed` and the preceding `control` progress. The current
+  formation is null while controlled. `identities_units` retains the original
+  deployment.
+- A missile's projectile has no launcher in `projectile_released`.
+  `identities_missiles` gives its contraption index. Damage from the missile
+  names the projectile itself.
+- A reborn unit keeps its ID. The waiting task in `rebirths` holds the
+  destination team, action, clock and any follow target. On re-entry the
+  unit's `rebirth_count` increases without a new creation event.
+- `identities_buildings__members` maps each building ID to its placement
+  and segment ordinal. A construction's recorder uses the smallest member ID.
 - An explosion a kill sets off is `damage` that names the unit and no skill.
 
 ## Recording with instrument channels

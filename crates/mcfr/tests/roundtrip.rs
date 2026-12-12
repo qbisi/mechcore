@@ -1,50 +1,146 @@
-use std::io::Read;
+use std::{
+    io::{Read, Write},
+    path::Path,
+};
 
 use bytes::Bytes;
+use mechcore_document::{Layout, game_build};
 use mechcore_mcfr::{
-    AttackPhase, BuffDataKind, BuffDataRef, BuffState, BuildingSkill, BuildingState,
-    BuildingWeapon, CheckedSkill, ControlState, Domain, DurableContext, EnabledSkill, Event,
-    EventPayload, ExpRange, GaugeI32, HASH_PROFILE, Hashes, LiveUnitState, MCFR_FORMAT, McfrReader,
-    McfrWriter, MotionState, ObjectKind, ObjectRef, PersonalShieldState, PoseClip, Producer,
-    ProjectileReach, QPlanar, QPose, QVec3, Rational, RebirthState, RvoExit, RvoNeighbour,
+    AttackPhase, BuffDataKind, BuffDataRef, BuffState, BuildingIdentity, BuildingKind,
+    BuildingSkill, BuildingState, BuildingWeapon, CheckedSkill, ControlState, DamageStatistics,
+    Domain, DurableContext, EnabledSkill, Event, EventPayload, ExpRange, FormationIdentity,
+    FormationState, GaugeI32, HASH_PROFILE, Hashes, Identities, LiveUnitState, MCFR_FORMAT,
+    McfrReader, McfrWriter, MissileIdentity, MotionState, ObjectKind, ObjectRef,
+    PersonalShieldState, PoseClip, Producer, ProjectileReach, ProjectileState, QPlanar, QPose,
+    QVec3, Rational, RebirthAction, RebirthState, RecorderKind, RvoExit, RvoNeighbour,
     RvoNeighbourKind, RvoSolve, RvoVec, RvoVo, ShieldControllerState, ShieldDestroyedReason,
-    ShieldRoundPolicy, ShieldSourceKind, ShieldState, SkillAttackableCheck, SkillMachineState,
-    SkillState, TargetCandidate, TargetRefs, TargetSearch, TargetSearchPath,
-    TerrainApplicationState, TerrainEffectClock, TerrainGridState, TerrainLogicLifetime,
-    TerrainRemovedReason, TerrainState, TerrainType, TransitionEvents, UnitPose, Visibility,
-    WeaponState, WorldSnapshot,
+    ShieldIdentity, ShieldOrigin, ShieldRoundPolicy, ShieldSourceKind, ShieldState,
+    SkillAttackableCheck, SkillMachineState, SkillState, TargetCandidate, TargetRefs, TargetSearch,
+    TargetSearchPath, TerrainApplicationState, TerrainEffectClock, TerrainGridState,
+    TerrainIdentity, TerrainLogicLifetime, TerrainOrigin, TerrainRemovedReason, TerrainState,
+    TerrainType, TransitionEvents, UnitIdentity, UnitOrigin, UnitPose, Visibility, WeaponState,
+    WorldSnapshot,
 };
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use serde_json::json;
 
-const LAYOUT_YAML: &str = "kind: layout\nseed: 42\nround: 1\nblue:\n  units:\n  - {name: marksman, index: 0, position: {x: 0, y: -50}}\nred:\n  units:\n  - {name: arclight, index: 0, position: {x: 0, y: -50}}\n";
+fn layout() -> Layout {
+    mechcore_document::parse_yaml(
+        br"kind: layout
+seed: 42
+round: 1
+blue:
+  units:
+  - {name: marksman, index: 0, position: {x: 0, y: -50}}
+  contraptions:
+  - {name: shield, index: 2, position: {x: 5, y: -95}}
+  - {name: shield, index: 7, position: {x: -105, y: -95}}
+red:
+  units:
+  - {name: phoenix, index: 0, position: {x: 0, y: -50}}
+",
+    )
+    .unwrap()
+}
+
+fn unit_type(team: u32) -> u32 {
+    let name = if team == 0 { "marksman" } else { "phoenix" };
+    mechcore_document::CompiledCatalog::with_current(|catalog| {
+        u32::try_from(catalog.unit_id_from_type(name).unwrap()).unwrap()
+    })
+}
+
+fn identities(snapshot: &WorldSnapshot) -> Identities {
+    let mut identities = Identities::default();
+    for (team_id, name) in [(0, "marksman"), (1, "phoenix")] {
+        let formation_id = u64::from(team_id) + 1;
+        let unit_type_id = unit_type(team_id);
+        let mut members = vec![formation_id];
+        if team_id == 1 {
+            members.extend(snapshot.rebirths.iter().map(|task| task.unit_id));
+        }
+        for unit_id in &members {
+            identities.units.push(UnitIdentity {
+                initial_max_life: None,
+                level: 1,
+                origin: UnitOrigin::Deployed { formation_id },
+                original_team_id: team_id,
+                unit_id: *unit_id,
+                unit_type_id,
+            });
+        }
+        identities.formations.push(FormationIdentity {
+            formation_id,
+            level: 1,
+            members,
+            name: name.into(),
+            placement_index: 0,
+            team_id,
+            unit_type_id,
+        });
+    }
+    for building in &snapshot.buildings {
+        identities.buildings.push(BuildingIdentity {
+            building_type_id: building.building_type_id,
+            kind: BuildingKind::Tower,
+            members: vec![building.building_id],
+            name: if building.building_id == 2 {
+                "research_center"
+            } else {
+                "energy_tower"
+            }
+            .into(),
+            team_id: building.team_id,
+        });
+    }
+    for shield in &snapshot.shields {
+        identities.shields.push(ShieldIdentity {
+            initial_max_energy: None,
+            shield_id: shield.shield_id,
+            team_id: shield.team_id,
+            source: match shield.source_kind {
+                ShieldSourceKind::OwnerAdvanced => ShieldOrigin::OwnerAdvanced {
+                    owner: shield.owner.unwrap(),
+                },
+                ShieldSourceKind::Contraption => ShieldOrigin::Contraption {
+                    contraption_index: 2,
+                },
+                _ => panic!("unexpected test shield"),
+            },
+        });
+    }
+    for terrain in &snapshot.terrains {
+        identities.terrains.push(TerrainIdentity {
+            terrain_id: terrain.terrain_id,
+            team_id: terrain.team_id,
+            terrain_type: terrain.terrain_type,
+            origin: TerrainOrigin::Unit {
+                owner: ObjectRef::new(ObjectKind::Unit, 2),
+            },
+        });
+    }
+    identities
+}
 
 #[test]
 #[allow(clippy::too_many_lines)]
 fn writes_and_reads_every_table() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("fight.mcfr");
-    let initial = state(100);
     let mut final_state = state(75);
     final_state.live_units[0].siege_elapsed = Some(0);
     let events = damage_events();
-    let hashes = write_fight(
-        &path,
-        "build-a",
-        &context(),
-        initial.clone(),
-        final_state.clone(),
-        &events,
-    );
+    let hashes = write_fight(&path, final_state.clone(), &events);
 
     let reader = McfrReader::open(&path).unwrap();
-    assert_eq!(MCFR_FORMAT, "0.28.0");
+    assert_eq!(MCFR_FORMAT, "0.29.0");
     assert_eq!(reader.producer(), Producer::Game);
     assert_eq!(reader.tick_count(), 1);
     assert_eq!(reader.terminal_tick(), 1);
-    assert_eq!(reader.game_build(), "build-a");
+    assert_eq!(reader.game_build(), game_build());
     assert_eq!(reader.context().match_seed, 42);
-    assert_eq!(reader.layout_yaml(), LAYOUT_YAML);
+    assert_eq!(reader.layout(), &layout());
+    assert_eq!(reader.identities(), &identities(&final_state));
     assert_eq!(reader.hashes(), &hashes);
     assert_eq!(
         reader.file_size_bytes(),
@@ -56,9 +152,13 @@ fn writes_and_reads_every_table() {
         [
             "buildings.parquet",
             "events.parquet",
-            "layout.yaml",
+            "formations.parquet",
+            "identities.json",
+            "layout.json",
+            "meta.json",
             "rebirths.parquet",
             "shields.parquet",
+            "statistics.parquet",
             "terrains.parquet",
             "ticks.parquet",
             "units.parquet",
@@ -70,16 +170,46 @@ fn writes_and_reads_every_table() {
     assert_eq!(reader.events(1).unwrap(), events);
 
     let mut archive = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
-    assert_eq!(archive.len(), 8);
+    assert_eq!(archive.len(), 12);
     assert!(archive.by_name("projectiles.parquet").is_err());
+    for (index, name) in [
+        "meta.json",
+        "layout.json",
+        "identities.json",
+        "ticks.parquet",
+    ]
+    .iter()
+    .enumerate()
     {
-        let mut entry = archive.by_name("layout.yaml").unwrap();
-        assert_eq!(entry.compression(), zip::CompressionMethod::Stored);
-        let mut layout = String::new();
-        entry.read_to_string(&mut layout).unwrap();
-        assert_eq!(layout, LAYOUT_YAML);
+        assert_eq!(archive.by_index(index).unwrap().name(), *name);
     }
+    let mut embedded = String::new();
+    archive
+        .by_name("layout.json")
+        .unwrap()
+        .read_to_string(&mut embedded)
+        .unwrap();
+    assert_eq!(
+        embedded,
+        mechcore_document::layout::canonical_json(&layout()).unwrap()
+    );
+    let meta: serde_json::Value =
+        serde_json::from_reader(archive.by_name("meta.json").unwrap()).unwrap();
+    assert_eq!(meta.as_object().unwrap().len(), 9);
+    assert_eq!(meta["game_build"], game_build());
+    assert_eq!(meta["result_hash"], hashes.result_hash);
+    assert_eq!(meta["hash_profile"], HASH_PROFILE);
+    assert_eq!(
+        meta["durable_context"],
+        json!({
+            "combat_round": 1,
+            "logic_step": {"denominator": 10, "numerator": 1},
+            "time_units_per_second": 10
+        })
+    );
     for name in [
+        "formations.parquet",
+        "statistics.parquet",
         "ticks.parquet",
         "units.parquet",
         "rebirths.parquet",
@@ -95,40 +225,33 @@ fn writes_and_reads_every_table() {
         assert_eq!(&bytes[..4], b"PAR1");
         assert_eq!(&bytes[bytes.len() - 4..], b"PAR1");
         let builder = ParquetRecordBatchReaderBuilder::try_new(Bytes::from(bytes)).unwrap();
-        // No member embeds the Arrow schema; readers know each table's.
         assert!(
             builder
                 .metadata()
                 .file_metadata()
                 .key_value_metadata()
-                .is_none_or(|entries| entries.iter().all(|entry| entry.key != "ARROW:schema"))
+                .is_none_or(Vec::is_empty)
         );
         if name == "ticks.parquet" {
             assert!(builder.schema().field_with_name("tick_hash").is_ok());
-            let metadata = builder.schema().metadata();
-            assert_eq!(
-                metadata.get("game_build").map(String::as_str),
-                Some("build-a")
+            assert_eq!(builder.schema().fields().len(), 2);
+        } else if name == "units.parquet" {
+            assert!(
+                builder
+                    .schema()
+                    .field_with_name("formation_id")
+                    .unwrap()
+                    .is_nullable()
             );
-            assert_eq!(
-                serde_json::from_str::<serde_json::Value>(&metadata["durable_context"]).unwrap(),
-                json!({
-                    "combat_round": 1,
-                    "logic_step": {"denominator": 10, "numerator": 1},
-                    "time_units_per_second": 10
-                })
-            );
-            assert_eq!(
-                metadata.get("hash_profile").map(String::as_str),
-                Some(HASH_PROFILE)
-            );
-            assert_eq!(metadata.get("result_hash"), Some(&hashes.result_hash));
-            assert!(!metadata.contains_key("scenario_hash"));
+        } else if name == "rebirths.parquet" {
+            assert_eq!(builder.schema().fields().len(), 8);
         } else if name == "buildings.parquet" {
             assert!(builder.schema().field_with_name("rotation").is_err());
         } else if name == "terrains.parquet" {
             assert!(builder.schema().field_with_name("active").is_err());
         } else if name == "events.parquet" {
+            assert_eq!(builder.schema().fields().len(), 25);
+            assert!(builder.schema().field_with_name("formation_id").is_err());
             let batch = builder.build().unwrap().next().unwrap().unwrap();
             assert_eq!(batch.num_rows(), 1);
             let amount = batch
@@ -153,17 +276,236 @@ fn building_state_has_no_rotation_in_canonical_hash_input() {
 }
 
 #[test]
+fn publishing_never_replaces_a_target_created_during_recording() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("race.mcfr");
+    let create = || McfrWriter::create(&path, Producer::Game, game_build(), &context(), &layout());
+    let mut writer = create().unwrap();
+    writer.append_tick(state(75), &damage_events()).unwrap();
+    assert!(!path.exists());
+    std::fs::write(&path, b"other writer").unwrap();
+    assert!(
+        writer
+            .finish(&test_settlement(), &identities(&state(75)))
+            .is_err()
+    );
+    assert!(create().is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), b"other writer");
+    assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
+}
+
+/// Corrupt one logical part while keeping the rest of the archive, including
+/// STORE headers and checksums, well formed.
+fn rewrite_archive(source: &Path, target: &Path, edit: impl FnOnce(&mut Vec<(String, Vec<u8>)>)) {
+    let mut input = zip::ZipArchive::new(std::fs::File::open(source).unwrap()).unwrap();
+    let mut members = (0..input.len())
+        .map(|index| {
+            let mut entry = input.by_index(index).unwrap();
+            let mut bytes = Vec::new();
+            entry.read_to_end(&mut bytes).unwrap();
+            (entry.name().to_owned(), bytes)
+        })
+        .collect::<Vec<_>>();
+    edit(&mut members);
+    let mut output = zip::ZipWriter::new(std::fs::File::create(target).unwrap());
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Stored)
+        .large_file(true)
+        .last_modified_time(zip::DateTime::default());
+    for (name, payload) in members {
+        output.start_file(name, options).unwrap();
+        output.write_all(&payload).unwrap();
+    }
+    output.finish().unwrap();
+}
+
+#[test]
+fn all_openers_reject_out_of_order_and_duplicate_members() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("original.mcfr");
+    write_fight(&path, state(75), &damage_events());
+    let reordered = directory.path().join("reordered.mcfr");
+    rewrite_archive(&path, &reordered, |entries| entries.swap(0, 1));
+
+    // ZipWriter itself forbids duplicate names. Append a second, identical
+    // meta with a temporary name, then rename both of its headers in place.
+    // All required members remain present even after ZIP name deduplication.
+    let duplicate = directory.path().join("duplicate.mcfr");
+    rewrite_archive(&path, &duplicate, |entries| {
+        entries.push(("zeta.json".to_owned(), entries[0].1.clone()));
+    });
+    let mut bytes = std::fs::read(&duplicate).unwrap();
+    let offsets = {
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
+        let extra = archive.by_name("zeta.json").unwrap();
+        [extra.header_start() + 30, extra.central_header_start() + 46]
+    };
+    for offset in offsets {
+        let start = usize::try_from(offset).unwrap();
+        let name = &mut bytes[start..start + b"zeta.json".len()];
+        assert_eq!(name, b"zeta.json");
+        name.copy_from_slice(b"meta.json");
+    }
+    std::fs::write(&duplicate, bytes).unwrap();
+    for malformed in [reordered, duplicate] {
+        assert!(McfrReader::open(&malformed).is_err());
+        assert!(McfrReader::published(&malformed).is_err());
+        assert!(mechcore_mcfr::McfrTables::open(&malformed).is_err());
+    }
+}
+
+#[test]
+fn invalid_meta_is_reported_before_invalid_parquet() {
+    let directory = tempfile::tempdir().unwrap();
+    let source = directory.path().join("original.mcfr");
+    write_fight(&source, state(75), &damage_events());
+    let corrupt = directory.path().join("bad-header.mcfr");
+    rewrite_archive(&source, &corrupt, |entries| {
+        let mut meta: serde_json::Value = serde_json::from_slice(&entries[0].1).unwrap();
+        meta["hash_profile"] = json!("unsupported");
+        meta.sort_all_objects();
+        entries[0].1 = serde_json::to_vec(&meta).unwrap();
+        assert_eq!(entries[3].0, "ticks.parquet");
+        entries[3].1 = b"invalid parquet".to_vec();
+    });
+    for error in [
+        McfrReader::open(&corrupt).err().unwrap(),
+        McfrReader::published(&corrupt).unwrap_err(),
+        mechcore_mcfr::McfrTables::open(&corrupt).err().unwrap(),
+    ] {
+        assert!(
+            error.to_string().contains("unsupported hash profile"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn published_and_unrelated_queries_skip_corrupt_state() {
+    let directory = tempfile::tempdir().unwrap();
+    let source = directory.path().join("original.mcfr");
+    let hashes = write_fight(&source, state(75), &damage_events());
+    let corrupt = directory.path().join("bad-state.mcfr");
+    rewrite_archive(&source, &corrupt, |entries| {
+        let units = entries
+            .iter_mut()
+            .find(|(name, _)| name == "units.parquet")
+            .unwrap();
+        units.1 = b"invalid parquet".to_vec();
+    });
+    assert_eq!(McfrReader::published(&corrupt).unwrap().hashes, hashes);
+    let tables = mechcore_mcfr::McfrTables::open(&corrupt).unwrap();
+    assert_eq!(tables.batches("ticks").unwrap()[0].num_rows(), 1);
+    assert!(tables.batches("units").is_err());
+    assert!(McfrReader::open(&corrupt).is_err());
+}
+
+#[test]
+fn instruments_appended_after_tick_1024_stay_in_its_window() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("tick-window.mcfr");
+    let mut writer =
+        McfrWriter::create(&path, Producer::Game, game_build(), &context(), &layout()).unwrap();
+    let snapshot = state(75);
+    let events = TransitionEvents { events: Vec::new() };
+    let sample = ExpRange {
+        target: Some(ObjectRef::new(ObjectKind::Unit, 1)),
+        before: vec![1],
+        added: vec![2],
+    };
+    for tick in 1..=1025 {
+        writer
+            .append_canonical_tick_ref(&snapshot, &events)
+            .unwrap();
+        if tick >= 1023 {
+            writer
+                .append_instrument(std::slice::from_ref(&sample))
+                .unwrap();
+        }
+        if tick == 1024 {
+            writer
+                .append_instrument(std::slice::from_ref(&sample))
+                .unwrap();
+        }
+    }
+    writer
+        .finish(&test_settlement(), &identities(&snapshot))
+        .unwrap();
+    let reader = McfrReader::open(&path).unwrap();
+    let observed = reader.instrument::<ExpRange>().unwrap().unwrap();
+    assert_eq!(
+        observed.iter().map(|(tick, _)| *tick).collect::<Vec<_>>(),
+        [1023, 1024, 1024, 1025]
+    );
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+    for (member, expected) in [
+        ("ticks.parquet", [1024, 1]),
+        ("units.parquet", [2048, 2]),
+        ("instrument/exp_range.parquet", [3, 1]),
+    ] {
+        let mut bytes = Vec::new();
+        archive
+            .by_name(member)
+            .unwrap()
+            .read_to_end(&mut bytes)
+            .unwrap();
+        let builder = ParquetRecordBatchReaderBuilder::try_new(Bytes::from(bytes)).unwrap();
+        assert_eq!(
+            builder
+                .metadata()
+                .row_groups()
+                .iter()
+                .map(parquet::file::metadata::RowGroupMetaData::num_rows)
+                .collect::<Vec<_>>(),
+            expected,
+            "{member}"
+        );
+    }
+}
+
+#[test]
+fn a_single_tick_spanning_the_row_limit_splits_within_its_window() {
+    #[derive(Clone, serde::Serialize, serde::Deserialize)]
+    struct Sample {
+        value: u8,
+    }
+
+    impl mechcore_mcfr::InstrumentRow for Sample {
+        const CHANNEL: &'static str = "samples";
+    }
+
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("row-limit.mcfr");
+    let mut writer =
+        McfrWriter::create(&path, Producer::Game, game_build(), &context(), &layout()).unwrap();
+    writer.append_tick(state(75), &damage_events()).unwrap();
+    let group = vec![Sample { value: 1 }; 100_000];
+    for _ in 0..10 {
+        writer.append_instrument(&group).unwrap();
+    }
+    writer.append_instrument(&[Sample { value: 2 }]).unwrap();
+    writer
+        .finish(&test_settlement(), &identities(&state(75)))
+        .unwrap();
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+    let mut bytes = Vec::new();
+    archive
+        .by_name("instrument/samples.parquet")
+        .unwrap()
+        .read_to_end(&mut bytes)
+        .unwrap();
+    let builder = ParquetRecordBatchReaderBuilder::try_new(Bytes::from(bytes)).unwrap();
+    let groups = builder.metadata().row_groups();
+    assert_eq!(groups.len(), 2);
+    assert_eq!(groups[0].num_rows(), 1_000_000);
+    assert_eq!(groups[1].num_rows(), 1);
+}
+
+#[test]
 fn reader_open_and_comparison_trust_stored_tick_hashes() {
     let directory = tempfile::tempdir().unwrap();
     let original_path = directory.path().join("original.mcfr");
-    write_fight(
-        &original_path,
-        "build-a",
-        &context(),
-        state(100),
-        state(75),
-        &damage_events(),
-    );
+    write_fight(&original_path, state(75), &damage_events());
     // The events of another fight, one damage point apart, swapped in.
     let other_path = directory.path().join("other.mcfr");
     let mut other_events = damage_events();
@@ -171,14 +513,7 @@ fn reader_open_and_comparison_trust_stored_tick_hashes() {
         amount: 24,
         skill_slot: Some(0),
     };
-    write_fight(
-        &other_path,
-        "build-a",
-        &context(),
-        state(100),
-        state(75),
-        &other_events,
-    );
+    write_fight(&other_path, state(75), &other_events);
     let changed_path = directory.path().join("changed-events.mcfr");
     let mut original = zip::ZipArchive::new(std::fs::File::open(&original_path).unwrap()).unwrap();
     let mut other = zip::ZipArchive::new(std::fs::File::open(&other_path).unwrap()).unwrap();
@@ -217,40 +552,35 @@ fn reader_open_and_comparison_trust_stored_tick_hashes() {
 #[test]
 fn hash_only_timeline_matches_published_mcfr_hashes_without_creating_storage() {
     let directory = tempfile::tempdir().unwrap();
-    let initial = state(100);
     let final_state = state(75);
     let events = damage_events();
     let mut hash_only = McfrWriter::hash_only(&context()).unwrap();
     hash_only.append_tick(final_state.clone(), &events).unwrap();
-    let hashes = hash_only.finish(&test_settlement()).unwrap();
+    let hashes = hash_only
+        .finish(&test_settlement(), &Identities::default())
+        .unwrap();
     assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 0);
 
     let path = directory.path().join("fight.mcfr");
-    let published = write_fight(&path, "build-a", &context(), initial, final_state, &events);
+    let published = write_fight(&path, final_state, &events);
     assert_eq!(hashes, published);
 }
 
 #[test]
-fn game_build_metadata_does_not_change_result_hashes() {
+fn producer_and_storage_do_not_change_the_result_hash() {
     let directory = tempfile::tempdir().unwrap();
-    let events = damage_events();
-    let left = write_fight(
-        &directory.path().join("left.mcfr"),
-        "build-a",
-        &context(),
-        state(100),
+    let published = write_fight(
+        &directory.path().join("fight.mcfr"),
         state(75),
-        &events,
+        &damage_events(),
     );
-    let right = write_fight(
-        &directory.path().join("right.mcfr"),
-        "build-b",
-        &context(),
-        state(100),
-        state(75),
-        &events,
-    );
-    assert_eq!(left, right);
+    let mut writer =
+        McfrWriter::in_memory(Producer::Simulator, game_build(), &context(), &layout()).unwrap();
+    writer.append_tick(state(75), &damage_events()).unwrap();
+    let memory = writer
+        .finish_in_memory(test_settlement(), identities(&state(75)))
+        .unwrap();
+    assert_eq!(mechcore_mcfr::Recording::hashes(&memory), &published);
 }
 
 #[test]
@@ -267,20 +597,15 @@ fn inactive_carried_shield_controller_roundtrips_and_changes_the_hash() {
     shield.controller = Some(ShieldControllerState {
         enabled: false,
         energy_record: 1234,
+        recover_due_tick: Some(21),
     });
     let events = damage_events();
-    let baseline = write_fight(
-        &path,
-        "build-a",
-        &context(),
-        snapshot.clone(),
-        snapshot.clone(),
-        &events,
-    );
+    let baseline = write_fight(&path, snapshot.clone(), &events);
     assert_eq!(McfrReader::open(path).unwrap().state(1).unwrap(), snapshot);
     for mutate in [
         |controller: &mut ShieldControllerState| controller.enabled = true,
         |controller: &mut ShieldControllerState| controller.energy_record -= 1,
+        |controller: &mut ShieldControllerState| controller.recover_due_tick = None,
     ] {
         let mut changed = snapshot.clone();
         mutate(changed.shields[0].controller.as_mut().unwrap());
@@ -298,8 +623,258 @@ fn the_result_hash_is_golden() {
     let hashes = hash_tick(&context(), state(75), &damage_events());
     assert_eq!(
         hashes.result_hash,
-        "cb164dc5e228df3ccd5e2341c3d755ce9dcc798148255220b26bef4c373d9145"
+        "bce58666fc8acb152965bdb6c3b30a8d4a73ad68ada496946bd5ca4de1c2956c"
     );
+}
+
+#[test]
+fn profile_28_omits_only_the_four_default_fields() {
+    let mut snapshot = state(75);
+    snapshot.live_units[1].formation_id = None;
+    snapshot.rebirths[0].follow_target = None;
+    snapshot.shields[0].controller = Some(ShieldControllerState {
+        enabled: true,
+        energy_record: 0,
+        recover_due_tick: None,
+    });
+    let state = serde_json::to_value(snapshot).unwrap();
+    let unit = &state["live_units"][1];
+    for key in ["rebirth_count", "siege_elapsed", "production_lines"] {
+        assert!(unit.get(key).is_none());
+    }
+    assert!(state["buildings"][0].get("skill").is_none());
+    for (row, field) in [
+        (unit, "formation_id"),
+        (&state["rebirths"][0], "follow_target"),
+        (&state["shields"][0]["controller"], "recover_due_tick"),
+    ] {
+        assert_eq!(row.get(field), Some(&serde_json::Value::Null));
+    }
+    let payload = EventPayload::BattleSkillResolved {
+        interrupted_by: None,
+        position: QVec3 { x: 0, y: 1, z: -2 },
+        radius: 0,
+        sub_index: 7,
+    };
+    assert_eq!(
+        serde_json::to_string(&payload).unwrap(),
+        r#"{"kind":"battle_skill_resolved","interrupted_by":null,"position":{"x":0,"y":1,"z":-2},"radius":0,"sub_index":7}"#
+    );
+}
+
+#[test]
+fn invalid_rebirth_clocks_and_targets_are_rejected() {
+    for mutate in [
+        |task: &mut RebirthState| task.duration = 0,
+        |task: &mut RebirthState| task.elapsed = -1,
+        |task: &mut RebirthState| task.elapsed = task.duration,
+        |task: &mut RebirthState| task.follow_target = Some(task.unit_id),
+        |task: &mut RebirthState| task.follow_target = Some(0),
+        |task: &mut RebirthState| task.action = RebirthAction::Standing,
+    ] {
+        let mut snapshot = state(75);
+        mutate(&mut snapshot.rebirths[0]);
+        assert!(snapshot.object_keys().is_err());
+    }
+}
+
+#[test]
+fn a_summon_without_a_live_row_needs_its_native_maximum() {
+    use mechcore_document::{BattleSkillEntry, BattleSkillRelease, Position};
+    use mechcore_mcfr::{Recording, SkillIdentity, UnitDeathReason};
+    let mut layout = layout();
+    let name = "rhino_assault";
+    layout
+        .blue
+        .battle_skills
+        .push(BattleSkillEntry::Release(BattleSkillRelease {
+            type_name: name.into(),
+            positions: vec![Position { x: 0, y: 0 }],
+        }));
+    let snapshot = state(75);
+    let mut ids = identities(&snapshot);
+    let position = QVec3 { x: 0, y: 0, z: 0 };
+    ids.skills.push(SkillIdentity {
+        layout_ordinal: 0,
+        name: name.into(),
+        positions: vec![position],
+        skill_id: 1,
+        skill_type_id: u32::try_from(mechcore_document::catalog::battle_skill_id(name).unwrap())
+            .unwrap(),
+        team_id: 0,
+        trigger_tick: Some(1),
+    });
+    let unit_type_id = mechcore_document::CompiledCatalog::with_current(|catalog| {
+        u32::try_from(catalog.unit_id_from_type("rhino").unwrap()).unwrap()
+    });
+    let skill = ObjectRef::new(ObjectKind::BattleSkill, 1);
+    let unit = ObjectRef::new(ObjectKind::Unit, ids.units.len() as u64 + 1);
+    ids.units.push(UnitIdentity {
+        unit_id: unit.id,
+        original_team_id: 0,
+        level: 1,
+        unit_type_id,
+        origin: UnitOrigin::Summon { skill_id: 1 },
+        initial_max_life: Some(1000),
+    });
+    let events = TransitionEvents {
+        events: vec![
+            Event {
+                subject: Some(skill),
+                source: None,
+                source_team_id: Some(0),
+                target: None,
+                payload: EventPayload::BattleSkillResolved {
+                    interrupted_by: None,
+                    position,
+                    radius: 20 << 32,
+                    sub_index: 0,
+                },
+            },
+            Event {
+                subject: Some(unit),
+                source: Some(skill),
+                source_team_id: Some(0),
+                target: None,
+                payload: EventPayload::UnitCreated {
+                    position,
+                    team_id: 0,
+                    unit_type_id,
+                },
+            },
+            Event {
+                subject: Some(unit),
+                source: Some(skill),
+                source_team_id: Some(0),
+                target: None,
+                payload: EventPayload::UnitDied {
+                    position,
+                    reason: UnitDeathReason::Combat,
+                },
+            },
+        ],
+    };
+    let finish = |manifest| {
+        let mut writer =
+            McfrWriter::in_memory(Producer::Game, game_build(), &context(), &layout).unwrap();
+        writer.append_tick(snapshot.clone(), &events).unwrap();
+        writer.finish_in_memory(test_settlement(), manifest)
+    };
+    let valid = finish(ids.clone()).unwrap();
+    let mut changed = ids.clone();
+    changed.units.last_mut().unwrap().initial_max_life = Some(999);
+    assert_eq!(finish(changed).unwrap().hashes(), valid.hashes());
+    for invalid in [None, Some(0), Some(-1)] {
+        let mut bad = ids.clone();
+        bad.units.last_mut().unwrap().initial_max_life = invalid;
+        assert!(finish(bad).is_err());
+    }
+    ids.shields[0].initial_max_energy = Some(1000);
+    assert!(finish(ids).is_err());
+}
+
+#[test]
+fn battle_skill_and_death_reasons_round_trip_in_their_own_namespaces() {
+    use mechcore_document::{BattleSkillEntry, BattleSkillRelease, Position};
+    use mechcore_mcfr::{BuildingDestroyedReason, SkillIdentity, UnitDeathReason};
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("battle-skill.mcfr");
+    let mut layout = layout();
+    let name = "orbital_bombardment";
+    layout
+        .blue
+        .battle_skills
+        .push(BattleSkillEntry::Release(BattleSkillRelease {
+            type_name: name.into(),
+            positions: vec![Position { x: 0, y: 0 }],
+        }));
+    let mut snapshot = state(75);
+    let mut manifest = identities(&snapshot);
+    let position = QVec3 { x: 0, y: 0, z: 0 };
+    manifest.skills.push(SkillIdentity {
+        layout_ordinal: 0,
+        name: name.into(),
+        positions: vec![position],
+        skill_id: 1,
+        skill_type_id: u32::try_from(mechcore_document::catalog::battle_skill_id(name).unwrap())
+            .unwrap(),
+        team_id: 0,
+        trigger_tick: Some(1),
+    });
+    let skill = ObjectRef::new(ObjectKind::BattleSkill, 1);
+    let events = TransitionEvents {
+        events: vec![
+            Event {
+                subject: Some(skill),
+                source: None,
+                source_team_id: Some(0),
+                target: None,
+                payload: EventPayload::BattleSkillResolved {
+                    interrupted_by: Some(ObjectRef::new(ObjectKind::Shield, 1)),
+                    position,
+                    radius: 55,
+                    sub_index: 0,
+                },
+            },
+            Event {
+                subject: Some(ObjectRef::new(ObjectKind::Unit, 3)),
+                source: Some(skill),
+                source_team_id: Some(0),
+                target: None,
+                payload: EventPayload::UnitDied {
+                    position,
+                    reason: UnitDeathReason::Combat,
+                },
+            },
+            Event {
+                subject: Some(ObjectRef::new(ObjectKind::Building, 1)),
+                source: Some(skill),
+                source_team_id: Some(0),
+                target: None,
+                payload: EventPayload::BuildingDestroyed {
+                    position,
+                    reason: BuildingDestroyedReason::Combat,
+                },
+            },
+        ],
+    };
+    snapshot.buildings.clear();
+    let mut writer =
+        McfrWriter::create(&path, Producer::Game, game_build(), &context(), &layout).unwrap();
+    writer.append_tick(snapshot.clone(), &events).unwrap();
+    let hashes = writer.finish(&test_settlement(), &manifest).unwrap();
+    let reader = McfrReader::open(path).unwrap();
+    assert_eq!(reader.events(1).unwrap(), events);
+    assert_eq!(reader.identities(), &manifest);
+    let mut changed = events.clone();
+    changed.events[1].source = Some(ObjectRef::new(ObjectKind::Unit, 1));
+    let combat = hash_tick(&context(), snapshot.clone(), &changed);
+    changed.events[1].payload = EventPayload::UnitDied {
+        position,
+        reason: UnitDeathReason::DominionCore,
+    };
+    assert_ne!(combat, hash_tick(&context(), snapshot.clone(), &changed));
+    for mutate in [
+        |event: &mut EventPayload| {
+            if let EventPayload::BattleSkillResolved { interrupted_by, .. } = event {
+                *interrupted_by = None;
+            }
+        },
+        |event: &mut EventPayload| {
+            if let EventPayload::BattleSkillResolved { sub_index, .. } = event {
+                *sub_index = 1;
+            }
+        },
+        |event: &mut EventPayload| {
+            if let EventPayload::BattleSkillResolved { radius, .. } = event {
+                *radius = 0;
+            }
+        },
+    ] {
+        let mut changed = events.clone();
+        mutate(&mut changed.events[0].payload);
+        assert_ne!(hashes, hash_tick(&context(), snapshot.clone(), &changed));
+    }
 }
 
 #[test]
@@ -314,6 +889,12 @@ fn hash_reads_every_field_of_the_state_and_events() {
         |state: &mut WorldSnapshot| state.live_units[1].rebirth_count += 1,
         |state: &mut WorldSnapshot| state.live_units[1].siege_elapsed = Some(0),
         |state: &mut WorldSnapshot| state.rebirths[0].position.y -= 1,
+        |state: &mut WorldSnapshot| state.live_units[0].formation_id = None,
+        |state: &mut WorldSnapshot| state.rebirths[0].team_id = 0,
+        |state: &mut WorldSnapshot| state.rebirths[0].elapsed += 1,
+        |state: &mut WorldSnapshot| state.rebirths[0].duration += 1,
+        |state: &mut WorldSnapshot| state.rebirths[0].action = RebirthAction::Following,
+        |state: &mut WorldSnapshot| state.rebirths[0].follow_target = None,
         |state: &mut WorldSnapshot| state.live_units[0].turret_rotation = Some(8 << 32),
         |state: &mut WorldSnapshot| state.live_units[0].velocity.z += 1,
         |state: &mut WorldSnapshot| state.live_units[0].life.current -= 1,
@@ -367,8 +948,8 @@ fn hash_preserves_native_event_order() {
     let mut ordered = damage_events();
     ordered.events.push(Event {
         subject: None,
-        source: Some(ObjectRef::new(ObjectKind::Unit, 1)),
-        source_team_id: Some(1),
+        source: None,
+        source_team_id: None,
         target: Some(ObjectRef::new(ObjectKind::Unit, 1)),
         payload: EventPayload::Healing { amount: 10 },
     });
@@ -380,61 +961,43 @@ fn hash_preserves_native_event_order() {
 
 #[test]
 fn embedded_layout_is_not_a_hash_input() {
-    const OTHER_LAYOUT: &str = "kind: layout\nseed: 42\nround: 1\nblue:\n  units:\n  - {name: marksman, index: 0, position: {x: 20, y: -50}}\nred:\n  units:\n  - {name: arclight, index: 0, position: {x: 0, y: -50}}\n";
+    let mut other = layout();
+    other.blue.units[0].position.x = 20;
     let directory = tempfile::tempdir().unwrap();
     let events = damage_events();
-    let left = write_fight(
-        &directory.path().join("left.mcfr"),
-        "build-a",
-        &context(),
-        state(100),
-        state(75),
-        &events,
-    );
+    let left = write_fight(&directory.path().join("left.mcfr"), state(75), &events);
     let path = directory.path().join("right.mcfr");
     let mut writer =
-        McfrWriter::create(&path, Producer::Game, "build-a", &context(), OTHER_LAYOUT).unwrap();
+        McfrWriter::create(&path, Producer::Game, game_build(), &context(), &other).unwrap();
     writer.append_tick(state(75), &events).unwrap();
-    let right = writer.finish(&test_settlement()).unwrap();
-    assert_eq!(left, right);
-    assert_eq!(McfrReader::open(path).unwrap().layout_yaml(), OTHER_LAYOUT);
-}
-
-#[test]
-fn embedded_layout_preserves_adapter_state_outside_public_legality() {
-    const PARTIAL_LAYOUT: &str = "kind: layout\nseed: 42\nround: 1\nblue:\n  units:\n  - {name: marksman, index: 0, position: {x: -310, y: 20}}\nred:\n  units:\n  - {name: arclight, index: 0, position: {x: -310, y: 20}}\n";
-    assert!(mechcore_document::parse_yaml(PARTIAL_LAYOUT.as_bytes()).is_err());
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("partial-layout.mcfr");
-    let context = context();
-    let mut writer =
-        McfrWriter::create(&path, Producer::Game, "build-a", &context, PARTIAL_LAYOUT).unwrap();
-    writer
-        .append_tick(state(75), &TransitionEvents { events: Vec::new() })
+    let right = writer
+        .finish(&test_settlement(), &identities(&state(75)))
         .unwrap();
-    writer.finish(&test_settlement()).unwrap();
-    assert_eq!(
-        McfrReader::open(path).unwrap().layout_yaml(),
-        PARTIAL_LAYOUT
-    );
+    assert_eq!(left, right);
+    assert_eq!(McfrReader::open(path).unwrap().layout(), &other);
 }
 
 #[test]
-fn writer_rejects_initial_formation_ids_outside_zx_first_appearance_order() {
+fn embedded_layout_rejects_invalid_placements() {
+    let mut bad = layout();
+    bad.blue.units[0].position.x = -310;
+    bad.blue.units[0].position.y = 20;
+    assert!(McfrWriter::in_memory(Producer::Game, game_build(), &context(), &bad).is_err());
+}
+
+#[test]
+fn writer_refuses_a_live_formation_that_disagrees_with_its_identity() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("invalid-formations.mcfr");
-    let mut invalid = state(100);
-    invalid.live_units[0].formation_id = 2;
-    invalid.live_units[1].formation_id = 1;
     let mut writer =
-        McfrWriter::create(&path, Producer::Game, "build-a", &context(), LAYOUT_YAML).unwrap();
-    let error = writer
-        .append_tick(invalid, &TransitionEvents { events: Vec::new() })
-        .unwrap_err();
+        McfrWriter::create(&path, Producer::Game, game_build(), &context(), &layout()).unwrap();
+    let mut invalid = state(75);
+    invalid.live_units[0].formation_id = Some(2);
+    writer.append_tick(invalid, &damage_events()).unwrap();
     assert!(
-        error
-            .to_string()
-            .contains("first appearance in unit identity order")
+        writer
+            .finish(&test_settlement(), &identities(&state(75)))
+            .is_err()
     );
     assert!(!path.exists());
 }
@@ -444,7 +1007,7 @@ fn rebirths_are_ordered_before_hashing_and_storage() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("rebirths.mcfr");
     let mut writer =
-        McfrWriter::create(&path, Producer::Game, "build-a", &context(), LAYOUT_YAML).unwrap();
+        McfrWriter::create(&path, Producer::Game, game_build(), &context(), &layout()).unwrap();
     let mut ordered = state(75);
     ordered.rebirths.push(RebirthState {
         unit_id: 4,
@@ -456,7 +1019,9 @@ fn rebirths_are_ordered_before_hashing_and_storage() {
         .append_tick(reversed.clone(), &damage_events())
         .unwrap();
     assert_eq!(
-        writer.finish(&test_settlement()).unwrap(),
+        writer
+            .finish(&test_settlement(), &identities(&ordered))
+            .unwrap(),
         hash_tick(&context(), ordered.clone(), &damage_events())
     );
     assert_eq!(McfrReader::open(path).unwrap().state(1).unwrap(), ordered);
@@ -472,7 +1037,11 @@ fn rebirths_are_ordered_before_hashing_and_storage() {
             writer.append_canonical_tick(reversed.clone(), &damage_events())
         };
         assert!(result.unwrap_err().to_string().contains("canonical order"));
-        assert!(writer.finish(&test_settlement()).is_err());
+        assert!(
+            writer
+                .finish(&test_settlement(), &identities(&state(75)))
+                .is_err()
+        );
     }
 }
 
@@ -488,7 +1057,11 @@ fn rebirths_share_the_positive_unique_ids_of_live_units() {
         });
         assert!(writer.append_tick(invalid, &damage_events()).is_err());
         assert!(writer.append_tick(state(75), &damage_events()).is_err());
-        assert!(writer.finish(&test_settlement()).is_err());
+        assert!(
+            writer
+                .finish(&test_settlement(), &identities(&state(75)))
+                .is_err()
+        );
     }
 }
 
@@ -499,9 +1072,9 @@ fn invalid_events_permanently_stop_every_writer() {
     let mut invalid = damage_events();
     invalid.events[0].target = None;
     let mut memory =
-        McfrWriter::in_memory(Producer::Game, "build-a", &context(), LAYOUT_YAML).unwrap();
+        McfrWriter::in_memory(Producer::Game, game_build(), &context(), &layout()).unwrap();
     let mut file =
-        McfrWriter::create(&path, Producer::Game, "build-a", &context(), LAYOUT_YAML).unwrap();
+        McfrWriter::create(&path, Producer::Game, game_build(), &context(), &layout()).unwrap();
     let mut hash = McfrWriter::hash_only(&context()).unwrap();
     for writer in [&mut memory, &mut file, &mut hash] {
         writer.append_tick(state(100), &damage_events()).unwrap();
@@ -523,9 +1096,19 @@ fn invalid_events_permanently_stop_every_writer() {
         );
         assert!(writer.append_tick(state(75), &damage_events()).is_err());
     }
-    assert!(memory.finish_in_memory(test_settlement()).is_err());
-    assert!(hash.finish(&test_settlement()).is_err());
-    assert!(file.finish(&test_settlement()).is_err());
+    assert!(
+        memory
+            .finish_in_memory(test_settlement(), identities(&state(75)))
+            .is_err()
+    );
+    assert!(
+        hash.finish(&test_settlement(), &identities(&state(75)))
+            .is_err()
+    );
+    assert!(
+        file.finish(&test_settlement(), &identities(&state(75)))
+            .is_err()
+    );
     assert!(!path.exists());
 }
 
@@ -545,12 +1128,16 @@ fn failed_instrument_appends_cannot_be_retried_or_published() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("invalid-channel.mcfr");
     let mut writer =
-        McfrWriter::create(&path, Producer::Game, "build-a", &context(), LAYOUT_YAML).unwrap();
+        McfrWriter::create(&path, Producer::Game, game_build(), &context(), &layout()).unwrap();
     writer.append_tick(state(75), &damage_events()).unwrap();
     assert!(writer.append_instrument(&[InvalidChannel]).is_err());
     assert!(writer.append_instrument::<TargetRefs>(&[]).is_err());
     assert!(writer.append_tick(state(75), &damage_events()).is_err());
-    assert!(writer.finish(&test_settlement()).is_err());
+    assert!(
+        writer
+            .finish(&test_settlement(), &identities(&state(75)))
+            .is_err()
+    );
     assert!(!path.exists());
 }
 
@@ -559,7 +1146,7 @@ fn writer_rejects_partial_projectile_channel() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("invalid-event.mcfr");
     let mut writer =
-        McfrWriter::create(&path, Producer::Game, "build-a", &context(), LAYOUT_YAML).unwrap();
+        McfrWriter::create(&path, Producer::Game, game_build(), &context(), &layout()).unwrap();
     let events = TransitionEvents {
         events: vec![Event {
             subject: Some(ObjectRef::new(ObjectKind::Projectile, 1)),
@@ -576,6 +1163,133 @@ fn writer_rejects_partial_projectile_channel() {
     assert!(!path.exists());
 }
 
+fn sentry(projectile_id: u64) -> (Layout, WorldSnapshot, Identities, TransitionEvents) {
+    let mut layout = layout();
+    layout.blue.contraptions[1].type_name = "missile".into();
+    let mut snapshot = state(75);
+    let target = Some(ObjectRef::new(ObjectKind::Unit, 2));
+    snapshot.projectiles.push(ProjectileState {
+        projectile_id,
+        team_id: 0,
+        owner: None,
+        position: QVec3 { x: 0, y: 0, z: 0 },
+        target,
+        cached_target_position: QVec3 { x: 0, y: 0, z: 0 },
+        cached_target_radius: 0,
+        move_range: 140 << 32,
+        life: GaugeI32 {
+            current: 1,
+            maximum: 1,
+        },
+        spawn_containing_shields: vec![],
+    });
+    let mut ids = identities(&snapshot);
+    ids.missiles.push(MissileIdentity {
+        projectile_id,
+        team_id: 0,
+        contraption_index: 7,
+    });
+    let events = TransitionEvents {
+        events: vec![Event {
+            subject: Some(ObjectRef::new(ObjectKind::Projectile, projectile_id)),
+            source: None,
+            source_team_id: None,
+            target,
+            payload: EventPayload::ProjectileReleased {
+                skill_slot: None,
+                weapon_index: None,
+            },
+        }],
+    };
+    (layout, snapshot, ids, events)
+}
+
+#[test]
+fn missile_identity_requires_an_ownerless_release_and_a_spent_device() {
+    let (layout, snapshot, ids, events) = sentry(1);
+    let finish = |state, batch: &TransitionEvents, settlement, manifest| {
+        let mut writer =
+            McfrWriter::in_memory(Producer::Game, game_build(), &context(), &layout).unwrap();
+        writer.append_tick(state, batch).unwrap();
+        writer.finish_in_memory(settlement, manifest)
+    };
+    finish(snapshot.clone(), &events, test_settlement(), ids.clone()).unwrap();
+    let mut retained = test_settlement();
+    retained.teams[0].retained_contraptions.push(7);
+    assert!(finish(snapshot.clone(), &events, retained, ids.clone()).is_err());
+
+    let empty = TransitionEvents { events: vec![] };
+    assert!(finish(snapshot.clone(), &empty, test_settlement(), ids.clone()).is_err());
+    // A mine can be cleared before it fires. It is neither retained nor a missile identity.
+    finish(state(75), &empty, test_settlement(), identities(&snapshot)).unwrap();
+
+    let owner = Some(ObjectRef::new(ObjectKind::Unit, 1));
+    let mut unit_release = events.clone();
+    unit_release.events[0].source = owner;
+    unit_release.events[0].source_team_id = Some(0);
+    assert!(finish(state(75), &unit_release, test_settlement(), ids.clone()).is_err());
+    let mut wrong = snapshot.clone();
+    wrong.projectiles[0].owner = owner;
+    assert!(finish(wrong, &events, test_settlement(), ids.clone()).is_err());
+    let mut wrong = snapshot;
+    wrong.projectiles[0].team_id = 1;
+    assert!(finish(wrong, &events, test_settlement(), ids.clone()).is_err());
+
+    let mut hit = events;
+    let missile = hit.events[0].subject;
+    hit.events.push(Event {
+        subject: missile,
+        source: missile,
+        source_team_id: Some(0),
+        target: Some(ObjectRef::new(ObjectKind::Unit, 2)),
+        payload: EventPayload::Damage {
+            amount: 25,
+            skill_slot: None,
+        },
+    });
+    finish(state(75), &hit, test_settlement(), ids.clone()).unwrap();
+    hit.events[1].source_team_id = Some(1);
+    assert!(finish(state(75), &hit, test_settlement(), ids.clone()).is_err());
+    hit.events[1].source_team_id = Some(0);
+    hit.events[1].source = owner;
+    assert!(finish(state(75), &hit, test_settlement(), ids).is_err());
+}
+
+#[test]
+fn only_explicit_ownerless_releases_require_missile_identities() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("sentry.mcfr");
+    let (layout, mut snapshot, ids, events) = sentry(2);
+    let mut writer =
+        McfrWriter::create(&path, Producer::Game, game_build(), &context(), &layout).unwrap();
+    // The adapter may first observe a projectile in the snapshot, without a release hook.
+    let mut first = snapshot.clone();
+    first.projectiles[0].projectile_id = 1;
+    snapshot.projectiles.insert(0, first.projectiles[0].clone());
+    writer
+        .append_tick(first, &TransitionEvents { events: vec![] })
+        .unwrap();
+    writer.append_tick(snapshot, &events).unwrap();
+    let hashes = writer.finish(&test_settlement(), &ids).unwrap();
+    assert_eq!(McfrReader::open(&path).unwrap().identities(), &ids);
+
+    let missing = directory.path().join("missing-missile.mcfr");
+    rewrite_archive(&path, &missing, |entries| {
+        let mut manifest: serde_json::Value = serde_json::from_slice(&entries[2].1).unwrap();
+        manifest["missiles"] = json!([]);
+        manifest.sort_all_objects();
+        entries[2].1 = serde_json::to_vec(&manifest).unwrap();
+    });
+    assert_eq!(McfrReader::published(&missing).unwrap().hashes, hashes);
+    assert!(
+        McfrReader::open(&missing)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("missile")
+    );
+}
+
 /// A searching construction's skill, its lock and its weapons' facing, comes
 /// back as written; a building without one has none.
 #[test]
@@ -584,6 +1298,7 @@ fn a_construction_skill_round_trips() {
     let path = directory.path().join("construction-skill.mcfr");
     let mut armed = state(75);
     let mut turret = armed.buildings[0].clone();
+    armed.buildings[0].team_id = 0;
     turret.building_id = 2;
     turret.skill = Some(BuildingSkill {
         lock_target: Some(ObjectRef::new(ObjectKind::Unit, 1)),
@@ -595,6 +1310,7 @@ fn a_construction_skill_round_trips() {
     armed.buildings.push(turret);
     let mut idle = armed.buildings[1].clone();
     idle.building_id = 3;
+    idle.position.x += 20;
     idle.skill = Some(BuildingSkill {
         lock_target: None,
         weapons: vec![BuildingWeapon {
@@ -603,14 +1319,7 @@ fn a_construction_skill_round_trips() {
         }],
     });
     armed.buildings.push(idle);
-    write_fight(
-        &path,
-        "build-a",
-        &context(),
-        state(100),
-        armed.clone(),
-        &damage_events(),
-    );
+    write_fight(&path, armed.clone(), &damage_events());
     let read = McfrReader::open(&path).unwrap().state(1).unwrap();
     assert_eq!(read.buildings, armed.buildings);
     assert_eq!(read.buildings[0].skill, None);
@@ -622,11 +1331,23 @@ fn shield_events_and_projectile_absorption_round_trip() {
     let path = directory.path().join("shield-events.mcfr");
     let shield = ObjectRef::new(ObjectKind::Shield, 1);
     let projectile = ObjectRef::new(ObjectKind::Projectile, 1);
+    let owner = ObjectRef::new(ObjectKind::Unit, 2);
+    let temporary = ObjectRef::new(ObjectKind::Shield, 2);
     let events = TransitionEvents {
         events: vec![
             Event {
                 subject: Some(projectile),
-                source: Some(ObjectRef::new(ObjectKind::Unit, 1)),
+                source: Some(owner),
+                source_team_id: Some(1),
+                target: None,
+                payload: EventPayload::ProjectileReleased {
+                    skill_slot: Some(0),
+                    weapon_index: Some(0),
+                },
+            },
+            Event {
+                subject: Some(projectile),
+                source: Some(owner),
                 source_team_id: Some(1),
                 target: None,
                 payload: EventPayload::ProjectileRemoved {
@@ -636,18 +1357,18 @@ fn shield_events_and_projectile_absorption_round_trip() {
                 },
             },
             Event {
-                subject: Some(ObjectRef::new(ObjectKind::Shield, 2)),
-                source: None,
-                source_team_id: None,
+                subject: Some(temporary),
+                source: Some(owner),
+                source_team_id: Some(1),
                 target: None,
                 payload: EventPayload::ShieldCreated {
-                    team_id: 2,
+                    team_id: 1,
                     source_kind: ShieldSourceKind::SpawnedTemporary,
                     position: QVec3 { x: 7, y: 8, z: 9 },
                 },
             },
             Event {
-                subject: Some(shield),
+                subject: Some(temporary),
                 source: None,
                 source_team_id: None,
                 target: None,
@@ -658,16 +1379,26 @@ fn shield_events_and_projectile_absorption_round_trip() {
             },
         ],
     };
-    write_fight(&path, "build-a", &context(), state(100), state(75), &events);
+    let mut writer =
+        McfrWriter::create(&path, Producer::Game, game_build(), &context(), &layout()).unwrap();
+    let mut manifest = identities(&state(75));
+    manifest.shields.push(ShieldIdentity {
+        initial_max_energy: None,
+        shield_id: 2,
+        team_id: 1,
+        source: ShieldOrigin::SpawnedTemporary { owner },
+    });
+    writer.append_tick(state(75), &events).unwrap();
+    writer.finish(&test_settlement(), &manifest).unwrap();
     assert_eq!(McfrReader::open(&path).unwrap().events(1).unwrap(), events);
 }
 
 #[test]
-fn writer_rejects_terrain_created_source() {
+fn writer_rejects_projectile_as_terrain_created_source() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("invalid-terrain-source.mcfr");
     let mut writer =
-        McfrWriter::create(&path, Producer::Game, "build-a", &context(), LAYOUT_YAML).unwrap();
+        McfrWriter::create(&path, Producer::Game, game_build(), &context(), &layout()).unwrap();
     let events = TransitionEvents {
         events: vec![Event {
             subject: Some(ObjectRef::new(ObjectKind::Terrain, 1)),
@@ -698,14 +1429,7 @@ fn zero_radius_terrain_round_trips_and_negative_radius_is_rejected() {
     snapshot.terrains[0].remaining_rounds = None;
     snapshot.terrains[0].applications.clear();
     let events = TransitionEvents { events: Vec::new() };
-    let hashes = write_fight(
-        &path,
-        "build-a",
-        &context(),
-        snapshot.clone(),
-        snapshot.clone(),
-        &events,
-    );
+    let hashes = write_fight(&path, snapshot.clone(), &events);
     let reader = McfrReader::open(&path).unwrap();
     assert_eq!(reader.state(1).unwrap(), snapshot);
     assert_eq!(reader.hashes(), &hashes);
@@ -722,7 +1446,7 @@ fn terrain_events_round_trip() {
         events: vec![
             Event {
                 subject: Some(terrain),
-                source: None,
+                source: Some(ObjectRef::new(ObjectKind::Unit, 2)),
                 source_team_id: Some(1),
                 target: None,
                 payload: EventPayload::TerrainCreated {
@@ -744,14 +1468,20 @@ fn terrain_events_round_trip() {
             },
             Event {
                 subject: None,
-                source: Some(terrain),
-                source_team_id: Some(1),
+                source: None,
+                source_team_id: None,
                 target: Some(ObjectRef::new(ObjectKind::Unit, 2)),
                 payload: EventPayload::Healing { amount: 5 },
             },
         ],
     };
-    write_fight(&path, "build-a", &context(), state(100), state(75), &events);
+    let mut writer =
+        McfrWriter::create(&path, Producer::Game, game_build(), &context(), &layout()).unwrap();
+    let mut snapshot = state(75);
+    let manifest = identities(&snapshot);
+    snapshot.terrains.clear();
+    writer.append_tick(snapshot, &events).unwrap();
+    writer.finish(&test_settlement(), &manifest).unwrap();
     assert_eq!(McfrReader::open(&path).unwrap().events(1).unwrap(), events);
 
     let mut archive = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
@@ -768,7 +1498,8 @@ fn terrain_events_round_trip() {
         .next()
         .unwrap()
         .unwrap();
-    assert!(batch.column_by_name("source").unwrap().is_null(0));
+    assert!(batch.column_by_name("source").unwrap().is_valid(0));
+    assert!(batch.column_by_name("source").unwrap().is_null(2));
 }
 
 #[test]
@@ -778,7 +1509,7 @@ fn writer_rejects_inconsistent_shield_active_order() {
     let mut invalid = state(100);
     invalid.shields[0].active_order = None;
     let mut writer =
-        McfrWriter::create(&path, Producer::Game, "build-a", &context(), LAYOUT_YAML).unwrap();
+        McfrWriter::create(&path, Producer::Game, game_build(), &context(), &layout()).unwrap();
     assert!(
         writer
             .append_tick(invalid, &TransitionEvents { events: Vec::new() })
@@ -808,7 +1539,7 @@ fn writer_rejects_non_shield_projectile_containment_reference() {
         spawn_containing_shields: vec![ObjectRef::new(ObjectKind::Building, 1)],
     });
     let mut writer =
-        McfrWriter::create(&path, Producer::Game, "build-a", &context(), LAYOUT_YAML).unwrap();
+        McfrWriter::create(&path, Producer::Game, game_build(), &context(), &layout()).unwrap();
     assert!(
         writer
             .append_tick(invalid, &TransitionEvents { events: Vec::new() })
@@ -822,16 +1553,13 @@ fn instrument_channels_ride_in_the_recording_outside_the_hash() {
     let directory = tempfile::tempdir().unwrap();
     let plain = write_fight(
         &directory.path().join("plain.mcfr"),
-        "build-a",
-        &context(),
-        state(100),
         state(75),
         &damage_events(),
     );
 
     let path = directory.path().join("instrumented.mcfr");
     let mut writer =
-        McfrWriter::create(&path, Producer::Game, "build-a", &context(), LAYOUT_YAML).unwrap();
+        McfrWriter::create(&path, Producer::Game, game_build(), &context(), &layout()).unwrap();
     writer.append_tick(state(75), &damage_events()).unwrap();
     let refs = TargetRefs {
         unit: ObjectRef::new(ObjectKind::Unit, 1),
@@ -876,7 +1604,12 @@ fn instrument_channels_ride_in_the_recording_outside_the_hash() {
         .unwrap();
     // Asked for and never filled: the channel is published empty.
     writer.append_instrument::<TargetSearch>(&[]).unwrap();
-    assert_eq!(writer.finish(&test_settlement()).unwrap(), plain);
+    assert_eq!(
+        writer
+            .finish(&test_settlement(), &identities(&state(75)))
+            .unwrap(),
+        plain
+    );
 
     let reader = McfrReader::open(&path).unwrap();
     assert_eq!(
@@ -907,7 +1640,7 @@ fn projectile_reach_rows_read_back() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("reach.mcfr");
     let mut writer =
-        McfrWriter::create(&path, Producer::Game, "build-a", &context(), LAYOUT_YAML).unwrap();
+        McfrWriter::create(&path, Producer::Game, game_build(), &context(), &layout()).unwrap();
     writer.append_tick(state(75), &damage_events()).unwrap();
     let reach = ProjectileReach {
         projectile: ObjectRef::new(ObjectKind::Projectile, 2925),
@@ -930,7 +1663,9 @@ fn projectile_reach_rows_read_back() {
     writer
         .append_instrument(std::slice::from_ref(&reach))
         .unwrap();
-    writer.finish(&test_settlement()).unwrap();
+    writer
+        .finish(&test_settlement(), &identities(&state(75)))
+        .unwrap();
     let reader = McfrReader::open(&path).unwrap();
     assert_eq!(
         reader.instrument_channels().collect::<Vec<_>>(),
@@ -949,7 +1684,7 @@ fn exp_range_rows_read_back() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("exp.mcfr");
     let mut writer =
-        McfrWriter::create(&path, Producer::Game, "build-a", &context(), LAYOUT_YAML).unwrap();
+        McfrWriter::create(&path, Producer::Game, game_build(), &context(), &layout()).unwrap();
     writer.append_tick(state(75), &damage_events()).unwrap();
     let range = ExpRange {
         target: Some(ObjectRef::new(ObjectKind::Unit, 129)),
@@ -959,7 +1694,9 @@ fn exp_range_rows_read_back() {
     writer
         .append_instrument(std::slice::from_ref(&range))
         .unwrap();
-    writer.finish(&test_settlement()).unwrap();
+    writer
+        .finish(&test_settlement(), &identities(&state(75)))
+        .unwrap();
     let reader = McfrReader::open(&path).unwrap();
     assert_eq!(
         reader.instrument_channels().collect::<Vec<_>>(),
@@ -976,7 +1713,7 @@ fn unit_pose_rows_read_back_with_their_clips() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("posed.mcfr");
     let mut writer =
-        McfrWriter::create(&path, Producer::Game, "build-a", &context(), LAYOUT_YAML).unwrap();
+        McfrWriter::create(&path, Producer::Game, game_build(), &context(), &layout()).unwrap();
     writer.append_tick(state(75), &damage_events()).unwrap();
     // A model's two layers, one in transition and blending two clips.
     let poses = vec![
@@ -1019,7 +1756,9 @@ fn unit_pose_rows_read_back_with_their_clips() {
         },
     ];
     writer.append_instrument(&poses).unwrap();
-    writer.finish(&test_settlement()).unwrap();
+    writer
+        .finish(&test_settlement(), &identities(&state(75)))
+        .unwrap();
     let reader = McfrReader::open(&path).unwrap();
     assert_eq!(
         reader.instrument_channels().collect::<Vec<_>>(),
@@ -1036,7 +1775,7 @@ fn rvo_channels_round_trip_with_their_nulls_and_kinds() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("rvo.mcfr");
     let mut writer =
-        McfrWriter::create(&path, Producer::Game, "build-a", &context(), LAYOUT_YAML).unwrap();
+        McfrWriter::create(&path, Producer::Game, game_build(), &context(), &layout()).unwrap();
     writer.append_tick(state(75), &damage_events()).unwrap();
     let agent = ObjectRef::new(ObjectKind::Unit, 1);
     let at = |x, y| RvoVec { x, y };
@@ -1103,7 +1842,9 @@ fn rvo_channels_round_trip_with_their_nulls_and_kinds() {
         .append_instrument(std::slice::from_ref(&solve))
         .unwrap();
     writer.append_instrument(&neighbours).unwrap();
-    writer.finish(&test_settlement()).unwrap();
+    writer
+        .finish(&test_settlement(), &identities(&state(75)))
+        .unwrap();
 
     let reader = McfrReader::open(&path).unwrap();
     assert_eq!(
@@ -1122,7 +1863,7 @@ fn target_channels_round_trip_with_unseen_terms() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("targets.mcfr");
     let mut writer =
-        McfrWriter::create(&path, Producer::Game, "build-a", &context(), LAYOUT_YAML).unwrap();
+        McfrWriter::create(&path, Producer::Game, game_build(), &context(), &layout()).unwrap();
     writer.append_tick(state(75), &damage_events()).unwrap();
     let search = TargetSearch {
         search: 0,
@@ -1154,7 +1895,9 @@ fn target_channels_round_trip_with_unseen_terms() {
     writer
         .append_instrument(std::slice::from_ref(&candidate))
         .unwrap();
-    writer.finish(&test_settlement()).unwrap();
+    writer
+        .finish(&test_settlement(), &identities(&state(75)))
+        .unwrap();
 
     let reader = McfrReader::open(&path).unwrap();
     assert_eq!(
@@ -1198,22 +1941,22 @@ fn unit_buffs() -> Vec<BuffState> {
 
 fn write_fight(
     path: &std::path::Path,
-    game_build: &str,
-    context: &DurableContext,
-    _initial: WorldSnapshot,
-    final_state: WorldSnapshot,
+    snapshot: WorldSnapshot,
     events: &TransitionEvents,
 ) -> Hashes {
     let mut writer =
-        McfrWriter::create(path, Producer::Game, game_build, context, LAYOUT_YAML).unwrap();
-    writer.append_tick(final_state, events).unwrap();
-    writer.finish(&test_settlement()).unwrap()
+        McfrWriter::create(path, Producer::Game, game_build(), &context(), &layout()).unwrap();
+    let identities = identities(&snapshot);
+    writer.append_tick(snapshot, events).unwrap();
+    writer.finish(&test_settlement(), &identities).unwrap()
 }
 
 fn hash_tick(context: &DurableContext, state: WorldSnapshot, events: &TransitionEvents) -> Hashes {
     let mut writer = McfrWriter::hash_only(context).unwrap();
     writer.append_tick(state, events).unwrap();
-    writer.finish(&test_settlement()).unwrap()
+    writer
+        .finish(&test_settlement(), &Identities::default())
+        .unwrap()
 }
 
 fn context() -> DurableContext {
@@ -1230,10 +1973,15 @@ fn context() -> DurableContext {
 
 fn state(enemy_life: i32) -> WorldSnapshot {
     WorldSnapshot {
-        live_units: vec![unit(1, 1, 0, 100, true), unit(2, 2, 100, enemy_life, false)],
+        live_units: vec![unit(1, 0, 0, 100, true), unit(2, 1, 100, enemy_life, false)],
         // A third unit waits to be reborn where its pilot flies.
         rebirths: vec![RebirthState {
             unit_id: 3,
+            team_id: 1,
+            action: RebirthAction::Rebirthing,
+            duration: 30,
+            elapsed: 21,
+            follow_target: Some(2),
             position: QVec3 {
                 x: -40 << 32,
                 y: 70 << 32,
@@ -1260,7 +2008,7 @@ fn state(enemy_life: i32) -> WorldSnapshot {
         shields: vec![ShieldState {
             controller: None,
             shield_id: 1,
-            team_id: 1,
+            team_id: 0,
             source_kind: ShieldSourceKind::Contraption,
             owner: None,
             position: QVec3 { x: 4, y: 5, z: 6 },
@@ -1299,8 +2047,18 @@ fn state(enemy_life: i32) -> WorldSnapshot {
                 }),
             }],
         }],
-        statistics: Vec::new(),
-        formations: Vec::new(),
+        statistics: (0..=1)
+            .map(|team_id| DamageStatistics {
+                damage: 0,
+                damage_real: 0,
+                kills: 0,
+                damage_taken: 0,
+                recorder: RecorderKind::Formation,
+                recorder_id: u64::from(team_id) + 1,
+                team_id,
+            })
+            .collect(),
+        formations: test_settlement().formations,
     }
 }
 
@@ -1311,8 +2069,8 @@ fn unit(id: u64, team: u32, x: i64, life: i32, with_secondary: bool) -> LiveUnit
         unit_id: id,
         team_id: team,
         original_team_id: team,
-        formation_id: id,
-        unit_type_id: 1,
+        formation_id: Some(id),
+        unit_type_id: unit_type(team),
         domain: Domain::Ground,
         position: QVec3 { x, y: 0, z: 0 },
         body_rotation: 0,
@@ -1385,7 +2143,7 @@ fn damage_events() -> TransitionEvents {
         events: vec![Event {
             subject: None,
             source: Some(ObjectRef::new(ObjectKind::Unit, 1)),
-            source_team_id: Some(1),
+            source_team_id: Some(0),
             target: Some(ObjectRef::new(ObjectKind::Unit, 2)),
             payload: EventPayload::Damage {
                 amount: 25,
@@ -1397,7 +2155,14 @@ fn damage_events() -> TransitionEvents {
 
 fn test_settlement() -> mechcore_mcfr::Settlement {
     mechcore_mcfr::Settlement {
-        formations: Vec::new(),
+        formations: (0..=1)
+            .map(|team_id| FormationState {
+                formation_id: u64::from(team_id) + 1,
+                team_id,
+                experience: 0,
+                max_experience: 1150_i64 << 32,
+            })
+            .collect(),
         teams: vec![
             mechcore_mcfr::TeamSettlement {
                 retained_contraptions: Vec::new(),
@@ -1420,12 +2185,12 @@ fn settlement_is_hashed_without_changing_or_appending_a_tick() {
     for (name, score, retained) in [("a", 0, vec![]), ("b", 200, vec![]), ("c", 200, vec![2, 7])] {
         let path = directory.path().join(format!("{name}.mcfr"));
         let mut writer =
-            McfrWriter::create(&path, Producer::Game, "build-a", &context(), LAYOUT_YAML).unwrap();
+            McfrWriter::create(&path, Producer::Game, game_build(), &context(), &layout()).unwrap();
         writer.append_tick(state(75), &damage_events()).unwrap();
         let mut settlement = test_settlement();
         settlement.teams[0].score = score;
         settlement.teams[0].retained_contraptions = retained;
-        writer.finish(&settlement).unwrap();
+        writer.finish(&settlement, &identities(&state(75))).unwrap();
         readers.push(McfrReader::open(path).unwrap());
     }
     assert_eq!(readers[0].tick_count(), 1);
@@ -1446,12 +2211,7 @@ fn incomplete_and_fractional_settlement_are_refused() {
     settlement.teams.pop();
     assert!(settlement.validate().is_err());
     settlement = test_settlement();
-    settlement.formations.push(mechcore_mcfr::FormationState {
-        formation_id: 1,
-        team_id: 0,
-        experience: (1_i64 << 32) + 1,
-        max_experience: 1150_i64 << 32,
-    });
+    settlement.formations[0].experience = (1_i64 << 32) + 1;
     assert!(settlement.validate().is_err());
     settlement.formations[0].experience = 200_i64 << 32;
     assert!(settlement.validate().is_ok());
@@ -1460,35 +2220,49 @@ fn incomplete_and_fractional_settlement_are_refused() {
 }
 
 #[test]
-fn settlement_uses_the_same_renumbered_formations_as_the_timeline() {
+fn first_tick_creations_follow_deployment_and_keep_creation_order_for_ties() {
     let mut snapshot = state(75);
-    snapshot.live_units[0].unit_id = 2;
-    snapshot.live_units[0].formation_id = 2;
-    snapshot.live_units[1].unit_id = 1;
-    snapshot.live_units[1].formation_id = 1;
-    snapshot.formations = vec![
-        mechcore_mcfr::FormationState {
-            formation_id: 1,
-            team_id: 1,
-            experience: 50_i64 << 32,
-            max_experience: 100_i64 << 32,
-        },
-        mechcore_mcfr::FormationState {
-            formation_id: 2,
-            team_id: 0,
-            experience: 70_i64 << 32,
-            max_experience: 200_i64 << 32,
-        },
-    ];
-    let numbering = mechcore_mcfr::UnitNumbering::of_first_snapshot(&snapshot, &[]);
-    let mut settlement = test_settlement();
-    settlement.formations.clone_from(&snapshot.formations);
-    numbering.apply(&mut snapshot, &mut []);
-    numbering.apply_settlement(&mut settlement);
-    assert_eq!(settlement.formations, snapshot.formations);
-    assert_eq!(settlement.formations[0].team_id, 0);
-    assert_eq!(settlement.formations[0].experience, 70_i64 << 32);
-    settlement.validate().unwrap();
+    let mut events = Vec::new();
+    // 4 and 5 wait to join, 6 and 7 join at exactly the same position.
+    for id in [5, 7, 4, 6] {
+        let mut created = snapshot.live_units[0].clone();
+        created.unit_id = id;
+        created.formation_id = None;
+        created.position.z -= 3;
+        events.push(Event {
+            subject: Some(ObjectRef::new(ObjectKind::Unit, id)),
+            source: Some(ObjectRef::new(ObjectKind::Unit, 1)),
+            source_team_id: Some(0),
+            target: None,
+            payload: EventPayload::UnitCreated {
+                position: created.position,
+                team_id: 0,
+                unit_type_id: created.unit_type_id,
+            },
+        });
+        if id >= 6 {
+            snapshot.live_units.push(created);
+        }
+    }
+    snapshot.canonicalize();
+    snapshot.rebirths[0].follow_target = Some(7);
+    let mut numbering = mechcore_mcfr::UnitNumbering::of_first_snapshot(&snapshot, &events);
+    let original = snapshot.clone();
+    numbering.apply(&mut snapshot, &mut events);
+    assert_eq!(snapshot.formations, test_settlement().formations);
+    assert_eq!(snapshot.live_units[0].formation_id, Some(1));
+    assert_eq!(snapshot.live_units[1].formation_id, Some(2));
+    assert_eq!(snapshot.live_units[2].formation_id, None);
+    assert_eq!(snapshot.rebirths[0].follow_target, Some(4));
+    assert_eq!(
+        events
+            .iter()
+            .map(|event| event.subject.unwrap().id)
+            .collect::<Vec<_>>(),
+        [6, 4, 7, 5]
+    );
+    numbering.number_new_units(&original, &[]);
+    assert_eq!([7, 6, 5, 4].map(|id| numbering.unit(id)), [4, 5, 6, 7]);
 }
 
 #[test]
@@ -1502,9 +2276,6 @@ fn production_clock_roundtrip_and_hash_witness() {
     }];
     write_fight(
         &path,
-        "build-a",
-        &context(),
-        snapshot.clone(),
         snapshot.clone(),
         &TransitionEvents { events: Vec::new() },
     );

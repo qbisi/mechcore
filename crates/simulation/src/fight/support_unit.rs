@@ -108,6 +108,7 @@ impl SupportUnitSystem {
     reason = "each is a fact of the line or of `SupportUnitCreator`"
 )]
 pub(in crate::fight) struct Creator {
+    origin: mechcore_mcfr::UnitOrigin,
     team: u32,
     x_q32: i64,
     z_q32: i64,
@@ -244,7 +245,7 @@ impl Creator {
         creator
     }
 
-    pub(in crate::fight) fn new(team: u32, x: i64, z: i64, summon: Summon) -> Self {
+    pub(in crate::fight) fn new(team: u32, skill_id: u64, x: i64, z: i64, summon: Summon) -> Self {
         Self {
             team,
             x_q32: space_to_q32(x),
@@ -252,6 +253,7 @@ impl Creator {
             // Set so that the first update creates.
             counter: summon.interval_ticks,
             summon,
+            origin: mechcore_mcfr::UnitOrigin::Summon { skill_id },
             owner: None,
             offsets: Vec::new(),
             appear_ticks: APPEAR_TICKS,
@@ -288,7 +290,7 @@ impl Creator {
             // A line of no positions makes about its owner, scattered within
             // the owner's radius (`SpecialSupportUnitData.GetRandomRange`,
             // `IBuffTarget.GetRadius`).
-            random_range_q32: if line.offsets.is_empty() {
+            range_q32: if line.offsets.is_empty() {
                 space_to_q32(owner.rules.collision_radius())
             } else {
                 0
@@ -304,6 +306,10 @@ impl Creator {
             z_q32: owner.z_q32,
             counter: summon.interval_ticks,
             summon,
+            origin: mechcore_mcfr::UnitOrigin::Produced {
+                cause: mechcore_mcfr::ProductionCause::Production,
+                parent_unit_id: owner.placement.unit_id,
+            },
             owner: Some(owner.placement.unit_id),
             offsets: line.offsets.clone(),
             appear_ticks: seconds_q32_to_steps(line.appear_q32),
@@ -638,15 +644,7 @@ impl Simulation {
         let rules = creator.summon.rules.clone();
         let unit_id = self.ids.next_unit;
         self.ids.next_unit += 1;
-        let formation_id = self.ids.next_formation;
-        self.ids.next_formation += 1;
-        let placement = summon_placement(
-            creator,
-            team,
-            (unit_id, formation_id),
-            level,
-            (x_q32, z_q32),
-        );
+        let placement = summon_placement(creator, team, unit_id, level, (x_q32, z_q32));
         let mut actor = Actor::at_generated_position(placement, rules, x_q32, z_q32);
         if creator.appear_ticks > 0 && coming_out.is_none() {
             // DoCreateMech activates the agent before a delayed AddMech
@@ -675,14 +673,14 @@ impl Simulation {
             y: space_to_q32(unit_height(actor.domain)),
             z: z_q32,
         };
+        let source = self.record_joiner(&actor, creator.origin);
         events.push(event(
             Some(ObjectRef::new(ObjectKind::Unit, unit_id)),
-            None,
-            None,
+            Some(source),
+            Some(actor.placement.team),
             None,
             EventPayload::UnitCreated {
                 team_id: team,
-                formation_id,
                 unit_type_id: actor.rules.unit_type_id,
                 position,
             },
@@ -807,8 +805,8 @@ impl Simulation {
                 *axis = axis.saturating_add(hundredths(draw));
             }
         }
-        if creator.summon.random_range_q32 > 0 {
-            let span = i32::try_from((creator.summon.random_range_q32 >> 32) * 100)
+        if creator.summon.count >= 2 && creator.summon.range_q32 > 0 {
+            let span = i32::try_from((creator.summon.range_q32 >> 32) * 100)
                 .map_err(|_| Error::new("a summon's scatter exceeds i32"))?;
             for axis in [&mut *x_q32, &mut *z_q32] {
                 let draw = self.side_random(team)?.next_in_range(span);
@@ -1014,114 +1012,6 @@ impl Simulation {
         }
     }
 
-    /// New snapshot-visible units take spatially ordered identities; those
-    /// already dead take the following identities in creation-event order
-    /// (`number_fleeting_units` in the Adapter). Events retain creation order.
-    pub(in crate::fight) fn number_as_recorded(&mut self, made: &[u64]) {
-        let mut sorted = made.to_vec();
-        sorted.sort_by_key(|id| {
-            let actor = &self.actors[id];
-            if actor.alive() {
-                (false, actor.placement.team, actor.z_q32, actor.x_q32)
-            } else {
-                (true, 0, 0, 0)
-            }
-        });
-        let renamed = sorted
-            .iter()
-            .zip(made)
-            .map(|(&old, &new)| (old, (new, self.actors[&new].placement.formation_id)))
-            .collect::<BTreeMap<_, _>>();
-        let mut moved = renamed
-            .keys()
-            .map(|id| self.actors.remove(id).expect("a summon just made"))
-            .collect::<Vec<_>>();
-        for actor in &mut moved {
-            let (unit_id, formation_id) = renamed[&actor.placement.unit_id];
-            actor.placement.unit_id = unit_id;
-            actor.placement.formation_id = formation_id;
-        }
-        for actor in moved {
-            self.actors.insert(actor.placement.unit_id, actor);
-        }
-        for actor in &mut self.active_actors {
-            if let FightActorRef::Unit(id) = actor
-                && let Some(&(unit_id, _)) = renamed.get(id)
-            {
-                *id = unit_id;
-            }
-        }
-        // Recording identities change, but RVO's agent list must retain
-        // native creation order, just as activeActors retains join order.
-        for id in &mut self.rvo.added_units {
-            if let Some(&(unit_id, _)) = renamed.get(id) {
-                *id = unit_id;
-            }
-        }
-        self.renumber_burrow_units(&renamed);
-        for (before, after) in self.support.summoned_events.values_mut() {
-            rename_summon_events(&renamed, before);
-            rename_summon_events(&renamed, after);
-        }
-        // A later tower callback may have written to a summon before the
-        // frame assigned its recording identity.
-        for events in self.buffs.tower_events.values_mut() {
-            rename_summon_events(&renamed, events);
-        }
-        // Recording identity assignment must not remove or reinsert an
-        // actor: the native trees retain the nodes and creation order.
-        let rename = |actor| match actor {
-            FightActorRef::Unit(id) => {
-                FightActorRef::Unit(renamed.get(&id).map_or(id, |&(id, _)| id))
-            }
-            actor @ FightActorRef::Building(_) => actor,
-        };
-        for lists in [
-            &mut self.opponent_actors,
-            &mut self.opponent_ground_actors,
-            &mut self.opponent_air_actors,
-        ] {
-            for actors in lists.values_mut() {
-                for actor in actors {
-                    *actor = rename(*actor);
-                }
-            }
-        }
-        for trees in [&mut self.target_quadtrees, &mut self.mech_quadtrees] {
-            for tree in trees.values_mut() {
-                tree.rename_elements(rename);
-            }
-        }
-    }
-}
-
-/// Resolve every unit reference in events written before the snapshot
-/// assigned recording identities. A buff names its recipient as target,
-/// whereas a creation names its new unit as subject and carries a formation.
-fn rename_summon_events(renamed: &BTreeMap<u64, (u64, u64)>, events: &mut [Event]) {
-    for event in events {
-        if let EventPayload::UnitCreated { formation_id, .. } = &mut event.payload
-            && let Some(subject) = event
-                .subject
-                .filter(|subject| subject.kind == ObjectKind::Unit)
-            && let Some(&(_, formation)) = renamed.get(&subject.id)
-        {
-            *formation_id = formation;
-        }
-        for reference in [&mut event.subject, &mut event.source, &mut event.target]
-            .into_iter()
-            .flatten()
-        {
-            if reference.kind == ObjectKind::Unit
-                && let Some(&(unit, _)) = renamed.get(&reference.id)
-            {
-                reference.id = unit;
-            }
-        }
-    }
-}
-
-impl Simulation {
     /// `BuffManager.OnMechDead` of one unit that died running a
     /// buff that summons, as `DeadEffectSystem` calls its `OnDead`, and each
     /// such buff's `IBEC_DeadSummon.OnMechDead`: a unit a buff itself summoned
@@ -1132,7 +1022,7 @@ impl Simulation {
     /// within its radius, each joining its side at once. A Marksman killed
     /// under Replicate leaves 7 Crawlers, four to the 1.5 being 7.99999998.
     ///
-    pub(in crate::fight) fn summon_from_the_dead(&mut self, dead_id: u64) -> Result<Vec<u64>> {
+    pub(in crate::fight) fn summon_from_the_dead(&mut self, dead_id: u64) -> Result<()> {
         let dead = &self.actors[&dead_id];
         let summons = if dead.parasitic {
             Vec::new()
@@ -1142,10 +1032,9 @@ impl Simulation {
                 .filter_map(super::tower::RunningBuff::dead_summon)
                 .collect::<Vec<_>>()
         };
-        let mut made = Vec::new();
         let mut after = Vec::new();
         for (summon, source) in summons {
-            made.extend(self.summon_where_dead(dead_id, summon, source, &mut after)?);
+            self.summon_where_dead(dead_id, summon, source, &mut after)?;
         }
         self.support
             .summoned_events
@@ -1153,7 +1042,7 @@ impl Simulation {
             .or_default()
             .1
             .extend(after);
-        Ok(made)
+        Ok(())
     }
 
     /// A summon the layout holds no description of: one of the other side's,
@@ -1169,15 +1058,14 @@ impl Simulation {
     }
 
     /// One `IBEC_DeadSummon.OnMechDead`: `SummonSystem.CreateMech` of the
-    /// parent's side, each summon at `CardLevel.Level1` and in a formation of
-    /// its own, scattered by two draws of that side's stream.
+    /// parent's side, each summon at `CardLevel.Level1`, scattered by two draws of that side's stream.
     fn summon_where_dead(
         &mut self,
         dead_id: u64,
         summon: crate::modifier::DeadSummon,
         source: Option<ObjectRef>,
         events: &mut Vec<Event>,
-    ) -> Result<Vec<u64>> {
+    ) -> Result<()> {
         let Some(parent) = source
             .filter(|source| source.kind == ObjectKind::Unit)
             .and_then(|source| self.actors.get(&source.id))
@@ -1202,12 +1090,22 @@ impl Simulation {
         };
         let dead = &self.actors[&dead_id];
         if made.rules.domain != dead.rules.domain {
-            return Ok(Vec::new());
+            return Ok(());
         }
         let radius_q32 = space_to_q32(dead.rules.collision_radius());
         let ratio = q32_div(radius_q32, space_to_q32(made.rules.collision_radius()));
         let count = (fpcs_pow_fastest(ratio, DEAD_FACTOR) >> 32).max(1);
-        self.summon_around(dead_id, (team, &made), count, None, events)
+        self.summon_around(
+            dead_id,
+            (team, &made),
+            count,
+            None,
+            mechcore_mcfr::UnitOrigin::Produced {
+                cause: mechcore_mcfr::ProductionCause::BuffSummon,
+                parent_unit_id: parent.placement.unit_id,
+            },
+            events,
+        )
     }
 
     /// One `DeadSummonController.PerformDeadEffect`: `SummonSystem.CreateMech`
@@ -1219,7 +1117,7 @@ impl Simulation {
         dead_id: u64,
         summon: crate::layout::DeadSummonOnDeath,
         events: &mut Vec<Event>,
-    ) -> Result<Vec<u64>> {
+    ) -> Result<()> {
         let dead = &self.actors[&dead_id];
         let team = dead.placement.team;
         let facing = dead.body_rotation_q32;
@@ -1235,6 +1133,10 @@ impl Simulation {
             (team, &made),
             i64::from(count),
             Some(facing),
+            mechcore_mcfr::UnitOrigin::Produced {
+                cause: mechcore_mcfr::ProductionCause::DeathSplit,
+                parent_unit_id: dead_id,
+            },
             events,
         )
     }
@@ -1250,27 +1152,26 @@ impl Simulation {
         (team, made): (u32, &crate::layout::DeathSummon),
         count: i64,
         facing: Option<i64>,
+        origin: mechcore_mcfr::UnitOrigin,
         events: &mut Vec<Event>,
-    ) -> Result<Vec<u64>> {
+    ) -> Result<()> {
         let dead = &self.actors[&dead_id];
         let radius_q32 = space_to_q32(dead.rules.collision_radius());
         let (centre_x_q32, centre_z_q32) = (dead.x_q32, dead.z_q32);
         let span = i32::try_from((radius_q32 >> 32) * 100)
             .map_err(|_| Error::new("a dead unit's radius exceeds i32"))?;
-        let mut joined = Vec::new();
         for _ in 0..count {
             let mut position = (centre_x_q32, centre_z_q32);
             for axis in [&mut position.0, &mut position.1] {
                 let draw = self.side_random(team)?.next_in_range(span);
                 *axis = axis.saturating_add(hundredths(draw));
             }
-            let mut actor = self.make_parasite(made, position, events);
+            let mut actor = self.make_parasite(made, position, origin, events);
             if let Some(facing) = facing {
                 actor.parasitic = false;
                 actor.face(facing);
             }
             let unit_id = actor.placement.unit_id;
-            joined.push(unit_id);
             self.join(actor)?;
             self.plant(unit_id);
             // It joins after this tick's updates: its clock reads its
@@ -1281,24 +1182,23 @@ impl Simulation {
                 .skills
                 .hold_attack_clocks();
         }
-        Ok(joined)
+        Ok(())
     }
 
     /// `FightController.CreateMech` of a parasitic summon: its side's
-    /// placement for its type, a unit and a formation of its own.
+    /// placement for its type, without a native formation.
     fn make_parasite(
         &mut self,
         made: &crate::layout::DeathSummon,
         (x_q32, z_q32): (i64, i64),
+        origin: mechcore_mcfr::UnitOrigin,
         events: &mut Vec<Event>,
     ) -> Actor {
         let unit_id = self.ids.next_unit;
         self.ids.next_unit += 1;
-        let formation_id = self.ids.next_formation;
-        self.ids.next_formation += 1;
         let placement = Placement {
             unit_id,
-            formation_id,
+            formation_id: 0,
             record_origin: None,
             world_x: q32_to_space_rounded(x_q32),
             world_z: q32_to_space_rounded(z_q32),
@@ -1316,14 +1216,14 @@ impl Simulation {
         actor.motion.rvo_new_agent = true;
         actor.motion.next_max_speed_q32 = 0;
         actor.target_query_alive = false;
+        let source = self.record_joiner(&actor, origin);
         events.push(event(
             Some(ObjectRef::new(ObjectKind::Unit, unit_id)),
-            None,
-            None,
+            Some(source),
+            Some(actor.placement.team),
             None,
             EventPayload::UnitCreated {
                 team_id: actor.placement.team,
-                formation_id,
                 unit_type_id: actor.rules.unit_type_id,
                 position: QVec3 {
                     x: x_q32,
@@ -1343,7 +1243,16 @@ impl Simulation {
     fn drop_damage(&mut self, unit_id: u64, events: &mut Vec<Event>) -> Result<()> {
         let actor = &self.actors[&unit_id];
         let team = actor.placement.team;
+        let mechcore_mcfr::UnitOrigin::Summon { skill_id } =
+            self.manifest.units[usize::try_from(unit_id - 1).expect("unit index")].origin
+        else {
+            return Err(Error::new(
+                "airdrop unit must originate from a battle skill",
+            ));
+        };
+        let cause = Some(ObjectRef::new(ObjectKind::BattleSkill, skill_id));
         let hit = DamageHit {
+            cause,
             // `PerformAirDropDamage` turns `IsInterceptByAdvancedEnergyShield`
             // off.
             intercept_shields: false,
@@ -1372,7 +1281,7 @@ impl Simulation {
         let lost = total.min(actor.life);
         actor.life -= lost;
         if lost > 0 {
-            actor.last_damage_source = Some((None, team));
+            actor.last_damage_source = Some((cause, team));
         }
         let death = (actor.life == 0).then(|| QVec3 {
             x: actor.x_q32,
@@ -1396,7 +1305,7 @@ impl Simulation {
         self.count_self_hit(unit_id, total)?;
         events.push(event(
             None,
-            None,
+            cause,
             Some(team),
             Some(ObjectRef::new(ObjectKind::Unit, unit_id)),
             EventPayload::Damage {
@@ -1449,14 +1358,14 @@ fn hundredths(draw: i32) -> i64 {
 fn summon_placement(
     creator: &Creator,
     team: u32,
-    (unit_id, formation_id): (u64, u64),
+    unit_id: u64,
     level: i64,
     (x_q32, z_q32): (i64, i64),
 ) -> Placement {
     Placement {
         team,
         unit_id,
-        formation_id,
+        formation_id: 0,
         formation_index: -1,
         type_name: creator.summon.rules.type_name.clone(),
         record_origin: None,

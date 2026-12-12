@@ -293,7 +293,7 @@ mod oracle {
                 .unwrap()
                 .expect("the recording carries the skill_attackable_checker channel");
             let (_, layout) =
-                crate::layout::compile_with_seed(recording.layout_yaml().as_bytes(), catalog)
+                crate::layout::compile_deployment(recording.layout().clone(), catalog, false)
                     .unwrap();
             let mut sim = Simulation::new(
                 &layout,
