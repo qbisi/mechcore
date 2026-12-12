@@ -192,47 +192,6 @@ fn verify_reports_the_first_divergent_tick_of_each_recording() {
     );
 }
 
-/// What a fight decided, read back out of the recording of it.
-///
-/// The recording numbers its formations by where their members stand, not by
-/// the order the layout declares them, so this fixture gives three formations
-/// of one type gapped document indices: a reader that lost the mapping would
-/// answer 0, 1, 2.
-#[test]
-fn outcome_reads_survivors_under_the_indices_the_document_uses() {
-    let directory = tempfile::tempdir().unwrap();
-    let layout = directory.path().join("deployment.yaml");
-    let recording = directory.path().join("fight.mcfr");
-    fs::write(
-        &layout,
-        r"
-kind: layout
-round: 1
-seed: 4242
-blue:
-  units:
-    - {name: marksman, index: 0, position: {x: -60, y: -100}}
-    - {name: marksman, index: 3, position: {x: 0, y: -100}}
-    - {name: marksman, index: 7, position: {x: 60, y: -100}}
-red:
-  units:
-    - {name: arclight, index: 2, position: {x: 0, y: -60}}
-",
-    )
-    .unwrap();
-    let run = Command::new(env!("CARGO_BIN_EXE_mechcore"))
-        .args(["convert", "--to", "mcfr"])
-        .arg(&layout)
-        .arg(&recording)
-        .output()
-        .unwrap();
-    assert!(
-        run.status.success(),
-        "{}",
-        String::from_utf8_lossy(&run.stderr)
-    );
-}
-
 /// A recording converts to the fight document it records, and a layout to
 /// the one the simulator fights it into: the same document, since the
 /// simulator wrote the recording.

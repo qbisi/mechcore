@@ -1,10 +1,8 @@
 //! What a layout's battle skills do once released.
 //!
-//! [`config/commander_skill_effects.yaml`](../../../../config/commander_skill_effects.yaml),
-//! which `scripts/extract/extract-commander-skill-effects.py` writes, holds the
-//! skills the fight releases, the buff skills and the support skills;
-//! `docs/rules/battle_skill.md` states what they do. Every other battle skill
-//! is refused by name.
+//! `scripts/extract/extract-commander-skill-effects.py` supplies each
+//! `commander_skills` entry's `effect` in [`BuildCatalog`].
+//! `docs/rules/battle_skill.md` describes the supported effects.
 
 pub(crate) use mechcore_document::build_catalog::TerrainKind;
 use mechcore_document::build_catalog::{
@@ -18,10 +16,8 @@ use mechcore_document::{BattleSkill, OilArea};
 use super::contraptions::{ShieldKind, ShieldPlacement};
 use crate::{
     Error, Result,
-    rules::{BuffConfig, UnitConfig, UnitConfigs},
+    rules::{BuffConfig, SPACE_UNITS_PER_METER_SCALE as SPACE, UnitConfig, UnitConfigs},
 };
-
-const SPACE: i64 = 1_000;
 
 /// A terrain skill's row: a line of sub-effects, each leaving a `RangeItem`
 /// of its kind where it lands.

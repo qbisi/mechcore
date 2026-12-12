@@ -796,7 +796,7 @@ impl ObservationPlan {
                 });
             }
             let mut sim = Simulation::new_unprepared_with_catalog(&compiled, catalog, seed)?;
-            sim.set_parallelism(parallelism);
+            sim.parallelism = parallelism;
             sim.prepare_and_enter_fight()?;
             let query_events = self.until.needs_events()
                 || self.collectors.values().any(|c| {

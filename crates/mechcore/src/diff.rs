@@ -1,8 +1,8 @@
 //! `diff`: what two files of one kind differ in.
 //!
-//! Two documents are normalized and compared field by field. Two recordings
-//! are compared by their stored tick hashes, which cover every field, and then
-//! field group by field group on every tick both hold.
+//! Two documents are normalized and compared field by field. For recordings,
+//! the result hash covers the timeline and settlement. Field comparisons
+//! also expose differences in layout and identities.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -272,13 +272,9 @@ fn selected(
 
 /// Compare two recordings, returning the verdict and the structured report.
 ///
-/// The verdict comes from the stored tick
-/// hashes; `fields` then says, group by group, where
-/// the two recordings differ, and `at` explains one tick of it: the first
-/// divergence of the selected groups, or the tick asked for.
-///
-/// Layout is outside the hashes. Report differences separately and let them
-/// affect the verdict only when explicitly selected.
+/// The result hashes determine `equal`. An explicit field selection limits
+/// the exit verdict to those fields. `at` explains the requested tick or
+/// the first tick where a selected field differs.
 pub(crate) fn compare(
     left_path: &Path,
     right_path: &Path,

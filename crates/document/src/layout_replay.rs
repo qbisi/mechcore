@@ -1609,6 +1609,10 @@ mod tests {
             let mut explicit = layout(json!([]));
             explicit["blue"]["units"][0]["recordPosition"] = serde_json::to_value(record).unwrap();
             let replay = layout_replay(&plan(&explicit), crate::game_build()).unwrap();
+            assert!(embedded_xml(&replay).contains(&format!(
+                "<positionRecord><x>{}</x><y>{}</y></positionRecord>",
+                record.x, record.y
+            )));
             #[cfg(feature = "convert")]
             assert_eq!(
                 read(&replay, 3).unwrap().blue.units[0].record_position,

@@ -64,7 +64,7 @@ const FIXED_ONE_RAW: i64 = 1_i64 << 32;
 
 /// The Officers the two Research Center enhancement chains hand out.
 ///
-/// `config/economy.yaml` states the mapping: blueprint `4` grants Officer
+/// In the build catalog's economy, blueprint `4` grants Officer
 /// `20310` and `401` grants `20311`, while `5` grants `20300` and `501` grants
 /// `20301`. A layout carries the Officer rather than the blueprint, so a
 /// capture reads the chain and reports what it stands for.
@@ -9398,8 +9398,8 @@ mod tests {
         assert!(!holds_each_fixed_tower_once(&[]));
     }
 
-    /// The chain-to-Officer tables are a copy of what `config/economy.yaml`
-    /// states, kept here so a capture needs no config load on Unity's thread.
+    /// The chain-to-Officer tables mirror the build catalog so a capture
+    /// needs no catalog load on Unity's thread.
     ///
     /// A capture recovers an attack or defense enhancement's blueprint from the
     /// Officer the chain hands out, so a drift between the two would export an

@@ -500,10 +500,8 @@ struct LayoutReplayReport {
     round: i32,
 }
 
-/// Writes a layout as a replay the game fights: one deployment round whose
-/// snapshot is the layout, which `game record` records at that round. The
-/// layout is compiled first, so a layout the Training Ground would refuse is
-/// refused here too.
+/// Writes a replay with one deployment round whose snapshot is the layout.
+/// Compiling it first applies the same checks as the Training Ground.
 fn layout_to_replay(
     layout: mechcore_document::Layout,
     seed: Option<i32>,
@@ -684,7 +682,7 @@ fn fight(
     )
 }
 
-/// Stage a projection for the existing layout simulation and game recording paths.
+/// Stage a projection for the simulator's file input.
 fn stage_layout(layout: mechcore_document::Layout) -> Result<tempfile::NamedTempFile, Failure> {
     let layout = mechcore_document::canonical_yaml(layout).map_err(Failure::failed)?;
     let staged = tempfile::Builder::new()

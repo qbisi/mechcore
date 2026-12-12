@@ -28,11 +28,17 @@ use std::process::ExitCode;
 use cli::{Args, Failure, Outcome, Verdict};
 
 fn usage(program: &str) {
-    eprintln!("usage: {program} verify <file>... | paths on stdin");
+    eprintln!("usage: {program} verify [--backend game [--update]] [<file>...]");
     eprintln!(
-        "       {program} convert <file> --to <kind> [<out>] [--seed <i32>] [--round <n>] [--profile <svg>] [--force]"
+        "       {program} verify --candidate <fight> [--game-recording <file> --simulator-recording <file>]"
+    );
+    eprintln!(
+        "       {program} convert <file> --to <kind> [<out>] [--backend simulator|game] [--seed <i32>] [--round <n>] [--profile <svg>] [--force] [--expanded]"
     );
     eprintln!("       {program} diff <left> <right> [--fields <group>,...] [--tick <n>]");
+    eprintln!(
+        "       {program} query <file>... (--sql <sql> | --sql-file <path> | --query <name> | --schema) [--param name=value] [--no-cache]"
+    );
     eprintln!(
         "       {program} play <file> [--seed <i32>] [--port <u16>] [--no-open] [--no-cache]"
     );
@@ -51,9 +57,9 @@ fn usage(program: &str) {
     eprintln!("       {program} game <operation> [--level <0-4>]");
     eprintln!("       {program} shell");
     eprintln!();
-    eprintln!("Every command takes --format json|yaml|text and answers on standard output.");
-    eprintln!("The contract is docs/spec/mechcore/cli.md;");
-    eprintln!("--force replaces a file a command would write instead of refusing.");
+    eprintln!("verify reads paths from stdin when no files are given.");
+    eprintln!("convert, diff, query, play and solve accept --format json|yaml|text.");
+    eprintln!("See docs/spec/mechcore/cli.md for supported options and output formats.");
 }
 
 fn main() -> ExitCode {
@@ -72,12 +78,8 @@ fn main() -> ExitCode {
     ExitCode::from(2)
 }
 
-/// Runs a command that needs no session: a file verb or a stateless namespace
-/// other than the game's. Answers nothing for a word that names no such
-/// command.
-///
-/// A prompt dispatches its lines here too, so a line and a command are the
-/// same text.
+/// Dispatch a top-level command. The shell also uses this entry point for
+/// its file commands and handles its persistent game session separately.
 pub(crate) fn dispatch(command: &str, arguments: Args) -> Option<Outcome> {
     Some(match command {
         "verify" => verify::run(arguments),

@@ -583,17 +583,7 @@ impl Simulation {
         Ok(stats)
     }
 
-    /// One skill's owner as that skill sees it. An owner's main skill is what
-    /// [`Self::attacker`] answers. An extra skill answers from its own row:
-    /// its reach (`FightSkill.GetAttackRange`, the main skill's where its row
-    /// uses the main skill's range), the damage its row states for the
-    /// unit's level or its rate of the unit's base damage, its splash and its
-    /// interval, and its own weapon, which
-    /// turns on a transform of its own, as what its attack angle is measured
-    /// against. Its damage, interval and splash read its `DataSet` as the
-    /// main skill's do: the main skill's for a skill with a damage rate, its own
-    /// otherwise.
-    /// Lightweight lookup of a skill's static [`AttackRules`] without
+    /// Looks up a skill's static [`AttackConfig`] without
     /// constructing a full [`Attacker`] view.
     #[inline]
     pub(in crate::fight) fn skill_attack_rules(
@@ -697,6 +687,11 @@ impl Simulation {
         )
     }
 
+    /// The main skill uses [`Self::attacker`]. An extra skill uses its own
+    /// weapon transform and the range, damage, splash and interval specified
+    /// by its row. A row can inherit the main skill's range. A skill with a
+    /// damage rate reads the main skill's `DataSet` for damage, interval and
+    /// splash. Other extra skills read their own `DataSet`.
     #[allow(
         clippy::too_many_lines,
         reason = "one answer per field of the owner's, each with why it differs"

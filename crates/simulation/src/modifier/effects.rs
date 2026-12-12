@@ -2,27 +2,18 @@
 //!
 //! `OfficerData`, `TechnologyData`, `EquipmentData` and `EnergyTowerSkillData`
 //! all implement that interface, so one field means the same thing whichever
-//! of them wrote it. This is where a field becomes a correction, and both
-//! [`super::officers`] and [`super::technologies`] read their own table and
-//! hand the numbers here.
-//!
-//! A field that corrects one of the numbers [`crate::data::Stats`] derives
-//! becomes a correction in the channel MCFR records it in: a recording keeps
-//! exactly one place for each field, so which channel a field lives in is the
-//! recording's own shape rather than a choice made here.
+//! of them wrote it. Each source supplies its own [`Fields`]. The shared
+//! writers route corrections to the unit or skill channel that
+//! [`crate::data::Stats`] reads for each property.
 
 use crate::data::{Channel, Correction, Index};
+pub(crate) use crate::rules::SPACE_UNITS_PER_METER_SCALE as METERS;
 
-/// The build's quantum for a distance, which `crates/simulation/src/rules.rs`
-/// quantizes a description with.
-pub(crate) const METERS: i64 = 1_000;
 const FIXED_ONE: i128 = 1 << 32;
 
 /// An `FPoint` in its own unit, in the quantized units the simulator holds.
 ///
-/// Every distance in either table is a whole number of metres, so this is
-/// exact; it truncates toward zero for anything else, as the build's own
-/// quantization does.
+/// Converting whole metres is exact. Fractions truncate toward zero.
 pub(crate) fn fixed_to(raw: i64, quantum: i64) -> i64 {
     let scaled = i128::from(raw) * i128::from(quantum) / FIXED_ONE;
     i64::try_from(scaled).unwrap_or(i64::MAX)
@@ -30,9 +21,7 @@ pub(crate) fn fixed_to(raw: i64, quantum: i64) -> i64 {
 
 /// What one source writes onto a unit, as its own table read it.
 ///
-/// Every field is optional because a row carries the ones it uses and leaves
-/// the rest at zero, and both tables write zero and absent to mean the same
-/// thing.
+/// Each row supplies the fields it uses. Zero and absent both mean no change.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Fields {
     pub(crate) life_rate: Option<i64>,

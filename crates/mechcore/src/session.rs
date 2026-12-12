@@ -911,7 +911,7 @@ fn layout_as_fought(
         })
         .collect();
     Err(format!(
-        "game record discarded its recording: the game fought another layout than the one \
+        "discarded the recording because the game fought another layout than the one \
          given ({} field(s) differ: {})",
         differences.len(),
         named.join("; ")

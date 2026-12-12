@@ -1,7 +1,7 @@
 //! The board a side deploys on: its three regions and the map's bound, as the
 //! layout every standard 1v1 map shares lays them out.
 //!
-//! `config/maps.yaml` holds each map data's `MapLayout`: one `PlayerTerritory`
+//! `BuildCatalog.maps` holds each map's `MapLayout`: one `PlayerTerritory`
 //! per seat, a main region and two flanks. The territory here is blue's, in
 //! world metres, which is blue's own frame; red's is the same turned half a
 //! turn, which reading the layout checks. The map's bound is `Map.Bound`, the

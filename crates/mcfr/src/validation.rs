@@ -672,13 +672,12 @@ impl Observed<'_> {
             self.creation_or_resolution(event, subject.id, tick, &mut created)?;
         }
         created.sort_by_key(|id| {
-            state
+            let unit = state
                 .live_units
                 .binary_search_by_key(id, |u| u.unit_id)
-                .map_or((true, 0, 0, 0), |i| {
-                    let u = &state.live_units[i];
-                    (false, u.team_id, u.position.z, u.position.x)
-                })
+                .ok()
+                .map(|i| &state.live_units[i]);
+            crate::numbering::creation_key(unit)
         });
         for id in created {
             self.units += 1;

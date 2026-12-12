@@ -8,10 +8,10 @@
 //! `docs/spec/document/action.md`, `docs/spec/document/layout.md` and
 //! `docs/spec/document/fight.md` define them.
 //!
-//! The modules are layered. [`layout`] and [`r#match`] define documents,
-//! [`catalog`] pins the names they use to one build, [`compile`] turns a
-//! layout into a plan a scene can install, and [`record`] with [`convert`]
-//! reads a replay into a match behind the `convert` feature.
+//! [`layout`] and [`match`](mod@crate::match) define documents. [`catalog`]
+//! pins their names to one build and [`compile()`] turns a layout into a plan
+//! a scene can install. With the `convert` feature, the `record` and `convert`
+//! modules read a replay into a match.
 
 use serde::{Deserialize, Serialize};
 
@@ -76,14 +76,8 @@ pub use layout::{
 };
 pub use registry::CatalogRegistry;
 
-/// Names the kind of document a file carries.
-///
-/// The four kinds share most of their shape, since they are one another's
-/// parts: a match carries states beside their actions, and a state carries
-/// what a layout projects. Structure alone cannot say which one a file holds, so every
-/// document names itself. The tag is a constant, not a version: it never needs
-/// maintaining, and because it takes one value within a kind it cannot split
-/// one state across two documents.
+/// The document tag read by [`Layout`]. A match carries much of the same
+/// data, so the reader checks the tag before interpreting the fields.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum DocumentKind {
@@ -169,7 +163,7 @@ red:
             "document does not name its kind: a layout starts with `kind: layout`"
         );
 
-        // The JSON entry point that MCP publishes answers the same way.
+        // The JSON compiler checks the same discriminator.
         assert_eq!(
             compile(&json!({"kind": "turn", "round": 1, })).unwrap_err(),
             "expected a layout document, found kind \"turn\""

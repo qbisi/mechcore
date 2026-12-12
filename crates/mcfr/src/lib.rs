@@ -3,9 +3,8 @@
 //!
 //! Recording producers such as the injected game adapter and the deterministic
 //! simulation call [`McfrWriter`] directly. Consumers call [`McfrReader`]
-//! directly, or read a fight through [`Recording`], which a timeline kept in
-//! memory answers too; MCP orchestration is not part of the file-format
-//! boundary.
+//! directly, or read a fight through [`Recording`], which also supports
+//! timelines kept in memory.
 
 mod canonical;
 mod error;

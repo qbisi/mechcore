@@ -1,9 +1,9 @@
 //! What strengthening a tower does to it, and what losing one writes on its
 //! side.
 //!
-//! `config/towers.yaml`, read as [`TowersConfig`], holds the map's towers and
-//! the build's strengthen and buff rows, and `docs/rules/towers.md` states the
-//! rule.
+//! The build catalog's `tower` table, read as [`TowersConfig`], holds the
+//! map's towers and the strengthen and buff rows. `docs/rules/towers.md`
+//! states the rule.
 //! A tower's strengthen level adds life and chooses the buff its loss writes:
 //! `buffDatas` 1 to 5, one buff that differs only in how long it lasts.
 //!

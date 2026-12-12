@@ -1550,8 +1550,7 @@ fn quantize_i64(value: f64, scale: f64) -> i64 {
     (value * scale).round() as i64
 }
 
-/// Metres, or seconds, as an `FPoint`'s Q32.32 raw value: exact for any
-/// value a table writes, which `config/` states in whole or few decimals.
+/// Converts metres or seconds in the build catalog to the nearest Q32.32 value.
 pub(crate) fn metres_q32(value: f64) -> i64 {
     quantize_i64(value, 4_294_967_296.0)
 }

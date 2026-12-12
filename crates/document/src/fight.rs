@@ -1087,8 +1087,7 @@ impl Source {
 
 /// A trajectory hash and the profile that defines it,
 /// `docs/spec/mcfr/mcfr.md`'s `hash_profile` and `result_hash`, written as
-/// one string: the profile's number, a colon, and 64 lowercase hex digits
-/// (`23:e4ed…`).
+/// `<profile>:<result>` with a decimal profile and 64 lowercase hex digits.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(try_from = "String", into = "String")]
 pub struct FightHash {
@@ -1371,9 +1370,9 @@ pub fn canonical_yaml(fight: Fight) -> Result<String, String> {
 
 /// Serializes a fight in canonical compact or expanded YAML.
 ///
-/// [`MatchFormat::Compact`](crate::r#match::MatchFormat::Compact) strips expanded
+/// [`MatchFormat::Compact`](crate::match::MatchFormat::Compact) strips expanded
 /// `outcome` statistics and `battle_skills` `sub_effects`;
-/// [`MatchFormat::Expanded`](crate::r#match::MatchFormat::Expanded) preserves
+/// [`MatchFormat::Expanded`](crate::match::MatchFormat::Expanded) preserves
 /// expanded `outcome` when present and expands random-circle `battle_skills`
 /// `sub_effects` onto `blue` and `red` entries.
 ///

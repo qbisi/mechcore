@@ -32,8 +32,6 @@ pub(crate) const TOWERS: [((i64, i64), &str); 4] = [
 /// because red's frame is the world turned half a turn.
 pub(crate) const OWN_TOWERS_LOCAL: [(i64, i64); 2] = [(-140, -170), (140, -170)];
 
-pub(crate) const TOWER_NAMES: [&str; 2] = ["energy_tower", "research_center"];
-
 pub(crate) fn expand_round_side_json(
     ordered: &mut JsonMap<String, JsonValue>,
     side: &SideState,

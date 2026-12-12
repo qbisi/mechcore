@@ -31,8 +31,9 @@ use crate::{
     },
     rules::{
         AttackConfig, AttackPath, AttackTargets, ExtraWeaponConfig, Magazine, MapBuilding,
-        MapsConfig, RvoSize, SimulationConfig, TowersConfig, UnitConfig, UnitConfigs, UnitDomain,
-        WeaponArc, WeaponMode, WeaponMount,
+        MapsConfig, RvoSize, SPACE_UNITS_PER_METER_SCALE as SPACE_UNITS_PER_METER,
+        SimulationConfig, TowersConfig, UnitConfig, UnitConfigs, UnitDomain, WeaponArc, WeaponMode,
+        WeaponMount,
     },
 };
 
@@ -109,7 +110,7 @@ use damage::*;
 use deploy::*;
 use intercept::*;
 pub(crate) use math::*;
-use mechcore_document::fixed::{C0_1_RAW, Q32_ONE};
+use mechcore_document::fixed::{C0_1_RAW, LOGIC_DELTA_RAW as NATIVE_LOGIC_DELTA_Q32, Q32_ONE};
 use mine::*;
 use motion::*;
 pub(crate) use preview::preview;
@@ -132,11 +133,9 @@ use skill::{
 };
 use tower::{RunningBuff, TowerLoss};
 
-const SPACE_UNITS_PER_METER: i64 = 1_000;
-
 const AIR_UNIT_HEIGHT: i64 = 70_000;
 
-const TIME_UNITS_PER_SECOND: u64 = 2_000;
+const TIME_UNITS_PER_SECOND: u64 = crate::rules::TIME_UNITS_PER_SECOND_SCALE.cast_unsigned();
 
 const LOGIC_TICK_TIME_UNITS: u64 = 100;
 
@@ -152,8 +151,6 @@ pub(crate) use experience::ExperienceTable;
 const FORMATION_JITTER_RANGE_TENTHS: i32 = 8;
 
 const C0_01_RAW: i64 = 0x028F_5C28;
-
-const NATIVE_LOGIC_DELTA_Q32: i64 = 0x0CCC_CCCC;
 
 const TARGET_SCORE_MIN_DISTANCE_Q32: i64 = 3_i64 << 32;
 
@@ -567,15 +564,10 @@ impl ActorMap {
         Self::default()
     }
 
+    #[cfg(any(test, feature = "parallel"))]
     #[inline]
     pub(in crate::fight) fn len(&self) -> usize {
         self.dense_len + self.overflow.len()
-    }
-
-    #[inline]
-    #[allow(dead_code)]
-    pub(in crate::fight) fn is_empty(&self) -> bool {
-        self.len() == 0
     }
 
     #[inline]
@@ -745,8 +737,6 @@ struct Simulation {
     /// keeps in the order of its keys: two units due on one tick are turned
     /// the lower identity first, whichever beam began first.
     translations: Vec<control::Translation>,
-    /// The turned units that died this tick, in the order they died, whose
-    /// `OnDead` hands them back to their side once every unit has updated.
     /// The units a death handed back to the side they were deployed on:
     /// `FightTeam.AddMech` put them in that side's trees after the dead had
     /// left them, and nothing takes them out again.
@@ -757,6 +747,8 @@ struct Simulation {
     /// The chains under way, in the order they started: the
     /// `GRTimerManager` timers of their `HitEffectControl`s.
     chains: Vec<chain::ChainJump>,
+    /// The turned units that died this tick, in the order they died, whose
+    /// `OnDead` hands them back to their side once every unit has updated.
     turned_fallen: Vec<u64>,
     /// `DeadEffectSystem.deadEffectMeches` of `DeadExplosiveController`: the
     /// units with an explosion that died this tick, in the order they died,
@@ -1085,10 +1077,6 @@ impl Simulation {
     /// `SiegeModeEffectSystem.OnEnterFight` digs its units in after each
     /// skill drew its first interval as it was deployed, from the interval
     /// the trench has not shortened yet.
-    pub(in crate::fight) fn set_parallelism(&mut self, parallelism: crate::Parallelism) {
-        self.parallelism = parallelism;
-    }
-
     pub(in crate::fight) fn prepare_and_enter_fight(&mut self) -> Result<()> {
         self.initialize_presearch_targets()?;
         self.enter_siege_fight()?;

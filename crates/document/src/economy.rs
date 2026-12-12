@@ -1,6 +1,6 @@
 //! What a decision costs, and what a round pays out.
 //!
-//! Every table here was extracted from one game build and lives in `config/`.
+//! Prices and payouts come from the active `catalogs/<build>.json`.
 //! A price is never inferred: a decision this build has no price for is an
 //! error rather than a zero, because a ledger that quietly prices something at
 //! nothing closes by accident.
@@ -11,10 +11,7 @@ use std::collections::BTreeMap;
 use crate::CompiledCatalog;
 use crate::build_catalog::{BuildCatalog, ContraptionSpec};
 
-/// The game version every document this binary writes belongs to.
-///
-/// It is the repository's one pin, `GAME_VERSION`, embedded at build time: the tables
-/// under `config/` are that version's, and nothing else names a version.
+/// The default game version, embedded from `GAME_VERSION` at build time.
 #[must_use]
 pub fn game_build() -> &'static str {
     include_str!("../../../GAME_VERSION").trim()

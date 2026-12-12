@@ -1,8 +1,8 @@
 //! What a layout's `constructions` become when the fight is built.
 //!
-//! `config/constructions.yaml` is the build's own table, extracted by
-//! `scripts/extract/extract-constructions.py`, and `docs/rules/constructions.md` states
-//! what each field means and which of them was measured against the game.
+//! `scripts/extract/extract-constructions.py` supplies the construction rows
+//! in [`BuildCatalog`]. `docs/rules/constructions.md` states what each field
+//! means and which measurements come from the game.
 //!
 //! **A construction is several objects.** One placement becomes `count`
 //! buildings, each with its own life and its own box, which is why this
@@ -11,7 +11,7 @@
 //! name instead of being laid out by a formula fitted to the one that was.
 //!
 //! **A construction that fires carries its skill.** A turret is one object
-//! with a `ProjectileSkillData` row, which the table's `skills` carries in the
+//! with a `ProjectileSkillData` row, which its `skill` field carries in the
 //! shape a unit's `attack` has, and the fight runs it through the machine a
 //! unit's skill runs through. A construction whose skill the table does not
 //! carry is refused by name.
@@ -23,7 +23,7 @@ use mechcore_document::{NativeFormation, Placement};
 
 use crate::{
     Error, Result,
-    rules::{AttackConfig, attack_config_from_catalog},
+    rules::{AttackConfig, SPACE_UNITS_PER_METER_SCALE as SPACE, attack_config_from_catalog},
 };
 
 /// `GameRiver.BuildingType.Special`, which every construction a recording
@@ -88,9 +88,6 @@ pub(crate) struct ConstructionBuilding {
     pub(crate) enable_block: bool,
 }
 
-/// Space units to the metre, as `crates/simulation/src/rules.rs` quantizes a
-/// description with.
-const SPACE: i64 = 1_000;
 const FIXED_ONE: i128 = 1 << 32;
 
 /// An `FPoint` in space units. Every radius in the table is a whole number of

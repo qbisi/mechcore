@@ -4,9 +4,9 @@
 //! build's layering rather than inventing one. A description is shared by every
 //! instance of a type and never written. A correction is an entry in an
 //! overlay, addressed by an index and tagged with what wrote it, so it can be
-//! taken away again without anyone recomputing a base. The build keeps two such
-//! overlays per unit, one on the unit and one per skill, and aggregates active
-//! buffs separately; MCFR records all three, which is why they are three here.
+//! taken away again without anyone recomputing a base. The build keeps an
+//! overlay on the unit and one on each skill, and aggregates active buffs
+//! separately. MCFR records active buffs and derived values such as move speed.
 //!
 //! [`Stats`] is the build's `FightProperty`: a derived number, computed from
 //! the description and the overlays and recomputed when one of them changes.
@@ -20,6 +20,8 @@
 //! multiply their remainders, which the tower-loss fights measured on a unit
 //! whose damage and speed a buff corrects. A number whose property has not been
 //! read is still refused when two channels correct it.
+
+use mechcore_document::fixed::LOGIC_DELTA_RAW;
 
 use crate::{
     Error, Result,
@@ -38,24 +40,21 @@ fn space_to_q32(millimetres: i64) -> i64 {
     .expect("a quantized speed fits Q32.32")
 }
 
-/// Time units to Q32.32 seconds, as a description's interval becomes the
-/// `FPoint` `AttackIntervalProperty` holds.
-/// `FightUtility.DeltaTime`, one logic tick, Q32.32 seconds.
-const LOGIC_DELTA_Q32: i64 = 0x0CCC_CCCC;
-
 /// `AttackIntervalProperty.Refresh`'s last step: a skill's interval, once its
 /// corrections are in, is never under one logic tick
 /// (`FPoint.Max(value, FightUtility.DeltaTime)`). `FPoint.Max` answers its
 /// second argument unless the first is greater beyond `FPoint`'s tolerance of
 /// 43 raw units. A Spider Mine's explosion, whose row's interval is 0, reads 1.
 pub(crate) const fn attack_interval_property(composed_q32: i64) -> i64 {
-    if composed_q32.saturating_sub(LOGIC_DELTA_Q32) > 43 {
+    if composed_q32.saturating_sub(LOGIC_DELTA_RAW) > 43 {
         composed_q32
     } else {
-        LOGIC_DELTA_Q32
+        LOGIC_DELTA_RAW
     }
 }
 
+/// Time units to Q32.32 seconds, as a description's interval becomes the
+/// `FPoint` `AttackIntervalProperty` holds.
 fn time_to_q32(time_units: i64) -> i64 {
     i64::try_from(
         i128::from(time_units) * ONE / i128::from(crate::rules::TIME_UNITS_PER_SECOND_SCALE),
@@ -66,9 +65,7 @@ fn time_to_q32(time_units: i64) -> i64 {
 /// Which of a unit's numbers an overlay entry corrects.
 ///
 /// The build addresses these by the `MechDataChange*` and `SkillDataChange*`
-/// enums, whose numeric indices are not read yet. These are the ones MCFR
-/// records and this simulator resolves; the rest arrive with the mechanism
-/// that needs them.
+/// enums. Each variant names a property the simulator resolves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Index {
     MoveSpeed,
@@ -241,14 +238,8 @@ impl Index {
 
 /// Which overlay an entry lives in.
 ///
-/// A buff and a data change that produce the same number stay distinguishable,
-/// which is the whole reason the build keeps them apart and MCFR records them
-/// apart.
-#[allow(
-    dead_code,
-    reason = "the writers arrive with the first mechanism; the reader, the \
-              refusal and the invariants are tested now"
-)]
+/// Each property combines the unit, skill and buff contributions according
+/// to its own arithmetic.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Channel {
     /// The unit's own `DataSet`.
@@ -269,18 +260,11 @@ pub(crate) enum Channel {
 /// entry routed to one of them by its sign. A rate's two halves are therefore
 /// not symmetric: enhancements add, impairments compound.
 ///
-/// Both halves of a rate are stored non-negative, as MCFR stores them: the
-/// native reduce getter answers the remaining multiplier and the recording
-/// keeps `1 − it`, so a 30% slow is `reduce` of 0.3.
-#[allow(
-    dead_code,
-    reason = "a mechanism writes these; the neutral case and the refusal are \
-              tested now"
-)]
+/// Both halves of a rate are stored non-negative. A 30% slow has `reduce`
+/// of 0.3, leaving the multiplier 0.7 in the aggregate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Correction {
-    /// Q32.32 raw. `add` enhances and `reduce` impairs; one entry commonly
-    /// carries one of them, and a recording's aggregate carries both.
+    /// Q32.32 raw. `add` enhances and `reduce` impairs.
     Rate { add: i64, reduce: i64 },
     /// The number's own units, signed, and Q32.32 seconds for an interval. A
     /// value has one accumulator because the build gives it one:
@@ -317,10 +301,6 @@ pub(crate) struct Overlay {
     entries: Vec<Entry>,
 }
 
-#[allow(
-    dead_code,
-    reason = "a mechanism writes and withdraws; both are tested now"
-)]
 impl Overlay {
     /// An overlay of these entries alone.
     pub(crate) fn of(entries: &[Entry]) -> Self {
@@ -389,7 +369,7 @@ impl Overlay {
     /// What this overlay's `DataSet` holds for one number: the values summed
     /// (`AdditiveDataFloat`), the enhancements summed and the impairments
     /// compounded into one (`MultiplicativeDataFloat`), or nothing when no
-    /// entry changes it. A recording stores exactly this aggregate.
+    /// entry changes it.
     fn aggregate(&self, index: Index) -> Option<Aggregate> {
         let mut aggregate = Aggregate::default();
         let mut touched = false;
@@ -654,7 +634,6 @@ impl Overlays {
         i64::try_from((after_buff * unit.remaining / ONE) >> 32).unwrap_or(i64::MAX)
     }
 
-    #[allow(dead_code, reason = "a mechanism reaches for a channel to write it")]
     pub(crate) const fn channel(&mut self, channel: Channel) -> &mut Overlay {
         match channel {
             Channel::Unit => &mut self.unit,
@@ -912,8 +891,7 @@ impl Stats {
     ///
     /// # Errors
     ///
-    /// Cannot fail while the overlays are empty; it answers a `Result` because
-    /// [`Stats::refresh`] does.
+    /// See [`Stats::at_level`].
     #[cfg(test)]
     pub(crate) fn of(rules: &UnitConfig) -> Result<Self> {
         Self::at_level(rules, 1)
@@ -923,7 +901,7 @@ impl Stats {
     ///
     /// # Errors
     ///
-    /// See [`Stats::of`].
+    /// Propagates any error from [`Stats::refresh`] with empty overlays.
     pub(crate) fn at_level(rules: &UnitConfig, level: i64) -> Result<Self> {
         let mut stats = Self {
             overlays: Overlays::default(),
@@ -1644,16 +1622,15 @@ mod tests {
     }
 
     /// Advanced Offensive Tactics' `+0.3`, in the Q32.32 raw the build stores
-    /// and `config/officer_effects.yaml` carries.
+    /// and the catalog's officer effect carries.
     const THIRTY_PERCENT: i64 = 1_288_490_188;
 
     /// The capture, replayed against this layer.
     ///
     /// `tests/modifier/officer-composition-*.yaml` hold one Marksman shooting
     /// one Rhino under no officer, one and two, and the game's own damage was
-    /// 2329, 3027 and 3726. Two officers of one kind reach the recording as a
-    /// single `+0.6`, so they sum and multiply once rather than compounding —
-    /// compounding would be 3935, which the recording is not.
+    /// 2329, 3027 and 3726. The two-officer result agrees with a single
+    /// `+0.6` enhancement. Compounding would give 3935.
     #[test]
     fn a_rate_sums_within_its_channel_and_multiplies_once() {
         let rules = marksman();

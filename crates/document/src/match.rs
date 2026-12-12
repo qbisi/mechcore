@@ -1,11 +1,11 @@
 //! The match document and the state and action segments it is made of.
 //!
-//! `docs/spec/document/match.md` defines a match as a stream of YAML
-//! documents: a header, the opening's decisions, and then each round's opening
-//! state followed by the decisions taken from it. `docs/spec/document/state.md`
-//! and `docs/spec/document/action.md` define the deployment segment shapes.
+//! `docs/spec/document/match.md` defines a match as a YAML stream. A header
+//! precedes the state and action segments, which can start at the opening
+//! or a later checkpoint. `docs/spec/document/state.md` and
+//! `docs/spec/document/action.md` define the deployment segment shapes.
 //! An optional final result closes the score without another round's state.
-//! Filling one from a replay is [`crate::convert`].
+//! With the `convert` feature, `crate::convert` reads a match from a replay.
 
 use crate::layout::{
     ContraptionPlacement, Experience, Position, Standing, StaticPlacement, UnitPlacement,

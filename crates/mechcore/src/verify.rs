@@ -1,10 +1,9 @@
 //! `verify`: checks each file against the contract its own kind defines.
 //!
 //! A layout is checked by the shared static compiler. A match is checked
-//! against its seed, by predicting each round's next opening from the one
-//! before, and by fighting its rounds in order until the first the simulator
-//! refuses or whose result is not the next round's opening. A recording is checked by simulating the layout it embeds again and
-//! comparing the result with what it holds. A fight document is checked by
+//! against its seed by predicting each opening and fighting rounds with
+//! a following state or a declared result. A recording is checked by
+//! simulating its embedded layout again. A fight document is checked by
 //! fighting its projection with its seed, as `convert --to fight` does, and
 //! comparing the result it states with the one the simulator arrives at.
 //!
@@ -33,7 +32,7 @@ use crate::session::Session;
 ///
 /// ```text
 /// mechcore verify layout.yaml
-/// ls work/match/*/*.yaml | mechcore verify
+/// find work/replay/matches -name '*.yaml' | mechcore verify
 /// ```
 ///
 /// One report per input goes to standard output, one JSON object per line, a
@@ -41,16 +40,15 @@ use crate::session::Session;
 /// that cannot be read is a report like any other and the rest of a batch still
 /// runs. The exit code says whether every input was valid.
 ///
-/// `--backend game` fights each fight document and recording in a game
-/// somebody started, attached once for the batch; a layout or a match, which
-/// holds no fight, is checked as without it. `--update` then writes back each
-/// file the game's fight differs from, and the report says so.
+/// `--backend game` joins or starts one game for the batch. It records fight
+/// documents and recordings again and checks layouts and matches locally.
+/// `--update` writes back differences and reports the files it changed.
 ///
 /// # Errors
 ///
 /// Returns an error when no input is named at all, when the list of paths
 /// cannot be read, when `--update` is asked of the simulator, and
-/// `unavailable` when the game backend finds no game.
+/// `unavailable` when the game backend cannot acquire a game.
 pub(crate) fn run(mut arguments: Args) -> Outcome {
     if arguments.flag("--candidate")? {
         let recordings = match (
@@ -122,7 +120,9 @@ fn write_report(report: &Report) -> Result<(), Failure> {
 /// A file that cannot be read or is of a kind `verify` does not take is a
 /// report like any other, so a batch goes on past it.
 pub(crate) fn check(path: &Path) -> Report {
-    one(path).unwrap_or_else(|error| Report::refused(path, error))
+    read(path)
+        .and_then(|(kind, bytes)| check_input(path, kind, &bytes))
+        .unwrap_or_else(|error| Report::refused(path, error))
 }
 
 /// The paths to check: the arguments, or standard input one per line.
@@ -157,35 +157,23 @@ fn inputs(arguments: &mut Args) -> Result<Vec<PathBuf>, Failure> {
         .collect())
 }
 
-fn one(path: &Path) -> Result<Report, String> {
-    let (kind, bytes) = read(path)?;
+fn check_input(path: &Path, kind: Kind, bytes: &[u8]) -> Result<Report, String> {
     match kind {
         Kind::Match => {
-            let stated = mechcore_document::opening::stated(&bytes)?
+            let stated = mechcore_document::opening::stated(bytes)?
                 .ok_or("the document names itself a match and holds no match stream")?;
             verify_match(path, &stated)
         }
         Kind::Mcfr => verify_recording(path),
-        Kind::Fight => verify_fight(path, &bytes),
-        _ => verify_layout(path, &bytes),
+        Kind::Fight => verify_fight(path, bytes),
+        Kind::Layout => verify_layout(path, bytes),
+        _ => unreachable!("read requires a verifiable kind"),
     }
 }
 
 /// Reads a file `verify` takes, and its kind.
 fn read(path: &Path) -> Result<(Kind, Vec<u8>), String> {
-    // A directory names no file, and expanding one is the shell's job: saying
-    // so beats an operating system error about a read that could not have
-    // worked.
-    if path.is_dir() {
-        return Err(format!(
-            "{} is a directory; name the files themselves, as a shell glob \
-             or on standard input",
-            path.display()
-        ));
-    }
-    let bytes =
-        std::fs::read(path).map_err(|error| format!("cannot read {}: {error}", path.display()))?;
-    let kind = Kind::of(&bytes)?;
+    let (kind, bytes) = Kind::read(path).map_err(|failure| failure.reason().to_owned())?;
     kind.require("verify")
         .map_err(|failure| failure.reason().to_owned())?;
     Ok((kind, bytes))
@@ -214,8 +202,7 @@ fn verify_layout(path: &Path, bytes: &[u8]) -> Result<Report, String> {
 
 /// Simulates a recording's own layout again, and compares the two.
 ///
-/// The recording is the claim and the simulator the check: they agree when
-/// every tick hash does.
+/// Agreement requires both the result hash and the identity manifest.
 fn verify_recording(path: &Path) -> Result<Report, String> {
     let recording = mechcore_mcfr::McfrReader::open(path)
         .map_err(|error| format!("cannot open {}: {error}", path.display()))?;
@@ -227,10 +214,13 @@ fn verify_recording(path: &Path) -> Result<Report, String> {
         kind: "mcfr",
         path: path.display().to_string(),
         error: (!comparison.equal).then(|| {
-            comparison.first_divergence.map_or_else(
-                || "the simulation's result hash differs from the recording's".to_owned(),
-                |tick| format!("the simulation parts from the recording at tick {tick}"),
-            )
+            if let Some(tick) = comparison.first_divergence {
+                format!("the simulation parts from the recording at tick {tick}")
+            } else if comparison.identities_equal == Some(false) {
+                "the simulation's identity manifest differs from the recording's".to_owned()
+            } else {
+                "the simulation's result hash differs from the recording's".to_owned()
+            }
         }),
         detail: serde_json::json!({ "comparison": comparison }),
     })
@@ -403,7 +393,7 @@ async fn in_game(path: &Path, session: &Arc<Session>, update: bool) -> Report {
     match read(path) {
         Ok((Kind::Fight, bytes)) => fight_in_game(path, &bytes, session, update).await,
         Ok((Kind::Mcfr, _)) => recording_in_game(path, session, update).await,
-        Ok(_) => Ok(check(path)),
+        Ok((kind, bytes)) => check_input(path, kind, &bytes),
         Err(error) => Err(error),
     }
     .unwrap_or_else(|error| Report::refused(path, error))

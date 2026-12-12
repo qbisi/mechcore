@@ -1,8 +1,8 @@
 //! The layout document: the projection of a state onto what a fight simulates.
 //!
 //! `docs/spec/document/layout.md` defines it. This module owns the document's shapes, its
-//! parsing, and its normal form. Compiling one into an execution plan is
-//! [`crate::compile`], and the catalogues both consult are [`crate::catalog`].
+//! parsing, and its normal form. [`crate::compile()`] builds an execution plan.
+//! Both modules consult [`crate::catalog`].
 
 use crate::DocumentKind;
 use crate::catalog::{resolve_construction_type, resolve_contraption_type, resolve_unit_type};
@@ -36,14 +36,13 @@ pub(crate) const OIL_TERRAIN_POINT_COUNT: u32 = 7;
 /// images, so the order is map data per side rather than a property of the
 /// build.
 ///
-/// So no constant names a position and no code may assume one. The adapter
-/// checks only that a side holds one tower of each kind, and keys every level
-/// by the position it was found at.
+/// [`crate::territory::doc_tower_levels`] and [`crate::territory::native_tower_levels`]
+/// translate between these orders using the map's tower list for each side.
 pub const TOWER_COUNT: usize = 2;
 
 /// The highest level a tower can be strengthened to.
 ///
-/// `config/economy.yaml` prices levels 1 through 4.
+/// The build catalog prices levels 1 through 4 in `tower.levels`.
 pub const MAX_TOWER_STRENGTHEN_LEVEL: i32 = 4;
 
 /// The Energy Tower skill that widens ranged attack range.
@@ -663,7 +662,7 @@ pub struct Position {
 /// crossing from one flank to the other is a change of region like any other.
 ///
 /// The three regions do not cover the plane. A position outside all of them is
-/// refused by [`crate::compile`] before it can reach a plan, so this
+/// refused by [`crate::compile()`] before it can reach a plan, so this
 /// classification is defined over positions a layout may state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Region {
@@ -754,9 +753,9 @@ pub(crate) fn normalize_side(side: &mut Side) -> Vec<usize> {
         BattleSkillEntry::Standing(standing) => standing.sort_key(),
         BattleSkillEntry::Release(_) => unreachable!("partitioned out"),
     });
-    let reordered: Vec<_> = standing.into_iter().chain(releases).collect();
-    side.battle_skills = reordered
+    side.battle_skills = standing
         .into_iter()
+        .chain(releases)
         .enumerate()
         .map(|(new_idx, (old_idx, entry))| {
             old_to_new[old_idx] = new_idx;
@@ -1048,7 +1047,7 @@ pub fn canonical_yaml(layout: Layout) -> Result<String, String> {
 
 /// Serializes a validated layout into canonical compact or expanded YAML.
 ///
-/// [`MatchFormat::Expanded`](crate::r#match::MatchFormat::Expanded) additionally
+/// [`MatchFormat::Expanded`](crate::match::MatchFormat::Expanded) additionally
 /// expands deterministic `battle_skills` `sub_effects` onto expandable release
 /// entries and standing `sticky_oil_bomb` entries.
 ///
