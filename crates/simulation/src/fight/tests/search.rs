@@ -345,6 +345,11 @@ fn normal_selector_scores_the_start_of_tick_snapshot() {
     set_actor_position(simulation.actors.get_mut(&1).unwrap(), 0, 0);
     set_actor_position(simulation.actors.get_mut(&2).unwrap(), 0, 20_000);
     set_actor_position(simulation.actors.get_mut(&3).unwrap(), 0, 40_000);
+    simulation.initialize_presearch_targets().unwrap();
+    assert_eq!(
+        simulation.actors[&1].skills.main.lock_target,
+        Some(unit_target(2))
+    );
     assert_eq!(simulation.select_normal_unit_target(1).unwrap(), Some(2));
 
     let current = simulation.actors.get_mut(&2).unwrap();
@@ -355,6 +360,8 @@ fn normal_selector_scores_the_start_of_tick_snapshot() {
     current.z_q32 = space_to_q32(10_000);
 
     assert_eq!(simulation.select_normal_unit_target(1).unwrap(), Some(2));
+    simulation.refresh_target_query_snapshot();
+    assert_eq!(simulation.select_normal_unit_target(1).unwrap(), Some(3));
 }
 
 #[test]
