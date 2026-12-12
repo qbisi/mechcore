@@ -2,6 +2,7 @@
 //! `mechcore rpc`, `mechcore solve`, and `mechcore arena`.
 
 use std::{
+    borrow::Cow,
     collections::{HashMap, VecDeque},
     sync::{
         Arc,
@@ -81,40 +82,30 @@ impl StateContext {
         self.opening_side(side).map(|s| s.offers.as_slice())
     }
 
-    fn opened_side(&self, side: Side) -> SideState {
+    fn round_state(&self) -> Cow<'_, State> {
         match &self.state.body {
             StandaloneBody::Opening(o) => {
-                let s = match side {
-                    Side::Blue => &o.blue,
-                    Side::Red => &o.red,
+                let opened = |side: &StandaloneOpeningSide| {
+                    let mut base =
+                        transition::before_opening(side.reactor_core, side.constructions.clone());
+                    if let Some(supply) = side.supply {
+                        base.supply = supply;
+                    }
+                    base.officers.clone_from(&side.officers);
+                    if let Some(shop) = &side.shop {
+                        base.shop.clone_from(shop);
+                    } else {
+                        transition::open_allowances(&mut base);
+                    }
+                    base
                 };
-                let mut base = transition::before_opening(s.reactor_core, s.constructions.clone());
-                if let Some(supply) = s.supply {
-                    base.supply = supply;
-                }
-                base.officers.clone_from(&s.officers);
-                if let Some(shop) = &s.shop {
-                    base.shop = shop.clone();
-                } else {
-                    transition::open_allowances(&mut base);
-                }
-                base
+                Cow::Owned(State {
+                    blue: opened(&o.blue),
+                    red: opened(&o.red),
+                    ..State::default()
+                })
             }
-            StandaloneBody::Round(r) => match side {
-                Side::Blue => r.state.blue.clone(),
-                Side::Red => r.state.red.clone(),
-            },
-        }
-    }
-
-    fn round_state(&self) -> State {
-        match &self.state.body {
-            StandaloneBody::Opening(_) => State {
-                blue: self.opened_side(Side::Blue),
-                red: self.opened_side(Side::Red),
-                ..State::default()
-            },
-            StandaloneBody::Round(r) => r.state.clone(),
+            StandaloneBody::Round(r) => Cow::Borrowed(&r.state),
         }
     }
 
@@ -122,11 +113,15 @@ impl StateContext {
         if self.round() == 0 {
             return Ok(());
         }
-        let mut deployed = opened.clone();
-        match side {
-            Side::Blue => deployed.blue = position.clone(),
-            Side::Red => deployed.red = position.clone(),
-        }
+        let (blue, red) = match side {
+            Side::Blue => (position, &opened.red),
+            Side::Red => (&opened.blue, position),
+        };
+        let deployed = State {
+            blue: blue.clone(),
+            red: red.clone(),
+            ..State::default()
+        };
         let layout = mechcore_document::project::project_standalone(
             opened,
             &deployed,
@@ -139,28 +134,6 @@ impl StateContext {
         mechcore_document::compile::compile_placement_layout(layout)
             .map(|_| ())
             .map_err(Failure::refused)
-    }
-
-    fn placement_layout(
-        &self,
-        opened: &State,
-        side: Side,
-        position: &SideState,
-    ) -> Result<mechcore_document::Layout, Failure> {
-        let mut deployed = opened.clone();
-        match side {
-            Side::Blue => deployed.blue = position.clone(),
-            Side::Red => deployed.red = position.clone(),
-        }
-        mechcore_document::project::project_standalone(
-            opened,
-            &deployed,
-            self.round(),
-            self.state.effective_build(),
-            self.state.map_id,
-            Some(self.state.seed),
-        )
-        .map_err(Failure::refused)
     }
 
     fn allowed(&self, side: Side, decision: &Action) -> Result<(), Failure> {
@@ -285,9 +258,7 @@ impl StateContext {
                 };
             }
         } else {
-            let layout = self.placement_layout(opened, side, position)?;
-            mechcore_document::compile::compile_placement_layout(layout)
-                .map_err(Failure::refused)?;
+            self.deployable(opened, side, position)?;
         }
         Ok(())
     }
@@ -304,7 +275,10 @@ impl StateContext {
         self.catalog.scope_if_needed(|| {
             let round = self.round();
             let opened_state = self.round_state();
-            let opened_side = self.opened_side(side);
+            let opened_side = match side {
+                Side::Blue => &opened_state.blue,
+                Side::Red => &opened_state.red,
+            };
             let mut position = opened_side.clone();
             let mut actions = Vec::with_capacity(raw_actions.len());
             let mut history = InitializationHistory::default();
@@ -336,7 +310,7 @@ impl StateContext {
 
             let warnings = if round > 0 {
                 history
-                    .warnings(&opened_side, &position)
+                    .warnings(opened_side, &position)
                     .into_iter()
                     .map(|w| format!("round {round} {}: {w}", side.name()))
                     .collect()
@@ -972,7 +946,7 @@ pub(crate) fn run_simulate(
     let deployed = State {
         blue: blue_state,
         red: red_state,
-        ..opening.clone()
+        ..State::default()
     };
     let layout = mechcore_document::project::project_standalone(
         &opening,
@@ -1033,10 +1007,10 @@ fn execute_simulation(
 
         let mut response = json!({
             "tick": observation.tick,
-            "stop": observation.stop,
             "settled": observation.settled,
-            "collect": observation.values,
         });
+        response["stop"] = observation.stop;
+        response["collect"] = Value::Object(observation.values.into_iter().collect());
         if !warnings.is_empty() {
             response["warnings"] = json!(warnings);
         }

@@ -72,7 +72,7 @@ pub(crate) fn handle_catalog_request(
         }
     };
     match mechcore_simulation::combat_catalog_with(catalog) {
-        Ok(catalog) => ok_response(id, &catalog),
+        Ok(catalog) => ok_response(id, catalog),
         Err(e) => {
             RpcError::from_failure("catalog", Failure::failed(e.to_string())).to_response(Some(id))
         }
@@ -125,7 +125,7 @@ async fn serve(parallel: usize) -> Result<(), Failure> {
                 let Some(joined) = completed else { continue };
                 let (id, result) = joined.map_err(|e| Failure::failed(e.to_string()))?;
                 let response = match result {
-                    Ok(output) => ok_response(&id, &output),
+                    Ok(output) => ok_response(&id, output),
                     Err(err) => err.to_response(Some(&id)),
                 };
                 write_response(&mut stdout, &response).await?;
@@ -207,7 +207,7 @@ async fn handle_item(
                         "methods": ["catalog", "convert", "act", "simulate"],
                     }
                 });
-                write_response(stdout, &ok_response(&id, &result)).await?;
+                write_response(stdout, &ok_response(&id, result)).await?;
                 return Ok(());
             }
             if method == "catalog" {

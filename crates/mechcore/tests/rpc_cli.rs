@@ -154,7 +154,7 @@ fn rpc_initialize_framing_batching_and_cancel() {
         "params": {
             "context": {"state": minimal_state},
             "until": {"tick": 0},
-            "collect": {"board": "preview"}
+            "collect": {"board": "preview", "second_board": "preview"}
         }
     });
     let batch_with_error = json!([
@@ -212,6 +212,7 @@ fn rpc_initialize_framing_batching_and_cancel() {
     let p = &by_id(json!(10))["result"];
     assert_eq!(p["tick"], 0);
     assert_eq!(p["settled"], false);
+    assert_eq!(p["collect"]["board"], p["collect"]["second_board"]);
     assert!(
         !p["collect"]["board"]["objects"]
             .as_array()

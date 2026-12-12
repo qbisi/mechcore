@@ -584,7 +584,7 @@ impl Aggregate {
 
     fn finish(self, sim: &Simulation) -> Option<Value> {
         let group = match self.spec {
-            Collect::Rows { .. } => return Some(json!(self.rows)),
+            Collect::Rows { .. } => return Some(Value::Array(self.rows)),
             Collect::AtStop { at_stop, group_by } => {
                 let mut map = BTreeMap::<Key, i64>::new();
                 for (s, f, value) in metric_values(at_stop, sim, None, None) {
@@ -593,10 +593,10 @@ impl Aggregate {
                 return Some(if group_by.is_none() {
                     json!(map.values().sum::<i64>())
                 } else {
-                    json!(
+                    Value::Array(
                         map.into_iter()
                             .map(|(k, v)| json!({"key":k.value(),"value":v}))
-                            .collect::<Vec<_>>()
+                            .collect::<Vec<_>>(),
                     )
                 });
             }
@@ -616,11 +616,11 @@ impl Aggregate {
         Some(if group.is_none() {
             value(self.groups.get(&Key::Total).copied().unwrap_or_default())
         } else {
-            json!(
+            Value::Array(
                 self.groups
                     .into_iter()
                     .map(|(k, v)| json!({"key":k.value(),"value":value(v)}))
-                    .collect::<Vec<_>>()
+                    .collect::<Vec<_>>(),
             )
         })
     }
@@ -724,15 +724,15 @@ impl ObservationPlan {
         seed: i32,
     ) -> Result<BTreeMap<String, Value>> {
         let mut result = BTreeMap::new();
-        let names = self.collectors.iter().filter_map(|(name, collector)| {
+        let mut names = self.collectors.iter().filter_map(|(name, collector)| {
             matches!(collector.spec, Collect::Preset(Preset::Preview)).then_some(name)
         });
-        let mut names = names.peekable();
-        if names.peek().is_some() {
+        if let Some(first) = names.next() {
             let preview = json!(super::preview(compiled, layout, catalog, seed, "layout")?);
             for name in names {
                 result.insert(name.clone(), preview.clone());
             }
+            result.insert(first.clone(), preview);
         }
         Ok(result)
     }
@@ -851,7 +851,7 @@ impl ObservationPlan {
                                        "first_death_tick": tick})
                             })
                             .collect::<Vec<_>>();
-                        values.insert(name, json!(units));
+                        values.insert(name, Value::Array(units));
                     }
                     _ => {
                         if let Some(v) = c.finish(&sim) {

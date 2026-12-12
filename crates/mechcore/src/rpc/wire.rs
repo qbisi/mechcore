@@ -94,12 +94,12 @@ impl RpcError {
     }
 }
 
-pub(crate) fn ok_response(id: &RequestId, result: &Value) -> Value {
-    json!({
-        "jsonrpc": "2.0",
-        "id": id,
-        "result": result,
-    })
+pub(crate) fn ok_response(id: &RequestId, result: Value) -> Value {
+    // A preview or an event stream can be large. Move the completed
+    // result into its envelope without serializing it into a second tree.
+    let mut response = json!({"jsonrpc": "2.0", "id": id});
+    response["result"] = result;
+    response
 }
 
 /// One parsed JSON-RPC 2.0 message from a single line or batch array element.
