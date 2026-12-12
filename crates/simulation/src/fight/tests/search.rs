@@ -170,20 +170,10 @@ fn a_candidate_in_range_outside_the_rotation_window_takes_the_range_penalty() {
     // A turret pointing north-west at 315 degrees, with a window of 20 either
     // side: one candidate at about 309 degrees, one at 270.
     let score = |x: i64, z: i64, window| {
-        full_rotation_target_score_q32(
-            0,
-            0,
-            0,
-            315_i64 << 32,
-            x << 32,
-            z << 32,
-            0,
-            0,
-            0,
-            115_000,
-            window,
-        )
-        .unwrap()
+        TargetScorer::new(0, 0, 0, 315_i64 << 32, 0, 115_000, window)
+            .score(x << 32, z << 32, 0, 0, None)
+            .1
+            .unwrap()
     };
     let window = Some((20_i64 << 32, 20_i64 << 32));
     assert_eq!(score(-50, 40, window), score(-50, 40, None));
@@ -196,20 +186,10 @@ fn a_candidate_in_range_outside_the_rotation_window_takes_the_range_penalty() {
 #[test]
 fn a_window_is_checked_only_between_angle0_and_angle360() {
     let score = |rotation: i64, window| {
-        full_rotation_target_score_q32(
-            0,
-            0,
-            0,
-            rotation << 32,
-            -50 << 32,
-            0,
-            0,
-            0,
-            0,
-            115_000,
-            window,
-        )
-        .unwrap()
+        TargetScorer::new(0, 0, 0, rotation << 32, 0, 115_000, window)
+            .score(-50 << 32, 0, 0, 0, None)
+            .1
+            .unwrap()
     };
     let window = Some((20_i64 << 32, 20_i64 << 32));
     // Pointing at 0 the window is 340 to 20, and a candidate at 270 is out.
@@ -507,4 +487,47 @@ fn the_selector_answers_a_tower_once_no_enemy_unit_is_left() {
         matches!(building.building_type_id, 1 | 2),
         "EnergyTower or ResearchCenter"
     );
+}
+
+#[test]
+fn score_cutoffs_preserve_distance_and_every_strict_improvement() {
+    let turn = 360 * Q32_ONE;
+    for rotation in [-turn, -43, 0, 43, turn / 2, turn - 43, turn, turn + 44] {
+        let scorer = TargetScorer::new(
+            0,
+            0,
+            500,
+            rotation,
+            1000,
+            115_000,
+            Some((20 * Q32_ONE, 15 * Q32_ONE)),
+        );
+        for (x, z) in [(0, 0), (0, 50), (-45, 30), (1, -180), (300, 20)] {
+            for offset in [-40_000, 0, 10_000, -20_000_000_000, i64::MAX] {
+                let evaluate = |limit| scorer.score(x * Q32_ONE, z * Q32_ONE, 500, offset, limit);
+                let (distance, score) = evaluate(None);
+                let value = score.unwrap_or_default();
+                for limit in [i64::MIN, value, value.saturating_add(1), i64::MAX] {
+                    assert_eq!(
+                        evaluate(Some(limit)),
+                        (distance, score.filter(|&score| score < limit)),
+                        "rotation {rotation}, target ({x}, {z}), offset {offset}, limit {limit}",
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn visible_candidates_may_beat_only_the_fallback() {
+    let mut scoring = Scoring::default();
+    scoring.consider(unit_target(1), 100, false);
+    assert_eq!(scoring.cutoff(true), None);
+    scoring.consider(unit_target(2), 150, true);
+    assert_eq!(scoring.cutoff(true), Some(150));
+    assert_eq!(scoring.cutoff(false), Some(100));
+    scoring.consider(unit_target(3), 120, true);
+    assert_eq!(scoring.chosen(|_| true), Some(unit_target(3)));
+    assert_eq!(scoring.chosen(|_| false), Some(unit_target(1)));
 }

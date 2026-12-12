@@ -659,52 +659,95 @@ pub(in crate::fight) fn target_edge_distance_q32(
     .max(0)
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(in crate::fight) fn full_rotation_target_score_q32(
-    source_x_q32: i64,
-    source_z_q32: i64,
-    source_radius: i64,
-    source_rotation_q32: i64,
-    target_x_q32: i64,
-    target_z_q32: i64,
-    target_radius: i64,
-    distance_score_offset: i64,
+/// Source data shared by all candidates of a `ScoreRatingTargetSelector` search.
+pub(in crate::fight) struct TargetScorer {
+    x: i64,
+    z: i64,
+    radius: i64,
+    rotation: i64,
     min_range: i64,
     max_range: i64,
-    rotation_window_q32: Option<(i64, i64)>,
-) -> Option<i64> {
-    let distance_q32 = target_edge_distance_q32(
-        source_x_q32,
-        source_z_q32,
-        source_radius,
-        target_x_q32,
-        target_z_q32,
-        target_radius,
-    );
-    let (angle_q32, is_left_side) = calculate_angle_q32(
-        source_rotation_q32,
-        target_x_q32.saturating_sub(source_x_q32),
-        target_z_q32.saturating_sub(source_z_q32),
-    );
-    let bearing_q32 = clamp_rotation(if is_left_side {
-        source_rotation_q32.saturating_sub(angle_q32)
-    } else {
-        source_rotation_q32.saturating_add(angle_q32)
-    });
-    // `CalculateScore` checks the side of the source the candidate is on,
-    // `sourceRotation` less the angle on the left and plus it on the right,
-    // which is the bearing itself.
-    let outside_rotation_window = rotation_window_q32
-        .and_then(|(left_q32, right_q32)| rotation_window(source_rotation_q32, left_q32, right_q32))
-        .is_some_and(|(min_q32, max_q32)| !is_in_range_rotation(bearing_q32, min_q32, max_q32));
-    full_rotation_score_from_distance_and_angle_q32(
-        distance_q32,
-        space_to_q32(distance_score_offset),
-        angle_q32,
-        space_to_q32(min_range),
-        space_to_q32(max_range),
-        outside_rotation_window,
-    )
+    window: Option<(i64, i64)>,
+}
+
+impl TargetScorer {
+    pub(in crate::fight) fn new(
+        x: i64,
+        z: i64,
+        radius: i64,
+        rotation: i64,
+        min_range: i64,
+        max_range: i64,
+        window: Option<(i64, i64)>,
+    ) -> Self {
+        Self {
+            x,
+            z,
+            radius,
+            rotation,
+            min_range: space_to_q32(min_range),
+            max_range: space_to_q32(max_range),
+            window: window.and_then(|(left, right)| rotation_window(rotation, left, right)),
+        }
+    }
+
+    /// The nearest-actor query needs the edge distance even when this
+    /// candidate cannot improve either score retained by `CheckResultTarget`.
+    pub(in crate::fight) fn score(
+        &self,
+        x: i64,
+        z: i64,
+        radius: i64,
+        offset: i64,
+        cutoff: Option<i64>,
+    ) -> (i64, Option<i64>) {
+        // The angular weight is below one, so even a full angle limit
+        // added to the base is a conservative cap on the multiplier.
+        const MAX_FACTOR: i64 = (TARGET_SCORE_BASE_Q32 + TARGET_SCORE_ANGLE_LIMIT_Q32) >> 32;
+        let distance = target_edge_distance_q32(self.x, self.z, self.radius, x, z, radius);
+        if distance < self.min_range {
+            return (distance, None);
+        }
+        let offset = space_to_q32(offset);
+        let score = |angle, outside| {
+            full_rotation_score_from_distance_and_angle_q32(
+                distance,
+                offset,
+                angle,
+                self.min_range,
+                self.max_range,
+                outside,
+            )
+        };
+        // With a normalized rotation the smallest possible angle is -43
+        // raw (ClampRotation's tolerance). Ignoring the window penalty
+        // gives a lower bound. Only use it where the largest possible
+        // multiplier cannot wrap the fixed-point product.
+        if let Some(limit) = cutoff
+            && (0..=360 * Q32_ONE).contains(&self.rotation)
+            && distance.saturating_sub(offset) <= i64::MAX / MAX_FACTOR
+            && score(-43, false).is_some_and(|lower| lower >= limit)
+        {
+            return (distance, None);
+        }
+        let (angle, left) = calculate_angle_q32(
+            self.rotation,
+            x.saturating_sub(self.x),
+            z.saturating_sub(self.z),
+        );
+        let outside = self.window.is_some_and(|(min, max)| {
+            let bearing = clamp_rotation(if left {
+                self.rotation.saturating_sub(angle)
+            } else {
+                self.rotation.saturating_add(angle)
+            });
+            !is_in_range_rotation(bearing, min, max)
+        });
+        (
+            distance,
+            score(angle, outside).filter(|&value| cutoff.is_none_or(|limit| value < limit)),
+        )
+    }
 }
 
 /// The window `CalculateScore` is handed for a source whose window is its
@@ -818,6 +861,44 @@ pub(in crate::fight) struct Scoring {
 }
 
 impl Scoring {
+    /// Offer one candidate to the selector and return its distance for
+    /// the independent nearest-actor query.
+    pub(in crate::fight) fn consider_target(
+        &mut self,
+        scorer: &TargetScorer,
+        candidate: FightActorRef,
+        target: FightActorView,
+        offsets: ScoreOffsets,
+        live: bool,
+    ) -> i64 {
+        let (x, z, visible) = if live {
+            (target.x_q32, target.z_q32, target.visible)
+        } else {
+            (target.query_x_q32, target.query_z_q32, target.query_visible)
+        };
+        let (distance, score) = scorer.score(
+            x,
+            z,
+            target.radius,
+            offsets.for_candidate(target.domain, visible),
+            self.cutoff(visible),
+        );
+        if let Some(score) = score {
+            self.consider(candidate, score, visible);
+        }
+        distance
+    }
+
+    /// A visible candidate can still take the fallback slot. An invisible
+    /// one must beat the best. Equal scores preserve the first candidate.
+    pub(in crate::fight) fn cutoff(&self, visible: bool) -> Option<i64> {
+        if visible {
+            self.next.map(|(_, score)| score)
+        } else {
+            self.best.map(|(_, score, _)| score)
+        }
+    }
+
     pub(in crate::fight) fn consider(
         &mut self,
         candidate: FightActorRef,
@@ -1771,45 +1852,28 @@ impl Simulation {
             scratch.admitted.clear();
         }
 
+        let scorer = TargetScorer::new(
+            source.query_x_q32,
+            source.query_z_q32,
+            source.radius,
+            source.query_rotation_q32,
+            min_range,
+            attack_range,
+            source.rotation_window_q32,
+        );
         let score_one = |candidate: FightActorRef,
                          target: FightActorView,
                          nearest: &mut Option<(FightActorRef, i64)>,
                          scoring: &mut Scoring| {
-            let (candidate_x_q32, candidate_z_q32) = if use_live_candidate_positions {
-                (target.x_q32, target.z_q32)
-            } else {
-                (target.query_x_q32, target.query_z_q32)
-            };
-            let visible = if use_live_candidate_positions {
-                target.visible
-            } else {
-                target.query_visible
-            };
-            let distance_q32 = target_edge_distance_q32(
-                source.query_x_q32,
-                source.query_z_q32,
-                source.radius,
-                candidate_x_q32,
-                candidate_z_q32,
-                target.radius,
+            let distance = scoring.consider_target(
+                &scorer,
+                candidate,
+                target,
+                score_offsets,
+                use_live_candidate_positions,
             );
-            if nearest.is_none_or(|(_, least)| distance_q32 < least) {
-                *nearest = Some((candidate, distance_q32));
-            }
-            if let Some(score) = full_rotation_target_score_q32(
-                source.query_x_q32,
-                source.query_z_q32,
-                source.radius,
-                source.query_rotation_q32,
-                candidate_x_q32,
-                candidate_z_q32,
-                target.radius,
-                score_offsets.for_candidate(target.domain, visible),
-                min_range,
-                attack_range,
-                source.rotation_window_q32,
-            ) {
-                scoring.consider(candidate, score, visible);
+            if nearest.is_none_or(|(_, least)| distance < least) {
+                *nearest = Some((candidate, distance));
             }
         };
 
@@ -2179,6 +2243,15 @@ impl Simulation {
                 source.rotation_window_q32,
             ),
         };
+        let scorer = TargetScorer::new(
+            source.query_x_q32,
+            source.query_z_q32,
+            source.radius,
+            rotation_q32,
+            source.min_range,
+            attack_range,
+            rotation_window_q32,
+        );
         let select = |blocking: bool| {
             let mut scoring = Scoring::default();
             for (&team, candidates) in &self.opponent_actors {
@@ -2197,24 +2270,15 @@ impl Simulation {
                     {
                         continue;
                     }
-                    let Some(score) = full_rotation_target_score_q32(
-                        source.query_x_q32,
-                        source.query_z_q32,
-                        source.radius,
-                        rotation_q32,
-                        target.x_q32,
-                        target.z_q32,
-                        target.radius,
-                        // `aliveTargetSelector` is the one the controller was
-                        // made with, which no change of search type touches.
-                        ScoreOffsets::default().for_candidate(target.domain, target.visible),
-                        source.min_range,
-                        attack_range,
-                        rotation_window_q32,
-                    ) else {
-                        continue;
-                    };
-                    scoring.consider(candidate, score, target.visible);
+                    // The controller keeps its initial `aliveTargetSelector`
+                    // through changes of search type.
+                    scoring.consider_target(
+                        &scorer,
+                        candidate,
+                        target,
+                        ScoreOffsets::default(),
+                        true,
+                    );
                 }
             }
             scoring.chosen(|next| self.slot_target_in_attack_range(skill_ref, slot, next))
@@ -2363,6 +2427,18 @@ impl Simulation {
                 shared_candidates.entry(view.team).or_default().push(target);
             }
         }
+        let (rotation, window) = source
+            .default_search_frame(attack, slot)
+            .unwrap_or((source.slot_main_rotation_q32(attack, skill, slot), None));
+        let scorer = TargetScorer::new(
+            source.target_query_x_q32,
+            source.target_query_z_q32,
+            source.rules.collision_radius(),
+            rotation,
+            attack.min_range(),
+            self.slot_attack_range(skill_ref, Some(slot)),
+            window,
+        );
         let select = |shared: bool| {
             let candidates = if shared {
                 &shared_candidates
@@ -2395,25 +2471,7 @@ impl Simulation {
                     {
                         continue;
                     }
-                    let (rotation, window) = source
-                        .default_search_frame(attack, slot)
-                        .unwrap_or((source.slot_main_rotation_q32(attack, skill, slot), None));
-                    let Some(score) = full_rotation_target_score_q32(
-                        source.target_query_x_q32,
-                        source.target_query_z_q32,
-                        source.rules.collision_radius(),
-                        rotation,
-                        target.x_q32,
-                        target.z_q32,
-                        target.radius,
-                        score_offsets.for_candidate(target.domain, target.visible),
-                        attack.min_range(),
-                        self.slot_attack_range(skill_ref, Some(slot)),
-                        window,
-                    ) else {
-                        continue;
-                    };
-                    scoring.consider(candidate, score, target.visible);
+                    scoring.consider_target(&scorer, candidate, target, score_offsets, true);
                 }
             }
             // `ITargetSelector.Select` receives this slot's attacker, so

@@ -278,26 +278,19 @@ impl Simulation {
                         .is_some_and(|view| view.team != source.team && view.searchable(false))
                     && in_area(candidate)
             });
+        let scorer = TargetScorer::new(
+            source.query_x_q32,
+            source.query_z_q32,
+            source.radius,
+            source.query_rotation_q32,
+            source.min_range,
+            source.attack_range,
+            source.rotation_window_q32,
+        );
         let mut scoring = Scoring::default();
         for candidate in candidates {
             let target = self.fight_actor(candidate)?;
-            if let Some(score) = full_rotation_target_score_q32(
-                source.query_x_q32,
-                source.query_z_q32,
-                source.radius,
-                source.query_rotation_q32,
-                target.x_q32,
-                target.z_q32,
-                target.radius,
-                source
-                    .score_offsets
-                    .for_candidate(target.domain, target.visible),
-                source.min_range,
-                source.attack_range,
-                source.rotation_window_q32,
-            ) {
-                scoring.consider(candidate, score, target.visible);
-            }
+            scoring.consider_target(&scorer, candidate, target, source.score_offsets, true);
         }
         scoring
             .chosen(|next| self.target_in_attack_range(skill_ref, next))
