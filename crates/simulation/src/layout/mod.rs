@@ -234,12 +234,22 @@ pub(crate) fn read(
     catalog: &crate::SimulationCatalog,
 ) -> Result<(Option<i32>, CompiledLayout, mechcore_document::Layout)> {
     catalog.document.scope_if_needed(|| {
-        let parsed = mechcore_document::parse_yaml(bytes)
-            .map_err(Error::new)?
-            .normalized();
-        let (seed, layout) = compile_deployment(parsed.clone(), catalog, false)?;
-        Ok((seed, layout, parsed))
+        prepare(
+            mechcore_document::parse_yaml(bytes).map_err(Error::new)?,
+            catalog,
+        )
     })
+}
+
+/// Compile the same normal form that goes into the recording. The original
+/// document must have passed static validation before defaults are removed.
+pub(crate) fn prepare(
+    parsed: mechcore_document::Layout,
+    catalog: &crate::SimulationCatalog,
+) -> Result<(Option<i32>, CompiledLayout, mechcore_document::Layout)> {
+    let parsed = parsed.normalized();
+    let (seed, layout) = compile_deployment(parsed.clone(), catalog, false)?;
+    Ok((seed, layout, parsed))
 }
 
 #[cfg(test)]

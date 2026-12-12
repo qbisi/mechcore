@@ -4,10 +4,36 @@ use mechcore_mcfr::{
     EventKind, EventPayload, McfrReader, ObjectKind, ObjectRef, OilOrigin, Recording,
     TerrainOrigin, UnitOrigin,
 };
-use mechcore_simulation::{Record, simulate_layout};
+use mechcore_simulation::{Parallelism, Record, SimulationInput, simulate_layout};
 
 fn fixture() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/marksman-vs-arclight.yaml")
+}
+
+#[test]
+fn projection_and_yaml_use_the_supplied_layout_without_reopening_the_source() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("absent.yaml");
+    let bytes = fs::read(fixture()).unwrap();
+    let mut layout = mechcore_document::parse_yaml(&bytes).unwrap();
+    let from_bytes = SimulationInput::from_yaml(&path, &bytes)
+        .unwrap()
+        .run(Record::Hash, Some(7), Parallelism::Serial)
+        .unwrap();
+    layout.seed = Some(7);
+    let projected = SimulationInput::from_projection(&path, layout.clone())
+        .unwrap()
+        .run(Record::Hash, None, Parallelism::Serial)
+        .unwrap();
+    assert_eq!(projected.hashes, from_bytes.hashes);
+    assert_eq!(projected.seed_source, "layout");
+    assert_eq!(from_bytes.seed_source, "external");
+    // Normalization drops all-zero levels. An invalid length must fail first.
+    layout.blue.tower_strengthen_levels = vec![0];
+    assert!(matches!(
+        SimulationInput::from_projection(&path, layout),
+        Err(error) if error.to_string().contains("tower_strengthen_levels")
+    ));
 }
 
 #[test]
