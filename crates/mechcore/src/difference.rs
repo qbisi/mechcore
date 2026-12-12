@@ -16,23 +16,40 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
-use mechcore_mcfr::{EventKind, McfrReader, ObjectKind, ObjectRef, TickSlice};
+use mechcore_mcfr::{EventKind, McfrReader, ObjectKind, ObjectRef, RecorderKind, TickSlice};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
 /// How many differing leaves one tick's detail names before counting the rest.
 const SHOWN: usize = 50;
 
-/// Each collection a tick holds, the key it is written under and the field
-/// that identifies one of its objects.
-const COLLECTIONS: [(&str, &str, &str); 6] = [
+/// Collections keyed by a single ID. Statistics have a composite recorder key.
+const SINGLE_ID_COLLECTIONS: [(&str, &str, &str); 7] = [
     ("units", "live_units", "unit_id"),
     ("rebirths", "rebirths", "unit_id"),
     ("projectiles", "projectiles", "projectile_id"),
     ("buildings", "buildings", "building_id"),
     ("shields", "shields", "shield_id"),
     ("terrains", "terrains", "terrain_id"),
+    ("formations", "formations", "formation_id"),
 ];
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum RowId {
+    Single(u64),
+    Recorder((u32, RecorderKind, u64)),
+}
+
+impl RowId {
+    fn label(self, collection: &str) -> String {
+        match self {
+            Self::Single(id) => format!("{} {id}", singular(collection)),
+            Self::Recorder((team, recorder, id)) => {
+                format!("statistic team {team} {} {id}", tag(recorder))
+            }
+        }
+    }
+}
 
 /// The field groups a comparison is asked about: every group, or those under
 /// the named prefixes.
@@ -205,6 +222,13 @@ pub(crate) fn detail(
         .collect();
     let mut named = BTreeSet::new();
     for difference in &differing {
+        if difference.group == "events" {
+            for tick in [&left_tick, &right_tick] {
+                let events = serde_json::to_value(&tick.events).expect("MCFR events serialize");
+                references_in(&events, &mut named);
+            }
+            continue;
+        }
         for value in [&difference.left, &difference.right].into_iter().flatten() {
             references_in(value, &mut named);
         }
@@ -271,11 +295,11 @@ fn read(reader: &McfrReader, tick: u32) -> Result<TickSlice, String> {
 /// rather than in every leaf it has.
 fn differences(left: &TickSlice, right: &TickSlice) -> Vec<Difference> {
     let (left_objects, right_objects) = (objects(&left.state), objects(&right.state));
-    let keys: BTreeSet<&(&str, u64)> = left_objects.keys().chain(right_objects.keys()).collect();
+    let keys: BTreeSet<_> = left_objects.keys().chain(right_objects.keys()).collect();
     let mut out = Vec::new();
     for key in keys {
         let (collection, id) = *key;
-        let object = format!("{} {id}", singular(collection));
+        let object = id.label(collection);
         match (left_objects.get(key), right_objects.get(key)) {
             (Some(left_leaves), Some(right_leaves)) => {
                 let paths: BTreeSet<&String> =
@@ -302,14 +326,13 @@ fn differences(left: &TickSlice, right: &TickSlice) -> Vec<Difference> {
             }),
         }
     }
-    let (left_events, right_events) = (events(left), events(right));
-    if left_events != right_events {
+    if left.events != right.events {
         out.push(Difference {
             group: "events".into(),
             object: "events".into(),
             field: "events".into(),
-            left: Some(Value::from(left_events)),
-            right: Some(Value::from(right_events)),
+            left: Some(Value::from(events(left))),
+            right: Some(Value::from(events(right))),
         });
     }
     out
@@ -318,24 +341,36 @@ fn differences(left: &TickSlice, right: &TickSlice) -> Vec<Difference> {
 /// A tick's objects, each flattened into its leaves.
 fn objects(
     state: &mechcore_mcfr::WorldSnapshot,
-) -> BTreeMap<(&'static str, u64), BTreeMap<String, Value>> {
-    let written = serde_json::to_value(state).unwrap_or(Value::Null);
+) -> BTreeMap<(&'static str, RowId), BTreeMap<String, Value>> {
+    let written = serde_json::to_value(state).expect("MCFR state serializes");
     let mut out = BTreeMap::new();
-    for (collection, key, identity) in COLLECTIONS {
-        for item in written[key].as_array().into_iter().flatten() {
-            let Some(id) = item[identity].as_u64() else {
-                continue;
-            };
-            let mut leaves = BTreeMap::new();
-            if let Value::Object(fields) = item {
-                for (field, value) in fields.iter().filter(|(field, _)| *field != identity) {
-                    flatten(field, value, &mut leaves);
-                }
-            }
-            out.insert((collection, id), leaves);
+    for (collection, key, identity) in SINGLE_ID_COLLECTIONS {
+        for item in written[key].as_array().expect("a snapshot collection") {
+            let id = item[identity].as_u64().expect("a numeric MCFR identity");
+            out.insert((collection, RowId::Single(id)), leaves(item, &[identity]));
         }
     }
+    for (statistic, item) in state.statistics.iter().zip(
+        written["statistics"]
+            .as_array()
+            .expect("a statistics collection"),
+    ) {
+        out.insert(
+            ("statistics", RowId::Recorder(statistic.key())),
+            leaves(item, &["team_id", "recorder", "recorder_id"]),
+        );
+    }
     out
+}
+
+fn leaves(item: &Value, identity: &[&str]) -> BTreeMap<String, Value> {
+    let mut leaves = BTreeMap::new();
+    for (field, value) in item.as_object().expect("an MCFR row") {
+        if !identity.contains(&field.as_str()) {
+            flatten(field, value, &mut leaves);
+        }
+    }
+    leaves
 }
 
 /// Flattens one value into leaves under `path`.
@@ -387,15 +422,6 @@ fn references_in(value: &Value, found: &mut BTreeSet<ObjectRef>) {
     match value {
         Value::Array(items) => items.iter().for_each(|item| references_in(item, found)),
         Value::Object(fields) => fields.values().for_each(|item| references_in(item, found)),
-        Value::String(line) => {
-            // An event line names objects in the same spelling `name` writes.
-            let words: Vec<&str> = line.split_whitespace().collect();
-            for pair in words.windows(2) {
-                if let (Some(kind), Ok(id)) = (kind_named(pair[0]), pair[1].parse::<u64>()) {
-                    found.insert(ObjectRef { kind, id });
-                }
-            }
-        }
         _ => {}
     }
 }
@@ -418,27 +444,16 @@ fn singular(collection: &str) -> &str {
     collection.strip_suffix('s').unwrap_or(collection)
 }
 
-const KINDS: [(ObjectKind, &str); 5] = [
-    (ObjectKind::Unit, "unit"),
-    (ObjectKind::Projectile, "projectile"),
-    (ObjectKind::Building, "building"),
-    (ObjectKind::Shield, "shield"),
-    (ObjectKind::Terrain, "terrain"),
-];
-
-fn kind_named(word: &str) -> Option<ObjectKind> {
-    KINDS
-        .iter()
-        .find(|(_, spelled)| *spelled == word)
-        .map(|(kind, _)| *kind)
+fn tag(kind: impl Serialize) -> String {
+    let Value::String(spelling) = serde_json::to_value(kind).expect("an MCFR tag serializes")
+    else {
+        unreachable!("MCFR tags are strings")
+    };
+    spelling
 }
 
 fn name(reference: ObjectRef) -> String {
-    let spelled = KINDS
-        .iter()
-        .find(|(kind, _)| *kind == reference.kind)
-        .map_or("object", |(_, spelled)| spelled);
-    format!("{spelled} {}", reference.id)
+    format!("{} {}", tag(reference.kind), reference.id)
 }
 
 /// A leaf as a person reads it: a reference by name, a string bare,
@@ -467,10 +482,7 @@ fn events(tick: &TickSlice) -> Vec<String> {
         .events
         .iter()
         .map(|event| {
-            let mut line = serde_json::to_value(event.kind())
-                .ok()
-                .and_then(|kind| kind.as_str().map(str::to_owned))
-                .unwrap_or_default();
+            let mut line = tag(event.kind());
             for (label, reference) in [
                 ("", event.subject),
                 ("from", event.source),
@@ -484,6 +496,9 @@ fn events(tick: &TickSlice) -> Vec<String> {
                     line.push(' ');
                     line.push_str(&name(reference));
                 }
+            }
+            if let Some(team) = event.source_team_id {
+                let _ = write!(line, " source_team_id={team}");
             }
             if let Ok(Value::Object(payload)) = serde_json::to_value(&event.payload) {
                 for (field, value) in payload.iter().filter(|(field, _)| *field != "kind") {
@@ -638,15 +653,21 @@ mod tests {
     }
 
     #[test]
-    fn an_event_line_names_the_objects_a_reference_would() {
+    fn references_include_payload_objects() {
         let mut found = BTreeSet::new();
         references_in(
-            &Value::from("building_destroyed building 6 from unit 2"),
+            &serde_json::json!([{
+                "subject": {"kind": "projectile", "id": 6},
+                "payload": {
+                    "kind": "projectile_removed",
+                    "absorbed_by": {"kind": "shield", "id": 2}
+                }
+            }]),
             &mut found,
         );
         assert_eq!(
             found.into_iter().map(name).collect::<Vec<_>>(),
-            ["unit 2", "building 6"]
+            ["projectile 6", "shield 2"]
         );
     }
 }

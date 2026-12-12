@@ -521,6 +521,12 @@ so `unit 2`'s `skills[0].enabled.attack_target` counts under
 every group that differs, nested by its dotted path, with the first and last
 tick it differs on and how many; `fields_equal` says none does.
 
+Formations align by `formation_id`, statistics by `(team_id, recorder,
+recorder_id)`, and events by ordinal including the full payload and source
+team. The `layout` and `settlement` arrays report differences outside the
+tick fields. The normalized layout is outside the content hash and affects
+the verdict only when selected with `--fields layout` or one of its paths.
+
 `at` explains one tick: the first divergence of the selected groups, or the
 tick `--tick <n>` names. It lists each differing leaf with both sides' values,
 each side's events on that tick and the one before, and every object a
