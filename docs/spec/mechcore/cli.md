@@ -5,8 +5,7 @@
 This contract defines the surface of the `mechcore` binary: the verbs it holds
 over files, the namespaces it holds for what outlives one command, what each
 operation takes and answers, how a result is written, and what an exit code
-means. It is the shared contract behind the four ways an operation is called,
-so a caller that learns one way can use the others.
+means. Commands and [shell lines](#shell) share the same syntax.
 
 What an operation means is not here. A decision's effect on a position is the
 [action](../document/action.md) and [state](../document/state.md) specs, a
@@ -119,9 +118,7 @@ the same underlying operations:
 
 A command's operands and options are the argument object written on a command
 line. Each operation below names its operands in order; `--<field> <value>`
-sets that field, and `--<field>` alone sets a boolean field to true. A caller
-that would rather pass the object whole writes `--args '<yaml>'`, which no
-other option may accompany.
+sets that field, and `--<field>` alone sets a boolean field to true.
 
 A shell line is a command with the program name dropped. [`rpc`](#rpc),
 [`solve`](#solve) and [`arena`](#arena) expose a separate bidirectional JSON-RPC
@@ -139,11 +136,10 @@ talks to it:
 {"schema": "mechcore.verify-result", "valid": true, "kind": "layout", ...}
 ```
 
-An operation that answers per input writes one object per line, one per input,
-in the order the inputs were given. `--format yaml` writes the same object as
-YAML and `--format text` as a short human rendering; `json` is the default, and
-an operation that has no text rendering refuses `--format text` rather than
-inventing one.
+`verify` writes one JSON object per file, one per line in input order. For reports,
+`convert`, `diff`, `query`, `play` and `solve` accept `--format`. The default
+is `json`. Use `yaml` for a YAML rendering or `text` where the operation
+provides a human-readable summary.
 
 Standard output carries results and nothing else. Progress, warnings and
 prompts go to standard error, so a caller may read a result from a pipe while a
@@ -205,20 +201,15 @@ batch still runs.
   no layout. A match verifies only when every leaf outside the fight is
   predicted and agrees, every round projects onto a layout the compiler takes,
   and every fight is fought and agrees, except a round explicitly reported as
-  `warning`. Stealth Cloak acquired after a Phantom Ray's flank
-  deployment warns that layout projection cannot preserve that order. Acquiring Aerial Mode
-  with Aerial Specialist and travelling Void Eyes also warns: research/flank
-  order affects native life corrections which the state does not preserve,
-  including after normalization. Wraiths with Floating Artillery Array and
-  Aerial Specialist, with Land Cruiser researched before the round, warn about
-  extra-weapon officer corrections retained across rounds. Those corrections
-  are absent from state/layout. A warned round's fight comparison is skipped.
-  All other checks continue, and
-  this warning alone does not fail the match. Its `error` names the first
-  check that fails.
-- A **recording** is checked by simulating the layout it embeds again and
-  comparing the result with what it holds. The report's `comparison` carries
-  both timelines, the first tick they part at, and that tick explained.
+  `warning`. For [order-sensitive projections](../document/match.md#2-顺序敏感初始化的投影告警边界),
+  only the warned round's fight comparison is skipped. Other checks continue.
+  The warning alone does not fail the match. Its `error` names the first check
+  that fails.
+- A **recording** is checked by simulating its embedded layout. The
+  `comparison` report carries both timeline summaries. On a tick mismatch,
+  simulation stops at `first_divergence` and `identities_equal` is null.
+  Otherwise, verification requires both the full content hash, including
+  settlement, and the identity manifest to agree.
 - A **fight** is fought again as [`convert --to fight`](#convert) fights a
   layout: its projection, with its seed, through the simulator and the one
   reader. It verifies when the simulator's document states what it states, as
@@ -232,9 +223,8 @@ batch still runs.
   from does. A fight the simulator does not fight, or whose recording its
   reader does not answer, does not verify, and the refusal is the reason.
 
-`--backend game` has the game fight instead of the simulator, in a game
-somebody started, attached once for the whole batch, as
-[`convert --backend game`](#convert) joins one. A fight is recorded from its
+`--backend game` [joins or starts the game](session.md#mechcore-game)
+once for the whole batch. A fight is recorded from its
 projection with its seed, and a recording from the layout it embeds with its
 seed and the instrument channels it holds; each recording is read back as a
 fight and compared as above, the game's fight as `actual`. A layout or a
@@ -310,11 +300,10 @@ holds legacy units and whose native restoration commands install the rest.
 A fight or MCFR first projects its embedded starting layout; the replay carries
 that position, not the original decisions, timeline or settlement. Only a
 layout accepts `--seed`, which overrides the layout's seed,
-and one of the two has to name it. The layout is compiled first, so a layout
-`game apply_layout` would refuse is refused here too, and so is one a replay
-cannot open or play: [layout.md](../document/layout.md#合成原生回放grbr) says what
-it states and what it refuses. It answers the replay's path, map, seed and
-round.
+and one of the two has to name it. The layout must compile and meet the
+[synthetic replay requirements](../document/layout.md#合成原生回放grbr).
+The Training Ground's staging limit does not apply to a replay. The result
+gives the replay's path, map, seed and round.
 
 **`match` to `layout`, a projection of one round.** `--round <n>` selects a recorded
 round; omitted, it selects the last state in the stream, including a partial
@@ -327,41 +316,12 @@ a fight is run again without a recording being kept of it. Without `<out>` it
 answers the layout on standard output; with one it writes the layout there and
 answers its path and round.
 
-When Stealth Cloak was acquired after a Phantom Ray's flank
-deployment, this shared projection emits a warning on standard error and
-continues. The simulator
-always settles with technologies activated before deployment, so it may differ
-from the native game; actual settlement follows the selected backend. New
-purchases expand their explicit placement into native purchase and movement.
-Initialization-sensitive histories retain the original research/flank order
-when converted from GRBR or formatted as match documents. Only adjacent moves
-of the same formation that stay within the same main/left-flank/right-flank
-region are collapsed; crossing moves and intervening operations remain.
-Verification reports the warning and skips that round's fight comparison,
-continuing to check legal actions and non-combat transitions. Live match
-settlement in `arena` uses this same projection path.
-
-Acquiring Aerial Mode in a round with Aerial Specialist and travelling Void
-Eyes also emits a projection warning. The native life corrections depend
-on research/flank order that the state does not preserve even after
-formatting. Conversion still executes the projected layout; match verification
-reports that round as `warning` and skips its fight comparison. Rounds that
-open with Aerial Mode already researched are outside this warning.
-
-Acquiring Fire Extinguisher with travelling Hounds also warns about research
-after flank deployment activating terrain clearing before arrival. This
-controller state is absent from layout, including after normalization.
-Conversion executes the projection; match verification skips only that
-warned round's fight comparison. Rounds that open with Fire Extinguisher
-already researched are outside this warning.
-
-Wraiths with Floating Artillery Array and Aerial Specialist also warn when
-Land Cruiser was researched before the round, or when Floating Artillery Array
-is researched after Land Cruiser in this round. Their extra weapons can retain
-officer corrections from initialization history which state/layout does not carry.
-Conversion still executes the projection, and match verification skips only
-the warned round's fight comparison. Researching the extra weapons before
-Land Cruiser does not add the same-round warning.
+For [order-sensitive initialization](../document/match.md#2-顺序敏感初始化的投影告警边界),
+conversion warns on standard error and continues with the projected layout.
+The layout cannot preserve the order of research and movement. GRBR conversion
+and match formatting retain the necessary action order as specified in
+[action.md](../document/action.md#3-标准-12-阶段规范化convert-与-format).
+`arena` uses this same projection when settling a round.
 
 **`match` to `fight` or `mcfr`, a computation.** Selects the round exactly as `match` to
 `layout` does, projects its recorded state and decisions through that same
@@ -433,17 +393,14 @@ Inputs other than layout refuse `--seed`.
 
 **Who fights a computation into a recording.** `--backend simulator`, the
 default, fights with the simulator this binary carries. `--backend game`
-fights in the game, headless, through the Adapter, and writes what the game
+fights through the Adapter and writes what the game
 recorded, or with `--to fight` the fight document that recording states, read
 as [`mcfr` to `fight`](#convert) reads one, the recording itself not kept; it
 requires `<out>`, takes `--instrument a,b`, the instrument
 channels to record into the MCFR by name
-([mcfr.md](../mcfr/mcfr.md#仪表盘通道)), and, as a command, joins a
-game somebody started, with the `--level` the [`game`](#game) namespace's
-commands take. A run step names it `backend: game`, and the run declares a
-game for it as it does for `game.*`. A client that finds the game served
-waits a moment for the holder to go before it is refused, so a pipeline of
-commands records one fight after another.
+([mcfr.md](../mcfr/mcfr.md#仪表盘通道)), and
+[joins or starts the game](session.md#mechcore-game). Each recording waits
+its [turn](../adapter/adapter.md#turns) at the requested `--level`.
 
 A layout fought in the game is written as a replay, as `convert --to grbr`
 writes it, and that replay's round is recorded as a replay's round is, so it
@@ -465,24 +422,11 @@ does not answer one is refused, naming all it does not answer, and no document
 is written. Without `<out>` it answers the document; with one it writes it
 there and answers its path, round and source.
 
-The recording holds the fight's objects under its own identities, so each
-layout entry is found by what the two share. A formation is paired with its
-placement by where its members open the fight at the first tick (excluding
-units handed by an officer as the fight is built, which have no placement), and
-its `outcome` `exp` is
-the formation's experience at the last tick, cut to a whole number as the
-fight's end cuts it; the formation has to open the fight holding the layout's
-experience, and its bar has to be the table's. `core_damage` is what
-[reactor_damage.md](../../rules/reactor_damage.md) states, from the units
-standing at the last tick. A contraption is retained exactly when its deployment index is in its side's
-settlement `retained_contraptions`. A standing Shield Airdrop is the commander-skill
-shield at its position and is retained when it still stands at the end. A Shield
-Airdrop released this round is retained when a commander-skill shield of the
-side stands at its position at the last tick. A Sticky Oil Bomb released this
-round leaves each of its seven points where an oil area of the side the fight
-created still stands at the last tick with a round left to run, as its grid
-when it holds one. Two recorded objects that could each be one entry, or one
-that could be two, are refused rather than chosen between.
+The [MCFR projection](../mcfr/mcfr.md#与战斗结局fightoutcome的边界与投影契约)
+reads core damage, final formation experience and retained contraptions from
+settlement. The identity manifest links formations to deployment indices and
+links terminal shields and oil grids to their battle skill entries. Repeated
+releases at the same position remain distinct.
 
 **`layout` to `fight`, a computation.** Simulates one fight from a layout, as
 `convert --to mcfr` does and with the same `--seed`, and reads the recording it
@@ -509,10 +453,10 @@ in is reported, as a JSON pointer with both sides' values. A unit, construction 
 matched by its `index` rather than its place in the list, so an inserted entry
 reads as one addition rather than a change to every entry after it.
 
-Two **recordings** are compared for more than whether they agree. The verdict
-and its first divergent tick come from the stored tick hashes, which cover
-every field, as `equal` and `first_divergence`; `left` and `right` carry each
-recording's `result_hash` and tick count. Then every tick both recordings hold is
+For two **recordings**, `equal` compares the complete content hashes, including
+settlement. `first_divergence` compares the tick hashes and stays null for a
+settlement-only mismatch. `left` and `right` carry each recording's
+`result_hash` and tick count. Then every tick both recordings hold is
 compared **field by field**: each object is flattened into its leaves, and a
 leaf's field group is its path with the object and any list position removed,
 so `unit 2`'s `skills[0].enabled.attack_target` counts under
@@ -527,24 +471,21 @@ team. The `layout`, `identities` and `settlement` arrays report differences
 outside the tick fields. The normalized layout and identity manifest are
 outside the content hash. Their differences affect the verdict only when
 selected with `--fields layout,identities` or individual paths under either.
+`--fields settlement` selects the settlement results, with field prefixes
+such as `settlement.teams.score`.
 
 `at` explains one tick: the first divergence of the selected groups, or the
 tick `--tick <n>` names. It lists each differing leaf with both sides' values,
 each side's events on that tick and the one before, and every object a
 difference names as each side has it then — its life, or the tick it died or
 was destroyed at. `--fields <group>,...` restricts all of this to the named
-groups and everything under them, and makes their agreement the verdict, so
-`--fields units.motion_state` exits 0 on recordings that differ elsewhere. `--format text` prints the same report for a person.
+groups and everything under them. The selected groups determine the exit
+code, while `equal` and `first_divergence` still describe the full recordings.
+For example, `--fields units.motion_state` exits 0 on recordings that differ
+only elsewhere. `--format text` prints the same report for a person.
 
 [mcfr.md](../mcfr/mcfr.md) defines what a recording holds and what makes two of
 them equal.
-
-A recording `diff` includes a `settlement` array of field differences.
-`--fields settlement` selects its results, with field prefixes such as
-`settlement.teams.score`. A settlement-only mismatch makes `equal` false while
-`first_divergence` stays null and the per-tick field comparisons can all agree.
-`verify` compares the complete content hash, including settlement. Converting to a fight reads final experience from settlement rather than
-truncating the last snapshot.
 
 ## `query`
 
@@ -748,8 +689,8 @@ mechcore rpc [--parallel <N>]
 ```
 
 Starts a persistent stateless JSON-RPC 2.0 server over standard input and
-output (`stdin`/`stdout` JSON Lines; diagnostics on `stderr`), exposing
-`convert` (pure in-memory YAML/JSON document conversion to expanded standalone
+output (JSON Lines on `stdin`/`stdout`, diagnostics on `stderr`), exposing
+`initialize`, `catalog`, `convert` (pure in-memory YAML/JSON document conversion to expanded standalone
 JSON `state`), `act`, `simulate` (including tick-0 `preview` and limited battle
 observations) and `$/cancel` over explicit immutable contexts (`state` JSON
 object or `ref`). The full wire protocol, context resolution, `until`/`collect`
@@ -816,26 +757,13 @@ with the seed it states, so one file both records a fight and, once its result
 is read from that recording, is what [`verify`](#verify) checks the simulator
 against. Its `layout_input` is the projection.
 
-Three more belong to the session rather than the game:
-[session.md](session.md) defines `launch`, `attach` and `detach`, their
-`--level` and what each refuses. **Acquiring the game is an operation, not an
-option.** A shell takes the game by naming one of those three. A command is
-one operation and then an exit, so `game launch [--gui] [--online]` starts
-a game, headless and offline unless `--gui` asks for a window or `--online`
-for the network, answers once it stands at the main menu, and leaves it to
-linger for the commands after it; every other command joins a game somebody
-started, including one a launch or a shell left to linger. So a command takes
-`--level <0-4>`, which orders it against other clients, and nothing else; one
-that reaches no game refuses with `unavailable` rather than starting one, and
-`--launch` names `game launch`. `attach` and `detach` hold a game for longer
-than one command, so only a shell takes them.
-
-That is why `launch`, `attach` and `detach` are verbs of this namespace and not
-of a session's own: the object is the game either way, and what differs is
-whether the caller lives long enough to hold it.
-
-This namespace is the one place the running game is driven. Everything that
-reaches the game reaches it here, rather than around it.
+[`game launch [--gui] [--online]`](session.md#mechcore-game) starts or reuses
+a game and leaves it at the main menu. The default launch is headless and
+offline. Use `--gui` for a window or `--online` for network access.
+A standalone `game record --watch` starts an online game if none is running.
+Other standalone game operations require a running game. `--level <0-4>`
+orders requests against other clients. Only a [shell](#shell) takes
+`game attach` and `game detach`.
 
 ## `shell`
 

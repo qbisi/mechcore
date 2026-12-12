@@ -48,7 +48,7 @@ a type group, and the group enters the pool as one representative, drawn as the
 opening initializes; its other variants stay out and arrive only as that
 representative's replacement. An officer whose `typeID` is zero, and every
 commander skill and equipment card, enters on its own.
-[`config/reinforcements.yaml`](../../catalogs/README.md) lists every
+[`reinforcements`](../../catalogs/README.md) lists every
 card the ordinary pool can hold, with its level, group, round window and
 whether it may be taken again.
 
@@ -214,7 +214,7 @@ pays the selected schedule's `giveUpSupply` at the round's place in
 
 ## Inputs
 
-[config/reinforcements.yaml](../../catalogs/README.md) is written by
+[`reinforcements`](../../catalogs/README.md) is written by
 `scripts/extract/extract_reinforcements.py` from the build's typed export: the officer,
 unit card, round pool, probability and card rows of `ConfigDataContainer`, the
 commander skill and equipment cards of `CommanderSkillGroupData` and

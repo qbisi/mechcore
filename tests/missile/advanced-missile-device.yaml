@@ -1,6 +1,7 @@
-# Advanced Missile Device on blue: `config/officer_effects.yaml` gives it a
-# `land_mine_rate` of +2. Everything else is `rhino-slowed.yaml`, with a
-# squad of Crawlers beside the Rhino.
+# Blue has Advanced Missile Device. The catalog entry
+# `officers.advanced_missile_device.effect` gives a `land_mine_rate` of +2.
+# Everything else is `rhino-slowed.yaml`, with a squad of Crawlers beside
+# the Rhino.
 #
 # The missile's hit takes 15000 off the Rhino rather than 5000, three times
 # its row's damage; the Crawlers its splash reaches die as they do without

@@ -1,10 +1,8 @@
 # Terminology
 
 What the game and this repository call things, in English and in Simplified
-Chinese. Every other tracked document is English only; this directory is
-where a Chinese name is written, so that a discussion held in Chinese uses one
-word for one thing and maps it back to the English the code and the documents
-use.
+Chinese. [Chinese documentation](../README.md#language) uses these terms
+so readers can map each concept to the English name in the code.
 
 | File | What it names | Written |
 | --- | --- | --- |

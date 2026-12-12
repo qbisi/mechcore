@@ -1,5 +1,6 @@
-# Berserk Rhino on blue: `config/officer_effects.yaml` gives the Rhino a
-# `damage_rate_by_kill_count` of +0.1, raw 429496729, a hair under it.
+# Blue has Berserk Rhino. The catalog entry `officers.berserk_rhino.effect`
+# gives the Rhino a `damage_rate_by_kill_count` of +0.1. Its raw value of
+# 429496729 falls just short of that rate.
 #
 # The Rhino's splash kills Crawlers four, four, three, two, two, three, one,
 # three and two at a time, and its damage climbs with every one: 3560 is

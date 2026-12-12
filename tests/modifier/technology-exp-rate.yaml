@@ -1,6 +1,7 @@
-# Machine Learning on blue's Vortex: `config/technology_effects.yaml` gives it
-# an `exp_rate` of +1, and nothing else. The squad is the one the
-# `officer-exp-rate-*` fights field, with a Vortex for the Marksman.
+# Blue's Vortex has Machine Learning. The catalog entry
+# `technologies.vortex.machine_learning.effect` gives only an `exp_rate`
+# of +1. The squad is the one the `officer-exp-rate-*` fights field, with
+# a Vortex for the Marksman.
 #
 # The Vortex's formation ends with 112 experience, twice the 56 it gains
 # without the technology, and the Arclight's with the 136 it gains either

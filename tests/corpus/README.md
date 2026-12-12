@@ -2,30 +2,28 @@
 
 Rounds of the replay corpus that the simulator plays back, pinned so that CI
 holds it to them. The corpus itself is not in the repository, and
-`ls work/match/<version>/*.yaml | mechcore verify` fights every round of it in
-order where it is fetched ([`scripts/corpus/`](../../scripts/corpus/README.md)),
-stopping at the first the simulator refuses or gets wrong. A round comes here
+`python3 scripts/corpus/verify-matches.py` checks match documents under
+`work/replay/matches/` and `work/replay/tournaments/` after
+[corpus sync](../../scripts/corpus/README.md). A round comes here
 once the simulator fights it as the match says: usually when a divergence the
 corpus found is fixed, the round that showed it is pinned by the pull request
 that fixes it.
 
-A round is pinned from the game's own fight of it, not from the match document:
-the game fights the replay's round, and the recording read back as a fight
-states its ticks and hash as well as the outcome, so a pin holds the whole
-trajectory.
-
-A collected match sample may also supply a round: project that round to
-layout and record the layout with the game (`convert <match> --round <n>
---to mcfr --backend game`). Such a fixture's comment identifies the match
+A pin comes from the game's recording. The fight document retains its
+ticks, hash and outcome. For a collected match, use
+`mechcore convert <match.yaml> --round <n> --to mcfr --backend game <out.mcfr>`
+to record the projected layout. The fixture's comment identifies the match
 sample and states that it pins the game's fight of the projection.
+
+With a local native GRBR, record the replay round directly.
 
 ```sh
 mechcore convert <replay.grbr> --to mcfr --backend game --round <n> /tmp/mechcore/corpus/<id>-r<n>.mcfr
 mechcore convert /tmp/mechcore/corpus/<id>-r<n>.mcfr --to fight tests/corpus/<id>-r<n>.yaml
 ```
 
-`<id>` is the replay's match number, the digits after `--` in its file name
-under `replays/<version>/`, and `<n>` the round. The comment at the top of the
-file names the replay and says what the round showed. A rule the round bears
+`<id>` is the match number after `--` in the battle ID and `<n>` is the round.
+The comment at the top of the file names the source and says what the round
+showed. A rule the round bears
 on cites it from [`docs/rules/`](../../docs/rules/); it is not copied into that
 rule's topic.

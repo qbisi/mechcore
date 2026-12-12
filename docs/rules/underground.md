@@ -4,7 +4,7 @@ How a unit whose `MechData.moveType` is `Underground`, the Sandworm, moves:
 it burrows to travel and surfaces to attack, and while it is below it cannot be
 attacked.
 
-The four numbers it reads are its `config/units/` file's `underground` block,
+The four numbers it reads are in [`units.sandworm.underground`](../../catalogs/README.md),
 which `scripts/extract/extract-units.py` writes from the unit's `MechData`:
 how long burrowing takes (`enter`), how long surfacing takes (`exit`), how far
 into surfacing it stays hidden (`exit_keep`), and how near its lock it

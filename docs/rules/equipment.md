@@ -12,9 +12,9 @@ An equipment is a row of `EquipmentGroupData` in `level0`: the plain
 other mechanism in its own list (buff, lifesteal, shield, production line and
 the rest). What taking one costs, and the two amounts an equipment can change
 rather than a stat (`roundSupply`, `upgradeSupplyChangeValue`), are
-[`config/reinforce_items.yaml`](../../catalogs/README.md), which
+[`equipments.*.card`](../../catalogs/README.md), which
 `scripts/extract/extract_prices.py` writes; what an ordinary one writes onto its unit
-is [`config/equipment_effects.yaml`](../../catalogs/README.md),
+is [`equipments.*.effect`](../../catalogs/README.md),
 which `scripts/extract/extract-equipment-effects.py` writes. The card system that deals
 one is [reinforce_items.md](reinforce_items.md).
 

@@ -1,7 +1,7 @@
 # Officers
 
 An officer is what a layout or a state lists under `officers`, named by the
-snake case of its English name in [`config/names.yaml`](../../catalogs/README.md).
+snake case of its English name in [`officers`](../../catalogs/README.md).
 It is a row of `ConfigDataContainer.officerDatas`.
 
 ## What an officer is
@@ -27,25 +27,25 @@ the side does not fit stays in its inventory.
 
 Where its effects live:
 
-- [`config/officers.yaml`](../../catalogs/README.md): what it does to a
+- [`officers.*.economy`](../../catalogs/README.md): what it does to a
   ledger, a discount and the units it applies to, an income, and the skills,
-  equipment and opening squad it hands out. It holds only the officers a
-  standard 1v1 side can hold: a card the pool deals, an opening's specialist,
-  a chain blueprint's officer and a unit round's supply.
-  `scripts/extract/extract_prices.py` writes it.
-- [`config/officer_effects.yaml`](../../catalogs/README.md): the
+  equipment and opening squad it hands out. Supply grants for unit rounds
+  are in `supply_reinforcement_officers`. `scripts/extract/extract_prices.py`
+  extracts both.
+- [`officers.*.effect`](../../catalogs/README.md): the
   corrections it writes onto units in a fight, which
-  [officer_effects.md](officer_effects.md) explains.
+  [officer_effects.md](officer_effects.md) explains. Chain blueprint
+  corrections live in `blueprints.*.officer_effect`.
   `scripts/extract/extract-officer-effects.py` writes it.
-- [`config/reinforcements.yaml`](../../catalogs/README.md): when the
+- [`reinforcements`](../../catalogs/README.md): when the
   pool may deal it, its level, group and appear condition, which
   [reinforcements.md](reinforcements.md) explains.
 
 ## Kinds
 
 - **Opening specialists** are the officers whose `scope` is 2: a side picks one
-  as its opening in round 0, and [`config/advance_teams.yaml`](../../catalogs/README.md)
-  lists them beside the unit teams.
+  as its opening in round 0. `officers.*.opening_reactor_core` holds their
+  core adjustments and [`advance_teams`](../../catalogs/README.md) holds the unit teams.
 - **Reinforcement officers** have `scope` 1 and are dealt by the pool.
 - **Unit modifications** are reinforcement officers with a positive `typeID`,
   one group per unit: the pool holds one representative per group and swaps it

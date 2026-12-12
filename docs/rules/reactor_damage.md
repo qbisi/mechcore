@@ -4,11 +4,10 @@ What a fight takes off each side's reactor core: every unit still standing
 when the fight ends scores for the side it serves, and each side that scores
 takes its score off the other side's core.
 
-The machine-readable table is
-[`config/reactor_damage.yaml`](../../catalogs/README.md).
-`scripts/extract/extract_prices.py` copies it verbatim out of the build: each unit's
-`score` per level from `mechExpDatas`, and the three rates below from the
-`Config` object of `level0`.
+The [build catalog](../../catalogs/README.md) stores per-level scores in
+`units.*.reactor_score` and `extra_reactor_scores`, and the three rates in
+`constants.reactor_score_rates`. `scripts/extract/extract_prices.py` reads
+the scores from `mechExpDatas` and the rates from the `Config` object of `level0`.
 
 The rule holds for a standard 1v1 fight. A match in the asynchronous mode, or
 set to a score mode other than reducing the core, settles its score another
@@ -27,16 +26,16 @@ not come from its own side's formations, rounded down:
 score(unit) = floor(score_at_level(unit) × Π rates that apply)
 ```
 
-- **Summoned**, the `support_unit_score_rate`: every unit the side did not
+- **Summoned**, the `support`: every unit the side did not
   deploy from its own formations. A unit a skill summons, a unit another unit
   produces or spawns during the fight, and a unit an officer or a technology
   hands the side as the fight is built are all summoned, even when a formation
   of the same type stands on the board.
-- **Reborn**, the `rebirth_unit_score_rate`: a unit that died in this fight
+- **Reborn**, the `rebirth`: a unit that died in this fight
   and was brought back. Rebirth is a unit technology's, and it revives the
   unit that died rather than making another, so a unit that falls and stands
   at the end is a reborn one. A summoned unit that is reborn takes both rates.
-- **Changed sides**, the `team_changed_unit_score_rate`: a unit fighting for a
+- **Changed sides**, the `team_changed`: a unit fighting for a
   side other than the one it started on. It scores for the side it serves at
   the end, not the side that deployed it.
 
@@ -47,9 +46,9 @@ A level past the table's last reads the last. Where a row scores every level
 alike, which is how a reader can score a summoned unit whose level no document
 states, the level does not matter.
 
-A worked example, reading `config/`: a level 1 Fortress deployed from its
+A level 1 Fortress deployed from its
 formation scores its row's first entry; a Fortress that a Tarantula's control
-has turned scores that entry times `team_changed_unit_score_rate`, rounded
+has turned scores that entry times `team_changed`, rounded
 down, for the side that now controls it.
 
 ## What a side's core takes
@@ -78,7 +77,7 @@ and taken out again before the score is compared, so it does not count either.
   that leaves neither side standing scores 0 for both,
   `tests/battle_skill/heavy-missile-strike.yaml`.
 - A reborn unit standing at the end scores its row times
-  `rebirth_unit_score_rate`: two Typhoons with Field Reassembly that died and
+  `rebirth`: two Typhoons with Field Reassembly that died and
   rose score 31 each, `tests/rebirth/field-reassembly-stands.yaml`,
   and one still waiting when the fight ends scores nothing,
   `tests/rebirth/field-reassembly-rising-at-the-end.yaml`.

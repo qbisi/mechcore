@@ -1,14 +1,12 @@
-| `adapter_unresponsive` | connected, no greeting before deadline, or a game quitting that did not go | endpoint path, deadline |# Game session acquisition
+# Game session acquisition
 
 ## Scope
 
 This contract defines how a `mechcore` process acquires the running game, how
 it classifies what it finds, and what each classification permits. It is the
-shared contract behind `mechcore shell` and `mechcore game launch`, and neither
-invents its own launch path.
-
-Acquisition is always **explicitly declared**. There is no implicit fallback
-from attach to launch, and no operation silently starts a game.
+shared contract behind shell sessions, standalone game commands and the game
+backend of `convert` and `verify`. Each caller selects one of the acquisition
+modes in the [state matrix](#state-matrix).
 
 What happens after acquisition is not here. The socket, its operations and
 their refusals are [adapter.md](../adapter/adapter.md). This document ends
@@ -84,7 +82,7 @@ rather than a latched state.
 | present | present | no greeting | **F** adapter unresponsive | fail `adapter_unresponsive` | same | same |
 
 State **C** is the player's own game. The Adapter cannot be injected into a
-live process, and starting a second instance would corrupt both. Both verbs
+live process, and starting a second instance would corrupt both. All three modes
 fail closed and name the running PID.
 
 The verbs differ in states **A** and **B**, where `launch` and `join` start a
@@ -179,14 +177,12 @@ any exit does ([Leaving the game](#leaving-the-game)).
 A command is one operation and then an exit. `game launch` starts a game,
 headless and offline unless `--gui` asks for a window or `--online` for the
 network, answers once it stands at the main menu, and leaves it to linger.
-Every launch is headless and offline by default because a window takes the
-desktop of whoever sits at the machine, and nothing a recording reads needs
-one or the network. A command
-that fights a file, `game record` of a layout, a fight or a replay's round,
-`convert --backend game` and `verify --backend game`, joins the running game
-and takes its turns in it, and starts a headless, offline game when none runs;
-`game record --watch` starts one with the network. Every other command joins a
-game whoever is keeping it alive and leaves it to them:
+
+`convert --backend game` and `verify --backend game` use `join` to take turns
+in the running game. If none runs they start a headless, offline game.
+`game record --watch` also uses `join`, starting a headless, online game
+when needed. Other standalone game operations, including `game record` of
+the current scene, require a running game.
 
 ```sh
 mechcore game launch
@@ -204,15 +200,9 @@ status, under `queue`.
 
 ## Headless
 
-A headless launch starts the game with Unity's `-batchmode -nographics`: no
-window, and the null graphics device in place of Metal. Nothing about a fight
-changes, since the fight is fixed-point code that never reads what is drawn: a
-Rhino mirror, a replay round of 1251 ticks and the same Rhino mirror recorded
-in the Training Ground hash the same headless as with a window. It saves time
-where the game draws, not where it fights: in the runs compared, the main menu
-was up in about 11 s rather than 23 s and a layout applied in 3.6 s rather than
-7.8 s, while a replay round, which is fought without a scene, took 3 s either
-way.
+A headless launch starts the game with Unity's `-batchmode -nographics`.
+It opens no window and uses the null graphics device. The same fight must
+produce the same MCFR content hash with or without a window.
 
 The Adapter reads the same two switches off the game's command line, whoever
 started it:
@@ -232,21 +222,6 @@ started it:
   graphics, so the Adapter hooks the method instead, from its initializer,
   and the boot goes on as it does with a window.
 
-The Training Ground is not yet reliable headless. `apply_layout` failed with a
-managed `NullReferenceException` on five of the runs made on 2026-09-27
-between 05:30 and 05:50, the bare Rhino mirror among them, and on none of the
-runs after: the Adapter smoke then passed headless in full, and the equipment
-layout it had failed on applied four times in a row. The same layouts applied
-with a window every time. Where the exception was thrown was not caught, and a
-managed exception's error now names the frames it was thrown through, so the
-next one does. The sceneless path did not fail: the equipment fights record
-headless. Since the resolution check is answered, the scene path has passed
-headless online and offline, and `record_watch_replay` enters a live match
-headless, so every recording launches headless.
-
-A launch that finds an idle Adapter joins that game as it is, window or not,
-as it would for any other launch (state **D**).
-
 ## Offline
 
 An offline launch takes the game's network away, Steam's included. The game
@@ -260,22 +235,10 @@ Steam's client talks to the game over the loopback, so its initialisation
 fails ("Cannot create IPC pipe to Steam client process"). The game then shows
 a popup that only quits, never logs in and sends no request to its servers,
 and stays in its menu scene with no match. That is all `main_menu` means
-([adapter.md](../adapter/adapter.md#status)), and every operation except
-watching works from it. A Rhino mirror recorded from its layout by `game record`, round
-4 of a corpus replay (1251 ticks), and the same Rhino mirror applied and
-recorded in the Training Ground hash the same offline as online, headless and
-with a window. A game offline idles at about 2% of a core, where a headless
-one online took 20% to 26%, measured before a headless game could log in. Steam does not have to be running,
-or signed in, for an offline game.
-
-The Adapter reads whether its process is sandboxed, which no other launch
-does, and refuses `record_watch_replay` in one with `invalid_game_state`.
-
-Keeping Steam and taking only the game's servers away also reaches the menu
-and records the same: rules that let the loopback through leave Steam's
-initialisation intact, and the game's requests to its servers fail, 17 of
-them, without retrying. No launch offers it, since nothing recorded needs
-Steam.
+([adapter.md](../adapter/adapter.md#status)). Training Ground and replay
+recordings work without Steam running or signed in. The Adapter refuses
+`record_watch_replay` and `tournament` in a sandboxed process with
+`invalid_game_state`. Use `game launch --online` for these operations.
 
 ## Error taxonomy
 
@@ -287,7 +250,7 @@ concrete next action.
 | `no_game` | `attach` with no running game | endpoint path probed |
 | `foreign_game` | game running without the Adapter | PID, executable path |
 | `adapter_busy` | a launch would retire a game other clients are connected to | why the game cannot be reused, how many others |
-| `adapter_unresponsive` | connected, no greeting before deadline | endpoint path, deadline |
+| `adapter_unresponsive` | the greeting or the exit of a game answering `leaving` timed out | endpoint path, deadline |
 | `protocol_mismatch` | greeting protocol or capability set differs | expected and observed |
 | `launch_failed` | Adapter dylib or game executable missing | resolved paths tried |
 
@@ -299,7 +262,7 @@ the second one that does not answer.
 
 | Item | Resolution order |
 | --- | --- |
-| Adapter dylib | sibling of the running `mechcore` executable |
+| Adapter dylib | beside the running `mechcore` executable, then in `../lib` relative to its directory |
 | Game executable | `MECHCORE_GAME`, then the default Steam location |
 | Endpoint | `MECHCORE_ADAPTER_SOCKET`, then `/tmp/mechcore-adapter-<uid>.sock` |
 

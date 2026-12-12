@@ -16,7 +16,7 @@ life and chooses the buff the tower's loss writes. Both are
 the levels below it, and names the `buffDatas` row a loss writes. Level 0 is
 the tower's own life and buff, which no strengthen row names.
 [`scripts/extract/extract-towers.py`](../../scripts/extract/extract-towers.py) writes them to
-[`config/towers.yaml`](../../catalogs/README.md).
+[`tower`](../../catalogs/README.md).
 
 `towerDefaultDatas` gives a tower's own `life`, `protectionRange` and
 `rvoRadius` per scene (`limitedScene`), and `addBufToOwner`, which the next
@@ -28,7 +28,7 @@ section reads.
 `BuildingManager.buildings` order; `FightTeam.AddTower` registers each with
 `AddActor`, and `FightTeam.CreateQuadtree` inserts `activeActors` in that order.
 The fixed tower order is therefore the map's, as
-[`config/towers.yaml`](../../catalogs/README.md) records it, rather than their
+[`tower`](../../catalogs/README.md) records it, rather than their
 building-kind or recording-ID order. Candidate order matters when scores tie:
 `ScoreRatingTargetSelector.Selector.CheckResultTarget` retains the first equal
 score. On the fixed map, the red Research Center precedes the red Energy
@@ -59,7 +59,7 @@ The buff a loss writes is one buff that differs by level only in duration.
 Its rows correct three rates: `speedChangeRate` on move speed,
 `damageChangeRate` on damage dealt, and `amplifyDamageRate` on damage taken.
 All share one `buffDivide`, and `isAdditiveMode` is set. The values are in
-`config/towers.yaml`.
+the [catalog's `tower` section](../../catalogs/README.md).
 
 The rates land in the buff channel. A number corrected in the buff channel and another composes
 as it does within one channel: `DamageProperty.CalculateDamage` adds the buff's
@@ -91,8 +91,8 @@ times their damage, the enhancements summed.
 The side's actor list holds its constructions as well as its units, so a
 construction standing when its side loses a tower takes the buff too, when
 both the buff row's `canAffectConstruction` and the construction row's
-`canBeEffectedByTowerBuff` are set. `config/constructions.yaml`
-says which rows set the second; `config/towers.yaml` says the buff sets the
+`canBeEffectedByTowerBuff` are set. `constructions`
+says which rows set the second. `tower` says the buff sets the
 first. A layout's Defensive Wall does not set it, and both turrets do.
 
 The list is `FightTeam.activeActors`, which `FightTeam.PrepareActors` builds

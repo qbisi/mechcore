@@ -2,90 +2,64 @@
 
 ## Scope
 
-`mechcore.unit` describes the baseline data of exactly one Formation Unit. Each
-unit has one YAML file named `<type_name>.yaml`. The configuration does not
-contain the simulation clock, numeric precision, RNG implementation, layout,
-technologies, statuses, equipment, or research-only diagnostics.
-
-The `units` entries in [`catalogs/<build>.json`](../../../catalogs/README.md) cover all
-Formation Units (deployable and spawned) in the current build. Unknown fields are rejected;
-`type_name` (the map key) and `id` must each be unique within one catalog.
+This contract defines the baseline combat data for deployable and spawned
+Formation Units in the `units` map of a [build catalog](../../../catalogs/README.md).
+The map key gives the document name and the row's `id` gives the native unit
+type. The simulation derives its per-unit configuration from those rows.
+The [layout](../document/layout.md) selects units and the
+[data layer](architecture.md#the-data-layer) applies their modifiers.
 
 ## File shape
 
-```yaml
-schema: mechcore.unit
-type_name: marksman
-unit_type_id: 2
-main_skill: 2001
+The catalog is a JSON object. Each `units` entry has the
+[`UnitSpec` shape](../../../crates/document/src/build_catalog.rs), including
+its combat fields, deployment and research metadata, economy, experience,
+reactor scores and optional localization. Unknown fields are rejected.
+This excerpt illustrates the nesting of the combat fields.
 
-formation:
-  members: 1
-  slot_size: 20
-  footprint: {width: 20, depth: 20}
-
-domain: ground
-max_life: 1622
-collision_radius: 8
-move_speed: 8
-rotate_speed: 70
-has_body: true
-independent_aim: false
-
-attack:
-  base_damage: 2329
-  min_range: 0
-  range: 140
-  attack_half_angle: 20
-  targets: {ground: true, air: true}
-  lock_target: true
-  quick_switch_target: true
-  timing:
-    interval: 3.1
-    interval_offset: 0.6
-    initial_cooldown: 0
-    prepare: 0.5
-    attack_point: 0.1
-    backswing: 0
-    cooling: 0.2
-  splash_radius: 0
-  weapons:
-    mode: normal
-    count: 1
-    per_skill: 1
-  melee: false
-  path:
-    type: projectile
-    count: 1
-    release_interval: 0.2
-    speed: 500
-    target_offset_radius: 0
-    evenly_allocate_targets: false
-    extra_search_range: 0
-    pre_flight_height: 0
-    simulated_motion: false
-    interceptible: false
-    max_life: 0
+```json
+{
+  "units": {
+    "marksman": {
+      "id": 2,
+      "main_skill": 2001,
+      "formation": {
+        "members": 1,
+        "slot_size": 20,
+        "footprint": {"width": 20, "depth": 20}
+      },
+      "attack": {
+        "weapons": {"mode": "normal", "indices": [0], "per_skill": 1},
+        "path": {"type": "projectile", "count": 1}
+      }
+    }
+  }
+}
 ```
 
-## Conservative common fields
+## Common combat fields
+
+The fields from `base_damage` onwards belong to `attack`.
 
 | Field | Meaning |
 | --- | --- |
-| `type_name`, `unit_type_id` | Layout name and stable MCFR unit type ID. |
+| Map key, `id` | Layout name and MCFR `unit_type_id`, respectively. |
 | `main_skill` | `MechData.mainSkillID`, which orders the main skill among the unit's skills. |
-| `extra_weapons` | The skill each extra weapon technology the unit may research adds beside its main one, where its shape is one this file can state: the technology, the skill, `use_main_skill_range`, `damage_by_level`, `ignore_equipment` for a skill no equipment writes onto (`ignoreEquipmentEffect`), `shield_damage`, what its hit deals a shield in place of its damage (`energyShieldDamage`, where not negative), an `attack` of the main skill's shape, for a row that leaves a fire, its `fire.life_time` (`fireLifeTime`), in seconds, and for a permanent preemptive explosion skill, its `preemptive` condition (`life_below`) and `buff` (`buffDatas`: `id`, `duration` in seconds, `divide`, `additive`, `debuff`, `invincible`, `move_speed_value` in metres a second, `move_speed_rate` and `amplify_damage_rate` as `FPoint` raw rates, `attack_range_value` in whole metres, `current_life_rate` as an `FPoint` raw rate of the unit's life taken once as it is written, `disable_technology` whether it turns the unit's technologies off; an extra weapon's `buff` is its `buffID`'s, of the same fields) and its `explosion` (`damage`, `damage_multiplier`, `friendly_fire`, and the `dead_fire` its unit's death leaves, `life_time` in seconds and `radius` in metres), and for a support skill, the `production` line it gates: the unit it makes (`unit_type_id`) and at what `level` (`parent`, its owner's), how many batches (`max_batch`) and how many alive (`max_alive`) at most, none for no bound, how many a batch (`per_time`) and how often (`interval`, in seconds), how long each takes to appear (`appear`, in seconds), and where each stands, `offsets` in metres right and forward of the owner's root or body (`frame`). [`docs/rules/extra_weapons.md`](../../rules/extra_weapons.md) says what they do. Absent means none. |
+| `extra_weapons` | The skill each extra weapon technology the unit may research adds beside its main one, where its shape is one this schema can state: the technology, the skill, `use_main_skill_range`, `damage_by_level`, `ignore_equipment` for a skill no equipment writes onto (`ignoreEquipmentEffect`), `shield_damage`, what its hit deals a shield in place of its damage (`energyShieldDamage`, where not negative), an `attack` of the main skill's shape, for a row that leaves a fire, its `fire.life_time` (`fireLifeTime`), in seconds, and for a permanent preemptive explosion skill, its `preemptive` condition (`life_below`) and `buff` (`buffDatas`: `id`, `duration` in seconds, `divide`, `additive`, `debuff`, `invincible`, `move_speed_value` in metres a second, `move_speed_rate` and `amplify_damage_rate` as `FPoint` raw rates, `attack_range_value` in whole metres, `current_life_rate` as an `FPoint` raw rate of the unit's life taken once as it is written, `disable_technology` whether it turns the unit's technologies off; an extra weapon's `buff` is its `buffID`'s, of the same fields) and its `explosion` (`damage`, `damage_multiplier`, `friendly_fire`, and the `dead_fire` its unit's death leaves, `life_time` in seconds and `radius` in metres), and for a support skill, the `production` line it gates: the unit it makes (`unit_type_id`) and at what `level` (`parent`, its owner's), how many batches (`max_batch`) and how many alive (`max_alive`) at most, none for no bound, how many a batch (`per_time`) and how often (`interval`, in seconds), how long each takes to appear (`appear`, in seconds), and where each stands, `offsets` in metres right and forward of the owner's root or body (`frame`). [`docs/rules/extra_weapons.md`](../../rules/extra_weapons.md) says what they do. Absent means none. |
 | `explosion` | For a unit whose main skill is an explosion, what its death deals: `damage`, the skill's `attack` damage or the life the unit had before its blow (`current_life`), times `damage_multiplier`, to its own side too where `friendly_fire`. Absent means none. |
 | `formation.members` | Number of native members created for one Formation. |
 | `formation.slot_size` | Native member-grid slot size used to derive row and column counts. |
 | `formation.footprint` | Native card base width and depth used to generate member positions. |
 | `domain` | Whether the unit is `ground` or `air`. |
+| `size` | Unit size class used for targeting. |
+| `rvo` | Avoidance radii, size, collider priority and weight as defined by [RVO](rvo.md). |
+| `free_move` | Whether movement can use full speed regardless of facing. Absent means `false`. |
 | `max_life` | Unmodified level-1 maximum life per member. |
 | `collision_radius` | Native member radius used by movement, range and hit tests. |
 | `move_speed`, `rotate_speed` | Member movement and body rotation speed. |
 | `has_body` | Whether native `MechData` exposes a separate mech body. |
 | `mech_search` | `MechData.isEnableMechSearchTarget`: the unit runs a target search of its own, which its motion follows and no skill writes. [`docs/rules/standalone_weapons.md`](../../rules/standalone_weapons.md) says what it changes. Absent means `false`. |
-| `independent_aim` | Whether the main weapon receives an aim direction generated independently of the mech body direction. In the current P0 catalog it is present exactly for units with a mech body; omission means not applicable, not `false`. |
+| `independent_aim` | Whether the main weapon receives an aim direction generated independently of the mech body direction. Only units with a mech body carry this field. Omission means it does not apply. |
 | `underground` | Present for a unit whose `MechData.moveType` is `Underground`: how long it burrows (`enter`) and surfaces (`exit`), how far into surfacing it stays hidden (`exit_keep`), and the range it is given below (`attack_range`). [`docs/rules/underground.md`](../../rules/underground.md) says what they do. |
 | `base_damage` | Unmodified level-1 mech base damage before path-specific attack-count multipliers. |
 | `min_range`, `range`, `attack_half_angle` | Native engagement distance bounds and effective main-skill half-angle. |
@@ -110,7 +84,7 @@ are laid out facing `+z` and turned with the formation's facing: none for
 blue's main region, half a turn for red's, and a quarter turn on a flank,
 where a formation faces the middle, `+x` on the world's left flank and `-x` on
 its right, whichever side stands there. Jitter constants, member RNG, update order, and identity allocation
-are kernel mechanisms. They are not duplicated in unit YAML. The Adapter assigns deployment IDs at
+are kernel mechanisms. The Adapter assigns deployment IDs at
 `S(0)` by team, world `z`, then world `x`. The formation's member list
 retains native slot order. Units born during the first update follow every
 deployment and have no native formation. See the
@@ -118,8 +92,7 @@ deployment and have no native formation. See the
 
 `independent_aim` remains meaningful for units with a mech body. For bodyless
 units there is no body direction to compare against, so the field must be
-absent. In the current P0 data every applicable value is `false`; this does not
-create a default for future units or weapon modes.
+absent.
 
 ## Weapon topology and attack path
 
@@ -187,41 +160,29 @@ Spatial values must quantize to 1 mm, time values to 0.0005 s, and angle values
 to 0.001 degree. Dimensionless laser/control multipliers must be positive and
 finite. The native Q32 representation and operation order remain kernel-owned.
 
-Arclight therefore stores `interval: 0.9`. The earlier `1799` value was a lossy
-projection of the native Q32 value onto 2,000 internal time units per second;
-it was not the design-level interval. Timing phases stay separate because the
-native state machine quantizes and consumes them separately.
+Timing phases stay separate because the native state machine quantizes and
+consumes them separately.
 
 ## The configuration a simulation reads
 
-The configuration travels with the binary: `towers.yaml` and one
-file per unit under `units/` are compiled in, with `GAME_VERSION`. A
-simulation reads no configuration from disk, so a binary simulates the build it
-carries and nothing else, wherever it runs.
-
-The schema loads every P0 unit path, and the simulator rejects a unit whose
-formation generation or native attack path it does not implement. A renamed
-config with the same behaviour stays valid; an unimplemented unit, or any
-change to a behaviour field, fails closed.
-
-**Loading a config is not a claim of simulation parity.** The schema describes
-what a unit is, and whether a kernel reproduces it is a separate question with
-a separate answer.
+The binary embeds the registered build catalogs. For each build,
+`SimulationCatalog` compiles the unit, tower and map data from the same
+catalog used to validate the document. The default build is `GAME_VERSION`.
+An unregistered build is refused. Loading a catalog does not guarantee
+simulation parity. A fight that requires an unsupported formation generator
+or attack path is refused.
 
 ## Normal form
 
-A unit lives in exactly one file named `<type_name>.yaml`. Across the files a
-binary carries, `type_name` and `unit_type_id` are each unique.
+Each catalog has one row per unit, keyed by canonical snake-case name.
+The [generator](../../../scripts/extract/build-catalog.py) writes keys in
+ascending name order. Names and numeric IDs are unique within a build.
 
-The format has no ordered collection, so there is nothing to canonicalise
-inside a file: every value is a scalar or a fixed-key mapping, and two
-configurations describing one unit differ only if a value differs.
-
-The absence of ordering is itself the rule worth stating, because file order
-carries no meaning anywhere downstream. Formation rows and columns derive from
-`members`, `slot_size` and `footprint`. Native member creation order is not MCFR
-identity order: the adapter assigns initial identities after sorting by team,
-world `z`, then world `x`.
+Array order carries meaning. Weapon `indices` and corresponding `arcs`
+follow native weapon order. Extra weapons, production offsets and path
+parameters retain their source order. Level-indexed arrays run from the
+lowest level upward. Formation member order and MCFR identity order follow
+the [numbering rules](../mcfr/mcfr.md#身份编号与平局规则).
 
 ## Excluded fields
 
@@ -236,8 +197,8 @@ that runs it.
 - **Jitter constants, member RNG, update order and identity allocation.** Kernel
   mechanisms, deliberately not duplicated per unit.
 - **Research-only diagnostics.**
-- **A schema version, and a game version.** Neither a unit file nor the root
-  names a version; `GAME_VERSION` is the only place one is written.
+- **Per-unit version fields.** The catalog root carries `schema_version` and
+  `build` for all entries.
 - **Combination-shaped path types.** `grouped_projectile` and its relatives are
   not schema types. Single versus multi-projectile comes from `path.count`,
   melee versus non-melee from `melee`, and Group or Fusillade from weapon
@@ -251,7 +212,3 @@ no mech body to compare an aim direction against, which is not the same claim as
 `false`. Every other absent field simply takes its default. Either this is a
 pattern the schema endorses and should name, or `independent_aim` wants an
 explicit third value.
-
-**Should a unit file carry a schema version?** It carries `schema:
-mechcore.unit` as an identifier with no version. A field that gains a meaning
-later cannot then be told apart from one written before the change.

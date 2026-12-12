@@ -1,5 +1,5 @@
-# Smart Marksman on blue: `config/officer_effects.yaml` gives it an
-# `exp_rate` of +0.75 on the Marksman. Everything else is
+# Blue has Smart Marksman. The catalog entry `officers.smart_marksman.effect`
+# gives the Marksman an `exp_rate` of +0.75. Everything else is
 # `officer-exp-rate-none.yaml`.
 #
 # Every gain of the Marksman's formation is 1.75 times the control's, the

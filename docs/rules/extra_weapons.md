@@ -3,22 +3,8 @@
 What an extra weapon technology adds to a unit: a skill of its own beside the
 unit's main one, the rows of `TechnologyGroupData.extraWeaponTechnologies`.
 Each row names the skill it adds in `skillID`, which `scripts/extract/extract-units.py`
-writes under the unit's `extra_weapons` in `config/units/` where its shape is
-one that file can state. The simulator fights Secondary Armament, the
-Sabertooth's two guns, Anti-Air Missile, its missile at the air, Incendiary
-Bomb, the Hound's and the Vulcan's, Scorching Charge, the Fire Badger's self-destruct, Homing
-Missile, the Centurion's, Sticky Oil Bomb, the Phantom Ray's and the
-Vulcan's, Whirlwind, the Rhino's, Energy Diffraction, the Melting Point's,
-Spider Mine, the Tarantula's, Matrix Bombardment, the Wraith's, and
-Anti-Air Barrage, the Fortress's, Air Defense Mark, the Typhoon's,
-Disintegration, the Abyss's, Naval Gun, the Overlord's, Gun-launched
-Missile, the Mountain's, Electromagnetic Barrage, the Melting Point's,
-Dual Wield, the Centurion's, Fork, the Raiden's, Smoke Bomb, the Mountain's,
-Swarm Missiles, the Abyss's, Rocket Punch, the Fortress's, and Multi Control,
-the Hacker's, and refuses every other member by name: the members' skills differ
-in kind, a projectile, an explosion, a laser, a summon, a sweep around the
-unit, and many leave a terrain or write a buff, so each joins once a recording
-of it agrees.
+extracts for the [catalog's `units.*.extra_weapons`](../../catalogs/README.md)
+where the schema can express it.
 
 ## A skill beside the main one
 
@@ -575,8 +561,8 @@ place for the rest of the fight. The row also raises the unit's life by 80%.
   This replaces a Mobile Beacon's move behaviour too: the charge leaves the
   beacon's path and chases the explosion skill's lock.
 - **Its buff makes the unit fast and invincible.** Buff 6020 adds 60 metres a
-  second to the unit's speed, which a recording keeps as the buff's
-  `move_speed_value`, and makes it invincible for as long as the fight lasts.
+  second to the unit's speed and makes it invincible for as long as the fight
+  lasts. The recording keeps the buff and the resulting `move_speed`.
   Invincibility does not keep a fire from burning it.
 - **Its blow is the unit's own death.** The skill is a melee one of range 1:
   the unit charges what it locks, unit or building, and its blow
@@ -800,7 +786,7 @@ A skill without a damage rate holds what reaches it alone, an equipment's
 through its `extraSkillEffect` and an Energy Tower skill's, and its damage,
 its row's entry for the unit's level, composes them and the buffs' the same
 way: Secondary Fire Control System's +0.25 makes a Homing Missile's 2000 a
-2500. A recording holds each skill's corrections on its own slot.
+2500. A recording holds each enabled skill's resulting attack damage.
 
 Its range of its own composes what it holds the same way, as the main skill's
 does (`AttackRangeProperty.GetAttackRange`), and no buff's: a buff's
@@ -809,8 +795,7 @@ does (`AttackRangeProperty.GetAttackRange`), and no buff's: a buff's
 Energy Tower skill that adds 15 metres to every ranged unit, takes a Homing
 Missile's 160 metres to 175: a Centurion's first missile leaves 172 metres
 from its Rhino's edge. A melee skill reads no correction of its range, so
-Scorching Charge's charge still strikes at its 1 metre, though the skill's
-slot records the main skill's 15 metres with its other numbers.
+Scorching Charge's charge still strikes at its 1 metre.
 
 Fog and sand-fog controllers walk every skill, so an independent skill's
 range also receives their source-tagged correction. It retains the complete
@@ -1019,13 +1004,11 @@ that is not melee, so the simulator refuses it.
   the main beam holds no lock: `tests/corpus/201370830-r6.yaml` and
   `tests/corpus/201370830-r7.yaml`.
 - A blueprint's and an officer's damage rates on the main skill reach
-  Whirlwind, the recording holding them on its skill too, and compose on its
-  damage as on the main skill's:
+  Whirlwind and compose on its damage as on the main skill's:
   `tests/extra_weapon/whirlwind-attack-enhancement.yaml` and
   `tests/extra_weapon/whirlwind-cost-control.yaml`.
 - An item's damage rate reaching extra skills through its `extraSkillEffect`
-  composes on a Homing Missile's own damage and on Whirlwind's, and the
-  recording holds it on every slot it reaches:
+  composes on a Homing Missile's own damage and on Whirlwind's:
   `tests/extra_weapon/homing-missile-secondary-fire-control.yaml`,
   `tests/extra_weapon/whirlwind-haste-module.yaml` and
   `tests/extra_weapon/sabertooth-amplifying-core.yaml`.

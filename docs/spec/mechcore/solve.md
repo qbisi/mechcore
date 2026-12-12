@@ -40,7 +40,7 @@ mechcore solve <match.yaml|state.yaml> --side blue|red --bot '<command>' \
 | `--bot <command>` | 必填 | 非空 Shell 命令字符串，经 `sh -c` 启动单个 Bot 子进程。 |
 | `--round <n>` | 可选整数 | 仅在输入为 `kind: match` 时合法（对 `kind: state` 传入按 `usage` 拒绝）。指定提取第 `n` 回合的开局态（完整对局支持 `0`，截断对局支持流内存在的任意可玩回合）；省略时取流尾尚待决策的回合开局态。缺席回合、已终局状态（任一方 `reactor_core <= 0`、已认输或已带 `result` 闭合）均按 `refused` 拒绝。 |
 | `--timeout <seconds>` | 可选浮点数 | 有限非负墙上时钟秒数，默认 `30.0`；`0` 表示不限时（在线上映射为 `limits.timeout: null`）。分别约束 `initialize` 握手与本次 `solve` 求解（含期间全部反向 RPC 试算耗时）。 |
-| `--parallel <n>` | 可选正整数 | 本次求解期间允许 Bot 反向并发执行 `act` 与 `simulate` 的最大计算槽位数；默认为进程可用逻辑 CPU 核心数（无法获取时为 `1`）。 |
+| `--parallel <n>` | 可选正整数 | 反向 `convert`、`act` 与 `simulate` 共享的最大并发计算槽位数。默认为进程可用逻辑 CPU 核心数（无法获取时为 `1`）。`catalog` 不占用计算槽位。 |
 | `--log <file.jsonl>` | 可选路径 | 新建 JSON Lines 线路日志文件（目标文件已存在时拒绝），按时间顺序记录宿主与 Bot 之间的全部报文。 |
 
 **标准输出**：求解成功且返回的 `actions` 通过规则校验后，以退出码 `0` 在 `stdout` 输出单个结果对象（支持 `--format json|yaml`，默认 `json`）：
@@ -112,7 +112,7 @@ mechcore solve <match.yaml|state.yaml> --side blue|red --bot '<command>' \
 校验规则：
 
 - `result.name` 必须为非空 UTF-8 字符串（首尾空白去除后不为空）且不得包含任何控制字符；
-- 握手阶段不允许 Bot 发起 `act` 或 `simulate` 反向调用；
+- 握手阶段不允许 Bot 发起反向调用。
 - 若握手超时、子进程提前退出、返回非法 JSON / JSON-RPC `error` 或名称非法，宿主立即终止会话并以 `failed`（退出码 `5`）失败。
 
 ---
@@ -221,11 +221,11 @@ mechcore solve <match.yaml|state.yaml> --side blue|red --bot '<command>' \
 - `params.problem`：必填，符合[问题表达](#问题表达problem)的不可变展开态问题对象（回合号由 `problem.state.round` 唯一确定，不在外层重复声明）；
 - `params.limits`：必填对象：
   - `timeout`：正浮点数墙上时钟预算（秒，含反向 RPC 耗时），或 `null` 表示不限时；
-  - `parallel`：正整数，宿主为本轮分配的反向 `act`/`simulate` 最大并发槽位数。
+  - `parallel` 为正整数，表示本轮反向 `convert`、`act` 与 `simulate` 共享的最大并发槽位数。
 
 ### 2. 求解期间的反向 RPC 调用
 
-在 Bot 写回对应 `id` 的 `solve` Response 之前，Bot 可在同一对 `stdin`/`stdout` 管道上任意发起单条或批量 [`act`](rpc.md#act请求)、[`simulate`](rpc.md#simulate请求) 请求及 `$/cancel` 通知（例如使用 `act` 干跑校验候选动作序列合法性，或使用 `simulate` 评估备选布局）。
+在 Bot 写回对应 `id` 的 `solve` Response 之前，Bot 可在同一对 `stdin`/`stdout` 管道上发起单条或批量 [`catalog`](rpc.md#catalog请求)、[`convert`](rpc.md#convert请求)、[`act`](rpc.md#act请求)、[`simulate`](rpc.md#simulate请求) 请求及 `$/cancel` 通知（例如使用 `act` 干跑校验候选动作序列合法性，或使用 `simulate` 评估备选布局）。
 
 宿主一旦收到匹配的 `solve` Response 或触发 `limits.timeout` 截止时间：
 
@@ -277,7 +277,7 @@ mechcore solve <match.yaml|state.yaml> --side blue|red --bot '<command>' \
 启用 `--log` 时，宿主新建目标文件（若已存在则以 `failed` 拒绝，绝不覆盖），按事件发生的时间顺序每行写入一条 JSON 对象：
 
 ```jsonl
-{"side":"blue","direction":"host_to_bot","phase":"initialize","message":{"jsonrpc":"2.0","id":"init","method":"initialize","params":{"protocol":"mechcore-rpc","version":"<GAME_VERSION>-<rev>","game_build":"<GAME_VERSION>","capabilities":{"methods":["convert","act","simulate"],"parallel":8}}}}
+{"side":"blue","direction":"host_to_bot","phase":"initialize","message":{"jsonrpc":"2.0","id":"init","method":"initialize","params":{"protocol":"mechcore-rpc","version":"<GAME_VERSION>-<rev>","game_build":"<GAME_VERSION>","capabilities":{"methods":["catalog","convert","act","simulate"],"parallel":8}}}}
 {"side":"blue","direction":"bot_to_host","phase":"initialize","message":{"jsonrpc":"2.0","id":"init","result":{"name":"game-ai"}}}
 {"side":"blue","direction":"host_to_bot","phase":"solve","message":{"jsonrpc":"2.0","id":"solve-1-blue","method":"solve","params":{...}}}
 {"side":"blue","direction":"bot_to_host","phase":"solve","message":{"jsonrpc":"2.0","id":"solve-1-blue","result":{"actions":[]}}}

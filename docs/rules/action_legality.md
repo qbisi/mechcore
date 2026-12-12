@@ -225,7 +225,7 @@ it, and not of the finish.
   `TechnologyManager.IsOwner`, `TechnologyManager.technologyManagers`,
   `TechnologyManager.PrepareTechnology`, `UnitTechnologyManager.GetUpgradeCost`,
   `TechnologyData.previousTechID`; the technologies that have a predecessor are
-  `TechnologyGroupData` rows outside the ones `config/unit_techs.yaml` holds.
+  `TechnologyGroupData` rows outside the [catalog's `technologies`](../../catalogs/README.md).
 - A blueprint: `BlueprintManager.CanActive`, `BlueprintData.unlockRound`,
   `BlueprintData.researchTime`, `BlueprintManager.researchSlotCount`,
   `BlueprintManager.GetActivedCount`, `BattleInfo.BlueprintIncreaseSupply`,

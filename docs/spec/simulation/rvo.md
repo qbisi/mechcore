@@ -30,7 +30,7 @@ movement state. The RVO instrument channels observe them
 
 A map's neutral `FightCrystal`s are the map's, not a Training Ground artefact to
 be deleted. `layout.map_id` selects the map, and the kernel puts every crystal of
-collider priority 2 or more that `config/maps.yaml` lists in the tree as an
+collider priority 2 or more that the [map catalog](../../../catalogs/README.md) lists in the tree as an
 immovable agent on its own priority's layer, at its map position floored to
 whole metres, with its radius for both radii;
 [map.md](../../rules/map.md) states which crystals those are and why.
@@ -165,7 +165,7 @@ query semantics.
 | `priority` | the Q32.32 weight that splits avoidance responsibility within a group |
 
 A unit's `outer_radius`, `inner_radius`, `size`, `collider_priority` and
-`priority` come from the `rvo` block of `config/units/*.yaml`. A unit's move
+`priority` come from the [unit catalog](unit-rules.md) under `units.*.rvo`. A unit's move
 ability overrides them while it holds the agent (`fight/underground.rs`): it
 locks the agent on collider priority 11 at priority 1 while the unit burrows
 or surfaces, which zeroes its current velocity at the next boundary, and puts
@@ -374,7 +374,7 @@ Three layers of test hold this:
 
 ```text
 cargo test -p mechcore-simulation rvo
-cargo run --release -p mechcore --no-default-features -- verify tests/*/vs-*.yaml
+cargo run --release -p mechcore -- verify tests/*/vs-*.yaml
 ```
 
 ## Fidelity boundary

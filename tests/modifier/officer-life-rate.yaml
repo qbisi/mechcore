@@ -1,12 +1,11 @@
-# One copy of Advanced Defensive Tactics on red, which
-# `config/officer_effects.yaml` gives a `life_rate` of `+0.3` over every unit.
+# Red has one copy of Advanced Defensive Tactics. The catalog entry
+# `officers.advanced_defensive_tactics.effect` gives every unit a
+# `life_rate` of +0.3.
 # Everything else is `officer-composition-none.yaml`.
 #
-# The damage capture measured a rate in the skill channel. A life rate is the
-# other channel — MCFR keeps `life_rate` in the unit's own modifier set and
-# `damage_rate` in its skill's — so this is what says the same arithmetic holds
-# there. The Rhino outlives the fight either way, so the reading is its life:
-# `19297 * 1.3 = 25086` whole, less the Marksman's two hits of 2329.
+# The Rhino survives both fights. Its remaining life shows how the unit's
+# life bonus rounds. It starts with `19297 * 1.3 = 25086` whole life and
+# takes two hits of 2329 from the Marksman.
 
 kind: fight
 source: game

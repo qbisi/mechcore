@@ -16,8 +16,8 @@ term here is ours.
 | English | 中文 | Meaning |
 | --- | --- | --- |
 | recording | 录制 | an MCFR file: what one fight did, tick by tick |
-| replay | 回放 | the game's own record of a match, which the corpus is made of |
-| corpus | 语料 | the native replays this repository measures the simulator against |
+| replay | 回放 | the game's own record of a match |
+| corpus | 语料 | the [collected match documents](../../scripts/corpus/README.md) used to check the simulator |
 | adapter | 适配器 | the library injected into the game that drives and records it |
 | simulator | 模拟器 | this repository's reimplementation of a fight |
 | backend | 后端 | what fights a layout: the game or the simulator |

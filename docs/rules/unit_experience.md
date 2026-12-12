@@ -10,7 +10,7 @@ document writes `exp` as `current/maximum`, such as `124/450`, whose `maximum`
 is the full bar of the unit's level from 1 through 9.
 
 The machine-readable table is
-[`config/unit_experience.yaml`](../../catalogs/README.md).
+[`units.*.experience`](../../catalogs/README.md).
 `scripts/extract/extract_prices.py` copies it verbatim out of the build's
 `mechExpDatas`, whose `upgradeLv2` through `upgradeLv9` are its eight entries
 per unit, and checks the formula below on every row it writes.
