@@ -823,24 +823,20 @@ impl Simulation {
                 continue;
             };
             let mut best: Option<(i64, i64, i64)> = None;
+            let scorer = TargetScorer::new(
+                source.x_q32,
+                source.z_q32,
+                source.radius,
+                source.query_rotation_q32,
+                source.min_range,
+                source.attack_range,
+                source.rotation_window_q32,
+            );
             let mut consider = |x_q32: i64, z_q32: i64, radius: i64| {
                 // Nothing is hidden before the fight starts.
-                let Some(score) = full_rotation_target_score_q32(
-                    source.x_q32,
-                    source.z_q32,
-                    source.radius,
-                    source.query_rotation_q32,
-                    x_q32,
-                    z_q32,
-                    radius,
-                    0,
-                    source.min_range,
-                    source.attack_range,
-                    source.rotation_window_q32,
-                ) else {
-                    return;
-                };
-                if best.is_none_or(|(least, _, _)| score < least) {
+                if let (_, Some(score)) =
+                    scorer.score(x_q32, z_q32, radius, 0, best.map(|(score, _, _)| score))
+                {
                     best = Some((score, x_q32, z_q32));
                 }
             };
