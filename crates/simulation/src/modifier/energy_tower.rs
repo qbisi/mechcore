@@ -1,8 +1,8 @@
 //! What an Energy Tower skill writes onto the units of the side that activated
 //! it.
 //!
-//! `config/energy_tower_skill_effects.yaml` is the build's table, extracted by
-//! `scripts/extract/extract-energy-tower-skill-effects.py`, and
+//! `scripts/extract/extract-energy-tower-skill-effects.py` supplies the
+//! optional `effect` on each `energy_tower_skills` entry in [`BuildCatalog`].
 //! `docs/rules/energy_tower_skills.md` states what each field means.
 //! `EnergyTowerSkill` answers the interfaces a technology answers and writes
 //! through the same writers, `MechDataModifer.TryAddCommonData` and

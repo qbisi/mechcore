@@ -1362,10 +1362,8 @@ fn classify_underground_transitions(
     out
 }
 
-/// What a building is. A tower says so by its `BuildingType`; a
-/// construction's object does not say which construction released it, so it
-/// is the construction the layout placed nearest to it on its side, the way
-/// the command line's `show --view buildings` reads one.
+/// A tower identifies itself by `BuildingType`. For a construction the
+/// player picks the nearest placement on the same side.
 fn building_kind(layout: Option<&Layout>, state: &BuildingState) -> (String, Option<i32>) {
     match state.building_type_id {
         1 => return ("energy_tower".to_owned(), None),

@@ -1,7 +1,7 @@
 //! What a fight's survivors take off the other side's reactor core.
 //!
-//! `config/reactor_damage.yaml` carries the build's scores and rates
-//! verbatim, and `docs/rules/reactor_damage.md` states the rule: each unit
+//! [`BuildCatalog`] carries per-unit scores and `constants.reactor_score_rates`.
+//! `docs/rules/reactor_damage.md` states the rule: each unit
 //! alive when a fight ends scores its row's value at its level, cut by a rate
 //! for each way it did not come from its own side's formations, and every side
 //! that scores takes its score off every other side's core.
@@ -37,10 +37,6 @@ impl Table {
 
     pub(crate) fn scores(&self, unit_id: u32) -> Option<&[i32]> {
         self.scores.get(&unit_id).map(Vec::as_slice)
-    }
-
-    pub(crate) const fn score_rates(&self) -> (i64, i64, i64) {
-        (self.support, self.rebirth, self.team_changed)
     }
 
     pub(crate) fn score(&self, unit: Survivor) -> Result<i64, String> {
@@ -89,12 +85,6 @@ pub fn scores(unit_id: u32) -> Option<Vec<i32>> {
     CompiledCatalog::with_current(|catalog| {
         catalog.reactor_damage.scores(unit_id).map(<[i32]>::to_vec)
     })
-}
-
-/// The raw Q32.32 reactor damage multipliers for `(support, rebirth, team_changed)` units.
-#[must_use]
-pub fn score_rates() -> (i64, i64, i64) {
-    CompiledCatalog::with_current(CompiledCatalog::reactor_score_rates)
 }
 
 /// One unit alive at a fight's end, as far as its score depends on it.

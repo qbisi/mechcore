@@ -1,20 +1,16 @@
 //! What a layout's contraptions put on the board.
 //!
-//! [`config/contraptions.yaml`](../../../../config/contraptions.yaml), which
-//! `scripts/extract/extract-contraptions.py` writes, holds the interceptor, the
-//! missile and the shield a layout places; `docs/rules/contraptions.md` states
+//! `scripts/extract/extract-contraptions.py` supplies the interceptor, missile
+//! and shield rows in [`BuildCatalog`]. `docs/rules/contraptions.md` states
 //! what they do.
 
 use mechcore_document::build_catalog::{BuildCatalog, ContraptionSpec, MissileBuffRow};
+use mechcore_document::fixed::{LOGIC_DELTA_RAW, Q32_ONE};
 use mechcore_document::{NativeFormation, Placement};
 
-use crate::{Error, Result, modifier::ContraptionRates};
-
-const SPACE: i64 = 1_000;
-const FIXED_ONE: i64 = 1 << 32;
-/// `FightUtility.LogicDeltaTime`, the seconds of one tick as the build's
-/// `FPoint` holds them, which a row's times are divided by.
-const LOGIC_DELTA_RAW: i64 = 0x0CCC_CCCC;
+use crate::{
+    Error, Result, modifier::ContraptionRates, rules::SPACE_UNITS_PER_METER_SCALE as SPACE,
+};
 
 #[derive(Debug, Clone)]
 pub(crate) struct ShieldRow {
@@ -560,7 +556,7 @@ impl InterceptNumbers {
     /// Returns an error naming the source when a hit can miss, which no
     /// recording has measured, or a time is no tick count.
     pub(crate) fn interception(&self, named: &str) -> Result<Interception> {
-        if self.judgment_probability != FIXED_ONE {
+        if self.judgment_probability != Q32_ONE {
             return Err(Error::new(format!(
                 "{named} hits with probability {}, and a hit that can miss is not measured",
                 self.judgment_probability
@@ -602,7 +598,7 @@ fn scaled(points: i64, rate_raw: i64) -> i64 {
 /// `FPoint`, cut back to an integer. Advanced Shield Device's `+0.4` is a hair
 /// under it, so a shield of 40000 holds 55999.
 fn raised(points: i64, rate_raw: i64) -> i64 {
-    scaled(points, (1_i64 << 32).saturating_add(rate_raw))
+    scaled(points, Q32_ONE.saturating_add(rate_raw))
 }
 
 /// A time in seconds as whole ticks, `(int)(time / LogicDeltaTime)` in `FPoint`

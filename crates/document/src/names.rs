@@ -2,9 +2,9 @@
 //!
 //! An officer, a unit's technologies, a blueprint, an energy tower skill, a
 //! commander skill and an equipment item are named by the game's own English
-//! names in snake case, which `config/names.yaml` holds and
-//! `scripts/extract/extract_names.py` extracts. A contraption is named as a layout
-//! names it. An opening team is named by its two unit types,
+//! names in snake case. `scripts/extract/extract_names.py` provides the keys
+//! for these tables in `catalogs/<build>.json`. A contraption takes its layout
+//! name. An opening team is named by its two unit types,
 //! `vortex-fire_badger`; the specialist dealt beside it is an officer.
 //!
 //! A reinforcement card is named by what it grants: an officer, a commander
@@ -155,75 +155,10 @@ pub fn technology_owner(technology: i32) -> Option<i32> {
     CompiledCatalog::with_current(|catalog| catalog.names.owners.get(&technology).copied())
 }
 
-/// An equipment item's name, which a refusal quotes.
-#[must_use]
-pub fn equipment_name(id: i32) -> Option<String> {
-    CompiledCatalog::with_current(|catalog| catalog.names.equipment.name(id).map(str::to_owned))
-}
-
 /// An officer's name, which a report quotes.
 #[must_use]
 pub fn officer_name(id: i32) -> Option<String> {
     CompiledCatalog::with_current(|catalog| catalog.names.officers.name(id).map(str::to_owned))
-}
-
-/// A unit technology's public snake-case name under its owning unit ID.
-#[must_use]
-pub fn unit_technology_name(unit_id: i32, technology_id: i32) -> Option<String> {
-    CompiledCatalog::with_current(|catalog| {
-        catalog
-            .names
-            .technologies
-            .get(&unit_id)
-            .and_then(|named| named.name(technology_id))
-            .map(str::to_owned)
-    })
-}
-
-/// A blueprint's public snake-case name.
-#[must_use]
-pub fn blueprint_name(id: i32) -> Option<String> {
-    CompiledCatalog::with_current(|catalog| catalog.names.blueprints.name(id).map(str::to_owned))
-}
-
-/// An energy tower skill's public snake-case name.
-#[must_use]
-pub fn energy_tower_skill_name(id: i32) -> Option<String> {
-    CompiledCatalog::with_current(|catalog| {
-        catalog
-            .names
-            .energy_tower_skills
-            .name(id)
-            .map(str::to_owned)
-    })
-}
-
-/// A commander skill's public snake-case name.
-#[must_use]
-pub fn commander_skill_name(id: i32) -> Option<String> {
-    CompiledCatalog::with_current(|catalog| {
-        catalog.names.commander_skills.name(id).map(str::to_owned)
-    })
-}
-
-/// Every equipment item the build names, by ascending ID.
-#[must_use]
-pub fn equipment_ids() -> Vec<i32> {
-    CompiledCatalog::with_current(|catalog| catalog.names.equipment.names.keys().copied().collect())
-}
-
-/// Every commander skill the build names, by ascending ID.
-#[must_use]
-pub fn commander_skill_ids() -> Vec<i32> {
-    CompiledCatalog::with_current(|catalog| {
-        catalog
-            .names
-            .commander_skills
-            .names
-            .keys()
-            .copied()
-            .collect()
-    })
 }
 
 /// A kind of named row, as the serde helpers below use it.

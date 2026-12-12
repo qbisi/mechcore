@@ -688,11 +688,10 @@ pub(in crate::fight) fn initialize_buildings(
 /// Whether a building takes part in RVO as a tower, which is not the same as
 /// whether its data says collision is enabled.
 ///
-/// The map's towers push every unit around. A construction takes part too,
-/// but on its own collider layer and only for the other side, which
-/// [`Simulation::construction_colliders`] carries: every construction is
-/// `BuildingType.Special` and only the map's own two towers are anything
-/// else, so the type is what separates them here.
+/// The map's towers push every unit around. Buildings of type
+/// `BuildingType.Special` use [`RvoState::construction_colliders`] instead.
+/// [`RvoState::passable_constructions`] determines which of these let
+/// friendly units through.
 pub(in crate::fight) const fn rvo_collides(building: &BuildingState) -> bool {
     building.collision_enabled && building.building_type_id != CONSTRUCTION_BUILDING_TYPE
 }

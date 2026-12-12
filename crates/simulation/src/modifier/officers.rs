@@ -1,10 +1,9 @@
 //! What an officer writes onto a unit, and onto which units.
 //!
-//! `config/officer_effects.yaml` is the build's own table, extracted by
-//! `scripts/extract/extract-officer-effects.py`, and `docs/rules/officer_effects.md`
-//! states what each field means and how it is encoded. This turns a row of it
-//! into the corrections [`crate::data`] resolves, for the units the row
-//! reaches.
+//! `scripts/extract/extract-officer-effects.py` supplies the optional
+//! `effect` on each officer in [`BuildCatalog`]. `docs/rules/officer_effects.md`
+//! states what each field means and how it is encoded. This module turns each
+//! effect into the corrections [`crate::data`] resolves for the units it reaches.
 //!
 //! The table holds only the officers a standard 1v1 side can hold, and each
 //! of their fields is applied. An officer whose targeting category the
@@ -172,7 +171,7 @@ impl OfficerEffects {
     ///
     /// An id the table does not hold writes nothing: the table carries the
     /// officers that correct a unit's numbers, and an officer that only
-    /// discounts a price or hands out a squad is `config/officers.yaml`'s.
+    /// discounts a price or hands out a squad has an `economy` entry instead.
     /// The ids reaching here come from a compiled layout, whose officer names
     /// are validated against the catalogue, so an id is a real officer.
     ///

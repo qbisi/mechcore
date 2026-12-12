@@ -4,9 +4,8 @@
 //! or a list. [`flatten`] lays each one out as relational tables by one rule,
 //! read off the schema: a struct's fields become columns of the row that holds
 //! it, a list becomes a table of its own keyed by the row that holds it and the
-//! element's place in it. The tables are made in an in-memory SQLite database
-//! empty, and a table is filled only once a query reads it, so a question about
-//! the events never decodes the instrument channels.
+//! element's place in it. SQLite tables are populated on first use and
+//! cached on disk by default. `--no-cache` keeps them in memory for one query.
 
 use std::{
     collections::{BTreeMap, BTreeSet},

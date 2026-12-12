@@ -33,10 +33,8 @@ the game
   game apply_layout <layout.yaml> [--seed s]
   game record <out.mcfr> [--video <out.mov>] [--no-speed-up] [--instrument c,..] [-f]
                                   the fight staged in the current scene
-  game record <layout.yaml> <out.mcfr> [--seed s] [--instrument c,..] [-f]
-                                  a layout, fought without a scene
-  game record <replay.grbr> <out.mcfr> --round n [--instrument c,..] [-f]
-                                  one round of a replay
+  convert <file> --to mcfr <out.mcfr> --backend game [--instrument c,..]
+                                  use --seed for a layout or --round for a replay or match
   game record --watch [--output-dir <dir>]
                                   available partial replay of a live match
   game toggle_fight               start the current fight
@@ -121,8 +119,7 @@ async fn dispatch(
 ) -> Flow {
     let mut words = words(line).into_iter();
     let namespace = words.next().unwrap_or_default();
-    let rest: Vec<String> = words.collect();
-    let mut arguments = Args::new(rest);
+    let arguments = Args::new(words);
 
     match namespace.as_str() {
         "help" => {
@@ -143,7 +140,6 @@ async fn dispatch(
             Flow::Continue
         }
         other => {
-            let _ = arguments.operands();
             write(
                 out,
                 &format!("{other} is not a command here; `help` lists them\n"),

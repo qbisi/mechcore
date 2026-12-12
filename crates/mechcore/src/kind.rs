@@ -34,8 +34,6 @@ pub(crate) enum Conversion {
     Computation,
 }
 
-impl Conversion {}
-
 /// `BinaryFormatter`'s serialization header: record type 0, root id 1,
 /// header id -1, format version 1.0.
 const GRBR_HEADER: [u8; 17] = [
@@ -127,7 +125,7 @@ impl Kind {
         use std::io::Read;
         if path.is_dir() {
             return Err(Failure::usage(format!(
-                "{} is a directory; name the files themselves",
+                "{} is a directory, use a shell glob to name the files themselves",
                 path.display()
             )));
         }

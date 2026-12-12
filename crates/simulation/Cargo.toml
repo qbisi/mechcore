@@ -3,7 +3,7 @@ name = "mechcore-simulation"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-rust-version = "1.89"
+rust-version.workspace = true
 
 [features]
 default = []

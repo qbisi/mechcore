@@ -69,42 +69,6 @@ pub fn contraption_type_from_id(id: i32) -> Option<String> {
     })
 }
 
-/// Static unrotated deployment footprint `(width, depth)` in metres for a construction type.
-#[must_use]
-pub fn construction_footprint(type_name: &str) -> Option<(i64, i64)> {
-    crate::CompiledCatalog::with_current(|catalog| catalog.construction_footprint(type_name))
-}
-
-/// Static unrotated deployment footprint `(width, depth)` in metres for a contraption type,
-/// when that contraption occupies deployment space.
-#[must_use]
-pub fn contraption_footprint(type_name: &str) -> Option<(i64, i64)> {
-    crate::CompiledCatalog::with_current(|catalog| catalog.contraption_footprint(type_name))
-}
-
-/// Static deployment footprint `(width, depth)` in metres shared by both fixed side towers.
-#[must_use]
-pub fn tower_footprint() -> (i64, i64) {
-    crate::CompiledCatalog::with_current(|catalog| catalog.towers.footprint)
-}
-
-/// Fixed side towers `(name, index, local_position)` in canonical document order.
-#[must_use]
-pub const fn tower_local_positions() -> [(&'static str, i32, crate::layout::Position); 2] {
-    [
-        (
-            crate::board::TOWER_NAMES[0],
-            0,
-            crate::layout::Position { x: -140, y: -170 },
-        ),
-        (
-            crate::board::TOWER_NAMES[1],
-            1,
-            crate::layout::Position { x: 140, y: -170 },
-        ),
-    ]
-}
-
 /// Resolves a build-pinned native commander-skill ID to the public layout name.
 #[must_use]
 pub fn battle_skill_type_from_id(id: i32) -> Option<String> {
@@ -175,14 +139,4 @@ pub fn construction_segment_count(type_name: &str) -> Option<u32> {
 #[must_use]
 pub fn battle_skill_id(type_name: &str) -> Option<i32> {
     crate::CompiledCatalog::with_current(|catalog| catalog.battle_skill_id(type_name))
-}
-
-/// Measured world-x offsets in metres relative to the construction center for each segment.
-#[must_use]
-pub fn construction_segment_offsets(type_name: &str) -> Option<Vec<i64>> {
-    crate::CompiledCatalog::with_current(|catalog| {
-        catalog
-            .construction_segment_offsets(type_name)
-            .map(<[i64]>::to_vec)
-    })
 }

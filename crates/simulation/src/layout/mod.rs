@@ -2176,7 +2176,7 @@ fn main_fire(
 /// (`ExtraWeaponTech`), or `None` with a refusal kept.
 ///
 /// What a source writes onto a skill reaches an extra skill only where
-/// `SkillDataModifier.AvaliableCheck` lets it ([`reaching_extra_skills`]):
+/// `SkillDataModifier.AvaliableCheck` lets it ([`reaching_extra_skill`]):
 /// an officer and a technology of the units these weapons serve only a skill
 /// with a damage rate, and an equipment through its `extraSkillEffect` and
 /// an Energy Tower skill always. An extra skill reads its damage, its range,

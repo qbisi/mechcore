@@ -1,20 +1,17 @@
 //! What an equipment writes onto the unit that wears it.
 //!
-//! `config/equipment_effects.yaml` is the build's table of ordinary
-//! `EquipmentData` rows, extracted by `scripts/extract/extract-equipment-effects.py`,
-//! and `docs/rules/equipment_effects.md` states what each field means.
+//! `scripts/extract/extract-equipment-effects.py` supplies the `effect` on
+//! each `equipments` entry in [`BuildCatalog`].
+//! `docs/rules/equipment_effects.md` states what each field means.
 //! `Equipment.AddData` writes through `MechDataModifer.TryAddCommonData` and
 //! `SkillDataModifier.AddData`, the writers an officer's correction goes
 //! through, so a row becomes the corrections [`super::effects`] makes of an
 //! officer's, in the same channels, and sums with an officer's there.
 //!
-//! **Every class writes its numbers; a class's own mechanism is its kind's.**
-//! Each row's `kind` is the list of `EquipmentGroupData` it comes from, and
-//! `Equipment.AddData` writes the plain correction of a row of any class. A
-//! kind whose subclass does nothing more in a fight is applied for its
-//! numbers; one whose subclass does more (a buff, lifesteal, a shield) is
-//! refused by name until its mechanism lands, rather than applied for its
-//! numbers alone. The extraction includes only equipment obtainable in
+//! Each row's `kind` identifies its `EquipmentGroupData` list.
+//! `Equipment.AddData` writes the plain correction for every class. A
+//! subclass may also supply a buff, lifesteal or a shield.
+//! The extraction includes only equipment obtainable in
 //! standard 1v1, including items granted by its officers.
 //!
 //! An equipment this build cannot apply is refused by name rather than partly
@@ -48,7 +45,8 @@ use mechcore_document::targets::Targets;
 /// `MobilityIntensifyEquipment` overrides nothing of `Equipment` and frees its
 /// formation during deployment, which a fight does not read; [`LIFESTEAL`];
 /// [`AUTO_RECOVERY`]; [`SPLASH`]; [`BUFF`]; [`IGNORE_BUFF`];
-/// [`ENERGY_SHIELD`]; [`BARRIER`]; and [`PRODUCTION`].
+/// [`ENERGY_SHIELD`]; [`BARRIER`]; [`PRODUCTION`]; [`AIR_ATTACK`];
+/// [`BARRIER_INTENSIFY`]; and [`COMPOSITE`].
 const APPLIED: [&str; 13] = [
     "equipmentDatas",
     "mobilityIntensifyEquipmentDatas",

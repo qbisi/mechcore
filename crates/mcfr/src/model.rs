@@ -1,18 +1,11 @@
-use std::{
-    cmp::Ordering,
-    collections::{BTreeMap, BTreeSet},
-};
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
 use crate::{Error, Result, canonical};
 
 /// The format: how a recording is stored, which the hash does not read.
-macro_rules! format_version {
-    () => {
-        "0.29.0"
-    };
-}
+pub const MCFR_FORMAT: &str = "0.29.0";
 
 /// The hash domain, numbered independently of the physical format. A global
 /// encoding or domain change moves every pin. An optional field omitted while
@@ -26,9 +19,7 @@ macro_rules! hash_profile {
 }
 pub(crate) use hash_profile;
 
-pub const MCFR_FORMAT: &str = format_version!();
-/// The hash definition's number, which a fight document writes before its
-/// hash (`23:<hex>`).
+/// The profile a fight document writes before its hash (`<profile>:<hex>`).
 pub const HASH_PROFILE: &str = hash_profile!();
 /// What wrote a recording: the game, through the Adapter, or the simulator.
 ///
@@ -1016,23 +1007,6 @@ pub struct WeaponState {
     pub pose: Option<QPose>,
     /// `WeaponData.get_Index()`.
     pub weapon_index: i32,
-}
-
-/// Compares initial units in format 0.3.0 identity order.
-///
-/// Teams are visited first; members within one team use ascending world `z`, then ascending
-/// world `x`. Equal positions within one team are not ordered by a synthetic tie-breaker.
-#[must_use]
-pub fn compare_initial_unit_order(
-    left_team: u32,
-    left_position: &QVec3,
-    right_team: u32,
-    right_position: &QVec3,
-) -> Ordering {
-    left_team
-        .cmp(&right_team)
-        .then_with(|| left_position.z.cmp(&right_position.z))
-        .then_with(|| left_position.x.cmp(&right_position.x))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

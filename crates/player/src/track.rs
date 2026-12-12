@@ -4,12 +4,12 @@
 //! unit idles, a tower keeps its life, a shield keeps its radius. A track
 //! therefore writes its first value, then each tick's difference from the one
 //! before, and folds a run of unchanged ticks into one string holding the
-//! run's length. `[120, 3, "4", -2]` is the six ticks `120, 123, 123, 123,
-//! 123, 121`: the page reads it back with a running sum.
+//! run's length. The page decodes `[120, 3, "4", -2]` with a running sum
+//! to recover seven ticks, `120, 123, 123, 123, 123, 123, 121`.
 
 use serde::{Serialize, Serializer, ser::SerializeSeq};
 
-/// A run shorter than this is written as zeros, which is no longer.
+/// Shorter runs take no more space as individual zeros.
 const SHORTEST_HELD_RUN: u32 = 3;
 
 /// The values of one field of one object, one per tick of its life.
@@ -42,12 +42,6 @@ impl Track {
     #[must_use]
     pub fn values(&self) -> &[i64] {
         &self.values
-    }
-
-    /// Whether every value is the same, which a reader may take as a constant.
-    #[must_use]
-    pub fn is_constant(&self) -> bool {
-        self.values.windows(2).all(|pair| pair[0] == pair[1])
     }
 
     /// The written form: a first value, then differences and held runs.

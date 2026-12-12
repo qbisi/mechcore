@@ -317,7 +317,7 @@ pub struct ActionRecords {
 ///
 /// The record distinguishes the sixteen kinds by an `xsi:type` attribute rather
 /// than by element name, so one struct with optional fields reads them all and
-/// [`crate::r#match`] resolves the kind.
+/// the [`match` module](mod@crate::match) resolves the kind.
 #[derive(Debug, Deserialize)]
 pub struct ActionRecord {
     #[serde(rename = "@type", alias = "@xsi:type")]

@@ -22,8 +22,6 @@ use mechcore_document::BuildCatalog;
 use super::*;
 use crate::data::ExperienceRate;
 
-const ONE_Q32: i64 = 1 << 32;
-
 /// `ExpSystem`: what each formation has gained, who has hit what, and what
 /// a kill hands out.
 pub(in crate::fight) struct ExpSystem {
@@ -156,7 +154,7 @@ impl Simulation {
                     experience: if actor.placement.exp > 0 {
                         actor.placement.exp << 32
                     } else {
-                        -ONE_Q32
+                        -Q32_ONE
                     },
                     bar: bar << 32,
                     rate: actor.placement.experience_rate,
@@ -211,7 +209,7 @@ impl Simulation {
     pub(in crate::fight) fn prune_experience(&mut self) {
         for state in self.exp.formations.values_mut() {
             if state.experience > 0 {
-                state.experience &= !(ONE_Q32 - 1);
+                state.experience &= !(Q32_ONE - 1);
             }
         }
     }
@@ -242,7 +240,7 @@ impl Simulation {
         if let Some(state) = self.exp.formations.get_mut(&formation) {
             let rate = q32_mul(
                 q32_mul(
-                    ONE_Q32
+                    Q32_ONE
                         .saturating_add(state.rate.add)
                         .saturating_add(own.add),
                     state.rate.remaining,

@@ -64,7 +64,7 @@ pub(in crate::fight) struct PendingProjectileRelease {
 /// Which `FightSkill` a skill is. The build makes one by the path its blow
 /// takes: a strike is a plain `FightSkill`, a laser a `FightLaserSkill`, a
 /// projectile skill a `FightProjectileSkill`, and a control beam a
-/// `FightControllBeamSkill`, which no fight reaches yet.
+/// `FightControllBeamSkill`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::fight) enum SkillKind {
     Strike,
@@ -607,9 +607,8 @@ pub(in crate::fight) struct Skill {
     /// it moves toward and which a unit with a body keeps facing while it
     /// attacks. A recording carries it as `mech_lock_target`.
     ///
-    /// It is not always what the weapons fire at: [`Actor::attack_target`] is,
-    /// and the two part company when an enemy construction stands in the line
-    /// of fire.
+    /// When an enemy construction blocks the line of fire,
+    /// [`Skill::attack_target`] can redirect the weapons while the lock holds.
     pub(in crate::fight) lock_target: Option<FightActorRef>,
     /// The enemy construction in the line of fire, and the lock it was found
     /// for.

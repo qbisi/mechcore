@@ -22,7 +22,6 @@ use crate::build_catalog::{
 use crate::catalog::{BattleSkillMapRule, BattleSkillShape, BattleSkillSpec, NativeFormation};
 use crate::compile::EquipmentRow;
 use crate::economy::Economy;
-use crate::layout::{MAX_TOWER_STRENGTHEN_LEVEL, Position, TOWER_COUNT};
 use crate::names::{Names, TechLoadoutCatalog};
 use crate::opening::Setup as OpeningSetup;
 use crate::reactor_damage::Table as ReactorDamageTable;
@@ -73,7 +72,6 @@ pub struct ConstructionCatalogEntry {
     pub name: String,
     pub footprint: Option<(i64, i64)>,
     pub count: u32,
-    pub segment_offsets: Vec<i64>,
 }
 
 /// Build-static identity and deployment geometry for a contraption type.
@@ -82,23 +80,6 @@ pub struct ContraptionCatalogEntry {
     pub id: i32,
     pub name: String,
     pub footprint: Option<(i64, i64)>,
-}
-
-/// Fixed side tower metadata in canonical document order.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TowerLocalPosition {
-    pub name: String,
-    pub index: i32,
-    pub position: Position,
-}
-
-/// Static tower geometry and limits for a build.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TowerCatalog {
-    pub footprint: (i64, i64),
-    pub local_positions: Vec<TowerLocalPosition>,
-    pub count: usize,
-    pub max_strengthen_level: i32,
 }
 
 /// One choice in the top HUD Energy Tower or Research Center card list.
@@ -148,7 +129,6 @@ pub struct CompiledCatalog {
     contraptions_by_id: BTreeMap<i32, String>,
     battle_skills: BTreeMap<String, BattleSkillSpec>,
     battle_skills_by_id: BTreeMap<i32, String>,
-    pub towers: TowerCatalog,
     pub bindings: SemanticBindings,
     pub(crate) names: Names,
     pub(crate) loadout: TechLoadoutCatalog,
@@ -319,7 +299,6 @@ impl CompiledCatalog {
                     name: name.clone(),
                     footprint: Some((spec.footprint.width, spec.footprint.depth)),
                     count,
-                    segment_offsets: spec.segment_offsets.clone(),
                 },
             );
         }
@@ -477,27 +456,10 @@ impl CompiledCatalog {
             }
         }
 
-        // 5. Towers.
-        let towers = TowerCatalog {
-            footprint: (raw.tower.footprint.width, raw.tower.footprint.depth),
-            local_positions: raw
-                .tower
-                .local_positions
-                .iter()
-                .map(|pos| TowerLocalPosition {
-                    name: pos.name.clone(),
-                    index: pos.index,
-                    position: pos.position,
-                })
-                .collect(),
-            count: TOWER_COUNT,
-            max_strengthen_level: MAX_TOWER_STRENGTHEN_LEVEL,
-        };
-
-        // 6. Semantic bindings.
+        // 5. Semantic bindings.
         let bindings = raw.bindings.clone();
 
-        // 7. Sub-tables.
+        // 6. Sub-tables.
         let economy = Economy::from_build_catalog(&raw)?;
         let deployable_unit_ids: BTreeMap<String, i32> = units
             .values()
@@ -523,7 +485,7 @@ impl CompiledCatalog {
             .map(|row| (row.type_name.clone(), row))
             .collect();
 
-        // 8. Player presentation tables (sorted by ID to match HUD order).
+        // 7. Player presentation tables (sorted by ID to match HUD order).
         let mut energy_tower_cards: Vec<TowerCardChoiceEntry> = raw
             .energy_tower_skills
             .values()
@@ -553,10 +515,6 @@ impl CompiledCatalog {
             blueprints: blueprint_cards,
         };
 
-        #[allow(
-            clippy::cast_precision_loss,
-            reason = "Q32.32 rate values fit cleanly within f64 mantissa"
-        )]
         let mut exit_time_rates = BTreeMap::new();
         for (unit_name, tech_map) in &raw.technologies {
             for tech in tech_map.values() {
@@ -582,7 +540,6 @@ impl CompiledCatalog {
             contraptions_by_id,
             battle_skills,
             battle_skills_by_id,
-            towers,
             bindings,
             names,
             loadout,
@@ -681,27 +638,10 @@ impl CompiledCatalog {
         })
     }
 
-    /// Static unrotated deployment footprint `(width, depth)` for a construction type.
-    #[must_use]
-    pub fn construction_footprint(&self, type_name: &str) -> Option<(i64, i64)> {
-        self.constructions.get(type_name)?.footprint
-    }
-
     /// Static segment count per placement for a construction type.
     #[must_use]
     pub fn construction_segment_count(&self, type_name: &str) -> Option<u32> {
         Some(self.constructions.get(type_name)?.count)
-    }
-
-    /// World-x segment offsets relative to construction center.
-    #[must_use]
-    pub fn construction_segment_offsets(&self, type_name: &str) -> Option<&[i64]> {
-        Some(
-            self.constructions
-                .get(type_name)?
-                .segment_offsets
-                .as_slice(),
-        )
     }
 
     /// Resolves a native contraption type ID to its canonical name.
@@ -721,12 +661,6 @@ impl CompiledCatalog {
             native: NativeFormation::Contraption(entry.id),
             footprint: entry.footprint,
         })
-    }
-
-    /// Static unrotated deployment footprint `(width, depth)` for a contraption type, if any.
-    #[must_use]
-    pub fn contraption_footprint(&self, type_name: &str) -> Option<(i64, i64)> {
-        self.contraptions.get(type_name)?.footprint
     }
 
     /// Resolves a native commander-skill ID to its public battle-skill name.
@@ -797,15 +731,6 @@ impl CompiledCatalog {
             .any(|(id, unit)| *id == tech_id && unit == unit_type_name)
     }
 
-    /// Whether a technology ID grants persistent mobility to its owner unit.
-    #[must_use]
-    pub fn is_mobility_tech(&self, tech_id: i32) -> bool {
-        self.bindings
-            .mobility_techs
-            .iter()
-            .any(|(id, _)| *id == tech_id)
-    }
-
     /// Whether a commander skill is a redeploy skill.
     #[must_use]
     pub fn is_redeploy_skill(&self, skill_id: i32) -> bool {
@@ -873,18 +798,6 @@ impl CompiledCatalog {
             .ok()?
             .min(row.len().checked_sub(1)?);
         row.get(at).copied()
-    }
-
-    /// Lv1..Lv9 per-member reactor damage scores for a unit type ID.
-    #[must_use]
-    pub fn reactor_scores(&self, unit_id: u32) -> Option<&[i32]> {
-        self.reactor_damage.scores(unit_id)
-    }
-
-    /// Raw Q32.32 reactor damage multipliers for `(support, rebirth, team_changed)`.
-    #[must_use]
-    pub const fn reactor_score_rates(&self) -> (i64, i64, i64) {
-        self.reactor_damage.score_rates()
     }
 }
 

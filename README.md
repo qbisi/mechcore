@@ -8,7 +8,7 @@ Play a pinned corpus round locally in the battle player (serves live over HTTP,
 or export standalone offline HTML with `convert --to html`):
 
 ```sh
-cargo run --release -p mechcore --no-default-features -- play tests/corpus/67158166-r5.yaml
+cargo run --release -p mechcore -- play tests/corpus/67158166-r5.yaml
 ```
 
 Space pauses, the timeline seeks, and the mouse wheel zooms. To write a

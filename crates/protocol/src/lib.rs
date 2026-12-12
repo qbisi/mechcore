@@ -1,4 +1,3 @@
-use mechcore_document::Layout;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::PathBuf;
@@ -38,6 +37,7 @@ pub const DEFAULT_LEVEL: u8 = 1;
 pub enum Operation {
     Status,
     StartTest,
+    /// Carries the layout document itself, with no argument wrapper.
     ApplyLayout,
     RecordFight,
     RecordReplayRound,
@@ -427,12 +427,6 @@ pub struct StartTestArguments {
     /// Native `MatchSetting` map; `None` selects the Training Ground baseline.
     pub map_id: Option<i32>,
 }
-
-/// Arguments for [`Operation::ApplyLayout`].
-///
-/// The operation carries the layout document itself rather than wrapping it, so
-/// this is the same type both sides already validate with `mechcore-document`.
-pub type ApplyLayoutArguments = Layout;
 
 /// Arguments for [`Operation::RecordFight`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

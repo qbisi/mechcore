@@ -1201,9 +1201,8 @@
   };
   const DEFAULT_SHOT = { style: 'bolt', colour: '#f4f4f4', trail: 8, head: 0.6, width: 0.5 };
 
-  // An Arclight's shot bursts over its splash, the radius its fire cue
-  // carries; config/units/arclight.yaml
-  // gives that a radius of 7 metres.
+  // Use the catalog's base Arclight radius (metres) when the fire cue
+  // carries no splash radius.
   const ARCLIGHT_SPLASH = 7;
 
   const FLAME_LOOKBACK_SECONDS = 0.3;

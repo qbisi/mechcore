@@ -6,7 +6,7 @@
 //! simulation run without an external `match` header, while `problem_json`
 //! produces the pure-JSON expanded problem descriptor for `solve` and `arena`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use serde::Deserialize;
 use serde_json::{Map as JsonMap, Value as JsonValue};
@@ -1193,14 +1193,6 @@ fn round_side_to_json(
         crate::board::expand_round_side_json(&mut ordered, side, opts.round, opts.team)?;
     }
     Ok(JsonValue::Object(ordered))
-}
-
-/// Validates that unit IDs in an explicit `reinforce_pool` list appear sorted and valid
-/// (helper check shared with tests).
-#[allow(dead_code)]
-fn _assert_sorted_cards(ids: &[i32]) -> bool {
-    let set: BTreeSet<i32> = ids.iter().copied().collect();
-    set.len() == ids.len() && ids.windows(2).all(|w| w[0] < w[1])
 }
 
 #[cfg(test)]

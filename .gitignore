@@ -1,5 +1,4 @@
 /target/
-# the pages `mechcore play` writes beside a layout
 __pycache__
 /work/
 .DS_Store

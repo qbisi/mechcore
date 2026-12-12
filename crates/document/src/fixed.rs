@@ -2,6 +2,7 @@
 
 pub const Q32_ONE: i64 = 1 << 32;
 pub const C0_1_RAW: i64 = 0x1999_9999;
+/// Duration of one logic tick in Q32.32 seconds.
 pub const LOGIC_DELTA_RAW: i64 = 0x0CCC_CCCC;
 
 /// `FPoint.RawSqrt`, the polynomial approximation of `FPCSMath.SqrtFastest`.

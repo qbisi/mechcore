@@ -1,7 +1,6 @@
 //! Deterministic single-round layout simulation with MCFR recording or streaming observation.
 //!
-//! The first implemented closure slice is a level-one, no-technology Marksman
-//! versus Arclight fight. Unsupported layout mechanisms fail closed.
+//! Unsupported layout mechanisms fail closed.
 
 mod catalog;
 mod compiled_catalog;
@@ -52,24 +51,16 @@ impl Parallelism {
     #[inline]
     #[must_use]
     pub(crate) fn should_parallelize(&self, work_items: usize, min_items: usize) -> bool {
-        #[cfg(feature = "parallel")]
-        {
-            match self {
-                Self::Serial => false,
-                Self::Adaptive {
-                    active_jobs,
-                    max_threads,
-                } => {
-                    *max_threads > 1
-                        && work_items >= min_items
-                        && active_jobs.load(std::sync::atomic::Ordering::Relaxed) < *max_threads
-                }
+        match self {
+            Self::Serial => false,
+            Self::Adaptive {
+                active_jobs,
+                max_threads,
+            } => {
+                *max_threads > 1
+                    && work_items >= min_items
+                    && active_jobs.load(std::sync::atomic::Ordering::Relaxed) < *max_threads
             }
-        }
-        #[cfg(not(feature = "parallel"))]
-        {
-            let _ = (work_items, min_items);
-            false
         }
     }
 }

@@ -23,9 +23,8 @@ struct CancelParams {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct InitializeParams {
-    #[allow(dead_code)]
-    #[serde(default)]
-    client: Option<Value>,
+    #[serde(rename = "client")]
+    _client: Option<serde::de::IgnoredAny>,
 }
 
 #[derive(Default, Deserialize)]
