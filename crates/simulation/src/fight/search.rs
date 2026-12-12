@@ -1028,12 +1028,32 @@ pub(in crate::fight) struct SearchScratch {
     admitted: Vec<(FightActorRef, FightActorView)>,
 }
 
+/// Standalone weapons share the owner's main skill reference. Each
+/// scores from its own facing and arc, even at the same attack range.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+struct PreparedSearchSource {
+    team: u32,
+    attack_range: i64,
+    rotation: i64,
+    window: Option<(i64, i64)>,
+}
+
+impl From<&super::attacker::Attacker<'_>> for PreparedSearchSource {
+    fn from(source: &super::attacker::Attacker<'_>) -> Self {
+        Self {
+            team: source.team,
+            attack_range: source.attack_range,
+            rotation: source.query_rotation_q32,
+            window: source.rotation_window_q32,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Default)]
-pub(in crate::fight) struct PreparedSearchResult {
+struct PreparedSearchResult {
     nearest_actor: Option<FightActorRef>,
     scoring: Scoring,
-    source_team: u32,
-    source_attack_range: i64,
+    source: PreparedSearchSource,
 }
 
 #[derive(Default)]
@@ -1124,7 +1144,6 @@ impl Simulation {
         &mut self,
         target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
     ) {
-        self.prepared_search_cache.clear();
         #[cfg(feature = "parallel")]
         {
             use rayon::prelude::*;
@@ -1204,8 +1223,7 @@ impl Simulation {
                         PreparedSearchResult {
                             nearest_actor,
                             scoring,
-                            source_team: source.team,
-                            source_attack_range: source.attack_range,
+                            source: PreparedSearchSource::from(&source),
                         },
                     ))
                 })
@@ -1243,6 +1261,7 @@ impl Simulation {
     }
 
     pub(in crate::fight) fn refresh_target_query_snapshot(&mut self) {
+        self.prepared_search_cache.clear();
         // The build prepares selector inputs before FightCore updates actors
         // sequentially. Red actors must therefore score the tick-start pose,
         // not positions already advanced by blue actors in the same tick.
@@ -1666,10 +1685,9 @@ impl Simulation {
                 && self.prepared_search_cache.team_change_epoch == self.team_change_epoch
                 && let FightActorRef::Unit(id) = source.owner
             {
-                self.prepared_search_cache.get(id).filter(|entry| {
-                    entry.source_team == source.team
-                        && entry.source_attack_range == source.attack_range
-                })
+                self.prepared_search_cache
+                    .get(id)
+                    .filter(|entry| entry.source == PreparedSearchSource::from(source))
             } else {
                 None
             };
@@ -2495,8 +2513,55 @@ impl Simulation {
 }
 
 #[cfg(test)]
-mod stamp_tests {
+mod cache_tests {
     use super::*;
+
+    #[cfg(feature = "parallel")]
+    #[test]
+    fn standalone_searches_use_their_own_rotation_and_window() {
+        use crate::fight::tests::{
+            raw_test_simulation, set_actor_position, test_placement, unit_target,
+        };
+
+        let config = SimulationConfig::load().unwrap();
+        let layout = CompiledLayout::of_units(
+            1,
+            vec![
+                test_placement(0, 0, 0, 0),
+                test_placement(1, 0, 0, 50),
+                test_placement(1, 1, 40, 40),
+            ],
+        );
+        let mut sim = raw_test_simulation(&layout, &config, 7);
+        for (id, x, z) in [(1, 0, 0), (2, 0, 50_000), (3, 40_000, 40_000)] {
+            set_actor_position(sim.actors.get_mut(&id).unwrap(), x, z);
+        }
+        sim.refresh_target_query_snapshot();
+        sim.prepared_target_quadtrees
+            .clone_from(&sim.target_quadtrees);
+        let order = sim.target_search_order();
+        let mut scratch = SearchScratch::default();
+        let mut source = sim.attacker(unit_target(1)).unwrap();
+        source.query_rotation_q32 = 30 * Q32_ONE;
+        let (nearest_actor, scoring) =
+            sim.score_prepared_main_with_scratch(&source, &order, &mut scratch);
+        assert_eq!(scoring.best.unwrap().0, unit_target(2));
+        let entry = PreparedSearchResult {
+            nearest_actor,
+            scoring,
+            source: PreparedSearchSource::from(&source),
+        };
+        sim.prepared_search_cache.insert(1, entry);
+        // The other slots share the main skill reference and range. One
+        // faces the diagonal target, another excludes the nearer target.
+        for (rotation, window) in [(45, None), (30, Some((20 * Q32_ONE, 20 * Q32_ONE)))] {
+            let mut slot = sim.attacker(unit_target(1)).unwrap();
+            slot.query_rotation_q32 = rotation * Q32_ONE;
+            slot.rotation_window_q32 = window;
+            let (chosen, _) = sim.perform_normal_skill_search(&slot, &order, true, &mut scratch);
+            assert_eq!(chosen, Some(unit_target(3)), "rotation {rotation}");
+        }
+    }
 
     #[test]
     fn candidate_stamp_set_isolates_unit_and_building_namespaces() {
