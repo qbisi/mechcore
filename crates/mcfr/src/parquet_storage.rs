@@ -835,12 +835,13 @@ fn read_building_skill(array: &StructArray, index: usize) -> Result<Option<Build
         }
         return Ok(None);
     }
-    let items = list_struct_items(weapons, index, "building skill weapons")?;
-    let weapon_index = struct_child::<Int32Array>(&items, "weapon_index")?;
-    let rotation = struct_child::<Int64Array>(&items, "rotation")?;
+    let range = list_range(weapons, index, "building skill weapons")?;
+    let items = list_values::<StructArray>(weapons, "building skill weapons")?;
+    let weapon_index = struct_child::<Int32Array>(items, "weapon_index")?;
+    let rotation = struct_child::<Int64Array>(items, "rotation")?;
     Ok(Some(BuildingSkill {
         lock_target: read_optional_ref(lock_target, index)?,
-        weapons: (0..items.len())
+        weapons: range
             .map(|item| BuildingWeapon {
                 weapon_index: weapon_index.value(item),
                 rotation: rotation.value(item),
@@ -1203,19 +1204,21 @@ fn production_line_values<'a>(
     )))
 }
 
-fn read_production_lines(
+fn production_lines_reader(
     array: &ListArray,
-    index: usize,
-) -> Result<Vec<crate::ProductionLineState>> {
-    let items = list_struct_items(array, index, "production_lines")?;
-    let counters = struct_child::<Int32Array>(&items, "interval_time_counter")?;
-    let sources = struct_child::<Int32Array>(&items, "source_id")?;
-    Ok((0..items.len())
-        .map(|item| crate::ProductionLineState {
-            interval_time_counter: counters.value(item),
-            source_id: sources.value(item),
-        })
-        .collect())
+) -> Result<impl Fn(usize) -> Result<Vec<crate::ProductionLineState>> + '_> {
+    let items = list_values::<StructArray>(array, "production_lines")?;
+    let counters = struct_child::<Int32Array>(items, "interval_time_counter")?;
+    let sources = struct_child::<Int32Array>(items, "source_id")?;
+    Ok(move |index| {
+        let range = list_range(array, index, "production_lines")?;
+        Ok(range
+            .map(|item| crate::ProductionLineState {
+                interval_time_counter: counters.value(item),
+                source_id: sources.value(item),
+            })
+            .collect())
+    })
 }
 
 fn buff_list_values<'a>(values: impl IntoIterator<Item = &'a Vec<BuffState>>) -> Result<ArrayRef> {
@@ -2333,14 +2336,15 @@ fn read_units(member: MemberSlice) -> Result<Vec<(u32, LiveUnitState)>> {
         let active = column::<BooleanArray>(&batch, "active")?;
         let targetable = column::<BooleanArray>(&batch, "targetable")?;
         let visibility = column::<UInt8Array>(&batch, "visibility")?;
-        let buffs = column::<ListArray>(&batch, "buffs")?;
+        let buffs = buff_list_reader(column::<ListArray>(&batch, "buffs")?)?;
         let shield = struct_column(&batch, "personal_shield")?;
         let move_speed = column::<Int64Array>(&batch, "move_speed")?;
-        let skills = column::<ListArray>(&batch, "skills")?;
+        let skills = skill_list_reader(column::<ListArray>(&batch, "skills")?)?;
         let control = struct_column(&batch, "control")?;
         let rebirth_count = column::<UInt32Array>(&batch, "rebirth_count")?;
         let siege_elapsed = column::<Int64Array>(&batch, "siege_elapsed")?;
-        let production_lines = column::<ListArray>(&batch, "production_lines")?;
+        let production_lines =
+            production_lines_reader(column::<ListArray>(&batch, "production_lines")?)?;
         for index in 0..batch.num_rows() {
             rows.push((
                 tick.value(index),
@@ -2364,16 +2368,16 @@ fn read_units(member: MemberSlice) -> Result<Vec<(u32, LiveUnitState)>> {
                     active: active.value(index),
                     targetable: targetable.value(index),
                     visibility: decode_visibility(visibility.value(index))?,
-                    buffs: read_buff_list(buffs, index)?,
+                    buffs: buffs(index)?,
                     personal_shield: read_shield(shield, index)?,
                     move_speed: move_speed.value(index),
-                    skills: read_skill_list(skills, index)?,
+                    skills: skills(index)?,
                     control: read_control(control, index)?,
                     rebirth_count: read_rebirth_count(rebirth_count, index)?,
                     siege_elapsed: siege_elapsed
                         .is_valid(index)
                         .then(|| siege_elapsed.value(index)),
-                    production_lines: read_production_lines(production_lines, index)?,
+                    production_lines: production_lines(index)?,
                 },
             ));
         }
@@ -2600,10 +2604,11 @@ fn read_terrain_applications(
     array: &ListArray,
     index: usize,
 ) -> Result<Vec<TerrainApplicationState>> {
-    let items = list_struct_items(array, index, "terrain applications")?;
-    let unit_id = struct_child::<UInt64Array>(&items, "unit_id")?;
-    let periodic_clock = struct_child::<StructArray>(&items, "periodic_clock")?;
-    (0..items.len())
+    let range = list_range(array, index, "terrain applications")?;
+    let items = list_values::<StructArray>(array, "terrain applications")?;
+    let unit_id = struct_child::<UInt64Array>(items, "unit_id")?;
+    let periodic_clock = struct_child::<StructArray>(items, "periodic_clock")?;
+    range
         .map(|item| {
             Ok(TerrainApplicationState {
                 unit_id: unit_id.value(item),
@@ -2622,15 +2627,9 @@ fn read_terrain_applications(
 }
 
 fn read_u32_list(array: &ListArray, index: usize, label: &str) -> Result<Vec<u32>> {
-    if array.is_null(index) {
-        return Err(Error::invalid(format!("{label} list is null")));
-    }
-    let values = array.value(index);
-    let values = values
-        .as_any()
-        .downcast_ref::<UInt32Array>()
-        .ok_or_else(|| Error::invalid(format!("{label} items have the wrong type")))?;
-    Ok(values.values().to_vec())
+    let range = list_range(array, index, label)?;
+    let values = list_values::<UInt32Array>(array, label)?;
+    Ok(values.values()[range].to_vec())
 }
 
 fn read_projectiles(member: MemberSlice) -> Result<Vec<(u32, ProjectileState)>> {
@@ -2741,43 +2740,46 @@ fn read_gauge(array: &StructArray, index: usize) -> Result<GaugeI32> {
     })
 }
 
-fn read_buff_list(array: &ListArray, index: usize) -> Result<Vec<BuffState>> {
-    let items = list_struct_items(array, index, "buffs")?;
-    let data = struct_child::<StructArray>(&items, "data")?;
+fn buff_list_reader(array: &ListArray) -> Result<impl Fn(usize) -> Result<Vec<BuffState>> + '_> {
+    let items = list_values::<StructArray>(array, "buffs")?;
+    let data = struct_child::<StructArray>(items, "data")?;
     let kinds = struct_child::<UInt8Array>(data, "kind")?;
     let ids = struct_child::<UInt32Array>(data, "id")?;
-    let sources = struct_child::<StructArray>(&items, "source")?;
-    let teams = struct_child::<UInt32Array>(&items, "source_team")?;
-    let elapsed = struct_child::<Int32Array>(&items, "elapsed")?;
-    let durations = struct_child::<Int32Array>(&items, "duration")?;
-    let steps = struct_child::<Int32Array>(&items, "step")?;
-    let stacks = struct_child::<Int32Array>(&items, "stacks")?;
-    (0..items.len())
-        .map(|item| {
-            Ok(BuffState {
-                data: BuffDataRef {
-                    kind: *BUFF_DATA_KINDS
-                        .get(usize::from(kinds.value(item)))
-                        .ok_or_else(|| {
-                            Error::invalid(format!("buff data kind tag {}", kinds.value(item)))
-                        })?,
-                    id: ids.value(item),
-                },
-                source: read_optional_ref(sources, item)?,
-                source_team: teams.value(item),
-                elapsed: elapsed.value(item),
-                duration: durations.value(item),
-                step: steps.value(item),
-                stacks: stacks.value(item),
+    let sources = struct_child::<StructArray>(items, "source")?;
+    let teams = struct_child::<UInt32Array>(items, "source_team")?;
+    let elapsed = struct_child::<Int32Array>(items, "elapsed")?;
+    let durations = struct_child::<Int32Array>(items, "duration")?;
+    let steps = struct_child::<Int32Array>(items, "step")?;
+    let stacks = struct_child::<Int32Array>(items, "stacks")?;
+    Ok(move |index| {
+        let range = list_range(array, index, "buffs")?;
+        range
+            .map(|item| {
+                Ok(BuffState {
+                    data: BuffDataRef {
+                        kind: *BUFF_DATA_KINDS
+                            .get(usize::from(kinds.value(item)))
+                            .ok_or_else(|| {
+                                Error::invalid(format!("buff data kind tag {}", kinds.value(item)))
+                            })?,
+                        id: ids.value(item),
+                    },
+                    source: read_optional_ref(sources, item)?,
+                    source_team: teams.value(item),
+                    elapsed: elapsed.value(item),
+                    duration: durations.value(item),
+                    step: steps.value(item),
+                    stacks: stacks.value(item),
+                })
             })
-        })
-        .collect()
+            .collect()
+    })
 }
 
-fn read_skill_list(array: &ListArray, index: usize) -> Result<Vec<SkillState>> {
-    let items = list_struct_items(array, index, "skills")?;
-    let slots = struct_child::<UInt16Array>(&items, "skill_slot")?;
-    let enabled = struct_child::<StructArray>(&items, "enabled")?;
+fn skill_list_reader(array: &ListArray) -> Result<impl Fn(usize) -> Result<Vec<SkillState>> + '_> {
+    let items = list_values::<StructArray>(array, "skills")?;
+    let slots = struct_child::<UInt16Array>(items, "skill_slot")?;
+    let enabled = struct_child::<StructArray>(items, "enabled")?;
     let locks = struct_child::<StructArray>(enabled, "lock_target")?;
     let targets = struct_child::<StructArray>(enabled, "attack_target")?;
     let states = struct_child::<UInt8Array>(enabled, "state")?;
@@ -2790,95 +2792,113 @@ fn read_skill_list(array: &ListArray, index: usize) -> Result<Vec<SkillState>> {
     let splashes = struct_child::<Int64Array>(enabled, "splash_range")?;
     let damages = struct_child::<Int32Array>(enabled, "attack_damage")?;
     let weapons = struct_child::<ListArray>(enabled, "weapons")?;
-    (0..items.len())
-        .map(|item| {
-            let tag = |tags: &UInt8Array, what: &str| {
-                Error::invalid(format!("skill {what} tag {}", tags.value(item)))
-            };
-            let read = if enabled.is_null(item) {
-                if weapons.value_length(item) != 0 {
-                    return Err(Error::invalid("a switched-off skill carries weapons"));
-                }
-                None
-            } else {
-                Some(EnabledSkill {
-                    lock_target: read_optional_ref(locks, item)?,
-                    attack_target: read_optional_ref(targets, item)?,
-                    state: *SKILL_MACHINE_STATES
-                        .get(usize::from(states.value(item)))
-                        .ok_or_else(|| tag(states, "state"))?,
-                    attack_phase: if phases.is_null(item) {
-                        None
-                    } else {
-                        Some(
-                            *ATTACK_PHASES
-                                .get(usize::from(phases.value(item)))
-                                .ok_or_else(|| tag(phases, "attack phase"))?,
-                        )
-                    },
-                    attack_time: times.value(item),
-                    current_attack_interval: intervals.value(item),
-                    attack_count: counts.value(item),
-                    perform_count: performed.value(item),
-                    attack_range: ranges.value(item),
-                    splash_range: splashes.value(item),
-                    attack_damage: damages.value(item),
-                    weapons: read_weapon_list(weapons, item)?,
-                })
-            };
-            Ok(SkillState {
-                skill_slot: slots.value(item),
-                enabled: read,
-            })
-        })
-        .collect()
-}
-
-fn read_weapon_list(array: &ListArray, index: usize) -> Result<Vec<WeaponState>> {
-    let items = list_struct_items(array, index, "weapons")?;
-    let weapon_indexes = struct_child::<Int32Array>(&items, "weapon_index")?;
-    let positions = struct_child::<StructArray>(&items, "position")?;
-    let rotations = struct_child::<Int64Array>(&items, "rotation")?;
-    (0..items.len())
-        .map(|item| {
-            let position_is_null = positions.is_null(item);
-            if position_is_null != rotations.is_null(item) {
-                return Err(Error::invalid(
-                    "weapon position and rotation nullability differ",
-                ));
-            }
-            Ok(WeaponState {
-                weapon_index: weapon_indexes.value(item),
-                pose: if position_is_null {
+    let read_weapons = weapon_list_reader(weapons)?;
+    Ok(move |index| {
+        let range = list_range(array, index, "skills")?;
+        range
+            .map(|item| {
+                let tag = |tags: &UInt8Array, what: &str| {
+                    Error::invalid(format!("skill {what} tag {}", tags.value(item)))
+                };
+                let read = if enabled.is_null(item) {
+                    if weapons.value_length(item) != 0 {
+                        return Err(Error::invalid("a switched-off skill carries weapons"));
+                    }
                     None
                 } else {
-                    Some(QPose {
-                        position: read_vec3(positions, item)?,
-                        rotation: rotations.value(item),
+                    Some(EnabledSkill {
+                        lock_target: read_optional_ref(locks, item)?,
+                        attack_target: read_optional_ref(targets, item)?,
+                        state: *SKILL_MACHINE_STATES
+                            .get(usize::from(states.value(item)))
+                            .ok_or_else(|| tag(states, "state"))?,
+                        attack_phase: if phases.is_null(item) {
+                            None
+                        } else {
+                            Some(
+                                *ATTACK_PHASES
+                                    .get(usize::from(phases.value(item)))
+                                    .ok_or_else(|| tag(phases, "attack phase"))?,
+                            )
+                        },
+                        attack_time: times.value(item),
+                        current_attack_interval: intervals.value(item),
+                        attack_count: counts.value(item),
+                        perform_count: performed.value(item),
+                        attack_range: ranges.value(item),
+                        splash_range: splashes.value(item),
+                        attack_damage: damages.value(item),
+                        weapons: read_weapons(item)?,
                     })
-                },
+                };
+                Ok(SkillState {
+                    skill_slot: slots.value(item),
+                    enabled: read,
+                })
             })
-        })
-        .collect()
+            .collect()
+    })
+}
+
+fn weapon_list_reader(
+    array: &ListArray,
+) -> Result<impl Fn(usize) -> Result<Vec<WeaponState>> + '_> {
+    let items = list_values::<StructArray>(array, "weapons")?;
+    let weapon_indexes = struct_child::<Int32Array>(items, "weapon_index")?;
+    let positions = struct_child::<StructArray>(items, "position")?;
+    let rotations = struct_child::<Int64Array>(items, "rotation")?;
+    Ok(move |index| {
+        let range = list_range(array, index, "weapons")?;
+        range
+            .map(|item| {
+                let position_is_null = positions.is_null(item);
+                if position_is_null != rotations.is_null(item) {
+                    return Err(Error::invalid(
+                        "weapon position and rotation nullability differ",
+                    ));
+                }
+                Ok(WeaponState {
+                    weapon_index: weapon_indexes.value(item),
+                    pose: if position_is_null {
+                        None
+                    } else {
+                        Some(QPose {
+                            position: read_vec3(positions, item)?,
+                            rotation: rotations.value(item),
+                        })
+                    },
+                })
+            })
+            .collect()
+    })
 }
 
 fn read_object_ref_list(array: &ListArray, index: usize, label: &str) -> Result<Vec<ObjectRef>> {
-    let items = list_struct_items(array, index, label)?;
-    (0..items.len())
-        .map(|item| read_required_ref(&items, item))
-        .collect()
+    let range = list_range(array, index, label)?;
+    let items = list_values::<StructArray>(array, label)?;
+    range.map(|item| read_required_ref(items, item)).collect()
 }
 
-fn list_struct_items(array: &ListArray, index: usize, label: &str) -> Result<StructArray> {
+/// Borrow the child column and index it with the row's range. Calling
+/// `ListArray::value` slices every nested child for each unit and skill.
+fn list_values<'a, T: Array + 'static>(array: &'a ListArray, label: &str) -> Result<&'a T> {
+    array
+        .values()
+        .as_any()
+        .downcast_ref::<T>()
+        .ok_or_else(|| Error::invalid(format!("{label} items have the wrong type")))
+}
+
+fn list_range(array: &ListArray, index: usize, label: &str) -> Result<std::ops::Range<usize>> {
     if array.is_null(index) {
         return Err(Error::invalid(format!("{label} list is null")));
     }
-    array
-        .value(index)
-        .as_any()
-        .downcast_ref::<StructArray>()
-        .cloned()
-        .ok_or_else(|| Error::invalid(format!("{label} items have the wrong type")))
+    let offsets = array.value_offsets();
+    let offset = |i| {
+        usize::try_from(offsets[i])
+            .map_err(|_| Error::invalid(format!("{label} list offset is negative")))
+    };
+    Ok(offset(index)?..offset(index + 1)?)
 }
 
 fn read_optional_ref(array: &StructArray, index: usize) -> Result<Option<ObjectRef>> {
@@ -3327,5 +3347,44 @@ fn decode_visibility(value: u8) -> Result<Visibility> {
         2 => Ok(Visibility::Stealth),
         3 => Ok(Visibility::Hide),
         _ => Err(Error::invalid(format!("invalid Visibility tag {value}"))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        ListArray, ObjectKind, ObjectRef, object_ref_list_values, read_object_ref_list,
+        read_u32_list,
+    };
+
+    #[test]
+    fn sliced_lists_keep_absolute_offsets_and_distinguish_null_from_empty() {
+        let rows = [
+            vec![ObjectRef::new(ObjectKind::Unit, 1)],
+            vec![],
+            vec![
+                ObjectRef::new(ObjectKind::Unit, 2),
+                ObjectRef::new(ObjectKind::Building, 3),
+            ],
+        ];
+        let values = object_ref_list_values(&rows).unwrap();
+        let slice = values
+            .as_any()
+            .downcast_ref::<ListArray>()
+            .unwrap()
+            .slice(1, 2);
+        assert!(read_object_ref_list(&slice, 0, "refs").unwrap().is_empty());
+        assert_eq!(read_object_ref_list(&slice, 1, "refs").unwrap(), rows[2]);
+
+        let numbers = ListArray::from_iter_primitive::<arrow_array::types::UInt32Type, _, _>([
+            Some(vec![Some(1)]),
+            None,
+            Some(vec![]),
+            Some(vec![Some(2), Some(3)]),
+        ])
+        .slice(1, 3);
+        assert!(read_u32_list(&numbers, 0, "ids").is_err());
+        assert!(read_u32_list(&numbers, 1, "ids").unwrap().is_empty());
+        assert_eq!(read_u32_list(&numbers, 2, "ids").unwrap(), [2, 3]);
     }
 }
