@@ -3060,7 +3060,7 @@ fn open_members(path: &Path) -> Result<BTreeMap<String, MemberSlice>> {
     let mut ranges = BTreeMap::new();
     for index in 0..archive.len() {
         let entry = archive.by_index(index)?;
-        let name = entry.name().to_owned();
+        let name = entry.name()?.into_owned();
         if !entry.is_file()
             || entry.encrypted()
             || entry.compression() != CompressionMethod::Stored
@@ -3089,7 +3089,9 @@ fn open_members(path: &Path) -> Result<BTreeMap<String, MemberSlice>> {
         central = central
             .checked_add(46 + lengths)
             .ok_or_else(|| Error::invalid("invalid ZIP directory offset"))?;
-        let start = entry.data_start();
+        let start = entry
+            .data_start()
+            .ok_or_else(|| Error::invalid("invalid ZIP member bounds"))?;
         end = start
             .checked_add(entry.size())
             .filter(|n| *n <= directory)

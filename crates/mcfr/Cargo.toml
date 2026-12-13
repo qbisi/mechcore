@@ -17,7 +17,7 @@ serde.workspace = true
 serde_arrow = { version = "0.15.1", features = ["arrow-59"] }
 serde_json.workspace = true
 tempfile.workspace = true
-zip = { version = "6", default-features = false }
+zip = { version = "9", default-features = false }
 
 [dev-dependencies]
 schemars = "1"
