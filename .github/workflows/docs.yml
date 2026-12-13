@@ -8,6 +8,13 @@ on:
     branches: [master]
   pull_request:
 
+# As in ci: a branch's newest push cancels superseded runs on the same branch,
+# while each mainline commit gets its own group so back-to-back merges cannot
+# silence an earlier push.
+concurrency:
+  group: docs-${{ github.ref }}-${{ github.ref == 'refs/heads/master' && github.sha || 'head' }}
+  cancel-in-progress: true
+
 jobs:
   docs:
     runs-on: ubuntu-latest
@@ -22,4 +29,8 @@ jobs:
       # `assets/models/` is the player's sprites exported as SVG, so a sprite changed
       # without its files fails here. Node comes with the runner.
       - run: node scripts/player/export-models.mjs --check
-      - run: node --test crates/player/tests/snapshot.test.mjs
+      - run: node --test crates/player/tests/*.test.mjs
+      # Game-free standard-library unit tests for repository scripts.
+      - run: python3 -m unittest discover -s scripts -p 'test_*.py'
+      - run: python3 -m unittest discover -s scripts/corpus -p 'test_*.py'
+      - run: python3 -m unittest discover -s scripts/decomp -p 'test_*.py'
