@@ -118,18 +118,31 @@ mechcore rpc [--parallel <N>]
 
 ### `convert`（请求）
 
-纯内存静态文档转换，从给定文档内容解析、提取并导出可直接送入 `act`/`simulate` 的独立 `kind: state` JSON 对象。服务端按内容自动识别源文档 `kind`，不读写本地磁盘文件，也不执行战斗模拟。
+纯内存静态文档转换，从给定文档内容解析、提取并导出规范 JSON 对象（目标为 `"state"`、`"layout"`、`"fight"` 或 `"match"`）。服务端按内容自动识别源文档 `kind`，不读写本地磁盘文件，也不执行战斗模拟。
 
 - **Params**：
-  - `input`（必填，`string | object`）：源文档内容。通常为 UTF-8 YAML/JSON 文档字符串（如直接读入的 `match.yaml` 或 `state.yaml` 文本），也接受已解析的 `kind: state` JSON 对象（用于校验及紧凑/展开形态互转）。不接受本地文件路径；
-  - `to`（必填，常量 `"state"`）：目标导出形态；
-  - `round`（可选 `i32`）：仅当 `input` 为 `kind: match` 时合法（对 `kind: state` 传入按 `-32602` `usage` 拒绝）。指定提取第 `round` 回合（完整对局支持 `0`，截断对局支持流内存在的任意回合）；省略时选取流中最后一个 `state` 段（无论流止于 `state`、`action` 还是 `result`）；
-  - `apply_actions`（可选布尔值，默认 `false`）：仅当 `input` 为 `kind: match` 时合法（对 `kind: state` 传入按 `-32602` `usage` 拒绝）。`false` 导出所选回合的**开局态**；`true` 将所选回合已记录的 `action` 序列应用于该回合开局态，导出**部署终态**（若所选回合尚无 `action` 段或决策不合法按 `refused` 拒绝）；
-  - `expanded`（可选布尔值，默认 `true`）：控制返回的 `state` 形态；`true` 输出展开 `tech_loadout`、完整 `reinforce_pool` 并为可展开的 `battle_skills` 附带 `sub_effects`（见 [state.md](../document/state.md#4-展开态战场技能与-sub_effects-字段)）；`false` 输出规范紧凑形态（省略 `sub_effects`）。
+  - `input`（必填，`string | object`）：源文档内容。通常为 UTF-8 YAML/JSON 文档字符串（如直接读入的 `match.yaml`、`state.yaml`、`layout.yaml` 或 `fight.yaml` 文本）；当目标为 `"state"`、`"layout"` 或 `"fight"` 时也接受与源文档对应的已解析 JSON 对象（目标 `"match"` 仅接受多段 YAML 字符串）。不接受本地文件路径；
+  - `to`（必填，`"state" | "layout" | "fight" | "match"`）：目标导出形态；
+  - `round`（可选 `i32`）：仅当 `input` 为 `kind: match` 且 `to` 为 `"state"` 或 `"layout"` 时合法（其他组合按 `-32602` `usage` 拒绝）。
+    - `to: "state"`：提取第 `round` 回合（完整对局支持 `0`，截断对局支持流内存在的任意回合）；省略时选取流中最后一个 `state` 段（无论流止于 `state`、`action` 还是 `result`）；
+    - `to: "layout"`：将对局第 `round`（须 `>= 1` 且已包含该回合决策与对应增援前提）部署终态投影为独立布局；省略时选取流中最后一个正回合的完整回合。
+  - `apply_actions`（可选布尔值，默认 `false`）：仅当 `input` 为 `kind: match` 且 `to: "state"` 时合法（其他组合按 `-32602` `usage` 拒绝）。`false` 导出所选回合的**开局态**；`true` 将所选回合已记录的 `action` 序列应用于该回合开局态，导出**部署终态**（若所选回合尚无 `action` 段或决策不合法按 `refused` 拒绝）；
+  - `expanded`（可选布尔值，默认 `true`）：适用于 `to` 为 `"state"`、`"layout"` 或 `"fight"`（对 `to: "match"` 显式传入按 `-32602` `usage` 拒绝）。
+    - `to: "state"`：`true` 输出展开 `tech_loadout`、完整 `reinforce_pool` 并为可展开的 `battle_skills` 附带 `sub_effects`（见 [state.md](../document/state.md#4-展开态战场技能与-sub_effects-字段)）；`false` 输出规范紧凑形态（省略 `sub_effects`）；
+    - `to: "layout"`：`true` 为可展开的 `battle_skills` 与站位 `sticky_oil_bomb` 附带 `sub_effects`；`false` 省略 `sub_effects`；
+    - `to: "fight"`：`true` 输出展开战前 `battle_skills`/`sub_effects` 与完整展开 `outcome`；`false` 裁剪 `sub_effects` 与展开战损统计，输出紧凑形态。
 - **转换与展开规则**：
   - **`match` → `state`**：将对局头文件中的规则不变量（`build`、`reinforce`、`max_round`、`map_id`、`seed`、双边 `tech_loadout`）并入所选回合的 `state`，丢弃展示溯源字段（`source`、`name`、`elo_score`）。当 `round == 0` 且 `apply_actions == false` 时产出第 0 回合独立开局态；当 `reinforce == true` 且 `expanded == true` 时，`round == 0` 导出由 `seed` 初始化的初始普通增援池，`round >= 1` 依据初始池与当回合 `reinforce_pool` 差值展开完整活跃列表 `initial \ removed ∪ added`；当 `reinforce == false` 时省略 `reinforce_pool`。允许导出流内任意合法存在的回合（包括末回合核心已归零的终局状态）。
   - **`state` → `state`**：解析并校验独立 `kind: state`。`expanded == true` 时若存在 `tech_loadout` 则完整展开（原文档省略时保持省略）；当 `reinforce == true` 时，若源文档已有展开数组 `reinforce_pool` 则校验排序后输出，若为紧凑差值映射或省略则依据 `state.seed` 展开全量列表（缺失 `seed` 时无法推算初始池，按 `-32001` `refused` 拒绝）。
-  - **构建校验**：输入声明的 `build` 缺省视为 `GAME_VERSION`，若显式声明其他构建或空字符串，按 `-32001`（`refused`）拒绝（历史版本须先经 [`upgrade.md`](upgrade.md) 迁移）。
+  - **`layout` / `fight` / `match` → `layout`**：`layout` 原样规范化；`fight` 剥离 `outcome` 投影为布局；`match` 在验证开局与增援一致性后将目标回合决策投影为部署后布局。
+  - **`fight` → `fight`**：解析并校验独立 `kind: fight`，按 `expanded` 输出规范化展开态或紧凑态战斗文档。
+  - **`match` → `match`**：按多段对局流契约（见 [match.md](../document/match.md)）校验并拆分为结构化段对象：
+    - `header`：对局首段 `kind: match` 头对象；
+    - `opening_state`：若流中存在第 0 回合 `state` 段则为该对象，否则为 `null`；
+    - `opening`：若流中存在第 0 回合 `action` 段则为该对象，否则为 `null`；
+    - `rounds`：正回合数组，元素按回合顺序列出 `{"round": <i32>, "state": <object>, "actions": <object | null>}`；
+    - `result`：若流末存在 `kind: result` 终局段则为 `{"round": <i32>, "winner": "blue" | "red" | "draw", "blue": {"reactor_core": <i32>}, "red": {"reactor_core": <i32>}}`，否则为 `null`。
+  - **构建校验**：对所有 `to` 目标生效——输入声明的 `build` 缺省视为 `GAME_VERSION`，若显式声明其他构建或空字符串，按 `-32001`（`refused`）拒绝（历史版本须先经 [`upgrade.md`](upgrade.md) 迁移）。
 - **Result**：
   ```json
   {
@@ -154,15 +167,15 @@ mechcore rpc [--parallel <N>]
     }
   }
   ```
-  - `source_kind`：服务端识别出的源文档类型（`"match"` 或 `"state"`）；
-  - `state`：可直接填入 `act`/`simulate` 的 `params.context.state` 的独立 `kind: state` JSON 对象。
+  - `source_kind`：服务端识别出的源文档类型（`"match"`、`"state"`、`"layout"` 或 `"fight"`）；
+  - `<to>`：与参数 `to` 同名的字段（`"state"`、`"layout"`、`"fight"` 或 `"match"`），承载目标导出 JSON 对象。
 - **请求示例**：
   ```json
   {"jsonrpc":"2.0","id":1,"method":"convert","params":{"input":"kind: match\nbuild: <GAME_VERSION>\n...","to":"state","round":3,"apply_actions":false,"expanded":true}}
   ```
 - **拒绝与错误**：
-  - 未知 `to` 目标、对 `kind: state` 传入 `round` 或 `apply_actions`、参数类型错误：返回 `-32602`（`usage`）；
-  - 源文档类型不是 `match`/`state`（如 `layout`/`fight`/`action`）、YAML/结构解析失败、指定 `round` 不存在、`apply_actions: true` 但目标回合缺少 `action` 段或决策非法、以及 `expanded: true` 下紧凑 `reinforce_pool` 缺少 `seed`：返回 `-32001`（`refused`）。
+  - 未知 `to` 目标、在不支持的目标/源组合上显式传入 `round`/`apply_actions`/`expanded`、对 `to: "match"` 传入非字符串 `input` 或参数类型错误：返回 `-32602`（`usage`）；
+  - 源文档类型与目标不兼容（如 `layout` 转 `state`、`state` 转 `layout`、`layout` 转 `fight` 等）、YAML/结构解析失败、构建版本非当前 `GAME_VERSION`、指定 `round` 不存在、`apply_actions: true` 但目标回合缺少 `action` 段或决策非法、以及 `expanded: true` 下紧凑 `reinforce_pool` 缺少 `seed`：返回 `-32001`（`refused`）。
 
 ### `act`（请求）
 
@@ -337,6 +350,6 @@ mechcore rpc [--parallel <N>]
 ## 待决问题
 
 1. **候选动作枚举与跨回合推进方法**：是否在 `mechcore rpc` 中增设无状态的合法动作及依存费用枚举（`candidates`）和跨回合开局转移函数（`advance`）。
-2. **`convert` 扩展目标与 `layout` 直通**：`convert` 未来是否增设 `"problem"`（一次导出 `state` 与 `history`）或 `"layout"` 目标，以及 `simulate` 是否支持直接传入 `context: {"layout": <JSON object>}` 以便无需构造经济字段即可模拟孤立布局。
+2. **`convert` 扩展目标与 `layout` 直通**：`convert` 未来是否增设 `"problem"`（一次导出 `state` 与 `history`）目标，以及 `simulate` 是否支持直接传入 `context: {"layout": <JSON object>}` 以便无需构造经济字段即可模拟孤立布局。
 3. **独立服务端的只读快照缓存（`context/pin` 与 `context/unpin`）**：当独立调用方在同一局面上发起数百次反事实推演时，是否提供显式内容寻址句柄注册接口以省去重复解析开销。
 4. **`simulate` 编队标识对齐**：`simulate` 中的 `group_by: "formation"` 与 `opening_deaths` 是否应统一或并行提供与 `preview` 一致的布局编队标识（如 `"blue/unit/<index>"`），避免消费方在 MCFR 内部编号与部署索引之间二次映射。

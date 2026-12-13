@@ -247,6 +247,32 @@ pub(crate) fn expand_layout_side_yaml(
     Ok(())
 }
 
+/// Attaches expanded `battle_skills` `sub_effects` onto a serialized `layout::Side` JSON object.
+pub(crate) fn expand_layout_side_json(
+    side_map: &mut JsonMap<String, JsonValue>,
+    side: &crate::layout::Side,
+    round: i32,
+    team: u32,
+) -> Result<(), String> {
+    let Some(JsonValue::Array(seq)) = side_map.get_mut("battle_skills") else {
+        return Ok(());
+    };
+    let expanded_releases =
+        crate::skill_effects::expand_layout_releases(round, team, &side.battle_skills)?;
+    for (idx, item) in seq.iter_mut().enumerate() {
+        let Some(obj) = item.as_object_mut() else {
+            continue;
+        };
+        if let Some(Some(sub_effects)) = expanded_releases.get(idx) {
+            obj.insert(
+                "sub_effects".into(),
+                serde_json::to_value(sub_effects).map_err(|e| e.to_string())?,
+            );
+        }
+    }
+    Ok(())
+}
+
 /// Validates and strips expanded `battle_skills` `sub_effects` fields from `blue`/`red`
 /// in a `layout` or `fight` root YAML value before deserialization.
 pub(crate) fn normalize_expanded_layout_doc(root: &mut YamlValue) -> Result<(), String> {

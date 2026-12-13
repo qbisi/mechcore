@@ -1337,6 +1337,18 @@ pub fn canonical_yaml(fight: Fight) -> Result<String, String> {
     canonical_yaml_with(fight, crate::r#match::MatchFormat::Compact)
 }
 
+fn normalize_for_output(
+    fight: Fight,
+    format: crate::r#match::MatchFormat,
+) -> Result<Fight, String> {
+    crate::economy::require_current_build(Some(&fight.game_build))?;
+    validate(&fight)?;
+    Ok(match format {
+        crate::r#match::MatchFormat::Compact => fight.into_compact(),
+        crate::r#match::MatchFormat::Expanded => fight.normalized(),
+    })
+}
+
 /// Serializes a fight in canonical compact or expanded YAML.
 ///
 /// [`MatchFormat::Compact`](crate::match::MatchFormat::Compact) strips expanded
@@ -1353,12 +1365,7 @@ pub fn canonical_yaml_with(
     fight: Fight,
     format: crate::r#match::MatchFormat,
 ) -> Result<String, String> {
-    crate::economy::require_current_build(Some(&fight.game_build))?;
-    validate(&fight)?;
-    let fight = match format {
-        crate::r#match::MatchFormat::Compact => fight.into_compact(),
-        crate::r#match::MatchFormat::Expanded => fight.normalized(),
-    };
+    let fight = normalize_for_output(fight, format)?;
     let mut value = serde_yaml::to_value(&fight)
         .map_err(|error| format!("cannot serialize fight YAML: {error}"))?;
     if format == crate::r#match::MatchFormat::Expanded
@@ -1382,6 +1389,42 @@ pub fn canonical_yaml_with(
         }
     }
     crate::spelling::fight(&value)
+}
+
+/// Serializes a validated fight into canonical compact or expanded JSON.
+///
+/// # Errors
+///
+/// Returns an error when the fight is invalid, expansion fails, or the
+/// document cannot be serialized.
+pub fn to_json_value(
+    fight: Fight,
+    format: crate::r#match::MatchFormat,
+) -> Result<serde_json::Value, String> {
+    let fight = normalize_for_output(fight, format)?;
+    let mut value = serde_json::to_value(&fight)
+        .map_err(|error| format!("cannot serialize fight JSON: {error}"))?;
+    if format == crate::r#match::MatchFormat::Expanded
+        && let Some(root) = value.as_object_mut()
+    {
+        for (team, (side_name, side)) in [("blue", &fight.blue), ("red", &fight.red)]
+            .into_iter()
+            .enumerate()
+        {
+            if let Some(side_map) = root
+                .get_mut(side_name)
+                .and_then(serde_json::Value::as_object_mut)
+            {
+                crate::board::expand_layout_side_json(
+                    side_map,
+                    side,
+                    fight.round,
+                    u32::try_from(team).unwrap_or(0),
+                )?;
+            }
+        }
+    }
+    Ok(value)
 }
 
 #[derive(Deserialize)]

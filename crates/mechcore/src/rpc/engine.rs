@@ -450,15 +450,40 @@ struct ConvertParams {
     round: Option<i32>,
     #[serde(default)]
     apply_actions: Option<bool>,
-    #[serde(default = "default_true")]
-    expanded: bool,
+    #[serde(default)]
+    expanded: Option<bool>,
 }
 
-const fn default_true() -> bool {
-    true
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ConvertTarget {
+    State,
+    Layout,
+    Fight,
+    Match,
 }
 
-/// Executes stateless `convert` (`match` or `state` -> standalone JSON `state`).
+impl ConvertTarget {
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "state" => Some(Self::State),
+            "layout" => Some(Self::Layout),
+            "fight" => Some(Self::Fight),
+            "match" => Some(Self::Match),
+            _ => None,
+        }
+    }
+
+    const fn field(self) -> &'static str {
+        match self {
+            Self::State => "state",
+            Self::Layout => "layout",
+            Self::Fight => "fight",
+            Self::Match => "match",
+        }
+    }
+}
+
+/// Executes stateless `convert` (`state`, `layout`, `fight`, or `match` -> JSON).
 pub(crate) fn run_convert(params: Option<Value>, cancel: &AtomicBool) -> Result<Value, RpcError> {
     if cancel.load(Ordering::Relaxed) {
         return Err(RpcError::cancelled("convert"));
@@ -471,22 +496,40 @@ pub(crate) fn run_convert(params: Option<Value>, cancel: &AtomicBool) -> Result<
     };
     let params: ConvertParams = serde_json::from_value(params_val)
         .map_err(|e| RpcError::invalid_params("convert", Failure::usage(e.to_string())))?;
-    if params.to != "state" {
-        return Err(RpcError::invalid_params(
+    let target = ConvertTarget::parse(&params.to).ok_or_else(|| {
+        RpcError::invalid_params(
             "convert",
             Failure::usage(format!(
-                "unsupported convert target {:?}; expected \"state\"",
+                "unsupported convert target {:?}; expected \"state\", \"layout\", \"fight\", or \"match\"",
                 params.to
             )),
-        ));
-    }
-    let format = if params.expanded {
+        )
+    })?;
+    let format = if params.expanded.unwrap_or(true) {
         MatchFormat::Expanded
     } else {
         MatchFormat::Compact
     };
 
-    let (source_kind, converted_state) = match &params.input {
+    let (source_kind, converted) = match target {
+        ConvertTarget::State => convert_to_state(&params, format, cancel)?,
+        ConvertTarget::Layout => convert_to_layout(&params, format, cancel)?,
+        ConvertTarget::Fight => convert_to_fight(&params, format)?,
+        ConvertTarget::Match => convert_to_match(&params, cancel)?,
+    };
+
+    Ok(json!({
+        "source_kind": source_kind,
+        target.field(): converted,
+    }))
+}
+
+fn convert_to_state(
+    params: &ConvertParams,
+    format: MatchFormat,
+    cancel: &AtomicBool,
+) -> Result<(&'static str, Value), RpcError> {
+    match &params.input {
         Value::Object(obj) => {
             if obj.get("kind").and_then(Value::as_str) != Some("state") {
                 return Err(RpcError::from_failure(
@@ -497,7 +540,7 @@ pub(crate) fn run_convert(params: Option<Value>, cancel: &AtomicBool) -> Result<
             reject_match_only_opts(params.round, params.apply_actions)?;
             let standalone = StandaloneState::from_json_value(&params.input)
                 .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?;
-            ("state", convert_standalone_state(&standalone, format)?)
+            Ok(("state", convert_standalone_state(&standalone, format)?))
         }
         Value::String(text) => {
             let bytes = text.as_bytes();
@@ -508,7 +551,7 @@ pub(crate) fn run_convert(params: Option<Value>, cancel: &AtomicBool) -> Result<
                     reject_match_only_opts(params.round, params.apply_actions)?;
                     let standalone = StandaloneState::from_yaml_bytes(bytes)
                         .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?;
-                    ("state", convert_standalone_state(&standalone, format)?)
+                    Ok(("state", convert_standalone_state(&standalone, format)?))
                 }
                 Kind::Match => {
                     let json_state = convert_match_to_state(
@@ -518,13 +561,102 @@ pub(crate) fn run_convert(params: Option<Value>, cancel: &AtomicBool) -> Result<
                         format,
                         cancel,
                     )?;
-                    ("match", json_state)
+                    Ok(("match", json_state))
+                }
+                other => Err(RpcError::from_failure(
+                    "convert",
+                    Failure::refused(format!(
+                        "convert does not accept {} documents; expected match or state",
+                        other.name()
+                    )),
+                )),
+            }
+        }
+        _ => Err(RpcError::invalid_params(
+            "convert",
+            Failure::usage("convert input must be a string or JSON object"),
+        )),
+    }
+}
+
+fn convert_to_layout(
+    params: &ConvertParams,
+    format: MatchFormat,
+    cancel: &AtomicBool,
+) -> Result<(&'static str, Value), RpcError> {
+    if params.apply_actions.is_some() {
+        return Err(RpcError::invalid_params(
+            "convert",
+            Failure::usage("apply_actions only applies when converting match to state"),
+        ));
+    }
+    let (source_kind, layout) = match &params.input {
+        Value::Object(obj) => {
+            if params.round.is_some() {
+                return Err(RpcError::invalid_params(
+                    "convert",
+                    Failure::usage("round only applies when input is kind: match"),
+                ));
+            }
+            let bytes = serde_json::to_vec(&params.input)
+                .map_err(|e| RpcError::from_failure("convert", Failure::failed(e.to_string())))?;
+            match obj.get("kind").and_then(Value::as_str) {
+                Some("layout") => (
+                    "layout",
+                    mechcore_document::parse_yaml(&bytes)
+                        .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?,
+                ),
+                Some("fight") => {
+                    let fight = mechcore_document::fight::parse_yaml(&bytes)
+                        .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?;
+                    ("fight", mechcore_document::fight::project(&fight))
+                }
+                _ => {
+                    return Err(RpcError::from_failure(
+                        "convert",
+                        Failure::refused("convert to layout only accepts layout, fight, or match"),
+                    ));
+                }
+            }
+        }
+        Value::String(text) => {
+            let bytes = text.as_bytes();
+            let kind = Kind::of(bytes)
+                .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?;
+            if kind != Kind::Match && params.round.is_some() {
+                return Err(RpcError::invalid_params(
+                    "convert",
+                    Failure::usage("round only applies when input is kind: match"),
+                ));
+            }
+            match kind {
+                Kind::Layout => (
+                    "layout",
+                    mechcore_document::parse_yaml(bytes)
+                        .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?,
+                ),
+                Kind::Fight => {
+                    let fight = mechcore_document::fight::parse_yaml(bytes)
+                        .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?;
+                    ("fight", mechcore_document::fight::project(&fight))
+                }
+                Kind::Match => {
+                    if cancel.load(Ordering::Relaxed) {
+                        return Err(RpcError::cancelled("convert"));
+                    }
+                    let stated_build = mechcore_document::upgrade::peek_build(bytes)
+                        .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?;
+                    mechcore_document::economy::require_current_build(stated_build.as_deref())
+                        .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?;
+                    let layout = crate::convert::match_layout(bytes, params.round)
+                        .map_err(|f| RpcError::from_failure("convert", f))?;
+                    ("match", layout)
                 }
                 other => {
                     return Err(RpcError::from_failure(
                         "convert",
                         Failure::refused(format!(
-                            "convert does not accept {} documents; expected match or state",
+                            "convert to layout does not accept {} documents; expected layout, fight, or match",
                             other.name()
                         )),
                     ));
@@ -538,11 +670,191 @@ pub(crate) fn run_convert(params: Option<Value>, cancel: &AtomicBool) -> Result<
             ));
         }
     };
+    let value = mechcore_document::layout::to_json_value(layout, format)
+        .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?;
+    Ok((source_kind, value))
+}
 
-    Ok(json!({
-        "source_kind": source_kind,
-        "state": converted_state,
-    }))
+fn convert_to_fight(
+    params: &ConvertParams,
+    format: MatchFormat,
+) -> Result<(&'static str, Value), RpcError> {
+    if params.round.is_some() || params.apply_actions.is_some() {
+        return Err(RpcError::invalid_params(
+            "convert",
+            Failure::usage("round and apply_actions only apply when input is kind: match"),
+        ));
+    }
+    let fight = match &params.input {
+        Value::Object(obj) => {
+            if obj.get("kind").and_then(Value::as_str) != Some("fight") {
+                return Err(RpcError::from_failure(
+                    "convert",
+                    Failure::refused("convert to fight only accepts kind: fight"),
+                ));
+            }
+            let bytes = serde_json::to_vec(&params.input)
+                .map_err(|e| RpcError::from_failure("convert", Failure::failed(e.to_string())))?;
+            mechcore_document::fight::parse_yaml(&bytes)
+                .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?
+        }
+        Value::String(text) => {
+            let bytes = text.as_bytes();
+            let kind = Kind::of(bytes)
+                .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?;
+            if kind != Kind::Fight {
+                return Err(RpcError::from_failure(
+                    "convert",
+                    Failure::refused(format!(
+                        "convert to fight does not accept {} documents; expected fight",
+                        kind.name()
+                    )),
+                ));
+            }
+            mechcore_document::fight::parse_yaml(bytes)
+                .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?
+        }
+        _ => {
+            return Err(RpcError::invalid_params(
+                "convert",
+                Failure::usage("convert input must be a string or JSON object"),
+            ));
+        }
+    };
+    let value = mechcore_document::fight::to_json_value(fight, format)
+        .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?;
+    Ok(("fight", value))
+}
+
+fn convert_to_match(
+    params: &ConvertParams,
+    cancel: &AtomicBool,
+) -> Result<(&'static str, Value), RpcError> {
+    if params.round.is_some() || params.apply_actions.is_some() || params.expanded.is_some() {
+        return Err(RpcError::invalid_params(
+            "convert",
+            Failure::usage(
+                "round, apply_actions, and expanded do not apply when converting to match",
+            ),
+        ));
+    }
+    let Value::String(text) = &params.input else {
+        return Err(RpcError::invalid_params(
+            "convert",
+            Failure::usage("convert to match requires a YAML match stream string"),
+        ));
+    };
+    let bytes = text.as_bytes();
+    let kind =
+        Kind::of(bytes).map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?;
+    if kind != Kind::Match {
+        return Err(RpcError::from_failure(
+            "convert",
+            Failure::refused(format!(
+                "convert to match does not accept {} documents; expected match",
+                kind.name()
+            )),
+        ));
+    }
+    if cancel.load(Ordering::Relaxed) {
+        return Err(RpcError::cancelled("convert"));
+    }
+    let segments = mechcore_document::r#match::segments(bytes)
+        .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?
+        .ok_or_else(|| {
+            RpcError::from_failure("convert", Failure::refused("input is not a match document"))
+        })?;
+    let stated_build = segments
+        .header
+        .get("build")
+        .and_then(serde_yaml::Value::as_str);
+    mechcore_document::economy::require_current_build(stated_build)
+        .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?;
+
+    let header = yaml_to_json(segments.header)
+        .map_err(|e| RpcError::from_failure("convert", Failure::failed(e)))?;
+    let opening_state = segments
+        .opening_state
+        .map(yaml_to_json)
+        .transpose()
+        .map_err(|e| RpcError::from_failure("convert", Failure::failed(e)))?;
+    let opening = segments
+        .opening
+        .map(yaml_to_json)
+        .transpose()
+        .map_err(|e| RpcError::from_failure("convert", Failure::failed(e)))?;
+    let mut rounds = Vec::with_capacity(segments.rounds.len());
+    for r in segments.rounds {
+        let state = yaml_to_json(r.state)
+            .map_err(|e| RpcError::from_failure("convert", Failure::failed(e)))?;
+        let actions = r
+            .actions
+            .map(yaml_to_json)
+            .transpose()
+            .map_err(|e| RpcError::from_failure("convert", Failure::failed(e)))?;
+        rounds.push(json!({
+            "round": r.round,
+            "state": state,
+            "actions": actions,
+        }));
+    }
+    let result = segments
+        .result
+        .map(|res| serde_json::to_value(res).map_err(|e| e.to_string()))
+        .transpose()
+        .map_err(|e| RpcError::from_failure("convert", Failure::failed(e)))?;
+
+    Ok((
+        "match",
+        json!({
+            "header": header,
+            "opening_state": opening_state,
+            "opening": opening,
+            "rounds": rounds,
+            "result": result,
+        }),
+    ))
+}
+
+fn yaml_to_json(value: serde_yaml::Value) -> Result<Value, String> {
+    match value {
+        serde_yaml::Value::Null => Ok(Value::Null),
+        serde_yaml::Value::Bool(b) => Ok(Value::Bool(b)),
+        serde_yaml::Value::Number(n) => {
+            if let Some(i) = n.as_i64() {
+                Ok(Value::Number(i.into()))
+            } else if let Some(u) = n.as_u64() {
+                Ok(Value::Number(u.into()))
+            } else if let Some(f) = n.as_f64() {
+                serde_json::Number::from_f64(f)
+                    .map(Value::Number)
+                    .ok_or_else(|| format!("non-finite YAML number: {n}"))
+            } else {
+                Err(format!("unsupported YAML number: {n}"))
+            }
+        }
+        serde_yaml::Value::String(s) => Ok(Value::String(s)),
+        serde_yaml::Value::Sequence(items) => items
+            .into_iter()
+            .map(yaml_to_json)
+            .collect::<Result<Vec<_>, _>>()
+            .map(Value::Array),
+        serde_yaml::Value::Mapping(entries) => {
+            let mut map = serde_json::Map::with_capacity(entries.len());
+            for (k, v) in entries {
+                let key = match k {
+                    serde_yaml::Value::String(s) => s,
+                    serde_yaml::Value::Number(n) => n.to_string(),
+                    serde_yaml::Value::Bool(b) => b.to_string(),
+                    serde_yaml::Value::Null => "null".to_owned(),
+                    other => return Err(format!("unsupported YAML mapping key: {other:?}")),
+                };
+                map.insert(key, yaml_to_json(v)?);
+            }
+            Ok(Value::Object(map))
+        }
+        serde_yaml::Value::Tagged(tagged) => yaml_to_json(tagged.value),
+    }
 }
 
 fn reject_match_only_opts(round: Option<i32>, apply_actions: Option<bool>) -> Result<(), RpcError> {
@@ -724,8 +1036,8 @@ struct ActParams {
     context: Value,
     #[serde(default)]
     actions: Option<ActActions>,
-    #[serde(default = "default_true")]
-    expanded: bool,
+    #[serde(default)]
+    expanded: Option<bool>,
 }
 
 fn deserialize_present_actions<'de, D: serde::Deserializer<'de>>(
@@ -815,7 +1127,7 @@ pub(crate) fn run_act(
     };
 
     let next = ctx.with_updated_sides(blue_state, red_state, [true, true]);
-    let format = if params.expanded {
+    let format = if params.expanded.unwrap_or(true) {
         MatchFormat::Expanded
     } else {
         MatchFormat::Compact

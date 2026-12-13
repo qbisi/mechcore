@@ -596,7 +596,10 @@ fn layout_to_replay(
 /// A round's decisions applied to the position it opened with, and that
 /// position projected: it is how a fight is run again without a recording
 /// being kept of one, which is why a match keeps none.
-fn match_layout(bytes: &[u8], round: Option<i32>) -> Result<mechcore_document::Layout, Failure> {
+pub(crate) fn match_layout(
+    bytes: &[u8],
+    round: Option<i32>,
+) -> Result<mechcore_document::Layout, Failure> {
     let stated_build = mechcore_document::upgrade::peek_build(bytes).map_err(Failure::refused)?;
     if !mechcore_document::upgrade::is_current_build(stated_build.as_deref()) {
         let upgraded = mechcore_document::upgrade::upgrade_match_turn(bytes, round)
