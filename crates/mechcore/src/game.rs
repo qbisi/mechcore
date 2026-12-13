@@ -175,7 +175,7 @@ fn with_session<T>(
 fn read_layout(path: &std::path::Path) -> Result<Value, Failure> {
     let text = std::fs::read_to_string(path)
         .map_err(|error| Failure::failed(format!("cannot read {}: {error}", path.display())))?;
-    serde_yaml::from_str(&text)
+    yaml_serde::from_str(&text)
         .map_err(|error| Failure::refused(format!("cannot parse {}: {error}", path.display())))
 }
 

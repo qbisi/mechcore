@@ -15,7 +15,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
-use serde_yaml::{Mapping, Value};
+use yaml_serde::{Mapping, Value};
 
 use crate::CompiledCatalog;
 use crate::build_catalog::AliasesCatalog;
@@ -36,7 +36,7 @@ use crate::opening::{Stated, StatedOpening, StatedSide};
 ///
 /// Returns an error if the bytes do not begin with a readable YAML mapping.
 pub fn peek_build(bytes: &[u8]) -> Result<Option<String>, String> {
-    let mut docs = serde_yaml::Deserializer::from_slice(bytes);
+    let mut docs = yaml_serde::Deserializer::from_slice(bytes);
     let Some(first) = docs.next() else {
         return Ok(None);
     };
@@ -70,7 +70,7 @@ pub fn is_current_build(stated: Option<&str>) -> bool {
 /// Returns an error if the document is not valid YAML or does not state `kind: layout`.
 pub fn format_syntactic_layout(bytes: &[u8]) -> Result<String, String> {
     let value: Value =
-        serde_yaml::from_slice(bytes).map_err(|error| format!("invalid layout YAML: {error}"))?;
+        yaml_serde::from_slice(bytes).map_err(|error| format!("invalid layout YAML: {error}"))?;
     if value.get("kind").and_then(Value::as_str) != Some("layout") {
         return Err("expected a layout document".into());
     }
@@ -91,7 +91,7 @@ where
     F: FnMut(&str) -> Result<String, String>,
 {
     let mut value: Value =
-        serde_yaml::from_slice(bytes).map_err(|error| format!("invalid fight YAML: {error}"))?;
+        yaml_serde::from_slice(bytes).map_err(|error| format!("invalid fight YAML: {error}"))?;
     if value.get("kind").and_then(Value::as_str) != Some("fight") {
         return Err("expected a fight document".into());
     }
@@ -127,7 +127,7 @@ where
 /// with `kind: match`.
 pub fn format_syntactic_match(bytes: &[u8]) -> Result<String, String> {
     let mut formatted = Vec::new();
-    for (index, doc) in serde_yaml::Deserializer::from_slice(bytes).enumerate() {
+    for (index, doc) in yaml_serde::Deserializer::from_slice(bytes).enumerate() {
         let value = Value::deserialize(doc)
             .map_err(|error| format!("match segment {} is not YAML: {error}", index + 1))?;
         if index == 0 && value.get("kind").and_then(Value::as_str) != Some("match") {
@@ -153,7 +153,7 @@ pub fn format_syntactic_match(bytes: &[u8]) -> Result<String, String> {
 pub fn upgrade_layout(bytes: &[u8]) -> Result<Layout, String> {
     let aliases = CompiledCatalog::aliases()?;
     let mut value: Value =
-        serde_yaml::from_slice(bytes).map_err(|error| format!("invalid layout YAML: {error}"))?;
+        yaml_serde::from_slice(bytes).map_err(|error| format!("invalid layout YAML: {error}"))?;
     let root = value
         .as_mapping_mut()
         .ok_or("layout document must be a YAML mapping")?;
@@ -167,7 +167,7 @@ pub fn upgrade_layout(bytes: &[u8]) -> Result<Layout, String> {
             rewrite_layout_side(side_map, aliases);
         }
     }
-    let layout: Layout = serde_yaml::from_value(value)
+    let layout: Layout = yaml_serde::from_value(value)
         .map_err(|error| format!("invalid upgraded layout: {error}"))?;
     compile_layout(layout.clone())?;
     Ok(layout)
@@ -194,7 +194,7 @@ pub struct FightUpgradeInput {
 pub fn upgrade_fight_input(bytes: &[u8]) -> Result<FightUpgradeInput, String> {
     let aliases = CompiledCatalog::aliases()?;
     let value: Value =
-        serde_yaml::from_slice(bytes).map_err(|error| format!("invalid fight YAML: {error}"))?;
+        yaml_serde::from_slice(bytes).map_err(|error| format!("invalid fight YAML: {error}"))?;
     let root = value
         .as_mapping()
         .ok_or("fight document must be a YAML mapping")?;
@@ -215,7 +215,7 @@ pub fn upgrade_fight_input(bytes: &[u8]) -> Result<FightUpgradeInput, String> {
     let has_trajectory = has_ticks;
     let outcome_was_expanded = root.get("outcome").is_some_and(raw_outcome_is_expanded);
     let asserts = match root.get("asserts") {
-        Some(raw) => serde_yaml::from_value::<Vec<Assert>>(raw.clone())
+        Some(raw) => yaml_serde::from_value::<Vec<Assert>>(raw.clone())
             .map_err(|error| format!("invalid fight asserts: {error}"))?,
         None => Vec::new(),
     };
@@ -255,7 +255,7 @@ pub fn upgrade_fight_input(bytes: &[u8]) -> Result<FightUpgradeInput, String> {
     layout_map.insert(Value::String("blue".into()), blue);
     layout_map.insert(Value::String("red".into()), red);
 
-    let layout: Layout = serde_yaml::from_value(Value::Mapping(layout_map))
+    let layout: Layout = yaml_serde::from_value(Value::Mapping(layout_map))
         .map_err(|error| format!("invalid upgraded fight layout: {error}"))?;
     compile_layout(layout.clone())?;
     Ok(FightUpgradeInput {
@@ -644,7 +644,7 @@ fn parse_upgraded_header(
     let map = raw
         .as_mapping()
         .ok_or("match header must be a YAML mapping")?;
-    let source: Source = serde_yaml::from_value(
+    let source: Source = yaml_serde::from_value(
         map.get("source")
             .cloned()
             .ok_or("match header is missing `source`")?,
@@ -877,7 +877,7 @@ fn parse_upgraded_opening_side(
         .cloned()
         .unwrap_or_else(|| Value::Sequence(Vec::new()));
     rewrite_constructions_seq(&mut constructions_val, aliases);
-    let constructions: Vec<StaticPlacement> = serde_yaml::from_value(constructions_val)
+    let constructions: Vec<StaticPlacement> = yaml_serde::from_value(constructions_val)
         .map_err(|error| format!("round 0 `{side_name}.constructions`: {error}"))?;
     Ok(OpeningStateSideParsed {
         reactor_core,

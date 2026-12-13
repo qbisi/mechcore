@@ -1420,11 +1420,11 @@ fn assert_three_way_expanded_parity(dir: &Path, layout_yaml: &str) -> (Value, St
 
     let fight_mcfr_yaml = fs::read_to_string(&fight_mcfr_path).unwrap();
     let fight_layout_yaml = fs::read_to_string(&fight_layout_path).unwrap();
-    let fight_mcfr: Value = serde_yaml::from_str(&fight_mcfr_yaml).unwrap();
-    let fight_layout: Value = serde_yaml::from_str(&fight_layout_yaml).unwrap();
+    let fight_mcfr: Value = yaml_serde::from_str(&fight_mcfr_yaml).unwrap();
+    let fight_layout: Value = yaml_serde::from_str(&fight_layout_yaml).unwrap();
     assert_eq!(fight_mcfr["outcome"], fight_layout["outcome"]);
 
-    let layout_val: Value = serde_yaml::from_str(layout_yaml).unwrap();
+    let layout_val: Value = yaml_serde::from_str(layout_yaml).unwrap();
     let req = json!({
         "jsonrpc": "2.0",
         "id": 1,
@@ -1524,7 +1524,7 @@ red:
         "{}",
         String::from_utf8_lossy(&fmt_compact.stderr)
     );
-    let compact_doc: Value = serde_yaml::from_slice(&fmt_compact.stdout).unwrap();
+    let compact_doc: Value = yaml_serde::from_slice(&fmt_compact.stdout).unwrap();
     assert!(compact_doc["outcome"]["blue"].get("score").is_none());
     assert!(compact_doc["outcome"]["blue"].get("towers").is_none());
     assert!(compact_doc["outcome"]["blue"].get("summons").is_none());

@@ -5,15 +5,15 @@
 //! decide spelling by the shape of a value and never by its field, so one
 //! document has one byte sequence and a new field needs no rule of its own.
 //!
-//! `serde_yaml` has no per-field style, so the documents are written here from
-//! the value `serde_yaml` would have written. A list item is what a document
+//! `yaml_serde` has no per-field style, so the documents are written here from
+//! the value `yaml_serde` would have written. A list item is what a document
 //! holds by the dozen or the thousand, whether an action, a formation or a
 //! terrain, and one line each keeps a document on a screen and makes a diff
 //! name the item that changed. A coordinate pair and an allocator are scalar
 //! mappings, so they fold too; a side, a shop or a technology list mixes
 //! shapes and stays a block.
 
-use serde_yaml::Value;
+use yaml_serde::Value;
 
 /// Writes one document in the normal form's spelling.
 ///
@@ -46,7 +46,7 @@ pub(crate) fn fight(root: &Value) -> Result<String, String> {
     let mut out = String::new();
     for (key, value) in fields {
         if key.as_str() != Some("asserts") {
-            let mut one = serde_yaml::Mapping::new();
+            let mut one = yaml_serde::Mapping::new();
             one.insert(key.clone(), value.clone());
             block_mapping(&one, 0, &mut out)?;
             continue;
@@ -115,7 +115,7 @@ pub(crate) fn fight(root: &Value) -> Result<String, String> {
 }
 
 fn block_mapping(
-    fields: &serde_yaml::Mapping,
+    fields: &yaml_serde::Mapping,
     indent: usize,
     out: &mut String,
 ) -> Result<(), String> {
@@ -184,7 +184,7 @@ pub(crate) fn flow(value: &Value, out: &mut String) -> Result<(), String> {
                     character.is_ascii_alphanumeric()
                         || matches!(character, '_' | '/' | '-' | '.' | ':')
                 })
-                && serde_yaml::from_str::<Value>(value).is_ok_and(|read| read == *value.as_str());
+                && yaml_serde::from_str::<Value>(value).is_ok_and(|read| read == *value.as_str());
             if plain {
                 out.push_str(value);
             } else {
@@ -227,7 +227,7 @@ pub(crate) fn flow(value: &Value, out: &mut String) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use serde_yaml::Value;
+    use yaml_serde::Value;
 
     fn written(value: &str) -> String {
         let mut out = String::new();

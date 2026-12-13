@@ -255,7 +255,7 @@ for line in sys.stdin:
         "{}",
         String::from_utf8_lossy(&state_res.stderr)
     );
-    let yaml_res: Value = serde_yaml::from_slice(&state_res.stdout).unwrap();
+    let yaml_res: Value = yaml_serde::from_slice(&state_res.stdout).unwrap();
     assert_eq!(yaml_res["round"], 1);
 }
 

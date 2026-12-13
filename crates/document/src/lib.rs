@@ -95,7 +95,7 @@ mod tests {
     use serde_json::{Value, json};
 
     fn yaml_fixture(source: &str) -> Value {
-        serde_yaml::from_str(source).unwrap()
+        yaml_serde::from_str(source).unwrap()
     }
 
     fn layout_with_blue_battle_skill(type_name: &str, positions: impl serde::Serialize) -> Value {
@@ -631,7 +631,7 @@ red:
         assert!(!written.contains("source: legacy"));
         assert_eq!(written.matches("source: joined").count(), 1);
         assert_eq!(
-            serde_yaml::from_str::<crate::layout::Layout>(&written).unwrap(),
+            yaml_serde::from_str::<crate::layout::Layout>(&written).unwrap(),
             layout
         );
         value["round"] = json!(1);

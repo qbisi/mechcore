@@ -718,9 +718,9 @@ pub fn stated(bytes: &[u8]) -> Result<Option<Stated>, String> {
     let stated_build = stream
         .header
         .get("build")
-        .and_then(serde_yaml::Value::as_str);
+        .and_then(yaml_serde::Value::as_str);
     crate::economy::require_current_build(stated_build)?;
-    let header: StatedHeader = serde_yaml::from_value(stream.header.clone())
+    let header: StatedHeader = yaml_serde::from_value(stream.header.clone())
         .map_err(|error| format!("match header is not readable: {error}"))?;
     let max_round = stated_header_max_round(&header)?;
     let has_opening = stream.opening_state.is_some();

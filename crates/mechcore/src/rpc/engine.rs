@@ -767,7 +767,7 @@ fn convert_to_match(
     let stated_build = segments
         .header
         .get("build")
-        .and_then(serde_yaml::Value::as_str);
+        .and_then(yaml_serde::Value::as_str);
     mechcore_document::economy::require_current_build(stated_build)
         .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?;
 
@@ -816,11 +816,11 @@ fn convert_to_match(
     ))
 }
 
-fn yaml_to_json(value: serde_yaml::Value) -> Result<Value, String> {
+fn yaml_to_json(value: yaml_serde::Value) -> Result<Value, String> {
     match value {
-        serde_yaml::Value::Null => Ok(Value::Null),
-        serde_yaml::Value::Bool(b) => Ok(Value::Bool(b)),
-        serde_yaml::Value::Number(n) => {
+        yaml_serde::Value::Null => Ok(Value::Null),
+        yaml_serde::Value::Bool(b) => Ok(Value::Bool(b)),
+        yaml_serde::Value::Number(n) => {
             if let Some(i) = n.as_i64() {
                 Ok(Value::Number(i.into()))
             } else if let Some(u) = n.as_u64() {
@@ -833,27 +833,27 @@ fn yaml_to_json(value: serde_yaml::Value) -> Result<Value, String> {
                 Err(format!("unsupported YAML number: {n}"))
             }
         }
-        serde_yaml::Value::String(s) => Ok(Value::String(s)),
-        serde_yaml::Value::Sequence(items) => items
+        yaml_serde::Value::String(s) => Ok(Value::String(s)),
+        yaml_serde::Value::Sequence(items) => items
             .into_iter()
             .map(yaml_to_json)
             .collect::<Result<Vec<_>, _>>()
             .map(Value::Array),
-        serde_yaml::Value::Mapping(entries) => {
+        yaml_serde::Value::Mapping(entries) => {
             let mut map = serde_json::Map::with_capacity(entries.len());
             for (k, v) in entries {
                 let key = match k {
-                    serde_yaml::Value::String(s) => s,
-                    serde_yaml::Value::Number(n) => n.to_string(),
-                    serde_yaml::Value::Bool(b) => b.to_string(),
-                    serde_yaml::Value::Null => "null".to_owned(),
+                    yaml_serde::Value::String(s) => s,
+                    yaml_serde::Value::Number(n) => n.to_string(),
+                    yaml_serde::Value::Bool(b) => b.to_string(),
+                    yaml_serde::Value::Null => "null".to_owned(),
                     other => return Err(format!("unsupported YAML mapping key: {other:?}")),
                 };
                 map.insert(key, yaml_to_json(v)?);
             }
             Ok(Value::Object(map))
         }
-        serde_yaml::Value::Tagged(tagged) => yaml_to_json(tagged.value),
+        yaml_serde::Value::Tagged(tagged) => yaml_to_json(tagged.value),
     }
 }
 

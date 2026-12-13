@@ -416,7 +416,7 @@ fn dealt_game(
     let loadout = if options.full_tech_loadout {
         economy.unit_technologies()
     } else {
-        mechcore_document::names::loadout::deserialize(serde_yaml::Deserializer::from_str(
+        mechcore_document::names::loadout::deserialize(yaml_serde::Deserializer::from_str(
             include_str!("../default-loadout.yaml"),
         ))
         .map_err(|error| Failure::failed(format!("cannot read the default loadout: {error}")))?

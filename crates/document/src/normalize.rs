@@ -137,7 +137,7 @@ pub fn match_yaml_with(
         && values
             .last()
             .and_then(|value| value.get("kind"))
-            .and_then(serde_yaml::Value::as_str)
+            .and_then(yaml_serde::Value::as_str)
             == Some("action")
     {
         values.pop();
@@ -1319,7 +1319,7 @@ mod tests {
         let closed = close(&opened, &expected);
         let actions = normalized(&opened, &closed);
         assert_eq!(actions, expected);
-        assert!(!serde_yaml::to_string(&actions).unwrap().contains("level:"));
+        assert!(!yaml_serde::to_string(&actions).unwrap().contains("level:"));
     }
 
     #[test]
@@ -1624,8 +1624,8 @@ mod tests {
                 .iter()
                 .all(|unit| unit.exp == Experience::at_level(0, &unit.type_name, 2))
         );
-        let written = serde_yaml::to_string(&closed).unwrap();
-        let mut read: SideState = serde_yaml::from_str(&written).unwrap();
+        let written = yaml_serde::to_string(&closed).unwrap();
+        let mut read: SideState = yaml_serde::from_str(&written).unwrap();
         read.shop = closed.shop;
         assert_eq!(normalized(&opened, &read), taken);
     }

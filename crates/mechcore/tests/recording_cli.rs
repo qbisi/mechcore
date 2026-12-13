@@ -321,7 +321,7 @@ fn a_formation_opens_the_simulated_fight_with_the_experience_its_layout_brings()
     // Each formation opens holding what the layout says, as the game's
     // recording of this layout does: the Marksmen gain the Arclight's
     // experience, and the Arclight ends with what it opened with.
-    let parsed: serde_yaml::Value = serde_yaml::from_str(&document).unwrap();
+    let parsed: yaml_serde::Value = yaml_serde::from_str(&document).unwrap();
     assert_eq!(parsed["blue"]["units"][0]["level"].as_i64(), Some(2));
     assert_eq!(parsed["blue"]["units"][0]["exp"].as_str(), Some("700/1465"));
     assert_eq!(
@@ -406,12 +406,12 @@ fn verify_fights_a_fight_document_again_and_names_what_differs() {
     assert_eq!(report["differences"], serde_json::json!([]));
 
     // One unit's experience moved: that path, both values.
-    let mut value: serde_yaml::Value = serde_yaml::from_str(&document).unwrap();
+    let mut value: yaml_serde::Value = yaml_serde::from_str(&document).unwrap();
     let exp = value["outcome"]["blue"]["units"][0]["exp"]
         .as_u64()
         .unwrap();
     value["outcome"]["blue"]["units"][0]["exp"] = (exp + 1).into();
-    let moved = serde_yaml::to_string(&value).unwrap();
+    let moved = yaml_serde::to_string(&value).unwrap();
     let (code, report) = verify("exp.yaml", &moved);
     assert_eq!(code, Some(1), "{report}");
     assert_eq!(report["valid"], false);
@@ -531,8 +531,8 @@ fn a_fight_converts_to_the_recording_it_pins() {
         String::from_utf8_lossy(&command.stdout)
     );
     let report: serde_json::Value = serde_json::from_slice(&command.stdout).unwrap();
-    let document: serde_yaml::Value =
-        serde_yaml::from_str(&fs::read_to_string(&fight).unwrap()).unwrap();
+    let document: yaml_serde::Value =
+        yaml_serde::from_str(&fs::read_to_string(&fight).unwrap()).unwrap();
     assert_eq!(
         report["hashes"]["result_hash"].as_str(),
         document["hash"]

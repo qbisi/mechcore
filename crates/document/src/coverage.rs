@@ -19,8 +19,8 @@ use crate::opening::{Stated, Stream};
 use crate::reinforcement::Verified;
 use crate::transition::{Unsettled, before_opening};
 use serde::Serialize;
-use serde_yaml::Value;
 use std::collections::BTreeMap;
+use yaml_serde::Value;
 
 /// What the fight decides, by field group. The fight runs between the
 /// decisions and the next opening, and nothing in a match document says what
@@ -479,7 +479,7 @@ fn group(path: &str) -> String {
 }
 
 fn to_value<T: Serialize>(value: &T) -> Value {
-    serde_yaml::to_value(value).unwrap_or(Value::Null)
+    yaml_serde::to_value(value).unwrap_or(Value::Null)
 }
 
 /// Every leaf of one side's position, by path.
