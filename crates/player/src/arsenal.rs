@@ -1,6 +1,7 @@
 //! Read-only skill slots and unequipped items held at deployment.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::OnceLock;
 
 use mechcore_document::{layout, r#match::SideState};
 use serde::{Deserialize, Serialize};
@@ -85,7 +86,7 @@ pub(crate) struct Catalog {
     images: BTreeMap<String, String>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 struct Asset {
     kind: String,
     name: String,
@@ -93,30 +94,52 @@ struct Asset {
     icon: String,
 }
 
-fn catalog() -> Result<Catalog, serde_json::Error> {
-    serde_json::from_str(include_str!("../web/arsenal.json"))
+fn catalog() -> Result<&'static Catalog, serde_json::Error> {
+    static CATALOG: OnceLock<Result<Catalog, String>> = OnceLock::new();
+    CATALOG
+        .get_or_init(|| {
+            serde_json::from_str(include_str!("../web/arsenal.json"))
+                .map_err(|error| error.to_string())
+        })
+        .as_ref()
+        .map_err(<serde_json::Error as serde::de::Error>::custom)
 }
 
 pub(crate) fn assets<'a>(
     panels: impl Iterator<Item = &'a Arsenal>,
 ) -> Result<Catalog, serde_json::Error> {
-    let mut catalog = catalog()?;
-    let mut skills = BTreeSet::new();
-    let mut equipment = BTreeSet::new();
+    let embedded = catalog()?;
+    let mut skill_ids = BTreeSet::new();
+    let mut equipment_ids = BTreeSet::new();
     for panel in panels {
-        skills.extend(panel.skills.iter().map(|slot| slot.id));
-        equipment.extend(panel.equipment.iter().map(|item| item.id));
+        skill_ids.extend(panel.skills.iter().map(|slot| slot.id));
+        equipment_ids.extend(panel.equipment.iter().map(|item| item.id));
     }
-    catalog.skills.retain(|id, _| skills.contains(id));
-    catalog.equipment.retain(|id, _| equipment.contains(id));
-    let images: BTreeSet<_> = catalog
-        .skills
+    let skills: BTreeMap<i32, Asset> = skill_ids
+        .into_iter()
+        .filter_map(|id| embedded.skills.get(&id).map(|asset| (id, asset.clone())))
+        .collect();
+    let equipment: BTreeMap<i32, Asset> = equipment_ids
+        .into_iter()
+        .filter_map(|id| embedded.equipment.get(&id).map(|asset| (id, asset.clone())))
+        .collect();
+    let image_names: BTreeSet<&str> = skills
         .values()
-        .chain(catalog.equipment.values())
+        .chain(equipment.values())
         .map(|asset| asset.icon.as_str())
         .collect();
-    catalog
-        .images
-        .retain(|name, _| images.contains(name.as_str()));
-    Ok(catalog)
+    let images: BTreeMap<String, String> = image_names
+        .into_iter()
+        .filter_map(|name| {
+            embedded
+                .images
+                .get(name)
+                .map(|data| (name.to_owned(), data.clone()))
+        })
+        .collect();
+    Ok(Catalog {
+        skills,
+        equipment,
+        images,
+    })
 }

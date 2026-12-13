@@ -100,15 +100,6 @@ impl SimulationCatalog {
         })
     }
 
-    /// Loads a fresh [`SimulationCatalog`] from the embedded catalog using `document`.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if any simulation table fails validation.
-    pub fn load_embedded(document: Arc<CompiledCatalog>) -> Result<Self> {
-        Self::from_document(document)
-    }
-
     /// Game build string this simulation catalog targets.
     #[must_use]
     pub fn build(&self) -> &str {
