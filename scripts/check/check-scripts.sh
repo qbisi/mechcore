@@ -4,12 +4,11 @@
 # This is what `.github/workflows/ci.yml` runs, given to a checkout, so a
 # branch is held to the same pins before it is pushed. The pins are the fight
 # documents under `tests/*/`, each fought again by the simulator and
-# compared with what the game recorded; `verify` reads them from standard
-# input, one path a line, and answers every fixture. One `verify` fights
-# its inputs one after another, so the fights are handed out one per process
-# across every processor, or `JOBS` processes when it is set. The checker
-# fails after every fixture finishes if any failed. Each process writes to
-# its own files, so long reports cannot interleave. After every process finishes, all reports are
+# compared with what the game recorded. `xargs -0 -P "$jobs" -n 1` hands each
+# fixture path to its own `mechcore verify` process across every processor, or
+# `JOBS` processes when it is set. The checker fails after every fixture
+# finishes if any failed. Each process writes to its own files, so long
+# reports cannot interleave. After every process finishes, all reports are
 # printed in fixture-path order and kept with stderr and exit codes.
 #
 #     scripts/check/check-scripts.sh                 against target/release/mechcore

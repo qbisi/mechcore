@@ -55,6 +55,9 @@ import tempfile
 import urllib.request
 import zipfile
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+import build_data  # noqa: E402
+
 SCRIPTS = pathlib.Path(__file__).resolve().parent / "ghidra"
 DEFAULT_GAME = pathlib.Path.home() / (
     "Library/Application Support/Steam/steamapps/common/Mechabellum/Mechabellum.app"
@@ -100,11 +103,23 @@ def sha256(path):
 
 
 def build_of(app):
-    info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+    plist = app / "Contents/Info.plist"
+    if not plist.is_file():
+        fail(f"{app}: no Contents/Info.plist")
+    info = plistlib.loads(plist.read_bytes())
     build = info.get("CFBundleShortVersionString")
     if not build or not re.fullmatch(r"[0-9]+(\.[0-9]+)+", build):
         fail(f"{app}: no build number in CFBundleShortVersionString ({build!r})")
     return build
+
+
+def resolve_build(step, game):
+    app = game or DEFAULT_GAME
+    if (app / "Contents/Info.plist").is_file():
+        return build_of(app)
+    if step == "decompile" and game is None:
+        return build_data.configured_build()
+    fail(f"{app}: no Contents/Info.plist")
 
 
 def require(program, install):
@@ -727,20 +742,25 @@ class InterfaceSlots:
 
 
 def main():
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--game", type=pathlib.Path, default=argparse.SUPPRESS, metavar="APP",
+                        help="installed Mechabellum.app")
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--game", type=pathlib.Path, default=DEFAULT_GAME)
+    parser.add_argument("--game", type=pathlib.Path, default=None, metavar="APP",
+                        help="installed Mechabellum.app")
     steps = parser.add_subparsers(dest="step", required=True)
-    prepare_step = steps.add_parser("prepare", help="make the Ghidra project for the build")
+    prepare_step = steps.add_parser("prepare", parents=[common], help="make the Ghidra project for the build")
     prepare_step.add_argument("--force", action="store_true", help="redo every part of it")
-    decompile_step = steps.add_parser("decompile", help="write named methods' C")
+    decompile_step = steps.add_parser("decompile", parents=[common], help="write named methods' C")
     decompile_step.add_argument("--out", type=pathlib.Path, help="copy each method's C here too")
     decompile_step.add_argument("--force", action="store_true", help="decompile methods the cache holds again")
     decompile_step.add_argument("methods", nargs="+", metavar="METHOD")
     args = parser.parse_args()
     work = work_root()
-    build_dir = work / "decomp" / build_of(args.game)
+    game = args.game or DEFAULT_GAME
+    build_dir = work / "decomp" / resolve_build(args.step, args.game)
     if args.step == "prepare":
-        prepare(args.game, build_dir, work, args.force)
+        prepare(game, build_dir, work, args.force)
     else:
         decompile(build_dir, args.methods, args.out, args.force)
     return 0

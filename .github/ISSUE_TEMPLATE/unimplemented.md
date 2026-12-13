@@ -11,7 +11,7 @@ assignees: ""
 Commit: `<commit>`
 
 ```sh
-cargo build --release -p mechcore --no-default-features
+cargo build --release -p mechcore
 target/release/mechcore convert layout.yaml --to mcfr
 ```
 
