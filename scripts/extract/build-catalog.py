@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Assemble the lossless, versioned `catalogs/<build>.json` from build exports.
+"""Assemble the single-version sharded catalog under `catalogs/` from build exports.
 
 Usage:
     uv run --with pyyaml python3 scripts/extract/build-catalog.py [--build BUILD] [--check] [--verbose]
 
 Runs the extraction stages under `scripts/extract/` in-process (sharing one
 loaded `scripts/build_data.py` export cache) into a temporary staging directory
-and assembles `catalogs/<build>.json`.
+and writes the eight fixed compact-leaf JSON shards under `catalogs/`.
 """
 
 from __future__ import annotations
@@ -504,7 +504,6 @@ def assemble_catalog(config_dir: Path, build: str) -> dict[str, Any]:
     return {
         "schema_version": meta.SCHEMA_VERSION,
         "build": build,
-        "rules": meta.RULES_POLICY,
         "constants": constants,
         "bindings": meta.SEMANTIC_BINDINGS,
         "units": units,
@@ -578,15 +577,15 @@ def main() -> None:
         help="Game build version (defaults to GAME_VERSION).",
     )
     parser.add_argument(
-        "--output",
+        "--output-dir",
         type=Path,
         default=None,
-        help="Output JSON path (defaults to catalogs/<build>.json).",
+        help="Output catalog directory (defaults to catalogs/).",
     )
     parser.add_argument(
         "--check",
         action="store_true",
-        help="Verify that the existing output file matches the assembled catalog byte-for-byte.",
+        help="Verify that all eight existing catalog shards match the assembled catalog byte-for-byte.",
     )
     parser.add_argument(
         "-v",
@@ -596,28 +595,40 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    output = args.output or (ROOT / "catalogs" / f"{args.build}.json")
+    output_dir = args.output_dir or (ROOT / "catalogs")
 
     with tempfile.TemporaryDirectory(prefix="mechcore-extract-") as tmp:
         staging = Path(tmp)
         run_extractors(staging, args.build, verbose=args.verbose)
         catalog = assemble_catalog(staging, args.build)
 
-    rendered = json.dumps(catalog, indent=2, ensure_ascii=False) + "\n"
+    shards = build_data.split_catalog_shards(catalog)
+    rendered = {
+        name: build_data.format_compact_leaf_json(payload) + "\n"
+        for name, payload in shards.items()
+    }
 
-    display = output.relative_to(ROOT) if output.is_relative_to(ROOT) else output
+    display_dir = output_dir.relative_to(ROOT) if output_dir.is_relative_to(ROOT) else output_dir
     if args.check:
-        if not output.exists():
-            sys.exit(f"{output} does not exist")
-        existing = output.read_text(encoding="utf-8")
-        if existing != rendered:
-            sys.exit(f"{output} differs from assembled catalog")
-        print(f"{display} agrees with the build's export byte for byte")
+        mismatches = []
+        for name, text in rendered.items():
+            path = output_dir / name
+            if not path.exists():
+                mismatches.append(f"{path} does not exist")
+            elif path.read_text(encoding="utf-8") != text:
+                mismatches.append(f"{path} differs from assembled catalog")
+        if mismatches:
+            sys.exit("\n".join(mismatches))
+        print(f"{display_dir}/ ({len(rendered)} shards) agrees with the build's export byte for byte")
         return
 
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(rendered, encoding="utf-8")
-    print(f"wrote {display} ({len(rendered):,} bytes)")
+    output_dir.mkdir(parents=True, exist_ok=True)
+    total_bytes = 0
+    for name, text in rendered.items():
+        path = output_dir / name
+        path.write_text(text, encoding="utf-8")
+        total_bytes += len(text.encode("utf-8"))
+    print(f"wrote {len(rendered)} shards under {display_dir}/ ({total_bytes:,} bytes)")
 
 
 if __name__ == "__main__":

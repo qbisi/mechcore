@@ -1351,8 +1351,8 @@ pub fn segment_values(game: &Match) -> Result<Vec<Value>, String> {
 /// # Errors
 /// Returns an error when a segment cannot be serialized.
 pub fn segment_values_with(game: &Match, format: MatchFormat) -> Result<Vec<Value>, String> {
-    let catalog = crate::CatalogRegistry::resolve_active_or_embedded(Some(&game.game_build))?;
-    catalog.scope_if_needed(|| values_of(&segments_of(game, format)?))
+    crate::economy::require_current_build(Some(&game.game_build))?;
+    values_of(&segments_of(game, format)?)
 }
 
 fn values_of(segments: &[Segment<'_>]) -> Result<Vec<Value>, String> {
@@ -1370,26 +1370,9 @@ fn values_of(segments: &[Segment<'_>]) -> Result<Vec<Value>, String> {
 /// # Errors
 /// Returns an error when the header cannot be serialized.
 pub fn header_value(game: &Match) -> Result<Value, String> {
-    let catalog = crate::CatalogRegistry::resolve_active_or_embedded(Some(&game.game_build))?;
-    catalog.scope_if_needed(|| {
-        serde_yaml::to_value(Segment::Match(header_of(game, MatchFormat::Compact)))
-            .map_err(|error| format!("cannot serialize match header: {error}"))
-    })
-}
-
-/// Round zero's opening state segment (`offers` and initial `constructions`).
-///
-/// # Errors
-/// Returns an error when the opening state cannot be serialized.
-pub fn opening_state_value(game: &Match) -> Result<Value, String> {
-    let catalog = crate::CatalogRegistry::resolve_active_or_embedded(Some(&game.game_build))?;
-    catalog.scope_if_needed(|| {
-        serde_yaml::to_value(Segment::State(StateKindSegment::Opening(opening_state_of(
-            game,
-            MatchFormat::Compact,
-        )?)))
-        .map_err(|error| format!("cannot serialize opening state: {error}"))
-    })
+    crate::economy::require_current_build(Some(&game.game_build))?;
+    serde_yaml::to_value(Segment::Match(header_of(game, MatchFormat::Compact)))
+        .map_err(|error| format!("cannot serialize match header: {error}"))
 }
 
 /// Reads a match document whole, or nothing when the file is not a match.
@@ -1405,27 +1388,7 @@ pub fn opening_state_value(game: &Match) -> Result<Value, String> {
 /// Returns an error when the stream's grammar is broken, a segment is not
 /// readable, or an opening names an offer its side was not dealt.
 pub fn read(bytes: &[u8]) -> Result<Option<Match>, String> {
-    read_with(bytes, None)
-}
-
-/// Reads a match document against an explicit [`crate::CatalogRegistry`].
-///
-/// # Errors
-///
-/// Returns an error when the stream's grammar is broken, a segment is not
-/// readable, its build is unregistered, or an opening names an offer its side was not dealt.
-pub fn read_in(bytes: &[u8], registry: &crate::CatalogRegistry) -> Result<Option<Match>, String> {
-    read_with(bytes, Some(registry))
-}
-
-fn read_with(
-    bytes: &[u8],
-    registry: Option<&crate::CatalogRegistry>,
-) -> Result<Option<Match>, String> {
-    let Some(stated) = (match registry {
-        Some(registry) => crate::opening::stated_in(bytes, registry)?,
-        None => crate::opening::stated(bytes)?,
-    }) else {
+    let Some(stated) = crate::opening::stated(bytes)? else {
         return Ok(None);
     };
     let side = |name: &str, side: crate::opening::StatedSide| {
@@ -2323,36 +2286,7 @@ mod tests {
             "build: another-version",
         );
         let error = super::read(foreign_yaml.as_bytes()).unwrap_err();
-        assert!(
-            error.contains("unsupported game build another-version"),
-            "{error}"
-        );
-
-        let default_json = crate::BuildCatalog::embedded_catalog_texts()
-            .iter()
-            .find(|(build, _)| *build == crate::game_build())
-            .unwrap()
-            .1;
-        let mut alt_value: serde_json::Value = serde_json::from_str(default_json).unwrap();
-        alt_value["build"] = serde_json::Value::String("another-version".into());
-        let alt_json = serde_json::to_string(&alt_value).unwrap();
-        let registry = crate::CatalogRegistry::from_json_entries(
-            crate::game_build(),
-            [
-                (crate::game_build(), default_json),
-                ("another-version", &alt_json),
-            ],
-        )
-        .unwrap();
-        let foreign = super::read_in(foreign_yaml.as_bytes(), &registry)
-            .unwrap()
-            .unwrap();
-        assert_eq!(foreign.game_build, "another-version");
-        let alt_catalog = registry.get("another-version").unwrap();
-        let foreign_canonical = alt_catalog
-            .scope(|| super::canonical_yaml(&foreign))
-            .unwrap();
-        assert!(foreign_canonical.contains("build: another-version"));
+        assert!(error.contains("unsupported game build"), "{error}");
     }
 
     #[test]

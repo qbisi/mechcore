@@ -208,15 +208,6 @@ impl CompiledLayout {
     }
 }
 
-pub(crate) fn load(
-    path: &Path,
-    catalog: &crate::SimulationCatalog,
-) -> Result<(Option<i32>, CompiledLayout, mechcore_document::Layout)> {
-    let bytes = read_file(path)?;
-    read(&bytes, catalog)
-        .map_err(|error| error.context(format!("cannot simulate layout {}", path.display())))
-}
-
 pub(crate) fn read_file(path: &Path) -> Result<Vec<u8>> {
     fs::read(path).map_err(|error| {
         Error::new(format!("failed to read {}: {error}", path.display()))
@@ -233,12 +224,10 @@ pub(crate) fn read(
     bytes: &[u8],
     catalog: &crate::SimulationCatalog,
 ) -> Result<(Option<i32>, CompiledLayout, mechcore_document::Layout)> {
-    catalog.document.scope_if_needed(|| {
-        prepare(
-            mechcore_document::parse_yaml(bytes).map_err(Error::new)?,
-            catalog,
-        )
-    })
+    prepare(
+        mechcore_document::parse_yaml(bytes).map_err(Error::new)?,
+        catalog,
+    )
 }
 
 /// Compile the same normal form that goes into the recording. The original
@@ -362,13 +351,11 @@ pub(crate) fn compile_with_seed(
     bytes: &[u8],
     catalog: &crate::SimulationCatalog,
 ) -> Result<(Option<i32>, CompiledLayout)> {
-    catalog.document.scope_if_needed(|| {
-        compile_deployment(
-            mechcore_document::parse_embedded_yaml(bytes).map_err(Error::new)?,
-            catalog,
-            false,
-        )
-    })
+    compile_deployment(
+        mechcore_document::parse_embedded_yaml(bytes).map_err(Error::new)?,
+        catalog,
+        false,
+    )
 }
 
 pub(crate) fn compile_deployment(
@@ -376,9 +363,7 @@ pub(crate) fn compile_deployment(
     catalog: &crate::SimulationCatalog,
     preview: bool,
 ) -> Result<(Option<i32>, CompiledLayout)> {
-    catalog.document.scope_if_needed(|| {
-        compile_deployment_with_units(layout, &catalog.config.units, catalog, preview)
-    })
+    compile_deployment_with_units(layout, &catalog.config.units, catalog, preview)
 }
 
 #[allow(

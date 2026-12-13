@@ -1,0 +1,3525 @@
+{
+  "technologies": {
+    "abyss": {
+      "dark_companion": {
+        "id": 12029,
+        "name": "Dark Companion",
+        "supply": 300,
+        "localization": {"en": "Dark Companion", "zh": "暗黑伙伴"},
+        "effect": {
+          "kind": "supportUnitTechnologies",
+          "production": {
+            "support_unit_id": 18,
+            "unit_level": 3,
+            "max_batch": 1,
+            "max_alive": 100,
+            "create_count_per_time": 1,
+            "start_time": 0,
+            "appear_type": 0,
+            "product_time": 1288490188,
+            "max_create_count": 0,
+            "create_duration": 4294967296000000,
+            "position_space": 1,
+            "unit_life_rate": 0,
+            "unit_damage_rate": 0,
+            "unit_attack_range_value": 0,
+            "intensify_mode": false,
+            "inherit_technology": true,
+            "positions": [{"x": 0, "z": 171798691840}]
+          }
+        }
+      },
+      "disintegration": {
+        "id": 11029,
+        "name": "Disintegration",
+        "supply": 350,
+        "localization": {"en": "Disintegration", "zh": "裂解"},
+        "effect": {"kind": "extraWeaponTechnologies"}
+      },
+      "photon_coating": {
+        "id": 180329,
+        "name": "Photon Coating",
+        "supply": 250,
+        "localization": {"en": "Photon Coating", "zh": "光子涂层"},
+        "effect": {
+          "kind": "buffTechnologies",
+          "buff_trigger": 1,
+          "buff_targets": [1],
+          "probability": 4294967296,
+          "buff_cycle": {"fly_type": 2},
+          "buff": {
+            "id": 4000,
+            "duration": 128849018880,
+            "divide": 0,
+            "additive": false,
+            "debuff": false,
+            "invincible": true,
+            "disable_technology": false,
+            "amplify_damage_rate": -1288490188,
+            "damage_rate": 0,
+            "speed_rate": 0,
+            "attack_range_value": 0,
+            "attack_range_rate": 0,
+            "max_life_rate": 0,
+            "step_time": 0,
+            "additive_effect": false,
+            "additive_condition": 0,
+            "additive_condition_param": 0,
+            "max_additive_stack": 0,
+            "clear_when_technologies_disabled": true,
+            "summon_unit": 0,
+            "summon_level_inherit": false,
+            "life_change_rate": 0,
+            "disable_recover": false,
+            "additive_reset_condition": 0
+          }
+        }
+      },
+      "range_enhancement": {
+        "id": 10229,
+        "name": "Range Enhancement",
+        "supply": 500,
+        "localization": {"en": "Range Enhancement", "zh": "射程强化"},
+        "effect": {"kind": "technologyDatas", "attack_range_value": [171798691840]}
+      },
+      "swarm_missiles": {
+        "id": 110291,
+        "name": "Swarm Missiles",
+        "supply": 500,
+        "localization": {"en": "Swarm Missiles", "zh": "蜂群导弹"},
+        "effect": {"kind": "extraWeaponTechnologies"}
+      },
+      "vertical_sweep": {
+        "id": 4329,
+        "name": "Vertical Sweep",
+        "supply": 350,
+        "localization": {"en": "Vertical Sweep", "zh": "纵扫"},
+        "effect": {
+          "kind": "sweepSkillIntensifyTechDatas",
+          "sweep_skill_id": 29001,
+          "sweep_width_value": 0,
+          "sweep_length_value": 0,
+          "sweep_perpendicular": false,
+          "sweep_reverse": false,
+          "sweep_fixed_direction": true,
+          "damage_rate": [2147483648]
+        }
+      },
+      "wreckage_recycling": {
+        "id": 2329,
+        "name": "Wreckage Recycling",
+        "supply": 200,
+        "localization": {"en": "Wreckage Recycling", "zh": "残骸利用"},
+        "effect": {
+          "kind": "wreckageRecoveryTechnologies",
+          "main_skill_effect": true,
+          "extra_skill_effect": true,
+          "wreckage": {"time": 8589934592, "distance": [250]},
+          "damage_rate": [1503238553]
+        }
+      }
+    },
+    "arclight": {
+      "anti_aircraft_ammunition": {
+        "id": 3115,
+        "name": "Anti-Aircraft Ammunition",
+        "supply": 300,
+        "localization": {"en": "Anti-Aircraft Ammunition", "zh": "防空弹药"},
+        "effect": {"kind": "airAttackTechnologyDatas", "extra_skill_effect": false}
+      },
+      "armor_enhancement": {
+        "id": 3015,
+        "name": "Armor Enhancement",
+        "supply": 100,
+        "localization": {"en": "Armor Enhancement", "zh": "装甲强化"},
+        "effect": {"kind": "armorStrengthenTechnologyDatas", "life_rate": [2147483648], "reduce_damage_value": [60, 120, 180, 240, 300, 360, 420, 480, 540]}
+      },
+      "charged_shot": {
+        "id": 10915,
+        "name": "Charged Shot",
+        "supply": 100,
+        "localization": {"en": "Charged Shot", "zh": "蓄能攻击"},
+        "effect": {"kind": "technologyDatas", "damage_rate": [12884901888], "attack_interval_rate": [1503238553]}
+      },
+      "electromagnetic_shot": {
+        "id": 1815,
+        "name": "Electromagnetic Shot",
+        "supply": 400,
+        "localization": {"en": "Electromagnetic Shot", "zh": "电磁弹"},
+        "effect": {
+          "kind": "buffTechnologies",
+          "buff_trigger": 0,
+          "buff_targets": [],
+          "probability": 4294967296,
+          "buff_cycle": {"fly_type": 2},
+          "buff": {
+            "id": 1015,
+            "duration": 7301444403,
+            "divide": 0,
+            "additive": false,
+            "debuff": true,
+            "invincible": false,
+            "disable_technology": true,
+            "amplify_damage_rate": 0,
+            "damage_rate": 0,
+            "speed_rate": -1717986918,
+            "attack_range_value": 0,
+            "attack_range_rate": 0,
+            "max_life_rate": 0,
+            "step_time": 0,
+            "additive_effect": false,
+            "additive_condition": 0,
+            "additive_condition_param": 0,
+            "max_additive_stack": 0,
+            "clear_when_technologies_disabled": true,
+            "summon_unit": 0,
+            "summon_level_inherit": false,
+            "life_change_rate": 0,
+            "disable_recover": false,
+            "additive_reset_condition": 0
+          }
+        }
+      },
+      "elite_marksman": {
+        "id": 10815,
+        "name": "Elite Marksman",
+        "supply": 400,
+        "localization": {"en": "Elite Marksman", "zh": "精英射手"},
+        "effect": {
+          "kind": "technologyDatas",
+          "damage_rate": [730144440, 1460288880, 2190433320, 2920577761, 3650722201, 4380866641, 5111011082, 5841155522, 6571299962],
+          "attack_range_value": [21474836480, 42949672960, 64424509440, 85899345920, 107374182400, 128849018880, 150323855360, 171798691840, 193273528320]
+        }
+      },
+      "range_enhancement": {
+        "id": 10215,
+        "name": "Range Enhancement",
+        "supply": 300,
+        "localization": {"en": "Range Enhancement", "zh": "射程强化"},
+        "effect": {"kind": "technologyDatas", "attack_range_value": [171798691840]}
+      },
+      "shockwave": {
+        "id": 4515,
+        "name": "Shockwave",
+        "supply": 250,
+        "localization": {"en": "Shockwave", "zh": "震荡波"},
+        "effect": {
+          "kind": "secondaryDamageIntensifyTechDatas",
+          "secondary_damage": 75,
+          "secondary_splash_range": 128849018880,
+          "secondary_hits_main_target": false,
+          "secondary_buffed": true,
+          "secondary_disables_technology": false,
+          "secondary_buff_id": 0,
+          "attack_range_value": [-21474836480]
+        }
+      }
+    },
+    "centurion": {
+      "dual_wield": {
+        "id": 110321,
+        "name": "Dual Wield",
+        "supply": 300,
+        "localization": {"en": "Dual Wield", "zh": "双持"},
+        "effect": {"kind": "extraWeaponTechnologies", "ignore_electric_effect": true, "attack_range_value": [-107374182400]}
+      },
+      "homing_missile": {
+        "id": 110322,
+        "name": "Homing Missile",
+        "supply": 250,
+        "localization": {"en": "Homing Missile", "zh": "追踪导弹"},
+        "effect": {"kind": "extraWeaponTechnologies"}
+      },
+      "melee_mode": {
+        "id": 5532,
+        "name": "Melee Mode",
+        "supply": 100,
+        "localization": {"en": "Melee Mode", "zh": "近战模式"},
+        "effect": {
+          "kind": "meleeModeTechData",
+          "melee_ammo": 20,
+          "melee_extra_ammo": 20,
+          "melee_skill": 32002,
+          "melee_life_rate": 12884901888,
+          "melee_damage_rate": 12884901888,
+          "melee_speed_value": 18,
+          "melee_recovers_life": true,
+          "melee_recovery_ignores_disable": true,
+          "ignore_electric_effect": true
+        }
+      },
+      "range_enhancement": {
+        "id": 10232,
+        "name": "Range Enhancement",
+        "supply": 300,
+        "localization": {"en": "Range Enhancement", "zh": "射程强化"},
+        "effect": {"kind": "technologyDatas", "attack_range_value": [171798691840]}
+      },
+      "reactive_armor": {
+        "id": 5132,
+        "name": "Reactive Armor",
+        "supply": 150,
+        "localization": {"en": "Reactive Armor", "zh": "反应装甲"},
+        "effect": {"kind": "reactiveArmorTechDatas", "reactive_armor_rate": -3435973836, "reactive_armor_count": 7}
+      },
+      "summon_hounds": {
+        "id": 1232,
+        "name": "Summon Hounds",
+        "supply": 200,
+        "localization": {"en": "Summon Hounds", "zh": "召唤猎犬"},
+        "effect": {
+          "kind": "supportUnitTechnologies",
+          "production": {
+            "support_unit_id": 28,
+            "unit_level": 3,
+            "max_batch": 1,
+            "max_alive": 100,
+            "create_count_per_time": 2,
+            "start_time": 4294967296,
+            "appear_type": 5,
+            "product_time": 0,
+            "max_create_count": 0,
+            "create_duration": 4294967296000000,
+            "position_space": 1,
+            "unit_life_rate": 0,
+            "unit_damage_rate": 0,
+            "unit_attack_range_value": 0,
+            "intensify_mode": false,
+            "inherit_technology": true,
+            "positions": [{"x": 85899345920, "z": 107374182400}, {"x": -85899345920, "z": 107374182400}]
+          }
+        }
+      }
+    },
+    "crawler": {
+      "acidic_explosion": {
+        "id": 2710,
+        "name": "Acidic Explosion",
+        "supply": 100,
+        "localization": {"en": "Acidic Explosion", "zh": "酸性爆炸"},
+        "effect": {
+          "kind": "deadAcidRangeItemTechnologyDatas",
+          "dead_acid": {
+            "range": 9,
+            "rounds": 1,
+            "buff": {
+              "id": 500001,
+              "duration": 4294967296,
+              "divide": 0,
+              "additive": false,
+              "debuff": true,
+              "invincible": false,
+              "disable_technology": false,
+              "amplify_damage_rate": 6442450944,
+              "damage_rate": 0,
+              "speed_rate": 0,
+              "attack_range_value": 0,
+              "attack_range_rate": 0,
+              "max_life_rate": 0,
+              "step_time": 2147483648,
+              "additive_effect": false,
+              "additive_condition": 0,
+              "additive_condition_param": 0,
+              "max_additive_stack": 0,
+              "clear_when_technologies_disabled": true,
+              "summon_unit": 0,
+              "summon_level_inherit": false,
+              "life_change_rate": -64424509,
+              "disable_recover": false,
+              "additive_reset_condition": 0
+            }
+          }
+        }
+      },
+      "impact_drill": {
+        "id": 10710,
+        "name": "Impact Drill",
+        "supply": 150,
+        "localization": {"en": "Impact Drill", "zh": "冲击钻头"},
+        "effect": {"kind": "technologyDatas", "damage_rate": [5368709120]}
+      },
+      "loose_formation": {
+        "id": 3510,
+        "name": "Loose Formation",
+        "supply": 250,
+        "localization": {"en": "Loose Formation", "zh": "松散队列"},
+        "effect": {"kind": "rVORadiusChangeTechnologyTechDatas", "rvo_move_radius": 14602888806, "rvo_near_target_threshold": 107374182400, "life_rate": [-1717986918]}
+      },
+      "mechanical_rage": {
+        "id": 10510,
+        "name": "Mechanical Rage",
+        "supply": 100,
+        "localization": {"en": "Mechanical Rage", "zh": "机械狂暴"},
+        "effect": {"kind": "technologyDatas", "speed_value": [5], "attack_interval_value": [-858993459]}
+      },
+      "replicate": {
+        "id": 180110,
+        "name": "Replicate",
+        "supply": 200,
+        "localization": {"en": "Replicate", "zh": "复制"},
+        "effect": {
+          "kind": "buffTechnologies",
+          "buff_trigger": 0,
+          "buff_targets": [],
+          "probability": 4294967296,
+          "buff_cycle": {"fly_type": 2},
+          "buff": {
+            "id": 2010,
+            "duration": 6442450944,
+            "divide": 0,
+            "additive": false,
+            "debuff": false,
+            "invincible": false,
+            "disable_technology": false,
+            "amplify_damage_rate": 0,
+            "damage_rate": 0,
+            "speed_rate": 0,
+            "attack_range_value": 0,
+            "attack_range_rate": 0,
+            "max_life_rate": 0,
+            "step_time": 0,
+            "additive_effect": false,
+            "additive_condition": 0,
+            "additive_condition_param": 0,
+            "max_additive_stack": 0,
+            "clear_when_technologies_disabled": true,
+            "summon_unit": -1,
+            "summon_level_inherit": false,
+            "life_change_rate": 0,
+            "disable_recover": false,
+            "additive_reset_condition": 0
+          }
+        }
+      },
+      "subterranean_blitz": {
+        "id": 2610,
+        "name": "Subterranean Blitz",
+        "supply": 350,
+        "localization": {"en": "Subterranean Blitz", "zh": "潜地行动"},
+        "effect": {
+          "kind": "burrowTechnologies",
+          "burrow_enters_underground": false,
+          "speed_value": [3],
+          "burrow_amplify_damage_rate": [-1503238553],
+          "burrow_relieve_distance": [214748364800]
+        }
+      }
+    },
+    "fang": {
+      "armor_piercing_bullets": {
+        "id": 10609,
+        "name": "Armor-Piercing Bullets",
+        "supply": 100,
+        "localization": {"en": "Armor-Piercing Bullets", "zh": "穿甲弹"},
+        "effect": {"kind": "technologyDatas", "damage_rate": [2147483648]}
+      },
+      "grenade_launcher": {
+        "id": 3109,
+        "name": "Grenade Launcher",
+        "supply": 100,
+        "localization": {"en": "Grenade Launcher", "zh": "榴弹发射器"},
+        "effect": {
+          "kind": "airAttackTechnologyDatas",
+          "extra_skill_effect": true,
+          "attack_range_value": [42949672960],
+          "splash_range_value": [30064771072],
+          "projectile_speed_value": [-601295421440]
+        }
+      },
+      "ignite": {
+        "id": 180209,
+        "name": "Ignite",
+        "supply": 100,
+        "localization": {"en": "Ignite", "zh": "引燃"},
+        "effect": {
+          "kind": "buffTechnologies",
+          "buff_trigger": 0,
+          "buff_targets": [],
+          "probability": 601295421,
+          "buff_cycle": {"fly_type": 2},
+          "buff": {
+            "id": 3000,
+            "duration": 8589934592,
+            "divide": 0,
+            "additive": false,
+            "debuff": true,
+            "invincible": false,
+            "disable_technology": false,
+            "amplify_damage_rate": 0,
+            "damage_rate": 0,
+            "speed_rate": 0,
+            "attack_range_value": 0,
+            "attack_range_rate": 0,
+            "max_life_rate": 0,
+            "step_time": 2147483648,
+            "additive_effect": false,
+            "additive_condition": 0,
+            "additive_condition_param": 0,
+            "max_additive_stack": 0,
+            "clear_when_technologies_disabled": true,
+            "summon_unit": 0,
+            "summon_level_inherit": false,
+            "life_change_rate": -128849018,
+            "disable_recover": true,
+            "additive_reset_condition": 0
+          }
+        }
+      },
+      "mechanical_rage": {
+        "id": 10509,
+        "name": "Mechanical Rage",
+        "supply": 250,
+        "localization": {"en": "Mechanical Rage", "zh": "机械狂暴"},
+        "effect": {"kind": "technologyDatas", "speed_value": [5], "attack_interval_value": [-2147483648]}
+      },
+      "portable_shield": {
+        "id": 209,
+        "name": "Portable Shield",
+        "supply": 450,
+        "localization": {"en": "Portable Shield", "zh": "随身护盾"},
+        "effect": {"kind": "energyShieldTechnologies"}
+      },
+      "range_enhancement": {
+        "id": 10209,
+        "name": "Range Enhancement",
+        "supply": 300,
+        "localization": {"en": "Range Enhancement", "zh": "射程强化"},
+        "effect": {"kind": "technologyDatas", "attack_range_value": [171798691840]}
+      }
+    },
+    "farseer": {
+      "aerial_specialization": {
+        "id": 3226,
+        "name": "Aerial Specialization",
+        "supply": 200,
+        "localization": {"en": "Aerial Specialization", "zh": "防空专精"},
+        "effect": {
+          "kind": "searchTargetSpecificDatas",
+          "air_target_score_offset": 30,
+          "ground_target_score_offset": 0,
+          "air_damage_change_rate": [3865470566],
+          "ground_damage_change_rate": [0]
+        }
+      },
+      "burst_mode": {
+        "id": 726,
+        "name": "Burst Mode",
+        "supply": 150,
+        "localization": {"en": "Burst Mode", "zh": "全弹发射"},
+        "effect": {
+          "kind": "multiAttackTechnologies",
+          "attack_interval_rate": [8589934592],
+          "projectile_count_value": [12],
+          "projectile_duration_value": [-429496729],
+          "projectile_random_range_value": [55834574848]
+        }
+      },
+      "electromagnetic_explosion": {
+        "id": 1826,
+        "name": "Electromagnetic Explosion",
+        "supply": 100,
+        "localization": {"en": "Electromagnetic Explosion", "zh": "电磁爆炸"},
+        "effect": {
+          "kind": "buffTechnologies",
+          "buff_trigger": 0,
+          "buff_targets": [],
+          "probability": 4294967296,
+          "buff_cycle": {"fly_type": 2},
+          "buff": {
+            "id": 1026,
+            "duration": 12884901888,
+            "divide": 0,
+            "additive": false,
+            "debuff": true,
+            "invincible": false,
+            "disable_technology": true,
+            "amplify_damage_rate": 0,
+            "damage_rate": 0,
+            "speed_rate": -1717986918,
+            "attack_range_value": 0,
+            "attack_range_rate": 0,
+            "max_life_rate": 0,
+            "step_time": 0,
+            "additive_effect": false,
+            "additive_condition": 0,
+            "additive_condition_param": 0,
+            "max_additive_stack": 0,
+            "clear_when_technologies_disabled": true,
+            "summon_unit": 0,
+            "summon_level_inherit": false,
+            "life_change_rate": 0,
+            "disable_recover": false,
+            "additive_reset_condition": 0
+          }
+        }
+      },
+      "missile_interceptor": {
+        "id": 3326,
+        "name": "Missile Interceptor",
+        "supply": 200,
+        "localization": {"en": "Missile Interceptor", "zh": "导弹拦截"},
+        "effect": {
+          "kind": "interceptMissileTechnologyDatas",
+          "intercept": {
+            "attack": 84700,
+            "range_max": 644245094400,
+            "range_min": 107374182400,
+            "prepare_time": 429496729,
+            "interval": 429496729,
+            "cooling_time": 0,
+            "rise_interval": 429496729,
+            "decline": 214748364,
+            "lower_limit": 1288490188,
+            "rise": 4294967,
+            "judgment_probability": 4294967296,
+            "weapon_count": 1,
+            "preemptive": false
+          }
+        }
+      },
+      "photon_emission": {
+        "id": 180326,
+        "name": "Photon Emission",
+        "supply": 400,
+        "localization": {"en": "Photon Emission", "zh": "光子投射"},
+        "effect": {
+          "kind": "buffTechnologies",
+          "buff_trigger": 1,
+          "buff_targets": [3, 2],
+          "probability": 4294967296,
+          "buff_cycle": {"range": 429496729600, "delay": 2576980377, "target_radius": true},
+          "buff": {
+            "id": 40000,
+            "duration": 85899345920,
+            "divide": 0,
+            "additive": false,
+            "debuff": false,
+            "invincible": true,
+            "disable_technology": false,
+            "amplify_damage_rate": -1288490188,
+            "damage_rate": 0,
+            "speed_rate": 0,
+            "attack_range_value": 0,
+            "attack_range_rate": 0,
+            "max_life_rate": 0,
+            "step_time": 0,
+            "additive_effect": false,
+            "additive_condition": 0,
+            "additive_condition_param": 0,
+            "max_additive_stack": 0,
+            "clear_when_technologies_disabled": true,
+            "summon_unit": 0,
+            "summon_level_inherit": false,
+            "life_change_rate": 0,
+            "disable_recover": false,
+            "additive_reset_condition": 0
+          }
+        }
+      },
+      "range_enhancement": {
+        "id": 10226,
+        "name": "Range Enhancement",
+        "supply": 300,
+        "localization": {"en": "Range Enhancement", "zh": "射程强化"},
+        "effect": {"kind": "technologyDatas", "attack_range_value": [171798691840]}
+      },
+      "scanning_radar": {
+        "id": 180526,
+        "name": "Scanning Radar",
+        "supply": 200,
+        "localization": {"en": "Scanning Radar", "zh": "搜索雷达"},
+        "effect": {
+          "kind": "buffTechnologies",
+          "buff_trigger": 1,
+          "buff_targets": [3, 2, 1],
+          "probability": 4294967296,
+          "buff_cycle": {"range": 429496729600, "interval": 8589934592, "distance_type": 2, "update_model": 1, "target_radius": true},
+          "buff": {
+            "id": 5026,
+            "duration": 8589934592,
+            "divide": 0,
+            "additive": false,
+            "debuff": false,
+            "invincible": false,
+            "disable_technology": false,
+            "amplify_damage_rate": 0,
+            "damage_rate": 0,
+            "speed_rate": 0,
+            "attack_range_value": 10,
+            "attack_range_rate": 0,
+            "max_life_rate": 0,
+            "step_time": 2147483648,
+            "additive_effect": false,
+            "additive_condition": 0,
+            "additive_condition_param": 0,
+            "max_additive_stack": 0,
+            "clear_when_technologies_disabled": true,
+            "summon_unit": 0,
+            "summon_level_inherit": false,
+            "life_change_rate": 0,
+            "disable_recover": false,
+            "additive_reset_condition": 0
+          }
+        }
+      }
+    },
+    "fire_badger": {
+      "counter_fire": {
+        "id": 180620,
+        "name": "Counter-Fire",
+        "supply": 200,
+        "localization": {"en": "Counter-Fire", "zh": "逆火 "},
+        "effect": {
+          "kind": "buffTechnologies",
+          "buff_trigger": 3,
+          "buff_targets": [1],
+          "probability": 4294967296,
+          "buff_cycle": {"fly_type": 2, "update_model": 1},
+          "buff": {
+            "id": 7020,
+            "duration": 85899345920,
+            "divide": 0,
+            "additive": false,
+            "debuff": false,
+            "invincible": false,
+            "disable_technology": false,
+            "amplify_damage_rate": 0,
+            "damage_rate": 0,
+            "speed_rate": 0,
+            "attack_range_value": 70,
+            "attack_range_rate": 0,
+            "max_life_rate": 0,
+            "step_time": 0,
+            "additive_effect": false,
+            "additive_condition": 0,
+            "additive_condition_param": 0,
+            "max_additive_stack": 0,
+            "clear_when_technologies_disabled": true,
+            "summon_unit": 0,
+            "summon_level_inherit": false,
+            "life_change_rate": 0,
+            "disable_recover": false,
+            "additive_reset_condition": 0
+          },
+          "life_rate": [2147483648]
+        }
+      },
+      "field_maintenance": {
+        "id": 920,
+        "name": "Field Maintenance",
+        "supply": 150,
+        "localization": {"en": "Field Maintenance", "zh": "战地维修"},
+        "effect": {
+          "kind": "autoRecoveryTechnologies",
+          "start_time": 0,
+          "auto_recovery_state_type": 0,
+          "life_rate": [1288490188],
+          "recovery_duration": [429496729],
+          "recovery_life_rate": [19327352]
+        }
+      },
+      "ignite": {
+        "id": 180220,
+        "name": "Ignite",
+        "supply": 100,
+        "localization": {"en": "Ignite", "zh": "引燃"},
+        "effect": {
+          "kind": "buffTechnologies",
+          "buff_trigger": 0,
+          "buff_targets": [],
+          "probability": 3006477107,
+          "buff_cycle": {"fly_type": 2},
+          "buff": {
+            "id": 3000,
+            "duration": 8589934592,
+            "divide": 0,
+            "additive": false,
+            "debuff": true,
+            "invincible": false,
+            "disable_technology": false,
+            "amplify_damage_rate": 0,
+            "damage_rate": 0,
+            "speed_rate": 0,
+            "attack_range_value": 0,
+            "attack_range_rate": 0,
+            "max_life_rate": 0,
+            "step_time": 2147483648,
+            "additive_effect": false,
+            "additive_condition": 0,
+            "additive_condition_param": 0,
+            "max_additive_stack": 0,
+            "clear_when_technologies_disabled": true,
+            "summon_unit": 0,
+            "summon_level_inherit": false,
+            "life_change_rate": -128849018,
+            "disable_recover": true,
+            "additive_reset_condition": 0
+          }
+        }
+      },
+      "napalm": {
+        "id": 820,
+        "name": "Napalm",
+        "supply": 250,
+        "localization": {"en": "Napalm", "zh": "液态火"},
+        "effect": {"kind": "fireIntensifyTechnologies", "life_rate": [-1288490188], "fire_range": [51539607552], "fire_life_time": [34359738368]}
+      },
+      "range_enhancement": {
+        "id": 10220,
+        "name": "Range Enhancement",
+        "supply": 300,
+        "localization": {"en": "Range Enhancement", "zh": "射程强化"},
+        "effect": {"kind": "technologyDatas", "attack_range_value": [171798691840]}
+      },
+      "scorching_charge": {
+        "id": 11020,
+        "name": "Scorching Charge",
+        "supply": 200,
+        "localization": {"en": "Scorching Charge", "zh": "焦土冲击"},
+        "effect": {"kind": "extraWeaponTechnologies", "life_rate": [3435973836]}
+      },
+      "scorching_fire": {
+        "id": 10620,
+        "name": "Scorching Fire",
+        "supply": 300,
+        "localization": {"en": "Scorching Fire", "zh": "高温火焰"},
+        "effect": {"kind": "technologyDatas", "damage_rate": [3650722201]}
+      }
+    },
+    "fortress": {
+      "anti_air_barrage": {
+        "id": 1105,
+        "name": "Anti-Air Barrage",
+        "supply": 200,
+        "localization": {"en": "Anti-Air Barrage", "zh": "防空弹幕"},
+        "effect": {"kind": "extraWeaponTechnologies"}
+      },
+      "armor_enhancement": {
+        "id": 3001,
+        "name": "Armor Enhancement",
+        "supply": 150,
+        "localization": {"en": "Armor Enhancement", "zh": "装甲强化"},
+        "effect": {"kind": "armorStrengthenTechnologyDatas", "life_rate": [2147483648], "reduce_damage_value": [60, 120, 180, 240, 300, 360, 420, 480, 540]}
+      },
+      "barrier": {
+        "id": 1001,
+        "name": "Barrier",
+        "supply": 500,
+        "localization": {"en": "Barrier", "zh": "保护屏障"},
+        "effect": {
+          "kind": "advancedEnergyShieldTechnologies",
+          "barrier_energy": [40000, 80000, 120000, 160000, 200000, 240000, 280000, 320000, 360000],
+          "barrier_radius": [60]
+        }
+      },
+      "doubleshot": {
+        "id": 701,
+        "name": "Doubleshot",
+        "supply": 100,
+        "localization": {"en": "Doubleshot", "zh": "双发"},
+        "effect": {"kind": "multiAttackTechnologies", "attack_interval_rate": [515396075], "projectile_count_value": [1]}
+      },
+      "elite_marksman": {
+        "id": 10801,
+        "name": "Elite Marksman",
+        "supply": 150,
+        "localization": {"en": "Elite Marksman", "zh": "精英射手"},
+        "effect": {
+          "kind": "technologyDatas",
+          "damage_rate": [1073741824, 2147483648, 3221225472, 4294967296, 5368709120, 6442450944, 7516192768, 8589934592, 9663676416],
+          "attack_range_value": [21474836480, 42949672960, 64424509440, 85899345920, 107374182400, 128849018880, 150323855360, 171798691840, 193273528320]
+        }
+      },
+      "fang_production": {
+        "id": 1201,
+        "name": "Fang Production",
+        "supply": 300,
+        "localization": {"en": "Fang Production", "zh": "尖牙制造"},
+        "effect": {
+          "kind": "supportUnitTechnologies",
+          "production": {
+            "support_unit_id": 9,
+            "unit_level": 0,
+            "max_batch": 3,
+            "max_alive": 100,
+            "create_count_per_time": 8,
+            "start_time": 4294967296,
+            "appear_type": 1,
+            "product_time": 0,
+            "max_create_count": 0,
+            "create_duration": 154618822656,
+            "position_space": 1,
+            "unit_life_rate": 0,
+            "unit_damage_rate": 0,
+            "unit_attack_range_value": 0,
+            "intensify_mode": false,
+            "inherit_technology": true,
+            "positions": []
+          }
+        }
+      },
+      "launcher_overload": {
+        "id": 10301,
+        "name": "Launcher Overload",
+        "supply": 150,
+        "localization": {"en": "Launcher Overload", "zh": "发射器过载"},
+        "effect": {"kind": "technologyDatas", "attack_range_value": [-85899345920], "attack_interval_rate": [-2147483648]}
+      },
+      "range_enhancement": {
+        "id": 10201,
+        "name": "Range Enhancement",
+        "supply": 300,
+        "localization": {"en": "Range Enhancement", "zh": "射程强化"},
+        "effect": {"kind": "technologyDatas", "attack_range_value": [171798691840]}
+      },
+      "rocket_punch": {"id": 110201, "name": "Rocket Punch", "supply": 300, "localization": {"en": "Rocket Punch", "zh": "火箭拳"}, "effect": {"kind": "extraWeaponTechnologies"}},
+      "solid_shot": {
+        "id": 10401,
+        "name": "Solid Shot",
+        "supply": 200,
+        "localization": {"en": "Solid Shot", "zh": "实心弹"},
+        "effect": {"kind": "technologyDatas", "attack_range_value": [257698037760], "attack_interval_value": [3006477107], "splash_range_value": [-8589934592]}
+      }
+    },
+    "hacker": {
+      "barrier": {
+        "id": 1014,
+        "name": "Barrier",
+        "supply": 400,
+        "localization": {"en": "Barrier", "zh": "保护屏障"},
+        "effect": {
+          "kind": "advancedEnergyShieldTechnologies",
+          "barrier_energy": [16000, 32000, 48000, 64000, 80000, 96000, 112000, 128000, 144000],
+          "barrier_radius": [50]
+        }
+      },
+      "electromagnetic_interference": {
+        "id": 1814,
+        "name": "Electromagnetic Interference",
+        "supply": 100,
+        "localization": {"en": "Electromagnetic Interference", "zh": "电磁干扰"},
+        "effect": {
+          "kind": "buffTechnologies",
+          "buff_trigger": 0,
+          "buff_targets": [],
+          "probability": 4294967296,
+          "buff_cycle": {"fly_type": 2},
+          "buff": {
+            "id": 1014,
+            "duration": 4294967296,
+            "divide": 0,
+            "additive": false,
+            "debuff": true,
+            "invincible": false,
+            "disable_technology": true,
+            "amplify_damage_rate": 0,
+            "damage_rate": 0,
+            "speed_rate": -1717986918,
+            "attack_range_value": 0,
+            "attack_range_rate": 0,
+            "max_life_rate": 0,
+            "step_time": 0,
+            "additive_effect": false,
+            "additive_condition": 0,
+            "additive_condition_param": 0,
+            "max_additive_stack": 0,
+            "clear_when_technologies_disabled": true,
+            "summon_unit": 0,
+            "summon_level_inherit": false,
+            "life_change_rate": 0,
+            "disable_recover": false,
+            "additive_reset_condition": 0
+          }
+        }
+      },
+      "enhanced_control": {
+        "id": 1714,
+        "name": "Enhanced Control",
+        "supply": 300,
+        "localization": {"en": "Enhanced Control", "zh": "强化控制"},
+        "effect": {"kind": "controllBeamLifeRecoveryTechnologies", "main_skill_effect": true, "extra_skill_effect": true, "control_recovery_rate": [4294967296]}
+      },
+      "multi_control": {
+        "id": 11014,
+        "name": "Multi Control",
+        "supply": 250,
+        "localization": {"en": "Multi Control", "zh": "多重控制"},
+        "effect": {"kind": "extraWeaponTechnologies", "all_weapon_reduce_damage_rate": -3564822855, "attack_range_value": [-107374182400]}
+      },
+      "range_enhancement": {
+        "id": 10214,
+        "name": "Range Enhancement",
+        "supply": 300,
+        "localization": {"en": "Range Enhancement", "zh": "射程强化"},
+        "effect": {"kind": "technologyDatas", "attack_range_value": [171798691840]}
+      }
+    },
+    "hound": {
+      "armor_enhancement": {
+        "id": 3028,
+        "name": "Armor Enhancement",
+        "supply": 250,
+        "localization": {"en": "Armor Enhancement", "zh": "装甲强化"},
+        "effect": {"kind": "armorStrengthenTechnologyDatas", "life_rate": [858993459], "reduce_damage_value": [60, 120, 180, 240, 300, 360, 420, 480, 540]}
+      },
+      "chamber_compression": {
+        "id": 180828,
+        "name": "Chamber Compression",
+        "supply": 250,
+        "localization": {"en": "Chamber Compression", "zh": "枪膛增压"},
+        "effect": {
+          "kind": "buffTechnologies",
+          "buff_trigger": 1,
+          "buff_targets": [1],
+          "probability": 4294967296,
+          "buff": {
+            "id": 8028,
+            "duration": 42945377992704,
+            "divide": 0,
+            "additive": false,
+            "debuff": false,
+            "invincible": false,
+            "disable_technology": false,
+            "amplify_damage_rate": 0,
+            "damage_rate": 279172874,
+            "speed_rate": 0,
+            "attack_range_value": 0,
+            "attack_range_rate": 0,
+            "max_life_rate": 0,
+            "step_time": 429496729,
+            "additive_effect": true,
+            "additive_condition": 1,
+            "additive_condition_param": 0,
+            "max_additive_stack": 0,
+            "clear_when_technologies_disabled": true,
+            "summon_unit": 0,
+            "summon_level_inherit": false,
+            "life_change_rate": 0,
+            "disable_recover": false,
+            "additive_reset_condition": 1
+          },
+          "attack_interval_value": [2576980377]
+        }
+      },
+      "fire_extinguisher": {
+        "id": 4228,
+        "name": "Fire Extinguisher",
+        "supply": 200,
+        "localization": {"en": "Fire Extinguisher", "zh": "消防装置"},
+        "effect": {"kind": "clearRangeItemTechDatas", "clear_radius": 40, "clear_range_item_types": [0, 3, 2]}
+      },
+      "incendiary_bomb": {
+        "id": 11028,
+        "name": "Incendiary Bomb",
+        "supply": 300,
+        "localization": {"en": "Incendiary Bomb", "zh": "燃烧弹"},
+        "effect": {"kind": "extraWeaponTechnologies"}
+      },
+      "mechanical_rage": {
+        "id": 10528,
+        "name": "Mechanical Rage",
+        "supply": 300,
+        "localization": {"en": "Mechanical Rage", "zh": "机械狂暴"},
+        "effect": {"kind": "technologyDatas", "speed_value": [4], "attack_interval_value": [-3435973836]}
+      },
+      "range_enhancement": {
+        "id": 10228,
+        "name": "Range Enhancement",
+        "supply": 300,
+        "localization": {"en": "Range Enhancement", "zh": "射程强化"},
+        "effect": {"kind": "technologyDatas", "attack_range_value": [171798691840]}
+      }
+    },
+    "marksman": {
+      "aerial_specialization": {
+        "id": 3202,
+        "name": "Aerial Specialization",
+        "supply": 250,
+        "localization": {"en": "Aerial Specialization", "zh": "防空专精"},
+        "effect": {
+          "kind": "searchTargetSpecificDatas",
+          "air_target_score_offset": 30,
+          "ground_target_score_offset": 0,
+          "air_damage_change_rate": [3865470566],
+          "ground_damage_change_rate": [0]
+        }
+      },
+      "assault_mode": {
+        "id": 10102,
+        "name": "Assault Mode",
+        "supply": 200,
+        "localization": {"en": "Assault Mode", "zh": "突击模式"},
+        "effect": {
+          "kind": "technologyDatas",
+          "life_rate": [21474836480],
+          "damage_rate": [2576980377],
+          "speed_value": [3],
+          "attack_range_value": [-300647710720],
+          "splash_range_value": [38654705664]
+        }
+      },
+      "doubleshot": {
+        "id": 702,
+        "name": "Doubleshot",
+        "supply": 250,
+        "localization": {"en": "Doubleshot", "zh": "双发"},
+        "effect": {"kind": "multiAttackTechnologies", "attack_interval_rate": [644245094], "projectile_count_value": [1]}
+      },
+      "electromagnetic_shot": {
+        "id": 1802,
+        "name": "Electromagnetic Shot",
+        "supply": 250,
+        "localization": {"en": "Electromagnetic Shot", "zh": "电磁弹"},
+        "effect": {
+          "kind": "buffTechnologies",
+          "buff_trigger": 0,
+          "buff_targets": [],
+          "probability": 4294967296,
+          "buff_cycle": {"fly_type": 2},
+          "buff": {
+            "id": 1002,
+            "duration": 17179869184,
+            "divide": 0,
+            "additive": false,
+            "debuff": true,
+            "invincible": false,
+            "disable_technology": true,
+            "amplify_damage_rate": 0,
+            "damage_rate": 0,
+            "speed_rate": -1717986918,
+            "attack_range_value": 0,
+            "attack_range_rate": 0,
+            "max_life_rate": 0,
+            "step_time": 0,
+            "additive_effect": false,
+            "additive_condition": 0,
+            "additive_condition_param": 0,
+            "max_additive_stack": 0,
+            "clear_when_technologies_disabled": true,
+            "summon_unit": 0,
+            "summon_level_inherit": false,
+            "life_change_rate": 0,
+            "disable_recover": false,
+            "additive_reset_condition": 0
+          }
+        }
+      },
+      "elite_marksman": {
+        "id": 10802,
+        "name": "Elite Marksman",
+        "supply": 400,
+        "localization": {"en": "Elite Marksman", "zh": "精英射手"},
+        "effect": {
+          "kind": "technologyDatas",
+          "damage_rate": [730144440, 1460288880, 2190433320, 2920577761, 3650722201, 4380866641, 5111011082, 5841155522, 6571299962],
+          "attack_range_value": [21474836480, 42949672960, 64424509440, 85899345920, 107374182400, 128849018880, 150323855360, 171798691840, 193273528320]
+        }
+      },
+      "quick_reload": {
+        "id": 10402,
+        "name": "Quick Reload",
+        "supply": 150,
+        "localization": {"en": "Quick Reload", "zh": "快速弹夹"},
+        "effect": {"kind": "technologyDatas", "damage_rate": [-2576980377], "attack_interval_rate": [-2147483648]}
+      },
+      "range_enhancement": {
+        "id": 10202,
+        "name": "Range Enhancement",
+        "supply": 300,
+        "localization": {"en": "Range Enhancement", "zh": "射程强化"},
+        "effect": {"kind": "technologyDatas", "attack_range_value": [171798691840]}
+      },
+      "shooting_squad": {
+        "id": 1202,
+        "name": "Shooting Squad",
+        "supply": 300,
+        "localization": {"en": "Shooting Squad", "zh": "射击小队"},
+        "effect": {
+          "kind": "supportUnitTechnologies",
+          "production": {
+            "support_unit_id": 9,
+            "unit_level": 3,
+            "max_batch": 0,
+            "max_alive": 100,
+            "create_count_per_time": 4,
+            "start_time": 4294967296,
+            "appear_type": 5,
+            "product_time": 0,
+            "max_create_count": 0,
+            "create_duration": 4294967296000000,
+            "position_space": 1,
+            "unit_life_rate": 0,
+            "unit_damage_rate": 0,
+            "unit_attack_range_value": 0,
+            "intensify_mode": false,
+            "inherit_technology": true,
+            "positions": [
+              {"x": 85899345920, "z": 85899345920},
+              {"x": 42949672960, "z": 85899345920},
+              {"x": 0, "z": 85899345920},
+              {"x": -42949672960, "z": 85899345920},
+              {"x": -85899345920, "z": 85899345920}
+            ]
+          }
+        }
+      }
+    },
+    "melting_point": {
+      "armor_enhancement": {
+        "id": 3004,
+        "name": "Armor Enhancement",
+        "supply": 100,
+        "localization": {"en": "Armor Enhancement", "zh": "装甲强化"},
+        "effect": {"kind": "armorStrengthenTechnologyDatas", "life_rate": [2147483648], "reduce_damage_value": [60, 120, 180, 240, 300, 360, 420, 480, 540]}
+      },
+      "crawler_production": {
+        "id": 1204,
+        "name": "Crawler Production",
+        "supply": 300,
+        "localization": {"en": "Crawler Production", "zh": "爬虫制造"},
+        "effect": {
+          "kind": "supportUnitTechnologies",
+          "production": {
+            "support_unit_id": 10,
+            "unit_level": 0,
+            "max_batch": 3,
+            "max_alive": 100,
+            "create_count_per_time": 8,
+            "start_time": 4294967296,
+            "appear_type": 1,
+            "product_time": 0,
+            "max_create_count": 0,
+            "create_duration": 154618822656,
+            "position_space": 1,
+            "unit_life_rate": 0,
+            "unit_damage_rate": 0,
+            "unit_attack_range_value": 0,
+            "intensify_mode": false,
+            "inherit_technology": true,
+            "positions": []
+          }
+        }
+      },
+      "electromagnetic_barrage": {
+        "id": 1106,
+        "name": "Electromagnetic Barrage",
+        "supply": 300,
+        "localization": {"en": "Electromagnetic Barrage", "zh": "电磁弹幕"},
+        "effect": {"kind": "extraWeaponTechnologies"}
+      },
+      "energy_absorption": {
+        "id": 304,
+        "name": "Energy Absorption",
+        "supply": 200,
+        "localization": {"en": "Energy Absorption", "zh": "能量汲取"},
+        "effect": {
+          "kind": "lifestealTechnologies",
+          "main_skill_effect": true,
+          "extra_skill_effect": false,
+          "life_rate": [2576980377],
+          "lifesteal_multiplier": [3435973836]
+        }
+      },
+      "energy_diffraction": {
+        "id": 1107,
+        "name": "Energy Diffraction",
+        "supply": 150,
+        "localization": {"en": "Energy Diffraction", "zh": "能量散射"},
+        "effect": {"kind": "extraWeaponTechnologies", "all_weapon_reduce_damage_rate": -3564822855, "attack_range_value": [-128849018880]}
+      },
+      "range_enhancement": {
+        "id": 10204,
+        "name": "Range Enhancement",
+        "supply": 300,
+        "localization": {"en": "Range Enhancement", "zh": "射程强化"},
+        "effect": {"kind": "technologyDatas", "attack_range_value": [171798691840]}
+      }
+    },
+    "mountain": {
+      "anti_aircraft_ammunition": {
+        "id": 312002,
+        "name": "Anti-Aircraft Ammunition",
+        "supply": 300,
+        "localization": {"en": "Anti-Aircraft Ammunition", "zh": "防空弹药"},
+        "effect": {"kind": "airAttackTechnologyDatas", "extra_skill_effect": false, "damage_rate": [-1717986918]}
+      },
+      "extended_range_ammo": {
+        "id": 1032002,
+        "name": "Extended Range Ammo",
+        "supply": 400,
+        "localization": {"en": "Extended Range Ammo", "zh": "增程炮弹"},
+        "effect": {"kind": "technologyDatas", "damage_rate": [-3221225472], "attack_range_value": [687194767360]}
+      },
+      "gun_launched_missile": {
+        "id": 11020021,
+        "name": "Gun-launched Missile",
+        "supply": 400,
+        "localization": {"en": "Gun-launched Missile", "zh": "炮射火箭"},
+        "effect": {"kind": "extraWeaponTechnologies"}
+      },
+      "mountain_plating": {
+        "id": 302002,
+        "name": "Mountain Plating",
+        "supply": 400,
+        "localization": {"en": "Mountain Plating", "zh": "巨山装甲"},
+        "effect": {"kind": "armorStrengthenTechnologyDatas", "reduce_damage_value": [700, 1400, 2100, 2800, 3500, 4200, 4900, 5600, 6300]}
+      },
+      "photon_loop": {
+        "id": 18032002,
+        "name": "Photon Loop",
+        "supply": 400,
+        "localization": {"en": "Photon Loop", "zh": "光子循环"},
+        "effect": {
+          "kind": "buffTechnologies",
+          "buff_trigger": 1,
+          "buff_targets": [1],
+          "probability": 4294967296,
+          "buff_cycle": {"interval": 128849018880, "fly_type": 2},
+          "buff": {
+            "id": 40002002,
+            "duration": 107374182400,
+            "divide": 0,
+            "additive": false,
+            "debuff": false,
+            "invincible": true,
+            "disable_technology": false,
+            "amplify_damage_rate": -1288490188,
+            "damage_rate": 0,
+            "speed_rate": 0,
+            "attack_range_value": 0,
+            "attack_range_rate": 0,
+            "max_life_rate": 0,
+            "step_time": 0,
+            "additive_effect": false,
+            "additive_condition": 0,
+            "additive_condition_param": 0,
+            "max_additive_stack": 0,
+            "clear_when_technologies_disabled": true,
+            "summon_unit": 0,
+            "summon_level_inherit": false,
+            "life_change_rate": 0,
+            "disable_recover": false,
+            "additive_reset_condition": 0
+          }
+        }
+      },
+      "range_enhancement": {
+        "id": 1022002,
+        "name": "Range Enhancement",
+        "supply": 500,
+        "localization": {"en": "Range Enhancement", "zh": "射程强化"},
+        "effect": {"kind": "technologyDatas", "attack_range_value": [171798691840]}
+      },
+      "saturation_bombardment": {
+        "id": 72002,
+        "name": "Saturation Bombardment",
+        "supply": 500,
+        "localization": {"en": "Saturation Bombardment", "zh": "饱和打击"},
+        "effect": {
+          "kind": "multiAttackTechnologies",
+          "inverse_lock_target": true,
+          "attack_interval_rate": [5153960755],
+          "splash_range_value": [12884901888],
+          "projectile_speed_value": [-429496729600],
+          "projectile_count_value": [3],
+          "projectile_duration_value": [2147483648],
+          "projectile_random_range_value": [124554051584]
+        }
+      },
+      "smoke_bomb": {"id": 11020022, "name": "Smoke Bomb", "supply": 350, "localization": {"en": "Smoke Bomb", "zh": "烟雾弹"}, "effect": {"kind": "extraWeaponTechnologies"}}
+    },
+    "mustang": {
+      "aerial_specialization": {
+        "id": 3207,
+        "name": "Aerial Specialization",
+        "supply": 300,
+        "localization": {"en": "Aerial Specialization", "zh": "防空专精"},
+        "effect": {
+          "kind": "searchTargetSpecificDatas",
+          "air_target_score_offset": 30,
+          "ground_target_score_offset": 0,
+          "air_damage_change_rate": [3865470566],
+          "ground_damage_change_rate": [0]
+        }
+      },
+      "armor_piercing_bullets": {
+        "id": 10607,
+        "name": "Armor-Piercing Bullets",
+        "supply": 250,
+        "localization": {"en": "Armor-Piercing Bullets", "zh": "穿甲弹"},
+        "effect": {"kind": "technologyDatas", "damage_rate": [2147483648]}
+      },
+      "culling_rounds": {
+        "id": 4607,
+        "name": "Culling Rounds",
+        "supply": 250,
+        "localization": {"en": "Culling Rounds", "zh": "斩杀弹"},
+        "effect": {
+          "kind": "deadLineTechDatas",
+          "dead_line_ignores_shield": true,
+          "damage_rate": [-1503238553],
+          "dead_line_value": [320, 520, 720, 920, 1120, 1320, 1520, 1720, 1920]
+        }
+      },
+      "high_explosive_ammo": {
+        "id": 407,
+        "name": "High-Explosive Ammo",
+        "supply": 50,
+        "localization": {"en": "High-Explosive Ammo", "zh": "高爆弹药"},
+        "effect": {"kind": "splashTechnologies", "damage_rate": [-1503238553], "splash_range": [30064771072]}
+      },
+      "missile_interceptor": {
+        "id": 3307,
+        "name": "Missile Interceptor",
+        "supply": 200,
+        "localization": {"en": "Missile Interceptor", "zh": "导弹拦截"},
+        "effect": {
+          "kind": "interceptMissileTechnologyDatas",
+          "intercept": {
+            "attack": 21067,
+            "range_max": 644245094400,
+            "range_min": 107374182400,
+            "prepare_time": 858993459,
+            "interval": 1717986918,
+            "cooling_time": 0,
+            "rise_interval": 429496729,
+            "decline": 343597383,
+            "lower_limit": 1717986918,
+            "rise": 4294967,
+            "judgment_probability": 4294967296,
+            "weapon_count": 1,
+            "preemptive": true
+          }
+        }
+      },
+      "range_enhancement": {
+        "id": 10207,
+        "name": "Range Enhancement",
+        "supply": 300,
+        "localization": {"en": "Range Enhancement", "zh": "射程强化"},
+        "effect": {"kind": "technologyDatas", "attack_range_value": [171798691840]}
+      }
+    },
+    "overlord": {
+      "armor_enhancement": {
+        "id": 3011,
+        "name": "Armor Enhancement",
+        "supply": 150,
+        "localization": {"en": "Armor Enhancement", "zh": "装甲强化"},
+        "effect": {"kind": "armorStrengthenTechnologyDatas", "life_rate": [1503238553], "reduce_damage_value": [60, 120, 180, 240, 300, 360, 420, 480, 540]}
+      },
+      "field_maintenance": {
+        "id": 911,
+        "name": "Field Maintenance",
+        "supply": 150,
+        "localization": {"en": "Field Maintenance", "zh": "战地维修"},
+        "effect": {
+          "kind": "autoRecoveryTechnologies",
+          "start_time": 0,
+          "auto_recovery_state_type": 0,
+          "life_rate": [1288490188],
+          "recovery_duration": [429496729],
+          "recovery_life_rate": [19327352]
+        }
+      },
+      "high_explosive_ammo": {
+        "id": 411,
+        "name": "High-Explosive Ammo",
+        "supply": 200,
+        "localization": {"en": "High-Explosive Ammo", "zh": "高爆弹药"},
+        "effect": {"kind": "splashTechnologies", "damage_rate": [-1717986918], "splash_range": [30064771072]}
+      },
+      "jump_drive": {
+        "id": 1611,
+        "name": "Jump Drive",
+        "supply": 300,
+        "localization": {"en": "Jump Drive", "zh": "高速引擎"},
+        "effect": {"kind": "mobilityIntensifyTechnologies", "speed_value": [5]}
+      },
+      "launcher_overload": {
+        "id": 10311,
+        "name": "Launcher Overload",
+        "supply": 300,
+        "localization": {"en": "Launcher Overload", "zh": "发射器过载"},
+        "effect": {"kind": "technologyDatas", "attack_range_value": [-85899345920], "attack_interval_rate": [-2147483648]}
+      },
+      "mothership": {
+        "id": 1211,
+        "name": "Mothership",
+        "supply": 250,
+        "localization": {"en": "Mothership", "zh": "母舰"},
+        "effect": {
+          "kind": "supportUnitTechnologies",
+          "production": {
+            "support_unit_id": 6,
+            "unit_level": 0,
+            "max_batch": 3,
+            "max_alive": 100,
+            "create_count_per_time": 5,
+            "start_time": 4294967296,
+            "appear_type": 1,
+            "product_time": 0,
+            "max_create_count": 0,
+            "create_duration": 137438953472,
+            "position_space": 1,
+            "unit_life_rate": 0,
+            "unit_damage_rate": 0,
+            "unit_attack_range_value": 0,
+            "intensify_mode": false,
+            "inherit_technology": true,
+            "positions": []
+          }
+        }
+      },
+      "overlord_artillery": {
+        "id": 1108,
+        "name": "Overlord Artillery",
+        "supply": 300,
+        "localization": {"en": "Overlord Artillery", "zh": "舰炮"},
+        "effect": {"kind": "extraWeaponTechnologies"}
+      },
+      "photon_emission": {
+        "id": 180311,
+        "name": "Photon Emission",
+        "supply": 300,
+        "localization": {"en": "Photon Emission", "zh": "光子投射"},
+        "effect": {
+          "kind": "buffTechnologies",
+          "buff_trigger": 1,
+          "buff_targets": [3, 2],
+          "probability": 4294967296,
+          "buff_cycle": {"range": 429496729600, "delay": 2576980377, "fly_type": 2, "target_radius": true},
+          "buff": {
+            "id": 40000,
+            "duration": 85899345920,
+            "divide": 0,
+            "additive": false,
+            "debuff": false,
+            "invincible": true,
+            "disable_technology": false,
+            "amplify_damage_rate": -1288490188,
+            "damage_rate": 0,
+            "speed_rate": 0,
+            "attack_range_value": 0,
+            "attack_range_rate": 0,
+            "max_life_rate": 0,
+            "step_time": 0,
+            "additive_effect": false,
+            "additive_condition": 0,
+            "additive_condition_param": 0,
+            "max_additive_stack": 0,
+            "clear_when_technologies_disabled": true,
+            "summon_unit": 0,
+            "summon_level_inherit": false,
+            "life_change_rate": 0,
+            "disable_recover": false,
+            "additive_reset_condition": 0
+          }
+        }
+      },
+      "range_enhancement": {
+        "id": 10211,
+        "name": "Range Enhancement",
+        "supply": 300,
+        "localization": {"en": "Range Enhancement", "zh": "射程强化"},
+        "effect": {"kind": "technologyDatas", "attack_range_value": [171798691840]}
+      }
+    },
+    "phantom_ray": {
+      "armor_enhancement": {
+        "id": 3025,
+        "name": "Armor Enhancement",
+        "supply": 250,
+        "localization": {"en": "Armor Enhancement", "zh": "装甲强化"},
+        "effect": {"kind": "armorStrengthenTechnologyDatas", "life_rate": [1503238553], "reduce_damage_value": [60, 120, 180, 240, 300, 360, 420, 480, 540]}
+      },
+      "burst_mode": {
+        "id": 725,
+        "name": "Burst Mode",
+        "supply": 200,
+        "localization": {"en": "Burst Mode", "zh": "全弹发射"},
+        "effect": {
+          "kind": "multiAttackTechnologies",
+          "attack_interval_rate": [6442450944],
+          "projectile_count_value": [8],
+          "projectile_duration_value": [-858993459],
+          "projectile_random_range_value": [55834574848]
+        }
+      },
+      "energy_shield": {"id": 225, "name": "Energy Shield", "supply": 400, "localization": {"en": "Energy Shield", "zh": "能量护盾"}, "effect": {"kind": "energyShieldTechnologies"}},
+      "ground_targeting": {
+        "id": 3225,
+        "name": "Ground Targeting",
+        "supply": 200,
+        "localization": {"en": "Ground Targeting", "zh": "对地锁定"},
+        "effect": {
+          "kind": "searchTargetSpecificDatas",
+          "air_target_score_offset": 0,
+          "ground_target_score_offset": 60,
+          "air_damage_change_rate": [0],
+          "ground_damage_change_rate": [0]
+        }
+      },
+      "high_explosive_ammo": {
+        "id": 425,
+        "name": "High-Explosive Ammo",
+        "supply": 150,
+        "localization": {"en": "High-Explosive Ammo", "zh": "高爆弹药"},
+        "effect": {"kind": "splashTechnologies", "damage_rate": [-1717986918], "splash_range": [30064771072]}
+      },
+      "range_enhancement": {
+        "id": 10225,
+        "name": "Range Enhancement",
+        "supply": 300,
+        "localization": {"en": "Range Enhancement", "zh": "射程强化"},
+        "effect": {"kind": "technologyDatas", "attack_range_value": [171798691840]}
+      },
+      "stealth_cloak": {
+        "id": 3925,
+        "name": "Stealth Cloak",
+        "supply": 150,
+        "localization": {"en": "Stealth Cloak", "zh": "隐形"},
+        "effect": {
+          "kind": "moveAbilityDynamicTechDatas",
+          "cloak_delay": 10737418240,
+          "cloak_exit_delay": 4294967296,
+          "life_rate": [858993459],
+          "damage_rate": [858993459]
+        }
+      },
+      "sticky_oil_bomb": {
+        "id": 11025,
+        "name": "Sticky Oil Bomb",
+        "supply": 100,
+        "localization": {"en": "Sticky Oil Bomb", "zh": "黏油弹"},
+        "effect": {"kind": "extraWeaponTechnologies"}
+      }
+    },
+    "phoenix": {
+      "charged_shot": {
+        "id": 10916,
+        "name": "Charged Shot",
+        "supply": 200,
+        "localization": {"en": "Charged Shot", "zh": "蓄能攻击"},
+        "effect": {"kind": "technologyDatas", "damage_rate": [8589934592], "attack_range_value": [-107374182400]}
+      },
+      "electromagnetic_shot": {
+        "id": 1816,
+        "name": "Electromagnetic Shot",
+        "supply": 200,
+        "localization": {"en": "Electromagnetic Shot", "zh": "电磁弹"},
+        "effect": {
+          "kind": "buffTechnologies",
+          "buff_trigger": 0,
+          "buff_targets": [],
+          "probability": 4294967296,
+          "buff_cycle": {"fly_type": 2},
+          "buff": {
+            "id": 1016,
+            "duration": 18038862643,
+            "divide": 0,
+            "additive": false,
+            "debuff": true,
+            "invincible": false,
+            "disable_technology": true,
+            "amplify_damage_rate": 0,
+            "damage_rate": 0,
+            "speed_rate": -1717986918,
+            "attack_range_value": 0,
+            "attack_range_rate": 0,
+            "max_life_rate": 0,
+            "step_time": 0,
+            "additive_effect": false,
+            "additive_condition": 0,
+            "additive_condition_param": 0,
+            "max_additive_stack": 0,
+            "clear_when_technologies_disabled": true,
+            "summon_unit": 0,
+            "summon_level_inherit": false,
+            "life_change_rate": 0,
+            "disable_recover": false,
+            "additive_reset_condition": 0
+          }
+        }
+      },
+      "elite_marksman": {
+        "id": 10816,
+        "name": "Elite Marksman",
+        "supply": 400,
+        "localization": {"en": "Elite Marksman", "zh": "精英射手"},
+        "effect": {
+          "kind": "technologyDatas",
+          "damage_rate": [858993459, 1717986918, 2576980377, 3435973836, 4294967296, 5153960755, 6012954214, 6871947673, 7730941132],
+          "attack_range_value": [21474836480, 42949672960, 64424509440, 85899345920, 107374182400, 128849018880, 150323855360, 171798691840, 193273528320]
+        }
+      },
+      "energy_shield": {"id": 216, "name": "Energy Shield", "supply": 200, "localization": {"en": "Energy Shield", "zh": "能量护盾"}, "effect": {"kind": "energyShieldTechnologies"}},
+      "jump_drive": {
+        "id": 1616,
+        "name": "Jump Drive",
+        "supply": 100,
+        "localization": {"en": "Jump Drive", "zh": "高速引擎"},
+        "effect": {"kind": "mobilityIntensifyTechnologies", "speed_value": [5]}
+      },
+      "launcher_overload": {
+        "id": 10316,
+        "name": "Launcher Overload",
+        "supply": 200,
+        "localization": {"en": "Launcher Overload", "zh": "发射器过载"},
+        "effect": {"kind": "technologyDatas", "attack_range_value": [-107374182400], "attack_interval_rate": [-2147483648]}
+      },
+      "quantum_reassembly": {
+        "id": 2916,
+        "name": "Quantum Reassembly",
+        "supply": 150,
+        "localization": {"en": "Quantum Reassembly", "zh": "量子重组"},
+        "effect": {
+          "kind": "rebirthEffectTechologyDatas",
+          "rebirth": {
+            "cost_time": 12,
+            "count": 1,
+            "rebirthing_time": 2.5,
+            "unit_id": 16,
+            "unit_count": 1,
+            "follow_others": true,
+            "interval_x": 21474836480,
+            "interval_z": 21474836480,
+            "interval_from_mech_center_z": 42949672960,
+            "random_offset_range": [21474836480, 21474836480, 21474836480],
+            "follow_start_offset_range": [21474836480, 21474836480, 21474836480],
+            "transfer_distance_min": 214748364800,
+            "speed_in_transfer": 171798691840,
+            "per_r": 171798691,
+            "follow_rate": 171798691,
+            "follow_rotate_rate": 429496729
+          }
+        }
+      },
+      "range_enhancement": {
+        "id": 10216,
+        "name": "Range Enhancement",
+        "supply": 300,
+        "localization": {"en": "Range Enhancement", "zh": "射程强化"},
+        "effect": {"kind": "technologyDatas", "attack_range_value": [171798691840]}
+      }
+    },
+    "raiden": {
+      "chain": {
+        "id": 4027,
+        "name": "Chain",
+        "supply": 200,
+        "localization": {"en": "Chain", "zh": "连锁"},
+        "effect": {
+          "kind": "iterationHitDamageTechDatas",
+          "chain_select_range": 257698037760,
+          "chain_preferred_range": 107374182400,
+          "chain_delay": 858993459,
+          "chain_count": 1,
+          "chain_damage_rate": 1073741824,
+          "main_skill_effect": true,
+          "extra_skill_effect": false,
+          "attack_range_value": [-85899345920]
+        }
+      },
+      "electromagnetic_shot": {
+        "id": 1827,
+        "name": "Electromagnetic Shot",
+        "supply": 300,
+        "localization": {"en": "Electromagnetic Shot", "zh": "电磁弹"},
+        "effect": {
+          "kind": "buffTechnologies",
+          "buff_trigger": 0,
+          "buff_targets": [],
+          "probability": 4294967296,
+          "buff_cycle": {"fly_type": 2},
+          "buff": {
+            "id": 1027,
+            "duration": 21474836480,
+            "divide": 0,
+            "additive": false,
+            "debuff": true,
+            "invincible": false,
+            "disable_technology": true,
+            "amplify_damage_rate": 0,
+            "damage_rate": 0,
+            "speed_rate": -1717986918,
+            "attack_range_value": 0,
+            "attack_range_rate": 0,
+            "max_life_rate": 0,
+            "step_time": 0,
+            "additive_effect": false,
+            "additive_condition": 0,
+            "additive_condition_param": 0,
+            "max_additive_stack": 0,
+            "clear_when_technologies_disabled": true,
+            "summon_unit": 0,
+            "summon_level_inherit": false,
+            "life_change_rate": 0,
+            "disable_recover": false,
+            "additive_reset_condition": 0
+          }
+        }
+      },
+      "energy_shield": {"id": 227, "name": "Energy Shield", "supply": 150, "localization": {"en": "Energy Shield", "zh": "能量护盾"}, "effect": {"kind": "energyShieldTechnologies"}},
+      "fork": {
+        "id": 110271,
+        "name": "Fork",
+        "supply": 250,
+        "localization": {"en": "Fork", "zh": "分叉"},
+        "effect": {"kind": "extraWeaponTechnologies", "attack_range_value": [-42949672960]}
+      },
+      "ionization": {
+        "id": 4127,
+        "name": "Ionization",
+        "supply": 100,
+        "localization": {"en": "Ionization", "zh": "电离"},
+        "effect": {
+          "kind": "additionalDamageTechDatas",
+          "additional_damage_rate": 2147483648,
+          "main_skill_effect": true,
+          "extra_skill_effect": true,
+          "damage_rate": [-3006477107]
+        }
+      },
+      "range_enhancement": {
+        "id": 10227,
+        "name": "Range Enhancement",
+        "supply": 300,
+        "localization": {"en": "Range Enhancement", "zh": "射程强化"},
+        "effect": {"kind": "technologyDatas", "attack_range_value": [171798691840]}
+      }
+    },
+    "rhino": {
+      "armor_enhancement": {
+        "id": 3005,
+        "name": "Armor Enhancement",
+        "supply": 200,
+        "localization": {"en": "Armor Enhancement", "zh": "装甲强化"},
+        "effect": {"kind": "armorStrengthenTechnologyDatas", "life_rate": [2147483648], "reduce_damage_value": [60, 120, 180, 240, 300, 360, 420, 480, 540]}
+      },
+      "combat_evolvement": {
+        "id": 180805,
+        "name": "Combat Evolvement",
+        "supply": 150,
+        "localization": {"en": "Combat Evolvement", "zh": "战斗进化"},
+        "effect": {
+          "kind": "buffTechnologies",
+          "buff_trigger": 1,
+          "buff_targets": [1],
+          "probability": 4294967296,
+          "buff": {
+            "id": 8005,
+            "duration": 42945377992704,
+            "divide": 0,
+            "additive": false,
+            "debuff": false,
+            "invincible": false,
+            "disable_technology": false,
+            "amplify_damage_rate": 0,
+            "damage_rate": 193273528,
+            "speed_rate": 0,
+            "attack_range_value": 0,
+            "attack_range_rate": 0,
+            "max_life_rate": 107374182,
+            "step_time": 4294967296,
+            "additive_effect": true,
+            "additive_condition": 1,
+            "additive_condition_param": 0,
+            "max_additive_stack": 0,
+            "clear_when_technologies_disabled": true,
+            "summon_unit": 0,
+            "summon_level_inherit": false,
+            "life_change_rate": 0,
+            "disable_recover": false,
+            "additive_reset_condition": 0
+          }
+        }
+      },
+      "field_maintenance": {
+        "id": 905,
+        "name": "Field Maintenance",
+        "supply": 200,
+        "localization": {"en": "Field Maintenance", "zh": "战地维修"},
+        "effect": {"kind": "autoRecoveryTechnologies", "start_time": 0, "auto_recovery_state_type": 0, "recovery_duration": [429496729], "recovery_life_rate": [19327352]}
+      },
+      "final_blitz": {
+        "id": 2805,
+        "name": "Final Blitz",
+        "supply": 250,
+        "localization": {"en": "Final Blitz", "zh": "最后一击"},
+        "effect": {
+          "kind": "deadExplosiveTechnologyDatas",
+          "dead_explosion_hits_allies": true,
+          "dead_explosion_damage": 1,
+          "dead_explosion_multiplier": [4294967296],
+          "dead_explosion_range": [206158430208]
+        }
+      },
+      "mechanical_rage": {
+        "id": 10505,
+        "name": "Mechanical Rage",
+        "supply": 100,
+        "localization": {"en": "Mechanical Rage", "zh": "机械狂暴"},
+        "effect": {"kind": "technologyDatas", "speed_value": [5], "attack_interval_value": [-1288490188]}
+      },
+      "photon_coating": {
+        "id": 180305,
+        "name": "Photon Coating",
+        "supply": 300,
+        "localization": {"en": "Photon Coating", "zh": "光子涂层"},
+        "effect": {
+          "kind": "buffTechnologies",
+          "buff_trigger": 1,
+          "buff_targets": [1],
+          "probability": 4294967296,
+          "buff_cycle": {"fly_type": 2},
+          "buff": {
+            "id": 4000,
+            "duration": 128849018880,
+            "divide": 0,
+            "additive": false,
+            "debuff": false,
+            "invincible": true,
+            "disable_technology": false,
+            "amplify_damage_rate": -1288490188,
+            "damage_rate": 0,
+            "speed_rate": 0,
+            "attack_range_value": 0,
+            "attack_range_rate": 0,
+            "max_life_rate": 0,
+            "step_time": 0,
+            "additive_effect": false,
+            "additive_condition": 0,
+            "additive_condition_param": 0,
+            "max_additive_stack": 0,
+            "clear_when_technologies_disabled": true,
+            "summon_unit": 0,
+            "summon_level_inherit": false,
+            "life_change_rate": 0,
+            "disable_recover": false,
+            "additive_reset_condition": 0
+          }
+        }
+      },
+      "power_armor": {
+        "id": 2505,
+        "name": "Power Armor",
+        "supply": 300,
+        "localization": {"en": "Power Armor", "zh": "动力装甲"},
+        "effect": {"kind": "ignoreBuffEffectTechnologyDatas", "ignores_buff_effect": true, "ignored_buff_effect": 0, "life_rate": [1073741824]}
+      },
+      "whirlwind": {"id": 1109, "name": "Whirlwind", "supply": 150, "localization": {"en": "Whirlwind", "zh": "旋风斩"}, "effect": {"kind": "extraWeaponTechnologies"}},
+      "wreckage_recycling": {
+        "id": 2305,
+        "name": "Wreckage Recycling",
+        "supply": 100,
+        "localization": {"en": "Wreckage Recycling", "zh": "残骸利用"},
+        "effect": {
+          "kind": "wreckageRecoveryTechnologies",
+          "main_skill_effect": true,
+          "extra_skill_effect": true,
+          "wreckage": {"time": 8589934592, "distance": [15]},
+          "damage_rate": [2576980377]
+        }
+      }
+    },
+    "sabertooth": {
+      "anti_air_missile": {
+        "id": 110212,
+        "name": "Anti-Air Missile",
+        "supply": 100,
+        "localization": {"en": "Anti-Air Missile", "zh": "防空导弹"},
+        "effect": {"kind": "extraWeaponTechnologies"}
+      },
+      "doubleshot": {
+        "id": 721,
+        "name": "Doubleshot",
+        "supply": 150,
+        "localization": {"en": "Doubleshot", "zh": "双发"},
+        "effect": {"kind": "multiAttackTechnologies", "attack_interval_rate": [515396075], "projectile_count_value": [1]}
+      },
+      "field_entrenchment": {
+        "id": 4721,
+        "name": "Field Entrenchment ",
+        "supply": 200,
+        "localization": {"en": "Field Entrenchment ", "zh": "野战工事"},
+        "effect": {
+          "kind": "siegeModeTechDatas",
+          "siege_mode": {
+            "life_rate": 2147483648,
+            "attack_interval_rate": -858993459,
+            "attack_interval_value": 0,
+            "damage_rate": 0,
+            "attack_range_value": 128849018880,
+            "attack_range_rate": 0,
+            "splash_range_value": 0,
+            "projectile_speed_value": 0,
+            "duration": 30064771072,
+            "animation_delay": 1288490188
+          }
+        }
+      },
+      "field_maintenance": {
+        "id": 10321,
+        "name": "Field Maintenance",
+        "supply": 200,
+        "localization": {"en": "Field Maintenance", "zh": "战地维修"},
+        "effect": {
+          "kind": "autoRecoveryTechnologies",
+          "start_time": 0,
+          "auto_recovery_state_type": 0,
+          "life_rate": [1288490188],
+          "recovery_duration": [429496729],
+          "recovery_life_rate": [19327352]
+        }
+      },
+      "missile_interceptor": {
+        "id": 3321,
+        "name": "Missile Interceptor",
+        "supply": 100,
+        "localization": {"en": "Missile Interceptor", "zh": "导弹拦截"},
+        "effect": {
+          "kind": "interceptMissileTechnologyDatas",
+          "intercept": {
+            "attack": 55000,
+            "range_max": 644245094400,
+            "range_min": 107374182400,
+            "prepare_time": 429496729,
+            "interval": 429496729,
+            "cooling_time": 0,
+            "rise_interval": 429496729,
+            "decline": 214748364,
+            "lower_limit": 1288490188,
+            "rise": 4294967,
+            "judgment_probability": 4294967296,
+            "weapon_count": 1,
+            "preemptive": false
+          }
+        }
+      },
+      "range_enhancement": {
+        "id": 10221,
+        "name": "Range Enhancement",
+        "supply": 300,
+        "localization": {"en": "Range Enhancement", "zh": "射程强化"},
+        "effect": {"kind": "technologyDatas", "attack_range_value": [171798691840]}
+      },
+      "secondary_armament": {
+        "id": 110211,
+        "name": "Secondary Armament",
+        "supply": 300,
+        "localization": {"en": "Secondary Armament", "zh": "副炮"},
+        "effect": {"kind": "extraWeaponTechnologies"}
+      }
+    },
+    "sandworm": {
+      "anti_aerial": {
+        "id": 3123,
+        "name": "Anti-Aerial",
+        "supply": 100,
+        "localization": {"en": "Anti-Aerial", "zh": "对空"},
+        "effect": {"kind": "airAttackTechnologyDatas", "extra_skill_effect": false, "damage_rate": [1288490188]}
+      },
+      "armor_enhancement": {
+        "id": 3023,
+        "name": "Armor Enhancement",
+        "supply": 250,
+        "localization": {"en": "Armor Enhancement", "zh": "装甲强化"},
+        "effect": {"kind": "armorStrengthenTechnologyDatas", "life_rate": [2147483648], "reduce_damage_value": [60, 120, 180, 240, 300, 360, 420, 480, 540]}
+      },
+      "burrow_maintenance": {
+        "id": 923,
+        "name": "Burrow Maintenance",
+        "supply": 150,
+        "localization": {"en": "Burrow Maintenance", "zh": "潜地维修"},
+        "effect": {
+          "kind": "autoRecoveryTechnologies",
+          "start_time": 0,
+          "auto_recovery_state_type": 1,
+          "life_rate": [858993459],
+          "recovery_duration": [429496729],
+          "recovery_life_rate": [85899345]
+        }
+      },
+      "mechanical_division": {
+        "id": 13023,
+        "name": "Mechanical Division",
+        "supply": 200,
+        "localization": {"en": "Mechanical Division", "zh": "机械分裂"},
+        "effect": {
+          "kind": "deadSummonTechnologies",
+          "dead_summon": {"unit_id": 1001, "unit_count": [4], "unit_level": 3}
+        }
+      },
+      "mechanical_rage": {
+        "id": 10523,
+        "name": "Mechanical Rage",
+        "supply": 150,
+        "localization": {"en": "Mechanical Rage", "zh": "机械狂暴"},
+        "effect": {"kind": "technologyDatas", "speed_value": [5], "attack_interval_value": [-3435973836]}
+      },
+      "replicate": {
+        "id": 3623,
+        "name": "Replicate",
+        "supply": 250,
+        "localization": {"en": "Replicate", "zh": "复制"},
+        "effect": {
+          "kind": "moveAbilitySummonTechDatas",
+          "move_summon": {
+            "summon_time": 2,
+            "support_unit_id": 1001,
+            "unit_level": 3,
+            "max_batch": 1,
+            "max_alive": 99,
+            "create_count_per_time": 1,
+            "start_time": 0,
+            "appear_type": 4,
+            "product_time": 4294967296,
+            "create_duration": 0,
+            "positions": [{"x": 0, "z": 150323855360}]
+          }
+        }
+      },
+      "sandstorm": {
+        "id": 3723,
+        "name": "Sandstorm",
+        "supply": 200,
+        "localization": {"en": "Sandstorm", "zh": "沙暴"},
+        "effect": {
+          "kind": "moveAbilityRangeItemTechDatas",
+          "range_item_time": 3,
+          "range_item_move_type": 1,
+          "range_item_range": 515396075520,
+          "range_item_life_time": 30064771072,
+          "fog_attack_range_rate": 0,
+          "reduce_damage_from_remote": -1288490188,
+          "buff": {
+            "id": 4008,
+            "duration": 4294967296,
+            "divide": 0,
+            "additive": false,
+            "debuff": false,
+            "invincible": false,
+            "disable_technology": false,
+            "amplify_damage_rate": 0,
+            "damage_rate": 0,
+            "speed_rate": 0,
+            "attack_range_value": 0,
+            "attack_range_rate": -2147483648,
+            "max_life_rate": 0,
+            "step_time": 2147483648,
+            "additive_effect": false,
+            "additive_condition": 0,
+            "additive_condition_param": 0,
+            "max_additive_stack": 0,
+            "clear_when_technologies_disabled": true,
+            "summon_unit": 0,
+            "summon_level_inherit": false,
+            "life_change_rate": 0,
+            "disable_recover": false,
+            "additive_reset_condition": 0,
+            "extra_attack_range_rate": -2147483648
+          }
+        }
+      },
+      "strike": {
+        "id": 3823,
+        "name": "Strike",
+        "supply": 100,
+        "localization": {"en": "Strike", "zh": "突袭"},
+        "effect": {
+          "kind": "moveAbilityAttackIntensifyTechDatas",
+          "exit_time_rate": -2147483648,
+          "strike_trigger_count": 1,
+          "strike_damage_rate": 1288490188,
+          "strike_splash_range": 42949672960,
+          "strike_attack_point": 0
+        }
+      }
+    },
+    "scorpion": {
+      "acid_attack": {
+        "id": 180519,
+        "name": "Acid Attack",
+        "supply": 250,
+        "localization": {"en": "Acid Attack", "zh": "酸性攻击"},
+        "effect": {
+          "kind": "buffTechnologies",
+          "buff_trigger": 0,
+          "buff_targets": [],
+          "probability": 4294967296,
+          "buff_range_item": {
+            "kind": 3,
+            "range": 15,
+            "life": 77309411328,
+            "rounds": 0,
+            "buff": {
+              "id": 2019,
+              "duration": 4294967296,
+              "divide": 0,
+              "additive": false,
+              "debuff": true,
+              "invincible": false,
+              "disable_technology": false,
+              "amplify_damage_rate": 6442450944,
+              "damage_rate": 0,
+              "speed_rate": 0,
+              "attack_range_value": 0,
+              "attack_range_rate": 0,
+              "max_life_rate": 0,
+              "step_time": 2147483648,
+              "additive_effect": false,
+              "additive_condition": 0,
+              "additive_condition_param": 0,
+              "max_additive_stack": 0,
+              "clear_when_technologies_disabled": true,
+              "summon_unit": 0,
+              "summon_level_inherit": false,
+              "life_change_rate": -64424509,
+              "disable_recover": false,
+              "additive_reset_condition": 0
+            }
+          },
+          "buff": {
+            "id": 99,
+            "duration": 4294967296,
+            "divide": 0,
+            "additive": false,
+            "debuff": false,
+            "invincible": false,
+            "disable_technology": false,
+            "amplify_damage_rate": 0,
+            "damage_rate": 0,
+            "speed_rate": 0,
+            "attack_range_value": 0,
+            "attack_range_rate": 0,
+            "max_life_rate": 0,
+            "step_time": 2147483648,
+            "additive_effect": false,
+            "additive_condition": 0,
+            "additive_condition_param": 0,
+            "max_additive_stack": 0,
+            "clear_when_technologies_disabled": true,
+            "summon_unit": 0,
+            "summon_level_inherit": false,
+            "life_change_rate": 0,
+            "disable_recover": false,
+            "additive_reset_condition": 0
+          }
+        }
+      },
+      "armor_enhancement": {
+        "id": 3019,
+        "name": "Armor Enhancement",
+        "supply": 100,
+        "localization": {"en": "Armor Enhancement", "zh": "装甲强化"},
+        "effect": {"kind": "armorStrengthenTechnologyDatas", "life_rate": [2147483648], "reduce_damage_value": [60, 120, 180, 240, 300, 360, 420, 480, 540]}
+      },
+      "convergent_fire": {
+        "id": 10419,
+        "name": "Convergent Fire",
+        "supply": 100,
+        "localization": {"en": "Convergent Fire", "zh": "收束射击"},
+        "effect": {"kind": "technologyDatas", "attack_range_value": [128849018880], "attack_interval_value": [-4294967296], "splash_range_value": [-34359738368]}
+      },
+      "doubleshot": {
+        "id": 719,
+        "name": "Doubleshot",
+        "supply": 100,
+        "localization": {"en": "Doubleshot", "zh": "双发"},
+        "effect": {"kind": "multiAttackTechnologies", "attack_interval_rate": [515396075], "projectile_count_value": [1]}
+      },
+      "field_maintenance": {
+        "id": 919,
+        "name": "Field Maintenance",
+        "supply": 150,
+        "localization": {"en": "Field Maintenance", "zh": "战地维修"},
+        "effect": {
+          "kind": "autoRecoveryTechnologies",
+          "start_time": 0,
+          "auto_recovery_state_type": 0,
+          "life_rate": [1288490188],
+          "recovery_duration": [429496729],
+          "recovery_life_rate": [19327352]
+        }
+      },
+      "range_enhancement": {
+        "id": 10219,
+        "name": "Range Enhancement",
+        "supply": 300,
+        "localization": {"en": "Range Enhancement", "zh": "射程强化"},
+        "effect": {"kind": "technologyDatas", "attack_range_value": [171798691840]}
+      },
+      "siege_mode": {
+        "id": 10019,
+        "name": "Siege Mode",
+        "supply": 300,
+        "localization": {"en": "Siege Mode", "zh": "攻城模式"},
+        "effect": {
+          "kind": "technologyDatas",
+          "inverse_lock_target": true,
+          "damage_rate": [-1717986918],
+          "min_attack_range_value": [75],
+          "attack_range_value": [429496729600],
+          "attack_interval_value": [6442450944],
+          "projectile_speed_value": [-858993459200]
+        }
+      }
+    },
+    "sledgehammer": {
+      "armor_enhancement": {
+        "id": 3013,
+        "name": "Armor Enhancement",
+        "supply": 250,
+        "localization": {"en": "Armor Enhancement", "zh": "装甲强化"},
+        "effect": {"kind": "armorStrengthenTechnologyDatas", "life_rate": [1503238553], "reduce_damage_value": [60, 120, 180, 240, 300, 360, 420, 480, 540]}
+      },
+      "armor_piercing_bullets": {
+        "id": 10613,
+        "name": "Armor-Piercing Bullets",
+        "supply": 150,
+        "localization": {"en": "Armor-Piercing Bullets", "zh": "穿甲弹"},
+        "effect": {"kind": "technologyDatas", "damage_rate": [10737418240], "attack_interval_rate": [1288490188]}
+      },
+      "damage_sharing": {
+        "id": 613,
+        "name": "Damage Sharing",
+        "supply": 200,
+        "localization": {"en": "Damage Sharing", "zh": "伤害分摊"},
+        "effect": {
+          "kind": "damageShareTechnologies",
+          "group_purpose": 0,
+          "group_damage_rate": 0,
+          "group_max_count": 0,
+          "main_skill_effect": true,
+          "extra_skill_effect": false,
+          "life_rate": [5153960755],
+          "share_distance": [107374182400]
+        }
+      },
+      "electromagnetic_shot": {
+        "id": 1813,
+        "name": "Electromagnetic Shot",
+        "supply": 350,
+        "localization": {"en": "Electromagnetic Shot", "zh": "电磁弹"},
+        "effect": {
+          "kind": "buffTechnologies",
+          "buff_trigger": 0,
+          "buff_targets": [],
+          "probability": 4294967296,
+          "buff_cycle": {"fly_type": 2},
+          "buff": {
+            "id": 1013,
+            "duration": 22763326668,
+            "divide": 0,
+            "additive": false,
+            "debuff": true,
+            "invincible": false,
+            "disable_technology": true,
+            "amplify_damage_rate": 0,
+            "damage_rate": 0,
+            "speed_rate": -1717986918,
+            "attack_range_value": 0,
+            "attack_range_rate": 0,
+            "max_life_rate": 0,
+            "step_time": 0,
+            "additive_effect": false,
+            "additive_condition": 0,
+            "additive_condition_param": 0,
+            "max_additive_stack": 0,
+            "clear_when_technologies_disabled": true,
+            "summon_unit": 0,
+            "summon_level_inherit": false,
+            "life_change_rate": 0,
+            "disable_recover": false,
+            "additive_reset_condition": 0
+          }
+        }
+      },
+      "field_maintenance": {
+        "id": 913,
+        "name": "Field Maintenance",
+        "supply": 200,
+        "localization": {"en": "Field Maintenance", "zh": "战地维修"},
+        "effect": {
+          "kind": "autoRecoveryTechnologies",
+          "start_time": 0,
+          "auto_recovery_state_type": 0,
+          "life_rate": [1288490188],
+          "recovery_duration": [429496729],
+          "recovery_life_rate": [19327352]
+        }
+      },
+      "mechanical_rage": {
+        "id": 10513,
+        "name": "Mechanical Rage",
+        "supply": 150,
+        "localization": {"en": "Mechanical Rage", "zh": "机械狂暴"},
+        "effect": {"kind": "technologyDatas", "speed_value": [6], "attack_interval_value": [-4294967296]}
+      },
+      "range_enhancement": {
+        "id": 10213,
+        "name": "Range Enhancement",
+        "supply": 300,
+        "localization": {"en": "Range Enhancement", "zh": "射程强化"},
+        "effect": {"kind": "technologyDatas", "attack_range_value": [171798691840]}
+      }
+    },
+    "steel_ball": {
+      "armor_enhancement": {
+        "id": 3008,
+        "name": "Armor Enhancement",
+        "supply": 300,
+        "localization": {"en": "Armor Enhancement", "zh": "装甲强化"},
+        "effect": {"kind": "armorStrengthenTechnologyDatas", "life_rate": [1503238553], "reduce_damage_value": [60, 120, 180, 240, 300, 360, 420, 480, 540]}
+      },
+      "damage_sharing": {
+        "id": 608,
+        "name": "Damage Sharing",
+        "supply": 250,
+        "localization": {"en": "Damage Sharing", "zh": "伤害分摊"},
+        "effect": {
+          "kind": "damageShareTechnologies",
+          "group_purpose": 0,
+          "group_damage_rate": 0,
+          "group_max_count": 0,
+          "main_skill_effect": true,
+          "extra_skill_effect": false,
+          "life_rate": [5153960755],
+          "share_distance": [107374182400]
+        }
+      },
+      "energy_absorption": {
+        "id": 308,
+        "name": "Energy Absorption",
+        "supply": 200,
+        "localization": {"en": "Energy Absorption", "zh": "能量汲取"},
+        "effect": {
+          "kind": "lifestealTechnologies",
+          "main_skill_effect": true,
+          "extra_skill_effect": false,
+          "life_rate": [1717986918],
+          "lifesteal_multiplier": [3435973836]
+        }
+      },
+      "fortified_target_lock": {
+        "id": 2408,
+        "name": "Fortified Target Lock",
+        "supply": 200,
+        "localization": {"en": "Fortified Target Lock", "zh": "重装锁定"},
+        "effect": {"kind": "searchTargetModifyTechnologies", "search_target_type": 1, "main_skill_effect": true, "extra_skill_effect": false}
+      },
+      "kinetic_charge": {
+        "id": 180808,
+        "name": "Kinetic Charge",
+        "supply": 150,
+        "localization": {"en": "Kinetic Charge", "zh": "滚动充能"},
+        "effect": {
+          "kind": "buffTechnologies",
+          "buff_trigger": 1,
+          "buff_targets": [1],
+          "probability": 4294967296,
+          "buff": {
+            "id": 8008,
+            "duration": 42945377992704,
+            "divide": 0,
+            "additive": false,
+            "debuff": false,
+            "invincible": false,
+            "disable_technology": false,
+            "amplify_damage_rate": 0,
+            "damage_rate": 0,
+            "speed_rate": 0,
+            "attack_range_value": 1,
+            "attack_range_rate": 0,
+            "max_life_rate": 0,
+            "step_time": 2147483648,
+            "additive_effect": true,
+            "additive_condition": 2,
+            "additive_condition_param": 30064771072,
+            "max_additive_stack": 100,
+            "clear_when_technologies_disabled": true,
+            "summon_unit": 0,
+            "summon_level_inherit": false,
+            "life_change_rate": 0,
+            "disable_recover": false,
+            "additive_reset_condition": 0
+          }
+        }
+      },
+      "mechanical_division": {
+        "id": 1308,
+        "name": "Mechanical Division",
+        "supply": 300,
+        "localization": {"en": "Mechanical Division", "zh": "机械分裂"},
+        "effect": {
+          "kind": "deadSummonTechnologies",
+          "dead_summon": {"unit_id": 10, "unit_count": [5], "unit_level": 0}
+        }
+      },
+      "range_enhancement": {
+        "id": 10208,
+        "name": "Range Enhancement",
+        "supply": 300,
+        "localization": {"en": "Range Enhancement", "zh": "射程强化"},
+        "effect": {"kind": "technologyDatas", "attack_range_value": [171798691840]}
+      }
+    },
+    "stormcaller": {
+      "electromagnetic_explosion": {
+        "id": 1812,
+        "name": "Electromagnetic Explosion",
+        "supply": 300,
+        "localization": {"en": "Electromagnetic Explosion", "zh": "电磁爆炸"},
+        "effect": {
+          "kind": "buffTechnologies",
+          "buff_trigger": 0,
+          "buff_targets": [],
+          "probability": 4294967296,
+          "buff_cycle": {"fly_type": 2},
+          "buff": {
+            "id": 1012,
+            "duration": 30064771072,
+            "divide": 0,
+            "additive": false,
+            "debuff": true,
+            "invincible": false,
+            "disable_technology": true,
+            "amplify_damage_rate": 0,
+            "damage_rate": 0,
+            "speed_rate": -1717986918,
+            "attack_range_value": 0,
+            "attack_range_rate": 0,
+            "max_life_rate": 0,
+            "step_time": 0,
+            "additive_effect": false,
+            "additive_condition": 0,
+            "additive_condition_param": 0,
+            "max_additive_stack": 0,
+            "clear_when_technologies_disabled": true,
+            "summon_unit": 0,
+            "summon_level_inherit": false,
+            "life_change_rate": 0,
+            "disable_recover": false,
+            "additive_reset_condition": 0
+          }
+        }
+      },
+      "heavy_missile": {
+        "id": 10912,
+        "name": "Heavy Missile",
+        "supply": 200,
+        "localization": {"en": "Heavy Missile", "zh": "重型导弹"},
+        "effect": {"kind": "technologyDatas", "damage_rate": [3435973836], "attack_interval_rate": [1073741824], "projectile_life_rate": [8589934592]}
+      },
+      "high_explosive_ammo": {
+        "id": 412,
+        "name": "High-Explosive Ammo",
+        "supply": 150,
+        "localization": {"en": "High-Explosive Ammo", "zh": "高爆弹药"},
+        "effect": {"kind": "splashTechnologies", "damage_rate": [-2147483648], "splash_range": [21474836480]}
+      },
+      "incendiary_bomb": {
+        "id": 812,
+        "name": "Incendiary Bomb",
+        "supply": 300,
+        "localization": {"en": "Incendiary Bomb", "zh": "燃烧弹"},
+        "effect": {"kind": "fireIntensifyTechnologies", "attack_range_value": [-64424509440], "fire_range": [23622320128], "fire_life_time": [64424509440]}
+      },
+      "launcher_overload": {
+        "id": 10312,
+        "name": "Launcher Overload",
+        "supply": 250,
+        "localization": {"en": "Launcher Overload", "zh": "发射器过载"},
+        "effect": {"kind": "technologyDatas", "speed_value": [5], "attack_range_value": [-128849018880], "attack_interval_rate": [-2147483648]}
+      },
+      "range_enhancement": {
+        "id": 10212,
+        "name": "Range Enhancement",
+        "supply": 300,
+        "localization": {"en": "Range Enhancement", "zh": "射程强化"},
+        "effect": {"kind": "technologyDatas", "attack_range_value": [171798691840]}
+      }
+    },
+    "tarantula": {
+      "anti_aircraft_ammunition": {
+        "id": 3124,
+        "name": "Anti-Aircraft Ammunition",
+        "supply": 150,
+        "localization": {"en": "Anti-Aircraft Ammunition", "zh": "防空弹药"},
+        "effect": {"kind": "airAttackTechnologyDatas", "extra_skill_effect": true}
+      },
+      "armor_enhancement": {
+        "id": 3024,
+        "name": "Armor Enhancement",
+        "supply": 100,
+        "localization": {"en": "Armor Enhancement", "zh": "装甲强化"},
+        "effect": {"kind": "armorStrengthenTechnologyDatas", "life_rate": [2147483648], "reduce_damage_value": [60, 120, 180, 240, 300, 360, 420, 480, 540]}
+      },
+      "armor_piercing_bullets": {
+        "id": 10624,
+        "name": "Armor-Piercing Bullets",
+        "supply": 150,
+        "localization": {"en": "Armor-Piercing Bullets", "zh": "穿甲弹"},
+        "effect": {"kind": "technologyDatas", "damage_rate": [2147483648]}
+      },
+      "field_maintenance": {
+        "id": 924,
+        "name": "Field Maintenance",
+        "supply": 150,
+        "localization": {"en": "Field Maintenance", "zh": "战地维修"},
+        "effect": {
+          "kind": "autoRecoveryTechnologies",
+          "start_time": 0,
+          "auto_recovery_state_type": 0,
+          "life_rate": [1288490188],
+          "recovery_duration": [429496729],
+          "recovery_life_rate": [19327352]
+        }
+      },
+      "high_explosive_ammo": {
+        "id": 424,
+        "name": "High-Explosive Ammo",
+        "supply": 350,
+        "localization": {"en": "High-Explosive Ammo", "zh": "高爆弹药"},
+        "effect": {"kind": "splashTechnologies", "damage_rate": [-1932735283], "splash_range": [30064771072]}
+      },
+      "mechanical_rage": {
+        "id": 10524,
+        "name": "Mechanical Rage",
+        "supply": 400,
+        "localization": {"en": "Mechanical Rage", "zh": "机械狂暴"},
+        "effect": {"kind": "technologyDatas", "speed_value": [4], "attack_interval_value": [-858993459]}
+      },
+      "range_enhancement": {
+        "id": 10224,
+        "name": "Range Enhancement",
+        "supply": 300,
+        "localization": {"en": "Range Enhancement", "zh": "射程强化"},
+        "effect": {"kind": "technologyDatas", "attack_range_value": [171798691840]}
+      },
+      "spider_mine": {"id": 11024, "name": "Spider Mine", "supply": 150, "localization": {"en": "Spider Mine", "zh": "蜘蛛雷"}, "effect": {"kind": "extraWeaponTechnologies"}}
+    },
+    "typhoon": {
+      "air_defense_mark": {
+        "id": 1102022,
+        "name": "Air Defense Mark",
+        "supply": 300,
+        "localization": {"en": "Air Defense Mark", "zh": "防空标记"},
+        "effect": {"kind": "extraWeaponTechnologies"}
+      },
+      "field_entrenchment": {
+        "id": 4722,
+        "name": "Field Entrenchment ",
+        "supply": 200,
+        "localization": {"en": "Field Entrenchment ", "zh": "野战工事"},
+        "effect": {
+          "kind": "siegeModeTechDatas",
+          "siege_mode": {
+            "life_rate": 3006477107,
+            "attack_interval_rate": 0,
+            "attack_interval_value": 0,
+            "damage_rate": 0,
+            "attack_range_value": 128849018880,
+            "attack_range_rate": 0,
+            "splash_range_value": 0,
+            "projectile_speed_value": 0,
+            "duration": 30064771072,
+            "animation_delay": 1288490188
+          }
+        }
+      },
+      "field_reassembly": {
+        "id": 2922,
+        "name": "Field Reassembly",
+        "supply": 300,
+        "localization": {"en": "Field Reassembly", "zh": "战地重组"},
+        "effect": {
+          "kind": "rebirthEffectTechologyDatas",
+          "rebirth": {
+            "cost_time": 3,
+            "count": 1,
+            "rebirthing_time": 1.5,
+            "unit_id": 22,
+            "unit_count": 1,
+            "follow_others": false,
+            "interval_x": 0,
+            "interval_z": 0,
+            "interval_from_mech_center_z": 0,
+            "random_offset_range": [0, 0, 0],
+            "follow_start_offset_range": [0, 0, 0],
+            "transfer_distance_min": 0,
+            "speed_in_transfer": 0,
+            "per_r": 0,
+            "follow_rate": 0,
+            "follow_rotate_rate": 0
+          }
+        }
+      },
+      "maintenance_array": {
+        "id": 5222,
+        "name": "Maintenance Array",
+        "supply": 200,
+        "localization": {"en": "Maintenance Array", "zh": "维修阵列"},
+        "effect": {
+          "kind": "recoveryTechDatas",
+          "repair_max_life_rate": 0,
+          "repair_interval": 12884901888,
+          "repair_range": 429496729600,
+          "repair_enemy": false,
+          "repair_only_mech": true,
+          "repair_air": true,
+          "repair_life": [500, 1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500]
+        }
+      },
+      "range_enhancement": {
+        "id": 10222,
+        "name": "Range Enhancement",
+        "supply": 300,
+        "localization": {"en": "Range Enhancement", "zh": "射程强化"},
+        "effect": {"kind": "technologyDatas", "attack_range_value": [171798691840]}
+      },
+      "reactive_armor": {
+        "id": 5122,
+        "name": "Reactive Armor",
+        "supply": 100,
+        "localization": {"en": "Reactive Armor", "zh": "反应装甲"},
+        "effect": {"kind": "reactiveArmorTechDatas", "reactive_armor_rate": -3435973836, "reactive_armor_count": 5}
+      },
+      "wreckage_detonation": {
+        "id": 5322,
+        "name": "Wreckage Detonation",
+        "supply": 200,
+        "localization": {"en": "Wreckage Detonation", "zh": "残骸引爆"},
+        "effect": {
+          "kind": "killExplosionTechDatas",
+          "kill_explosion_range": 51539607552,
+          "kill_explosion_chains": false,
+          "kill_explosion_hits_allies": true,
+          "kill_explosion_buffed": true,
+          "main_skill_effect": true,
+          "extra_skill_effect": false,
+          "kill_explosion_damage": [115]
+        }
+      }
+    },
+    "void_eye": {
+      "aerial_mode": {
+        "id": 4430,
+        "name": "Aerial Mode",
+        "supply": 150,
+        "localization": {"en": "Aerial Mode", "zh": "飞行模式"},
+        "effect": {
+          "kind": "flyTechDatas",
+          "fly_landing_duration": 4294967296,
+          "main_skill_effect": true,
+          "extra_skill_effect": false,
+          "speed_value": [3],
+          "attack_range_value": [-64424509440]
+        }
+      },
+      "charged_shot": {
+        "id": 10930,
+        "name": "Charged Shot",
+        "supply": 100,
+        "localization": {"en": "Charged Shot", "zh": "蓄能攻击"},
+        "effect": {"kind": "technologyDatas", "damage_rate": [5153960755], "attack_interval_rate": [1073741824]}
+      },
+      "electromagnetic_armor": {
+        "id": 180530,
+        "name": "Electromagnetic Armor",
+        "supply": 300,
+        "localization": {"en": "Electromagnetic Armor", "zh": "电磁装甲"},
+        "effect": {
+          "kind": "buffTechnologies",
+          "buff_trigger": 2,
+          "buff_targets": [4],
+          "probability": 4294967296,
+          "buff_cycle": {"fly_type": 2, "update_model": 1},
+          "buff": {
+            "id": 10302,
+            "duration": 12884901888,
+            "divide": 0,
+            "additive": false,
+            "debuff": true,
+            "invincible": false,
+            "disable_technology": true,
+            "amplify_damage_rate": 0,
+            "damage_rate": 0,
+            "speed_rate": -1717986918,
+            "attack_range_value": 0,
+            "attack_range_rate": 0,
+            "max_life_rate": 0,
+            "step_time": 0,
+            "additive_effect": false,
+            "additive_condition": 0,
+            "additive_condition_param": 0,
+            "max_additive_stack": 0,
+            "clear_when_technologies_disabled": true,
+            "summon_unit": 0,
+            "summon_level_inherit": false,
+            "life_change_rate": 0,
+            "disable_recover": false,
+            "additive_reset_condition": 0
+          }
+        }
+      },
+      "energy_absorption": {
+        "id": 330,
+        "name": "Energy Absorption",
+        "supply": 50,
+        "localization": {"en": "Energy Absorption", "zh": "能量汲取"},
+        "effect": {
+          "kind": "lifestealTechnologies",
+          "main_skill_effect": true,
+          "extra_skill_effect": false,
+          "life_rate": [2576980377],
+          "lifesteal_multiplier": [3435973836]
+        }
+      },
+      "energy_shield": {"id": 230, "name": "Energy Shield", "supply": 200, "localization": {"en": "Energy Shield", "zh": "能量护盾"}, "effect": {"kind": "energyShieldTechnologies"}},
+      "range_enhancement": {
+        "id": 10230,
+        "name": "Range Enhancement",
+        "supply": 300,
+        "localization": {"en": "Range Enhancement", "zh": "射程强化"},
+        "effect": {"kind": "technologyDatas", "attack_range_value": [171798691840]}
+      },
+      "suppression_shots": {
+        "id": 180430,
+        "name": "Suppression Shots",
+        "supply": 150,
+        "localization": {"en": "Suppression Shots", "zh": "压制射击"},
+        "effect": {
+          "kind": "buffTechnologies",
+          "buff_trigger": 0,
+          "buff_targets": [],
+          "probability": 4294967296,
+          "buff_cycle": {"fly_type": 2, "distance_type": 2},
+          "buff": {
+            "id": 10301,
+            "duration": 15032385536,
+            "divide": 0,
+            "additive": false,
+            "debuff": false,
+            "invincible": false,
+            "disable_technology": false,
+            "amplify_damage_rate": 0,
+            "damage_rate": 0,
+            "speed_rate": 0,
+            "attack_range_value": 0,
+            "attack_range_rate": -1288490188,
+            "max_life_rate": 0,
+            "step_time": 0,
+            "additive_effect": false,
+            "additive_condition": 0,
+            "additive_condition_param": 0,
+            "max_additive_stack": 0,
+            "clear_when_technologies_disabled": true,
+            "summon_unit": 0,
+            "summon_level_inherit": false,
+            "life_change_rate": 0,
+            "disable_recover": false,
+            "additive_reset_condition": 0
+          },
+          "attack_range_value": [42949672960]
+        }
+      }
+    },
+    "vortex": {
+      "accumulator_shield": {
+        "id": 493101,
+        "name": "Accumulator Shield",
+        "supply": 250,
+        "localization": {"en": "Accumulator Shield", "zh": "储能护盾"},
+        "effect": {
+          "kind": "spawnAdvancedShieldTechDatas",
+          "spawn_shield_attacks": 5,
+          "spawn_shield_attacks_increment": 5,
+          "spawn_shield_max": 100,
+          "main_skill_effect": true,
+          "extra_skill_effect": false,
+          "spawn_shield_radius": [171798691840],
+          "spawn_shield_energy": [2500, 5000, 7500, 10000, 12500, 15000, 17500, 20000, 22500]
+        }
+      },
+      "electromagnetic_cloud": {
+        "id": 4531,
+        "name": "Electromagnetic Cloud",
+        "supply": 400,
+        "localization": {"en": "Electromagnetic Cloud", "zh": "电磁云"},
+        "effect": {
+          "kind": "secondaryDamageIntensifyTechDatas",
+          "secondary_damage": 0,
+          "secondary_splash_range": 42949672960,
+          "secondary_hits_main_target": false,
+          "secondary_buffed": true,
+          "secondary_disables_technology": true,
+          "secondary_buff_id": 1031,
+          "buff": {
+            "id": 1031,
+            "duration": 8589934592,
+            "divide": 0,
+            "additive": false,
+            "debuff": true,
+            "invincible": false,
+            "disable_technology": true,
+            "amplify_damage_rate": 0,
+            "damage_rate": 0,
+            "speed_rate": -1717986918,
+            "attack_range_value": 0,
+            "attack_range_rate": 0,
+            "max_life_rate": 0,
+            "step_time": 0,
+            "additive_effect": false,
+            "additive_condition": 0,
+            "additive_condition_param": 0,
+            "max_additive_stack": 0,
+            "clear_when_technologies_disabled": true,
+            "summon_unit": 0,
+            "summon_level_inherit": false,
+            "life_change_rate": 0,
+            "disable_recover": false,
+            "additive_reset_condition": 0
+          }
+        }
+      },
+      "electromagnetic_twin": {
+        "id": 123101,
+        "name": "Electromagnetic Twin",
+        "supply": 300,
+        "localization": {"en": "Electromagnetic Twin", "zh": "电磁双生"},
+        "effect": {
+          "kind": "supportUnitTechnologies",
+          "production": {
+            "support_unit_id": 31,
+            "unit_level": 0,
+            "max_batch": 1,
+            "max_alive": 100,
+            "create_count_per_time": 1,
+            "start_time": 4294967296,
+            "appear_type": 5,
+            "product_time": 0,
+            "max_create_count": 0,
+            "create_duration": 0,
+            "position_space": 0,
+            "unit_life_rate": -4294967296,
+            "unit_damage_rate": -3006477107,
+            "unit_attack_range_value": 0,
+            "intensify_mode": false,
+            "inherit_technology": true,
+            "positions": [{"x": 0, "z": -107374182400}]
+          }
+        }
+      },
+      "emergency_armor": {
+        "id": 503101,
+        "name": "Emergency Armor",
+        "supply": 150,
+        "localization": {"en": "Emergency Armor", "zh": "应急装甲"},
+        "effect": {"kind": "stealthTechData", "stealth": {"trigger_life_rate": 2147483648, "duration": 17179869184}}
+      },
+      "field_maintenance": {
+        "id": 931,
+        "name": "Field Maintenance",
+        "supply": 150,
+        "localization": {"en": "Field Maintenance", "zh": "战地维修"},
+        "effect": {
+          "kind": "autoRecoveryTechnologies",
+          "start_time": 0,
+          "auto_recovery_state_type": 0,
+          "life_rate": [1288490188],
+          "recovery_duration": [429496729],
+          "recovery_life_rate": [19327352]
+        }
+      },
+      "grid_integration": {
+        "id": 631,
+        "name": "Grid Integration",
+        "supply": 300,
+        "localization": {"en": "Grid Integration", "zh": "并网"},
+        "effect": {
+          "kind": "damageShareTechnologies",
+          "group_purpose": 1,
+          "group_damage_rate": 1503238553,
+          "group_max_count": 4,
+          "main_skill_effect": true,
+          "extra_skill_effect": false,
+          "share_distance": [150323855360]
+        }
+      },
+      "machine_learning": {
+        "id": 10131,
+        "name": "Machine Learning",
+        "supply": 50,
+        "localization": {"en": "Machine Learning", "zh": "机器学习"},
+        "effect": {"kind": "technologyDatas", "exp_rate": [4294967296]}
+      },
+      "mobile_power_station": {
+        "id": 180931,
+        "name": "Mobile Power Station",
+        "supply": 200,
+        "localization": {"en": "Mobile Power Station", "zh": "移动电站"},
+        "effect": {
+          "kind": "buffTechnologies",
+          "buff_trigger": 1,
+          "buff_targets": [3, 2, 1],
+          "probability": 4294967296,
+          "buff_cycle": {"range": 429496729600, "interval": 8589934592, "update_model": 1, "target_radius": true},
+          "buff": {
+            "id": 10001,
+            "duration": 8589934592,
+            "divide": 0,
+            "additive": false,
+            "debuff": false,
+            "invincible": false,
+            "disable_technology": false,
+            "amplify_damage_rate": 0,
+            "damage_rate": 1288490188,
+            "speed_rate": 0,
+            "attack_range_value": 0,
+            "attack_range_rate": 0,
+            "max_life_rate": 0,
+            "step_time": 2147483648,
+            "additive_effect": false,
+            "additive_condition": 0,
+            "additive_condition_param": 0,
+            "max_additive_stack": 0,
+            "clear_when_technologies_disabled": true,
+            "summon_unit": 0,
+            "summon_level_inherit": false,
+            "life_change_rate": 0,
+            "disable_recover": false,
+            "additive_reset_condition": 0
+          },
+          "attack_range_value": [42949672960]
+        }
+      },
+      "range_enhancement": {
+        "id": 10231,
+        "name": "Range Enhancement",
+        "supply": 300,
+        "localization": {"en": "Range Enhancement", "zh": "射程强化"},
+        "effect": {"kind": "technologyDatas", "attack_range_value": [171798691840]}
+      }
+    },
+    "vulcan": {
+      "armor_enhancement": {
+        "id": 3003,
+        "name": "Armor Enhancement",
+        "supply": 150,
+        "localization": {"en": "Armor Enhancement", "zh": "装甲强化"},
+        "effect": {"kind": "armorStrengthenTechnologyDatas", "life_rate": [2147483648], "reduce_damage_value": [60, 120, 180, 240, 300, 360, 420, 480, 540]}
+      },
+      "best_partner": {
+        "id": 1203,
+        "name": "Best Partner",
+        "supply": 350,
+        "localization": {"en": "Best Partner", "zh": "最佳搭档"},
+        "effect": {
+          "kind": "supportUnitTechnologies",
+          "production": {
+            "support_unit_id": 2,
+            "unit_level": 3,
+            "max_batch": 1,
+            "max_alive": 100,
+            "create_count_per_time": 1,
+            "start_time": 4294967296,
+            "appear_type": 5,
+            "product_time": 0,
+            "max_create_count": 0,
+            "create_duration": 4294967296000000,
+            "position_space": 1,
+            "unit_life_rate": 0,
+            "unit_damage_rate": 0,
+            "unit_attack_range_value": 0,
+            "intensify_mode": false,
+            "inherit_technology": true,
+            "positions": [{"x": 107374182400, "z": -128849018880}]
+          }
+        }
+      },
+      "ignite": {
+        "id": 180203,
+        "name": "Ignite",
+        "supply": 300,
+        "localization": {"en": "Ignite", "zh": "引燃"},
+        "effect": {
+          "kind": "buffTechnologies",
+          "buff_trigger": 0,
+          "buff_targets": [],
+          "probability": 4294967296,
+          "buff_cycle": {"fly_type": 2},
+          "buff": {
+            "id": 3000,
+            "duration": 8589934592,
+            "divide": 0,
+            "additive": false,
+            "debuff": true,
+            "invincible": false,
+            "disable_technology": false,
+            "amplify_damage_rate": 0,
+            "damage_rate": 0,
+            "speed_rate": 0,
+            "attack_range_value": 0,
+            "attack_range_rate": 0,
+            "max_life_rate": 0,
+            "step_time": 2147483648,
+            "additive_effect": false,
+            "additive_condition": 0,
+            "additive_condition_param": 0,
+            "max_additive_stack": 0,
+            "clear_when_technologies_disabled": true,
+            "summon_unit": 0,
+            "summon_level_inherit": false,
+            "life_change_rate": -128849018,
+            "disable_recover": true,
+            "additive_reset_condition": 0
+          }
+        }
+      },
+      "incendiary_bomb": {
+        "id": 1103,
+        "name": "Incendiary Bomb",
+        "supply": 250,
+        "localization": {"en": "Incendiary Bomb", "zh": "燃烧弹"},
+        "effect": {"kind": "extraWeaponTechnologies"}
+      },
+      "range_enhancement": {
+        "id": 10203,
+        "name": "Range Enhancement",
+        "supply": 300,
+        "localization": {"en": "Range Enhancement", "zh": "射程强化"},
+        "effect": {"kind": "technologyDatas", "attack_range_value": [171798691840]}
+      },
+      "scorching_fire": {
+        "id": 10603,
+        "name": "Scorching Fire",
+        "supply": 300,
+        "localization": {"en": "Scorching Fire", "zh": "高温火焰"},
+        "effect": {"kind": "technologyDatas", "damage_rate": [3650722201]}
+      },
+      "sticky_oil_bomb": {
+        "id": 11010,
+        "name": "Sticky Oil Bomb",
+        "supply": 150,
+        "localization": {"en": "Sticky Oil Bomb", "zh": "黏油弹"},
+        "effect": {"kind": "extraWeaponTechnologies"}
+      }
+    },
+    "war_factory": {
+      "armor_enhancement": {
+        "id": 3017,
+        "name": "Armor Enhancement",
+        "supply": 350,
+        "localization": {"en": "Armor Enhancement", "zh": "装甲强化"},
+        "effect": {"kind": "armorStrengthenTechnologyDatas", "life_rate": [2147483648], "reduce_damage_value": [60, 120, 180, 240, 300, 360, 420, 480, 540]}
+      },
+      "high_explosive_ammo": {
+        "id": 417,
+        "name": "High-Explosive Ammo",
+        "supply": 350,
+        "localization": {"en": "High-Explosive Ammo", "zh": "高爆弹药"},
+        "effect": {"kind": "splashTechnologies", "damage_rate": [-1717986918], "splash_range": [30064771072]}
+      },
+      "launcher_overload": {
+        "id": 10317,
+        "name": "Launcher Overload",
+        "supply": 300,
+        "localization": {"en": "Launcher Overload", "zh": "发射器过载"},
+        "effect": {"kind": "technologyDatas", "attack_range_value": [-85899345920], "attack_interval_rate": [-2147483648]}
+      },
+      "missile_interceptor": {
+        "id": 3317,
+        "name": "Missile Interceptor",
+        "supply": 350,
+        "localization": {"en": "Missile Interceptor", "zh": "导弹拦截"},
+        "effect": {
+          "kind": "interceptMissileTechnologyDatas",
+          "intercept": {
+            "attack": 55000,
+            "range_max": 644245094400,
+            "range_min": 107374182400,
+            "prepare_time": 429496729,
+            "interval": 429496729,
+            "cooling_time": 0,
+            "rise_interval": 429496729,
+            "decline": 214748364,
+            "lower_limit": 1288490188,
+            "rise": 4294967,
+            "judgment_probability": 4294967296,
+            "weapon_count": 4,
+            "preemptive": false
+          }
+        }
+      },
+      "phoenix_production": {
+        "id": 12017,
+        "name": "Phoenix Production",
+        "supply": 500,
+        "localization": {"en": "Phoenix Production", "zh": "凤凰制造"},
+        "effect": {
+          "kind": "supportUnitTechnologies",
+          "production": {
+            "support_unit_id": 16,
+            "unit_level": 3,
+            "max_batch": 6,
+            "max_alive": 100,
+            "create_count_per_time": 1,
+            "start_time": 4294967296,
+            "appear_type": 6,
+            "product_time": 4294967296,
+            "max_create_count": 0,
+            "create_duration": 73873437491,
+            "position_space": 1,
+            "unit_life_rate": 0,
+            "unit_damage_rate": 0,
+            "unit_attack_range_value": 0,
+            "intensify_mode": false,
+            "inherit_technology": true,
+            "positions": [{"x": 0, "z": 0}]
+          }
+        }
+      },
+      "photon_coating": {
+        "id": 180317,
+        "name": "Photon Coating",
+        "supply": 200,
+        "localization": {"en": "Photon Coating", "zh": "光子涂层"},
+        "effect": {
+          "kind": "buffTechnologies",
+          "buff_trigger": 1,
+          "buff_targets": [1],
+          "probability": 4294967296,
+          "buff_cycle": {"fly_type": 2},
+          "buff": {
+            "id": 4000,
+            "duration": 128849018880,
+            "divide": 0,
+            "additive": false,
+            "debuff": false,
+            "invincible": true,
+            "disable_technology": false,
+            "amplify_damage_rate": -1288490188,
+            "damage_rate": 0,
+            "speed_rate": 0,
+            "attack_range_value": 0,
+            "attack_range_rate": 0,
+            "max_life_rate": 0,
+            "step_time": 0,
+            "additive_effect": false,
+            "additive_condition": 0,
+            "additive_condition_param": 0,
+            "max_additive_stack": 0,
+            "clear_when_technologies_disabled": true,
+            "summon_unit": 0,
+            "summon_level_inherit": false,
+            "life_change_rate": 0,
+            "disable_recover": false,
+            "additive_reset_condition": 0
+          }
+        }
+      },
+      "range_enhancement": {
+        "id": 10217,
+        "name": "Range Enhancement",
+        "supply": 500,
+        "localization": {"en": "Range Enhancement", "zh": "射程强化"},
+        "effect": {"kind": "technologyDatas", "attack_range_value": [171798691840]}
+      },
+      "sledgehammer_production": {
+        "id": 12217,
+        "name": "Sledgehammer Production",
+        "supply": 400,
+        "localization": {"en": "Sledgehammer Production", "zh": "铁锤制造"},
+        "effect": {
+          "kind": "supportUnitTechnologies",
+          "production": {
+            "support_unit_id": 13,
+            "unit_level": 3,
+            "max_batch": 14,
+            "max_alive": 100,
+            "create_count_per_time": 1,
+            "start_time": 8589934592,
+            "appear_type": 7,
+            "product_time": 4294967296,
+            "max_create_count": 0,
+            "create_duration": 28346784153,
+            "position_space": 1,
+            "unit_life_rate": 0,
+            "unit_damage_rate": 0,
+            "unit_attack_range_value": 0,
+            "intensify_mode": false,
+            "inherit_technology": true,
+            "positions": [{"x": 0, "z": 171798691840}]
+          }
+        }
+      },
+      "steel_ball_production": {
+        "id": 12117,
+        "name": "Steel Ball Production",
+        "supply": 450,
+        "localization": {"en": "Steel Ball Production", "zh": "钢球制造"},
+        "effect": {
+          "kind": "supportUnitTechnologies",
+          "production": {
+            "support_unit_id": 8,
+            "unit_level": 3,
+            "max_batch": 10,
+            "max_alive": 100,
+            "create_count_per_time": 1,
+            "start_time": 8589934592,
+            "appear_type": 7,
+            "product_time": 4294967296,
+            "max_create_count": 0,
+            "create_duration": 41661182771,
+            "position_space": 1,
+            "unit_life_rate": 0,
+            "unit_damage_rate": 0,
+            "unit_attack_range_value": 0,
+            "intensify_mode": false,
+            "inherit_technology": true,
+            "positions": [{"x": 0, "z": 171798691840}]
+          }
+        }
+      }
+    },
+    "wasp": {
+      "aerial_specialization": {
+        "id": 3206,
+        "name": "Aerial Specialization",
+        "supply": 200,
+        "localization": {"en": "Aerial Specialization", "zh": "防空专精"},
+        "effect": {
+          "kind": "searchTargetSpecificDatas",
+          "air_target_score_offset": 30,
+          "ground_target_score_offset": 0,
+          "air_damage_change_rate": [3865470566],
+          "ground_damage_change_rate": [0]
+        }
+      },
+      "armor_piercing_bullets": {
+        "id": 10606,
+        "name": "Armor-Piercing Bullets",
+        "supply": 100,
+        "localization": {"en": "Armor-Piercing Bullets", "zh": "穿甲弹"},
+        "effect": {"kind": "technologyDatas", "damage_rate": [2147483648]}
+      },
+      "electromagnetic_shot": {
+        "id": 1806,
+        "name": "Electromagnetic Shot",
+        "supply": 100,
+        "localization": {"en": "Electromagnetic Shot", "zh": "电磁弹"},
+        "effect": {
+          "kind": "buffTechnologies",
+          "buff_trigger": 0,
+          "buff_targets": [],
+          "probability": 4294967296,
+          "buff_cycle": {"fly_type": 2},
+          "buff": {
+            "id": 1006,
+            "duration": 8589934592,
+            "divide": 0,
+            "additive": false,
+            "debuff": true,
+            "invincible": false,
+            "disable_technology": true,
+            "amplify_damage_rate": 0,
+            "damage_rate": 0,
+            "speed_rate": -1717986918,
+            "attack_range_value": 0,
+            "attack_range_rate": 0,
+            "max_life_rate": 0,
+            "step_time": 0,
+            "additive_effect": false,
+            "additive_condition": 0,
+            "additive_condition_param": 0,
+            "max_additive_stack": 0,
+            "clear_when_technologies_disabled": true,
+            "summon_unit": 0,
+            "summon_level_inherit": false,
+            "life_change_rate": 0,
+            "disable_recover": false,
+            "additive_reset_condition": 0
+          }
+        }
+      },
+      "elite_marksman": {
+        "id": 10806,
+        "name": "Elite Marksman",
+        "supply": 400,
+        "localization": {"en": "Elite Marksman", "zh": "精英射手"},
+        "effect": {
+          "kind": "technologyDatas",
+          "damage_rate": [1073741824, 2147483648, 3221225472, 4294967296, 5368709120, 6442450944, 7516192768, 8589934592, 9663676416],
+          "attack_range_value": [21474836480, 42949672960, 64424509440, 85899345920, 107374182400, 128849018880, 150323855360, 171798691840, 193273528320]
+        }
+      },
+      "energy_shield": {"id": 206, "name": "Energy Shield", "supply": 300, "localization": {"en": "Energy Shield", "zh": "能量护盾"}, "effect": {"kind": "energyShieldTechnologies"}},
+      "ground_specialization": {
+        "id": 506,
+        "name": "Ground Specialization",
+        "supply": 200,
+        "localization": {"en": "Ground Specialization", "zh": "对地专精"},
+        "effect": {"kind": "damageIntensifyTechnologies", "air_damage_change_rate": [0], "ground_damage_change_rate": [8589934592]}
+      },
+      "high_explosive_ammo": {
+        "id": 406,
+        "name": "High-Explosive Ammo",
+        "supply": 100,
+        "localization": {"en": "High-Explosive Ammo", "zh": "高爆弹药"},
+        "effect": {"kind": "splashTechnologies", "damage_rate": [-1288490188], "splash_range": [30064771072]}
+      },
+      "ignite": {
+        "id": 180206,
+        "name": "Ignite",
+        "supply": 100,
+        "localization": {"en": "Ignite", "zh": "引燃"},
+        "effect": {
+          "kind": "buffTechnologies",
+          "buff_trigger": 0,
+          "buff_targets": [],
+          "probability": 1503238553,
+          "buff_cycle": {"fly_type": 2},
+          "buff": {
+            "id": 3000,
+            "duration": 8589934592,
+            "divide": 0,
+            "additive": false,
+            "debuff": true,
+            "invincible": false,
+            "disable_technology": false,
+            "amplify_damage_rate": 0,
+            "damage_rate": 0,
+            "speed_rate": 0,
+            "attack_range_value": 0,
+            "attack_range_rate": 0,
+            "max_life_rate": 0,
+            "step_time": 2147483648,
+            "additive_effect": false,
+            "additive_condition": 0,
+            "additive_condition_param": 0,
+            "max_additive_stack": 0,
+            "clear_when_technologies_disabled": true,
+            "summon_unit": 0,
+            "summon_level_inherit": false,
+            "life_change_rate": -128849018,
+            "disable_recover": true,
+            "additive_reset_condition": 0
+          }
+        }
+      },
+      "jump_drive": {
+        "id": 1606,
+        "name": "Jump Drive",
+        "supply": 100,
+        "localization": {"en": "Jump Drive", "zh": "高速引擎"},
+        "effect": {"kind": "mobilityIntensifyTechnologies", "speed_value": [5]}
+      },
+      "range_enhancement": {
+        "id": 10206,
+        "name": "Range Enhancement",
+        "supply": 300,
+        "localization": {"en": "Range Enhancement", "zh": "射程强化"},
+        "effect": {"kind": "technologyDatas", "attack_range_value": [171798691840]}
+      }
+    },
+    "wraith": {
+      "armor_enhancement": {
+        "id": 3018,
+        "name": "Armor Enhancement",
+        "supply": 200,
+        "localization": {"en": "Armor Enhancement", "zh": "装甲强化"},
+        "effect": {"kind": "armorStrengthenTechnologyDatas", "life_rate": [1503238553], "reduce_damage_value": [60, 120, 180, 240, 300, 360, 420, 480, 540]}
+      },
+      "degeneration_beam": {
+        "id": 180418,
+        "name": "Degeneration Beam",
+        "supply": 200,
+        "localization": {"en": "Degeneration Beam", "zh": "退化光束"},
+        "effect": {
+          "kind": "buffTechnologies",
+          "buff_trigger": 1,
+          "buff_targets": [4],
+          "probability": 4294967296,
+          "buff_cycle": {"range": 515396075520, "interval": 8589934592, "fly_type": 2, "update_model": 1, "target_radius": true},
+          "buff": {
+            "id": 20003,
+            "duration": 8589934592,
+            "divide": 0,
+            "additive": false,
+            "debuff": true,
+            "invincible": false,
+            "disable_technology": false,
+            "amplify_damage_rate": 1288490188,
+            "damage_rate": -858993459,
+            "speed_rate": -1717986918,
+            "attack_range_value": 0,
+            "attack_range_rate": 0,
+            "max_life_rate": 0,
+            "step_time": 0,
+            "additive_effect": false,
+            "additive_condition": 0,
+            "additive_condition_param": 0,
+            "max_additive_stack": 0,
+            "clear_when_technologies_disabled": true,
+            "summon_unit": 0,
+            "summon_level_inherit": false,
+            "life_change_rate": 0,
+            "disable_recover": false,
+            "additive_reset_condition": 0
+          }
+        }
+      },
+      "field_maintenance": {
+        "id": 918,
+        "name": "Field Maintenance",
+        "supply": 200,
+        "localization": {"en": "Field Maintenance", "zh": "战地维修"},
+        "effect": {
+          "kind": "autoRecoveryTechnologies",
+          "start_time": 0,
+          "auto_recovery_state_type": 0,
+          "life_rate": [1288490188],
+          "recovery_duration": [429496729],
+          "recovery_life_rate": [19327352]
+        }
+      },
+      "floating_artillery_array": {
+        "id": 110181,
+        "name": "Floating Artillery Array",
+        "supply": 400,
+        "localization": {"en": "Floating Artillery Array", "zh": "浮游炮阵"},
+        "effect": {"kind": "extraWeaponTechnologies"}
+      },
+      "high_explosive_ammo": {
+        "id": 418,
+        "name": "High-Explosive Ammo",
+        "supply": 150,
+        "localization": {"en": "High-Explosive Ammo", "zh": "高爆弹药"},
+        "effect": {"kind": "splashTechnologies", "damage_rate": [-1288490188], "splash_range": [30064771072]}
+      },
+      "land_cruiser": {
+        "id": 4418,
+        "name": "Land Cruiser",
+        "supply": 300,
+        "localization": {"en": "Land Cruiser", "zh": "地面巡航"},
+        "effect": {
+          "kind": "flyTechDatas",
+          "fly_landing_duration": 4294967296,
+          "main_skill_effect": true,
+          "extra_skill_effect": true,
+          "attack_range_value": [214748364800],
+          "attack_interval_value": [2576980377]
+        }
+      },
+      "range_enhancement": {
+        "id": 10218,
+        "name": "Range Enhancement",
+        "supply": 300,
+        "localization": {"en": "Range Enhancement", "zh": "射程强化"},
+        "effect": {"kind": "technologyDatas", "attack_range_value": [171798691840]}
+      }
+    }
+  }
+}

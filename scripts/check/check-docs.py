@@ -3,9 +3,9 @@
 
 Relative links resolve, section anchors exist, readmes are spelled README.md,
 no document repeats a paragraph unintentionally, the name tables of docs/rules/
-and docs/terminology/ match catalogs/<GAME_VERSION>.json, catalogs/ carries a
-catalog for GAME_VERSION and its generator exists, GAME_VERSION remains the only
-version pin outside versioned catalog files, and docs/rules/ Evidence sections
+and docs/terminology/ match catalogs/, catalogs/ carries the single active
+GAME_VERSION shards plus compatibility manifests, its generator exists, and
+GAME_VERSION remains the only version pin outside catalogs/meta.json, and docs/rules/ Evidence sections
 resolve their fixtures and build anchors. Nothing here judges whether a sentence
 is true; that still needs a reader.
 
@@ -218,7 +218,7 @@ def check_version_pins(fail):
         capture_output=True,
     ).stdout.decode().split("\0")
     for name in filter(None, listed):
-        if name in VERSION_WRITERS or (name.startswith("catalogs/") and name.endswith(".json")):
+        if name in VERSION_WRITERS or name == "catalogs/meta.json":
             continue
         try:
             text = (REPO / name).read_text()
@@ -231,7 +231,7 @@ def check_version_pins(fail):
 
 
 def check_name_tables(fail):
-    """The name tables of docs/rules/ and docs/terminology/ are what catalogs/<GAME_VERSION>.json gives."""
+    """The name tables of docs/rules/ and docs/terminology/ are what catalogs/ gives."""
     import importlib.util
 
     spec = importlib.util.spec_from_file_location("name_tables", REPO / "scripts" / "extract" / "name-tables.py")
@@ -242,40 +242,49 @@ def check_name_tables(fail):
 
 
 def check_catalogs(fail):
-    """The active GAME_VERSION has a tracked catalog under catalogs/ and its builder script exists."""
+    """The single active GAME_VERSION catalog shards and compat manifests exist under catalogs/."""
+    if str(REPO / "scripts") not in sys.path:
+        sys.path.insert(0, str(REPO / "scripts"))
+    import build_data
+
     version = (REPO / "GAME_VERSION").read_text(encoding="utf-8").strip()
     builder = REPO / "scripts" / "extract" / "build-catalog.py"
     if not builder.is_file():
         fail("catalogs/README.md: scripts/extract/build-catalog.py does not exist")
-    tracked = set(
-        subprocess.run(
+    tracked = {
+        p
+        for p in subprocess.run(
             ["git", "ls-files", "--cached", "--others", "--exclude-standard", "catalogs"],
             cwd=REPO,
             capture_output=True,
             text=True,
             check=True,
         ).stdout.split()
-    )
-    expected = f"catalogs/{version}.json"
-    if expected not in tracked:
-        fail(f"catalogs/: missing catalog {expected} for GAME_VERSION {version}")
-    if "catalogs/README.md" not in tracked:
-        fail("catalogs/: missing catalogs/README.md")
-    for path in sorted(tracked):
-        name = path.removeprefix("catalogs/")
-        if name == "README.md":
-            continue
-        if not name.endswith(".json"):
-            fail(f"{path}: unexpected non-JSON file under catalogs/")
+        if (REPO / p).exists()
+    }
+    allowed = {"catalogs/README.md"} | {
+        f"catalogs/{name}" for name in (*build_data.CATALOG_SHARDS, *build_data.CATALOG_COMPAT_FILES)
+    }
+    for path in sorted(allowed - tracked):
+        fail(f"catalogs/: missing required file {path}")
+    for path in sorted(tracked - allowed):
+        fail(f"{path}: unexpected file under catalogs/")
+    meta_path = REPO / "catalogs" / "meta.json"
+    if meta_path.is_file():
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        if meta.get("build") != version:
+            fail(f"catalogs/meta.json: build is {meta.get('build')!r}, expected GAME_VERSION {version!r}")
 
 
 def check_player_hud_assets(fail):
-    """Player HUD JSON assets cover every entity in catalogs/<GAME_VERSION>.json and resolve every image key."""
-    version = (REPO / "GAME_VERSION").read_text(encoding="utf-8").strip()
-    catalog_path = REPO / "catalogs" / f"{version}.json"
-    if not catalog_path.is_file():
+    """Player HUD JSON assets cover every entity in catalogs/ and resolve every image key."""
+    if str(REPO / "scripts") not in sys.path:
+        sys.path.insert(0, str(REPO / "scripts"))
+    import build_data
+
+    if not (REPO / "catalogs" / "meta.json").is_file():
         return
-    cat = json.loads(catalog_path.read_text(encoding="utf-8"))
+    cat = build_data.load_catalog()
     web = REPO / "crates" / "player" / "web"
 
     def load_web(name):

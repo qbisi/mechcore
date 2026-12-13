@@ -1263,23 +1263,6 @@ fn normalize_outcome_side(
 ///
 /// Returns an error when the YAML, its projection or its outcome is invalid.
 pub fn parse_yaml(bytes: &[u8]) -> Result<Fight, String> {
-    parse_yaml_with(bytes, None)
-}
-
-/// Reads and validates a fight document against an explicit [`crate::CatalogRegistry`].
-///
-/// # Errors
-///
-/// Returns an error when the YAML, its projection, its outcome is invalid, or the build is
-/// unregistered.
-pub fn parse_yaml_in(bytes: &[u8], registry: &crate::CatalogRegistry) -> Result<Fight, String> {
-    parse_yaml_with(bytes, Some(registry))
-}
-
-fn parse_yaml_with(
-    bytes: &[u8],
-    registry: Option<&crate::CatalogRegistry>,
-) -> Result<Fight, String> {
     let stated_build = match serde_yaml::from_slice::<Header>(bytes) {
         Ok(header) => {
             require_fight_kind(header.kind.as_deref())?;
@@ -1287,30 +1270,20 @@ fn parse_yaml_with(
         }
         Err(_) => None,
     };
-    let catalog = match registry {
-        Some(registry) => registry
-            .resolve(stated_build.as_deref())
-            .map(std::sync::Arc::clone)?,
-        None => crate::CatalogRegistry::resolve_active_or_embedded(stated_build.as_deref())?,
+    crate::economy::require_current_build(stated_build.as_deref())?;
+    let fight: Fight = if bytes
+        .windows(b"sub_effects".len())
+        .any(|w| w == b"sub_effects")
+    {
+        let mut value: serde_yaml::Value = serde_yaml::from_slice(bytes)
+            .map_err(|error| format!("invalid fight YAML: {error}"))?;
+        crate::board::normalize_expanded_layout_doc(&mut value)?;
+        serde_yaml::from_value(value).map_err(|error| format!("invalid fight YAML: {error}"))?
+    } else {
+        serde_yaml::from_slice(bytes).map_err(|error| format!("invalid fight YAML: {error}"))?
     };
-    catalog.scope_if_needed(|| {
-        if let Ok(header) = serde_yaml::from_slice::<Header>(bytes) {
-            require_fight_kind(header.kind.as_deref())?;
-        }
-        let fight: Fight = if bytes
-            .windows(b"sub_effects".len())
-            .any(|w| w == b"sub_effects")
-        {
-            let mut value: serde_yaml::Value = serde_yaml::from_slice(bytes)
-                .map_err(|error| format!("invalid fight YAML: {error}"))?;
-            crate::board::normalize_expanded_layout_doc(&mut value)?;
-            serde_yaml::from_value(value).map_err(|error| format!("invalid fight YAML: {error}"))?
-        } else {
-            serde_yaml::from_slice(bytes).map_err(|error| format!("invalid fight YAML: {error}"))?
-        };
-        validate(&fight)?;
-        Ok(fight)
-    })
+    validate(&fight)?;
+    Ok(fight)
 }
 
 /// Checks a fight: its build, its projection, its trajectory, and its outcome.
@@ -1319,44 +1292,40 @@ fn parse_yaml_with(
 ///
 /// Names the first rule the fight breaks.
 pub fn validate(fight: &Fight) -> Result<(), String> {
-    let catalog = crate::CatalogRegistry::resolve_active_or_embedded(Some(&fight.game_build))?;
-    catalog.scope_if_needed(|| {
-        compile_layout(project(fight))?;
-        validate_trajectory(fight)?;
-        let blue_exp = fight.outcome.blue.is_expanded();
-        let red_exp = fight.outcome.red.is_expanded();
-        if blue_exp != red_exp {
-            return Err(
-                "outcome.blue and outcome.red must both be compact or both be expanded".into(),
-            );
-        }
-        for (side_name, layout_side, opp_layout, outcome_side, opp_outcome) in [
-            (
-                "blue",
-                &fight.blue,
-                &fight.red,
-                &fight.outcome.blue,
-                &fight.outcome.red,
-            ),
-            (
-                "red",
-                &fight.red,
-                &fight.blue,
-                &fight.outcome.red,
-                &fight.outcome.blue,
-            ),
-        ] {
-            validate_outcome_side(
-                side_name,
-                layout_side,
-                opp_layout,
-                outcome_side,
-                opp_outcome,
-                blue_exp,
-            )?;
-        }
-        Ok(())
-    })
+    crate::economy::require_current_build(Some(&fight.game_build))?;
+    compile_layout(project(fight))?;
+    validate_trajectory(fight)?;
+    let blue_exp = fight.outcome.blue.is_expanded();
+    let red_exp = fight.outcome.red.is_expanded();
+    if blue_exp != red_exp {
+        return Err("outcome.blue and outcome.red must both be compact or both be expanded".into());
+    }
+    for (side_name, layout_side, opp_layout, outcome_side, opp_outcome) in [
+        (
+            "blue",
+            &fight.blue,
+            &fight.red,
+            &fight.outcome.blue,
+            &fight.outcome.red,
+        ),
+        (
+            "red",
+            &fight.red,
+            &fight.blue,
+            &fight.outcome.red,
+            &fight.outcome.blue,
+        ),
+    ] {
+        validate_outcome_side(
+            side_name,
+            layout_side,
+            opp_layout,
+            outcome_side,
+            opp_outcome,
+            blue_exp,
+        )?;
+    }
+    Ok(())
 }
 
 /// Serializes a fight in normal form.
@@ -1384,45 +1353,35 @@ pub fn canonical_yaml_with(
     fight: Fight,
     format: crate::r#match::MatchFormat,
 ) -> Result<String, String> {
-    let catalog = crate::CatalogRegistry::resolve_active_or_embedded(Some(&fight.game_build))?;
-    catalog.scope_if_needed(|| {
-        validate(&fight)?;
-        let fight = match format {
-            crate::r#match::MatchFormat::Compact => fight.into_compact(),
-            crate::r#match::MatchFormat::Expanded => fight.normalized(),
-        };
-        let mut value = serde_yaml::to_value(&fight)
-            .map_err(|error| format!("cannot serialize fight YAML: {error}"))?;
-        if format == crate::r#match::MatchFormat::Expanded
-            && let Some(root) = value.as_mapping_mut()
+    crate::economy::require_current_build(Some(&fight.game_build))?;
+    validate(&fight)?;
+    let fight = match format {
+        crate::r#match::MatchFormat::Compact => fight.into_compact(),
+        crate::r#match::MatchFormat::Expanded => fight.normalized(),
+    };
+    let mut value = serde_yaml::to_value(&fight)
+        .map_err(|error| format!("cannot serialize fight YAML: {error}"))?;
+    if format == crate::r#match::MatchFormat::Expanded
+        && let Some(root) = value.as_mapping_mut()
+    {
+        for (team, (side_name, side)) in [("blue", &fight.blue), ("red", &fight.red)]
+            .into_iter()
+            .enumerate()
         {
-            for (team, (side_name, side)) in [("blue", &fight.blue), ("red", &fight.red)]
-                .into_iter()
-                .enumerate()
+            if let Some(side_map) = root
+                .get_mut(serde_yaml::Value::String(side_name.into()))
+                .and_then(serde_yaml::Value::as_mapping_mut)
             {
-                if let Some(side_map) = root
-                    .get_mut(serde_yaml::Value::String(side_name.into()))
-                    .and_then(serde_yaml::Value::as_mapping_mut)
-                {
-                    crate::board::expand_layout_side_yaml(
-                        side_map,
-                        side,
-                        fight.round,
-                        u32::try_from(team).unwrap_or(0),
-                    )?;
-                }
+                crate::board::expand_layout_side_yaml(
+                    side_map,
+                    side,
+                    fight.round,
+                    u32::try_from(team).unwrap_or(0),
+                )?;
             }
         }
-        crate::spelling::fight(&value)
-    })
-}
-
-/// Extracts an explicit `game_build` header string if present in fight YAML/JSON bytes.
-#[must_use]
-pub fn peek_game_build(bytes: &[u8]) -> Option<String> {
-    serde_yaml::from_slice::<Header>(bytes)
-        .ok()
-        .and_then(|header| header.game_build)
+    }
+    crate::spelling::fight(&value)
 }
 
 #[derive(Deserialize)]

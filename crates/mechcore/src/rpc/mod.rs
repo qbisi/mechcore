@@ -57,21 +57,10 @@ pub(crate) fn handle_catalog_request(
         },
         None => CatalogParams::default(),
     };
-    let registry = match mechcore_simulation::SimulationCatalogRegistry::embedded() {
-        Ok(registry) => registry,
-        Err(e) => {
-            return RpcError::from_failure("catalog", Failure::failed(e.to_string()))
-                .to_response(Some(id));
-        }
-    };
-    let catalog = match registry.resolve(params.build.as_deref()) {
-        Ok(catalog) => catalog,
-        Err(e) => {
-            return RpcError::from_failure("catalog", Failure::refused(e.to_string()))
-                .to_response(Some(id));
-        }
-    };
-    match mechcore_simulation::combat_catalog_with(catalog) {
+    if let Err(error) = mechcore_document::economy::require_current_build(params.build.as_deref()) {
+        return RpcError::from_failure("catalog", Failure::refused(error)).to_response(Some(id));
+    }
+    match mechcore_simulation::combat_catalog() {
         Ok(catalog) => ok_response(id, catalog),
         Err(e) => {
             RpcError::from_failure("catalog", Failure::failed(e.to_string())).to_response(Some(id))

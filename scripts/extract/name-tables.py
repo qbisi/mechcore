@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write the name tables of docs/rules/ and docs/terminology/ from catalogs/<GAME_VERSION>.json.
+"""Write the name tables of docs/rules/ and docs/terminology/ from catalogs/.
 
     python3 scripts/extract/name-tables.py            rewrite every table
     python3 scripts/extract/name-tables.py --check    exit 1 when one is stale
@@ -18,7 +18,7 @@ written. The table sits between two markers and is generated, never edited:
 The kinds are `units`, `officers`, `commander_skills`, `equipment`,
 `technologies`, `blueprints`, `energy_tower_skills` and `maps`. Each row gives
 the ID, the English name, the Chinese one in a terminology document, and the
-name a document writes, from `catalogs/<GAME_VERSION>.json`. A map has no
+name a document writes, from `catalogs/`. A map has no
 document name: a document writes its ID. Only the standard library is used, so
 scripts/check/check-docs.py can run it wherever it runs.
 """
@@ -29,6 +29,10 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT / "scripts") not in sys.path:
+    sys.path.insert(0, str(ROOT / "scripts"))
+import build_data  # noqa: E402
+
 # Each directory with tables, and whether its tables carry the Chinese name.
 DIRECTORIES = ((ROOT / "docs" / "rules", False), (ROOT / "docs" / "terminology", True))
 BLOCK = re.compile(r"(<!-- names: (\w+) -->\n)(.*?)(<!-- /names -->)", re.S)
@@ -37,13 +41,11 @@ KINDS = ("units", "officers", "commander_skills", "equipment", "technologies",
 
 
 def load_catalog():
-    build = (ROOT / "GAME_VERSION").read_text(encoding="utf-8").strip()
-    path = ROOT / "catalogs" / f"{build}.json"
-    return json.loads(path.read_text(encoding="utf-8"))
+    return build_data.load_catalog()
 
 
 def catalog_tables():
-    """Return (localized, named) tables extracted from catalogs/<GAME_VERSION>.json."""
+    """Return (localized, named) tables extracted from catalogs/."""
     cat = load_catalog()
     localized = {kind: {} for kind in KINDS}
     named = {kind: {} for kind in KINDS}
@@ -127,7 +129,7 @@ def render(text, localized, named, chinese):
 
 
 def stale():
-    """Every document whose tables differ from what catalogs/<GAME_VERSION>.json gives, with the new text."""
+    """Every document whose tables differ from what catalogs/ gives, with the new text."""
     localized, named = catalog_tables()
     changed = {}
     for directory, chinese in DIRECTORIES:

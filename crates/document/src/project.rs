@@ -25,41 +25,18 @@ use crate::r#match::{Action, Offers, SideState, SkillTarget, State, TurnActions}
 /// Returns a malformed state or a side whose effects cannot be projected.
 pub fn read_state(bytes: &[u8]) -> Result<Layout, String> {
     let standalone = crate::standalone::StandaloneState::from_yaml_bytes(bytes)?;
-    read_state_from_standalone(standalone, None)
-}
-
-/// Reads and projects a standalone state against an explicit [`crate::CatalogRegistry`].
-///
-/// # Errors
-///
-/// Returns a malformed state, an unregistered build, or a side whose effects cannot be projected.
-pub fn read_state_in(bytes: &[u8], registry: &crate::CatalogRegistry) -> Result<Layout, String> {
-    let standalone = crate::standalone::StandaloneState::from_yaml_bytes_in(bytes, registry)?;
-    read_state_from_standalone(standalone, Some(registry))
-}
-
-fn read_state_from_standalone(
-    standalone: crate::standalone::StandaloneState,
-    registry: Option<&crate::CatalogRegistry>,
-) -> Result<Layout, String> {
-    let build = standalone.effective_build().to_owned();
-    let catalog = match registry {
-        Some(registry) => std::sync::Arc::clone(registry.get(&build)?),
-        None => crate::CatalogRegistry::resolve_active_or_embedded(Some(&build))?,
+    let build = crate::economy::require_current_build(Some(standalone.effective_build()))?;
+    let crate::standalone::StandaloneBody::Round(round_body) = standalone.body else {
+        return Err("state needs round >= 1".into());
     };
-    catalog.scope_if_needed(|| {
-        let crate::standalone::StandaloneBody::Round(round_body) = standalone.body else {
-            return Err("state needs round >= 1".into());
-        };
-        Ok(Layout {
-            kind: DocumentKind::Layout,
-            game_build: build,
-            map_id: standalone.map_id,
-            seed: Some(standalone.seed),
-            round: standalone.round,
-            blue: project_side(&round_body.state.blue, "blue")?,
-            red: project_side(&round_body.state.red, "red")?,
-        })
+    Ok(Layout {
+        kind: DocumentKind::Layout,
+        game_build: build,
+        map_id: standalone.map_id,
+        seed: Some(standalone.seed),
+        round: standalone.round,
+        blue: project_side(&round_body.state.blue, "blue")?,
+        red: project_side(&round_body.state.red, "red")?,
     })
 }
 
@@ -245,11 +222,14 @@ pub fn project(
     map_id: i32,
     seed: i32,
 ) -> Result<Layout, String> {
-    let build = crate::CompiledCatalog::active().map_or_else(
-        || crate::economy::game_build().to_owned(),
-        |c| c.build.clone(),
-    );
-    project_standalone(opening, state, round, &build, Some(map_id), Some(seed))
+    project_standalone(
+        opening,
+        state,
+        round,
+        crate::economy::game_build(),
+        Some(map_id),
+        Some(seed),
+    )
 }
 
 /// Projects one round's position onto a layout for standalone `state` inputs
@@ -267,17 +247,15 @@ pub fn project_standalone(
     map_id: Option<i32>,
     seed: Option<i32>,
 ) -> Result<Layout, String> {
-    let catalog = crate::CatalogRegistry::resolve_active_or_embedded(Some(build))?;
-    catalog.scope_if_needed(|| {
-        Ok(Layout {
-            kind: DocumentKind::Layout,
-            game_build: build.to_owned(),
-            map_id,
-            seed,
-            round,
-            blue: with_opening(&opening.blue, &state.blue, "blue")?,
-            red: with_opening(&opening.red, &state.red, "red")?,
-        })
+    crate::economy::require_current_build(Some(build))?;
+    Ok(Layout {
+        kind: DocumentKind::Layout,
+        game_build: build.to_owned(),
+        map_id,
+        seed,
+        round,
+        blue: with_opening(&opening.blue, &state.blue, "blue")?,
+        red: with_opening(&opening.red, &state.red, "red")?,
     })
 }
 

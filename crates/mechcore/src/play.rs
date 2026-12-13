@@ -101,18 +101,14 @@ pub(crate) fn run(mut arguments: Args) -> Outcome {
             round: spec.round,
         })
         .collect();
-    let page_html = session
-        .catalog
-        .scope_if_needed(|| {
-            mechcore_player::live_page_json(
-                &round0.timeline_json,
-                &meta,
-                &all_rosters,
-                &all_arsenals,
-                &session.title,
-            )
-        })
-        .map_err(|error| Failure::failed(format!("cannot render live page: {error}")))?;
+    let page_html = mechcore_player::live_page_json(
+        &round0.timeline_json,
+        &meta,
+        &all_rosters,
+        &all_arsenals,
+        &session.title,
+    )
+    .map_err(|error| Failure::failed(format!("cannot render live page: {error}")))?;
 
     let mut slots = Vec::with_capacity(session.specs.len());
     slots.push(RoundSlot::Ready {
@@ -197,16 +193,12 @@ pub(crate) fn convert_html(request: &Request, from: Kind, bytes: &[u8]) -> Resul
         timelines.push(computed.timeline);
     }
 
-    let html = session
-        .catalog
-        .scope_if_needed(|| {
-            if session.single_round || timelines.len() == 1 {
-                mechcore_player::page(&timelines[0], &session.title)
-            } else {
-                mechcore_player::match_page(&timelines, &session.title)
-            }
-        })
-        .map_err(|error| Failure::failed(format!("cannot render the page: {error}")))?;
+    let html = if session.single_round || timelines.len() == 1 {
+        mechcore_player::page(&timelines[0], &session.title)
+    } else {
+        mechcore_player::match_page(&timelines, &session.title)
+    }
+    .map_err(|error| Failure::failed(format!("cannot render the page: {error}")))?;
 
     std::fs::write(output, html)
         .map_err(|error| Failure::failed(format!("cannot write {}: {error}", output.display())))?;
@@ -287,14 +279,12 @@ struct PreparedSession {
     title: String,
     producer: &'static str,
     single_round: bool,
-    catalog: Arc<mechcore_document::CompiledCatalog>,
     specs: Vec<RoundSpec>,
 }
 
 struct RoundSpec {
     round: i32,
     key: String,
-    catalog: Arc<mechcore_document::CompiledCatalog>,
     source: RoundSource,
 }
 
@@ -328,33 +318,18 @@ struct ComputedRound {
     timeline: mechcore_player::Timeline,
 }
 
-fn build_catalog(build: &str) -> Result<Arc<mechcore_document::CompiledCatalog>, Failure> {
-    mechcore_document::CatalogRegistry::embedded()
-        .map_err(Failure::failed)?
-        .get(build)
-        .map(Arc::clone)
-        .map_err(Failure::refused)
-}
-
 fn single_round_session(
     title: String,
     producer: &'static str,
     round: i32,
     key: String,
-    catalog: Arc<mechcore_document::CompiledCatalog>,
     source: RoundSource,
 ) -> PreparedSession {
     PreparedSession {
         title,
         producer,
         single_round: true,
-        catalog: Arc::clone(&catalog),
-        specs: vec![RoundSpec {
-            round,
-            key,
-            catalog,
-            source,
-        }],
+        specs: vec![RoundSpec { round, key, source }],
     }
 }
 
@@ -391,7 +366,8 @@ fn prepare_session(
             let reader = McfrReader::open(input).map_err(|error| {
                 Failure::refused(format!("cannot read {}: {error}", input.display()))
             })?;
-            let catalog = build_catalog(reader.game_build())?;
+            mechcore_document::economy::require_current_build(Some(reader.game_build()))
+                .map_err(Failure::refused)?;
             let round = reader.layout().round;
             let producer = if reader.producer().as_str() == "game" {
                 "game"
@@ -403,50 +379,13 @@ fn prepare_session(
                 producer,
                 round,
                 spec_key("mcfr", &file_hash, 0, round, None),
-                catalog,
                 RoundSource::Mcfr {
                     input: input.to_path_buf(),
                 },
             ))
         }
-        Kind::Layout => {
-            let layout = mechcore_document::parse_yaml(bytes).map_err(Failure::refused)?;
-            let catalog = build_catalog(&layout.game_build)?;
-            Ok(single_round_session(
-                title,
-                "simulator",
-                layout.round,
-                spec_key("layout", &file_hash, 0, layout.round, seed),
-                catalog,
-                RoundSource::Layout {
-                    input: Some(input.to_path_buf()),
-                    yaml: bytes.to_vec(),
-                    seed,
-                    layout_core_one: true,
-                },
-            ))
-        }
-        Kind::Fight => {
-            let fight = mechcore_document::fight::parse_yaml(bytes).map_err(Failure::refused)?;
-            let catalog = build_catalog(&fight.game_build)?;
-            let round = fight.round;
-            let layout_yaml =
-                mechcore_document::canonical_yaml(mechcore_document::fight::project(&fight))
-                    .map_err(Failure::failed)?;
-            Ok(single_round_session(
-                title,
-                "simulator",
-                round,
-                spec_key("fight", &file_hash, 0, round, None),
-                catalog,
-                RoundSource::Layout {
-                    input: None,
-                    yaml: layout_yaml.into_bytes(),
-                    seed: None,
-                    layout_core_one: false,
-                },
-            ))
-        }
+        Kind::Layout => prepare_layout_session(title, &file_hash, input, bytes, seed),
+        Kind::Fight => prepare_fight_session(title, &file_hash, bytes),
         Kind::Match => {
             let stated = mechcore_document::opening::stated(bytes)
                 .map_err(Failure::refused)?
@@ -460,6 +399,51 @@ fn prepare_session(
             other.takes()
         ))),
     }
+}
+
+fn prepare_layout_session(
+    title: String,
+    file_hash: &str,
+    input: &Path,
+    bytes: &[u8],
+    seed: Option<i32>,
+) -> Result<PreparedSession, Failure> {
+    let layout = mechcore_document::parse_yaml(bytes).map_err(Failure::refused)?;
+    Ok(single_round_session(
+        title,
+        "simulator",
+        layout.round,
+        spec_key("layout", file_hash, 0, layout.round, seed),
+        RoundSource::Layout {
+            input: Some(input.to_path_buf()),
+            yaml: bytes.to_vec(),
+            seed,
+            layout_core_one: true,
+        },
+    ))
+}
+
+fn prepare_fight_session(
+    title: String,
+    file_hash: &str,
+    bytes: &[u8],
+) -> Result<PreparedSession, Failure> {
+    let fight = mechcore_document::fight::parse_yaml(bytes).map_err(Failure::refused)?;
+    let layout = mechcore_document::fight::project(&fight);
+    let round = layout.round;
+    let layout_yaml = mechcore_document::canonical_yaml(layout).map_err(Failure::failed)?;
+    Ok(single_round_session(
+        title,
+        "simulator",
+        round,
+        spec_key("fight", file_hash, 0, round, None),
+        RoundSource::Layout {
+            input: None,
+            yaml: layout_yaml.into_bytes(),
+            seed: None,
+            layout_core_one: false,
+        },
+    ))
 }
 
 fn recording_hash(input: &Path) -> Result<blake3::Hash, Failure> {
@@ -481,19 +465,15 @@ fn prepare_grbr_session(
     if selected.synthetic {
         let layout = mechcore_document::layout_replay::read(bytes, selected.round)
             .map_err(Failure::refused)?;
-        let catalog =
-            Arc::clone(mechcore_document::CompiledCatalog::embedded().map_err(Failure::failed)?);
         let round = layout.round;
         let layout_yaml = mechcore_document::canonical_yaml(layout).map_err(Failure::failed)?;
         return Ok(PreparedSession {
             title,
             producer: "simulator",
             single_round: true,
-            catalog: Arc::clone(&catalog),
             specs: vec![RoundSpec {
                 round,
                 key: spec_key("grbr-layout", file_hash, 0, round, None),
-                catalog,
                 source: RoundSource::Layout {
                     input: None,
                     yaml: layout_yaml.into_bytes(),
@@ -504,9 +484,8 @@ fn prepare_grbr_session(
         });
     }
     let catalog = mechcore_document::CompiledCatalog::embedded().map_err(Failure::failed)?;
-    let converted = catalog
-        .scope_if_needed(|| mechcore_document::convert::document(&catalog.economy, bytes))
-        .map_err(Failure::refused)?;
+    let converted =
+        mechcore_document::convert::document(&catalog.economy, bytes).map_err(Failure::refused)?;
     prepare_match_session(title, file_hash, converted.stated, round_filter)
 }
 
@@ -516,102 +495,92 @@ fn prepare_match_session(
     stated: mechcore_document::opening::Stated,
     round_filter: Option<i32>,
 ) -> Result<PreparedSession, Failure> {
-    let catalog = Arc::clone(
-        mechcore_document::CatalogRegistry::embedded()
-            .map_err(Failure::failed)?
-            .get(&stated.build)
-            .map_err(Failure::refused)?,
-    );
-    catalog.scope_if_needed(|| {
-        let economy = &catalog.economy;
-        mechcore_document::opening::verify(economy, &stated)
-            .and_then(|opening| {
-                mechcore_document::reinforcement::verify(economy, &stated, &opening)
-            })
-            .map_err(Failure::refused)?;
+    mechcore_document::economy::require_current_build(Some(&stated.build))
+        .map_err(Failure::refused)?;
+    let catalog =
+        Arc::clone(mechcore_document::CompiledCatalog::embedded().map_err(Failure::failed)?);
+    let economy = &catalog.economy;
+    mechcore_document::opening::verify(economy, &stated)
+        .and_then(|opening| mechcore_document::reinforcement::verify(economy, &stated, &opening))
+        .map_err(Failure::refused)?;
 
-        let stated = Arc::new(stated);
-        let mut specs = Vec::new();
-        let mut research_history = [BTreeMap::new(), BTreeMap::new()];
-        let mut matched_unplayable_round = false;
+    let stated = Arc::new(stated);
+    let mut specs = Vec::new();
+    let mut research_history = [BTreeMap::new(), BTreeMap::new()];
+    let mut matched_unplayable_round = false;
 
-        for (turn_index, turn) in stated.turns.iter().enumerate() {
-            let is_trailing_opening =
-                turn_index + 1 == stated.turns.len() && !stated.ends_on_actions;
-            let conceded = turn
-                .actions
-                .blue
-                .iter()
-                .chain(&turn.actions.red)
-                .any(|action| matches!(action, mechcore_document::r#match::Action::Concede));
-            if is_trailing_opening || conceded {
-                if round_filter == Some(turn.round) {
-                    matched_unplayable_round = true;
-                }
-                continue;
+    for (turn_index, turn) in stated.turns.iter().enumerate() {
+        let is_trailing_opening = turn_index + 1 == stated.turns.len() && !stated.ends_on_actions;
+        let conceded = turn
+            .actions
+            .blue
+            .iter()
+            .chain(&turn.actions.red)
+            .any(|action| matches!(action, mechcore_document::r#match::Action::Concede));
+        if is_trailing_opening || conceded {
+            if round_filter == Some(turn.round) {
+                matched_unplayable_round = true;
             }
+            continue;
+        }
 
-            let deployment = crate::convert::project_match(
-                economy,
-                &turn.state,
-                &turn.actions,
-                turn.round,
-                stated.map_id,
-                stated.seed,
-            )
-            .map_err(Failure::refused)?;
-            let rosters =
-                match_rosters(&catalog, &deployment, turn, &stated, &mut research_history)?;
-            let sides = [deployment.state.blue.clone(), deployment.state.red.clone()];
-            let arsenals = [
-                mechcore_player::arsenal(&sides[0]),
-                mechcore_player::arsenal(&sides[1]),
-            ];
-            let deployment_layout_yaml =
-                mechcore_document::canonical_yaml(deployment.layout).map_err(Failure::failed)?;
+        let deployment = crate::convert::project_match(
+            economy,
+            &turn.state,
+            &turn.actions,
+            turn.round,
+            stated.map_id,
+            stated.seed,
+        )
+        .map_err(Failure::refused)?;
+        let rosters = match_rosters(&catalog, &deployment, turn, &stated, &mut research_history)?;
+        let sides = [deployment.state.blue.clone(), deployment.state.red.clone()];
+        let arsenals = [
+            mechcore_player::arsenal(&sides[0]),
+            mechcore_player::arsenal(&sides[1]),
+        ];
+        let deployment_layout_yaml =
+            mechcore_document::canonical_yaml(deployment.layout).map_err(Failure::failed)?;
 
-            if round_filter.is_some_and(|target| target != turn.round) {
-                continue;
-            }
-            specs.push(RoundSpec {
-                round: turn.round,
-                key: spec_key("match", file_hash, turn_index, turn.round, None),
+        if round_filter.is_some_and(|target| target != turn.round) {
+            continue;
+        }
+        specs.push(RoundSpec {
+            round: turn.round,
+            key: spec_key("match", file_hash, turn_index, turn.round, None),
+            source: RoundSource::MatchRound(Box::new(MatchRoundData {
                 catalog: Arc::clone(&catalog),
-                source: RoundSource::MatchRound(Box::new(MatchRoundData {
-                    catalog: Arc::clone(&catalog),
-                    stated: Arc::clone(&stated),
-                    turn_index,
-                    deployment_layout_yaml: deployment_layout_yaml.into_bytes(),
-                    sides,
-                    rosters,
-                    arsenals,
-                })),
-            });
-        }
+                stated: Arc::clone(&stated),
+                turn_index,
+                deployment_layout_yaml: deployment_layout_yaml.into_bytes(),
+                sides,
+                rosters,
+                arsenals,
+            })),
+        });
+    }
 
-        if specs.is_empty() {
-            if let Some(target) = round_filter {
-                return Err(Failure::refused(if matched_unplayable_round {
-                    format!("round {target} holds no completed deployment to convert")
-                } else {
-                    format!(
-                        "this match holds no round {target}; it holds {} of them",
-                        stated.turns.len()
-                    )
-                }));
-            }
-            return Err(Failure::refused(
-                "this match holds no completed deployment to play",
-            ));
+    if specs.is_empty() {
+        if let Some(target) = round_filter {
+            return Err(Failure::refused(if matched_unplayable_round {
+                format!("round {target} holds no completed deployment to convert")
+            } else {
+                format!(
+                    "this match holds no round {target}; it holds {} of them",
+                    stated.turns.len()
+                )
+            }));
         }
+        return Err(Failure::refused(
+            "this match holds no completed deployment to play",
+        ));
+    }
 
-        Ok(PreparedSession {
-            title,
-            producer: "simulator",
-            single_round: round_filter.is_some(),
-            catalog: Arc::clone(&catalog),
-            specs,
-        })
+    Ok(PreparedSession {
+        title,
+        producer: "simulator",
+        single_round: round_filter.is_some(),
+        specs,
     })
 }
 
@@ -652,7 +621,7 @@ fn collect_panel_assets(
 }
 
 fn compute_round(spec: &RoundSpec) -> Result<ComputedRound, Failure> {
-    spec.catalog.scope_if_needed(|| match &spec.source {
+    match &spec.source {
         RoundSource::Mcfr { input } => {
             let reader = McfrReader::open(input).map_err(|error| {
                 Failure::refused(format!("cannot read {}: {error}", input.display()))
@@ -680,23 +649,17 @@ fn compute_round(spec: &RoundSpec) -> Result<ComputedRound, Failure> {
             seed,
             layout_core_one,
         } => {
-            let sim_catalog = mechcore_simulation::SimulationCatalogRegistry::embedded()
-                .map_err(|error| Failure::failed(error.to_string()))?
-                .get(&spec.catalog.build)
-                .map_err(|error| Failure::refused(error.to_string()))?;
             let result = match input.as_deref() {
-                Some(path) => mechcore_simulation::simulate_layout_with_catalog(
-                    path,
-                    sim_catalog,
-                    Record::Memory,
-                    *seed,
-                ),
-                None => mechcore_simulation::simulate_document_with_catalog(
-                    yaml,
-                    sim_catalog,
-                    Record::Memory,
-                    *seed,
-                ),
+                Some(path) => {
+                    mechcore_simulation::SimulationInput::from_yaml(path, yaml).and_then(|sim| {
+                        sim.run(
+                            Record::Memory,
+                            *seed,
+                            mechcore_simulation::Parallelism::Serial,
+                        )
+                    })
+                }
+                None => mechcore_simulation::simulate_document(yaml, Record::Memory, *seed),
             };
             let result = result.map_err(|error| Failure::unsimulated(&error))?;
             let recording = result
@@ -734,7 +697,7 @@ fn compute_round(spec: &RoundSpec) -> Result<ComputedRound, Failure> {
                 timeline,
             })
         }
-    })
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -748,17 +711,11 @@ fn compute_match_round(
     arsenals: [mechcore_player::Arsenal; 2],
 ) -> Result<mechcore_player::Timeline, Failure> {
     let economy = &catalog.economy;
-    let sim_catalog = mechcore_simulation::SimulationCatalogRegistry::embedded()
-        .map_err(|error| Failure::failed(error.to_string()))?
-        .get(&stated.build)
-        .map_err(|error| Failure::refused(error.to_string()))?;
-    let result: SimulationResult = mechcore_simulation::simulate_document_with_catalog(
-        deployment_layout_yaml,
-        sim_catalog,
-        Record::Memory,
-        None,
-    )
-    .map_err(|error| Failure::unsimulated(&error))?;
+    mechcore_document::economy::require_current_build(Some(&stated.build))
+        .map_err(Failure::refused)?;
+    let result: SimulationResult =
+        mechcore_simulation::simulate_document(deployment_layout_yaml, Record::Memory, None)
+            .map_err(|error| Failure::unsimulated(&error))?;
     let recording = result
         .recording
         .ok_or_else(|| Failure::failed("the simulator kept no recording of the fight"))?;
@@ -1444,58 +1401,51 @@ fn player_timeline(
     recording: &dyn Recording,
     poses: Option<&[(u32, UnitPose)]>,
 ) -> Result<mechcore_player::Timeline, String> {
-    let doc_catalog = mechcore_document::CatalogRegistry::resolve_active_or_embedded(Some(
-        recording.game_build(),
-    ))
-    .map_err(|error| format!("cannot load build catalog: {error}"))?;
-    doc_catalog.scope_if_needed(|| {
-        let mut timeline = mechcore_player::timeline_with(&doc_catalog, recording, poses)
-            .map_err(|error| error.to_string())?;
-        let scores = deployed_levels(recording).and_then(|levels| {
-            for unit in &mut timeline.units {
-                unit.level = levels.get(&unit.id).map(|level| level.unwrap_or(1));
-            }
-            score_sources(recording, &levels)
-        });
-        match scores {
-            Ok(sources) => timeline.score_sources = sources,
-            Err(error) => eprintln!(
-                "mechcore: cannot attribute settlement to survivors; showing team totals: {}",
-                error.reason()
-            ),
+    mechcore_document::economy::require_current_build(Some(recording.game_build()))
+        .map_err(|error| format!("cannot load build catalog: {error}"))?;
+    let doc_catalog = mechcore_document::CompiledCatalog::embedded()
+        .map_err(|error| format!("cannot load build catalog: {error}"))?;
+    let mut timeline = mechcore_player::timeline_with(doc_catalog, recording, poses)
+        .map_err(|error| error.to_string())?;
+    let scores = deployed_levels(recording).and_then(|levels| {
+        for unit in &mut timeline.units {
+            unit.level = levels.get(&unit.id).map(|level| level.unwrap_or(1));
         }
-        if timeline
-            .deployments
-            .iter()
-            .any(|d| matches!(d.kind.as_str(), "orbital_bombardment" | "lightning_storm"))
-        {
-            let document = mechcore_document::layout::canonical_json(recording.layout())?;
-            let forecast_result = mechcore_simulation::SimulationCatalogRegistry::embedded()
-                .and_then(|registry| registry.get(recording.game_build()))
-                .and_then(|sim_catalog| {
-                    mechcore_simulation::battle_skill_forecasts_with_catalog(
-                        document.as_bytes(),
-                        sim_catalog,
-                    )
-                });
-            match forecast_result {
-                Ok(plans) => {
-                    for plan in plans {
-                        // Repeated releases of the same skill keep their panel order.
-                        if let Some(deployment) = timeline.deployments.iter_mut().find(|d| {
-                            d.team == plan.team && d.ordinal == plan.layout_ordinal as usize && d.kind == plan.kind
-                        }) {
-                            deployment.set_strike_forecast(plan.radius, plan.points);
-                        }
+        score_sources(recording, &levels)
+    });
+    match scores {
+        Ok(sources) => timeline.score_sources = sources,
+        Err(error) => eprintln!(
+            "mechcore: cannot attribute settlement to survivors; showing team totals: {}",
+            error.reason()
+        ),
+    }
+    if timeline
+        .deployments
+        .iter()
+        .any(|d| matches!(d.kind.as_str(), "orbital_bombardment" | "lightning_storm"))
+    {
+        let document = mechcore_document::layout::canonical_json(recording.layout())?;
+        let forecast_result = mechcore_simulation::battle_skill_forecasts(document.as_bytes());
+        match forecast_result {
+            Ok(plans) => {
+                for plan in plans {
+                    // Repeated releases of the same skill keep their panel order.
+                    if let Some(deployment) = timeline.deployments.iter_mut().find(|d| {
+                        d.team == plan.team
+                            && d.ordinal == plan.layout_ordinal as usize
+                            && d.kind == plan.kind
+                    }) {
+                        deployment.set_strike_forecast(plan.radius, plan.points);
                     }
                 }
-                Err(error) => eprintln!(
-                    "mechcore: cannot reconstruct random strike forecast; showing release preview only: {error}"
-                ),
             }
+            Err(error) => eprintln!(
+                "mechcore: cannot reconstruct random strike forecast; showing release preview only: {error}"
+            ),
         }
-        Ok(timeline)
-    })
+    }
+    Ok(timeline)
 }
 
 /// Match by original unit ID so control and rebirth retain the deployment level.

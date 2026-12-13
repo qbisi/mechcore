@@ -3,7 +3,7 @@
 //! An officer, a unit's technologies, a blueprint, an energy tower skill, a
 //! commander skill and an equipment item are named by the game's own English
 //! names in snake case. `scripts/extract/extract_names.py` provides the keys
-//! for these tables in `catalogs/<build>.json`. A contraption takes its layout
+//! for these tables in `catalogs/`. A contraption takes its layout
 //! name. An opening team is named by its two unit types,
 //! `vortex-fire_badger`; the specialist dealt beside it is an officer.
 //!
@@ -40,7 +40,7 @@ impl Named {
         self.names.get(&id).map(String::as_str)
     }
 
-    fn id(&self, name: &str) -> Option<i32> {
+    pub(crate) fn id(&self, name: &str) -> Option<i32> {
         self.ids.get(name).copied()
     }
 }
@@ -54,9 +54,9 @@ pub(crate) struct Names {
     pub(crate) equipment: Named,
     /// A unit card's name by ID, and its ID by name and round.
     pub(crate) unit_cards: BTreeMap<i32, String>,
-    unit_card_ids: BTreeMap<(String, i32), i32>,
+    pub(crate) unit_card_ids: BTreeMap<(String, i32), i32>,
     /// A unit's technologies by unit ID: a name is only unique within one.
-    technologies: BTreeMap<i32, Named>,
+    pub(crate) technologies: BTreeMap<i32, Named>,
     /// Which unit each technology belongs to.
     owners: BTreeMap<i32, i32>,
 }
@@ -103,21 +103,32 @@ impl Names {
         }
         let mut unit_cards = BTreeMap::new();
         let mut unit_card_ids = BTreeMap::new();
-        for card in &raw.unit_reinforcements {
-            let unit = units_by_id
-                .get(&card.unit)
-                .ok_or_else(|| format!("unit card {} holds unit {}", card.id, card.unit))?;
-            let name = format!("{unit}_{}x_lv{}", card.squads, card.level);
-            if unit_card_ids
-                .insert((name.clone(), card.from_round), card.id)
-                .is_some()
+        // Register active unit cards first so active entries always take precedence.
+        for retired_pass in [false, true] {
+            for card in raw
+                .unit_reinforcements
+                .iter()
+                .filter(|card| card.retired == retired_pass)
             {
-                return Err(format!(
-                    "two unit cards are {name} in round {}",
-                    card.from_round
-                ));
+                let unit = units_by_id
+                    .get(&card.unit)
+                    .ok_or_else(|| format!("unit card {} holds unit {}", card.id, card.unit))?;
+                let name = format!("{unit}_{}x_lv{}", card.squads, card.level);
+                if retired_pass {
+                    unit_card_ids
+                        .entry((name.clone(), card.from_round))
+                        .or_insert(card.id);
+                } else if unit_card_ids
+                    .insert((name.clone(), card.from_round), card.id)
+                    .is_some()
+                {
+                    return Err(format!(
+                        "two unit cards are {name} in round {}",
+                        card.from_round
+                    ));
+                }
+                unit_cards.insert(card.id, name);
             }
-            unit_cards.insert(card.id, name);
         }
         let mut card_names = BTreeMap::new();
         for (id, name) in officers
@@ -896,7 +907,7 @@ pub mod loadout {
         );
 
         #[test]
-        fn compact_round_trips_full_empty_and_partial_loadouts() {
+        fn loadout_round_trips_full_empty_and_partial_mappings() {
             let economy = crate::economy::Economy::embedded().unwrap();
             let full = economy.unit_technologies();
             let full_yaml = serde_yaml::to_string(&CompactWrapper(&full)).unwrap();
@@ -924,19 +935,17 @@ pub mod loadout {
                 custom
             );
 
-            // Expanded YAML map reads identically to compact.
             let expanded_yaml = serde_yaml::to_string(&ExpandedWrapper(&custom)).unwrap();
-            assert_eq!(
-                serde_yaml::from_str::<Wrapper>(&expanded_yaml).unwrap().0,
-                custom
-            );
+            assert_eq!(custom_yaml, expanded_yaml);
         }
 
         #[test]
         fn loadout_refuses_legacy_base64url_and_unknown_strings() {
-            assert!(serde_yaml::from_str::<Wrapper>("A").is_err());
-            assert!(serde_yaml::from_str::<Wrapper>(&"A".repeat(42)).is_err());
-            assert!(serde_yaml::from_str::<Wrapper>("none").is_err());
+            assert!(serde_yaml::from_str::<Wrapper>("bad").is_err());
+            assert!(
+                serde_yaml::from_str::<Wrapper>("Q_zQg-wvEatKxuTDd7EHjP___y_RWVse6ZdLS3x5AQ")
+                    .is_err()
+            );
         }
     }
 }

@@ -26,7 +26,7 @@ keyboard interruption, or SIGTERM. The combined server log remains at
 | Directory | Scripts | What they work on |
 | --- | --- | --- |
 | [`decomp/`](decomp/) | `decompile.py`, `test_decompile.py`, `decomp-diff.py`, `query.py`, `test_query.py`, `rules-anchors.py`, `fight-structure.py`, `ghidra.py` and `ghidra/*.java` | the build's decompilation under `work/decomp/<build>/`: making it locally from the installed game, comparing two builds, querying `index.sqlite`/`cpp2il`/tables (`query.py`), holding `docs/rules/`'s anchors to it, reading the fight architecture out of its index, and decompiling a method to C with Ghidra; game-free tests cover AssetRipper process cleanup and decomp queries |
-| [`extract/`](extract/) | `build-catalog.py`, `catalog_metadata.py`, `extract-*.py`, `extract_*.py`, `name-tables.py`, `buff_rows.py` | [`catalogs/`](../catalogs/README.md), read out of the build's typed export and assembled into `catalogs/<build>.json`; `name-tables.py` writes the name tables of `docs/rules/` and `docs/terminology/` from `catalogs/<GAME_VERSION>.json`, and `buff_rows.py` is the buff source the equipment and technology extractions both write |
+| [`extract/`](extract/) | `build-catalog.py`, `catalog_metadata.py`, `extract-*.py`, `extract_*.py`, `name-tables.py`, `buff_rows.py` | [`catalogs/`](../catalogs/README.md), read out of the build's typed export and assembled into the eight shards under `catalogs/`; `name-tables.py` writes the name tables of `docs/rules/` and `docs/terminology/` from `catalogs/`, and `buff_rows.py` is the buff source the equipment and technology extractions both write |
 | [`corpus/`](corpus/) | [Corpus scripts and usage](corpus/README.md) | collection and verification of match documents, loadout statistics and local native replay studies |
 | [`player/`](player/) | `model-views.py`, `preview-3d.mjs`, `export-models.mjs`, `pose-timing.py`, `rhino-slash.py`, `sandworm-motion.py`, `shot-effects.py`, `skill-icons.py`, `hud-font.py`, `hud-assets.py` | the player's sprites in `crates/player/web/`: top, side and oblique model references from the local game, including top and side views for recorded poses and measured resting dimensions for `model-sizes.js`, the offline 3D viewer by unit type, the sprites exported as [`assets/models/`](../assets/models/README.md); the attack timings read off a recording's poses; the Rhino's strike and its Whirlwind spin, keyed off their clips; the Sandworm's 3D burrow, emerge, and ground/air attack kinematics generated into `crates/player/web/sandworm-motion.js`; the effects the game flies for each weapon; native skill icons traced into vectors; the HUD's numeric font subset; and native officer, tower/blueprint, skill/equipment, and unit-panel text and WebP thumbnails |
 | [`arena/`](arena/) | `random-player.py`, `game-ai-player.py`, `bot_round.py` | Two reference bots and their shared pure-stdlib Python 3 JSON-RPC 2.0 client. The random bot buys legal placements; the game AI models the game's computer opponent over expanded pure-JSON `problem` inputs. |
@@ -38,7 +38,7 @@ keyboard interruption, or SIGTERM. The combined server log remains at
 A script under a directory imports `build_data` from here; one whose file name
 is not a module name is loaded by path. `extract/build-catalog.py` runs the individual extractors in-process (sharing one
 loaded `build_data` export cache) into a temporary staging directory and
-assembles `catalogs/<build>.json`.
+assembles the eight shards under `catalogs/`.
 
 `player/skill-icons.py` extracts the twenty native deployment symbols' front-facing
 high-resolution `*_f` variants from the installed game and traces their alpha contours with Potrace into
@@ -52,7 +52,7 @@ Its `--check` also needs the installed game and is a local generation check
 rather than a CI prerequisite. The HUD's SVG borders and repeating texture
 are designed in the player and are not extracted from game artwork.
 
-`player/hud-assets.py` reads the active `catalogs/<GAME_VERSION>.json` and the local build export (plus `sharedassets0.assets` from the installed game for sprite targets) to generate and `--check` `crates/player/web/officers.json`, `tower-cards.json`, `arsenal.json`, and `unit-panels.json` in a single asset-bundle pass (`--only officers` runs with only the local build export and stdlib Python). `scripts/check/check-docs.py` verifies without the game that all four JSON files remain in sync with `catalogs/<GAME_VERSION>.json`.
+`player/hud-assets.py` reads the active `catalogs/` shards and the local build export (plus `sharedassets0.assets` from the installed game for sprite targets) to generate and `--check` `crates/player/web/officers.json`, `tower-cards.json`, `arsenal.json`, and `unit-panels.json` in a single asset-bundle pass (`--only officers` runs with only the local build export and stdlib Python). `scripts/check/check-docs.py` verifies without the game that all four JSON files remain in sync with `catalogs/`.
 
 `check/check-scripts.sh` verifies every tracked fight fixture in parallel and
 keeps a report for every fixture under a fresh run directory in

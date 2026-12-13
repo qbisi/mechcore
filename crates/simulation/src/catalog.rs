@@ -3,7 +3,7 @@
 //! `mechcore rpc catalog` returns the build's [`mechcore_document::BuildCatalog`]
 //! directly without lossy re-projection or a `mechcore` revision field.
 
-use crate::{Error, Result, SimulationCatalog, SimulationCatalogRegistry};
+use crate::{Error, Result, SimulationCatalog};
 
 /// Returns the cached lossless [`mechcore_document::BuildCatalog`] JSON for the
 /// embedded `GAME_VERSION`.
@@ -22,7 +22,8 @@ pub fn combat_catalog() -> Result<serde_json::Value> {
 ///
 /// Fails closed if `build` is unsupported or if serialization fails.
 pub fn combat_catalog_for(build: Option<&str>) -> Result<serde_json::Value> {
-    let catalog = SimulationCatalogRegistry::embedded()?.resolve(build)?;
+    mechcore_document::economy::require_current_build(build).map_err(Error::new)?;
+    let catalog = SimulationCatalog::embedded()?;
     combat_catalog_with(catalog)
 }
 
@@ -71,6 +72,14 @@ mod tests {
         assert_eq!(parsed.blueprints.len(), 7);
         assert_eq!(parsed.energy_tower_skills.len(), 5);
         assert_eq!(parsed.advance_teams.len(), 29);
-        assert_eq!(parsed.unit_reinforcements.len(), 497);
+        assert_eq!(
+            parsed
+                .unit_reinforcements
+                .iter()
+                .filter(|card| !card.retired)
+                .count(),
+            497
+        );
+        assert_eq!(parsed.unit_reinforcements.len(), 537);
     }
 }

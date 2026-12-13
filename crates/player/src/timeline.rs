@@ -492,11 +492,11 @@ pub fn timeline(
     recording: &dyn Recording,
     poses: Option<&[(u32, UnitPose)]>,
 ) -> Result<Timeline, Error> {
-    let catalog = mechcore_document::CatalogRegistry::resolve_active_or_embedded(Some(
-        recording.game_build(),
-    ))
-    .map_err(|error| Error(format!("cannot load build catalog: {error}")))?;
-    catalog.scope_if_needed(|| timeline_with(&catalog, recording, poses))
+    mechcore_document::economy::require_current_build(Some(recording.game_build()))
+        .map_err(|error| Error(format!("cannot load build catalog: {error}")))?;
+    let catalog = CompiledCatalog::embedded()
+        .map_err(|error| Error(format!("cannot load build catalog: {error}")))?;
+    timeline_with(catalog, recording, poses)
 }
 
 /// Lays a recording out for the page against an explicit [`CompiledCatalog`].

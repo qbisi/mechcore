@@ -2,7 +2,7 @@
 
 These are the measured or documented build facts that complement the typed
 AssetRipper exports read through `scripts/build_data.py` when assembling
-`catalogs/<build>.json`.
+the shards under `catalogs/`.
 """
 
 from __future__ import annotations
@@ -240,5 +240,3 @@ SEMANTIC_BINDINGS = {
     "standing_oil_skill": 400002,
     "default_research_limit": 4,
 }
-
-RULES_POLICY = {"policy": "v2_0"}

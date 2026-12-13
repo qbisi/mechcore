@@ -115,39 +115,38 @@ pub fn match_yaml_with(
 ) -> Result<String, String> {
     let stated = crate::opening::stated(bytes)?.ok_or("not a match document")?;
     let mut game = crate::r#match::read(bytes)?.ok_or("not a match document")?;
-    let catalog = crate::CatalogRegistry::resolve_active_or_embedded(Some(&game.game_build))?;
-    catalog.scope_if_needed(|| {
-        let economy = &catalog.economy;
-        let last = game.turns.len().saturating_sub(1);
-        for (at, turn) in game.turns.iter_mut().enumerate() {
-            if at == last && !stated.ends_on_actions {
-                continue;
-            }
-            let offers = turn.state.reinforce_offers.as_ref();
-            for (red, opened, actions) in [
-                (false, &turn.state.blue, &mut turn.actions.blue),
-                (true, &turn.state.red, &mut turn.actions.red),
-            ] {
-                *actions = normalize_turn_side(economy, turn.round, opened, actions, offers, red)?;
-            }
+    crate::economy::require_current_build(Some(&game.game_build))?;
+    let catalog = crate::CompiledCatalog::embedded()?;
+    let economy = &catalog.economy;
+    let last = game.turns.len().saturating_sub(1);
+    for (at, turn) in game.turns.iter_mut().enumerate() {
+        if at == last && !stated.ends_on_actions {
+            continue;
         }
-        let mut values = crate::r#match::segment_values_with(&game, format)?;
-        if !game.turns.is_empty()
-            && !stated.ends_on_actions
-            && values
-                .last()
-                .and_then(|value| value.get("kind"))
-                .and_then(serde_yaml::Value::as_str)
-                == Some("action")
-        {
-            values.pop();
+        let offers = turn.state.reinforce_offers.as_ref();
+        for (red, opened, actions) in [
+            (false, &turn.state.blue, &mut turn.actions.blue),
+            (true, &turn.state.red, &mut turn.actions.red),
+        ] {
+            *actions = normalize_turn_side(economy, turn.round, opened, actions, offers, red)?;
         }
-        values
-            .iter()
-            .map(crate::spelling::document)
-            .collect::<Result<Vec<_>, _>>()
-            .map(|segments| segments.join("---\n"))
-    })
+    }
+    let mut values = crate::r#match::segment_values_with(&game, format)?;
+    if !game.turns.is_empty()
+        && !stated.ends_on_actions
+        && values
+            .last()
+            .and_then(|value| value.get("kind"))
+            .and_then(serde_yaml::Value::as_str)
+            == Some("action")
+    {
+        values.pop();
+    }
+    values
+        .iter()
+        .map(crate::spelling::document)
+        .collect::<Result<Vec<_>, _>>()
+        .map(|segments| segments.join("---\n"))
 }
 
 /// Reconstructs a standard deployment solely from its endpoints and round's deal.

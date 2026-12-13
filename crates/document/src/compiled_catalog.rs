@@ -1,20 +1,14 @@
-//! Unified compiled catalog for one game build.
+//! Unified compiled catalog for the active game build (`GAME_VERSION`).
 //!
 //! All build-static document tables, entity specs, semantic bindings, and
 //! presentation metadata live in [`CompiledCatalog`] rather than in scattered
-//! process-wide singletons or hardcoded Rust constants.
-//!
-//! Callers with explicit catalog handles query `&CompiledCatalog` directly.
-//! Serde hooks and free-function facades resolve against the active
-//! thread-local scope established by [`CompiledCatalog::scope`], falling back
-//! to [`CompiledCatalog::embedded`] when no scope is active.
+//! hardcoded Rust constants.
 
-use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fmt;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
-pub use crate::build_catalog::SemanticBindings;
+pub use crate::build_catalog::{AliasesCatalog, SemanticBindings};
 use crate::build_catalog::{
     BattleSkillMapRuleSpec, BattleSkillShapeSpec, BuildCatalog, CommanderSkillEffectSpec,
     ContraptionSpec,
@@ -29,20 +23,6 @@ use crate::reinforcement::Config as ReinforcementConfig;
 use crate::skill_effects::EffectsTable as SkillEffectsTable;
 use crate::targets::{Category, UnitRow};
 use crate::territory::{MapDefaults, Territory};
-
-thread_local! {
-    static SCOPED_CATALOGS: RefCell<Vec<Arc<CompiledCatalog>>> = const { RefCell::new(Vec::new()) };
-}
-
-struct ScopeGuard;
-
-impl Drop for ScopeGuard {
-    fn drop(&mut self) {
-        SCOPED_CATALOGS.with(|stack| {
-            let _ = stack.borrow_mut().pop();
-        });
-    }
-}
 
 /// Burrowing transition timings for an underground unit type, in seconds.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -155,49 +135,49 @@ impl fmt::Debug for CompiledCatalog {
 }
 
 impl CompiledCatalog {
-    /// Returns the default embedded build's compiled catalog via [`crate::CatalogRegistry`].
+    /// Returns the process-wide embedded compiled catalog for `GAME_VERSION`.
     ///
     /// # Errors
     ///
     /// Returns an error if any embedded configuration table fails to parse or validate.
     pub fn embedded() -> Result<&'static Arc<Self>, String> {
-        crate::CatalogRegistry::embedded()?.default_catalog()
+        static EMBEDDED: OnceLock<Result<Arc<CompiledCatalog>, String>> = OnceLock::new();
+        EMBEDDED
+            .get_or_init(|| Self::load_embedded().map(Arc::new))
+            .as_ref()
+            .map_err(Clone::clone)
     }
 
-    /// Returns the innermost active thread-local scoped catalog, if a scope is active.
-    #[must_use]
-    pub fn active() -> Option<Arc<Self>> {
-        SCOPED_CATALOGS.with(|stack| stack.borrow().last().cloned())
+    /// Returns the embedded historical entity alias table (`catalogs/aliases.json`).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `catalogs/aliases.json` fails schema validation.
+    pub fn aliases() -> Result<&'static AliasesCatalog, String> {
+        static ALIASES: OnceLock<Result<AliasesCatalog, String>> = OnceLock::new();
+        ALIASES
+            .get_or_init(AliasesCatalog::embedded)
+            .as_ref()
+            .map_err(Clone::clone)
     }
 
-    /// Returns the currently scoped catalog on this thread, or the embedded default.
+    /// Returns a reference to the single embedded catalog for `GAME_VERSION`.
     ///
     /// # Panics
     ///
-    /// Panics if no scope is active and the embedded catalog fails to load.
+    /// Panics if the embedded catalog fails to load.
     #[must_use]
-    pub fn current() -> Arc<Self> {
-        Self::active().unwrap_or_else(|| {
-            Arc::clone(
-                Self::embedded()
-                    .unwrap_or_else(|error| panic!("embedded compiled catalog failed: {error}")),
-            )
-        })
+    pub fn current() -> &'static Self {
+        Self::embedded().unwrap_or_else(|error| panic!("embedded compiled catalog failed: {error}"))
     }
 
-    /// Runs `f` with a shared reference to the currently active catalog on this thread.
+    /// Runs `f` with a shared reference to the embedded catalog.
     ///
     /// # Panics
     ///
-    /// Panics if no scope is active and the embedded catalog fails to load.
+    /// Panics if the embedded catalog fails to load.
     pub fn with_current<R>(f: impl FnOnce(&Self) -> R) -> R {
-        if let Some(catalog) = Self::active() {
-            f(&catalog)
-        } else {
-            let catalog = Self::embedded()
-                .unwrap_or_else(|error| panic!("embedded compiled catalog failed: {error}"));
-            f(catalog)
-        }
+        f(Self::current())
     }
 
     /// Fallible variant of [`Self::with_current`].
@@ -206,38 +186,10 @@ impl CompiledCatalog {
     ///
     /// Returns an error if the embedded catalog fails to load or if `f` returns an error.
     pub fn try_with_current<R>(f: impl FnOnce(&Self) -> Result<R, String>) -> Result<R, String> {
-        if let Some(catalog) = Self::active() {
-            f(&catalog)
-        } else {
-            let catalog = Self::embedded()?;
-            f(catalog)
-        }
+        f(Self::embedded()?)
     }
 
-    /// Installs `self` as the active catalog on the current thread for the duration of `f`.
-    ///
-    /// Nested scopes are supported and restored automatically even if `f` unwinds.
-    pub fn scope<R>(self: &Arc<Self>, f: impl FnOnce() -> R) -> R {
-        SCOPED_CATALOGS.with(|stack| {
-            stack.borrow_mut().push(Arc::clone(self));
-        });
-        let _guard = ScopeGuard;
-        f()
-    }
-
-    /// Runs `f` with `self` active on this thread, skipping redundant stack push when
-    /// `self` is already the innermost active catalog.
-    pub fn scope_if_needed<R>(self: &Arc<Self>, f: impl FnOnce() -> R) -> R {
-        let already_active = SCOPED_CATALOGS.with(|stack| {
-            stack
-                .borrow()
-                .last()
-                .is_some_and(|active| Arc::ptr_eq(active, self))
-        });
-        if already_active { f() } else { self.scope(f) }
-    }
-
-    /// Builds a fresh [`CompiledCatalog`] from the build's embedded JSON catalog.
+    /// Builds a fresh [`CompiledCatalog`] from the build's embedded JSON shards.
     ///
     /// # Errors
     ///
@@ -801,52 +753,6 @@ impl CompiledCatalog {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn scope_overrides_current_catalog_and_restores_on_exit_and_panic() {
-        let embedded_build = CompiledCatalog::with_current(|c| c.build.clone());
-        let mut custom = CompiledCatalog::load_embedded().unwrap();
-        custom.build = "9.9.9.9.test".to_owned();
-        custom.bindings.default_research_limit = 7;
-        let custom = Arc::new(custom);
-
-        custom.scope(|| {
-            assert_eq!(
-                CompiledCatalog::with_current(|c| c.build.clone()),
-                "9.9.9.9.test"
-            );
-            assert_eq!(
-                CompiledCatalog::with_current(|c| c.bindings.default_research_limit),
-                7
-            );
-            // Sibling thread stays isolated on the embedded default.
-            let sibling_build =
-                std::thread::spawn(|| CompiledCatalog::with_current(|c| c.build.clone()))
-                    .join()
-                    .unwrap();
-            assert_eq!(sibling_build, embedded_build);
-        });
-
-        assert_eq!(
-            CompiledCatalog::with_current(|c| c.build.clone()),
-            embedded_build
-        );
-
-        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            custom.scope(|| {
-                assert_eq!(
-                    CompiledCatalog::with_current(|c| c.build.clone()),
-                    "9.9.9.9.test"
-                );
-                panic!("simulated unwind inside catalog scope");
-            });
-        }));
-        assert!(panicked.is_err());
-        assert_eq!(
-            CompiledCatalog::with_current(|c| c.build.clone()),
-            embedded_build
-        );
-    }
 
     #[test]
     fn compiled_catalog_covers_all_player_presentation_and_semantic_bindings() {

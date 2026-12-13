@@ -1,0 +1,455 @@
+{
+  "equipments": {
+    "absorption_module": {
+      "id": 1309001,
+      "name": "Absorption Module",
+      "localization": {"en": "Absorption Module", "zh": "汲取模块"},
+      "card": {"supply": 100},
+      "effect": {
+        "kind": "lifestealEquipmentDatas",
+        "mech_type": [0],
+        "main_skill_effect": true,
+        "extra_skill_effect": true,
+        "life_rate": 1288490188,
+        "lifesteal_multiplier": 3865470566
+      }
+    },
+    "amplifying_core": {
+      "id": 13030007,
+      "name": "Amplifying Core",
+      "localization": {"en": "Amplifying Core", "zh": "增幅核心"},
+      "card": {"supply": 150},
+      "effect": {"kind": "equipmentDatas", "mech_type": [0], "main_skill_effect": true, "extra_skill_effect": true, "life_rate": 2147483648, "damage_rate": 2147483648}
+    },
+    "anti_air_radar": {
+      "id": 131801,
+      "name": "Anti-Air Radar",
+      "localization": {"en": "Anti-Air Radar", "zh": "防空雷达"},
+      "card": {"supply": 300},
+      "effect": {"kind": "airAttackEquipmentDatas", "mech_type": [4], "main_skill_effect": true, "inverse_air_attack": true, "keep_air_attack": true}
+    },
+    "anti_interference_module": {
+      "id": 1308001,
+      "name": "Anti-Interference Module",
+      "localization": {"en": "Anti-Interference Module", "zh": "抗干扰模块"},
+      "card": {"supply": 0},
+      "effect": {
+        "kind": "ignoreBuffEquipmentDatas",
+        "mech_type": [0],
+        "main_skill_effect": true,
+        "extra_skill_effect": true,
+        "permanent_effect": true,
+        "ignored_buffs": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          1002,
+          1004,
+          1005,
+          1006,
+          1009,
+          1012,
+          1013,
+          1014,
+          1015,
+          1016,
+          1026,
+          1027,
+          1054,
+          102001,
+          1031,
+          1100,
+          200001,
+          10055,
+          20064,
+          1056,
+          10302,
+          9004,
+          1004001,
+          105002,
+          105004,
+          105006,
+          105012,
+          105013,
+          105014,
+          105015,
+          105016,
+          105026,
+          105027,
+          105201,
+          105031,
+          1500302
+        ],
+        "ignore_controller_beam": true
+      }
+    },
+    "barrier": {
+      "id": 1307001,
+      "name": "Barrier",
+      "localization": {"en": "Barrier", "zh": "保护屏障"},
+      "card": {"supply": 100},
+      "effect": {
+        "kind": "advancedEnergyShieldEquipmentDatas",
+        "mech_type": [7, 2],
+        "main_skill_effect": true,
+        "extra_skill_effect": true,
+        "barrier_radius": 65,
+        "barrier_energy": 60000
+      }
+    },
+    "basic_amplifying_core": {
+      "id": 13030009,
+      "name": "Basic Amplifying Core",
+      "localization": {"en": "Basic Amplifying Core", "zh": "基础增幅核心"},
+      "effect": {"kind": "equipmentDatas", "mech_type": [0], "main_skill_effect": true, "extra_skill_effect": true, "life_rate": 644245094, "damage_rate": 644245094}
+    },
+    "basic_fire_control_system": {
+      "id": 13030522,
+      "name": "Basic Fire Control System",
+      "localization": {"en": "Basic Fire Control System", "zh": "基础火控系统"},
+      "effect": {"kind": "equipmentDatas", "mech_type": [0], "main_skill_effect": true, "extra_skill_effect": true, "damage_rate": 1073741824}
+    },
+    "basic_heavy_armor": {
+      "id": 13030523,
+      "name": "Basic Heavy Armor",
+      "localization": {"en": "Basic Heavy Armor", "zh": "基础重型装甲"},
+      "effect": {"kind": "equipmentDatas", "mech_type": [0], "main_skill_effect": true, "extra_skill_effect": true, "life_rate": 1288490188}
+    },
+    "basic_laser_sight": {
+      "id": 13030521,
+      "name": "Basic Laser Sight",
+      "localization": {"en": "Basic Laser Sight", "zh": "基础激光瞄具"},
+      "effect": {"kind": "equipmentDatas", "mech_type": [4], "main_skill_effect": true, "attack_range_value": 34359738368}
+    },
+    "deployment_module": {
+      "id": 13040001,
+      "name": "Deployment Module",
+      "localization": {"en": "Deployment Module", "zh": "部署模块"},
+      "card": {"supply": 0},
+      "effect": {"kind": "mobilityIntensifyEquipmentDatas", "mech_type": [0], "main_skill_effect": true, "extra_skill_effect": true}
+    },
+    "dominion_core": {
+      "id": 13030010,
+      "name": "Dominion Core",
+      "localization": {"en": "Dominion Core", "zh": "统御核心"},
+      "card": {"supply": 50, "round_supply": 50},
+      "effect": {
+        "kind": "equipmentDatas",
+        "mech_type": [0],
+        "main_skill_effect": true,
+        "extra_skill_effect": true,
+        "important_unit": true,
+        "life_rate": 4294967296,
+        "damage_rate": 2147483648
+      }
+    },
+    "enhancement_module": {
+      "id": 13030004,
+      "name": "Enhancement Module",
+      "localization": {"en": "Enhancement Module", "zh": "强化模块"},
+      "card": {"supply": 200, "upgrade_supply": -100},
+      "effect": {"kind": "equipmentDatas", "mech_type": [0], "main_skill_effect": true, "extra_skill_effect": true, "life_rate": 1073741824, "damage_rate": 1073741824}
+    },
+    "explosive_ammo": {
+      "id": 13150101,
+      "name": "Explosive Ammo",
+      "localization": {"en": "Explosive Ammo", "zh": "爆裂弹药"},
+      "card": {"supply": 100},
+      "effect": {"kind": "splashEquipmentDatas", "mech_type": [0], "main_skill_effect": true, "splash_range": 21474836480}
+    },
+    "haste_module": {
+      "id": 13030005,
+      "name": "Haste Module",
+      "localization": {"en": "Haste Module", "zh": "速攻模块"},
+      "card": {"supply": 0},
+      "effect": {"kind": "equipmentDatas", "mech_type": [0], "main_skill_effect": true, "extra_skill_effect": true, "damage_rate": 1503238553, "speed_value": 5}
+    },
+    "heavy_armor": {
+      "id": 13030002,
+      "name": "Heavy Armor",
+      "localization": {"en": "Heavy Armor", "zh": "重型装甲"},
+      "card": {"supply": 50},
+      "effect": {"kind": "equipmentDatas", "mech_type": [0], "main_skill_effect": true, "extra_skill_effect": true, "life_rate": 3221225472}
+    },
+    "improved_firepower_control_system": {
+      "id": 13030003,
+      "name": "Improved Firepower Control System",
+      "localization": {"en": "Improved Firepower Control System", "zh": "改良火控系统"},
+      "card": {"supply": 50},
+      "effect": {"kind": "equipmentDatas", "mech_type": [0], "main_skill_effect": true, "extra_skill_effect": true, "damage_rate": 2791728742}
+    },
+    "laser_sights": {
+      "id": 13030001,
+      "name": "Laser Sights",
+      "localization": {"en": "Laser Sights", "zh": "激光瞄具"},
+      "card": {"supply": 50},
+      "effect": {"kind": "equipmentDatas", "mech_type": [4], "main_skill_effect": true, "attack_range_value": 85899345920}
+    },
+    "mustang_production_line": {
+      "id": 1306002,
+      "name": "Mustang Production Line",
+      "localization": {"en": "Mustang Production Line", "zh": "野马生产线"},
+      "card": {"supply": 200},
+      "effect": {
+        "kind": "supportUnitEquipmentDatas",
+        "mech_type": [7],
+        "main_skill_effect": true,
+        "extra_skill_effect": true,
+        "production": {
+          "support_unit_id": 7,
+          "unit_level": 0,
+          "max_batch": 8,
+          "max_alive": 20,
+          "create_count_per_time": 4,
+          "start_time": 2,
+          "appear_type": 5,
+          "max_create_count": 0,
+          "create_duration": 47244640256,
+          "unit_life_rate": 0,
+          "positions": [
+            {"x": 85899345920, "z": -64424509440},
+            {"x": -85899345920, "z": -64424509440},
+            {"x": 42949672960, "z": -64424509440},
+            {"x": -42949672960, "z": -64424509440}
+          ]
+        }
+      }
+    },
+    "nano_repair_kit": {
+      "id": 13020001,
+      "name": "Nano Repair Kit",
+      "localization": {"en": "Nano Repair Kit", "zh": "纳米维修包"},
+      "card": {"supply": 100},
+      "effect": {
+        "kind": "autoRecoveryEquipmentDatas",
+        "mech_type": [0],
+        "main_skill_effect": true,
+        "extra_skill_effect": true,
+        "start_time": 0,
+        "recovery_duration": 429496729,
+        "recovery_life_rate": 19327352
+      }
+    },
+    "nullifier_armor": {
+      "id": 1308003,
+      "name": "Nullifier Armor",
+      "localization": {"en": "Nullifier Armor", "zh": "阻断装甲"},
+      "card": {"supply": 300},
+      "effect": {
+        "kind": "ignoreBuffEquipmentDatas",
+        "mech_type": [0],
+        "main_skill_effect": true,
+        "extra_skill_effect": true,
+        "permanent_effect": true,
+        "life_rate": 2147483648,
+        "damage_rate": 2147483648,
+        "ignored_buffs": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          1002,
+          1004,
+          1005,
+          1006,
+          1009,
+          1012,
+          1013,
+          1014,
+          1015,
+          1016,
+          1026,
+          1027,
+          1054,
+          102001,
+          1031,
+          1100,
+          2019,
+          3000,
+          3053,
+          20001,
+          200001,
+          400001,
+          500001,
+          20002,
+          20003,
+          10055,
+          20064,
+          1064,
+          1056,
+          10301,
+          10302,
+          40300402,
+          9004,
+          1004001,
+          11022,
+          105002,
+          105004,
+          105006,
+          105012,
+          105013,
+          105014,
+          105015,
+          105016,
+          105026,
+          105027,
+          105201,
+          105031,
+          205019,
+          3001,
+          400002,
+          500002,
+          20004,
+          1500301,
+          1500302,
+          1105022,
+          130501501,
+          130501401,
+          4007,
+          4008
+        ],
+        "ignores_buff_effect": true,
+        "ignored_buff_effect": 0,
+        "ignore_controller_beam": true
+      }
+    },
+    "photon_coating": {
+      "id": 1305003,
+      "name": "Photon Coating",
+      "localization": {"en": "Photon Coating", "zh": "光子涂层"},
+      "card": {"supply": 0},
+      "effect": {
+        "kind": "buffEquipmentDatas",
+        "mech_type": [0],
+        "main_skill_effect": true,
+        "extra_skill_effect": true,
+        "buff_trigger": 1,
+        "buff_targets": [1],
+        "probability": 4294967296,
+        "buff": {
+          "id": 4000,
+          "duration": 128849018880,
+          "divide": 0,
+          "additive": false,
+          "debuff": false,
+          "invincible": true,
+          "disable_technology": false,
+          "amplify_damage_rate": -1288490188,
+          "damage_rate": 0,
+          "speed_rate": 0,
+          "attack_range_value": 0,
+          "attack_range_rate": 0,
+          "max_life_rate": 0,
+          "step_time": 0,
+          "additive_effect": false,
+          "additive_condition": 0,
+          "additive_condition_param": 0,
+          "max_additive_stack": 0,
+          "clear_when_technologies_disabled": true,
+          "summon_unit": 0,
+          "summon_level_inherit": false,
+          "life_change_rate": 0,
+          "disable_recover": false,
+          "additive_reset_condition": 0
+        }
+      }
+    },
+    "portable_shield": {
+      "id": 13010001,
+      "name": "Portable Shield",
+      "localization": {"en": "Portable Shield", "zh": "便携式护盾"},
+      "card": {"supply": 150},
+      "effect": {"kind": "energyShieldEquipmentDatas", "mech_type": [0], "main_skill_effect": true, "extra_skill_effect": true, "shield_life_rate": 4294967296}
+    },
+    "regeneration_barrier": {
+      "id": 131603,
+      "name": "Regeneration Barrier",
+      "localization": {"en": "Regeneration Barrier", "zh": "再生屏障"},
+      "card": {"supply": 450},
+      "effect": {
+        "kind": "compositeEquipmentDatas",
+        "mech_type": [7, 2],
+        "main_skill_effect": true,
+        "composite_effects": [
+          {
+            "id": 1307005,
+            "kind": "advancedEnergyShieldEquipmentDatas",
+            "mech_type": [7, 2],
+            "main_skill_effect": true,
+            "extra_skill_effect": true,
+            "barrier_radius": 65,
+            "barrier_energy": 80000
+          },
+          {
+            "id": 131901,
+            "kind": "advancedEnergyShieldIntensifyEquipmentDatas",
+            "mech_type": [0],
+            "main_skill_effect": true,
+            "extra_skill_effect": true,
+            "barrier_recover_time": 20
+          }
+        ]
+      }
+    },
+    "steel_ball_production_line": {
+      "id": 1306003,
+      "name": "Steel Ball Production Line",
+      "localization": {"en": "Steel Ball Production Line", "zh": "钢球生产线"},
+      "card": {"supply": 200},
+      "effect": {
+        "kind": "supportUnitEquipmentDatas",
+        "mech_type": [7],
+        "main_skill_effect": true,
+        "extra_skill_effect": true,
+        "production": {
+          "support_unit_id": 8,
+          "unit_level": 0,
+          "max_batch": 6,
+          "max_alive": 20,
+          "create_count_per_time": 2,
+          "start_time": 2,
+          "appear_type": 5,
+          "max_create_count": 0,
+          "create_duration": 68719476736,
+          "unit_life_rate": 0,
+          "positions": [{"x": 103079215104, "z": 64424509440}, {"x": -103079215104, "z": 64424509440}]
+        }
+      }
+    },
+    "super_heavy_armor": {
+      "id": 13030006,
+      "name": "Super Heavy Armor",
+      "localization": {"en": "Super Heavy Armor", "zh": "超重型装甲"},
+      "card": {"supply": 200},
+      "effect": {"kind": "equipmentDatas", "mech_type": [0], "main_skill_effect": true, "extra_skill_effect": true, "life_rate": 6442450944}
+    },
+    "tank_production_line": {
+      "id": 1306001,
+      "name": "Tank Production Line",
+      "localization": {"en": "Tank Production Line", "zh": "坦克生产线"},
+      "card": {"supply": 200},
+      "effect": {
+        "kind": "supportUnitEquipmentDatas",
+        "mech_type": [7],
+        "main_skill_effect": true,
+        "extra_skill_effect": true,
+        "production": {
+          "support_unit_id": 13,
+          "unit_level": 0,
+          "max_batch": 7,
+          "max_alive": 20,
+          "create_count_per_time": 2,
+          "start_time": 2,
+          "appear_type": 5,
+          "max_create_count": 0,
+          "create_duration": 55834574848,
+          "unit_life_rate": 0,
+          "positions": [{"x": 103079215104, "z": 64424509440}, {"x": -103079215104, "z": 64424509440}]
+        }
+      }
+    }
+  }
+}

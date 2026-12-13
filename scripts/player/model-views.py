@@ -453,13 +453,14 @@ def render(triangles, project, depth, light, size=640):
 
 def catalog_units():
     root = Path(__file__).resolve().parents[2]
-    version = (root / "GAME_VERSION").read_text(encoding="utf-8").strip()
-    catalog = json.loads((root / "catalogs" / f"{version}.json").read_text(encoding="utf-8"))
-    return catalog["units"]
+    if str(root / "scripts") not in sys.path:
+        sys.path.insert(0, str(root / "scripts"))
+    import build_data
+    return build_data.load_catalog()["units"]
 
 
 def unit_names():
-    """Unit type id to the canonical name in catalogs/<GAME_VERSION>.json."""
+    """Unit type id to the canonical name in catalogs/."""
     return {int(spec["id"]): name for name, spec in catalog_units().items()}
 
 

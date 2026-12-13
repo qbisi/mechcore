@@ -147,7 +147,7 @@ impl Game {
                     side.name()
                 ))
             };
-            let next = self.catalog.scope_if_needed(|| match &fight {
+            let next = match &fight {
                 None => {
                     let opened = self.opened(side);
                     let actions = self.committed_actions(side);
@@ -180,7 +180,7 @@ impl Game {
                     )
                     .map_err(unsettled)
                 }
-            })?;
+            }?;
             states.push(next);
         }
         let [blue, red] = [states.remove(0), states.remove(0)];
@@ -243,12 +243,10 @@ impl Game {
     }
 
     fn deal(&self) -> Result<mechcore_document::reinforcement::Dealt, String> {
-        self.catalog.scope_if_needed(|| {
-            let yaml = mechcore_document::r#match::canonical_yaml(&self.r#match)?;
-            let stated = mechcore_document::opening::stated(yaml.as_bytes())?
-                .ok_or("a match in progress is not a match document")?;
-            mechcore_document::reinforcement::deal_checkpoint(&self.catalog.economy, &stated)
-        })
+        let yaml = mechcore_document::r#match::canonical_yaml(&self.r#match)?;
+        let stated = mechcore_document::opening::stated(yaml.as_bytes())?
+            .ok_or("a match in progress is not a match document")?;
+        mechcore_document::reinforcement::deal_checkpoint(&self.catalog.economy, &stated)
     }
 
     fn fought_outcome(&self, round: i32) -> Result<mechcore_document::Fight, Failure> {
@@ -282,17 +280,15 @@ impl Game {
             .turns
             .last()
             .ok_or("no deployment round to fight")?;
-        self.catalog.scope_if_needed(|| {
-            crate::convert::project_match(
-                &self.catalog.economy,
-                &turn.state,
-                actions,
-                turn.round,
-                self.r#match.map_id,
-                self.r#match.seed,
-            )
-            .map(|p| p.layout)
-        })
+        crate::convert::project_match(
+            &self.catalog.economy,
+            &turn.state,
+            actions,
+            turn.round,
+            self.r#match.map_id,
+            self.r#match.seed,
+        )
+        .map(|p| p.layout)
     }
 
     fn opened(&self, side: Side) -> SideState {
@@ -369,21 +365,18 @@ impl Game {
 
     fn position(&self, side: Side) -> Result<SideState, Failure> {
         let actions = self.committed_actions(side);
-        self.catalog
-            .scope_if_needed(|| {
-                transition::deployed(
-                    &self.catalog.economy,
-                    &self.opened(side),
-                    &actions,
-                    side.red(),
-                    self.offers(),
-                )
-            })
-            .map_err(|unsettled| {
-                Failure::failed(format!(
-                    "a decision this match holds is not settled: {unsettled}"
-                ))
-            })
+        transition::deployed(
+            &self.catalog.economy,
+            &self.opened(side),
+            &actions,
+            side.red(),
+            self.offers(),
+        )
+        .map_err(|unsettled| {
+            Failure::failed(format!(
+                "a decision this match holds is not settled: {unsettled}"
+            ))
+        })
     }
 }
 
@@ -395,76 +388,74 @@ fn dealt_game(
 ) -> Result<Game, Failure> {
     let catalog =
         Arc::clone(mechcore_document::CompiledCatalog::embedded().map_err(Failure::failed)?);
-    catalog.scope_if_needed(|| {
-        let economy = &catalog.economy;
-        let maps = opening::maps().map_err(Failure::failed)?;
-        let map_id = match map {
-            Some(map) => map,
-            None => *draw.one(&maps),
+    let economy = &catalog.economy;
+    let maps = opening::maps().map_err(Failure::failed)?;
+    let map_id = match map {
+        Some(map) => map,
+        None => *draw.one(&maps),
+    };
+    let max_round = match options.max_round {
+        Some(value) => value,
+        None => opening::max_round(map_id).map_err(Failure::refused)?,
+    };
+    if max_round < 1 {
+        return Err(Failure::refused(format!(
+            "match max_round must be >= 1, not {max_round}"
+        )));
+    }
+    let base_core = match options.base_core {
+        Some(value) => value,
+        None => opening::reactor_core(map_id, 0).map_err(Failure::refused)?,
+    };
+    if base_core <= 0 {
+        return Err(Failure::refused(format!(
+            "match base_core must be > 0, not {base_core}"
+        )));
+    }
+    let dealt = opening::predict(economy, seed, map_id).map_err(Failure::refused)?;
+    let loadout = if options.full_tech_loadout {
+        economy.unit_technologies()
+    } else {
+        mechcore_document::names::loadout::deserialize(serde_yaml::Deserializer::from_str(
+            include_str!("../default-loadout.yaml"),
+        ))
+        .map_err(|error| Failure::failed(format!("cannot read the default loadout: {error}")))?
+    };
+    // Each player brings a seed of its own, as the game's server hands one
+    // out, which an officer that draws its hand-out draws from.
+    let mut side =
+        |name: String, offers: &[OpeningOffer], constructions: &[StaticPlacement]| MatchSide {
+            elo_score: None,
+            name,
+            opening: Opening {
+                choose: None,
+                offers: offers.to_vec(),
+            },
+            constructions: constructions.to_vec(),
+            tech_loadout: loadout.clone(),
+            reactor_core: Some(base_core),
+            seed: Some(draw.seed()),
         };
-        let max_round = match options.max_round {
-            Some(value) => value,
-            None => opening::max_round(map_id).map_err(Failure::refused)?,
-        };
-        if max_round < 1 {
-            return Err(Failure::refused(format!(
-                "match max_round must be >= 1, not {max_round}"
-            )));
-        }
-        let base_core = match options.base_core {
-            Some(value) => value,
-            None => opening::reactor_core(map_id, 0).map_err(Failure::refused)?,
-        };
-        if base_core <= 0 {
-            return Err(Failure::refused(format!(
-                "match base_core must be > 0, not {base_core}"
-            )));
-        }
-        let dealt = opening::predict(economy, seed, map_id).map_err(Failure::refused)?;
-        let loadout = if options.full_tech_loadout {
-            economy.unit_technologies()
-        } else {
-            mechcore_document::names::loadout::deserialize(serde_yaml::Deserializer::from_str(
-                include_str!("../default-loadout.yaml"),
-            ))
-            .map_err(|error| Failure::failed(format!("cannot read the default loadout: {error}")))?
-        };
-        // Each player brings a seed of its own, as the game's server hands one
-        // out, which an officer that draws its hand-out draws from.
-        let mut side =
-            |name: String, offers: &[OpeningOffer], constructions: &[StaticPlacement]| MatchSide {
-                elo_score: None,
-                name,
-                opening: Opening {
-                    choose: None,
-                    offers: offers.to_vec(),
-                },
-                constructions: constructions.to_vec(),
-                tech_loadout: loadout.clone(),
-                reactor_core: Some(base_core),
-                seed: Some(draw.seed()),
-            };
-        let r#match = Match {
-            source: mechcore_document::r#match::Source::Simulator,
-            reinforce: options.reinforce,
-            max_round,
-            result: None,
-            has_opening: true,
-            game_build: mechcore_document::game_build().to_owned(),
-            map_id,
-            seed,
-            blue: side(
-                "blue".to_owned(),
-                &dealt.deal.blue,
-                &dealt.constructions.blue,
-            ),
-            red: side("red".to_owned(), &dealt.deal.red, &dealt.constructions.red),
-            turns: Vec::new(),
-        };
-        Ok(Game {
-            catalog: Arc::clone(&catalog),
-            r#match,
-        })
+    let r#match = Match {
+        source: mechcore_document::r#match::Source::Simulator,
+        reinforce: options.reinforce,
+        max_round,
+        result: None,
+        has_opening: true,
+        game_build: mechcore_document::game_build().to_owned(),
+        map_id,
+        seed,
+        blue: side(
+            "blue".to_owned(),
+            &dealt.deal.blue,
+            &dealt.constructions.blue,
+        ),
+        red: side("red".to_owned(), &dealt.deal.red, &dealt.constructions.red),
+        turns: Vec::new(),
+    };
+    Ok(Game {
+        catalog: Arc::clone(&catalog),
+        r#match,
     })
 }
 
@@ -491,12 +482,10 @@ fn reopen_match(mut document: Match, round: i32) -> Result<Game, Failure> {
         document.turns.truncate(index + 1);
         document.turns[index].actions = TurnActions::default();
     }
-    let catalog = Arc::clone(
-        mechcore_document::CatalogRegistry::embedded()
-            .map_err(Failure::failed)?
-            .get(&document.game_build)
-            .map_err(Failure::refused)?,
-    );
+    mechcore_document::economy::require_current_build(Some(&document.game_build))
+        .map_err(Failure::refused)?;
+    let catalog =
+        Arc::clone(mechcore_document::CompiledCatalog::embedded().map_err(Failure::failed)?);
     let game = Game {
         catalog,
         r#match: document,
