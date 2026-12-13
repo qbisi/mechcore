@@ -41,12 +41,6 @@ jobs:
           path: head
           persist-credentials: false
 
-      - name: Prepare the fight reader for the benchmark
-        run: |
-          python3 -m venv "$RUNNER_TEMP/perf"
-          "$RUNNER_TEMP/perf/bin/python" -m pip install --only-binary=:all: PyYAML==6.0.3
-          echo "$RUNNER_TEMP/perf/bin" >> "$GITHUB_PATH"
-
       - name: Test the comparison and comment logic offline
         working-directory: head
         run: python3 -m unittest discover -s scripts -p test_benchmark_ci.py

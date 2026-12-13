@@ -1,6 +1,6 @@
 """Run the PR comparison from the checkout supplying the fight fixtures.
 
-    uv run --with pyyaml python scripts/benchmark_ci.py ./before ./after results.json
+    python3 scripts/benchmark_ci.py ./before ./after results.json
 
 Print a Markdown table and keep the checked samples and phase timings in JSON.
 A failed case leaves the other comparisons usable and never gets a speedup.

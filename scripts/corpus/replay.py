@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Fetch the corpus and publish collected match documents.
 
-    uv run --with pyyaml python scripts/corpus/replay.py sync
-    uv run --with pyyaml python scripts/corpus/replay.py path [VERSION]
-    uv run --with pyyaml python scripts/corpus/replay.py publish [--source work/watch] [--dry-run]
+    python3 scripts/corpus/replay.py sync
+    python3 scripts/corpus/replay.py path [VERSION]
+    python3 scripts/corpus/replay.py publish [--source work/watch] [--dry-run]
 
-Requires PyYAML. The public qbisi/mechcore-replay repository is read at master
+The public qbisi/mechcore-replay repository is read at master
 under work/replay. New data is match YAML under matches/<build>/,
 including partial matches collected by collect-replays.py. Native GRBR files
 are not uploaded; the earlier native archive remains in Git history.
@@ -25,10 +25,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-import yaml
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import build_data  # noqa: E402
+import mechcore_rpc  # noqa: E402
 
 REPOSITORY = "https://github.com/qbisi/mechcore-replay"
 # Pushes go over SSH on port 443, which networks that block port 22 still let through.
@@ -67,20 +66,97 @@ def path(version):
     print(directory)
 
 
-def read_match(match):
+def _unquote(scalar):
+    scalar = scalar.strip()
+    if len(scalar) >= 2 and scalar[0] == scalar[-1] and scalar[0] in ("'", '"'):
+        return scalar[1:-1]
+    return scalar
+
+
+def header_fields(text):
+    """Read top-level `kind` and `build` from the first YAML segment."""
+    header = re.split(r"^---\s*$", text, maxsplit=1, flags=re.MULTILINE)[0]
+    kind = build = None
+    for line in header.splitlines():
+        if not line.strip() or line[0] in (" ", "\t", "#"):
+            continue
+        stripped = line.split("#", 1)[0].strip()
+        if stripped.startswith("kind:"):
+            kind = _unquote(stripped.split(":", 1)[1])
+        elif stripped.startswith("build:"):
+            build = _unquote(stripped.split(":", 1)[1])
+    return kind, build
+
+
+def _match_segments(converted):
+    m = converted["match"]
+    segments = [m["header"]]
+    if m["opening_state"] is not None:
+        segments.append(m["opening_state"])
+    if m["opening"] is not None:
+        segments.append(m["opening"])
+    for rnd in m["rounds"]:
+        segments.append(rnd["state"])
+        if rnd["actions"] is not None:
+            segments.append(rnd["actions"])
+    if m["result"] is not None:
+        result = dict(m["result"])
+        result.setdefault("kind", "result")
+        segments.append(result)
+    return segments
+
+
+def _historical_segments(formatted_text):
+    raw_segments = [part for part in re.split(r"^---\s*$", formatted_text, flags=re.MULTILINE) if part.strip()]
+    segments = []
+    for raw in raw_segments:
+        entry = {}
+        for line in raw.splitlines():
+            if not line.strip() or line[0] in (" ", "\t", "#"):
+                continue
+            stripped = line.split("#", 1)[0].strip()
+            if stripped.startswith("kind:"):
+                entry["kind"] = _unquote(stripped.split(":", 1)[1])
+            elif stripped.startswith("round:"):
+                entry["round"] = int(_unquote(stripped.split(":", 1)[1]))
+            elif stripped.startswith("build:"):
+                entry["build"] = _unquote(stripped.split(":", 1)[1])
+        segments.append(entry)
+    return segments
+
+
+def read_match(match, *, mechcore=None, rpc=None):
     """Read a generated match and its declared build for either corpus collection."""
     version = build_data.configured_build()
     try:
-        segments = list(yaml.load_all(match.read_text(), Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader)))
-    except (OSError, UnicodeError, yaml.YAMLError) as error:
+        text = match.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as error:
         fail(f"cannot read {match.name}: {error}")
-    if not segments or not isinstance(segments[0], dict) or segments[0].get("kind") != "match":
+    kind, stated_build = header_fields(text)
+    if kind != "match":
         fail(f"{match.name} is not a match document")
-    build = segments[0].get("build", version)
+    build = version if stated_build is None else stated_build
     if not isinstance(build, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+", build) or build in {".", ".."}:
         fail(f"{match.name} has an invalid build directory name")
-    if build != version:
-        print(f"warning: {match.name} names game build {build}, not this checkout's {version}", file=sys.stderr)
+    binary = mechcore_rpc.find_binary(mechcore)
+    if build == version:
+        try:
+            if rpc is not None:
+                converted = rpc.convert(text, "match")
+            else:
+                converted = mechcore_rpc.convert_document(binary, text, "match")
+        except (OSError, ValueError, mechcore_rpc.RpcCallError) as error:
+            fail(f"cannot read {match.name}: {error}")
+        return _match_segments(converted), build
+
+    result = subprocess.run([str(binary), "format", str(match)], capture_output=True, text=True)
+    if result.returncode != 0:
+        detail = result.stderr.strip() or result.stdout.strip()
+        fail(f"cannot read {match.name}: {detail}")
+    segments = _historical_segments(result.stdout)
+    if not segments or segments[0].get("kind") != "match":
+        fail(f"{match.name} is not a match document")
+    print(f"warning: {match.name} names game build {build}, not this checkout's {version}", file=sys.stderr)
     return segments, build
 
 
@@ -115,23 +191,34 @@ def publish_files(matches, description):
     print(f"{len(added)} {description} published at {git('rev-parse', '--short', 'HEAD')}")
 
 
-def publish(source, dry_run):
+def publish(source, dry_run, *, mechcore=None):
     version = build_data.configured_build()
     if not source.is_dir():
         fail(f"match source is not a directory: {source}")
     names = re.compile(r"^[A-Za-z0-9_.-]+-r([1-9][0-9]*)\.yaml$")
     matches = sorted(source.glob("*.yaml"))
     versions = {}
-    for match in matches:
-        identity = names.fullmatch(match.name)
-        if identity is None:
-            fail(f"match name is not BattleID-rN.yaml: {match.name}")
-        segments, build = read_match(match)
-        versions[match] = build
-        states = [segment for segment in segments[1:]
-                  if isinstance(segment, dict) and segment.get("kind") == "state"]
-        if not states or states[-1].get("round") != int(identity[1]):
-            fail(f"{match.name} does not end on its named captured round")
+    rpc = None
+    try:
+        for match in matches:
+            identity = names.fullmatch(match.name)
+            if identity is None:
+                fail(f"match name is not BattleID-rN.yaml: {match.name}")
+            text = match.read_text(encoding="utf-8") if match.is_file() else ""
+            _, stated = header_fields(text)
+            if rpc is None and (stated is None or stated == version):
+                binary = mechcore_rpc.find_binary(mechcore)
+                rpc = mechcore_rpc.MechcoreRpc(binary)
+                rpc.__enter__()
+            segments, build = read_match(match, mechcore=mechcore, rpc=rpc)
+            versions[match] = build
+            states = [segment for segment in segments[1:]
+                      if isinstance(segment, dict) and segment.get("kind") == "state"]
+            if not states or states[-1].get("round") != int(identity[1]):
+                fail(f"{match.name} does not end on its named captured round")
+    finally:
+        if rpc is not None:
+            rpc.__exit__(None, None, None)
     if dry_run:
         for build in sorted(set(versions.values()) or {version}):
             count = sum(value == build for value in versions.values())
@@ -151,11 +238,12 @@ def main(argv):
     publication = commands.add_parser("publish")
     publication.add_argument("--source", type=Path, default=ROOT / "work/watch")
     publication.add_argument("--dry-run", action="store_true")
+    publication.add_argument("--mechcore", type=Path)
     arguments = parser.parse_args(argv[1:])
     if arguments.command == "sync":
         sync()
     elif arguments.command == "publish":
-        publish(arguments.source.resolve(), arguments.dry_run)
+        publish(arguments.source.resolve(), arguments.dry_run, mechcore=arguments.mechcore)
     else:
         path(arguments.version)
 

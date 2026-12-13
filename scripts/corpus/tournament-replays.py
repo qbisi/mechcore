@@ -3,10 +3,10 @@
 
 Run against an online game with the current Adapter:
     mechcore game launch --online --level 0
-    uv run --with pyyaml python scripts/corpus/tournament-replays.py list
-    uv run --with pyyaml python scripts/corpus/tournament-replays.py download \
+    python3 scripts/corpus/tournament-replays.py list
+    python3 scripts/corpus/tournament-replays.py download \
         --id 12345 --output-dir work/tournaments --publish
-    uv run --with pyyaml python scripts/corpus/tournament-replays.py publish \
+    python3 scripts/corpus/tournament-replays.py publish \
         --source work/tournaments [--dry-run]
 
 The script speaks directly to the Adapter's tournament API. List includes
@@ -25,7 +25,7 @@ A manifest-owned unchanged local match can be refreshed to add raw-replay labels
 other existing contents are never replaced. Failed downloads or
 conversions are reported and other matches continue; any failure exits 1.
 The converter still requires its own build and standard 1v1 match mode.
-Dates use local time unless --timezone names an IANA timezone. Requires PyYAML.
+Dates use local time unless --timezone names an IANA timezone.
 Download --publish uploads only after all conversions succeed. Offline publish
 also accepts a single date-region directory. Both publish only match YAML to
 mechcore-replay tournaments/<date>-<region>/, skip identical files and refuse
@@ -49,9 +49,10 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from zoneinfo import ZoneInfo
-import yaml
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import mechcore_rpc  # noqa: E402
 import replay  # noqa: E402
 import server_replay  # noqa: E402
 
@@ -230,6 +231,49 @@ def download_original(path: str, urls: list[str], destination: Path) -> dict:
     raise RuntimeError(f'original replay download failed for {path}: ' + '; '.join(failures))
 
 
+def _set_header_side_elo(header_lines: list[str], side: str, score: int) -> list[str]:
+    out = []
+    i = 0
+    found = False
+    while i < len(header_lines):
+        line = header_lines[i]
+        stripped = line.strip()
+        if line.startswith(f"{side}:") and not found:
+            found = True
+            rest = line.split(":", 1)[1].strip()
+            if rest == "{}":
+                out.append(f"{side}:")
+                out.append(f"  elo_score: {score}")
+                i += 1
+                continue
+            if rest.startswith("{") and rest.endswith("}"):
+                inner = rest[1:-1].strip()
+                pairs = [p.strip() for p in inner.split(",") if p.strip() and not p.strip().startswith("elo_score:")]
+                pairs.append(f"elo_score: {score}")
+                out.append(f"{side}: {{{', '.join(pairs)}}}")
+                i += 1
+                continue
+            out.append(line)
+            i += 1
+            replaced = False
+            while i < len(header_lines) and (not header_lines[i].strip() or header_lines[i][0] in (" ", "\t")):
+                sub = header_lines[i]
+                if re.match(r"^\s+elo_score:\s*", sub):
+                    out.append(f"  elo_score: {score}")
+                    replaced = True
+                else:
+                    out.append(sub)
+                i += 1
+            if not replaced:
+                out.append(f"  elo_score: {score}")
+            continue
+        out.append(line)
+        i += 1
+    if not found:
+        out.extend([f"{side}:", f"  elo_score: {score}"])
+    return out
+
+
 def label_header(match: Path, native: Path, original: dict) -> None:
     data = native.read_bytes()
     start = data.index(b'<?xml')
@@ -244,14 +288,19 @@ def label_header(match: Path, native: Path, original: dict) -> None:
     separator = re.search(r'^---\s*\n', text, flags=re.MULTILINE)
     if separator is None:
         raise RuntimeError('converted match has no deployment segments')
-    header = yaml.safe_load(text[:separator.start()])
-    if header.get('build') != original['build']:
+    header_text = text[:separator.start()]
+    _, header_build = replay.header_fields(header_text)
+    if header_build != original['build']:
         raise RuntimeError('original replay build differs from the match')
+    header_lines = header_text.splitlines()
     for side, player in zip(('blue', 'red'), players):
         score = original['ratings'][player.findtext('id')]
         if score is not None:
-            header[side]['elo_score'] = score
-    match.write_text(yaml.safe_dump(header, allow_unicode=True, sort_keys=False) + text[separator.start():])
+            header_lines = _set_header_side_elo(header_lines, side, score)
+    updated_header = "\n".join(header_lines)
+    if header_text.endswith("\n"):
+        updated_header += "\n"
+    match.write_text(updated_header + text[separator.start():])
 
 
 def exclusion_reason(native: Path, result: dict) -> str | None:
@@ -266,8 +315,11 @@ def exclusion_reason(native: Path, result: dict) -> str | None:
 
 
 def append_result(match: Path, native: Path, scores: list[dict]) -> tuple[dict, str | None]:
-    last = list(yaml.safe_load_all(match.read_text()))[-1]
-    if last['kind'] not in ('action', 'state'):
+    segments = [part for part in re.split(r'^---\s*$', match.read_text(), flags=re.MULTILINE) if part.strip()]
+    if not segments:
+        raise RuntimeError("converted match is empty")
+    last = replay._historical_segments(segments[-1])[0]
+    if last.get('kind') not in ('action', 'state') or 'round' not in last:
         raise RuntimeError("converted match does not end in decisions or a state")
     result = final_result(native, scores, last['round'] - (last['kind'] == 'state'))
     skipped = exclusion_reason(native, result)
@@ -425,7 +477,7 @@ def is_tournament_directory(name: str) -> bool:
         return False
 
 
-def publish_tournaments(source: Path, dry_run: bool) -> None:
+def publish_tournaments(source: Path, dry_run: bool, *, mechcore: Path | None = None) -> None:
     if not source.is_dir():
         raise RuntimeError(f"tournament source is not a directory: {source}")
     if is_tournament_directory(source.name):
@@ -434,23 +486,37 @@ def publish_tournaments(source: Path, dry_run: bool) -> None:
         if any(source.glob("*.yaml")):
             raise RuntimeError(f"matches must be collected under <date>-<region>/ directories: {source}")
         directories = sorted(path for path in source.iterdir() if path.is_dir() and not path.name.startswith("."))
+    version = build_data_version()
     matches = []
-    for directory in directories:
-        files = sorted(directory.glob("*.yaml"))
-        if not files:
-            continue
-        if not is_tournament_directory(directory.name):
-            raise RuntimeError(f"not a YYYY-MM-DD-region directory: {directory}")
-        for match in files:
-            if not re.fullmatch(r"[A-Za-z0-9_.-]+\.yaml", match.name):
-                raise RuntimeError(f"match name is not BattleID.yaml: {match.name}")
-            segments, _ = replay.read_match(match)
-            if not any(isinstance(segment, dict) and segment.get("kind") == "state" for segment in segments[1:]):
-                raise RuntimeError(f"{match.name} contains no captured state")
-            matches.append((match, Path("tournaments") / directory.name / match.name))
-        print(f"{len(files)} matches ready for tournaments/{directory.name}/", flush=True)
+    rpc = None
+    try:
+        for directory in directories:
+            files = sorted(directory.glob("*.yaml"))
+            if not files:
+                continue
+            if not is_tournament_directory(directory.name):
+                raise RuntimeError(f"not a YYYY-MM-DD-region directory: {directory}")
+            for match in files:
+                if not re.fullmatch(r"[A-Za-z0-9_.-]+\.yaml", match.name):
+                    raise RuntimeError(f"match name is not BattleID.yaml: {match.name}")
+                _, stated = replay.header_fields(match.read_text(encoding="utf-8"))
+                if rpc is None and (stated is None or stated == version):
+                    rpc = mechcore_rpc.MechcoreRpc(mechcore_rpc.find_binary(mechcore))
+                    rpc.__enter__()
+                segments, _ = replay.read_match(match, mechcore=mechcore, rpc=rpc)
+                if not any(isinstance(segment, dict) and segment.get("kind") == "state" for segment in segments[1:]):
+                    raise RuntimeError(f"{match.name} contains no captured state")
+                matches.append((match, Path("tournaments") / directory.name / match.name))
+            print(f"{len(files)} matches ready for tournaments/{directory.name}/", flush=True)
+    finally:
+        if rpc is not None:
+            rpc.__exit__(None, None, None)
     if not dry_run:
         replay.publish_files(matches, "tournament matches")
+
+
+def build_data_version() -> str:
+    return (ROOT / "GAME_VERSION").read_text(encoding="utf-8").strip()
 
 
 def parse_arguments() -> argparse.Namespace:
@@ -470,6 +536,7 @@ def parse_arguments() -> argparse.Namespace:
     publication.add_argument("--source", type=Path, default=ROOT / "work/tournaments",
                              help="collection root or one YYYY-MM-DD-region directory")
     publication.add_argument("--dry-run", action="store_true", help="validate without fetching, committing or pushing")
+    publication.add_argument("--mechcore", type=Path)
     return parser.parse_args()
 
 
@@ -478,7 +545,7 @@ def main() -> int:
     adapter = None
     try:
         if args.command == "publish":
-            publish_tournaments(args.source.resolve(), args.dry_run)
+            publish_tournaments(args.source.resolve(), args.dry_run, mechcore=args.mechcore)
             return 0
         adapter = Adapter(args.socket, args.level)
         entries = tournaments(adapter, args.timezone)
