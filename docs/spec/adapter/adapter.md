@@ -1098,6 +1098,7 @@ cause is addressed.
 | `mcfr_error` | the recording could not be written, or did not read back as written |
 | `video_error`, `video_verification_failed` | the optional video output could not be written or did not verify |
 | `watch_history_io` | the work directory's visit history could not be read or saved |
+| `tournament_failed` | a `tournament` request failed natively, including an unavailable proxy, a failed history/page query or server replay download, or a replay that did not read back or publish cleanly |
 
 **Watch cleanup failed.** When a watch request fails and returning to the
 main menu also fails, the response keeps the original error code and appends
