@@ -151,8 +151,10 @@ impl Kind {
     /// reaches.
     pub(crate) const fn verbs(self) -> &'static [&'static str] {
         match self {
-            Self::Layout | Self::Fight => &["verify", "convert", "diff", "play", "format"],
-            Self::Match => &["verify", "convert", "play", "format", "solve"],
+            Self::Layout | Self::Fight => {
+                &["verify", "convert", "diff", "play", "format", "upgrade"]
+            }
+            Self::Match => &["verify", "convert", "play", "format", "upgrade", "solve"],
             Self::State => &["solve"],
             Self::Action | Self::Html => &[],
             Self::Mcfr => &["verify", "convert", "diff", "query", "play"],
@@ -241,7 +243,7 @@ mod tests {
 
     /// The file verbs the command line holds.
     const VERBS: &[&str] = &[
-        "verify", "convert", "diff", "query", "play", "format", "solve",
+        "verify", "convert", "diff", "query", "play", "format", "upgrade", "solve",
     ];
 
     #[test]

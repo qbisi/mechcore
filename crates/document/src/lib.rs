@@ -50,6 +50,7 @@ pub mod standalone;
 pub mod targets;
 pub mod territory;
 pub mod transition;
+pub mod upgrade;
 
 pub use build_catalog::BuildCatalog;
 pub use catalog::{

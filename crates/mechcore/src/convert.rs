@@ -291,7 +291,11 @@ fn convert(request: &Request, from: Kind, bytes: &[u8]) -> Result<Answer, Failur
             request.expanded,
         ),
         (_, Kind::Mcfr | Kind::Fight) => {
-            let input = if from == Kind::Layout {
+            let current_layout = from == Kind::Layout
+                && mechcore_document::upgrade::peek_build(bytes).is_ok_and(|stated| {
+                    mechcore_document::upgrade::is_current_build(stated.as_deref())
+                });
+            let input = if current_layout {
                 SimulationInput::from_yaml(&request.input, bytes)
                     .map_err(|error| Failure::unsimulated(&error))?
             } else {
@@ -350,10 +354,26 @@ fn projected(
     bytes: &[u8],
 ) -> Result<mechcore_document::Layout, Failure> {
     match from {
-        Kind::Layout => mechcore_document::parse_yaml(bytes).map_err(Failure::refused),
-        Kind::Fight => mechcore_document::fight::parse_yaml(bytes)
-            .map(|fight| mechcore_document::fight::project(&fight))
-            .map_err(Failure::refused),
+        Kind::Layout => {
+            let stated = mechcore_document::upgrade::peek_build(bytes).map_err(Failure::refused)?;
+            if mechcore_document::upgrade::is_current_build(stated.as_deref()) {
+                mechcore_document::parse_yaml(bytes).map_err(Failure::refused)
+            } else {
+                mechcore_document::upgrade::upgrade_layout(bytes).map_err(Failure::refused)
+            }
+        }
+        Kind::Fight => {
+            let stated = mechcore_document::upgrade::peek_build(bytes).map_err(Failure::refused)?;
+            if mechcore_document::upgrade::is_current_build(stated.as_deref()) {
+                mechcore_document::fight::parse_yaml(bytes)
+                    .map(|fight| mechcore_document::fight::project(&fight))
+                    .map_err(Failure::refused)
+            } else {
+                mechcore_document::upgrade::upgrade_fight_input(bytes)
+                    .map(|input| input.layout)
+                    .map_err(Failure::refused)
+            }
+        }
         Kind::Mcfr => Ok(crate::outcome::open(&request.input)?.layout().clone()),
         Kind::Match => match_layout(bytes, request.round),
         Kind::Grbr => {
@@ -577,6 +597,27 @@ fn layout_to_replay(
 /// position projected: it is how a fight is run again without a recording
 /// being kept of one, which is why a match keeps none.
 fn match_layout(bytes: &[u8], round: Option<i32>) -> Result<mechcore_document::Layout, Failure> {
+    let stated_build = mechcore_document::upgrade::peek_build(bytes).map_err(Failure::refused)?;
+    if !mechcore_document::upgrade::is_current_build(stated_build.as_deref()) {
+        let upgraded = mechcore_document::upgrade::upgrade_match_turn(bytes, round)
+            .map_err(Failure::refused)?;
+        let turn = upgraded
+            .game
+            .turns
+            .first()
+            .ok_or_else(|| Failure::refused("this match holds no deployment round"))?;
+        let catalog = mechcore_document::CompiledCatalog::embedded().map_err(Failure::failed)?;
+        return project_match(
+            &catalog.economy,
+            &turn.state,
+            &turn.actions,
+            turn.round,
+            upgraded.game.map_id,
+            upgraded.game.seed,
+        )
+        .map(|deployment| deployment.layout)
+        .map_err(Failure::refused);
+    }
     let stated = mechcore_document::opening::stated(bytes)
         .map_err(Failure::refused)?
         .ok_or_else(|| Failure::refused("the document names itself a match and holds none"))?;

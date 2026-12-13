@@ -165,12 +165,13 @@ consumes them separately.
 
 ## The configuration a simulation reads
 
-The binary embeds the registered build catalogs. For each build,
-`SimulationCatalog` compiles the unit, tower and map data from the same
-catalog used to validate the document. The default build is `GAME_VERSION`.
-An unregistered build is refused. Loading a catalog does not guarantee
-simulation parity. A fight that requires an unsupported formation generator
-or attack path is refused.
+The binary embeds the single active `GAME_VERSION` catalog assembled from
+[`catalogs/`](../../../catalogs/README.md). `SimulationCatalog` compiles the
+unit, tower and map data from the same catalog used to validate the document.
+Documents declaring a different build are refused on strict paths (use
+[`mechcore upgrade`](../mechcore/upgrade.md) to migrate historical documents).
+Loading a catalog does not guarantee simulation parity. A fight that requires
+an unsupported formation generator or attack path is refused.
 
 ## Normal form
 
