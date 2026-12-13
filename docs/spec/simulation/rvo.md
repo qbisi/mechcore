@@ -68,8 +68,9 @@ because every one of these decides tick-by-tick agreement:
 - square root, trigonometric and exponential functions use the `Fastest`
   fixed-point approximations that match the target build.
 
-The collision branch's `centerMagnitude < radius` is a direct strict
-comparison and does not use the tolerance comparison above.
+The collision branch's `centerMagnitude < radius` uses the same 43-raw tolerant
+comparison (`FPoint.op_LessThan`), so contact within 43 raw takes the
+non-colliding tangent path rather than entering the collision branch.
 
 ## The four-tick double-buffered pipeline
 
@@ -350,8 +351,9 @@ Changing this module must preserve all of these:
 - every Q32.32 rule above, including the 43-raw tolerance, `Min/Max` returning
   its second argument, the shared reciprocal in vector division, and the
   `Fastest` approximations;
-- the strict comparison in the collision branch, which is not the tolerance
-  comparison;
+- the 43-raw tolerant comparison (`FPoint.op_LessThan`) in the collision
+  branch, preserving NaN tangents when contact within tolerance takes the
+  tangent path;
 - the seven-step boundary order, and the full RVO period between solving and
   taking effect;
 - the zero `tree_position` on the first tree;
@@ -385,14 +387,14 @@ simulator, with no known counterexample. It is not a derivation from the RVO
 algorithm, so agreement inside the recorded corpus is not an argument about
 anything outside it.
 
-Covered: the ordinary ground Formation Unit main path the corpus reaches,
-including single and multiple neighbours and dense multi-unit migration.
+Covered: ground, airborne and underground Formation Unit movement across the
+pinned tests and corpus, including single and multiple neighbours, dense
+multi-unit migration, colliding buildings and map crystals, and group
+transitions under side change.
 
 Not covered:
 
 - obstacles;
-- airborne agents;
-- group transition;
 - neighbour truncation and ordering that no recorded scenario has triggered;
 - units absent from the corpus, and any other internal condition branch nothing
   has taken.

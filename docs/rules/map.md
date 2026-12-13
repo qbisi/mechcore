@@ -11,14 +11,17 @@ names the `MapData` object of `sharedassets0` that places its buildings.
 | ---: | --- | --- | --- |
 | 1001 | Railway Town | day | `map_1V1Desert_default` |
 | 1011 | Forest Eye | ordinary mode | `map_1V1Grass` |
+| 1012 | Forest Eye | competition mode | `map_1V1Grass` |
 | 1021 | Training Base | ordinary mode | `map_1V1MilitaryBase` |
 | 1031 | Railway Town - Dusk | dusk | `map_1V1Desert_default` |
 | 1032 | Railway Town - Night | deep night | `map_1V1Desert_default` |
 
-The build also has 1012, Forest Eye in competition mode, and 1022, Training Base in
-tutorial mode. Both reuse the map resources above and carry special match rules,
-which puts them outside what an ordinary single-round layout supports, and the
-simulator refuses them by name.
+1012 shares `map_1V1Grass` and the board layout with 1011, differing only in
+its competition match round limit (`opening.maps` in
+[`catalogs/`](../../catalogs/README.md)). The build also has 1022, Training
+Base in tutorial mode; it reuses the map resources above under tutorial match
+rules, which puts it outside what a standard 1v1 layout supports, and the
+simulator refuses it by name.
 
 A layout selects one through its optional top-level `map_id`, which
 [layout.md](../spec/document/layout.md) defines:
@@ -130,8 +133,8 @@ a unit can stand, all of them on blue's half.
 
 Only `map_1V1Desert_default` has crystals of priority 2 or more: 73 of priority
 3, all on blue's half of the board. `map_1V1Grass` and `map_1V1MilitaryBase`
-place crystals of priority 1 only, so a fight on 1011 is the same fight as on
-1021 for avoidance.
+place crystals of priority 1 only, so a fight on 1011 or 1012 is the same fight
+as on 1021 for avoidance.
 
 ## A ground unit can crush a lower-priority crystal
 

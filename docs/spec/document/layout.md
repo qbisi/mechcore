@@ -26,7 +26,7 @@
    - Hound 处于侧翼传送时研发 Fire Extinguisher；
    - Wraith 同时持有 Land Cruiser、Floating Artillery Array 与 Aerial Specialist。
    布局与战斗文档专注于单回合战斗演算的完备性、确定性与游戏一致性，对上述少数无法由终态与原生历史顺序保持一致的行为统一做确定性化简（按科技与军官在部署前就绪结算），不增设字段编码历史初始化副作用；对局验证遇到上述情形时发出投影告警并跳过当回合战斗比对。
-2. **赛制与地图范围边界**：仅覆盖标准 1v1 地图与位置指向型战斗战场技能（见 [`map.md`](../../rules/map.md) 与 [`battle_skill.md`](../../rules/battle_skill.md)）；携带特殊规则的地图（如 `1012`、`1022`）及非标准 1v1 技能配置不在此契约范围内。
+2. **赛制与地图范围边界**：仅覆盖标准 1v1 地图（`1001`、`1011`、`1012`、`1021`、`1031`、`1032`）与位置指向型战斗战场技能（见 [`map.md`](../../rules/map.md) 与 [`battle_skill.md`](../../rules/battle_skill.md)）；教学模式等非标准地图（如 `1022`）及非标准 1v1 技能配置不在此契约范围内。
 3. **模拟器模块化闭合边界**：模拟器按[战斗架构](../simulation/architecture.md)显式声明其支持的战斗模块与机制闭包；对于处于该闭包之外的机制、地图障碍或实体组合，模拟器在开战前严格按名拒绝（fail-closed）而不做近似。具体支持范围以模拟器模块注册及拒绝结果为准。
 
 ---
@@ -151,12 +151,12 @@ red:  native(x, y) = local(-x, -y)
 
 ### 实体足迹表
 
-所有 32 种标准单位、3 种建筑与拦截器的基础足迹尺寸如下（未录入目录的类型严格拒绝，不从机甲碰撞半径反推）：
+所有 33 种标准单位、3 种建筑与拦截器的基础足迹尺寸如下（未录入目录的类型严格拒绝，不从机甲碰撞半径反推）：
 
 | 基础足迹（`width × height`） | 涵盖实体 |
 | --- | --- |
 | `20 × 20` | 单位：`arclight`、`marksman`、`vortex`；建筑：`anti_armor_turret`、`rapid_fire_turret` |
-| `30 × 30` | 单位：`farseer`、`hacker`、`rhino`、`sabertooth`、`scorpion`、`tarantula`、`wraith`；装置：`interceptor` |
+| `30 × 30` | 单位：`centurion`、`farseer`、`hacker`、`rhino`、`sabertooth`、`scorpion`、`tarantula`、`wraith`；装置：`interceptor` |
 | `40 × 20` | 单位：`hound`、`phoenix`、`typhoon`、`void_eye` |
 | `40 × 40` | 单位：`fortress`、`melting_point`、`raiden`、`sandworm`、`vulcan` |
 | `50 × 20` | 单位：`crawler`、`fang`、`fire_badger`、`mustang`、`phantom_ray`、`sledgehammer`、`steel_ball`、`stormcaller`、`wasp` |
@@ -183,7 +183,7 @@ red:  native(x, y) = local(-x, -y)
 
 布局遵循 [`state.md#命名约定`](state.md#命名约定)，统一使用蛇形英文名替代数字 ID（写数字 ID 直接拒绝；所有名称经 [`catalogs/`](../../../catalogs/README.md) 解析并在排序时按底层数字 ID 升序排列）：
 
-- **单位封闭词表（32 种）**：`abyss`、`arclight`、`crawler`、`fang`、`farseer`、`fire_badger`、`fortress`、`hacker`、`hound`、`marksman`、`melting_point`、`mountain`、`mustang`、`overlord`、`phantom_ray`、`phoenix`、`raiden`、`rhino`、`sabertooth`、`sandworm`、`scorpion`、`sledgehammer`、`steel_ball`、`stormcaller`、`tarantula`、`typhoon`、`void_eye`、`vortex`、`vulcan`、`war_factory`、`wasp`、`wraith`。
+- **单位封闭词表（33 种）**：`abyss`、`arclight`、`centurion`、`crawler`、`fang`、`farseer`、`fire_badger`、`fortress`、`hacker`、`hound`、`marksman`、`melting_point`、`mountain`、`mustang`、`overlord`、`phantom_ray`、`phoenix`、`raiden`、`rhino`、`sabertooth`、`sandworm`、`scorpion`、`sledgehammer`、`steel_ball`、`stormcaller`、`tarantula`、`typhoon`、`void_eye`、`vortex`、`vulcan`、`war_factory`、`wasp`、`wraith`。
 - **建筑封闭词表（3 种）**：`defensive_wall`、`anti_armor_turret`、`rapid_fire_turret`（标准 1v1 开局所放置的三类建筑）。
 - **装置封闭词表（3 种）**：`shield`、`interceptor`、`missile`。
 
@@ -264,7 +264,7 @@ recovered: [8]
 
 `units` 列表列出本阵营在战前依然存活在棋盘上的所有编队，每项包含：
 
-- **`name`**：32 种单位蛇形英文名之一。
+- **`name`**：33 种单位蛇形英文名之一。
 - **`index`**：必填非负整数，为单位获分配的终身唯一身份编号（一经出售或摧毁永不复用，允许存在空洞缺号）；在 `units` 中须随声明顺序严格单调递增。
 - **`position`**：所属阵营局部坐标系中的精确整数中心 `{x, y}`。
 - **`source`**：`legacy`（默认省略）、`delivered` 或 `joined`。
@@ -377,7 +377,7 @@ battle_skills:
 - **`commanderSkills` 面板槽位排布顺序**：
   1. 本回合所有战斗释放条目（按 `layout.battle_skills` 中释放原序，均置本回合可用）；
   2. 所有滞留条目（先 `shield_airdrop` 后 `sticky_oil_bomb`）：将 `rangeItems` 重建至对应技能槽下，油田含控制点、存活点 `ByteMask`、`12 × 12` 格子（红方旋转 180°）及剩余 `1` 回合；
-  3. 当 `recovered` 非空时追加 1 个就绪的战地回收槽位（`900001`）；
+  3. 按 `recovered` 索引顺序，为每一支待回收编队各追加 1 个未激活的战地回收（Field Recovery）槽位（`900001`，`isActive = false, coolingRound = 0`）；
   4. 按 `units` 索引顺序，为每一支需要恢复满槽经验（且等级低于 9 级）的 `joined`/`delivered` 编队追加 1 个就绪的强化训练（Intensive Training）槽位（`isActive = false, coolingRound = 0`）。
   这些辅助槽位均不改变战斗释放时的技能下标引用。
 
@@ -385,7 +385,7 @@ battle_skills:
 
 目标回合按以下严格顺序写入决策序列：
 
-1. 对 `recovered` 中每个索引：通过战地回收槽位发出回收指令；
+1. 对 `recovered` 中每个索引：通过对应战地回收槽位发出回收指令；
 2. 对每个 `delivered` 小队：依次升级至目标等级、穿戴装备、按需强化训练恢复满槽经验、并移动至布局目标位姿；
 3. **遗留编队状态还原**：先为每个 `travelling: true` 的 `legacy` 编队发出基于 `PAD_TestCommand` 的强制移动 `MAD_MoveUnit`（置位 `IsForce = true`、`IsUndo = true` 及期望 `superDeployRecord` 标志：原生 Undo 通道在目标处于不同区域时直接恢复其传送成员资格；若该传送遗留编队的 `recordPosition` 与当前 `position` 恰在同一区域，则先将其送往对侧翼再拉回当前位姿，同时保持快照开局位姿不变）；随后将所有当前位姿不同于 `recordPosition`/`recordRotated` 的普通遗留编队移动到位。该强制路径不受单位自身跨区机动能力限制，布局无需额外声明“哪件装备或技能赋予了其移动权”；
 4. 对每支 `joined` 编队按 `index` 升序：以 `PAD_TestCommand` 携带 `MAD_AddUnit` 创建在己方主部署区（蓝方区域 1 / 红方区域 4；seat 分别为 0 / 1；若序号连续紧接当前分配器则传 `-1` 交由分配器自增，否则传明确 `index`），随后穿戴装备、按需训练满槽经验、再移动至目标位置与朝向（从主区移入侧翼时由引擎自然赋予 `travelling` 标记）；
