@@ -181,7 +181,7 @@ fn writes_and_reads_every_table() {
     .iter()
     .enumerate()
     {
-        assert_eq!(archive.by_index(index).unwrap().name(), *name);
+        assert_eq!(archive.by_index(index).unwrap().name().unwrap(), *name);
     }
     let mut embedded = String::new();
     archive
@@ -303,7 +303,7 @@ fn rewrite_archive(source: &Path, target: &Path, edit: impl FnOnce(&mut Vec<(Str
             let mut entry = input.by_index(index).unwrap();
             let mut bytes = Vec::new();
             entry.read_to_end(&mut bytes).unwrap();
-            (entry.name().to_owned(), bytes)
+            (entry.name().unwrap().into_owned(), bytes)
         })
         .collect::<Vec<_>>();
     edit(&mut members);
@@ -589,7 +589,7 @@ fn reader_open_and_comparison_trust_stored_tick_hashes() {
     let mut changed = zip::ZipWriter::new(std::fs::File::create(&changed_path).unwrap());
     for index in 0..original.len() {
         let member = original.by_index(index).unwrap();
-        if member.name() == "events.parquet" {
+        if member.name().unwrap() == "events.parquet" {
             drop(member);
             changed
                 .raw_copy_file(other.by_name("events.parquet").unwrap())
