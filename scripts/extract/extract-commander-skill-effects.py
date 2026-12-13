@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extract what a released battle skill does (`commander_skill_effects.yaml`).
+"""Extract what a released battle skill does (`commander_skill_effects.json`).
 
     python3 scripts/extract/extract-commander-skill-effects.py [--build BUILD] [--check]
 
@@ -34,11 +34,11 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import build_data  # noqa: E402
-from build_data import raw, reading  # noqa: E402
+from build_data import raw  # noqa: E402
 import catalog_metadata  # noqa: E402
 from extract_prices import standard_commander_skills  # noqa: E402
 
-OUTPUT = catalog_metadata.extract_dir() / "commander_skill_effects.yaml"
+OUTPUT = catalog_metadata.extract_dir() / "commander_skill_effects.json"
 # The Electromagnetic Impact's buff, which every row here writes.
 BUFF = 200001
 
@@ -104,27 +104,29 @@ def carried(buff):
     return not any(raw(buff.get(field, 0)) for field in BUFF_ZERO)
 
 
-def buff_lines(buff):
+def base_entry(row):
+    entry = {"id": row["id"]}
+    if row.get("name"):
+        entry["name"] = row["name"]
+    return entry
+
+
+def buff_data(buff):
     if not carried(buff):
         moving = [field for field in BUFF_ZERO if raw(buff.get(field, 0))]
         raise SystemExit(f"buff {buff['id']} moves {moving}, which this table does not carry")
-    lines = [
-        "    buff:",
-        f"      id: {buff['id']}",
-        *build_data.name_lines(buff, "      "),
-        f"      divide: {buff.get('buffDivide', 0)}",
-        f"      duration: {raw(buff['duration'])}{reading(raw(buff['duration']))}",
-    ]
+    entry = base_entry(buff)
+    entry["divide"] = buff.get("buffDivide", 0)
+    entry["duration"] = raw(buff["duration"])
     for field, name in BUFF_FLAGS:
-        lines.append(f"      {name}: {str(buff.get(field, False)).lower()}")
+        entry[name] = bool(buff.get(field, False))
     for field, name in BUFF_RATES.items():
-        value = raw(buff.get(field, 0))
-        lines.append(f"      {name}: {value}{reading(value)}")
+        entry[name] = raw(buff.get(field, 0))
     for field, name in BUFF_OPTIONAL_RATES.items():
         value = raw(buff.get(field, 0))
         if value:
-            lines.append(f"      {name}: {value}{reading(value)}")
-    return lines
+            entry[name] = value
+    return entry
 
 
 # A support skill's row: what it summons, how many and how often, and how
@@ -148,20 +150,20 @@ SUPPORT_FIXED = (
 )
 
 
-def support_lines(group, standard):
-    lines = ["", "support_skills:"]
+def support_skills_data(group, standard):
+    out = []
     for row in group["supportUnitCommanderSkills"]:
         if not kept(row, standard):
             continue
         if row["positions"]:
             raise SystemExit(f"support skill {row['id']} places its summons at {row['positions']}")
-        lines += [f"  - id: {row['id']}", *build_data.name_lines(row, "    ")]
+        entry = base_entry(row)
         for field, name in SUPPORT_INTEGERS:
-            lines.append(f"    {name}: {row[field]}")
+            entry[name] = row[field]
         for field, name in SUPPORT_FIXED:
-            value = raw(row[field])
-            lines.append(f"    {name}: {value}{reading(value)}")
-    return lines
+            entry[name] = raw(row[field])
+        out.append(entry)
+    return out
 
 
 # A shield skill's row: when its shield lands and what the shield holds. Its
@@ -181,18 +183,18 @@ SHIELD_FIXED = (
 )
 
 
-def shield_lines(group, standard):
-    lines = ["", "shield_skills:"]
+def shield_skills_data(group, standard):
+    out = []
     for row in group["energyShieldCommanderSkills"]:
         if not kept(row, standard):
             continue
-        lines += [f"  - id: {row['id']}", *build_data.name_lines(row, "    ")]
+        entry = base_entry(row)
         for field, name in SHIELD_INTEGERS:
-            lines.append(f"    {name}: {row[field]}")
+            entry[name] = row[field]
         for field, name in SHIELD_FIXED:
-            value = raw(row[field])
-            lines.append(f"    {name}: {value}{reading(value)}")
-    return lines
+            entry[name] = raw(row[field])
+        out.append(entry)
+    return out
 
 
 # A damage skill's row. A circle strikes once, and
@@ -251,62 +253,55 @@ TERRAIN_FIXED = (
 )
 
 
-def terrain_lines(group, buffs, standard):
-    lines = ["", "terrain_skills:"]
+def terrain_skills_data(group, buffs, standard):
+    out = []
     for kind_list, kind in TERRAIN_KINDS:
         for row in group[kind_list]:
             if not kept(row, standard):
                 continue
-            lines += [f"  - id: {row['id']}", *build_data.name_lines(row, "    "), f"    kind: {kind}"]
+            entry = base_entry(row)
+            entry["kind"] = kind
             for field, name in TERRAIN_INTEGERS:
-                lines.append(f"    {name}: {row.get(field, 0)}")
+                entry[name] = row.get(field, 0)
             for field, name in TERRAIN_FIXED:
-                value = raw(row.get(field, 0))
-                lines.append(f"    {name}: {value}{reading(value)}")
-            # A falling sub-effect that cannot cross shields ends on the
-            # first it comes inside, leaving nothing.
+                entry[name] = raw(row.get(field, 0))
             for field, name in DAMAGE_FLAGS:
-                lines.append(f"    {name}: {str(row[field]).lower()}")
+                entry[name] = bool(row[field])
             buff = row.get("buffID", 0)
             if buff:
-                lines += buff_lines(buffs[buff])
-    return lines
+                entry["buff"] = buff_data(buffs[buff])
+            out.append(entry)
+    return out
 
 
-def ground_fire_lines():
+def ground_fire_data():
     """`Config`'s fire: what a burning terrain deals, and how often."""
     config = build_data.level0("Config")
-    interval = raw(config["fireAttackInterval"])
-    return [
-        "",
-        "# `Config.groundFireDamage` and `fireAttackInterval`: what a fire deals",
-        "# a unit standing in it, and how often.",
-        "ground_fire:",
-        f"  damage: {config['groundFireDamage']}",
-        f"  interval: {interval}{reading(interval)}",
-    ]
+    return {
+        "damage": config["groundFireDamage"],
+        "interval": raw(config["fireAttackInterval"]),
+    }
 
 
-def damage_lines(group, buffs, standard):
-    lines = ["", "damage_skills:"]
+def damage_skills_data(group, buffs, standard):
+    out = []
     for row in group["damageCommanderSkills"]:
         if not kept(row, standard):
             continue
         circle = row["effectRangeType"] == 0
-        lines += [f"  - id: {row['id']}", *build_data.name_lines(row, "    ")]
+        entry = base_entry(row)
         for field, name in DAMAGE_INTEGERS:
-            lines.append(f"    {name}: {row[field]}")
-        lines.append(f"    sub_effect_count: {1 if circle else row['subEffectCount']}")
-        reach = raw(row["effectRange"] if circle else row["subEffectRange"])
-        lines.append(f"    sub_effect_range: {reach}{reading(reach)}")
+            entry[name] = row[field]
+        entry["sub_effect_count"] = 1 if circle else row["subEffectCount"]
+        entry["sub_effect_range"] = raw(row["effectRange"] if circle else row["subEffectRange"])
         for field, name in DAMAGE_FIXED:
-            value = raw(row[field])
-            lines.append(f"    {name}: {value}{reading(value)}")
+            entry[name] = raw(row[field])
         for field, name in HIT_FLAGS:
-            lines.append(f"    {name}: {str(row[field]).lower()}")
+            entry[name] = bool(row[field])
         if row["subEffectBuffID"]:
-            lines += buff_lines(buffs[row["subEffectBuffID"]])
-    return lines
+            entry["buff"] = buff_data(buffs[row["subEffectBuffID"]])
+        out.append(entry)
+    return out
 
 
 # A waypoint skill's row: `CSRC_WayPoint` selects the units within
@@ -318,8 +313,8 @@ def damage_lines(group, buffs, standard):
 WAYPOINT_FIXED = (("subEffectRange", "sub_effect_range"),)
 
 
-def waypoint_lines(group, standard):
-    lines = ["", "waypoint_skills:"]
+def waypoint_skills_data(group, standard):
+    out = []
     for row in group["wayPointCommanderSkills"]:
         if not kept(row, standard):
             continue
@@ -327,33 +322,26 @@ def waypoint_lines(group, standard):
             raise SystemExit(f"waypoint skill {row['id']} selects target type "
                              f"{row.get('effectTargetType', 0)} and writes buff "
                              f"{row.get('subEffectBuffID', 0)}")
-        lines += [f"  - id: {row['id']}", *build_data.name_lines(row, "    ")]
+        entry = base_entry(row)
         for field, name in WAYPOINT_FIXED:
-            value = raw(row[field])
-            lines.append(f"    {name}: {value}{reading(value)}")
-    return lines
+            entry[name] = raw(row[field])
+        out.append(entry)
+    return out
 
 
-def other_lines(group, written, standard):
+def other_skills_data(group, ids, standard):
     """Every other row, by the list it comes from, which a refusal names."""
-    ids = {int(line.split(": ")[1]) for line in written if line.startswith("  - id: ")}
-    lines = [
-        "",
-        "# The standard skills of every other kind, and the rows of the lists",
-        "# above this build does not release, by the CommanderSkillGroupData",
-        "# list each comes from.",
-        "other_skills:",
-    ]
     rows = []
     for kind, entries in group.items():
         if not isinstance(entries, list):
             continue
         for row in entries:
             if isinstance(row, dict) and "id" in row and kept(row, standard) and row["id"] not in ids:
-                rows.append((row["id"], build_data.name_field(row), kind))
-    for identifier, name, kind in sorted(rows):
-        lines.append(f"  - {{id: {identifier}, {name}kind: {kind}}}")
-    return lines
+                rows.append((row["id"], row, kind))
+    return [
+        {**base_entry(row), "kind": kind}
+        for _, row, kind in sorted(rows, key=lambda item: item[0])
+    ]
 
 
 def render(group):
@@ -365,35 +353,38 @@ def render(group):
     ]
     if not any(row["subEffectBuffID"] == BUFF for row in rows):
         raise SystemExit(f"no buff commander skill writes buff {BUFF}")
-    lines = [
-        "schema: mechcore.commander_skill_effects",
-        "",
-        "# What a released battle skill does, read out of `CommanderSkillGroupData`.",
-        "# Generated by scripts/extract/extract-commander-skill-effects.py;",
-        "# docs/rules/battle_skill.md states what each field does. A time, a",
-        "# distance, a speed or a rate is an FPoint Q32.32 raw integer, read in the",
-        "# comment beside it.",
-        "",
-        "buff_skills:",
-    ]
+    buff_skills = []
     for row in rows:
-        lines += [f"  - id: {row['id']}", *build_data.name_lines(row, "    ")]
+        entry = base_entry(row)
         for field, name in INTEGERS:
-            lines.append(f"    {name}: {row.get(field, 0)}")
+            entry[name] = row.get(field, 0)
         for field, name in FIXED:
-            value = raw(row[field])
-            lines.append(f"    {name}: {value}{reading(value)}")
+            entry[name] = raw(row[field])
         for field, name in DAMAGE_FLAGS:
-            lines.append(f"    {name}: {str(row[field]).lower()}")
-        lines += buff_lines(buffs[row["subEffectBuffID"]])
-    lines += support_lines(group, standard)
-    lines += shield_lines(group, standard)
-    lines += damage_lines(group, buffs, standard)
-    lines += waypoint_lines(group, standard)
-    lines += terrain_lines(group, buffs, standard)
-    lines += ground_fire_lines()
-    lines += other_lines(group, lines, standard)
-    return "\n".join(lines) + "\n"
+            entry[name] = bool(row[field])
+        entry["buff"] = buff_data(buffs[row["subEffectBuffID"]])
+        buff_skills.append(entry)
+    support_skills = support_skills_data(group, standard)
+    shield_skills = shield_skills_data(group, standard)
+    damage_skills = damage_skills_data(group, buffs, standard)
+    waypoint_skills = waypoint_skills_data(group, standard)
+    terrain_skills = terrain_skills_data(group, buffs, standard)
+    written_ids = {
+        entry["id"]
+        for entries in (buff_skills, support_skills, shield_skills, damage_skills, waypoint_skills, terrain_skills)
+        for entry in entries
+    }
+    return catalog_metadata.dump_staging({
+        "schema": "mechcore.commander_skill_effects",
+        "buff_skills": buff_skills,
+        "support_skills": support_skills,
+        "shield_skills": shield_skills,
+        "damage_skills": damage_skills,
+        "waypoint_skills": waypoint_skills,
+        "terrain_skills": terrain_skills,
+        "ground_fire": ground_fire_data(),
+        "other_skills": other_skills_data(group, written_ids, standard),
+    })
 
 
 def main():

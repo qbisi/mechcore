@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extract the build's official English names (`names.yaml` & `localization.yaml`).
+"""Extract the build's official English names (`names.json` & `localization.json`).
 
 A match document names what a side holds rather than numbering it: an
 officer, a unit's technologies, a blueprint, an energy tower skill, a
@@ -11,11 +11,11 @@ dropped, and every run of other characters one underscore, so "Vulcan's
 Descent" is `vulcans_descent` as a layout already spells it.
 
 Which rows are named is what a standard 1v1 match can hold: the officers a
-reinforcement card grants (`reinforce_items.yaml`) and the opening
-specialists (`advance_teams.yaml`); the commander skills a card, one of
+reinforcement card grants (`reinforce_items.json`) and the opening
+specialists (`advance_teams.json`); the commander skills a card, one of
 those officers or a blueprint grants, and the equipment a card or one of those
-officers hands out; the technologies `unit_techs.yaml` lists per unit;
-and the blueprints and energy tower skills `economy.yaml` lists.
+officers hands out; the technologies `unit_techs.json` lists per unit;
+and the blueprints and energy tower skills `economy.json` lists.
 
 Names within one kind have to be distinct, a technology's within its unit, and
 a reinforcement card's across the officers, commander skills and equipment it
@@ -25,15 +25,13 @@ grants takes a `_card` suffix, which makes the card's Mobile Beacon
 `mobile_beacon_card`. Any other clash stops the extraction rather than
 inventing a spelling.
 
-    uv run --with pyyaml python3 scripts/extract/extract_names.py [--build BUILD]
+    python3 scripts/extract/extract_names.py [--build BUILD]
 """
 
 import collections
 from pathlib import Path
 import re
 import sys
-
-import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -42,8 +40,8 @@ import catalog_metadata  # noqa: E402
 from extract_opening import MAPS  # noqa: E402
 
 OUT = catalog_metadata.extract_dir()
-OUTPUT = OUT / "names.yaml"
-LOCALIZATION = OUT / "localization.yaml"
+OUTPUT = OUT / "names.json"
+LOCALIZATION = OUT / "localization.json"
 # Technologies are spread over every table whose rows are technologies; these
 # two carry some without saying so in their names.
 TECHNOLOGY_TABLES = ("SearchTargetSpecificData", "BurrowData")
@@ -71,10 +69,6 @@ def official(terms, tables, row):
     raise SystemExit(f"row {row} has no official name in {tables}")
 
 
-def quoted(text):
-    return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
-
-
 def write_localization(terms, officers, commander_skills, equipment, technologies,
                        skill_tables, equipment_tables, technology_tables, blueprints, skills):
     """The official English and Chinese names of what a match names, for readers."""
@@ -95,28 +89,22 @@ def write_localization(terms, officers, commander_skills, equipment, technologie
         ("energy_tower_skills", {row: official(terms, ["EnergyTowerSkillData"], row) for row in skills}),
         ("maps", {row: official(terms, ["MatchSetting"], row) for row in MAPS}),
     ]
-    lines = [
-        "schema: mechcore.localization",
-        "",
-        "# The game's official English and Simplified Chinese names of what a",
-        "# match document names, for a reader to find it in the game. Generated",
-        "# by scripts/extract/extract_names.py; names.yaml holds the snake-case",
-        "# names a document writes. scripts/extract/name-tables.py turns this into the",
-        "# name tables of docs/rules/ and docs/terminology/.",
-    ]
+    doc = {"schema": "mechcore.localization"}
     for section, rows in sections:
-        lines += ["", f"{section}:"]
-        lines += [f"  {row}: {{en: {quoted(en)}, zh: {quoted(zh)}}}" for row, (en, zh) in sorted(rows.items())]
-    LOCALIZATION.write_text("\n".join(lines) + "\n")
+        doc[section] = {
+            str(row): {"en": en, "zh": zh}
+            for row, (en, zh) in sorted(rows.items())
+        }
+    catalog_metadata.write_staging(LOCALIZATION, doc)
 
 
 def main():
     build_data.arguments(__doc__)
     terms = build_data._terms()
-    items = yaml.safe_load((OUT / "reinforce_items.yaml").read_text())["items"]
+    items = catalog_metadata.load_staging(OUT / "reinforce_items.json")["items"]
     held = {row["id"] for row in items if row["kind"] == "officer"} | {
         row["id"]
-        for row in yaml.safe_load((OUT / "advance_teams.yaml").read_text())["teams"]
+        for row in catalog_metadata.load_staging(OUT / "advance_teams.json")["teams"]
         if row["kind"] == "officer"
     }
     officers = {}
@@ -127,10 +115,10 @@ def main():
         officers[row] = name
     officers = distinct(officers, "officer")
 
-    economy = yaml.safe_load((OUT / "economy.yaml").read_text())
+    economy = catalog_metadata.load_staging(OUT / "economy.json")
     delivered = [
         row
-        for row in yaml.safe_load((OUT / "officers.yaml").read_text())["officers"]
+        for row in catalog_metadata.load_staging(OUT / "officers.json")["officers"]
         if row["id"] in held
     ]
     by_blueprint = {row["grants_skill"] for row in economy["blueprints"] if "grants_skill" in row}
@@ -172,7 +160,7 @@ def main():
         if "Tech" in table or table.endswith(TECHNOLOGY_TABLES)
     ]
     technologies = {}
-    for unit in yaml.safe_load((OUT / "unit_techs.yaml").read_text())["units"]:
+    for unit in catalog_metadata.load_staging(OUT / "unit_techs.json")["units"]:
         rows = {}
         for technology in unit["technologies"]:
             found = {named(terms, table, technology["id"]) for table in tables} - {None}
@@ -193,33 +181,18 @@ def main():
             raise SystemExit(f"a {kind} has no English name: {rows}")
         distinct(rows, kind)
 
-    lines = [
-        "schema: mechcore.names",
-        "",
-        "# The game's English names, in snake case, for what a match document",
-        "# names rather than numbers. Generated by scripts/extract/extract_names.py from",
-        "# the I2LanguagesForConfigData language source. Only what a standard",
-        "# 1v1 match can hold is named: the officers a reinforcement card",
-        "# grants and the opening specialists, among them. A card's Mobile",
-        "# Beacon is mobile_beacon_card beside the blueprint's mobile_beacon.",
-        "",
-        "officers:",
-        *(f"  {row}: {name}" for row, name in sorted(officers.items())),
-        "",
-        "technologies:",
-    ]
-    for unit, rows in technologies.items():
-        lines.append(f"  {unit}:")
-        lines.extend(f"    {row}: {name}" for row, name in sorted(rows.items()))
-    lines += ["", "blueprints:"]
-    lines += [f"  {row}: {name}" for row, name in sorted(blueprints.items())]
-    lines += ["", "energy_tower_skills:"]
-    lines += [f"  {row}: {name}" for row, name in sorted(skills.items())]
-    lines += ["", "commander_skills:"]
-    lines += [f"  {row}: {name}" for row, name in sorted(commander_skills.items())]
-    lines += ["", "equipment:"]
-    lines += [f"  {row}: {name}" for row, name in sorted(equipment.items())]
-    OUTPUT.write_text("\n".join(lines) + "\n")
+    catalog_metadata.write_staging(OUTPUT, {
+        "schema": "mechcore.names",
+        "officers": {str(row): name for row, name in sorted(officers.items())},
+        "technologies": {
+            unit: {str(row): name for row, name in sorted(rows.items())}
+            for unit, rows in technologies.items()
+        },
+        "blueprints": {str(row): name for row, name in sorted(blueprints.items())},
+        "energy_tower_skills": {str(row): name for row, name in sorted(skills.items())},
+        "commander_skills": {str(row): name for row, name in sorted(commander_skills.items())},
+        "equipment": {str(row): name for row, name in sorted(equipment.items())},
+    })
     write_localization(terms, officers, commander_skills, equipment, technologies,
                        skill_tables, equipment_tables, tables, blueprints, skills)
     print(

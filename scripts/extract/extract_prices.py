@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extract the prices a supply ledger needs (`economy.yaml` et al.).
+"""Extract the prices a supply ledger needs (`economy.json` et al.).
 
     python3 scripts/extract/extract_prices.py [--build BUILD]
 
@@ -42,16 +42,16 @@ OPENING_SCOPE = 2
 # offers what every versus map offers.
 STANDARD_MAP = 1001
 OUT = catalog_metadata.extract_dir()
-UNIT_TECHS = OUT / "unit_techs.yaml"
-REINFORCE = OUT / "reinforce_items.yaml"
-OFFICERS = OUT / "officers.yaml"
-UNIT_REINFORCEMENTS = OUT / "unit_reinforcements.yaml"
-ADVANCE_TEAMS = OUT / "advance_teams.yaml"
-ECONOMY = OUT / "economy.yaml"
-UNIT_PRICES = OUT / "unit_prices.yaml"
-UNIT_EXPERIENCE = OUT / "unit_experience.yaml"
-REACTOR_DAMAGE = OUT / "reactor_damage.yaml"
-COMMANDER_SKILLS = OUT / "commander_skills.yaml"
+UNIT_TECHS = OUT / "unit_techs.json"
+REINFORCE = OUT / "reinforce_items.json"
+OFFICERS = OUT / "officers.json"
+UNIT_REINFORCEMENTS = OUT / "unit_reinforcements.json"
+ADVANCE_TEAMS = OUT / "advance_teams.json"
+ECONOMY = OUT / "economy.json"
+UNIT_PRICES = OUT / "unit_prices.json"
+UNIT_EXPERIENCE = OUT / "unit_experience.json"
+REACTOR_DAMAGE = OUT / "reactor_damage.json"
+COMMANDER_SKILLS = OUT / "commander_skills.json"
 
 
 def group_rows(name):
@@ -120,23 +120,25 @@ def commander_skill_cooldowns():
     }
 
 
+def named_entry(row, **fields):
+    entry = {"id": row["id"]}
+    if row.get("name"):
+        entry["name"] = row["name"]
+    entry.update(fields)
+    return entry
+
+
 def write_commander_skills(structure):
     standard = standard_commander_skills(structure)
     rows = {identifier: row for identifier, row in commander_skill_cooldowns().items()
             if identifier in standard}
-    lines = ["schema: mechcore.commander_skills", "",
-             "# Every commander skill a standard side can hold and its two",
-             "# cooldowns, in rounds.",
-             "# `initial_cooldown` is `initialCoolDown`, where a slot starts when",
-             "# the skill joins the panel. `cooldown` is `releaseInterval`, where it",
-             "# goes when a round spends the skill. docs/rules/commander_skills.md",
-             "# says how a round counts it down.",
-             "", "skills:"]
-    for row in sorted(rows.values(), key=lambda row: row["id"]):
-        lines.append(f"  - {{id: {row['id']}, {build_data.name_field(row)}"
-                     f"initial_cooldown: {row['initial_cooldown']}, "
-                     f"cooldown: {row['cooldown']}}}")
-    COMMANDER_SKILLS.write_text("\n".join(lines) + "\n")
+    catalog_metadata.write_staging(COMMANDER_SKILLS, {
+        "schema": "mechcore.commander_skills",
+        "skills": [
+            named_entry(row, initial_cooldown=row["initial_cooldown"], cooldown=row["cooldown"])
+            for row in sorted(rows.values(), key=lambda row: row["id"])
+        ],
+    })
     print(f"commander skills: {len(rows)}")
 
 
@@ -148,21 +150,6 @@ def technology_prices(identifiers):
 def unit_names():
     """The public type name of each deployable unit ID, from catalog_metadata."""
     return {uid: name for uid, (name, _) in catalog_metadata.UNIT_SPECS.items()}
-
-
-def yaml_scalar(text):
-    """Quotes a name only where flow syntax would otherwise take it apart."""
-    if not text or text != text.strip() or any(
-        character in text for character in ",{}[]:#&*!|>'\"%@`"
-    ):
-        return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
-    return text
-
-
-def yaml_units(rows, body):
-    lines = [f"schema: {rows}", "", "units:"]
-    lines.extend(body)
-    return "\n".join(lines) + "\n"
 
 
 GRANTS = (
@@ -202,21 +189,8 @@ def write_unit_experience(names, levels):
     from decimal import Decimal, ROUND_HALF_UP
 
     factors = [Decimal(factor) for factor in EXPERIENCE_FACTORS]
-    lines = ["schema: mechcore.unit_experience", "",
-             "# `upgrade_exp` is `mechExpDatas.upgradeLv2` through `upgradeLv9`. Its",
-             "# n-th entry fills the bar of a formation at level n; level 9 fills",
-             "# at the last entry. docs/rules/unit_experience.md states why, and the",
-             "# formula the rows follow. `loot_exp` is `lootExpLv1` through",
-             "# `lootExpLv9`: what one unit of the row hands out when it is killed",
-             "# at that level.",
-             "",
-             "# `Config.assistKillExpRate`, FPoint raw, and `Config.assistExpRange`",
-             "# in metres: how a kill's shared pool is sized, and how near the kill",
-             "# a unit stands to share it.",
-             f"assist_kill_exp_rate: {assist_rate}",
-             f"assist_exp_range: {assist_range}",
-             "", "units:"]
     breaking = []
+    units = []
     for unit_id in sorted(names):
         row = levels.get(unit_id)
         if row is None:
@@ -226,11 +200,18 @@ def write_unit_experience(names, levels):
                      for factor in factors]
         if predicted != table:
             breaking.append(names[unit_id])
-        values = ", ".join(str(value) for value in table)
-        loot = ", ".join(str(row[f"lootExpLv{level}"]) for level in range(1, 10))
-        lines.append(f"  - {{type: {names[unit_id]}, unit_id: {unit_id}, "
-                     f"upgrade_exp: [{values}], loot_exp: [{loot}]}}")
-    UNIT_EXPERIENCE.write_text("\n".join(lines) + "\n")
+        units.append({
+            "type": names[unit_id],
+            "unit_id": unit_id,
+            "upgrade_exp": table,
+            "loot_exp": [row[f"lootExpLv{level}"] for level in range(1, 10)],
+        })
+    catalog_metadata.write_staging(UNIT_EXPERIENCE, {
+        "schema": "mechcore.unit_experience",
+        "assist_kill_exp_rate": assist_rate,
+        "assist_exp_range": assist_range,
+        "units": units,
+    })
     print(f"units whose experience breaks the formula: {breaking}")
 
 
@@ -242,27 +223,22 @@ def write_reactor_damage(names, levels):
     any other's.
     """
     config = build_data.level0("Config")
-    lines = ["schema: mechcore.reactor_damage", "",
-             "# `score` is `mechExpDatas.scoreLv1` through `scoreLv9`: what one",
-             "# unit of the row alive at a fight's end takes off the other side's",
-             "# reactor core, at that level. `type` is the name a document gives",
-             "# the unit, where it has one. docs/rules/reactor_damage.md states",
-             "# the rule.",
-             "",
-             "# `Config.supportUnitScoreRate`, `Config.rebirthUnitScoreRate` and",
-             "# `Config.teamChangedUnitScoreRate`, FPoint raw: what a summoned, a",
-             "# reborn and a controlled unit's score is multiplied by.",
-             f"support_unit_score_rate: {config['supportUnitScoreRate']['m_rawValue']}",
-             f"rebirth_unit_score_rate: {config['rebirthUnitScoreRate']['m_rawValue']}",
-             "team_changed_unit_score_rate: "
-             f"{config['teamChangedUnitScoreRate']['m_rawValue']}",
-             "", "units:"]
+    units = []
     for unit_id in sorted(levels):
         row = levels[unit_id]
-        score = ", ".join(str(row[f"scoreLv{level}"]) for level in range(1, 10))
-        named = f"type: {names[unit_id]}, " if unit_id in names else ""
-        lines.append(f"  - {{{named}unit_id: {unit_id}, score: [{score}]}}")
-    REACTOR_DAMAGE.write_text("\n".join(lines) + "\n")
+        entry = {}
+        if unit_id in names:
+            entry["type"] = names[unit_id]
+        entry["unit_id"] = unit_id
+        entry["score"] = [row[f"scoreLv{level}"] for level in range(1, 10)]
+        units.append(entry)
+    catalog_metadata.write_staging(REACTOR_DAMAGE, {
+        "schema": "mechcore.reactor_damage",
+        "support_unit_score_rate": config["supportUnitScoreRate"]["m_rawValue"],
+        "rebirth_unit_score_rate": config["rebirthUnitScoreRate"]["m_rawValue"],
+        "team_changed_unit_score_rate": config["teamChangedUnitScoreRate"]["m_rawValue"],
+        "units": units,
+    })
 
 
 def write_unit_reinforcements(structure, by_level):
@@ -271,11 +247,7 @@ def write_unit_reinforcements(structure, by_level):
     `unitID` names one unit per squad, and no card in this build mixes two, so
     a row states the unit, how many squads of it, and the level they arrive at.
     """
-    lines = ["schema: mechcore.unit_reinforcements", "",
-             "# A card that hands out units: which unit, how many squads of it,",
-             "# the level they arrive at, and the first round it can be offered.",
-             "", "cards:"]
-    count = 0
+    cards = []
     for row in sorted(structure["unitReinforceDatas"], key=lambda row: row["id"]):
         scenes = row.get("limitedScene") or []
         if scenes and STANDARD_SCENE not in scenes:
@@ -284,14 +256,19 @@ def write_unit_reinforcements(structure, by_level):
         if len(set(squads)) != 1:
             raise SystemExit(f"card {row['id']} hands out more than one kind of unit")
         supply = row.get("supply", 0)
-        count += 1
-        lines.append(
-            f"  - {{id: {row['id']}, {build_data.name_field(row)}"
-            f"supply: {by_level.get(row.get('level'), 0) if supply < 0 else supply}, "
-            f"unit: {squads[0]}, squads: {len(squads)}, "
-            f"level: {row['extraUnitLevel']}, from_round: {row['activeRound']}}}")
-    UNIT_REINFORCEMENTS.write_text("\n".join(lines) + "\n")
-    print(f"unit reinforcement cards: {count}")
+        cards.append(named_entry(
+            row,
+            supply=by_level.get(row.get("level"), 0) if supply < 0 else supply,
+            unit=squads[0],
+            squads=len(squads),
+            level=row["extraUnitLevel"],
+            from_round=row["activeRound"],
+        ))
+    catalog_metadata.write_staging(UNIT_REINFORCEMENTS, {
+        "schema": "mechcore.unit_reinforcements",
+        "cards": cards,
+    })
+    print(f"unit reinforcement cards: {len(cards)}")
 
 
 def in_standard_scene(row):
@@ -367,24 +344,15 @@ def write_advance_teams(structure):
     Two kinds share the choice: a team of units, and a specialist officer. Both
     move the reactor core, which is the price of the stronger openings.
     """
-    lines = ["schema: mechcore.advance_teams", "",
-             "# The round 0 opening. A `units` row hands out that force, and the",
-             "# round 1 roster of every side in the local set is exactly one of",
-             "# them. An `officer` row grants the officer its own ID names, whose",
-             "# effects `officers.yaml` states. Either way the reactor core",
-             "# moves by the stated amount, which is the only price an opening",
-             "# has: none of them costs supply.",
-             "", "teams:"]
+    entries = []
     teams = specialists = 0
     for row in sorted(structure["advanceTeamDatas"], key=lambda row: row["id"]):
         scenes = row.get("limitedScene") or []
         if scenes and STANDARD_SCENE not in scenes:
             continue
         teams += 1
-        units = ", ".join(str(unit) for unit in row["units"])
-        core = f", reactor_core: {row['reactorCore']}" if row.get("reactorCore") else ""
-        lines.append(f"  - {{id: {row['id']}, {build_data.name_field(row)}"
-                     f"kind: units, units: [{units}]{core}}}")
+        extra = {"reactor_core": row["reactorCore"]} if row.get("reactorCore") else {}
+        entries.append(named_entry(row, kind="units", units=list(row["units"]), **extra))
     for row in sorted(structure["officerDatas"], key=lambda row: row["id"]):
         if row.get("scope") != OPENING_SCOPE:
             continue
@@ -392,20 +360,18 @@ def write_advance_teams(structure):
         if scenes and STANDARD_SCENE not in scenes:
             continue
         specialists += 1
-        core = f", reactor_core: {row['reactorCore']}" if row.get("reactorCore") else ""
-        lines.append(f"  - {{id: {row['id']}, {build_data.name_field(row)}"
-                     f"kind: officer{core}}}")
-    ADVANCE_TEAMS.write_text("\n".join(lines) + "\n")
+        extra = {"reactor_core": row["reactorCore"]} if row.get("reactorCore") else {}
+        entries.append(named_entry(row, kind="officer", **extra))
+    catalog_metadata.write_staging(ADVANCE_TEAMS, {
+        "schema": "mechcore.advance_teams",
+        "teams": entries,
+    })
     print(f"openings: {teams} teams and {specialists} specialists")
 
 
 def write_officers(structure):
     """The officers that change what a side pays or earns."""
-    lines = ["schema: mechcore.officers", "",
-             "# An officer that changes a price or an income, and the units its",
-             "# discount applies to. An empty scope applies to every unit.",
-             "", "officers:"]
-    count = 0
+    officers = []
     standard = standard_officers(structure)
     for row in sorted(structure["officerDatas"], key=lambda row: row["id"]):
         if row["id"] not in standard:
@@ -418,109 +384,73 @@ def write_officers(structure):
         opening = row.get("extraUnitLevel") and row.get("unitID")
         if not present and not granted and not opening:
             continue
-        count += 1
-        lines.append(f"  - id: {row['id']}")
-        lines.append(f"    name: {yaml_scalar(row.get('name') or '')}")
+        entry = {"id": row["id"], "name": row.get("name") or ""}
         for name, value in present:
-            lines.append(f"    {name}: {value}")
+            entry[name] = value
         for name, value in granted:
-            lines.append(f"    {name}: [{', '.join(str(item) for item in value)}]")
+            entry[name] = list(value)
         # `randomEquipment` hands out one of the items per round, drawn from
         # the side's own stream, rather than all of them. No standard officer
         # draws its commander skill or its squad.
         assert not row.get("randomCommanderSkill") and not row.get("randomExtraUnit"), row["id"]
         if row.get("randomEquipment"):
-            lines.append("    random_equipment: true")
+            entry["random_equipment"] = True
         # An officer that hands something out names the round it does so, and
         # the round is absolute rather than counted from its arrival. Marksman
         # Specialist reads "Get 1 Rank 3 Marksman squad(s) for free on round
         # 2" and carries `activeRound: 2`, while Rhino Specialist waits until 4. Only an
         # officer with something to hand out states one.
         if (granted or opening) and row.get("activeRound"):
-            lines.append(f"    active_round: {row['activeRound']}")
+            entry["active_round"] = row["activeRound"]
         if opening:
             # `unitUnlockRound` is a second round, when the unit joins the shop.
             # Every specialist in this build unlocks in round 1 and hands its
             # squad out later.
-            lines.append(f"    opening_unit: {{unit: {row['unitID'][0]}, "
-                         f"level: {row['extraUnitLevel']}, "
-                         f"unlock_round: {row.get('unitUnlockRound', 0)}}}")
+            entry["opening_unit"] = {
+                "unit": row["unitID"][0],
+                "level": row["extraUnitLevel"],
+                "unlock_round": row.get("unitUnlockRound", 0),
+            }
         scope = row.get("unitID") or []
         if scope and any(name in ("unit_supply", "unlock_supply", "upgrade_supply",
                                   "shop_unit_level", "technology_supply")
                          for name, _ in present):
-            lines.append(f"    units: [{', '.join(str(unit) for unit in scope)}]")
-    OFFICERS.write_text("\n".join(lines) + "\n")
-    print(f"officers that change a price or an income: {count}")
+            entry["units"] = list(scope)
+        officers.append(entry)
+    catalog_metadata.write_staging(OFFICERS, {
+        "schema": "mechcore.officers",
+        "officers": officers,
+    })
+    print(f"officers that change a price or an income: {len(officers)}")
 
 
 def write_economy(structure, contraptions, config):
     """What the towers, the blueprints and the energy tower charge."""
-    lines = ["schema: mechcore.economy", "",
-             "# Prices a round can pay that belong to no unit.",
-             "",
-             "# The blueprints a standard match can reach. A map lists what its",
-             "# research centre offers, `PrepareBlueprint` drops every row that",
-             "# needs research because no standard rule enables it, and a chain's",
-             "# second level is reached by activating its first.",
-             "", "blueprints:"]
+    blueprints = []
     for row in standard_blueprints(structure):
-        # A chain blueprint's mapID names the officer it produces; any other
-        # blueprint's names the commander skill it puts on the panel.
-        grants = ("grants_officer" if row.get("bpType") == 1 else "grants_skill")
-        lines.append(f"  - {{id: {row['id']}, {build_data.name_field(row)}"
-                     f"supply: {row.get('supply', 0)}, {grants}: {row.get('mapID', 0)}}}")
-    lines += ["", "tower_strengthen:"]
-    for row in sorted(structure["towerStrengthenDatas"], key=lambda row: row["level"]):
-        if not build_data.in_standard(row):
-            continue
-        lines.append(f"  - {{level: {row['level']}, supply: {row.get('supply', 0)}}}")
-    lines += ["", "# `supply` is what activating costs, `granted` what it pays back",
-              "# at once, and `owed` what it takes from the next round's income.",
-              "# `shop_unit_level` is how much higher a unit bought after it",
-              "# arrives, which is a price as well as a level.",
-              "energy_tower_skills:"]
+        grants = "grants_officer" if row.get("bpType") == 1 else "grants_skill"
+        blueprints.append(named_entry(row, supply=row.get("supply", 0), **{grants: row.get("mapID", 0)}))
+    tower_strengthen = [
+        {"level": row["level"], "supply": row.get("supply", 0)}
+        for row in sorted(structure["towerStrengthenDatas"], key=lambda row: row["level"])
+        if build_data.in_standard(row)
+    ]
+    energy_tower_skills = []
     for row in sorted(structure["energyTowerSkillDatas"], key=lambda row: row["id"]):
         level = row.get("shopUnitLevelChangeValue", 0)
-        raised = f"shop_unit_level: {level}, " if level else ""
-        lines.append(
-            f"  - {{id: {row['id']}, {build_data.name_field(row)}"
-            f"supply: {row.get('supply', 0)}, granted: {row.get('supplyChangeValue', 0)}, "
-            f"{raised}owed: {-row.get('nextRoundSupplyChangeValue', 0)}}}")
-    lines += ["", "# What each technology already researched on a unit adds to the",
-              "# next one's price. `UnitUtility.CalculateUpgradeTechnologyCost`",
-              "# computes a technology's price as this times the count already",
-              "# active plus the technology's own supply, capped by the unit's",
-              "# `techUpgradeMaxSupplyLimit` when that is above zero. The step it",
-              "# uses is the unit's own `techUpgradeIncreaseSupplyPerCount`, and",
-              "# when that is zero or less it falls back to the match-wide",
-              "# `Config.upgradeTechnologyCostIncreaseDelta`. Every standard unit",
-              "# ships zero, so every standard match uses the fallback, which is",
-              "# what this reads.",
-              f"technology_repeat_step: {config['upgrade_technology_cost_increase_delta']}"]
-    lines += ["", "# What declining an ordinary round's reinforcement pays; a unit",
-              "# round pays its pool's `decline_supply` in reinforcements.yaml",
-              "# instead. Declining is",
-              "# itself an item: `ReinforcementManager.GetGiveUpReinforce`",
-              "# returns an `AddSupplyReinforceItem` built per round rather than",
-              "# read from a card table. This is the standard map's",
-              "# `MatchSetting.giveUpSupply` (`Config.noReinforcementSupply` before",
-              "# build 2.0), a shipped field whose name and value match what a",
-              "# decline pays. The getter is inlined where it is read, so the",
-              "# decompilation records no call to cite: the match is by name and",
-              "# value rather than by call chain.",
-              f"reinforce_decline: {config['no_reinforcement_supply']}"]
-    lines += ["", "# What releasing a contraption costs. The config data container",
-              "# does not carry these; they come from the `constraptionDatas`",
-              "# object of `level0`.",
-              "contraptions:"]
+        extra = {"shop_unit_level": level} if level else {}
+        energy_tower_skills.append(named_entry(
+            row,
+            supply=row.get("supply", 0),
+            granted=row.get("supplyChangeValue", 0),
+            **extra,
+            owed=-row.get("nextRoundSupplyChangeValue", 0),
+        ))
+    contraption_rows = []
     for identifier, (name, supply) in sorted(contraptions.items()):
         type_name, _ = catalog_metadata.CONTRAPTION_SPECS[identifier]
-        lines.append(f"  - {{type: {type_name}, id: {identifier}, "
-                     f"name: {yaml_scalar(name)}, supply: {supply}}}")
-    lines += ["", "# What recovering a construction pays back. Unlike a unit's,",
-              "# this is a property of the construction and not of its history.",
-              "constructions:"]
+        contraption_rows.append({"type": type_name, "id": identifier, "name": name, "supply": supply})
+    constructions = []
     seen = set()
     for row in sorted(structure["constructionDatas"], key=lambda row: row["id"]):
         spec = catalog_metadata.CONSTRUCTION_SPECS.get(row["id"])
@@ -528,12 +458,7 @@ def write_economy(structure, contraptions, config):
             continue
         name = spec[0]
         seen.add(name)
-        lines.append(f"  - {{type: {name}, id: {row['id']}, "
-                     f"recovers: {row.get('sellSupply', 0)}}}")
-    # Every map a standard match plays hands out the same income, so the rule
-    # is one row rather than one per map. The maps that differ are the survival
-    # ones, which cap at 2000, and two others that cap at 1400; this format
-    # does not describe either.
+        constructions.append({"type": name, "id": row["id"], "recovers": row.get("sellSupply", 0)})
     standard_supply = next(row for row in structure["matchSettings"]
                            if row["id"] == STANDARD_MAP)
     versus = [row for row in structure["matchSettings"]
@@ -543,19 +468,25 @@ def write_economy(structure, contraptions, config):
     for row in versus:
         if any(row[field] != standard_supply[field] for field in fields):
             raise SystemExit(f"map {row['id']} pays out differently: {row.get('name')}")
-    lines += ["",
-              f"# The income rule every versus map shares, checked across the",
-              f"# {len(versus)} of them. A survival map caps at 2000 instead, and",
-              "# the two roguelike maps at 1400.",
-              "round_supply:",
-              f"  first: {standard_supply['firstRoundSupply']}",
-              f"  increase: {standard_supply['roundSupplyIncreaseValue']}",
-              f"  max: {standard_supply['maxRoundSupply']}"]
-    lines += ["", "# A card with no price of its own is sold at its level's price.",
-              "reinforce_levels:"]
-    for row in sorted(structure["reinforceItemPrices"], key=lambda row: row["level"]):
-        lines.append(f"  - {{level: {row['level']}, supply: {row.get('price', 0)}}}")
-    ECONOMY.write_text("\n".join(lines) + "\n")
+    catalog_metadata.write_staging(ECONOMY, {
+        "schema": "mechcore.economy",
+        "blueprints": blueprints,
+        "tower_strengthen": tower_strengthen,
+        "energy_tower_skills": energy_tower_skills,
+        "technology_repeat_step": config["upgrade_technology_cost_increase_delta"],
+        "reinforce_decline": config["no_reinforcement_supply"],
+        "contraptions": contraption_rows,
+        "constructions": constructions,
+        "round_supply": {
+            "first": standard_supply["firstRoundSupply"],
+            "increase": standard_supply["roundSupplyIncreaseValue"],
+            "max": standard_supply["maxRoundSupply"],
+        },
+        "reinforce_levels": [
+            {"level": row["level"], "supply": row.get("price", 0)}
+            for row in sorted(structure["reinforceItemPrices"], key=lambda row: row["level"])
+        ],
+    })
 
 
 def main():
@@ -577,22 +508,25 @@ def main():
         card = cards.get(unit_id)
         if card is None:
             continue
-        techs.append(f"  - type: {names[unit_id]}")
-        techs.append(f"    unit_id: {unit_id}")
-        techs.append("    technologies:")
-        for tech in sorted(card["technologies"]):
-            techs.append(f"      - {{id: {tech}, supply: {prices[tech]}}}")
-        economy.append(f"  - type: {names[unit_id]}")
-        economy.append(f"    unit_id: {unit_id}")
-        economy.append(f"    supply: {card['baseMoney']}")
-        economy.append(f"    members: {card['mechCount']}")
+        techs.append({
+            "type": names[unit_id],
+            "unit_id": unit_id,
+            "technologies": [{"id": tech, "supply": prices[tech]} for tech in sorted(card["technologies"])],
+        })
+        price_entry = {
+            "type": names[unit_id],
+            "unit_id": unit_id,
+            "supply": card["baseMoney"],
+            "members": card["mechCount"],
+        }
         if card["unlockPrice"]:
-            economy.append(f"    unlock_supply: {card['unlockPrice']}")
+            price_entry["unlock_supply"] = card["unlockPrice"]
         # `CardData.canAddEquipment`, which `CardElement.CanAddEquipment` reads
         # before any slot: a card that clears it wears nothing.
         if not card["canAddEquipment"]:
-            economy.append("    wears_equipment: false")
-        economy.append(f"    upgrade_supply: {levels[unit_id]['upgradeSupplyLv2']}")
+            price_entry["wears_equipment"] = False
+        price_entry["upgrade_supply"] = levels[unit_id]["upgradeSupplyLv2"]
+        economy.append(price_entry)
 
     # A card with no price of its own is sold at its level's price.
     by_level = {row["level"]: row.get("price", 0)
@@ -630,30 +564,21 @@ def main():
             "supply": by_level.get(row.get("level"), 0) if supply < 0 else supply,
             "kind": "officer",
         })
-    lines = ["schema: mechcore.reinforce_items", "",
-             "# Every card a standard match can offer, and what taking it costs.",
-             "# A card whose limitedScene names other modes only is left out; an",
-             "# empty list restricts nothing. A card with no price of its own is",
-             "# sold at its level's price, which reinforce_levels in economy.yaml",
-             "# states.",
-             "#",
-             "# Every card here grants the thing its own ID names. A unit card",
-             "# and an advance team hand out units instead, and each has its",
-             "# own table. A skill a blueprint researches and an officer that",
-             "# belongs to an opening are left out: the pool never deals them.",
-             "", "items:"]
+    reinforce_rows = []
     for row in sorted(offered.values(), key=lambda row: row["id"]):
         # An equipment may change an amount rather than a stat: what it adds to
         # a side's income each round, or takes off its formation's upgrades.
-        extra = "".join(
-            f", {name}: {row[name]}"
+        extra = {
+            name: row[name]
             for name in ("round_supply", "upgrade_supply")
             if row.get(name)
-        )
-        lines.append(f"  - {{id: {row['id']}, {build_data.name_field(row)}"
-                     f"kind: {row['kind']}, supply: {row['supply']}{extra}}}")
+        }
+        reinforce_rows.append(named_entry(row, kind=row["kind"], supply=row["supply"], **extra))
     OUT.mkdir(parents=True, exist_ok=True)
-    REINFORCE.write_text("\n".join(lines) + "\n")
+    catalog_metadata.write_staging(REINFORCE, {
+        "schema": "mechcore.reinforce_items",
+        "items": reinforce_rows,
+    })
     print(f"cards a standard match can offer: {len(offered)}")
 
     write_commander_skills(structure)
@@ -662,8 +587,8 @@ def main():
     write_officers(structure)
     write_economy(structure, contraption_prices(), config_numbers(structure))
 
-    UNIT_TECHS.write_text(yaml_units("mechcore.unit_techs", techs))
-    UNIT_PRICES.write_text(yaml_units("mechcore.unit_prices", economy))
+    catalog_metadata.write_staging(UNIT_TECHS, {"schema": "mechcore.unit_techs", "units": techs})
+    catalog_metadata.write_staging(UNIT_PRICES, {"schema": "mechcore.unit_prices", "units": economy})
     sold = {row["id"] for row in structure["cardDatas"]}
     # Spawned-only units (spider_mine, larva) come from catalog_metadata.
     made = dict(catalog_metadata.SPAWNED_UNIT_NAMES)

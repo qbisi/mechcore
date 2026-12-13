@@ -5,11 +5,10 @@ A `BuffEquipment` and a `BuffTech` are both an `IEffectBuffDataSource`, which
 buff (`buffTechTrigger`), whom it reaches (`effectTargetTypes`), how likely,
 how its `BuffCycleController` finds and times its targets (`buff_cycle`, the
 fields set of those), and the `buffDatas` row it adds. `extract-equipment-effects.py` and
-`extract-technology-effects.py` both write them through `buff_lines`.
+`extract-technology-effects.py` both write them through `buff_fields`.
 """
 
-import build_data
-from build_data import raw, signed_reading
+from build_data import raw
 
 # The fields of a source its `BuffCycleController` reads, written under
 # `buff_cycle` when set; `max` and the times are Q32.32.
@@ -68,60 +67,44 @@ def set_fields(row, fields):
     return [field for field in fields if raw(row.get(field)) not in (0, False, None, "", [], {})]
 
 
-def buff_lines(row, buffs, indent="    "):
+def buff_fields(row, buffs):
     """A buff source's trigger and the buffDatas row it adds."""
-    lines = [
-        f"{indent}buff_trigger: {row['buffTechTrigger']}",
-        f"{indent}buff_targets: [{', '.join(map(str, row['effectTargetTypes']))}]",
-        f"{indent}probability: {raw(row['probability'])}{signed_reading(raw(row['probability']))}",
-    ]
+    out = {
+        "buff_trigger": row["buffTechTrigger"],
+        "buff_targets": list(row["effectTargetTypes"]),
+        "probability": raw(row["probability"]),
+    }
     cycle = set_fields(row, SOURCE_CYCLE)
     if cycle:
-        lines.append(f"{indent}buff_cycle:")
-        for field in cycle:
-            value = raw(row[field])
-            if isinstance(value, bool):
-                lines.append(f"{indent}  {SOURCE_CYCLE[field]}: {str(value).lower()}")
-            elif field in SOURCE_CYCLE_RATES:
-                lines.append(f"{indent}  {SOURCE_CYCLE[field]}: {value}{signed_reading(value)}")
-            else:
-                lines.append(f"{indent}  {SOURCE_CYCLE[field]}: {value}")
+        out["buff_cycle"] = {SOURCE_CYCLE[field]: raw(row[field]) for field in cycle}
     special = set_fields(row, SOURCE_OTHER)
     if special:
-        lines.append(f"{indent}buff_special: [{', '.join(special)}]")
+        out["buff_special"] = special
     if row.get("triggerRangeItemBuffId"):
-        lines.append(f"{indent}buff_range_item:")
-        for field, name in SOURCE_RANGE_ITEM.items():
-            value = raw(row[field])
-            lines.append(f"{indent}  {name}: {value}{signed_reading(value) if field == 'triggerLifeTime' else ''}")
-        lines += buff_row_lines(buffs[row["triggerRangeItemBuffId"]], f"{indent}  ")
-    return lines + buff_row_lines(buffs[row["buffID"]], indent)
+        out["buff_range_item"] = {
+            **{name: raw(row[field]) for field, name in SOURCE_RANGE_ITEM.items()},
+            "buff": buff_row_data(buffs[row["triggerRangeItemBuffId"]]),
+        }
+    out["buff"] = buff_row_data(buffs[row["buffID"]])
+    return out
 
 
-def buff_row_lines(buff, indent):
+def buff_row_data(buff):
     """A buffDatas row, under `buff`."""
-    lines = [
-        f"{indent}buff:",
-        f"{indent}  id: {buff['id']}",
-        *build_data.name_lines(buff, f"{indent}  "),
-        f"{indent}  duration: {raw(buff['duration'])}{signed_reading(raw(buff['duration']))}",
-    ]
+    entry = {"id": buff["id"]}
+    if buff.get("name"):
+        entry["name"] = buff["name"]
+    entry["duration"] = raw(buff["duration"])
     for field, name in BUFF_READ.items():
-        value = raw(buff[field])
-        if isinstance(value, bool):
-            lines.append(f"{indent}  {name}: {str(value).lower()}")
-        elif field in BUFF_RATES:
-            lines.append(f"{indent}  {name}: {value}{signed_reading(value) if value else ''}")
-        else:
-            lines.append(f"{indent}  {name}: {value}")
+        entry[name] = raw(buff[field])
     for field, name in BUFF_OPTIONAL_RATES.items():
         value = raw(buff.get(field, 0))
         if value:
-            lines.append(f"{indent}  {name}: {value}{signed_reading(value)}")
+            entry[name] = value
     special = set_fields(
         buff,
         [field for field in buff if field not in BUFF_READ and field not in BUFF_OPTIONAL_RATES and field not in BUFF_DESCRIPTIVE],
     )
     if special:
-        lines.append(f"{indent}  special: [{', '.join(special)}]")
-    return lines
+        entry["special"] = special
+    return entry

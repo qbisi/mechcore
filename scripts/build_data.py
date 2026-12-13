@@ -14,8 +14,7 @@ given `--build`, and its export is `work/decomp/<build>/`, which
 Every row these return has its `name` in the game's English, or none: a
 row's own `name` is the developers' Chinese label, and the localization's
 English name replaces it. A row the game never shows, such as an internal
-buff, has no English name, and its `name` is dropped. `name_lines` and
-`name_field` write a row's name, and nothing for a row without one.
+buff, has no English name, and its `name` is dropped.
     description("Table", row)   a row's English description, its {n} placeholders filled from descParams
     in_standard(row)       whether a row can appear outside Interstellar Expedition
 """
@@ -266,36 +265,9 @@ def snake(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", text.lower().replace("'", "")).strip("_")
 
 
-def _scalar(text):
-    """A name as a YAML scalar, quoted only where YAML would read it otherwise."""
-    return json.dumps(text, ensure_ascii=False) if re.search(r"[:#{}\[\],&*!|>%@`\"]|^\s|\s$", text) else text
-
-
 def raw(value):
     """Unwrap an exported FPoint, preserving any plain value as it stands."""
     return value["m_rawValue"] if isinstance(value, dict) else value
-
-
-def reading(value):
-    """A decimal comment beside a raw Q32.32 value in the staging YAML."""
-    text = f"{value / ONE:.6f}".rstrip("0").rstrip(".")
-    return f"  # {text}"
-
-
-def signed_reading(value):
-    """A signed decimal comment for the tables that show four decimal places."""
-    text = f"{value / ONE:+.4f}".rstrip("0").rstrip(".")
-    return f"  # {text}"
-
-
-def name_lines(row, indent):
-    """The block-style `name:` line of a row, or none for a row without one."""
-    return [f"{indent}name: {_scalar(row['name'])}"] if row.get("name") else []
-
-
-def name_field(row):
-    """The flow-style `name: ..., ` of a row, or nothing for a row without one."""
-    return f"name: {_scalar(row['name'])}, " if row.get("name") else ""
 
 
 def description(table, row):

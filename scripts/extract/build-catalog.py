@@ -2,7 +2,7 @@
 """Assemble the single-version sharded catalog under `catalogs/` from build exports.
 
 Usage:
-    uv run --with pyyaml python3 scripts/extract/build-catalog.py [--build BUILD] [--check] [--verbose]
+    python3 scripts/extract/build-catalog.py [--build BUILD] [--check] [--verbose]
 
 Runs the extraction stages under `scripts/extract/` in-process (sharing one
 loaded `scripts/build_data.py` export cache) into a temporary staging directory
@@ -14,15 +14,12 @@ from __future__ import annotations
 import argparse
 import contextlib
 import io
-import json
 import os
 import runpy
 import sys
 import tempfile
 from pathlib import Path
 from typing import Any
-
-import yaml
 
 EXTRACT_DIR = Path(__file__).resolve().parent
 SCRIPTS_DIR = EXTRACT_DIR.parent
@@ -52,10 +49,6 @@ EXTRACTOR_PIPELINE = [
 ]
 
 
-def load_yaml(path: Path) -> Any:
-    return yaml.safe_load(path.read_text(encoding="utf-8"))
-
-
 def strip_keys(mapping: dict[str, Any], *keys: str) -> dict[str, Any]:
     return {k: v for k, v in mapping.items() if k not in keys}
 
@@ -70,32 +63,51 @@ def clean_optional(value: Any) -> Any:
 
 
 def assemble_catalog(config_dir: Path, build: str) -> dict[str, Any]:
-    names = load_yaml(config_dir / "names.yaml")
-    loc = load_yaml(config_dir / "localization.yaml")
-    economy = load_yaml(config_dir / "economy.yaml")
-    unit_prices = {r["unit_id"]: r for r in load_yaml(config_dir / "unit_prices.yaml")["units"]}
-    unit_exp_doc = load_yaml(config_dir / "unit_experience.yaml")
+    names_doc = meta.load_staging(config_dir / "names.json")
+    names = {
+        key: (
+            {unit: meta.int_keys(techs) for unit, techs in section.items()}
+            if key == "technologies"
+            else meta.int_keys(section)
+        )
+        for key, section in names_doc.items()
+        if isinstance(section, dict)
+    }
+    loc_doc = meta.load_staging(config_dir / "localization.json")
+    loc = {
+        key: meta.int_keys(section)
+        for key, section in loc_doc.items()
+        if isinstance(section, dict)
+    }
+    economy = meta.load_staging(config_dir / "economy.json")
+    unit_prices = {r["unit_id"]: r for r in meta.load_staging(config_dir / "unit_prices.json")["units"]}
+    unit_exp_doc = meta.load_staging(config_dir / "unit_experience.json")
     unit_exp = {r["type"]: r for r in unit_exp_doc["units"]}
-    reactor_doc = load_yaml(config_dir / "reactor_damage.yaml")
+    reactor_doc = meta.load_staging(config_dir / "reactor_damage.json")
     reactor_scores = {r["unit_id"]: r["score"] for r in reactor_doc["units"]}
-    super_dep = load_yaml(config_dir / "super_deployment.yaml")
-    towers = load_yaml(config_dir / "towers.yaml")
-    maps = load_yaml(config_dir / "maps.yaml")
-    constructions_doc = load_yaml(config_dir / "constructions.yaml")
-    contraptions_doc = load_yaml(config_dir / "contraptions.yaml")
-    cs_cooldowns = {r["id"]: r for r in load_yaml(config_dir / "commander_skills.yaml")["skills"]}
-    cs_effects = load_yaml(config_dir / "commander_skill_effects.yaml")
-    reinforce_items = {r["id"]: r for r in load_yaml(config_dir / "reinforce_items.yaml")["items"]}
-    unit_techs_doc = load_yaml(config_dir / "unit_techs.yaml")
-    tech_effects_doc = load_yaml(config_dir / "technology_effects.yaml")
-    equip_effects_doc = load_yaml(config_dir / "equipment_effects.yaml")
-    officers_econ_doc = load_yaml(config_dir / "officers.yaml")
-    officers_eff_doc = load_yaml(config_dir / "officer_effects.yaml")
-    et_eff_doc = load_yaml(config_dir / "energy_tower_skill_effects.yaml")
-    advance_teams_doc = load_yaml(config_dir / "advance_teams.yaml")
-    unit_reinforcements_doc = load_yaml(config_dir / "unit_reinforcements.yaml")
-    opening_doc = load_yaml(config_dir / "opening.yaml")
-    reinforcements_doc = load_yaml(config_dir / "reinforcements.yaml")
+    super_dep = meta.load_staging(config_dir / "super_deployment.json")
+    towers = meta.load_staging(config_dir / "towers.json")
+    maps = meta.load_staging(config_dir / "maps.json")
+    maps["maps"] = meta.int_keys(maps["maps"])
+    constructions_doc = meta.load_staging(config_dir / "constructions.json")
+    contraptions_doc = meta.load_staging(config_dir / "contraptions.json")
+    cs_cooldowns = {r["id"]: r for r in meta.load_staging(config_dir / "commander_skills.json")["skills"]}
+    cs_effects = meta.load_staging(config_dir / "commander_skill_effects.json")
+    reinforce_items = {r["id"]: r for r in meta.load_staging(config_dir / "reinforce_items.json")["items"]}
+    unit_techs_doc = meta.load_staging(config_dir / "unit_techs.json")
+    tech_effects_doc = meta.load_staging(config_dir / "technology_effects.json")
+    equip_effects_doc = meta.load_staging(config_dir / "equipment_effects.json")
+    officers_econ_doc = meta.load_staging(config_dir / "officers.json")
+    officers_eff_doc = meta.load_staging(config_dir / "officer_effects.json")
+    et_eff_doc = meta.load_staging(config_dir / "energy_tower_skill_effects.json")
+    advance_teams_doc = meta.load_staging(config_dir / "advance_teams.json")
+    unit_reinforcements_doc = meta.load_staging(config_dir / "unit_reinforcements.json")
+    opening_doc = meta.load_staging(config_dir / "opening.json")
+    for field in ("officer_groups", "maps", "constructions"):
+        opening_doc[field] = meta.int_keys(opening_doc[field])
+    reinforcements_doc = meta.load_staging(config_dir / "reinforcements.json")
+    for field in ("cards", "units", "pools", "weights", "prevented", "unit_costs"):
+        reinforcements_doc[field] = meta.int_keys(reinforcements_doc[field])
 
     # 1. Constants
     constants = {
@@ -128,8 +140,8 @@ def assemble_catalog(config_dir: Path, build: str) -> dict[str, Any]:
     units: dict[str, Any] = {}
     unit_ids_in_units: set[int] = set()
     unit_id_to_name: dict[int, str] = {}
-    for unit_path in sorted((config_dir / "units").glob("*.yaml")):
-        raw = load_yaml(unit_path)
+    for unit_path in sorted((config_dir / "units").glob("*.json")):
+        raw = meta.load_staging(unit_path)
         type_name = raw["type_name"]
         uid = int(raw["unit_type_id"])
         unit_ids_in_units.add(uid)

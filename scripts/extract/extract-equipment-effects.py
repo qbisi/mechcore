@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extract what an EquipmentData row writes onto a unit (`equipment_effects.yaml`).
+"""Extract what an EquipmentData row writes onto a unit (`equipment_effects.json`).
 
     python3 scripts/extract/extract-equipment-effects.py [--build BUILD] [--check]
 
@@ -10,8 +10,7 @@ plain `ICommonMechDataChangeDataSource` correction whatever the class, so
 every row carries those fields; what a subclass does beyond them (a buff,
 lifesteal, a shield and the rest) is its kind's mechanism. Only equipment
 the standard 1v1 pool can deal or a standard officer can grant is included.
-Test rows are left out. Q32.32 values are written as
-raw integers; only the comment beside one reads it as a decimal.
+Test rows are left out. Q32.32 values are written as raw integers.
 """
 
 import sys
@@ -20,9 +19,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_data  # noqa: E402
-from build_data import raw, signed_reading  # noqa: E402
+from build_data import raw  # noqa: E402
 import catalog_metadata  # noqa: E402
-from buff_rows import buff_lines  # noqa: E402
+from buff_rows import buff_fields  # noqa: E402
 from extract_prices import standard_equipment  # noqa: E402
 
 # The build's field for each column this table writes.
@@ -87,17 +86,12 @@ PRODUCTION = (
 )
 
 
-def production_lines(row):
-    lines = ["    production:"]
-    for name, field in PRODUCTION:
-        lines.append(f"      {name}: {row[field]}")
-    duration = raw(row["createDuration"])
-    lines.append(f"      create_duration: {duration}{signed_reading(duration)}")
-    rate = raw(row["unitLifeChangerate"])
-    lines.append(f"      unit_life_rate: {rate}{signed_reading(rate) if rate else ''}")
-    offsets = ", ".join(f"{{x: {raw(p['x'])}, z: {raw(p['y'])}}}" for p in row["positions"])
-    lines.append(f"      positions: [{offsets}]")
-    return lines
+def production_data(row):
+    out = {name: row[field] for name, field in PRODUCTION}
+    out["create_duration"] = raw(row["createDuration"])
+    out["unit_life_rate"] = raw(row["unitLifeChangerate"])
+    out["positions"] = [{"x": raw(p["x"]), "z": raw(p["y"])} for p in row["positions"]]
+    return out
 
 
 def scalar(value):
@@ -183,119 +177,70 @@ INTEGERS = ("speed_value", "grade_upper_limit")
 FLAGS = ("main_skill_effect", "extra_skill_effect", "permanent_effect", "important_unit")
 
 
-def render_entry(d, buffs, groups, indent="    ", include_name=True):
-    lines = []
-    if include_name:
-        lines += build_data.name_lines(d, indent)
-    lines.append(f"{indent}kind: {d['kind']}")
-    lines.append(f"{indent}mech_type: [{', '.join(map(str, d['mech_type']))}]")
+def entry_data(d, buffs, groups, include_name=True):
+    entry = {"id": d["id"]}
+    if include_name and d.get("name"):
+        entry["name"] = d["name"]
+    entry["kind"] = d["kind"]
+    entry["mech_type"] = d["mech_type"]
     if d["units"]:
-        lines.append(f"{indent}units: [{', '.join(map(str, d['units']))}]")
+        entry["units"] = d["units"]
     for flag in FLAGS:
         if d[flag]:
-            lines.append(f"{indent}{flag}: true")
+            entry[flag] = True
     for flag in OPTIONAL_FLAGS:
         if d.get(flag):
-            lines.append(f"{indent}{flag}: true")
+            entry[flag] = True
     if d["round_duration"]:
-        lines.append(f"{indent}round_duration: {d['round_duration']}")
-    for field in RATES + VALUES:
+        entry["round_duration"] = d["round_duration"]
+    for field in RATES + VALUES + INTEGERS:
         if d[field]:
-            lines.append(f"{indent}{field}: {d[field]}{signed_reading(d[field])}")
-    for field in INTEGERS:
-        if d[field]:
-            lines.append(f"{indent}{field}: {d[field]}")
+            entry[field] = d[field]
     if "buff_row" in d:
-        lines += buff_lines(d["buff_row"], buffs, indent=indent)
+        entry.update(buff_fields(d["buff_row"], buffs))
     if "production" in d:
-        prod = production_lines(d["production"])
-        if indent != "    ":
-            extra = indent[4:]
-            prod = [extra + line for line in prod]
-        lines += prod
+        entry["production"] = production_data(d["production"])
     if "buff_group" in d:
-        group = groups[d["buff_group"]]
-        lines.append(
-            f"{indent}ignored_buffs: [{', '.join(map(str, group['buffs']))}]"
-            + (f"  # {group['name']}" if group.get("name") else "")
-        )
+        entry["ignored_buffs"] = groups[d["buff_group"]]["buffs"]
     if d.get("ignores_buff_effect"):
-        lines.append(f"{indent}ignores_buff_effect: true")
-        lines.append(f"{indent}ignored_buff_effect: {d['ignored_buff_effect']}")
+        entry["ignores_buff_effect"] = True
+        entry["ignored_buff_effect"] = d["ignored_buff_effect"]
     if d.get("ignore_controller_beam"):
-        lines.append(f"{indent}ignore_controller_beam: true")
+        entry["ignore_controller_beam"] = True
     if d.get("ignore_buff_duration"):
-        dur = d["ignore_buff_duration"]
-        lines.append(f"{indent}ignore_buff_duration: {dur}{signed_reading(dur)}")
+        entry["ignore_buff_duration"] = d["ignore_buff_duration"]
     for field in SUBCLASS_FIELDS:
         if field in d:
-            comment = signed_reading(d[field]) if d[field] and field not in SUBCLASS_INTEGERS else ""
-            lines.append(f"{indent}{field}: {d[field]}{comment}")
+            entry[field] = d[field]
     if d.get("composite_effects"):
-        lines.append(f"{indent}composite_effects:")
-        for sub in d["composite_effects"]:
-            lines.append(f"{indent}  - id: {sub['id']}")
-            lines += render_entry(sub, buffs, groups, indent=indent + "    ", include_name=False)
-    return lines
+        entry["composite_effects"] = [
+            entry_data(sub, buffs, groups, include_name=False)
+            for sub in d["composite_effects"]
+        ]
+    return entry
 
 
 def render(rows):
     buffs = {buff["id"]: buff for buff in build_data.container()["buffDatas"]}
     groups = {group["id"]: group for group in build_data.container()["buffGroups"]}
-    lines = [
-        "schema: mechcore.equipment_effects",
-        "",
-        "# What an EquipmentData row writes onto the unit that wears it, read out",
-        "# of EquipmentGroupData by scripts/extract/extract-equipment-effects.py.",
-        "# docs/rules/equipment_effects.md states what each field means. A field",
-        "# is written only when it is set; what an equipment costs is in",
-        "# `reinforce_items.yaml`, and its other pool fields are not here.",
-        "#",
-        "# A row's `kind` is the list of EquipmentGroupData it comes from:",
-        "# `equipmentDatas` for an item that does nothing but correct its unit's",
-        "# numbers, and a subclass's list for one that does something more.",
-        "# Every class writes the corrections below, whatever else it does, and",
-        "# a subclass's row also carries what it answers its own interface with:",
-        "# a buff item what triggers it (`buff_trigger`, a BuffTechListener: 1",
-        "# is the fight's start), whom it reaches (`buff_targets`, TargetTypes:",
-        "# 1 is the unit itself), how likely, and the buffDatas row it adds;",
-        "# an anti-interference item the `ignored_buffs` of its buff group;",
-        "# a production line the `production` it runs: the unit it makes,",
-        "# `max_batch` batches of `create_count_per_time` every `create_duration`",
-        "# seconds while fewer than `max_alive` live, each at its `positions`",
-        "# offset from its wearer, in FPoint raw metres;",
-        "# a shield item its `shield_life_rate`, its shield's share of its",
-        "# unit's maximum life; a barrier item the `barrier_radius`, in whole",
-        "# metres, and `barrier_energy` of the battlefield shield it carries;",
-        "# a lifesteal item its `lifesteal_multiplier`, the share of a hit's",
-        "# damage its unit takes back as life, and a repair item the seconds",
-        "# hurt before it repairs, the seconds between two repairs and the",
-        "# share of maximum life each restores, and a splash item the",
-        "# `splash_range` it adds to its unit's main skill.",
-        "#",
-        "# A rate is an FPoint Q32.32 raw integer: 3221225472 is +0.75. A value is",
-        "# an FPoint in the number's own units: 85899345920 is +20 of range.",
-        "",
-        "equipment:",
-    ]
-    for d in rows:
-        lines.append(f"  - id: {d['id']}")
-        lines += render_entry(d, buffs, groups)
-    return "\n".join(lines) + "\n"
+    return catalog_metadata.dump_staging({
+        "schema": "mechcore.equipment_effects",
+        "equipment": [entry_data(d, buffs, groups) for d in rows],
+    })
 
 
 def main():
     arguments = build_data.arguments(__doc__, lambda parser: parser.add_argument("--check", action="store_true"))
-    output = catalog_metadata.extract_dir() / "equipment_effects.yaml"
+    output = catalog_metadata.extract_dir() / "equipment_effects.json"
     rows = extract()
     written = render(rows)
     if arguments.check:
-        if not output.exists() or output.read_text() != written:
+        if not output.exists() or output.read_text(encoding="utf-8") != written:
             sys.exit(f"{output} differs from the build's export")
         print(f"{len(rows)} EquipmentData rows agree byte for byte")
     else:
         output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text(written)
+        output.write_text(written, encoding="utf-8")
         print(f"{len(rows)} EquipmentData rows -> {output}")
 
 

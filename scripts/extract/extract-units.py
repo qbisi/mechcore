@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Extract every unit configuration under `units/` from the build.
 
-    uv run --with pyyaml python3 scripts/extract/extract-units.py [--build BUILD] [--check]
+    python3 scripts/extract/extract-units.py [--build BUILD] [--check]
 
 A unit's configuration joins four of the build's tables, as
 `scripts/build_data.py` reads them:
@@ -22,10 +22,12 @@ A unit's configuration joins four of the build's tables, as
 
 `catalog_metadata.py` selects deployable and spawned units. Their file names
 must match the snake case of each unit's official English name. The staged
-`unit_techs.yaml` supplies the technologies each unit can research. The script
+`unit_techs.json` supplies the technologies each unit can research. The script
 lists standard units missing from the catalog for review. A main skill the
 simulator's shape cannot state (a loading skill, an initial cooldown, an
 unknown kind of path) stops the script for that unit.
+
+    python3 scripts/extract/extract-units.py [--build BUILD] [--check]
 """
 
 import pathlib
@@ -37,11 +39,10 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import build_data  # noqa: E402
 from build_data import ONE, raw  # noqa: E402
 import catalog_metadata  # noqa: E402
-import yaml  # noqa: E402
 
 OUT = catalog_metadata.extract_dir()
 UNITS = OUT / "units"
-UNIT_TECHS = OUT / "unit_techs.yaml"
+UNIT_TECHS = OUT / "unit_techs.json"
 SIZES = {0: "xs", 1: "s", 2: "m", 3: "l", 4: "xl", 5: "xxl"}
 # `MechData.PreProcess` sets `isFreeMove` for an id of at most 54 whose bit is
 # set in the literal 0x40000000040010: the Melting Point, the Wraith and the
@@ -80,26 +81,23 @@ DAMAGE_FIRE = 1
 WEAPON_MOUNTS = {1: "mech", 2: "mech_body"}
 
 
-def boolean(value):
-    return "true" if value else "false"
-
-
 def grid(value, scale):
-    """An FPoint on a 1/scale grid, written as the shortest decimal."""
+    """An FPoint on a 1/scale grid, as an int when whole or short float otherwise."""
     number = round(raw(value) * scale / ONE) / scale
-    return str(int(number)) if number == int(number) else f"{number:.6f}".rstrip("0").rstrip(".")
+    return int(number) if number == int(number) else number
 
 
 def ratio(value):
-    return f"{raw(value) / ONE:.11f}".rstrip("0").rstrip(".")
+    number = float(f"{raw(value) / ONE:.11f}")
+    return int(number) if number == int(number) else number
 
 
 def readable(value):
-    """The shortest decimal whose Q32.32 truncation is the raw value."""
+    """The shortest number whose Q32.32 truncation is the raw value."""
     for digits in range(10):
         text = f"{round(raw(value) / ONE, digits):.{digits}f}"
         if int(float(text) * ONE) == raw(value):
-            return text
+            return int(text) if digits == 0 else float(text)
     raise SystemExit(f"no decimal reads back as {raw(value)}")
 
 
@@ -107,7 +105,8 @@ def single(value):
     text = f"{value:.8g}"
     if struct.pack("<f", float(text)) != struct.pack("<f", value):
         raise SystemExit(f"{value} does not round-trip as a single")
-    return text
+    number = float(text)
+    return int(text) if number == int(number) and "." not in text and "e" not in text.lower() else number
 
 
 def skill_rows():
@@ -142,56 +141,58 @@ def render(mech, card, kind, skill, rvo, type_name, extra_weapons, summoned):
         refuse(unit, f"main skill has weapon mode {skill['weaponMode']}")
     if mech["moveType"] not in (MOVE_NORMAL, MOVE_UNDERGROUND):
         refuse(unit, "moves cloaked")
-    lines = [
-        "schema: mechcore.unit",
-        f"type_name: {type_name}",
-        f"unit_type_id: {unit}",
-        f"main_skill: {skill['id']}",
-        "",
-        "formation:",
-        f"  members: {card['mechCount']}",
-        f"  slot_size: {card['slotSize']}",
-        f"  footprint: {{width: {grid(card['cardBaseSize']['x'], 1000)}, depth: {grid(card['cardBaseSize']['y'], 1000)}}}",
-        "",
-        f"domain: {'air' if mech['isFly'] else 'ground'}",
-        f"size: {UNIT_SIZES[mech['mechType']]}",
-        f"max_life: {mech['life']}",
-        f"collision_radius: {grid(mech['radius'], 1000)}",
-        f"move_speed: {mech['moveSpeed']}",
-        f"rotate_speed: {grid(mech['rotateSpeed'], 1000)}",
-        f"has_body: {boolean(mech['isHaveBody'])}",
-    ]
+    unit_doc = {
+        "schema": "mechcore.unit",
+        "type_name": type_name,
+        "unit_type_id": unit,
+        "main_skill": skill["id"],
+        "formation": {
+            "members": card["mechCount"],
+            "slot_size": card["slotSize"],
+            "footprint": {
+                "width": grid(card["cardBaseSize"]["x"], 1000),
+                "depth": grid(card["cardBaseSize"]["y"], 1000),
+            },
+        },
+        "domain": "air" if mech["isFly"] else "ground",
+        "size": UNIT_SIZES[mech["mechType"]],
+        "max_life": mech["life"],
+        "collision_radius": grid(mech["radius"], 1000),
+        "move_speed": mech["moveSpeed"],
+        "rotate_speed": grid(mech["rotateSpeed"], 1000),
+        "has_body": bool(mech["isHaveBody"]),
+    }
     if free_move(unit):
-        lines.append("free_move: true")
+        unit_doc["free_move"] = True
     if mech["isHaveBody"]:
-        lines.append("independent_aim: false")
+        unit_doc["independent_aim"] = False
     if mech["isEnableMechSearchTarget"]:
-        lines.append("mech_search: true")
-    lines += [
-        f"rvo: {{outer_radius: {grid(rvo['radiusOuter'], 1000)}, inner_radius: {grid(rvo['radiusInner'], 1000)}, "
-        f"size: {SIZES[rvo['size']]}, collider_priority: {rvo['colliderPriority']}, priority: {readable(rvo['priority'])}}}",
-    ]
+        unit_doc["mech_search"] = True
+    unit_doc["rvo"] = {
+        "outer_radius": grid(rvo["radiusOuter"], 1000),
+        "inner_radius": grid(rvo["radiusInner"], 1000),
+        "size": SIZES[rvo["size"]],
+        "collider_priority": rvo["colliderPriority"],
+        "priority": readable(rvo["priority"]),
+    }
     if mech["moveType"] == MOVE_UNDERGROUND:
-        lines += [
-            "",
-            "underground:",
-            f"  enter: {grid(mech['moveAbilityEnterTime'], 2000)}",
-            f"  exit: {grid(mech['moveAbilityExitTime'], 2000)}",
-            f"  exit_keep: {grid(mech['moveAbilityExitKeepEffectTime'], 2000)}",
-            f"  attack_range: {grid(mech['underGroundExitRange'], 1000)}",
-        ]
-    lines += ["", "attack:"]
-    lines += attack_lines(unit, kind, skill, f"base_damage: {mech['damage']}", mech["attackAngle"], "  ")
+        unit_doc["underground"] = {
+            "enter": grid(mech["moveAbilityEnterTime"], 2000),
+            "exit": grid(mech["moveAbilityExitTime"], 2000),
+            "exit_keep": grid(mech["moveAbilityExitKeepEffectTime"], 2000),
+            "attack_range": grid(mech["underGroundExitRange"], 1000),
+        }
+    unit_doc["attack"] = attack_data(unit, kind, skill, mech["damage"], mech["attackAngle"])
     if kind == "explosionSkillDatas":
-        lines += main_explosion_lines(unit, skill)
+        unit_doc["explosion"] = main_explosion_data(unit, skill)
     extras = []
     for technology, (extra_kind, extra_skill, row) in extra_weapons.items():
-        written = extra_weapon_lines(mech, technology, extra_kind, extra_skill, row)
-        if written:
-            extras += written
+        written = extra_weapon_data(mech, technology, extra_kind, extra_skill, row)
+        if written is not None:
+            extras.append(written)
     if extras:
-        lines += ["", "extra_weapons:"] + extras
-    return "\n".join(lines) + "\n"
+        unit_doc["extra_weapons"] = extras
+    return catalog_metadata.dump_staging(unit_doc)
 
 
 # `ExplosiveDamageCondition`: what an explosion deals, the skill's attack
@@ -206,23 +207,21 @@ PARENT_LEVEL = 3
 APPEAR_PRODUCT_TIME = 8
 
 
-def main_explosion_lines(unit, skill):
+def main_explosion_data(unit, skill):
     """A main skill that is an explosion: the unit's blow is its own death
     (`SuicideEffect`), and its death strikes everything within the skill's
     splash (`DeadExplosiveController`)."""
     if (skill["isPreemptive"] or skill["hasDeadRangeItem"]
             or skill["explosiveDamageCondition"] not in EXPLOSION_DAMAGE):
         refuse(unit, "main skill is an explosion this shape cannot state")
-    return [
-        "",
-        "explosion:",
-        f"  damage: {EXPLOSION_DAMAGE[skill['explosiveDamageCondition']]}",
-        f"  damage_multiplier: {readable(skill['damageMultiplier'])}",
-        f"  friendly_fire: {boolean(skill['enableFriendlyFire'])}",
-    ]
+    return {
+        "damage": EXPLOSION_DAMAGE[skill["explosiveDamageCondition"]],
+        "damage_multiplier": readable(skill["damageMultiplier"]),
+        "friendly_fire": bool(skill["enableFriendlyFire"]),
+    }
 
 
-def support_lines(mech, technology, skill, row):
+def support_data(mech, technology, skill, row):
     """A technology's support skill, a preemptive skill beside the main one
     (`FightSupportSkill`) whose production line (`SupportUnitCreator`) makes
     a unit at its own level each time a batch is due and the skill may start:
@@ -233,34 +232,36 @@ def support_lines(mech, technology, skill, row):
             or skill["positionSpace"] not in POSITION_SPACES or not skill["positions"]
             or not skill["isPreemptive"] or skill["isPreemptivePermanent"]
             or row.get("buffID") or row.get("rangeItemType", -1) != -1):
-        return []
+        return None
     try:
-        attack = attack_lines(mech["id"], "supportSkillDatas", skill, "base_damage: 0",
-                              skill["canAttackAngle"], "      ", angle_absent=360 * ONE)
+        attack = attack_data(mech["id"], "supportSkillDatas", skill, 0,
+                             skill["canAttackAngle"], angle_absent=360 * ONE)
     except SystemExit:
-        return []
-    offsets = ", ".join(f"{{x: {grid(position['x'], 1000)}, y: {grid(position['y'], 1000)}}}"
-                        for position in skill["positions"])
-    return [
-        f"  - technology: {technology}",
-        f"    skill: {skill['id']}",
-        f"    use_main_skill_range: {boolean(row.get('useMainSkillRange', False))}",
-        "    damage_by_level: []",
-        "    production:",
-        f"      unit_type_id: {skill['unitID']}",
-        "      level: parent",
-        f"      max_batch: {skill['maxBatch']}",
-        f"      max_alive: {skill['maxCount']}",
-        f"      per_time: {skill['createCountPerTime']}",
-        f"      interval: {grid(skill['createDuration'], 2000)}",
-        f"      appear: {grid(skill['productTime'], 2000)}",
-        f"      frame: {POSITION_SPACES[skill['positionSpace']]}",
-        f"      offsets: [{offsets}]",
-        "    attack:",
-    ] + attack
+        return None
+    return {
+        "technology": technology,
+        "skill": skill["id"],
+        "use_main_skill_range": bool(row.get("useMainSkillRange", False)),
+        "damage_by_level": [],
+        "production": {
+            "unit_type_id": skill["unitID"],
+            "level": "parent",
+            "max_batch": skill["maxBatch"],
+            "max_alive": skill["maxCount"],
+            "per_time": skill["createCountPerTime"],
+            "interval": grid(skill["createDuration"], 2000),
+            "appear": grid(skill["productTime"], 2000),
+            "frame": POSITION_SPACES[skill["positionSpace"]],
+            "offsets": [
+                {"x": grid(position["x"], 1000), "y": grid(position["y"], 1000)}
+                for position in skill["positions"]
+            ],
+        },
+        "attack": attack,
+    }
 
 
-def rocket_punch_lines(mech, technology, skill, row):
+def rocket_punch_data(mech, technology, skill, row):
     """A technology's rocket punch (`FightRocketPunchSkill`): a preemptive
     projectile skill that starts only while its unit's life, over its
     maximum, is at or below the condition for the punch it is at, the first
@@ -270,54 +271,36 @@ def rocket_punch_lines(mech, technology, skill, row):
     if (not skill["isPreemptive"] or skill["isPreemptivePermanent"] or raw(skill["damageRate"])
             or row.get("buffID") or row.get("rangeItemType", -1) != -1 or skill["triggerCount"] != 2
             or raw(skill["initialCoolDownTime"]) or skill["isLoadingType"] or skill["useSelfSplash"]):
-        return []
+        return None
     try:
-        attack = attack_lines(mech["id"], "projectileSkillDatas", skill,
-                              f"base_damage: {(skill['damage'] or [0])[0]}",
-                              skill["canAttackAngle"], "      ", angle_absent=360 * ONE)
+        attack = attack_data(mech["id"], "projectileSkillDatas", skill,
+                             (skill["damage"] or [0])[0],
+                             skill["canAttackAngle"], angle_absent=360 * ONE)
     except SystemExit:
-        return []
-    conditions = ", ".join(readable(skill[f"lifePercentCondition{index}"]) for index in range(2))
-    return [
-        f"  - technology: {technology}",
-        f"    skill: {skill['id']}",
-        f"    use_main_skill_range: {boolean(row.get('useMainSkillRange', False))}",
-        f"    damage_by_level: [{', '.join(str(value) for value in skill['damage'])}]",
-        f"    rocket_punch: {{life_conditions: [{conditions}], trigger_count: {skill['triggerCount']}}}",
-        "    attack:",
-    ] + attack
+        return None
+    return {
+        "technology": technology,
+        "skill": skill["id"],
+        "use_main_skill_range": bool(row.get("useMainSkillRange", False)),
+        "damage_by_level": list(skill["damage"]),
+        "rocket_punch": {
+            "life_conditions": [readable(skill[f"lifePercentCondition{index}"]) for index in range(2)],
+            "trigger_count": skill["triggerCount"],
+        },
+        "attack": attack,
+    }
 
 
-def extra_weapon_lines(mech, technology, kind, skill, row):
-    """An extra weapon technology's skill, when the simulator's shape can state it.
-
-    `ExtraWeaponTech` adds the row's `skillID` beside the unit's main skill
-    (`ExtraSkillSystem.AddMech`). A row whose hit leaves a fire states how long
-    the fire burns (`fireLifeTime`), and one whose hit leaves an oil how long
-    the oil burns once a fire reaches it. A row's `buffID` is the buff its hit
-    writes on what it struck, and an oil's on what stands in it. A row's
-    `allWeaponReduceDamageRate` is its technology's number, which
-    `technology_effects.yaml` carries. A row whose hit leaves a fog
-    states the rate on attack range it writes on what stands in it
-    (`ExtraWeaponTech` answers `IFogProvider.GetAttackRangeChangeRate` with
-    its `fogAttackRangeChangeRate`). A skill that sets
-    `ignoreEquipmentEffect` takes no equipment's correction
-    (`SkillDataModifier.AvaliableCheck`). A row whose `energyShieldDamage` is
-    not negative deals that to a shield its hit strikes in place of the hit's
-    damage (`ExtraWeaponTech.ChangeHitEnergyShieldDamage`). A row that leaves
-    another terrain or writes a buff the simulator does not read is left out,
-    and the simulator refuses the technology by name.
-    """
+def extra_weapon_data(mech, technology, kind, skill, row):
+    """An extra weapon technology's skill, when the simulator's shape can state it."""
     if "meleeSkillID" in row:
-        return melee_lines(mech, technology, kind, skill)
+        return melee_data(mech, technology, kind, skill)
     if kind == "explosionSkillDatas":
-        return explosion_lines(mech, technology, skill, row)
+        return explosion_data(mech, technology, skill, row)
     if kind == "supportSkillDatas":
-        return support_lines(mech, technology, skill, row)
+        return support_data(mech, technology, skill, row)
     if kind == "rocketPunchSkillDatas":
-        return rocket_punch_lines(mech, technology, skill, row)
-    # `rangeItemType` -1 leaves nothing, 0 a fire, 1 an oil, 2 a fog;
-    # `energyShieldDamage` below zero leaves a shield's damage as it is.
+        return rocket_punch_data(mech, technology, skill, row)
     item = row.get("rangeItemType", -1)
     fire, oil, fog = item == 0, item == 1, item == 2
     buff = buff_row(row["buffID"]) if row.get("buffID") else None
@@ -328,65 +311,53 @@ def extra_weapon_lines(mech, technology, kind, skill, row):
                 (row.get("buffID") and buff is not None and not raw(row.get("fogAttackRangeChangeRate")))
                 or (not row.get("buffID") and raw(row.get("fogAttackRangeChangeRate")))
             ))):
-        return []
-    # A skill with no damage rate deals its own damage, one entry a level, or
-    # none when its row lists none; an around skill, a control beam, a laser,
-    # a projectile or a direct skill with a rate deals that share of the
-    # unit's base damage, and lists none of its own. Any other skill with a
-    # rate is not stated here yet.
+        return None
     if raw(skill["damageRate"]) and (
             skill["damage"] or kind not in ("aroundSkillData", "controllBeamSkillDatas", "laserSkillDatas",
                                             "projectileSkillDatas", "skillDatas")):
-        return []
-    # A direct skill may splash about its own unit and diffuse: its splash
-    # grows from it a step at a time (`DamagePerformer.PerformDiffusionRangeEffect`).
-    # A magazine whose reload takes no time is never reloaded
-    # (`FightSkill.CanAutoReload`): the side arm's, whose loading type pools it
-    # with its unit's main skill under a melee mode (`AmmoSkillPool`).
+        return None
     if raw(skill["initialCoolDownTime"]) or (skill["isLoadingType"] and raw(skill["reloadingTime"])) or (
             skill["isDiffusion"] and kind != "skillDatas"):
-        return []
-    # An around skill is a preemptive one (`AroundSkillStartAttackChecker`
-    # extends the preemptive checker), here one that is not permanent and is
-    # ready again at once (`preemptiveInterval` zero).
+        return None
     if kind == "aroundSkillData" and (
             not skill["isPreemptive"] or skill["isPreemptivePermanent"] or raw(skill["preemptiveInterval"])):
-        return []
+        return None
     if kind != "aroundSkillData" and (
             skill["isPreemptive"] or (skill["useSelfSplash"] and kind != "skillDatas")):
-        return []
+        return None
     try:
-        attack = attack_lines(mech["id"], kind, skill, f"base_damage: {(skill['damage'] or [0])[0]}",
-                              skill["canAttackAngle"], "      ", angle_absent=360 * ONE)
+        attack = attack_data(mech["id"], kind, skill, (skill["damage"] or [0])[0],
+                             skill["canAttackAngle"], angle_absent=360 * ONE)
     except SystemExit:
-        return []
-    lines = [
-        f"  - technology: {technology}",
-        f"    skill: {skill['id']}",
-        f"    use_main_skill_range: {boolean(row.get('useMainSkillRange', False))}",
-        f"    damage_by_level: [{', '.join(str(value) for value in skill['damage'])}]",
-    ]
+        return None
+    entry = {
+        "technology": technology,
+        "skill": skill["id"],
+        "use_main_skill_range": bool(row.get("useMainSkillRange", False)),
+        "damage_by_level": list(skill["damage"]),
+    }
     if raw(skill["damageRate"]):
-        lines.append(f"    damage_rate: {readable(skill['damageRate'])}")
+        entry["damage_rate"] = readable(skill["damageRate"])
     if skill["ignoreEquipmentEffect"]:
-        lines.append("    ignore_equipment: true")
+        entry["ignore_equipment"] = True
     if skill["isLoadingType"]:
-        lines.append("    loading_type: true")
+        entry["loading_type"] = True
     if row.get("energyShieldDamage", -1) >= 0:
-        lines.append(f"    shield_damage: {row['energyShieldDamage']}")
-    life = ", ".join(str(grid(value, 2000)) for value in row.get("fireLifeTime") or [])
+        entry["shield_damage"] = row["energyShieldDamage"]
+    life = [grid(value, 2000) for value in row.get("fireLifeTime") or []]
     if fire:
-        lines.append(f"    fire: {{life_time: [{life}]}}")
+        entry["fire"] = {"life_time": life}
     if oil:
-        lines.append(f"    oil: {{fire_life_time: [{life}]}}")
+        entry["oil"] = {"fire_life_time": life}
     if fog:
         if raw(row.get("fogAttackRangeChangeRate")):
-            lines.append(f"    fog: {{attack_range_rate: {readable(row['fogAttackRangeChangeRate'])}}}")
+            entry["fog"] = {"attack_range_rate": readable(row["fogAttackRangeChangeRate"])}
         else:
-            lines.append("    fog: {}")
+            entry["fog"] = {}
     if buff:
-        lines += ["    buff:"] + buff_lines(buff, "      ")
-    return lines + ["    attack:"] + attack
+        entry["buff"] = buff_data(buff)
+    entry["attack"] = attack
+    return entry
 
 
 # The `buffDatas` fields a technology's skill's buff may set, as the
@@ -428,74 +399,63 @@ def buff_row(identifier):
     return buff
 
 
-def buff_lines(buff, indent):
-    """A buff as `units/*.yaml` states it, each line indented."""
-    lines = [f"{indent}id: {buff['id']}", f"{indent}duration: {readable(buff['duration'])}",
-             f"{indent}step_time: {readable(buff['stepTime'])}"]
+def buff_data(buff):
+    """A buff as `units/*.json` states it."""
+    entry = {
+        "id": buff["id"],
+        "duration": readable(buff["duration"]),
+        "step_time": readable(buff["stepTime"]),
+    }
     for field, name in BUFF_READ.items():
         value = raw(buff[field])
-        lines.append(f"{indent}{name}: {boolean(value) if isinstance(value, bool) else value}")
+        entry[name] = bool(value) if isinstance(value, bool) else value
     for field, name in BUFF_OPTIONAL_READ.items():
         value = raw(buff.get(field, 0))
         if value:
-            lines.append(f"{indent}{name}: {value}")
-    return lines
+            entry[name] = value
+    return entry
 
 
-def melee_lines(mech, technology, kind, skill):
+def melee_data(mech, technology, kind, skill):
     """The melee skill a melee-mode technology adds as its unit's permanent
     preemptive skill (`MeleeModeEffectSystem.AddMeleeSkill`), when the
-    simulator's shape can state it.
-
-    The skill stays locked until its unit's ammunition runs out
-    (`PermanentPreemptiveActiveConditionType` 2, `AmmoEmpty`), then takes the
-    main skill's place after a transition of its condition's seconds, locking
-    the extra skills its row names incompatible; what the technology writes
-    then, `technology_effects.yaml` carries.
-    """
+    simulator's shape can state it."""
     if (kind != "skillDatas" or not skill["isPreemptive"] or not skill["isPreemptivePermanent"]
             or skill["permanentPreemptiveActiveConditionType"] != 2
             or skill["permanentPreemptiveActiveBuffID"]
             or skill["permanentPreemptiveExtraWeaponActiveBuffID"]
             or skill["damage"] or raw(skill["initialCoolDownTime"])
             or any(skill[field] for field in ("isLoadingType", "isDiffusion", "useSelfSplash"))):
-        return []
+        return None
     try:
-        attack = attack_lines(mech["id"], kind, skill, "base_damage: 0",
-                              skill["canAttackAngle"], "      ", angle_absent=360 * ONE)
+        attack = attack_data(mech["id"], kind, skill, 0,
+                             skill["canAttackAngle"], angle_absent=360 * ONE)
     except SystemExit:
-        return []
-    incompatible = ", ".join(str(id) for id in skill["permanentPreemptiveIncompatibleSkillID"])
-    return [
-        f"  - technology: {technology}",
-        f"    skill: {skill['id']}",
-        "    use_main_skill_range: false",
-        "    damage_by_level: []",
-        f"    damage_rate: {readable(skill['damageRate'])}",
-        "    preemptive:",
-        "      ammo_empty:",
-        f"        transition: {readable(skill['permanentPreemptiveActiveConditionParamFloat'])}",
-        f"        incompatible: [{incompatible}]",
-        "    attack:",
-    ] + attack
+        return None
+    return {
+        "technology": technology,
+        "skill": skill["id"],
+        "use_main_skill_range": False,
+        "damage_by_level": [],
+        "damage_rate": readable(skill["damageRate"]),
+        "preemptive": {
+            "ammo_empty": {
+                "transition": readable(skill["permanentPreemptiveActiveConditionParamFloat"]),
+                "incompatible": list(skill["permanentPreemptiveIncompatibleSkillID"]),
+            },
+        },
+        "attack": attack,
+    }
 
 
-def explosion_lines(mech, technology, skill, row):
+def explosion_data(mech, technology, skill, row):
     """An explosion skill an extra weapon technology adds as its unit's
-    permanent preemptive skill, when the simulator's shape can state it.
-
-    The skill stays locked until its unit's life falls to its condition's
-    share (`PermanentPreemptiveActiveConditionLifeController`), then takes the
-    main skill's place and writes its buff; its attack is the unit's own death
-    (`SuicideEffect`), and its explosion that death's effect
-    (`DeadExplosiveController`), dealing the life the unit had before it and
-    leaving a fire where it stood.
-    """
+    permanent preemptive skill, when the simulator's shape can state it."""
     if (row.get("rangeItemType", -1) != -1 or row.get("buffID")
             or row.get("energyShieldDamage", -1) != -1
             or any(raw(value) for value in row.get("fireLifeTime") or [])
             or raw(row.get("fogAttackRangeChangeRate")) or raw(row.get("allWeaponReduceDamageRate"))):
-        return []
+        return None
     if (not skill["isPreemptive"] or not skill["isPreemptivePermanent"]
             or skill["permanentPreemptiveActiveConditionType"] != 1
             or skill["permanentPreemptiveExtraWeaponActiveBuffID"]
@@ -505,189 +465,179 @@ def explosion_lines(mech, technology, skill, row):
             or (skill["hasDeadRangeItem"] and skill["deadRangeItemType"] != 0)
             or skill["damage"] or raw(skill["initialCoolDownTime"])
             or any(skill[field] for field in ("isLoadingType", "isDiffusion", "useSelfSplash"))):
-        return []
+        return None
     buff = buff_row(skill["permanentPreemptiveActiveBuffID"][0])
     if buff is None:
-        return []
+        return None
     try:
-        attack = attack_lines(mech["id"], "explosionSkillDatas", skill, "base_damage: 0",
-                              skill["canAttackAngle"], "      ", angle_absent=360 * ONE)
+        attack = attack_data(mech["id"], "explosionSkillDatas", skill, 0,
+                             skill["canAttackAngle"], angle_absent=360 * ONE)
     except SystemExit:
-        return []
-    lines = [
-        f"  - technology: {technology}",
-        f"    skill: {skill['id']}",
-        f"    use_main_skill_range: {boolean(row.get('useMainSkillRange', False))}",
-        "    damage_by_level: []",
-    ]
+        return None
+    entry = {
+        "technology": technology,
+        "skill": skill["id"],
+        "use_main_skill_range": bool(row.get("useMainSkillRange", False)),
+        "damage_by_level": [],
+    }
     if raw(skill["damageRate"]):
-        lines.append(f"    damage_rate: {readable(skill['damageRate'])}")
-    lines += [
-        "    preemptive:",
-        f"      life_below: {readable(skill['permanentPreemptiveActiveConditionParamFloat'])}",
-        "      buff:",
-    ] + buff_lines(buff, "        ")
-    lines += [
-        "    explosion:",
-        f"      damage: {EXPLOSION_DAMAGE[skill['explosiveDamageCondition']]}",
-        f"      damage_multiplier: {readable(skill['damageMultiplier'])}",
-        f"      friendly_fire: {boolean(skill['enableFriendlyFire'])}",
-    ]
+        entry["damage_rate"] = readable(skill["damageRate"])
+    entry["preemptive"] = {
+        "life_below": readable(skill["permanentPreemptiveActiveConditionParamFloat"]),
+        "buff": buff_data(buff),
+    }
+    explosion = {
+        "damage": EXPLOSION_DAMAGE[skill["explosiveDamageCondition"]],
+        "damage_multiplier": readable(skill["damageMultiplier"]),
+        "friendly_fire": bool(skill["enableFriendlyFire"]),
+    }
     if skill["hasDeadRangeItem"]:
-        lines.append(f"      dead_fire: {{life_time: {readable(skill['deadRangeItemLifeTime'])}, "
-                     f"radius: {grid(skill['deadRangeItemRange'], 1000)}}}")
-    return lines + ["    attack:"] + attack
+        explosion["dead_fire"] = {
+            "life_time": readable(skill["deadRangeItemLifeTime"]),
+            "radius": grid(skill["deadRangeItemRange"], 1000),
+        }
+    entry["explosion"] = explosion
+    entry["attack"] = attack
+    return entry
 
 
-def attack_lines(unit, kind, skill, damage_line, attack_angle, indent, angle_absent=None):
-    """A skill's attack, as `units/*.yaml` states it, each line indented.
-
-    `FightSkill.Init` takes a skill's attack angle from its own row where the
-    row sets one, and otherwise an extra skill's is the full circle and a main
-    skill's is its owner's: `attack_angle` is the owner's for a main skill,
-    and `angle_absent` what an extra skill without one of its own reads.
-    """
+def attack_data(unit, kind, skill, base_damage, attack_angle, angle_absent=None):
+    """A skill's attack, as `units/*.json` states it."""
     if angle_absent is not None and raw(attack_angle) <= 0:
         attack_angle = {"m_rawValue": angle_absent}
-    lines = [
-        f"  {damage_line}",
-        f"  min_range: {grid(skill['minAttackRange'], 1000)}",
-        f"  range: {grid(skill['attackRange'], 1000)}",
-        f"  attack_half_angle: {grid(attack_angle, 1000)}",
-        f"  targets: {{ground: {boolean(skill['canAttackGround'])}, air: {boolean(skill['canAttackAir'])}}}",
-        f"  lock_target: {boolean(skill['isLockTarget'])}",
-        f"  quick_switch_target: {boolean(skill['enableQuickSwitchTarget'])}",
-        "  timing:",
-        f"    interval: {grid(skill['attackDuration'], 2000)}",
-        f"    interval_offset: {grid(skill['attackDurationRandomValue'], 2000)}",
-        "    initial_cooldown: 0",
-        f"    prepare: {grid(skill['prepareTime'], 2000)}",
-        f"    attack_point: {grid(skill['attackPoint'], 2000)}",
-        f"    backswing: {grid(skill['attackBackswing'], 2000)}",
-        f"    cooling: {grid(skill['coolingTime'], 2000)}",
-        f"  splash_radius: {grid(skill['splashRange'], 1000)}",
-    ]
+    out = {
+        "base_damage": base_damage,
+        "min_range": grid(skill["minAttackRange"], 1000),
+        "range": grid(skill["attackRange"], 1000),
+        "attack_half_angle": grid(attack_angle, 1000),
+        "targets": {"ground": bool(skill["canAttackGround"]), "air": bool(skill["canAttackAir"])},
+        "lock_target": bool(skill["isLockTarget"]),
+        "quick_switch_target": bool(skill["enableQuickSwitchTarget"]),
+        "timing": {
+            "interval": grid(skill["attackDuration"], 2000),
+            "interval_offset": grid(skill["attackDurationRandomValue"], 2000),
+            "initial_cooldown": 0,
+            "prepare": grid(skill["prepareTime"], 2000),
+            "attack_point": grid(skill["attackPoint"], 2000),
+            "backswing": grid(skill["attackBackswing"], 2000),
+            "cooling": grid(skill["coolingTime"], 2000),
+        },
+        "splash_radius": grid(skill["splashRange"], 1000),
+    }
     if kind == "projectileSkillDatas":
         strength = skill["attackStrength"]
         if strength <= 0:
             strength = next(row["attackStrength"] for row in build_data.container()["mechDatas"] if row["id"] == unit)
-        lines.append(f"  projectile_strength: {strength}")
-    # `ProjectileSkillData.damageType`: a Vulcan's and a Fire Badger's hits
-    # are `EDamageType.Fire`, which sets alight the oil their splash reaches.
+        out["projectile_strength"] = strength
     if skill.get("damageType", 0) == DAMAGE_FIRE:
-        lines.append("  fire_damage: true")
-    lines += [
-        "  weapons:",
-        f"    mode: {WEAPON_MODES[skill['weaponMode']]}",
-        f"    indices: [{', '.join(str(weapon['index']) for weapon in skill['weapons'])}]",
-        f"    per_skill: {skill['weaponCountPerSkill']}",
-    ]
+        out["fire_damage"] = True
+    weapons = {
+        "mode": WEAPON_MODES[skill["weaponMode"]],
+        "indices": [weapon["index"] for weapon in skill["weapons"]],
+        "per_skill": skill["weaponCountPerSkill"],
+    }
     if skill["weaponMode"] == 1:
-        lines += [
-            f"    fusillade: {boolean(skill['isFusillade'])}",
-            f"    allow_same_target: {boolean(skill['canAttackSameTarget'])}",
-        ]
+        weapons["fusillade"] = bool(skill["isFusillade"])
+        weapons["allow_same_target"] = bool(skill["canAttackSameTarget"])
     if raw(skill["extraWeaponRotateSpeed"]):
-        lines.append(f"    rotation_speed: {grid(skill['extraWeaponRotateSpeed'], 1000)}")
+        weapons["rotation_speed"] = grid(skill["extraWeaponRotateSpeed"], 1000)
     if unit == FIXED_TO_BODY_UNIT:
-        lines.append("    fixed_to_body: true")
-    # A weapon whose arc is no wider than its rest straight ahead points as
-    # its unit does, as one that turns freely from it does when nothing else
-    # turns it: `FightWeapon` gives it no transform of its own, but for a
-    # standalone skill's, which has one and is held to that arc.
+        weapons["fixed_to_body"] = True
     fixed = [(weapon["defaultAngle"], weapon["rotateAngleLeft"], weapon["rotateAngleRight"]) == (0, 0, 0)
              for weapon in skill["weapons"]]
     if any(fixed) and not all(fixed):
         refuse(unit, "fixes some weapons straight ahead and not others")
     if skill["weaponMountNode"]:
-        lines.append(f"    mount: {WEAPON_MOUNTS[skill['weaponMountNode']]}")
+        weapons["mount"] = WEAPON_MOUNTS[skill["weaponMountNode"]]
     if (not all(fixed) or skill["weaponMode"] == 2) and any(
             (weapon["defaultAngle"], weapon["rotateAngleLeft"], weapon["rotateAngleRight"]) != (0, -1, -1)
             for weapon in skill["weapons"]):
-        lines.append("    arcs:")
+        arcs = []
         for weapon in skill["weapons"]:
-            arc = [f"default: {weapon['defaultAngle']}"]
+            arc = {"default": weapon["defaultAngle"]}
             for side, field in (("left", "rotateAngleLeft"), ("right", "rotateAngleRight")):
                 if weapon[field] >= 0:
-                    arc.append(f"{side}: {weapon[field]}")
-            lines.append(f"      - {{{', '.join(arc)}}}")
-    lines += [
-        f"  melee: {boolean(skill['isMeleeAttack'])}",
-        f"  crosses_shields: {boolean(skill['canCrossAdvancedShield'])}",
-    ]
-    # `SkillData.extraShieldAttackRange`: how much further than its range a
-    # skill reaches a shield, a Scorching Charge's 5 metres.
+                    arc[side] = weapon[field]
+            arcs.append(arc)
+        weapons["arcs"] = arcs
+    out["weapons"] = weapons
+    out["melee"] = bool(skill["isMeleeAttack"])
+    out["crosses_shields"] = bool(skill["canCrossAdvancedShield"])
     if raw(skill["extraShieldAttackRange"]):
-        lines.append(f"  extra_shield_range: {grid(skill['extraShieldAttackRange'], 1000)}")
+        out["extra_shield_range"] = grid(skill["extraShieldAttackRange"], 1000)
     if skill["useDefaultRotationSearchTarget"]:
-        lines.append("  default_rotation_search: true")
+        out["default_rotation_search"] = True
     if skill.get("useSelfSplash"):
-        lines.append("  self_splash: true")
+        out["self_splash"] = True
     if skill["isDiffusion"]:
-        lines.append(f"  diffusion: {{interval: {readable(skill['diffusionInteval'])}, "
-                     f"speed: {readable(skill['diffusionSpeed'])}}}")
+        out["diffusion"] = {
+            "interval": readable(skill["diffusionInteval"]),
+            "speed": readable(skill["diffusionSpeed"]),
+        }
     if skill["weaponMode"] == SIDE_ARM:
-        lines.append(f"  side_arm: {{search_range: {grid(skill['sideArmSearchRange'], 1000)}, "
-                     f"fire_delay: {grid(skill['sideArmFireDelay'], 2000)}}}")
-    lines.append("  path:")
+        out["side_arm"] = {
+            "search_range": grid(skill["sideArmSearchRange"], 1000),
+            "fire_delay": grid(skill["sideArmFireDelay"], 2000),
+        }
     if kind == "projectileSkillDatas":
         life = skill["maxLife"] or [0]
-        lines += [
-            "    type: projectile",
-            f"    count: {skill['projectileCount']}",
-            f"    release_interval: {grid(skill['projectileDuration'], 2000)}",
-            f"    speed: {grid(skill['bulletSpeed'], 1000)}",
-            f"    target_offset_radius: {grid(skill['randomTargetRange'], 1000)}",
-            f"    evenly_allocate_targets: {boolean(skill['isEvenlyAllocated'])}",
-            f"    extra_search_range: {grid(skill['extraSearchRange'], 1000)}",
-            f"    pre_flight_height: {grid(skill['preFlyHeight'], 1000)}",
-            f"    simulated_motion: {boolean(skill['isSimulateMode'])}",
-            f"    interceptible: {boolean(skill['canBeIntercept'])}",
-            f"    max_life: {life[0]}",
-        ]
+        out["path"] = {
+            "type": "projectile",
+            "count": skill["projectileCount"],
+            "release_interval": grid(skill["projectileDuration"], 2000),
+            "speed": grid(skill["bulletSpeed"], 1000),
+            "target_offset_radius": grid(skill["randomTargetRange"], 1000),
+            "evenly_allocate_targets": bool(skill["isEvenlyAllocated"]),
+            "extra_search_range": grid(skill["extraSearchRange"], 1000),
+            "pre_flight_height": grid(skill["preFlyHeight"], 1000),
+            "simulated_motion": bool(skill["isSimulateMode"]),
+            "interceptible": bool(skill["canBeIntercept"]),
+            "max_life": life[0],
+        }
     elif kind == "skillDatas":
-        lines.append("    type: direct")
+        out["path"] = {"type": "direct"}
     elif kind == "explosionSkillDatas":
-        lines.append("    type: suicide")
+        out["path"] = {"type": "suicide"}
     elif kind == "supportSkillDatas":
-        lines.append("    type: support")
+        out["path"] = {"type": "support"}
     elif kind == "aroundSkillData":
-        lines += [
-            "    type: around",
-            f"    select_radius: {grid(skill['radiusForSelectTarget'], 1000)}",
-            f"    target_count: {skill['targetNumCondition']}",
-        ]
+        out["path"] = {
+            "type": "around",
+            "select_radius": grid(skill["radiusForSelectTarget"], 1000),
+            "target_count": skill["targetNumCondition"],
+        }
     elif kind == "laserSkillDatas":
-        lines += [
-            "    type: laser",
-            f"    damage_multipliers: [{', '.join(ratio(value) for value in skill['damageMultiplier'])}]",
-        ]
+        out["path"] = {
+            "type": "laser",
+            "damage_multipliers": [ratio(value) for value in skill["damageMultiplier"]],
+        }
     elif kind == "controllBeamSkillDatas":
-        lines += [
-            "    type: control_beam",
-            f"    warmup_attack_count: {skill['prepareAttackCount']}",
-            f"    warmup_damage_multiplier: {single(skill['prepareAttackDamageMultiplier'])}",
-            f"    keeps_buffs: [{', '.join(str(buff) for buff in turn_kept_buffs())}]",
-        ]
+        out["path"] = {
+            "type": "control_beam",
+            "warmup_attack_count": skill["prepareAttackCount"],
+            "warmup_damage_multiplier": single(skill["prepareAttackDamageMultiplier"]),
+            "keeps_buffs": list(turn_kept_buffs()),
+        }
     elif kind == "sweepSkillDatas":
         if len(skill["unitRadiusList"]) != len(skill["maxDamageTimesList"]):
             refuse(unit, "sweep lists a hit cap for other than each unit radius")
-        lines += [
-            "    type: sweep",
-            f"    perpendicular: {boolean(skill['isPerpendicular'])}",
-            f"    length: {skill['sweepLength']}",
-            f"    width: {skill['sweepWidth']}",
-            f"    sweeps: {skill['sweepTimes']}",
-            f"    damage_times: {skill['damageTimes']}",
-            f"    damage_interval: {readable(skill['damageInteval'])}",
-            f"    damage_delay: {readable(skill['damageDelay'])}",
-            "    hit_caps:",
-        ]
-        for radius, hits in zip(skill["unitRadiusList"], skill["maxDamageTimesList"]):
-            lines.append(f"      - {{radius: {readable(radius)}, hits: {hits}}}")
+        out["path"] = {
+            "type": "sweep",
+            "perpendicular": bool(skill["isPerpendicular"]),
+            "length": skill["sweepLength"],
+            "width": skill["sweepWidth"],
+            "sweeps": skill["sweepTimes"],
+            "damage_times": skill["damageTimes"],
+            "damage_interval": readable(skill["damageInteval"]),
+            "damage_delay": readable(skill["damageDelay"]),
+            "hit_caps": [
+                {"radius": readable(radius), "hits": hits}
+                for radius, hits in zip(skill["unitRadiusList"], skill["maxDamageTimesList"])
+            ],
+        }
     else:
         refuse(unit, f"main skill is a {kind} row")
-    return [indent + line[2:] for line in lines]
+    return out
 
 
 def main():
@@ -702,7 +652,7 @@ def main():
     melee_rows = {row["id"]: row for row in build_data.level0("TechnologyGroupData")["meleeModeTechData"]
                   if not row.get("isTestData") and build_data.in_standard(row)}
     researched = {}
-    for entry in yaml.safe_load(UNIT_TECHS.read_text())["units"]:
+    for entry in catalog_metadata.load_staging(UNIT_TECHS)["units"]:
         researched[entry["unit_id"]] = [tech["id"] for tech in entry["technologies"]]
     rvos = build_data.shared("RVOControllerFixed")
     # The units a researched technology's support skill makes, and those a
@@ -724,11 +674,11 @@ def main():
 
     UNITS.mkdir(parents=True, exist_ok=True)
     files = {
-        uid: UNITS / f"{name}.yaml"
+        uid: UNITS / f"{name}.json"
         for uid, (name, _) in catalog_metadata.UNIT_SPECS.items()
     }
     for uid, name in catalog_metadata.SPAWNED_UNIT_NAMES.items():
-        files[uid] = UNITS / f"{name}.yaml"
+        files[uid] = UNITS / f"{name}.json"
     written, differing = 0, []
     for unit, path in sorted(files.items()):
         type_name = build_data.snake(names[unit]["en"])
@@ -747,10 +697,10 @@ def main():
         text = render(mechs[unit], cards[unit], kind, skill, rvos[mechs[unit]["prefabName"]], type_name,
                       extra_weapons, unit in summoned)
         if arguments.check:
-            if path.read_text() != text:
+            if not path.exists() or path.read_text(encoding="utf-8") != text:
                 differing.append(path.name)
         else:
-            path.write_text(text)
+            path.write_text(text, encoding="utf-8")
             written += 1
     unconfigured = [
         f"{unit} {names.get(unit, {}).get('en', '?')}"

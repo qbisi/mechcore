@@ -29,7 +29,7 @@ by the JSON-RPC `catalog` method of `mechcore rpc`.
 Regenerate or verify the active [`GAME_VERSION`](../GAME_VERSION) shards with:
 
 ```sh
-uv run --with pyyaml python3 scripts/extract/build-catalog.py --check
+python3 scripts/extract/build-catalog.py --check
 ```
 
 `scripts/check/check-docs.py` verifies that all required catalog files exist,

@@ -7,15 +7,17 @@ the shards under `catalogs/`.
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
 SCHEMA_VERSION = 1
 
 
 def extract_dir(build: str | None = None) -> Path:
-    """Return the staging directory for intermediate extracted YAML files.
+    """Return the staging directory for intermediate extracted JSON files.
 
     Honors `MECHCORE_EXTRACT_DIR` when invoked by `build-catalog.py`, and
     otherwise defaults to `work/extract/<build>` (never `config/`).
@@ -25,6 +27,29 @@ def extract_dir(build: str | None = None) -> Path:
         return Path(override)
     version = build or (ROOT / "GAME_VERSION").read_text(encoding="utf-8").strip()
     return ROOT / "work" / "extract" / version
+
+
+def dump_staging(data: Any) -> str:
+    """Render a staging document as pretty UTF-8 JSON."""
+    return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+
+
+def write_staging(path: Path, data: Any) -> str:
+    """Write a staging JSON file and return the rendered text."""
+    text = dump_staging(data)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return text
+
+
+def load_staging(path: Path) -> Any:
+    """Read a staging JSON file."""
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def int_keys(mapping: dict[str, Any]) -> dict[int, Any]:
+    """Convert JSON string object keys back to integers."""
+    return {int(k): v for k, v in mapping.items()}
 
 TICK_RATE = 20
 MAX_FIGHT_TICKS = 2360
