@@ -55,10 +55,11 @@ def query(mechcore, recording, sql):
 
 
 def unit_names():
-    """Unit type id to the canonical name in catalogs/<GAME_VERSION>.json."""
-    version = (ROOT / "GAME_VERSION").read_text(encoding="utf-8").strip()
-    catalog = json.loads((ROOT / "catalogs" / f"{version}.json").read_text(encoding="utf-8"))
-    return {int(spec["id"]): name for name, spec in catalog["units"].items()}
+    """Unit type id to the canonical name in catalogs/."""
+    if str(ROOT / "scripts") not in sys.path:
+        sys.path.insert(0, str(ROOT / "scripts"))
+    import build_data
+    return {int(spec["id"]): name for name, spec in build_data.load_catalog()["units"].items()}
 
 
 def main():

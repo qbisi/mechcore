@@ -8,7 +8,7 @@ import {fileURLToPath} from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const read = path => readFileSync(join(root,path),'utf8');
-const catalog = JSON.parse(read('catalogs/'+read('GAME_VERSION').trim()+'.json'));
+const catalog = JSON.parse(read('catalogs/units.json'));
 const models = Object.entries(catalog.units).map(([kind,u]) => ({
   kind, id:u.id, air:u.domain === 'air', travel:u.move_speed,
   direct:u.attack.path.type !== 'projectile',

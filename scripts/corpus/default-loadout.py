@@ -15,7 +15,6 @@ Requires PyYAML.
 
 import argparse
 from collections import Counter, defaultdict
-import json
 from pathlib import Path
 import re
 import sys
@@ -24,6 +23,10 @@ import yaml
 
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT / "scripts") not in sys.path:
+    sys.path.insert(0, str(ROOT / "scripts"))
+import build_data  # noqa: E402
+
 LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 
 
@@ -49,8 +52,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("corpus", type=Path)
     args = parser.parse_args()
-    version = (ROOT / "GAME_VERSION").read_text().strip()
-    catalog = json.loads((ROOT / "catalogs" / f"{version}.json").read_text(encoding="utf-8"))
+    version = build_data.configured_build()
+    catalog = build_data.load_catalog()
     full = {
         unit: [
             tech_name

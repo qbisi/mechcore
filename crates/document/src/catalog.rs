@@ -1,7 +1,7 @@
 //! Build-pinned tables: which native ID a public type name denotes, and back.
 //!
 //! Every entry here is loaded from the active [`crate::CompiledCatalog`]
-//! (built from `catalogs/<build>.json`). A document names types in public
+//! Static layout catalogs (built from `catalogs/`). A document names types in public
 //! words, and everything that has to reach the game resolves them here.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

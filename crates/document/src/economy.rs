@@ -1,6 +1,6 @@
 //! What a decision costs, and what a round pays out.
 //!
-//! Prices and payouts come from the active `catalogs/<build>.json`.
+//! Prices and payouts come from the single active catalog under `catalogs/`.
 //! A price is never inferred: a decision this build has no price for is an
 //! error rather than a zero, because a ledger that quietly prices something at
 //! nothing closes by accident.
@@ -29,11 +29,9 @@ pub const fn version() -> &'static str {
     env!("MECHCORE_VERSION")
 }
 
-/// Default build version when a document omits `build`/`game_build`: uses the active
-/// thread-local catalog scope when set, or `GAME_VERSION` otherwise.
+/// Default build version when a document omits `build`/`game_build`.
 pub(crate) fn this_build() -> String {
-    CompiledCatalog::active()
-        .map_or_else(|| game_build().to_owned(), |catalog| catalog.build.clone())
+    game_build().to_owned()
 }
 
 /// Whether a layout or fight writer leaves the build out: when it is this
@@ -41,6 +39,26 @@ pub(crate) fn this_build() -> String {
 /// written only where it differs from `GAME_VERSION`.
 pub(crate) fn is_this_build(stated: &str) -> bool {
     stated == game_build()
+}
+
+/// Validates that an optional document `build` / `game_build` targets the single
+/// active `GAME_VERSION`.
+///
+/// # Errors
+///
+/// Rejects empty strings and builds other than `GAME_VERSION`.
+pub fn require_current_build(stated: Option<&str>) -> Result<String, String> {
+    let expected = game_build();
+    match stated {
+        None => Ok(expected.to_owned()),
+        Some(build) if build == expected => Ok(build.to_owned()),
+        Some(build) if build.trim().is_empty() => Err(format!(
+            "game build must not be empty (supported build: {expected})"
+        )),
+        Some(build) => Err(format!(
+            "unsupported game build {build}: this binary targets {expected}; run `mechcore upgrade` to migrate older documents"
+        )),
+    }
 }
 
 /// The prices and payouts of one build.

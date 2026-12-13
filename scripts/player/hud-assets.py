@@ -267,7 +267,7 @@ def arguments(parser) -> None:
 def main() -> None:
     args = build_data.arguments(__doc__, arguments)
     targets = set(args.only)
-    catalog = json.loads((ROOT / "catalogs" / f"{build_data.build()}.json").read_text(encoding="utf-8"))
+    catalog = build_data.load_catalog()
 
     if "officers" in targets:
         payload, summary = build_officers(catalog)

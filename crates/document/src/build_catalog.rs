@@ -1,9 +1,10 @@
-//! Lossless, versioned build catalog schema (`catalogs/<build>.json`).
+//! Lossless single-version build catalog schema assembled from `catalogs/`.
 //!
-//! A [`BuildCatalog`] is the single static source of truth for one game build:
+//! A [`BuildCatalog`] is the single static source of truth for `GAME_VERSION`:
 //! it carries all combat, economy, deployment, reinforcement, opening, map,
 //! tower, naming, and localization tables with native IDs inlined on every
-//! entity, and is served directly by `mechcore rpc catalog`.
+//! entity, merged with `catalogs/retired.json` (cards removed from the active
+//! 1v1 pool whose mechanics remain supported), and is served by `mechcore rpc`.
 
 use std::collections::BTreeMap;
 
@@ -13,7 +14,7 @@ use crate::economy::{Cooldown, Officer as OfficerEconomy, ReinforceLevel, RoundS
 use crate::layout::Position;
 use crate::targets::UnitSize;
 
-/// Schema version of the `catalogs/<build>.json` format.
+/// Schema version of the `catalogs/` format.
 pub const SCHEMA_VERSION: u32 = 1;
 
 #[allow(
@@ -68,14 +69,12 @@ fn is_default_cycle(value: &CycleBlock) -> bool {
     *value == CycleBlock::default()
 }
 
-/// Complete static catalog for one game build.
+/// Complete static catalog for the active game build (`GAME_VERSION`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BuildCatalog {
     pub schema_version: u32,
     pub build: String,
-    #[serde(default)]
-    pub rules: BuildRules,
     pub constants: BuildConstants,
     pub bindings: SemanticBindings,
     pub units: BTreeMap<String, UnitSpec>,
@@ -101,37 +100,330 @@ pub struct BuildCatalog {
     pub reinforcements: ReinforcementSpec,
 }
 
-include!(concat!(env!("OUT_DIR"), "/embedded_catalogs.rs"));
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MetaShard {
+    schema_version: u32,
+    build: String,
+    constants: BuildConstants,
+    bindings: SemanticBindings,
+    #[serde(default)]
+    extra_reactor_scores: BTreeMap<u32, Vec<i32>>,
+    tower: TowerSpec,
+    constructions: BTreeMap<String, ConstructionSpec>,
+    #[serde(default)]
+    extra_constructions: Vec<ConstructionRow>,
+    contraptions: BTreeMap<String, ContraptionSpec>,
+    blueprints: BTreeMap<String, BlueprintSpec>,
+    energy_tower_skills: BTreeMap<String, EnergyTowerSkillSpec>,
+    advance_teams: BTreeMap<String, AdvanceTeamSpec>,
+    opening: OpeningSpec,
+}
 
-impl BuildCatalog {
-    /// Returns all `(build, raw_json)` catalogs discovered under `catalogs/*.json`.
-    #[must_use]
-    pub const fn embedded_catalog_texts() -> &'static [(&'static str, &'static str)] {
-        EMBEDDED_CATALOGS
-    }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UnitsShard {
+    units: BTreeMap<String, UnitSpec>,
+}
 
-    /// Returns the embedded default build's raw JSON text.
-    #[must_use]
-    pub const fn embedded_json() -> &'static str {
-        include_str!(env!("MECHCORE_CATALOG_PATH"))
-    }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TechnologiesShard {
+    technologies: BTreeMap<String, BTreeMap<String, TechnologySpec>>,
+}
 
-    /// Parses and validates the embedded build catalog.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MapsShard {
+    maps: MapsSpec,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CommanderSkillsShard {
+    commander_skills: BTreeMap<String, CommanderSkillSpec>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EquipmentsShard {
+    equipments: BTreeMap<String, EquipmentSpec>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OfficersShard {
+    officers: BTreeMap<String, OfficerSpec>,
+    #[serde(default)]
+    supply_reinforcement_officers: Vec<SupplyReinforcementOfficer>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReinforcementsShard {
+    unit_reinforcements: Vec<UnitReinforcementSpec>,
+    reinforcements: ReinforcementSpec,
+}
+
+/// Historical entity slug renames used by `mechcore upgrade` and old-build projections.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AliasesCatalog {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub units: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub technologies: BTreeMap<String, BTreeMap<String, String>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub equipments: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub officers: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub commander_skills: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub constructions: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub contraptions: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub blueprints: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub energy_tower_skills: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub advance_teams: BTreeMap<String, String>,
+}
+
+impl AliasesCatalog {
+    /// Parses the embedded `catalogs/aliases.json`.
     ///
     /// # Errors
     ///
-    /// Returns an error if the embedded JSON fails schema validation or does
-    /// not match `GAME_VERSION`.
+    /// Returns an error if the JSON does not match [`AliasesCatalog`].
     pub fn embedded() -> Result<Self, String> {
-        let catalog = Self::from_json(Self::embedded_json())?;
-        let expected = crate::economy::game_build();
-        if catalog.build != expected {
+        serde_json::from_str(include_str!("../../../catalogs/aliases.json"))
+            .map_err(|error| format!("invalid catalogs/aliases.json: {error}"))
+    }
+
+    fn resolve_map<'a>(map: &'a BTreeMap<String, String>, name: &'a str) -> &'a str {
+        let mut current = name;
+        for _ in 0..8 {
+            let Some(next) = map.get(current) else {
+                break;
+            };
+            current = next.as_str();
+        }
+        current
+    }
+
+    #[must_use]
+    pub fn unit<'a>(&'a self, name: &'a str) -> &'a str {
+        Self::resolve_map(&self.units, name)
+    }
+
+    #[must_use]
+    pub fn technology<'a>(&'a self, unit: &str, name: &'a str) -> &'a str {
+        self.technologies
+            .get(unit)
+            .map_or(name, |map| Self::resolve_map(map, name))
+    }
+
+    #[must_use]
+    pub fn equipment<'a>(&'a self, name: &'a str) -> &'a str {
+        Self::resolve_map(&self.equipments, name)
+    }
+
+    #[must_use]
+    pub fn officer<'a>(&'a self, name: &'a str) -> &'a str {
+        Self::resolve_map(&self.officers, name)
+    }
+
+    #[must_use]
+    pub fn commander_skill<'a>(&'a self, name: &'a str) -> &'a str {
+        Self::resolve_map(&self.commander_skills, name)
+    }
+
+    #[must_use]
+    pub fn construction<'a>(&'a self, name: &'a str) -> &'a str {
+        Self::resolve_map(&self.constructions, name)
+    }
+
+    #[must_use]
+    pub fn contraption<'a>(&'a self, name: &'a str) -> &'a str {
+        Self::resolve_map(&self.contraptions, name)
+    }
+
+    #[must_use]
+    pub fn blueprint<'a>(&'a self, name: &'a str) -> &'a str {
+        Self::resolve_map(&self.blueprints, name)
+    }
+
+    #[must_use]
+    pub fn energy_tower_skill<'a>(&'a self, name: &'a str) -> &'a str {
+        Self::resolve_map(&self.energy_tower_skills, name)
+    }
+
+    #[must_use]
+    pub fn advance_team<'a>(&'a self, name: &'a str) -> &'a str {
+        Self::resolve_map(&self.advance_teams, name)
+    }
+
+    /// Resolves an ordinary reinforcement card name (officer, equipment, or commander skill).
+    #[must_use]
+    pub fn ordinary_card<'a>(&'a self, name: &'a str) -> &'a str {
+        let mapped = self.officer(name);
+        if mapped != name {
+            return mapped;
+        }
+        let mapped = self.equipment(name);
+        if mapped != name {
+            return mapped;
+        }
+        self.commander_skill(name)
+    }
+}
+
+/// Reinforcement cards removed from the active 1v1 dealing pool whose mechanics remain supported.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RetiredCatalog {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unit_reinforcements: Vec<UnitReinforcementSpec>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub equipments: BTreeMap<String, EquipmentSpec>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub officers: BTreeMap<String, OfficerSpec>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub commander_skills: BTreeMap<String, CommanderSkillSpec>,
+}
+
+impl RetiredCatalog {
+    /// Parses the embedded `catalogs/retired.json`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the JSON does not match [`RetiredCatalog`].
+    pub fn embedded() -> Result<Self, String> {
+        serde_json::from_str(include_str!("../../../catalogs/retired.json"))
+            .map_err(|error| format!("invalid catalogs/retired.json: {error}"))
+    }
+}
+
+impl BuildCatalog {
+    /// Parses and assembles the single active embedded build catalog from the eight
+    /// shards under `catalogs/`, merging retired cards from `catalogs/retired.json`
+    /// without adding them to the active 1v1 dealing pools.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if any shard or retired manifest fails schema validation
+    /// or `meta.json` does not match `GAME_VERSION`.
+    pub fn embedded() -> Result<Self, String> {
+        let meta: MetaShard = serde_json::from_str(include_str!("../../../catalogs/meta.json"))
+            .map_err(|error| format!("invalid catalogs/meta.json: {error}"))?;
+        if meta.schema_version != SCHEMA_VERSION {
             return Err(format!(
-                "embedded build catalog targets {}, expected GAME_VERSION {expected}",
-                catalog.build
+                "unsupported build catalog schema_version {}, expected {SCHEMA_VERSION}",
+                meta.schema_version
             ));
         }
+        let expected = crate::economy::game_build();
+        if meta.build != expected {
+            return Err(format!(
+                "embedded build catalog targets {}, expected GAME_VERSION {expected}",
+                meta.build
+            ));
+        }
+        let units: UnitsShard = serde_json::from_str(include_str!("../../../catalogs/units.json"))
+            .map_err(|error| format!("invalid catalogs/units.json: {error}"))?;
+        let technologies: TechnologiesShard =
+            serde_json::from_str(include_str!("../../../catalogs/technologies.json"))
+                .map_err(|error| format!("invalid catalogs/technologies.json: {error}"))?;
+        let maps: MapsShard = serde_json::from_str(include_str!("../../../catalogs/maps.json"))
+            .map_err(|error| format!("invalid catalogs/maps.json: {error}"))?;
+        let commander_skills: CommanderSkillsShard =
+            serde_json::from_str(include_str!("../../../catalogs/commander_skills.json"))
+                .map_err(|error| format!("invalid catalogs/commander_skills.json: {error}"))?;
+        let equipments: EquipmentsShard =
+            serde_json::from_str(include_str!("../../../catalogs/equipments.json"))
+                .map_err(|error| format!("invalid catalogs/equipments.json: {error}"))?;
+        let officers: OfficersShard =
+            serde_json::from_str(include_str!("../../../catalogs/officers.json"))
+                .map_err(|error| format!("invalid catalogs/officers.json: {error}"))?;
+        let reinforcements: ReinforcementsShard =
+            serde_json::from_str(include_str!("../../../catalogs/reinforcements.json"))
+                .map_err(|error| format!("invalid catalogs/reinforcements.json: {error}"))?;
+
+        let mut catalog = Self {
+            schema_version: meta.schema_version,
+            build: meta.build,
+            constants: meta.constants,
+            bindings: meta.bindings,
+            units: units.units,
+            extra_reactor_scores: meta.extra_reactor_scores,
+            tower: meta.tower,
+            maps: maps.maps,
+            constructions: meta.constructions,
+            extra_constructions: meta.extra_constructions,
+            contraptions: meta.contraptions,
+            commander_skills: commander_skills.commander_skills,
+            technologies: technologies.technologies,
+            equipments: equipments.equipments,
+            officers: officers.officers,
+            supply_reinforcement_officers: officers.supply_reinforcement_officers,
+            blueprints: meta.blueprints,
+            energy_tower_skills: meta.energy_tower_skills,
+            advance_teams: meta.advance_teams,
+            unit_reinforcements: reinforcements.unit_reinforcements,
+            opening: meta.opening,
+            reinforcements: reinforcements.reinforcements,
+        };
+
+        let retired = RetiredCatalog::embedded()?;
+        catalog.merge_retired(retired)?;
         Ok(catalog)
+    }
+
+    fn merge_retired(&mut self, retired: RetiredCatalog) -> Result<(), String> {
+        let mut unit_ids: std::collections::BTreeSet<i32> =
+            self.unit_reinforcements.iter().map(|row| row.id).collect();
+        for mut row in retired.unit_reinforcements {
+            if !unit_ids.insert(row.id) {
+                return Err(format!(
+                    "retired unit_reinforcement id {} duplicates an active entry",
+                    row.id
+                ));
+            }
+            row.retired = true;
+            self.unit_reinforcements.push(row);
+        }
+        self.unit_reinforcements.sort_by_key(|row| row.id);
+
+        for (name, mut spec) in retired.equipments {
+            if self.equipments.contains_key(&name) {
+                return Err(format!(
+                    "retired equipment {name:?} duplicates an active entry"
+                ));
+            }
+            spec.retired = true;
+            self.equipments.insert(name, spec);
+        }
+        for (name, mut spec) in retired.officers {
+            if self.officers.contains_key(&name) {
+                return Err(format!(
+                    "retired officer {name:?} duplicates an active entry"
+                ));
+            }
+            spec.retired = true;
+            self.officers.insert(name, spec);
+        }
+        for (name, mut spec) in retired.commander_skills {
+            if self.commander_skills.contains_key(&name) {
+                return Err(format!(
+                    "retired commander_skill {name:?} duplicates an active entry"
+                ));
+            }
+            spec.retired = true;
+            self.commander_skills.insert(name, spec);
+        }
+        Ok(())
     }
 
     /// Parses and validates a [`BuildCatalog`] from JSON text.
@@ -151,22 +443,6 @@ impl BuildCatalog {
         }
         Ok(catalog)
     }
-}
-
-/// Explicit semantic rule switches for cross-version behavioral compatibility.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct BuildRules {
-    #[serde(default)]
-    pub policy: RulePolicy,
-}
-
-/// Named behavioral rule era for engine switches when a game build refactors a mechanic.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RulePolicy {
-    #[default]
-    V2_0,
 }
 
 /// Match-wide and fight-wide static constants.
@@ -1020,6 +1296,8 @@ pub struct CommanderSkillSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deployment: Option<BattleSkillDeploymentSpec>,
     pub effect: CommanderSkillEffectSpec,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub retired: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1692,6 +1970,8 @@ pub struct EquipmentSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub card: Option<CardEconomy>,
     pub effect: EquipmentEffectRow,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub retired: bool,
 }
 
 /// Lossless `EquipmentData` combat effect fields.
@@ -1844,6 +2124,8 @@ pub struct OfficerSpec {
     pub economy: Option<OfficerEconomy>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effect: Option<OfficerEffectRow>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub retired: bool,
 }
 
 /// Late-round supply reinforcement card (`Supply Reinforcements`, IDs 50008..50013).
@@ -1962,6 +2244,8 @@ pub struct UnitReinforcementSpec {
     pub squads: i32,
     pub level: i32,
     pub from_round: i32,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub retired: bool,
 }
 
 /// Match opening initialization tables.
@@ -2054,7 +2338,7 @@ pub struct ReinforcementUnitCostSpec {
 
 #[cfg(test)]
 mod tests {
-    use super::BuildCatalog;
+    use super::{AliasesCatalog, BuildCatalog, RetiredCatalog};
 
     #[test]
     fn embedded_build_catalog_parses_and_roundtrips() {
@@ -2070,26 +2354,32 @@ mod tests {
         assert_eq!(catalog.energy_tower_skills.len(), 5);
         assert_eq!(catalog.advance_teams.len(), 29);
 
+        let retired = RetiredCatalog::embedded().expect("retired catalog parses");
+        assert_eq!(
+            catalog
+                .unit_reinforcements
+                .iter()
+                .filter(|row| row.retired)
+                .count(),
+            retired.unit_reinforcements.len()
+        );
+        // Active 1v1 dealing table never includes retired unit reinforcement cards.
+        for row in &retired.unit_reinforcements {
+            assert!(!catalog.reinforcements.units.contains_key(&row.id));
+        }
+
+        let aliases = AliasesCatalog::embedded().expect("aliases catalog parses");
+        assert_eq!(
+            aliases.equipment("secondary_heavy_armor"),
+            "basic_heavy_armor"
+        );
+        assert_eq!(
+            aliases.officer("secondary_equipment_expert"),
+            "basic_equipment_specialist"
+        );
+
         let serialized = serde_json::to_string(&catalog).expect("catalog serializes");
         let reparsed = BuildCatalog::from_json(&serialized).expect("round-tripped catalog parses");
         assert_eq!(catalog, reparsed);
-    }
-
-    #[test]
-    fn all_embedded_catalogs_match_filenames_and_roundtrip() {
-        let entries = BuildCatalog::embedded_catalog_texts();
-        assert!(
-            entries
-                .iter()
-                .any(|(build, _)| *build == crate::economy::game_build())
-        );
-        for &(build, json) in entries {
-            let parsed = BuildCatalog::from_json(json)
-                .unwrap_or_else(|err| panic!("embedded catalog {build} failed to parse: {err}"));
-            assert_eq!(parsed.build, build);
-            let roundtrip = BuildCatalog::from_json(&serde_json::to_string(&parsed).unwrap())
-                .expect("round-trip");
-            assert_eq!(parsed, roundtrip);
-        }
     }
 }

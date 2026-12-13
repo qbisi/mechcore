@@ -746,31 +746,16 @@ impl ObservationPlan {
         layout: &mechcore_document::Layout,
         cancel: &AtomicBool,
     ) -> Result<Observation> {
-        let catalog = crate::SimulationCatalogRegistry::embedded()?.get(&layout.game_build)?;
-        self.run_with_catalog(catalog, layout, cancel)
+        self.run_with_parallelism(layout, cancel, crate::Parallelism::Serial)
     }
 
-    /// Runs the plan on the supplied deployment in memory against an explicit catalog.
+    /// Runs the plan on the supplied deployment in memory with the given intra-fight
+    /// parallelism policy.
     ///
     /// # Errors
     /// Reports compilation, simulation, observation or cancellation failures.
-    pub fn run_with_catalog(
-        self,
-        catalog: &crate::SimulationCatalog,
-        layout: &mechcore_document::Layout,
-        cancel: &AtomicBool,
-    ) -> Result<Observation> {
-        self.run_with_catalog_and_parallelism(catalog, layout, cancel, crate::Parallelism::Serial)
-    }
-
-    /// Runs the plan on the supplied deployment in memory against an explicit catalog and
-    /// intra-fight parallelism policy.
-    ///
-    /// # Errors
-    /// Reports compilation, simulation, observation or cancellation failures.
-    pub fn run_with_catalog_and_parallelism(
+    pub fn run_with_parallelism(
         mut self,
-        catalog: &crate::SimulationCatalog,
         layout: &mechcore_document::Layout,
         cancel: &AtomicBool,
         parallelism: crate::Parallelism,
@@ -778,96 +763,95 @@ impl ObservationPlan {
         if cancel.load(AtomicOrdering::Relaxed) {
             return Err(Error::cancelled("simulation cancelled"));
         }
-        catalog.document.scope_if_needed(|| {
-            let zero = matches!(self.until, Until::Tick(0));
-            let (_, compiled) =
-                crate::layout::compile_deployment(layout.clone().normalized(), catalog, zero)?;
-            let seed = layout
-                .seed
-                .ok_or_else(|| Error::new("arena simulation requires the match seed"))?;
-            let mut values = self.previews(&compiled, layout, catalog, seed)?;
-            if zero && values.len() == self.collectors.len() && !values.is_empty() {
-                return Ok(Observation {
-                    tick: 0,
-                    settled: false,
-                    stop: json!(self.until),
-                    values,
-                    evidence: None,
-                });
-            }
-            let mut sim = Simulation::new_unprepared_with_catalog(&compiled, catalog, seed)?;
-            sim.parallelism = parallelism;
-            sim.prepare_and_enter_fight()?;
-            let query_events = self.until.needs_events()
-                || self.collectors.values().any(|c| {
-                    !matches!(
-                        c.spec,
-                        Collect::Preset(Preset::Preview | Preset::CoreDamage | Preset::Outcome)
-                            | Collect::AtStop { .. }
-                    )
-                });
-            let mut observer = BattleObserver::new(&self, &sim, query_events);
-            let mut reason = self.until.reason(0, &[], &sim);
-            let (tick, settled) = if self.until.matches(0, &[], &sim) {
-                (0, false)
-            } else {
-                let (tick, end) = advance_fight(&mut sim, |sim, tick, events, _| {
-                    if cancel.load(AtomicOrdering::Relaxed) {
-                        return Err(Error::cancelled("simulation cancelled"));
-                    }
-                    let events = &events.events;
-                    let terminal = sim.ready_to_finish() || u64::from(tick) == fight_ticks();
-                    observer.snapshots(sim, tick, events, terminal);
-                    if query_events {
-                        observer.events(&mut self, tick, events);
-                    }
-                    if !terminal && self.until.matches(tick, events, sim) {
-                        reason = self.until.reason(tick, events, sim);
-                        return Ok(true);
-                    }
-                    Ok(false)
-                })?;
-                (tick, end != "observer")
-            };
-            if settled {
-                reason = json!("fight_end");
-            }
-            for (name, c) in self.collectors {
-                match &c.spec {
-                    Collect::Preset(Preset::CoreDamage) if settled => {
-                        let [b, r] = sim.ending.scores;
-                        let (blue, red) = mechcore_document::reactor_damage::damage(
-                            i64::from(b),
-                            i64::from(r),
-                        );
-                        values.insert(name, json!({"blue":blue,"red":red}));
-                    }
-                    Collect::Preset(Preset::OpeningDeaths) => {
-                        let units = observer
-                            .opening_deaths
-                            .iter()
-                            .map(|(id, tick)| {
-                                json!({"object": ObjectRef::new(ObjectKind::Unit, observer.numbering.unit(*id)),
-                                       "first_death_tick": tick})
-                            })
-                            .collect::<Vec<_>>();
-                        values.insert(name, Value::Array(units));
-                    }
-                    _ => {
-                        if let Some(v) = c.finish(&sim) {
-                            values.insert(name, v);
-                        }
+        mechcore_document::economy::require_current_build(Some(&layout.game_build))
+            .map_err(Error::new)?;
+        let catalog = crate::SimulationCatalog::embedded()?;
+        let zero = matches!(self.until, Until::Tick(0));
+        let (_, compiled) =
+            crate::layout::compile_deployment(layout.clone().normalized(), catalog, zero)?;
+        let seed = layout
+            .seed
+            .ok_or_else(|| Error::new("arena simulation requires the match seed"))?;
+        let mut values = self.previews(&compiled, layout, catalog, seed)?;
+        if zero && values.len() == self.collectors.len() && !values.is_empty() {
+            return Ok(Observation {
+                tick: 0,
+                settled: false,
+                stop: json!(self.until),
+                values,
+                evidence: None,
+            });
+        }
+        let mut sim = Simulation::new_unprepared_with_catalog(&compiled, catalog, seed)?;
+        sim.parallelism = parallelism;
+        sim.prepare_and_enter_fight()?;
+        let query_events = self.until.needs_events()
+            || self.collectors.values().any(|c| {
+                !matches!(
+                    c.spec,
+                    Collect::Preset(Preset::Preview | Preset::CoreDamage | Preset::Outcome)
+                        | Collect::AtStop { .. }
+                )
+            });
+        let mut observer = BattleObserver::new(&self, &sim, query_events);
+        let mut reason = self.until.reason(0, &[], &sim);
+        let (tick, settled) = if self.until.matches(0, &[], &sim) {
+            (0, false)
+        } else {
+            let (tick, end) = advance_fight(&mut sim, |sim, tick, events, _| {
+                if cancel.load(AtomicOrdering::Relaxed) {
+                    return Err(Error::cancelled("simulation cancelled"));
+                }
+                let events = &events.events;
+                let terminal = sim.ready_to_finish() || u64::from(tick) == fight_ticks();
+                observer.snapshots(sim, tick, events, terminal);
+                if query_events {
+                    observer.events(&mut self, tick, events);
+                }
+                if !terminal && self.until.matches(tick, events, sim) {
+                    reason = self.until.reason(tick, events, sim);
+                    return Ok(true);
+                }
+                Ok(false)
+            })?;
+            (tick, end != "observer")
+        };
+        if settled {
+            reason = json!("fight_end");
+        }
+        for (name, c) in self.collectors {
+            match &c.spec {
+                Collect::Preset(Preset::CoreDamage) if settled => {
+                    let [b, r] = sim.ending.scores;
+                    let (blue, red) =
+                        mechcore_document::reactor_damage::damage(i64::from(b), i64::from(r));
+                    values.insert(name, json!({"blue":blue,"red":red}));
+                }
+                Collect::Preset(Preset::OpeningDeaths) => {
+                    let units = observer
+                        .opening_deaths
+                        .iter()
+                        .map(|(id, tick)| {
+                            json!({"object": ObjectRef::new(ObjectKind::Unit, observer.numbering.unit(*id)),
+                                   "first_death_tick": tick})
+                        })
+                        .collect::<Vec<_>>();
+                    values.insert(name, Value::Array(units));
+                }
+                _ => {
+                    if let Some(v) = c.finish(&sim) {
+                        values.insert(name, v);
                     }
                 }
             }
-            let evidence = observer.evidence(&sim, settled)?;
-            Ok(Observation {
-                tick,
-                settled,
-                stop: reason,
-                values,
-                evidence,
-            })
+        }
+        let evidence = observer.evidence(&sim, settled)?;
+        Ok(Observation {
+            tick,
+            settled,
+            stop: reason,
+            values,
+            evidence,
         })
     }
 }

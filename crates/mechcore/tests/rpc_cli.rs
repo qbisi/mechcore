@@ -987,36 +987,32 @@ fn rpc_catalog_rejects_invalid_params() {
 }
 
 #[test]
-fn rpc_catalog_serves_every_embedded_build() {
-    let registry = mechcore_document::CatalogRegistry::embedded().unwrap();
-    let builds = registry.builds();
-    assert!(
-        builds.len() >= 2,
-        "expected multiple embedded catalogs, got {builds:?}"
-    );
-    let requests: Vec<String> = builds
-        .iter()
-        .enumerate()
-        .map(|(index, build)| {
-            json!({
-                "jsonrpc": "2.0",
-                "id": index + 1,
-                "method": "catalog",
-                "params": {"build": build}
-            })
-            .to_string()
-        })
-        .collect();
-    let request_refs: Vec<&str> = requests.iter().map(String::as_str).collect();
-    let (replies, stderr, status) = roundtrip(&request_refs, &[]);
+fn rpc_catalog_serves_current_build_and_refuses_foreign() {
+    let current = mechcore_document::game_build();
+    let ok_req = json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "catalog",
+        "params": {"build": current}
+    })
+    .to_string();
+    let foreign_req = json!({
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "catalog",
+        "params": {"build": "0.0.0.0.1"}
+    })
+    .to_string();
+    let (replies, stderr, status) = roundtrip(&[&ok_req, &foreign_req], &[]);
     assert!(status.success(), "stderr={stderr}");
-    for (index, build) in builds.iter().enumerate() {
-        let id = index + 1;
-        let reply = replies.iter().find(|r| r["id"] == id).unwrap();
-        assert_eq!(reply["result"]["schema_version"], 1);
-        assert_eq!(reply["result"]["build"], *build);
-        assert!(reply["result"].get("version").is_none());
-    }
+    let ok_reply = replies.iter().find(|r| r["id"] == 1).unwrap();
+    assert_eq!(ok_reply["result"]["schema_version"], 1);
+    assert_eq!(ok_reply["result"]["build"], current);
+    assert!(ok_reply["result"].get("version").is_none());
+
+    let foreign_reply = replies.iter().find(|r| r["id"] == 2).unwrap();
+    assert_eq!(foreign_reply["error"]["code"], -32001);
+    assert_eq!(foreign_reply["error"]["data"]["kind"], "refused");
 }
 
 #[test]
@@ -1085,7 +1081,15 @@ fn rpc_catalog_export_and_param_validation() {
     assert_eq!(cat1["energy_tower_skills"].as_object().unwrap().len(), 5);
     assert_eq!(cat1["commander_skills"].as_object().unwrap().len(), 25);
     assert_eq!(cat1["advance_teams"].as_object().unwrap().len(), 29);
-    assert_eq!(cat1["unit_reinforcements"].as_array().unwrap().len(), 497);
+    let unit_reinforcements = cat1["unit_reinforcements"].as_array().unwrap();
+    assert_eq!(unit_reinforcements.len(), 537);
+    assert_eq!(
+        unit_reinforcements
+            .iter()
+            .filter(|entry| entry.get("retired").and_then(Value::as_bool) != Some(true))
+            .count(),
+        497
+    );
     assert_eq!(
         cat1["commander_skills"]["orbital_bombardment"]["deployment"]["shape"]["type"],
         "random_circle"

@@ -42,10 +42,9 @@ pub(crate) type RefStore = HashMap<String, Arc<StateContext>>;
 
 impl StateContext {
     pub(crate) fn from_standalone(state: StandaloneState) -> Result<Self, Failure> {
-        let catalog = mechcore_document::CatalogRegistry::resolve_active_or_embedded(Some(
-            state.effective_build(),
-        ))
-        .map_err(Failure::refused)?;
+        mechcore_document::economy::require_current_build(Some(state.effective_build()))
+            .map_err(Failure::refused)?;
+        let catalog = Arc::clone(CompiledCatalog::embedded().map_err(Failure::failed)?);
         Ok(Self { state, catalog })
     }
 
@@ -206,25 +205,23 @@ impl StateContext {
         before: &SideState,
         decision: &Action,
     ) -> Result<SideState, Failure> {
-        self.catalog.scope_if_needed(|| {
-            self.allowed(side, decision)?;
-            transition::check_operation(before, decision)
-                .map_err(|unsettled| Failure::refused(unsettled.to_string()))?;
-            let mut placement = mechcore_document::landing::placement(side.red());
-            let mut after = transition::step_placing(
-                &self.catalog.economy,
-                before,
-                decision,
-                self.offers(),
-                &mut placement,
-            )
+        self.allowed(side, decision)?;
+        transition::check_operation(before, decision)
             .map_err(|unsettled| Failure::refused(unsettled.to_string()))?;
-            mechcore_document::project::record_legacy_pose(before, &mut after);
-            self.deployable(opened, side, &after)?;
-            transition::check_place(before, decision)
-                .map_err(|unsettled| Failure::refused(unsettled.to_string()))?;
-            Ok(after)
-        })
+        let mut placement = mechcore_document::landing::placement(side.red());
+        let mut after = transition::step_placing(
+            &self.catalog.economy,
+            before,
+            decision,
+            self.offers(),
+            &mut placement,
+        )
+        .map_err(|unsettled| Failure::refused(unsettled.to_string()))?;
+        mechcore_document::project::record_legacy_pose(before, &mut after);
+        self.deployable(opened, side, &after)?;
+        transition::check_place(before, decision)
+            .map_err(|unsettled| Failure::refused(unsettled.to_string()))?;
+        Ok(after)
     }
 
     fn check_answer(
@@ -272,54 +269,52 @@ impl StateContext {
         raw_actions: &[Value],
         cancel: &AtomicBool,
     ) -> Result<(Vec<Action>, SideState, Vec<String>), RpcError> {
-        self.catalog.scope_if_needed(|| {
-            let round = self.round();
-            let opened_state = self.round_state();
-            let opened_side = match side {
-                Side::Blue => &opened_state.blue,
-                Side::Red => &opened_state.red,
-            };
-            let mut position = opened_side.clone();
-            let mut actions = Vec::with_capacity(raw_actions.len());
-            let mut history = InitializationHistory::default();
+        let round = self.round();
+        let opened_state = self.round_state();
+        let opened_side = match side {
+            Side::Blue => &opened_state.blue,
+            Side::Red => &opened_state.red,
+        };
+        let mut position = opened_side.clone();
+        let mut actions = Vec::with_capacity(raw_actions.len());
+        let mut history = InitializationHistory::default();
 
-            for (index, value) in raw_actions.iter().enumerate() {
-                if cancel.load(Ordering::Relaxed) {
-                    return Err(RpcError::cancelled(operation));
-                }
-                let step_err = |failure: Failure| {
-                    RpcError::from_failure(
-                        operation,
-                        failure.with_details(json!({"side": side, "action_index": index})),
-                    )
-                };
-                let action = Action::read_in_round(value, round)
-                    .map_err(|e| step_err(Failure::usage(e.to_string())))?;
-                if actions.last() == Some(&Action::Concede) {
-                    return Err(step_err(Failure::refused("concede ends the sequence")));
-                }
-                let next = self
-                    .apply_action(&opened_state, side, &position, &action)
-                    .map_err(step_err)?;
-                if round > 0 {
-                    history.record(&position, &next, &action);
-                }
-                position = next;
-                actions.push(action);
+        for (index, value) in raw_actions.iter().enumerate() {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(RpcError::cancelled(operation));
             }
-
-            let warnings = if round > 0 {
-                history
-                    .warnings(opened_side, &position)
-                    .into_iter()
-                    .map(|w| format!("round {round} {}: {w}", side.name()))
-                    .collect()
-            } else {
-                Vec::new()
+            let step_err = |failure: Failure| {
+                RpcError::from_failure(
+                    operation,
+                    failure.with_details(json!({"side": side, "action_index": index})),
+                )
             };
+            let action = Action::read_in_round(value, round)
+                .map_err(|e| step_err(Failure::usage(e.to_string())))?;
+            if actions.last() == Some(&Action::Concede) {
+                return Err(step_err(Failure::refused("concede ends the sequence")));
+            }
+            let next = self
+                .apply_action(&opened_state, side, &position, &action)
+                .map_err(step_err)?;
+            if round > 0 {
+                history.record(&position, &next, &action);
+            }
+            position = next;
+            actions.push(action);
+        }
 
-            Ok((actions, position, warnings))
-        })
+        let warnings = if round > 0 {
+            history
+                .warnings(opened_side, &position)
+                .into_iter()
+                .map(|w| format!("round {round} {}: {w}", side.name()))
+                .collect()
+        } else {
+            Vec::new()
+        };
+
+        Ok((actions, position, warnings))
     }
 
     /// Verifies end-of-sequence completeness for `side` given whether either side conceded.
@@ -331,13 +326,9 @@ impl StateContext {
         position: &SideState,
         either_conceded: bool,
     ) -> Result<(), RpcError> {
-        self.catalog.scope_if_needed(|| {
-            let opened_state = self.round_state();
-            self.check_answer(&opened_state, side, actions, position, either_conceded)
-                .map_err(|e| {
-                    RpcError::from_failure(operation, e.with_details(json!({"side": side})))
-                })
-        })
+        let opened_state = self.round_state();
+        self.check_answer(&opened_state, side, actions, position, either_conceded)
+            .map_err(|e| RpcError::from_failure(operation, e.with_details(json!({"side": side}))))
     }
 
     /// Parses, steps, and validates `raw_actions` for `side` independently.
@@ -969,53 +960,48 @@ fn execute_simulation(
     cancel: &AtomicBool,
     parallelism: mechcore_simulation::Parallelism,
 ) -> Result<Value, RpcError> {
-    let sim_registry = mechcore_simulation::SimulationCatalogRegistry::embedded()
-        .map_err(|e| RpcError::from_failure("simulate", Failure::failed(e.to_string())))?;
-    let sim_catalog = sim_registry
-        .get(&layout.game_build)
-        .map_err(|e| RpcError::from_failure("simulate", Failure::refused(e.to_string())))?;
-
-    sim_catalog.document.scope_if_needed(|| {
-        if is_tick_zero {
-            mechcore_document::compile::compile_placement_layout(layout.clone())
-        } else {
-            mechcore_document::compile_layout(layout.clone())
-        }
+    mechcore_document::economy::require_current_build(Some(&layout.game_build))
         .map_err(|e| RpcError::from_failure("simulate", Failure::refused(e)))?;
 
-        let outcome_names = plan.outcome_names();
-        let mut observation = plan
-            .run_with_catalog_and_parallelism(sim_catalog, &layout, cancel, parallelism)
-            .map_err(|e| {
-                if e.is_cancelled() {
-                    RpcError::cancelled("simulate")
-                } else {
-                    RpcError::from_failure(
-                        "simulate",
-                        Failure::unsimulated(&e).with_details(json!({"status": "unresolved"})),
-                    )
-                }
-            })?;
+    if is_tick_zero {
+        mechcore_document::compile::compile_placement_layout(layout.clone())
+    } else {
+        mechcore_document::compile_layout(layout.clone())
+    }
+    .map_err(|e| RpcError::from_failure("simulate", Failure::refused(e)))?;
 
-        if let Some(evidence) = observation.evidence {
-            let fight = crate::outcome::observed_expanded(layout, evidence, observation.tick)
-                .map_err(|f| RpcError::from_failure("simulate", f))?;
-            for name in outcome_names {
-                observation.values.insert(name, json!(fight.outcome));
+    let outcome_names = plan.outcome_names();
+    let mut observation = plan
+        .run_with_parallelism(&layout, cancel, parallelism)
+        .map_err(|e| {
+            if e.is_cancelled() {
+                RpcError::cancelled("simulate")
+            } else {
+                RpcError::from_failure(
+                    "simulate",
+                    Failure::unsimulated(&e).with_details(json!({"status": "unresolved"})),
+                )
             }
-        }
+        })?;
 
-        let mut response = json!({
-            "tick": observation.tick,
-            "settled": observation.settled,
-        });
-        response["stop"] = observation.stop;
-        response["collect"] = Value::Object(observation.values.into_iter().collect());
-        if !warnings.is_empty() {
-            response["warnings"] = json!(warnings);
+    if let Some(evidence) = observation.evidence {
+        let fight = crate::outcome::observed_expanded(layout, evidence, observation.tick)
+            .map_err(|f| RpcError::from_failure("simulate", f))?;
+        for name in outcome_names {
+            observation.values.insert(name, json!(fight.outcome));
         }
-        Ok(response)
-    })
+    }
+
+    let mut response = json!({
+        "tick": observation.tick,
+        "settled": observation.settled,
+    });
+    response["stop"] = observation.stop;
+    response["collect"] = Value::Object(observation.values.into_iter().collect());
+    if !warnings.is_empty() {
+        response["warnings"] = json!(warnings);
+    }
+    Ok(response)
 }
 
 /// Queued blocking RPC job dispatched onto [`ComputePool`].

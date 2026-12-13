@@ -69,8 +69,10 @@ SHOPPING_STEPS = 20
 
 
 def load_catalog():
-    build = (ROOT / "GAME_VERSION").read_text(encoding="utf-8").strip()
-    return json.loads((ROOT / "catalogs" / f"{build}.json").read_text(encoding="utf-8"))
+    if str(ROOT / "scripts") not in sys.path:
+        sys.path.insert(0, str(ROOT / "scripts"))
+    import build_data
+    return build_data.load_catalog()
 
 
 def catalogue(cat):

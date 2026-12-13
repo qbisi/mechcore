@@ -29,10 +29,112 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 DECOMP = ROOT / "work" / "decomp"
+CATALOGS = ROOT / "catalogs"
 ONE = 1 << 32  # FPoint Q32.32
 # `limitedScene` values that are Interstellar Expedition (`matchSettings` with
 # `serverSubType` 8 and 9). mechcore models no scene of that mode.
 EXPEDITION_SCENES = {8, 9}
+
+# Fixed, versionless domain shards that assemble the single active BuildCatalog.
+CATALOG_SHARD_KEYS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (
+        "meta.json",
+        (
+            "schema_version",
+            "build",
+            "constants",
+            "bindings",
+            "tower",
+            "opening",
+            "advance_teams",
+            "blueprints",
+            "energy_tower_skills",
+            "constructions",
+            "extra_constructions",
+            "contraptions",
+            "extra_reactor_scores",
+        ),
+    ),
+    ("units.json", ("units",)),
+    ("technologies.json", ("technologies",)),
+    ("maps.json", ("maps",)),
+    ("commander_skills.json", ("commander_skills",)),
+    ("equipments.json", ("equipments",)),
+    ("officers.json", ("officers", "supply_reinforcement_officers")),
+    ("reinforcements.json", ("unit_reinforcements", "reinforcements")),
+)
+CATALOG_SHARDS: tuple[str, ...] = tuple(name for name, _ in CATALOG_SHARD_KEYS)
+CATALOG_COMPAT_FILES: tuple[str, ...] = ("aliases.json", "retired.json")
+
+
+def _is_scalar(value) -> bool:
+    return value is None or isinstance(value, (bool, int, float, str))
+
+
+def _is_tiny_leaf(value, depth: int = 0) -> bool:
+    if _is_scalar(value):
+        return True
+    if depth >= 2:
+        return False
+    if isinstance(value, list):
+        return len(value) <= 16 and all(_is_tiny_leaf(item, depth + 1) for item in value)
+    if isinstance(value, dict):
+        return len(value) <= 8 and all(_is_tiny_leaf(val, depth + 1) for val in value.values())
+    return False
+
+
+def format_compact_leaf_json(value, indent: int = 0, max_width: int = 160) -> str:
+    """Deterministic JSON formatter keeping small leaf arrays/objects on one line."""
+    pad = "  " * indent
+    if indent > 0 and _is_tiny_leaf(value):
+        inline = json.dumps(value, ensure_ascii=False)
+        if len(pad) + len(inline) <= max_width:
+            return inline
+    if isinstance(value, list):
+        if not value:
+            return "[]"
+        items = [f"{pad}  {format_compact_leaf_json(item, indent + 1, max_width)}" for item in value]
+        return "[\n" + ",\n".join(items) + "\n" + pad + "]"
+    if isinstance(value, dict):
+        if not value:
+            return "{}"
+        items = [
+            f"{pad}  {json.dumps(k, ensure_ascii=False)}: {format_compact_leaf_json(v, indent + 1, max_width)}"
+            for k, v in value.items()
+        ]
+        return "{\n" + ",\n".join(items) + "\n" + pad + "}"
+    return json.dumps(value, ensure_ascii=False)
+
+
+def split_catalog_shards(catalog: dict) -> dict[str, dict]:
+    """Split a full BuildCatalog dict into the eight fixed domain shards."""
+    assigned: set[str] = set()
+    shards: dict[str, dict] = {}
+    for filename, keys in CATALOG_SHARD_KEYS:
+        shard = {}
+        for key in keys:
+            if key in catalog:
+                shard[key] = catalog[key]
+                assigned.add(key)
+        shards[filename] = shard
+    extra = sorted(set(catalog) - assigned)
+    if extra:
+        raise ValueError(f"unassigned catalog top-level keys: {extra}")
+    return shards
+
+
+def load_catalog(catalogs_dir: pathlib.Path | None = None) -> dict:
+    """Load and assemble the active single-version BuildCatalog from its shards."""
+    base = catalogs_dir or CATALOGS
+    merged: dict = {}
+    for filename in CATALOG_SHARDS:
+        path = base / filename
+        data = json.loads(path.read_text(encoding="utf-8"))
+        for key, value in data.items():
+            if key in merged:
+                raise ValueError(f"duplicate catalog key {key!r} in {path}")
+            merged[key] = value
+    return merged
 
 
 def configured_build():

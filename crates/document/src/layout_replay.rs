@@ -41,40 +41,39 @@ pub const DEFAULT_MAP_ID: i32 = 1021;
 /// Returns an error when the plan holds anything this writer has not been
 /// measured against, or when it names no seed.
 pub fn layout_replay(plan: &Plan, game_build: &str) -> Result<Vec<u8>, String> {
-    let catalog = crate::CatalogRegistry::resolve_active_or_embedded(Some(game_build))?;
-    catalog.scope_if_needed(|| {
-        let economy = &catalog.economy;
-        let mut refusals = Vec::new();
-        let mut deployments = Vec::new();
-        for (name, side) in [("blue", &plan.blue), ("red", &plan.red)] {
-            refusals.extend(side_refusals(name, side));
-            match deployment(economy, side, plan.round) {
-                Ok(deployment) => deployments.push(deployment),
-                Err(reasons) => {
-                    refusals.extend(
-                        reasons
-                            .into_iter()
-                            .map(|reason| format!("side {name} {reason}")),
-                    );
-                    deployments.push(Deployment::default());
-                }
+    crate::economy::require_current_build(Some(game_build))?;
+    let catalog = crate::CompiledCatalog::embedded()?;
+    let economy = &catalog.economy;
+    let mut refusals = Vec::new();
+    let mut deployments = Vec::new();
+    for (name, side) in [("blue", &plan.blue), ("red", &plan.red)] {
+        refusals.extend(side_refusals(name, side));
+        match deployment(economy, side, plan.round) {
+            Ok(deployment) => deployments.push(deployment),
+            Err(reasons) => {
+                refusals.extend(
+                    reasons
+                        .into_iter()
+                        .map(|reason| format!("side {name} {reason}")),
+                );
+                deployments.push(Deployment::default());
             }
         }
-        if !refusals.is_empty() {
-            return Err(format!(
-                "a layout replay cannot state {}",
-                refusals.join("; ")
-            ));
-        }
-        let seed = plan
-            .seed
-            .ok_or("a layout replay needs a seed: the game seeds the fight from it")?;
-        let map_id = plan.map_id.unwrap_or(DEFAULT_MAP_ID);
-        let version = build_number(game_build)?;
-        let mut xml = String::from("\u{feff}");
-        write_record(&mut xml, plan, &deployments, seed, map_id, version);
-        Ok(binary_formatter(BATTLE_ID, version, map_id, xml.as_bytes()))
-    })
+    }
+    if !refusals.is_empty() {
+        return Err(format!(
+            "a layout replay cannot state {}",
+            refusals.join("; ")
+        ));
+    }
+    let seed = plan
+        .seed
+        .ok_or("a layout replay needs a seed: the game seeds the fight from it")?;
+    let map_id = plan.map_id.unwrap_or(DEFAULT_MAP_ID);
+    let version = build_number(game_build)?;
+    let mut xml = String::from("\u{feff}");
+    write_record(&mut xml, plan, &deployments, seed, map_id, version);
+    Ok(binary_formatter(BATTLE_ID, version, map_id, xml.as_bytes()))
 }
 
 fn side_refusals(name: &str, side: &SidePlan) -> Vec<String> {

@@ -125,26 +125,9 @@ impl Plan {
 ///
 /// # Errors
 ///
-/// Returns an error when the JSON does not match [`Layout`] or violates any
-/// shared static layout rule.
+/// Returns an error when the JSON does not match [`Layout`], names a build other
+/// than `GAME_VERSION`, or violates any shared static layout rule.
 pub fn compile(value: &Value) -> Result<Plan, String> {
-    compile_with_registry(value, None)
-}
-
-/// Deserializes, validates, and normalizes a JSON layout against an explicit registry.
-///
-/// # Errors
-///
-/// Returns an error when the JSON does not match [`Layout`], violates any
-/// shared static layout rule, or names an unregistered build.
-pub fn compile_in(value: &Value, registry: &crate::CatalogRegistry) -> Result<Plan, String> {
-    compile_with_registry(value, Some(registry))
-}
-
-fn compile_with_registry(
-    value: &Value,
-    registry: Option<&crate::CatalogRegistry>,
-) -> Result<Plan, String> {
     match value.get("kind") {
         Some(Value::String(kind)) => require_layout_kind(Some(kind))?,
         // A non-string `kind` is a type error, which serde reports better.
@@ -152,15 +135,10 @@ fn compile_with_registry(
         None => require_layout_kind(None)?,
     }
     let stated_build = value.get("game_build").and_then(Value::as_str);
-    let catalog = match registry {
-        Some(registry) => std::sync::Arc::clone(registry.resolve(stated_build)?),
-        None => crate::CatalogRegistry::resolve_active_or_embedded(stated_build)?,
-    };
-    catalog.scope_if_needed(|| {
-        let layout: Layout = serde_json::from_value(value.clone())
-            .map_err(|error| format!("invalid layout: {error}"))?;
-        compile_layout(layout)
-    })
+    crate::economy::require_current_build(stated_build)?;
+    let layout: Layout = serde_json::from_value(value.clone())
+        .map_err(|error| format!("invalid layout: {error}"))?;
+    compile_layout(layout)
 }
 
 /// Validates and normalizes a parsed public layout into an execution plan.
@@ -182,8 +160,8 @@ pub fn compile_placement_layout(layout: Layout) -> Result<Plan, String> {
 }
 
 fn compile_layout_inner(layout: Layout, allow_empty: bool) -> Result<Plan, String> {
-    let catalog = crate::CatalogRegistry::resolve_active_or_embedded(Some(&layout.game_build))?;
-    catalog.scope_if_needed(|| compile_layout_scoped(layout, allow_empty))
+    crate::economy::require_current_build(Some(&layout.game_build))?;
+    compile_layout_scoped(layout, allow_empty)
 }
 
 fn compile_layout_scoped(layout: Layout, allow_empty: bool) -> Result<Plan, String> {

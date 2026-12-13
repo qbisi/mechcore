@@ -798,26 +798,24 @@ const MAX_EMBEDDED_BYTES: usize = 1 << 20;
 ///
 /// Rejects an illegal layout, an unresolved seed or an oversized member.
 pub fn canonical_json(layout: &Layout) -> Result<String, String> {
-    let catalog = crate::CatalogRegistry::resolve_active_or_embedded(Some(&layout.game_build))?;
-    catalog.scope_if_needed(|| {
-        if layout.kind != DocumentKind::Layout || layout.seed.is_none_or(|seed| seed == 0) {
-            return Err("layout.json requires kind layout and a resolved nonzero seed".into());
-        }
-        validate_embedded_categories(layout)?;
-        compile_layout(layout.clone())?;
-        let mut value = serde_json::to_value(layout.clone().normalized())
-            .map_err(|error| format!("cannot serialize layout.json: {error}"))?;
-        // Public documents omit the current build. A recording must be self-contained.
-        value["game_build"] = serde_json::Value::String(layout.game_build.clone());
-        // All layout keys are ASCII field names, catalog names or grid indices.
-        // For this vocabulary byte order is also UTF-16 code unit order.
-        value.sort_all_objects();
-        let json = serde_json::to_string(&value).map_err(|error| error.to_string())?;
-        if json.len() > MAX_EMBEDDED_BYTES {
-            return Err("layout.json exceeds 1 MiB".into());
-        }
-        Ok(json)
-    })
+    crate::economy::require_current_build(Some(&layout.game_build))?;
+    if layout.kind != DocumentKind::Layout || layout.seed.is_none_or(|seed| seed == 0) {
+        return Err("layout.json requires kind layout and a resolved nonzero seed".into());
+    }
+    validate_embedded_categories(layout)?;
+    compile_layout(layout.clone())?;
+    let mut value = serde_json::to_value(layout.clone().normalized())
+        .map_err(|error| format!("cannot serialize layout.json: {error}"))?;
+    // Public documents omit the current build. A recording must be self-contained.
+    value["game_build"] = serde_json::Value::String(layout.game_build.clone());
+    // All layout keys are ASCII field names, catalog names or grid indices.
+    // For this vocabulary byte order is also UTF-16 code unit order.
+    value.sort_all_objects();
+    let json = serde_json::to_string(&value).map_err(|error| error.to_string())?;
+    if json.len() > MAX_EMBEDDED_BYTES {
+        return Err("layout.json exceeds 1 MiB".into());
+    }
+    Ok(json)
 }
 
 /// Reads the exact MCFR layout representation, including its explicit build.
@@ -836,15 +834,13 @@ pub fn parse_json(bytes: &[u8]) -> Result<Layout, String> {
         .game_build
         .as_deref()
         .ok_or("layout.json lacks game_build")?;
-    let catalog = crate::CatalogRegistry::resolve_active_or_embedded(Some(build))?;
-    catalog.scope_if_needed(|| {
-        let layout: Layout = serde_json::from_slice(bytes)
-            .map_err(|error| format!("invalid layout.json: {error}"))?;
-        if canonical_json(&layout)?.as_bytes() != bytes {
-            return Err("layout.json is not canonical".into());
-        }
-        Ok(layout)
-    })
+    crate::economy::require_current_build(Some(build))?;
+    let layout: Layout =
+        serde_json::from_slice(bytes).map_err(|error| format!("invalid layout.json: {error}"))?;
+    if canonical_json(&layout)?.as_bytes() != bytes {
+        return Err("layout.json is not canonical".into());
+    }
+    Ok(layout)
 }
 
 /// Parses and validates one public layout YAML document.
@@ -853,29 +849,9 @@ pub fn parse_json(bytes: &[u8]) -> Result<Layout, String> {
 ///
 /// Returns an error when the YAML or shared layout contract is invalid.
 pub fn parse_yaml(bytes: &[u8]) -> Result<Layout, String> {
-    parse_yaml_with(bytes, None)
-}
-
-/// Parses and compiles a layout YAML or JSON document against an explicit catalog registry.
-///
-/// # Errors
-///
-/// Returns an error when the YAML or shared layout contract is invalid or the build is
-/// unregistered.
-pub fn parse_yaml_in(bytes: &[u8], registry: &crate::CatalogRegistry) -> Result<Layout, String> {
-    parse_yaml_with(bytes, Some(registry))
-}
-
-fn parse_yaml_with(
-    bytes: &[u8],
-    registry: Option<&crate::CatalogRegistry>,
-) -> Result<Layout, String> {
-    let catalog = resolve_yaml_catalog(bytes, registry)?;
-    catalog.scope_if_needed(|| {
-        let layout = parse_embedded_yaml_in_scope(bytes)?;
-        compile_layout(layout.clone())?;
-        Ok(layout)
-    })
+    let layout = parse_embedded_yaml(bytes)?;
+    compile_layout(layout.clone())?;
+    Ok(layout)
 }
 
 /// Parses the shared layout structure before gameplay validation.
@@ -887,41 +863,9 @@ fn parse_yaml_with(
 ///
 /// Returns an error when the YAML does not match the shared layout structure.
 pub fn parse_embedded_yaml(bytes: &[u8]) -> Result<Layout, String> {
-    parse_embedded_yaml_with(bytes, None)
-}
-
-/// Parses the shared layout structure against an explicit [`crate::CatalogRegistry`].
-///
-/// # Errors
-///
-/// Returns an error when the YAML does not match the shared layout structure or the build is
-/// unregistered.
-pub fn parse_embedded_yaml_in(
-    bytes: &[u8],
-    registry: &crate::CatalogRegistry,
-) -> Result<Layout, String> {
-    parse_embedded_yaml_with(bytes, Some(registry))
-}
-
-fn parse_embedded_yaml_with(
-    bytes: &[u8],
-    registry: Option<&crate::CatalogRegistry>,
-) -> Result<Layout, String> {
-    let catalog = resolve_yaml_catalog(bytes, registry)?;
-    catalog.scope_if_needed(|| parse_embedded_yaml_in_scope(bytes))
-}
-
-fn resolve_yaml_catalog(
-    bytes: &[u8],
-    registry: Option<&crate::CatalogRegistry>,
-) -> Result<std::sync::Arc<crate::CompiledCatalog>, String> {
     let stated_build = peek_build(bytes)?;
-    match registry {
-        Some(registry) => registry
-            .resolve(stated_build.as_deref())
-            .map(std::sync::Arc::clone),
-        None => crate::CatalogRegistry::resolve_active_or_embedded(stated_build.as_deref()),
-    }
+    crate::economy::require_current_build(stated_build.as_deref())?;
+    parse_embedded_yaml_in_scope(bytes)
 }
 
 fn parse_embedded_yaml_in_scope(bytes: &[u8]) -> Result<Layout, String> {
@@ -1059,36 +1003,34 @@ pub fn canonical_yaml_with(
     layout: Layout,
     format: crate::r#match::MatchFormat,
 ) -> Result<String, String> {
-    let catalog = crate::CatalogRegistry::resolve_active_or_embedded(Some(&layout.game_build))?;
-    catalog.scope_if_needed(|| {
-        compile_layout(layout.clone())?;
-        if format == crate::r#match::MatchFormat::Compact {
-            return canonical_embedded_yaml(layout);
-        }
-        validate_embedded_categories(&layout)?;
-        let layout = layout.normalized();
-        let mut value = serde_yaml::to_value(&layout)
-            .map_err(|error| format!("cannot serialize layout YAML: {error}"))?;
-        if let Some(root) = value.as_mapping_mut() {
-            for (team, (side_name, side)) in [("blue", &layout.blue), ("red", &layout.red)]
-                .into_iter()
-                .enumerate()
+    crate::economy::require_current_build(Some(&layout.game_build))?;
+    compile_layout(layout.clone())?;
+    if format == crate::r#match::MatchFormat::Compact {
+        return canonical_embedded_yaml(layout);
+    }
+    validate_embedded_categories(&layout)?;
+    let layout = layout.normalized();
+    let mut value = serde_yaml::to_value(&layout)
+        .map_err(|error| format!("cannot serialize layout YAML: {error}"))?;
+    if let Some(root) = value.as_mapping_mut() {
+        for (team, (side_name, side)) in [("blue", &layout.blue), ("red", &layout.red)]
+            .into_iter()
+            .enumerate()
+        {
+            if let Some(side_map) = root
+                .get_mut(serde_yaml::Value::String(side_name.into()))
+                .and_then(serde_yaml::Value::as_mapping_mut)
             {
-                if let Some(side_map) = root
-                    .get_mut(serde_yaml::Value::String(side_name.into()))
-                    .and_then(serde_yaml::Value::as_mapping_mut)
-                {
-                    crate::board::expand_layout_side_yaml(
-                        side_map,
-                        side,
-                        layout.round,
-                        u32::try_from(team).unwrap_or(0),
-                    )?;
-                }
+                crate::board::expand_layout_side_yaml(
+                    side_map,
+                    side,
+                    layout.round,
+                    u32::try_from(team).unwrap_or(0),
+                )?;
             }
         }
-        crate::spelling::document(&value)
-    })
+    }
+    crate::spelling::document(&value)
 }
 
 /// Serializes the compact layout syntax while preserving optional-field gaps.
@@ -1097,14 +1039,12 @@ pub fn canonical_yaml_with(
 ///
 /// Returns an error when the layout cannot be serialized.
 pub fn canonical_embedded_yaml(layout: Layout) -> Result<String, String> {
-    let catalog = crate::CatalogRegistry::resolve_active_or_embedded(Some(&layout.game_build))?;
-    catalog.scope_if_needed(|| {
-        validate_embedded_categories(&layout)?;
-        let layout = layout.normalized();
-        let value = serde_yaml::to_value(&layout)
-            .map_err(|error| format!("cannot serialize layout YAML: {error}"))?;
-        crate::spelling::document(&value)
-    })
+    crate::economy::require_current_build(Some(&layout.game_build))?;
+    validate_embedded_categories(&layout)?;
+    let layout = layout.normalized();
+    let value = serde_yaml::to_value(&layout)
+        .map_err(|error| format!("cannot serialize layout YAML: {error}"))?;
+    crate::spelling::document(&value)
 }
 
 #[cfg(test)]

@@ -337,7 +337,7 @@ splash, as the game's TechAttack clip and its whirlwind effect do: `SPINS`.
 (`larva`, `spider_mine`) from the build catalog, records an optional `visibility`
 track (`0` normal, `1` disappear, `2` stealth, `3` hide, omitted when always
 normal), and classifies burrowing units' `transitioning` runs into
-`unit.underground` (`burrow` and `emerge` windows) using `catalogs/<build>.json`
+`unit.underground` (`burrow` and `emerge` windows) using `catalogs/`
 (`units.*.underground.enter`/`exit` and `technologies.*.*.effect.exit_time_rate`, e.g.
 Strike). The page plays those `Down` and `Up` windows directly; while
 underground, the surface hull gives way to a seismic soil mound with team
@@ -393,7 +393,7 @@ in their team's colour. The `*_SBUI` artwork is already skewed for the native
 ground view and is not used. Native bitmaps are not embedded in the page or snapshots.
 
 Radius, delay, interval and effect count come from the build's
-`catalogs/<build>.json` (`commander_skills`) table. Each preview stays separate from
+`catalogs/` (`commander_skills`) table. Each preview stays separate from
 other releases, even where their resulting terrain merges. Standing oil has
 no new release preview. Native unrecorded presentation jitter is set to zero:
 line previews clear after their start delay plus interval times count, with the

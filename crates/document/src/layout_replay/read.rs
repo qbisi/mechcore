@@ -31,36 +31,34 @@ pub fn read(grbr: &[u8], round: i32) -> Result<Layout, String> {
         u32::try_from(round).map_err(|_| "layout replay round must be positive")?,
     )?;
     let catalog = crate::CompiledCatalog::embedded()?;
-    catalog.scope_if_needed(|| {
-        let side = |at: usize, red: bool, standing: Vec<crate::GrbrStanding>| {
-            let turn = record.players.entries[at]
-                .rounds
-                .entries
-                .iter()
-                .find(|turn| turn.round == round)
-                .ok_or("layout replay has no selected snapshot")?;
-            restored_side(&catalog.economy, turn, red, round, standing)
-        };
-        let layout = Layout {
-            kind: crate::DocumentKind::Layout,
-            game_build: crate::game_build().to_owned(),
-            map_id: Some(record.info.map_id),
-            seed: Some(record.info.system_seed),
-            round,
-            blue: side(0, false, retained.blue)?,
-            red: side(1, true, retained.red)?,
-        };
-        let plan = crate::compile_layout(layout.clone())?;
-        let encoded = super::layout_replay(&plan, crate::game_build())?;
-        if crate::record::embedded_xml(&encoded)? != crate::record::embedded_xml(grbr)? {
-            return Err(
-                "synthetic replay is not a canonical layout replay: its restored layout \
+    let side = |at: usize, red: bool, standing: Vec<crate::GrbrStanding>| {
+        let turn = record.players.entries[at]
+            .rounds
+            .entries
+            .iter()
+            .find(|turn| turn.round == round)
+            .ok_or("layout replay has no selected snapshot")?;
+        restored_side(&catalog.economy, turn, red, round, standing)
+    };
+    let layout = Layout {
+        kind: crate::DocumentKind::Layout,
+        game_build: crate::game_build().to_owned(),
+        map_id: Some(record.info.map_id),
+        seed: Some(record.info.system_seed),
+        round,
+        blue: side(0, false, retained.blue)?,
+        red: side(1, true, retained.red)?,
+    };
+    let plan = crate::compile_layout(layout.clone())?;
+    let encoded = super::layout_replay(&plan, crate::game_build())?;
+    if crate::record::embedded_xml(&encoded)? != crate::record::embedded_xml(grbr)? {
+        return Err(
+            "synthetic replay is not a canonical layout replay: its restored layout \
                 does not reproduce the native snapshot and commands"
-                    .into(),
-            );
-        }
-        Ok(layout)
-    })
+                .into(),
+        );
+    }
+    Ok(layout)
 }
 
 fn restored_side(

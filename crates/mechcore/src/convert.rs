@@ -365,10 +365,7 @@ fn projected(
             } else {
                 let catalog =
                     mechcore_document::CompiledCatalog::embedded().map_err(Failure::failed)?;
-                let converted = catalog
-                    .scope_if_needed(|| {
-                        mechcore_document::convert::document(&catalog.economy, bytes)
-                    })
+                let converted = mechcore_document::convert::document(&catalog.economy, bytes)
                     .map_err(Failure::refused)?;
                 match_layout(converted.yaml.as_bytes(), Some(selected.round))
             }
@@ -417,9 +414,7 @@ fn replay_to_match(grbr: &[u8], destination: &Path, expanded: bool) -> Result<An
         r#match,
         yaml,
         stated,
-    } = catalog
-        .scope_if_needed(|| mechcore_document::convert::document(economy, grbr))
-        .map_err(Failure::refused)?;
+    } = mechcore_document::convert::document(economy, grbr).map_err(Failure::refused)?;
     let deal = mechcore_document::opening::verify(economy, &stated)
         .and_then(|opening| mechcore_document::reinforcement::verify(economy, &stated, &opening));
     let coverage = mechcore_document::coverage::measure(
@@ -516,15 +511,12 @@ fn match_to_replay(bytes: &[u8], destination: &Path) -> Result<Answer, Failure> 
     let stated = mechcore_document::opening::stated(bytes)
         .map_err(Failure::refused)?
         .ok_or_else(|| Failure::refused("the document names itself a match and holds none"))?;
-    let catalog = mechcore_document::CatalogRegistry::embedded()
-        .map_err(Failure::failed)?
-        .get(&stated.build)
+    mechcore_document::economy::require_current_build(Some(&stated.build))
         .map_err(Failure::refused)?;
-    let replay = catalog
-        .scope_if_needed(|| {
-            mechcore_document::match_replay::match_replay(&catalog.economy, &stated, &stated.build)
-        })
-        .map_err(Failure::refused)?;
+    let catalog = mechcore_document::CompiledCatalog::embedded().map_err(Failure::failed)?;
+    let replay =
+        mechcore_document::match_replay::match_replay(&catalog.economy, &stated, &stated.build)
+            .map_err(Failure::refused)?;
     write(destination, replay)?;
     let written = MatchReplayReport {
         schema: "mechcore.replay-convert-match-result",
@@ -608,30 +600,25 @@ fn match_layout(bytes: &[u8], round: Option<i32>) -> Result<mechcore_document::L
                 stated.turns.len()
             ))
         })?;
-    let catalog = mechcore_document::CatalogRegistry::embedded()
-        .map_err(Failure::failed)?
-        .get(&stated.build)
+    mechcore_document::economy::require_current_build(Some(&stated.build))
         .map_err(Failure::refused)?;
-    catalog.scope_if_needed(|| {
-        let economy = &catalog.economy;
-        // What declining this round's offer pays is the deal's to say, and a
-        // decision that declined one cannot be applied without it.
-        mechcore_document::opening::verify(economy, &stated)
-            .and_then(|opening| {
-                mechcore_document::reinforcement::verify(economy, &stated, &opening)
-            })
-            .map_err(Failure::refused)?;
-        project_match(
-            economy,
-            &turn.state,
-            &turn.actions,
-            round,
-            stated.map_id,
-            stated.seed,
-        )
-        .map(|deployment| deployment.layout)
-        .map_err(Failure::refused)
-    })
+    let catalog = mechcore_document::CompiledCatalog::embedded().map_err(Failure::failed)?;
+    let economy = &catalog.economy;
+    // What declining this round's offer pays is the deal's to say, and a
+    // decision that declined one cannot be applied without it.
+    mechcore_document::opening::verify(economy, &stated)
+        .and_then(|opening| mechcore_document::reinforcement::verify(economy, &stated, &opening))
+        .map_err(Failure::refused)?;
+    project_match(
+        economy,
+        &turn.state,
+        &turn.actions,
+        round,
+        stated.map_id,
+        stated.seed,
+    )
+    .map(|deployment| deployment.layout)
+    .map_err(Failure::refused)
 }
 
 /// The shared match-to-layout path used by conversion and live settlement.

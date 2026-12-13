@@ -12,7 +12,7 @@ mod module;
 mod rules;
 
 pub use catalog::{combat_catalog, combat_catalog_for, combat_catalog_with};
-pub use compiled_catalog::{SimulationCatalog, SimulationCatalogRegistry};
+pub use compiled_catalog::SimulationCatalog;
 
 use std::{
     fmt, fs,
@@ -170,24 +170,11 @@ pub struct BattleSkillForecast {
 /// by the current simulator. The plan does not predict shield interceptions.
 pub fn battle_skill_forecasts(document: &[u8]) -> Result<Vec<BattleSkillForecast>> {
     let build = mechcore_document::layout::peek_build(document).map_err(Error::new)?;
-    let catalog = SimulationCatalogRegistry::embedded()?.resolve(build.as_deref())?;
-    battle_skill_forecasts_with_catalog(document, catalog)
-}
-
-/// Reconstructs random strike plans against an explicit [`SimulationCatalog`].
-///
-/// # Errors
-/// Returns an error if the layout has no seed or cannot be initialized.
-pub fn battle_skill_forecasts_with_catalog(
-    document: &[u8],
-    catalog: &SimulationCatalog,
-) -> Result<Vec<BattleSkillForecast>> {
-    catalog.document.scope_if_needed(|| {
-        let (seed, layout) = layout::compile_with_seed(document, catalog)?;
-        let seed =
-            seed.ok_or_else(|| Error::new("a strike forecast needs an explicit layout seed"))?;
-        fight::commander_forecasts(&layout, catalog, seed)
-    })
+    mechcore_document::economy::require_current_build(build.as_deref()).map_err(Error::new)?;
+    let catalog = SimulationCatalog::embedded()?;
+    let (seed, layout) = layout::compile_with_seed(document, catalog)?;
+    let seed = seed.ok_or_else(|| Error::new("a strike forecast needs an explicit layout seed"))?;
+    fight::commander_forecasts(&layout, catalog, seed)
 }
 
 /// Simulates a supported layout, recording its timeline where `record` says.
@@ -251,37 +238,14 @@ impl<'a> SimulationInput<'a> {
     ) -> Result<SimulationResult> {
         let context =
             |error: Error| error.context(format!("cannot simulate layout {}", self.path.display()));
-        let catalog = SimulationCatalogRegistry::embedded()
-            .and_then(|registry| registry.get(&self.layout.game_build))
-            .map_err(context)?;
-        catalog.document.scope_if_needed(|| {
-            let loaded = layout::prepare(self.layout, catalog).map_err(context)?;
-            run_loaded(loaded, catalog, record, seed, parallelism, || {
-                generate_seed(self.path)
-            })
+        mechcore_document::economy::require_current_build(Some(&self.layout.game_build))
+            .map_err(|error| context(Error::new(error)))?;
+        let catalog = SimulationCatalog::embedded().map_err(context)?;
+        let loaded = layout::prepare(self.layout, catalog).map_err(context)?;
+        run_loaded(loaded, catalog, record, seed, parallelism, || {
+            generate_seed(self.path)
         })
     }
-}
-
-/// Simulates a layout file against an explicit [`SimulationCatalog`].
-///
-/// # Errors
-///
-/// Returns an error for unsupported layout features, invalid files, an
-/// existing requested output, simulation failure, or MCFR generation failure.
-pub fn simulate_layout_with_catalog(
-    layout_path: impl AsRef<Path>,
-    catalog: &SimulationCatalog,
-    record: Record<'_>,
-    seed: Option<i32>,
-) -> Result<SimulationResult> {
-    let layout_path = layout_path.as_ref();
-    catalog.document.scope_if_needed(|| {
-        let loaded = layout::load(layout_path, catalog)?;
-        run_loaded(loaded, catalog, record, seed, Parallelism::Serial, || {
-            generate_seed(layout_path)
-        })
-    })
 }
 
 /// Simulates a layout held in memory, which is what a match does with the
@@ -297,29 +261,13 @@ pub fn simulate_document(
     seed: Option<i32>,
 ) -> Result<SimulationResult> {
     let build = mechcore_document::layout::peek_build(layout).map_err(Error::new)?;
-    let catalog = SimulationCatalogRegistry::embedded()?.resolve(build.as_deref())?;
-    simulate_document_with_catalog(layout, catalog, record, seed)
-}
-
-/// Simulates an in-memory layout against an explicit [`SimulationCatalog`].
-///
-/// # Errors
-///
-/// Returns an error for unsupported layout features, an invalid document, an
-/// existing requested output, simulation failure, or MCFR generation failure.
-pub fn simulate_document_with_catalog(
-    layout: &[u8],
-    catalog: &SimulationCatalog,
-    record: Record<'_>,
-    seed: Option<i32>,
-) -> Result<SimulationResult> {
-    catalog.document.scope_if_needed(|| {
-        let loaded = layout::read(layout, catalog)?;
-        run_loaded(loaded, catalog, record, seed, Parallelism::Serial, || {
-            Err(Error::new(
-                "a layout with no seed cannot be simulated from memory: name the seed",
-            ))
-        })
+    mechcore_document::economy::require_current_build(build.as_deref()).map_err(Error::new)?;
+    let catalog = SimulationCatalog::embedded()?;
+    let loaded = layout::read(layout, catalog)?;
+    run_loaded(loaded, catalog, record, seed, Parallelism::Serial, || {
+        Err(Error::new(
+            "a layout with no seed cannot be simulated from memory: name the seed",
+        ))
     })
 }
 
@@ -368,28 +316,15 @@ fn run_loaded(
 /// Returns an error for an invalid layout or config, a build mismatch, or a
 /// simulation/MCFR failure.
 pub fn compare_recording(recording: &mechcore_mcfr::McfrReader) -> Result<SimulationComparison> {
-    let catalog = SimulationCatalogRegistry::embedded()?.get(recording.game_build())?;
-    compare_recording_with_catalog(recording, catalog)
-}
-
-/// Compares an MCFR recording against an explicit [`SimulationCatalog`].
-///
-/// # Errors
-///
-/// Returns an error for an invalid layout or config, a build mismatch, or a
-/// simulation/MCFR failure.
-pub fn compare_recording_with_catalog(
-    recording: &mechcore_mcfr::McfrReader,
-    catalog: &SimulationCatalog,
-) -> Result<SimulationComparison> {
-    catalog.document.scope_if_needed(|| {
-        let (seed, layout) = layout::compile_deployment(recording.layout().clone(), catalog, false)
-            .map_err(|error| error.context("cannot simulate embedded layout"))?;
-        let seed = seed.ok_or_else(|| {
-            Error::new("embedded layout has no seed, so the recording cannot be reproduced")
-        })?;
-        fight::compare(&layout, catalog, seed, recording)
-    })
+    mechcore_document::economy::require_current_build(Some(recording.game_build()))
+        .map_err(Error::new)?;
+    let catalog = SimulationCatalog::embedded()?;
+    let (seed, layout) = layout::compile_deployment(recording.layout().clone(), catalog, false)
+        .map_err(|error| error.context("cannot simulate embedded layout"))?;
+    let seed = seed.ok_or_else(|| {
+        Error::new("embedded layout has no seed, so the recording cannot be reproduced")
+    })?;
+    fight::compare(&layout, catalog, seed, recording)
 }
 
 fn generate_seed(layout_path: &Path) -> Result<i32> {

@@ -43,7 +43,6 @@ pub mod random;
 pub mod reactor_damage;
 #[cfg(feature = "convert")]
 pub mod record;
-pub mod registry;
 pub mod reinforcement;
 pub mod skill_effects;
 mod spelling;
@@ -74,7 +73,6 @@ pub use layout::{
     SHIELD_AIRDROP_SKILL, Side, Standing, StaticPlacement, TOWER_COUNT, Techs, UnitPlacement,
     UnitSource, canonical_embedded_yaml, canonical_yaml, parse_embedded_yaml, parse_yaml,
 };
-pub use registry::CatalogRegistry;
 
 /// The document tag read by [`Layout`]. A match carries much of the same
 /// data, so the reader checks the tag before interpreting the fields.

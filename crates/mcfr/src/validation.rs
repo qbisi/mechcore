@@ -58,17 +58,13 @@ fn release(layout: &Layout, team: u32, ordinal: u32) -> Result<&BattleSkillEntry
 
 impl Identities {
     pub(crate) fn validate(&self, layout: &Layout, meta: &Meta) -> Result<()> {
-        let catalog = mechcore_document::CatalogRegistry::resolve_active_or_embedded(Some(
-            &layout.game_build,
-        ))
-        .map_err(Error::invalid)?;
-        catalog.scope_if_needed(|| {
-            self.check_deployments(layout, meta)?;
-            self.check_skills(layout, meta)?;
-            self.check_buildings(layout)?;
-            self.check_devices(layout, meta)?;
-            self.check_terrains(layout)
-        })
+        mechcore_document::economy::require_current_build(Some(&layout.game_build))
+            .map_err(Error::invalid)?;
+        self.check_deployments(layout, meta)?;
+        self.check_skills(layout, meta)?;
+        self.check_buildings(layout)?;
+        self.check_devices(layout, meta)?;
+        self.check_terrains(layout)
     }
 
     fn check_deployments(&self, layout: &Layout, meta: &Meta) -> Result<()> {

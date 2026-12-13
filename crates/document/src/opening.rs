@@ -709,30 +709,9 @@ impl StatedOpening {
 /// # Errors
 ///
 /// Returns an error when the document names itself a match and then breaks
-/// the stream's grammar, or has a malformed state field or action operand.
+/// the stream's grammar, states a build other than `GAME_VERSION`, or has a
+/// malformed state field or action operand.
 pub fn stated(bytes: &[u8]) -> Result<Option<Stated>, String> {
-    stated_with(bytes, None)
-}
-
-/// Reads the opening and its deployment turns from a match document against an explicit
-/// [`crate::CatalogRegistry`].
-///
-/// # Errors
-///
-/// Returns an error when the document names itself a match and then breaks
-/// the stream's grammar, states an unregistered build, or has a malformed state field or action
-/// operand.
-pub fn stated_in(
-    bytes: &[u8],
-    registry: &crate::CatalogRegistry,
-) -> Result<Option<Stated>, String> {
-    stated_with(bytes, Some(registry))
-}
-
-fn stated_with(
-    bytes: &[u8],
-    registry: Option<&crate::CatalogRegistry>,
-) -> Result<Option<Stated>, String> {
     let Some(stream) = crate::r#match::segments(bytes)? else {
         return Ok(None);
     };
@@ -740,75 +719,68 @@ fn stated_with(
         .header
         .get("build")
         .and_then(serde_yaml::Value::as_str);
-    let catalog = match registry {
-        Some(registry) => std::sync::Arc::clone(registry.resolve(stated_build)?),
-        None => crate::CatalogRegistry::resolve_active_or_embedded(stated_build)?,
+    crate::economy::require_current_build(stated_build)?;
+    let header: StatedHeader = serde_yaml::from_value(stream.header.clone())
+        .map_err(|error| format!("match header is not readable: {error}"))?;
+    let max_round = stated_header_max_round(&header)?;
+    let has_opening = stream.opening_state.is_some();
+    if !has_opening && stream.rounds.is_empty() {
+        return Err("match states no round 0 opening state or captured state".into());
+    }
+    let opening_state: Option<OpeningState> = stream
+        .opening_state
+        .map(|value| crate::r#match::payload(value).map_err(|error| error.to_string()))
+        .transpose()
+        .map_err(|error| format!("round 0 state segment is not readable: {error}"))?;
+    if let Some(members) = opening_state
+        .as_ref()
+        .and_then(|state| state.reinforce_pool.as_deref())
+    {
+        if !header.reinforce {
+            return Err("round 0 states reinforce_pool while reinforcements are disabled".into());
+        }
+        let delta = crate::reinforcement::compact_pool(header.seed, members)
+            .map_err(|error| format!("round 0: {error}"))?;
+        if !delta.is_empty() {
+            return Err(
+                "round 0 reinforce_pool disagrees with the match seed's initial pool".into(),
+            );
+        }
+    }
+    let opening: TurnActions = stream
+        .opening
+        .map(crate::r#match::payload)
+        .transpose()
+        .map_err(|error| format!("round 0 action segment is not readable: {error}"))?
+        .unwrap_or_default();
+    let (blue_open, red_open) = match opening_state {
+        Some(state) => (Some(state.blue), Some(state.red)),
+        None => (None, None),
     };
-    catalog.scope_if_needed(|| {
-        let header: StatedHeader = serde_yaml::from_value(stream.header.clone())
-            .map_err(|error| format!("match header is not readable: {error}"))?;
-        let max_round = stated_header_max_round(&header)?;
-        let has_opening = stream.opening_state.is_some();
-        if !has_opening && stream.rounds.is_empty() {
-            return Err("match states no round 0 opening state or captured state".into());
-        }
-        let opening_state: Option<OpeningState> = stream
-            .opening_state
-            .map(|value| crate::r#match::payload(value).map_err(|error| error.to_string()))
-            .transpose()
-            .map_err(|error| format!("round 0 state segment is not readable: {error}"))?;
-        if let Some(members) = opening_state
-            .as_ref()
-            .and_then(|state| state.reinforce_pool.as_deref())
-        {
-            if !header.reinforce {
-                return Err(
-                    "round 0 states reinforce_pool while reinforcements are disabled".into(),
-                );
-            }
-            let delta = crate::reinforcement::compact_pool(header.seed, members)
-                .map_err(|error| format!("round 0: {error}"))?;
-            if !delta.is_empty() {
-                return Err(
-                    "round 0 reinforce_pool disagrees with the match seed's initial pool".into(),
-                );
-            }
-        }
-        let opening: TurnActions = stream
-            .opening
-            .map(crate::r#match::payload)
-            .transpose()
-            .map_err(|error| format!("round 0 action segment is not readable: {error}"))?
-            .unwrap_or_default();
-        let (blue_open, red_open) = match opening_state {
-            Some(state) => (Some(state.blue), Some(state.red)),
-            None => (None, None),
-        };
-        let blue = stated_side(header.blue, blue_open, &opening.blue, "blue")?;
-        let red = stated_side(header.red, red_open, &opening.red, "red")?;
-        let ends_on_actions = stream
-            .rounds
-            .last()
-            .is_some_and(|round| round.actions.is_some());
-        let turns = stated_turns(stream.rounds, header.seed, header.reinforce)?;
-        let stated = Stated {
-            has_opening,
-            build: header.build,
-            source: header.source,
-            reinforce: header.reinforce,
-            max_round,
-            map_id: header.map_id,
-            seed: header.seed,
-            blue,
-            red,
-            turns,
-            opening,
-            ends_on_actions,
-            result: stream.result,
-        };
-        validate_rules(&stated)?;
-        Ok(Some(stated))
-    })
+    let blue = stated_side(header.blue, blue_open, &opening.blue, "blue")?;
+    let red = stated_side(header.red, red_open, &opening.red, "red")?;
+    let ends_on_actions = stream
+        .rounds
+        .last()
+        .is_some_and(|round| round.actions.is_some());
+    let turns = stated_turns(stream.rounds, header.seed, header.reinforce)?;
+    let stated = Stated {
+        has_opening,
+        build: header.build,
+        source: header.source,
+        reinforce: header.reinforce,
+        max_round,
+        map_id: header.map_id,
+        seed: header.seed,
+        blue,
+        red,
+        turns,
+        opening,
+        ends_on_actions,
+        result: stream.result,
+    };
+    validate_rules(&stated)?;
+    Ok(Some(stated))
 }
 
 fn stated_header_max_round(header: &StatedHeader) -> Result<i32, String> {
