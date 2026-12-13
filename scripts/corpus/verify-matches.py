@@ -10,7 +10,7 @@ any diverging or refused rounds, and per-build pass counts.
 Examples:
 
     cargo build --release -p mechcore
-    uv run --with pyyaml python scripts/corpus/replay.py sync
+    python3 scripts/corpus/replay.py sync
     python3 scripts/corpus/verify-matches.py
     python3 scripts/corpus/verify-matches.py --build <build> --only 20261024-
     python3 scripts/corpus/verify-matches.py --match-dir work/replay/tournaments --json-out coverage.json
@@ -457,7 +457,7 @@ def main() -> int:
     matches, builds = discover_matches(root, args.match_dir, args.build, args.only)
     if not matches:
         print(
-            "no matching corpus YAML found; run `uv run --with pyyaml python scripts/corpus/replay.py sync` "
+            "no matching corpus YAML found; run `python3 scripts/corpus/replay.py sync` "
             "or pass `--match-dir <dir>`",
             file=sys.stderr,
         )

@@ -17,13 +17,13 @@ disk is kept, so an interrupted run resumes where it stopped. What the game
 logged while recording a match is kept beside the recordings as
 ``game-<n>.log``, since the game names every decision it refused there.
 
-Run from the repository root with PyYAML, the game and a local GRBR archive.
+Run from the repository root with the game and a local GRBR archive.
 ``replay.py sync`` retrieves match documents only.
 
     cargo build --release -p mechcore
     python3 scripts/corpus/export-replay-corpus.py --replay-dir <grbr-dir>
-    uv run --with pyyaml python scripts/corpus/match-replays.py --replay-dir <grbr-dir>
-    uv run --with pyyaml python scripts/corpus/match-replays.py --replay-dir <grbr-dir> --only Chemtrails --json
+    python3 scripts/corpus/match-replays.py --replay-dir <grbr-dir>
+    python3 scripts/corpus/match-replays.py --replay-dir <grbr-dir> --only Chemtrails --json
 
 A round in which a side concedes is listed and not compared: a concession made
 during the fight ends it at a moment the match does not record.
@@ -53,12 +53,9 @@ import re
 import subprocess
 import sys
 
-import yaml
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_data  # noqa: E402
-import replay  # noqa: E402
+import mechcore_rpc  # noqa: E402
 
 
 def parse_arguments(root: Path) -> argparse.Namespace:
@@ -98,27 +95,35 @@ FIELDS = ("core_damage", "exp", "contraptions", "standing")
 """The leaves a fight decides, as ``match.md`` names them."""
 
 
-@lru_cache(maxsize=1)
-def match_rounds(match_doc: Path) -> tuple[list[int], set[int], dict[int, dict]]:
+def exp_current(value) -> int:
+    if isinstance(value, dict):
+        return int(value.get("current", 0))
+    if value is None:
+        return 0
+    return int(str(value).split("/")[0])
+
+
+@lru_cache(maxsize=16)
+def match_rounds(match_doc: Path, rpc: mechcore_rpc.MechcoreRpc) -> tuple[list[int], set[int], dict[int, dict]]:
     """Read a match once, including consecutive --recordings from the same match."""
-    segments, _ = replay.read_match(match_doc)
+    match = rpc.convert(match_doc.read_text(encoding="utf-8"), "match")["match"]
     rounds, conceded, states = [], set(), {}
-    for segment in segments[1:]:
-        if segment["kind"] == "state":
-            states[segment["round"]] = segment
-        elif segment["kind"] == "action" and segment["round"] > 0:
-            number = segment["round"]
+    for entry in match["rounds"]:
+        number = entry["round"]
+        states[number] = entry["state"]
+        actions = entry["actions"]
+        if actions is not None and number > 0:
             rounds.append(number)
             if any(
                 action["type"] == "concede"
                 for side in ("blue", "red")
-                for action in segment[side]
+                for action in actions[side]
             ):
                 conceded.add(number)
     return rounds, conceded, states
 
 
-def fight_leaves(mechcore: Path, recording: str, cores: dict, number: int) -> dict:
+def fight_leaves(mechcore: Path, rpc: mechcore_rpc.MechcoreRpc, recording: str, cores: dict, number: int) -> dict:
     """What the fight recorded decided, against what the match document's next
     state says it did, field by field. A field is ``equal`` or says how the two
     differ."""
@@ -129,7 +134,7 @@ def fight_leaves(mechcore: Path, recording: str, cores: dict, number: int) -> di
     if result.returncode != 0:
         refused = "not converted: " + reason(result.stdout + result.stderr)
         return {field: refused for field in FIELDS}
-    fight = yaml.safe_load(result.stdout)
+    fight = rpc.convert(result.stdout, "fight", expanded=False)["fight"]
     before, after = cores[number], cores[number + 1]
     compared = {field: [] for field in FIELDS}
     for side in ("blue", "red"):
@@ -146,15 +151,13 @@ def fight_leaves(mechcore: Path, recording: str, cores: dict, number: int) -> di
         for unit in layout_side.get("units", []):
             if unit["index"] in exp_out:
                 ended = exp_out[unit["index"]]
-            elif unit.get("exp"):
-                ended = int(str(unit["exp"]).split("/")[0])
             else:
-                ended = 0
+                ended = exp_current(unit.get("exp"))
             if unit["index"] not in units:
                 compared["exp"].append(f"{side} unit {unit['index']} is not in the next state")
                 continue
             stated = units[unit["index"]].get("exp")
-            holds = int(str(stated).split("/")[0]) if stated else 0
+            holds = exp_current(stated)
             if ended != holds:
                 compared["exp"].append(
                     f"{side} unit {unit['index']} {unit['name']} ends on {ended}, "
@@ -222,25 +225,26 @@ def check_recordings(arguments: argparse.Namespace, matches: dict[int, Path]) ->
     compared = 0
     equal = {field: 0 for field in FIELDS}
     whole = 0
-    for recording in sorted(arguments.recordings.glob("m*-r*.mcfr")):
-        found = re.fullmatch(r"m(\d+)-r(\d+)", recording.stem)
-        if not found or int(found.group(1)) not in matches:
-            continue
-        match_doc, number = matches[int(found.group(1))], int(found.group(2))
-        entry = {"match": match_doc.stem, "round": number}
-        _, _, cores = match_rounds(match_doc)
-        entry.update(fight_leaves(arguments.mechcore, str(recording), cores, number))
-        compared += 1
-        for field in FIELDS:
-            equal[field] += entry[field] == "equal"
-        whole += all(entry[field] == "equal" for field in FIELDS)
-        if arguments.json:
-            print(json.dumps(entry, ensure_ascii=False), flush=True)
-        else:
+    with mechcore_rpc.MechcoreRpc(arguments.mechcore) as rpc:
+        for recording in sorted(arguments.recordings.glob("m*-r*.mcfr")):
+            found = re.fullmatch(r"m(\d+)-r(\d+)", recording.stem)
+            if not found or int(found.group(1)) not in matches:
+                continue
+            match_doc, number = matches[int(found.group(1))], int(found.group(2))
+            entry = {"match": match_doc.stem, "round": number}
+            _, _, cores = match_rounds(match_doc, rpc)
+            entry.update(fight_leaves(arguments.mechcore, rpc, str(recording), cores, number))
+            compared += 1
             for field in FIELDS:
-                if entry[field] != "equal":
-                    print(f"{recording.stem} {entry['match']} round {number} {field}: "
-                          f"{entry[field]}", flush=True)
+                equal[field] += entry[field] == "equal"
+            whole += all(entry[field] == "equal" for field in FIELDS)
+            if arguments.json:
+                print(json.dumps(entry, ensure_ascii=False), flush=True)
+            else:
+                for field in FIELDS:
+                    if entry[field] != "equal":
+                        print(f"{recording.stem} {entry['match']} round {number} {field}: "
+                              f"{entry[field]}", flush=True)
     for field in FIELDS:
         print(f"{field}: {equal[field]} of {compared} recorded rounds state what the match says",
               file=sys.stderr)
@@ -389,62 +393,63 @@ def main() -> int:
 
     replays = (arguments.replay_dir or (root / "work/replay/replays" / version)).resolve()
     results = []
-    for match_doc in matches.values():
-        folder = arguments.out / match_doc.stem
-        folder.mkdir(parents=True, exist_ok=True)
-        written = folder / "written.grbr"
-        converted = run(
-            [
-                str(arguments.mechcore),
-                "convert",
-                str(match_doc),
-                "--to",
-                "grbr",
-                str(written),
-                "--force",
+    with mechcore_rpc.MechcoreRpc(arguments.mechcore) as rpc:
+        for match_doc in matches.values():
+            folder = arguments.out / match_doc.stem
+            folder.mkdir(parents=True, exist_ok=True)
+            written = folder / "written.grbr"
+            converted = run(
+                [
+                    str(arguments.mechcore),
+                    "convert",
+                    str(match_doc),
+                    "--to",
+                    "grbr",
+                    str(written),
+                    "--force",
+                ]
+            )
+            numbers, conceded, cores = match_rounds(match_doc, rpc)
+            skipped = [
+                {"match": match_doc.stem, "round": number, "conceded": True} for number in conceded
             ]
-        )
-        numbers, conceded, cores = match_rounds(match_doc)
-        skipped = [
-            {"match": match_doc.stem, "round": number, "conceded": True} for number in conceded
-        ]
-        entries = [
-            {"match": match_doc.stem, "round": number}
-            for number in numbers
-            if number not in conceded
-        ]
-        if converted.returncode != 0:
-            for entry in entries:
-                entry["refused"] = reason(converted.stdout + converted.stderr)
-        else:
-            steps = []
-            for entry in entries:
-                for tag, source in (("replay", replays / f"{match_doc.stem}.grbr"), ("match", written)):
-                    steps.append(
-                        {
-                            "grbr": str(source.resolve()),
-                            "round": entry["round"],
-                            "output": str(folder / f"{entry['round']}-{tag}.mcfr"),
-                        }
-                    )
-            failed = record(arguments.mechcore, steps, folder)
-            for at, entry in enumerate(entries):
-                left, right = 2 * at, 2 * at + 1
-                if left in failed or right in failed:
-                    entry["failed"] = failed.get(left) or failed.get(right)
-                else:
-                    entry.update(
-                        compare(arguments.mechcore, steps[left]["output"], steps[right]["output"])
-                    )
-                    entry.update(
-                        fight_leaves(arguments.mechcore, steps[left]["output"], cores, entry["round"])
-                    )
-        for entry in sorted(entries + skipped, key=lambda entry: entry["round"]):
-            results.append(entry)
-            if arguments.json:
-                print(json.dumps(entry, ensure_ascii=False), flush=True)
+            entries = [
+                {"match": match_doc.stem, "round": number}
+                for number in numbers
+                if number not in conceded
+            ]
+            if converted.returncode != 0:
+                for entry in entries:
+                    entry["refused"] = reason(converted.stdout + converted.stderr)
             else:
-                print(f"{entry['match']} round {entry['round']}: {verdict(entry)}", flush=True)
+                steps = []
+                for entry in entries:
+                    for tag, source in (("replay", replays / f"{match_doc.stem}.grbr"), ("match", written)):
+                        steps.append(
+                            {
+                                "grbr": str(source.resolve()),
+                                "round": entry["round"],
+                                "output": str(folder / f"{entry['round']}-{tag}.mcfr"),
+                            }
+                        )
+                failed = record(arguments.mechcore, steps, folder)
+                for at, entry in enumerate(entries):
+                    left, right = 2 * at, 2 * at + 1
+                    if left in failed or right in failed:
+                        entry["failed"] = failed.get(left) or failed.get(right)
+                    else:
+                        entry.update(
+                            compare(arguments.mechcore, steps[left]["output"], steps[right]["output"])
+                        )
+                        entry.update(
+                            fight_leaves(arguments.mechcore, rpc, steps[left]["output"], cores, entry["round"])
+                        )
+            for entry in sorted(entries + skipped, key=lambda entry: entry["round"]):
+                results.append(entry)
+                if arguments.json:
+                    print(json.dumps(entry, ensure_ascii=False), flush=True)
+                else:
+                    print(f"{entry['match']} round {entry['round']}: {verdict(entry)}", flush=True)
 
     compared = [entry for entry in results if not entry.get("conceded")]
     equal = sum(1 for entry in compared if entry.get("equal"))

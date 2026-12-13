@@ -5,7 +5,7 @@
     python3 scripts/benchmark.py ./before ./after convert fight.mcfr --to fight
     python3 scripts/benchmark.py ./before ./after simulate match.yaml --round 3 --parallel 8 --batch 16
     python3 scripts/benchmark.py ./before ./after simulate state.yaml --preview
-    uv run --with pyyaml python scripts/benchmark.py ./before ./after simulate fight.yaml --fight
+    python3 scripts/benchmark.py ./before ./after simulate fight.yaml --fight
 
 Redirect stdout to keep the JSON report. Each binary warms up once. Timed
 runs alternate order and include process startup for convert. RPC uses two
@@ -28,6 +28,8 @@ from statistics import median
 import subprocess
 import tempfile
 import time
+
+import mechcore_rpc
 
 
 def positive(text):
@@ -63,7 +65,7 @@ def arguments(argv=None):
         source = mode.add_mutually_exclusive_group()
         source.add_argument("--round", type=positive, help="select a match round and apply its actions")
         if mode is simulate:
-            source.add_argument("--fight", action="store_true", help="use a pinned fight (PyYAML)")
+            source.add_argument("--fight", action="store_true", help="use a pinned fight")
         mode.add_argument(
             "--parallel", type=positive, help="worker count for both binaries, default one"
         )
@@ -150,16 +152,19 @@ def fight_state(fight):
     return state
 
 
-def read_fight(text):
-    try:
-        import yaml
-    except ImportError as error:
-        raise ValueError("--fight needs PyYAML (uv run --with pyyaml python ...)") from error
-
-    try:
-        return yaml.safe_load(text)
-    except yaml.YAMLError as error:
-        raise ValueError(f"invalid fight YAML: {error}") from error
+def read_fight(text, binaries):
+    last_error = None
+    seen = []
+    for candidate in binaries:
+        path = Path(candidate).resolve()
+        if path in seen:
+            continue
+        seen.append(path)
+        try:
+            return mechcore_rpc.convert_document(path, text, "fight", expanded=False)["fight"]
+        except (OSError, ValueError, mechcore_rpc.RpcCallError) as error:
+            last_error = error
+    raise ValueError(f"cannot read fight via mechcore rpc: {last_error}") from last_error
 
 
 def check_fight(fight, result):
@@ -171,11 +176,11 @@ def check_fight(fight, result):
             raise ResultMismatch(f"RPC disagreed with the pinned {color} core damage")
 
 
-def simulation(binary, workers, args, stack):
-    document = args.input.read_text(encoding="utf-8")
-    if args.fight:
-        fight = read_fight(document)
+def simulation(binary, workers, args, stack, *, fight=None):
+    if fight is not None:
         document = json.dumps(fight_state(fight))
+    else:
+        document = args.input.read_text(encoding="utf-8")
     process = stack.enter_context(
         subprocess.Popen(
             [binary, "rpc", "--parallel", str(workers or 1)],
@@ -232,6 +237,9 @@ def compare(args):
     results = {"before": [], "after": []}
     samples = {}
     reference = None
+    fight = None
+    if args.mode == "simulate" and args.fight:
+        fight = read_fight(args.input.read_text(encoding="utf-8"), (args.after, args.before))
     with ExitStack() as stack:
         for key in results:
             binary = str(getattr(args, key).resolve(strict=True))
@@ -241,7 +249,7 @@ def compare(args):
             if args.mode == "convert":
                 samples[key] = conversion(binary, workers, args)
             else:
-                samples[key], payload = simulation(binary, workers, args, stack)
+                samples[key], payload = simulation(binary, workers, args, stack, fight=fight)
                 if key == "before":
                     original = payload
                 elif payload != original:

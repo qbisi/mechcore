@@ -1,6 +1,6 @@
 """Test AssetRipper process and temporary-file ownership without the game.
 
-Run: uv run --with pyyaml python scripts/decomp/test_decompile.py
+Run: python3 scripts/decomp/test_decompile.py
 """
 
 import importlib.util

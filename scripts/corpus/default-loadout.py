@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Print a default technology loadout from the current build's replay corpus.
 
-Run: uv run --with pyyaml python scripts/corpus/default-loadout.py <corpus-root>
+Run: python3 scripts/corpus/default-loadout.py <corpus-root>
 Redirect stdout to crates/mechcore/default-loadout.yaml to update the preset.
 The corpus root is a mechcore-replay checkout, with matches/ and tournaments/.
 Only headers matching GAME_VERSION count. Each match contributes each side
@@ -10,7 +10,6 @@ Technologies are ranked by loadout appearances, not combat activations; ties
 use ascending technology ID. War Factory, Abyss and Mountain get six choices,
 other units four. Output follows the document's unit and technology ID order.
 Counts go to stderr so the measurement can be kept with the change's evidence.
-Requires PyYAML.
 """
 
 import argparse
@@ -19,25 +18,14 @@ from pathlib import Path
 import re
 import sys
 
-import yaml
-
-
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_data  # noqa: E402
-
-LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
-
-
-def header(path):
-    lines = []
-    with path.open() as source:
-        for line in source:
-            if line.strip() == "---":
-                break
-            lines.append(line)
-    return yaml.load("".join(lines), Loader=LOADER)
+import mechcore_rpc  # noqa: E402
+import replay  # noqa: E402
 
 
 def decode_loadout(raw, full):
@@ -51,6 +39,7 @@ def decode_loadout(raw, full):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("corpus", type=Path)
+    parser.add_argument("--mechcore", type=Path)
     args = parser.parse_args()
     version = build_data.configured_build()
     catalog = build_data.load_catalog()
@@ -63,18 +52,22 @@ def main():
     }
     counts = defaultdict(Counter)
     seen = set()
-    for path in sorted([*args.corpus.glob("matches/**/*.yaml"), *args.corpus.glob("tournaments/**/*.yaml")]):
-        match = header(path)
-        if match.get("build") != version:
-            continue
-        identity = re.sub(r"-r\d+$", "", path.stem)
-        if identity in seen:
-            continue
-        seen.add(identity)
-        for side in ("blue", "red"):
-            loadout = decode_loadout(match[side]["tech_loadout"], full)
-            for unit, technologies in loadout.items():
-                counts[unit].update(set(technologies))
+    binary = mechcore_rpc.find_binary(args.mechcore)
+    with mechcore_rpc.MechcoreRpc(binary) as rpc:
+        for path in sorted([*args.corpus.glob("matches/**/*.yaml"), *args.corpus.glob("tournaments/**/*.yaml")]):
+            text = path.read_text(encoding="utf-8")
+            kind, build = replay.header_fields(text)
+            if kind != "match" or build != version:
+                continue
+            identity = re.sub(r"-r\d+$", "", path.stem)
+            if identity in seen:
+                continue
+            seen.add(identity)
+            match = rpc.convert(text, "match")["match"]["header"]
+            for side in ("blue", "red"):
+                loadout = decode_loadout(match[side]["tech_loadout"], full)
+                for unit, technologies in loadout.items():
+                    counts[unit].update(set(technologies))
     if not seen:
         raise ValueError("the corpus holds no matches for GAME_VERSION")
     rows = []

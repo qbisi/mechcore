@@ -1,6 +1,6 @@
 """Test tournament filtering and safe resume without a game.
 
-Run: uv run --with pyyaml python scripts/corpus/test_tournament_replays.py
+Run: python3 scripts/corpus/test_tournament_replays.py
 """
 
 import hashlib
@@ -8,6 +8,7 @@ import importlib.util
 import json
 import io
 from pathlib import Path
+import re
 import tempfile
 import unittest
 from types import SimpleNamespace
@@ -40,6 +41,21 @@ def raw_replay(blue=1448, red=1444):
             base += varint(16 << 3) + varint(rating)
         snapshot += message(1, message(1, base))
     return message(1, snapshot) + message(5, b'test')
+
+
+def header_elo_scores(text: str) -> dict[str, int]:
+    header = text.split("\n---", 1)[0]
+    scores = {}
+    side = None
+    for line in header.splitlines():
+        if line and not line[0].isspace():
+            key = line.split(":", 1)[0].strip()
+            side = key if key in ("blue", "red") else None
+        elif side is not None:
+            matched = re.match(r"^\s+elo_score:\s*(-?\d+)\s*$", line)
+            if matched:
+                scores[side] = int(matched.group(1))
+    return scores
 
 
 class TournamentFiltering(unittest.TestCase):
@@ -110,10 +126,7 @@ class TournamentFiltering(unittest.TestCase):
         match.write_text('kind: match\nbuild: test\nblue: {}\nred: {}\n' + body)
         original = {'battle_id': 'battle', 'build': 'test', 'ratings': {'2': 2000, '1': 1000}}
         collector.label_header(match, self.native, original)
-        header = collector.yaml.safe_load_all(match.read_text())
-        header = next(header)
-        self.assertEqual(header['blue']['elo_score'], 1000)
-        self.assertEqual(header['red']['elo_score'], 2000)
+        self.assertEqual(header_elo_scores(match.read_text()), {'blue': 1000, 'red': 2000})
         self.assertTrue(match.read_text().endswith(body))
         with self.assertRaisesRegex(RuntimeError, 'identity'):
             collector.label_header(match, self.native, dict(original, battle_id='wrong'))
@@ -150,9 +163,7 @@ class TournamentFiltering(unittest.TestCase):
         with patch.object(collector.subprocess, 'run', side_effect=command):
             answer = collector.download_one(None, self.path, self.output, Path('unused'), manifest, self.scores)
         self.assertFalse(answer['duplicate'])
-        header = next(collector.yaml.safe_load_all(destination.read_text()))
-        self.assertEqual(header['blue']['elo_score'], 1448)
-        self.assertEqual(header['red']['elo_score'], 1444)
+        self.assertEqual(header_elo_scores(destination.read_text()), {'blue': 1448, 'red': 1444})
         self.assertIn('raw_sha256', manifest[self.path])
 
 

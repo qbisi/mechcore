@@ -13,7 +13,7 @@ can read only the local builds already available to it.
 ## Make
 
 ```bash
-uv run --with pyyaml python3 scripts/decomp/decompile.py
+python3 scripts/decomp/decompile.py
 ```
 
 - `decompile.py` reads the build number and Unity version from the game's
@@ -37,8 +37,8 @@ whole `.app`). They keep two builds' dumps comparable line by line.
 ## See what changed
 
 ```bash
-uv run --with pyyaml python3 scripts/decomp/decomp-diff.py <old-build> <new-build>            # declarations, GRFight GRCore GRUtility
-uv run --with pyyaml python3 scripts/decomp/decomp-diff.py <old-build> <new-build> --config   # config tables, row by row
+python3 scripts/decomp/decomp-diff.py <old-build> <new-build>            # declarations, GRFight GRCore GRUtility
+python3 scripts/decomp/decomp-diff.py <old-build> <new-build> --config   # config tables, row by row
 ```
 
 Rows whose `limitedScene` is only 8 and 9 belong to Interstellar Expedition

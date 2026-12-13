@@ -65,4 +65,4 @@ Follow `AGENTS.md`, `catalogs/README.md`, `docs/README.md`, and `tests/README.md
    - `node --test crates/player/tests/*.test.mjs`
    - `python3 scripts/check/check-docs.py && python3 scripts/check/check-fixture-readers.py`
    - `scripts/check/check-scripts.sh` (all fixtures pass)
-   - Smoke-test historical match upgrade: sync `work/replay/` (`uv run --with pyyaml python3 scripts/corpus/replay.py sync`) and verify `mechcore upgrade` on prior-version match documents.
+   - Smoke-test historical match upgrade: sync `work/replay/` (`python3 scripts/corpus/replay.py sync`) and verify `mechcore upgrade` on prior-version match documents.
