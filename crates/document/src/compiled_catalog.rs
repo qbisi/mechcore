@@ -22,7 +22,7 @@ use crate::build_catalog::{
 use crate::catalog::{BattleSkillMapRule, BattleSkillShape, BattleSkillSpec, NativeFormation};
 use crate::compile::EquipmentRow;
 use crate::economy::Economy;
-use crate::names::{Names, TechLoadoutCatalog};
+use crate::names::Names;
 use crate::opening::Setup as OpeningSetup;
 use crate::reactor_damage::Table as ReactorDamageTable;
 use crate::reinforcement::Config as ReinforcementConfig;
@@ -131,7 +131,6 @@ pub struct CompiledCatalog {
     battle_skills_by_id: BTreeMap<i32, String>,
     pub bindings: SemanticBindings,
     pub(crate) names: Names,
-    pub(crate) loadout: TechLoadoutCatalog,
     pub economy: Economy,
     pub(crate) opening: OpeningSetup,
     pub(crate) reinforcement: ReinforcementConfig,
@@ -472,7 +471,6 @@ impl CompiledCatalog {
             .map(|entry| (entry.id, entry.name.clone()))
             .collect();
         let names = Names::from_build_catalog(&raw, &deployable_unit_ids, &deployable_units_by_id)?;
-        let loadout = TechLoadoutCatalog::from_economy(&economy)?;
         let opening = OpeningSetup::from_build_catalog(&raw);
         let reinforcement = ReinforcementConfig::from_build_catalog(&raw);
         let territory = MapDefaults::from_build_catalog(&raw)?;
@@ -542,7 +540,6 @@ impl CompiledCatalog {
             battle_skills_by_id,
             bindings,
             names,
-            loadout,
             economy,
             opening,
             reinforcement,

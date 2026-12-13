@@ -749,12 +749,9 @@ pub(crate) mod technologies {
 /// A mapping from unit type to that unit's technologies, both by name:
 /// `{fortress: [anti_air_barrage, ...]}`, units and technologies in ID order.
 ///
-/// Match headers write `tech_loadout` in compact form (`"full"` when every
-/// standard 1v1 technology is enabled, otherwise an unpadded Base64url bitset
-/// of enabled standard 1v1 technology IDs sorted ascending), while `--expanded`
-/// formatting writes this mapping by name. Deserialization accepts both forms.
-pub(crate) use loadout::TechLoadoutCatalog;
-
+/// Match headers write `tech_loadout` in compact form as `"full"` when every
+/// standard 1v1 technology is enabled, or as the `{unit: [tech, ...]}` mapping
+/// otherwise. `--expanded` always writes the mapping by name.
 pub mod loadout {
     use serde::de::MapAccess;
     use serde::{Deserializer, Serializer};
@@ -762,154 +759,26 @@ pub mod loadout {
     use std::collections::BTreeMap;
     use std::fmt;
 
-    const BASE64URL: &[u8; 64] =
-        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-
-    pub(crate) struct TechLoadoutCatalog {
-        /// `(tech_id, unit_id)` for every standard 1v1 technology, sorted by `tech_id`.
-        techs: Vec<(i32, i32)>,
-        index_by_id: BTreeMap<i32, usize>,
-        bytes_len: usize,
-        encoded_len: usize,
-        trailing_byte_mask: u8,
-        trailing_b64_mask: u8,
-    }
-
-    impl TechLoadoutCatalog {
-        pub(crate) fn from_economy(economy: &crate::economy::Economy) -> Result<Self, String> {
-            let mut techs = Vec::new();
-            for (unit, list) in economy.unit_technologies() {
-                for tech in list {
-                    techs.push((tech, unit));
-                }
-            }
-            techs.sort_unstable_by_key(|(tech, _)| *tech);
-            let mut index_by_id = BTreeMap::new();
-            for (bit, (tech, _)) in techs.iter().enumerate() {
-                if index_by_id.insert(*tech, bit).is_some() {
-                    return Err(format!("duplicate standard technology ID {tech}"));
-                }
-            }
-            let count = techs.len();
-            let bytes_len = count.div_ceil(8);
-            let encoded_len = (bytes_len * 4).div_ceil(3);
-            let rem_bits = count % 8;
-            let trailing_byte_mask = if rem_bits == 0 {
-                u8::MAX
-            } else {
-                (1u8 << rem_bits) - 1
+    fn is_full_loadout(map: &BTreeMap<i32, Vec<i32>>, full: &BTreeMap<i32, Vec<i32>>) -> bool {
+        if map.len() != full.len() {
+            return false;
+        }
+        for (unit, expected) in full {
+            let Some(actual) = map.get(unit) else {
+                return false;
             };
-            let b64_rem_bits = (bytes_len * 8) % 6;
-            let trailing_b64_mask = if b64_rem_bits == 0 {
-                0
-            } else {
-                (1u8 << (6 - b64_rem_bits)) - 1
-            };
-            Ok(Self {
-                techs,
-                index_by_id,
-                bytes_len,
-                encoded_len,
-                trailing_byte_mask,
-                trailing_b64_mask,
-            })
-        }
-    }
-
-    fn encode_b64url(bytes: &[u8]) -> String {
-        let mut out = String::with_capacity((bytes.len() * 4).div_ceil(3));
-        for chunk in bytes.chunks(3) {
-            let b0 = chunk[0];
-            let b1 = *chunk.get(1).unwrap_or(&0);
-            let b2 = *chunk.get(2).unwrap_or(&0);
-            let n = (u32::from(b0) << 16) | (u32::from(b1) << 8) | u32::from(b2);
-            out.push(BASE64URL[((n >> 18) & 0x3f) as usize] as char);
-            out.push(BASE64URL[((n >> 12) & 0x3f) as usize] as char);
-            if chunk.len() >= 2 {
-                out.push(BASE64URL[((n >> 6) & 0x3f) as usize] as char);
-            }
-            if chunk.len() == 3 {
-                out.push(BASE64URL[(n & 0x3f) as usize] as char);
+            let mut sorted = actual.clone();
+            sorted.sort_unstable();
+            sorted.dedup();
+            if sorted != *expected {
+                return false;
             }
         }
-        out
+        true
     }
 
-    fn b64url_value(byte: u8) -> Option<u8> {
-        match byte {
-            b'A'..=b'Z' => Some(byte - b'A'),
-            b'a'..=b'z' => Some(byte - b'a' + 26),
-            b'0'..=b'9' => Some(byte - b'0' + 52),
-            b'-' => Some(62),
-            b'_' => Some(63),
-            _ => None,
-        }
-    }
-
-    fn decode_compact(text: &str) -> Result<BTreeMap<i32, Vec<i32>>, String> {
-        crate::CompiledCatalog::try_with_current(|compiled| {
-            let cat = &compiled.loadout;
-            if text == "full" {
-                return Ok(compiled.economy.unit_technologies());
-            }
-            let bytes = text.as_bytes();
-            if bytes.len() != cat.encoded_len {
-                return Err(format!(
-                    "compact tech_loadout must be \"full\" or {} base64url characters, not {}",
-                    cat.encoded_len,
-                    bytes.len()
-                ));
-            }
-            let mut sextets = Vec::with_capacity(bytes.len());
-            for (at, &ch) in bytes.iter().enumerate() {
-                let val = b64url_value(ch).ok_or_else(|| {
-                    format!(
-                        "compact tech_loadout has invalid base64url character {:?} at {at}",
-                        ch as char
-                    )
-                })?;
-                sextets.push(val);
-            }
-            if let Some(&last) = sextets.last()
-                && (last & cat.trailing_b64_mask) != 0
-            {
-                return Err("compact tech_loadout has nonzero base64url padding bits".into());
-            }
-            let mut raw = Vec::with_capacity(cat.bytes_len);
-            for chunk in sextets.chunks(4) {
-                let (c0, c1) = (chunk[0], chunk[1]);
-                raw.push((c0 << 2) | (c1 >> 4));
-                if chunk.len() >= 3 {
-                    let c2 = chunk[2];
-                    raw.push((c1 << 4) | (c2 >> 2));
-                    if chunk.len() == 4 {
-                        raw.push((c2 << 6) | chunk[3]);
-                    }
-                }
-            }
-            debug_assert_eq!(raw.len(), cat.bytes_len);
-            if (raw[cat.bytes_len - 1] & !cat.trailing_byte_mask) != 0 {
-                return Err("compact tech_loadout sets bits past the technology table".into());
-            }
-            let mut enabled = 0usize;
-            let mut map: BTreeMap<i32, Vec<i32>> = BTreeMap::new();
-            for (bit, &(tech, unit)) in cat.techs.iter().enumerate() {
-                if ((raw[bit / 8] >> (bit % 8)) & 1) != 0 {
-                    enabled += 1;
-                    map.entry(unit).or_default().push(tech);
-                }
-            }
-            if enabled == cat.techs.len() {
-                return Err("full tech_loadout must be written as `full`".into());
-            }
-            for list in map.values_mut() {
-                list.sort_unstable();
-            }
-            Ok(map)
-        })
-    }
-
-    /// Writes a compact loadout (`"full"` or a 42-char base64url positive bitset).
+    /// Writes a compact loadout (`"full"` when every standard 1v1 technology is
+    /// enabled, otherwise `{unit: [tech, ...]}`).
     ///
     /// # Errors
     ///
@@ -919,39 +788,16 @@ pub mod loadout {
         S: Serializer,
         M: Borrow<BTreeMap<i32, Vec<i32>>>,
     {
-        use serde::ser::Error;
         let compiled = crate::CompiledCatalog::current();
-        let cat = &compiled.loadout;
-        let mut buf = vec![0u8; cat.bytes_len];
-        let mut count = 0usize;
-        for (&unit, technologies) in map.borrow() {
-            for &tech in technologies {
-                let Some(&bit) = cat.index_by_id.get(&tech) else {
-                    return Err(S::Error::custom(format!(
-                        "technology {tech} is not in the standard tech table"
-                    )));
-                };
-                if cat.techs[bit].1 != unit {
-                    return Err(S::Error::custom(format!(
-                        "technology {tech} belongs to unit {}, not {unit}",
-                        cat.techs[bit].1
-                    )));
-                }
-                let mask = 1u8 << (bit % 8);
-                if (buf[bit / 8] & mask) == 0 {
-                    buf[bit / 8] |= mask;
-                    count += 1;
-                }
-            }
-        }
-        if count == cat.techs.len() {
+        let full = compiled.economy.unit_technologies();
+        if is_full_loadout(map.borrow(), &full) {
             serializer.serialize_str("full")
         } else {
-            serializer.serialize_str(&encode_b64url(&buf))
+            serialize(map, serializer)
         }
     }
 
-    /// Writes a loadout by name.
+    /// Writes a loadout by name (`{unit: [tech, ...]}`).
     ///
     /// # Errors
     ///
@@ -982,12 +828,11 @@ pub mod loadout {
         serializer.collect_map(rows)
     }
 
-    /// Reads a loadout written either in compact bitset (`"full"` or base64url)
-    /// or expanded map (`{unit: [tech, ...]}`) form.
+    /// Reads a loadout written either as `"full"` or as `{unit: [tech, ...]}`.
     ///
     /// # Errors
     ///
-    /// Returns an error when a compact encoding or technology name is invalid.
+    /// Returns an error when a string other than `"full"` or an unknown unit/technology name is given.
     pub fn deserialize<'de, D: Deserializer<'de>>(
         deserializer: D,
     ) -> Result<BTreeMap<i32, Vec<i32>>, D::Error> {
@@ -996,11 +841,20 @@ pub mod loadout {
             type Value = BTreeMap<i32, Vec<i32>>;
 
             fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-                formatter.write_str("a compact tech_loadout string or unit-technology mapping")
+                formatter.write_str("\"full\" or a {unit: [tech, ...]} mapping")
             }
 
             fn visit_str<E: serde::de::Error>(self, value: &str) -> Result<Self::Value, E> {
-                decode_compact(value).map_err(E::custom)
+                if value == "full" {
+                    crate::CompiledCatalog::try_with_current(|compiled| {
+                        Ok(compiled.economy.unit_technologies())
+                    })
+                    .map_err(E::custom)
+                } else {
+                    Err(E::custom(format!(
+                        "tech_loadout must be \"full\" or a {{unit: [tech, ...]}} mapping, got {value:?}"
+                    )))
+                }
             }
 
             fn visit_map<M: MapAccess<'de>>(self, mut access: M) -> Result<Self::Value, M::Error> {
@@ -1042,7 +896,7 @@ pub mod loadout {
         );
 
         #[test]
-        fn compact_bitset_round_trips_full_empty_and_partial_loadouts() {
+        fn compact_round_trips_full_empty_and_partial_loadouts() {
             let economy = crate::economy::Economy::embedded().unwrap();
             let full = economy.unit_technologies();
             let full_yaml = serde_yaml::to_string(&CompactWrapper(&full)).unwrap();
@@ -1051,7 +905,7 @@ pub mod loadout {
 
             let empty = BTreeMap::new();
             let empty_yaml = serde_yaml::to_string(&CompactWrapper(&empty)).unwrap();
-            assert_eq!(empty_yaml.trim().len(), 42);
+            assert_eq!(empty_yaml.trim(), "{}");
             assert_eq!(
                 serde_yaml::from_str::<Wrapper>(&empty_yaml).unwrap().0,
                 empty
@@ -1064,7 +918,7 @@ pub mod loadout {
                 custom.insert(unit, list);
             }
             let custom_yaml = serde_yaml::to_string(&CompactWrapper(&custom)).unwrap();
-            assert_eq!(custom_yaml.trim().len(), 42);
+            assert!(custom_yaml.contains("fortress:"));
             assert_eq!(
                 serde_yaml::from_str::<Wrapper>(&custom_yaml).unwrap().0,
                 custom
@@ -1079,19 +933,10 @@ pub mod loadout {
         }
 
         #[test]
-        fn compact_decoder_refuses_malformed_and_all_ones_strings() {
-            assert!(decode_compact("A").is_err());
-            assert!(decode_compact(&format!("{}=", "A".repeat(41))).is_err());
-            assert!(decode_compact(&format!("{}!", "A".repeat(41))).is_err());
-            // Last base64 char of 31 bytes has 4 unused low bits -> 'B' sets bit 0.
-            assert!(decode_compact(&format!("{}B", "A".repeat(41))).is_err());
-            // All-ones encoding for full table must be written as "full".
-            let compiled = crate::CompiledCatalog::embedded().unwrap();
-            let cat = &compiled.loadout;
-            let mut full_bytes = vec![0xffu8; cat.bytes_len];
-            full_bytes[cat.bytes_len - 1] = cat.trailing_byte_mask;
-            let all_ones = encode_b64url(&full_bytes);
-            assert!(decode_compact(&all_ones).is_err());
+        fn loadout_refuses_legacy_base64url_and_unknown_strings() {
+            assert!(serde_yaml::from_str::<Wrapper>("A").is_err());
+            assert!(serde_yaml::from_str::<Wrapper>(&"A".repeat(42)).is_err());
+            assert!(serde_yaml::from_str::<Wrapper>("none").is_err());
         }
     }
 }

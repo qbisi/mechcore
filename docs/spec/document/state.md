@@ -273,7 +273,7 @@ reinforce_pool: [supply_specialist, laser_sights, extended_range_fortress]
 - **`reinforce_choice`**：
   - 在没有 `reinforce_offers` 的回合**必须省略**；
   - 在有 `reinforce_offers` 的回合，**段内开局状态省略且禁止显式写出**（读取器打开回合开局时会自动恢复为 `-1`）；**独立状态 / 部署态**下未作出选择时写 `-1`（或省略），选择后写所选条目在 `reinforce_offers` 中的 0-based 下标（选择末尾退款项则等于已发卡牌数）。
-- **`tech_loadout`（仅独立状态）**：声明本阵营可研科技白名单（`"full"`、42 字符 Base64url 正向位图或按单位分组的展开映射）；在段内状态中由 `match` 头文件统一承载。
+- **`tech_loadout`（仅独立状态）**：声明本阵营可研科技白名单（`"full"` 或按单位分组的 `{unit: [tech, ...]}` 映射）；在段内状态中由 `match` 头文件统一承载。
 - **`unlocked_units`**：商店中已解锁可购买的单位类型列表，使用蛇形英文名，按单位 ID 升序排列。互补的“未解锁列表”及无标准变动的 `MaxUnlockCount` 均不写入。
 - **`shop`（仅独立部署态可选）**：包含 `buys_remaining`、`unlocks_remaining`、`contraptions_remaining` 三个非负整数字段，记录本回合当前剩余限额。
   - 回合开启时，所有限额完全由 `officers` 确定性决定：**2 次购买 + 每名 Additional Deployment Slot（`10004`）加 1 次、1 次解锁、8 次装置释放**（见 [rules/contraptions.md](../../rules/contraptions.md)）。因此**段内开局状态不保存 `shop`**（写即拒绝）；独立状态处于部署过程中时写出 `shop`，使下游可在不重放前置决策的情况下继续校验下一动作的次数限制。

@@ -666,7 +666,7 @@ fn format_expanded_writes_mapping_loadout_and_round_trips_compact() {
     );
     let compact_text = fs::read_to_string(&path).unwrap();
     assert!(!compact_text.contains("tech_loadout: full"));
-    assert!(!compact_text.contains("tech_loadout:\n"));
+    assert!(compact_text.contains("tech_loadout:\n    fortress: ["));
     assert_expanded_round_trip(&path, &compact_text, false);
 
     let full_path = simple_arena_match(
