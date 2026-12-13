@@ -26,7 +26,6 @@ rustPlatform.buildRustPackage {
       ./GAME_VERSION
       ./crates
       ./catalogs
-      ./docs
     ];
   };
 
@@ -39,13 +38,19 @@ rustPlatform.buildRustPackage {
     "-p"
     "mechcore-adapter"
   ];
-  # Package-local unit tests need neither a running game nor recordings.
+  # Package-local unit tests need neither a running game nor recordings,
+  # including mechcore-adapter's library tests when withAdapter is enabled.
   # Repository CI owns the workspace integration and fixture regression suites.
   cargoTestFlags = [
     "-p"
     "mechcore"
     "--bin"
     "mechcore"
+  ]
+  ++ lib.optionals withAdapter [
+    "-p"
+    "mechcore-adapter"
+    "--lib"
   ];
 
   meta = {
