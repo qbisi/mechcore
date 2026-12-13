@@ -6,13 +6,13 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-mechcore-document = { path = "../document" }
-mechcore-mcfr = { path = "../mcfr" }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+mechcore-document.workspace = true
+mechcore-mcfr.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
-mechcore-simulation = { path = "../simulation" }
+mechcore-simulation.workspace = true
 
 [lints]
 workspace = true

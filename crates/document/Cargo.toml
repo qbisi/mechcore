@@ -12,9 +12,9 @@ convert = ["dep:quick-xml"]
 
 [dependencies]
 quick-xml = { version = "0.38", features = ["serialize"], optional = true }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-serde_yaml = "0.9"
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
 
 [lints]
 workspace = true
