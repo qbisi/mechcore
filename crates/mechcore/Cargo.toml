@@ -20,10 +20,10 @@ rayon.workspace = true
 rusqlite = { version = "0.40.2", features = ["bundled", "hooks", "functions"] }
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
-serde_yaml.workspace = true
 syntaqlite = { version = "0.12.1", default-features = false, features = ["sqlite", "fmt"] }
 tempfile.workspace = true
 tokio = { version = "1", features = ["io-std", "io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
+yaml_serde.workspace = true
 
 [lints]
 workspace = true

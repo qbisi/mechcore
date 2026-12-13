@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 use serde_json::{Map as JsonMap, Value as JsonValue};
-use serde_yaml::Value as YamlValue;
+use yaml_serde::Value as YamlValue;
 
 use crate::layout::StaticPlacement;
 use crate::r#match::{
@@ -188,7 +188,7 @@ impl StandaloneState {
     /// Returns an error when the bytes are not a valid `kind: state` document
     /// or violate state invariants.
     pub fn from_yaml_bytes(bytes: &[u8]) -> Result<Self, String> {
-        let value: YamlValue = serde_yaml::from_slice(bytes).map_err(|e| e.to_string())?;
+        let value: YamlValue = yaml_serde::from_slice(bytes).map_err(|e| e.to_string())?;
         Self::from_yaml_value(value)
     }
 
@@ -203,7 +203,7 @@ impl StandaloneState {
         Self::from_yaml_value(yaml)
     }
 
-    /// Parses a standalone `kind: state` document from a `serde_yaml::Value`.
+    /// Parses a standalone `kind: state` document from a `yaml_serde::Value`.
     ///
     /// # Errors
     /// Returns an error when fields, types, or invariants are invalid.
@@ -223,7 +223,7 @@ impl StandaloneState {
             let fields = value.as_mapping_mut().ok_or("state must be a mapping")?;
             remove_opt(fields, "build")
                 .map(|v| {
-                    serde_yaml::from_value::<Option<String>>(v).map_err(|e| format!("build: {e}"))
+                    yaml_serde::from_value::<Option<String>>(v).map_err(|e| format!("build: {e}"))
                 })
                 .transpose()?
                 .flatten()
@@ -237,7 +237,7 @@ impl StandaloneState {
         let fields = value.as_mapping_mut().ok_or("state must be a mapping")?;
         let reinforce = remove_opt(fields, "reinforce")
             .map(|v| {
-                serde_yaml::from_value::<Option<bool>>(v).map_err(|e| format!("reinforce: {e}"))
+                yaml_serde::from_value::<Option<bool>>(v).map_err(|e| format!("reinforce: {e}"))
             })
             .transpose()?
             .flatten();
@@ -312,7 +312,7 @@ impl StandaloneState {
                 );
             }
             if let Some(shop_val) = remove_opt(side_map, "shop") {
-                let shop: Allowances = serde_yaml::from_value(shop_val)
+                let shop: Allowances = yaml_serde::from_value(shop_val)
                     .map_err(|e| format!("{side_name} shop: {e}"))?;
                 check_shop(&shop, side_name)?;
                 parsed_shop[idx] = Some(shop);
@@ -320,7 +320,7 @@ impl StandaloneState {
             }
             reinforce_chosen[idx] = remove_opt(side_map, "reinforce_chosen")
                 .map(|v| {
-                    serde_yaml::from_value::<bool>(v)
+                    yaml_serde::from_value::<bool>(v)
                         .map_err(|e| format!("{side_name} reinforce_chosen: {e}"))
                 })
                 .transpose()?;
@@ -831,24 +831,24 @@ fn history_round_entry(
 }
 
 fn json_to_yaml(value: &JsonValue) -> Result<YamlValue, String> {
-    serde_yaml::to_value(value).map_err(|e| format!("cannot convert JSON state to YAML value: {e}"))
+    yaml_serde::to_value(value).map_err(|e| format!("cannot convert JSON state to YAML value: {e}"))
 }
 
-fn remove_opt(mapping: &mut serde_yaml::Mapping, key: &str) -> Option<YamlValue> {
+fn remove_opt(mapping: &mut yaml_serde::Mapping, key: &str) -> Option<YamlValue> {
     mapping.remove(YamlValue::String(key.into()))
 }
 
-fn optional_i32(mapping: &mut serde_yaml::Mapping, name: &str) -> Result<Option<i32>, String> {
+fn optional_i32(mapping: &mut yaml_serde::Mapping, name: &str) -> Result<Option<i32>, String> {
     remove_opt(mapping, name)
-        .map(|v| serde_yaml::from_value::<Option<i32>>(v).map_err(|e| format!("{name}: {e}")))
+        .map(|v| yaml_serde::from_value::<Option<i32>>(v).map_err(|e| format!("{name}: {e}")))
         .transpose()
         .map(Option::flatten)
 }
 
-fn extract_random_state(mapping: &mut serde_yaml::Mapping, owner: &str) -> Result<bool, String> {
+fn extract_random_state(mapping: &mut yaml_serde::Mapping, owner: &str) -> Result<bool, String> {
     let key = YamlValue::String("random_state".into());
     if let Some(existing) = mapping.get(&key) {
-        let words: [u64; 4] = serde_yaml::from_value(existing.clone())
+        let words: [u64; 4] = yaml_serde::from_value(existing.clone())
             .map_err(|e| format!("{owner} random_state: {e}"))?;
         if words == [0; 4] {
             return Err(format!("{owner} random_state must not be all zeros"));
@@ -891,7 +891,7 @@ fn check_next_index(side: &SideState, side_name: &str) -> Result<(), String> {
 }
 
 fn parse_opening_body(
-    fields: &mut serde_yaml::Mapping,
+    fields: &mut yaml_serde::Mapping,
     reinforce: Option<bool>,
     seed: i32,
 ) -> Result<StandaloneOpening, String> {
@@ -912,7 +912,7 @@ fn parse_opening_body(
         }
     }
 
-    let wire: OpeningWire = serde_yaml::from_value(YamlValue::Mapping(std::mem::take(fields)))
+    let wire: OpeningWire = yaml_serde::from_value(YamlValue::Mapping(std::mem::take(fields)))
         .map_err(|e| format!("round 0 state is not readable: {e}"))?;
 
     if let Some(members) = wire.reinforce_pool.as_deref() {
@@ -1201,7 +1201,7 @@ mod tests {
 
     #[test]
     fn seedless_expanded_pool_and_opening_vs_intermediate_classification() {
-        let first_card = crate::names::card::name::<serde_yaml::Error>(
+        let first_card = crate::names::card::name::<yaml_serde::Error>(
             crate::reinforcement::initial_members(42).unwrap()[0],
         )
         .unwrap();
@@ -1379,7 +1379,7 @@ mod tests {
         assert!(StandaloneState::from_json_value(&r1_offers).is_err());
 
         // 3. invalid compact delta fails eagerly even before expanded serialization
-        let first_card = crate::names::card::name::<serde_yaml::Error>(
+        let first_card = crate::names::card::name::<yaml_serde::Error>(
             crate::reinforcement::initial_members(7).unwrap()[0],
         )
         .unwrap();
@@ -1875,6 +1875,6 @@ grid_rows:
   0: []
   "0": []
 "#;
-        assert!(serde_yaml::from_str::<crate::layout::Standing>(dup_yaml).is_err());
+        assert!(yaml_serde::from_str::<crate::layout::Standing>(dup_yaml).is_err());
     }
 }

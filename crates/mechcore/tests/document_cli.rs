@@ -272,8 +272,8 @@ fn format_preserves_layout_and_fight_comment_headers() {
         );
         assert!(!canonical.contains("body comment"));
         assert_eq!(
-            serde_yaml::from_str::<serde_yaml::Value>(&source).unwrap(),
-            serde_yaml::from_str::<serde_yaml::Value>(&canonical).unwrap()
+            yaml_serde::from_str::<yaml_serde::Value>(&source).unwrap(),
+            yaml_serde::from_str::<yaml_serde::Value>(&canonical).unwrap()
         );
         assert_eq!(fs::read_to_string(&path).unwrap(), source);
         let output = Command::new(env!("CARGO_BIN_EXE_mechcore"))
@@ -377,7 +377,7 @@ fn fight_to_layout_reads_the_starting_position_without_running_the_fight() {
             .unwrap()
             .as_bytes()
     );
-    let projected: serde_yaml::Value = serde_yaml::from_slice(&fs::read(&output).unwrap()).unwrap();
+    let projected: yaml_serde::Value = yaml_serde::from_slice(&fs::read(&output).unwrap()).unwrap();
     assert_eq!(
         projected["blue"]["units"][0]["exp"].as_str(),
         Some("700/1465")
@@ -491,16 +491,16 @@ fn format_sql_preserves_sqlite_results_and_is_idempotent() {
     let path = directory.path().join("fight.yaml");
     let sql = r#"-- SELECT and FROM here are a comment
 with [values](n, [order]) as (values (1, 'FROM WHERE'), (2, 'a''b')) select n, [order], sum(n) over (order by n rows between unbounded preceding and current row) as total, hex(x'CAFE') as bytes, json_extract('{"SELECT":"FROM"}', '$.SELECT') as text from [values] where n between 1 and 2 order by n"#;
-    let mut source: serde_yaml::Value = serde_yaml::from_str(
+    let mut source: yaml_serde::Value = yaml_serde::from_str(
         "kind: fight\nsource: game\nseed: 7\nround: 1\nblue:\n  units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]\nred:\n  units: [{name: arclight, index: 0, position: {x: 0, y: -50}}]\noutcome:\n  blue: {core_damage: 0}\n  red: {core_damage: 0}\nticks: 1\nhash: 23:0000000000000000000000000000000000000000000000000000000000000000\n",
     ).unwrap();
     source["asserts"] =
-        serde_yaml::to_value(serde_json::json!([{"sql": sql, "rows": []}])).unwrap();
+        yaml_serde::to_value(serde_json::json!([{"sql": sql, "rows": []}])).unwrap();
     fs::write(
         &path,
         format!(
             "# SQL formatting control.\n{}",
-            serde_yaml::to_string(&source).unwrap()
+            yaml_serde::to_string(&source).unwrap()
         ),
     )
     .unwrap();
@@ -520,7 +520,7 @@ with [values](n, [order]) as (values (1, 'FROM WHERE'), (2, 'a''b')) select n, [
     );
     let formatted = fs::read_to_string(&path).unwrap();
     assert!(formatted.starts_with("# SQL formatting control.\n"));
-    let mut result: serde_yaml::Value = serde_yaml::from_str(&formatted).unwrap();
+    let mut result: yaml_serde::Value = yaml_serde::from_str(&formatted).unwrap();
     let formatted_sql = result["asserts"][0]["sql"].as_str().unwrap().to_owned();
     assert!(formatted_sql.contains("\nSELECT"), "{formatted_sql}");
     assert!(formatted_sql.contains("-- SELECT and FROM here are a comment"));
@@ -539,13 +539,13 @@ with [values](n, [order]) as (values (1, 'FROM WHERE'), (2, 'a''b')) select n, [
             .unwrap()
     };
     assert_eq!(rows(sql), rows(&formatted_sql));
-    result["asserts"][0]["sql"] = serde_yaml::Value::String(sql.to_owned());
+    result["asserts"][0]["sql"] = yaml_serde::Value::String(sql.to_owned());
     assert_eq!(result, source, "only SQL spelling changes");
     assert!(run().status.success());
     assert_eq!(fs::read_to_string(&path).unwrap(), formatted);
 
-    result["asserts"][0]["sql"] = serde_yaml::Value::String("SELECT FROM".into());
-    let invalid = serde_yaml::to_string(&result).unwrap();
+    result["asserts"][0]["sql"] = yaml_serde::Value::String("SELECT FROM".into());
+    let invalid = yaml_serde::to_string(&result).unwrap();
     fs::write(&path, &invalid).unwrap();
     let refused = run();
     assert!(!refused.status.success());

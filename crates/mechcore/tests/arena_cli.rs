@@ -346,7 +346,7 @@ fn assert_trial_matches_mcfr(dir: &Path, match_bytes: &[u8]) {
         dir,
         &["convert", "round.mcfr", "--to", "fight", "--expanded"],
     ));
-    let fight: Value = serde_yaml::from_slice(&fight).unwrap();
+    let fight: Value = yaml_serde::from_slice(&fight).unwrap();
     for side in ["blue", "red"] {
         assert_eq!(collected["outcome"][side], fight["outcome"][side]);
     }

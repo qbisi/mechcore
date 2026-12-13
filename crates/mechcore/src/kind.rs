@@ -97,15 +97,15 @@ impl Kind {
         {
             return Ok(Self::Html);
         }
-        let first = serde_yaml::Deserializer::from_slice(bytes)
+        let first = yaml_serde::Deserializer::from_slice(bytes)
             .next()
             .and_then(|document| {
-                <serde_yaml::Value as serde::Deserialize>::deserialize(document).ok()
+                <yaml_serde::Value as serde::Deserialize>::deserialize(document).ok()
             })
             .ok_or("neither a recording, a replay nor a YAML document")?;
         let named = first
             .get("kind")
-            .and_then(serde_yaml::Value::as_str)
+            .and_then(yaml_serde::Value::as_str)
             .ok_or("the document does not name its kind: it starts with `kind: <kind>`")?;
         Self::parse(named)
             .filter(|kind| !matches!(kind, Self::Mcfr | Self::Grbr | Self::Html))

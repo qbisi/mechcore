@@ -13,9 +13,9 @@ use crate::layout::{
 };
 pub use crate::names::OfferEntry;
 use serde::{Deserialize, Serialize};
-use serde_yaml::Value;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
+use yaml_serde::Value;
 
 /// One recorded match, as `docs/spec/document/match.md` defines it.
 ///
@@ -727,7 +727,7 @@ impl TryFrom<PanelSkillFields> for PanelSkill {
 pub struct Release {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub order: Option<i32>,
-    #[serde(with = "serde_yaml::with::singleton_map")]
+    #[serde(with = "yaml_serde::with::singleton_map")]
     pub target: SkillTarget,
 }
 
@@ -867,7 +867,7 @@ pub enum Action {
         index: i32,
         #[serde(rename = "name", with = "crate::names::commander_skill::one")]
         id: i32,
-        #[serde(with = "serde_yaml::with::singleton_map")]
+        #[serde(with = "yaml_serde::with::singleton_map")]
         target: SkillTarget,
     },
     ReleaseContraption {
@@ -884,7 +884,7 @@ pub enum Action {
 
 /// A release covers an area or points at one object, never both. A document
 /// writes it as a one-key mapping, `{unit: 4}` or `{area: [...]}`, which every
-/// YAML and JSON reader takes, rather than `serde_yaml`'s `!unit 4` tag.
+/// YAML and JSON reader takes, rather than `yaml_serde`'s `!unit 4` tag.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum SkillTarget {
@@ -910,10 +910,10 @@ impl Action {
     /// # Errors
     ///
     /// Refuses malformed decisions and names absent from that round.
-    pub fn read_in_round(value: impl Serialize, round: i32) -> Result<Self, serde_yaml::Error> {
-        let mut value = serde_yaml::to_value(value)?;
+    pub fn read_in_round(value: impl Serialize, round: i32) -> Result<Self, yaml_serde::Error> {
+        let mut value = yaml_serde::to_value(value)?;
         qualify_action(&mut value, i64::from(round));
-        serde_yaml::from_value(value)
+        yaml_serde::from_value(value)
     }
 }
 
@@ -986,7 +986,7 @@ enum ActionReader {
         index: i32,
         #[serde(rename = "name", with = "crate::names::commander_skill::one")]
         id: i32,
-        #[serde(with = "serde_yaml::with::singleton_map")]
+        #[serde(with = "yaml_serde::with::singleton_map")]
         target: SkillTarget,
     },
     ReleaseContraption {
@@ -1017,7 +1017,7 @@ fn name_technology(mut value: Value) -> Result<Value, String> {
         .get("tech")
         .and_then(Value::as_str)
         .ok_or("upgrade_technology names no technology")?;
-    let id = crate::names::technology_id::<serde_yaml::Error>(unit, tech)
+    let id = crate::names::technology_id::<yaml_serde::Error>(unit, tech)
         .map_err(|error| error.to_string())?;
     fields.insert("tech".into(), Value::Number(id.into()));
     Ok(value)
@@ -1031,7 +1031,7 @@ fn name_technology(mut value: Value) -> Result<Value, String> {
 /// read as `name@round` before the fields are.
 pub(crate) fn payload<T: serde::de::DeserializeOwned>(
     mut value: Value,
-) -> Result<T, serde_yaml::Error> {
+) -> Result<T, yaml_serde::Error> {
     if let Value::Mapping(fields) = &mut value {
         fields.remove(Value::String("kind".into()));
         let round = fields
@@ -1041,11 +1041,11 @@ pub(crate) fn payload<T: serde::de::DeserializeOwned>(
             within_round(fields, round);
         }
     }
-    serde_yaml::from_value(value)
+    yaml_serde::from_value(value)
 }
 
 /// Appends `@round` to every unit card name a segment holds.
-fn within_round(fields: &mut serde_yaml::Mapping, round: i64) {
+fn within_round(fields: &mut yaml_serde::Mapping, round: i64) {
     if let Some(Value::Sequence(offers)) = fields.get_mut("reinforce_offers") {
         for offer in offers {
             if let Some(name) = offer.get_mut("name") {
@@ -1359,7 +1359,7 @@ fn values_of(segments: &[Segment<'_>]) -> Result<Vec<Value>, String> {
     segments
         .iter()
         .map(|segment| {
-            serde_yaml::to_value(segment)
+            yaml_serde::to_value(segment)
                 .map_err(|error| format!("cannot serialize match YAML: {error}"))
         })
         .collect()
@@ -1371,7 +1371,7 @@ fn values_of(segments: &[Segment<'_>]) -> Result<Vec<Value>, String> {
 /// Returns an error when the header cannot be serialized.
 pub fn header_value(game: &Match) -> Result<Value, String> {
     crate::economy::require_current_build(Some(&game.game_build))?;
-    serde_yaml::to_value(Segment::Match(header_of(game, MatchFormat::Compact)))
+    yaml_serde::to_value(Segment::Match(header_of(game, MatchFormat::Compact)))
         .map_err(|error| format!("cannot serialize match header: {error}"))
 }
 
@@ -1642,7 +1642,7 @@ pub struct RoundSegments {
 /// continue past the end of the match, or state a release in a round's
 /// opening position.
 pub fn segments(bytes: &[u8]) -> Result<Option<Segments>, String> {
-    let mut documents = serde_yaml::Deserializer::from_slice(bytes);
+    let mut documents = yaml_serde::Deserializer::from_slice(bytes);
     let Some(header) = documents
         .next()
         .and_then(|first| Value::deserialize(first).ok())
@@ -1744,7 +1744,7 @@ fn read_result(
     if let Value::Mapping(fields) = &mut value {
         fields.remove("kind");
     }
-    let result: MatchResult = serde_yaml::from_value(value)
+    let result: MatchResult = yaml_serde::from_value(value)
         .map_err(|error| format!("match result is not readable: {error}"))?;
     let expected_round = if core_destroyed(&last.state) {
         last.round - 1
@@ -1881,7 +1881,7 @@ mod tests {
         for (level, maximum) in [(1, 450), (2, 1014)] {
             for exp in [String::new(), format!(", exp: 0/{maximum}")] {
                 let text = format!("{{name: crawler, index: 8, level: {level}{exp}}}");
-                let unit: StateUnit = serde_yaml::from_str(&text).unwrap();
+                let unit: StateUnit = yaml_serde::from_str(&text).unwrap();
                 assert_eq!(
                     unit.exp,
                     Some(Experience {
@@ -1891,7 +1891,7 @@ mod tests {
                 );
                 assert!(serde_json::to_value(&unit).unwrap().get("exp").is_none());
                 assert_eq!(
-                    serde_yaml::from_str::<StateUnit>(&serde_yaml::to_string(&unit).unwrap())
+                    yaml_serde::from_str::<StateUnit>(&yaml_serde::to_string(&unit).unwrap())
                         .unwrap(),
                     unit
                 );
@@ -1909,11 +1909,11 @@ mod tests {
             let yaml = format!(
                 "{{type: release_commander_skill, index: 3, name: missile_strike, target: {target}}}"
             );
-            let action: super::Action = serde_yaml::from_str(&yaml).unwrap();
-            let spelled = serde_yaml::to_string(&action).unwrap();
+            let action: super::Action = yaml_serde::from_str(&yaml).unwrap();
+            let spelled = yaml_serde::to_string(&action).unwrap();
             assert!(!spelled.contains('!'), "{spelled}");
             assert_eq!(
-                serde_yaml::from_str::<super::Action>(&spelled).unwrap(),
+                yaml_serde::from_str::<super::Action>(&spelled).unwrap(),
                 action
             );
         }
@@ -1929,7 +1929,7 @@ mod tests {
             "{type: unknown_action}",
         ] {
             assert!(
-                serde_yaml::from_str::<super::Action>(yaml).is_err(),
+                yaml_serde::from_str::<super::Action>(yaml).is_err(),
                 "{yaml}"
             );
         }
@@ -1948,19 +1948,19 @@ mod tests {
         let loadout = Loadout {
             rows: [(2002, vec![72_002]), (31, vec![631])].into(),
         };
-        let yaml = serde_yaml::to_string(&loadout).unwrap();
+        let yaml = yaml_serde::to_string(&loadout).unwrap();
         assert_eq!(
             yaml,
             "rows:\n  vortex:\n  - grid_integration\n  mountain:\n  - saturation_bombardment\n"
         );
-        assert_eq!(serde_yaml::from_str::<Loadout>(&yaml).unwrap(), loadout);
+        assert_eq!(yaml_serde::from_str::<Loadout>(&yaml).unwrap(), loadout);
         for yaml in [
             "{type: unlock_unit, name: 9}",
             "{type: unlock_unit, name: defensive_wall}",
             "{type: buy_unit, name: death_knell, position: {x: 0, y: -160}}",
         ] {
             assert!(
-                serde_yaml::from_str::<super::Action>(yaml).is_err(),
+                yaml_serde::from_str::<super::Action>(yaml).is_err(),
                 "{yaml}"
             );
         }
@@ -2056,10 +2056,10 @@ mod tests {
                 | Action::ReleaseContraption { .. }
                 | Action::Concede => {}
             }
-            let value = serde_yaml::to_value(&action).unwrap();
+            let value = yaml_serde::to_value(&action).unwrap();
             let spelled = crate::spelling::document(&value).unwrap();
             assert_eq!(
-                serde_yaml::from_str::<Action>(&spelled).unwrap(),
+                yaml_serde::from_str::<Action>(&spelled).unwrap(),
                 action,
                 "{spelled}"
             );
@@ -2079,7 +2079,7 @@ mod tests {
                  next_index: {{unit: 0, contraption: 0}}, units: []}}\n"
             )
         };
-        let read: State = serde_yaml::from_str(&state(
+        let read: State = yaml_serde::from_str(&state(
             "[{type: equipment, name: photon_coating, cost: 0}, \
               {type: commander_skill, name: missile_strike, cost: 50}, \
               {type: supply, name: refund_150, cost: -150}]",
@@ -2094,8 +2094,8 @@ mod tests {
             }
         );
         assert_eq!(offers.decline_index(), 2);
-        let written = serde_yaml::to_string(&read).unwrap();
-        assert_eq!(serde_yaml::from_str::<State>(&written).unwrap(), read);
+        let written = yaml_serde::to_string(&read).unwrap();
+        assert_eq!(yaml_serde::from_str::<State>(&written).unwrap(), read);
         assert!(written.contains("name: refund_150"));
         assert!(written.contains("cost: -150"));
         assert!(written.contains("cost: 0"));
@@ -2108,7 +2108,7 @@ mod tests {
                   {type: supply, name: refund_200, cost: -200}]"
             )
         );
-        let unit_state: State = payload(serde_yaml::from_str(&unit_yaml).unwrap()).unwrap();
+        let unit_state: State = payload(yaml_serde::from_str(&unit_yaml).unwrap()).unwrap();
         assert_eq!(
             unit_state.reinforce_offers,
             Some(Offers {
@@ -2119,7 +2119,7 @@ mod tests {
 
         for amount in [0, 50, 400, i32::MAX] {
             let neg = -amount;
-            let value: State = serde_yaml::from_str(&state(&format!(
+            let value: State = yaml_serde::from_str(&state(&format!(
                 "[{{type: supply, name: refund_{amount}, cost: {neg}}}]"
             )))
             .unwrap();
@@ -2143,7 +2143,7 @@ mod tests {
             "[{name: decline, refund: 50}]",
         ] {
             assert!(
-                serde_yaml::from_str::<State>(&state(refused)).is_err(),
+                yaml_serde::from_str::<State>(&state(refused)).is_err(),
                 "{refused}"
             );
         }
@@ -2155,7 +2155,7 @@ mod tests {
         ] {
             let yaml = format!("kind: state\nround: 2\n{}", state(refused_unit));
             assert!(
-                payload::<State>(serde_yaml::from_str(&yaml).unwrap()).is_err(),
+                payload::<State>(yaml_serde::from_str(&yaml).unwrap()).is_err(),
                 "{refused_unit}"
             );
         }
@@ -2179,18 +2179,18 @@ mod tests {
             },
             ..Default::default()
         };
-        let yaml = serde_yaml::to_string(&state).unwrap();
+        let yaml = yaml_serde::to_string(&state).unwrap();
         assert!(yaml.contains("missile_strike"));
         assert!(yaml.contains("photon_coating"));
-        assert_eq!(serde_yaml::from_str::<super::State>(&yaml).unwrap(), state);
+        assert_eq!(yaml_serde::from_str::<super::State>(&yaml).unwrap(), state);
         for invalid in [
             yaml.replacen("random_state:", "missing_state:", 1),
             yaml.replacen("- 4\n", "", 1),
             yaml.replace("missile_strike", "unknown_card"),
         ] {
-            assert!(serde_yaml::from_str::<super::State>(&invalid).is_err());
+            assert!(yaml_serde::from_str::<super::State>(&invalid).is_err());
         }
-        let empty = serde_yaml::to_string(&super::State::default()).unwrap();
+        let empty = yaml_serde::to_string(&super::State::default()).unwrap();
         assert!(!empty.contains("reinforce_pool"));
     }
 
@@ -2198,7 +2198,7 @@ mod tests {
     fn a_state_refuses_a_field_it_does_not_define() {
         let formation = "{name: crawler, index: 0, position: {x: 0, y: -160}, value: 100}";
         let read =
-            |formation: &str| serde_yaml::from_str::<super::StateUnit>(formation).map(|_| ());
+            |formation: &str| yaml_serde::from_str::<super::StateUnit>(formation).map(|_| ());
         read(formation).unwrap();
         for broken in [
             formation.replace("value: 100", "value: 100, typo: 1"),
@@ -2215,7 +2215,7 @@ mod tests {
     fn equipments_spell_inline_and_tombstones_refuse_worn_items() {
         use super::{PanelSkill, Release, SideState, SkillTarget, StateUnit};
 
-        let unit: StateUnit = serde_yaml::from_str(
+        let unit: StateUnit = yaml_serde::from_str(
             "{name: crawler, index: 0, position: {x: 0, y: -160}, equipments: [heavy_armor, laser_sights]}",
         )
         .unwrap();
@@ -2227,7 +2227,7 @@ mod tests {
             ..Default::default()
         };
         side.check_board(false).unwrap();
-        let written = crate::spelling::document(&serde_yaml::to_value(&side).unwrap()).unwrap();
+        let written = crate::spelling::document(&yaml_serde::to_value(&side).unwrap()).unwrap();
         assert!(
             written.contains("equipments: [laser_sights, laser_sights]\n"),
             "{written}"
@@ -2238,7 +2238,7 @@ mod tests {
             ),
             "{written}"
         );
-        let restored: SideState = serde_yaml::from_str(&written).unwrap();
+        let restored: SideState = yaml_serde::from_str(&written).unwrap();
         assert_eq!(restored, side);
 
         let tombstone = StateUnit {
@@ -2565,7 +2565,7 @@ mod tests {
     #[test]
     fn a_segment_is_spelled_by_shape() {
         let block = "kind: state\nround: 3\nreinforce_offers:\n- 1033115\n- 1031122\nblue:\n  shop:\n    unlocked_units:\n    - 2\n    - 10\n    buys_remaining: 2\n  next_index:\n    unit: 7\n    contraption: 0\n  units:\n  - type: vortex\n    index: 0\n    position:\n      x: -120\n      y: -100\n  constructions: []\nred:\n  units:\n  - type: release_commander_skill\n    target:\n      area:\n      - x: 197\n        y: -40\n  - type: concede\n";
-        let value: serde_yaml::Value = serde_yaml::from_str(block).unwrap();
+        let value: yaml_serde::Value = yaml_serde::from_str(block).unwrap();
         let spelled = crate::spelling::document(&value).unwrap();
         assert_eq!(
             spelled,
@@ -2578,7 +2578,7 @@ mod tests {
              \x20 - {type: concede}\n"
         );
         assert_eq!(
-            serde_yaml::from_str::<serde_yaml::Value>(&spelled).unwrap(),
+            yaml_serde::from_str::<yaml_serde::Value>(&spelled).unwrap(),
             value
         );
     }
@@ -2586,7 +2586,7 @@ mod tests {
     /// Integer keys, as a tech loadout has, are written bare.
     #[test]
     fn a_tech_loadout_row_is_one_line() {
-        let value: serde_yaml::Value = serde_yaml::from_str(
+        let value: yaml_serde::Value = yaml_serde::from_str(
             "blue:\n  tech_loadout:\n    1: [1001, 1105]\n    2001: [32001]\n",
         )
         .unwrap();
@@ -2609,7 +2609,7 @@ mod tests {
             ("12", "\"12\""),
         ] {
             let mut out = String::new();
-            crate::spelling::flow(&serde_yaml::Value::from(value), &mut out).unwrap();
+            crate::spelling::flow(&yaml_serde::Value::from(value), &mut out).unwrap();
             assert_eq!(out, written);
         }
     }
@@ -2729,13 +2729,13 @@ mod tests {
                 .unwrap();
         let offer = predicted.deal.blue[0];
         let expected_modify = offer.core_modify().unwrap();
-        let value = serde_yaml::to_value(offer).unwrap();
-        let text = serde_yaml::to_string(&value).unwrap();
+        let value = yaml_serde::to_value(offer).unwrap();
+        let text = yaml_serde::to_string(&value).unwrap();
         assert_eq!(
-            value.get("core_modify").and_then(serde_yaml::Value::as_i64),
+            value.get("core_modify").and_then(yaml_serde::Value::as_i64),
             Some(i64::from(expected_modify))
         );
-        let parsed: super::OpeningOffer = serde_yaml::from_str(&text).unwrap();
+        let parsed: super::OpeningOffer = yaml_serde::from_str(&text).unwrap();
         assert_eq!(parsed, offer);
 
         let wrong = text.replace(
@@ -2743,7 +2743,7 @@ mod tests {
             &format!("core_modify: {}", expected_modify + 100),
         );
         assert!(
-            serde_yaml::from_str::<super::OpeningOffer>(&wrong)
+            yaml_serde::from_str::<super::OpeningOffer>(&wrong)
                 .unwrap_err()
                 .to_string()
                 .contains("core_modify")
@@ -2990,8 +2990,8 @@ mod tests {
             super::canonical_yaml_with(&no_reinforce, super::MatchFormat::Expanded).unwrap();
 
         let initial = crate::reinforcement::initial_members(7).unwrap();
-        let first_card = crate::names::card::name::<serde_yaml::Error>(initial[0]).unwrap();
-        let second_card = crate::names::card::name::<serde_yaml::Error>(initial[1]).unwrap();
+        let first_card = crate::names::card::name::<yaml_serde::Error>(initial[0]).unwrap();
+        let second_card = crate::names::card::name::<yaml_serde::Error>(initial[1]).unwrap();
         let group1 = [30101, 30102, 30104, 30105];
         let mut with_group_dup = initial;
         let extra = *group1
@@ -3002,7 +3002,7 @@ mod tests {
         with_group_dup.sort_unstable();
         let dup_names: Vec<_> = with_group_dup
             .iter()
-            .map(|id| crate::names::card::name::<serde_yaml::Error>(*id).unwrap())
+            .map(|id| crate::names::card::name::<yaml_serde::Error>(*id).unwrap())
             .collect();
         let dup_line = format!("reinforce_pool: [{}]", dup_names.join(", "));
         let initial_line = expanded

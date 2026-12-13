@@ -1263,7 +1263,7 @@ fn normalize_outcome_side(
 ///
 /// Returns an error when the YAML, its projection or its outcome is invalid.
 pub fn parse_yaml(bytes: &[u8]) -> Result<Fight, String> {
-    let stated_build = match serde_yaml::from_slice::<Header>(bytes) {
+    let stated_build = match yaml_serde::from_slice::<Header>(bytes) {
         Ok(header) => {
             require_fight_kind(header.kind.as_deref())?;
             header.game_build
@@ -1275,12 +1275,12 @@ pub fn parse_yaml(bytes: &[u8]) -> Result<Fight, String> {
         .windows(b"sub_effects".len())
         .any(|w| w == b"sub_effects")
     {
-        let mut value: serde_yaml::Value = serde_yaml::from_slice(bytes)
+        let mut value: yaml_serde::Value = yaml_serde::from_slice(bytes)
             .map_err(|error| format!("invalid fight YAML: {error}"))?;
         crate::board::normalize_expanded_layout_doc(&mut value)?;
-        serde_yaml::from_value(value).map_err(|error| format!("invalid fight YAML: {error}"))?
+        yaml_serde::from_value(value).map_err(|error| format!("invalid fight YAML: {error}"))?
     } else {
-        serde_yaml::from_slice(bytes).map_err(|error| format!("invalid fight YAML: {error}"))?
+        yaml_serde::from_slice(bytes).map_err(|error| format!("invalid fight YAML: {error}"))?
     };
     validate(&fight)?;
     Ok(fight)
@@ -1366,7 +1366,7 @@ pub fn canonical_yaml_with(
     format: crate::r#match::MatchFormat,
 ) -> Result<String, String> {
     let fight = normalize_for_output(fight, format)?;
-    let mut value = serde_yaml::to_value(&fight)
+    let mut value = yaml_serde::to_value(&fight)
         .map_err(|error| format!("cannot serialize fight YAML: {error}"))?;
     if format == crate::r#match::MatchFormat::Expanded
         && let Some(root) = value.as_mapping_mut()
@@ -1376,8 +1376,8 @@ pub fn canonical_yaml_with(
             .enumerate()
         {
             if let Some(side_map) = root
-                .get_mut(serde_yaml::Value::String(side_name.into()))
-                .and_then(serde_yaml::Value::as_mapping_mut)
+                .get_mut(yaml_serde::Value::String(side_name.into()))
+                .and_then(yaml_serde::Value::as_mapping_mut)
             {
                 crate::board::expand_layout_side_yaml(
                     side_map,
@@ -2613,7 +2613,7 @@ outcome:
             crate::parse_yaml(expanded_layout.as_bytes()).unwrap(),
             layout.normalized()
         );
-        let parsed_val: serde_yaml::Value = serde_yaml::from_str(&expanded_layout).unwrap();
+        let parsed_val: yaml_serde::Value = yaml_serde::from_str(&expanded_layout).unwrap();
         assert_eq!(
             parsed_val["blue"]["battle_skills"][0]["sub_effects"]
                 .as_sequence()

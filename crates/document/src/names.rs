@@ -910,15 +910,15 @@ pub mod loadout {
         fn loadout_round_trips_full_empty_and_partial_mappings() {
             let economy = crate::economy::Economy::embedded().unwrap();
             let full = economy.unit_technologies();
-            let full_yaml = serde_yaml::to_string(&CompactWrapper(&full)).unwrap();
+            let full_yaml = yaml_serde::to_string(&CompactWrapper(&full)).unwrap();
             assert_eq!(full_yaml.trim(), "full");
-            assert_eq!(serde_yaml::from_str::<Wrapper>(&full_yaml).unwrap().0, full);
+            assert_eq!(yaml_serde::from_str::<Wrapper>(&full_yaml).unwrap().0, full);
 
             let empty = BTreeMap::new();
-            let empty_yaml = serde_yaml::to_string(&CompactWrapper(&empty)).unwrap();
+            let empty_yaml = yaml_serde::to_string(&CompactWrapper(&empty)).unwrap();
             assert_eq!(empty_yaml.trim(), "{}");
             assert_eq!(
-                serde_yaml::from_str::<Wrapper>(&empty_yaml).unwrap().0,
+                yaml_serde::from_str::<Wrapper>(&empty_yaml).unwrap().0,
                 empty
             );
 
@@ -928,22 +928,22 @@ pub mod loadout {
                 list.truncate(crate::r#match::research_limit(unit));
                 custom.insert(unit, list);
             }
-            let custom_yaml = serde_yaml::to_string(&CompactWrapper(&custom)).unwrap();
+            let custom_yaml = yaml_serde::to_string(&CompactWrapper(&custom)).unwrap();
             assert!(custom_yaml.contains("fortress:"));
             assert_eq!(
-                serde_yaml::from_str::<Wrapper>(&custom_yaml).unwrap().0,
+                yaml_serde::from_str::<Wrapper>(&custom_yaml).unwrap().0,
                 custom
             );
 
-            let expanded_yaml = serde_yaml::to_string(&ExpandedWrapper(&custom)).unwrap();
+            let expanded_yaml = yaml_serde::to_string(&ExpandedWrapper(&custom)).unwrap();
             assert_eq!(custom_yaml, expanded_yaml);
         }
 
         #[test]
         fn loadout_refuses_legacy_base64url_and_unknown_strings() {
-            assert!(serde_yaml::from_str::<Wrapper>("bad").is_err());
+            assert!(yaml_serde::from_str::<Wrapper>("bad").is_err());
             assert!(
-                serde_yaml::from_str::<Wrapper>("Q_zQg-wvEatKxuTDd7EHjP___y_RWVse6ZdLS3x5AQ")
+                yaml_serde::from_str::<Wrapper>("Q_zQg-wvEatKxuTDd7EHjP___y_RWVse6ZdLS3x5AQ")
                     .is_err()
             );
         }

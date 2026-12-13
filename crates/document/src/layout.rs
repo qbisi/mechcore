@@ -869,19 +869,19 @@ pub fn parse_embedded_yaml(bytes: &[u8]) -> Result<Layout, String> {
 }
 
 fn parse_embedded_yaml_in_scope(bytes: &[u8]) -> Result<Layout, String> {
-    if let Ok(header) = serde_yaml::from_slice::<DocumentHeader>(bytes) {
+    if let Ok(header) = yaml_serde::from_slice::<DocumentHeader>(bytes) {
         require_layout_kind(header.kind.as_deref())?;
     }
     let layout: Layout = if bytes
         .windows(b"sub_effects".len())
         .any(|w| w == b"sub_effects")
     {
-        let mut value: serde_yaml::Value = serde_yaml::from_slice(bytes)
+        let mut value: yaml_serde::Value = yaml_serde::from_slice(bytes)
             .map_err(|error| format!("invalid layout YAML: {error}"))?;
         crate::board::normalize_expanded_layout_doc(&mut value)?;
-        serde_yaml::from_value(value).map_err(|error| format!("invalid layout YAML: {error}"))?
+        yaml_serde::from_value(value).map_err(|error| format!("invalid layout YAML: {error}"))?
     } else {
-        serde_yaml::from_slice(bytes).map_err(|error| format!("invalid layout YAML: {error}"))?
+        yaml_serde::from_slice(bytes).map_err(|error| format!("invalid layout YAML: {error}"))?
     };
     validate_embedded_categories(&layout)?;
     Ok(layout)
@@ -894,7 +894,7 @@ fn parse_embedded_yaml_in_scope(bytes: &[u8]) -> Result<Layout, String> {
 ///
 /// Returns an error if the header parses with an unexpected or missing `kind`.
 pub fn peek_build(bytes: &[u8]) -> Result<Option<String>, String> {
-    match serde_yaml::from_slice::<DocumentHeader>(bytes) {
+    match yaml_serde::from_slice::<DocumentHeader>(bytes) {
         Ok(header) => {
             require_layout_kind(header.kind.as_deref())?;
             Ok(header.game_build)
@@ -1016,7 +1016,7 @@ pub fn canonical_yaml_with(
         return canonical_embedded_yaml(layout);
     }
     let layout = normalize_for_output(layout)?;
-    let mut value = serde_yaml::to_value(&layout)
+    let mut value = yaml_serde::to_value(&layout)
         .map_err(|error| format!("cannot serialize layout YAML: {error}"))?;
     if let Some(root) = value.as_mapping_mut() {
         for (team, (side_name, side)) in [("blue", &layout.blue), ("red", &layout.red)]
@@ -1024,8 +1024,8 @@ pub fn canonical_yaml_with(
             .enumerate()
         {
             if let Some(side_map) = root
-                .get_mut(serde_yaml::Value::String(side_name.into()))
-                .and_then(serde_yaml::Value::as_mapping_mut)
+                .get_mut(yaml_serde::Value::String(side_name.into()))
+                .and_then(yaml_serde::Value::as_mapping_mut)
             {
                 crate::board::expand_layout_side_yaml(
                     side_map,
@@ -1084,7 +1084,7 @@ pub fn canonical_embedded_yaml(layout: Layout) -> Result<String, String> {
     crate::economy::require_current_build(Some(&layout.game_build))?;
     validate_embedded_categories(&layout)?;
     let layout = layout.normalized();
-    let value = serde_yaml::to_value(&layout)
+    let value = yaml_serde::to_value(&layout)
         .map_err(|error| format!("cannot serialize layout YAML: {error}"))?;
     crate::spelling::document(&value)
 }

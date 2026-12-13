@@ -1029,7 +1029,7 @@ mod tests {
     #[test]
     fn snapshot_writes_every_copy_and_preserves_the_units_fitting_order() {
         let mut unit: crate::r#match::StateUnit =
-            serde_yaml::from_str("{name: crawler, index: 0, position: {x: 0, y: -160}}").unwrap();
+            yaml_serde::from_str("{name: crawler, index: 0, position: {x: 0, y: -160}}").unwrap();
         unit.equipments = vec![13_030_002, 13_030_001];
         let side = SideState {
             units: vec![unit],

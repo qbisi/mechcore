@@ -575,7 +575,7 @@ mod tests {
     fn legacy_record_pose_comes_from_the_round_opening_by_index() {
         let units = side().units;
         let as_state = |unit: &crate::layout::UnitPlacement| {
-            serde_yaml::from_value::<crate::r#match::StateUnit>(serde_yaml::to_value(unit).unwrap())
+            yaml_serde::from_value::<crate::r#match::StateUnit>(yaml_serde::to_value(unit).unwrap())
                 .unwrap()
         };
         let opening = SideState {
@@ -906,7 +906,7 @@ mod tests {
         assert_eq!(layout.seed, Some(42));
         assert_eq!(layout.round, 3);
 
-        let first_card = crate::names::card::name::<serde_yaml::Error>(
+        let first_card = crate::names::card::name::<yaml_serde::Error>(
             crate::reinforcement::initial_members(42).unwrap()[0],
         )
         .unwrap();

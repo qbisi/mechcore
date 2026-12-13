@@ -12,7 +12,7 @@
 
 use serde::Serialize;
 use serde_json::{Map as JsonMap, Value as JsonValue};
-use serde_yaml::{Mapping as YamlMap, Value as YamlValue};
+use yaml_serde::{Mapping as YamlMap, Value as YamlValue};
 
 use crate::r#match::SideState;
 
@@ -71,7 +71,7 @@ pub(crate) fn serialize_expanded_round_side<S: serde::Serializer>(
 }
 
 fn expand_round_side_yaml(side: &SideState, round: i32, team: u32) -> Result<YamlValue, String> {
-    let YamlValue::Mapping(fields) = serde_yaml::to_value(side).map_err(|e| e.to_string())? else {
+    let YamlValue::Mapping(fields) = yaml_serde::to_value(side).map_err(|e| e.to_string())? else {
         return Err("serialized SideState must be a mapping".into());
     };
     let mut rebuilt = YamlMap::with_capacity(fields.len());
@@ -107,7 +107,7 @@ fn attach_battle_skill_sub_effects_yaml(
         {
             rel_map.insert(
                 key_sub.clone(),
-                serde_yaml::to_value(sub_effects).map_err(|e| e.to_string())?,
+                yaml_serde::to_value(sub_effects).map_err(|e| e.to_string())?,
             );
         }
     }
@@ -180,7 +180,7 @@ fn strip_battle_skill_sub_effects(
         return Ok(());
     }
 
-    let skills: Vec<crate::r#match::PanelSkill> = serde_yaml::from_value(skills_val.clone())
+    let skills: Vec<crate::r#match::PanelSkill> = yaml_serde::from_value(skills_val.clone())
         .map_err(|e| format!("{side_name} battle_skills: {e}"))?;
     let expected_releases = crate::skill_effects::expand_side_releases(round, team, &skills)?;
 
@@ -197,7 +197,7 @@ fn strip_battle_skill_sub_effects(
                 ));
             };
             let actual: Vec<crate::skill_effects::ExpandedSubEffect> =
-                serde_yaml::from_value(raw_rel).map_err(|e| {
+                yaml_serde::from_value(raw_rel).map_err(|e| {
                     format!("{side_name} battle_skills[{idx}].release.sub_effects: {e}")
                 })?;
             crate::skill_effects::validate_sub_effects(
@@ -240,7 +240,7 @@ pub(crate) fn expand_layout_side_yaml(
         if let Some(Some(sub_effects)) = expanded_releases.get(idx) {
             map.insert(
                 key_sub.clone(),
-                serde_yaml::to_value(sub_effects).map_err(|e| e.to_string())?,
+                yaml_serde::to_value(sub_effects).map_err(|e| e.to_string())?,
             );
         }
     }
@@ -344,7 +344,7 @@ fn strip_layout_battle_skill_sub_effects(
         return Ok(());
     }
 
-    let entries: Vec<crate::layout::BattleSkillEntry> = serde_yaml::from_value(skills_val.clone())
+    let entries: Vec<crate::layout::BattleSkillEntry> = yaml_serde::from_value(skills_val.clone())
         .map_err(|e| format!("{side_name} battle_skills: {e}"))?;
     let expected_releases = crate::skill_effects::expand_layout_releases(round, team, &entries)?;
 
@@ -360,7 +360,7 @@ fn strip_layout_battle_skill_sub_effects(
                 ));
             };
             let actual: Vec<crate::skill_effects::ExpandedSubEffect> =
-                serde_yaml::from_value(raw_rel)
+                yaml_serde::from_value(raw_rel)
                     .map_err(|e| format!("{side_name} battle_skills[{idx}].sub_effects: {e}"))?;
             crate::skill_effects::validate_sub_effects(
                 expected,

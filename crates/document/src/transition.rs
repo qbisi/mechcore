@@ -2124,7 +2124,7 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
                 .all(|unit| unit.source == crate::layout::UnitSource::Legacy)
         );
         assert!(
-            !serde_yaml::to_string(&inherited)
+            !yaml_serde::to_string(&inherited)
                 .unwrap()
                 .contains("source:")
         );
@@ -2158,22 +2158,22 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
             rotated: false,
         };
         let first = opened(1);
-        let first_yaml = serde_yaml::to_string(&first).unwrap();
+        let first_yaml = yaml_serde::to_string(&first).unwrap();
         assert_eq!(first_yaml.matches("source: joined").count(), 1);
         assert!(!first_yaml.contains("movable"));
         assert!(!first_yaml.contains("redeployed"));
-        let first_read: SideState = serde_yaml::from_str(&first_yaml).unwrap();
+        let first_read: SideState = yaml_serde::from_str(&first_yaml).unwrap();
         assert_eq!(first_read.units, first.units);
         assert!(step(economy, &first_read, &shift(0)).is_ok());
 
         let second = opened(2);
         assert_eq!(second.units.len(), 2);
-        let second_yaml = serde_yaml::to_string(&second).unwrap();
+        let second_yaml = yaml_serde::to_string(&second).unwrap();
         assert!(!second_yaml.contains("source: legacy"));
         assert!(!second_yaml.contains("source: joined"));
         assert_eq!(second_yaml.matches("source: delivered").count(), 1);
         assert!(!second_yaml.contains("movable"));
-        let second_read: SideState = serde_yaml::from_str(&second_yaml).unwrap();
+        let second_read: SideState = yaml_serde::from_str(&second_yaml).unwrap();
         assert_eq!(second_read.units, second.units);
         assert!(step(economy, &second_read, &shift(0)).is_err());
         assert!(step(economy, &second_read, &shift(1)).is_ok());
@@ -2184,7 +2184,7 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
                 .iter()
                 .all(|entry| entry.source == crate::layout::UnitSource::Legacy)
         );
-        assert!(!serde_yaml::to_string(&third).unwrap().contains("source:"));
+        assert!(!yaml_serde::to_string(&third).unwrap().contains("source:"));
         assert!(step(economy, &third, &shift(1)).is_err());
     }
 
@@ -2369,8 +2369,8 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
             Some(Stream::seeded(846_184_650)),
         )
         .unwrap();
-        let yaml = serde_yaml::to_string(&first).unwrap();
-        let checkpoint: SideState = serde_yaml::from_str(&yaml).unwrap();
+        let yaml = yaml_serde::to_string(&first).unwrap();
+        let checkpoint: SideState = yaml_serde::from_str(&yaml).unwrap();
         let continued = Stream::from_state(checkpoint.random_state).unwrap();
         let second =
             super::open_round(economy, &checkpoint, 2, &mut |_, _| None, Some(continued)).unwrap();
@@ -2991,7 +2991,7 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
         .unwrap();
         assert!(fitted.units[0].movable(&fitted));
         let fitted: SideState =
-            serde_yaml::from_str(&serde_yaml::to_string(&fitted).unwrap()).unwrap();
+            yaml_serde::from_str(&yaml_serde::to_string(&fitted).unwrap()).unwrap();
         assert!(step(economy, &fitted, &shift).is_ok());
 
         // Redeploy's recorded target can move even after the position is read back.
@@ -3016,7 +3016,7 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
             })
         );
         let redeployed =
-            serde_yaml::from_str(&serde_yaml::to_string(&redeployed).unwrap()).unwrap();
+            yaml_serde::from_str(&yaml_serde::to_string(&redeployed).unwrap()).unwrap();
         let moved = step(economy, &redeployed, &shift).unwrap();
         assert!(moved.units[0].movable(&moved));
         let next_round =
@@ -3045,7 +3045,7 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
         assert!(researched.units[0].movable(&researched));
         assert!(!researched.units[1].movable(&researched));
         let researched: SideState =
-            serde_yaml::from_str(&serde_yaml::to_string(&researched).unwrap()).unwrap();
+            yaml_serde::from_str(&yaml_serde::to_string(&researched).unwrap()).unwrap();
         assert!(step(economy, &researched, &shift).is_ok());
         assert!(
             step(
