@@ -353,6 +353,224 @@ fn rpc_convert_variants() {
     assert_eq!(by_id(7)["error"]["code"], -32602);
 }
 
+const SAMPLE_LAYOUT_YAML: &str = "\
+kind: layout
+map_id: 1021
+seed: 4242
+round: 3
+blue:
+  units:
+  - {name: marksman, index: 0, position: {x: 0, y: -150}}
+  contraptions:
+  - {name: missile, index: 0, position: {x: 290, y: -10}}
+  battle_skills:
+  - {name: lightning_storm, positions: [{x: 0, y: 100}]}
+red:
+  units:
+  - {name: crawler, index: 0, position: {x: -275, y: -20}}
+  battle_skills:
+  - {name: shield_airdrop, standing: {position: {x: -255, y: -10}}}
+";
+
+#[test]
+fn rpc_convert_to_match_target() {
+    let dir = TempDir::new().unwrap();
+    let match_yaml = sample_match_yaml(dir.path());
+    let old_match_yaml = format!(
+        "{}\n",
+        match_yaml
+            .lines()
+            .map(|line| if line.starts_with("build:") {
+                "build: 0.0.0.0"
+            } else {
+                line
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    let reqs = [
+        json!({"jsonrpc": "2.0", "id": 1, "method": "convert", "params": {"input": match_yaml, "to": "match"}}),
+        json!({"jsonrpc": "2.0", "id": 2, "method": "convert", "params": {"input": match_yaml, "to": "match", "round": 1}}),
+        json!({"jsonrpc": "2.0", "id": 3, "method": "convert", "params": {"input": match_yaml, "to": "match", "expanded": false}}),
+        json!({"jsonrpc": "2.0", "id": 4, "method": "convert", "params": {"input": SAMPLE_LAYOUT_YAML, "to": "match"}}),
+        json!({"jsonrpc": "2.0", "id": 5, "method": "convert", "params": {"input": old_match_yaml, "to": "match"}}),
+        json!({"jsonrpc": "2.0", "id": 6, "method": "convert", "params": {"input": match_yaml, "to": "layout", "round": 1}}),
+        json!({"jsonrpc": "2.0", "id": 7, "method": "convert", "params": {"input": match_yaml, "to": "layout", "apply_actions": true}}),
+        json!({"jsonrpc": "2.0", "id": 8, "method": "convert", "params": {"input": SAMPLE_LAYOUT_YAML, "to": "yaml"}}),
+    ];
+    let lines: Vec<String> = reqs.iter().map(Value::to_string).collect();
+    let payloads: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let (replies, _, status) = roundtrip(&payloads, &[]);
+    assert!(status.success());
+    let by_id = |id: i64| replies.iter().find(|r| r["id"] == id).unwrap().clone();
+
+    let match_res = &by_id(1)["result"];
+    assert_eq!(match_res["source_kind"], "match");
+    let m = &match_res["match"];
+    assert_eq!(m["header"]["kind"], "match");
+    assert_eq!(m["opening_state"]["round"], 0);
+    assert_eq!(m["opening"]["kind"], "action");
+    assert_eq!(m["rounds"].as_array().unwrap().len(), 2);
+    assert_eq!(m["rounds"][0]["round"], 1);
+    assert!(m["rounds"][0]["actions"].is_object());
+    assert_eq!(m["result"]["winner"], "blue");
+    assert_eq!(m["result"]["round"], 2);
+
+    let l_match = &by_id(6)["result"];
+    assert_eq!(l_match["source_kind"], "match");
+    assert_eq!(l_match["layout"]["kind"], "layout");
+    assert_eq!(l_match["layout"]["round"], 1);
+
+    let obj_line = json!({"jsonrpc": "2.0", "id": 9, "method": "convert", "params": {"input": m, "to": "match"}}).to_string();
+    let (obj_replies, _, obj_status) = roundtrip(&[&obj_line], &[]);
+    assert!(obj_status.success());
+    assert_eq!(obj_replies[0]["error"]["code"], -32602);
+
+    for bad_usage in [2, 3, 7, 8] {
+        assert_eq!(by_id(bad_usage)["error"]["code"], -32602, "id={bad_usage}");
+    }
+    for bad_refused in [4, 5] {
+        assert_eq!(
+            by_id(bad_refused)["error"]["code"],
+            -32001,
+            "id={bad_refused}"
+        );
+    }
+}
+
+fn sample_expanded_fight_yaml(dir: &Path) -> String {
+    fs::write(dir.join("layout.yaml"), SAMPLE_LAYOUT_YAML).unwrap();
+    let cli_fight = cli(
+        dir,
+        &[
+            "convert",
+            "layout.yaml",
+            "--to",
+            "fight",
+            "--expanded",
+            "fight.yaml",
+        ],
+    );
+    assert!(
+        cli_fight.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli_fight.stderr)
+    );
+    fs::read_to_string(dir.join("fight.yaml")).unwrap()
+}
+
+fn roundtrip_batch(reqs: &[Value]) -> Vec<Value> {
+    let lines: Vec<String> = reqs.iter().map(Value::to_string).collect();
+    let payloads: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let (replies, _, status) = roundtrip(&payloads, &[]);
+    assert!(status.success());
+    replies
+}
+
+#[test]
+fn rpc_convert_to_layout_target() {
+    let dir = TempDir::new().unwrap();
+    let fight_yaml = sample_expanded_fight_yaml(dir.path());
+    let replies = roundtrip_batch(&[
+        json!({"jsonrpc": "2.0", "id": 1, "method": "convert", "params": {"input": SAMPLE_LAYOUT_YAML, "to": "layout"}}),
+        json!({"jsonrpc": "2.0", "id": 2, "method": "convert", "params": {"input": SAMPLE_LAYOUT_YAML, "to": "layout", "expanded": false}}),
+        json!({"jsonrpc": "2.0", "id": 3, "method": "convert", "params": {"input": fight_yaml, "to": "layout", "expanded": false}}),
+        json!({"jsonrpc": "2.0", "id": 4, "method": "convert", "params": {"input": SAMPLE_LAYOUT_YAML, "to": "layout", "round": 1}}),
+        json!({"jsonrpc": "2.0", "id": 5, "method": "convert", "params": {"input": "kind: state\nround: 1\n", "to": "layout"}}),
+    ]);
+    let by_id = |id: i64| replies.iter().find(|r| r["id"] == id).unwrap().clone();
+
+    let l_exp = &by_id(1)["result"]["layout"];
+    assert_eq!(by_id(1)["result"]["source_kind"], "layout");
+    assert_eq!(
+        l_exp["blue"]["battle_skills"][0]["sub_effects"]
+            .as_array()
+            .unwrap()
+            .len(),
+        30
+    );
+    let l_cmp = &by_id(2)["result"]["layout"];
+    assert!(
+        l_cmp["blue"]["battle_skills"][0]
+            .get("sub_effects")
+            .is_none()
+    );
+    assert_eq!(by_id(3)["result"]["source_kind"], "fight");
+    assert!(
+        by_id(3)["result"]["layout"]["blue"]["battle_skills"][0]
+            .get("sub_effects")
+            .is_none()
+    );
+    assert_eq!(by_id(4)["error"]["code"], -32602);
+    assert_eq!(by_id(5)["error"]["code"], -32001);
+
+    let obj_replies = roundtrip_batch(&[
+        json!({"jsonrpc": "2.0", "id": 101, "method": "convert", "params": {"input": l_cmp, "to": "layout"}}),
+    ]);
+    assert_eq!(
+        obj_replies[0]["result"]["layout"]["blue"]["battle_skills"][0]["sub_effects"]
+            .as_array()
+            .unwrap()
+            .len(),
+        30
+    );
+}
+
+#[test]
+fn rpc_convert_to_fight_target() {
+    let dir = TempDir::new().unwrap();
+    let fight_yaml = sample_expanded_fight_yaml(dir.path());
+    let replies = roundtrip_batch(&[
+        json!({"jsonrpc": "2.0", "id": 1, "method": "convert", "params": {"input": fight_yaml, "to": "fight"}}),
+        json!({"jsonrpc": "2.0", "id": 2, "method": "convert", "params": {"input": fight_yaml, "to": "fight", "expanded": false}}),
+        json!({"jsonrpc": "2.0", "id": 3, "method": "convert", "params": {"input": fight_yaml, "to": "fight", "round": 3}}),
+        json!({"jsonrpc": "2.0", "id": 4, "method": "convert", "params": {"input": SAMPLE_LAYOUT_YAML, "to": "fight"}}),
+    ]);
+    let by_id = |id: i64| replies.iter().find(|r| r["id"] == id).unwrap().clone();
+
+    let f_exp = &by_id(1)["result"];
+    assert_eq!(f_exp["source_kind"], "fight");
+    assert_eq!(f_exp["fight"]["kind"], "fight");
+    assert_eq!(
+        f_exp["fight"]["blue"]["battle_skills"][0]["sub_effects"]
+            .as_array()
+            .unwrap()
+            .len(),
+        30
+    );
+    assert_eq!(
+        f_exp["fight"]["outcome"]["blue"]["missiles"][0]["status"],
+        "absorbed"
+    );
+
+    let f_cmp = &by_id(2)["result"]["fight"];
+    assert!(
+        f_cmp["blue"]["battle_skills"][0]
+            .get("sub_effects")
+            .is_none()
+    );
+    assert!(f_cmp["outcome"]["blue"].get("dynamic_score").is_none());
+    assert_eq!(f_cmp["outcome"]["blue"]["missiles"][0]["retained"], false);
+    assert!(
+        f_cmp["outcome"]["blue"]["missiles"][0]
+            .get("status")
+            .is_none()
+    );
+
+    assert_eq!(by_id(3)["error"]["code"], -32602);
+    assert_eq!(by_id(4)["error"]["code"], -32001);
+
+    let obj_replies = roundtrip_batch(&[
+        json!({"jsonrpc": "2.0", "id": 102, "method": "convert", "params": {"input": f_exp["fight"], "to": "fight", "expanded": false}}),
+    ]);
+    assert_eq!(obj_replies[0]["result"]["source_kind"], "fight");
+    assert!(
+        obj_replies[0]["result"]["fight"]["outcome"]["blue"]
+            .get("dynamic_score")
+            .is_none()
+    );
+}
+
 #[test]
 fn rpc_act_and_chained_simulate() {
     let dir = TempDir::new().unwrap();
@@ -1584,6 +1802,8 @@ blue:
   - {name: marksman, index: 0, position: {x: 0, y: -150}}
   contraptions:
   - {name: missile, index: 0, position: {x: 290, y: -10}}
+  battle_skills:
+  - {name: lightning_storm, positions: [{x: 0, y: 100}]}
 red:
   units:
   - {name: crawler, index: 0, position: {x: -275, y: -20}}

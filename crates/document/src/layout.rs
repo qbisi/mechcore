@@ -989,6 +989,13 @@ pub fn canonical_yaml(layout: Layout) -> Result<String, String> {
     canonical_yaml_with(layout, crate::r#match::MatchFormat::Compact)
 }
 
+fn normalize_for_output(layout: Layout) -> Result<Layout, String> {
+    crate::economy::require_current_build(Some(&layout.game_build))?;
+    compile_layout(layout.clone())?;
+    validate_embedded_categories(&layout)?;
+    Ok(layout.normalized())
+}
+
 /// Serializes a validated layout into canonical compact or expanded YAML.
 ///
 /// [`MatchFormat::Expanded`](crate::match::MatchFormat::Expanded) additionally
@@ -1008,8 +1015,7 @@ pub fn canonical_yaml_with(
     if format == crate::r#match::MatchFormat::Compact {
         return canonical_embedded_yaml(layout);
     }
-    validate_embedded_categories(&layout)?;
-    let layout = layout.normalized();
+    let layout = normalize_for_output(layout)?;
     let mut value = serde_yaml::to_value(&layout)
         .map_err(|error| format!("cannot serialize layout YAML: {error}"))?;
     if let Some(root) = value.as_mapping_mut() {
@@ -1031,6 +1037,42 @@ pub fn canonical_yaml_with(
         }
     }
     crate::spelling::document(&value)
+}
+
+/// Serializes a validated layout into canonical compact or expanded JSON.
+///
+/// # Errors
+///
+/// Returns an error when the layout is invalid, expansion fails, or the
+/// document cannot be serialized.
+pub fn to_json_value(
+    layout: Layout,
+    format: crate::r#match::MatchFormat,
+) -> Result<serde_json::Value, String> {
+    let layout = normalize_for_output(layout)?;
+    let mut value = serde_json::to_value(&layout)
+        .map_err(|error| format!("cannot serialize layout JSON: {error}"))?;
+    if format == crate::r#match::MatchFormat::Expanded
+        && let Some(root) = value.as_object_mut()
+    {
+        for (team, (side_name, side)) in [("blue", &layout.blue), ("red", &layout.red)]
+            .into_iter()
+            .enumerate()
+        {
+            if let Some(side_map) = root
+                .get_mut(side_name)
+                .and_then(serde_json::Value::as_object_mut)
+            {
+                crate::board::expand_layout_side_json(
+                    side_map,
+                    side,
+                    layout.round,
+                    u32::try_from(team).unwrap_or(0),
+                )?;
+            }
+        }
+    }
+    Ok(value)
 }
 
 /// Serializes the compact layout syntax while preserving optional-field gaps.
