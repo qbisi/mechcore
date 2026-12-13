@@ -14,7 +14,6 @@ Requires PyYAML.
 """
 
 import argparse
-import base64
 from collections import Counter, defaultdict
 import json
 from pathlib import Path
@@ -38,17 +37,12 @@ def header(path):
     return yaml.load("".join(lines), Loader=LOADER)
 
 
-def decode_loadout(raw, table, full):
+def decode_loadout(raw, full):
     if raw == "full":
         return full
     if isinstance(raw, dict):
         return raw
-    data = base64.urlsafe_b64decode((raw + "=" * (-len(raw) % 4)).encode("ascii"))
-    out = defaultdict(list)
-    for bit, (unit, tech) in enumerate(table):
-        if (data[bit >> 3] >> (bit & 7)) & 1:
-            out[unit].append(tech)
-    return out
+    raise ValueError(f"unsupported tech_loadout format: {raw!r}")
 
 
 def main():
@@ -57,14 +51,6 @@ def main():
     args = parser.parse_args()
     version = (ROOT / "GAME_VERSION").read_text().strip()
     catalog = json.loads((ROOT / "catalogs" / f"{version}.json").read_text(encoding="utf-8"))
-    table = [
-        (unit, tech_name)
-        for _, unit, tech_name in sorted(
-            (tech["id"], unit, tech_name)
-            for unit, techs in catalog["technologies"].items()
-            for tech_name, tech in techs.items()
-        )
-    ]
     full = {
         unit: [
             tech_name
@@ -83,23 +69,29 @@ def main():
             continue
         seen.add(identity)
         for side in ("blue", "red"):
-            loadout = decode_loadout(match[side]["tech_loadout"], table, full)
+            loadout = decode_loadout(match[side]["tech_loadout"], full)
             for unit, technologies in loadout.items():
                 counts[unit].update(set(technologies))
     if not seen:
         raise ValueError("the corpus holds no matches for GAME_VERSION")
     rows = []
-    for unit in sorted(units, key=lambda row: row["unit_id"]):
-        name = unit["type"]
-        technologies = names["technologies"][name]
-        legal = {row["id"] for row in unit["technologies"]}
-        ranked = sorted(legal, key=lambda tech: (-counts[name][technologies[tech]], tech))
-        slots = 6 if name in ("war_factory", "abyss", "mountain") else 4
+    ordered_units = sorted(
+        (
+            (int(catalog["units"][name]["id"]), name, techs)
+            for name, techs in catalog["technologies"].items()
+            if name in catalog["units"]
+        ),
+        key=lambda row: row[0],
+    )
+    for _, name, techs in ordered_units:
+        by_id = {int(spec["id"]): tech_name for tech_name, spec in techs.items()}
+        ranked = sorted(by_id, key=lambda tech: (-counts[name][by_id[tech]], tech))
+        slots = int(catalog["units"][name]["research_limit"])
         chosen = sorted(ranked[:slots])
-        if len(chosen) != slots or any(not counts[name][technologies[tech]] for tech in chosen):
+        if len(chosen) != slots or any(not counts[name][by_id[tech]] for tech in chosen):
             raise ValueError(f"not enough observed technologies for {name}")
-        rows.append(f"{name}: [{', '.join(technologies[tech] for tech in chosen)}]")
-        print(f"{name}: " + ", ".join(f"{technologies[tech]}={counts[name][technologies[tech]]}" for tech in chosen), file=sys.stderr)
+        rows.append(f"{name}: [{', '.join(by_id[tech] for tech in chosen)}]")
+        print(f"{name}: " + ", ".join(f"{by_id[tech]}={counts[name][by_id[tech]]}" for tech in chosen), file=sys.stderr)
     print(f"{len(seen)} matches, {2 * len(seen)} player loadouts", file=sys.stderr)
     print("# Default match loadout, ranked from replay player choices.")
     print("# Regenerate with scripts/corpus/default-loadout.py.")

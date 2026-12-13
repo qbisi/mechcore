@@ -672,8 +672,7 @@ either mode.
 block and its blank lines are preserved verbatim; comments within the document
 are not retained. Leading blank lines without a comment are removed. For a
 match document, `--expanded` writes each side's `tech_loadout` as an
-expanded unit-to-technology mapping (instead of `"full"` or the compact
-Base64url bitset), each round's `reinforce_pool` (including round 0, when
+expanded unit-to-technology mapping (instead of `"full"`), each round's `reinforce_pool` (including round 0, when
 reinforcements are enabled) as the full active ordinary reinforcement pool card
 list (instead of the `{removed, added}` delta); for a layout or fight document, `--expanded` expands `sub_effects` on
 random-circle `battle_skills` releases (`orbital_bombardment`,

@@ -333,7 +333,7 @@ fn rpc_convert_variants() {
 
     let s0_cmp = &by_id(2)["result"]["state"];
     assert!(s0_cmp.get("reinforce_pool").is_none());
-    assert!(s0_cmp["blue"]["tech_loadout"].is_string());
+    assert!(s0_cmp["blue"]["tech_loadout"].is_object());
 
     let s_last = &by_id(3)["result"]["state"];
     assert_eq!(s_last["round"], 2);
