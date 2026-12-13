@@ -184,7 +184,8 @@ fn arsenal_keeps_duplicate_skill_slots_and_individual_inventory_items() {
         }),
     };
     let mut unit: mechcore_document::r#match::StateUnit =
-        serde_yaml::from_str("{name: crawler, index: 2, position: {x: 0, y: -160}}").unwrap();
+        serde_json::from_str(r#"{"name": "crawler", "index": 2, "position": {"x": 0, "y": -160}}"#)
+            .unwrap();
     unit.equipments = vec![13_030_001];
     let state = SideState {
         battle_skills: vec![slot(3, 2, false), slot(1, 0, true)],

@@ -248,7 +248,7 @@ fn build_track(
             }
         }
         let ticks = tick(ACTION_SECONDS);
-        let fields = serde_yaml::to_value(action).map_err(|error| error.to_string())?;
+        let fields = serde_json::to_value(action).map_err(|error| error.to_string())?;
         let text = |key: &str| fields.get(key).and_then(|v| v.as_str()).map(str::to_owned);
         let (unit, tech) = match action {
             Action::UpgradeTechnology { tech, .. } => (text("unit"), Some(*tech)),
@@ -319,8 +319,8 @@ mod tests {
     };
 
     fn unit(type_name: &str, index: i32, x: i32, y: i32) -> StateUnit {
-        serde_yaml::from_str(&format!(
-            "{{name: {type_name}, index: {index}, position: {{x: {x}, y: {y}}}, level: 1, source: joined, value: 100}}"
+        serde_json::from_str(&format!(
+            r#"{{"name": "{type_name}", "index": {index}, "position": {{"x": {x}, "y": {y}}}, "level": 1, "source": "joined", "value": 100}}"#
         ))
         .unwrap()
     }
@@ -520,12 +520,12 @@ mod tests {
             unlocks_remaining: 1,
             contraptions_remaining: 1,
         };
-        let legacy: StateUnit = serde_yaml::from_str(
-            "{name: crawler, index: 0, position: {x: 0, y: -100}, level: 1, value: 100}",
+        let legacy: StateUnit = serde_json::from_str(
+            r#"{"name": "crawler", "index": 0, "position": {"x": 0, "y": -100}, "level": 1, "value": 100}"#,
         )
         .unwrap();
-        let delivered: StateUnit = serde_yaml::from_str(
-            "{name: rhino, index: 1, position: {x: 45, y: -105}, rotated: true, level: 1, source: delivered, value: 200}",
+        let delivered: StateUnit = serde_json::from_str(
+            r#"{"name": "rhino", "index": 1, "position": {"x": 45, "y": -105}, "rotated": true, "level": 1, "source": "delivered", "value": 200}"#,
         )
         .unwrap();
         let joined = unit("fang", 0, -65, -50);
