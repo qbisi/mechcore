@@ -66,9 +66,6 @@ impl Launch {
     /// recording needs, unless `--gui` asks for a window or `--online` for
     /// the network.
     pub(crate) fn read(arguments: &mut crate::cli::Args) -> Result<Self, crate::cli::Failure> {
-        // The defaults' old spellings, still in callers' scripts, say nothing.
-        arguments.flag("--headless")?;
-        arguments.flag("--offline")?;
         Ok(Self {
             headless: !arguments.flag("--gui")?,
             offline: !arguments.flag("--online")?,
@@ -730,32 +727,27 @@ mod tests {
     #[test]
     fn a_launch_is_headless_and_offline_unless_asked_otherwise() {
         let read = |items: &[&str]| {
-            Launch::read(&mut crate::cli::Args::new(
-                items.iter().map(|item| (*item).to_owned()),
-            ))
-            .unwrap()
+            let mut arguments = crate::cli::Args::new(items.iter().map(|item| (*item).to_owned()));
+            let launch = Launch::read(&mut arguments)?;
+            arguments.finish()?;
+            Ok::<_, crate::cli::Failure>(launch)
         };
         assert_eq!(
-            read(&[]),
+            read(&[]).unwrap(),
             Launch {
                 headless: true,
                 offline: true
             }
         );
         assert_eq!(
-            read(&["--headless", "--offline"]),
-            Launch {
-                headless: true,
-                offline: true
-            }
-        );
-        assert_eq!(
-            read(&["--gui", "--online"]),
+            read(&["--gui", "--online"]).unwrap(),
             Launch {
                 headless: false,
                 offline: false
             }
         );
+        assert!(read(&["--headless"]).is_err());
+        assert!(read(&["--offline"]).is_err());
     }
 
     #[test]

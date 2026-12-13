@@ -9,6 +9,7 @@
 //! differences a track writes short.
 
 use std::collections::{BTreeMap, HashMap};
+use std::sync::OnceLock;
 
 use mechcore_document::{CompiledCatalog, Layout, Position, Region};
 use mechcore_mcfr::{
@@ -580,9 +581,7 @@ pub fn timeline_with(
                 .map_err(|error| Error(format!("cannot read skill artwork: {error}")))?;
         }
     }
-    let officers: BTreeMap<i32, Officer> =
-        serde_json::from_str(include_str!("../web/officers.json"))
-            .map_err(|error| Error(format!("cannot read officer descriptions: {error}")))?;
+    let officers = officer_descriptions()?;
     for (team, core) in timeline.cores.iter_mut().enumerate() {
         core.damage = recording.settlement().teams[1 - team].score;
         {
@@ -600,6 +599,17 @@ pub fn timeline_with(
         }
     }
     Ok(timeline)
+}
+
+fn officer_descriptions() -> Result<&'static BTreeMap<i32, Officer>, Error> {
+    static OFFICERS: OnceLock<Result<BTreeMap<i32, Officer>, String>> = OnceLock::new();
+    OFFICERS
+        .get_or_init(|| {
+            serde_json::from_str(include_str!("../web/officers.json"))
+                .map_err(|error| format!("cannot read officer descriptions: {error}"))
+        })
+        .as_ref()
+        .map_err(|message| Error(message.clone()))
 }
 
 struct Builder<'a> {

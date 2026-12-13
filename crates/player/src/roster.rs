@@ -1,6 +1,7 @@
 //! Deployment formations and the native artwork used by the side drawers.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::OnceLock;
 
 use mechcore_document::layout::Side;
 use serde::{Deserialize, Serialize};
@@ -58,7 +59,7 @@ pub fn unit_roster_with(
     for id in unlocked.iter().copied().chain(
         side.techs
             .iter()
-            .filter_map(|id| mechcore_document::names::technology_owner(*id)),
+            .filter_map(|id| catalog.economy.technology_owner(*id)),
     ) {
         if let Some((name, _)) = catalog.unit_type_from_id(id) {
             kinds.insert(name.to_owned());
@@ -80,7 +81,9 @@ pub fn unit_roster_with(
                 .iter()
                 .copied()
                 .filter(|id| {
-                    mechcore_document::names::technology_owner(*id)
+                    catalog
+                        .economy
+                        .technology_owner(*id)
                         .and_then(|owner| catalog.unit_type_from_id(owner))
                         .is_some_and(|(name, _)| name == kind)
                 })
@@ -114,14 +117,14 @@ pub(crate) struct Catalog {
     images: BTreeMap<String, String>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 struct UnitAsset {
     id: i32,
     name: String,
     portrait: String,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 struct TechAsset {
     name: String,
     effect: String,
@@ -130,23 +133,43 @@ struct TechAsset {
     base_supply: Option<i32>,
 }
 
+fn embedded_catalog() -> Result<&'static Catalog, serde_json::Error> {
+    static CATALOG: OnceLock<Result<Catalog, String>> = OnceLock::new();
+    CATALOG
+        .get_or_init(|| {
+            serde_json::from_str(include_str!("../web/unit-panels.json"))
+                .map_err(|error| error.to_string())
+        })
+        .as_ref()
+        .map_err(<serde_json::Error as serde::de::Error>::custom)
+}
+
 /// A match embeds each used image once, shared by its sides and rounds.
 pub(crate) fn assets<'a>(
     entries: impl Iterator<Item = &'a RosterEntry>,
 ) -> Result<Catalog, serde_json::Error> {
-    let mut catalog: Catalog = serde_json::from_str(include_str!("../web/unit-panels.json"))?;
+    let embedded = embedded_catalog()?;
     let mut kinds = BTreeSet::new();
-    let mut techs = BTreeSet::new();
+    let mut tech_ids = BTreeSet::new();
     for entry in entries {
         kinds.insert(entry.kind.as_str());
-        techs.extend(entry.techs.iter().map(|tech| tech.id));
+        tech_ids.extend(entry.techs.iter().map(|tech| tech.id));
     }
-    catalog
-        .units
-        .retain(|kind, _| kinds.contains(kind.as_str()));
-    catalog.techs.retain(|id, _| techs.contains(id));
+    let units: BTreeMap<String, UnitAsset> = kinds
+        .into_iter()
+        .filter_map(|kind| {
+            embedded
+                .units
+                .get(kind)
+                .map(|unit| (kind.to_owned(), unit.clone()))
+        })
+        .collect();
+    let mut techs: BTreeMap<i32, TechAsset> = tech_ids
+        .into_iter()
+        .filter_map(|id| embedded.techs.get(&id).map(|tech| (id, tech.clone())))
+        .collect();
     mechcore_document::CompiledCatalog::try_with_current(|doc_catalog| {
-        for (id, tech) in &mut catalog.techs {
+        for (id, tech) in &mut techs {
             tech.base_supply =
                 Some(doc_catalog.economy.technology(*id).ok_or_else(|| {
                     format!("technology {id} has no configured base supply price")
@@ -155,16 +178,25 @@ pub(crate) fn assets<'a>(
         Ok(())
     })
     .map_err(<serde_json::Error as serde::de::Error>::custom)?;
-    let images: BTreeSet<_> = catalog
-        .units
+    let image_names: BTreeSet<&str> = units
         .values()
         .map(|u| u.portrait.as_str())
-        .chain(catalog.techs.values().map(|t| t.icon.as_str()))
+        .chain(techs.values().map(|t| t.icon.as_str()))
         .collect();
-    catalog
-        .images
-        .retain(|name, _| images.contains(name.as_str()));
-    Ok(catalog)
+    let images: BTreeMap<String, String> = image_names
+        .into_iter()
+        .filter_map(|name| {
+            embedded
+                .images
+                .get(name)
+                .map(|data| (name.to_owned(), data.clone()))
+        })
+        .collect();
+    Ok(Catalog {
+        units,
+        techs,
+        images,
+    })
 }
 
 #[cfg(test)]

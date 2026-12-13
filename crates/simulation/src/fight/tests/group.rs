@@ -285,7 +285,7 @@ mod oracle {
     #[ignore = "requires the checker recordings tests/README.md describes, made where the game runs"]
     fn grouped_checker_matches_every_captured_call() {
         let catalog = crate::SimulationCatalog::embedded().unwrap();
-        for (name, expected_count) in [("wraith-group-attack-01", 4188), ("two-targets", 344)] {
+        for (name, expected_count) in [("group-attack", 4188), ("two-targets", 344)] {
             let root = Path::new("/tmp/mechcore/wraith/slots");
             let recording = McfrReader::open(root.join(format!("{name}.mcfr"))).unwrap();
             let calls = recording
@@ -300,7 +300,7 @@ mod oracle {
                 &catalog.config.units,
                 &catalog.config.towers,
                 &catalog.config.maps,
-                1_787_857_041,
+                recording.context().match_seed,
             )
             .unwrap();
             let mut replay = Replay::default();

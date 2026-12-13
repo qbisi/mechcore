@@ -18,10 +18,6 @@ pub const DEPLOYMENT_MODULE: i32 = 13_040_001;
 /// `1000001`, Redeploy.
 pub const REDEPLOY_SKILLS: [i32; 1] = [1_000_001];
 
-/// The Jump Drive technologies, each with the unit type it frees to
-/// move in every round.
-pub const JUMP_DRIVES: [(i32, &str); 3] = [(1606, "wasp"), (1611, "overlord"), (1616, "phoenix")];
-
 /// Whether a formation moves freely in every round, whatever round it arrived
 /// in, given the side's researched technologies.
 #[must_use]
