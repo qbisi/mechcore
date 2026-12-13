@@ -387,10 +387,18 @@ fn prepare_session(
         Kind::Layout => prepare_layout_session(title, &file_hash, input, bytes, seed),
         Kind::Fight => prepare_fight_session(title, &file_hash, bytes),
         Kind::Match => {
-            let stated = mechcore_document::opening::stated(bytes)
-                .map_err(Failure::refused)?
-                .ok_or_else(|| Failure::refused("the document holds no match"))?;
-            prepare_match_session(title, &file_hash, stated, round_filter)
+            let stated_build =
+                mechcore_document::upgrade::peek_build(bytes).map_err(Failure::refused)?;
+            if mechcore_document::upgrade::is_current_build(stated_build.as_deref()) {
+                let stated = mechcore_document::opening::stated(bytes)
+                    .map_err(Failure::refused)?
+                    .ok_or_else(|| Failure::refused("the document holds no match"))?;
+                prepare_match_session(title, &file_hash, stated, round_filter, true)
+            } else {
+                let stated = mechcore_document::upgrade::upgrade_match_stated_all_rounds(bytes)
+                    .map_err(Failure::refused)?;
+                prepare_match_session(title, &file_hash, stated, round_filter, false)
+            }
         }
         Kind::Grbr => prepare_grbr_session(title, &file_hash, bytes, round_filter),
         other => Err(Failure::refused(format!(
@@ -408,15 +416,24 @@ fn prepare_layout_session(
     bytes: &[u8],
     seed: Option<i32>,
 ) -> Result<PreparedSession, Failure> {
-    let layout = mechcore_document::parse_yaml(bytes).map_err(Failure::refused)?;
+    let stated_build = mechcore_document::upgrade::peek_build(bytes).map_err(Failure::refused)?;
+    let (round, yaml) = if mechcore_document::upgrade::is_current_build(stated_build.as_deref()) {
+        let layout = mechcore_document::parse_yaml(bytes).map_err(Failure::refused)?;
+        (layout.round, bytes.to_vec())
+    } else {
+        let layout = mechcore_document::upgrade::upgrade_layout(bytes).map_err(Failure::refused)?;
+        let round = layout.round;
+        let canonical = mechcore_document::canonical_yaml(layout).map_err(Failure::failed)?;
+        (round, canonical.into_bytes())
+    };
     Ok(single_round_session(
         title,
         "simulator",
-        layout.round,
-        spec_key("layout", file_hash, 0, layout.round, seed),
+        round,
+        spec_key("layout", file_hash, 0, round, seed),
         RoundSource::Layout {
             input: Some(input.to_path_buf()),
-            yaml: bytes.to_vec(),
+            yaml,
             seed,
             layout_core_one: true,
         },
@@ -428,8 +445,15 @@ fn prepare_fight_session(
     file_hash: &str,
     bytes: &[u8],
 ) -> Result<PreparedSession, Failure> {
-    let fight = mechcore_document::fight::parse_yaml(bytes).map_err(Failure::refused)?;
-    let layout = mechcore_document::fight::project(&fight);
+    let stated_build = mechcore_document::upgrade::peek_build(bytes).map_err(Failure::refused)?;
+    let layout = if mechcore_document::upgrade::is_current_build(stated_build.as_deref()) {
+        let fight = mechcore_document::fight::parse_yaml(bytes).map_err(Failure::refused)?;
+        mechcore_document::fight::project(&fight)
+    } else {
+        mechcore_document::upgrade::upgrade_fight_input(bytes)
+            .map_err(Failure::refused)?
+            .layout
+    };
     let round = layout.round;
     let layout_yaml = mechcore_document::canonical_yaml(layout).map_err(Failure::failed)?;
     Ok(single_round_session(
@@ -486,7 +510,7 @@ fn prepare_grbr_session(
     let catalog = mechcore_document::CompiledCatalog::embedded().map_err(Failure::failed)?;
     let converted =
         mechcore_document::convert::document(&catalog.economy, bytes).map_err(Failure::refused)?;
-    prepare_match_session(title, file_hash, converted.stated, round_filter)
+    prepare_match_session(title, file_hash, converted.stated, round_filter, true)
 }
 
 fn prepare_match_session(
@@ -494,15 +518,20 @@ fn prepare_match_session(
     file_hash: &str,
     stated: mechcore_document::opening::Stated,
     round_filter: Option<i32>,
+    verify_deal: bool,
 ) -> Result<PreparedSession, Failure> {
     mechcore_document::economy::require_current_build(Some(&stated.build))
         .map_err(Failure::refused)?;
     let catalog =
         Arc::clone(mechcore_document::CompiledCatalog::embedded().map_err(Failure::failed)?);
     let economy = &catalog.economy;
-    mechcore_document::opening::verify(economy, &stated)
-        .and_then(|opening| mechcore_document::reinforcement::verify(economy, &stated, &opening))
-        .map_err(Failure::refused)?;
+    if verify_deal {
+        mechcore_document::opening::verify(economy, &stated)
+            .and_then(|opening| {
+                mechcore_document::reinforcement::verify(economy, &stated, &opening)
+            })
+            .map_err(Failure::refused)?;
+    }
 
     let stated = Arc::new(stated);
     let mut specs = Vec::new();

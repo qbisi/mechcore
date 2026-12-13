@@ -47,12 +47,14 @@ without the game
                                   serve interactive playback over HTTP
   format <document.yaml> [--write] [--expanded]
                                   write documents in normal form
+  upgrade <document.yaml> [--round <n>] [--write] [--expanded]
+                                  upgrade historical-build documents to GAME_VERSION
 shell
   help                            this list
   quit | exit                     leave the shell";
 
 /// The commands a line may name beside the game's, which need no session.
-const SESSIONLESS: &[&str] = &["verify", "convert", "diff", "play", "format"];
+const SESSIONLESS: &[&str] = &["verify", "convert", "diff", "play", "format", "upgrade"];
 
 pub(crate) fn run() -> Result<(), String> {
     tokio::runtime::Builder::new_multi_thread()

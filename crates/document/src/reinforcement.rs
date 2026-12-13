@@ -398,6 +398,29 @@ pub fn validate_members(members: &[i32]) -> Result<(), String> {
     })
 }
 
+/// Fault-tolerant projection of a historical compact pool delta onto `seed`'s
+/// current initial ordinary pool, dropping retired/unknown cards and resolving
+/// mutual-exclusion group conflicts in favor of `added`.
+pub(crate) fn project_pool_delta(
+    seed: i32,
+    raw_removed: &[i32],
+    raw_added: &[i32],
+) -> Result<PoolDelta, String> {
+    crate::CompiledCatalog::try_with_current(|catalog| {
+        catalog
+            .reinforcement
+            .project_delta(seed, raw_removed, raw_added)
+    })
+}
+
+/// Fault-tolerant projection of a historical expanded pool card list onto
+/// `seed`'s current initial ordinary pool.
+pub(crate) fn project_pool_members(seed: i32, raw_members: &[i32]) -> Result<PoolDelta, String> {
+    crate::CompiledCatalog::try_with_current(|catalog| {
+        catalog.reinforcement.project_members(seed, raw_members)
+    })
+}
+
 impl Config {
     fn initial_members(&self, seed: i32) -> Result<BTreeSet<i32>, String> {
         let init = crate::opening::initialize(seed)?;
@@ -458,6 +481,67 @@ impl Config {
             }
         }
         Ok(members)
+    }
+
+    fn project_delta(
+        &self,
+        seed: i32,
+        raw_removed: &[i32],
+        raw_added: &[i32],
+    ) -> Result<PoolDelta, String> {
+        let initial = self.initial_members(seed)?;
+        let mut active = initial.clone();
+        for &id in raw_removed {
+            if self.cards.contains_key(&id) {
+                active.remove(&id);
+            }
+        }
+        let mut added_candidates: Vec<i32> = raw_added
+            .iter()
+            .copied()
+            .filter(|id| self.cards.contains_key(id) && !initial.contains(id))
+            .collect();
+        added_candidates.sort_unstable();
+        added_candidates.dedup();
+        let mut seen_added_groups = BTreeSet::new();
+        for id in added_candidates {
+            let group = self.cards[&id].group;
+            if group > 0 {
+                if !seen_added_groups.insert(group) {
+                    continue;
+                }
+                active.retain(|member| self.cards[member].group != group);
+            }
+            active.insert(id);
+        }
+        Ok(PoolDelta {
+            removed: initial.difference(&active).copied().collect(),
+            added: active.difference(&initial).copied().collect(),
+        })
+    }
+
+    fn project_members(&self, seed: i32, raw_members: &[i32]) -> Result<PoolDelta, String> {
+        let initial = self.initial_members(seed)?;
+        let mut candidates: Vec<i32> = raw_members
+            .iter()
+            .copied()
+            .filter(|id| self.cards.contains_key(id))
+            .collect();
+        candidates.sort_unstable();
+        candidates.dedup();
+        let mut active = BTreeSet::new();
+        let mut seen_groups = BTreeSet::new();
+        for id in candidates {
+            let group = self.cards[&id].group;
+            if group > 0 && !seen_groups.insert(group) {
+                continue;
+            }
+            active.insert(id);
+        }
+        Ok(PoolDelta {
+            removed: initial.difference(&active).copied().collect(),
+            added: active.difference(&initial).copied().collect(),
+        })
     }
 }
 

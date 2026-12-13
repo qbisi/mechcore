@@ -11,7 +11,8 @@ What an operation means is not here. A decision's effect on a position is the
 [action](../document/action.md) and [state](../document/state.md) specs, a
 layout's shape is [layout.md](../document/layout.md), the stateless JSON-RPC
 engine protocol is [rpc.md](rpc.md), single-problem bot solving is
-[solve.md](solve.md), continuous arena hosting is [arena.md](arena.md), the
+[solve.md](solve.md), continuous arena hosting is [arena.md](arena.md),
+cross-version document migration is [upgrade.md](upgrade.md), the
 wire protocol behind the `game` namespace is [adapter.md](../adapter/adapter.md),
 how a process acquires the game is [session.md](session.md). What the game
 itself decides is [`docs/rules/`](../../rules), beside the build catalogs in
@@ -25,12 +26,16 @@ operations to take a player's decisions, that is another contract and not a
 second engine behind this one.
 
 A match header always writes its game version as `build`, and layouts and
-fights carry `game_build` when it differs from `GAME_VERSION`. Operations
-route documents through the multi-build catalog registry bundled from
-`catalogs/<build>.json`: every declared build whose catalog is registered runs
-against its own tables and simulation catalog without warning and preserves its
-declared version when formatted or projected, while an unregistered or empty
-build fails closed. Native `.grbr` conversion still targets `GAME_VERSION`.
+fights carry `game_build` when it differs from `GAME_VERSION`. The binary embeds
+the single active `GAME_VERSION` catalog from [`catalogs/`](../../../catalogs/README.md)
+together with historical entity aliases (`aliases.json`) and retired reinforcement
+cards (`retired.json`). Strict commands (`verify`, `rpc`, `solve`, `arena`) accept
+only `GAME_VERSION` (or omitted build); `format` formats older builds syntactically
+without changing their `build` or entities; `upgrade` explicitly migrates older
+`layout`, `fight`, and `match` documents to `GAME_VERSION` ([upgrade.md](upgrade.md));
+`convert` and `play` transparently apply the same upgrade projection (including
+round-opening supply top-up for replayed actions) when given older-build inputs.
+Native `.grbr` conversion targets `GAME_VERSION`.
 
 The binary carries no matchmaking, no accounts and no persistent match
 coordination state: two-player matches run in memory under [`arena`](#arena)
@@ -90,16 +95,16 @@ a bot over the shared bidirectional RPC protocol ([solve.md](solve.md)).
 A YAML document that names no kind, or one this binary does not read, is
 refused rather than guessed at.
 
-| Kind | `verify` | `convert --to` | `diff` | `query` | `play` | `format` |
-| --- | --- | --- | --- | --- | --- | --- |
-| `layout` | yes | `grbr` (transcode), `mcfr` (computation), `fight` (computation), `html` (computation) | yes | — | yes (computation) | yes |
-| `fight` | yes | `layout` (projection), `grbr` (transcode), `mcfr` (computation), `html` (computation) | yes | — | yes (computation) | yes |
-| `match` | yes | `grbr` (transcode), `layout` (projection), `fight`, `mcfr`, and `html` (computation) | — | — | yes (computation) | yes |
-| `state` | — | — | — | — | — | — |
-| `action` | — | — | — | — | — | — |
-| `mcfr` | yes | `fight`, `layout`, and `html` (projection), `grbr` (transcode) | yes | yes | yes | — |
-| `grbr` | — | `match` (transcode), `layout` (projection), `mcfr`, `fight`, and `html` (computation) | — | — | yes (computation) | — |
-| `html` | — | — | — | — | — | — |
+| Kind | `verify` | `convert --to` | `diff` | `query` | `play` | `format` | `upgrade` |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `layout` | yes | `grbr` (transcode), `mcfr` (computation), `fight` (computation), `html` (computation) | yes | — | yes (computation) | yes | yes |
+| `fight` | yes | `layout` (projection), `grbr` (transcode), `mcfr` (computation), `html` (computation) | yes | — | yes (computation) | yes | yes |
+| `match` | yes | `grbr` (transcode), `layout` (projection), `fight`, `mcfr`, and `html` (computation) | — | — | yes (computation) | yes | yes |
+| `state` | — | — | — | — | — | — | — |
+| `action` | — | — | — | — | — | — | — |
+| `mcfr` | yes | `fight`, `layout`, and `html` (projection), `grbr` (transcode) | yes | yes | yes | — | — |
+| `grbr` | — | `match` (transcode), `layout` (projection), `mcfr`, `fight`, and `html` (computation) | — | — | yes (computation) | — | — |
+| `html` | — | — | — | — | — | — | — |
 
 A state and an action are verified inside a match. A standalone state also takes
 `solve` and stateless `rpc` operations.
@@ -671,10 +676,15 @@ either mode.
 `--write`. Layouts, fights and matches are the kinds it takes. The leading comment
 block and its blank lines are preserved verbatim; comments within the document
 are not retained. Leading blank lines without a comment are removed. For a
-match document, `--expanded` writes each side's `tech_loadout` as an
-expanded unit-to-technology mapping (instead of `"full"`), each round's `reinforce_pool` (including round 0, when
-reinforcements are enabled) as the full active ordinary reinforcement pool card
-list (instead of the `{removed, added}` delta); for a layout or fight document, `--expanded` expands `sub_effects` on
+document declaring an older `build` / `game_build` different from `GAME_VERSION`,
+`format` performs syntactic canonical spelling (and SQL formatting on fight
+asserts) without altering `build`, entity names or actions, and refuses
+`--expanded` (use [`upgrade`](#upgrade) to migrate old-build documents). For a
+current-version match document, `--expanded` writes each side's `tech_loadout`
+as an expanded unit-to-technology mapping (even when `"full"`), each round's
+`reinforce_pool` (including round 0, when reinforcements are enabled) as the full
+active ordinary reinforcement pool card list (instead of the `{removed, added}`
+delta); for a layout or fight document, `--expanded` expands `sub_effects` on
 random-circle `battle_skills` releases (`orbital_bombardment`,
 `lightning_storm`) on `blue` and `red` (standing `sticky_oil_bomb` and
 static-geometry skills stay unexpanded; their geometry, landing schedules, and
@@ -697,6 +707,24 @@ opening and closing states, as [action.md](../document/action.md#3-标准-12-阶
 defines. Historical action sequences remain readable; formatting rewrites them
 only after the new sequence reproduces the deployment endpoint. It does not
 rewrite the recorded states or run a fight.
+
+## `upgrade`
+
+```sh
+mechcore upgrade <document.yaml> [--round <n>] [--write] [--expanded]
+```
+
+Migrates a `layout`, `fight`, or `match` document from an earlier build to the
+active `GAME_VERSION` using `catalogs/aliases.json` and `catalogs/retired.json`,
+writing to standard output or atomically in place with `--write`. For `layout`,
+it applies alias mapping and validates compilation; for `fight`, it applies
+alias mapping, recomputes `outcome` (and `ticks`/`hash` when present) with the
+simulator under `source: simulator`, and refuses when any existing `asserts`
+differ; for `match`, it extracts one playable round (`--round <n>`, defaulting
+to the last non-terminal round) into a truncated `kind: match` carrying that
+round's `state` and validated `action` (topping up round-opening `supply` when
+higher new-build prices cause a supply shortfall). See [upgrade.md](upgrade.md)
+for the complete specification.
 
 ## `rpc`
 
@@ -789,7 +817,7 @@ It takes no operands and no options; a prompt is a session, and a session acquir
 a game by saying so with `game launch [--level 0-4]` or `game attach
 [--level 0-4]`. A shell opens without a game and refuses `game` operations
 until it holds one, while standalone file commands (`verify`, `convert`,
-`diff`, `play`, `format`) run without acquiring a game.
+`diff`, `play`, `format`, `upgrade`) run without acquiring a game.
 
 In the prompt a braced payload or a quoted word stays one argument:
 `convert match.yaml --to layout` splits at whitespace, while a quoted path with

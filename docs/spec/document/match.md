@@ -106,7 +106,7 @@ red: {reactor_core: -240}
 | 根级 | `build` | 规则不变量 | 匹配表所依据的游戏版本 `Application.version`（由 `GAME_VERSION` 钉住） |
 | 根级 | `source` | 溯源元信息 | 产生对局战斗结果的后端：`game` 或 `simulator` |
 | 根级 | `reinforce` | 规则不变量 | 是否启用增援发牌与选择，默认 `true` |
-| 根级 | `max_round` | 规则不变量 | 最大回合数上限（正整数），默认取 `map_id` 在 [`catalogs/<build>.json`](../../../catalogs/README.md) `opening.maps` 中的预设（地图 `1012` 为 `13`，其余为 `40`） |
+| 根级 | `max_round` | 规则不变量 | 最大回合数上限（正整数），默认取 `map_id` 在 [`catalogs/`](../../../catalogs/README.md) `opening.maps` 中的预设（地图 `1012` 为 `13`，其余为 `40`） |
 | 根级 | `map_id` | 规则不变量 | 地图标识，来源同 `BattleInfo.MapID` |
 | 根级 | `seed` | 规则不变量 | 共享随机种子，来源同 `BattleInfo.SystemSeed` |
 | 阵营级 | `blue`/`red.name` | 溯源元信息 | 玩家或 Bot 展示名（来自 `PlayerRecord.name`，省略默认 `blue`/`red`，规范输出恒写出） |
@@ -122,7 +122,7 @@ red: {reactor_core: -240}
 - **`source`（必填）**：只能为 `game` 或 `simulator`，记录产生该对局战斗结果的执行后端——它只是**来源事实标记**，绝不用于反向决定后续命令的执行后端：
   - 原生游戏录像转换写 `source: game`；由当前执行产生的新战斗（如 `arena` 或本地推进）写入实际承担战斗计算的后端；格式化、截断与 `to GRBR` 往返在未重新执行战斗时保留原 `source`（合成 GRBR 在 `<MechcoreMatch><Source>` 中保存）；
   - 未标注来源的原生录像默认视为 `game`；缺少 `source`、未知取值或畸形 `<MechcoreMatch>` 元数据一律拒绝。若基于异后端前缀继续模拟后续新回合，产出文档的 `source` 改写为本次执行战斗的后端，不单独逐回合认证来源。
-- **`build`（规范输出必填）**：与 [layout.md](layout.md#文档结构与根级字段) 的 `game_build` 同义，新生成与原生转换对局均从仓库唯一版本钉 `GAME_VERSION` 读取，不在代码或文档中多处硬编码。若输入头文件省略 `build` 则视作当前作用域构建（无作用域时默认 `GAME_VERSION`）；若显式声明已纳入多版本目录注册表（`catalogs/<build>.json`）的历史构建，所有校验、投影、规则推进与模拟操作均直接切换到该构建自己的目录与规则表无损执行（且格式化保留其声明的 `build`）；若声明未注册构建或空字符串，则严格报错拒绝（fail-closed）。
+- **`build`（规范输出必填）**：与 [layout.md](layout.md#文档结构与根级字段) 的 `game_build` 同义，新生成与原生转换对局均从仓库唯一版本钉 `GAME_VERSION` 读取，不在代码或文档中多处硬编码。若输入头文件省略 `build` 则视作当前 `GAME_VERSION`；正常单版本校验、投影与模拟仅接受等于 `GAME_VERSION` 的构建，其他构建或空字符串按严格模式拒绝（历史构建的跨版本迁移与兼容播放由 [`upgrade.md`](../mechcore/upgrade.md) 定义）。
 
 ### 3. `tech_loadout` 编码规范
 
@@ -141,8 +141,8 @@ red: {reactor_core: -240}
       marksman: [doubleshot, electromagnetic_shot, aerial_specialization, range_enhancement]
 ```
 
-- **规范紧凑编码**：当本构建支持的标准 1v1 全科技均开启时写为字面量 `"full"`；任意真子集（含空集 `{}`）直接写为按单位 ID 升序、每单位内部按科技 ID 升序的 `{unit: [tech, ...]}` YAML 映射（不采用 Base64url 位图）。
-- **展开形态（`mechcore format --expanded`）**：将对局文档中两项依赖动态上下文的字段同时完整展开，且与紧凑形态可无损往返互转（塔强化维持统一的 `tower_strengthen_levels`；静态实体 `footprint`、塔固定局部坐标与非随机战场技能静态规则由 [`catalog`](../mechcore/rpc.md#catalog请求) 提供）：
+- **规范紧凑编码**：当本构建支持的标准 1v1 全科技均开启时写为字面量 `"full"`；任意真子集（含空集 `{}`）直接写为按单位 ID 升序、每单位内部按科技 ID 升序的嵌套 YAML 映射 `{unit: [tech, ...]}`（不再使用 Base64url 位图编码）。
+- **展开形态（`mechcore format --expanded`）**：将对局文档中两项可折叠字段同时完整展开，且与紧凑形态可无损往返互转（塔强化维持统一的 `tower_strengthen_levels`；静态实体 `footprint`、塔固定局部坐标与非随机战场技能静态规则由 [`catalog`](../mechcore/rpc.md#catalog请求) 提供）：
   1. 双方 `tech_loadout` 全部按单位 ID 升序、每单位内部按科技 ID 升序写为嵌套 YAML 映射 `{unit: [tech, ...]}`（全科技配置同样完整展开而非写为 `"full"`）；
   2. 当 `reinforce: true` 时，各回合（含 `round: 0` 开局与 `round >= 1` 常规回合）`state` 中的 `reinforce_pool` 展开为当前活跃普通增援池的完整有序卡牌名列表 `[card_name, ...]`（`round: 0` 为由 `seed` 初始化的初始普通增援池，详见 [state.md](state.md#2-共享随机流与普通增援池)）。
   由于 `match` 段内开局态不含本回合技能 `release`，`sticky_oil_bomb` 等滞留技能亦属于静态几何，因此 `match` 展开态不再展开任何 `battle_skills[].sub_effects`（详见 [state.md](state.md#4-展开态战场技能与-sub_effects-字段)）。读取器无歧义兼容紧凑与展开两种形态；[`solve.md`](../mechcore/solve.md#问题表达problem) 传递问题时统一采用完整展开形态。原生记录中不属于标准 1v1 赛制的单位（如 Death Knell `2001`、Experimental Death Knell `4001`）在导入时过滤丢弃。
@@ -163,7 +163,7 @@ red: {reactor_core: -240}
 
 ### 1. 第 0 回合语义（`state(0)` + `action(0)`）
 
-- 在完整对局流中，第 0 回合由 [state.md](state.md#1-第-0-回合开局状态round-0) 定义的 `state(0)` 与 [action.md](action.md#choose_advance_team) 定义的 `action(0)` 构成：`state(0)` 记录双方开局 `reactor_core`、可选玩家 `seed`、各 4 组带显式 `core_modify`（须精确等于 [`catalogs/<build>.json`](../../../catalogs/README.md) `advance_teams` 与开局专家修饰之和）的开局备选 `offers`，以及地图生成的对称初始 `constructions`。
+- 在完整对局流中，第 0 回合由 [state.md](state.md#1-第-0-回合开局状态round-0) 定义的 `state(0)` 与 [action.md](action.md#choose_advance_team) 定义的 `action(0)` 构成：`state(0)` 记录双方开局 `reactor_core`、可选玩家 `seed`、各 4 组带显式 `core_modify`（须精确等于 [`catalogs/`](../../../catalogs/README.md) `advance_teams` 与开局专家修饰之和）的开局备选 `offers`，以及地图生成的对称初始 `constructions`。
 - `action(0)` 中各方只能包含唯一一条 `choose_advance_team`，其 `index`、`name` 与 `specialist` 必须匹配 `state(0)` 对应阵营的 `offers[index]`；应用该决策后，按 `core_modify` 调整第 0 回合 `reactor_core` 并交付首回合编队与专家，生成 `state(1)`（标准 1v1 在开局前不解锁其他单位、不授予战场技能、双塔强化等级均为 `0`）。
 
 ### 2. 基于种子的发牌核验（`mechcore verify`）
@@ -354,7 +354,7 @@ mechcore convert <match.yaml> --to grbr <replay.grbr> [--force]
 | 其余段前两个键 | 固定先写 `kind`，再写 `round`（方便流扫描快速定位） |
 | `offers` | 保持发牌原始顺序（`choose_advance_team.index` 直接对其 0-based 寻址） |
 | `constructions` | 按 `index` 升序 |
-| `tech_loadout` | 紧凑形态 `"full"`（全科技）或 `{unit: [tech, ...]}` 映射；`--expanded` 恒按单位 ID 升序、每单位内部按科技 ID 升序展开（含全科技） |
+| `tech_loadout` | 紧凑形态在全科技时写 `"full"`，非全科技写按单位 ID 与科技 ID 升序排列的 `{unit: [tech, ...]}` 映射；`--expanded` 恒写为 `{unit: [tech, ...]}` 映射（含全科技） |
 | `reinforce_pool`（各回合 `state`） | 紧凑形态为 `round >= 1` 的 `{removed, added}` 净差值映射（`round: 0` 省略）；`--expanded` 在 `reinforce: true` 时于 `round: 0` 与常规回合均展开为完整卡牌 ID 升序列表 |
 
 ### 2. 统一 YAML 拼写规则（三条）

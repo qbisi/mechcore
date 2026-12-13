@@ -21,6 +21,7 @@ mod session;
 mod shell;
 mod side;
 mod solve;
+mod upgrade;
 mod verify;
 
 use std::process::ExitCode;
@@ -43,6 +44,7 @@ fn usage(program: &str) {
         "       {program} play <file> [--seed <i32>] [--port <u16>] [--no-open] [--no-cache]"
     );
     eprintln!("       {program} format <document.yaml> [--write] [--expanded]");
+    eprintln!("       {program} upgrade <document.yaml> [--round <n>] [--write] [--expanded]");
     eprintln!(
         "       {program} arena new --blue <command> --red <command> [--seed <n>] [--map <id>] [--max-round <n>] [--base-core <n>] [--no-reinforce] [--full-tech] [--timeout <seconds>] [--parallel <n>] [--log <file.jsonl>]"
     );
@@ -88,6 +90,7 @@ pub(crate) fn dispatch(command: &str, arguments: Args) -> Option<Outcome> {
         "query" => query::run(arguments),
         "play" => play::run(arguments),
         "format" => format::run(arguments),
+        "upgrade" => upgrade::run(arguments),
         "arena" => arena::run(arguments),
         "rpc" => rpc::run(arguments),
         "solve" => solve::run(arguments),

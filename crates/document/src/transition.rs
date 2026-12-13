@@ -185,6 +185,41 @@ pub fn step_placing(
     offers: Option<&Offers>,
     placement: &mut dyn FnMut(&SideState, &str) -> Option<Position>,
 ) -> Result<SideState, Unsettled> {
+    let next = step_placing_inner(economy, state, action, offers, placement)?;
+    afford(&next)?;
+    Ok(next)
+}
+
+/// Like [`step_placing`], except a negative post-step `supply` is clamped to `0`
+/// and returned as the minimum supply deficit for that step while all other
+/// legality and allowance checks remain strict.
+pub(crate) fn step_placing_with_supply_top_up(
+    economy: &Economy,
+    state: &SideState,
+    action: &Action,
+    offers: Option<&Offers>,
+    placement: &mut dyn FnMut(&SideState, &str) -> Option<Position>,
+) -> Result<(SideState, i32), Unsettled> {
+    let mut next = step_placing_inner(economy, state, action, offers, placement)?;
+    afford_allowances(&next)?;
+    let deficit = if next.supply < 0 {
+        let shortfall = -next.supply;
+        next.supply = 0;
+        shortfall
+    } else {
+        0
+    };
+    Ok((next, deficit))
+}
+
+#[allow(clippy::too_many_lines)] // Thirteen decisions, each one short.
+fn step_placing_inner(
+    economy: &Economy,
+    state: &SideState,
+    action: &Action,
+    offers: Option<&Offers>,
+    placement: &mut dyn FnMut(&SideState, &str) -> Option<Position>,
+) -> Result<SideState, Unsettled> {
     let mut next = state.clone();
     next.reinforce_choice = reinforcement_after(state.reinforce_choice, action, offers)?;
     let mut purse = Purse::new(economy, &state.officers);
@@ -508,7 +543,6 @@ pub fn step_placing(
             next.next_index.contraption += 1;
         }
     }
-    afford(&next)?;
     Ok(next)
 }
 
@@ -527,6 +561,10 @@ fn afford(next: &SideState) -> Result<(), Unsettled> {
             "spending more supply than the side holds",
         ));
     }
+    afford_allowances(next)
+}
+
+fn afford_allowances(next: &SideState) -> Result<(), Unsettled> {
     if next.shop.buys_remaining < 0 {
         return Err(Unsettled::Refused("buying past the round's allowance"));
     }
