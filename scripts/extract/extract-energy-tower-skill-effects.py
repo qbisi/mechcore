@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extract what an Energy Tower skill writes onto a unit (`energy_tower_skill_effects.yaml`).
+"""Extract what an Energy Tower skill writes onto a unit (`energy_tower_skill_effects.json`).
 
     python3 scripts/extract/extract-energy-tower-skill-effects.py [--build BUILD] [--check]
 
@@ -8,8 +8,7 @@ The rows are `energyTowerSkillDatas` of the config container, as
 `EnergyTowerSkill.IsCommonEffect` holds, which reads two fields and no other:
 its speed value and its attack range value. So a skill is written only when
 one of them is set, with its targeting and those two fields; what it does to a
-ledger is in `economy.yaml`. Q32.32 values are written as raw integers;
-only the comment beside one reads it as a decimal.
+ledger is in `economy.json`. Q32.32 values are written as raw integers.
 """
 
 import sys
@@ -18,7 +17,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_data  # noqa: E402
-from build_data import raw, signed_reading  # noqa: E402
+from build_data import raw  # noqa: E402
 import catalog_metadata  # noqa: E402
 
 
@@ -41,38 +40,28 @@ def extract():
 
 
 def render(rows):
-    lines = [
-        "schema: mechcore.energy_tower_skill_effects",
-        "",
-        "# What an Energy Tower skill writes onto the units of the side that",
-        "# activated it, read out of energyTowerSkillDatas by",
-        "# scripts/extract/extract-energy-tower-skill-effects.py.",
-        "# docs/rules/energy_tower_skills.md states what each field means. Only",
-        "# a skill that IsCommonEffect admits is here; what a skill costs and",
-        "# pays is in `economy.yaml`.",
-        "#",
-        "# A value is an FPoint in the number's own units: 64424509440 is +15 of",
-        "# range. A speed value is a plain integer.",
-        "",
-        "skills:",
-    ]
+    skills = []
     for d in rows:
-        lines.append(f"  - id: {d['id']}")
-        lines += build_data.name_lines(d, "    ")
-        lines.append(f"    mech_type: [{', '.join(map(str, d['mech_type']))}]")
+        item = {"id": d["id"]}
+        if d.get("name"):
+            item["name"] = d["name"]
+        item["mech_type"] = d["mech_type"]
         if d["units"]:
-            lines.append(f"    units: [{', '.join(map(str, d['units']))}]")
+            item["units"] = d["units"]
         if d["attack_range_value"]:
-            value = d["attack_range_value"]
-            lines.append(f"    attack_range_value: {value}{signed_reading(value)}")
+            item["attack_range_value"] = d["attack_range_value"]
         if d["speed_value"]:
-            lines.append(f"    speed_value: {d['speed_value']}")
-    return "\n".join(lines) + "\n"
+            item["speed_value"] = d["speed_value"]
+        skills.append(item)
+    return catalog_metadata.dump_staging({
+        "schema": "mechcore.energy_tower_skill_effects",
+        "skills": skills,
+    })
 
 
 def main():
     arguments = build_data.arguments(__doc__, lambda parser: parser.add_argument("--check", action="store_true"))
-    output = catalog_metadata.extract_dir() / "energy_tower_skill_effects.yaml"
+    output = catalog_metadata.extract_dir() / "energy_tower_skill_effects.json"
     rows = extract()
     written = render(rows)
     if arguments.check:

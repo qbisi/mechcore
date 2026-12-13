@@ -28,8 +28,8 @@ Follow `AGENTS.md`, `catalogs/README.md`, `docs/README.md`, and `tests/README.md
 3. Update `scripts/extract/` extractors and `crates/document` / `crates/simulation` catalog structs if new standard-1v1 tables, entity kinds, or semantic fields appeared.
 4. Regenerate and verify the 8 catalog shards under `catalogs/`:
    ```bash
-   uv run --with pyyaml python3 scripts/extract/build-catalog.py
-   uv run --with pyyaml python3 scripts/extract/build-catalog.py --check
+   python3 scripts/extract/build-catalog.py
+   python3 scripts/extract/build-catalog.py --check
    ```
 
 ## Stage 2 — Mechanics, Docs, Assets, and Fixtures

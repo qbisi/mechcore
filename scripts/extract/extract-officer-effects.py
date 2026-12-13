@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Extract what an officer does to a fight (`officer_effects.yaml`).
+"""Extract what an officer does to a fight (`officer_effects.json`).
 
     python3 scripts/extract/extract-officer-effects.py [--build BUILD]
 
-`officers.yaml` carries what an officer does to a ledger: a discount, an
+`officers.json` carries what an officer does to a ledger: a discount, an
 income, a squad it hands out. This carries the other half, the corrections it
 writes onto a unit's numbers, from `ConfigDataContainer.officerDatas` as
 `scripts/build_data.py` reads it. The fields are the ones `GameRiver.OfficerData`
@@ -29,8 +29,8 @@ import catalog_metadata  # noqa: E402
 from extract_prices import standard_officers  # noqa: E402
 
 OUT = catalog_metadata.extract_dir()
-OUTPUT = OUT / "officer_effects.yaml"
-UNIT_TECHS = OUT / "unit_techs.yaml"
+OUTPUT = OUT / "officer_effects.json"
+UNIT_TECHS = OUT / "unit_techs.json"
 
 # A rate is an `FPoint`, which the export writes as its Q32.32 raw integer. A
 # value is a plain `int` in the runtime getter, and the export writes it as one.
@@ -66,16 +66,11 @@ INTEGERS = (
 
 
 def unit_names() -> dict[int, str]:
-    """Unit IDs to the type names a document writes, from the staged unit_techs.yaml."""
-    names = {}
-    unit_id = None
-    for line in UNIT_TECHS.read_text().splitlines():
-        if line.startswith("  - type: "):
-            unit_id = line.removeprefix("  - type: ").strip()
-        elif line.startswith("    unit_id: ") and unit_id is not None:
-            names[int(line.removeprefix("    unit_id: "))] = unit_id
-            unit_id = None
-    return names
+    """Unit IDs to the type names a document writes, from the staged unit_techs.json."""
+    return {
+        row["unit_id"]: row["type"]
+        for row in catalog_metadata.load_staging(UNIT_TECHS)["units"]
+    }
 
 
 def raw(value) -> int:
@@ -85,19 +80,9 @@ def raw(value) -> int:
     return int(value or 0)
 
 
-def percent(value: int) -> str:
-    return f"{value / ONE:+.6g}"
-
-
-def crosscheck(written: str, officers: list[dict]) -> tuple[int, list[str]]:
+def crosscheck(entries: list[dict], officers: list[dict]) -> tuple[int, list[str]]:
     """Every percentage an officer's description states has to be in the table."""
-    rows = {}
-    for block in written.split("  - id: ")[1:]:
-        officer = int(block.split("\n")[0])
-        rows[officer] = {
-            match.group(1): int(match.group(2))
-            for match in re.finditer(r"^    ([a-z_]+): (-?\d+)", block, re.M)
-        }
+    rows = {entry["id"]: entry for entry in entries}
     checked, disagreed = 0, []
     for row in officers:
         text = build_data.description("OfficerData", row)
@@ -122,57 +107,38 @@ def main() -> int:
     officers = [row for row in structure["officerDatas"] if row["id"] in standard]
     names = unit_names()
 
-    lines = [
-        "schema: mechcore.officer_effects",
-        "",
-        "# What an officer does to a fight, which is a correction it writes onto",
-        "# the units it targets. `officers.yaml` carries what it does to a",
-        "# ledger instead. `docs/rules/officer_effects.md` states what each field",
-        "# means, how a rate is encoded, and what is not established.",
-        "#",
-        "# A rate is an FPoint Q32.32 raw integer: 1288490188 is +0.3. A value is",
-        "# an FPoint in the number's own units: 42949672960 is +10 of range.",
-        "",
-        "officers:",
-    ]
-    written = 0
+    entries = []
     for row in sorted(officers, key=lambda row: row["id"]):
         held = []
-        for name, field in RATES:
-            value = raw(row.get(field))
-            if value:
-                held.append((name, value, percent(value)))
-        for name, field in VALUES:
-            value = raw(row.get(field))
-            if value:
-                held.append((name, value, percent(value)))
-        for name, field in INTEGERS:
-            value = raw(row.get(field))
-            if value:
-                held.append((name, value, None))
+        for field_spec in (RATES, VALUES, INTEGERS):
+            for name, field in field_spec:
+                value = raw(row.get(field))
+                if value:
+                    held.append((name, value))
         if not held:
             continue
-        written += 1
-        lines.append(f"  - id: {row['id']}")
-        lines += build_data.name_lines(row, "    ")
-        lines.append(f"    mech_type: {(row.get('mechType') or [0])[0]}")
+        entry = {"id": row["id"]}
+        if row.get("name"):
+            entry["name"] = row["name"]
+        entry["mech_type"] = (row.get("mechType") or [0])[0]
         units = [names.get(unit, str(unit)) for unit in row.get("unitID") or []]
         if units:
-            lines.append(f"    units: [{', '.join(units)}]")
-        for name, value, reading in held:
-            comment = f"  # {reading}" if reading else ""
-            lines.append(f"    {name}: {value}{comment}")
+            entry["units"] = units
+        for name, value in held:
+            entry[name] = value
+        entries.append(entry)
 
-    table = "\n".join(lines) + "\n"
-    checked, disagreed = crosscheck(table, officers)
+    checked, disagreed = crosscheck(entries, officers)
     for problem in disagreed:
         print(f"error: {problem}", file=sys.stderr)
     if disagreed:
         return 1
-    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-    OUTPUT.write_text(table)
+    catalog_metadata.write_staging(OUTPUT, {
+        "schema": "mechcore.officer_effects",
+        "officers": entries,
+    })
     print(
-        f"{written} officers with a combat effect -> {OUTPUT}"
+        f"{len(entries)} officers with a combat effect -> {OUTPUT}"
         f"; {checked} of them agree with the percentages their descriptions state"
     )
     return 0

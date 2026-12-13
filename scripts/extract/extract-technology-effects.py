@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Extract what a technology does to a fight (`technology_effects.yaml`).
+"""Extract what a technology does to a fight (`technology_effects.json`).
 
-`unit_techs.yaml` carries which technologies a unit may research and what
+`unit_techs.json` carries which technologies a unit may research and what
 each costs. This carries the other half: the corrections one writes onto its
 unit's numbers.
 
 The fields are the ones `GameRiver.TechnologyData` answers
 `ICommonMechDataChangeDataSource` with — the interface `OfficerData`,
 `TechnologyData`, `EquipmentData` and `EnergyTowerSkillData` all implement,
-which is why `officer_effects.yaml` has the same shape and why
+which is why `officer_effects.json` has the same shape and why
 `docs/rules/officer_effects.md`'s composition rule is this table's too.
 
 **A technology's effect is a list indexed by rank.** `lifeChangeRate` and its
@@ -19,7 +19,7 @@ A technology whose effect does not grow carries a single entry.
 The source is every list of `TechnologyGroupData` in `level0`, as
 `scripts/build_data.py` reads the build's typed export; a subclass's row
 (`BuffTechnologyData`, `SplashTechnologyData` and the rest) carries the same
-fields. The technologies read are the ones `unit_techs.yaml` lists.
+fields. The technologies read are the ones `unit_techs.json` lists.
 
 Every number the table states has to be in the technology's own English
 description, as the build localizes it with its placeholders filled; and a
@@ -37,11 +37,11 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import build_data  # noqa: E402
 from build_data import ONE, raw  # noqa: E402
 import catalog_metadata  # noqa: E402
-from buff_rows import SOURCE_CLIENT, SOURCE_CYCLE, SOURCE_OTHER, SOURCE_RANGE_ITEM, buff_lines, buff_row_lines  # noqa: E402
+from buff_rows import SOURCE_CLIENT, SOURCE_CYCLE, SOURCE_OTHER, SOURCE_RANGE_ITEM, buff_fields, buff_row_data  # noqa: E402
 
 OUT = catalog_metadata.extract_dir()
-OUTPUT = OUT / "technology_effects.yaml"
-UNIT_TECHS = OUT / "unit_techs.yaml"
+OUTPUT = OUT / "technology_effects.json"
+UNIT_TECHS = OUT / "unit_techs.json"
 
 # The effect lists this table carries, by the build's field. A
 # `speedChangeValue` is a plain integer for the same reason an officer's is:
@@ -239,7 +239,7 @@ BUFF_SOURCE = {"buffID", "buffTechTrigger", "effectTargetTypes", "probability", 
                "triggerRangeItemBuffId", *SOURCE_CYCLE, *SOURCE_OTHER, *SOURCE_CLIENT, *SOURCE_RANGE_ITEM}
 # The list whose `InterceptMissileTech` makes its unit an interceptor, and
 # what its rows answer `IInterceptData` with, by the field
-# `contraptions.yaml`'s interceptor gives each and the build's: whole
+# `contraptions.json`'s interceptor gives each and the build's: whole
 # points, a count, a flag, or an FPoint raw integer.
 INTERCEPT = "interceptMissileTechnologyDatas"
 INTERCEPT_FIELDS = (
@@ -442,23 +442,12 @@ def described(row: dict) -> str | None:
 
 
 def technologies() -> dict[int, str]:
-    """Every technology in the staged unit_techs.yaml and the unit that owns it."""
-    owned = {}
-    unit = None
-    for line in UNIT_TECHS.read_text().splitlines():
-        if line.startswith("  - type: "):
-            unit = line.removeprefix("  - type: ").strip()
-        else:
-            entry = re.match(r"\s+- \{id: (\d+), supply: (\d+)\}", line)
-            if entry and unit:
-                owned[int(entry.group(1))] = unit
-    return owned
-
-
-def reading(field: str, value: int) -> str:
-    if field in INTEGERS:
-        return str(value)
-    return f"{value / ONE:+.6g}"
+    """Every technology in the staged unit_techs.json and the unit that owns it."""
+    return {
+        tech["id"]: unit["type"]
+        for unit in catalog_metadata.load_staging(UNIT_TECHS)["units"]
+        for tech in unit["technologies"]
+    }
 
 
 def crosscheck(rows: dict[int, dict]) -> tuple[int, int, list[str]]:
@@ -547,194 +536,8 @@ def main() -> int:
     if disagreed:
         return 1
 
-    lines = [
-        "schema: mechcore.technology_effects",
-        "",
-        "# What a technology does to a fight, which is a correction it writes onto",
-        "# the unit that researched it. `unit_techs.yaml` carries which",
-        "# technologies a unit may research and what each costs.",
-        "# `docs/rules/technology_effects.md` states what each field means and what",
-        "# is not established.",
-        "#",
-        "# Every technology a unit may research has a row. Its `kind` is the list",
-        "# of `TechnologyGroupData` it comes from: `technologyDatas` for a plain",
-        "# technology, which does nothing but correct its unit's numbers, and a",
-        "# subclass's list for one that does something more. A plain row, and",
-        "# a lifesteal or repair row, that sets a field beyond what it carries",
-        "# here names it in `special`.",
-        "#",
-        "# Every effect is a list indexed by the unit's rank: one entry for a",
-        "# technology whose effect is flat, and one per rank for a technology that",
-        "# grows with it. A rate is an FPoint Q32.32 raw integer, a value is an",
-        "# FPoint in the number's own units, and speed is a plain integer.",
-        "# `exp_rate` is a rate on what the unit gains, not a correction.",
-        "#",
-        "# A subclass's row also carries what it answers its own interface with:",
-        "# a splash technology the FPoint metres of splash it adds its unit's",
-        "# skill (`splash_range`),",
-        "# a lifesteal technology its `lifesteal_multiplier`, the share of a hit's",
-        "# damage its unit takes back as life, and a repair technology the",
-        "# seconds hurt before it repairs, the state it repairs in (0 always,",
-        "# 1 underground, 2 cloaked), the seconds between two repairs and the",
-        "# share of maximum life each restores. A sweep technology names the",
-        "# skill it changes and the metres it adds to the strip's width and",
-        "# length, and sets whether the strip lies across the line to the",
-        "# target, runs backwards, and keeps one direction. An armour technology",
-        "# carries its `reduce_damage_value`, the damage each hit on its unit",
-        "# loses, one entry per unit level. An extra weapon technology that",
-        "# lowers the damage of its unit's skills carries its",
-        "# `all_weapon_reduce_damage_rate`, a rate. A technology that changes",
-        "# how its unit's skill searches carries the whole metres it reaches",
-        "# further at, and its search counts off, an aerial and a ground target",
-        "# (`air_target_score_offset`, `ground_target_score_offset`), and the",
-        "# rate it adds to its damage on each (`air_damage_change_rate`,",
-        "# `ground_damage_change_rate`), which a damage-intensify technology",
-        "# carries alone. A technology that turns its unit's",
-        "# skill on or off aircraft says whether it turns the extra skills too",
-        "# (`extra_skill_effect`). A technology whose unit's hit deals a second",
-        "# damage around it carries that damage, the FPoint metres it reaches,",
-        "# whether it reaches what the first hit struck, whether the attacker's",
-        "# and the target's buffs scale it, whether it disables the struck",
-        "# units' technologies, and the id of the buff it writes on them",
-        "# (`secondary_*`), whose `buffDatas` row it carries as `buff`.",
-        "# A buff technology carries what triggers its buff (`buff_trigger`, a",
-        "# BuffTechListener: 1 is the fight's start), whom it reaches",
-        "# (`buff_targets`, TargetTypes: 1 is the unit itself), how likely, and",
-        "# the buffDatas row it adds, as a buff item does. A missile",
-        "# interception technology carries what its unit intercepts with",
-        "# (`intercept`), named as `contraptions.yaml`'s interceptor, with",
-        "# how many interceptors it is and whether each locks its unit's main",
-        "# skill while it intercepts (`weapon_count`, `preemptive`). A",
-        "# technology that summons where its unit dies carries the unit type,",
-        "# how many by its unit's level, and the DynamicMechLevel they take",
-        "# (`dead_summon`: 0 the first level, 3 its unit's). A technology that",
-        "# makes units as its unit's move ability reaches a time (a",
-        "# MoveAbilityTimeType: 2 as it begins to surface) carries that time and",
-        "# the line it makes them by (`move_summon`), as a production row does.",
-        "# A technology that turns its unit's skills' locking of their target",
-        "# over says so (`inverse_lock_target`). A technology a buff that",
-        "# disables technology leaves on says so (`ignore_electric_effect`,",
-        "# which `Technology.CanDisable` answers the other way).",
-        "# A multi-attack technology carries how many more projectiles each of",
-        "# its unit's attacks fires (`projectile_count_value`), and the FPoint",
-        "# seconds it adds between two of them and metres it adds to how far",
-        "# each lands from its target (`projectile_duration_value`,",
-        "# `projectile_random_range_value`). A stealth technology carries the",
-        "# share of its unit's maximum life its life first falling to puts it in",
-        "# stealth, and the seconds that lasts (`stealth`). A dead-line",
-        "# technology carries the life, by its unit's level, at or under which",
-        "# its unit's main skill destroys what it hits (`dead_line_value`), and",
-        "# whether it does so through a unit's own shield",
-        "# (`dead_line_ignores_shield`). A move-ability attack technology",
-        "# carries the rate on its unit's surfacing time (`exit_time_rate`), and",
-        "# what its unit's first attacks after surfacing take: how many",
-        "# (`strike_trigger_count`), the rate on their damage, and the FPoint",
-        "# metres of splash and the attack point they add",
-        "# (`strike_damage_rate`, `strike_splash_range`, `strike_attack_point`).",
-        "# A move-ability terrain technology carries the time its unit's move",
-        "# ability leaves it (`range_item_time`, a MoveAbilityTimeType: 3 as it",
-        "# ends a surfacing), the MechMoveType it needs (`range_item_move_type`:",
-        "# 1 underground), and the terrain's FPoint metres and seconds",
-        "# (`range_item_range`, `range_item_life_time`) and its rates on the",
-        "# attack range of what stands in it and on the remote hits it takes",
-        "# (`fog_attack_range_rate`, `reduce_damage_from_remote`).",
-        "# A grouping technology carries the FPoint metres within which its",
-        "# units link into a group (`share_distance`), by its unit's level, and",
-        "# what the group is for (`group_purpose`, a MechGroupPurpose): 0 shares",
-        "# the damage any of them takes; 1 raises each member's skill damage by",
-        "# the rate (`group_damage_rate`) for every other member, counting no",
-        "# more than `group_max_count` members when that is above zero, on its",
-        "# main skill and its extra skills as `main_skill_effect` and",
-        "# `extra_skill_effect` say.",
-        "# A barrier technology carries the energy and the whole metres of",
-        "# radius of the battlefield shield its unit carries (`barrier_energy`,",
-        "# `barrier_radius`), by its unit's level.",
-        "# A reactive armor technology carries the FPoint rate on the damage its",
-        "# unit takes (`reactive_armor_rate`) and how many hits dealing it damage",
-        "# the rate lasts (`reactive_armor_count`).",
-        "# A loose-formation technology carries the FPoint radius its unit's",
-        "# agents keep from each other while it moves (`rvo_move_radius`), and",
-        "# the FPoint metres within which of its lock it keeps its own radius",
-        "# again (`rvo_near_target_threshold`).",
-        "# A fire-extinguisher technology carries the whole metres beyond its",
-        "# unit's radius within which its unit clears terrain (`clear_radius`),",
-        "# and the `RangeItemType`s it clears, in its row's order",
-        "# (`clear_range_item_types`).",
-        "# A repair technology carries the whole life its unit hands each unit",
-        "# about it, by its unit's level (`repair_life`), the FPoint rate of the",
-        "# unit's maximum life added to it (`repair_max_life_rate`), the FPoint",
-        "# seconds between two repairs (`repair_interval`) and metres it reaches",
-        "# (`repair_range`), and whether it repairs enemies (`repair_enemy`),",
-        "# units only (`repair_only_mech`) and aerial units (`repair_air`).",
-        "# A burrowing technology carries the FPoint rate on the damage its unit",
-        "# takes while no enemy is near (`burrow_amplify_damage_rate`), the FPoint",
-        "# metres within which an enemy brings it up (`burrow_relieve_distance`),",
-        "# by its unit's level, and whether it goes underground",
-        "# (`burrow_enters_underground`).",
-        "# An acid technology carries the acid its unit leaves where it dies",
-        "# (`dead_acid`): its whole metres of range, its rounds and its buff.",
-        "# A fire technology carries the FPoint metres and seconds of the fire",
-        "# each hit of its unit's main skill leaves (`fire_range`,",
-        "# `fire_life_time`), by its unit's level.",
-        "# A siege-mode technology carries what its unit takes while it is dug",
-        "# in (`siege_mode`): the FPoint rates and values on its main skill and",
-        "# the rate on its life, the seconds with no enemy in range after which",
-        "# it leaves, and the seconds before it moves again.",
-        "# A wreckage-recovery technology carries the FPoint seconds a strike of",
-        "# its unit on an enemy counts, and the whole metres, by the dying",
-        "# unit's level, within which the unit takes life as that enemy dies",
-        "# (`wreckage`).",
-        "# A rebirth technology carries what brings its unit back after it dies",
-        "# (`rebirth`): the whole seconds it waits, the times a fight brings it",
-        "# back, the seconds it spends rising, the unit it rises as, and, for a",
-        "# pilot that follows an ally, the FPoint offsets and rates it flies by.",
-        "# An ignore technology carries whether its unit ignores one kind of",
-        "# buff effect (`ignores_buff_effect`) and that kind, a `BuffEffectType`",
-        "# (`ignored_buff_effect`).",
-        "# A dead-explosion technology carries what its unit's death strikes",
-        "# with (`dead_explosion_damage`, an `ExplosiveDamageCondition`), the",
-        "# FPoint multiplier on it and FPoint metres it reaches beyond its",
-        "# unit's radius, by its unit's level (`dead_explosion_multiplier`,",
-        "# `dead_explosion_range`), and whether it strikes its own side",
-        "# (`dead_explosion_hits_allies`).",
-        "# An additional-damage technology carries the FPoint rate of its",
-        "# target's life each hit of its unit's skills takes besides",
-        "# (`additional_damage_rate`), on its main skill and its extra skills",
-        "# as `main_skill_effect` and `extra_skill_effect` say.",
-        "# A control-recovery technology carries the FPoint rate of its",
-        "# maximum life a unit its control beams turn is brought up to, by its",
-        "# unit's level (`control_recovery_rate`), on its main skill and its",
-        "# extra skills as `main_skill_effect` and `extra_skill_effect` say.",
-        "# A chain technology carries how its unit's hits jump on: the FPoint",
-        "# metres it looks within and prefers (`chain_select_range`,",
-        "# `chain_preferred_range`), the FPoint seconds before each jump",
-        "# (`chain_delay`), how many jumps (`chain_count`), and the FPoint rate",
-        "# of the skill's damage each jump deals, raised to the jump's number",
-        "# (`chain_damage_rate`).",
-        "# A shield-spawning technology carries the FPoint metres of radius",
-        "# and the energy, by its unit's level, of the shield it spawns",
-        "# (`spawn_shield_radius`, `spawn_shield_energy`), the hits of its",
-        "# unit's main skill to the first (`spawn_shield_attacks`), the hits",
-        "# more each later one takes (`spawn_shield_attacks_increment`), and",
-        "# how many it spawns at most (`spawn_shield_max`).",
-        "# A melee-mode technology carries the rounds its unit's main skill",
-        "# holds (`melee_ammo`), those more beside an incompatible extra skill",
-        "# (`melee_extra_ammo`), its melee skill (`melee_skill`), the FPoint",
-        "# rates on life and damage and the whole speed it writes once the",
-        "# melee skill takes over (`melee_life_rate`, `melee_damage_rate`,",
-        "# `melee_speed_value`), and whether its unit takes its whole life as",
-        "# the skill activates, a disabled recovery or not",
-        "# (`melee_recovers_life`, `melee_recovery_ignores_disable`).",
-        "# A cloak technology carries the FPoint seconds its unit waits before",
-        "# it cloaks (`cloak_delay`) and stays seen once it shows itself",
-        "# (`cloak_exit_delay`).",
-        "# A search technology carries the `SkillSearchTargetType` its unit's",
-        "# skills search by (`search_target_type`), on its main skill and its",
-        "# extra skills as `main_skill_effect` and `extra_skill_effect` say.",
-        "",
-        "technologies:",
-    ]
-    written = plain = 0
+    entries = []
+    plain = 0
     buffs = {buff["id"]: buff for buff in build_data.container()["buffDatas"]}
     for identifier, row in sorted(rows.items()):
         held = [
@@ -742,16 +545,16 @@ def main() -> int:
             for field, _ in LISTS
             if any(value != 0 for value in row.get(field, []))
         ]
-        written += 1
-        lines.append(f"  - id: {identifier}")
-        lines += build_data.name_lines(row, "    ")
-        lines.append(f"    unit: {row['unit']}")
-        lines.append(f"    kind: {row['kind']}")
+        entry = {"id": identifier}
+        if row.get("name"):
+            entry["name"] = row["name"]
+        entry["unit"] = row["unit"]
+        entry["kind"] = row["kind"]
         # A plain row, and a subclass's whose mechanism the simulator reads,
         # name what else they set, which the simulator refuses.
         extra = special(row) if row["kind"] in IMPLEMENTED else []
         if extra:
-            lines.append(f"    special: [{', '.join(extra)}]")
+            entry["special"] = extra
         elif row["kind"] == PLAIN:
             plain += 1
         held += [
@@ -759,100 +562,86 @@ def main() -> int:
             for field, _, owner in SUBCLASS_LISTS
             if row["kind"] == owner and row[field]
         ]
-        for field, source, owner in SUBCLASS_SCALARS:
+        for field, _, owner in SUBCLASS_SCALARS:
             if row["kind"] == owner:
-                value = row[field]
-                lines.append(f"    {field}: {str(value).lower() if isinstance(value, bool) else value}")
+                entry[field] = row[field]
         for field, _ in FLAGS:
             if row[field]:
-                lines.append(f"    {field}: true")
-        for field, source, owner in SET_SCALARS:
+                entry[field] = True
+        for field, _, owner in SET_SCALARS:
             if row["kind"] == owner and row[field]:
-                lines.append(f"    {field}: {row[field]}  # {reading(field, row[field])}")
+                entry[field] = row[field]
         if row["kind"] == BUFF:
-            lines += buff_lines(row["row"], buffs)
+            entry.update(buff_fields(row["row"], buffs))
         if row["kind"] == "secondaryDamageIntensifyTechDatas" and row["row"].get("hitEMPBuffID"):
-            lines += buff_row_lines(buffs[row["row"]["hitEMPBuffID"]], "    ")
+            entry["buff"] = buff_row_data(buffs[row["row"]["hitEMPBuffID"]])
         if row["kind"] == "moveAbilityRangeItemTechDatas" and row["row"].get("buffID"):
-            lines += buff_row_lines(buffs[row["row"]["buffID"]], "    ")
+            entry["buff"] = buff_row_data(buffs[row["row"]["buffID"]])
         if row["kind"] == DEAD_ACID:
             source = row["row"]
-            lines.append("    dead_acid:")
-            lines.append(f"      range: {source['subEffectRange']}")
-            lines.append(f"      rounds: {source['roundDuration']}")
-            lines += buff_row_lines(buffs[source["buffID"]], "      ")
+            entry["dead_acid"] = {
+                "range": source["subEffectRange"],
+                "rounds": source["roundDuration"],
+                "buff": buff_row_data(buffs[source["buffID"]]),
+            }
         if row["kind"] == INTERCEPT:
-            lines.append("    intercept:")
-            for field, source in INTERCEPT_FIELDS:
-                value = row["row"][source]
-                if isinstance(value, bool):
-                    lines.append(f"      {field}: {str(value).lower()}")
-                elif isinstance(value, dict):
-                    point = value["m_rawValue"]
-                    lines.append(f"      {field}: {point}  # {point / ONE:.6g}")
-                else:
-                    lines.append(f"      {field}: {value}")
+            entry["intercept"] = {
+                field: value["m_rawValue"] if isinstance(value, dict) else value
+                for field, source in INTERCEPT_FIELDS
+                for value in [row["row"][source]]
+            }
         if row["kind"] == STEALTH:
-            lines.append("    stealth:")
-            for field, source in STEALTH_FIELDS:
-                point = row["row"][source]["m_rawValue"]
-                lines.append(f"      {field}: {point}  # {point / ONE:.6g}")
+            entry["stealth"] = {
+                field: row["row"][source]["m_rawValue"]
+                for field, source in STEALTH_FIELDS
+            }
         if row["kind"] == WRECKAGE:
-            point = row["row"]["time"]["m_rawValue"]
-            distance = ", ".join(str(value) for value in row["row"]["distance"])
-            lines.append(f"    wreckage: {{time: {point}, distance: [{distance}]}}  # {point / ONE:.6g} s")
+            entry["wreckage"] = {
+                "time": row["row"]["time"]["m_rawValue"],
+                "distance": list(row["row"]["distance"]),
+            }
         if row["kind"] == REBIRTH:
-            lines.append("    rebirth:")
+            rebirth = {}
             for field, source in REBIRTH_FIELDS:
                 value = row["row"][source]
-                if isinstance(value, bool):
-                    lines.append(f"      {field}: {str(value).lower()}")
-                elif isinstance(value, dict) and "m_rawValue" in value:
-                    point = value["m_rawValue"]
-                    lines.append(f"      {field}: {point}  # {point / ONE:.6g}")
+                if isinstance(value, dict) and "m_rawValue" in value:
+                    rebirth[field] = value["m_rawValue"]
                 elif isinstance(value, dict):
-                    points = [value[axis]["m_rawValue"] for axis in "xyz"]
-                    lines.append(f"      {field}: [{', '.join(map(str, points))}]")
+                    rebirth[field] = [value[axis]["m_rawValue"] for axis in "xyz"]
                 else:
-                    lines.append(f"      {field}: {value}")
+                    rebirth[field] = value
+            entry["rebirth"] = rebirth
         if row["kind"] == SIEGE:
-            lines.append("    siege_mode:")
-            for field, source in SIEGE_FIELDS:
-                point = row["row"][source]["m_rawValue"]
-                lines.append(f"      {field}: {point}  # {point / ONE:.6g}")
+            entry["siege_mode"] = {
+                field: row["row"][source]["m_rawValue"]
+                for field, source in SIEGE_FIELDS
+            }
         if row["kind"] == DEAD_SUMMON:
-            fields = ", ".join(
-                f"{field}: {row['row'][source]}".replace("'", "") for field, source in DEAD_SUMMON_FIELDS
-            )
-            lines.append(f"    dead_summon: {{{fields}}}")
+            entry["dead_summon"] = {
+                field: row["row"][source]
+                for field, source in DEAD_SUMMON_FIELDS
+            }
         if row["kind"] in (SUPPORT, MOVE_SUMMON):
             block, fields = ("production", SUPPORT_FIELDS) if row["kind"] == SUPPORT else ("move_summon", MOVE_SUMMON_FIELDS)
-            lines.append(f"    {block}:")
+            data = {}
             for field, source in fields:
                 value = row["row"][source]
-                if isinstance(value, bool):
-                    lines.append(f"      {field}: {str(value).lower()}")
-                elif isinstance(value, dict):
-                    point = value["m_rawValue"]
-                    lines.append(f"      {field}: {point}  # {point / ONE:.6g}")
-                else:
-                    lines.append(f"      {field}: {value}")
-            offsets = ", ".join(
-                f"{{x: {p['x']['m_rawValue']}, z: {p['y']['m_rawValue']}}}" for p in row["row"]["positions"]
-            )
-            lines.append(f"      positions: [{offsets}]")
+                data[field] = value["m_rawValue"] if isinstance(value, dict) else value
+            data["positions"] = [
+                {"x": p["x"]["m_rawValue"], "z": p["y"]["m_rawValue"]}
+                for p in row["row"]["positions"]
+            ]
+            entry[block] = data
         for field, values in held:
-            raw = ", ".join(str(value) for value in values)
-            if field in INTEGERS:
-                lines.append(f"    {field}: [{raw}]")
-                continue
-            readings = ", ".join(reading(field, value) for value in values)
-            lines.append(f"    {field}: [{raw}]  # {readings}")
+            entry[field] = values
+        entries.append(entry)
 
-    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-    OUTPUT.write_text("\n".join(lines) + "\n")
+    catalog_metadata.write_staging(OUTPUT, {
+        "schema": "mechcore.technology_effects",
+        "technologies": entries,
+    })
     print(
-        f"{written} technologies, {plain} of them plain ->"
+        f"{len(entries)} technologies, {plain} of them plain ->"
         f" {OUTPUT}; every number {checked} of them state"
         f" is in their own description, and every rank list is its first entry"
         f" times the rank"

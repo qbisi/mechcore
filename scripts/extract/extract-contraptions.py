@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extract what an interceptor, a missile and a shield are (`contraptions.yaml`).
+"""Extract what an interceptor, a missile and a shield are (`contraptions.json`).
 
     python3 scripts/extract/extract-contraptions.py [--build BUILD] [--check]
 
@@ -29,10 +29,10 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import build_data  # noqa: E402
-from build_data import raw, reading  # noqa: E402
+from build_data import raw  # noqa: E402
 import catalog_metadata  # noqa: E402
 
-OUTPUT = catalog_metadata.extract_dir() / "contraptions.yaml"
+OUTPUT = catalog_metadata.extract_dir() / "contraptions.json"
 
 # (field in the row, name here). What is left out is the client's: icon,
 # description, story and audio.
@@ -93,7 +93,7 @@ BUFF_ZERO = (
 )
 
 
-def missile_lines(group):
+def missile_data(group):
     rows = [row for row in group["landMineContraptionDatas"] if not row["isTestData"]]
     if [row["id"] for row in rows] != [20001]:
         raise SystemExit(f"landMineContraptionDatas holds {[row['id'] for row in rows]}, not 20001")
@@ -105,52 +105,48 @@ def missile_lines(group):
     moving = [field for field in BUFF_ZERO if raw(buff.get(field, 0))]
     if moving:
         raise SystemExit(f"buff {buff['id']} moves {moving}, which this table does not carry")
-    lines = [
-        "",
-        "missiles:",
-        f"  - id: {row['id']}",
-        *build_data.name_lines(row, "    "),
-        "    layout_name: missile",
-    ]
+    entry = {"id": row["id"]}
+    if row.get("name"):
+        entry["name"] = row["name"]
+    entry["layout_name"] = "missile"
     for field, name in MISSILE_INTEGERS:
-        lines.append(f"    {name}: {row[field]}")
+        entry[name] = row[field]
     for field, name in MISSILE_FIXED:
-        value = raw(row[field])
-        lines.append(f"    {name}: {value}{reading(value)}")
+        entry[name] = raw(row[field])
     for field, name in MISSILE_FLAGS:
-        lines.append(f"    {name}: {str(row[field]).lower()}")
-    lines += [
-        "    buff:",
-        f"      id: {buff['id']}",
-        *build_data.name_lines(buff, "      "),
-        f"      divide: {buff.get('buffDivide', 0)}",
-        f"      additive: {str(buff.get('isAdditiveMode', False)).lower()}",
-        f"      debuff: {str(buff.get('debuff', False)).lower()}",
-        f"      duration: {raw(buff['duration'])}{reading(raw(buff['duration']))}",
-        f"      can_affect_construction: {str(buff.get('canAffectConstruction', False)).lower()}",
-    ]
+        entry[name] = bool(row[field])
+    buff_entry = {"id": buff["id"]}
+    if buff.get("name"):
+        buff_entry["name"] = buff["name"]
+    buff_entry.update({
+        "divide": buff.get("buffDivide", 0),
+        "additive": bool(buff.get("isAdditiveMode", False)),
+        "debuff": bool(buff.get("debuff", False)),
+        "duration": raw(buff["duration"]),
+        "can_affect_construction": bool(buff.get("canAffectConstruction", False)),
+    })
     for field, name in BUFF_RATES.items():
-        value = raw(buff.get(field, 0))
-        lines.append(f"      {name}: {value}{reading(value)}")
-    return lines
+        buff_entry[name] = raw(buff.get(field, 0))
+    entry["buff"] = buff_entry
+    return [entry]
 
 
-def shield_lines(group):
+def shield_data(group):
     rows = [row for row in group["energyShieldContraptionDatas"] if not row["isTestData"]]
     if [row["id"] for row in rows] != [10001]:
         raise SystemExit(f"energyShieldContraptionDatas holds {[row['id'] for row in rows]}, not 10001")
     row = rows[0]
-    return [
-        "",
-        "shields:",
-        f"  - id: {row['id']}",
-        *build_data.name_lines(row, "    "),
-        "    layout_name: shield",
-        f"    energy: {row['energy']}",
-        f"    effect_type: {row['effectType']}",
-        f"    effect_range_type: {row['effectRangeType']}",
-        f"    radius: {raw(row['range'])}{reading(raw(row['range']))}",
-    ]
+    entry = {"id": row["id"]}
+    if row.get("name"):
+        entry["name"] = row["name"]
+    entry.update({
+        "layout_name": "shield",
+        "energy": row["energy"],
+        "effect_type": row["effectType"],
+        "effect_range_type": row["effectRangeType"],
+        "radius": raw(row["range"]),
+    })
+    return [entry]
 
 
 def render(group):
@@ -163,27 +159,20 @@ def render(group):
         raise SystemExit(f"slotSize {row['slotSize']} is not the catalog's {width} x {height}")
     if raw(row["range"]) != raw(row["radiusRangeMax"]):
         raise SystemExit("the interceptor's range and radiusRangeMax differ")
-    lines = [
-        "schema: mechcore.contraptions",
-        "",
-        "# What an interceptor, a missile and a shield are, read out of `ContraptionGroupData`. Generated",
-        "# by scripts/extract/extract-contraptions.py; docs/rules/contraptions.md",
-        "# states what each field does. A time, a distance or a rate is an",
-        "# FPoint Q32.32 raw integer, read in the comment beside it.",
-        "",
-        "interceptors:",
-        f"  - id: {row['id']}",
-        *build_data.name_lines(row, "    "),
-        "    layout_name: interceptor",
-    ]
+    interceptor = {"id": row["id"]}
+    if row.get("name"):
+        interceptor["name"] = row["name"]
+    interceptor["layout_name"] = "interceptor"
     for field, name in INTEGERS:
-        lines.append(f"    {name}: {row[field]}")
+        interceptor[name] = row[field]
     for field, name in FIXED:
-        value = raw(row[field])
-        lines.append(f"    {name}: {value}{reading(value)}")
-    lines += missile_lines(group)
-    lines += shield_lines(group)
-    return "\n".join(lines) + "\n"
+        interceptor[name] = raw(row[field])
+    return catalog_metadata.dump_staging({
+        "schema": "mechcore.contraptions",
+        "interceptors": [interceptor],
+        "missiles": missile_data(group),
+        "shields": shield_data(group),
+    })
 
 
 def main():

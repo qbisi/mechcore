@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extract what a construction is (`constructions.yaml`).
+"""Extract what a construction is (`constructions.json`).
 
 A construction is not one object. `GroupConstructionManager.CreateConstruction`
 builds a `FightConstruction` per child and hands them back as a list, so the
@@ -40,7 +40,7 @@ from build_data import ONE  # noqa: E402
 import catalog_metadata  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-OUTPUT = catalog_metadata.extract_dir() / "constructions.yaml"
+OUTPUT = catalog_metadata.extract_dir() / "constructions.json"
 # The side of one deployment grid cell, in metres. `layout.md` states it as the
 # grid a placement is checked against, and it is what turns a row's grid counts
 # into the footprint the catalog carries.
@@ -184,19 +184,37 @@ def attack(row, body):
     }
 
 
-def render_mapping(value, indent):
-    """A nested mapping as block YAML, with two small mappings kept inline."""
-    lines = []
-    for key, item in value.items():
-        if isinstance(item, dict) and key in ("targets", "magazine"):
-            inline = ", ".join(f"{k}: {scalar(v)}" for k, v in item.items())
-            lines.append(f"{indent}{key}: {{{inline}}}")
-        elif isinstance(item, dict):
-            lines.append(f"{indent}{key}:")
-            lines.extend(render_mapping(item, indent + "  "))
-        else:
-            lines.append(f"{indent}{key}: {scalar(item)}")
-    return lines
+def render(entries, skills):
+    doc = {
+        "schema": "mechcore.constructions",
+        "constructions": [
+            {k: v for k, v in body.items() if v is not None}
+            for body in entries
+        ],
+    }
+    if skills:
+        doc["skills"] = [
+            {k: v for k, v in skill.items() if v is not None}
+            for skill in skills
+        ]
+    return catalog_metadata.dump_staging(doc)
+
+
+def main():
+    build_data.arguments(__doc__)
+    named = catalog_footprints()
+    entries = []
+    for row in sorted(rows(), key=lambda row: row["id"]):
+        check(row, named)
+        entries.append(entry(row, named))
+    skills = skill_rows(entries)
+    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
+    OUTPUT.write_text(render(entries, skills), encoding="utf-8")
+    print(
+        f"{OUTPUT}: {len(entries)} constructions, {len(named)} checked against the catalog, "
+        f"{len(skills)} skills"
+    )
+    return 0
 
 
 def check(row, named):
@@ -229,85 +247,6 @@ def entry(row, named):
     for field in FLAGS:
         body[snake(field)] = row[field]
     return body
-
-
-def scalar(value):
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, str) and (value == "" or re.search(r"[:#]|^\s|\s$", value)):
-        return '"' + value.replace('"', '\\"') + '"'
-    return str(value)
-
-
-def render(entries, skills):
-    lines = [
-        "schema: mechcore.constructions",
-        "",
-        "# What a construction is, read out of `ConfigDataContainer.constructionDatas`.",
-        "# `docs/rules/constructions.md` states what each field means and which of",
-        "# them this build has measured against the game.",
-        "#",
-        "# **Every number here is one child's.** A construction is built as `count`",
-        "# `FightConstruction` objects and a recording holds each of them as its own",
-        "# building, so `max_life` is one block's life and a Defensive Wall's five",
-        "# blocks hold 5560 between them.",
-        "#",
-        "# `layout_name` is present on the three a layout can place. The rest are the",
-        "# build's own rows, carried because leaving them out would make the table",
-        "# look like the whole of what the build holds.",
-        "#",
-        "# A fixed-point field is an FPoint Q32.32 raw integer; `radius` is half the",
-        "# bounding box a recording reports.",
-        "",
-        "constructions:",
-    ]
-    for body in entries:
-        first = True
-        for key, value in body.items():
-            prefix = "  - " if first else "    "
-            comment = ""
-            if key in ("radius", "path_radius") and value % ONE == 0:
-                comment = f"  # {value // ONE} m"
-            lines.append(f"{prefix}{key}: {scalar(value)}{comment}")
-            first = False
-    if skills:
-        lines += [
-            "",
-            "# What a construction's skill does, for the constructions that fire one.",
-            "#",
-            "# Each is the `ProjectileSkillData` row the construction's `skill_id` names,",
-            "# read out of `MechSkillGroupData` by `scripts/extract/extract-skills.py`, in the",
-            "# shape `units/*.yaml` gives a",
-            "# unit's `attack`. Two numbers are the construction row's rather than the",
-            "# skill's, and the loader refuses a table where they disagree: `base_damage`",
-            "# is the row's `damage` (a skill row carries none), and `attack_half_angle`",
-            "# is the row's `attack_angle`. `magazine` is the row's `loadingCapacity` and",
-            "# `reloadingTime`; `docs/rules/turrets.md` says what each was measured",
-            "# against.",
-            "skills:",
-        ]
-        for skill in skills:
-            lines.append(f"  - id: {skill['id']}")
-            lines += build_data.name_lines(skill, "    ")
-            lines.append("    attack:")
-            lines.extend(render_mapping(skill["attack"], "      "))
-    return "\n".join(lines) + "\n"
-
-
-def main():
-    build_data.arguments(__doc__)
-    named = catalog_footprints()
-    entries = []
-    for row in sorted(rows(), key=lambda row: row["id"]):
-        check(row, named)
-        entries.append(entry(row, named))
-    skills = skill_rows(entries)
-    OUTPUT.write_text(render(entries, skills), encoding="utf-8")
-    print(
-        f"{OUTPUT}: {len(entries)} constructions, {len(named)} checked against the catalog, "
-        f"{len(skills)} skills"
-    )
-    return 0
 
 
 if __name__ == "__main__":
