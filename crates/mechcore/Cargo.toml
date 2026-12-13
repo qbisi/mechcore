@@ -6,23 +6,23 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-arrow-array = "59.2.0"
-arrow-schema = "59.2.0"
-blake3 = "1"
-libc = "0.2"
-mechcore-document = { path = "../document", features = ["convert"] }
-mechcore-mcfr = { path = "../mcfr" }
-mechcore-player = { path = "../player" }
-mechcore-protocol = { path = "../protocol" }
-mechcore-simulation = { path = "../simulation", features = ["parallel"] }
-rayon = "1"
+arrow-array.workspace = true
+arrow-schema.workspace = true
+blake3.workspace = true
+libc.workspace = true
+mechcore-document = { workspace = true, features = ["convert"] }
+mechcore-mcfr.workspace = true
+mechcore-player.workspace = true
+mechcore-protocol.workspace = true
+mechcore-simulation = { workspace = true, features = ["parallel"] }
 pprof = { version = "0.15", default-features = false, features = ["flamegraph"] }
+rayon.workspace = true
 rusqlite = { version = "0.40.2", features = ["bundled", "hooks", "functions"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["raw_value"] }
-serde_yaml = "0.9"
+serde.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
+serde_yaml.workspace = true
 syntaqlite = { version = "0.12.1", default-features = false, features = ["sqlite", "fmt"] }
-tempfile = "3"
+tempfile.workspace = true
 tokio = { version = "1", features = ["io-std", "io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
 
 [lints]
