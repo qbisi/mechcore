@@ -13,7 +13,7 @@ Each script documents its CLI and usage in its own docstring (`--help` or read t
 - `scripts/decomp/ghidra.py`: Decompiles a specific method to C (`ghidra.py decompile Class.Method`).
 - `scripts/decomp/decompile.py`: Generates the installed game's decompilation and `index.sqlite` locally under `work/decomp/<build>`. Requires the game on this machine; artifacts stay local.
 - `scripts/decomp/decomp-diff.py`: Diffs C# declarations or config tables (`--config`) across builds.
-- `scripts/decomp/rules-anchors.py`: Checks or updates decompilation anchors referenced by `docs/rules/`.
+- `scripts/decomp/rules-anchors.py`: Verifies decompilation anchors referenced by `docs/rules/` and (with `--since <old>`) reports anchors whose declarations or bodies changed.
 - `scripts/decomp/fight-structure.py`: Summarizes `GameRiver.Fight` systems and call edges from `index.sqlite`.
 - `work/decomp/<build>/index.sqlite`: Symbol and source index (`sources`, `symbols`, `calls`).
 - `work/decomp/<build>/cpp2il/`: C# stubs (`DiffableCs/<Assembly>/<Namespace>/<Type>.cs`) and instruction dumps (`IsilDump/`).

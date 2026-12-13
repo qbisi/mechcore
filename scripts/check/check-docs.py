@@ -102,7 +102,7 @@ def check_repeated_paragraphs(paths, fail):
     left alone, because a table row or a snippet can honestly repeat.
     """
     for path in paths:
-        text = path.read_text(encoding="utf-8")
+        text = (REPO / path).read_text(encoding="utf-8")
         seen = set()
         fenced = False
         paragraph = []

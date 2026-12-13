@@ -17,7 +17,7 @@ CI run and complete verification artifacts: <URL>
 ## Whole-match verification
 
 ```sh
-cargo build --release -p mechcore --no-default-features
+cargo build --release -p mechcore
 target/release/mechcore verify --backend simulator match.yaml
 ```
 

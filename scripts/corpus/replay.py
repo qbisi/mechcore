@@ -186,7 +186,7 @@ def publish_files(matches, description):
         kept.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source_match, kept)
     git("add", "--", *(str(kept.relative_to(DESTINATION)) for _, kept in added))
-    git("commit", "-q", "-m", f"data: add {len(added)} {description}\n\nCo-Authored-By: GPT-6 <noreply@openai.com>")
+    git("commit", "-q", "-m", f"data: add {len(added)} {description}")
     git("push", "-q", PUSH_URL, "HEAD:master")
     print(f"{len(added)} {description} published at {git('rev-parse', '--short', 'HEAD')}")
 
