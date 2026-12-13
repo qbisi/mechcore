@@ -138,7 +138,10 @@ fn a_named_query_takes_its_parameters() {
     assert_eq!(code, 2, "{answer}");
     let (code, answer) = query(&path, &["--query", "kills-by-formation"]);
     assert_eq!(code, 0, "{answer}");
-    assert!(!answer["rows"].as_array().unwrap().is_empty());
+    assert_ne!(
+        answer["rows"].as_array().unwrap().as_slice(),
+        [] as [serde_json::Value; 0]
+    );
     let (code, answer) = query(&path, &["--query", "death-timeline"]);
     assert_eq!(code, 0, "{answer}");
     let columns = answer["columns"].as_array().unwrap();
@@ -251,7 +254,10 @@ fn headers_and_identity_links_do_not_load_a_tick_table() {
         ],
     );
     assert_eq!(code, 0, "{answer}");
-    assert!(answer["rows"].as_array().unwrap().is_empty());
+    assert_eq!(
+        answer["rows"].as_array().unwrap().as_slice(),
+        [] as [serde_json::Value; 0]
+    );
 }
 
 #[test]
@@ -349,7 +355,10 @@ fn travel_and_a_unit_at_a_tick_are_answered() {
             .unwrap(),
     )
     .unwrap();
-    assert!(!skills.as_array().unwrap().is_empty());
+    assert_ne!(
+        skills.as_array().unwrap().as_slice(),
+        [] as [serde_json::Value; 0]
+    );
 }
 
 #[test]
@@ -362,7 +371,10 @@ fn two_recordings_are_left_and_right() {
         &["--query", "divergence"],
     );
     assert_eq!(code, 0, "{same}");
-    assert!(same["rows"].as_array().unwrap().is_empty());
+    assert_eq!(
+        same["rows"].as_array().unwrap().as_slice(),
+        [] as [serde_json::Value; 0]
+    );
     let (code, differ) = queries(
         &[seven.as_os_str(), eight.as_os_str()],
         &["--query", "divergence"],

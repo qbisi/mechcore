@@ -663,7 +663,7 @@ mod tests {
         assert_eq!(warned.warnings.len(), 1);
         assert!(warned.warnings[0].contains("round 5 blue"));
         let canonical = check(vec![cloak.clone(), moved.clone()]);
-        assert!(canonical.warnings.is_empty());
+        assert_eq!(canonical.warnings, [] as [String; 0]);
         // Both histories still produce a layout and the same projected state.
         assert_eq!(warned.layout, canonical.layout);
         let returned = Action::MoveUnit {
@@ -671,7 +671,10 @@ mod tests {
             position: crate::layout::Position { x: -100, y: -160 },
             rotated: false,
         };
-        assert!(check(vec![moved, cloak, returned]).warnings.is_empty());
+        assert_eq!(
+            check(vec![moved, cloak, returned]).warnings,
+            [] as [String; 0]
+        );
     }
 
     #[test]
@@ -739,23 +742,25 @@ mod tests {
         assert_eq!(canonical.warnings.len(), 1);
         assert!(canonical.warnings[0].contains("round 5 blue: Aerial Mode"));
         assert!(canonical.warnings[0].contains("[1]"));
-        assert!(
-            check(&opening, vec![research.clone(), bought.clone()])
-                .warnings
-                .is_empty()
+        assert_eq!(
+            check(&opening, vec![research.clone(), bought.clone()]).warnings,
+            [] as [String; 0]
         );
         opening.blue.officers.clear();
-        assert!(
+        assert_eq!(
             check(
                 &opening,
                 vec![research.clone(), bought.clone(), moved.clone()]
             )
-            .warnings
-            .is_empty()
+            .warnings,
+            [] as [String; 0]
         );
         opening.blue.officers.push(20021);
         opening.blue.techs.push(4430);
-        assert!(check(&opening, vec![bought, moved]).warnings.is_empty());
+        assert_eq!(
+            check(&opening, vec![bought, moved]).warnings,
+            [] as [String; 0]
+        );
     }
 
     #[test]
@@ -794,11 +799,11 @@ mod tests {
             let mut other = opening.clone();
             other.blue.officers.retain(|id| *id != absent);
             other.blue.techs.retain(|id| *id != absent);
-            assert!(check(&other, vec![]).warnings.is_empty());
+            assert_eq!(check(&other, vec![]).warnings, [] as [String; 0]);
         }
         let mut just_researched = opening.clone();
         just_researched.blue.techs.retain(|id| *id != 4418);
-        assert!(
+        assert_eq!(
             check(
                 &just_researched,
                 vec![Action::UpgradeTechnology {
@@ -806,8 +811,8 @@ mod tests {
                     tech: 4418
                 }],
             )
-            .warnings
-            .is_empty()
+            .warnings,
+            [] as [String; 0]
         );
         let mut both_researched = opening.clone();
         both_researched.blue.techs.clear();
@@ -828,14 +833,13 @@ mod tests {
             .len(),
             1
         );
-        assert!(
-            check(&both_researched, vec![artillery, land_cruiser])
-                .warnings
-                .is_empty()
+        assert_eq!(
+            check(&both_researched, vec![artillery, land_cruiser]).warnings,
+            [] as [String; 0]
         );
         let mut no_wraith = opening;
         no_wraith.blue.units.clear();
-        assert!(check(&no_wraith, vec![]).warnings.is_empty());
+        assert_eq!(check(&no_wraith, vec![]).warnings, [] as [String; 0]);
     }
 
     #[test]
@@ -847,7 +851,7 @@ mod tests {
                 .iter()
                 .all(|unit| unit.source == UnitSource::Joined)
         );
-        assert!(side.recovered.is_empty());
+        assert_eq!(side.recovered, [] as [i32; 0]);
 
         assign_sources(&mut side, 6, 2).unwrap();
         assert_eq!(
@@ -881,7 +885,7 @@ mod tests {
                 UnitSource::Joined
             ]
         );
-        assert!(side.recovered.is_empty());
+        assert_eq!(side.recovered, [] as [i32; 0]);
         side.units.retain(|unit| unit.index != 5);
         assign_sources(&mut side, 6, 2).unwrap();
         assert_eq!(side.recovered, [5]);

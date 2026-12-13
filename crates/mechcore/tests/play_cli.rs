@@ -221,7 +221,7 @@ fn assert_round_timelines_match_state(rounds: &[Value], deployed: &str, zero_uni
     let unlocked = roster.iter().find(|row| row["kind"] == zero_unit).unwrap();
     assert_eq!(unlocked["count"], 0);
     let techs = unlocked["techs"].as_array().unwrap();
-    assert!(!techs.is_empty());
+    assert_ne!(techs.as_slice(), [] as [Value; 0]);
     assert!(techs.iter().all(|tech| tech["active"] == false));
     let stated = mechcore_document::opening::stated(deployed.as_bytes())
         .unwrap()

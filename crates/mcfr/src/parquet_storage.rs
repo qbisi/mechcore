@@ -3425,7 +3425,10 @@ mod tests {
             .downcast_ref::<ListArray>()
             .unwrap()
             .slice(1, 2);
-        assert!(read_object_ref_list(&slice, 0, "refs").unwrap().is_empty());
+        assert_eq!(
+            read_object_ref_list(&slice, 0, "refs").unwrap().as_slice(),
+            []
+        );
         assert_eq!(read_object_ref_list(&slice, 1, "refs").unwrap(), rows[2]);
 
         let numbers = ListArray::from_iter_primitive::<arrow_array::types::UInt32Type, _, _>([
@@ -3436,7 +3439,7 @@ mod tests {
         ])
         .slice(1, 3);
         assert!(read_u32_list(&numbers, 0, "ids").is_err());
-        assert!(read_u32_list(&numbers, 1, "ids").unwrap().is_empty());
+        assert_eq!(read_u32_list(&numbers, 1, "ids").unwrap(), [] as [u32; 0]);
         assert_eq!(read_u32_list(&numbers, 2, "ids").unwrap(), [2, 3]);
     }
 }

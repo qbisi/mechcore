@@ -2703,7 +2703,7 @@ outcome:
         );
         let parsed_reborn = parse_yaml(valid_reborn_dead.as_bytes()).unwrap();
         let red_u0 = parsed_reborn.outcome.red.units[0].stats.as_ref().unwrap();
-        assert!(red_u0.death_ticks.is_empty());
+        assert_eq!(red_u0.death_ticks, [] as [u32; 0]);
         assert_eq!(red_u0.rebirth_death_ticks, vec![20]);
         assert_eq!(red_u0.reborn_death_ticks, vec![50]);
 

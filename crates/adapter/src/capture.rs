@@ -9558,7 +9558,7 @@ mod tests {
         let indices = BTreeMap::from([(1_usize, 4_i32), (2, 5), (3, 6)]);
         let (layout, airdrops) =
             layout_shield_placements(shields, 1, 40_000, None, &indices).unwrap();
-        assert!(airdrops.is_empty());
+        assert_eq!(airdrops.as_slice(), []);
         assert_eq!(
             layout,
             vec![

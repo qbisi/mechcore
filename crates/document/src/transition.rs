@@ -1981,7 +1981,7 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
         ];
         let state = side_holding(&[(4, Position { x: 0, y: -160 })]);
         let next = fold(economy, &state, &taken).unwrap();
-        assert!(next.equipments.is_empty());
+        assert_eq!(next.equipments, [] as [i32; 0]);
         assert_eq!(next.worn_equipment(4), [13_030_001]);
     }
 
@@ -2077,7 +2077,7 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
             (opened.shop.buys_remaining, opened.shop.unlocks_remaining),
             (4, 1)
         );
-        assert!(opened.energy_tower_skills.is_empty());
+        assert_eq!(opened.energy_tower_skills, [] as [i32; 0]);
     }
 
     /// What was on the board last round is fixed, unless something frees it;
@@ -2225,7 +2225,7 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
         let opened = super::open_round(economy, &state, 3, &mut |_, _| None, None).unwrap();
         // Round 3 of the shared schedule pays 200 + 2 × 200.
         assert_eq!(opened.supply, 10 + 600 + 50 + 2 * 50 - 300);
-        assert!(opened.energy_tower_skills.is_empty());
+        assert_eq!(opened.energy_tower_skills, [] as [i32; 0]);
     }
 
     /// Round zero opens round 1 on the chosen team: its unit types join the
@@ -2311,7 +2311,7 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
                 .map(|skill| skill.id)
                 .collect::<Vec<_>>()
         };
-        assert!(panel(2).is_empty());
+        assert_eq!(panel(2), [] as [i32; 0]);
         assert_eq!(panel(3), vec![300_016]);
     }
 
@@ -2463,7 +2463,7 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
                 .collect::<Vec<_>>(),
             [7]
         );
-        assert!(next.equipments.is_empty());
+        assert_eq!(next.equipments, [] as [i32; 0]);
         assert_eq!(next.units[1].equipments, [13_030_004]);
     }
 
@@ -2707,7 +2707,7 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
         };
         let next = step(economy, &state, &chosen).unwrap();
         assert_eq!(next.reactor_core, 100);
-        assert!(next.units.is_empty());
+        assert_eq!(next.units.as_slice(), []);
         assert_eq!(next.next_index.unit, 0);
         assert_eq!(next.officers, vec![20005]);
     }
@@ -2853,7 +2853,7 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
         };
         let next = step(economy, &state, &released).unwrap();
         assert!(next.units[0].recovered);
-        assert!(next.units[0].equipments.is_empty());
+        assert_eq!(next.units[0].equipments, [] as [i32; 0]);
         assert_eq!(next.units[0].position, None);
         assert_eq!(next.supply, state.supply + 400);
         assert_eq!(next.equipments, vec![13_030_004]);
@@ -2861,14 +2861,14 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
         assert_eq!(next.units[0].exp, None);
         assert_eq!(next.units[0].value, Some(400));
         let layout = crate::project::project_side(&next, "blue").unwrap();
-        assert!(layout.units.is_empty());
+        assert_eq!(layout.units.as_slice(), []);
         assert_eq!(layout.recovered, [5]);
         assert_ne!(
             crate::landing::landing(&state, "marksman", false),
             crate::landing::landing(&next, "marksman", false)
         );
         let opened = super::open_round(economy, &next, 3, &mut |_, _| None, None).unwrap();
-        assert!(opened.units.is_empty());
+        assert_eq!(opened.units.as_slice(), []);
         assert_eq!(opened.next_index.unit, 6);
     }
 
@@ -3096,7 +3096,7 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
             rotated: false,
         }];
         assert_eq!(travelling(&fold(economy, &state, &moved).unwrap()), vec![0]);
-        assert!(travelling(&state).is_empty());
+        assert_eq!(travelling(&state), [] as [i32; 0]);
     }
 
     /// Shuffling a formation about inside one region leaves the set alone.
@@ -3113,7 +3113,10 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
             position: Position { x: 200, y: -40 },
             rotated: false,
         }];
-        assert!(travelling(&fold(economy, &state, &about_the_main_half).unwrap()).is_empty());
+        assert_eq!(
+            travelling(&fold(economy, &state, &about_the_main_half).unwrap()),
+            [] as [i32; 0]
+        );
 
         let arrived = [
             Action::MoveUnit {
@@ -3167,7 +3170,10 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
             position: Position { x: 0, y: -160 },
             rotated: false,
         }];
-        assert!(travelling(&fold(economy, &state, &returned).unwrap()).is_empty());
+        assert_eq!(
+            travelling(&fold(economy, &state, &returned).unwrap()),
+            [] as [i32; 0]
+        );
     }
 
     /// A formation this round created starts in the main half.
@@ -3191,6 +3197,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
                 rotated: false,
             },
         ];
-        assert!(travelling(&fold(economy, &solvent(), &bought).unwrap()).is_empty());
+        assert_eq!(
+            travelling(&fold(economy, &solvent(), &bought).unwrap()),
+            [] as [i32; 0]
+        );
     }
 }

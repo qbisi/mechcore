@@ -464,11 +464,12 @@ mod tests {
         const SMART_MARKSMAN: i32 = 30202;
         let table = OfficerEffects::load().unwrap();
         let marksman = unit("marksman");
-        assert!(
+        assert_eq!(
             table
                 .corrections(&[SMART_MARKSMAN], &marksman)
                 .unwrap()
-                .is_empty()
+                .as_slice(),
+            []
         );
         assert_eq!(
             table.experience_rate(&[SMART_MARKSMAN], &marksman).unwrap(),
@@ -496,11 +497,12 @@ mod tests {
         const MISSILE_DEVICE: i32 = 10008;
         let table = OfficerEffects::load().unwrap();
         for id in [SHIELD_DEVICE, MISSILE_DEVICE] {
-            assert!(
+            assert_eq!(
                 table
                     .corrections(&[id], &unit("marksman"))
                     .unwrap()
-                    .is_empty()
+                    .as_slice(),
+                []
             );
         }
         assert_eq!(
@@ -517,11 +519,12 @@ mod tests {
     #[test]
     fn an_officer_with_no_combat_effect_writes_nothing() {
         let table = OfficerEffects::load().unwrap();
-        assert!(
+        assert_eq!(
             table
                 .corrections(&[10001], &unit("marksman"))
                 .unwrap()
-                .is_empty()
+                .as_slice(),
+            []
         );
     }
 }

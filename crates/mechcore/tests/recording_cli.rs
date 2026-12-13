@@ -158,7 +158,7 @@ fn verify_reports_the_first_divergent_tick_of_each_recording() {
         .output()
         .unwrap();
     assert!(!compared.status.success());
-    assert!(compared.stderr.is_empty());
+    assert_eq!(compared.stderr, [] as [u8; 0]);
     // One report per recording, in the order they were named.
     let reports: Vec<serde_json::Value> = String::from_utf8(compared.stdout)
         .unwrap()

@@ -78,7 +78,7 @@ red:
             _ => None,
         })
         .collect();
-    assert!(!expected.is_empty());
+    assert_ne!(expected.as_slice(), []);
     assert_eq!(actual, expected);
     assert!(actual.iter().any(|(created, id)| {
         timeline

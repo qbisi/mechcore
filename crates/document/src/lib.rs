@@ -433,10 +433,10 @@ red:
 
         assert_eq!(plan.standing_oil_count(), 2);
         assert!(plan.blue.standing_oil[0].grid_rows.is_empty());
-        assert!(plan.blue.standing_oil[1].grid_rows[&0].is_empty());
+        assert_eq!(plan.blue.standing_oil[1].grid_rows[&0], [] as [u32; 0]);
         assert_eq!(plan.blue.standing_oil[1].grid_rows[&1], vec![0x0fff; 12]);
-        assert!(plan.red.standing_oil.is_empty());
-        assert!(plan.blue.battle_skills.is_empty());
+        assert_eq!(plan.red.standing_oil.as_slice(), []);
+        assert_eq!(plan.blue.battle_skills.as_slice(), []);
     }
 
     #[test]
@@ -1479,7 +1479,7 @@ red:
             plan.blue.standing_shields,
             [Position { x: -300, y: 20 }, Position { x: 300, y: 20 }]
         );
-        assert!(plan.blue.battle_skills.is_empty());
+        assert_eq!(plan.blue.battle_skills.as_slice(), []);
 
         // A standing airdrop stands where it was released, not where a new
         // release could land, so only the battlefield bounds apply.

@@ -470,7 +470,7 @@ mod tests {
              [{name: marksman, index: 0, position: {x: 0, y: -50}}]\nred:\n  units: \
              [{name: arclight, index: 0, position: {x: 0, y: -50}}]\n",
         );
-        assert!(unsupported(&bare.blue).is_empty());
+        assert_eq!(unsupported(&bare.blue), [] as [(Field, &str); 0]);
 
         let loaded = plan(
             "kind: layout\nround: 1\nblue:\n  officers: [supply_specialist]\n  \
