@@ -48,12 +48,6 @@ impl From<mechcore_mcfr::Error> for Error {
     }
 }
 
-impl From<serde_yaml::Error> for Error {
-    fn from(error: serde_yaml::Error) -> Self {
-        Self(error.to_string())
-    }
-}
-
 /// A recording laid out for the page.
 #[derive(Debug, Serialize)]
 pub struct Timeline {

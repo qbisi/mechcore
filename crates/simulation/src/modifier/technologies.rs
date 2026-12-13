@@ -1076,7 +1076,7 @@ impl TechnologyEffects {
 
     #[cfg(test)]
     fn parse(text: &str) -> Result<Self> {
-        let table: Table = serde_yaml::from_str(text).map_err(|error| {
+        let table: Table = serde_json::from_str(text).map_err(|error| {
             Error::new(format!("cannot read the technology effect table: {error}"))
         })?;
         if table.schema != "mechcore.technology_effects" {
@@ -2340,12 +2340,15 @@ mod tests {
     #[test]
     fn a_multi_attack_technology_adds_to_the_burst() {
         let table = TechnologyEffects::parse(
-            "schema: mechcore.technology_effects\n\
-             technologies:\n\
-             - {id: 9, name: probe, unit: farseer, kind: multiAttackTechnologies, \
-             attack_interval_rate: [4294967296], projectile_count_value: [10], \
-             projectile_duration_value: [-429496729], \
-             projectile_random_range_value: [55834574848]}\n",
+            r#"{
+                "schema": "mechcore.technology_effects",
+                "technologies": [{
+                    "id": 9, "name": "probe", "unit": "farseer", "kind": "multiAttackTechnologies",
+                    "attack_interval_rate": [4294967296], "projectile_count_value": [10],
+                    "projectile_duration_value": [-429496729],
+                    "projectile_random_range_value": [55834574848]
+                }]
+            }"#,
         )
         .unwrap();
         let written = table.corrections(&[9], "farseer", 1).unwrap();
@@ -2373,10 +2376,13 @@ mod tests {
     #[test]
     fn an_inverting_technology_turns_the_lock_over() {
         let table = TechnologyEffects::parse(
-            "schema: mechcore.technology_effects\n\
-             technologies:\n\
-             - {id: 9, name: probe, unit: scorpion, kind: technologyDatas, \
-             inverse_lock_target: true, min_attack_range_value: [75]}\n",
+            r#"{
+                "schema": "mechcore.technology_effects",
+                "technologies": [{
+                    "id": 9, "name": "probe", "unit": "scorpion", "kind": "technologyDatas",
+                    "inverse_lock_target": true, "min_attack_range_value": [75]
+                }]
+            }"#,
         )
         .unwrap();
         let written = table.corrections(&[9], "scorpion", 1).unwrap();
@@ -2397,10 +2403,13 @@ mod tests {
     #[test]
     fn a_stealth_technology_hands_its_unit_a_source() {
         let table = TechnologyEffects::parse(
-            "schema: mechcore.technology_effects\n\
-             technologies:\n\
-             - {id: 9, name: probe, unit: vortex, kind: stealthTechData, \
-             stealth: {trigger_life_rate: 2147483648, duration: 17179869184}}\n",
+            r#"{
+                "schema": "mechcore.technology_effects",
+                "technologies": [{
+                    "id": 9, "name": "probe", "unit": "vortex", "kind": "stealthTechData",
+                    "stealth": {"trigger_life_rate": 2147483648, "duration": 17179869184}
+                }]
+            }"#,
         )
         .unwrap();
         assert!(table.corrections(&[9], "vortex", 1).unwrap().is_empty());
@@ -2429,13 +2438,18 @@ mod tests {
     #[test]
     fn a_siege_mode_technology_hands_its_unit_a_trench() {
         let table = TechnologyEffects::parse(
-            "schema: mechcore.technology_effects\n\
-             technologies:\n\
-             - {id: 9, name: probe, unit: sabertooth, kind: siegeModeTechDatas, \
-             siege_mode: {life_rate: 2147483648, attack_interval_rate: -858993459, \
-             attack_interval_value: 0, damage_rate: 0, attack_range_value: 85899345920, \
-             attack_range_rate: 0, splash_range_value: 0, projectile_speed_value: 0, \
-             duration: 30064771072, animation_delay: 1288490188}}\n",
+            r#"{
+                "schema": "mechcore.technology_effects",
+                "technologies": [{
+                    "id": 9, "name": "probe", "unit": "sabertooth", "kind": "siegeModeTechDatas",
+                    "siege_mode": {
+                        "life_rate": 2147483648, "attack_interval_rate": -858993459,
+                        "attack_interval_value": 0, "damage_rate": 0, "attack_range_value": 85899345920,
+                        "attack_range_rate": 0, "splash_range_value": 0, "projectile_speed_value": 0,
+                        "duration": 30064771072, "animation_delay": 1288490188
+                    }
+                }]
+            }"#,
         )
         .unwrap();
         assert!(table.corrections(&[9], "sabertooth", 1).unwrap().is_empty());
@@ -2489,10 +2503,15 @@ mod tests {
     #[test]
     fn a_wreckage_recovery_technology_hands_its_unit_a_source() {
         let table = TechnologyEffects::parse(
-            "schema: mechcore.technology_effects\n\
-             technologies:\n\
-             - {id: 9, name: probe, unit: rhino, kind: wreckageRecoveryTechnologies, \
-             main_skill_effect: true, extra_skill_effect: true, wreckage: {time: 8589934592, distance: [15]}, damage_rate: [2576980377]}\n",
+            r#"{
+                "schema": "mechcore.technology_effects",
+                "technologies": [{
+                    "id": 9, "name": "probe", "unit": "rhino", "kind": "wreckageRecoveryTechnologies",
+                    "main_skill_effect": true, "extra_skill_effect": true,
+                    "wreckage": {"time": 8589934592, "distance": [15]},
+                    "damage_rate": [2576980377]
+                }]
+            }"#,
         )
         .unwrap();
         assert_eq!(table.corrections(&[9], "rhino", 1).unwrap().len(), 1);
@@ -2521,12 +2540,31 @@ mod tests {
     #[test]
     fn a_rebirth_technology_hands_its_unit_a_source() {
         let table = TechnologyEffects::parse(
-            "schema: mechcore.technology_effects\n\
-             technologies:\n\
-             - {id: 9, name: probe, unit: typhoon, kind: rebirthEffectTechologyDatas, \
-             rebirth: {cost_time: 5, count: 1, rebirthing_time: 1.5, unit_id: 22, unit_count: 1, follow_others: false, interval_x: 0, interval_z: 0, interval_from_mech_center_z: 0, random_offset_range: [0, 0, 0], follow_start_offset_range: [0, 0, 0], transfer_distance_min: 0, speed_in_transfer: 0, per_r: 0, follow_rate: 0, follow_rotate_rate: 0}}\n\
-             - {id: 10, name: pilot, unit: phoenix, kind: rebirthEffectTechologyDatas, \
-             rebirth: {cost_time: 5, count: 1, rebirthing_time: 1.5, unit_id: 16, unit_count: 1, follow_others: true, interval_x: 0, interval_z: 0, interval_from_mech_center_z: 0, random_offset_range: [0, 0, 0], follow_start_offset_range: [0, 0, 0], transfer_distance_min: 0, speed_in_transfer: 0, per_r: 0, follow_rate: 0, follow_rotate_rate: 0}}\n",
+            r#"{
+                "schema": "mechcore.technology_effects",
+                "technologies": [
+                    {
+                        "id": 9, "name": "probe", "unit": "typhoon", "kind": "rebirthEffectTechologyDatas",
+                        "rebirth": {
+                            "cost_time": 5, "count": 1, "rebirthing_time": 1.5, "unit_id": 22, "unit_count": 1,
+                            "follow_others": false, "interval_x": 0, "interval_z": 0,
+                            "interval_from_mech_center_z": 0, "random_offset_range": [0, 0, 0],
+                            "follow_start_offset_range": [0, 0, 0], "transfer_distance_min": 0,
+                            "speed_in_transfer": 0, "per_r": 0, "follow_rate": 0, "follow_rotate_rate": 0
+                        }
+                    },
+                    {
+                        "id": 10, "name": "pilot", "unit": "phoenix", "kind": "rebirthEffectTechologyDatas",
+                        "rebirth": {
+                            "cost_time": 5, "count": 1, "rebirthing_time": 1.5, "unit_id": 16, "unit_count": 1,
+                            "follow_others": true, "interval_x": 0, "interval_z": 0,
+                            "interval_from_mech_center_z": 0, "random_offset_range": [0, 0, 0],
+                            "follow_start_offset_range": [0, 0, 0], "transfer_distance_min": 0,
+                            "speed_in_transfer": 0, "per_r": 0, "follow_rate": 0, "follow_rotate_rate": 0
+                        }
+                    }
+                ]
+            }"#,
         )
         .unwrap();
         assert_eq!(
@@ -2560,16 +2598,27 @@ mod tests {
     #[test]
     fn an_acid_technology_hands_its_unit_an_acid() {
         let table = TechnologyEffects::parse(
-            "schema: mechcore.technology_effects\n\
-             technologies:\n\
-             - {id: 9, name: probe, unit: crawler, kind: deadAcidRangeItemTechnologyDatas, \
-             dead_acid: {range: 9, rounds: 1, buff: {id: 500001, name: acid, duration: 4294967296, \
-             divide: 0, additive: false, debuff: true, invincible: false, disable_technology: false, \
-             amplify_damage_rate: 6442450944, damage_rate: 0, speed_rate: 0, attack_range_value: 0, \
-             attack_range_rate: 0, max_life_rate: 0, step_time: 2147483648, additive_effect: false, \
-             additive_condition: 0, additive_condition_param: 0, max_additive_stack: 0, \
-             clear_when_technologies_disabled: true, summon_unit: 0, summon_level_inherit: false, \
-             life_change_rate: -64424509, disable_recover: false, additive_reset_condition: 0}}}\n",
+            r#"{
+                "schema": "mechcore.technology_effects",
+                "technologies": [{
+                    "id": 9, "name": "probe", "unit": "crawler", "kind": "deadAcidRangeItemTechnologyDatas",
+                    "dead_acid": {
+                        "range": 9, "rounds": 1,
+                        "buff": {
+                            "id": 500001, "name": "acid", "duration": 4294967296,
+                            "divide": 0, "additive": false, "debuff": true, "invincible": false,
+                            "disable_technology": false, "amplify_damage_rate": 6442450944,
+                            "damage_rate": 0, "speed_rate": 0, "attack_range_value": 0,
+                            "attack_range_rate": 0, "max_life_rate": 0, "step_time": 2147483648,
+                            "additive_effect": false, "additive_condition": 0,
+                            "additive_condition_param": 0, "max_additive_stack": 0,
+                            "clear_when_technologies_disabled": true, "summon_unit": 0,
+                            "summon_level_inherit": false, "life_change_rate": -64424509,
+                            "disable_recover": false, "additive_reset_condition": 0
+                        }
+                    }
+                }]
+            }"#,
         )
         .unwrap();
         let acid = table
@@ -2595,14 +2644,21 @@ mod tests {
     #[test]
     fn a_burrowing_technology_hands_its_unit_a_burrow() {
         let table = TechnologyEffects::parse(
-            "schema: mechcore.technology_effects\n\
-             technologies:\n\
-             - {id: 9, name: probe, unit: crawler, kind: burrowTechnologies, \
-             burrow_enters_underground: false, burrow_amplify_damage_rate: [-1717986918], \
-             burrow_relieve_distance: [214748364800], speed_value: [3]}\n\
-             - {id: 10, name: below, unit: crawler, kind: burrowTechnologies, \
-             burrow_enters_underground: true, burrow_amplify_damage_rate: [-1717986918], \
-             burrow_relieve_distance: [214748364800]}\n",
+            r#"{
+                "schema": "mechcore.technology_effects",
+                "technologies": [
+                    {
+                        "id": 9, "name": "probe", "unit": "crawler", "kind": "burrowTechnologies",
+                        "burrow_enters_underground": false, "burrow_amplify_damage_rate": [-1717986918],
+                        "burrow_relieve_distance": [214748364800], "speed_value": [3]
+                    },
+                    {
+                        "id": 10, "name": "below", "unit": "crawler", "kind": "burrowTechnologies",
+                        "burrow_enters_underground": true, "burrow_amplify_damage_rate": [-1717986918],
+                        "burrow_relieve_distance": [214748364800]
+                    }
+                ]
+            }"#,
         )
         .unwrap();
         assert_eq!(table.corrections(&[9], "crawler", 1).unwrap().len(), 1);
@@ -2627,11 +2683,14 @@ mod tests {
     #[test]
     fn a_loose_formation_technology_hands_its_unit_a_radius_change() {
         let table = TechnologyEffects::parse(
-            "schema: mechcore.technology_effects\n\
-             technologies:\n\
-             - {id: 9, name: probe, unit: crawler, kind: rVORadiusChangeTechnologyTechDatas, \
-             rvo_move_radius: 14602888806, rvo_near_target_threshold: 107374182400, \
-             life_rate: [-1717986918]}\n",
+            r#"{
+                "schema": "mechcore.technology_effects",
+                "technologies": [{
+                    "id": 9, "name": "probe", "unit": "crawler", "kind": "rVORadiusChangeTechnologyTechDatas",
+                    "rvo_move_radius": 14602888806, "rvo_near_target_threshold": 107374182400,
+                    "life_rate": [-1717986918]
+                }]
+            }"#,
         )
         .unwrap();
         assert_eq!(table.corrections(&[9], "crawler", 1).unwrap().len(), 1);
@@ -2660,15 +2719,22 @@ mod tests {
     #[test]
     fn a_repair_technology_hands_its_unit_a_repair() {
         let table = TechnologyEffects::parse(
-            "schema: mechcore.technology_effects\n\
-             technologies:\n\
-             - {id: 9, name: probe, unit: typhoon, kind: recoveryTechDatas, \
-             repair_life: [500, 1000], repair_max_life_rate: 0, \
-             repair_interval: 12884901888, repair_range: 429496729600, \
-             repair_enemy: false, repair_only_mech: true, repair_air: true}\n\
-             - {id: 10, name: towers, unit: typhoon, kind: recoveryTechDatas, \
-             repair_life: [500], repair_interval: 12884901888, \
-             repair_range: 429496729600, repair_only_mech: false}\n",
+            r#"{
+                "schema": "mechcore.technology_effects",
+                "technologies": [
+                    {
+                        "id": 9, "name": "probe", "unit": "typhoon", "kind": "recoveryTechDatas",
+                        "repair_life": [500, 1000], "repair_max_life_rate": 0,
+                        "repair_interval": 12884901888, "repair_range": 429496729600,
+                        "repair_enemy": false, "repair_only_mech": true, "repair_air": true
+                    },
+                    {
+                        "id": 10, "name": "towers", "unit": "typhoon", "kind": "recoveryTechDatas",
+                        "repair_life": [500], "repair_interval": 12884901888,
+                        "repair_range": 429496729600, "repair_only_mech": false
+                    }
+                ]
+            }"#,
         )
         .unwrap();
         assert_eq!(
@@ -2698,19 +2764,28 @@ mod tests {
     #[test]
     fn a_kill_explosion_technology_hands_its_unit_an_explosion() {
         let table = TechnologyEffects::parse(
-            "schema: mechcore.technology_effects\n\
-             technologies:\n\
-             - {id: 9, name: probe, unit: typhoon, kind: killExplosionTechDatas, \
-             kill_explosion_range: 51539607552, kill_explosion_chains: false, \
-             kill_explosion_hits_allies: true, kill_explosion_buffed: true, \
-             main_skill_effect: true, extra_skill_effect: false, \
-             kill_explosion_damage: [115]}\n\
-             - {id: 10, name: extras, unit: typhoon, kind: killExplosionTechDatas, \
-             kill_explosion_range: 51539607552, main_skill_effect: true, \
-             extra_skill_effect: true, kill_explosion_damage: [115]}\n\
-             - {id: 11, name: fraction, unit: typhoon, kind: killExplosionTechDatas, \
-             kill_explosion_range: 1, main_skill_effect: true, \
-             kill_explosion_damage: [115]}\n",
+            r#"{
+                "schema": "mechcore.technology_effects",
+                "technologies": [
+                    {
+                        "id": 9, "name": "probe", "unit": "typhoon", "kind": "killExplosionTechDatas",
+                        "kill_explosion_range": 51539607552, "kill_explosion_chains": false,
+                        "kill_explosion_hits_allies": true, "kill_explosion_buffed": true,
+                        "main_skill_effect": true, "extra_skill_effect": false,
+                        "kill_explosion_damage": [115]
+                    },
+                    {
+                        "id": 10, "name": "extras", "unit": "typhoon", "kind": "killExplosionTechDatas",
+                        "kill_explosion_range": 51539607552, "main_skill_effect": true,
+                        "extra_skill_effect": true, "kill_explosion_damage": [115]
+                    },
+                    {
+                        "id": 11, "name": "fraction", "unit": "typhoon", "kind": "killExplosionTechDatas",
+                        "kill_explosion_range": 1, "main_skill_effect": true,
+                        "kill_explosion_damage": [115]
+                    }
+                ]
+            }"#,
         )
         .unwrap();
         assert_eq!(
@@ -2743,10 +2818,13 @@ mod tests {
     #[test]
     fn a_fire_extinguisher_technology_hands_its_unit_what_it_clears() {
         let table = TechnologyEffects::parse(
-            "schema: mechcore.technology_effects\n\
-             technologies:\n\
-             - {id: 9, name: probe, unit: hound, kind: clearRangeItemTechDatas, \
-             clear_radius: 40, clear_range_item_types: [0, 3, 2]}\n",
+            r#"{
+                "schema": "mechcore.technology_effects",
+                "technologies": [{
+                    "id": 9, "name": "probe", "unit": "hound", "kind": "clearRangeItemTechDatas",
+                    "clear_radius": 40, "clear_range_item_types": [0, 3, 2]
+                }]
+            }"#,
         )
         .unwrap();
         assert_eq!(
@@ -2778,11 +2856,14 @@ mod tests {
     #[test]
     fn a_dead_line_technology_reads_its_line_by_level() {
         let table = TechnologyEffects::parse(
-            "schema: mechcore.technology_effects\n\
-             technologies:\n\
-             - {id: 9, name: probe, unit: mustang, kind: deadLineTechDatas, \
-             dead_line_ignores_shield: true, damage_rate: [-1503238553], \
-             dead_line_value: [320, 520, 720]}\n",
+            r#"{
+                "schema": "mechcore.technology_effects",
+                "technologies": [{
+                    "id": 9, "name": "probe", "unit": "mustang", "kind": "deadLineTechDatas",
+                    "dead_line_ignores_shield": true, "damage_rate": [-1503238553],
+                    "dead_line_value": [320, 520, 720]
+                }]
+            }"#,
         )
         .unwrap();
         let line = |level| table.dead_line(&[9], "mustang", level).unwrap();
@@ -2804,9 +2885,13 @@ mod tests {
     #[test]
     fn a_technology_that_does_more_than_numbers_is_refused() {
         let table = TechnologyEffects::parse(
-            "schema: mechcore.technology_effects\n\
-             technologies:\n\
-             - {id: 9, name: probe, unit: wasp, kind: unreadTechnologies, damage_rate: [1]}\n",
+            r#"{
+                "schema": "mechcore.technology_effects",
+                "technologies": [{
+                    "id": 9, "name": "probe", "unit": "wasp", "kind": "unreadTechnologies",
+                    "damage_rate": [1]
+                }]
+            }"#,
         )
         .unwrap();
         let refused = table.corrections(&[9], "wasp", 1).unwrap_err().to_string();
@@ -2825,14 +2910,20 @@ mod tests {
         assert!(lines[0].parent_level);
         assert_eq!(lines[0].offsets, vec![(25 << 32, -30 << 32)]);
         let probe = TechnologyEffects::parse(
-            "schema: mechcore.technology_effects\n\
-             technologies:\n\
-             - id: 9\n  name: probe\n  unit: vulcan\n  kind: supportUnitTechnologies\n  \
-             production: {support_unit_id: 2, unit_level: 3, max_batch: 1, max_alive: 1, \
-             create_count_per_time: 1, start_time: 0, appear_type: 3, product_time: 0, \
-             max_create_count: 0, create_duration: 0, position_space: 1, unit_life_rate: 0, \
-             unit_damage_rate: 0, unit_attack_range_value: 0, intensify_mode: false, \
-             inherit_technology: true, positions: [{x: 0, z: 0}]}\n",
+            r#"{
+                "schema": "mechcore.technology_effects",
+                "technologies": [{
+                    "id": 9, "name": "probe", "unit": "vulcan", "kind": "supportUnitTechnologies",
+                    "production": {
+                        "support_unit_id": 2, "unit_level": 3, "max_batch": 1, "max_alive": 1,
+                        "create_count_per_time": 1, "start_time": 0, "appear_type": 3,
+                        "product_time": 0, "max_create_count": 0, "create_duration": 0,
+                        "position_space": 1, "unit_life_rate": 0, "unit_damage_rate": 0,
+                        "unit_attack_range_value": 0, "intensify_mode": false,
+                        "inherit_technology": true, "positions": [{"x": 0, "z": 0}]
+                    }
+                }]
+            }"#,
         )
         .unwrap();
         let refused = probe.production(&[9], "vulcan").unwrap_err().to_string();

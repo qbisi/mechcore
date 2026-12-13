@@ -355,23 +355,25 @@ mod tests {
 
     #[test]
     fn strike_forecasts_keep_side_streams_and_repeated_release_order() {
-        let document = br"
-kind: layout
-seed: 4242
-round: 1
-blue:
-  units:
-  - {name: marksman, index: 0, position: {x: 0, y: -180}}
-  battle_skills:
-  - {name: orbital_bombardment, positions: [{x: 0, y: 30}]}
-  - {name: orbital_bombardment, positions: [{x: 0, y: 30}]}
-red:
-  units:
-  - {name: marksman, index: 0, position: {x: 0, y: -180}}
-  battle_skills:
-  - {name: lightning_storm, positions: [{x: 20, y: 40}]}
-";
-        let plans = super::battle_skill_forecasts(document).unwrap();
+        let document = serde_json::json!({
+            "kind": "layout",
+            "seed": 4242,
+            "round": 1,
+            "blue": {
+                "units": [{"name": "marksman", "index": 0, "position": {"x": 0, "y": -180}}],
+                "battle_skills": [
+                    {"name": "orbital_bombardment", "positions": [{"x": 0, "y": 30}]},
+                    {"name": "orbital_bombardment", "positions": [{"x": 0, "y": 30}]}
+                ]
+            },
+            "red": {
+                "units": [{"name": "marksman", "index": 0, "position": {"x": 0, "y": -180}}],
+                "battle_skills": [
+                    {"name": "lightning_storm", "positions": [{"x": 20, "y": 40}]}
+                ]
+            }
+        });
+        let plans = super::battle_skill_forecasts(document.to_string().as_bytes()).unwrap();
         assert_eq!(plans.len(), 3);
         assert_eq!(plans[0].points.len(), 15);
         assert_eq!(plans[1].points.len(), 15);
@@ -387,32 +389,24 @@ red:
                 assert!(dx * dx + dz * dz < (100_i128 << 32).pow(2));
             }
         }
-        let mut changed: serde_yaml::Value = serde_yaml::from_slice(document).unwrap();
+        let mut changed = document;
         changed["seed"] = 12345.into();
-        let other_seed =
-            super::battle_skill_forecasts(serde_yaml::to_string(&changed).unwrap().as_bytes())
-                .unwrap();
+        let other_seed = super::battle_skill_forecasts(changed.to_string().as_bytes()).unwrap();
         assert_eq!(
             plans.iter().map(|p| &p.points).collect::<Vec<_>>(),
             other_seed.iter().map(|p| &p.points).collect::<Vec<_>>()
         );
         changed["round"] = 2.into();
-        let other_round =
-            super::battle_skill_forecasts(serde_yaml::to_string(&changed).unwrap().as_bytes())
-                .unwrap();
+        let other_round = super::battle_skill_forecasts(changed.to_string().as_bytes()).unwrap();
         assert_ne!(plans[0].points, other_round[0].points);
         changed["blue"]["battle_skills"]
-            .as_sequence_mut()
+            .as_array_mut()
             .unwrap()
-            .push(
-                serde_yaml::from_str(
-                    "{name: shield_airdrop, standing: {position: {x: -80, y: -100}}}",
-                )
-                .unwrap(),
-            );
-        let standing =
-            super::battle_skill_forecasts(serde_yaml::to_string(&changed).unwrap().as_bytes())
-                .unwrap();
+            .push(serde_json::json!({
+                "name": "shield_airdrop",
+                "standing": {"position": {"x": -80, "y": -100}}
+            }));
+        let standing = super::battle_skill_forecasts(changed.to_string().as_bytes()).unwrap();
         assert_eq!(
             standing
                 .iter()

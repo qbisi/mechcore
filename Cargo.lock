@@ -803,7 +803,6 @@ dependencies = [
  "mechcore-simulation",
  "serde",
  "serde_json",
- "serde_yaml",
 ]
 
 [[package]]
@@ -824,7 +823,6 @@ dependencies = [
  "rayon",
  "serde",
  "serde_json",
- "serde_yaml",
  "tempfile",
 ]
 
