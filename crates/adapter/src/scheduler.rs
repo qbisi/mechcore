@@ -515,7 +515,7 @@ mod tests {
         assert!(closed.running);
         scheduler.finish(false, now);
         let snapshot = scheduler.snapshot(now);
-        assert!(snapshot.queued.is_empty());
+        assert_eq!(snapshot.queued.as_slice(), []);
         assert_eq!(
             snapshot.clients,
             [ClientProgress {

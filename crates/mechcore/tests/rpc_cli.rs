@@ -112,7 +112,7 @@ fn rpc_cli_rejects_invalid_arguments_as_usage() {
     ] {
         let out = cli(dir.path(), args);
         assert_eq!(out.status.code(), Some(2), "{args:?}");
-        assert!(out.stdout.is_empty());
+        assert_eq!(out.stdout, [] as [u8; 0]);
         let err: Value = serde_json::from_slice(&out.stderr).unwrap();
         assert_eq!(err["kind"], "usage");
     }
@@ -213,11 +213,12 @@ fn rpc_initialize_framing_batching_and_cancel() {
     assert_eq!(p["tick"], 0);
     assert_eq!(p["settled"], false);
     assert_eq!(p["collect"]["board"], p["collect"]["second_board"]);
-    assert!(
-        !p["collect"]["board"]["objects"]
+    assert_ne!(
+        p["collect"]["board"]["objects"]
             .as_array()
             .unwrap()
-            .is_empty()
+            .as_slice(),
+        [] as [Value; 0]
     );
 
     assert_eq!(by_id(json!("b1"))["error"]["code"], -32602);
@@ -345,7 +346,10 @@ fn rpc_convert_variants() {
     let s1_applied = &by_id(4)["result"]["state"];
     assert_eq!(s1_applied["round"], 1);
     assert!(s1_applied["blue"]["shop"].is_object());
-    assert!(!s1_applied["blue"]["units"].as_array().unwrap().is_empty());
+    assert_ne!(
+        s1_applied["blue"]["units"].as_array().unwrap().as_slice(),
+        [] as [Value; 0]
+    );
     assert!(s1_applied["blue"]["units"][0].get("size").is_none());
 
     assert_eq!(by_id(5)["error"]["code"], -32001);
@@ -702,11 +706,12 @@ fn rpc_simulate_emits_projection_warnings() {
     let (replies, _, st) = roundtrip(&[&warn_sim.to_string()], &[]);
     assert!(st.success());
     assert!(replies[0]["result"]["settled"].as_bool().unwrap());
-    assert!(
-        !replies[0]["result"]["warnings"]
+    assert_ne!(
+        replies[0]["result"]["warnings"]
             .as_array()
             .unwrap()
-            .is_empty()
+            .as_slice(),
+        [] as [Value; 0]
     );
 }
 

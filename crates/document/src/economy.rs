@@ -801,7 +801,7 @@ mod tests {
         // A specialist is the same choice in the other shape.
         let specialist = economy.advance_team(20029).unwrap();
         assert_eq!(specialist.kind, OpeningKind::Officer);
-        assert!(specialist.units.is_empty());
+        assert_eq!(specialist.units, [] as [i32; 0]);
         assert_eq!(specialist.reactor_core, -200);
     }
 

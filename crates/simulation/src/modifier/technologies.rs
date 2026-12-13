@@ -2412,7 +2412,7 @@ mod tests {
             }"#,
         )
         .unwrap();
-        assert!(table.corrections(&[9], "vortex", 1).unwrap().is_empty());
+        assert_eq!(table.corrections(&[9], "vortex", 1).unwrap().as_slice(), []);
         let sources = table.sources(&[9], "vortex").unwrap();
         assert_eq!(
             sources.single.stealth,
@@ -2452,7 +2452,10 @@ mod tests {
             }"#,
         )
         .unwrap();
-        assert!(table.corrections(&[9], "sabertooth", 1).unwrap().is_empty());
+        assert_eq!(
+            table.corrections(&[9], "sabertooth", 1).unwrap().as_slice(),
+            []
+        );
         let trench = table
             .sources(&[9], "sabertooth")
             .unwrap()
@@ -2877,7 +2880,10 @@ mod tests {
         assert_eq!(line(3).map(|line| line.life), Some(720));
         assert_eq!(line(9).map(|line| line.life), Some(720));
         assert_eq!(table.dead_line(&[9], "rhino", 1).unwrap(), None);
-        assert!(!table.corrections(&[9], "mustang", 1).unwrap().is_empty());
+        assert_ne!(
+            table.corrections(&[9], "mustang", 1).unwrap().as_slice(),
+            []
+        );
     }
 
     /// A technology of a list whose mechanism is not here is refused by name
@@ -2935,11 +2941,12 @@ mod tests {
     #[test]
     fn machine_learning_rates_its_units_experience() {
         let table = TechnologyEffects::load().unwrap();
-        assert!(
+        assert_eq!(
             table
                 .corrections(&[MACHINE_LEARNING], "vortex", 1)
                 .unwrap()
-                .is_empty()
+                .as_slice(),
+            []
         );
         let rate = table
             .experience_rate(&[MACHINE_LEARNING], "vortex", 1)
@@ -2963,11 +2970,12 @@ mod tests {
             assert_eq!(armour[0].1.index, Index::ReduceDamage);
             assert_eq!(armour[0].1.correction, Correction::Value(reduction));
         }
-        assert!(
+        assert_eq!(
             table
                 .armor(&[ARMOR_ENHANCEMENT], "marksman", 1)
                 .unwrap()
-                .is_empty()
+                .as_slice(),
+            []
         );
     }
 
@@ -3149,12 +3157,13 @@ mod tests {
         assert_eq!(buffs[0].max_life_rate, 107_374_182);
         assert_eq!(buffs[0].step_q32, 1 << 32);
         assert!(buffs[0].stacking.is_some());
-        assert!(
+        assert_eq!(
             table
                 .sources(&[COMBAT_EVOLVEMENT], "marksman")
                 .unwrap()
                 .buff_sources
-                .is_empty()
+                .as_slice(),
+            []
         );
         let rolled = table
             .sources(&[KINETIC_CHARGE], "steel_ball")

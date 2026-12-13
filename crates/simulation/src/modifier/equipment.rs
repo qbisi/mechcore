@@ -875,11 +875,12 @@ mod tests {
     #[test]
     fn a_ranged_equipment_writes_nothing_onto_a_melee_unit() {
         let equipment = EquipmentEffects::load().unwrap();
-        assert!(
+        assert_eq!(
             equipment
                 .corrections(LASER_SIGHTS, &unit("rhino"))
                 .unwrap()
-                .is_empty()
+                .as_slice(),
+            []
         );
         assert_eq!(
             equipment
@@ -895,11 +896,12 @@ mod tests {
     #[test]
     fn a_kind_that_does_nothing_more_is_applied_for_its_numbers() {
         let equipment = EquipmentEffects::load().unwrap();
-        assert!(
+        assert_eq!(
             equipment
                 .corrections(DEPLOYMENT_MODULE, &unit("marksman"))
                 .unwrap()
-                .is_empty()
+                .as_slice(),
+            []
         );
     }
 
@@ -928,11 +930,12 @@ mod tests {
     fn a_repair_item_hands_a_source() {
         let equipment = EquipmentEffects::load().unwrap();
         let marksman = unit("marksman");
-        assert!(
+        assert_eq!(
             equipment
                 .corrections(NANO_REPAIR_KIT, &marksman)
                 .unwrap()
-                .is_empty()
+                .as_slice(),
+            []
         );
         let repair = equipment
             .auto_recovery(NANO_REPAIR_KIT, &marksman)
@@ -976,11 +979,12 @@ mod tests {
     fn an_anti_interference_item_names_the_buffs_its_unit_ignores() {
         let equipment = EquipmentEffects::load().unwrap();
         let rhino = unit("rhino");
-        assert!(
+        assert_eq!(
             equipment
                 .corrections(ANTI_INTERFERENCE_MODULE, &rhino)
                 .unwrap()
-                .is_empty()
+                .as_slice(),
+            []
         );
         let ignored = equipment
             .ignored_buffs(ANTI_INTERFERENCE_MODULE, &rhino)

@@ -761,8 +761,8 @@ mod tests {
         assert_eq!(catalog.constructions.len(), 3);
         assert_eq!(catalog.contraptions.len(), 3);
         assert_eq!(catalog.skill_presentations.len(), 22);
-        assert!(!catalog.tower_cards.energy_tower_skills.is_empty());
-        assert!(!catalog.tower_cards.blueprints.is_empty());
+        assert_ne!(catalog.tower_cards.energy_tower_skills.as_slice(), []);
+        assert_ne!(catalog.tower_cards.blueprints.as_slice(), []);
         assert!(catalog.unit_underground("sandworm").is_some());
         assert!(catalog.unit_underground("larva").is_some());
         assert!(!catalog.exit_time_rates.is_empty());

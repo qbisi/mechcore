@@ -320,7 +320,7 @@ mod tests {
             Some(Conversion::Projection)
         );
         assert!(Kind::Grbr.require("play").is_ok());
-        assert!(Kind::Html.verbs().is_empty());
+        assert_eq!(Kind::Html.verbs(), [] as [&str; 0]);
         assert!(Kind::Fight.require("verify").is_ok());
         assert!(Kind::State.require("solve").is_ok());
         assert!(Kind::State.require("preview").is_err());

@@ -384,6 +384,6 @@ mod tests {
         assert_eq!(native_tower_levels(true, &[1, 3]).unwrap(), [3, 1]);
         assert_eq!(doc_tower_levels(true, &[3, 1]).unwrap(), [1, 3]);
         assert_eq!(doc_tower_levels(true, &[]).unwrap(), [0, 0]);
-        assert!(native_tower_levels(false, &[]).unwrap().is_empty());
+        assert_eq!(native_tower_levels(false, &[]).unwrap(), [] as [i32; 0]);
     }
 }

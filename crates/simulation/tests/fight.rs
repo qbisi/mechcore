@@ -249,7 +249,7 @@ red:
         .target
         .unwrap();
     let first_state = fight.state(first).unwrap();
-    assert!(first_state.terrains.is_empty());
+    assert_eq!(first_state.terrains.as_slice(), []);
     assert!(
         first_state
             .live_units
@@ -414,7 +414,7 @@ red:
     );
     let changes = observation.values["changes"].as_array().unwrap();
     let evidence = observation.evidence.unwrap();
-    assert!(!changes.is_empty());
+    assert_ne!(changes.as_slice(), [] as [serde_json::Value; 0]);
     assert!(
         changes
             .iter()

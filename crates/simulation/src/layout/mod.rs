@@ -2588,7 +2588,7 @@ red:
             "blue:\n  officers: [supply_specialist]\n  units:",
         );
         let layout = compile_default(&value).unwrap();
-        assert!(layout.placements[0].effects.corrections.is_empty());
+        assert_eq!(layout.placements[0].effects.corrections.as_slice(), []);
     }
 
     /// A technology reaches the fight as corrections on the units its table
@@ -2604,7 +2604,7 @@ red:
         assert_eq!(blue.type_name, "marksman");
         assert_eq!(blue.effects.corrections.len(), 1, "forty metres of range");
         assert_eq!(blue.effects.corrections[0].0, Channel::Skill);
-        assert!(layout.placements[1].effects.corrections.is_empty());
+        assert_eq!(layout.placements[1].effects.corrections.as_slice(), []);
     }
 
     /// A Defensive Wall reaches the fight as the five buildings it is, and

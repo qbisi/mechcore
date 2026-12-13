@@ -413,7 +413,7 @@ for line in sys.stdin:
     fs::write(dir.path().join("bad_open.py"), bad_open).unwrap();
     let out = play(dir.path(), &["--red", "exec python3 bad_open.py"]);
     assert_eq!(out.status.code(), Some(5));
-    assert!(out.stdout.is_empty());
+    assert_eq!(out.stdout, [] as [u8; 0]);
     let err: Value = serde_json::from_slice(&out.stderr).unwrap();
     assert_eq!(err["kind"], "failed");
 }
@@ -472,7 +472,7 @@ fn load_reopens_only_the_selected_round_and_uses_the_new_bot_names() {
         };
         assert_eq!(last.round, expected.round);
         assert_eq!(last.actions.blue, [Action::Concede]);
-        assert!(last.actions.red.is_empty());
+        assert_eq!(last.actions.red.as_slice(), []);
         assert_eq!(output.result.unwrap().winner, Winner::Red);
         assert_eq!(history, history_before);
         assert_eq!(last.state, expected.state);
@@ -522,7 +522,7 @@ fn bot_exit_fails_with_empty_match_output() {
         ],
     );
     assert!(!output.status.success());
-    assert!(output.stdout.is_empty());
+    assert_eq!(output.stdout, [] as [u8; 0]);
     let error: Value = serde_json::from_slice(&output.stderr).unwrap();
     assert_eq!(error["kind"], "failed");
     assert_eq!(error["operation"], "arena");
@@ -548,7 +548,7 @@ fn log_retains_the_last_failed_exchange() {
     ];
     let output = cli(dir.path(), &args);
     assert!(!output.status.success());
-    assert!(output.stdout.is_empty());
+    assert_eq!(output.stdout, [] as [u8; 0]);
     let path = dir.path().join("session.jsonl");
     let rows = json_lines(&path);
     assert_eq!(

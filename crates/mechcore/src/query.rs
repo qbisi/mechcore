@@ -1257,6 +1257,6 @@ mod tests {
             ]
         );
         assert_eq!(statements("SELECT 'it''s; fine'"), ["SELECT 'it''s; fine'"]);
-        assert!(statements("-- nothing\n/* at all */ ;").is_empty());
+        assert_eq!(statements("-- nothing\n/* at all */ ;"), [] as [&str; 0]);
     }
 }

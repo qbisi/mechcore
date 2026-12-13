@@ -707,7 +707,7 @@ mod tests {
         // own pid proves the libproc path resolves.
         let own = process_path(std::process::id()).expect("own executable path");
         assert!(own.is_absolute(), "{own:?} should be absolute");
-        assert!(!all_pids().is_empty());
+        assert_ne!(all_pids(), [] as [u32; 0]);
     }
 
     #[test]
