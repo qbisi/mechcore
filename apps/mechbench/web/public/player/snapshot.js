@@ -1,4 +1,4 @@
-// The Canvas drawing vocabulary shared by model exports and battle snapshots.
+// The Canvas drawing vocabulary shared by battle snapshots and 2D sprite tests.
 // Two decimals, a centimetre: finer than any sprite's detail, and coarse
 // enough that the same drawing writes the same file everywhere.
 function n(value) {
