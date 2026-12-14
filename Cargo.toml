@@ -9,6 +9,7 @@ members = [
     "crates/protocol",
     "crates/simulation",
 ]
+exclude = ["apps/mechbench"]
 resolver = "3"
 default-members = ["crates/mechcore"]
 
