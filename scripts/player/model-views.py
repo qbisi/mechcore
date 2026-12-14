@@ -1,6 +1,6 @@
 """Render reference views of the installed game's models.
 
-    uv run --with UnityPy --with pillow python3 scripts/player/model-views.py [sprite...]
+    uv run --with UnityPy --with pillow --with numpy python3 scripts/player/model-views.py [sprite...]
 
 Each sprite in `crates/player/web/sprites.js` is drawn after one model of the
 installed game, seen from straight above. A model is not one mesh: a unit's
@@ -9,8 +9,9 @@ skinned body leaves its weapons and limbs wherever its bind pose puts them
 until an animation poses the bones. So this assembles each prefab the way the
 game does: it composes every transform from the root, poses the bones with one
 sample from a named animator state where available, skins each vertex to
-its bones, keeps only the renderers a LOD group shows first, and colours
-each triangle from its material's albedo texture.
+its bones, keeps only the renderers a LOD group shows first, and rasterizes
+each triangle with a per-pixel depth buffer and its material's full-resolution
+albedo texture.
 
 It writes top, side and oblique PNGs for each sprite in unit type order, and
 `models.png` with all of them, into `work/player/models/`.
@@ -21,7 +22,7 @@ measures the battle-ready poses of all catalog units into the 3D player's
 `model-sizes.js`. Use `--dimensions check` to compare with a fresh measurement.
 These modes need the game and write no reference images.
 
-    uv run --with UnityPy --with pillow \
+    uv run --with UnityPy --with pillow --with numpy \
         python3 scripts/player/model-views.py --recording <recording.mcfr> [sprite...]
 
 assembles each unit's model in the poses a recording shows instead: a
@@ -331,7 +332,7 @@ def albedo(material_pointer, cache):
         material = material_pointer.deref().read()
         for name, texture in material.m_SavedProperties.m_TexEnvs:
             if name in ("_MainTex", "_BaseMap", "_BaseColorMap", "_Albedo") and texture.m_Texture.path_id:
-                image = texture.m_Texture.deref().read().image.convert("RGB").resize((256, 256))
+                image = texture.m_Texture.deref().read().image.convert("RGB")
                 break
         for name, c in material.m_SavedProperties.m_Colors:
             if name in ("_Color", "_BaseColor"):
@@ -342,8 +343,9 @@ def albedo(material_pointer, cache):
     return image, colour
 
 
-def assemble(root, posed):
-    """Every triangle the prefab shows at its first LOD, posed, with a colour."""
+def _iter_submeshes(root, posed, with_albedo=True):
+    """Yield (points, uv, faces, albedo_image, fallback_colour) for each
+    visible submesh at the prefab's first LOD."""
     world, nodes, hidden_lods = {}, [], set()
 
     def walk(transform, parent, active):
@@ -362,7 +364,7 @@ def assemble(root, posed):
             walk(child.deref().read(), matrix, active)
 
     walk(root, IDENTITY, True)
-    triangles, cache = [], {}
+    cache = {}
     for node, found, active in nodes:
         if not active:
             continue
@@ -411,41 +413,218 @@ def assemble(root, posed):
             points = [apply(world[node], vertex) for vertex in vertices]
         materials = renderer.m_Materials
         for submesh, faces in enumerate(handler.get_triangles()):
-            material = materials[min(submesh, len(materials) - 1)] if materials else None
-            image, colour = albedo(material, cache)
-            for face in faces:
-                if len(face) != 3:
-                    continue
-                shade = colour
-                if image is not None and uv:
-                    u = (sum(uv[i][0] for i in face) / 3) % 1.0
-                    v = (sum(uv[i][1] for i in face) / 3) % 1.0
-                    shade = image.getpixel((min(255, int(u * 256)), min(255, int((1 - v) * 256))))
-                triangles.append((points[face[0]], points[face[1]], points[face[2]], shade))
+            tris = [face for face in faces if len(face) == 3]
+            if not tris:
+                continue
+            if with_albedo:
+                material = materials[min(submesh, len(materials) - 1)] if materials else None
+                image, colour = albedo(material, cache)
+            else:
+                image, colour = None, (150, 150, 150)
+            yield points, uv, tris, image, colour
+
+
+def assemble_meshes(root, posed):
+    """Every visible submesh at the prefab's first LOD, posed, with UVs and
+    full-resolution albedo textures for Z-buffered rendering."""
+    return list(_iter_submeshes(root, posed, with_albedo=True))
+
+
+def assemble(root, posed):
+    """Every triangle the prefab shows at its first LOD, posed, with a colour."""
+    triangles = []
+    for points, uv, faces, image, colour in _iter_submeshes(root, posed, with_albedo=True):
+        w, h = image.size if image is not None else (0, 0)
+        for face in faces:
+            shade = colour
+            if image is not None and uv:
+                u = (sum(uv[i][0] for i in face) / 3) % 1.0
+                v = (sum(uv[i][1] for i in face) / 3) % 1.0
+                shade = image.getpixel((min(w - 1, int(u * w)), min(h - 1, int((1 - v) * h))))
+            triangles.append((points[face[0]], points[face[1]], points[face[2]], shade))
     return triangles
 
 
 # --------------------------------------------------------------- drawing
-def render(triangles, project, depth, light, size=640):
-    """Painter's algorithm: the triangles nearest the eye drawn last."""
-    us = [project(p)[0] for t in triangles for p in t[:3]]
-    vs = [project(p)[1] for t in triangles for p in t[:3]]
-    span = max(max(us) - min(us), max(vs) - min(vs)) or 1
+def _normalize_batches(scene):
+    """Accept either `assemble_meshes` batches or legacy flat `(a, b, c, rgb)`
+    triangles and return `(points_array, uv_array_or_None, faces_array,
+    tex_array_or_None, face_colours_or_None)` batches."""
+    import numpy as np
+
+    if not scene:
+        return []
+    if len(scene[0]) == 5:
+        tex_cache = {}
+        batches = []
+        for points, uv, faces, image, colour in scene:
+            pts = np.asarray(points, dtype=np.float32)
+            tri = np.asarray(faces, dtype=np.int32)
+            uv_arr = np.asarray(uv, dtype=np.float32) if (image is not None and uv) else None
+            tex_arr = None
+            if uv_arr is not None:
+                key = id(image)
+                if key not in tex_cache:
+                    tex_cache[key] = np.asarray(image, dtype=np.float32)
+                tex_arr = tex_cache[key]
+            col = np.asarray(colour, dtype=np.float32)
+            batches.append((pts, uv_arr, tri, tex_arr, col))
+        return batches
+    # Legacy flat triangle list: [(a, b, c, colour), ...]
+    n = len(scene)
+    pts = np.empty((n * 3, 3), dtype=np.float32)
+    cols = np.empty((n, 3), dtype=np.float32)
+    for i, (a, b, c, colour) in enumerate(scene):
+        pts[i * 3] = a
+        pts[i * 3 + 1] = b
+        pts[i * 3 + 2] = c
+        cols[i] = colour
+    tri = np.arange(n * 3, dtype=np.int32).reshape(n, 3)
+    return [(pts, None, tri, None, cols)]
+
+
+def render(scene, project, depth, light, size=640):
+    """Orthographic software rasterizer with per-pixel Z-buffer and
+    full-resolution UV interpolation."""
+    try:
+        import numpy as np
+    except ModuleNotFoundError as exc:
+        raise SystemExit(
+            "rendering requires numpy; run with `uv run --with UnityPy --with pillow --with numpy`"
+        ) from exc
+
+    batches = _normalize_batches(scene)
+    projected = []
+    umin, umax = math.inf, -math.inf
+    vmin, vmax = math.inf, -math.inf
+    for pts, uv_arr, tri, tex_arr, col in batches:
+        # Project each unique vertex once; callables are linear in (x, y, z),
+        # so evaluate via basis vectors when affine, falling back per-vertex.
+        o = project((0.0, 0.0, 0.0))
+        ex = project((1.0, 0.0, 0.0))
+        ey = project((0.0, 1.0, 0.0))
+        ez = project((0.0, 0.0, 1.0))
+        do = depth((0.0, 0.0, 0.0))
+        dex = depth((1.0, 0.0, 0.0)) - do
+        dey = depth((0.0, 1.0, 0.0)) - do
+        dez = depth((0.0, 0.0, 1.0)) - do
+        pu = pts[:, 0] * (ex[0] - o[0]) + pts[:, 1] * (ey[0] - o[0]) + pts[:, 2] * (ez[0] - o[0]) + o[0]
+        pv = pts[:, 0] * (ex[1] - o[1]) + pts[:, 1] * (ey[1] - o[1]) + pts[:, 2] * (ez[1] - o[1]) + o[1]
+        pd = pts[:, 0] * dex + pts[:, 1] * dey + pts[:, 2] * dez + do
+        used = np.unique(tri)
+        umin = min(umin, float(pu[used].min()))
+        umax = max(umax, float(pu[used].max()))
+        vmin = min(vmin, float(pv[used].min()))
+        vmax = max(vmax, float(pv[used].max()))
+        projected.append((pts, pu, pv, pd, uv_arr, tri, tex_arr, col))
+
+    span = max(umax - umin, vmax - vmin) or 1.0
     scale = size * 0.92 / span
-    cu, cv = (max(us) + min(us)) / 2, (max(vs) + min(vs)) / 2
-    image = Image.new("RGB", (size, size), (24, 28, 34))
+    cu, cv = (umax + umin) / 2.0, (vmax + vmin) / 2.0
+
+    canvas = np.full((size, size, 3), (24, 28, 34), dtype=np.uint8)
+    zbuf = np.full((size, size), -math.inf, dtype=np.float32)
+    lvec = np.asarray(light, dtype=np.float32)
+
+    for pts, pu, pv, pd, uv_arr, tri, tex_arr, col in projected:
+        sx = size / 2.0 + (pu - cu) * scale
+        sy = size / 2.0 - (pv - cv) * scale
+        f0, f1, f2 = tri[:, 0], tri[:, 1], tri[:, 2]
+        p0, p1, p2 = pts[f0], pts[f1], pts[f2]
+        normals = np.cross(p1 - p0, p2 - p0)
+        nlen = np.linalg.norm(normals, axis=1)
+        nlen[nlen == 0.0] = 1.0
+        lits = (0.45 + 0.75 * np.abs(normals @ lvec) / nlen) * 1.25
+
+        x0, y0, z0 = sx[f0], sy[f0], pd[f0]
+        x1, y1, z1 = sx[f1], sy[f1], pd[f1]
+        x2, y2, z2 = sx[f2], sy[f2], pd[f2]
+        areas = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0)
+
+        minxs = np.maximum(0, np.floor(np.minimum(np.minimum(x0, x1), x2)).astype(np.int32))
+        maxxs = np.minimum(size - 1, np.ceil(np.maximum(np.maximum(x0, x1), x2)).astype(np.int32))
+        minys = np.maximum(0, np.floor(np.minimum(np.minimum(y0, y1), y2)).astype(np.int32))
+        maxys = np.minimum(size - 1, np.ceil(np.maximum(np.maximum(y0, y1), y2)).astype(np.int32))
+        valid = (np.abs(areas) >= 1e-4) & (minxs <= maxxs) & (minys <= maxys)
+
+        per_face_col = col.ndim == 2
+        if tex_arr is not None:
+            th, tw = tex_arr.shape[:2]
+
+        # Fast path for 1x1-pixel triangles (dominant on dense meshes)
+        single = valid & (minxs == maxxs) & (minys == maxys)
+        if np.any(single):
+            s_idx = np.nonzero(single)[0]
+            px = minxs[s_idx].astype(np.float32) + 0.5
+            py = minys[s_idx].astype(np.float32) + 0.5
+            inv = 1.0 / areas[s_idx]
+            w0 = ((x1[s_idx] - px) * (y2[s_idx] - py) - (x2[s_idx] - px) * (y1[s_idx] - py)) * inv
+            w1 = ((x2[s_idx] - px) * (y0[s_idx] - py) - (x0[s_idx] - px) * (y2[s_idx] - py)) * inv
+            w2 = 1.0 - w0 - w1
+            inside = (w0 >= -1e-4) & (w1 >= -1e-4) & (w2 >= -1e-4)
+            if np.any(inside):
+                s_idx = s_idx[inside]
+                w0, w1, w2 = w0[inside], w1[inside], w2[inside]
+                zs = w0 * z0[s_idx] + w1 * z1[s_idx] + w2 * z2[s_idx]
+                ixs, iys = minxs[s_idx], minys[s_idx]
+                # Sort back-to-front so overlapping single-pixel triangles write farthest first
+                order = np.argsort(zs)
+                s_idx, zs, ixs, iys = s_idx[order], zs[order], ixs[order], iys[order]
+                w0, w1, w2 = w0[order], w1[order], w2[order]
+                if tex_arr is not None:
+                    u0, v0 = uv_arr[f0[s_idx], 0], uv_arr[f0[s_idx], 1]
+                    u1, v1 = uv_arr[f1[s_idx], 0], uv_arr[f1[s_idx], 1]
+                    u2, v2 = uv_arr[f2[s_idx], 0], uv_arr[f2[s_idx], 1]
+                    tx = np.clip((((w0 * u0 + w1 * u1 + w2 * u2) % 1.0) * tw).astype(np.int32), 0, tw - 1)
+                    ty = np.clip(((1.0 - ((w0 * v0 + w1 * v1 + w2 * v2) % 1.0)) * th).astype(np.int32), 0, th - 1)
+                    rgb = np.clip(tex_arr[ty, tx] * lits[s_idx, None], 0.0, 255.0).astype(np.uint8)
+                else:
+                    base = col[s_idx] if per_face_col else col
+                    rgb = np.clip(base * lits[s_idx, None], 0.0, 255.0).astype(np.uint8)
+                for k in range(len(s_idx)):
+                    ix, iy, zv = int(ixs[k]), int(iys[k]), float(zs[k])
+                    if zv > zbuf[iy, ix]:
+                        zbuf[iy, ix] = zv
+                        canvas[iy, ix] = rgb[k]
+
+        # Standard bbox rasterization for multi-pixel triangles
+        multi_idx = np.nonzero(valid & ~single)[0]
+        for i in multi_idx:
+            ax0, ay0 = float(x0[i]), float(y0[i])
+            ax1, ay1 = float(x1[i]), float(y1[i])
+            ax2, ay2 = float(x2[i]), float(y2[i])
+            minx, maxx = int(minxs[i]), int(maxxs[i])
+            miny, maxy = int(minys[i]), int(maxys[i])
+            xs = np.arange(minx, maxx + 1, dtype=np.float32) + 0.5
+            ys = np.arange(miny, maxy + 1, dtype=np.float32) + 0.5
+            inv = 1.0 / float(areas[i])
+            w0 = ((ax1 - xs)[None, :] * (ay2 - ys)[:, None] - (ax2 - xs)[None, :] * (ay1 - ys)[:, None]) * inv
+            w1 = ((ax2 - xs)[None, :] * (ay0 - ys)[:, None] - (ax0 - xs)[None, :] * (ay2 - ys)[:, None]) * inv
+            w2 = 1.0 - w0 - w1
+            mask = (w0 >= -1e-4) & (w1 >= -1e-4) & (w2 >= -1e-4)
+            if not mask.any():
+                continue
+            z = w0 * float(z0[i]) + w1 * float(z1[i]) + w2 * float(z2[i])
+            sub_z = zbuf[miny : maxy + 1, minx : maxx + 1]
+            hit = mask & (z > sub_z)
+            if not hit.any():
+                continue
+            sub_z[hit] = z[hit]
+            lit = float(lits[i])
+            if tex_arr is not None:
+                ua, ub, uc = uv_arr[f0[i]], uv_arr[f1[i]], uv_arr[f2[i]]
+                tu = (w0[hit] * ua[0] + w1[hit] * ub[0] + w2[hit] * uc[0]) % 1.0
+                tv = (w0[hit] * ua[1] + w1[hit] * ub[1] + w2[hit] * uc[1]) % 1.0
+                tx = np.clip((tu * tw).astype(np.int32), 0, tw - 1)
+                ty = np.clip(((1.0 - tv) * th).astype(np.int32), 0, th - 1)
+                rgb = np.clip(tex_arr[ty, tx] * lit, 0.0, 255.0).astype(np.uint8)
+            else:
+                base = col[i] if per_face_col else col
+                rgb = np.clip(base * lit, 0.0, 255.0).astype(np.uint8)
+            canvas[miny : maxy + 1, minx : maxx + 1][hit] = rgb
+
+    image = Image.fromarray(canvas, mode="RGB")
     draw = ImageDraw.Draw(image)
-    for a, b, c, colour in sorted(triangles, key=lambda t: max(depth(p) for p in t[:3])):
-        u = [b[i] - a[i] for i in range(3)]
-        v = [c[i] - a[i] for i in range(3)]
-        n = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
-        length = math.sqrt(sum(x * x for x in n)) or 1
-        lit = 0.45 + 0.75 * abs(sum(light[i] * n[i] for i in range(3))) / length
-        fill = tuple(min(255, int(ch * lit * 1.25)) for ch in colour)
-        draw.polygon(
-            [(size / 2 + (project(p)[0] - cu) * scale, size / 2 - (project(p)[1] - cv) * scale) for p in (a, b, c)],
-            fill=fill,
-        )
     # one metre, for scale
     draw.line([(10, size - 10), (10 + scale, size - 10)], fill=(255, 255, 0), width=3)
     return image
@@ -526,9 +705,9 @@ def render_states(out, sprite, root, animator, found, played):
             continue
         name, clip = state
         median = sorted(times)[len(times) // 2]
-        triangles = assemble(root, posed_transforms(animator, clip, median * clip.m_MuscleClip.m_StopTime))
-        top = render(triangles, lambda p: (p[0], p[2]), lambda p: p[1], (0.3, 0.9, 0.3))
-        side = render(triangles, lambda p: (p[2], p[1]), lambda p: p[0], (0.8, 0.5, 0.2))
+        meshes = assemble_meshes(root, posed_transforms(animator, clip, median * clip.m_MuscleClip.m_StopTime))
+        top = render(meshes, lambda p: (p[0], p[2]), lambda p: p[1], (0.3, 0.9, 0.3))
+        side = render(meshes, lambda p: (p[2], p[1]), lambda p: p[0], (0.8, 0.5, 0.2))
         top.save(out / f"{sprite}-{name}-top.png")
         side.save(out / f"{sprite}-{name}-side.png")
         print(f"{sprite}: {name} ({clip.m_Name}), {len(times)} ticks, at {median:.2f}")
@@ -564,10 +743,10 @@ def dimensions(data, models, mode):
             if not clip:
                 sys.exit(f"{kind}: missing reference state {state}")
             posed = posed_transforms(animator, clip, 0)
-        triangles = assemble(root, posed)
-        if not triangles:
+        meshes = list(_iter_submeshes(root, posed, with_albedo=False))
+        if not meshes:
             sys.exit(f"{kind}: no visible mesh in {prefab}")
-        xs, ys, zs = zip(*(p for tri in triangles for p in tri[:3]))
+        xs, ys, zs = zip(*(points[i] for points, _, faces, _, _ in meshes for face in faces for i in face))
         # Flying units rotate about their flight altitude. A burrower's
         # hidden tail below the deck contributes nothing to visible height.
         air = units[kind]["domain"] == "air"
@@ -642,13 +821,13 @@ def main():
         if played is not None:
             render_states(arguments.out, sprite, root, animator, found, played.get(sprite, {}))
             continue
-        triangles = assemble(root, posed)
-        if not triangles:
+        meshes = assemble_meshes(root, posed)
+        if not meshes:
             print(f"{sprite}: {prefab} shows no mesh", file=sys.stderr)
             continue
         # Unity is y-up with +z forward: from above, x right and z up the page
-        top = render(triangles, lambda p: (p[0], p[2]), lambda p: p[1], (0.3, 0.9, 0.3))
-        side = render(triangles, lambda p: (p[2], p[1]), lambda p: p[0], (0.8, 0.5, 0.2))
+        top = render(meshes, lambda p: (p[0], p[2]), lambda p: p[1], (0.3, 0.9, 0.3))
+        side = render(meshes, lambda p: (p[2], p[1]), lambda p: p[0], (0.8, 0.5, 0.2))
         top.save(arguments.out / f"{sprite}-top.png")
         side.save(arguments.out / f"{sprite}-side.png")
         # Same camera as preview-3d.mjs with the model facing the viewer.
@@ -656,15 +835,16 @@ def main():
         c, s = math.cos(yaw), math.sin(yaw)
         rise, lift = math.sin(0.54), math.cos(0.54)
         oblique = render(
-            triangles,
+            meshes,
             lambda p: (-c * p[0] + s * p[2], lift * p[1] - rise * (s * p[0] + c * p[2])),
             lambda p: lift * (s * p[0] + c * p[2]) + rise * p[1],
             (0.3, 0.9, 0.3),
         )
         oblique.save(arguments.out / f"{sprite}-oblique.png")
-        xs = [p[0] for t in triangles for p in t[:3]]
-        zs = [p[2] for t in triangles for p in t[:3]]
-        print(f"{sprite}: {len(triangles)} triangles, {max(xs) - min(xs):.1f} m wide, {max(zs) - min(zs):.1f} m long")
+        tri_count = sum(len(faces) for _, _, faces, _, _ in meshes)
+        xs = [points[i][0] for points, _, faces, _, _ in meshes for face in faces for i in face]
+        zs = [points[i][2] for points, _, faces, _, _ in meshes for face in faces for i in face]
+        print(f"{sprite}: {tri_count} triangles, {max(xs) - min(xs):.1f} m wide, {max(zs) - min(zs):.1f} m long")
         views.append((sprite, top, side, oblique))
     if views:
         cell, columns = 224, min(6, len(views))
