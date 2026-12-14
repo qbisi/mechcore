@@ -6,6 +6,7 @@
 //! debugging.
 
 mod api;
+mod embedded;
 
 use std::{
     env,
@@ -15,6 +16,7 @@ use std::{
     sync::Arc,
 };
 
+use api::StaticSource;
 use mechbench_core::{HostMode, WorkbenchConfig, WorkbenchService, library::LibraryRoot};
 
 enum Command {
@@ -128,9 +130,9 @@ fn serve_usage() -> String {
     "Usage: mechbench serve [options]\n\nOptions:\n  --host <ip>              Bind address (default: 127.0.0.1)\n  --port <port>            Bind port (default: 3100)\n  --library [label=]<dir>  Mount a local replay directory (repeatable; defaults to CWD)\n  --no-library             Disable local replay library search\n  --static-dir <dir>       Serve built frontend assets from <dir>\n  --no-static              Run API-only without serving static frontend files\n  --max-sessions <n>       Maximum open sessions kept in memory (default: 24)\n  -h, --help               Show this help".to_owned()
 }
 
-/// Auto-discovers a built `web/dist` directory relative to CWD or the binary
-/// location when `--static-dir` is not explicitly specified.
-fn resolve_static_dir(opts: &ServeOptions) -> Result<Option<PathBuf>, String> {
+/// Resolves static UI assets: explicit `--static-dir`, compiled-in embedded
+/// bundle when present, or auto-discovered `web/dist` on disk.
+fn resolve_static_source(opts: &ServeOptions) -> Result<Option<StaticSource>, String> {
     if opts.no_static {
         return Ok(None);
     }
@@ -138,7 +140,10 @@ fn resolve_static_dir(opts: &ServeOptions) -> Result<Option<PathBuf>, String> {
         if !dir.is_dir() {
             return Err(format!("static directory {} does not exist", dir.display()));
         }
-        return Ok(Some(dir.clone()));
+        return Ok(Some(StaticSource::Dir(dir.clone())));
+    }
+    if embedded::is_available() {
+        return Ok(Some(StaticSource::Embedded));
     }
     let mut candidates = vec![
         PathBuf::from("apps/mechbench/web/dist"),
@@ -152,7 +157,10 @@ fn resolve_static_dir(opts: &ServeOptions) -> Result<Option<PathBuf>, String> {
             candidates.push(ancestor.join("web/dist"));
         }
     }
-    Ok(candidates.into_iter().find(|p| is_web_dist(p)))
+    Ok(candidates
+        .into_iter()
+        .find(|p| is_web_dist(p))
+        .map(StaticSource::Dir))
 }
 
 fn is_web_dist(path: &Path) -> bool {
@@ -191,8 +199,8 @@ async fn main() -> ExitCode {
         }
     }
 
-    let static_dir = match resolve_static_dir(&opts) {
-        Ok(dir) => dir,
+    let static_source = match resolve_static_source(&opts) {
+        Ok(source) => source,
         Err(err) => {
             eprintln!("mechbench serve: {err}");
             return ExitCode::from(2);
@@ -205,7 +213,7 @@ async fn main() -> ExitCode {
         max_sessions: opts.max_sessions,
     }));
 
-    let app = api::router(Arc::clone(&service), static_dir.clone());
+    let app = api::router(Arc::clone(&service), static_source.clone());
     let addr = SocketAddr::new(opts.host, opts.port);
     let listener = match tokio::net::TcpListener::bind(addr).await {
         Ok(listener) => listener,
@@ -216,9 +224,11 @@ async fn main() -> ExitCode {
     };
     let bound = listener.local_addr().unwrap_or(addr);
     let caps = service.capabilities();
-    let ui_note = static_dir
-        .as_ref()
-        .map_or_else(|| "api-only".to_owned(), |d| format!("ui={}", d.display()));
+    let ui_note = match &static_source {
+        Some(StaticSource::Embedded) => "ui=embedded".to_owned(),
+        Some(StaticSource::Dir(d)) => format!("ui={}", d.display()),
+        None => "api-only".to_owned(),
+    };
     println!(
         "mechbench listening on http://{bound} (build {}, local_library={}, {ui_note})",
         caps.game_build, caps.local_library

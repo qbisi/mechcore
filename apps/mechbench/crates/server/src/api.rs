@@ -20,11 +20,22 @@ use tower_http::{
     services::{ServeDir, ServeFile},
 };
 
+use crate::embedded;
+
 const MAX_UPLOAD_BYTES: usize = 64 * 1024 * 1024;
 const DEFAULT_LIBRARY_LIMIT: usize = 2000;
 
+/// Static frontend hosting source for [`router`].
+#[derive(Clone, Debug)]
+pub enum StaticSource {
+    /// Serve frontend assets compiled directly into the `mechbench` binary.
+    Embedded,
+    /// Serve built frontend assets from a local directory on disk.
+    Dir(PathBuf),
+}
+
 /// Builds the complete Axum router for `/api/*` and optional static SPA files.
-pub fn router(service: Arc<WorkbenchService>, static_dir: Option<PathBuf>) -> Router {
+pub fn router(service: Arc<WorkbenchService>, static_source: Option<StaticSource>) -> Router {
     let api = Router::new()
         .route("/health", get(health))
         .route("/capabilities", get(capabilities))
@@ -50,9 +61,15 @@ pub fn router(service: Arc<WorkbenchService>, static_dir: Option<PathBuf>) -> Ro
                 .allow_headers(Any),
         );
 
-    if let Some(dir) = static_dir {
-        let index = dir.join("index.html");
-        app = app.fallback_service(ServeDir::new(dir).fallback(ServeFile::new(index)));
+    match static_source {
+        Some(StaticSource::Embedded) => {
+            app = app.fallback(embedded::serve_embedded);
+        }
+        Some(StaticSource::Dir(dir)) => {
+            let index = dir.join("index.html");
+            app = app.fallback_service(ServeDir::new(dir).fallback(ServeFile::new(index)));
+        }
+        None => {}
     }
     app
 }
@@ -425,5 +442,44 @@ mod tests {
                 .and_then(|v| v.to_str().ok()),
             Some("gzip")
         );
+    }
+
+    #[tokio::test]
+    async fn embedded_static_serves_index_stage_and_404_missing_assets() {
+        if !embedded::is_available() {
+            return;
+        }
+        let service = Arc::new(WorkbenchService::new(WorkbenchConfig::default()));
+        let app = router(service, Some(StaticSource::Embedded));
+
+        let root = app
+            .clone()
+            .oneshot(Request::get("/").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(root.status(), StatusCode::OK);
+        assert_eq!(
+            root.headers()
+                .get(header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok()),
+            Some("text/html; charset=utf-8")
+        );
+
+        let stage = app
+            .clone()
+            .oneshot(
+                Request::get("/player-stage.html")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(stage.status(), StatusCode::OK);
+
+        let missing = app
+            .oneshot(Request::get("/missing.js").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(missing.status(), StatusCode::NOT_FOUND);
     }
 }
