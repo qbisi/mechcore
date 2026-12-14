@@ -6,13 +6,14 @@ license.workspace = true
 rust-version.workspace = true
 
 [features]
-default = []
+default = ["archive"]
+archive = ["mechcore-mcfr/archive"]
 parallel = ["dep:rayon"]
 
 [dependencies]
 blake3.workspace = true
 mechcore-document.workspace = true
-mechcore-mcfr.workspace = true
+mechcore-mcfr = { workspace = true, default-features = false }
 rayon = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true

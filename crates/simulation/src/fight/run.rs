@@ -1,5 +1,34 @@
 use super::*;
 
+#[derive(Clone, Copy)]
+pub(super) struct Clock {
+    #[cfg(not(target_arch = "wasm32"))]
+    inner: std::time::Instant,
+}
+
+impl Clock {
+    #[inline]
+    pub(super) fn now() -> Self {
+        Self {
+            #[cfg(not(target_arch = "wasm32"))]
+            inner: std::time::Instant::now(),
+        }
+    }
+
+    #[inline]
+    #[cfg_attr(target_arch = "wasm32", allow(clippy::unused_self))]
+    pub(super) fn elapsed(self) -> Duration {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.inner.elapsed()
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            Duration::ZERO
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct TeamResult {
     pub team: &'static str,
@@ -137,6 +166,7 @@ pub(in crate::fight) struct Execution {
     pub(in crate::fight) steps: u64,
     pub(in crate::fight) end_reason: &'static str,
     pub(in crate::fight) first_divergence: Option<u32>,
+    #[cfg(feature = "archive")]
     pub(in crate::fight) divergent_tick: Option<DivergentTick>,
     pub(in crate::fight) costs: Costs,
 }
@@ -158,12 +188,13 @@ pub(crate) fn run(
     parallelism: crate::Parallelism,
 ) -> Result<SimulationResult> {
     let config = &catalog.config;
-    let generation_started = Instant::now();
+    let generation_started = Clock::now();
     let execution = execute(
         layout,
         catalog,
         seed,
         record,
+        #[cfg(feature = "archive")]
         None,
         Some(replay_layout),
         parallelism,
@@ -183,7 +214,7 @@ pub(crate) fn run(
         ..
     } = execution;
     debug_assert!(first_divergence.is_none());
-    let finish_started = Instant::now();
+    let finish_started = Clock::now();
     let (hashes, recording) = match record {
         Record::Memory => {
             let recording = writer.finish_in_memory(settlement, identities)?;
@@ -195,6 +226,7 @@ pub(crate) fn run(
         Record::File(path) => Some(path),
         Record::Hash | Record::Memory => None,
     };
+    #[cfg(feature = "archive")]
     let (file_size_bytes, member_sizes_bytes) = if let Some(path) = output {
         let published = mechcore_mcfr::McfrReader::published(path)?;
         if published.hashes != hashes {
@@ -207,6 +239,8 @@ pub(crate) fn run(
     } else {
         (None, None)
     };
+    #[cfg(not(feature = "archive"))]
+    let (file_size_bytes, member_sizes_bytes) = (None, None);
     let finish = finish_started.elapsed();
     let generation_duration = generation_started.elapsed();
     let simulated_duration_milliseconds = steps
@@ -289,6 +323,7 @@ fn per(total: f64, count: u64) -> f64 {
     }
 }
 
+#[cfg(feature = "archive")]
 pub(crate) fn compare(
     layout: &CompiledLayout,
     catalog: &crate::SimulationCatalog,
@@ -366,7 +401,7 @@ pub(in crate::fight) fn execute(
     catalog: &crate::SimulationCatalog,
     seed: i32,
     record: Record<'_>,
-    recording: Option<&McfrReader>,
+    #[cfg(feature = "archive")] recording: Option<&McfrReader>,
     replay_layout: Option<&mechcore_document::Layout>,
     parallelism: crate::Parallelism,
 ) -> Result<Execution> {
@@ -385,33 +420,47 @@ pub(in crate::fight) fn execute(
         match_seed: seed,
     };
     let mut costs = Costs::default();
-    let prepare_started = Instant::now();
+    let prepare_started = Clock::now();
     let mut simulation = Simulation::new_unprepared_with_catalog(layout, catalog, seed)?;
     simulation.parallelism = parallelism;
     let mut writer = writer(record, replay_layout, seed, config, &context)?;
     simulation.prepare_and_enter_fight()?;
     costs.prepare = prepare_started.elapsed();
     let mut numbering = mechcore_mcfr::UnitNumbering::default();
+    #[cfg(not(target_arch = "wasm32"))]
     let (
         ticks,
         mut end_reason,
         RecorderOutcome {
             mut first_divergence,
+            #[cfg(feature = "archive")]
             mut divergent_tick,
         },
     ) = execute_pipelined(
         &mut simulation,
         &mut writer,
         &mut numbering,
+        #[cfg(feature = "archive")]
         recording,
         &mut costs,
     )?;
+    #[cfg(target_arch = "wasm32")]
+    let (
+        ticks,
+        mut end_reason,
+        RecorderOutcome {
+            mut first_divergence,
+            #[cfg(feature = "archive")]
+            mut divergent_tick,
+        },
+    ) = execute_inline(&mut simulation, &mut writer, &mut numbering, &mut costs)?;
     let steps = if let Some(div_tick) = first_divergence {
         end_reason = "first_divergence";
         u64::from(div_tick)
     } else {
         u64::from(ticks)
     };
+    #[cfg(feature = "archive")]
     if first_divergence.is_none()
         && let Some(recording) = recording
         && steps < u64::from(recording.tick_count())
@@ -427,6 +476,8 @@ pub(in crate::fight) fn execute(
         });
         end_reason = "first_divergence";
     }
+    #[cfg(not(feature = "archive"))]
+    let _ = (&mut end_reason, &mut first_divergence);
     Ok(Execution {
         simulation,
         writer,
@@ -434,13 +485,16 @@ pub(in crate::fight) fn execute(
         steps,
         end_reason,
         first_divergence,
+        #[cfg(feature = "archive")]
         divergent_tick,
         costs,
     })
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 const RECORD_CHANNEL_CAPACITY: usize = 32;
 
+#[cfg(not(target_arch = "wasm32"))]
 struct RecordedTick {
     tick: u32,
     state: WorldSnapshot,
@@ -449,18 +503,52 @@ struct RecordedTick {
 
 struct RecorderOutcome {
     first_divergence: Option<u32>,
+    #[cfg(feature = "archive")]
     divergent_tick: Option<DivergentTick>,
 }
 
+#[cfg(target_arch = "wasm32")]
+fn execute_inline(
+    simulation: &mut Simulation,
+    writer: &mut McfrWriter,
+    numbering: &mut mechcore_mcfr::UnitNumbering,
+    costs: &mut Costs,
+) -> Result<(u32, &'static str, RecorderOutcome)> {
+    let (ticks, end_reason) =
+        advance_fight(simulation, |simulation, tick, mut events, step_started| {
+            let stepped = step_started.elapsed();
+            let snapshot_started = Clock::now();
+            let state = simulation.recorded(tick, numbering, &mut events.events);
+            costs.snapshot += snapshot_started.elapsed();
+            costs.stepped(tick, stepped, state.live_units.len());
+            let record_started = Clock::now();
+            writer.append_canonical_tick(state, &events)?;
+            costs.record += record_started.elapsed();
+            Ok(false)
+        })?;
+    Ok((
+        ticks,
+        end_reason,
+        RecorderOutcome {
+            first_divergence: None,
+            #[cfg(feature = "archive")]
+            divergent_tick: None,
+        },
+    ))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn run_recorder_loop(
     rx: &std::sync::mpsc::Receiver<RecordedTick>,
     writer: &mut McfrWriter,
-    recording: Option<&McfrReader>,
+    #[cfg(feature = "archive")] recording: Option<&McfrReader>,
     stop_early: &std::sync::atomic::AtomicBool,
 ) -> Result<RecorderOutcome> {
     use std::sync::atomic::Ordering;
 
+    #[allow(unused_mut)]
     let mut first_divergence = None;
+    #[cfg(feature = "archive")]
     let mut divergent_tick = None;
     while let Ok(RecordedTick {
         tick,
@@ -468,6 +556,7 @@ fn run_recorder_loop(
         events,
     }) = rx.recv()
     {
+        #[cfg(feature = "archive")]
         if let Some(recording) = recording {
             let tick_hashes = match writer.append_canonical_tick_ref(&state, &events) {
                 Ok(hashes) => hashes,
@@ -512,13 +601,18 @@ fn run_recorder_loop(
                 stop_early.store(true, Ordering::Release);
                 break;
             }
-        } else if let Err(err) = writer.append_canonical_tick(state, &events) {
+            continue;
+        }
+        #[cfg(not(feature = "archive"))]
+        let _ = tick;
+        if let Err(err) = writer.append_canonical_tick(state, &events) {
             stop_early.store(true, Ordering::Release);
             return Err(err.into());
         }
     }
     Ok(RecorderOutcome {
         first_divergence,
+        #[cfg(feature = "archive")]
         divergent_tick,
     })
 }
@@ -526,11 +620,12 @@ fn run_recorder_loop(
 /// Runs the simulation loop on the calling thread while overlapping canonical
 /// hashing, optional recording comparison, and Parquet encoding on a scoped
 /// consumer thread fed through a bounded channel.
+#[cfg(not(target_arch = "wasm32"))]
 fn execute_pipelined(
     simulation: &mut Simulation,
     writer: &mut McfrWriter,
     numbering: &mut mechcore_mcfr::UnitNumbering,
-    recording: Option<&McfrReader>,
+    #[cfg(feature = "archive")] recording: Option<&McfrReader>,
     costs: &mut Costs,
 ) -> Result<(u32, &'static str, RecorderOutcome)> {
     use std::sync::{
@@ -543,16 +638,24 @@ fn execute_pipelined(
 
     std::thread::scope(|scope| {
         let stop_ref = &stop_early;
-        let recorder = scope.spawn(move || run_recorder_loop(&rx, writer, recording, stop_ref));
+        let recorder = scope.spawn(move || {
+            run_recorder_loop(
+                &rx,
+                writer,
+                #[cfg(feature = "archive")]
+                recording,
+                stop_ref,
+            )
+        });
 
         let mut sender = Some(tx);
         let sim_result = advance_fight(simulation, |simulation, tick, mut events, step_started| {
             let stepped = step_started.elapsed();
-            let snapshot_started = Instant::now();
+            let snapshot_started = Clock::now();
             let state = simulation.recorded(tick, numbering, &mut events.events);
             costs.snapshot += snapshot_started.elapsed();
             costs.stepped(tick, stepped, state.live_units.len());
-            let record_started = Instant::now();
+            let record_started = Clock::now();
             if stop_early.load(Ordering::Acquire) {
                 costs.record += record_started.elapsed();
                 return Ok(true);
@@ -568,7 +671,7 @@ fn execute_pipelined(
             costs.record += record_started.elapsed();
             Ok(send_res.is_err())
         });
-        let drain_started = Instant::now();
+        let drain_started = Clock::now();
         drop(sender.take());
         let recorder_result = match recorder.join() {
             Ok(result) => result,
@@ -592,12 +695,12 @@ pub(super) fn fight_ticks() -> u64 {
 /// stop at the first divergent tick by returning true from the observer.
 pub(super) fn advance_fight(
     simulation: &mut Simulation,
-    mut observe: impl FnMut(&Simulation, u32, TransitionEvents, Instant) -> Result<bool>,
+    mut observe: impl FnMut(&Simulation, u32, TransitionEvents, Clock) -> Result<bool>,
 ) -> Result<(u32, &'static str)> {
     let max_steps = fight_ticks();
     let mut tick = 0_u32;
     while u64::from(tick) < max_steps {
-        let started = Instant::now();
+        let started = Clock::now();
         let events = simulation.step(u64::from(tick))?;
         tick = tick
             .checked_add(1)
@@ -655,19 +758,25 @@ fn writer(
         .clone();
     replay_layout.seed = Some(seed);
     match path {
+        #[cfg(feature = "archive")]
         Some(path) => McfrWriter::create(
             path,
             Producer::Simulator,
             &config.game_build,
             context,
             &replay_layout,
-        ),
+        )
+        .map_err(Into::into),
+        #[cfg(not(feature = "archive"))]
+        Some(_) => Err(Error::new(
+            "writing MCFR archive files requires the `archive` Cargo feature",
+        )),
         None => McfrWriter::in_memory(
             Producer::Simulator,
             &config.game_build,
             context,
             &replay_layout,
-        ),
+        )
+        .map_err(Into::into),
     }
-    .map_err(Into::into)
 }

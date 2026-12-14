@@ -3,10 +3,14 @@ use std::{fmt, io};
 #[derive(Debug)]
 pub enum Error {
     Io(io::Error),
+    #[cfg(feature = "archive")]
     SerdeArrow(serde_arrow::Error),
     Json(serde_json::Error),
+    #[cfg(feature = "archive")]
     Arrow(arrow_schema::ArrowError),
+    #[cfg(feature = "archive")]
     Parquet(parquet::errors::ParquetError),
+    #[cfg(feature = "archive")]
     Zip(zip::result::ZipError),
     Invalid(String),
 }
@@ -21,10 +25,14 @@ impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Io(error) => write!(formatter, "I/O error: {error}"),
+            #[cfg(feature = "archive")]
             Self::SerdeArrow(error) => write!(formatter, "instrument channel error: {error}"),
             Self::Json(error) => write!(formatter, "JSON error: {error}"),
+            #[cfg(feature = "archive")]
             Self::Arrow(error) => write!(formatter, "Arrow error: {error}"),
+            #[cfg(feature = "archive")]
             Self::Parquet(error) => write!(formatter, "Parquet error: {error}"),
+            #[cfg(feature = "archive")]
             Self::Zip(error) => write!(formatter, "ZIP error: {error}"),
             Self::Invalid(message) => formatter.write_str(message),
         }
@@ -39,6 +47,7 @@ impl From<io::Error> for Error {
     }
 }
 
+#[cfg(feature = "archive")]
 impl From<serde_arrow::Error> for Error {
     fn from(error: serde_arrow::Error) -> Self {
         Self::SerdeArrow(error)
@@ -51,18 +60,21 @@ impl From<serde_json::Error> for Error {
     }
 }
 
+#[cfg(feature = "archive")]
 impl From<parquet::errors::ParquetError> for Error {
     fn from(error: parquet::errors::ParquetError) -> Self {
         Self::Parquet(error)
     }
 }
 
+#[cfg(feature = "archive")]
 impl From<arrow_schema::ArrowError> for Error {
     fn from(error: arrow_schema::ArrowError) -> Self {
         Self::Arrow(error)
     }
 }
 
+#[cfg(feature = "archive")]
 impl From<zip::result::ZipError> for Error {
     fn from(error: zip::result::ZipError) -> Self {
         Self::Zip(error)

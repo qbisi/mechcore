@@ -9,13 +9,15 @@
 use std::{
     cmp::Ordering,
     collections::{BTreeMap, BTreeSet},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
+#[cfg(feature = "archive")]
+use mechcore_mcfr::McfrReader;
 use mechcore_mcfr::{
     AttackPhase, BuildingState, ControlState, DamageStatistics, Domain, DurableContext,
     EnabledSkill, Event, EventPayload, FormationState, GaugeI32, Hashes, IdentityAllocator,
-    LiveUnitState, McfrReader, McfrWriter, MemoryRecording, MotionState, ObjectKind, ObjectRef,
+    LiveUnitState, McfrWriter, MemoryRecording, MotionState, ObjectKind, ObjectRef,
     PersonalShieldState, Producer, ProjectileState, QPlanar, QPose, QVec3, Rational, RecorderKind,
     Recording, SkillMachineState, SkillState, TickSlice, TransitionEvents, Visibility, WeaponState,
     WorldSnapshot,

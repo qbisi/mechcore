@@ -1,3 +1,5 @@
+#![cfg(feature = "archive")]
+
 use std::{
     io::{Read, Write},
     path::Path,

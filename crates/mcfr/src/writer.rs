@@ -1,23 +1,29 @@
+use std::borrow::Cow;
+#[cfg(feature = "archive")]
 use std::{
-    borrow::Cow,
     fs,
     path::{Path, PathBuf},
 };
 
 use mechcore_document::Layout;
+#[cfg(feature = "archive")]
 use tempfile::TempPath;
 
+#[cfg(feature = "archive")]
+use crate::parquet_storage::{self, StorageWriter};
 use crate::{
     DurableContext, Error, Hashes, Identities, InstrumentRow, MemoryRecording, Meta, Producer,
     Result, TickHashes, TransitionEvents, WorldSnapshot, canonical,
-    parquet_storage::{self, StorageWriter},
 };
 
 /// A failed append invalidates the recording. No further tick, instrument
 /// rows or final result can be accepted after that failure.
 pub struct McfrWriter {
+    #[cfg(feature = "archive")]
     target: Option<PathBuf>,
+    #[cfg(feature = "archive")]
     temporary: Option<TempPath>,
+    #[cfg(feature = "archive")]
     storage: Option<StorageWriter>,
     producer: Option<Producer>,
     layout: Option<Layout>,
@@ -39,6 +45,7 @@ impl McfrWriter {
     ///
     /// Returns an error for invalid context, an existing target, or a Parquet initialization
     /// failure.
+    #[cfg(feature = "archive")]
     pub fn create(
         path: impl AsRef<Path>,
         producer: Producer,
@@ -86,8 +93,11 @@ impl McfrWriter {
     pub fn hash_only(context: &DurableContext) -> Result<Self> {
         context.validate()?;
         Ok(Self {
+            #[cfg(feature = "archive")]
             target: None,
+            #[cfg(feature = "archive")]
             temporary: None,
+            #[cfg(feature = "archive")]
             storage: None,
             producer: None,
             layout: None,
@@ -101,7 +111,7 @@ impl McfrWriter {
         })
     }
 
-    /// Starts a timeline kept in memory: what [`Self::create`] would write,
+    /// Starts a timeline kept in memory: what `create` would write,
     /// checked the same way, handed back by [`Self::finish_in_memory`] for a
     /// reader that has no use for the file.
     ///
@@ -116,8 +126,11 @@ impl McfrWriter {
     ) -> Result<Self> {
         let layout = embedded_layout(game_build, context, layout)?;
         Ok(Self {
+            #[cfg(feature = "archive")]
             target: None,
+            #[cfg(feature = "archive")]
             temporary: None,
+            #[cfg(feature = "archive")]
             storage: None,
             producer: Some(producer),
             layout: Some(layout),
@@ -213,15 +226,20 @@ impl McfrWriter {
             .ok_or_else(|| Error::invalid("tick count overflow"))?;
         state.object_keys()?;
         for event in &events.events {
-            parquet_storage::validate_event_refs(event)?;
+            crate::validation::validate_event_refs(event)?;
         }
         canonical::encode_into(&mut self.state_bytes, state.as_ref())?;
         canonical::encode_into(&mut self.event_bytes, events)?;
         let tick_hash = canonical::tick_hash(tick, &self.state_bytes, &self.event_bytes);
         self.last_formations.clone_from(&state.formations);
+        #[cfg(feature = "archive")]
         if let Some(storage) = &mut self.storage {
             storage.append_tick(tick, state.into_owned(), events, tick_hash)?;
         } else if let Some(memory) = &mut self.memory {
+            memory.push((state.into_owned(), events.clone()));
+        }
+        #[cfg(not(feature = "archive"))]
+        if let Some(memory) = &mut self.memory {
             memory.push((state.into_owned(), events.clone()));
         }
         self.tick_hashes.push(tick_hash);
@@ -249,9 +267,12 @@ impl McfrWriter {
                 "an instrument row belongs to a tick, and none has been appended",
             ));
         }
+        #[cfg(feature = "archive")]
         if let Some(storage) = &mut self.storage {
             storage.append_instrument(tick, rows)?;
         }
+        #[cfg(not(feature = "archive"))]
+        let _ = rows;
         self.poisoned = false;
         Ok(())
     }
@@ -342,6 +363,7 @@ impl McfrWriter {
     ///
     /// Returns an error when no tick was written, after any append failure, or if metadata
     /// finalization and atomic publication fail.
+    #[allow(unused_mut)]
     pub fn finish(
         mut self,
         settlement: &crate::Settlement,
@@ -353,35 +375,43 @@ impl McfrWriter {
                 "an in-memory recording requires finish_in_memory",
             ));
         }
-        let Some(storage) = self.storage.take() else {
-            return Ok(hashes);
-        };
-        let meta = self.meta(settlement.clone(), &hashes)?;
-        let layout = self
-            .layout
-            .as_ref()
-            .ok_or_else(|| Error::invalid("writer layout is unavailable"))?;
-        let temporary = self
-            .temporary
-            .as_ref()
-            .ok_or_else(|| Error::invalid("writer temporary output is unavailable"))?;
-        let directory = storage.finish(&meta, layout, identities)?;
-        parquet_storage::package_members(directory.path(), temporary)?;
-        if parquet_storage::StorageReader::verify(temporary)? != hashes {
-            return Err(Error::invalid(
-                "published MCFR hashes differ after structural verification",
-            ));
+        #[cfg(not(feature = "archive"))]
+        {
+            let _ = identities;
+            Ok(hashes)
         }
-        self.temporary
-            .take()
-            .ok_or_else(|| Error::invalid("writer temporary output is unavailable"))?
-            .persist_noclobber(
-                self.target
-                    .as_ref()
-                    .ok_or_else(|| Error::invalid("writer target is unavailable"))?,
-            )
-            .map_err(|error| Error::Io(error.error))?;
-        Ok(hashes)
+        #[cfg(feature = "archive")]
+        {
+            let Some(storage) = self.storage.take() else {
+                return Ok(hashes);
+            };
+            let meta = self.meta(settlement.clone(), &hashes)?;
+            let layout = self
+                .layout
+                .as_ref()
+                .ok_or_else(|| Error::invalid("writer layout is unavailable"))?;
+            let temporary = self
+                .temporary
+                .as_ref()
+                .ok_or_else(|| Error::invalid("writer temporary output is unavailable"))?;
+            let directory = storage.finish(&meta, layout, identities)?;
+            parquet_storage::package_members(directory.path(), temporary)?;
+            if parquet_storage::StorageReader::verify(temporary)? != hashes {
+                return Err(Error::invalid(
+                    "published MCFR hashes differ after structural verification",
+                ));
+            }
+            self.temporary
+                .take()
+                .ok_or_else(|| Error::invalid("writer temporary output is unavailable"))?
+                .persist_noclobber(
+                    self.target
+                        .as_ref()
+                        .ok_or_else(|| Error::invalid("writer target is unavailable"))?,
+                )
+                .map_err(|error| Error::Io(error.error))?;
+            Ok(hashes)
+        }
     }
 }
 

@@ -15,10 +15,13 @@ pub use catalog::{combat_catalog, combat_catalog_for, combat_catalog_with};
 pub use compiled_catalog::SimulationCatalog;
 
 use std::{
-    fmt, fs,
+    fmt,
     path::Path,
-    process,
     sync::{Arc, atomic::AtomicUsize},
+};
+#[cfg(not(target_arch = "wasm32"))]
+use std::{
+    fs, process,
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -71,6 +74,7 @@ pub enum Record<'a> {
     /// Nowhere: only its hash is kept.
     Hash,
     /// An MCFR written at this path, which must not exist yet.
+    /// Requires the `archive` Cargo feature; rejected at runtime without it.
     File(&'a Path),
     /// Kept in memory and handed back as [`SimulationResult::recording`], for
     /// a reader that has no use for the file.
@@ -287,6 +291,7 @@ fn run_loaded(
 ///
 /// Returns an error for an invalid layout or config, a build mismatch, or a
 /// simulation/MCFR failure.
+#[cfg(feature = "archive")]
 pub fn compare_recording(recording: &mechcore_mcfr::McfrReader) -> Result<SimulationComparison> {
     mechcore_document::economy::require_current_build(Some(recording.game_build()))
         .map_err(Error::new)?;
@@ -299,6 +304,7 @@ pub fn compare_recording(recording: &mechcore_mcfr::McfrReader) -> Result<Simula
     fight::compare(&layout, catalog, seed, recording)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn generate_seed(layout_path: &Path) -> Result<i32> {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -318,6 +324,18 @@ fn generate_seed(layout_path: &Path) -> Result<i32> {
     let seed = i32::from_le_bytes(hash.as_bytes()[..4].try_into().unwrap());
     // A recording embeds its resolved seed, and a layout cannot carry 0, so a
     // generated seed must never land on the sentinel.
+    Ok(if seed == 0 { 1 } else { seed })
+}
+
+#[cfg(target_arch = "wasm32")]
+#[allow(clippy::unnecessary_wraps)]
+fn generate_seed(layout_path: &Path) -> Result<i32> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(1);
+    let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let material = format!("wasm:{seq}:{}", layout_path.display());
+    let hash = blake3::hash(material.as_bytes());
+    let seed = i32::from_le_bytes(hash.as_bytes()[..4].try_into().unwrap());
     Ok(if seed == 0 { 1 } else { seed })
 }
 
