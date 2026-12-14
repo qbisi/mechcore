@@ -85,7 +85,7 @@ export function ReplayDrawer({
           id="open-replay-file"
           type="file"
           className="visually-hidden"
-          accept=".yaml,.yml,.mcfr,.grbr"
+          accept=".yaml,.yml,.grbr"
           multiple
           onChange={(e) => {
             if (e.target.files && e.target.files.length > 0) {
@@ -115,9 +115,7 @@ export function ReplayDrawer({
             />
           </svg>
           <span>{t.nav.openFile}</span>
-          <span className="drawer-open-exts">
-            .yaml · .grbr{capabilities?.mcfr_archive ? ' · .mcfr' : ''}
-          </span>
+          <span className="drawer-open-exts">.yaml · .grbr</span>
         </button>
 
         <section className="sidebar-section sidebar-section-grow">

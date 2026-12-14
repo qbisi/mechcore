@@ -8,7 +8,7 @@ use std::{
 use mechcore_engine::{Error, Result};
 use serde::Serialize;
 
-const REPLAY_EXTENSIONS: &[&str] = &["yaml", "yml", "mcfr", "grbr"];
+const REPLAY_EXTENSIONS: &[&str] = &["yaml", "yml", "grbr"];
 const IGNORED_DIRS: &[&str] = &[".git", "target", "node_modules", ".venv", "dist"];
 
 /// A configured local root directory exposed to the workbench library browser.

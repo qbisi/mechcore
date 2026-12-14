@@ -183,7 +183,7 @@ html, body {
     ctx.setLineDash([]);
     ctx.restore();
 
-    // Draw the exact 2D sprite used in mechcore play
+    // Draw the canonical 2D battlefield sprite
     ctx.save();
     ctx.setTransform(scale * v.dpr, 0, 0, scale * v.dpr, cx * v.dpr, cy * v.dpr);
     Sprites.setScale(1 / (scale * v.dpr));

@@ -248,7 +248,7 @@ function WorkbenchApp() {
                   <h2>{t.player.emptyTitle}</h2>
                   <p>
                     {t.player.emptyDescPrefix}
-                    <code>mechcore play</code>
+                    <code>mechcore-engine</code>
                     {t.player.emptyDescMiddle}
                     <code>S(0)</code>
                     {t.player.emptyDescSuffix}

@@ -40,6 +40,13 @@ fn catalog_and_document_recognition_enforce_active_build() {
             .kind(),
         ErrorKind::Refused
     );
+    assert_eq!(
+        prepare_session(DocumentKind::Mcfr, Path::new("fight.mcfr"), &[], None, None)
+            .err()
+            .expect("mcfr playback session must be refused")
+            .kind(),
+        ErrorKind::Refused
+    );
 }
 
 #[test]

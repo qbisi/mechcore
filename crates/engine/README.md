@@ -12,7 +12,7 @@ consume this crate for:
   match progression (`state`),
 - cancellable battle simulation, zero-tick deployment previews, and settlement
   outcome extraction (`simulate`, `outcome`), and
-- HTML-free playback `Timeline` assembly from recordings, layouts, fights,
+- HTML-free playback `Timeline` assembly simulated from layouts, fights,
   matches, and native replays (`timeline`).
 
 [engine.md](../../docs/spec/engine/engine.md) holds the facade interface contract,

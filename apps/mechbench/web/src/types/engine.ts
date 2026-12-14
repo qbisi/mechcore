@@ -5,7 +5,6 @@ export interface HostCapabilities {
   game_build: string;
   local_library: boolean;
   native_file_dialog: boolean;
-  mcfr_archive: boolean;
   external_bots: boolean;
   multi_thread: boolean;
 }

@@ -44,8 +44,8 @@ interface ReplayPlayerStageProps {
 const NO_AUTOPLAY_KINDS = new Set(['match', 'layout', 'fight']);
 
 /**
- * Hosts the 1:1 `mechcore play` 2D/3D battlefield stage in a full-bleed
- * same-origin viewport while routing all round fetches through `EngineClient`.
+ * Hosts the 2D/3D battlefield playback stage in a full-bleed same-origin
+ * viewport while routing all round fetches through `EngineClient`.
  */
 export function ReplayPlayerStage({
   session,
