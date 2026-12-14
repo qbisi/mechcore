@@ -75,7 +75,10 @@ Models3D.unit(1, 'fortress', (m, p, c) => {
       m.cyl(x, 2, 12, 6.1, 6.1, 5.8, c.steel, 0, 0, Math.PI / 2);
       m.wedge(x, 3, 15, 5.7, 14, 5.2, c.team);
       m.wedge(x, -1, 16.8, 3.5, 4, 0.6, c.white, 0, 0.1);
-      m.group(x, 2.3 * m.kick, 15, 0, 0, 0, () => {
+      const mainShot = p.fireSkillId == null || p.fireSkillId === 1001;
+      const active = mainShot && (p.fireWeapon === 0 ? side < 0 : p.fireWeapon === 3 ? side > 0 : true);
+      const kick = mainShot ? m.kick * (active ? 1 : 0.25) : 0;
+      m.group(x, 2.3 * kick, 15, 0, 0, 0, () => {
         m.rod(0, 0, 0, 0, -16, 0, 2.7, c.dark);
         m.wedge(0, -9.4, 0, 4.5, 7.5, 4.4, c.team);
         m.wedge(0, -15, 0, 3.3, 4.3, 3.2, c.team);
@@ -86,7 +89,7 @@ Models3D.unit(1, 'fortress', (m, p, c) => {
           m.box(0, -8.7, 1.7, 1.45, 4.6, 0.4, c.deep, 0, 0.16);
           for (let i = 0; i < 4; i++) m.box(0, 1 + i * 1.4, 1.65 + i * 0.15, 3.5, 0.65, 0.4, c.deep);
         }
-        if (m.flash) m.ball(0, -17.2, 0, 4, 12 * m.flash, 4, c.hot);
+        if (active && m.flash) m.ball(0, -17.2, 0, 4, 12 * m.flash, 4, c.hot);
       });
     }
   });
@@ -632,14 +635,16 @@ Models3D.unit(11, 'overlord', (m, p, c) => {
         m.rod(side * x, 21, 4.7, side * x, 25, 4.7, 4.3, c.steel);
         m.rod(side * x, 24, 4.7, side * x, 25.6 + m.move, 4.7, 2.8, c.ice);
       }
-      const kick = side === (p.fireIndex % 2 ? 1 : -1) ? m.kick : m.kick * .28;
+      const mainShot = p.fireSkillId == null || p.fireSkillId === 11001;
+      const active = mainShot && (p.fireWeapon === 2 ? side < 0 : p.fireWeapon === 3 ? side > 0 : side === (p.fireIndex % 2 ? 1 : -1));
+      const kick = mainShot ? (active ? m.kick : m.kick * .28) : 0;
       m.group(side * 3.6, -19.2 + kick * 1.5, -10.8, 0, 0, 0, () => {
         m.wedge(0, 1, 1.2, 3.4, 6.8, 4.4, c.steel);
         m.box(0, -.4, 0, 2.2, 8.4, 1.9, c.pale);
         m.rod(0, -3, 0, 0, -9.7, 0, 1.2, c.white);
         m.rod(0, -7.2, 0, 0, -10.8, 0, 1.82, c.team);
         m.rod(0, -10.8, 0, 0, -11.2, 0, 1.24, c.dark);
-        if (m.flash) m.ball(0, -12, 0, 2.4, 8 * m.flash, 2.4, c.hot);
+        if (active && m.flash) m.ball(0, -12, 0, 2.4, 8 * m.flash, 2.4, c.hot);
       });
       if (m.detail) {
         m.box(side * 8.9, 16.9, 14.2, .8, 10, .5, c.dark, 0, .06);
@@ -719,7 +724,8 @@ Models3D.unit(12, 'stormcaller', (m, p, c) => {
         }
         for (const upper of [false, true]) {
           const slot = (upper ? 2 : 0) + (s > 0 ? 1 : 0);
-          const active = p.fireIndex % 4 === slot;
+          const activeSide = p.fireWeapon === 0 ? -1 : p.fireWeapon === 1 ? 1 : (p.fireIndex % 2 ? 1 : -1);
+          const active = s === activeSide && ((Math.floor(p.fireIndex / 2) % 2) === (upper ? 1 : 0));
           const loaded = p.fireAge > 0.85 || slot > p.fireIndex % 4;
           const h = upper ? 2.24 : -0.9;
           const back = active ? m.kick * 0.42 : 0;

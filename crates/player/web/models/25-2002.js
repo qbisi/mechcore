@@ -503,7 +503,16 @@ Models3D.unit(32, 'centurion', (m, p, c) => {
   m.cyl(0, 0, waist, 7.41, 6.93, 3.46, c.black);
   m.wedge(0, -2.72, waist - 1.27, 3.16, 4.46, 2.63, c.steel, 0, 1.19);
 
-  m.group(0, 0.24, waist, p.turret + 0.27 - 0.09 * stride, 0.06 - 0.06 * m.kick, -0.045, () => {
+  const cs = Sprites.centurionState(p);
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const torsoBaseYaw = cs.isMelee
+    ? lerp(cs.dualDrop ? 0 : 0.27 - 0.09 * stride, 0, Sprites.ease(Math.min(1, cs.rawBlend / 0.3))) + cs.torsoYaw
+    : (cs.isDual ? 0 : 0.27 - 0.09 * stride);
+  const torsoPitch = 0.06 + (cs.striking
+    ? (cs.move === 3 ? -cs.windup * 0.14 + cs.drive * 0.24 : cs.move === 2 ? -cs.windup * 0.12 + cs.drive * 0.14 : cs.drive * 0.12)
+    : (cs.isMelee ? 0 : -0.06 * m.kick));
+
+  m.group(0, 0.24, waist, p.turret + torsoBaseYaw, torsoPitch, -0.045, () => {
     // Tapered breastplate, sunken visor and swept crest.
     m.cone(0, 0, 4.24, 10.12, 7.31, 7.4, c.dark, 0, Math.PI);
     m.wedge(0, -2.89, 5.04, 9.79, 5.72, 6.39, c.pale, 0, 0.39);
@@ -546,10 +555,124 @@ Models3D.unit(32, 'centurion', (m, p, c) => {
       }
     }
 
-    // Segmented kite shield, hung from the left of the spine.
+    const drawKiteShield3D = (bashFx = 0) => {
+      m.wedge(0, 0, -2.35, 9.39, 11.82, 4.28, c.deep, 0, half);
+      m.wedge(0, 0, 4.56, 9.73, 5.82, 4.56, c.team, 0, -half);
+      m.box(0, 1.74, 0.54, 2.12, 1.42, 13.91, c.steel);
+      if (m.detail) {
+        for (const s of [-1, 1]) {
+          m.wedge(s * 2.28, 1.55, -1.8, 3.38, 11.52, 1.84, c.team, 0, half, s * 0.13);
+          m.box(s * 2.64, 2.23, 3.44, 2.03, 0.44, 2.62, c.pale);
+        }
+        m.wedge(0, 2.57, 1.32, 1.31, 9.72, 0.53, c.glow, 0, half);
+      }
+      if (bashFx > 0.12) {
+        m.ball(0, 3.6, 0.8, 6.2 * bashFx, 2.8 * bashFx, 9.4 * bashFx, c.glow);
+        m.ball(0, 4.2, 0.8, 3.6 * bashFx, 1.8 * bashFx, 5.8 * bashFx, c.hot);
+      }
+    };
+
+    const drawAutocannon3D = (firing) => {
+      m.cyl(0, -3.13, 0, 3.11, 3.11, 9.18, c.team, 0, half);
+      m.cyl(0, -7.87, 0, 1.59, 1.59, 16.11, c.black, 0, half);
+      m.cyl(0, -4.68, 0, 4.51, 4.51, 2.06, c.deep, 0, half);
+      m.cyl(0, -4.68, 0, 4.61, 4.61, 1.09, firing && m.kick ? c.hot : c.gold, 0, half);
+      for (const s of [-1, 1]) m.wedge(s * 1.11, -9.02, 0, 1.36, 8.66, 3.27, c.team, 0, 0, 0.17 * s);
+      m.cyl(0, -13.56, 0, 2.91, 2.91, 0.84, c.pale, 0, half);
+      m.cyl(0, -15.9, 0, 2.08, 2.08, 2.58, c.team, 0, half);
+      m.cyl(0, -17.22, 0, 1.27, 1.27, 0.18, c.black, 0, half);
+      if (m.detail) {
+        m.box(0, -8.09, 0.94, 0.47, 4.57, 0.97, firing && m.kick ? c.glow : c.mid);
+        m.wedge(0, -11.36, 0.4, 2.77, 2.87, 2.18, c.team);
+        for (const s of [-1, 1]) {
+          m.keel(s * 1.36, -8.17, 0.47, 1.51, 7.02, 2.72, c.deep, -s * 0.08, 0.13);
+          m.box(s * 1.09, -15.9, 0, 0.31, 2.73, 0.41, c.deep);
+        }
+        for (let i = 0; i < 12; i++) {
+          const angle = i * Math.PI / 6;
+          m.box(2.29 * Math.sin(angle), -4.68, 2.29 * Math.cos(angle), 0.55, 1.43, 0.41, c.team, 0, 0, angle);
+        }
+      }
+      if (firing && m.flash > 0) m.ball(0, -18.04, 0, 2.86, 8.66 * m.flash, 2.86, c.hot);
+    };
+
+    // Native `BoneTech_AZJ_*` two-section folding hydraulic pile-bunker:
+    // Front armored launcher (`root01`/`root002`) with team cages, silver side
+    // plates, yellow-black hazard breech and dark conical muzzle collar; rear
+    // hinged dark-gunmetal cylindrical recoil chamber (`root03`/`root04`) with
+    // side team actuator pod and plunging bronze rammer tail (`paoguan005`).
+    const drawPileBunker3D = (unfold, piston, showFx) => {
+      const ext = piston * 10.6;
+      // Front armored launcher body (origin near hand grip, muzzle along -y)
+      m.cyl(0, -2.6, 0, 3.1, 3.1, 11.4, c.dark, 0, half);
+      for (const s of [-1, 1]) {
+        m.box(s * 1.95, -2.8, 0, 1.35, 9.2, 3.7, c.team);
+        m.box(s * 2.48, -2.5, 0, 0.52, 6.2, 2.0, c.pale);
+        if (m.detail) {
+          m.wedge(s * 1.65, -3.2, 1.85, 1.2, 8.0, 1.2, c.team);
+          m.wedge(s * 1.65, -3.2, -1.85, 1.2, 8.0, 1.2, c.deep, 0, Math.PI);
+          m.box(s * 2.66, -2.5, 0, 0.24, 4.6, 0.65, c.steel);
+        }
+      }
+      // Top dorsal rib & rear breech with yellow-black hazard warning collar
+      m.box(0, -2.8, 1.7, 2.0, 8.6, 0.9, c.steel);
+      m.box(0, 2.6, 0, 3.75, 2.3, 3.75, c.black);
+      m.box(0, 2.6, 0, 3.95, 1.25, 2.85, c.gold);
+      if (m.detail) {
+        for (const dy of [-0.36, 0, 0.36]) m.box(0, 2.6 + dy, 0, 4.06, 0.2, 2.95, c.black);
+      }
+      // Stepped conical dark-steel muzzle collar
+      m.cyl(0, -8.8, 0, 3.55, 3.55, 1.4, c.steel, 0, half);
+      m.cone(0, -10.3, 0, 3.25, 3.25, 1.9, c.dark, 0, half);
+      // Exposed copper breech stub visible only when folded on back
+      if (unfold < 0.85) {
+        const stub = (1 - unfold) * 5.2;
+        m.cyl(0, 3.8 + stub * 0.5, 0, 1.85, 1.85, stub + 0.6, copper, 0, half);
+      }
+      // Front bronze piercing stake (`paoguan003` + `paoguan006`)
+      if (ext > 0.15) m.cyl(0, -10.8 - ext * 0.5, 0, 1.95, 1.95, ext + 1.0, copper, 0, half);
+      m.cone(0, -12.6 - ext, 0, 2.05, 2.05, 3.6, copper, 0, half);
+      if (showFx && piston > 0.12) {
+        m.cone(0, -13.6 - ext, 0, 4.8 * piston, 4.8 * piston, 8.6 * piston, c.glow, 0, half);
+        m.ball(0, -14.2 - ext, 0, 2.9 * piston, 6.2 * piston, 2.9 * piston, c.hot);
+      }
+      if (showFx && cs.cleaveFlash > 0.12) {
+        m.ball(0, -13.2, 0, 5.2 * cs.cleaveFlash, 4.2 * cs.cleaveFlash, 3.4 * cs.cleaveFlash, c.glow);
+      }
+
+      // Hinged rear cylindrical hydraulic recoil chamber (`root03`/`root04`)
+      // Folded (unfold=0): pitched 180° parallel above/behind front launcher.
+      // Unfolded (unfold=1): collinear behind breech (+y), enclosing `paoguan005`.
+      m.group(0, 3.6, 3.55 * (1 - unfold), 0, (1 - unfold) * Math.PI, 0, () => {
+        m.cyl(0, 4.5, 0, 3.05, 3.05, 8.8, c.dark, 0, half);
+        m.cyl(0, 10.1, 0, 3.85, 3.85, 3.0, c.steel, 0, half);
+        m.cyl(0, 11.9, 0, 3.55, 3.55, 0.9, c.black, 0, half);
+        // Side-mounted red armored actuator pod + mechanical hinge link
+        m.box(1.95, 3.9, 0.4, 2.0, 5.0, 2.5, c.team);
+        if (m.detail) {
+          m.box(2.65, 3.9, 0.4, 0.72, 3.5, 1.45, c.deep);
+          for (const dy of [1.8, 4.6, 7.2]) m.cyl(0, dy, 0, 3.35, 3.35, 0.48, c.black, 0, half);
+          m.cyl(0, 10.1, 0, 4.02, 4.02, 0.6, c.dark, 0, half);
+        }
+        // Rear bronze rammer tail (`paoguan005`): protrudes at rest, plunges flush into breech on fire!
+        const tailLen = Math.max(0.5, 5.6 * (1 - piston * 0.90));
+        m.cyl(0, 12.1 + tailLen * 0.5, 0, 1.85, 1.85, tailLen, copper, 0, half);
+        m.cyl(0, 12.1 + tailLen + 0.12, 0, 1.55, 1.55, 0.24, c.black, 0, half);
+        // Folded front stub of the parallel chamber visible on back mount
+        if (unfold < 0.85) {
+          const frontStub = (1 - unfold) * 2.8;
+          m.cyl(0, -frontStub * 0.5, 0, 1.82, 1.82, frontStub + 0.4, copper, 0, half);
+        }
+        // Native `fire_01` reverse exhaust blast out the rear breech on stake fire
+        if (showFx && piston > 0.15) {
+          m.cone(0, 14.8 + 2.4 * piston, 0, 3.1 * piston, 3.1 * piston, 6.8 * piston, c.hot, 0, -half);
+          m.ball(0, 13.0, 0, 2.6 * piston, 2.6 * piston, 2.6 * piston, c.glow);
+        }
+      });
+    };
+
+    // Spine pack & left shoulder homing missile pod (skill 32004).
     m.box(0, 3.48, 5.41, 7.53, 3.79, 9.31, c.steel);
-    // The raised counterweight sits clear of the left pauldron. Leave
-    // daylight between the support strut and the rim of the shield.
     m.rod(-1.36, 3.17, 7.73, -3.78, 4.06, 12.88, 2.13, c.mid);
     m.group(-3.78, 4.06, 12.88, 0.16, 0.37 - 0.06 * stride, 0.26, () => {
       m.cyl(0, 0, 0, 2.78, 2.78, 3.91, c.black, 0, 0, half);
@@ -563,79 +686,169 @@ Models3D.unit(32, 'centurion', (m, p, c) => {
           m.box(0.72 * s, -1.13, -0.73, 0.67, 0.87, 1.29, c.white);
         }
       }
-    });
-    m.group(-3.61, 5.63, 3.87, -0.34, 0.2, 0.08, () => {
-      m.wedge(0, 0, -2.35, 9.39, 11.82, 4.28, c.deep, 0, half);
-      m.wedge(0, 0, 4.56, 9.73, 5.82, 4.56, c.team, 0, -half);
-      m.box(0, 1.74, 0.54, 2.12, 1.42, 13.91, c.steel);
-      if (m.detail) {
-        for (const s of [-1, 1]) {
-          m.wedge(s * 2.28, 1.55, -1.8, 3.38, 11.52, 1.84, c.team, 0, half, s * 0.13);
-          m.box(s * 2.64, 2.23, 3.44, 2.03, 0.44, 2.62, c.pale);
-        }
-        m.wedge(0, 2.57, 1.32, 1.31, 9.72, 0.53, c.glow, 0, half);
-      }
+      if (p.fireSkillId === 32004 && m.flash > 0) m.ball(0, -2.8, 0.4, 2.4 * m.flash, 4.6 * m.flash, 2.4 * m.flash, c.hot);
     });
 
-    // A pair of tall bronze spars in a hinged cradle, trailing the weight
-    // shift on each stride. Their tips project clear of the shoulders.
+    // Right shoulder hinged back pylon (stays on back even after melee deployment).
     m.rod(3.21, 2.68, 5.72, 4.71, 5.65, 13.82, 3.28, c.dark);
     m.wedge(4.47, 4.78, 11.72, 4.91, 9.81, 4.46, c.team, 0, -1.26);
-    m.group(5.62, 7.42, 10.59, -0.27, 0.58 + 0.043 * stride + settle * 0.12, -0.06, () => {
-      m.cyl(0, 0, 0, 1.85, 1.85, 21.93, copper);
-      m.cone(0, 0, 12.06, 1.99, 1.99, 3.18, copper);
-      m.cyl(0, 0, 9.84, 2.79, 2.79, 2.32, c.black);
-      m.cyl(0, 0, -1.31, 3.13, 3.13, 4.56, c.steel);
-      m.cyl(0, 3.16, 2.87, 1.74, 1.74, 19.51, copper);
-      m.cyl(0, 3.16, 12.65, 1.28, 1.28, 0.15, c.black);
-      m.box(0, 1.58, 5.43, 3.24, 6.16, 3.43, c.dark);
-      m.wedge(0, -1.24, 5.63, 4.18, 5.64, 4.72, c.team, 0, -0.72);
-      if (m.detail) {
-        for (const z of [3.76, 7.17]) m.cyl(0, 0, z, 2.79, 2.79, 0.92, c.deep);
-        m.keel(1.39, -0.47, 5.19, 2.88, 5.47, 3.83, c.deep, 0.54, 0.63);
-        m.cyl(2.02, 0.4, 5.94, 2.77, 2.77, 0.96, c.steel, 0, 0, half);
-        m.cyl(2.66, 0.4, 5.94, 1.64, 1.64, 0.55, c.mid, 0, 0, half);
-        m.cyl(0, 3.16, 5.63, 2.91, 2.91, 3.71, c.steel);
-        m.wedge(0, 1.38, 0.68, 2.78, 6.56, 1.79, c.team, 0, half);
-      }
-    });
-
-    // The off hand closes round the front grip as the gun arm elevates.
-    const recoil = 1.54 * m.kick;
-    const hold = 0.27 * stride + 0.24 * brace;
-    m.rod(-6.11, 0, 5.85, -6.27, -2.46, 1.27, 3.31, c.dark);
-    m.wedge(-6.33, -1.87, 3.23, 3.82, 5.68, 3.77, c.pale, 0, 1.14);
-    m.rod(-6.27, -2.46, 1.27, 1.65, -7.8 + recoil, 1.2 + hold, 2.03, c.dark);
-    m.wedge(-3.7, -4.36 + recoil * 0.42, 1.64 + hold, 3.27, 7.58, 3.41, c.white, 0.98, -0.06);
-    m.box(0.6, -7.12 + recoil, 1.26 + hold, 3.05, 2.77, 2.76, c.pale, 0.93);
-    if (m.detail) {
-      m.wedge(-3.84, -5.52 + recoil * 0.42, 1.67 + hold, 0.91, 5.61, 1.67, c.team, 0.98, -0.06);
-      for (let i = 0; i < 3; i++) m.box(i * 0.78, -8.24 + recoil, 1.17 + hold, 0.65, 1.53, 1.96, c.steel, 0.34);
+    if (!cs.armHeld) {
+      // Folded pile-bunker on back rack; during transformation swings outboard and hinges open 180°.
+      const rx = lerp(5.62, 10.2, cs.rackSwing);
+      const ry = lerp(7.42, 0.8, cs.rackSwing);
+      const rz = lerp(10.59, 5.6, cs.rackSwing);
+      const ryaw = lerp(-0.27, 0.55, cs.rackSwing);
+      const rpitch = lerp(-0.99 + 0.043 * stride + settle * 0.12, 0.55, cs.rackSwing);
+      m.group(rx, ry, rz, ryaw, rpitch, -0.06 * (1 - cs.rackSwing), () => {
+        drawPileBunker3D(cs.rackUnfold, 0, false);
+      });
     }
-    m.rod(6.12, 0, 5.31, 6.42, -1.67 + recoil, 2.38, 3.73, c.dark);
-    m.group(6.39, -1.56 + recoil, 2.37, -0.62, 0.14 - 0.077 * brace, 0, () => {
-      m.cyl(0, -3.13, 0, 3.11, 3.11, 9.18, c.team, 0, half);
-      m.cyl(0, -7.87, 0, 1.59, 1.59, 16.11, c.black, 0, half);
-      m.cyl(0, -4.68, 0, 4.51, 4.51, 2.06, c.deep, 0, half);
-      m.cyl(0, -4.68, 0, 4.61, 4.61, 1.09, m.kick ? c.hot : c.gold, 0, half);
-      for (const s of [-1, 1]) m.wedge(s * 1.11, -9.02, 0, 1.36, 8.66, 3.27, c.team, 0, 0, 0.17 * s);
-      m.cyl(0, -13.56, 0, 2.91, 2.91, 0.84, c.pale, 0, half);
-      m.cyl(0, -15.9, 0, 2.08, 2.08, 2.58, c.team, 0, half);
-      m.cyl(0, -17.22, 0, 1.27, 1.27, 0.18, c.black, 0, half);
-      if (m.detail) {
-        m.box(0, -8.09, 0.94, 0.47, 4.57, 0.97, m.kick ? c.glow : c.mid);
-        m.wedge(0, -11.36, 0.4, 2.77, 2.87, 2.18, c.team);
-        for (const s of [-1, 1]) {
-          m.keel(s * 1.36, -8.17, 0.47, 1.51, 7.02, 2.72, c.deep, -s * 0.08, 0.13);
-          m.box(s * 1.09, -15.9, 0, 0.31, 2.73, 0.41, c.deep);
-        }
-        for (let i = 0; i < 12; i++) {
-          const angle = i * Math.PI / 6;
-          m.box(2.29 * Math.sin(angle), -4.68, 2.29 * Math.cos(angle), 0.55, 1.43, 0.41, c.team, 0, 0, angle);
+
+    // Left kite shield: stowed on back-left (shieldArm=0), sweeping around left
+    // shoulder during transformation, then braced upright on left forearm in melee.
+    if (cs.shieldArm <= 0) {
+      m.group(-3.61, 5.63, 3.87, -0.34, 0.2, 0.08, () => drawKiteShield3D(0));
+    } else if (!cs.armHeld && cs.shieldArm < 1) {
+      const sa = cs.shieldArm;
+      const sx = lerp(-3.61, -10.4, sa) - Math.sin(Math.PI * sa) * 3.4;
+      const sy = lerp(5.63, -4.4, sa);
+      const sz = lerp(3.87, 3.4, sa) + Math.sin(Math.PI * sa) * 3.6;
+      const syaw = lerp(-0.34, Math.PI + 0.92, sa);
+      m.group(sx, sy, sz, syaw, lerp(0.2, 0.08, sa), 0.08, () => drawKiteShield3D(0));
+    }
+
+    if (cs.isMelee) {
+      // Stage 1 (0..0.34): autocannon(s) swung outward and dropped during gun toss.
+      if (cs.showGun && cs.gunFade > 0.04) {
+        const drop = cs.gunDrop;
+        const sc = cs.gunFade;
+        if (cs.dualDrop) {
+          for (const s of [-1, 1]) {
+            const gx = s * (7.6 + drop * 7.8);
+            const gy = -1.56 - drop * 2.2;
+            const gz = 2.37 - drop * 9.5;
+            m.rod(s * 6.12, 0, 5.31, s * (7.5 + drop * 2.8), -1.67 + drop * 1.5, 2.38 - drop * 1.4, 3.4, c.dark);
+            m.group(gx, gy, gz, s * drop * 1.1, 0.1 + drop * 1.05, s * drop * 0.6, () => drawAutocannon3D(false), sc);
+          }
+        } else {
+          m.rod(6.12, 0, 5.31, 6.42 + drop * 3.2, -1.67 + drop * 1.8, 2.38 - drop * 1.2, 3.5, c.dark);
+          m.group(6.39 + drop * 8.4, -1.56 - drop * 2.0, 2.37 - drop * 9.2, lerp(-0.62, 1.15, drop), 0.14 + drop * 1.1, drop * 0.5, () => drawAutocannon3D(false), sc);
+          // Left support arm releases foregrip and draws back toward shield catch
+          m.rod(-6.11, 0, 5.85, lerp(-6.27, -8.4, drop), lerp(-2.46, -2.0, drop), lerp(1.27, 3.2, drop), 3.2, c.dark);
         }
       }
-      if (m.flash > 0) m.ball(0, -18.04, 0, 2.86, 8.66 * m.flash, 2.86, c.hot);
-    });
+
+      // Left arm & giant kite shield (upright flank guard in MeleeIdle, dynamic
+      // counterweight on thrusts, and full-body forward shield bash on Move 2).
+      if (cs.armHeld || cs.shieldArm >= 1) {
+        let sx = -9.6, sy = -5.2, sz = 3.0, syaw = Math.PI + 0.78, spitch = 0.08;
+        if (cs.striking) {
+          const { move, windup, drive } = cs;
+          if (move === 0 || move === 3) {
+            sx = -9.6 + windup * 1.8 - drive * 3.2;
+            sy = -5.2 + windup * 1.8 - drive * 0.8;
+            sz = 3.0 + windup * 1.2 + drive * 3.6;
+            syaw = Math.PI + 0.78 - windup * 0.2 + drive * 0.45;
+          } else if (move === 1) {
+            sx = -9.6 + windup * 1.8 - drive * 4.4;
+            sy = -5.2 - windup * 0.6 - drive * 1.4;
+            sz = 3.0 + drive * 2.8;
+            syaw = Math.PI + 0.78 - windup * 0.25 + drive * 0.55;
+          } else {
+            // Move 2 (MeleeAttack_03): windup raises shield high-left; drive extends left arm
+            // wide-left while torso twists +60° right, slamming the shield straight ahead!
+            sx = -9.6 - windup * 3.4 - drive * 8.4;
+            sy = -5.2 + windup * 1.4 - drive * 3.4;
+            sz = 3.0 + windup * 7.6 + drive * 2.4;
+            syaw = Math.PI + 0.78 + windup * 0.30 - drive * 1.78;
+            spitch = 0.08 - windup * 0.42 + drive * 0.14;
+          }
+        }
+        m.rod(-6.11, 0, 5.85, sx * 0.86, sy * 0.72, sz + 0.4, 3.2, c.dark);
+        m.wedge(sx * 0.84, sy * 0.70, sz + 0.6, 3.6, 5.4, 3.4, c.white, 0.28, 0.45);
+        m.group(sx, sy, sz, syaw, spitch, 0.08, () => drawKiteShield3D(cs.bashFlash));
+      }
+
+      // Right arm & unfolded heavy hydraulic pile-bunker (after hand-off at 0.58).
+      // Torso-local coordinates align with native `Bone_Pivot_ctl` telemetry so that
+      // twisting the torso -51°..-55° left aims the thrust straight down the centerline.
+      if (cs.armHeld) {
+        let wx = lerp(10.2, 9.2, cs.armSettle);
+        let wy = lerp(0.8, 3.4, cs.armSettle);
+        let wz = lerp(5.6, 4.8, cs.armSettle);
+        let wyaw = lerp(0.55, 0.57, cs.armSettle);
+        let wpitch = lerp(0.55, 0.76, cs.armSettle);
+        if (cs.striking) {
+          const { move, windup, drive } = cs;
+          if (move === 0) {
+            // Move 0 (MeleeAttack_01): pull back-right & level -> torso -51° left + local_yaw +41°
+            // drives the pile-bunker straight forward across centerline!
+            wx = 9.2 + windup * 3.8 + drive * 2.0;
+            wy = 3.4 + windup * 5.8 - drive * 6.4;
+            wz = 4.8 + windup * 2.6 + drive * 2.2;
+            wyaw = 0.57 - windup * 0.96 + drive * 0.15;
+            wpitch = 0.76 - windup * 0.70 - drive * 0.58;
+          } else if (move === 1) {
+            // Move 1 (MeleeAttack_02): drop low-back -> rising diagonal uppercut sweep!
+            wx = 9.2 + windup * 2.4 + drive * 2.2;
+            wy = 3.4 + windup * 4.6 - drive * 9.2;
+            wz = 4.8 - windup * 3.4 + drive * 0.6;
+            wyaw = 0.57 - windup * 0.48 - drive * 0.69;
+            wpitch = 0.76 - windup * 0.42 - drive * 1.42;
+          } else if (move === 2) {
+            // Move 2 (MeleeAttack_03): counterbalance during giant shield bash!
+            wx = 9.2 + windup * 0.8 - drive * 3.0;
+            wy = 3.4 + windup * 2.0 - drive * 6.8;
+            wz = 4.8 + windup * 0.6 + drive * 4.4;
+            wyaw = 0.57 - windup * 0.64 - drive * 0.22;
+            wpitch = 0.76 - windup * 0.22 - drive * 0.04;
+          } else {
+            // Move 3 (MeleeAttack_05/Low): high raise -> lunging downward pile-bunker slam!
+            wx = 9.2 + windup * 2.8 + drive * 5.2;
+            wy = 3.4 + windup * 1.4 - drive * 8.4;
+            wz = 4.8 + windup * 4.6 + drive * 0.4;
+            wyaw = 0.57 - windup * 0.62 - drive * 0.08;
+            wpitch = 0.76 - windup * 0.42 - drive * 0.08;
+          }
+        }
+        m.rod(6.12, 0, 5.31, wx, wy, wz + 0.4, 3.5, c.dark);
+        m.wedge(lerp(6.12, wx, 0.65), lerp(0, wy, 0.65), lerp(5.31, wz, 0.65), 3.4, 5.2, 3.4, c.white, wyaw * 0.5, wpitch * 0.4);
+        m.group(wx, wy, wz, wyaw, wpitch, 0, () => {
+          drawPileBunker3D(1, cs.piston, cs.striking);
+        });
+      } else if (!cs.showGun) {
+        // Right arm reaches up toward the unfolding back rack between gun drop & catch
+        const reach = Sprites.ease(Math.min(1, Math.max(0, (cs.rawBlend - 0.30) / 0.28)));
+        m.rod(6.12, 0, 5.31, lerp(9.4, 10.2, reach), lerp(-0.8, 0.8, reach), lerp(3.4, 5.6, reach), 3.4, c.dark);
+        m.wedge(lerp(8.2, 9.0, reach), lerp(-0.4, 0.5, reach), lerp(4.2, 5.5, reach), 3.4, 5.0, 3.2, c.white, 0.4, 0.3);
+      }
+    } else if (cs.isDual) {
+      // DUAL-WIELD MODE (32001 right + 32003 left): twin forward-pointing heavy autocannons.
+      const rightFiring = p.fireSkillId == null || p.fireSkillId === 32001;
+      const leftFiring = p.fireSkillId === 32003;
+      const rightRecoil = rightFiring ? 1.54 * m.kick : 0;
+      const leftRecoil = leftFiring ? 1.54 * m.kick : 0;
+      for (const [s, rec, firing] of [[-1, leftRecoil, leftFiring], [1, rightRecoil, rightFiring]]) {
+        m.rod(s * 6.12, 0, 5.31, s * 7.5, -1.67 + rec, 2.38, 3.73, c.dark);
+        m.group(s * 7.6, -1.56 + rec, 2.37, 0, 0.1 - 0.077 * brace, 0, () => drawAutocannon3D(firing));
+      }
+    } else {
+      // DEFAULT RANGED MODE: off hand closes round the front grip as the gun arm elevates.
+      const gunShot = p.fireSkillId == null || p.fireSkillId === 32001;
+      const recoil = gunShot ? 1.54 * m.kick : 0;
+      const hold = 0.27 * stride + 0.24 * brace;
+      m.rod(-6.11, 0, 5.85, -6.27, -2.46, 1.27, 3.31, c.dark);
+      m.wedge(-6.33, -1.87, 3.23, 3.82, 5.68, 3.77, c.pale, 0, 1.14);
+      m.rod(-6.27, -2.46, 1.27, 1.65, -7.8 + recoil, 1.2 + hold, 2.03, c.dark);
+      m.wedge(-3.7, -4.36 + recoil * 0.42, 1.64 + hold, 3.27, 7.58, 3.41, c.white, 0.98, -0.06);
+      m.box(0.6, -7.12 + recoil, 1.26 + hold, 3.05, 2.77, 2.76, c.pale, 0.93);
+      if (m.detail) {
+        m.wedge(-3.84, -5.52 + recoil * 0.42, 1.67 + hold, 0.91, 5.61, 1.67, c.team, 0.98, -0.06);
+        for (let i = 0; i < 3; i++) m.box(i * 0.78, -8.24 + recoil, 1.17 + hold, 0.65, 1.53, 1.96, c.steel, 0.34);
+      }
+      m.rod(6.12, 0, 5.31, 6.42, -1.67 + recoil, 2.38, 3.73, c.dark);
+      m.group(6.39, -1.56 + recoil, 2.37, -0.62, 0.14 - 0.077 * brace, 0, () => drawAutocannon3D(gunShot));
+    }
   });
 });
 
@@ -734,7 +947,15 @@ Models3D.unit(2002, 'mountain', (m, p, c) => {
         const x = s * [10.38, 16.38, 22.36, 28.31][i];
         const height = [12.96, 9, 11.67, -5.13][i];
         const length = [18.34, 10.47, 16.6, 22.3][i];
-        const active = p.fireIndex % 8 === (2 * i + (s > 0 ? 1 : 0));
+        const active = p.fireWeapon != null
+          ? (p.fireWeapon === 3 && s < 0 && i === 3)
+            || (p.fireWeapon === 4 && s < 0 && i === 0)
+            || (p.fireWeapon === 5 && s > 0 && i === 0)
+            || (p.fireWeapon === 6 && s > 0 && i === 3)
+            || (p.fireWeapon === 0 && s < 0 && i === 1)
+            || (p.fireWeapon === 1 && s > 0 && i === 1)
+            || (p.fireWeapon === 2 && i === 2)
+          : p.fireIndex % 8 === (2 * i + (s > 0 ? 1 : 0));
         const recoil = active ? m.kick : 0;
         m.group(x, 2.25 + 3.65 * recoil, height, 0, -0.06 - 0.1 * recoil, 0, () => {
           m.wedge(0, 3, 0, side ? 10.2 : 6.37, 18.22, side ? 13.1 : 8.62, i === 1 ? c.mid : c.team);

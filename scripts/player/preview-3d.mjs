@@ -55,8 +55,8 @@ function inspect(units) {
     $('prev').href=links[(index+links.length-1)%links.length].hash;
     $('next').href=links[(index+1)%links.length].hash;
     const worm=current.id===23 || current.id===1001;
-    $('special').hidden=!(worm || current.id===5);
-    $('special').textContent=worm?'潜行':'旋风';
+    $('special').hidden=!(worm || current.id===5 || current.id===32);
+    $('special').textContent=worm?'潜行':current.id===32?'近战':'旋风';
     if (mode==='special' && $('special').hidden) mode='cycle';
     const {width,depth,height}=MODEL_SIZES_3D[current.kind];
     $('dimensions').textContent=[width,depth,height].map(n=>n.toFixed(2)).join(' × ')+' m';
@@ -87,6 +87,16 @@ function inspect(units) {
     }
     if (action==='special') {
       if (current.id===5) p.spin=phase/2;
+      else if (current.id===32) {
+        p.mode='melee';
+        if (t<1.5) p.modeBlend=t/1.5;
+        else {
+          p.modeBlend=1;
+          const m=t-1.5;
+          p.strikeIndex=Math.floor(m/1.125);
+          p.strike=(m%1.125)/1.125;
+        }
+      }
       else if (t<1.5) p.burrow=t/1.5;
       else if (t<3) {p.underground=1;p.walk=(t-1.5)*current.travel;}
       else if (t<4.5) p.emerge=(t-3)/1.5;

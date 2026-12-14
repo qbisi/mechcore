@@ -126,8 +126,8 @@ Models3D.unit(14, 'hacker', (m, p, c) => {
       m.wedge(3.88 * Math.sin(a), -3.88 * Math.cos(a), 1.14, 1.36, 3.1, 0.78,
         i % 2 ? c.team : c.pale, a, 0.62);
     }
-    // Two high and two low cables converge on the link, their end caps
-    // fixed to the end of each curve. Upper pincers open on acquisition.
+    // Five control cables converge on the link: two outer lower spiked cables,
+    // two upper inner pincer claws, and a fifth central dorsal control claw.
     for (const s of [-1, 1]) for (const high of [false, true]) {
       let x = s * 2, d = 1.7, h = -0.5;
       const sway = 0.65 * Math.sin(1.8 * p.t + s + Number(high));
@@ -151,6 +151,31 @@ Models3D.unit(14, 'hacker', (m, p, c) => {
         }
       } else m.cone(x, d - 1.81, h, 1.67, 1.67, 2.17, c.steel, 0, Math.PI / 2);
       if (linked) m.ball(x, d - 2.9, h, 0.8 + pulse, 2, 0.8 + pulse, c.ice);
+    }
+    // Fifth middle control claw arching from the rear dorsal spine over the core.
+    {
+      let x = 0, d = 2.6, h = 1.6;
+      const sway = 0.35 * Math.sin(1.8 * p.t + 0.5);
+      const count = m.detail ? 12 : 6;
+      m.box(0, 2.8, 1.4, 2.4, 1.4, 1.6, c.dark);
+      for (let i = 1; i <= count; i++) {
+        const u = i / count, arc = Math.sin(Math.PI * u);
+        const nx = sway * arc;
+        const nd = 2.6 + 3.2 * arc - u * (linked ? 11.6 : 8.4);
+        const nh = 1.6 + 4.4 * u + 4.2 * arc - (linked ? u * 1.1 : 0);
+        m.rod(x, d, h, nx, nd, nh, 0.58, c.black);
+        if (m.detail) m.ball(nx, nd, nh, 0.62, 0.62, 0.62, linked && i % 4 === 0 ? c.glow : c.steel);
+        x = nx; d = nd; h = nh;
+      }
+      m.cyl(x, d, h, 1.85, 1.85, 1.65, c.white, 0, Math.PI / 2);
+      m.cyl(x, d - 0.76, h, 2.15, 2.15, 0.48, c.glow, 0, Math.PI / 2);
+      const spread = linked ? 1.45 : 0.78;
+      for (const [jx, jh] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+        m.rod(x, d, h, x + jx * spread, d - 1.32, h + jh * spread, 0.48, c.mid);
+        m.wedge(x + jx * spread, d - 2.08, h + jh * spread, 0.56, 1.98, 0.58, c.white, jx * -0.22, jh * 0.22);
+      }
+      m.cone(x, d - 1.5, h, 0.8, 0.8, 1.4, c.steel, 0, Math.PI / 2);
+      if (linked) m.ball(x, d - 2.85, h, 0.95 + pulse, 2.1, 0.95 + pulse, c.ice);
     }
   });
 });
@@ -280,10 +305,25 @@ Models3D.unit(17, 'war_factory', (m, p, c) => {
     }
     m.wedge(s * 25.7, 0, 12.4, 13.6, 30, 11, c.white);
     m.wedge(s * 27.7, 0, 14, 10.9, 23, 12, c.steel, Math.PI);
-    for (const d of [-7, 7]) {
-      m.cyl(s * 27, d, 18.9, 8.5, 8.5, 3.4, c.dark);
-      m.wedge(s * 27, d, 21, 6.34, 8.4, 3.8, c.team, -s * 0.42);
-      m.cyl(s * 27, d, 22.62, 2.63, 2.63, 0.89, c.glow);
+    // Two independent twin-barrel main cannon turrets per side pod (0/1 left, 2/3 right).
+    for (const [sub, d, z] of [[0, -0.5, 16.5], [1, 13.7, 18.6]]) {
+      const idx = (s < 0 ? 0 : 2) + sub;
+      const wRot = p.weaponRotations?.get(idx) ?? 0;
+      const firing = p.fireWeapon != null ? p.fireWeapon === idx : (p.fireIndex % 4) === idx;
+      const kick = firing ? m.kick * 2.4 : 0;
+      m.group(s * 25.0, d, z, wRot, 0, 0, () => {
+        m.cyl(0, 0, 0, 8.2, 8.2, 2.6, c.dark);
+        m.wedge(0, 0.4, 2.1, 7.2, 8.2, 3.8, c.team);
+        m.box(0, 1.4, 3.6, 3.8, 3.8, 1.2, c.steel);
+        m.group(0, kick, 2.0, 0, 0, 0, () => {
+          for (const bx of [-1.5, 1.5]) {
+            m.rod(bx, -1.5, 0, bx, -11.4, 0, 1.35, c.dark);
+            m.wedge(bx, -5.8, 0.35, 1.7, 6.4, 1.8, c.white);
+            m.box(bx, -11.1, 0, 1.6, 1.5, 1.6, c.black);
+            if (firing && m.flash) m.ball(bx, -12.4, 0, 2.6 * m.flash, 6.2 * m.flash, 2.6 * m.flash, c.hot);
+          }
+        });
+      });
     }
     m.wedge(s * 9.5, -13.5, 16.74, 9.21, 17.12, 6.8, c.team, s * 0.43, 0.28);
     m.wedge(s * 9.5, 11.5, 18.5, 9.1, 14.73, 6.81, c.team, Math.PI - s * 0.43, 0.28);
@@ -305,26 +345,22 @@ Models3D.unit(17, 'war_factory', (m, p, c) => {
       m.box(s * 27, 0, 19.64, 7.4, 4.85, 0.49, c.deep);
       m.wedge(s * 13.4, -5, 18.2, 6.84, 21.62, 6.7, c.white, s * 0.69, 0.17);
       m.wedge(s * 13.4, 5, 18.2, 6.84, 21.62, 6.7, c.white, Math.PI - s * 0.69, 0.17);
+      // Four small corner missile-interceptor mounts (Bone_TurretA_01..04).
+      for (const id of [-13.6, 24.8]) {
+        m.cyl(s * 11.6, id, 20.0, 2.8, 2.8, 1.8, c.dark);
+        m.cyl(s * 11.6, id, 21.2, 1.9, 1.9, 1.1, c.team);
+      }
       m.rod(s * 16, 15, 18, s * 16, 15, 27, 0.61, c.dark);
       m.cyl(s * 16, 15, 27, 1.31, 1.31, 1.2, c.hot);
     }
   }
-  m.group(0, -9, 19.1, p.turret, 0, 0, () => {
-    m.cyl(0, 0, 0, 19, 19, 3.56, c.dark);
-    m.cone(0, 0, 2.41, 16.5, 16.5, 4.21, c.deep);
-    m.wedge(0, 2.74, 4.42, 14.65, 12.5, 3.7, c.team);
-    m.box(0, 4.29, 6.07, 7.21, 4.87, 0.82, c.steel);
-    m.group(0, m.kick * 3.76, 4.42, 0, 0, 0, () => {
-      m.wedge(0, -8.52, 0, 6.91, 17.84, 3.43, c.dark);
-      m.box(0, -16.9, 0, 2.81, 14.72, 1.74, c.steel);
-      m.wedge(0, -23.7, 0, 4.29, 6.41, 3.3, c.black);
-      if (m.detail) {
-        m.box(0, -26.91, 0, 1.31, 0.47, 0.74, c.glow);
-        for (let i = 0; i < 6; i++) m.box(0, -14 + i * 1.92, 1.44, 3.6, 0.84, 0.55, c.mid);
-      }
-      if (m.flash) m.ball(0, -27.6, 0, 7 * m.flash, 13 * m.flash, 7 * m.flash, c.hot);
-    });
-  });
+  // Stowed transverse production gantry arm across the forward deck (native prefab).
+  m.cyl(-7.5, -8.5, 19.4, 10.4, 10.4, 2.8, c.dark);
+  m.cone(-7.5, -8.5, 21.2, 7.8, 7.8, 2.2, c.team);
+  m.box(1.5, -8.5, 21.8, 26.0, 4.8, 2.8, c.dark);
+  m.box(2.5, -8.5, 23.0, 21.0, 3.2, 1.6, c.steel);
+  m.box(10.8, -8.5, 22.8, 5.8, 3.8, 2.2, c.team);
+  if (m.detail) m.box(-8.0, -8.5, 23.6, 3.6, 2.2, 1.2, c.gold);
 });
 
 Models3D.unit(18, 'wraith', (m, p, c) => {
@@ -365,7 +401,7 @@ Models3D.unit(18, 'wraith', (m, p, c) => {
     for (let i = 0; i < 8; i++) {
       const a = (i - 3.5) * Math.PI / 6;
       const x = Math.sin(a), d = -Math.cos(a);
-      const active = (p.fireSlot ?? p.fireIndex % 8) === i;
+      const active = (p.fireWeapon ?? p.fireSlot ?? p.fireIndex % 8) === i;
       m.box(6.4 * x, 6.4 * d, -1.6, 1.78, 5.7, 1.9, c.dark, a);
       m.ball(9 * x, 9 * d, -2, 1.55, 1.55, 1.55 + (active ? m.flash * 4 : 0), c.glow);
     }
@@ -525,6 +561,20 @@ Models3D.unit(21, 'sabertooth', (m, p, c) => {
     m.wedge(s * 6.16, 0.31, 3.51, 7.11, 7.33, 4.83, c.white, 0, -0.19);
     m.cyl(s * 8.34, 0.92, 5.54, 2.7, 2.7, 2.19, c.team);
     m.cyl(s * 8.34, 0.92, 6.62, 1.57, 1.57, 0.61, c.deep);
+    // Outrigger and rotating secondary armament turret (Tech_Cannon_L03/R03, weapons 4/5).
+    m.box(s * 9.3, 1.1, 3.2, 2.6, 1.4, 1.2, c.pale);
+    const sideWeapon = s < 0 ? 4 : 5;
+    const sideRot = p.weaponRotations?.get(sideWeapon) ?? 0;
+    const sideFiring = p.fireSkillId === 21003 && p.fireWeapon === sideWeapon;
+    const sideKick = sideFiring ? m.kick * 0.9 : 0;
+    m.group(s * 10.4, 1.1, 3.2, sideRot, 0, 0, () => {
+      m.cyl(0, 0, 0, 2.5, 2.5, 2.1, c.dark);
+      m.cyl(0, 0, 1.15, 2.2, 2.2, 0.8, c.team);
+      m.box(0, 0.9, 0.2, 1.4, 1.6, 1.4, c.steel);
+      m.box(0, -2.1 + sideKick, 0.25, 1.1, 4.4, 1.1, c.team);
+      m.cyl(0, -4.3 + sideKick, 0.25, 0.65, 0.65, 0.7, c.black, 0, Math.PI / 2);
+      if (sideFiring && m.flash) m.ball(0, -4.8 + sideKick, 0.25, 1.6 * m.flash, 4.2 * m.flash, 1.6 * m.flash, c.hot);
+    });
     m.box(s * 2.99, 6, 5.19, 1.01, 6.85, 1.94, c.team);
     if (m.detail) {
       for (let i = 0; i < 4; i++) {
@@ -544,8 +594,9 @@ Models3D.unit(21, 'sabertooth', (m, p, c) => {
       m.box(0, 0.42, 3.99, 1.27, 0.37, 0.22, c.team);
     }
     for (const s of [-1, 1]) {
-      const active = p.fireIndex % 2 === (s > 0 ? 1 : 0);
-      const d = m.kick * (active ? 2.12 : 0.12);
+      const mainShot = p.fireSkillId == null || p.fireSkillId === 21001;
+      const active = mainShot && (p.fireWeapon === 0 ? s < 0 : p.fireWeapon === 2 ? s > 0 : p.fireIndex % 2 === (s > 0 ? 1 : 0));
+      const d = mainShot ? m.kick * (active ? 2.12 : 0.12) : 0;
       const x = s * 2.91;
       m.wedge(x, d - 0.97, 2.3, 2.39, 8.74, 3.01, c.team, Math.PI);
       m.box(x, d - 0.89, 3.36, 0.67, 7.68, 0.28, c.deep, 0, -0.1);
@@ -598,8 +649,10 @@ Models3D.unit(22, 'typhoon', (m, p, c) => {
         m.box(s * 4.14, -2.19, 1.63, 2.64, 3.23, 1.52, c.deep);
         for (let i = 0; i < 3; i++) m.box(s * 8.24, -0.84, 0.28 + i * 0.7, 0.53, 2.5, 0.27, c.deep);
       }
-      const spin = p.fireAge < 0.55 ? s * p.t * 37 : 0;
-      m.group(s * 4.16, m.kick * 0.44, 0, 0, 0, spin, () => {
+      const mainShot = p.fireSkillId == null || p.fireSkillId === 22001;
+      const active = mainShot && (p.fireWeapon === 0 ? s < 0 : p.fireWeapon === 2 ? s > 0 : true);
+      const spin = mainShot && p.fireAge < 0.55 ? s * p.t * 37 : 0;
+      m.group(s * 4.16, active ? m.kick * 0.44 : 0, 0, 0, 0, spin, () => {
         m.cyl(0, -3.46, 0, 3.2, 3.2, 3.23, c.dark, 0, Math.PI / 2);
         for (let i = 0; i < 5; i++) {
           const a = i * 2 * Math.PI / 5;
@@ -608,11 +661,12 @@ Models3D.unit(22, 'typhoon', (m, p, c) => {
           if (m.detail) m.rod(x, -10.06, h, x, -10.28, h, 0.38, c.black);
         }
         m.cyl(0, -8.85, 0, 2.72, 2.72, 1.21, c.pale, 0, Math.PI / 2);
-        if (m.flash) m.ball(0, -10.53, 0.84, 1.6 * m.flash, 6 * m.flash, 1.6 * m.flash, c.hot);
+        if (active && m.flash) m.ball(0, -10.53, 0.84, 1.6 * m.flash, 6 * m.flash, 1.6 * m.flash, c.hot);
       });
     }
     m.cyl(6.42, -1.27, 4.84, 1.07, 1.07, 4.73, c.pale, 0, Math.PI / 2);
     m.cone(6.42, -4.34, 4.84, 1.07, 1.07, 1.47, c.team, 0, Math.PI / 2);
+    if (p.fireSkillId === 22003 && m.flash) m.ball(6.42, -5.2, 4.84, 1.8 * m.flash, 4.8 * m.flash, 1.8 * m.flash, c.hot);
     if (m.detail) rearGrille3D(m, c, 0, 4.33, -0.05, 8.4, 3.7);
   });
 });
