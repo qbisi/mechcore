@@ -132,7 +132,7 @@ const makeElement = (tag = 'div', id = '') => {
   return el;
 };
 
-function bootLivePlayer({ rounds, fetchImpl }) {
+function bootLivePlayer({ rounds, fetchImpl, autoplay = false }) {
   const elements = new Map();
   const getEl = (id) => {
     if (!elements.has(id)) elements.set(id, makeElement('div', id));
@@ -147,7 +147,7 @@ function bootLivePlayer({ rounds, fetchImpl }) {
   getEl('arsenal-assets').textContent = JSON.stringify({ skills: {}, equipment: {}, images: {} });
   getEl('tower-assets').textContent = readFileSync(new URL('../public/player/tower-cards.json', import.meta.url), 'utf8');
   const optAutoplay = makeElement('input', 'opt-autoplay');
-  optAutoplay.checked = true;
+  optAutoplay.checked = autoplay;
   elements.set('opt-autoplay', optAutoplay);
   const speedEl = makeElement('select', 'speed');
   speedEl.append(...['0.5', '1', '2', '4'].map((v) => Object.assign(makeElement('option'), { value: v })));
@@ -509,27 +509,255 @@ test('next-round navigation retries the failed round instead of skipping it', as
   assert.equal(player.roundIndex, 1);
 });
 
-for (const paused of [false, true]) {
-  test(`cancelling a round load preserves ${paused ? 'paused' : 'playing'} state`, async () => {
+test('player-stage.html leaves #opt-autoplay unchecked by default', () => {
+  const html = readFileSync(new URL('../public/player-stage.html', import.meta.url), 'utf8');
+  const match = html.match(/<input\b[^>]*\bid="opt-autoplay"[^>]*>/);
+  assert.ok(match, 'expected #opt-autoplay input in player-stage.html');
+  assert.doesNotMatch(match[0], /\bchecked\b/);
+});
+
+for (const autoplay of [false, true]) {
+  test(`jumping to a cached different round while playing ${autoplay ? 'keeps playing' : 'pauses'} when opt-autoplay is ${autoplay ? 'on' : 'off'}`, async () => {
     const timelines = [makeTimeline(1, 100), makeTimeline(2, 100)];
-    const gate = deferred();
-    const { player, advance } = bootLivePlayer({
+    const { player, getEl, advance } = bootLivePlayer({
       rounds: timelines,
-      fetchImpl: () => gate.promise,
+      autoplay,
+      fetchImpl: async () => ({ ok: true, json: async () => timelines[1] }),
     });
-    if (paused) player.pause();
-    const pending = player.selectRound(1);
-    player.selectRound(0);
-    const before = player.playhead;
+    await flushMicrotasks();
+    assert.equal(player.rounds[1]?.round, 2);
+
     advance(1000);
-    if (paused) assert.equal(player.playhead, before);
-    else assert.ok(player.playhead > before);
-    gate.resolve({ ok: true, json: async () => timelines[1] });
-    await pending;
-    assert.equal(player.roundIndex, 0, 'the cancelled request must not switch rounds later');
-    assert.equal(player.rounds[1].round, 2, 'the cancelled request can still populate the cache');
+    assert.ok(player.playhead > 0);
+    assert.equal(getEl('play').classList.contains('playing'), true);
+    assert.equal(getEl('play').getAttribute('aria-label'), 'Pause');
+
+    const syncResult = player.selectRound(1);
+    assert.equal(syncResult, undefined);
+    assert.equal(player.roundIndex, 1);
+    assert.equal(player.playhead, 0);
+    assert.equal(getEl('play').classList.contains('playing'), autoplay);
+    assert.equal(getEl('play').getAttribute('aria-label'), autoplay ? 'Pause' : 'Play');
+
+    advance(1100);
+    if (autoplay) {
+      assert.ok(player.playhead > 0);
+      assert.equal(getEl('play').classList.contains('playing'), true);
+      assert.equal(getEl('play').getAttribute('aria-label'), 'Pause');
+    } else {
+      assert.equal(player.playhead, 0);
+      assert.equal(getEl('play').classList.contains('playing'), false);
+      assert.equal(getEl('play').getAttribute('aria-label'), 'Play');
+    }
   });
 }
+
+for (const autoplay of [false, true]) {
+  test(`jumping to an uncached different round while playing lands ${autoplay ? 'playing' : 'paused'} when opt-autoplay is ${autoplay ? 'on' : 'off'}`, async () => {
+    const timelines = [makeTimeline(1, 100), makeTimeline(2, 100)];
+    const gate = deferred();
+    const { player, getEl, advance } = bootLivePlayer({
+      rounds: timelines,
+      autoplay,
+      fetchImpl: () => gate.promise,
+    });
+
+    advance(1000);
+    const before = player.playhead;
+    assert.ok(before > 0);
+    assert.equal(getEl('play').classList.contains('playing'), true);
+    assert.equal(getEl('play').getAttribute('aria-label'), 'Pause');
+
+    const pending = player.selectRound(1);
+    assert.equal(getEl('play').classList.contains('playing'), false);
+    assert.equal(getEl('play').getAttribute('aria-label'), 'Play');
+    advance(1100);
+    assert.equal(player.playhead, before);
+
+    gate.resolve({ ok: true, json: async () => timelines[1] });
+    await pending;
+    assert.equal(player.roundIndex, 1);
+    assert.equal(player.playhead, 0);
+    assert.equal(getEl('play').classList.contains('playing'), autoplay);
+    assert.equal(getEl('play').getAttribute('aria-label'), autoplay ? 'Pause' : 'Play');
+
+    advance(1200);
+    if (autoplay) {
+      assert.ok(player.playhead > 0);
+      assert.equal(getEl('play').classList.contains('playing'), true);
+      assert.equal(getEl('play').getAttribute('aria-label'), 'Pause');
+    } else {
+      assert.equal(player.playhead, 0);
+      assert.equal(getEl('play').classList.contains('playing'), false);
+      assert.equal(getEl('play').getAttribute('aria-label'), 'Play');
+    }
+  });
+}
+
+test('jumping to a different round while already paused stays paused even when opt-autoplay is on', async () => {
+  const timelines = [makeTimeline(1, 100), makeTimeline(2, 100), makeTimeline(3, 100)];
+  const gates = new Map();
+  const { player, getEl, advance } = bootLivePlayer({
+    rounds: timelines,
+    autoplay: true,
+    fetchImpl: (url) => {
+      const gate = deferred();
+      gates.set(url, gate);
+      return gate.promise;
+    },
+  });
+  await flushMicrotasks();
+
+  // Populate cache for round 2 (/api/round/1) while leaving round 3 (/api/round/2) uncached.
+  gates.get('/api/round/1').resolve({ ok: true, json: async () => timelines[1] });
+  await flushMicrotasks();
+  assert.equal(player.rounds[1]?.round, 2);
+  assert.equal(player.rounds[2], null);
+
+  player.pause();
+  advance(1000);
+  assert.equal(getEl('play').classList.contains('playing'), false);
+  assert.equal(getEl('play').getAttribute('aria-label'), 'Play');
+
+  // Cached jump stays paused.
+  player.selectRound(1);
+  assert.equal(player.roundIndex, 1);
+  assert.equal(getEl('play').classList.contains('playing'), false);
+  assert.equal(getEl('play').getAttribute('aria-label'), 'Play');
+  advance(1100);
+  assert.equal(player.playhead, 0);
+
+  // Uncached jump stays paused after fetch completes.
+  const pending = player.selectRound(2);
+  gates.get('/api/round/2').resolve({ ok: true, json: async () => timelines[2] });
+  await pending;
+  assert.equal(player.roundIndex, 2);
+  assert.equal(getEl('play').classList.contains('playing'), false);
+  assert.equal(getEl('play').getAttribute('aria-label'), 'Play');
+  advance(1200);
+  assert.equal(player.playhead, 0);
+});
+
+for (const autoplay of [false, true]) {
+  test(`resuming playback while an uncached round is loading lands ${autoplay ? 'playing' : 'paused'} when opt-autoplay is ${autoplay ? 'on' : 'off'}`, async () => {
+    const timelines = [makeTimeline(1, 100), makeTimeline(2, 100)];
+    const gate = deferred();
+    const { player, getEl, advance } = bootLivePlayer({
+      rounds: timelines,
+      autoplay,
+      fetchImpl: () => gate.promise,
+    });
+
+    player.pause();
+    advance(1000);
+    const pending = player.selectRound(1);
+    getEl('play').dispatchEvent({ type: 'click' });
+
+    gate.resolve({ ok: true, json: async () => timelines[1] });
+    await pending;
+    assert.equal(player.roundIndex, 1);
+    assert.equal(player.playhead, 0);
+    assert.equal(getEl('play').classList.contains('playing'), autoplay);
+    assert.equal(getEl('play').getAttribute('aria-label'), autoplay ? 'Pause' : 'Play');
+
+    advance(1100);
+    if (autoplay) assert.ok(player.playhead > 0);
+    else assert.equal(player.playhead, 0);
+  });
+}
+
+for (const autoplay of [false, true]) {
+  for (const paused of [false, true]) {
+    test(`cancelling a round load preserves ${paused ? 'paused' : 'playing'} state when opt-autoplay is ${autoplay ? 'on' : 'off'}`, async () => {
+      const timelines = [makeTimeline(1, 100), makeTimeline(2, 100)];
+      const gate = deferred();
+      const { player, getEl, advance } = bootLivePlayer({
+        rounds: timelines,
+        autoplay,
+        fetchImpl: () => gate.promise,
+      });
+      if (paused) player.pause();
+      const pending = player.selectRound(1);
+      player.selectRound(0);
+      assert.equal(getEl('play').classList.contains('playing'), !paused);
+      assert.equal(getEl('play').getAttribute('aria-label'), paused ? 'Play' : 'Pause');
+      const before = player.playhead;
+      advance(1000);
+      if (paused) assert.equal(player.playhead, before);
+      else assert.ok(player.playhead > before);
+      gate.resolve({ ok: true, json: async () => timelines[1] });
+      await pending;
+      assert.equal(player.roundIndex, 0, 'the cancelled request must not switch rounds later');
+      assert.equal(player.rounds[1].round, 2, 'the cancelled request can still populate the cache');
+    });
+  }
+}
+
+test('reaching the end of a round pauses when opt-autoplay is off and advances when opt-autoplay is on', async () => {
+  // Autoplay OFF: pauses at the end of round 1 without advancing.
+  {
+    const timelines = [makeTimeline(1, 4), makeTimeline(2, 100)];
+    const { player, getEl, advance } = bootLivePlayer({
+      rounds: timelines,
+      autoplay: false,
+      fetchImpl: async () => ({ ok: true, json: async () => timelines[1] }),
+    });
+    await flushMicrotasks();
+    player.seek(player.endTick);
+    advance(1000);
+    assert.equal(player.roundIndex, 0);
+    assert.equal(player.playhead, player.endTick);
+    assert.equal(getEl('play').classList.contains('playing'), false);
+    assert.equal(getEl('play').getAttribute('aria-label'), 'Play');
+    advance(1100);
+    assert.equal(player.roundIndex, 0);
+    assert.equal(player.playhead, player.endTick);
+  }
+
+  // Autoplay ON with cached next round: advances and continues playing.
+  {
+    const timelines = [makeTimeline(1, 4), makeTimeline(2, 100)];
+    const { player, getEl, advance } = bootLivePlayer({
+      rounds: timelines,
+      autoplay: true,
+      fetchImpl: async () => ({ ok: true, json: async () => timelines[1] }),
+    });
+    await flushMicrotasks();
+    assert.equal(player.rounds[1]?.round, 2);
+    player.seek(player.endTick);
+    advance(1000);
+    assert.equal(player.roundIndex, 1);
+    assert.equal(player.playhead, 0);
+    assert.equal(getEl('play').classList.contains('playing'), true);
+    assert.equal(getEl('play').getAttribute('aria-label'), 'Pause');
+    advance(1100);
+    assert.ok(player.playhead > 0);
+  }
+
+  // Autoplay ON with uncached next round: fetches and resumes playing once loaded.
+  {
+    const timelines = [makeTimeline(1, 4), makeTimeline(2, 100)];
+    const gate = deferred();
+    const { player, getEl, advance } = bootLivePlayer({
+      rounds: timelines,
+      autoplay: true,
+      fetchImpl: () => gate.promise,
+    });
+    player.seek(player.endTick);
+    advance(1000);
+    assert.equal(player.roundIndex, 0);
+    assert.equal(getEl('play').classList.contains('playing'), false);
+    assert.equal(getEl('play').getAttribute('aria-label'), 'Play');
+    gate.resolve({ ok: true, json: async () => timelines[1] });
+    await flushMicrotasks();
+    assert.equal(player.roundIndex, 1);
+    assert.equal(player.playhead, 0);
+    assert.equal(getEl('play').classList.contains('playing'), true);
+    assert.equal(getEl('play').getAttribute('aria-label'), 'Pause');
+    advance(1100);
+    assert.ok(player.playhead > 0);
+  }
+});
 
 test('match opening actions render in deploy-panel with flank, level, supply deltas, and toggle', () => {
   const round = makeTimeline(2, 100);
