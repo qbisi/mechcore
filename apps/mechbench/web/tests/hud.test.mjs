@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 const {HudFrame}=vm.runInNewContext(
-  readFileSync(new URL('../web/hud.js',import.meta.url),'utf8')+'\n({HudFrame})',{Math});
+  readFileSync(new URL('../public/player/hud.js',import.meta.url),'utf8')+'\n({HudFrame})',{Math});
 
 test('names show 30 graphemes without splitting combining marks or emoji',()=>{
   for(const character of ['a','\u754c','e\u0301','👨‍👩‍👧‍👦']) {

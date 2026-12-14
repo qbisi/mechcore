@@ -13,7 +13,6 @@ libc.workspace = true
 mechcore-document = { workspace = true, features = ["convert"] }
 mechcore-engine.workspace = true
 mechcore-mcfr.workspace = true
-mechcore-player.workspace = true
 mechcore-protocol.workspace = true
 mechcore-simulation = { workspace = true, features = ["parallel"] }
 pprof = { version = "0.15", default-features = false, features = ["flamegraph"] }

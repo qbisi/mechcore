@@ -2,7 +2,7 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-const code=name=>readFileSync(new URL(`../web/${name}.js`,import.meta.url),'utf8');
+const code=name=>readFileSync(new URL(`../public/player/${name}.js`,import.meta.url),'utf8');
 const {ScoreSettlement,SnapshotContext}=vm.runInNewContext(
   `${code('snapshot')}\n${code('settlement')}\n({ScoreSettlement,SnapshotContext})`,{Math});
 const source=(unit,team,score)=>({unit,team,score,x:unit*100,y:0,z:100});

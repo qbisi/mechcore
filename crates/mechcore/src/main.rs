@@ -8,7 +8,6 @@ mod difference;
 mod format;
 mod game;
 mod kind;
-mod play;
 mod profile;
 mod query;
 mod rpc;
@@ -37,9 +36,6 @@ fn usage(program: &str) {
     eprintln!(
         "       {program} query <file>... (--sql <sql> | --sql-file <path> | --query <name> | --schema) [--param name=value] [--no-cache]"
     );
-    eprintln!(
-        "       {program} play <file> [--seed <i32>] [--port <u16>] [--no-open] [--no-cache]"
-    );
     eprintln!("       {program} format <document.yaml> [--write] [--expanded]");
     eprintln!("       {program} upgrade <document.yaml> [--round <n>] [--write] [--expanded]");
     eprintln!(
@@ -57,7 +53,7 @@ fn usage(program: &str) {
     eprintln!("       {program} shell");
     eprintln!();
     eprintln!("verify reads paths from stdin when no files are given.");
-    eprintln!("convert, diff, query, play and solve accept --format json|yaml|text.");
+    eprintln!("convert, diff, query and solve accept --format json|yaml|text.");
     eprintln!("See docs/spec/mechcore/cli.md for supported options and output formats.");
 }
 
@@ -85,7 +81,6 @@ pub(crate) fn dispatch(command: &str, arguments: Args) -> Option<Outcome> {
         "convert" => convert::run(arguments),
         "diff" => diff::run(arguments),
         "query" => query::run(arguments),
-        "play" => play::run(arguments),
         "format" => format::run(arguments),
         "upgrade" => upgrade::run(arguments),
         "arena" => arena::run(arguments),

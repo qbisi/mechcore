@@ -279,7 +279,7 @@ red: {{reactor_core: 1500}}
 }
 
 #[test]
-fn upgrade_convert_and_play_old_match_with_supply_top_up() {
+fn upgrade_and_convert_old_match_with_supply_top_up() {
     let dir = tempfile::tempdir().unwrap();
     let match_path = dir.path().join("old_match.yaml");
     fs::write(&match_path, sample_old_match_yaml()).unwrap();
@@ -359,21 +359,21 @@ fn upgrade_convert_and_play_old_match_with_supply_top_up() {
     let layout_yaml = String::from_utf8(layout_out.stdout).unwrap();
     assert!(layout_yaml.contains("basic_amplifying_core"));
 
-    // `convert --to html` exercises the `play` old-build match path cleanly.
-    let html_path = dir.path().join("playback.html");
-    let html_out = mechcore()
+    // `convert --to fight` exercises simulating an upgraded old-build match round cleanly.
+    let fight_path = dir.path().join("upgraded_fight.yaml");
+    let fight_out = mechcore()
         .args(["convert"])
         .arg(&match_path)
-        .args(["--to", "html"])
-        .arg(&html_path)
+        .args(["--to", "fight"])
+        .arg(&fight_path)
         .output()
         .unwrap();
     assert!(
-        html_out.status.success(),
+        fight_out.status.success(),
         "{}",
-        String::from_utf8_lossy(&html_out.stderr)
+        String::from_utf8_lossy(&fight_out.stderr)
     );
-    assert!(html_path.exists());
+    assert!(fight_path.exists());
 
     // `convert --to grbr` refuses old-build match.
     let grbr_path = dir.path().join("out.grbr");

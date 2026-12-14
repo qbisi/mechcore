@@ -29,7 +29,7 @@ jobs:
       # `assets/models/` is the player's sprites exported as SVG, so a sprite changed
       # without its files fails here. Node comes with the runner.
       - run: node scripts/player/export-models.mjs --check
-      - run: node --test crates/player/tests/*.test.mjs
+      - run: node --test apps/mechbench/web/tests/*.test.mjs
       # Game-free standard-library unit tests for repository scripts.
       - run: python3 -m unittest discover -s scripts -p 'test_*.py'
       - run: python3 -m unittest discover -s scripts/corpus -p 'test_*.py'

@@ -3,7 +3,7 @@
 
     uv run --with UnityPy==1.25.3 --with fonttools --with brotli python scripts/player/hud-font.py
 
-Writes crates/player/web/hud-font.css. Only numeric glyphs and original font
+Writes apps/mechbench/web/public/player/hud-font.css. Only numeric glyphs and original font
 metadata are retained. No UI artwork is copied. --check compares the result
 without changing it and requires the installed game.
 """
@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import build_data
 
 ROOT = Path(__file__).resolve().parents[2]
-OUTPUT = ROOT / 'crates/player/web/hud-font.css'
+OUTPUT = ROOT / 'apps/mechbench/web/public/player/hud-font.css'
 
 def arguments(parser):
     parser.add_argument('--check', action='store_true')

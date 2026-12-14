@@ -2,7 +2,7 @@
 
     uv run --with UnityPy --with pillow --with numpy python3 scripts/player/model-views.py [sprite...]
 
-Each sprite in `crates/player/web/sprites.js` is drawn after one model of the
+Each sprite in `apps/mechbench/web/public/player/sprites.js` is drawn after one model of the
 installed game, seen from straight above. A model is not one mesh: a unit's
 prefab is a hierarchy of transforms whose renderers hold its parts, and a
 skinned body leaves its weapons and limbs wherever its bind pose puts them
@@ -105,7 +105,7 @@ READY = {
     "hacker": "Idle",
     "arclight": "Idle",
 }
-SIZES = Path(__file__).resolve().parents[2] / "crates/player/web/model-sizes.js"
+SIZES = Path(__file__).resolve().parents[2] / "apps/mechbench/web/public/player/model-sizes.js"
 BUILDINGS = {
     "defensive_wall": ("sharedassets0.assets", "Construction_Default_1", None, 0.0),
     "anti_armor_turret": ("sharedassets0.assets", "Construction_Default_2", None, 0.0),

@@ -33,7 +33,7 @@ cards (`retired.json`). Strict commands (`verify`, `rpc`, `solve`, `arena`) acce
 only `GAME_VERSION` (or omitted build); `format` formats older builds syntactically
 without changing their `build` or entities; `upgrade` explicitly migrates older
 `layout`, `fight`, and `match` documents to `GAME_VERSION` ([upgrade.md](upgrade.md));
-`convert` and `play` transparently apply the same upgrade projection (including
+`convert` transparently applies the same upgrade projection (including
 round-opening supply top-up for replayed actions) when given older-build inputs.
 Native `.grbr` conversion targets `GAME_VERSION`.
 
@@ -90,21 +90,19 @@ a bot over the shared bidirectional RPC protocol ([solve.md](solve.md)).
 | `action` | a YAML document stating `kind: action` |
 | `mcfr` | the ZIP local file header an [MCFR](../mcfr/mcfr.md) opens with |
 | `grbr` | the serialization header .NET's `BinaryFormatter` writes, which a native replay opens with |
-| `html` | a self-contained player HTML page opening with `<!doctype html>` |
 
 A YAML document that names no kind, or one this binary does not read, is
 refused rather than guessed at.
 
-| Kind | `verify` | `convert --to` | `diff` | `query` | `play` | `format` | `upgrade` |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| `layout` | yes | `grbr` (transcode), `mcfr` (computation), `fight` (computation), `html` (computation) | yes | — | yes (computation) | yes | yes |
-| `fight` | yes | `layout` (projection), `grbr` (transcode), `mcfr` (computation), `html` (computation) | yes | — | yes (computation) | yes | yes |
-| `match` | yes | `grbr` (transcode), `layout` (projection), `fight`, `mcfr`, and `html` (computation) | — | — | yes (computation) | yes | yes |
-| `state` | — | — | — | — | — | — | — |
-| `action` | — | — | — | — | — | — | — |
-| `mcfr` | yes | `fight`, `layout`, and `html` (projection), `grbr` (transcode) | yes | yes | yes | — | — |
-| `grbr` | — | `match` (transcode), `layout` (projection), `mcfr`, `fight`, and `html` (computation) | — | — | yes (computation) | — | — |
-| `html` | — | — | — | — | — | — | — |
+| Kind | `verify` | `convert --to` | `diff` | `query` | `format` | `upgrade` |
+| --- | --- | --- | --- | --- | --- | --- |
+| `layout` | yes | `grbr` (transcode), `mcfr` (computation), `fight` (computation) | yes | — | yes | yes |
+| `fight` | yes | `layout` (projection), `grbr` (transcode), `mcfr` (computation) | yes | — | yes | yes |
+| `match` | yes | `grbr` (transcode), `layout` (projection), `fight` and `mcfr` (computation) | — | — | yes | yes |
+| `state` | — | — | — | — | — | — |
+| `action` | — | — | — | — | — | — |
+| `mcfr` | yes | `fight` and `layout` (projection), `grbr` (transcode) | yes | yes | — | — |
+| `grbr` | — | `match` (transcode), `layout` (projection), `mcfr` and `fight` (computation) | — | — | — | — |
 
 A state and an action are verified inside a match. A standalone state also takes
 `solve` and stateless `rpc` operations.
@@ -142,7 +140,7 @@ talks to it:
 ```
 
 `verify` writes one JSON object per file, one per line in input order. For reports,
-`convert`, `diff`, `query`, `play` and `solve` accept `--format`. The default
+`convert`, `diff`, `query` and `solve` accept `--format`. The default
 is `json`. Use `yaml` for a YAML rendering or `text` where the operation
 provides a human-readable summary.
 
@@ -276,7 +274,7 @@ can still have changes that need review.
 YAML documents when converting to `match`, `layout`, or `fight` (for `fight`,
 expanding both deterministic input `sub_effects` and full entity-level
 `outcome`). Passing
-`--expanded` to `mcfr`, `grbr`, or `html` conversions is a `usage` failure.
+`--expanded` to `mcfr` or `grbr` conversions is a `usage` failure.
 Without `--force` an existing
 destination is refused, because a conversion that silently replaced a file
 would make a document's provenance unrecoverable; the input is read, never
@@ -288,7 +286,7 @@ positive limit on compute workers for that fight. The default is one.
 The limit is capped at the parallelism available to the process. Small
 groups of units run serially, and the recording thread is separate.
 Changing this limit preserves the fight and its content hash. Passing
-`--parallel` to a projection, transcode, HTML conversion or the game is
+`--parallel` to a projection, transcode or the game is
 a `usage` failure.
 
 **`grbr` to `match`, a transcode.** Reads a native replay and writes the match
@@ -445,16 +443,6 @@ releases at the same position remain distinct.
 `convert --to mcfr` does and with the same `--seed`, and reads the recording it
 makes as `mcfr` to `fight` does. Its `source` names the backend that fought it:
 `simulator` by default or `game` with `--backend game`.
-
-**To `html` (`layout`, `fight`, `match`, `grbr` as computation; `mcfr` as projection).**
-Writes one self-contained offline HTML player page to `<out>` (`mechcore convert <in> --to html <out.html>`),
-embedding all selected timelines, sprites, panels, and styles with no external
-requests. Requires `<out>` and refuses `--backend` (conversion runs locally in
-the binary; `--force` replaces an existing file). `--seed` overrides a layout's
-seed, and `--round` selects a single playable round from a `match` or `grbr`
-(without `--round`, multi-round matches and match GRBRs include every completed
-deployment). Answers `schema: "mechcore.convert-html-result"` with `from`,
-`to: "html"`, `backend`, `output`, `ticks`, optional `rounds`, and `seed`/`seed_source`.
 
 ## `diff`
 
@@ -619,57 +607,6 @@ cannot be written is read in memory, which standard error says.
 from `meta.json`'s settlement object. They have no tick column. Formation
 experience and maximum retain Q32.32 encoding and can be read with `q32()`;
 core damage is the opposing team's score. `--schema` lists these views.
-
-## `play`
-
-`play <file> [--seed <i32>] [--port <u16>] [--no-open] [--no-cache]` runs a
-foreground local HTTP playback engine backed by `mechcore` for a `layout`,
-`fight`, `match`, `mcfr`, or `grbr`. It loads or simulates round 0 first, binds
-`127.0.0.1:<port>` (`0` selects a free port), emits a single-line startup report
-(`schema: "mechcore.play-result"`, `input`, `kind`, `producer`, `url`, `rounds`,
-`ticks` of round 0, optional `seed`/`seed_source`, `cached`, `opened`) and
-flushes standard output, then serves the UI until interrupted (`SIGINT` /
-`SIGTERM`). `--no-open` skips asking the system browser (`open`, `xdg-open`,
-or `start`) to open `<url>`; a browser launch failure prints to standard error
-without failing the command. Exporting a standalone offline HTML file is
-handled by `mechcore convert <in> --to html <out.html>`.
-
-On multi-round `match` and `grbr` inputs, round 0 opens immediately (`GET /`
-serves the initial timeline and pre-collected panel catalogs for all rounds)
-while a background worker decodes and simulates rounds `1..N` sequentially.
-Switching in the UI to an uncached round requests `GET /api/round/<i>` and
-prioritizes that round ahead of the background queue; `GET /api/status` reports
-each round's `ready` and `failed` status. Conceded turns and a trailing state
-without decisions are excluded just as in `convert --to layout --round`, and a
-match or replay with no playable round is refused before binding.
-
-Computed round timelines are cached in memory and on disk under
-`MECHCORE_PLAY_CACHE` (defaulting to `/tmp/mechcore-play`), keyed by round
-content and the current binary build fingerprint so repeated invocations reuse
-already-simulated rounds (`cached: true`). `--no-cache` keeps rounds in memory
-only for the active session. `--seed` overrides a `layout`'s seed and is a usage
-error for every other input kind (`fight`, `match`, `mcfr`, `grbr`), which supply
-their own seed or recorded outcome.
-
-Inside the player, the round dropdown immediately left of speed selects a round
-at its initial frame (`window.player.startTick`) while retaining speed
-(`0.5×`, `1.0×`, `2.0×`, `4.0×`) and playback state; `Autoplay next round`
-advances across rounds after score settlement. Recordings with `unit_pose`
-channels draw recorded animation clips while simulator fights animate from
-motion and cues, frame `0` (`S(0)`) displays the opening state with
-round-level deployment markers parsed from `opening` / `rosters` /
-`deployments`, and the presentation tail settles survivor scores onto
-the opposing core.
-
-Both live and offline pages start in 2D unless the URL ends with `#3d`.
-The view buttons or V switch between 2D and 3D without moving the playhead
-or changing playback state. The selected view carries across rounds.
-Right-drag or Shift-drag orbits the 3D board. Dragging up raises the view
-toward overhead. R resets the camera. When
-WebGL 2 is unavailable or lost, the page uses 2D. Download pauses at the
-current integer frame and saves SVG in 2D or PNG in 3D.
-`window.player.snapshot(frame)` returns a deterministic top-down SVG in
-either mode.
 
 ## `format`
 

@@ -3,7 +3,7 @@ import vm from 'node:vm';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const source = (name) => readFileSync(new URL(`../web/${name}.js`, import.meta.url), 'utf8');
+const source = (name) => readFileSync(new URL(`../public/player/${name}.js`, import.meta.url), 'utf8');
 const { TerrainEffects, SnapshotContext } = vm.runInNewContext(
   `${source('snapshot')}\n${source('terrain')}\n({ TerrainEffects, SnapshotContext });`, { Math });
 

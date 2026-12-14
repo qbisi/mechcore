@@ -740,7 +740,6 @@ dependencies = [
  "mechcore-document",
  "mechcore-engine",
  "mechcore-mcfr",
- "mechcore-player",
  "mechcore-protocol",
  "mechcore-simulation",
  "pprof",
@@ -809,18 +808,6 @@ dependencies = [
  "serde_json",
  "tempfile",
  "zip",
-]
-
-[[package]]
-name = "mechcore-player"
-version = "0.1.0"
-dependencies = [
- "mechcore-document",
- "mechcore-engine",
- "mechcore-mcfr",
- "mechcore-simulation",
- "serde",
- "serde_json",
 ]
 
 [[package]]

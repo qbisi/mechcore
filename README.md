@@ -1,23 +1,22 @@
 # mechcore
 
-A deterministic Mechabellum simulator, recording toolkit, and battle player.
+A deterministic Mechabellum simulator and recording toolkit.
 
 ![Rhino Whirlwind in the battle player at tick 178](assets/demo.svg)
 
-Play a pinned corpus round locally in the battle player (serves live over HTTP,
-or export standalone offline HTML with `convert --to html`):
+Interactive battle playback and the 3D/2D unit codex live in the separate
+[`apps/mechbench`](apps/mechbench/README.md) workbench (single-binary local web
+server and Tauri desktop app) built on [`mechcore-engine`](crates/engine/README.md):
 
 ```sh
-cargo run --release -p mechcore -- play tests/corpus/67158166-r5.yaml
+pnpm --dir apps/mechbench/web install
+pnpm --dir apps/mechbench/web build
+cargo run --manifest-path apps/mechbench/Cargo.toml --release --bin mechbench -- \
+  serve --port 3100 --library tests
 ```
 
-Space pauses, the timeline seeks, and the mouse wheel zooms. Press V or use
-the 2D / 3D buttons to change views. In 3D, right-drag or Shift-drag to
-orbit and press R to reset. The 3D view requires WebGL 2.
-Pass `--to html <out.html>` to `convert` for an offline page with both views.
-The download button exports the current tick as SVG in 2D or PNG in 3D.
-
 [CLI manual](docs/spec/mechcore/cli.md) ·
+[Engine facade](docs/spec/engine/engine.md) ·
 [Game rules](docs/rules/combat.md) · [Terminology](docs/terminology/README.md)
 
 Build the Nix package with `nix build .#mechcore`, or on ARM macOS build the

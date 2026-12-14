@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const SnapshotContext = vm.runInNewContext(`${readFileSync(new URL('../web/snapshot.js', import.meta.url), 'utf8')}\nSnapshotContext;`, { Math });
+const SnapshotContext = vm.runInNewContext(`${readFileSync(new URL('../public/player/snapshot.js', import.meta.url), 'utf8')}\nSnapshotContext;`, { Math });
 
 test('rectangle drawing does not replace the current path', () => {
   const c = new SnapshotContext();

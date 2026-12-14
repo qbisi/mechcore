@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extract native HUD text and sprites for the offline player (`crates/player/web/`).
+"""Extract native HUD text and sprites for the offline player (`apps/mechbench/web/public/player/`).
 
     uv run --with UnityPy==1.25.3 --with pillow python3 scripts/player/hud-assets.py [--check]
     python3 scripts/player/hud-assets.py --only officers [--check]
@@ -28,7 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import build_data  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
-WEB = ROOT / "crates/player/web"
+WEB = ROOT / "apps/mechbench/web/public/player"
 DEFAULT_DATA = (
     Path.home()
     / "Library/Application Support/Steam/steamapps/common/Mechabellum/Mechabellum.app/Contents/Resources/Data"
