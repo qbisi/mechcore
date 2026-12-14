@@ -3651,7 +3651,12 @@
     if (!Number.isInteger(index) || index < 0 || index >= rounds.length) throw new RangeError('unknown round');
     desiredRound = index;
     if (rounds[index]) {
-      if (resumeAfterLoad) playing = true;
+      const switching = index !== roundIndex;
+      if (switching && !autoplay.checked) {
+        playing = false;
+      } else if (resumeAfterLoad) {
+        playing = true;
+      }
       resumeAfterLoad = false;
       applyRound(index);
       return;
@@ -3660,6 +3665,7 @@
     if (playing) {
       resumeAfterLoad = true;
       playing = false;
+      updateHud();
     }
     const label = document.getElementById('battle-round');
     if (label && liveMeta && liveMeta[index]) {
@@ -3667,10 +3673,10 @@
     }
     return fetchRound(index).then(() => {
       if (desiredRound !== index) return;
-      const resume = resumeAfterLoad;
+      const shouldPlay = autoplay.checked && (playing || resumeAfterLoad);
       resumeAfterLoad = false;
+      playing = shouldPlay;
       applyRound(index);
-      if (resume) playing = true;
     }).catch((error) => {
       if (desiredRound === index) {
         desiredRound = roundIndex;
