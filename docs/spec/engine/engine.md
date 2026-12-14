@@ -37,7 +37,7 @@
 | `state` | `StateContext`、`ActActions`、`ActResult`、`advance`、`AdvanceOptions`、`StatelessAdvance`、`MatchGame`、`MatchOptions`、`AdvanceResult` | 单回合无状态决策校验/推演、无状态跨回合结算推进与整场对局开局发牌/推进 |
 | `simulate` | `fight_outcome`、`simulate_recording`、`preview_layout`、`simulate_observed`、`ObservationOutput` | 可取消战斗模拟、内存录制、零帧战前预览与观测计划执行 |
 | `outcome` | `Reading`、`open`、`read`、`read_expanded`、`fight`、`fight_expanded`、`observed`、`observed_expanded` | 从 MCFR 录制或模拟器结算证据提取紧凑/展开态 `Fight` 战果 |
-| `timeline` | `Timeline`、`PreparedSession`、`RoundSpec`、`ComputedRound`、`prepare_session`、`compute_round`、`timeline_from_recording` | 将 5 类可回放文档准备为回合清单并按需产出纯数据 `Timeline` |
+| `timeline` | `Timeline`、`PreparedSession`、`RoundSpec`、`ComputedRound`、`prepare_session`、`compute_round`、`timeline_from_recording` | 将 4 类可回放文档（`layout`、`fight`、`match`、`grbr`）准备为回合清单并按需模拟产出纯数据 `Timeline` |
 | `error` | `Error`、`ErrorKind`、`Result<T>` | 统一可判定错误分类、模拟器拒绝位置（`sites`）与结构化详情（`details`） |
 
 ---
@@ -141,11 +141,11 @@
 `timeline` 模块将任意可回放输入投影为前端无关的纯数据 `Timeline`（`schema: "mechcore.timeline"`，完整字段契约、实体轨道、攻击周期、实时编队经验/战损统计与 15 类事件流见 [`timeline.md`](timeline.md)）。
 
 - `prepare_session(kind, input_path, bytes, seed, round_filter) -> Result<PreparedSession>`：
-  - 接受 `Layout`、`Fight`、`Match`、`Mcfr`、`Grbr` 五类输入；传入 `State` 或 `Action` 按 `Refused` 拒绝；
+  - 接受 `Layout`、`Fight`、`Match`、`Grbr` 四类可模拟输入；传入 `Mcfr`、`State` 或 `Action` 按 `Refused` 拒绝（下游回放统一由布局/状态文档即时模拟演算，不直接播放离线 `.mcfr` 录制档案）；
   - 非 `Layout` 输入传入 `seed` 按 `Usage` 拒绝；
-  - 对历史版本的 `Layout`、`Fight`、`Match` 自动执行透明升级投影；`Mcfr` 严格校验等于 `GAME_VERSION`；
+  - 对历史版本的 `Layout`、`Fight`、`Match` 自动执行透明升级投影；
   - 对 `Match` 与非合成 `Grbr` 自动排除无完整决策的尾部开局回合与认输回合，并为每个可玩回合生成稳定的 `blake3` 内容缓存键（`RoundSpec.key`）；无任何可玩回合时按 `Refused` 拒绝。
-- `compute_round(spec: &RoundSpec) -> Result<ComputedRound>`：按需读取录制或运行单回合模拟并组装完整 `Timeline` 与非致命降级告警（`warnings`，如幸存者归因失败回退团队总分）。
+- `compute_round(spec: &RoundSpec) -> Result<ComputedRound>`：按需运行单回合内存模拟并组装完整 `Timeline` 与非致命降级告警（`warnings`，如幸存者归因失败回退团队总分）。
 - `timeline_from_recording(recording: &dyn Recording, poses: Option<&[(u32, UnitPose)]>) -> Result<(Timeline, Vec<String>)>`：直接从任意 `Recording`（例如 `MatchGame::advance_round(..., true, ...)` 或 `advance(..., AdvanceOptions { capture_recording: true, .. }, ...)` 产出的 `MemoryRecording`）生成带部署等级、原生技能 `trigger_tick` 与幸存者归因的 `Timeline`；不二次初始化模拟器。
 - **无视觉资产内嵌约定**：
   - `arsenal::released_with` 通过 `CompiledCatalog::battle_skill_id` 解析技能 ID，不读取任何前端图标表；

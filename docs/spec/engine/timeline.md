@@ -104,7 +104,7 @@
 ### `Core`、`Officer`、`TowerCards`、`ScoreSource`
 
 - `Core = { name: string, begin: i32 | null, maximum: i32 | null, damage: i32, supply: i32, officers: Officer[], tower_cards: TowerCards }`：
-  - `damage` 取自 `settlement.teams[1 - team].score`；独立 `layout` / `fight` 会话按约定将双边 `begin = 1`、`maximum = 1` 以便展示结算伤害，离线 `.mcfr` 录制未携带对局核心历史时 `begin`、`maximum` 为 `null`；
+  - `damage` 取自 `settlement.teams[1 - team].score`；独立 `layout` / `fight` 会话按约定将双边 `begin = 1`、`maximum = 1` 以便展示结算伤害，直接调用 `timeline_from_recording` 且未附带对局核心历史时 `begin`、`maximum` 为 `null`；
   - `officers[]` 为 `{ id: i32, name: string, effect?: string }`，引擎仅填入当前目录的 `id` 与官方名称 `name`（`effect` 为空时省略）；
   - `TowerChoice = { id: i32, name: string, active: bool, activated_this_round?: bool, supply: i32 }`：`activated_this_round` 仅在本回合新激活时写出 `true`（单回合输入省略）。
 - `ScoreSource = { unit: u64, team: u32, score: i64, x: i64, y: i64, z: i64 }`：按终帧存活单位归因的得分与终帧位置（`cm`），双边合计校验等于 `settlement.teams[team].score`。
@@ -134,7 +134,7 @@ Opening = {
 - **`OpeningFormation`（编队开局态与可组合变更）**：
   - `team: u32`、`placement_index: i32`、`formation_id?: u64`（进入战斗的编队对应 MCFR `formation_id`；本回合被回收的编队省略）、`unit_type: u32`、`kind: string`；
   - `stance: Stance`（`{ x, z, width, depth, facing, level }`，单位 `cm` / 0.1 度；被回收编队保留回收前最后站位）；
-  - `origin: "legacy" | "bought" | "reinforced" | "delivered" | "joined"`：编队来源（单回合 `layout`/`fight`/`.mcfr` 降级保留 `legacy`/`delivered`/`joined`）；
+  - `origin: "legacy" | "bought" | "reinforced" | "delivered" | "joined"`：编队来源（单回合 `layout`/`fight` 降级保留 `legacy`/`delivered`/`joined`）；
   - `moved_from?: Stance`：仅 `origin == "legacy"` 且最终位置或朝向/旋转相对回合开局发生净变化时存在（单回合输入由 `record_position`/`record_rotated` 推导；移出后移回原位原朝向则省略）；
   - `level_before?: i32`：仅本回合升级过（`stance.level > level_before`）时存在；
   - `recovered?: bool`：仅被本回合 `field_recovery` 回收时写出 `true`（含同回合获得/购买后立即回收的编队）；

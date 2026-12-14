@@ -1,10 +1,10 @@
 //! Multi-input timeline session preparation and round computation.
 //!
-//! Turns any playable document (`layout`, `fight`, `match`, `mcfr`, or `grbr`)
-//! into a [`PreparedSession`] of [`RoundSpec`]s, then computes each round's
+//! Turns any playable document (`layout`, `fight`, `match`, or `grbr`)
+//! into a [`PreparedSession`] of [`RoundSpec`]s, then simulates each round's
 //! [`Timeline`] on demand (with `S(0)` opening deployment diffs, rosters,
 //! arsenals, tower cards, survivor score sources, and native MCFR skill
-//! resolutions) without any HTML or web asset dependencies.
+//! resolutions) without any HTML, web asset, or `.mcfr` archive dependencies.
 
 use std::{
     collections::BTreeMap,
@@ -12,7 +12,7 @@ use std::{
     sync::Arc,
 };
 
-use mechcore_mcfr::{McfrReader, Recording, UnitPose};
+use mechcore_mcfr::{Recording, UnitPose};
 use mechcore_simulation::{Parallelism, Record, SimulationResult};
 
 use crate::{
@@ -49,7 +49,7 @@ impl RoundSpec {
     pub fn match_rosters(&self) -> Option<&[Vec<RosterEntry>; 2]> {
         match &self.source {
             RoundSource::MatchRound(data) => Some(&data.rosters),
-            _ => None,
+            RoundSource::Layout { .. } => None,
         }
     }
 
@@ -58,7 +58,7 @@ impl RoundSpec {
     pub fn match_arsenals(&self) -> Option<&[Arsenal; 2]> {
         match &self.source {
             RoundSource::MatchRound(data) => Some(&data.arsenals),
-            _ => None,
+            RoundSource::Layout { .. } => None,
         }
     }
 }
@@ -74,9 +74,6 @@ struct MatchRoundData {
 }
 
 enum RoundSource {
-    Mcfr {
-        input: PathBuf,
-    },
     Layout {
         input: Option<PathBuf>,
         yaml: Vec<u8>,
@@ -112,18 +109,19 @@ fn single_round_session(
 }
 
 /// Prepares a [`PreparedSession`] from a recognized document kind, its path
-/// (used for title fallback, MCFR archive access, and layout relative context),
-/// and raw bytes (empty for [`DocumentKind::Mcfr`]).
+/// (used for title fallback and layout relative context), and raw bytes.
 ///
 /// Older-build `layout`, `fight`, and `match` documents are transparently
-/// upgraded to `GAME_VERSION`.
+/// upgraded to `GAME_VERSION`. Offline `.mcfr` recordings are refused:
+/// downstream playback computes timelines strictly by simulating `layout`,
+/// `fight`, `match`, or `grbr` documents.
 ///
 /// # Errors
 ///
 /// Returns [`crate::error::ErrorKind::Usage`] if `seed` is passed for a
 /// non-layout kind, [`crate::error::ErrorKind::Refused`] if the kind is not
 /// playable, the document is invalid, or no playable round exists, and
-/// [`crate::error::ErrorKind::Failed`] on internal/I/O failures.
+/// [`crate::error::ErrorKind::Failed`] on internal errors.
 pub fn prepare_session(
     kind: DocumentKind,
     input: &Path,
@@ -150,28 +148,6 @@ pub fn prepare_session(
     let file_hash = blake3::hash(bytes).to_hex();
 
     match kind {
-        DocumentKind::Mcfr => {
-            let file_hash = recording_hash(input)?.to_hex();
-            let reader = McfrReader::open(input).map_err(|error| {
-                Error::refused(format!("cannot read {}: {error}", input.display()))
-            })?;
-            catalog::require_current_build(Some(reader.game_build()))?;
-            let round = reader.layout().round;
-            let producer = if reader.producer().as_str() == "game" {
-                "game"
-            } else {
-                "simulator"
-            };
-            Ok(single_round_session(
-                title,
-                producer,
-                round,
-                spec_key("mcfr", &file_hash, 0, round, None),
-                RoundSource::Mcfr {
-                    input: input.to_path_buf(),
-                },
-            ))
-        }
         DocumentKind::Layout => prepare_layout_session(title, &file_hash, input, bytes, seed),
         DocumentKind::Fight => prepare_fight_session(title, &file_hash, bytes),
         DocumentKind::Match => {
@@ -189,6 +165,9 @@ pub fn prepare_session(
             }
         }
         DocumentKind::Grbr => prepare_grbr_session(title, &file_hash, bytes, round_filter),
+        DocumentKind::Mcfr => Err(Error::refused(
+            "cannot build a playback timeline from an mcfr recording; simulate from layout, fight, match, or grbr",
+        )),
         DocumentKind::State | DocumentKind::Action => Err(Error::refused(format!(
             "cannot build a playback timeline from a {} document",
             kind.name()
@@ -251,14 +230,6 @@ fn prepare_fight_session(title: String, file_hash: &str, bytes: &[u8]) -> Result
             layout_core_one: true,
         },
     ))
-}
-
-fn recording_hash(input: &Path) -> Result<blake3::Hash> {
-    let mut hasher = blake3::Hasher::new();
-    std::fs::File::open(input)
-        .and_then(|file| hasher.update_reader(file).map(|_| ()))
-        .map_err(|error| Error::failed(format!("cannot hash {}: {error}", input.display())))?;
-    Ok(hasher.finalize())
 }
 
 fn prepare_grbr_session(
@@ -416,27 +387,6 @@ fn spec_key(
 /// [`crate::error::ErrorKind::Failed`] on internal errors.
 pub fn compute_round(spec: &RoundSpec) -> Result<ComputedRound> {
     match &spec.source {
-        RoundSource::Mcfr { input } => {
-            let reader = McfrReader::open(input).map_err(|error| {
-                Error::refused(format!("cannot read {}: {error}", input.display()))
-            })?;
-            let poses = reader.instrument::<UnitPose>().map_err(|error| {
-                Error::refused(format!("cannot read {}'s poses: {error}", input.display()))
-            })?;
-            let (timeline, warnings) = timeline_from_recording(&reader, poses.as_deref())?;
-            let producer = if reader.producer().as_str() == "game" {
-                "game"
-            } else {
-                "simulator"
-            };
-            Ok(ComputedRound {
-                producer,
-                seed: None,
-                seed_source: None,
-                timeline,
-                warnings,
-            })
-        }
         RoundSource::Layout {
             input,
             yaml,

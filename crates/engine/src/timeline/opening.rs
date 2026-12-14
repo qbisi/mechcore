@@ -13,7 +13,7 @@
 //! - Per-side opening economy/shop deltas (opening supply, reinforcement
 //!   choice, newly unlocked units, and tower strengthen levels/deltas).
 //!
-//! Standalone inputs (`layout`, `fight`, `mcfr`) degrade gracefully using the
+//! Standalone inputs (`layout`, `fight`) degrade gracefully using the
 //! layout's `UnitSource` and `record_position`/`record_rotated` fields.
 
 use std::collections::{BTreeMap, HashMap};
@@ -267,7 +267,7 @@ impl Opening {
 }
 
 /// Builds a degraded [`Opening`] from a standalone [`Layout`] and recorded
-/// formation IDs (used for `layout`, `fight`, and disk `.mcfr` inputs).
+/// formation IDs (used for standalone `layout` and `fight` inputs).
 #[must_use]
 pub fn opening_from_layout(
     catalog: &CompiledCatalog,

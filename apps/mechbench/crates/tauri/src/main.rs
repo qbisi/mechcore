@@ -118,7 +118,7 @@ async fn open_native_files(
         let Some(picked) = app
             .dialog()
             .file()
-            .add_filter("Mechabellum Replays", &["yaml", "yml", "grbr", "mcfr"])
+            .add_filter("Mechabellum Replays", &["yaml", "yml", "grbr"])
             .blocking_pick_files()
         else {
             return Ok(Vec::new());

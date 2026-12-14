@@ -43,7 +43,6 @@ pub struct HostCapabilities {
     pub game_build: &'static str,
     pub local_library: bool,
     pub native_file_dialog: bool,
-    pub mcfr_archive: bool,
     pub external_bots: bool,
     pub multi_thread: bool,
 }
@@ -124,7 +123,6 @@ impl WorkbenchService {
             game_build: catalog::game_build(),
             local_library: has_library,
             native_file_dialog: self.mode == HostMode::Tauri,
-            mcfr_archive: true,
             external_bots: true,
             multi_thread: true,
         }
@@ -464,5 +462,14 @@ red:
             "Unit.buffs spans must be preserved in playback view"
         );
         assert_eq!(playback_buff_spans, full_buff_spans);
+    }
+
+    #[test]
+    fn open_bytes_refuses_mcfr_recordings() {
+        let service = WorkbenchService::new(WorkbenchConfig::default());
+        let err = service
+            .open_bytes("fight.mcfr", b"PK\x03\x04fake", None)
+            .unwrap_err();
+        assert_eq!(err.kind(), mechcore_engine::ErrorKind::Refused);
     }
 }

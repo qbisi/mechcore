@@ -147,8 +147,8 @@ const MESSAGES: Record<Locale, Messages> = {
     player: {
       stageAria: '战斗回放画布',
       emptyTitle: '选择一场战斗开始回放',
-      emptyDescPrefix: '1:1 复用 ',
-      emptyDescMiddle: ' 2D/3D 战场渲染、完整 HUD、科技/技能栏与 ',
+      emptyDescPrefix: '基于 ',
+      emptyDescMiddle: ' 的 2D/3D 战场实时演算回放，支持完整 HUD、科技/技能栏与 ',
       emptyDescSuffix: ' 开局标注；右侧抽屉可随时收起进入沉浸全屏视野。',
       computingTitle: '正在计算回合时间轴…',
       closeError: '关闭错误提示',
@@ -257,8 +257,8 @@ const MESSAGES: Record<Locale, Messages> = {
     player: {
       stageAria: 'Battle replay viewport',
       emptyTitle: 'Select a Battle to Start Playback',
-      emptyDescPrefix: '1:1 ',
-      emptyDescMiddle: ' 2D/3D battlefield renderer with full HUD, tech/skill panels, and ',
+      emptyDescPrefix: 'Powered by ',
+      emptyDescMiddle: ' with 2D/3D battlefield rendering, full HUD, tech/skill panels, and ',
       emptyDescSuffix: ' opening markers; collapse the right drawer anytime for full-bleed viewing.',
       computingTitle: 'Computing round timeline…',
       closeError: 'Dismiss error',

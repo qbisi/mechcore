@@ -16,7 +16,6 @@ use mechcore_engine::{
     compute_round, identify, prepare_session, read_file,
 };
 use serde::{Deserialize, Serialize};
-use tempfile::NamedTempFile;
 
 /// Controls how much of the MCFR event stream is serialized into a round's
 /// timeline payload.
@@ -126,8 +125,6 @@ struct SessionRecord {
     source_label: String,
     specs: Vec<Arc<RoundSpec>>,
     slots: Vec<RoundSlot>,
-    /// Keeps uploaded `.mcfr` temporary archives alive for the session's lifetime.
-    _temp_archive: Option<NamedTempFile>,
 }
 
 impl SessionRecord {
@@ -273,13 +270,14 @@ impl SessionManager {
         }
     }
 
-    /// Opens a playable document from in-memory bytes (works for all 5 playable
-    /// formats across HTTP upload, Tauri drop, and future WASM).
+    /// Opens a playable document (`layout`, `fight`, `match`, or `grbr`) from
+    /// in-memory bytes. Offline `.mcfr` archives are refused by
+    /// `mechcore-engine::prepare_session`.
     ///
     /// # Errors
     ///
-    /// Returns [`mechcore_engine::Error`] if the document cannot be recognized
-    /// or has no playable rounds.
+    /// Returns [`mechcore_engine::Error`] if the document cannot be recognized,
+    /// is not a simulatable format, or has no playable rounds.
     pub fn open_bytes(
         &self,
         name: &str,
@@ -287,18 +285,8 @@ impl SessionManager {
         seed: Option<i32>,
     ) -> Result<SessionSummary> {
         let kind = identify(bytes)?;
-        let (prepared, temp_archive) = if kind == DocumentKind::Mcfr {
-            let mut temp = NamedTempFile::new()
-                .map_err(|err| Error::failed(format!("cannot stage uploaded mcfr: {err}")))?;
-            std::io::Write::write_all(&mut temp, bytes)
-                .map_err(|err| Error::failed(format!("cannot write uploaded mcfr: {err}")))?;
-            let prepared = prepare_session(kind, temp.path(), &[], seed, None)?;
-            (prepared, Some(temp))
-        } else {
-            let prepared = prepare_session(kind, Path::new(name), bytes, seed, None)?;
-            (prepared, None)
-        };
-        Ok(self.insert_session(kind, name.to_owned(), prepared, temp_archive))
+        let prepared = prepare_session(kind, Path::new(name), bytes, seed, None)?;
+        Ok(self.insert_session(kind, name.to_owned(), prepared))
     }
 
     /// Opens a playable document from a verified local filesystem path.
@@ -315,7 +303,7 @@ impl SessionManager {
     ) -> Result<SessionSummary> {
         let (kind, bytes) = read_file(path)?;
         let prepared = prepare_session(kind, path, &bytes, seed, None)?;
-        Ok(self.insert_session(kind, source_label, prepared, None))
+        Ok(self.insert_session(kind, source_label, prepared))
     }
 
     fn insert_session(
@@ -323,7 +311,6 @@ impl SessionManager {
         kind: DocumentKind,
         source_label: String,
         prepared: PreparedSession,
-        temp_archive: Option<NamedTempFile>,
     ) -> SessionSummary {
         let id = format!("s{}", self.next_id.fetch_add(1, Ordering::Relaxed));
         let (lock, cv) = &*self.inner;
@@ -357,7 +344,6 @@ impl SessionManager {
             source_label,
             specs,
             slots,
-            _temp_archive: temp_archive,
         };
         let summary = record.summary();
 
