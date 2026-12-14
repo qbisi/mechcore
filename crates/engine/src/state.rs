@@ -1665,6 +1665,7 @@ const fn actions_of_mut(actions: &mut TurnActions, side: Side) -> &mut Vec<Actio
 struct Draw(u64);
 
 impl Draw {
+    #[cfg(not(target_arch = "wasm32"))]
     fn new() -> Self {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -1672,6 +1673,14 @@ impl Draw {
                 u64::try_from(since.as_nanos()).unwrap_or(u64::MAX)
             });
         Self(nanos ^ (u64::from(std::process::id()) << 40))
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn new() -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static COUNTER: AtomicU64 = AtomicU64::new(1);
+        let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
+        Self(seq.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0xd1b5_4a32_d192_ed03)
     }
 
     fn next(&mut self) -> u64 {

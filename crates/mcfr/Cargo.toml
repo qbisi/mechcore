@@ -5,19 +5,32 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
+[features]
+default = ["archive"]
+archive = [
+    "dep:arrow-array",
+    "dep:arrow-buffer",
+    "dep:arrow-schema",
+    "dep:bytes",
+    "dep:parquet",
+    "dep:serde_arrow",
+    "dep:tempfile",
+    "dep:zip",
+]
+
 [dependencies]
-arrow-array.workspace = true
-arrow-buffer.workspace = true
-arrow-schema.workspace = true
+arrow-array = { workspace = true, optional = true }
+arrow-buffer = { workspace = true, optional = true }
+arrow-schema = { workspace = true, optional = true }
 blake3.workspace = true
-bytes = "1"
+bytes = { version = "1", optional = true }
 mechcore-document.workspace = true
-parquet = { workspace = true, features = ["arrow", "zstd"] }
+parquet = { workspace = true, features = ["arrow", "zstd"], optional = true }
 serde.workspace = true
-serde_arrow = { version = "0.15.1", features = ["arrow-59"] }
+serde_arrow = { version = "0.15.1", features = ["arrow-59"], optional = true }
 serde_json.workspace = true
-tempfile.workspace = true
-zip = { version = "9", default-features = false }
+tempfile = { workspace = true, optional = true }
+zip = { version = "9", default-features = false, optional = true }
 
 [dev-dependencies]
 schemars = "1"

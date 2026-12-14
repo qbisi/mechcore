@@ -609,24 +609,8 @@ fn decode_kind_tag(tag: u8) -> Result<EventKind> {
         .ok_or_else(|| Error::invalid(format!("invalid event type tag {tag}")))
 }
 
-pub(crate) fn kind_name(kind: EventKind) -> &'static str {
-    match kind {
-        EventKind::ProjectileReleased => "projectile_released",
-        EventKind::ProjectileRemoved => "projectile_removed",
-        EventKind::Damage => "damage",
-        EventKind::UnitCreated => "unit_created",
-        EventKind::UnitDied => "unit_died",
-        EventKind::BuildingDestroyed => "building_destroyed",
-        EventKind::UnitTeamChanged => "unit_team_changed",
-        EventKind::ShieldCreated => "shield_created",
-        EventKind::ShieldDestroyed => "shield_destroyed",
-        EventKind::TerrainCreated => "terrain_created",
-        EventKind::TerrainRemoved => "terrain_removed",
-        EventKind::BattleSkillResolved => "battle_skill_resolved",
-        EventKind::Healing => "healing",
-        EventKind::BuffApplied => "buff_applied",
-        EventKind::BuffRemoved => "buff_removed",
-    }
+pub(crate) const fn kind_name(kind: EventKind) -> &'static str {
+    crate::validation::event_kind_name(kind)
 }
 
 const fn encode_unit_reason(reason: UnitDeathReason) -> u8 {

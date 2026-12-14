@@ -7,9 +7,9 @@
 
 use std::borrow::Cow;
 
-use crate::{
-    Error, Hashes, Identities, McfrReader, Meta, Producer, Result, TransitionEvents, WorldSnapshot,
-};
+#[cfg(feature = "archive")]
+use crate::McfrReader;
+use crate::{Error, Hashes, Identities, Meta, Producer, Result, TransitionEvents, WorldSnapshot};
 use mechcore_document::Layout;
 
 /// One fight's timeline: the layout it started from, and each tick's state
@@ -58,6 +58,7 @@ pub trait Recording {
 
 // Each method is the reader's own, which a path through the type names ahead
 // of the trait's.
+#[cfg(feature = "archive")]
 impl Recording for McfrReader {
     fn meta(&self) -> &Meta {
         self.meta()

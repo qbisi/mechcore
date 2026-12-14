@@ -2,9 +2,10 @@
 //! The checks do not compute any content hashes.
 
 use crate::{
-    BuildingKind, Error, EventPayload, Identities, Meta, ObjectKind, ObjectRef, OilOrigin,
-    RecorderKind, Result, ShieldOrigin, ShieldSourceKind, TerrainOrigin, TerrainType,
-    TransitionEvents, UnitOrigin, WorldSnapshot,
+    BuildingDestroyedReason, BuildingKind, Error, Event, EventKind, EventPayload, Identities, Meta,
+    ObjectKind, ObjectRef, OilOrigin, RecorderKind, Result, ShieldDestroyedReason, ShieldOrigin,
+    ShieldSourceKind, TerrainOrigin, TerrainType, TransitionEvents, UnitDeathReason, UnitOrigin,
+    WorldSnapshot,
 };
 use mechcore_document::{BattleSkillEntry, Layout, Side, Standing, catalog};
 use std::collections::{BTreeMap, BTreeSet};
@@ -882,5 +883,165 @@ impl<'a> Observed<'a> {
             }
         }
         Ok(())
+    }
+}
+
+pub(crate) const fn event_kind_name(kind: EventKind) -> &'static str {
+    match kind {
+        EventKind::ProjectileReleased => "projectile_released",
+        EventKind::ProjectileRemoved => "projectile_removed",
+        EventKind::Damage => "damage",
+        EventKind::UnitCreated => "unit_created",
+        EventKind::UnitDied => "unit_died",
+        EventKind::BuildingDestroyed => "building_destroyed",
+        EventKind::UnitTeamChanged => "unit_team_changed",
+        EventKind::ShieldCreated => "shield_created",
+        EventKind::ShieldDestroyed => "shield_destroyed",
+        EventKind::TerrainCreated => "terrain_created",
+        EventKind::TerrainRemoved => "terrain_removed",
+        EventKind::BattleSkillResolved => "battle_skill_resolved",
+        EventKind::Healing => "healing",
+        EventKind::BuffApplied => "buff_applied",
+        EventKind::BuffRemoved => "buff_removed",
+    }
+}
+
+pub(crate) fn validate_event_refs(event: &Event) -> Result<()> {
+    let name = event_kind_name(event.kind());
+    for reference in [event.subject, event.source, event.target]
+        .into_iter()
+        .flatten()
+    {
+        if reference.id == 0 {
+            return Err(Error::invalid(format!("{name} has a zero object identity")));
+        }
+    }
+    let subject = event.subject.map(|reference| reference.kind);
+    let source = event.source.map(|reference| reference.kind);
+    let target_required = matches!(
+        event.payload,
+        EventPayload::Damage { .. }
+            | EventPayload::Healing { .. }
+            | EventPayload::BuffApplied { .. }
+            | EventPayload::BuffRemoved { .. }
+    );
+    if target_required && event.target.is_none() {
+        return Err(Error::invalid(format!("{name} event requires target")));
+    }
+    let expected = match event.payload {
+        EventPayload::ProjectileReleased { .. } | EventPayload::ProjectileRemoved { .. } => {
+            Some(ObjectKind::Projectile)
+        }
+        EventPayload::UnitCreated { .. }
+        | EventPayload::UnitDied { .. }
+        | EventPayload::UnitTeamChanged { .. } => Some(ObjectKind::Unit),
+        EventPayload::BuildingDestroyed { .. } => Some(ObjectKind::Building),
+        EventPayload::ShieldCreated { .. } | EventPayload::ShieldDestroyed { .. } => {
+            Some(ObjectKind::Shield)
+        }
+        EventPayload::TerrainCreated { .. } | EventPayload::TerrainRemoved { .. } => {
+            Some(ObjectKind::Terrain)
+        }
+        EventPayload::BattleSkillResolved { .. } => Some(ObjectKind::BattleSkill),
+        EventPayload::Damage { .. } if subject.is_some() => Some(ObjectKind::Projectile),
+        _ => None,
+    };
+    if subject != expected {
+        return Err(Error::invalid(format!("{name} has an invalid object kind")));
+    }
+    if !valid_event_cause(event, source) {
+        return Err(Error::invalid(format!(
+            "invalid {name} payload or attribution"
+        )));
+    }
+    Ok(())
+}
+
+fn valid_event_cause(event: &Event, source: Option<ObjectKind>) -> bool {
+    let from_damage = matches!(
+        source,
+        Some(
+            ObjectKind::Unit
+                | ObjectKind::Building
+                | ObjectKind::Projectile
+                | ObjectKind::BattleSkill
+                | ObjectKind::Terrain
+        )
+    ) && event.source_team_id.is_some();
+    let shield = |reference: ObjectRef| reference.kind == ObjectKind::Shield && reference.id > 0;
+    match event.payload {
+        EventPayload::ProjectileReleased {
+            skill_slot,
+            weapon_index,
+        } => skill_slot.is_some() == weapon_index.is_some(),
+        EventPayload::ProjectileRemoved {
+            intercepted,
+            absorbed_by,
+            ..
+        } => absorbed_by.is_none_or(|reference| !intercepted && shield(reference)),
+        EventPayload::Damage { amount, .. } => amount > 0 && from_damage,
+        EventPayload::UnitCreated { .. } => {
+            matches!(source, Some(ObjectKind::BattleSkill | ObjectKind::Unit))
+                && event.source_team_id.is_some()
+        }
+        EventPayload::UnitDied { reason, .. } => match reason {
+            UnitDeathReason::Combat => from_damage,
+            UnitDeathReason::Suicide => {
+                event.subject == event.source && event.source_team_id.is_some()
+            }
+            UnitDeathReason::DominionCore => {
+                source == Some(ObjectKind::Unit) && event.source_team_id.is_some()
+            }
+        },
+        EventPayload::BuildingDestroyed { reason, .. } => match reason {
+            BuildingDestroyedReason::Combat => from_damage,
+            BuildingDestroyedReason::TeamDefeated => {
+                source.is_none() && event.source_team_id.is_none()
+            }
+        },
+        EventPayload::UnitTeamChanged {
+            previous_team_id,
+            new_team_id,
+        } => {
+            previous_team_id != new_team_id
+                && source.is_none()
+                && event.source_team_id.is_none()
+                && event.target.is_none()
+        }
+        EventPayload::ShieldCreated { .. } => {
+            matches!(source, Some(ObjectKind::BattleSkill | ObjectKind::Unit))
+        }
+        EventPayload::ShieldDestroyed { reason, .. } => {
+            reason != ShieldDestroyedReason::EnergyDepleted || from_damage
+        }
+        EventPayload::TerrainCreated { radius, .. } => {
+            radius >= 0
+                && matches!(
+                    source,
+                    Some(ObjectKind::BattleSkill | ObjectKind::Unit | ObjectKind::Terrain)
+                )
+        }
+        EventPayload::Healing { amount } => amount > 0 && source.is_none(),
+        EventPayload::BattleSkillResolved {
+            radius,
+            interrupted_by,
+            ..
+        } => {
+            radius >= 0
+                && interrupted_by.is_none_or(shield)
+                && source.is_none()
+                && event.source_team_id.is_some()
+                && event.target.is_none()
+        }
+        EventPayload::BuffApplied { .. } => matches!(
+            source,
+            None | Some(
+                ObjectKind::BattleSkill
+                    | ObjectKind::Unit
+                    | ObjectKind::Terrain
+                    | ObjectKind::Building
+            )
+        ),
+        EventPayload::TerrainRemoved { .. } | EventPayload::BuffRemoved { .. } => true,
     }
 }

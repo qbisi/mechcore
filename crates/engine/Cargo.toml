@@ -5,11 +5,16 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
+[features]
+default = ["archive", "parallel"]
+archive = ["mechcore-mcfr/archive", "mechcore-simulation/archive"]
+parallel = ["mechcore-simulation/parallel"]
+
 [dependencies]
 blake3.workspace = true
 mechcore-document = { workspace = true, features = ["convert"] }
-mechcore-mcfr.workspace = true
-mechcore-simulation = { workspace = true, features = ["parallel"] }
+mechcore-mcfr = { workspace = true, default-features = false }
+mechcore-simulation = { workspace = true, default-features = false }
 serde.workspace = true
 serde_json.workspace = true
 yaml_serde.workspace = true

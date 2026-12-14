@@ -8,15 +8,18 @@
 
 mod canonical;
 mod error;
+#[cfg(feature = "archive")]
 mod event_table;
-#[cfg(test)]
+#[cfg(all(test, feature = "archive"))]
 mod hashed_content;
 mod identities;
 mod instrument;
 mod metadata;
 mod model;
 mod numbering;
+#[cfg(feature = "archive")]
 mod parquet_storage;
+#[cfg(feature = "archive")]
 mod reader;
 mod recording;
 mod validation;
@@ -33,9 +36,11 @@ pub use instrument::{
 pub use metadata::{Meta, Timing};
 pub use model::*;
 pub use numbering::UnitNumbering;
+#[cfg(feature = "archive")]
 pub use parquet_storage::tables::{
     EventKindColumns, McfrTables, TableOrigin, column_tags, event_kinds,
 };
+#[cfg(feature = "archive")]
 pub use reader::{McfrReader, Published};
 pub use recording::{MemoryRecording, Recording};
 pub use writer::McfrWriter;

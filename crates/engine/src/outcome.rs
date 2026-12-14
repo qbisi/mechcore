@@ -13,16 +13,20 @@
 //! other an MCFR on disk, both read as a [`Recording`], so what turns one into
 //! a fight document, and a match's next position, is written once, here.
 
-use std::{collections::BTreeMap, path::Path};
+use std::collections::BTreeMap;
+#[cfg(feature = "archive")]
+use std::path::Path;
 
 use mechcore_document::{
     BattleSkillEntry, Fight, FightHash, FightKind, FightOutcome, InterceptorOutcome, Layout,
     MissileOutcome, OilOutcome, OutcomeSide, ShieldOutcome, ShieldSource, Source, Standing,
     UnitOutcome, reactor_damage,
 };
+#[cfg(feature = "archive")]
+use mechcore_mcfr::McfrReader;
 use mechcore_mcfr::{
-    EventPayload, Identities, McfrReader, Producer, Recording, ShieldOrigin, ShieldRoundPolicy,
-    ShieldState, TerrainOrigin, TerrainType, WorldSnapshot,
+    EventPayload, Identities, Producer, Recording, ShieldOrigin, ShieldRoundPolicy, ShieldState,
+    TerrainOrigin, TerrainType, WorldSnapshot,
 };
 use mechcore_simulation::ExpandedEvidence;
 
@@ -78,6 +82,7 @@ struct SideReading {
 /// # Errors
 ///
 /// Returns a refusal when the file is not a recording this build reads.
+#[cfg(feature = "archive")]
 pub fn open(path: &Path) -> Result<McfrReader, Error> {
     McfrReader::open(path)
         .map_err(|error| Error::refused(format!("cannot read {}: {error}", path.display())))
@@ -89,6 +94,7 @@ pub fn open(path: &Path) -> Result<McfrReader, Error> {
 ///
 /// Returns a refusal when the file is not a recording this build reads, and
 /// one naming everything the recording does not answer.
+#[cfg(feature = "archive")]
 pub fn fight(path: &Path) -> Result<Fight, Error> {
     read(&open(path)?)?.fight()
 }
@@ -99,6 +105,7 @@ pub fn fight(path: &Path) -> Result<Fight, Error> {
 ///
 /// Returns a refusal when the file is not a readable recording for this build
 /// or leaves required settlement fields unresolved.
+#[cfg(feature = "archive")]
 pub fn fight_expanded(path: &Path) -> Result<Fight, Error> {
     read_expanded(&open(path)?)?.fight_expanded()
 }

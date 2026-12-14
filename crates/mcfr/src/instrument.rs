@@ -6,14 +6,20 @@
 //! reads a channel: what the fight did is the recording, and a channel is what a
 //! study asked to see of how it did it, so asking for one never changes a pin.
 
+#[cfg(feature = "archive")]
 use std::sync::Arc;
 
+#[cfg(feature = "archive")]
 use arrow_array::{Array, ArrayRef, RecordBatch, UInt32Array};
+#[cfg(feature = "archive")]
 use arrow_schema::{DataType, Field, FieldRef, Schema, SchemaRef};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
+#[cfg(feature = "archive")]
 use serde_arrow::schema::{SchemaLike, TracingOptions};
 
-use crate::{Error, ObjectRef, QVec3, Result};
+#[cfg(feature = "archive")]
+use crate::{Error, Result};
+use crate::{ObjectRef, QVec3};
 
 /// The column every channel starts with.
 pub const INSTRUMENT_TICK_COLUMN: &str = "tick";
@@ -35,11 +41,13 @@ pub fn valid_channel_name(name: &str) -> bool {
             .all(|next| next.is_ascii_lowercase() || next.is_ascii_digit() || next == '_')
 }
 
+#[cfg(feature = "archive")]
 pub(crate) struct ChannelSchema {
     pub(crate) fields: Vec<FieldRef>,
     pub(crate) schema: SchemaRef,
 }
 
+#[cfg(feature = "archive")]
 impl ChannelSchema {
     pub(crate) fn of<R: InstrumentRow>() -> Result<Self> {
         if !valid_channel_name(R::CHANNEL) {
@@ -81,6 +89,7 @@ impl ChannelSchema {
 }
 
 /// The rows of one stored batch, each with its tick.
+#[cfg(feature = "archive")]
 pub(crate) fn batch_rows<R: InstrumentRow>(batch: &RecordBatch) -> Result<Vec<(u32, R)>> {
     if batch.num_columns() == 0 || batch.schema().field(0).name() != INSTRUMENT_TICK_COLUMN {
         return Err(Error::invalid(format!(
