@@ -30,6 +30,9 @@
         mechcore = final.callPackage ./package.nix {
           gitRev = self.shortRev or self.dirtyShortRev or "unknown";
         };
+        mechbench = final.callPackage ./apps/mechbench/package.nix {
+          gitRev = self.shortRev or self.dirtyShortRev or "unknown";
+        };
       };
 
       packages = forAllSystems (
@@ -41,7 +44,7 @@
           };
         in
         {
-          inherit (pkgs) mechcore;
+          inherit (pkgs) mechcore mechbench;
           default = pkgs.mechcore;
         }
         // nixpkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isDarwin {
@@ -52,7 +55,7 @@
       checks = forAllSystems (
         system:
         {
-          inherit (self.packages.${system}) mechcore;
+          inherit (self.packages.${system}) mechcore mechbench;
         }
         // nixpkgs.lib.optionalAttrs (nixpkgs.lib.hasSuffix "-darwin" system) {
           inherit (self.packages.${system}) mechcore-with-adapter;
