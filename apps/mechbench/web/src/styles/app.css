@@ -552,10 +552,28 @@ button {
   background: var(--bg-panel);
 }
 
-.drawer-search-box {
-  position: relative;
+.drawer-search-row {
   display: flex;
   align-items: center;
+  gap: 6px;
+}
+
+.drawer-search-box {
+  position: relative;
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  display: flex;
+  align-items: center;
+}
+
+.drawer-folder-btn {
+  flex: none;
+  padding-inline: 8px;
+}
+
+.drawer-mount-btn {
+  inline-size: 100%;
+  justify-content: flex-start;
 }
 
 .drawer-search-icon {
