@@ -566,20 +566,215 @@ pub struct StatisticTrack {
 }
 
 /// One discrete transition event aligned 1:1 with MCFR `events.parquet`.
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 pub struct TimelineEvent {
     pub tick: u32,
     pub ordinal: u32,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub subject: Option<ObjectRef>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<ObjectRef>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub source_team: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub target: Option<ObjectRef>,
-    #[serde(flatten)]
     pub payload: TimelineEventPayload,
+}
+
+impl Serialize for TimelineEvent {
+    #[allow(
+        clippy::too_many_lines,
+        reason = "flat manual serialization avoids serde(flatten) buffering overhead across 15 event variants"
+    )]
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        use serde::ser::SerializeMap as _;
+
+        let mut map = serializer.serialize_map(None)?;
+        map.serialize_entry("tick", &self.tick)?;
+        map.serialize_entry("ordinal", &self.ordinal)?;
+        if let Some(ref subject) = self.subject {
+            map.serialize_entry("subject", subject)?;
+        }
+        if let Some(ref source) = self.source {
+            map.serialize_entry("source", source)?;
+        }
+        if let Some(source_team) = self.source_team {
+            map.serialize_entry("source_team", &source_team)?;
+        }
+        if let Some(ref target) = self.target {
+            map.serialize_entry("target", target)?;
+        }
+        match &self.payload {
+            TimelineEventPayload::ProjectileReleased {
+                skill_slot,
+                weapon_index,
+                splash,
+            } => {
+                map.serialize_entry("kind", "projectile_released")?;
+                if let Some(skill_slot) = skill_slot {
+                    map.serialize_entry("skill_slot", skill_slot)?;
+                }
+                if let Some(weapon_index) = weapon_index {
+                    map.serialize_entry("weapon_index", weapon_index)?;
+                }
+                if let Some(splash) = splash {
+                    map.serialize_entry("splash", splash)?;
+                }
+            }
+            TimelineEventPayload::ProjectileRemoved {
+                x,
+                y,
+                z,
+                intercepted,
+                absorbed_by,
+            } => {
+                map.serialize_entry("kind", "projectile_removed")?;
+                map.serialize_entry("x", x)?;
+                map.serialize_entry("y", y)?;
+                map.serialize_entry("z", z)?;
+                if *intercepted {
+                    map.serialize_entry("intercepted", intercepted)?;
+                }
+                if let Some(absorbed_by) = absorbed_by {
+                    map.serialize_entry("absorbed_by", absorbed_by)?;
+                }
+            }
+            TimelineEventPayload::Damage {
+                amount,
+                skill_slot,
+                splash,
+            } => {
+                map.serialize_entry("kind", "damage")?;
+                map.serialize_entry("amount", amount)?;
+                if let Some(skill_slot) = skill_slot {
+                    map.serialize_entry("skill_slot", skill_slot)?;
+                }
+                if let Some(splash) = splash {
+                    map.serialize_entry("splash", splash)?;
+                }
+            }
+            TimelineEventPayload::Healing { amount } => {
+                map.serialize_entry("kind", "healing")?;
+                map.serialize_entry("amount", amount)?;
+            }
+            TimelineEventPayload::UnitCreated {
+                x,
+                y,
+                z,
+                team,
+                unit_type,
+            } => {
+                map.serialize_entry("kind", "unit_created")?;
+                map.serialize_entry("x", x)?;
+                map.serialize_entry("y", y)?;
+                map.serialize_entry("z", z)?;
+                map.serialize_entry("team", team)?;
+                map.serialize_entry("unit_type", unit_type)?;
+            }
+            TimelineEventPayload::UnitDied { x, y, z, reason } => {
+                map.serialize_entry("kind", "unit_died")?;
+                map.serialize_entry("x", x)?;
+                map.serialize_entry("y", y)?;
+                map.serialize_entry("z", z)?;
+                map.serialize_entry("reason", reason)?;
+            }
+            TimelineEventPayload::BuildingDestroyed { x, y, z, reason } => {
+                map.serialize_entry("kind", "building_destroyed")?;
+                map.serialize_entry("x", x)?;
+                map.serialize_entry("y", y)?;
+                map.serialize_entry("z", z)?;
+                map.serialize_entry("reason", reason)?;
+            }
+            TimelineEventPayload::UnitTeamChanged {
+                previous_team,
+                new_team,
+            } => {
+                map.serialize_entry("kind", "unit_team_changed")?;
+                map.serialize_entry("previous_team", previous_team)?;
+                map.serialize_entry("new_team", new_team)?;
+            }
+            TimelineEventPayload::ShieldCreated {
+                x,
+                y,
+                z,
+                team,
+                source_kind,
+            } => {
+                map.serialize_entry("kind", "shield_created")?;
+                map.serialize_entry("x", x)?;
+                map.serialize_entry("y", y)?;
+                map.serialize_entry("z", z)?;
+                map.serialize_entry("team", team)?;
+                map.serialize_entry("source_kind", source_kind)?;
+            }
+            TimelineEventPayload::ShieldDestroyed { x, y, z, reason } => {
+                map.serialize_entry("kind", "shield_destroyed")?;
+                map.serialize_entry("x", x)?;
+                map.serialize_entry("y", y)?;
+                map.serialize_entry("z", z)?;
+                map.serialize_entry("reason", reason)?;
+            }
+            TimelineEventPayload::TerrainCreated {
+                x,
+                y,
+                z,
+                radius,
+                team,
+                terrain_type,
+            } => {
+                map.serialize_entry("kind", "terrain_created")?;
+                map.serialize_entry("x", x)?;
+                map.serialize_entry("y", y)?;
+                map.serialize_entry("z", z)?;
+                map.serialize_entry("radius", radius)?;
+                if let Some(team) = team {
+                    map.serialize_entry("team", team)?;
+                }
+                map.serialize_entry("terrain_type", terrain_type)?;
+            }
+            TimelineEventPayload::TerrainRemoved { x, y, z, reason } => {
+                map.serialize_entry("kind", "terrain_removed")?;
+                map.serialize_entry("x", x)?;
+                map.serialize_entry("y", y)?;
+                map.serialize_entry("z", z)?;
+                map.serialize_entry("reason", reason)?;
+            }
+            TimelineEventPayload::BuffApplied { buff_id, duration } => {
+                map.serialize_entry("kind", "buff_applied")?;
+                map.serialize_entry("buff_id", buff_id)?;
+                map.serialize_entry("duration", duration)?;
+            }
+            TimelineEventPayload::BuffRemoved { buff_id, reason } => {
+                map.serialize_entry("kind", "buff_removed")?;
+                map.serialize_entry("buff_id", buff_id)?;
+                map.serialize_entry("reason", reason)?;
+            }
+            TimelineEventPayload::BattleSkillResolved {
+                skill_id,
+                team,
+                layout_ordinal,
+                sub_index,
+                x,
+                y,
+                z,
+                radius,
+                interrupted_by,
+            } => {
+                map.serialize_entry("kind", "battle_skill_resolved")?;
+                map.serialize_entry("skill_id", skill_id)?;
+                map.serialize_entry("team", team)?;
+                map.serialize_entry("layout_ordinal", layout_ordinal)?;
+                map.serialize_entry("sub_index", sub_index)?;
+                map.serialize_entry("x", x)?;
+                map.serialize_entry("y", y)?;
+                map.serialize_entry("z", z)?;
+                map.serialize_entry("radius", radius)?;
+                if let Some(interrupted_by) = interrupted_by {
+                    map.serialize_entry("interrupted_by", interrupted_by)?;
+                }
+            }
+        }
+        map.end()
+    }
 }
 
 /// Lossless 15-variant event payload mirroring MCFR `EventPayload`.
