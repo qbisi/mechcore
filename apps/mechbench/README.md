@@ -7,11 +7,14 @@ root `Cargo.toml` so desktop/HTTP dependencies stay decoupled from `mechcore`
 CLI and Nix builds) plus a single React + TypeScript + Vite web frontend shared
 across three runtime targets:
 
-1. **Web backend (`mechbench-server`)**: local Axum HTTP server exposing
-   `/api/*` and optional static web hosting for browser and IDE sidebar
-   debugging.
-2. **Desktop client (`mechbench-tauri`, planned)**: thin Tauri v2 wrapper over
-   `mechbench-core` exposing the same logical operations through Tauri IPC.
+1. **Web backend (`mechbench-server`, binary `mechbench`)**: single-binary
+   local Axum HTTP server exposing `/api/*` with `web/dist` embedded at compile
+   time (when built) plus `--static-dir` override for development and IDE
+   sidebar debugging.
+2. **Desktop client (`mechbench-tauri`, binary `mechbench-app`)**: standalone
+   Tauri v2 native desktop app (`.app`/`.dmg`, `.msi`/`.exe`, `.AppImage`) over
+   `mechbench-core` with zero local HTTP ports, raw binary IPC for pre-serialized
+   timelines, and native OS file/folder pickers.
 3. **Static web + WASM (planned)**: pure browser deployment backed by a Web
    Worker running `mechcore-engine` compiled to `wasm32`.
 
@@ -20,23 +23,36 @@ across three runtime targets:
 | Path | Role |
 | --- | --- |
 | `crates/core/` | `mechbench-core`: shared session store, background round compute worker, safe library scanning, and engine RPC helpers (no HTTP or Tauri dependency) |
-| `crates/server/` | `mechbench-server` (binary `mechbench`): `mechbench serve` Axum HTTP server for `/api/*` and built frontend static serving |
-| `web/` | Single React + TypeScript + Vite frontend with two top-level views (1:1 Replay Player with collapsible right-side replay drawer + in-game Hangar-style 3D/2D Unit Codex with live stats, formation grid, and tech loadout presets), EN/ZH language toggle, pluggable `transport/` (`HttpClient`, and future `TauriClient` / `WasmClient`), and isolated stage pages (`public/player-stage.html`, `public/model-stage.html`) reusing the player runtime under `public/player/` |
+| `crates/server/` | `mechbench-server` (binary `mechbench`): `mechbench serve` single-binary Axum HTTP server embedding `web/dist` at compile time for `/api/*` and standalone web hosting |
+| `crates/tauri/` | `mechbench-tauri` (binary `mechbench-app`): Tauri v2 desktop bundle embedding `web/dist` directly over in-process `mechbench-core` IPC with native file/folder dialogs |
+| `web/` | Single React + TypeScript + Vite frontend with two top-level views (1:1 Replay Player with collapsible right-side replay drawer and bottom-right on-demand local library search + in-game Hangar-style 3D/2D Unit Codex with live stats, formation grid, and tech loadout presets), EN/ZH language toggle, pluggable `transport/` (`HttpClient`, `TauriClient`, and future `WasmClient`), and isolated stage pages (`public/player-stage.html`, `public/model-stage.html`) reusing the player runtime under `public/player/` |
 
-## Local Development
+## Local Development & Standalone Packaging
 
-Build the frontend and start `mechbench serve` (auto-detects `apps/mechbench/web/dist` when present and mounts the current directory as the local replay library unless `--library <dir>` or `--no-library` is passed):
+Build the frontend and produce the standalone single-binary `mechbench` CLI
+(embeds `apps/mechbench/web/dist` directly into the binary so it runs from any
+directory without external UI files; mounts CWD unless `--library <dir>` or
+`--no-library` is passed):
 
 ```sh
 pnpm --dir apps/mechbench/web install
 pnpm --dir apps/mechbench/web build
-cargo run --manifest-path apps/mechbench/Cargo.toml --release --bin mechbench -- \
-  serve --port 3100 --library tests
+cargo build --manifest-path apps/mechbench/Cargo.toml --release --bin mechbench
+./apps/mechbench/target/release/mechbench serve --port 3100 --library tests
 ```
 
 Open `http://127.0.0.1:3100` in any browser or IDE preview pane.
 
-For hot-reloading Vite development (proxies `/api` to `http://127.0.0.1:3100`):
+Build or run the standalone Tauri v2 desktop application (`.app` / `.dmg` on
+macOS):
+
+```sh
+pnpm --dir apps/mechbench/web tauri:dev
+pnpm --dir apps/mechbench/web tauri:build
+```
+
+For hot-reloading Vite development against `mechbench serve` (proxies `/api` to
+`http://127.0.0.1:3100`):
 
 ```sh
 cargo run --manifest-path apps/mechbench/Cargo.toml --bin mechbench -- \

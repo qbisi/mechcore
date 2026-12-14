@@ -16,6 +16,8 @@ interface ReplayDrawerProps {
   onCloseSession: (sessionId: string) => void;
   onOpenLibraryEntry: (entryId: string) => void;
   onUploadFiles: (files: FileList) => void;
+  onOpenNativeFiles?: () => void;
+  onChooseLibraryDir?: () => void;
 }
 
 export function ReplayDrawer({
@@ -32,6 +34,8 @@ export function ReplayDrawer({
   onCloseSession,
   onOpenLibraryEntry,
   onUploadFiles,
+  onOpenNativeFiles,
+  onChooseLibraryDir,
 }: ReplayDrawerProps) {
   const { t } = useI18n();
   const searchId = useId();
@@ -93,7 +97,13 @@ export function ReplayDrawer({
         <button
           type="button"
           className="btn btn-primary drawer-open-btn"
-          onClick={() => fileInputRef.current?.click()}
+          onClick={() => {
+            if (onOpenNativeFiles) {
+              onOpenNativeFiles();
+            } else {
+              fileInputRef.current?.click();
+            }
+          }}
         >
           <svg className="drawer-open-icon" viewBox="0 0 24 24" aria-hidden="true">
             <path
@@ -218,30 +228,68 @@ export function ReplayDrawer({
               </div>
             )}
 
-            <div className="drawer-search-box">
-              <svg className="drawer-search-icon" viewBox="0 0 20 20" aria-hidden="true">
-                <circle cx="8.8" cy="8.8" r="5.6" fill="none" stroke="currentColor" strokeWidth="1.6" />
-                <path d="m13 13 4 4" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
-              </svg>
-              <label htmlFor={searchId} className="visually-hidden">
-                {t.drawer.searchLabel}
-              </label>
-              <input
-                id={searchId}
-                type="search"
-                className="search-input drawer-search-input"
-                placeholder={t.drawer.searchPlaceholder}
-                value={search}
-                onChange={(e) => onSearchChange(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape' && search) {
-                    e.stopPropagation();
-                    onSearchChange('');
-                  }
-                }}
-              />
+            <div className="drawer-search-row">
+              <div className="drawer-search-box">
+                <svg className="drawer-search-icon" viewBox="0 0 20 20" aria-hidden="true">
+                  <circle cx="8.8" cy="8.8" r="5.6" fill="none" stroke="currentColor" strokeWidth="1.6" />
+                  <path d="m13 13 4 4" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+                </svg>
+                <label htmlFor={searchId} className="visually-hidden">
+                  {t.drawer.searchLabel}
+                </label>
+                <input
+                  id={searchId}
+                  type="search"
+                  className="search-input drawer-search-input"
+                  placeholder={t.drawer.searchPlaceholder}
+                  value={search}
+                  onChange={(e) => onSearchChange(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape' && search) {
+                      e.stopPropagation();
+                      onSearchChange('');
+                    }
+                  }}
+                />
+              </div>
+              {onChooseLibraryDir && (
+                <button
+                  type="button"
+                  className="btn drawer-folder-btn"
+                  aria-label={t.drawer.changeLibraryDir}
+                  title={t.drawer.changeLibraryDir}
+                  onClick={onChooseLibraryDir}
+                >
+                  <svg className="drawer-open-icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      d="M3 7a2 2 0 0 1 2-2h4.6l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                </button>
+              )}
             </div>
           </>
+        ) : onChooseLibraryDir ? (
+          <button
+            type="button"
+            className="btn drawer-mount-btn"
+            onClick={onChooseLibraryDir}
+          >
+            <svg className="drawer-open-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M3 7a2 2 0 0 1 2-2h4.6l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinejoin="round"
+              />
+            </svg>
+            <span>{t.drawer.mountLibraryDir}</span>
+          </button>
         ) : (
           <div className="muted-note">{t.drawer.noLibraryHint}</div>
         )}

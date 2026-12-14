@@ -8,7 +8,10 @@
 pub mod library;
 pub mod session;
 
-use std::sync::{OnceLock, atomic::AtomicBool};
+use std::{
+    path::Path,
+    sync::{OnceLock, RwLock, atomic::AtomicBool},
+};
 
 use mechcore_document::r#match::{Action, MatchFormat, TurnActions};
 use mechcore_engine::{
@@ -89,7 +92,8 @@ pub struct AdvanceRequest {
 
 /// Core transport-agnostic service shared by HTTP and Tauri hosts.
 pub struct WorkbenchService {
-    config: WorkbenchConfig,
+    mode: HostMode,
+    library_roots: RwLock<Vec<LibraryRoot>>,
     sessions: SessionManager,
     catalog_cache: OnceLock<Value>,
 }
@@ -100,7 +104,8 @@ impl WorkbenchService {
     pub fn new(config: WorkbenchConfig) -> Self {
         let sessions = SessionManager::new(config.max_sessions);
         Self {
-            config,
+            mode: config.mode,
+            library_roots: RwLock::new(config.library_roots),
             sessions,
             catalog_cache: OnceLock::new(),
         }
@@ -109,15 +114,30 @@ impl WorkbenchService {
     /// Returns runtime capabilities for the frontend's transport/UI layer.
     #[must_use]
     pub fn capabilities(&self) -> HostCapabilities {
+        let has_library = !self
+            .library_roots
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_empty();
         HostCapabilities {
-            mode: self.config.mode,
+            mode: self.mode,
             game_build: catalog::game_build(),
-            local_library: !self.config.library_roots.is_empty(),
-            native_file_dialog: self.config.mode == HostMode::Tauri,
+            local_library: has_library,
+            native_file_dialog: self.mode == HostMode::Tauri,
             mcfr_archive: true,
             external_bots: true,
             multi_thread: true,
         }
+    }
+
+    /// Replaces the mounted local library roots at runtime (used by desktop
+    /// hosts after the user selects a replay directory via native dialog).
+    pub fn set_library_roots(&self, roots: Vec<LibraryRoot>) {
+        let mut guard = self
+            .library_roots
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *guard = roots;
     }
 
     /// Returns the active `GAME_VERSION` lossless JSON catalog (cached once).
@@ -137,7 +157,11 @@ impl WorkbenchService {
     /// an optional case-insensitive substring `query`.
     #[must_use]
     pub fn list_library(&self, query: Option<&str>, limit: usize) -> Vec<LibraryEntry> {
-        scan_roots(&self.config.library_roots, query, limit)
+        let roots = self
+            .library_roots
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        scan_roots(&roots, query, limit)
     }
 
     /// Opens an uploaded/dropped document from raw bytes.
@@ -154,6 +178,20 @@ impl WorkbenchService {
         self.sessions.open_bytes(name, bytes, seed)
     }
 
+    /// Opens a file directly from a local path selected via a native OS file
+    /// dialog (desktop hosts only; bypasses byte-copy over IPC).
+    ///
+    /// # Errors
+    ///
+    /// Propagates I/O, recognition, and session preparation errors.
+    pub fn open_local_path(&self, path: &Path, seed: Option<i32>) -> Result<SessionSummary> {
+        let label = path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .map_or_else(|| path.display().to_string(), ToOwned::to_owned);
+        self.sessions.open_path(label, path, seed)
+    }
+
     /// Opens a file by library entry ID (`<root_label>/<relative_path>`),
     /// rejecting any path outside configured library roots.
     ///
@@ -161,7 +199,13 @@ impl WorkbenchService {
     ///
     /// Propagates path validation, I/O, and session preparation errors.
     pub fn open_library_entry(&self, entry_id: &str, seed: Option<i32>) -> Result<SessionSummary> {
-        let path = resolve_entry(&self.config.library_roots, entry_id)?;
+        let path = {
+            let roots = self
+                .library_roots
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            resolve_entry(&roots, entry_id)?
+        };
         self.sessions.open_path(entry_id.to_owned(), &path, seed)
     }
 

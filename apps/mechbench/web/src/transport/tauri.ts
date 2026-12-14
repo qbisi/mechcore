@@ -21,17 +21,38 @@ export function isTauriRuntime(): boolean {
   return typeof window !== 'undefined' && Boolean(window.__TAURI_INTERNALS__);
 }
 
+interface TauriErrorPayload {
+  kind?: string;
+  reason?: string;
+  details?: unknown;
+}
+
+const utf8Decoder = new TextDecoder();
+
 /**
  * Tauri v2 desktop IPC transport delegating directly to `mechbench-tauri`
  * commands backed by `mechbench-core`.
  */
 export class TauriEngineClient implements EngineClient {
-  private invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  private async invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
     const internals = window.__TAURI_INTERNALS__;
     if (!internals) {
-      return Promise.reject(new EngineClientError('failed', 'Tauri runtime is not available'));
+      throw new EngineClientError('failed', 'Tauri runtime is not available');
     }
-    return internals.invoke<T>(cmd, args);
+    try {
+      return await internals.invoke<T>(cmd, args);
+    } catch (err) {
+      if (err && typeof err === 'object' && 'reason' in err) {
+        const payload = err as TauriErrorPayload;
+        throw new EngineClientError(
+          payload.kind ?? 'failed',
+          payload.reason ?? 'Desktop command failed',
+          undefined,
+          payload.details,
+        );
+      }
+      throw new EngineClientError('failed', err instanceof Error ? err.message : String(err));
+    }
   }
 
   getCapabilities(): Promise<HostCapabilities> {
@@ -62,6 +83,14 @@ export class TauriEngineClient implements EngineClient {
     return this.invoke<SessionSummary>('open_library_path', { path: entryId, seed });
   }
 
+  openNativeFiles(): Promise<SessionSummary[]> {
+    return this.invoke<SessionSummary[]>('open_native_files');
+  }
+
+  chooseLibraryDir(): Promise<HostCapabilities | null> {
+    return this.invoke<HostCapabilities | null>('choose_library_dir');
+  }
+
   getSession(sessionId: string): Promise<SessionSummary> {
     return this.invoke<SessionSummary>('get_session', { sessionId });
   }
@@ -70,7 +99,14 @@ export class TauriEngineClient implements EngineClient {
     return this.invoke<void>('close_session', { sessionId });
   }
 
-  getRoundTimeline(sessionId: string, roundIndex: number): Promise<RoundTimelinePayload> {
-    return this.invoke<RoundTimelinePayload>('get_round_timeline', { sessionId, roundIndex });
+  async getRoundTimeline(sessionId: string, roundIndex: number): Promise<RoundTimelinePayload> {
+    const raw = await this.invoke<ArrayBuffer | Uint8Array | RoundTimelinePayload>(
+      'get_round_timeline',
+      { sessionId, roundIndex },
+    );
+    if (raw instanceof ArrayBuffer || ArrayBuffer.isView(raw)) {
+      return JSON.parse(utf8Decoder.decode(raw)) as RoundTimelinePayload;
+    }
+    return raw;
   }
 }
