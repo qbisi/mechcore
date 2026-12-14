@@ -57,6 +57,8 @@ export interface Messages {
     closeSession: (title: string) => string;
     searchLabel: string;
     searchPlaceholder: string;
+    remoteSearchLabel: string;
+    remoteSearchPlaceholder: string;
     searchResults: (count: number) => string;
     searching: string;
     noMatches: string;
@@ -163,6 +165,8 @@ const MESSAGES: Record<Locale, Messages> = {
       closeSession: (title) => `关闭会话 ${title}`,
       searchLabel: '搜索本地录像库',
       searchPlaceholder: '搜索本地录像库…',
+      remoteSearchLabel: '搜索 qbisi/mechcore-replay 录像库',
+      remoteSearchPlaceholder: '搜索 mechcore-replay（如 2026-11-12）…',
       searchResults: (count) => `匹配录像 (${count})`,
       searching: '正在搜索…',
       noMatches: '没有匹配的录像',
@@ -273,6 +277,8 @@ const MESSAGES: Record<Locale, Messages> = {
       closeSession: (title) => `Close session ${title}`,
       searchLabel: 'Search local replay library',
       searchPlaceholder: 'Search local library…',
+      remoteSearchLabel: 'Search qbisi/mechcore-replay archive',
+      remoteSearchPlaceholder: 'Search mechcore-replay (e.g. 2026-11-12)…',
       searchResults: (count) => `Matches (${count})`,
       searching: 'Searching…',
       noMatches: 'No matching replays',

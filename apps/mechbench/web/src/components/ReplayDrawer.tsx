@@ -164,7 +164,7 @@ export function ReplayDrawer({
         </section>
       </div>
 
-      {/* Bottom-right local library search dock: stays quiet until the user searches */}
+      {/* Bottom-right replay library search dock: stays quiet until the user searches */}
       <div className="drawer-search-dock">
         {capabilities?.local_library ? (
           <>
@@ -172,7 +172,9 @@ export function ReplayDrawer({
               <div
                 className="drawer-search-popover"
                 role="region"
-                aria-label={t.drawer.searchLabel}
+                aria-label={
+                  capabilities.mode === 'wasm' ? t.drawer.remoteSearchLabel : t.drawer.searchLabel
+                }
               >
                 <div className="drawer-search-popover-head">
                   <span>
@@ -233,13 +235,19 @@ export function ReplayDrawer({
                   <path d="m13 13 4 4" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
                 </svg>
                 <label htmlFor={searchId} className="visually-hidden">
-                  {t.drawer.searchLabel}
+                  {capabilities.mode === 'wasm'
+                    ? t.drawer.remoteSearchLabel
+                    : t.drawer.searchLabel}
                 </label>
                 <input
                   id={searchId}
                   type="search"
                   className="search-input drawer-search-input"
-                  placeholder={t.drawer.searchPlaceholder}
+                  placeholder={
+                    capabilities.mode === 'wasm'
+                      ? t.drawer.remoteSearchPlaceholder
+                      : t.drawer.searchPlaceholder
+                  }
                   value={search}
                   onChange={(e) => onSearchChange(e.target.value)}
                   onKeyDown={(e) => {

@@ -15,8 +15,10 @@ across three runtime targets:
    Tauri v2 native desktop app (`.app`/`.dmg`, `.msi`/`.exe`, `.AppImage`) over
    `mechbench-core` with zero local HTTP ports, raw binary IPC for pre-serialized
    timelines, and native OS file/folder pickers.
-3. **Static web + WASM (planned)**: pure browser deployment backed by a Web
-   Worker running `mechcore-engine` compiled to `wasm32`.
+3. **Static web + WASM (`mechbench-wasm`, GitHub Pages)**: pure-browser
+   deployment running `mechcore-engine` compiled to `wasm32-unknown-unknown`
+   inside a Dedicated Web Worker, searching and streaming public matches from
+   `qbisi/mechcore-replay` alongside local `.yaml`/`.grbr` uploads.
 
 ## Structure
 
@@ -25,7 +27,8 @@ across three runtime targets:
 | `crates/core/` | `mechbench-core`: shared session store, background round compute worker, safe library scanning, and engine RPC helpers (no HTTP or Tauri dependency) |
 | `crates/server/` | `mechbench-server` (binary `mechbench`): `mechbench serve` single-binary Axum HTTP server embedding `web/dist` at compile time for `/api/*` and standalone web hosting |
 | `crates/tauri/` | `mechbench-tauri` (binary `mechbench-app`): Tauri v2 desktop bundle embedding `web/dist` directly over in-process `mechbench-core` IPC with native file/folder dialogs |
-| `web/` | Single React + TypeScript + Vite frontend with two top-level views (1:1 Replay Player with collapsible right-side replay drawer and bottom-right on-demand local library search + in-game Hangar-style 3D/2D Unit Codex with live stats, formation grid, and tech loadout presets), EN/ZH language toggle, pluggable `transport/` (`HttpClient`, `TauriClient`, and future `WasmClient`), isolated stage pages (`public/player-stage.html`, `public/model-stage.html`) backed by the canonical 2D/3D player runtime under `public/player/`, demo scenes (`scenes/`), and Node visual/3D regression tests (`tests/*.test.mjs`) |
+| `crates/wasm/` | `mechbench-wasm`: `cdylib` WebAssembly bindings over `mechcore-engine` (`default-features = false`, zero C/Parquet/Rayon dependencies) for pure-browser static deployments |
+| `web/` | Single React + TypeScript + Vite frontend with two top-level views (Replay Player with collapsible right-side replay drawer and bottom-right on-demand local or `qbisi/mechcore-replay` search + in-game Hangar-style 3D/2D Unit Codex with live stats, formation grid, and tech loadout presets), EN/ZH language toggle, pluggable `transport/` (`HttpClient`, `TauriClient`, and `WasmClient` Web Worker), isolated stage pages (`public/player-stage.html`, `public/model-stage.html`) backed by the canonical 2D/3D player runtime under `public/player/`, demo scenes (`scenes/`), and Node visual/3D regression tests (`tests/*.test.mjs`) |
 
 ## Local Development & Standalone Packaging
 
@@ -49,6 +52,16 @@ macOS):
 ```sh
 pnpm --dir apps/mechbench/web tauri:dev
 pnpm --dir apps/mechbench/web tauri:build
+```
+
+Build the pure-static WebAssembly bundle (`apps/mechbench/web/dist-pages/`,
+deployed automatically to GitHub Pages by `.github/workflows/pages.yml`,
+without disturbing `web/dist/` used by `mechbench serve` and Tauri):
+
+```sh
+rustup target add wasm32-unknown-unknown
+pnpm --dir apps/mechbench/web build:pages
+pnpm --dir apps/mechbench/web preview:pages
 ```
 
 For hot-reloading Vite development against `mechbench serve` (proxies `/api` to

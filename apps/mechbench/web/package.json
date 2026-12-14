@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:pages": "node scripts/build-pages.mjs",
     "preview": "vite preview",
+    "preview:pages": "vite preview --outDir dist-pages",
     "typecheck": "tsc --noEmit",
     "tauri:dev": "cd .. && tauri dev",
     "tauri:build": "cd .. && tauri build"

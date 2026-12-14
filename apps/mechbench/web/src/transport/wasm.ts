@@ -6,60 +6,162 @@ import type {
   SessionSummary,
 } from '../types/engine';
 import { EngineClientError, type EngineClient } from './client';
+import { fetchReplayRepoBytes, searchReplayRepo } from './replayRepo';
+
+interface WorkerErrorPayload {
+  kind: string;
+  reason: string;
+  details?: unknown;
+}
+
+type WorkerResponse =
+  | { id: number; ok: true; value: unknown }
+  | { id: number; ok: false; error: WorkerErrorPayload };
+
+interface PendingCall {
+  resolve: (value: unknown) => void;
+  reject: (reason: unknown) => void;
+}
+
+const utf8Decoder = new TextDecoder();
 
 /**
- * Placeholder Web Worker WASM transport for future static GitHub Pages builds.
- * Implementing this class against `mechbench-wasm` requires zero changes in
- * React components or stores.
+ * Pure-browser WebAssembly transport running `mechcore-engine` inside a
+ * Dedicated Web Worker and searching/loading public matches from
+ * `qbisi/mechcore-replay`.
  */
 export class WasmEngineClient implements EngineClient {
-  private unsupported(): never {
-    throw new EngineClientError(
-      'refused',
-      'Static WASM engine worker is not bundled in this build; run mechbench serve or the desktop client.',
-    );
+  private worker: Worker | null = null;
+  private readyPromise: Promise<string> | null = null;
+  private nextRequestId = 1;
+  private readonly pending = new Map<number, PendingCall>();
+
+  private ensureWorker(): Promise<string> {
+    if (this.readyPromise) return this.readyPromise;
+    const worker = new Worker(new URL('./wasm.worker.ts', import.meta.url), {
+      type: 'module',
+    });
+    worker.addEventListener('message', (event: MessageEvent<WorkerResponse>) => {
+      const msg = event.data;
+      const call = this.pending.get(msg.id);
+      if (!call) return;
+      this.pending.delete(msg.id);
+      if (msg.ok) {
+        call.resolve(msg.value);
+      } else {
+        call.reject(
+          new EngineClientError(msg.error.kind, msg.error.reason, undefined, msg.error.details),
+        );
+      }
+    });
+    worker.addEventListener('error', (event) => {
+      const err = new EngineClientError(
+        'failed',
+        event.message || 'WASM battle engine worker crashed',
+      );
+      for (const call of this.pending.values()) {
+        call.reject(err);
+      }
+      this.pending.clear();
+      this.worker = null;
+      this.readyPromise = null;
+    });
+    this.worker = worker;
+
+    const wasmJsUrl = new URL('./wasm/mechbench_wasm.js', window.location.href).href;
+    const wasmBinaryUrl = new URL('./wasm/mechbench_wasm_bg.wasm', window.location.href).href;
+    this.readyPromise = this.callWorker<{ game_build: string }>({
+      type: 'init',
+      wasmJsUrl,
+      wasmBinaryUrl,
+    }).then((res) => res.game_build);
+    return this.readyPromise;
   }
 
-  getCapabilities(): Promise<HostCapabilities> {
-    return Promise.resolve({
-      mode: 'wasm',
-      game_build: 'unloaded',
-      local_library: false,
-      native_file_dialog: false,
-      external_bots: false,
-      multi_thread: false,
+  private callWorker<T>(payload: Record<string, unknown>, transfer?: Transferable[]): Promise<T> {
+    const worker = this.worker;
+    if (!worker) {
+      return Promise.reject(new EngineClientError('failed', 'WASM worker is unavailable'));
+    }
+    const id = this.nextRequestId++;
+    return new Promise<T>((resolve, reject) => {
+      this.pending.set(id, {
+        resolve: (value) => resolve(value as T),
+        reject,
+      });
+      if (transfer && transfer.length > 0) {
+        worker.postMessage({ id, ...payload }, transfer);
+      } else {
+        worker.postMessage({ id, ...payload });
+      }
     });
   }
 
-  getCatalog(): Promise<CatalogJson> {
-    this.unsupported();
+  private async request<T>(
+    payload: Record<string, unknown>,
+    transfer?: Transferable[],
+  ): Promise<T> {
+    await this.ensureWorker();
+    return this.callWorker<T>(payload, transfer);
   }
 
-  listLibrary(): Promise<LibraryEntry[]> {
-    return Promise.resolve([]);
+  async getCapabilities(): Promise<HostCapabilities> {
+    const gameBuild = await this.ensureWorker();
+    return {
+      mode: 'wasm',
+      game_build: gameBuild,
+      local_library: true,
+      native_file_dialog: false,
+      external_bots: false,
+      multi_thread: false,
+    };
+  }
+
+  getCatalog(): Promise<CatalogJson> {
+    return this.request<CatalogJson>({ type: 'getCatalog' });
+  }
+
+  listLibrary(query?: string, limit = 200): Promise<LibraryEntry[]> {
+    return searchReplayRepo(query ?? '', limit);
   }
 
   listSessions(): Promise<SessionSummary[]> {
-    return Promise.resolve([]);
+    return this.request<SessionSummary[]>({ type: 'listSessions' });
   }
 
-  openDocumentBytes(): Promise<SessionSummary> {
-    this.unsupported();
+  openDocumentBytes(name: string, bytes: Uint8Array, seed?: number): Promise<SessionSummary> {
+    // Copy so callers retain ownership of `bytes` while transferring zero-copy to the Worker.
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    return this.request<SessionSummary>(
+      { type: 'openBytes', name, bytes: copy, seed },
+      [copy.buffer],
+    );
   }
 
-  openLibraryPath(): Promise<SessionSummary> {
-    this.unsupported();
+  async openLibraryPath(entryId: string, seed?: number): Promise<SessionSummary> {
+    const { name, bytes } = await fetchReplayRepoBytes(entryId);
+    return this.request<SessionSummary>(
+      { type: 'openBytes', name, bytes, seed },
+      [bytes.buffer],
+    );
   }
 
-  getSession(): Promise<SessionSummary> {
-    this.unsupported();
+  getSession(sessionId: string): Promise<SessionSummary> {
+    return this.request<SessionSummary>({ type: 'getSession', sessionId });
   }
 
-  closeSession(): Promise<void> {
-    this.unsupported();
+  closeSession(sessionId: string): Promise<void> {
+    return this.request<void>({ type: 'closeSession', sessionId });
   }
 
-  getRoundTimeline(): Promise<RoundTimelinePayload> {
-    this.unsupported();
+  async getRoundTimeline(sessionId: string, roundIndex: number): Promise<RoundTimelinePayload> {
+    const buffer = await this.request<ArrayBuffer>({
+      type: 'getRoundTimeline',
+      sessionId,
+      roundIndex,
+      full: false,
+    });
+    return JSON.parse(utf8Decoder.decode(buffer)) as RoundTimelinePayload;
   }
 }

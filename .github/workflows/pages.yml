@@ -1,0 +1,111 @@
+name: pages
+
+# Builds and publishes the pure-static WebAssembly mechbench workbench
+# (`apps/mechbench`) to GitHub Pages (https://qbisi.github.io/mechcore/).
+# Runs only on pushes to master touching the battle engine, catalogs, or
+# mechbench web/WASM sources, plus manual workflow_dispatch. Does not gate PRs.
+on:
+  push:
+    branches: [master]
+    paths:
+      - GAME_VERSION
+      - catalogs/**
+      - crates/document/**
+      - crates/mcfr/**
+      - crates/simulation/**
+      - crates/engine/**
+      - apps/mechbench/Cargo.toml
+      - apps/mechbench/Cargo.lock
+      - apps/mechbench/crates/wasm/**
+      - apps/mechbench/web/**
+      - .github/workflows/pages.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      WASM_BINDGEN_VERSION: 0.2.130
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install wasm32-unknown-unknown target
+        run: rustup target add wasm32-unknown-unknown
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: apps/mechbench/web/pnpm-lock.yaml
+
+      - name: Restore Cargo cache for mechbench-wasm
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            apps/mechbench/target/wasm32-unknown-unknown
+          key: mechbench-wasm-${{ runner.os }}-${{ hashFiles('apps/mechbench/Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: mechbench-wasm-${{ runner.os }}-
+
+      - name: Download pinned wasm-bindgen CLI
+        run: |
+          set -euo pipefail
+          mkdir -p work/tools/wasm-bindgen
+          base="https://github.com/wasm-bindgen/wasm-bindgen/releases/download/${WASM_BINDGEN_VERSION}"
+          archive="wasm-bindgen-${WASM_BINDGEN_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          curl -fsSL "${base}/${archive}" -o work/tools/wasm-bindgen/wb.tar.gz
+          curl -fsSL "${base}/${archive}.sha256sum" -o work/tools/wasm-bindgen/wb.sha256
+          expected=$(awk '{print $1}' work/tools/wasm-bindgen/wb.sha256)
+          actual=$(sha256sum work/tools/wasm-bindgen/wb.tar.gz | awk '{print $1}')
+          test "$expected" = "$actual"
+          tar -xzf work/tools/wasm-bindgen/wb.tar.gz -C work/tools/wasm-bindgen --strip-components=1
+          rm -f work/tools/wasm-bindgen/wb.tar.gz work/tools/wasm-bindgen/wb.sha256
+          ./work/tools/wasm-bindgen/wasm-bindgen --version
+
+      - name: Install frontend dependencies
+        run: pnpm --dir apps/mechbench/web install --frozen-lockfile
+
+      - name: Typecheck frontend
+        run: pnpm --dir apps/mechbench/web typecheck
+
+      - name: Build static WASM GitHub Pages bundle
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: pnpm --dir apps/mechbench/web build:pages
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: apps/mechbench/web/dist-pages
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

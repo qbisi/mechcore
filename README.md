@@ -6,7 +6,9 @@ A deterministic Mechabellum simulator and recording toolkit.
 
 Interactive battle playback and the 3D/2D unit codex live in the separate
 [`apps/mechbench`](apps/mechbench/README.md) workbench (single-binary local web
-server and Tauri desktop app) built on [`mechcore-engine`](crates/engine/README.md):
+server, Tauri desktop app, and pure-browser WebAssembly deployment at
+[qbisi.github.io/mechcore](https://qbisi.github.io/mechcore/)) built on
+[`mechcore-engine`](crates/engine/README.md):
 
 ```sh
 pnpm --dir apps/mechbench/web install
