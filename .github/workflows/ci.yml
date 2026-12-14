@@ -124,7 +124,7 @@ jobs:
       # keeps the dependencies alone.
       - name: Leave the workspace's own crates out of the cache
         if: github.ref == 'refs/heads/master' && steps.cache.outputs.cache-hit != 'true'
-        run: cargo clean -p mechcore -p mechcore-document -p mechcore-mcfr -p mechcore-player -p mechcore-protocol -p mechcore-simulation
+        run: cargo clean -p mechcore -p mechcore-document -p mechcore-engine -p mechcore-mcfr -p mechcore-player -p mechcore-protocol -p mechcore-simulation
 
       # Saved only on master, and only when the exact key missed: a key
       # already stored cannot be written again.

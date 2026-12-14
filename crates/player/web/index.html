@@ -31,15 +31,13 @@
 <div id="roster-tooltip" role="tooltip" hidden></div>
 <aside id="arsenal-0" class="arsenal blue" aria-label="Blue skills and inventory"><div id="arsenal-content-0" class="arsenal-content"></div></aside>
 <aside id="arsenal-1" class="arsenal red" aria-label="Red skills and inventory"><div id="arsenal-content-1" class="arsenal-content"></div></aside>
-<aside id="deploy-panel-0" class="deploy-panel blue" aria-label="Blue deployment actions" hidden><div class="deploy-panel-frame"><ol class="deploy-log" id="deploy-log-0" tabindex="0" aria-label="Blue deployment actions"></ol><div class="deploy-panel-bar" id="deploy-bar-0" hidden><button type="button" class="deploy-panel-toggle" id="deploy-toggle-0" aria-expanded="false" aria-controls="deploy-log-0"></button></div></div></aside>
-<aside id="deploy-panel-1" class="deploy-panel red" aria-label="Red deployment actions" hidden><div class="deploy-panel-frame"><ol class="deploy-log" id="deploy-log-1" tabindex="0" aria-label="Red deployment actions"></ol><div class="deploy-panel-bar" id="deploy-bar-1" hidden><button type="button" class="deploy-panel-toggle" id="deploy-toggle-1" aria-expanded="false" aria-controls="deploy-log-1"></button></div></div></aside>
-<div id="deploy-techs" class="deploy-techs" aria-hidden="true" hidden></div>
+<div id="opening-overlays" class="opening-overlays" aria-hidden="true" hidden></div>
 <div id="tooltip" hidden></div>
 <footer id="controls">
   <div id="scrub">
     <div id="seek-track"><div id="seek-progress"></div></div>
     <canvas id="marks"></canvas>
-    <input id="seek" type="range" min="1" value="1" step="any" aria-label="Time">
+    <input id="seek" type="range" min="0" value="0" step="any" aria-label="Time">
   </div>
   <div id="control-row">
   <button id="previous-round" type="button" title="Previous round" aria-label="Previous round"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M19 5 8 12l11 7Z"/></svg></button>
@@ -64,6 +62,7 @@
       <label><span>Autoplay next round</span><input type="checkbox" role="switch" id="opt-autoplay" checked></label>
       <label><span>Life bars</span><input type="checkbox" role="switch" id="opt-life" checked></label>
       <label><span>Damage numbers</span><input type="checkbox" role="switch" id="opt-damage"></label>
+      <label><span>Opening markers</span><input type="checkbox" role="switch" id="opt-opening" checked></label>
       <label><span>Always show panels</span><input type="checkbox" role="switch" id="opt-panels" aria-label="Always show units, skills and equipment"></label>
     </div>
   </details>
@@ -85,7 +84,7 @@
 <script>/*{{terrain}}*/</script>
 <script>/*{{skill-icons}}*/</script>
 <script>/*{{deployment}}*/</script>
-<script>/*{{lead-in}}*/</script>
+<script>/*{{opening}}*/</script>
 <script>/*{{spawn}}*/</script>
 <script>/*{{settlement}}*/</script>
 <script>/*{{hud}}*/</script>

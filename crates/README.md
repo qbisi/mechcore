@@ -7,6 +7,7 @@ The Rust workspace. Each crate says what it does in its crate-level comment;
 | --- | --- |
 | [`adapter/`](adapter/) | the in-process `cdylib` the game loads, which records and drives fights; the only macOS code |
 | [`document/`](document/) | the document formats: layout, fight, state, action and match |
+| [`engine/`](engine/README.md) | stateless Rust facade over catalog, document recognition, state transitions, simulation, settlement, and HTML-free timeline output |
 | [`mcfr/`](mcfr/) | the MCFR recording: its data model, writer, reader and hash |
 | [`mechcore/`](mechcore/) | the CLI |
 | [`player/`](player/README.md) | the page that plays a recording back |

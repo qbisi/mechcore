@@ -656,8 +656,9 @@ at its initial frame (`window.player.startTick`) while retaining speed
 (`0.5×`, `1.0×`, `2.0×`, `4.0×`) and playback state; `Autoplay next round`
 advances across rounds after score settlement. Recordings with `unit_pose`
 channels draw recorded animation clips while simulator fights animate from
-motion and cues, negative/zero lead-in frames replay deployment actions on
-independent per-side clocks, the presentation tail settles survivor scores onto
+motion and cues, frame `0` (`S(0)`) displays the opening state with
+round-level deployment markers parsed from `opening` / `rosters` /
+`deployments`, and the presentation tail settles survivor scores onto
 the opposing core.
 
 Both live and offline pages start in 2D unless the URL ends with `#3d`.

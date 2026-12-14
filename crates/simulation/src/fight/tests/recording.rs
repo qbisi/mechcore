@@ -46,8 +46,8 @@ impl Probe {
         let mut writer = self.writer();
         let mut ticks = Vec::new();
         for tick in 1..=self.fight.terminal_tick() {
-            let mut state = self.fight.state(tick).unwrap();
-            let mut events = self.fight.events(tick).unwrap();
+            let mut state = self.fight.state(tick).unwrap().into_owned();
+            let mut events = self.fight.events(tick).unwrap().into_owned();
             change(tick, &mut state, &mut events.events);
             ticks.push(writer.append_tick(state, &events).unwrap().tick_hash);
         }
@@ -100,8 +100,9 @@ impl Probe {
                     .events(tick)
                     .unwrap()
                     .events
-                    .into_iter()
+                    .iter()
                     .find(|e| e.kind() == kind)
+                    .cloned()
                     .map(|e| (tick, e))
             })
             .expect("missing event")
@@ -135,12 +136,10 @@ red:
         }
     );
     let membership = |tick| {
-        let unit = probe
-            .fight
-            .state(tick)
-            .unwrap()
+        let snapshot = probe.fight.state(tick).unwrap();
+        let unit = snapshot
             .live_units
-            .into_iter()
+            .iter()
             .find(|u| u.unit_id == id)
             .unwrap();
         (unit.team_id, unit.formation_id)
@@ -189,7 +188,7 @@ red:
             sim.shield = shield::ShieldSystem::new(&[], &carried);
         });
     }
-    let shield = |tick| probe.fight.state(tick).unwrap().shields.remove(0);
+    let shield = |tick| probe.fight.state(tick).unwrap().shields[0].clone();
     let due = |tick| shield(tick).controller.unwrap().recover_due_tick.unwrap();
     assert_eq!((due(1), due(2)), (401, 402));
     let (broken, damage) = (1..=probe.fight.terminal_tick())
@@ -202,11 +201,12 @@ red:
                 .events(tick)
                 .unwrap()
                 .events
-                .into_iter()
+                .iter()
                 .find(|e| {
                     e.kind() == EventKind::Damage
                         && e.target == Some(ObjectRef::new(ObjectKind::Shield, 1))
                 })
+                .cloned()
                 .unwrap();
             Some((tick, event))
         })
@@ -255,7 +255,8 @@ red:
         (born, created.source, created.source_team_id),
         (at, skill, Some(0))
     );
-    let events = probe.fight.events(at).unwrap().events;
+    let events_batch = probe.fight.events(at).unwrap();
+    let events = &events_batch.events;
     let order = |kind| events.iter().position(|e| e.kind() == kind).unwrap();
     assert!(order(EventKind::BattleSkillResolved) < order(EventKind::ShieldCreated));
     probe.mechanism(at, |_, sim| sim.commander.releases.clear());
@@ -314,7 +315,8 @@ red:
             ..
         }
     ));
-    let events = probe.fight.events(at).unwrap().events;
+    let events_batch = probe.fight.events(at).unwrap();
+    let events = &events_batch.events;
     let damage = events
         .iter()
         .find(|e| e.target == core.subject && e.kind() == EventKind::Damage)
@@ -390,7 +392,7 @@ red:
     });
     // A combat fall requires an attacker. Unlike a unit's death reason
     // this tag cannot be swapped in isolation in a valid tick.
-    let mut events = probe.fight.events(end).unwrap();
+    let mut events = probe.fight.events(end).unwrap().into_owned();
     for event in &mut events.events {
         if let EventPayload::BuildingDestroyed { reason, .. } = &mut event.payload {
             *reason = BuildingDestroyedReason::Combat;
@@ -399,7 +401,7 @@ red:
     assert!(
         probe
             .writer()
-            .append_tick(probe.fight.state(end).unwrap(), &events)
+            .append_tick(probe.fight.state(end).unwrap().into_owned(), &events)
             .is_err()
     );
     assert_eq!(end, 118);
@@ -433,8 +435,13 @@ red:
         (suicide.source, suicide.source_team_id),
         (suicide.subject, Some(0))
     );
-    let mut events = probe.fight.events(at).unwrap().events.into_iter();
-    assert!(events.any(|e| e.kind() == EventKind::Damage && e.source == suicide.subject));
+    let events_batch = probe.fight.events(at).unwrap();
+    assert!(
+        events_batch
+            .events
+            .iter()
+            .any(|e| e.kind() == EventKind::Damage && e.source == suicide.subject)
+    );
     probe.field(at, |_, _, events| {
         for e in events {
             if let EventPayload::UnitDied { reason, .. } = &mut e.payload {
@@ -469,7 +476,8 @@ red:
     let mut sources = std::collections::BTreeMap::new();
     let mut refreshed = false;
     for tick in 1..=probe.fight.terminal_tick() {
-        let events = probe.fight.events(tick).unwrap().events;
+        let events_batch = probe.fight.events(tick).unwrap();
+        let events = &events_batch.events;
         for pair in events.windows(2) {
             if matches!(
                 pair[1].payload,

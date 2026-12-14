@@ -1,8 +1,6 @@
 mod acquire;
 mod adapter;
 mod arena;
-mod arena_game;
-mod arena_simulation;
 mod cli;
 mod convert;
 mod diff;
@@ -10,19 +8,18 @@ mod difference;
 mod format;
 mod game;
 mod kind;
-mod outcome;
-mod outcome_stats;
 mod play;
 mod profile;
 mod query;
 mod rpc;
-mod scene;
 mod session;
 mod shell;
 mod side;
 mod solve;
 mod upgrade;
 mod verify;
+
+pub(crate) use mechcore_engine::outcome;
 
 use std::process::ExitCode;
 

@@ -182,11 +182,10 @@ red:
     assert_eq!(identities.formations[0].placement_index, 7);
     let first = fight.state(1).unwrap();
     assert_eq!(first.formations.len(), 3);
-    let created = fight
-        .events(1)
-        .unwrap()
+    let first_events = fight.events(1).unwrap();
+    let created = first_events
         .events
-        .into_iter()
+        .iter()
         .find(|e| e.kind() == EventKind::UnitCreated)
         .unwrap();
     let id = created.subject.unwrap().id;
@@ -229,7 +228,8 @@ red:
     );
     let skill = ObjectRef::new(ObjectKind::BattleSkill, 1);
     let first = fight.identities().skills[0].trigger_tick.unwrap();
-    let events = fight.events(first).unwrap().events;
+    let events_batch = fight.events(first).unwrap();
+    let events = &events_batch.events;
     assert!(events.iter().any(|e| e.subject == Some(skill)
         && matches!(
             e.payload,
@@ -462,11 +462,10 @@ red:
         .collect::<Vec<_>>();
     assert_eq!(slots, [[5, 6, 4, 7, 3], [12, 13, 11, 14, 10]]);
     for (skill, (height, range)) in identities.skills.iter().zip([(0, 20_i64), (70, 70)]) {
-        let event = fight
-            .events(skill.trigger_tick.unwrap())
-            .unwrap()
+        let events_batch = fight.events(skill.trigger_tick.unwrap()).unwrap();
+        let event = events_batch
             .events
-            .into_iter()
+            .iter()
             .find(|e| e.subject == Some(ObjectRef::new(ObjectKind::BattleSkill, skill.skill_id)))
             .unwrap();
         let EventPayload::BattleSkillResolved {

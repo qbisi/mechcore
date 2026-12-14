@@ -2,7 +2,7 @@
 """Print a default technology loadout from the current build's replay corpus.
 
 Run: python3 scripts/corpus/default-loadout.py <corpus-root>
-Redirect stdout to crates/mechcore/default-loadout.yaml to update the preset.
+Redirect stdout to crates/engine/default-loadout.yaml to update the preset.
 The corpus root is a mechcore-replay checkout, with matches/ and tournaments/.
 Only headers matching GAME_VERSION count. Each match contributes each side
 once, regardless of repeated spectator captures or tournament appearances.

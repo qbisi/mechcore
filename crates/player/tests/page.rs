@@ -3,8 +3,8 @@
 
 use std::{collections::BTreeMap, path::PathBuf, sync::OnceLock};
 
-use mechcore_mcfr::{MemoryRecording, Recording};
-use mechcore_player::{Cue, Step, Timeline, Track, UndergroundTransitionKind};
+use mechcore_mcfr::{MemoryRecording, ObjectKind, ObjectRef, Recording, ShieldSourceKind};
+use mechcore_player::{Step, Timeline, TimelineEventPayload, Track, UndergroundTransitionKind};
 use mechcore_simulation::{Record, simulate_layout};
 
 #[test]
@@ -24,12 +24,18 @@ red:
 ",
         false,
     );
-    assert!(timeline.lead_in.is_none());
-    assert_eq!(timeline.formation_bounds.len(), 3);
+    assert_eq!(timeline.opening.formations.len(), 3);
+    let bounds: BTreeMap<u64, _> = timeline
+        .opening
+        .formations
+        .iter()
+        .filter_map(|f| f.formation_id.map(|id| (id, f.stance)))
+        .collect();
+    assert_eq!(bounds.len(), 3);
     let mut members = [0; 3];
     for u in &timeline.units {
-        let b = timeline.formation_bounds[&u.formation.unwrap()];
-        match (u.team, b.x, b.z, b.width, b.depth, b.facing) {
+        let b = bounds[&u.formation.unwrap()];
+        match (u.original_team, b.x, b.z, b.width, b.depth, b.facing) {
             (0, 0, -6500, 2000, 5000, 0) => members[0] += 1,
             (1, 32000, -19500, 2000, 5000, 2700) => members[1] += 1,
             (1, 32500, -5000, 5000, 2000, 2700) => members[2] += 1,
@@ -61,7 +67,7 @@ red:
     let timeline = mechcore_player::timeline(&recording, None).unwrap();
     let mut expected = Vec::new();
     for tick in 1..=recording.terminal_tick() {
-        for event in recording.events(tick).unwrap().events {
+        for event in &recording.events(tick).unwrap().events {
             if matches!(
                 event.payload,
                 mechcore_mcfr::EventPayload::UnitCreated { .. }
@@ -71,20 +77,21 @@ red:
         }
     }
     let actual: Vec<_> = timeline
-        .cues
+        .events
         .iter()
-        .filter_map(|cue| match cue {
-            Cue::Spawn { t, u } => Some((*t, *u)),
+        .filter_map(|event| match event.payload {
+            TimelineEventPayload::UnitCreated { .. } => {
+                Some((event.tick, event.subject.unwrap().id))
+            }
             _ => None,
         })
         .collect();
     assert_ne!(expected.as_slice(), []);
     assert_eq!(actual, expected);
     assert!(actual.iter().any(|(created, id)| {
-        timeline
-            .units
-            .iter()
-            .any(|unit| unit.id == *id && unit.from > *created)
+        timeline.units.iter().any(|unit| {
+            unit.id == *id && unit.spans.first().is_some_and(|span| span.from > *created)
+        })
     }));
 }
 
@@ -147,8 +154,9 @@ red:
 ",
     )
     .unwrap();
+    let catalog = mechcore_document::CompiledCatalog::embedded().unwrap();
     let loadout = std::collections::BTreeMap::from([(5, vec![3005, 905, 1109, 2505])]);
-    let rows = mechcore_player::unit_roster(&layout.blue, &[2, 5], Some(&loadout));
+    let rows = mechcore_player::unit_roster_with(catalog, &layout.blue, &[2, 5], Some(&loadout));
     assert_eq!(
         rows.iter()
             .map(|r| (r.kind.as_str(), r.count))
@@ -255,28 +263,32 @@ fn centimetres(raw: i64) -> i64 {
 fn every_unit_reads_back_tick_for_tick() {
     let (recording, timeline) = fought();
     let units: BTreeMap<u64, _> = timeline.units.iter().map(|unit| (unit.id, unit)).collect();
-    let tracks: BTreeMap<u64, _> = units
+    let tracks: BTreeMap<u64, Vec<_>> = units
         .iter()
         .map(|(&id, unit)| {
-            (
-                id,
-                (
-                    read_back(&unit.x),
-                    read_back(&unit.z),
-                    read_back(&unit.life),
-                ),
-            )
+            let span_tracks = unit
+                .spans
+                .iter()
+                .map(|span| {
+                    let ticks = usize::try_from(span.to - span.from + 1).unwrap();
+                    let x = read_back(&span.x);
+                    let z = read_back(&span.z);
+                    let life = read_back(&span.life);
+                    assert_eq!(x.len(), ticks, "unit {} span {}", unit.id, span.from);
+                    (span.from, span.to, x, z, life)
+                })
+                .collect();
+            (id, span_tracks)
         })
         .collect();
-    for unit in &timeline.units {
-        let ticks = usize::try_from(unit.to - unit.from + 1).unwrap();
-        assert_eq!(tracks[&unit.id].0.len(), ticks, "unit {}", unit.id);
-    }
     for tick in 1..=recording.terminal_tick() {
-        for state in recording.state(tick).unwrap().live_units {
+        for state in &recording.state(tick).unwrap().live_units {
             let unit = units[&state.unit_id];
-            let at = usize::try_from(tick - unit.from).unwrap();
-            let (x, z, life) = &tracks[&state.unit_id];
+            let (from, _, x, z, life) = tracks[&state.unit_id]
+                .iter()
+                .find(|(from, to, ..)| *from <= tick && tick <= *to)
+                .expect("live unit present in a span");
+            let at = usize::try_from(tick - from).unwrap();
             assert_eq!(
                 x[at],
                 centimetres(state.position.x),
@@ -303,7 +315,7 @@ fn the_scene_holds_six_kinds_a_side_and_the_map_and_constructions() {
                 timeline
                     .units
                     .iter()
-                    .any(|unit| unit.team == team && unit.kind == kind),
+                    .any(|unit| unit.original_team == team && unit.kind == kind),
                 "team {team} has no {kind}"
             );
         }
@@ -322,12 +334,8 @@ fn the_scene_holds_six_kinds_a_side_and_the_map_and_constructions() {
             ]),
             "team {team}"
         );
-        assert!(
-            timeline
-                .shields
-                .iter()
-                .any(|shield| shield.team == team && shield.source == "contraption")
-        );
+        assert!(timeline.shields.iter().any(|shield| shield.team == team
+            && shield.source == ShieldSourceKind::Contraption));
     }
     assert!(
         timeline
@@ -341,32 +349,35 @@ fn the_scene_holds_six_kinds_a_side_and_the_map_and_constructions() {
 #[test]
 fn every_shot_and_blow_names_who_dealt_it() {
     let (_, timeline) = fought();
-    let kind_of: BTreeMap<String, &str> = timeline
+    let kind_of: BTreeMap<ObjectRef, &str> = timeline
         .units
         .iter()
-        .map(|unit| (format!("u{}", unit.id), unit.kind.as_str()))
-        .chain(
-            timeline
-                .buildings
-                .iter()
-                .map(|building| (format!("b{}", building.id), building.kind.as_str())),
-        )
+        .map(|unit| {
+            (
+                ObjectRef::new(ObjectKind::Unit, unit.id),
+                unit.kind.as_str(),
+            )
+        })
+        .chain(timeline.buildings.iter().map(|building| {
+            (
+                ObjectRef::new(ObjectKind::Building, building.id),
+                building.kind.as_str(),
+            )
+        }))
         .collect();
-    let name = |reference: &mechcore_player::Ref| serde_json::to_value(reference).unwrap();
     let mut fired = BTreeMap::new();
     let mut struck = BTreeMap::new();
-    for cue in &timeline.cues {
-        match cue {
-            Cue::Fire { p, by, .. } => {
-                let by = name(by.as_ref().expect("a shot has a source"));
-                fired.insert(*p, kind_of[by.as_str().unwrap()]);
+    for event in &timeline.events {
+        match event.payload {
+            TimelineEventPayload::ProjectileReleased { .. } => {
+                let p = event.subject.expect("a shot names its projectile").id;
+                let by = event.source.expect("a shot has a source");
+                fired.insert(p, kind_of[&by]);
             }
-            Cue::Hit {
-                by: Some(by),
-                p: None,
-                ..
-            } => {
-                if let Some(&kind) = kind_of.get(name(by).as_str().unwrap()) {
+            TimelineEventPayload::Damage { .. } if event.subject.is_none() => {
+                if let Some(by) = event.source
+                    && let Some(&kind) = kind_of.get(&by)
+                {
                     *struck.entry(kind).or_insert(0) += 1;
                 }
             }
@@ -477,13 +488,13 @@ fn a_unit_carries_its_recorded_pose() {
     let timeline = mechcore_player::timeline(recording, Some(&rows)).unwrap();
     assert_eq!(timeline.clips, ["Longbow_BattleIdle", "Longbow_Walk"]);
     let unit = timeline.units.iter().find(|unit| unit.id == 1).unwrap();
-    let pose = unit.pose.as_ref().unwrap();
+    let pose = unit.spans[0].pose.as_ref().unwrap();
     assert_eq!(&read_back(&pose.clip)[..4], [0, 0, 1, -1]);
     assert_eq!(&read_back(&pose.time)[..4], [0, 33, 1250, 0]);
     // A unit no row poses still carries the track, at -1 throughout.
     let other = timeline.units.iter().find(|unit| unit.id == 2).unwrap();
     assert!(
-        read_back(&other.pose.as_ref().unwrap().clip)
+        read_back(&other.spans[0].pose.as_ref().unwrap().clip)
             .iter()
             .all(|&clip| clip == -1)
     );
@@ -518,7 +529,8 @@ red:
     let mut kinds = std::collections::BTreeSet::new();
     let mut saw_grid = false;
     for tick in 1..=recording.terminal_tick() {
-        let expected = recording.state(tick).unwrap().terrains;
+        let state = recording.state(tick).unwrap();
+        let expected = &state.terrains;
         let actual: BTreeMap<_, _> = timeline
             .terrains
             .iter()
@@ -537,7 +549,7 @@ red:
             assert_eq!(shape.z, centimetres(state.position.z));
             assert_eq!(shape.radius, centimetres(state.radius));
             assert_eq!(shape.grid.is_some(), state.grid.is_some());
-            if let Some(grid) = state.grid {
+            if let Some(grid) = &state.grid {
                 let drawn = shape.grid.as_ref().unwrap();
                 assert_eq!(drawn.x, centimetres(grid.origin_x));
                 assert_eq!(drawn.z, centimetres(grid.origin_y));
@@ -577,15 +589,16 @@ fn simulated_timeline(document: &[u8], with_arsenals: bool) -> Timeline {
         .recording
         .unwrap();
     let mut timeline = mechcore_player::timeline(&recording, None).unwrap();
+    let catalog = mechcore_document::CompiledCatalog::embedded().unwrap();
     let layout = mechcore_document::parse_embedded_yaml(document).unwrap();
     timeline.rosters = [
-        mechcore_player::unit_roster(&layout.blue, &[], None),
-        mechcore_player::unit_roster(&layout.red, &[], None),
+        mechcore_player::unit_roster_with(catalog, &layout.blue, &[], None),
+        mechcore_player::unit_roster_with(catalog, &layout.red, &[], None),
     ];
     if with_arsenals {
         timeline.arsenals = [
-            mechcore_player::released_arsenal(&layout.blue).unwrap(),
-            mechcore_player::released_arsenal(&layout.red).unwrap(),
+            mechcore_player::released_arsenal_with(catalog, &layout.blue),
+            mechcore_player::released_arsenal_with(catalog, &layout.red),
         ];
     }
     timeline
@@ -712,28 +725,27 @@ red:
         .iter()
         .find(|unit| unit.kind == "rhino")
         .expect("rhino in timeline");
-    assert!(rhino.visibility.is_none());
+    assert!(rhino.spans[0].visibility.is_none());
     assert!(rhino.underground.is_none());
     assert!(sandworm.underground.is_some());
 
+    let span = &sandworm.spans[0];
     let vis = read_back(
-        sandworm
-            .visibility
+        span.visibility
             .as_ref()
             .expect("sandworm records visibility track"),
     );
-    let ticks = usize::try_from(sandworm.to - sandworm.from + 1).unwrap();
+    let ticks = usize::try_from(span.to - span.from + 1).unwrap();
     assert_eq!(vis.len(), ticks);
     assert_eq!(vis[0], 0);
     assert!(vis.contains(&3), "sandworm must enter Hide visibility");
     assert_eq!(*vis.last().unwrap(), 0);
 
-    for tick in sandworm.from..=sandworm.to {
-        let state = recording
-            .state(tick)
-            .unwrap()
+    for tick in span.from..=span.to {
+        let snapshot = recording.state(tick).unwrap();
+        let state = snapshot
             .live_units
-            .into_iter()
+            .iter()
             .find(|unit| unit.unit_id == sandworm.id)
             .unwrap();
         let expected = match state.visibility {
@@ -742,7 +754,7 @@ red:
             mechcore_mcfr::Visibility::Stealth => 2,
             mechcore_mcfr::Visibility::Hide => 3,
         };
-        let at = usize::try_from(tick - sandworm.from).unwrap();
+        let at = usize::try_from(tick - span.from).unwrap();
         assert_eq!(vis[at], expected, "visibility mismatch at tick {tick}");
     }
 }

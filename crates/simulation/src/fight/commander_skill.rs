@@ -36,48 +36,6 @@ impl CommanderSkillSystem {
 /// What tags a battle skill's buff, so that its end takes it away.
 const SKILL_SOURCE: &str = "BuffSystem.CommanderSkill";
 
-pub(crate) fn forecasts(
-    layout: &CompiledLayout,
-    catalog: &crate::SimulationCatalog,
-    seed: i32,
-) -> Result<Vec<crate::BattleSkillForecast>> {
-    let simulation = Simulation::new_unprepared_with_catalog(layout, catalog, seed)?;
-    let mut result = Vec::new();
-    for release in simulation.commander.releases {
-        let SkillEffect::Strike {
-            range_q32,
-            scatter: Scatter::RandomCircle { .. },
-            sub_effects,
-            ..
-        } = release.effect
-        else {
-            continue;
-        };
-        result.push(crate::BattleSkillForecast {
-            team: release.team,
-            layout_ordinal: layout.skills
-                [usize::try_from(release.skill_id - 1).expect("skill index")]
-            .layout_ordinal,
-            kind: release.name,
-            radius: range_q32,
-            points: sub_effects
-                .into_iter()
-                .map(|point| {
-                    (
-                        point.lands_on,
-                        QVec3 {
-                            x: point.x_q32,
-                            y: point.fall.floor_q32,
-                            z: point.z_q32,
-                        },
-                    )
-                })
-                .collect(),
-        });
-    }
-    Ok(result)
-}
-
 /// What a `CommanderSkillSubEffectController` does where one of its
 /// sub-effects lands, read off its release's `SkillEffect::Strike`.
 struct Circle<'a> {

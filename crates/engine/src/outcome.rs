@@ -27,7 +27,7 @@ use mechcore_mcfr::{
 use mechcore_simulation::ExpandedEvidence;
 
 use crate::{
-    cli::Failure,
+    error::Error,
     outcome_stats::{ExpandedContext, OilOutcomeMap, build_expanded_outcome},
     scene::{self, FIRST_TICK},
     side::Side,
@@ -37,7 +37,7 @@ use crate::{
 const ONE: i64 = 1 << 32;
 
 /// A recording read for what its fight decided.
-pub(crate) struct Reading {
+pub struct Reading {
     layout: Layout,
     source: Source,
     ticks: u32,
@@ -46,7 +46,7 @@ pub(crate) struct Reading {
     expanded: Option<ExpandedBundle>,
     /// What this fight decided that the recording does not answer. A fight
     /// with an entry here converts to no fight document and settles no round.
-    pub(crate) unresolved: Vec<String>,
+    pub unresolved: Vec<String>,
 }
 
 struct ExpandedBundle {
@@ -78,9 +78,9 @@ struct SideReading {
 /// # Errors
 ///
 /// Returns a refusal when the file is not a recording this build reads.
-pub(crate) fn open(path: &Path) -> Result<McfrReader, Failure> {
+pub fn open(path: &Path) -> Result<McfrReader, Error> {
     McfrReader::open(path)
-        .map_err(|error| Failure::refused(format!("cannot read {}: {error}", path.display())))
+        .map_err(|error| Error::refused(format!("cannot read {}: {error}", path.display())))
 }
 
 /// The fight document a recording on disk converts to.
@@ -89,12 +89,17 @@ pub(crate) fn open(path: &Path) -> Result<McfrReader, Failure> {
 ///
 /// Returns a refusal when the file is not a recording this build reads, and
 /// one naming everything the recording does not answer.
-pub(crate) fn fight(path: &Path) -> Result<Fight, Failure> {
+pub fn fight(path: &Path) -> Result<Fight, Error> {
     read(&open(path)?)?.fight()
 }
 
 /// The expanded fight document a recording on disk converts to.
-pub(crate) fn fight_expanded(path: &Path) -> Result<Fight, Failure> {
+///
+/// # Errors
+///
+/// Returns a refusal when the file is not a readable recording for this build
+/// or leaves required settlement fields unresolved.
+pub fn fight_expanded(path: &Path) -> Result<Fight, Error> {
     read_expanded(&open(path)?)?.fight_expanded()
 }
 
@@ -105,18 +110,23 @@ pub(crate) fn fight_expanded(path: &Path) -> Result<Fight, Failure> {
 ///
 /// Returns a failure when the recording's scene cannot be matched to the
 /// layout it embeds.
-pub(crate) fn read(reader: &dyn Recording) -> Result<Reading, Failure> {
+pub fn read(reader: &dyn Recording) -> Result<Reading, Error> {
     read_recording(reader, false)
 }
 
 /// Reads a recording with full per-tick expanded outcome evidence.
-pub(crate) fn read_expanded(reader: &dyn Recording) -> Result<Reading, Failure> {
+///
+/// # Errors
+///
+/// Returns an error when the recording cannot be read or matched against its
+/// embedded layout.
+pub fn read_expanded(reader: &dyn Recording) -> Result<Reading, Error> {
     read_recording(reader, true)
 }
 
-fn read_recording(reader: &dyn Recording, expanded: bool) -> Result<Reading, Failure> {
+fn read_recording(reader: &dyn Recording, expanded: bool) -> Result<Reading, Error> {
     mechcore_document::economy::require_current_build(Some(reader.game_build()))
-        .map_err(Failure::refused)?;
+        .map_err(Error::refused)?;
     let layout = reader.layout().clone();
     let last = reader.terminal_tick();
     let opened = scene::snapshot(reader, FIRST_TICK)?;
@@ -150,13 +160,18 @@ fn read_recording(reader: &dyn Recording, expanded: bool) -> Result<Reading, Fai
     )
 }
 
-pub(crate) fn observed(
+/// Builds a compact [`Fight`] from simulator settlement evidence.
+///
+/// # Errors
+///
+/// Returns a refusal if the build mismatches or settlement evidence is incomplete.
+pub fn observed(
     layout: Layout,
     facts: mechcore_simulation::SettlementEvidence,
     tick: u32,
-) -> Result<Fight, Failure> {
+) -> Result<Fight, Error> {
     mechcore_document::economy::require_current_build(Some(&layout.game_build))
-        .map_err(Failure::refused)?;
+        .map_err(Error::refused)?;
     read_parts(
         layout,
         &facts.first,
@@ -174,13 +189,19 @@ pub(crate) fn observed(
     .fight()
 }
 
-pub(crate) fn observed_expanded(
+/// Builds an expanded [`Fight`] (with entity statistics) from simulator
+/// settlement evidence.
+///
+/// # Errors
+///
+/// Returns a refusal if the build mismatches or settlement evidence is incomplete.
+pub fn observed_expanded(
     layout: Layout,
     facts: mechcore_simulation::SettlementEvidence,
     tick: u32,
-) -> Result<Fight, Failure> {
+) -> Result<Fight, Error> {
     mechcore_document::economy::require_current_build(Some(&layout.game_build))
-        .map_err(Failure::refused)?;
+        .map_err(Error::refused)?;
     read_parts(
         layout,
         &facts.first,
@@ -209,7 +230,7 @@ fn read_parts(
     last: u32,
     source: Source,
     hash: Option<FightHash>,
-) -> Result<Reading, Failure> {
+) -> Result<Reading, Error> {
     ended.formations.clone_from(&settlement.formations);
     let formations = scene::formations(identities);
 
@@ -269,18 +290,22 @@ impl Reading {
     ///
     /// Refuses a reading with anything unresolved, naming all of it, because
     /// a fight document states nothing it did not read.
-    pub(crate) fn fight(self) -> Result<Fight, Failure> {
+    pub fn fight(self) -> Result<Fight, Error> {
         self.build_fight(false)
     }
 
     /// The expanded fight document with entity-level statistics.
-    pub(crate) fn fight_expanded(self) -> Result<Fight, Failure> {
+    ///
+    /// # Errors
+    ///
+    /// Refuses a reading with unresolved settlement facts or missing expanded evidence.
+    pub fn fight_expanded(self) -> Result<Fight, Error> {
         self.build_fight(true)
     }
 
-    fn build_fight(self, want_expanded: bool) -> Result<Fight, Failure> {
+    fn build_fight(self, want_expanded: bool) -> Result<Fight, Error> {
         if !self.unresolved.is_empty() {
-            return Err(Failure::refused(format!(
+            return Err(Error::refused(format!(
                 "the recording does not answer everything its fight decided: {}",
                 self.unresolved.join("; ")
             )));
@@ -294,12 +319,12 @@ impl Reading {
             red,
             ..
         } = self.layout;
-        let seed = seed.ok_or_else(|| Failure::refused("the recording embeds no seed"))?;
+        let seed = seed.ok_or_else(|| Error::refused("the recording embeds no seed"))?;
         let [blue_reading, red_reading] = self.sides;
         let outcome = if want_expanded {
             let bundle = self
                 .expanded
-                .ok_or_else(|| Failure::failed("expanded reading missing ExpandedBundle"))?;
+                .ok_or_else(|| Error::failed("expanded reading missing ExpandedBundle"))?;
             let (blue_exps, blue_oils) = side_exp_and_oils(&blue, &blue_reading)?;
             let (red_exps, red_oils) = side_exp_and_oils(&red, &red_reading)?;
             let blue_side = outcome_side(&blue, blue_reading)?;
@@ -355,7 +380,7 @@ impl Reading {
             red,
         };
         mechcore_document::fight::validate(&fight).map_err(|error| {
-            Failure::failed(format!("the fight read is not a valid fight: {error}"))
+            Error::failed(format!("the fight read is not a valid fight: {error}"))
         })?;
         Ok(fight.normalized())
     }
@@ -364,8 +389,8 @@ impl Reading {
 fn side_exp_and_oils(
     side: &mechcore_document::Side,
     read: &SideReading,
-) -> Result<(Vec<i32>, OilOutcomeMap), Failure> {
-    let answered = || Failure::failed("a result was left unanswered with nothing unresolved");
+) -> Result<(Vec<i32>, OilOutcomeMap), Error> {
+    let answered = || Error::failed("a result was left unanswered with nothing unresolved");
     let exps = read
         .exp
         .iter()
@@ -389,11 +414,11 @@ fn side_exp_and_oils(
 }
 
 /// Builds one side's `OutcomeSide` from the layout side and recorded readings.
-fn outcome_side(side: &mechcore_document::Side, read: SideReading) -> Result<OutcomeSide, Failure> {
-    let answered = || Failure::failed("a result was left unanswered with nothing unresolved");
+fn outcome_side(side: &mechcore_document::Side, read: SideReading) -> Result<OutcomeSide, Error> {
+    let answered = || Error::failed("a result was left unanswered with nothing unresolved");
     let core_damage = read.core_damage.ok_or_else(answered)?;
     let core_damage = i32::try_from(core_damage)
-        .map_err(|_| Failure::failed(format!("core damage {core_damage} is out of range")))?;
+        .map_err(|_| Error::failed(format!("core damage {core_damage} is out of range")))?;
 
     let mut units = Vec::new();
     for (unit, exp) in side.units.iter().zip(read.exp) {
@@ -433,7 +458,7 @@ fn outcome_side(side: &mechcore_document::Side, read: SideReading) -> Result<Out
                     stats: None,
                 }),
                 other => {
-                    return Err(Failure::failed(format!(
+                    return Err(Error::failed(format!(
                         "unsupported contraption type {other:?} in outcome"
                     )));
                 }
@@ -505,7 +530,7 @@ impl Timeline {
         reader: &dyn Recording,
         opened: &WorldSnapshot,
         ended: &WorldSnapshot,
-    ) -> Result<Self, Failure> {
+    ) -> Result<Self, Error> {
         let last = reader.terminal_tick();
         let mut shields = BTreeMap::new();
         for shield in &opened.shields {
@@ -523,7 +548,7 @@ impl Timeline {
                 &state_owned
             };
             let events = reader.events(tick).map_err(|error| {
-                Failure::refused(format!("recording has no events at tick {tick}: {error}"))
+                Error::refused(format!("recording has no events at tick {tick}: {error}"))
             })?;
 
             expanded.record_tick(tick, state, &events.events, reader.identities());
@@ -564,10 +589,10 @@ const fn team(side: Side) -> u32 {
 }
 
 /// The native scores, recorded after exit independently of combat ticks.
-fn scores(settlement: &mechcore_mcfr::Settlement) -> Result<[Option<i64>; 2], Failure> {
+fn scores(settlement: &mechcore_mcfr::Settlement) -> Result<[Option<i64>; 2], Error> {
     settlement
         .validate()
-        .map_err(|error| Failure::refused(error.to_string()))?;
+        .map_err(|error| Error::refused(error.to_string()))?;
     Ok([
         Some(i64::from(settlement.teams[0].score)),
         Some(i64::from(settlement.teams[1].score)),
@@ -737,6 +762,7 @@ fn battle_skills(
         .collect()
 }
 
+#[must_use]
 pub(crate) fn skill_shield(
     ids: &Identities,
     team: u32,

@@ -153,6 +153,27 @@ impl Failure {
     }
 }
 
+impl From<mechcore_engine::Error> for Failure {
+    fn from(error: mechcore_engine::Error) -> Self {
+        let (kind, reason, sites, details) = error.into_parts();
+        let mapped = match kind {
+            mechcore_engine::ErrorKind::Usage => Kind::Usage,
+            mechcore_engine::ErrorKind::Refused | mechcore_engine::ErrorKind::Cancelled => {
+                Kind::Refused
+            }
+            mechcore_engine::ErrorKind::Failed => Kind::Failed,
+        };
+        let mut failure = Self::new(mapped, reason);
+        if !sites.is_empty() {
+            failure = failure.with_sites(sites);
+        }
+        if let Some(details) = details {
+            failure = failure.with_details(details);
+        }
+        failure
+    }
+}
+
 /// What an operation answered, when the answer itself may be no.
 ///
 /// A no is an answer rather than a failure: a document that does not verify

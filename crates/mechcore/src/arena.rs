@@ -1,14 +1,18 @@
 //! Runs one match between two persistent JSON-RPC 2.0 bots via continuous `solve` dispatch.
 
-use std::{num::NonZeroUsize, sync::Arc, time::Duration};
+use std::{
+    num::NonZeroUsize,
+    sync::{Arc, atomic::AtomicBool},
+    time::Duration,
+};
 
 use mechcore_document::r#match::{Action, TurnActions};
+use mechcore_engine::{MatchGame, MatchOptions, StateContext};
 
 use crate::{
-    arena_game::{Game, MatchOptions},
     cli::{Args, Failure, Outcome, Verdict},
     rpc::{
-        engine::{ComputeRuntime, StateContext},
+        engine::ComputeRuntime,
         session::{BotProcess, SolveOutcome, WireLog},
     },
     side::Side,
@@ -61,7 +65,7 @@ pub(crate) fn run(mut args: Args) -> Outcome {
 }
 
 async fn play_match(
-    game: &mut Game,
+    game: &mut MatchGame,
     blue: &str,
     red: &str,
     timeout: Option<Duration>,
@@ -87,7 +91,7 @@ async fn play_match(
             return Err(err);
         }
     };
-    game.set_arena_names([blue_name, red_name]);
+    game.set_player_names([blue_name, red_name]);
     let runtime = ComputeRuntime::new(parallel);
 
     while !game.over() {
@@ -100,11 +104,11 @@ async fn play_match(
     for bot in &mut bots {
         bot.finish().await;
     }
-    game.document()
+    Ok(game.canonical_yaml()?)
 }
 
 async fn play_round(
-    game: &mut Game,
+    game: &mut MatchGame,
     bots: &mut [BotProcess<'_>; 2],
     timeout: Option<Duration>,
     parallel: usize,
@@ -114,7 +118,7 @@ async fn play_round(
     let ref_id = format!("arena:r{round}");
     let standalone = game.standalone_opening()?;
     let ctx = Arc::new(StateContext::from_standalone(standalone)?);
-    let problem = game.problem_json(&ref_id)?;
+    let problem = game.problem_json(Some(&ref_id))?;
 
     let mut answers = TurnActions::default();
     for side in Side::BOTH {
@@ -144,17 +148,18 @@ async fn play_round(
                 vec![Action::Concede]
             }
             SolveOutcome::Answered { raw_actions, .. } => {
-                match ctx.validate_side_actions("solve", side, &raw_actions) {
+                match ctx.validate_raw_side_actions(side, &raw_actions) {
                     Ok((actions, _, _)) => actions,
-                    Err(rpc_err) => {
+                    Err(err) => {
+                        let failure = Failure::from(err);
                         if round == 0 {
                             return Err(Failure::failed(format!(
                                 "{} returned illegal opening actions: {}",
                                 side.name(),
-                                rpc_err.failure.reason()
+                                failure.reason()
                             )));
                         }
-                        let detail = rpc_err.failure.object("act");
+                        let detail = failure.object("act");
                         eprintln!(
                             "warning: {} returned illegal actions on round {round} ({detail}); adjudicating as concede",
                             side.name()
@@ -176,7 +181,9 @@ async fn play_round(
         }
     }
 
-    game.advance_answers(answers)
+    let never_cancel = AtomicBool::new(false);
+    game.advance_round(answers, false, &never_cancel)?;
+    Ok(())
 }
 
 async fn kill_all(bots: &mut [BotProcess<'_>; 2]) {
@@ -185,7 +192,7 @@ async fn kill_all(bots: &mut [BotProcess<'_>; 2]) {
     }
 }
 
-fn open_game(verb: &str, mut args: Args) -> Result<Game, Failure> {
+fn open_game(verb: &str, mut args: Args) -> Result<MatchGame, Failure> {
     if verb == "new" {
         let seed = args.parsed("--seed", "a match seed")?;
         let map = args.parsed("--map", "a map ID")?;
@@ -198,7 +205,7 @@ fn open_game(verb: &str, mut args: Args) -> Result<Game, Failure> {
             base_core,
         };
         args.finish()?;
-        Game::arena_new(seed, map, options)
+        Ok(MatchGame::new_match(seed, map, options)?)
     } else {
         let round = args
             .parsed::<i32>("--round", "a round number")?
@@ -207,6 +214,8 @@ fn open_game(verb: &str, mut args: Args) -> Result<Game, Failure> {
         let base_core = args.parsed("--base-core", "a positive base reactor core")?;
         let path = args.path("a source match document")?;
         args.finish()?;
-        Game::arena_load(&path, round, max_round, base_core)
+        Ok(MatchGame::load_match_file(
+            &path, round, max_round, base_core,
+        )?)
     }
 }

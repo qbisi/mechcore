@@ -5,6 +5,8 @@
 //! make every reader pay for a file nobody keeps. Both answer [`Recording`],
 //! so what reads a fight is written once against it.
 
+use std::borrow::Cow;
+
 use crate::{
     Error, Hashes, Identities, McfrReader, Meta, Producer, Result, TransitionEvents, WorldSnapshot,
 };
@@ -33,19 +35,25 @@ pub trait Recording {
 
     /// The state at one tick.
     ///
+    /// In-memory recordings borrow directly without cloning; disk readers
+    /// decode an owned snapshot.
+    ///
     /// # Errors
     ///
     /// Returns an error when `tick` is out of range or a stored value is
     /// malformed.
-    fn state(&self, tick: u32) -> Result<WorldSnapshot>;
+    fn state(&self, tick: u32) -> Result<Cow<'_, WorldSnapshot>>;
 
     /// The events that led to one tick's state.
     ///
+    /// In-memory recordings borrow directly without cloning; disk readers
+    /// decode an owned batch.
+    ///
     /// # Errors
     ///
     /// Returns an error when `tick` is out of range or a stored value is
     /// malformed.
-    fn events(&self, tick: u32) -> Result<TransitionEvents>;
+    fn events(&self, tick: u32) -> Result<Cow<'_, TransitionEvents>>;
 }
 
 // Each method is the reader's own, which a path through the type names ahead
@@ -64,12 +72,12 @@ impl Recording for McfrReader {
         self.hashes()
     }
 
-    fn state(&self, tick: u32) -> Result<WorldSnapshot> {
-        McfrReader::state(self, tick)
+    fn state(&self, tick: u32) -> Result<Cow<'_, WorldSnapshot>> {
+        McfrReader::state(self, tick).map(Cow::Owned)
     }
 
-    fn events(&self, tick: u32) -> Result<TransitionEvents> {
-        McfrReader::events(self, tick)
+    fn events(&self, tick: u32) -> Result<Cow<'_, TransitionEvents>> {
+        McfrReader::events(self, tick).map(Cow::Owned)
     }
 }
 
@@ -111,11 +119,11 @@ impl Recording for MemoryRecording {
         &self.hashes
     }
 
-    fn state(&self, tick: u32) -> Result<WorldSnapshot> {
-        Ok(self.tick(tick)?.0.clone())
+    fn state(&self, tick: u32) -> Result<Cow<'_, WorldSnapshot>> {
+        Ok(Cow::Borrowed(&self.tick(tick)?.0))
     }
 
-    fn events(&self, tick: u32) -> Result<TransitionEvents> {
-        Ok(self.tick(tick)?.1.clone())
+    fn events(&self, tick: u32) -> Result<Cow<'_, TransitionEvents>> {
+        Ok(Cow::Borrowed(&self.tick(tick)?.1))
     }
 }

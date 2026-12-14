@@ -585,18 +585,7 @@ pub(crate) struct AttackTiming {
     pub(crate) cooling: f64,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum WeaponMode {
-    Normal,
-    Group,
-    Standalone,
-    /// `WeaponMode.SideArm`: an extra skill that fires in turn with its
-    /// unit's main skill, at what stands about the main skill's lock. It is
-    /// one skill of its weapons, as a normal row's is
-    /// (`FightSkillFactory.Create` groups only `Group`).
-    SideArm,
-}
+pub(crate) use mechcore_document::build_catalog::WeaponMode;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1668,12 +1657,7 @@ pub(crate) fn attack_config_from_catalog(src: &bc::AttackConfig) -> AttackConfig
         splash_radius: src.splash_radius,
         fire_damage: src.fire_damage,
         weapons: WeaponTopology {
-            mode: match src.weapons.mode {
-                bc::WeaponMode::Normal => WeaponMode::Normal,
-                bc::WeaponMode::Group => WeaponMode::Group,
-                bc::WeaponMode::Standalone => WeaponMode::Standalone,
-                bc::WeaponMode::SideArm => WeaponMode::SideArm,
-            },
+            mode: src.weapons.mode,
             indices: src.weapons.indices.clone(),
             per_skill: src.weapons.per_skill,
             fusillade: src.weapons.fusillade,
