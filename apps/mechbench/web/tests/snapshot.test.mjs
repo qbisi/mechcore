@@ -56,3 +56,34 @@ test('labels and titles are escaped without duplicate style attributes', () => {
   assert.match(c.body[0], /&lt;unit &amp; &quot;name&quot;&gt;/);
   assert.match(c.snapshot('<fight>', 100, 100), /<title>&lt;fight&gt;<\/title>/);
 });
+
+test('every catalog unit, sentry missile, and building sprite draws finite SVG', () => {
+  const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
+  const catalog = JSON.parse(read('../../../../catalogs/units.json'));
+  const Sprites = vm.runInNewContext(
+    `${read('../public/player/sandworm-motion.js')}\n${read('../public/player/sprites.js')}\nSprites;`,
+    { Math },
+  );
+  const units = [...Object.keys(catalog.units), 'sentry_missile'];
+  const buildings = [
+    'energy_tower', 'research_center', 'anti_armor_turret',
+    'rapid_fire_turret', 'defensive_wall', 'interceptor',
+  ];
+  assert.deepEqual([...units, ...buildings].sort(), Object.keys(Sprites.SIZE).sort());
+  Sprites.setScale(0.1);
+  for (const kind of units) {
+    const c = new SnapshotContext();
+    Sprites.drawUnit(c, kind, Sprites.pose(), 4);
+    const svg = c.snapshot(kind);
+    assert.match(svg, /<path\b/, `${kind} rendered no SVG paths`);
+    assert.doesNotMatch(svg, /NaN|Infinity/, `${kind} rendered non-finite SVG`);
+  }
+  for (const kind of buildings) {
+    const c = new SnapshotContext();
+    const [w, d] = Sprites.SIZE[kind];
+    Sprites.drawBuilding(c, kind, Sprites.pose(), w, d);
+    const svg = c.snapshot(kind);
+    assert.match(svg, /<path\b/, `${kind} rendered no SVG paths`);
+    assert.doesNotMatch(svg, /NaN|Infinity/, `${kind} rendered non-finite SVG`);
+  }
+});

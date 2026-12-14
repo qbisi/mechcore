@@ -42,7 +42,6 @@ Follow `AGENTS.md`, `catalogs/README.md`, `docs/README.md`, and `tests/README.md
 3. Refresh Player HUD assets and check vectors/tests:
    ```bash
    uv run --with UnityPy==1.25.3 --with pillow python3 scripts/player/hud-assets.py
-   node scripts/player/export-models.mjs --check
    node --test apps/mechbench/web/tests/*.test.mjs
    ```
    (Run `model-views.py`, `pose-timing.py`, `shot-effects.py`, `skill-icons.py`, or `hud-font.py` if new deployable units, VFX, or HUD font artwork were added.)

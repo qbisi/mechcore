@@ -9,10 +9,9 @@
 // gunmetal, the team colour where the texture masks it, and each unit's own
 // emissive colour.
 //
-// scripts/player/export-models.mjs runs this file to write `assets/models/`, one SVG
-// per sprite, through a context that records the canvas calls made
-// here as SVG. A sprite draws only with the calls it records, and turns, moves
-// and scales its parts uniformly.
+// `snapshot.js` (`SnapshotContext`) can record the canvas calls made here as
+// SVG for battle snapshots and sprite tests. A sprite draws only with the calls
+// it records, and turns, moves and scales its parts uniformly.
 
 'use strict';
 
