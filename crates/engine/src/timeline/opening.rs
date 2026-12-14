@@ -162,7 +162,45 @@ pub enum OpeningReinforceChoice {
     Refund { amount: i32 },
 }
 
-/// Per-side opening economy, reinforcement, shop unlock, and tower deltas.
+/// One deployment-phase decision recorded for a side during a match round, in
+/// chronological order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OpeningAction {
+    /// Document action type (e.g. `choose_reinforce_item`, `buy_unit`,
+    /// `move_unit`, `upgrade_unit`, `unlock_unit`, `upgrade_technology`,
+    /// `active_blueprint`, `active_energy_tower_skill`, `strengthen_tower`,
+    /// `use_equipment`, `release_commander_skill`, `release_contraption`).
+    #[serde(rename = "type")]
+    pub action: String,
+    /// Document name of the card, unit, technology, blueprint, tower skill,
+    /// equipment, commander skill, contraption, or fortified tower.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Unit kind targeted or affected by the decision.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unit: Option<String>,
+    /// Researched technology ID (`upgrade_technology`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tech: Option<i32>,
+    /// Formation placement index acted upon when the decision creates or
+    /// targets a formation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub placement_index: Option<i32>,
+    /// Resulting formation or tower level when upgraded, fortified, or bought
+    /// above level 1.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub level: Option<i32>,
+    /// True when a `buy_unit` or `move_unit` lands in a flank region.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub flank: bool,
+    /// Available supply after applying this decision.
+    pub supply: i32,
+    /// Supply spent by this decision (negative when gaining supply).
+    pub spent: i32,
+}
+
+/// Per-side opening economy, reinforcement, shop unlock, tower deltas, and
+/// chronological deployment decisions.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct OpeningSide {
     /// Supply available when the round's deployment opened (match rounds only).
@@ -182,6 +220,9 @@ pub struct OpeningSide {
     /// during this round (omitted when all zero).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tower_strengthened: Vec<i32>,
+    /// Chronological deployment actions taken during this round (match rounds only).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub actions: Vec<OpeningAction>,
 }
 
 /// Pre-combat opening (`S(0)`) semantic snapshot and net round deployment diff.
@@ -361,6 +402,7 @@ pub fn opening_from_match(
 
         let mut state = open_side.clone();
         let mut reinforce_choice = None;
+        let mut side_actions = Vec::new();
         for action in decisions {
             if matches!(action, Action::ChooseAdvanceTeam { .. } | Action::Concede) {
                 continue;
@@ -379,6 +421,7 @@ pub fn opening_from_match(
                 offers,
             )
             .map_err(|error| error.to_string())?;
+            side_actions.push(record_opening_action(catalog, team, action, &state, &next)?);
             for entry in next.active_units() {
                 let st = unit_stance(catalog, team, entry);
                 if let Some(existing) = tracked.get_mut(&entry.index) {
@@ -570,6 +613,7 @@ pub fn opening_from_match(
             unlocked_units,
             tower_strengthen_levels,
             tower_strengthened,
+            actions: side_actions,
         };
     }
 
@@ -582,6 +626,109 @@ pub fn opening_from_match(
         formations,
         recovered_constructions,
         new_contraptions,
+    })
+}
+
+fn record_opening_action(
+    catalog: &CompiledCatalog,
+    team: u32,
+    action: &Action,
+    before: &SideState,
+    after: &SideState,
+) -> Result<OpeningAction, String> {
+    let fields = serde_json::to_value(action).map_err(|error| error.to_string())?;
+    let text = |key: &str| fields.get(key).and_then(|v| v.as_str()).map(str::to_owned);
+    let action_type = text("type").unwrap_or_default();
+    let mut name = text("name").or_else(|| text("tech"));
+    let mut unit = None;
+    let mut tech = None;
+    let mut placement_index = None;
+    let mut level = None;
+    let mut flank = false;
+
+    match action {
+        Action::BuyUnit { .. } => {
+            if let Some(created) = after
+                .active_units()
+                .find(|e| before.active_units().all(|prev| prev.index != e.index))
+            {
+                unit = Some(created.type_name.clone());
+                name = Some(created.type_name.clone());
+                placement_index = Some(created.index);
+                level = created.level.filter(|&lvl| lvl > 1);
+                flank = unit_stance(catalog, team, created).is_some_and(|st| st.facing % 1800 != 0);
+            } else {
+                unit.clone_from(&name);
+            }
+        }
+        Action::MoveUnit { index, .. } => {
+            placement_index = Some(*index);
+            if let Some(moved) = after.active_units().find(|e| e.index == *index) {
+                unit = Some(moved.type_name.clone());
+                flank = unit_stance(catalog, team, moved).is_some_and(|st| st.facing % 1800 != 0);
+            }
+        }
+        Action::UpgradeUnit { index } => {
+            placement_index = Some(*index);
+            if let Some(upgraded) = after.active_units().find(|e| e.index == *index) {
+                unit = Some(upgraded.type_name.clone());
+                level = upgraded.level;
+            }
+        }
+        Action::UnlockUnit { .. } => {
+            unit.clone_from(&name);
+        }
+        Action::UpgradeTechnology { tech: tech_id, .. } => {
+            unit = text("unit");
+            tech = Some(*tech_id);
+        }
+        Action::StrengthenTower { tower } => {
+            name = Some(
+                match *tower {
+                    0 => "energy_tower",
+                    1 => "research_center",
+                    _ => "tower",
+                }
+                .to_owned(),
+            );
+            level = usize::try_from(*tower)
+                .ok()
+                .and_then(|slot| after.tower_strengthen_levels.get(slot).copied());
+        }
+        Action::UseEquipment { index, .. } => {
+            placement_index = Some(*index);
+            unit = after
+                .active_units()
+                .find(|e| e.index == *index)
+                .map(|e| e.type_name.clone());
+        }
+        Action::ReleaseCommanderSkill { target, .. } => {
+            if let SkillTarget::Unit(index) = target {
+                placement_index = Some(*index);
+                unit = before
+                    .active_units()
+                    .find(|e| e.index == *index)
+                    .map(|e| e.type_name.clone());
+            }
+        }
+        Action::ChooseReinforceItem { .. }
+        | Action::ChooseAdvanceTeam { .. }
+        | Action::ActiveBlueprint { .. }
+        | Action::ActiveEnergyTowerSkill { .. }
+        | Action::ReleaseContraption { .. }
+        | Action::Concede => {}
+    }
+
+    Ok(OpeningAction {
+        action: action_type,
+        name,
+        unit,
+        tech,
+        placement_index,
+        level,
+        flank,
+        supply: after.supply,
+        spent: before.supply - after.supply,
     })
 }
 
@@ -845,7 +992,32 @@ mod tests {
         assert_eq!(opening.sides[0].unlocked_units, ["fortress"]);
         assert_eq!(opening.sides[0].tower_strengthen_levels, [1, 0]);
         assert_eq!(opening.sides[0].tower_strengthened, [1, 0]);
+        assert_eq!(opening.sides[0].actions.len(), 13);
+        assert_eq!(opening.sides[0].actions[0].action, "unlock_unit");
+        assert_eq!(
+            opening.sides[0].actions[0].unit.as_deref(),
+            Some("fortress")
+        );
+        assert_eq!(opening.sides[0].actions[1].action, "buy_unit");
+        assert_eq!(opening.sides[0].actions[1].unit.as_deref(), Some("fang"));
+        assert!(opening.sides[0].actions[1].flank);
+        assert_eq!(opening.sides[0].actions[4].action, "upgrade_unit");
+        assert_eq!(opening.sides[0].actions[4].level, Some(2));
+        assert_eq!(
+            opening.sides[0].actions[9].action,
+            "release_commander_skill"
+        );
+        assert_eq!(opening.sides[0].actions[9].unit.as_deref(), Some("rhino"));
+        assert!(opening.sides[0].actions[9].spent < 0);
+        assert_eq!(opening.sides[0].actions[12].action, "strengthen_tower");
+        assert_eq!(
+            opening.sides[0].actions[12].name.as_deref(),
+            Some("energy_tower")
+        );
+        assert_eq!(opening.sides[0].actions[12].level, Some(1));
         assert_eq!(opening.sides[1].opening_supply, Some(4000));
+        assert_eq!(opening.sides[1].actions.len(), 1);
+        assert!(!opening.sides[1].actions[0].flank);
         assert_eq!(opening.sides[1].tower_strengthen_levels, [1, 0]);
         assert_eq!(opening.sides[1].tower_strengthened, [] as [i32; 0]);
 

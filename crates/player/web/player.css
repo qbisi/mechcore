@@ -280,10 +280,10 @@ html, body {
 .red .arsenal-content { left:auto; right:0; transform-origin:top right; }
 .arsenal-list { width:44px; flex:none; }
 .arsenal-content::-webkit-scrollbar { display:none; }
-.unit-roster,.arsenal { opacity:1; visibility:visible; transition:opacity .28s ease,transform .28s ease,visibility 0s; }
-.unit-roster.panels-hidden,.arsenal.panels-hidden { opacity:0; visibility:hidden; transform:translateX(-24px); transition:opacity .28s ease,transform .28s ease,visibility 0s linear .28s; }
-.unit-roster.red.panels-hidden,.arsenal.red.panels-hidden { transform:translateX(24px); }
-@media (prefers-reduced-motion: reduce) { .unit-roster,.arsenal,.unit-roster.panels-hidden,.arsenal.panels-hidden { transition:none; } }
+.unit-roster,.arsenal,.deploy-panel { opacity:1; visibility:visible; transition:opacity .28s ease,transform .28s ease,visibility 0s; }
+.unit-roster.panels-hidden,.arsenal.panels-hidden,.deploy-panel.panels-hidden { opacity:0; visibility:hidden; transform:translateX(-24px); transition:opacity .28s ease,transform .28s ease,visibility 0s linear .28s; }
+.unit-roster.red.panels-hidden,.arsenal.red.panels-hidden,.deploy-panel.red.panels-hidden { transform:translateX(24px); }
+@media (prefers-reduced-motion: reduce) { .unit-roster,.arsenal,.deploy-panel,.unit-roster.panels-hidden,.arsenal.panels-hidden,.deploy-panel.panels-hidden { transition:none; } }
 .arsenal-card { position:relative; display:flex; align-items:center; justify-content:center; width:44px; height:44px; margin:0 0 7px; padding:5px; border:1px solid #73849b; border-radius:2px 2px 8px 2px; background:repeating-linear-gradient(0deg,#ffffff04 0 1px,transparent 1px 3px),linear-gradient(140deg,#243448ed,#0c141ef2); color:#d6e2f2; cursor:default; }
 .red .arsenal-card { border-radius:2px 2px 2px 8px; }
 .arsenal-card img { width:100%; height:100%; object-fit:contain; }
@@ -294,6 +294,35 @@ html, body {
 .arsenal-card:hover,.arsenal-card:focus-visible { border-color:#d6e4f5; outline:none; box-shadow:inset 0 0 8px #b4d2ff25; }
 .arsenal-badge { position:absolute; right:1px; bottom:1px; min-width:14px; padding:1px 3px; background:#0c1421e8; color:#d8e4f7; font:400 10px "Mechcore HUD",system-ui,sans-serif; }
 .arsenal-card.deployed .arsenal-badge { color:#ffce64; }
+
+.deploy-panel { --hud-scale:1; --deploy-offset:198; --row-height:33px; --row-gap:6px; --log-rows:5; position:fixed; z-index:2; left:calc(12px + var(--deploy-offset) * var(--hud-scale) * 1px); top:calc(12px + 106px * var(--hud-scale)); bottom:84px; pointer-events:none; }
+.deploy-panel[hidden] { display:none; }
+.deploy-panel.red { left:auto; right:calc(12px + var(--deploy-offset) * var(--hud-scale) * 1px); }
+.deploy-panel.expanded { --log-rows:12; }
+.deploy-panel-frame { position:absolute; top:0; left:0; display:flex; flex-direction:column; align-items:flex-start; width:max-content; max-width:min(360px, max(170px, calc((50vw - 28px) / var(--hud-scale) - var(--deploy-offset) * 1px))); max-height:calc(100% / var(--hud-scale)); transform:scale(var(--hud-scale)); transform-origin:top left; pointer-events:none; }
+.deploy-panel.red .deploy-panel-frame { left:auto; right:0; align-items:flex-end; transform-origin:top right; }
+.deploy-log { display:flex; flex:0 1 auto; min-height:0; flex-direction:column; align-items:stretch; gap:var(--row-gap); max-width:100%; max-height:calc(var(--log-rows) * var(--row-height) + (var(--log-rows) - 1) * var(--row-gap) + 4px); margin:0; padding:2px 8px 2px 0; list-style:none; overflow-x:hidden; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:transparent transparent; pointer-events:auto; transition:max-height .22s ease; }
+.deploy-panel.red .deploy-log { padding:2px 0 2px 8px; direction:rtl; }
+.deploy-log::-webkit-scrollbar { width:5px; }
+.deploy-log::-webkit-scrollbar-track { background:transparent; }
+.deploy-log::-webkit-scrollbar-thumb { background:transparent; border-radius:3px; }
+.deploy-panel:hover .deploy-log, .deploy-panel:focus-within .deploy-log { scrollbar-color:#7b93b399 transparent; }
+.deploy-panel:hover .deploy-log::-webkit-scrollbar-thumb, .deploy-panel:focus-within .deploy-log::-webkit-scrollbar-thumb { background:#7b93b399; }
+.deploy-panel .deploy-log::-webkit-scrollbar-thumb:hover { background:#9db6d8cc; }
+.deploy-log:focus-visible { outline:1px solid #73849b; outline-offset:2px; border-radius:4px; }
+.deploy-log li { display:flex; flex:none; align-items:center; gap:9px; width:fit-content; max-width:100%; height:var(--row-height); margin-right:auto; padding:0 12px; border:1px solid #6b87ab; border-radius:4px; background:rgba(13,21,32,.92); color:#e4eefc; font-size:15px; line-height:1; white-space:nowrap; box-shadow:0 3px 10px #0006; direction:ltr; }
+.deploy-panel.red .deploy-log li { margin-left:auto; margin-right:0; border-color:#a86a76; background:rgba(30,17,24,.92); }
+.deploy-tag { flex:none; padding:2px 6px; border-radius:3px; background:#23364f; color:#9ec9ff; font:500 12px/1.1 "Mechcore HUD",system-ui,sans-serif; letter-spacing:.04em; }
+.deploy-panel.red .deploy-tag { background:#45232e; color:#ffb4b4; }
+.deploy-label { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.deploy-delta { flex:none; color:#ffd37a; font-size:14px; font-variant-numeric:tabular-nums; }
+.deploy-panel-bar { flex:none; margin-top:6px; pointer-events:auto; }
+.deploy-panel-bar[hidden] { display:none; }
+.deploy-panel-toggle { display:inline-flex; align-items:center; gap:6px; padding:3px 10px; border:1px solid #597291b8; border-radius:3px; background:rgba(13,21,32,.88); color:#b4c7de; font:500 12px/1.2 "Mechcore HUD",system-ui,sans-serif; cursor:pointer; opacity:.72; transition:opacity .18s ease,border-color .18s ease,color .18s ease; }
+.deploy-panel.red .deploy-panel-toggle { border-color:#9e606cb8; background:rgba(30,17,24,.88); color:#dfc1c7; }
+.deploy-panel:hover .deploy-panel-toggle, .deploy-panel:focus-within .deploy-panel-toggle, .deploy-panel.expanded .deploy-panel-toggle { opacity:1; }
+.deploy-panel-toggle:hover, .deploy-panel-toggle:focus-visible { border-color:#8ec8ff; color:#edf6ff; outline:none; }
+.deploy-panel.red .deploy-panel-toggle:hover, .deploy-panel.red .deploy-panel-toggle:focus-visible { border-color:#ff9090; color:#fff0f0; }
 
 .opening-overlays { position:fixed; inset:0; z-index:1; pointer-events:none; overflow:hidden; }
 .opening-overlays[hidden] { display:none; }

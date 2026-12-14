@@ -530,3 +530,36 @@ for (const paused of [false, true]) {
     assert.equal(player.rounds[1].round, 2, 'the cancelled request can still populate the cache');
   });
 }
+
+test('match opening actions render in deploy-panel with flank, level, supply deltas, and toggle', () => {
+  const round = makeTimeline(2, 100);
+  round.opening.sides[0].actions = [
+    { type: 'choose_reinforce_item', name: 'refund_100', supply: 500, spent: -100 },
+    { type: 'unlock_unit', name: 'fortress', unit: 'fortress', supply: 300, spent: 200 },
+    { type: 'buy_unit', name: 'fang', unit: 'fang', flank: true, supply: 200, spent: 100 },
+    { type: 'upgrade_unit', unit: 'crawler', level: 2, supply: 100, spent: 100 },
+    { type: 'strengthen_tower', name: 'energy_tower', level: 1, supply: 0, spent: 100 },
+    { type: 'move_unit', unit: 'crawler', supply: 0, spent: 0 },
+  ];
+  const { getEl } = bootLivePlayer({ rounds: [round], fetchImpl: async () => ({ ok: false }) });
+
+  assert.equal(getEl('deploy-panel-0').hidden, false);
+  assert.equal(getEl('deploy-panel-1').hidden, true);
+  const rows = getEl('deploy-log-0').children;
+  assert.equal(rows.length, 6);
+  assert.equal(rows[0].children[0].textContent, 'REINFORCE');
+  assert.equal(rows[0].children[2].textContent, '+100');
+  assert.equal(rows[2].children[0].textContent, 'FLANK');
+  assert.equal(rows[2].children[1].textContent, 'Fang');
+  assert.equal(rows[2].children[2].textContent, '−100');
+  assert.equal(rows[3].children[0].textContent, 'UPGRADE');
+  assert.equal(rows[3].children[1].textContent, 'Crawler Lv.2');
+  assert.equal(rows[4].children[0].textContent, 'FORTIFY');
+  assert.equal(rows[4].children[1].textContent, 'Energy Tower Lv.1');
+
+  assert.equal(getEl('deploy-bar-0').hidden, false);
+  assert.match(getEl('deploy-toggle-0').textContent, /More \(5\/6\)/);
+  getEl('deploy-toggle-0').dispatchEvent({ type: 'click' });
+  assert.equal(getEl('deploy-panel-0').classList.contains('expanded'), true);
+  assert.match(getEl('deploy-toggle-0').textContent, /Less \(6\)/);
+});

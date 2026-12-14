@@ -16,8 +16,8 @@ pub use arsenal::{Arsenal, HeldItem, SkillSlot, arsenal, released_with as releas
 pub use deployment::{Deployment, DeploymentGeometry};
 pub use opening::{
     AppliedDeploymentSkill, DeploymentSkillKind, EquippedItem, NewContraption, Opening,
-    OpeningFormation, OpeningOrigin, OpeningReinforceChoice, OpeningSide, RecoveredConstruction,
-    Stance, opening_from_layout, opening_from_match, placement_stance,
+    OpeningAction, OpeningFormation, OpeningOrigin, OpeningReinforceChoice, OpeningSide,
+    RecoveredConstruction, Stance, opening_from_layout, opening_from_match, placement_stance,
 };
 pub use roster::{RosterEntry, RosterTechnology, unit_roster_with};
 pub use session::{
