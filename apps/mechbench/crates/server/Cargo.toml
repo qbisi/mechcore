@@ -1,0 +1,27 @@
+[package]
+name = "mechbench-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "mechbench"
+path = "src/main.rs"
+
+[dependencies]
+axum.workspace = true
+mechbench-core.workspace = true
+mechcore-engine.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tower-http.workspace = true
+
+[dev-dependencies]
+http-body-util = "0.1"
+tempfile.workspace = true
+tower = { version = "0.5", features = ["util"] }
+
+[lints]
+workspace = true

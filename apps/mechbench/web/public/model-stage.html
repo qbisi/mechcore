@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>mechbench model stage</title>
+<style>
+:root { color-scheme: dark; }
+*, *::before, *::after { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  overflow: hidden;
+  background: #0b111b;
+  color: #e6effa;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+}
+#stage {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+#stage:active { cursor: grabbing; }
+#webgl-error {
+  position: fixed;
+  inset-block-start: 14px;
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  padding: 8px 14px;
+  border-radius: 6px;
+  border: 1px solid #8a312c;
+  background: rgba(20, 12, 16, 0.92);
+  color: #ffc5c0;
+  font-size: 12.5px;
+}
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<div id="webgl-error" hidden>WebGL 2 unavailable — switched to 2D top-down sprite preview.</div>
+<script src="./player/sandworm-motion.js"></script>
+<script src="./player/sprites.js"></script>
+<script src="./player/scene3d.js"></script>
+<script src="./player/board3d.js"></script>
+<script src="./player/model-sizes.js"></script>
+<script src="./player/models3d.js"></script>
+<script src="./player/models/01-12.js"></script>
+<script src="./player/models/13-24.js"></script>
+<script src="./player/models/worm.js"></script>
+<script src="./player/models/25-2002.js"></script>
+<script>
+(() => {
+  'use strict';
+  const canvas = document.getElementById('stage');
+  const ctx = canvas.getContext('2d');
+  const errorEl = document.getElementById('webgl-error');
+  const v = { x: 0, z: 0, w: 1, h: 1, dpr: 1, s: 1 };
+  const cam = new Scene3D.Camera(v);
+  let renderer = null;
+  let webglAvailable = true;
+  try {
+    renderer = Scene3D.renderer(() => {
+      webglAvailable = false;
+      renderer = null;
+      viewMode = '2d';
+      errorEl.hidden = false;
+      notify();
+    });
+  } catch {
+    webglAvailable = false;
+    renderer = null;
+    errorEl.hidden = false;
+  }
+
+  let current = { id: 10, kind: 'crawler', air: false, travel: 16, direct: true, level: 1 };
+  let viewMode = webglAvailable ? '3d' : '2d';
+  let mode = 'idle';
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let active = true;
+  let running = !reducedMotion;
+  let t = 0;
+  let span = 20;
+  let altitude = 0;
+  let focus = 5;
+  let zoom = 1;
+  let onStateChange = null;
+  let lastEmit = 0;
+
+  function dimensionsOf(kind) {
+    return MODEL_SIZES_3D[kind] || { width: 10, depth: 10, height: 8 };
+  }
+
+  function fitCamera() {
+    cam.orbit(current.id === 9 ? 0.63 : -0.63, 0.54);
+    zoom = 1;
+  }
+
+  function calibrateUnit() {
+    const dims = dimensionsOf(current.kind);
+    span = Math.max(dims.width, dims.depth, dims.height, 4);
+    if (Models3D.units.get(current.id)) {
+      const probe = new Scene3D.Rig();
+      Models3D.draw(probe, current, Sprites.pose(), 0, 0, 0, 0, 1, 100);
+      const bounds = probe.bounds();
+      altitude = current.air ? Math.max(0.32 * span, 0.17 * span - bounds.low) : 0;
+      focus = (Math.max(0, bounds.low + altitude) + bounds.high + altitude) / 2;
+      span = Math.max(span, bounds.high - Math.max(-altitude, bounds.low), bounds.radius * 1.28);
+    } else {
+      altitude = current.air ? 12 : 0;
+      focus = dims.height * 0.5 + altitude;
+    }
+    fitCamera();
+  }
+
+  function makePose() {
+    const p = Sprites.pose();
+    p.t = t;
+    p.level = current.level || 1;
+    p.team = Sprites.TEAMS[0];
+    const phase = t % 2;
+    if (mode === 'walk') {
+      p.speed = current.travel || 8;
+      p.walk = t * p.speed;
+      if (current.kind === 'larva' || current.kind === 'sandworm') p.underground = 1;
+    } else if (mode === 'attack') {
+      p.stance = 1;
+      p.attacking = true;
+      p.turret = 0.22 * Math.sin(Math.PI * phase);
+      p.strikeIndex = p.fireIndex = Math.floor(t / 2);
+      if (current.direct) {
+        p.strike = phase / 2;
+        p.strikeAir = p.strikeIndex === 2;
+        p.strikeReach = 0.22;
+      } else {
+        p.chargeIn = phase < 0.8 ? 0.8 - phase : Infinity;
+        p.fireAge = phase >= 0.8 ? phase - 0.8 : Infinity;
+      }
+    }
+    return p;
+  }
+
+  function draw2D(p) {
+    ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
+    const g = ctx.createRadialGradient(v.w * 0.5, v.h * 0.5, 20, v.w * 0.5, v.h * 0.5, Math.max(v.w, v.h) * 0.65);
+    g.addColorStop(0, '#162538');
+    g.addColorStop(1, '#090e16');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, v.w, v.h);
+
+    const dims = dimensionsOf(current.kind);
+    const spriteBox = Sprites.SIZE[current.kind] || [dims.width, dims.depth];
+    const extent = Math.max(dims.width, dims.depth, spriteBox[0], spriteBox[1], 6);
+    const scale = zoom * Math.min(v.w, v.h) * 0.42 / extent;
+    const cx = v.w / 2;
+    const cy = v.h / 2;
+
+    // World metre grid
+    ctx.save();
+    ctx.translate(cx, cy);
+    const step = extent > 20 ? 5 : 2;
+    const halfCells = Math.ceil(Math.max(v.w, v.h) / (2 * scale * step)) + 1;
+    ctx.strokeStyle = 'rgba(178, 223, 255, 0.08)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let i = -halfCells; i <= halfCells; i++) {
+      const pos = i * step * scale;
+      ctx.moveTo(pos, -v.h);
+      ctx.lineTo(pos, v.h);
+      ctx.moveTo(-v.w, pos);
+      ctx.lineTo(v.w, pos);
+    }
+    ctx.stroke();
+
+    // Resting bounding box
+    ctx.strokeStyle = 'rgba(178, 223, 255, 0.22)';
+    ctx.setLineDash([4, 4]);
+    ctx.strokeRect((-dims.width / 2) * scale, (-dims.depth / 2) * scale, dims.width * scale, dims.depth * scale);
+    ctx.setLineDash([]);
+    ctx.restore();
+
+    // Draw the exact 2D sprite used in mechcore play
+    ctx.save();
+    ctx.setTransform(scale * v.dpr, 0, 0, scale * v.dpr, cx * v.dpr, cy * v.dpr);
+    Sprites.setScale(1 / (scale * v.dpr));
+    Sprites.drawUnit(ctx, current.kind, p, Math.max(dims.width, dims.depth) * 0.45, current.level || 1);
+    ctx.restore();
+  }
+
+  function draw3D(p) {
+    v.s = zoom * Math.min(v.w * 0.46, v.h * 0.56) / span;
+    const center = (focus * cam.lift - (v.h * 0.03) / v.s) / cam.rise;
+    v.x = -cam.s * center;
+    v.z = cam.c * center;
+    Board3D.backdrop(ctx, v);
+    cam.plane(ctx, 0, 0);
+    const r = span * 0.74;
+    ctx.save();
+    ctx.scale(r, r);
+    const disc = (size, color) => {
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(0, 0, size, 0, Math.PI * 2);
+      ctx.fill();
+    };
+    disc(1.02, '#0a131e');
+    disc(1, '#3a5163');
+    disc(0.996, '#192a38');
+    disc(0.955, '#243846');
+    ctx.clip();
+    ctx.lineWidth = 0.002;
+    ctx.strokeStyle = '#b2dfff1c';
+    ctx.beginPath();
+    for (let i = -10; i <= 10; i++) {
+      ctx.moveTo(i / 10, -1); ctx.lineTo(i / 10, 1);
+      ctx.moveTo(-1, i / 10); ctx.lineTo(1, i / 10);
+    }
+    ctx.stroke();
+    for (let i = 0; i < 120; i++) {
+      ctx.rotate(Math.PI / 60);
+      ctx.fillStyle = i % 10 ? '#7690a3' : Sprites.TEAMS[0].light;
+      ctx.fillRect(-0.002, 0.945, 0.004, i % 10 ? -0.014 : -0.055);
+    }
+    ctx.restore();
+    Models3D.draw(renderer.rig, current, p, 0, 0, altitude, Math.PI, 1, v.s);
+    renderer.paint(ctx, cam);
+  }
+
+  function draw() {
+    if (v.w <= 0 || v.h <= 0) return;
+    const p = makePose();
+    if (viewMode === '3d' && renderer && Models3D.units.get(current.id)) {
+      draw3D(p);
+    } else {
+      draw2D(p);
+    }
+  }
+
+  function resize() {
+    const w = canvas.clientWidth || window.innerWidth;
+    const h = canvas.clientHeight || window.innerHeight;
+    if (w <= 0 || h <= 0) return;
+    v.dpr = window.devicePixelRatio || 1;
+    v.w = w;
+    v.h = h;
+    canvas.width = Math.round(v.w * v.dpr);
+    canvas.height = Math.round(v.h * v.dpr);
+    draw();
+  }
+
+  function notify(force = false) {
+    if (!onStateChange) return;
+    const now = performance.now();
+    if (!force && now - lastEmit < 60) return;
+    lastEmit = now;
+    onStateChange({
+      viewMode,
+      mode,
+      webglAvailable,
+      has3d: Boolean(Models3D.units.get(current.id)),
+    });
+  }
+
+  let drag = null;
+  canvas.addEventListener('pointerdown', (e) => {
+    canvas.setPointerCapture(e.pointerId);
+    drag = [e.clientX, e.clientY];
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    if (viewMode === '3d') {
+      cam.orbit(cam.yaw - (e.clientX - drag[0]) * 0.007, cam.pitch + (e.clientY - drag[1]) * 0.006);
+      draw();
+    }
+    drag = [e.clientX, e.clientY];
+  });
+  canvas.addEventListener('pointerup', () => { drag = null; });
+  canvas.addEventListener('pointercancel', () => { drag = null; });
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    zoom = Math.max(0.45, Math.min(3.5, zoom * Math.exp(-e.deltaY * 0.0014)));
+    draw();
+  }, { passive: false });
+
+  window.addEventListener('resize', resize);
+  if (typeof ResizeObserver === 'function') {
+    new ResizeObserver(resize).observe(canvas);
+  }
+
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    if (active && running) {
+      t = (t + dt) % 6;
+      draw();
+    }
+    requestAnimationFrame(frame);
+  }
+
+  calibrateUnit();
+  resize();
+  requestAnimationFrame(frame);
+
+  window.modelStage = {
+    setListener(fn) {
+      onStateChange = fn;
+      notify(true);
+    },
+    setUnit(unit) {
+      current = { level: 1, ...unit };
+      t = 0;
+      calibrateUnit();
+      draw();
+      notify(true);
+    },
+    setLevel(nextLevel) {
+      current = { ...current, level: Math.max(1, Math.min(9, Number(nextLevel) || 1)) };
+      draw();
+    },
+    setViewMode(next) {
+      viewMode = next === '3d' && webglAvailable ? '3d' : '2d';
+      draw();
+      notify(true);
+    },
+    setMode(nextMode) {
+      mode = nextMode;
+      t = 0;
+      running = nextMode !== 'idle' || !reducedMotion;
+      draw();
+      notify(true);
+    },
+    setActive(nextActive) {
+      active = Boolean(nextActive);
+      last = performance.now();
+      if (active) {
+        resize();
+        draw();
+      }
+    },
+  };
+})();
+</script>
+</body>
+</html>

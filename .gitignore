@@ -1,5 +1,9 @@
 .DS_Store
 /.venv/
+/apps/mechbench/target/
+/apps/mechbench/web/dist/
+/apps/mechbench/web/node_modules/
+/apps/mechbench/web/*.tsbuildinfo
 /reports/
 /target/
 /work/
