@@ -77,11 +77,6 @@ const Board3D = (() => {
         ctx.fillRect(x,side*(hd-22),.9,side*tick);
       }
     }
-    ctx.strokeStyle = '#bddeee66';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.arc(0,0,29,0,2*Math.PI);
-    ctx.stroke();
     ctx.setLineDash([7,4]);
     for (const r of regions) {
       const team=Sprites.TEAMS[r.team];
