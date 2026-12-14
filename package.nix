@@ -1,7 +1,10 @@
 {
   lib,
   stdenv,
+  pkg-config,
   rustPlatform,
+  sqlite,
+  zstd,
   withAdapter ? false,
   gitRev ? "unknown",
 }:
@@ -30,6 +33,11 @@ rustPlatform.buildRustPackage {
   };
 
   cargoLock.lockFile = ./Cargo.lock;
+  nativeBuildInputs = [ pkg-config ];
+  buildInputs = [
+    sqlite
+    zstd
+  ];
   cargoBuildFlags = [
     "-p"
     "mechcore"
@@ -54,7 +62,7 @@ rustPlatform.buildRustPackage {
   ];
 
   meta = {
-    description = "Deterministic Mechabellum simulator, recording toolkit, and battle player";
+    description = "Deterministic Mechabellum simulator and recording toolkit";
     homepage = "https://github.com/qbisi/mechcore";
     mainProgram = "mechcore";
     platforms =
