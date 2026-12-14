@@ -129,7 +129,8 @@ Opening = {
   - `reinforce_choice?: { kind: "card", id: i32 } | { kind: "refund", amount: i32 }`：本回合增援选牌或拿补给决策；
   - `unlocked_units?: string[]`：本回合新解锁的单位 slug 列表；
   - `tower_strengthen_levels?: i32[]`：开战时双塔强化等级 `[energy_tower, research_center]`（全 `0` 省略）；
-  - `tower_strengthened?: i32[]`：本回合双塔净提升等级（全 `0` 省略）。
+  - `tower_strengthened?: i32[]`：本回合双塔净提升等级（全 `0` 省略）；
+  - `actions?: OpeningAction[]`：本回合该侧按决策顺序记录的部署操作条目（仅 `match` 回合存在；空时省略）。每条为 `{ type, name?, unit?, tech?, placement_index?, level?, flank?, supply, spent }`，其中 `spent` 为本次动作消耗补给（退款或回收获利时为负值），供前端渲染部署动作日志而无需合成 `lead_in` 负帧。
 - **`OpeningFormation`（编队开局态与可组合变更）**：
   - `team: u32`、`placement_index: i32`、`formation_id?: u64`（进入战斗的编队对应 MCFR `formation_id`；本回合被回收的编队省略）、`unit_type: u32`、`kind: string`；
   - `stance: Stance`（`{ x, z, width, depth, facing, level }`，单位 `cm` / 0.1 度；被回收编队保留回收前最后站位）；

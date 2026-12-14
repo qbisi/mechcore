@@ -3061,6 +3061,7 @@
     document.getElementById('scoreboard').style.setProperty('--hud-scale',String(scale));
     for(const side of [0,1])document.getElementById(`unit-roster-${side}`).style.setProperty('--hud-scale',String(scale));
     for(const side of [0,1])document.getElementById(`arsenal-${side}`).style.setProperty('--hud-scale',String(scale));
+    for(const side of [0,1])document.getElementById(`deploy-panel-${side}`).style.setProperty('--hud-scale',String(scale));
     for (const [i,v] of coreViews.entries()) {
       const width=Math.max(80,v.panel.getBoundingClientRect().width/scale);
       const cards=v.panel.querySelector('.core-cards');
@@ -3237,6 +3238,69 @@
     openingOverlayLayer.hidden = openingOverlayEntries.size === 0;
   }
 
+  const DEPLOY_COLLAPSED_ROWS = 5;
+  function syncDeployToggle(st, total) {
+    const showBar = total > DEPLOY_COLLAPSED_ROWS || st.expanded;
+    st.bar.hidden = !showBar;
+    if (!showBar) return;
+    if (st.expanded) {
+      st.toggle.textContent = `Less (${total}) \u25B4`;
+      st.toggle.title = 'Show up to 5 actions';
+    } else {
+      st.toggle.textContent = `More (${DEPLOY_COLLAPSED_ROWS}/${total}) \u25BE`;
+      st.toggle.title = 'Show more actions or scroll above';
+    }
+  }
+  const deployLogPanels = [0, 1].map((side) => {
+    const panel = document.getElementById(`deploy-panel-${side}`);
+    const log = document.getElementById(`deploy-log-${side}`);
+    const bar = document.getElementById(`deploy-bar-${side}`);
+    const toggle = document.getElementById(`deploy-toggle-${side}`);
+    const st = { panel, log, bar, toggle, expanded: false, count: 0 };
+    toggle.addEventListener('click', () => {
+      st.expanded = !st.expanded;
+      panel.classList.toggle('expanded', st.expanded);
+      toggle.setAttribute('aria-expanded', String(st.expanded));
+      syncDeployToggle(st, st.count);
+    });
+    return st;
+  });
+  function renderDeployLog(side) {
+    const st = deployLogPanels[side];
+    const items = (data.opening && data.opening.sides && data.opening.sides[side] && data.opening.sides[side].actions) || [];
+    st.expanded = false;
+    st.count = items.length;
+    st.panel.classList.remove('expanded');
+    st.toggle.setAttribute('aria-expanded', 'false');
+    st.log.replaceChildren();
+    st.log.scrollTop = 0;
+    st.panel.hidden = !items.length;
+    if (!items.length) {
+      st.bar.hidden = true;
+      return;
+    }
+    for (const entry of items) {
+      const info = OpeningView.describeAction(entry, NAMES, rosterAssets.techs);
+      if (!info) continue;
+      const li = document.createElement('li');
+      const tag = document.createElement('span');
+      tag.className = 'deploy-tag';
+      tag.textContent = info.tag;
+      const label = document.createElement('span');
+      label.className = 'deploy-label';
+      label.textContent = info.label;
+      li.append(tag, label);
+      if (info.delta) {
+        const d = document.createElement('span');
+        d.className = 'deploy-delta';
+        d.textContent = info.delta;
+        li.append(d);
+      }
+      st.log.append(li);
+    }
+    syncDeployToggle(st, items.length);
+  }
+
   function resetHud() {
     panelsVisibleUntil = -Infinity;
     clearOpeningOverlays();
@@ -3245,8 +3309,11 @@
     for(const side of [0,1]){
       const width=Math.max(122,...data.rosters[side].map(entry=>UnitRoster.geometry(entry.techs.length).width));
       const arsenal=data.arsenals[side];
+      const hasArsenal=Boolean(arsenal.skills.length||arsenal.equipment.length);
       document.getElementById(`arsenal-${side}`).style.setProperty('--roster-offset',String(width+20));
+      document.getElementById(`deploy-panel-${side}`).style.setProperty('--deploy-offset',String(width+20+(hasArsenal?58:0)));
       ArsenalPanel.render(document.getElementById(`arsenal-content-${side}`),arsenal,arsenalAssets,side,tip);
+      renderDeployLog(side);
     }
     seek.min = String(START);
     seek.max = String(END);
@@ -3319,10 +3386,12 @@
     const sidePanels=[0,1].map(i=>[
       document.getElementById(`unit-roster-${i}`),
       document.getElementById(`arsenal-${i}`),
+      document.getElementById(`deploy-panel-${i}`),
     ]);
     const focused=sidePanels.flat().some(panel=>panel.contains(document.activeElement));
+    const hoveredDeploy=deployLogPanels.some(st=>!st.panel.hidden&&!st.panel.classList.contains('panels-hidden')&&st.panel.matches(':hover'));
     const now = performance.now();
-    if (focused || sidePanels.some((panels,i)=>pointerNearPanels(panels,i))) panelsVisibleUntil = Infinity;
+    if (focused || hoveredDeploy || sidePanels.some((panels,i)=>pointerNearPanels(panels.slice(0,2),i))) panelsVisibleUntil = Infinity;
     else if (panelsVisibleUntil === Infinity) panelsVisibleUntil = now + PANEL_LINGER_MS;
     const hidePanels=!options.panels&&!isS0&&(cursor-1)/TPS>=3&&now>=panelsVisibleUntil;
     for (const [i,v] of coreViews.entries()) {

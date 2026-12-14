@@ -684,6 +684,60 @@ const OpeningView = (() => {
     return { techs, skills };
   }
 
+  const ACTION_TAGS = {
+    choose_reinforce_item: 'REINFORCE',
+    buy_unit: 'BUY',
+    move_unit: 'MOVE',
+    upgrade_unit: 'UPGRADE',
+    unlock_unit: 'UNLOCK',
+    upgrade_technology: 'TECH',
+    active_blueprint: 'BLUEPRINT',
+    active_energy_tower_skill: 'TOWER',
+    strengthen_tower: 'FORTIFY',
+    use_equipment: 'EQUIP',
+    release_commander_skill: 'SKILL',
+    release_contraption: 'CONTRAPTION',
+  };
+
+  function humanizeSlug(slug) {
+    if (!slug) return '';
+    return String(slug)
+      .replaceAll('_', ' ')
+      .replace(/\b\w/g, (ch) => ch.toUpperCase());
+  }
+
+  function describeAction(entry, names = {}, techs = {}) {
+    if (!entry) return null;
+    const action = entry.action || entry.type || '';
+    const unitKind = entry.unit || '';
+    const unitLabel = (unitKind && names[unitKind]) || humanizeSlug(unitKind);
+    const nameLabel = (entry.name && names[entry.name]) || humanizeSlug(entry.name);
+    let tag = ACTION_TAGS[action] || action.toUpperCase();
+    let label = nameLabel || unitLabel || tag;
+    if (action === 'buy_unit') {
+      if (entry.flank) tag = 'FLANK';
+      label = entry.level && entry.level > 1 ? `${unitLabel || label} Lv.${entry.level}` : (unitLabel || label);
+    } else if (action === 'move_unit') {
+      label = unitLabel || 'Formation';
+    } else if (action === 'upgrade_unit') {
+      label = entry.level ? `${unitLabel || 'Unit'} Lv.${entry.level}` : (unitLabel || 'Unit');
+    } else if (action === 'unlock_unit') {
+      label = unitLabel || nameLabel || 'Unit';
+    } else if (action === 'upgrade_technology') {
+      const techName = (entry.tech != null && techs[entry.tech]?.name) || nameLabel || 'Tech';
+      label = unitLabel ? `${unitLabel} · ${techName}` : techName;
+    } else if (action === 'strengthen_tower') {
+      label = entry.level ? `${nameLabel || 'Tower'} Lv.${entry.level}` : (nameLabel || 'Tower');
+    } else if (action === 'use_equipment') {
+      label = unitLabel ? `${nameLabel || 'Equipment'} → ${unitLabel}` : (nameLabel || 'Equipment');
+    } else if (action === 'release_commander_skill') {
+      label = unitLabel ? `${nameLabel || 'Skill'} · ${unitLabel}` : (nameLabel || 'Skill');
+    }
+    const spent = Number(entry.spent) || 0;
+    const delta = spent > 0 ? `−${spent}` : spent < 0 ? `+${-spent}` : '';
+    return { tag, label, delta };
+  }
+
   return {
     NEW_RGB,
     MOVE_RGB,
@@ -695,6 +749,7 @@ const OpeningView = (() => {
     recoveredMembers,
     markerAlpha,
     moveGhostAlpha,
+    describeAction,
     drawGround,
     drawFrames,
     drawGhosts,
