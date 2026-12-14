@@ -59,7 +59,29 @@ function WorkbenchApp() {
           setActiveSessionId(openSessions[0].id);
         }
         const loadedAssets = await loadPlayerAssets(cat);
-        if (!cancelled) setAssets(loadedAssets);
+        if (cancelled) return;
+        setAssets(loadedAssets);
+
+        // Optional `?replay=<entry>` deep-link (e.g. sharing a qbisi/mechcore-replay match).
+        const requestedReplay = new URLSearchParams(window.location.search).get('replay')?.trim();
+        if (requestedReplay && caps.local_library) {
+          try {
+            const opened = await client.openLibraryPath(requestedReplay);
+            if (!cancelled) {
+              setSessions((prev) => [opened, ...prev.filter((s) => s.id !== opened.id)]);
+              setActiveSessionId(opened.id);
+              setActiveTab('player');
+            }
+          } catch (replayErr) {
+            if (!cancelled) {
+              setError(
+                replayErr instanceof EngineClientError
+                  ? `${replayErr.kind}: ${replayErr.message}`
+                  : String(replayErr),
+              );
+            }
+          }
+        }
       } catch (err) {
         if (!cancelled) {
           setError(err instanceof Error ? err.message : String(err));
