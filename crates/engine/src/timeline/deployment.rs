@@ -5,7 +5,7 @@ use mechcore_document::compiled_catalog::SkillPresentationGeometry;
 use mechcore_document::{BattleSkillEntry, CompiledCatalog, Layout};
 use serde::Serialize;
 
-use crate::timeline::{centimetres, scaled};
+use super::{centimetres, scaled};
 
 /// The shape of a committed release preview.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -31,6 +31,12 @@ impl From<SkillPresentationGeometry> for DeploymentGeometry {
 /// later becomes one visible surface.
 #[derive(Debug, Serialize)]
 pub struct Deployment {
+    /// Native MCFR `identities.skills[].skill_id` (`None` only in layout-only preview tests).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skill_id: Option<u64>,
+    /// Native catalog `skill_type_id` from `identities.skills[].skill_type_id`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skill_type_id: Option<u32>,
     pub team: u32,
     pub ordinal: usize,
     pub kind: String,
@@ -46,44 +52,9 @@ pub struct Deployment {
     /// Ordered control points for a persistent waypoint path.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub path: Vec<[i64; 2]>,
+    /// Native MCFR tick of this skill's first resolved sub-effect (`identities.skills[].trigger_tick`).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub forecast: Option<StrikeForecast>,
-}
-
-/// Planned ground arrivals reconstructed by the simulator, not MCFR events.
-#[derive(Debug, Serialize)]
-pub struct StrikeForecast {
-    pub radius: i64,
-    pub points: Vec<StrikePoint>,
-}
-
-/// One planned impact in world centimetres at its simulation tick.
-#[derive(Debug, Serialize)]
-pub struct StrikePoint {
-    pub tick: u64,
-    pub x: i64,
-    pub z: i64,
-}
-
-impl Deployment {
-    /// Attaches a simulator plan, converting Q32.32 metres to page centimetres.
-    pub fn set_strike_forecast(
-        &mut self,
-        radius: i64,
-        points: impl IntoIterator<Item = (u64, mechcore_mcfr::QVec3)>,
-    ) {
-        self.forecast = Some(StrikeForecast {
-            radius: centimetres(radius),
-            points: points
-                .into_iter()
-                .map(|(tick, point)| StrikePoint {
-                    tick,
-                    x: centimetres(point.x),
-                    z: centimetres(point.z),
-                })
-                .collect(),
-        });
-    }
+    pub trigger_tick: Option<u32>,
 }
 
 pub(crate) fn deployments_with(
@@ -111,6 +82,8 @@ pub(crate) fn deployments_with(
                 _ => continue,
             };
             result.push(Deployment {
+                skill_id: None,
+                skill_type_id: None,
                 team,
                 ordinal,
                 kind: release.type_name.clone(),
@@ -132,7 +105,7 @@ pub(crate) fn deployments_with(
                 } else {
                     Vec::new()
                 },
-                forecast: None,
+                trigger_tick: None,
             });
         }
     }
@@ -172,7 +145,7 @@ red:
                 && d.radius == 4000
                 && d.start_ms == 0
                 && d.interval_ms == 0
-                && d.forecast.is_none()
+                && d.trigger_tick.is_none()
         }));
         assert_eq!(
             releases[0].path,
@@ -217,7 +190,7 @@ red:
                 && (d.x0, d.z0) == (d.x1, d.z1)
                 && d.count == 1
                 && d.interval_ms == 0
-                && d.forecast.is_none()
+                && d.trigger_tick.is_none()
         }));
         assert_eq!((releases[0].x0, releases[0].z0), (-4000, 6000));
         assert_eq!(

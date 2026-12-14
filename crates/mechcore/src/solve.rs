@@ -162,10 +162,11 @@ async fn run_bot_solve(
     };
 
     let (actions, _, _) = ctx
-        .validate_side_actions("solve", side, &raw_actions)
-        .map_err(|rpc_err| {
-            let mut refused = Failure::refused(rpc_err.failure.reason().to_owned());
-            if let Some(details) = rpc_err.failure.object("solve").get("details").cloned() {
+        .validate_raw_side_actions(side, &raw_actions)
+        .map_err(|err| {
+            let failure = Failure::from(err);
+            let mut refused = Failure::refused(failure.reason().to_owned());
+            if let Some(details) = failure.object("solve").get("details").cloned() {
                 refused = refused.with_details(details);
             }
             refused

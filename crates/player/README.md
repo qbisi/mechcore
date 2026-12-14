@@ -3,12 +3,23 @@
 Plays an MCFR recording back in a top-down 2D view or on a 3D board.
 Both show the map's towers, constructions, shields, units and shots on the
 same timeline.
-During the deployment lead-in, formations newly joined or delivered in that
-round (`joined`, `delivered`, or purchased/reinforced during the round) receive
-a blue or red dashed rectangular outline matching their occupied deployment
-footprint, including rotation, flank orientation and red-side coordinates;
-legacy formations carried from earlier rounds receive no dashed outline, and
-the outlines disappear when combat starts at tick 1.
+At logical frame `0` (`S(0)`, the pre-combat opening state), `web/opening.js`
+parses the timeline's pure semantic `opening`, `rosters`, and `deployments`
+data to annotate the round's net deployment operations:
+newly deployed formations (`bought`, `reinforced`, `delivered`, or `joined`)
+receive a green dashed rectangular outline; legacy formations whose net
+position or orientation changed receive a yellow dashed outline at their new
+footprint plus a faint origin box and directional arrow from `moved_from`;
+upgraded formations show a gold `↑ Lv.N` badge; active unit technologies from
+`rosters` appear along each formation box (neutral slate for prior-round
+technologies, gold highlight for technologies activated in the current round);
+combat battle skills (`deployments`) preview their release geometry on frame `0`,
+deployment-phase commander skills (`redeployment`, `intensive_training`,
+`field_recovery`) appear as native skill medallions on their target boxes, and
+formations or constructions recovered by `field_recovery` render as translucent
+ghost silhouettes on frame `0` before disappearing at tick `1`. Non-ghost
+opening markers fade smoothly as combat begins and can be toggled with
+`Opening markers` in settings.
 A deployed unit's armour shows its formation's level: white for level 1,
 green for 2, yellow for 3 and orange for 4 or higher. Team markings keep
 their red or blue colour. Hovering shows the exact level. Units without a
@@ -25,8 +36,8 @@ first; `mechcore play` runs a foreground local HTTP engine backed by
 `mechcore` that serves round 0 at once while simulating and caching remaining
 rounds in the background (or on demand).
 [cli.md](../../docs/spec/mechcore/cli.md#play) is their contract. This crate is
-the library they play with: [`timeline`](src/timeline.rs) lays any
-`Recording` out for the page and [`page`](src/page.rs) writes it (`page` and
+the library they play with: [`timeline`](../engine/src/timeline/mod.rs) (re-exported
+from `mechcore-engine`) lays any `Recording` out for the page and [`page`](src/page.rs) writes it (`page` and
 `match_page` build self-contained pages, while `live_page` embeds round 0 and
 fetches subsequent rounds from `/api/round/<i>`). Space plays and
 pauses. Left and Right step through time by one tick (one second with Shift).
@@ -43,36 +54,23 @@ down for a lower one. R resets the angle, pan and zoom.
 The player creates a WebGL 2 context on first use of 3D and falls
 back to 2D if the context is unavailable or lost.
 
-A match file plays every completed deployment in one page. When a round records
-deployment decisions, `web/lead-in.js` replays them ahead of tick 1 from
-`window.player.startTick` through `0`, running blue and red on independent clocks
-with two seconds per decision and no total duration cap: unit purchase (`buy_unit`,
-distinguishing flank arrivals), formation move (`move_unit`), formation upgrade
-(`upgrade_unit`) and technology research (`upgrade_technology`) animate directly
-on the battlefield, while other deployment decisions appear as placeholders with
-a quiet formation pulse and a per-side actions panel aligned to the top of the
-unit and skills panels (left-aligned on blue, right-aligned on red, showing up
-to 5 actions with hover scrollbar history and an expand toggle), along with
-live supply, pending/active tech badges, per-formation active technology icon
-strips (from prior rounds and newly ignited research), unit-drawer refresh
-effects on tech activation, `Lv from ›› Lv to` flip plates and
-fading `↑Lv.N` indicators before handing off seamlessly to tick 1. The actions
-panels remain visible at combat start and hide and re-appear in sync with the
-unit and skills/equipment panels, while the per-formation technology icon
-strips fade out over 0.4 seconds as combat begins. The round dropdown
-and previous/next round buttons choose a round and start its timeline
-at its initial frame (`startTick`), retaining speed and playback state. A trailing state without decisions
-and a concession have no fight to play. Each round is simulated from its own
-recorded deployment. A multi-round replay continues at the selected speed
-after settlement and stops at the end of the last round. Turn off
-`Autoplay next round` in settings to stop after each round.
+A match file plays every completed deployment in one page. Each round starts at
+logical frame `0` (`window.player.startTick === 0`, the pre-combat `S(0)`
+opening state) displaying the round's net deployment annotations parsed by
+`web/opening.js` before stepping cleanly into combat ticks `1..=ticks`. The
+round dropdown and previous/next round buttons choose a round and start its
+timeline at `startTick` (`0`), retaining speed and playback state. A trailing
+state without decisions and a concession have no fight to play. Each round is
+simulated from its own recorded deployment. A multi-round replay continues at
+the selected speed after settlement and stops at the end of the last round.
+Turn off `Autoplay next round` in settings to stop after each round.
 Round navigation is disabled at the corresponding first/last boundary, and
 the previous/next buttons are hidden for a single round. The lower controls
 overlay the map on a transparent-to-dark gradient: a full-width seek bar
 above the button row shows elapsed progress, loss marks and the settlement
 tail. The row contains playback, round navigation, elapsed/total time, round
 selection, speed (0.5×, 1.0×, 2.0× or 4.0×), view, settings, fit and image export. A compact dark settings
-popover lists life bars, damage numbers and the skills/equipment panel with labels on the left and cyan
+popover lists life bars, damage numbers, opening markers and the skills/equipment panel with labels on the left and cyan
 on/grey off switches on the right. Focusing a switch and pressing Space
 toggles it without starting playback.
 Clicking outside or pressing Escape closes the popover.
@@ -222,7 +220,7 @@ whole container. Standalone
 inputs show only their known current-round releases, with no invented unused
 skills or inventory. The strips follow natural map scale and mirror placement.
 The display-settings switch `Always show panels` chooses between keeping both
-sides' unit, skills/equipment and deployment actions panels visible throughout
+sides' unit and skills/equipment panels visible throughout
 combat and settlement (on), and hiding them and their open tooltip after three
 seconds of combat playback (off, the default). The blue side panels fade toward
 the left and the red side panels toward the right over 0.28 seconds. Hidden
@@ -232,8 +230,8 @@ disable the transition. In auto-hide mode, moving the pointer near either
 viewport edge temporarily reveals both sides' panels. Each populated
 unit/skills column responds only over its visible list height, from the viewport
 edge up to its inner edge or the nearest deployment boundary in the default
-fitted view, whichever comes first. Hovering inside a visible actions panel,
-keeping the pointer in the outer column region, or leaving any side panel
+fitted view, whichever comes first. Keeping the pointer in the outer column
+region or leaving any side panel
 focused keeps all panels visible. After those conditions end, they linger for
 three seconds of wall time before fading, even when playback is paused.
 The switch retains its choice when
@@ -249,8 +247,9 @@ WOFF2 subset embedded for offline use, with the original font metadata.
 Regeneration and its `--check` need the installed game, UnityPy, FontTools
 and Brotli, as its docstring says. Border and texture design need none of
 those tools or the original game artwork.
-Layout playback assumes one point per side, only for presentation. Independent
-fight documents and MCFR recordings have no starting core health: their bars
+Layout and standalone fight playback assume one core point per side for
+presentation so settled core damage renders cleanly. Direct MCFR recordings
+have no starting core health: their bars
 are dimmed and their numeric health is unknown. Actual settled damage is read
 from the recording for every input, as the opposing team's settlement score.
 Core health stays fixed through the final recorded tick. A short presentation
@@ -291,35 +290,54 @@ units and effects as paths, gradients and text, with no embedded bitmap.
 The page's HTML controls and core HUD are not part of the image.
 `window.player.snapshot(frame)` always renders a top-down SVG and restores
 the active view. It accepts an integer frame
-from `window.player.startTick` through `window.player.endTick`, covering any
-deployment lead-in before tick 1, the combat ticks and the presentation tail.
+from `window.player.startTick` (`0`) through `window.player.endTick`, covering
+the opening `S(0)` frame, the combat ticks and the presentation tail.
 Frames through the recording's last tick are the original combat ticks;
 later frames freeze that tick and draw the settlement effects. `player.tau`
 remains the combat tick (`1..=LAST`), while `player.playhead` spans `startTick..=endTick`.
 
 ## What it shows and what it does not
 
-The page reads combat state from the recording. `src/timeline.rs` turns the
-recording's snapshots into one track per field of each object, and the page
-draws between ticks, so it plays at any speed and seeks anywhere. A unit's shot,
+The page reads combat state from the recording. `mechcore-engine`'s `timeline`
+module turns the recording's snapshots into one track per field of each object,
+and the page draws between ticks, so it plays at any speed and seeks anywhere. A unit's shot,
 blow or death is animated from the event that records it, never inferred:
-a weapon recoils when the recording releases its projectile, a melee unit
-swings so its blow lands on the tick its damage does, and a construction,
-whose facing the recording does not hold, turns its gun toward each shot it
-fires. A shot flies its recorded path, its shadow cast by its height, and
-looks as the effect the game flies for its weapon: a streak, a shell, a
-missile, a jet of fire or a ball of light, in that effect's colours, and a
-shot or a blow that splashes rings the ground it covers, as wide as its
-weapon's skill splashed when it fired. A
-weapon that strikes at range without a projectile, as a Vortex's or a
-Melting Point's does, draws its blow from the attacker to its target, an
-arc or a beam. Models can specify muzzle positions for their weapons.
-The page turns those positions with the firing turret and scales them with
-the sprite. The launch offset decreases with the remaining distance to the
-recorded endpoint. Wraith shots use their individual launchers and Melting
-Point's Energy Diffraction beams start at their respective legs. A Vulcan's
-main flame release draws six jittering puffs per arm nozzle. Both streams
-converge on the recorded impact, then fade out over 0.15 seconds.
+a weapon recoils when the recording releases its projectile, melee, spin and
+non-melee beam/direct units animate from their recorded `attack_cycles`, skill
+`prepare` states, catalog `skills[].timing`, and damage events (including
+Centurion's dual-wield autocannons via `weapon_mode: "side_arm"` and melee
+shield/bronze-lance mode via `preemptive` spans, Steel Ball's concurrent twin
+lasers across `weapon_indices`, Hacker's continuous control beams and target
+hacking-progress overlays driven from `skill_states`/`skill_targets`/`skill_lock_targets`/`controls`,
+dynamic air/ground domain transitions via `UnitSpan.domain` under EMP, and
+Abyss's continuous horizontal or vertical sweeping laser beam with live
+opposing-shield clipping driven from `attack_cycles[].sweep`), and multi-weapon
+units without a single turret track (such as War Factory's four independent
+twin-barrel side-pod turrets and Sabertooth's rotating side armaments) and
+constructions use their recorded `weapon_rotations` when present (constructions
+falling back to turning their gun toward each shot).
+A shot flies its recorded path, its shadow cast by its height, and looks as the
+effect the game flies for its weapon (with per-`skill_id` overrides for unlocked
+secondary munitions such as rockets, bombs or sidearms): a streak, a shell, a
+missile, a jet of fire or a ball of light, in that effect's colours, and a shot
+or a blow that splashes rings the ground it covers, as wide as its weapon's
+skill splashed when it fired. A weapon that strikes at range without a
+projectile, as a Vortex's, Raiden's, Hacker's, Abyss's or Melting Point's does,
+draws its blow from the attacker's emitter to its target or sweep corridor, an
+arc, a control chain or a beam. Ranged units and combat constructions specify
+structured muzzle mounts (`body`, `turret` or per-weapon `weapon` rotation frame
+with an optional body-space turret pivot) keyed by `(kind, skill_id, weapon_index)`.
+The page rotates each mount's pivot with the hull and its barrel tip with the
+corresponding frame, scaling unit offsets with the sprite and construction
+offsets at world scale. The launch offset decreases linearly with remaining
+distance to the recorded endpoint. Multi-weapon and multi-tech units (such as
+Wraith's eight launchers, War Factory's four twin-barrel side-pod turrets,
+Mountain's launch pods, Sabertooth's rotating side armaments and Melting Point's
+Energy Diffraction leg beams and EMP pods) launch from their respective
+hardpoints. A Vulcan's main flame release (`3001`) draws six jittering puffs per
+arm nozzle whose streams converge on the recorded impact and fade out over 0.15
+seconds, while its incendiary and oil bomb skills launch single missiles from
+its shoulder pods.
 
 A recording made with the `unit_pose` instrument channel also says how the
 game drew each unit: the clip its model played and how far through. The page
@@ -327,13 +345,14 @@ then takes a unit's stance and the phase of its attack from that clip, so a
 Rhino carries its chainsaws ahead to walk and lowers them to its sides to
 fight, and slashes with its left arm and its right in turn, as the game
 showed it. A recording with no poses, as every
-fight the simulator makes, is animated from its units' motion and its events,
-with the timings `scripts/player/pose-timing.py` reads off a recording that
-has them: `SWING` and `ACTIONS` in `web/player.js`.
+fight the simulator makes, is animated from its units' motion, `attack_cycles`
+and catalog `skills[].timing` (scaled by `interval_ticks` as native
+`GetAttackAniSpeed` does), with clip-level presentation settings in `ACTIONS`
+and `SPINS` in `web/player.js`.
 A Rhino's Whirlwind spins it once round with both chainsaws out, its blow
 landing half way through the turn, and whirls about it out to the skill's
 splash, as the game's TechAttack clip and its whirlwind effect do: `SPINS`.
-[`src/timeline.rs`](src/timeline.rs) resolves both standard and summoned unit kinds
+[`timeline`](../engine/src/timeline/mod.rs) resolves both standard and summoned unit kinds
 (`larva`, `spider_mine`) from the build catalog, records an optional `visibility`
 track (`0` normal, `1` disappear, `2` stealth, `3` hide, omitted when always
 normal), and classifies burrowing units' `transitioning` runs into
@@ -476,28 +495,22 @@ footprint with `SW_Rockets_f` and `SW_Thunder_Storm_f`. The native range view
 uses `effectRange`, which already includes each 30-metre sub-effect: its
 random impact centres lie within 100 metres. Their configured delay is three seconds.
 The native random-damage view hides its main frame and symbol at its first
-sub-effect; the player fades them out over 0.25 seconds from the reconstructed
-first arrival, independently of the 15 or 30 repeated strikes.
+sub-effect; the player fades them out over 0.25 seconds from the recorded
+`identities.skills[].trigger_tick` (falling back to the nominal delay if the
+fight ends before the first strike resolves), independently of the 15 or 30
+repeated strikes.
 
-`mechcore play` and `mechcore convert --to html` reconstruct these skills' ground-arrival plans by initializing
-the simulator from the embedded layout and seed, without advancing the fight.
-It uses the existing placement code and side streams, seeded from
-`(round + team) * 4444` and consumed in release order before the units' first
-attack-interval draws. Repeated releases keep separate plans. The page carries
-the planned coordinates and arrival ticks; it does not draw another random
-sequence or interpolate between scattered points. A bombardment draws a warm
-flash and expanding blast ring, while a storm draws a brief lightning bolt
-and electrical traces. Each 30-metre circle appears only when its planned
-strike arrives, including strikes that hit nothing. Seeking and SVG export
-produce the same effects.
-
-The preview uses planned ground arrivals. Playback also reads each
-`battle_skill_resolved` event and the matching release in `identities.json`.
-It shows a ripple on the shield that intercepted the effect or a ring at the
-recorded impact. Each cue retains the team, release ordinal and sub-effect
-index. Empty impacts appear too. An effect that never resolves has no cue.
-If the simulator cannot initialize the embedded layout, playback warns and
-times the preview by the nominal delay. Recorded impacts still play.
+Playback drives every strike directly from recorded MCFR `battle_skill_resolved`
+events and their matching entries in `identities.json`, without reconstructing a
+separate simulator forecast. Each event retains the skill ID, team, layout ordinal,
+sub-effect index, exact recorded position, radius and any intercepting shield.
+Unintercepted bombardment strikes draw a warm flash and expanding blast ring,
+while unintercepted storm strikes draw a brief lightning bolt and electrical
+traces—including empty impacts that hit nothing. Strikes intercepted by a
+battlefield shield draw a ripple on that shield instead of a ground blast, and
+any sub-effect that never resolves before the fight ends emits no event. Other
+commander skills draw a ripple on an intercepting shield or a ring at the
+recorded impact. Seeking and SVG export produce the same deterministic effects.
 
 `web/skill-icons.js` contains all twenty native deployment symbols, traced
 from the front-facing high-resolution `iconName + "_f"` alpha silhouettes
@@ -589,7 +602,7 @@ it does not assemble a separate illustration from the recording.
 
 | Path | Holds |
 | --- | --- |
-| `src/` | the timeline the page plays and the page that carries it |
+| `src/` | HTML page assembly, embedded visual assets, and `mechcore-engine::timeline` re-exports |
 | `web/` | the page's shell, style, sprites, 3D models and player, built into the binary |
 | `scenes/` | `six-units.yaml`, the demo the test fights: six of the units with sprites, each side's constructions and a shield |
 | `tests/` | the demo and terrain shapes fought by the simulator and read back from the page, plus Canvas/SVG, 3D camera, unit model and terrain tests run with `node --test crates/player/tests/*.test.mjs` |

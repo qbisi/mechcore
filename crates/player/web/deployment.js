@@ -16,10 +16,7 @@ const SkillPreview = (() => {
       return { x: x0 + (x1 - x0) * t, y: y0 + (y1 - y0) * t };
     });
     const x = (x0 + x1) / 2, y = (y0 + y1) / 2;
-    const forecast = d.forecast ? {
-      radius: d.forecast.radius / 100,
-      points: d.forecast.points.map((p,index) => ({tick:p.tick,x:p.x/100,y:-p.z/100,index})),
-    } : null;
+    const trigger_tick = d.trigger_tick ?? null;
     let length = 0;
     const route = (d.path || []).map(([x,z]) => ({x:x/100,y:-z/100}));
     const segments = route.slice(1).map((to,i) => {
@@ -28,32 +25,59 @@ const SkillPreview = (() => {
       length+=size;
       return {from,to,start,size,dx:size?dx/size:0,dy:size?dy/size:0};
     }).filter(s=>s.size>0);
-    return { ...d, x, y, r, points, forecast, route, segments, routeLength:length,
+    return { ...d, x, y, r, points, trigger_tick, strikes: [], route, segments, routeLength:length,
       angle: Math.atan2(y1 - y0, x1 - x0), length: distance + r * 2,
       start: d.start_ms / 1000, interval: d.interval_ms / 1000 };
   }
 
+  function bindResolved(deployments, events) {
+    const bySkillId = new Map();
+    const byKey = new Map();
+    for (const d of deployments) {
+      d.strikes = [];
+      if (d.skill_id != null) bySkillId.set(d.skill_id, d);
+      byKey.set(`${d.team}:${d.ordinal}`, d);
+    }
+    for (const e of events || []) {
+      if (e.kind !== 'battle_skill_resolved') continue;
+      const d = (e.skill_id != null ? bySkillId.get(e.skill_id) : undefined)
+        ?? byKey.get(`${e.team}:${e.layout_ordinal}`);
+      if (!d) continue;
+      if (d.trigger_tick == null || e.tick < d.trigger_tick) d.trigger_tick = e.tick;
+      if ((d.kind === 'orbital_bombardment' || d.kind === 'lightning_storm') && e.interrupted_by == null) {
+        d.strikes.push({
+          tick: e.tick,
+          x: e.x / 100,
+          y: -e.z / 100,
+          radius: e.radius / 100,
+          index: e.sub_index,
+        });
+      }
+    }
+  }
+
   function state(d, tick, tps) {
-    const elapsed = (tick - 1) / tps;
+    if (tick < 0) return null;
+    const elapsed = Math.max(0, (tick - 1) / tps);
     if (d.geometry === 'path') {
-      return elapsed < 0 || tick >= d.endTick ? null : {elapsed,countdown:false,opacity:1,progress:0};
+      if (tick < 1) return d.routeLength > 0 ? { elapsed: 0, countdown: false, opacity: 1, progress: 0 } : null;
+      return tick >= d.endTick ? null : { elapsed, countdown: false, opacity: 1, progress: 0 };
     }
     const scattered = d.kind === 'orbital_bombardment' || d.kind === 'lightning_storm';
     const summon = ['underground_threat','rhino_assault','wasp_swarm','mobilize_battleship','vulcans_descent'].includes(d.kind);
-    // Random-damage views hide their main frame at the first sub-effect.
-    // Use the reconstructed first arrival when available, with a short fade.
-    // Preview-only pages retain the nominal start as their fallback.
-    const first = scattered && d.forecast?.points[0];
-    const start = first ? (first.tick-1)/tps : d.start;
+    // Random-damage views hide their main frame at the first resolved sub-effect.
+    // Use the recorded trigger_tick when available, with a short fade.
+    // Preview-only frames retain the nominal start as their fallback.
+    const start = scattered && d.trigger_tick != null ? (d.trigger_tick - 1) / tps : d.start;
     const fade = 0.25;
     const fading = scattered || summon;
     const end = start + (fading ? fade : d.interval * d.count);
     // Native DoUpdate includes an unrecorded randomRangeRecord allowance.
     // Use its zero-jitter presentation here, so seeking and SVG agree.
-    if (elapsed < 0 || (fading ? elapsed >= end : elapsed > end)) return null;
-    return { elapsed, countdown: elapsed < start,
+    if (fading ? elapsed >= end : elapsed > end) return null;
+    return { elapsed, countdown: tick < 1 || elapsed < start,
       opacity: fading ? Math.min(1, (end - elapsed) / fade) : 1,
-      progress: start > 0 ? Math.min(1, elapsed / start) : 1 };
+      progress: tick < 1 ? 0 : (start > 0 ? Math.min(1, elapsed / start) : 1) };
   }
 
   function disc(c, x, y, r) {
@@ -252,22 +276,23 @@ const SkillPreview = (() => {
     c.restore();
   }
 
-  // Seed-reconstructed planned ground arrivals. No interpolation between
-  // random points, and no forecast flash changes recorded damage or shields.
+  // Recorded MCFR battle_skill_resolved ground arrivals for random-scatter skills.
+  // Shield-intercepted strikes render on the intercepting shield instead.
   function scatteredStrike(d,tick,tps) {
-    if (!d.forecast || !['orbital_bombardment','lightning_storm'].includes(d.kind)) return null;
+    if (!d.strikes?.length || !['orbital_bombardment','lightning_storm'].includes(d.kind)) return null;
     const lightning=d.kind==='lightning_storm', lifetime=lightning?0.6:0.85;
-    const flashes=d.forecast.points.map(p=>({...p,age:(tick-p.tick)/tps}))
+    const flashes=d.strikes.map(p=>({...p,age:(tick-p.tick)/tps}))
       .filter(p=>p.age>=0 && p.age<lifetime);
-    return flashes.length ? {radius:d.forecast.radius,flashes,lightning,lifetime} : null;
+    return flashes.length ? {radius:flashes[0].radius,flashes,lightning,lifetime} : null;
   }
 
   function drawScatteredStrike(c,d,tick,tps,team,pixelsPerMetre) {
     const s=scatteredStrike(d,tick,tps);
     if (!s) return;
-    const pixel=1/Math.max(0.3,pixelsPerMetre), r=s.radius, rgb=team.rgb;
+    const pixel=1/Math.max(0.3,pixelsPerMetre), rgb=team.rgb;
     c.save(); c.lineCap='round'; c.lineJoin='round';
     for (const p of s.flashes) {
+      const r=p.radius;
       const fade=(1-p.age/s.lifetime)**2, pulse=Math.max(0,1-p.age/0.18);
       c.save(); c.translate(p.x,p.y);
       // The quiet circle marks each hit's radius; the expanding ring and
@@ -353,15 +378,16 @@ const SkillPreview = (() => {
             y:to.y+oy+(length?20*dy/length:0)};
         });
         let stage=0, end=Infinity;
+        const deathTick = u.death?.tick;
         for (let i=0;i<u.n;i++) {
           const tick=u.from+i;
-          if (u.L[i]<=0 || (u.death && tick>=u.death.t)) { end=tick; break; }
+          if (u.L[i]<=0 || (deathTick != null && tick>=deathTick)) { end=tick; break; }
           const target=targets[stage];
           if (Math.hypot(u.X[i]-target.x,-u.Z[i]-target.y)<=20+u.radius) {
             if (++stage===targets.length) { end=tick; break; }
           }
         }
-        if (u.death) end=Math.min(end,u.death.t);
+        if (deathTick != null) end=Math.min(end,deathTick);
         d.endTick=Math.max(d.endTick,end);
       }
     }
@@ -405,5 +431,5 @@ const SkillPreview = (() => {
     }
   }
 
-  return { prepare, state, draw, strike, drawStrike, scatteredStrike, flow, bindPaths };
+  return { prepare, state, draw, strike, drawStrike, scatteredStrike, flow, bindPaths, bindResolved };
 })();

@@ -11,6 +11,7 @@ arrow-schema.workspace = true
 blake3.workspace = true
 libc.workspace = true
 mechcore-document = { workspace = true, features = ["convert"] }
+mechcore-engine.workspace = true
 mechcore-mcfr.workspace = true
 mechcore-player.workspace = true
 mechcore-protocol.workspace = true

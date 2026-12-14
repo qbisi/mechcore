@@ -8,6 +8,8 @@
 
 use std::path::Path;
 
+use mechcore_engine::DocumentKind;
+
 use crate::cli::Failure;
 
 /// A kind of file the command line reads.
@@ -34,15 +36,22 @@ pub(crate) enum Conversion {
     Computation,
 }
 
-/// `BinaryFormatter`'s serialization header: record type 0, root id 1,
-/// header id -1, format version 1.0.
-const GRBR_HEADER: [u8; 17] = [
-    0x00, 0x01, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00,
-];
-
 /// A ZIP's local file header, which opens every MCFR.
 const MCFR_HEADER: [u8; 4] = *b"PK\x03\x04";
+
+impl From<DocumentKind> for Kind {
+    fn from(kind: DocumentKind) -> Self {
+        match kind {
+            DocumentKind::Layout => Self::Layout,
+            DocumentKind::Fight => Self::Fight,
+            DocumentKind::Match => Self::Match,
+            DocumentKind::State => Self::State,
+            DocumentKind::Action => Self::Action,
+            DocumentKind::Mcfr => Self::Mcfr,
+            DocumentKind::Grbr => Self::Grbr,
+        }
+    }
+}
 
 impl Kind {
     pub(crate) const ALL: [Self; 8] = [
@@ -73,6 +82,19 @@ impl Kind {
         Self::ALL.into_iter().find(|kind| kind.name() == name)
     }
 
+    pub(crate) const fn to_engine(self) -> Option<DocumentKind> {
+        match self {
+            Self::Layout => Some(DocumentKind::Layout),
+            Self::Fight => Some(DocumentKind::Fight),
+            Self::Match => Some(DocumentKind::Match),
+            Self::State => Some(DocumentKind::State),
+            Self::Action => Some(DocumentKind::Action),
+            Self::Mcfr => Some(DocumentKind::Mcfr),
+            Self::Grbr => Some(DocumentKind::Grbr),
+            Self::Html => None,
+        }
+    }
+
     /// The kind a file's bytes are.
     ///
     /// # Errors
@@ -80,12 +102,6 @@ impl Kind {
     /// Returns an error when the bytes are neither binary kind and no YAML
     /// document naming a kind this build reads.
     pub(crate) fn of(bytes: &[u8]) -> Result<Self, String> {
-        if bytes.starts_with(&MCFR_HEADER) {
-            return Ok(Self::Mcfr);
-        }
-        if bytes.starts_with(&GRBR_HEADER) {
-            return Ok(Self::Grbr);
-        }
         let html_head = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
         let html_start = html_head
             .iter()
@@ -97,19 +113,9 @@ impl Kind {
         {
             return Ok(Self::Html);
         }
-        let first = yaml_serde::Deserializer::from_slice(bytes)
-            .next()
-            .and_then(|document| {
-                <yaml_serde::Value as serde::Deserialize>::deserialize(document).ok()
-            })
-            .ok_or("neither a recording, a replay nor a YAML document")?;
-        let named = first
-            .get("kind")
-            .and_then(yaml_serde::Value::as_str)
-            .ok_or("the document does not name its kind: it starts with `kind: <kind>`")?;
-        Self::parse(named)
-            .filter(|kind| !matches!(kind, Self::Mcfr | Self::Grbr | Self::Html))
-            .ok_or_else(|| format!("no document is of kind {named:?}"))
+        mechcore_engine::identify(bytes)
+            .map(Self::from)
+            .map_err(|error| error.reason().to_owned())
     }
 
     /// The kind of the file at `path`, and its bytes.
@@ -255,7 +261,10 @@ mod tests {
             Kind::Match
         );
         assert_eq!(Kind::of(b"PK\x03\x04rest").unwrap(), Kind::Mcfr);
-        let mut grbr = super::GRBR_HEADER.to_vec();
+        let mut grbr = vec![
+            0x00, 0x01, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0x01, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00,
+        ];
         grbr.extend_from_slice(b"\x0c\x02");
         assert_eq!(Kind::of(&grbr).unwrap(), Kind::Grbr);
         assert_eq!(

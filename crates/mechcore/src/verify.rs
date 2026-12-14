@@ -279,6 +279,7 @@ fn verify_fight(path: &Path, bytes: &[u8]) -> Result<Report, String> {
             } else {
                 crate::outcome::fight(&recording)
             }
+            .map_err(Failure::from)
         })
     };
     let simulated = match fought {

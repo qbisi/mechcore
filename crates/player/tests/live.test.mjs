@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 const source = (name) => readFileSync(new URL(`../web/${name}.js`, import.meta.url), 'utf8');
 
 const makeTimeline = (round, ticks = 4) => ({
-  schema: 'mechcore.player',
+  schema: 'mechcore.timeline',
   producer: 'simulator',
   round,
   ticks,
@@ -20,13 +20,17 @@ const makeTimeline = (round, ticks = 4) => ({
   score_sources: [],
   field: { half_width: 24000, half_depth: 18000 },
   regions: [],
+  opening: { sides: [{}, {}], formations: [], recovered_constructions: [], new_contraptions: [] },
   units: [],
+  rebirths: [],
   buildings: [],
   projectiles: [],
   shields: [],
   terrains: [],
   deployments: [],
-  cues: [],
+  formations: [],
+  statistics: [],
+  events: [],
   clips: [],
 });
 
@@ -156,6 +160,7 @@ function bootLivePlayer({ rounds, fetchImpl }) {
     body: makeElement('body'),
     getElementById: getEl,
     createElement: (tag) => makeElement(tag),
+    createElementNS: (_ns, tag) => makeElement(tag),
     addEventListener() {},
   };
   const windowObj = {
@@ -199,7 +204,7 @@ function bootLivePlayer({ rounds, fetchImpl }) {
     'sandworm-motion', 'sprites', 'scene3d', 'board3d', 'model-sizes', 'models3d',
     'models/01-12', 'models/13-24', 'models/worm', 'models/25-2002',
     'snapshot', 'terrain', 'skill-icons', 'deployment',
-    'lead-in', 'spawn', 'settlement', 'hud', 'roster', 'arsenal', 'player',
+    'opening', 'spawn', 'settlement', 'hud', 'roster', 'arsenal', 'player',
   ];
   const bundle = scripts.map((name) => source(name)).join('\n');
   const scene = vm.runInNewContext(bundle + '\n;Scene3D;', context);
@@ -263,11 +268,16 @@ test('3D uses the tightest opening fit for the entire formation even on a mid-fi
   const rounds = [makeTimeline(1,25),makeTimeline(2,25)];
   for (const round of rounds) {
     const width = round.round===1 ? 2000 : 5000;
-    round.formation_bounds = {7:{x:0,z:0,width,depth:5000,facing:0,level:1}};
+    round.opening.formations = [{
+      team:0, placement_index:0, formation_id:7, unit_type:9, kind:'fang', origin:'legacy',
+      stance:{x:0,z:0,width,depth:5000,facing:0,level:1},
+    }];
     round.units = [0,920].map((x,i) => ({
-      id:i+1, unit_type:9, kind:'fang', formation:7, team:0, air:false, level:1,
-      from:1, to:25, radius:210, max_life:100, x:[x,0,-x], y:[0], z:[i*600],
-      body:[150], life:[100], motion:[0], aim:[0],
+      id:i+1, unit_type:9, kind:'fang', formation:7, original_team:0, air:false, level:1,
+      radius:210, max_life:100, skills:[],
+      teams:[{from:1,to:25,team:0}],
+      spans:[{from:1, to:25, rebirth_count:0, x:[x,0,-x], y:[0], z:[i*600],
+        vx:[0], vz:[0], body:[150], life:[100], max_life:[100], motion:[0], move_speed:[0]}],
     }));
   }
   const {player,scene,getEl,advance}=bootLivePlayer({
@@ -305,35 +315,66 @@ test('3D uses the tightest opening fit for the entire formation even on a mid-fi
   assert.deepEqual(Array.from(player.units,u=>u.fit3d),[1,1]);
 });
 
-test('3D checks the earlier, rotated deployment as well as the final standing formation', () => {
-  const round=makeTimeline(1);
-  const final={x:0,z:0,width:5000,depth:2000,facing:0,level:1};
-  const opening={...final,width:2000,depth:5000};
-  round.formation_bounds={8:final};
-  round.lead_in={
-    ticks:60, supply:[0,0],
-    formations:[{team:0,index:0,kind:'sledgehammer',formation:8,opening}],
-    tracks:[[{action:'move_unit',start:8,ticks:40,changes:[{formation:0,to:final}]}],[]],
+test('S(0) opening frame renders annotations and translucent recovered ghosts in 2D SVG and 3D', () => {
+  const round = makeTimeline(2, 10);
+  round.rosters = [[{ kind: 'sledgehammer', count: 1, investment_supply: 200, techs: [
+    { id: 101, active: true, activated_this_round: false },
+    { id: 102, active: true, activated_this_round: true },
+  ] }], []];
+  round.opening = {
+    sides: [{ opening_supply: 400 }, { opening_supply: 400 }],
+    formations: [
+      {
+        team: 0, placement_index: 0, formation_id: 8, unit_type: 13, kind: 'sledgehammer', origin: 'legacy',
+        stance: { x: 0, z: -6000, width: 5000, depth: 2000, facing: 0, level: 2 },
+        moved_from: { x: -4000, z: -6000, width: 5000, depth: 2000, facing: 0, level: 1 },
+        level_before: 1,
+        applied_skills: [{ skill_id: 1000001, kind: 'redeployment' }],
+      },
+      {
+        team: 0, placement_index: 1, unit_type: 5, kind: 'rhino', origin: 'legacy',
+        stance: { x: 8000, z: -6000, width: 3000, depth: 3000, facing: 0, level: 1 },
+        recovered: true,
+        applied_skills: [{ skill_id: 900001, kind: 'field_recovery' }],
+      },
+    ],
+    recovered_constructions: [
+      {
+        team: 0, index: 0, kind: 'defensive_wall', x: 0, z: -2000, width: 6000, depth: 1000,
+        facing: 0, segment_offsets: [-2400, -1200, 0, 1200, 2400], skill_id: 900001,
+      },
+    ],
+    new_contraptions: [],
   };
-  round.units=[-2000,-1000,0,1000,2000].map((x,i)=>({
-    id:i+1,unit_type:13,kind:'sledgehammer',formation:8,team:0,level:1,air:false,
-    from:1,to:4,radius:350,max_life:100,x:[x],y:[0],z:[0],body:[0],life:[100],motion:[0],aim:[0],
+  round.units = [-2000, -1000, 0, 1000, 2000].map((x, i) => ({
+    id: i + 1, unit_type: 13, kind: 'sledgehammer', formation: 8, original_team: 0, level: 2, air: false,
+    radius: 350, max_life: 100, skills: [],
+    teams: [{ from: 1, to: 10, team: 0 }],
+    spans: [{ from: 1, to: 10, rebirth_count: 0, x: [x], y: [0], z: [-6000], vx: [0], vz: [0], body: [0], life: [100], max_life: [100], motion: [0], move_speed: [0] }],
   }));
-  const {player,scene,getEl,advance}=bootLivePlayer({rounds:[round]});
-  const rig=new scene.Rig();
-  let bounds;
-  scene.renderer=()=>({rig,paint(){bounds=rig.bounds();rig.clear();}});
+  const { player, scene, getEl, advance } = bootLivePlayer({ rounds: [round] });
+  assert.equal(player.startTick, 0);
   player.pause();
-  getEl('view-3d').dispatchEvent({type:'click'});
-  player.view.s=12;
+  player.seek(0);
+  const svg0 = player.snapshot(0);
+  assert.match(svg0, /opening/);
+  assert.match(svg0, /stroke="rgb\(255,210,77\)"/);
+  assert.match(svg0, /↑ Lv\.2/);
+  assert.doesNotMatch(svg0, /NaN|Infinity|<image/);
+
+  const rig = new scene.Rig();
+  const alphas = [];
+  const start = rig.start.bind(rig);
+  rig.start = (...args) => { alphas.push(args[8]); start(...args); };
+  scene.renderer = () => ({ rig, paint() { rig.clear(); } });
+  getEl('view-3d').dispatchEvent({ type: 'click' });
+  player.seek(0);
   advance(10);
-  const k=player.units[0].fit3d;
-  assert.ok(k>0 && k<1 && player.units.every(u=>u.fit3d===k));
-  assert.ok(bounds.minD>=-25 && bounds.maxD<=25 && bounds.minD < -24);
+  assert.ok(alphas.some((a) => a > 0 && a < 0.5), 'S(0) 3D view renders translucent recovered ghosts');
+  alphas.length = 0;
   player.seek(1);
   advance(30);
-  assert.ok(bounds.minX>=-25 && bounds.maxX<=25 && bounds.maxX>20);
-  assert.ok(bounds.minD>=-10 && bounds.maxD<=10);
+  assert.ok(alphas.every((a) => a >= 0.99), 'tick 1 combat omits recovered ghosts');
 });
 
 test('WebGL 2 is optional and first requested by the 3D button', () => {

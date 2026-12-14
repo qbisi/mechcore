@@ -761,7 +761,131 @@ pub enum WeaponMode {
     Normal,
     Group,
     Standalone,
+    /// `WeaponMode.SideArm`: an extra skill that fires in turn with its unit's
+    /// main skill, at what stands about the main skill's lock. It is one skill
+    /// of its weapons, as a normal row's is (`FightSkillFactory.Create` groups
+    /// only `Group`).
     SideArm,
+}
+
+impl WeaponMode {
+    /// Whether an extra weapon row with this mode joins a unit's main skill
+    /// group (`FightSkillFactory.PrepareGroupedSkill`).
+    #[must_use]
+    pub const fn joins_main_group(self, main_mode: Self) -> bool {
+        matches!((self, main_mode), (Self::Group, Self::Group))
+    }
+}
+
+/// One resolved slot in `FightMech.GetSkills()`, shared by both the simulator
+/// and the engine's timeline projection (`SkillManager.SortSkills` +
+/// `FightSkillFactory.PrepareGroupedSkill`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ResolvedSkillSlot<'a> {
+    pub slot: u16,
+    pub skill_id: i32,
+    pub tech_id: Option<i32>,
+    pub is_main: bool,
+    pub joins_main_group: bool,
+    pub attack: &'a AttackConfig,
+    pub weapon_indices: Vec<i32>,
+}
+
+impl WeaponTopology {
+    /// Expands this weapon topology into the ordered weapon-index slices owned
+    /// by each runtime skill slot it produces.
+    #[must_use]
+    pub fn slot_weapon_chunks(&self) -> Vec<Vec<i32>> {
+        match self.mode {
+            WeaponMode::Normal | WeaponMode::SideArm => vec![self.indices.clone()],
+            WeaponMode::Group | WeaponMode::Standalone => {
+                if self.indices.is_empty() {
+                    vec![Vec::new()]
+                } else {
+                    let per_skill = usize::try_from(self.per_skill).unwrap_or(1).max(1);
+                    self.indices
+                        .chunks(per_skill)
+                        .map(<[i32]>::to_vec)
+                        .collect()
+                }
+            }
+        }
+    }
+}
+
+impl UnitSpec {
+    /// Resolves the deterministic `FightMech.GetSkills()` slot table for this
+    /// unit under the researched technology set `techs`, mirroring
+    /// `SkillManager.SortSkills` and `FightSkillFactory.PrepareGroupedSkill`.
+    #[must_use]
+    pub fn resolve_skill_slots(
+        &self,
+        techs: &std::collections::HashSet<i32>,
+    ) -> Vec<ResolvedSkillSlot<'_>> {
+        let mut slots = Vec::new();
+        push_resolved_slots(&mut slots, self.main_skill, None, true, false, &self.attack);
+
+        let main_mode = self.attack.weapons.mode;
+        let mut researched: Vec<&ExtraWeaponConfig> = self
+            .extra_weapons
+            .iter()
+            .filter(|weapon| techs.contains(&weapon.technology))
+            .collect();
+        researched.sort_by_key(|weapon| weapon.skill);
+
+        for weapon in researched
+            .iter()
+            .copied()
+            .filter(|weapon| weapon.attack.weapons.mode.joins_main_group(main_mode))
+        {
+            push_resolved_slots(
+                &mut slots,
+                weapon.skill,
+                Some(weapon.technology),
+                false,
+                true,
+                &weapon.attack,
+            );
+        }
+
+        for weapon in researched
+            .into_iter()
+            .filter(|weapon| !weapon.attack.weapons.mode.joins_main_group(main_mode))
+        {
+            push_resolved_slots(
+                &mut slots,
+                weapon.skill,
+                Some(weapon.technology),
+                false,
+                false,
+                &weapon.attack,
+            );
+        }
+
+        slots
+    }
+}
+
+fn push_resolved_slots<'a>(
+    out: &mut Vec<ResolvedSkillSlot<'a>>,
+    skill_id: i32,
+    tech_id: Option<i32>,
+    is_main: bool,
+    joins_main_group: bool,
+    attack: &'a AttackConfig,
+) {
+    for weapon_indices in attack.weapons.slot_weapon_chunks() {
+        let slot = u16::try_from(out.len()).unwrap_or(u16::MAX);
+        out.push(ResolvedSkillSlot {
+            slot,
+            skill_id,
+            tech_id,
+            is_main,
+            joins_main_group,
+            attack,
+            weapon_indices,
+        });
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -2381,5 +2505,69 @@ mod tests {
         let serialized = serde_json::to_string(&catalog).expect("catalog serializes");
         let reparsed = BuildCatalog::from_json(&serialized).expect("round-tripped catalog parses");
         assert_eq!(catalog, reparsed);
+    }
+
+    #[test]
+    fn resolve_skill_slots_matches_grouped_standalone_and_extra_ordering() {
+        use std::collections::HashSet;
+
+        let catalog = BuildCatalog::embedded().expect("embedded catalog parses");
+
+        let mp = catalog.units["melting_point"].resolve_skill_slots(&HashSet::from([1_106, 1_107]));
+        let mp_summary: Vec<_> = mp
+            .iter()
+            .map(|s| {
+                (
+                    s.slot,
+                    s.skill_id,
+                    s.tech_id,
+                    s.is_main,
+                    s.weapon_indices.as_slice(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            mp_summary,
+            vec![
+                (0, 4_001, None, true, &[0][..]),
+                (1, 4_003, Some(1_106), false, &[5, 6][..]),
+                (2, 4_004, Some(1_107), false, &[1][..]),
+                (3, 4_004, Some(1_107), false, &[2][..]),
+                (4, 4_004, Some(1_107), false, &[3][..]),
+                (5, 4_004, Some(1_107), false, &[4][..]),
+            ]
+        );
+
+        let wraith = catalog.units["wraith"].resolve_skill_slots(&HashSet::from([110_181]));
+        assert_eq!(wraith.len(), 8);
+        assert!(wraith[..4].iter().all(|s| s.is_main && !s.joins_main_group));
+        assert!(wraith[4..].iter().all(|s| !s.is_main && s.joins_main_group));
+        assert_eq!(
+            wraith
+                .iter()
+                .map(|s| (s.slot, s.weapon_indices[0]))
+                .collect::<Vec<_>>(),
+            (0..8_i32)
+                .map(|i| (u16::try_from(i).unwrap(), i))
+                .collect::<Vec<_>>()
+        );
+
+        let mountain =
+            catalog.units["mountain"].resolve_skill_slots(&HashSet::from([11_020_021, 11_020_022]));
+        let mountain_summary: Vec<_> = mountain
+            .iter()
+            .map(|s| (s.slot, s.skill_id, s.weapon_indices.as_slice()))
+            .collect();
+        assert_eq!(
+            mountain_summary,
+            vec![
+                (0, 2_002_001, &[3][..]),
+                (1, 2_002_001, &[4][..]),
+                (2, 2_002_001, &[5][..]),
+                (3, 2_002_001, &[6][..]),
+                (4, 2_002_002, &[0, 1][..]),
+                (5, 2_002_003, &[2][..]),
+            ]
+        );
     }
 }

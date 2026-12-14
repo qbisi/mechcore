@@ -36,7 +36,7 @@ fn ok_json(arguments: &[&std::ffi::OsStr]) -> Value {
 fn assert_offline_page(page: &Path, ticks: u64) {
     let html = fs::read_to_string(page).unwrap();
     assert!(html.starts_with("<!doctype html>"));
-    assert!(html.contains(r#""schema":"mechcore.player""#));
+    assert!(html.contains(r#""schema":"mechcore.timeline""#));
     assert!(html.contains(&format!(r#""ticks":{ticks},"#)));
     assert!(!html.contains("{{"));
 }
@@ -215,8 +215,18 @@ while True:
 }
 
 fn assert_round_timelines_match_state(rounds: &[Value], deployed: &str, zero_unit: &str) {
-    assert!(rounds[0]["lead_in"]["ticks"].as_u64().unwrap() > 0);
-    assert_eq!(rounds[0]["lead_in"]["tracks"][0][0]["type"], "unlock_unit");
+    assert!(rounds[0].get("lead_in").is_none());
+    let unlocked_this_round = rounds[0]["opening"]["sides"][0]["unlocked_units"]
+        .as_array()
+        .unwrap();
+    assert!(unlocked_this_round.iter().any(|u| u == zero_unit));
+    assert_ne!(
+        rounds[0]["opening"]["formations"]
+            .as_array()
+            .unwrap()
+            .as_slice(),
+        [] as [Value; 0]
+    );
     let roster = rounds[0]["rosters"][0].as_array().unwrap();
     let unlocked = roster.iter().find(|row| row["kind"] == zero_unit).unwrap();
     assert_eq!(unlocked["count"], 0);
@@ -455,9 +465,10 @@ fn convert_to_html_writes_self_contained_pages_for_layout_fight_and_mcfr() {
     assert_eq!(fight_report["seed_source"], "layout");
     let ticks = fight_report["ticks"].as_u64().unwrap();
     assert_offline_page(&from_fight, ticks);
-    for core in embedded_timeline(&from_fight)["cores"].as_array().unwrap() {
-        assert!(core["begin"].is_null());
-        assert!(core["maximum"].is_null());
+    let fight_timeline = embedded_timeline(&from_fight);
+    for core in fight_timeline["cores"].as_array().unwrap() {
+        assert_eq!(core["begin"], 1);
+        assert_eq!(core["maximum"], 1);
     }
 
     let recording = directory.path().join("fight.mcfr");
@@ -480,10 +491,16 @@ fn convert_to_html_writes_self_contained_pages_for_layout_fight_and_mcfr() {
     assert_eq!(mcfr_report["ticks"].as_u64().unwrap(), ticks);
     assert!(mcfr_report.get("seed").is_none());
     assert_offline_page(&from_mcfr, ticks);
+    let mut mcfr_timeline = embedded_timeline(&from_mcfr);
+    for core in mcfr_timeline["cores"].as_array_mut().unwrap() {
+        assert!(core["begin"].is_null());
+        assert!(core["maximum"].is_null());
+        core["begin"] = Value::from(1);
+        core["maximum"] = Value::from(1);
+    }
     assert_eq!(
-        embedded_timeline(&from_mcfr),
-        embedded_timeline(&from_fight),
-        "a fight and the recording of it lay out the same timeline"
+        mcfr_timeline, fight_timeline,
+        "a fight and the recording of it lay out the same timeline aside from fight's core=1"
     );
 }
 
@@ -530,7 +547,7 @@ fn live_play_serves_single_fight_over_http_and_reuses_disk_cache() {
     let (status, _, round_bytes) = server.get("/api/round/0");
     assert_eq!(status, 200);
     let round_json: Value = serde_json::from_slice(&round_bytes).unwrap();
-    assert_eq!(round_json["schema"], "mechcore.player");
+    assert_eq!(round_json["schema"], "mechcore.timeline");
     assert_eq!(round_json["ticks"].as_u64().unwrap(), ticks);
     assert_eq!(round_json["cores"][0]["begin"], 1);
 

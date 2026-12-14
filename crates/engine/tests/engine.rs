@@ -1,0 +1,919 @@
+//! Integration tests exercising `mechcore-engine`'s public facade API.
+
+use std::{path::Path, sync::atomic::AtomicBool};
+
+use mechcore_document::r#match::{Action, TurnActions, Winner};
+use mechcore_engine::{
+    ActActions, AdvanceOptions, DocumentKind, ErrorKind, MatchGame, MatchOptions, StateContext,
+    advance, catalog, compute_round, identify, prepare_session, preview_layout,
+    timeline_from_recording,
+};
+
+#[test]
+fn catalog_and_document_recognition_enforce_active_build() {
+    let build = catalog::game_build();
+    assert_ne!(build, "");
+    assert_eq!(catalog::require_current_build(None).unwrap(), build);
+    assert_eq!(catalog::require_current_build(Some(build)).unwrap(), build);
+    assert_eq!(
+        catalog::require_current_build(Some("0.0.0.0"))
+            .unwrap_err()
+            .kind(),
+        ErrorKind::Refused
+    );
+
+    let exported = catalog::export_json(None).unwrap();
+    assert_eq!(exported["build"], build);
+    assert!(exported["units"].is_object());
+
+    assert_eq!(
+        identify(b"kind: layout\nround: 1\n").unwrap(),
+        DocumentKind::Layout
+    );
+    assert_eq!(
+        identify(b"kind: state\nround: 1\n").unwrap(),
+        DocumentKind::State
+    );
+    assert_eq!(
+        identify(b"<!doctype html><html></html>")
+            .unwrap_err()
+            .kind(),
+        ErrorKind::Refused
+    );
+}
+
+#[test]
+fn match_game_advances_opening_and_combat_with_recording_and_timeline() {
+    let cancel = AtomicBool::new(false);
+    let mut game = MatchGame::new_match(Some(42), Some(1001), MatchOptions::default()).unwrap();
+    assert_eq!(game.round(), 0);
+    assert!(!game.over());
+
+    let opening_state = game.standalone_opening().unwrap();
+    let opening_ctx = StateContext::from_standalone(opening_state).unwrap();
+    let blue_offer = &opening_ctx
+        .opening_offers(mechcore_engine::Side::Blue)
+        .unwrap()[0];
+    let red_offer = &opening_ctx
+        .opening_offers(mechcore_engine::Side::Red)
+        .unwrap()[0];
+    let opening_actions = TurnActions {
+        blue: vec![Action::ChooseAdvanceTeam {
+            index: 0,
+            id: blue_offer.team,
+            specialist: blue_offer.specialist,
+        }],
+        red: vec![Action::ChooseAdvanceTeam {
+            index: 0,
+            id: red_offer.team,
+            specialist: red_offer.specialist,
+        }],
+    };
+
+    // Dry-run state transition on round 0 via StateContext::act.
+    let acted = opening_ctx
+        .act(
+            ActActions {
+                blue: Some(&opening_actions.blue),
+                red: Some(&opening_actions.red),
+            },
+            &cancel,
+        )
+        .unwrap();
+    assert!(!acted.either_conceded);
+
+    let r0 = game.advance_round(opening_actions, false, &cancel).unwrap();
+    assert_eq!(r0.round, 0);
+    assert!(r0.fight.is_none());
+    assert!(r0.recording.is_none());
+    assert_eq!(game.round(), 1);
+
+    // Round 1: preview at tick 0, then advance with recording capture and build timeline.
+    let r1_state = game.standalone_opening().unwrap();
+    let r1_ctx = StateContext::from_standalone(r1_state).unwrap();
+    let empty_actions = TurnActions::default();
+    let (layout, _) = r1_ctx
+        .project_layout(&empty_actions, None, &cancel)
+        .unwrap()
+        .expect("round 1 produces a combat layout");
+    let preview = preview_layout(layout, &cancel).unwrap();
+    assert_eq!(preview["tick"], 0);
+    assert!(preview["objects"].is_array());
+
+    let r1 = game.advance_round(empty_actions, true, &cancel).unwrap();
+    assert_eq!(r1.round, 1);
+    assert!(r1.fight.is_some());
+    let recording = r1
+        .recording
+        .expect("capture_recording yields MemoryRecording");
+    let (timeline, _) = timeline_from_recording(&recording, None).unwrap();
+    assert_eq!(timeline.round, 1);
+    assert!(timeline.ticks > 0);
+    assert!(
+        timeline
+            .cores
+            .iter()
+            .flat_map(|c| &c.officers)
+            .all(|o| o.effect.is_empty()),
+        "engine timelines must not embed web/officers.json prose"
+    );
+}
+
+#[test]
+fn prepare_and_compute_layout_session_produces_html_free_timeline() {
+    let layout_yaml = br"
+kind: layout
+seed: 7
+round: 1
+blue:
+  officers: [supply_enhancement]
+  units:
+  - {name: arclight, index: 0, position: {x: 0, y: -40}}
+  battle_skills:
+  - {name: missile_strike, positions: [{x: 0, y: 40}]}
+red:
+  units:
+  - {name: fang, index: 0, position: {x: 5, y: -40}}
+";
+    let kind = identify(layout_yaml).unwrap();
+    assert_eq!(kind, DocumentKind::Layout);
+    let session =
+        prepare_session(kind, Path::new("sandbox.yaml"), layout_yaml, None, None).unwrap();
+    assert_eq!(session.specs.len(), 1);
+    let computed = compute_round(&session.specs[0]).unwrap();
+    assert_eq!(computed.timeline.round, 1);
+    assert!(computed.timeline.ticks > 0);
+    assert_eq!(computed.timeline.cores[0].officers.len(), 1);
+    assert_eq!(
+        computed.timeline.cores[0].officers[0].name,
+        "Supply Enhancement"
+    );
+    assert_eq!(computed.timeline.cores[0].officers[0].effect, "");
+    assert_eq!(computed.timeline.arsenals[0].skills.len(), 1);
+}
+
+#[test]
+fn stateless_advance_matches_match_game_across_opening_combat_and_reinforcements() {
+    let cancel = AtomicBool::new(false);
+    let mut game = MatchGame::new_match(Some(99), Some(1001), MatchOptions::default()).unwrap();
+    let r0_state = game.standalone_opening().unwrap();
+    let r0_ctx = StateContext::from_standalone(r0_state.clone()).unwrap();
+    let blue_offer = &r0_ctx.opening_offers(mechcore_engine::Side::Blue).unwrap()[0];
+    let red_offer = &r0_ctx.opening_offers(mechcore_engine::Side::Red).unwrap()[0];
+    let r0_actions = TurnActions {
+        blue: vec![Action::ChooseAdvanceTeam {
+            index: 0,
+            id: blue_offer.team,
+            specialist: blue_offer.specialist,
+        }],
+        red: vec![Action::ChooseAdvanceTeam {
+            index: 0,
+            id: red_offer.team,
+            specialist: red_offer.specialist,
+        }],
+    };
+
+    // Round 0 -> Round 1
+    let s0 = advance(&r0_state, &r0_actions, AdvanceOptions::default(), &cancel).unwrap();
+    game.advance_round(r0_actions, false, &cancel).unwrap();
+    let r1_from_game = game.standalone_opening().unwrap();
+    let r1_from_stateless = s0.next_state.expect("round 0 opens round 1");
+    assert_eq!(r1_from_stateless, r1_from_game);
+
+    // Round 1 -> Round 2 (with recording capture + reinforcement dealing)
+    let r1_actions = TurnActions::default();
+    let s1 = advance(
+        &r1_from_stateless,
+        &r1_actions,
+        AdvanceOptions {
+            seed: None,
+            capture_recording: true,
+        },
+        &cancel,
+    )
+    .unwrap();
+    game.advance_round(r1_actions, false, &cancel).unwrap();
+    let r2_from_game = game.standalone_opening().unwrap();
+    let r2_from_stateless = s1.next_state.expect("round 1 opens round 2");
+    assert_eq!(r2_from_stateless, r2_from_game);
+    assert!(s1.fight.is_some());
+    assert!(s1.recording.is_some());
+
+    // Concession ends the match immediately without combat or next_state.
+    let concede = TurnActions {
+        blue: vec![Action::Concede],
+        red: Vec::new(),
+    };
+    let s_concede = advance(
+        &r2_from_stateless,
+        &concede,
+        AdvanceOptions::default(),
+        &cancel,
+    )
+    .unwrap();
+    assert!(s_concede.next_state.is_none());
+    assert!(s_concede.fight.is_none());
+    let result = s_concede.result.expect("concession produces MatchResult");
+    assert_eq!(result.round, 2);
+    assert_eq!(result.winner, Winner::Red);
+}
+
+#[test]
+fn random_strike_timeline_reads_native_mcfr_trigger_tick_and_resolved_cues() {
+    let layout_yaml = br"
+kind: layout
+seed: 4242
+round: 1
+blue:
+  units:
+  - {name: marksman, index: 0, position: {x: 0, y: -180}}
+  battle_skills:
+  - {name: orbital_bombardment, positions: [{x: 0, y: 30}]}
+red:
+  units:
+  - {name: fortress, index: 0, position: {x: 0, y: -180}}
+";
+    let session = prepare_session(
+        DocumentKind::Layout,
+        Path::new("bombardment.yaml"),
+        layout_yaml,
+        None,
+        None,
+    )
+    .unwrap();
+    let computed = compute_round(&session.specs[0]).unwrap();
+    assert_eq!(computed.warnings, Vec::<String>::new());
+    let deployment = computed
+        .timeline
+        .deployments
+        .iter()
+        .find(|d| d.kind == "orbital_bombardment")
+        .expect("orbital_bombardment deployment present");
+    let resolved_ticks: Vec<u32> = computed
+        .timeline
+        .events
+        .iter()
+        .filter_map(|event| match event.payload {
+            mechcore_engine::timeline::TimelineEventPayload::BattleSkillResolved {
+                team,
+                layout_ordinal,
+                ..
+            } if team == deployment.team
+                && usize::try_from(layout_ordinal).ok() == Some(deployment.ordinal) =>
+            {
+                Some(event.tick)
+            }
+            _ => None,
+        })
+        .collect();
+    assert_ne!(resolved_ticks, Vec::<u32>::new());
+    assert_eq!(deployment.trigger_tick, resolved_ticks.first().copied());
+    assert!(deployment.skill_id.is_some());
+}
+
+#[test]
+fn sandworm_and_rhino_whirlwind_emit_authoritative_skills_and_attack_cycles() {
+    let layout_yaml = br"
+kind: layout
+seed: 4242
+round: 1
+blue:
+  techs:
+    sandworm: [replicate, strike]
+    rhino: [whirlwind]
+  units:
+  - {name: sandworm, index: 0, position: {x: -40, y: -60}}
+  - {name: rhino, index: 1, position: {x: 45, y: -45}}
+red:
+  units:
+  - {name: crawler, index: 0, position: {x: -45, y: -50}}
+  - {name: sledgehammer, index: 1, position: {x: 45, y: -50}}
+  - {name: fang, index: 2, position: {x: 45, y: -80}}
+";
+    let session = prepare_session(
+        DocumentKind::Layout,
+        Path::new("melee.yaml"),
+        layout_yaml,
+        None,
+        None,
+    )
+    .unwrap();
+    let computed = compute_round(&session.specs[0]).unwrap();
+    let tl = &computed.timeline;
+    assert_eq!(tl.schema, mechcore_engine::timeline::SCHEMA);
+    assert_eq!(tl.game_build, catalog::game_build());
+
+    assert_sandworm_and_larva_cycles(tl);
+    assert_rhino_whirlwind_cycles(tl);
+}
+
+fn assert_sandworm_and_larva_cycles(tl: &mechcore_engine::timeline::Timeline) {
+    use mechcore_engine::timeline::{SkillPathKind, SkillRole};
+
+    let sandworm = tl.units.iter().find(|u| u.kind == "sandworm").unwrap();
+    assert_eq!(sandworm.skills.len(), 1);
+    let main = &sandworm.skills[0];
+    assert_eq!(
+        (main.slot, main.skill_id, main.role, main.kind, main.melee),
+        (0, 23_001, SkillRole::Main, SkillPathKind::Direct, true)
+    );
+    assert_eq!(main.weapon_indices, [0]);
+    assert!(
+        sandworm.attack_cycles.iter().any(|c| {
+            c.slot == 0
+                && c.impact_tick
+                    .is_some_and(|imp| c.start_tick < imp && imp <= c.end_tick)
+                && c.interval_ticks > 0
+                && c.target.is_some()
+        }),
+        "expected complete Sandworm melee AttackCycle: {:?}",
+        sandworm.attack_cycles
+    );
+
+    let larva = tl.units.iter().find(|u| u.kind == "larva").unwrap();
+    assert!(matches!(
+        larva.origin,
+        mechcore_mcfr::UnitOrigin::Produced { .. }
+    ));
+    assert_eq!(larva.level, 1);
+    assert_eq!(larva.skills[0].skill_id, 1_001_001);
+}
+
+fn assert_rhino_whirlwind_cycles(tl: &mechcore_engine::timeline::Timeline) {
+    use mechcore_engine::timeline::{SkillPathKind, SkillRole, SkillSlotStatus};
+
+    let rhino = tl.units.iter().find(|u| u.kind == "rhino").unwrap();
+    assert_eq!(rhino.skills.len(), 2);
+    assert_eq!(rhino.skills[0].skill_id, 5_001);
+    assert_eq!(rhino.skills[0].role, SkillRole::Main);
+    assert_eq!(rhino.skills[0].weapon_indices, [0, 1]);
+    let ww = &rhino.skills[1];
+    assert_eq!(
+        (ww.slot, ww.skill_id, ww.tech_id, ww.role, ww.kind, ww.melee),
+        (
+            1,
+            5_002,
+            Some(1_109),
+            SkillRole::Extra,
+            SkillPathKind::Around,
+            true
+        )
+    );
+    assert_eq!(ww.weapon_indices, Vec::<i32>::new());
+    let spin = rhino
+        .attack_cycles
+        .iter()
+        .find(|c| c.slot == 1 && c.impact_tick.is_some())
+        .expect("rhino whirlwind cycle");
+    assert!(spin.start_tick < spin.impact_tick.unwrap());
+    assert!(
+        rhino.skill_states.iter().any(|s| {
+            s.slot == 0
+                && s.status == SkillSlotStatus::Lock
+                && s.from <= spin.impact_tick.unwrap()
+                && s.to >= spin.start_tick
+        }),
+        "whirlwind must lock main slot 0: {:?}",
+        rhino.skill_states
+    );
+}
+
+#[test]
+fn multi_tech_melting_point_and_independent_weapon_rotations() {
+    let layout_yaml = br"
+kind: layout
+seed: 77
+round: 1
+blue:
+  techs:
+    melting_point: [electromagnetic_barrage, energy_diffraction]
+  units:
+  - {name: melting_point, index: 0, position: {x: -60, y: -80}}
+  - {name: war_factory, index: 1, position: {x: 65, y: -95}}
+  constructions:
+  - {name: anti_armor_turret, index: 0, position: {x: 0, y: -40}}
+red:
+  units:
+  - {name: fortress, index: 0, position: {x: -60, y: -80}}
+  - {name: sledgehammer, index: 1, position: {x: 65, y: -60}}
+  - {name: fang, index: 2, position: {x: 5, y: -60}}
+";
+    let session = prepare_session(
+        DocumentKind::Layout,
+        Path::new("weapons.yaml"),
+        layout_yaml,
+        None,
+        None,
+    )
+    .unwrap();
+    let computed = compute_round(&session.specs[0]).unwrap();
+    let tl = &computed.timeline;
+
+    let mp = tl
+        .units
+        .iter()
+        .find(|u| u.kind == "melting_point")
+        .expect("melting_point present");
+    let slot_summary: Vec<(u16, i32, Option<i32>, &[i32])> = mp
+        .skills
+        .iter()
+        .map(|s| (s.slot, s.skill_id, s.tech_id, s.weapon_indices.as_slice()))
+        .collect();
+    assert_eq!(
+        slot_summary,
+        vec![
+            (0, 4_001, None, &[0][..]),
+            (1, 4_003, Some(1_106), &[5, 6][..]),
+            (2, 4_004, Some(1_107), &[1][..]),
+            (3, 4_004, Some(1_107), &[2][..]),
+            (4, 4_004, Some(1_107), &[3][..]),
+            (5, 4_004, Some(1_107), &[4][..]),
+        ]
+    );
+
+    let wf = tl
+        .units
+        .iter()
+        .find(|u| u.kind == "war_factory")
+        .expect("war_factory present");
+    assert_eq!(wf.skills.len(), 4);
+    assert_eq!(wf.spans[0].weapon_rotations.len(), 4);
+    assert_eq!(
+        wf.spans[0]
+            .weapon_rotations
+            .iter()
+            .map(|w| (w.slot, w.weapon_index))
+            .collect::<Vec<_>>(),
+        vec![(0, 0), (1, 1), (2, 2), (3, 3)]
+    );
+
+    let turret = tl
+        .buildings
+        .iter()
+        .find(|b| b.kind == "anti_armor_turret")
+        .expect("anti_armor_turret present");
+    assert_eq!(
+        turret.category,
+        mechcore_engine::timeline::BuildingCategory::Construction
+    );
+    assert!(turret.recorder_id.is_some());
+    assert!(
+        !turret.weapon_rotations.is_empty(),
+        "construction turret must carry recorded weapon_rotations"
+    );
+}
+
+#[test]
+fn mind_control_emits_team_spans_controls_and_team_changed_event() {
+    let layout_yaml = br"
+kind: layout
+seed: 101
+round: 1
+blue:
+  units:
+  - {name: hacker, index: 0, level: 3, position: {x: 5, y: -95}}
+  - {name: fang, index: 1, position: {x: -65, y: -150}}
+red:
+  units:
+  - {name: sledgehammer, index: 0, position: {x: 5, y: -50}}
+  - {name: marksman, index: 1, position: {x: 120, y: -160}}
+";
+    let session = prepare_session(
+        DocumentKind::Layout,
+        Path::new("hacker.yaml"),
+        layout_yaml,
+        None,
+        None,
+    )
+    .unwrap();
+    let computed = compute_round(&session.specs[0]).unwrap();
+    let tl = &computed.timeline;
+
+    let hacked = tl
+        .units
+        .iter()
+        .find(|u| u.original_team == 1 && u.teams.len() >= 2)
+        .expect("at least one red unit is mind-controlled by hacker");
+    assert_eq!(hacked.teams[0].team, 1);
+    assert_eq!(hacked.teams[1].team, 0);
+    assert_eq!(hacked.teams[0].to + 1, hacked.teams[1].from);
+    assert!(
+        !hacked.controls.is_empty(),
+        "hacked unit must carry mind-control progress spans"
+    );
+    assert!(
+        hacked
+            .controls
+            .iter()
+            .any(|c| !c.sources.is_empty() && c.progress.values().iter().any(|&v| v > 0))
+    );
+    assert!(
+        tl.events.iter().any(|e| {
+            e.subject
+                == Some(mechcore_mcfr::ObjectRef::new(
+                    mechcore_mcfr::ObjectKind::Unit,
+                    hacked.id,
+                ))
+                && matches!(
+                    e.payload,
+                    mechcore_engine::timeline::TimelineEventPayload::UnitTeamChanged {
+                        previous_team: 1,
+                        new_team: 0,
+                    }
+                )
+                && e.tick == hacked.teams[1].from
+        }),
+        "expected UnitTeamChanged event aligned with teams[1].from"
+    );
+}
+
+#[test]
+fn phoenix_rebirth_splits_unit_spans_and_populates_rebirth_track() {
+    let layout_yaml = br"
+kind: layout
+seed: 202
+round: 1
+blue:
+  techs:
+    phoenix: [quantum_reassembly]
+  units:
+  - {name: phoenix, index: 0, position: {x: 0, y: -50}}
+  - {name: phoenix, index: 1, position: {x: -220, y: -260}}
+  - {name: fortress, index: 2, position: {x: -220, y: -220}}
+red:
+  units:
+  - {name: marksman, index: 0, level: 2, position: {x: -20, y: -60}}
+  - {name: marksman, index: 1, level: 2, position: {x: 20, y: -60}}
+  - {name: fortress, index: 2, position: {x: 220, y: -260}}
+";
+    let session = prepare_session(
+        DocumentKind::Layout,
+        Path::new("rebirth.yaml"),
+        layout_yaml,
+        None,
+        None,
+    )
+    .unwrap();
+    let computed = compute_round(&session.specs[0]).unwrap();
+    let tl = &computed.timeline;
+
+    let reborn = tl
+        .units
+        .iter()
+        .find(|u| u.kind == "phoenix" && u.spans.len() >= 2)
+        .expect("phoenix with quantum_reassembly must produce >= 2 alive spans");
+    assert_eq!(reborn.spans[0].rebirth_count, 0);
+    assert_eq!(reborn.spans[1].rebirth_count, 1);
+    assert!(
+        reborn.spans[0].to < reborn.spans[1].from,
+        "alive spans must be strictly disjoint across the rebirth gap"
+    );
+
+    let rebirth = tl
+        .rebirths
+        .iter()
+        .find(|r| r.unit_id == reborn.id)
+        .expect("rebirth track present for reborn phoenix");
+    assert!(!rebirth.spans.is_empty());
+    let wait = &rebirth.spans[0];
+    assert!(wait.from > reborn.spans[0].to);
+    assert!(wait.to < reborn.spans[1].from);
+    assert!(wait.duration > 0);
+    assert!(wait.elapsed.values().windows(2).all(|w| w[0] <= w[1]));
+    assert!(
+        !wait.follow_targets.is_empty(),
+        "quantum_reassembly rebirth must track follow_targets"
+    );
+}
+
+#[test]
+fn formations_experience_and_statistics_tracks_match_recording_and_settlement() {
+    use mechcore_mcfr::Recording;
+
+    let layout_yaml = br"
+kind: layout
+seed: 7
+round: 1
+blue:
+  units:
+  - {name: marksman, index: 0, position: {x: 0, y: -120}}
+  - {name: crawler, index: 1, position: {x: 5, y: -50}}
+  constructions:
+  - {name: anti_armor_turret, index: 0, position: {x: -60, y: -80}}
+red:
+  units:
+  - {name: fang, index: 0, position: {x: 5, y: -50}}
+  - {name: arclight, index: 1, position: {x: 0, y: -120}}
+";
+    let recording = mechcore_simulation::simulate_document(
+        layout_yaml,
+        mechcore_simulation::Record::Memory,
+        None,
+    )
+    .unwrap()
+    .recording
+    .unwrap();
+    let (tl, warnings) = timeline_from_recording(&recording, None).unwrap();
+    assert_eq!(warnings, Vec::<String>::new());
+
+    // Formations experience tracks match recording tick-for-tick and settlement.
+    assert_eq!(tl.formations.len(), 4);
+    assert!(
+        tl.formations
+            .windows(2)
+            .all(|w| w[0].formation_id < w[1].formation_id)
+    );
+    let settled: std::collections::BTreeMap<u64, i64> = recording
+        .settlement()
+        .formations
+        .iter()
+        .map(|f| (f.formation_id, (f.experience >> 32).max(0)))
+        .collect();
+    for f in &tl.formations {
+        assert_eq!(f.settled_experience, settled[&f.formation_id]);
+        assert!(f.max_experience > 0);
+        let vals = f.experience.values();
+        assert_eq!(vals.len(), usize::try_from(f.to - f.from + 1).unwrap());
+        assert!(vals.iter().all(|&v| v >= 0));
+    }
+    assert!(
+        tl.formations
+            .iter()
+            .any(|f| *f.experience.values().last().unwrap() > 0),
+        "at least one formation must gain experience during combat"
+    );
+
+    // Statistics tracks are sorted, monotonic, and match MCFR tick-for-tick.
+    assert!(!tl.statistics.is_empty());
+    assert!(tl.statistics.windows(2).all(|w| {
+        (w[0].team, w[0].recorder, w[0].recorder_id) < (w[1].team, w[1].recorder, w[1].recorder_id)
+    }));
+    let stat_index: std::collections::BTreeMap<_, _> = tl
+        .statistics
+        .iter()
+        .map(|s| ((s.team, s.recorder, s.recorder_id), s))
+        .collect();
+    for s in &tl.statistics {
+        for track in [&s.damage, &s.damage_real, &s.kills, &s.damage_taken] {
+            let vals = track.values();
+            assert_eq!(vals.len(), usize::try_from(s.to - s.from + 1).unwrap());
+            assert!(vals.windows(2).all(|w| w[0] <= w[1]));
+        }
+    }
+    for tick in 1..=recording.terminal_tick() {
+        for st in &recording.state(tick).unwrap().statistics {
+            let track = stat_index[&(st.team_id, st.recorder, st.recorder_id)];
+            let at = usize::try_from(tick - track.from).unwrap();
+            assert_eq!(track.damage.values()[at], i64::from(st.damage));
+            assert_eq!(track.damage_real.values()[at], i64::from(st.damage_real));
+            assert_eq!(track.kills.values()[at], i64::from(st.kills));
+            assert_eq!(track.damage_taken.values()[at], i64::from(st.damage_taken));
+        }
+    }
+    assert!(
+        tl.statistics
+            .iter()
+            .any(|s| s.recorder == mechcore_mcfr::RecorderKind::Construction),
+        "expected construction recorder entry for anti_armor_turret"
+    );
+}
+
+#[test]
+fn abyss_horizontal_vertical_and_emp_sweep_strokes_project_onto_attack_cycles() {
+    let layout_yaml = br"
+kind: layout
+seed: 4242
+round: 1
+blue:
+  techs:
+    marksman: [electromagnetic_shot]
+  units:
+  - {name: abyss, index: 0, position: {x: 5, y: -125}}
+  - {name: marksman, index: 1, position: {x: 0, y: -200}}
+red:
+  techs:
+    abyss: [vertical_sweep]
+  units:
+  - {name: abyss, index: 0, position: {x: 5, y: -125}}
+";
+    let session = prepare_session(
+        DocumentKind::Layout,
+        Path::new("abyss-sweep.yaml"),
+        layout_yaml,
+        None,
+        None,
+    )
+    .unwrap();
+    let tl = &compute_round(&session.specs[0]).unwrap().timeline;
+
+    let find_abyss = |team| {
+        tl.units
+            .iter()
+            .find(|u| u.kind == "abyss" && u.original_team == team)
+            .unwrap()
+    };
+    let (blue_abyss, red_abyss) = (find_abyss(0), find_abyss(1));
+    assert_eq!(
+        blue_abyss.skills[0].kind,
+        mechcore_engine::SkillPathKind::Sweep
+    );
+    assert_eq!(
+        blue_abyss.skills[0].weapon_mode,
+        mechcore_document::build_catalog::WeaponMode::Normal
+    );
+
+    // Blue abyss has no vertical_sweep: its sweep runs horizontally (|dx| >> |dz|).
+    let blue_cycle = blue_abyss
+        .attack_cycles
+        .iter()
+        .find(|c| c.slot == 0 && c.sweep.is_some())
+        .expect("blue abyss must emit runtime SweepStroke");
+    let blue_stroke = blue_cycle.sweep.unwrap();
+    assert_eq!((blue_stroke.width, blue_stroke.duration_ticks), (1_000, 40));
+    assert!(blue_stroke.targets_air);
+    assert!(
+        (blue_stroke.end[0] - blue_stroke.start[0]).abs()
+            > (blue_stroke.end[1] - blue_stroke.start[1]).abs()
+    );
+    let impact = blue_cycle.impact_tick.expect("sweep impact_tick");
+    let att_end = blue_cycle.attacking_end_tick.expect("sweep end tick");
+    assert!(blue_cycle.start_tick <= impact && impact < att_end && att_end <= blue_cycle.end_tick);
+
+    // Consecutive horizontal sweeps alternate direction by 1-based totalAttackCount parity,
+    // with odd first sweep facing +Z sweeping from -X toward +X.
+    let blue_sweeps: Vec<_> = blue_abyss
+        .attack_cycles
+        .iter()
+        .filter_map(|c| (c.slot == 0).then_some(c.sweep).flatten())
+        .collect();
+    assert!(blue_sweeps.len() >= 2);
+    assert!(blue_sweeps[0].start[0] < blue_sweeps[0].end[0]);
+    assert_eq!(
+        (blue_sweeps[0].end[0] - blue_sweeps[0].start[0]).signum(),
+        -(blue_sweeps[1].end[0] - blue_sweeps[1].start[0]).signum()
+    );
+
+    // Red abyss has vertical_sweep, then gets hit by Marksman EMP: cycles under EMP revert to horizontal.
+    assert!(
+        !red_abyss.tech_disabled.is_empty(),
+        "red abyss should be EMP'd"
+    );
+    let is_emp = |tick: u32| {
+        red_abyss
+            .tech_disabled
+            .iter()
+            .any(|s| tick >= s.from && tick <= s.to)
+    };
+    let emp_stroke = red_abyss
+        .attack_cycles
+        .iter()
+        .find(|c| c.slot == 0 && c.sweep.is_some() && is_emp(c.impact_tick.unwrap_or(c.start_tick)))
+        .expect("red abyss fires at least one sweep while EMP-disabled")
+        .sweep
+        .unwrap();
+    assert!(
+        (emp_stroke.end[0] - emp_stroke.start[0]).abs()
+            > (emp_stroke.end[1] - emp_stroke.start[1]).abs()
+    );
+    let seqs: Vec<u32> = red_abyss
+        .attack_cycles
+        .iter()
+        .filter(|c| c.slot == 0)
+        .map(|c| c.sequence)
+        .collect();
+    assert_eq!(
+        seqs,
+        (0..u32::try_from(seqs.len()).unwrap()).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn centurion_melee_preemptive_span_and_skill_timings_project_accurately() {
+    let layout_yaml = br"
+kind: layout
+seed: 777
+round: 1
+blue:
+  techs:
+    centurion: [dual_wield, melee_mode]
+  units:
+  - {name: centurion, index: 0, level: 4, position: {x: 5, y: -125}}
+red:
+  units:
+  - {name: crawler, index: 0, position: {x: 5, y: -80}}
+  - {name: crawler, index: 1, position: {x: 5, y: -130}}
+  - {name: fortress, index: 2, level: 2, position: {x: 0, y: -180}}
+  - {name: fortress, index: 3, level: 2, position: {x: 50, y: -180}}
+";
+    let session = prepare_session(
+        DocumentKind::Layout,
+        Path::new("centurion-preemptive.yaml"),
+        layout_yaml,
+        None,
+        None,
+    )
+    .unwrap();
+    let computed = compute_round(&session.specs[0]).unwrap();
+    let tl = &computed.timeline;
+
+    let cent = tl
+        .units
+        .iter()
+        .find(|u| u.kind == "centurion")
+        .expect("centurion present");
+
+    let melee_meta = cent
+        .skills
+        .iter()
+        .find(|sk| sk.skill_id == 32_002)
+        .expect("melee_mode skill slot 32002 present");
+    assert!(melee_meta.preemptive);
+    assert!(melee_meta.melee);
+    assert_eq!(melee_meta.timing.attack_point_ms, 800);
+    assert_eq!(melee_meta.timing.backswing_ms, 200);
+    assert_eq!(melee_meta.timing.prepare_ms, 100);
+
+    let dual_meta = cent
+        .skills
+        .iter()
+        .find(|sk| sk.skill_id == 32_003)
+        .expect("dual_wield skill slot 32003 present");
+    assert_eq!(
+        dual_meta.weapon_mode,
+        mechcore_document::build_catalog::WeaponMode::SideArm
+    );
+    assert!(!dual_meta.preemptive);
+
+    assert_eq!(
+        cent.preemptive.len(),
+        1,
+        "centurion should enter permanent preemptive melee mode once ammo empties"
+    );
+    let pre = cent.preemptive[0];
+    assert_eq!(pre.slot, melee_meta.slot);
+    assert_eq!(pre.skill_id, 32_002);
+    let ready = pre
+        .ready_tick
+        .expect("centurion survives the 1.5s drop-gun transition");
+    assert!(
+        ready > pre.from,
+        "melee_mode must have a non-zero transition window before ready_tick ({pre:?})"
+    );
+    assert!(
+        ready - pre.from >= 28 && ready - pre.from <= 32,
+        "1.5s transition at 20 TPS should span ~30 ticks, got {}",
+        ready - pre.from
+    );
+    assert!(
+        !cent.skill_lock_targets.is_empty(),
+        "per-slot skill_lock_targets must be populated"
+    );
+}
+
+#[test]
+fn aerial_mode_void_eye_under_emp_emits_dynamic_domain_and_tech_disabled() {
+    let layout_yaml = br"
+kind: layout
+seed: 909
+round: 1
+blue:
+  techs:
+    void_eye: [aerial_mode]
+  units:
+  - {name: void_eye, index: 0, level: 3, position: {x: 0, y: -120}}
+red:
+  techs:
+    marksman: [electromagnetic_shot]
+  units:
+  - {name: marksman, index: 0, position: {x: 0, y: -160}}
+  - {name: fortress, index: 1, position: {x: 0, y: -120}}
+";
+    let session = prepare_session(
+        DocumentKind::Layout,
+        Path::new("void-eye-emp.yaml"),
+        layout_yaml,
+        None,
+        None,
+    )
+    .unwrap();
+    let computed = compute_round(&session.specs[0]).unwrap();
+    let tl = &computed.timeline;
+
+    let emp_eye = tl
+        .units
+        .iter()
+        .find(|u| u.kind == "void_eye" && !u.tech_disabled.is_empty())
+        .expect("at least one aerial void_eye hit by EMP");
+
+    assert!(
+        emp_eye.air,
+        "opening Unit.air must stay true for aerial_mode void_eye even after EMP lands it"
+    );
+    let dom = emp_eye.spans[0]
+        .domain
+        .as_ref()
+        .expect("EMP landing must materialize dynamic UnitSpan.domain track");
+    let values = dom.values();
+    assert_eq!(values[0], 1, "starts airborne");
+    assert!(values.contains(&0), "lands to ground under EMP");
+}

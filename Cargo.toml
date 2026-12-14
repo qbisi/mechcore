@@ -2,6 +2,7 @@
 members = [
     "crates/adapter",
     "crates/document",
+    "crates/engine",
     "crates/mcfr",
     "crates/mechcore",
     "crates/player",
@@ -24,6 +25,7 @@ arrow-schema = "59.2.0"
 blake3 = "1"
 libc = "0.2"
 mechcore-document = { path = "crates/document" }
+mechcore-engine = { path = "crates/engine" }
 mechcore-mcfr = { path = "crates/mcfr" }
 mechcore-player = { path = "crates/player" }
 mechcore-protocol = { path = "crates/protocol" }

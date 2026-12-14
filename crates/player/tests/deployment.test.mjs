@@ -4,8 +4,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 const source = (name) => readFileSync(new URL(`../web/${name}.js`, import.meta.url), 'utf8');
-const { SkillPreview, LeadIn, SnapshotContext } = vm.runInNewContext(
-  `${source('snapshot')}\n${source('skill-icons')}\n${source('deployment')}\n${source('lead-in')}\n({ SkillPreview, LeadIn, SnapshotContext });`, { Math });
+const { SkillPreview, OpeningView, SnapshotContext } = vm.runInNewContext(
+  `${source('snapshot')}\n${source('skill-icons')}\n${source('deployment')}\n${source('opening')}\n({ SkillPreview, OpeningView, SnapshotContext });`, { Math });
 const team = { rgb: '61,141,255' };
 const release = (kind = 'sticky_oil_bomb', extra = {}) => SkillPreview.prepare({
   kind, geometry: 'line', team: 0, ordinal: 0, x0: -6000, z0: -4000, x1: 6000, z1: -4000,
@@ -110,7 +110,7 @@ test('beacon hides after every initially selected unit finishes or dies, includi
   // Preserve a 10m lateral offset: the final destination is (110,100).
   const finishes=unit(1,[10,110,110,110],[0,0,-60,-100]);
   // This unit dies before reaching either waypoint.
-  const dies=unit(2,[0,0,0,0,0],[0,0,0,0,0],{death:{t:5}});
+  const dies=unit(2,[0,0,0,0,0],[0,0,0,0,0],{death:{tick:5}});
   const later=unit(3,[0,0,0],[0,0,0],{from:2,to:4});
   const enemy=unit(4,[0,0,0],[0,0,0],{team:1});
   const outside=unit(5,[100,100,100],[0,0,0]);
@@ -199,7 +199,9 @@ test('countdown and whole-view cleanup follow configured times', () => {
   assert.equal(SkillPreview.state(d, 61, 20).countdown, false);
   assert.ok(SkillPreview.state(d, 89, 20));
   assert.equal(SkillPreview.state(d, 90, 20), null);
-  assert.equal(SkillPreview.state(d, 0, 20), null);
+  assert.equal(SkillPreview.state(d, 0, 20).countdown, true);
+  assert.equal(SkillPreview.state(d, 0, 20).progress, 0);
+  assert.equal(SkillPreview.state(d, -1, 20), null);
 });
 
 test('five glyphs draw distinct, repeatable SVG without bitmap assets', () => {
@@ -462,12 +464,15 @@ test('random strike previews fade with their first effect and never expose fabri
   assert.equal(icons.size,2);
 });
 
-test('seed-reconstructed impacts use their exact ticks and positions with deterministic effects', () => {
+test('recorded battle_skill_resolved events drive random strike impacts and skip shield-intercepted ground blasts', () => {
   const images=new Set();
   for (const kind of ['orbital_bombardment','lightning_storm']) {
-    const d=scattered(kind,{forecast:{radius:3000,points:[
-      {tick:63,x:0,z:5000},{tick:83,x:7000,z:-4000},
-    ]}});
+    const d=scattered(kind,{trigger_tick:63,skill_id:1});
+    SkillPreview.bindResolved([d],[
+      {kind:'battle_skill_resolved',tick:63,ordinal:0,skill_id:1,team:0,layout_ordinal:0,sub_index:0,x:0,y:0,z:5000,radius:3000},
+      {kind:'battle_skill_resolved',tick:82,ordinal:0,skill_id:1,team:0,layout_ordinal:0,sub_index:1,x:3000,y:1500,z:1000,radius:3000,interrupted_by:{kind:'shield',id:99}},
+      {kind:'battle_skill_resolved',tick:83,ordinal:0,skill_id:1,team:0,layout_ordinal:0,sub_index:2,x:7000,y:0,z:-4000,radius:3000},
+    ]);
     assert.equal(SkillPreview.scatteredStrike(d,62,20),null);
     assert.equal(SkillPreview.state(d,62,20).countdown,true);
     assert.equal(SkillPreview.state(d,63,20).countdown,false);
@@ -477,6 +482,7 @@ test('seed-reconstructed impacts use their exact ticks and positions with determ
     assert.equal(first.flashes[0].x,0);
     assert.equal(first.flashes[0].y,-50);
     assert.equal(first.flashes[0].age,0);
+    // Sub-effect 1 was intercepted by a shield at tick 82 and must not draw a ground blast.
     assert.equal(SkillPreview.scatteredStrike(d,82,20),null);
     const next=SkillPreview.scatteredStrike(d,83,20);
     assert.equal(next.flashes[0].x,70);
@@ -485,7 +491,7 @@ test('seed-reconstructed impacts use their exact ticks and positions with determ
       const c=new SnapshotContext();
       SkillPreview.drawStrike(c,d,tick,20,team);
       assert.equal(c.stack.length,0);
-      return c.snapshot('planned strike',500,400);
+      return c.snapshot('recorded strike',500,400);
     };
     const initial=draw(63);
     assert.match(initial,/A30 30/);
@@ -501,108 +507,78 @@ test('seed-reconstructed impacts use their exact ticks and positions with determ
   assert.equal(images.size,2);
 });
 
-test('deployment lead-in runs independent tracks, animates v1 actions cleanly through SnapshotContext, and hands off seamlessly to tick 1', () => {
-  const lead = {
-    ticks: 90,
-    supply: [400, 300],
-    formations: [
-      { team: 0, index: 0, kind: 'marksman', formation: 10 },
-      { team: 0, index: 1, kind: 'crawler', formation: 11, opening: { x: -4000, z: -2000, width: 2000, depth: 800, facing: 0, level: 1 } },
-      { team: 1, index: 0, kind: 'fang', formation: 20 },
-    ],
-    tracks: [
+test('opening S(0) renders green new frames, yellow moved frames and arrows, upgrade badges, tech strips, deployment skills, and translucent recovered ghosts', () => {
+  const data = {
+    rosters: [
       [
-        { start: 8, ticks: 20, type: 'buy_unit', name: 'marksman', spent: 100, supply: 300, changes: [{ formation: 0, to: { x: 0, z: -3000, width: 1000, depth: 400, facing: 0, level: 1 } }] },
-        { start: 28, ticks: 16, type: 'move_unit', unit: 'crawler', spent: 0, supply: 300, changes: [{ formation: 1, to: { x: -1000, z: -1500, width: 2000, depth: 800, facing: 0, level: 1 } }] },
-        { start: 44, ticks: 16, type: 'upgrade_unit', unit: 'marksman', spent: 100, supply: 200, changes: [{ formation: 0, to: { x: 0, z: -3000, width: 1000, depth: 400, facing: 0, level: 2 } }] },
-        { start: 60, ticks: 18, type: 'upgrade_technology', unit: 'marksman', tech: 5, spent: 200, supply: 0 },
+        {
+          kind: 'marksman', count: 1, investment_supply: 300,
+          techs: [
+            { id: 101, active: true, activated_this_round: false },
+            { id: 102, active: true, activated_this_round: true },
+            { id: 103, active: false, activated_this_round: false },
+          ],
+        },
+        {
+          kind: 'crawler', count: 1, investment_supply: 200,
+          techs: [{ id: 209, active: true, activated_this_round: false }],
+        },
       ],
       [
-        { start: 8, ticks: 22, type: 'buy_unit', name: 'fang', spent: 100, supply: 200, changes: [{ formation: 2, to: { x: 18000, z: 2000, width: 2000, depth: 800, facing: -900, level: 1 } }] },
-        { start: 30, ticks: 10, type: 'choose_reinforce_item', name: 'supply_specialist', spent: -200, supply: 400 },
+        {
+          kind: 'fang', count: 1, investment_supply: 100,
+          techs: [{ id: 301, active: true, activated_this_round: true }],
+        },
       ],
     ],
+    opening: {
+      sides: [{ opening_supply: 500 }, { opening_supply: 400 }],
+      formations: [
+        {
+          team: 0, placement_index: 0, formation_id: 10, unit_type: 2, kind: 'marksman', origin: 'bought',
+          stance: { x: 0, z: -3000, width: 2000, depth: 2000, facing: 0, level: 2 },
+          level_before: 1,
+          applied_skills: [{ skill_id: 1100001, kind: 'intensive_training' }],
+        },
+        {
+          team: 0, placement_index: 1, formation_id: 11, unit_type: 10, kind: 'crawler', origin: 'legacy',
+          stance: { x: 2000, z: -1500, width: 5000, depth: 2000, facing: 0, level: 1 },
+          moved_from: { x: -4000, z: -2000, width: 5000, depth: 2000, facing: 0, level: 1 },
+          applied_skills: [{ skill_id: 1000001, kind: 'redeployment' }],
+        },
+        {
+          team: 0, placement_index: 2, unit_type: 5, kind: 'rhino', origin: 'legacy',
+          stance: { x: 9000, z: -3000, width: 3000, depth: 3000, facing: 0, level: 1 },
+          recovered: true,
+          applied_skills: [{ skill_id: 900001, kind: 'field_recovery' }],
+        },
+        {
+          team: 1, placement_index: 0, formation_id: 20, unit_type: 9, kind: 'fang', origin: 'legacy',
+          stance: { x: 6000, z: 2000, width: 5000, depth: 2000, facing: 1800, level: 1 },
+        },
+      ],
+      recovered_constructions: [
+        {
+          team: 0, index: 0, kind: 'defensive_wall', x: 0, z: -4000, width: 6000, depth: 1000,
+          facing: 0, segment_offsets: [-2400, -1200, 0, 1200, 2400], skill_id: 900001,
+        },
+      ],
+      new_contraptions: [],
+    },
   };
   const units = [
-    { id: 1, team: 0, from: 1, formation: 10, kind: 'marksman', radius: 1.5, air: false, X: [0], Y: [0], Z: [-30], B: [0], R: [0] },
-    { id: 2, team: 0, from: 1, formation: 11, kind: 'crawler', radius: 1.0, air: false, X: [-12, -8], Y: [0, 0], Z: [-16, -14], B: [0, 0], R: [0, 0] },
-    { id: 3, team: 1, from: 1, formation: 20, kind: 'fang', radius: 1.0, air: false, X: [180], Y: [0], Z: [20], B: [-900], R: [-900] },
+    { id: 1, team: 0, from: 1, formation: 10, kind: 'marksman', radius: 8, air: false, X: [0], Y: [0], Z: [-30], B: [0], R: [0] },
+    { id: 2, team: 0, from: 1, formation: 11, kind: 'crawler', radius: 2, air: false, X: [20], Y: [0], Z: [-15], B: [0], R: [0] },
+    { id: 3, team: 1, from: 1, formation: 20, kind: 'fang', radius: 2, air: false, X: [60], Y: [0], Z: [20], B: [1800], R: [1800] },
   ];
-  const model = LeadIn.prepare({ lead_in: lead }, units);
-  assert.equal(model.active, true);
-  assert.equal(model.start, -89);
-  assert.equal(LeadIn.sample(model, 1), null);
+  const model = OpeningView.prepare(data, units);
+  assert.equal(OpeningView.boundsOf(model, 10).x, 0);
+  assert.equal(OpeningView.boundsOf(model, 11).w, 50);
 
-  // At frame -59 (start of choose_reinforce_item on red), supply updates at midpoint (-54).
-  const mid = LeadIn.sample(model, -59);
-  assert.equal(mid.playing[0].entry.action, 'move_unit');
-  assert.equal(mid.playing[1].entry.action, 'choose_reinforce_item');
-  assert.equal(LeadIn.supplyAt(model, mid, 0), 300);
-  assert.equal(LeadIn.supplyAt(model, mid, 1), 200);
-  assert.equal(LeadIn.supplyAt(model, LeadIn.sample(model, -54), 1), 400);
-
-  assert.equal(LeadIn.describe(model.tracks[1][0], { fang: 'Fang' }, {}).tag, 'FLANK');
-  assert.equal(LeadIn.describe(model.tracks[0][2], { marksman: 'Marksman' }, {}).label, 'Marksman Lv.2');
-  assert.equal(LeadIn.describe(model.tracks[0][3], { marksman: 'Marksman' }, { 5: { name: 'Range Enhancement' } }).label, 'Marksman · Range Enhancement');
-  assert.equal(LeadIn.describe(model.tracks[1][1], {}, {}).placeholder, true);
-
-  // Tick-1 handoff: final stance places tick-1 members identically to their recorded coordinates.
-  for (const f of model.formations) {
-    const members = LeadIn.membersAt(f, f.last);
-    const matching = units.filter((u) => u.formation === (f.team === 0 ? (f.index === 0 ? 10 : 11) : 20));
-    members.forEach((m, i) => {
-      assert.ok(Math.abs(m.x - matching[i].X[0]) < 1e-6);
-      assert.ok(Math.abs(m.y - matching[i].Y[0]) < 1e-6);
-      assert.ok(Math.abs(m.z - matching[i].Z[0]) < 1e-6);
-      assert.equal(m.body, matching[i].B[0]);
-      assert.equal(m.turret, matching[i].R[0]);
-    });
-  }
-
-  // Draw key moments across both draw and drawOverlay with SnapshotContext.
-  for (const frame of [-75, -60, -37, -21, -5]) {
-    const c = new SnapshotContext();
-    const drawn = [];
-    const h = {
-      place: () => c.setTransform(1, 0, 0, 1, 200, 200),
-      sx: (x) => 200 + x,
-      sy: (z) => 200 - z,
-      scale: 1,
-      ui: 1,
-      teams: [{ rgb: '61,141,255', accent: '#60b8ff' }, { rgb: '255,79,60', accent: '#ff7060' }],
-      unit: (f, p, level, alpha, opts) => drawn.push({ f: f.i, level, alpha, opts }),
-    };
-    const st = LeadIn.sample(model, frame);
-    LeadIn.draw(c, st, h, false);
-    LeadIn.draw(c, st, h, true);
-    LeadIn.drawOverlay(c, st, h);
-    const svg = c.snapshot(`deploy-${frame}`, 400, 400);
-    assert.equal(c.stack.length, 0);
-    assert.ok(drawn.length > 0);
-    assert.doesNotMatch(svg, /NaN|Infinity|<image/);
-    if (frame === -5) {
-      // Settled outro keeps red/blue dashed outlines only for newly added formations and emits no tick-1 white outline.
-      assert.match(svg, /stroke="rgb\(61,141,255\)"[^>]*stroke-dasharray="4 3"/);
-      assert.match(svg, /stroke="rgb\(255,79,60\)"[^>]*stroke-dasharray="4 3"/);
-      assert.doesNotMatch(svg, /stroke="#fff(?:fff)?"/);
-    }
-  }
-});
-
-test('deployment lead-in marks opening joined and delivered formations with dashed team outlines while omitting legacy ones', () => {
-  const lead = {
-    ticks: 40,
-    supply: [200, 200],
-    formations: [
-      { team: 0, index: 0, kind: 'crawler', formation: 1, opening: { x: -2000, z: -2000, width: 1000, depth: 400, facing: 0, level: 1 }, is_new: false },
-      { team: 0, index: 1, kind: 'rhino', formation: 2, opening: { x: 2000, z: -2000, width: 1000, depth: 600, facing: 0, level: 1 }, is_new: true },
-      { team: 1, index: 0, kind: 'fang', formation: 3, opening: { x: 0, z: 2000, width: 2000, depth: 800, facing: 1800, level: 1 }, is_new: true },
-    ],
-    tracks: [[], []],
-  };
-  const model = LeadIn.prepare({ lead_in: lead }, []);
-  const st = LeadIn.sample(model, -20);
+  // S(0) (cursor = 0) draws green new frame, yellow moved frame & connector, upgrade badge, vector skill badges, and recovered ghosts.
   const c = new SnapshotContext();
+  const ghostUnits = [];
+  const ghostBuildings = [];
   const h = {
     place: () => c.setTransform(1, 0, 0, 1, 200, 200),
     sx: (x) => 200 + x,
@@ -610,110 +586,58 @@ test('deployment lead-in marks opening joined and delivered formations with dash
     scale: 1,
     ui: 1,
     teams: [{ rgb: '61,141,255', accent: '#60b8ff' }, { rgb: '255,79,60', accent: '#ff7060' }],
-    unit: () => {},
+    unit: (f, m, level, alpha) => ghostUnits.push({ kind: m.m.kind, level, alpha }),
+    building: (rc, x, z, alpha) => ghostBuildings.push({ kind: rc.kind, x, z, alpha }),
   };
-  LeadIn.draw(c, st, h, false);
-  const svg = c.snapshot('opening-new-dashed', 400, 400);
-  const blueDashed = svg.match(/stroke="rgb\(61,141,255\)"[^>]*stroke-dasharray="4 3"/g) || [];
-  const redDashed = svg.match(/stroke="rgb\(255,79,60\)"[^>]*stroke-dasharray="4 3"/g) || [];
-  assert.equal(blueDashed.length, 1);
-  assert.equal(redDashed.length, 1);
-});
-
-test('deployment lead-in tracks per-formation active techs from opening and mid-round research cleanly through SnapshotContext', () => {
-  const lead = {
-    ticks: 90,
-    supply: [300, 300],
-    techs: [{ marksman: [101], crawler: [209] }, { fang: [301] }],
-    formations: [
-      { team: 0, index: 0, kind: 'marksman', formation: 10, opening: { x: 0, z: -3000, width: 1000, depth: 400, facing: 0, level: 1 } },
-      { team: 0, index: 1, kind: 'crawler', formation: 11, opening: { x: -4000, z: -2000, width: 2000, depth: 800, facing: 0, level: 1 } },
-      { team: 1, index: 0, kind: 'fang', formation: 20 },
-    ],
-    tracks: [
-      [
-        { start: 8, ticks: 20, type: 'move_unit', unit: 'crawler', spent: 0, supply: 300, changes: [{ formation: 1, to: { x: 0, z: -1000, width: 2000, depth: 800, facing: 0, level: 1 } }] },
-        { start: 28, ticks: 20, type: 'upgrade_unit', unit: 'marksman', spent: 100, supply: 200, changes: [{ formation: 0, to: { x: 0, z: -3000, width: 1000, depth: 400, facing: 0, level: 2 } }] },
-        { start: 48, ticks: 20, type: 'upgrade_technology', unit: 'marksman', tech: 102, spent: 200, supply: 0 },
-      ],
-      [
-        { start: 8, ticks: 20, type: 'buy_unit', name: 'fang', spent: 100, supply: 200, changes: [{ formation: 2, to: { x: 6000, z: 2000, width: 2000, depth: 800, facing: 1800, level: 1 } }] },
-      ],
-    ],
-  };
-  const units = [
-    { id: 1, team: 0, from: 1, formation: 10, kind: 'marksman', radius: 1.5, air: false, X: [0], Y: [0], Z: [-30], B: [0], R: [0] },
-    { id: 2, team: 0, from: 1, formation: 11, kind: 'crawler', radius: 1.0, air: false, X: [-2, 2], Y: [0, 0], Z: [-11, -9], B: [0, 0], R: [0, 0] },
-    { id: 3, team: 1, from: 1, formation: 20, kind: 'fang', radius: 1.0, air: false, X: [60], Y: [0], Z: [20], B: [1800], R: [1800] },
-  ];
-  const model = LeadIn.prepare({ lead_in: lead }, units);
-  const byIndex = (state, team, index) => state.formations.find((x) => x.f.team === team && x.f.index === index);
-
-  // Initial state: Marksman and Crawler have opening techs positioned near the upper-middle of each formation; Red Fang waits until k >= 0.55.
-  const early = LeadIn.sample(model, -78);
-  const marksmanEarly = LeadIn.formationTechs(model, early, byIndex(early, 0, 0));
-  assert.deepEqual(Array.from(marksmanEarly.items, (x) => [x.id, x.state, x.isNew, x.k]), [[101, 'active', false, 1]]);
-  assert.ok(marksmanEarly.anchor.z > -30 && marksmanEarly.anchor.z < -28);
-  assert.equal(LeadIn.formationTechs(model, early, byIndex(early, 1, 0)), null);
-
-  // Mid-move: Crawler's opening tech tracks smoothly with the moving formation, and Red Fang reveals its opening tech after k >= 0.55.
-  const moving = LeadIn.sample(model, -68);
-  const crawlerMoving = LeadIn.formationTechs(model, moving, byIndex(moving, 0, 1));
-  assert.ok(crawlerMoving.anchor.x > -40 && crawlerMoving.anchor.x < 0);
-  assert.deepEqual(Array.from(crawlerMoving.items, (x) => [x.id, x.state, x.isNew, x.k]), [[209, 'active', false, 1]]);
-  const fangReveal = LeadIn.formationTechs(model, moving, byIndex(moving, 1, 0));
-  assert.ok(fangReveal && fangReveal.alpha > 0 && fangReveal.alpha < 1);
-  assert.deepEqual(Array.from(fangReveal.items, (x) => [x.id, x.state, x.isNew, x.k]), [[301, 'active', false, 1]]);
-
-  // Charge phase (k = 0.25 of upgrade_technology).
-  const charging = LeadIn.sample(model, -36);
-  const marksmanCharge = LeadIn.formationTechs(model, charging, byIndex(charging, 0, 0));
-  assert.equal(marksmanCharge.items[1].id, 102);
-  assert.equal(marksmanCharge.items[1].state, 'charging');
-
-  // Ignition phase (k = 0.55 of upgrade_technology): flips into activating and emits vector shockwave paths in SnapshotContext.
-  const ignite = LeadIn.sample(model, -30);
-  const marksmanIgnite = LeadIn.formationTechs(model, ignite, byIndex(ignite, 0, 0));
-  assert.equal(marksmanIgnite.items[1].state, 'activating');
-  const c = new SnapshotContext();
-  const h = {
-    place: () => c.setTransform(1, 0, 0, 1, 200, 200),
-    sx: (x) => 200 + x,
-    sy: (z) => 200 - z,
-    scale: 1,
-    ui: 1,
-    teams: [{ rgb: '61,141,255', accent: '#60b8ff' }, { rgb: '255,79,60', accent: '#ff7060' }],
-    unit: () => {},
-  };
-  LeadIn.draw(c, ignite, h, false);
-  LeadIn.draw(c, ignite, h, true);
-  LeadIn.drawOverlay(c, ignite, h);
-  const svg = c.snapshot('tech-ignite', 400, 400);
+  OpeningView.drawGround(c, model, 0, 20, h, true);
+  OpeningView.drawGhosts(c, model, 0, h, false, true);
+  OpeningView.drawGhosts(c, model, 0, h, true, true);
+  OpeningView.drawFrames(c, model, 0, 20, h, true);
+  OpeningView.drawOverlay(c, model, 0, 20, h, { enabled: true, vectorSkills: true });
+  const svg0 = c.snapshot('opening-s0', 400, 400);
   assert.equal(c.stack.length, 0);
-  assert.match(svg, /<clipPath /);
-  assert.doesNotMatch(svg, /NaN|Infinity|<image|data:image/);
+  assert.doesNotMatch(svg0, /NaN|Infinity|<image/);
+  // Green dashed frame for bought marksman; yellow dashed frame for moved crawler; legacy unmoved fang has neither.
+  assert.match(svg0, /stroke="rgb\(62,230,138\)"[^>]*stroke-dasharray="5 3.5"/);
+  assert.match(svg0, /stroke="rgb\(255,210,77\)"[^>]*stroke-dasharray="5 3.5"/);
+  assert.match(svg0, /↑ Lv\.2/);
+  // Recovered rhino (1 member) and 5-segment defensive wall draw translucent ghosts strictly on S(0).
+  assert.equal(ghostUnits.length, 1);
+  assert.equal(ghostUnits[0].kind, 'rhino');
+  assert.ok(ghostUnits[0].alpha > 0 && ghostUnits[0].alpha < 0.5);
+  assert.equal(ghostBuildings.length, 5);
+  assert.ok(ghostBuildings.every((b) => b.kind === 'defensive_wall' && b.alpha < 0.5));
 
-  // Settled & tick-1 handoff: newly unlocked tech stays active and carries smoothly into combat tech tracking.
-  const afterTech = LeadIn.sample(model, -10);
-  const marksmanAfter = LeadIn.formationTechs(model, afterTech, byIndex(afterTech, 0, 0));
-  assert.deepEqual(Array.from(marksmanAfter.items, (x) => [x.id, x.state, x.isNew]), [[101, 'active', false], [102, 'active', true]]);
-  const endOutro = LeadIn.sample(model, 0);
-  const marksmanOutro = LeadIn.formationTechs(model, endOutro, byIndex(endOutro, 0, 0));
-  const crawlerOutro = LeadIn.formationTechs(model, endOutro, byIndex(endOutro, 0, 1));
-  assert.equal(marksmanOutro.alpha, 1);
-  assert.ok(crawlerOutro);
+  // DOM overlay descriptors distinguish prior-round techs from gold this-round techs, and include deployment skills.
+  const dom0 = OpeningView.domOverlays(model, 0, 20, true);
+  const marksmanTech = dom0.techs.find((t) => t.key === 't:0:0');
+  assert.deepEqual(Array.from(marksmanTech.items, (x) => [x.id, x.isNew]), [
+    [101, false],
+    [102, true],
+  ]);
+  const fangTech = dom0.techs.find((t) => t.key === 't:1:0');
+  assert.deepEqual(Array.from(fangTech.items, (x) => [x.id, x.isNew]), [[301, true]]);
+  assert.equal(dom0.techs.find((t) => t.key === 't:0:2'), undefined, 'recovered formation emits no tech strip');
+  assert.equal(dom0.skills.length, 4, '3 formation deployment skills + 1 recovered construction skill');
 
-  // Combat handoff: tick-1 anchors match frame 0 exactly, follow movement, and drop destroyed formations.
-  const tick1 = LeadIn.combatTechs(model, (u) => ({ x: u.X[0], z: u.Z[0] }));
-  assert.equal(tick1.length, 3);
-  const combatCrawler1 = tick1.find((x) => x.key === 1);
-  assert.ok(Math.abs(combatCrawler1.anchor.x - crawlerOutro.anchor.x) < 1e-6);
-  assert.ok(Math.abs(combatCrawler1.anchor.z - crawlerOutro.anchor.z) < 1e-6);
+  // Once combat begins (tick >= 1), recovered ghosts disappear immediately and markers fade out cleanly by 2s.
+  ghostUnits.length = 0;
+  ghostBuildings.length = 0;
+  OpeningView.drawGhosts(c, model, 1, h, false, true);
+  assert.equal(ghostUnits.length, 0);
+  assert.equal(ghostBuildings.length, 0);
+  assert.equal(OpeningView.domOverlays(model, 1, 20, true).skills.length, 2, 'recovered formation & construction skill badges drop at tick 1');
+  const faded = OpeningView.domOverlays(model, 40, 20, true);
+  assert.equal(faded.techs.length, 0);
+  assert.equal(faded.skills.length, 0);
+});
 
-  // At tick 2, Crawler moves (+4, +2) and Fang (unit id 3, X.length === 1) has died.
-  const combatTick2 = LeadIn.combatTechs(model, (u) => (u.X.length > 1 ? { x: u.X[1], z: u.Z[1] } : (u.id === 1 ? { x: u.X[0], z: u.Z[0] } : null)));
-  assert.deepEqual(Array.from(combatTick2, (x) => x.key), [0, 1]);
-  const combatCrawler2 = combatTick2.find((x) => x.key === 1);
-  assert.ok(Math.abs(combatCrawler2.anchor.x - (crawlerOutro.anchor.x + 4)) < 1e-6);
-  assert.ok(Math.abs(combatCrawler2.anchor.z - (crawlerOutro.anchor.z + 2)) < 1e-6);
+test('combat battle skill paths and circles display at opening tick 0 (S(0))', () => {
+  const path = beacon([[-10000, -20000], [5000, 0], [5000, 10000]]);
+  path.endTick = 1; // even if no units matched during combat, S(0) still displays the placed route
+  const pathState0 = SkillPreview.state(path, 0, 20);
+  assert.ok(pathState0 && pathState0.opacity === 1);
+  const nuke = circle('nuke');
+  const nukeState0 = SkillPreview.state(nuke, 0, 20);
+  assert.deepEqual({ ...nukeState0 }, { elapsed: 0, countdown: true, opacity: 1, progress: 0 });
 });

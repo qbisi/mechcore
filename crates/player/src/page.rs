@@ -26,7 +26,7 @@ const SNAPSHOT: &str = include_str!("../web/snapshot.js");
 const TERRAIN: &str = include_str!("../web/terrain.js");
 const SKILL_ICONS: &str = include_str!("../web/skill-icons.js");
 const DEPLOYMENT: &str = include_str!("../web/deployment.js");
-const LEAD_IN: &str = include_str!("../web/lead-in.js");
+const OPENING: &str = include_str!("../web/opening.js");
 const SPAWN: &str = include_str!("../web/spawn.js");
 const SETTLEMENT: &str = include_str!("../web/settlement.js");
 const PLAYER: &str = include_str!("../web/player.js");
@@ -38,6 +38,23 @@ pub struct LiveRoundMeta {
     pub round: i32,
 }
 
+fn opening_skill_ids<'a>(rounds: impl Iterator<Item = &'a Timeline>) -> Vec<i32> {
+    let mut ids = Vec::new();
+    for round in rounds {
+        for f in &round.opening.formations {
+            ids.extend(f.applied_skills.iter().map(|s| s.skill_id));
+        }
+        ids.extend(
+            round
+                .opening
+                .recovered_constructions
+                .iter()
+                .map(|c| c.skill_id),
+        );
+    }
+    ids
+}
+
 /// Writes the page that plays `timeline`, titled `title`.
 ///
 /// # Errors
@@ -45,7 +62,10 @@ pub struct LiveRoundMeta {
 /// Returns an error when the timeline cannot be serialised.
 pub fn page(timeline: &Timeline, title: &str) -> Result<String, serde_json::Error> {
     let assets = crate::roster::assets(timeline.rosters.iter().flatten())?;
-    let arsenal = crate::arsenal::assets(timeline.arsenals.iter())?;
+    let arsenal = crate::arsenal::assets(
+        timeline.arsenals.iter(),
+        opening_skill_ids(std::iter::once(timeline)),
+    )?;
     render(timeline, title, &assets, &arsenal)
 }
 
@@ -56,7 +76,10 @@ pub fn page(timeline: &Timeline, title: &str) -> Result<String, serde_json::Erro
 /// Returns an error when the timelines cannot be serialised.
 pub fn match_page(rounds: &[Timeline], title: &str) -> Result<String, serde_json::Error> {
     let assets = crate::roster::assets(rounds.iter().flat_map(|r| r.rosters.iter().flatten()))?;
-    let arsenal = crate::arsenal::assets(rounds.iter().flat_map(|r| r.arsenals.iter()))?;
+    let arsenal = crate::arsenal::assets(
+        rounds.iter().flat_map(|r| r.arsenals.iter()),
+        opening_skill_ids(rounds.iter()),
+    )?;
     render(rounds, title, &assets, &arsenal)
 }
 
@@ -76,7 +99,10 @@ pub fn live_page(
 ) -> Result<String, serde_json::Error> {
     let first_json = serde_json::to_string(first)?;
     let assets = crate::roster::assets(first.rosters.iter().flatten().chain(rosters.iter()))?;
-    let arsenal = crate::arsenal::assets(first.arsenals.iter().chain(arsenals.iter()))?;
+    let arsenal = crate::arsenal::assets(
+        first.arsenals.iter().chain(arsenals.iter()),
+        opening_skill_ids(std::iter::once(first)),
+    )?;
     live_render(&first_json, rounds, title, &assets, &arsenal)
 }
 
@@ -94,7 +120,7 @@ pub fn live_page_json(
     title: &str,
 ) -> Result<String, serde_json::Error> {
     let assets = crate::roster::assets(rosters.iter())?;
-    let arsenal = crate::arsenal::assets(arsenals.iter())?;
+    let arsenal = crate::arsenal::assets(arsenals.iter(), std::iter::empty())?;
     live_render(first_json, rounds, title, &assets, &arsenal)
 }
 
@@ -148,7 +174,7 @@ fn render_raw(
         .replace("/*{{terrain}}*/", TERRAIN)
         .replace("/*{{skill-icons}}*/", SKILL_ICONS)
         .replace("/*{{deployment}}*/", DEPLOYMENT)
-        .replace("/*{{lead-in}}*/", LEAD_IN)
+        .replace("/*{{opening}}*/", OPENING)
         .replace("/*{{spawn}}*/", SPAWN)
         .replace("/*{{settlement}}*/", SETTLEMENT)
         .replace("/*{{player}}*/", PLAYER)

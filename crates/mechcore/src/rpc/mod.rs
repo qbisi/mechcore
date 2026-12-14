@@ -57,14 +57,9 @@ pub(crate) fn handle_catalog_request(
         },
         None => CatalogParams::default(),
     };
-    if let Err(error) = mechcore_document::economy::require_current_build(params.build.as_deref()) {
-        return RpcError::from_failure("catalog", Failure::refused(error)).to_response(Some(id));
-    }
-    match mechcore_simulation::combat_catalog() {
+    match mechcore_engine::catalog::export_json(params.build.as_deref()) {
         Ok(catalog) => ok_response(id, catalog),
-        Err(e) => {
-            RpcError::from_failure("catalog", Failure::failed(e.to_string())).to_response(Some(id))
-        }
+        Err(error) => RpcError::from_failure("catalog", Failure::from(error)).to_response(Some(id)),
     }
 }
 

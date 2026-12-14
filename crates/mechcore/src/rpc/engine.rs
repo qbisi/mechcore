@@ -2,7 +2,6 @@
 //! `mechcore rpc`, `mechcore solve`, and `mechcore arena`.
 
 use std::{
-    borrow::Cow,
     collections::{HashMap, VecDeque},
     sync::{
         Arc,
@@ -11,12 +10,10 @@ use std::{
 };
 
 use mechcore_document::{
-    CompiledCatalog,
-    r#match::{Action, Match, MatchFormat, Offers, OpeningOffer, SideState, State, TurnActions},
-    project::InitializationHistory,
-    standalone::{StandaloneBody, StandaloneOpeningSide, StandaloneState},
-    transition,
+    r#match::{Action, Match, MatchFormat, State, TurnActions},
+    standalone::StandaloneState,
 };
+pub(crate) use mechcore_engine::StateContext;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::{
@@ -31,352 +28,13 @@ use crate::{
     side::Side,
 };
 
-/// Pre-parsed immutable standalone state context referenced by `context.state` or `context.ref`.
-#[derive(Clone)]
-pub(crate) struct StateContext {
-    pub(crate) state: StandaloneState,
-    catalog: Arc<CompiledCatalog>,
-}
-
 pub(crate) type RefStore = HashMap<String, Arc<StateContext>>;
 
-impl StateContext {
-    pub(crate) fn from_standalone(state: StandaloneState) -> Result<Self, Failure> {
-        mechcore_document::economy::require_current_build(Some(state.effective_build()))
-            .map_err(Failure::refused)?;
-        let catalog = Arc::clone(CompiledCatalog::embedded().map_err(Failure::failed)?);
-        Ok(Self { state, catalog })
-    }
-
-    pub(crate) fn from_json_state(value: &Value) -> Result<Self, Failure> {
-        if !value.is_object() {
-            return Err(Failure::usage("context.state must be a JSON object"));
-        }
-        let state = StandaloneState::from_json_value(value).map_err(Failure::refused)?;
-        Self::from_standalone(state)
-    }
-
-    pub(crate) const fn round(&self) -> i32 {
-        self.state.round
-    }
-
-    fn offers(&self) -> Option<&Offers> {
-        match &self.state.body {
-            StandaloneBody::Opening(_) => None,
-            StandaloneBody::Round(r) => r.state.reinforce_offers.as_ref(),
-        }
-    }
-
-    fn opening_side(&self, side: Side) -> Option<&StandaloneOpeningSide> {
-        match &self.state.body {
-            StandaloneBody::Opening(o) => Some(match side {
-                Side::Blue => &o.blue,
-                Side::Red => &o.red,
-            }),
-            StandaloneBody::Round(_) => None,
-        }
-    }
-
-    fn opening_offers(&self, side: Side) -> Option<&[OpeningOffer]> {
-        self.opening_side(side).map(|s| s.offers.as_slice())
-    }
-
-    fn round_state(&self) -> Cow<'_, State> {
-        match &self.state.body {
-            StandaloneBody::Opening(o) => {
-                let opened = |side: &StandaloneOpeningSide| {
-                    let mut base =
-                        transition::before_opening(side.reactor_core, side.constructions.clone());
-                    if let Some(supply) = side.supply {
-                        base.supply = supply;
-                    }
-                    base.officers.clone_from(&side.officers);
-                    if let Some(shop) = &side.shop {
-                        base.shop.clone_from(shop);
-                    } else {
-                        transition::open_allowances(&mut base);
-                    }
-                    base
-                };
-                Cow::Owned(State {
-                    blue: opened(&o.blue),
-                    red: opened(&o.red),
-                    ..State::default()
-                })
-            }
-            StandaloneBody::Round(r) => Cow::Borrowed(&r.state),
-        }
-    }
-
-    fn deployable(&self, opened: &State, side: Side, position: &SideState) -> Result<(), Failure> {
-        if self.round() == 0 {
-            return Ok(());
-        }
-        let (blue, red) = match side {
-            Side::Blue => (position, &opened.red),
-            Side::Red => (&opened.blue, position),
-        };
-        let deployed = State {
-            blue: blue.clone(),
-            red: red.clone(),
-            ..State::default()
-        };
-        let layout = mechcore_document::project::project_standalone(
-            opened,
-            &deployed,
-            self.round(),
-            self.state.effective_build(),
-            self.state.map_id,
-            Some(self.state.seed),
-        )
-        .map_err(Failure::refused)?;
-        mechcore_document::compile::compile_placement_layout(layout)
-            .map(|_| ())
-            .map_err(Failure::refused)
-    }
-
-    fn allowed(&self, side: Side, decision: &Action) -> Result<(), Failure> {
-        let opening = self.round() == 0;
-        match decision {
-            Action::ChooseAdvanceTeam {
-                index: offer,
-                id,
-                specialist,
-            } => {
-                if !opening {
-                    return Err(Failure::refused(
-                        "an opening is round zero's decision, and this round is not round zero",
-                    ));
-                }
-                if self
-                    .opening_side(side)
-                    .is_some_and(StandaloneOpeningSide::has_chosen)
-                {
-                    return Err(Failure::refused(format!(
-                        "{} has already chosen its round zero advance team",
-                        side.name()
-                    )));
-                }
-                let offers = self
-                    .opening_offers(side)
-                    .ok_or_else(|| Failure::refused("no opening offers present"))?;
-                let dealt = usize::try_from(*offer)
-                    .ok()
-                    .and_then(|at| offers.get(at))
-                    .ok_or_else(|| {
-                        Failure::refused(format!(
-                            "offer {offer} is not one of the {} {} was dealt",
-                            offers.len(),
-                            side.name()
-                        ))
-                    })?;
-                if dealt.team != *id || dealt.specialist != *specialist {
-                    let held = serde_json::to_string(dealt).unwrap_or_default();
-                    return Err(Failure::refused(format!(
-                        "offer {offer} holds {held}, and the decision names another"
-                    )));
-                }
-                Ok(())
-            }
-            _ if opening => Err(Failure::refused(
-                "round zero holds one decision, and it is the opening",
-            )),
-            Action::UpgradeTechnology { unit, tech } => {
-                let Some(loadout) = self.state.tech_loadout(side.red()) else {
-                    return Ok(());
-                };
-                let brought = loadout.get(unit).is_some_and(|techs| techs.contains(tech));
-                if brought {
-                    return Ok(());
-                }
-                Err(Failure::refused(format!(
-                    "technology {tech} is not in the loadout {} brought for unit {unit}",
-                    side.name()
-                )))
-            }
-            _ => Ok(()),
-        }
-    }
-
-    fn apply_action(
-        &self,
-        opened: &State,
-        side: Side,
-        before: &SideState,
-        decision: &Action,
-    ) -> Result<SideState, Failure> {
-        self.allowed(side, decision)?;
-        transition::check_operation(before, decision)
-            .map_err(|unsettled| Failure::refused(unsettled.to_string()))?;
-        let mut placement = mechcore_document::landing::placement(side.red());
-        let mut after = transition::step_placing(
-            &self.catalog.economy,
-            before,
-            decision,
-            self.offers(),
-            &mut placement,
-        )
-        .map_err(|unsettled| Failure::refused(unsettled.to_string()))?;
-        mechcore_document::project::record_legacy_pose(before, &mut after);
-        self.deployable(opened, side, &after)?;
-        transition::check_place(before, decision)
-            .map_err(|unsettled| Failure::refused(unsettled.to_string()))?;
-        Ok(after)
-    }
-
-    fn check_answer(
-        &self,
-        opened: &State,
-        side: Side,
-        decisions: &[Action],
-        position: &SideState,
-        either_conceded: bool,
-    ) -> Result<(), Failure> {
-        transition::check_reinforcement_finished(position.reinforce_choice, either_conceded)
-            .map_err(|error| Failure::refused(error.to_string()))?;
-        if self.round() == 0 {
-            if self
-                .opening_side(side)
-                .is_some_and(StandaloneOpeningSide::has_chosen)
-            {
-                if !decisions.is_empty() {
-                    return Err(Failure::refused(
-                        "this side has already taken its round zero opening",
-                    ));
-                }
-            } else {
-                let [decision] = decisions else {
-                    return Err(Failure::refused(
-                        "an opening is one decision, and this side has taken another number of them",
-                    ));
-                };
-                let Action::ChooseAdvanceTeam { .. } = decision else {
-                    return Err(Failure::refused("round zero's decision is the opening"));
-                };
-            }
-        } else {
-            self.deployable(opened, side, position)?;
-        }
-        Ok(())
-    }
-
-    /// Parses and steps `raw_actions` for `side` without yet running cross-side
-    /// end-of-sequence checks.
-    pub(crate) fn step_side_actions(
-        &self,
-        operation: &str,
-        side: Side,
-        raw_actions: &[Value],
-        cancel: &AtomicBool,
-    ) -> Result<(Vec<Action>, SideState, Vec<String>), RpcError> {
-        let round = self.round();
-        let opened_state = self.round_state();
-        let opened_side = match side {
-            Side::Blue => &opened_state.blue,
-            Side::Red => &opened_state.red,
-        };
-        let mut position = opened_side.clone();
-        let mut actions = Vec::with_capacity(raw_actions.len());
-        let mut history = InitializationHistory::default();
-
-        for (index, value) in raw_actions.iter().enumerate() {
-            if cancel.load(Ordering::Relaxed) {
-                return Err(RpcError::cancelled(operation));
-            }
-            let step_err = |failure: Failure| {
-                RpcError::from_failure(
-                    operation,
-                    failure.with_details(json!({"side": side, "action_index": index})),
-                )
-            };
-            let action = Action::read_in_round(value, round)
-                .map_err(|e| step_err(Failure::usage(e.to_string())))?;
-            if actions.last() == Some(&Action::Concede) {
-                return Err(step_err(Failure::refused("concede ends the sequence")));
-            }
-            let next = self
-                .apply_action(&opened_state, side, &position, &action)
-                .map_err(step_err)?;
-            if round > 0 {
-                history.record(&position, &next, &action);
-            }
-            position = next;
-            actions.push(action);
-        }
-
-        let warnings = if round > 0 {
-            history
-                .warnings(opened_side, &position)
-                .into_iter()
-                .map(|w| format!("round {round} {}: {w}", side.name()))
-                .collect()
-        } else {
-            Vec::new()
-        };
-
-        Ok((actions, position, warnings))
-    }
-
-    /// Verifies end-of-sequence completeness for `side` given whether either side conceded.
-    pub(crate) fn finish_side_actions(
-        &self,
-        operation: &str,
-        side: Side,
-        actions: &[Action],
-        position: &SideState,
-        either_conceded: bool,
-    ) -> Result<(), RpcError> {
-        let opened_state = self.round_state();
-        self.check_answer(&opened_state, side, actions, position, either_conceded)
-            .map_err(|e| RpcError::from_failure(operation, e.with_details(json!({"side": side}))))
-    }
-
-    /// Parses, steps, and validates `raw_actions` for `side` independently.
-    pub(crate) fn validate_side_actions(
-        &self,
-        operation: &str,
-        side: Side,
-        raw_actions: &[Value],
-    ) -> Result<(Vec<Action>, SideState, Vec<String>), RpcError> {
-        let never_cancel = AtomicBool::new(false);
-        let (actions, position, warnings) =
-            self.step_side_actions(operation, side, raw_actions, &never_cancel)?;
-        let conceded = actions.contains(&Action::Concede);
-        self.finish_side_actions(operation, side, &actions, &position, conceded)?;
-        Ok((actions, position, warnings))
-    }
-
-    fn with_updated_sides(
-        &self,
-        blue: Option<SideState>,
-        red: Option<SideState>,
-        explicit_shop: [bool; 2],
-    ) -> StandaloneState {
-        let mut next = self.state.clone();
-        match &mut next.body {
-            StandaloneBody::Opening(opening) => {
-                for (side_state, dst) in [(blue, &mut opening.blue), (red, &mut opening.red)] {
-                    if let Some(s) = side_state {
-                        dst.reactor_core = s.reactor_core;
-                        dst.supply = Some(s.supply);
-                        dst.officers = s.officers;
-                        dst.constructions = s.constructions;
-                        dst.shop = Some(s.shop);
-                        dst.reinforce_chosen = Some(false);
-                    }
-                }
-            }
-            StandaloneBody::Round(round) => {
-                if let Some(b) = blue {
-                    round.state.blue = b;
-                }
-                if let Some(r) = red {
-                    round.state.red = r;
-                }
-                round.explicit_shop = explicit_shop;
-            }
-        }
-        next
+fn engine_rpc_error(operation: &str, error: mechcore_engine::Error) -> RpcError {
+    if error.kind() == mechcore_engine::ErrorKind::Cancelled {
+        RpcError::cancelled(operation)
+    } else {
+        RpcError::from_failure(operation, Failure::from(error))
     }
 }
 
@@ -412,7 +70,7 @@ fn resolve_context(
             }
             StateContext::from_json_state(&state_obj)
                 .map(Arc::new)
-                .map_err(|f| RpcError::from_failure(operation, f))
+                .map_err(|e| engine_rpc_error(operation, e))
         }
         (None, Some(ref_val)) => {
             let Some(ref_str) = ref_val.as_str() else {
@@ -962,27 +620,16 @@ fn apply_match_round_actions(
     cancel: &AtomicBool,
 ) -> Result<Value, RpcError> {
     let turn_actions = extract_match_round_actions(game, target_round)?;
-    let ctx = StateContext::from_standalone(standalone)
-        .map_err(|f| RpcError::from_failure("convert", f))?;
-    let blue_raw: Vec<Value> = turn_actions
-        .blue
-        .iter()
-        .map(serde_json::to_value)
-        .collect::<Result<_, _>>()
-        .map_err(|e| RpcError::from_failure("convert", Failure::failed(e.to_string())))?;
-    let red_raw: Vec<Value> = turn_actions
-        .red
-        .iter()
-        .map(serde_json::to_value)
-        .collect::<Result<_, _>>()
-        .map_err(|e| RpcError::from_failure("convert", Failure::failed(e.to_string())))?;
-
-    let (blue_actions, blue_state, _) =
-        ctx.step_side_actions("convert", Side::Blue, &blue_raw, cancel)?;
-    let (red_actions, red_state, _) =
-        ctx.step_side_actions("convert", Side::Red, &red_raw, cancel)?;
-    let blue_conceded = blue_actions.contains(&Action::Concede);
-    let red_conceded = red_actions.contains(&Action::Concede);
+    let ctx =
+        StateContext::from_standalone(standalone).map_err(|e| engine_rpc_error("convert", e))?;
+    let (blue_state, _) = ctx
+        .step_side_actions(Side::Blue, &turn_actions.blue, cancel)
+        .map_err(|e| engine_rpc_error("convert", e))?;
+    let (red_state, _) = ctx
+        .step_side_actions(Side::Red, &turn_actions.red, cancel)
+        .map_err(|e| engine_rpc_error("convert", e))?;
+    let blue_conceded = turn_actions.blue.contains(&Action::Concede);
+    let red_conceded = turn_actions.red.contains(&Action::Concede);
     if blue_conceded && red_conceded {
         return Err(RpcError::from_failure(
             "convert",
@@ -990,20 +637,10 @@ fn apply_match_round_actions(
         ));
     }
     let either_conceded = blue_conceded || red_conceded;
-    ctx.finish_side_actions(
-        "convert",
-        Side::Blue,
-        &blue_actions,
-        &blue_state,
-        either_conceded,
-    )?;
-    ctx.finish_side_actions(
-        "convert",
-        Side::Red,
-        &red_actions,
-        &red_state,
-        either_conceded,
-    )?;
+    ctx.finish_side_actions(Side::Blue, &turn_actions.blue, &blue_state, either_conceded)
+        .map_err(|e| engine_rpc_error("convert", e))?;
+    ctx.finish_side_actions(Side::Red, &turn_actions.red, &red_state, either_conceded)
+        .map_err(|e| engine_rpc_error("convert", e))?;
 
     let deployed = ctx.with_updated_sides(Some(blue_state), Some(red_state), [true, true]);
     deployed
@@ -1086,10 +723,12 @@ pub(crate) fn run_act(
 
     let (blue_state, red_state) = match (actions.blue.as_deref(), actions.red.as_deref()) {
         (Some(blue_raw), Some(red_raw)) => {
-            let (blue_actions, blue_state, _) =
-                ctx.step_side_actions("act", Side::Blue, blue_raw, cancel)?;
-            let (red_actions, red_state, _) =
-                ctx.step_side_actions("act", Side::Red, red_raw, cancel)?;
+            let (blue_actions, blue_state, _) = ctx
+                .step_raw_side_actions(Side::Blue, blue_raw, cancel)
+                .map_err(|e| engine_rpc_error("act", e))?;
+            let (red_actions, red_state, _) = ctx
+                .step_raw_side_actions(Side::Red, red_raw, cancel)
+                .map_err(|e| engine_rpc_error("act", e))?;
             let blue_conceded = blue_actions.contains(&Action::Concede);
             let red_conceded = red_actions.contains(&Action::Concede);
             if blue_conceded && red_conceded {
@@ -1099,28 +738,28 @@ pub(crate) fn run_act(
                 ));
             }
             let either_conceded = blue_conceded || red_conceded;
-            ctx.finish_side_actions(
-                "act",
-                Side::Blue,
-                &blue_actions,
-                &blue_state,
-                either_conceded,
-            )?;
-            ctx.finish_side_actions("act", Side::Red, &red_actions, &red_state, either_conceded)?;
+            ctx.finish_side_actions(Side::Blue, &blue_actions, &blue_state, either_conceded)
+                .map_err(|e| engine_rpc_error("act", e))?;
+            ctx.finish_side_actions(Side::Red, &red_actions, &red_state, either_conceded)
+                .map_err(|e| engine_rpc_error("act", e))?;
             (Some(blue_state), Some(red_state))
         }
         (Some(blue_raw), None) => {
-            let (actions, blue_state, _) =
-                ctx.step_side_actions("act", Side::Blue, blue_raw, cancel)?;
+            let (actions, blue_state, _) = ctx
+                .step_raw_side_actions(Side::Blue, blue_raw, cancel)
+                .map_err(|e| engine_rpc_error("act", e))?;
             let conceded = actions.contains(&Action::Concede);
-            ctx.finish_side_actions("act", Side::Blue, &actions, &blue_state, conceded)?;
+            ctx.finish_side_actions(Side::Blue, &actions, &blue_state, conceded)
+                .map_err(|e| engine_rpc_error("act", e))?;
             (Some(blue_state), None)
         }
         (None, Some(red_raw)) => {
-            let (actions, red_state, _) =
-                ctx.step_side_actions("act", Side::Red, red_raw, cancel)?;
+            let (actions, red_state, _) = ctx
+                .step_raw_side_actions(Side::Red, red_raw, cancel)
+                .map_err(|e| engine_rpc_error("act", e))?;
             let conceded = actions.contains(&Action::Concede);
-            ctx.finish_side_actions("act", Side::Red, &actions, &red_state, conceded)?;
+            ctx.finish_side_actions(Side::Red, &actions, &red_state, conceded)
+                .map_err(|e| engine_rpc_error("act", e))?;
             (None, Some(red_state))
         }
         (None, None) => (None, None),
@@ -1204,10 +843,12 @@ pub(crate) fn run_simulate(
     }
     let actions = params.actions.unwrap_or_default();
 
-    let (blue_actions, blue_state, mut warnings) =
-        ctx.step_side_actions("simulate", Side::Blue, &actions.blue, cancel)?;
-    let (red_actions, red_state, red_warnings) =
-        ctx.step_side_actions("simulate", Side::Red, &actions.red, cancel)?;
+    let (blue_actions, blue_state, mut warnings) = ctx
+        .step_raw_side_actions(Side::Blue, &actions.blue, cancel)
+        .map_err(|e| engine_rpc_error("simulate", e))?;
+    let (red_actions, red_state, red_warnings) = ctx
+        .step_raw_side_actions(Side::Red, &actions.red, cancel)
+        .map_err(|e| engine_rpc_error("simulate", e))?;
     warnings.extend(red_warnings);
 
     let blue_conceded = blue_actions.contains(&Action::Concede);
@@ -1219,20 +860,10 @@ pub(crate) fn run_simulate(
         ));
     }
     let either_conceded = blue_conceded || red_conceded;
-    ctx.finish_side_actions(
-        "simulate",
-        Side::Blue,
-        &blue_actions,
-        &blue_state,
-        either_conceded,
-    )?;
-    ctx.finish_side_actions(
-        "simulate",
-        Side::Red,
-        &red_actions,
-        &red_state,
-        either_conceded,
-    )?;
+    ctx.finish_side_actions(Side::Blue, &blue_actions, &blue_state, either_conceded)
+        .map_err(|e| engine_rpc_error("simulate", e))?;
+    ctx.finish_side_actions(Side::Red, &red_actions, &red_state, either_conceded)
+        .map_err(|e| engine_rpc_error("simulate", e))?;
 
     if ctx.round() == 0 || either_conceded {
         return Ok(json!({
@@ -1261,55 +892,16 @@ pub(crate) fn run_simulate(
     )
     .map_err(|e| RpcError::from_failure("simulate", Failure::refused(e)))?;
 
-    execute_simulation(layout, is_tick_zero, plan, &warnings, cancel, parallelism)
-}
-
-fn execute_simulation(
-    layout: mechcore_document::Layout,
-    is_tick_zero: bool,
-    plan: mechcore_simulation::ObservationPlan,
-    warnings: &[String],
-    cancel: &AtomicBool,
-    parallelism: mechcore_simulation::Parallelism,
-) -> Result<Value, RpcError> {
-    mechcore_document::economy::require_current_build(Some(&layout.game_build))
-        .map_err(|e| RpcError::from_failure("simulate", Failure::refused(e)))?;
-
-    if is_tick_zero {
-        mechcore_document::compile::compile_placement_layout(layout.clone())
-    } else {
-        mechcore_document::compile_layout(layout.clone())
-    }
-    .map_err(|e| RpcError::from_failure("simulate", Failure::refused(e)))?;
-
-    let outcome_names = plan.outcome_names();
-    let mut observation = plan
-        .run_with_parallelism(&layout, cancel, parallelism)
-        .map_err(|e| {
-            if e.is_cancelled() {
-                RpcError::cancelled("simulate")
-            } else {
-                RpcError::from_failure(
-                    "simulate",
-                    Failure::unsimulated(&e).with_details(json!({"status": "unresolved"})),
-                )
-            }
-        })?;
-
-    if let Some(evidence) = observation.evidence {
-        let fight = crate::outcome::observed_expanded(layout, evidence, observation.tick)
-            .map_err(|f| RpcError::from_failure("simulate", f))?;
-        for name in outcome_names {
-            observation.values.insert(name, json!(fight.outcome));
-        }
-    }
+    let observation =
+        mechcore_engine::simulate_observed(layout, is_tick_zero, plan, cancel, parallelism)
+            .map_err(|e| engine_rpc_error("simulate", e))?;
 
     let mut response = json!({
         "tick": observation.tick,
         "settled": observation.settled,
     });
     response["stop"] = observation.stop;
-    response["collect"] = Value::Object(observation.values.into_iter().collect());
+    response["collect"] = Value::Object(observation.collect);
     if !warnings.is_empty() {
         response["warnings"] = json!(warnings);
     }

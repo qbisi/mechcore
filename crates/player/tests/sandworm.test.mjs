@@ -160,7 +160,7 @@ function bootPlayer(timeline) {
   windowObj.window = windowObj;
   const scripts = [
     'sandworm-motion', 'sprites', 'snapshot', 'terrain', 'skill-icons', 'deployment',
-    'lead-in', 'spawn', 'settlement', 'hud', 'roster', 'arsenal', 'player',
+    'opening', 'spawn', 'settlement', 'hud', 'roster', 'arsenal', 'player',
   ];
   vm.runInNewContext(scripts.map((name) => source(name)).join('\n'), context);
   return windowObj.player;
@@ -285,7 +285,7 @@ test('player drives timeline underground transitions, 50m splash reach, wakes, a
   for (let i = 18; i < L; i++) { larvaMo[i] = 4; larvaV[i] = i >= 22 ? 3 : 0; }
 
   const makeTimeline = (movingZ, extraUnits = []) => ({
-    schema: 'mechcore.player',
+    schema: 'mechcore.timeline',
     producer: 'simulator',
     round: 1,
     ticks: N,
@@ -301,9 +301,20 @@ test('player drives timeline underground transitions, 50m splash reach, wakes, a
     regions: [],
     units: [
       {
-        id: 1, team: 0, kind: 'sandworm', air: false, radius: 1200, max_life: 5000, from: 1, to: N,
-        x: encodeConst(0, N), y: encodeConst(0, N), z: encodeSeq(movingZ), body: encodeConst(0, N),
-        life: encodeConst(5000, N), motion: encodeSeq(wormMo), aim: encodeSeq(wormAim), visibility: encodeSeq(wormV),
+        id: 1, unit_type: 23, original_team: 0, kind: 'sandworm', level: 1, air: false, radius: 1200, max_life: 5000,
+        skills: [{ slot: 0, skill_id: 23001, role: 'main', kind: 'direct', melee: true, weapon_indices: [0] }],
+        teams: [{ from: 1, to: N, team: 0 }],
+        skill_targets: [
+          { slot: 0, from: 75, to: 75, target: { kind: 'unit', id: 3 } },
+          { slot: 0, from: 85, to: 85, target: { kind: 'unit', id: 4 } },
+        ],
+        spans: [{
+          from: 1, to: N, rebirth_count: 0,
+          x: encodeConst(0, N), y: encodeConst(0, N), z: encodeSeq(movingZ),
+          vx: encodeConst(0, N), vz: encodeConst(0, N), body: encodeConst(0, N),
+          life: encodeConst(5000, N), max_life: encodeConst(5000, N),
+          motion: encodeSeq(wormMo), move_speed: encodeConst(0, N), visibility: encodeSeq(wormV),
+        }],
         underground: {
           transitions: [
             { kind: 'burrow', from: 1, to: 21, duration: 20 },
@@ -313,57 +324,55 @@ test('player drives timeline underground transitions, 50m splash reach, wakes, a
       },
       ...extraUnits,
     ],
+    rebirths: [],
     buildings: [],
     projectiles: [],
     shields: [],
     terrains: [],
     deployments: [],
-    cues: [
-      { t: 75, k: 'hit', by: 'u1', at: 'u2', slot: 0, n: 500, splash: 1200 },
-      { t: 75, k: 'hit', by: 'u1', at: 'u3', slot: 0, n: 500, splash: 1200 },
-      { t: 85, k: 'hit', by: 'u1', at: 'u4', slot: 0, n: 500, splash: 1200 },
-      { t: 17, k: 'hit', by: 'u5', at: 'u7', slot: 0, n: 200, splash: 600 },
+    formations: [],
+    statistics: [],
+    events: [
+      { tick: 75, ordinal: 0, kind: 'damage', source: { kind: 'unit', id: 1 }, target: { kind: 'unit', id: 2 }, skill_slot: 0, amount: 500, splash: 1200 },
+      { tick: 75, ordinal: 1, kind: 'damage', source: { kind: 'unit', id: 1 }, target: { kind: 'unit', id: 3 }, skill_slot: 0, amount: 500, splash: 1200 },
+      { tick: 85, ordinal: 0, kind: 'damage', source: { kind: 'unit', id: 1 }, target: { kind: 'unit', id: 4 }, skill_slot: 0, amount: 500, splash: 1200 },
+      { tick: 17, ordinal: 0, kind: 'damage', source: { kind: 'unit', id: 5 }, target: { kind: 'unit', id: 7 }, skill_slot: 0, amount: 200, splash: 600 },
     ],
     clips: [],
   });
 
+  const makeSimpleUnit = ({ id, team, kind, air, radius, maxLife, to = N, x, y = 0, z, body = 1800, motion = 0, vis = null, ug = null }) => ({
+    id, unit_type: id, original_team: team, kind, level: 1, air, radius, max_life: maxLife,
+    skills: [],
+    teams: [{ from: 1, to, team }],
+    spans: [{
+      from: 1, to, rebirth_count: 0,
+      x: encodeConst(x, to), y: encodeConst(y, to), z: encodeConst(z, to),
+      vx: encodeConst(0, to), vz: encodeConst(0, to), body: encodeConst(body, to),
+      life: encodeConst(maxLife, to), max_life: encodeConst(maxLife, to),
+      motion: Array.isArray(motion) ? encodeSeq(motion) : encodeConst(motion, to),
+      move_speed: encodeConst(0, to),
+      ...(vis ? { visibility: encodeSeq(vis) } : {}),
+    }],
+    ...(ug ? { underground: ug } : {}),
+  });
+
   const extraUnits = [
-    {
-      id: 2, team: 1, kind: 'crawler', air: false, radius: 150, max_life: 300, from: 1, to: N,
-      x: encodeConst(500, N), y: encodeConst(0, N), z: encodeConst(4000, N), body: encodeConst(1800, N),
-      life: encodeConst(300, N), motion: encodeConst(2, N), aim: encodeConst(1, N),
-    },
-    {
-      id: 3, team: 1, kind: 'sledgehammer', air: false, radius: 400, max_life: 2000, from: 1, to: N,
-      x: encodeConst(0, N), y: encodeConst(0, N), z: encodeConst(8000, N), body: encodeConst(1800, N),
-      life: encodeConst(2000, N), motion: encodeConst(2, N), aim: encodeConst(1, N),
-    },
-    {
-      id: 4, team: 1, kind: 'phoenix', air: true, radius: 500, max_life: 1500, from: 1, to: N,
-      x: encodeConst(0, N), y: encodeConst(2500, N), z: encodeConst(6000, N), body: encodeConst(1800, N),
-      life: encodeConst(1500, N), motion: encodeConst(2, N), aim: encodeConst(1, N),
-    },
-    {
-      id: 5, team: 0, kind: 'larva', air: false, radius: 600, max_life: 2000, from: 1, to: L,
-      x: encodeConst(-3000, L), y: encodeConst(0, L), z: encodeConst(0, L), body: encodeConst(0, L),
-      life: encodeConst(2000, L), motion: encodeSeq(larvaMo), aim: encodeConst(0, L), visibility: encodeSeq(larvaV),
-      underground: {
+    makeSimpleUnit({ id: 2, team: 1, kind: 'crawler', air: false, radius: 150, maxLife: 300, x: 500, z: 4000, motion: 2 }),
+    makeSimpleUnit({ id: 3, team: 1, kind: 'sledgehammer', air: false, radius: 400, maxLife: 2000, x: 0, z: 8000, motion: 2 }),
+    makeSimpleUnit({ id: 4, team: 1, kind: 'phoenix', air: true, radius: 500, maxLife: 1500, x: 0, y: 2500, z: 6000, motion: 2 }),
+    makeSimpleUnit({
+      id: 5, team: 0, kind: 'larva', air: false, radius: 600, maxLife: 2000, to: L, x: -3000, z: 0, body: 0,
+      motion: larvaMo, vis: larvaV,
+      ug: {
         transitions: [
           { kind: 'emerge', from: 1, to: 16, duration: 15 },
           { kind: 'burrow', from: 19, to: 25, duration: 20 },
         ],
       },
-    },
-    {
-      id: 6, team: 1, kind: 'rhino', air: false, radius: 700, max_life: 4000, from: 1, to: N,
-      x: encodeConst(0, N), y: encodeConst(0, N), z: encodeConst(3000, N), body: encodeConst(1800, N),
-      life: encodeConst(4000, N), motion: encodeConst(0, N), aim: encodeConst(0, N),
-    },
-    {
-      id: 7, team: 1, kind: 'fang', air: false, radius: 200, max_life: 400, from: 1, to: N,
-      x: encodeConst(-3000, N), y: encodeConst(0, N), z: encodeConst(2000, N), body: encodeConst(1800, N),
-      life: encodeConst(400, N), motion: encodeConst(0, N), aim: encodeConst(0, N),
-    },
+    }),
+    makeSimpleUnit({ id: 6, team: 1, kind: 'rhino', air: false, radius: 700, maxLife: 4000, x: 0, z: 3000 }),
+    makeSimpleUnit({ id: 7, team: 1, kind: 'fang', air: false, radius: 200, maxLife: 400, x: -3000, z: 2000 }),
   ];
 
   const player = bootPlayer(makeTimeline(wormZ, extraUnits));
@@ -409,7 +418,7 @@ test('player drives timeline underground transitions, 50m splash reach, wakes, a
   const rhinoSolo = bootPlayer({
     ...makeTimeline(wormZ),
     units: [extraUnits[4]],
-    cues: [],
+    events: [],
   });
   const combinedShapes = shapeElements(player.snapshot(35));
   const rhinoShapes = new Set(shapeElements(rhinoSolo.snapshot(35)));

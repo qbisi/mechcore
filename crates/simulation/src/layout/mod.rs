@@ -347,6 +347,7 @@ fn formations_of(
         .collect()
 }
 
+#[cfg(test)]
 pub(crate) fn compile_with_seed(
     bytes: &[u8],
     catalog: &crate::SimulationCatalog,
@@ -2238,8 +2239,11 @@ fn extra_weapons(
         // group's next slots, which run on the main skill's numbers here, so
         // a row joins only where its numbers are those but for its range, its
         // attack angle and its weapons.
-        let joins_main_group = weapon.attack.weapons.mode == crate::rules::WeaponMode::Group
-            && rules.attack.weapons.mode == crate::rules::WeaponMode::Group;
+        let joins_main_group = weapon
+            .attack
+            .weapons
+            .mode
+            .joins_main_group(rules.attack.weapons.mode);
         if joins_main_group && !joins_as_main_slots(weapon, rules) {
             refused.push(format!(
                 "side {side_name} unit type {type_name:?} technology {}: its skills join the \

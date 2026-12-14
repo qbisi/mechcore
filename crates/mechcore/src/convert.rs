@@ -840,9 +840,9 @@ pub(crate) fn fought(
         .recording
         .ok_or_else(|| Failure::failed("the simulator kept no recording of the fight"))?;
     if expanded {
-        crate::outcome::read_expanded(&recording)?.fight_expanded()
+        Ok(crate::outcome::read_expanded(&recording)?.fight_expanded()?)
     } else {
-        crate::outcome::read(&recording)?.fight()
+        Ok(crate::outcome::read(&recording)?.fight()?)
     }
 }
 
