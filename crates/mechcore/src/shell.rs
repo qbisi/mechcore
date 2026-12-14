@@ -43,8 +43,6 @@ the game
   game quit_game                  shut the game down
 without the game
   verify | convert | diff         files, whose kind is read from what they hold
-  play <file> [--seed s] [--port p] [--no-open] [--no-cache]
-                                  serve interactive playback over HTTP
   format <document.yaml> [--write] [--expanded]
                                   write documents in normal form
   upgrade <document.yaml> [--round <n>] [--write] [--expanded]
@@ -54,7 +52,7 @@ shell
   quit | exit                     leave the shell";
 
 /// The commands a line may name beside the game's, which need no session.
-const SESSIONLESS: &[&str] = &["verify", "convert", "diff", "play", "format", "upgrade"];
+const SESSIONLESS: &[&str] = &["verify", "convert", "diff", "format", "upgrade"];
 
 pub(crate) fn run() -> Result<(), String> {
     tokio::runtime::Builder::new_multi_thread()

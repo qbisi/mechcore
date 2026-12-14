@@ -452,7 +452,7 @@ fn upgrade_opening_turn(
 }
 
 /// Upgrades every round of a historical `match` stream into a [`Stated`] view
-/// suitable for multi-round playback (`mechcore play` / `convert --to html`).
+/// suitable for multi-round timeline playback (`mechcore-engine::prepare_session`).
 ///
 /// Each playable round is independently upgraded with `aliases.json`,
 /// `retired.json`, `reinforce_pool` projection, and round-opening supply top-up.

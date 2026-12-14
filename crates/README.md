@@ -10,7 +10,6 @@ The Rust workspace. Each crate says what it does in its crate-level comment;
 | [`engine/`](engine/README.md) | stateless Rust facade over catalog, document recognition, state transitions, simulation, settlement, and HTML-free timeline output |
 | [`mcfr/`](mcfr/) | the MCFR recording: its data model, writer, reader and hash |
 | [`mechcore/`](mechcore/) | the CLI |
-| [`player/`](player/README.md) | the page that plays a recording back |
 | [`protocol/`](protocol/) | the messages between the CLI and the Adapter |
 | [`simulation/`](simulation/) | the simulator: one round fought from a layout, producing a recording or the requested observations |
 

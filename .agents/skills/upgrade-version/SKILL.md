@@ -43,7 +43,7 @@ Follow `AGENTS.md`, `catalogs/README.md`, `docs/README.md`, and `tests/README.md
    ```bash
    uv run --with UnityPy==1.25.3 --with pillow python3 scripts/player/hud-assets.py
    node scripts/player/export-models.mjs --check
-   node --test crates/player/tests/*.test.mjs
+   node --test apps/mechbench/web/tests/*.test.mjs
    ```
    (Run `model-views.py`, `pose-timing.py`, `shot-effects.py`, `skill-icons.py`, or `hud-font.py` if new deployable units, VFX, or HUD font artwork were added.)
 4. Migrate and re-record `tests/` against the live game (`--level 0`):
@@ -62,7 +62,7 @@ Follow `AGENTS.md`, `catalogs/README.md`, `docs/README.md`, and `tests/README.md
    - `cargo clippy -p mechcore-adapter -p mechcore --all-targets -- -D warnings`
    - `cargo test --workspace --exclude mechcore-adapter`
    - `cargo test -p mechcore-adapter && cargo test -p mechcore --bin mechcore acquire::`
-   - `node --test crates/player/tests/*.test.mjs`
+   - `node --test apps/mechbench/web/tests/*.test.mjs`
    - `python3 scripts/check/check-docs.py && python3 scripts/check/check-fixture-readers.py`
    - `scripts/check/check-scripts.sh` (all fixtures pass)
    - Smoke-test historical match upgrade: sync `work/replay/` (`python3 scripts/corpus/replay.py sync`) and verify `mechcore upgrade` on prior-version match documents.

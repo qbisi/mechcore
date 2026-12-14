@@ -1,5 +1,5 @@
 {
-  description = "Deterministic Mechabellum simulator, recording toolkit, and battle player";
+  description = "Deterministic Mechabellum simulator and recording toolkit";
 
   nixConfig = {
     extra-substituters = [ "https://qbisi.cachix.org" ];

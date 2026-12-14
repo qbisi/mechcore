@@ -25,7 +25,7 @@ across three runtime targets:
 | `crates/core/` | `mechbench-core`: shared session store, background round compute worker, safe library scanning, and engine RPC helpers (no HTTP or Tauri dependency) |
 | `crates/server/` | `mechbench-server` (binary `mechbench`): `mechbench serve` single-binary Axum HTTP server embedding `web/dist` at compile time for `/api/*` and standalone web hosting |
 | `crates/tauri/` | `mechbench-tauri` (binary `mechbench-app`): Tauri v2 desktop bundle embedding `web/dist` directly over in-process `mechbench-core` IPC with native file/folder dialogs |
-| `web/` | Single React + TypeScript + Vite frontend with two top-level views (1:1 Replay Player with collapsible right-side replay drawer and bottom-right on-demand local library search + in-game Hangar-style 3D/2D Unit Codex with live stats, formation grid, and tech loadout presets), EN/ZH language toggle, pluggable `transport/` (`HttpClient`, `TauriClient`, and future `WasmClient`), and isolated stage pages (`public/player-stage.html`, `public/model-stage.html`) reusing the player runtime under `public/player/` |
+| `web/` | Single React + TypeScript + Vite frontend with two top-level views (1:1 Replay Player with collapsible right-side replay drawer and bottom-right on-demand local library search + in-game Hangar-style 3D/2D Unit Codex with live stats, formation grid, and tech loadout presets), EN/ZH language toggle, pluggable `transport/` (`HttpClient`, `TauriClient`, and future `WasmClient`), isolated stage pages (`public/player-stage.html`, `public/model-stage.html`) backed by the canonical 2D/3D player runtime under `public/player/`, demo scenes (`scenes/`), and Node visual/3D regression tests (`tests/*.test.mjs`) |
 
 ## Local Development & Standalone Packaging
 

@@ -3,7 +3,7 @@ import vm from 'node:vm';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const source = (name) => readFileSync(new URL(`../web/${name}.js`, import.meta.url), 'utf8');
+const source = (name) => readFileSync(new URL(`../public/player/${name}.js`, import.meta.url), 'utf8');
 const { SkillPreview, OpeningView, SnapshotContext } = vm.runInNewContext(
   `${source('snapshot')}\n${source('skill-icons')}\n${source('deployment')}\n${source('opening')}\n({ SkillPreview, OpeningView, SnapshotContext });`, { Math });
 const team = { rgb: '61,141,255' };

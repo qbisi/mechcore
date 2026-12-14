@@ -4,11 +4,11 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
-const catalog = JSON.parse(read('../../../catalogs/units.json'));
+const catalog = JSON.parse(read('../../../../catalogs/units.json'));
 const scripts = ['sandworm-motion', 'sprites', 'scene3d', 'model-sizes', 'models3d',
   'models/01-12', 'models/13-24', 'models/worm', 'models/25-2002'];
 const { Sprites, Scene3D, Models3D, MODEL_SIZES_3D } = vm.runInNewContext(
-  scripts.map(s => read('../web/' + s + '.js')).join('\n') + '\n;({ Sprites, Scene3D, Models3D, MODEL_SIZES_3D });'
+  scripts.map(s => read('../public/player/' + s + '.js')).join('\n') + '\n;({ Sprites, Scene3D, Models3D, MODEL_SIZES_3D });'
 );
 
 const near = (a, b) => assert.ok(Math.abs(a-b) < 1e-6, a + ' differs from ' + b);

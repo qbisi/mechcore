@@ -2,7 +2,7 @@
 //
 //     node scripts/player/export-models.mjs [--check]
 //
-// The sprites are code: `crates/player/web/sprites.js` draws each unit and
+// The sprites are code: `apps/mechbench/web/public/player/sprites.js` draws each unit and
 // building on a canvas, its moving parts placed by a pose. This runs that file
 // unchanged against a context that records the drawing as SVG instead of
 // painting it, in each sprite's rest pose and the first team's colours, and
@@ -18,9 +18,9 @@ import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..');
-const MOTION = join(ROOT, 'crates/player/web/sandworm-motion.js');
-const SPRITES = join(ROOT, 'crates/player/web/sprites.js');
-const SNAPSHOT = join(ROOT, 'crates/player/web/snapshot.js');
+const MOTION = join(ROOT, 'apps/mechbench/web/public/player/sandworm-motion.js');
+const SPRITES = join(ROOT, 'apps/mechbench/web/public/player/sprites.js');
+const SNAPSHOT = join(ROOT, 'apps/mechbench/web/public/player/snapshot.js');
 const OUT = join(ROOT, 'assets/models');
 // The sprites the page draws, and whether each is a building.
 const MODELS = [
@@ -100,7 +100,7 @@ function main() {
     if (!check) unlinkSync(join(OUT, file));
   }
   if (check && stale.length) {
-    console.error(`assets/models/ is not what crates/player/web/sprites.js draws: ${stale.join(', ')}`);
+    console.error(`assets/models/ is not what apps/mechbench/web/public/player/sprites.js draws: ${stale.join(', ')}`);
     console.error('run: node scripts/player/export-models.mjs');
     process.exit(1);
   }

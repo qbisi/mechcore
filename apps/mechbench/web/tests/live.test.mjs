@@ -3,7 +3,7 @@ import vm from 'node:vm';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const source = (name) => readFileSync(new URL(`../web/${name}.js`, import.meta.url), 'utf8');
+const source = (name) => readFileSync(new URL(`../public/player/${name}.js`, import.meta.url), 'utf8');
 
 const makeTimeline = (round, ticks = 4) => ({
   schema: 'mechcore.timeline',
@@ -145,7 +145,7 @@ function bootLivePlayer({ rounds, fetchImpl }) {
   });
   getEl('roster-assets').textContent = JSON.stringify({ units: {}, techs: {}, images: {} });
   getEl('arsenal-assets').textContent = JSON.stringify({ skills: {}, equipment: {}, images: {} });
-  getEl('tower-assets').textContent = readFileSync(new URL('../web/tower-cards.json', import.meta.url), 'utf8');
+  getEl('tower-assets').textContent = readFileSync(new URL('../public/player/tower-cards.json', import.meta.url), 'utf8');
   const optAutoplay = makeElement('input', 'opt-autoplay');
   optAutoplay.checked = true;
   elements.set('opt-autoplay', optAutoplay);

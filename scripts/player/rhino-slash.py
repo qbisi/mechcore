@@ -1,4 +1,4 @@
-"""Print the Rhino's strike as `crates/player/web/sprites.js` keys it.
+"""Print the Rhino's strike as `apps/mechbench/web/public/player/sprites.js` keys it.
 
     uv run --with UnityPy --with pillow python3 scripts/player/rhino-slash.py
 

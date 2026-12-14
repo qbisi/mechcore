@@ -97,8 +97,8 @@ mechcore upgrade <document.yaml> [--round <n>] [--write] [--expanded]
 | `verify` | 按当前目录与模拟规则严格验证 | **拒绝（`refused`）**：提示文档版本与 `GAME_VERSION` 不一致 |
 | `format` | 完整语义校验与规范化输出 | **仅做纯语法规范格式化**（保留原 `build`、实体名与动作内容，格式化 `fight` 断言 SQL）；传入 `--expanded` 时 **拒绝**，提示改用 `upgrade` |
 | `upgrade` | 按当前规则幂等校验并规范化（`fight` 重演算并复核断言；`match` 截取目标回合） | 按本规范执行完整升级迁移并产出当前 `GAME_VERSION` 文档 |
-| `convert` | 直接转换/投影/模拟 | 对 `layout`、`fight` 与 `match`（投影到 `layout`/`fight`/`mcfr`/`html`）复用本规范的升级投影与开局补给补足；`match --to grbr` 要求完整当前版本对局（旧版本拒绝） |
-| `play` | 直接播放 | 对 `layout`、`fight` 与 `match` 复用本规范的升级与逐回合补给补足（旧 `match` 跳过跨回合发牌校验，按可玩回合独立升级播放） |
+| `convert` | 直接转换/投影/模拟 | 对 `layout`、`fight` 与 `match`（投影到 `layout`/`fight`/`mcfr`）复用本规范的升级投影与开局补给补足；`match --to grbr` 要求完整当前版本对局（旧版本拒绝） |
+| `mechcore-engine` | `prepare_session` 准备回放会话 | 对 `layout`、`fight` 与 `match` 复用本规范的升级与逐回合补给补足（旧 `match` 跳过跨回合发牌校验，按可玩回合独立升级推演） |
 | `rpc` / `solve` / `arena` | 按当前单版本目录执行 | **拒绝（`refused`）**：调用方应先经 `upgrade` 迁移至当前 `GAME_VERSION` |
 
 ---

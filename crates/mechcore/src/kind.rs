@@ -22,7 +22,6 @@ pub(crate) enum Kind {
     Action,
     Mcfr,
     Grbr,
-    Html,
 }
 
 /// How a conversion reaches the kind it writes.
@@ -54,7 +53,7 @@ impl From<DocumentKind> for Kind {
 }
 
 impl Kind {
-    pub(crate) const ALL: [Self; 8] = [
+    pub(crate) const ALL: [Self; 7] = [
         Self::Layout,
         Self::Fight,
         Self::Match,
@@ -62,7 +61,6 @@ impl Kind {
         Self::Action,
         Self::Mcfr,
         Self::Grbr,
-        Self::Html,
     ];
 
     pub(crate) const fn name(self) -> &'static str {
@@ -74,7 +72,6 @@ impl Kind {
             Self::Action => "action",
             Self::Mcfr => "mcfr",
             Self::Grbr => "grbr",
-            Self::Html => "html",
         }
     }
 
@@ -82,37 +79,7 @@ impl Kind {
         Self::ALL.into_iter().find(|kind| kind.name() == name)
     }
 
-    pub(crate) const fn to_engine(self) -> Option<DocumentKind> {
-        match self {
-            Self::Layout => Some(DocumentKind::Layout),
-            Self::Fight => Some(DocumentKind::Fight),
-            Self::Match => Some(DocumentKind::Match),
-            Self::State => Some(DocumentKind::State),
-            Self::Action => Some(DocumentKind::Action),
-            Self::Mcfr => Some(DocumentKind::Mcfr),
-            Self::Grbr => Some(DocumentKind::Grbr),
-            Self::Html => None,
-        }
-    }
-
-    /// The kind a file's bytes are.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the bytes are neither binary kind and no YAML
-    /// document naming a kind this build reads.
     pub(crate) fn of(bytes: &[u8]) -> Result<Self, String> {
-        let html_head = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
-        let html_start = html_head
-            .iter()
-            .position(|byte| !byte.is_ascii_whitespace())
-            .unwrap_or(html_head.len());
-        if html_head[html_start..]
-            .get(..15)
-            .is_some_and(|head| head.eq_ignore_ascii_case(b"<!doctype html>"))
-        {
-            return Ok(Self::Html);
-        }
         mechcore_engine::identify(bytes)
             .map(Self::from)
             .map_err(|error| error.reason().to_owned())
@@ -157,14 +124,12 @@ impl Kind {
     /// reaches.
     pub(crate) const fn verbs(self) -> &'static [&'static str] {
         match self {
-            Self::Layout | Self::Fight => {
-                &["verify", "convert", "diff", "play", "format", "upgrade"]
-            }
-            Self::Match => &["verify", "convert", "play", "format", "upgrade", "solve"],
+            Self::Layout | Self::Fight => &["verify", "convert", "diff", "format", "upgrade"],
+            Self::Match => &["verify", "convert", "format", "upgrade", "solve"],
             Self::State => &["solve"],
-            Self::Action | Self::Html => &[],
-            Self::Mcfr => &["verify", "convert", "diff", "query", "play"],
-            Self::Grbr => &["convert", "play"],
+            Self::Action => &[],
+            Self::Mcfr => &["verify", "convert", "diff", "query"],
+            Self::Grbr => &["convert"],
         }
     }
 
@@ -175,21 +140,18 @@ impl Kind {
                 (Self::Grbr, Conversion::Transcode),
                 (Self::Mcfr, Conversion::Computation),
                 (Self::Fight, Conversion::Computation),
-                (Self::Html, Conversion::Computation),
             ],
             Self::Match => &[
                 (Self::Grbr, Conversion::Transcode),
                 (Self::Layout, Conversion::Projection),
                 (Self::Fight, Conversion::Computation),
                 (Self::Mcfr, Conversion::Computation),
-                (Self::Html, Conversion::Computation),
             ],
             Self::Grbr => &[
                 (Self::Match, Conversion::Transcode),
                 (Self::Layout, Conversion::Projection),
                 (Self::Mcfr, Conversion::Computation),
                 (Self::Fight, Conversion::Computation),
-                (Self::Html, Conversion::Computation),
             ],
             // What a recording holds of its fight, written onto the layout it
             // embeds: read, not computed.
@@ -197,16 +159,14 @@ impl Kind {
                 (Self::Fight, Conversion::Projection),
                 (Self::Layout, Conversion::Projection),
                 (Self::Grbr, Conversion::Transcode),
-                (Self::Html, Conversion::Projection),
             ],
             // A fight is fought again from its projection and its own seed.
             Self::Fight => &[
                 (Self::Layout, Conversion::Projection),
                 (Self::Grbr, Conversion::Transcode),
                 (Self::Mcfr, Conversion::Computation),
-                (Self::Html, Conversion::Computation),
             ],
-            Self::State | Self::Action | Self::Html => &[],
+            Self::State | Self::Action => &[],
         }
     }
 
@@ -249,7 +209,7 @@ mod tests {
 
     /// The file verbs the command line holds.
     const VERBS: &[&str] = &[
-        "verify", "convert", "diff", "query", "play", "format", "upgrade", "solve",
+        "verify", "convert", "diff", "query", "format", "upgrade", "solve",
     ];
 
     #[test]
@@ -267,14 +227,7 @@ mod tests {
         ];
         grbr.extend_from_slice(b"\x0c\x02");
         assert_eq!(Kind::of(&grbr).unwrap(), Kind::Grbr);
-        assert_eq!(
-            Kind::of(b"<!doctype html><html></html>").unwrap(),
-            Kind::Html
-        );
-        assert_eq!(
-            Kind::of(b"  <!DOCTYPE html><html></html>").unwrap(),
-            Kind::Html
-        );
+        assert!(Kind::of(b"<!doctype html><html></html>").is_err());
         assert!(Kind::of(b"round: 1\n").unwrap_err().contains("kind"));
         assert!(Kind::of(b"kind: mcfr\n").is_err());
         assert!(Kind::of(b"kind: html\n").is_err());
@@ -320,16 +273,6 @@ mod tests {
             Kind::Grbr.conversion(Kind::Mcfr),
             Some(Conversion::Computation)
         );
-        assert_eq!(
-            Kind::Layout.conversion(Kind::Html),
-            Some(Conversion::Computation)
-        );
-        assert_eq!(
-            Kind::Mcfr.conversion(Kind::Html),
-            Some(Conversion::Projection)
-        );
-        assert!(Kind::Grbr.require("play").is_ok());
-        assert_eq!(Kind::Html.verbs(), [] as [&str; 0]);
         assert!(Kind::Fight.require("verify").is_ok());
         assert!(Kind::State.require("solve").is_ok());
         assert!(Kind::State.require("preview").is_err());

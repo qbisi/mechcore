@@ -13,7 +13,7 @@ unit type:
   lands (a `damage` its source deals with no projectile): the clip and its
   normalized time, median and range.
 
-These are the numbers `crates/player/web/player.js` animates a unit's attack
+These are the numbers `apps/mechbench/web/public/player/player.js` animates a unit's attack
 with (its `SWING` and `ACTIONS`) when a recording holds no poses of its own.
 One shell session records the demo scene with the channel, at the game's own
 speed, because a view animates once per rendered frame and at the recording
@@ -22,7 +22,7 @@ only as long as the session that staged it, so the three lines go to one
 shell:
 
     printf '%s\n' 'game launch' \
-        'game apply_layout crates/player/scenes/six-units.yaml --seed 7' \
+        'game apply_layout apps/mechbench/web/scenes/six-units.yaml --seed 7' \
         'game record /tmp/mechcore/player/six-units.mcfr --no-speed-up --instrument unit_pose' |
         mechcore shell
 

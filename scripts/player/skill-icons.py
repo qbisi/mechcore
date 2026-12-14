@@ -26,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import build_data
 
 ROOT = Path(__file__).resolve().parents[2]
-OUTPUT = ROOT / "crates/player/web/skill-icons.js"
+OUTPUT = ROOT / "apps/mechbench/web/public/player/skill-icons.js"
 SOURCES = {
     "missile_strike": 300001,
     "heavy_missile_strike": 300016,

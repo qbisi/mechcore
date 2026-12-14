@@ -346,12 +346,6 @@ impl Args {
         }
     }
 
-    /// Everything left, options and operands alike, for a caller that hands
-    /// the line on to another reader.
-    pub(crate) fn rest(self) -> Vec<String> {
-        self.items
-    }
-
     /// Whether anything is left to read.
     pub(crate) fn is_empty(&self) -> bool {
         self.items.is_empty()

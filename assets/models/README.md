@@ -3,7 +3,7 @@
 The player's sprites as SVG files: each unit and building it draws, seen from
 straight above in its rest pose. Every file here is written by
 [`scripts/player/export-models.mjs`](../../scripts/player/export-models.mjs) from
-[`crates/player/web/sprites.js`](../../crates/player/web/sprites.js), and none is
+[`apps/mechbench/web/public/player/sprites.js`](../../apps/mechbench/web/public/player/sprites.js), and none is
 edited by hand. The sprites are the source: a shape that looks wrong is
 changed there, and the script writes the files again.
 

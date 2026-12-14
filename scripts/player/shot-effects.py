@@ -5,7 +5,7 @@
 A weapon's projectile in the game is an effect prefab, mostly particle
 systems whose textures are grey and whose colours, sizes and stretch are the
 particle systems' own. For each effect named (every one `SHOTS` and `BEAMS`
-in `crates/player/web/player.js` cite when none is), this prints each particle
+in `apps/mechbench/web/public/player/player.js` cite when none is), this prints each particle
 system: its start colour and alpha, start size, lifetime and speed, its
 renderer's mode (0 billboard, 1 stretched, 4 mesh, 5 none, the trail its own)
 and length scale, and its trail's colour when it has one; and the size of the

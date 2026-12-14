@@ -252,7 +252,7 @@ aside .row a{padding:4px}main{flex:1}#tools{top:8px;right:8px}footer{bottom:8px;
 </footer>
 </main>
 <script>
-${files.map(name=>read('crates/player/web/'+name+'.js')).join('\n')}
+${files.map(name=>read('apps/mechbench/web/public/player/'+name+'.js')).join('\n')}
 (${inspect})(${JSON.stringify(models).replaceAll('<','\\u003c')});
 </script></html>`);
 console.log(models.length+' model checkpoints written to '+output);
