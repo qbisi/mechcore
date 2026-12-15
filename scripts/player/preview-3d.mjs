@@ -238,7 +238,7 @@ aside .row a{padding:4px}main{flex:1}#tools{top:8px;right:8px}footer{bottom:8px;
 <p>按单位类型编号选择模型</p>
 <nav id="index" aria-label="单位编号"></nav>
 <div class="row split"><a id="prev">← 上一个</a><span id="number"></span><a id="next">下一个 →</a></div>
-<p>向右拖动旋转，向上拖动俯看，滚轮缩放。<br>动作使用示例姿态，可拖动进度逐帧查看。</p>
+<p>向右拖动旋转，向下拖动俯看，滚轮缩放。<br>动作使用示例姿态，可拖动进度逐帧查看。</p>
 </aside>
 <main>
 <canvas id="stage"></canvas>
