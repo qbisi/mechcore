@@ -13,18 +13,18 @@ const { Sprites, Scene3D, Models3D, MODEL_SIZES_3D } = vm.runInNewContext(
 
 const near = (a, b) => assert.ok(Math.abs(a-b) < 1e-6, a + ' differs from ' + b);
 
-test('orbit drag to the right decreases yaw, dragging up raises the camera', () => {
+test('orbit drag to the right decreases yaw, dragging down raises the camera', () => {
   const camera = new Scene3D.Camera({});
   const { yaw, pitch } = camera;
-  camera.dragOrbit(50, -35);
+  camera.dragOrbit(50, 35);
   assert.ok(camera.yaw < yaw);
   assert.ok(camera.pitch > pitch);
-  camera.dragOrbit(-50, 35);
+  camera.dragOrbit(-50, -35);
   near(camera.yaw, yaw);
   near(camera.pitch, pitch);
-  camera.dragOrbit(0, -1000);
-  near(camera.pitch, Math.PI / 2);
   camera.dragOrbit(0, 1000);
+  near(camera.pitch, Math.PI / 2);
+  camera.dragOrbit(0, -1000);
   near(camera.pitch, .24);
 });
 

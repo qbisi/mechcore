@@ -17,7 +17,7 @@ const Scene3D = (() => {
       this.lift = Math.cos(this.pitch);
     }
     dragOrbit(dx, dy) {
-      this.orbit(this.yaw - dx * .008, this.pitch - dy * .006);
+      this.orbit(this.yaw - dx * .008, this.pitch + dy * .006);
     }
     fit(hw, hd) {
       const { w, h } = this.view;
