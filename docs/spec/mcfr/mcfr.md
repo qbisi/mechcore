@@ -11,7 +11,7 @@
 
 ```text
 format = "0.29.0"
-hash_profile = "28"
+hash_profile = "29"
 ```
 
 原生字段映射绑定到仓库 `GAME_VERSION` 所钉住的游戏构建。其他构建只要其生产者验证所读取的原生接口与本文档定义一致，即可产出同一格式。
@@ -364,7 +364,7 @@ S(1) = 第一次原生逻辑推进完成后的完整世界状态
   },
   "format": "0.29.0",
   "game_build": "<GAME_VERSION>",
-  "hash_profile": "28",
+  "hash_profile": "29",
   "producer": "game",
   "result_hash": "0000000000000000000000000000000000000000000000000000000000000000",
   "settlement": {
@@ -399,7 +399,7 @@ S(1) = 第一次原生逻辑推进完成后的完整世界状态
 | `durable_context` | 对象（`DurableContext`） | 单回合内恒定的时间步与回合上下文 `D` |
 | `format` | 字符串，固定 `"0.29.0"` | 物理容器与逻辑契约版本（`MCFR_FORMAT`） |
 | `game_build` | 非空 UTF-8 字符串 | 录制构建标识；适配器读取 `UnityEngine.Application.get_version()` |
-| `hash_profile` | 字符串，固定 `"28"` | 内容哈希剖面编号（`HASH_PROFILE`），独立于 `format` |
+| `hash_profile` | 字符串，固定 `"29"` | 内容哈希剖面编号（`HASH_PROFILE`），独立于 `format` |
 | `producer` | 字符串，`"game"` 或 `"simulator"` | 录制生产者：原生游戏适配器或本仓库模拟器 |
 | `result_hash` | 字符串，64 位小写十六进制 | 全部 `tick_hash` 与 `settlement` 的有序汇总摘要（BLAKE3） |
 | `settlement` | 对象（`Settlement`） | 战斗退出清理后的完整原生结算（参与 `result_hash`，详见[战斗结算（`Settlement`）](#战斗结算settlement)） |
@@ -907,7 +907,7 @@ ShieldControllerState = {
 - **`buff_applied.source_team_id`**：读取运行中增益的 `sourceTeamController`（含 `Buff.Reset` 后保留的原来源阵营，不被异阵营重复施加覆盖）。开战前已附加的增益不产出 `buff_applied`。
 - **`projectile_released` / `projectile_removed` 的 `source_team_id`**：按采集边界最近一次存活快照解析发射者阵营（已阵亡发射者保留其最后观测阵营），独立于投射物自身的 `team_id`（发射后被策反的单位其滞空投射物仍按发射阵营造成伤害，但移除事件按发射者最后观测阵营记账）。
 - **`projectile_removed` 三种合法组合**：原生拦截为 `intercepted = true, absorbed_by = null`；战场护盾吸收为 `intercepted = false, absorbed_by = Some(shield_ref)`；其余移除为 `intercepted = false, absorbed_by = null`。
-- **同帧护盾与地形事件顺序**：同一采样边界内新加入的多个护盾/地形按其稳定 ID 顺序写出创建事件，随后按稳定 ID 顺序写出移除事件；同帧内生灭而无状态行的护盾仍写出成对的 `shield_created` 与 `shield_destroyed`。
+- **同帧护盾与地形事件顺序**：同一采样边界内新加入的多个护盾/地形按其稳定 ID 顺序写出创建事件，随后按稳定 ID 顺序写出移除事件；同帧内生灭而无状态行的护盾与地形仍写出成对的创建与移除事件（`shield_created`/`shield_destroyed` 与 `terrain_created`/`terrain_removed`）。
 
 ---
 
@@ -1038,7 +1038,7 @@ finish(settlement, identities)
   - 非活跃组与首帧移除组内的确定性排序键为 `(source_kind, owner, position.x, position.y, position.z, radius, round_policy, energy.maximum, energy.current)`（已移除护盾取最后观测状态）；排序键不可区分时失败拒绝。
   - 首帧完成编号后同步重映射 `E(1)` 及缓存引用，之后永不因失活、重新激活或 `active_order` 变化而重编号。后续新护盾按首次观测顺序追加（同一采样边界内先快照中护盾按阵营及集合序，再同帧生灭无状态行的护盾按创建序）；离开全集的护盾指针永久墓碑化，其 `shield_id` 永不复用。
 - **地形（`terrain_id`）**：
-  - 开局已存在地形按 `(terrain_type, controller_item_index)` 升序编号；战斗中新出现地形按首次观测顺序追加。离开控制器集合的地形指针永久墓碑化，其 `terrain_id` 永不复用。
+  - 开局已存在地形（`S(0)` 滞留油田）按 `(terrain_type, controller_item_index)` 升序编号；战斗中经 `RangeItemSystem.OnAddRangeItem` 新建的地形（含同帧生灭而无状态行的地形）按原生创建顺序连续递增追加编号。离开控制器集合的地形指针立即墓碑化，其 `terrain_id` 永不复用。
 - **战场技能（`skill_id`）**：
   - 全部本回合战斗释放条目按 `(team_id, layout_ordinal)` 严格升序连续编号 `1..=K`（先蓝方 `team_id = 0` 按 `layout.blue.battle_skills` 数组下标序，再红方 `team_id = 1` 按 `layout.red.battle_skills` 数组下标序）。
 - **投射物（`projectile_id`）**：
@@ -1081,16 +1081,16 @@ segment = LE_u64(byte_length) || bytes
   3. `LiveUnitState.production_lines` 为空列表 `[]` 时省略；
   4. `BuildingState.skill` 为 `null` 时省略。
 
-哈希计算公式（`HASH_PROFILE = "28"`，域字符串将剖面编号 `n` 拼写为 `0.n.0`）：
+哈希计算公式（`HASH_PROFILE = "29"`，域字符串将剖面编号 `n` 拼写为 `0.n.0`）：
 
 ```text
-tick_hash(t) = H_content-tick-0.28.0(
+tick_hash(t) = H_content-tick-0.29.0(
     LE_u32(t),
     JSON(S(t)),
     JSON(E(t))
 )
 
-result_hash = H_content-result-0.28.0(
+result_hash = H_content-result-0.29.0(
     LE_u32(tick_count),
     tick_hash(1),
     ...,

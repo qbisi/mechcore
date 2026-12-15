@@ -421,6 +421,8 @@ pub(crate) struct Observed<'a> {
     seen: BTreeSet<ObjectRef>,
     live_units: Vec<bool>,
     live_shields: Vec<bool>,
+    created_terrains: Vec<bool>,
+    removed_terrains: Vec<bool>,
     triggers: BTreeMap<u64, u32>,
     resolved: BTreeSet<(u64, u32)>,
     units: u64,
@@ -573,6 +575,13 @@ impl Observed<'_> {
         }
         for t in &state.terrains {
             let identity = row(&self.ids.terrains, t.terrain_id, "terrain")?;
+            let slot = usize::try_from(t.terrain_id - 1).expect("checked by row");
+            if self.removed_terrains[slot] {
+                return Err(Error::invalid(format!(
+                    "removed terrain {} reappeared in snapshot",
+                    t.terrain_id
+                )));
+            }
             if identity.team_id != t.team_id || identity.terrain_type != t.terrain_type {
                 return Err(Error::invalid(format!(
                     "terrain {} disagrees with its identity",
@@ -744,26 +753,16 @@ impl Observed<'_> {
                 team_id,
                 terrain_type,
                 ..
-            } => {
-                let t = row(&self.ids.terrains, id, "created terrain")?;
-                let source = match t.origin {
-                    TerrainOrigin::Unit { owner } => owner,
-                    TerrainOrigin::BattleSkill { skill_id, .. } => {
-                        ObjectRef::new(ObjectKind::BattleSkill, skill_id)
-                    }
-                    TerrainOrigin::IgnitedOil { ignited_by, .. } => ignited_by,
-                    TerrainOrigin::StandingOil { .. } => {
-                        return Err(Error::invalid("standing oil has a creation event"));
-                    }
-                };
-                if event.source != Some(source)
-                    || team_id != t.team_id
-                    || terrain_type != t.terrain_type
-                {
+            } => self.terrain_created(event, id, team_id, terrain_type)?,
+            EventPayload::TerrainRemoved { .. } => {
+                let _ = row(&self.ids.terrains, id, "removed terrain")?;
+                let slot = usize::try_from(id - 1).expect("checked by row");
+                if self.removed_terrains[slot] {
                     return Err(Error::invalid(format!(
-                        "terrain_created disagrees with terrain {id}"
+                        "duplicate terrain_removed for {id}"
                     )));
                 }
+                self.removed_terrains[slot] = true;
             }
             EventPayload::ShieldCreated { team_id, .. } => {
                 let s = row(&self.ids.shields, id, "created shield")?;
@@ -787,6 +786,44 @@ impl Observed<'_> {
                 ..
             } => self.reference(shield)?,
             _ => {}
+        }
+        Ok(())
+    }
+
+    fn terrain_created(
+        &mut self,
+        event: &crate::Event,
+        id: u64,
+        team_id: Option<u32>,
+        terrain_type: TerrainType,
+    ) -> Result<()> {
+        let t = row(&self.ids.terrains, id, "created terrain")?;
+        let slot = usize::try_from(id - 1).expect("checked by row");
+        if self.created_terrains[slot] {
+            return Err(Error::invalid(format!(
+                "duplicate terrain_created for {id}"
+            )));
+        }
+        if self.removed_terrains[slot] {
+            return Err(Error::invalid(format!(
+                "terrain_created after terrain_removed for {id}"
+            )));
+        }
+        self.created_terrains[slot] = true;
+        let source = match t.origin {
+            TerrainOrigin::Unit { owner } => owner,
+            TerrainOrigin::BattleSkill { skill_id, .. } => {
+                ObjectRef::new(ObjectKind::BattleSkill, skill_id)
+            }
+            TerrainOrigin::IgnitedOil { ignited_by, .. } => ignited_by,
+            TerrainOrigin::StandingOil { .. } => {
+                return Err(Error::invalid("standing oil has a creation event"));
+            }
+        };
+        if event.source != Some(source) || team_id != t.team_id || terrain_type != t.terrain_type {
+            return Err(Error::invalid(format!(
+                "terrain_created disagrees with terrain {id}"
+            )));
         }
         Ok(())
     }
@@ -816,6 +853,8 @@ impl<'a> Observed<'a> {
             seen: BTreeSet::new(),
             live_units: vec![false; ids.units.len()],
             live_shields: vec![false; ids.shields.len()],
+            created_terrains: vec![false; ids.terrains.len()],
+            removed_terrains: vec![false; ids.terrains.len()],
             triggers: BTreeMap::new(),
             resolved: BTreeSet::new(),
             units: ids.formations.iter().map(|f| f.members.len() as u64).sum(),

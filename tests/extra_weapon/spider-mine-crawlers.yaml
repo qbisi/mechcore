@@ -25,4 +25,4 @@ outcome:
     - {index: 0, exp: 56}
   red: {core_damage: 200}
 ticks: 139
-hash: 28:3702e79fd0a7f16c5293de969c818d35aa580f815a463c8a6b538a1785c9ce13
+hash: 29:d87795c948b9105bc790352bd3893d833a231d1aa8be02b1a5aa290570fff0a2

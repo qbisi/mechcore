@@ -1,0 +1,41 @@
+# Blue's Sticky Oil Bomb lands its second oil on tick 67, slowing red's
+# Fortress during RangeItemSystem.Update (`buff_applied`, `source = terrain(2)`),
+# before blue's Fire Badger burns that oil later in the same tick.
+#
+# Oil 2 keeps its creation-order identity and emits both `terrain_created`
+# and `terrain_removed` (`unknown`) without a state row.
+
+kind: fight
+source: game
+map_id: 1021
+seed: 4242
+round: 1
+blue:
+  units:
+  - {name: fire_badger, index: 0, position: {x: 5, y: -30}}
+  battle_skills:
+  - {name: sticky_oil_bomb, positions: [{x: 0, y: 20}, {x: 0, y: 140}]}
+red:
+  units:
+  - {name: fortress, index: 0, position: {x: 0, y: -80}}
+outcome:
+  blue:
+    core_damage: 350
+    oils:
+    - {ordinal: 0, retained: false}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 402}
+asserts:
+- sql: |
+    SELECT tick, type, object__id, source__kind, source__id, target__id, terrain_type, buff_id, reason
+    FROM events
+    WHERE tick = 67 AND ((object__kind = 'terrain' AND object__id = 2) OR (source__kind = 'terrain' AND source__id = 2))
+    ORDER BY ordinal;
+  rows:
+  - [67, buff_applied, null, terrain, 2, 4, null, 400001, null]
+  - [67, terrain_created, 2, battle_skill, 1, null, oil, null, null]
+  - [67, terrain_removed, 2, null, null, null, null, null, 4]
+ticks: 87
+hash: 29:3a6c2d32f676971084efcab349ba9bd268596eadf4dbc1583265a1e6441d221e

@@ -255,15 +255,15 @@ there in the recording's first snapshot, named in that order with no
 `terrain_created`, with one round left; it slows and burns as any oil does,
 and goes `round_expired` as the fight ends.
 
-A recording finds a terrain made or gone by comparing one snapshot's terrains
-with the last, so `terrain_created` and `terrain_removed` are the last events
-of their tick, after every other: the made, then the gone, each in identity
-order. It names a terrain the first time a snapshot holds it, controller by
-controller in terrain-type enum order and item by item. This is the recording's
-order, distinct from the system's update order: acid is numbered before sand
-fog when both first appear in one snapshot. A terrain made and gone
-in one tick, an oil that lands in a fire, is never named. A terrain it only
-finds gone, an oil that burns, goes `unknown`.
+A recording names opening standing oils in `(terrain_type, controller_item_index)`
+order before combat, and names every terrain added during combat in native
+creation order (`RangeItemSystem.OnAddRangeItem`, which `RangeItemController.Add`
+invokes for every newly constructed `RangeItem` and skips on `FightGroundFire.Reset`),
+including terrains removed within the same tick. `terrain_created` and
+`terrain_removed` are emitted last in their tick, after every other event: the
+made, then the gone, each in identity order. A terrain removed via
+`RangeItem.Remove` without timing out, depleting its grid or exiting the fight
+— such as an oil that burns — goes `unknown`.
 
 The simulator refuses a circle of 80 metres or more meeting a grid, which
 the build compares as a `GridBlockLong`.
@@ -393,9 +393,18 @@ already exists.
   its rebirth frame and receives the fog correction on the following frame:
   `tests/terrain/rebirth-reenters-fog.yaml`.
 
-- Acid and sand fog first appearing together on tick 266 take identities 6
-  and 7 respectively, in terrain-type tag order:
+- Sand fog and acid first appearing together on tick 266 take identities 6
+  and 7 respectively, in native creation order (sand fog when the Sandworm
+  surfaces before acid on the Scorpion's projectile hit):
   `tests/terrain/acid-and-sand-numbering.yaml`.
+- A terrain born and removed within one tick keeps its creation-order identity
+  and emits both `terrain_created` and `terrain_removed` without a snapshot
+  row, whether it chain-ignites a surviving fire before Fire Extinguisher
+  depletes it, applies an oil slow before a fire hit burns it, or deals
+  damage on the fight's final tick before `OnExitFight` removes it:
+  `tests/terrain/fleeting-igniter-extinguished.yaml`,
+  `tests/terrain/fleeting-oil-burned-after-buff.yaml`,
+  `tests/terrain/fleeting-fire-ends-fight.yaml`.
 
 - A fire landing a few raw from its unit's standing fire restarts that fire
   rather than making another: `tests/terrain/fire-at-one-building-kept.yaml`.

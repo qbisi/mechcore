@@ -60,7 +60,7 @@ asserts:
       AND t.tick IN (134, 142)
     ORDER BY t.tick, t.terrain_id;
   rows:
-  - [134, 2, 36.0, 480, unit, unit, 22]
-  - [142, 11, 36.0, 480, unit, unit, 22]
+  - [134, 3, 36.0, 480, unit, unit, 22]
+  - [142, 15, 36.0, 480, unit, unit, 22]
 ticks: 674
-hash: 28:ba2a41bda8f71b6720ae5816c626b5008dc551e697547ad0ae932764b10b4066
+hash: 29:eb8f57a5478418de0175f916a8eb44ddd6f92706dbcb6ba175880c150b416c19

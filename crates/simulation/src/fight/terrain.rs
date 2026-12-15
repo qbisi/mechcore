@@ -9,11 +9,12 @@
 //! out who stands in them (`UpdateAffectedActorChange`), then it runs the
 //! periodic effects. `docs/rules/terrain.md` states the rule.
 //!
-//! A recording finds a terrain made or gone by comparing two snapshots'
-//! terrains, so the events come last in their tick: the made ones, then the
-//! gone ones, each in identity order. It names a terrain the first time a
-//! snapshot holds it, controller by controller in the system's order and
-//! item by item, so a terrain made and gone within one tick is never named.
+//! A recording names opening standing oils in `(terrain_type, item_index)`
+//! order before combat, and names every terrain added during combat in native
+//! creation order (`RangeItemSystem.OnAddRangeItem` / `DoAddItem`), including
+//! terrains removed within the same tick. `terrain_created` and
+//! `terrain_removed` come last in their tick: the made, then the gone, each in
+//! identity order.
 
 use super::*;
 use crate::{
@@ -44,23 +45,22 @@ const TERRAIN_QUADTREE_MAX_DEPTH: u8 = 7;
 /// `RangeItemSystem`: every terrain, and a controller per kind in play.
 #[derive(Default)]
 pub(in crate::fight) struct TerrainSystem {
-    /// Every terrain made, by key, the gone ones too: a unit a controller
-    /// still holds may name one its controller no longer does.
+    /// Every terrain made, by `terrain_id`, the gone ones too: a unit a
+    /// controller still holds may name one its controller no longer does.
     terrains: BTreeMap<u64, Terrain>,
     /// In the order `RangeItemSystem.Init` makes them.
     controllers: Vec<TerrainController>,
-    next_key: u64,
+    /// `1..=M` for opening standing oils, then each combat-created terrain in
+    /// native creation order.
+    next_id: u64,
     /// `GroundFireController.fireMeches`: each unit's provider is made once,
     /// from the numbers its `DataSet` holds when a hit first asks for fire.
     unit_fires: BTreeMap<u64, TerrainSpec>,
-    /// The identity a recording gave each terrain it saw, by key.
-    pub(super) ids: BTreeMap<u64, u64>,
-    next_id: u64,
-    /// The terrains the last snapshot held, by key.
-    seen: Vec<u64>,
-    /// Why a terrain went, when a recording can tell; any other goes
-    /// `unknown`.
-    reasons: BTreeMap<u64, TerrainRemovedReason>,
+    /// Terrains created during the current tick, in creation (`terrain_id`)
+    /// order.
+    created: Vec<u64>,
+    /// Terrains removed during the current tick, with their removal reason.
+    removed: Vec<(u64, TerrainRemovedReason)>,
 }
 
 /// A `RangeItem`.
@@ -353,8 +353,8 @@ impl Simulation {
         }
         let index = self.controller_for(spec);
         let grid = self.lay_out((x_q32, z_q32, spec.radius_q32), y_q32, layout)?;
-        self.terrain.next_key += 1;
-        let key = self.terrain.next_key;
+        self.terrain.next_id += 1;
+        let key = self.terrain.next_id;
         self.terrain.terrains.insert(
             key,
             Terrain {
@@ -373,6 +373,7 @@ impl Simulation {
                 converted: matches!(layout, Layout::Cut { converted: true }),
             },
         );
+        self.terrain.created.push(key);
         let controller = &mut self.terrain.controllers[index];
         controller.items.push(key);
         controller
@@ -475,10 +476,8 @@ impl Simulation {
                     .any(|shield| shield.holds_circle(position, oil.spec.radius_q32))
             });
         }
-        let controller = &mut self.terrain.controllers[index];
-        controller.items.retain(|key| !reached.contains(key));
         for &key in &reached {
-            controller.tree.remove(key);
+            self.remove_terrain(index, key, TerrainRemovedReason::Unknown);
         }
         for oil in reached {
             let oil = &self.terrain.terrains[&oil];
@@ -678,29 +677,15 @@ impl Simulation {
             .position(|controller| controller.kind == kind)
     }
 
-    /// The tick's terrain events, as a recording finds them at its end: the
-    /// terrains its snapshot holds are named, the new ones in terrain-tag
-    /// order, and set against the last snapshot's, the made and then the
-    /// gone.
+    /// The tick's terrain events, in native creation order for `terrain_created`
+    /// and identity order for `terrain_removed`, including terrains born and
+    /// removed within the same tick.
     pub(in crate::fight) fn take_terrain_events(&mut self) -> Vec<Event> {
-        // The recorder asks GetRangeItemController for each enum tag, not
-        // the system's update order: acid precedes sand fog when both appear
-        // in one snapshot, although sand fog updates first.
-        let mut controllers = self.terrain.controllers.iter().collect::<Vec<_>>();
-        controllers.sort_by_key(|controller| terrain_type(controller.kind) as u8);
-        let holding = controllers
-            .into_iter()
-            .flat_map(|controller| controller.items.iter().copied())
-            .collect::<Vec<_>>();
-        let mut created = Vec::new();
-        for &key in &holding {
-            if self.terrain.ids.contains_key(&key) {
-                continue;
-            }
-            self.terrain.next_id += 1;
-            let id = self.terrain.next_id;
-            self.terrain.ids.insert(key, id);
-            let terrain = &self.terrain.terrains[&key];
+        let mut created_ids = std::mem::take(&mut self.terrain.created);
+        created_ids.sort_unstable();
+        let mut created = Vec::with_capacity(created_ids.len());
+        for id in created_ids {
+            let terrain = &self.terrain.terrains[&id];
             self.manifest.terrains.push(TerrainIdentity {
                 terrain_id: id,
                 team_id: Some(terrain.team),
@@ -732,14 +717,10 @@ impl Simulation {
                 },
             ));
         }
-        let mut removed = std::mem::take(&mut self.terrain.seen)
-            .into_iter()
-            .filter(|key| !holding.contains(key))
-            .map(|key| (self.terrain.ids[&key], key))
-            .collect::<Vec<_>>();
-        removed.sort_unstable();
-        let removed = removed.into_iter().map(|(id, key)| {
-            let terrain = &self.terrain.terrains[&key];
+        let mut removed = std::mem::take(&mut self.terrain.removed);
+        removed.sort_unstable_by_key(|&(id, _)| id);
+        let removed = removed.into_iter().map(|(id, reason)| {
+            let terrain = &self.terrain.terrains[&id];
             event(
                 Some(ObjectRef::new(ObjectKind::Terrain, id)),
                 None,
@@ -751,18 +732,11 @@ impl Simulation {
                         y: terrain.y_q32,
                         z: terrain.z_q32,
                     },
-                    reason: self
-                        .terrain
-                        .reasons
-                        .get(&key)
-                        .copied()
-                        .unwrap_or(TerrainRemovedReason::Unknown),
+                    reason,
                 },
             )
         });
-        let events = created.into_iter().chain(removed).collect();
-        self.terrain.seen = holding;
-        events
+        created.into_iter().chain(removed).collect()
     }
 
     /// `RangeItemSystem.Update`: each controller holding items, in the
@@ -846,11 +820,15 @@ impl Simulation {
     /// which still holds any unit that stood in it until it next updates.
     fn remove_terrain(&mut self, index: usize, key: u64, reason: TerrainRemovedReason) {
         let controller = &mut self.terrain.controllers[index];
+        let before = controller.items.len();
         controller.items.retain(|&item| item != key);
+        if controller.items.len() == before {
+            return;
+        }
         // `RangeItem.Remove` raises `OnDestroyed`, which takes it out of the
         // quadtree, keeping the order of the rest.
         controller.tree.remove(key);
-        self.terrain.reasons.insert(key, reason);
+        self.terrain.removed.push((key, reason));
     }
 
     /// `UpdateAffectedActorChange`. Side by side, the item tree's nodes the
@@ -1114,7 +1092,7 @@ impl Simulation {
                     .collect::<Vec<_>>();
                 applications.sort_by_key(|application| application.unit_id);
                 states.push(TerrainState {
-                    terrain_id: self.terrain.ids.get(&key).copied().unwrap_or_default(),
+                    terrain_id: key,
                     team_id: Some(terrain.team),
                     terrain_type: terrain_type(terrain.spec.kind),
                     position: QVec3 {

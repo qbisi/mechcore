@@ -44,4 +44,4 @@ asserts:
   - [37, unit_died, 5, 2, 2, 1, null]
   - [37, unit_died, 6, 2, 2, 1, null]
 ticks: 38
-hash: 28:4557f8661af869e5b4d9cbdf58caa9ec02d8eb17ef0190dfde0f65497a936a3f
+hash: 29:512871aded294ddcd476c741ff08a73828541a26daa23797af2202ab89d35167

@@ -48,9 +48,9 @@ outcome:
     - {index: 0, exp: 8746}
 asserts:
 - sql: |-
-    SELECT tick,terrain_id,terrain_type,position__x,position__y,position__z,logic_lifetime__limit FROM terrains WHERE terrain_id=30 AND tick IN (365,369,370) ORDER BY tick
+    SELECT tick,terrain_id,terrain_type,position__x,position__y,position__z,logic_lifetime__limit FROM terrains WHERE terrain_id=38 AND tick IN (365,369,370) ORDER BY tick
   rows:
-  - [365, 30, oil, -983409914698, 11565284912, 679119584915, null]
-  - [369, 30, oil, -983409914698, 11565284912, 679119584915, null]
+  - [365, 38, oil, -983409914698, 11565284912, 679119584915, null]
+  - [369, 38, oil, -983409914698, 11565284912, 679119584915, null]
 ticks: 1120
-hash: 28:e3a570b45b3c7f0edc2297a33c674df6e5573976bd494cb29308e1230e5a23db
+hash: 29:113508a21ed7d56abeea9324b7d2ea0f11cd512bf8d4687d5f1e6e66dbbd1789

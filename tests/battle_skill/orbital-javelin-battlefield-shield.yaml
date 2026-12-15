@@ -49,4 +49,4 @@ asserts:
   - [62, damage, unit, 1, 30279, battle_skill, 1]
   - [62, damage, unit, 5, 5, unit, 2]
 ticks: 300
-hash: 28:7a70f3552da962f290c1fa9f0fdaf4a06f1334c50e386b78c93e1368a6d621bb
+hash: 29:0babe9be0a8dd6e4392b195f7f7eff7f3337f76b7505b9ef71ab03cde22dc509

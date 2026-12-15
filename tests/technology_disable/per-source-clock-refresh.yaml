@@ -69,4 +69,4 @@ asserts:
   - [122, damage, unit, 23, unit, 14, 585, null]
   - [122, buff_applied, unit, 23, unit, 14, null, 1004]
 ticks: 1279
-hash: 28:6075b9c55d315d60071dfb4aa5588446911bf9d5353a03421c2241964473a4e1
+hash: 29:7c1fbe06b8aa0e98bee3639daef9c3fcb638b22e83440b89924fd35a5eadfadb

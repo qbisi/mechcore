@@ -68,4 +68,4 @@ asserts:
   - [169, unit_died, 15, unit, 13, null, null, null]
   - [169, terrain_created, 17, unit, 16, null, null, null]
 ticks: 1061
-hash: 28:eee96abf11aa3ca67c46a3969df9c0fd25ca32e0a8f954516e34de12406eedb7
+hash: 29:5fcfeca06f2240af3d7c4152c19fd4f874ea24046c22cc06cf2dacfa768e68ab

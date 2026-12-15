@@ -66,9 +66,9 @@ asserts:
   rows:
   - [133, 1, oil, 18.0, 0, 0, unit, unit, 22]
   - [134, 1, oil, 18.0, 0, 0, unit, unit, 22]
-  - [134, 2, fire, 0.0, 0, 0, unit, unit, 22]
-  - [134, 3, oil, 18.0, 1, 0, unit, unit, 22]
+  - [134, 2, oil, 18.0, 1, 0, unit, unit, 22]
+  - [134, 3, fire, 0.0, 0, 0, unit, unit, 22]
   - [135, 1, oil, 18.0, 0, 0, unit, unit, 22]
-  - [135, 3, oil, 18.0, 1, 0, unit, unit, 22]
+  - [135, 2, oil, 18.0, 1, 0, unit, unit, 22]
 ticks: 674
-hash: 28:c34af5c15f85ddb6478fe301f08bfd68ee614f508156a5db168ac4824fd03a45
+hash: 29:2026e5aee123869daa59c837bf8851e5ee919cac08c87a39e39b61fd381dfa5a

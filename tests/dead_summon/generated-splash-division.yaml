@@ -74,4 +74,4 @@ asserts:
   - [unit_died, 3, unit, 7, deployed, null, null, 2]
   - [unit_died, 4, unit, 7, deployed, null, null, 2]
 ticks: 1708
-hash: 28:b1ba4b73904d235b7ae74fed2247abc8d823f6ebaf5382253e99c536df912a1a
+hash: 29:137546f109ea255d08fb397c6ad9064a1fa87adaafdd280b39495c72555b04d1

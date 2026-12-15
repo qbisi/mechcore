@@ -58,4 +58,4 @@ asserts:
   - [buff_applied, unit, 16, 54, 2010, null]
   - [damage, terrain, 1, 22, null, 24]
 ticks: 640
-hash: 28:aec7646b6f3c8369bd4c386cb16adf13d166c36cc9d0da87e305e99e3e11025b
+hash: 29:4f16d6617233dffeadd4d95b4506de45dfc85fc01016130e92457e02f27f2725

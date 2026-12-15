@@ -422,12 +422,13 @@ pub(crate) struct CaptureState {
     /// Creation entries inside this tick, including shields no boundary sees.
     shield_births: Vec<ShieldBirth>,
     live_terrain_pointers: BTreeSet<usize>,
-    retired_terrain_pointers: BTreeSet<usize>,
+    /// Creation entries inside this tick, including terrains removed before snapshot.
+    terrain_births: Vec<TerrainBirth>,
+    /// Removal entries inside this tick, from `RangeItem.Remove`.
+    terrain_removals: Vec<TerrainRemoval>,
     /// Why each shield left the build's collection, by pointer, as its
     /// destruction entry point saw it; read when a snapshot finds it gone.
     shield_removal_reasons: BTreeMap<usize, ShieldDestroyedReason>,
-    /// The same for each terrain, from `RangeItem.Remove`.
-    terrain_removal_reasons: BTreeMap<usize, TerrainRemovedReason>,
     terrain_last_states: BTreeMap<usize, TerrainState>,
     pending_projectile_absorptions: BTreeMap<u64, ObjectRef>,
     /// Absorptions by a shield that took damage before any snapshot saw it,
@@ -501,9 +502,9 @@ impl CaptureState {
         self.shield_last_states.clear();
         self.shield_births.clear();
         self.live_terrain_pointers.clear();
-        self.retired_terrain_pointers.clear();
+        self.terrain_births.clear();
+        self.terrain_removals.clear();
         self.shield_removal_reasons.clear();
-        self.terrain_removal_reasons.clear();
         self.terrain_last_states.clear();
         self.pending_projectile_absorptions.clear();
         self.pending_projectile_absorption_pointers.clear();
@@ -3593,7 +3594,7 @@ fn record_unit_created(team_controller: *mut Object, mech: *mut Object) {
     let mut state = capture_state()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if !state.armed || !state.in_update {
+    if !state.armed || !state.in_update || !state.initialized {
         return;
     }
     let result = (|| {
@@ -3742,7 +3743,7 @@ fn record_healing(actor: *mut Object, before: i32) {
     let mut state = capture_state()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if !state.armed || !state.in_update {
+    if !state.armed || !state.in_update || !state.initialized {
         return;
     }
     match invoke_value::<i32>(runtime.api, actor, "GetLife") {
@@ -3896,7 +3897,8 @@ unsafe extern "C" fn range_item_remove_hook(item: *mut Object, method: *const Me
             } else {
                 TerrainRemovedReason::Unknown
             };
-            Ok(RemovalReason::Terrain(reason))
+            let position = vec3(invoke_value::<FixedVec3>(api, item, "GetPosition")?);
+            Ok(RemovalReason::Terrain(reason, position))
         });
     }));
     // SAFETY: hook installer stored the trampoline for this exact method ABI.
@@ -4146,7 +4148,7 @@ fn record_buff_trace(
     let mut state = capture_state()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if !state.armed || !state.in_update {
+    if !state.armed || !state.in_update || !state.initialized {
         return;
     }
     match read(runtime.api, &mut state) {
@@ -4206,7 +4208,7 @@ fn record_buff_removed(buff: *mut Object) {
 
 enum RemovalReason {
     Shield(ShieldDestroyedReason, QVec3),
-    Terrain(TerrainRemovedReason),
+    Terrain(TerrainRemovedReason, QVec3),
 }
 
 /// Keeps why `object` is being removed, while a capture records the tick,
@@ -4224,7 +4226,7 @@ fn record_removal_reason(
     let mut state = capture_state()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if !state.armed || !state.in_update {
+    if !state.armed || !state.in_update || !state.initialized {
         return;
     }
     match read(runtime.api, object) {
@@ -4239,10 +4241,25 @@ fn record_removal_reason(
                 birth.destroyed_position = Some(position);
             }
         }
-        Ok(RemovalReason::Terrain(reason)) => {
-            state
-                .terrain_removal_reasons
-                .insert(object as usize, reason);
+        Ok(RemovalReason::Terrain(reason, position)) => {
+            let pointer = object as usize;
+            if !state.live_terrain_pointers.remove(&pointer) {
+                state.fail(format!(
+                    "RangeItem.Remove saw non-live terrain at 0x{pointer:x}"
+                ));
+                return;
+            }
+            let Some(&terrain_id) = state.terrain_ids.get(&pointer) else {
+                state.fail(format!(
+                    "RangeItem.Remove saw unnumbered terrain at 0x{pointer:x}"
+                ));
+                return;
+            };
+            state.terrain_removals.push(TerrainRemoval {
+                terrain_id,
+                position,
+                reason,
+            });
         }
         Err(error) => state.fail(format!("removal reason trace failed: {error}")),
     }
@@ -4258,7 +4275,7 @@ fn record_actor_death(actor: *mut Object, kind: ObjectKind) {
     let mut state = capture_state()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if !state.armed || !state.in_update {
+    if !state.armed || !state.in_update || !state.initialized {
         return;
     }
     let pointer = actor as usize;
@@ -4415,7 +4432,7 @@ fn record_projectile_release(controller: *mut Object) {
     let mut state = capture_state()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if !state.armed || !state.in_update {
+    if !state.armed || !state.in_update || !state.initialized {
         return;
     }
     let result = (|| {
@@ -4475,7 +4492,7 @@ fn record_projectile_removal(controller: *mut Object, intercepted: bool) {
     let mut state = capture_state()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if !state.armed || !state.in_update {
+    if !state.armed || !state.in_update || !state.initialized {
         return;
     }
     let result = (|| {
@@ -4720,6 +4737,22 @@ struct ShieldBirth {
     source_kind: ShieldSourceKind,
     position: QVec3,
     destroyed_position: Option<QVec3>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct TerrainBirth {
+    pub(super) terrain_id: u64,
+    pub(super) team_id: Option<u32>,
+    pub(super) terrain_type: TerrainType,
+    pub(super) position: QVec3,
+    pub(super) radius: i64,
+}
+
+#[derive(Clone, Copy)]
+struct TerrainRemoval {
+    terrain_id: u64,
+    position: QVec3,
+    reason: TerrainRemovedReason,
 }
 
 #[derive(Clone, Copy)]
@@ -6669,15 +6702,21 @@ fn read_terrains(
                     "RangeItem at 0x{pointer:x} type {item_type} disagrees with controller {type_tag}"
                 ));
             }
-            // A released RangeItem's address can be handed to a later object,
-            // so a pointer that has left the board and comes back is a new
-            // terrain, not the old one returning.
-            let reused = capture.retired_terrain_pointers.remove(&pointer);
-            let id = match capture.terrain_ids.get(&pointer) {
-                Some(id) if !reused => *id,
-                _ => allocate(&mut capture.next_terrain_id, "terrain")?,
+            let id = if initial {
+                let id = allocate(&mut capture.next_terrain_id, "terrain")?;
+                capture.terrain_ids.insert(pointer, id);
+                id
+            } else {
+                if !capture.live_terrain_pointers.contains(&pointer) {
+                    return Err(format!(
+                        "live RangeItem at 0x{pointer:x} missed OnAddRangeItem"
+                    ));
+                }
+                *capture
+                    .terrain_ids
+                    .get(&pointer)
+                    .ok_or_else(|| format!("live RangeItem at 0x{pointer:x} has no terrain ID"))?
             };
-            capture.terrain_ids.insert(pointer, id);
             let team_controller = api
                 .invoke(item, "GetTeamController", &mut [])
                 .map_err(|error| format!("terrain {id} item {index} GetTeamController: {error}"))?;
@@ -6769,75 +6808,61 @@ fn read_terrains(
             if let Some(team_id) = team_id {
                 capture.object_teams.insert(reference, team_id);
             }
-            capture.terrain_last_states.insert(pointer, state.clone());
+            if initial {
+                capture.terrain_last_states.insert(pointer, state.clone());
+            }
             terrains.push(state);
         }
     }
-    record_terrain_lifecycle(capture, current_pointers, initial)?;
+    let births = record_terrain_lifecycle(capture, current_pointers, initial)?;
     terrains.sort_by_key(|terrain| terrain.terrain_id);
     if !initial {
-        provenance::terrains(capture, &terrains)?;
+        provenance::terrains(capture, &births)?;
     }
     Ok(terrains)
 }
 
-// These events are synthesized from snapshot differences, not native callback
-// order. Pointer order varies between processes; stable terrain IDs must define
-// order within each lifecycle batch. Leave earlier combat traces untouched.
+// Creation and removal hooks capture every terrain in native creation order,
+// including terrains removed within the same tick. Emit creations then
+// removals, each sorted by stable terrain ID.
 fn record_terrain_lifecycle(
     capture: &mut CaptureState,
     current_pointers: BTreeSet<usize>,
     initial: bool,
-) -> Result<(), String> {
+) -> Result<Vec<TerrainBirth>, String> {
     if initial {
         capture.live_terrain_pointers = current_pointers;
+        Ok(Vec::new())
     } else {
-        let mut created = current_pointers
-            .difference(&capture.live_terrain_pointers)
-            .map(|pointer| {
-                capture
-                    .terrain_last_states
-                    .get(pointer)
-                    .ok_or_else(|| "new terrain is missing its captured state".to_owned())
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        let mut removed = capture
-            .live_terrain_pointers
-            .difference(&current_pointers)
-            .map(|pointer| {
-                capture
-                    .terrain_last_states
-                    .get(pointer)
-                    .map(|state| (*pointer, state))
-                    .ok_or_else(|| "removed terrain is missing its last state".to_owned())
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        created.sort_by_key(|state| state.terrain_id);
-        removed.sort_by_key(|(_, state)| state.terrain_id);
-        for state in created {
+        if current_pointers != capture.live_terrain_pointers {
+            return Err(format!(
+                "live RangeItem set ({}) disagrees with OnAddRangeItem / RangeItem.Remove tracking ({})",
+                current_pointers.len(),
+                capture.live_terrain_pointers.len(),
+            ));
+        }
+        let mut births = std::mem::take(&mut capture.terrain_births);
+        let mut removals = std::mem::take(&mut capture.terrain_removals);
+        births.sort_by_key(|birth| birth.terrain_id);
+        removals.sort_by_key(|removal| removal.terrain_id);
+        for birth in &births {
             capture.traces.push(NativeTrace::TerrainCreated {
-                terrain_id: state.terrain_id,
-                team_id: state.team_id,
-                terrain_type: state.terrain_type,
-                position: state.position,
-                radius: state.radius,
+                terrain_id: birth.terrain_id,
+                team_id: birth.team_id,
+                terrain_type: birth.terrain_type,
+                position: birth.position,
+                radius: birth.radius,
             });
         }
-        for (pointer, state) in removed {
+        for removal in removals {
             capture.traces.push(NativeTrace::TerrainRemoved {
-                terrain_id: state.terrain_id,
-                position: state.position,
-                reason: capture
-                    .terrain_removal_reasons
-                    .remove(&pointer)
-                    .unwrap_or(TerrainRemovedReason::Unknown),
+                terrain_id: removal.terrain_id,
+                position: removal.position,
+                reason: removal.reason,
             });
-            capture.retired_terrain_pointers.insert(pointer);
         }
-        capture.terrain_removal_reasons.clear();
-        capture.live_terrain_pointers = current_pointers;
+        Ok(births)
     }
-    Ok(())
 }
 
 fn read_terrain_applications(
@@ -9282,93 +9307,120 @@ mod tests {
     }
 
     #[test]
-    fn terrain_lifecycle_order_is_independent_of_pointer_order() {
-        for pointers in [[90, 10, 70, 20, 50], [100, 300, 200, 500, 400]] {
-            let mut capture = CaptureState::default();
-            for (index, pointer) in pointers.iter().enumerate() {
-                capture
-                    .terrain_last_states
-                    .insert(*pointer, lifecycle_terrain(index as u64 + 1));
-            }
-            let previous = BTreeSet::from([pointers[0], pointers[1], pointers[4]]);
-            record_terrain_lifecycle(&mut capture, previous, true).unwrap();
-            assert!(
-                capture.traces.is_empty(),
-                "initial snapshot is not a creation batch"
-            );
-            capture.traces.push(NativeTrace::TerrainRemoved {
-                terrain_id: 99,
-                position: lifecycle_terrain(99).position,
-                reason: TerrainRemovedReason::Unknown,
-            });
-            let current = BTreeSet::from([pointers[2], pointers[3], pointers[4]]);
+    fn terrain_lifecycle_emits_births_and_removals_including_fleeting_in_id_order() {
+        let birth = |terrain_id| TerrainBirth {
+            terrain_id,
+            team_id: Some(1),
+            terrain_type: TerrainType::Fire,
+            position: lifecycle_terrain(terrain_id).position,
+            radius: 123,
+        };
+        let removal = |terrain_id, reason| TerrainRemoval {
+            terrain_id,
+            position: lifecycle_terrain(terrain_id).position,
+            reason,
+        };
+        let mut capture = CaptureState::default();
+        let initial = BTreeSet::from([10, 20, 50]);
+        assert!(
+            record_terrain_lifecycle(&mut capture, initial, true)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            capture.traces.is_empty(),
+            "initial snapshot is not a creation batch"
+        );
+        capture.traces.push(NativeTrace::TerrainRemoved {
+            terrain_id: 99,
+            position: lifecycle_terrain(99).position,
+            reason: TerrainRemovedReason::Unknown,
+        });
+        // Terrain 3 is born and removed in the same tick; terrain 4 survives.
+        // Terrains 1 and 2 leave after existing from the initial snapshot.
+        let current = BTreeSet::from([50, 70]);
+        capture.live_terrain_pointers = current.clone();
+        capture.terrain_births = vec![birth(3), birth(4)];
+        capture.terrain_removals = vec![
+            removal(3, TerrainRemovedReason::GridDepleted),
+            removal(2, TerrainRemovedReason::Unknown),
+            removal(1, TerrainRemovedReason::TimeExpired),
+        ];
+        let returned_births =
             record_terrain_lifecycle(&mut capture, current.clone(), false).unwrap();
-            let events: Vec<_> = capture
-                .traces
+        assert_eq!(
+            returned_births
                 .iter()
-                .map(|trace| match trace {
-                    NativeTrace::TerrainCreated {
-                        terrain_id,
-                        position,
-                        radius,
-                        team_id,
-                        terrain_type,
-                    } => {
-                        assert_eq!(*radius, 123);
-                        assert_eq!(*team_id, Some(1));
-                        assert_eq!(*terrain_type, TerrainType::Oil);
-                        ("created", *terrain_id, *position)
-                    }
-                    NativeTrace::TerrainRemoved {
-                        terrain_id,
-                        position,
-                        ..
-                    } => ("removed", *terrain_id, *position),
-                    _ => panic!("unexpected trace"),
-                })
-                .collect();
-            let expected: Vec<_> = [
-                ("removed", 99),
-                ("created", 3),
-                ("created", 4),
-                ("removed", 1),
-                ("removed", 2),
-            ]
-            .into_iter()
-            .map(|(kind, id)| (kind, id, lifecycle_terrain(id).position))
+                .map(|b| b.terrain_id)
+                .collect::<Vec<_>>(),
+            vec![3, 4]
+        );
+        let events: Vec<_> = capture
+            .traces
+            .iter()
+            .map(|trace| match trace {
+                NativeTrace::TerrainCreated {
+                    terrain_id,
+                    position,
+                    radius,
+                    team_id,
+                    terrain_type,
+                } => {
+                    assert_eq!(
+                        (*radius, *team_id, *terrain_type),
+                        (123, Some(1), TerrainType::Fire)
+                    );
+                    ("created", *terrain_id, *position)
+                }
+                NativeTrace::TerrainRemoved {
+                    terrain_id,
+                    position,
+                    ..
+                } => ("removed", *terrain_id, *position),
+                _ => panic!("unexpected trace"),
+            })
             .collect();
-            assert_eq!(
-                events, expected,
-                "existing traces stay in place; each new batch sorts by ID"
-            );
-            assert_eq!(
-                capture.retired_terrain_pointers,
-                BTreeSet::from([pointers[0], pointers[1]])
-            );
-            assert_eq!(capture.live_terrain_pointers, current);
-            record_terrain_lifecycle(&mut capture, current, false).unwrap();
-            assert_eq!(
-                capture.traces.len(),
-                5,
-                "unchanged snapshots emit no extra events"
-            );
-        }
+        let expected: Vec<_> = [
+            ("removed", 99),
+            ("created", 3),
+            ("created", 4),
+            ("removed", 1),
+            ("removed", 2),
+            ("removed", 3),
+        ]
+        .into_iter()
+        .map(|(kind, id)| (kind, id, lifecycle_terrain(id).position))
+        .collect();
+        assert_eq!(
+            events, expected,
+            "existing traces stay in place; creations then removals each sort by ID"
+        );
+        assert_eq!(capture.live_terrain_pointers, current);
+        assert!(
+            record_terrain_lifecycle(&mut capture, current, false)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            capture.traces.len(),
+            6,
+            "unchanged snapshots emit no extra events"
+        );
     }
 
     #[test]
-    fn terrain_lifecycle_rejects_missing_state_without_partial_events() {
-        for (previous, current) in [
+    fn terrain_lifecycle_rejects_live_pointer_mismatch_without_partial_events() {
+        for (tracked, current) in [
             (BTreeSet::new(), BTreeSet::from([10])),
             (BTreeSet::from([10]), BTreeSet::new()),
         ] {
             let mut capture = CaptureState {
-                live_terrain_pointers: previous.clone(),
+                live_terrain_pointers: tracked.clone(),
                 ..CaptureState::default()
             };
             assert!(record_terrain_lifecycle(&mut capture, current, false).is_err());
             assert!(capture.traces.is_empty());
-            assert!(capture.retired_terrain_pointers.is_empty());
-            assert_eq!(capture.live_terrain_pointers, previous);
+            assert_eq!(capture.live_terrain_pointers, tracked);
         }
     }
 

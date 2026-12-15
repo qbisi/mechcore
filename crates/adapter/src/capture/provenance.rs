@@ -11,7 +11,7 @@ use super::{
 use mechcore_mcfr::{
     BuildingIdentity, BuildingKind, FormationIdentity, Identities, MissileIdentity, OilOrigin,
     ProductionCause, ShieldIdentity, ShieldOrigin, SkillIdentity, TerrainIdentity, TerrainOrigin,
-    TerrainState, TerrainType, UnitIdentity, UnitOrigin,
+    TerrainType, UnitIdentity, UnitOrigin,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -62,8 +62,8 @@ pub(super) struct Bindings {
     pub(super) tick: u32,
     pub(super) buff_effects: BTreeMap<usize, Cause>,
     pub(super) deaths: BTreeMap<usize, super::causes::Death>,
-    pub(super) terrain_sources: BTreeMap<usize, TerrainSource>,
-    oils: BTreeMap<(usize, i64, i64), OilOrigin>,
+    pub(super) terrain_sources: BTreeMap<u64, TerrainSource>,
+    oils: BTreeMap<(usize, i64, i64), OilSource>,
     pub(super) shields: BTreeMap<usize, ShieldSource>,
     mines: BTreeMap<usize, (u32, i32)>,
 }
@@ -441,11 +441,11 @@ fn standing(
             .ok_or("standing oil provider has no layout entry")?;
         state.provenance.oils.insert(
             (provider, terrain.position.x, terrain.position.z),
-            OilOrigin::StandingOil {
+            OilSource::Known(OilOrigin::StandingOil {
                 team_id,
                 layout_ordinal,
                 sub_index,
-            },
+            }),
         );
         state.provenance.identities.terrains.push(TerrainIdentity {
             origin: TerrainOrigin::StandingOil {
@@ -765,9 +765,37 @@ pub(super) fn shields(state: &mut CaptureState) -> Result<(), String> {
 }
 
 #[derive(Clone, Copy)]
+pub(super) enum OilSource {
+    Known(OilOrigin),
+    Pending { by: Cause, sub_index: u32 },
+}
+
+#[derive(Clone, Copy)]
 pub(super) enum TerrainSource {
-    Direct(TerrainOrigin),
-    Ignited { by: Cause, oil: OilOrigin },
+    Direct { by: Cause, sub_index: u32 },
+    Ignited { by: Cause, oil: OilSource },
+}
+
+fn resolve_direct_origin(owner: ObjectRef, sub_index: u32) -> Result<TerrainOrigin, String> {
+    match owner.kind {
+        ObjectKind::BattleSkill => Ok(TerrainOrigin::BattleSkill {
+            skill_id: owner.id,
+            sub_index,
+        }),
+        ObjectKind::Unit => Ok(TerrainOrigin::Unit { owner }),
+        _ => Err("invalid terrain creator".into()),
+    }
+}
+
+fn resolve_oil_origin(owner: ObjectRef, sub_index: u32) -> Result<OilOrigin, String> {
+    match owner.kind {
+        ObjectKind::BattleSkill => Ok(OilOrigin::BattleSkill {
+            skill_id: owner.id,
+            sub_index,
+        }),
+        ObjectKind::Unit => Ok(OilOrigin::Unit { owner }),
+        _ => Err("invalid oil creator".into()),
+    }
 }
 
 pub(super) fn terrain_birth(
@@ -776,12 +804,29 @@ pub(super) fn terrain_birth(
     item: *mut Object,
     source: Option<Cause>,
 ) -> Result<(), String> {
+    let pointer = item as usize;
+    if !capture.live_terrain_pointers.insert(pointer) {
+        return Err(format!("RangeItem at 0x{pointer:x} already live on birth"));
+    }
     let provider = invoke_object(api, item, "GetProvider")? as usize;
     let position = super::vec3(invoke_value::<super::FixedVec3>(api, item, "GetPosition")?);
     let key = (provider, position.x, position.z);
     let sub_index = u32::try_from(invoke_value::<i32>(api, item, "get_Index")?)
         .map_err(|_| "invalid terrain index")?;
     let kind = super::decode_terrain_type(invoke_value(api, item, "GetRangeItemType")?)?;
+    let team_controller = api
+        .invoke(item, "GetTeamController", &mut [])
+        .map_err(|error| format!("terrain GetTeamController: {error}"))?;
+    let team_id = if team_controller.is_null() {
+        None
+    } else {
+        let native = invoke_value::<i32>(api, team_controller, "GetTeamIndex")
+            .map_err(|error| format!("terrain GetTeamIndex: {error}"))?;
+        Some(u32::try_from(native).map_err(|_| format!("invalid terrain team index {native}"))?)
+    };
+    let radius = invoke_value::<super::FixedPoint>(api, item, "GetRange")
+        .map_err(|error| format!("terrain GetRange: {error}"))?
+        .raw;
     let by = source
         .or_else(|| {
             capture
@@ -801,62 +846,77 @@ pub(super) fn terrain_birth(
             .ok_or("converted fire has no originating oil")?;
         TerrainSource::Ignited { by, oil }
     } else {
-        let owner = by.resolve(capture)?;
-        let (origin, oil) = match owner.kind {
-            ObjectKind::BattleSkill => (
-                TerrainOrigin::BattleSkill {
-                    skill_id: owner.id,
-                    sub_index,
-                },
-                OilOrigin::BattleSkill {
-                    skill_id: owner.id,
-                    sub_index,
-                },
-            ),
-            ObjectKind::Unit => (TerrainOrigin::Unit { owner }, OilOrigin::Unit { owner }),
-            _ => return Err("invalid terrain creator".into()),
-        };
         if kind == TerrainType::Oil {
-            capture.provenance.oils.insert(key, oil);
+            capture
+                .provenance
+                .oils
+                .insert(key, OilSource::Pending { by, sub_index });
         }
-        TerrainSource::Direct(origin)
+        TerrainSource::Direct { by, sub_index }
     };
+    let terrain_id = allocate(&mut capture.next_terrain_id, "terrain")?;
+    capture.terrain_ids.insert(pointer, terrain_id);
+    if let Some(team_id) = team_id {
+        capture
+            .object_teams
+            .insert(ObjectRef::new(ObjectKind::Terrain, terrain_id), team_id);
+    }
     capture
         .provenance
         .terrain_sources
-        .insert(item as usize, source);
+        .insert(terrain_id, source);
+    capture.terrain_births.push(super::TerrainBirth {
+        terrain_id,
+        team_id,
+        terrain_type: kind,
+        position,
+        radius,
+    });
     Ok(())
 }
 
-pub(super) fn terrains(state: &mut CaptureState, terrains: &[TerrainState]) -> Result<(), String> {
-    for terrain in terrains {
-        if terrain.terrain_id <= state.provenance.identities.terrains.len() as u64 {
-            continue;
-        }
-        let pointer = state
-            .terrain_ids
-            .iter()
-            .find_map(|(&ptr, &id)| (id == terrain.terrain_id).then_some(ptr))
-            .ok_or("terrain ID lost")?;
+pub(super) fn terrains(
+    state: &mut CaptureState,
+    births: &[super::TerrainBirth],
+) -> Result<(), String> {
+    for birth in births {
         let source = state
             .provenance
             .terrain_sources
-            .remove(&pointer)
+            .remove(&birth.terrain_id)
             .ok_or("missing terrain creation boundary")?;
         let origin = match source {
-            TerrainSource::Direct(origin) => origin,
-            TerrainSource::Ignited { by, oil } => TerrainOrigin::IgnitedOil {
-                ignited_by: by.resolve(state)?,
-                oil_origin: oil,
-            },
+            TerrainSource::Direct { by, sub_index } => {
+                resolve_direct_origin(by.resolve(state)?, sub_index)?
+            }
+            TerrainSource::Ignited { by, oil } => {
+                let oil_origin = match oil {
+                    OilSource::Known(origin) => origin,
+                    OilSource::Pending { by, sub_index } => {
+                        resolve_oil_origin(by.resolve(state)?, sub_index)?
+                    }
+                };
+                TerrainOrigin::IgnitedOil {
+                    ignited_by: by.resolve(state)?,
+                    oil_origin,
+                }
+            }
         };
         state.provenance.identities.terrains.push(TerrainIdentity {
             origin,
-            team_id: terrain.team_id,
-            terrain_id: terrain.terrain_id,
-            terrain_type: terrain.terrain_type,
+            team_id: birth.team_id,
+            terrain_id: birth.terrain_id,
+            terrain_type: birth.terrain_type,
         });
     }
+    // Resolve pending oil providers before a creator unit pointer can be reused.
+    let mut oils = std::mem::take(&mut state.provenance.oils);
+    for oil in oils.values_mut() {
+        if let OilSource::Pending { by, sub_index } = *oil {
+            *oil = OilSource::Known(resolve_oil_origin(by.resolve(state)?, sub_index)?);
+        }
+    }
+    state.provenance.oils = oils;
     // Keep the initializing effect even if its terrain later disappears
     // and the pointer is recycled before the next periodic hit.
     let mut effects = std::mem::take(&mut state.provenance.buff_effects);
