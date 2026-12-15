@@ -1,0 +1,40 @@
+# Blue's Incendiary Bomb lands its third fire on the fight's final tick (71),
+# dealing 54 damage to blue's surviving Marksman (`source = terrain(3)`) before
+# RangeItemController.OnExitFight removes the fire (`round_expired`) in the
+# same tick.
+#
+# Fire 3 keeps its creation-order identity and emits both `terrain_created`
+# and `terrain_removed` without a state row.
+
+kind: fight
+source: game
+map_id: 1021
+seed: 4242
+round: 1
+blue:
+  units:
+  - {name: marksman, index: 0, position: {x: -10, y: -140}}
+  - {name: marksman, index: 1, position: {x: 10, y: -140}}
+  battle_skills:
+  - {name: incendiary_bomb, positions: [{x: 125, y: -122}, {x: -235, y: -122}]}
+red:
+  units:
+  - {name: marksman, index: 0, position: {x: 50, y: -40}}
+outcome:
+  blue: {core_damage: 0}
+  red:
+    core_damage: 100
+    units:
+    - {index: 0, exp: 200}
+asserts:
+- sql: |
+    SELECT tick, type, object__id, source__kind, source__id, target__id, terrain_type, amount, reason
+    FROM events
+    WHERE tick = 71 AND ((object__kind = 'terrain' AND object__id = 3) OR (source__kind = 'terrain' AND source__id = 3))
+    ORDER BY ordinal;
+  rows:
+  - [71, damage, null, terrain, 3, 2, null, 54, null]
+  - [71, terrain_created, 3, battle_skill, 1, null, fire, null, null]
+  - [71, terrain_removed, 3, null, null, null, null, null, 1]
+ticks: 71
+hash: 29:9c1a283a72dd82d40eede4bc44047d2bf3d67cc3d0659db1d14dce7eaced99ba

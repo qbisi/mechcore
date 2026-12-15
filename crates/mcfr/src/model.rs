@@ -14,7 +14,7 @@ pub const MCFR_FORMAT: &str = "0.29.0";
 /// `n` as `0.n.0`, the form used while this was the format's number.
 macro_rules! hash_profile {
     () => {
-        "28"
+        "29"
     };
 }
 pub(crate) use hash_profile;

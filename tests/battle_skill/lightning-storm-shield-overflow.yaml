@@ -61,4 +61,4 @@ asserts:
   - [132, damage, unit, 12, 2000, null, battle_skill, 2, null, null, null]
   - [132, buff_applied, unit, 12, null, null, battle_skill, 2, null, null, null]
 ticks: 820
-hash: 28:5a218914ce79f96a156e28f6a536fcaf5d3894c8f987c8a10cff3c7675ffd855
+hash: 29:35aa6009227a95d05a528bdac6524e5963910df8f3f46e87be3e42e606131806

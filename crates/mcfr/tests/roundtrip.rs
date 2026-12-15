@@ -694,12 +694,12 @@ fn the_result_hash_is_golden() {
     let hashes = hash_tick(&context(), state(75), &damage_events());
     assert_eq!(
         hashes.result_hash,
-        "bce58666fc8acb152965bdb6c3b30a8d4a73ad68ada496946bd5ca4de1c2956c"
+        "d3c98b8ab276a102cdcb23d4fe6707a9be58b6f18936e5b40fc21f8e9f32fc93"
     );
 }
 
 #[test]
-fn profile_28_omits_only_the_four_default_fields() {
+fn profile_29_omits_only_the_four_default_fields() {
     let mut snapshot = state(75);
     snapshot.live_units[1].formation_id = None;
     snapshot.rebirths[0].follow_target = None;
@@ -1571,6 +1571,108 @@ fn terrain_events_round_trip() {
         .unwrap();
     assert!(batch.column_by_name("source").unwrap().is_valid(0));
     assert!(batch.column_by_name("source").unwrap().is_null(2));
+}
+
+#[test]
+fn fleeting_parent_fire_igniting_surviving_fire_round_trips_and_lifecycle_errors_fail() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("fleeting-fire-chain.mcfr");
+    let parent = ObjectRef::new(ObjectKind::Terrain, 1);
+    let child = ObjectRef::new(ObjectKind::Terrain, 2);
+    let fire_state = |terrain_id, position, limit: Option<i32>| TerrainState {
+        terrain_id,
+        team_id: Some(1),
+        terrain_type: TerrainType::Fire,
+        position,
+        radius: 40_i64 << 32,
+        grid: None,
+        remaining_rounds: None,
+        logic_lifetime: limit.map(|limit| TerrainLogicLifetime { elapsed: 0, limit }),
+        applications: Vec::new(),
+    };
+    let events = TransitionEvents {
+        events: vec![
+            Event {
+                subject: Some(parent),
+                source: Some(ObjectRef::new(ObjectKind::Unit, 2)),
+                source_team_id: Some(1),
+                target: None,
+                payload: EventPayload::TerrainCreated {
+                    team_id: Some(1),
+                    terrain_type: TerrainType::Fire,
+                    position: QVec3 { x: 8, y: 0, z: 12 },
+                    radius: 40_i64 << 32,
+                },
+            },
+            Event {
+                subject: Some(child),
+                source: Some(parent),
+                source_team_id: Some(1),
+                target: None,
+                payload: EventPayload::TerrainCreated {
+                    team_id: Some(1),
+                    terrain_type: TerrainType::Fire,
+                    position: QVec3 { x: 16, y: 0, z: 24 },
+                    radius: 40_i64 << 32,
+                },
+            },
+            Event {
+                subject: Some(parent),
+                source: None,
+                source_team_id: None,
+                target: None,
+                payload: EventPayload::TerrainRemoved {
+                    position: QVec3 { x: 8, y: 0, z: 12 },
+                    reason: TerrainRemovedReason::GridDepleted,
+                },
+            },
+        ],
+    };
+    let mut snapshot = state(75);
+    snapshot.terrains = vec![fire_state(2, QVec3 { x: 16, y: 0, z: 24 }, Some(700))];
+    let mut manifest = identities(&state(75));
+    manifest.terrains = vec![
+        TerrainIdentity {
+            terrain_id: 1,
+            team_id: Some(1),
+            terrain_type: TerrainType::Fire,
+            origin: TerrainOrigin::Unit {
+                owner: ObjectRef::new(ObjectKind::Unit, 2),
+            },
+        },
+        TerrainIdentity {
+            terrain_id: 2,
+            team_id: Some(1),
+            terrain_type: TerrainType::Fire,
+            origin: TerrainOrigin::IgnitedOil {
+                ignited_by: parent,
+                oil_origin: mechcore_mcfr::OilOrigin::Unit {
+                    owner: ObjectRef::new(ObjectKind::Unit, 2),
+                },
+            },
+        },
+    ];
+    let mut writer =
+        McfrWriter::create(&path, Producer::Game, game_build(), &context(), &layout()).unwrap();
+    writer.append_tick(snapshot.clone(), &events).unwrap();
+    writer.finish(&test_settlement(), &manifest).unwrap();
+    let reader = McfrReader::open(&path).unwrap();
+    assert_eq!(reader.events(1).unwrap(), events);
+    assert_eq!(reader.identities().terrains, manifest.terrains);
+
+    // A terrain removed on a tick must not remain present in that tick's snapshot.
+    let mut bad_snapshot = snapshot;
+    bad_snapshot
+        .terrains
+        .insert(0, fire_state(1, QVec3 { x: 8, y: 0, z: 12 }, None));
+    let mut bad_writer =
+        McfrWriter::in_memory(Producer::Game, game_build(), &context(), &layout()).unwrap();
+    bad_writer.append_tick(bad_snapshot, &events).unwrap();
+    assert!(
+        bad_writer
+            .finish_in_memory(test_settlement(), manifest)
+            .is_err()
+    );
 }
 
 #[test]

@@ -96,4 +96,4 @@ outcome:
     - {source: contraption, index: 0, retained: false}
     - {source: contraption, index: 1, retained: false}
 ticks: 1105
-hash: 28:45553c29061c4cb6c7fea0d63fca37cb97ef0ca1f947a96ffdcfc193d7896376
+hash: 29:ba7f2a2056a5699192334e8339c3b8d226aa65aa0e8ad5c560a914fdf912a042

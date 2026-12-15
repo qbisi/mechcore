@@ -2081,18 +2081,6 @@ impl Simulation {
         }
         self.shield.publish(step == 0, &mut events)?;
         events.extend(self.take_terrain_events());
-        // A terrain can apply its first buff before the snapshot numbers it.
-        for event in &mut events {
-            if let Some(source) = &mut event.source
-                && source.kind == ObjectKind::Terrain
-            {
-                source.id = *self
-                    .terrain
-                    .ids
-                    .get(&source.id)
-                    .ok_or_else(|| Error::new("terrain source disappeared before numbering"))?;
-            }
-        }
         // The Adapter resolves projectile trace owners after reading this
         // boundary's live units. Dead owners keep their last observed side,
         // even when death returned the native actor to its original side.

@@ -92,4 +92,4 @@ asserts:
   - [136, 3, idle, 2, attack, null, unit, 2, unit, 2, 0, 1]
   - [136, 3, idle, 3, cooling, null, null, null, building, 1, -1, 0]
 ticks: 2360
-hash: 28:dc6f2e6150531ed31bfdad0b1c6a178526f7feba50f956aacb5f56e5a4b0e64f
+hash: 29:ada9476c9ba109f14bf5a9417c3b9aa8d3fb855add85bdb360ff03541b78c4e4

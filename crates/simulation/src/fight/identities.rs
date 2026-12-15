@@ -175,8 +175,6 @@ impl Simulation {
                     }
                     if ignited_by.kind == ObjectKind::Unit {
                         ignited_by.id = numbering.unit(ignited_by.id);
-                    } else if ignited_by.kind == ObjectKind::Terrain {
-                        ignited_by.id = self.terrain.ids[&ignited_by.id];
                     }
                 }
                 _ => {}

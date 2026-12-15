@@ -80,4 +80,4 @@ asserts:
   - [62, unit_died, 17, null, battle_skill, 2]
   - [62, unit_died, 20, null, battle_skill, 2]
 ticks: 448
-hash: 28:0fb0203b36782e9d953d3e2abb9ea55a414b52bf1c1b8ec657e3bd793cb6ea85
+hash: 29:ff0a55bfb947d1ac4f2e8da7c178358a23aeb715a1d07cca56fcc4c931cbdab1

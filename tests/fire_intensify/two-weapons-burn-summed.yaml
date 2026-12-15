@@ -30,13 +30,13 @@ asserts:
     SELECT t.terrain_id, q32(t.radius), t.logic_lifetime__limit, t.terrain_type
     FROM terrains t
     WHERE
-      t.terrain_id IN (1, 3)
+      t.terrain_id IN (1, 2)
       AND t.tick
       = (SELECT min(tick) FROM terrains u WHERE u.terrain_id = t.terrain_id)
     ORDER BY
       t.terrain_id;
   rows:
   - [1, 36.0, 480, fire]
-  - [3, 18.0, null, oil]
+  - [2, 18.0, null, oil]
 ticks: 435
-hash: 28:0505c90fd9ffd2078ef709073f88ec69ba4aecc7223755b98f6ed712e1b26529
+hash: 29:af36155370d95c93372a97aa93b2df1c16493b2f79e7a0aad7925ff1f8b01021

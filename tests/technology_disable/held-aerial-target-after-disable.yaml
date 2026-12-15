@@ -45,4 +45,4 @@ outcome:
     shields:
     - {source: contraption, index: 0, retained: false}
 ticks: 1139
-hash: 28:15e68f8d220d16a720910df6175a57621371edc0503d80e8ac086ef4f6d2016f
+hash: 29:1dacc56b9be9970b7d420e45fb83f9e794be2b2dbf2a9814e4099daff88293d3

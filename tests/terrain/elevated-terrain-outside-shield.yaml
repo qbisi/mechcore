@@ -49,12 +49,12 @@ outcome:
 asserts:
 - sql: |
     SELECT terrain_type, position__y FROM terrains
-    WHERE tick = 670 AND terrain_id = 28;
+    WHERE tick = 670 AND terrain_id = 38;
   rows:
   - [oil, 169985978803]
 - sql: |
     SELECT value FROM terrains__grid__rows
-    WHERE tick = 670 AND terrain_id = 28 ORDER BY ordinal;
+    WHERE tick = 670 AND terrain_id = 38 ORDER BY ordinal;
   rows:
   - [16]
   - [96]
@@ -64,4 +64,4 @@ asserts:
   - [0]
   - [0]
 ticks: 1402
-hash: 28:cb9c3da421ecc7504000d7a530a994f05ae1da4bee26e1d4d9485633ac9a9d99
+hash: 29:acafc460e47c91cbd729f0681cde2a0f48757225fbf47ceba273ba96d4e7e2c8

@@ -1,0 +1,56 @@
+# Blue's Fire Badger ignites a standing oil line on tick 6 while red's
+# Fire Extinguisher Hounds stand on the first converted fire.
+#
+# Fire 8 ignites the next oil into fire 9 (`source = terrain(8)`) and is then
+# depleted by Fire Extinguisher (`grid_depleted`) later in tick 6 while fire 9
+# survives. Fire 8 keeps its creation-order identity and emits both
+# `terrain_created` and `terrain_removed` without a state row.
+
+kind: fight
+source: game
+map_id: 1021
+seed: 4242
+round: 2
+blue:
+  units:
+  - {name: fire_badger, index: 0, position: {x: 5, y: -40}}
+  battle_skills:
+  - {name: sticky_oil_bomb, standing: {control_points: [{x: 0, y: 20}, {x: 120, y: 20}]}}
+red:
+  techs:
+    hound: [fire_extinguisher]
+  units:
+  - {name: hound, index: 0, position: {x: 0, y: -30}}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 200}
+  red: {core_damage: 201}
+asserts:
+- sql: |
+    SELECT tick, type, object__id, source__kind, source__id, terrain_type, reason
+    FROM events
+    WHERE tick = 6 AND object__kind = 'terrain' AND object__id IN (8, 9)
+    ORDER BY ordinal;
+  rows:
+  - [6, terrain_created, 8, unit, 3, fire, null]
+  - [6, terrain_created, 9, terrain, 8, fire, null]
+  - [6, terrain_removed, 8, null, null, null, 2]
+- sql: |
+    SELECT terrain_id, terrain_type
+    FROM terrains
+    WHERE tick = 6 AND terrain_id IN (8, 9)
+    ORDER BY terrain_id;
+  rows:
+  - [9, fire]
+- sql: |
+    SELECT terrain_id, terrain_type, origin, ignited_by__kind, ignited_by__id
+    FROM identities_terrains
+    WHERE terrain_id IN (8, 9)
+    ORDER BY terrain_id;
+  rows:
+  - [8, fire, ignited_oil, unit, 3]
+  - [9, fire, ignited_oil, terrain, 8]
+ticks: 126
+hash: 29:971668702205d52b9015e8b533c77e3d5ab25fdaef5b8deb8d38af6cc5912753
