@@ -2080,7 +2080,8 @@ impl Simulation {
             }
         }
         self.shield.publish(step == 0, &mut events)?;
-        events.extend(self.take_terrain_events());
+        let terrain_events = self.take_terrain_events(&events)?;
+        events.extend(terrain_events);
         // A terrain can apply its first buff before the snapshot numbers it.
         for event in &mut events {
             if let Some(source) = &mut event.source

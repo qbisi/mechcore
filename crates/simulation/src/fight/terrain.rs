@@ -13,7 +13,8 @@
 //! terrains, so the events come last in their tick: the made ones, then the
 //! gone ones, each in identity order. It names a terrain the first time a
 //! snapshot holds it, controller by controller in the system's order and
-//! item by item, so a terrain made and gone within one tick is never named.
+//! item by item; a terrain made and gone within one tick is named only when a
+//! surviving terrain's origin or a tick event references it as a source.
 
 use super::*;
 use crate::{
@@ -306,7 +307,7 @@ impl Simulation {
                     .round = 1;
             }
         }
-        let _ = self.take_terrain_events();
+        let _ = self.take_terrain_events(&[])?;
         Ok(())
     }
 
@@ -681,8 +682,13 @@ impl Simulation {
     /// The tick's terrain events, as a recording finds them at its end: the
     /// terrains its snapshot holds are named, the new ones in terrain-tag
     /// order, and set against the last snapshot's, the made and then the
-    /// gone.
-    pub(in crate::fight) fn take_terrain_events(&mut self) -> Vec<Event> {
+    /// gone. A terrain that left its controller before the snapshot saw it is
+    /// also named (with its creation and removal) when a surviving terrain's
+    /// origin or one of the tick's events references it as a source.
+    pub(in crate::fight) fn take_terrain_events(
+        &mut self,
+        tick_events: &[Event],
+    ) -> Result<Vec<Event>> {
         // The recorder asks GetRangeItemController for each enum tag, not
         // the system's update order: acid precedes sand fog when both appear
         // in one snapshot, although sand fog updates first.
@@ -693,49 +699,22 @@ impl Simulation {
             .flat_map(|controller| controller.items.iter().copied())
             .collect::<Vec<_>>();
         let mut created = Vec::new();
+        let mut transient_removed = Vec::new();
         for &key in &holding {
-            if self.terrain.ids.contains_key(&key) {
-                continue;
+            self.register_terrain(key, &holding, &mut created, &mut transient_removed)?;
+        }
+        for event in tick_events {
+            if let Some(source) = event.source
+                && source.kind == ObjectKind::Terrain
+            {
+                self.register_terrain(source.id, &holding, &mut created, &mut transient_removed)?;
             }
-            self.terrain.next_id += 1;
-            let id = self.terrain.next_id;
-            self.terrain.ids.insert(key, id);
-            let terrain = &self.terrain.terrains[&key];
-            self.manifest.terrains.push(TerrainIdentity {
-                terrain_id: id,
-                team_id: Some(terrain.team),
-                terrain_type: terrain_type(terrain.spec.kind),
-                origin: terrain.origin,
-            });
-            let source = match terrain.origin {
-                TerrainOrigin::Unit { owner } => Some(owner),
-                TerrainOrigin::BattleSkill { skill_id, .. } => {
-                    Some(ObjectRef::new(ObjectKind::BattleSkill, skill_id))
-                }
-                TerrainOrigin::StandingOil { .. } => None,
-                TerrainOrigin::IgnitedOil { ignited_by, .. } => Some(ignited_by),
-            };
-            created.push(event(
-                Some(ObjectRef::new(ObjectKind::Terrain, id)),
-                source,
-                Some(terrain.team),
-                None,
-                EventPayload::TerrainCreated {
-                    team_id: Some(terrain.team),
-                    terrain_type: terrain_type(terrain.spec.kind),
-                    position: QVec3 {
-                        x: terrain.x_q32,
-                        y: terrain.y_q32,
-                        z: terrain.z_q32,
-                    },
-                    radius: terrain.spec.radius_q32,
-                },
-            ));
         }
         let mut removed = std::mem::take(&mut self.terrain.seen)
             .into_iter()
             .filter(|key| !holding.contains(key))
             .map(|key| (self.terrain.ids[&key], key))
+            .chain(transient_removed)
             .collect::<Vec<_>>();
         removed.sort_unstable();
         let removed = removed.into_iter().map(|(id, key)| {
@@ -762,7 +741,70 @@ impl Simulation {
         });
         let events = created.into_iter().chain(removed).collect();
         self.terrain.seen = holding;
-        events
+        Ok(events)
+    }
+
+    /// Numbers a terrain the first time it is observed, recursively numbering
+    /// any terrain igniter first so `ignited_by.id < terrain_id` holds. If the
+    /// terrain already left its controller before the snapshot, it is also
+    /// queued for `TerrainRemoved` on this tick.
+    fn register_terrain(
+        &mut self,
+        key: u64,
+        holding: &[u64],
+        created: &mut Vec<Event>,
+        transient_removed: &mut Vec<(u64, u64)>,
+    ) -> Result<u64> {
+        if let Some(&id) = self.terrain.ids.get(&key) {
+            return Ok(id);
+        }
+        let Some(terrain) = self.terrain.terrains.get(&key) else {
+            return Err(Error::new("terrain source disappeared before numbering"));
+        };
+        let origin = terrain.origin;
+        if let TerrainOrigin::IgnitedOil { ignited_by, .. } = origin
+            && ignited_by.kind == ObjectKind::Terrain
+        {
+            self.register_terrain(ignited_by.id, holding, created, transient_removed)?;
+        }
+        self.terrain.next_id += 1;
+        let id = self.terrain.next_id;
+        self.terrain.ids.insert(key, id);
+        let terrain = &self.terrain.terrains[&key];
+        self.manifest.terrains.push(TerrainIdentity {
+            terrain_id: id,
+            team_id: Some(terrain.team),
+            terrain_type: terrain_type(terrain.spec.kind),
+            origin: terrain.origin,
+        });
+        let source = match terrain.origin {
+            TerrainOrigin::Unit { owner } => Some(owner),
+            TerrainOrigin::BattleSkill { skill_id, .. } => {
+                Some(ObjectRef::new(ObjectKind::BattleSkill, skill_id))
+            }
+            TerrainOrigin::StandingOil { .. } => None,
+            TerrainOrigin::IgnitedOil { ignited_by, .. } => Some(ignited_by),
+        };
+        created.push(event(
+            Some(ObjectRef::new(ObjectKind::Terrain, id)),
+            source,
+            Some(terrain.team),
+            None,
+            EventPayload::TerrainCreated {
+                team_id: Some(terrain.team),
+                terrain_type: terrain_type(terrain.spec.kind),
+                position: QVec3 {
+                    x: terrain.x_q32,
+                    y: terrain.y_q32,
+                    z: terrain.z_q32,
+                },
+                radius: terrain.spec.radius_q32,
+            },
+        ));
+        if !holding.contains(&key) {
+            transient_removed.push((id, key));
+        }
+        Ok(id)
     }
 
     /// `RangeItemSystem.Update`: each controller holding items, in the

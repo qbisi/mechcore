@@ -556,3 +556,61 @@ red:
     assert_eq!(result.identities_equal, Some(false));
     assert!(!result.equal);
 }
+
+#[test]
+fn terrain_extinguished_before_snapshot_retains_identity_for_ignited_oil() {
+    let layout = br#"{
+  "kind": "layout",
+  "map_id": 1012,
+  "seed": 1039410643,
+  "round": 4,
+  "blue": {
+    "techs": {
+      "phantom_ray": ["ground_targeting", "sticky_oil_bomb"]
+    },
+    "units": [
+      {"name": "marksman", "index": 0, "position": {"x": -270, "y": -190}, "level": 2},
+      {"name": "marksman", "index": 1, "position": {"x": -80, "y": -180}},
+      {"name": "marksman", "index": 2, "position": {"x": -160, "y": -190}},
+      {"name": "crawler", "index": 5, "position": {"x": -90, "y": -285}, "rotated": true},
+      {"name": "crawler", "index": 6, "position": {"x": -125, "y": -190}},
+      {"name": "phantom_ray", "index": 8, "position": {"x": -75, "y": -200}},
+      {"name": "fang", "index": 10, "position": {"x": -140, "y": -225}, "rotated": true},
+      {"name": "phantom_ray", "index": 12, "position": {"x": -15, "y": -200}},
+      {"name": "fire_badger", "index": 13, "position": {"x": -75, "y": -160}},
+      {"name": "fire_badger", "index": 14, "position": {"x": 15, "y": -40}},
+      {"name": "fang", "index": 15, "position": {"x": 140, "y": -235}, "rotated": true}
+    ]
+  },
+  "red": {
+    "techs": {
+      "hound": ["fire_extinguisher"],
+      "centurion": ["range_enhancement"]
+    },
+    "units": [
+      {"name": "crawler", "index": 1, "position": {"x": 0, "y": -225}, "rotated": true},
+      {"name": "crawler", "index": 2, "position": {"x": 120, "y": -225}, "level": 2, "rotated": true},
+      {"name": "sabertooth", "index": 3, "position": {"x": 85, "y": -135}},
+      {"name": "hound", "index": 5, "position": {"x": -120, "y": -190}},
+      {"name": "hound", "index": 6, "position": {"x": 120, "y": -190}},
+      {"name": "centurion", "index": 7, "position": {"x": 115, "y": -165}, "level": 2},
+      {"name": "centurion", "index": 9, "position": {"x": 165, "y": -165}},
+      {"name": "hound", "index": 13, "position": {"x": 0, "y": -190}}
+    ]
+  }
+}"#;
+    let directory = tempfile::tempdir().unwrap();
+    let output = directory.path().join("ignited-oil.mcfr");
+    let result =
+        mechcore_simulation::simulate_document(layout, Record::File(&output), None).unwrap();
+    assert_eq!(result.end_reason, "natural_module_drain");
+    let reader = McfrReader::open(&output).unwrap();
+    let has_terrain_ignited_oil = reader.identities().terrains.iter().any(|terrain| {
+        matches!(
+            terrain.origin,
+            TerrainOrigin::IgnitedOil { ignited_by, .. }
+                if ignited_by.kind == ObjectKind::Terrain && ignited_by.id < terrain.terrain_id
+        )
+    });
+    assert!(has_terrain_ignited_oil);
+}
