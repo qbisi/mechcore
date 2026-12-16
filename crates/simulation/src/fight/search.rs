@@ -1081,24 +1081,16 @@ pub(in crate::fight) struct SearchScratch {
 }
 
 /// Standalone weapons share the owner's main skill reference. Each
-/// scores from its own facing and arc, even at the same attack range.
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+/// scores from its own facing, arc and range delta, and a unit whose
+/// selector turned to life priority reads live coordinates and life
+/// during the actor loop rather than the tick-start snapshot.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct PreparedSearchSource {
     team: u32,
     attack_range: i64,
+    child_range: i64,
     rotation: i64,
     window: Option<(i64, i64)>,
-}
-
-impl From<&super::attacker::Attacker<'_>> for PreparedSearchSource {
-    fn from(source: &super::attacker::Attacker<'_>) -> Self {
-        Self {
-            team: source.team,
-            attack_range: source.attack_range,
-            rotation: source.query_rotation_q32,
-            window: source.rotation_window_q32,
-        }
-    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -1182,8 +1174,29 @@ const PREPARED_SEARCH_MIN_TASKS: usize = 48;
 const PREPARED_SEARCH_MIN_LEN: usize = 16;
 
 impl Simulation {
+    fn prepared_search_source(
+        &self,
+        id: u64,
+        source: &super::attacker::Attacker<'_>,
+    ) -> PreparedSearchSource {
+        let child_range = if self.actors[&id].skills.main.standalone() {
+            source
+                .attack_range
+                .saturating_sub(self.main_attack_range(id))
+        } else {
+            0
+        };
+        PreparedSearchSource {
+            team: source.team,
+            attack_range: source.attack_range,
+            child_range,
+            rotation: source.query_rotation_q32,
+            window: source.rotation_window_q32,
+        }
+    }
+
     /// Spare workers can score eligible main skills from the tick snapshot.
-    /// A team or weapon frame change falls back to the serial scorer.
+    /// A team, life-priority, or weapon frame change falls back to the serial scorer.
     #[cfg(feature = "parallel")]
     pub(in crate::fight) fn precompute_prepared_searches(
         &mut self,
@@ -1202,6 +1215,7 @@ impl Simulation {
             .filter_map(|(&id, actor)| {
                 if !actor.alive()
                     || actor.travelling
+                    || actor.life_priority
                     || !actor.skills_active
                     || !actor.skills.main.search_prepared
                 {
@@ -1252,7 +1266,7 @@ impl Simulation {
             .map_init(SearchScratch::default, |scratch, &id| {
                 let skill_ref = SkillRef::main(FightActorRef::Unit(id));
                 let source = self.skill_attacker(skill_ref)?;
-                if !source.searches {
+                if !source.searches || source.life_priority {
                     return None;
                 }
                 let (nearest_actor, scoring) =
@@ -1262,7 +1276,7 @@ impl Simulation {
                     PreparedSearchResult {
                         nearest_actor,
                         scoring,
-                        source: PreparedSearchSource::from(&source),
+                        source: self.prepared_search_source(id, &source),
                     },
                 ))
             })
@@ -1719,12 +1733,13 @@ impl Simulation {
         }
         if prepared {
             let cached = if source.skill.slot == SkillSlot::Main
+                && !source.life_priority
                 && self.prepared_search_cache.team_change_epoch == self.team_change_epoch
                 && let FightActorRef::Unit(id) = source.owner
             {
                 self.prepared_search_cache
                     .get(id)
-                    .filter(|entry| entry.source == PreparedSearchSource::from(source))
+                    .filter(|entry| entry.source == self.prepared_search_source(id, source))
             } else {
                 None
             };
@@ -2628,7 +2643,7 @@ mod cache_tests {
         let entry = PreparedSearchResult {
             nearest_actor,
             scoring,
-            source: PreparedSearchSource::from(&source),
+            source: sim.prepared_search_source(1, &source),
         };
         sim.prepared_search_cache.insert(1, entry);
         // The other slots share the main skill reference and range. One
@@ -2640,6 +2655,68 @@ mod cache_tests {
             let (chosen, _) = sim.perform_normal_skill_search(&slot, &order, true, &mut scratch);
             assert_eq!(chosen, Some(unit_target(3)), "rotation {rotation}");
         }
+    }
+
+    #[cfg(feature = "parallel")]
+    #[test]
+    fn prepared_search_cache_skips_life_priority_and_checks_standalone_child_range() {
+        use crate::fight::tests::{
+            placement, raw_test_simulation, set_actor_position, test_placement, unit_target,
+        };
+
+        let config = SimulationConfig::load().unwrap();
+        let layout = CompiledLayout::of_units(
+            1,
+            vec![
+                placement(0, "war_factory", 0, 0, 0),
+                test_placement(1, 0, 0, 50),
+                test_placement(1, 1, 0, 60),
+            ],
+        );
+        let mut sim = raw_test_simulation(&layout, &config, 7);
+        for (id, x, z) in [(1, 0, 0), (2, 0, 50_000), (3, 0, 60_000)] {
+            set_actor_position(sim.actors.get_mut(&id).unwrap(), x, z);
+        }
+        sim.actors.get_mut(&2).unwrap().life = 100;
+        sim.actors.get_mut(&3).unwrap().life = 10_000;
+        sim.refresh_target_query_snapshot();
+        sim.prepared_target_quadtrees
+            .clone_from(&sim.target_quadtrees);
+        let order = sim.target_search_order();
+        let mut scratch = SearchScratch::default();
+
+        // Populate cache while life_priority is false (picks nearer unit 2).
+        let cached = {
+            let source = sim.attacker(unit_target(1)).unwrap();
+            let (nearest_actor, scoring) =
+                sim.score_prepared_main_with_scratch(&source, &order, &mut scratch);
+            assert_eq!(scoring.best.unwrap().0, unit_target(2));
+            PreparedSearchResult {
+                nearest_actor,
+                scoring,
+                source: sim.prepared_search_source(1, &source),
+            }
+        };
+        sim.prepared_search_cache.insert(1, cached);
+
+        // Once life_priority activates, lookup must bypass the cache and pick
+        // the higher-life in-range target (unit 3).
+        let mut lp_source = sim.attacker(unit_target(1)).unwrap();
+        lp_source.life_priority = true;
+        let (chosen, _) = sim.perform_normal_skill_search(&lp_source, &order, true, &mut scratch);
+        assert_eq!(chosen, Some(unit_target(3)));
+
+        // Standalone child_range mismatch must also miss a slot-0 cache entry
+        // even if the slot's attack_range equals the cached slot-0 attack_range.
+        let mut child_entry = cached;
+        child_entry.source.child_range = 10_000;
+        sim.prepared_search_cache.insert(1, child_entry);
+        let source = sim.attacker(unit_target(1)).unwrap();
+        assert_ne!(
+            sim.prepared_search_source(1, &source),
+            child_entry.source,
+            "child_range must be part of the prepared search cache key"
+        );
     }
 
     #[test]
