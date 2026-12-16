@@ -556,3 +556,64 @@ red:
     assert_eq!(result.identities_equal, Some(false));
     assert!(!result.equal);
 }
+
+#[cfg(feature = "parallel")]
+#[test]
+fn prepared_search_parallel_matches_serial_when_turned_unit_regains_life_priority() {
+    use std::path::Path;
+    use std::sync::{Arc, atomic::AtomicUsize};
+
+    // An EMP'd Steel Ball with Fortified Target Lock is prepared at tick 61
+    // start while life_priority is disabled, then turned by Hackers in
+    // update_translations (clearing EMP and re-enabling life_priority) on the
+    // same tick that 72 Red Crawlers lose their lock and cross the parallel
+    // prepared-search threshold (48). Parallel precomputation must not cache
+    // its life_priority search before Team 0 updates (moving the Rhino into
+    // 45m range).
+    let layout = br"kind: layout
+map_id: 1021
+seed: 8
+round: 1
+blue:
+  techs:
+    steel_ball: [fortified_target_lock]
+    rhino: [mechanical_rage]
+  units:
+  - {name: steel_ball, index: 0, level: 1, position: {x: 5, y: -20}, source: joined}
+  - {name: steel_ball, index: 1, level: 2, position: {x: -45, y: -30}, source: joined}
+  - {name: steel_ball, index: 2, level: 2, position: {x: 55, y: -30}, source: joined}
+  - {name: fang, index: 3, position: {x: -45, y: -70}, source: joined}
+  - {name: rhino, index: 4, level: 3, position: {x: -5, y: -135}, source: joined}
+  - {name: marksman, index: 5, level: 1, position: {x: 260, y: -20}, source: joined}
+red:
+  techs:
+    arclight: [electromagnetic_shot]
+  units:
+  - {name: arclight, index: 0, position: {x: 0, y: -90}, source: joined}
+  - {name: hacker, index: 1, position: {x: -25, y: -65}, source: joined}
+  - {name: hacker, index: 2, position: {x: 25, y: -65}, source: joined}
+  - {name: crawler, index: 3, position: {x: 5, y: -20}, source: joined}
+  - {name: crawler, index: 4, position: {x: -255, y: -220}, source: joined}
+  - {name: crawler, index: 5, position: {x: -205, y: -220}, source: joined}
+  - {name: crawler, index: 6, position: {x: -255, y: -190}, source: joined}
+  - {name: arclight, index: 7, level: 2, position: {x: -260, y: -80}, source: joined}
+";
+    let path = Path::new("turned-life-priority-parallel.yaml");
+    let serial = mechcore_simulation::SimulationInput::from_yaml(path, layout)
+        .unwrap()
+        .run(Record::Hash, None, mechcore_simulation::Parallelism::Serial)
+        .unwrap();
+    let parallel = mechcore_simulation::SimulationInput::from_yaml(path, layout)
+        .unwrap()
+        .run(
+            Record::Hash,
+            None,
+            mechcore_simulation::Parallelism::Adaptive {
+                active_jobs: Arc::new(AtomicUsize::new(1)),
+                max_threads: 4,
+            },
+        )
+        .unwrap();
+    assert_eq!(parallel.steps, serial.steps);
+    assert_eq!(parallel.hashes, serial.hashes);
+}
