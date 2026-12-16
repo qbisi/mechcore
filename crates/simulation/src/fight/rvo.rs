@@ -535,6 +535,7 @@ impl<'a, 'w> NativeQuadtree<'a, 'w> {
         if node.child00 == node_index {
             let leaf_range_sq = q32_mul(distance, distance);
             let mut current = node.head;
+            let mut prev_returned_range_sq: Option<i64> = None;
             while let Some(candidate_index) = current {
                 let returned_range_sq = insert_neighbour(
                     state.agent,
@@ -544,12 +545,15 @@ impl<'a, 'w> NativeQuadtree<'a, 'w> {
                     &mut state.neighbours,
                     &mut state.neighbour_count,
                 );
-                let narrows_range = state.max_radius.is_none()
-                    || fpoint_less_than(returned_range_sq, state.max_radius_sq);
-                if narrows_range {
-                    let radius = fpcs_sqrt_fastest(returned_range_sq);
-                    state.max_radius = Some(radius);
-                    state.max_radius_sq = q32_mul(radius, radius);
+                if prev_returned_range_sq != Some(returned_range_sq) {
+                    prev_returned_range_sq = Some(returned_range_sq);
+                    let narrows_range = state.max_radius.is_none()
+                        || fpoint_less_than(returned_range_sq, state.max_radius_sq);
+                    if narrows_range {
+                        let radius = fpcs_sqrt_fastest(returned_range_sq);
+                        state.max_radius = Some(radius);
+                        state.max_radius_sq = q32_mul(radius, radius);
+                    }
                 }
                 current = self.next[candidate_index];
             }
@@ -647,16 +651,17 @@ const fn vec_has_nan(v: FixedVec2) -> bool {
 
 #[derive(Debug, Clone, Copy, Default)]
 struct VelocityObstacle {
+    // Hot align-8 rejection fields grouped together for cache locality in `obstacle_gradient`.
+    cutoff_line: FixedVec2,
+    cutoff_dir: FixedVec2,
     line1: FixedVec2,
-    line2: FixedVec2,
     dir1: FixedVec2,
+    line2: FixedVec2,
     dir2: FixedVec2,
     normal1: FixedVec2,
     normal2: FixedVec2,
     scaled_normal1: FixedVec2,
     scaled_normal2: FixedVec2,
-    cutoff_line: FixedVec2,
-    cutoff_dir: FixedVec2,
     circle_center: FixedVec2,
     radius: i64,
     scale: i64,
@@ -951,12 +956,26 @@ impl VelocityObstacle {
             }
         };
         let distance_to = Self::signed_distance_finite::<BOUNDED>;
+        let ge_zero = |d: i64| {
+            if BOUNDED {
+                d >= -43
+            } else {
+                fpoint_greater_or_equal(d, 0)
+            }
+        };
+        let gt_zero = |d: i64| {
+            if BOUNDED {
+                d > 43
+            } else {
+                fpoint_greater_than(d, 0)
+            }
+        };
         if self.colliding {
             let distance = distance_to(relative(self.line1), self.dir1);
-            if !fpoint_greater_or_equal(distance, 0) {
+            if !ge_zero(distance) {
                 return None;
             }
-            let (grad, weight) = if fpoint_greater_than(distance, 0) {
+            let (grad, weight) = if gt_zero(distance) {
                 (
                     self.scaled_normal1,
                     q32_mul(distance, self.scale).saturating_add(Q32_ONE),
@@ -977,12 +996,12 @@ impl VelocityObstacle {
         }
         let rel1 = relative(self.line1);
         let distance1 = distance_to(rel1, self.dir1);
-        if !fpoint_greater_or_equal(distance1, 0) {
+        if !ge_zero(distance1) {
             return None;
         }
         let rel2 = relative(self.line2);
         let distance2 = distance_to(rel2, self.dir2);
-        if !fpoint_greater_or_equal(distance2, 0) {
+        if !ge_zero(distance2) {
             return None;
         }
         if fpoint_greater_than(rel1.dot(self.dir1), 0) && fpoint_less_than(rel2.dot(self.dir2), 0) {
@@ -1005,7 +1024,7 @@ impl VelocityObstacle {
             ));
         }
         let (grad, weight) = if fpoint_less_than(distance1, distance2) {
-            if fpoint_greater_than(distance1, 0) {
+            if gt_zero(distance1) {
                 (
                     self.scaled_normal1,
                     q32_mul(distance1, self.scale).saturating_add(Q32_ONE),
@@ -1013,7 +1032,7 @@ impl VelocityObstacle {
             } else {
                 (self.normal1, distance1)
             }
-        } else if fpoint_greater_than(distance2, 0) {
+        } else if gt_zero(distance2) {
             (
                 self.scaled_normal2,
                 q32_mul(distance2, self.scale).saturating_add(Q32_ONE),
@@ -1240,6 +1259,9 @@ fn gradient_descent(
     // checks its changing point before using the same bounds.
     let bounded = obstacles.iter().all(VelocityObstacle::bounded);
     let (first_point, first_score) = trace(agent, obstacles, first, desired_velocity, bounded);
+    if first == second {
+        return first_point;
+    }
     let (second_point, second_score) = trace(agent, obstacles, second, desired_velocity, bounded);
     if fpoint_less_than(first_score, second_score) {
         first_point
@@ -1284,7 +1306,12 @@ fn trace(
         }
         if step_index + 1 < TRACE_STEP_WEIGHTS.len() {
             let step = q32_mul(weight, step_size);
-            point = point.add(gradient.normalized().mul(step));
+            let dir = gradient.normalized();
+            let next_point = point.add(dir.mul(step));
+            if next_point == point && (bounded || step == 0 || dir == FixedVec2::ZERO) {
+                break;
+            }
+            point = next_point;
         }
     }
     (best_point, best_score)
@@ -2012,5 +2039,28 @@ mod tests {
             DEFAULT_INVERSE_HORIZON,
             q32_div(Q32_ONE, DEFAULT_AGENT_TIME_HORIZON)
         );
+    }
+
+    #[test]
+    fn bounded_zero_comparisons_match_fpoint_tolerances() {
+        for d in [
+            -(1_i64 << 62),
+            -45,
+            -44,
+            -43,
+            -42,
+            -1,
+            0,
+            1,
+            42,
+            43,
+            44,
+            45,
+            1_i64 << 62,
+        ] {
+            assert_eq!(d >= -43, fpoint_greater_or_equal(d, 0));
+            assert_eq!(d > 43, fpoint_greater_than(d, 0));
+            assert_eq!(d <= 43, fpoint_less_or_equal(d, 0));
+        }
     }
 }
