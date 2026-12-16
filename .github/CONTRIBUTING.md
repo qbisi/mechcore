@@ -10,6 +10,7 @@ reproducible input. It has no owner, priority or status beyond open.
 | Unimplemented | `unimplemented` | An actual layout reaches a simulator branch that refuses an unimplemented mechanism or unsupported shape |
 | Divergence | `divergence` | The simulator fights differently from the game, or newly refuses a corpus round |
 | Match | `match` | A complete recorded match fails simulator verification; all its failures belong to one issue |
+| Perf | `perf` | A measured performance bottleneck, regression, or optimization target with reproducible timings or profile samples |
 
 A corpus measurement can establish a `divergence` when a commit fights a
 round wrong or newly refuses it. Findings of the same kind carry it too. A
@@ -55,6 +56,22 @@ An unimplemented issue closes with the fix's `Closes #n`, or as not planned
 when investigation establishes that the refusal is correct. A plan or an
 unimplemented report does not need the Finding template's admission tests.
 
+## Performance reports
+
+A `perf` issue records a measured performance bottleneck, regression, or
+optimization opportunity. Include the pinned commit, build profile (such as
+`--release` or `--profile profiling`), exact command, reproducible input or
+fixture, and baseline timings or profile samples (for example from
+`convert --profile`). A speculative micro-optimization found only by reading
+code without measurements does not qualify.
+
+A `perf` issue closes with the pull request's `Closes #n` once before/after
+measurements (including the `perf` workflow's base-vs-head comparison on
+PRs titled `perf:` / `perf(...):` or labelled `perf`) confirm the improvement
+while preserving simulation determinism, or as not planned if the gain does
+not justify the added complexity. Performance reports do not need the Finding
+template's admission tests.
+
 ## Admission
 
 A finding has to pass all four:
@@ -90,3 +107,32 @@ The first four close as completed; nothing else closes an issue, and none ages
 out. Copy the evidence to where it lands rather than linking back. A rules
 document or spec never cites an issue: an issue is not understood yet, and one
 that matters enough to cite has already earned its exit.
+
+## Interim Licensing & Contributions
+
+While `mechcore` is in its reverse-alignment and modularization transition
+phase, this repository remains *All Rights Reserved* (see [`LICENSE`](../LICENSE)).
+Once decoupling is complete—stripping reverse-alignment tooling, game-specific
+`catalogs/`, and `mechbench`, and moving catalogs and unit/card mechanics to
+external mods—the project will be **re-initialized with a fresh Git history**
+and released under OSI-approved open-source licenses:
+
+- **Core simulation, recording format, and mod/battle protocol crates**
+  (`mechcore-simulation`, `mechcore-engine`, `mechcore-mcfr`, etc.):
+  `MPL-2.0` (or `Apache-2.0`).
+- **Future decentralized battle node / arena server and top-level CLI**:
+  `AGPL-3.0`.
+
+By submitting a pull request during this interim phase, you agree that:
+
+1. You have the right to submit the contribution and grant the repository
+   maintainer permission to include it in this repository.
+2. Contributions solely to reverse-alignment tooling, `catalogs/`, or
+   `mechbench` will not carry over into the open-source repository.
+3. For contributions to core crates that carry forward, you grant permission
+   for your code to be carried into the re-initialized repository and
+   relicensed under the planned OSI-approved licenses above.
+4. Because individual commit history will not carry over after the repository
+   re-init, contributors whose code carries forward will be credited in a
+   `CONTRIBUTORS.md` / `NOTICE` file (and/or `Co-authored-by` trailers on the
+   initial commit).
