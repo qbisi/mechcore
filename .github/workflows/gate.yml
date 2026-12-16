@@ -41,8 +41,9 @@ jobs:
             exit 0
           }
 
-          number=$(gh api "repos/$REPOSITORY/commits/$HEAD_SHA/pulls" \
-            --jq 'map(select(.state == "open")) | first | .number // empty')
+          number=$(gh pr list --repo "$REPOSITORY" --state open --limit 100 \
+            --json number,headRefOid \
+            | jq -r --arg sha "$HEAD_SHA" 'map(select(.headRefOid == $sha)) | first | .number // empty')
           if [ -z "$number" ]; then
             echo "no open pull request has $HEAD_SHA at its head"
             exit 0
