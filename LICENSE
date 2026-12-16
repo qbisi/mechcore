@@ -1,0 +1,67 @@
+# Interim License and Project Statement — mechcore
+
+Copyright (c) 2026 qbisi. All Rights Reserved.
+
+## Philosophy and Vision
+
+`mechcore` is currently in an active research, reverse-alignment, and
+architectural transition phase.
+
+We deeply respect the original game developers' creativity as well as their
+ongoing dedication to crafting and promoting the game. The value of any
+derivative research or tooling is rooted in the vitality of the original game
+and its real player community—without an active player base, this project would
+lose much of its meaning.
+
+This project began with a simple curiosity: how far can AI go in complex
+tactical auto-battlers? Yet along the journey of dissecting mechanics and
+aligning simulation rules, a much broader possibility emerged. AI's growing
+presence across both the real world and games is undeniable. Rather than leaving
+it in a gray area, we want to channel it in a constructive direction.
+
+Everyone has their own way of enjoying a game. Core players who stay with
+competitive strategy games tend to embrace long-termism, finding fulfillment in
+deep mastery and steady improvement; meanwhile, casual players often enjoy
+watching high-level AI agents clash in unpredictable "arena spectacles."
+**Rankings are the crown of fair human competition, and players and Agents
+together form a living ecosystem.**
+
+Our long-term goal is to build an accessible reinforcement learning (RL)
+playground where anyone can explore the game's strategic depth, discover
+emergent variations, and watch Agents iterate and evolve—not to replace human
+players, but to empower every enthusiast to become a great "Pokémon trainer"
+for their own Agents.
+
+## Interim License Terms (All Rights Reserved)
+
+1. **No Open-Source License Granted Yet**: Until `mechcore` completes the
+   removal of reverse-alignment tools, proprietary game data, and UI components,
+   and finishes modularizing its simulation engine for external mods, all
+   original source code and documentation in this repository remain strictly
+   **All Rights Reserved**. No permission is granted to use, copy, modify,
+   redistribute, or create commercial derivative works without prior written
+   consent from the author.
+
+2. **Research and Educational Scope**: During this transitional phase, the
+   contents of this repository are made visible solely for personal technical
+   research, deterministic simulation verification, and reinforcement learning
+   study.
+
+3. **Ranked Play Boundary & Future Decentralized Arena**: Do not use any part
+   of this project for automated play or botting in the original game's ranked
+   matchmaking. While using a deterministic simulator inherently provides a
+   computational and analytical edge, `mechcore` does not access hidden or
+   unobservable game information, nor does it tamper with game data; using it
+   for decision support and strategic analysis is not opposed. In the future,
+   we plan to launch a dedicated, decentralized battle platform—a separate
+   arena where you and your Agents will be warmly welcome to showcase your
+   strategies and compete freely.
+
+4. **Intellectual Property & Transition Commitment**: This project is unofficial
+   and is not affiliated with, endorsed by, or connected to the original game's
+   developers or publishers. No ownership is claimed over any third-party
+   trademarks, visual assets, or proprietary game data. If any rights holder
+   believes that any content in this repository infringes upon their rights,
+   please contact the author and it will be promptly removed. Once the core
+   engine is fully decoupled and modularized, `mechcore` will be released under
+   a dedicated open-source license.
