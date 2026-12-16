@@ -599,9 +599,17 @@ impl Simulation {
 
     #[inline]
     pub(in crate::fight) fn skill_has_body(&self, skill_ref: SkillRef) -> Option<bool> {
-        match skill_ref.owner {
-            FightActorRef::Unit(id) => Some(self.actors.get(&id)?.has_body()),
-            FightActorRef::Building(id) => self.constructions.get(&id).map(|_| true),
+        match (skill_ref.owner, skill_ref.slot) {
+            (FightActorRef::Unit(id), SkillSlot::Main) => Some(self.actors.get(&id)?.has_body()),
+            (FightActorRef::Unit(id), SkillSlot::Extra(index)) => {
+                let actor = self.actors.get(&id)?;
+                let extra = actor.skills.extras.get(index)?;
+                Some(actor.has_body() || extra.own_transform())
+            }
+            (FightActorRef::Building(id), SkillSlot::Main) => {
+                self.constructions.get(&id).map(|_| true)
+            }
+            (FightActorRef::Building(_), SkillSlot::Extra(_)) => None,
         }
     }
 
