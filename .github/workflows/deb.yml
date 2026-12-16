@@ -1,0 +1,102 @@
+name: deb
+
+on:
+  push:
+    branches: [master]
+    tags: ['v*']
+  pull_request:
+
+concurrency:
+  group: deb-${{ github.ref }}-${{ (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/')) && github.sha || 'head' }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  deb:
+    name: deb (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show the toolchain the checkout selects
+        run: cargo --version
+
+      - uses: actions/cache/restore@v4
+        id: cache
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-deb-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: cargo-deb-${{ runner.os }}-${{ matrix.arch }}-
+
+      - name: Install cargo-deb
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deb
+
+      - name: Build release binary and .deb package
+        env:
+          MECHCORE_GIT_REV: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          export MECHCORE_GIT_REV="${MECHCORE_GIT_REV:0:7}"
+          cargo build --release --locked -p mechcore
+          cargo deb -p mechcore --no-build
+
+      - name: Verify .deb package
+        run: |
+          deb=$(find target/debian -maxdepth 1 -name '*.deb' | head -n 1)
+          test -n "$deb"
+          dpkg-deb --info "$deb"
+          dpkg-deb --contents "$deb"
+
+      - name: Upload .deb artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mechcore-deb-${{ matrix.arch }}
+          path: target/debian/*.deb
+
+      - name: Leave the workspace's own crates out of the cache
+        if: github.ref == 'refs/heads/master' && steps.cache.outputs.cache-hit != 'true'
+        run: cargo clean -p mechcore -p mechcore-document -p mechcore-engine -p mechcore-mcfr -p mechcore-protocol -p mechcore-simulation
+
+      - uses: actions/cache/save@v4
+        if: github.ref == 'refs/heads/master' && steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+  release:
+    needs: deb
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download .deb artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: mechcore-deb-*
+          path: dist
+          merge-multiple: true
+
+      - name: Attach .deb packages to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.deb
