@@ -36,7 +36,7 @@ priority = "optional"
 depends = "$auto"
 assets = [
     ["target/release/mechcore", "usr/bin/", "755"],
-    ["README.md", "usr/share/doc/mechcore/README.md", "644"],
+    ["../../README.md", "usr/share/doc/mechcore/README.md", "644"],
 ]
 
 [lints]
