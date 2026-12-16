@@ -65,17 +65,14 @@ pub(in crate::fight) struct FightQuadtree<E: Ord> {
 pub(in crate::fight) type TargetActorQuadtree = FightQuadtree<FightActorRef>;
 
 /// `RectRange.Overlaps` of two rects: on each axis, twice the distance
-/// between their centres is less than the sum of their widths.
+/// between their centres is less than the sum of their widths, which for
+/// well-formed rects (`min <= max`) is equivalent to strict interval overlap.
+#[inline]
 fn overlaps(one: TargetActorRect, other: TargetActorRect) -> bool {
-    let axis = |min: i64, max: i64, other_min: i64, other_max: i64| {
-        let twice_delta =
-            (i128::from(min) + i128::from(max) - i128::from(other_min) - i128::from(other_max))
-                .abs();
-        twice_delta
-            < i128::from(max) - i128::from(min) + i128::from(other_max) - i128::from(other_min)
-    };
-    axis(one.min_x, one.max_x, other.min_x, other.max_x)
-        && axis(one.min_z, one.max_z, other.min_z, other.max_z)
+    one.min_x < other.max_x
+        && other.min_x < one.max_x
+        && one.min_z < other.max_z
+        && other.min_z < one.max_z
 }
 
 impl TargetActorRect {
@@ -268,6 +265,36 @@ impl<E: Copy + Ord> FightQuadtreeNode<E> {
         true
     }
 
+    fn visit_all(&self, visit: &mut impl FnMut(E)) {
+        for &element in &self.elements {
+            visit(element);
+        }
+        if let Some(children) = &self.children {
+            for child in children.as_ref() {
+                child.visit_all(visit);
+            }
+        }
+    }
+
+    fn query_rect_visit(&self, range: TargetActorRect, visit: &mut impl FnMut(E)) -> bool {
+        if !overlaps(self.rect, range) {
+            return false;
+        }
+        if range.contains(self.rect) {
+            self.visit_all(visit);
+            return true;
+        }
+        for &element in &self.elements {
+            visit(element);
+        }
+        if let Some(children) = &self.children {
+            for child in children.as_ref() {
+                child.query_rect_visit(range, visit);
+            }
+        }
+        true
+    }
+
     pub(in crate::fight) fn append_query_order(&self, output: &mut Vec<E>) {
         output.extend(self.elements.iter().copied());
         if let Some(children) = &self.children {
@@ -432,6 +459,28 @@ impl<E: Copy + Ord> FightQuadtree<E> {
         size_q32: i64,
         visit: &mut impl FnMut(E),
     ) {
+        if size_q32 >= 0 && (size_q32 & 1) == 0 {
+            let half = size_q32 / 2;
+            if let (Some(min_x), Some(max_x), Some(min_z), Some(max_z)) = (
+                center_x_q32.checked_sub(half),
+                center_x_q32.checked_add(half),
+                center_z_q32.checked_sub(half),
+                center_z_q32.checked_add(half),
+            ) {
+                let range = TargetActorRect {
+                    min_x,
+                    min_z,
+                    max_x,
+                    max_z,
+                };
+                if !self.root.query_rect_visit(range, visit) {
+                    for &element in &self.root.elements {
+                        visit(element);
+                    }
+                }
+                return;
+            }
+        }
         let overlaps = |rect: TargetActorRect| {
             let axis = |min: i64, max: i64, center: i64| {
                 let twice_delta =
@@ -1909,27 +1958,41 @@ impl Simulation {
                 })
         };
 
-        // Live square search (`PerformSearch`): `FightQuadtree::query_square_visit`
+        // Direct quadtree square search: `FightQuadtree::query_square_visit`
         // visits every overlapping node in exact `query_order` DFS order with no
-        // duplicates, and live search has no `turned_since` cross-team retention.
-        // Walking `self.target_quadtrees` directly avoids both allocating a full
-        // `target_search_order` map and populating `scratch.nearby`.
-        let live_query = if use_live_candidate_positions && let Some(widening_m) = widening {
+        // duplicates. This applies to live search (`PerformSearch`) and also to
+        // prepared search whenever no unit has changed team since the tick opened
+        // (`team_change_epoch == prepared_team_change_epoch`), avoiding both
+        // populating `scratch.nearby` and scanning every opponent on the map.
+        let direct_query = if let Some(widening_m) = widening
+            && (use_live_candidate_positions
+                || self.team_change_epoch == self.prepared_team_change_epoch)
+        {
             if source.skill.slot == SkillSlot::Main {
+                let (x_q32, z_q32) = if use_live_candidate_positions {
+                    (source.x_q32, source.z_q32)
+                } else {
+                    (source.query_x_q32, source.query_z_q32)
+                };
                 Some((
                     source.team,
                     source.attack_range,
-                    source.x_q32,
-                    source.z_q32,
+                    x_q32,
+                    z_q32,
                     widening_m * 1000,
                 ))
             } else {
                 self.attacker(source.owner).map(|owner_source| {
+                    let (x_q32, z_q32) = if use_live_candidate_positions {
+                        (owner_source.x_q32, owner_source.z_q32)
+                    } else {
+                        (owner_source.query_x_q32, owner_source.query_z_q32)
+                    };
                     (
                         owner_source.team,
                         owner_source.attack_range,
-                        owner_source.x_q32,
-                        owner_source.z_q32,
+                        x_q32,
+                        z_q32,
                         widening_m * 1000,
                     )
                 })
@@ -1938,22 +2001,41 @@ impl Simulation {
             None
         };
 
-        if let Some((query_team, query_range, x_q32, z_q32, widening_space)) = live_query {
+        if let Some((query_team, query_range, x_q32, z_q32, widening_space)) = direct_query {
             let radius_q32 = space_to_q32(
                 query_range
                     .max(SEARCH_MIN_RADIUS)
                     .saturating_add(widening_space),
             );
             let size_q32 = radius_q32.saturating_mul(2);
-            for (&team, tree) in &self.target_quadtrees {
-                if team == query_team {
+            let trees = if use_live_candidate_positions {
+                &self.target_quadtrees
+            } else {
+                &self.prepared_target_quadtrees
+            };
+            for (&team, tree) in trees {
+                if team == query_team || (!use_live_candidate_positions && team == source.team) {
                     continue;
                 }
                 tree.query_square_visit(x_q32, z_q32, size_q32, &mut |candidate| {
-                    let Some(target) = self.fight_actor(candidate) else {
+                    let view = if !use_live_candidate_positions
+                        && let FightActorRef::Unit(id) = candidate
+                        && let Ok(index) = usize::try_from(id)
+                        && let Some(&unit) = scratch.presearch_units.get(index)
+                    {
+                        unit
+                    } else {
+                        self.fight_actor(candidate)
+                    };
+                    let Some(mut target) = view else {
                         return;
                     };
-                    if target.team == source.team || !admits(candidate, target) {
+                    if !use_live_candidate_positions {
+                        target.domain = target.query_domain;
+                    }
+                    if (use_live_candidate_positions && target.team == source.team)
+                        || !admits(candidate, target)
+                    {
                         return;
                     }
                     if life_priority {
@@ -2006,7 +2088,8 @@ impl Simulation {
                     continue;
                 }
                 for &candidate in candidates {
-                    let view = if let FightActorRef::Unit(id) = candidate
+                    let view = if !use_live_candidate_positions
+                        && let FightActorRef::Unit(id) = candidate
                         && let Ok(index) = usize::try_from(id)
                         && let Some(&unit) = scratch.presearch_units.get(index)
                     {
@@ -2597,5 +2680,87 @@ mod cache_tests {
         assert_eq!(set.epoch, 1);
         assert!(!set.contains(FightActorRef::Unit(3)));
         assert!(!set.contains(big_unit));
+    }
+
+    #[test]
+    fn overlaps_and_query_rect_visit_match_i128_reference() {
+        let overlaps_i128 = |one: TargetActorRect, other: TargetActorRect| {
+            let axis = |min: i64, max: i64, other_min: i64, other_max: i64| {
+                let twice_delta = (i128::from(min) + i128::from(max)
+                    - i128::from(other_min)
+                    - i128::from(other_max))
+                .abs();
+                twice_delta
+                    < i128::from(max) - i128::from(min) + i128::from(other_max)
+                        - i128::from(other_min)
+            };
+            axis(one.min_x, one.max_x, other.min_x, other.max_x)
+                && axis(one.min_z, one.max_z, other.min_z, other.max_z)
+        };
+        let coords = [-10_i64, -1, 0, 1, 10];
+        for &a0 in &coords {
+            for &a1 in &coords {
+                if a0 > a1 {
+                    continue;
+                }
+                for &b0 in &coords {
+                    for &b1 in &coords {
+                        if b0 > b1 {
+                            continue;
+                        }
+                        let r1 = TargetActorRect {
+                            min_x: a0,
+                            min_z: a0,
+                            max_x: a1,
+                            max_z: a1,
+                        };
+                        let r2 = TargetActorRect {
+                            min_x: b0,
+                            min_z: b0,
+                            max_x: b1,
+                            max_z: b1,
+                        };
+                        assert_eq!(overlaps(r1, r2), overlaps_i128(r1, r2));
+                    }
+                }
+            }
+        }
+
+        let mut tree = TargetActorQuadtree::new();
+        for i in 0_i64..40 {
+            let x = ((i % 8) - 4) * 20 * Q32_ONE;
+            let z = ((i / 8) - 2) * 20 * Q32_ONE;
+            tree.position_changed(
+                FightActorRef::Unit(u64::try_from(i + 1).unwrap()),
+                x,
+                z,
+                2_000,
+            );
+        }
+        for &(cx, cz, size) in &[
+            (0_i64, 0_i64, 200 * Q32_ONE),
+            (0, 0, 1000 * Q32_ONE),
+            (-30 * Q32_ONE, 15 * Q32_ONE, 40 * Q32_ONE),
+            (500 * Q32_ONE, 500 * Q32_ONE, 10 * Q32_ONE),
+        ] {
+            let mut fast = Vec::new();
+            tree.query_square_visit(cx, cz, size, &mut |e| fast.push(e));
+            let mut reference = Vec::new();
+            let overlaps_ref = |rect: TargetActorRect| {
+                let axis = |min: i64, max: i64, center: i64| {
+                    let twice_delta =
+                        (i128::from(min) + i128::from(max) - 2 * i128::from(center)).abs();
+                    twice_delta < i128::from(max) - i128::from(min) + i128::from(size)
+                };
+                axis(rect.min_x, rect.max_x, cx) && axis(rect.min_z, rect.max_z, cz)
+            };
+            if !tree
+                .root
+                .query_visit(&overlaps_ref, &mut |e| reference.push(e))
+            {
+                reference.extend(tree.root.elements.iter().copied());
+            }
+            assert_eq!(fast, reference);
+        }
     }
 }

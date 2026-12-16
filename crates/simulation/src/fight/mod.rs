@@ -788,6 +788,7 @@ struct Simulation {
     /// The target trees as `FightCoreSystem.PreCalculate` found them, as the
     /// tick's search order was taken: what a prepared search asks.
     prepared_target_quadtrees: BTreeMap<u32, TargetActorQuadtree>,
+    prepared_team_change_epoch: u64,
     /// Each side's units alone, `FightTeam.mechQuadtree`, which the
     /// experience a kill shares out is looked for in.
     mech_quadtrees: BTreeMap<u32, TargetActorQuadtree>,
@@ -1010,6 +1011,7 @@ impl Simulation {
             opponent_ground_actors: BTreeMap::new(),
             opponent_air_actors: BTreeMap::new(),
             prepared_target_quadtrees: target_quadtrees.clone(),
+            prepared_team_change_epoch: 0,
             target_quadtrees,
             mech_quadtrees,
             parallelism: crate::Parallelism::Serial,
@@ -1517,6 +1519,7 @@ impl Simulation {
         // Native search jobs retain the actor-quadtree candidate order
         // prepared at the start of this FightCore update.
         let target_search_order = self.target_search_order();
+        self.prepared_team_change_epoch = self.team_change_epoch;
         self.prepared_target_quadtrees
             .retain(|team, _| self.target_quadtrees.contains_key(team));
         for (&team, tree) in &self.target_quadtrees {
@@ -2141,6 +2144,7 @@ impl Simulation {
         }
     }
 
+    #[inline]
     fn fight_actor(&self, reference: FightActorRef) -> Option<FightActorView> {
         match reference {
             FightActorRef::Unit(id) => {
@@ -2171,6 +2175,7 @@ impl Simulation {
                     .find(|building| building.building_id == id)?;
                 let x_q32 = building.position.x;
                 let z_q32 = building.position.z;
+                let query_alive = self.buildings_query_alive.contains(&id);
                 Some(FightActorView {
                     team: building.team_id,
                     x_q32,
@@ -2179,14 +2184,13 @@ impl Simulation {
                     query_z_q32: z_q32,
                     radius: building_radius(building),
                     alive: building_alive(building),
-                    query_alive: self.buildings_query_alive.contains(&id),
+                    query_alive,
                     query_visible: true,
                     query_visibility: Visibility::Normal,
                     visible: true,
                     visibility: Visibility::Normal,
                     targetable: building.targetable && building.available,
-                    query_targetable: self.buildings_query_alive.contains(&id)
-                        && building.available,
+                    query_targetable: query_alive && building.available,
                     domain: UnitDomain::Ground,
                     query_domain: UnitDomain::Ground,
                 })
@@ -2194,6 +2198,7 @@ impl Simulation {
         }
     }
 
+    #[inline]
     fn fight_actor_is_alive(&self, reference: FightActorRef) -> bool {
         self.fight_actor(reference)
             .is_some_and(|target| target.alive && target.targetable)
