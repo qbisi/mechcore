@@ -2,7 +2,6 @@
 name = "mechcore"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
 rust-version.workspace = true
 description = "Deterministic Mechabellum simulator and recording toolkit"
 homepage = "https://github.com/qbisi/mechcore"
