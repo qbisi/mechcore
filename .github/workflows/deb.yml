@@ -1,9 +1,7 @@
 name: deb
 
 on:
-  push:
-    branches: [master]
-  pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: deb-${{ github.ref }}-${{ github.ref == 'refs/heads/master' && github.sha || 'head' }}
@@ -83,7 +81,7 @@ jobs:
 
   release:
     needs: deb
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     permissions:
       contents: write
