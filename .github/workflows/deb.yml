@@ -1,6 +1,8 @@
 name: deb
 
 on:
+  release:
+    types: [published]
   workflow_dispatch:
 
 concurrency:
@@ -81,13 +83,11 @@ jobs:
 
   release:
     needs: deb
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'
+    if: github.event_name == 'release'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-
       - name: Download .deb artifacts
         uses: actions/download-artifact@v4
         with:
@@ -95,27 +95,8 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Force-update nightly tag
-        run: |
-          git tag -f nightly "${{ github.sha }}"
-          git push -f origin refs/tags/nightly
-
-      - name: Delete stale .deb assets from nightly release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if gh release view nightly >/dev/null 2>&1; then
-            for asset in $(gh release view nightly --json assets --jq '.assets[].name | select(endswith(".deb"))'); do
-              gh release delete-asset nightly "$asset" --yes
-            done
-          fi
-
-      - name: Publish rolling nightly pre-release
+      - name: Attach .deb packages to published release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: nightly
-          name: Nightly
-          prerelease: true
-          generate_release_notes: false
-          body: "Rolling nightly build from `${{ github.sha }}`."
+          tag_name: ${{ github.event.release.tag_name }}
           files: dist/*.deb

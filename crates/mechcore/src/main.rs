@@ -20,6 +20,10 @@ mod verify;
 
 pub(crate) use mechcore_engine::outcome;
 
+#[cfg(target_env = "musl")]
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 use std::process::ExitCode;
 
 use cli::{Args, Failure, Outcome, Verdict};

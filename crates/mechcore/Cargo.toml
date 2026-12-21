@@ -27,6 +27,9 @@ tempfile.workspace = true
 tokio = { version = "1", features = ["io-std", "io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
 yaml_serde.workspace = true
 
+[target.'cfg(target_env = "musl")'.dependencies]
+mimalloc = "0.1.52"
+
 [package.metadata.deb]
 maintainer = "qbisi <qbisicwate@gmail.com>"
 copyright = "2026, qbisi <qbisicwate@gmail.com>"

@@ -1,0 +1,130 @@
+name: musl
+
+# Builds static Linux musl binaries on every push to master and publishes them
+# as GitHub Actions artifacts (downloadable without authentication via
+# nightly.link) so master updates never spam GitHub Release watchers.
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+    inputs:
+      benchmark:
+        description: Compare glibc vs musl (mimalloc) with scripts/benchmark_ci.py
+        type: boolean
+        default: false
+
+concurrency:
+  group: musl-${{ github.ref }}-${{ github.ref == 'refs/heads/master' && github.sha || 'head' }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: musl (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-musl
+            runner: ubuntu-24.04
+          - target: aarch64-unknown-linux-musl
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    env:
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install musl toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends musl-tools
+
+      - name: Add Rust musl target
+        run: rustup target add ${{ matrix.target }}
+
+      - uses: actions/cache/restore@v4
+        id: cache
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target/${{ matrix.target }}
+          key: cargo-musl-${{ matrix.runner }}-${{ matrix.target }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: cargo-musl-${{ matrix.runner }}-${{ matrix.target }}-
+
+      - name: Build static musl binary
+        env:
+          MECHCORE_GIT_REV: ${{ github.sha }}
+        run: |
+          export MECHCORE_GIT_REV="${MECHCORE_GIT_REV:0:7}"
+          cargo build --release --locked --target ${{ matrix.target }} -p mechcore
+
+      - name: Verify static linkage and simulation determinism
+        run: |
+          bin="target/${{ matrix.target }}/release/mechcore"
+          file "$bin"
+          if ldd "$bin" 2>&1 | grep -qvE 'not a dynamic executable|statically linked'; then
+            echo "::error::Expected a statically linked musl binary"
+            exit 1
+          fi
+          "$bin" verify tests/corpus/67158166-r5.yaml
+
+      - name: Upload musl binary artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mechcore-${{ matrix.target }}
+          path: target/${{ matrix.target }}/release/mechcore
+          if-no-files-found: error
+
+      - name: Leave the workspace's own crates out of the cache
+        if: github.ref == 'refs/heads/master' && steps.cache.outputs.cache-hit != 'true'
+        run: cargo clean --target ${{ matrix.target }} -p mechcore -p mechcore-document -p mechcore-engine -p mechcore-mcfr -p mechcore-protocol -p mechcore-simulation
+
+      - uses: actions/cache/save@v4
+        if: github.ref == 'refs/heads/master' && steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target/${{ matrix.target }}
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+  benchmark:
+    if: github.event_name == 'workflow_dispatch' && inputs.benchmark == true
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download x86_64 musl binary
+        uses: actions/download-artifact@v4
+        with:
+          name: mechcore-x86_64-unknown-linux-musl
+          path: dist/musl
+
+      - name: Make musl binary executable
+        run: chmod +x dist/musl/mechcore
+
+      - name: Build glibc release binary
+        env:
+          CARGO_INCREMENTAL: 0
+          MECHCORE_GIT_REV: ${{ github.sha }}
+        run: |
+          export MECHCORE_GIT_REV="${MECHCORE_GIT_REV:0:7}"
+          cargo build --release --locked -p mechcore
+
+      - name: Compare glibc vs musl (mimalloc)
+        run: |
+          python3 scripts/benchmark_ci.py target/release/mechcore \
+            dist/musl/mechcore benchmark-results.json | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload benchmark JSON
+        uses: actions/upload-artifact@v4
+        with:
+          name: musl-benchmark-results
+          path: benchmark-results.json
