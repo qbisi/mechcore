@@ -194,7 +194,7 @@ def final_result(native: Path, scores: list[dict], round_number: int) -> dict:
         if seat:
             cores.reverse()
         winner = ('blue', 'red')[seat if score['win'] else 1 - seat]
-        if all(core <= 0 for core in cores) and not score['win']:
+        if all(core <= 0 for core in cores):
             winner = 'draw'
         candidates.append({'kind': 'result', 'round': round_number, 'winner': winner,
                            'blue': {'reactor_core': cores[0]}, 'red': {'reactor_core': cores[1]}})
@@ -314,6 +314,20 @@ def exclusion_reason(native: Path, result: dict) -> str | None:
     return None
 
 
+def _has_concede(segment: str) -> bool:
+    return bool(
+        re.search(r'(?:^|\b)type:\s*["\']?concede["\']?(?:\s|$|[,}])', segment, flags=re.MULTILINE)
+    )
+
+
+def resolved_result(native: Path, scores: list[dict], round_number: int, *, conceded: bool = False) -> dict:
+    result = final_result(native, scores, round_number)
+    if not conceded and all(result[side]['reactor_core'] > 0 for side in ('blue', 'red')):
+        if exclusion_reason(native, result) is None:
+            result['winner'] = 'draw'
+    return result
+
+
 def append_result(match: Path, native: Path, scores: list[dict]) -> tuple[dict, str | None]:
     segments = [part for part in re.split(r'^---\s*$', match.read_text(), flags=re.MULTILINE) if part.strip()]
     if not segments:
@@ -321,7 +335,8 @@ def append_result(match: Path, native: Path, scores: list[dict]) -> tuple[dict, 
     last = replay._historical_segments(segments[-1])[0]
     if last.get('kind') not in ('action', 'state') or 'round' not in last:
         raise RuntimeError("converted match does not end in decisions or a state")
-    result = final_result(native, scores, last['round'] - (last['kind'] == 'state'))
+    conceded = last.get('kind') == 'action' and _has_concede(segments[-1])
+    result = resolved_result(native, scores, last['round'] - (last['kind'] == 'state'), conceded=conceded)
     skipped = exclusion_reason(native, result)
     if skipped:
         return result, skipped
@@ -399,7 +414,18 @@ def download_one(adapter: Adapter, replay_path: str, output: Path, mechcore: Pat
     if cached and cached.get("match") and cached.get("result"):
         destination = output / cached["match"]
         if destination.is_file() and hashlib.sha256(destination.read_bytes()).hexdigest() == cached["sha256"]:
-            if final_result(native, scores, cached['result']['round']) != cached['result']:
+            segments = [part for part in re.split(r'^---\s*$', destination.read_text(), flags=re.MULTILINE) if part.strip()]
+            prior = (
+                segments[-2]
+                if len(segments) >= 2 and replay._historical_segments(segments[-1])[0].get('kind') == 'result'
+                else (segments[-1] if segments else '')
+            )
+            conceded = (
+                bool(prior)
+                and replay._historical_segments(prior)[0].get('kind') == 'action'
+                and _has_concede(prior)
+            )
+            if resolved_result(native, scores, cached['result']['round'], conceded=conceded) != cached['result']:
                 raise RuntimeError(f"tournament result changed: {destination}")
             if reason := exclusion_reason(native, cached['result']):
                 return skip(reason, cached['result'])

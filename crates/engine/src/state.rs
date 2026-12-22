@@ -1627,13 +1627,7 @@ fn evaluate_match_result(
 ) -> (Option<MatchResult>, bool) {
     let core_winner = Winner::from_cores(blue_core, red_core);
     let at_limit = effective_max_round.is_some_and(|max| round >= max);
-    let winner = core_winner.or_else(|| {
-        at_limit.then(|| match blue_core.cmp(&red_core) {
-            std::cmp::Ordering::Greater => Winner::Blue,
-            std::cmp::Ordering::Less => Winner::Red,
-            std::cmp::Ordering::Equal => Winner::Draw,
-        })
-    });
+    let winner = core_winner.or_else(|| at_limit.then_some(Winner::Draw));
     let result = winner.map(|winner| MatchResult {
         round,
         winner,
@@ -1699,5 +1693,49 @@ impl Draw {
 
     fn seed(&mut self) -> i32 {
         i32::try_from(self.next() % u64::from(i32::MAX.unsigned_abs())).unwrap_or(0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn evaluate_match_result_timeout_is_always_draw() {
+        for (blue, red) in [(320, 1266), (402, 12), (500, 500)] {
+            let (result, stop_without_next) = evaluate_match_result(13, Some(13), blue, red);
+            let result = result.expect("round limit produces a match result");
+            assert_eq!(result.round, 13);
+            assert_eq!(result.winner, Winner::Draw);
+            assert_eq!(result.blue.reactor_core, blue);
+            assert_eq!(result.red.reactor_core, red);
+            assert!(stop_without_next);
+        }
+    }
+
+    #[test]
+    fn evaluate_match_result_double_ko_is_always_draw() {
+        for (round, blue, red) in [(8, 0, -200), (13, -300, -50), (5, 0, 0)] {
+            let (result, stop_without_next) = evaluate_match_result(round, Some(13), blue, red);
+            let result = result.expect("mutual knockout produces a match result");
+            assert_eq!(result.round, round);
+            assert_eq!(result.winner, Winner::Draw);
+            assert!(!stop_without_next);
+        }
+    }
+
+    #[test]
+    fn evaluate_match_result_single_ko_and_ongoing() {
+        let (blue_win, stop_blue) = evaluate_match_result(10, Some(13), 100, -50);
+        assert_eq!(blue_win.expect("blue wins").winner, Winner::Blue);
+        assert!(!stop_blue);
+
+        let (red_win, stop_red) = evaluate_match_result(13, Some(13), 0, 50);
+        assert_eq!(red_win.expect("red wins").winner, Winner::Red);
+        assert!(!stop_red);
+
+        let (ongoing, stop_ongoing) = evaluate_match_result(12, Some(13), 402, 12);
+        assert!(ongoing.is_none());
+        assert!(!stop_ongoing);
     }
 }

@@ -1787,19 +1787,8 @@ fn read_result(
     let at_limit = result.round == max_round;
     let winner = concession
         .or_else(|| Winner::from_cores(result.blue.reactor_core, result.red.reactor_core))
-        .or_else(|| {
-            if !at_limit {
-                return None;
-            }
-            match result.blue.reactor_core.cmp(&result.red.reactor_core) {
-                std::cmp::Ordering::Greater => Some(Winner::Blue),
-                std::cmp::Ordering::Less => Some(Winner::Red),
-                // Native ranking breaks equal cores by team bonus, which
-                // this result does not carry. Retain the recorded winner.
-                std::cmp::Ordering::Equal => None,
-            }
-        });
-    if winner.is_some_and(|winner| winner != result.winner) || (winner.is_none() && !at_limit) {
+        .or_else(|| at_limit.then_some(Winner::Draw));
+    if winner != Some(result.winner) {
         return Err("result winner disagrees with the final cores or concession".into());
     }
     if core_destroyed(&last.state)
@@ -2372,7 +2361,7 @@ mod tests {
     #[test]
     fn positive_final_cores_require_the_maps_round_limit() {
         let stream = format!(
-            "kind: match\nsource: simulator\nreinforce: true\nmap_id: 1012\nseed: 1\n{}{}---\nkind: result\nround: 13\nwinner: blue\nblue: {{reactor_core: 402}}\nred: {{reactor_core: 12}}\n",
+            "kind: match\nsource: simulator\nreinforce: true\nmap_id: 1012\nseed: 1\n{}{}---\nkind: result\nround: 13\nwinner: draw\nblue: {{reactor_core: 402}}\nred: {{reactor_core: 12}}\n",
             state(13, 402),
             actions(13, "[]"),
         );
@@ -2380,12 +2369,24 @@ mod tests {
         assert!(read(&stream.replace("map_id: 1012", "map_id: 1011")).is_err());
         assert!(read(&stream.replace("map_id: 1012\n", "map_id: 1011\nmax_round: 13\n")).is_ok());
         assert!(read(&stream.replace("round: 13", "round: 12")).is_err());
-        assert!(read(&stream.replace("winner: blue", "winner: red")).is_err());
-        // Equal cores leave the authoritative winner intact; team bonus is absent.
+        assert!(read(&stream.replace("winner: draw", "winner: blue")).is_err());
+        assert!(read(&stream.replace("winner: draw", "winner: red")).is_err());
         assert!(read_ok(
             &stream.replace("reactor_core: 12", "reactor_core: 402")
         ));
         assert_eq!(crate::opening::max_round(1011).unwrap(), 40);
+    }
+
+    #[test]
+    fn mutual_knockout_is_always_a_draw() {
+        let stream = format!(
+            "{HEADER}{}{}---\nkind: result\nround: 6\nwinner: draw\nblue: {{reactor_core: -100}}\nred: {{reactor_core: -500}}\n",
+            state(6, 400),
+            actions(6, "[]"),
+        );
+        assert!(read_ok(&stream));
+        assert!(read(&stream.replace("winner: draw", "winner: blue")).is_err());
+        assert!(read(&stream.replace("winner: draw", "winner: red")).is_err());
     }
 
     /// A stream may stop after any segment, which is what lets a later reader
