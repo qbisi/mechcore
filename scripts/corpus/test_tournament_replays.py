@@ -82,6 +82,23 @@ class TournamentFiltering(unittest.TestCase):
             self.assertEqual(reason, expected)
             self.assertEqual('kind: result' in match.read_text(), expected is None)
             self.assertEqual(result['blue']['reactor_core'], 402)
+            if expected is None:
+                self.assertEqual(result['winner'], 'draw')
+                self.assertIn('winner: draw\n', match.read_text())
+
+        conceded = self.output / 'conceded.yaml'
+        conceded.write_text('kind: action\nround: 13\nblue: []\nred:\n- type: concede\n')
+        conceded_result, conceded_reason = collector.append_result(conceded, self.native, self.scores)
+        self.assertIsNone(conceded_reason)
+        self.assertEqual(conceded_result['winner'], 'blue')
+
+        double_ko = collector.final_result(
+            self.native,
+            [dict(self.scores[0], reactor_core=0, opponent_reactor_core=-120)],
+            10,
+        )
+        self.assertEqual(double_ko['winner'], 'draw')
+
         destroyed = collector.final_result(self.native, [dict(self.scores[0], opponent_reactor_core=-12)], 12)
         self.assertIsNone(collector.exclusion_reason(self.native, destroyed))
 
@@ -146,7 +163,7 @@ class TournamentFiltering(unittest.TestCase):
         original = 'kind: match\nbuild: test\nblue: {}\nred: {}\n---\nkind: action\nround: 13\nblue: []\nred: []\n'
         destination.write_text(original)
         recorded = {'battle_id': 'battle', 'native': self.native.name, 'match': destination.name,
-                    'result': collector.final_result(self.native, self.scores, 13),
+                    'result': collector.resolved_result(self.native, self.scores, 13),
                     'sha256': hashlib.sha256(destination.read_bytes()).hexdigest()}
         manifest = {self.path: dict(recorded)}
         with patch.object(collector.subprocess, 'run', return_value=SimpleNamespace(returncode=1, stderr='conversion refused')):

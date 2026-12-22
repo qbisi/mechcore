@@ -88,7 +88,7 @@ red: {reactor_core: -240}
 
 - `result` 为可选收尾段，整场至多出现一次且必居流末；其 `round` 指明最后一次发生战斗的回合、或发生 `concede` 的回合，须紧接该回合的 `action` 段之后，或紧接由该回合打出的终局 `state(round + 1)` 之后（不能跳过决策直接接在普通非终局 `state` 后）。截断对局同样可以携带 `result`。
 - `winner` 取值为 `blue`、`red` 或 `draw`；双方均须写出带符号的最终核心血量 `reactor_core`（允许负值）：
-  - **常规战斗终局**：若未发生认输且 `round < max_round`，至少一方 `reactor_core <= 0`（唯一存活方胜；双方同时归零或为负则判 `draw`）。若打满至 `round == max_round`，允许双方核心血量均为正，血量高者胜；若双方正核心血量相等，因原生排名还会比较小队评分奖励而本段不存该项，格式按文本显式保留声明的 `winner`。
+  - **常规战斗终局**：若未发生认输且 `round < max_round`，至少一方 `reactor_core <= 0`（唯一存活方胜；双方同时归零或为负则判 `draw`）。若打满至 `round == max_round` 且双方核心血量均为正，对齐原生 `GRCore`（`MatchUtility.GetWinnerTeam`）一律判 `draw`。
   - **认输终局**：发生 `concede` 时另一方获胜且本回合不发生战斗，双方终局核心维持该回合开局时的 `reactor_core`；若流同时附带了终局 `state`，`result` 中的核心数值必须与之一致。
 - **缺失含义与验证**：缺席 `result` 仅表示终局比分尚未记入文档（不代表对局一定还在进行），仅有胜者而无双方终局核心不得写 `result`。在未产生下一回合状态的末局上，`mechcore verify` 直接将末回合战斗模拟结算后的核心扣血（开局部署核心减去战斗 `core_damage`）与 `result` 核心对比校验，无需伪造下一回合 `state`；认输终局则直接核对未变动的开局核心。无论来源是锦标赛赛果拉取还是本地对局结算，`result` 结构完全一致，产出后端由头文件 `source` 区分。
 
