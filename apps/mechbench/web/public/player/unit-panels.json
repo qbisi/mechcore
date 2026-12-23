@@ -1139,7 +1139,7 @@
     },
     "4027": {
       "name": "Chain",
-      "effect": "Decreases Raiden's range by 20, the lightning bolts it fires will jump to other enemies within 60 radius after hitting the enemy, dealing 25% damage.",
+      "effect": "Decreases Raiden's range by 20, the lightning bolts it fires will jump to other enemies within 60 radius after hitting the enemy, dealing 35% damage.",
       "icon": "UT_lightning_chain"
     },
     "4127": {
@@ -1259,7 +1259,7 @@
     },
     "631": {
       "name": "Grid Integration",
-      "effect": "Links with other Vortex within 35m. Increases ATK by 35% for each additional linked unit, up to a maximum of 105%.",
+      "effect": "Links with other Vortex within 35m. Increases ATK by 80% for each additional linked unit, up to a maximum of 80%.",
       "icon": "UT_Power_Link"
     },
     "931": {
@@ -1289,12 +1289,12 @@
     },
     "180931": {
       "name": "Mobile Power Station",
-      "effect": "Increases Vortex's range by 10. Increases ATK of ground friendly units within 100m by 30% (Does not stack).",
+      "effect": "Increases Vortex's range by 10m. Increases ATK of friendly ground units within 100m by 25% (does not stack or affect Vortex).",
       "icon": "UT_Charge_Station"
     },
     "493101": {
       "name": "Accumulator Shield",
-      "effect": "Accumulates energy while attacking. Every 5 attacks, deploys a shield with a radius of 40 at the current location , and increases the required attacks for the next shield by 5. The shield has a base HP of 2500, increasing by an additional 2500 HP per Vortex level.",
+      "effect": "Accumulates energy while attacking. Every 3 attacks, deploys a shield with a radius of 40 at the current location , and increases the required attacks for the next shield by 5. The shield has a base HP of 2500, increasing by an additional 2500 HP per Vortex level.",
       "icon": "UT_Summon_Barrier"
     },
     "503101": {
@@ -1314,7 +1314,7 @@
     },
     "5532": {
       "name": "Melee Mode",
-      "effect": "Equips powerful melee weaponry, but cannot carry spare ammo. The rifle magazine holds 20 rounds. Upon ammo depletion, the Centurion switches to melee mode and charges at the enemy: Movement Speed increases by 18, HP increase by 300%,  ATK increases by 300%, Attack Interval increases by 0.8 seconds, and attacks deal 9m Splash Damage.",
+      "effect": "Equips powerful melee weaponry, but cannot carry spare ammo. The rifle magazine holds 13 rounds. Upon ammo depletion, the Centurion switches to melee mode and charges at the enemy: Movement Speed increases by 18, HP increase by 300%,  ATK increases by 300%, Attack Interval increases by 0.8 seconds, and attacks deal 9m Splash Damage.",
       "icon": "UT_CQC_mode"
     },
     "10232": {

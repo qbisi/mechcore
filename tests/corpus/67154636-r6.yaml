@@ -29,12 +29,12 @@ blue:
   - {name: crawler, index: 8, position: {x: 120, y: -155}, exp: 15/450, rotated: true}
   - {name: wasp, index: 9, position: {x: -195, y: -230}, level: 2, exp: 1898/2028}
   - {name: wasp, index: 10, position: {x: 125, y: -230}, exp: 262/900}
-  - {name: phantom_ray, index: 11, position: {x: 125, y: -250}, level: 3, exp: 2418/3562}
+  - {name: phantom_ray, index: 11, position: {x: 125, y: -250}, level: 3, exp: 2418/3918}
   - {name: wasp, index: 12, position: {x: 195, y: -230}, exp: 361/900}
-  - {name: phantom_ray, index: 13, position: {x: 195, y: -250}, exp: 524/1000}
+  - {name: phantom_ray, index: 13, position: {x: 195, y: -250}, exp: 524/1100}
   - {name: fortress, index: 14, position: {x: -130, y: -130}, level: 2}
   - {name: phantom_ray, index: 15, position: {x: -105, y: -250}, level: 2}
-  - {name: phantom_ray, index: 16, position: {x: -105, y: -230}, exp: 392/1000}
+  - {name: phantom_ray, index: 16, position: {x: -105, y: -230}, exp: 392/1100}
   - {name: steel_ball, index: 17, position: {x: 255, y: -230}, source: joined}
   - {name: steel_ball, index: 18, position: {x: -255, y: -230}, source: joined}
   constructions:
@@ -89,9 +89,9 @@ outcome:
     - {index: 8, exp: 24}
     - {index: 9, exp: 2028}
     - {index: 10, exp: 289}
-    - {index: 11, exp: 3562}
+    - {index: 11, exp: 3918}
     - {index: 12, exp: 388}
-    - {index: 13, exp: 1000}
+    - {index: 13, exp: 1100}
     - {index: 14, exp: 2353}
     - {index: 15, exp: 873}
     - {index: 16, exp: 623}
@@ -118,4 +118,4 @@ outcome:
     - {index: 21, exp: 679}
     - {index: 22, exp: 534}
 ticks: 1024
-hash: 29:de877b084b1b48dad255b967e3546c03bb3a759ad414048bb23625667adf7be9
+hash: 29:37161cde121e9901616a82a170456b622971900fafc47d0fa0733613c933bc54

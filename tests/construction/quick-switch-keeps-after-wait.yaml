@@ -47,7 +47,7 @@ outcome:
     - {index: 1, exp: 524}
     - {index: 2, exp: 586}
   red:
-    core_damage: 580
+    core_damage: 597
     units:
     - {index: 0, exp: 40}
     - {index: 1, exp: 420}
@@ -68,5 +68,5 @@ asserts:
   rows:
   - [56, damage, unit, 25, building, 12, 0]
   - [56, projectile_removed, unit, 25, building, 12, null]
-ticks: 888
-hash: 29:99142e71f9cd818a97b5dd236d29da44ff8e1f1813689aef4c3c2667bbada597
+ticks: 891
+hash: 29:ddda62c58a7ae76f4f50374f88e84d6fbebb8acc36283f46a28cc94325dd7787

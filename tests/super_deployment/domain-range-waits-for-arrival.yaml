@@ -45,7 +45,7 @@ outcome:
     core_damage: 0
     units:
     - {index: 0, exp: 134}
-    - {index: 1, exp: 6727}
+    - {index: 1, exp: 7400}
     interceptors:
     - {index: 0, retained: false}
 asserts:
@@ -62,4 +62,4 @@ asserts:
   - [81, 6, 0, 3, 901943132160]
   - [82, 6, 0, 3, 901943132160]
 ticks: 981
-hash: 29:41e4971167417c3c3253e02580f8f0d87aa7d41bef582a3b65cb106a6d59c818
+hash: 29:d48b14a4291259a396fe5c9eec0ad3f00e1c18cd85b5a96e062612c0658ffac8

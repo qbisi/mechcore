@@ -1,65 +1,42 @@
-# A Hacker captures an Electromagnetic Twin on tick 465. The twin
-# remains in its origin TeamBuffCycleManager after Vortex 10, while
-# Mobile Power Station targets its new side. Tick 466 records Vortex
-# 10 first, then twin 11 and its new allies.
+# A Hacker captures an Electromagnetic Twin on tick 41. The twin
+# remains in its origin TeamBuffCycleManager after Vortex 4, while
+# Mobile Power Station targets its new side (excluding Vortex itself).
+# Tick 42 records Vortex 4 buffing Red's Fortress 3 first, then twin 5
+# buffing its new Blue ally Rhino 2.
 # Control: mobile-power-station.yaml.
 
 kind: fight
 source: game
 map_id: 1021
-seed: 1409374482
-round: 4
+seed: 4242
+round: 1
 blue:
-  officers: [advanced_shield_device, advanced_targeting_system, cost_control_specialist, fortified_hacker]
   techs:
-    hacker: [electromagnetic_interference]
-  blueprints: [attack_enhancement_ii]
-  energy_tower_skills: [enhanced_range, high_mobility]
-  tower_strengthen_levels: [2, 3]
+    hacker: [range_enhancement, multi_control]
   units:
-  - {name: hacker, index: 0, position: {x: 55, y: -45}, level: 6, equipments: [haste_module], source: joined}
-  - {name: sandworm, index: 1, position: {x: 160, y: -30}, level: 9, source: joined}
-  constructions:
-  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
-  contraptions:
-  - {name: shield, index: 0, position: {x: -170, y: -190}}
-  battle_skills:
-  - {name: heavy_missile_strike, positions: [{x: 205, y: -240}]}
+  - {name: hacker, index: 0, position: {x: 5, y: -45}, level: 3, source: joined}
+  - {name: rhino, index: 1, position: {x: -35, y: -25}, level: 3, source: joined}
 red:
-  officers: [advanced_shield_device, advanced_power_system, typhoon_specialist]
   techs:
-    vortex: [grid_integration, field_maintenance, electromagnetic_cloud, machine_learning, range_enhancement, electromagnetic_twin, mobile_power_station, accumulator_shield, emergency_armor]
-  blueprints: [defense_enhancement_ii]
-  energy_tower_skills: [high_mobility]
-  tower_strengthen_levels: [2, 1]
+    vortex: [electromagnetic_twin, mobile_power_station]
   units:
-  - {name: vortex, index: 0, position: {x: 170, y: -180}, level: 6, exp: 4349/4349, rotated: true, equipments: [absorption_module]}
-  - {name: typhoon, index: 1, position: {x: -130, y: -60}, source: delivered}
-  - {name: hound, index: 2, position: {x: -30, y: -30}, level: 5, source: joined}
-  contraptions:
-  - {name: shield, index: 0, position: {x: 185, y: -135}}
-  battle_skills:
-  - {name: acid_blast, positions: [{x: -65, y: 275}, {x: 90, y: 285}]}
+  - {name: vortex, index: 0, position: {x: 0, y: -80}, level: 4, source: joined}
+  - {name: fortress, index: 1, position: {x: 40, y: -80}, source: joined}
 outcome:
   blue:
+    core_damage: 450
+    units:
+    - {index: 0, exp: 200}
+  red:
     core_damage: 0
     units:
-    - {index: 0, exp: 2050}
-    - {index: 1, exp: 3150}
-    shields:
-    - {source: contraption, index: 0, retained: false}
-  red:
-    core_damage: 370
-    shields:
-    - {source: contraption, index: 0, retained: false}
+    - {index: 0, exp: 1650}
+    - {index: 1, exp: 1600}
 asserts:
 - sql: |-
-    SELECT source__id,target__id,buff_id FROM events WHERE tick=466 ORDER BY ordinal
+    SELECT source__id,target__id,buff_id FROM events WHERE type='buff_applied' AND buff_id=10001 AND tick=42 ORDER BY ordinal
   rows:
-  - [10, 10, 10001]
-  - [11, 11, 10001]
-  - [11, 7, 10001]
-  - [11, 3, 10001]
-  - [11, 6, 10001]
-ticks: 926
-hash: 29:473428a7fdb5b6604f06727e7c0c9b4530463e01fbb8a105265d90eb241764fd
+  - [4, 3, 10001]
+  - [5, 2, 10001]
+ticks: 193
+hash: 29:266cb06f5e9dd838a6852a0d92f19dfbee2cdddab89dfa67af6372797a711203

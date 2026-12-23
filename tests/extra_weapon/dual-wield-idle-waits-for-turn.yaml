@@ -39,13 +39,13 @@ outcome:
   blue:
     core_damage: 0
     units:
-    - {index: 0, exp: 5200}
-    - {index: 1, exp: 1120}
+    - {index: 0, exp: 4870}
+    - {index: 1, exp: 1450}
   red:
-    core_damage: 700
+    core_damage: 600
     units:
-    - {index: 0, exp: 266}
+    - {index: 0, exp: 1826}
     shields:
     - {source: contraption, index: 0, retained: false}
-ticks: 782
-hash: 29:3298842f8371bc70cd225322a0e5b6984fc8f954b36852e51cb093cffb98a27b
+ticks: 1145
+hash: 29:fbf082d01cd4929bbde3bd0ee80a19af00fca05aa0065a347d9b906ac1c21abb

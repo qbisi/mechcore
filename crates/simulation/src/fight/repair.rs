@@ -33,13 +33,12 @@ struct Info {
     enabled: bool,
 }
 
-/// `recoveryOwnerInfos`, a `Dictionary` whose entries enumerate in their
-/// slots' order: a removed entry's slot is the next one an addition takes,
-/// the last freed first.
+/// `recoveryOwnerInfos`, a `SyncDictionary` whose entries enumerate in
+/// insertion order (compacting on removal), sorted by
+/// `FightUtility.SkillOwnerComparer` (`(z, x)`) on `OnFightStart`.
 #[derive(Debug, Default)]
 pub(in crate::fight) struct RepairSystem {
-    slots: Vec<Option<Info>>,
-    free: Vec<usize>,
+    entries: Vec<Info>,
     /// The repairs this tick, which follow its deaths: `DeadEffectSystem`
     /// updates before it.
     events: Vec<Event>,
@@ -47,9 +46,7 @@ pub(in crate::fight) struct RepairSystem {
 
 impl RepairSystem {
     fn position(&self, owner: u64) -> Option<usize> {
-        self.slots
-            .iter()
-            .position(|slot| slot.is_some_and(|info| info.owner == owner))
+        self.entries.iter().position(|info| info.owner == owner)
     }
 
     /// `AddRecoveryOwner`: an owner it holds already is left as it is.
@@ -57,22 +54,19 @@ impl RepairSystem {
         if self.position(owner).is_some() {
             return;
         }
-        let info = Some(Info {
+        self.entries.push(Info {
             owner,
             time_q32: 0,
             enabled,
         });
-        match self.free.pop() {
-            Some(slot) => self.slots[slot] = info,
-            None => self.slots.push(info),
-        }
     }
 }
 
 impl Simulation {
     /// `DoActive` of every unit the fight starts with and not travelling,
-    /// then `RecoveryEffectSystem.OnEnterFight`: each clock at zero and
-    /// enabled.
+    /// then `RecoveryEffectSystem.OnFightStart` sorting `recoveryOwnerInfos`
+    /// by `FightUtility.SkillOwnerComparer` (`(z, x)`), then `OnEnterFight`:
+    /// each clock at zero and enabled.
     pub(in crate::fight) fn enter_repair_fight(&mut self) {
         let mut owners = self
             .actors
@@ -82,9 +76,10 @@ impl Simulation {
             })
             .map(|(&id, _)| id)
             .collect::<Vec<_>>();
-        // Refresh registers recovery owners during deployment. PrepareActors
-        // later sorts the fight ids without reordering that dictionary.
-        owners.sort_by_key(|id| self.actors[id].preparation_order);
+        owners.sort_by_key(|id| {
+            let actor = &self.actors[id];
+            (actor.z_q32, actor.x_q32, actor.preparation_order)
+        });
         for owner in owners {
             self.repair.add(owner, true);
         }
@@ -100,29 +95,22 @@ impl Simulation {
 
     /// `RecoveryEffectProvider.DoDeactive` (`RemoveRecoveryOwner`).
     pub(in crate::fight) fn remove_repair_unit(&mut self, unit: u64) {
-        if let Some(slot) = self.repair.position(unit) {
-            self.repair.slots[slot] = None;
-            self.repair.free.push(slot);
-        }
+        self.repair.entries.retain(|info| info.owner != unit);
     }
 
     /// `RecoveryEffectProvider.DisableEffect` and `EnableEffect`
     /// (`DisableRecovery`, `EnableRecovery`).
     pub(in crate::fight) fn switch_repair(&mut self, unit: u64, on: bool) {
-        if let Some(slot) = self.repair.position(unit)
-            && let Some(info) = &mut self.repair.slots[slot]
-        {
-            info.enabled = on;
+        if let Some(slot) = self.repair.position(unit) {
+            self.repair.entries[slot].enabled = on;
         }
     }
 
     /// `RecoveryEffectSystem.Update`.
     pub(in crate::fight) fn step_repair(&mut self) -> Result<()> {
         let mut events = Vec::new();
-        for slot in 0..self.repair.slots.len() {
-            let Some(info) = &mut self.repair.slots[slot] else {
-                continue;
-            };
+        for slot in 0..self.repair.entries.len() {
+            let info = &mut self.repair.entries[slot];
             let owner = info.owner;
             let source = self.actors[&owner]
                 .placement

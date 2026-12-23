@@ -51,7 +51,7 @@ outcome:
     core_damage: 0
     units:
     - {index: 0, exp: 297}
-    - {index: 1, exp: 6727}
+    - {index: 1, exp: 7400}
     missiles:
     - {index: 0, retained: false}
 asserts:
@@ -65,4 +65,4 @@ asserts:
   - [106, 19, idle, 11]
   - [106, 20, idle, 11]
 ticks: 1772
-hash: 29:c25f4ddac0feac207cdf66e4d9f92c4e209c1fd2c9ea5c7cac2a02061ef8f4f6
+hash: 29:64928010b425cdfd2086ed68cfadaaf37265ac1e1c34c9ba4c35b986c72c709e

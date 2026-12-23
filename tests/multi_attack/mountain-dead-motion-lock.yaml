@@ -42,10 +42,10 @@ red:
   - {name: mobilize_battleship, positions: [{x: 105, y: -175}]}
 outcome:
   blue:
-    core_damage: 605
+    core_damage: 615
     units:
     - {index: 0, exp: 1950}
-    - {index: 1, exp: 16215}
+    - {index: 1, exp: 7062}
     - {index: 2, exp: 4373}
   red:
     core_damage: 0
@@ -72,5 +72,5 @@ asserts:
   - [587, 0, attack, 13, 13]
   - [587, 1, idle, 16, 16]
   - [587, 3, attack, 9, 12]
-ticks: 740
-hash: 29:2887a4d0df9fa357bace37a9a24f02363e82a3868c1046f3798b0afdf987d002
+ticks: 717
+hash: 29:31f3e470de1caa4fb487de3d827eb1d4227ca28be273347a66dc9e310b0974ca

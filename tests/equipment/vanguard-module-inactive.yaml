@@ -1,0 +1,36 @@
+# Vanguard Module (`active_condition: less_or_equal_unit_count`, param 1):
+# Blue fields two Marksman squads, so the condition fails and the item writes
+# no life or damage bonus (wearer stays at bare 1622 / 2329).
+# Control: vanguard-module-active.yaml.
+
+kind: fight
+source: game
+map_id: 1021
+seed: 4242
+round: 1
+blue:
+  units:
+  - {name: marksman, index: 0, position: {x: 0, y: -50}, equipments: [vanguard_module], source: joined}
+  - {name: marksman, index: 1, position: {x: 40, y: -50}, source: joined}
+red:
+  units:
+  - {name: arclight, index: 0, position: {x: 0, y: -50}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 150}
+    - {index: 1, exp: 50}
+  red: {core_damage: 200}
+asserts:
+- sql: |
+    SELECT u.unit_id, u.life__maximum, s.enabled__attack_damage
+    FROM units u
+    JOIN units__skills s ON s.tick = u.tick AND s.unit_id = u.unit_id AND s.skill_slot = 0
+    WHERE u.tick = 1 AND u.unit_id IN (1, 2)
+    ORDER BY u.unit_id;
+  rows:
+  - [1, 1622, 2329]
+  - [2, 1622, 2329]
+ticks: 74
+hash: 29:ad0710cb27ca2dd501c5a8394857554c4fcbe162f8d404d52a9ed508620fa6c8

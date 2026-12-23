@@ -227,11 +227,9 @@ impl Simulation {
                 "an around skill that splashes about its target is not measured",
             ));
         }
-        let (amount, splash_radius, crosses_shields) = (
-            attacker.attack_damage,
-            attacker.splash_radius,
-            attacker.attack.crosses_shields,
-        );
+        let (splash_radius, crosses_shields) =
+            (attacker.splash_radius, attacker.attack.crosses_shields);
+        let amount = self.skill_damage_against(skill_ref, self.domain_of(target))?;
         let skill_slot = u16::try_from(self.skill_slot(skill_ref))
             .map_err(|_| Error::new("a skill slot is outside u16"))?;
         let actor = &self.actors[&actor_id];
@@ -240,6 +238,7 @@ impl Simulation {
             center_y_q32: space_to_q32(unit_height(actor.domain)),
             splash_radius,
             crosses_shields,
+            skill_damage: Some(super::super::damage::SkillDamage::Skill { skill_ref }),
             ..DamageHit::of_skill(actor, skill_slot, (target, self.domain_of(target)), amount)
         };
         let struck = self.perform_damage(hit, events)?;

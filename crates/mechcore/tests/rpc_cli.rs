@@ -1298,9 +1298,9 @@ fn rpc_catalog_export_and_param_validation() {
         cat1["contraptions"]["interceptor"]["footprint"],
         json!({"width": 30, "depth": 30})
     );
-    assert_eq!(cat1["officers"].as_object().unwrap().len(), 104);
+    assert_eq!(cat1["officers"].as_object().unwrap().len(), 105);
     assert_eq!(cat1["blueprints"].as_object().unwrap().len(), 7);
-    assert_eq!(cat1["equipments"].as_object().unwrap().len(), 26);
+    assert_eq!(cat1["equipments"].as_object().unwrap().len(), 28);
     assert_eq!(cat1["energy_tower_skills"].as_object().unwrap().len(), 5);
     assert_eq!(cat1["commander_skills"].as_object().unwrap().len(), 25);
     assert_eq!(cat1["advance_teams"].as_object().unwrap().len(), 29);
@@ -1311,7 +1311,7 @@ fn rpc_catalog_export_and_param_validation() {
             .iter()
             .filter(|entry| entry.get("retired").and_then(Value::as_bool) != Some(true))
             .count(),
-        497
+        491
     );
     assert_eq!(
         cat1["commander_skills"]["orbital_bombardment"]["deployment"]["shape"]["type"],

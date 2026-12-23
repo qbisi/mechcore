@@ -37,13 +37,12 @@ red:
   - {name: lightning_storm, positions: [{x: 50, y: -290}]}
 outcome:
   blue:
-    core_damage: 362
+    core_damage: 350
     units:
-    - {index: 0, exp: 7651}
-    - {index: 2, exp: 4500}
+    - {index: 0, exp: 10103}
   red:
     core_damage: 250
     units:
     - {index: 1, exp: 560}
 ticks: 2360
-hash: 29:d1147dbb9fdf9b513ca75acdbfe576ccec08a7d646aa93bce414fa3fd9b491de
+hash: 29:63bb53168dd74f7064f5256eaafa31a713c157dbdc7061063d47f24fe2c74ed1

@@ -31,8 +31,8 @@ blue:
   - {name: arclight, index: 14, position: {x: 220, y: -170}, level: 2, exp: 587/1690}
   - {name: void_eye, index: 15, position: {x: 70, y: -190}, level: 2, exp: 157/1465}
   - {name: fang, index: 16, position: {x: 275, y: -170}}
-  - {name: phantom_ray, index: 17, position: {x: 175, y: -300}, exp: 727/1000}
-  - {name: phantom_ray, index: 18, position: {x: 105, y: -300}, exp: 357/1000}
+  - {name: phantom_ray, index: 17, position: {x: 175, y: -300}, exp: 727/1100}
+  - {name: phantom_ray, index: 18, position: {x: 105, y: -300}, exp: 357/1100}
   - {name: fang, index: 19, position: {x: 180, y: -95}, exp: 44/600, rotated: true}
   - {name: hacker, index: 20, position: {x: 195, y: -195}, level: 3, equipments: [laser_sights]}
   - {name: fang, index: 21, position: {x: 140, y: -285}, exp: 63/600, rotated: true}
@@ -149,4 +149,4 @@ asserts:
   - [388, 0, null, attacking, idle, null]
   - [389, 0, 451, attacking, idle, 451]
 ticks: 983
-hash: 29:965d05ac5d5e822dd1ba0323ad94b614a5a4556391357c8e3559e0d651068c34
+hash: 29:f8b43a21c764e105cae20f26e0e08e171cb5d7a8ce5ae2336decc0a8100b5bbc

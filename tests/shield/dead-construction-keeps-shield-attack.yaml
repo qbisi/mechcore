@@ -45,18 +45,18 @@ red:
   - {name: mobilize_battleship, positions: [{x: 175, y: -255}]}
 outcome:
   blue:
-    core_damage: 0
+    core_damage: 500
     units:
     - {index: 0, exp: 8118}
     - {index: 1, exp: 50}
     shields:
     - {source: contraption, index: 0, retained: false}
   red:
-    core_damage: 351
+    core_damage: 0
     units:
     - {index: 0, exp: 16}
-    - {index: 1, exp: 5144}
-    - {index: 2, exp: 200}
+    - {index: 1, exp: 13784}
+    - {index: 2, exp: 368}
     interceptors:
     - {index: 0, retained: false}
 asserts:
@@ -86,5 +86,5 @@ asserts:
   - [91, 4, 2, 2]
   - [92, 4, 0, 2]
   - [96, 4, 3, 2]
-ticks: 2345
-hash: 29:66faa0656d9aa07758cdef2f322fea4946997bd696e1f98a3d4beb2a72100f84
+ticks: 1816
+hash: 29:027c0055c45231f24a7daaa555a2e13c522e987b293e314cf5d7bb1fae65d4b7

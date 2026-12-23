@@ -91,10 +91,10 @@ red:
   - {name: interceptor, index: 4, position: {x: -45, y: -115}}
 outcome:
   blue:
-    core_damage: 821
+    core_damage: 700
     units:
-    - {index: 0, exp: 196}
-    - {index: 1, exp: 650}
+    - {index: 0, exp: 308}
+    - {index: 1, exp: 590}
     - {index: 2, exp: 1465}
     - {index: 3, exp: 621}
     - {index: 4, exp: 230}
@@ -103,20 +103,20 @@ outcome:
     - {index: 9, exp: 434}
     - {index: 10, exp: 805}
     - {index: 11, exp: 200}
-    - {index: 12, exp: 2014}
-    - {index: 13, exp: 1980}
+    - {index: 12, exp: 2170}
+    - {index: 13, exp: 1928}
     - {index: 15, exp: 2929}
-    - {index: 17, exp: 1002}
+    - {index: 17, exp: 366}
     - {index: 18, exp: 450}
-    - {index: 19, exp: 554}
-    - {index: 20, exp: 1943}
-    - {index: 21, exp: 451}
-    - {index: 22, exp: 355}
+    - {index: 19, exp: 1111}
+    - {index: 20, exp: 2303}
+    - {index: 21, exp: 1034}
+    - {index: 22, exp: 450}
     - {index: 23, exp: 84}
     - {index: 24, exp: 65}
     - {index: 25, exp: 11}
-    - {index: 26, exp: 205}
-    - {index: 27, exp: 230}
+    - {index: 26, exp: 207}
+    - {index: 27, exp: 252}
     shields:
     - {source: contraption, index: 8, retained: false}
     missiles:
@@ -126,20 +126,20 @@ outcome:
     core_damage: 0
     units:
     - {index: 0, exp: 750}
-    - {index: 1, exp: 1183}
+    - {index: 1, exp: 1690}
     - {index: 2, exp: 628}
     - {index: 4, exp: 2929}
     - {index: 6, exp: 380}
     - {index: 10, exp: 1049}
-    - {index: 11, exp: 4578}
+    - {index: 11, exp: 4381}
     - {index: 12, exp: 2438}
     - {index: 13, exp: 1951}
-    - {index: 14, exp: 735}
-    - {index: 15, exp: 1089}
-    - {index: 16, exp: 2250}
+    - {index: 14, exp: 1672}
+    - {index: 15, exp: 629}
+    - {index: 16, exp: 1092}
     - {index: 17, exp: 2250}
     - {index: 18, exp: 2250}
-    - {index: 19, exp: 2198}
+    - {index: 19, exp: 2250}
     - {index: 21, exp: 229}
     missiles:
     - {index: 3, retained: false}
@@ -151,5 +151,5 @@ asserts:
   - [11, 310, -66732385984, 16433266432]
   - [12, 310, -65078885653, 12865727840]
   - [13, 310, -65078885653, 12865727840]
-ticks: 1212
-hash: 29:81ef989849b0d5338ac79fce74f56b567081f155802676f10fa4701ced9fe478
+ticks: 1245
+hash: 29:aed15bd931bdb07cb5fd36f87577506f02c8a6bb4afd22c54d58f2f102bd1cf7

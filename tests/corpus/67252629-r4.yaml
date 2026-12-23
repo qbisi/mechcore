@@ -55,7 +55,7 @@ red:
   - {name: orbital_bombardment, positions: [{x: -125, y: 52}]}
 outcome:
   blue:
-    core_damage: 1130
+    core_damage: 1170
     units:
     - {index: 0, exp: 440}
     - {index: 1, exp: 727}
@@ -63,7 +63,7 @@ outcome:
     - {index: 3, exp: 1001}
     - {index: 4, exp: 1117}
     - {index: 8, exp: 178}
-    - {index: 9, exp: 153}
+    - {index: 9, exp: 113}
     - {index: 10, exp: 89}
     - {index: 11, exp: 219}
     - {index: 12, exp: 34}
@@ -77,11 +77,11 @@ outcome:
     - {index: 6, exp: 472}
     - {index: 8, exp: 1206}
     - {index: 9, exp: 750}
-    - {index: 10, exp: 1496}
+    - {index: 10, exp: 1346}
     - {index: 11, exp: 693}
     - {index: 12, exp: 284}
     - {index: 13, exp: 750}
-    - {index: 14, exp: 706}
-    - {index: 15, exp: 992}
-ticks: 731
-hash: 29:74984099e946c55806ce65e02533ed6fa28869a09e7f0e47e373552a1100ed54
+    - {index: 14, exp: 710}
+    - {index: 15, exp: 1077}
+ticks: 723
+hash: 29:128b592660526aa0b7d202b8d74a12bfda8b356facc465776c3e5e48da4dc0e4

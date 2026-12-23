@@ -83,8 +83,8 @@ red:
   - {name: crawler, index: 14, position: {x: 110, y: -95}, exp: 53/450, rotated: true}
   - {name: arclight, index: 15, position: {x: 290, y: -120}, level: 2, exp: 554/1690}
   - {name: crawler, index: 16, position: {x: 310, y: 245}}
-  - {name: phantom_ray, index: 17, position: {x: 145, y: -80}, level: 3, exp: 1558/3562}
-  - {name: phantom_ray, index: 18, position: {x: 270, y: -65}, level: 3, exp: 3476/3562, rotated: true}
+  - {name: phantom_ray, index: 17, position: {x: 145, y: -80}, level: 3, exp: 1558/3918}
+  - {name: phantom_ray, index: 18, position: {x: 270, y: -65}, level: 3, exp: 3476/3918, rotated: true}
   - {name: sledgehammer, index: 19, position: {x: 350, y: 285}, exp: 48/1300}
   - {name: arclight, index: 20, position: {x: 40, y: -60}, level: 2, exp: 352/1690}
   - {name: crawler, index: 21, position: {x: 20, y: -35}, exp: 36/450, rotated: true}
@@ -107,25 +107,25 @@ red:
   - {name: mobile_beacon, positions: [{x: 259, y: -42}, {x: 228, y: 76}, {x: 115, y: 232}]}
 outcome:
   blue:
-    core_damage: 1907
+    core_damage: 1873
     units:
-    - {index: 0, exp: 407}
+    - {index: 0, exp: 394}
     - {index: 5, exp: 2315}
     - {index: 11, exp: 2315}
-    - {index: 13, exp: 1258}
-    - {index: 16, exp: 716}
+    - {index: 13, exp: 1577}
+    - {index: 16, exp: 731}
     - {index: 18, exp: 74}
     - {index: 21, exp: 2200}
-    - {index: 22, exp: 226}
-    - {index: 23, exp: 2289}
+    - {index: 22, exp: 236}
+    - {index: 23, exp: 1483}
     - {index: 24, exp: 1000}
-    - {index: 25, exp: 879}
-    - {index: 26, exp: 67}
-    - {index: 27, exp: 1459}
-    - {index: 28, exp: 2400}
-    - {index: 29, exp: 643}
-    - {index: 30, exp: 305}
-    - {index: 31, exp: 690}
+    - {index: 25, exp: 876}
+    - {index: 26, exp: 65}
+    - {index: 28, exp: 2175}
+    - {index: 29, exp: 655}
+    - {index: 30, exp: 670}
+    - {index: 31, exp: 348}
+    - {index: 32, exp: 3}
     shields:
     - {source: contraption, index: 6, retained: false}
     - {source: contraption, index: 7, retained: false}
@@ -135,34 +135,34 @@ outcome:
   red:
     core_damage: 0
     units:
-    - {index: 0, exp: 1179}
-    - {index: 1, exp: 893}
-    - {index: 3, exp: 1081}
-    - {index: 4, exp: 1101}
-    - {index: 5, exp: 444}
-    - {index: 6, exp: 407}
-    - {index: 7, exp: 1200}
-    - {index: 8, exp: 1966}
-    - {index: 9, exp: 915}
-    - {index: 10, exp: 341}
+    - {index: 0, exp: 849}
+    - {index: 1, exp: 678}
+    - {index: 3, exp: 1055}
+    - {index: 4, exp: 1633}
+    - {index: 5, exp: 450}
+    - {index: 6, exp: 447}
+    - {index: 7, exp: 975}
+    - {index: 8, exp: 1401}
+    - {index: 9, exp: 1019}
+    - {index: 10, exp: 19}
     - {index: 11, exp: 1690}
-    - {index: 13, exp: 68}
-    - {index: 14, exp: 107}
-    - {index: 15, exp: 1180}
-    - {index: 17, exp: 2513}
-    - {index: 18, exp: 3562}
+    - {index: 13, exp: 69}
+    - {index: 14, exp: 100}
+    - {index: 15, exp: 1258}
+    - {index: 17, exp: 2999}
+    - {index: 18, exp: 3918}
     - {index: 19, exp: 50}
-    - {index: 20, exp: 1690}
+    - {index: 20, exp: 1294}
     - {index: 21, exp: 38}
-    - {index: 22, exp: 224}
-    - {index: 26, exp: 205}
+    - {index: 22, exp: 173}
+    - {index: 26, exp: 178}
     - {index: 27, exp: 900}
-    - {index: 28, exp: 893}
-    - {index: 29, exp: 485}
-    - {index: 30, exp: 1294}
-    - {index: 31, exp: 2028}
+    - {index: 28, exp: 900}
+    - {index: 29, exp: 706}
+    - {index: 30, exp: 1721}
+    - {index: 31, exp: 1362}
     missiles:
     - {index: 6, retained: false}
     - {index: 7, retained: false}
-ticks: 851
-hash: 29:cd7ff416f246b8e44296e0344d10c286630c809efe008552ac85d5008f333ffc
+ticks: 892
+hash: 29:36f37c3492f37da4e00033e55344cc121b844d0f4810deeec6baf08817377c66

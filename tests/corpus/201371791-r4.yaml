@@ -61,36 +61,36 @@ outcome:
   blue:
     core_damage: 0
     units:
-    - {index: 0, exp: 555}
-    - {index: 1, exp: 158}
+    - {index: 0, exp: 504}
+    - {index: 1, exp: 209}
     - {index: 2, exp: 316}
-    - {index: 3, exp: 2066}
-    - {index: 4, exp: 700}
-    - {index: 5, exp: 1428}
-    - {index: 6, exp: 850}
+    - {index: 3, exp: 2041}
+    - {index: 4, exp: 598}
+    - {index: 5, exp: 1277}
+    - {index: 6, exp: 741}
     - {index: 7, exp: 750}
-    - {index: 8, exp: 399}
+    - {index: 8, exp: 346}
     - {index: 9, exp: 220}
     - {index: 10, exp: 1300}
-    - {index: 11, exp: 1791}
+    - {index: 11, exp: 1839}
     - {index: 12, exp: 124}
     - {index: 14, exp: 64}
     - {index: 15, exp: 8}
   red:
-    core_damage: 850
+    core_damage: 906
     units:
     - {index: 0, exp: 102}
     - {index: 2, exp: 650}
-    - {index: 3, exp: 174}
-    - {index: 4, exp: 1647}
+    - {index: 3, exp: 207}
+    - {index: 4, exp: 1660}
     - {index: 5, exp: 136}
     - {index: 6, exp: 313}
     - {index: 7, exp: 61}
     - {index: 8, exp: 458}
-    - {index: 9, exp: 1976}
-    - {index: 10, exp: 247}
+    - {index: 9, exp: 1981}
+    - {index: 10, exp: 156}
     - {index: 11, exp: 136}
-    - {index: 12, exp: 344}
+    - {index: 12, exp: 405}
     - {index: 13, exp: 137}
-ticks: 988
-hash: 29:7dffe42ee2c5f1d7fef6444868759490d0e7fbc21542be87ac15c6fcf0f9a05c
+ticks: 1038
+hash: 29:cb315e75933d89af452b2579c6fe485193c61a112eebde216fb2d82aae389eac

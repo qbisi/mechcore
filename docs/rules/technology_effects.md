@@ -183,8 +183,10 @@ unit whose main skill is not. Each of them takes the buff again, the
 ones it held before first and new ones after. The source's interval and delay
 never reach the cycle, so the buff is added on every tick, and its duration is
 how long it outlasts its unit leaving reach. The cycle stops while its unit is
-dead or its source can be disabled and its technologies are disabled. Mobile Power Station keeps 30% more
-damage on its Vortex and its side's ground units within 100 m; Degeneration
+dead or its source can be disabled and its technologies are disabled. A buff
+block's `excludeMechIDs` (`BuffSystem.DoAddBuff`) can exclude specific unit
+types: Mobile Power Station keeps 30% more damage on its side's non-Vortex
+ground units within 100 m; Degeneration
 Beam keeps 40% less speed, 20% less damage and 30% more damage taken on the
 enemies of either domain within 120 m of the Wraith.
 
@@ -1387,9 +1389,10 @@ skills).
 A row of `iterationHitDamageTechDatas` is an `IterationHitTech`, an
 `IIterationHit`: Chain, the Raiden's, which takes 20 metres off its range
 and makes each hit jump on, once, 0.2 seconds later, to an enemy within 60
-metres of where it landed, preferring those within 25, for a quarter of the
-skill's damage. Its provider, a `SingleEffectProvider`, is a hit effect of
-the main skill, each of the Raiden's three weapons its own skill.
+metres of where it landed, preferring those within 25, for `FPoint.Pow` of
+its row's `damageRate` (`FPCSMath.PowFastest`) times the skill's damage. Its
+provider, a `SingleEffectProvider`, is a hit effect of the main skill, each of
+the Raiden's three weapons its own skill.
 
 **A hit records what it struck and starts a jump.** After a first hit, not
 a second damage's, `IterationHitEffectProvider.PerformHitEffect` records
@@ -1516,12 +1519,11 @@ provider, a `SingleEffectProvider`, makes the unit a
 **Its unit's hits spawn shields where it stands.** Each first hit of the
 main skill, not a second damage's, counts once, whatever it struck, while
 the unit has spawned fewer than `maxTriggerTimes` (100) and its source is
-not switched off. Once the count reaches `attackCount` (5) plus
-`attackCountIncrement` (5) for each shield already spawned, it starts over
-and `AdvancedEnergyShieldSystem.Create` stands a shield where the unit
-stands: of its side, with no owner, active and full, of `shieldRadius` (40
-metres) and `shieldValue` energy (2000 a level). Shields come at the 5th,
-15th, 30th hit and so on, and each stands until a hit empties it; it is
+not switched off. Once the count reaches `attackCount` plus `attackCountIncrement` for each
+shield already spawned, it starts over and `AdvancedEnergyShieldSystem.Create`
+stands a shield where the unit stands: of its side, with no owner, active and
+full, of `shieldRadius` and `shieldValue` energy per level (from
+`catalogs/technologies/`). Each shield stands until a hit empties it; it is
 short-lived (`IsShortLifeTime`), so the round's end destroys it and the
 recording says so of it from the start. The counts outlast the unit's
 technologies switched off (`Disable` takes the hit effect away and keeps
@@ -1840,8 +1842,8 @@ whose own `DisableEffect` it does not mirror.
 - **A buff its unit added itself is cleared, if its row says so**
   (`isClearSelfBuffWhenDisableTech`): `FightMech.DisableTechnology` raises
   `BuffManager.ClearSelfResourceBuffByDisableTech` after the effects are off.
-  One it removes is recorded `technology_disabled`: a Vortex's Mobile Power
-  Station buff that an Electromagnetic Explosion clears reads so,
+  One it removes is recorded `technology_disabled`: a Farseer's Scanning Radar
+  buff that an Electromagnetic Explosion clears reads so,
   `tests/technology_disable/self-buff-cleared-reads-technology-disabled.yaml`.
   One that stacks keeps its stack and writes its rates at none
   (`ResetAdditiveEffectStackByDisableTech`), and adds no stack at its steps
@@ -2225,8 +2227,8 @@ derive (a minimum range):
   20 updates after an enemy comes within its reach:
   `tests/stealth/stealth-cloak.yaml`,
   `tests/stealth/stealth-cloak-electromagnetic-shot.yaml`.
-- Accumulator Shield spawns a 40-metre shield of 2000 where a Vortex
-  stands on its fifth hit, which the Crawlers empty:
+- Accumulator Shield spawns a shield where a Vortex stands once its main
+  skill's hit count reaches `attackCount`, which the Crawlers empty:
   `tests/shield/accumulator-shield.yaml`.
 - In `tests/technology_disable/active-melee-mode.yaml` the Centurion
   fires its twentieth round, stops for 30 ticks and enters Melee Mode at
@@ -2311,9 +2313,10 @@ derive (a minimum range):
   on hit Rhinos `tests/corpus/134260717-r2.yaml` and
   `tests/corpus/134260717-r3.yaml`.
 - A source of the update model `Each` adds its buff to the units in reach on
-  every tick from the ninth, its side's ground units or the enemies of either
-  domain, and stops with its unit's death:
-  `tests/technology_buff/mobile-power-station.yaml` and
+  every tick from the ninth, its side's non-excluded ground units or the
+  enemies of either domain, and stops with its unit's death:
+  `tests/technology_buff/mobile-power-station.yaml`,
+  `tests/technology_buff/mobile-power-station-excludes-vortex.yaml`, and
   `tests/technology_buff/degeneration-beam.yaml`.
 - A controlled Electromagnetic Twin writes Mobile Power Station buffs after
   its original Vortex, retaining its origin manager's update order while

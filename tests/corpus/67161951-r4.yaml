@@ -77,11 +77,11 @@ outcome:
     - {index: 5, exp: 409}
     - {index: 6, exp: 239}
     - {index: 7, exp: 1400}
-    - {index: 9, exp: 4012}
-    - {index: 10, exp: 372}
+    - {index: 9, exp: 3345}
+    - {index: 10, exp: 506}
     - {index: 11, exp: 2315}
     - {index: 12, exp: 66}
     - {index: 13, exp: 40}
     - {index: 14, exp: 98}
-ticks: 886
-hash: 29:f0d81c9a912903f132eacfac9491308eaad12f40861ef8a7c06e964d2ea0a2ca
+ticks: 882
+hash: 29:b163472d26b376f01820d0d18d2146211b4aa8250ab5a5c40e5d1dbee49e5780

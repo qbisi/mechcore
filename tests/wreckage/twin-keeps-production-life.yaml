@@ -45,7 +45,7 @@ outcome:
   blue:
     core_damage: 600
     units:
-    - {index: 1, exp: 400}
+    - {index: 1, exp: 200}
     missiles:
     - {index: 0, retained: false}
   red:
@@ -64,5 +64,5 @@ asserts:
   rows:
   - [920]
   - [1]
-ticks: 1456
-hash: 29:eab621c7bf5226e7e2d2f326b53a4b3a22b5b42a351d82762747196d05a45b24
+ticks: 1547
+hash: 29:5b732aa4ec768338346d55932793b1282eedfb22eccf2d4e3a3fec3ad5c5d769

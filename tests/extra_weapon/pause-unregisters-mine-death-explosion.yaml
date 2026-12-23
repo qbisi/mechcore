@@ -76,4 +76,4 @@ asserts:
   - [1018, unit_died, unit, 82, 82, suicide]
   - [1019, unit_died, unit, 20, 83, combat]
 ticks: 1026
-hash: 29:9529f7aaeea964080946f7cc6d531dd7e1139201bfaf4981b03d0e1fcef90805
+hash: 29:e5cd926fd602f4793af15e275fb8aec7ea594ce1a1d1d1e0cb017fa92e03b985

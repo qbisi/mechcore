@@ -33,11 +33,20 @@ impl Simulation {
                 EffectProvider::Burrow => self.enter_burrow_fight(),
                 EffectProvider::Repair => self.enter_repair_fight(),
                 EffectProvider::AutoRecovery => {
-                    // OnEnterFight activates effects in activeMeches order.
-                    for unit in self.units_in_update_order() {
-                        if !self.actors[&unit].travelling {
-                            self.add_auto_recovery(unit);
-                        }
+                    // `TeamAutoRecoveryManager.OnFightStart` sorts its
+                    // `recoveryDatas` SyncDictionary by
+                    // `FightUtility.SkillOwnerComparer` (`(z, x)`).
+                    let mut units = self
+                        .units_in_update_order()
+                        .into_iter()
+                        .filter(|unit| !self.actors[unit].travelling)
+                        .collect::<Vec<_>>();
+                    units.sort_by_key(|unit| {
+                        let actor = &self.actors[unit];
+                        (actor.z_q32, actor.x_q32, *unit)
+                    });
+                    for unit in units {
+                        self.add_auto_recovery(unit);
                     }
                 }
                 EffectProvider::FlyTech => self.enter_fly_fight(),

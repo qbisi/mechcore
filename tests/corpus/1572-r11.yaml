@@ -54,8 +54,8 @@ blue:
   - {name: phantom_ray, index: 33, position: {x: -270, y: -235}, level: 4, rotated: true, equipments: [explosive_ammo]}
   - {name: phantom_ray, index: 34, position: {x: 270, y: -235}, level: 4, rotated: true}
   - {name: tarantula, index: 35, position: {x: 265, y: -145}, exp: 116/1500}
-  - {name: phantom_ray, index: 36, position: {x: -75, y: -200}, exp: 348/1000}
-  - {name: phantom_ray, index: 37, position: {x: 95, y: -190}, exp: 18/1000}
+  - {name: phantom_ray, index: 36, position: {x: -75, y: -200}, exp: 348/1100}
+  - {name: phantom_ray, index: 37, position: {x: 95, y: -190}, exp: 18/1100}
   - {name: phantom_ray, index: 38, position: {x: -165, y: -210}, level: 2, source: joined}
   - {name: phantom_ray, index: 39, position: {x: 185, y: -210}, level: 2, source: joined}
   - {name: phantom_ray, index: 40, position: {x: -5, y: -200}, level: 2, source: joined}
@@ -208,4 +208,4 @@ outcome:
     oils:
     - {ordinal: 2, retained: false}
 ticks: 1221
-hash: 29:a709e90b006174c696bc6968e8ac01b4febe7b82ace14b19890a44110f9c5ba6
+hash: 29:7e1f7b050c8b6eb72b40b8a5056d0c37e3a35011510237612b04ce52b2212534

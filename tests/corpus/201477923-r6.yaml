@@ -30,7 +30,7 @@ blue:
   - {name: sabertooth, index: 4, position: {x: 285, y: -25}, level: 3, exp: 2119/4630, equipments: [haste_module]}
   - {name: fang, index: 5, position: {x: -140, y: -205}, exp: 343/600, rotated: true}
   - {name: fang, index: 6, position: {x: 140, y: -205}, level: 2, exp: 777/1352, rotated: true}
-  - {name: phantom_ray, index: 8, position: {x: 215, y: -170}, level: 2, exp: 1092/2253}
+  - {name: phantom_ray, index: 8, position: {x: 215, y: -170}, level: 2, exp: 1092/2479}
   - {name: fang, index: 9, position: {x: -350, y: 285}, level: 2}
   - {name: fang, index: 10, position: {x: 350, y: 285}, level: 2, exp: 217/1352}
   - {name: fang, index: 11, position: {x: -140, y: -135}, exp: 18/600, rotated: true}
@@ -135,4 +135,4 @@ asserts:
   - [57, 14, 15, 30, idle]
   - [58, 14, 16, 30, idle]
 ticks: 1215
-hash: 29:45952a7cfd0a79dd2efa7c0a531fb154fc1ff6e2fc7048bc95c42f8169b40f0e
+hash: 29:d2899b39e883952e7a54acd7dbe7d03c45b7297035a50c09aadfc3b70ce9693e

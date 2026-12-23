@@ -66,7 +66,7 @@ asserts:
   - [337, 6, 3087]
   - [337, 9, 1583]
   - [338, 4, null]
-  - [338, 6, 3554]
+  - [338, 6, 3555]
   - [338, 9, 1662]
 - sql: |-
     SELECT tick,unit_id,ordinal,id FROM units__control__sources WHERE unit_id IN (4,6,9) AND id=2 AND tick BETWEEN 334 AND 338 ORDER BY tick,unit_id,ordinal
@@ -99,4 +99,4 @@ asserts:
   rows:
   - [336, 2, shield, 4, 23, 1]
 ticks: 619
-hash: 29:ecaa643adbd8f74c9774bf1b5c4700e7b6cab66b9c459e7491f0b3e305cfca2b
+hash: 29:2401db9d73db963573109b32ae0a5d3c7fcec91fcfb21c2f2a45def91a1a7cd8

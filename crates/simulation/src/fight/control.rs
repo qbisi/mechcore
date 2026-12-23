@@ -219,9 +219,8 @@ impl Simulation {
     /// What a recording reads as a beam's damage: its damage calculator
     /// with the default attack count, zero, which is the first warmup hit
     /// whatever the beam is on, over the unit's damage as `GetNormalDamage`
-    /// reads it, without the skill's `DamageReduceRateBase`. A level 5
-    /// Hacker of 2997 reads 2, and one of 3588 reads 3 on its main beam and
-    /// on each of Multi Control's, whose -0.83 lowers only what they deal.
+    /// reads it, including `DamageReduceRateBase`. A level 5 Hacker with
+    /// Advanced Power System reads 2, or 1 on all five beams with Multi Control.
     pub(in crate::fight) fn beam_snapshot_damage(&self, skill_ref: SkillRef) -> Option<i32> {
         if self.skill(skill_ref).kind != SkillKind::ControlBeam {
             return None;

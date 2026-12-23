@@ -105,12 +105,12 @@ red:
   - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
 outcome:
   blue:
-    core_damage: 920
+    core_damage: 803
     units:
     - {index: 1, exp: 2919}
-    - {index: 2, exp: 2221}
+    - {index: 2, exp: 2315}
     - {index: 3, exp: 5388}
-    - {index: 4, exp: 2048}
+    - {index: 4, exp: 3448}
     - {index: 6, exp: 647}
     - {index: 9, exp: 1570}
     - {index: 12, exp: 968}
@@ -132,12 +132,12 @@ outcome:
     - {index: 9, exp: 1035}
     - {index: 10, exp: 2919}
     - {index: 12, exp: 4274}
-    - {index: 14, exp: 1014}
-    - {index: 15, exp: 9702}
+    - {index: 14, exp: 912}
+    - {index: 15, exp: 10151}
     - {index: 16, exp: 6302}
-    - {index: 17, exp: 3950}
+    - {index: 17, exp: 4266}
     - {index: 18, exp: 1627}
-    - {index: 19, exp: 901}
+    - {index: 19, exp: 1486}
     - {index: 20, exp: 1088}
     - {index: 21, exp: 1118}
     - {index: 24, exp: 1200}
@@ -145,5 +145,5 @@ outcome:
     - {index: 27, exp: 3946}
     - {index: 28, exp: 160}
     - {index: 29, exp: 16}
-ticks: 1358
-hash: 29:54e1a6252053a7249d4cbd599a521d575a96049926d5cccd65287c2e076a2d43
+ticks: 1359
+hash: 29:40e654c32698b388544af1fb88b4fca9899cca17ec185b6d7e6afdaf7d423663

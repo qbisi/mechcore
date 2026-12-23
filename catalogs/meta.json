@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "build": "2.1.0.3.2386",
+  "build": "2.2.0.0.2409",
   "constants": {
     "tick_rate": 20,
     "max_fight_ticks": 2360,
@@ -24,7 +24,6 @@
     "recovery_skills": [900001, 900002, 900003, 900004],
     "training_skills": [1100001],
     "mass_recruit_skills": [3],
-    "extra_deployment_officers": [10004],
     "fight_visible_energy_tower_skills": [5, 6],
     "standing_shield_skill": 800001,
     "standing_oil_skill": 400002,
@@ -151,51 +150,43 @@
     ],
     "maps": {
       "1001": {
-        "groups": [67, 68, 71],
+        "groups": [71],
         "centers": [{"x": 0, "y": -160}, {"x": 0, "y": -160}],
         "reactor_cores": [4500],
         "max_round": 40
       },
       "1011": {
-        "groups": [67, 68, 71],
+        "groups": [71],
         "centers": [{"x": 0, "y": -160}, {"x": 0, "y": -160}],
         "reactor_cores": [4500, 4500],
         "max_round": 40
       },
       "1012": {
-        "groups": [67, 68, 71],
+        "groups": [71],
         "centers": [{"x": 0, "y": -160}, {"x": 0, "y": -160}],
         "reactor_cores": [4500],
         "max_round": 13
       },
       "1021": {
-        "groups": [67, 68, 71],
+        "groups": [71],
         "centers": [{"x": 0, "y": -160}, {"x": 0, "y": -160}],
         "reactor_cores": [4500],
         "max_round": 40
       },
       "1031": {
-        "groups": [67, 68, 71],
+        "groups": [71],
         "centers": [{"x": 0, "y": -160}, {"x": 0, "y": -160}],
         "reactor_cores": [4500],
         "max_round": 40
       },
       "1032": {
-        "groups": [67, 68, 71],
+        "groups": [71],
         "centers": [{"x": 0, "y": -160}, {"x": 0, "y": -160}],
         "reactor_cores": [4500],
         "max_round": 40
       }
     },
     "constructions": {
-      "67": [
-        {"unit": 1, "position": {"x": 140, "y": 105}},
-        {"unit": 2, "position": {"x": -140, "y": 60}}
-      ],
-      "68": [
-        {"unit": 1, "position": {"x": 140, "y": 105}},
-        {"unit": 3, "position": {"x": -140, "y": 60}}
-      ],
       "71": [
         {"unit": 1, "position": {"x": 140, "y": 105}}
       ]

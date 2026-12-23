@@ -880,7 +880,7 @@ impl Simulation {
                 terrain: item,
                 time: 0,
             });
-            self.perform_terrain_effect(item, unit, events)?;
+            self.enter_terrain(item, unit, events)?;
         }
         Ok(())
     }
@@ -926,6 +926,31 @@ impl Simulation {
         Ok(())
     }
 
+    /// `RangeItemController.OnActorEnter` and `FogSandController.OnActorEnter`:
+    /// invokes `PerformItemEffect` and, for `FogSandController` (2.2+), adds
+    /// the `DamageDataConditionType.Remote` modifier once on entry.
+    fn enter_terrain(&mut self, item: u64, unit: u64, events: &mut Vec<Event>) -> Result<()> {
+        self.perform_terrain_effect(item, unit, events)?;
+        if let TerrainEffect::FogSandBuff {
+            remote_damage_rate, ..
+        } = self.terrain.terrains[&item].spec.effect
+        {
+            let actor = self
+                .actors
+                .get_mut(&unit)
+                .expect("actor identity is stable");
+            let own = actor.stats.overlays.channel(Channel::Unit);
+            own.withdraw(FOG_SAND_SOURCE);
+            own.write(Entry {
+                index: Index::RemoteDamage,
+                source: FOG_SAND_SOURCE,
+                correction: rate(remote_damage_rate),
+            });
+            actor.stats.refresh(&actor.rules)?;
+        }
+        Ok(())
+    }
+
     /// The controller's `PerformItemEffect` on a unit standing in the item.
     fn perform_terrain_effect(
         &mut self,
@@ -938,7 +963,7 @@ impl Simulation {
         match self.terrain.terrains[&item].spec.effect {
             // `BuffItemController.PerformItemEffect`: the buff, written by no
             // object under the terrain's side, `BuffSystem.AddBuff`.
-            TerrainEffect::Buff { buff, .. } => {
+            TerrainEffect::Buff { buff, .. } | TerrainEffect::FogSandBuff { buff, .. } => {
                 self.write_skill_buff(team, cause, &buff, &[unit], events)
             }
             // `GroundFireController.PerformItemEffect`: a hit of the fire's
@@ -974,29 +999,6 @@ impl Simulation {
                     .get_mut(&unit)
                     .expect("actor identity is stable");
                 write_range_rate(actor, FOG_SAND_SOURCE, attack_range_rate);
-                let own = actor.stats.overlays.channel(Channel::Unit);
-                own.withdraw(FOG_SAND_SOURCE);
-                own.write(Entry {
-                    index: Index::RemoteDamage,
-                    source: FOG_SAND_SOURCE,
-                    correction: rate(remote_damage_rate),
-                });
-                actor.stats.refresh(&actor.rules)
-            }
-            // `FogSandController.PerformItemEffect` (2.1+): inherits
-            // `BuffItemController` to write its buff (`4008`) on the unit, and
-            // holds `MechDataChangeFloatRate.ReduceDamageFromRemote` under the
-            // controller while the unit stands in the sand fog.
-            TerrainEffect::FogSandBuff {
-                buff,
-                remote_damage_rate,
-                ..
-            } => {
-                self.write_skill_buff(team, cause, &buff, &[unit], events)?;
-                let actor = self
-                    .actors
-                    .get_mut(&unit)
-                    .expect("actor identity is stable");
                 let own = actor.stats.overlays.channel(Channel::Unit);
                 own.withdraw(FOG_SAND_SOURCE);
                 own.write(Entry {

@@ -4,6 +4,21 @@ use crate::{
     modifier::{EffectProvider, SecondaryDamage},
 };
 
+/// Per-target `IDamageProvider.GetDamage(targetActor, false)` source when a
+/// hit's damage is re-evaluated for each struck actor inside
+/// `DamagePerformer.PerformHitTargetsEffect` (2.2+).
+#[derive(Debug, Clone, Copy)]
+pub(in crate::fight) enum SkillDamage {
+    /// `SkillDamageProvider` or `FightProjectile` backed by a skill (`attackCount = 0`).
+    Skill { skill_ref: SkillRef },
+    /// `SkillDamageProvider` backed by a laser skill at ramp blow `blow`.
+    Laser {
+        skill_ref: SkillRef,
+        member: usize,
+        blow: usize,
+    },
+}
+
 /// One hit, as the fight's damage pipeline reads it.
 ///
 /// This is the build's `IDamageProvider` reduced to what this simulator uses:
@@ -77,6 +92,10 @@ pub(in crate::fight) struct DamageHit {
     /// Barrage's shells deal nothing but 6000 to a shield.
     pub(in crate::fight) shield_damage: Option<i64>,
     pub(in crate::fight) reach: Reach,
+    /// When set, `strike_targets` re-evaluates `GetDamage(target, false)` per
+    /// struck actor (updating kills mid-splash and matching each target's
+    /// domain), mirroring `DamagePerformer.PerformHitTargetsEffect`.
+    pub(in crate::fight) skill_damage: Option<SkillDamage>,
 }
 
 impl DamageHit {
@@ -125,6 +144,7 @@ impl DamageHit {
                 && attacker.rules.attack.fire_damage,
             shield_damage: None,
             reach: Reach::Domain(aimed_domain),
+            skill_damage: None,
         }
     }
 
@@ -161,6 +181,7 @@ impl DamageHit {
             fire: false,
             shield_damage: None,
             reach,
+            skill_damage: None,
         }
     }
 
@@ -226,6 +247,7 @@ impl DamageHit {
                 ground: true,
                 air: true,
             }),
+            skill_damage: None,
         }
     }
 }
@@ -633,14 +655,15 @@ impl Simulation {
         Ok(())
     }
 
-    /// `PerformHitTargetEffect` on a first hit at a unit: it scales the hit
-    /// by the unit's rate on damage taken before it takes any life, and
-    /// counts it as taken with the rate's increases alone, a hit that rate
-    /// does not affect taken whole, and a remote hit takes the unit's rate on
-    /// remote hits; then the unit's damage reduction comes
-    /// off it, though never to below 1, and off a summon's drop only so far;
-    /// a unit in stealth loses none of it, though it counts as taken.
-    /// Answers what it counts as taken and what it deals.
+    /// `PerformHitTargetEffect` on a first hit at a unit: `ApplyDamageTakenRate`
+    /// combines the unit's amplify-damage rate and matching
+    /// `damageTakenDataModifiers` (including remote damage reduction in sand
+    /// fog) into one `DamageRate` when `amplified` is set, counting it as taken
+    /// with the rate's increases alone; a hit with `amplified` false takes
+    /// neither. Then the unit's damage reduction comes off it, though never to
+    /// below 1, and off a summon's drop only so far; a unit in stealth loses
+    /// none of it, though it counts as taken. Answers what it counts as taken
+    /// and what it deals.
     fn first_hit(
         &self,
         unit_id: u64,
@@ -652,18 +675,10 @@ impl Simulation {
             .get(&unit_id)
             .ok_or_else(|| Error::new("damage target unit is absent"))?;
         let (taken, amount) = if amplified {
-            (
-                unit.stats.damage_taken_raised(amount)?,
-                unit.stats.damage_taken(amount)?,
-            )
+            unit.stats
+                .apply_damage_taken_rate(amount, provider.remote())?
         } else {
             (amount, amount)
-        };
-        // A remote hit then takes the unit's rate on remote hits.
-        let amount = if provider.remote() {
-            unit.stats.remote_damage_taken(amount)
-        } else {
-            amount
         };
         let amount = if unit.visibility == Visibility::Stealth {
             0
@@ -947,7 +962,7 @@ impl Simulation {
                     {
                         damage
                     }
-                    _ => hit.amount,
+                    _ => self.target_hit_damage(hit, target)?,
                 };
                 if amount < 1 {
                     struck.targets.push(target);
@@ -1105,11 +1120,10 @@ impl Simulation {
     /// damage's range of where the hit landed, of its main target's current
     /// domain (or the provider's target type without one), less what the hit
     /// itself struck, takes the second damage.
-    /// The damage is raised by the owner's tower buffs and then by each
-    /// struck unit's buff rates where the row says the buffs reach it
-    /// (`CalculateSecondaryDamageByAttackerBuff`,
-    /// `CalculateSecondaryDamageByTargetBuff`), and `PerformHitTargetEffect`
-    /// takes it with `isAmplifyDamageAffected` false, scaling it no further.
+    /// The damage is raised by the owner's tower buffs
+    /// (`CalculateSecondaryDamageByAttackerBuff`), and
+    /// `PerformSecondaryHitTargetEffect` passes `isAffectedByBuff` directly as
+    /// `PerformHitTargetEffect`'s `isAmplifyDamageAffected`.
     /// An Arclight with Shockwave fells the
     /// Crawlers its shell lands among and deals 75 to every other Crawler
     /// within 30 metres.
@@ -1136,6 +1150,7 @@ impl Simulation {
             reach: hit
                 .aimed
                 .map_or(hit.reach, |target| Reach::Domain(self.domain_of(target))),
+            skill_damage: None,
             ..*hit
         };
         // `PerformSecondaryRangeEffect`: `PrepareRangeTargets` takes what
@@ -1156,18 +1171,6 @@ impl Simulation {
         }
         let mut lost = 0;
         for &target in &targets {
-            let amount = match target {
-                _ if !secondary.buffed => amount,
-                FightActorRef::Unit(id) => self.actors[&id]
-                    .stats
-                    .overlays
-                    .secondary_damage_by_target_buffs(amount),
-                FightActorRef::Building(id) => {
-                    self.buffs.building_buffs.get(&id).map_or(amount, |buffed| {
-                        buffed.overlays.secondary_damage_by_target_buffs(amount)
-                    })
-                }
-            };
             if amount < 1 {
                 continue;
             }
@@ -1175,7 +1178,7 @@ impl Simulation {
                 target,
                 hit.source,
                 hit.source_team,
-                (amount, false),
+                (amount, secondary.buffed),
                 (
                     hit.provider,
                     self.hit_can_disable_tech(hit, true),
@@ -1487,14 +1490,16 @@ impl Simulation {
     /// strikes that does not hold the point it lands at takes its side's
     /// units and towers it covers out of the hit; the one covering what the
     /// hit was aimed at, when the hit strikes it, is its main shield. The main shield, and every other
-    /// the splash reaches in the plane, take the hit, before any unit does.
-    /// A hit that crosses shields takes nothing out and has no main shield.
+    /// `DamagePerformer.ProcessAdvancedEnergyShieldEffect`: returns immediately
+    /// when `IDamageProvider.CanCrossAdvancedEnergyShield` holds (leaving
+    /// covered actors untouched and striking no shield); otherwise removes
+    /// covered actors and returns the enemy shields the splash reaches.
     pub(in crate::fight) fn shields_in_the_way(
         &self,
         hit: &DamageHit,
         targets: &mut Vec<FightActorRef>,
     ) -> Vec<u64> {
-        if !hit.intercept_shields {
+        if !hit.intercept_shields || hit.crosses_shields {
             return Vec::new();
         }
         let (x_q32, z_q32) = hit.center_q32;
@@ -1512,23 +1517,17 @@ impl Simulation {
                     .is_some_and(|actor| actor.team == shield.group)
                     && self.shield_holds(shield.id, *target)
             };
-            // A hit that crosses shields (`CanCrossAdvancedEnergyShield`)
-            // leaves what they cover in it, and still strikes every shield its
-            // splash reaches: a Rhino's Whirlwind beside an enemy shield
-            // strikes the shield and the units in it alike.
-            if !hit.crosses_shields {
-                // Only what the hit strikes can name its main shield: a
-                // Stormcaller's shell landing 38 metres short of the unit it
-                // was fired at, inside a shield, leaves that shield alone.
-                if main.is_none()
-                    && hit
-                        .aimed
-                        .is_some_and(|aimed| targets.contains(&aimed) && covered(&aimed))
-                {
-                    main = Some(shield.id);
-                }
-                targets.retain(|target| !covered(target));
+            // Only what the hit strikes can name its main shield: a
+            // Stormcaller's shell landing 38 metres short of the unit it
+            // was fired at, inside a shield, leaves that shield alone.
+            if main.is_none()
+                && hit
+                    .aimed
+                    .is_some_and(|aimed| targets.contains(&aimed) && covered(&aimed))
+            {
+                main = Some(shield.id);
             }
+            targets.retain(|target| !covered(target));
             listed.push(shield);
         }
         listed
@@ -1592,6 +1591,97 @@ impl Simulation {
         }
     }
 
+    /// `DamageProperty.RefreshBaseDamage` uses the level-scaled unit base
+    /// for a rate and `SkillData.GetDamage` otherwise. A target selects
+    /// `CalculateHitDamage`. A recording reads `GetNormalDamage`.
+    pub(in crate::fight) fn extra_skill_damage(
+        &self,
+        actor: &Actor,
+        extra: &ExtraSkill,
+        skill_ref: SkillRef,
+        target: Option<UnitDomain>,
+    ) -> Result<i64> {
+        let rules = &extra.rules;
+        if rules.damage_rate > 0.0 {
+            // Truncate before corrections. Whirlwind gets 4983 from 3560 at 1.4.
+            let unit_base = actor
+                .rules
+                .attack
+                .base_damage
+                .saturating_mul(actor.placement.level);
+            let base = q32_mul(unit_base << 32, crate::rules::metres_q32(rules.damage_rate)) >> 32;
+            let stats = self.skill_damage_stats(skill_ref, 0)?;
+            return match target {
+                Some(domain) => stats.damage_from(base, domain),
+                None => stats.normal_damage_from(base),
+            };
+        }
+
+        // Independent skills use their own DataSet and repeat the last
+        // listed damage above its level. An empty table deals no direct hit.
+        let levels = &rules.damage_by_level;
+        let base = usize::try_from(actor.placement.level - 1)
+            .ok()
+            .and_then(|level| levels.get(level))
+            .or_else(|| levels.last())
+            .copied()
+            .unwrap_or(0);
+        match target {
+            Some(domain) => actor
+                .stats
+                .damage_with(base, &extra.skill_corrections, domain),
+            None => actor
+                .stats
+                .normal_damage_with(base, &extra.skill_corrections),
+        }
+    }
+
+    /// `FightSkill.GetDamage(targetActor, 0)` against a known target domain.
+    pub(in crate::fight) fn skill_damage_against(
+        &self,
+        skill_ref: SkillRef,
+        domain: UnitDomain,
+    ) -> Result<i64> {
+        match skill_ref.owner {
+            FightActorRef::Building(id) => Ok(self
+                .constructions
+                .get(&id)
+                .map_or(0, |construction| construction.attack_damage)),
+            FightActorRef::Unit(actor_id) => {
+                let actor = self
+                    .actors
+                    .get(&actor_id)
+                    .ok_or_else(|| Error::new("skill owner is absent"))?;
+                match skill_ref.slot {
+                    SkillSlot::Main => Ok(actor.stats.attack_damage_against(domain)),
+                    SkillSlot::Extra(index) => {
+                        let extra = actor
+                            .skills
+                            .extras
+                            .get(index)
+                            .ok_or_else(|| Error::new("extra skill slot is absent"))?;
+                        self.extra_skill_damage(actor, extra, skill_ref, Some(domain))
+                    }
+                }
+            }
+        }
+    }
+
+    fn target_hit_damage(&self, hit: &DamageHit, target: FightActorRef) -> Result<i64> {
+        let Some(skill_damage) = hit.skill_damage else {
+            return Ok(hit.amount);
+        };
+        let domain = self.domain_of(target);
+        match skill_damage {
+            SkillDamage::Skill { skill_ref } => self.skill_damage_against(skill_ref, domain),
+            SkillDamage::Laser {
+                skill_ref,
+                member,
+                blow,
+            } => self.laser_damage_against(skill_ref, member, blow, domain),
+        }
+    }
+
     pub(in crate::fight) fn direct_effect(
         &mut self,
         actor_id: u64,
@@ -1599,9 +1689,16 @@ impl Simulation {
         skill_slot: usize,
         events: &mut Vec<Event>,
     ) -> Result<()> {
-        let amount = self.main_attack_damage(actor_id);
         let skill_ref = SkillRef::main(FightActorRef::Unit(actor_id));
-        self.blow(skill_ref, skill_slot, target, amount, events)
+        let amount = self.skill_damage_against(skill_ref, self.domain_of(target))?;
+        self.blow(
+            skill_ref,
+            skill_slot,
+            target,
+            amount,
+            Some(SkillDamage::Skill { skill_ref }),
+            events,
+        )
     }
 
     /// An extra skill's strike: its own `DamageEffect`, dealing its own
@@ -1612,12 +1709,16 @@ impl Simulation {
         target: FightActorRef,
         events: &mut Vec<Event>,
     ) -> Result<()> {
-        let amount = self
-            .skill_attacker(skill_ref)
-            .ok_or_else(|| Error::new("an extra skill's owner is absent"))?
-            .attack_damage;
+        let amount = self.skill_damage_against(skill_ref, self.domain_of(target))?;
         let skill_slot = self.skill_slot(skill_ref);
-        self.blow(skill_ref, skill_slot, target, amount, events)
+        self.blow(
+            skill_ref,
+            skill_slot,
+            target,
+            amount,
+            Some(SkillDamage::Skill { skill_ref }),
+            events,
+        )
     }
 
     /// A blow dealing what a beam's damage effect deals: the skill's
@@ -1631,7 +1732,7 @@ impl Simulation {
         events: &mut Vec<Event>,
     ) -> Result<()> {
         let skill_slot = self.skill_slot(skill_ref) + offset;
-        self.blow(skill_ref, skill_slot, target, amount, events)
+        self.blow(skill_ref, skill_slot, target, amount, None, events)
     }
 
     /// `DamagePerformer.Perform` of a skill's `SkillDamageProvider`: the
@@ -1645,6 +1746,7 @@ impl Simulation {
         skill_slot: usize,
         target: FightActorRef,
         amount: i64,
+        skill_damage: Option<SkillDamage>,
         events: &mut Vec<Event>,
     ) -> Result<()> {
         let actor_id = skill_ref
@@ -1690,6 +1792,7 @@ impl Simulation {
             shield,
             splash_radius,
             shield_damage: self.skill_shield_damage(skill_ref),
+            skill_damage,
             ..DamageHit::of_skill(
                 attacker,
                 u16::try_from(skill_slot).expect("skill slot fits u16"),
@@ -1870,17 +1973,23 @@ impl Simulation {
         }
     }
 
-    /// What the `blow`th blow of a laser skill's attack deals: the main
-    /// skill's from its unit's numbers, and an extra skill's with a damage
-    /// rate from the unit's base damage at that rate, corrected by what
-    /// reaches the main skill, which its `DataSet` holds too.
-    fn laser_damage(&self, skill_ref: SkillRef, member: usize, blow: usize) -> Result<i64> {
+    /// What the `blow`th blow of a laser skill's attack deals against a target
+    /// of `against`'s domain: the main skill's from its unit's numbers, and an
+    /// extra skill's with a damage rate from the unit's base damage at that
+    /// rate, corrected by what reaches the main skill, which its `DataSet`
+    /// holds too.
+    fn laser_damage_against(
+        &self,
+        skill_ref: SkillRef,
+        member: usize,
+        blow: usize,
+        against: UnitDomain,
+    ) -> Result<i64> {
         let actor_id = skill_ref
             .owner
             .unit_id()
             .ok_or_else(|| Error::new("a construction's laser is not supported"))?;
         let actor = &self.actors[&actor_id];
-        let against = self.attack_domain(self.skill(skill_ref).group_skill(member).attack_target());
         let stats = self.skill_damage_stats(skill_ref, member)?;
         let SkillSlot::Extra(index) = skill_ref.slot else {
             return Ok(stats.laser_damage(&actor.rules, blow, against));
@@ -1919,7 +2028,7 @@ impl Simulation {
             .owner
             .unit_id()
             .ok_or_else(|| Error::new("a construction's laser is not supported"))?;
-        let damage = self.laser_damage(skill_ref, member, blow)?;
+        let damage = self.laser_damage_against(skill_ref, member, blow, self.domain_of(target))?;
         let skill_slot = u16::try_from(self.skill_slot(skill_ref) + member)
             .map_err(|_| Error::new("a skill slot is outside u16"))?;
         let (attacker_ref, attacker_team) = {
@@ -1957,6 +2066,11 @@ impl Simulation {
                 center_q32,
                 center_y_q32: self.target_height_q32(target),
                 splash_radius,
+                skill_damage: Some(SkillDamage::Laser {
+                    skill_ref,
+                    member,
+                    blow,
+                }),
                 ..DamageHit::of_skill(
                     attacker,
                     skill_slot,

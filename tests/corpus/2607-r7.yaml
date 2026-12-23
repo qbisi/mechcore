@@ -24,11 +24,11 @@ blue:
   - {name: crawler, index: 6, position: {x: 210, y: -205}, level: 2, exp: 27/1014, rotated: true}
   - {name: crawler, index: 7, position: {x: 70, y: -205}, exp: 86/450, rotated: true}
   - {name: sledgehammer, index: 8, position: {x: 15, y: -130}, exp: 351/1300}
-  - {name: phantom_ray, index: 9, position: {x: 105, y: -210}, level: 2, exp: 12/2253}
-  - {name: phantom_ray, index: 10, position: {x: 175, y: -210}, level: 2, exp: 200/2253}
+  - {name: phantom_ray, index: 9, position: {x: 105, y: -210}, level: 2, exp: 12/2479}
+  - {name: phantom_ray, index: 10, position: {x: 175, y: -210}, level: 2, exp: 200/2479}
   - {name: typhoon, index: 11, position: {x: 140, y: -150}, level: 2, exp: 3753/4394}
   - {name: arclight, index: 12, position: {x: -170, y: -220}, exp: 354/750}
-  - {name: phantom_ray, index: 13, position: {x: -170, y: -255}, exp: 130/1000, rotated: true}
+  - {name: phantom_ray, index: 13, position: {x: -170, y: -255}, exp: 130/1100, rotated: true}
   - {name: typhoon, index: 14, position: {x: 80, y: -150}, exp: 60/1950}
   - {name: phantom_ray, index: 15, position: {x: 35, y: -210}}
   - {name: fortress, index: 16, position: {x: 200, y: -160}, equipments: [mustang_production_line]}
@@ -66,40 +66,40 @@ red:
   - {name: shield, index: 2, position: {x: 93, y: -132}}
 outcome:
   blue:
-    core_damage: 375
+    core_damage: 462
     units:
     - {index: 0, exp: 451}
     - {index: 1, exp: 750}
-    - {index: 2, exp: 1240}
+    - {index: 2, exp: 633}
     - {index: 3, exp: 1300}
-    - {index: 4, exp: 1332}
+    - {index: 4, exp: 525}
     - {index: 5, exp: 448}
     - {index: 6, exp: 31}
     - {index: 7, exp: 164}
     - {index: 8, exp: 471}
-    - {index: 9, exp: 635}
-    - {index: 10, exp: 673}
+    - {index: 9, exp: 235}
+    - {index: 10, exp: 916}
     - {index: 11, exp: 4394}
     - {index: 12, exp: 358}
     - {index: 13, exp: 134}
-    - {index: 14, exp: 309}
+    - {index: 14, exp: 207}
     - {index: 15, exp: 58}
-    - {index: 16, exp: 323}
+    - {index: 16, exp: 516}
     - {index: 17, exp: 2479}
-    - {index: 18, exp: 1035}
-    - {index: 19, exp: 295}
-    - {index: 20, exp: 1000}
+    - {index: 18, exp: 1928}
+    - {index: 19, exp: 840}
+    - {index: 20, exp: 1100}
   red:
     core_damage: 0
     units:
-    - {index: 0, exp: 2110}
+    - {index: 0, exp: 2315}
     - {index: 1, exp: 2315}
     - {index: 2, exp: 2315}
-    - {index: 9, exp: 1814}
+    - {index: 9, exp: 1634}
     - {index: 11, exp: 2929}
     - {index: 12, exp: 1148}
-    - {index: 13, exp: 27}
-    - {index: 14, exp: 274}
-    - {index: 15, exp: 385}
-ticks: 1343
-hash: 29:2c2279dc48ee2dd341bfc7ffe08044bc5248702fed48b83753c8530eea958f96
+    - {index: 13, exp: 32}
+    - {index: 14, exp: 644}
+    - {index: 15, exp: 625}
+ticks: 1152
+hash: 29:22fc5c20fb54ee9676fa1c7d0b61df02c6338228c1bcbcf8a91b7a61ddfb5f0c

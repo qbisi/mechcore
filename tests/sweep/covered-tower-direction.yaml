@@ -43,7 +43,7 @@ outcome:
   red:
     core_damage: 0
     units:
-    - {index: 1, exp: 450}
+    - {index: 1, exp: 650}
 asserts:
 - sql: |
     SELECT tick, target__kind, target__id, amount FROM events
@@ -52,5 +52,5 @@ asserts:
   rows:
   - [638, shield, 1, 30872]
   - [640, shield, 1, 25127]
-ticks: 961
-hash: 29:f01dcfd1a06225f3ef272fc240a065d73ca59e011c0c1134d737dc705db3c005
+ticks: 972
+hash: 29:76d2d59af73311cec5386a974e20ce1327c1c3176d0366517881e1a150a3cb75

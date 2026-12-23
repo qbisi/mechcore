@@ -721,12 +721,13 @@ impl CompiledCatalog {
         self.bindings.mass_recruit_skills.contains(&skill_id)
     }
 
-    /// Whether an officer grants a persistent extra unit buy each round.
+    /// Per-round unit purchase allowance delta granted by an officer
+    /// (`OfficerData.shopBuyCount`), or 0 when the officer does not change it.
     #[must_use]
-    pub fn is_extra_deployment_officer(&self, officer_id: i32) -> bool {
-        self.bindings
-            .extra_deployment_officers
-            .contains(&officer_id)
+    pub fn officer_shop_buy_count(&self, officer_id: i32) -> i32 {
+        self.economy
+            .officer(officer_id)
+            .map_or(0, |officer| officer.shop_buy_count)
     }
 
     /// Whether an energy tower skill has combat-visible effects.
@@ -820,8 +821,8 @@ mod tests {
         assert_eq!(parsed.constructions.len(), 3);
         assert_eq!(parsed.contraptions.len(), 3);
         assert_eq!(parsed.commander_skills.len(), 25);
-        assert_eq!(parsed.equipments.len(), 26);
-        assert_eq!(parsed.officers.len(), 104);
+        assert_eq!(parsed.equipments.len(), 28);
+        assert_eq!(parsed.officers.len(), 105);
         assert_eq!(parsed.blueprints.len(), 7);
         assert_eq!(parsed.energy_tower_skills.len(), 5);
         assert_eq!(parsed.advance_teams.len(), 29);
@@ -831,7 +832,7 @@ mod tests {
                 .iter()
                 .filter(|card| !card.retired)
                 .count(),
-            497
+            491
         );
         assert_eq!(parsed.unit_reinforcements.len(), 537);
         assert!(catalog_json(Some("0.0.0.0.1")).is_err());

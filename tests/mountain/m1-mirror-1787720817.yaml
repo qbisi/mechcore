@@ -12,10 +12,10 @@ red:
   units:
   - {name: mountain, index: 0, position: {x: 5, y: -105}, source: joined}
 outcome:
-  blue: {core_damage: 0}
-  red:
+  blue:
     core_damage: 0
     units:
     - {index: 0, exp: 1600}
-ticks: 306
-hash: 29:5d77303f02df94ec06cb11aeb20915afdce30067fd2292cec682e6d5aceb40e4
+  red: {core_damage: 0}
+ticks: 292
+hash: 29:f6aa71f16cfd6a0bc7142272f8166941325241c8a88486f0ae9a3c873ce579ec

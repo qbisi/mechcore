@@ -43,5 +43,5 @@ outcome:
     units:
     - {index: 0, exp: 8815}
     - {index: 1, exp: 134}
-ticks: 1743
-hash: 29:371bb9974611c687845933669b4a35fbdb2a63bdccc7d8151e60b086e76b93dd
+ticks: 1776
+hash: 29:0048a2f4bfe7d40517fc0be038bd4e52e65808bc2b2f2c26bc6078d1afb38e26

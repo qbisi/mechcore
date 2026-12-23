@@ -19,6 +19,7 @@ The officers a reinforcement card grants and the opening specialists.
 | 10525 | Mass-Produced Fire Control System | 量产火控系统 | `mass_produced_fire_control_system` |
 | 10526 | Mass-Produced Heavy Armor | 量产重型装甲 | `mass_produced_heavy_armor` |
 | 10540 | Equipment Expansion | 装备扩容 | `equipment_expansion` |
+| 10541 | Mining Outpost | 矿业哨站 | `mining_outpost` |
 | 20001 | Advanced Defensive Tactics | 先进防御战术 | `advanced_defensive_tactics` |
 | 20002 | Advanced Offensive Tactics | 先进进攻战术 | `advanced_offensive_tactics` |
 | 20003 | Efficient Tech Research | 高效科技研发 | `efficient_tech_research` |

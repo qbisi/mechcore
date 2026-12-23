@@ -48,7 +48,7 @@ red:
   - {name: steel_ball, index: 4, position: {x: 185, y: -280}, level: 2, exp: 812/2253}
   - {name: crawler, index: 5, position: {x: 140, y: -285}, level: 2, exp: 203/1014, rotated: true}
   - {name: crawler, index: 6, position: {x: -140, y: -285}, exp: 205/450, rotated: true}
-  - {name: phantom_ray, index: 7, position: {x: -185, y: -250}, exp: 535/1000}
+  - {name: phantom_ray, index: 7, position: {x: -185, y: -250}, exp: 535/1100}
   - {name: arclight, index: 8, position: {x: -140, y: -150}, level: 3}
   - {name: arclight, index: 9, position: {x: 0, y: -150}, level: 3}
   - {name: arclight, index: 10, position: {x: 140, y: -150}, level: 2, exp: 1018/1690}
@@ -66,49 +66,49 @@ red:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
 outcome:
   blue:
-    core_damage: 1408
+    core_damage: 1406
     units:
-    - {index: 0, exp: 41}
-    - {index: 1, exp: 139}
-    - {index: 2, exp: 1029}
-    - {index: 3, exp: 427}
-    - {index: 4, exp: 1342}
+    - {index: 0, exp: 92}
+    - {index: 1, exp: 129}
+    - {index: 2, exp: 1028}
+    - {index: 3, exp: 467}
+    - {index: 4, exp: 1370}
     - {index: 5, exp: 450}
-    - {index: 6, exp: 246}
+    - {index: 6, exp: 244}
     - {index: 7, exp: 650}
-    - {index: 8, exp: 347}
-    - {index: 9, exp: 685}
-    - {index: 10, exp: 85}
-    - {index: 11, exp: 1651}
-    - {index: 12, exp: 2050}
-    - {index: 13, exp: 125}
-    - {index: 14, exp: 674}
-    - {index: 15, exp: 177}
-    - {index: 16, exp: 719}
-    - {index: 17, exp: 42}
-    - {index: 18, exp: 94}
+    - {index: 8, exp: 345}
+    - {index: 9, exp: 795}
+    - {index: 10, exp: 86}
+    - {index: 11, exp: 1581}
+    - {index: 12, exp: 2150}
+    - {index: 13, exp: 116}
+    - {index: 14, exp: 765}
+    - {index: 15, exp: 339}
+    - {index: 16, exp: 394}
+    - {index: 17, exp: 41}
+    - {index: 18, exp: 30}
   red:
     core_damage: 0
     units:
-    - {index: 0, exp: 555}
+    - {index: 0, exp: 595}
     - {index: 1, exp: 600}
-    - {index: 3, exp: 811}
-    - {index: 4, exp: 1282}
-    - {index: 5, exp: 572}
-    - {index: 6, exp: 300}
+    - {index: 3, exp: 942}
+    - {index: 4, exp: 2049}
+    - {index: 5, exp: 518}
+    - {index: 6, exp: 323}
     - {index: 7, exp: 543}
-    - {index: 8, exp: 875}
-    - {index: 9, exp: 2285}
+    - {index: 8, exp: 1138}
+    - {index: 9, exp: 2186}
     - {index: 10, exp: 1690}
-    - {index: 11, exp: 703}
-    - {index: 12, exp: 1014}
+    - {index: 11, exp: 503}
+    - {index: 12, exp: 830}
     - {index: 13, exp: 450}
     - {index: 14, exp: 750}
-    - {index: 15, exp: 46}
+    - {index: 15, exp: 45}
     - {index: 16, exp: 750}
-    - {index: 17, exp: 3103}
-    - {index: 18, exp: 1120}
+    - {index: 17, exp: 4078}
+    - {index: 18, exp: 1035}
     - {index: 19, exp: 22}
-    - {index: 20, exp: 16}
-ticks: 880
-hash: 29:185cf1ffd3ad3f270ae90d8ac2fd2f511d88f3dab9ae31a25a3f60dcb10a65d9
+    - {index: 20, exp: 8}
+ticks: 864
+hash: 29:1b14592a860df30a54c385d5a87bc06dbc3c0df922327e1c499e768805b3de6a

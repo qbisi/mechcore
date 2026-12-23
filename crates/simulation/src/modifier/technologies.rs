@@ -1516,7 +1516,7 @@ impl TechnologyEffects {
             {
                 sources.single.dead_acid = Some(acid.clone().map_err(Error::new)?);
             }
-            sources.buff_sources.extend(technology.buff_source);
+            sources.buff_sources.extend(technology.buff_source.clone());
             sources.interception.extend(technology.interception);
             if let Some(dead_summon) = &technology.dead_summon {
                 if sources.dead_summon.is_some() {
@@ -3220,7 +3220,8 @@ mod tests {
         assert!(reach.domains.ground && !reach.domains.air);
         assert!(reach.target_radius);
         let targets = reach.targets;
-        assert!(targets.itself && targets.own_others && !targets.opponents);
+        assert!(!targets.itself && targets.own_others && !targets.opponents);
+        assert_eq!(station[0].exclude_mechs, vec![31]);
         let beam = table
             .sources(&[DEGENERATION_BEAM], "wraith")
             .unwrap()

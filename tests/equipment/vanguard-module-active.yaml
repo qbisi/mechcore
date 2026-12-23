@@ -1,0 +1,32 @@
+# Vanguard Module (`active_condition: less_or_equal_unit_count`, param 1):
+# Blue fields a single Marksman squad, so the condition holds and the item
+# adds +0.35 life and +0.35 damage (1622 -> 2189, 2329 -> 3144).
+# Control: vanguard-module-inactive.yaml.
+
+kind: fight
+source: game
+map_id: 1021
+seed: 4242
+round: 1
+blue:
+  units:
+  - {name: marksman, index: 0, position: {x: 0, y: -50}, equipments: [vanguard_module], source: joined}
+red:
+  units:
+  - {name: arclight, index: 0, position: {x: 0, y: -50}, source: joined}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 200}
+  red: {core_damage: 100}
+asserts:
+- sql: |
+    SELECT u.unit_id, u.life__maximum, s.enabled__attack_damage
+    FROM units u
+    JOIN units__skills s ON s.tick = u.tick AND s.unit_id = u.unit_id AND s.skill_slot = 0
+    WHERE u.tick = 1 AND u.unit_id = 1;
+  rows:
+  - [1, 2189, 3144]
+ticks: 83
+hash: 29:31c20e89d02d70ea6dab46d51eac31312458521e3ad879587d7b0069255744ae

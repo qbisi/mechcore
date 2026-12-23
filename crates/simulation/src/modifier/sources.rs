@@ -389,7 +389,7 @@ pub(crate) struct SiegeMode {
 /// whose `BuffTechListener` is `FightStart` and which always triggers, the
 /// targets its `BuffCycleController` gives the buff, and the `buffDatas` row
 /// it adds. `BuffEffectProvider` holds every such source, not one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 #[allow(
     clippy::struct_excessive_bools,
     reason = "the buff row's and its source's flags are independent fields"
@@ -455,6 +455,9 @@ pub(crate) struct BuffSource {
     /// (`ISecondaryDamageIntensifyEffectDataSource`), which writes on the
     /// second damage's hit as well as the first.
     pub(crate) on_second_damage: bool,
+    /// `BuffData.excludeMechIDs` (`IBuffData.IsExcludedMech`): unit type IDs
+    /// that `BuffSystem.DoAddBuff` rejects before rolling probability.
+    pub(crate) exclude_mechs: Vec<i32>,
 }
 
 /// The unit a buff makes its unit summon as it dies: `Buff.GetSummonMechID`

@@ -26,6 +26,8 @@ The equipment a card or an officer hands out.
 | 13030007 | Amplifying Core | 增幅核心 | `amplifying_core` |
 | 13030009 | Basic Amplifying Core | 基础增幅核心 | `basic_amplifying_core` |
 | 13030010 | Dominion Core | 统御核心 | `dominion_core` |
+| 13030039 | Vanguard Module | 尖兵模块 | `vanguard_module` |
+| 13030042 | Dominator Module | 主宰模块 | `dominator_module` |
 | 13030521 | Basic Laser Sight | 基础激光瞄具 | `basic_laser_sight` |
 | 13030522 | Basic Fire Control System | 基础火控系统 | `basic_fire_control_system` |
 | 13030523 | Basic Heavy Armor | 基础重型装甲 | `basic_heavy_armor` |

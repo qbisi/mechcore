@@ -44,9 +44,9 @@ red:
   - {name: incendiary_bomb, positions: [{x: 250, y: 230}, {x: -35, y: 260}]}
 outcome:
   blue:
-    core_damage: 498
+    core_damage: 410
     units:
-    - {index: 0, exp: 3400}
+    - {index: 0, exp: 2496}
   red:
     core_damage: 0
     units:
@@ -58,25 +58,25 @@ asserts:
 - sql: |-
     SELECT tick,ordinal,type,source__id,target__kind,target__id,amount,buff_id,duration,skill_slot FROM events WHERE tick=(SELECT MIN(tick) FROM events WHERE type='buff_applied' AND buff_id=1031 AND source__id=2) AND (source__id IN (2,5)) AND (type='damage' OR buff_id=1031) ORDER BY ordinal
   rows:
-  - [895, 4, damage, 2, unit, 3, 29060, null, null, 0]
-  - [895, 5, buff_applied, 2, unit, 3, null, 1031, 40, null]
-  - [895, 6, buff_applied, 2, unit, 3, null, 1031, 40, null]
-  - [895, 7, damage, 5, unit, 3, 984, null, null, 0]
-  - [895, 8, buff_applied, 5, unit, 3, null, 1031, 40, null]
+  - [926, 0, damage, 2, unit, 3, 19507, null, null, 0]
+  - [926, 1, buff_applied, 2, unit, 3, null, 1031, 40, null]
+  - [926, 2, buff_applied, 2, unit, 3, null, 1031, 40, null]
+  - [926, 3, damage, 5, unit, 3, 666, null, null, 0]
+  - [926, 4, buff_applied, 5, unit, 3, null, 1031, 40, null]
 - sql: |-
     SELECT tick,unit_id,enabled__lock_target__id,enabled__attack_target__id,enabled__state,enabled__attack_time FROM units__skills WHERE tick IN (970,971,992) AND unit_id IN (3,7,8,9) ORDER BY tick,unit_id
   rows:
-  - [970, 3, 2, 2, attack, 19]
-  - [970, 7, null, 2, idle, 639]
-  - [970, 8, null, 2, idle, 382]
-  - [970, 9, 2, 2, attack, 25]
-  - [971, 3, null, null, idle, 20]
-  - [971, 7, null, 2, idle, 639]
-  - [971, 8, null, 2, idle, 382]
-  - [971, 9, null, null, idle, 26]
-  - [992, 3, 5, 5, idle, 21]
-  - [992, 7, 5, 5, attack, 6]
-  - [992, 8, null, 5, idle, 383]
-  - [992, 9, null, 5, idle, 27]
-ticks: 1077
-hash: 29:a0864cea6ff0f852d1413d7188c7f8757cc4aa1f6e43c2c354b4bf126109fc81
+  - [970, 3, 2, 2, attack, 39]
+  - [970, 7, null, 2, idle, 643]
+  - [970, 8, 2, 2, idle, 354]
+  - [970, 9, 2, 2, attack, 35]
+  - [971, 3, 2, 2, attack, 40]
+  - [971, 7, null, 2, idle, 643]
+  - [971, 8, 2, 2, idle, 355]
+  - [971, 9, 2, 2, attack, 36]
+  - [992, 3, 2, 2, attack, 10]
+  - [992, 7, 2, 2, attack, 3]
+  - [992, 8, 2, 2, idle, 376]
+  - [992, 9, 2, 2, attack, 16]
+ticks: 1141
+hash: 29:a83042b29753556fe38838446b89dec188fc51f91ccbc6c07ee6b6dd944b6734

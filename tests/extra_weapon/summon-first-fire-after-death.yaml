@@ -40,11 +40,11 @@ outcome:
     core_damage: 0
     units:
     - {index: 1, exp: 68}
-    - {index: 2, exp: 3740}
+    - {index: 2, exp: 17340}
   red:
-    core_damage: 358
+    core_damage: 858
     units:
-    - {index: 1, exp: 16280}
+    - {index: 1, exp: 400}
 asserts:
 - sql: |-
     SELECT tick, type, object__kind, object__id, source__kind, source__id,
@@ -71,4 +71,4 @@ asserts:
   - [135, 1, oil, 18.0, 0, 0, unit, unit, 22]
   - [135, 2, oil, 18.0, 1, 0, unit, unit, 22]
 ticks: 674
-hash: 29:2026e5aee123869daa59c837bf8851e5ee919cac08c87a39e39b61fd381dfa5a
+hash: 29:c348fc30642b04bbe3fec34cb064e75b600a1a17cdf744518f41cae2a63eddb6

@@ -38,12 +38,12 @@ outcome:
     units:
     - {index: 0, exp: 16}
     - {index: 1, exp: 5210}
-    - {index: 2, exp: 2816}
+    - {index: 2, exp: 4466}
     missiles:
     - {index: 0, retained: false}
   red:
-    core_damage: 200
+    core_damage: 450
     units:
-    - {index: 1, exp: 8000}
-ticks: 831
-hash: 29:a9160120581763d347921e929b7964ed6511dd2789d01a1561ac46f559a1210c
+    - {index: 1, exp: 1400}
+ticks: 814
+hash: 29:24f2d4d757c4d12823eca748eb9f32bf9be102e8098a08013273d3adfcaaa036

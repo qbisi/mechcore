@@ -517,6 +517,7 @@ impl Simulation {
             max_life_rate: 0,
             stacking: None,
             summons: None,
+            exclude_mechs: Vec::new(),
             divide: buff.divide,
             additive: buff.additive,
             ticks: buff.ticks,

@@ -60,8 +60,8 @@ red:
   - {name: marksman, index: 6, position: {x: 160, y: -100}, level: 3, exp: 286/2315}
   - {name: fire_badger, index: 7, position: {x: 325, y: 190}, exp: 523/1400, rotated: true}
   - {name: crawler, index: 8, position: {x: 310, y: 265}, exp: 367/450}
-  - {name: phantom_ray, index: 9, position: {x: 330, y: 285}, level: 2, exp: 1598/2253}
-  - {name: phantom_ray, index: 10, position: {x: 330, y: 235}, level: 2, exp: 1292/2253}
+  - {name: phantom_ray, index: 9, position: {x: 330, y: 285}, level: 2, exp: 1598/2479}
+  - {name: phantom_ray, index: 10, position: {x: 330, y: 235}, level: 2, exp: 1292/2479}
   - {name: stormcaller, index: 12, position: {x: 185, y: -70}, exp: 107/1100}
   - {name: wasp, index: 13, position: {x: 350, y: 285}, exp: 44/900}
   - {name: wasp, index: 14, position: {x: 350, y: 235}, exp: 44/900}
@@ -117,4 +117,4 @@ outcome:
     shields:
     - {source: battle_skill, ordinal: 0, retained: false}
 ticks: 829
-hash: 29:482dd5f41edc8a3ba58549e1171478b5386a34a4b9d3387f16102aed8651aafd
+hash: 29:25ce868c88a4a645c59ec0244e6f78a682ba13605c192a1bf58de789ce708823

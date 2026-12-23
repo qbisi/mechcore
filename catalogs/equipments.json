@@ -25,7 +25,7 @@
       "id": 131801,
       "name": "Anti-Air Radar",
       "localization": {"en": "Anti-Air Radar", "zh": "防空雷达"},
-      "card": {"supply": 300},
+      "card": {"supply": 200},
       "effect": {"kind": "airAttackEquipmentDatas", "mech_type": [4], "main_skill_effect": true, "inverse_air_attack": true, "keep_air_attack": true}
     },
     "anti_interference_module": {
@@ -129,6 +129,21 @@
       "localization": {"en": "Deployment Module", "zh": "部署模块"},
       "card": {"supply": 0},
       "effect": {"kind": "mobilityIntensifyEquipmentDatas", "mech_type": [0], "main_skill_effect": true, "extra_skill_effect": true}
+    },
+    "dominator_module": {
+      "id": 13030042,
+      "name": "Dominator Module",
+      "localization": {"en": "Dominator Module", "zh": "主宰模块"},
+      "card": {"supply": 100},
+      "effect": {
+        "kind": "equipmentDatas",
+        "mech_type": [0],
+        "main_skill_effect": true,
+        "extra_skill_effect": true,
+        "related_officer": {"id": 13114, "effect_type": 33, "effect_values": [0, 13030042], "life_rate": -429496729, "damage_rate": -429496729},
+        "life_rate": 4294967296,
+        "damage_rate": 4294967296
+      }
     },
     "dominion_core": {
       "id": 13030010,
@@ -368,7 +383,7 @@
       "id": 131603,
       "name": "Regeneration Barrier",
       "localization": {"en": "Regeneration Barrier", "zh": "再生屏障"},
-      "card": {"supply": 450},
+      "card": {"supply": 350},
       "effect": {
         "kind": "compositeEquipmentDatas",
         "mech_type": [7, 2],
@@ -449,6 +464,22 @@
           "unit_life_rate": 0,
           "positions": [{"x": 103079215104, "z": 64424509440}, {"x": -103079215104, "z": 64424509440}]
         }
+      }
+    },
+    "vanguard_module": {
+      "id": 13030039,
+      "name": "Vanguard Module",
+      "localization": {"en": "Vanguard Module", "zh": "尖兵模块"},
+      "card": {"supply": 0},
+      "effect": {
+        "kind": "equipmentDatas",
+        "mech_type": [0],
+        "main_skill_effect": true,
+        "extra_skill_effect": true,
+        "active_condition": 1,
+        "active_condition_param": [4294967296],
+        "life_rate": 1503238553,
+        "damage_rate": 1503238553
       }
     }
   }

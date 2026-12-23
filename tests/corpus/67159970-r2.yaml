@@ -58,12 +58,12 @@ outcome:
     units:
     - {index: 1, exp: 660}
     - {index: 2, exp: 750}
-    - {index: 3, exp: 1113}
+    - {index: 3, exp: 913}
     - {index: 4, exp: 938}
     - {index: 5, exp: 45}
     - {index: 6, exp: 74}
     - {index: 7, exp: 634}
-    - {index: 8, exp: 402}
+    - {index: 8, exp: 602}
     - {index: 9, exp: 60}
 ticks: 1521
-hash: 29:5514384a9d6dc979f6b1cbdecf8d7c0057cc2294343a2c26ac0fb3eb8578d1d2
+hash: 29:4693127092d2e33859d913f71ad3355e282ad6c1079541f799ff53ffad802b52

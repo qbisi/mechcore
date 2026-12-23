@@ -531,13 +531,10 @@ impl Simulation {
             .map(|attacker| attacker.splash_radius)
             .ok_or_else(|| Error::new("projectile owner is absent"))?;
         // A projectile carries no damage of its own: it takes its owner's as
-        // the owner has it when it lands. The Fangs of the two-tower fight
-        // whose debuff ends, or who die, while a shot is in the air land it
-        // for the full 63.
-        let amount = self
-            .skill_attacker(skill_ref)
-            .ok_or_else(|| Error::new("projectile owner is absent"))?
-            .attack_damage;
+        // the owner has it when it lands (`FightProjectile.GetDamage`), against
+        // each struck actor (`DamagePerformer.PerformHitTargetsEffect`), or
+        // against `aimed` when hitting a shield (`PerformRangeEffect`).
+        let amount = self.skill_damage_against(skill_ref, self.domain_of(aimed))?;
         let crosses_shields = self
             .skill_attacker(skill_ref)
             .is_some_and(|attacker| attacker.attack.crosses_shields);
@@ -570,6 +567,7 @@ impl Simulation {
             splash_radius,
             fire,
             shield_damage: self.skill_shield_damage(skill_ref),
+            skill_damage: Some(super::damage::SkillDamage::Skill { skill_ref }),
             ..DamageHit::of_projectile(projectile, aimed, amount, reach)
         };
         // A projectile in simulated motion (`isSimulateMode`) that lands on a

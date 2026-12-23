@@ -763,46 +763,10 @@ impl Simulation {
         // Homing Missile's 160 metres to 175. A melee skill's
         // `AttackRangeProperty` reads no correction.
         attacker.attack_range = q32_to_space_rounded(self.slot_attack_range_q32(skill_ref, 0));
-        // `SkillData.GetDamage`: the entry for the unit's level, the last for
-        // a level beyond the list, and none for a row that lists none: an
-        // Incendiary Bomb's hit leaves its fire and nothing else, and a
-        // Homing Missile deals its one entry at every level.
         let against = self.attack_domain(extra.skill.named_attack_target());
-        attacker.attack_damage = if rules.damage_rate > 0.0 {
-            // `DamageProperty.RefreshBaseDamage`: the unit's base damage at
-            // its level (`FightMech.GetBaseDamage`) times the skill's rate,
-            // truncated: a Rhino's Whirlwind deals 4983 of its 3560 at 1.4.
-            let base = actor
-                .rules
-                .attack
-                .base_damage
-                .saturating_mul(actor.placement.level);
-            // `DamageProperty.CalculateDamage` then corrects it by the
-            // skill's `DataSet`, which holds what reaches the main skill, and
-            // the buffs', its damage property the one for what it attacks.
-            self.skill_damage_stats(skill_ref, 0)
-                .ok()?
-                .damage_from(
-                    q32_mul(base << 32, crate::rules::metres_q32(rules.damage_rate)) >> 32,
-                    against,
-                )
-                .ok()?
-        } else {
-            let own = rules.damage_by_level.last().map_or(0, |last| {
-                usize::try_from(actor.placement.level - 1)
-                    .ok()
-                    .and_then(|level| rules.damage_by_level.get(level))
-                    .unwrap_or(last)
-                    .to_owned()
-            });
-            // `DamageProperty.CalculateDamage` corrects it by what its own
-            // `DataSet` holds, an equipment's and an Energy Tower skill's,
-            // and the buffs'.
-            actor
-                .stats
-                .damage_with(own, &extra.skill_corrections, against)
-                .ok()?
-        };
+        attacker.attack_damage = self
+            .extra_skill_damage(actor, extra, skill_ref, Some(against))
+            .ok()?;
         // Its splash and interval are its row's through its own `DataSet`,
         // read as the main skill's are: the main skill's corrections for a
         // skill with a damage rate, its own otherwise.

@@ -1,8 +1,8 @@
 # Rapid-Fire Turret 3 only spends Fang 5's personal shield. Its life
 # remains 818. A Hacker converts it and the loss of the new side's last
 # Dominion Core destroys it. The death identifies the core, while the
-# damage rows identify the turret. All three converted Fangs' unit
-# recorders return to their original side.
+# damage rows identify the turret. Converted Fang 7's unit recorder
+# returns to its original side.
 
 kind: fight
 source: game
@@ -41,14 +41,14 @@ red:
   - {name: nuke, positions: [{x: -240, y: 10}]}
 outcome:
   blue:
-    core_damage: 566
+    core_damage: 578
     units:
-    - {index: 0, exp: 588}
+    - {index: 0, exp: 420}
   red:
     core_damage: 0
     units:
-    - {index: 0, exp: 2647}
-    - {index: 1, exp: 3900}
+    - {index: 0, exp: 2694}
+    - {index: 1, exp: 2600}
 asserts:
 - sql: |
     SELECT tick, life__current FROM units
@@ -68,26 +68,20 @@ asserts:
   - [92, building, 3, 80]
 - sql: |
     SELECT tick, object__id, reason, source__kind, source__id, source_team_id FROM ev_unit_died
-    WHERE tick = 186 AND object__id IN (5, 7, 8)
+    WHERE tick = 173 AND object__id IN (5, 7, 8)
     ORDER BY tick, ordinal;
   rows:
-  - [186, 5, dominion_core, unit, 4, 0]
-  - [186, 8, dominion_core, unit, 4, 0]
-  - [186, 7, dominion_core, unit, 4, 0]
+  - [173, 5, dominion_core, unit, 4, 0]
+  - [173, 8, dominion_core, unit, 4, 0]
+  - [173, 7, dominion_core, unit, 4, 0]
 - sql: |
     SELECT tick, team_id, recorder_id FROM statistics
     WHERE recorder = 'unit' AND recorder_id IN (5, 7, 8)
-      AND tick IN (185, 186, 192)
+      AND tick IN (172, 173, 179)
     ORDER BY tick, recorder_id;
   rows:
-  - [185, 0, 5]
-  - [185, 0, 7]
-  - [185, 0, 8]
-  - [186, 1, 5]
-  - [186, 1, 7]
-  - [186, 1, 8]
-  - [192, 1, 5]
-  - [192, 1, 7]
-  - [192, 1, 8]
-ticks: 192
-hash: 29:5abdf7ce65514a3ba401ee3f15463a71883364a0227582fb78aee144ecbb1c7d
+  - [172, 0, 7]
+  - [173, 1, 7]
+  - [179, 1, 7]
+ticks: 179
+hash: 29:51d3245c0322b56e50370ce6191c7d19f0a47c4954cbca6e95b986eb0a5dc269

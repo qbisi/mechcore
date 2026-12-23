@@ -270,6 +270,7 @@ impl Simulation {
             disables_recover: false,
             life_change_rate: 0,
             current_life_rate: 0,
+            exclude_mechs: Vec::new(),
         };
         for &target in &struck.targets {
             if let FightActorRef::Unit(id) = target

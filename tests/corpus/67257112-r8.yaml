@@ -90,54 +90,54 @@ red:
   - {name: anti_armor_turret, index: 1, position: {x: 140, y: -100}}
 outcome:
   blue:
-    core_damage: 900
+    core_damage: 1200
     units:
-    - {index: 0, exp: 1925}
-    - {index: 1, exp: 399}
+    - {index: 0, exp: 1824}
+    - {index: 1, exp: 323}
     - {index: 2, exp: 1813}
-    - {index: 3, exp: 3974}
-    - {index: 4, exp: 3418}
-    - {index: 5, exp: 854}
-    - {index: 6, exp: 417}
+    - {index: 3, exp: 2657}
+    - {index: 4, exp: 3526}
+    - {index: 5, exp: 862}
+    - {index: 6, exp: 390}
     - {index: 7, exp: 602}
-    - {index: 8, exp: 444}
+    - {index: 8, exp: 359}
     - {index: 9, exp: 1202}
     - {index: 10, exp: 595}
-    - {index: 11, exp: 735}
-    - {index: 12, exp: 1079}
+    - {index: 11, exp: 750}
+    - {index: 12, exp: 1044}
     - {index: 13, exp: 1281}
-    - {index: 15, exp: 3116}
-    - {index: 16, exp: 1741}
+    - {index: 15, exp: 3125}
+    - {index: 16, exp: 1851}
     - {index: 17, exp: 1841}
-    - {index: 18, exp: 2725}
-    - {index: 20, exp: 2565}
+    - {index: 18, exp: 2852}
+    - {index: 20, exp: 2031}
     - {index: 21, exp: 2704}
     - {index: 22, exp: 35}
-    - {index: 23, exp: 214}
-    - {index: 24, exp: 1344}
-    - {index: 25, exp: 508}
+    - {index: 23, exp: 227}
+    - {index: 24, exp: 1238}
+    - {index: 25, exp: 583}
   red:
     core_damage: 0
     units:
     - {index: 0, exp: 443}
     - {index: 1, exp: 421}
-    - {index: 2, exp: 598}
+    - {index: 2, exp: 599}
     - {index: 3, exp: 2929}
-    - {index: 7, exp: 1427}
-    - {index: 8, exp: 2397}
-    - {index: 9, exp: 801}
+    - {index: 7, exp: 1089}
+    - {index: 8, exp: 2385}
+    - {index: 9, exp: 1395}
     - {index: 10, exp: 2315}
-    - {index: 12, exp: 2257}
-    - {index: 13, exp: 2852}
-    - {index: 14, exp: 2687}
-    - {index: 15, exp: 8359}
+    - {index: 12, exp: 2704}
+    - {index: 13, exp: 2929}
+    - {index: 14, exp: 2663}
+    - {index: 15, exp: 7920}
     - {index: 16, exp: 5453}
-    - {index: 17, exp: 2240}
+    - {index: 17, exp: 2929}
     - {index: 18, exp: 1465}
     - {index: 19, exp: 1465}
-    - {index: 20, exp: 356}
-    - {index: 21, exp: 774}
-    - {index: 22, exp: 361}
-    - {index: 23, exp: 283}
-ticks: 968
-hash: 29:124bb185d9a281fffd9a9f124012d8bd0c6095312491b1757f092a2a1be6079e
+    - {index: 20, exp: 279}
+    - {index: 21, exp: 224}
+    - {index: 22, exp: 406}
+    - {index: 23, exp: 285}
+ticks: 892
+hash: 29:e72726ad1ae8f8559649b1314935e3bacebe99141909427932ce76d1c0878861

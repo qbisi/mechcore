@@ -1,6 +1,6 @@
-# Replay 2328_20261007--67252808, round 4, map 1021. On tick 100 a blue
-# Rhino's Whirlwind beside red's Shield Airdrop strikes the shield and the
-# units in it alike, the Whirlwind crossing shields. The same tick blue's
+# Replay 2328_20261007--67252808, round 4, map 1032. On tick 100 blue
+# Rhino 81 hits five units with Whirlwind. Red's Shield Airdrop keeps
+# all 47714 energy it had on tick 99. The same tick blue's
 # Wraith 89 searches for its guns: a gun whose last lock stood inside the
 # shield measures the Tarantula 207 its search offers to the Tarantula, not
 # to the shield's surface, and takes it.
@@ -98,9 +98,21 @@ outcome:
     - {index: 14, exp: 96}
     - {index: 15, exp: 81}
     - {index: 16, exp: 242}
-    shields:
-    - {source: battle_skill, ordinal: 0, retained: false}
     missiles:
     - {index: 0, retained: false}
+asserts:
+- sql: |
+    SELECT target__kind, COUNT(*)
+    FROM events
+    WHERE tick = 100 AND type = 'damage' AND source__id = 81 AND skill_slot = 1
+    GROUP BY target__kind ORDER BY target__kind;
+  rows:
+  - ["unit", 5]
+- sql: |
+    SELECT tick, energy__current FROM shields
+    WHERE shield_id = 2 AND tick IN (99, 100) ORDER BY tick;
+  rows:
+  - [99, 47714]
+  - [100, 47714]
 ticks: 737
-hash: 29:f730d7bac9bea99406010afffbc969f0e9dcef6ef19b45e48cf24d790ec6665a
+hash: 29:8774e8d8d95e612c9858c03821ebcca19ace1ed4bc463dd6381c2032496125ef

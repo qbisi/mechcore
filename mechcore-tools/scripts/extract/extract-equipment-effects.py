@@ -113,6 +113,11 @@ def extract_row(kind, row, all_by_id):
     for column, field in OPTIONAL_FLAGS.items():
         if row.get(field):
             entry[column] = True
+    if row.get("equipmentActiveCondition"):
+        entry["active_condition"] = row["equipmentActiveCondition"]
+        entry["active_condition_param"] = [raw(v) for v in (row.get("equipmentActiveConditionParam") or [])]
+    if row.get("relatedTDOfficerID"):
+        entry["related_td_officer_id"] = row["relatedTDOfficerID"]
     for column, (field, owner) in SUBCLASS_FIELDS.items():
         if kind == owner:
             value = scalar(row.get(field, 0))
@@ -177,7 +182,35 @@ INTEGERS = ("speed_value", "grade_upper_limit")
 FLAGS = ("main_skill_effect", "extra_skill_effect", "permanent_effect", "important_unit")
 
 
-def entry_data(d, buffs, groups, include_name=True):
+def related_officer_data(td):
+    """A `TDOfficerData` triggered while an equipment is worn (`relatedTDOfficerID`)."""
+    unread = [
+        field for field in (
+            "lifeChangeRateByKillCount", "damageChangeRateByKillCount",
+            "speedChangeValue", "minAttackRangeChangeValue",
+            "attackRangeChangeValue", "attackRangeChangeRate",
+            "attackIntervalChangeValue", "attackIntervalChangeRate",
+            "splashRangeChangeValue", "projectileSpeedChangeValue",
+            "expChangeRate", "upgradeSupplyChangeValue", "roundSupply",
+            "conditionType", "conditionValues", "relateIds",
+        )
+        if raw(td.get(field)) not in (0, False, None, "", [], {})
+    ]
+    if unread:
+        raise SystemExit(f"tdOfficerData {td['id']} sets unhandled fields: {unread}")
+    out = {
+        "id": td["id"],
+        "effect_type": td["effectType"],
+        "effect_values": list(td.get("effectValues") or []),
+    }
+    if raw(td.get("lifeChangeRate", 0)):
+        out["life_rate"] = raw(td["lifeChangeRate"])
+    if raw(td.get("damageChangeRate", 0)):
+        out["damage_rate"] = raw(td["damageChangeRate"])
+    return out
+
+
+def entry_data(d, buffs, groups, td_officers, include_name=True):
     entry = {"id": d["id"]}
     if include_name and d.get("name"):
         entry["name"] = d["name"]
@@ -191,6 +224,15 @@ def entry_data(d, buffs, groups, include_name=True):
     for flag in OPTIONAL_FLAGS:
         if d.get(flag):
             entry[flag] = True
+    if d.get("active_condition"):
+        entry["active_condition"] = d["active_condition"]
+        if d.get("active_condition_param"):
+            entry["active_condition_param"] = d["active_condition_param"]
+    if d.get("related_td_officer_id"):
+        td_id = d["related_td_officer_id"]
+        if td_id not in td_officers:
+            raise SystemExit(f"equipment {d['id']} references missing tdOfficerData {td_id}")
+        entry["related_officer"] = related_officer_data(td_officers[td_id])
     if d["round_duration"]:
         entry["round_duration"] = d["round_duration"]
     for field in RATES + VALUES + INTEGERS:
@@ -214,18 +256,20 @@ def entry_data(d, buffs, groups, include_name=True):
             entry[field] = d[field]
     if d.get("composite_effects"):
         entry["composite_effects"] = [
-            entry_data(sub, buffs, groups, include_name=False)
+            entry_data(sub, buffs, groups, td_officers, include_name=False)
             for sub in d["composite_effects"]
         ]
     return entry
 
 
 def render(rows):
-    buffs = {buff["id"]: buff for buff in build_data.container()["buffDatas"]}
-    groups = {group["id"]: group for group in build_data.container()["buffGroups"]}
+    container = build_data.container()
+    buffs = {buff["id"]: buff for buff in container["buffDatas"]}
+    groups = {group["id"]: group for group in container["buffGroups"]}
+    td_officers = {td["id"]: td for td in container.get("tdOfficerDatas") or []}
     return catalog_metadata.dump_staging({
         "schema": "mechcore.equipment_effects",
-        "equipment": [entry_data(d, buffs, groups) for d in rows],
+        "equipment": [entry_data(d, buffs, groups, td_officers) for d in rows],
     })
 
 

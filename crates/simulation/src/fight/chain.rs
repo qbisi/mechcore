@@ -183,13 +183,9 @@ impl Simulation {
             .filter(|&shield| !self.shield_holds(shield, FightActorRef::Unit(jump.owner)));
         let owner = &self.actors[&jump.owner];
         let skill = self.skill_at_slot(FightActorRef::Unit(jump.owner), usize::from(jump.slot));
-        let damage = self
-            .skill_attacker(skill)
-            .map_or(0, |attacker| attacker.attack_damage);
-        let mut rate_q32 = 1_i64 << 32;
-        for _ in 0..=jump.index {
-            rate_q32 = q32_mul(rate_q32, source.damage_rate_q32);
-        }
+        let damage = self.skill_damage_against(skill, self.domain_of(aimed))?;
+        let rate_q32 =
+            math::fpcs_pow_fastest(source.damage_rate_q32, i64::from(jump.index + 1) << 32);
         let amount = q32_mul(damage << 32, rate_q32) >> 32;
         let struck_actor = self
             .fight_actor(aimed)
@@ -217,6 +213,7 @@ impl Simulation {
             fire: false,
             shield_damage: None,
             reach: Reach::Domain(struck_actor.domain),
+            skill_damage: None,
         };
         let struck = self.perform_damage(hit, events)?;
         self.record_ends(struck.ends, events);

@@ -264,7 +264,7 @@ impl Simulation {
         events: &mut Vec<Event>,
     ) -> Result<()> {
         let actor = &self.actors[&id];
-        let source = actor.placement.effects.buff_sources[index];
+        let source = actor.placement.effects.buff_sources[index].clone();
         let owner = actor.object_ref();
         let cycle = actor.buff_cycles[index].clone();
         let (next, reached) = match (source.trigger, cycle) {
@@ -451,7 +451,7 @@ impl Simulation {
                     || owner.secondary_buff_origin_registered
             })
             .filter(|source| !(source.can_disable && owner.technology_disabled()))
-            .copied()
+            .cloned()
             .collect::<Vec<_>>();
         if sources.is_empty() || !owner.corrected_skill_slots().contains(&usize::from(slot)) {
             return Ok(());
@@ -560,7 +560,7 @@ impl Simulation {
             .filter(|(index, source)| {
                 source.trigger == BuffTrigger::BeHit && owner.buff_cycles_available[*index]
             })
-            .map(|(_, source)| *source)
+            .map(|(_, source)| source.clone())
             .collect::<Vec<_>>();
         if sources.is_empty()
             || attacker.kind != ObjectKind::Unit
@@ -646,7 +646,7 @@ impl Simulation {
             .filter(|(index, source)| {
                 source.trigger == BuffTrigger::Damaged && owner.buff_cycles_available[*index]
             })
-            .map(|(_, source)| *source)
+            .map(|(_, source)| source.clone())
             .collect::<Vec<_>>();
         let (source, team) = (owner.object_ref(), owner.placement.team);
         for buff in sources {
@@ -671,6 +671,7 @@ fn buff_row(buff: &BuffSource) -> Result<BuffRow> {
         clears_when_technologies_disabled: buff.clears_when_technologies_disabled,
         max_life_rate: buff.max_life_rate,
         summons: buff.summons,
+        exclude_mechs: buff.exclude_mechs.clone(),
         stacking: buff.stacking.map(|stacking| StackRule {
             max: stacking.max,
             condition: stacking.condition,

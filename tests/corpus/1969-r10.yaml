@@ -82,8 +82,8 @@ red:
   - {name: fang, index: 13, position: {x: 190, y: -125}, exp: 600/600, rotated: true}
   - {name: fang, index: 14, position: {x: 50, y: -135}, level: 2, exp: 1352/1352, rotated: true}
   - {name: fang, index: 15, position: {x: 250, y: -105}, exp: 600/600, rotated: true}
-  - {name: phantom_ray, index: 16, position: {x: 270, y: -105}, exp: 1000/1000, rotated: true}
-  - {name: phantom_ray, index: 17, position: {x: 15, y: -100}, exp: 868/1000}
+  - {name: phantom_ray, index: 16, position: {x: 270, y: -105}, exp: 1100/1100, rotated: true}
+  - {name: phantom_ray, index: 17, position: {x: 15, y: -100}, exp: 868/1100}
   - {name: void_eye, index: 18, position: {x: 170, y: -100}, level: 4, rotated: true}
   - {name: void_eye, index: 19, position: {x: -20, y: -110}, level: 2, rotated: true}
   - {name: wasp, index: 20, position: {x: -215, y: -130}, level: 2, exp: 2028/2028, equipments: [basic_fire_control_system]}
@@ -116,32 +116,32 @@ red:
   - {name: electromagnetic_impact, positions: [{x: -105, y: 73}]}
 outcome:
   blue:
-    core_damage: 33
+    core_damage: 266
     units:
     - {index: 2, exp: 789}
     - {index: 3, exp: 859}
-    - {index: 4, exp: 859}
+    - {index: 4, exp: 863}
     - {index: 5, exp: 355}
     - {index: 6, exp: 450}
     - {index: 9, exp: 198}
-    - {index: 11, exp: 837}
-    - {index: 12, exp: 1531}
-    - {index: 13, exp: 5432}
+    - {index: 11, exp: 836}
+    - {index: 12, exp: 1541}
+    - {index: 13, exp: 5064}
     - {index: 14, exp: 247}
     - {index: 15, exp: 4410}
     - {index: 18, exp: 1245}
-    - {index: 19, exp: 2689}
+    - {index: 19, exp: 1856}
     - {index: 20, exp: 132}
-    - {index: 21, exp: 434}
-    - {index: 22, exp: 5377}
-    - {index: 23, exp: 1700}
+    - {index: 21, exp: 425}
+    - {index: 22, exp: 4033}
+    - {index: 23, exp: 1928}
     - {index: 25, exp: 162}
     - {index: 26, exp: 126}
-    - {index: 28, exp: 2704}
-    - {index: 29, exp: 4274}
+    - {index: 28, exp: 2638}
+    - {index: 29, exp: 2877}
     - {index: 30, exp: 1500}
-    - {index: 31, exp: 1242}
-    - {index: 32, exp: 711}
+    - {index: 31, exp: 1234}
+    - {index: 32, exp: 1500}
     shields:
     - {source: contraption, index: 5, retained: false}
     - {source: contraption, index: 6, retained: false}
@@ -155,20 +155,20 @@ outcome:
     - {index: 1, exp: 392}
     - {index: 5, exp: 3387}
     - {index: 6, exp: 2919}
-    - {index: 8, exp: 1686}
+    - {index: 8, exp: 2315}
     - {index: 17, exp: 953}
-    - {index: 18, exp: 2919}
+    - {index: 18, exp: 2326}
     - {index: 19, exp: 1465}
     - {index: 21, exp: 167}
     - {index: 22, exp: 2777}
     - {index: 24, exp: 2028}
     - {index: 25, exp: 450}
-    - {index: 26, exp: 1132}
+    - {index: 26, exp: 1033}
     - {index: 27, exp: 789}
-    - {index: 28, exp: 393}
+    - {index: 28, exp: 368}
     - {index: 29, exp: 1343}
     - {index: 30, exp: 30}
-    - {index: 31, exp: 753}
+    - {index: 31, exp: 770}
     - {index: 32, exp: 210}
     - {index: 33, exp: 30}
     - {index: 34, exp: 650}
@@ -182,5 +182,5 @@ outcome:
     - {index: 10, retained: false}
     - {index: 11, retained: false}
     - {index: 12, retained: false}
-ticks: 1387
-hash: 29:f3b956c14901e01604e19b7b69892c114d540661e200d237c81d1306a5099383
+ticks: 1257
+hash: 29:da08800c89087c827e110b8e81e1735294fb6610d4192b65896ac0a2ed4371e9

@@ -452,7 +452,7 @@
       "name": "Shield Airdrop",
       "localization": {"en": "Shield Airdrop", "zh": "空投护盾"},
       "cooldown": {"initial_cooldown": 0, "cooldown": 2},
-      "card": {"supply": 50},
+      "card": {"supply": 100},
       "deployment": {"positions": 1, "shape": {"type": "circle", "radius": 70}, "map_rule": "center", "tower_exclusion_radius": 70},
       "effect": {
         "category": "shield",

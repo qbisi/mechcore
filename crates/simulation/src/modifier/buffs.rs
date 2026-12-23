@@ -186,6 +186,7 @@ pub(crate) fn buff_source(
         can_disable,
         clears_when_technologies_disabled: buff.clear_when_technologies_disabled,
         on_second_damage: false,
+        exclude_mechs: buff.exclude_mechs.clone(),
     })
 }
 

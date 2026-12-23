@@ -136,14 +136,16 @@ multiplies the range by 0.65.
 
 **A sand fog** (`FogSandController`, inheriting `BuffItemController`) writes
 its provider's buff periodically as a fog does (providing the range rate on
-non-melee skills until the buff expires), and writes its
-`reduceDamageFromRemote` directly in every unit that enters it as the unit's
-`MechDataChangeFloatRate.ReduceDamageFromRemote`; `FogSandController.OnActorExit`
-takes `ReduceDamageFromRemote` back as the unit leaves or dies while leaving
-the buff to expire on its own clock. A hit whose
-`IDamageProvider.GetAttackDistanceType` is `remote` is then multiplied by
-what the unit's rates leave of one, in `FPoint`, its whole part kept, after
-the rate on damage taken and before the unit's damage reduction. A
+non-melee skills until the buff expires), and attaches its
+`reduceDamageFromRemote` (`DamageDataConditionType.Remote`) to every unit that
+enters it via `FogSandController.OnActorEnter` on
+`FightActor.damageTakenDataModifiers`; `FogSandController.OnActorExit` removes
+that modifier as the unit leaves or dies while leaving the buff to expire on
+its own clock. When `isAmplifyDamageAffected` is set,
+`FightCalculator.ApplyDamageTakenRate` combines any matching remote damage
+reduction with the unit's other damage-taken rates through `DamageRate.Apply`
+before the unit's flat damage reduction. A hit whose
+`IDamageProvider.GetAttackDistanceType` is `remote` matches that condition: a
 projectile's hit is remote, and so is a skill's own hit unless the skill
 is melee (`SkillDamageProvider`'s `2 - IsMelee`); every other hit, a
 fire's, an explosion's, a summon's drop, a battle skill's, is not.
@@ -502,9 +504,9 @@ already exists.
   `GroundFireController.GetAttackTarget`, `BuffItemController.GetAttackTarget`,
   `RangeItemController.GetEffectTargetType`.
 - A fog and a sand fog write their buff periodically through
-  `BuffItemController.PerformItemEffect` (sand fog also writes and withdraws
-  `MechDataChangeFloatRate.ReduceDamageFromRemote` in
-  `FogSandController.PerformItemEffect` and `FogSandController.OnActorExit`);
+  `BuffItemController.PerformItemEffect` (sand fog attaches and withdraws its
+  remote damage-taken `DamageData` in `FogSandController.OnActorEnter` and
+  `FogSandController.OnActorExit`);
   `AttackRangeProperty.Refresh` reads `BuffManager.GetAttackRangeAddRate`,
   `BuffManager.GetAttackRangeReduceRate`,
   `BuffManager.GetExtraAttackRangeAddRate` and
@@ -564,8 +566,9 @@ already exists.
 - A terrain is in play exactly while its controller's set holds it:
   `RangeItemController.GetItems`.
 - A sand fog's rates and the remote hits they reach:
-  `FogSandController.PerformItemEffect`, `FogSandController.OnActorExit`,
+  `FogSandController.OnActorEnter`, `FogSandController.OnActorExit`,
   `FogSandController.GetAttackTarget`, `FightCalculator.PerformHitTargetEffect`,
+  `FightCalculator.ApplyDamageTakenRate`, `DamageRate.Apply`,
   `HitDamageInfo.damageDistance`, `IDamageProvider.GetAttackDistanceType`
   (`FightProjectile`, `SkillDamageProvider`, `NormalDamageProvider`,
   `SupportUnitDamageProvider`, `DeadExplosiveDamageProvider`,

@@ -69,5 +69,5 @@ asserts:
   - [190, 2, 1, unit, 30, unit, 30, idle]
   - [191, 2, 1, unit, 26, unit, 26, idle]
   - [192, 2, 1, unit, 26, unit, 26, idle]
-ticks: 897
-hash: 29:b24adef1aabb1303c7c46cdd4222bff9f73567fc4c5454902651be45a8f57af0
+ticks: 997
+hash: 29:7253d6ab24afb42cf19bcf01d9b79681ec360eda61894a82023fa963e2ff8a6a

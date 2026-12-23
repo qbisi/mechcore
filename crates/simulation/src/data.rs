@@ -195,10 +195,11 @@ impl Index {
     /// Whether this number's property multiplies an `FPoint` of it by its
     /// enhancements and then by its remainders, each product truncated in
     /// `FPoint`, before it casts to a whole number: `FightMech.CalculateMaxLife`
-    /// does, so a level-6 Crawler's 1500 with +0.3, +0.45 and -0.4 comes to
-    /// 1575, where one factor of the rates leaves 1574.
+    /// and `DamageRate.Apply` (2.2+) do, so a level-6 Crawler's 1500 with
+    /// +0.3, +0.45 and -0.4 comes to 1575, where one factor of the rates
+    /// leaves 1574.
     const fn multiplies_fpoints_in_turn(self) -> bool {
-        matches!(self, Self::MaxLife)
+        matches!(self, Self::MaxLife | Self::AmplifyDamage)
     }
 
     const fn name(self) -> &'static str {
@@ -616,24 +617,6 @@ impl Overlays {
         i64::try_from((raised * aggregate.remaining / ONE) >> 32).unwrap_or(i64::MAX)
     }
 
-    /// `DamagePerformer.CalculateSecondaryDamageByTargetBuff`: scales by
-    /// `(1 + buff_add + mech_add) * buff_reduce * mech_reduce`
-    /// (`BuffManager.GetAmplifyDamage{Add,Reduce}Rate` and, for a `FightMech`,
-    /// `FightMech.GetDataFloat{Add,Reduce}Rate(AmplifyDamageRate)`).
-    pub(crate) fn secondary_damage_by_target_buffs(&self, amount: i64) -> i64 {
-        let buff = self
-            .buff
-            .aggregate(Index::AmplifyDamage)
-            .unwrap_or_default();
-        let unit = self
-            .unit
-            .aggregate(Index::AmplifyDamage)
-            .unwrap_or_default();
-        let raised = (i128::from(amount) << 32) * (ONE + buff.enhance + unit.enhance) / ONE;
-        let after_buff = raised * buff.remaining / ONE;
-        i64::try_from((after_buff * unit.remaining / ONE) >> 32).unwrap_or(i64::MAX)
-    }
-
     pub(crate) const fn channel(&mut self, channel: Channel) -> &mut Overlay {
         match channel {
             Channel::Unit => &mut self.unit,
@@ -672,21 +655,20 @@ impl Overlays {
         self.resolve_scaled(index, base, |value| value, 0, ONE)
     }
 
-    /// A damage with its skill's kills in it: `DamageProperty.CalculateDamage`
+    /// A damage with its skill's kills in it: `DamageProperty.CalculateCommonRate`
     /// adds the skill's `DamageRateByKillCount` enhancement times its
-    /// `killCount` to the enhancements it sums, and reads no impairment of it.
-    /// The factor the rates meet in is then multiplied by the skill's
-    /// `DamageReduceRateBase`: a Melting Point with Energy Diffraction deals
-    /// 0.17 of its beam's ramp, `trunc(20 × 0.17)` = 3 at its third blow.
-    /// `DamageCalculator.GetNormalDamage`, what a recording reads as the
-    /// unit's damage, leaves that rate out (`normal`): the same Melting
-    /// Point's reads 1, its ramp's first step whole. It leaves out the extra
-    /// enhancement too: a Wasp with Ground Specialization reads 202.
+    /// `killCount` to the enhancements it sums, and multiplies the skill's
+    /// `DamageReduceRateBase` into the reduce rate.
     ///
-    /// Which of the skill's two damage properties answers is `against`'s:
-    /// `AirDamageProperty` hands `CalculateDamage` the skill's
-    /// `DamageChangeRateAir` as its extra enhancement and
-    /// `GroundDamageProperty` its `DamageChagneRateGround`.
+    /// - `normal == true` (`DamageCalculator.GetNormalDamage`, what a recording
+    ///   reads as `enabled.attack_damage`): includes `DamageReduceRateBase`,
+    ///   omits per-target domain modifiers (`extra_add`), and multiplies
+    ///   `(1 + add) * reduce * reduce_base` into one `FPoint` factor before
+    ///   multiplying `base`.
+    /// - `normal == false` (`DamageProperty.CalculateHitDamage` via
+    ///   `DamageRate.Apply`): includes matching per-target domain modifiers
+    ///   (`DamageDataUtility.IsTarget`) and multiplies `FPoint`s in turn:
+    ///   `((base << 32) * (1 + add) >> 32) * (reduce * reduce_base) >> 32`.
     fn resolve_damage(
         &self,
         base: i64,
@@ -706,15 +688,38 @@ impl Overlays {
         let reduce_base = self
             .skill
             .aggregate(Index::DamageReduceRateBase)
-            .filter(|_| !normal)
             .map_or(ONE, |aggregate| aggregate.remaining);
-        self.resolve_scaled(
-            Index::AttackDamage,
-            base,
-            |value| value,
-            per_kill * i128::from(kills) + extra_add,
-            reduce_base,
-        )
+        if normal {
+            self.resolve_scaled(
+                Index::AttackDamage,
+                base,
+                |value| value,
+                per_kill * i128::from(kills),
+                reduce_base,
+            )
+        } else {
+            let mut total = Aggregate::default();
+            for overlay in [&self.unit, &self.skill, &self.buff] {
+                if let Some(aggregate) = overlay.aggregate(Index::AttackDamage) {
+                    total.value += aggregate.value;
+                    total.enhance += aggregate.enhance;
+                    total.remaining = total.remaining * aggregate.remaining / ONE;
+                }
+            }
+            total.enhance += per_kill * i128::from(kills);
+            if extra_add > 0 {
+                total.enhance += extra_add;
+            } else if extra_add < 0 {
+                total.remaining = (total.remaining * (ONE + extra_add).max(0) / ONE).max(0);
+            }
+            let reduce = total.remaining * reduce_base / ONE;
+            let corrected_base = i128::from(base) + total.value;
+            let raised = ((corrected_base << 32) * (ONE + total.enhance)) >> 32;
+            let scaled = ((raised * reduce) >> 32) >> 32;
+            i64::try_from(scaled).map_err(|_| {
+                Error::new("attack damage resolved outside the range a number can hold")
+            })
+        }
     }
 
     /// [`Overlays::resolve`] with the enhancements alone: what a number
@@ -782,8 +787,9 @@ impl Overlays {
         let scaled = if index.multiplies_rates_in_turn() {
             corrected_base * (ONE + total.enhance) / ONE * total.remaining / ONE * reduce_base / ONE
         } else if index.multiplies_fpoints_in_turn() {
+            let reduce = total.remaining * reduce_base / ONE;
             let raised = ((corrected_base << 32) * (ONE + total.enhance)) >> 32;
-            (((raised * total.remaining) >> 32) * reduce_base / ONE) >> 32
+            ((raised * reduce) >> 32) >> 32
         } else {
             let factor = (ONE + total.enhance) * total.remaining / ONE * reduce_base / ONE;
             corrected_base * factor / ONE
@@ -1131,9 +1137,8 @@ impl Stats {
         }
     }
 
-    /// `DamageCalculator.GetNormalDamage`: the damage without the skill's
-    /// `DamageReduceRateBase` and either property's extra enhancement, which
-    /// a recording reads.
+    /// `DamageCalculator.GetNormalDamage` includes the skill's
+    /// `DamageReduceRateBase` and omits target-specific modifiers.
     pub(crate) fn normal_damage(&self, rules: &UnitConfig) -> i64 {
         self.base(rules.attack.base_damage)
             .and_then(|base| {
@@ -1155,6 +1160,13 @@ impl Stats {
     pub(crate) fn damage_from(&self, base: i64, against: UnitDomain) -> Result<i64> {
         self.overlays
             .resolve_damage(base, self.kills, false, against)
+    }
+
+    /// `DamageCalculator.GetNormalDamage` for another skill sharing the main
+    /// skill's corrections.
+    pub(crate) fn normal_damage_from(&self, base: i64) -> Result<i64> {
+        self.overlays
+            .resolve_damage(base, self.kills, true, UnitDomain::Ground)
     }
 
     /// An extra skill's range from its own, Q32.32 metres, as
@@ -1215,6 +1227,12 @@ impl Stats {
             .resolve_damage(base, 0, false, against)
     }
 
+    /// `DamageCalculator.GetNormalDamage` for an independent extra skill.
+    pub(crate) fn normal_damage_with(&self, base: i64, skill: &[Entry]) -> Result<i64> {
+        self.skill_overlays(Some(skill))
+            .resolve_damage(base, 0, true, UnitDomain::Ground)
+    }
+
     /// The laser's base damage is truncated after its ramp multiplier, before
     /// the dynamic damage rates. `DamageProperty.CalculateBaseDamage` and
     /// `CalculateDamage` are separate stages in the build.
@@ -1242,7 +1260,7 @@ impl Stats {
     }
 
     /// [`Self::laser_damage`] as `DamageCalculator.GetNormalDamage` answers
-    /// it, without the skill's `DamageReduceRateBase`.
+    /// it, including the skill's `DamageReduceRateBase`.
     pub(crate) fn laser_normal_damage(&self, rules: &UnitConfig, attack_count: usize) -> i64 {
         let AttackPath::Laser { damage_multipliers } = &rules.attack.path else {
             unreachable!("laser damage requires the laser attack path")
@@ -1342,37 +1360,39 @@ impl Stats {
         refuse_fieldless_skill_corrections(&self.overlays.skill)
     }
 
-    /// What one hit of `amount` takes off this unit: the amount scaled by
-    /// the rate on damage taken and truncated once, as `PerformHitTargetEffect`
-    /// scales it by `GetBuffAmplifyDamageAddRate`.
+    /// `FightCalculator.ApplyDamageTakenRate`: combines `AppendAmplifyDamageRate`
+    /// (`BuffManager` and `FightMech` `AmplifyDamage` rates) and matching
+    /// `damageTakenDataModifiers` (including `FogSandController`'s `Remote`
+    /// reduction when `remote` is true) into one `DamageRate`, then applies
+    /// `DamageRate.Apply` for the hit's damage and `(1 + rate.Add)` for
+    /// `maxDamage` (what counts as taken).
     ///
     /// # Errors
     ///
     /// Returns an error when the scaled hit leaves the signed range.
-    pub(crate) fn damage_taken(&self, amount: i64) -> Result<i64> {
-        self.overlays.resolve(Index::AmplifyDamage, amount)
-    }
-
-    /// A remote hit as the unit takes it: `PerformHitTargetEffect` multiplies
-    /// a hit of `DamageDistanceType.remote` by the remainder of the unit's
-    /// `ReduceDamageFromRemote` rates in `FPoint` and keeps the whole part.
-    pub(crate) fn remote_damage_taken(&self, amount: i64) -> i64 {
-        let remaining = self
+    pub(crate) fn apply_damage_taken_rate(&self, amount: i64, remote: bool) -> Result<(i64, i64)> {
+        let buff = self
+            .overlays
+            .buff
+            .aggregate(Index::AmplifyDamage)
+            .unwrap_or_default();
+        let unit = self
             .overlays
             .unit
-            .aggregate(Index::RemoteDamage)
-            .map_or(ONE, |rate| rate.remaining);
-        i64::try_from((i128::from(amount) * remaining) >> 32).unwrap_or(i64::MAX)
-    }
-
-    /// A hit raised by what increases this unit's damage taken, before
-    /// anything reduces it: `PerformHitTargetEffect`'s `damageTaken`.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the raised hit leaves the signed range.
-    pub(crate) fn damage_taken_raised(&self, amount: i64) -> Result<i64> {
-        self.overlays.resolve_raised(Index::AmplifyDamage, amount)
+            .aggregate(Index::AmplifyDamage)
+            .unwrap_or_default();
+        let mut add = buff.enhance + unit.enhance;
+        let mut reduce = buff.remaining * unit.remaining / ONE;
+        if remote && let Some(remote_agg) = self.overlays.unit.aggregate(Index::RemoteDamage) {
+            add += remote_agg.enhance;
+            reduce = reduce * remote_agg.remaining / ONE;
+        }
+        let raised = ((i128::from(amount) << 32) * (ONE + add)) >> 32;
+        let taken = i64::try_from(raised >> 32)
+            .map_err(|_| Error::new("damage taken raised is outside the signed range"))?;
+        let dealt = i64::try_from(((raised * reduce) >> 32) >> 32)
+            .map_err(|_| Error::new("damage taken resolved outside the range a number can hold"))?;
+        Ok((taken, dealt))
     }
 
     /// What each hit on this unit loses, `FightMech.GetDataInt` of

@@ -5,7 +5,7 @@
 # takes 30 metres off the main beam (85) and writes its -0.83 on the damage of
 # every skill (`DamageReduceRateBase`): each beam deals 0.17 of its ramp,
 # trunc(trunc(168 × m) × 0.17), 0, 0, 3, 8, 15 and on, and the recorded
-# damage, which leaves that rate out, stays the ramp's first step, 1. The
+# damage at the first ramp step includes the reduction and reads 0. The
 # four beams are a group whose parent is the main skill, reaching its 85
 # metres and their own 10 beyond: the first prepares a tick after the Rhino
 # comes within 95 metres (t80), before the main beam does within 85 (t89),
@@ -30,5 +30,17 @@ outcome:
     units:
     - {index: 0, exp: 400}
   red: {core_damage: 350}
+asserts:
+- sql: |
+    SELECT skill_slot, enabled__attack_damage
+    FROM units__skills
+    WHERE tick = 1 AND unit_id = 1
+    ORDER BY skill_slot;
+  rows:
+  - [0, 0]
+  - [1, 0]
+  - [2, 0]
+  - [3, 0]
+  - [4, 0]
 ticks: 174
-hash: 29:b2c8c074dbc3518863276ba19a0e70a92a3fcfe5403f2085461890b28775f6cf
+hash: 29:734ba14f9ece8e2e21614200306ba4974c67ac1165af502117f1f8119cde408c

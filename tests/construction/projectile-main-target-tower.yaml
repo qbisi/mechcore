@@ -29,7 +29,7 @@ red:
   energy_tower_skills: [enhanced_range]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: phantom_ray, index: 0, position: {x: 220, y: -55}, exp: 1000/1000, rotated: true, equipments: [haste_module]}
+  - {name: phantom_ray, index: 0, position: {x: 220, y: -55}, exp: 1100/1100, rotated: true, equipments: [haste_module]}
   - {name: mustang, index: 1, position: {x: -175, y: -70}, level: 7, source: joined}
   contraptions:
   - {name: shield, index: 0, position: {x: -210, y: -190}}
@@ -59,4 +59,4 @@ asserts:
   - [428, 1, 3118, 3400]
   - [429, 1, 3118, 3400]
 ticks: 1246
-hash: 29:465016c55cebe46daf7a1c1d112dc47918ea5e7087dbc592faad18bd35c9efaa
+hash: 29:a3c9836e442e8b1fe151046c7297210db9f0c9bdaec5ab7d0ac9c023f36bee3b

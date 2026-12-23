@@ -102,8 +102,9 @@ The check does not ask whether the shop has unlocked the unit.
 
 ### `active_blueprint`
 
-- The blueprint is one the side can activate (`InvalidItem`) and not already
-  active (`RepeatAction`). The side can activate the first level of each
+- The blueprint is one the side can activate (`InvalidItem`), not already
+  active (`RepeatAction`), and its level does not exceed
+  `BlueprintManager.currentMaxLevel` (`LevelMax`). The side can activate the first level of each
   blueprint the match's map offers, and the Research Center's research
   blueprints only where a game rule enables research. Activating a chain's
   first level puts its second in its place, so the second is refused before
@@ -226,7 +227,8 @@ it, and not of the finish.
   `TechnologyManager.PrepareTechnology`, `UnitTechnologyManager.GetUpgradeCost`,
   `TechnologyData.previousTechID`; the technologies that have a predecessor are
   `TechnologyGroupData` rows outside the [catalog's `technologies`](../../catalogs/README.md).
-- A blueprint: `BlueprintManager.CanActive`, `BlueprintData.unlockRound`,
+- A blueprint: `BlueprintManager.CanActive`, `Blueprint.GetLevel`,
+  `BlueprintManager.currentMaxLevel`, `BlueprintData.unlockRound`,
   `BlueprintData.researchTime`, `BlueprintManager.researchSlotCount`,
   `BlueprintManager.GetActivedCount`, `BattleInfo.BlueprintIncreaseSupply`,
   which a replay's header states and the standard replays state as zero.

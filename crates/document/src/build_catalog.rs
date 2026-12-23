@@ -525,8 +525,6 @@ pub struct SemanticBindings {
     pub training_skills: Vec<i32>,
     /// Energy tower skill IDs that grant an extra unit purchase this round.
     pub mass_recruit_skills: Vec<i32>,
-    /// Officer/card IDs that grant a persistent extra unit purchase per round.
-    pub extra_deployment_officers: Vec<i32>,
     /// Energy tower skill IDs whose combat effects are visible to fights.
     pub fight_visible_energy_tower_skills: Vec<i32>,
     /// Commander skill ID for standing battlefield shield airdrops.
@@ -1644,6 +1642,8 @@ pub struct BuffBlock {
     pub disable_recover: bool,
     pub additive_reset_condition: i32,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exclude_mechs: Vec<i32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub special: Vec<String>,
 }
 
@@ -2125,6 +2125,12 @@ pub struct EquipmentEffectRow {
     #[serde(default, skip_serializing_if = "is_false")]
     pub keep_air_attack: bool,
     #[serde(default, skip_serializing_if = "is_zero_i32")]
+    pub active_condition: i32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub active_condition_param: Vec<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub related_officer: Option<RelatedOfficerRow>,
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
     pub round_duration: i32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub life_rate: Option<i64>,
@@ -2210,6 +2216,19 @@ pub struct EquipmentEffectRow {
     pub production: Option<EquipmentProductionRow>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub composite_effects: Vec<EquipmentEffectRow>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RelatedOfficerRow {
+    pub id: i32,
+    pub effect_type: i32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub effect_values: Vec<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub life_rate: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub damage_rate: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2472,8 +2491,8 @@ mod tests {
         assert_eq!(catalog.constructions.len(), 3);
         assert_eq!(catalog.contraptions.len(), 3);
         assert_eq!(catalog.commander_skills.len(), 25);
-        assert_eq!(catalog.equipments.len(), 26);
-        assert_eq!(catalog.officers.len(), 104);
+        assert_eq!(catalog.equipments.len(), 28);
+        assert_eq!(catalog.officers.len(), 105);
         assert_eq!(catalog.blueprints.len(), 7);
         assert_eq!(catalog.energy_tower_skills.len(), 5);
         assert_eq!(catalog.advance_teams.len(), 29);
