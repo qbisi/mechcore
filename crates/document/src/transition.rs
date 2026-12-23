@@ -185,7 +185,19 @@ pub fn step_placing(
     offers: Option<&Offers>,
     placement: &mut dyn FnMut(&SideState, &str) -> Option<Position>,
 ) -> Result<SideState, Unsettled> {
-    let next = step_placing_inner(economy, state, action, offers, placement)?;
+    step_with_grants(economy, state, action, offers, placement, &mut |_| {})
+}
+
+/// Native replay actions refer to equipment in grant order, before sorting stock.
+pub(crate) fn step_with_grants(
+    economy: &Economy,
+    state: &SideState,
+    action: &Action,
+    offers: Option<&Offers>,
+    placement: &mut dyn FnMut(&SideState, &str) -> Option<Position>,
+    granted: &mut dyn FnMut(&[i32]),
+) -> Result<SideState, Unsettled> {
+    let next = step_placing_inner(economy, state, action, offers, placement, granted)?;
     afford(&next)?;
     Ok(next)
 }
@@ -200,7 +212,7 @@ pub(crate) fn step_placing_with_supply_top_up(
     offers: Option<&Offers>,
     placement: &mut dyn FnMut(&SideState, &str) -> Option<Position>,
 ) -> Result<(SideState, i32), Unsettled> {
-    let mut next = step_placing_inner(economy, state, action, offers, placement)?;
+    let mut next = step_placing_inner(economy, state, action, offers, placement, &mut |_| {})?;
     afford_allowances(&next)?;
     let deficit = if next.supply < 0 {
         let shortfall = -next.supply;
@@ -219,6 +231,7 @@ fn step_placing_inner(
     action: &Action,
     offers: Option<&Offers>,
     placement: &mut dyn FnMut(&SideState, &str) -> Option<Position>,
+    granted: &mut dyn FnMut(&[i32]),
 ) -> Result<SideState, Unsettled> {
     let mut next = state.clone();
     next.reinforce_choice = reinforcement_after(state.reinforce_choice, action, offers)?;
@@ -249,7 +262,7 @@ fn step_placing_inner(
                         // An officer with no round to hand out in hands out
                         // as it is taken.
                         if officer.active_round.is_empty() {
-                            hand_out_round(economy, &mut next, officer, None)?;
+                            hand_out_round(economy, &mut next, officer, None, granted)?;
                         }
                         if officer.shop_buy_count != 0 {
                             next.shop.buys_remaining =
@@ -261,6 +274,7 @@ fn step_placing_inner(
                 }
                 Some(CardKind::CommanderSkill) => panel_add(economy, &mut next, *card)?,
                 Some(CardKind::Equipment) => {
+                    granted(std::slice::from_ref(card));
                     next.equipments.push(*card);
                     next.equipments.sort_unstable();
                 }
@@ -971,7 +985,7 @@ pub fn open_round(
     placement: &mut dyn FnMut(&SideState, &str) -> Option<Position>,
     stream: Option<Stream>,
 ) -> Result<SideState, Unsettled> {
-    open_round_with_spent(economy, state, round, placement, stream, &[])
+    open_round_with_spent(economy, state, round, placement, stream, &[], &mut |_| {})
 }
 
 /// Opens from a native snapshot, whose active slots have no release targets.
@@ -982,6 +996,7 @@ pub(crate) fn open_round_with_spent(
     placement: &mut dyn FnMut(&SideState, &str) -> Option<Position>,
     mut stream: Option<Stream>,
     spent: &[i32],
+    granted: &mut dyn FnMut(&[i32]),
 ) -> Result<SideState, Unsettled> {
     let mut next = state.clone();
     reset(economy, &mut next, round, spent)?;
@@ -997,7 +1012,7 @@ pub(crate) fn open_round_with_spent(
         if !row.active_round.contains(&round) {
             continue;
         }
-        hand_out_round(economy, &mut next, row, stream.as_mut())?;
+        hand_out_round(economy, &mut next, row, stream.as_mut(), granted)?;
         if let Some(opening) = row.opening_unit {
             let index = next.next_index.unit;
             hand_out(
@@ -1025,6 +1040,7 @@ fn hand_out_round(
     next: &mut SideState,
     officer: &crate::economy::Officer,
     stream: Option<&mut Stream>,
+    granted: &mut dyn FnMut(&[i32]),
 ) -> Result<(), Unsettled> {
     for skill in &officer.commander_skills {
         panel_add(economy, next, *skill)?;
@@ -1037,6 +1053,7 @@ fn hand_out_round(
     } else {
         &officer.equipment[..]
     };
+    granted(items);
     next.equipments.extend_from_slice(items);
     next.equipments.sort_unstable();
     Ok(())

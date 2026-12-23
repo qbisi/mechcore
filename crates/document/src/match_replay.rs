@@ -334,6 +334,7 @@ fn unopen(
         &mut placement,
         Some(stream),
         spent,
+        &mut |_| {},
     )
     .map_err(|reason| format!("the undone position does not open: {reason:?}"))?;
     opened.reinforce_choice = state

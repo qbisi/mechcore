@@ -173,6 +173,8 @@ pub struct PlayerData {
     pub active_technologies: ActiveTechnologies,
     #[serde(default, rename = "equipmentDatas")]
     pub equipment: EquipmentDatas,
+    #[serde(default, rename = "equipmentIndex")]
+    pub next_equipment_index: i32,
     /// `Player.random` as the round's snapshot was taken, which only an
     /// officer that draws its hand-out reads.
     #[serde(default, rename = "randomStateData")]
@@ -229,8 +231,9 @@ pub struct UnitEquipments {
 
 #[derive(Debug, Deserialize)]
 pub struct UnitEquipment {
+    /// Instance index in indexed snapshots, catalog ID in ID-only snapshots.
     #[serde(rename = "@data")]
-    pub id: i32,
+    pub data: i32,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -264,6 +267,8 @@ pub struct EquipmentDatas {
 
 #[derive(Debug, Deserialize)]
 pub struct EquipmentRecord {
+    #[serde(default)]
+    pub index: Option<i32>,
     pub id: i32,
     pub durability: i32,
 }
@@ -340,6 +345,8 @@ pub struct ActionRecord {
     pub unit_index: Option<i32>,
     #[serde(default, rename = "ConstructionIndex")]
     pub construction_index: Option<i32>,
+    #[serde(default, rename = "EIDX")]
+    pub equipment_index: Option<i32>,
     #[serde(default, rename = "EquipmentID")]
     pub equipment_id: Option<i32>,
     #[serde(default, rename = "ContraptionID")]
