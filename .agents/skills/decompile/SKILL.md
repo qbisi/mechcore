@@ -1,50 +1,44 @@
 ---
 name: decompile
-description: Decompile the installed Mechabellum build locally under work/decomp and diff it against another build. Use when the game updates, when a build's dump or config is missing locally, or when asked what changed between two builds.
+description: Query local Mechabellum classes, calls and config, decompile arm64 methods, compare builds, or prepare a newly installed build. Use for game mechanics, simulator divergence, simulation refusals and game updates.
 ---
 
-# Decompile a build
+# Investigate a game build
 
-Only a session on the machine that has the game installed can make a new
-build. Keep the decompilation and its index local under `work/decomp/<build>/`;
-do not upload them to a Git repository. A session without the installed game
-can read only the local builds already available to it.
+Start with the existing artifacts in `work/decomp/<build>/`. Keep them local
+and out of Git. Run commands from the repository root. See the
+[tool guide](../../../mechcore-tools/scripts/decomp/README.md) for prerequisites,
+artifact locations, comparison rules and recovery steps.
 
-## Make
+## Query first
 
-```bash
-python3 mechcore-tools/scripts/decomp/decompile.py
+`query.py` defaults to `GAME_VERSION`. Put `--build BUILD` before the subcommand
+to inspect a different local build.
+
+```sh
+d=mechcore-tools/scripts/decomp
+python3 "$d/query.py" symbols BuffItemController
+python3 "$d/query.py" cs BuffItemController
+python3 "$d/query.py" calls BuffItemController.Add --direction both
+python3 "$d/query.py" calls BuffItemController.Add --native --direction both
+python3 "$d/query.py" c FogSandController.PerformItemEffect
+python3 "$d/query.py" data buffDatas --id 4007 --describe
 ```
 
-- `decompile.py` reads the build number and Unity version from the game's
-  `Info.plist`, downloads any missing tool into `work/tools/` (Cpp2IL,
-  Il2CppDumper, zword, and AssetRipper, pinned by version and SHA-256), and
-  writes `work/decomp/<build>/`: `cpp2il/DiffableCs`, `il2cppdumper/`,
-  `zword/`, `zword-manifest.json`, `config-data-container.json`,
-  `game-manifest.json`, `index.sqlite` (and imports the arm64 slice into the
-  shared `work/decomp/zword-store-0.2.4/`).
-  Most of the runtime is AssetRipper loading the game.
-- A step whose output exists is skipped. `--force cs,zword,config,...` redoes
-  named steps (`dylib`, `cs`, `zword`, `config`, `manifest`, `index`, or `all`);
-  `--game PATH` or `MECHABELLUM_APP` points at another install.
-- One version is one directory. Steam can ship new files under the same
-  `CFBundleShortVersionString` without touching the rules; the script refuses
-  a directory whose `game-manifest.json` was made from other files, and
-  `--force all` replaces it. The manifest records Steam's `buildid` as the
-  directory's provenance.
+Use C# declarations and indexed calls to find candidates. Inspect arm64 C
+for implementation details and `--native` for native references. Follow
+[the evidence rules](../../../docs/README.md) when documenting findings.
 
-Do not change the fixed choices the script's docstring lists (x86_64 for
-`DiffableCs`, arm64 for `Il2CppDumper` + `zword`, the Cpp2IL processors, the
-stripped attribute lines, loading the whole `.app`). They keep two builds'
-dumps comparable line by line.
+## Compare builds
 
-## See what changed
+Use `query.py c METHOD --since OLD` for one method, `decomp-diff.py OLD NEW`
+for declarations, and add `--config` for tables. Run `rules-anchors.py --since OLD`
+to find rule anchors to reread during an upgrade.
 
-```bash
-python3 mechcore-tools/scripts/decomp/decomp-diff.py <old-build> <new-build>            # declarations, GRFight GRCore GRUtility
-python3 mechcore-tools/scripts/decomp/decomp-diff.py <old-build> <new-build> --config   # config tables, row by row
-```
+## Prepare missing artifacts
 
-Rows whose `limitedScene` is only 8 and 9 belong to Interstellar Expedition
-(`matchSettings` with `serverSubType` 8 and 9). mechcore does not model that
-mode, so leave those rows out of any review.
+Check that the installed game matches the intended build. Only a machine
+with the game can generate a fresh dump. For a new installation or missing
+outputs, run `python3 mechcore-tools/scripts/decomp/decompile.py`. For arm64
+preparation alone, see the tool guide. If the manifest reports changed
+files under the same version, review the provenance before replacing a dump.
