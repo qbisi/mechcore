@@ -89,7 +89,7 @@ DYLD_INSERT_LIBRARIES="$PWD/mechcore-tools/target/release/libmechcore_adapter.dy
 A headless game is the same command with Unity's `-batchmode -nographics`
 after the executable. The Adapter reads those two switches off the game's own
 command line: `-batchmode` keeps the process out of the Dock, and
-`-nographics` refuses a video and lets the game past the resolution check
+`-nographics` lets the game past the resolution check
 that would stop it before logging in
 ([session.md](session.md#headless)). An offline game is started
 inside `sandbox-exec` with rules that refuse every IP connection, and the
@@ -119,7 +119,7 @@ Messages are UTF-8 JSON, one object per line, with a maximum encoded size of
 1 MiB. A new connection speaks first, and says who it is and what it is worth:
 
 ```json
-{"kind":"claim","protocol":"mechcore.adapter.v14","level":1,"client":"mechcore-divergence"}
+{"kind":"claim","protocol":"mechcore.adapter.v15","level":1,"client":"mechcore-divergence"}
 ```
 
 `client` names whose requests these are, and is what turns are shared out by:
@@ -137,17 +137,12 @@ Every claim receives:
 ```json
 {
   "kind": "hello",
-  "protocol": "mechcore.adapter.v14",
+  "protocol": "mechcore.adapter.v15",
   "capabilities": [
     "status",
-    "start_test",
-    "apply_layout",
-    "record_fight",
     "record_replay_round",
     "record_watch_replay",
     "tournament",
-    "toggle_fight",
-    "speed_up",
     "quit_match",
     "quit_game",
     "lease",
@@ -208,8 +203,7 @@ Request arguments are typed, and their types live in `mechcore-protocol`
 alongside the operation names, so both ends of the socket compile against one
 definition. Every argument type rejects unknown fields. Naming them in one place
 is what keeps a caller from inventing a field the adapter will refuse, which is
-otherwise only observable with the game running. `apply_layout` carries a layout
-document, whose type the same crate names and `mechcore-document` validates.
+otherwise only observable with the game running.
 
 ### Turns
 
@@ -223,10 +217,8 @@ the operation:
 - **In its turn.** `record_replay_round`, `record_watch_replay`, `tournament`
   and `lease` wait in line. Recordings start and end at the main menu;
   tournament requests use the online proxies without entering a match.
-- **Under the lease.** `start_test`, `apply_layout`, `record_fight`,
-  `toggle_fight`, `speed_up` and `quit_match` act on a scene, which outlives
-  the request that made it, so only the client holding the lease may ask for
-  them; anyone else is refused with `no_lease`. The holder's requests, of every
+- **Under the lease.** Only the lease holder may ask for `quit_match`.
+  Other clients receive `no_lease`. The holder's requests, of every
   kind, go before anyone else's. The lease goes with the connection that took
   it: when that connection closes, the game is returned to the main menu before
   the next turn.
@@ -244,7 +236,7 @@ as does any request at all once the lease has gone 60 s without a scene request:
 the holder is told
 
 ```json
-{"kind":"evicted","protocol":"mechcore.adapter.v14","by_level":3}
+{"kind":"evicted","protocol":"mechcore.adapter.v15","by_level":3}
 ```
 
 and its connection closes. That notice is the difference between a taken game
@@ -285,16 +277,11 @@ list are rejected even if private implementation helpers still exist inside
 the dylib. Each connection's requests are read and parsed on a thread of its
 own, which answers what is answered at once and queues the rest; one worker
 thread runs the turns. Individual native actions execute synchronously on
-Unity's main dispatch queue; the worker coordinates the multiple short actions
-and status samples required by a multi-round `apply_layout`. A failed or disconnected mutation must not be
-automatically retried.
+Unity's main dispatch queue. Never retry a failed or disconnected mutation automatically.
 
-The adapter returns after the native call or readback completes. `apply_layout`
-also waits until the requested activation-round deployment is stable.
-`record_fight` remains active through the complete logic-tick capture and
-atomic MCFR publication. `record_replay_round` additionally owns replay
-loading and round selection; it fights the replay without a scene, so it starts
-and ends at the main menu.
+Each `record_replay_round` request loads the replay, selects the round and
+captures its logic ticks without a scene. It starts and ends at the main menu
+and publishes the verified MCFR atomically.
 `record_watch_replay` owns live matchmaking-scene selection, the available
 replay cache, native GRBR publication, and return to the main menu; a
 request of a higher level ends it early and without a recording.
@@ -302,90 +289,6 @@ Other cross-scene readiness belongs to the session layer, which observes the sta
 stream before returning from a lifecycle operation.
 
 ## Operations
-
-### apply_layout
-
-Neutral map crystals in the global `BuildingSystem` are retained, including
-their RVO agents and collision/query indexes. They are native scene inputs, not
-layout-side deployments: deleting them solely because they have no team can
-change RVO neighbour queries even when they are outside the deployment area.
-The prepare result reports their `retained_count` and `rvo_controller_count`
-under `retained.neutral_crystals`. The session passes optional `layout.map_id`
-to `start_test`, which validates it with `Config.GetMatchSettingOrNull` and
-sets `BattleInfo.MapID` before `CreateHost`. Without it Mechcore explicitly uses
-map 1021 rather than inheriting a mutable game default.
-Replay export reads the actual `Match.GetBattleInfo().MapID`, so replay roundtrip
-selects the source map rather than assuming the default scene is equivalent.
-
-Input is the complete layout object defined by [layout.md](../../docs/spec/document/layout.md), with a
-positive `round` and both `blue` and `red` at the top level.
-A layout is valid at any round, but this operation stages every earlier setup
-round inside a 55-second timeout budget, so it refuses a `round` above
-`MAX_STAGED_ROUND`, which is `15`. That budget is an executor limit, not a game
-rule or a schema rule.
-
-The explicit seed takes priority over `layout.seed`. If both are absent the
-game generates a seed. Staging requires both sides to be selectable and a
-clean first-round deployment. Check flank and travel rules before mutation.
-Only units added during this round can be staged, so reject `legacy` and
-`delivered` formations. Use a synthetic replay to restore those sources.
-
-Treat the layout as the complete desired state. Clear or verify the defaults
-for undeclared officers, technologies, tower levels and tower skills. Validate
-types, fields, coordinates, target counts, footprints and collisions before
-writing. Preserve declaration order within arrays. Install retained shields
-and then retained oil after contraptions and before any new skill release.
-Check `GetEffectPositionCount()` and `CanReleaseCommanderSkill` before release.
-
-Read back each mutation from the game. Stop without retrying on rejection,
-missing catalog entries, ambiguous towers, transport errors or mismatches.
-Report the unit name and position or the skill name and ordered targets or
-retained objects, as applicable.
-
-Typical output:
-
-```json
-{"applied":true,"round":3,"unit_count":12,"construction_count":1,"contraption_count":0,"skipped_rounds":[1,2],"stages":[{"stage":"prepare"},{"stage":"activation"}]}
-```
-
-The operation begins only during first-round Training Ground deployment. It
-compiles and validates the complete layout before mutation, clears both sides,
-and expires earlier empty deployment states synchronously. Every formation is
-created in declaration/index order after the activation round begins, with its
-index set directly through `MAD_AddUnit.UIDX`; missing indices remain absent
-without creating/removing placeholder units. The
-Adapter sets `MechTeam` experience, explicitly corrects a mismatching native
-travelling state, and requires authoritative experience and
-`SuperDeploymentSystem.IsTravellingUnit` readback after the final move.
-Same-seed opening constructions are retained when `(type, position)` matches
-and otherwise removed. Missing constructions are applied in declaration order
-with native-allocated indices, without index placeholders. Contraptions and modifiers are then applied in the activation
-round, whose deployment timer is reset before the operation returns.
-
-Before the first combat update, capture fixes the deployed units and
-their native formation slots. Units created on the first update take
-IDs after all deployed units. The seven sections of
-[`identities.json`](../../docs/spec/mcfr/mcfr.md#实体清单identitiesjson) retain each
-object's original association across team changes, death and rebirth.
-A skill's release ordinal comes from the normalized layout. Each resolved
-sub-effect records its actual position and any interrupting shield.
-
-Replay and Training Ground capture allocate MCFR Building IDs by
-`(team_id, building_type_id, position.x, position.y, position.z)` using raw Q32.32
-coordinates; duplicate keys fail closed. Native construction/building counters
-and layout order do not determine these IDs. Existing IDs and target/event
-references remain stable after allocation, including after object removal.
-
-A structurally valid layout may contain a standing Sticky Oil Bomb area as a
-`sticky_oil_bomb` entry of a side's `battle_skills` carrying `standing`. During
-activation the Adapter installs every standing shield, then every standing oil
-area, after the contraptions and before any release. It expands each oil
-area's two ordered control points with the native fixed-point primitives,
-creates only the mapped active indexes through `RangeItemSystem.AddItem`, and
-restores any final clipped grids with immediate native readback. The mechanism
-it restores is [terrain.md](../../docs/rules/terrain.md); which sources
-produce which values is not part of that contract, and this operation restores
-whatever the replay recorded rather than deriving it from a type.
 
 ### quit_game
 
@@ -403,154 +306,10 @@ waiting one is answered `game_stopped`, any match is left, and Unity
 application shutdown is invoked from the main menu. The adapter confirms the
 request; the session additionally waits for the Adapter to disconnect.
 
-### record_fight
-
-Input contains one absolute, non-existing destination with a `.mcfr` suffix:
-
-```json
-{"output":"/absolute/path/fight.mcfr"}
-```
-
-An optional `video_output` enables the logic-frame visual recording, and an optional `speed_up`
-selects whether the recording runs on scaled time:
-
-```json
-{
-  "output":"/absolute/path/fight.mcfr",
-  "video_output":"/absolute/path/fight.mov",
-  "speed_up":true
-}
-```
-
-`speed_up` defaults to `true` and applies only without `video_output`. From arming until the
-terminal tick the adapter holds Unity's `Time.timeScale` at 50, setting it again on every
-`FightController.Update` because the game's `FightSpeedUpController` sets its own play speed while it
-fights, and then puts back the value it found when it armed; a failed or stopped recording puts it back
-too. The transition into fighting also runs on scaled time. Capture samples
-every logic tick regardless of frame rate, so changing the scale must leave
-the content hash unchanged. Only the separate `speed_up` operation votes for
-the game's speed-up (`RequestSpeedUp`). `record_replay_round` has no such field
-because no scene paces it.
-
-The optional path must be absolute, non-existing, distinct from `output`, and use `.mov`. A game
-started with `-nographics` renders no frame, so it refuses a `video_output` with
-`invalid_game_state` before arming anything. With no
-`video_output`, no screenshot metadata is resolved, the camera is untouched, and no visual encoding
-work occurs. With it enabled, the adapter uses the deterministic `calibration_topdown` view: native
-Cinemachine and mouse/keyboard pan, orbit, and zoom controllers are suspended; the main camera is
-fixed at world `(0,1070,-1070)`, rotated to `(45,0,0)`, and given a perspective field of view of
-`20` degrees. It points at the battlefield origin along equal Y and Z offsets. The render is fixed at
-1920x1080. Native perspective rendering is used so tower shadow decals do not become
-opaque black quads. A renderer reproduces the calibration from the reported camera position,
-rotation, field of view and media dimensions rather than from a fixed scale factor. A visual
-recording temporarily sets `Application.targetFrameRate` to 20 and runs on unscaled time: the render
-barrier below paces the logic update. A main-camera post-render hook releases the next `FightController.Update`; pixel readback at
-that following update therefore captures a completed render of the pending MCFR snapshot rather than
-the state being advanced.
-The normal screen-space UI is included. The terminal snapshot is not returned until its completed
-render has also been captured. Frames are JPEG-encoded and written as a QuickTime Motion JPEG stream
-whose sample duration equals `D.logic_step`; frame count must equal MCFR tick count. Screen and camera
-controller state and the original target frame rate are restored after terminal capture or failure,
-and partial media remains unpublished.
-The result reports `view`, `projection`, camera position/rotation, and field of view alongside the media
-dimensions so a renderer can reconstruct the same world-to-screen calibration.
-
-The operation is valid only after layout completion in Training Ground deployment. It arms native
-capture, starts combat, and records from `S(1)` after the first combat update through every subsequent
-`FightController.Update` boundary through the unique fighting-to-over transition. When video capture
-is disabled, time is scaled as `speed_up` describes. It calls `mechcore-mcfr::McfrWriter` directly, whose `finish` reads the
-packaged file back and checks its hash before publishing it atomically, and returns the
-`tick_count`, `terminal_tick` and `hashes.result_hash`.
-
-Projectile release/removal and damage use narrow native hooks so objects created and removed inside
-one logic step remain in `E`. The release hook records the native projectile, owner and target; the
-removal hook additionally records position and the native `intercepted` argument. During
-`DamagePerformer.Perform`, the Adapter scopes the native provider attribution. Each
-`FightController.OnActorHitted(HitDamageInfo)` then records one actor target and its positive
-`damageReal`; `FightActor.ReduceLife(HitDamageInfo)` scopes that same attribution around synchronous
-death processing. Battlefield Shield damage is recorded per actual Shield result. The same native
-chain attaches the Shield reference to the subsequent projectile removal as `absorbed_by`.
-Targets created during the tick are resolved from their native objects,
-including units and shields destroyed before the snapshot. Each retains its
-identity in the manifest. A unit that returns after death, as a Phoenix does,
-keeps its ID and may die again.
-
-The native snapshot closure directly reads units, projectiles, the alive `FightCrystal` union
-from every FightTeam's towers, buildings, and constructions, battlefield shields from
-`AdvancedEnergyShieldSystem`, dynamic battlefield terrain from `RangeItemSystem`,
-personal shields, buffs, pending rebirths and the skills returned by
-`FightMech.GetSkills()`. [MCFR](../../docs/spec/mcfr/mcfr.md) defines the recorded fields.
-Neutral map crystals registered only in `BuildingSystem` are outside the Building domain; their
-`FightCrystal.OnDead` calls do not emit `building_destroyed`.
-
-Battlefield shields are the independent `FightEnergyShield` objects managed by
-`AdvancedEnergyShieldSystem`; a unit's `EnergyShieldController` remains the `personal_shield`
-component of its Unit row. The Adapter obtains each Training Ground side's `IFightGroup` through
-`FightTeam.GetFightGroup()` and reads both the full shield list and the active list. It persists
-`active` and the nullable active-list index `active_order`, because runtime
-reactivation appends an object and can change the interception order independently of Shield ID.
-Unknown shield data-source classes, inconsistent active-list membership and dangling projectile birth
-containment references fail the recording. A destroyed shield's address can be handed to a later
-object, so a pointer that has left the full list and appears again is a new shield with a new
-Shield ID, as a terrain's is. Shield lifecycle events track full-list
-membership, including creation and destruction within one tick.
-`GroupAdvancedEnergyShieldManager.Destroy` supplies the removal context.
-When energy is depleted, `shield_destroyed` carries the source and team of
-the damage that broke the shield.
-
-Embedded layout contraptions come from the live inventory of
-contraption shields (including
-inactive reset-next-round objects), `TeamMineManager.GetLandMines()`, and the
-live interceptor subset of `TeamInterceptSourceManager` sources. This retains
-earlier-round objects without resurrecting consumed missiles or destroyed
-interceptors. Unit interception sources are not layout contraptions. Current
-and historical release records supply the deployment index for each live
-object. The layout orders contraptions by that index.
-
-The same shield collection also holds standing Shield Airdrops. Those are
-commander-skill objects, so export splits them out of `contraptions` into
-standing `shield_airdrop` entries of the side's `battle_skills`. Each standing
-Sticky Oil Bomb area, read from `RangeItemSystem` and grouped by its provider,
-is exported as a standing entry named by that provider's skill.
-
-The battle statistics dictionaries can retain a unit seen only in within-tick events as
-a recorder after it dies, even though no snapshot ever held it alive.
-Before a unit has an ID, its death still carries the last hit's attribution
-from that tick's unresolved native traces. Numbering resolves the unit
-reference without dropping its source.
-
-Native hooks use temporary Shield IDs before S(1). At the first advancing combat
-snapshot, initial IDs are assigned once in `(team_id, active_order)` order, with
-inactive shields following each team's active shields. First-tick-removed
-shields follow all S(1) rows, grouped by team, keeping persisted IDs contiguous.
-Those fallback groups sort by source kind, owner reference, position X/Y/Z,
-radius, round policy, maximum energy and current energy; indistinguishable keys
-fail closed. Cached references and first-tick traces are remapped before state,
-projectile, instrument and event references are finalized. Removed objects
-retain identities for E(1). After that boundary, IDs remain pointer-stable even
-when active order changes; later new shields append IDs without reuse.
-
-Dynamic terrain is enumerated by the six native `RangeItemType` controllers. A controller or item
-list that has not been instantiated contributes an empty collection; each member returned by
-`RangeItemController.GetItems()` is active and receives a stable Terrain ID. A pointer that has
-left the lists and appears again is a new terrain with a new Terrain ID, since a released item's
-address can be handed to a later object. The Adapter reads its
-team, type, position, radius, optional grid mask, optional cross-round remainder, optional logic
-lifetime, and the controller's direct unit applications. `affectedUnits` is joined to Unit IDs;
-`affectedUnitTimes` and positive `effectTimeDuration` provide an optional periodic clock.
-Terrain creation and removal events follow authoritative item-list membership changes at consecutive
-snapshot boundaries. Removed pointers are tombstoned. `RangeItem.Remove`
-distinguishes round expiry, time expiry and grid depletion. Other removals
-carry `unknown`. These snapshot-difference events are synthesized,
-not native callback traces: creation events are appended first, then removal
-events, with each batch ordered by stable Terrain ID rather than process-local
-pointer address. Previously captured combat callbacks retain their original order.
-
 ### record_replay_round
 
 Input identifies an existing native replay, a one-based combat round, and a new
-MCFR destination. The round has no upper bound: reading round `N` out of a
-replay is decoding, not staging, so `MAX_STAGED_ROUND` does not apply here. The
+MCFR destination. The round must be available in the file. The
 replay may be one the game saved or a layout that `mechcore convert --to grbr`
 wrote as one.
 
@@ -562,7 +321,7 @@ wrote as one.
 }
 ```
 
-Both `record_replay_round` and `record_fight` take an optional `instrument`
+`record_replay_round` accepts an optional `instrument`
 list, the channels to record into the MCFR beside its tables:
 
 ```json
@@ -586,25 +345,6 @@ the skill's current `SkillStateController` state (`SkillIdleState`,
 `before`, `attacking`, `after`, or null between blows — and `skill_is_idle`
 reads `FightSkillBase.IsIdle`. All three are plain field reads at the snapshot
 boundary; they are null for a skill that is not a `FightSkill`.
-
-`unit_pose` records how the view animates each unit's model: the pose a unit
-is drawn in, which the fight never reads. `FightMech.GetMechEventListener()` is
-the scene's `Mech`, whose `animationController` holds the model's main
-`Animator` (`AnimationController.GetMainAnimator()`), and each of the
-animator's layers is one row per tick: its name and weight
-(`GetLayerName`, `GetLayerWeight`), the current state's `fullPathHash` and
-`shortNameHash`, its `normalizedTime`, `length` and speed times speed
-multiplier (`GetCurrentAnimatorStateInfo`), the state it is blending into while
-`IsInTransition` (`GetNextAnimatorStateInfo`), the clips the state plays by
-asset name with their blend weights (`GetCurrentAnimatorClipInfo`, each clip
-named through `AnimatorClipInfo.InstanceIDToAnimationClipPPtr`), and the
-animator's own `speed`. A unit whose view holds no animator, as a
-Sledgehammer's does not, has no rows. A view animates once per rendered
-frame, so a recording read for its poses runs with `speed_up: false`: at
-the default scale fifty times the game's, the reads land on a frame
-advanced by many ticks at once. A headless game animates its views too. The
-channel reads the scene's views, and a fight with no scene, as
-`record_replay_round` fights, has none: its units have no rows.
 
 `projectile_reach` records each projectile's reach check.
 `FightProjectile.Update` asks, of a projectile that locks a live or dead
@@ -757,9 +497,7 @@ record's map, both players replayed, the requested start round) and hands it to
 That call sets `ExternalConfig.fastBattleSimulation` and clears
 `fastFightSimulation` and `enableBattleView` and never puts them back; while
 the first is set, `CreateHost` refuses every match that is not a replay, and
-without the battle view a later match's units have no model, so its
-`unit_pose` channel is empty. The Adapter restores all three before it
-returns.
+without the battle view a later match has no unit models. The Adapter restores all three before returning.
 
 A round opens from its `PlayerRoundRecord` snapshot, not from the actions of the
 rounds before it. The fight draws only from streams the game derives from the
@@ -795,6 +533,101 @@ the main menu it started from. It never quits the game process. Invalid input, a
 round and a capture failure publish nothing. A replay whose match ends before
 the requested round's fight, so that the call returns with no tick captured, is
 a `capture_failed` refusal as soon as it does, since nothing more can arrive.
+
+#### Captured state
+
+The operation returns `tick_count`, `terminal_tick` and `hashes.result_hash`.
+The writer reads the packaged file back and checks its hash before publication.
+
+Projectile release/removal and damage use narrow native hooks so objects created and removed inside
+one logic step remain in `E`. The release hook records the native projectile, owner and target; the
+removal hook additionally records position and the native `intercepted` argument. During
+`DamagePerformer.Perform`, the Adapter scopes the native provider attribution. Each
+`FightController.OnActorHitted(HitDamageInfo)` then records one actor target and its positive
+`damageReal`; `FightActor.ReduceLife(HitDamageInfo)` scopes that same attribution around synchronous
+death processing. Battlefield Shield damage is recorded per actual Shield result. The same native
+chain attaches the Shield reference to the subsequent projectile removal as `absorbed_by`.
+Targets created during the tick are resolved from their native objects,
+including units and shields destroyed before the snapshot. Each retains its
+identity in the manifest. A unit that returns after death, as a Phoenix does,
+keeps its ID and may die again.
+
+The native snapshot closure directly reads units, projectiles, the alive `FightCrystal` union
+from every FightTeam's towers, buildings, and constructions, battlefield shields from
+`AdvancedEnergyShieldSystem`, dynamic battlefield terrain from `RangeItemSystem`,
+personal shields, buffs, pending rebirths and the skills returned by
+`FightMech.GetSkills()`. [MCFR](../../docs/spec/mcfr/mcfr.md) defines the recorded fields.
+Neutral map crystals registered only in `BuildingSystem` are outside the Building domain; their
+`FightCrystal.OnDead` calls do not emit `building_destroyed`.
+
+Battlefield shields are the independent `FightEnergyShield` objects managed by
+`AdvancedEnergyShieldSystem`; a unit's `EnergyShieldController` remains the `personal_shield`
+component of its Unit row. The Adapter obtains each side's `IFightGroup` through
+`FightTeam.GetFightGroup()` and reads both the full shield list and the active list. It persists
+`active` and the nullable active-list index `active_order`, because runtime
+reactivation appends an object and can change the interception order independently of Shield ID.
+Unknown shield data-source classes, inconsistent active-list membership and dangling projectile birth
+containment references fail the recording. A destroyed shield's address can be handed to a later
+object, so a pointer that has left the full list and appears again is a new shield with a new
+Shield ID, as a terrain's is. Shield lifecycle events track full-list
+membership, including creation and destruction within one tick.
+`GroupAdvancedEnergyShieldManager.Destroy` supplies the removal context.
+When energy is depleted, `shield_destroyed` carries the source and team of
+the damage that broke the shield.
+
+Embedded layout contraptions come from the live inventory of
+contraption shields (including
+inactive reset-next-round objects), `TeamMineManager.GetLandMines()`, and the
+live interceptor subset of `TeamInterceptSourceManager` sources. This retains
+earlier-round objects without resurrecting consumed missiles or destroyed
+interceptors. Unit interception sources are not layout contraptions. Current
+and historical release records supply the deployment index for each live
+object. The layout orders contraptions by that index.
+
+The same shield collection also holds standing Shield Airdrops. Those are
+commander-skill objects, so export splits them out of `contraptions` into
+standing `shield_airdrop` entries of the side's `battle_skills`. Each standing
+Sticky Oil Bomb area, read from `RangeItemSystem` and grouped by its provider,
+is exported as a standing entry named by that provider's skill.
+
+The battle statistics dictionaries can retain a unit seen only in within-tick events as
+a recorder after it dies, even though no snapshot ever held it alive.
+Before a unit has an ID, its death still carries the last hit's attribution
+from that tick's unresolved native traces. Numbering resolves the unit
+reference without dropping its source.
+
+Native hooks use temporary Shield IDs before S(1). At the first advancing combat
+snapshot, initial IDs are assigned once in `(team_id, active_order)` order, with
+inactive shields following each team's active shields. First-tick-removed
+shields follow all S(1) rows, grouped by team, keeping persisted IDs contiguous.
+Those fallback groups sort by source kind, owner reference, position X/Y/Z,
+radius, round policy, maximum energy and current energy; indistinguishable keys
+fail closed. Cached references and first-tick traces are remapped before state,
+projectile, instrument and event references are finalized. Removed objects
+retain identities for E(1). After that boundary, IDs remain pointer-stable even
+when active order changes; later new shields append IDs without reuse.
+
+Dynamic terrain is enumerated by the six native `RangeItemType` controllers. A controller or item
+list that has not been instantiated contributes an empty collection; each member returned by
+`RangeItemController.GetItems()` is active and receives a stable Terrain ID. A pointer that has
+left the lists and appears again is a new terrain with a new Terrain ID, since a released item's
+address can be handed to a later object. The Adapter reads its
+team, type, position, radius, optional grid mask, optional cross-round remainder, optional logic
+lifetime, and the controller's direct unit applications. `affectedUnits` is joined to Unit IDs;
+`affectedUnitTimes` and positive `effectTimeDuration` provide an optional periodic clock.
+Terrain creation and removal events follow authoritative item-list membership changes at consecutive
+snapshot boundaries. Removed pointers are tombstoned. `RangeItem.Remove`
+distinguishes round expiry, time expiry and grid depletion. Other removals
+carry `unknown`. These snapshot-difference events are synthesized,
+not native callback traces: creation events are appended first, then removal
+events, with each batch ordered by stable Terrain ID rather than process-local
+pointer address. Previously captured combat callbacks retain their original order.
+
+Replay capture allocates MCFR Building IDs by
+`(team_id, building_type_id, position.x, position.y, position.z)` using raw Q32.32
+coordinates; duplicate keys fail closed. Native construction/building counters
+and layout order do not determine these IDs. Existing IDs and target/event
+references remain stable after allocation, including after object removal.
 
 ### record_watch_replay
 
@@ -943,58 +776,9 @@ Typical output:
 {"performed":true}
 ```
 
-The operation requests that the active Training Ground, replay, or spectated
+The operation requests that the active replay or spectated
 match exit. It refuses with `invalid_game_state` when there is no active match.
 The CLI session waits for `main_menu` before returning.
-
-### speed_up
-
-Input is an empty object.
-
-Typical output:
-
-```json
-{"requested":true}
-```
-
-The operation submits the native fight speed-up request. It refuses with
-`invalid_game_state` when there is no active match, and again when the match
-exposes no action controller. `status` carries no speed field, so the native
-call completing normally is the authoritative completion condition.
-
-### start_test
-
-Input optionally specifies the native match seed and a positive map ID.
-
-```json
-{"seed":1787720817,"map_id":1021}
-```
-
-Omitting `seed`, or passing `0`, preserves the game's system-generated seed
-behavior. Any nonzero signed 32-bit value is written to `BattleSetting.SystemSeed`
-before host creation. This operation is the native boundary, so `0` keeps its
-native meaning here. The layout schema does not: it rejects `seed: 0` and
-expresses the same request by omitting the field, because a document has to
-denote one scenario.
-
-Typical output:
-
-```json
-{"created":true,"initial_supply":10000,"requested_seed":1787720817,"map_id":1021}
-```
-
-The operation creates the single fixed Training Ground mode used by
-`apply_layout`. Both sides start with 10000 supply; advanced teams and all
-reinforcement systems are disabled. Native constructions remain enabled during
-room creation to preserve standard round-one deployment depth, then
-`apply_layout` reconciles them with the requested layout. The CLI session
-waits for first-round deployment readiness.
-
-Both `PlayerAgent` objects are configured with `FirstRoundSupply=10000` and
-`MaxRoundSupply=10000` before `CreateHost`, with exact getter readback
-required. `apply_layout` therefore performs no hidden economy mutation of its
-own: native layout actions still run their ordinary affordability checks and
-deduct their exact costs.
 
 ### status
 
@@ -1006,13 +790,7 @@ Main-menu output:
 {"status":"main_menu"}
 ```
 
-Training Ground output:
-
-```json
-{"status":"training_ground","round_count":1,"fight_ready":true,"deploying":true,"fighting":false,"match_seed":1787720817}
-```
-
-`status` is exactly one of `main_menu`, `training_ground`, `replay`,
+`status` is exactly one of `main_menu`, `replay`,
 `spectating`, or `unknown`. Every active match status additionally reports
 `round_count`, `fight_ready`, `deploying`, `fighting`, and the effective
 `match_seed` read from the native match random stream; a temporarily
@@ -1050,19 +828,6 @@ way of the next operation.
 may use it to decide what to do about any other operation's
 `invalid_game_state`.
 
-### toggle_fight
-
-Input is an empty object.
-
-Typical output:
-
-```json
-{"performed":true}
-```
-
-The operation changes the Training Ground process state from deployment to
-fight. The CLI session waits until fighting begins or the round advances.
-
 ## Errors
 
 A failed response carries a `code` and a human `message`. The code is what a
@@ -1092,7 +857,7 @@ the caller to come back: the adapter keeps the game for whoever outranked it,
 so a client that reads it must leave the process alone and ask again rather
 than treat the adapter as crashed. `game_stopped` means `quit_game` ended the
 game: whatever was running or waiting is answered with it, and the game is on
-its way out. A scene operation asked without the lease is refused `no_lease`,
+its way out. A `quit_match` request without the lease is refused `no_lease`,
 which asking for `lease` first answers.
 
 **The operation did not finish.** `operation_timeout` and
@@ -1108,7 +873,6 @@ cause is addressed.
 | --- | --- |
 | `capture_failed` | the capture itself broke, including a second recording header |
 | `mcfr_error` | the recording could not be written, or did not read back as written |
-| `video_error`, `video_verification_failed` | the optional video output could not be written or did not verify |
 | `watch_history_io` | the work directory's visit history could not be read or saved |
 | `tournament_failed` | a `tournament` request failed natively, including an unavailable proxy, a failed history/page query or server replay download, or a replay that did not read back or publish cleanly |
 

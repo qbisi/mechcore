@@ -1,13 +1,12 @@
 use crate::capture::{self, CaptureMessage, InstrumentRows};
 use crate::il2cpp::{Api, Class, Error as Il2CppError, FieldInfo, Object};
-use crate::layout::{self, Plan};
 use crate::operations;
 use crate::scheduler::{ConnectionId, Next, Scheduler, Waiting};
 use mechcore_protocol::{
     Admission, Claim, EVICTED_CODE, Evicted, GAME_STOPPED_CODE, GameIdentity, Hello,
-    InstrumentChannel, Leaving, MAX_LEVEL, MAX_STAGED_ROUND, MAX_WATCH_ENTRY_TIMEOUT_SECONDS,
-    MAX_WATCH_SCENE_WAIT_SECONDS, Operation, PROTOCOL, Queued, RecordFightArguments,
-    RecordReplayRoundArguments, RecordWatchReplayArguments, Refused, Request, Response, Started,
+    InstrumentChannel, Leaving, MAX_LEVEL, MAX_WATCH_ENTRY_TIMEOUT_SECONDS,
+    MAX_WATCH_SCENE_WAIT_SECONDS, Operation, PROTOCOL, Queued, RecordReplayRoundArguments,
+    RecordWatchReplayArguments, Refused, Request, Response, Started,
 };
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -44,9 +43,8 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(30);
 const STATUS_INTERVAL: Duration = Duration::from_secs(1);
 /// How long the free game sleeps when nothing wakes it.
 const WAKE_INTERVAL: Duration = Duration::from_millis(250);
-const LAYOUT_SERIES_TIMEOUT: Duration = Duration::from_secs(55);
-const LAYOUT_STATUS_INTERVAL: Duration = Duration::from_millis(50);
-const LAYOUT_DEPLOYMENT_STABLE_SAMPLES: usize = 3;
+const MENU_POLL_INTERVAL: Duration = Duration::from_millis(50);
+const MENU_STABLE_SAMPLES: usize = 3;
 const RECORDING_TIMEOUT: Duration = Duration::from_secs(175);
 const RECORDING_POLL_INTERVAL: Duration = Duration::from_millis(5);
 const REPLAY_LOAD_TIMEOUT: Duration = Duration::from_secs(60);
@@ -138,7 +136,6 @@ struct MainInvocation {
     runtime: *mut Runtime,
     request: *const Request,
     request_id: u64,
-    layout: *const Plan,
     action: MainAction,
     response: Option<Response<Value>>,
 }
@@ -147,7 +144,6 @@ struct MainInvocation {
 enum MainAction {
     Public,
     Internal(operations::InternalOperation),
-    Layout(operations::LayoutExecutionStage),
 }
 
 struct RuntimeLoadInvocation {
@@ -218,12 +214,6 @@ extern "C" fn invoke_on_main(context: *mut c_void) {
         MainAction::Internal(operation) => {
             operations::execute_internal(runtime, invocation.request_id, operation)
         }
-        MainAction::Layout(stage) => {
-            // SAFETY: layout actions are dispatched synchronously while the plan
-            // passed by execute_layout_stage_on_main remains alive.
-            let plan = unsafe { &*invocation.layout };
-            operations::execute_layout_stage(runtime, invocation.request_id, plan, stage)
-        }
     });
 }
 
@@ -234,7 +224,7 @@ unsafe extern "C" {
 }
 
 fn execute_on_main(runtime: &mut Runtime, request: &Request) -> Response<Value> {
-    execute_action_on_main(runtime, Some(request), request.id, None, MainAction::Public)
+    execute_action_on_main(runtime, Some(request), request.id, MainAction::Public)
 }
 
 pub(crate) fn execute_internal_on_main(
@@ -242,28 +232,7 @@ pub(crate) fn execute_internal_on_main(
     request_id: u64,
     operation: operations::InternalOperation,
 ) -> Response<Value> {
-    execute_action_on_main(
-        runtime,
-        None,
-        request_id,
-        None,
-        MainAction::Internal(operation),
-    )
-}
-
-fn execute_layout_stage_on_main(
-    runtime: &mut Runtime,
-    request_id: u64,
-    plan: &Plan,
-    stage: operations::LayoutExecutionStage,
-) -> Response<Value> {
-    execute_action_on_main(
-        runtime,
-        None,
-        request_id,
-        Some(plan),
-        MainAction::Layout(stage),
-    )
+    execute_action_on_main(runtime, None, request_id, MainAction::Internal(operation))
 }
 
 /// The runtime's address, carried to the thread that hands a fight to the
@@ -328,14 +297,12 @@ fn execute_action_on_main(
     runtime: &mut Runtime,
     request: Option<&Request>,
     request_id: u64,
-    layout: Option<&Plan>,
     action: MainAction,
 ) -> Response<Value> {
     let mut invocation = MainInvocation {
         runtime,
         request: request.map_or(std::ptr::null(), std::ptr::from_ref),
         request_id,
-        layout: layout.map_or(std::ptr::null(), std::ptr::from_ref),
         action,
         response: None,
     };
@@ -609,13 +576,6 @@ fn serve(runtime: &mut Runtime, shared: &Shared, waiting: &Waiting, writer: Opti
     answer(writer, &Started::current(request.id));
     let response = match request.operation {
         Operation::Lease => Response::success(request.id, serde_json::json!({"lease": true})),
-        Operation::ApplyLayout => execute_layout_series(runtime, request),
-        Operation::RecordFight => execute_recording_series(
-            runtime,
-            request,
-            capture::CaptureStartMode::TrainingGround,
-            None,
-        ),
         Operation::RecordReplayRound => execute_replay_recording_series(runtime, request),
         Operation::RecordWatchReplay => execute_watch_replay_series(runtime, request),
         Operation::Tournament => crate::tournament::execute(runtime, request),
@@ -1116,7 +1076,7 @@ fn collect_watch_cache(
         request_id,
         &StatusWait {
             deadline,
-            interval: LAYOUT_STATUS_INTERVAL,
+            interval: MENU_POLL_INTERVAL,
             description: "watch match entry",
             stable_samples: 1,
         },
@@ -1138,7 +1098,7 @@ fn collect_watch_cache(
         if result.get("ready").and_then(Value::as_bool) == Some(true) {
             return Ok(result);
         }
-        thread::sleep(LAYOUT_STATUS_INTERVAL);
+        thread::sleep(MENU_POLL_INTERVAL);
     }
     Err(Response::failure(
         request_id,
@@ -1211,12 +1171,12 @@ fn return_to_main_menu(runtime: &mut Runtime, request_id: u64) -> Result<Value, 
         if status.get("status").and_then(Value::as_str) == Some("main_menu") {
             return Ok(status);
         }
-        return wait_layout_status(
+        return wait_menu_status(
             runtime,
             request_id,
             Instant::now() + REPLAY_LOAD_TIMEOUT,
             "main_menu after watch transition",
-            LAYOUT_DEPLOYMENT_STABLE_SAMPLES,
+            MENU_STABLE_SAMPLES,
             |value| value.get("status").and_then(Value::as_str) == Some("main_menu"),
         );
     }
@@ -1226,12 +1186,12 @@ fn return_to_main_menu(runtime: &mut Runtime, request_id: u64) -> Result<Value, 
         arguments: serde_json::json!({}),
     };
     successful_result(execute_on_main(runtime, &quit))?;
-    wait_layout_status(
+    wait_menu_status(
         runtime,
         request_id,
         Instant::now() + REPLAY_LOAD_TIMEOUT,
         "main_menu after watch exit",
-        LAYOUT_DEPLOYMENT_STABLE_SAMPLES,
+        MENU_STABLE_SAMPLES,
         |value| value.get("status").and_then(Value::as_str) == Some("main_menu"),
     )
 }
@@ -1303,116 +1263,19 @@ fn execute_replay_recording_series(runtime: &mut Runtime, request: &Request) -> 
         );
     }
 
-    // The fight runs to its end inside one main-thread call, and the capture
-    // armed before it records the requested round from the queue afterwards.
-    let capture_request = Request {
-        id: request.id,
-        operation: Operation::RecordFight,
-        arguments: serde_json::json!({
-            "output": arguments.output,
-            "speed_up": false,
-            "instrument": arguments.instrument,
-        }),
-    };
-    let mut response = execute_recording_series(
-        runtime,
-        &capture_request,
-        capture::CaptureStartMode::Replay(arguments.round),
-        Some(&arguments.grbr),
-    );
-    if let Some(result) = response.result.as_mut().and_then(Value::as_object_mut) {
-        result.insert("grbr".into(), serde_json::json!(arguments.grbr));
-        result.insert("round".into(), serde_json::json!(arguments.round));
-    }
-    response
+    record_replay(runtime, request, &arguments)
 }
 
-#[allow(clippy::too_many_lines)]
-fn execute_recording_series(
+fn record_replay(
     runtime: &mut Runtime,
     request: &Request,
-    mode: capture::CaptureStartMode,
-    replay: Option<&PathBuf>,
+    arguments: &RecordReplayRoundArguments,
 ) -> Response<Value> {
-    let arguments: RecordFightArguments = match serde_json::from_value(request.arguments.clone()) {
-        Ok(arguments) => arguments,
-        Err(error) => return Response::failure(request.id, "invalid_arguments", error.to_string()),
-    };
-    if !arguments.output.is_absolute() {
-        return Response::failure(
-            request.id,
-            "invalid_arguments",
-            "record_fight output must be absolute",
-        );
-    }
-    if arguments
-        .output
-        .extension()
-        .and_then(|value| value.to_str())
-        != Some("mcfr")
-    {
-        return Response::failure(
-            request.id,
-            "invalid_arguments",
-            "record_fight output must use the .mcfr extension",
-        );
-    }
-    if arguments.output.exists() {
-        return Response::failure(
-            request.id,
-            "invalid_arguments",
-            format!("refusing to overwrite {}", arguments.output.display()),
-        );
-    }
-    if let Some(video_output) = &arguments.video_output {
-        if crate::headless::without_graphics() {
-            return Response::failure(
-                request.id,
-                "invalid_game_state",
-                "record_fight video_output needs rendered frames, and this game was \
-                 started with -nographics; launch it with a window to record video",
-            );
-        }
-        if !video_output.is_absolute() {
-            return Response::failure(
-                request.id,
-                "invalid_arguments",
-                "record_fight video_output must be absolute",
-            );
-        }
-        if video_output.extension().and_then(|value| value.to_str()) != Some("mov") {
-            return Response::failure(
-                request.id,
-                "invalid_arguments",
-                "record_fight video_output must use the .mov extension",
-            );
-        }
-        if video_output == &arguments.output {
-            return Response::failure(
-                request.id,
-                "invalid_arguments",
-                "record_fight output and video_output must differ",
-            );
-        }
-        if video_output.exists() {
-            return Response::failure(
-                request.id,
-                "invalid_arguments",
-                format!("refusing to overwrite {}", video_output.display()),
-            );
-        }
-    }
-    let visual = arguments.video_output.is_some();
-    // A recording with video is paced by its render barrier, not by scaled
-    // time, so capture scales time only without it.
-    let speed_up = arguments.speed_up.unwrap_or(true);
     if let Err(response) = successful_result(execute_internal_on_main(
         runtime,
         request.id,
         operations::InternalOperation::StartCapture {
-            mode,
-            visual,
-            speed_up,
+            round: arguments.round,
             instruments: capture::Instruments::of(&arguments.instrument),
         },
     )) {
@@ -1422,47 +1285,36 @@ fn execute_recording_series(
     // it captures, so the fight and the file overlap rather than one waiting
     // for the other. Until the fight returns, the main thread holds the
     // runtime, so everything below that uses it waits for the fight first.
-    let replayed = replay.is_some();
-    let fight = match (mode, replay) {
-        (capture::CaptureStartMode::Replay(round), Some(grbr)) => Some(start_replay_fight(
-            std::ptr::from_mut(runtime),
-            request.id,
-            grbr.clone(),
-            round,
-        )),
-        _ => None,
-    };
-    let drained = drain_recording(request, &arguments, fight.as_ref());
+    let fight = start_replay_fight(
+        std::ptr::from_mut(runtime),
+        request.id,
+        arguments.grbr.clone(),
+        arguments.round,
+    );
+    let drained = drain_recording(request, arguments, &fight);
     // A failed recording stops capturing before it waits for the fight, which
     // then runs out without being snapshotted.
     if let Drained::Failed(_, message) = &drained {
         capture::abort(message);
     }
-    let fought = fight.map(|fight| {
-        fight.join().unwrap_or_else(|_| {
-            Response::failure(
-                request.id,
-                "main_thread_dispatch_failed",
-                "the replay fight's thread panicked",
-            )
-        })
+    let fought = fight.join().unwrap_or_else(|_| {
+        Response::failure(
+            request.id,
+            "main_thread_dispatch_failed",
+            "the replay fight's thread panicked",
+        )
     });
-    if let Some(fought) = fought
-        && !fought.ok
-    {
-        capture::abort("the replay fight failed");
-        stop_capture(runtime, request.id);
+    // A replay that ran out of time can leave capture armed.
+    stop_capture(runtime, request.id);
+    if !fought.ok {
+        if matches!(drained, Drained::Published(ref result) if result.ok) {
+            remove_published(&arguments.output);
+        }
         return fought;
     }
     match drained {
-        Drained::Published(response) => {
-            // A fight that ran out of time leaves the capture armed.
-            if replayed {
-                stop_capture(runtime, request.id);
-            }
-            response
-        }
-        Drained::Failed(code, message) => recording_failure(runtime, request.id, code, message),
+        Drained::Published(response) => response,
+        Drained::Failed(code, message) => Response::failure(request.id, code, message),
     }
 }
 
@@ -1479,20 +1331,17 @@ enum Drained {
 #[allow(clippy::too_many_lines)] // One message loop, each arm short.
 fn drain_recording(
     request: &Request,
-    arguments: &RecordFightArguments,
-    fight: Option<&thread::JoinHandle<Response<Value>>>,
+    arguments: &RecordReplayRoundArguments,
+    fight: &thread::JoinHandle<Response<Value>>,
 ) -> Drained {
     let deadline = Instant::now() + RECORDING_TIMEOUT;
     let mut pending = None;
     let mut writer = None;
-    let mut video = None;
     let mut recorded_tick = 0_u64;
     let mut settlement = None;
     let mut terminal_seen = false;
     loop {
-        // A capture in flight is abandoned like any other wait. Nothing is
-        // published, the video is torn down with it, and the
-        // claim is answered now rather than up to three minutes from now.
+        // Stop collecting ticks as soon as the capture is abandoned.
         if abandoning() {
             let (code, message) = abandonment();
             return Drained::Failed(code, message);
@@ -1516,16 +1365,6 @@ fn drain_recording(
                         "capture emitted more than one recording header".into(),
                     );
                 }
-                if let Some(video_output) = arguments.video_output.as_ref() {
-                    let created =
-                        match crate::video::MovWriter::create(video_output, context.logic_step) {
-                            Ok(created) => created,
-                            Err(error) => {
-                                return Drained::Failed("video_error", error);
-                            }
-                        };
-                    video = Some(created);
-                }
                 match mechcore_mcfr::McfrWriter::create(
                     &arguments.output,
                     mechcore_mcfr::Producer::Game,
@@ -1545,7 +1384,6 @@ fn drain_recording(
                 state,
                 instrument,
                 terminal,
-                frame,
             }) => {
                 let Some(active) = writer.as_mut() else {
                     return Drained::Failed(
@@ -1562,34 +1400,6 @@ fn drain_recording(
                 {
                     return Drained::Failed(code, error);
                 }
-                match (video.as_mut(), frame.as_ref()) {
-                    (Some(active), Some(frame)) => {
-                        // Encoding runs here, on the socket thread, so the game's
-                        // main thread is free to render the next logic frame.
-                        let jpeg = match frame.encode_jpeg() {
-                            Ok(jpeg) => jpeg,
-                            Err(error) => {
-                                return Drained::Failed("video_error", error);
-                            }
-                        };
-                        if let Err(error) = active.append_jpeg(&jpeg) {
-                            return Drained::Failed("video_error", error);
-                        }
-                    }
-                    (Some(_), None) => {
-                        return Drained::Failed(
-                            "capture_failed",
-                            "visual capture omitted a logic frame".into(),
-                        );
-                    }
-                    (None, Some(_)) => {
-                        return Drained::Failed(
-                            "capture_failed",
-                            "visual capture produced a frame without video_output".into(),
-                        );
-                    }
-                    (None, None) => {}
-                }
                 terminal_seen |= terminal;
                 terminal_seen && settlement.is_some()
             }
@@ -1605,7 +1415,7 @@ fn drain_recording(
             // Forced timeout settles outside FightController.Update. The
             // headless completion confirms the last captured combat tick;
             // complete settlement must already have arrived through its hook.
-            None if fight.is_some_and(thread::JoinHandle::is_finished) => {
+            None if fight.is_finished() => {
                 if let Some(message) = capture::poll() {
                     pending = Some(message);
                     continue;
@@ -1630,22 +1440,12 @@ fn drain_recording(
             }
         };
         if finished {
-            let video_summary = match video.take() {
-                Some(video) => match video.finish() {
-                    Ok(summary) => Some(summary),
-                    Err(error) => {
-                        return Drained::Failed("video_error", error);
-                    }
-                },
-                None => None,
-            };
             let hashes = match writer.take().expect("writer checked above").finish(
                 settlement.as_ref().expect("settlement checked above"),
                 &capture::identities(),
             ) {
                 Ok(hashes) => hashes,
                 Err(error) => {
-                    remove_published(arguments.video_output.as_deref());
                     return Drained::Published(Response::failure(
                         request.id,
                         "mcfr_error",
@@ -1656,60 +1456,23 @@ fn drain_recording(
             // `finish` has read the packaged file back and matched its hashes
             // before publishing it, and a recording's terminal tick is its last.
             let Ok(tick_count) = u32::try_from(recorded_tick) else {
-                remove_published(Some(&arguments.output));
-                remove_published(arguments.video_output.as_deref());
+                remove_published(&arguments.output);
                 return Drained::Published(Response::failure(
                     request.id,
                     "mcfr_error",
                     "the recording holds more ticks than an MCFR counts",
                 ));
             };
-            if let Some(summary) = &video_summary
-                && summary.frame_count != u64::from(tick_count)
-            {
-                remove_published(Some(&arguments.output));
-                remove_published(arguments.video_output.as_deref());
-                return Drained::Published(Response::failure(
-                    request.id,
-                    "video_verification_failed",
-                    format!(
-                        "video frame count {} does not match MCFR state count {}",
-                        summary.frame_count,
-                        u64::from(tick_count)
-                    ),
-                ));
-            }
-            let video_result = video_summary.map(|summary| {
-                serde_json::json!({
-                    "output": arguments.video_output,
-                    "format": "quicktime_mjpeg",
-                    "frame_count": summary.frame_count,
-                    "width": summary.width,
-                    "height": summary.height,
-                    "view": capture::CALIBRATION_VIEW,
-                    "projection": "perspective",
-                    "camera_position": [
-                        0.0,
-                        capture::CALIBRATION_CAMERA_HEIGHT,
-                        capture::CALIBRATION_CAMERA_Z,
-                    ],
-                    "camera_euler_degrees": [
-                        capture::CALIBRATION_CAMERA_PITCH_DEGREES,
-                        0.0,
-                        0.0,
-                    ],
-                    "field_of_view_degrees": capture::CALIBRATION_FIELD_OF_VIEW_DEGREES,
-                })
-            });
             return Drained::Published(Response::success(
                 request.id,
                 serde_json::json!({
                     "recorded": true,
+                    "grbr": arguments.grbr,
+                    "round": arguments.round,
                     "output": arguments.output,
                     "tick_count": tick_count,
                     "terminal_tick": tick_count,
                     "hashes": hashes,
-                    "video": video_result,
                     "instrument": arguments.instrument,
                 }),
             ));
@@ -1733,7 +1496,6 @@ fn append_instrument(
             InstrumentChannel::RvoSolve => rows.rvo_solve.is_some(),
             InstrumentChannel::RvoNeighbour => rows.rvo_neighbour.is_some(),
             InstrumentChannel::RvoVo => rows.rvo_vo.is_some(),
-            InstrumentChannel::UnitPose => rows.unit_pose.is_some(),
             InstrumentChannel::ProjectileReach => rows.projectile_reach.is_some(),
             InstrumentChannel::ExpRange => rows.exp_range.is_some(),
         };
@@ -1774,9 +1536,6 @@ fn append_instrument(
     if let Some(rows) = rows.rvo_vo {
         writer.append_instrument(rows.as_slice()).map_err(mcfr)?;
     }
-    if let Some(rows) = rows.unit_pose {
-        writer.append_instrument(rows.as_slice()).map_err(mcfr)?;
-    }
     if let Some(rows) = rows.projectile_reach {
         writer.append_instrument(rows.as_slice()).map_err(mcfr)?;
     }
@@ -1784,17 +1543,6 @@ fn append_instrument(
         writer.append_instrument(rows.as_slice()).map_err(mcfr)?;
     }
     Ok(())
-}
-
-fn recording_failure(
-    runtime: &mut Runtime,
-    request_id: u64,
-    code: &str,
-    message: String,
-) -> Response<Value> {
-    capture::abort(&message);
-    stop_capture(runtime, request_id);
-    Response::failure(request_id, code, message)
 }
 
 fn stop_capture(runtime: &mut Runtime, request_id: u64) {
@@ -1811,101 +1559,13 @@ fn stop_capture(runtime: &mut Runtime, request_id: u64) {
     }
 }
 
-fn remove_published(path: Option<&Path>) {
-    if let Some(path) = path
-        && let Err(error) = fs::remove_file(path)
-    {
+fn remove_published(path: &Path) {
+    if let Err(error) = fs::remove_file(path) {
         eprintln!(
             "mechcore-adapter: cannot remove failed recording artifact {}: {error}",
             path.display()
         );
     }
-}
-
-fn execute_layout_series(runtime: &mut Runtime, request: &Request) -> Response<Value> {
-    let plan = match layout::compile(&request.arguments) {
-        Ok(plan) => plan,
-        Err(error) => return Response::failure(request.id, "invalid_arguments", error),
-    };
-    if plan.round > MAX_STAGED_ROUND {
-        return Response::failure(
-            request.id,
-            "unsupported",
-            format!(
-                "apply_layout advances through every earlier round inside one timeout budget \
-                 and stages at most round {MAX_STAGED_ROUND}, so round {} cannot be reached",
-                plan.round
-            ),
-        );
-    }
-    let deadline = Instant::now() + LAYOUT_SERIES_TIMEOUT;
-    let prepare = execute_layout_stage_on_main(
-        runtime,
-        request.id,
-        &plan,
-        operations::LayoutExecutionStage::Prepare,
-    );
-    let prepare = match successful_result(prepare) {
-        Ok(result) => result,
-        Err(response) => return response,
-    };
-    let target_round = plan.round;
-    let unit_count = plan.unit_count();
-    let construction_count = plan.construction_count();
-    let contraption_count = plan.contraption_count();
-
-    let mut current_round = 1_i32;
-    let mut skipped_rounds = Vec::new();
-    let mut stages = vec![prepare];
-    while current_round < target_round {
-        if let Err(response) =
-            advance_layout_round(runtime, request.id, current_round, false, deadline)
-        {
-            return response;
-        }
-        skipped_rounds.push(current_round);
-        current_round += 1;
-    }
-
-    let activation = execute_layout_stage_on_main(
-        runtime,
-        request.id,
-        &plan,
-        operations::LayoutExecutionStage::Activation,
-    );
-    match successful_result(activation) {
-        Ok(result) => stages.push(result),
-        Err(response) => return response,
-    }
-    if let Err(response) = successful_result(execute_internal_on_main(
-        runtime,
-        request.id,
-        operations::InternalOperation::ResetDeployment(target_round),
-    )) {
-        return response;
-    }
-    if let Err(response) = wait_layout_status(
-        runtime,
-        request.id,
-        deadline,
-        &format!("round {target_round} reset deployment"),
-        LAYOUT_DEPLOYMENT_STABLE_SAMPLES,
-        |status| is_training_state(status, target_round, true, false),
-    ) {
-        return response;
-    }
-    Response::success(
-        request.id,
-        serde_json::json!({
-            "applied": true,
-            "round": target_round,
-            "unit_count": unit_count,
-            "construction_count": construction_count,
-            "contraption_count": contraption_count,
-            "skipped_rounds": skipped_rounds,
-            "stages": stages,
-        }),
-    )
 }
 
 fn successful_result(response: Response<Value>) -> Result<Value, Response<Value>> {
@@ -1916,52 +1576,7 @@ fn successful_result(response: Response<Value>) -> Result<Value, Response<Value>
     }
 }
 
-fn advance_layout_round(
-    runtime: &mut Runtime,
-    request_id: u64,
-    round: i32,
-    finish_if_fighting: bool,
-    deadline: Instant,
-) -> Result<(), Response<Value>> {
-    successful_result(execute_internal_on_main(
-        runtime,
-        request_id,
-        operations::InternalOperation::ExpireDeployment(round),
-    ))?;
-
-    if finish_if_fighting {
-        let transition = wait_layout_status(
-            runtime,
-            request_id,
-            deadline,
-            &format!("round {round} fight start"),
-            1,
-            |status| {
-                is_training_state(status, round, false, true)
-                    || is_training_state(status, round + 1, true, false)
-            },
-        )?;
-        if is_training_state(&transition, round, false, true) {
-            successful_result(execute_internal_on_main(
-                runtime,
-                request_id,
-                operations::InternalOperation::FinishPreparation(round),
-            ))?;
-        }
-    }
-
-    wait_layout_status(
-        runtime,
-        request_id,
-        deadline,
-        &format!("round {} deployment", round + 1),
-        LAYOUT_DEPLOYMENT_STABLE_SAMPLES,
-        |status| is_training_state(status, round + 1, true, false),
-    )?;
-    Ok(())
-}
-
-fn wait_layout_status(
+fn wait_menu_status(
     runtime: &mut Runtime,
     request_id: u64,
     deadline: Instant,
@@ -1974,7 +1589,7 @@ fn wait_layout_status(
         request_id,
         &StatusWait {
             deadline,
-            interval: LAYOUT_STATUS_INTERVAL,
+            interval: MENU_POLL_INTERVAL,
             description,
             stable_samples,
         },
@@ -1986,7 +1601,7 @@ fn wait_layout_status(
 /// One status-polling wait: how long, how often, and what it is called.
 ///
 /// The interval is the caller's because every sample is a synchronous
-/// main-thread dispatch: a deployment that resolves in a second is worth 50ms,
+/// main-thread dispatch: a return to the menu is worth 50ms,
 /// a match that lasts an hour is not.
 struct StatusWait<'a> {
     deadline: Instant,
@@ -2049,13 +1664,6 @@ fn wait_status(
         }
         thread::sleep(interval);
     }
-}
-
-fn is_training_state(status: &Value, round: i32, deploying: bool, fighting: bool) -> bool {
-    status.get("status").and_then(Value::as_str) == Some("training_ground")
-        && status.get("round_count").and_then(Value::as_i64) == Some(i64::from(round))
-        && status.get("deploying").and_then(Value::as_bool) == Some(deploying)
-        && status.get("fighting").and_then(Value::as_bool) == Some(fighting)
 }
 
 fn write_json_line(stream: &mut UnixStream, value: &impl serde::Serialize) -> io::Result<()> {
@@ -2319,7 +1927,7 @@ mod tests {
             serde_json::json!({"kind": "queued", "id": 1, "position": 1})
         );
         // A scene operation needs the lease.
-        let answer = request(&mut second, 1, "apply_layout");
+        let answer = request(&mut second, 1, "quit_match");
         assert_eq!(answer["error"]["code"], "no_lease");
         // Status is what the game last said, without waiting.
         let answer = request(&mut second, 2, "status");

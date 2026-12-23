@@ -9,9 +9,7 @@ each a row of one of `TechnologyGroupData`'s lists in `level0`.
 A layout or a state names a unit by the snake case of its official English
 name, which the document crate's unit catalog carries, and names its
 technologies under it in `techs` by the name
-[`technologies`](../../catalogs/README.md) gives each. `apply_layout` adds
-and activates each declared technology in ascending ID order, then verifies
-the active state.
+[`technologies`](../../catalogs/README.md) gives each.
 
 A technology belongs to the unit whose card lists it. Reading the owner off the
 end of an ID is a rule of thumb that fails on some (`1106` is Melting Point's,

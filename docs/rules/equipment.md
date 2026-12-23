@@ -49,10 +49,6 @@ level's price, scales it by the set's `UpGradeSupplyRate` and adds its
 floors the result at zero once. Two modules take 200 off a Fortress's 200, and
 the level is free; no level is ever paid back.
 
-The Training Ground executor does not charge a card's acquisition cost: it
-creates one inventory object through `MAD_AddEquipment` and lets
-`CanUseEquipment` decide.
-
 ## Names
 
 <!-- names: equipment -->

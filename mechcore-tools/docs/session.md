@@ -55,8 +55,8 @@ The game is shared ([adapter.md](adapter.md#turns)), so every claim
 is greeted, however many clients are connected and whatever they are doing:
 
 ```json
-{"kind":"hello","protocol":"mechcore.adapter.v14","capabilities":["status", "..."],"game":{"adapter":"…","headless":true,"offline":true,"linger_seconds":30}}
-{"kind":"leaving","protocol":"mechcore.adapter.v14"}
+{"kind":"hello","protocol":"mechcore.adapter.v15","capabilities":["status", "..."],"game":{"adapter":"…","headless":true,"offline":true,"linger_seconds":30}}
+{"kind":"leaving","protocol":"mechcore.adapter.v15"}
 ```
 
 The one other answer is `leaving`, from a game that has started to quit. A
@@ -159,13 +159,12 @@ use `launch` to check the loaded Adapter, sharing one connection across
 the batch. After eviction they leave the game running and rejoin the queue
 at the same level. Cached pairs and offline simulations need no acquisition.
 `mechcore-tools game record --watch` also uses `join`, starting a headless,
-online game when needed. Other standalone game operations, including
-`game record` of the current scene, require a running game.
+online game when needed. Other standalone game operations require a running game.
 
 ```sh
 mechcore-tools game launch
 mechcore-tools game status
-mechcore-tools game apply_layout layout.yaml --level 3
+mechcore-tools convert layout.yaml --to mcfr /tmp/layout.mcfr
 ```
 
 A launch that finds a game it can reuse joins it. `--launch` on any other
@@ -189,9 +188,7 @@ started it:
   application or a background one from its bundle's `Info.plist` when it checks
   in, so the Adapter marks the in-memory copy `LSBackgroundOnly` from its
   initializer, before that happens; the bundle on disk is untouched.
-- `-nographics` refuses `record_fight` with a `video_output`, since no frame
-  is ever rendered ([adapter.md](adapter.md#record_fight)).
-- `-nographics` also answers `VideoSetting.TryFixResolution()` false. Without
+- `-nographics` answers `VideoSetting.TryFixResolution()` false. Without
   graphics the screen reads 640x480, below the smallest resolution the game
   supports, and `StartUpCommand.OnPlatformInitCb` then asks for a restart in a
   popup and returns without opening the login window: the game never logs in,
@@ -213,7 +210,7 @@ Steam's client talks to the game over the loopback, so its initialisation
 fails ("Cannot create IPC pipe to Steam client process"). The game then shows
 a popup that only quits, never logs in and sends no request to its servers,
 and stays in its menu scene with no match. That is all `main_menu` means
-([adapter.md](adapter.md#status)). Training Ground and replay
+([adapter.md](adapter.md#status)). Replay
 recordings work without Steam running or signed in. The Adapter refuses
 `record_watch_replay` and `tournament` in a sandboxed process with
 `invalid_game_state`. Use `game launch --online` for these operations.

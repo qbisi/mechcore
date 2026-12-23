@@ -15,14 +15,7 @@ unit type:
 
 These are the numbers `apps/mechbench/web/public/player/player.js` animates a unit's attack
 with (its `SWING` and `ACTIONS`) when a recording holds no poses of its own.
-Record the demo scene with the channel at the game's own speed, because a view
-animates once per rendered frame and at the recording default of fifty times
-poses would be read many ticks apart (`mechcore-tools game launch` lingers so
-subsequent commands attach to the same running game):
-
-    mechcore-tools game launch
-    mechcore-tools game apply_layout apps/mechbench/web/scenes/six-units.yaml --seed 7
-    mechcore-tools game record /tmp/mechcore/player/six-units.mcfr --no-speed-up --instrument unit_pose
+This reader requires an existing recording with poses. Scene-free replay capture has no animated views.
 
 `mechcore-tools/scripts/player/model-views.py --recording` assembles the models from the same
 recording, which itself stays out of the repository. The recording is

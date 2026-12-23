@@ -108,8 +108,7 @@ comment at the top of the file says what the fight measures. The CLI checks fixt
 ([crates/README.md](../crates/README.md#what-a-test-reads)). A fixture's
 `source` is `game`: a fight the simulator computed states what is being
 checked, and is never a fixture. A layout stays a layout file only while
-something reads it as a layout: a probe no fight pins, or a stage for
-`mechcore-tools game apply_layout`.
+something reads it as a layout, such as a seeded capture probe.
 
 CI verifies every fight: `scripts/check/check-scripts.sh` hands every
 `tests/*/*.yaml` to `verify`, which fights each layout with its seed
@@ -217,7 +216,6 @@ mechcore-tools convert <layout> --to mcfr <out.mcfr> --seed <seed> --instrument 
 | `target_refs` | each skill's state and attack phase, tick by tick | `construction/`, `control/`, `sweep/`, `turret/`, the unit pairings |
 | `target_search`, `target_candidate` | what a search scored, and its best candidates | `anti_air/`, `ground_attack/`, `extra_weapon/` |
 | `skill_attackable_checker` | every `Check` call, with the slot that made it and its lock before and after | `raiden/`, `wraith/`, `shield/barrier-fortress-vs-wasps.yaml` |
-| `unit_pose` | each unit's animated pose | the player's demo scene (`mechcore-tools/scripts/player/pose-timing.py`) |
 
 An ignored test replays the checker channel of `wraith/group-attack.yaml` and
 `wraith/two-targets.yaml`: before each grouped call it restores the targets
@@ -263,8 +261,7 @@ unit without technology is reproduced by one of them or refused by name. And
 the units its layouts face are supported first. Every recording the
 simulator reproduces is pinned in the unit's own directory as
 `<layout>-<seed>.yaml`, with the layout's own comment at its top. Each is fought without a scene, as a
-[layout replay](../docs/spec/document/layout.md#合成原生回放grbr), and hashes the same
-recorded that way as in the Training Ground.
+[layout replay](../docs/spec/document/layout.md#合成原生回放grbr).
 
 | Layout | What it measures |
 | --- | --- |

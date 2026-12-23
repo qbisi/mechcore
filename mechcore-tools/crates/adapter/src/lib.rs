@@ -21,10 +21,7 @@ mod selector;
 mod siege;
 mod statistics;
 mod tournament;
-mod video;
 mod watch;
-
-use mechcore_document as layout;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::thread;

@@ -26,12 +26,10 @@ For native replay inputs, the game opens the original GRBR and plays its
 native snapshot and actions directly.
 This preserves commands that projection to a match or layout cannot represent.
 
-A layout fought in the game is written as a replay, as `mechcore convert --to grbr`
-writes it, and that replay's round is recorded as a replay's round is, so it
-is fought and recorded without a Training Ground: the game fights it without a
-scene, from the main menu and back to it. It answers what a replay's round
-answers, with the layout it was given as `layout_input`. The game can refuse a
-decision the replay records and fight on without it, so the recording is held
+The CLI writes a layout as a temporary GRBR and records the selected round
+through the same scene-free replay path. The report includes the original
+layout as `layout_input`. The game can refuse a decision the replay
+records and fight on without it, so the recording is held
 to the layout the game read back as the fight began: when the two differ in
 any field, once both are in normal form, the recording is removed and the
 refusal names the fields.
@@ -137,28 +135,16 @@ run `scripts/check/check-scripts.sh` independently before delivery.
 
 ## `game`
 
-This namespace carries the operations of [adapter.md](adapter.md) under the names
-that protocol gives them: `status`, `start_test`, `apply_layout`,
-`toggle_fight`, `speed_up`, `quit_match` and `quit_game`.
+The [adapter](adapter.md) provides `status`, `quit_match` and `quit_game`.
+Use `convert` to record a layout, fight, match or native replay.
 
-`mechcore-tools game record` records what is not a file: the scene or a match
-the server makes. A layout, a fight or a replay's round is fought into a
-recording by `mechcore-tools convert <in> --to mcfr <out>`; `game record` given
-one refuses and says so.
-
-| Command | What it records | Protocol operation |
-| --- | --- | --- |
-| `mechcore-tools game record <out.mcfr>` | the fight staged in the current scene | `record_fight` |
-| `mechcore-tools game record --watch` | a live standard 1v1 the server makes | `record_watch_replay` |
-
-The scene takes `--video <file>`, `--no-speed-up`, `--instrument a,b` and
-`--force`; a watch takes `--output-dir`, `--wait-for-scene-seconds` and
+`mechcore-tools game record --watch` captures a live standard 1v1 through
+`record_watch_replay`. It accepts `--output-dir`, `--wait-for-scene-seconds` and
 `--entry-timeout-seconds`. The watch enters rooms displayed at round 2 or later,
 writes the available partial native replay to `work/watch/` by default as
 `BattleID-rN.grbr`, and leaves immediately. `--output-dir` accepts a relative
 or absolute directory. Duplicate rounds are skipped and rooms cool down for
-60 seconds after leaving. `apply_layout` and a recording of the scene remain
-the way to fight a layout a replay cannot state and to record a video.
+60 seconds after leaving.
 
 [`mechcore-tools game launch [--gui] [--online]`](session.md#mechcore-tools)
 starts or reuses a game and leaves it at the main menu. The default launch is
