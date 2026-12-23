@@ -493,7 +493,7 @@ impl Observed<'_> {
                     )));
                 }
             } else if id > self.projectiles {
-                // The adapter also allocates IDs on first sight in a snapshot.
+                // The live-game recorder also allocates IDs on first sight in a snapshot.
                 // An absent owner there alone does not establish a mine launch.
                 if id != self.projectiles + 1 {
                     return Err(Error::invalid("nonsequential projectile observation"));

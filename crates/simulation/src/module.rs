@@ -103,8 +103,7 @@ fn carries_contraption(side: &SidePlan, kind: &str) -> bool {
 
 /// One module of the fight.
 pub(crate) struct Module {
-    /// The build's name for it, which is what a refusal says and what
-    /// `scripts/decomp/fight-structure.py` lists.
+    /// The build's module name, reported verbatim in refusals.
     pub(crate) native: &'static str,
     /// The layout fields this module is responsible for understanding.
     pub(crate) claims: &'static [Field],
@@ -436,9 +435,8 @@ mod tests {
         assert_eq!(claimed, every.len());
     }
 
-    /// The build's own module list, which `scripts/decomp/fight-structure.py` reads
-    /// out of the decompilation index. One of ours is not the build's, and
-    /// [`MODULES`] says why.
+    /// The decompilation index lists the native modules. [`MODULES`] explains
+    /// the additional module.
     #[test]
     fn the_modules_are_the_builds_thirty_five_and_one_of_our_own() {
         assert_eq!(MODULES.len(), 36);

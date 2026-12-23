@@ -1,7 +1,7 @@
 //! What an Energy Tower skill writes onto the units of the side that activated
 //! it.
 //!
-//! `scripts/extract/extract-energy-tower-skill-effects.py` supplies the
+//! The active catalog supplies the
 //! optional `effect` on each `energy_tower_skills` entry in [`BuildCatalog`].
 //! `docs/rules/energy_tower_skills.md` states what each field means.
 //! `EnergyTowerSkill` answers the interfaces a technology answers and writes

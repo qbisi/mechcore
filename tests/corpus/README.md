@@ -2,23 +2,23 @@
 
 Rounds of the replay corpus that the simulator plays back, pinned so that CI
 holds it to them. The corpus itself is not in the repository, and
-`python3 scripts/corpus/verify-matches.py` checks match documents under
+`python3 mechcore-tools/scripts/corpus/verify-matches.py` checks match documents under
 `work/replay/matches/` and `work/replay/tournaments/` after
-[corpus sync](../../scripts/corpus/README.md). A round comes here
+[corpus sync](../../mechcore-tools/scripts/corpus/README.md). A round comes here
 once the simulator fights it as the match says: usually when a divergence the
 corpus found is fixed, the round that showed it is pinned by the pull request
 that fixes it.
 
 A pin comes from the game's recording. The fight document retains its
 ticks, hash and outcome. For a collected match, use
-`mechcore convert <match.yaml> --round <n> --to mcfr --backend game <out.mcfr>`
+`mechcore-tools convert <match.yaml> --round <n> --to mcfr <out.mcfr>`
 to record the projected layout. The fixture's comment identifies the match
 sample and states that it pins the game's fight of the projection.
 
 With a local native GRBR, record the replay round directly.
 
 ```sh
-mechcore convert <replay.grbr> --to mcfr --backend game --round <n> /tmp/mechcore/corpus/<id>-r<n>.mcfr
+mechcore-tools convert <replay.grbr> --to mcfr --round <n> /tmp/mechcore/corpus/<id>-r<n>.mcfr
 mechcore convert /tmp/mechcore/corpus/<id>-r<n>.mcfr --to fight tests/corpus/<id>-r<n>.yaml
 ```
 

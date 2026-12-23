@@ -47,20 +47,11 @@
           inherit (pkgs) mechcore mechbench;
           default = pkgs.mechcore;
         }
-        // nixpkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isDarwin {
-          mechcore-with-adapter = pkgs.mechcore.override { withAdapter = true; };
-        }
       );
 
-      checks = forAllSystems (
-        system:
-        {
-          inherit (self.packages.${system}) mechcore mechbench;
-        }
-        // nixpkgs.lib.optionalAttrs (nixpkgs.lib.hasSuffix "-darwin" system) {
-          inherit (self.packages.${system}) mechcore-with-adapter;
-        }
-      );
+      checks = forAllSystems (system: {
+        inherit (self.packages.${system}) mechcore mechbench;
+      });
 
       formatter = forAllSystems (system: nixpkgs.legacyPackages.${system}.nixfmt-tree);
     };

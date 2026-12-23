@@ -6,24 +6,18 @@
 //! simulating its embedded layout again. A fight document is checked by
 //! fighting its projection with its seed, as `convert --to fight` does, and
 //! comparing the result it states with the one the simulator arrives at.
-//!
-//! With `--backend game` the game fights instead: each fight document and
-//! recording is recorded again, headless, and read back as a fight, and
-//! `--update` writes back what the game recorded wherever it differs.
 
 use std::{
     io::{IsTerminal, Read},
     path::{Path, PathBuf},
-    sync::Arc,
 };
 
 use serde::Serialize;
 use serde_json::Value;
 
 use crate::cli::{Args, Failure, Outcome};
-use crate::convert::Backend;
-use crate::kind::Kind;
-use crate::session::Session;
+use crate::kind::{Kind, KindExt};
+use mechcore_document::fight::FightDifference;
 
 /// Checks each named file.
 ///
@@ -40,15 +34,10 @@ use crate::session::Session;
 /// that cannot be read is a report like any other and the rest of a batch still
 /// runs. The exit code says whether every input was valid.
 ///
-/// `--backend game` joins or starts one game for the batch. It records fight
-/// documents and recordings again and checks layouts and matches locally.
-/// `--update` writes back differences and reports the files it changed.
-///
 /// # Errors
 ///
-/// Returns an error when no input is named at all, when the list of paths
-/// cannot be read, when `--update` is asked of the simulator, and
-/// `unavailable` when the game backend cannot acquire a game.
+/// Returns an error when no input is named at all or when the list of paths
+/// cannot be read.
 pub(crate) fn run(mut arguments: Args) -> Outcome {
     if arguments.flag("--candidate")? {
         let recordings = match (
@@ -70,38 +59,13 @@ pub(crate) fn run(mut arguments: Args) -> Outcome {
         write_report(&report)?;
         return Ok(report.valid.into());
     }
-    let backend = arguments
-        .value("--backend")?
-        .map_or(Ok(Backend::Simulator), |name| Backend::parse(&name))?;
-    let update = arguments.flag("--update")?;
-    let level = crate::acquire::level(&mut arguments)?;
     let paths = inputs(&mut arguments)?;
     arguments.finish()?;
-    if update && backend != Backend::Game {
-        return Err(Failure::usage(
-            "--update writes what the game recorded, and a pin never comes from the \
-             simulator; it takes --backend game",
-        ));
-    }
     let mut valid = true;
-    let mut emit = |report: &Report| -> Result<(), Failure> {
+    for path in paths {
+        let report = check(&path);
         valid &= report.valid;
-        write_report(report)
-    };
-    match backend {
-        Backend::Simulator => {
-            for path in paths {
-                emit(&check(&path))?;
-            }
-        }
-        Backend::Game => {
-            crate::game::with_game(level, async |session| {
-                for path in paths {
-                    emit(&in_game(&path, session, update).await)?;
-                }
-                Ok::<(), Failure>(())
-            })??;
-        }
+        write_report(&report)?;
     }
     Ok(valid.into())
 }
@@ -206,8 +170,9 @@ fn verify_layout(path: &Path, bytes: &[u8]) -> Result<Report, String> {
 fn verify_recording(path: &Path) -> Result<Report, String> {
     let recording = mechcore_mcfr::McfrReader::open(path)
         .map_err(|error| format!("cannot open {}: {error}", path.display()))?;
-    let comparison =
-        mechcore_simulation::compare_recording(&recording).map_err(|error| error.to_string())?;
+    let never_cancel = std::sync::atomic::AtomicBool::new(false);
+    let comparison = mechcore_engine::compare_recording(&recording, &never_cancel)
+        .map_err(|error| error.reason().to_owned())?;
     Ok(Report {
         schema: SCHEMA,
         valid: comparison.equal,
@@ -238,7 +203,7 @@ fn verify_recording(path: &Path) -> Result<Report, String> {
 /// the document was read from answers that under `verify <mcfr>`.
 fn verify_fight(path: &Path, bytes: &[u8]) -> Result<Report, String> {
     let document = mechcore_document::fight::parse_yaml(bytes)?.normalized();
-    let report = |error: Option<String>, differences: Vec<Difference>| Report {
+    let report = |error: Option<String>, differences: Vec<FightDifference>| Report {
         schema: SCHEMA,
         valid: error.is_none(),
         kind: "fight",
@@ -252,7 +217,7 @@ fn verify_fight(path: &Path, bytes: &[u8]) -> Result<Report, String> {
             "differences": differences,
         }),
     };
-    let layout = mechcore_document::canonical_yaml(mechcore_document::fight::project(&document))?;
+    let layout = mechcore_document::fight::project(&document);
     // An assert asks the recording, so a document with one has the simulator
     // write its recording where the query can open it.
     let staged = tempfile::Builder::new()
@@ -261,18 +226,19 @@ fn verify_fight(path: &Path, bytes: &[u8]) -> Result<Report, String> {
         .map_err(|error| format!("cannot stage the recording: {error}"))?;
     let recording = staged.path().join("fight.mcfr");
     let expanded = document.outcome.is_expanded();
+    let options = mechcore_engine::SimulationOptions::default();
     let fought = if document.asserts.is_empty() {
         crate::convert::fought(
-            |record| mechcore_simulation::simulate_document(layout.as_bytes(), record, None),
+            |record| mechcore_engine::simulate_fight(&layout, record, &options),
             expanded,
         )
     } else {
-        mechcore_simulation::simulate_document(
-            layout.as_bytes(),
-            mechcore_simulation::Record::File(&recording),
-            None,
+        mechcore_engine::simulate_fight(
+            &layout,
+            mechcore_engine::Record::File(&recording),
+            &options,
         )
-        .map_err(|error| Failure::unsimulated(&error))
+        .map_err(Failure::from)
         .and_then(|_| {
             if expanded {
                 crate::outcome::fight_expanded(&recording)
@@ -303,7 +269,8 @@ fn verify_fight(path: &Path, bytes: &[u8]) -> Result<Report, String> {
         asserts: answered(&document.asserts, &recording)?,
         ..simulated
     };
-    let (error, differences) = compared(&document, &actual, "the simulator's fight")?;
+    let (error, differences) =
+        mechcore_document::fight::compare(&document, &actual, "the simulator's fight")?;
     Ok(report(error, differences))
 }
 
@@ -336,135 +303,6 @@ fn answered(
             })
         })
         .collect()
-}
-
-/// Where `actual` differs from what `document` states, and the error that
-/// says so, naming who fought `actual`.
-fn compared(
-    document: &mechcore_document::Fight,
-    actual: &mechcore_document::Fight,
-    fought: &str,
-) -> Result<(Option<String>, Vec<Difference>), String> {
-    let differences = crate::diff::document_differences(document, actual)?
-        .into_iter()
-        .map(|difference| Difference {
-            path: difference.path,
-            expected: difference.left,
-            actual: difference.right,
-        })
-        .collect::<Vec<_>>();
-    if differences.is_empty() {
-        return Ok((None, differences));
-    }
-    let paths = differences
-        .iter()
-        .map(|difference| difference.path.as_str())
-        .collect::<Vec<_>>()
-        .join(", ");
-    let unrecorded = if document.asserts.iter().any(|assert| assert.rows.is_none()) {
-        "; an assert states no rows until `verify --backend game --update` records the \
-         game's answer"
-    } else {
-        ""
-    };
-    let incomparable = document
-        .trajectory
-        .as_ref()
-        .zip(actual.trajectory.as_ref())
-        .map(|(stated, computed)| (&stated.hash, &computed.hash))
-        .filter(|(stated, computed)| stated.profile != computed.profile)
-        .map(|(stated, computed)| {
-            format!(
-                "; the document's hash is under {} and this build computes {}, so the two \
-                 hashes are not comparable",
-                stated.profile, computed.profile
-            )
-        })
-        .unwrap_or_default();
-    Ok((
-        Some(format!(
-            "{fought} differs from the document in {paths}{incomparable}{unrecorded}"
-        )),
-        differences,
-    ))
-}
-
-/// Checks one file with the game fighting it.
-async fn in_game(path: &Path, session: &Arc<Session>, update: bool) -> Report {
-    match read(path) {
-        Ok((Kind::Fight, bytes)) => fight_in_game(path, &bytes, session, update).await,
-        Ok((Kind::Mcfr, _)) => recording_in_game(path, session, update).await,
-        Ok((kind, bytes)) => check_input(path, kind, &bytes),
-        Err(error) => Err(error),
-    }
-    .unwrap_or_else(|error| Report::refused(path, error))
-}
-
-/// Records a fight document's projection with its seed in the game, and
-/// compares the result it states with the one the game arrives at, as the
-/// simulator's is compared. `--update` writes the game's fight over it,
-/// keeping the comment at its top, and stating no build where it stated none.
-async fn fight_in_game(
-    path: &Path,
-    bytes: &[u8],
-    session: &Arc<Session>,
-    update: bool,
-) -> Result<Report, String> {
-    let document = mechcore_document::fight::parse_yaml(bytes)?.normalized();
-    let expanded = document.outcome.is_expanded();
-    let staged = tempfile::Builder::new()
-        .prefix("mechcore-verify-")
-        .tempdir()
-        .map_err(|error| format!("cannot stage the recording: {error}"))?;
-    let layout = serde_json::to_value(mechcore_document::fight::project(&document))
-        .map_err(|error| format!("cannot write the fight's layout: {error}"))?;
-    let recorded = match record(layout, Vec::new(), staged.path(), session, expanded).await {
-        Ok((recorded, recording)) => mechcore_document::Fight {
-            asserts: answered(&document.asserts, &recording)?,
-            ..recorded
-        },
-        Err(refused) => return Ok(game_report(path, "fight", Some(refused), &[], false)),
-    };
-    let actual = if update {
-        recorded.clone()
-    } else {
-        mechcore_document::Fight {
-            source: document.source,
-            trajectory: document
-                .trajectory
-                .as_ref()
-                .and(recorded.trajectory.clone()),
-            ..recorded.clone()
-        }
-    };
-    let (error, differences) = compared(&document, &actual, "the game's fight")?;
-    if error.is_none() || !update {
-        return Ok(game_report(path, "fight", error, &differences, false));
-    }
-    let yaml = fight_yaml(bytes, recorded, expanded)?;
-    std::fs::write(path, yaml)
-        .map_err(|error| format!("cannot write {}: {error}", path.display()))?;
-    Ok(game_report(path, "fight", None, &differences, true))
-}
-
-fn fight_yaml(
-    bytes: &[u8],
-    recorded: mechcore_document::Fight,
-    expanded: bool,
-) -> Result<String, String> {
-    let text = String::from_utf8_lossy(bytes);
-    let format = if expanded {
-        mechcore_document::r#match::MatchFormat::Expanded
-    } else {
-        mechcore_document::r#match::MatchFormat::Compact
-    };
-    let body = mechcore_document::fight::canonical_yaml_with(recorded, format)?;
-    let header: String = text
-        .lines()
-        .take_while(|line| line.starts_with('#') || line.trim().is_empty())
-        .flat_map(|line| [line, "\n"])
-        .collect();
-    Ok(header + &body)
 }
 
 /// A batch can check a template and identify its queries before acquiring
@@ -501,7 +339,13 @@ fn candidate(path: &Path, recordings: Option<(PathBuf, PathBuf)>) -> Result<Repo
     };
     if let Some((game, simulator)) = recordings {
         let recorded = checked_recordings(&document, &game, &simulator)?;
-        let yaml = fight_yaml(&bytes, recorded.clone(), document.outcome.is_expanded())?;
+        let format = if document.outcome.is_expanded() {
+            mechcore_document::r#match::MatchFormat::Expanded
+        } else {
+            mechcore_document::r#match::MatchFormat::Compact
+        };
+        let yaml =
+            mechcore_document::fight::render_preserving_header(&bytes, recorded.clone(), format)?;
         if mechcore_document::fight::parse_yaml(yaml.as_bytes())?.normalized() != recorded {
             return Err("the candidate changed when written as YAML".to_owned());
         }
@@ -512,7 +356,8 @@ fn candidate(path: &Path, recordings: Option<(PathBuf, PathBuf)>) -> Result<Repo
         {
             previous.hash.clone_from(&next.hash);
         }
-        let (_, differences) = compared(&document, &recorded, "the game's fight")?;
+        let (_, differences) =
+            mechcore_document::fight::compare(&document, &recorded, "the game's fight")?;
         report.detail["differences"] = serde_json::json!(differences);
         report.detail["candidate"] = Value::String(yaml);
     }
@@ -541,7 +386,8 @@ fn checked_recordings(
                 .map_id
                 .get_or_insert(mechcore_document::layout_replay::DEFAULT_MAP_ID);
         }
-        if let Some(diff) = crate::diff::layout_differences(expected, embedded)?.first() {
+        if let Some(diff) = mechcore_document::diff::layout_differences(expected, embedded)?.first()
+        {
             return Err(format!(
                 "{} differs from the fight's layout in {}",
                 path.display(),
@@ -596,119 +442,6 @@ fn checked_recordings(
     Ok(recorded)
 }
 
-/// Records a recording's own layout again in the game, with its seed and the
-/// instrument channels it holds, and compares the two as fights. `--update`
-/// replaces a readable recording with the new recording.
-async fn recording_in_game(
-    path: &Path,
-    session: &Arc<Session>,
-    update: bool,
-) -> Result<Report, String> {
-    let reader = crate::outcome::open(path).map_err(|failure| failure.reason().to_owned())?;
-    let instrument = reader
-        .instrument_channels()
-        .map(|name| {
-            serde_json::from_value(Value::String(name.to_owned()))
-                .map_err(|_| format!("{name:?} is no instrument channel this build records"))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let layout: Value = serde_json::to_value(reader.layout())
-        .map_err(|error| format!("the recording's layout does not read: {error}"))?;
-    let read = crate::outcome::read(&reader)
-        .and_then(crate::outcome::Reading::fight)
-        .map(mechcore_document::Fight::normalized)
-        .map_err(|failure| failure.reason().to_owned());
-    drop(reader);
-    let staged = tempfile::Builder::new()
-        .prefix(".mechcore-verify-")
-        .tempdir_in(
-            path.parent()
-                .filter(|parent| !parent.as_os_str().is_empty())
-                .unwrap_or(Path::new(".")),
-        )
-        .map_err(|error| format!("cannot stage the recording: {error}"))?;
-    let (recorded, written) = match record(layout, instrument, staged.path(), session, false).await
-    {
-        Ok(recorded) => recorded,
-        Err(refused) => return Ok(game_report(path, "mcfr", Some(refused), &[], false)),
-    };
-    let (error, differences) = match read {
-        Ok(found) => compared(&found, &recorded, "the game's fight")?,
-        Err(unread) => (
-            Some(format!("the recording does not read as a fight: {unread}")),
-            Vec::new(),
-        ),
-    };
-    if error.is_none() || !update {
-        return Ok(game_report(path, "mcfr", error, &differences, false));
-    }
-    std::fs::rename(&written, path)
-        .map_err(|error| format!("cannot replace {}: {error}", path.display()))?;
-    Ok(game_report(path, "mcfr", None, &differences, true))
-}
-
-/// Records `layout`, which states its seed, in the game into `directory`, and
-/// reads the recording back as a fight.
-async fn record(
-    layout: Value,
-    instrument: Vec<mechcore_protocol::InstrumentChannel>,
-    directory: &Path,
-    session: &Arc<Session>,
-    expanded: bool,
-) -> Result<(mechcore_document::Fight, PathBuf), String> {
-    let output = directory.join("recording.mcfr");
-    crate::game::Record::Layout {
-        layout,
-        seed: None,
-        output: output.clone(),
-        instrument,
-    }
-    .run(session, false)
-    .await
-    .map_err(|failure| format!("the game does not fight it: {}", failure.reason()))?;
-    let recorded = if expanded {
-        crate::outcome::fight_expanded(&output)
-    } else {
-        crate::outcome::fight(&output)
-    }
-    .map_err(|failure| failure.reason().to_owned())?
-    .normalized();
-    Ok((recorded, output))
-}
-
-fn game_report(
-    path: &Path,
-    kind: &'static str,
-    error: Option<String>,
-    differences: &[Difference],
-    updated: bool,
-) -> Report {
-    Report {
-        schema: SCHEMA,
-        valid: error.is_none(),
-        kind,
-        path: path.display().to_string(),
-        error,
-        detail: serde_json::json!({
-            "backend": "game",
-            "updated": updated,
-            "differences": differences,
-        }),
-    }
-}
-
-/// One field a fight document and the simulator's fight of it disagree on.
-#[derive(Serialize)]
-struct Difference {
-    path: String,
-    /// What the document states; absent when it states nothing there.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    expected: Option<Value>,
-    /// What the simulator arrived at; absent when it arrived at nothing there.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    actual: Option<Value>,
-}
-
 /// Checks opening layouts and every reinforcement draw using seeded setup,
 /// then measures how much of each next opening the transition predicts, and
 /// fights the rounds in order, holding each result to the next opening.
@@ -746,10 +479,10 @@ fn verify_match(
     // so a round that does not agree does not keep the rounds after it from
     // being fought.
     let fights = checked.as_ref().ok().map(|_| {
+        let options = mechcore_engine::SimulationOptions::default();
         mechcore_document::coverage::fights(economy, stated, |layout| {
-            let yaml = mechcore_document::canonical_yaml(layout.clone())?;
             crate::convert::fought(
-                |record| mechcore_simulation::simulate_document(yaml.as_bytes(), record, None),
+                |record| mechcore_engine::simulate_fight(layout, record, &options),
                 false,
             )
             .map_err(|failure| failure.reason().to_owned())

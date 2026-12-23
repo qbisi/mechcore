@@ -1,6 +1,6 @@
 //! What a layout's `constructions` become when the fight is built.
 //!
-//! `scripts/extract/extract-constructions.py` supplies the construction rows
+//! The active catalog supplies the construction rows
 //! in [`BuildCatalog`]. `docs/rules/constructions.md` states what each field
 //! means and which measurements come from the game.
 //!

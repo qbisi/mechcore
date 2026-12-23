@@ -19,7 +19,7 @@ use mechcore_document::{
         SideState, State, Turn as MatchTurn, TurnActions, Winner,
     },
     opening::{self, Stated, StatedSide, Stream},
-    project::InitializationHistory,
+    rules::{SideDeployer, evaluate_match_result},
     standalone::{
         StandaloneBody, StandaloneOpeningSide, StandaloneRound, StandaloneState, problem_json,
     },
@@ -205,156 +205,23 @@ impl StateContext {
         }
     }
 
-    fn deployable(&self, opened: &State, side: Side, position: &SideState) -> Result<()> {
-        if self.round() == 0 {
-            return Ok(());
-        }
-        let (blue, red) = match side {
-            Side::Blue => (position, &opened.red),
-            Side::Red => (&opened.blue, position),
+    /// Creates a single-side [`SideDeployer`] bound to `side`'s opening state,
+    /// offers, loadout, and round-0 opening metadata.
+    #[must_use]
+    pub fn side_deployer(&self, side: Side) -> SideDeployer<'_> {
+        let opened_state = self.round_state();
+        let opened_side = match side {
+            Side::Blue => opened_state.blue.clone(),
+            Side::Red => opened_state.red.clone(),
         };
-        let deployed = State {
-            blue: blue.clone(),
-            red: red.clone(),
-            ..State::default()
-        };
-        let layout = mechcore_document::project::project_standalone(
-            opened,
-            &deployed,
-            self.round(),
-            self.state.effective_build(),
-            self.state.map_id,
-            Some(self.state.seed),
-        )
-        .map_err(Error::refused)?;
-        mechcore_document::compile::compile_placement_layout(layout)
-            .map(|_| ())
-            .map_err(Error::refused)
-    }
-
-    fn allowed(&self, side: Side, decision: &Action) -> Result<()> {
-        let opening = self.round() == 0;
-        match decision {
-            Action::ChooseAdvanceTeam {
-                index: offer,
-                id,
-                specialist,
-            } => {
-                if !opening {
-                    return Err(Error::refused(
-                        "an opening is round zero's decision, and this round is not round zero",
-                    ));
-                }
-                if self
-                    .opening_side(side)
-                    .is_some_and(StandaloneOpeningSide::has_chosen)
-                {
-                    return Err(Error::refused(format!(
-                        "{} has already chosen its round zero advance team",
-                        side.name()
-                    )));
-                }
-                let offers = self
-                    .opening_offers(side)
-                    .ok_or_else(|| Error::refused("no opening offers present"))?;
-                let dealt = usize::try_from(*offer)
-                    .ok()
-                    .and_then(|at| offers.get(at))
-                    .ok_or_else(|| {
-                        Error::refused(format!(
-                            "offer {offer} is not one of the {} {} was dealt",
-                            offers.len(),
-                            side.name()
-                        ))
-                    })?;
-                if dealt.team != *id || dealt.specialist != *specialist {
-                    let held = serde_json::to_string(dealt).unwrap_or_default();
-                    return Err(Error::refused(format!(
-                        "offer {offer} holds {held}, and the decision names another"
-                    )));
-                }
-                Ok(())
-            }
-            _ if opening => Err(Error::refused(
-                "round zero holds one decision, and it is the opening",
-            )),
-            Action::UpgradeTechnology { unit, tech } => {
-                let Some(loadout) = self.state.tech_loadout(side.red()) else {
-                    return Ok(());
-                };
-                let brought = loadout.get(unit).is_some_and(|techs| techs.contains(tech));
-                if brought {
-                    return Ok(());
-                }
-                Err(Error::refused(format!(
-                    "technology {tech} is not in the loadout {} brought for unit {unit}",
-                    side.name()
-                )))
-            }
-            _ => Ok(()),
+        let mut deployer =
+            SideDeployer::new(&self.catalog.economy, self.round(), side.red(), opened_side)
+                .with_offers(self.offers())
+                .with_loadout(self.state.tech_loadout(side.red()));
+        if let Some(opening) = self.opening_side(side) {
+            deployer = deployer.with_opening_offers(&opening.offers, opening.has_chosen());
         }
-    }
-
-    fn apply_action(
-        &self,
-        opened: &State,
-        side: Side,
-        before: &SideState,
-        decision: &Action,
-    ) -> Result<SideState> {
-        self.allowed(side, decision)?;
-        transition::check_operation(before, decision)
-            .map_err(|unsettled| Error::refused(unsettled.to_string()))?;
-        let mut placement = mechcore_document::landing::placement(side.red());
-        let mut after = transition::step_placing(
-            &self.catalog.economy,
-            before,
-            decision,
-            self.offers(),
-            &mut placement,
-        )
-        .map_err(|unsettled| Error::refused(unsettled.to_string()))?;
-        mechcore_document::project::record_legacy_pose(before, &mut after);
-        self.deployable(opened, side, &after)?;
-        transition::check_place(before, decision)
-            .map_err(|unsettled| Error::refused(unsettled.to_string()))?;
-        Ok(after)
-    }
-
-    fn check_answer(
-        &self,
-        opened: &State,
-        side: Side,
-        decisions: &[Action],
-        position: &SideState,
-        either_conceded: bool,
-    ) -> Result<()> {
-        transition::check_reinforcement_finished(position.reinforce_choice, either_conceded)
-            .map_err(|error| Error::refused(error.to_string()))?;
-        if self.round() == 0 {
-            if self
-                .opening_side(side)
-                .is_some_and(StandaloneOpeningSide::has_chosen)
-            {
-                if !decisions.is_empty() {
-                    return Err(Error::refused(
-                        "this side has already taken its round zero opening",
-                    ));
-                }
-            } else {
-                let [decision] = decisions else {
-                    return Err(Error::refused(
-                        "an opening is one decision, and this side has taken another number of them",
-                    ));
-                };
-                let Action::ChooseAdvanceTeam { .. } = decision else {
-                    return Err(Error::refused("round zero's decision is the opening"));
-                };
-            }
-        } else {
-            self.deployable(opened, side, position)?;
-        }
-        Ok(())
+        deployer
     }
 
     /// Parses and steps raw JSON `actions` for `side` without running
@@ -373,14 +240,8 @@ impl StateContext {
         cancel: &AtomicBool,
     ) -> Result<(Vec<Action>, SideState, Vec<String>)> {
         let round = self.round();
-        let opened_state = self.round_state();
-        let opened_side = match side {
-            Side::Blue => &opened_state.blue,
-            Side::Red => &opened_state.red,
-        };
-        let mut position = opened_side.clone();
+        let mut deployer = self.side_deployer(side);
         let mut actions = Vec::with_capacity(raw_actions.len());
-        let mut history = InitializationHistory::default();
 
         for (index, value) in raw_actions.iter().enumerate() {
             if cancel.load(Ordering::Relaxed) {
@@ -390,30 +251,60 @@ impl StateContext {
                 |err: Error| err.with_details(json!({"side": side, "action_index": index}));
             let action = Action::read_in_round(value, round)
                 .map_err(|e| step_err(Error::usage(e.to_string())))?;
-            if actions.last() == Some(&Action::Concede) {
-                return Err(step_err(Error::refused("concede ends the sequence")));
-            }
-            let next = self
-                .apply_action(&opened_state, side, &position, &action)
-                .map_err(step_err)?;
-            if round > 0 {
-                history.record(&position, &next, &action);
-            }
-            position = next;
+            deployer
+                .step(&action)
+                .map_err(|reason| step_err(Error::refused(reason)))?;
             actions.push(action);
         }
 
-        let warnings = if round > 0 {
-            history
-                .warnings(opened_side, &position)
-                .into_iter()
-                .map(|w| format!("round {round} {}: {w}", side.name()))
-                .collect()
-        } else {
-            Vec::new()
-        };
+        let warnings = deployer.warnings();
+        Ok((actions, deployer.into_state(), warnings))
+    }
 
-        Ok((actions, position, warnings))
+    fn run_side_deployer(
+        &self,
+        side: Side,
+        actions: &[Action],
+        cancel: &AtomicBool,
+    ) -> Result<SideDeployer<'_>> {
+        let mut deployer = self.side_deployer(side);
+        for (index, action) in actions.iter().enumerate() {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(Error::cancelled("request cancelled"));
+            }
+            deployer.step(action).map_err(|reason| {
+                Error::refused(reason).with_details(json!({"side": side, "action_index": index}))
+            })?;
+        }
+        Ok(deployer)
+    }
+
+    fn deploy_both_sides(
+        &self,
+        blue_actions: &[Action],
+        red_actions: &[Action],
+        cancel: &AtomicBool,
+    ) -> Result<(SideState, SideState, Vec<String>, bool, bool)> {
+        let blue = self.run_side_deployer(Side::Blue, blue_actions, cancel)?;
+        let red = self.run_side_deployer(Side::Red, red_actions, cancel)?;
+        if blue.conceded() && red.conceded() {
+            return Err(Error::refused("a round ends on its first concession"));
+        }
+        let either_conceded = blue.conceded() || red.conceded();
+        blue.finish(either_conceded)
+            .map_err(|reason| Error::refused(reason).with_details(json!({"side": Side::Blue})))?;
+        red.finish(either_conceded)
+            .map_err(|reason| Error::refused(reason).with_details(json!({"side": Side::Red})))?;
+        let mut warnings = blue.warnings();
+        warnings.extend(red.warnings());
+        let blue_conceded = blue.conceded();
+        Ok((
+            blue.into_state(),
+            red.into_state(),
+            warnings,
+            blue_conceded,
+            either_conceded,
+        ))
     }
 
     /// Steps typed [`Action`]s for `side` without running cross-side
@@ -430,46 +321,9 @@ impl StateContext {
         actions: &[Action],
         cancel: &AtomicBool,
     ) -> Result<(SideState, Vec<String>)> {
-        let round = self.round();
-        let opened_state = self.round_state();
-        let opened_side = match side {
-            Side::Blue => &opened_state.blue,
-            Side::Red => &opened_state.red,
-        };
-        let mut position = opened_side.clone();
-        let mut history = InitializationHistory::default();
-        let mut seen_concede = false;
-
-        for (index, action) in actions.iter().enumerate() {
-            if cancel.load(Ordering::Relaxed) {
-                return Err(Error::cancelled("request cancelled"));
-            }
-            let step_err =
-                |err: Error| err.with_details(json!({"side": side, "action_index": index}));
-            if seen_concede {
-                return Err(step_err(Error::refused("concede ends the sequence")));
-            }
-            let next = self
-                .apply_action(&opened_state, side, &position, action)
-                .map_err(step_err)?;
-            if round > 0 {
-                history.record(&position, &next, action);
-            }
-            seen_concede = *action == Action::Concede;
-            position = next;
-        }
-
-        let warnings = if round > 0 {
-            history
-                .warnings(opened_side, &position)
-                .into_iter()
-                .map(|w| format!("round {round} {}: {w}", side.name()))
-                .collect()
-        } else {
-            Vec::new()
-        };
-
-        Ok((position, warnings))
+        let deployer = self.run_side_deployer(side, actions, cancel)?;
+        let warnings = deployer.warnings();
+        Ok((deployer.into_state(), warnings))
     }
 
     /// Verifies end-of-sequence completeness for `side` given whether either
@@ -487,9 +341,37 @@ impl StateContext {
         position: &SideState,
         either_conceded: bool,
     ) -> Result<()> {
-        let opened_state = self.round_state();
-        self.check_answer(&opened_state, side, actions, position, either_conceded)
-            .map_err(|err| err.with_details(json!({"side": side})))
+        let with_side = |err: Error| err.with_details(json!({"side": side}));
+        transition::check_reinforcement_finished(position.reinforce_choice, either_conceded)
+            .map_err(|error| with_side(Error::refused(error.to_string())))?;
+        if self.round() == 0 {
+            if self
+                .opening_side(side)
+                .is_some_and(StandaloneOpeningSide::has_chosen)
+            {
+                if !actions.is_empty() {
+                    return Err(with_side(Error::refused(
+                        "this side has already taken its round zero opening",
+                    )));
+                }
+            } else {
+                let [decision] = actions else {
+                    return Err(with_side(Error::refused(
+                        "an opening is one decision, and this side has taken another number of them",
+                    )));
+                };
+                let Action::ChooseAdvanceTeam { .. } = decision else {
+                    return Err(with_side(Error::refused(
+                        "round zero's decision is the opening",
+                    )));
+                };
+            }
+        } else {
+            self.side_deployer(side)
+                .finish_position(position, either_conceded)
+                .map_err(|reason| with_side(Error::refused(reason)))?;
+        }
+        Ok(())
     }
 
     /// Parses, steps, and validates raw JSON actions for `side` independently.
@@ -531,35 +413,28 @@ impl StateContext {
         let mut warnings = Vec::new();
         let (blue_state, red_state, either_conceded) = match (actions.blue, actions.red) {
             (Some(blue_seq), Some(red_seq)) => {
-                let (blue_state, blue_warn) =
-                    self.step_side_actions(Side::Blue, blue_seq, cancel)?;
-                let (red_state, red_warn) = self.step_side_actions(Side::Red, red_seq, cancel)?;
-                warnings.extend(blue_warn);
-                warnings.extend(red_warn);
-                let blue_conceded = blue_seq.contains(&Action::Concede);
-                let red_conceded = red_seq.contains(&Action::Concede);
-                if blue_conceded && red_conceded {
-                    return Err(Error::refused("a round ends on its first concession"));
-                }
-                let either = blue_conceded || red_conceded;
-                self.finish_side_actions(Side::Blue, blue_seq, &blue_state, either)?;
-                self.finish_side_actions(Side::Red, red_seq, &red_state, either)?;
+                let (blue_state, red_state, both_warn, _, either) =
+                    self.deploy_both_sides(blue_seq, red_seq, cancel)?;
+                warnings.extend(both_warn);
                 (Some(blue_state), Some(red_state), either)
             }
             (Some(blue_seq), None) => {
-                let (blue_state, blue_warn) =
-                    self.step_side_actions(Side::Blue, blue_seq, cancel)?;
-                warnings.extend(blue_warn);
-                let conceded = blue_seq.contains(&Action::Concede);
-                self.finish_side_actions(Side::Blue, blue_seq, &blue_state, conceded)?;
-                (Some(blue_state), None, conceded)
+                let deployer = self.run_side_deployer(Side::Blue, blue_seq, cancel)?;
+                let conceded = deployer.conceded();
+                deployer.finish(conceded).map_err(|reason| {
+                    Error::refused(reason).with_details(json!({"side": Side::Blue}))
+                })?;
+                warnings.extend(deployer.warnings());
+                (Some(deployer.into_state()), None, conceded)
             }
             (None, Some(red_seq)) => {
-                let (red_state, red_warn) = self.step_side_actions(Side::Red, red_seq, cancel)?;
-                warnings.extend(red_warn);
-                let conceded = red_seq.contains(&Action::Concede);
-                self.finish_side_actions(Side::Red, red_seq, &red_state, conceded)?;
-                (None, Some(red_state), conceded)
+                let deployer = self.run_side_deployer(Side::Red, red_seq, cancel)?;
+                let conceded = deployer.conceded();
+                deployer.finish(conceded).map_err(|reason| {
+                    Error::refused(reason).with_details(json!({"side": Side::Red}))
+                })?;
+                warnings.extend(deployer.warnings());
+                (None, Some(deployer.into_state()), conceded)
             }
             (None, None) => (None, None, false),
         };
@@ -598,19 +473,8 @@ impl StateContext {
             ));
         }
 
-        let (blue_state, mut warnings) =
-            self.step_side_actions(Side::Blue, &actions.blue, cancel)?;
-        let (red_state, red_warnings) = self.step_side_actions(Side::Red, &actions.red, cancel)?;
-        warnings.extend(red_warnings);
-
-        let blue_conceded = actions.blue.contains(&Action::Concede);
-        let red_conceded = actions.red.contains(&Action::Concede);
-        if blue_conceded && red_conceded {
-            return Err(Error::refused("a round ends on its first concession"));
-        }
-        let either_conceded = blue_conceded || red_conceded;
-        self.finish_side_actions(Side::Blue, &actions.blue, &blue_state, either_conceded)?;
-        self.finish_side_actions(Side::Red, &actions.red, &red_state, either_conceded)?;
+        let (blue_state, red_state, warnings, _, either_conceded) =
+            self.deploy_both_sides(&actions.blue, &actions.red, cancel)?;
 
         if self.round() == 0 || either_conceded {
             return Ok(None);
@@ -680,20 +544,8 @@ impl StateContext {
         }
 
         let round = self.round();
-        let (blue_deployed, mut warnings) =
-            self.step_side_actions(Side::Blue, &actions.blue, cancel)?;
-        let (red_deployed, red_warnings) =
-            self.step_side_actions(Side::Red, &actions.red, cancel)?;
-        warnings.extend(red_warnings);
-
-        let blue_conceded = actions.blue.contains(&Action::Concede);
-        let red_conceded = actions.red.contains(&Action::Concede);
-        if blue_conceded && red_conceded {
-            return Err(Error::refused("a round ends on its first concession"));
-        }
-        let either_conceded = blue_conceded || red_conceded;
-        self.finish_side_actions(Side::Blue, &actions.blue, &blue_deployed, either_conceded)?;
-        self.finish_side_actions(Side::Red, &actions.red, &red_deployed, either_conceded)?;
+        let (blue_deployed, red_deployed, warnings, blue_conceded, either_conceded) =
+            self.deploy_both_sides(&actions.blue, &actions.red, cancel)?;
 
         let opened = self.round_state();
         if either_conceded {
@@ -1552,11 +1404,9 @@ fn simulate_round_fight(
         out
     };
     if capture_recording {
-        if cancel.load(Ordering::Relaxed) {
-            return Err(Error::cancelled("request cancelled"));
-        }
         let (_, recording) =
-            simulate::simulate_recording(&layout, None, Parallelism::Serial).map_err(map_err)?;
+            simulate::simulate_recording(&layout, None, Parallelism::Serial, cancel)
+                .map_err(map_err)?;
         let fought = outcome::read(&recording)
             .and_then(outcome::Reading::fight)
             .map_err(map_err)?;
@@ -1617,28 +1467,6 @@ fn settle_round_sides(
         next_sides.push(next_side);
     }
     Ok([next_sides.remove(0), next_sides.remove(0)])
-}
-
-fn evaluate_match_result(
-    round: i32,
-    effective_max_round: Option<i32>,
-    blue_core: i32,
-    red_core: i32,
-) -> (Option<MatchResult>, bool) {
-    let core_winner = Winner::from_cores(blue_core, red_core);
-    let at_limit = effective_max_round.is_some_and(|max| round >= max);
-    let winner = core_winner.or_else(|| at_limit.then_some(Winner::Draw));
-    let result = winner.map(|winner| MatchResult {
-        round,
-        winner,
-        blue: FinalCore {
-            reactor_core: blue_core,
-        },
-        red: FinalCore {
-            reactor_core: red_core,
-        },
-    });
-    (result, at_limit && core_winner.is_none())
 }
 
 fn actions_of(actions: &TurnActions, side: Side) -> &[Action] {

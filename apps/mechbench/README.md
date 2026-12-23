@@ -86,9 +86,11 @@ Open `http://127.0.0.1:5173`.
 
 ## Boundaries
 
-- `mechbench` Rust crates depend only on `mechcore-engine` (and document schema
-  types re-exported for state/layout JSON), never directly on
-  `mechcore-simulation`, `mechcore-mcfr` internals, or the `mechcore` CLI.
+- `mechbench` Rust crates depend exclusively on `mechcore-engine` (with
+  `default-features = false, features = ["timeline", "convert"]`, plus
+  `parallel` on native `mechbench-core`), never directly on
+  `mechcore-document`, `mechcore-simulation`, `mechcore-mcfr` internals, or the
+  `mechcore` CLI.
 - React components communicate exclusively through `web/src/transport/` and
   feature-gate host capabilities through `HostCapabilities`, never calling
   `fetch('/api/...')` or Tauri APIs directly.

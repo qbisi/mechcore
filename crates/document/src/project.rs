@@ -47,6 +47,129 @@ pub struct Deployment {
     pub warnings: Vec<String>,
 }
 
+/// A projected combat [`Layout`] together with any order-sensitivity warnings
+/// collected while replaying match deployment history.
+pub struct ProjectedLayout {
+    pub layout: Layout,
+    pub warnings: Vec<String>,
+}
+
+/// Projects one round of a match YAML document (`kind: match`) into its
+/// starting combat [`Layout`], transparently upgrading older builds and
+/// verifying opening and reinforcement deals for current-build matches.
+///
+/// # Errors
+///
+/// Returns an error if the document is not a valid match, lacks the requested
+/// round, fails opening/reinforcement verification, or cannot be projected.
+pub fn match_layout_bytes(bytes: &[u8], round: Option<i32>) -> Result<ProjectedLayout, String> {
+    let stated_build = crate::upgrade::peek_build(bytes)?;
+    let catalog = crate::CompiledCatalog::embedded()?;
+    let economy = &catalog.economy;
+    if !crate::upgrade::is_current_build(stated_build.as_deref()) {
+        let upgraded = crate::upgrade::upgrade_match_turn(bytes, round)?;
+        let turn = upgraded
+            .game
+            .turns
+            .first()
+            .ok_or("this match holds no deployment round")?;
+        let deployed = deployment(
+            economy,
+            &turn.state,
+            &turn.actions,
+            turn.round,
+            upgraded.game.map_id,
+            upgraded.game.seed,
+        )?;
+        return Ok(ProjectedLayout {
+            layout: deployed.layout,
+            warnings: deployed.warnings,
+        });
+    }
+    let stated =
+        crate::opening::stated(bytes)?.ok_or("the document names itself a match and holds none")?;
+    let round = round
+        .or_else(|| {
+            stated
+                .turns
+                .iter()
+                .map(|turn| turn.round)
+                .filter(|round| *round > 0)
+                .max()
+        })
+        .ok_or("this match holds no deployment round")?;
+    let turn = stated
+        .turns
+        .iter()
+        .find(|turn| turn.round == round)
+        .ok_or_else(|| {
+            format!(
+                "this match holds no round {round}; it holds {} of them",
+                stated.turns.len()
+            )
+        })?;
+    crate::economy::require_current_build(Some(&stated.build))?;
+    crate::opening::verify(economy, &stated)
+        .and_then(|opening| crate::reinforcement::verify(economy, &stated, &opening))?;
+    let deployed = deployment(
+        economy,
+        &turn.state,
+        &turn.actions,
+        round,
+        stated.map_id,
+        stated.seed,
+    )?;
+    Ok(ProjectedLayout {
+        layout: deployed.layout,
+        warnings: deployed.warnings,
+    })
+}
+
+/// Projects a YAML battle document (`layout`, `fight`, or `match`) into its
+/// starting combat [`Layout`], upgrading older builds automatically.
+///
+/// # Errors
+///
+/// Returns an error when `kind` is not one of `Layout`, `Fight`, or `Match`,
+/// or when parsing, upgrading, or projecting fails.
+pub fn layout_from_document(
+    kind: DocumentKind,
+    bytes: &[u8],
+    round: Option<i32>,
+) -> Result<ProjectedLayout, String> {
+    match kind {
+        DocumentKind::Layout => {
+            let stated = crate::upgrade::peek_build(bytes)?;
+            let layout = if crate::upgrade::is_current_build(stated.as_deref()) {
+                crate::parse_yaml(bytes)?
+            } else {
+                crate::upgrade::upgrade_layout(bytes)?
+            };
+            Ok(ProjectedLayout {
+                layout,
+                warnings: Vec::new(),
+            })
+        }
+        DocumentKind::Fight => {
+            let stated = crate::upgrade::peek_build(bytes)?;
+            let layout = if crate::upgrade::is_current_build(stated.as_deref()) {
+                crate::fight::parse_yaml(bytes).map(|fight| crate::fight::project(&fight))?
+            } else {
+                crate::upgrade::upgrade_fight_input(bytes).map(|input| input.layout)?
+            };
+            Ok(ProjectedLayout {
+                layout,
+                warnings: Vec::new(),
+            })
+        }
+        DocumentKind::Match => match_layout_bytes(bytes, round),
+        other => Err(format!(
+            "a {} document has no layout projection",
+            other.name()
+        )),
+    }
+}
+
 /// Projects an ordered deployment, warning when technology initialization
 /// history cannot be represented by the resulting layout.
 ///
@@ -257,6 +380,15 @@ pub fn project_standalone(
         blue: with_opening(&opening.blue, &state.blue, "blue")?,
         red: with_opening(&opening.red, &state.red, "red")?,
     })
+}
+
+/// Projects one side's deployed state against its round-opening state.
+pub(crate) fn project_side_with_opening(
+    opening: &SideState,
+    state: &SideState,
+    side: &str,
+) -> Result<Side, String> {
+    with_opening(opening, state, side)
 }
 
 /// Preserves original round-opening pose on moved `Legacy` units across

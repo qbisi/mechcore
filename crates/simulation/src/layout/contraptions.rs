@@ -1,6 +1,6 @@
 //! What a layout's contraptions put on the board.
 //!
-//! `scripts/extract/extract-contraptions.py` supplies the interceptor, missile
+//! The active catalog supplies the interceptor, missile
 //! and shield rows in [`BuildCatalog`]. `docs/rules/contraptions.md` states
 //! what they do.
 

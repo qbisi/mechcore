@@ -20,7 +20,6 @@ hash_profile = "29"
 
 - [`layout.md`](../document/layout.md)：定义战斗起始布局的语义、合法性校验与阵营局部坐标系（本文仅规定其在容器内以 `layout.json` 嵌入的规范表示）；
 - [`fight.md`](../document/fight.md)：定义战斗文档、`<profile>:<result>` 形式的轨迹钉住引用，以及容器外的战斗结局（`FightOutcome`，与原生 `Settlement` 的边界与投影契约见[与战斗结局（`FightOutcome`）的边界与投影契约](#与战斗结局fightoutcome的边界与投影契约)）；
-- [`adapter.md`](../adapter/adapter.md)：定义原生游戏采集与录制操作协议；
 - [`cli.md`](../mechcore/cli.md)：定义 `query`、`diff`、`verify`、`convert` 等消费端契约。
 
 本文档只定义一种内容哈希，覆盖完整时间轴与战斗结算。两份录制代表同一场战斗，当且仅当每一帧的每一已入哈希字段与最终结算完全一致；内容哈希按[入哈希准入条件](#入哈希准入条件)逐字段纳管。
@@ -398,9 +397,9 @@ S(1) = 第一次原生逻辑推进完成后的完整世界状态
 | --- | --- | --- |
 | `durable_context` | 对象（`DurableContext`） | 单回合内恒定的时间步与回合上下文 `D` |
 | `format` | 字符串，固定 `"0.29.0"` | 物理容器与逻辑契约版本（`MCFR_FORMAT`） |
-| `game_build` | 非空 UTF-8 字符串 | 录制构建标识；适配器读取 `UnityEngine.Application.get_version()` |
+| `game_build` | 非空 UTF-8 字符串 | 录制构建标识；真机录制端读取 `UnityEngine.Application.get_version()` |
 | `hash_profile` | 字符串，固定 `"29"` | 内容哈希剖面编号（`HASH_PROFILE`），独立于 `format` |
-| `producer` | 字符串，`"game"` 或 `"simulator"` | 录制生产者：原生游戏适配器或本仓库模拟器 |
+| `producer` | 字符串，`"game"` 或 `"simulator"` | 录制生产者：原生游戏或本仓库模拟器 |
 | `result_hash` | 字符串，64 位小写十六进制 | 全部 `tick_hash` 与 `settlement` 的有序汇总摘要（BLAKE3） |
 | `settlement` | 对象（`Settlement`） | 战斗退出清理后的完整原生结算（参与 `result_hash`，详见[战斗结算（`Settlement`）](#战斗结算settlement)） |
 | `terminal_tick` | 整数 `u32` | 确认终止逻辑帧号，连续时间轴上恒等于 `tick_count` |
@@ -411,7 +410,7 @@ S(1) = 第一次原生逻辑推进完成后的完整世界状态
 | 字段 | 类型与约束 | 含义 | 原生来源 |
 | --- | --- | --- | --- |
 | `combat_round` | `u32 > 0` | 战斗回合号 | `CurrentMatch.get_RoundCount()` |
-| `logic_step` | `Rational { denominator: u32, numerator: u32 }`（均 `> 0`） | 单逻辑帧步长（秒） | 适配器固定为 `1/20` |
+| `logic_step` | `Rational { denominator: u32, numerator: u32 }`（均 `> 0`） | 单逻辑帧步长（秒） | 真机录制端固定为 `1/20` |
 | `time_units_per_second` | `u32 > 0` | 原生离散时间密度 | 构建固定为 `2000` |
 
 `match_seed` 不重复写入 `meta.json` 的 `durable_context`。写入器校验调用方传入种子与 `layout.json.seed` 一致；读取器从 `layout.json.seed` 恢复公开的 `DurableContext.match_seed`。
@@ -479,7 +478,7 @@ ObjectRef = { kind: ObjectKind, id: u64 }        // Parquet: kind (UINT8 require
 
 ### 单位（`units.parquet`）
 
-每行对应一个存活 `LiveUnitState`。适配器遍历各阵营 `FightTeam.GetMeches()` 并采集所有满足 `FightMech.IsAlive()` 的对象，按 `(tick, unit_id)` 升序存储。单位阵亡后即离开本表（若进入复活任务则转入 `rebirths.parquet`），其死亡事实由 `unit_died` 事件记录。
+每行对应一个存活 `LiveUnitState`。真机录制端遍历各阵营 `FightTeam.GetMeches()` 并采集所有满足 `FightMech.IsAlive()` 的对象，按 `(tick, unit_id)` 升序存储。单位阵亡后即离开本表（若进入复活任务则转入 `rebirths.parquet`），其死亡事实由 `unit_died` 事件记录。
 
 | 列名 | Parquet / Arrow 类型 | 可空 | 含义 | 原生来源 |
 | --- | --- | --- | --- | --- |
@@ -950,7 +949,7 @@ ShieldControllerState = {
 - 通道行随状态表行组流式写入，不延迟至录制结束再整表缓存。
 - 每条通道单帧行数受限于 `O(实体数)`（单个实体每帧有常数上界，禁止记录实体对的二次规模数据）。
 
-适配器支持的通道包括：`target_refs`、`skill_attackable_checker`、`target_search`、`target_candidate`、`rvo_solve`、`rvo_neighbour`、`rvo_vo`、`unit_pose`、`projectile_reach`、`exp_range`（见 [`adapter.md#record_replay_round`](../adapter/adapter.md#record_replay_round)）。
+真机录制端支持的通道包括：`target_refs`、`skill_attackable_checker`、`target_search`、`target_candidate`、`rvo_solve`、`rvo_neighbour`、`rvo_vo`、`unit_pose`、`projectile_reach`、`exp_range`。
 
 ---
 
@@ -1150,7 +1149,7 @@ result_hash = H_content-result-0.29.0(
 | `terrain_converted` 事件类型 | 油田被引燃转火在原生引擎中是移除油田并新建火焰地形，已由 `terrain_removed`、`terrain_created` 与 `identities.json.terrains[].origin = ignited_oil` 完整镜像 |
 | 单位 `BuffManager` 的 `beHitDelayBuffInfos` 与 `ignoredBuffs` | `beHitDelayBuffInfos` 为受击 0–1 帧瞬态队列，次帧即在 `buff_applied` 与 `units.buffs` 显露；`ignoredBuffs` 为常驻装备/科技免疫清单，可由布局与 `units.buffs` 确定性推导，无独立计时器 |
 | 建筑的 `BuffManager`（含 `towerBuffDatas`） | 拦截器无 `BuffManager`，双塔在标准对战中无可生效增益，防御建筑仅受失塔减益等少数增益且已由 `buff_applied` / `buff_removed` 完整见证 |
-| 护盾的 `system_order` | 原生全集下标仅用于首帧编号与适配器内部一致性检查，`shield_id` 与 `active_order` 已完整表达所需顺序 |
+| 护盾的 `system_order` | 原生全集下标仅用于首帧编号与真机录制端内部一致性检查，`shield_id` 与 `active_order` 已完整表达所需顺序 |
 | 参与内容哈希的 `layout.json`、`identities.json` 与 `meta.json` 非结算字段 | 上述内容属场景输入、静态元数据索引或容器头，不属战斗演化轨迹本身；一致性由读取器容器校验保证 |
 | 单位累计移动距离（`GetTotalMoveDistanceWithoutDisableTech`） | 所有构成项（位置、运动状态、禁用科技增益与 RVO 求解周期）均已记录，仅由特定叠加增益读取并在增益层数变化时显露 |
 | 属性修正明细（Corrections） | 增益、科技、军官与装备写入的修正明细可由 `buffs` 与布局推导，战斗实际读取的终值已记录于 `life`、`move_speed` 与技能 `attack_range`/`splash_range`/`attack_damage` |

@@ -20,7 +20,7 @@ alone. The other three buy supply or change a round's shopping, and
 
 [`energy_tower_skills.*.effect`](../../catalogs/README.md)
 holds the two, as
-[`extract-energy-tower-skill-effects.py`](../../scripts/extract/extract-energy-tower-skill-effects.py)
+[`extract-energy-tower-skill-effects.py`](../../mechcore-tools/scripts/extract/extract-energy-tower-skill-effects.py)
 reads them from the build's config container:
 
 | Skill | Target | Field | Value |

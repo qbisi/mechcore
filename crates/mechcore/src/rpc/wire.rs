@@ -21,7 +21,6 @@ pub(crate) mod code {
     pub(crate) const INVALID_PARAMS: i32 = -32602;
     pub(crate) const RULE_REFUSED: i32 = -32001;
     pub(crate) const REQUEST_CANCELLED: i32 = -32800;
-    pub(crate) const UNAVAILABLE: i32 = -32002;
     pub(crate) const INTERNAL_ERROR: i32 = -32603;
 }
 
@@ -74,7 +73,6 @@ impl RpcError {
         let code = match failure.kind() {
             Kind::Usage => code::INVALID_PARAMS,
             Kind::Refused => code::RULE_REFUSED,
-            Kind::Unavailable => code::UNAVAILABLE,
             Kind::Failed => code::INTERNAL_ERROR,
         };
         Self::new(code, operation, failure)

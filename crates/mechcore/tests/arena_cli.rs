@@ -280,8 +280,6 @@ fn assert_trial_matches_mcfr(dir: &Path, match_bytes: &[u8]) {
             "--to",
             "mcfr",
             "round.mcfr",
-            "--backend",
-            "simulator",
         ],
     ));
     let sql = success(cli(

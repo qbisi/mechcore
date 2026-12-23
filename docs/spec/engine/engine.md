@@ -23,7 +23,7 @@
 
 - **无交互与持久化会话管理**：本 crate 不管理录像列表、文件监控、试验场撤销栈、用户配置、HTTP 服务或桌面 IPC；这些由上层宿主应用（如 Tauri 应用或命令行工具）持有；
 - **无前端页面与视觉资产**：本 crate 不生成 HTML 页面，不内嵌 CSS/JS、字体、单位头像、技能图标或原生效果文案（如 `officers.json`）；前端所需实体名称、价格、占地几何与中英本地化统一经由 `catalog` 提供，视觉素材归上层应用管理；
-- **无命令行工具链与外部进程依赖**：本 crate 不包含 SQLite 查询引擎、火焰图采样、macOS 游戏 Adapter IPC 或 Bot 子进程启动逻辑。
+- **无命令行工具链与外部进程依赖**：本 crate 不包含 SQLite 查询引擎、火焰图采样、真机进程通信 或 Bot 子进程启动逻辑。
 
 ---
 
@@ -31,13 +31,14 @@
 
 | 模块 | 核心类型 / 入口 | 职责 |
 | :--- | :--- | :--- |
-| `catalog` | `game_build`、`require_current_build`、`compiled`、`export_json` | 读取内嵌的当前 `GAME_VERSION` 编译目录与无损 JSON 静态目录 |
-| `document` | `DocumentKind`、`identify`、`read_file`、`project_match` | 纯内容识别 7 类文档、流式识别 MCFR 文件、将对局回合投影为战斗布局 |
+| `catalog` | `game_build`、`require_current_build`、`compiled`、`export_json` | 读取内嵌的当前 `GAME_VERSION` 编译目录与无损 JSON 静态目录（底层由 `mechcore-document` 提供） |
+| `document` | `DocumentKind`、`identify`、`read_file`、`parse_layout`、`fight_to_json`、`project_match` | 纯内容识别 7 类文档（委托 `mechcore-document::identify`）、流式识别 MCFR 文件、布局解析与对局回合投影 |
+| `rules` | `ShopPrice`、`unit_shop_price`、`formation_upgrade_price`、`BoardGeometry`、`battle_skill_area_legal`、`SideDeployer`、`evaluate_match_result` | 重导出 `mechcore-document::rules` 的无战斗模拟确定性规则：商店动态定价、10 m 网格与技能区域合法性查询、单边部署校验状态机与终局判定 |
 | `side` | `Side` | 1v1 双方阵营枚举（`Blue` / `Red`），统一席位索引与镜像部署标记 |
-| `state` | `StateContext`、`ActActions`、`ActResult`、`advance`、`AdvanceOptions`、`StatelessAdvance`、`MatchGame`、`MatchOptions`、`AdvanceResult` | 单回合无状态决策校验/推演、无状态跨回合结算推进与整场对局开局发牌/推进 |
-| `simulate` | `fight_outcome`、`simulate_recording`、`preview_layout`、`simulate_observed`、`ObservationOutput` | 可取消战斗模拟、内存录制、零帧战前预览与观测计划执行 |
-| `outcome` | `Reading`、`open`、`read`、`read_expanded`、`fight`、`fight_expanded`、`observed`、`observed_expanded` | 从 MCFR 录制或模拟器结算证据提取紧凑/展开态 `Fight` 战果 |
-| `timeline` | `Timeline`、`PreparedSession`、`RoundSpec`、`ComputedRound`、`prepare_session`、`compute_round`、`timeline_from_recording` | 将 4 类可回放文档（`layout`、`fight`、`match`、`grbr`）准备为回合清单并按需模拟产出纯数据 `Timeline` |
+| `state` | `StateContext`、`ActActions`、`ActResult`、`advance`、`AdvanceOptions`、`StatelessAdvance`、`MatchGame`、`MatchOptions`、`AdvanceResult` | 单回合无状态部署上下文（单边校验委托 `SideDeployer`）、无状态跨回合战斗结算推进与整场对局开局发牌/推进 |
+| `simulate` | `simulate`、`fight_outcome`、`simulate_recording`、`compare_recording`、`preview_layout`、`simulate_observed`、`ObservationOutput`、`SimulationOptions`、`Parallelism`、`Record` | 全路径支持协作式取消（`&AtomicBool`）的战斗模拟、内存/落盘录制、录制比对、零帧战前预览与观测计划执行 |
+| `outcome` | `Reading`、`open`、`read`、`read_expanded`、`fight`、`fight_expanded`、`observed`、`observed_expanded` | 委托 `mechcore-mcfr::outcome` 从 MCFR 录制或结算证据提取紧凑/展开态 `Fight` 战果并映射统一 `Error` |
+| `timeline` | `Timeline`、`PreparedSession`、`RoundSpec`、`ComputedRound`、`prepare_session`、`compute_round`、`compute_round_cancellable`、`timeline_from_recording` | （受 `timeline` Cargo feature 控制，GRBR 回放受 `convert` feature 控制）将可回放文档准备为回合清单并按需模拟产出纯数据 `Timeline` |
 | `error` | `Error`、`ErrorKind`、`Result<T>` | 统一可判定错误分类、模拟器拒绝位置（`sites`）与结构化详情（`details`） |
 
 ---
@@ -125,27 +126,29 @@
 
 ### `simulate`
 
+- `simulate(layout: &Layout, record: Record<'_>, options: &SimulationOptions<'_>) -> Result<SimulationResult>`：按 `SimulationOptions`（`seed`、`parallelism`、`cancel`、`allow_generated_seed`）运行单回合模拟。
 - `fight_outcome(layout: Layout, cancel: &AtomicBool) -> Result<Fight>`：运行完整战斗模拟并提取紧凑战果；保留模拟器拒绝 `sites` 与 `Cancelled` 状态。
-- `simulate_recording(layout: &Layout, seed: Option<i32>, parallelism: Parallelism) -> Result<(SimulationResult, MemoryRecording)>`：在内存中运行完整模拟并保留全部逐帧快照与事件录制。
+- `simulate_recording(layout: &Layout, seed: Option<i32>, parallelism: Parallelism, cancel: &AtomicBool) -> Result<(SimulationResult, MemoryRecording)>`：在内存中运行可取消的完整模拟并保留全部逐帧快照与事件录制。
+- `compare_recording(recording: &McfrReader, cancel: &AtomicBool) -> Result<SimulationComparison>`（`archive` feature）：复现录制内嵌布局并逐帧比对规范哈希与身份清单。
 - `preview_layout(layout: Layout, cancel: &AtomicBool) -> Result<serde_json::Value>`：执行零帧战前初始化（`until: {"tick": 0}`、`collect: {"board": "preview"}`），返回与 [`rpc.md` 部署预览预设](../mechcore/rpc.md#部署预览预设preview) 完全一致的 JSON 对象（含修正后成员属性、`locks`/`locked_by` 与护盾/城墙重定向后的 `attacks`/`attacked_by`）。允许空阵营布局；构建不匹配或站位编译失败返回 `Refused`。
 - `simulate_observed(layout, is_tick_zero, plan, cancel, parallelism) -> Result<ObservationOutput>`：按 `ObservationPlan` 执行有界或完整模拟并填充请求的展开 `"outcome"` 投影；未建模拒绝附加 `details: {"status": "unresolved"}` 及 `sites`。
 
 ### `outcome`
 
-从磁盘 MCFR（`open`、`fight`、`fight_expanded`）、任意内存/磁盘 `Recording`（`read`、`read_expanded`）或模拟器流式证据（`observed`、`observed_expanded`）提取规范紧凑或展开态 `Fight` 战果。录制缺少必需结算事实或版本非 `GAME_VERSION` 时按 `Refused` 拒绝。
+委托 `mechcore-mcfr::outcome` 从磁盘 MCFR（`open`、`fight`、`fight_expanded`）、任意内存/磁盘 `Recording`（`read`、`read_expanded`）或模拟器流式证据（`observed`、`observed_expanded`）提取规范紧凑或展开态 `Fight` 战果。录制缺少必需结算事实或版本非 `GAME_VERSION` 时按 `Refused` 拒绝。
 
 ---
 
-## 时间轴输出（`timeline`）
+## 时间轴输出（`timeline`，受 `timeline` Cargo feature 控制）
 
-`timeline` 模块将任意可回放输入投影为前端无关的纯数据 `Timeline`（`schema: "mechcore.timeline"`，完整字段契约、实体轨道、攻击周期、实时编队经验/战损统计与 15 类事件流见 [`timeline.md`](timeline.md)）。
+`timeline` 模块将任意可回放输入投影为前端无关的纯数据 `Timeline`（`schema: "mechcore.timeline"`，完整字段契约、实体轨道、攻击周期、实时编队经验/战损统计与 15 类事件流见 [`timeline.md`](timeline.md)）。不需要回放渲染的外部宿主可关闭 `timeline` feature 以裁剪依赖。
 
 - `prepare_session(kind, input_path, bytes, seed, round_filter) -> Result<PreparedSession>`：
-  - 接受 `Layout`、`Fight`、`Match`、`Grbr` 四类可模拟输入；传入 `Mcfr`、`State` 或 `Action` 按 `Refused` 拒绝（下游回放统一由布局/状态文档即时模拟演算，不直接播放离线 `.mcfr` 录制档案）；
+  - 接受 `Layout`、`Fight`、`Match`、`Grbr`（需启用 `convert` feature）四类可模拟输入；传入 `Mcfr`、`State` 或 `Action` 按 `Refused` 拒绝（下游回放统一由布局/状态文档即时模拟演算，不直接播放离线 `.mcfr` 录制档案）；
   - 非 `Layout` 输入传入 `seed` 按 `Usage` 拒绝；
   - 对历史版本的 `Layout`、`Fight`、`Match` 自动执行透明升级投影；
   - 对 `Match` 与非合成 `Grbr` 自动排除无完整决策的尾部开局回合与认输回合，并为每个可玩回合生成稳定的 `blake3` 内容缓存键（`RoundSpec.key`）；无任何可玩回合时按 `Refused` 拒绝。
-- `compute_round(spec: &RoundSpec) -> Result<ComputedRound>`：按需运行单回合内存模拟并组装完整 `Timeline` 与非致命降级告警（`warnings`，如幸存者归因失败回退团队总分）。
+- `compute_round(spec: &RoundSpec) -> Result<ComputedRound>` / `compute_round_cancellable(spec: &RoundSpec, cancel: &AtomicBool) -> Result<ComputedRound>`：按需运行单回合可取消内存模拟并组装完整 `Timeline` 与非致命降级告警（`warnings`，如幸存者归因失败回退团队总分）。
 - `timeline_from_recording(recording: &dyn Recording, poses: Option<&[(u32, UnitPose)]>) -> Result<(Timeline, Vec<String>)>`：直接从任意 `Recording`（例如 `MatchGame::advance_round(..., true, ...)` 或 `advance(..., AdvanceOptions { capture_recording: true, .. }, ...)` 产出的 `MemoryRecording`）生成带部署等级、原生技能 `trigger_tick` 与幸存者归因的 `Timeline`；不二次初始化模拟器。
 - **无视觉资产内嵌约定**：
   - `arsenal::released_with` 通过 `CompiledCatalog::battle_skill_id` 解析技能 ID，不读取任何前端图标表；
@@ -168,6 +171,5 @@
 
 ## 待决问题
 
-1. **录制模拟的协作式取消支持**：是否扩展 `mechcore-simulation` 的录制入口以接受 `&AtomicBool` 取消令牌，使 `simulate_recording` 与 `timeline::compute_round` 在长战斗录制期间可提前中断。
-2. **孤立布局的直接动作编辑原语**：`StateContext` 基于包含经济字段的 `StandaloneState` 校验 14 种决策；对于无经济约束的试验场自由摆盘编辑，是在 `mechcore-engine` 中补充独立于经济的 `Layout` 编辑校验接口，还是由上层构造大额补给的沙盒 `StandaloneState` 复用 `StateContext`。
-3. **JSON-RPC 线路层暴露 `advance`**：无状态跨回合推进已在 `mechcore-engine` 库层导出，是否在 [`rpc.md`](../mechcore/rpc.md#待决问题) 中同步新增对应的 `advance` RPC 方法。
+1. **孤立布局的直接动作编辑原语**：`StateContext` 基于包含经济字段的 `StandaloneState` 校验 14 种决策；对于无经济约束的试验场自由摆盘编辑，是在 `mechcore-engine` 中补充独立于经济的 `Layout` 编辑校验接口，还是由上层构造大额补给的沙盒 `StandaloneState` 复用 `StateContext` / `SideDeployer`。
+2. **JSON-RPC 线路层暴露 `advance`**：无状态跨回合推进已在 `mechcore-engine` 库层导出，是否在 [`rpc.md`](../mechcore/rpc.md#待决问题) 中同步新增对应的 `advance` RPC 方法。

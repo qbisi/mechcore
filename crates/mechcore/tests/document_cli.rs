@@ -857,8 +857,7 @@ fn final_result_verifies_the_last_fight_without_a_next_state() {
 }
 
 #[test]
-fn shell_handles_help_sessionless_commands_and_rejects_obsolete_flags() {
-    use std::io::Write;
+fn removed_commands_are_refused_as_usage() {
     let directory = tempfile::tempdir().unwrap();
     let layout = directory.path().join("layout.yaml");
     fs::write(
@@ -867,35 +866,10 @@ fn shell_handles_help_sessionless_commands_and_rejects_obsolete_flags() {
     )
     .unwrap();
 
-    let mut child = Command::new(env!("CARGO_BIN_EXE_mechcore"))
-        .current_dir(directory.path())
-        .arg("shell")
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
-    {
-        let mut stdin = child.stdin.take().unwrap();
-        writeln!(stdin, "help").unwrap();
-        writeln!(stdin, "verify layout.yaml").unwrap();
-        writeln!(stdin, "quit").unwrap();
-    }
-    let out = child.wait_with_output().unwrap();
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    let stdout = String::from_utf8(out.stdout).unwrap();
-    assert!(stdout.contains("game launch"));
-    assert!(!stdout.contains("preview"));
-    assert!(stdout.contains("\"valid\":true"));
-
     for bad in [
         &["preview", layout.to_str().unwrap()][..],
-        &["shell", "--json"],
-        &["shell", "m.yaml", "--side", "blue"],
+        &["shell"],
+        &["game", "status"],
     ] {
         let refused = Command::new(env!("CARGO_BIN_EXE_mechcore"))
             .args(bad)

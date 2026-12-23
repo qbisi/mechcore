@@ -21,7 +21,7 @@ pub(crate) use hash_profile;
 
 /// The profile a fight document writes before its hash (`<profile>:<hex>`).
 pub const HASH_PROFILE: &str = hash_profile!();
-/// What wrote a recording: the game, through the Adapter, or the simulator.
+/// What wrote a recording: the game or the simulator.
 ///
 /// Two recordings of one fight are the same fight whoever wrote them, so the
 /// producer is provenance beside the timeline and outside the hash. It is what

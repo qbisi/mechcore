@@ -13,10 +13,9 @@ use std::{
     sync::{OnceLock, RwLock, atomic::AtomicBool},
 };
 
-use mechcore_document::r#match::{Action, MatchFormat, TurnActions};
 use mechcore_engine::{
-    ActActions, AdvanceOptions, Error, Result, Side, StateContext, catalog, preview_layout,
-    timeline_from_recording,
+    ActActions, Action, AdvanceOptions, Error, MatchFormat, Result, Side, StateContext,
+    TurnActions, catalog, fight_to_json, parse_layout, preview_layout, timeline_from_recording,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -277,7 +276,7 @@ impl WorkbenchService {
     pub fn preview_layout_json(&self, layout_json: &Value) -> Result<Value> {
         let bytes = serde_json::to_vec(layout_json)
             .map_err(|err| Error::usage(format!("invalid layout JSON: {err}")))?;
-        let layout = mechcore_document::parse_yaml(&bytes).map_err(Error::refused)?;
+        let layout = parse_layout(&bytes)?;
         let cancel = AtomicBool::new(false);
         preview_layout(layout, &cancel)
     }
@@ -309,9 +308,8 @@ impl WorkbenchService {
             .map_err(Error::failed)?;
         let fight = advanced
             .fight
-            .map(|f| mechcore_document::fight::to_json_value(f, MatchFormat::Expanded))
-            .transpose()
-            .map_err(Error::failed)?;
+            .map(|f| fight_to_json(f, MatchFormat::Expanded))
+            .transpose()?;
         let timeline = advanced
             .recording
             .as_ref()

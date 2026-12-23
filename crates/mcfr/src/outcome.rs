@@ -1,0 +1,847 @@
+//! What a fight decided, read out of a recording of it.
+//!
+//! `docs/spec/document/match.md` names four fields as the fight's: the damage
+//! each reactor core takes, the experience each unit gains, and which
+//! contraptions and which objects earlier releases left standing remain, with
+//! what this round's releases leave. `docs/spec/document/fight.md` writes them
+//! onto the layout the fight started from, and this reads a recording for
+//! each of them. What the recording does not answer is named rather than
+//! approximated, and a fight document is written only when nothing is.
+//!
+//! The reader is the seam the backends meet at. A fight the simulator ran and
+//! a fight the game played are the same timeline, one kept in memory and the
+//! other an MCFR on disk, both read as a [`Recording`], so what turns one into
+//! a fight document, and a match's next position, is written once, here.
+
+use std::collections::BTreeMap;
+#[cfg(feature = "archive")]
+use std::path::Path;
+
+use crate::ExpandedEvidence;
+#[cfg(feature = "archive")]
+use crate::McfrReader;
+use crate::{
+    EventPayload, Identities, Producer, Recording, ShieldOrigin, ShieldRoundPolicy, ShieldState,
+    TerrainOrigin, TerrainType, WorldSnapshot,
+};
+use mechcore_document::{
+    BattleSkillEntry, Fight, FightHash, FightKind, FightOutcome, InterceptorOutcome, Layout,
+    MissileOutcome, OilOutcome, OutcomeSide, ShieldOutcome, ShieldSource, Source, Standing,
+    UnitOutcome, reactor_damage,
+};
+
+use crate::{
+    Error,
+    outcome_stats::{ExpandedContext, OilOutcomeMap, build_expanded_outcome},
+    scene::{self, FIRST_TICK, Side},
+};
+
+/// `FPoint`'s one, the recording's fixed point.
+const ONE: i64 = 1 << 32;
+
+/// A recording read for what its fight decided.
+pub struct Reading {
+    layout: Layout,
+    source: Source,
+    ticks: u32,
+    hash: Option<FightHash>,
+    sides: [SideReading; 2],
+    expanded: Option<ExpandedBundle>,
+    /// What this fight decided that the recording does not answer. A fight
+    /// with an entry here converts to no fight document and settles no round.
+    pub unresolved: Vec<String>,
+}
+
+struct ExpandedBundle {
+    identities: Identities,
+    formations: BTreeMap<u64, (Side, i32)>,
+    opened: WorldSnapshot,
+    ended: WorldSnapshot,
+    shields: BTreeMap<u64, ShieldState>,
+    settlement: crate::Settlement,
+    expanded: ExpandedEvidence,
+}
+
+type BattleSkillOutcomeReading = (bool, BTreeMap<u32, Vec<u32>>);
+
+/// One side's share of the reading, each result beside the layout entry it
+/// belongs to; `None` is a result `unresolved` names.
+struct SideReading {
+    core_damage: Option<i64>,
+    /// Post-fight final experience for each `units` placement in layout order.
+    exp: Vec<Option<i32>>,
+    /// Retention per `contraptions` entry in layout order.
+    contraptions: Vec<Option<bool>>,
+    /// `(retained, grid_rows)` per `battle_skills` entry in layout order.
+    battle_skills: Vec<Option<BattleSkillOutcomeReading>>,
+}
+
+/// Opens a recording on disk.
+///
+/// # Errors
+///
+/// Returns a refusal when the file is not a recording this build reads.
+#[cfg(feature = "archive")]
+pub fn open(path: &Path) -> Result<McfrReader, Error> {
+    McfrReader::open(path)
+        .map_err(|error| Error::invalid(format!("cannot read {}: {error}", path.display())))
+}
+
+/// The fight document a recording on disk converts to.
+///
+/// # Errors
+///
+/// Returns a refusal when the file is not a recording this build reads, and
+/// one naming everything the recording does not answer.
+#[cfg(feature = "archive")]
+pub fn fight(path: &Path) -> Result<Fight, Error> {
+    read(&open(path)?)?.fight()
+}
+
+/// The expanded fight document a recording on disk converts to.
+///
+/// # Errors
+///
+/// Returns a refusal when the file is not a readable recording for this build
+/// or leaves required settlement fields unresolved.
+#[cfg(feature = "archive")]
+pub fn fight_expanded(path: &Path) -> Result<Fight, Error> {
+    read_expanded(&open(path)?)?.fight_expanded()
+}
+
+/// Reads a recording, open on disk or kept in memory, for what its fight
+/// decided.
+///
+/// # Errors
+///
+/// Returns a failure when the recording's scene cannot be matched to the
+/// layout it embeds.
+pub fn read(reader: &dyn Recording) -> Result<Reading, Error> {
+    read_recording(reader, false)
+}
+
+/// Reads a recording with full per-tick expanded outcome evidence.
+///
+/// # Errors
+///
+/// Returns an error when the recording cannot be read or matched against its
+/// embedded layout.
+pub fn read_expanded(reader: &dyn Recording) -> Result<Reading, Error> {
+    read_recording(reader, true)
+}
+
+fn read_recording(reader: &dyn Recording, expanded: bool) -> Result<Reading, Error> {
+    mechcore_document::economy::require_current_build(Some(reader.game_build()))
+        .map_err(Error::invalid)?;
+    let layout = reader.layout().clone();
+    let last = reader.terminal_tick();
+    let opened = scene::snapshot(reader, FIRST_TICK)?;
+    let ended = scene::snapshot(reader, last)?;
+    let hash = Some(FightHash {
+        profile: crate::HASH_PROFILE.to_owned(),
+        result: reader.hashes().result_hash.clone(),
+    });
+    let source = match reader.producer() {
+        Producer::Game => Source::Game,
+        Producer::Simulator => Source::Simulator,
+    };
+    let timeline = if expanded {
+        Timeline::read_expanded(reader, &opened, &ended)?
+    } else {
+        Timeline {
+            shields: BTreeMap::new(),
+            expanded: None,
+        }
+    };
+    read_parts(
+        layout,
+        &opened,
+        ended,
+        timeline,
+        reader.identities(),
+        reader.settlement(),
+        last,
+        source,
+        hash,
+    )
+}
+
+/// Builds a compact [`Fight`] from simulator settlement evidence.
+///
+/// # Errors
+///
+/// Returns a refusal if the build mismatches or settlement evidence is incomplete.
+pub fn observed(
+    layout: Layout,
+    facts: crate::SettlementEvidence,
+    tick: u32,
+) -> Result<Fight, Error> {
+    mechcore_document::economy::require_current_build(Some(&layout.game_build))
+        .map_err(Error::invalid)?;
+    read_parts(
+        layout,
+        &facts.first,
+        facts.last,
+        Timeline {
+            shields: facts.shields,
+            expanded: None,
+        },
+        &facts.identities,
+        &facts.settlement,
+        tick,
+        Source::Simulator,
+        None,
+    )?
+    .fight()
+}
+
+/// Builds an expanded [`Fight`] (with entity statistics) from simulator
+/// settlement evidence.
+///
+/// # Errors
+///
+/// Returns a refusal if the build mismatches or settlement evidence is incomplete.
+pub fn observed_expanded(
+    layout: Layout,
+    facts: crate::SettlementEvidence,
+    tick: u32,
+) -> Result<Fight, Error> {
+    mechcore_document::economy::require_current_build(Some(&layout.game_build))
+        .map_err(Error::invalid)?;
+    read_parts(
+        layout,
+        &facts.first,
+        facts.last,
+        Timeline {
+            shields: facts.shields,
+            expanded: Some(facts.expanded),
+        },
+        &facts.identities,
+        &facts.settlement,
+        tick,
+        Source::Simulator,
+        None,
+    )?
+    .fight_expanded()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn read_parts(
+    layout: Layout,
+    opened: &WorldSnapshot,
+    mut ended: WorldSnapshot,
+    timeline: Timeline,
+    identities: &Identities,
+    settlement: &crate::Settlement,
+    last: u32,
+    source: Source,
+    hash: Option<FightHash>,
+) -> Result<Reading, Error> {
+    ended.formations.clone_from(&settlement.formations);
+    let formations = scene::formations(identities);
+
+    let mut unresolved = Vec::new();
+    let scores = scores(settlement)?;
+    let damage = match scores {
+        [Some(blue), Some(red)] => {
+            let (blue, red) = reactor_damage::damage(blue, red);
+            [Some(blue), Some(red)]
+        }
+        _ => [None, None],
+    };
+    let scene = Scene {
+        formations: &formations,
+        opened,
+        ended: &ended,
+        identities,
+    };
+    let sides = Side::BOTH.map(|side| {
+        let mut unresolved_here = Vec::new();
+        let reading = SideReading {
+            core_damage: damage[side.seat()],
+            exp: experience(&layout, side, &scene, &mut unresolved_here),
+            contraptions: contraptions(&layout, side, settlement),
+            battle_skills: battle_skills(&layout, side, &scene, &mut unresolved_here),
+        };
+        (reading, unresolved_here)
+    });
+    let [(blue, blue_unresolved), (red, red_unresolved)] = sides;
+    unresolved.extend(blue_unresolved);
+    unresolved.extend(red_unresolved);
+    let expanded = timeline.expanded.map(|exp| ExpandedBundle {
+        identities: identities.clone(),
+        formations,
+        opened: opened.clone(),
+        ended,
+        shields: timeline.shields,
+        settlement: settlement.clone(),
+        expanded: exp,
+    });
+    Ok(Reading {
+        layout,
+        source,
+        ticks: last,
+        hash,
+        sides: [blue, red],
+        expanded,
+        unresolved,
+    })
+}
+
+impl Reading {
+    /// The fight document: the layout the recording embeds, with the result
+    /// written in.
+    ///
+    /// # Errors
+    ///
+    /// Refuses a reading with anything unresolved, naming all of it, because
+    /// a fight document states nothing it did not read.
+    pub fn fight(self) -> Result<Fight, Error> {
+        self.build_fight(false)
+    }
+
+    /// The expanded fight document with entity-level statistics.
+    ///
+    /// # Errors
+    ///
+    /// Refuses a reading with unresolved settlement facts or missing expanded evidence.
+    pub fn fight_expanded(self) -> Result<Fight, Error> {
+        self.build_fight(true)
+    }
+
+    fn build_fight(self, want_expanded: bool) -> Result<Fight, Error> {
+        if !self.unresolved.is_empty() {
+            return Err(Error::invalid(format!(
+                "the recording does not answer everything its fight decided: {}",
+                self.unresolved.join("; ")
+            )));
+        }
+        let Layout {
+            game_build,
+            map_id,
+            seed,
+            round,
+            blue,
+            red,
+            ..
+        } = self.layout;
+        let seed = seed.ok_or_else(|| Error::invalid("the recording embeds no seed"))?;
+        let [blue_reading, red_reading] = self.sides;
+        let outcome = if want_expanded {
+            let bundle = self
+                .expanded
+                .ok_or_else(|| Error::internal("expanded reading missing ExpandedBundle"))?;
+            let (blue_exps, blue_oils) = side_exp_and_oils(&blue, &blue_reading)?;
+            let (red_exps, red_oils) = side_exp_and_oils(&red, &red_reading)?;
+            let blue_side = outcome_side(&blue, blue_reading)?;
+            let red_side = outcome_side(&red, red_reading)?;
+            let layout_for_ctx = Layout {
+                kind: mechcore_document::DocumentKind::Layout,
+                game_build: game_build.clone(),
+                map_id,
+                seed: Some(seed),
+                round,
+                blue: blue.clone(),
+                red: red.clone(),
+            };
+            let ctx = ExpandedContext {
+                identities: &bundle.identities,
+                layout: &layout_for_ctx,
+                formations: &bundle.formations,
+                opened: &bundle.opened,
+                ended: &bundle.ended,
+                shields: &bundle.shields,
+                settlement: &bundle.settlement,
+                expanded: &bundle.expanded,
+                last: self.ticks,
+            };
+            build_expanded_outcome(
+                &ctx,
+                [blue_side.core_damage, red_side.core_damage],
+                [&blue_exps, &red_exps],
+                [&blue_oils, &red_oils],
+            )?
+        } else {
+            FightOutcome {
+                blue: outcome_side(&blue, blue_reading)?,
+                red: outcome_side(&red, red_reading)?,
+            }
+        };
+        let fight = Fight {
+            kind: FightKind::Fight,
+            game_build,
+            map_id,
+            seed,
+            round,
+            source: self.source,
+            trajectory: self.hash.map(|hash| mechcore_document::fight::Trajectory {
+                ticks: self.ticks,
+                hash,
+            }),
+            // A recording answers queries; which ones a fixture asks is the
+            // fixture's.
+            asserts: Vec::new(),
+            outcome,
+            blue,
+            red,
+        };
+        mechcore_document::fight::validate(&fight).map_err(|error| {
+            Error::internal(format!("the fight read is not a valid fight: {error}"))
+        })?;
+        Ok(fight.normalized())
+    }
+}
+
+fn side_exp_and_oils(
+    side: &mechcore_document::Side,
+    read: &SideReading,
+) -> Result<(Vec<i32>, OilOutcomeMap), Error> {
+    let answered = || Error::internal("a result was left unanswered with nothing unresolved");
+    let exps = read
+        .exp
+        .iter()
+        .map(|exp| exp.ok_or_else(answered))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut oils = BTreeMap::new();
+    for ((ordinal, entry), outcome) in side
+        .battle_skills
+        .iter()
+        .enumerate()
+        .zip(&read.battle_skills)
+    {
+        let (retained, grid_rows) = outcome.as_ref().ok_or_else(answered)?;
+        if let BattleSkillEntry::Release(release) = entry
+            && release.type_name == "sticky_oil_bomb"
+        {
+            oils.insert(ordinal, (*retained, grid_rows.clone()));
+        }
+    }
+    Ok((exps, oils))
+}
+
+/// Builds one side's `OutcomeSide` from the layout side and recorded readings.
+fn outcome_side(side: &mechcore_document::Side, read: SideReading) -> Result<OutcomeSide, Error> {
+    let answered = || Error::internal("a result was left unanswered with nothing unresolved");
+    let core_damage = read.core_damage.ok_or_else(answered)?;
+    let core_damage = i32::try_from(core_damage)
+        .map_err(|_| Error::internal(format!("core damage {core_damage} is out of range")))?;
+
+    let mut units = Vec::new();
+    for (unit, exp) in side.units.iter().zip(read.exp) {
+        let after = exp.ok_or_else(answered)?;
+        let before = unit.exp.map_or(0, |e| e.current);
+        if after != before {
+            units.push(UnitOutcome {
+                index: unit.index,
+                exp: after,
+                stats: None,
+            });
+        }
+    }
+
+    let mut shields = Vec::new();
+    let mut interceptors = Vec::new();
+    let mut missiles = Vec::new();
+    for (contraption, retained) in side.contraptions.iter().zip(read.contraptions) {
+        let retained = retained.ok_or_else(answered)?;
+        if !retained {
+            match contraption.type_name.as_str() {
+                "shield" => shields.push(ShieldOutcome {
+                    source: ShieldSource::Contraption,
+                    index: Some(contraption.index),
+                    ordinal: None,
+                    retained: false,
+                    stats: None,
+                }),
+                "interceptor" => interceptors.push(InterceptorOutcome {
+                    index: contraption.index,
+                    retained: false,
+                    stats: None,
+                }),
+                "missile" => missiles.push(MissileOutcome {
+                    index: contraption.index,
+                    retained: false,
+                    stats: None,
+                }),
+                other => {
+                    return Err(Error::internal(format!(
+                        "unsupported contraption type {other:?} in outcome"
+                    )));
+                }
+            }
+        }
+    }
+
+    let mut oils = Vec::new();
+    for ((ordinal, entry), outcome) in side
+        .battle_skills
+        .iter()
+        .enumerate()
+        .zip(read.battle_skills)
+    {
+        let (retained, grid_rows) = outcome.ok_or_else(answered)?;
+        let is_shield = matches!(entry, BattleSkillEntry::Standing(Standing::Shield { .. }))
+            || matches!(
+                entry,
+                BattleSkillEntry::Release(release) if release.type_name == "shield_airdrop"
+            );
+        if is_shield {
+            if !retained {
+                shields.push(ShieldOutcome {
+                    source: ShieldSource::BattleSkill,
+                    index: None,
+                    ordinal: Some(ordinal),
+                    retained: false,
+                    stats: None,
+                });
+            }
+            continue;
+        }
+        if let BattleSkillEntry::Release(release) = entry
+            && release.type_name == "sticky_oil_bomb"
+        {
+            oils.push(OilOutcome {
+                ordinal,
+                grid_rows,
+                retained,
+            });
+        }
+    }
+
+    Ok(OutcomeSide {
+        core_damage,
+        score: None,
+        dynamic_score: None,
+        turned_score: None,
+        units,
+        summons: Vec::new(),
+        towers: Vec::new(),
+        constructions: Vec::new(),
+        shields,
+        interceptors,
+        missiles,
+        oils,
+    })
+}
+
+/// What the whole fight shows, beside its first and last snapshots.
+struct Timeline {
+    /// Every shield the fight held at any tick, as it was when first seen.
+    shields: BTreeMap<u64, ShieldState>,
+    expanded: Option<ExpandedEvidence>,
+}
+
+impl Timeline {
+    fn read_expanded(
+        reader: &dyn Recording,
+        opened: &WorldSnapshot,
+        ended: &WorldSnapshot,
+    ) -> Result<Self, Error> {
+        let last = reader.terminal_tick();
+        let mut shields = BTreeMap::new();
+        for shield in &opened.shields {
+            shields.insert(shield.shield_id, shield.clone());
+        }
+        let mut expanded = ExpandedEvidence::default();
+        for tick in FIRST_TICK..=last {
+            let state_owned;
+            let state = if tick == FIRST_TICK {
+                opened
+            } else if tick == last {
+                ended
+            } else {
+                state_owned = scene::snapshot(reader, tick)?;
+                &state_owned
+            };
+            let events = reader.events(tick).map_err(|error| {
+                Error::invalid(format!("recording has no events at tick {tick}: {error}"))
+            })?;
+
+            expanded.record_tick(tick, state, &events.events, reader.identities());
+            if events
+                .events
+                .iter()
+                .any(|e| matches!(e.payload, EventPayload::ShieldCreated { .. }))
+            {
+                for shield in &state.shields {
+                    shields
+                        .entry(shield.shield_id)
+                        .or_insert_with(|| shield.clone());
+                }
+            }
+        }
+
+        Ok(Self {
+            shields,
+            expanded: Some(expanded),
+        })
+    }
+}
+
+/// What every reading of one side is taken against.
+struct Scene<'a> {
+    formations: &'a BTreeMap<u64, (Side, i32)>,
+    opened: &'a WorldSnapshot,
+    ended: &'a WorldSnapshot,
+    identities: &'a Identities,
+}
+
+/// The team a side is recorded under.
+const fn team(side: Side) -> u32 {
+    match side {
+        Side::Blue => 0,
+        Side::Red => 1,
+    }
+}
+
+/// The native scores, recorded after exit independently of combat ticks.
+fn scores(settlement: &crate::Settlement) -> Result<[Option<i64>; 2], Error> {
+    settlement
+        .validate()
+        .map_err(|error| Error::invalid(error.to_string()))?;
+    Ok([
+        Some(i64::from(settlement.teams[0].score)),
+        Some(i64::from(settlement.teams[1].score)),
+    ])
+}
+
+/// Each unit's experience: layout before, recorded settlement after and maximum.
+/// The first snapshot checks the layout pairing; no final value is inferred
+/// from a combat snapshot or truncated by the consumer.
+fn experience(
+    layout: &Layout,
+    side: Side,
+    scene: &Scene,
+    unresolved: &mut Vec<String>,
+) -> Vec<Option<i32>> {
+    let recorded = |snapshot: &WorldSnapshot, formation: u64| {
+        snapshot
+            .formations
+            .iter()
+            .find(|row| row.formation_id == formation)
+            .copied()
+    };
+    let whole = |raw: i64| (raw % ONE == 0).then_some(raw / ONE);
+    let gained = |raw: i64| if raw == -ONE { Some(0) } else { whole(raw) };
+    scene::units_of(layout, side)
+        .iter()
+        .map(|placement| {
+            let at = format!(
+                "{} units index {} ({}) exp",
+                side.name(),
+                placement.index,
+                placement.type_name
+            );
+            let answer = unit_experience(
+                placement,
+                side,
+                scene,
+                &recorded,
+                [&gained, &gained, &whole],
+            );
+            answer
+                .map_err(|reason| unresolved.push(format!("{at}: {reason}")))
+                .ok()
+        })
+        .collect()
+}
+
+fn unit_experience(
+    placement: &mechcore_document::UnitPlacement,
+    side: Side,
+    scene: &Scene,
+    recorded: &dyn Fn(&WorldSnapshot, u64) -> Option<crate::FormationState>,
+    [gained, final_value, whole]: [&dyn Fn(i64) -> Option<i64>; 3],
+) -> Result<i32, String> {
+    let formation = scene
+        .formations
+        .iter()
+        .find(|(_, owner)| **owner == (side, placement.index))
+        .map(|(formation, _)| *formation)
+        .ok_or("no recorded formation is this placement's")?;
+    let (Some(opened), Some(ended)) = (
+        recorded(scene.opened, formation),
+        recorded(scene.ended, formation),
+    ) else {
+        return Err(format!(
+            "formation {formation} has no experience row at the first or the last tick"
+        ));
+    };
+    let level = placement.level.unwrap_or(1);
+    let bar = mechcore_document::experience::full(&placement.type_name, level)
+        .ok_or_else(|| format!("the table holds no bar for level {level}"))?;
+    let before = placement.exp.map_or(0, |exp| exp.current);
+    let to_i32 = |value: i64| i32::try_from(value).ok();
+    let opened_with = gained(opened.experience).and_then(to_i32);
+    if opened_with != Some(before) {
+        return Err(format!(
+            "formation {formation} opens the fight holding {} raw, and the layout says {before}",
+            opened.experience
+        ));
+    }
+    let maximum = whole(ended.max_experience).and_then(to_i32);
+    if maximum != Some(bar) {
+        return Err(format!(
+            "formation {formation}'s bar is {} raw, and level {level}'s is {bar}",
+            ended.max_experience
+        ));
+    }
+    let after = final_value(ended.experience)
+        .and_then(to_i32)
+        .ok_or_else(|| {
+            format!(
+                "formation {formation} ends holding {} raw, which is no experience",
+                ended.experience
+            )
+        })?;
+    if after > bar {
+        return Err(format!(
+            "formation {formation} ends holding {after}, past its bar {bar}, which the build \
+             does not allow"
+        ));
+    }
+    if after < before {
+        return Err(format!(
+            "formation {formation} ends holding {after}, less than the {before} it opened with"
+        ));
+    }
+    Ok(after)
+}
+
+/// Each deployment's retention, from the native final contraption records.
+fn contraptions(layout: &Layout, side: Side, settlement: &crate::Settlement) -> Vec<Option<bool>> {
+    let retained = &settlement.teams[side.seat()].retained_contraptions;
+    scene::side_of(layout, side)
+        .contraptions
+        .iter()
+        .map(|placed| Some(retained.binary_search(&placed.index).is_ok()))
+        .collect()
+}
+
+/// Whether a shield stands at the end and carries into the next round.
+fn stands(ended: &WorldSnapshot, shield: u64) -> bool {
+    ended.shields.iter().any(|standing| {
+        standing.shield_id == shield
+            && standing.round_policy != ShieldRoundPolicy::DestroyAtRoundEnd
+    })
+}
+
+/// Identify each standing object by its layout ordinal, including repeated
+/// releases at exactly the same point.
+fn battle_skills(
+    layout: &Layout,
+    side: Side,
+    scene: &Scene,
+    unresolved: &mut Vec<String>,
+) -> Vec<Option<BattleSkillOutcomeReading>> {
+    let ids = scene.identities;
+    scene::side_of(layout, side)
+        .battle_skills
+        .iter()
+        .enumerate()
+        .map(|(at, entry)| {
+            let answer = match entry_name(entry) {
+                "shield_airdrop" => {
+                    let retained = skill_shield(ids, team(side), at)
+                        .is_some_and(|s| stands(scene.ended, s.shield_id));
+                    Ok((retained, BTreeMap::new()))
+                }
+                "sticky_oil_bomb" if matches!(entry, BattleSkillEntry::Release(_)) => {
+                    oil(scene, side, at)
+                }
+                _ => Ok((true, BTreeMap::new())),
+            };
+            answer
+                .map_err(|reason| {
+                    unresolved.push(format!(
+                        "{} battle_skills[{at}] ({}): {reason}",
+                        side.name(),
+                        entry_name(entry)
+                    ));
+                })
+                .ok()
+        })
+        .collect()
+}
+
+#[must_use]
+pub(crate) fn skill_shield(
+    ids: &Identities,
+    team: u32,
+    ordinal: usize,
+) -> Option<&crate::ShieldIdentity> {
+    let skill = ids
+        .skills
+        .iter()
+        .find(|s| s.team_id == team && s.layout_ordinal as usize == ordinal);
+    ids.shields.iter().find(|s| {
+        s.team_id == team
+            && match s.source {
+                ShieldOrigin::CommanderSkill {
+                    layout_ordinal: Some(at),
+                    ..
+                } => at as usize == ordinal,
+                ShieldOrigin::CommanderSkill {
+                    skill_id: Some(id), ..
+                } => skill.is_some_and(|skill| skill.skill_id == id),
+                _ => false,
+            }
+    })
+}
+
+fn entry_name(entry: &BattleSkillEntry) -> &str {
+    match entry {
+        BattleSkillEntry::Release(release) => &release.type_name,
+        BattleSkillEntry::Standing(Standing::Shield { .. }) => "shield_airdrop",
+        BattleSkillEntry::Standing(Standing::Oil(_)) => "sticky_oil_bomb",
+    }
+}
+
+fn oil(scene: &Scene, side: Side, ordinal: usize) -> Result<BattleSkillOutcomeReading, String> {
+    let ids = scene.identities;
+    let release = ids
+        .skills
+        .iter()
+        .find(|s| s.team_id == team(side) && s.layout_ordinal as usize == ordinal)
+        .ok_or("missing skill identity")?;
+    let mut grid_rows = BTreeMap::new();
+    for terrain in &scene.ended.terrains {
+        if terrain.terrain_type != TerrainType::Oil || terrain.remaining_rounds.unwrap_or(0) == 0 {
+            continue;
+        }
+        let identity = ids
+            .terrains
+            .iter()
+            .find(|t| t.terrain_id == terrain.terrain_id)
+            .ok_or("missing terrain identity")?;
+        let TerrainOrigin::BattleSkill {
+            skill_id,
+            sub_index: point,
+        } = identity.origin
+        else {
+            continue;
+        };
+        if skill_id != release.skill_id {
+            continue;
+        }
+        let rows = match &terrain.grid {
+            None => Vec::new(),
+            Some(grid) if grid.size_x == 12 && grid.size_y == 12 && grid.rows.len() == 12 => {
+                match side {
+                    Side::Blue => grid.rows.clone(),
+                    Side::Red => mechcore_document::rotate_oil_grid_rows(&grid.rows),
+                }
+            }
+            Some(grid) => {
+                return Err(format!(
+                    "point {point}'s grid is {}x{}, and an oil point's is 12x12",
+                    grid.size_x, grid.size_y
+                ));
+            }
+        };
+        if grid_rows.insert(point, rows).is_some() {
+            return Err(format!("point {point} is left twice"));
+        }
+    }
+    Ok((!grid_rows.is_empty(), grid_rows))
+}

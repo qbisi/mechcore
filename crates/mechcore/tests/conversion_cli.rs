@@ -97,7 +97,7 @@ fn synthetic_replay_and_recording_share_the_same_layout_and_simulation() {
 }
 
 #[test]
-fn conversion_options_are_refused_before_acquiring_a_game() {
+fn conversion_options_are_refused() {
     let dir = tempfile::tempdir().unwrap();
     let input = dir.path().join("input.yaml");
     let grbr = dir.path().join("input.grbr");
@@ -108,25 +108,8 @@ fn conversion_options_are_refused_before_acquiring_a_game() {
     converted(&input, "grbr", Some(&grbr), &[]);
     converted(&input, "mcfr", Some(&mcfr), &[]);
     converted(&mcfr, "fight", Some(&fight), &[]);
-    for (source, to) in [
-        (&input, "grbr"),
-        (&grbr, "layout"),
-        (&fight, "layout"),
-        (&mcfr, "fight"),
-        (&mcfr, "layout"),
-        (&mcfr, "grbr"),
-    ] {
-        for backend in ["simulator", "game"] {
-            let answer = run(source, to, Some(&output), &["--backend", backend]);
-            assert_eq!(answer.status.code(), Some(2));
-            assert!(
-                String::from_utf8_lossy(&answer.stderr)
-                    .contains("--backend belongs to a computation")
-            );
-            assert!(!output.exists());
-        }
-    }
     for (source, to, flag, value) in [
+        (&input, "mcfr", "--backend", "game"),
         (&input, "mcfr", "--parallel", "0"),
         (&mcfr, "fight", "--parallel", "2"),
         (&fight, "layout", "--parallel", "2"),
@@ -148,14 +131,6 @@ fn conversion_options_are_refused_before_acquiring_a_game() {
         );
         assert!(!output.exists());
     }
-    let game = run(
-        &input,
-        "mcfr",
-        Some(&output),
-        &["--backend", "game", "--parallel", "2"],
-    );
-    assert_eq!(game.status.code(), Some(2));
-    assert!(!output.exists());
     for source in [&fight, &mcfr] {
         assert_eq!(
             run(source, "match", Some(&output), &[]).status.code(),

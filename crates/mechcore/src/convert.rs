@@ -1,8 +1,8 @@
 //! `convert`: derives a file of another kind from one of these.
 //!
 //! A conversion projects recorded content, transcodes it into another format,
-//! or computes facts by running the fight. [`crate::kind`] names the pairs
-//! and their categories; only computations take a backend.
+//! or computes facts by running the fight in the simulator. [`crate::kind`]
+//! names the pairs and their categories.
 //!
 //! The input is read, never written, and an existing destination is refused
 //! unless the caller says to replace it: a conversion that silently replaced a
@@ -18,8 +18,8 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::cli::{Args, Failure, Format, Outcome, Verdict};
-use crate::kind::{Conversion, Kind};
-use mechcore_simulation::{Parallelism, Record, SimulationInput};
+use crate::kind::{Conversion, Kind, KindExt};
+use mechcore_engine::{Parallelism, Record, SimulationOptions, SimulationResult, simulate_fight};
 
 /// How many unequal leaves to name before counting the rest.
 const FAILURES_SHOWN: usize = 5;
@@ -35,38 +35,8 @@ pub(crate) struct Request {
     pub(crate) force: bool,
     /// Whether to write output documents (`match`, `layout`, `fight`) in expanded form.
     pub(crate) expanded: bool,
-    /// Who fights a computation into a recording.
-    pub(crate) backend: Option<Backend>,
     /// Limit on simulator compute workers for one fight.
     parallel: Option<NonZeroUsize>,
-    /// The instrument channels the game records into it.
-    pub(crate) instrument: Vec<mechcore_protocol::InstrumentChannel>,
-}
-
-/// Who fights a file into a recording: the simulator this binary carries, or
-/// the game, headless, through the Adapter.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum Backend {
-    #[default]
-    Simulator,
-    Game,
-}
-
-impl Backend {
-    /// The backend `--backend` names.
-    ///
-    /// # Errors
-    ///
-    /// Returns a usage failure for a name that is no backend.
-    pub(crate) fn parse(name: &str) -> Result<Self, Failure> {
-        match name {
-            "simulator" => Ok(Self::Simulator),
-            "game" => Ok(Self::Game),
-            other => Err(Failure::usage(format!(
-                "no backend is called {other:?}; the backends are simulator and game"
-            ))),
-        }
-    }
 }
 
 /// What a conversion answers.
@@ -92,12 +62,6 @@ pub(crate) fn run(mut arguments: Args) -> Outcome {
     let round = arguments.parsed::<i32>("--round", "a round number")?;
     let parallel =
         arguments.parsed::<NonZeroUsize>("--parallel", "a positive number of worker threads")?;
-    let backend = arguments
-        .value("--backend")?
-        .map(|name| Backend::parse(&name))
-        .transpose()?;
-    let instrument = crate::game::instrument(&mut arguments)?;
-    let level = crate::acquire::level(&mut arguments)?;
     let profile = arguments.value("--profile")?.map(PathBuf::from);
     let to = arguments
         .value("--to")?
@@ -118,20 +82,10 @@ pub(crate) fn run(mut arguments: Args) -> Outcome {
         round,
         force,
         expanded,
-        backend,
         parallel,
-        instrument,
     };
     let (from, bytes) = Kind::read(&request.input)?;
     validate(&request, from)?;
-    if backend == Some(Backend::Game) {
-        if profile.is_some() {
-            return Err(Failure::usage(
-                "--profile samples this binary's own conversion; the game's is not sampled",
-            ));
-        }
-        return in_game(&request, from, &bytes, level, format);
-    }
     let mut answer = crate::profile::sampled(profile.as_deref(), force, || {
         convert(&request, from, &bytes)
     })?;
@@ -191,23 +145,11 @@ fn validate(request: &Request, from: Kind) -> Result<(), Failure> {
             "--expanded only applies when converting to match, layout or fight",
         ));
     }
-    if request.backend.is_some() && how != Conversion::Computation {
-        return Err(Failure::usage(
-            "--backend belongs to a computation; this conversion runs no fight",
-        ));
-    }
     if request.parallel.is_some()
-        && (how != Conversion::Computation
-            || !matches!(request.to, Kind::Mcfr | Kind::Fight)
-            || request.backend == Some(Backend::Game))
+        && (how != Conversion::Computation || !matches!(request.to, Kind::Mcfr | Kind::Fight))
     {
         return Err(Failure::usage(
             "--parallel applies only when the simulator computes a fight or mcfr",
-        ));
-    }
-    if !request.instrument.is_empty() && request.backend != Some(Backend::Game) {
-        return Err(Failure::usage(
-            "--instrument records what the game did; it takes --backend game",
         ));
     }
     if request.seed.is_some() && from != Kind::Layout {
@@ -228,18 +170,10 @@ fn validate(request: &Request, from: Kind) -> Result<(), Failure> {
             "--round selects one GRBR or match round for layout, fight or mcfr",
         ));
     }
-    if request.output.is_none()
-        && (matches!(request.to, Kind::Grbr | Kind::Match)
-            || request.backend == Some(Backend::Game))
-    {
+    if request.output.is_none() && matches!(request.to, Kind::Grbr | Kind::Match) {
         return Err(Failure::usage(format!(
-            "converting to {}{} writes a file; name it after the input",
-            request.to.name(),
-            if request.backend == Some(Backend::Game) {
-                " with the game"
-            } else {
-                ""
-            }
+            "converting to {} writes a file; name it after the input",
+            request.to.name()
         )));
     }
     if let Some(output) = request.output.as_deref().filter(|output| output.exists()) {
@@ -285,18 +219,9 @@ fn convert(request: &Request, from: Kind, bytes: &[u8]) -> Result<Answer, Failur
             request.expanded,
         ),
         (_, Kind::Mcfr | Kind::Fight) => {
-            let current_layout = from == Kind::Layout
-                && mechcore_document::upgrade::peek_build(bytes).is_ok_and(|stated| {
-                    mechcore_document::upgrade::is_current_build(stated.as_deref())
-                });
-            let input = if current_layout {
-                SimulationInput::from_yaml(&request.input, bytes)
-                    .map_err(|error| Failure::unsimulated(&error))?
-            } else {
-                SimulationInput::from_projection(&request.input, projected(request, from, bytes)?)
-                    .map_err(|error| Failure::failed(error.to_string()))?
-            };
-            compute(request, input)
+            let allow_generated_seed = from == Kind::Layout;
+            let layout = projected(request, from, bytes)?;
+            compute(request, &layout, allow_generated_seed)
         }
         _ => unreachable!("every pair the kind table names is converted here"),
     }
@@ -304,9 +229,19 @@ fn convert(request: &Request, from: Kind, bytes: &[u8]) -> Result<Answer, Failur
 
 /// Give a single conversion its own pool only when requested. The kernels
 /// use the same work thresholds as RPC, with just one active fight.
-fn compute(request: &Request, input: SimulationInput<'_>) -> Result<Answer, Failure> {
+fn compute(
+    request: &Request,
+    layout: &mechcore_document::Layout,
+    allow_generated_seed: bool,
+) -> Result<Answer, Failure> {
     let run = |parallelism| {
-        let simulate = |record: Record<'_>| input.run(record, request.seed, parallelism);
+        let mut options = SimulationOptions::default()
+            .with_seed(request.seed)
+            .with_parallelism(parallelism);
+        if allow_generated_seed {
+            options = options.allow_generated_seed();
+        }
+        let simulate = |record: Record<'_>| simulate_fight(layout, record, &options);
         let output = request.output.as_deref();
         if request.to == Kind::Mcfr {
             recording(simulate, output)
@@ -348,28 +283,16 @@ fn projected(
     bytes: &[u8],
 ) -> Result<mechcore_document::Layout, Failure> {
     match from {
-        Kind::Layout => {
-            let stated = mechcore_document::upgrade::peek_build(bytes).map_err(Failure::refused)?;
-            if mechcore_document::upgrade::is_current_build(stated.as_deref()) {
-                mechcore_document::parse_yaml(bytes).map_err(Failure::refused)
-            } else {
-                mechcore_document::upgrade::upgrade_layout(bytes).map_err(Failure::refused)
+        Kind::Layout | Kind::Fight | Kind::Match => {
+            let projected =
+                mechcore_document::project::layout_from_document(from, bytes, request.round)
+                    .map_err(Failure::refused)?;
+            for warning in &projected.warnings {
+                eprintln!("warning: {warning}");
             }
-        }
-        Kind::Fight => {
-            let stated = mechcore_document::upgrade::peek_build(bytes).map_err(Failure::refused)?;
-            if mechcore_document::upgrade::is_current_build(stated.as_deref()) {
-                mechcore_document::fight::parse_yaml(bytes)
-                    .map(|fight| mechcore_document::fight::project(&fight))
-                    .map_err(Failure::refused)
-            } else {
-                mechcore_document::upgrade::upgrade_fight_input(bytes)
-                    .map(|input| input.layout)
-                    .map_err(Failure::refused)
-            }
+            Ok(projected.layout)
         }
         Kind::Mcfr => Ok(crate::outcome::open(&request.input)?.layout().clone()),
-        Kind::Match => match_layout(bytes, request.round),
         Kind::Grbr => {
             let selected = mechcore_document::record::select_round(bytes, request.round)
                 .map_err(Failure::refused)?;
@@ -586,94 +509,16 @@ fn layout_to_replay(
 }
 
 /// Writes the layout a round's fight starts from.
-///
-/// A round's decisions applied to the position it opened with, and that
-/// position projected: it is how a fight is run again without a recording
-/// being kept of one, which is why a match keeps none.
 pub(crate) fn match_layout(
     bytes: &[u8],
     round: Option<i32>,
 ) -> Result<mechcore_document::Layout, Failure> {
-    let stated_build = mechcore_document::upgrade::peek_build(bytes).map_err(Failure::refused)?;
-    if !mechcore_document::upgrade::is_current_build(stated_build.as_deref()) {
-        let upgraded = mechcore_document::upgrade::upgrade_match_turn(bytes, round)
-            .map_err(Failure::refused)?;
-        let turn = upgraded
-            .game
-            .turns
-            .first()
-            .ok_or_else(|| Failure::refused("this match holds no deployment round"))?;
-        let catalog = mechcore_document::CompiledCatalog::embedded().map_err(Failure::failed)?;
-        return project_match(
-            &catalog.economy,
-            &turn.state,
-            &turn.actions,
-            turn.round,
-            upgraded.game.map_id,
-            upgraded.game.seed,
-        )
-        .map(|deployment| deployment.layout)
-        .map_err(Failure::refused);
-    }
-    let stated = mechcore_document::opening::stated(bytes)
-        .map_err(Failure::refused)?
-        .ok_or_else(|| Failure::refused("the document names itself a match and holds none"))?;
-    let round = round
-        .or_else(|| {
-            stated
-                .turns
-                .iter()
-                .map(|turn| turn.round)
-                .filter(|round| *round > 0)
-                .max()
-        })
-        .ok_or_else(|| Failure::refused("this match holds no deployment round"))?;
-    let turn = stated
-        .turns
-        .iter()
-        .find(|turn| turn.round == round)
-        .ok_or_else(|| {
-            Failure::refused(format!(
-                "this match holds no round {round}; it holds {} of them",
-                stated.turns.len()
-            ))
-        })?;
-    mechcore_document::economy::require_current_build(Some(&stated.build))
-        .map_err(Failure::refused)?;
-    let catalog = mechcore_document::CompiledCatalog::embedded().map_err(Failure::failed)?;
-    let economy = &catalog.economy;
-    // What declining this round's offer pays is the deal's to say, and a
-    // decision that declined one cannot be applied without it.
-    mechcore_document::opening::verify(economy, &stated)
-        .and_then(|opening| mechcore_document::reinforcement::verify(economy, &stated, &opening))
-        .map_err(Failure::refused)?;
-    project_match(
-        economy,
-        &turn.state,
-        &turn.actions,
-        round,
-        stated.map_id,
-        stated.seed,
-    )
-    .map(|deployment| deployment.layout)
-    .map_err(Failure::refused)
-}
-
-/// The shared match-to-layout path used by conversion and live settlement.
-pub(crate) fn project_match(
-    economy: &mechcore_document::economy::Economy,
-    opening: &mechcore_document::r#match::State,
-    actions: &mechcore_document::r#match::TurnActions,
-    round: i32,
-    map_id: i32,
-    seed: i32,
-) -> Result<mechcore_document::project::Deployment, String> {
-    let deployment =
-        mechcore_document::project::deployment(economy, opening, actions, round, map_id, seed)?;
-    for warning in &deployment.warnings {
+    let projected =
+        mechcore_document::project::match_layout_bytes(bytes, round).map_err(Failure::refused)?;
+    for warning in &projected.warnings {
         eprintln!("warning: {warning}");
     }
-    Ok(deployment)
+    Ok(projected.layout)
 }
 
 /// A projected layout on standard output or written to a destination.
@@ -712,14 +557,11 @@ fn written_layout(
 /// one is written beside it and moved over it once the fight has run: a fight
 /// that is refused leaves the old file as it was.
 fn recording(
-    run: impl FnOnce(
-        Record<'_>,
-    ) -> Result<mechcore_simulation::SimulationResult, mechcore_simulation::Error>,
+    run: impl FnOnce(Record<'_>) -> mechcore_engine::Result<SimulationResult>,
     output: Option<&Path>,
 ) -> Result<Answer, Failure> {
-    let simulate = |at: Option<&Path>| {
-        run(at.map_or(Record::Hash, Record::File)).map_err(|error| Failure::unsimulated(&error))
-    };
+    let simulate =
+        |at: Option<&Path>| run(at.map_or(Record::Hash, Record::File)).map_err(Failure::from);
     let Some(output) = output.filter(|output| output.exists()) else {
         return report(&simulate(output)?, None);
     };
@@ -742,75 +584,6 @@ fn recording(
     report(&result, None)
 }
 
-/// Prepare the native recording before acquiring a game. GRBR stays a native
-/// replay; every other input is installed from the shared layout projection.
-fn recorded(
-    request: &Request,
-    from: Kind,
-    bytes: &[u8],
-    output: PathBuf,
-) -> Result<crate::game::Record, Failure> {
-    if from == Kind::Grbr {
-        let selected = mechcore_document::record::select_round(bytes, request.round)
-            .map_err(Failure::refused)?;
-        let grbr = std::fs::canonicalize(&request.input).map_err(|error| {
-            Failure::refused(format!("cannot read {}: {error}", request.input.display()))
-        })?;
-        return Ok(crate::game::Record::Replay {
-            grbr,
-            round: selected.round,
-            output,
-            instrument: request.instrument.clone(),
-        });
-    }
-    let layout = serde_json::to_value(projected(request, from, bytes)?)
-        .map_err(|error| Failure::failed(format!("cannot write the projected layout: {error}")))?;
-    Ok(crate::game::Record::Layout {
-        layout,
-        seed: request.seed,
-        output,
-        instrument: request.instrument.clone(),
-    })
-}
-
-/// Record once, keeping its MCFR or extracting the fight it decided.
-fn in_game(request: &Request, from: Kind, bytes: &[u8], level: u8, format: Format) -> Outcome {
-    let output = request
-        .output
-        .as_ref()
-        .ok_or_else(|| Failure::usage("the game needs an output file"))?;
-    if request.to == Kind::Mcfr {
-        return crate::game::record_attached(
-            recorded(request, from, bytes, output.clone())?,
-            request.force,
-            level,
-        );
-    }
-    let directory = tempfile::tempdir()
-        .map_err(|error| Failure::failed(format!("cannot stage the recording: {error}")))?;
-    let staged = directory.path().join("recording.mcfr");
-    let record = recorded(request, from, bytes, staged.clone())?;
-    crate::game::with_game(level, async |session| record.run(session, true).await)??;
-    match written(
-        if request.expanded {
-            crate::outcome::fight_expanded(&staged)?
-        } else {
-            crate::outcome::fight(&staged)?
-        },
-        Some(output),
-        request.expanded,
-    )? {
-        Answer::Report {
-            text: Some(text), ..
-        } if format == Format::Text => {
-            println!("{text}");
-        }
-        Answer::Report { value, .. } => crate::cli::emit(&value, format)?,
-        Answer::Document(_) => unreachable!("writing a fight to a file answers a report"),
-    }
-    Ok(Verdict::Yes)
-}
-
 /// The fight document the simulator fights a layout into: `simulate` keeps
 /// the recording in memory, as it is told to, and the recording is read as
 /// `mcfr` to `fight` reads one on disk.
@@ -823,13 +596,10 @@ fn in_game(request: &Request, from: Kind, bytes: &[u8], level: u8, format: Forma
 /// Returns a refusal naming what the simulator does not fight, or what the
 /// recording does not answer.
 pub(crate) fn fought(
-    simulate: impl FnOnce(
-        Record<'static>,
-    )
-        -> Result<mechcore_simulation::SimulationResult, mechcore_simulation::Error>,
+    simulate: impl FnOnce(Record<'static>) -> mechcore_engine::Result<SimulationResult>,
     expanded: bool,
 ) -> Result<mechcore_document::Fight, Failure> {
-    let simulated = simulate(Record::Memory).map_err(|error| Failure::unsimulated(&error))?;
+    let simulated = simulate(Record::Memory)?;
     let recording = simulated
         .recording
         .ok_or_else(|| Failure::failed("the simulator kept no recording of the fight"))?;
@@ -871,58 +641,4 @@ fn written(
             output.display()
         )),
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_game_keeps_native_replays_even_when_projection_refuses_their_commands() {
-        let plan = mechcore_document::compile(&serde_json::json!({
-            "kind": "layout", "round": 2, "seed": 7,
-            "blue": {"units": [{"name": "marksman", "index": 0,
-                "position": {"x": 0, "y": -50}, "source": "joined"}]},
-            "red": {"units": [{"name": "arclight", "index": 0,
-                "position": {"x": 0, "y": -50}}]}
-        }))
-        .unwrap();
-        let mut bytes =
-            mechcore_document::layout_replay::layout_replay(&plan, mechcore_document::game_build())
-                .unwrap();
-        let at = bytes
-            .windows(11)
-            .position(|entry| entry == b"MAD_AddUnit")
-            .unwrap();
-        bytes[at] = b'B';
-        let file = tempfile::NamedTempFile::new().unwrap();
-        std::fs::write(file.path(), &bytes).unwrap();
-        let request = Request {
-            input: file.path().to_owned(),
-            to: Kind::Mcfr,
-            output: None,
-            seed: None,
-            round: None,
-            force: false,
-            expanded: false,
-            backend: Some(Backend::Game),
-            parallel: None,
-            instrument: Vec::new(),
-        };
-        assert!(projected(&request, Kind::Grbr, &bytes).is_err());
-        let output = PathBuf::from("native.mcfr");
-        match recorded(&request, Kind::Grbr, &bytes, output.clone()).unwrap() {
-            crate::game::Record::Replay {
-                grbr,
-                round,
-                output: actual,
-                ..
-            } => {
-                assert_eq!(grbr, std::fs::canonicalize(file.path()).unwrap());
-                assert_eq!(round, 2);
-                assert_eq!(actual, output);
-            }
-            _ => panic!("a native replay must not be staged as a projected layout"),
-        }
-    }
 }

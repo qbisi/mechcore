@@ -202,7 +202,7 @@ fn convert_to_state(
         }
         Value::String(text) => {
             let bytes = text.as_bytes();
-            let kind = Kind::of(bytes)
+            let kind = mechcore_document::identify(bytes)
                 .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?;
             match kind {
                 Kind::State => {
@@ -279,7 +279,7 @@ fn convert_to_layout(
         }
         Value::String(text) => {
             let bytes = text.as_bytes();
-            let kind = Kind::of(bytes)
+            let kind = mechcore_document::identify(bytes)
                 .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?;
             if kind != Kind::Match && params.round.is_some() {
                 return Err(RpcError::invalid_params(
@@ -358,7 +358,7 @@ fn convert_to_fight(
         }
         Value::String(text) => {
             let bytes = text.as_bytes();
-            let kind = Kind::of(bytes)
+            let kind = mechcore_document::identify(bytes)
                 .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?;
             if kind != Kind::Fight {
                 return Err(RpcError::from_failure(
@@ -403,8 +403,8 @@ fn convert_to_match(
         ));
     };
     let bytes = text.as_bytes();
-    let kind =
-        Kind::of(bytes).map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?;
+    let kind = mechcore_document::identify(bytes)
+        .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?;
     if kind != Kind::Match {
         return Err(RpcError::from_failure(
             "convert",
@@ -804,7 +804,7 @@ pub(crate) fn run_simulate(
     params: Option<Value>,
     refs: &RefStore,
     cancel: &AtomicBool,
-    parallelism: mechcore_simulation::Parallelism,
+    parallelism: mechcore_engine::Parallelism,
 ) -> Result<Value, RpcError> {
     if cancel.load(Ordering::Relaxed) {
         return Err(RpcError::cancelled("simulate"));
@@ -828,7 +828,7 @@ pub(crate) fn run_simulate(
         params.until.as_ref(),
         Some(Value::Object(map)) if map.get("tick").and_then(Value::as_u64) == Some(0)
     );
-    let plan = mechcore_simulation::ObservationPlan::parse(params.until, params.collect)
+    let plan = mechcore_engine::ObservationPlan::parse(params.until, params.collect)
         .map_err(|e| RpcError::invalid_params("simulate", Failure::usage(e)))?;
 
     let ctx = resolve_context(params.context, refs, "simulate")?;
@@ -935,7 +935,7 @@ impl ComputeJob {
     fn execute(
         self,
         cancel: &AtomicBool,
-        parallelism: mechcore_simulation::Parallelism,
+        parallelism: mechcore_engine::Parallelism,
     ) -> Result<Value, RpcError> {
         match self {
             Self::Convert { params } => run_convert(params, cancel),
@@ -986,11 +986,11 @@ impl ComputeRuntime {
         }
     }
 
-    fn parallelism(&self) -> mechcore_simulation::Parallelism {
+    fn parallelism(&self) -> mechcore_engine::Parallelism {
         if self.max_threads <= 1 {
-            mechcore_simulation::Parallelism::Serial
+            mechcore_engine::Parallelism::Serial
         } else {
-            mechcore_simulation::Parallelism::Adaptive {
+            mechcore_engine::Parallelism::Adaptive {
                 active_jobs: Arc::clone(&self.active_jobs),
                 max_threads: self.max_threads,
             }

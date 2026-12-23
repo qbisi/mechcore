@@ -3,20 +3,23 @@
 Stateless Rust facade over `mechcore`'s rules, simulation, settlement, and
 timeline projection layers.
 
-Both the `mechcore` CLI and external Rust hosts (such as a Tauri desktop app)
-consume this crate for:
+The `mechcore` CLI and external Rust hosts use this crate for
 
 - active `GAME_VERSION` catalog access (`catalog`),
-- content-based document recognition and match projection (`document`),
-- stateless deployment action validation, state transitions, and round-by-round
-  match progression (`state`),
-- cancellable battle simulation, zero-tick deployment previews, and settlement
-  outcome extraction (`simulate`, `outcome`), and
-- HTML-free playback `Timeline` assembly simulated from layouts, fights,
-  matches, and native replays (`timeline`).
+- content-based document recognition, layout parsing, and match projection (`document`),
+- non-combat deterministic rules re-exported from `mechcore-document` (`rules`:
+  `ShopPrice`, `BoardGeometry`, `SideDeployer`, commander-skill area legality,
+  and `evaluate_match_result`),
+- stateless deployment validation (`StateContext`), cross-round combat
+  advancement (`advance`), and round-by-round 1v1 match progression (`MatchGame`)
+  (`state`),
+- cancellable battle simulation, recording comparison, zero-tick deployment
+  previews, and settlement outcome extraction (`simulate`, `outcome`), and
+- optional HTML-free playback `Timeline` assembly (`timeline`, gated by the
+  `timeline` Cargo feature; native GRBR session support is gated by `convert`).
 
 [engine.md](../../docs/spec/engine/engine.md) holds the facade interface contract,
 and [timeline.md](../../docs/spec/engine/timeline.md) holds the `Timeline` output
 format specification.
 This crate carries no CLI parsing, no HTTP server, no SQLite query engine, no
-macOS Adapter IPC, and no embedded web assets.
+live-game IPC, and no embedded web assets.

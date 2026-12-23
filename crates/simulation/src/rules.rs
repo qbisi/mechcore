@@ -1563,7 +1563,7 @@ pub(crate) fn metres_q32(value: f64) -> i64 {
     quantize_i64(value, 4_294_967_296.0)
 }
 
-/// The `FPoint` raw a decimal `scripts/extract` wrote as the shortest whose
+/// The `FPoint` raw encoded by the shortest catalog decimal whose
 /// Q32.32 truncation is that raw.
 #[allow(clippy::cast_possible_truncation)]
 pub(crate) fn readable_q32(value: f64) -> i64 {

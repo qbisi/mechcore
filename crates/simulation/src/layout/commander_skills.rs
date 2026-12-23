@@ -1,6 +1,6 @@
 //! What a layout's battle skills do once released.
 //!
-//! `scripts/extract/extract-commander-skill-effects.py` supplies each
+//! The active catalog supplies each
 //! `commander_skills` entry's `effect` in [`BuildCatalog`].
 //! `docs/rules/battle_skill.md` describes the supported effects.
 

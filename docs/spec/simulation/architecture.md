@@ -15,11 +15,8 @@ at a time. Where the build's structure and a convenient structure disagree, the
 build wins and the reason is written down.
 
 **What the evidence covers.** The structure here is read from the local
-decompilation index, the `index.sqlite` that `scripts/decomp/decompile.py` builds
-under `work/decomp/<version>/`: the types, methods and call edges Cpp2IL
-produces.
-[`scripts/decomp/fight-structure.py`](../../../scripts/decomp/fight-structure.py) regenerates
-every list and table below from it. The index carries **no method bodies**, so
+decompilation index of types, methods and call edges produced by Cpp2IL.
+The index carries **no method bodies**, so
 what it establishes is membership and call edges — which type exists, what it
 owns, what it calls. It does not establish arithmetic, branch conditions, or
 the order of calls inside a body. Every statement below is one of the first
@@ -432,7 +429,7 @@ beside the recordings under `tests/construction/`.
 
 **How it was held to the game.** Two captures of every unit pairing, each
 unit's `vs-*.yaml` under `tests/`, are the oracle: each unit's skill state and attack phase per tick
-(`scripts/record-fights.py --instrument target_refs`), and every `Check` call with the
+(the `target_refs` channel), and every `Check` call with the
 skill's lock and attack target on either side of it (the
 `skill_attackable_checker` channel). Grouped skills use the same checker
 per slot, with the siblings' lock holdings and each slot's own range. The
@@ -504,8 +501,7 @@ filling modules rather than by editing the kernel:
 | the recording's columns | the observable result of the layers working together, per tick |
 
 A module that is not implemented is present, claims its fields, and refuses
-them, and [`scripts/corpus/verify-matches.py`](../../../scripts/corpus/verify-matches.py)
-reports a corpus round the simulator refuses with the refusal.
+them explicitly so a corpus run can report the affected round and reason.
 
 ## Determinism invariants
 

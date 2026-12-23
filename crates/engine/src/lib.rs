@@ -18,23 +18,37 @@ pub mod catalog;
 pub mod document;
 pub mod error;
 pub mod outcome;
-mod outcome_stats;
-mod scene;
 pub mod side;
 pub mod simulate;
 pub mod state;
+#[cfg(feature = "timeline")]
 pub mod timeline;
 
-pub use document::{DocumentKind, identify, project_match, read_file};
+pub use document::{DocumentKind, fight_to_json, identify, parse_layout, project_match, read_file};
 pub use error::{Error, ErrorKind, Result};
+pub use mechcore_document::{
+    CompiledCatalog, Fight, Layout,
+    r#match::{Action, Match, MatchFormat, TurnActions},
+    rules::{
+        self, BoardGeometry, ShopPrice, SideDeployer, battle_skill_area_legal,
+        evaluate_match_result, formation_upgrade_price, unit_shop_price,
+        validate_battle_skill_area,
+    },
+    standalone::StandaloneState,
+};
 pub use side::Side;
+#[cfg(feature = "archive")]
+pub use simulate::compare_recording;
 pub use simulate::{
-    ObservationOutput, fight_outcome, preview_layout, simulate_observed, simulate_recording,
+    ObservationOutput, ObservationPlan, Parallelism, Record, SimulationComparison,
+    SimulationOptions, SimulationResult, fight_outcome, preview_layout, simulate as simulate_fight,
+    simulate_observed, simulate_recording,
 };
 pub use state::{
     ActActions, ActResult, AdvanceOptions, AdvanceResult, MatchGame, MatchOptions, StateContext,
     StatelessAdvance, advance,
 };
+#[cfg(feature = "timeline")]
 pub use timeline::{
     AppliedDeploymentSkill, AttackCycle, BuffSpan, Building, BuildingCategory, ComputedRound,
     ControlSpan, Deployment, DeploymentGeometry, DeploymentSkillKind, EquippedItem,
@@ -44,5 +58,6 @@ pub use timeline::{
     RoundSpec, Shield, SkillPathKind, SkillRole, SkillSlotMeta, SkillSlotStatus, SkillStateSpan,
     SkillTargetSpan, SkillTiming, Stance, StatisticTrack, SweepStroke, TargetSpan, TeamSpan,
     Terrain, TickSpan, Timeline, TimelineEvent, TimelineEventPayload, Unit, UnitSpan,
-    WeaponRotationTrack, compute_round, prepare_session, timeline_from_recording,
+    WeaponRotationTrack, compute_round, compute_round_cancellable, prepare_session,
+    timeline_from_recording,
 };

@@ -84,7 +84,7 @@ are laid out facing `+z` and turned with the formation's facing: none for
 blue's main region, half a turn for red's, and a quarter turn on a flank,
 where a formation faces the middle, `+x` on the world's left flank and `-x` on
 its right, whichever side stands there. Jitter constants, member RNG, update order, and identity allocation
-are kernel mechanisms. The Adapter assigns deployment IDs at
+are kernel mechanisms. The live-game recorder assigns deployment IDs at
 `S(0)` by team, world `z`, then world `x`. The formation's member list
 retains native slot order. Units born during the first update follow every
 deployment and have no native formation. See the
@@ -176,7 +176,7 @@ an unsupported formation generator or attack path is refused.
 ## Normal form
 
 Each catalog has one row per unit, keyed by canonical snake-case name.
-The [generator](../../../scripts/extract/build-catalog.py) writes keys in
+Catalog keys appear in
 ascending name order. Names and numeric IDs are unique within a build.
 
 Array order carries meaning. Weapon `indices` and corresponding `arcs`

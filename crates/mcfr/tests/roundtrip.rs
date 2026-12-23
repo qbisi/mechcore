@@ -1333,7 +1333,7 @@ fn only_explicit_ownerless_releases_require_missile_identities() {
     let (layout, mut snapshot, ids, events) = sentry(2);
     let mut writer =
         McfrWriter::create(&path, Producer::Game, game_build(), &context(), &layout).unwrap();
-    // The adapter may first observe a projectile in the snapshot, without a release hook.
+    // The live-game recorder may first observe a projectile in the snapshot, without a release hook.
     let mut first = snapshot.clone();
     first.projectiles[0].projectile_id = 1;
     snapshot.projectiles.insert(0, first.projectiles[0].clone());

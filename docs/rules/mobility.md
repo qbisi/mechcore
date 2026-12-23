@@ -55,7 +55,7 @@ as a round opens can already read 1.
   an earlier round may not: every recorded move of this version's corpus is of a
   unit the rule lets move, in matches
   that fit the Module and matches that research a Jump Drive:
-  `scripts/corpus/verify-matches.py`.
+  `mechcore-tools/scripts/corpus/verify-matches.py`.
 
 ### Read
 

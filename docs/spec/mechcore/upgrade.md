@@ -20,7 +20,7 @@
 
 - **不恢复历史版本的战斗模拟一致性**：`mechcore` 仅内嵌当前 `GAME_VERSION` 一份静态目录与模拟规则，不保留旧版本战斗数值或旧版本发牌校验；
 - **不兼容旧版 Base64url `tech_loadout` 位图**：`tech_loadout` 仅接受 `"full"` 或 `{unit: [tech, ...]}` 映射，不再解码或输出 Base64url 字符串；
-- **不改写历史 `source: game` 真机钉住证据**：由模拟器重演算产生的升级版 `fight` 一律标注 `source: simulator`；若需针对新版本真机重新钉住夹具，须使用 `mechcore verify --backend game --update`。
+- **不改写历史 `source: game` 真机钉住证据**：由模拟器重演算产生的升级版 `fight` 一律标注 `source: simulator`；若需针对新版本真机重新钉住夹具，须在新版本真机上重新录制。
 
 ---
 

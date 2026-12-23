@@ -61,7 +61,7 @@ impl Simulation {
             let amount = q32_mul(life << 32, source.rate_q32) >> 32;
             let stroke = match target {
                 FightActorRef::Unit(id) => {
-                    // This OnHitted raises no hit event, so the Adapter's
+                    // This OnHitted raises no hit event, so the live-game recorder's
                     // last-damage attribution still names the preceding hit.
                     self.land(id, None, (amount, amount, false), events)?
                 }

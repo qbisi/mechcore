@@ -1,5 +1,3 @@
-use std::{fs, path::Path};
-
 use mechcore_document::{NativeFormation, SidePlan};
 
 mod commander_skills;
@@ -208,37 +206,30 @@ impl CompiledLayout {
     }
 }
 
-pub(crate) fn read_file(path: &Path) -> Result<Vec<u8>> {
-    fs::read(path).map_err(|error| {
-        Error::new(format!("failed to read {}: {error}", path.display()))
-            .context(format!("cannot simulate layout {}", path.display()))
-    })
-}
-
-/// A layout held in memory, compiled and kept in its normal form.
-///
-/// A caller that has the document rather than a file on disk says so, and its
-/// errors then name what is wrong with the layout rather than where it was
-/// read from.
-pub(crate) fn read(
-    bytes: &[u8],
-    catalog: &crate::SimulationCatalog,
-) -> Result<(Option<i32>, CompiledLayout, mechcore_document::Layout)> {
-    prepare(
-        mechcore_document::parse_yaml(bytes).map_err(Error::new)?,
-        catalog,
-    )
-}
-
-/// Compile the same normal form that goes into the recording. The original
-/// document must have passed static validation before defaults are removed.
+/// Validates the original layout before normalization strips defaults,
+/// normalizes the compiled plan's unordered collections once, and returns
+/// the canonical normal-form layout for the recording without compiling twice.
 pub(crate) fn prepare(
     parsed: mechcore_document::Layout,
     catalog: &crate::SimulationCatalog,
 ) -> Result<(Option<i32>, CompiledLayout, mechcore_document::Layout)> {
-    let parsed = parsed.normalized();
-    let (seed, layout) = compile_deployment(parsed.clone(), catalog, false)?;
-    Ok((seed, layout, parsed))
+    if parsed.game_build != catalog.build() {
+        return Err(Error::new(format!(
+            "layout is written against game build {}, and simulation catalog is {}",
+            parsed.game_build,
+            catalog.build()
+        )));
+    }
+    let mut plan = mechcore_document::compile_layout(parsed.clone()).map_err(Error::new)?;
+    for side in [&mut plan.blue, &mut plan.red] {
+        side.techs.units.sort_unstable();
+        side.energy_tower_skills.sort_unstable();
+        for area in &mut side.standing_oil {
+            area.normalize_grid_rows();
+        }
+    }
+    let (seed, layout) = compile_plan_with_units(&plan, &catalog.config.units, catalog)?;
+    Ok((seed, layout, parsed.normalized()))
 }
 
 #[cfg(test)]
@@ -367,10 +358,6 @@ pub(crate) fn compile_deployment(
     compile_deployment_with_units(layout, &catalog.config.units, catalog, preview)
 }
 
-#[allow(
-    clippy::too_many_lines,
-    reason = "compiles each admitted layout component through its existing owner"
-)]
 fn compile_deployment_with_units(
     layout: mechcore_document::Layout,
     units: &UnitConfigs,
@@ -390,6 +377,18 @@ fn compile_deployment_with_units(
         mechcore_document::compile_layout(layout)
     }
     .map_err(Error::new)?;
+    compile_plan_with_units(&plan, units, catalog)
+}
+
+#[allow(
+    clippy::too_many_lines,
+    reason = "compiles each admitted layout component through its existing owner"
+)]
+fn compile_plan_with_units(
+    plan: &mechcore_document::Plan,
+    units: &UnitConfigs,
+    catalog: &crate::SimulationCatalog,
+) -> Result<(Option<i32>, CompiledLayout)> {
     let loadouts = Loadouts::from_catalog(catalog);
     let table = &catalog.constructions;
     let contraptions = &catalog.contraptions;

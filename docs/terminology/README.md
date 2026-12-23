@@ -19,7 +19,7 @@ so readers can map each concept to the English name in the code.
 
 A generated table is the game's official English and Simplified Chinese
 names, from the build's catalog under [`catalogs/`](../../catalogs/README.md), and
-`scripts/extract/name-tables.py` writes it between its markers;
+`mechcore-tools/scripts/extract/name-tables.py` writes it between its markers;
 `scripts/check/check-docs.py` fails when one is stale. A name the game gives
 is never translated by hand.
 

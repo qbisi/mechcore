@@ -26,7 +26,7 @@ RVO's private double buffers, neighbour lists and VO lists are inputs to
 nothing. They appear in no layout and in no hashed table of a recording, and a
 simulator recomputes them from the publicly restorable unit, building and
 movement state. The RVO instrument channels observe them
-([adapter.md](../adapter/adapter.md#record_replay_round)).
+([MCFR](../mcfr/mcfr.md#仪表盘通道)).
 
 A map's neutral `FightCrystal`s are the map's, not a Training Ground artefact to
 be deleted. `layout.map_id` selects the map, and the kernel puts every crystal of

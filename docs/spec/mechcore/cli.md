@@ -3,27 +3,21 @@
 ## Scope
 
 This contract defines the surface of the `mechcore` binary: the verbs it holds
-over files, the namespaces it holds for what outlives one command, what each
-operation takes and answers, how a result is written, and what an exit code
-means. Commands and [shell lines](#shell) share the same syntax.
+over files, what each operation takes and answers, how a result is written, and
+what an exit code means.
 
 What an operation means is not here. A decision's effect on a position is the
 [action](../document/action.md) and [state](../document/state.md) specs, a
 layout's shape is [layout.md](../document/layout.md), the stateless JSON-RPC
 engine protocol is [rpc.md](rpc.md), single-problem bot solving is
 [solve.md](solve.md), continuous arena hosting is [arena.md](arena.md),
-cross-version document migration is [upgrade.md](upgrade.md), the
-wire protocol behind the `game` namespace is [adapter.md](../adapter/adapter.md),
-how a process acquires the game is [session.md](session.md). What the game
+cross-version document migration is [upgrade.md](upgrade.md). What the game
 itself decides is [`docs/rules/`](../../rules), beside the build catalogs in
 [`catalogs/`](../../../catalogs/README.md) that the binary carries and computes with. This
 document says how each operation is invoked and what comes back.
 
 A match played here is a match of standard 1v1 as the documents describe it,
 played by the rules this binary carries and fought by the simulator it carries.
-The game is driven, never asked to decide: if a running game ever gains the
-operations to take a player's decisions, that is another contract and not a
-second engine behind this one.
 
 A match header always writes its game version as `build`, and layouts and
 fights carry `game_build` when it differs from `GAME_VERSION`. The binary embeds
@@ -51,12 +45,7 @@ mechcore <namespace> <verb> [operands] [--options]
 Four rules decide which of the two a command is and what it means.
 
 **A namespace exists only for something whose state outlives a single operation.**
-Two do:
-
-| Namespace | Its object |
-| --- | --- |
-| `arena` | players, and the in-memory matches it runs them through |
-| `game` | the running game process, and the session that holds it |
+The `arena` namespace manages players and their in-memory matches.
 
 **An operation on files is a top-level verb, and a verb has one meaning across
 every kind it takes.** The kind is read from the content, never from a flag or
@@ -67,17 +56,16 @@ which verbs take it.
 **`convert <in> --to <kind> [<out>]` derives a file of another kind.** `--to`
 is required. Each pair is a **projection**, which extracts a subset of its
 input; a **transcode**, which encodes input in another format or refuses what
-that format cannot hold; or a **computation**, which runs the fight to derive
-facts the input does not hold. Only a computation accepts `--backend`.
-Without `<out>`, conversion to a layout or fight answers the document on
-standard output, and a simulator computation to MCFR answers its result
-without keeping a recording. Conversion to GRBR or match, and every game
-computation, requires `<out>`.
+that format cannot hold; or a **computation**, which runs the fight in the
+simulator to derive facts the input does not hold. Without `<out>`, conversion
+to a layout or fight answers the document on standard output, and a simulator
+computation to MCFR answers its result without keeping a recording. Conversion
+to GRBR or match requires `<out>`.
 
-`shell` and `rpc` stand outside both, because their object is an interactive
-prompt or a stateless JSON-RPC service rather than a file or namespace. `solve`
-is a top-level verb over a `match` or standalone `state` document that invokes
-a bot over the shared bidirectional RPC protocol ([solve.md](solve.md)).
+`rpc` stands outside both, because its object is a stateless JSON-RPC service
+rather than a file or namespace. `solve` is a top-level verb over a `match` or
+standalone `state` document that invokes a bot over the shared bidirectional
+RPC protocol ([solve.md](solve.md)).
 
 ## Kinds and verbs
 
@@ -107,33 +95,25 @@ refused rather than guessed at.
 A state and an action are verified inside a match. A standalone state also takes
 `solve` and stateless `rpc` operations.
 
-## One operation, two callers
+## Operations
 
 An operation is a name, an argument object, and a result object. A top-level
 verb is named by the verb alone, `verify` or `convert`, and a namespace's verb
-as `<namespace>.<verb>`, `arena.new` or `game.record`. Multiple callers reach
-the same underlying operations:
-
-| Caller | How it names the operation |
-| --- | --- |
-| A command | `mechcore convert m.yaml --to layout` |
-| A shell line | `convert m.yaml --to layout` |
+as `<namespace>.<verb>`, such as `arena.new`.
 
 A command's operands and options are the argument object written on a command
 line. Each operation below names its operands in order; `--<field> <value>`
 sets that field, and `--<field>` alone sets a boolean field to true.
 
-A shell line is a command with the program name dropped. [`rpc`](#rpc),
-[`solve`](#solve) and [`arena`](#arena) expose a separate bidirectional JSON-RPC
-2.0 protocol defined by [rpc.md](rpc.md) and [solve.md](solve.md).
+[`rpc`](#rpc), [`solve`](#solve) and [`arena`](#arena) expose a separate
+bidirectional JSON-RPC 2.0 protocol defined by [rpc.md](rpc.md) and
+[solve.md](solve.md).
 
 ## Results
 
 A result is one JSON object on standard output, carrying the `schema` of its
 kind, which names the kind and no version: the shape follows the release, and
-nothing here keeps an older one alive beside it. The Adapter's protocol is the
-one versioned name, because a game can hold a dylib older than the CLI that
-talks to it:
+nothing here keeps an older one alive beside it.
 
 ```json
 {"schema": "mechcore.verify-result", "valid": true, "kind": "layout", ...}
@@ -162,8 +142,7 @@ A failure is one JSON object on standard error and an exit code:
 | 0 | — | The operation happened | — |
 | 1 | — | The operation happened and the answer is no: a file does not verify, two files differ | the caller's inputs |
 | 2 | `usage` | The command is not one this contract defines | the caller's command line |
-| 3 | `refused` | The rules do not allow what was asked: an illegal decision, a layout that does not compile, a kind the verb does not take, a fight outside what the chosen backend resolves | the caller's request |
-| 4 | `unavailable` | The game is absent, busy or unresponsive, as [session.md](session.md) classifies it | the environment |
+| 3 | `refused` | The rules do not allow what was asked: an illegal decision, a layout that does not compile, a kind the verb does not take, a fight outside what the simulator resolves | the caller's request |
 | 5 | `failed` | The operation could not be carried out: unreadable input, unwritable output, a broken file | the environment |
 
 A fight the simulator refuses adds `sites`, where in the simulator's source
@@ -181,15 +160,15 @@ was, and a refused operation writes no file.
 
 ## `verify`
 
-`verify [--backend game [--update]] <file>...` checks each file against the contract its kind defines. It
-takes its paths as operands, or one per line on standard input when it has
-none, and answers one report per file, in order. A file that does not verify is
-an answer, not an error: the reports are written and the command exits 1. A
-file that cannot be read, names no kind, or is of a kind `verify` does not take
-is a report like any other, whose `kind` is `unreadable`, so the rest of a
-batch still runs.
+`verify <file>...` checks each file against the contract its kind defines using
+the simulator. It takes its paths as operands, or one per line on standard
+input when it has none, and answers one report per file, in order. A file that
+does not verify is an answer, not an error: the reports are written and the
+command exits 1. A file that cannot be read, names no kind, or is of a kind
+`verify` does not take is a report like any other, whose `kind` is
+`unreadable`, so the rest of a batch still runs.
 
-- A **layout** is compiled as `game apply_layout` would compile it, and the
+- A **layout** is compiled against the active catalog, and the
   report carries the counts of what it places.
 - A **match** is checked against its seed, and each round's next opening is
   predicted from the one before. Every round is then fought from the layout its
@@ -226,23 +205,7 @@ batch still runs.
   from does. A fight the simulator does not fight, or whose recording its
   reader does not answer, does not verify, and the refusal is the reason.
 
-`--backend game` [joins or starts the game](session.md#mechcore-game)
-once for the whole batch. A fight is recorded from its
-projection with its seed, and a recording from the layout it embeds with its
-seed and the instrument channels it holds; each recording is read back as a
-fight and compared as above, the game's fight as `actual`. A layout or a
-match holds no fight and is checked as without it. No game answering is
-`unavailable`, and stops the batch.
-
-`--update`, only with `--backend game`, writes the game's fight back to each
-file it differs from: a fight document becomes what `convert --to fight`
-reads from the new recording, with its leading comment kept, no
-`game_build` where it stated none, and each assert's rows the new
-recording's answer to its query, and a recording is replaced by the new one.
-The input recording must be readable by this binary. An older format
-requires its original fight or layout for a fresh recording. The report says `updated`, still
-lists the `differences` it wrote over, and is valid. The simulator never
-updates a file: a pinned result comes from the game.
+Verification leaves input files unchanged. Pinned results come from the game.
 
 `verify --candidate <fight>` checks one `source: game` template for the
 binary's game build. Its `template` object gives `game_build`, `mcfr_format`,
@@ -252,7 +215,7 @@ starts no game and runs no simulation.
 
 Adding `--game-recording <game.mcfr> --simulator-recording <sim.mcfr>`
 together reads that pair and returns a `candidate` YAML string. Neither
-mode writes any files or takes `--backend`, `--level` or `--update`.
+mode writes any files.
 Each recording must have the named producer and the template's layout,
 build, seed and round. An omitted map resolves to the default map.
 Both recordings must agree on timing, identities, content hash, trajectory, outcome
@@ -286,8 +249,7 @@ positive limit on compute workers for that fight. The default is one.
 The limit is capped at the parallelism available to the process. Small
 groups of units run serially, and the recording thread is separate.
 Changing this limit preserves the fight and its content hash. Passing
-`--parallel` to a projection, transcode or the game is
-a `usage` failure.
+`--parallel` to a projection or transcode is a `usage` failure.
 
 **`grbr` to `match`, a transcode.** Reads a native replay and writes the match
 document it records to `<out>`. It answers what it wrote and how much of each
@@ -336,15 +298,14 @@ and match formatting retain the necessary action order as specified in
 
 **`match` to `fight` or `mcfr`, a computation.** Selects the round exactly as `match` to
 `layout` does, projects its recorded state and decisions through that same
-path, and fights the resulting layout. `--backend simulator` is the default;
-`--backend game` records the layout in the game. The fight is recomputed,
+path, and fights the resulting layout in the simulator. The fight is recomputed,
 rather than inferred from a later match state. The match supplies the seed,
 so `--seed` is refused. Partial matches use only the decisions they hold.
 
 **`fight` to `layout`, a projection.** Projects the fight's starting position,
 including its seed, round and initial experience, through the same projection
 used when recording a fight again. Drops settlement results, asserts, source,
-ticks and hash. It runs neither backend. Without `<out>` it answers the layout
+ticks and hash. It runs no simulation. Without `<out>` it answers the layout
 on standard output; with one it writes the file and reports its path and round.
 
 **`layout` to `mcfr`, a computation.** Simulates one fight from a layout, with
@@ -370,8 +331,7 @@ conversion's duration splits; `--profile` says which functions inside them it
 is spent in. The call stacks of the conversion this binary makes are sampled a
 thousand times a second while it runs and drawn as a flame graph to `<svg>`,
 which the report then names as `flamegraph`. An existing `<svg>` is refused
-without `--force`, and the game's conversion, with `--backend game`, is not
-sampled. A release build strips its symbols, so its graph names addresses;
+without `--force`. A release build strips its symbols, so its graph names addresses;
 `cargo build --profile profiling` is the release build with them kept, and
 the binary to profile with.
 
@@ -389,11 +349,8 @@ An unavailable or unrepresentable selected round is refused, without falling
 back to another round.
 
 **`grbr` to `mcfr` or `fight`, a computation.** Uses the same round selection.
-The simulator executes the layout that GRBR-to-layout projects. The game
-opens the original GRBR and plays its native snapshot and actions directly;
-it does not convert through match or layout, and does not inherit their
-admission limits. An unsupported simulator projection is refused without
-switching backends.
+The simulator executes the layout that GRBR-to-layout projects. An unsupported
+projection is refused.
 
 **`mcfr` to `layout`, a projection.** Reads `layout.json` from a validated MCFR
 and emits the standard layout document. A recording whose result
@@ -401,27 +358,6 @@ cannot be mapped to a fight may still yield its starting layout. It preserves
 the stored seed and round. Layout, fight and MCFR inputs refuse `--round`;
 GRBR and match accept it only when selecting one layout, fight or MCFR.
 Inputs other than layout refuse `--seed`.
-
-**Who fights a computation into a recording.** `--backend simulator`, the
-default, fights with the simulator this binary carries. `--backend game`
-fights through the Adapter and writes what the game
-recorded, or with `--to fight` the fight document that recording states, read
-as [`mcfr` to `fight`](#convert) reads one, the recording itself not kept; it
-requires `<out>`, takes `--instrument a,b`, the instrument
-channels to record into the MCFR by name
-([mcfr.md](../mcfr/mcfr.md#仪表盘通道)), and
-[joins or starts the game](session.md#mechcore-game). Each recording waits
-its [turn](../adapter/adapter.md#turns) at the requested `--level`.
-
-A layout fought in the game is written as a replay, as `convert --to grbr`
-writes it, and that replay's round is recorded as a replay's round is, so it
-is fought and recorded without a Training Ground: the game fights it without a
-scene, from the main menu and back to it. It answers what a replay's round
-answers, with the layout it was given as `layout_input`. The game can refuse a
-decision the replay records and fight on without it, so the recording is held
-to the layout the game read back as the fight began: when the two differ in
-any field, once both are in normal form, the recording is removed and the
-refusal names the fields.
 
 **`mcfr` to `fight`, a projection.** Reads a recording for what its fight decided
 and writes its `outcome` alongside the layout the recording embeds, as the
@@ -441,8 +377,7 @@ releases at the same position remain distinct.
 
 **`layout` to `fight`, a computation.** Simulates one fight from a layout, as
 `convert --to mcfr` does and with the same `--seed`, and reads the recording it
-makes as `mcfr` to `fight` does. Its `source` names the backend that fought it:
-`simulator` by default or `game` with `--backend game`.
+makes as `mcfr` to `fight` does, with `source: simulator`.
 
 ## `diff`
 
@@ -707,60 +642,6 @@ bidirectional JSON-RPC 2.0 protocol ([rpc.md](rpc.md)), and writes the final
 canonical match document to stdout. Full command options, scheduling order,
 deployment-round timeout and illegal-action `concede` adjudication, and logging
 rules are defined in [arena.md](arena.md).
-
-## `game`
-
-The `game` namespace carries the operations of [adapter.md](../adapter/adapter.md)
-under the names that protocol gives them: `status`, `start_test`,
-`apply_layout`, `toggle_fight`, `speed_up`, `quit_match` and `quit_game`. Each
-takes the argument object that protocol defines and answers what it answers.
-
-`game record` records what is not a file: the scene or a match the server
-makes. A layout, a fight or a replay's round is a file, and it is fought into a
-recording by [`convert --to mcfr --backend game`](#convert); `game record`
-given one refuses and says so.
-
-| Command | What it records | Protocol operation |
-| --- | --- | --- |
-| `game record <out.mcfr>` | the fight staged in the current scene | `record_fight` |
-| `game record --watch` | a live standard 1v1 the server makes | `record_watch_replay` |
-
-The scene takes `--video <file>`, `--no-speed-up`, `--instrument a,b` and
-`--force`; a watch takes `--output-dir`, `--wait-for-scene-seconds` and
-`--entry-timeout-seconds`. The watch enters rooms displayed at round 2 or later,
-writes the available partial native replay to `work/watch/` by default as
-`BattleID-rN.grbr`, and leaves immediately. `--output-dir` accepts a relative
-or absolute directory. Duplicate rounds are skipped and rooms cool down for
-60 seconds after leaving. `apply_layout` and a recording of the scene remain
-the way to fight a layout a replay cannot state and to record a video.
-
-A [fight](../document/fight.md) document is recorded as its projection is,
-with the seed it states, so one file both records a fight and, once its result
-is read from that recording, is what [`verify`](#verify) checks the simulator
-against. Its `layout_input` is the projection.
-
-[`game launch [--gui] [--online]`](session.md#mechcore-game) starts or reuses
-a game and leaves it at the main menu. The default launch is headless and
-offline. Use `--gui` for a window or `--online` for network access.
-A standalone `game record --watch` starts an online game if none is running.
-Other standalone game operations require a running game. `--level <0-4>`
-orders requests against other clients. Only a [shell](#shell) takes
-`game attach` and `game detach`.
-
-## `shell`
-
-`shell` opens an interactive prompt whose every line is a command with the
-program name dropped, so a line in the shell and a command are the same text.
-It takes no operands and no options; a prompt is a session, and a session acquires
-a game by saying so with `game launch [--level 0-4]` or `game attach
-[--level 0-4]`. A shell opens without a game and refuses `game` operations
-until it holds one, while standalone file commands (`verify`, `convert`,
-`diff`, `play`, `format`, `upgrade`) run without acquiring a game.
-
-In the prompt a braced payload or a quoted word stays one argument:
-`convert match.yaml --to layout` splits at whitespace, while a quoted path with
-spaces keeps its spaces and drops its quotes, and `{...}` / `[...]` arguments
-keep their internal whitespace.
 
 ## Unresolved
 

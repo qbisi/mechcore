@@ -999,7 +999,8 @@ red:
   - {name: crawler, index: 0, position: {x: 5, y: -40}, source: joined}
 ";
     let catalog = crate::SimulationCatalog::embedded().unwrap();
-    let (_, compiled, _) = crate::layout::read(layout, catalog).unwrap();
+    let parsed = mechcore_document::parse_yaml(layout).unwrap();
+    let (_, compiled, _) = crate::layout::prepare(parsed, catalog).unwrap();
     let sim = Simulation::new_unprepared_with_catalog(&compiled, catalog, 7).unwrap();
 
     let mut checked_own_transform = 0usize;

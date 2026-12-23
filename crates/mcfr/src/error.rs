@@ -13,11 +13,16 @@ pub enum Error {
     #[cfg(feature = "archive")]
     Zip(zip::result::ZipError),
     Invalid(String),
+    Internal(String),
 }
 
 impl Error {
     pub(crate) fn invalid(message: impl Into<String>) -> Self {
         Self::Invalid(message.into())
+    }
+
+    pub(crate) fn internal(message: impl Into<String>) -> Self {
+        Self::Internal(message.into())
     }
 }
 
@@ -34,7 +39,7 @@ impl fmt::Display for Error {
             Self::Parquet(error) => write!(formatter, "Parquet error: {error}"),
             #[cfg(feature = "archive")]
             Self::Zip(error) => write!(formatter, "ZIP error: {error}"),
-            Self::Invalid(message) => formatter.write_str(message),
+            Self::Invalid(message) | Self::Internal(message) => formatter.write_str(message),
         }
     }
 }

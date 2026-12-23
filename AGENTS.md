@@ -18,13 +18,14 @@ says what qualifies as one; read it before opening one.
 
 # Building and CI
 
-Use stable Rust. The CLI and Adapter are independent Cargo packages: build
-`mechcore` on every platform, and `mechcore-adapter` separately on macOS.
-Rebuild the Adapter when its source or shared dependencies change. Development
-builds put the dylib beside the CLI; installed packages may put it in `../lib`.
-The CLI searches those locations in that order. Code that only holds on macOS
-goes behind `cfg(target_os = "macos")`. What each CI job checks is in the
-comments of `.github/workflows/ci.yml`.
+Use stable Rust. The root workspace builds `mechcore` on every platform;
+live-game alignment (`mechcore-tools` and `mechcore-adapter`) lives in the
+independent `mechcore-tools/` workspace on macOS and builds both artifacts
+together (`cargo build --manifest-path mechcore-tools/Cargo.toml --release`).
+`mechcore-tools` searches beside its executable first, then `../lib`, for
+`libmechcore_adapter.dylib`. Code that only holds on macOS goes behind
+`cfg(target_os = "macos")`. What each CI job checks is in the comments of
+`.github/workflows/ci.yml`.
 
 Run `cargo fmt --all` before committing; CI checks it.
 
@@ -46,16 +47,16 @@ once is cheaper than every branch racing it.
 Research runs one question at a time, on a branch of this repository. These
 rules hold whoever does it:
 
-- **One game, shared by turns.** `convert --backend game`,
-  `verify --backend game`, `game record` and `scripts/record-fights.py` join
-  the running game, or start one, and each recording waits its turn in the
-  game's line beside every other session's. Start it directly, without asking
-  another session first: `docs/spec/adapter/adapter.md` says how turns and
-  levels are decided, and `mechcore game status` shows the line. A level is
-  never raised to go first; a batch that may give way asks for level 0. CI
-  verifies every fight document under `tests/`, and `tests/README.md` says
-  where one lives: one home by where it came from, cited by every other topic
-  it bears on.
+- **One game, shared by turns.** `mechcore-tools convert`,
+  `mechcore-tools verify`, `mechcore-tools game record` and
+  `mechcore-tools/scripts/record-fights.py` join the running game, or start
+  one, and each recording waits its turn in the game's line beside every other
+  session's. Start it directly, without asking another session first:
+  `mechcore-tools/docs/adapter.md` says how turns and levels are decided, and
+  `mechcore-tools game status` shows the line. A level is never raised to go
+  first; a batch that may give way asks for level 0. CI verifies every fight
+  document under `tests/`, and `tests/README.md` says where one lives: one home
+  by where it came from, cited by every other topic it bears on.
 - **A pinned hash comes from a recording made where the game runs**, never
   from the simulator. A pin that moves is a finding to explain, not a number
   to edit. The repository keeps what reproduces a recording, the fixtures and
@@ -79,31 +80,31 @@ rules hold whoever does it:
 
 The evidence lives outside this repository's history. Decompilation and its
 `index.sqlite` are generated locally under `work/decomp/<build>/` by
-`scripts/decomp/decompile.py` on the machine with the game. These artifacts
+`mechcore-tools/scripts/decomp/decompile.py` on the machine with the game. These artifacts
 stay local and are not uploaded to a Git repository.
 Collected match documents are in the public `mechcore-replay`, under
 `matches/<version>/`, fetched at master to `work/replay/` by
-`scripts/corpus/replay.py sync`. Native GRBR files are local research inputs;
+`mechcore-tools/scripts/corpus/replay.py sync`. Native GRBR files are local research inputs;
 the earlier public native archive remains in Git history. Recordings exist
 only on the machine that made them.
 
 **The game version is written only in `GAME_VERSION`**, one line, the game's
 own `Application.version`. The server matches games and spectators by it, so
 one version is one rule set; a Steam update that keeps the version (a new
-buildid) is not a new version. Crates embed it, `scripts/build_data.py` reads
+buildid) is not a new version. Crates embed it, `mechcore-tools/scripts/build_data.py` reads
 it, and the corpus and decompilation directories are named by it;
 tests and docs never write a version of their own. Changing version is
 changing this line on a branch and moving the decompilation, the single active
 build extraction (`catalogs/`, recording any renamed slugs in `catalogs/aliases.json`
 and removed reinforcement cards in `catalogs/retired.json`), the recordings and
-pins in `tests/`, and the corpus to it, then merging when all is green. `scripts/decomp/rules-anchors.py --since <old>` lists the rules whose
+pins in `tests/`, and the corpus to it, then merging when all is green. `mechcore-tools/scripts/decomp/rules-anchors.py --since <old>` lists the rules whose
 anchors moved, each reread on the new version (see `docs/README.md`).
 
-For a new version, the session with the game runs `scripts/decomp/decompile.py`,
+For a new version, the session with the game runs `mechcore-tools/scripts/decomp/decompile.py`,
 which reads the build from the installed game and fetches its pinned tools
 into `work/tools/`.
-`scripts/decomp/decomp-diff.py <old> <new>` compares two builds, and `--config`
-their tables. Where the ISIL is hard to follow, `scripts/decomp/ghidra.py
+`mechcore-tools/scripts/decomp/decomp-diff.py <old> <new>` compares two builds, and `--config`
+their tables. Where the ISIL is hard to follow, `mechcore-tools/scripts/decomp/ghidra.py
 decompile Class.Method` writes a method's C from a Ghidra project of the
 installed game, its interface calls named by slot; `ghidra.py prepare` makes
 the project once per build, on the machine with the game.

@@ -110,15 +110,15 @@ reads a fixture; no crate's test does
 `source` is `game`: a fight the simulator computed states what is being
 checked, and is never a fixture. A layout stays a layout file only while
 something reads it as a layout: a probe no fight pins, or a stage for
-`game apply_layout`.
+`mechcore-tools game apply_layout`.
 
 CI verifies every fight: `scripts/check/check-scripts.sh` hands every
 `tests/*/*.yaml` to `verify`, which fights each layout with its seed
 through the simulator and holds it to what the document states. Where the game
-runs, `mechcore verify --backend game` records the fights again and holds each
+runs, `mechcore-tools verify` records the fights again and holds each
 recording to its fixture, and `--update` writes back each one the game now
 records differently. For a format change,
-[`record-fights.py`](../scripts/record-fights.py) with `--update` records
+[`record-fights.py`](../mechcore-tools/scripts/record-fights.py) with `--update` records
 both producers, compares the trajectory and identity manifest, and verifies
 the candidate made from the game's answers before replacing the fixture.
 Review changed ticks, outcomes and assertion rows against the retained
@@ -132,7 +132,7 @@ To pin a fight, record it where the game runs, read the recording back as a
 fight, and put the document in its topic's directory:
 
 ```sh
-mechcore convert <layout> --to mcfr --backend game /tmp/mechcore/<topic>/<name>.mcfr --seed <seed>
+mechcore-tools convert <layout> --to mcfr /tmp/mechcore/<topic>/<name>.mcfr --seed <seed>
 mechcore convert /tmp/mechcore/<topic>/<name>.mcfr --to fight tests/<topic>/<name>.yaml
 ```
 
@@ -143,7 +143,7 @@ comment added above it does not change what it states. CI finds it by its
 directory; nothing else lists it.
 
 Two kinds of fixture live outside `tests/`. The
-[replay corpus](../scripts/corpus/README.md) supplies match documents.
+[replay corpus](../mechcore-tools/scripts/corpus/README.md) supplies match documents.
 Native GRBR replays stay local. `verify` fights each match's rounds in order,
 and this repository's CI checks rounds pinned in
 [`corpus/`](corpus/README.md). Synthetic layouts
@@ -206,12 +206,12 @@ things it holds are easy to misread:
 
 What a recording does not hash, an instrument channel records beside it
 ([mcfr.md](../docs/spec/mcfr/mcfr.md#仪表盘通道)). Any pinned fight is
-recorded again with channels by `scripts/record-fights.py`, and a layout by
+recorded again with channels by `mechcore-tools/scripts/record-fights.py`, and a layout by
 `convert`:
 
 ```sh
-scripts/record-fights.py --instrument <channels> --out /tmp/mechcore/<topic> tests/<topic>/*.yaml
-mechcore convert <layout> --to mcfr --backend game <out.mcfr> --seed <seed> --instrument <channels>
+mechcore-tools/scripts/record-fights.py --instrument <channels> --out /tmp/mechcore/<topic> tests/<topic>/*.yaml
+mechcore-tools convert <layout> --to mcfr <out.mcfr> --seed <seed> --instrument <channels>
 ```
 
 | Channel | What it shows | Read in |
@@ -219,7 +219,7 @@ mechcore convert <layout> --to mcfr --backend game <out.mcfr> --seed <seed> --in
 | `target_refs` | each skill's state and attack phase, tick by tick | `construction/`, `control/`, `sweep/`, `turret/`, the unit pairings |
 | `target_search`, `target_candidate` | what a search scored, and its best candidates | `anti_air/`, `ground_attack/`, `extra_weapon/` |
 | `skill_attackable_checker` | every `Check` call, with the slot that made it and its lock before and after | `raiden/`, `wraith/`, `shield/barrier-fortress-vs-wasps.yaml` |
-| `unit_pose` | each unit's animated pose | the player's demo scene (`scripts/player/pose-timing.py`) |
+| `unit_pose` | each unit's animated pose | the player's demo scene (`mechcore-tools/scripts/player/pose-timing.py`) |
 
 An ignored test replays the checker channel of `wraith/group-attack.yaml` and
 `wraith/two-targets.yaml`: before each grouped call it restores the targets
@@ -302,7 +302,7 @@ agrees with its `units.<unit>` entry in `catalogs/<build>.json`.
 Every unit is pinned. Each mechanism the recordings exposed is named in
 [`combat.md`](../docs/rules/combat.md). Two of them were read off five of the
 fights recorded with the `target_refs` channel,
-`scripts/record-fights.py --instrument target_refs`, each skill's state beside
+`mechcore-tools/scripts/record-fights.py --instrument target_refs`, each skill's state beside
 the turret's rotation, which the MCFR carries as `turret_rotation`: the attack
 angle is measured from it, and it showed the game turning exactly as the
 simulator did and parting only on the state change.

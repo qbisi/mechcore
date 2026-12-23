@@ -12,10 +12,15 @@ struct Probe {
 
 impl Probe {
     fn new(layout: &[u8]) -> Self {
-        let fight = crate::simulate_document(layout, Record::Memory, Some(SEED))
-            .unwrap()
-            .recording
-            .unwrap();
+        let parsed = mechcore_document::parse_yaml(layout).unwrap();
+        let fight = crate::simulate(
+            &parsed,
+            Record::Memory,
+            &crate::SimulationOptions::default().with_seed(Some(SEED)),
+        )
+        .unwrap()
+        .recording
+        .unwrap();
         let mut probe = Self {
             fight,
             ticks: Vec::new(),

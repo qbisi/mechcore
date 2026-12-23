@@ -27,12 +27,12 @@ pub(crate) const GRID: i64 = 10;
 /// A rectangle, as its two corners.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Rect {
-    min: (i64, i64),
-    max: (i64, i64),
+    pub(crate) min: (i64, i64),
+    pub(crate) max: (i64, i64),
 }
 
 impl Rect {
-    fn around(center: (i64, i64), size: (i64, i64)) -> Self {
+    pub(crate) fn around(center: (i64, i64), size: (i64, i64)) -> Self {
         Self {
             min: (center.0 - size.0 / 2, center.1 - size.1 / 2),
             max: (center.0 + size.0 / 2, center.1 + size.1 / 2),
@@ -40,18 +40,22 @@ impl Rect {
     }
 
     /// Positive-area overlap. Rectangles that only touch do not overlap.
-    const fn overlaps(self, other: Self) -> bool {
+    pub(crate) const fn overlaps(self, other: Self) -> bool {
         self.min.0 < other.max.0
             && other.min.0 < self.max.0
             && self.min.1 < other.max.1
             && other.min.1 < self.max.1
     }
 
-    const fn within(self, region: Self) -> bool {
+    pub(crate) const fn within(self, region: Self) -> bool {
         self.min.0 >= region.min.0
             && self.max.0 <= region.max.0
             && self.min.1 >= region.min.1
             && self.max.1 <= region.max.1
+    }
+
+    pub(crate) const fn grid_aligned(self) -> bool {
+        self.min.0.rem_euclid(GRID) == 0 && self.min.1.rem_euclid(GRID) == 0
     }
 
     /// The same rectangle in a frame turned half a turn.
@@ -74,7 +78,7 @@ impl Region {
 }
 
 /// A region's rectangle in the side's own frame.
-fn bounds(region: Region) -> Rect {
+pub(crate) fn bounds(region: Region) -> Rect {
     let territory = crate::territory::territory();
     let rect = match region {
         Region::Main => territory.main,
@@ -98,13 +102,13 @@ fn round_half_even(numerator: i64, denominator: i64) -> i64 {
     }
 }
 
-fn local(position: Position) -> (i64, i64) {
+pub(crate) fn local(position: Position) -> (i64, i64) {
     (i64::from(position.x), i64::from(position.y))
 }
 
 /// A unit's footprint in a region: a flank faces the other way, so what a
 /// rotation does there is undone.
-fn unit_size(type_name: &str, rotated: bool, region: Region) -> Option<(i64, i64)> {
+pub(crate) fn unit_size(type_name: &str, rotated: bool, region: Region) -> Option<(i64, i64)> {
     let (width, height) = resolve_unit_type(type_name)?.footprint?;
     Some(if rotated ^ region.is_flank() {
         (height, width)
@@ -115,17 +119,18 @@ fn unit_size(type_name: &str, rotated: bool, region: Region) -> Option<(i64, i64
 
 /// Something standing in one of a side's regions: a unit, a construction, a
 /// contraption or a tower, as a rectangle in the side's own frame.
-struct Occupant {
-    region: Region,
-    rect: Rect,
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Occupant {
+    pub(crate) region: Region,
+    pub(crate) rect: Rect,
     /// The unit's index, when it is one.
-    unit: Option<i32>,
+    pub(crate) unit: Option<i32>,
 }
 
 /// Everything a formation placed in a region cannot overlap. A region's
 /// elements are the ones standing in it, and `MapRegion.IsAvailible` asks only
 /// those of the target's region.
-fn occupants(state: &SideState) -> Vec<Occupant> {
+pub(crate) fn occupants(state: &SideState) -> Vec<Occupant> {
     let mut placed = Vec::new();
     for formation in state.active_units() {
         let Some(position) = formation.position else {

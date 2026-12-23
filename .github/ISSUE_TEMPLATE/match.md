@@ -18,7 +18,7 @@ CI run and complete verification artifacts: <URL>
 
 ```sh
 cargo build --release -p mechcore
-target/release/mechcore verify --backend simulator match.yaml
+target/release/mechcore verify match.yaml
 ```
 
 <!-- Include the first reported failure, and link the complete JSON report. -->

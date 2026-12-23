@@ -1,17 +1,20 @@
 # Crates
 
-The Rust workspace. Each crate says what it does in its crate-level comment;
-`mechcore` is the binary that every other crate is reached through.
+The root Rust workspace. Each crate says what it does in its crate-level
+comment; `mechcore` is the simulator and offline toolkit binary that every
+other crate is reached through.
 
 | Crate | What it is |
 | --- | --- |
-| [`adapter/`](adapter/) | the in-process `cdylib` the game loads, which records and drives fights; the only macOS code |
-| [`document/`](document/) | the document formats: layout, fight, state, action and match |
-| [`engine/`](engine/README.md) | stateless Rust facade over catalog, document recognition, state transitions, simulation, settlement, and HTML-free timeline output |
-| [`mcfr/`](mcfr/) | the MCFR recording: its data model, writer, reader and hash |
-| [`mechcore/`](mechcore/) | the CLI |
-| [`protocol/`](protocol/) | the messages between the CLI and the Adapter |
-| [`simulation/`](simulation/) | the simulator: one round fought from a layout, producing a recording or the requested observations |
+| [`document/`](document/) | document formats (layout, fight, state, action, match), content identification, static build catalog, and non-combat deterministic rules (shop pricing, board geometry, deployment transitions, deals, and settlement projection) |
+| [`engine/`](engine/README.md) | stateless Rust facade for external hosts and the CLI: catalog, document helpers, non-combat rules re-exports, cancellable battle simulation, cross-round match orchestration (`advance`, `MatchGame`), and optional HTML-free playback `Timeline` (`timeline` feature) |
+| [`mcfr/`](mcfr/) | the MCFR recording data model, canonicalization, hashing, Parquet archive I/O (`archive` feature), streaming settlement evidence, and recording-to-`Fight` outcome extraction |
+| [`mechcore/`](mechcore/) | the simulator and offline CLI (routes combat execution through `mechcore-engine`) |
+| [`simulation/`](simulation/) | pure single-round combat kernel: simulates a `&Layout` into a recording, streaming observation, or recording comparison with uniform cooperative cancellation |
+
+Crate code, comments, diagnostics and tests describe the contracts they own.
+Keep references to consuming projects and their maintenance commands outside
+these crates and the core specifications.
 
 ## What a test reads
 

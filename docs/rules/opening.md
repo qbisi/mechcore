@@ -79,7 +79,7 @@ controller reads it from the battle settings. `GSCI_Round.IsOver` reports
 Eye preset (1011) has a limit of 40 and its tournament preset (1012) a limit
 of 13; they share the same terrain layout.
 
-`scripts/extract/extract_opening.py` reads the build's typed export: each map's
+`mechcore-tools/scripts/extract/extract_opening.py` reads the build's typed export: each map's
 `matchSettings` row names its `MapData`, whose `layoutName` names the
 `MapLayout` whose territories give the seats' main regions. The extractor
 validates the supported flags and facings before emitting the initialization
@@ -97,7 +97,7 @@ The standard pools contain enough teams and specialists that the cap is
 
 `BattleOpeningController.PrepareData` reads the selected map's `MatchSetting`
 through `Config.GetMatchSetting`. It passes `advanceSameUnitMaximum` as
-`ReinforcementSystem.RandAdvance`'s `diffUnitLimit`; `scripts/extract/extract_opening.py`
+`ReinforcementSystem.RandAdvance`'s `diffUnitLimit`; `mechcore-tools/scripts/extract/extract_opening.py`
 checks that every supported map carries the same value. Despite its name, this argument is used as a lower bound on
 unit diversity, not an upper bound on a repeated unit's squad count.
 
@@ -121,7 +121,7 @@ the alternatives offered, not which alternative either player chooses.
 
 - The flow reproduces every recorded opening: the four offers each side was
   dealt and the construction layouts, in every replay of this version's corpus:
-  `scripts/corpus/verify-matches.py`.
+  `mechcore-tools/scripts/corpus/verify-matches.py`.
 
 ### Read
 

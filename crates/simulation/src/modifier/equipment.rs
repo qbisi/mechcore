@@ -1,6 +1,6 @@
 //! What an equipment writes onto the unit that wears it.
 //!
-//! `scripts/extract/extract-equipment-effects.py` supplies the `effect` on
+//! The active catalog supplies the `effect` on
 //! each `equipments` entry in [`BuildCatalog`].
 //! `docs/rules/equipment_effects.md` states what each field means.
 //! `Equipment.AddData` writes through `MechDataModifer.TryAddCommonData` and

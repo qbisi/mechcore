@@ -7,6 +7,7 @@
 //! adds up is then one of the leaves [`crate::coverage`] compares.
 
 use crate::economy::{Economy, Officer, RoundSupply};
+use crate::r#match::SideState;
 
 /// Commander skills that take one of the side's own formations away and pay
 /// back what it cost.
@@ -60,6 +61,23 @@ impl<'a> Purse<'a> {
                 .collect(),
             raised: 0,
         }
+    }
+
+    /// Builds a [`Purse`] for `state`, including any round-scoped shop level
+    /// raises from active energy tower skills (such as Elite Recruitment).
+    pub(crate) fn for_side(economy: &'a Economy, state: &SideState) -> Self {
+        let mut purse = Self::new(economy, &state.officers);
+        purse.raised = state
+            .energy_tower_skills
+            .iter()
+            .filter_map(|skill| economy.energy_tower_skill(*skill))
+            .map(|skill| skill.shop_unit_level)
+            .sum();
+        purse
+    }
+
+    pub(crate) fn tech_modifier(&self, unit: i32) -> i32 {
+        self.modifier(|officer| officer.technology_supply, Some(unit))
     }
 
     fn modifier(&self, field: fn(&Officer) -> i32, unit: Option<i32>) -> i32 {

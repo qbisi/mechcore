@@ -2,7 +2,7 @@
 
 What an extra weapon technology adds to a unit: a skill of its own beside the
 unit's main one, the rows of `TechnologyGroupData.extraWeaponTechnologies`.
-Each row names the skill it adds in `skillID`, which `scripts/extract/extract-units.py`
+Each row names the skill it adds in `skillID`, which `mechcore-tools/scripts/extract/extract-units.py`
 extracts for the [catalog's `units.*.extra_weapons`](../../catalogs/README.md)
 where the schema can express it.
 
@@ -1168,29 +1168,29 @@ that is not melee, so the simulator refuses it.
 - A Tarantula's Spider Mine skill that locks a new enemy as it leaves its
   idle state keeps its attack target, and its turret turns to the enemy it
   held: replay 2324_20260925--134259672 round 5, ticks 301 to 332, fought by
-  the game with `scripts/corpus/match-replays.py`.
+  the game with `mechcore-tools/scripts/corpus/match-replays.py`.
 - An officer's damage rate reaches a Fire Badger's Scorching Charge slot:
   replay 2324_20260925--134259672 round 5, tick 1, fought by the game with
-  `scripts/corpus/match-replays.py`.
+  `mechcore-tools/scripts/corpus/match-replays.py`.
 - A Spider Mine a Hacker turned explodes for the side it was made on:
   replay 2324_20260925--134259672 round 5, tick 156, fought by the game with
-  `scripts/corpus/match-replays.py`.
+  `mechcore-tools/scripts/corpus/match-replays.py`.
 - A Centurion's Homing Missile takes a block in the way that its main gun is
   too short for: replay 2324_20260925--67159970 round 6, fought by the game
-  with `scripts/corpus/match-replays.py`.
+  with `mechcore-tools/scripts/corpus/match-replays.py`.
 - A Homing Missile fired at a block in the way names its missile skill and
   climbs first: replay 2324_20260925--67159970 round 6, fought by the game with
-  `scripts/corpus/match-replays.py`.
+  `mechcore-tools/scripts/corpus/match-replays.py`.
 - A Centurion's missile skill scores its search from its turret's rotation,
   and takes the target its main gun takes: replay 2324_20260925--67159970
-  round 6, fought by the game with `scripts/corpus/match-replays.py`.
+  round 6, fought by the game with `mechcore-tools/scripts/corpus/match-replays.py`.
 - Disintegration goes on naming the Fang it winds up on after the Fang dies,
   until its blow: replay 2324_20260925--67161951 round 4, ticks 21 to 62,
-  fought by the game with `scripts/corpus/match-replays.py`.
+  fought by the game with `mechcore-tools/scripts/corpus/match-replays.py`.
 - A Centurion whose missile skill holds its motion turns its turret to the
   block its missiles fire at, not to the lock behind it: replay
   2324_20260925--67159970 round 6, fought by the game with
-  `scripts/corpus/match-replays.py`.
+  `mechcore-tools/scripts/corpus/match-replays.py`.
 
 ### Read
 

@@ -1,6 +1,6 @@
 //! What an officer writes onto a unit, and onto which units.
 //!
-//! `scripts/extract/extract-officer-effects.py` supplies the optional
+//! The active catalog supplies the optional
 //! `effect` on each officer in [`BuildCatalog`]. `docs/rules/officer_effects.md`
 //! states what each field means and how it is encoded. This module turns each
 //! effect into the corrections [`crate::data`] resolves for the units it reaches.

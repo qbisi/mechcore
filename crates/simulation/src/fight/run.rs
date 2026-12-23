@@ -177,7 +177,7 @@ impl Execution {
     }
 }
 
-#[allow(clippy::too_many_lines)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(crate) fn run(
     layout: &CompiledLayout,
     catalog: &crate::SimulationCatalog,
@@ -186,6 +186,7 @@ pub(crate) fn run(
     record: Record<'_>,
     replay_layout: &mechcore_document::Layout,
     parallelism: crate::Parallelism,
+    cancel: Option<&std::sync::atomic::AtomicBool>,
 ) -> Result<SimulationResult> {
     let config = &catalog.config;
     let generation_started = Clock::now();
@@ -198,6 +199,7 @@ pub(crate) fn run(
         None,
         Some(replay_layout),
         parallelism,
+        cancel,
     )?;
     let settlement = execution.settlement()?;
     let identities = match record {
@@ -329,6 +331,7 @@ pub(crate) fn compare(
     catalog: &crate::SimulationCatalog,
     seed: i32,
     recording: &McfrReader,
+    cancel: Option<&std::sync::atomic::AtomicBool>,
 ) -> Result<SimulationComparison> {
     let config = &catalog.config;
     if recording.game_build() != config.game_build {
@@ -346,6 +349,7 @@ pub(crate) fn compare(
         Some(recording),
         None,
         crate::Parallelism::Serial,
+        cancel,
     )?;
     let identities_equal = execution
         .first_divergence
@@ -396,6 +400,7 @@ pub(crate) fn compare(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(in crate::fight) fn execute(
     layout: &CompiledLayout,
     catalog: &crate::SimulationCatalog,
@@ -404,7 +409,11 @@ pub(in crate::fight) fn execute(
     #[cfg(feature = "archive")] recording: Option<&McfrReader>,
     replay_layout: Option<&mechcore_document::Layout>,
     parallelism: crate::Parallelism,
+    cancel: Option<&std::sync::atomic::AtomicBool>,
 ) -> Result<Execution> {
+    if cancel.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed)) {
+        return Err(Error::cancelled("simulation cancelled"));
+    }
     let config = &catalog.config;
     let divisor = gcd(LOGIC_TICK_TIME_UNITS, TIME_UNITS_PER_SECOND);
     let context = DurableContext {
@@ -443,6 +452,7 @@ pub(in crate::fight) fn execute(
         #[cfg(feature = "archive")]
         recording,
         &mut costs,
+        cancel,
     )?;
     #[cfg(target_arch = "wasm32")]
     let (
@@ -453,7 +463,13 @@ pub(in crate::fight) fn execute(
             #[cfg(feature = "archive")]
             mut divergent_tick,
         },
-    ) = execute_inline(&mut simulation, &mut writer, &mut numbering, &mut costs)?;
+    ) = execute_inline(
+        &mut simulation,
+        &mut writer,
+        &mut numbering,
+        &mut costs,
+        cancel,
+    )?;
     let steps = if let Some(div_tick) = first_divergence {
         end_reason = "first_divergence";
         u64::from(div_tick)
@@ -513,9 +529,12 @@ fn execute_inline(
     writer: &mut McfrWriter,
     numbering: &mut mechcore_mcfr::UnitNumbering,
     costs: &mut Costs,
+    cancel: Option<&std::sync::atomic::AtomicBool>,
 ) -> Result<(u32, &'static str, RecorderOutcome)> {
-    let (ticks, end_reason) =
-        advance_fight(simulation, |simulation, tick, mut events, step_started| {
+    let (ticks, end_reason) = advance_fight(
+        simulation,
+        cancel,
+        |simulation, tick, mut events, step_started| {
             let stepped = step_started.elapsed();
             let snapshot_started = Clock::now();
             let state = simulation.recorded(tick, numbering, &mut events.events);
@@ -525,7 +544,8 @@ fn execute_inline(
             writer.append_canonical_tick(state, &events)?;
             costs.record += record_started.elapsed();
             Ok(false)
-        })?;
+        },
+    )?;
     Ok((
         ticks,
         end_reason,
@@ -627,6 +647,7 @@ fn execute_pipelined(
     numbering: &mut mechcore_mcfr::UnitNumbering,
     #[cfg(feature = "archive")] recording: Option<&McfrReader>,
     costs: &mut Costs,
+    cancel: Option<&std::sync::atomic::AtomicBool>,
 ) -> Result<(u32, &'static str, RecorderOutcome)> {
     use std::sync::{
         atomic::{AtomicBool, Ordering},
@@ -649,28 +670,32 @@ fn execute_pipelined(
         });
 
         let mut sender = Some(tx);
-        let sim_result = advance_fight(simulation, |simulation, tick, mut events, step_started| {
-            let stepped = step_started.elapsed();
-            let snapshot_started = Clock::now();
-            let state = simulation.recorded(tick, numbering, &mut events.events);
-            costs.snapshot += snapshot_started.elapsed();
-            costs.stepped(tick, stepped, state.live_units.len());
-            let record_started = Clock::now();
-            if stop_early.load(Ordering::Acquire) {
+        let sim_result = advance_fight(
+            simulation,
+            cancel,
+            |simulation, tick, mut events, step_started| {
+                let stepped = step_started.elapsed();
+                let snapshot_started = Clock::now();
+                let state = simulation.recorded(tick, numbering, &mut events.events);
+                costs.snapshot += snapshot_started.elapsed();
+                costs.stepped(tick, stepped, state.live_units.len());
+                let record_started = Clock::now();
+                if stop_early.load(Ordering::Acquire) {
+                    costs.record += record_started.elapsed();
+                    return Ok(true);
+                }
+                let send_res = sender
+                    .as_ref()
+                    .expect("sender stays open until loop completes")
+                    .send(RecordedTick {
+                        tick,
+                        state,
+                        events,
+                    });
                 costs.record += record_started.elapsed();
-                return Ok(true);
-            }
-            let send_res = sender
-                .as_ref()
-                .expect("sender stays open until loop completes")
-                .send(RecordedTick {
-                    tick,
-                    state,
-                    events,
-                });
-            costs.record += record_started.elapsed();
-            Ok(send_res.is_err())
-        });
+                Ok(send_res.is_err())
+            },
+        );
         let drain_started = Clock::now();
         drop(sender.take());
         let recorder_result = match recorder.join() {
@@ -695,11 +720,15 @@ pub(super) fn fight_ticks() -> u64 {
 /// stop at the first divergent tick by returning true from the observer.
 pub(super) fn advance_fight(
     simulation: &mut Simulation,
+    cancel: Option<&std::sync::atomic::AtomicBool>,
     mut observe: impl FnMut(&Simulation, u32, TransitionEvents, Clock) -> Result<bool>,
 ) -> Result<(u32, &'static str)> {
     let max_steps = fight_ticks();
     let mut tick = 0_u32;
     while u64::from(tick) < max_steps {
+        if cancel.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed)) {
+            return Err(Error::cancelled("simulation cancelled"));
+        }
         let started = Clock::now();
         let events = simulation.step(u64::from(tick))?;
         tick = tick
