@@ -1,41 +1,71 @@
 ---
 name: upgrade-version
-description: End-to-end workflow for upgrading mechcore's single embedded GAME_VERSION catalog, updating historical aliases/retired cards, mechanics, assets, and pinned tests. Use when updating GAME_VERSION to a newly released game build.
+description: Prepare or perform a Mechabellum version upgrade in mechcore. Compare official Steam patch notes and installed builds, audit standard 1v1 changes, and align GAME_VERSION, catalogs, mechanics, assets and game-recorded fixtures.
 ---
 
 # Upgrading to a New Game Version
 
 Follow `AGENTS.md`, `catalogs/README.md`, `docs/README.md`, and `tests/README.md`. Never write five-part game version strings anywhere outside `GAME_VERSION` and `catalogs/meta.json`.
 
-## Stage 0 — Decompile and Audit Changes
+## Stage 0 — Establish the release and scope
+
+For a notes-only request, report the findings here and stop. For an upgrade,
+work on a branch. Save the old version from `GAME_VERSION` before editing.
+Read the installed app's Info.plist and check the Steam manifest
+`steamapps/appmanifest_669330.acf` for Mechabellum, channel and build ID.
+A patch title cannot supply the full version suffix. A new Steam build ID
+alone does not advance `GAME_VERSION`. Flag uncertain mappings and review
+changed files before replacing a same-version dump.
+
+1. Browse the [official Steam announcements](https://steamcommunity.com/app/669330/announcements/?l=english)
+   and [Steam News](https://store.steampowered.com/news/app/669330).
+   Read full posts from just after the old release through the target,
+   including intervening hotfixes. Check publication dates and separate
+   live from test-server changes. If needed, search those two domains by
+   AppID and version. Report inaccessible posts or gaps in coverage.
+2. Check balance, recruitment, starting lineups, economy, mechanics and fixes
+   throughout each post. Separate standard 1v1 from other modes. Compare
+   `?l=schinese` with English when details are missing or conflict. Report
+   discrepancies without treating snippets or translations as confirmation.
+3. Return titles, dates, channels and official permalinks (listing if necessary).
+   Separate announced changes from inferred project impact. For each relevant
+   change identify the catalog row, method, rule or fixture to inspect. Use
+   announcements as leads. Verify against the build and recordings under
+   `docs/README.md`, including changes absent from the notes.
+
+## Stage 1 — Decompile and audit the installed build
 
 1. On the machine with the updated game installed, run `decompile` (`python3 mechcore-tools/scripts/decomp/decompile.py`).
-2. Compare declarations and config tables against `<old-build>`:
+2. Check both builds for declarations, config exports and zword metadata.
+   If the older build lacks arm64 metadata, prepare it only from matching
+   historical inputs. Never pair an old slice with the current game's
+   metadata. Report the declaration and call-summary fallback explicitly.
+   Compare declarations and config tables against `<old-build>`:
    ```bash
    python3 mechcore-tools/scripts/decomp/decomp-diff.py <old-build> <new-build>
    python3 mechcore-tools/scripts/decomp/decomp-diff.py <old-build> <new-build> --config
    ```
-   Ignore `limitedScene` rows `8` and `9` (Interstellar Expedition).
-3. Find rules documentation whose build anchors moved:
-   ```bash
-   python3 mechcore-tools/scripts/decomp/rules-anchors.py --since <old-build>
-   ```
+   Ignore rows restricted exclusively to `limitedScene` values `8` and `9` (Interstellar Expedition).
+3. Reconcile the diffs with the announcement checklist. Keep unexplained
+   changes visible through final verification.
 
-## Stage 1 — Switch `GAME_VERSION`, Catalog Shards, and Compatibility Manifests
+## Stage 2 — Switch the pin, catalogs and compatibility manifests
 
 1. Record any renamed entity slugs (same native ID, new snake_case name) into `catalogs/aliases.json` and any reinforcement cards removed from the active 1v1 pool whose mechanics remain valid into `catalogs/retired.json`.
 2. Set `GAME_VERSION` to `<new-build>` (single version pin).
-3. Update `mechcore-tools/scripts/extract/` extractors and `crates/document` / `crates/simulation` catalog structs if new standard-1v1 tables, entity kinds, or semantic fields appeared.
-4. Regenerate and verify the 8 catalog shards under `catalogs/`:
+3. Now run `python3 mechcore-tools/scripts/decomp/rules-anchors.py --since <old-build>`.
+   Its target comes from `GAME_VERSION`. Reread moved anchors on the new build.
+4. Update `mechcore-tools/scripts/extract/` extractors and `crates/document` / `crates/simulation` catalog structs if new standard-1v1 tables, entity kinds, or semantic fields appeared.
+5. Regenerate and verify the 8 catalog shards under `catalogs/`:
    ```bash
    python3 mechcore-tools/scripts/extract/build-catalog.py
    python3 mechcore-tools/scripts/extract/build-catalog.py --check
    ```
 
-## Stage 2 — Mechanics, Docs, Assets, and Fixtures
+## Stage 3 — Mechanics, Docs, Assets, and Fixtures
 
 1. Implement non-numeric combat, equipment, layout, or economy mechanics changes by mirroring the build (`ISkillOwner`, `IAttacker`).
-2. Update `docs/rules/` for every moved anchor surfaced in Stage 0, verify `python3 mechcore-tools/scripts/decomp/rules-anchors.py`, and regenerate name tables (`docs/rules/` and `docs/terminology/`):
+2. Update `docs/rules/` for every moved anchor surfaced in Stage 2, verify `python3 mechcore-tools/scripts/decomp/rules-anchors.py`, and regenerate name tables (`docs/rules/` and `docs/terminology/`):
    ```bash
    python3 mechcore-tools/scripts/extract/name-tables.py
    ```
@@ -47,13 +77,31 @@ Follow `AGENTS.md`, `catalogs/README.md`, `docs/README.md`, and `tests/README.md
    (Run `model-views.py`, `pose-timing.py`, `shot-effects.py`, `skill-icons.py`, or `hud-font.py` if new deployable units, VFX, or HUD font artwork were added.)
 4. Migrate and re-record `tests/` against the live game (`--level 0`):
    - Update any renamed entity slugs in `tests/` first (or run `mechcore upgrade` as a preview before re-recording with the live game).
-   - Build release `mechcore` and `mechcore-tools` + Adapter (`CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 CARGO_PROFILE_RELEASE_LTO=false cargo build --release -p mechcore && cargo build --manifest-path mechcore-tools/Cargo.toml --release`) and collect failing fixtures via `scripts/check/check-scripts.sh`.
-   - Re-record failing fixtures and review `review.json` (`--accept <digest>` when reviewed):
+   - Build both workspaces with `cargo build --release` and
+     `cargo build --manifest-path mechcore-tools/Cargo.toml --release`.
+     Run `scripts/check/check-scripts.sh` for parallel simulator triage.
+     Inspect `summary.txt`, `status.tsv` and `stderr.log` for missing reports.
+     A simulator pass against an old pin cannot establish live-game agreement.
+   - For full version alignment, cover every tracked game fight. The failure
+     list alone is useful for focused retries. Classify by document kind,
+     since layout probes can also end in plain `.yaml`. From the repo root,
+     use a fresh local run directory and reuse it when resuming:
      ```bash
-     python3 mechcore-tools/scripts/record-fights.py --update \
-       --from-failures work/check/fixtures/<run-id>/failures.jsonl
+     run=$(mktemp -d work/check/upgrade.XXXXXX)
+     git grep -l '^kind: fight$' -- 'tests/*/*.yaml' > "$run/fights.txt"
+     git grep -l '^kind: layout$' -- 'tests/*/*.yaml' > "$run/layouts.txt"
+     python3 mechcore-tools/scripts/record-fights.py --update --level 0 \
+       --state "$run/state.json" --out "$run/recordings" --from-failures "$run/fights.txt"
      ```
-     Any `SIM_DIFF` preserves `.game.mcfr` / `.sim.mcfr` under `--out` for `mechcore diff`; resolve real simulator divergences before re-running.
+   - Reconcile both lists with the tracked YAML paths. For each layout probe
+     use `mechcore-tools convert` (level 0) and `mechcore convert` with the
+     same seed to write separate MCFRs and compare with `mechcore diff`.
+   - Inspect retained recordings for `SIM_DIFF` and resolve divergences before
+     retrying. Explain each `NEEDS_REVIEW` in `review.json` against build
+     evidence, including changed SQL rows. Rerun the same batch with repeated
+     `--accept <digest>` for reviewed changes only. Use `--keep-mcfr` from
+     the start if successful recordings are needed. Confirm every fight is
+     `UPDATED_OK` and both producers agree for every probe.
    - Record new `tests/<topic>/*.yaml` fixtures for newly introduced mechanics.
 5. Final verification:
    - `cargo fmt --all -- --check` and `cargo fmt --manifest-path mechcore-tools/Cargo.toml --all -- --check` and `git diff --check`
