@@ -104,8 +104,7 @@ its recording and the rows the game answered
 ([fight.md](../docs/spec/document/fight.md#录制断言asserts)), so the claim is checked
 and outlives the hash; its rows are recorded from the game, never written by
 hand. A
-comment at the top of the file says what the fight measures. `verify` alone
-reads a fixture; no crate's test does
+comment at the top of the file says what the fight measures. The CLI checks fixtures; no crate's test reads them
 ([crates/README.md](../crates/README.md#what-a-test-reads)). A fixture's
 `source` is `game`: a fight the simulator computed states what is being
 checked, and is never a fixture. A layout stays a layout file only while
@@ -114,13 +113,12 @@ something reads it as a layout: a probe no fight pins, or a stage for
 
 CI verifies every fight: `scripts/check/check-scripts.sh` hands every
 `tests/*/*.yaml` to `verify`, which fights each layout with its seed
-through the simulator and holds it to what the document states. Where the game
-runs, `mechcore-tools verify` records the fights again and holds each
-recording to its fixture, and `--update` writes back each one the game now
-records differently. For a format change,
-[`record-fights.py`](../mechcore-tools/scripts/record-fights.py) with `--update` records
-both producers, compares the trajectory and identity manifest, and verifies
-the candidate made from the game's answers before replacing the fixture.
+through the simulator and holds it to what the document states. For live alignment use
+[`mechcore-tools fixtures`](../mechcore-tools/docs/cli.md#fixtures).
+Run `fixtures plan --all` and `fixtures run --all` from the root. Each fight
+and layout probe needs agreeing game and simulator recordings. A probe keeps
+its layout. A fight's candidate takes its answers from the game. Only
+`fixtures apply --approved` publishes reviewed changes.
 Review changed ticks, outcomes and assertion rows against the retained
 recordings. Recordings never enter the repository, and are not published anywhere
 else: what the repository keeps is what reproduces them, the fights and the
@@ -206,11 +204,11 @@ things it holds are easy to misread:
 
 What a recording does not hash, an instrument channel records beside it
 ([mcfr.md](../docs/spec/mcfr/mcfr.md#仪表盘通道)). Any pinned fight is
-recorded again with channels by `mechcore-tools/scripts/record-fights.py`, and a layout by
+recorded again with channels by `mechcore-tools fixtures run`, and a layout by
 `convert`:
 
 ```sh
-mechcore-tools/scripts/record-fights.py --instrument <channels> --out /tmp/mechcore/<topic> tests/<topic>/*.yaml
+mechcore-tools fixtures run --instrument <channels> tests/<topic>/*.yaml
 mechcore-tools convert <layout> --to mcfr <out.mcfr> --seed <seed> --instrument <channels>
 ```
 
@@ -302,7 +300,7 @@ agrees with its `units.<unit>` entry in `catalogs/<build>.json`.
 Every unit is pinned. Each mechanism the recordings exposed is named in
 [`combat.md`](../docs/rules/combat.md). Two of them were read off five of the
 fights recorded with the `target_refs` channel,
-`mechcore-tools/scripts/record-fights.py --instrument target_refs`, each skill's state beside
+`mechcore-tools fixtures run --instrument target_refs`, each skill's state beside
 the turret's rotation, which the MCFR carries as `turret_rotation`: the attack
 angle is measured from it, and it showed the game turning exactly as the
 simulator did and parting only on the state change.

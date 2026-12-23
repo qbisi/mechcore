@@ -24,7 +24,7 @@ use std::process::ExitCode;
 use cli::{Args, Outcome};
 
 fn usage(program: &str) {
-    eprintln!("usage: {program} verify [<file>...]");
+    eprintln!("usage: {program} verify [<file>...] | verify --worker");
     eprintln!(
         "       {program} verify --candidate <fight> [--game-recording <file> --simulator-recording <file>]"
     );

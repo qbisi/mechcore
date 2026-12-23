@@ -98,6 +98,10 @@ impl Session {
     }
 
     /// Whether an Adapter connection is currently held.
+    pub(crate) fn was_evicted(&self) -> bool {
+        self.evicted.load(Ordering::SeqCst)
+    }
+
     pub(crate) async fn is_connected(&self) -> bool {
         self.adapter.lock().await.is_some()
     }

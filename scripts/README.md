@@ -2,7 +2,7 @@
 
 Repository verification, performance benchmarking, and reference arena bots
 for `mechcore`. Game-alignment scripts (`decomp/`, `extract/`, `player/`,
-`corpus/`, `build_data.py`, `record-fights.py`) live in
+`corpus/`, `build_data.py`) live in
 [`mechcore-tools/scripts/`](../mechcore-tools/scripts/README.md).
 
 Each script says in its own docstring how to run it. Scripts are Python 3 from

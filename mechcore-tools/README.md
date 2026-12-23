@@ -19,8 +19,8 @@ cargo build --manifest-path mechcore-tools/Cargo.toml --release
 The workspace defaults to building both `mechcore-tools` and `mechcore-adapter`
 together into `mechcore-tools/target/release/`:
 
-- `mechcore-tools`: pure game-backend CLI (`game`, `convert`, `verify`; no
-  `--backend` flag, no simulator, no `shell`)
+- `mechcore-tools`: live-game CLI and fixture coordinator. Simulation runs in
+  separate `mechcore` workers
 - `libmechcore_adapter.dylib`: in-process `cdylib` loaded into `Mechabellum.app`
 
 ## Crates
@@ -29,9 +29,9 @@ together into `mechcore-tools/target/release/`:
 | --- | --- |
 | [`crates/adapter/`](crates/adapter/) | in-process macOS `cdylib` injected into the game |
 | [`crates/protocol/`](crates/protocol/) | wire messages between `mechcore-tools` and the Adapter |
-| [`crates/mechcore-tools/`](crates/mechcore-tools/) | live-game CLI (`game`, `convert`, `verify`) |
+| [`crates/mechcore-tools/`](crates/mechcore-tools/) | live-game CLI (`game`, `convert`, `fixtures`) |
 
 ## Scripts
 
 See [`scripts/README.md`](scripts/README.md) for decompilation, catalog
-extraction, player asset generation, fight recording, and replay corpus tools.
+extraction, player asset generation and replay corpus tools.

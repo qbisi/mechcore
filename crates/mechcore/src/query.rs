@@ -205,7 +205,7 @@ pub(crate) fn answer(
     asked: Asked,
     parameters: &BTreeMap<String, String>,
 ) -> Result<Value, Failure> {
-    let database = open(inputs, store, &asked, parameters)?;
+    let mut database = open(inputs, store, &asked, parameters)?;
     match asked {
         Asked::Schema => serde_json::to_value(database.schema()?)
             .map_err(|error| Failure::failed(format!("cannot write the result: {error}"))),
@@ -230,13 +230,43 @@ pub(crate) fn rows(recording: &Path, sql: &str) -> Result<Vec<Vec<Value>>, Failu
         .map_err(|error| Failure::failed(format!("cannot read the query's rows: {error}")))
 }
 
+/// Reuse lazily populated tables for simple reads within one recording.
+/// Multi-statement scripts and other commands retain their own connection.
+#[derive(Default)]
+pub(crate) struct Assertions(Option<Database>);
+impl Assertions {
+    pub(crate) fn rows(&mut self, recording: &Path, sql: &str) -> Result<Vec<Vec<Value>>, Failure> {
+        if statements(sql).len() != 1
+            || !sql
+                .split_whitespace()
+                .next()
+                .is_some_and(|word| word.eq_ignore_ascii_case("select"))
+        {
+            return rows(recording, sql);
+        }
+        if self.0.is_none() {
+            self.0 = Some(Database::open(
+                &Inputs::One(recording.to_path_buf()),
+                Store::Memory,
+            )?);
+        }
+        let answer = self
+            .0
+            .as_mut()
+            .expect("opened above")
+            .query(sql, &BTreeMap::new())?;
+        serde_json::from_value(answer.json()["rows"].take())
+            .map_err(|e| Failure::failed(e.to_string()))
+    }
+}
+
 fn answer_text(
     inputs: &Inputs,
     store: Store,
     asked: Asked,
     parameters: &BTreeMap<String, String>,
 ) -> Result<String, Failure> {
-    let database = open(inputs, store, &asked, parameters)?;
+    let mut database = open(inputs, store, &asked, parameters)?;
     match asked {
         Asked::Schema => Ok(schema_text(&database.schema()?)),
         Asked::Sql(sql) => Ok(database.query(&sql, parameters)?.text()),
@@ -429,7 +459,7 @@ impl Database {
     /// an earlier one made, a temporary view or table, since each is prepared
     /// only once the ones before it have run.
     fn query(
-        mut self,
+        &mut self,
         sql: &str,
         parameters: &BTreeMap<String, String>,
     ) -> Result<Answer, Failure> {

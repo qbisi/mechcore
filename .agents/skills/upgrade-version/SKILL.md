@@ -82,26 +82,27 @@ changed files before replacing a same-version dump.
      Run `scripts/check/check-scripts.sh` for parallel simulator triage.
      Inspect `summary.txt`, `status.tsv` and `stderr.log` for missing reports.
      A simulator pass against an old pin cannot establish live-game agreement.
-   - For full version alignment, cover every tracked game fight. The failure
-     list alone is useful for focused retries. Classify by document kind,
-     since layout probes can also end in plain `.yaml`. From the repo root,
-     use a fresh local run directory and reuse it when resuming:
+   - For full alignment cover every tracked fight and layout probe. From the
+     root, use the [fixture workflow](../../../mechcore-tools/docs/cli.md#fixtures).
+     The simulator failure list alone cannot establish live-game coverage.
      ```bash
-     run=$(mktemp -d work/check/upgrade.XXXXXX)
-     git grep -l '^kind: fight$' -- 'tests/*/*.yaml' > "$run/fights.txt"
-     git grep -l '^kind: layout$' -- 'tests/*/*.yaml' > "$run/layouts.txt"
-     python3 mechcore-tools/scripts/record-fights.py --update --level 0 \
-       --state "$run/state.json" --out "$run/recordings" --from-failures "$run/fights.txt"
+     tools=mechcore-tools/target/release/mechcore-tools
+     "$tools" fixtures plan --all
+     "$tools" fixtures run --all --level 0
+     "$tools" fixtures status
+     "$tools" fixtures review
      ```
-   - Reconcile both lists with the tracked YAML paths. For each layout probe
-     use `mechcore-tools convert` (level 0) and `mechcore convert` with the
-     same seed to write separate MCFRs and compare with `mechcore diff`.
-   - Inspect retained recordings for `SIM_DIFF` and resolve divergences before
-     retrying. Explain each `NEEDS_REVIEW` in `review.json` against build
-     evidence, including changed SQL rows. Rerun the same batch with repeated
-     `--accept <digest>` for reviewed changes only. Use `--keep-mcfr` from
-     the start if successful recordings are needed. Confirm every fight is
-     `UPDATED_OK` and both producers agree for every probe.
+   - Inspect both recordings with `mechcore diff` for each `SIM_DIFF`.
+     Retry unfinished jobs with `fixtures retry`. After rebuilding either
+     producer, repeat `fixtures run --all` to refresh all affected evidence.
+     An offline `--simulate-only` pass cannot complete an upgrade.
+   - Inspect `fixtures review --group GROUP` against build evidence, including
+     every changed SQL answer and hash. A topic and change category do not
+     establish a cause. Approve only explained candidates with
+     `fixtures review --accept DIGEST` or add `--group GROUP` for a reviewed
+     group digest. Run `fixtures apply --approved` and inspect the Git diff.
+     Reconcile status counts with the plan. Every fight must be UNCHANGED or
+     APPLIED and every layout PROBE_OK. Keep recordings local.
    - Record new `tests/<topic>/*.yaml` fixtures for newly introduced mechanics.
 5. Final verification:
    - `cargo fmt --all -- --check` and `cargo fmt --manifest-path mechcore-tools/Cargo.toml --all -- --check` and `git diff --check`
