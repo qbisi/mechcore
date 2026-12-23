@@ -43,7 +43,7 @@ pub(crate) fn read(
         .field_value(system, metadata.durations as *mut FieldInfo)
         .map_err(|e| e.to_string())?;
     let durations = api
-        .dictionary_entries::<usize, i64>(durations)
+        .sync_dictionary_entries::<usize, i64>(durations)
         .map_err(|e| e.to_string())?
         .into_iter()
         .collect::<BTreeMap<_, _>>();
