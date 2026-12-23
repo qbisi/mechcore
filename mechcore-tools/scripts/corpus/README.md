@@ -14,12 +14,10 @@ recording studies; the earlier native archive remains in Git history.
 | `default-loadout.py` | ranks current-version player loadout choices, counting each match's two sides once, and prints the CLI's default four or six technologies per unit |
 | `collect-replays.py` | enters live standard 1v1 rooms at round 2 or later, saves the native cache, leaves, then converts it to `BattleID-rN.yaml` in `work/watch/` (or `--output-dir`); it needs the game |
 | `tournament-replays.py` | lists recent tournaments with dates and regions, then downloads every subdivision and ranking page of one tournament ID through the Adapter and converts unique replays to `<date>-<region>/<BattleID>.yaml`; `download --publish` uploads after success, and offline `publish` uploads collected tournaments; listing and downloading need an online game |
-| `test_tournament_replays.py` | checks round-limit admission, early-ending and opening-only filtering, and safe resume without a game |
 | `server_replay.py` | reads original server protobuf identity and optional opening Elo labels for tournament collection |
 | `replay.py` | `sync` fetches the corpus into the untracked `work/replay/`; `path` prints its versioned match directory; `publish --source <dir>` validates and uploads collected match YAML, and `--dry-run` checks without publishing |
 | `export-replay-corpus.py` | converts a local native GRBR directory (`--replay-dir`) into match YAML, writes each match back as a replay and converts it again, failing on any mismatch |
 | `verify-matches.py` | runs `mechcore verify` in parallel stdin batches over `work/replay/tournaments/` + `work/replay/matches/` (or `--match-dir` recursively), summarizes per-build pass counts and transition coverage, and lists differing or refused rounds |
-| `test_verify_matches.py` | checks recursive match discovery, `build:` header filtering, and stdin-batched summarization without requiring a corpus checkout |
 | `match-replays.py` | compares local native replays (`--replay-dir`) with their converted matches (`--match-dir`) in the game, or checks existing recordings with `--recordings`. Run with `python3 mechcore-tools/scripts/corpus/match-replays.py` |
 
 These scripts are manual research tools. Automatic tournament verification

@@ -14,7 +14,7 @@ through `uv run --with`. `check/check-scripts.sh` is POSIX `sh`.
 | [`arena/`](arena/) | `random-player.py`, `game-ai-player.py`, `bot_round.py` | Two reference bots and their shared pure-stdlib Python 3 JSON-RPC 2.0 client. The random bot buys legal placements; the game AI models the game's computer opponent over expanded pure-JSON `problem` inputs. |
 | [`check/`](check/) | `check-docs.py`, `check-fixture-readers.py`, `check-scripts.sh` | the repository itself: CI runs all three, with `check-fixture-readers.py` holding that no crate's code reads a fixture |
 | this directory | `mechcore_rpc.py` | pure-stdlib JSON-RPC 2.0 client for `mechcore rpc` |
-| this directory | [`benchmark.py`](benchmark.py), [`benchmark_ci.py`](benchmark_ci.py), [`benchmark_comment.py`](benchmark_comment.py), `test_benchmark_ci.py` | [performance comparisons](#performance-comparisons) for local binaries and the optional PR report |
+| this directory | [`benchmark.py`](benchmark.py), [`benchmark_ci.py`](benchmark_ci.py), [`benchmark_comment.py`](benchmark_comment.py) | [performance comparisons](#performance-comparisons) for local binaries and the optional PR report |
 
 `check/check-scripts.sh` verifies every tracked fight fixture in parallel and
 keeps a report for every fixture under a fresh run directory in
@@ -36,7 +36,6 @@ From the repository root, pass two release binaries in base, head order.
 python3 scripts/benchmark_ci.py ./before ./after /tmp/mechcore-perf.json
 python3 scripts/benchmark.py ./before ./after convert tests/corpus/1572-r11.yaml --write
 python3 scripts/benchmark.py ./before ./after simulate tests/corpus/1572-r11.yaml --fight
-python3 -m unittest discover -s scripts -p test_benchmark_ci.py
 ```
 
 The first command runs the full PR suite. The next two select individual

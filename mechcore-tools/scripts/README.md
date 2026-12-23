@@ -10,4 +10,4 @@ corpus scripts that target the root `mechcore` repository.
 | [`corpus/`](corpus/README.md) | collection, verification, loadout statistics, and native replay comparison against [mechcore-replay](https://github.com/qbisi/mechcore-replay) |
 | [`player/`](player/) | extracting unit views, pose timings, animations, VFX, skill icons, numeric font subsets, and HUD assets into `apps/mechbench/web/public/player/` |
 | `build_data.py` | shared access to the build's typed export, Q32.32 values, localized names, and `catalogs/` shards |
-| `record-fights.py`, `test_record_fights.py` | resumable game recordings (`--level 0`) using `mechcore-tools` for live game captures and `mechcore` for simulator verification, diffing, and candidate checks |
+| `record-fights.py` | resumable game recordings (`--level 0`) using `mechcore-tools` for live game captures and `mechcore` for simulator verification, diffing, and candidate checks |

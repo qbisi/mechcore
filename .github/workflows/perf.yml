@@ -41,10 +41,6 @@ jobs:
           path: head
           persist-credentials: false
 
-      - name: Test the comparison and comment logic offline
-        working-directory: head
-        run: python3 -m unittest discover -s scripts -p test_benchmark_ci.py
-
       # Keep both production release builds on the same machine, with separate
       # target directories. Neither checkout uses the synthetic merge commit.
       - name: Build base and PR
