@@ -76,7 +76,7 @@ red:
   - {name: rhino_assault, positions: [{x: 21, y: 280}]}
 outcome:
   blue:
-    core_damage: 2579
+    core_damage: 2766
     units:
     - {index: 3, exp: 674}
     - {index: 4, exp: 153}
@@ -85,34 +85,34 @@ outcome:
     - {index: 9, exp: 518}
     - {index: 14, exp: 854}
     - {index: 15, exp: 1977}
-    - {index: 20, exp: 1039}
-    - {index: 21, exp: 273}
+    - {index: 20, exp: 392}
+    - {index: 21, exp: 165}
     - {index: 22, exp: 16}
   red:
     core_damage: 0
     units:
-    - {index: 0, exp: 1416}
-    - {index: 1, exp: 541}
-    - {index: 2, exp: 1282}
-    - {index: 3, exp: 1203}
+    - {index: 0, exp: 1415}
+    - {index: 1, exp: 898}
+    - {index: 2, exp: 1136}
+    - {index: 3, exp: 1196}
     - {index: 4, exp: 1300}
     - {index: 5, exp: 438}
     - {index: 6, exp: 450}
-    - {index: 7, exp: 924}
+    - {index: 7, exp: 947}
     - {index: 8, exp: 487}
     - {index: 9, exp: 378}
-    - {index: 10, exp: 1390}
+    - {index: 10, exp: 1346}
     - {index: 11, exp: 1400}
     - {index: 12, exp: 1465}
-    - {index: 13, exp: 1044}
-    - {index: 14, exp: 924}
+    - {index: 13, exp: 646}
+    - {index: 14, exp: 1059}
     - {index: 15, exp: 324}
     - {index: 16, exp: 450}
     - {index: 18, exp: 650}
     - {index: 19, exp: 1200}
     - {index: 20, exp: 157}
     - {index: 21, exp: 1200}
-    - {index: 22, exp: 511}
+    - {index: 22, exp: 527}
     missiles:
     - {index: 4, retained: false}
 asserts:
@@ -127,5 +127,5 @@ asserts:
   - [229, idle, 1, idle, null]
   - [230, moving, 0, lock, null]
   - [230, moving, 1, idle, 235]
-ticks: 639
-hash: 29:2ea8eba5ecf171d523f429eb07f5538ec813d5558de631055418d7259e7dadce
+ticks: 699
+hash: 29:2733ad74b47154580fc48c6ee059ea5a2a9a0028b45e5c68f5147d944bd586e8

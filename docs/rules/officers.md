@@ -94,6 +94,7 @@ raises every formation's equipment slots from one to two
 | 10525 | Mass-Produced Fire Control System | `mass_produced_fire_control_system` |
 | 10526 | Mass-Produced Heavy Armor | `mass_produced_heavy_armor` |
 | 10540 | Equipment Expansion | `equipment_expansion` |
+| 10541 | Mining Outpost | `mining_outpost` |
 | 20001 | Advanced Defensive Tactics | `advanced_defensive_tactics` |
 | 20002 | Advanced Offensive Tactics | `advanced_offensive_tactics` |
 | 20003 | Efficient Tech Research | `efficient_tech_research` |

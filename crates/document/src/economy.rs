@@ -235,6 +235,10 @@ pub struct Officer {
     /// unit's price plus one upgrade for each level above the first.
     #[serde(default, skip_serializing_if = "is_zero_i32")]
     pub shop_unit_level: i32,
+    /// Change to each round's unit purchase limit (`OfficerData.shopBuyCount`):
+    /// Additional Deployment Slot adds 1, Mining Outpost removes 1.
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
+    pub shop_buy_count: i32,
     #[serde(default, skip_serializing_if = "is_zero_i32")]
     pub round_supply: i32,
     #[serde(default, skip_serializing_if = "is_zero_i32")]

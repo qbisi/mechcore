@@ -41,16 +41,16 @@ red:
   - {name: nuke, positions: [{x: 280, y: 270}]}
 outcome:
   blue:
-    core_damage: 500
+    core_damage: 250
     units:
     - {index: 0, exp: 340}
-    - {index: 1, exp: 380}
+    - {index: 1, exp: 2253}
     missiles:
     - {index: 0, retained: false}
   red:
     core_damage: 0
     units:
-    - {index: 0, exp: 2750}
-    - {index: 1, exp: 5570}
-ticks: 858
-hash: 29:abc526eba20c2deb482a2561c66da9469928190f0e3352ad1dc7ec6225d8a3f3
+    - {index: 0, exp: 2725}
+    - {index: 1, exp: 5595}
+ticks: 974
+hash: 29:4254fa1abbf7e88090ca591a010ebcf727f5e68caf906685898f25247d9c9c48

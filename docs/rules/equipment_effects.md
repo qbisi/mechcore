@@ -46,6 +46,24 @@ A skill correction reaches the main skill through `mainSkillEffect`, which
 every row sets. `extraSkillEffect` selects a unit's other skills, which this
 simulator does not give a unit.
 
+## Conditional activation and related officers
+
+**An equipment with `equipmentActiveCondition` applies its corrections only
+while its condition holds.** `Equipment.CheckCondition` gates
+`Equipment.AddData`: for `EquipmentActiveCondition.LessOrEqualUnitCount`
+(Vanguard Module), it checks that the side's deployed squad count of the
+wearer's unit type does not exceed `equipmentActiveConditionParam` (1). When
+the side deploys more squads of that unit type, the item writes no
+corrections.
+
+**An equipment with `relatedTDOfficerID` spawns a team-wide related officer
+modifier (`TDOfficerEffect_MechParameterByEquipment`).** Dominator Module
+raises its wearer's life and damage while its related officer applies `-10%`
+life and `-10%` damage to every allied deployed formation whose equipment list
+does not contain `excludeEquipmentIDs` (Dominator Module itself). Multiple
+wearers on one side exclude each other and compound their impairment factors on
+non-wearer allies.
+
 ## The table
 
 [`equipments.*.effect`](../../catalogs/README.md) holds
@@ -313,6 +331,14 @@ rather than applying only its plain corrections.
   rate each sum with the corresponding officer rate. Laser Sights extends
   attack range. Two items on one formation can affect different properties:
   `tests/equipment/`.
+- Vanguard Module applies its life and damage bonus when the side fields one
+  squad of the wearer's unit type and writes nothing when it fields two:
+  `tests/equipment/vanguard-module-active.yaml` and
+  `tests/equipment/vanguard-module-inactive.yaml`.
+- Dominator Module doubles its wearers' life and damage, excludes other
+  Dominator wearers from its related officer, and compounds `-10%` impairment
+  factors per wearer onto non-wearer allies:
+  `tests/equipment/dominator-module.yaml`.
 - A `Ranged` row reaches the ranged units of a side and not its melee ones, as an
   officer's does: `tests/modifier/`.
 - Photon Coating's buff is added on tick 1 to each unit wearing it, written by
@@ -382,9 +408,16 @@ rather than applying only its plain corrections.
 
 ### Read
 
-- An item writes through the writers an officer does:
-  `Equipment.AddData`, `MechDataModifer.TryAddCommonData`,
+- An item writes through the writers an officer does, gated by
+  `Equipment.CheckCondition` (`EquipmentActiveCondition.LessOrEqualUnitCount`):
+  `Equipment.AddData`, `Equipment.CheckCondition`,
+  `EquipmentData.equipmentActiveCondition`,
+  `EquipmentData.equipmentActiveConditionParam`, `MechDataModifer.TryAddCommonData`,
   `SkillDataModifier.AddData`.
+- A related officer spawned by equipment (`EquipmentData.relatedTDOfficerID`)
+  applies `TDOfficerEffect_MechParameterByEquipment` across allied formations
+  not wearing `excludeEquipmentIDs`: `EquipmentData.relatedTDOfficerID`,
+  `TDOfficerEffect_MechParameterByEquipment`.
 - An item's target type is answered as an officer's is:
   `UnitUtility.IsEffectTarget`.
 - Ordinary equipment eligibility is its pool scope and scene restriction:

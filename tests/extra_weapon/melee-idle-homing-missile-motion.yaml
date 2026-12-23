@@ -51,5 +51,5 @@ outcome:
     - {index: 1, exp: 1000}
     missiles:
     - {index: 0, retained: false}
-ticks: 1530
-hash: 29:2595d4a377beb31cb30a411f401509b7af3dfe644f91757ef0896aa0658b7f5b
+ticks: 1523
+hash: 29:9e196ca6bb0de56e9cf1eb65aaaae07b781ec88f1bd99fd3bc4ee0086a4fa131

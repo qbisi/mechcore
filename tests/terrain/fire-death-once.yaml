@@ -40,7 +40,7 @@ outcome:
     core_damage: 0
     units:
     - {index: 0, exp: 9418}
-    - {index: 1, exp: 3250}
+    - {index: 1, exp: 2570}
   red:
     core_damage: 551
     units:
@@ -53,5 +53,5 @@ asserts:
     GROUP BY source__kind, source__id, reason ORDER BY source__kind, source__id, reason;
   rows:
   - [1, terrain, 46, combat]
-ticks: 968
-hash: 29:9f35484a9665e875e2fef51077d93dae283c75fa6aca48abe60bc82038e9fae7
+ticks: 953
+hash: 29:dd661a6f963eef88e05d908a6fef19e26cd91b7cd58ac37977b517df3e3e5836

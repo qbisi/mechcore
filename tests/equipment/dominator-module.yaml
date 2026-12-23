@@ -1,0 +1,38 @@
+# Dominator Module (`related_officer` 13114, `TDOfficerEffect_MechParameterByEquipment`):
+# Each wearer gets +100% life and +100% damage (1622 -> 3244, 2329 -> 4658)
+# and spawns a related officer applying -10% life and -10% damage to every
+# allied formation not wearing Dominator Module. Two wearers exclude each
+# other and compound two 0.9 factors on Blue's Arclight (4813 -> 3898, 365 -> 295).
+
+kind: fight
+source: game
+map_id: 1021
+seed: 4242
+round: 1
+blue:
+  units:
+  - {name: marksman, index: 0, position: {x: 0, y: -50}, equipments: [dominator_module], source: joined}
+  - {name: arclight, index: 1, position: {x: 40, y: -50}, source: joined}
+  - {name: marksman, index: 2, position: {x: -40, y: -50}, equipments: [dominator_module], source: joined}
+red:
+  units:
+  - {name: fortress, index: 0, position: {x: 0, y: -50}, source: joined}
+outcome:
+  blue: {core_damage: 350}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 600}
+asserts:
+- sql: |
+    SELECT u.unit_id, u.life__maximum, s.enabled__attack_damage
+    FROM units u
+    JOIN units__skills s ON s.tick = u.tick AND s.unit_id = u.unit_id AND s.skill_slot = 0
+    WHERE u.tick = 1 AND u.unit_id IN (1, 2, 3)
+    ORDER BY u.unit_id;
+  rows:
+  - [1, 3244, 4658]
+  - [2, 3898, 295]
+  - [3, 3244, 4658]
+ticks: 85
+hash: 29:eb9a6d4dacbcf3749cacf56f11c7e8dbbd1a5bfc9284c4b3bd7b0305fc4ab985

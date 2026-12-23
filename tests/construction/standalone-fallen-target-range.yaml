@@ -45,8 +45,8 @@ outcome:
   red:
     core_damage: 0
     units:
-    - {index: 0, exp: 4173}
-    - {index: 2, exp: 2800}
+    - {index: 0, exp: 6423}
+    - {index: 2, exp: 750}
 asserts:
 - sql: |
     SELECT tick, motion_state FROM units
@@ -55,5 +55,5 @@ asserts:
   - [204, attacking]
   - [205, attacking]
   - [206, attacking]
-ticks: 684
-hash: 29:b071a6fdae8b082bb33ebae84160081a442eefadf444261be6d8568787462e1f
+ticks: 758
+hash: 29:3dfc31f2de723dae7c680d35a6d7240f0fc1e19dce5ee6298f92093a732e51fd

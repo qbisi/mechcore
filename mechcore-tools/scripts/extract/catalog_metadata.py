@@ -259,7 +259,6 @@ SEMANTIC_BINDINGS = {
     "recovery_skills": [900001, 900002, 900003, 900004],
     "training_skills": [1100001],
     "mass_recruit_skills": [3],
-    "extra_deployment_officers": [10004],
     "fight_visible_energy_tower_skills": [5, 6],
     "standing_shield_skill": 800001,
     "standing_oil_skill": 400002,

@@ -251,11 +251,10 @@ fn step_placing_inner(
                         if officer.active_round.is_empty() {
                             hand_out_round(economy, &mut next, officer, None)?;
                         }
-                    }
-                    if crate::CompiledCatalog::with_current(|c| {
-                        c.is_extra_deployment_officer(*card)
-                    }) {
-                        next.shop.buys_remaining += EXTRA_BUYS;
+                        if officer.shop_buy_count != 0 {
+                            next.shop.buys_remaining =
+                                (next.shop.buys_remaining + officer.shop_buy_count).max(0);
+                        }
                     }
                     next.officers.push(*card);
                     next.officers.sort_unstable();
@@ -1063,13 +1062,13 @@ pub fn player_draws(economy: &Economy, officers: &[i32], round: i32) -> u32 {
 /// contraption releases. They follow from the officers alone, which is why a
 /// match does not write them and a reader sets them this way.
 pub fn open_allowances(next: &mut SideState) {
-    let extra = crate::CompiledCatalog::with_current(|catalog| {
+    let delta: i32 = crate::CompiledCatalog::with_current(|catalog| {
         next.officers
             .iter()
-            .filter(|&&officer| catalog.is_extra_deployment_officer(officer))
-            .count()
+            .map(|&officer| catalog.officer_shop_buy_count(officer))
+            .sum()
     });
-    next.shop.buys_remaining = BUY_COUNT_PER_ROUND + i32::try_from(extra).unwrap_or(0);
+    next.shop.buys_remaining = (BUY_COUNT_PER_ROUND + delta).max(0);
     next.shop.unlocks_remaining = UNLOCK_COUNT_PER_ROUND;
     next.shop.contraptions_remaining = CONTRAPTION_RELEASES_PER_ROUND;
 }
@@ -3193,5 +3192,58 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
             travelling(&fold(economy, &solvent(), &bought).unwrap()),
             [] as [i32; 0]
         );
+    }
+
+    /// Mining Outpost (`10541`, `shop_buy_count = -1`) reduces the per-round
+    /// shop purchase allowance both on card selection and on round opening,
+    /// clamping at zero rather than going negative.
+    #[test]
+    fn mining_outpost_reduces_round_buy_allowance_and_clamps_at_zero() {
+        let economy = Economy::embedded().unwrap();
+        let mining_outpost = 10_541;
+        assert_eq!(economy.officer(mining_outpost).unwrap().shop_buy_count, -1);
+
+        let opened = super::open_round(
+            economy,
+            &SideState {
+                officers: vec![mining_outpost],
+                ..solvent()
+            },
+            3,
+            &mut |_, _| None,
+            None,
+        )
+        .unwrap();
+        assert_eq!(opened.shop.buys_remaining, 1);
+
+        let clamped = super::open_round(
+            economy,
+            &SideState {
+                officers: vec![mining_outpost, mining_outpost, mining_outpost],
+                ..solvent()
+            },
+            3,
+            &mut |_, _| None,
+            None,
+        )
+        .unwrap();
+        assert_eq!(clamped.shop.buys_remaining, 0);
+
+        let mid_round = fold(
+            economy,
+            &SideState {
+                shop: crate::r#match::Allowances {
+                    buys_remaining: 2,
+                    ..solvent().shop
+                },
+                ..solvent()
+            },
+            &[Action::ChooseReinforceItem {
+                index: 0,
+                id: ReinforceChoice::Card(mining_outpost),
+            }],
+        )
+        .unwrap();
+        assert_eq!(mid_round.shop.buys_remaining, 1);
     }
 }

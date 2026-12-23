@@ -59,4 +59,4 @@ asserts:
   - [69, damage, 0]
   - [69, projectile_removed, 1]
 ticks: 626
-hash: 29:7ef1d59d2acbe358985e4786f5f1b0779049285e805d161ca6f4e5f665f137ea
+hash: 29:02c20356d5c5d2907c4a4cc25f6d1c5da03aa8b23666d2da138569fa9c11fb6a

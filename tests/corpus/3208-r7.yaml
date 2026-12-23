@@ -92,53 +92,53 @@ outcome:
     core_damage: 0
     units:
     - {index: 0, exp: 1690}
-    - {index: 1, exp: 1288}
-    - {index: 2, exp: 727}
+    - {index: 1, exp: 1387}
+    - {index: 2, exp: 608}
     - {index: 3, exp: 53}
-    - {index: 4, exp: 2409}
-    - {index: 7, exp: 447}
+    - {index: 4, exp: 2259}
+    - {index: 7, exp: 397}
     - {index: 8, exp: 450}
     - {index: 9, exp: 1831}
     - {index: 10, exp: 2704}
     - {index: 11, exp: 450}
-    - {index: 12, exp: 365}
-    - {index: 13, exp: 2606}
+    - {index: 12, exp: 544}
+    - {index: 13, exp: 1871}
     - {index: 14, exp: 450}
-    - {index: 15, exp: 752}
+    - {index: 15, exp: 945}
     - {index: 16, exp: 66}
-    - {index: 18, exp: 1300}
+    - {index: 18, exp: 973}
     - {index: 20, exp: 76}
-    - {index: 21, exp: 3853}
-    - {index: 22, exp: 982}
+    - {index: 21, exp: 4961}
+    - {index: 22, exp: 829}
     - {index: 23, exp: 31}
-    - {index: 24, exp: 404}
+    - {index: 24, exp: 204}
   red:
-    core_damage: 1592
+    core_damage: 1699
     units:
     - {index: 0, exp: 493}
     - {index: 1, exp: 199}
     - {index: 2, exp: 93}
-    - {index: 3, exp: 1004}
+    - {index: 3, exp: 764}
     - {index: 4, exp: 1894}
-    - {index: 5, exp: 1218}
+    - {index: 5, exp: 1098}
     - {index: 6, exp: 1465}
     - {index: 7, exp: 77}
-    - {index: 9, exp: 306}
+    - {index: 9, exp: 298}
     - {index: 10, exp: 416}
     - {index: 11, exp: 360}
     - {index: 12, exp: 565}
-    - {index: 15, exp: 656}
+    - {index: 15, exp: 536}
     - {index: 16, exp: 38}
     - {index: 17, exp: 650}
     - {index: 18, exp: 650}
     - {index: 20, exp: 499}
     - {index: 21, exp: 37}
-    - {index: 22, exp: 2018}
+    - {index: 22, exp: 2120}
     - {index: 23, exp: 60}
     - {index: 24, exp: 14}
     shields:
     - {source: contraption, index: 0, retained: false}
     oils:
     - {ordinal: 0, grid_rows: {0: [], 1: [], 2: [], 3: [240, 1020, 2046, 2046, 4095, 2047, 2047, 1023, 1022, 1022, 1020, 240], 4: [240, 1020, 1022, 1022, 511, 511, 511, 511, 510, 510, 508, 240], 5: [240, 508, 510, 510, 511, 511, 511, 511, 1022, 1022, 1020, 240], 6: [240, 252, 254, 254, 255, 511, 511, 1023, 1022, 2046, 1020, 240]}}
-ticks: 1272
-hash: 29:0153428e764130bd192ee4533b221e09ab14ceda17f0edbf708df59b24572cb3
+ticks: 1283
+hash: 29:b3fe45aba0ee421d2c932e4aa5b47b6ce968116c68ef0906a82ebbeb9089a966

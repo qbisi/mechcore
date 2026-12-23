@@ -89,48 +89,48 @@ outcome:
   blue:
     core_damage: 0
     units:
-    - {index: 9, exp: 2671}
-    - {index: 10, exp: 1383}
-    - {index: 11, exp: 2625}
-    - {index: 13, exp: 120}
+    - {index: 9, exp: 2105}
+    - {index: 10, exp: 1917}
+    - {index: 11, exp: 2671}
+    - {index: 13, exp: 114}
     - {index: 14, exp: 1465}
     - {index: 16, exp: 3200}
     - {index: 19, exp: 7210}
     - {index: 23, exp: 7210}
     - {index: 25, exp: 1690}
     - {index: 26, exp: 450}
-    - {index: 27, exp: 394}
+    - {index: 27, exp: 421}
     - {index: 28, exp: 216}
     missiles:
     - {index: 2, retained: false}
     - {index: 3, retained: false}
     - {index: 4, retained: false}
   red:
-    core_damage: 1906
+    core_damage: 1800
     units:
-    - {index: 0, exp: 553}
-    - {index: 1, exp: 337}
-    - {index: 3, exp: 76}
-    - {index: 4, exp: 96}
+    - {index: 0, exp: 559}
+    - {index: 1, exp: 331}
+    - {index: 3, exp: 68}
+    - {index: 4, exp: 92}
     - {index: 5, exp: 1423}
-    - {index: 6, exp: 961}
+    - {index: 6, exp: 970}
     - {index: 9, exp: 32}
     - {index: 10, exp: 362}
     - {index: 11, exp: 134}
-    - {index: 13, exp: 6179}
-    - {index: 14, exp: 162}
+    - {index: 13, exp: 6110}
+    - {index: 14, exp: 167}
     - {index: 15, exp: 482}
-    - {index: 18, exp: 1877}
-    - {index: 20, exp: 2503}
-    - {index: 21, exp: 128}
+    - {index: 18, exp: 1875}
+    - {index: 20, exp: 2522}
+    - {index: 21, exp: 126}
     - {index: 22, exp: 165}
-    - {index: 23, exp: 1294}
-    - {index: 24, exp: 250}
-    - {index: 25, exp: 9}
+    - {index: 23, exp: 1872}
+    - {index: 24, exp: 295}
+    - {index: 25, exp: 5}
 asserts:
 - sql: |-
     SELECT tick,unit_id,mech_lock_target__kind,mech_lock_target__id FROM units WHERE unit_id=559 AND tick=48
   rows:
   - [48, 559, unit, 6]
-ticks: 1109
-hash: 29:d80c87eb31e5553eca133b012d04897bba11979f07c4a15deacc4270bd7da4f3
+ticks: 1010
+hash: 29:8df9093227479898f36b42a784d21928e18cbdb230c5cb0725e6e7aaa7f03211

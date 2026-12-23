@@ -61,9 +61,9 @@ asserts:
 - sql: |-
     SELECT tick,source__id,target__id,amount,skill_slot FROM events WHERE type='damage' AND source__kind='unit' AND source__id=4 AND tick=839 ORDER BY ordinal
   rows:
-  - [839, 4, 3, 3378, 0]
-  - [839, 4, 3, 3378, 1]
-  - [839, 4, 3, 3378, 2]
-  - [839, 4, 3, 1412, 3]
+  - [839, 4, 3, 4728, 0]
+  - [839, 4, 3, 4728, 1]
+  - [839, 4, 3, 4728, 2]
+  - [839, 4, 3, 210, 3]
 ticks: 1326
-hash: 29:3e54366ab2d4b950d56552d63a575af7de30b6f107f9e4969379fc667b3c2b10
+hash: 29:e8b4e3498014328c6e8c4300ebe17ecdcfee70521675d8e3a0d34f9a85899630

@@ -79,6 +79,8 @@ creates one inventory object through `MAD_AddEquipment` and lets
 | 13030007 | Amplifying Core | `amplifying_core` |
 | 13030009 | Basic Amplifying Core | `basic_amplifying_core` |
 | 13030010 | Dominion Core | `dominion_core` |
+| 13030039 | Vanguard Module | `vanguard_module` |
+| 13030042 | Dominator Module | `dominator_module` |
 | 13030521 | Basic Laser Sight | `basic_laser_sight` |
 | 13030522 | Basic Fire Control System | `basic_fire_control_system` |
 | 13030523 | Basic Heavy Armor | `basic_heavy_armor` |

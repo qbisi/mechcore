@@ -162,7 +162,12 @@
   "10540": {
     "id": 10540,
     "name": "Equipment Expansion",
-    "effect": "Increases the maximum Equipment per unit to 2."
+    "effect": "Max Equipment per unit +1."
+  },
+  "10541": {
+    "id": 10541,
+    "name": "Mining Outpost",
+    "effect": "Grants 100 additional Supplies each round, but decreases the number of units you can deploy each round by 1."
   },
   "30101": {
     "id": 30101,

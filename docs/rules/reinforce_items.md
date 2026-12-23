@@ -89,7 +89,9 @@ that do, and the shapes are these:
 - an addition to every round's income, or to the first round's alone, or a lump
   sum granted once;
 - a commander skill, an equipment, or an opening unit the officer hands
-  out, which is why taking an officer card can put a skill on the panel.
+  out, which is why taking an officer card can put a skill on the panel;
+- a change to the side's per-round shop purchase allowance (`shopBuyCount`,
+  clamped at zero, such as Mining Outpost's `-1`).
 
 ## Where the tables come from
 
@@ -117,6 +119,7 @@ sides' investment, which [reinforcements.md](reinforcements.md) states.
   `AdvanceTeamData.reactorCore`.
 - Whether a match has the opening is its battle info's:
   `BattleInfo.EnableAdvanceTeam`.
+- An officer's round purchase allowance adjustment is `OfficerData.shopBuyCount`.
 
 ### Not established
 

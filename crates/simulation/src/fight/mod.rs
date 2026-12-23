@@ -1251,7 +1251,7 @@ impl Simulation {
                 let rules = &actor.skills.extras[index].rules;
                 match &rules.attack.path {
                     // An extra beam with a damage rate ramps from the unit's
-                    // base damage at that rate: Energy Diffraction's read 1.
+                    // base damage at that rate: Energy Diffraction's read 0 at level 1.
                     crate::rules::AttackPath::Laser { damage_multipliers }
                         if rules.damage_rate > 0.0 =>
                     {
@@ -1263,11 +1263,9 @@ impl Simulation {
                             true,
                         )
                     }
-                    _ => {
-                        self.skill_attacker(skill_ref)
-                            .expect("skill owner identity is stable")
-                            .attack_damage
-                    }
+                    _ => self
+                        .extra_skill_damage(actor, &actor.skills.extras[index], skill_ref, None)
+                        .expect("the layout verified the extra damage corrections"),
                 }
             }
         };

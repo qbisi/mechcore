@@ -151,10 +151,37 @@ pub(crate) struct IgnoredBuffs {
     pub(crate) speed_rate: bool,
 }
 
+/// `EquipmentActiveCondition`: when a worn equipment is unlocked.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum ActiveCondition {
+    /// `None` (0): always active while worn.
+    #[default]
+    Always,
+    /// `LessOrEqualUnitCount` (1): active iff the side holds at most `max`
+    /// deployed formations of the wearer's unit type (`Equipment.CheckUnitCount`).
+    LessOrEqualUnitCount(usize),
+}
+
+/// A `TDOfficerData` started while an equipment is worn
+/// (`EquipmentManager.CheckRelatedTDOfficer_Start` ->
+/// `TDOfficerEffect_MechParameterByEquipment`).
+#[derive(Debug, Clone)]
+pub(crate) struct RelatedOfficer {
+    /// Formations wearing this equipment ID are excluded (`effectValues = [0, id]`).
+    pub(crate) exclude_equipment_id: i32,
+    /// What the related officer writes onto every other friendly formation.
+    pub(crate) effect: Vec<(Channel, Index, Correction)>,
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct Equipment {
     /// Which units the row reaches.
     pub(crate) targets: Targets,
+    /// When the equipment's effect is active (`EquipmentActiveCondition`).
+    pub(crate) active_condition: ActiveCondition,
+    /// Side-wide `TDOfficer` started while this equipment is worn
+    /// (`relatedTDOfficerID`), if any.
+    pub(crate) related_officer: Option<RelatedOfficer>,
     /// What it writes, or why this build will not apply it.
     pub(crate) effect: std::result::Result<Vec<(Channel, Index, Correction)>, String>,
     /// What it answers `ILifeSteal` with, if its class is one.
@@ -228,6 +255,73 @@ impl EquipmentEffects {
     pub(crate) fn load() -> Result<Self> {
         let doc = mechcore_document::CompiledCatalog::embedded().map_err(Error::new)?;
         Self::from_build_catalog(&doc.raw)
+    }
+
+    /// Whether one worn equipment is unlocked (`Equipment.CheckCondition`)
+    /// given the number of deployed formations of its wearer's unit type on
+    /// the same side.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the equipment ID is unknown or carries an
+    /// unimplemented condition.
+    pub(crate) fn is_active(&self, id: i32, same_type_count: usize) -> Result<bool> {
+        let equipment = self
+            .equipment
+            .get(&id)
+            .ok_or_else(|| Error::new(format!("unknown equipment {id}")))?;
+        if let Err(why) = &equipment.effect {
+            return Err(Error::new(why.clone()));
+        }
+        Ok(match equipment.active_condition {
+            ActiveCondition::Always => true,
+            ActiveCondition::LessOrEqualUnitCount(max) => same_type_count <= max,
+        })
+    }
+
+    /// Corrections written onto a deployed formation by other friendly
+    /// formations' `relatedTDOfficerID` equipment
+    /// (`EquipmentManager.StartTDOfficer` ->
+    /// `TDOfficerEffect_MechParameterByEquipment`), such as Dominator Module.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if any worn equipment on the side is unknown or
+    /// carries an unimplemented related officer.
+    pub(crate) fn related_officer_corrections(
+        &self,
+        side_active_equipment: &[Vec<i32>],
+        own_equipment: &[i32],
+    ) -> Result<Vec<(Channel, Entry)>> {
+        let mut written = Vec::new();
+        for worn in side_active_equipment {
+            for &id in worn {
+                let equipment = self
+                    .equipment
+                    .get(&id)
+                    .ok_or_else(|| Error::new(format!("unknown equipment {id}")))?;
+                if let Err(why) = &equipment.effect {
+                    return Err(Error::new(why.clone()));
+                }
+                let Some(related) = &equipment.related_officer else {
+                    continue;
+                };
+                if own_equipment.contains(&related.exclude_equipment_id) {
+                    continue;
+                }
+                for &(channel, index, correction) in &related.effect {
+                    written.push((
+                        channel,
+                        Entry {
+                            index,
+                            source: SOURCE,
+                            correction,
+                        },
+                    ));
+                }
+            }
+        }
+        Ok(written)
     }
 
     /// What one equipment writes onto the unit wearing it.
@@ -312,7 +406,7 @@ impl EquipmentEffects {
     pub(crate) fn buff_source(&self, id: i32, unit: &UnitConfig) -> Result<Option<BuffSource>> {
         Ok(self
             .worn(id, unit)?
-            .and_then(|equipment| equipment.buff_source))
+            .and_then(|equipment| equipment.buff_source.clone()))
     }
 
     /// What one equipment answers `IEnergyShieldSource` with on the unit
@@ -458,6 +552,74 @@ impl EquipmentEffects {
     }
 }
 
+struct ParsedRow {
+    effect: std::result::Result<Vec<(Channel, Index, Correction)>, String>,
+    active_condition: ActiveCondition,
+    related_officer: Option<RelatedOfficer>,
+    buff_source: Option<BuffSource>,
+    production: Option<ProductionLine>,
+    ignored_buffs: IgnoredBuffs,
+    air_attack: Option<EquipmentAirAttack>,
+    barrier_recover_ticks: Option<u32>,
+}
+
+fn parse_row(row: &Row<'_>, who: &str) -> ParsedRow {
+    let parsed = (|| -> std::result::Result<_, String> {
+        let corrections = corrections_of(row, who)?;
+        let active_condition = active_condition_of(row, who)?;
+        let related_officer = related_officer_of(row, who)?;
+        let buff_source = buff_source_of(row, who)?;
+        let production = production_of(row, who)?;
+        let ignored_buffs = ignored_buffs_of(row, who)?;
+        let air_attack = air_attack_of(row, who)?;
+        let barrier_recover_ticks = barrier_recover_ticks_of(row, who)?;
+        if row.kind == COMPOSITE && row.composite_effects.is_empty() {
+            return Err(format!("{who} has no composite_effects"));
+        }
+        Ok((
+            corrections,
+            active_condition,
+            related_officer,
+            buff_source,
+            production,
+            ignored_buffs,
+            air_attack,
+            barrier_recover_ticks,
+        ))
+    })();
+    match parsed {
+        Ok((
+            corrections,
+            active_condition,
+            related_officer,
+            buff_source,
+            production,
+            ignored_buffs,
+            air_attack,
+            barrier_recover_ticks,
+        )) => ParsedRow {
+            effect: Ok(corrections),
+            active_condition,
+            related_officer,
+            buff_source,
+            production,
+            ignored_buffs,
+            air_attack,
+            barrier_recover_ticks,
+        },
+        Err(why) => ParsedRow {
+            effect: Err(why),
+            active_condition: ActiveCondition::Always,
+            related_officer: None,
+            buff_source: None,
+            production: None,
+            ignored_buffs: IgnoredBuffs::default(),
+            air_attack: None,
+            barrier_recover_ticks: None,
+        },
+    }
+}
+
 impl Equipment {
     fn of(row: &Row<'_>) -> Self {
         let who = format!("equipment {} ({})", row.id, row.name);
@@ -488,30 +650,20 @@ impl Equipment {
             state: RecoveryState::Normal,
             priority: PRIORITY,
         });
-        let (mut effect, buff_source, production, ignored_buffs, air_attack, barrier_recover_ticks) =
-            match (
-                corrections_of(row, &who),
-                buff_source_of(row, &who),
-                production_of(row, &who),
-                ignored_buffs_of(row, &who),
-                air_attack_of(row, &who),
-                barrier_recover_ticks_of(row, &who),
-            ) {
-                (Ok(c), Ok(b), Ok(p), Ok(ib), Ok(aa), Ok(brt)) => (Ok(c), b, p, ib, aa, brt),
-                (Err(why), _, _, _, _, _)
-                | (_, Err(why), _, _, _, _)
-                | (_, _, Err(why), _, _, _)
-                | (_, _, _, Err(why), _, _)
-                | (_, _, _, _, Err(why), _)
-                | (_, _, _, _, _, Err(why)) => {
-                    (Err(why), None, None, IgnoredBuffs::default(), None, None)
-                }
-            };
-        if row.kind == COMPOSITE && row.composite_effects.is_empty() && effect.is_ok() {
-            effect = Err(format!("{who} has no composite_effects"));
-        }
+        let ParsedRow {
+            effect,
+            active_condition,
+            related_officer,
+            buff_source,
+            production,
+            ignored_buffs,
+            air_attack,
+            barrier_recover_ticks,
+        } = parse_row(row, &who);
         let mut equipment = Self {
             targets,
+            active_condition,
+            related_officer,
             effect,
             lifesteal,
             auto_recovery,
@@ -555,7 +707,9 @@ impl Equipment {
         }
         self.lifesteal = self.lifesteal.or(sub.lifesteal);
         self.auto_recovery = self.auto_recovery.or(sub.auto_recovery);
-        self.buff_source = self.buff_source.or(sub.buff_source);
+        if self.buff_source.is_none() {
+            self.buff_source = sub.buff_source;
+        }
         self.ignored_buffs.ids.extend(sub.ignored_buffs.ids);
         self.ignored_buffs.control_beam |= sub.ignored_buffs.control_beam;
         self.ignored_buffs.speed_rate |= sub.ignored_buffs.speed_rate;
@@ -574,7 +728,72 @@ impl Equipment {
         }
         self.important |= sub.important;
         self.reaches_extra_skills |= sub.reaches_extra_skills;
+        if self.related_officer.is_none() {
+            self.related_officer = sub.related_officer;
+        }
     }
+}
+
+/// `EquipmentActiveCondition`: 0 (`None`) or 1 (`LessOrEqualUnitCount`).
+fn active_condition_of(row: &Row<'_>, who: &str) -> std::result::Result<ActiveCondition, String> {
+    match row.active_condition {
+        0 => Ok(ActiveCondition::Always),
+        1 => {
+            let Some(&raw_limit) = row.active_condition_param.first() else {
+                return Err(format!(
+                    "{who} sets LessOrEqualUnitCount with no active_condition_param"
+                ));
+            };
+            let limit = usize::try_from(raw_limit >> 32).map_err(|_| {
+                format!("{who} sets negative LessOrEqualUnitCount limit {raw_limit}")
+            })?;
+            Ok(ActiveCondition::LessOrEqualUnitCount(limit))
+        }
+        other => Err(format!(
+            "{who} sets EquipmentActiveCondition {other}, which this build does not read"
+        )),
+    }
+}
+
+/// `TDOfficerEffectType.MechParameterByEquipment` (33), with
+/// `effectValues = [0, exclude_equipment_id]`: applies to friendly formations
+/// that do not wear `exclude_equipment_id`.
+const MECH_PARAMETER_BY_EQUIPMENT: i32 = 33;
+
+fn related_officer_of(
+    row: &Row<'_>,
+    who: &str,
+) -> std::result::Result<Option<RelatedOfficer>, String> {
+    let Some(td) = &row.related_officer else {
+        return Ok(None);
+    };
+    if td.effect_type != MECH_PARAMETER_BY_EQUIPMENT {
+        return Err(format!(
+            "{who} starts tdOfficer {} with effect_type {}, which this build does not read",
+            td.id, td.effect_type
+        ));
+    }
+    let [0, exclude_id] = td.effect_values.as_slice() else {
+        return Err(format!(
+            "{who} starts tdOfficer {} with effect_values {:?}, which this build does not read",
+            td.id, td.effect_values
+        ));
+    };
+    if *exclude_id <= 0 {
+        return Err(format!(
+            "{who} starts tdOfficer {} with non-positive equipment filter {exclude_id}",
+            td.id
+        ));
+    }
+    let effect = effects::corrections(&Fields {
+        life_rate: td.life_rate,
+        damage_rate: td.damage_rate,
+        ..Fields::default()
+    });
+    Ok(Some(RelatedOfficer {
+        exclude_equipment_id: *exclude_id,
+        effect,
+    }))
 }
 
 fn ignored_buffs_of(row: &Row<'_>, who: &str) -> std::result::Result<IgnoredBuffs, String> {

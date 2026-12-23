@@ -22,7 +22,7 @@ blue:
   - {name: sabertooth, index: 4, position: {x: -115, y: -25}, exp: 1004/1300}
   - {name: crawler, index: 5, position: {x: -235, y: -250}, level: 2, exp: 1014/1014}
   - {name: crawler, index: 6, position: {x: 275, y: -20}, level: 2, exp: 863/1014}
-  - {name: phantom_ray, index: 7, position: {x: -225, y: -40}, level: 2, exp: 1350/2253}
+  - {name: phantom_ray, index: 7, position: {x: -225, y: -40}, level: 2, exp: 1350/2479}
   - {name: phantom_ray, index: 8, position: {x: 275, y: -40}, level: 2}
   - {name: phantom_ray, index: 9, position: {x: -55, y: -40}, level: 2}
   - {name: phantom_ray, index: 10, position: {x: -275, y: -40}, level: 2}
@@ -106,4 +106,4 @@ outcome:
     - {index: 1, retained: false}
     - {index: 2, retained: false}
 ticks: 941
-hash: 29:1582775c5a61e90ced7f65a27e5823b4a5b7df7cde93f09ef1261fd3e8b710bc
+hash: 29:52ba18805df22ea7a6c84c1acf022242482d0b6be5000ab31a1d600c0a80fc25

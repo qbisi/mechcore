@@ -38,7 +38,7 @@ red:
   - {name: electromagnetic_impact, positions: [{x: 25, y: 300}]}
 outcome:
   blue:
-    core_damage: 610
+    core_damage: 725
     shields:
     - {source: contraption, index: 0, retained: false}
     oils:
@@ -46,9 +46,10 @@ outcome:
   red:
     core_damage: 0
     units:
-    - {index: 1, exp: 2992}
-    - {index: 2, exp: 2570}
+    - {index: 0, exp: 75}
+    - {index: 1, exp: 2798}
+    - {index: 2, exp: 2695}
     interceptors:
     - {index: 0, retained: false}
-ticks: 865
-hash: 29:b9e67bda4a7cc1848bbdf88758c45c95b81f922ad2f0082af9f38347e3912432
+ticks: 810
+hash: 29:e4b3f2bef278f7c3f87029f37182b3ab34f7296533718f68e3a335b6527bb5e3

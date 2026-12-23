@@ -1,0 +1,37 @@
+# Mobile Power Station (`exclude_mechs: [31]`): two adjacent Vortexes both
+# buff the Marksman beside them on tick 9, while excluding both themselves
+# and each other.
+# Control: mobile-power-station.yaml.
+
+kind: fight
+source: game
+map_id: 1021
+seed: 4242
+round: 1
+blue:
+  techs:
+    vortex: [mobile_power_station]
+  units:
+  - {name: vortex, index: 0, position: {x: 0, y: -120}, source: joined}
+  - {name: vortex, index: 1, position: {x: 20, y: -120}, source: joined}
+  - {name: marksman, index: 2, position: {x: -20, y: -120}, source: joined}
+red:
+  units:
+  - {name: fortress, index: 0, position: {x: 0, y: -150}, source: joined}
+outcome:
+  blue: {core_damage: 350}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 600}
+asserts:
+- sql: |
+    SELECT source__id, target__id, buff_id
+    FROM events
+    WHERE type = 'buff_applied' AND buff_id = 10001 AND tick = 9
+    ORDER BY ordinal;
+  rows:
+  - [1, 3, 10001]
+  - [2, 3, 10001]
+ticks: 440
+hash: 29:35761a2c84d929ce128745b5099d2b7c872888847e789121591c6857230cf9f6

@@ -65,8 +65,8 @@ red:
   - {name: crawler, index: 5, position: {x: 100, y: -205}, exp: 450/450, rotated: true}
   - {name: crawler, index: 6, position: {x: -90, y: -205}, exp: 450/450, rotated: true}
   - {name: fire_badger, index: 7, position: {x: 125, y: -30}, exp: 886/1400}
-  - {name: phantom_ray, index: 8, position: {x: -225, y: -40}, level: 2, exp: 451/2253}
-  - {name: phantom_ray, index: 9, position: {x: -275, y: -40}, level: 2, exp: 512/2253}
+  - {name: phantom_ray, index: 8, position: {x: -225, y: -40}, level: 2, exp: 451/2479}
+  - {name: phantom_ray, index: 9, position: {x: -275, y: -40}, level: 2, exp: 512/2479}
   - {name: fang, index: 10, position: {x: 50, y: -155}, exp: 600/600, rotated: true}
   - {name: fang, index: 11, position: {x: 180, y: -145}, exp: 600/600, rotated: true}
   - {name: fire_badger, index: 12, position: {x: 200, y: -185}, exp: 1400/1400, rotated: true}
@@ -139,4 +139,4 @@ outcome:
     - {index: 1, retained: false}
     - {index: 2, retained: false}
 ticks: 733
-hash: 29:82707c324f0a6d3006c9332d3f8347db53abf51ef40825f8d4a9ea4a96f6ef76
+hash: 29:d1355cf7c1c219af27341470c50b4782f8d58313e2d8828c1d9b7029c575f921

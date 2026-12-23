@@ -62,8 +62,8 @@ asserts:
 - sql: |-
     SELECT tick,life__current,life__maximum FROM units WHERE unit_id=3 AND tick BETWEEN 256 AND 258 ORDER BY tick
   rows:
-  - [256, 233887, 237583]
-  - [257, 280129, 284558]
-  - [258, 281409, 284558]
+  - [256, 232803, 237583]
+  - [257, 278831, 284558]
+  - [258, 280111, 284558]
 ticks: 2360
-hash: 29:0027fe654c9a77872eebd0fa6c5cf7da6a3d012a2db298e02b85f8f41efe0546
+hash: 29:4e8efc4d1a5252f71f1fd2e35e5f01113fc1e2f94d38e852a06dcd998180bb9d

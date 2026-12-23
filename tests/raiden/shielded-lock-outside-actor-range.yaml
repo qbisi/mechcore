@@ -47,14 +47,14 @@ outcome:
   red:
     core_damage: 350
     units:
-    - {index: 0, exp: 10352}
+    - {index: 0, exp: 10376}
 asserts:
 - sql: |-
     SELECT tick,skill_slot,enabled__lock_target__kind,enabled__lock_target__id,enabled__attack_target__kind,enabled__attack_target__id FROM units__skills WHERE unit_id=4 AND skill_slot IN (0,1) AND tick IN (866,867) ORDER BY tick,skill_slot
   rows:
   - [866, 0, unit, 3, null, null]
-  - [866, 1, building, 1, building, 1]
+  - [866, 1, null, null, null, null]
   - [867, 0, building, 1, building, 1]
-  - [867, 1, null, null, building, 1]
+  - [867, 1, null, null, null, null]
 ticks: 2360
-hash: 29:4a0b0b4e2c81464e9d84685c21da140e3b54ac030ad221f45304939225ad02ca
+hash: 29:2fee6a1f567c95b2760534539b13a0f22a653dd0bfa90145ceee390ef6d54c81

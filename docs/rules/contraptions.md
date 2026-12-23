@@ -208,10 +208,9 @@ is one as a unit is:
   whose shield stands 8.4 metres off beyond its 5.5 metres of splash, strikes
   nothing.
 - A skill whose hits cross shields (`canCrossAdvancedShield`: a Crawler's, a
-  Rhino's) passes every shield, reaching the units it covers, and its splash
-  still strikes every shield it reaches from outside, as any splash does: a
-  Rhino's Whirlwind beside an enemy Shield Airdrop strikes the shield and the
-  units in it alike. A unit whose attack does not, aiming at a
+  Rhino's) passes every shield, reaching the units it covers without damaging
+  any battlefield shield (`DamagePerformer.ProcessAdvancedEnergyShieldEffect`
+  returns immediately when `CanCrossAdvancedEnergyShield` holds). A unit whose attack does not, aiming at a
   covered unit or tower, fires at the shield: it stops once the point of the
   shield's surface on its way to its target is within its range, and its
   weapons name no target while it does, cooling included. A shield is within
@@ -391,8 +390,8 @@ kind ends its own way:
   cut to an integer: `tests/shield/advanced-shield-device.yaml` against
   `tests/shield/projectiles.yaml`, and
   `tests/missile/advanced-missile-device.yaml`.
-- A Whirlwind beside a Shield Airdrop strikes the shield and the units in it,
-  and a Wraith's gun whose lock stood in the shield measures the next target
+- Whirlwind hits five units while the Shield Airdrop stays at 47714 energy.
+  A Wraith's gun whose lock stood in the shield measures the next target
   its search offers to that target: `tests/corpus/67252808-r4.yaml`,
   tick 100.
 - A shield takes projectiles at its surface, a splashing one's included, and
@@ -555,9 +554,9 @@ kind ends its own way:
 - A splash spares what a shield covers unless it lands inside it:
   `DamagePerformer.ProcessAdvancedEnergyShieldEffect`,
   `DamagePerformer.PerformRangeEffect`.
-- A splash that crosses shields still lists every shield that does not hold
-  where it lands, and asks `CanCrossAdvancedEnergyShield` only to keep what
-  they cover in it: `DamagePerformer.ProcessAdvancedEnergyShieldEffect`.
+- A splash that crosses shields returns before testing or damaging any
+  battlefield shield when `CanCrossAdvancedEnergyShield` holds:
+  `DamagePerformer.ProcessAdvancedEnergyShieldEffect`.
 - The main shield is found among the units the hit strikes: it is the shield
   that covers the main target as that target is taken out of the hit's list,
   so a main target the splash does not reach names none:

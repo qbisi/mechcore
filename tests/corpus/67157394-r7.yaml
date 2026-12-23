@@ -97,52 +97,52 @@ outcome:
     core_damage: 0
     units:
     - {index: 0, exp: 1352}
-    - {index: 1, exp: 940}
-    - {index: 2, exp: 599}
-    - {index: 3, exp: 1106}
+    - {index: 1, exp: 1352}
+    - {index: 2, exp: 1352}
+    - {index: 3, exp: 1252}
     - {index: 4, exp: 2929}
-    - {index: 5, exp: 2845}
+    - {index: 5, exp: 2929}
     - {index: 6, exp: 2929}
     - {index: 7, exp: 1352}
     - {index: 8, exp: 600}
     - {index: 9, exp: 450}
     - {index: 10, exp: 1300}
-    - {index: 11, exp: 1369}
-    - {index: 12, exp: 93}
-    - {index: 13, exp: 738}
+    - {index: 11, exp: 585}
+    - {index: 12, exp: 91}
+    - {index: 13, exp: 527}
     - {index: 14, exp: 571}
     - {index: 15, exp: 653}
-    - {index: 16, exp: 403}
-    - {index: 17, exp: 73}
+    - {index: 16, exp: 400}
+    - {index: 17, exp: 62}
     - {index: 21, exp: 600}
     - {index: 22, exp: 600}
-    - {index: 23, exp: 291}
-    - {index: 24, exp: 105}
-    - {index: 25, exp: 580}
+    - {index: 23, exp: 67}
+    - {index: 24, exp: 106}
+    - {index: 25, exp: 875}
   red:
-    core_damage: 1700
+    core_damage: 1550
     units:
     - {index: 0, exp: 650}
     - {index: 2, exp: 503}
     - {index: 5, exp: 169}
-    - {index: 6, exp: 437}
+    - {index: 6, exp: 397}
     - {index: 7, exp: 1352}
-    - {index: 8, exp: 1107}
+    - {index: 8, exp: 1035}
     - {index: 9, exp: 398}
-    - {index: 12, exp: 4236}
-    - {index: 13, exp: 1812}
-    - {index: 15, exp: 1072}
+    - {index: 12, exp: 4555}
+    - {index: 13, exp: 1710}
+    - {index: 15, exp: 1048}
     - {index: 16, exp: 600}
     - {index: 17, exp: 530}
-    - {index: 19, exp: 2030}
+    - {index: 19, exp: 1911}
     - {index: 22, exp: 129}
     - {index: 23, exp: 306}
     - {index: 24, exp: 191}
-    - {index: 25, exp: 765}
-    - {index: 26, exp: 485}
-    - {index: 27, exp: 720}
+    - {index: 25, exp: 617}
+    - {index: 26, exp: 966}
+    - {index: 27, exp: 983}
     missiles:
     - {index: 4, retained: false}
     - {index: 5, retained: false}
-ticks: 847
-hash: 29:e6a94a0cf8f7ecb98966eac9f1e3ad8416859c150dee4684c071af3b2d3e7185
+ticks: 882
+hash: 29:e913395b87eca7325dbd885af789e2f00dcd8dfdc9b3c140873058211be0e4ac

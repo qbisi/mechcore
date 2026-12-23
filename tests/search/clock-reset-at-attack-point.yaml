@@ -40,10 +40,10 @@ outcome:
   blue:
     core_damage: 0
     units:
-    - {index: 1, exp: 3916}
+    - {index: 1, exp: 4092}
     - {index: 2, exp: 164}
   red:
-    core_damage: 463
+    core_damage: 473
     units:
     - {index: 1, exp: 2609}
 asserts:
@@ -68,5 +68,5 @@ asserts:
   - [180, 2, 29, attacking, 17, 132, 0]
   - [181, 2, 19, attacking, 132, 132, 0]
   - [182, 2, 19, attacking, 133, 132, 0]
-ticks: 732
-hash: 29:378d07ee1d1e7b7e3dd08c2cdb0d45ab5d259dbadddb3b4c6187cb70efa06a74
+ticks: 729
+hash: 29:5eae71bc07bcaadc7e8aaafa15a66d5f79065adc2db29c3cd525ca0785d98c27

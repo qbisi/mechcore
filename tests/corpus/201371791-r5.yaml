@@ -95,10 +95,10 @@ outcome:
     - {index: 9, exp: 2880}
     - {index: 10, exp: 539}
     - {index: 11, exp: 161}
-    - {index: 12, exp: 2247}
+    - {index: 12, exp: 2047}
     - {index: 13, exp: 249}
-    - {index: 14, exp: 1317}
+    - {index: 14, exp: 1517}
     - {index: 15, exp: 1090}
     - {index: 16, exp: 581}
 ticks: 809
-hash: 29:ad7243b3b1928c2c8a300a428a31776bf53932c3b033a16fa5a8890ae1c3aeac
+hash: 29:a23bfa51b104f648cc4f9eaf0f542c7cf5f613b994e75741c64b190ef1818771

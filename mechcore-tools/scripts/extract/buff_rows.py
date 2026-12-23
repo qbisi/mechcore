@@ -56,6 +56,10 @@ BUFF_READ = {
 BUFF_OPTIONAL_RATES = {
     "extraAttackRangeChangeRate": "extra_attack_range_rate",
 }
+# Optional list fields emitted only when non-empty.
+BUFF_OPTIONAL_LISTS = {
+    "excludeMechIDs": "exclude_mechs",
+}
 # The ones that are Q32.32 raw values, read beside them as a decimal.
 BUFF_RATES = {"amplifyDamageRate", "damageChangeRate", "speedChangeRate", "maxLifeChangeRate",
               "stepTime", "buffEffectAdditiveConditionParam", "attackRangeChangeRate",
@@ -101,9 +105,13 @@ def buff_row_data(buff):
         value = raw(buff.get(field, 0))
         if value:
             entry[name] = value
+    for field, name in BUFF_OPTIONAL_LISTS.items():
+        value = list(buff.get(field) or [])
+        if value:
+            entry[name] = value
     special = set_fields(
         buff,
-        [field for field in buff if field not in BUFF_READ and field not in BUFF_OPTIONAL_RATES and field not in BUFF_DESCRIPTIVE],
+        [field for field in buff if field not in BUFF_READ and field not in BUFF_OPTIONAL_RATES and field not in BUFF_OPTIONAL_LISTS and field not in BUFF_DESCRIPTIVE],
     )
     if special:
         entry["special"] = special

@@ -51,9 +51,9 @@ asserts:
     WHERE unit_id = 1 AND skill_slot = 1
     AND tick IN (402, 403, 412, 413) ORDER BY tick;
   rows:
-  - [402, attack, 6, 6]
+  - [402, cooling, 14, null]
   - [403, cooling, 14, null]
-  - [412, cooling, 14, null]
-  - [413, idle, null, null]
-ticks: 687
-hash: 29:87c5db03a224c935b36f89d4e3ee1f96e5d688e87655500b8840541d062f239a
+  - [412, idle, null, null]
+  - [413, idle, 14, 14]
+ticks: 686
+hash: 29:5d8f8a0af601301cd7a10fbc79a07359884b682a9a9a93696e702839dd4da2e1

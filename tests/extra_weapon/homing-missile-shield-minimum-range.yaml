@@ -33,4 +33,4 @@ asserts:
   - [1, 0, prepare, unit, 2]
   - [1, 1, attack, unit, 8]
 ticks: 168
-hash: 29:21319ae96b7efe55039950448d85d9b1e5bb6ff2b0d70b7b85d57754be0f7dd9
+hash: 29:b5112ede8bb44478151d1bb755153a437c719f68812ddf1e7d813a88df084fe3

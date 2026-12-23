@@ -38,7 +38,7 @@ outcome:
     core_damage: 0
     units:
     - {index: 0, exp: 1320}
-    - {index: 1, exp: 10400}
+    - {index: 1, exp: 10600}
     missiles:
     - {index: 0, retained: false}
   red:
@@ -47,5 +47,5 @@ outcome:
     - {index: 0, exp: 7234}
     shields:
     - {source: contraption, index: 0, retained: false}
-ticks: 1860
-hash: 29:9030ca898147b47f7c2ce37954b647e56dda8475457c81b915f9a68ebf0ecbee
+ticks: 1901
+hash: 29:0e64c3a0037d0d40ea3498ab806bd73f87ea40a4e58c7e51a6395fbecdbf0d4f

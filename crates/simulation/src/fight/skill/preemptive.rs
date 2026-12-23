@@ -168,6 +168,7 @@ impl Simulation {
             max_life_rate: 0,
             stacking: None,
             summons: None,
+            exclude_mechs: Vec::new(),
             divide: buff.divide,
             additive: buff.additive,
             ticks: u32::try_from(seconds_q32_to_steps(crate::rules::metres_q32(

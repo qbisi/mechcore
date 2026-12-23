@@ -12,10 +12,10 @@ red:
   units:
   - {name: rhino, index: 0, position: {x: 5, y: -95}, source: joined}
 outcome:
-  blue: {core_damage: 200}
-  red:
+  blue:
     core_damage: 0
     units:
-    - {index: 0, exp: 600}
-ticks: 270
-hash: 29:74b6868ca6153b0f75c1707480971a64d96a81158051f32ce1072113d568838b
+    - {index: 0, exp: 400}
+  red: {core_damage: 250}
+ticks: 269
+hash: 29:f3cab4d37bd42dd9c966e95e52d41edddc43b2041ad43408970d3747647771e8

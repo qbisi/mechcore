@@ -68,45 +68,45 @@ red:
   - {name: sticky_oil_bomb, positions: [{x: 128, y: 57}, {x: 165, y: 155}]}
 outcome:
   blue:
-    core_damage: 200
+    core_damage: 0
     units:
     - {index: 0, exp: 750}
     - {index: 1, exp: 650}
     - {index: 2, exp: 750}
-    - {index: 3, exp: 735}
-    - {index: 4, exp: 128}
+    - {index: 3, exp: 869}
+    - {index: 4, exp: 1606}
     - {index: 5, exp: 2929}
-    - {index: 6, exp: 308}
-    - {index: 7, exp: 244}
+    - {index: 6, exp: 241}
+    - {index: 7, exp: 423}
     - {index: 9, exp: 290}
-    - {index: 10, exp: 957}
-    - {index: 11, exp: 1691}
+    - {index: 10, exp: 1129}
+    - {index: 11, exp: 1824}
     - {index: 12, exp: 416}
     - {index: 14, exp: 180}
-    - {index: 15, exp: 228}
-    - {index: 16, exp: 694}
-    - {index: 17, exp: 348}
+    - {index: 15, exp: 304}
+    - {index: 16, exp: 497}
+    - {index: 17, exp: 305}
   red:
-    core_damage: 0
+    core_damage: 734
     units:
-    - {index: 0, exp: 750}
+    - {index: 0, exp: 746}
     - {index: 1, exp: 1690}
-    - {index: 2, exp: 287}
+    - {index: 2, exp: 332}
     - {index: 3, exp: 1400}
-    - {index: 4, exp: 434}
-    - {index: 6, exp: 433}
-    - {index: 7, exp: 1484}
+    - {index: 4, exp: 420}
+    - {index: 6, exp: 233}
+    - {index: 7, exp: 1490}
     - {index: 8, exp: 193}
-    - {index: 10, exp: 1748}
-    - {index: 11, exp: 563}
-    - {index: 12, exp: 525}
+    - {index: 10, exp: 1900}
+    - {index: 11, exp: 573}
+    - {index: 12, exp: 484}
     - {index: 13, exp: 122}
-    - {index: 14, exp: 336}
-    - {index: 16, exp: 282}
+    - {index: 14, exp: 334}
+    - {index: 16, exp: 281}
     - {index: 17, exp: 82}
     - {index: 18, exp: 59}
-    - {index: 19, exp: 593}
+    - {index: 19, exp: 273}
     oils:
     - {ordinal: 0, retained: false}
-ticks: 668
-hash: 29:ad6ea78536d7517e2a87fe33c9a6e62abbdfab4f8121eeac6e686adde0b0e7b6
+ticks: 660
+hash: 29:8c85501b13cbb2620657befd377fcee978691019bd717bfc9662087846bea016

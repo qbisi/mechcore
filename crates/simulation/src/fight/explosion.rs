@@ -240,6 +240,7 @@ impl Simulation {
                 fire: false,
                 shield_damage: None,
                 reach,
+                skill_damage: None,
             };
             let struck = self.perform_damage(hit, events)?;
             // What it kills and fells comes after what the tick's shots did,

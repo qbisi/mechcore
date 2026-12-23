@@ -237,8 +237,8 @@
         "localization": {"en": "Melee Mode", "zh": "近战模式"},
         "effect": {
           "kind": "meleeModeTechData",
-          "melee_ammo": 20,
-          "melee_extra_ammo": 20,
+          "melee_ammo": 13,
+          "melee_extra_ammo": 13,
           "melee_skill": 32002,
           "melee_life_rate": 12884901888,
           "melee_damage_rate": 12884901888,
@@ -1715,7 +1715,7 @@
           "chain_preferred_range": 107374182400,
           "chain_delay": 858993459,
           "chain_count": 1,
-          "chain_damage_rate": 1073741824,
+          "chain_damage_rate": 1503238553,
           "main_skill_effect": true,
           "extra_skill_effect": false,
           "attack_range_value": [-85899345920]
@@ -2522,7 +2522,7 @@
       "incendiary_bomb": {
         "id": 812,
         "name": "Incendiary Bomb",
-        "supply": 300,
+        "supply": 250,
         "localization": {"en": "Incendiary Bomb", "zh": "燃烧弹"},
         "effect": {"kind": "fireIntensifyTechnologies", "attack_range_value": [-64424509440], "fire_range": [23622320128], "fire_life_time": [64424509440]}
       },
@@ -2566,7 +2566,7 @@
       "field_maintenance": {
         "id": 924,
         "name": "Field Maintenance",
-        "supply": 150,
+        "supply": 200,
         "localization": {"en": "Field Maintenance", "zh": "战地维修"},
         "effect": {
           "kind": "autoRecoveryTechnologies",
@@ -2834,7 +2834,7 @@
         "localization": {"en": "Accumulator Shield", "zh": "储能护盾"},
         "effect": {
           "kind": "spawnAdvancedShieldTechDatas",
-          "spawn_shield_attacks": 5,
+          "spawn_shield_attacks": 3,
           "spawn_shield_attacks_increment": 5,
           "spawn_shield_max": 100,
           "main_skill_effect": true,
@@ -2936,13 +2936,13 @@
       "grid_integration": {
         "id": 631,
         "name": "Grid Integration",
-        "supply": 300,
+        "supply": 250,
         "localization": {"en": "Grid Integration", "zh": "并网"},
         "effect": {
           "kind": "damageShareTechnologies",
           "group_purpose": 1,
-          "group_damage_rate": 1503238553,
-          "group_max_count": 4,
+          "group_damage_rate": 3435973836,
+          "group_max_count": 2,
           "main_skill_effect": true,
           "extra_skill_effect": false,
           "share_distance": [150323855360]
@@ -2963,7 +2963,7 @@
         "effect": {
           "kind": "buffTechnologies",
           "buff_trigger": 1,
-          "buff_targets": [3, 2, 1],
+          "buff_targets": [3, 2],
           "probability": 4294967296,
           "buff_cycle": {"range": 429496729600, "interval": 8589934592, "update_model": 1, "target_radius": true},
           "buff": {
@@ -2975,7 +2975,7 @@
             "invincible": false,
             "disable_technology": false,
             "amplify_damage_rate": 0,
-            "damage_rate": 1288490188,
+            "damage_rate": 1073741824,
             "speed_rate": 0,
             "attack_range_value": 0,
             "attack_range_rate": 0,
@@ -2990,7 +2990,8 @@
             "summon_level_inherit": false,
             "life_change_rate": 0,
             "disable_recover": false,
-            "additive_reset_condition": 0
+            "additive_reset_condition": 0,
+            "exclude_mechs": [31]
           },
           "attack_range_value": [42949672960]
         }

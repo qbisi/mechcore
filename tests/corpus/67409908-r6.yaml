@@ -73,36 +73,35 @@ outcome:
     units:
     - {index: 7, exp: 417}
     - {index: 8, exp: 3154}
-    - {index: 9, exp: 1969}
+    - {index: 9, exp: 1936}
     - {index: 10, exp: 3154}
-    - {index: 11, exp: 231}
+    - {index: 11, exp: 131}
     - {index: 14, exp: 1500}
-    - {index: 15, exp: 66}
+    - {index: 15, exp: 75}
     - {index: 16, exp: 1150}
     - {index: 18, exp: 1500}
     - {index: 19, exp: 30}
-    - {index: 20, exp: 173}
+    - {index: 20, exp: 258}
   red:
-    core_damage: 1939
+    core_damage: 1756
     units:
-    - {index: 0, exp: 729}
-    - {index: 1, exp: 33}
-    - {index: 2, exp: 617}
+    - {index: 1, exp: 38}
+    - {index: 2, exp: 614}
     - {index: 3, exp: 1390}
-    - {index: 5, exp: 845}
-    - {index: 6, exp: 336}
-    - {index: 7, exp: 801}
-    - {index: 8, exp: 148}
+    - {index: 5, exp: 856}
+    - {index: 6, exp: 326}
+    - {index: 7, exp: 798}
+    - {index: 8, exp: 150}
     - {index: 10, exp: 355}
-    - {index: 11, exp: 457}
-    - {index: 12, exp: 425}
-    - {index: 13, exp: 364}
-    - {index: 14, exp: 609}
-    - {index: 15, exp: 128}
-    - {index: 16, exp: 274}
-    - {index: 17, exp: 98}
-    - {index: 18, exp: 351}
-    - {index: 19, exp: 314}
+    - {index: 11, exp: 471}
+    - {index: 12, exp: 723}
+    - {index: 13, exp: 356}
+    - {index: 14, exp: 611}
+    - {index: 15, exp: 130}
+    - {index: 16, exp: 292}
+    - {index: 17, exp: 95}
+    - {index: 18, exp: 339}
+    - {index: 19, exp: 283}
 asserts:
 - sql: |
     SELECT e.target__id, e.source__kind, e.source__id
@@ -141,7 +140,6 @@ asserts:
   - [319, unit, 345]
   - [335, unit, 345]
   - [338, unit, 345]
-  - [345, unit, 345]
   - [245, unit, 345]
   - [302, unit, 345]
   - [297, unit, 345]
@@ -156,5 +154,5 @@ asserts:
   - [267, unit, 347]
   - [315, unit, 347]
   - [323, unit, 347]
-ticks: 734
-hash: 29:ae5c0440b3da311e881b2791d4dae5e00a7ef84a791e2d1d0a36f439d97a9306
+ticks: 765
+hash: 29:50e166f0fefbae76466d5eccf3c32946b2ec26168a0a376c75c86c2198222b7c

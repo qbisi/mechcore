@@ -238,11 +238,10 @@ its first skill in the core's place:
   `allWeaponReduceDamageRate`, −0.83, is the rate `ExtraSkillProvider.EnableEffect`
   writes on the main skill (`IExtraSkill.GetReduceDamageRateBase`) as its
   `DamageReduceRateBase`. `ExtraSkillSystem.AddMech` writes the same source
-  onto each extra beam separately. `DamageProperty.CalculateDamage`
-  multiplies the factor the damage rates meet in by it last: every beam, the
-  main one's among them, deals 0.17 of its ramp,
-  trunc(trunc(168 × m) × 0.17). `DamageCalculator.GetNormalDamage`, what a
-  recording reads as the unit's damage, leaves it out.
+  onto each extra beam separately. Every beam deals 0.17 of its ramp,
+  trunc(trunc(168 × m) × 0.17). `DamageCalculator.GetNormalDamage` includes
+  the same reduction. At the first step the level 1 beam's base of 1
+  becomes 0 on all five slots.
 
 ## A group of control beams
 
@@ -269,7 +268,8 @@ and share out targets as a group of beams does, and may share a target
   every beam, the main one's among them, turns by trunc(600 × 0.17) =
   102 a hit, and a warm-up hit by 1, the multiplier's 0.001 of 102 raised to
   one. A recording reads each beam's damage as 1, its calculator's at count
-  zero.
+  zero. At level 5 with Advanced Power System this is still 1, compared
+  with 2 without Multi Control (see [control.md](control.md)).
 
 A beam of the row that may not turn its target uses its damage effect,
 including for a shield covering the lock. If a disabling buff arrives while
@@ -994,7 +994,7 @@ that is not melee, so the simulator refuses it.
   own 10: the first prepares a tick after the Rhino comes within 95 and the
   main beam a tick after it comes within 85; the other three start as the
   first attacks, and every beam, the main one's among them, deals 0.17 of its
-  ramp, the recorded damage leaving the rate out:
+  ramp. All five slots record 0 damage at tick 1 in
   `tests/extra_weapon/energy-diffraction-rhino.yaml`, beside its
   control `tests/melting_point/m2-rhino-4242.yaml`. The beams share a
   formation out, searching from the turret:

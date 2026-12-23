@@ -114,14 +114,14 @@ outcome:
   blue:
     core_damage: 0
     units:
-    - {index: 0, exp: 934}
+    - {index: 0, exp: 1045}
     - {index: 1, exp: 1465}
     - {index: 2, exp: 705}
     - {index: 3, exp: 935}
     - {index: 4, exp: 568}
     - {index: 5, exp: 1465}
-    - {index: 6, exp: 1384}
-    - {index: 9, exp: 941}
+    - {index: 6, exp: 1318}
+    - {index: 9, exp: 953}
     - {index: 16, exp: 600}
     - {index: 17, exp: 510}
     - {index: 18, exp: 600}
@@ -130,15 +130,15 @@ outcome:
     - {index: 21, exp: 600}
     - {index: 22, exp: 605}
     - {index: 23, exp: 1465}
-    - {index: 24, exp: 1171}
-    - {index: 25, exp: 961}
-    - {index: 26, exp: 640}
+    - {index: 24, exp: 1071}
+    - {index: 25, exp: 714}
+    - {index: 26, exp: 650}
     - {index: 27, exp: 650}
     - {index: 28, exp: 650}
     - {index: 29, exp: 333}
-    - {index: 30, exp: 650}
+    - {index: 30, exp: 439}
     - {index: 31, exp: 249}
-    - {index: 32, exp: 529}
+    - {index: 32, exp: 541}
     - {index: 33, exp: 69}
     shields:
     - {source: contraption, index: 9, retained: false}
@@ -151,7 +151,7 @@ outcome:
     - {index: 15, retained: false}
     - {index: 16, retained: false}
   red:
-    core_damage: 1761
+    core_damage: 1757
     units:
     - {index: 14, exp: 1695}
     - {index: 18, exp: 970}
@@ -162,8 +162,8 @@ outcome:
     - {index: 23, exp: 403}
     - {index: 24, exp: 261}
     - {index: 25, exp: 41}
-    - {index: 26, exp: 481}
-    - {index: 27, exp: 165}
+    - {index: 26, exp: 507}
+    - {index: 27, exp: 242}
     interceptors:
     - {index: 13, retained: false}
     missiles:
@@ -171,5 +171,5 @@ outcome:
     - {index: 15, retained: false}
     - {index: 16, retained: false}
     - {index: 17, retained: false}
-ticks: 640
-hash: 29:618a761635af79a61cccdfa09740fdc95b3b99aafa49a5bcb6a82c33457bc146
+ticks: 639
+hash: 29:e9203ec238543ec59c6f15f7316b96847e6a744922a0ba7a806c915ea641ef6b

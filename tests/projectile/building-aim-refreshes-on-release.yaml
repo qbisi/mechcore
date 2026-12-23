@@ -41,8 +41,8 @@ outcome:
   blue:
     core_damage: 250
     units:
-    - {index: 0, exp: 950}
-    - {index: 1, exp: 3650}
+    - {index: 0, exp: 1050}
+    - {index: 1, exp: 3550}
     shields:
     - {source: battle_skill, ordinal: 0, retained: false}
   red:
@@ -56,5 +56,5 @@ asserts:
     FROM projectiles WHERE projectile_id = 45 AND tick = 29;
   rows:
   - [29, 647212722624, -743128767188]
-ticks: 1154
-hash: 29:54f0835446c3988799c8f5654518cd64e359bf589d408e231a1b68de6f489374
+ticks: 1129
+hash: 29:39a0259c55680d6133fe5efd411487b0a77ff5e272aaf09c123925b187acff69

@@ -45,9 +45,9 @@ outcome:
     - {index: 0, exp: 1610}
     - {index: 1, exp: 250}
   red:
-    core_damage: 248
+    core_damage: 240
     units:
-    - {index: 0, exp: 360}
+    - {index: 0, exp: 440}
     - {index: 1, exp: 200}
 ticks: 442
-hash: 29:f5cc5bbf7de2f755043a5c72fb0cd41646ec3877bc0bf7187630357f8928331e
+hash: 29:c7a6424fe2cda2bea24bf7b5adcdd3cd972e24fe54d232204fba569fbd200547

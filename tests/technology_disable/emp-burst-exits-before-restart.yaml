@@ -15,7 +15,7 @@ blue:
   energy_tower_skills: [enhanced_range]
   tower_strengthen_levels: [2, 1]
   units:
-  - {name: phantom_ray, index: 0, position: {x: -50, y: -175}, level: 7, exp: 3148/6296, rotated: true, equipments: [deployment_module]}
+  - {name: phantom_ray, index: 0, position: {x: -50, y: -175}, level: 7, exp: 3148/6926, rotated: true, equipments: [deployment_module]}
   - {name: fang, index: 1, position: {x: 65, y: -280}, level: 6, source: joined}
   contraptions:
   - {name: shield, index: 0, position: {x: -105, y: -185}}
@@ -63,4 +63,4 @@ asserts:
   rows:
   - [0]
 ticks: 662
-hash: 29:1cbd3e56e344b60b6afeffc4e74bf379b26de77625a9c62cf7b280b07b37f928
+hash: 29:7b141e4b1ab20cdf22ef34764b45577807dadc9b48c866f69f61d5a42a1461d6

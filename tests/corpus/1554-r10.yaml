@@ -32,7 +32,7 @@ blue:
   - {name: crawler, index: 12, position: {x: 250, y: -215}, exp: 201/450, rotated: true}
   - {name: scorpion, index: 13, position: {x: 55, y: -125}, level: 2, exp: 2497/3380}
   - {name: scorpion, index: 14, position: {x: 5, y: -125}, level: 2}
-  - {name: phantom_ray, index: 15, position: {x: -195, y: -300}, level: 5, exp: 1007/5210}
+  - {name: phantom_ray, index: 15, position: {x: -195, y: -300}, level: 5, exp: 1007/5732}
   - {name: phantom_ray, index: 16, position: {x: -125, y: -300}, level: 3}
   - {name: phantom_ray, index: 17, position: {x: -55, y: -300}, level: 4}
   - {name: crawler, index: 18, position: {x: -290, y: -285}, level: 2, exp: 206/1014, rotated: true}
@@ -74,8 +74,8 @@ red:
   - {name: stormcaller, index: 10, position: {x: 135, y: -120}, exp: 1100/1100}
   - {name: stormcaller, index: 11, position: {x: -135, y: -140}, exp: 1100/1100}
   - {name: war_factory, index: 12, position: {x: 5, y: -205}, level: 6, exp: 5722/18556}
-  - {name: phantom_ray, index: 13, position: {x: -350, y: 285}, level: 2, exp: 1850/2253}
-  - {name: phantom_ray, index: 14, position: {x: 265, y: -230}, level: 2, exp: 897/2253}
+  - {name: phantom_ray, index: 13, position: {x: -350, y: 285}, level: 2, exp: 1850/2479}
+  - {name: phantom_ray, index: 14, position: {x: 265, y: -230}, level: 2, exp: 897/2479}
   - {name: stormcaller, index: 15, position: {x: 115, y: -140}, exp: 514/1100}
   - {name: void_eye, index: 16, position: {x: 180, y: -120}, exp: 249/650}
   - {name: war_factory, index: 17, position: {x: 75, y: -205}, exp: 2380/3200}
@@ -108,7 +108,7 @@ outcome:
     - {index: 13, exp: 3380}
     - {index: 14, exp: 559}
     - {index: 15, exp: 3131}
-    - {index: 16, exp: 3562}
+    - {index: 16, exp: 3718}
     - {index: 17, exp: 2184}
     - {index: 18, exp: 602}
     - {index: 19, exp: 2704}
@@ -145,4 +145,4 @@ outcome:
     missiles:
     - {index: 4, retained: false}
 ticks: 1649
-hash: 29:331dcfc283c16f6d8fd047206ce899a221118cd7552b879185d7ca8549eaf2ac
+hash: 29:32aa7607e0741b0da0474cb676644ea4d93cd5cacc8a90f37b99efeb8fea5cbd

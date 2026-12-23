@@ -50,7 +50,7 @@ outcome:
     core_damage: 0
     units:
     - {index: 1, exp: 748}
-    - {index: 2, exp: 6727}
+    - {index: 2, exp: 7400}
     shields:
     - {source: contraption, index: 0, retained: false}
 asserts:
@@ -62,4 +62,4 @@ asserts:
   - [1267, idle, 4, 132]
   - [1268, idle, 5, 132]
 ticks: 1356
-hash: 29:08e5aa7fb93c5437459325f2fec56decbd5adb6ea5dec6c4d56d9f4460c7f39c
+hash: 29:cb5e00bd95c89a8341d1cca470d66148b7d95a36a8c674474391daa0bb560f62

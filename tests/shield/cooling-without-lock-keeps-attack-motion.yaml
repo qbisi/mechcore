@@ -15,7 +15,7 @@ blue:
   blueprints: [attack_enhancement]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: phantom_ray, index: 0, position: {x: 255, y: -30}, level: 5, exp: 2605/5210, equipments: [dominion_core]}
+  - {name: phantom_ray, index: 0, position: {x: 255, y: -30}, level: 5, exp: 2605/5732, equipments: [dominion_core]}
   - {name: vortex, index: 1, position: {x: -190, y: -260}, level: 2, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
@@ -41,7 +41,7 @@ outcome:
   blue:
     core_damage: 0
     units:
-    - {index: 0, exp: 5210}
+    - {index: 0, exp: 5732}
     - {index: 1, exp: 938}
   red:
     core_damage: 201
@@ -68,4 +68,4 @@ asserts:
   - [440, moving, idle, null]
   - [441, attacking, idle, 6]
 ticks: 1060
-hash: 29:c72a23b0966a81faf07031232372a70d296661ccb4331c1087156ad418485c7d
+hash: 29:9451d6c20893bd31bca5685366ec2a1e7003113842854e4c11fc2670fce90e42

@@ -1046,12 +1046,12 @@ single-target direct effect, reaches its description's damage through
 `SkillDamageProvider -> FightSkill.GetDamage -> DamageProperty`. The killing
 blow is clamped to the remaining life.
 
-**A skill's damage reduce rate base comes last.** `DamageProperty.CalculateDamage`
-multiplies the factor its damage rates meet in by the skill's
-`DamageReduceRateBase` before it reaches the damage, and
-`DamageCalculator.GetNormalDamage`, which a recording reads as the unit's
-damage, leaves that rate out. An extra weapon technology's
-`allWeaponReduceDamageRate` writes it
+**Both recorded damage and hit damage include the skill's base reduction.**
+`DamageCalculator.GetNormalDamage` includes `DamageReduceRateBase` in the
+common factor before scaling the base damage. `DamageProperty.CalculateHitDamage`
+also accounts for the target's domain and applies the increase and reduction
+in sequence. An extra weapon technology writes the base reduction through
+`allWeaponReduceDamageRate`
 ([extra_weapons.md](extra_weapons.md#a-group-of-beams)).
 
 ## Lifesteal
@@ -1123,10 +1123,12 @@ unit gains the whole part of its maximum life times the source's rate, as
 far as its maximum. Nothing sets a registered controller's start clock back: a unit
 that is healed whole and hurt again repairs at once.
 
-Each side updates its repair controllers in registration order. Initially
-active units register in their prepared update order; later summons and
-arriving travellers append their controllers. Deactivating the effect removes
-the controller, and activating it again registers a fresh one with reset clocks.
+Each side updates its repair controllers in registration order. At fight
+start, `TeamAutoRecoveryManager.OnFightStart` sorts the initial controllers
+by `FightUtility.SkillOwnerComparer` (ascending `z`, then `x`); later summons
+and arriving travellers append their controllers. Deactivating the effect
+removes the controller (compacting the `SyncDictionary`), and activating it
+again registers a fresh one with reset clocks.
 The manager is selected when `AutoRecoverySystem.AddMech` registers the unit;
 control does not move that controller to the unit's new side. A controlled
 unit therefore still repairs among its former side's controllers in its
@@ -1224,10 +1226,13 @@ corrections, as any technology does.
 
 ## Aerial and ground targets
 
-Damage selects its aerial or ground property from the skill's attack target,
-which can remain through cooling after its lock clears. An airborne target
-retained then still selects aerial damage for a projectile landing during
-cooling. The recording's normal damage remains the ground property.
+Damage evaluates `DamageProperty.CalculateHitDamage` for each struck target
+(`DamagePerformer.PerformHitTargetsEffect` calls
+`IDamageProvider.GetDamage(target, false)` per target), applying any
+`DamageData` modifiers whose `DamageDataUtility.IsTarget` matches that
+target's domain (`FightActor.IsFly`) along with the skill's live kill count.
+The recording's normal damage (`DamageCalculator.GetNormalDamage`) computes
+the common rate without target-specific `DamageData` overlays.
 
 **A skill reaches and hurts a unit that flies by numbers of its own.** A
 skill keeps two ranges, each its range with a value of its own added: the
@@ -1235,24 +1240,24 @@ ground one with its `AttackGroundRangeAddValue`, the air one with its
 `AttackAirRangeAddValue`. While it locks a unit that flies it answers the air
 one, and otherwise the ground one, for every check of reach: whether its
 target is in range, whether its unit's motion stops for it, and the range past
-which its search penalises a candidate. Its damage is two numbers the same
-way, each its damage with a rate of its own added to the rates that correct
-it: what it deals the target it attacks is the air one while that target
-flies, and the damage a recording reads has neither rate in it. Aerial
+which its search penalises a candidate. Its damage carries target-domain
+`DamageData` overlays appended via `FightSkill.AppendDamageData`: what it
+deals each struck target includes the air overlay when that target flies or
+the ground overlay when it does not, combined through `DamageRate.Apply`, while
+the damage a recording reads has neither domain overlay in it. Aerial
 Specialization writes 30 metres onto the air range and 0.9 onto the air rate:
 a Marksman reaches an Overlord at 170 metres and deals it 4425 of its 2329.
 Ground Specialization writes 2 onto a Wasp's ground rate, which deals an
 Arclight 606 of its 202 and still reads 202, and Ground Targeting 60 metres
 onto a Phantom Ray's ground range, 125 of its 65.
 
-**A dead unit's shot lands by what it aimed at until the unit's `OnDead`.**
-A projectile takes its owner's damage as it lands, the air one while the
-owner's skill attacks a unit that flies. Only a living unit updates, and a
-unit a hit kills leaves the fight when its `OnDead` comes, after every unit
-and every projectile of the tick: its skill attacks what it attacked until
-then. A Mustang's shot landing on a Phantom Ray on the tick the Mustang died
-deals its air damage; one landing on a later tick, its skill having left the
-fight, deals its ground damage.
+**A dead unit's shot evaluates each struck target's domain directly.**
+A projectile takes its owner's damage as it lands via `IDamageProvider.GetDamage`
+for each struck target, checking `DamageDataUtility.IsTarget` against that
+target's flight flag while the skill's modifiers remain active until the
+owner's `OnDead` (after every unit and every projectile of the tick). Once
+the dead unit's `OnDead` clears its skill modifiers on a later tick, a shot
+still in flight lands with its base damage alone.
 
 **A search by distance counts an offset off a candidate's distance.** Aerial
 Specialization writes its metres into the skill's `AttackRangeValueAir` as
@@ -1299,15 +1304,16 @@ target has taken off in flight, Shockwave can strike it even when the
 primary ground splash strikes nothing. Without a main target the secondary
 splash uses its damage provider's target type.
 
-**The second damage is the row's, scaled by tower buffs and target buffs.**
-Where the row says buffs reach it, the damage is the attacker's tower buffs'
-rate on it, and then each struck unit's buff rates on damage taken; the
-unit's own numeric damage-taken modifiers do not apply. Subterranean Blitz
-therefore leaves Shockwave's second damage whole. The attacker's other damage
-rates never reach it, and the struck unit's buff rates do not apply a second
-time as the hit is taken. An Arclight whose skill
-deals 3.12 times its damage still deals 75, and a Sandworm under a 0.5 rate on
-its damage taken takes 112.
+**The second damage is the row's, scaled by tower buffs and target damage-taken
+rates.** Where the row says buffs reach it (`CanBeAffectedByBuff`), the damage
+is scaled by the attacker's tower buffs' rate and then passed to
+`FightCalculator.PerformHitTargetEffect` with `isAmplifyDamageAffected` set,
+so `FightCalculator.ApplyDamageTakenRate` applies the struck unit's buff
+amplification and numeric damage-taken modifiers (including remote damage
+reduction where applicable) in one `DamageRate.Apply` pass. The attacker's
+other damage rates never reach it. An Arclight whose skill deals 3.12 times
+its damage still deals 75, and a Sandworm under a 0.5 rate on its damage
+taken takes 112.
 
 **A second damage needs its provider enabled.** A lethal hit alone does not
 disable it: a shell landing later on that tick still deals Shockwave before
@@ -2487,11 +2493,13 @@ not the game's native attack-type enum.
   `IAutoRecovery.GetRecoveryLIfeRate` and calls `FightMech.RecoveryLife`.
   `FightController.AddModules` adds `AutoRecoverySystem` after
   `SuperDeploymentSystem`.
-- Repair controllers enumerate their SyncDictionary in registration order;
-  deactivation removes a controller and reactivation appends a new one:
+- Repair controllers sort at fight start by `FightUtility.SkillOwnerComparer`
+  and enumerate their `SyncDictionary` in registration order; deactivation
+  removes and compacts a controller and reactivation appends a new one:
   `FightEffectSystem.OnEnterFight`, `AutoRecoveryEffectProvider.DoActive`,
-  `AutoRecoveryEffectProvider.DoDeactive`, `TeamAutoRecoveryManager.AddMech`,
-  `TeamAutoRecoveryManager.RemoveMech`, `TeamAutoRecoveryManager.Update`.
+  `AutoRecoveryEffectProvider.DoDeactive`, `TeamAutoRecoveryManager.OnFightStart`,
+  `TeamAutoRecoveryManager.AddMech`, `TeamAutoRecoveryManager.RemoveMech`,
+  `TeamAutoRecoveryManager.Update`, `FightUtility.SkillOwnerComparer`.
 - A repair's state: `TeamAutoRecoveryManager+AutoRecoveryController.Reset`
   sets `isCondition` for `AutoRecoveryStateType.Normal` alone; `TeamAutoRecoveryManager.AddMech`
   registers `MechEnterMoveEnd` and `MechExitMoveBegin` on the
@@ -2531,10 +2539,14 @@ not the game's native attack-type enum.
   `FightSkill.attackRangeAirProperty` while `FightActor.IsFly` of its lock and
   `FightSkill.attackRangeGroundProperty` otherwise;
   `AttackRangeAirProperty.GetAttackRange` adds `SkillDataChangeFloat.AttackAirRangeAddValue`
-  to `AttackRangeProperty.GetAttackRange`. `DamageCalculator.GetAttackDamage`
-  reads `DamageCalculator.airDamageProperty` while its skill's attack target
-  flies, `DamageCalculator.GetNormalDamage` always `DamageCalculator.groundDamageProperty`,
-  and `AirDamageProperty.GetExtraAddRate` answers `SkillDataChangeFloat.DamageChangeRateAir`.
+  to `AttackRangeProperty.GetAttackRange`. `DamagePerformer.PerformHitTargetsEffect`
+  evaluates `IDamageProvider.GetDamage` per struck target;
+  `DamageCalculator.GetAttackDamage` delegates to
+  `DamageProperty.CalculateHitDamage`, combining the skill's common rate
+  (`DamageProperty.CalculateCommonRate`) with matching `DamageData` entries
+  checked by `DamageDataUtility.IsTarget` via `DamageRate.Apply`, while
+  `DamageCalculator.GetNormalDamage` omits target-specific `DamageData`
+  overlays.
   `SearchTargetSpecificProvider.DoEnable` adds `ISearchTargetSpecific.GetAirTargetOffset`
   to `SkillDataChangeInt.AttackRangeValueAir` and the skill's air range, then
   calls `FightSkill.ChangeSearchTargetType` with
@@ -2547,9 +2559,10 @@ not the game's native attack-type enum.
   for one not visible, to `DistanceScoreCalculator.Calculate`, which takes it
   off the distance. `SearchTargetController.Change` replaces
   `SearchTargetController.targetSelector` alone. `SearchTargetSpecificTech.AddData`
-  writes the row's `SearchTargetSpecificData.airDamageChangeRate`, and
-  `DamageIntensifyTech.AddData` the rows' `DamageIntensifyTechnologyData.groundDamageChangeRate`
-  and `DamageIntensifyTechnologyData.airDamageChangeRate` the same way.
+  appends the row's `SearchTargetSpecificData.airDamageChangeRate` via
+  `FightSkill.AppendDamageData`, and `DamageIntensifyTech.AddData` appends the
+  rows' `DamageIntensifyTechnologyData.groundDamageChangeRate` and
+  `DamageIntensifyTechnologyData.airDamageChangeRate` the same way.
 - Turning onto or off aircraft: `FightSkill.IsAirAttack` sums the row's
   flag, `SkillDataChangeInt.AirAttackValue` and `SkillDataChangeInt.CanAttackAir`;
   `SkillDataModifier.AddData` reads `ICommonMechDataChangeDataSource.GetIsInverseAirAttack`
@@ -2569,13 +2582,15 @@ not the game's native attack-type enum.
   `SecondaryDamageInfo.CanMainTargetBeHit`;
   `DamagePerformer.CalculateSecondaryDamageByAttackerBuff` scales
   `SecondaryDamageInfo.Damage` by `BuffManager.GetTowerBuffDamageChangeAddRate`
-  and `BuffManager.GetTowerBuffDamageChangeReduceRate`,
-  `DamagePerformer.CalculateSecondaryDamageByTargetBuff` by the struck unit's
-  `BuffManager.GetAmplifyDamageAddRate`, `BuffManager.GetAmplifyDamageReduceRate`,
-  `FightMech.GetDataFloatAddRate` and `FightMech.GetDataFloatReduceRate`,
-  each when `SecondaryDamageInfo.CanBeAffectedByBuff`, and
+  and `BuffManager.GetTowerBuffDamageChangeReduceRate` when
+  `SecondaryDamageInfo.CanBeAffectedByBuff`, and
   `DamagePerformer.PerformSecondaryHitTargetEffect` hands it to
-  `FightCalculator.PerformHitTargetEffect` with `isAmplifyDamageAffected` false.
+  `FightCalculator.PerformHitTargetEffect` passing
+  `SecondaryDamageInfo.CanBeAffectedByBuff` as `isAmplifyDamageAffected`,
+  where `FightCalculator.ApplyDamageTakenRate` applies the struck unit's
+  `BuffManager.GetAmplifyDamageAddRate`, `BuffManager.GetAmplifyDamageReduceRate`,
+  `FightMech.GetDataFloatAddRate`, `FightMech.GetDataFloatReduceRate` and
+  `FightActor.damageTakenDataModifiers` via `DamageRate.Apply`.
 - A splash over a unit underground: `RangeTargetCalculator.CalculateRangeActors`
   asks `FightCalculator.IsValidTarget` with `ActorVisibility.Stealth`, and
   `FightActor.IsValidTarget` refuses a visibility above it.

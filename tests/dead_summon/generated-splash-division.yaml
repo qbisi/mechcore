@@ -25,7 +25,7 @@ red:
   energy_tower_skills: [high_mobility]
   tower_strengthen_levels: [3, 3]
   units:
-  - {name: phantom_ray, index: 0, position: {x: 210, y: -45}, level: 7, exp: 6296/6296, rotated: true, equipments: [haste_module]}
+  - {name: phantom_ray, index: 0, position: {x: 210, y: -45}, level: 7, exp: 6926/6926, rotated: true, equipments: [haste_module]}
   - {name: war_factory, index: 1, position: {x: -215, y: -135}, source: joined}
   contraptions:
   - {name: missile, index: 0, position: {x: -275, y: -245}}
@@ -74,4 +74,4 @@ asserts:
   - [unit_died, 3, unit, 7, deployed, null, null, 2]
   - [unit_died, 4, unit, 7, deployed, null, null, 2]
 ticks: 1708
-hash: 29:137546f109ea255d08fb397c6ad9064a1fa87adaafdd280b39495c72555b04d1
+hash: 29:2b6e247e678eaa4639509f5cd557976c44a83b1c7c4be7f877ed3de1fe06a9a8

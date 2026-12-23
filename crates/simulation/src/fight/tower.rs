@@ -258,6 +258,8 @@ pub(in crate::fight) struct BuffRow {
     pub(in crate::fight) stacking: Option<StackRule>,
     /// What its unit summons as it dies, when `IsSummoning`.
     pub(in crate::fight) summons: Option<DeadSummon>,
+    /// `BuffData.excludeMechIDs` (`IBuffData.IsExcludedMech`).
+    pub(in crate::fight) exclude_mechs: Vec<i32>,
 }
 
 /// The towers of both sides: what their table says and what each loss
@@ -671,6 +673,7 @@ impl Simulation {
             disables_recover: false,
             life_change_rate: 0,
             current_life_rate: 0,
+            exclude_mechs: Vec::new(),
         };
         let mut applied = Vec::new();
         // `activeActors` holds a side's units and constructions in the order
@@ -737,6 +740,8 @@ impl Simulation {
     pub(in crate::fight) fn buff_reaches(&mut self, actor_id: u64, row: &BuffRow) -> Result<bool> {
         let actor = &self.actors[&actor_id];
         if (!row.technology && actor.placement.effects.ignored_buffs.contains(&row.buff_id))
+            || i32::try_from(actor.rules.unit_type_id)
+                .is_ok_and(|unit_id| row.exclude_mechs.contains(&unit_id))
             || row.probability <= 0
         {
             return Ok(false);

@@ -63,9 +63,9 @@ red:
   - {name: mustang, index: 3, position: {x: 245, y: -80}, level: 2}
   - {name: mustang, index: 4, position: {x: 210, y: -165}, level: 2, rotated: true}
   - {name: mustang, index: 6, position: {x: 205, y: -250}, level: 2}
-  - {name: phantom_ray, index: 7, position: {x: 240, y: -235}, level: 2, exp: 1289/2253, rotated: true}
-  - {name: phantom_ray, index: 8, position: {x: -65, y: -230}, exp: 400/1000}
-  - {name: phantom_ray, index: 9, position: {x: 260, y: -235}, level: 2, exp: 2060/2253, rotated: true}
+  - {name: phantom_ray, index: 7, position: {x: 240, y: -235}, level: 2, exp: 1289/2479, rotated: true}
+  - {name: phantom_ray, index: 8, position: {x: -65, y: -230}, exp: 400/1100}
+  - {name: phantom_ray, index: 9, position: {x: 260, y: -235}, level: 2, exp: 2060/2479, rotated: true}
   - {name: crawler, index: 10, position: {x: 290, y: -235}, exp: 207/450, rotated: true}
   - {name: wasp, index: 11, position: {x: 245, y: -280}, level: 4, exp: 2588/4041, equipments: [portable_shield]}
   - {name: wasp, index: 12, position: {x: 255, y: -200}, level: 2, exp: 1675/2028}
@@ -84,7 +84,7 @@ outcome:
   blue:
     core_damage: 1265
     units:
-    - {index: 0, exp: 573}
+    - {index: 0, exp: 613}
     - {index: 1, exp: 750}
     - {index: 2, exp: 124}
     - {index: 3, exp: 1323}
@@ -100,7 +100,7 @@ outcome:
     - {index: 13, exp: 153}
     - {index: 14, exp: 345}
     - {index: 15, exp: 259}
-    - {index: 16, exp: 407}
+    - {index: 16, exp: 387}
     - {index: 17, exp: 678}
     - {index: 18, exp: 391}
     - {index: 19, exp: 363}
@@ -117,20 +117,20 @@ outcome:
     - {index: 0, exp: 246}
     - {index: 1, exp: 177}
     - {index: 2, exp: 190}
-    - {index: 3, exp: 2100}
-    - {index: 4, exp: 1427}
-    - {index: 6, exp: 1064}
-    - {index: 7, exp: 1993}
+    - {index: 3, exp: 2095}
+    - {index: 4, exp: 1422}
+    - {index: 6, exp: 1059}
+    - {index: 7, exp: 1988}
     - {index: 8, exp: 650}
-    - {index: 9, exp: 2253}
+    - {index: 9, exp: 2479}
     - {index: 10, exp: 366}
     - {index: 11, exp: 4041}
     - {index: 12, exp: 2028}
     - {index: 14, exp: 232}
     - {index: 15, exp: 288}
     - {index: 16, exp: 1473}
-    - {index: 17, exp: 1115}
+    - {index: 17, exp: 1110}
     - {index: 18, exp: 21}
     - {index: 19, exp: 900}
-ticks: 1112
-hash: 29:e98ba5c37d9d2f2788f20b2877ebb50bfc114839eb0550fe3b11197b8697495c
+ticks: 1114
+hash: 29:bd424f01086872aca790ea9a7a841d9b612e23cfef2f0e392533f38a797a6acc

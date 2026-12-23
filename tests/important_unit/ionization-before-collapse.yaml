@@ -63,4 +63,4 @@ asserts:
   - [231, unit_died, 15, null, 0, unit, 1, 0]
   - [231, unit_died, 7, null, 2, unit, 15, 1]
 ticks: 241
-hash: 29:696aa75a813d661423f40a7723f16a4fbba3a327251d864a1f01170e77144ecf
+hash: 29:c9a7872857b6f27008214d88f428b26b0b9afed86bae74bb257aaa2f637624f4

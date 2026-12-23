@@ -413,12 +413,40 @@ fn compile_plan_with_units(
     let mut tower_levels = BTreeMap::new();
     let mut death_summons = BTreeMap::new();
     for (name, team, side) in sides {
+        let mut type_counts: BTreeMap<&str, usize> = BTreeMap::new();
+        for formation in &side.units {
+            *type_counts.entry(formation.type_name.as_str()).or_default() += 1;
+        }
+        let side_active_equipment: Vec<Vec<i32>> = side
+            .units
+            .iter()
+            .map(|formation| {
+                let count = type_counts
+                    .get(formation.type_name.as_str())
+                    .copied()
+                    .unwrap_or(0);
+                let mut active = Vec::with_capacity(formation.equipment.len());
+                for &id in &formation.equipment {
+                    if let Some(true) = refused.hold(
+                        loadouts
+                            .equipment
+                            .is_active(id, count)
+                            .map_err(|error| error.context(format!("side {name}"))),
+                    ) {
+                        active.push(id);
+                    }
+                }
+                active
+            })
+            .collect();
         for (index, formation) in side.units.iter().enumerate() {
             placements.extend(compile_formation(
                 name,
                 team,
                 index,
                 formation,
+                &side_active_equipment[index],
+                &side_active_equipment,
                 units,
                 side,
                 &loadouts,
@@ -767,6 +795,7 @@ fn compile_death_summons(
             &rules.type_name,
             level,
             &[],
+            &[],
             rules,
             side,
             loadouts,
@@ -931,6 +960,7 @@ fn compile_battle_skills(
                 &summon.rules.type_name,
                 1,
                 &[],
+                &[],
                 &summon.rules,
                 side,
                 loadouts,
@@ -990,6 +1020,8 @@ fn compile_formation(
     team: u32,
     index: usize,
     formation: &mechcore_document::Placement,
+    active_equipment: &[i32],
+    side_active_equipment: &[Vec<i32>],
     units: &UnitConfigs,
     side: &SidePlan,
     loadouts: &Loadouts,
@@ -1016,11 +1048,18 @@ fn compile_formation(
     );
     let fits = refused.hold(validate_formation_footprint(side_name, formation, rules));
     let level = i64::from(formation.level.unwrap_or(1));
+    let related_corrections = refused.hold(
+        loadouts
+            .equipment
+            .related_officer_corrections(side_active_equipment, &formation.equipment)
+            .map_err(|error| error.context(format!("side {side_name}"))),
+    );
     let worn = loadout(
         side_name,
         &formation.type_name,
         level,
-        &formation.equipment,
+        active_equipment,
+        related_corrections.as_deref().unwrap_or(&[]),
         rules,
         side,
         loadouts,
@@ -1028,7 +1067,7 @@ fn compile_formation(
     );
     let productions = production_of(
         side_name,
-        (&formation.equipment, level, None),
+        (active_equipment, level, None),
         rules,
         units,
         side,
@@ -1240,6 +1279,7 @@ fn made_by(
         side_name,
         &made.type_name,
         made_level,
+        &[],
         &[],
         &made,
         side,
@@ -1518,6 +1558,7 @@ fn loadout(
     type_name: &str,
     level: i64,
     equipment: &[i32],
+    related_equipment_corrections: &[(Channel, Entry)],
     rules: &UnitConfig,
     side: &SidePlan,
     loadouts: &Loadouts,
@@ -1565,6 +1606,7 @@ fn loadout(
             None => resolved = false,
         }
     }
+    corrections.extend_from_slice(related_equipment_corrections);
     if !resolved {
         return None;
     }

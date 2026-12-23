@@ -122,6 +122,7 @@ impl Simulation {
             fire: false,
             shield_damage: None,
             reach: Reach::Domain(dead.domain),
+            skill_damage: None,
         };
         let struck = self.perform_damage(hit, events)?;
         let targets = struck.targets.clone();

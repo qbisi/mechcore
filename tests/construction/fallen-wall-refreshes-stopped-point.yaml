@@ -44,7 +44,7 @@ outcome:
     shields:
     - {source: contraption, index: 0, retained: false}
   red:
-    core_damage: 200
+    core_damage: 100
     units:
     - {index: 1, exp: 2400}
 asserts:
@@ -66,5 +66,5 @@ asserts:
   - [241, 693860384469, -40761256233, 0, 0, attacking, 2, 7, 0]
   - [244, 693860384469, -40761256233, 0, 0, attacking, 2, 7, 0]
   - [245, 693860085972, -40761122861, 0, 0, attacking, 2, 7, 0]
-ticks: 971
-hash: 29:ecec2de7057c91d1460e6f06ac198a38ca2c28d18f1686fe19b809eb7e5bbea4
+ticks: 1024
+hash: 29:7673d477139ad4822b184d9e7cc69fbaafa8a1923f87b9f7aa892dd206d7a40a

@@ -78,18 +78,18 @@ outcome:
     - {index: 8, exp: 69}
     - {index: 9, exp: 206}
     - {index: 11, exp: 153}
-    - {index: 12, exp: 600}
-    - {index: 13, exp: 1754}
+    - {index: 12, exp: 464}
+    - {index: 13, exp: 2311}
     - {index: 14, exp: 299}
     - {index: 15, exp: 149}
     - {index: 16, exp: 49}
   red:
-    core_damage: 468
+    core_damage: 450
     units:
     - {index: 0, exp: 756}
     - {index: 1, exp: 349}
     - {index: 2, exp: 160}
-    - {index: 3, exp: 570}
+    - {index: 3, exp: 557}
     - {index: 4, exp: 78}
     - {index: 5, exp: 285}
     - {index: 7, exp: 527}
@@ -98,10 +98,10 @@ outcome:
     - {index: 10, exp: 450}
     - {index: 11, exp: 760}
     - {index: 13, exp: 292}
-    - {index: 14, exp: 900}
-    - {index: 15, exp: 446}
+    - {index: 14, exp: 797}
+    - {index: 15, exp: 696}
     - {index: 16, exp: 31}
     - {index: 17, exp: 127}
     - {index: 18, exp: 221}
-ticks: 1664
-hash: 29:a9b32a182594fb7e491ba0f8e7f836144f0b71873381d11ccecd0f90082c9cd0
+ticks: 1653
+hash: 29:254d90f433eae90282562dd7658a8e06a517717ccc302b2cdd51faa430a3c6d7

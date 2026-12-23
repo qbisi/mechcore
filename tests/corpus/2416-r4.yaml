@@ -46,8 +46,8 @@ red:
   - {name: marksman, index: 6, position: {x: 160, y: -100}, level: 3, exp: 286/2315}
   - {name: fire_badger, index: 7, position: {x: 325, y: 190}, exp: 435/1400, rotated: true}
   - {name: crawler, index: 8, position: {x: 310, y: 265}, exp: 355/450}
-  - {name: phantom_ray, index: 9, position: {x: 330, y: 285}, level: 2, exp: 1474/2253}
-  - {name: phantom_ray, index: 10, position: {x: 330, y: 235}, level: 2, exp: 1212/2253}
+  - {name: phantom_ray, index: 9, position: {x: 330, y: 285}, level: 2, exp: 1474/2479}
+  - {name: phantom_ray, index: 10, position: {x: 330, y: 235}, level: 2, exp: 1212/2479}
   - {name: stormcaller, index: 12, position: {x: 185, y: -70}, source: joined}
   - {name: wasp, index: 13, position: {x: 350, y: 285}, travelling: true, source: joined}
   - {name: wasp, index: 14, position: {x: 350, y: 235}, travelling: true, source: joined}
@@ -88,4 +88,4 @@ outcome:
     - {index: 13, exp: 44}
     - {index: 14, exp: 44}
 ticks: 812
-hash: 29:f253472f15aa6abf42e37fca9edd39fafe57f8b24e1eef4a65370c31843d0b4e
+hash: 29:4daa5353ac1d1c1a837bdcb3cb382e87478bb46e52586faa1307c7fbc516912d

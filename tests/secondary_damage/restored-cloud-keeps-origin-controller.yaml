@@ -36,10 +36,10 @@ outcome:
   blue:
     core_damage: 0
     units:
-    - {index: 1, exp: 5699}
+    - {index: 1, exp: 3400}
   red:
-    core_damage: 600
+    core_damage: 250
     interceptors:
     - {index: 0, retained: false}
-ticks: 569
-hash: 29:33f6bd5f6ad96f9901abd765c93450c3bcf46ac9afdfe687f5d64c38f172830f
+ticks: 547
+hash: 29:159add86c54d16d5ce0978df9a4597f8a81e56422e5a12418ac89e8e712cfa28

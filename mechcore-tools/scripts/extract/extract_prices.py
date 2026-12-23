@@ -160,6 +160,7 @@ GRANTS = (
 MODIFIERS = (
     ("unit_supply", "supplyChangeValue"),
     ("shop_unit_level", "shopUnitLevel"),
+    ("shop_buy_count", "shopBuyCount"),
     ("unlock_supply", "unlockSupplyChangeValue"),
     ("technology_supply", "technologySupply"),
     ("upgrade_supply", "upgradeSupplyChangeValue"),

@@ -45,7 +45,7 @@ outcome:
     core_damage: 0
     units:
     - {index: 1, exp: 2028}
-    - {index: 2, exp: 4490}
+    - {index: 2, exp: 4939}
 asserts:
 - sql: |
     SELECT s.tick, s.enabled__lock_target__id, s.enabled__attack_range,
@@ -57,4 +57,4 @@ asserts:
   - [237, 2, 536870912000, 0]
   - [238, 2, 536870912000, 0]
 ticks: 489
-hash: 29:d858f93e611d6c4e8dbb45ccd093b0da43ec6f8bb9e4f665f334b84942b48501
+hash: 29:3c20ab8bd79b01f15612a9a7d379c801f1a7b821c78b7cca1862cf8740c3f64b

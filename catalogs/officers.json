@@ -1,6 +1,12 @@
 {
   "officers": {
-    "additional_deployment_slot": {"id": 10004, "name": "Additional Deployment Slot", "localization": {"en": "Additional Deployment Slot", "zh": "额外部署位"}, "card": {"supply": 100}},
+    "additional_deployment_slot": {
+      "id": 10004,
+      "name": "Additional Deployment Slot",
+      "localization": {"en": "Additional Deployment Slot", "zh": "额外部署位"},
+      "card": {"supply": 100},
+      "economy": {"shop_buy_count": 1}
+    },
     "advanced_defensive_tactics": {
       "id": 20001,
       "name": "Advanced Defensive Tactics",
@@ -335,7 +341,7 @@
       "id": 10540,
       "name": "Equipment Expansion",
       "localization": {"en": "Equipment Expansion", "zh": "装备扩容"},
-      "card": {"supply": 100},
+      "card": {"supply": 0},
       "economy": {"equipment_slots": 1}
     },
     "extended_range_arclight": {
@@ -707,11 +713,18 @@
       "economy": {"unit_supply": -100, "units": [18]},
       "effect": {"mech_type": 10, "units": ["wraith"], "damage_rate": -858993459, "life_rate": -858993459}
     },
+    "mining_outpost": {
+      "id": 10541,
+      "name": "Mining Outpost",
+      "localization": {"en": "Mining Outpost", "zh": "矿业哨站"},
+      "card": {"supply": 50},
+      "economy": {"shop_buy_count": -1, "round_supply": 100}
+    },
     "missile_specialist": {
       "id": 10011,
       "name": "Missile Specialist",
       "localization": {"en": "Missile Specialist", "zh": "导弹专家"},
-      "opening_reactor_core": 100,
+      "opening_reactor_core": 200,
       "economy": {"commander_skills": [300016], "active_round": [3]}
     },
     "quick_supply_specialist": {
@@ -732,7 +745,7 @@
       "id": 20033,
       "name": "Rhino Specialist",
       "localization": {"en": "Rhino Specialist", "zh": "犀牛专家"},
-      "opening_reactor_core": -300,
+      "opening_reactor_core": -400,
       "economy": {"active_round": [4], "opening_unit": {"unit": 5, "level": 2, "unlock_round": 1}}
     },
     "sabertooth_specialist": {

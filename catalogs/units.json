@@ -196,7 +196,7 @@
       "independent_aim": false,
       "rvo": {"outer_radius": 10, "inner_radius": 6, "size": "l", "collider_priority": 8, "priority": 1},
       "attack": {
-        "base_damage": 1743,
+        "base_damage": 1813,
         "min_range": 0,
         "range": 110,
         "attack_half_angle": 10,
@@ -1093,7 +1093,7 @@
       "independent_aim": false,
       "rvo": {"outer_radius": 35, "inner_radius": 28.5, "size": "xxl", "collider_priority": 10, "priority": 1},
       "attack": {
-        "base_damage": 5899,
+        "base_damage": 6194,
         "min_range": 0,
         "range": 100,
         "attack_half_angle": 10,
@@ -1448,7 +1448,7 @@
         }
       ],
       "price": {"supply": 200, "upgrade_supply": 100, "unlock_supply": 50},
-      "experience": {"upgrade_exp": [1000, 2253, 3562, 4490, 5210, 5799, 6296, 6727], "loot_exp": [67, 201, 335, 469, 603, 737, 871, 1005, 1139]},
+      "experience": {"upgrade_exp": [1100, 2479, 3918, 4939, 5732, 6379, 6926, 7400], "loot_exp": [67, 201, 335, 469, 603, 737, 871, 1005, 1139]},
       "reactor_score": [67, 67, 67, 67, 67, 67, 67, 67, 67],
       "localization": {"en": "Phantom Ray", "zh": "鬼鳐"}
     },
@@ -2308,7 +2308,8 @@
       "collision_radius": 13,
       "move_speed": 6,
       "rotate_speed": 70,
-      "has_body": false,
+      "has_body": true,
+      "independent_aim": false,
       "rvo": {"outer_radius": 15, "inner_radius": 9, "size": "xl", "collider_priority": 9, "priority": 0.009},
       "attack": {
         "base_damage": 75,

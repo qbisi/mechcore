@@ -2,8 +2,7 @@
 # holds Mountain's motion on a tower while its first gun selects a unit.
 # The body keeps walking towards the side gun's lock; the first gun starts
 # its own attack while the motion still moves. Repeatedly selecting the same
-# lock does not publish a new unit lock. The full generated layout was
-# recorded twice with identical 1731-tick trajectories and settlement.
+# lock does not publish a new unit lock.
 
 kind: fight
 source: game
@@ -33,7 +32,7 @@ red:
   energy_tower_skills: [enhanced_range]
   tower_strengthen_levels: [4, 4]
   units:
-  - {name: phantom_ray, index: 0, position: {x: -290, y: -185}, level: 7, exp: 6296/6296, rotated: true, equipments: [basic_fire_control_system]}
+  - {name: phantom_ray, index: 0, position: {x: -290, y: -185}, level: 7, exp: 6926/6926, rotated: true, equipments: [basic_fire_control_system]}
   - {name: mountain, index: 1, position: {x: -245, y: -135}, level: 4, source: joined}
   contraptions:
   - {name: missile, index: 0, position: {x: 35, y: -255}}
@@ -45,41 +44,41 @@ outcome:
     missiles:
     - {index: 0, retained: false}
   red:
-    core_damage: 0
+    core_damage: 500
     units:
     - {index: 1, exp: 134}
 asserts:
 - sql: |-
-    SELECT tick,velocity__x,velocity__z,mech_lock_target__kind,mech_lock_target__id,motion_state FROM units WHERE unit_id=5 AND tick IN (519,520,525,526,616,617,618) ORDER BY tick
+    SELECT tick,velocity__x,velocity__z,mech_lock_target__kind,mech_lock_target__id,motion_state FROM units WHERE unit_id=5 AND tick IN (505,506,507,508,610,611,612) ORDER BY tick
   rows:
-  - [519, 32869201077, 20336859513, unit, 6, moving]
-  - [520, 32869399356, 20336982201, unit, 6, moving]
-  - [525, 32869613538, 20337114717, building, 3, moving]
-  - [526, 32869613538, 20337114717, building, 3, moving]
-  - [616, 32874621660, 20340213345, building, 3, moving]
-  - [617, 32874621660, 20340213345, building, 3, moving]
-  - [618, 32874621660, 20340213345, building, 3, moving]
+  - [505, 32869024911, 20336750523, unit, 6, moving]
+  - [506, 32869024911, 20336750523, unit, 6, moving]
+  - [507, 32869024911, 20336750523, building, 3, moving]
+  - [508, 32869201077, 20336859513, building, 3, moving]
+  - [610, 32874621660, 20340213345, building, 3, moving]
+  - [611, 32874621660, 20340213345, building, 3, moving]
+  - [612, 32874499170, 20340137556, unit, 9, moving]
 - sql: |-
-    SELECT tick,skill_slot,enabled__lock_target__kind,enabled__lock_target__id,enabled__state FROM units__skills WHERE unit_id=5 AND skill_slot IN (0,1) AND tick IN (519,520,525,526,616,617,618) ORDER BY tick,skill_slot
+    SELECT tick,skill_slot,enabled__lock_target__kind,enabled__lock_target__id,enabled__state FROM units__skills WHERE unit_id=5 AND skill_slot IN (0,1) AND tick IN (505,506,507,508,610,611,612) ORDER BY tick,skill_slot
   rows:
-  - [519, 0, unit, 6, idle]
-  - [519, 1, building, 3, idle]
-  - [520, 0, unit, 6, idle]
-  - [520, 1, building, 3, idle]
-  - [525, 0, unit, 6, idle]
-  - [525, 1, building, 3, idle]
-  - [526, 0, unit, 6, idle]
-  - [526, 1, building, 3, idle]
-  - [616, 0, unit, 9, idle]
-  - [616, 1, unit, 9, idle]
-  - [617, 0, unit, 9, attack]
-  - [617, 1, unit, 9, attack]
-  - [618, 0, unit, 9, attack]
-  - [618, 1, unit, 9, attack]
+  - [505, 0, unit, 6, idle]
+  - [505, 1, building, 3, idle]
+  - [506, 0, unit, 6, idle]
+  - [506, 1, building, 3, idle]
+  - [507, 0, unit, 6, idle]
+  - [507, 1, building, 3, idle]
+  - [508, 0, unit, 6, idle]
+  - [508, 1, building, 3, idle]
+  - [610, 0, unit, 9, idle]
+  - [610, 1, unit, 9, idle]
+  - [611, 0, unit, 9, attack]
+  - [611, 1, unit, 9, attack]
+  - [612, 0, unit, 9, attack]
+  - [612, 1, unit, 9, attack]
 - sql: |-
-    SELECT tick,source__kind,source__id,target__kind,target__id,skill_slot,weapon_index FROM events WHERE type='projectile_released' AND source__id=5 AND tick BETWEEN 616 AND 620 ORDER BY tick,ordinal
+    SELECT tick,source__kind,source__id,target__kind,target__id,skill_slot,weapon_index FROM events WHERE type='projectile_released' AND source__id=5 AND tick BETWEEN 610 AND 614 ORDER BY tick,ordinal
   rows:
-  - [618, unit, 5, unit, 9, 0, 3]
-  - [618, unit, 5, unit, 9, 1, 4]
-ticks: 1731
-hash: 29:c76058dd2a3dee55363579afdedbac535c3a85bad536f10139b91555c7cd453a
+  - [612, unit, 5, unit, 9, 0, 3]
+  - [612, unit, 5, unit, 9, 1, 4]
+ticks: 1677
+hash: 29:bece764e39d9ff7c60b6ae82b94eab47216bbe95a91a6bac3fa891685e51ca06

@@ -23,11 +23,10 @@ thousandth falls short of it, rounded down and at least 1, and full after.
 A level 1 Hacker's three first hits deal 1, and every later one 600; a level
 5 Hacker of 3000 warms up at 2, not 3. A recording reads the beam's damage as
 the calculator's at the default count, zero, over its damage property, the
-unit's damage as `GetNormalDamage` reads it: a level 1 Hacker reads 1 all
-fight, whatever it is on, and Multi Control's rate on damage dealt
-(`DamageReduceRateBase`, -0.83) lowers what its beams deal but not what they
-read, so each of a Hacker's five beams reads its warm-up of the unit's whole
-damage.
+unit's damage as `GetNormalDamage` reads it. Multi Control applies
+`DamageReduceRateBase` (−0.83) before the warm-up multiplier. With Advanced
+Power System a level 5 Hacker reads 2 without Multi Control and the minimum
+of 1 on each of its five beams with it.
 
 A hit that strikes deals `FightControllBeamSkill.GetDamage`: the calculator's
 damage times `DAMAGE_MODIFIER`, three tenths in `FPoint`, rounded down. A full
@@ -261,7 +260,9 @@ the shield does not count against the turn.
   control took no life: `tests/lifesteal/absorption-module-control.yaml`.
 
 - A level 5 Hacker of 3000 warms up at 2 a hit and reads 2:
-  `tests/hacker/warm-up-reads-unreduced-damage.yaml`.
+  `tests/hacker/warm-up-reads-unreduced-damage.yaml`. With Multi Control
+  the same Hacker reads 1 on every beam at tick 1 in
+  `tests/hacker/multi-control-warm-up.yaml`.
 - Enhanced Control brings two Crawlers a Fang left at 171 up to 250 as the
   Hacker turns them, and gives two turned whole nothing:
   `tests/control/enhanced-control.yaml`.

@@ -22,7 +22,7 @@ blue:
   - {name: crawler, index: 6, position: {x: 310, y: 265}, exp: 450/450}
   - {name: fire_badger, index: 7, position: {x: 325, y: 190}, exp: 447/1400, rotated: true}
   - {name: fire_badger, index: 8, position: {x: -95, y: -70}, exp: 880/1400}
-  - {name: phantom_ray, index: 10, position: {x: 330, y: 235}, level: 2, exp: 1247/2253}
+  - {name: phantom_ray, index: 10, position: {x: 330, y: 235}, level: 2, exp: 1247/2479}
   - {name: phantom_ray, index: 11, position: {x: 330, y: 285}, level: 3}
   - {name: wasp, index: 12, position: {x: 350, y: 235}, level: 2}
   - {name: wasp, index: 13, position: {x: 350, y: 285}, level: 2}
@@ -74,14 +74,14 @@ red:
   - {name: shield_airdrop, positions: [{x: 130, y: -96}]}
 outcome:
   blue:
-    core_damage: 715
+    core_damage: 749
     units:
     - {index: 0, exp: 600}
     - {index: 5, exp: 1120}
-    - {index: 7, exp: 983}
+    - {index: 7, exp: 930}
     - {index: 8, exp: 1120}
-    - {index: 10, exp: 1952}
-    - {index: 11, exp: 1002}
+    - {index: 10, exp: 1944}
+    - {index: 11, exp: 927}
     - {index: 12, exp: 2028}
     - {index: 13, exp: 2028}
     - {index: 15, exp: 16}
@@ -94,9 +94,9 @@ outcome:
   red:
     core_damage: 0
     units:
-    - {index: 0, exp: 2056}
-    - {index: 1, exp: 2315}
-    - {index: 2, exp: 651}
+    - {index: 0, exp: 2111}
+    - {index: 1, exp: 2058}
+    - {index: 2, exp: 717}
     - {index: 4, exp: 788}
     - {index: 5, exp: 176}
     - {index: 8, exp: 361}
@@ -110,10 +110,10 @@ outcome:
     - {index: 18, exp: 1200}
     - {index: 19, exp: 954}
     - {index: 20, exp: 189}
-    - {index: 21, exp: 445}
-    - {index: 22, exp: 259}
+    - {index: 21, exp: 450}
+    - {index: 22, exp: 386}
     - {index: 23, exp: 2704}
     shields:
     - {source: battle_skill, ordinal: 0, retained: false}
-ticks: 1373
-hash: 29:c46a28db14265896e046cbda8ebb83adc09a690ac651659f8378a654f1d8d202
+ticks: 1344
+hash: 29:21551a1c00977f20de29ecbea013c69a0ad9d98d448d9393a639b30cb03c7ea8

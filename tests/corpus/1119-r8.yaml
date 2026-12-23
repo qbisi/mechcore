@@ -64,7 +64,7 @@ red:
   - {name: rhino, index: 6, position: {x: 35, y: -105}, exp: 1136/1150}
   - {name: rhino, index: 7, position: {x: 65, y: -105}, level: 2}
   - {name: phantom_ray, index: 8, position: {x: 275, y: -40}, level: 3}
-  - {name: phantom_ray, index: 9, position: {x: 275, y: -60}, level: 3, exp: 3275/3562, equipments: [basic_fire_control_system]}
+  - {name: phantom_ray, index: 9, position: {x: 275, y: -60}, level: 3, exp: 3275/3918, equipments: [basic_fire_control_system]}
   - {name: rhino, index: 10, position: {x: 235, y: -25}, exp: 152/1150}
   - {name: marksman, index: 11, position: {x: 190, y: -80}, level: 2, exp: 483/1465}
   - {name: marksman, index: 12, position: {x: 170, y: -80}, level: 3}
@@ -72,7 +72,7 @@ red:
   - {name: stormcaller, index: 14, position: {x: -25, y: -90}, level: 2, exp: 500/2479}
   - {name: stormcaller, index: 15, position: {x: -25, y: -70}, level: 2, exp: 1000/2479}
   - {name: overlord, index: 16, position: {x: 225, y: -75}, level: 2, equipments: [tank_production_line]}
-  - {name: phantom_ray, index: 17, position: {x: 275, y: -80}, exp: 723/1000}
+  - {name: phantom_ray, index: 17, position: {x: 275, y: -80}, exp: 723/1100}
   - {name: overlord, index: 18, position: {x: -125, y: -95}, source: joined}
   constructions:
   - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
@@ -110,19 +110,19 @@ outcome:
     - {index: 6, exp: 1142}
     - {index: 7, exp: 126}
     - {index: 8, exp: 983}
-    - {index: 9, exp: 3562}
+    - {index: 9, exp: 3918}
     - {index: 10, exp: 158}
     - {index: 11, exp: 1209}
     - {index: 12, exp: 1601}
     - {index: 13, exp: 3943}
     - {index: 14, exp: 731}
     - {index: 15, exp: 1206}
-    - {index: 16, exp: 3135}
-    - {index: 17, exp: 1000}
+    - {index: 16, exp: 3085}
+    - {index: 17, exp: 1100}
     - {index: 18, exp: 618}
     missiles:
     - {index: 3, retained: false}
     - {index: 4, retained: false}
     - {index: 5, retained: false}
 ticks: 1589
-hash: 29:144ed2126b43ee14f2254d69e32078ee7dab109c3de1f69147e3de9799286dd4
+hash: 29:4f840c7715408654964b43479e9b1cc644eb1e2a47cc1bcb76efe2fbddd4fb5c

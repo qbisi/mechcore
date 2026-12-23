@@ -43,11 +43,11 @@ outcome:
   blue:
     core_damage: 250
     units:
-    - {index: 1, exp: 996}
+    - {index: 1, exp: 600}
   red:
     core_damage: 0
     units:
     - {index: 1, exp: 7718}
     - {index: 2, exp: 1465}
-ticks: 1052
-hash: 29:b48f34227d372fd91878909ecd77dfd95e9d82e8d33a034c197b5525629e058d
+ticks: 1051
+hash: 29:eb6b65f38462d1c84e1a6e558204c571cd859ffab05586eb06df64d407938ad1
