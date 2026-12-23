@@ -1,6 +1,7 @@
 {
   lib,
   pkg-config,
+  python3,
   rustPlatform,
   sqlite,
   zstd,
@@ -23,12 +24,14 @@ rustPlatform.buildRustPackage {
       ./GAME_VERSION
       ./crates
       ./catalogs
+      ./scripts/arena
     ];
   };
 
   cargoLock.lockFile = ./Cargo.lock;
 
   nativeBuildInputs = [ pkg-config ];
+  nativeCheckInputs = [ python3 ];
 
   buildInputs = [
     sqlite
