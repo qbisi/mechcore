@@ -25,8 +25,8 @@ python3 "$d/query.py" c FogSandController.PerformItemEffect
 python3 "$d/query.py" data buffDatas --id 4007 --describe
 ```
 
-Use C# declarations and indexed calls to find candidates. Inspect arm64 C
-for implementation details and `--native` for native references. Follow
+Use `dump.cs` declarations and indexed arm64 calls to find candidates. Inspect
+arm64 C for implementation details and `--native` for full native xrefs. Follow
 [the evidence rules](../../../docs/README.md) when documenting findings.
 
 ## Compare builds

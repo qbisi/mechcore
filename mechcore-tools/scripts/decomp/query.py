@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Query a local Mechabellum decompilation (`index.sqlite`, `DiffableCs`, `zword`, tables).
+"""Query a local Mechabellum decompilation (`index.sqlite`, `dump.cs`, `zword`, tables).
 
     python3 mechcore-tools/scripts/decomp/query.py symbols BuffItemController
     python3 mechcore-tools/scripts/decomp/query.py calls BuffItemController.Add --direction both
@@ -64,11 +64,16 @@ def open_index(build: str) -> tuple[pathlib.Path, sqlite3.Connection]:
         sys.exit(
             f"{db_path} has no symbols table; rerun `mechcore-tools/scripts/decomp/decompile.py --force index`"
         )
-    return base / "cpp2il", conn
+    return base, conn
 
 
 def split_target(pattern: str) -> tuple[str | None, str | None]:
-    """Split `Class.Method` or `Namespace.Class.Method` into (type_part, member)."""
+    """Split `Class.Method`, `Namespace.Class.Method`, or `Class..ctor` into (type_part, member)."""
+    for ctor in ("..ctor", "..cctor"):
+        if pattern.endswith(ctor):
+            lhs = pattern[: -len(ctor)]
+            if lhs:
+                return lhs, ctor[1:]
     if "." not in pattern:
         return None, pattern
     lhs, rhs = pattern.rsplit(".", 1)
@@ -96,8 +101,12 @@ def query_symbols(
         clauses.append("s.assembly = ?")
         params.append(assembly)
     if type_filter:
-        clauses.append("(s.type_name LIKE ? OR (s.namespace || '.' || s.type_name) LIKE ?)")
-        params.extend([f"%{type_filter}%", f"%{type_filter}%"])
+        clauses.append(
+            "(s.type_name LIKE ? OR replace(s.type_name, '+', '.') LIKE ?"
+            " OR (s.namespace || '.' || s.type_name) LIKE ?"
+            " OR (s.namespace || '.' || replace(s.type_name, '+', '.')) LIKE ?)"
+        )
+        params.extend([f"%{type_filter}%"] * 4)
     if name_filter:
         clauses.append("s.name LIKE ?")
         params.append(f"%{name_filter}%")
@@ -106,12 +115,20 @@ def query_symbols(
         if lhs:
             clauses.append(
                 "("
-                "((s.type_name = ? OR (s.namespace || '.' || s.type_name) = ?) AND s.name = ?)"
-                " OR s.type_name = ? OR (s.namespace || '.' || s.type_name) = ?"
-                " OR s.type_name LIKE ? OR s.name LIKE ?"
+                "((s.type_name = ? OR replace(s.type_name, '+', '.') = ?"
+                "  OR (s.namespace || '.' || s.type_name) = ?"
+                "  OR (s.namespace || '.' || replace(s.type_name, '+', '.')) = ?) AND s.name = ?)"
+                " OR s.type_name = ? OR replace(s.type_name, '+', '.') = ?"
+                " OR (s.namespace || '.' || s.type_name) = ?"
+                " OR (s.namespace || '.' || replace(s.type_name, '+', '.')) = ?"
+                " OR s.type_name LIKE ? OR replace(s.type_name, '+', '.') LIKE ? OR s.name LIKE ?"
                 ")"
             )
-            params.extend([lhs, lhs, rhs, pattern, pattern, f"%{pattern}%", f"%{pattern}%"])
+            params.extend([
+                lhs, lhs, lhs, lhs, rhs,
+                pattern, pattern, pattern, pattern,
+                f"%{pattern}%", f"%{pattern}%", f"%{pattern}%",
+            ])
         else:
             clauses.append("(s.type_name LIKE ? OR s.name LIKE ?)")
             params.extend([f"%{pattern}%", f"%{pattern}%"])
@@ -119,7 +136,7 @@ def query_symbols(
     where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
     sql = f"""
         SELECT s.id, s.assembly, s.namespace, s.type_name, s.name, s.kind,
-               s.signature, src.path AS source_path, s.start_line, s.end_line
+               s.signature, s.address, src.path AS source_path, s.start_line, s.end_line
         FROM symbols s
         JOIN sources src ON s.source_id = src.id
         {where}
@@ -146,11 +163,13 @@ def exact_methods(conn: sqlite3.Connection, target: str) -> list[dict]:
             FROM symbols s
             JOIN sources src ON s.source_id = src.id
             WHERE s.kind IN ('method', 'constructor')
-              AND (s.type_name = ? OR (s.namespace || '.' || s.type_name) = ?)
+              AND (s.type_name = ? OR replace(s.type_name, '+', '.') = ?
+                   OR (s.namespace || '.' || s.type_name) = ?
+                   OR (s.namespace || '.' || replace(s.type_name, '+', '.')) = ?)
               AND (s.name = ? OR s.name LIKE ?)
             ORDER BY CASE WHEN s.name = ? THEN 0 ELSE 1 END, s.namespace, s.type_name, s.start_line
             """,
-            (lhs, lhs, rhs, f"%.{rhs}", rhs),
+            (lhs, lhs, lhs, lhs, rhs, f"%.{rhs}", rhs),
         ).fetchall()
         if rows:
             return [dict(r) for r in rows]
@@ -160,11 +179,13 @@ def exact_methods(conn: sqlite3.Connection, target: str) -> list[dict]:
         FROM symbols s
         JOIN sources src ON s.source_id = src.id
         WHERE s.type_name = ?
+           OR replace(s.type_name, '+', '.') = ?
            OR (s.namespace || '.' || s.type_name) = ?
+           OR (s.namespace || '.' || replace(s.type_name, '+', '.')) = ?
            OR (s.kind IN ('method', 'constructor') AND s.name = ?)
         ORDER BY CASE WHEN s.kind = 'type' THEN 1 ELSE 0 END, s.namespace, s.type_name, s.start_line
         """,
-        (target, target, target),
+        (target, target, target, target, target),
     ).fetchall()
     return [dict(r) for r in rows]
 
@@ -210,20 +231,39 @@ def query_calls(
         result["callees"] = callees
 
     if direction in ("callers", "both"):
-        rows = conn.execute(
-            """
-            SELECT s.namespace, s.type_name, s.name, s.signature,
-                   c.target_label, c.resolution, src.path AS source_path,
-                   s.start_line, s.end_line
-            FROM calls c
-            JOIN symbols s ON c.caller_id = s.id
-            JOIN sources src ON s.source_id = src.id
-            WHERE c.target_label LIKE ?
-            ORDER BY s.assembly, s.namespace, s.type_name, s.start_line
-            LIMIT ?
-            """,
-            (f"%{target}%", limit),
-        ).fetchall()
+        methods = [m for m in exact_methods(conn, target) if m["kind"] != "type"]
+        rows = []
+        if methods:
+            placeholders = ",".join("?" for _ in methods)
+            rows = conn.execute(
+                f"""
+                SELECT s.namespace, s.type_name, s.name, s.signature,
+                       c.target_label, c.resolution, src.path AS source_path,
+                       s.start_line, s.end_line
+                FROM calls c
+                JOIN symbols s ON c.caller_id = s.id
+                JOIN sources src ON s.source_id = src.id
+                WHERE c.target_id IN ({placeholders})
+                ORDER BY s.assembly, s.namespace, s.type_name, s.start_line
+                LIMIT ?
+                """,
+                (*[m["id"] for m in methods], limit),
+            ).fetchall()
+        if not rows:
+            rows = conn.execute(
+                """
+                SELECT s.namespace, s.type_name, s.name, s.signature,
+                       c.target_label, c.resolution, src.path AS source_path,
+                       s.start_line, s.end_line
+                FROM calls c
+                JOIN symbols s ON c.caller_id = s.id
+                JOIN sources src ON s.source_id = src.id
+                WHERE c.target_label LIKE ?
+                ORDER BY s.assembly, s.namespace, s.type_name, s.start_line
+                LIMIT ?
+                """,
+                (f"%{target}%", limit),
+            ).fetchall()
         result["callers"] = [
             {
                 "caller": f"{r['namespace']}.{r['type_name']}.{r['name']}".lstrip("."),
@@ -260,7 +300,8 @@ def cmd_symbols(args: argparse.Namespace) -> int:
     for r in rows:
         fq = f"{r['namespace']}.{r['type_name']}".lstrip(".")
         span = f"{r['start_line']}" if r["start_line"] == r["end_line"] else f"{r['start_line']}-{r['end_line']}"
-        print(f"[{r['assembly']}] {r['kind']} {fq}.{r['name']}  ({r['source_path']}:{span})")
+        addr = f" @ 0x{r['address']:x}" if r["address"] is not None else ""
+        print(f"[{r['assembly']}] {r['kind']} {fq}.{r['name']}{addr}  ({r['source_path']}:{span})")
         if r["signature"] and r["signature"] != r["name"]:
             print(f"    {r['signature']}")
     return 0
@@ -407,29 +448,65 @@ def cmd_c(args: argparse.Namespace) -> int:
 
 
 def cmd_cs(args: argparse.Namespace) -> int:
-    cpp2il, conn = open_index(args.build)
+    base, conn = open_index(args.build)
     try:
-        rows = query_symbols(conn, args.target, kind=None, limit=max(args.limit, 20))
+        rows = query_symbols(conn, args.target, kind=None, limit=max(args.limit * 5, 20))
+        types: list[dict] = []
+        seen_keys: set[tuple[str, str, str]] = set()
+        for r in rows:
+            key = (r["assembly"], r["namespace"], r["type_name"])
+            if key in seen_keys:
+                continue
+            if r["kind"] == "type":
+                type_row = r
+            else:
+                found = conn.execute(
+                    """
+                    SELECT s.assembly, s.namespace, s.type_name, src.path AS source_path,
+                           s.start_line, s.end_line
+                    FROM symbols s
+                    JOIN sources src ON s.source_id = src.id
+                    WHERE s.kind = 'type' AND s.assembly = ? AND s.namespace = ? AND s.type_name = ?
+                    LIMIT 1
+                    """,
+                    key,
+                ).fetchone()
+                if found is None:
+                    continue
+                type_row = dict(found)
+            seen_keys.add(key)
+            types.append(type_row)
+            if len(types) >= args.limit:
+                break
     finally:
         conn.close()
-    seen_paths: list[str] = []
-    for r in rows:
-        if r["source_path"] not in seen_paths:
-            seen_paths.append(r["source_path"])
-        if len(seen_paths) >= args.limit:
-            break
-    if not seen_paths:
-        print(f"no C# stub matching {args.target!r} in {args.build}", file=sys.stderr)
+    if not types:
+        print(f"no C# declaration matching {args.target!r} in {args.build}", file=sys.stderr)
         return 1
+
+    file_cache: dict[str, list[str]] = {}
     out = []
-    for rel in seen_paths:
-        text = (cpp2il / rel).read_text(encoding="utf-8", errors="replace")
-        out.append({"path": rel, "text": text})
+    for t in types:
+        rel = t["source_path"]
+        if rel not in file_cache:
+            file_cache[rel] = (base / rel).read_text(encoding="utf-8", errors="replace").splitlines()
+        chunk = "\n".join(file_cache[rel][t["start_line"] - 1 : t["end_line"]])
+        fq = f"{t['namespace']}.{t['type_name']}".lstrip(".")
+        out.append(
+            {
+                "assembly": t["assembly"],
+                "type": fq,
+                "path": f"{rel}:{t['start_line']}-{t['end_line']}",
+                "start_line": t["start_line"],
+                "end_line": t["end_line"],
+                "text": chunk,
+            }
+        )
     if args.json:
         print(json.dumps(out, indent=2))
         return 0
     for item in out:
-        print(f"// {item['path']}")
+        print(f"// [{item['assembly']}] {item['type']} ({item['path']})")
         print(item["text"])
     return 0
 
@@ -618,7 +695,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_c.add_argument("--force", action="store_true", help="bypass cached C files")
     p_c.set_defaults(func=cmd_c)
 
-    p_cs = sub.add_parser("cs", help="print DiffableCs stub files matching a class or member")
+    p_cs = sub.add_parser("cs", help="print C# declarations from dump.cs matching a class or member")
     p_cs.add_argument("target", help="Class or Namespace.Class")
     p_cs.add_argument("--limit", type=int, default=3)
     p_cs.set_defaults(func=cmd_cs)

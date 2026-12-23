@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """What changed between two decompiled builds, declaration by declaration.
 
-    scripts/decomp/decomp-diff.py OLD NEW [--assembly NAME ...] [--config]
+    mechcore-tools/scripts/decomp/decomp-diff.py OLD NEW [--assembly NAME ...] [--config]
 
 OLD and NEW are builds generated locally under work/decomp by
-`scripts/decomp/decompile.py`. The C# stubs are compared with every
-attribute line dropped, so what remains is declarations: types, fields with
-their offsets, and method signatures. A type file present in one build only is
-reported whole; a type in both lists the declarations each side lacks.
+`mechcore-tools/scripts/decomp/decompile.py`. Each build's `il2cppdumper/dump.cs`
+is compared per assembly and type with attribute lines, per-build RVAs, and
+`TypeDefIndex` comments dropped, so what remains is declarations: types, fields
+with their arm64 offsets, properties, enum values, and method signatures. A type
+present in one build only is reported whole; a type in both lists the
+declarations each side lacks.
 
 `--config` compares the two `config-data-container.json` instead: which tables
 appeared or went, and for each table in both, which rows (by `id`) appeared or
@@ -18,50 +20,65 @@ match live in.
 """
 
 import argparse
+import collections
 import json
 import pathlib
 import sys
 
-ROOT = pathlib.Path(__file__).resolve().parents[3]
+DECOMP_DIR = pathlib.Path(__file__).resolve().parent
+ROOT = DECOMP_DIR.parents[2]
 DECOMP = ROOT / "work" / "decomp"
 DEFAULT_ASSEMBLIES = ("GRFight", "GRCore", "GRUtility")
 
+sys.path.insert(0, str(DECOMP_DIR))
+import dump_cs  # noqa: E402
 
-def declarations(path):
-    lines = []
-    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-        stripped = line.strip()
-        if not stripped or stripped.startswith("[") or stripped.startswith("//"):
-            continue
-        if stripped in ("{", "}"):
-            continue
-        lines.append(stripped)
-    return lines
+
+def load_assembly_types(build, assemblies):
+    dump_path = DECOMP / build / "il2cppdumper" / "dump.cs"
+    if not dump_path.is_file():
+        print(
+            f"decomp-diff: missing {dump_path}; run mechcore-tools/scripts/decomp/decompile.py",
+            file=sys.stderr,
+        )
+        sys.exit(2)
+    lines, _, types = dump_cs.parse_dump(dump_path, assemblies=set(assemblies), parse_methods=False)
+    by_assembly = collections.defaultdict(dict)
+    for dt in types:
+        ns_prefix = dt.namespace.replace(".", "/")
+        key = f"{ns_prefix}/{dt.type_name}" if ns_prefix else dt.type_name
+        decls = dump_cs.extract_declarations(lines, dt)
+        if key in by_assembly[dt.assembly]:
+            key = f"{key}#{dt.typedef_index}"
+        by_assembly[dt.assembly][key] = decls
+    return by_assembly
 
 
 def compare_stubs(old, new, assemblies):
+    old_by_asm = load_assembly_types(old, assemblies)
+    new_by_asm = load_assembly_types(new, assemblies)
     for assembly in assemblies:
-        old_root = DECOMP / old / "cpp2il/DiffableCs" / assembly
-        new_root = DECOMP / new / "cpp2il/DiffableCs" / assembly
-        old_files = {p.relative_to(old_root) for p in old_root.rglob("*.cs")}
-        new_files = {p.relative_to(new_root) for p in new_root.rglob("*.cs")}
+        old_types = old_by_asm.get(assembly, {})
+        new_types = new_by_asm.get(assembly, {})
+        old_keys = set(old_types)
+        new_keys = set(new_types)
         print(f"# {assembly}")
-        for relative in sorted(new_files - old_files):
-            print(f"\n+ {relative}")
-            for line in declarations(new_root / relative):
+        for key in sorted(new_keys - old_keys):
+            print(f"\n+ {key}")
+            for line in new_types[key]:
                 print(f"    {line}")
-        for relative in sorted(old_files - new_files):
-            print(f"\n- {relative}")
-        for relative in sorted(old_files & new_files):
-            before = declarations(old_root / relative)
-            after = declarations(new_root / relative)
+        for key in sorted(old_keys - new_keys):
+            print(f"\n- {key}")
+        for key in sorted(old_keys & new_keys):
+            before = old_types[key]
+            after = new_types[key]
             if before == after:
                 continue
             removed = [line for line in before if line not in set(after)]
             added = [line for line in after if line not in set(before)]
             if not removed and not added:
                 continue
-            print(f"\n~ {relative}")
+            print(f"\n~ {key}")
             for line in removed:
                 print(f"    - {line}")
             for line in added:

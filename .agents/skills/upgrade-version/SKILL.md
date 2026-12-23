@@ -40,11 +40,10 @@ changed files before replacing a same-version dump.
    ```bash
    python3 mechcore-tools/scripts/decomp/adapter-check.py --build <new-build>
    ```
-2. Check both builds for declarations, config exports and zword metadata.
+2. Check both builds for `il2cppdumper/dump.cs`, config exports and zword metadata.
    If the older build lacks arm64 metadata, prepare it only from matching
    historical inputs. Never pair an old slice with the current game's
-   metadata. Report the declaration and call-summary fallback explicitly.
-   Compare declarations and config tables against `<old-build>`:
+   metadata. Compare declarations and config tables against `<old-build>`:
    ```bash
    python3 mechcore-tools/scripts/decomp/decomp-diff.py <old-build> <new-build>
    python3 mechcore-tools/scripts/decomp/decomp-diff.py <old-build> <new-build> --config
