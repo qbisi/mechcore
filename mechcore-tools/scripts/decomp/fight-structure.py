@@ -116,7 +116,7 @@ def main() -> int:
         "select distinct signature from symbols"
         " where (type_name = 'FightModule'"
         "        or (type_name = 'FightCoreSystem' and name = 'Init'))"
-        " and low_level = 0 and kind = 'method'"
+        " and kind = 'method'"
         " order by name"
     ):
         print(f"  {signature.strip()}")

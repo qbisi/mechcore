@@ -104,10 +104,11 @@ For a new version, the session with the game runs `mechcore-tools/scripts/decomp
 which reads the build from the installed game and fetches its pinned tools
 into `work/tools/`.
 `mechcore-tools/scripts/decomp/decomp-diff.py <old> <new>` compares two builds, and `--config`
-their tables. Where the ISIL is hard to follow, `mechcore-tools/scripts/decomp/ghidra.py
-decompile Class.Method` writes a method's C from a Ghidra project of the
-installed game, its interface calls named by slot; `ghidra.py prepare` makes
-the project once per build, on the machine with the game.
+their tables. To inspect or diff a method's C, `mechcore-tools/scripts/decomp/zword.py
+decompile Class.Method` (or `mechcore-tools/scripts/decomp/query.py c Class.Method --since <old>`)
+decompiles the arm64 slice with lazy IL2CPP struct typing and `dump.cs` interface
+slot annotations; `decompile.py` (or `zword.py prepare`) prepares the zword store
+once per build on the machine with the game.
 
 To ask what a recording holds (events in a window, a unit's state at a tick,
 kills by formation, how far units moved, where two recordings part), use

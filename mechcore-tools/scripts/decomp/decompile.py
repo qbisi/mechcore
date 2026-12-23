@@ -1,30 +1,31 @@
 #!/usr/bin/env python3
 """Decompile the installed game into work/decomp/<build>, whatever its build.
 
-    scripts/decomp/decompile.py [--game APP] [--force STEP[,STEP...]]
+    python3 mechcore-tools/scripts/decomp/decompile.py [--game APP] [--force STEP[,STEP...]]
 
 It reads the build number from the game itself, fetches any tool it lacks
 into `work/tools/`, and writes local artifacts in the shape every reader here
 expects. Decompilation artifacts are not uploaded or synchronized through Git:
 
-    work/decomp/<build>/cpp2il/IsilDump/          the instruction dump, one file per class
     work/decomp/<build>/cpp2il/DiffableCs/        the C# stubs, with call-graph attributes
+    work/decomp/<build>/il2cppdumper/             Il2CppDumper's dump.cs, script.json, il2cpp.h
+    work/decomp/<build>/zword/                    flattened C header, meta.sqlite, cached C files
+    work/decomp/<build>/zword-manifest.json       zword store binary_id and slice provenance
     work/decomp/<build>/config-data-container.json    GameRiver.ConfigDataContainer from level0
     work/decomp/<build>/<file>/<Class>.json       every other GameRiver data object, by the file it is in
     work/decomp/<build>/game-manifest.json        the game files and tools it came from
-    work/decomp/<build>/index.sqlite              the symbol and call index
+    work/decomp/<build>/index.sqlite              the C# symbol and call index
 
 Each step is skipped when its output is already there; `--force` names the
-steps to redo: `dylib`, `isil`, `cs`, `config`, `manifest`, `index`, or `all`.
+steps to redo: `dylib`, `cs`, `zword`, `config`, `manifest`, `index`, or `all`.
 
 Choices a rerun must not change:
 
-- **The x86_64 slice.** `GameAssembly.dylib` is universal. The dump is taken
-  from its x86_64 slice, as every build's has been, so two builds' ISIL
-  compare line by line. Both slices come from the same IL and the same
-  metadata; methods, fields and field offsets are identical, and the Adapter,
-  which runs in the arm64 process, finds everything by name. An address in the
-  dump is not an address in the running arm64 process.
+- **Universal slices.** `GameAssembly.dylib` is universal. `DiffableCs` is
+  dumped from its x86_64 slice so two builds' C# stubs and `[Calls]` attributes
+  compare line by line. `Il2CppDumper` and `zword` run on its arm64 slice, the
+  one the game runs on Apple Silicon, so every address in decompiled C matches
+  the running process.
 - **Cpp2IL's processors.** `callanalyzer,attributeinjector` and nothing else:
   they write the `[Calls]`, `[CalledBy]` and `[CallerCount]` attributes.
   `nativemethoddetector` runs for most of an hour under Rosetta and adds
@@ -38,8 +39,8 @@ Choices a rerun must not change:
   "Unknown" scripting backend, and exports every MonoBehaviour without its
   fields. Loading takes about ten minutes.
 
-The tools are pinned by version and SHA-256 below and downloaded from their
-GitHub releases on first use.
+The tools are pinned by version and SHA-256 below (and in `zword.py`) and
+downloaded from their GitHub releases on first use.
 """
 
 import argparse
@@ -84,7 +85,10 @@ ASSETRIPPER = {
 }
 PROCESSORS = "callanalyzer,attributeinjector"
 NOISE = re.compile(r'^\s*\[(Token\(Token|Address\(RVA|FieldOffset\(Offset) = "[^"]*"[^\]]*\)\]\s*$')
-STEPS = ("dylib", "isil", "cs", "config", "manifest", "index")
+STEPS = ("dylib", "cs", "zword", "config", "manifest", "index")
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import zword as zword_tool  # noqa: E402
 
 
 def say(message):
@@ -192,12 +196,17 @@ def assetripper():
 # --- steps ------------------------------------------------------------------
 
 def step_dylib(app, work):
-    target = work / "GameAssembly-x86_64.dylib"
+    x86 = work / "GameAssembly-x86_64.dylib"
+    arm = work / "GameAssembly-arm64.dylib"
     subprocess.run(
-        ["lipo", str(artifacts(app)["native_binary"]), "-thin", "x86_64", "-output", str(target)],
+        ["lipo", str(artifacts(app)["native_binary"]), "-thin", "x86_64", "-output", str(x86)],
         check=True,
     )
-    return target
+    subprocess.run(
+        ["lipo", str(artifacts(app)["native_binary"]), "-thin", "arm64", "-output", str(arm)],
+        check=True,
+    )
+    return x86, arm
 
 
 def run_cpp2il(app, work, unity, output_as, output_dir):
@@ -218,16 +227,6 @@ def run_cpp2il(app, work, unity, output_as, output_dir):
     return command
 
 
-def step_isil(app, work, unity, out):
-    staging = work / "cpp2il-isil"
-    subprocess.run(["rm", "-rf", str(staging), str(out / "cpp2il/IsilDump")], check=True)
-    command = run_cpp2il(app, work, unity, "isil", staging)
-    (out / "cpp2il").mkdir(parents=True, exist_ok=True)
-    os.replace(staging / "IsilDump", out / "cpp2il/IsilDump")
-    staging.rmdir()
-    return command
-
-
 def step_cs(app, work, unity, out):
     staging = work / "cpp2il-cs"
     subprocess.run(["rm", "-rf", str(staging), str(out / "cpp2il/DiffableCs")], check=True)
@@ -240,6 +239,16 @@ def step_cs(app, work, unity, out):
     os.replace(staging / "DiffableCs", out / "cpp2il/DiffableCs")
     staging.rmdir()
     return command
+
+
+def step_zword(app, work, out, force):
+    return zword_tool.prepare_build(
+        app=app,
+        build_dir=out,
+        slice_path=work / "GameAssembly-arm64.dylib",
+        work=ROOT / "work",
+        force=force,
+    )
 
 
 class Ripper:
@@ -490,10 +499,14 @@ def step_manifest(app, build, unity, out, commands, level0):
         "backend": "il2cpp",
         "build": build,
         "game_identity_sha256": identity,
-        "schema": "unity-decomp-index/v1",
+        "schema": "unity-decomp-index/v2",
         "tools": {
             "cpp2il": {"version": CPP2IL["version"], "sha256": CPP2IL["sha256"],
                        "processors": PROCESSORS, "slice": "x86_64"},
+            "il2cppdumper": {"version": zword_tool.IL2CPPDUMPER["version"],
+                             "sha256": zword_tool.IL2CPPDUMPER["sha256"], "slice": "arm64"},
+            "zword": {"version": zword_tool.ZWORD["version"],
+                      "sha256": zword_tool.ZWORD["sha256"], "slice": "arm64"},
             "assetripper": {"version": ASSETRIPPER["version"], "sha256": ASSETRIPPER["sha256"]},
         },
         "exports": level0,
@@ -508,15 +521,32 @@ def step_manifest(app, build, unity, out, commands, level0):
 
 CS_TYPE = re.compile(r"^(\t*)(?:\[.*\]\s*)?(?:(?:public|internal|private|protected|static|sealed|abstract|readonly|ref|unsafe|partial|new)\s+)*(class|struct|interface|enum)\s+([^\s:<{]+(?:<[^>]*>)?)")
 CS_METHOD = re.compile(r"^\t+(?!\[)(?P<signature>[^=;]*?\b(?P<name>[A-Za-z_][\w`.<>]*)\((?P<params>.*)\)[^;=]*)\{ \}\s*$")
+CS_CALL_ATTR = re.compile(r'^\t+\[Calls\(Type = typeof\(([^)]+)\),\s*Member = "([^"]+)"')
 
 
-def index_csharp(database, source_id, assembly, relative, text):
+def _call_label(raw_type: str, member: str) -> str:
+    base = re.sub(r"<.*>", "", raw_type).strip()
+    short = base.rsplit(".", 1)[-1].rsplit("+", 1)[-1]
+    return f"{short}.{member}"
+
+
+def index_csharp(database, source_id, assembly, relative, text, pending):
     namespace = ".".join(relative.parts[1:-1])
     stack = []
+    method_calls = []
     lines = text.splitlines()
     for number, line in enumerate(lines, 1):
+        call_match = CS_CALL_ATTR.match(line)
+        if call_match:
+            label = _call_label(call_match.group(1), call_match.group(2))
+            if label not in method_calls:
+                method_calls.append(label)
+            continue
+        if line.lstrip().startswith("["):
+            continue
         match = CS_TYPE.match(line)
         if match:
+            method_calls = []
             depth = len(match.group(1))
             stack = stack[:depth]
             name = match.group(3)
@@ -524,7 +554,7 @@ def index_csharp(database, source_id, assembly, relative, text):
             type_name = "+".join(stack)
             symbol = f"{assembly}!{namespace}.{type_name}".replace("!.", "!")
             database.execute(
-                "insert or ignore into symbols values (?,?,?,?,?,?,?,?,?,?,0)",
+                "insert or ignore into symbols values (?,?,?,?,?,?,?,?,?,?)",
                 (symbol, assembly, namespace, type_name, name, "type", name, source_id, number, number),
             )
             continue
@@ -535,45 +565,14 @@ def index_csharp(database, source_id, assembly, relative, text):
             kind = "constructor" if name == stack[-1] and " static " not in f" {line.strip()} " else "method"
             symbol = f"{assembly}!{namespace}.{type_name}::{name}({match.group('params')})@cs:{number}".replace("!.", "!")
             database.execute(
-                "insert or ignore into symbols values (?,?,?,?,?,?,?,?,?,?,0)",
+                "insert or ignore into symbols values (?,?,?,?,?,?,?,?,?,?)",
                 (symbol, assembly, namespace, type_name, name, kind, line.strip(), source_id, number, number),
             )
-
-
-ISIL_METHOD = re.compile(r"^Method: (?P<signature>.*?(?P<name>[^\s(]+)\(.*\))\s*$")
-ISIL_CALL = re.compile(r"^\t\d+ Call (?P<label>[^,\s]+)")
-
-
-def index_isil(database, source_id, assembly, text, pending):
-    lines = text.splitlines()
-    if not lines or not lines[0].startswith("Type: "):
-        return
-    full = lines[0][len("Type: "):].strip()
-    namespace, _, type_name = full.rpartition(".")
-    type_symbol = f"{assembly}!{full}@isil"
-    database.execute(
-        "insert or ignore into symbols values (?,?,?,?,?,?,?,?,?,?,1)",
-        (type_symbol, assembly, namespace, type_name, type_name, "type", full, source_id, 1, len(lines)),
-    )
-    starts = [i for i, line in enumerate(lines) if line.startswith("Method: ")]
-    for position, start in enumerate(starts):
-        end = starts[position + 1] if position + 1 < len(starts) else len(lines)
-        match = ISIL_METHOD.match(lines[start])
-        if not match:
+            pending.extend((symbol, label) for label in method_calls)
+            method_calls = []
             continue
-        symbol = f"{assembly}!{full}::{match.group('signature')}@isil:{start + 1}"
-        name = match.group("name").split(".")[-1]
-        database.execute(
-            "insert or ignore into symbols values (?,?,?,?,?,?,?,?,?,?,1)",
-            (symbol, assembly, namespace, type_name, name, "method", match.group("signature"),
-             source_id, start + 1, end),
-        )
-        labels = []
-        for line in lines[start:end]:
-            call = ISIL_CALL.match(line)
-            if call and call.group("label") not in labels:
-                labels.append(call.group("label"))
-        pending.extend((symbol, label) for label in labels)
+        if line.strip():
+            method_calls = []
 
 
 def step_index(out, manifest, commands):
@@ -588,31 +587,27 @@ def step_index(out, manifest, commands):
         create table symbols (id text primary key, assembly text not null, namespace text not null,
                               type_name text not null, name text not null, kind text not null,
                               signature text not null, source_id integer not null references sources(id),
-                              start_line integer not null, end_line integer not null,
-                              low_level integer not null check(low_level in (0, 1)));
+                              start_line integer not null, end_line integer not null);
         create table calls (caller_id text not null references symbols(id), target_label text not null,
                             target_id text,
                             resolution text not null check(resolution in ('resolved', 'ambiguous', 'external')));
     """)
     base = out / "cpp2il"
     pending = []
-    for kind, root, suffix in (("csharp", base / "DiffableCs", ".cs"), ("isil", base / "IsilDump", ".txt")):
-        for path in sorted(root.rglob(f"*{suffix}")):
-            relative = path.relative_to(base)
-            data = path.read_bytes()
-            cursor = database.execute(
-                "insert into sources (path, kind, sha256, size) values (?,?,?,?)",
-                (str(relative), kind, hashlib.sha256(data).hexdigest(), len(data)),
-            )
-            text = data.decode("utf-8", "replace")
-            assembly = relative.parts[1]
-            if kind == "csharp":
-                index_csharp(database, cursor.lastrowid, assembly, relative.relative_to(relative.parts[0]), text)
-            else:
-                index_isil(database, cursor.lastrowid, assembly, text, pending)
+    cs_root = base / "DiffableCs"
+    for path in sorted(cs_root.rglob("*.cs")):
+        relative = path.relative_to(base)
+        data = path.read_bytes()
+        cursor = database.execute(
+            "insert into sources (path, kind, sha256, size) values (?,?,?,?)",
+            (str(relative), "csharp", hashlib.sha256(data).hexdigest(), len(data)),
+        )
+        text = data.decode("utf-8", "replace")
+        assembly = relative.parts[1]
+        index_csharp(database, cursor.lastrowid, assembly, relative.relative_to(relative.parts[0]), text, pending)
     by_label = {}
     for symbol, type_name, name in database.execute(
-        "select id, type_name, name from symbols where low_level = 1 and kind = 'method'"
+        "select id, type_name, name from symbols where kind in ('method', 'constructor')"
     ):
         by_label.setdefault(f"{type_name.split('+')[-1]}.{name}", []).append(symbol)
     rows = []
@@ -632,13 +627,13 @@ def step_index(out, manifest, commands):
         create index calls_target on calls(target_id);
     """)
     metadata = {
-        "schema": "unity-decomp-index/v1",
+        "schema": "unity-decomp-index/v2",
         "decomp_root": str(base),
         "game_manifest": manifest,
-        "tool": "Cpp2IL",
-        "tool_version": CPP2IL["version"],
+        "tool": "Cpp2IL+zword",
+        "tool_version": f"{CPP2IL['version']}+{zword_tool.ZWORD['version']}",
         "tool_command": commands,
-        "assemblies": sorted(p.name for p in (base / "IsilDump").iterdir() if p.is_dir()),
+        "assemblies": sorted(p.name for p in cs_root.iterdir() if p.is_dir()),
     }
     database.executemany(
         "insert into metadata values (?,?)", [(k, json.dumps(v)) for k, v in metadata.items()]
@@ -688,26 +683,26 @@ def main():
     say(f"build {build}, Steam build {(steam_build(app) or {}).get('buildid')}, Unity {unity}, into {out}")
 
     commands = {}
-    if "dylib" in force or not (work / "GameAssembly-x86_64.dylib").exists():
+    if "dylib" in force or not (work / "GameAssembly-x86_64.dylib").exists() or not (work / "GameAssembly-arm64.dylib").exists():
         step_dylib(app, work)
-        say("x86_64 slice extracted")
-    if "isil" in force or not (out / "cpp2il/IsilDump").is_dir():
-        commands["isil"] = step_isil(app, work, unity, out)
-        say("IsilDump written")
+        say("x86_64 and arm64 slices extracted")
     if "cs" in force or not (out / "cpp2il/DiffableCs").is_dir():
         commands["diffable-cs"] = step_cs(app, work, unity, out)
         say("DiffableCs written")
+    if "zword" in force or not (out / "zword-manifest.json").is_file():
+        step_zword(app, work, out, force="zword" in force or "dylib" in force)
+        say("zword store and metadata prepared")
     level0 = None
     if manifest_path.exists():
         level0 = json.loads(manifest_path.read_text()).get("exports")
     if "config" in force or not (out / "config-data-container.json").exists() or not level0:
         level0 = step_config(app, out)
-    if "manifest" in force or not manifest_path.exists() or force & {"dylib", "isil", "cs", "config"}:
+    if "manifest" in force or not manifest_path.exists() or force & {"dylib", "cs", "zword", "config"}:
         manifest = step_manifest(app, build, unity, out, commands, level0)
         say("game-manifest.json written")
     else:
         manifest = json.loads(manifest_path.read_text())
-    if "index" in force or not (out / "index.sqlite").exists() or force & {"isil", "cs"}:
+    if "index" in force or not (out / "index.sqlite").exists() or "cs" in force:
         say("building index.sqlite")
         step_index(out, manifest, commands)
         say("index.sqlite written")
