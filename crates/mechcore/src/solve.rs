@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use crate::{
     cli::{Args, Failure, Outcome, Verdict, emit},
-    kind::Kind,
+    kind::{Kind, KindExt},
     rpc::{
         engine::{ComputeRuntime, StateContext},
         session::{BotProcess, SolveOutcome, WireLog},

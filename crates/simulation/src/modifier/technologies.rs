@@ -1,6 +1,6 @@
 //! What a technology writes onto the unit that researched it.
 //!
-//! `scripts/extract/extract-technology-effects.py` supplies each technology's
+//! The active catalog supplies each technology's
 //! `effect` in [`BuildCatalog`].
 //! `docs/rules/technology_effects.md` states what each field means. The fields
 //! are [`super::effects`]'s, the same ones an officer writes, because

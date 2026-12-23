@@ -1,37 +1,59 @@
-use std::{fs, path::PathBuf};
+use std::{fs, path::PathBuf, sync::atomic::AtomicBool};
 
 use mechcore_mcfr::{
     EventKind, EventPayload, McfrReader, ObjectKind, ObjectRef, OilOrigin, Recording,
     TerrainOrigin, UnitOrigin,
 };
-use mechcore_simulation::{Parallelism, Record, SimulationInput, simulate_layout};
+#[cfg(feature = "parallel")]
+use mechcore_simulation::Parallelism;
+use mechcore_simulation::{Record, SimulationOptions, simulate};
 
 fn fixture() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/marksman-vs-arclight.yaml")
 }
 
+fn fixture_layout() -> mechcore_document::Layout {
+    mechcore_document::parse_yaml(&fs::read(fixture()).unwrap()).unwrap()
+}
+
+fn simulate_fixture(
+    record: Record<'_>,
+    seed: Option<i32>,
+) -> Result<mechcore_simulation::SimulationResult, mechcore_simulation::Error> {
+    let options = SimulationOptions::default()
+        .with_seed(seed)
+        .allow_generated_seed();
+    simulate(&fixture_layout(), record, &options)
+}
+
 #[test]
-fn projection_and_yaml_use_the_supplied_layout_without_reopening_the_source() {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("absent.yaml");
-    let bytes = fs::read(fixture()).unwrap();
-    let mut layout = mechcore_document::parse_yaml(&bytes).unwrap();
-    let from_bytes = SimulationInput::from_yaml(&path, &bytes)
-        .unwrap()
-        .run(Record::Hash, Some(7), Parallelism::Serial)
-        .unwrap();
+fn simulate_validates_layout_before_normalization_and_supports_cancel() {
+    let mut layout = fixture_layout();
+    let from_external = simulate(
+        &layout,
+        Record::Hash,
+        &SimulationOptions::default().with_seed(Some(7)),
+    )
+    .unwrap();
     layout.seed = Some(7);
-    let projected = SimulationInput::from_projection(&path, layout.clone())
-        .unwrap()
-        .run(Record::Hash, None, Parallelism::Serial)
-        .unwrap();
-    assert_eq!(projected.hashes, from_bytes.hashes);
-    assert_eq!(projected.seed_source, "layout");
-    assert_eq!(from_bytes.seed_source, "external");
+    let from_layout = simulate(&layout, Record::Hash, &SimulationOptions::default()).unwrap();
+    assert_eq!(from_layout.hashes, from_external.hashes);
+    assert_eq!(from_layout.seed_source, "layout");
+    assert_eq!(from_external.seed_source, "external");
+
+    let cancelled = AtomicBool::new(true);
+    let err = simulate(
+        &layout,
+        Record::Hash,
+        &SimulationOptions::default().with_cancel(&cancelled),
+    )
+    .unwrap_err();
+    assert!(err.is_cancelled());
+
     // Normalization drops all-zero levels. An invalid length must fail first.
     layout.blue.tower_strengthen_levels = vec![0];
     assert!(matches!(
-        SimulationInput::from_projection(&path, layout),
+        simulate(&layout, Record::Hash, &SimulationOptions::default()),
         Err(error) if error.to_string().contains("tower_strengthen_levels")
     ));
 }
@@ -40,7 +62,7 @@ fn projection_and_yaml_use_the_supplied_layout_without_reopening_the_source() {
 fn marksman_vs_arclight_runs_to_a_readable_terminal_result() {
     let directory = tempfile::tempdir().unwrap();
     let output = directory.path().join("fight.mcfr");
-    let result = simulate_layout(fixture(), Record::File(&output), Some(7)).unwrap();
+    let result = simulate_fixture(Record::File(&output), Some(7)).unwrap();
     assert_eq!(result.game_build, mechcore_document::game_build());
     assert_eq!(result.seed, 7);
     assert_eq!(result.seed_source, "external");
@@ -80,8 +102,8 @@ fn marksman_vs_arclight_runs_to_a_readable_terminal_result() {
 fn a_fight_kept_in_memory_reads_as_its_recording() {
     let directory = tempfile::tempdir().unwrap();
     let output = directory.path().join("fight.mcfr");
-    let written = simulate_layout(fixture(), Record::File(&output), Some(7)).unwrap();
-    let kept = simulate_layout(fixture(), Record::Memory, Some(7)).unwrap();
+    let written = simulate_fixture(Record::File(&output), Some(7)).unwrap();
+    let kept = simulate_fixture(Record::Memory, Some(7)).unwrap();
     assert!(written.recording.is_none());
     assert_eq!(kept.output, None);
     assert_eq!(kept.hashes, written.hashes);
@@ -94,9 +116,9 @@ fn a_fight_kept_in_memory_reads_as_its_recording() {
     assert_eq!(kept.identities().formations.len(), 2);
     assert_eq!(kept.identities().buildings.len(), 4);
     assert_eq!(kept.identities().units.len(), 2);
-    let hashed = simulate_layout(fixture(), Record::Hash, Some(7)).unwrap();
+    let hashed = simulate_fixture(Record::Hash, Some(7)).unwrap();
     assert_eq!(&hashed.hashes, written.hashes());
-    let comparison = mechcore_simulation::compare_recording(&reader).unwrap();
+    let comparison = mechcore_simulation::compare_recording(&reader, None).unwrap();
     assert!(comparison.equal);
     assert_eq!(comparison.identities_equal, Some(true));
     assert_eq!(kept.hashes(), written.hashes());
@@ -111,44 +133,45 @@ fn a_fight_kept_in_memory_reads_as_its_recording() {
 
 #[test]
 fn generated_seed_is_reported_and_replayable() {
-    let generated = simulate_layout(fixture(), Record::Hash, None).unwrap();
+    let generated = simulate_fixture(Record::Hash, None).unwrap();
     assert_eq!(generated.seed_source, "generated");
     assert_eq!(generated.output, None);
-    let replayed = simulate_layout(fixture(), Record::Hash, Some(generated.seed)).unwrap();
+    let replayed = simulate_fixture(Record::Hash, Some(generated.seed)).unwrap();
     assert_eq!(generated.hashes, replayed.hashes);
 }
 
 #[test]
 fn layout_seed_is_used_and_external_seed_overrides_it() {
-    let directory = tempfile::tempdir().unwrap();
-    let layout = directory.path().join("seeded.yaml");
-    let source = fs::read_to_string(fixture()).unwrap();
-    fs::write(&layout, format!("seed: -17\n{source}")).unwrap();
+    let mut layout = fixture_layout();
+    layout.seed = Some(-17);
 
-    let from_layout = simulate_layout(&layout, Record::Hash, None).unwrap();
+    let from_layout = simulate(&layout, Record::Hash, &SimulationOptions::default()).unwrap();
     assert_eq!(from_layout.seed, -17);
     assert_eq!(from_layout.seed_source, "layout");
 
-    let overridden = simulate_layout(&layout, Record::Hash, Some(23)).unwrap();
+    let overridden = simulate(
+        &layout,
+        Record::Hash,
+        &SimulationOptions::default().with_seed(Some(23)),
+    )
+    .unwrap();
     assert_eq!(overridden.seed, 23);
     assert_eq!(overridden.seed_source, "external");
 }
 
 #[test]
 fn the_zero_seed_sentinel_is_refused_from_either_source() {
-    let directory = tempfile::tempdir().unwrap();
-    let layout = directory.path().join("zero.yaml");
-    let source = fs::read_to_string(fixture()).unwrap();
-    fs::write(&layout, format!("seed: 0\n{source}")).unwrap();
+    let mut layout = fixture_layout();
+    layout.seed = Some(0);
     assert!(
-        simulate_layout(&layout, Record::Hash, None)
+        simulate(&layout, Record::Hash, &SimulationOptions::default())
             .unwrap_err()
             .to_string()
             .contains("native system-random request")
     );
 
     assert!(
-        simulate_layout(fixture(), Record::Hash, Some(0))
+        simulate_fixture(Record::Hash, Some(0))
             .unwrap_err()
             .to_string()
             .contains("system-random request")
@@ -156,10 +179,15 @@ fn the_zero_seed_sentinel_is_refused_from_either_source() {
 }
 
 fn memory(layout: &str) -> mechcore_mcfr::MemoryRecording {
-    mechcore_simulation::simulate_document(layout.as_bytes(), Record::Memory, Some(4242))
-        .unwrap()
-        .recording
-        .unwrap()
+    let parsed = mechcore_document::parse_yaml(layout.as_bytes()).unwrap();
+    simulate(
+        &parsed,
+        Record::Memory,
+        &SimulationOptions::default().with_seed(Some(4242)),
+    )
+    .unwrap()
+    .recording
+    .unwrap()
 }
 
 #[test]
@@ -325,8 +353,13 @@ red:
 fn stream_and_read(layout: &str) -> mechcore_simulation::Observation {
     let directory = tempfile::tempdir().unwrap();
     let output = directory.path().join("dual.mcfr");
-    mechcore_simulation::simulate_document(layout.as_bytes(), Record::File(&output), Some(4242))
-        .unwrap();
+    let parsed = mechcore_document::parse_yaml(layout.as_bytes()).unwrap();
+    simulate(
+        &parsed,
+        Record::File(&output),
+        &SimulationOptions::default().with_seed(Some(4242)),
+    )
+    .unwrap();
     let recording = McfrReader::open(&output).unwrap();
     let plan = mechcore_simulation::ObservationPlan::parse(
         None,
@@ -351,7 +384,7 @@ fn stream_and_read(layout: &str) -> mechcore_simulation::Observation {
         recording.state(recording.terminal_tick()).unwrap()
     );
     assert_eq!(&streaming.settlement, recording.settlement());
-    let mut expanded = mechcore_simulation::ExpandedEvidence::default();
+    let mut expanded = mechcore_mcfr::ExpandedEvidence::default();
     let mut shields = std::collections::BTreeMap::new();
     for tick in 1..=recording.terminal_tick() {
         let state = recording.state(tick).unwrap();
@@ -531,7 +564,13 @@ red:
     let directory = tempfile::tempdir().unwrap();
     let original = directory.path().join("original.mcfr");
     let permuted = directory.path().join("permuted.mcfr");
-    mechcore_simulation::simulate_document(layout, Record::File(&original), Some(4242)).unwrap();
+    let parsed = mechcore_document::parse_yaml(layout).unwrap();
+    simulate(
+        &parsed,
+        Record::File(&original),
+        &SimulationOptions::default().with_seed(Some(4242)),
+    )
+    .unwrap();
     let source = McfrReader::open(&original).unwrap();
     let mut writer = mechcore_mcfr::McfrWriter::create(
         &permuted,
@@ -551,7 +590,8 @@ red:
     let hashes = writer.finish(source.settlement(), &identities).unwrap();
     assert_eq!(&hashes, source.hashes());
     let result =
-        mechcore_simulation::compare_recording(&McfrReader::open(&permuted).unwrap()).unwrap();
+        mechcore_simulation::compare_recording(&McfrReader::open(&permuted).unwrap(), None)
+            .unwrap();
     assert_eq!(result.first_divergence, None);
     assert_eq!(result.identities_equal, Some(false));
     assert!(!result.equal);
@@ -560,7 +600,6 @@ red:
 #[cfg(feature = "parallel")]
 #[test]
 fn prepared_search_parallel_matches_serial_when_turned_unit_regains_life_priority() {
-    use std::path::Path;
     use std::sync::{Arc, atomic::AtomicUsize};
 
     // An EMP'd Steel Ball with Fortified Target Lock is prepared at tick 61
@@ -598,22 +637,22 @@ red:
   - {name: crawler, index: 6, position: {x: -255, y: -190}, source: joined}
   - {name: arclight, index: 7, level: 2, position: {x: -260, y: -80}, source: joined}
 ";
-    let path = Path::new("turned-life-priority-parallel.yaml");
-    let serial = mechcore_simulation::SimulationInput::from_yaml(path, layout)
-        .unwrap()
-        .run(Record::Hash, None, mechcore_simulation::Parallelism::Serial)
-        .unwrap();
-    let parallel = mechcore_simulation::SimulationInput::from_yaml(path, layout)
-        .unwrap()
-        .run(
-            Record::Hash,
-            None,
-            mechcore_simulation::Parallelism::Adaptive {
-                active_jobs: Arc::new(AtomicUsize::new(1)),
-                max_threads: 4,
-            },
-        )
-        .unwrap();
+    let parsed = mechcore_document::parse_yaml(layout).unwrap();
+    let serial = simulate(
+        &parsed,
+        Record::Hash,
+        &SimulationOptions::default().with_parallelism(Parallelism::Serial),
+    )
+    .unwrap();
+    let parallel = simulate(
+        &parsed,
+        Record::Hash,
+        &SimulationOptions::default().with_parallelism(Parallelism::Adaptive {
+            active_jobs: Arc::new(AtomicUsize::new(1)),
+            max_threads: 4,
+        }),
+    )
+    .unwrap();
     assert_eq!(parallel.steps, serial.steps);
     assert_eq!(parallel.hashes, serial.hashes);
 }

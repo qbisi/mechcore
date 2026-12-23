@@ -69,10 +69,19 @@ SHOPPING_STEPS = 20
 
 
 def load_catalog():
-    if str(ROOT / "scripts") not in sys.path:
-        sys.path.insert(0, str(ROOT / "scripts"))
-    import build_data
-    return build_data.load_catalog()
+    merged = {}
+    for name in (
+        "meta.json",
+        "units.json",
+        "technologies.json",
+        "maps.json",
+        "commander_skills.json",
+        "equipments.json",
+        "officers.json",
+        "reinforcements.json",
+    ):
+        merged.update(json.loads((ROOT / "catalogs" / name).read_text(encoding="utf-8")))
+    return merged
 
 
 def catalogue(cat):

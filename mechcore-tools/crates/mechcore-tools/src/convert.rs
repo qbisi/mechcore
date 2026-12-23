@@ -1,0 +1,298 @@
+//! `convert`: fights a battle input in the live game to produce an MCFR
+//! recording or fight document.
+//!
+//! `mechcore-tools` always uses the live game through the in-process Adapter,
+//! so there is no `--backend` flag and no simulator path.
+
+use std::path::{Path, PathBuf};
+
+use mechcore_document::DocumentKind;
+use serde::Serialize;
+
+use crate::cli::{Args, Failure, Format, Outcome, Verdict};
+
+pub(crate) fn read_file(path: &Path) -> Result<(DocumentKind, Vec<u8>), Failure> {
+    mechcore_document::read_file(path).map_err(|error| match error {
+        mechcore_document::ReadFileError::Directory(_) => Failure::usage(error.to_string()),
+        mechcore_document::ReadFileError::Io { .. } => Failure::failed(error.to_string()),
+        mechcore_document::ReadFileError::Unrecognized { .. } => {
+            Failure::refused(error.to_string())
+        }
+    })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Target {
+    Mcfr,
+    Fight,
+}
+
+impl Target {
+    fn parse(name: &str) -> Result<Self, Failure> {
+        match name {
+            "mcfr" => Ok(Self::Mcfr),
+            "fight" => Ok(Self::Fight),
+            other => Err(Failure::usage(format!(
+                "mechcore-tools convert only produces mcfr or fight, not {other:?}"
+            ))),
+        }
+    }
+
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Mcfr => "mcfr",
+            Self::Fight => "fight",
+        }
+    }
+}
+
+struct Request {
+    input: PathBuf,
+    to: Target,
+    output: PathBuf,
+    seed: Option<i32>,
+    round: Option<i32>,
+    force: bool,
+    expanded: bool,
+    instrument: Vec<mechcore_protocol::InstrumentChannel>,
+}
+
+/// Reads `convert <in> --to <mcfr|fight> <out>` off a command line.
+pub(crate) fn run(mut arguments: Args) -> Outcome {
+    let format = arguments.format()?;
+    let force = arguments.flag("--force")?;
+    let expanded = arguments.flag("--expanded")?;
+    let seed = arguments.parsed::<i32>("--seed", "a signed 32-bit integer")?;
+    let round = arguments.parsed::<i32>("--round", "a round number")?;
+    let instrument = crate::game::instrument(&mut arguments)?;
+    let level = crate::acquire::level(&mut arguments)?;
+    let to = arguments
+        .value("--to")?
+        .ok_or_else(|| Failure::usage("expected --to <mcfr|fight>: the kind to convert to"))?;
+    let to = Target::parse(&to)?;
+    let input = arguments.path("a file to convert")?;
+    let output = arguments.path("the file to write")?;
+    arguments.finish()?;
+    let request = Request {
+        input,
+        to,
+        output,
+        seed,
+        round,
+        force,
+        expanded,
+        instrument,
+    };
+    let (from, bytes) = read_file(&request.input)?;
+    validate(&request, from)?;
+    in_game(&request, from, &bytes, level, format)
+}
+
+fn validate(request: &Request, from: DocumentKind) -> Result<(), Failure> {
+    let valid_pair = matches!(
+        (from, request.to),
+        (
+            DocumentKind::Layout | DocumentKind::Match | DocumentKind::Grbr,
+            Target::Mcfr | Target::Fight
+        ) | (DocumentKind::Fight, Target::Mcfr)
+    );
+    if !valid_pair {
+        return Err(Failure::refused(format!(
+            "a {} file cannot be fought to {} in the game",
+            from.name(),
+            request.to.name()
+        )));
+    }
+    if request.expanded && request.to != Target::Fight {
+        return Err(Failure::usage(
+            "--expanded only applies when converting to fight",
+        ));
+    }
+    if request.seed.is_some() && from != DocumentKind::Layout {
+        return Err(Failure::usage(format!(
+            "--seed belongs to a layout; a {} states its own",
+            from.name()
+        )));
+    }
+    if request.round.is_some() && !matches!(from, DocumentKind::Match | DocumentKind::Grbr) {
+        return Err(Failure::usage(
+            "--round selects one GRBR or match round for fight or mcfr",
+        ));
+    }
+    if request.output.exists() {
+        if !request.force {
+            return Err(Failure::refused(format!(
+                "{} already exists; pass --force to replace it",
+                request.output.display()
+            )));
+        }
+        if !request.output.is_file() {
+            return Err(Failure::refused(format!(
+                "{} exists and is not a file",
+                request.output.display()
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn in_game(
+    request: &Request,
+    from: DocumentKind,
+    bytes: &[u8],
+    level: u8,
+    format: Format,
+) -> Outcome {
+    if request.to == Target::Mcfr {
+        return crate::game::record_attached(
+            recorded(request, from, bytes, request.output.clone())?,
+            request.force,
+            level,
+        );
+    }
+    let directory = tempfile::tempdir()
+        .map_err(|error| Failure::failed(format!("cannot stage the recording: {error}")))?;
+    let staged = directory.path().join("recording.mcfr");
+    let record = recorded(request, from, bytes, staged.clone())?;
+    crate::game::with_game(level, async |session| record.run(session, true).await)??;
+    let fight = if request.expanded {
+        crate::outcome::fight_expanded(&staged)?
+    } else {
+        crate::outcome::fight(&staged)?
+    };
+    write_fight(fight, &request.output, request.expanded, format)?;
+    Ok(Verdict::Yes)
+}
+
+fn recorded(
+    request: &Request,
+    from: DocumentKind,
+    bytes: &[u8],
+    output: PathBuf,
+) -> Result<crate::game::Record, Failure> {
+    if from == DocumentKind::Grbr {
+        let selected = mechcore_document::record::select_round(bytes, request.round)
+            .map_err(Failure::refused)?;
+        let grbr = std::fs::canonicalize(&request.input).map_err(|error| {
+            Failure::refused(format!("cannot read {}: {error}", request.input.display()))
+        })?;
+        return Ok(crate::game::Record::Replay {
+            grbr,
+            round: selected.round,
+            output,
+            instrument: request.instrument.clone(),
+        });
+    }
+    let projected = mechcore_document::project::layout_from_document(from, bytes, request.round)
+        .map_err(Failure::refused)?;
+    for warning in &projected.warnings {
+        eprintln!("warning: {warning}");
+    }
+    let layout = serde_json::to_value(projected.layout)
+        .map_err(|error| Failure::failed(format!("cannot write the projected layout: {error}")))?;
+    Ok(crate::game::Record::Layout {
+        layout,
+        seed: request.seed,
+        output,
+        instrument: request.instrument.clone(),
+    })
+}
+
+#[derive(Serialize)]
+struct FightConvertReport<'a> {
+    schema: &'static str,
+    fight: String,
+    round: i32,
+    source: &'a str,
+}
+
+fn write_fight(
+    fight: mechcore_document::Fight,
+    output: &Path,
+    expanded: bool,
+    format: Format,
+) -> Result<(), Failure> {
+    let source = fight.source.as_str();
+    let round = fight.round;
+    let doc_format = if expanded {
+        mechcore_document::r#match::MatchFormat::Expanded
+    } else {
+        mechcore_document::r#match::MatchFormat::Compact
+    };
+    let yaml = mechcore_document::fight::canonical_yaml_with(fight, doc_format)
+        .map_err(Failure::failed)?;
+    std::fs::write(output, &yaml)
+        .map_err(|error| Failure::failed(format!("cannot write {}: {error}", output.display())))?;
+    let report = FightConvertReport {
+        schema: "mechcore.convert-fight-result",
+        fight: output.display().to_string(),
+        round,
+        source,
+    };
+    if format == Format::Text {
+        println!("{} round {round} source {source}", output.display());
+    } else {
+        crate::cli::emit(&report, format)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_game_keeps_native_replays_even_when_projection_refuses_their_commands() {
+        let plan = mechcore_document::compile(&serde_json::json!({
+            "kind": "layout", "round": 2, "seed": 7,
+            "blue": {"units": [{"name": "marksman", "index": 0,
+                "position": {"x": 0, "y": -50}, "source": "joined"}]},
+            "red": {"units": [{"name": "arclight", "index": 0,
+                "position": {"x": 0, "y": -50}}]}
+        }))
+        .unwrap();
+        let mut bytes =
+            mechcore_document::layout_replay::layout_replay(&plan, mechcore_document::game_build())
+                .unwrap();
+        let at = bytes
+            .windows(11)
+            .position(|entry| entry == b"MAD_AddUnit")
+            .unwrap();
+        bytes[at] = b'B';
+        let file = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(file.path(), &bytes).unwrap();
+        let request = Request {
+            input: file.path().to_owned(),
+            to: Target::Mcfr,
+            output: PathBuf::from("native.mcfr"),
+            seed: None,
+            round: None,
+            force: false,
+            expanded: false,
+            instrument: Vec::new(),
+        };
+        let output = PathBuf::from("native.mcfr");
+        match recorded(&request, DocumentKind::Grbr, &bytes, output.clone()).unwrap() {
+            crate::game::Record::Replay {
+                grbr,
+                round,
+                output: actual,
+                ..
+            } => {
+                assert_eq!(grbr, std::fs::canonicalize(file.path()).unwrap());
+                assert_eq!(round, 2);
+                assert_eq!(actual, output);
+            }
+            _ => panic!("a native replay must not be staged as a projected layout"),
+        }
+    }
+
+    #[test]
+    fn non_game_targets_are_rejected_without_contacting_the_game() {
+        assert!(Target::parse("layout").is_err());
+        assert!(Target::parse("match").is_err());
+        assert!(Target::parse("grbr").is_err());
+        assert_eq!(Target::parse("mcfr").unwrap(), Target::Mcfr);
+        assert_eq!(Target::parse("fight").unwrap(), Target::Fight);
+    }
+}

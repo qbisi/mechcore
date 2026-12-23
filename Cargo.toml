@@ -1,14 +1,12 @@
 [workspace]
 members = [
-    "crates/adapter",
     "crates/document",
     "crates/engine",
     "crates/mcfr",
     "crates/mechcore",
-    "crates/protocol",
     "crates/simulation",
 ]
-exclude = ["apps/mechbench"]
+exclude = ["apps/mechbench", "mechcore-tools"]
 resolver = "3"
 default-members = ["crates/mechcore"]
 
@@ -26,7 +24,6 @@ libc = "0.2"
 mechcore-document = { path = "crates/document" }
 mechcore-engine = { path = "crates/engine" }
 mechcore-mcfr = { path = "crates/mcfr" }
-mechcore-protocol = { path = "crates/protocol" }
 mechcore-simulation = { path = "crates/simulation" }
 parquet = { version = "59.2.0", default-features = false }
 rayon = "1"

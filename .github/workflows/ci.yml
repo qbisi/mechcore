@@ -75,8 +75,6 @@ jobs:
         run: nix flake check --print-build-logs
 
   # Does the code say what it should: formatting, lints and the test suite.
-  # Only the Adapter is macOS code, so everything else is checked on Linux,
-  # excluding the independently built mechcore-adapter package.
   test:
     runs-on: ubuntu-latest
     # The workspace's own crates are compiled afresh on every run, since a
@@ -115,16 +113,16 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Lints
-        run: cargo clippy --workspace --exclude mechcore-adapter --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Tests
-        run: cargo test --workspace --exclude mechcore-adapter
+        run: cargo test --workspace
 
       # What the next run builds again anyway is not worth storing: the cache
       # keeps the dependencies alone.
       - name: Leave the workspace's own crates out of the cache
         if: github.ref == 'refs/heads/master' && steps.cache.outputs.cache-hit != 'true'
-        run: cargo clean -p mechcore -p mechcore-document -p mechcore-engine -p mechcore-mcfr -p mechcore-protocol -p mechcore-simulation
+        run: cargo clean -p mechcore -p mechcore-document -p mechcore-engine -p mechcore-mcfr -p mechcore-simulation
 
       # Saved only on master, and only when the exact key missed: a key
       # already stored cannot be written again.

@@ -127,9 +127,8 @@ pub struct Side {
     pub battle_skills: Vec<BattleSkillEntry>,
 }
 
-/// What a compiled side holds of officers and technologies, as the adapter and
-/// the simulator apply them: every officer, a chain blueprint's among them, and
-/// every unit technology.
+/// A compiled side holds every officer, including those granted by chain
+/// blueprints, and every unit technology.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Techs {
     pub officers: Vec<i32>,
@@ -349,7 +348,7 @@ pub struct OilArea {
 impl OilArea {
     /// Drops a `grid_rows` that says every point survives whole, which is what
     /// an absent one says.
-    pub(crate) fn normalize_grid_rows(&mut self) {
+    pub fn normalize_grid_rows(&mut self) {
         normalize_grid_rows(&mut self.grid_rows);
     }
 }

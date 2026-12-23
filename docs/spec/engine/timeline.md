@@ -19,7 +19,7 @@
 
 ### 引擎层与渲染宿主层的职责分层
 
-本规范在 `mechcore`（规则与逻辑层）与上层渲染应用（如 `mechbench` 桌面客户端）之间划定明确边界：
+本规范在 `mechcore`（规则与逻辑层）与上层渲染应用之间划定明确边界：
 
 - **`mechcore`（本规范覆盖）**：输出与 MCFR 同源的逻辑事实与静态目录语义——实体权威 ID、逻辑坐标/速度/朝向、技能槽位到目录 `skill_id` / `tech_id` / `weapon_index` 的确定性映射、由 `EnabledSkill` 状态机直接提取的攻击周期（`AttackCycle`）与非攻击态区间（`SkillStateSpan`）、独立武器逻辑旋转角（`WeaponRotationTrack`）、实时经验与战损统计、15 种完整事件，以及开战首帧 `S(0)` 的纯语义部署净变更（`opening`）；
 - **渲染宿主层（不在本规范内）**：以 `(unit_type, skill_id, weapon_index)` 为权威查表键，维护模型局部 3D 枪口/喷口挂点坐标（`barrels`）、枪管交替/并发策略、骨骼动画关键帧与混合树参数（例如沙虫近战距离混合上限 `attackMaxDistance`、犀牛挥锯/旋风旋转 Clip、视觉弹道抛物线与粒子特效），并自主解析 `opening`、`rosters` 与 `deployments` 决定 `S(0)` 首帧标注的视觉样式（虚线框颜色、升级徽章、金色科技高亮、回收虚化透明度、淡出与开关控制）。任何模型美术参数、局部挂点偏移或皮肤/标注表现变更均只发生在渲染宿主层，不改动本契约。
@@ -477,7 +477,7 @@ TimelineEvent = {
 
 以下字段被有意排除出 `Timeline` 格式契约，分别交由上游目录或下游渲染宿主承担：
 
-1. **视觉与美术资产参数**：单位 2D/3D 局部枪口/喷口偏移坐标（`barrels`）、枪管交替规则、视觉弹道抛物线曲线、骨骼关键帧、动画 Clip 时长与混合树阈值（如 `attackMaxDistance`）、粒子颜色、纹理、头像、技能图标、效果文案（如 `officers.json`），以及 `S(0)` 首帧操作标注的视觉样式、颜色编码与战前动画编排——均归属渲染宿主应用（如 `mechbench`），通过 `(unit_type, skill_id, weapon_index)` 与静态目录关联，避免引擎层耦合模型资产或前端表现变化。
+1. **视觉与美术资产参数**：单位 2D/3D 局部枪口/喷口偏移坐标（`barrels`）、枪管交替规则、视觉弹道抛物线曲线、骨骼关键帧、动画 Clip 时长与混合树阈值（如 `attackMaxDistance`）、粒子颜色、纹理、头像、技能图标、效果文案（如 `officers.json`），以及 `S(0)` 首帧操作标注的视觉样式、颜色编码与战前动画编排——均归属渲染宿主应用，通过 `(unit_type, skill_id, weapon_index)` 与静态目录关联，避免引擎层耦合模型资产或前端表现变化。
 2. **完整 Q32.32 原始精度与内容哈希**：`Timeline` 服务于回放渲染与交互检视，采用厘米/0.1 度整数与差分游程编码；精确位级比对与防篡改校验始终由 MCFR 原始容器承担（见 [`mcfr.md`](../mcfr/mcfr.md)）。
 3. **MCFR 内部碰撞与调度细节**：`ProjectileState.spawn_containing_shields`、`ProjectileState.cached_target_radius`、`ShieldState.active_order`、`ShieldControllerState.energy_record`、`TerrainState.applications` 逐体周期时钟、`BuffState.elapsed`/`step`、静态配置属性（攻距/射速表/碰撞开关）——后者统一从 `catalog::export_json()` 读取，避免在每份回放时间轴中冗余重复。
 4. **原生游戏路径航点队列（`mobile_beacon` 运行态）**：MCFR 不记录 `PilotAI` 的实时航点完成状态；`Timeline` 仅在 `deployments` 中输出规范三点路径几何，是否估算路径指示器淡出时机由渲染宿主自行决定。
@@ -487,5 +487,5 @@ TimelineEvent = {
 
 ## 待决问题
 
-1. **二进制零拷贝 IPC 编码**：当前以 JSON 作为唯一传输契约；若后续渲染宿主（如 `mechbench`）在满编后期回合或高频试验场重算中实测单回合 IPC 与解析耗时超过交互预算（例如 >100 ms），优先在 `mechcore-engine` 中补充类似 glTF（`.glb`）的混合二进制封装——保留语义元数据为 JSON 头、将高占比的数值 `Track` 打包为连续 `TypedArray` 二进制池并通过 Tauri v2 `ipc::Response` 传输，而非引入 Arrow 或 MessagePack。
+1. **二进制零拷贝 IPC 编码**：当前以 JSON 作为唯一传输契约；若后续渲染宿主在满编后期回合或高频试验场重算中实测单回合 IPC 与解析耗时超过交互预算（例如 >100 ms），优先在 `mechcore-engine` 中补充类似 glTF（`.glb`）的混合二进制封装——保留语义元数据为 JSON 头、将高占比的数值 `Track` 打包为连续 `TypedArray` 二进制池，而非引入 Arrow 或 MessagePack。
 2. **自定义皮肤/挂点扩展键**：当前挂点查表键为 `(unit_type, skill_id, weapon_index)`；若未来渲染宿主支持单位皮肤切换，皮肤标识由宿主会话配置单独持有，还是在对局回放元数据中透传。

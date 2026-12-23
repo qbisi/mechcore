@@ -3,7 +3,7 @@
 How a sweep, the Abyss's main skill, strikes: a strip swept across its
 target, one stretch of it at a time, each unit it crosses struck as often as
 its radius allows. The [catalog](../../catalogs/README.md) stores its numbers
-in `units.abyss.attack.path`, which `scripts/extract/extract-units.py` reads
+in `units.abyss.attack.path`, which `mechcore-tools/scripts/extract/extract-units.py` reads
 from the skill's `sweepSkillDatas` row.
 
 ## The strip

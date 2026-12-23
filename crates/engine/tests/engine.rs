@@ -612,13 +612,13 @@ red:
   - {name: fang, index: 0, position: {x: 5, y: -50}}
   - {name: arclight, index: 1, position: {x: 0, y: -120}}
 ";
-    let recording = mechcore_simulation::simulate_document(
-        layout_yaml,
-        mechcore_simulation::Record::Memory,
+    let layout = mechcore_engine::parse_layout(layout_yaml).unwrap();
+    let (_, recording) = mechcore_engine::simulate_recording(
+        &layout,
         None,
+        mechcore_engine::Parallelism::Serial,
+        &AtomicBool::new(false),
     )
-    .unwrap()
-    .recording
     .unwrap();
     let (tl, warnings) = timeline_from_recording(&recording, None).unwrap();
     assert_eq!(warnings, Vec::<String>::new());

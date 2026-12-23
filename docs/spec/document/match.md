@@ -241,7 +241,7 @@ $$\text{supply}(R + 1) = \text{supply}(R) - \text{spent}(R) + \text{income}(R + 
 
 ## 原生回放双向转换（GRBR 与 Match 互转）
 
-`match` 与游戏原生 `.grbr` 回放之间支持双向无损转换：从原生录像提取对局文档（`convert --to match`），以及将完整对局写回为可直接在真机游戏或模拟器入口回放的合成 `.grbr`（`convert --to grbr`，Adapter `record_replay_round` 可直接拉起其中任意回合开战）。对于标准动作规范形式下的完整对局，满足 `match → grbr → match` 逐字节幂等（历史非规范序列写回再转回后会折叠为 `format` 标准形式）。
+`match` 与游戏原生 `.grbr` 回放之间支持双向无损转换：从原生录像提取对局文档（`convert --to match`），以及将完整对局写回为可直接在真机游戏或模拟器入口回放的合成 `.grbr`（`convert --to grbr`）。对于标准动作规范形式下的完整对局，满足 `match → grbr → match` 逐字节幂等（历史非规范序列写回再转回后会折叠为 `format` 标准形式）。
 
 ### 1. 原生回放转对局（`convert --to match`）
 

@@ -26,7 +26,7 @@ update that issue rather than producing new round issues. Reports pin both
 repository commits and the source match, retain the full verification output
 as workflow artifacts, and state the first failure as a starting point.
 
-Resolution requires the entire `mechcore verify --backend simulator match.yaml`
+Resolution requires the entire `mechcore verify match.yaml`
 command to exit 0 with a `kind: match`, `valid: true` report. A repaired first
 round is not a resolution if a later round still fails. Re-run Tournament
 matches in mechcore-replay with the issue's complete source path as the

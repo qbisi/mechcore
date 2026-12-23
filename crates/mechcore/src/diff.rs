@@ -4,18 +4,16 @@
 //! the result hash covers the timeline and settlement. Field comparisons
 //! also expose differences in layout and identities.
 
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    path::Path,
-};
+use std::path::Path;
 
+use mechcore_document::diff::{FieldDifference, document_differences, layout_differences};
 use mechcore_mcfr::McfrReader;
 use serde::Serialize;
 use serde_json::Value;
 
 use crate::cli::{Args, Failure, Format, Outcome};
 use crate::difference::{self, Selection};
-use crate::kind::Kind;
+use crate::kind::{Kind, KindExt};
 
 const COMPARE_SCHEMA: &str = "mechcore.fight-compare-result";
 
@@ -114,120 +112,6 @@ pub(crate) fn diff(
     Ok((equal, report))
 }
 
-/// Every field two layouts differ in, once both are in normal form.
-///
-/// # Errors
-///
-/// Returns an error when a layout cannot be serialized.
-pub(crate) fn layout_differences(
-    left: mechcore_document::Layout,
-    right: mechcore_document::Layout,
-) -> Result<Vec<FieldDifference>, String> {
-    document_differences(&left.normalized(), &right.normalized())
-}
-
-/// Every field two documents in normal form differ in.
-///
-/// # Errors
-///
-/// Returns an error when a document cannot be serialized.
-pub(crate) fn document_differences<T: Serialize>(
-    left: &T,
-    right: &T,
-) -> Result<Vec<FieldDifference>, String> {
-    let left = serde_json::to_value(left)
-        .map_err(|error| format!("cannot normalize a document: {error}"))?;
-    let right = serde_json::to_value(right)
-        .map_err(|error| format!("cannot normalize a document: {error}"))?;
-    let mut differences = Vec::new();
-    collect_differences("", Some(&left), Some(&right), &mut differences);
-    Ok(differences)
-}
-
-/// Collections whose entries carry a cross-round deployment identity.
-///
-/// Aligning these by array position would report an object inserted in the
-/// middle as a change to every later entry plus one removal at the end. Keying
-/// by `index` instead reports what actually happened, which is what makes a
-/// difference correspond to a decision rather than to a shift in the list.
-const IDENTITY_KEYED_COLLECTIONS: [&str; 3] = ["units", "constructions", "contraptions"];
-
-fn collect_differences(
-    path: &str,
-    left: Option<&Value>,
-    right: Option<&Value>,
-    output: &mut Vec<FieldDifference>,
-) {
-    match (left, right) {
-        (Some(Value::Object(left)), Some(Value::Object(right))) => {
-            let keys = left
-                .keys()
-                .chain(right.keys())
-                .map(String::as_str)
-                .collect::<BTreeSet<_>>();
-            for key in keys {
-                let child = format!("{path}/{}", escape_pointer(key));
-                if IDENTITY_KEYED_COLLECTIONS.contains(&key)
-                    && let (Some(Value::Array(left)), Some(Value::Array(right))) =
-                        (left.get(key), right.get(key))
-                    && let (Some(left), Some(right)) =
-                        (indexed_entries(left), indexed_entries(right))
-                {
-                    for identity in left
-                        .keys()
-                        .chain(right.keys())
-                        .copied()
-                        .collect::<BTreeSet<_>>()
-                    {
-                        collect_differences(
-                            &format!("{child}/index={identity}"),
-                            left.get(&identity).copied(),
-                            right.get(&identity).copied(),
-                            output,
-                        );
-                    }
-                    continue;
-                }
-                collect_differences(&child, left.get(key), right.get(key), output);
-            }
-        }
-        (Some(Value::Array(left)), Some(Value::Array(right))) => {
-            for index in 0..left.len().max(right.len()) {
-                collect_differences(
-                    &format!("{path}/{index}"),
-                    left.get(index),
-                    right.get(index),
-                    output,
-                );
-            }
-        }
-        (Some(left), Some(right)) if left == right => {}
-        (left, right) => output.push(FieldDifference {
-            path: if path.is_empty() { "/" } else { path }.to_owned(),
-            left: left.cloned(),
-            right: right.cloned(),
-        }),
-    }
-}
-
-/// Keys one collection by its entries' `index`, or gives up so the caller falls
-/// back to position. A compiled layout cannot repeat an index, so a duplicate
-/// here means the value did not come through the shared compiler.
-fn indexed_entries(entries: &[Value]) -> Option<BTreeMap<i64, &Value>> {
-    let mut keyed = BTreeMap::new();
-    for entry in entries {
-        let index = entry.get("index")?.as_i64()?;
-        if keyed.insert(index, entry).is_some() {
-            return None;
-        }
-    }
-    Some(keyed)
-}
-
-fn escape_pointer(value: &str) -> String {
-    value.replace('~', "~0").replace('/', "~1")
-}
-
 #[derive(Serialize)]
 struct DiffReport {
     schema: &'static str,
@@ -235,15 +119,6 @@ struct DiffReport {
     left: String,
     right: String,
     differences: Vec<FieldDifference>,
-}
-
-#[derive(Serialize)]
-pub(crate) struct FieldDifference {
-    pub(crate) path: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) left: Option<Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) right: Option<Value>,
 }
 
 /// Like tick fields, document groups omit list positions and object identities.
@@ -475,47 +350,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn field_diff_uses_json_pointers_and_marks_missing_values() {
-        let left = serde_json::json!({"blue": {"units": [1, 2]}});
-        let right = serde_json::json!({"blue": {"units": [1, 3, 4]}});
-        let mut differences = Vec::new();
-        collect_differences("", Some(&left), Some(&right), &mut differences);
-        assert_eq!(differences.len(), 2);
-        assert_eq!(differences[0].path, "/blue/units/1");
-        assert_eq!(differences[1].path, "/blue/units/2");
-        assert!(differences[1].left.is_none());
-    }
-
-    #[test]
-    fn placement_diff_aligns_by_deployment_index() {
+    fn selected_strips_index_segments_when_matching_groups() {
         let entry = |index: i32, x: i32| serde_json::json!({"index": index, "position": {"x": x}});
         let left = serde_json::json!({"units": [entry(0, 0), entry(3, 40), entry(7, 80)]});
         let right = serde_json::json!({"units": [entry(0, 0), entry(7, 85), entry(9, 120)]});
-        let mut differences = Vec::new();
-        collect_differences("", Some(&left), Some(&right), &mut differences);
-
-        // One removal, one field change, one addition: no entry is reported as
-        // changed merely because a neighbour moved along the list.
-        assert_eq!(differences.len(), 3);
-        assert_eq!(differences[0].path, "/units/index=3");
-        assert!(differences[0].right.is_none());
-        assert_eq!(differences[1].path, "/units/index=7/position/x");
-        assert_eq!(differences[2].path, "/units/index=9");
-        assert!(differences[2].left.is_none());
+        let differences = document_differences(&left, &right).unwrap();
         let selection = Selection::of(["layout.units.position".into()]);
         let selected = selected(&selection, "layout", differences);
         assert_eq!(selected.len(), 1);
         assert_eq!(selected[0].path, "/units/index=7/position/x");
-    }
-
-    #[test]
-    fn placement_diff_falls_back_to_position_without_usable_indices() {
-        let repeated = serde_json::json!({"index": 0, "position": {"x": 0}});
-        let left = serde_json::json!({"units": [repeated, repeated]});
-        let right = serde_json::json!({"units": [repeated, {"index": 0, "position": {"x": 5}}]});
-        let mut differences = Vec::new();
-        collect_differences("", Some(&left), Some(&right), &mut differences);
-        assert_eq!(differences.len(), 1);
-        assert_eq!(differences[0].path, "/units/1/position/x");
     }
 }

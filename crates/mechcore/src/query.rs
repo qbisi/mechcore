@@ -25,7 +25,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::cli::{Args, Failure, Format, Outcome, Verdict};
-use crate::kind::Kind;
+use crate::kind::{Kind, KindExt};
 
 mod events;
 mod flatten;

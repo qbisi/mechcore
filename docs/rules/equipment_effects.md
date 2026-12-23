@@ -50,7 +50,7 @@ simulator does not give a unit.
 
 [`equipments.*.effect`](../../catalogs/README.md) holds
 the rows of every `EquipmentGroupData` list a standard 1v1 can obtain, which
-[`extract-equipment-effects.py`](../../scripts/extract/extract-equipment-effects.py)
+[`extract-equipment-effects.py`](../../mechcore-tools/scripts/extract/extract-equipment-effects.py)
 reads from the build's typed export. A row's `kind` is the list it comes from.
 The table includes equipment the ordinary pool can deal (scope 1, with no
 scene restriction or scene 1), and equipment a standard officer grants
@@ -378,7 +378,7 @@ rather than applying only its plain corrections.
 ### Replayed
 
 - A fitted item stays on its formation into every round the formation
-  survives, with durability -1 throughout: `scripts/corpus/verify-matches.py`.
+  survives, with durability -1 throughout: `mechcore-tools/scripts/corpus/verify-matches.py`.
 
 ### Read
 

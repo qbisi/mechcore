@@ -471,7 +471,7 @@ fn verify_asks_each_assert_of_the_recording() {
         report["error"]
             .as_str()
             .unwrap()
-            .contains("--backend game --update"),
+            .contains("missing assertion rows must be populated from a live-game recording"),
         "{report}"
     );
     let deaths = &report["differences"][0]["actual"][0][0];
@@ -547,50 +547,37 @@ fn a_fight_converts_to_the_recording_it_pins() {
     assert!(!seeded.status.success(), "a fight states its own seed");
 }
 
-/// Backend and instrument options describe a computation; they cannot turn
-/// an encoding into a fight. These refusals happen before acquiring a game.
+/// Live-game flags (`--backend`, `--instrument`, `--update`) are usage errors.
 #[test]
-fn the_game_backend_fights_into_a_recording_only() {
+fn game_options_are_rejected_as_usage() {
     let layout =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/marksman-vs-arclight.yaml");
-    let refused = |arguments: &[&str]| {
-        let output = Command::new(env!("CARGO_BIN_EXE_mechcore"))
-            .args(arguments)
-            .output()
-            .unwrap();
-        assert!(!output.status.success(), "{arguments:?}");
-        format!(
-            "{}{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        )
-    };
     let layout = layout.to_str().unwrap();
-    assert!(
-        refused(&[
+    for arguments in [
+        &[
             "convert",
             layout,
             "--to",
             "grbr",
             "--backend",
             "game",
-            "/tmp/x.grbr"
-        ])
-        .contains("--backend belongs to a computation")
-    );
-    assert!(refused(&["convert", layout, "--to", "mcfr", "--backend", "game"]).contains("name it"));
-    assert!(
-        refused(&[
+            "/tmp/x.grbr",
+        ][..],
+        &["convert", layout, "--to", "mcfr", "--backend", "game"],
+        &[
             "convert",
             layout,
             "--to",
             "mcfr",
             "--instrument",
-            "target_refs"
-        ])
-        .contains("--backend game")
-    );
-    assert!(refused(&["game", "record", layout, "/tmp/x.mcfr"]).contains("--backend game"));
-    // The simulator never writes a pin, so only the game's fight updates one.
-    assert!(refused(&["verify", "--update", layout]).contains("--backend game"));
+            "target_refs",
+        ],
+        &["verify", "--update", layout],
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_mechcore"))
+            .args(arguments)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{arguments:?}");
+    }
 }

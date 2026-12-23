@@ -43,5 +43,5 @@ pub fn compiled() -> Result<&'static Arc<CompiledCatalog>> {
 /// `GAME_VERSION`, or [`crate::error::ErrorKind::Failed`] on serialization error.
 pub fn export_json(build: Option<&str>) -> Result<Value> {
     require_current_build(build)?;
-    mechcore_simulation::combat_catalog().map_err(|error| Error::failed(error.to_string()))
+    mechcore_document::catalog_json(build).map_err(Error::failed)
 }

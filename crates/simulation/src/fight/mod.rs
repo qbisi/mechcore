@@ -438,8 +438,8 @@ struct Actor {
     /// The side it was deployed on, which a control beam may have turned it
     /// from.
     original_team: u32,
-    /// The last live snapshot's side, retained after death as the Adapter's
-    /// `capture.object_teams` does when resolving projectile event sources.
+    /// The last live snapshot's side, retained after death to attribute
+    /// projectile events to the last observed side.
     last_snapshot_team: u32,
     /// The formation it was deployed in, which it leaves when it is turned
     /// and is counted in again when it dies.
@@ -1708,7 +1708,7 @@ impl Simulation {
                     self.lose_interceptor(building_id);
                 }
                 FightActorRef::Unit(unit_id) => {
-                    // The Adapter samples GetPositionInt3D as OnDead begins,
+                    // The live-game recorder samples GetPositionInt3D as OnDead begins,
                     // after travel updated, before death deactivates effects.
                     let actor = &self.actors[&unit_id];
                     for event in events.iter_mut().chain(self.fallen_buildings.iter_mut()) {
@@ -2084,7 +2084,7 @@ impl Simulation {
         }
         self.shield.publish(step == 0, &mut events)?;
         events.extend(self.take_terrain_events());
-        // The Adapter resolves projectile trace owners after reading this
+        // The live-game recorder resolves projectile trace owners after reading this
         // boundary's live units. Dead owners keep their last observed side,
         // even when death returned the native actor to its original side.
         for actor in self.actors.values_mut().filter(|actor| actor.alive()) {

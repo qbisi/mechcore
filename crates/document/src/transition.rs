@@ -222,15 +222,7 @@ fn step_placing_inner(
 ) -> Result<SideState, Unsettled> {
     let mut next = state.clone();
     next.reinforce_choice = reinforcement_after(state.reinforce_choice, action, offers)?;
-    let mut purse = Purse::new(economy, &state.officers);
-    // Elite Recruitment raises the shop for the rest of the round, and the
-    // round's activations are in the position rather than in the decision.
-    purse.raised = state
-        .energy_tower_skills
-        .iter()
-        .filter_map(|skill| economy.energy_tower_skill(*skill))
-        .map(|skill| skill.shop_unit_level)
-        .sum();
+    let purse = Purse::for_side(economy, state);
     match action {
         // Declining is one of this decision's two answers, and the one that
         // pays: the item it takes is a supply grant of its own, whose size

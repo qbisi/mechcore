@@ -2,8 +2,7 @@
 //!
 //! An officer, a unit's technologies, a blueprint, an energy tower skill, a
 //! commander skill and an equipment item are named by the game's own English
-//! names in snake case. `scripts/extract/extract_names.py` provides the keys
-//! for these tables in `catalogs/`. A contraption takes its layout
+//! names in snake case. These names are the table keys in `catalogs/`. A contraption takes its layout
 //! name. An opening team is named by its two unit types,
 //! `vortex-fire_badger`; the specialist dealt beside it is an officer.
 //!

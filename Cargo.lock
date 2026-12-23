@@ -642,12 +642,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "jpeg-encoder"
-version = "0.6.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b454d911ac55068f53495488d8ccd0646eaa540c033a28ee15b07838afafb01f"
-
-[[package]]
 name = "js-sys"
 version = "0.3.104"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -749,8 +743,6 @@ dependencies = [
  "mechcore-document",
  "mechcore-engine",
  "mechcore-mcfr",
- "mechcore-protocol",
- "mechcore-simulation",
  "mimalloc",
  "pprof",
  "rayon",
@@ -761,21 +753,6 @@ dependencies = [
  "tempfile",
  "tokio",
  "yaml_serde",
-]
-
-[[package]]
-name = "mechcore-adapter"
-version = "0.1.0"
-dependencies = [
- "blake3",
- "jpeg-encoder",
- "libc",
- "mechcore-document",
- "mechcore-mcfr",
- "mechcore-protocol",
- "serde",
- "serde_json",
- "tempfile",
 ]
 
 [[package]]
@@ -818,14 +795,6 @@ dependencies = [
  "serde_json",
  "tempfile",
  "zip",
-]
-
-[[package]]
-name = "mechcore-protocol"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
 ]
 
 [[package]]

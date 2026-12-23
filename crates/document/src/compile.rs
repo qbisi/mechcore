@@ -70,7 +70,7 @@ pub struct Plan {
     pub red: SidePlan,
 }
 
-const SHIELD_RADIUS: i64 = 70;
+pub(crate) const SHIELD_RADIUS: i64 = 70;
 
 /// The map's bound, which a battle skill's map rule measures against.
 fn battlefield() -> crate::territory::Rect {
@@ -157,6 +157,30 @@ pub fn compile_layout(layout: Layout) -> Result<Plan, String> {
 /// that an empty side is a valid observation rather than an executable fight.
 pub fn compile_placement_layout(layout: Layout) -> Result<Plan, String> {
     compile_layout_inner(layout, true)
+}
+
+/// Validates one side's projected deployment (allowing an empty side before
+/// purchases) without cloning or compiling the opposing side.
+pub(crate) fn compile_side_placement(
+    side_name: &str,
+    side: Side,
+    round: i32,
+) -> Result<SidePlan, String> {
+    if round < 1 {
+        return Err("layout round must be at least 1".to_owned());
+    }
+    let plan = compile_side(side_name, side, round, true)?;
+    validate_record_positions(side_name, &plan.units)?;
+    validate_placement_footprints(side_name, &plan.units)?;
+    validate_placement_footprints(side_name, &plan.constructions)?;
+    validate_placement_footprints(side_name, &plan.contraptions)?;
+    let empty = SidePlan::default();
+    if side_name == "red" {
+        validate_placement_collisions(&empty, &plan)?;
+    } else {
+        validate_placement_collisions(&plan, &empty)?;
+    }
+    Ok(plan)
 }
 
 fn compile_layout_inner(layout: Layout, allow_empty: bool) -> Result<Plan, String> {
@@ -829,6 +853,22 @@ pub fn validate_battle_skill_path(type_name: &str, positions: &[Position]) -> Re
         }
     }
     Ok(())
+}
+
+pub(crate) fn validate_battle_skill_area_by_name(
+    type_name: &str,
+    positions: &[Position],
+) -> Result<(), String> {
+    let spec = resolve_battle_skill_type(type_name)
+        .ok_or_else(|| format!("unknown battle skill {type_name:?}"))?;
+    if positions.len() != spec.positions {
+        return Err(format!(
+            "battle skill {type_name:?} requires {} positions, got {}",
+            spec.positions,
+            positions.len()
+        ));
+    }
+    validate_battle_skill_positions("side", type_name, positions, spec)
 }
 
 fn validate_battle_skill_positions(

@@ -7,7 +7,7 @@ way. What a construction *does* on its own is not here: a turret's skill is
 
 The machine-readable table is
 [`constructions`](../../catalogs/README.md), and
-`scripts/extract/extract-constructions.py` writes it from
+`mechcore-tools/scripts/extract/extract-constructions.py` writes it from
 `ConfigDataContainer.constructionDatas`. A layout can name the three of its rows'
 constructions a standard 1v1 opening lays: the Defensive Wall, the Anti-Armor
 Turret and the Rapid-Fire Turret.

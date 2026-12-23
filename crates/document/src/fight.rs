@@ -957,10 +957,9 @@ impl Serialize for OutcomeSide {
 /// One claim about a fight's recording: a query, as `mechcore query` reads
 /// one, and the rows the game's recording of the fight answered it with.
 ///
-/// The rows are the game's, recorded by `verify --backend game --update`,
-/// and an assert whose rows nobody recorded states none. Whether the claim
-/// is bound to a tick or only to the order of what happened is the query's
-/// to say, by what it selects and orders by.
+/// Rows must come from a live-game recording. Until then they are absent.
+/// The query's selection and ordering determine whether the claim is bound
+/// to a tick or only to the order of events.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Assert {
@@ -1068,7 +1067,7 @@ pub enum FightKind {
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Source {
-    /// The game, through the Adapter: evidence of what the game does.
+    /// The game: evidence of what the game does.
     Game,
     /// The simulator's own run: a valid document, never evidence.
     Simulator,
@@ -1389,6 +1388,92 @@ pub fn canonical_yaml_with(
         }
     }
     crate::spelling::fight(&value)
+}
+
+/// Renders `fight` as canonical YAML while preserving any leading comment or
+/// blank lines from `original`.
+///
+/// # Errors
+///
+/// Returns an error when `fight` is invalid or cannot be serialized.
+pub fn render_preserving_header(
+    original: &[u8],
+    fight: Fight,
+    format: crate::r#match::MatchFormat,
+) -> Result<String, String> {
+    let text = String::from_utf8_lossy(original);
+    let body = canonical_yaml_with(fight, format)?;
+    let header: String = text
+        .lines()
+        .take_while(|line| line.starts_with('#') || line.trim().is_empty())
+        .flat_map(|line| [line, "\n"])
+        .collect();
+    Ok(header + &body)
+}
+
+/// One differing field between a stated fight document and an actual run.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct FightDifference {
+    pub path: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expected: Option<serde_json::Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub actual: Option<serde_json::Value>,
+}
+
+/// Compares a stated `document` against `actual` (fought by `actor`, e.g.
+/// `"the simulator's fight"` or `"the game's fight"`), returning a diagnostic
+/// error summary when they differ and the field-level differences.
+///
+/// # Errors
+///
+/// Returns an error if either fight fails normalization serialization.
+pub fn compare(
+    document: &Fight,
+    actual: &Fight,
+    actor: &str,
+) -> Result<(Option<String>, Vec<FightDifference>), String> {
+    let differences = crate::diff::document_differences(document, actual)?
+        .into_iter()
+        .map(|difference| FightDifference {
+            path: difference.path,
+            expected: difference.left,
+            actual: difference.right,
+        })
+        .collect::<Vec<_>>();
+    if differences.is_empty() {
+        return Ok((None, differences));
+    }
+    let paths = differences
+        .iter()
+        .map(|difference| difference.path.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    let unrecorded = if document.asserts.iter().any(|assert| assert.rows.is_none()) {
+        "; missing assertion rows must be populated from a live-game recording"
+    } else {
+        ""
+    };
+    let incomparable = document
+        .trajectory
+        .as_ref()
+        .zip(actual.trajectory.as_ref())
+        .map(|(stated, computed)| (&stated.hash, &computed.hash))
+        .filter(|(stated, computed)| stated.profile != computed.profile)
+        .map(|(stated, computed)| {
+            format!(
+                "; the document's hash is under {} and this build computes {}, so the two \
+                 hashes are not comparable",
+                stated.profile, computed.profile
+            )
+        })
+        .unwrap_or_default();
+    Ok((
+        Some(format!(
+            "{actor} differs from the document in {paths}{incomparable}{unrecorded}"
+        )),
+        differences,
+    ))
 }
 
 /// Serializes a validated fight into canonical compact or expanded JSON.

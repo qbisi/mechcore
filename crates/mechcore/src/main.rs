@@ -1,18 +1,13 @@
-mod acquire;
-mod adapter;
 mod arena;
 mod cli;
 mod convert;
 mod diff;
 mod difference;
 mod format;
-mod game;
 mod kind;
 mod profile;
 mod query;
 mod rpc;
-mod session;
-mod shell;
 mod side;
 mod solve;
 mod upgrade;
@@ -26,15 +21,15 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 use std::process::ExitCode;
 
-use cli::{Args, Failure, Outcome, Verdict};
+use cli::{Args, Outcome};
 
 fn usage(program: &str) {
-    eprintln!("usage: {program} verify [--backend game [--update]] [<file>...]");
+    eprintln!("usage: {program} verify [<file>...]");
     eprintln!(
         "       {program} verify --candidate <fight> [--game-recording <file> --simulator-recording <file>]"
     );
     eprintln!(
-        "       {program} convert <file> --to <kind> [<out>] [--backend simulator|game] [--parallel <n>] [--seed <i32>] [--round <n>] [--profile <svg>] [--force] [--expanded]"
+        "       {program} convert <file> --to <kind> [<out>] [--parallel <n>] [--seed <i32>] [--round <n>] [--profile <svg>] [--force] [--expanded]"
     );
     eprintln!("       {program} diff <left> <right> [--fields <group>,...] [--tick <n>]");
     eprintln!(
@@ -52,9 +47,6 @@ fn usage(program: &str) {
     eprintln!(
         "       {program} solve <match.yaml|state.yaml> --side blue|red --bot <command> [--round <n>] [--timeout <seconds>] [--parallel <n>] [--log <file.jsonl>]"
     );
-    eprintln!("       {program} game launch [--gui] [--online] [--level <0-4>]");
-    eprintln!("       {program} game <operation> [--level <0-4>]");
-    eprintln!("       {program} shell");
     eprintln!();
     eprintln!("verify reads paths from stdin when no files are given.");
     eprintln!("convert, diff, query and solve accept --format json|yaml|text.");
@@ -77,9 +69,7 @@ fn main() -> ExitCode {
     ExitCode::from(2)
 }
 
-/// Dispatch a top-level command. The shell also uses this entry point for
-/// its file commands and handles its persistent game session separately.
-pub(crate) fn dispatch(command: &str, arguments: Args) -> Option<Outcome> {
+fn dispatch(command: &str, arguments: Args) -> Option<Outcome> {
     Some(match command {
         "verify" => verify::run(arguments),
         "convert" => convert::run(arguments),
@@ -90,19 +80,6 @@ pub(crate) fn dispatch(command: &str, arguments: Args) -> Option<Outcome> {
         "arena" => arena::run(arguments),
         "rpc" => rpc::run(arguments),
         "solve" => solve::run(arguments),
-        "game" => game::run(arguments),
-        "shell" => run_shell(arguments),
         _ => return None,
     })
-}
-
-/// Opens the prompt, which starts without a game.
-///
-/// Acquiring the game is an operation rather than an option, so a shell takes
-/// one with `game launch` or `game attach` once it is open.
-fn run_shell(arguments: Args) -> Outcome {
-    arguments.finish()?;
-    shell::run()
-        .map_err(Failure::unavailable)
-        .map(|()| Verdict::Yes)
 }

@@ -16,7 +16,6 @@ use serde::Serialize;
 pub(crate) enum Kind {
     Usage,
     Refused,
-    Unavailable,
     Failed,
 }
 
@@ -25,7 +24,6 @@ impl Kind {
         match self {
             Self::Usage => 2,
             Self::Refused => 3,
-            Self::Unavailable => 4,
             Self::Failed => 5,
         }
     }
@@ -34,7 +32,6 @@ impl Kind {
         match self {
             Self::Usage => "usage",
             Self::Refused => "refused",
-            Self::Unavailable => "unavailable",
             Self::Failed => "failed",
         }
     }
@@ -44,9 +41,6 @@ impl Kind {
 pub(crate) struct Failure {
     kind: Kind,
     reason: String,
-    /// The operation this failed in, when it is narrower than the namespace
-    /// the command line dispatched.
-    operation: Option<String>,
     /// Where in the simulator each reason of a refused fight was raised.
     sites: Vec<String>,
     /// Structured context supplied by the operation that failed.
@@ -60,19 +54,6 @@ impl Failure {
 
     pub(crate) fn refused(reason: impl Into<String>) -> Self {
         Self::new(Kind::Refused, reason)
-    }
-
-    /// A fight the simulator refuses, with where in it each reason was
-    /// raised.
-    pub(crate) fn unsimulated(error: &mechcore_simulation::Error) -> Self {
-        Self {
-            sites: error.sites(),
-            ..Self::refused(error.to_string())
-        }
-    }
-
-    pub(crate) fn unavailable(reason: impl Into<String>) -> Self {
-        Self::new(Kind::Unavailable, reason)
     }
 
     pub(crate) fn failed(reason: impl Into<String>) -> Self {
@@ -92,20 +73,9 @@ impl Failure {
         Self {
             kind,
             reason: reason.into(),
-            operation: None,
             sites: Vec::new(),
             details: None,
         }
-    }
-
-    /// Names the operation this failed in, which a namespace knows and the
-    /// dispatcher does not.
-    ///
-    /// The first name given stands: a verb names itself, and a namespace does
-    /// not rename what a verb already named.
-    pub(crate) fn at(mut self, operation: impl Into<String>) -> Self {
-        self.operation.get_or_insert_with(|| operation.into());
-        self
     }
 
     /// Adds operation-specific context without changing the failure's kind.
@@ -134,7 +104,7 @@ impl Failure {
         let mut error = serde_json::json!({
             "schema": "mechcore.error",
             "kind": self.kind.name(),
-            "operation": self.operation.as_deref().unwrap_or(operation),
+            "operation": operation,
             "reason": self.reason,
         });
         if !self.sites.is_empty() {

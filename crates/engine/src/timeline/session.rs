@@ -8,18 +8,18 @@
 
 use std::{
     collections::BTreeMap,
-    path::{Path, PathBuf},
-    sync::Arc,
+    path::Path,
+    sync::{Arc, atomic::AtomicBool},
 };
 
+use mechcore_document::Layout;
 use mechcore_mcfr::{Recording, UnitPose};
-use mechcore_simulation::{Parallelism, Record, SimulationResult};
 
 use crate::{
     catalog,
     document::{self, DocumentKind},
     error::{Error, Result},
-    scene,
+    simulate::{Parallelism, Record, SimulationOptions, simulate},
     timeline::{
         Arsenal, MARGIN, RosterEntry, ScoreSource, Timeline, arsenal, opening_from_match,
         timeline_with, tower_cards_with_opening, unit_roster_with,
@@ -67,7 +67,7 @@ struct MatchRoundData {
     catalog: Arc<mechcore_document::CompiledCatalog>,
     stated: Arc<mechcore_document::opening::Stated>,
     turn_index: usize,
-    deployment_layout_yaml: Vec<u8>,
+    deployment_layout: Layout,
     sides: [mechcore_document::r#match::SideState; 2],
     rosters: [Vec<RosterEntry>; 2],
     arsenals: [Arsenal; 2],
@@ -75,9 +75,9 @@ struct MatchRoundData {
 
 enum RoundSource {
     Layout {
-        input: Option<PathBuf>,
-        yaml: Vec<u8>,
+        layout: Box<Layout>,
         seed: Option<i32>,
+        allow_generated_seed: bool,
         layout_core_one: bool,
     },
     MatchRound(Box<MatchRoundData>),
@@ -148,7 +148,7 @@ pub fn prepare_session(
     let file_hash = blake3::hash(bytes).to_hex();
 
     match kind {
-        DocumentKind::Layout => prepare_layout_session(title, &file_hash, input, bytes, seed),
+        DocumentKind::Layout => prepare_layout_session(title, &file_hash, bytes, seed),
         DocumentKind::Fight => prepare_fight_session(title, &file_hash, bytes),
         DocumentKind::Match => {
             let stated_build =
@@ -178,29 +178,25 @@ pub fn prepare_session(
 fn prepare_layout_session(
     title: String,
     file_hash: &str,
-    input: &Path,
     bytes: &[u8],
     seed: Option<i32>,
 ) -> Result<PreparedSession> {
     let stated_build = mechcore_document::upgrade::peek_build(bytes).map_err(Error::refused)?;
-    let (round, yaml) = if mechcore_document::upgrade::is_current_build(stated_build.as_deref()) {
-        let layout = mechcore_document::parse_yaml(bytes).map_err(Error::refused)?;
-        (layout.round, bytes.to_vec())
+    let layout = if mechcore_document::upgrade::is_current_build(stated_build.as_deref()) {
+        mechcore_document::parse_yaml(bytes).map_err(Error::refused)?
     } else {
-        let layout = mechcore_document::upgrade::upgrade_layout(bytes).map_err(Error::refused)?;
-        let round = layout.round;
-        let canonical = mechcore_document::canonical_yaml(layout).map_err(Error::failed)?;
-        (round, canonical.into_bytes())
+        mechcore_document::upgrade::upgrade_layout(bytes).map_err(Error::refused)?
     };
+    let round = layout.round;
     Ok(single_round_session(
         title,
         "simulator",
         round,
         spec_key("layout", file_hash, 0, round, seed),
         RoundSource::Layout {
-            input: Some(input.to_path_buf()),
-            yaml,
+            layout: Box::new(layout),
             seed,
+            allow_generated_seed: true,
             layout_core_one: true,
         },
     ))
@@ -217,21 +213,21 @@ fn prepare_fight_session(title: String, file_hash: &str, bytes: &[u8]) -> Result
             .layout
     };
     let round = layout.round;
-    let layout_yaml = mechcore_document::canonical_yaml(layout).map_err(Error::failed)?;
     Ok(single_round_session(
         title,
         "simulator",
         round,
         spec_key("fight", file_hash, 0, round, None),
         RoundSource::Layout {
-            input: None,
-            yaml: layout_yaml.into_bytes(),
+            layout: Box::new(layout),
             seed: None,
+            allow_generated_seed: false,
             layout_core_one: true,
         },
     ))
 }
 
+#[cfg(feature = "convert")]
 fn prepare_grbr_session(
     title: String,
     file_hash: &str,
@@ -244,7 +240,6 @@ fn prepare_grbr_session(
         let layout = mechcore_document::layout_replay::read(bytes, selected.round)
             .map_err(Error::refused)?;
         let round = layout.round;
-        let layout_yaml = mechcore_document::canonical_yaml(layout).map_err(Error::failed)?;
         return Ok(PreparedSession {
             title,
             producer: "simulator",
@@ -253,9 +248,9 @@ fn prepare_grbr_session(
                 round,
                 key: spec_key("grbr-layout", file_hash, 0, round, None),
                 source: RoundSource::Layout {
-                    input: None,
-                    yaml: layout_yaml.into_bytes(),
+                    layout: Box::new(layout),
                     seed: None,
+                    allow_generated_seed: false,
                     layout_core_one: true,
                 },
             }],
@@ -266,6 +261,18 @@ fn prepare_grbr_session(
     let converted =
         mechcore_document::convert::document(&catalog.economy, bytes).map_err(Error::refused)?;
     prepare_match_session(title, file_hash, converted.stated, round_filter, true)
+}
+
+#[cfg(not(feature = "convert"))]
+fn prepare_grbr_session(
+    _title: String,
+    _file_hash: &str,
+    _bytes: &[u8],
+    _round_filter: Option<i32>,
+) -> Result<PreparedSession> {
+    Err(Error::refused(
+        "native GRBR replay support requires the `convert` Cargo feature",
+    ))
 }
 
 fn prepare_match_session(
@@ -319,8 +326,6 @@ fn prepare_match_session(
         let rosters = match_rosters(&catalog, &deployment, turn, &stated, &mut research_history)?;
         let sides = [deployment.state.blue.clone(), deployment.state.red.clone()];
         let arsenals = [arsenal(&sides[0]), arsenal(&sides[1])];
-        let deployment_layout_yaml =
-            mechcore_document::canonical_yaml(deployment.layout).map_err(Error::failed)?;
 
         if round_filter.is_some_and(|target| target != turn.round) {
             continue;
@@ -332,7 +337,7 @@ fn prepare_match_session(
                 catalog: Arc::clone(&catalog),
                 stated: Arc::clone(&stated),
                 turn_index,
-                deployment_layout_yaml: deployment_layout_yaml.into_bytes(),
+                deployment_layout: deployment.layout,
                 sides,
                 rosters,
                 arsenals,
@@ -386,19 +391,35 @@ fn spec_key(
 /// round is refused by rules or unmodeled mechanics, or
 /// [`crate::error::ErrorKind::Failed`] on internal errors.
 pub fn compute_round(spec: &RoundSpec) -> Result<ComputedRound> {
+    let never_cancel = AtomicBool::new(false);
+    compute_round_cancellable(spec, &never_cancel)
+}
+
+/// Computes the complete [`Timeline`] for one [`RoundSpec`] with cooperative
+/// cancellation polled between simulation ticks.
+///
+/// # Errors
+///
+/// Returns [`crate::error::ErrorKind::Cancelled`] if `cancel` is triggered,
+/// [`crate::error::ErrorKind::Refused`] if reading or simulating the round is
+/// refused by rules or unmodeled mechanics, or
+/// [`crate::error::ErrorKind::Failed`] on internal errors.
+pub fn compute_round_cancellable(spec: &RoundSpec, cancel: &AtomicBool) -> Result<ComputedRound> {
     match &spec.source {
         RoundSource::Layout {
-            input,
-            yaml,
+            layout,
             seed,
+            allow_generated_seed,
             layout_core_one,
         } => {
-            let result = match input.as_deref() {
-                Some(path) => mechcore_simulation::SimulationInput::from_yaml(path, yaml)
-                    .and_then(|sim| sim.run(Record::Memory, *seed, Parallelism::Serial)),
-                None => mechcore_simulation::simulate_document(yaml, Record::Memory, *seed),
-            };
-            let result = result.map_err(|error| Error::from_simulation(&error))?;
+            let mut options = SimulationOptions::default()
+                .with_seed(*seed)
+                .with_parallelism(Parallelism::Serial)
+                .with_cancel(cancel);
+            if *allow_generated_seed {
+                options = options.allow_generated_seed();
+            }
+            let result = simulate(layout, Record::Memory, &options)?;
             let recording = result
                 .recording
                 .ok_or_else(|| Error::failed("the simulator kept no recording of the fight"))?;
@@ -422,10 +443,11 @@ pub fn compute_round(spec: &RoundSpec) -> Result<ComputedRound> {
                 &data.catalog,
                 &data.stated.turns[data.turn_index],
                 &data.stated,
-                &data.deployment_layout_yaml,
+                &data.deployment_layout,
                 [&data.sides[0], &data.sides[1]],
                 data.rosters.clone(),
                 data.arsenals.clone(),
+                cancel,
             )?;
             Ok(ComputedRound {
                 producer: "simulator",
@@ -443,19 +465,16 @@ fn compute_match_round(
     catalog: &mechcore_document::CompiledCatalog,
     turn: &mechcore_document::r#match::Turn,
     stated: &mechcore_document::opening::Stated,
-    deployment_layout_yaml: &[u8],
+    deployment_layout: &Layout,
     sides: [&mechcore_document::r#match::SideState; 2],
     rosters: [Vec<RosterEntry>; 2],
     arsenals: [Arsenal; 2],
+    cancel: &AtomicBool,
 ) -> Result<(Timeline, Vec<String>)> {
     let economy = &catalog.economy;
     catalog::require_current_build(Some(&stated.build))?;
-    let result: SimulationResult =
-        mechcore_simulation::simulate_document(deployment_layout_yaml, Record::Memory, None)
-            .map_err(|error| Error::from_simulation(&error))?;
-    let recording = result
-        .recording
-        .ok_or_else(|| Error::failed("the simulator kept no recording of the fight"))?;
+    let (_, recording) =
+        crate::simulate::simulate_recording(deployment_layout, None, Parallelism::Serial, cancel)?;
     let (mut timeline, warnings) = timeline_from_recording(&recording, None)?;
     let formation_ids: BTreeMap<(u32, i32), u64> = recording
         .identities()
@@ -691,7 +710,11 @@ fn score_sources(
     levels: &BTreeMap<u64, Option<i32>>,
 ) -> Result<Vec<ScoreSource>> {
     use mechcore_document::reactor_damage::{Survivor, score};
-    let final_state = scene::snapshot(recording, recording.terminal_tick())?;
+    let tick = recording.terminal_tick();
+    let final_state = recording
+        .state(tick)
+        .map(std::borrow::Cow::into_owned)
+        .map_err(|error| Error::refused(format!("recording has no tick {tick}: {error}")))?;
     let mut sources = Vec::new();
     for unit in final_state
         .live_units

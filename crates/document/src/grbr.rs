@@ -27,7 +27,7 @@ pub struct GrbrStanding {
 /// a shield is not time-limited and its entry simply disappears once the
 /// object is gone.
 ///
-/// This is deliberately independent from the Adapter's live `RangeItemSystem`
+/// This is deliberately independent from live `RangeItemSystem`
 /// enumeration. A future `mechcore grbr layout` command can compose this narrow
 /// parser with the other GRBR layout fields.
 ///

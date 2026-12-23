@@ -31,7 +31,6 @@ pub struct SimulationCatalog {
     pub(crate) equipment: EquipmentEffects,
     pub(crate) officers: OfficerEffects,
     pub(crate) energy_tower: EnergyTowerSkillEffects,
-    pub(crate) combat_catalog_cache: OnceLock<serde_json::Value>,
 }
 
 impl fmt::Debug for SimulationCatalog {
@@ -96,7 +95,6 @@ impl SimulationCatalog {
             equipment,
             officers,
             energy_tower,
-            combat_catalog_cache: OnceLock::new(),
         })
     }
 
@@ -116,8 +114,8 @@ mod tests {
         let sim = SimulationCatalog::embedded().expect("sim catalog");
         let build = mechcore_document::game_build();
         assert_eq!(sim.build(), build);
-        let combat = crate::catalog::combat_catalog_for(Some(build))
-            .expect("combat catalog for current build");
+        let combat =
+            mechcore_document::catalog_json(Some(build)).expect("catalog JSON for current build");
         assert_eq!(combat["build"].as_str(), Some(build));
         assert!(
             combat["units"]
@@ -130,18 +128,24 @@ mod tests {
                 .is_some_and(|equipments| !equipments.is_empty()),
         );
 
-        let foreign = "\
-kind: layout
-game_build: 0.0.0.0.1
+        let mut foreign = mechcore_document::parse_yaml(
+            br"kind: layout
 seed: 7
 round: 1
 blue:
   units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]
 red:
   units: [{name: arclight, index: 0, position: {x: 0, y: -50}}]
-";
-        let err =
-            crate::simulate_document(foreign.as_bytes(), crate::Record::Hash, None).unwrap_err();
+",
+        )
+        .expect("parse layout");
+        foreign.game_build = "0.0.0.0.1".to_owned();
+        let err = crate::simulate(
+            &foreign,
+            crate::Record::Hash,
+            &crate::SimulationOptions::default(),
+        )
+        .unwrap_err();
         assert!(
             err.to_string().contains("unsupported game build 0.0.0.0.1"),
             "{err}"

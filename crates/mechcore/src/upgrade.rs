@@ -17,7 +17,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::cli::{Args, Failure, Outcome, Verdict};
-use crate::kind::Kind;
+use crate::kind::{Kind, KindExt};
 
 /// Runs `mechcore upgrade <document.yaml> [--round <n>] [--write] [--expanded]`.
 ///
@@ -74,17 +74,17 @@ fn upgrade_layout(
 
 fn upgrade_fight(bytes: &[u8], expanded: bool) -> Result<String, Failure> {
     let input = mechcore_document::upgrade::upgrade_fight_input(bytes).map_err(Failure::refused)?;
-    let layout_yaml = mechcore_document::canonical_yaml(input.layout).map_err(Failure::failed)?;
     let outcome_expanded = expanded || input.outcome_was_expanded;
     let fight_format = if outcome_expanded {
         mechcore_document::r#match::MatchFormat::Expanded
     } else {
         mechcore_document::r#match::MatchFormat::Compact
     };
+    let options = mechcore_engine::SimulationOptions::default();
 
     let (simulated, verified_asserts) = if input.asserts.is_empty() {
         let simulated = crate::convert::fought(
-            |record| mechcore_simulation::simulate_document(layout_yaml.as_bytes(), record, None),
+            |record| mechcore_engine::simulate_fight(&input.layout, record, &options),
             outcome_expanded,
         )?
         .normalized();
@@ -95,12 +95,11 @@ fn upgrade_fight(bytes: &[u8], expanded: bool) -> Result<String, Failure> {
             .tempdir()
             .map_err(|error| Failure::failed(format!("cannot stage the recording: {error}")))?;
         let recording = staged.path().join("fight.mcfr");
-        mechcore_simulation::simulate_document(
-            layout_yaml.as_bytes(),
-            mechcore_simulation::Record::File(&recording),
-            None,
-        )
-        .map_err(|error| Failure::unsimulated(&error))?;
+        mechcore_engine::simulate_fight(
+            &input.layout,
+            mechcore_engine::Record::File(&recording),
+            &options,
+        )?;
         let simulated = if outcome_expanded {
             crate::outcome::fight_expanded(&recording)?
         } else {

@@ -152,7 +152,10 @@ def check_rules_evidence(fail):
 EVIDENCE_PARTS = ("Recorded", "Replayed", "Read", "Not established")
 # What replays the corpus: the simulator over its match documents, and the game
 # over its rounds.
-REPLAY_SCRIPTS = ("corpus/verify-matches.py", "corpus/match-replays.py")
+REPLAY_SCRIPTS = (
+    "mechcore-tools/scripts/corpus/verify-matches.py",
+    "mechcore-tools/scripts/corpus/match-replays.py",
+)
 ANCHOR = re.compile(r"`[A-Z][A-Za-z0-9_]*(?:\.[A-Z][A-Za-z0-9_]*)*\.[A-Za-z_][A-Za-z0-9_]*`")
 TESTS_PATH = re.compile(r"`(tests/[^`]+)`")
 
@@ -187,9 +190,9 @@ def check_rules_evidence_sections(fail):
                  "in that order, none of them empty")
             continue
         for item in parts.get("Replayed", []):
-            if not any(f"`scripts/{script}`" in item for script in REPLAY_SCRIPTS):
-                fail(f"{name}: a replayed claim cites scripts/corpus/verify-matches.py or "
-                     f"scripts/corpus/match-replays.py: {item[:80]}")
+            if not any(f"`{script}`" in item for script in REPLAY_SCRIPTS):
+                fail(f"{name}: a replayed claim cites mechcore-tools/scripts/corpus/verify-matches.py or "
+                     f"mechcore-tools/scripts/corpus/match-replays.py: {item[:80]}")
         for item in parts.get("Recorded", []):
             cited = TESTS_PATH.findall(item)
             if not cited:
@@ -234,23 +237,26 @@ def check_name_tables(fail):
     """The name tables of docs/rules/ and docs/terminology/ are what catalogs/ gives."""
     import importlib.util
 
-    spec = importlib.util.spec_from_file_location("name_tables", REPO / "scripts" / "extract" / "name-tables.py")
+    spec = importlib.util.spec_from_file_location(
+        "name_tables", REPO / "mechcore-tools" / "scripts" / "extract" / "name-tables.py"
+    )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     for path in module.stale():
-        fail(f"{path.relative_to(REPO)}: a name table is stale; run scripts/extract/name-tables.py")
+        fail(f"{path.relative_to(REPO)}: a name table is stale; run mechcore-tools/scripts/extract/name-tables.py")
 
 
 def check_catalogs(fail):
     """The single active GAME_VERSION catalog shards and compat manifests exist under catalogs/."""
-    if str(REPO / "scripts") not in sys.path:
-        sys.path.insert(0, str(REPO / "scripts"))
+    tools_scripts = str(REPO / "mechcore-tools" / "scripts")
+    if tools_scripts not in sys.path:
+        sys.path.insert(0, tools_scripts)
     import build_data
 
     version = (REPO / "GAME_VERSION").read_text(encoding="utf-8").strip()
-    builder = REPO / "scripts" / "extract" / "build-catalog.py"
+    builder = REPO / "mechcore-tools" / "scripts" / "extract" / "build-catalog.py"
     if not builder.is_file():
-        fail("catalogs/README.md: scripts/extract/build-catalog.py does not exist")
+        fail("catalogs/README.md: mechcore-tools/scripts/extract/build-catalog.py does not exist")
     tracked = {
         p
         for p in subprocess.run(
@@ -278,8 +284,9 @@ def check_catalogs(fail):
 
 def check_player_hud_assets(fail):
     """Player HUD JSON assets cover every entity in catalogs/ and resolve every image key."""
-    if str(REPO / "scripts") not in sys.path:
-        sys.path.insert(0, str(REPO / "scripts"))
+    tools_scripts = str(REPO / "mechcore-tools" / "scripts")
+    if tools_scripts not in sys.path:
+        sys.path.insert(0, tools_scripts)
     import build_data
 
     if not (REPO / "catalogs" / "meta.json").is_file():

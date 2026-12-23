@@ -15,8 +15,6 @@ libc.workspace = true
 mechcore-document = { workspace = true, features = ["convert"] }
 mechcore-engine.workspace = true
 mechcore-mcfr.workspace = true
-mechcore-protocol.workspace = true
-mechcore-simulation = { workspace = true, features = ["parallel"] }
 pprof = { version = "0.15", default-features = false, features = ["flamegraph"] }
 rayon.workspace = true
 rusqlite = { version = "0.40.2", features = ["bundled", "hooks", "functions"] }

@@ -11,11 +11,11 @@ use std::{
     sync::atomic::AtomicBool,
 };
 
-use mechcore_document::r#match::{Action, MatchFormat, TurnActions};
 use mechcore_engine::{
-    ActActions, AdvanceOptions, ComputedRound, DocumentKind, Error, PreparedSession, Result,
-    RoundSpec, Side, StateContext, TimelineEventPayload, catalog, compute_round, identify,
-    prepare_session, preview_layout, timeline_from_recording,
+    ActActions, Action, AdvanceOptions, ComputedRound, DocumentKind, Error, MatchFormat,
+    PreparedSession, Result, RoundSpec, Side, StateContext, TimelineEventPayload, TurnActions,
+    catalog, compute_round, fight_to_json, identify, parse_layout, prepare_session, preview_layout,
+    timeline_from_recording,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -440,8 +440,7 @@ impl WasmWorkbench {
     }
 
     fn preview_layout_json(layout_json: &str) -> Result<String> {
-        let layout =
-            mechcore_document::parse_yaml(layout_json.as_bytes()).map_err(Error::refused)?;
+        let layout = parse_layout(layout_json.as_bytes())?;
         let cancel = AtomicBool::new(false);
         let preview = preview_layout(layout, &cancel)?;
         serde_json::to_string(&preview)
@@ -471,9 +470,8 @@ impl WasmWorkbench {
             .map_err(Error::failed)?;
         let fight = advanced
             .fight
-            .map(|f| mechcore_document::fight::to_json_value(f, MatchFormat::Expanded))
-            .transpose()
-            .map_err(Error::failed)?;
+            .map(|f| fight_to_json(f, MatchFormat::Expanded))
+            .transpose()?;
         let timeline = advanced
             .recording
             .as_ref()

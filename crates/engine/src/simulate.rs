@@ -4,7 +4,10 @@ use std::sync::atomic::AtomicBool;
 
 use mechcore_document::{Fight, Layout};
 use mechcore_mcfr::MemoryRecording;
-use mechcore_simulation::{ObservationPlan, Parallelism, Record, SimulationResult};
+pub use mechcore_simulation::{
+    DivergentTick, ObservationPlan, Parallelism, Phases, Record, SimulationComparison,
+    SimulationOptions, SimulationProfile, SimulationResult, SlowestStep, TimelineSummary,
+};
 use serde_json::{Value, json};
 
 use crate::{
@@ -20,6 +23,24 @@ pub struct ObservationOutput {
     pub stop: Value,
     pub settled: bool,
     pub collect: serde_json::Map<String, Value>,
+}
+
+/// Simulates `layout` according to `record` and `options`, mapping simulator
+/// refusals and cancellation onto [`crate::Error`].
+///
+/// # Errors
+///
+/// Returns [`crate::error::ErrorKind::Cancelled`] if cancelled,
+/// [`crate::error::ErrorKind::Refused`] if the build mismatches, the layout is
+/// invalid, or the simulator refuses an unmodeled mechanic.
+pub fn simulate(
+    layout: &Layout,
+    record: Record<'_>,
+    options: &SimulationOptions<'_>,
+) -> Result<SimulationResult> {
+    require_current_build(Some(&layout.game_build))?;
+    mechcore_simulation::simulate(layout, record, options)
+        .map_err(|error| Error::from_simulation(&error))
 }
 
 /// Simulates `layout` to completion and returns its settled [`Fight`],
@@ -43,33 +64,47 @@ pub fn fight_outcome(layout: Layout, cancel: &AtomicBool) -> Result<Fight> {
     outcome::observed(layout, evidence, observation.tick)
 }
 
-/// Simulates `layout` to completion in memory and returns both the
-/// [`SimulationResult`] and its [`MemoryRecording`].
+/// Simulates `layout` to completion in memory with cooperative cancellation and
+/// returns both the [`SimulationResult`] and its [`MemoryRecording`].
 ///
 /// # Errors
 ///
-/// Returns [`crate::error::ErrorKind::Refused`] when the build mismatches or
-/// the simulator refuses an unmodeled mechanic, or
+/// Returns [`crate::error::ErrorKind::Cancelled`] if `cancel` is triggered,
+/// [`crate::error::ErrorKind::Refused`] when the build mismatches or the
+/// simulator refuses an unmodeled mechanic, or
 /// [`crate::error::ErrorKind::Failed`] if no recording was produced.
 pub fn simulate_recording(
     layout: &Layout,
     seed: Option<i32>,
     parallelism: Parallelism,
+    cancel: &AtomicBool,
 ) -> Result<(SimulationResult, MemoryRecording)> {
-    require_current_build(Some(&layout.game_build))?;
-    let input = mechcore_simulation::SimulationInput::from_projection(
-        std::path::Path::new("<engine>"),
-        layout.clone(),
-    )
-    .map_err(|error| Error::from_simulation(&error))?;
-    let mut result = input
-        .run(Record::Memory, seed, parallelism)
-        .map_err(|error| Error::from_simulation(&error))?;
+    let options = SimulationOptions::default()
+        .with_seed(seed)
+        .with_parallelism(parallelism)
+        .with_cancel(cancel);
+    let mut result = simulate(layout, Record::Memory, &options)?;
     let recording = result
         .recording
         .take()
         .ok_or_else(|| Error::failed("the simulator kept no recording of the fight"))?;
     Ok((result, recording))
+}
+
+/// Simulates the layout embedded in an MCFR and compares canonical ticks
+/// directly without creating another recording.
+///
+/// # Errors
+///
+/// Returns [`crate::error::ErrorKind::Cancelled`] if cancelled, or
+/// [`crate::error::ErrorKind::Refused`] on build mismatch or simulation refusal.
+#[cfg(feature = "archive")]
+pub fn compare_recording(
+    recording: &mechcore_mcfr::McfrReader,
+    cancel: &AtomicBool,
+) -> Result<SimulationComparison> {
+    mechcore_simulation::compare_recording(recording, Some(cancel))
+        .map_err(|error| Error::from_simulation(&error))
 }
 
 /// Computes the zero-tick pre-search deployment preview for `layout` without

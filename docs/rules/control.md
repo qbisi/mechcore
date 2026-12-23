@@ -349,25 +349,25 @@ the shield does not count against the turn.
 - A Hacker turns a Spider Mine, which stays in its formation, and its death
   is not handed back, so the Crawlers locked on it hold the lock for a tick:
   replay 2324_20260925--134259672 round 5, ticks 122 and 156, fought by the
-  game with `scripts/corpus/match-replays.py`.
+  game with `mechcore-tools/scripts/corpus/match-replays.py`.
 - A turned Spider Mine's statistics, the damage it has taken, move to red's
   side with it: replay 2324_20260925--134259672 round 5, tick 122, fought by
-  the game with `scripts/corpus/match-replays.py`.
+  the game with `mechcore-tools/scripts/corpus/match-replays.py`.
 - A blue Crawler turned and killed on red's side stays in blue's tree where
   it died, and hands its formation a share of later kills near it: replay
   2324_20260925--134259672 round 5, ticks 385 and 494, fought by the game
-  with `scripts/corpus/match-replays.py`; recorded in
+  with `mechcore-tools/scripts/corpus/match-replays.py`; recorded in
   `tests/corpus/134259672-r5.yaml`.
 - A blue Crawler a Hacker turned updates after every red unit: replay
   2324_20260925--134259672 round 5, tick 161, fought by the game with
-  `scripts/corpus/match-replays.py`.
+  `mechcore-tools/scripts/corpus/match-replays.py`.
 - A red Crawler whose prepared winner, its own lock, was turned searches
   again with a `Select` and takes the nearer of two blue Crawlers as they
   stand after blue's update: replay 2324_20260925--134259672 round 5, tick
-  210, fought by the game with `scripts/corpus/match-replays.py`.
+  210, fought by the game with `mechcore-tools/scripts/corpus/match-replays.py`.
 - A blue Tarantula turned while its shot flies kills the red Mustang it
   fired at: replay 2324_20260925--134259672 round 5, tick 366, fought by the
-  game with `scripts/corpus/match-replays.py`.
+  game with `mechcore-tools/scripts/corpus/match-replays.py`.
 
 ### Read
 

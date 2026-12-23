@@ -7,7 +7,7 @@
 同一份布局同时服务于双后端执行：
 
 - **确定性模拟器**：经共享的 `mechcore-document` 静态编译器校验并编译为执行计划；单位数值按[单位配置契约](../simulation/unit-rules.md)解析，而非写入布局本身。模拟器的可建模闭包窄于真机执行器，遇到尚未覆盖的机制时会按名拒绝而非近似模拟（边界详见[表达边界与未覆盖范围](#表达边界与未覆盖范围)）。
-- **原生游戏执行**：既可通过[合成原生回放](#合成原生回放grbr)（`convert <layout.yaml> --to grbr` 或 `convert --to mcfr --backend game`）交由真机按单回合回放直跑录制，也可由实时训练场[执行器](../adapter/adapter.md)分阶段构建并校验。
+- **原生游戏执行**：可通过[合成原生回放](#合成原生回放grbr)将布局交由真机按单回合回放执行。
 
 与本格式族其余文档的分工：
 
@@ -77,11 +77,10 @@ red:
 
 ### 种子与地图
 
-- **`map_id`**：选择原生 `MatchSetting` 地图（例如 `1001` 为铁路镇 `MainSceneDesert`，`1021` 为训练基地 `MainSceneMilitaryBase`；详见 [1v1 地图规则](../../rules/map.md)）。缺省时固定选取 `1021`，未知 ID 由原生适配器拒绝。所选地图决定了中立水晶（`FightCrystal`）及对应的 RVO 避障环境，并不蕴含模拟器支持每张地图特有障碍物的语义。
+- **`map_id`**：选择原生 `MatchSetting` 地图（例如 `1001` 为铁路镇 `MainSceneDesert`，`1021` 为训练基地 `MainSceneMilitaryBase`；详见 [1v1 地图规则](../../rules/map.md)）。缺省时固定选取 `1021`，未知 ID 由真机执行器拒绝。所选地图决定了中立水晶（`FightCrystal`）及对应的 RVO 避障环境，并不蕴含模拟器支持每张地图特有障碍物的语义。
 - **`seed`**：可选有符号 32 位整数（`i32`）。**明确拒绝 `0`**——在原生 `set_SystemSeed` 中传入 `0` 代表请求系统随机生成种子，若允许写入文档则同一文件将不再对应唯一确定场景；缺省 `seed` 本身即表达“由执行器生成非零种子”。
 - **`seed` 的调用点覆盖优先级**：`seed` 本质上是战斗参数而非状态属性，布局只为其提供默认值，实际执行时由调用点决定最终取值：
   - `convert --to mcfr` 按「命令行 `--seed` → `layout.seed` → 生成非零随机种子」顺序解析（`--seed 0` 同样拒绝，自动生成也不得取 `0`）；
-  - 实时执行器 `apply_layout` 按「调用参数 `seed` → `layout.seed` → 游戏自动生成」顺序解析；
   - MCFR 录制文件内嵌的 `layout.json` 必须写入最终解析得到的非零 `seed`，缺失 `seed` 的内嵌布局一律拒绝；
   - 导出为单回合[合成原生回放](#合成原生回放grbr)时必须具有明确的 `seed`（缺省则拒绝写出）。
 
@@ -95,7 +94,7 @@ red:
 
 单位仅在“从其他区域移动进入侧翼”时进入 `travelling` 状态，并在经过一场战斗后于下一回合开局解除该标记（转移规则见 [`action.md`](action.md#move_unit)）。第 3 回合起无需从上一回合推演即可描述一个定居在侧翼的 `legacy` 编队——布局服务于**单场战斗的可复现性**而非整场对局的可达性；需要核对历史可达性的工具应在调用本契约之前对照前一回合 `state` 检查。
 
-Schema 本身对 `round` **不设上限**（训练场与排位赛均可超过第 15 回合）。`MAX_STAGED_ROUND = 15` 仅是实时训练场执行器 `apply_layout` 因 55 秒总超时预算而在单局内从第 1 回合逐步推进时的操作上限，不约束静态校验、模拟器或合成原生回放（`record_replay_round`）。
+Schema 本身对 `round` **不设上限**（训练场与排位赛均可超过第 15 回合）。
 
 ---
 
@@ -112,7 +111,7 @@ Schema 中所有坐标对均写作单个 `{x, y}` 映射（`x`、`y` 为精确�
 
 ### 阵营变换与世界坐标映射
 
-编译器与适配器在向原生或模拟内核提交前，按以下规则将阵营局部坐标映射至棋盘基准坐标（即蓝方坐标系）：
+编译器在向原生或模拟内核提交前，按以下规则将阵营局部坐标映射至棋盘基准坐标（即蓝方坐标系）：
 
 ```text
 blue: native(x, y) = local( x,  y)
@@ -258,7 +257,7 @@ recovered: [8]
 - **非传送侧翼约束**：单位只能在回合中跨区移动进入侧翼并处于 `travelling`；因此任何位于侧翼且 `travelling: false` 的编队，其 `source` 必为 `legacy`。
 - **战斗索敌差异（`IsOldUnit`）**：开战瞬间拥有武器且不阻挡的防御建筑选择初始朝向时，只从对方塔、炮台与 `IsOldUnit` 为真的目标（即 `legacy` 编队与 `delivered` 小队，**绝不含 `joined` 编队**）中按评分择优转向，且 `delivered` 小队按位于棋盘原点 `(0, 0)` 参与评分与测角（详见[炮台初始朝向规则](../../rules/turrets.md#as-the-fight-starts-it-faces-the-target-its-selector-scores-best)）。
 - **`recovered`（战地回收索引集）**：按升序记录那些“在回合开启时由军官交付、随即在部署期被战地回收（Field Recovery）收回”的小队 `index`。这些小队在开战时已不在场上，不写入 `units`、索引与 `units[].index` 严格互斥且须落在 `delivered` 索引区间内，供[合成原生回放](#合成原生回放grbr)在回合决策中精确复现。
-- **捕获与实时训练场差异**：从回放回合开局采集时，第 1 回合依 `MechTeam.IsOldUnit` 区分（真实先遣队为 `joined`，合成快照可含 `legacy`），第 2 回合起依开局分配器、军官交付事件与新购操作区分。实时训练场执行器 `apply_layout` 只能在当前回合动态添加单位，故拒绝包含 `legacy` 或 `delivered` 的布局（请改用合成原生回放执行）。
+- **回放开局采集**：从回放回合开局采集时，第 1 回合依 `MechTeam.IsOldUnit` 区分（真实先遣队为 `joined`，合成快照可含 `legacy`），第 2 回合起依开局分配器、军官交付事件与新购操作区分。
 
 ### 编队（`units`）
 
@@ -332,7 +331,7 @@ battle_skills:
 
 ## 合成原生回放（GRBR）
 
-`mechcore convert <layout.yaml> --to grbr <replay.grbr>` 与 `convert <layout.yaml> --to mcfr --backend game` 将单份布局编写为真机可直接运行的 `.grbr` 文件，由适配器 [`record_replay_round`](../adapter/adapter.md#record_replay_round) 载入指定回合开打并录制 MCFR；`convert <synthetic.grbr> --to layout` 则可将该规范合成回放无损还原回 `layout`。
+`mechcore convert <layout.yaml> --to grbr <replay.grbr>` 将单份布局写为真机可执行的单回合回放；`convert <synthetic.grbr> --to layout` 则可将该规范合成回放无损还原回 `layout`。
 
 该机制利用了原生回放的核心特性：游戏回放某一回合时，直接从该回合记录的 `PlayerRoundRecord` 快照开场，再顺序执行该回合的动作指令，而不重跑此前所有回合。因此合成回放只需在目标回合构建出与布局等效的快照与还原决策（`source`、经验、`travelling` 状态、装备、能源塔激活与战场技能释放），**不伪造历史购置或部署轨迹**。真实对局 `.grbr` 读取规则与投影边界顺序警示（如 Stealth Cloak / Aerial Mode）见 [`match.md`](match.md#1-原生回放转对局convert---to-match)。
 
@@ -414,20 +413,6 @@ battle_skills:
 5. 下一回合即将触发军官交付小队，但本回合 `joined` 编队存在跳号空洞（导致分配器滞后冲突）；
 6. `joined` 或 `delivered` 编队携带了既非 0、又不是 `level < 9` 满经验条的 `exp` 值；
 7. 某项单位科技在当前构建下查不到对应归属单位。
-
----
-
-## 执行器应用保证
-
-任何向真机执行布局的模块（具体协议见 [`adapter.md`](../adapter/adapter.md)）必须满足下列闭环不变量：
-
-1. **初始前置校验**：实时训练场入口必须处于干净确定的第 1 回合开局部署阶段，`round` 满足侧翼/传送规则，且禁止向该仅支持回合内加兵的路径提交含 `legacy` 或 `delivered` 的布局。
-2. **明确双边选边**：双方均须成功建立并可被适配器显式选边操控。
-3. **变更前静态全检**：在发送任何写动作前，完成所有类型、专属字段、局部坐标、技能点列长度、足迹网格对齐与碰撞校验；释放战场技能前须先通过运行时 `GetEffectPositionCount()` 与原生 `CanReleaseCommanderSkill` 核查。
-4. **有序突变**：每个数组内部严格按文档声明序推进变更；所有滞留战场技能均在装置之后、任何本回合技能释放之前安装（滞留护盾先于滞留油田）。
-5. **逐操作权威回读**：每一步写操作后均执行原生只读回读核验。
-6. **零重试快速失败**：任何拒收、目录缺失、双塔歧义、传输报错或回读偏差立即中止并报告精确上下文（单位报 `name` 与 `position`，战场技能报 `name` 与有序点列或滞留物），绝不静默重试。
-7. **完整期望态语义**：布局定义完整目标局面而非增量补丁；执行器须从空白对局起步或证明未声明状态处于基准零位，绝不悄然保留上一份布局残留的军官、科技、塔等级或能量塔技能。
 
 ---
 

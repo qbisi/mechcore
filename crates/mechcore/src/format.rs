@@ -3,7 +3,7 @@
 use std::fs;
 
 use crate::cli::{Args, Failure, Outcome, Verdict};
-use crate::kind::Kind;
+use crate::kind::{Kind, KindExt};
 
 /// Writes the document in its normal form, on standard output or in place
 /// with `--write`.

@@ -123,6 +123,7 @@ pub struct CompiledCatalog {
     pub tower_cards: TowerCardCatalog,
     pub skill_presentations: BTreeMap<String, SkillPresentation>,
     pub exit_time_rates: BTreeMap<i32, (String, f64)>,
+    catalog_json_cache: OnceLock<serde_json::Value>,
 }
 
 impl fmt::Debug for CompiledCatalog {
@@ -504,7 +505,23 @@ impl CompiledCatalog {
             tower_cards,
             skill_presentations,
             exit_time_rates,
+            catalog_json_cache: OnceLock::new(),
         })
+    }
+
+    /// Exports this catalog's lossless [`BuildCatalog`] as cached JSON.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if serialization fails.
+    pub fn export_json(&self) -> Result<serde_json::Value, String> {
+        if let Some(cached) = self.catalog_json_cache.get() {
+            return Ok(cached.clone());
+        }
+        let value = serde_json::to_value(self.raw.as_ref())
+            .map_err(|error| format!("cannot serialize build catalog: {error}"))?;
+        let _ = self.catalog_json_cache.set(value.clone());
+        Ok(value)
     }
 
     // ---- Entity lookups ----
@@ -750,9 +767,21 @@ impl CompiledCatalog {
     }
 }
 
+/// Returns the cached lossless [`BuildCatalog`] JSON for the requested `build`
+/// (defaulting to `GAME_VERSION` when `None`).
+///
+/// # Errors
+///
+/// Fails closed if `build` mismatches `GAME_VERSION` or serialization fails.
+pub fn catalog_json(build: Option<&str>) -> Result<serde_json::Value, String> {
+    crate::economy::require_current_build(build)?;
+    CompiledCatalog::embedded()?.export_json()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::build_catalog::SCHEMA_VERSION;
 
     #[test]
     fn compiled_catalog_covers_all_player_presentation_and_semantic_bindings() {
@@ -770,5 +799,41 @@ mod tests {
         assert_eq!(catalog.research_limit(29), 6);
         assert_eq!(catalog.research_limit(2002), 6);
         assert_eq!(catalog.research_limit(2), 4);
+    }
+
+    #[test]
+    fn exported_catalog_json_matches_build_catalog_without_rev() {
+        let value = catalog_json(None).expect("catalog builds cleanly");
+        let obj = value.as_object().expect("catalog is a JSON object");
+
+        // No mechcore git revision / version field.
+        assert!(!obj.contains_key("version"));
+        assert_eq!(value["schema_version"], SCHEMA_VERSION);
+        assert_eq!(value["build"], crate::game_build());
+        assert_eq!(value["constants"]["tick_rate"], 20);
+        assert_eq!(value["constants"]["max_fight_ticks"], 2360);
+
+        // Lossless round-trip back to BuildCatalog.
+        let parsed: BuildCatalog =
+            serde_json::from_value(value).expect("exported catalog parses as BuildCatalog");
+        assert_eq!(parsed.units.len(), 35);
+        assert_eq!(parsed.constructions.len(), 3);
+        assert_eq!(parsed.contraptions.len(), 3);
+        assert_eq!(parsed.commander_skills.len(), 25);
+        assert_eq!(parsed.equipments.len(), 26);
+        assert_eq!(parsed.officers.len(), 104);
+        assert_eq!(parsed.blueprints.len(), 7);
+        assert_eq!(parsed.energy_tower_skills.len(), 5);
+        assert_eq!(parsed.advance_teams.len(), 29);
+        assert_eq!(
+            parsed
+                .unit_reinforcements
+                .iter()
+                .filter(|card| !card.retired)
+                .count(),
+            497
+        );
+        assert_eq!(parsed.unit_reinforcements.len(), 537);
+        assert!(catalog_json(Some("0.0.0.0.1")).is_err());
     }
 }

@@ -13,8 +13,6 @@
 //! a scene can install. With the `convert` feature, the `record` and `convert`
 //! modules read a replay into a match.
 
-use serde::{Deserialize, Serialize};
-
 mod board;
 pub mod build_catalog;
 pub mod catalog;
@@ -23,18 +21,20 @@ pub mod compiled_catalog;
 #[cfg(feature = "convert")]
 pub mod convert;
 pub mod coverage;
+pub mod diff;
 pub mod economy;
 pub mod experience;
 pub mod fight;
 pub mod fixed;
 mod grbr;
+pub mod kind;
 pub mod landing;
 pub mod layout;
 pub mod layout_replay;
-pub mod ledger;
+pub(crate) mod ledger;
 pub mod r#match;
 pub mod match_replay;
-pub mod mobility;
+pub(crate) mod mobility;
 pub mod names;
 pub mod normalize;
 pub mod opening;
@@ -44,6 +44,7 @@ pub mod reactor_damage;
 #[cfg(feature = "convert")]
 pub mod record;
 pub mod reinforcement;
+pub mod rules;
 pub mod skill_effects;
 mod spelling;
 pub mod standalone;
@@ -58,7 +59,7 @@ pub use catalog::{
     construction_type_from_id, contraption_type_from_id, unit_type_from_id,
 };
 pub use compile::{BattleSkill, Placement, Plan, SidePlan, compile, compile_layout};
-pub use compiled_catalog::CompiledCatalog;
+pub use compiled_catalog::{CompiledCatalog, catalog_json};
 pub use economy::{game_build, git_rev, version};
 pub use fight::{
     ConstructionOutcome, Fight, FightHash, FightKind, FightOutcome, InterceptorOutcome,
@@ -67,6 +68,7 @@ pub use fight::{
     SummonOutcome, TowerName, TowerOutcome, Trajectory, UnitOutcome, UnitOutcomeStats,
 };
 pub use grbr::{GrbrRoundRetained, GrbrStanding, retained_from_grbr_round, rotate_oil_grid_rows};
+pub use kind::{DocumentKind, GRBR_HEADER, MCFR_HEADER, ReadFileError, identify, read_file};
 pub use layout::{
     BattleSkillEntry, BattleSkillRelease, ContraptionPlacement, Experience,
     FIGHT_VISIBLE_ENERGY_TOWER_SKILLS, Layout, MAX_TOWER_STRENGTHEN_LEVEL,
@@ -74,15 +76,10 @@ pub use layout::{
     SHIELD_AIRDROP_SKILL, Side, Standing, StaticPlacement, TOWER_COUNT, Techs, UnitPlacement,
     UnitSource, canonical_embedded_yaml, canonical_yaml, parse_embedded_yaml, parse_yaml,
 };
-
-/// The document tag read by [`Layout`]. A match carries much of the same
-/// data, so the reader checks the tag before interpreting the fields.
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum DocumentKind {
-    Layout,
-    Match,
-}
+pub use rules::{
+    BoardGeometry, ShopPrice, SideDeployer, battle_skill_area_legal, evaluate_match_result,
+    formation_upgrade_price, unit_shop_price, validate_battle_skill_area,
+};
 
 #[cfg(test)]
 mod tests {
