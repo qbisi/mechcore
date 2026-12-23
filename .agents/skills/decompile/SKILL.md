@@ -17,22 +17,26 @@ python3 mechcore-tools/scripts/decomp/decompile.py
 ```
 
 - `decompile.py` reads the build number and Unity version from the game's
-  `Info.plist`, downloads any missing tool into `work/tools/` (Cpp2IL and
-  AssetRipper, pinned by version and SHA-256), and writes
-  `work/decomp/<build>/`: `cpp2il/IsilDump`, `cpp2il/DiffableCs`,
-  `config-data-container.json`, `game-manifest.json`, `index.sqlite`.
-  It takes about six minutes, most of it AssetRipper loading the game.
-- A step whose output exists is skipped. `--force isil,cs,config,...` redoes
-  named steps; `--game PATH` or `MECHABELLUM_APP` points at another install.
+  `Info.plist`, downloads any missing tool into `work/tools/` (Cpp2IL,
+  Il2CppDumper, zword, and AssetRipper, pinned by version and SHA-256), and
+  writes `work/decomp/<build>/`: `cpp2il/DiffableCs`, `il2cppdumper/`,
+  `zword/`, `zword-manifest.json`, `config-data-container.json`,
+  `game-manifest.json`, `index.sqlite` (and imports the arm64 slice into the
+  shared `work/decomp/zword-store-0.2.4/`).
+  Most of the runtime is AssetRipper loading the game.
+- A step whose output exists is skipped. `--force cs,zword,config,...` redoes
+  named steps (`dylib`, `cs`, `zword`, `config`, `manifest`, `index`, or `all`);
+  `--game PATH` or `MECHABELLUM_APP` points at another install.
 - One version is one directory. Steam can ship new files under the same
   `CFBundleShortVersionString` without touching the rules; the script refuses
   a directory whose `game-manifest.json` was made from other files, and
   `--force all` replaces it. The manifest records Steam's `buildid` as the
   directory's provenance.
 
-Do not change the fixed choices the script's docstring lists (the x86_64
-slice, the Cpp2IL processors, the stripped attribute lines, loading the
-whole `.app`). They keep two builds' dumps comparable line by line.
+Do not change the fixed choices the script's docstring lists (x86_64 for
+`DiffableCs`, arm64 for `Il2CppDumper` + `zword`, the Cpp2IL processors, the
+stripped attribute lines, loading the whole `.app`). They keep two builds'
+dumps comparable line by line.
 
 ## See what changed
 

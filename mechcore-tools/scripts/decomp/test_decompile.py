@@ -4,9 +4,11 @@ Run: python3 scripts/decomp/test_decompile.py
 """
 
 import importlib.util
+import json
 import os
 from pathlib import Path
 import signal
+import sqlite3
 import subprocess
 import tempfile
 import unittest
@@ -142,6 +144,45 @@ class RipperLifetime(unittest.TestCase):
         self.assertEqual(caught.exception.code, 128 + signal.SIGTERM)
         self.assertIsNotNone(server.process.returncode)
         self.assert_clean()
+
+
+class CSharpCallIndexTests(unittest.TestCase):
+    def test_step_index_reads_diffable_cs_calls_without_isil(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            stub = out / "cpp2il/DiffableCs/GRFight/GameRiver/Fight/Demo.cs"
+            stub.parent.mkdir(parents=True)
+            stub.write_text(
+                "namespace GameRiver.Fight;\n\n"
+                "public class Demo\n{\n"
+                "\t[CallerCount(Count = 0)]\n"
+                "\t[Calls(Type = typeof(Helper), Member = \"Run\", ReturnType = typeof(void))]\n"
+                "\t[Calls(Type = typeof(GameRiver.ListPool`1<System.Object>), Member = \"Get\", ReturnType = typeof(void))]\n"
+                "\tpublic void Tick() { }\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            helper = out / "cpp2il/DiffableCs/GRFight/GameRiver/Fight/Helper.cs"
+            helper.write_text(
+                "namespace GameRiver.Fight;\n\n"
+                "public class Helper\n{\n"
+                "\tpublic void Run() { }\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            decompile.step_index(out, {"build": "test"}, {})
+            conn = sqlite3.connect(out / "index.sqlite")
+            try:
+                calls = conn.execute(
+                    "SELECT target_label, resolution FROM calls ORDER BY target_label"
+                ).fetchall()
+                schema = json.loads(
+                    conn.execute("SELECT value FROM metadata WHERE key = 'schema'").fetchone()[0]
+                )
+            finally:
+                conn.close()
+            self.assertEqual(schema, "unity-decomp-index/v2")
+            self.assertEqual(calls, [("Helper.Run", "resolved"), ("ListPool`1.Get", "external")])
 
 
 if __name__ == "__main__":
