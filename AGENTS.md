@@ -48,8 +48,8 @@ Research runs one question at a time, on a branch of this repository. These
 rules hold whoever does it:
 
 - **One game, shared by turns.** `mechcore-tools convert`,
-  `mechcore-tools verify`, `mechcore-tools game record` and
-  `mechcore-tools/scripts/record-fights.py` join the running game, or start
+  `mechcore-tools fixtures run` and `mechcore-tools game record`
+  share the running game, or start
   one, and each recording waits its turn in the game's line beside every other
   session's. Start it directly, without asking another session first:
   `mechcore-tools/docs/adapter.md` says how turns and levels are decided, and

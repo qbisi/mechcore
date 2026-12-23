@@ -2,9 +2,9 @@ mod acquire;
 mod adapter;
 mod cli;
 mod convert;
+mod fixtures;
 mod game;
 mod session;
-mod verify;
 
 pub(crate) use mechcore_mcfr::outcome;
 
@@ -18,10 +18,10 @@ fn usage(program: &str) {
     eprintln!(
         "       {program} convert <file> --to <mcfr|fight> <out> [--seed <i32>] [--round <n>] [--instrument <c,...>] [--level <0-4>] [--force] [--expanded] [--format json|yaml|text]"
     );
-    eprintln!("       {program} verify [--update] [--level <0-4>] [--mechcore <path>] [<file>...]");
-    eprintln!();
-    eprintln!("verify reads paths from stdin when no files are given.");
-    eprintln!("All operations run against the live game through the in-process Adapter.");
+    eprintln!(
+        "       {program} fixtures <plan|run|retry|status|review|apply> [--all | <paths>...] [--json]"
+    );
+    eprintln!("See mechcore-tools/docs/cli.md for cache, approval and publication options.");
 }
 
 fn main() -> ExitCode {
@@ -44,7 +44,7 @@ fn dispatch(command: &str, arguments: Args) -> Option<Outcome> {
     Some(match command {
         "game" => game::run(arguments),
         "convert" => convert::run(arguments),
-        "verify" => verify::run(arguments),
+        "fixtures" => fixtures::run(arguments),
         _ => return None,
     })
 }

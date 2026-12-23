@@ -126,7 +126,7 @@ pub(crate) fn record_attached(record: Record, force: bool, level: u8) -> Outcome
 
 /// How a game is launched for requests that find none: no window and no
 /// network, which is all a fight fought from a file needs.
-const JOB_LAUNCH: Launch = Launch {
+pub(crate) const JOB_LAUNCH: Launch = Launch {
     headless: true,
     offline: true,
 };
@@ -146,7 +146,7 @@ pub(crate) fn with_game<T>(
 }
 
 /// Runs `work` against a game acquired as `mode` says, and leaves it.
-fn with_session<T>(
+pub(crate) fn with_session<T>(
     mode: Mode,
     level: u8,
     work: impl AsyncFnOnce(&Arc<Session>) -> T,

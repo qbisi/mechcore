@@ -207,6 +207,17 @@ command exits 1. A file that cannot be read, names no kind, or is of a kind
 
 Verification leaves input files unchanged. Pinned results come from the game.
 
+`verify --worker` keeps one offline worker on a JSON-lines stream. It emits
+a greeting with `protocol` (1) and `build`, then one response per request until
+EOF. Each request gives an `input` path to a seeded fight or layout.
+`op: simulate` takes a fresh `output` path, writes one simulator MCFR and
+answers with `valid: true`. `op: compare` takes `game` and `simulator` MCFR
+paths. A fight returns the candidate fields described below. A layout checks
+the pair against its projection, context, producers, identities and hashes
+and returns `kind: layout` with no candidate. A refused request answers with
+an `error` string and the stream continues. A producer mismatch in results
+also identifies the differing `field` and optional `first_tick` in `divergence`.
+
 `verify --candidate <fight>` checks one `source: game` template for the
 binary's game build. Its `template` object gives `game_build`, `mcfr_format`,
 `hash_profile` and `sql_blake3`, the lowercase hexadecimal BLAKE3 digest of

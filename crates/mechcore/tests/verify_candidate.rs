@@ -1,6 +1,11 @@
 //! Synthetic pairs test the provenance gate without a game or fixture pins.
 
-use std::{fs, path::Path, process::Command};
+use std::{
+    fs,
+    io::{BufRead, BufReader, Write},
+    path::Path,
+    process::{Command, Stdio},
+};
 
 mod support;
 use mechcore_mcfr::{
@@ -157,4 +162,130 @@ fn refuses_non_game_templates_and_mismatched_recordings() {
         );
         fs::remove_file(game).unwrap();
     }
+}
+
+struct WorkerClient {
+    child: std::process::Child,
+    stdin: std::process::ChildStdin,
+    stdout: BufReader<std::process::ChildStdout>,
+}
+
+impl WorkerClient {
+    fn start() -> (Self, Value) {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_mechcore"))
+            .args(["verify", "--worker"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let stdin = child.stdin.take().unwrap();
+        let stdout = BufReader::new(child.stdout.take().unwrap());
+        let mut client = Self {
+            child,
+            stdin,
+            stdout,
+        };
+        let hello = client.read();
+        (client, hello)
+    }
+
+    fn read(&mut self) -> Value {
+        let mut line = String::new();
+        assert!(
+            self.stdout.read_line(&mut line).unwrap() > 0,
+            "worker closed early"
+        );
+        serde_json::from_str(&line).unwrap()
+    }
+
+    fn ask(&mut self, request: &Value) -> Value {
+        writeln!(self.stdin, "{request}").unwrap();
+        self.read()
+    }
+
+    fn ask_raw(&mut self, line: &str) -> Value {
+        writeln!(self.stdin, "{line}").unwrap();
+        self.read()
+    }
+
+    fn finish(mut self) {
+        drop(self.stdin);
+        let status = self.child.wait().unwrap();
+        assert!(status.success(), "{status}");
+    }
+}
+
+#[test]
+fn worker_handles_simulate_compare_layout_probe_and_recovers_from_errors() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let fight_path = dir.join("fight.yaml");
+    fs::write(&fight_path, TEMPLATE).unwrap();
+    let layout_path = dir.join("probe.layout.yaml");
+    fs::write(
+        &layout_path,
+        "kind: layout\nseed: -7\nround: 1\nblue:\n  units: [{name: marksman, index: 0, position: {x: 0, y: -50}, source: joined}]\nred:\n  units: [{name: marksman, index: 0, position: {x: 0, y: -50}, source: joined}]\n",
+    )
+    .unwrap();
+
+    let (mut worker, hello) = WorkerClient::start();
+    assert_eq!(hello["protocol"], 1);
+    assert_eq!(hello["build"], mechcore_document::game_build());
+
+    // 1. op: simulate produces a fresh simulator MCFR.
+    let sim_out = dir.join("sim-out.mcfr");
+    let sim_reply = worker.ask(&json!({"op": "simulate", "input": fight_path, "output": sim_out}));
+    assert_eq!(sim_reply["valid"], true, "{sim_reply}");
+    assert!(sim_out.is_file());
+
+    // 2. Refusing an existing output path or invalid JSON keeps the stream alive.
+    let refused = worker.ask(&json!({"op": "simulate", "input": fight_path, "output": sim_out}));
+    assert!(refused["error"].is_string() && refused["divergence"].is_null());
+    assert!(worker.ask_raw("{not json")["error"].is_string());
+
+    // 3. op: compare on a matching synthetic fight pair yields a candidate.
+    let game_mcfr = dir.join("game.mcfr");
+    let sim_mcfr = dir.join("sim.mcfr");
+    recording(&game_mcfr, Producer::Game, -7, 2000, 1);
+    recording(&sim_mcfr, Producer::Simulator, -7, 2000, 1);
+    let fight_reply = worker.ask(&json!({
+        "op": "compare", "input": fight_path, "game": game_mcfr, "simulator": sim_mcfr
+    }));
+    assert!(fight_reply["error"].is_null(), "{fight_reply}");
+    assert!(
+        fight_reply["candidate"]
+            .as_str()
+            .unwrap()
+            .starts_with("# Recording test\n\n")
+    );
+
+    // 4. op: compare on a matching layout probe returns kind: layout with no candidate.
+    let layout_reply = worker.ask(&json!({
+        "op": "compare", "input": layout_path, "game": game_mcfr, "simulator": sim_mcfr
+    }));
+    assert_eq!(layout_reply["valid"], true, "{layout_reply}");
+    assert_eq!(layout_reply["kind"], "layout");
+    assert!(layout_reply.get("candidate").is_none());
+
+    // 5. Divergent pair reports structured divergence and stream stays alive.
+    let diff_game = dir.join("diff-game.mcfr");
+    recording(&diff_game, Producer::Game, -7, 2000, 2);
+    let div_reply = worker.ask(&json!({
+        "op": "compare", "input": fight_path, "game": diff_game, "simulator": sim_mcfr
+    }));
+    assert!(
+        div_reply["error"]
+            .as_str()
+            .unwrap()
+            .contains("content hashes")
+    );
+    assert_eq!(div_reply["divergence"]["field"], "content");
+    assert_eq!(
+        worker.ask(&json!({
+            "op": "compare", "input": layout_path, "game": game_mcfr, "simulator": sim_mcfr
+        }))["valid"],
+        true
+    );
+
+    worker.finish();
 }

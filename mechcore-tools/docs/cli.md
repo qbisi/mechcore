@@ -2,7 +2,7 @@
 
 ## Scope
 
-These commands drive the installed game. Each command acquires a
+Commands that need live capture acquire a
 [session](session.md) under the [Adapter protocol](adapter.md). The protocol
 is versioned because a running game may hold an older library.
 
@@ -36,16 +36,87 @@ to the layout the game read back as the fight began: when the two differ in
 any field, once both are in normal form, the recording is removed and the
 refusal names the fields.
 
-## `verify`
+## `fixtures`
 
-`mechcore-tools verify [--update] [--level <0-4>] [--mechcore <path>] [<file>...]`
+Use the repository root and release builds from both workspaces. The CLI
+discovers tracked `tests/*/*.yaml` through Git and reads the document kind.
+A seeded layout is a capture probe. Only a `source: game` fight can yield
+a replacement. Run names default to `GAME_VERSION`. Use the same `--run NAME`
+throughout a batch. All actions accept `--json` for JSON Lines.
 
-Read paths from stdin when no files are given. Record each fight or MCFR
-again in one game session. Emit one JSON `mechcore.verify-result` per input
-in order, including validity, differences and whether the file was updated.
-`--update` replaces differing files with the game's result. Fight assertions
-are evaluated against the fresh recording by `mechcore query --no-cache`.
-Use `--mechcore` to select the query binary explicitly.
+```sh
+tools=mechcore-tools/target/release/mechcore-tools
+"$tools" fixtures plan --all
+"$tools" fixtures run --all --level 0 --jobs 4
+"$tools" fixtures status
+"$tools" fixtures retry
+"$tools" fixtures review
+"$tools" fixtures review --group GROUP
+"$tools" fixtures review --fixture PATH
+"$tools" fixtures review --accept DIGEST
+"$tools" fixtures review --group GROUP --accept GROUP_DIGEST
+"$tools" fixtures apply --approved
+```
+
+Replace uppercase operands with values from the previous reports. Choose
+individual or group approval after explaining every difference. Approval
+is separate from writing files.
+
+### Plan and run
+
+- `plan` and `run` require `--all` or repository-relative paths. `--fixture PATH`
+  selects one path. `plan` checks inputs, counts matching cache entries and
+  reports a nonzero exit for invalid documents or an installed version
+  mismatch. `--mechcore PATH` overrides `target/release/mechcore` on plan,
+  run, retry and apply.
+- `run` starts at most `--jobs N` persistent offline workers (1–64, default
+  available parallelism clamped to 2–6). A single game connection serves
+  one capture at a time at `--level 0` by default. Eviction requeues the
+  outstanding capture at the same level. `--instrument a,b` selects extra
+  game channels. Use `game status` to inspect the shared queue.
+- `--simulate-only` on plan, run or retry skips the installed game check
+  and all game work. SIMULATED means the worker produced an MCFR. This
+  does not verify the old pin or authorize publication. Give exploratory
+  runs a separate name to keep their status apart from the live batch.
+- `status` reports counts and failures. Select a path to see its recording
+  paths and details. Run progress includes completed jobs, cache hits,
+  cumulative recording bytes and an elapsed-time ETA. For SIM_DIFF inspect
+  the retained pair using `mechcore diff` and `mechcore query`.
+- `retry` selects unfinished, failed, divergent and simulation-only paths
+  from the run. Repeat the intended level, instrumentation and worker options.
+  Rerun `run --all` after changing a producer to check previously successful
+  jobs too. `--force` on run or retry bypasses the selected jobs' caches.
+  Any invalid input, failed job or divergence makes the batch exit nonzero.
+  A successful run can still have candidates awaiting review.
+
+### Evidence and publication
+
+The local `work/fixtures/index.sqlite` ledger uses WAL and a single writer
+lock. Both producers checkpoint independently. Recordings are retained under
+`work/fixtures/recordings/` by BLAKE3 digest. A game key includes the layout
+with seed and round, instruments, installed build files, MCFR format and
+Adapter. The simulator key includes the projection and simulator executable.
+Editing a comment, SQL assertion or `mechcore-tools` CLI code reuses cached
+game recordings. The comparison key binds the original YAML, both recording
+hashes and the offline binary. Cached recordings are rehashed on use. Keep
+this directory local.
+
+The worker checks both producers, builds, layouts, contexts, identities
+and content hashes. For fights it also checks outcomes, trajectories and
+SQL answers, renders the game's answers with the original header and
+queries and reads the YAML back. No simulation is required to publish.
+Layout probes stop at PROBE_OK. Exact matches are UNCHANGED.
+
+`review` groups candidates by topic and change category. These labels
+do not prove causality. Inspect individual members with `--group` or
+`--fixture`. The digest binds the path, original, producer keys, evidence,
+differences and candidate. A group digest binds the ordered membership.
+Only a matching `--accept` records approval. `apply --approved` preflights
+all selected approvals and reruns the pair checks before writing. It
+checks the input digest immediately before each atomic rename and keeps
+permissions. The batch is resumable per file. If interrupted in PUBLISHING,
+repeat `apply --approved`. Check APPLIED counts, review the Git diff and
+run `scripts/check/check-scripts.sh` independently before delivery.
 
 ## `game`
 

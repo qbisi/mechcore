@@ -5,7 +5,7 @@
 This contract defines how a `mechcore-tools` process acquires the running game,
 how it classifies what it finds, and what each classification permits. It is
 the shared contract behind `mechcore-tools game`, `mechcore-tools convert`, and
-`mechcore-tools verify`. Each caller selects one of the acquisition modes in
+`mechcore-tools fixtures`. Each caller selects one of the acquisition modes in
 the [state matrix](#state-matrix).
 
 What happens after acquisition is not here. The socket, its operations and
@@ -153,8 +153,11 @@ starts a game, headless and offline unless `--gui` asks for a window or
 `--online` for the network, answers once it stands at the main menu, and leaves
 it to linger.
 
-`mechcore-tools convert` and `mechcore-tools verify` use `join` to take turns
-in the running game. If none runs they start a headless, offline game.
+`mechcore-tools convert` uses `join` and starts a headless offline game
+if needed. For fresh captures, `mechcore-tools fixtures run` and `retry`
+use `launch` to check the loaded Adapter, sharing one connection across
+the batch. After eviction they leave the game running and rejoin the queue
+at the same level. Cached pairs and offline simulations need no acquisition.
 `mechcore-tools game record --watch` also uses `join`, starting a headless,
 online game when needed. Other standalone game operations, including
 `game record` of the current scene, require a running game.

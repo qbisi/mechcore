@@ -514,7 +514,7 @@ async fn probe_endpoint(endpoint: &Path, level: u8, client: &str) -> Probe {
 }
 
 /// Prefer a development build's sibling, then a distribution's `../lib`.
-fn adapter_dylib() -> Result<PathBuf, Box<Failure>> {
+pub(crate) fn adapter_dylib() -> Result<PathBuf, Box<Failure>> {
     let executable = std::env::current_exe().map_err(|error| {
         Box::new(Failure::new(
             "launch_failed",
@@ -563,7 +563,7 @@ fn game_log_path() -> PathBuf {
 }
 
 /// `MECHCORE_GAME`, then the default Steam location.
-fn game_executable() -> Result<PathBuf, Box<Failure>> {
+pub(crate) fn game_executable() -> Result<PathBuf, Box<Failure>> {
     let mut tried = Vec::new();
     if let Some(configured) = std::env::var_os(GAME_ENV) {
         let path = PathBuf::from(configured);

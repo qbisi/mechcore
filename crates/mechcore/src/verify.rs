@@ -39,6 +39,10 @@ use mechcore_document::fight::FightDifference;
 /// Returns an error when no input is named at all or when the list of paths
 /// cannot be read.
 pub(crate) fn run(mut arguments: Args) -> Outcome {
+    if arguments.flag("--worker")? {
+        arguments.finish()?;
+        return worker();
+    }
     if arguments.flag("--candidate")? {
         let recordings = match (
             arguments.value("--game-recording")?,
@@ -54,8 +58,8 @@ pub(crate) fn run(mut arguments: Args) -> Outcome {
         };
         let path = arguments.path("one fight document")?;
         arguments.finish()?;
-        let report =
-            candidate(&path, recordings).unwrap_or_else(|error| Report::refused(&path, error));
+        let report = candidate(&path, recordings)
+            .unwrap_or_else(|error| Report::refused(&path, error.message));
         write_report(&report)?;
         return Ok(report.valid.into());
     }
@@ -291,13 +295,15 @@ fn answered(
     asserts: &[mechcore_document::fight::Assert],
     recording: &Path,
 ) -> Result<Vec<mechcore_document::fight::Assert>, String> {
+    let mut queries = crate::query::Assertions::default();
     asserts
         .iter()
         .map(|assert| {
             Ok(mechcore_document::fight::Assert {
                 sql: assert.sql.clone(),
                 rows: Some(
-                    crate::query::rows(recording, &assert.sql)
+                    queries
+                        .rows(recording, &assert.sql)
                         .map_err(|failure| failure.reason().to_owned())?,
                 ),
             })
@@ -305,19 +311,45 @@ fn answered(
         .collect()
 }
 
+struct PairError {
+    message: String,
+    divergence: Option<Value>,
+}
+impl From<&str> for PairError {
+    fn from(message: &str) -> Self {
+        message.to_owned().into()
+    }
+}
+impl From<String> for PairError {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            divergence: None,
+        }
+    }
+}
+impl PairError {
+    fn mismatch(message: &str, field: &str, first_tick: Option<u32>) -> Self {
+        Self {
+            message: message.into(),
+            divergence: Some(serde_json::json!({"field":field,"first_tick":first_tick})),
+        }
+    }
+}
+
 /// A batch can check a template and identify its queries before acquiring
 /// the game. The same check runs again when the two recordings are ready.
-fn candidate(path: &Path, recordings: Option<(PathBuf, PathBuf)>) -> Result<Report, String> {
+fn candidate(path: &Path, recordings: Option<(PathBuf, PathBuf)>) -> Result<Report, PairError> {
     let (kind, bytes) = read(path)?;
     if kind != Kind::Fight {
-        return Err("--candidate requires a fight document".to_owned());
+        return Err("--candidate requires a fight document".into());
     }
     let mut document = mechcore_document::fight::parse_yaml(&bytes)?.normalized();
     if document.source != mechcore_document::fight::Source::Game {
-        return Err("--candidate requires source: game".to_owned());
+        return Err("--candidate requires source: game".into());
     }
     if document.game_build != mechcore_document::game_build() {
-        return Err("the fight is for a different game build".to_owned());
+        return Err("the fight is for a different game build".into());
     }
     let sql: Vec<_> = document.asserts.iter().map(|a| &a.sql).collect();
     let queries = serde_json::to_vec(&sql).map_err(|error| error.to_string())?;
@@ -347,7 +379,7 @@ fn candidate(path: &Path, recordings: Option<(PathBuf, PathBuf)>) -> Result<Repo
         let yaml =
             mechcore_document::fight::render_preserving_header(&bytes, recorded.clone(), format)?;
         if mechcore_document::fight::parse_yaml(yaml.as_bytes())?.normalized() != recorded {
-            return Err("the candidate changed when written as YAML".to_owned());
+            return Err("the candidate changed when written as YAML".into());
         }
         // Different profiles never yield comparable hashes. All other
         // changes, including a hash change within a profile, need review.
@@ -368,48 +400,9 @@ fn checked_recordings(
     document: &mechcore_document::Fight,
     game_path: &Path,
     simulator_path: &Path,
-) -> Result<mechcore_document::Fight, String> {
-    use mechcore_mcfr::Producer;
-    let open = |path: &Path, producer: Producer| {
-        let reader = crate::outcome::open(path).map_err(|failure| failure.reason().to_owned())?;
-        if reader.producer() != producer {
-            return Err(format!(
-                "{} must have producer {}",
-                path.display(),
-                producer.as_str()
-            ));
-        }
-        let mut embedded = reader.layout().clone();
-        let mut expected = mechcore_document::fight::project(document);
-        for layout in [&mut embedded, &mut expected] {
-            layout
-                .map_id
-                .get_or_insert(mechcore_document::layout_replay::DEFAULT_MAP_ID);
-        }
-        if let Some(diff) = mechcore_document::diff::layout_differences(expected, embedded)?.first()
-        {
-            return Err(format!(
-                "{} differs from the fight's layout in {}",
-                path.display(),
-                diff.path
-            ));
-        }
-        Ok(reader)
-    };
-    let game = open(game_path, Producer::Game)?;
-    let simulator = open(simulator_path, Producer::Simulator)?;
-    if game.context() != simulator.context()
-        || game.context().match_seed != document.seed
-        || Some(game.context().combat_round) != u32::try_from(document.round).ok()
-    {
-        return Err("the recordings and the fight disagree on context".to_owned());
-    }
-    if game.identities() != simulator.identities() {
-        return Err("the recordings have different identity manifests".to_owned());
-    }
-    if game.hashes() != simulator.hashes() {
-        return Err("the recordings have different content hashes".to_owned());
-    }
+) -> Result<mechcore_document::Fight, PairError> {
+    let layout = mechcore_document::fight::project(document);
+    let (game, simulator) = checked_pair(&layout, game_path, simulator_path)?;
     let read_fight = |reader: &mechcore_mcfr::McfrReader, path: &Path| {
         let mut fight = if document.outcome.is_expanded() {
             crate::outcome::read_expanded(reader).and_then(crate::outcome::Reading::fight_expanded)
@@ -428,15 +421,24 @@ fn checked_recordings(
         || recorded.trajectory != simulated.trajectory
         || recorded.asserts != simulated.asserts
     {
-        return Err(
-            "the recordings give different outcomes, trajectories or assertion rows".to_owned(),
-        );
+        let field = if recorded.outcome != simulated.outcome {
+            "outcome"
+        } else if recorded.trajectory != simulated.trajectory {
+            "trajectory"
+        } else {
+            "asserts"
+        };
+        return Err(PairError::mismatch(
+            "the recordings give different outcomes, trajectories or assertion rows",
+            field,
+            None,
+        ));
     }
     for (index, (before, after)) in document.asserts.iter().zip(&recorded.asserts).enumerate() {
         if after.rows.as_ref().is_some_and(Vec::is_empty)
             && !before.rows.as_ref().is_some_and(Vec::is_empty)
         {
-            return Err(format!("asserts[{index}] unexpectedly returned no rows"));
+            return Err(format!("asserts[{index}] unexpectedly returned no rows").into());
         }
     }
     Ok(recorded)
@@ -577,4 +579,139 @@ impl Report {
             detail: Value::Null,
         }
     }
+}
+
+fn checked_pair(
+    layout: &mechcore_document::Layout,
+    game_path: &Path,
+    simulator_path: &Path,
+) -> Result<(mechcore_mcfr::McfrReader, mechcore_mcfr::McfrReader), PairError> {
+    use mechcore_mcfr::Producer;
+    let open = |path: &Path, producer: Producer| {
+        let reader = crate::outcome::open(path).map_err(|failure| failure.reason().to_owned())?;
+        if reader.game_build() != mechcore_document::game_build() {
+            return Err(format!("{} has the wrong game build", path.display()));
+        }
+        if reader.producer() != producer {
+            return Err(format!(
+                "{} must have producer {}",
+                path.display(),
+                producer.as_str()
+            ));
+        }
+        let mut embedded = reader.layout().clone();
+        let mut expected = layout.clone();
+        for layout in [&mut embedded, &mut expected] {
+            layout
+                .map_id
+                .get_or_insert(mechcore_document::layout_replay::DEFAULT_MAP_ID);
+        }
+        if let Some(diff) = mechcore_document::diff::layout_differences(expected, embedded)?.first()
+        {
+            return Err(format!(
+                "{} differs from the fight's layout in {}",
+                path.display(),
+                diff.path
+            ));
+        }
+        Ok(reader)
+    };
+    let game = open(game_path, Producer::Game)?;
+    let simulator = open(simulator_path, Producer::Simulator)?;
+    if game.context() != simulator.context()
+        || Some(game.context().match_seed) != layout.seed
+        || Some(game.context().combat_round) != u32::try_from(layout.round).ok()
+    {
+        return Err("the recordings and the fight disagree on context".into());
+    }
+    if game.identities() != simulator.identities() {
+        return Err(PairError::mismatch(
+            "the recordings have different identity manifests",
+            "identities",
+            None,
+        ));
+    }
+    if game.hashes() != simulator.hashes() {
+        let first = game
+            .first_divergence(&simulator)
+            .map_err(|e| e.to_string())?;
+        return Err(PairError::mismatch(
+            "the recordings have different content hashes",
+            "content",
+            first,
+        ));
+    }
+    Ok((game, simulator))
+}
+
+// One request and response per line. Reuse the exact same provenance and
+// serialization checks as single-document verification.
+#[derive(serde::Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+enum Job {
+    Simulate {
+        input: PathBuf,
+        output: PathBuf,
+    },
+    Compare {
+        input: PathBuf,
+        game: PathBuf,
+        simulator: PathBuf,
+    },
+}
+
+fn execute(job: Job) -> Result<Value, PairError> {
+    match job {
+        Job::Simulate { input, output } => {
+            let (kind, bytes) = read(&input)?;
+            if !matches!(kind, Kind::Fight | Kind::Layout) || output.exists() {
+                return Err("expected a fight or layout and a fresh output path".into());
+            }
+            let layout =
+                mechcore_document::project::layout_from_document(kind, &bytes, None)?.layout;
+            mechcore_engine::simulate_fight(
+                &layout,
+                mechcore_engine::Record::File(&output),
+                &mechcore_engine::SimulationOptions::default(),
+            )
+            .map_err(|e| e.to_string())?;
+            Ok(serde_json::json!({"valid":true}))
+        }
+        Job::Compare {
+            input,
+            game,
+            simulator,
+        } => {
+            if let (Kind::Layout, bytes) = read(&input)? {
+                let layout = mechcore_document::parse_yaml(&bytes)?;
+                checked_pair(&layout, &game, &simulator)?;
+                return Ok(serde_json::json!({"valid":true,"kind":"layout","differences":[]}));
+            }
+            Ok(candidate(&input, Some((game, simulator)))?.detail)
+        }
+    }
+}
+
+fn worker() -> Outcome {
+    use std::io::{BufRead, Write};
+    let mut out = std::io::stdout().lock();
+    let failure = |e: std::io::Error| Failure::failed(e.to_string());
+    writeln!(
+        out,
+        "{}",
+        serde_json::json!({"build":mechcore_document::game_build(),"protocol":1})
+    )
+    .map_err(failure)?;
+    out.flush().map_err(failure)?;
+    for line in std::io::stdin().lock().lines() {
+        let result = serde_json::from_str(&line.map_err(failure)?)
+            .map_err(|e| PairError::from(e.to_string()))
+            .and_then(execute)
+            .unwrap_or_else(
+                |error| serde_json::json!({"error":error.message,"divergence":error.divergence}),
+            );
+        writeln!(out, "{result}").map_err(failure)?;
+        out.flush().map_err(failure)?;
+    }
+    Ok(true.into())
 }
