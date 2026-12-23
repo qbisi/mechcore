@@ -19,9 +19,8 @@ parameter trimmed so `__this->fields.*` resolves cleanly), decompiles it,
 annotates IL2CPP interface vtable dispatches from `dump.cs`, and caches the
 result under `work/decomp/<build>/zword/c/`.
 
-Requires `dotnet` (`nix profile add nixpkgs#dotnet-runtime_8`) for Il2CppDumper;
-zword and Il2CppDumper are pinned by version and SHA-256 below and fetched into
-`work/tools/` on first use.
+zword, Il2CppDumper and its private .NET runtime are pinned by version and
+SHA-256 below and fetched into `work/tools/` on first use.
 """
 
 from __future__ import annotations
@@ -73,6 +72,14 @@ IL2CPPDUMPER = {
     "url": "https://github.com/Perfare/Il2CppDumper/releases/download/v6.7.46/Il2CppDumper-net6-v6.7.46.zip",
     "sha256": "db9bbbc538e33abfb057c7757ae5d6c1f16a05fdc0d13af8a5a67ea31faaba0c",
     "file": "Il2CppDumper-net6-v6.7.46.zip",
+}
+
+DOTNET = {
+    "name": ".NET Runtime",
+    "version": "8.0.34",
+    "url": "https://builds.dotnet.microsoft.com/dotnet/Runtime/8.0.34/dotnet-runtime-8.0.34-osx-arm64.tar.gz",
+    "sha256": "000fdfe324acbc9175577fbf2b8f57f6e38334546dacdd3ceaf41e94caf1de9c",
+    "file": "dotnet-runtime-8.0.34-osx-arm64.tar.gz",
 }
 
 # Scalar field sizes in il2cpp.h; any other field is a pointer or a value type's `_o`.
@@ -153,11 +160,6 @@ def build_of(app: pathlib.Path) -> str:
     return build
 
 
-def require(program: str, install: str) -> None:
-    if shutil.which(program) is None:
-        fail(f"{program} is not on the path: {install}")
-
-
 def fetch_tool(work: pathlib.Path, tool: dict[str, str]) -> pathlib.Path:
     tools = work / "tools"
     target = tools / tool["file"]
@@ -198,6 +200,21 @@ def zword_binary(work: pathlib.Path | None = None) -> pathlib.Path:
                 tar.extractall(directory, filter="data")
         binary.chmod(0o755)
         stamp.write_text(ZWORD["sha256"] + "\n")
+    return binary
+
+
+def dotnet_binary(work: pathlib.Path) -> pathlib.Path:
+    directory = work / "tools" / DOTNET["file"].removesuffix(".tar.gz")
+    binary = directory / "dotnet"
+    stamp = directory / ".sha256"
+    if binary.is_file() and stamp.is_file() and stamp.read_text().strip() == DOTNET["sha256"]:
+        return binary
+    archive = fetch_tool(work, DOTNET)
+    stamp.unlink(missing_ok=True)
+    with tarfile.open(archive, "r:gz") as tar:
+        tar.extractall(directory, filter="data")
+    binary.chmod(0o755)
+    stamp.write_text(DOTNET["sha256"] + "\n")
     return binary
 
 
@@ -824,15 +841,15 @@ def prepare_build(
             check=True,
         )
 
-    if force or not (dumper_dir / "script.json").is_file() or not (dumper_dir / "il2cpp.h").is_file():
+    if force or not all((dumper_dir / name).is_file() for name in ("script.json", "il2cpp.h", "dump.cs")):
         if app is None or not (app / METADATA).is_file():
             fail(f"no Il2CppDumper output in {dumper_dir} and no game metadata under {app}")
-        require("dotnet", "nix profile add nixpkgs#dotnet-runtime_8")
         say("running Il2CppDumper")
         dumper_dir.mkdir(parents=True, exist_ok=True)
         dll = il2cppdumper(base_work)
+        dotnet = dotnet_binary(base_work)
         subprocess.run(
-            ["dotnet", str(dll), str(slice_path), str(app / METADATA), str(dumper_dir) + "/"],
+            [str(dotnet), str(dll), str(slice_path), str(app / METADATA), str(dumper_dir) + "/"],
             check=True,
             cwd=dumper_dir,
             env=dict(os.environ, DOTNET_ROLL_FORWARD="Major"),
