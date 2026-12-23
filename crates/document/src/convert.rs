@@ -19,7 +19,7 @@ use crate::r#match::{
 use crate::opening::{self, Stream};
 use crate::record::{self, ActionRecord, PlayerData, PlayerRoundRecord};
 use crate::{GrbrStanding, retained_from_grbr_round};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The version a replay's header names: the last component of the game
 /// version `GAME_VERSION` pins, which is how a GRBR carries it (`2324`).
@@ -276,26 +276,27 @@ fn turn(
         side_state(grbr, economy, blue, position, Seat::Blue)?,
         side_state(grbr, economy, red, position, Seat::Red)?,
     ];
-    let [blue_state, red_state] = opened;
+    let [(blue_state, blue_equipment), (red_state, red_equipment)] = opened;
     let mut state = State {
         blue: blue_state,
         red: red_state,
         ..State::default()
     };
     state.set_reinforce_offers(offers);
-    let taken = |player: &record::PlayerRecord, seat, opened| {
+    let taken = |player: &record::PlayerRecord, seat, opened, equipment| {
         actions(
             economy,
             &player.rounds.entries[position],
             seat,
             opened,
+            equipment,
             state.reinforce_offers.as_ref(),
         )
         .map_err(|error| format!("round {round}: {error}"))
     };
     let actions = TurnActions {
-        blue: taken(blue, Seat::Blue, &state.blue)?,
-        red: taken(red, Seat::Red, &state.red)?,
+        blue: taken(blue, Seat::Blue, &state.blue, blue_equipment)?,
+        red: taken(red, Seat::Red, &state.red, red_equipment)?,
     };
     Ok(Turn {
         round,
@@ -642,13 +643,14 @@ fn side_state(
     player: &record::PlayerRecord,
     position: usize,
     seat: Seat,
-) -> Result<SideState, String> {
+) -> Result<(SideState, EquipmentTable), String> {
     let entry = &player.rounds.entries[position];
     let data = &entry.data;
     let round = entry.round;
     shared_income(economy, player, seat)?;
 
-    let formations = formations(data, seat)?;
+    let mut equipment = EquipmentTable::from_snapshot(data)?;
+    let formations = formations_with_equipment(data, seat, &equipment)?;
     let constructions = constructions(data, seat)?;
     let contraptions = contraptions(data, seat)?;
 
@@ -695,7 +697,7 @@ fn side_state(
             seat == Seat::Red,
             &data.tower_strengthen_levels.values,
         )?,
-        equipments: unfitted_equipment(data)?,
+        equipments: unfitted_equipment(data, &formations)?,
         battle_skills,
         next_index: NextIndex {
             unit: data.unit_index,
@@ -714,6 +716,7 @@ fn side_state(
     // opening is made here, and each delivery lands where the board puts it.
     let mut placement = crate::landing::placement(seat == Seat::Red);
     let stream = player_stream(economy, player, position, seat)?;
+    let mut opening_grants = Vec::new();
     let mut opened = crate::transition::open_round_with_spent(
         economy,
         &snapshot,
@@ -721,14 +724,16 @@ fn side_state(
         &mut placement,
         Some(stream),
         &active_slots,
+        &mut |items| opening_grants.extend_from_slice(items),
     )
     .map_err(|reason| format!("round {round} {} delivery: {reason:?}", seat.name()))?;
+    equipment.grant(&opening_grants)?;
     if data.special_supply {
         // PlayerSnapshotController.ApplySnapshot locks Player.AddRoundSupply:
         // NetworkMessageData.Convert already added roundSupply to supply.
         opened.supply = data.supply;
     }
-    Ok(opened)
+    Ok((opened, equipment))
 }
 
 /// Reads the native panel and the previous round's spent slots for cooldowns.
@@ -944,6 +949,17 @@ fn shared_income(
 
 /// The unit roster, as the layout formations a projection would keep.
 fn formations(data: &PlayerData, seat: Seat) -> Result<Vec<StateUnit>, String> {
+    let equipment = EquipmentTable::from_snapshot(data)?;
+    formations_with_equipment(data, seat, &equipment)
+}
+
+fn formations_with_equipment(
+    data: &PlayerData,
+    seat: Seat,
+    equipment: &EquipmentTable,
+) -> Result<Vec<StateUnit>, String> {
+    let indexed = uses_equipment_indices(data);
+    let mut fitted_indices = BTreeSet::new();
     let mut board = SideState {
         constructions: constructions(data, seat)?,
         contraptions: contraptions(data, seat)?,
@@ -992,7 +1008,24 @@ fn formations(data: &PlayerData, seat: Seat) -> Result<Vec<StateUnit>, String> {
             level: Some(unit.level + 1).filter(|level| *level != 1),
             exp: Some(exp),
             rotated: Some(unit.rotated).filter(|rotated| *rotated),
-            equipments: unit.equipments.entries.iter().map(|item| item.id).collect(),
+            equipments: unit
+                .equipments
+                .entries
+                .iter()
+                .map(|item| {
+                    if indexed {
+                        if !fitted_indices.insert(item.data) {
+                            return Err(format!(
+                                "equipment instance EIDX {} is fitted more than once",
+                                item.data
+                            ));
+                        }
+                        equipment.get(item.data)
+                    } else {
+                        Ok(item.data)
+                    }
+                })
+                .collect::<Result<_, _>>()?,
             // No recorded field states it; see docs/spec/document/match.md.
             travelling: None,
             source: crate::layout::UnitSource::Legacy,
@@ -1080,11 +1113,11 @@ fn contraptions(data: &PlayerData, seat: Seat) -> Result<Vec<ContraptionPlacemen
 }
 
 /// Resolves stock by subtracting the fitted copies from the native inventory.
-fn unfitted_equipment(data: &PlayerData) -> Result<Vec<i32>, String> {
+fn unfitted_equipment(data: &PlayerData, formations: &[StateUnit]) -> Result<Vec<i32>, String> {
     let mut fitted = BTreeMap::<i32, usize>::new();
-    for unit in &data.units.entries {
-        for item in &unit.equipments.entries {
-            *fitted.entry(item.id).or_default() += 1;
+    for unit in formations {
+        for &id in &unit.equipments {
+            *fitted.entry(id).or_default() += 1;
         }
     }
     let mut unfitted = Vec::new();
@@ -1101,6 +1134,9 @@ fn unfitted_equipment(data: &PlayerData) -> Result<Vec<i32>, String> {
         } else {
             unfitted.push(item.id);
         }
+    }
+    if let Some((&id, _)) = fitted.iter().find(|(_, count)| **count > 0) {
+        return Err(format!("fitted equipment {id} exceeds snapshot inventory"));
     }
     unfitted.sort_unstable();
     Ok(unfitted)
@@ -1290,6 +1326,73 @@ fn opening_specialist(economy: &Economy, player: &record::PlayerRecord) -> Resul
     }
 }
 
+/// Mirrors `PlayerSnapshotController.RestoreEquipmentData`:
+/// `data.equipmentIndex > 0 || data.equipmentDatas.Exists(e => e.index >= 0)`.
+fn uses_equipment_indices(data: &PlayerData) -> bool {
+    data.next_equipment_index > 0
+        || data
+            .equipment
+            .entries
+            .iter()
+            .any(|item| item.index.is_some_and(|index| index >= 0))
+}
+
+/// Mirrors `EquipmentManager`'s instance index map and allocator from
+/// `PlayerSnapshotController.ApplyEquipmentSnapshot` through a round's grants.
+#[derive(Default)]
+struct EquipmentTable {
+    by_index: BTreeMap<i32, i32>,
+    next_index: i32,
+}
+
+impl EquipmentTable {
+    fn from_snapshot(data: &PlayerData) -> Result<Self, String> {
+        let mut by_index = BTreeMap::new();
+        let mut next_index = 0;
+        for item in &data.equipment.entries {
+            if let Some(index) = item.index.filter(|index| *index >= 0) {
+                next_index = index;
+            }
+            if by_index.insert(next_index, item.id).is_some() {
+                return Err(format!("duplicate equipment instance index {next_index}"));
+            }
+            next_index = next_index
+                .checked_add(1)
+                .ok_or_else(|| "equipment index overflow".to_owned())?;
+        }
+        if data.next_equipment_index > next_index {
+            next_index = data.next_equipment_index;
+        }
+        Ok(Self {
+            by_index,
+            next_index,
+        })
+    }
+
+    fn grant(&mut self, items: &[i32]) -> Result<(), String> {
+        for &id in items {
+            if self.by_index.insert(self.next_index, id).is_some() {
+                return Err(format!(
+                    "duplicate equipment instance index {}",
+                    self.next_index
+                ));
+            }
+            self.next_index = self
+                .next_index
+                .checked_add(1)
+                .ok_or_else(|| "equipment index overflow".to_owned())?;
+        }
+        Ok(())
+    }
+
+    fn get(&self, index: i32) -> Result<i32, String> {
+        self.by_index
+            .get(&index)
+            .copied()
+            .ok_or_else(|| format!("unknown equipment instance EIDX {index}"))
+    }
+}
+
 /// A recorded decision, before the round is stepped.
 ///
 /// A release records the panel slot, and the skill the slot holds is whatever
@@ -1297,6 +1400,7 @@ fn opening_specialist(economy: &Economy, player: &record::PlayerRecord) -> Resul
 enum Recorded {
     Taken(Action),
     Released { index: i32, target: SkillTarget },
+    Fitted { equipment_index: i32, index: i32 },
 }
 
 /// A side's decisions in one round, from the position the round opened with.
@@ -1311,24 +1415,30 @@ fn actions(
     round: &PlayerRoundRecord,
     seat: Seat,
     opened: &SideState,
+    mut equipment: EquipmentTable,
     offers: Option<&Offers>,
 ) -> Result<Vec<Action>, String> {
     let red = seat == Seat::Red;
-    let step = |position: &SideState, action: &Action, at: usize| {
-        crate::transition::step_placing(
-            economy,
-            position,
-            action,
-            offers,
-            &mut crate::landing::placement(red),
-        )
-        .map_err(|reason| {
-            format!(
-                "{} decision {at} ({action:?}) cannot be stepped: {reason:?}",
-                seat.name()
+    let step =
+        |position: &SideState, action: &Action, at: usize, equipment: &mut EquipmentTable| {
+            let mut grants = Vec::new();
+            let next = crate::transition::step_with_grants(
+                economy,
+                position,
+                action,
+                offers,
+                &mut crate::landing::placement(red),
+                &mut |items| grants.extend_from_slice(items),
             )
-        })
-    };
+            .map_err(|reason| {
+                format!(
+                    "{} decision {at} ({action:?}) cannot be stepped: {reason:?}",
+                    seat.name()
+                )
+            })?;
+            equipment.grant(&grants)?;
+            Ok::<_, String>(next)
+        };
     let mut position = opened.clone();
     let mut history = crate::normalize::DeploymentHistory::default();
     let mut conceded = false;
@@ -1339,6 +1449,13 @@ fn actions(
     {
         let action = match recorded {
             Recorded::Taken(action) => action,
+            Recorded::Fitted {
+                equipment_index,
+                index,
+            } => {
+                let equipment = equipment.get(equipment_index)?;
+                Action::UseEquipment { equipment, index }
+            }
             Recorded::Released { index, target } => {
                 let id = position
                     .battle_skills
@@ -1356,7 +1473,7 @@ fn actions(
         };
         conceded |= matches!(action, Action::Concede);
         decided |= !matches!(action, Action::Concede);
-        let next = step(&position, &action, at)?;
+        let next = step(&position, &action, at, &mut equipment)?;
         history.record(&position, &next, &action);
         position = next;
     }
@@ -1465,10 +1582,22 @@ fn recorded_actions(
                     field("Index", action.index)?,
                 )?,
             },
-            "PAD_UseEquipment" => Action::UseEquipment {
-                equipment: field("EquipmentID", action.equipment_id)?,
-                index: field("UnitIndex", action.unit_index)?,
-            },
+            "PAD_UseEquipment" => {
+                let index = field("UnitIndex", action.unit_index)?;
+                // PAP_UseEquipment.ConvertToMatchActionData uses the ID only
+                // when no nonnegative instance index was supplied.
+                if let Some(equipment_index) = action.equipment_index.filter(|i| *i >= 0) {
+                    converted.push(Recorded::Fitted {
+                        equipment_index,
+                        index,
+                    });
+                    continue;
+                }
+                Action::UseEquipment {
+                    equipment: field("EquipmentID", action.equipment_id)?,
+                    index,
+                }
+            }
             "PAD_ReleaseCommanderSkill" => {
                 converted.push(Recorded::Released {
                     index: field("SkillIndex", action.skill_index)?,
@@ -1872,6 +2001,7 @@ mod tests {
                 &round,
                 super::Seat::Blue,
                 &crate::r#match::SideState::default(),
+                super::EquipmentTable::default(),
                 Some(&crate::r#match::Offers {
                     dealt: vec![20_003],
                     refund: 50,
@@ -1898,11 +2028,302 @@ mod tests {
                 "<?xml version=\"1.0\" encoding=\"utf-8\"?><BattleRecord>\
                  <playerRecords>{player}{player}</playerRecords></BattleRecord>"
             );
-            let state =
+            let (state, _) =
                 super::side_state(grbr.as_bytes(), economy, &parsed, 0, super::Seat::Blue).unwrap();
             assert_eq!(state.supply, supply);
             assert_eq!(state.blueprints, [401]);
         }
+    }
+
+    #[test]
+    fn equipment_instances_follow_snapshot_indices_and_grant_order() {
+        let economy = crate::economy::Economy::embedded().unwrap();
+        let xml = snapshot_round(
+            false,
+            r#"<MatchActionData xsi:type="PAD_UseEquipment">
+            <Time>1</Time><LocalTime>2</LocalTime><EIDX>8</EIDX><UnitIndex>0</UnitIndex>
+            </MatchActionData>"#,
+        )
+        .replace(
+            "<unitIndex>0</unitIndex>",
+            "
+            <unitIndex>1</unitIndex><units><NewUnitData><id>2</id><Index>0</Index>
+            <Exp>0</Exp><Level>0</Level><Position><x>0</x><y>-160</y></Position>
+            <IsRotate>false</IsRotate><SellSupply>100</SellSupply></NewUnitData></units>
+            <equipmentDatas><EquipmentData><id>13030002</id><index>3</index>
+            <durability>-1</durability></EquipmentData></equipmentDatas>
+            <equipmentIndex>7</equipmentIndex>",
+        );
+        let round: crate::record::PlayerRoundRecord = quick_xml::de::from_str(&xml).unwrap();
+        let mut table = super::EquipmentTable::from_snapshot(&round.data).unwrap();
+        table.grant(&[13_030_009, 13_030_001]).unwrap();
+        assert_eq!(table.get(3).unwrap(), 13_030_002);
+        for missing in [0, 6, 9] {
+            assert!(table.get(missing).is_err());
+        }
+        let opened = crate::r#match::SideState {
+            units: super::formations(&round.data, super::Seat::Blue).unwrap(),
+            equipments: vec![13_030_001, 13_030_002, 13_030_009],
+            ..Default::default()
+        };
+        let actions =
+            super::actions(economy, &round, super::Seat::Blue, &opened, table, None).unwrap();
+        assert_eq!(
+            actions,
+            [Action::UseEquipment {
+                equipment: 13_030_001,
+                index: 0
+            }]
+        );
+    }
+
+    #[test]
+    fn equipment_eidx_resolves_card_and_officer_grants_in_the_same_round() {
+        let economy = crate::economy::Economy::embedded().unwrap();
+        // Equipment card (13030001) and immediate-grant officer (10526
+        // mass_produced_heavy_armor, granting 3x 13030523) allocate indices
+        // consecutively after the snapshot's equipmentIndex (5), and
+        // PAD_UseEquipment with only EIDX resolves them.
+        for (card, eidx, expected_equipment) in
+            [(13_030_001, 5, 13_030_001), (10_526, 7, 13_030_523)]
+        {
+            let xml = snapshot_round(
+                false,
+                &format!(
+                    r#"<MatchActionData xsi:type="PAD_ChooseReinforceItem">
+                    <Time>1</Time><LocalTime>1</LocalTime><ID>{card}</ID><Index>0</Index>
+                    </MatchActionData>
+                    <MatchActionData xsi:type="PAD_UseEquipment">
+                    <Time>2</Time><LocalTime>2</LocalTime><EIDX>{eidx}</EIDX><UnitIndex>0</UnitIndex>
+                    </MatchActionData>"#
+                ),
+            )
+            .replace(
+                "<unitIndex>0</unitIndex>",
+                "<unitIndex>1</unitIndex><units><NewUnitData><id>2</id><Index>0</Index>\
+                 <Exp>0</Exp><Level>0</Level><Position><x>0</x><y>-160</y></Position>\
+                 <IsRotate>false</IsRotate><SellSupply>100</SellSupply></NewUnitData></units>\
+                 <equipmentDatas><EquipmentData><id>13030002</id><index>2</index>\
+                 <durability>-1</durability></EquipmentData></equipmentDatas>\
+                 <equipmentIndex>5</equipmentIndex>",
+            );
+            let round: crate::record::PlayerRoundRecord = quick_xml::de::from_str(&xml).unwrap();
+            let table = super::EquipmentTable::from_snapshot(&round.data).unwrap();
+            let offers = crate::r#match::Offers {
+                dealt: vec![card],
+                refund: 50,
+            };
+            let opened = crate::r#match::SideState {
+                supply: 1000,
+                reinforce_choice: Some(crate::r#match::Offers::UNANSWERED),
+                units: super::formations(&round.data, super::Seat::Blue).unwrap(),
+                equipments: vec![13_030_002],
+                ..Default::default()
+            };
+            let actions = super::actions(
+                economy,
+                &round,
+                super::Seat::Blue,
+                &opened,
+                table,
+                Some(&offers),
+            )
+            .unwrap();
+            assert_eq!(
+                actions,
+                [
+                    Action::ChooseReinforceItem {
+                        index: 0,
+                        id: crate::r#match::ReinforceChoice::Card(card),
+                    },
+                    Action::UseEquipment {
+                        equipment: expected_equipment,
+                        index: 0,
+                    },
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn opening_officer_random_equipment_grant_receives_next_eidx() {
+        let economy = crate::economy::Economy::embedded().unwrap();
+        let round = snapshot_round(
+            false,
+            r#"<MatchActionData xsi:type="PAD_UseEquipment">
+            <Time>1</Time><LocalTime>2</LocalTime><EIDX>4</EIDX><UnitIndex>0</UnitIndex>
+            </MatchActionData>"#,
+        )
+        .replace(
+            "<unitIndex>0</unitIndex>",
+            "<unitIndex>1</unitIndex><units><NewUnitData><id>2</id><Index>0</Index>\
+             <Exp>0</Exp><Level>0</Level><Position><x>0</x><y>-160</y></Position>\
+             <IsRotate>false</IsRotate><SellSupply>100</SellSupply></NewUnitData></units>\
+             <officers><int>10015</int></officers>\
+             <equipmentDatas><EquipmentData><id>13030002</id><index>1</index>\
+             <durability>-1</durability></EquipmentData></equipmentDatas>\
+             <equipmentIndex>4</equipmentIndex>",
+        );
+        let player = format!(
+            "<PlayerRecord><seed>7</seed><data>\
+             <maxRoundSupply>4000</maxRoundSupply><firstRoundSupply>200</firstRoundSupply>\
+             <roundSupplyIncreaseValue>200</roundSupplyIncreaseValue></data>\
+             <playerRoundRecords>{round}</playerRoundRecords></PlayerRecord>"
+        );
+        let parsed: crate::record::PlayerRecord = quick_xml::de::from_str(&player).unwrap();
+        let grbr = format!(
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?><BattleRecord>\
+             <playerRecords>{player}{player}</playerRecords></BattleRecord>"
+        );
+        let (opened, table) =
+            super::side_state(grbr.as_bytes(), economy, &parsed, 0, super::Seat::Blue).unwrap();
+        let granted = table.get(4).unwrap();
+        let actions = super::actions(
+            economy,
+            &parsed.rounds.entries[0],
+            super::Seat::Blue,
+            &opened,
+            table,
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            actions,
+            [Action::UseEquipment {
+                equipment: granted,
+                index: 0,
+            }]
+        );
+    }
+
+    #[test]
+    fn unindexed_snapshots_and_negative_eidx_follow_native_fallback() {
+        let economy = crate::economy::Economy::embedded().unwrap();
+        // Mirrors ApplyEquipmentSnapshot + RestoreEquipmentData when <index> is
+        // absent or -1 and <equipmentIndex> is 0: unit.equipments holds IDs,
+        // while the manager still assigns sequential indices 0, 1, ... to the
+        // snapshot entries and subsequent grants.
+        let xml = snapshot_round(
+            false,
+            r#"<MatchActionData xsi:type="PAD_ChooseReinforceItem">
+            <Time>1</Time><LocalTime>1</LocalTime><ID>13030004</ID><Index>0</Index>
+            </MatchActionData>
+            <MatchActionData xsi:type="PAD_UseEquipment">
+            <Time>2</Time><LocalTime>2</LocalTime><EIDX>2</EIDX><UnitIndex>1</UnitIndex>
+            </MatchActionData>
+            <MatchActionData xsi:type="PAD_UseEquipment">
+            <Time>3</Time><LocalTime>3</LocalTime><EIDX>-1</EIDX>
+            <EquipmentID>13030001</EquipmentID><UnitIndex>2</UnitIndex>
+            </MatchActionData>"#,
+        )
+        .replace(
+            "<unitIndex>0</unitIndex>",
+            "<unitIndex>3</unitIndex><units>\
+             <NewUnitData><id>2</id><Index>0</Index><Exp>0</Exp><Level>0</Level>\
+             <Position><x>-80</x><y>-160</y></Position><IsRotate>false</IsRotate>\
+             <SellSupply>100</SellSupply><equipments><equipment data=\"13030002\"/></equipments>\
+             </NewUnitData>\
+             <NewUnitData><id>2</id><Index>1</Index><Exp>0</Exp><Level>0</Level>\
+             <Position><x>0</x><y>-160</y></Position><IsRotate>false</IsRotate>\
+             <SellSupply>100</SellSupply></NewUnitData>\
+             <NewUnitData><id>2</id><Index>2</Index><Exp>0</Exp><Level>0</Level>\
+             <Position><x>80</x><y>-160</y></Position><IsRotate>false</IsRotate>\
+             <SellSupply>100</SellSupply></NewUnitData>\
+             </units><equipmentDatas>\
+             <EquipmentData><id>13030002</id><index>-1</index><durability>-1</durability></EquipmentData>\
+             <EquipmentData><id>13030001</id><durability>-1</durability></EquipmentData>\
+             </equipmentDatas>",
+        );
+        let round: crate::record::PlayerRoundRecord = quick_xml::de::from_str(&xml).unwrap();
+        assert!(!super::uses_equipment_indices(&round.data));
+        let table = super::EquipmentTable::from_snapshot(&round.data).unwrap();
+        assert_eq!(table.get(0).unwrap(), 13_030_002);
+        assert_eq!(table.get(1).unwrap(), 13_030_001);
+        let units = super::formations(&round.data, super::Seat::Blue).unwrap();
+        assert_eq!(units[0].equipments, [13_030_002]);
+        let offers = crate::r#match::Offers {
+            dealt: vec![13_030_004],
+            refund: 50,
+        };
+        let opened = crate::r#match::SideState {
+            supply: 1000,
+            reinforce_choice: Some(crate::r#match::Offers::UNANSWERED),
+            equipments: super::unfitted_equipment(&round.data, &units).unwrap(),
+            units,
+            ..Default::default()
+        };
+        let actions = super::actions(
+            economy,
+            &round,
+            super::Seat::Blue,
+            &opened,
+            table,
+            Some(&offers),
+        )
+        .unwrap();
+        assert_eq!(
+            actions,
+            [
+                Action::ChooseReinforceItem {
+                    index: 0,
+                    id: crate::r#match::ReinforceChoice::Card(13_030_004),
+                },
+                Action::UseEquipment {
+                    equipment: 13_030_004,
+                    index: 1,
+                },
+                Action::UseEquipment {
+                    equipment: 13_030_001,
+                    index: 2,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn duplicate_equipment_indices_and_missing_inventory_are_refused() {
+        let duplicate_inventory = snapshot_round(false, "").replace(
+            "<unitIndex>0</unitIndex>",
+            "<unitIndex>0</unitIndex><equipmentDatas>\
+             <EquipmentData><id>13030001</id><index>2</index><durability>-1</durability></EquipmentData>\
+             <EquipmentData><id>13030002</id><index>2</index><durability>-1</durability></EquipmentData>\
+             </equipmentDatas><equipmentIndex>3</equipmentIndex>",
+        );
+        let round: crate::record::PlayerRoundRecord =
+            quick_xml::de::from_str(&duplicate_inventory).unwrap();
+        assert!(super::EquipmentTable::from_snapshot(&round.data).is_err());
+
+        let duplicate_fitted = snapshot_round(false, "").replace(
+            "<unitIndex>0</unitIndex>",
+            "<unitIndex>2</unitIndex><units>\
+             <NewUnitData><id>2</id><Index>0</Index><Exp>0</Exp><Level>0</Level>\
+             <Position><x>-80</x><y>-160</y></Position><IsRotate>false</IsRotate>\
+             <SellSupply>100</SellSupply><equipments><equipment data=\"0\"/></equipments>\
+             </NewUnitData>\
+             <NewUnitData><id>2</id><Index>1</Index><Exp>0</Exp><Level>0</Level>\
+             <Position><x>80</x><y>-160</y></Position><IsRotate>false</IsRotate>\
+             <SellSupply>100</SellSupply><equipments><equipment data=\"0\"/></equipments>\
+             </NewUnitData></units><equipmentDatas>\
+             <EquipmentData><id>13030001</id><index>0</index><durability>-1</durability></EquipmentData>\
+             <EquipmentData><id>13030001</id><index>1</index><durability>-1</durability></EquipmentData>\
+             </equipmentDatas><equipmentIndex>2</equipmentIndex>",
+        );
+        let round: crate::record::PlayerRoundRecord =
+            quick_xml::de::from_str(&duplicate_fitted).unwrap();
+        assert!(super::formations(&round.data, super::Seat::Blue).is_err());
+
+        let missing_inventory = snapshot_round(false, "").replace(
+            "<unitIndex>0</unitIndex>",
+            "<unitIndex>1</unitIndex><units>\
+             <NewUnitData><id>2</id><Index>0</Index><Exp>0</Exp><Level>0</Level>\
+             <Position><x>0</x><y>-160</y></Position><IsRotate>false</IsRotate>\
+             <SellSupply>100</SellSupply><equipments><equipment data=\"13030001\"/></equipments>\
+             </NewUnitData></units><equipmentDatas />",
+        );
+        let round: crate::record::PlayerRoundRecord =
+            quick_xml::de::from_str(&missing_inventory).unwrap();
+        let units = super::formations(&round.data, super::Seat::Blue).unwrap();
+        assert!(super::unfitted_equipment(&round.data, &units).is_err());
     }
 
     #[test]
@@ -1921,13 +2342,29 @@ mod tests {
         );
         let round: crate::record::PlayerRoundRecord =
             quick_xml::de::from_str(&with_equipment).unwrap();
-        let equipments = super::unfitted_equipment(&round.data).unwrap();
         let units = super::formations(&round.data, super::Seat::Blue).unwrap();
+        let equipments = super::unfitted_equipment(&round.data, &units).unwrap();
         assert_eq!(equipments, [13_030_001]);
         assert_eq!(units[0].equipments, [13_030_002, 13_030_001]);
         assert_eq!(
             super::layout_snapshot(&round.data, false).unwrap().units[0].equipments,
             [13_030_002, 13_030_001]
+        );
+        let indexed = with_equipment
+            .replace(r#"data="13030002""#, r#"data="4""#)
+            .replace(r#"data="13030001""#, r#"data="0""#)
+            .replacen("<id>13030001</id>", "<id>13030001</id><index>0</index>", 1)
+            .replace("<id>13030002</id>", "<id>13030002</id><index>4</index>")
+            .replace(
+                "<id>13030001</id><durability>",
+                "<id>13030001</id><index>7</index><durability>",
+            );
+        let indexed: crate::record::PlayerRoundRecord = quick_xml::de::from_str(&indexed).unwrap();
+        let worn = super::formations(&indexed.data, super::Seat::Blue).unwrap();
+        assert_eq!(worn, units);
+        assert_eq!(
+            super::unfitted_equipment(&indexed.data, &worn).unwrap(),
+            equipments
         );
         let state = crate::r#match::SideState {
             equipments,
