@@ -1,6 +1,6 @@
 use super::{
-    Command, Connection, Context, Deserialize, OptionalExtension, Options, Path, PathBuf, Result,
-    Serialize, Task, Value, ensure, fs, json, params,
+    Command, Connection, Context, Deserialize, GcMode, OptionalExtension, Options, Path, PathBuf,
+    Result, Serialize, Task, Value, ensure, fs, json, params,
 };
 use std::collections::HashSet;
 use std::io::BufReader;
@@ -207,4 +207,101 @@ impl Ledger {
         );
         Ok(inputs.ready())
     }
+}
+
+pub(super) fn gc(opts: &Options, ledger: &Ledger) -> Result<bool> {
+    let mut kept_hashes = HashSet::new();
+    let mut query = ledger.db.prepare("SELECT detail FROM jobs")?;
+    let mut rows = query.query([])?;
+    while let Some(row) = rows.next()? {
+        let raw: String = row.get(0)?;
+        if let Ok(detail) = serde_json::from_str::<Value>(&raw) {
+            for side in ["game", "sim"] {
+                if let Some(hash) = detail[side]["hash"].as_str() {
+                    kept_hashes.insert(hash.to_owned());
+                }
+            }
+        }
+    }
+    drop(rows);
+    drop(query);
+
+    let recordings_dir = ledger.root.join("recordings");
+    let mut kept_files = 0usize;
+    let mut kept_bytes = 0u64;
+    let mut removable = Vec::new();
+    let mut reclaimable_bytes = 0u64;
+    if recordings_dir.is_dir() {
+        for entry in fs::read_dir(&recordings_dir)? {
+            let entry = entry?;
+            let path = entry.path();
+            if path.extension().and_then(|ext| ext.to_str()) != Some("mcfr") {
+                continue;
+            }
+            let size = entry.metadata().map_or(0, |m| m.len());
+            let hash = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or_default();
+            if kept_hashes.contains(hash) {
+                kept_files += 1;
+                kept_bytes += size;
+            } else {
+                reclaimable_bytes += size;
+                removable.push(path);
+            }
+        }
+    }
+
+    let mut stale_rows = Vec::new();
+    let mut rec_query = ledger.db.prepare("SELECT key, hash FROM recordings")?;
+    let mut rec_rows = rec_query.query([])?;
+    while let Some(row) = rec_rows.next()? {
+        let key: String = row.get(0)?;
+        let hash: String = row.get(1)?;
+        if !kept_hashes.contains(&hash) || !recordings_dir.join(format!("{hash}.mcfr")).is_file() {
+            stale_rows.push(key);
+        }
+    }
+    drop(rec_rows);
+    drop(rec_query);
+
+    let dry_run = opts.gc_mode == GcMode::DryRun;
+    if !dry_run {
+        for path in &removable {
+            let _ = fs::remove_file(path);
+        }
+        let tx = ledger.db.unchecked_transaction()?;
+        for key in &stale_rows {
+            tx.execute("DELETE FROM recordings WHERE key=?", [key])?;
+        }
+        tx.commit()?;
+        let _ = ledger.db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+    }
+
+    let event = json!({
+        "dry_run": dry_run,
+        "removed_files": removable.len(),
+        "removed_rows": stale_rows.len(),
+        "reclaimed_bytes": reclaimable_bytes,
+        "kept_files": kept_files,
+        "kept_bytes": kept_bytes,
+    });
+    let verb = if dry_run {
+        "Would reclaim"
+    } else {
+        "Reclaimed"
+    };
+    opts.emit(
+        &event,
+        &format!(
+            "{verb} {} files ({} MiB) and {} index rows; kept {} files ({} MiB).",
+            removable.len(),
+            reclaimable_bytes >> 20,
+            stale_rows.len(),
+            kept_files,
+            kept_bytes >> 20,
+        ),
+    );
+    Ok(true)
 }

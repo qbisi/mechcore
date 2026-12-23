@@ -97,6 +97,40 @@ impl Worker {
     }
 }
 
+const CONSECUTIVE_CAPTURE_ERROR_LIMIT: usize = 3;
+
+pub(super) struct CaptureCircuitBreaker {
+    limit: usize,
+    last_error: Option<String>,
+    streak: usize,
+}
+
+impl CaptureCircuitBreaker {
+    pub(super) fn new(limit: usize) -> Self {
+        Self {
+            limit,
+            last_error: None,
+            streak: 0,
+        }
+    }
+
+    pub(super) fn record_ok(&mut self) {
+        self.last_error = None;
+        self.streak = 0;
+    }
+
+    pub(super) fn record_err(&mut self, message: &str) -> Option<usize> {
+        let key = message.trim();
+        if self.last_error.as_deref() == Some(key) {
+            self.streak += 1;
+        } else {
+            self.last_error = Some(key.to_owned());
+            self.streak = 1;
+        }
+        (self.streak >= self.limit).then_some(self.streak)
+    }
+}
+
 struct Capture {
     layout: Value,
     key: String,
@@ -105,6 +139,7 @@ struct Capture {
 
 fn game_lane(opts: &Options, root: &Path, requests: mpsc::Receiver<Capture>) -> Result<()> {
     let ledger = Ledger::open_in(root, &opts.name)?;
+    let mut breaker = CaptureCircuitBreaker::new(CONSECUTIVE_CAPTURE_ERROR_LIMIT);
     let mut iter = requests.into_iter();
     let mut pending = iter.next();
     while pending.is_some() {
@@ -135,8 +170,23 @@ fn game_lane(opts: &Options, root: &Path, requests: mpsc::Receiver<Capture>) -> 
                     let recorded = result
                         .map_err(anyhow::Error::msg)
                         .and_then(|_| ledger.commit(&request.key, &output));
+                    let tripped = match &recorded {
+                        Ok(_) => {
+                            breaker.record_ok();
+                            None
+                        }
+                        Err(err) => {
+                            let msg = format!("{err:#}");
+                            breaker.record_err(&msg).map(|streak| (streak, msg))
+                        }
+                    };
                     let _ = request.reply.send(recorded);
                     pending = iter.next();
+                    if let Some((streak, msg)) = tripped {
+                        bail!(
+                            "aborting after {streak} consecutive identical capture failures: {msg}"
+                        );
+                    }
                 }
                 Ok(())
             },

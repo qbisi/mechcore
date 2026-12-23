@@ -93,7 +93,13 @@ python3 "$d/decomp-diff.py" OLD NEW
 python3 "$d/decomp-diff.py" OLD NEW --config
 python3 "$d/query.py" --build NEW c FogSandController.PerformItemEffect --since OLD
 python3 "$d/rules-anchors.py" --since OLD
+python3 "$d/adapter-check.py" --build NEW
 ```
+
+[adapter-check.py](adapter-check.py) scans `mechcore-tools/crates/adapter/src/`
+against `work/decomp/<build>/il2cppdumper/dump.cs` to verify literal IL2CPP
+class, field, method, and `Dictionary`/`SyncDictionary` container lookups
+before launching the game.
 
 [decomp-diff.py](decomp-diff.py) drops attribute lines when comparing
 declarations in GRFight, GRCore and GRUtility. With `--config` it compares

@@ -219,6 +219,18 @@ impl Args {
         Ok(Some(value))
     }
 
+    pub(crate) fn values(&mut self, name: &str) -> Result<Vec<String>, Failure> {
+        let mut out = Vec::new();
+        while let Some(at) = self.items.iter().position(|item| item == name) {
+            self.items.remove(at);
+            if self.items.len() <= at {
+                return Err(Failure::usage(format!("option {name} requires a value")));
+            }
+            out.push(self.items.remove(at));
+        }
+        Ok(out)
+    }
+
     pub(crate) fn parsed<T: std::str::FromStr>(
         &mut self,
         name: &str,
