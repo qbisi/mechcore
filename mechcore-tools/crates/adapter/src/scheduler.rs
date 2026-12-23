@@ -451,7 +451,7 @@ mod tests {
         scheduler.enqueue(2, request(1, Operation::RecordReplayRound), now);
         assert!(matches!(scheduler.next(now), Next::Wait));
         // The holder's own requests are served while it holds it.
-        scheduler.enqueue(1, request(2, Operation::ApplyLayout), now);
+        scheduler.enqueue(1, request(2, Operation::QuitMatch), now);
         assert_eq!(run(&mut scheduler, now), (1, 2));
         scheduler.enqueue(3, request(1, Operation::RecordReplayRound), now);
         assert!(matches!(
@@ -493,7 +493,7 @@ mod tests {
         scheduler.connect(3, "urgent".into(), 3, now);
         scheduler.enqueue(1, request(1, Operation::Lease), now);
         run(&mut scheduler, now);
-        scheduler.enqueue(1, request(2, Operation::ApplyLayout), now);
+        scheduler.enqueue(1, request(2, Operation::QuitMatch), now);
         let Next::Run(_) = scheduler.next(now) else {
             panic!("the holder's request runs");
         };

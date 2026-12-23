@@ -5,8 +5,8 @@
 
 Read through `scripts/build_data.py`:
 
-* `buildings`: the four towers of the map the Training Ground plays on,
-  `matchSettings` row `TRAINING_GROUND`. Its `mapData` names a `MapData` whose
+* `buildings`: the four towers on the default layout map,
+  `matchSettings` row `DEFAULT_MAP_ID`. Its `mapData` names a `MapData` whose
   `buildingDatas` place every building; the towers are the ones a team owns,
   in the map's order, which is the order `BuildingManager.buildings` gives a
   side's towers. A tower's life is not the map's: `CrystalElement` takes the
@@ -32,7 +32,7 @@ from build_data import ONE, raw  # noqa: E402
 import catalog_metadata  # noqa: E402
 
 OUTPUT = catalog_metadata.extract_dir() / "towers.json"
-TRAINING_GROUND = 1021
+DEFAULT_MAP_ID = 1021
 # The fields that may differ between the five rows. Everything else is the
 # one buff, and has to agree.
 PER_ROW = {"id", "duration", "name"}
@@ -53,7 +53,7 @@ def tower_default(structure, sub_type):
 
 
 def render(structure):
-    setting = next(row for row in structure["matchSettings"] if row["id"] == TRAINING_GROUND)
+    setting = next(row for row in structure["matchSettings"] if row["id"] == DEFAULT_MAP_ID)
     default = tower_default(structure, setting["serverSubType"])
     map_data = build_data.shared("MapData")[setting["mapData"]]
     towers = [row for row in map_data["buildingDatas"] if row["teamType"] >= 0]

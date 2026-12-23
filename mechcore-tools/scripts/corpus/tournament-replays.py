@@ -58,7 +58,7 @@ import replay  # noqa: E402
 import server_replay  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[3]
-PROTOCOL = "mechcore.adapter.v14"
+PROTOCOL = "mechcore.adapter.v15"
 MAX_MESSAGE_BYTES = 1024 * 1024
 # MatchSlotConfig.param0 localization keys, read alongside native history titles.
 REGIONS = {"1001": "asia", "1002": "europe", "1003": "americas"}

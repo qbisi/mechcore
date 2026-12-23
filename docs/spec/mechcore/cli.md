@@ -286,8 +286,7 @@ that position, not the original decisions, timeline or settlement. Only a
 layout accepts `--seed`, which overrides the layout's seed,
 and one of the two has to name it. The layout must compile and meet the
 [synthetic replay requirements](../document/layout.md#合成原生回放grbr).
-The Training Ground's staging limit does not apply to a replay. The result
-gives the replay's path, map, seed and round.
+The result gives the replay's path, map, seed and round.
 
 **`match` to `layout`, a projection of one round.** `--round <n>` selects a recorded
 round; omitted, it selects the last state in the stream, including a partial

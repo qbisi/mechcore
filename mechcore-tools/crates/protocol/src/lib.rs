@@ -7,14 +7,7 @@ use std::path::PathBuf;
 /// A running game keeps the Adapter it was started with, so a rebuilt Adapter
 /// and a running game can differ. Naming the contract is what turns that into
 /// one clear refusal at connect time instead of a desynchronised stream.
-pub const PROTOCOL: &str = "mechcore.adapter.v14";
-/// Highest round `apply_layout` will stage.
-///
-/// This is the executor's timeout budget for advancing through every earlier
-/// setup round, not a game rule. Training Ground and ranked matches both run
-/// past it, so layout validation, replay decoding, and any recorded round
-/// number must not be bounded by this value.
-pub const MAX_STAGED_ROUND: i32 = 15;
+pub const PROTOCOL: &str = "mechcore.adapter.v15";
 pub const DEFAULT_WATCH_SCENE_WAIT_SECONDS: u64 = 15 * 60;
 pub const DEFAULT_WATCH_ENTRY_TIMEOUT_SECONDS: u64 = 30;
 pub const MAX_WATCH_SCENE_WAIT_SECONDS: u64 = 24 * 60 * 60;
@@ -36,15 +29,9 @@ pub const DEFAULT_LEVEL: u8 = 1;
 #[serde(rename_all = "snake_case")]
 pub enum Operation {
     Status,
-    StartTest,
-    /// Carries the layout document itself, with no argument wrapper.
-    ApplyLayout,
-    RecordFight,
     RecordReplayRound,
     RecordWatchReplay,
     Tournament,
-    ToggleFight,
-    SpeedUp,
     QuitMatch,
     QuitGame,
     Lease,
@@ -52,16 +39,11 @@ pub enum Operation {
 }
 
 impl Operation {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 8] = [
         Self::Status,
-        Self::StartTest,
-        Self::ApplyLayout,
-        Self::RecordFight,
         Self::RecordReplayRound,
         Self::RecordWatchReplay,
         Self::Tournament,
-        Self::ToggleFight,
-        Self::SpeedUp,
         Self::QuitMatch,
         Self::QuitGame,
         Self::Lease,
@@ -72,14 +54,9 @@ impl Operation {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Status => "status",
-            Self::StartTest => "start_test",
-            Self::ApplyLayout => "apply_layout",
-            Self::RecordFight => "record_fight",
             Self::RecordReplayRound => "record_replay_round",
             Self::RecordWatchReplay => "record_watch_replay",
             Self::Tournament => "tournament",
-            Self::ToggleFight => "toggle_fight",
-            Self::SpeedUp => "speed_up",
             Self::QuitMatch => "quit_match",
             Self::QuitGame => "quit_game",
             Self::Lease => "lease",
@@ -95,12 +72,7 @@ impl Operation {
             Self::RecordReplayRound | Self::RecordWatchReplay | Self::Tournament | Self::Lease => {
                 Admission::Turn
             }
-            Self::StartTest
-            | Self::ApplyLayout
-            | Self::RecordFight
-            | Self::ToggleFight
-            | Self::SpeedUp
-            | Self::QuitMatch => Admission::Leased,
+            Self::QuitMatch => Admission::Leased,
         }
     }
 }
@@ -131,7 +103,6 @@ impl std::fmt::Display for Operation {
 #[serde(rename_all = "snake_case")]
 pub enum GameStatus {
     MainMenu,
-    TrainingGround,
     Replay,
     Spectating,
     Unknown,
@@ -418,31 +389,6 @@ impl<T> Response<T> {
     }
 }
 
-/// Arguments for [`Operation::StartTest`].
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct StartTestArguments {
-    /// Requested match seed; `None` asks the game to generate one.
-    pub seed: Option<i32>,
-    /// Native `MatchSetting` map; `None` selects the Training Ground baseline.
-    pub map_id: Option<i32>,
-}
-
-/// Arguments for [`Operation::RecordFight`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct RecordFightArguments {
-    /// Absolute destination for the new MCFR recording.
-    pub output: PathBuf,
-    pub video_output: Option<PathBuf>,
-    /// Request native combat speed-up. `None` leaves the adapter default, which
-    /// is on with or without a visual recording.
-    pub speed_up: Option<bool>,
-    /// Instrument channels to record into the MCFR, outside the hash.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub instrument: Vec<InstrumentChannel>,
-}
-
 /// Arguments for [`Operation::RecordReplayRound`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -494,9 +440,6 @@ pub enum InstrumentChannel {
     RvoNeighbour,
     /// Each solve's VOs, field by field.
     RvoVo,
-    /// Each unit's model as the view animates it: per animator layer, the state,
-    /// its progress and the clips it blends, every tick.
-    UnitPose,
     /// Each projectile's reach check: how far from its owner it may be and
     /// still land, against where it stands.
     ProjectileReach,
@@ -506,7 +449,7 @@ pub enum InstrumentChannel {
 }
 
 impl InstrumentChannel {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 9] = [
         Self::TargetRefs,
         Self::SkillAttackableChecker,
         Self::TargetSearch,
@@ -514,7 +457,6 @@ impl InstrumentChannel {
         Self::RvoSolve,
         Self::RvoNeighbour,
         Self::RvoVo,
-        Self::UnitPose,
         Self::ProjectileReach,
         Self::ExpRange,
     ];
@@ -530,7 +472,6 @@ impl InstrumentChannel {
             Self::RvoSolve => "rvo_solve",
             Self::RvoNeighbour => "rvo_neighbour",
             Self::RvoVo => "rvo_vo",
-            Self::UnitPose => "unit_pose",
             Self::ProjectileReach => "projectile_reach",
             Self::ExpRange => "exp_range",
         }
@@ -547,14 +488,9 @@ mod tests {
             Operation::ALL.map(Operation::as_str),
             [
                 "status",
-                "start_test",
-                "apply_layout",
-                "record_fight",
                 "record_replay_round",
                 "record_watch_replay",
                 "tournament",
-                "toggle_fight",
-                "speed_up",
                 "quit_match",
                 "quit_game",
                 "lease",
@@ -567,7 +503,6 @@ mod tests {
     fn status_vocabulary_is_closed() {
         let statuses = [
             GameStatus::MainMenu,
-            GameStatus::TrainingGround,
             GameStatus::Replay,
             GameStatus::Spectating,
             GameStatus::Unknown,
@@ -578,14 +513,8 @@ mod tests {
             .collect();
         assert_eq!(
             values,
-            [
-                "main_menu",
-                "training_ground",
-                "replay",
-                "spectating",
-                "unknown",
-            ]
-            .map(|value| Value::String(value.into()))
+            ["main_menu", "replay", "spectating", "unknown",]
+                .map(|value| Value::String(value.into()))
         );
     }
 
@@ -601,17 +530,12 @@ mod tests {
             .unwrap(),
             serde_json::json!({
                 "kind": "hello",
-                "protocol": "mechcore.adapter.v14",
+                "protocol": "mechcore.adapter.v15",
                 "capabilities": [
                     "status",
-                    "start_test",
-                    "apply_layout",
-                    "record_fight",
                     "record_replay_round",
                     "record_watch_replay",
                     "tournament",
-                    "toggle_fight",
-                    "speed_up",
                     "quit_match",
                     "quit_game",
                     "lease",
@@ -628,20 +552,20 @@ mod tests {
             serde_json::to_value(Claim::current(DEFAULT_LEVEL, "corpus")).unwrap(),
             serde_json::json!({
                 "kind": "claim",
-                "protocol": "mechcore.adapter.v14",
+                "protocol": "mechcore.adapter.v15",
                 "level": 1,
                 "client": "corpus",
             })
         );
         assert_eq!(
             serde_json::to_value(Leaving::current()).unwrap(),
-            serde_json::json!({"kind": "leaving", "protocol": "mechcore.adapter.v14"})
+            serde_json::json!({"kind": "leaving", "protocol": "mechcore.adapter.v15"})
         );
         assert_eq!(
             serde_json::to_value(Evicted::current(4)).unwrap(),
             serde_json::json!({
                 "kind": "evicted",
-                "protocol": "mechcore.adapter.v14",
+                "protocol": "mechcore.adapter.v15",
                 "by_level": 4,
             })
         );
@@ -673,17 +597,7 @@ mod tests {
             .filter(|operation| operation.admission() == Admission::Leased)
             .map(Operation::as_str)
             .collect();
-        assert_eq!(
-            leased,
-            [
-                "start_test",
-                "apply_layout",
-                "record_fight",
-                "toggle_fight",
-                "speed_up",
-                "quit_match"
-            ]
-        );
+        assert_eq!(leased, ["quit_match"]);
         assert_eq!(Operation::Lease.admission(), Admission::Turn);
         assert_eq!(Operation::RecordReplayRound.admission(), Admission::Turn);
         assert_eq!(Operation::Tournament.admission(), Admission::Turn);
@@ -699,13 +613,6 @@ mod tests {
     /// against a running adapter.
     #[test]
     fn request_arguments_carry_the_fields_the_adapter_accepts() {
-        let start = serde_json::to_value(StartTestArguments {
-            seed: Some(42),
-            map_id: Some(1001),
-        })
-        .unwrap();
-        assert_eq!(start, serde_json::json!({"seed": 42, "map_id": 1001}));
-
         let replay = serde_json::to_value(RecordReplayRoundArguments {
             grbr: PathBuf::from("/tmp/a.grbr"),
             round: 2,
@@ -719,26 +626,6 @@ mod tests {
                 "grbr": "/tmp/a.grbr",
                 "round": 2,
                 "output": "/tmp/a.mcfr"
-            })
-        );
-
-        let fight = serde_json::to_value(RecordFightArguments {
-            output: PathBuf::from("/tmp/b.mcfr"),
-            video_output: None,
-            speed_up: Some(true),
-            instrument: vec![
-                InstrumentChannel::TargetRefs,
-                InstrumentChannel::SkillAttackableChecker,
-            ],
-        })
-        .unwrap();
-        assert_eq!(
-            fight,
-            serde_json::json!({
-                "output": "/tmp/b.mcfr",
-                "video_output": null,
-                "speed_up": true,
-                "instrument": ["target_refs", "skill_attackable_checker"]
             })
         );
 

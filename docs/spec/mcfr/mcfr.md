@@ -949,7 +949,7 @@ ShieldControllerState = {
 - 通道行随状态表行组流式写入，不延迟至录制结束再整表缓存。
 - 每条通道单帧行数受限于 `O(实体数)`（单个实体每帧有常数上界，禁止记录实体对的二次规模数据）。
 
-真机录制端支持的通道包括：`target_refs`、`skill_attackable_checker`、`target_search`、`target_candidate`、`rvo_solve`、`rvo_neighbour`、`rvo_vo`、`unit_pose`、`projectile_reach`、`exp_range`。
+真机录制端支持的通道包括：`target_refs`、`skill_attackable_checker`、`target_search`、`target_candidate`、`rvo_solve`、`rvo_neighbour`、`rvo_vo`、`projectile_reach`、`exp_range`。
 
 ---
 

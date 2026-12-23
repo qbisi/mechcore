@@ -15,16 +15,7 @@ use crate::cli::{Args, Failure, Outcome, Verdict};
 use crate::session::Session;
 
 /// The verbs that act on a game.
-const OPERATIONS: &[&str] = &[
-    "status",
-    "start_test",
-    "apply_layout",
-    "record",
-    "toggle_fight",
-    "speed_up",
-    "quit_match",
-    "quit_game",
-];
+const OPERATIONS: &[&str] = &["status", "launch", "record", "quit_match", "quit_game"];
 
 /// One operation, acquired for the length of the command.
 ///
@@ -34,7 +25,7 @@ const OPERATIONS: &[&str] = &[
 /// acquisition it cannot make, an unavailable failure when no game answers,
 /// and whatever the operation refuses.
 pub(crate) fn run(mut arguments: Args) -> Outcome {
-    let verb = arguments.operand("a verb: status, apply_layout, record, ...")?;
+    let verb = arguments.operand("a verb: status, launch, record, ...")?;
     one(&verb, arguments).map_err(|failure| failure.at(format!("game.{verb}")))
 }
 
@@ -53,10 +44,13 @@ fn one(verb: &str, mut arguments: Args) -> Outcome {
         return launch(how, level);
     }
     if verb == "record" {
-        // What is recorded is decided, and refused, before any game is
-        // reached.
-        let (record, force) = Record::read(arguments)?;
-        return record_attached(record, force, level);
+        return record_attached(Record::read(arguments)?, false, level);
+    }
+    if !OPERATIONS.contains(&verb) {
+        return Err(Failure::usage(format!(
+            "game has no verb {verb:?}; it has {}",
+            OPERATIONS.join(", ")
+        )));
     }
     if arguments.flag("--launch")? {
         return Err(Failure::usage(
@@ -105,11 +99,7 @@ fn launch(how: Launch, level: u8) -> Outcome {
 ///
 /// Returns an acquisition failure or the game's refusal.
 pub(crate) fn record_attached(record: Record, force: bool, level: u8) -> Outcome {
-    // The scene is somebody's, so it is joined; anything fought from a file
-    // takes its turn in whatever game runs, and a watched match needs the
-    // network.
     let mode = match record {
-        Record::Scene { .. } => Mode::Attach,
         Record::Watch { .. } => Mode::Join(Launch {
             headless: true,
             offline: false,
@@ -171,13 +161,6 @@ pub(crate) fn with_session<T>(
         })
 }
 
-fn read_layout(path: &std::path::Path) -> Result<Value, Failure> {
-    let text = std::fs::read_to_string(path)
-        .map_err(|error| Failure::failed(format!("cannot read {}: {error}", path.display())))?;
-    yaml_serde::from_str(&text)
-        .map_err(|error| Failure::refused(format!("cannot parse {}: {error}", path.display())))
-}
-
 /// Runs one operation against an acquired game.
 ///
 /// # Errors
@@ -187,7 +170,7 @@ fn read_layout(path: &std::path::Path) -> Result<Value, Failure> {
 /// carry out.
 pub(crate) async fn operate(
     verb: &str,
-    mut arguments: Args,
+    arguments: Args,
     session: &Arc<Session>,
 ) -> Result<Value, Failure> {
     match verb {
@@ -199,37 +182,6 @@ pub(crate) async fn operate(
                 .map_err(|error| Failure::failed(format!("cannot write the queue: {error}")))?;
             Ok(status)
         }
-        "start_test" => {
-            let map_id = arguments.parsed::<i32>("--map-id", "an integer")?;
-            let seed = seed(&mut arguments)?;
-            arguments.finish()?;
-            session
-                .start_test(seed, map_id)
-                .await
-                .map_err(Failure::refused)
-        }
-        "apply_layout" => {
-            let path = arguments.path("a layout to apply")?;
-            let seed = seed(&mut arguments)?;
-            arguments.finish()?;
-            let layout = read_layout(&path)?;
-            session
-                .apply_layout(layout, seed)
-                .await
-                .map_err(Failure::refused)
-        }
-        "record" => {
-            let (record, force) = Record::read(arguments)?;
-            record.run(session, force).await
-        }
-        "toggle_fight" => {
-            arguments.finish()?;
-            session.toggle_fight().await.map_err(Failure::refused)
-        }
-        "speed_up" => {
-            arguments.finish()?;
-            session.speed_up().await.map_err(Failure::refused)
-        }
         "quit_match" => {
             arguments.finish()?;
             session.quit_match().await.map_err(Failure::refused)
@@ -238,27 +190,12 @@ pub(crate) async fn operate(
             arguments.finish()?;
             session.quit_game().await.map_err(Failure::refused)
         }
-        other => Err(Failure::usage(format!(
-            "game has no verb {other:?}; it has {}",
-            OPERATIONS.join(", ")
-        ))),
+        _ => unreachable!("verb validated before acquisition"),
     }
 }
 
-/// Where a file is fought into a recording, which `game record` does not do.
-const FILES_ARE_CONVERTED: &str = "game record records the scene or a watched match; \
-     a layout, a fight or a replay's round is fought into a recording by \
-     `mechcore-tools convert <in> --to mcfr <out>`";
-
-/// `game record` supplies a scene or a watched match. File conversions and
-/// verification supply a projected layout or a native replay round.
+/// An online watch or a file converted through the replay recorder.
 pub(crate) enum Record {
-    Scene {
-        output: PathBuf,
-        video: Option<PathBuf>,
-        speed_up: Option<bool>,
-        instrument: Vec<mechcore_protocol::InstrumentChannel>,
-    },
     Layout {
         layout: Value,
         seed: Option<i32>,
@@ -278,73 +215,24 @@ pub(crate) enum Record {
     },
 }
 
-/// Refuses the first option given that `what` does not take.
-fn refuse_given(options: &[(bool, &str)], what: &str) -> Result<(), Failure> {
-    match options.iter().find(|(given, _)| *given) {
-        Some((_, option)) => Err(Failure::usage(format!("{option} does not apply to {what}"))),
-        None => Ok(()),
-    }
-}
-
 impl Record {
-    /// Reads `game record <out.mcfr>` or `game record --watch` before acquisition.
-    fn read(mut arguments: Args) -> Result<(Self, bool), Failure> {
-        let force = force(&mut arguments)?;
-        let watch = arguments.flag("--watch")?;
-        let seed = seed(&mut arguments)?;
-        let round = arguments.parsed::<i32>("--round", "a round number")?;
-        let video = arguments.value("--video")?.map(PathBuf::from);
-        let speed_up = arguments.flag("--no-speed-up")?.then_some(false);
-        let instrument = instrument(&mut arguments)?;
+    fn read(mut arguments: Args) -> Result<Self, Failure> {
+        if !arguments.flag("--watch")? {
+            return Err(Failure::usage(
+                "game record requires --watch; use convert <input> --to mcfr <output> for files",
+            ));
+        }
         let output_dir = arguments.value("--output-dir")?.map(PathBuf::from);
         let wait = arguments.parsed::<u64>("--wait-for-scene-seconds", "a number of seconds")?;
         let timeout = arguments.parsed::<u64>("--entry-timeout-seconds", "a number of seconds")?;
-        let mut operands = arguments.operands()?.into_iter();
-        let output = operands.next().map(PathBuf::from);
-        if operands.next().is_some() {
-            return Err(Failure::usage(FILES_ARE_CONVERTED));
-        }
-        let record = if watch {
-            refuse_given(
-                &[
-                    (output.is_some(), "an output"),
-                    (seed.is_some(), "a seed"),
-                    (round.is_some(), "a round"),
-                    (video.is_some(), "a video"),
-                    (speed_up.is_some(), "a speed-up"),
-                    (!instrument.is_empty(), "an instrument"),
-                ],
-                "a watched match, which the server makes",
-            )?;
-            Self::Watch {
-                output_dir,
-                wait_for_scene_seconds: wait
-                    .unwrap_or(mechcore_protocol::DEFAULT_WATCH_SCENE_WAIT_SECONDS),
-                entry_timeout_seconds: timeout
-                    .unwrap_or(mechcore_protocol::DEFAULT_WATCH_ENTRY_TIMEOUT_SECONDS),
-            }
-        } else {
-            refuse_given(
-                &[
-                    (output_dir.is_some(), "an output directory"),
-                    (wait.is_some(), "a scene wait"),
-                    (timeout.is_some(), "an entry timeout"),
-                ],
-                "anything but a watched match",
-            )?;
-            let output = output.ok_or_else(|| Failure::usage("expected the recording to write"))?;
-            refuse_given(
-                &[(seed.is_some(), "a seed"), (round.is_some(), "a round")],
-                "the current scene, which was staged with both",
-            )?;
-            Self::Scene {
-                output,
-                video,
-                speed_up,
-                instrument,
-            }
-        };
-        Ok((record, force))
+        arguments.finish()?;
+        Ok(Self::Watch {
+            output_dir,
+            wait_for_scene_seconds: wait
+                .unwrap_or(mechcore_protocol::DEFAULT_WATCH_SCENE_WAIT_SECONDS),
+            entry_timeout_seconds: timeout
+                .unwrap_or(mechcore_protocol::DEFAULT_WATCH_ENTRY_TIMEOUT_SECONDS),
+        })
     }
 
     /// Records it, replacing existing outputs when `force` says so.
@@ -354,19 +242,6 @@ impl Record {
     /// Returns a refusal for whatever the game or the session would not do.
     pub(crate) async fn run(self, session: &Session, force: bool) -> Result<Value, Failure> {
         match self {
-            Self::Scene {
-                output,
-                video,
-                speed_up,
-                instrument,
-            } => session
-                .record_fight(output, video, speed_up, force, instrument)
-                .await
-                .map_err(|value| {
-                    Failure::refused(
-                        serde_json::to_string_pretty(&value).unwrap_or_else(|_| value.to_string()),
-                    )
-                }),
             Self::Layout {
                 layout,
                 seed,
@@ -397,11 +272,6 @@ impl Record {
     }
 }
 
-/// A seed is an operand of its own, so `--seed` names it rather than position.
-fn seed(arguments: &mut Args) -> Result<Option<i32>, Failure> {
-    arguments.parsed::<i32>("--seed", "a signed 32-bit integer")
-}
-
 /// `--instrument a,b`: the instrument channels a recording carries.
 pub(crate) fn instrument(
     arguments: &mut Args,
@@ -427,10 +297,6 @@ pub(crate) fn instrument(
     Ok(channels)
 }
 
-fn force(arguments: &mut Args) -> Result<bool, Failure> {
-    Ok(arguments.flag("--force")? || arguments.flag("-f")?)
-}
-
 #[cfg(test)]
 mod tests {
     use super::Record;
@@ -448,65 +314,31 @@ mod tests {
     }
 
     #[test]
-    fn record_reads_scene_or_watch_and_rejects_cross_mode_options() {
-        let (
-            Record::Scene {
-                output,
-                video,
-                speed_up,
-                instrument,
-            },
-            force,
-        ) = Record::read(args(&[
-            "--video",
-            "/tmp/a.mov",
-            "/tmp/a.mcfr",
-            "--no-speed-up",
-            "-f",
-            "--instrument",
-            "target_refs",
-        ]))
-        .unwrap()
-        else {
-            panic!("expected a scene");
-        };
-        assert_eq!(output, std::path::Path::new("/tmp/a.mcfr"));
-        assert_eq!(video.as_deref(), Some(std::path::Path::new("/tmp/a.mov")));
-        assert_eq!(speed_up, Some(false));
-        assert_eq!(
-            instrument,
-            [mechcore_protocol::InstrumentChannel::TargetRefs]
-        );
-        assert!(force);
-
+    fn record_requires_watch_and_rejects_unrelated_options() {
+        let record = Record::read(args(&[
+            "--output-dir",
+            "dir",
+            "--watch",
+            "--wait-for-scene-seconds",
+            "75",
+            "--entry-timeout-seconds",
+            "12",
+        ]));
         assert!(matches!(
-            Record::read(args(&[
-                "--output-dir",
-                "dir",
-                "--watch",
-                "--wait-for-scene-seconds",
-                "75",
-                "--entry-timeout-seconds",
-                "12",
-            ])),
-            Ok((
-                Record::Watch {
-                    output_dir: Some(path),
-                    wait_for_scene_seconds: 75,
-                    entry_timeout_seconds: 12,
-                },
-                false,
-            )) if path == std::path::Path::new("dir")
+            record,
+            Ok(Record::Watch {
+                output_dir: Some(path),
+                wait_for_scene_seconds: 75,
+                entry_timeout_seconds: 12,
+            }) if path == std::path::Path::new("dir")
         ));
 
         for line in [
             &[][..],
-            &["--seed", "7", "a.mcfr"],
+            &["a.mcfr"],
             &["--round", "3", "a.mcfr"],
             &["--output-dir", "dir", "a.mcfr"],
             &["--watch", "a.mcfr"],
-            &["--watch", "--video", "a.mov"],
-            &["--watch", "--no-speed-up"],
             &["--watch", "--instrument", "target_refs"],
             &["--watch", "--seed", "7"],
             &["--watch", "--round", "3"],

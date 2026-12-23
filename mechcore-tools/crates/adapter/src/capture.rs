@@ -11,10 +11,9 @@ use crate::selector::{self, RawSearch, SelectorMetadata, TargetChannels};
 use crate::siege::{self, SiegeMetadata};
 use crate::statistics::{self, StatisticsMetadata};
 use crate::{
-    il2cpp::{Api, Class, FieldInfo, MethodInfo, Object, StringObject, argument, object_argument},
+    il2cpp::{Api, Class, FieldInfo, MethodInfo, Object, argument, object_argument},
     runtime::Runtime,
 };
-use jpeg_encoder::{ColorType, Encoder};
 use mechcore_document::{
     BattleSkillEntry, BattleSkillRelease, ContraptionPlacement, DocumentKind, Experience,
     FIGHT_VISIBLE_ENERGY_TOWER_SKILLS, Layout, OilArea, Position, Side, Standing, StaticPlacement,
@@ -33,8 +32,8 @@ use mechcore_mcfr::{
 };
 use mechcore_mcfr::{BuildingDestroyedReason, Identities, UnitDeathReason};
 use mechcore_mcfr::{
-    CheckedSkill, ExpRange, PoseClip, ProjectileReach, RvoNeighbour, RvoSolve, RvoVo,
-    SkillAttackableCheck, TargetCandidate, TargetRefs, TargetSearch, UnitPose,
+    CheckedSkill, ExpRange, ProjectileReach, RvoNeighbour, RvoSolve, RvoVo, SkillAttackableCheck,
+    TargetCandidate, TargetRefs, TargetSearch,
 };
 use mechcore_protocol::InstrumentChannel;
 use std::{
@@ -50,16 +49,7 @@ use std::{
 };
 
 const QUEUE_CAPACITY: usize = 4096;
-/// The `Time.timeScale` a recording without video runs at. The fight advances
-/// in logic ticks whatever the frame rate, and the capture hooks
-/// `FightController.Update` once per tick, so the scale changes how long a
-/// recording takes and nothing it records. Above it the fight is bound by the
-/// game's own work per tick, not by scaled time.
-const RECORDING_TIME_SCALE: f32 = 50.0;
 const TIME_UNITS_PER_SECOND: u32 = 2_000;
-const CAPTURE_WIDTH: u16 = 1_920;
-const CAPTURE_HEIGHT: u16 = 1_080;
-const CAPTURE_FRAME_RATE: i32 = 20;
 const FIXED_ONE_RAW: i64 = 1_i64 << 32;
 
 /// The Officers the two Research Center enhancement chains hand out.
@@ -70,11 +60,6 @@ const FIXED_ONE_RAW: i64 = 1_i64 << 32;
 /// capture reads the chain and reports what it stands for.
 const ATTACK_ENHANCEMENT_OFFICERS: [i32; 2] = [20310, 20311];
 const DEFENSE_ENHANCEMENT_OFFICERS: [i32; 2] = [20300, 20301];
-pub(crate) const CALIBRATION_VIEW: &str = "calibration_topdown";
-pub(crate) const CALIBRATION_CAMERA_HEIGHT: f32 = 1_070.0;
-pub(crate) const CALIBRATION_CAMERA_Z: f32 = -1_070.0;
-pub(crate) const CALIBRATION_CAMERA_PITCH_DEGREES: f32 = 45.0;
-pub(crate) const CALIBRATION_FIELD_OF_VIEW_DEGREES: f32 = 20.0;
 
 #[repr(C)]
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
@@ -123,14 +108,6 @@ struct FixedRect {
 }
 
 #[repr(C)]
-#[derive(Clone, Copy)]
-struct UnityVec3 {
-    x: f32,
-    y: f32,
-    z: f32,
-}
-
-#[repr(C)]
 #[derive(Clone, Copy, Default)]
 struct UnityVec2Int {
     x: i32,
@@ -144,51 +121,12 @@ struct MapVector {
     y: i32,
 }
 
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct UnityRect {
-    x: f32,
-    y: f32,
-    width: f32,
-    height: f32,
-}
-
-#[derive(Clone)]
-/// Rendered pixels as Unity returns them: bottom-up rows, 3 or 4 channels.
-pub(crate) struct RawFrame {
-    pixels: Vec<u8>,
-    width: u16,
-    height: u16,
-    channels: usize,
-}
-
-impl RawFrame {
-    /// Flip to top-down, drop any alpha, and encode. Called off the Unity main
-    /// thread by the recording loop.
-    pub(crate) fn encode_jpeg(&self) -> Result<Vec<u8>, String> {
-        let row_bytes = usize::from(self.width) * self.channels;
-        let pixels = usize::from(self.width) * usize::from(self.height);
-        let mut rgb = Vec::with_capacity(pixels * 3);
-        for row in self.pixels.chunks_exact(row_bytes).rev() {
-            for pixel in row.chunks_exact(self.channels) {
-                rgb.extend_from_slice(&pixel[..3]);
-            }
-        }
-        let mut jpeg = Vec::new();
-        Encoder::new(&mut jpeg, 90)
-            .encode(&rgb, self.width, self.height, ColorType::Rgb)
-            .map_err(|error| format!("cannot encode captured JPEG: {error}"))?;
-        Ok(jpeg)
-    }
-}
-
 /// The instrument channels a recording asked for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[allow(clippy::struct_excessive_bools)] // One switch per channel, and they combine freely.
 pub(crate) struct Instruments {
     target_refs: bool,
     skill_attackable_checker: bool,
-    unit_pose: bool,
     pub(crate) projectile_reach: bool,
     pub(crate) exp_range: bool,
     pub(crate) target: TargetChannels,
@@ -200,7 +138,6 @@ impl Instruments {
         Self {
             target_refs: channels.contains(&InstrumentChannel::TargetRefs),
             skill_attackable_checker: channels.contains(&InstrumentChannel::SkillAttackableChecker),
-            unit_pose: channels.contains(&InstrumentChannel::UnitPose),
             projectile_reach: channels.contains(&InstrumentChannel::ProjectileReach),
             exp_range: channels.contains(&InstrumentChannel::ExpRange),
             target: TargetChannels {
@@ -227,7 +164,6 @@ pub(crate) struct InstrumentRows {
     pub(crate) rvo_solve: Option<Vec<RvoSolve>>,
     pub(crate) rvo_neighbour: Option<Vec<RvoNeighbour>>,
     pub(crate) rvo_vo: Option<Vec<RvoVo>>,
-    pub(crate) unit_pose: Option<Vec<UnitPose>>,
     pub(crate) projectile_reach: Option<Vec<ProjectileReach>>,
     pub(crate) exp_range: Option<Vec<ExpRange>>,
 }
@@ -247,51 +183,9 @@ pub(crate) enum CaptureMessage {
         state: WorldSnapshot,
         instrument: InstrumentRows,
         terminal: bool,
-        frame: Option<RawFrame>,
     },
     Settlement(mechcore_mcfr::Settlement),
     Failure(String),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum CaptureStartMode {
-    TrainingGround,
-    /// Armed before a headless replay is fought; records this round of it.
-    Replay(i32),
-}
-
-enum PendingVisualMessage {
-    Transition {
-        events: TransitionEvents,
-        state: WorldSnapshot,
-        instrument: InstrumentRows,
-        terminal: bool,
-    },
-}
-
-struct VisualCapture {
-    api: Api,
-    camera_handle: u32,
-    camera_transform_handle: u32,
-    controlled_handles: [u32; 4],
-    original_controlled_enabled: [bool; 4],
-    texture_handle: u32,
-    screen_class: usize,
-    application_class: usize,
-    set_resolution: usize,
-    destroy_immediate: usize,
-    width: u16,
-    height: u16,
-    original_screen_width: i32,
-    original_screen_height: i32,
-    original_fullscreen: bool,
-    original_target_frame_rate: i32,
-    original_camera_position: UnityVec3,
-    original_camera_euler_angles: UnityVec3,
-    original_camera_orthographic: bool,
-    original_camera_orthographic_size: f32,
-    original_camera_field_of_view: f32,
-    original_camera_far_clip_plane: f32,
 }
 
 #[derive(Default)]
@@ -395,8 +289,7 @@ pub(crate) struct CaptureState {
     entered_fighting: bool,
     /// The `Time.timeScale` found when a sped-up recording was armed, put
     /// back when it ends; `None` when this recording does not scale time.
-    restore_time_scale: Option<f32>,
-    replay_round: Option<i32>,
+    replay_round: i32,
     await_replay_deployment: bool,
     last_native_tick: Option<u64>,
     native_tick_step: Option<u64>,
@@ -462,9 +355,6 @@ pub(crate) struct CaptureState {
     pub(crate) projectile_reaches: Vec<ProjectileReach>,
     /// This tick's searches for the formations sharing a kill, in order.
     pub(crate) exp_ranges: Vec<ExpRange>,
-    visual: Option<VisualCapture>,
-    pending_visual: Option<PendingVisualMessage>,
-    render_completed: bool,
 }
 
 impl CaptureState {
@@ -473,8 +363,7 @@ impl CaptureState {
         self.initialized = false;
         self.settlement_scores = [None, None];
         self.entered_fighting = false;
-        self.restore_time_scale = None;
-        self.replay_round = None;
+        self.replay_round = 0;
         self.await_replay_deployment = false;
         self.last_native_tick = None;
         self.native_tick_step = None;
@@ -527,9 +416,6 @@ impl CaptureState {
         self.traces.clear();
         self.open_checker_calls.clear();
         self.completed_checker_calls.clear();
-        self.visual = None;
-        self.pending_visual = None;
-        self.render_completed = false;
     }
 
     fn push(&mut self, message: CaptureMessage) -> Result<(), String> {
@@ -549,579 +435,11 @@ impl CaptureState {
     }
 }
 
-impl VisualCapture {
-    #[allow(clippy::too_many_lines)]
-    fn new(runtime: &Runtime) -> Result<Self, String> {
-        let api = runtime.api;
-        let screen_class = api
-            .class("UnityEngine.CoreModule.dll", "UnityEngine", "Screen")
-            .map_err(|error| error.to_string())?;
-        let application_class = api
-            .class("UnityEngine.CoreModule.dll", "UnityEngine", "Application")
-            .map_err(|error| error.to_string())?;
-        let original_target_frame_rate = api
-            .invoke_static(application_class, "get_targetFrameRate", &mut [])
-            .and_then(|value| api.unbox::<i32>(value, "Application.targetFrameRate"))
-            .map_err(|error| error.to_string())?;
-        let (original_screen_width, original_screen_height, original_fullscreen) =
-            screen_state(api, screen_class)?;
-        if original_screen_width <= 0 || original_screen_height <= 0 {
-            return Err("screen dimensions must be positive".into());
-        }
-        let set_resolution = api
-            .class_method_with_parameter_types(
-                screen_class,
-                "SetResolution",
-                &["System.Int32", "System.Int32", "System.Boolean"],
-            )
-            .map_err(|error| error.to_string())?;
-        let camera_class = api
-            .class("UnityEngine.CoreModule.dll", "UnityEngine", "Camera")
-            .map_err(|error| error.to_string())?;
-        let camera = api
-            .invoke_static(camera_class, "get_main", &mut [])
-            .map_err(|error| error.to_string())?;
-        if camera.is_null() {
-            return Err("Unity main camera is unavailable".into());
-        }
-        let camera_transform = api
-            .invoke(camera, "get_transform", &mut [])
-            .map_err(|error| error.to_string())?;
-        if camera_transform.is_null() {
-            return Err("Unity main camera transform is unavailable".into());
-        }
-        let original_camera_position = api
-            .invoke_value::<UnityVec3>(camera_transform, "get_position", &mut [])
-            .map_err(|error| error.to_string())?;
-        let original_camera_euler_angles = api
-            .invoke_value::<UnityVec3>(camera_transform, "get_eulerAngles", &mut [])
-            .map_err(|error| error.to_string())?;
-        let original_camera_orthographic = api
-            .invoke_value::<bool>(camera, "get_orthographic", &mut [])
-            .map_err(|error| error.to_string())?;
-        let original_camera_orthographic_size = api
-            .invoke_value::<f32>(camera, "get_orthographicSize", &mut [])
-            .map_err(|error| error.to_string())?;
-        let original_camera_field_of_view = api
-            .invoke_value::<f32>(camera, "get_fieldOfView", &mut [])
-            .map_err(|error| error.to_string())?;
-        let original_camera_far_clip_plane = api
-            .invoke_value::<f32>(camera, "get_farClipPlane", &mut [])
-            .map_err(|error| error.to_string())?;
-        let (controlled, original_controlled_enabled) = controlled_camera_behaviours(api)?;
-        let destroy_immediate = destroy_immediate_method(api)? as usize;
-        let [
-            camera_handle,
-            camera_transform_handle,
-            brain,
-            horizontal,
-            orbit,
-            zoom,
-        ] = gc_handles(
-            api,
-            [
-                camera,
-                camera_transform,
-                controlled[0],
-                controlled[1],
-                controlled[2],
-                controlled[3],
-            ],
-        )?;
-        let capture = Self {
-            api,
-            camera_handle,
-            camera_transform_handle,
-            controlled_handles: [brain, horizontal, orbit, zoom],
-            original_controlled_enabled,
-            texture_handle: 0,
-            screen_class: screen_class as usize,
-            application_class: application_class as usize,
-            set_resolution: set_resolution as usize,
-            destroy_immediate,
-            width: 0,
-            height: 0,
-            original_screen_width,
-            original_screen_height,
-            original_fullscreen,
-            original_target_frame_rate,
-            original_camera_position,
-            original_camera_euler_angles,
-            original_camera_orthographic,
-            original_camera_orthographic_size,
-            original_camera_field_of_view,
-            original_camera_far_clip_plane,
-        };
-        let setup = capture.configure();
-        if let Err(error) = setup {
-            return match capture.restore(true) {
-                Ok(()) => Err(error),
-                Err(restore) => Err(format!("{error}; cannot restore capture state: {restore}")),
-            };
-        }
-        Ok(capture)
-    }
-
-    fn configure(&self) -> Result<(), String> {
-        self.set_target_frame_rate(CAPTURE_FRAME_RATE)
-            .and_then(|()| {
-                self.set_screen_resolution(
-                    i32::from(CAPTURE_WIDTH),
-                    i32::from(CAPTURE_HEIGHT),
-                    false,
-                )
-            })
-            .and_then(|()| self.apply_calibration())
-    }
-
-    fn apply_calibration(&self) -> Result<(), String> {
-        let mut disabled = false;
-        for handle in self.controlled_handles {
-            let controller = self
-                .api
-                .gc_handle_target(handle)
-                .map_err(|error| error.to_string())?;
-            self.api
-                .invoke_void(controller, "set_enabled", &mut [argument(&mut disabled)])
-                .map_err(|error| error.to_string())?;
-        }
-        let camera = self
-            .api
-            .gc_handle_target(self.camera_handle)
-            .map_err(|error| error.to_string())?;
-        let transform = self
-            .api
-            .gc_handle_target(self.camera_transform_handle)
-            .map_err(|error| error.to_string())?;
-        let mut position = UnityVec3 {
-            x: 0.0,
-            y: CALIBRATION_CAMERA_HEIGHT,
-            z: CALIBRATION_CAMERA_Z,
-        };
-        let mut rotation = UnityVec3 {
-            x: CALIBRATION_CAMERA_PITCH_DEGREES,
-            y: 0.0,
-            z: 0.0,
-        };
-        let mut orthographic = false;
-        let mut field_of_view = CALIBRATION_FIELD_OF_VIEW_DEGREES;
-        let mut far_clip_plane = 4_000.0_f32;
-        self.api
-            .invoke_void(transform, "set_position", &mut [argument(&mut position)])
-            .and_then(|()| {
-                self.api
-                    .invoke_void(transform, "set_eulerAngles", &mut [argument(&mut rotation)])
-            })
-            .and_then(|()| {
-                self.api.invoke_void(
-                    camera,
-                    "set_orthographic",
-                    &mut [argument(&mut orthographic)],
-                )
-            })
-            .and_then(|()| {
-                self.api.invoke_void(
-                    camera,
-                    "set_fieldOfView",
-                    &mut [argument(&mut field_of_view)],
-                )
-            })
-            .and_then(|()| {
-                self.api.invoke_void(
-                    camera,
-                    "set_farClipPlane",
-                    &mut [argument(&mut far_clip_plane)],
-                )
-            })
-            .map_err(|error| error.to_string())
-    }
-
-    /// Read the rendered pixels. Conversion and JPEG encoding deliberately
-    /// happen on the consumer thread; doing them here blocked the render
-    /// barrier and dominated per-frame cost.
-    fn frame(&mut self) -> Result<RawFrame, String> {
-        self.ensure_capture_texture()?;
-        let texture = self
-            .api
-            .gc_handle_target(self.texture_handle)
-            .map_err(|error| error.to_string())?;
-        let mut source = UnityRect {
-            x: 0.0,
-            y: 0.0,
-            width: f32::from(self.width),
-            height: f32::from(self.height),
-        };
-        let mut destination_x = 0_i32;
-        let mut destination_y = 0_i32;
-        let mut recalculate_mipmaps = false;
-        self.api
-            .invoke_void(
-                texture,
-                "ReadPixels",
-                &mut [
-                    argument(&mut source),
-                    argument(&mut destination_x),
-                    argument(&mut destination_y),
-                    argument(&mut recalculate_mipmaps),
-                ],
-            )
-            .map_err(|error| error.to_string())?;
-        let mut update_mipmaps = false;
-        let mut make_no_longer_readable = false;
-        self.api
-            .invoke_void(
-                texture,
-                "Apply",
-                &mut [
-                    argument(&mut update_mipmaps),
-                    argument(&mut make_no_longer_readable),
-                ],
-            )
-            .map_err(|error| error.to_string())?;
-        let raw = self
-            .api
-            .invoke(texture, "GetRawTextureData", &mut [])
-            .and_then(|bytes| self.api.byte_array(bytes))
-            .map_err(|error| error.to_string());
-        let width = self.width;
-        let height = self.height;
-        let raw = raw?;
-        let pixels = usize::from(width)
-            .checked_mul(usize::from(height))
-            .ok_or("captured image dimensions overflow")?;
-        let channels = raw
-            .len()
-            .checked_div(pixels)
-            .filter(|channels| pixels * channels == raw.len() && matches!(channels, 3 | 4))
-            .ok_or_else(|| {
-                format!(
-                    "unsupported captured texture layout: {} bytes for {width}x{height}",
-                    raw.len()
-                )
-            })?;
-        Ok(RawFrame {
-            pixels: raw,
-            width,
-            height,
-            channels,
-        })
-    }
-
-    fn restore(mut self, restore_camera: bool) -> Result<(), String> {
-        let texture_result = self.destroy_texture();
-        let camera_result = if restore_camera {
-            self.restore_camera_and_controls()
-        } else {
-            Ok(())
-        };
-        let resolution_result = self.set_screen_resolution(
-            self.original_screen_width,
-            self.original_screen_height,
-            self.original_fullscreen,
-        );
-        let frame_rate_result = self.set_target_frame_rate(self.original_target_frame_rate);
-        self.api.free_gc_handle(self.camera_handle);
-        self.api.free_gc_handle(self.camera_transform_handle);
-        for handle in self.controlled_handles {
-            self.api.free_gc_handle(handle);
-        }
-        if self.texture_handle != 0 {
-            self.api.free_gc_handle(self.texture_handle);
-        }
-        self.texture_handle = 0;
-        let failures: Vec<_> = [
-            texture_result,
-            camera_result,
-            resolution_result,
-            frame_rate_result,
-        ]
-        .into_iter()
-        .filter_map(Result::err)
-        .collect();
-        if failures.is_empty() {
-            Ok(())
-        } else {
-            Err(failures.join("; "))
-        }
-    }
-
-    fn destroy_texture(&self) -> Result<(), String> {
-        if self.texture_handle == 0 {
-            return Ok(());
-        }
-        let texture = self
-            .api
-            .gc_handle_target(self.texture_handle)
-            .map_err(|error| error.to_string())?;
-        let mut allow_destroying_assets = false;
-        self.api
-            .invoke_raw(
-                self.destroy_immediate as *const MethodInfo,
-                ptr::null_mut(),
-                &mut [
-                    object_argument(texture),
-                    argument(&mut allow_destroying_assets),
-                ],
-            )
-            .map(|_| ())
-            .map_err(|error| error.to_string())
-    }
-
-    fn ensure_capture_texture(&mut self) -> Result<(), String> {
-        if self.texture_handle != 0 {
-            return Ok(());
-        }
-        let screen_class = self.screen_class as *mut crate::il2cpp::Class;
-        let width = self
-            .api
-            .invoke_static(screen_class, "get_width", &mut [])
-            .and_then(|value| self.api.unbox::<i32>(value, "Screen.width"))
-            .map_err(|error| error.to_string())?;
-        let height = self
-            .api
-            .invoke_static(screen_class, "get_height", &mut [])
-            .and_then(|value| self.api.unbox::<i32>(value, "Screen.height"))
-            .map_err(|error| error.to_string())?;
-        if (width, height) != (i32::from(CAPTURE_WIDTH), i32::from(CAPTURE_HEIGHT)) {
-            return Err(format!(
-                "capture resolution did not settle at {CAPTURE_WIDTH}x{CAPTURE_HEIGHT}: {width}x{height}"
-            ));
-        }
-        let texture_class = self
-            .api
-            .class("UnityEngine.CoreModule.dll", "UnityEngine", "Texture2D")
-            .map_err(|error| error.to_string())?;
-        let texture =
-            create_capture_texture(self.api, texture_class, CAPTURE_WIDTH, CAPTURE_HEIGHT)?;
-        self.texture_handle = self
-            .api
-            .gc_handle(texture)
-            .map_err(|error| error.to_string())?;
-        self.width = CAPTURE_WIDTH;
-        self.height = CAPTURE_HEIGHT;
-        Ok(())
-    }
-
-    fn set_screen_resolution(
-        &self,
-        mut width: i32,
-        mut height: i32,
-        mut fullscreen: bool,
-    ) -> Result<(), String> {
-        self.api
-            .invoke_raw(
-                self.set_resolution as *const MethodInfo,
-                ptr::null_mut(),
-                &mut [
-                    argument(&mut width),
-                    argument(&mut height),
-                    argument(&mut fullscreen),
-                ],
-            )
-            .map(|_| ())
-            .map_err(|error| error.to_string())
-    }
-
-    fn set_target_frame_rate(&self, mut frame_rate: i32) -> Result<(), String> {
-        self.api
-            .invoke_static(
-                self.application_class as *mut crate::il2cpp::Class,
-                "set_targetFrameRate",
-                &mut [argument(&mut frame_rate)],
-            )
-            .map(|_| ())
-            .map_err(|error| error.to_string())
-    }
-
-    fn restore_camera_and_controls(&self) -> Result<(), String> {
-        let camera = self
-            .api
-            .gc_handle_target(self.camera_handle)
-            .map_err(|error| error.to_string())?;
-        let transform = self
-            .api
-            .gc_handle_target(self.camera_transform_handle)
-            .map_err(|error| error.to_string())?;
-        let mut position = self.original_camera_position;
-        let mut rotation = self.original_camera_euler_angles;
-        let mut orthographic = self.original_camera_orthographic;
-        let mut orthographic_size = self.original_camera_orthographic_size;
-        let mut field_of_view = self.original_camera_field_of_view;
-        let mut far_clip_plane = self.original_camera_far_clip_plane;
-        self.api
-            .invoke_void(transform, "set_position", &mut [argument(&mut position)])
-            .and_then(|()| {
-                self.api
-                    .invoke_void(transform, "set_eulerAngles", &mut [argument(&mut rotation)])
-            })
-            .and_then(|()| {
-                self.api.invoke_void(
-                    camera,
-                    "set_orthographic",
-                    &mut [argument(&mut orthographic)],
-                )
-            })
-            .and_then(|()| {
-                self.api.invoke_void(
-                    camera,
-                    "set_orthographicSize",
-                    &mut [argument(&mut orthographic_size)],
-                )
-            })
-            .and_then(|()| {
-                self.api.invoke_void(
-                    camera,
-                    "set_fieldOfView",
-                    &mut [argument(&mut field_of_view)],
-                )
-            })
-            .and_then(|()| {
-                self.api.invoke_void(
-                    camera,
-                    "set_farClipPlane",
-                    &mut [argument(&mut far_clip_plane)],
-                )
-            })
-            .map_err(|error| error.to_string())?;
-        for (index, handle) in self.controlled_handles.iter().copied().enumerate() {
-            let controller = self
-                .api
-                .gc_handle_target(handle)
-                .map_err(|error| error.to_string())?;
-            let mut enabled = self.original_controlled_enabled[index];
-            self.api
-                .invoke_void(controller, "set_enabled", &mut [argument(&mut enabled)])
-                .map_err(|error| error.to_string())?;
-        }
-        Ok(())
-    }
-}
-
-fn controlled_camera_behaviours(api: Api) -> Result<([*mut Object; 4], [bool; 4]), String> {
-    let manual_camera_class = api
-        .class("GRClient.dll", "GameRiver.Client", "GROverAllManualCam")
-        .map_err(|error| error.to_string())?;
-    let manual_camera = api
-        .find_object_of_class(manual_camera_class)
-        .map_err(|error| error.to_string())?;
-    let horizontal = api
-        .invoke(
-            manual_camera,
-            "GetHorizontalCameraMovementController",
-            &mut [],
-        )
-        .map_err(|error| error.to_string())?;
-    let orbit = api
-        .invoke(manual_camera, "GetOrbitCameraController", &mut [])
-        .map_err(|error| error.to_string())?;
-    let zoom = api
-        .invoke(manual_camera, "GetZoomCameraController", &mut [])
-        .map_err(|error| error.to_string())?;
-    let brain_class = api
-        .class("Cinemachine.dll", "Cinemachine", "CinemachineBrain")
-        .map_err(|error| error.to_string())?;
-    let brain = api
-        .find_object_of_class(brain_class)
-        .map_err(|error| error.to_string())?;
-    let controlled = [brain, horizontal, orbit, zoom];
-    if controlled.iter().any(|object| object.is_null()) {
-        return Err("one or more native camera controllers are unavailable".into());
-    }
-    let mut enabled = [false; 4];
-    for (index, object) in controlled.iter().copied().enumerate() {
-        enabled[index] = api
-            .invoke_value::<bool>(object, "get_enabled", &mut [])
-            .map_err(|error| error.to_string())?;
-    }
-    Ok((controlled, enabled))
-}
-
-fn destroy_immediate_method(api: Api) -> Result<*const MethodInfo, String> {
-    let object = api
-        .class("UnityEngine.CoreModule.dll", "UnityEngine", "Object")
-        .map_err(|error| error.to_string())?;
-    api.method(object, "DestroyImmediate", 2)
-        .map_err(|error| error.to_string())
-}
-
-fn gc_handles<const N: usize>(api: Api, objects: [*mut Object; N]) -> Result<[u32; N], String> {
-    let mut handles = [0_u32; N];
-    for (index, object) in objects.into_iter().enumerate() {
-        match api.gc_handle(object) {
-            Ok(handle) => handles[index] = handle,
-            Err(error) => {
-                for handle in handles {
-                    api.free_gc_handle(handle);
-                }
-                return Err(error.to_string());
-            }
-        }
-    }
-    Ok(handles)
-}
-
-fn screen_state(api: Api, screen: *mut crate::il2cpp::Class) -> Result<(i32, i32, bool), String> {
-    let width = api
-        .invoke_static(screen, "get_width", &mut [])
-        .and_then(|value| api.unbox::<i32>(value, "Screen.width"))
-        .map_err(|error| error.to_string())?;
-    let height = api
-        .invoke_static(screen, "get_height", &mut [])
-        .and_then(|value| api.unbox::<i32>(value, "Screen.height"))
-        .map_err(|error| error.to_string())?;
-    let fullscreen = api
-        .invoke_static(screen, "get_fullScreen", &mut [])
-        .and_then(|value| api.unbox::<bool>(value, "Screen.fullScreen"))
-        .map_err(|error| error.to_string())?;
-    Ok((width, height, fullscreen))
-}
-
-fn create_capture_texture(
-    api: Api,
-    texture_class: *mut crate::il2cpp::Class,
-    width: u16,
-    height: u16,
-) -> Result<*mut Object, String> {
-    let texture = api
-        .allocate_object(texture_class)
-        .map_err(|error| error.to_string())?;
-    let constructor = api
-        .method_with_parameter_types(
-            texture,
-            ".ctor",
-            &[
-                "System.Int32",
-                "System.Int32",
-                "UnityEngine.TextureFormat",
-                "System.Boolean",
-            ],
-        )
-        .map_err(|error| error.to_string())?;
-    let mut texture_width = i32::from(width);
-    let mut texture_height = i32::from(height);
-    let mut rgb24 = 3_i32;
-    let mut mip_chain = false;
-    api.invoke_raw(
-        constructor,
-        texture.cast(),
-        &mut [
-            argument(&mut texture_width),
-            argument(&mut texture_height),
-            argument(&mut rgb24),
-            argument(&mut mip_chain),
-        ],
-    )
-    .map_err(|error| error.to_string())?;
-    Ok(texture)
-}
-
 static CAPTURE: OnceLock<Mutex<CaptureState>> = OnceLock::new();
 static RUNTIME: AtomicPtr<Runtime> = AtomicPtr::new(ptr::null_mut());
 static ORIGINAL_UPDATE: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
-static ORIGINAL_MATCH_UPDATE: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
 static ORIGINAL_PLAYER_FINISH_DEPLOY: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
 static ORIGINAL_ENTER_DEPLOYMENT_AFTER: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
-static ORIGINAL_POST_RENDER: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
 static ORIGINAL_PROJECTILE_CREATE: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
 static ORIGINAL_PROJECTILE_ADD: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
 static ORIGINAL_PROJECTILE_DESTROY: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
@@ -1346,12 +664,6 @@ fn initialize_inner(runtime: &Runtime) -> Result<Metadata, String> {
         let update = api
             .method(fight, "Update", 0)
             .map_err(|error| error.to_string())?;
-        let match_client = api
-            .class("GRClient.dll", "GameRiver.Client", "MatchClient")
-            .map_err(|error| error.to_string())?;
-        let match_update = api
-            .method(match_client, "Update", 0)
-            .map_err(|error| error.to_string())?;
         let player_finish_deploy = api
             .class("GRCore.dll", "GameRiver", "PlayerController")
             .and_then(|class| api.method(class, "FinishDeploy", 0))
@@ -1359,12 +671,6 @@ fn initialize_inner(runtime: &Runtime) -> Result<Metadata, String> {
         let enter_deployment_after = api
             .class("GRClient.dll", "GameRiver.Client", "BattleSystem")
             .and_then(|class| api.method(class, "OnEnterDeploymentAfter", 0))
-            .map_err(|error| error.to_string())?;
-        let camera = api
-            .class("UnityEngine.CoreModule.dll", "UnityEngine", "Camera")
-            .map_err(|error| error.to_string())?;
-        let post_render = api
-            .method(camera, "FireOnPostRender", 1)
             .map_err(|error| error.to_string())?;
         let projectile_system = api
             .class("GRFight.dll", "GameRiver.Fight", "ProjectileSystem")
@@ -1700,7 +1006,6 @@ fn initialize_inner(runtime: &Runtime) -> Result<Metadata, String> {
             "RangeItem.Remove",
         )?;
         install_update_hook(api, update)?;
-        install_match_update_hook(api, match_update)?;
         install_player_finish_deploy_hook(api, player_finish_deploy)?;
         install_inline_hook(
             api,
@@ -1709,7 +1014,6 @@ fn initialize_inner(runtime: &Runtime) -> Result<Metadata, String> {
             &ORIGINAL_ENTER_DEPLOYMENT_AFTER,
             "BattleSystem.OnEnterDeploymentAfter",
         )?;
-        install_post_render_hook(api, post_render)?;
         let (selector, selector_error) = match selector::initialize(api) {
             Ok(selector) => (Some(selector), None),
             Err(error) => (None, Some(error)),
@@ -1819,13 +1123,7 @@ fn initialize_checker_instrumentation(api: Api) -> Result<CheckerMetadata, Strin
     })
 }
 
-pub(crate) fn start(
-    runtime: &Runtime,
-    mode: CaptureStartMode,
-    visual: bool,
-    speed_up: bool,
-    instruments: Instruments,
-) -> Result<(), String> {
+pub(crate) fn start(round: i32, instruments: Instruments) -> Result<(), String> {
     let mut state = capture_state()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -1845,9 +1143,6 @@ pub(crate) fn start(
                 .into(),
         );
     }
-    if instruments.unit_pose {
-        validate_pose_availability(runtime.api)?;
-    }
     validate_target_availability(instruments, &state.metadata)?;
     validate_checker_availability(instruments, &state.metadata)?;
     validate_reach_availability(instruments, &state.metadata)?;
@@ -1863,87 +1158,15 @@ pub(crate) fn start(
         ));
     }
     // A replay is armed from the main menu, before its match exists.
-    if mode == CaptureStartMode::TrainingGround {
-        require_deployment(runtime)?;
-    }
-    let current_match = runtime.current_match();
-    if current_match.is_null() && mode == CaptureStartMode::TrainingGround {
-        return Err("active match disappeared before recording started".into());
-    }
-    let layout = match mode {
-        CaptureStartMode::TrainingGround => {
-            let (_, context) = recording_context(runtime)?;
-            Some(read_native_layout(
-                runtime,
-                &context,
-                &state.metadata,
-                None,
-            )?)
-        }
-        CaptureStartMode::Replay(_) => None,
-    };
     state.reset_session();
-    state.deployment_layout = layout;
-    if speed_up && !visual {
-        state.restore_time_scale = Some(time_scale(runtime.api)?);
-    }
-    state.await_replay_deployment = mode != CaptureStartMode::TrainingGround;
-    state.replay_round = match mode {
-        CaptureStartMode::Replay(round) => Some(round),
-        CaptureStartMode::TrainingGround => None,
-    };
+    state.await_replay_deployment = true;
+    state.replay_round = round;
     state.instruments = instruments;
-    if visual {
-        state.visual = Some(VisualCapture::new(runtime)?);
-    }
     state.armed = true;
     rvo::arm(instruments.rvo);
     reach::arm(instruments.projectile_reach);
     exp_range::arm(instruments.exp_range);
     selector::arm(instruments.target);
-    let scaled = state.restore_time_scale.is_some();
-    drop(state);
-    // Scaled from arming, not from the first fighting tick: the transition
-    // into fighting runs on scaled time too, and took two seconds unscaled.
-    if scaled && let Err(error) = set_time_scale(runtime.api, RECORDING_TIME_SCALE) {
-        abort(&error);
-        if let Err(restore_error) = stop(runtime.api) {
-            return Err(format!("{error}; cannot restore capture: {restore_error}"));
-        }
-        return Err(error);
-    }
-
-    if mode == CaptureStartMode::TrainingGround
-        && let Err(error) = runtime
-            .api
-            .invoke_void(current_match, "ChangeProcessState", &mut [])
-    {
-        let message = format!("cannot start fight: {error}");
-        abort(&message);
-        if let Err(restore_error) = stop(runtime.api) {
-            return Err(format!("{message}; cannot restore camera: {restore_error}"));
-        }
-        return Err(message);
-    }
-    Ok(())
-}
-
-fn require_deployment(runtime: &Runtime) -> Result<(), String> {
-    let fight = runtime.current_fight();
-    if fight.is_null() {
-        return Err("fight controller is unavailable".into());
-    }
-    let deploying = runtime
-        .api
-        .invoke_value::<bool>(fight, "IsDeploying", &mut [])
-        .map_err(|error| error.to_string())?;
-    let fighting = runtime
-        .api
-        .invoke_value::<bool>(fight, "IsFighting", &mut [])
-        .map_err(|error| error.to_string())?;
-    if !deploying || fighting {
-        return Err("recording requires deployment before fighting".into());
-    }
     Ok(())
 }
 
@@ -2048,9 +1271,7 @@ fn capture_match(runtime: &Runtime) -> *mut Object {
 /// headless match fights every round up to it, and only that one is
 /// recorded.
 fn replay_round_pending(runtime: &Runtime, state: &CaptureState) -> Result<bool, String> {
-    let Some(round) = state.replay_round else {
-        return Ok(false);
-    };
+    let round = state.replay_round;
     if state.initialized {
         return Ok(false);
     }
@@ -2065,45 +1286,13 @@ fn replay_round_pending(runtime: &Runtime, state: &CaptureState) -> Result<bool,
     Ok(current_round != round)
 }
 
-fn time_scale(api: Api) -> Result<f32, String> {
-    let time = api
-        .class("UnityEngine.CoreModule.dll", "UnityEngine", "Time")
-        .map_err(|error| error.to_string())?;
-    api.invoke_static(time, "get_timeScale", &mut [])
-        .and_then(|boxed| api.unbox::<f32>(boxed, "Time.get_timeScale"))
-        .map_err(|error| format!("cannot read Time.timeScale: {error}"))
-}
-
-/// Sets Unity's `Time.timeScale`, which the game's own `TimeSystem` sets for
-/// its speed-up.
-fn set_time_scale(api: Api, scale: f32) -> Result<(), String> {
-    let time = api
-        .class("UnityEngine.CoreModule.dll", "UnityEngine", "Time")
-        .map_err(|error| error.to_string())?;
-    let mut scale = scale;
-    api.invoke_static(time, "set_timeScale", &mut [argument(&mut scale)])
-        .map(|_| ())
-        .map_err(|error| format!("cannot set Time.timeScale: {error}"))
-}
-
-pub(crate) fn stop(api: Api) -> Result<(), String> {
+pub(crate) fn stop() -> Result<(), String> {
     let mut state = capture_state()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     state.armed = false;
-    let restore_time_scale = state.restore_time_scale.take();
-    state.pending_visual = None;
     state.traces.clear();
-    let checker_error = reject_pending_checker_calls(&mut state, "explicit stop").err();
-    let visual = state.visual.take();
-    drop(state);
-    if let Some(visual) = visual {
-        visual.restore(true)?;
-    }
-    if let Some(scale) = restore_time_scale {
-        set_time_scale(api, scale)?;
-    }
-    checker_error.map_or(Ok(()), Err)
+    reject_pending_checker_calls(&mut state, "explicit stop")
 }
 
 fn reject_pending_checker_calls(state: &mut CaptureState, boundary: &str) -> Result<(), String> {
@@ -2146,9 +1335,7 @@ pub(crate) fn abort(reason: &str) {
 }
 
 type UpdateFn = unsafe extern "C" fn(*mut Object, *const MethodInfo);
-type MatchUpdateFn = unsafe extern "C" fn(*mut Object, *const MethodInfo);
 type PlayerFinishDeployFn = unsafe extern "C" fn(*mut Object, *const MethodInfo);
-type PostRenderFn = unsafe extern "C" fn(*mut Object, *const MethodInfo);
 type ProjectileCreateFn = unsafe extern "C" fn(
     *mut Object,
     *mut Object,
@@ -2355,30 +1542,12 @@ unsafe extern "C" fn update_hook(controller: *mut Object, method: *const MethodI
     // SAFETY: install_update_hook stores the trampoline for this exact method ABI.
     let original: UpdateFn = unsafe { std::mem::transmute(original) };
     let runtime = RUNTIME.load(Ordering::Acquire);
-    let mut skip_update = false;
     {
         let mut state = capture_state()
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        // Keep the pending logic state on screen until the main camera renders it.
-        // Pixel readback happens on the following update so screen-space UI is complete.
-        if state.armed && state.visual.is_some() && state.pending_visual.is_some() {
-            if state.render_completed {
-                state.render_completed = false;
-                if let Err(error) = flush_visual_frame(&mut state) {
-                    state.fail(error);
-                }
-            } else {
-                skip_update = true;
-            }
-        }
-        if !skip_update {
-            state.in_update = state.armed;
-            state.traces.clear();
-        }
-    }
-    if skip_update {
-        return;
+        state.in_update = state.armed;
+        state.traces.clear();
     }
     let _ = catch_unwind(AssertUnwindSafe(|| {
         if runtime.is_null() {
@@ -2439,7 +1608,7 @@ unsafe extern "C" fn update_hook(controller: *mut Object, method: *const MethodI
                         runtime,
                         &context,
                         &state.metadata,
-                        Some(opened(&state)?),
+                        opened(&state)?,
                     )?);
                 }
                 state.await_replay_deployment = false;
@@ -2452,9 +1621,6 @@ unsafe extern "C" fn update_hook(controller: *mut Object, method: *const MethodI
                 .ok_or_else(|| "deployment layout disappeared before initial capture".to_owned())?;
             state.initialized = true;
             state.last_native_tick = Some(initial.native_tick);
-            if let Some(visual) = state.visual.as_ref() {
-                visual.apply_calibration()?;
-            }
             provenance::bind(runtime, &mut state, &layout, &initial.world)?;
             state.push(CaptureMessage::Initial {
                 game_build,
@@ -2503,12 +1669,8 @@ unsafe extern "C" fn update_hook(controller: *mut Object, method: *const MethodI
             if !state.initialized {
                 if fighting && state.await_replay_deployment {
                     let (game_build, context) = recording_context(runtime)?;
-                    let layout = read_native_layout(
-                        runtime,
-                        &context,
-                        &state.metadata,
-                        Some(opened(&state)?),
-                    )?;
+                    let layout =
+                        read_native_layout(runtime, &context, &state.metadata, opened(&state)?)?;
                     let initial = snapshot(runtime, &mut state, true)?;
                     if initial.native_tick != 0 {
                         return Err(format!(
@@ -2535,11 +1697,6 @@ unsafe extern "C" fn update_hook(controller: *mut Object, method: *const MethodI
                     state.traces.clear();
                     return Ok(());
                 }
-            }
-            // The game's `FightSpeedUpController` sets its own play speed
-            // while it fights, so the scale is held on every update.
-            if state.restore_time_scale.is_some() {
-                set_time_scale(runtime.api, RECORDING_TIME_SCALE)?;
             }
             let next = snapshot(runtime, &mut state, false)?;
             let previous_native_tick = state
@@ -2626,61 +1783,18 @@ unsafe extern "C" fn update_hook(controller: *mut Object, method: *const MethodI
                     state.provenance.tick
                 ));
             }
-            if let Some(visual) = state.visual.as_ref() {
-                visual.apply_calibration()?;
-                state.render_completed = false;
-                state.pending_visual = Some(PendingVisualMessage::Transition {
-                    events,
-                    state: next.world,
-                    instrument: next.instrument,
-                    terminal,
-                });
-            } else {
-                state.push(CaptureMessage::Transition {
-                    events,
-                    state: next.world,
-                    instrument: next.instrument,
-                    terminal,
-                    frame: None,
-                })?;
-                if terminal {
-                    state.armed = false;
-                    if let Some(scale) = state.restore_time_scale.take() {
-                        set_time_scale(runtime.api, scale)?;
-                    }
-                }
+            state.push(CaptureMessage::Transition {
+                events,
+                state: next.world,
+                instrument: next.instrument,
+                terminal,
+            })?;
+            if terminal {
+                state.armed = false;
             }
             Ok::<(), String>(())
         })();
         if let Err(error) = result {
-            state.fail(error);
-        }
-    }));
-}
-
-unsafe extern "C" fn match_update_hook(current: *mut Object, method: *const MethodInfo) {
-    let original = ORIGINAL_MATCH_UPDATE.load(Ordering::Acquire);
-    if original.is_null() {
-        return;
-    }
-    // SAFETY: install_match_update_hook stores the trampoline for this exact method ABI.
-    let original: MatchUpdateFn = unsafe { std::mem::transmute(original) };
-    // SAFETY: current and MethodInfo are forwarded unchanged from IL2CPP.
-    unsafe { original(current, method) };
-
-    let _ = catch_unwind(AssertUnwindSafe(|| {
-        let mut state = capture_state()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if !state.armed
-            || state.visual.is_none()
-            || !pending_visual_is_terminal(&state)
-            || !state.render_completed
-        {
-            return;
-        }
-        state.render_completed = false;
-        if let Err(error) = flush_visual_frame(&mut state) {
             state.fail(error);
         }
     }));
@@ -2812,7 +1926,7 @@ fn capture_replay_initial_before_final_deploy(
         return Ok(());
     }
     let (game_build, context) = recording_context(runtime)?;
-    let layout = read_native_layout(runtime, &context, &state.metadata, Some(opened(state)?))?;
+    let layout = read_native_layout(runtime, &context, &state.metadata, opened(state)?)?;
     state.traces.clear();
     let initial = snapshot(runtime, state, true)?;
     if initial.native_tick != 0 {
@@ -2871,79 +1985,6 @@ fn is_final_player_finish_deploy(runtime: &Runtime, player: *mut Object) -> Resu
         return Err("FinishDeploy player is absent from PlayerManager".into());
     }
     Ok(true)
-}
-
-unsafe extern "C" fn post_render_hook(camera: *mut Object, method: *const MethodInfo) {
-    let original = ORIGINAL_POST_RENDER.load(Ordering::Acquire);
-    if original.is_null() {
-        return;
-    }
-    // SAFETY: install_post_render_hook stores the trampoline for this exact method ABI.
-    let original: PostRenderFn = unsafe { std::mem::transmute(original) };
-    // SAFETY: camera and MethodInfo are forwarded unchanged from IL2CPP.
-    unsafe { original(camera, method) };
-
-    let _ = catch_unwind(AssertUnwindSafe(|| {
-        let mut state = capture_state()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if !state.armed || state.pending_visual.is_none() {
-            return;
-        }
-        let Some(visual) = state.visual.as_ref() else {
-            return;
-        };
-        match visual.api.gc_handle_target(visual.camera_handle) {
-            Ok(capture_camera) if capture_camera == camera => state.render_completed = true,
-            Ok(_) => {}
-            Err(error) => state.fail(error.to_string()),
-        }
-    }));
-}
-
-fn pending_visual_is_terminal(state: &CaptureState) -> bool {
-    matches!(
-        state.pending_visual,
-        Some(PendingVisualMessage::Transition { terminal: true, .. })
-    )
-}
-
-fn flush_visual_frame(state: &mut CaptureState) -> Result<(), String> {
-    let frame = state
-        .visual
-        .as_mut()
-        .ok_or("visual capture disappeared before its pending logic frame")?
-        .frame()?;
-    let pending = state
-        .pending_visual
-        .take()
-        .ok_or("visual capture has no pending logic frame")?;
-    let terminal = matches!(
-        pending,
-        PendingVisualMessage::Transition { terminal: true, .. }
-    );
-    if terminal {
-        state.armed = false;
-        state
-            .visual
-            .take()
-            .ok_or("visual capture disappeared before camera restoration")?
-            .restore(true)?;
-    }
-    match pending {
-        PendingVisualMessage::Transition {
-            events,
-            state: world,
-            instrument,
-            terminal,
-        } => state.push(CaptureMessage::Transition {
-            events,
-            state: world,
-            instrument,
-            terminal,
-            frame: Some(frame),
-        }),
-    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -4662,8 +3703,6 @@ struct RawUnit {
     buff_sources: Vec<usize>,
     state: LiveUnitState,
     target_refs: Option<RawTargetRefs>,
-    /// The model's animator layers, each row's unit still to be numbered.
-    poses: Vec<UnitPose>,
 }
 
 struct RawTargetRefs {
@@ -4777,7 +3816,7 @@ fn read_native_layout(
     runtime: &Runtime,
     context: &DurableContext,
     metadata: &Metadata,
-    opening_next_units: Option<[i32; 2]>,
+    opening_next_units: [i32; 2],
 ) -> Result<Layout, String> {
     let round = i32::try_from(context.combat_round)
         .map_err(|_| format!("round {} exceeds layout range", context.combat_round))?;
@@ -4799,7 +3838,7 @@ fn read_native_layout_inner(
     round: i32,
     seed: i32,
     metadata: &Metadata,
-    opening_next_units: Option<[i32; 2]>,
+    opening_next_units: [i32; 2],
 ) -> Result<Layout, String> {
     let current = capture_match(runtime);
     if current.is_null() {
@@ -4847,10 +3886,8 @@ fn read_native_layout_inner(
         // deliveries and additions. Round one's synthetic snapshot can already
         // hold legacy units: keep the native old-unit flag read below. The real
         // advance team has no old-unit flag and remains joined.
-        if let Some(next_units) = opening_next_units
-            && round > 1
-        {
-            mechcore_document::project::assign_sources(&mut side, next_units[team], round)
+        if round > 1 {
+            mechcore_document::project::assign_sources(&mut side, opening_next_units[team], round)
                 .map_err(|error| format!("team {team}: {error}"))?;
             for unit in &mut side.units {
                 if unit.source != mechcore_document::UnitSource::Legacy {
@@ -6331,7 +5368,6 @@ fn snapshot(
     let mut raw_buff_sources = Vec::with_capacity(raw_units.len());
     let mut raw_skill_targets = Vec::new();
     let mut raw_target_refs = Vec::new();
-    let mut unit_pose = capture.instruments.unit_pose.then(Vec::new);
     for mut unit in raw_units {
         let unit_id = match capture.unit_ids.get(&unit.pointer) {
             Some(id) => *id,
@@ -6384,12 +5420,6 @@ fn snapshot(
         );
         if let Some(target_refs) = unit.target_refs {
             raw_target_refs.push((unit_id, target_refs));
-        }
-        if let Some(rows) = &mut unit_pose {
-            rows.extend(unit.poses.into_iter().map(|mut pose| {
-                pose.unit = ObjectRef::new(ObjectKind::Unit, unit_id);
-                pose
-            }));
         }
         units.push(unit.state);
     }
@@ -6574,7 +5604,6 @@ fn snapshot(
         rvo_solve,
         rvo_neighbour,
         rvo_vo,
-        unit_pose,
         projectile_reach: capture
             .instruments
             .projectile_reach
@@ -7168,11 +6197,6 @@ fn read_unit(
     } else {
         None
     };
-    let poses = if instruments.unit_pose {
-        read_unit_pose(api, unit)?
-    } else {
-        Vec::new()
-    };
     let shield = invoke_object(api, unit, "GetEnergyShieldController")?;
     let max_energy = invoke_value::<i32>(api, shield, "GetMaxEnergy")?;
     let personal_shield = PersonalShieldState {
@@ -7245,7 +6269,6 @@ fn read_unit(
             .map_err(|_| "FightMech.rebirthCount is negative")?,
         },
         target_refs,
-        poses,
     })
 }
 
@@ -8461,168 +7484,6 @@ fn resolve_target_ref(
         })
 }
 
-/// `UnityEngine.AnimatorStateInfo`, as `UnityEngine.AnimationModule` lays it out.
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct AnimatorStateInfo {
-    short_name_hash: i32,
-    _path: i32,
-    full_path_hash: i32,
-    normalized_time: f32,
-    length: f32,
-    speed: f32,
-    speed_multiplier: f32,
-    _tag: i32,
-    _loop: i32,
-}
-
-/// `UnityEngine.AnimatorClipInfo`: a clip by its instance and its blend weight.
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct AnimatorClipInfo {
-    clip_instance: i32,
-    weight: f32,
-}
-
-/// The animator layers a pose is read from, at most: a mech's controllers
-/// hold two.
-const POSE_LAYERS: i32 = 8;
-/// The clips one layer blends, at most.
-const POSE_CLIPS: usize = 16;
-
-/// Refuses `unit_pose` before arming when the animator types it reads are not
-/// in the build.
-fn validate_pose_availability(api: Api) -> Result<(), String> {
-    for name in ["Animator", "AnimatorClipInfo"] {
-        api.class("UnityEngine.AnimationModule.dll", "UnityEngine", name)
-            .map_err(|error| format!("the unit_pose channel is unavailable: {name}: {error}"))?;
-    }
-    Ok(())
-}
-
-/// A unit's model as its view animates it: `FightMech.GetMechEventListener()`
-/// is the scene's `Mech`, whose `animationController` holds the model's main
-/// `Animator`, and each of the animator's layers is one row. A unit whose
-/// view holds no animator has none.
-fn read_unit_pose(api: Api, unit: *mut Object) -> Result<Vec<UnitPose>, String> {
-    let failed = |error: crate::il2cpp::Error| error.to_string();
-    let view = api
-        .call0::<*mut Object>(unit, "GetMechEventListener")
-        .map_err(failed)?;
-    let Some(class) = (!view.is_null()).then(|| api.object_class(view)).flatten() else {
-        return Ok(Vec::new());
-    };
-    // A listener that is not a `Mech` carries no model of its own.
-    let Ok(field) = api.field(class, "animationController") else {
-        return Ok(Vec::new());
-    };
-    let controller = api
-        .field_value::<*mut Object>(view, field)
-        .map_err(failed)?;
-    if controller.is_null() {
-        return Ok(Vec::new());
-    }
-    let animator = api
-        .call0::<*mut Object>(controller, "GetMainAnimator")
-        .map_err(failed)?;
-    if animator.is_null() {
-        return Ok(Vec::new());
-    }
-    let layers = api
-        .call0::<i32>(animator, "get_layerCount")
-        .map_err(failed)?;
-    let animator_speed = api.call0::<f32>(animator, "get_speed").map_err(failed)?;
-    let mut rows = Vec::new();
-    for layer in 0..layers.clamp(0, POSE_LAYERS) {
-        let mut index = layer;
-        let mut at = || [argument(&mut index)];
-        let state: AnimatorStateInfo = api
-            .invoke_value(animator, "GetCurrentAnimatorStateInfo", &mut at())
-            .map_err(failed)?;
-        let in_transition: bool = api
-            .invoke_value(animator, "IsInTransition", &mut at())
-            .map_err(failed)?;
-        let next_state = if in_transition {
-            let next: AnimatorStateInfo = api
-                .invoke_value(animator, "GetNextAnimatorStateInfo", &mut at())
-                .map_err(failed)?;
-            Some(next.full_path_hash)
-        } else {
-            None
-        };
-        let layer_weight: f32 = api
-            .invoke_value(animator, "GetLayerWeight", &mut at())
-            .map_err(failed)?;
-        let layer_name = api
-            .invoke(animator, "GetLayerName", &mut at())
-            .and_then(|name| api.string_to_rust(name.cast::<StringObject>()))
-            .map_err(failed)?;
-        let infos = api
-            .invoke(animator, "GetCurrentAnimatorClipInfo", &mut at())
-            .and_then(|array| api.value_array::<AnimatorClipInfo>(array, POSE_CLIPS))
-            .map_err(failed)?;
-        let mut clips = Vec::with_capacity(infos.len());
-        for info in infos {
-            clips.push(PoseClip {
-                name: clip_name(api, info.clip_instance)?,
-                weight: info.weight,
-            });
-        }
-        rows.push(UnitPose {
-            unit: ObjectRef::new(ObjectKind::Unit, 0),
-            layer: u8::try_from(layer).map_err(|_| "animator layer overflow".to_owned())?,
-            layer_name,
-            layer_weight,
-            state: state.full_path_hash,
-            state_name: state.short_name_hash,
-            normalized_time: state.normalized_time,
-            state_length: state.length,
-            state_speed: state.speed * state.speed_multiplier,
-            next_state,
-            clips,
-            animator_speed,
-        });
-    }
-    Ok(rows)
-}
-
-/// A clip's asset name by its instance, read once per clip:
-/// `AnimatorClipInfo.InstanceIDToAnimationClipPPtr`, then `Object.name`.
-fn clip_name(api: Api, instance: i32) -> Result<String, String> {
-    thread_local! {
-        static NAMES: std::cell::RefCell<std::collections::HashMap<i32, String>> =
-            std::cell::RefCell::new(std::collections::HashMap::new());
-    }
-    if let Some(name) = NAMES.with(|names| names.borrow().get(&instance).cloned()) {
-        return Ok(name);
-    }
-    let failed = |error: crate::il2cpp::Error| error.to_string();
-    let class = api
-        .class(
-            "UnityEngine.AnimationModule.dll",
-            "UnityEngine",
-            "AnimatorClipInfo",
-        )
-        .map_err(failed)?;
-    let mut id = instance;
-    let clip = api
-        .invoke_static(
-            class,
-            "InstanceIDToAnimationClipPPtr",
-            &mut [argument(&mut id)],
-        )
-        .map_err(failed)?;
-    let name = if clip.is_null() {
-        String::new()
-    } else {
-        let name = api.call0::<*mut Object>(clip, "get_name").map_err(failed)?;
-        api.string_to_rust(name.cast::<StringObject>())
-            .map_err(failed)?
-    };
-    NAMES.with(|names| names.borrow_mut().insert(instance, name.clone()));
-    Ok(name)
-}
-
 /// The main skill's state machine state, its attack phase, and `IsIdle`.
 type SkillStateReading = (Option<String>, Option<&'static str>, Option<bool>);
 
@@ -8836,17 +7697,6 @@ fn install_update_hook(api: Api, method: *const MethodInfo) -> Result<(), String
 }
 
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-fn install_match_update_hook(api: Api, method: *const MethodInfo) -> Result<(), String> {
-    install_inline_hook(
-        api,
-        method,
-        match_update_hook as *const c_void,
-        &ORIGINAL_MATCH_UPDATE,
-        "MatchClient.Update",
-    )
-}
-
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 fn install_player_finish_deploy_hook(api: Api, method: *const MethodInfo) -> Result<(), String> {
     install_inline_hook(
         api,
@@ -8854,17 +7704,6 @@ fn install_player_finish_deploy_hook(api: Api, method: *const MethodInfo) -> Res
         player_finish_deploy_hook as *const c_void,
         &ORIGINAL_PLAYER_FINISH_DEPLOY,
         "PlayerController.FinishDeploy",
-    )
-}
-
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-fn install_post_render_hook(api: Api, method: *const MethodInfo) -> Result<(), String> {
-    install_inline_hook(
-        api,
-        method,
-        post_render_hook as *const c_void,
-        &ORIGINAL_POST_RENDER,
-        "Camera.FireOnPostRender",
     )
 }
 
@@ -9742,15 +8581,15 @@ mod tests {
     #[test]
     fn initial_shield_ids_use_s1_active_order_and_then_remain_stable() {
         let mut replay = shield_identity_test_capture(&[10, 20, 30]);
-        let mut training = shield_identity_test_capture(&[20, 30, 10]);
+        let mut other_order = shield_identity_test_capture(&[20, 30, 10]);
         let current = vec![
             layout_test_shield(10, 215, 86, Some(2)),
             layout_test_shield(20, -230, 120, Some(0)),
             layout_test_shield(30, 106, 103, Some(1)),
         ];
         finalize_initial_shield_ids(&mut replay, &current).unwrap();
-        finalize_initial_shield_ids(&mut training, &current).unwrap();
-        assert_eq!(replay.shield_ids, training.shield_ids);
+        finalize_initial_shield_ids(&mut other_order, &current).unwrap();
+        assert_eq!(replay.shield_ids, other_order.shield_ids);
         assert_eq!(
             replay.shield_ids,
             BTreeMap::from([(10, 3), (20, 1), (30, 2)])
@@ -9765,7 +8604,7 @@ mod tests {
         // Later reactivation/order changes must not renumber any existing shield.
         let reordered = vec![layout_test_shield(10, 215, 86, Some(0))];
         finalize_initial_shield_ids(&mut replay, &reordered).unwrap();
-        assert_eq!(replay.shield_ids, training.shield_ids);
+        assert_eq!(replay.shield_ids, other_order.shield_ids);
         let new_id = allocate(&mut replay.next_shield_id, "shield").unwrap();
         assert_eq!(new_id, 4);
         replay.reset_session();
@@ -10265,7 +9104,6 @@ mod tests {
             skill_targets: vec![],
             buff_sources: vec![],
             target_refs: None,
-            poses: vec![],
             state: unit(0, 0, 0),
         };
         let mut units = [raw(10), raw(20)];

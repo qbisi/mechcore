@@ -33,9 +33,8 @@ round: 7
 # ...
 ```
 
-A layout exported from a replay records the original MapID, and `apply_layout`
-loads that map before creating the Training Ground. An explicit ID is used as
-given. Omitting `map_id` selects 1021, which keeps a result from depending on
+A layout exported from a replay records the original MapID. A synthetic
+replay uses an explicit ID as given. Omitting `map_id` selects 1021, which keeps a result from depending on
 whatever default the game itself might change.
 
 ## The board
