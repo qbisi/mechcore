@@ -36,6 +36,10 @@ changed files before replacing a same-version dump.
 ## Stage 1 — Decompile and audit the installed build
 
 1. On the machine with the updated game installed, run `decompile` (`python3 mechcore-tools/scripts/decomp/decompile.py`).
+   Immediately verify Adapter IL2CPP reflection lookups against the new build's `dump.cs` before launching the game:
+   ```bash
+   python3 mechcore-tools/scripts/decomp/adapter-check.py --build <new-build>
+   ```
 2. Check both builds for declarations, config exports and zword metadata.
    If the older build lacks arm64 metadata, prepare it only from matching
    historical inputs. Never pair an old slice with the current game's
@@ -77,8 +81,12 @@ changed files before replacing a same-version dump.
    (Run `model-views.py`, `pose-timing.py`, `shot-effects.py`, `skill-icons.py`, or `hud-font.py` if new deployable units, VFX, or HUD font artwork were added.)
 4. Migrate and re-record `tests/` against the live game (`--level 0`):
    - Update any renamed entity slugs in `tests/` first (or run `mechcore upgrade` as a preview before re-recording with the live game).
-   - Build both workspaces with `cargo build --release` and
-     `cargo build --manifest-path mechcore-tools/Cargo.toml --release`.
+   - Build `mechcore-tools` with `cargo build --manifest-path mechcore-tools/Cargo.toml --release`.
+     During simulator iteration, build `mechcore` with the fast optimized profile
+     (`cargo build --profile release-fast -p mechcore`) and pass
+     `--mechcore target/release-fast/mechcore` (or `MECHCORE_BIN=target/release-fast/mechcore`)
+     to avoid LTO link waits on every edit; rebuild full `cargo build --release`
+     before final verification.
      Run `scripts/check/check-scripts.sh` for parallel simulator triage.
      Inspect `summary.txt`, `status.tsv` and `stderr.log` for missing reports.
      A simulator pass against an old pin cannot establish live-game agreement.
@@ -89,20 +97,23 @@ changed files before replacing a same-version dump.
      tools=mechcore-tools/target/release/mechcore-tools
      "$tools" fixtures plan --all
      "$tools" fixtures run --all --level 0
-     "$tools" fixtures status
+     "$tools" fixtures status --diffs
      "$tools" fixtures review
      ```
-   - Inspect both recordings with `mechcore diff` for each `SIM_DIFF`.
+   - Inspect each `SIM_DIFF` directly with `"$tools" fixtures diff PATH`
+     (which runs `mechcore diff` on the cached pair) and `mechcore query`.
      Retry unfinished jobs with `fixtures retry`. After rebuilding either
      producer, repeat `fixtures run --all` to refresh all affected evidence.
      An offline `--simulate-only` pass cannot complete an upgrade.
    - Inspect `fixtures review --group GROUP` against build evidence, including
      every changed SQL answer and hash. A topic and change category do not
      establish a cause. Approve only explained candidates with
-     `fixtures review --accept DIGEST` or add `--group GROUP` for a reviewed
-     group digest. Run `fixtures apply --approved` and inspect the Git diff.
+     `fixtures review --accept DIGEST`, `--group GROUP --accept DIGEST`, or
+     repeated `--accept GROUP=DIGEST` pairs in one batch. Run
+     `fixtures apply --approved` and inspect the Git diff.
      Reconcile status counts with the plan. Every fight must be UNCHANGED or
-     APPLIED and every layout PROBE_OK. Keep recordings local.
+     APPLIED and every layout PROBE_OK. Reclaim stale cached recordings with
+     `"$tools" fixtures gc [--dry-run]`, and keep `work/fixtures/` local.
    - Record new `tests/<topic>/*.yaml` fixtures for newly introduced mechanics.
 5. Final verification:
    - `cargo fmt --all -- --check` and `cargo fmt --manifest-path mechcore-tools/Cargo.toml --all -- --check` and `git diff --check`

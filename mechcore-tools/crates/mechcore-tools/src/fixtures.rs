@@ -23,10 +23,28 @@ pub(super) fn run(args: Args) -> Outcome {
         .map_err(|e| Failure::failed(format!("{e:#}")))
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OutputMode {
+    Text,
+    Json,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StatusView {
+    Summary,
+    Diffs,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GcMode {
+    Execute,
+    DryRun,
+}
+
 struct Options {
     action: String,
     name: String,
-    json: bool,
+    output: OutputMode,
 
     paths: Vec<String>,
     jobs: usize,
@@ -35,11 +53,37 @@ struct Options {
     instrument: Vec<mechcore_protocol::InstrumentChannel>,
     simulate_only: bool,
     force: bool,
-    group: Option<String>,
-    accept: Option<String>,
+    status_view: StatusView,
+    gc_mode: GcMode,
+    fields: Option<String>,
+    tick: Option<String>,
+    groups: Vec<String>,
+    accept: Vec<String>,
+}
+
+fn default_mechcore_binary() -> PathBuf {
+    std::env::var_os("MECHCORE_BIN")
+        .filter(|value| !value.is_empty())
+        .map_or_else(|| PathBuf::from("target/release/mechcore"), PathBuf::from)
+}
+
+fn parse_jobs(args: &mut Args) -> Result<usize, Failure> {
+    args.value("--jobs")?.map_or_else(
+        || Ok(std::thread::available_parallelism().map_or(2, |n| n.get().clamp(2, 6))),
+        |n| {
+            n.parse()
+                .ok()
+                .filter(|j| (1..=64).contains(j))
+                .ok_or_else(|| Failure::usage("--jobs must be 1..64"))
+        },
+    )
 }
 
 impl Options {
+    fn is_json(&self) -> bool {
+        self.output == OutputMode::Json
+    }
+
     fn parse(mut args: Args) -> Result<Self, Failure> {
         let action = args.operand("fixture action")?;
         let mut options = Self {
@@ -47,17 +91,25 @@ impl Options {
             name: args
                 .value("--run")?
                 .unwrap_or_else(|| mechcore_document::game_build().into()),
-            json: args.flag("--json")?,
+            output: if args.flag("--json")? {
+                OutputMode::Json
+            } else {
+                OutputMode::Text
+            },
 
             paths: vec![],
             jobs: 0,
-            binary: PathBuf::from("target/release/mechcore"),
+            binary: default_mechcore_binary(),
             level: 0,
             instrument: vec![],
             simulate_only: false,
             force: false,
-            group: None,
-            accept: None,
+            status_view: StatusView::Summary,
+            gc_mode: GcMode::Execute,
+            fields: None,
+            tick: None,
+            groups: vec![],
+            accept: vec![],
         };
         let mut all = false;
         match options.action.as_str() {
@@ -71,42 +123,48 @@ impl Options {
                         options.level =
                             crate::acquire::parse_level(&level).map_err(Failure::usage)?;
                     }
-                    options.jobs = args.value("--jobs")?.map_or_else(
-                        || {
-                            Ok(std::thread::available_parallelism()
-                                .map_or(2, |n| n.get().clamp(2, 6)))
-                        },
-                        |n| {
-                            n.parse()
-                                .ok()
-                                .filter(|j| (1..=64).contains(j))
-                                .ok_or_else(|| Failure::usage("--jobs must be 1..64"))
-                        },
-                    )?;
+                    options.jobs = parse_jobs(&mut args)?;
                 }
             }
-            "status" => {}
+            "status" => {
+                if args.flag("--diffs")? {
+                    options.status_view = StatusView::Diffs;
+                }
+            }
+            "diff" => {
+                options.fields = args.value("--fields")?;
+                options.tick = args.value("--tick")?;
+            }
             "review" => {
-                options.group = args.value("--group")?;
-                options.accept = args.value("--accept")?;
+                options.groups = args.values("--group")?;
+                options.accept = args.values("--accept")?;
             }
             "apply" => {
                 if !args.flag("--approved")? {
                     return Err(Failure::usage("apply requires --approved"));
                 }
             }
+            "gc" => {
+                if args.flag("--dry-run")? {
+                    options.gc_mode = GcMode::DryRun;
+                }
+            }
             _ => {
                 return Err(Failure::usage(
-                    "expected plan, run, status, retry, review or apply",
+                    "expected plan, run, status, diff, retry, review, apply or gc",
                 ));
             }
         }
-        if matches!(options.action.as_str(), "plan" | "run" | "retry" | "apply")
-            && let Some(bin) = args.value("--mechcore")?
+        if matches!(
+            options.action.as_str(),
+            "plan" | "run" | "retry" | "apply" | "diff" | "status"
+        ) && let Some(bin) = args.value("--mechcore")?
         {
             options.binary = bin.into();
         }
-        if let Some(path) = args.value("--fixture")? {
+        if options.action != "gc"
+            && let Some(path) = args.value("--fixture")?
+        {
             options.paths.push(path);
         }
         options.paths.extend(args.operands()?);
@@ -116,10 +174,16 @@ impl Options {
         if matches!(options.action.as_str(), "run" | "plan") && !all && options.paths.is_empty() {
             return Err(Failure::usage("select --all or specify fixture paths"));
         }
+        if options.action == "diff" && options.paths.len() != 1 {
+            return Err(Failure::usage("diff requires exactly one fixture path"));
+        }
+        if options.action == "gc" && !options.paths.is_empty() {
+            return Err(Failure::usage("gc does not accept fixture paths"));
+        }
         Ok(options)
     }
     fn emit(&self, event: &Value, text: &str) {
-        if self.json {
+        if self.is_json() {
             println!("{event}");
         } else {
             println!("{text}");
@@ -144,18 +208,30 @@ fn discover() -> Result<Vec<String>> {
 }
 
 fn execute(opts: &Options) -> Result<bool> {
+    if opts.action == "gc" {
+        let ledger = Ledger::open(&opts.name)?;
+        let _lock = if opts.gc_mode == GcMode::DryRun {
+            None
+        } else {
+            Some(Ledger::lock()?)
+        };
+        return store::gc(opts, &ledger);
+    }
     let tracked = discover()?;
     for path in &opts.paths {
         ensure!(tracked.contains(path), "not a tracked fixture: {path}");
     }
     let ledger = Ledger::open(&opts.name)?;
-    let _lock = if matches!(opts.action.as_str(), "status" | "plan")
-        || (opts.action == "review" && opts.accept.is_none())
+    let _lock = if matches!(opts.action.as_str(), "status" | "plan" | "diff")
+        || (opts.action == "review" && opts.accept.is_empty())
     {
         None
     } else {
         Some(Ledger::lock()?)
     };
+    if opts.action == "diff" {
+        return review::diff(opts, &ledger);
+    }
     if matches!(opts.action.as_str(), "status" | "review" | "apply") {
         return review::handle(opts, &ledger, &tracked);
     }
@@ -301,15 +377,99 @@ mod tests {
         assert!(parse(&["run", "--all", "--level", "0", "--jobs", "2"]).is_ok());
         assert!(parse(&["retry", "--force"]).is_ok());
         assert!(parse(&["status", "--json"]).is_ok());
+        assert!(parse(&["status", "--diffs"]).is_ok());
+        assert!(
+            parse(&[
+                "diff",
+                "tests/a/b.yaml",
+                "--fields",
+                "events",
+                "--tick",
+                "10"
+            ])
+            .is_ok()
+        );
         assert!(parse(&["review", "--group", "marksman/outcome", "--accept", "abc"]).is_ok());
+        assert!(parse(&["review", "--accept", "g1=abc", "--accept", "g2=def",]).is_ok());
         assert!(parse(&["apply", "--approved"]).is_ok());
+        assert!(parse(&["gc", "--dry-run"]).is_ok());
 
         // Missing required flags or conflicting selectors are rejected as usage errors.
         assert!(parse(&["plan"]).is_err());
         assert!(parse(&["run", "--all", "tests/a/b.yaml"]).is_err());
         assert!(parse(&["apply"]).is_err());
+        assert!(parse(&["diff"]).is_err());
+        assert!(parse(&["diff", "tests/a/b.yaml", "tests/a/c.yaml"]).is_err());
+        assert!(parse(&["gc", "tests/a/b.yaml"]).is_err());
         assert!(parse(&["run", "--all", "--jobs", "0"]).is_err());
         assert!(parse(&["unknown"]).is_err());
+    }
+
+    #[test]
+    fn capture_circuit_breaker_trips_only_on_consecutive_identical_errors() {
+        let mut breaker = pipeline::CaptureCircuitBreaker::new(3);
+        assert_eq!(breaker.record_err("missing field _entries"), None);
+        assert_eq!(breaker.record_err("missing field _entries"), None);
+        // A different error resets the streak.
+        assert_eq!(breaker.record_err("different error"), None);
+        assert_eq!(breaker.record_err("missing field _entries"), None);
+        // Success resets the streak.
+        breaker.record_ok();
+        assert_eq!(breaker.record_err("missing field _entries"), None);
+        assert_eq!(breaker.record_err("missing field _entries"), None);
+        assert_eq!(breaker.record_err("missing field _entries"), Some(3));
+    }
+
+    #[test]
+    fn batch_group_accept_and_gc_reclaim_unreferenced_recordings() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ledger = Ledger::open_in(&tmp.path().join("ledger"), "gc-test").unwrap();
+        let candidate_yaml = SAMPLE_FIGHT.replace("core_damage: 0", "core_damage: 100");
+        let inputs = Inputs::for_test("sim-bin-hash", Some("game-env-hash"));
+        let (_fixture_path, path_str, _detail, _item_token, group_token) =
+            seed_review_entry(tmp.path(), &ledger, &inputs, &candidate_yaml);
+        let tracked = vec![path_str];
+
+        // Add an unreferenced stale recording to verify gc cleans only unreferenced files.
+        let staged = ledger.staging().unwrap();
+        let stale = staged.path().join("stale.mcfr");
+        fs::write(&stale, b"stale-sim-recording").unwrap();
+        let stale_art = ledger.commit("stale-sim-key", &stale).unwrap();
+        assert!(stale_art.path_in(&ledger.root).is_file());
+
+        // Dry run leaves the stale file on disk.
+        let dry_opts = parse(&["gc", "--dry-run", "--run", "gc-test"]).unwrap();
+        assert!(store::gc(&dry_opts, &ledger).unwrap());
+        assert!(stale_art.path_in(&ledger.root).is_file());
+
+        // Real gc removes the stale file & index row while keeping live job recordings.
+        let gc_opts = parse(&["gc", "--run", "gc-test"]).unwrap();
+        assert!(store::gc(&gc_opts, &ledger).unwrap());
+        assert!(!stale_art.path_in(&ledger.root).is_file());
+        assert!(ledger.lookup("stale-sim-key").unwrap().is_none());
+        let kept_rows: i64 = ledger
+            .db
+            .query_row("SELECT COUNT(*) FROM recordings", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(kept_rows, 2);
+
+        // Batch `GROUP=DIGEST` syntax approves without requiring `--group`,
+        // while a bad token alongside a valid token aborts the whole batch.
+        let pair = format!("marksman/outcome={group_token}");
+        let bad_batch = parse(&[
+            "review",
+            "--run",
+            "gc-test",
+            "--accept",
+            &pair,
+            "--accept",
+            "bogus=deadbeef",
+        ])
+        .unwrap();
+        assert!(review::handle(&bad_batch, &ledger, &tracked).is_err());
+
+        let good_batch = parse(&["review", "--run", "gc-test", "--accept", &pair]).unwrap();
+        assert!(review::handle(&good_batch, &ledger, &tracked).unwrap());
     }
 
     #[test]

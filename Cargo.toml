@@ -46,6 +46,13 @@ inherits = "release"
 debug = "line-tables-only"
 strip = "none"
 
+# Fast optimized build for local fixture iteration without LTO link cost:
+# `cargo build --profile release-fast -p mechcore`.
+[profile.release-fast]
+inherits = "release"
+codegen-units = 16
+lto = false
+
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
 

@@ -49,13 +49,17 @@ tools=mechcore-tools/target/release/mechcore-tools
 "$tools" fixtures plan --all
 "$tools" fixtures run --all --level 0 --jobs 4
 "$tools" fixtures status
+"$tools" fixtures status --diffs
+"$tools" fixtures diff PATH [--fields GROUPS] [--tick N]
 "$tools" fixtures retry
 "$tools" fixtures review
 "$tools" fixtures review --group GROUP
 "$tools" fixtures review --fixture PATH
 "$tools" fixtures review --accept DIGEST
 "$tools" fixtures review --group GROUP --accept GROUP_DIGEST
+"$tools" fixtures review --accept GROUP1=DIGEST1 --accept GROUP2=DIGEST2
 "$tools" fixtures apply --approved
+"$tools" fixtures gc [--dry-run]
 ```
 
 Replace uppercase operands with values from the previous reports. Choose
@@ -67,21 +71,31 @@ is separate from writing files.
 - `plan` and `run` require `--all` or repository-relative paths. `--fixture PATH`
   selects one path. `plan` checks inputs, counts matching cache entries and
   reports a nonzero exit for invalid documents or an installed version
-  mismatch. `--mechcore PATH` overrides `target/release/mechcore` on plan,
-  run, retry and apply.
+  mismatch. `--mechcore PATH` (or `MECHCORE_BIN`) overrides
+  `target/release/mechcore` on `plan`, `run`, `retry`, `apply`, `diff` and
+  `status`; for fast local iteration without LTO link time, build with
+  `cargo build --profile release-fast -p mechcore` and pass
+  `--mechcore target/release-fast/mechcore`.
 - `run` starts at most `--jobs N` persistent offline workers (1–64, default
   available parallelism clamped to 2–6). A single game connection serves
   one capture at a time at `--level 0` by default. Eviction requeues the
-  outstanding capture at the same level. `--instrument a,b` selects extra
+  outstanding capture at the same level. Three consecutive identical capture
+  errors abort the batch early so a broken Adapter or build mismatch does not
+  drain every fixture. `--instrument a,b` selects extra
   game channels. Use `game status` to inspect the shared queue.
 - `--simulate-only` on plan, run or retry skips the installed game check
   and all game work. SIMULATED means the worker produced an MCFR. This
   does not verify the old pin or authorize publication. Give exploratory
   runs a separate name to keep their status apart from the live batch.
 - `status` reports counts and failures. Select a path to see its recording
-  paths and details. Run progress includes completed jobs, cache hits,
-  cumulative recording bytes and an elapsed-time ETA. For SIM_DIFF inspect
-  the retained pair using `mechcore diff` and `mechcore query`.
+  paths and details. `--diffs` clusters `SIM_DIFF` entries by their first
+  divergent field paths and earliest tick. `diff PATH` invokes `mechcore diff`
+  directly on the cached game and simulator recordings for `PATH` (forwarding
+  optional `--fields` and `--tick`). Run progress includes completed jobs,
+  cache hits, cumulative recording bytes and an elapsed-time ETA.
+- `gc` deletes cached `.mcfr` files and `recordings` rows not referenced by
+  any run in `work/fixtures/index.sqlite`. Pass `--dry-run` to preview
+  reclaimable space without deleting files.
 - `retry` selects unfinished, failed, divergent and simulation-only paths
   from the run. Repeat the intended level, instrumentation and worker options.
   Rerun `run --all` after changing a producer to check previously successful
@@ -111,7 +125,10 @@ Layout probes stop at PROBE_OK. Exact matches are UNCHANGED.
 do not prove causality. Inspect individual members with `--group` or
 `--fixture`. The digest binds the path, original, producer keys, evidence,
 differences and candidate. A group digest binds the ordered membership.
-Only a matching `--accept` records approval. `apply --approved` preflights
+Only a matching `--accept` records approval; `--accept` may be repeated
+with item digests or `GROUP=GROUP_DIGEST` pairs to approve multiple reviewed
+items or groups in one transaction, and every supplied token must match.
+`apply --approved` preflights
 all selected approvals and reruns the pair checks before writing. It
 checks the input digest immediately before each atomic rename and keeps
 permissions. The batch is resumable per file. If interrupted in PUBLISHING,
