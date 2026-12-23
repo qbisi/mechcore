@@ -15,7 +15,8 @@ at a time. Where the build's structure and a convenient structure disagree, the
 build wins and the reason is written down.
 
 **What the evidence covers.** The structure here is read from the local
-decompilation index of types, methods and call edges produced by Cpp2IL.
+decompilation index of types, methods and arm64 call edges produced from
+Il2CppDumper metadata and the arm64 binary.
 The index carries **no method bodies**, so
 what it establishes is membership and call edges — which type exists, what it
 owns, what it calls. It does not establish arithmetic, branch conditions, or

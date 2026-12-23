@@ -73,7 +73,7 @@ def main() -> int:
     index = pathlib.Path(arguments.index) if arguments.index else default_index()
     if index is None or not index.exists():
         print(
-            "no decompilation index under work/decomp; run scripts/decomp/decompile.py on the machine with the game",
+            "no decompilation index under work/decomp; run mechcore-tools/scripts/decomp/decompile.py on the machine with the game",
             file=sys.stderr,
         )
         return 2

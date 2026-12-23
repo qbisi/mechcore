@@ -20,15 +20,17 @@ python3 "$d/query.py" c FogSandController.PerformItemEffect
 python3 "$d/query.py" data buffDatas --id 4007 --describe
 ```
 
-- `symbols`, `cs` and default `calls` use the C# index and stubs. The index
-  resolves Cpp2IL `[Calls]` labels by type and member name. Overloads can
-  be ambiguous. [fight-structure.py](fight-structure.py) summarizes
-  `GameRiver.Fight` systems and call edges from this index.
-- `calls --native` uses arm64 references. Architecture and symbol resolution
-  can change the results. Use [zword.py](zword.py) directly for `callers`,
-  `callees` or batch `decompile`. For each requested method the wrapper
-  loads the required types, applies its C signature, annotates interface
-  dispatches from slot metadata and caches the C output.
+- `symbols`, `cs` and default `calls` use `index.sqlite` and
+  `il2cppdumper/dump.cs`. The index parses types, arm64 field offsets,
+  properties and method signatures from `dump.cs`, and resolves direct arm64
+  `BL`/`B` call edges (including tail calls) against `script.json` method
+  addresses so overloads stay distinct. [fight-structure.py](fight-structure.py)
+  summarizes `GameRiver.Fight` systems and call edges from this index.
+- `calls --native` queries full arm64 cross-references via [zword.py](zword.py)
+  (including data references and indirect/vtable sites). Use [zword.py](zword.py)
+  directly for `callers`, `callees` or batch `decompile`. For each requested
+  method the wrapper loads the required types, applies its C signature,
+  annotates interface dispatches from slot metadata and caches the C output.
 - `data` uses [build_data.py](../build_data.py) to inspect exported tables.
   Rows whose `limitedScene` contains only 8 and 9 belong to Interstellar
   Expedition, outside mechcore's modeled mode.
@@ -57,12 +59,11 @@ Keep the slice, processor and filtering choices fixed across builds.
 
 | Step | Inputs and outputs |
 | --- | --- |
-| `dylib` | Split the universal GameAssembly into x86_64 and arm64 slices under `work/inputs/<build>/`. |
-| `cs` | Cpp2IL runs `callanalyzer,attributeinjector` on x86_64. `cpp2il/DiffableCs/` retains call attributes and field offset comments while stripping Token, Address and FieldOffset attribute lines. |
-| `zword` | Il2CppDumper reads arm64 and game metadata. `il2cppdumper/script.json` supplies symbols and signatures, `il2cpp.h` supplies structures and `dump.cs` supplies field offsets and interface slots. |
+| `dylib` | Extract the arm64 slice of the universal `GameAssembly.dylib` to `work/inputs/<build>/GameAssembly-arm64.dylib`. |
+| `zword` | Il2CppDumper reads arm64 and game metadata. `il2cppdumper/script.json` supplies symbols and signatures, `il2cpp.h` supplies structures and `dump.cs` supplies declarations, arm64 field offsets and interface slots. `zword` imports the slice and symbols into the shared store and builds `zword/meta.sqlite`. |
 | `config` | AssetRipper loads the entire app so it can locate GameAssembly and recover MonoBehaviour fields. This can take several minutes. It writes `config-data-container.json` and `<file>/<Class>.json`. |
 | `manifest` | `game-manifest.json` records input hashes, Steam build ID when available, tools and exports. |
-| `index` | `index.sqlite` indexes the C# stubs in `sources`, `symbols` and `calls`. |
+| `index` | `index.sqlite` indexes `il2cppdumper/dump.cs` in `sources` and `symbols` (with arm64 addresses) and scans arm64 `BL`/`B` targets into `calls`. |
 
 For arm64 alone, run `python3 mechcore-tools/scripts/decomp/zword.py prepare`
 with the matching game and build. The wrapper creates `zword/il2cpp_zword.h`,
@@ -74,7 +75,7 @@ On-demand C output lives in `zword/c/`.
 ### Rebuild only what changed
 
 The full script skips completed steps. Pass a comma-separated list such as
-`--force cs,index` to redo selected steps. If the zword manifest survived
+`--force zword,index` to redo selected steps. If the zword manifest survived
 a missing metadata database or store, use `--force zword` to prepare again.
 This clears cached C and applied type tracking for the build.
 
@@ -101,10 +102,12 @@ against `work/decomp/<build>/il2cppdumper/dump.cs` to verify literal IL2CPP
 class, field, method, and `Dictionary`/`SyncDictionary` container lookups
 before launching the game.
 
-[decomp-diff.py](decomp-diff.py) drops attribute lines when comparing
-declarations in GRFight, GRCore and GRUtility. With `--config` it compares
-tables, rows by ID and changed fields. Use `query.py c` for normalized arm64
-C differences. [rules-anchors.py](rules-anchors.py) checks references in
-[the rules](../../../docs/rules/) against the current build. When arm64
-metadata is unavailable its fallback compares declarations and call
-summaries, which can miss changes inside a method.
+[decomp-diff.py](decomp-diff.py) compares `il2cppdumper/dump.cs` declarations
+per assembly and type in GRFight, GRCore and GRUtility (dropping attributes,
+per-build RVAs and `TypeDefIndex` comments while keeping arm64 field offsets).
+With `--config` it compares tables, rows by ID and changed fields. Use
+`query.py c` for normalized arm64 C differences.
+[rules-anchors.py](rules-anchors.py) checks references in
+[the rules](../../../docs/rules/) against `il2cppdumper/dump.cs` and compares
+method bodies across builds with normalized arm64 instruction streams from
+`zword/meta.sqlite`.

@@ -7,33 +7,23 @@ It reads the build number from the game itself, fetches any tool it lacks
 into `work/tools/`, and writes local artifacts in the shape every reader here
 expects. Decompilation artifacts are not uploaded or synchronized through Git:
 
-    work/decomp/<build>/cpp2il/DiffableCs/        the C# stubs, with call-graph attributes
     work/decomp/<build>/il2cppdumper/             Il2CppDumper's dump.cs, script.json, il2cpp.h
     work/decomp/<build>/zword/                    flattened C header, meta.sqlite, cached C files
     work/decomp/<build>/zword-manifest.json       zword store binary_id and slice provenance
     work/decomp/<build>/config-data-container.json    GameRiver.ConfigDataContainer from level0
     work/decomp/<build>/<file>/<Class>.json       every other GameRiver data object, by the file it is in
     work/decomp/<build>/game-manifest.json        the game files and tools it came from
-    work/decomp/<build>/index.sqlite              the C# symbol and call index
+    work/decomp/<build>/index.sqlite              the C# symbol and arm64 call index
 
 Each step is skipped when its output is already there; `--force` names the
-steps to redo: `dylib`, `cs`, `zword`, `config`, `manifest`, `index`, or `all`.
+steps to redo: `dylib`, `zword`, `config`, `manifest`, `index`, or `all`.
 
 Choices a rerun must not change:
 
-- **Universal slices.** `GameAssembly.dylib` is universal. `DiffableCs` is
-  dumped from its x86_64 slice so two builds' C# stubs and `[Calls]` attributes
-  compare line by line. `Il2CppDumper` and `zword` run on its arm64 slice, the
-  one the game runs on Apple Silicon, so every address in decompiled C matches
-  the running process.
-- **Cpp2IL's processors.** `callanalyzer,attributeinjector` and nothing else:
-  they write the `[Calls]`, `[CalledBy]` and `[CallerCount]` attributes.
-  `nativemethoddetector` runs for most of an hour under Rosetta and adds
-  nothing the stubs use; `attributeanalyzer` adds metadata tokens.
-- **Per-build noise is stripped.** `[Token(...)]`, `[Address(...)]` and
-  `[FieldOffset(...)]` lines differ in every build for no reason a reader
-  cares about, and would bury every real change in a diff. The field offset
-  survives as the `//Field offset:` comment on the field's own line.
+- **Single arm64 slice.** `GameAssembly.dylib` is universal. `Il2CppDumper`,
+  `zword`, and the call-graph indexer all run on its arm64 slice — the one the
+  game runs on Apple Silicon — so every field offset, symbol, call target, and
+  address in decompiled C matches the running process.
 - **AssetRipper reads the whole `.app`.** Given only `Contents/Resources/Data`
   it cannot find `Contents/Frameworks/GameAssembly.dylib`, reports an
   "Unknown" scripting backend, and exports every MonoBehaviour without its
@@ -69,13 +59,6 @@ TOOLS = ROOT / "work" / "tools"
 DECOMP = ROOT / "work" / "decomp"
 DEFAULT_GAME = pathlib.Path.home() / "Library/Application Support/Steam/steamapps/common/Mechabellum/Mechabellum.app"
 
-CPP2IL = {
-    "name": "Cpp2IL",
-    "version": "2022.1.0-pre-release.20",
-    "url": "https://github.com/SamboyCoding/Cpp2IL/releases/download/2022.1.0-pre-release.20/Cpp2IL-2022.1.0-pre-release.20-OSX",
-    "sha256": "fa869aae2d7b5a22faff95f9758f27a4cdc44fda1313f86ab6f1e287dfd208bc",
-    "file": "Cpp2IL-2022.1.0-pre-release.20-OSX",
-}
 ASSETRIPPER = {
     "name": "AssetRipper",
     "version": "2.0.0",
@@ -83,11 +66,10 @@ ASSETRIPPER = {
     "sha256": "237a6da404bf089c5e5c71a5a9a698c2ea580872292dfa5ce21e25fd1dbe9045",
     "file": "AssetRipper_mac_arm64.tar.xz",
 }
-PROCESSORS = "callanalyzer,attributeinjector"
-NOISE = re.compile(r'^\s*\[(Token\(Token|Address\(RVA|FieldOffset\(Offset) = "[^"]*"[^\]]*\)\]\s*$')
-STEPS = ("dylib", "cs", "zword", "config", "manifest", "index")
+STEPS = ("dylib", "zword", "config", "manifest", "index")
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import dump_cs  # noqa: E402
 import zword as zword_tool  # noqa: E402
 
 
@@ -173,12 +155,6 @@ def fetch(tool):
     return target
 
 
-def cpp2il():
-    binary = fetch(CPP2IL)
-    binary.chmod(0o755)
-    return binary
-
-
 def assetripper():
     archive = fetch(ASSETRIPPER)
     directory = TOOLS / "AssetRipper"
@@ -196,49 +172,12 @@ def assetripper():
 # --- steps ------------------------------------------------------------------
 
 def step_dylib(app, work):
-    x86 = work / "GameAssembly-x86_64.dylib"
     arm = work / "GameAssembly-arm64.dylib"
-    subprocess.run(
-        ["lipo", str(artifacts(app)["native_binary"]), "-thin", "x86_64", "-output", str(x86)],
-        check=True,
-    )
     subprocess.run(
         ["lipo", str(artifacts(app)["native_binary"]), "-thin", "arm64", "-output", str(arm)],
         check=True,
     )
-    return x86, arm
-
-
-def run_cpp2il(app, work, unity, output_as, output_dir):
-    command = [
-        str(cpp2il()),
-        "--force-binary-path", str(work / "GameAssembly-x86_64.dylib"),
-        "--force-metadata-path", str(artifacts(app)["global_metadata"]),
-        "--force-unity-version", unity,
-    ]
-    if output_as == "diffable-cs":
-        command += ["--use-processor", PROCESSORS]
-    command += ["--output-as", output_as, "--output-to", str(output_dir)]
-    log = work / f"cpp2il-{output_as}.log"
-    with open(log, "w") as out:
-        result = subprocess.run(command, cwd=TOOLS, stdout=out, stderr=subprocess.STDOUT)
-    if result.returncode != 0:
-        fail(f"Cpp2IL --output-as {output_as} failed; see {log}")
-    return command
-
-
-def step_cs(app, work, unity, out):
-    staging = work / "cpp2il-cs"
-    subprocess.run(["rm", "-rf", str(staging), str(out / "cpp2il/DiffableCs")], check=True)
-    command = run_cpp2il(app, work, unity, "diffable-cs", staging)
-    for path in (staging / "DiffableCs").rglob("*.cs"):
-        text = path.read_text(encoding="utf-8")
-        kept = [line for line in text.splitlines(keepends=True) if not NOISE.match(line)]
-        path.write_text("".join(kept), encoding="utf-8")
-    (out / "cpp2il").mkdir(parents=True, exist_ok=True)
-    os.replace(staging / "DiffableCs", out / "cpp2il/DiffableCs")
-    staging.rmdir()
-    return command
+    return arm
 
 
 def step_zword(app, work, out, force):
@@ -480,7 +419,7 @@ def step_config(app, out):
         return exported
 
 
-def step_manifest(app, build, unity, out, commands, level0):
+def step_manifest(app, build, unity, out, level0):
     root = app
     listed = []
     for role, path in artifacts(app).items():
@@ -499,10 +438,8 @@ def step_manifest(app, build, unity, out, commands, level0):
         "backend": "il2cpp",
         "build": build,
         "game_identity_sha256": identity,
-        "schema": "unity-decomp-index/v2",
+        "schema": "unity-decomp-index/v3",
         "tools": {
-            "cpp2il": {"version": CPP2IL["version"], "sha256": CPP2IL["sha256"],
-                       "processors": PROCESSORS, "slice": "x86_64"},
             "il2cppdumper": {"version": zword_tool.IL2CPPDUMPER["version"],
                              "sha256": zword_tool.IL2CPPDUMPER["sha256"], "slice": "arm64"},
             "zword": {"version": zword_tool.ZWORD["version"],
@@ -519,63 +456,27 @@ def step_manifest(app, build, unity, out, commands, level0):
 
 # --- index ------------------------------------------------------------------
 
-CS_TYPE = re.compile(r"^(\t*)(?:\[.*\]\s*)?(?:(?:public|internal|private|protected|static|sealed|abstract|readonly|ref|unsafe|partial|new)\s+)*(class|struct|interface|enum)\s+([^\s:<{]+(?:<[^>]*>)?)")
-CS_METHOD = re.compile(r"^\t+(?!\[)(?P<signature>[^=;]*?\b(?P<name>[A-Za-z_][\w`.<>]*)\((?P<params>.*)\)[^;=]*)\{ \}\s*$")
-CS_CALL_ATTR = re.compile(r'^\t+\[Calls\(Type = typeof\(([^)]+)\),\s*Member = "([^"]+)"')
+def resolve_arm64_slice(out, work):
+    zword_manifest = out / "zword-manifest.json"
+    if zword_manifest.is_file():
+        data = json.loads(zword_manifest.read_text(encoding="utf-8"))
+        raw = pathlib.Path(data["slice_path"])
+        candidate = raw if raw.is_absolute() else (ROOT / "work" / raw)
+        if candidate.is_file():
+            return candidate
+    candidate = work / "GameAssembly-arm64.dylib"
+    if candidate.is_file():
+        return candidate
+    fail(f"no arm64 slice for {out.name}; rerun with --force dylib,zword")
 
 
-def _call_label(raw_type: str, member: str) -> str:
-    base = re.sub(r"<.*>", "", raw_type).strip()
-    short = base.rsplit(".", 1)[-1].rsplit("+", 1)[-1]
-    return f"{short}.{member}"
+def step_index(out, work, manifest):
+    dump_path = out / "il2cppdumper" / "dump.cs"
+    script_path = out / "il2cppdumper" / "script.json"
+    if not dump_path.is_file() or not script_path.is_file():
+        fail(f"missing Il2CppDumper output under {out / 'il2cppdumper'}; rerun with --force zword")
+    slice_path = resolve_arm64_slice(out, work)
 
-
-def index_csharp(database, source_id, assembly, relative, text, pending):
-    namespace = ".".join(relative.parts[1:-1])
-    stack = []
-    method_calls = []
-    lines = text.splitlines()
-    for number, line in enumerate(lines, 1):
-        call_match = CS_CALL_ATTR.match(line)
-        if call_match:
-            label = _call_label(call_match.group(1), call_match.group(2))
-            if label not in method_calls:
-                method_calls.append(label)
-            continue
-        if line.lstrip().startswith("["):
-            continue
-        match = CS_TYPE.match(line)
-        if match:
-            method_calls = []
-            depth = len(match.group(1))
-            stack = stack[:depth]
-            name = match.group(3)
-            stack.append(name)
-            type_name = "+".join(stack)
-            symbol = f"{assembly}!{namespace}.{type_name}".replace("!.", "!")
-            database.execute(
-                "insert or ignore into symbols values (?,?,?,?,?,?,?,?,?,?)",
-                (symbol, assembly, namespace, type_name, name, "type", name, source_id, number, number),
-            )
-            continue
-        match = CS_METHOD.match(line)
-        if match and stack:
-            type_name = "+".join(stack)
-            name = match.group("name").split(".")[-1]
-            kind = "constructor" if name == stack[-1] and " static " not in f" {line.strip()} " else "method"
-            symbol = f"{assembly}!{namespace}.{type_name}::{name}({match.group('params')})@cs:{number}".replace("!.", "!")
-            database.execute(
-                "insert or ignore into symbols values (?,?,?,?,?,?,?,?,?,?)",
-                (symbol, assembly, namespace, type_name, name, kind, line.strip(), source_id, number, number),
-            )
-            pending.extend((symbol, label) for label in method_calls)
-            method_calls = []
-            continue
-        if line.strip():
-            method_calls = []
-
-
-def step_index(out, manifest, commands):
     target = out / "index.sqlite"
     partial = target.with_name("index.sqlite.part")
     partial.unlink(missing_ok=True)
@@ -587,53 +488,125 @@ def step_index(out, manifest, commands):
         create table symbols (id text primary key, assembly text not null, namespace text not null,
                               type_name text not null, name text not null, kind text not null,
                               signature text not null, source_id integer not null references sources(id),
-                              start_line integer not null, end_line integer not null);
+                              start_line integer not null, end_line integer not null,
+                              address integer);
         create table calls (caller_id text not null references symbols(id), target_label text not null,
                             target_id text,
                             resolution text not null check(resolution in ('resolved', 'ambiguous', 'external')));
     """)
-    base = out / "cpp2il"
-    pending = []
-    cs_root = base / "DiffableCs"
-    for path in sorted(cs_root.rglob("*.cs")):
-        relative = path.relative_to(base)
-        data = path.read_bytes()
-        cursor = database.execute(
-            "insert into sources (path, kind, sha256, size) values (?,?,?,?)",
-            (str(relative), "csharp", hashlib.sha256(data).hexdigest(), len(data)),
-        )
-        text = data.decode("utf-8", "replace")
-        assembly = relative.parts[1]
-        index_csharp(database, cursor.lastrowid, assembly, relative.relative_to(relative.parts[0]), text, pending)
-    by_label = {}
-    for symbol, type_name, name in database.execute(
-        "select id, type_name, name from symbols where kind in ('method', 'constructor')"
-    ):
-        by_label.setdefault(f"{type_name.split('+')[-1]}.{name}", []).append(symbol)
-    rows = []
-    for caller, label in pending:
-        targets = by_label.get(label, [])
-        if len(targets) == 1:
-            rows.append((caller, label, targets[0], "resolved"))
-        elif targets:
-            rows.append((caller, label, None, "ambiguous"))
-        else:
-            rows.append((caller, label, None, "external"))
-    database.executemany("insert into calls values (?,?,?,?)", rows)
+
+    raw_dump = dump_path.read_bytes()
+    cursor = database.execute(
+        "insert into sources (path, kind, sha256, size) values (?,?,?,?)",
+        ("il2cppdumper/dump.cs", "dump.cs", hashlib.sha256(raw_dump).hexdigest(), len(raw_dump)),
+    )
+    source_id = cursor.lastrowid
+
+    _, assemblies, types = dump_cs.parse_dump(dump_path, parse_methods=True)
+
+    symbol_rows = []
+    # Map arm64 RVAs to (symbol_id, short_label) for exact overload resolution.
+    rva_to_symbol: dict[int, tuple[str, str]] = {}
+    generic_rva_to_symbol: dict[int, tuple[str, str]] = {}
+    # (caller_symbol_id, list_of_code_addrs)
+    callers: list[tuple[str, list[int]]] = []
+
+    for dt in types:
+        type_symbol = f"{dt.assembly}!{dt.namespace}.{dt.type_name}".replace("!.", "!")
+        symbol_rows.append((
+            type_symbol,
+            dt.assembly,
+            dt.namespace,
+            dt.type_name,
+            dt.short_name,
+            "type",
+            dt.short_name,
+            source_id,
+            dt.start_line,
+            dt.end_line,
+            None,
+        ))
+        label_owner = dump_cs.strip_generics(dt.short_name)
+        for m in dt.methods:
+            method_symbol = (
+                f"{dt.assembly}!{dt.namespace}.{dt.type_name}::{m.name}({m.params})@cs:{m.line}"
+            ).replace("!.", "!")
+            symbol_rows.append((
+                method_symbol,
+                dt.assembly,
+                dt.namespace,
+                dt.type_name,
+                m.name,
+                m.kind,
+                m.signature,
+                source_id,
+                m.line,
+                m.line,
+                m.rva,
+            ))
+            label = f"{label_owner}.{m.name}"
+            if m.rva is not None:
+                rva_to_symbol[m.rva] = (method_symbol, label)
+                callers.append((method_symbol, [m.rva]))
+            elif m.generic_rvas:
+                for grva in m.generic_rvas:
+                    generic_rva_to_symbol.setdefault(grva, (method_symbol, label))
+                callers.append((method_symbol, m.generic_rvas))
+
+    database.executemany(
+        "insert or ignore into symbols values (?,?,?,?,?,?,?,?,?,?,?)",
+        symbol_rows,
+    )
+
+    script = json.loads(script_path.read_text(encoding="utf-8"))
+    addr_to_name, arm64_edges = dump_cs.scan_arm64_calls(slice_path, script.get("ScriptMethod", []))
+
+    call_rows = []
+    for caller_id, code_addrs in callers:
+        seen_targets: set[tuple[str | None, str]] = set()
+        for addr in code_addrs:
+            for tgt in arm64_edges.get(addr, ()):
+                resolved = rva_to_symbol.get(tgt)
+                if resolved is not None:
+                    target_id, label = resolved
+                    key = (target_id, label)
+                    if key not in seen_targets:
+                        seen_targets.add(key)
+                        call_rows.append((caller_id, label, target_id, "resolved"))
+                    continue
+                generic = generic_rva_to_symbol.get(tgt)
+                if generic is not None:
+                    target_id, fallback_label = generic
+                    label = dump_cs.short_script_label(addr_to_name.get(tgt, "")) or fallback_label
+                    key = (target_id, label)
+                    if key not in seen_targets:
+                        seen_targets.add(key)
+                        call_rows.append((caller_id, label, target_id, "resolved"))
+                    continue
+                script_name = addr_to_name.get(tgt)
+                if script_name:
+                    label = dump_cs.short_script_label(script_name)
+                    key = (None, label)
+                    if key not in seen_targets:
+                        seen_targets.add(key)
+                        call_rows.append((caller_id, label, None, "external"))
+
+    database.executemany("insert into calls values (?,?,?,?)", call_rows)
     database.executescript("""
         create index symbols_type on symbols(type_name);
         create index symbols_name on symbols(name);
+        create index symbols_address on symbols(address);
         create index calls_caller on calls(caller_id);
         create index calls_target on calls(target_id);
+        create index calls_label on calls(target_label);
     """)
     metadata = {
-        "schema": "unity-decomp-index/v2",
-        "decomp_root": str(base),
+        "schema": "unity-decomp-index/v3",
+        "decomp_root": str(out),
         "game_manifest": manifest,
-        "tool": "Cpp2IL+zword",
-        "tool_version": f"{CPP2IL['version']}+{zword_tool.ZWORD['version']}",
-        "tool_command": commands,
-        "assemblies": sorted(p.name for p in cs_root.iterdir() if p.is_dir()),
+        "tool": "Il2CppDumper+zword",
+        "tool_version": f"{zword_tool.IL2CPPDUMPER['version']}+{zword_tool.ZWORD['version']}",
+        "assemblies": assemblies,
     }
     database.executemany(
         "insert into metadata values (?,?)", [(k, json.dumps(v)) for k, v in metadata.items()]
@@ -682,13 +655,9 @@ def main():
     work.mkdir(parents=True, exist_ok=True)
     say(f"build {build}, Steam build {(steam_build(app) or {}).get('buildid')}, Unity {unity}, into {out}")
 
-    commands = {}
-    if "dylib" in force or not (work / "GameAssembly-x86_64.dylib").exists() or not (work / "GameAssembly-arm64.dylib").exists():
+    if "dylib" in force or not (work / "GameAssembly-arm64.dylib").exists():
         step_dylib(app, work)
-        say("x86_64 and arm64 slices extracted")
-    if "cs" in force or not (out / "cpp2il/DiffableCs").is_dir():
-        commands["diffable-cs"] = step_cs(app, work, unity, out)
-        say("DiffableCs written")
+        say("arm64 slice extracted")
     if "zword" in force or not (out / "zword-manifest.json").is_file():
         step_zword(app, work, out, force="zword" in force or "dylib" in force)
         say("zword store and metadata prepared")
@@ -697,14 +666,14 @@ def main():
         level0 = json.loads(manifest_path.read_text()).get("exports")
     if "config" in force or not (out / "config-data-container.json").exists() or not level0:
         level0 = step_config(app, out)
-    if "manifest" in force or not manifest_path.exists() or force & {"dylib", "cs", "zword", "config"}:
-        manifest = step_manifest(app, build, unity, out, commands, level0)
+    if "manifest" in force or not manifest_path.exists() or force & {"dylib", "zword", "config"}:
+        manifest = step_manifest(app, build, unity, out, level0)
         say("game-manifest.json written")
     else:
         manifest = json.loads(manifest_path.read_text())
-    if "index" in force or not (out / "index.sqlite").exists() or "cs" in force:
+    if "index" in force or not (out / "index.sqlite").exists() or force & {"dylib", "zword"}:
         say("building index.sqlite")
-        step_index(out, manifest, commands)
+        step_index(out, work, manifest)
         say("index.sqlite written")
     say("done")
 

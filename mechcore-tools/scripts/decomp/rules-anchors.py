@@ -17,10 +17,9 @@ Without arguments every anchor has to resolve in `work/decomp/<version>/`, the
 version `GAME_VERSION` names. With `--since OLD` each anchor is compared with
 the same member in `work/decomp/<OLD>/`: a method whose normalized arm64
 instructions differ (from `zword-manifest.json` + `zword/meta.sqlite`), a field
-or property whose declaration differs, or a member that is gone. When either
-build lacks zword metadata, method comparison falls back to `DiffableCs`
-`[Calls]` attributes. Each claim resting on a moved anchor is listed for
-re-reading; inspect the full C diff with `query.py c Class.Method --since OLD`.
+or property whose declaration differs, or a member that is gone. Each claim
+resting on a moved anchor is listed for re-reading; inspect the full C diff
+with `query.py c Class.Method --since OLD`.
 
 `mechcore-tools/scripts/decomp/decompile.py` generates the installed version's
 dump locally.
@@ -38,13 +37,13 @@ DECOMP_DIR = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS_DIR))
 sys.path.insert(0, str(DECOMP_DIR))
 import build_data  # noqa: E402
+import dump_cs  # noqa: E402
 import zword as zword_tool  # noqa: E402
 
 ROOT = SCRIPTS_DIR.parents[1]
 RULES = ROOT / "docs" / "rules"
 ANCHOR = re.compile(r"`([A-Z][A-Za-z0-9_]*(?:\.[A-Z][A-Za-z0-9_]*)*)\.([A-Za-z_][A-Za-z0-9_]*)`")
-DECLARATION = re.compile(r"^\s*(?:public|private|protected|internal)\b")
-CALL_ATTR = re.compile(r"^\s*\[(Calls\(|CallsDeduplicatedMethods\(|CallsUnknownMethods\()")
+DECLARATION = re.compile(r"^\t(?:public|private|protected|internal)\b")
 
 
 def read_items(path):
@@ -73,121 +72,67 @@ def read_items(path):
 
 
 class Dump:
-    """One version's C# stubs and optional arm64 body index, by class name."""
+    """One version's `dump.cs` declarations and optional arm64 body index."""
 
-    def __init__(self, version):
+    def __init__(self, version, *, load_arm64=False):
         self.version = version
-        base = ROOT / "work" / "decomp" / version / "cpp2il"
-        if not (base / "DiffableCs").is_dir():
+        dump_path = ROOT / "work" / "decomp" / version / "il2cppdumper" / "dump.cs"
+        if not dump_path.is_file():
             sys.exit(
-                f"rules-anchors: no dump of {version}; run mechcore-tools/scripts/decomp/decompile.py "
-                "on a machine with that game version installed"
+                f"rules-anchors: no il2cppdumper/dump.cs for {version}; run "
+                "mechcore-tools/scripts/decomp/decompile.py on a machine with that game version installed"
             )
-        self.stubs = collections.defaultdict(list)
-        for stub in sorted((base / "DiffableCs").rglob("*.cs")):
-            # Generic arity is in the filename, but not the C# type declaration.
-            outer = re.sub(r"`\d+", "", stub.stem.split("_NestedType_")[0])
-            namespace = re.search(r"^namespace ([\w.]+);", stub.read_text(errors="replace"), re.MULTILINE)
-            parts = namespace.group(1).split(".") if namespace else []
+        self.lines, _, types = dump_cs.parse_dump(dump_path, parse_methods=False)
+        self.by_key = collections.defaultdict(list)
+        for dt in types:
+            parts = dt.namespace.split(".") if dt.namespace else []
             for start in range(len(parts) + 1):
-                self.stubs[".".join([*parts[start:], outer])].append(stub)
-        self.base = base
+                self.by_key[".".join([*parts[start:], dt.plain_name])].append(dt)
         self.arm64 = None
-        try:
-            self.arm64 = zword_tool.Arm64BodyIndex(version, work=ROOT / "work")
-        except (FileNotFoundError, ValueError):
-            self.arm64 = None
+        if load_arm64:
+            try:
+                self.arm64 = zword_tool.Arm64BodyIndex(version, work=ROOT / "work")
+            except (FileNotFoundError, ValueError) as err:
+                sys.exit(
+                    f"rules-anchors: {version} lacks arm64 metadata ({err}); run "
+                    "mechcore-tools/scripts/decomp/zword.py prepare for that build"
+                )
 
     def close(self):
         if self.arm64 is not None:
             self.arm64.close()
 
     @functools.cache
-    def members(self, cls):
-        """(fq_type_name, declaration line, member lines) of each type `cls` names."""
-        parts = cls.split(".")
-        split = next((i for i in range(len(parts), 0, -1) if ".".join(parts[:i]) in self.stubs), None)
-        if split is None:
-            return []
-        outer, nested = parts[split - 1], parts[split:]
-        found = []
-        for stub in self.stubs[".".join(parts[:split])]:
-            text = stub.read_text(errors="replace")
-            ns_match = re.search(r"^namespace ([\w.]+);", text, re.MULTILINE)
-            namespace = ns_match.group(1) if ns_match else ""
-            lines, head = text.splitlines(), None
-            for depth, name in enumerate([outer, *nested]):
-                indent = "\t" * depth
-                start = next(
-                    (
-                        i
-                        for i, line in enumerate(lines)
-                        if re.match(
-                            rf"{indent}(?!\t).*\b(class|struct|enum|interface) {re.escape(name)}\b",
-                            line,
-                        )
-                    ),
-                    None,
-                )
-                if start is None:
-                    lines = None
-                    break
-                end = next((i for i in range(start + 1, len(lines)) if lines[i] == indent + "}"), len(lines))
-                head, lines = lines[start], lines[start + 1 : end]
-            if lines is not None:
-                own = [line for line in lines if re.match(rf"\t{{{len(nested) + 1}}}(?!\t)", line)]
-                type_path = ".".join([outer, *nested])
-                fq = f"{namespace}.{type_path}" if namespace else type_path
-                found.append((fq, head, own))
-        return found
-
-    @functools.cache
     def resolve(self, cls, member):
         """Separate the declaring type from an explicit interface member."""
         parts = cls.split(".")
         for split in range(len(parts), 0, -1):
-            owners = self.members(".".join(parts[:split]))
+            owners = self.by_key.get(".".join(parts[:split]))
             if owners:
-                return owners, ".".join([*parts[split:], member])
-        return [], member
+                return tuple(owners), ".".join([*parts[split:], member])
+        return (), member
 
     @functools.cache
     def declarations(self, cls, member):
         found = []
         owners, member = self.resolve(cls, member)
         boundary = r"(?<![\w.])" if "." in member else r"\b"
-        for _, head, lines in owners:
-            enum = re.search(r"\benum\b", head)
-            for line in lines:
+        member_pat = re.compile(
+            rf"{boundary}(?:get_|set_)?{re.escape(member)}\b(?:\s*<[^()]*>)?\s*[(;{{=]"
+        )
+        ctor_pat = re.compile(r"\.c?ctor\b\s*\(")
+        enum_pat = re.compile(rf"^\t(?:public\s+const\s+\S+\s+)?{re.escape(member)}\s*=")
+        for dt in owners:
+            is_ctor = "." not in member and member == dt.plain_name.rsplit(".", 1)[-1]
+            for idx in range(dt.header_line, dt.end_line - 1):
+                line = self.lines[idx]
                 code = line.split("//")[0]
-                if DECLARATION.match(line) and re.search(
-                    rf"{boundary}(get_|set_)?{re.escape(member)}\b\s*[(;{{=]",
-                    code,
-                ) or enum and re.match(rf"\s*{re.escape(member)}\s*=", code):
-                    found.append(" ".join(code.split()))
-        return found
-
-    @functools.cache
-    def call_attributes(self, cls, member):
-        """`DiffableCs` `[Calls]` summary per matching method, used if arm64 index is unavailable."""
-        found = []
-        owners, member = self.resolve(cls, member)
-        boundary = r"(?<![\w.])" if "." in member else r"\b"
-        for fq, _, lines in owners:
-            attrs = []
-            for line in lines:
-                if CALL_ATTR.match(line):
-                    attrs.append(" ".join(line.split()))
-                    continue
-                if line.lstrip().startswith("["):
-                    continue
-                code = line.split("//")[0]
-                if DECLARATION.match(line) and re.search(
-                    rf"{boundary}(get_|set_)?{re.escape(member)}\b\s*\(",
-                    code,
+                if DECLARATION.match(line) and (
+                    member_pat.search(code) or (is_ctor and ctor_pat.search(code))
                 ):
-                    found.append((fq, " ".join(code.split()), tuple(attrs)))
-                attrs = []
+                    found.append(" ".join(code.split()))
+                elif dt.kind == "enum" and enum_pat.match(code):
+                    found.append(" ".join(code.split()))
         return found
 
     @functools.cache
@@ -196,10 +141,14 @@ class Dump:
         if self.arm64 is None:
             return None
         owners, member = self.resolve(cls, member)
-        exact = {member, f"get_{member}", f"set_{member}"}
+        base_exact = {member, f"get_{member}", f"set_{member}"}
         suffixes = (f".{member}", f".get_{member}", f".set_{member}")
         found = []
-        for fq, _, _ in owners:
+        for dt in owners:
+            fq = f"{dt.namespace}.{dt.plain_name}" if dt.namespace else dt.plain_name
+            exact = set(base_exact)
+            if "." not in member and member == dt.plain_name.rsplit(".", 1)[-1]:
+                exact.update({".ctor", ".cctor"})
             for mname, addr in self.arm64.owner_methods.get(fq, ()):
                 if mname in exact or mname.endswith(suffixes):
                     found.append((f"{fq}$${mname}", self.arm64.normalized_body(addr)))
@@ -211,18 +160,10 @@ def main():
     parser.add_argument("--since", help="an older version under work/decomp to compare every anchor with")
     arguments = parser.parse_args()
     version = build_data.build()
-    new = Dump(version)
-    old = Dump(arguments.since) if arguments.since else None
+    compare = bool(arguments.since)
+    new = Dump(version, load_arm64=compare)
+    old = Dump(arguments.since, load_arm64=True) if compare else None
     try:
-        use_arm64 = bool(old and new.arm64 is not None and old.arm64 is not None)
-        if old and not use_arm64:
-            missing = [d.version for d in (old, new) if d.arm64 is None]
-            print(
-                f"note: {', '.join(missing)} lacks zword arm64 metadata; "
-                "comparing DiffableCs declarations and [Calls] attributes",
-                file=sys.stderr,
-            )
-
         unresolved, moved, counted = [], [], 0
         for path in sorted(RULES.glob("*.md")):
             for claim, anchors in read_items(path):
@@ -237,11 +178,7 @@ def main():
                     if old.declarations(cls, member) != declared:
                         moved.append((path.relative_to(ROOT), f"{cls}.{member}", claim))
                         continue
-                    if use_arm64:
-                        body_changed = old.arm64_bodies(cls, member) != new.arm64_bodies(cls, member)
-                    else:
-                        body_changed = old.call_attributes(cls, member) != new.call_attributes(cls, member)
-                    if body_changed:
+                    if old.arm64_bodies(cls, member) != new.arm64_bodies(cls, member):
                         moved.append((path.relative_to(ROOT), f"{cls}.{member}", claim))
 
         for line in unresolved:

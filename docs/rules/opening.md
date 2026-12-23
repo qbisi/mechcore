@@ -111,9 +111,8 @@ zero. In the native method, `not eax` followed by adding `num` computes
 The constants are integers with no scaling or precision conversion.
 
 The field values come from the shipped resources, and the field access and
-comparison from the native instructions. Cpp2IL's ISIL labels the native `not`
-as `Neg`; the native instruction determines the arithmetic. A seed determines
-the alternatives offered, not which alternative either player chooses.
+comparison from the native instructions. A seed determines the alternatives
+offered, not which alternative either player chooses.
 
 ## Evidence
 
