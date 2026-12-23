@@ -522,6 +522,20 @@ impl Api {
             .collect())
     }
 
+    /// The live entries of a `SyncDictionary<K, V>`, backed by its inner
+    /// `dictionary` field.
+    pub fn sync_dictionary_entries<K: Copy, V: Copy>(
+        self,
+        sync_dictionary: *mut Object,
+    ) -> Result<Vec<(K, V)>, Error> {
+        let class = self
+            .object_class(sync_dictionary)
+            .ok_or_else(|| Error::NullResult("sync dictionary".into()))?;
+        let inner: *mut Object =
+            self.field_value(sync_dictionary, self.field(class, "dictionary")?)?;
+        self.dictionary_entries(inner)
+    }
+
     /// A static field's value.
     pub fn static_value<T: Copy + Default>(self, field: *mut FieldInfo) -> T {
         let mut value = T::default();
