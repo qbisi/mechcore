@@ -3568,11 +3568,20 @@ fn equip_unit(
         )));
     }
     let action = core_action(runtime.api, "PAD_UseEquipment")?;
-    runtime.api.invoke_void(
-        action,
-        "set_EquipmentID",
-        &mut [argument(&mut equipment_id)],
+    let mut eidx = runtime.api.invoke_value::<i32>(
+        manager,
+        "GetEquipmentIndex",
+        &mut [object_argument(equipment)],
     )?;
+    runtime
+        .api
+        .invoke_void(action, "set_EIDX", &mut [argument(&mut eidx)])?;
+    let action_class = runtime
+        .api
+        .object_class(action)
+        .ok_or_else(|| OperationError::Il2CppContext("PAD_UseEquipment has no class".into()))?;
+    let equipment_id_field = runtime.api.field(action_class, "EquipmentID")?;
+    Api::set_field_value(action, equipment_id_field, equipment_id)?;
     runtime
         .api
         .invoke_void(action, "set_UnitIndex", &mut [argument(&mut unit_index)])?;
