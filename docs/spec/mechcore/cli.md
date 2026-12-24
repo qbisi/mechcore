@@ -15,19 +15,19 @@
 ## 命令形态
 
 ```sh
-mechcore [--pack <dir>] [--overlay <path>]... <verb> <file>... [--options]
-mechcore [--pack <dir>] [--overlay <path>]... <namespace> <verb> [operands] [--options]
+mechcore [--pack <path|id[@ver]>] [--overlay <path|id[@ver]>]... <verb> <file>... [--options]
+mechcore [--pack <path|id[@ver]>] [--overlay <path|id[@ver]>]... <namespace> <verb> [operands] [--options]
 ```
 
-**显式数据包选项（`--pack`、`--overlay` 与 `MECHCORE_PACK`）。** 全局选项 `--pack <dir>`（或环境变量 `MECHCORE_PACK`）指定要加载的 [ModPack](../document/pack.md) 目录，可出现在命令行的任意位置（动词之前或之后），且命令行 `--pack` 优先于 `MECHCORE_PACK`；`--overlay <path>` 可重复传入，按出现顺序向数据包叠加 RFC 7396 JSON Merge Patch 文件。
+**显式数据包选项（`--pack`、`--overlay` 与 `MECHCORE_PACK`）。** 全局选项 `--pack <path|id[@ver]>`（或环境变量 `MECHCORE_PACK`）指定要加载的 [ModPack](../document/pack.md)（支持本地目录、`.mpack` 单文件归档，或已在本地 Pack Store 安装的 `<id>` / `<id>@<version>` 逻辑引用），可出现在命令行的任意位置（动词之前或之后），且命令行 `--pack` 优先于 `MECHCORE_PACK`；`--overlay <path|id[@ver]>` 可重复传入，按出现顺序叠加目录、`.mpack` 或本地 Pack Store 中的叠层包。
 
-- **依赖目录的命令严格要求显式数据包**：`verify`、`convert`、`format`、`migrate`、`arena`、`rpc`、`solve`，以及比较 YAML（`layout` / `fight`）时的 `diff`，必须通过 `--pack` 或 `MECHCORE_PACK` 指定有效数据包目录；缺省时不隐式扫描当前工作目录，直接返回 `usage` 错误（退出码 `2`）。传入 `--overlay` 而未提供 `--pack` / `MECHCORE_PACK` 同样返回 `usage` 错误。
-- **自包含 MCFR 命令可免包运行**：仅操作 `.mcfr` 录制档案的 `diff` 与 `query` 在未提供数据包时照常运行；显式传入 `--pack` 时也会绑定该数据包加载录制。
-- **子进程透传**：`arena` 与 `solve` 在命令行显式指定 `--pack` 时，会自动向启动的 Bot 子进程环境注入对应的 `MECHCORE_PACK`。
+- **依赖目录的命令严格要求显式数据包**：`verify`、`convert`、`format`、`migrate`、`arena`、`rpc`、`solve`，以及比较 YAML（`layout` / `fight`）时的 `diff`，必须通过 `--pack` 或 `MECHCORE_PACK` 指定有效数据包（路径或已安装逻辑引用）；缺省或本地 Pack Store 未命中时不隐式扫描当前工作目录也不隐式联网下载，直接返回 `usage` 错误（退出码 `2`）。传入 `--overlay` 而未提供 `--pack` / `MECHCORE_PACK` 同样返回 `usage` 错误。
+- **包管理与自包含 MCFR 命令可免包运行**：`pack` 命名空间与仅操作 `.mcfr` 录制档案的 `diff`、`query` 在未提供 `--pack` 时照常运行；显式传入 `--pack` 时 `diff` / `query` 也会绑定该数据包加载录制。
+- **子进程透传**：`arena` 与 `solve` 在命令行显式指定 `--pack` 时，会自动向启动的 Bot 子进程环境注入解析后的 `MECHCORE_PACK` 路径。
 
 四条规则决定命令属于哪一种形态及其语义：
 
-**只有状态生命周期跨越单次操作的功能才设立命名空间。** `arena` 命名空间负责管理双方 Bot 进程及内存中的整场对局。
+**只有状态生命周期跨越单次操作的功能才设立命名空间。** `arena` 命名空间负责管理双方 Bot 进程及内存中的整场对局；`pack` 命名空间负责管理本地 Pack Store、打包 `.mpack` 与配置静态包源。
 
 **面向文件的操作均为顶层动词，且同一动词对其接受的所有文档类型保持统一语义。** 文档类型始终依据内容本身识别，绝不依据参数标志或文件扩展名猜测；若向某个动词传入其不支持的类型，命令必须拒绝并在原因中指明该类型。各类型的识别方式及动词支持矩阵见[文档类型与动词](#文档类型与动词)。
 
@@ -243,6 +243,29 @@ mechcore solve <match.yaml|state.yaml> --side blue|red --bot '<command>' \
 ```
 
 只读加载 `match` 或独立回合开局 `state` 文档，启动单个常驻 Bot 子进程，完成 `initialize` 握手并下发一条展开态纯 JSON `solve` 请求，同时在同一对管道上提供反向无状态 RPC 服务（[rpc.md](rpc.md)），校验 Bot 返回的决策序列并将结果输出至标准输出。完整契约、展开态 `problem` 结构、进程生命周期与 `--log` 格式见 [solve.md](solve.md)。
+
+## `pack`
+
+```sh
+mechcore pack list [--available] [--source <name>] [--refresh] [--format json|yaml|text]
+mechcore pack inspect <path|id[@ver]> [--overlay] [--format json|yaml|text]
+mechcore pack bundle <dir> -o <out.mpack> [--force] [--format json|yaml|text]
+mechcore pack add <dir|.mpack|url|id[@ver]> [--source <name>] [--sha256 <hex>] [--force] [--format json|yaml|text]
+mechcore pack remove <id[@ver]> [--overlay] [--format json|yaml|text]
+mechcore pack source add <name> <url> [--no-fetch] [--format json|yaml|text]
+mechcore pack source list [--format json|yaml|text]
+mechcore pack source update [<name>] [--format json|yaml|text]
+mechcore pack source remove <name> [--format json|yaml|text]
+```
+
+管理本地 [ModPack](../document/pack.md#本地包库pack-store与静态源索引) 包库、打包 `.mpack` 归档与维护静态源索引，无需传入全局 `--pack`。
+
+- **`pack list`**：默认纯离线列出本地 Pack Store 中已安装的完整包与叠层包；传入 `--available` 时查询已登记源的本地缓存索引（仅显式传入 `--refresh` 时联网刷新缓存，可用 `--source <name>` 限定单一源）。
+- **`pack inspect`**：读取本地目录、`.mpack` 归档或本地 Pack Store 引用，执行完整清单校验、规则编译（完整包）与可选资产清单校验，输出 `id`、`version`、`kind`、`compat_build`、`extends`、`capabilities`、`fingerprint`、`has_assets` 与文件计数。
+- **`pack bundle`**：在完整校验后将源目录确定性打包为 `-o <out.mpack>`（未传 `--force` 时拒绝覆盖已有文件），并输出 `fingerprint`、`sha256`、`size_bytes` 与 `file_count`。
+- **`pack add`**：支持本地目录、本地 `.mpack`、直链 URL（`https://` 或测试用 `file://`）或已配置源中的 `<id>[@<version>]`；下载与安装时强制校验可选/索引声明的 `sha256` 与规则 `fingerprint`，多源同名且未传 `--source` 时拒绝，已存在同 `<id>@<version>` 且未传 `--force` 时拒绝；通过校验后原子写入 Pack Store。远程 `https://` 拉取需启用可选 `pack-manager` Cargo 特性。
+- **`pack remove`**：从本地 Pack Store 移除指定包或叠层（省略 `@<version>` 且存在多个版本时拒绝，要求显式指定版本）。
+- **`pack source {add,list,update,remove}`**：维护 `<pack_home>/sources.json` 与 `<pack_home>/cache/sources/<name>.json`；默认不内置任何远程源。
 
 ## `arena`
 

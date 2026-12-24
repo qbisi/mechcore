@@ -29,7 +29,7 @@ serde.workspace = true
 serde_arrow = { version = "0.15.1", features = ["arrow-59"], optional = true }
 serde_json.workspace = true
 tempfile = { workspace = true, optional = true }
-zip = { version = "9", default-features = false, optional = true }
+zip = { workspace = true, optional = true }
 
 [dev-dependencies]
 schemars = "1"

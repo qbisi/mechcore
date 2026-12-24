@@ -4,14 +4,13 @@
 //! standard output; a failure is one error object on standard error and an
 //! exit code that says who has to fix it.
 
-use std::{
-    path::{Path, PathBuf},
-    process::ExitCode,
-    sync::Arc,
-};
+use std::{path::PathBuf, process::ExitCode, sync::Arc};
 
+use mechcore_document::PackKind;
 use mechcore_engine::MechEngine;
 use serde::Serialize;
+
+use crate::pack_store::resolve_pack_target;
 
 /// Why an operation did not happen.
 ///
@@ -217,63 +216,89 @@ pub(crate) fn emit<T: Serialize>(value: &T, format: Format) -> Result<(), Failur
     Ok(())
 }
 
-/// Global `--pack <path>` / `--overlay <path>...` / `MECHCORE_PACK` specification.
+/// Global `--pack <path|id[@ver]>` / `--overlay <path|id[@ver]>...` /
+/// `MECHCORE_PACK` specification.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct PackSpec {
-    pack: Option<PathBuf>,
-    overlays: Vec<PathBuf>,
+    pack_raw: Option<String>,
+    overlay_raws: Vec<String>,
 }
 
 impl PackSpec {
     /// Extracts global `--pack` and repeatable `--overlay` flags from `args`,
     /// falling back to `MECHCORE_PACK` when `--pack` is not passed on the CLI.
     ///
+    /// Note: when invoking the `pack` management subcommand (e.g.
+    /// `mechcore pack remove --overlay foo`), `--overlay` is left untouched for
+    /// the subcommand to parse as a boolean flag.
+    ///
     /// # Errors
     ///
     /// Returns a usage failure if `--pack` is duplicated, an option is missing
     /// its value, or `--overlay` is supplied without `--pack` or `MECHCORE_PACK`.
     pub(crate) fn from_args(args: &mut Args) -> Result<Self, Failure> {
-        let cli_pack = args.value("--pack")?.map(PathBuf::from);
-        let overlays: Vec<PathBuf> = args
-            .values("--overlay")?
-            .into_iter()
-            .map(PathBuf::from)
-            .collect();
-        let pack = match cli_pack {
-            Some(path) if path.as_os_str().is_empty() => {
-                return Err(Failure::usage("--pack path must not be empty"));
+        if args.peek_command() == Some("pack") {
+            return Ok(Self::default());
+        }
+        let cli_pack = args.value("--pack")?;
+        let overlay_raws = args.values("--overlay")?;
+        let pack_raw = match cli_pack {
+            Some(raw) if raw.trim().is_empty() => {
+                return Err(Failure::usage("--pack target must not be empty"));
             }
-            Some(path) => Some(path),
-            None => std::env::var_os("MECHCORE_PACK")
-                .filter(|value| !value.is_empty())
-                .map(PathBuf::from),
+            Some(raw) => Some(raw),
+            None => std::env::var("MECHCORE_PACK")
+                .ok()
+                .filter(|value| !value.trim().is_empty()),
         };
-        if !overlays.is_empty() && pack.is_none() {
+        if !overlay_raws.is_empty() && pack_raw.is_none() {
             return Err(Failure::usage(
-                "--overlay requires --pack <path> or MECHCORE_PACK",
+                "--overlay requires --pack <path|id[@ver]> or MECHCORE_PACK",
             ));
         }
-        Ok(Self { pack, overlays })
+        Ok(Self {
+            pack_raw,
+            overlay_raws,
+        })
     }
 
-    /// Path to the resolved base pack directory, if configured.
-    pub(crate) fn pack_path(&self) -> Option<&Path> {
-        self.pack.as_deref()
+    /// Resolves the configured base pack (directory, `.mpack`, or local Pack
+    /// Store `<id>[@<version>]`) and any ordered overlays into concrete paths.
+    pub(crate) fn resolve_paths(&self) -> Result<Option<(PathBuf, Vec<PathBuf>)>, Failure> {
+        let Some(raw) = &self.pack_raw else {
+            return Ok(None);
+        };
+        let base = resolve_pack_target(raw, PackKind::Pack)?;
+        let overlays = self
+            .overlay_raws
+            .iter()
+            .map(|item| resolve_pack_target(item, PackKind::Overlay))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(Some((base, overlays)))
+    }
+
+    /// Resolved path to the configured base pack, if any.
+    pub(crate) fn resolved_pack_path(&self) -> Result<Option<PathBuf>, Failure> {
+        self.pack_raw
+            .as_deref()
+            .map(|raw| resolve_pack_target(raw, PackKind::Pack))
+            .transpose()
     }
 
     /// Loads the required [`MechEngine`] for commands that depend on a pack.
     ///
     /// # Errors
     ///
-    /// Returns [`Kind::Usage`] when neither `--pack` nor `MECHCORE_PACK` is set,
-    /// or propagates pack-loading refusals.
+    /// Returns [`Kind::Usage`] when neither `--pack` nor `MECHCORE_PACK` is set
+    /// (or when a logical Pack Store reference is not installed), or propagates
+    /// pack-loading refusals.
     pub(crate) fn load_required(&self, command: &str) -> Result<Arc<MechEngine>, Failure> {
-        let Some(pack) = &self.pack else {
+        let Some((pack, overlays)) = self.resolve_paths()? else {
             return Err(Failure::usage(format!(
-                "{command} requires a ModPack: pass --pack <path> or set MECHCORE_PACK"
+                "{command} requires a ModPack: pass --pack <path|id[@ver]> or set MECHCORE_PACK"
             )));
         };
-        let engine = MechEngine::load_pack_with_overlays(pack, &self.overlays)?;
+        let engine = MechEngine::load_pack_with_overlays(&pack, &overlays)?;
         Ok(Arc::new(engine))
     }
 
@@ -282,12 +307,13 @@ impl PackSpec {
     ///
     /// # Errors
     ///
-    /// Propagates pack-loading refusals when a pack was explicitly configured.
+    /// Propagates Pack Store lookup failures or pack-loading refusals when a
+    /// pack was explicitly configured.
     pub(crate) fn load_optional(&self) -> Result<Option<Arc<MechEngine>>, Failure> {
-        let Some(pack) = &self.pack else {
+        let Some((pack, overlays)) = self.resolve_paths()? else {
             return Ok(None);
         };
-        let engine = MechEngine::load_pack_with_overlays(pack, &self.overlays)?;
+        let engine = MechEngine::load_pack_with_overlays(&pack, &overlays)?;
         Ok(Some(Arc::new(engine)))
     }
 }
@@ -305,6 +331,14 @@ impl Args {
     pub(crate) fn new(items: impl IntoIterator<Item = String>) -> Self {
         Self {
             items: items.into_iter().collect(),
+        }
+    }
+
+    /// Peeks the leading subcommand token if the first item is not an option.
+    pub(crate) fn peek_command(&self) -> Option<&str> {
+        match self.items.first() {
+            Some(first) if !first.starts_with('-') => Some(first.as_str()),
+            _ => None,
         }
     }
 

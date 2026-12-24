@@ -14,6 +14,8 @@ use serde_json::Value;
 use crate::assets::LoadedAssets;
 use crate::build_catalog::{AliasesCatalog, BuildCatalog, RetiredCatalog, SCHEMA_VERSION};
 use crate::compiled_catalog::CompiledCatalog;
+#[cfg(feature = "archive")]
+use crate::pack_archive::{PackArchive, count_pack_dir_files};
 
 /// Current supported `pack.json` schema version.
 pub const PACK_SCHEMA_VERSION: u32 = SCHEMA_VERSION;
@@ -34,7 +36,9 @@ pub const PACK_DATA_SHARDS: [&str; 8] = [
 ];
 
 /// Whether a pack directory is a full base pack or an entity-level overlay.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum PackKind {
     #[default]
@@ -91,16 +95,20 @@ impl PackManifest {
         Ok(manifest)
     }
 
-    /// Reads and validates `<dir>/pack.json`.
+    /// Reads and validates `<dir>/pack.json` (or top-level `pack.json` inside a
+    /// `.mpack` archive when the `archive` feature is enabled).
     ///
     /// # Errors
     ///
     /// Returns an error if `pack.json` cannot be read or fails validation.
     pub fn from_dir(dir: &Path) -> Result<Self, String> {
-        let path = dir.join("pack.json");
-        let text = fs::read_to_string(&path)
-            .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
-        Self::from_json(&text).map_err(|error| format!("{}: {error}", path.display()))
+        let mut source = PackSource::open(dir)?;
+        Self::from_source(&mut source)
+    }
+
+    pub(crate) fn from_source(source: &mut PackSource) -> Result<Self, String> {
+        let text = source.read_text(Path::new("pack.json"))?;
+        Self::from_json(&text).map_err(|error| format!("{}: {error}", source.path().display()))
     }
 
     /// Effective document build string matched against `game_build`.
@@ -173,6 +181,85 @@ impl PackManifest {
     }
 }
 
+/// Unified read-only handle over a pack directory or `.mpack` archive.
+pub(crate) enum PackSource {
+    Dir(PathBuf),
+    #[cfg(feature = "archive")]
+    Archive(Box<PackArchive>),
+}
+
+impl PackSource {
+    pub(crate) fn open(path: &Path) -> Result<Self, String> {
+        let canonical = fs::canonicalize(path)
+            .map_err(|error| format!("cannot resolve pack path {}: {error}", path.display()))?;
+        if canonical.is_dir() {
+            return Ok(Self::Dir(canonical));
+        }
+        if canonical.is_file() {
+            #[cfg(feature = "archive")]
+            {
+                let archive = PackArchive::open(canonical)?;
+                return Ok(Self::Archive(Box::new(archive)));
+            }
+            #[cfg(not(feature = "archive"))]
+            {
+                return Err(format!(
+                    "pack path {} is a file; enable the `archive` feature to load .mpack archives",
+                    canonical.display()
+                ));
+            }
+        }
+        Err(format!(
+            "pack path {} is neither a directory nor a regular file",
+            canonical.display()
+        ))
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        match self {
+            Self::Dir(path) => path,
+            #[cfg(feature = "archive")]
+            Self::Archive(archive) => archive.path(),
+        }
+    }
+
+    pub(crate) fn read_text(&mut self, rel_path: &Path) -> Result<String, String> {
+        match self {
+            Self::Dir(root) => {
+                let full = root.join(rel_path);
+                fs::read_to_string(&full)
+                    .map_err(|error| format!("cannot read {}: {error}", full.display()))
+            }
+            #[cfg(feature = "archive")]
+            Self::Archive(archive) => archive.read_text(rel_path),
+        }
+    }
+
+    pub(crate) fn has_file(&self, rel_path: &Path) -> bool {
+        match self {
+            Self::Dir(root) => root.join(rel_path).is_file(),
+            #[cfg(feature = "archive")]
+            Self::Archive(archive) => archive.has_file(rel_path),
+        }
+    }
+
+    pub(crate) fn has_dir(&self, rel_path: &Path) -> bool {
+        match self {
+            Self::Dir(root) => root.join(rel_path).is_dir(),
+            #[cfg(feature = "archive")]
+            Self::Archive(archive) => archive.has_dir(rel_path),
+        }
+    }
+
+    #[cfg(feature = "archive")]
+    pub(crate) fn file_count(&self) -> Result<usize, String> {
+        match self {
+            Self::Dir(root) => count_pack_dir_files(root),
+            Self::Archive(archive) => Ok(archive.file_count()),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct PackSourceDirs {
     base_dir: PathBuf,
@@ -191,7 +278,18 @@ pub struct ModPack {
 }
 
 impl ModPack {
-    /// Loads a base `ModPack` directory (with no overlays).
+    /// Loads a base `ModPack` from a directory or `.mpack` archive (with no
+    /// overlays).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the manifest, shards, or compatibility manifests are
+    /// missing, malformed, or fail validation.
+    pub fn load(path: impl AsRef<Path>) -> Result<Self, String> {
+        Self::load_with_overlays(path, &[] as &[&Path])
+    }
+
+    /// Loads a base `ModPack` directory or `.mpack` archive (with no overlays).
     ///
     /// # Errors
     ///
@@ -201,8 +299,9 @@ impl ModPack {
         Self::load_with_overlays(base_dir, &[] as &[&Path])
     }
 
-    /// Loads a base `ModPack` directory and applies `overlay_dirs` in order via
-    /// RFC 7396 JSON Merge Patch before strict [`BuildCatalog`] validation.
+    /// Loads a base `ModPack` (directory or `.mpack` archive) and applies
+    /// `overlay_dirs` (directories or `.mpack` archives) in order via RFC 7396
+    /// JSON Merge Patch before strict [`BuildCatalog`] validation.
     ///
     /// # Errors
     ///
@@ -212,18 +311,21 @@ impl ModPack {
         base_dir: impl AsRef<Path>,
         overlay_dirs: &[impl AsRef<Path>],
     ) -> Result<Self, String> {
-        let base_dir = canonicalize_pack_dir(base_dir.as_ref())?;
-        let manifest = PackManifest::from_dir(&base_dir)?;
+        let mut base_source = PackSource::open(base_dir.as_ref())?;
+        let base_path = base_source.path().to_path_buf();
+        let manifest = PackManifest::from_source(&mut base_source)?;
         if manifest.kind != PackKind::Pack {
             return Err(format!(
                 "{}: expected base pack (`kind: \"pack\"`), found `kind: \"overlay\"`",
-                base_dir.display()
+                base_path.display()
             ));
         }
 
-        let mut merged_data = load_base_data_value(&base_dir, &manifest)?;
-        let mut merged_aliases = load_optional_compat_value(&base_dir, &manifest, "aliases.json")?;
-        let mut merged_retired = load_optional_compat_value(&base_dir, &manifest, "retired.json")?;
+        let mut merged_data = load_base_data_value(&mut base_source, &manifest)?;
+        let mut merged_aliases =
+            load_optional_compat_value(&mut base_source, &manifest, "aliases.json")?;
+        let mut merged_retired =
+            load_optional_compat_value(&mut base_source, &manifest, "retired.json")?;
         let mut overlays = Vec::with_capacity(overlay_dirs.len());
         let mut canonical_overlay_dirs = Vec::with_capacity(overlay_dirs.len());
         let mut seen_ids = BTreeSet::new();
@@ -231,25 +333,28 @@ impl ModPack {
         let mut has_rule_overlay = false;
 
         for overlay_ref in overlay_dirs {
-            let overlay_dir = canonicalize_pack_dir(overlay_ref.as_ref())?;
+            let mut overlay_source = PackSource::open(overlay_ref.as_ref())?;
+            let overlay_path = overlay_source.path().to_path_buf();
             let overlay_manifest =
-                load_overlay_manifest(&overlay_dir, &manifest.id, &mut seen_ids)?;
+                load_overlay_manifest(&mut overlay_source, &manifest.id, &mut seen_ids)?;
 
-            if let Some(patch_data) = load_overlay_data_value(&overlay_dir, &overlay_manifest)? {
+            if let Some(patch_data) =
+                load_overlay_data_value(&mut overlay_source, &overlay_manifest)?
+            {
                 has_rule_overlay = true;
                 merge_json_patch(&mut merged_data, patch_data);
             }
             merge_optional_patch(
                 &mut merged_aliases,
-                load_optional_compat_value(&overlay_dir, &overlay_manifest, "aliases.json")?,
+                load_optional_compat_value(&mut overlay_source, &overlay_manifest, "aliases.json")?,
             );
             if let Some(patch_retired) =
-                load_optional_compat_value(&overlay_dir, &overlay_manifest, "retired.json")?
+                load_optional_compat_value(&mut overlay_source, &overlay_manifest, "retired.json")?
             {
                 merge_optional_patch(&mut merged_retired, Some(patch_retired));
             }
             overlays.push(overlay_manifest);
-            canonical_overlay_dirs.push(overlay_dir);
+            canonical_overlay_dirs.push(overlay_path);
         }
 
         let mut catalog: BuildCatalog = serde_json::from_value(merged_data)
@@ -281,7 +386,7 @@ impl ModPack {
 
         let fingerprint = compute_fingerprint(&catalog)?;
         let source_dirs = Some(PackSourceDirs {
-            base_dir,
+            base_dir: base_path,
             overlay_dirs: canonical_overlay_dirs,
         });
         Ok(Self {
@@ -510,20 +615,8 @@ pub(crate) fn validate_relative_path(field: &str, raw: &str) -> Result<PathBuf, 
     Ok(normalized)
 }
 
-pub(crate) fn canonicalize_pack_dir(dir: &Path) -> Result<PathBuf, String> {
-    let canonical = fs::canonicalize(dir)
-        .map_err(|error| format!("cannot resolve pack directory {}: {error}", dir.display()))?;
-    if !canonical.is_dir() {
-        return Err(format!(
-            "pack path {} is not a directory",
-            canonical.display()
-        ));
-    }
-    Ok(canonical)
-}
-
 pub(crate) fn ensure_overlay_non_empty(
-    overlay_dir: &Path,
+    source: &PackSource,
     manifest: &PackManifest,
 ) -> Result<(), String> {
     let has_declared_payload = manifest.data_dir.is_some()
@@ -531,7 +624,7 @@ pub(crate) fn ensure_overlay_non_empty(
         || manifest.compat_dir.is_some()
         || manifest.assets_manifest.is_some();
     let has_implicit_payload =
-        overlay_dir.join("data").is_dir() || overlay_dir.join("compat").is_dir();
+        source.has_dir(Path::new("data")) || source.has_dir(Path::new("compat"));
     if !has_declared_payload && !has_implicit_payload {
         return Err(format!(
             "overlay {:?} is empty: must declare `data_dir`, `data_file`, `compat_dir`, or `assets_manifest`, or provide a `data/` or `compat/` directory",
@@ -542,15 +635,15 @@ pub(crate) fn ensure_overlay_non_empty(
 }
 
 fn load_overlay_manifest(
-    overlay_dir: &Path,
+    source: &mut PackSource,
     base_id: &str,
     seen_ids: &mut BTreeSet<String>,
 ) -> Result<PackManifest, String> {
-    let overlay_manifest = PackManifest::from_dir(overlay_dir)?;
+    let overlay_manifest = PackManifest::from_source(source)?;
     if overlay_manifest.kind != PackKind::Overlay {
         return Err(format!(
             "{}: expected overlay pack (`kind: \"overlay\"`), found `kind: \"pack\"`",
-            overlay_dir.display()
+            source.path().display()
         ));
     }
     if let Some(expected_base) = &overlay_manifest.extends
@@ -567,7 +660,7 @@ fn load_overlay_manifest(
             overlay_manifest.id
         ));
     }
-    ensure_overlay_non_empty(overlay_dir, &overlay_manifest)?;
+    ensure_overlay_non_empty(source, &overlay_manifest)?;
     Ok(overlay_manifest)
 }
 
@@ -578,75 +671,98 @@ fn merge_optional_patch(target: &mut Option<Value>, patch: Option<Value>) {
     }
 }
 
-fn load_base_data_value(root: &Path, manifest: &PackManifest) -> Result<Value, String> {
+fn load_base_data_value(source: &mut PackSource, manifest: &PackManifest) -> Result<Value, String> {
     if let Some(data_file) = &manifest.data_file {
-        return read_json_object_file(&root.join(validate_relative_path("data_file", data_file)?));
+        let rel = validate_relative_path("data_file", data_file)?;
+        return read_json_object_from_source(source, &rel);
     }
 
     let data_dir_str = manifest.data_dir.as_deref().unwrap_or("data");
-    let data_dir = root.join(validate_relative_path("data_dir", data_dir_str)?);
-    if !data_dir.is_dir() {
+    let data_dir = validate_relative_path("data_dir", data_dir_str)?;
+    if !source.has_dir(&data_dir) {
         return Err(format!(
-            "missing pack data directory {}",
-            data_dir.display()
+            "missing pack data directory {} in {}",
+            data_dir.display(),
+            source.path().display()
         ));
     }
-    load_shards_from_dir(&data_dir, true)
+    load_shards_from_source(source, &data_dir, true)
 }
 
-fn load_overlay_data_value(root: &Path, manifest: &PackManifest) -> Result<Option<Value>, String> {
+pub(crate) fn load_overlay_data_value(
+    source: &mut PackSource,
+    manifest: &PackManifest,
+) -> Result<Option<Value>, String> {
     if let Some(data_file) = &manifest.data_file {
-        let path = root.join(validate_relative_path("data_file", data_file)?);
-        return read_json_object_file(&path).map(Some);
+        let rel = validate_relative_path("data_file", data_file)?;
+        return read_json_object_from_source(source, &rel).map(Some);
     }
 
     if let Some(data_dir_str) = &manifest.data_dir {
-        let data_dir = root.join(validate_relative_path("data_dir", data_dir_str)?);
-        if !data_dir.is_dir() {
+        let data_dir = validate_relative_path("data_dir", data_dir_str)?;
+        if !source.has_dir(&data_dir) {
             return Err(format!(
-                "missing overlay pack data directory {}",
-                data_dir.display()
+                "missing overlay pack data directory {} in {}",
+                data_dir.display(),
+                source.path().display()
             ));
         }
-        return load_shards_from_dir(&data_dir, false).map(Some);
+        return load_shards_from_source(source, &data_dir, false).map(Some);
     }
 
-    let implicit_data_dir = root.join("data");
-    if !implicit_data_dir.is_dir() {
+    let implicit_data_dir = Path::new("data");
+    if !source.has_dir(implicit_data_dir) {
         return Ok(None);
     }
-    load_shards_from_dir(&implicit_data_dir, false).map(Some)
+    load_shards_from_source(source, implicit_data_dir, false).map(Some)
 }
 
-fn read_json_object_file(path: &Path) -> Result<Value, String> {
-    let text = fs::read_to_string(path)
-        .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
-    let value: Value = serde_json::from_str(&text)
-        .map_err(|error| format!("invalid JSON in {}: {error}", path.display()))?;
+fn read_json_object_from_source(source: &mut PackSource, rel_path: &Path) -> Result<Value, String> {
+    let text = source.read_text(rel_path)?;
+    let value: Value = serde_json::from_str(&text).map_err(|error| {
+        format!(
+            "invalid JSON in {} ({}): {error}",
+            rel_path.display(),
+            source.path().display()
+        )
+    })?;
     if !value.is_object() {
-        return Err(format!("{}: expected a JSON object", path.display()));
+        return Err(format!(
+            "{} ({}): expected a JSON object",
+            rel_path.display(),
+            source.path().display()
+        ));
     }
     Ok(value)
 }
 
-fn load_shards_from_dir(data_dir: &Path, require_all_shards: bool) -> Result<Value, String> {
+fn load_shards_from_source(
+    source: &mut PackSource,
+    data_dir: &Path,
+    require_all_shards: bool,
+) -> Result<Value, String> {
     let mut assembled = serde_json::Map::new();
     for shard in PACK_DATA_SHARDS {
-        let path = data_dir.join(shard);
-        if !path.is_file() {
+        let rel = data_dir.join(shard);
+        if !source.has_file(&rel) {
             if require_all_shards {
-                return Err(format!("missing required pack shard {}", path.display()));
+                return Err(format!(
+                    "missing required pack shard {} in {}",
+                    rel.display(),
+                    source.path().display()
+                ));
             }
             continue;
         }
-        let Value::Object(map) = read_json_object_file(&path)? else {
-            unreachable!("read_json_object_file verifies JSON object");
+        let Value::Object(map) = read_json_object_from_source(source, &rel)? else {
+            unreachable!("read_json_object_from_source verifies JSON object");
         };
         for (key, entry) in map {
             if assembled.contains_key(&key) {
                 return Err(format!(
-                    "duplicate top-level catalog key {key:?} in {}",
-                    path.display()
+                    "duplicate top-level catalog key {key:?} in {} ({})",
+                    rel.display(),
+                    source.path().display()
                 ));
             }
             assembled.insert(key, entry);
@@ -655,26 +771,30 @@ fn load_shards_from_dir(data_dir: &Path, require_all_shards: bool) -> Result<Val
     Ok(Value::Object(assembled))
 }
 
-fn load_optional_compat_value(
-    root: &Path,
+pub(crate) fn load_optional_compat_value(
+    source: &mut PackSource,
     manifest: &PackManifest,
     filename: &str,
 ) -> Result<Option<Value>, String> {
     let compat_dir = match &manifest.compat_dir {
         Some(raw) => {
-            let dir = root.join(validate_relative_path("compat_dir", raw)?);
-            if !dir.is_dir() {
-                return Err(format!("missing pack compat directory {}", dir.display()));
+            let dir = validate_relative_path("compat_dir", raw)?;
+            if !source.has_dir(&dir) {
+                return Err(format!(
+                    "missing pack compat directory {} in {}",
+                    dir.display(),
+                    source.path().display()
+                ));
             }
             dir
         }
-        None => root.join("compat"),
+        None => PathBuf::from("compat"),
     };
-    let path = compat_dir.join(filename);
-    if !path.is_file() {
+    let rel = compat_dir.join(filename);
+    if !source.has_file(&rel) {
         return Ok(None);
     }
-    read_json_object_file(&path).map(Some)
+    read_json_object_from_source(source, &rel).map(Some)
 }
 
 #[cfg(test)]

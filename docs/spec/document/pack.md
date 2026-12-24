@@ -25,10 +25,11 @@
 
 ## 目录布局与分发形态
 
-一个完整的 `ModPack` 支持两种等价载体：
+一个完整的 `ModPack` 支持三种等价载体：
 
 1. **目录形态**（开发、本地加载与版本控制默认形态）；
-2. **单 JSON 形态**（`BuildCatalog` 合并文本，或含清单、数据与可选资产清单载荷的内存包，用于 WebAssembly、测试与 RPC 传输）。
+2. **单文件归档形态（`.mpack`）**（发布、CLI 安装与浏览器拖放导入形态，标准 ZIP 归档）；
+3. **单 JSON 形态**（`BuildCatalog` 合并文本，或含清单、数据与可选资产清单载荷的内存包，用于 WebAssembly、测试与 RPC 传输）。
 
 目录形态约定如下：
 
@@ -57,6 +58,56 @@
 ```
 
 当包仅通过单一合并 JSON 提供数据时，可在 `pack.json` 中使用 `data_file` 指向该单文件，替代 `data_dir` 的 8 分片布局；`data_dir` 与 `data_file` 互斥，完整包未显式声明时默认读取 `data/` 目录。
+
+### 单文件归档形态（`.mpack`）
+
+`.mpack` 是标准 ZIP 归档，内部路径布局与目录形态完全一致（归档根目录直接包含 `pack.json`、`data/` 或 `data_file`，以及可选的 `compat/` 与 `assets/`，禁止在顶层额外包裹一层目录）。
+
+加载与解压 `.mpack` 须遵循以下 fail-closed 安全与确定性约束：
+
+- **路径安全**：归档内全部条目须使用正斜杠相对路径，禁止绝对路径、反斜杠、`..` 父目录穿越、NUL 字节、重复规范路径与符号链接（symlink）；
+- **资源上限**：强制限制最大条目数（`4096`）、单份 JSON 条目解压体积（`32 MiB`）与整包解压总字节数（`128 MiB`），按实际读取解压字节数计数而非轻信 ZIP 头字段；
+- **确定性打包**：由 `mechcore pack bundle` 生成的 `.mpack` 按文件路径字典序写入、固定 DOS 时间戳（`1980-01-01 00:00:00`），且打包前强制通过完整清单、规则编译（完整包）及可选 `assets/` 校验。
+
+---
+
+## 本地包库（Pack Store）与静态源索引
+
+为简化跨仓分发后的本地管理，CLI 与桌面宿主共享统一的本地包库（Pack Store），核心仿真库本身保持 100% 离线零网络依赖：
+
+### 目录布局与路径优先级
+
+本地包库根目录按以下顺序解析：
+
+1. 环境变量 `MECHCORE_PACK_HOME`（若设置且非空）；
+2. `$XDG_DATA_HOME/mechcore/packs`（若设置且非空）；
+3. 用户主目录下的 `~/.local/share/mechcore/packs`（Windows 为 `%LOCALAPPDATA%\mechcore\packs`）。
+
+目录结构如下：
+
+```text
+<pack_home>/
+├── packs/<id>/<version>/          # 已安装完整包（目录形态 + .mechcore-install.json 元数据）
+├── overlays/<id>/<version>/       # 已安装叠层包（目录形态 + .mechcore-install.json 元数据）
+├── sources.json                   # 已登记远程源清单（默认空数组，零内置商业源）
+└── cache/sources/<name>.json      # 显式刷新缓存的静态源索引快照
+```
+
+### 逻辑引用解析规则
+
+命令行 `--pack <target>`、`--overlay <target>` 与 `MECHCORE_PACK` 同时接受**本地路径**与**已安装逻辑引用**：
+
+- 若 `<target>` 含路径分隔符（`/` 或 `\`）、以 `.` 开头、以 `.mpack` 结尾或本地文件系统已存在对应文件/目录，则作为路径直接加载（支持目录或 `.mpack` 归档）；
+- 否则按 `<id>` 或 `<id>@<version>` 在本地 Pack Store 中查找（`--pack` 查 `packs/`，`--overlay` 查 `overlays/`）；省略 `@<version>` 时按分段版本号选取最新已安装版本；
+- 未命中时严格 fail-closed 报错（退出码 `2`），**绝不隐式联网下载，也绝不回退扫描当前工作目录**。
+
+### 静态源配置与索引格式
+
+远程包源是一份托管在静态 HTTPS（测试允许 `file://`）上的 `index.json`，无需中心化后端服务：
+
+- **源配置 `sources.json`**：`{"schema_version": 1, "sources": [{"name": "<name>", "url": "<url>"}]}`，也支持通过环境变量 `MECHCORE_PACK_SOURCES="name=url,..."` 注入临时只读源；
+- **静态索引 `index.json`**：顶层包含 `schema_version`（`1`）、可选 `generated_at` 与 `packs` 数组；每条记录声明 `id`、`version`、`kind`（默认 `"pack"`）、可选 `compat_build` / `extends`、`capabilities`、`url`、`sha256`（64 位小写十六进制）、可选 `fingerprint`（完整包为 64 位小写十六进制 `blake3` 摘要）与可选 `size_bytes`；
+- **双重校验与多源消歧**：从源安装 `.mpack` 时强制校验下载字节的 `sha256` 与解压编译后的规则 `fingerprint`（若索引声明）；多个源同时提供同一 `<id>[@<version>]` 且未指定 `--source <name>` 时 fail-closed 拒绝。
 
 ---
 
@@ -334,4 +385,3 @@ IconVisualSpec     = { portrait?: rel_path, icon?: rel_path }
 
 1. **文档头 `pack` 显式引用字段**：新创作的 Mod 文档应新增 `pack: "<id>@<version>"`（或 `pack_fingerprint`）替代 `game_build` 字段，还是继续复用 `game_build` 槽位？
 2. **声明式状态机（`behaviors`）格式**：`behaviors` 指向的 JSON IR 应采用何种定点寄存器模型与事件/动作原语集？
-3. **单文件归档（`.zip` / `.mpack`）分发**：除目录与单 JSON 载体外，是否需要额外的压缩单文件归档分发形态？

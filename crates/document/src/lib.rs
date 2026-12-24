@@ -45,6 +45,8 @@ pub mod names;
 pub mod normalize;
 pub mod opening;
 pub mod pack;
+#[cfg(feature = "archive")]
+pub mod pack_archive;
 pub mod project;
 pub mod random;
 pub mod reactor_damage;
@@ -90,6 +92,12 @@ pub use layout::{
     parse_embedded_yaml, parse_yaml,
 };
 pub use pack::{ModPack, PackKind, PackManifest};
+#[cfg(feature = "archive")]
+pub use pack_archive::{
+    BundleReport, MAX_ARCHIVE_ENTRIES, MAX_ARCHIVE_UNCOMPRESSED_BYTES, MAX_JSON_ENTRY_BYTES,
+    PackInspection, bundle_pack_dir, extract_archive_to_dir, inspect_pack, sha256_bytes,
+    sha256_file,
+};
 pub use rules::{
     BoardGeometry, ShopPrice, SideDeployer, battle_skill_area_legal, evaluate_match_result,
     formation_upgrade_price, unit_shop_price, validate_battle_skill_area,
