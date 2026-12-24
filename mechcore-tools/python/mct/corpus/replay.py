@@ -77,6 +77,230 @@ def _unquote(scalar: str) -> str:
     return scalar
 
 
+def _scan_flow_scalar(text: str, start: int) -> tuple[str, int]:
+    """Read one YAML flow scalar starting at `start`, returning (decoded, end_index)."""
+    i = start
+    while i < len(text) and text[i] in (" ", "\t"):
+        i += 1
+    if i >= len(text):
+        return "", i
+    if text[i] == '"':
+        chars: list[str] = []
+        i += 1
+        while i < len(text):
+            ch = text[i]
+            if ch == "\\" and i + 1 < len(text):
+                nxt = text[i + 1]
+                escapes = {"n": "\n", "r": "\r", "t": "\t", '"': '"', "\\": "\\", "/": "/"}
+                if nxt == "u" and i + 5 < len(text):
+                    try:
+                        chars.append(chr(int(text[i + 2:i + 6], 16)))
+                        i += 6
+                        continue
+                    except ValueError:
+                        pass
+                chars.append(escapes.get(nxt, nxt))
+                i += 2
+                continue
+            if ch == '"':
+                return "".join(chars), i + 1
+            chars.append(ch)
+            i += 1
+        return "".join(chars), i
+    if text[i] == "'":
+        chars = []
+        i += 1
+        while i < len(text):
+            if text[i] == "'":
+                if i + 1 < len(text) and text[i + 1] == "'":
+                    chars.append("'")
+                    i += 2
+                    continue
+                return "".join(chars), i + 1
+            chars.append(text[i])
+            i += 1
+        return "".join(chars), i
+    end = i
+    while end < len(text) and text[end] not in (",", "}"):
+        end += 1
+    return text[i:end].strip(), end
+
+
+def _find_flow_key_span(mapping: str, target_key: str) -> tuple[str, int, int] | None:
+    """Locate a top-level key in a single-line flow mapping `{...}`.
+
+    Returns `(decoded_value, value_start, value_end)` relative to `mapping`,
+    or `None` when `target_key` is absent.
+    """
+    if not mapping.startswith("{"):
+        return None
+    i = 1
+    depth = 0
+    while i < len(mapping):
+        while i < len(mapping) and mapping[i] in (" ", "\t", ","):
+            i += 1
+        if i >= len(mapping) or mapping[i] == "}":
+            break
+        key_start = i
+        if mapping[i] in ('"', "'"):
+            key, i = _scan_flow_scalar(mapping, i)
+        else:
+            while i < len(mapping) and mapping[i] not in (":", ",", "}"):
+                i += 1
+            key = mapping[key_start:i].strip()
+        while i < len(mapping) and mapping[i] in (" ", "\t"):
+            i += 1
+        if i >= len(mapping) or mapping[i] != ":":
+            break
+        i += 1
+        while i < len(mapping) and mapping[i] in (" ", "\t"):
+            i += 1
+        val_start = i
+        if i < len(mapping) and mapping[i] in ("{", "["):
+            depth = 1
+            i += 1
+            while i < len(mapping) and depth > 0:
+                if mapping[i] in ('"', "'"):
+                    _, i = _scan_flow_scalar(mapping, i)
+                    continue
+                if mapping[i] in ("{", "["):
+                    depth += 1
+                elif mapping[i] in ("}", "]"):
+                    depth -= 1
+                i += 1
+            val_end = i
+            decoded = mapping[val_start:val_end]
+        else:
+            decoded, val_end = _scan_flow_scalar(mapping, val_start)
+            i = val_end
+        if key == target_key:
+            return decoded, val_start, val_end
+    return None
+
+
+def header_side_names(text: str) -> dict[str, str | None]:
+    """Read `blue.name` and `red.name` from the match header segment."""
+    header = re.split(r"^---\s*$", text, maxsplit=1, flags=re.MULTILINE)[0]
+    lines = header.splitlines()
+    names: dict[str, str | None] = {"blue": None, "red": None}
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        matched_side = None
+        for side in ("blue", "red"):
+            if line.startswith(f"{side}:"):
+                matched_side = side
+                break
+        if matched_side is None:
+            i += 1
+            continue
+        rest = line.split(":", 1)[1].strip()
+        if rest.startswith("{"):
+            found = _find_flow_key_span(rest, "name")
+            names[matched_side] = found[0] if found is not None else None
+            i += 1
+            continue
+        i += 1
+        while i < len(lines) and (not lines[i].strip() or lines[i][0] in (" ", "\t")):
+            sub = lines[i]
+            name_match = re.match(r"^  name\s*:\s*(.*)$", sub)
+            if name_match:
+                decoded, _ = _scan_flow_scalar(name_match.group(1), 0)
+                names[matched_side] = decoded
+                break
+            i += 1
+    return names
+
+
+def anonymize_match_header(text: str) -> str:
+    """Replace `blue.name` and `red.name` in a match document header with `blue`/`red`."""
+    separator = re.search(r"^---\s*(?:\n|$)", text, flags=re.MULTILINE)
+    header_text = text[:separator.start()] if separator else text
+    tail_text = text[separator.start():] if separator else ""
+    lines = header_text.splitlines()
+    out: list[str] = []
+    seen: set[str] = set()
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        matched_side = None
+        for side in ("blue", "red"):
+            if line.startswith(f"{side}:") and side not in seen:
+                matched_side = side
+                break
+        if matched_side is None:
+            out.append(line)
+            i += 1
+            continue
+        seen.add(matched_side)
+        prefix, raw_rest = line.split(":", 1)
+        rest = raw_rest.strip()
+        if rest.startswith("{") and rest.endswith("}"):
+            found = _find_flow_key_span(rest, "name")
+            if found is not None:
+                _, val_start, val_end = found
+                updated_rest = rest[:val_start] + matched_side + rest[val_end:]
+            elif rest == "{}":
+                updated_rest = f"{{name: {matched_side}}}"
+            else:
+                updated_rest = f"{{name: {matched_side}, " + rest[1:].lstrip()
+            out.append(f"{prefix}: {updated_rest}")
+            i += 1
+            continue
+        out.append(line)
+        i += 1
+        block_lines: list[str] = []
+        replaced = False
+        while i < len(lines) and (not lines[i].strip() or lines[i][0] in (" ", "\t")):
+            sub = lines[i]
+            if not replaced and re.match(r"^  name\s*:", sub):
+                block_lines.append(f"  name: {matched_side}")
+                replaced = True
+            else:
+                block_lines.append(sub)
+            i += 1
+        if not replaced:
+            block_lines.insert(0, f"  name: {matched_side}")
+        out.extend(block_lines)
+    if seen != {"blue", "red"}:
+        missing = sorted({"blue", "red"} - seen)
+        raise RuntimeError(f"match header missing side section(s): {', '.join(missing)}")
+    updated_header = "\n".join(out)
+    if header_text.endswith("\n"):
+        updated_header += "\n"
+    updated = updated_header + tail_text
+    if header_side_names(updated) != {"blue": "blue", "red": "red"}:
+        raise RuntimeError("failed to anonymize match header player names")
+    return updated
+
+
+def anonymize_match(match: Path) -> None:
+    """Anonymize player names in a match YAML file in place."""
+    text = match.read_text(encoding="utf-8")
+    updated = anonymize_match_header(text)
+    if updated != text:
+        match.write_text(updated, encoding="utf-8")
+
+
+def require_anonymized_names(match: Path, segments: list[dict], text: str) -> None:
+    """Refuse to publish a match whose player names are not anonymized to blue/red."""
+    header = segments[0] if segments and isinstance(segments[0], dict) else {}
+    if isinstance(header.get("blue"), dict) and isinstance(header.get("red"), dict):
+        names = {
+            "blue": header["blue"].get("name"),
+            "red": header["red"].get("name"),
+        }
+    else:
+        names = header_side_names(text)
+    for side in ("blue", "red"):
+        actual = names.get(side)
+        if actual != side:
+            fail(
+                f"{match.name} has non-anonymized {side}.name {actual!r} "
+                f"(expected {side!r}); anonymize via mct corpus before publishing"
+            )
+
+
 def header_fields(text: str) -> tuple[str | None, str | None]:
     """Read top-level `kind` and `build` from the first YAML segment."""
     header = re.split(r"^---\s*$", text, maxsplit=1, flags=re.MULTILINE)[0]
@@ -233,6 +457,7 @@ def publish(source, dry_run, *, mechcore=None):
                 rpc = mechcore_rpc.MechcoreRpc(binary)
                 rpc.__enter__()
             segments, build = read_match(match, mechcore=mechcore, rpc=rpc)
+            require_anonymized_names(match, segments, text)
             versions[match] = build
             states = [segment for segment in segments[1:]
                       if isinstance(segment, dict) and segment.get("kind") == "state"]

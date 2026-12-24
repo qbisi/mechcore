@@ -31,7 +31,7 @@ uv run --project mechcore-tools mct corpus replay publish --source work/watch --
 uv run --project mechcore-tools mct corpus replay publish --source work/watch
 ```
 
-`mct corpus collect` invokes `mechcore-tools game watch --level 0` to enter live standard 1v1 rooms at round 2+, converts each GRBR into `BattleID-rN.yaml`, removes GRBR on success, and tracks a 60-second room cooldown in `.watch-visits.json`. `mct corpus replay publish` files each match under `matches/<build>/` using its header's `build` (defaulting to `GAME_VERSION`), verifies the final state matches round `N`, skips identical bytes, and refuses conflicting bytes.
+`mct corpus collect` invokes `mechcore-tools game watch --level 0` to enter live standard 1v1 rooms at round 2+, converts each GRBR into `BattleID-rN.yaml` and anonymizes player names to `blue`/`red`, removes GRBR on success, and tracks a 60-second room cooldown in `.watch-visits.json`. `mct corpus replay publish` files each match under `matches/<build>/` using its header's `build` (defaulting to `GAME_VERSION`), verifies the final state matches round `N` and that player names are anonymized, skips identical bytes, and refuses conflicting bytes.
 
 ## Download and publish server tournaments
 
@@ -47,7 +47,7 @@ uv run --project mechcore-tools mct corpus tournament publish --source work/tour
 
 - Pass `--timezone Asia/Shanghai` before the subcommand for repeatable `YYYY-MM-DD-region` directory dates across machines.
 - Native GRBRs, original `.rep` protobuf downloads (supplying opening `elo_score`), tournament metadata, and resumable manifests stay under `<output-dir>/<date>-<region>/.downloads/`. Opening-only replays and pre-round-limit double-positive-core endings are recorded as `skipped` (`opening_only` / `early_termination`) and do not block publication.
-- Only validated `<BattleID>.yaml` match files are published to `tournaments/<date>-<region>/`.
+- Only validated, anonymized (`blue`/`red` player names) `<BattleID>.yaml` match files are published to `tournaments/<date>-<region>/`.
 
 ## Local GRBR round-trip, live replay comparison, and loadout stats
 
@@ -58,6 +58,6 @@ uv run --project mechcore-tools mct corpus match --recordings <mcfr-dir>
 uv run --project mechcore-tools mct corpus default-loadout work/replay
 ```
 
-- `mct corpus export` converts local `.grbr` files into match YAML and verifies GRBR round-trip byte identity.
+- `mct corpus export` converts local `.grbr` files into anonymized match YAML (`blue`/`red` player names) and verifies GRBR round-trip byte identity.
 - `mct corpus match` fights every round from both the original GRBR and the match-written GRBR via `mechcore-tools capture`, comparing MCFR content hashes and verifying fight-decided leaves (`core_damage`, `exp`, `contraptions`, `standing`); `--recordings` checks those leaves offline over existing `mNN-rRR.mcfr` files.
 - `mct corpus default-loadout` ranks current-version player technology choices across `matches/` and `tournaments/`.

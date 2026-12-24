@@ -387,7 +387,7 @@ def download_one(adapter: Adapter, replay_path: str, output: Path, mechcore: Pat
             raise RuntimeError(f'original replay changed: {raw}')
     original = download_original(replay_path, getattr(adapter, 'replay_urls', []), raw)
     raw_fields = {'original': raw.name, 'raw_sha256': hashlib.sha256(raw.read_bytes()).hexdigest(),
-                  'ratings': original['ratings']}
+                  'ratings': original['ratings'], 'anonymized': True}
     refresh = False
     def skip(reason: str, result: dict | None = None) -> dict:
         current = manifest[replay_path]
@@ -445,8 +445,10 @@ def download_one(adapter: Adapter, replay_path: str, output: Path, mechcore: Pat
     with tempfile.TemporaryDirectory(prefix=".match-", dir=output) as pending:
         temporary = Path(pending) / destination.name
         pack = mechcore_rpc.pack_args()
-        converted = subprocess.run([str(mechcore), *pack, "convert", str(native), "--to", "match", str(temporary)],
-                                   capture_output=True, text=True, cwd=env.data_root())
+        converted = subprocess.run(
+            [str(mechcore), *pack, "convert", str(native), "--to", "match", str(temporary)],
+            capture_output=True, text=True, cwd=env.data_root(),
+        )
         if converted.returncode:
             try:
                 diagnostic = json.loads(converted.stderr)
@@ -458,6 +460,7 @@ def download_one(adapter: Adapter, replay_path: str, output: Path, mechcore: Pat
             }:
                 return skip('opening_only')
             raise RuntimeError(f"conversion failed; retained {native}: {converted.stderr.strip()}")
+        replay.anonymize_match(temporary)
         label_header(temporary, native, original)
         recorded_result, skipped = append_result(temporary, native, scores)
         if skipped:
@@ -518,11 +521,13 @@ def publish_tournaments(source: Path, dry_run: bool, *, mechcore: Path | None = 
             for match in files:
                 if not re.fullmatch(r"[A-Za-z0-9_.-]+\.yaml", match.name):
                     raise RuntimeError(f"match name is not BattleID.yaml: {match.name}")
-                _, stated = replay.header_fields(match.read_text(encoding="utf-8"))
+                text = match.read_text(encoding="utf-8")
+                _, stated = replay.header_fields(text)
                 if rpc is None and (stated is None or stated == version):
                     rpc = mechcore_rpc.MechcoreRpc(mechcore_rpc.find_binary(mechcore))
                     rpc.__enter__()
                 segments, _ = replay.read_match(match, mechcore=mechcore, rpc=rpc)
+                replay.require_anonymized_names(match, segments, text)
                 if not any(isinstance(segment, dict) and segment.get("kind") == "state" for segment in segments[1:]):
                     raise RuntimeError(f"{match.name} contains no captured state")
                 matches.append((match, Path("tournaments") / directory.name / match.name))
