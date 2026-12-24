@@ -11,7 +11,7 @@
 ## 次生伤害（Secondary Damage）
 
 - 在主命中及主命中回调结束后触发（仅需提供者仍处于启用态——当帧已死但未跑 `OnDead` 时仍触发，科技禁用时跳过），以落点为圆心、取主目标**当前** `IsFly` 空间域（即使主弹道原为对地），波及范围内所有未被主命中击中的对象（除非允许重复命中主目标）。
-- **倍率与护盾**：若 `CanBeAffectedByBuff` 为真，仅吃攻击者**倒塔 Buff 倍率**（不吃其他攻击加成）及受击者全部受击倍率（含远程减伤）；受战场护盾拦截规则与普通溅射相同（主命中已破之盾不再保护盾内单位）。附带 Buff 的次生伤害见 [technology_effects.md](technology_effects.md#a-second-damage-that-writes-a-buff)。
+- **倍率与护盾**：若 `CanBeAffectedByBuff` 为真，仅吃攻击者**倒塔 Buff 倍率**（不吃其他攻击加成）及受击者全部受击倍率（含远程减伤）；受战场护盾拦截规则与普通溅射相同（主命中已破之盾不再保护盾内单位）。附带 Buff 的次生伤害见 [tech_buffs.md](tech_buffs.md#附带增益的次生伤害)。
 
 ## 吸血（Lifesteal）
 

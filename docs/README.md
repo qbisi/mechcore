@@ -16,7 +16,7 @@
 
 ## 语言
 
-- `docs/spec/` 与新整理/重写的 `docs/rules/` 均使用简体中文；过渡期内尚未重写的既有 `docs/rules/` 文档保留英文，随分批核验逐步收敛到中文。
+- `docs/spec/` 与 `docs/rules/` 均使用简体中文。
 - 中文行文中的概念名称遵循 [`terminology/`](terminology/README.md)。
 - 代码标识符、YAML 字段名、动作类型及游戏官方实体英文名/蛇形文档名（`snake_case`）在行内代码或表格中保持原拼写。
 
@@ -44,8 +44,6 @@
 - **`## 未确立`**（可选）：仅列出尚未闭合或刻意未覆盖的边界；没有未确立项时直接省略该节。
 
 `mct decomp rules-anchors` 负责校验所有锚点在当前 `GAME_VERSION` 的 `dump.cs` 中真实存在；版本升级时 `mct decomp rules-anchors --since <旧版本>` 会对比声明与规范化 arm64 指令流，精确报告发生变动的条目。
-
-> 过渡期说明：尚未完成中文化重写的旧英文规则文档仍允许临时保留 `## Evidence`（子节为 `### Recorded`、`### Replayed`、`### Read`、`### Not established` 的子集，不再强制绑定 `tests/` 路径），并在分批结合反编译重写时统一迁移至 `## 锚点` + `## 未确立`。
 
 ## `docs/spec/` 的共享骨架
 
@@ -85,6 +83,6 @@ python3 scripts/check/check-docs.py
 - 无意外重复的长段落；
 - `docs/terminology/` 的生成名称表与 `catalogs/` 一致，且 `docs/rules/` 不含重复名称表；
 - `catalogs/` 分片与 `GAME_VERSION` 单一版本钉扎保持一致；
-- `docs/rules/` 的 `## 锚点`（及过渡期 `### Read`）格式合法、均含 `` `Class.member` `` 符号且不引用 `work/` 或 `path_id`。
+- `docs/rules/` 的 `## 锚点`（及可选 `## 未确立`）格式合法、均含 `` `Class.member` `` 符号且不引用 `work/` 或 `path_id`。
 
 机器检查无法判断语义是否真实准确；对游戏行为的准确性核验仍依赖 `mct decomp rules-anchors` 与人工审阅。

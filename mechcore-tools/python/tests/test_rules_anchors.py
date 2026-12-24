@@ -42,38 +42,24 @@ class RulesAnchorsParsingTest(unittest.TestCase):
         )
         self.assertEqual(items[1][1], [("Outer.Inner", "Run")])
 
-    def test_parses_legacy_evidence_read_section(self) -> None:
+    def test_ignores_non_anchor_sections(self) -> None:
         doc = """\
-# Legacy rule
+# 仅测试非锚点章节
 
-## Evidence
+## 说明
 
-### Recorded
+- `Ignored.InBody`
 
-- Ignored recording mention `Foo.Bar`.
+## 未确立
 
-### Read
-
-- Claim one: `FightSkill.SearchAttackTarget`,
-  `SkillAttackableChecker.Check`.
-
-### Not established
-
-- Ignored unresolved `Baz.Qux`.
+- `Ignored.InUnresolved`
 """
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "legacy.md"
+            path = Path(tmp) / "other.md"
             path.write_text(doc, encoding="utf-8")
             items = rules_anchors.read_items(path)
 
-        self.assertEqual(len(items), 1)
-        self.assertEqual(
-            items[0][1],
-            [
-                ("FightSkill", "SearchAttackTarget"),
-                ("SkillAttackableChecker", "Check"),
-            ],
-        )
+        self.assertEqual(items, [])
 
 
 if __name__ == "__main__":
