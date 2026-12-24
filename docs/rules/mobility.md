@@ -1,74 +1,26 @@
-# Deployment mobility
+# 部署机动性（Deployment Mobility）
 
-Which units a side may move during deployment, and what frees a unit that may
-not.
+本规则定义部署阶段哪些编队允许执行 [`move_unit`](../spec/document/action.md#move_unit)，以及何种机制会解除留存编队的移动限制。
 
-[`state.md`](../spec/document/state.md#编队列表-units)
-defines how a position states a unit's arrival, and
-[`action.md`](../spec/document/action.md#move_unit) the deployment decisions.
+## 规则
 
-## The rule
+- 编队仅在**到达当回合**可自由移动（包括商店购买、增援卡发放、开局部队与回合初军官发放）；进入后续回合后即锁定在原位，除非被以下三类机制之一解锁：
 
-A unit may move in the round it arrives, and stays where it is in every
-later round unless something frees it. It arrives when it is bought, when a
-reinforcement card hands it out, or when it is delivered as a round opens, which
-is how the opening's force and an officer's squads reach the board.
-
-Three things free a unit that has stayed from an earlier round:
-
-| What | ID | Frees |
+| 来源 | ID | 解锁范围 |
 | --- | --- | --- |
-| Deployment Module | equipment `13040001` | the unit that wears it, in every round |
-| Jump Drive | technology `1606` Wasp, `1611` Overlord, `1616` Phoenix | every unit of that type, in every round |
-| Redeploy | commander skill `1000001` | the unit it targets, for the rest of the round |
+| Deployment Module | 装备 `13040001` | 佩戴该装备的编队（每回合） |
+| Jump Drive | 科技 `1606` Wasp / `1611` Overlord / `1616` Phoenix | 对应单位类型的全部编队（每回合） |
+| Redeploy | 指挥官技能 `1000001` | 被指定的单个编队（仅本回合剩余部署期；槽位记为 `used`） |
 
-Redeploy is a deployment skill: it changes the position before the fight, so a
-round marks its slot `used` rather than released.
+- `TerritoryManager.CanMoveUnits` 对每支编队只做一次判断：`CardElement.CanMovable()`，即 `mobilityState != Limit`（`MobilityState` 取值为 `Once`、`Limit`、`Free`）。
+- 施放 Redeploy 时 `ChangeMobilityState` 向目标写入 `Once` 并保存旧状态，撤销时经 `UndoChangeMobilityState` 恢复。
+- 回合初由军官发放的编队在回放快照中的 `roundCount` 可能已读作 `1`，需以“不小于上一回合结束时的单位分配器编号”识别其为本回合到达。
 
-## What the game checks
+## 锚点
 
-`TerritoryManager.CanMoveUnits`, which every move passes through, asks
-`CardElement.CanMovable()` of each unit, and that is one comparison:
-`mobilityState != Limit`. `MobilityState` has three values, `Once`, `Limit` and
-`Free`.
+- 移动许可判定与 Redeploy 状态切换：`TerritoryManager.CanMoveUnits`、`CardElement.CanMovable`、`PAP_ReleaseCommanderSkill.ChangeMobilityState`、`PAP_ReleaseCommanderSkill.UndoChangeMobilityState`
 
-Redeploy's `PAP_ReleaseCommanderSkill.ChangeMobilityState` writes `Once` to its
-target and keeps the state it replaced, which `UndoChangeMobilityState` puts
-back.
+## 未确立
 
-Which of the other writes sets `Limit` as a round opens, and `Free` for the
-Module and the Jump Drive, is not read: no call site names
-`CardElement.SetMobilityState`, so the writes are inlined where the code was
-not followed.
-
-A unit "delivered as the round opened" is one at or above the unit allocator
-the previous round closed with. The snapshot's own `roundCount` does not
-separate those from units bought the round before: an officer's squad delivered
-as a round opens can already read 1.
-
-## Evidence
-
-### Replayed
-
-- A unit that arrived this round, a unit wearing the Deployment Module and a
-  unit whose type's Jump Drive is researched may move, and every other one from
-  an earlier round may not: every recorded move of this version's corpus is of a
-  unit the rule lets move, in matches
-  that fit the Module and matches that research a Jump Drive:
-  `mct corpus verify`.
-
-### Read
-
-- A move is allowed for a unit whose mobility state is not `Limit`:
-  `TerritoryManager.CanMoveUnits`, `CardElement.CanMovable`.
-- Redeploy writes `Once` to its target and restores the replaced state on undo:
-  `PAP_ReleaseCommanderSkill.ChangeMobilityState`,
-  `PAP_ReleaseCommanderSkill.UndoChangeMobilityState`.
-
-### Not established
-
-- **Which writes set `Limit` and `Free`.** They are inlined and not read; the
-  rule is what the corpus replays.
-- **That the rule is not too lenient.** A corpus holds no move the game refused,
-  so it shows the rule is not too strict and cannot show it lets through only
-  what the game does. A unit that stays in place is consistent with either.
+- 回合初写入 `Limit` 与装备/科技写入 `Free` 的调用点在构建中已内联（无 `CardElement.SetMobilityState` 显式调用点），未逐一追查反编译指令。
+- 回放语料不含被游戏拒绝的非法移动，因此无法仅靠语料排除游戏存在更严格隐藏条件的可能。

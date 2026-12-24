@@ -1,80 +1,19 @@
-# Unit levels
+# 单位等级（Unit Levels）
 
-A deployed unit's level selects one row of `attributeUpgradeDatas`. Its
-`lifeRating` and `damageRating` multiply the description's life and damage
-before dynamic data changes. They do not create entries in the unit's or
-skill's modifier overlay.
+已部署单位的等级（1–9）对应 `ConfigDataContainer.attributeUpgradeDatas` 的一行。其 `lifeRating` 与 `damageRating` 直接乘在单位基线血量与伤害上，**早于且独立于**任何军官/科技/装备/增益的 `DataSet` 叠加层。
 
-## The ratings
+## 规则
 
-The level is its own multiplier. It is not a correction and not one of the
-`DataSet`s an officer, a technology or a buff writes into: it scales the
-description's life and damage first, and every overlay applies to the
-product.
+- **线性倍率**：在当前构建中，1–9 级每一行的 `lifeRating` 与 `damageRating` 均恰好等于等级 `n`，即 `n` 级单位的基础血量与基础伤害为 1 级的 `n` 倍；超出 `1..=9` 的等级无配置行，布局一律拒绝。
+- **求值位置**：`FightMech.GetBaseLife` 与 `GetBaseDamage` 将 `IMechData` 基线与 `IMechLevelData` 倍率在 Q32.32 下相乘（血量转回整数，伤害以 Q32.32 交给 `DamageProperty.RefreshBaseDamage`）。随后 `DamageProperty.CalculateBaseDamage` 乘技能倍率并加技能固定值后再截断，`CalculateDamage` 最后应用动态技能与增益比率。因此军官/科技的百分比修正作用于**等级乘算后的基值**之上，而非与等级相加。
+- **不影响其他属性**：等级倍率不作用于射程、移速或攻击间隔。
 
-A level-`n` unit, for `n` from 1 to 9, has `n` times its description's life
-and `n` times its description's damage.
+## 锚点
 
-The game reads this from a table, `ConfigDataContainer.attributeUpgradeDatas`,
-whose nine rows are looked up by level. Every row's `lifeRating` and
-`damageRating` equals its own level, so the simulator multiplies by the level
-and keeps no table. A layout refuses a level outside one to nine by name,
-because there is no row for it. A build whose rows stop equalling their level
-is the change that would need the table.
+- 等级基值乘算与配置行：`FightMech.GetBaseLife`、`FightMech.GetBaseDamage`、`AttributeUpgradeData.lifeRating`、`AttributeUpgradeData.damageRating`
+- 伤害属性接力链路：`DamageProperty.RefreshBaseDamage`、`DamageProperty.CalculateBaseDamage`、`DamageProperty.CalculateDamage`
 
-## Where the level enters
+## 未确立
 
-`FightMech` holds the description as an `IMechData` and the selected row as
-an `IMechLevelData`. `GetBaseLife` calls the description's `GetBaseLife` and
-the row's `GetLifeRating`, multiplies in Q32.32, then shifts back to an
-integer. `GetBaseDamage` similarly calls `GetBaseDamage` and
-`GetDamageRating`, and returns the product as Q32.32 to
-`DamageProperty.RefreshBaseDamage`. `DamageProperty.CalculateBaseDamage`
-applies the skill's damage multiplier and adds its own damage before converting
-to an integer. `CalculateDamage` then applies dynamic skill and buff rates.
-Because every rating is a whole number, the level's product is exact; only
-later damage conversions truncate. The `FightMech` getters are the fight's
-formula, independently of the card display's `MechUtility` getters.
-
-For a Marksman, whose description life and damage are
-[`units.marksman`](../../catalogs/README.md)'s, life and
-damage are twice those at level two and three times at level three. With
-Advanced Offensive Tactics, level two still has twice the description's damage
-as its base, and the skill overlay carries only the officer's rate, applied to
-that base and truncated. Adding the level into that rate is not this rule.
-
-No level multiplier is applied by these getters to range, speed or attack
-interval.
-
-## Evidence
-
-### Recorded
-
-- A level-two and a level-three Marksman have twice and three times the
-  description's life and damage: `tests/level/`.
-- At level two, an officer's damage rate applies to the level's base, not to
-  the description's: `tests/level/`.
-- A level-one, level-two and level-three Marksman keep the description's range,
-  speed and first interval: `tests/level/`.
-
-### Read
-
-- A unit's base life and damage are the description's times the level row's
-  rating, before any `DataSet`: `FightMech.GetBaseLife`,
-  `FightMech.GetBaseDamage`.
-- The rating is the level row's: `AttributeUpgradeData.lifeRating`,
-  `AttributeUpgradeData.damageRating`. That every row equals its level is the
-  table's, which `mct decomp diff --config` compares between versions.
-- Damage reaches the skill as the base times the skill's multiplier, and then
-  the dynamic rates: `DamageProperty.RefreshBaseDamage`,
-  `DamageProperty.CalculateBaseDamage`, `DamageProperty.CalculateDamage`.
-
-### Not established
-
-- **How experience changes a level during a fight**, and how `ExpSystem`
-  distributes it: [unit_experience.md](unit_experience.md).
-- **Levels of constructions and towers.** These getters are a mech's.
-- **A level above nine.** There is no row for it.
-- **The skill's `AttackValue`.** `DamageProperty.CalculateBaseDamage` also reads
-  the skill's `SkillDataChangeInt.AttackValue`, a flat addition to the base. No
-  table read here names a source that writes it, and no recording has one.
+- 建筑与能量塔不存在此套机甲等级倍率；9 级以上无配置行。
+- `DamageProperty.CalculateBaseDamage` 读取的 `SkillDataChangeInt.AttackValue` 未发现写入源，也无相关实机样本。

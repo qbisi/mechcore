@@ -1,270 +1,33 @@
-# Action legality
+# 行动合法性（Action Legality）
 
-A decision a side takes while it deploys is a player action, and the game
-checks it before it does anything: the action's performer answers a
-`PlayerActionCheckResult`, and any answer but `OK` refuses the action and
-leaves the position as it was. This document lists, for each of the
-[actions](../spec/document/action.md) a match writes, what that check asks of
-the position the action is taken from. An action that passes every condition
-listed under it is one the game performs; one that fails any of them is one no
-recording holds.
+部署阶段的每项玩家决策（[action.md](../spec/document/action.md)）在执行前都会返回 `PlayerActionCheckResult`，非 `OK` 一律拒绝且不改变局势。本规则覆盖标准 1v1 对局，各条件按原生校验顺序排列（顺序只决定拒绝原因码，不决定是否拒绝）；具体价格、槽位数与次数上限见对应目录与相邻规则。
 
-The conditions are listed in the order the check asks them. The order decides
-only which reason a refusal reports, never whether the action is refused.
+## 两层校验
 
-These rules cover a standard 1v1 match. What a condition reads from a table
-(a price, a slot count, an allowance) is that table's: the documents beside
-this one say what the entries mean, and this one does not repeat them.
+所有行动先经过 `PAP_<Action>.Check`；若执行器通过发出对局行动落地，还会再经过 `MAP_<Action>.Check`（`use_equipment`、`move_unit`、`upgrade_unit`、`release_contraption`、`active_energy_tower_skill` 均走双层）。两层皆为 `OK` 才合法；所有行动仅限回合部署阶段。`buy_unit` 先在主部署区落位再移动至目标坐标，因此同时受购买与移动两套条件约束。
 
-## Two layers check an action
+## 逐行动条件
 
-Every action passes `PAP_<Action>.Check` before it is performed. An action that
-the performer carries out by issuing a match action passes that match action's
-`MAP_<Action>.Check` too: `use_equipment`, `move_unit`, `upgrade_unit`,
-`release_contraption` and `active_energy_tower_skill` do. An action is legal
-when both layers answer `OK`. An action is a deployment decision: none is taken
-outside a round's deployment.
+- **`choose_advance_team`**：本方尚未选择开局（`RepeatAction`）；`index` 属于本方开局选项且队伍在候选中（`InvalidItem`，已选则 `RepeatAction`）；若选项携带增援卡，须在本方增援选择完成前（`RepeatAction`）。
+- **`choose_reinforce_item`**：选项属于本方当前发牌（`UnknownItem`）；非放弃项须补给足够（`NotEnoughSupply`）且位于当前增援步候选中（`InvalidItem`）；本方仍有剩余增援步（每步仅选一次，否则 `RepeatAction`）。标准 1v1 自第 2 回合起每回合发牌且首项决策必须作答（除非投降）；关闭增援的模式（如训练场）不发牌。
+- **`buy_unit`**：主部署区有空位放下该单位足迹（`InvalidPosition`）；商店已解锁该单位（`InvalidUnit`）；若启用同单位上限则当前数量未满（`UnitCountLimit`，标准 1v1 无此上限）；补给足够（`NotEnoughSupply`）；满足回合购买次数上限（`NotEnoughCount`，标准 1v1 不启用单单位限购）；落位后移至目标坐标需满足 `move_unit`。
+- **`unlock_unit`**：商店允许解锁（`InvalidAction`，仅生存模式关闭）；单位当前仍锁定（已解锁报 `InvalidUnit`）；补给足够（`NotEnoughSupply`）且本回合有剩余解锁次数（`NotEnoughCount`）。
+- **`upgrade_unit`**：本方持有该编队（`InvalidUnit`）；两层均未达满级（`LevelMax`）；补给足够（`NotEnoughSupply`）；经验条已满（`NotEnoughExp`，新购与刚升级均归零，Intensive Training 可在战前填满）。
+- **`upgrade_technology`**：`tech` 属于本方开局 loadout 为该单位准备的科技集合（`InvalidItem` / `UnknownItem`）；尚未研发（`InvalidAction`）；补给足够（`NotEnoughSupply`）；若存在前置科技则已研发（`UnknownTarget` / `InvalidTarget`，标准 1v1 无前置科技）。**不检查该单位是否在商店已解锁。**
+- **`active_blueprint`**：属于本方可激活蓝图（`InvalidItem`）、尚未激活（`RepeatAction`）且等级不超 `BlueprintManager.currentMaxLevel`（`LevelMax`；地图提供各链 1 级，激活 1 级后替换为 2 级，研究中心蓝图仅在启用蓝图研究规则时开放）；已达解锁回合（`RoundLimit`）；需研究回合数的蓝图有空闲研究槽（`Researching`）；补给足够（`NotEnoughSupply`，含每已激活蓝图的递增价，标准 1v1 增量为 0）。
+- **`active_energy_tower_skill`**：属于本方技能（`InvalidItem`）且本回合未激活（`RepeatAction`）；补给须在生效前即覆盖全价（`NotEnoughSupply`）；本回合购买上限加上技能修正不为负（`NotEnoughCount`）。
+- **`strengthen_tower`**：属于本方能量塔且开放强化选项（`InvalidTarget`，标准 1v1 双塔均开放）；存在下一等级（`LevelMax`）；补给足够（`NotEnoughSupply`）。
+- **`use_equipment`**：装备在库存中（`InvalidItem`）且无人佩戴（`EquipmentLimit`）；本方持有目标编队（`InvalidUnit` / `UnknownTarget`）；单位可佩戴且有空槽（`TargetLimit`，见 [equipment.md](equipment.md)）；满足装备目标限制（`InvalidTarget`）。
+- **`move_unit`**：本方持有该编队（`InvalidUnit`）；目标坐标落在本方某部署区（`InvalidPosition`）且该区本回合已开放（`RoundLimit`，侧翼第 2 回合开放）；编队本回合可移动（`IsMoved`，见 [mobility.md](mobility.md)）；足迹完全落入区域且不与已有物体重叠（`RegionLimit`），同批多编队移动彼此不重叠（`InvalidAction`）。
+- **`release_commander_skill`**：指向单位或建筑时，技能不得处于激活（`RepeatAction`）或冷却中（`Cooling`，见 [commander_skills.md](commander_skills.md)），目标须归属本方（`UnknownTarget`）且符合技能限制（`InvalidTarget`）；指向区域时仅检落点（见 [battle_skill.md](battle_skill.md)），不检槽位冷却。
+- **`release_contraption`**：属于本方持有的装置（`InvalidItem`，开局即获全部装置）；补给足够（`NotEnoughSupply`）且本回合仍有剩余释放次数（`NotEnoughCount`）；坐标位于该装置可用区内（`InvalidPosition`：拦截装置与地雷取完整主部署区，其余装置四周向内缩进各自边距，拦截装置还按移动规则校验足迹）。
+- **`concede` / 结束部署（`finish`）**：不校验任何前置条件。
 
-`buy_unit` lands the formation where the board has room and then moves it to
-the position the action names, so a purchase is checked as a purchase and its
-position as a move.
+## 锚点
 
-## Per action
-
-### `choose_advance_team`
-
-- The side has not already chosen an opening (`RepeatAction`).
-- The offer at `index` is one the side was dealt, and its team is among the
-  side's candidates (`InvalidItem`); a side whose candidate has already been
-  taken is refused (`RepeatAction`).
-- An offer that carries a reinforcement item is refused once the side's
-  reinforcement choice is finished (`RepeatAction`).
-
-### `choose_reinforce_item`
-
-- The item is one the side is offered (`UnknownItem`).
-- Unless it is the decline, the side holds its price (`NotEnoughSupply`) and the
-  item is in the offer of the side's current reinforcement step (`InvalidItem`).
-- The side has a reinforcement step left to choose in: one choice per step, and
-  a step chosen in is not chosen in again (`RepeatAction`).
-- A standard 1v1 deals an offer in every round from the second, and each side
-  answers it with its first decision of the round, a card or the decline. A
-  side that concedes is the only one whose round holds no answer. A match
-  that turns reinforcement off, as the Training Ground can, deals none and
-  holds none.
-
-### `buy_unit`
-
-- The main region has room for a new formation of the unit's footprint
-  (`InvalidPosition`).
-- The shop has unlocked the unit (`InvalidUnit`).
-- When the shop sets a same-unit limit, the side holds fewer formations of the
-  unit than it (`UnitCountLimit`). Only a game rule's officer sets one, so a
-  standard match has none.
-- The side holds the unit's price (`NotEnoughSupply`).
-- When the shop limits purchases, a purchase is left this round and the unit
-  has a purchase left of its own (`NotEnoughCount`). Nothing in a standard
-  match turns that limit on, so a purchase is held only to the round's
-  allowance, which the side's own count says.
-- The position it moves to passes `move_unit`'s conditions.
-
-### `unlock_unit`
-
-- The shop allows unlocking (`InvalidAction`), which only the survival mode
-  turns off.
-- The unit is one the shop still holds locked; a unit already unlocked is
-  refused (`InvalidUnit`).
-- The side holds the unlock price (`NotEnoughSupply`), and an unlock is left
-  this round (`NotEnoughCount`).
-
-### `upgrade_unit`
-
-- The side holds the formation (`InvalidUnit`).
-- The formation is below its last level (`LevelMax`), in both layers.
-- The side holds the upgrade price (`NotEnoughSupply`).
-- The formation's experience bar is full (`NotEnoughExp`). A new purchase
-  starts at zero for its shop level. An upgrade resets the bar to zero for
-  the new level. Intensive Training can fill either bar before combat.
-
-### `upgrade_technology`
-
-- `tech` is a technology of `unit` in the side's loadout (`InvalidItem`,
-  `UnknownItem`): the side's technologies are prepared from its loadout as the
-  match starts, one set per unit, and a technology outside them is not one the
-  side can research.
-- It is not already researched (`InvalidAction`).
-- The side holds its price (`NotEnoughSupply`).
-- A technology with a predecessor needs that predecessor researched
-  (`UnknownTarget`, `InvalidTarget`). No technology a standard match's loadouts
-  hold has one.
-
-The check does not ask whether the shop has unlocked the unit.
-
-### `active_blueprint`
-
-- The blueprint is one the side can activate (`InvalidItem`), not already
-  active (`RepeatAction`), and its level does not exceed
-  `BlueprintManager.currentMaxLevel` (`LevelMax`). The side can activate the first level of each
-  blueprint the match's map offers, and the Research Center's research
-  blueprints only where a game rule enables research. Activating a chain's
-  first level puts its second in its place, so the second is refused before
-  the first is active and the first after the second has replaced it.
-- The match has reached its unlock round (`RoundLimit`).
-- A blueprint that takes rounds to research needs a free research slot
-  (`Researching`).
-- The side holds its price, which rises by the match's per-blueprint increase
-  for every blueprint already active (`NotEnoughSupply`). A standard match's
-  increase is zero.
-
-### `active_energy_tower_skill`
-
-- The skill is one of the side's (`InvalidItem`) and not already active this
-  round (`RepeatAction`).
-- The side holds the skill's full price, before anything it grants
-  (`NotEnoughSupply`).
-- The round's purchase allowance plus the skill's change to it is not negative
-  (`NotEnoughCount`).
-
-### `strengthen_tower`
-
-- The tower is one of the side's and its strengthen option is open
-  (`InvalidTarget`). Only the tutorial and a restored snapshot change the
-  option, so in a standard match it is open for both towers.
-- A next level exists (`LevelMax`).
-- The side holds that level's price (`NotEnoughSupply`).
-
-### `use_equipment`
-
-- The item is in the side's stock (`InvalidItem`) and not worn
-  (`EquipmentLimit`).
-- The side holds the formation (`InvalidUnit`, `UnknownTarget`).
-- The formation's card wears equipment and has a free slot (`TargetLimit`);
-  [equipment.md](equipment.md) says which cards wear none and how many slots a
-  formation has.
-- The item may target the formation (`InvalidTarget`).
-
-### `move_unit`
-
-- The side holds the formation (`InvalidUnit`).
-- The position is in one of the side's regions (`InvalidPosition`), and that
-  region is open this round (`RoundLimit`): a flank opens in the second.
-- The formation may move this round (`IsMoved`); [mobility.md](mobility.md) says
-  which may.
-- The footprint fits the region and overlaps nothing standing there
-  (`RegionLimit`), and two formations moved together do not
-  overlap each other (`InvalidAction`).
-
-### `release_commander_skill`
-
-- A release aimed at a unit or a construction is refused while the skill is
-  active (`RepeatAction`) or cooling (`Cooling`), and for a target the side does
-  not hold (`UnknownTarget`) or the skill does not take (`InvalidTarget`).
-  [commander_skills.md](commander_skills.md) says what cools a skill; a release
-  aimed at an area is checked for where it falls, not for the slot, and
-  [battle_skill.md](battle_skill.md) says where each may fall.
-
-### `release_contraption`
-
-- The contraption is one the side holds (`InvalidItem`): every contraption the
-  build ships, which the side is given as the match starts.
-- The side holds its price (`NotEnoughSupply`) and a release is left this round
-  (`NotEnoughCount`).
-- The position is inside the contraption's available region
-  (`InvalidPosition`): the main region, an Interceptor's and a mine's as it
-  is and every other contraption's drawn in on each side by a margin the
-  contraption gives, and an interceptor's footprint fits there as a move's
-  would.
-
-### `concede`
-
-Nothing is checked.
-
-## Finishing a round
-
-A side ends its deployment with a finish, which the game checks for nothing.
-The answer to the round's offer is required of the round, which opens with
-it, and not of the finish.
-
-## Evidence
-
-### Replayed
-
-- Every round from the second holds one answer from each side, its first
-  decision, unless the side conceded: every match of this version's corpus,
-  `mct corpus verify`.
-- Recorded upgrades of formations carrying combat experience use a full bar,
-  including bars filled by Intensive Training: `mct corpus verify`.
-
-### Read
-
-- An action is checked before it is performed, and the reasons a check answers
-  are one enumeration: `PlayerActionCheckResult`, `PAP_BuyUnit.Check`.
-- The second layer is the match action's own check: `MAP_UseEquipment.Check`,
-  `MAP_MoveUnit.Check`, `MAP_UpgradeUnit.Check`, `MAP_ReleaseContraption.Check`,
-  `MAP_ActiveEnergyTowerSkill.Check`.
-- The opening: `PAP_ChooseAdvanceTeam.Check`,
-  `BattleOpeningController.IsSelected`, `BattleOpeningController.GetOpeningData`,
-  `PlayerController.CanSelectAdvanceTeam`,
-  `AdvanceTeamSystem.GetAdvanceteamTeam`, `ReinforcementManager.IsChooseFinished`.
-- Whether a match deals offers: `ReinforcementSystem.IsReinforcementEnabled`.
-- A reinforcement choice: `PAP_ChooseReinforceItem.Check`,
-  `ReinforcementManager.CanChooseReinforceItem`, `ReinforcementManager.GetItem`,
-  `ReinforcementManager.roundReinforceItems`,
-  `ReinforcementManager.reinforceProgress`,
-  `ReinforcementManager.choosedReinforceItems`, `AddSupplyReinforceItem`.
-- A purchase: `ShopManager.CanBuyUnit`, `TerritoryManager.CanAddUnit`,
-  `TerritoryManager.GetAvailiblePositionForNewActor`,
-  `ShopDataChangeInt.SameUnitCount`, `UnitManager.GetUnitCount`,
-  `ShopManager.hasBuyCountLimit`, `Shop.buyCount`, `Shop.unitCounts`.
-- An unlock: `ShopManager.CanUnlockUnit`, `ShopManager.canUnlockUnit`,
-  `Shop.GetLockedUnit`, `Shop.UnlockCount`.
-- An upgrade: `PAP_UpgradeUnit.Check`, `UnitManager.CanUpgradeUnit`,
-  `MechTeam.IsMaxLevel`, `CardElement.GetUpgradeSupply`, `MechTeam.expFloat`,
-  `CardElement.GetNextLevelExp`, `CardElement.GetLevel`; `PAP_UpgradeUnit.Check`
-  waives `NotEnoughExp` only under `ExternalConfig.il2cppTest`.
-- A technology: `PAP_UpgradeTechnology.Check`, `TechnologyManager.GetTechnology`,
-  `TechnologyManager.IsOwner`, `TechnologyManager.technologyManagers`,
-  `TechnologyManager.PrepareTechnology`, `UnitTechnologyManager.GetUpgradeCost`,
-  `TechnologyData.previousTechID`; the technologies that have a predecessor are
-  `TechnologyGroupData` rows outside the [catalog's `technologies`](../../catalogs/README.md).
-- A blueprint: `BlueprintManager.CanActive`, `Blueprint.GetLevel`,
-  `BlueprintManager.currentMaxLevel`, `BlueprintData.unlockRound`,
-  `BlueprintData.researchTime`, `BlueprintManager.researchSlotCount`,
-  `BlueprintManager.GetActivedCount`, `BattleInfo.BlueprintIncreaseSupply`,
-  which a replay's header states and the standard replays state as zero.
-- An energy tower skill: `EnergyTowerManager.CanActiveSkill`,
-  `ActivableItem.isActive`, `EnergyTowerSkillData.supply`,
-  `EnergyTowerSkillData.shopBuyCountChangeValue`, `ShopManager.GetMaxBuyCount`.
-- A tower: `PAP_StrengthenTower.Check`, `BuildingManager.CanStrengthenTower`,
-  `BuildingManager.hasStrengthenOption`, `BuildingManager.GetTowerStrengthenData`,
-  `MatchUtility.GetMinLevelTowerStrengthenData`.
-- What the shop limits: `SystemOfficerController.ChangeSameUnitCount` writes
-  `ShopDataChangeInt.SameUnitCount` from `OfficerData.sameUnitCount`, which
-  only a game rule's officer sets; nothing calls `ShopManager.SetBuyCountPerUnit`
-  or `ShopManager.AddBuyCountLimit`; only `SurviveGameplayController.OnMatchStart`
-  calls `ShopManager.DisableUnlockUnit`.
-- What a side can activate or hold: `BlueprintManager.PrepareBlueprint` adds
-  `MatchSetting.blueprints` that `BlueprintData.IsFirstLevel`, the research
-  ones only under `GameRuleManager.IsEnableBlueprintResearch`;
-  `BlueprintManager.Active` calls `BlueprintManager.ReplaceBlueprint`;
-  `ContraptionManager.Init` creates every row of `Config.GetContraptionDatas`;
-  only `GuiderGameController.SetGuiderConfig` and
-  `PlayerSnapshotController.ApplyTowerSnapshot` call
-  `BuildingManager.ChangeHasStrengthenOption`.
-- A finish: `PAP_FinishDeploy.Check`.
-- Equipment: `MAP_UseEquipment.Check`, `EquipmentManager.CanUseEquipment`,
-  `Equipment.owner`, `CardElement.CanAddEquipment`, `CardData.canAddEquipment`,
-  `UnitDataChangeInt.EquipmentSlotCount`, `UnitManager.HasUnit`,
-  `UnitUtility.IsEffectTarget`.
-- A move: `TerritoryManager.CanMoveUnits`, `PlayerTerritory.GetRegionForPosition`,
-  `MapRegion.activeRound`, `CardElement.CanMovable`,
-  `TerritoryManager.CanMoveUnitToPosition`, `MapRect.Overlaps`.
-- A commander skill: `PAP_ReleaseCommanderSkill.Check`,
-  `CommanderSkillManager.CanReleaseCommanderSkill`,
-  `CommanderSkillBase.IsActive`, `CommanderSkillBase.coolingRound`,
-  `IUnitEffectCommanderSkill.CheckAvaliable`.
-- A contraption: `ContraptionManager.CanRelease`,
-  `ContraptionManager.IsReadyToRelease`, `ContraptionManager.contraptions`,
-  `ContraptionManager.RemainCount`, `ContraptionManager.GetAvailableRegion`,
-  `LandMineContraption`,
-  `InterceptContraption`.
+- 双层校验与结果枚举：`PlayerActionCheckResult`、`PAP_BuyUnit.Check`、`PAP_FinishDeploy.Check`、`MAP_UseEquipment.Check`、`MAP_MoveUnit.Check`、`MAP_UpgradeUnit.Check`、`MAP_ReleaseContraption.Check`、`MAP_ActiveEnergyTowerSkill.Check`
+- 开局与增援：`PAP_ChooseAdvanceTeam.Check`、`BattleOpeningController.IsSelected`、`BattleOpeningController.GetOpeningData`、`PlayerController.CanSelectAdvanceTeam`、`AdvanceTeamSystem.GetAdvanceteamTeam`、`ReinforcementManager.IsChooseFinished`、`ReinforcementSystem.IsReinforcementEnabled`、`PAP_ChooseReinforceItem.Check`、`ReinforcementManager.CanChooseReinforceItem`、`ReinforcementManager.GetItem`、`ReinforcementManager.roundReinforceItems`、`ReinforcementManager.reinforceProgress`、`ReinforcementManager.choosedReinforceItems`、`AddSupplyReinforceItem`
+- 商店购买与解锁：`ShopManager.CanBuyUnit`、`TerritoryManager.CanAddUnit`、`TerritoryManager.GetAvailiblePositionForNewActor`、`ShopDataChangeInt.SameUnitCount`、`UnitManager.GetUnitCount`、`ShopManager.hasBuyCountLimit`、`Shop.buyCount`、`Shop.unitCounts`、`ShopManager.CanUnlockUnit`、`ShopManager.canUnlockUnit`、`Shop.GetLockedUnit`、`Shop.UnlockCount`、`SystemOfficerController.ChangeSameUnitCount`、`OfficerData.sameUnitCount`、`ShopManager.SetBuyCountPerUnit`、`ShopManager.AddBuyCountLimit`、`SurviveGameplayController.OnMatchStart`、`ShopManager.DisableUnlockUnit`
+- 升级与科技：`PAP_UpgradeUnit.Check`、`UnitManager.CanUpgradeUnit`、`MechTeam.IsMaxLevel`、`CardElement.GetUpgradeSupply`、`MechTeam.expFloat`、`CardElement.GetNextLevelExp`、`CardElement.GetLevel`、`ExternalConfig.il2cppTest`、`PAP_UpgradeTechnology.Check`、`TechnologyManager.GetTechnology`、`TechnologyManager.IsOwner`、`TechnologyManager.technologyManagers`、`TechnologyManager.PrepareTechnology`、`UnitTechnologyManager.GetUpgradeCost`、`TechnologyData.previousTechID`
+- 蓝图、塔技能与强塔：`BlueprintManager.CanActive`、`Blueprint.GetLevel`、`BlueprintManager.currentMaxLevel`、`BlueprintData.unlockRound`、`BlueprintData.researchTime`、`BlueprintManager.researchSlotCount`、`BlueprintManager.GetActivedCount`、`BattleInfo.BlueprintIncreaseSupply`、`BlueprintManager.PrepareBlueprint`、`MatchSetting.blueprints`、`BlueprintData.IsFirstLevel`、`GameRuleManager.IsEnableBlueprintResearch`、`BlueprintManager.Active`、`BlueprintManager.ReplaceBlueprint`、`EnergyTowerManager.CanActiveSkill`、`ActivableItem.isActive`、`EnergyTowerSkillData.supply`、`EnergyTowerSkillData.shopBuyCountChangeValue`、`ShopManager.GetMaxBuyCount`、`PAP_StrengthenTower.Check`、`BuildingManager.CanStrengthenTower`、`BuildingManager.hasStrengthenOption`、`BuildingManager.GetTowerStrengthenData`、`MatchUtility.GetMinLevelTowerStrengthenData`、`GuiderGameController.SetGuiderConfig`、`PlayerSnapshotController.ApplyTowerSnapshot`、`BuildingManager.ChangeHasStrengthenOption`
+- 装备、移动、技能与装置：`EquipmentManager.CanUseEquipment`、`Equipment.owner`、`CardElement.CanAddEquipment`、`CardData.canAddEquipment`、`UnitDataChangeInt.EquipmentSlotCount`、`UnitManager.HasUnit`、`UnitUtility.IsEffectTarget`、`TerritoryManager.CanMoveUnits`、`PlayerTerritory.GetRegionForPosition`、`MapRegion.activeRound`、`CardElement.CanMovable`、`TerritoryManager.CanMoveUnitToPosition`、`MapRect.Overlaps`、`PAP_ReleaseCommanderSkill.Check`、`CommanderSkillManager.CanReleaseCommanderSkill`、`CommanderSkillBase.IsActive`、`CommanderSkillBase.coolingRound`、`IUnitEffectCommanderSkill.CheckAvaliable`、`ContraptionManager.CanRelease`、`ContraptionManager.IsReadyToRelease`、`ContraptionManager.contraptions`、`ContraptionManager.RemainCount`、`ContraptionManager.GetAvailableRegion`、`ContraptionManager.Init`、`Config.GetContraptionDatas`、`LandMineContraption`、`InterceptContraption`

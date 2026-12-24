@@ -1,153 +1,42 @@
-# Seeded opening initialization
+# 种子开局初始化（Seeded Opening Initialization）
 
-These rules cover standard versus 1v1 with the shipped opening pools and no
-game rules, on maps 1001, 1011, 1021, 1031 and 1032. The initialization flow determines both offer arrays and the initial defensive
-construction layout. Player choices and subsequent reinforcement deals are
-outside this scope.
+本规则覆盖标准 1v1 无特殊规则下的开局初始化（地图 `1001`、`1011`、`1021`、`1031`、`1032`）：随机流拆分、增援预初始化、开局防御建筑排布、选项数量与多样性下限。后续发牌见 [reinforcements.md](reinforcements.md)，配置表位于 [`catalogs/`](../../catalogs/README.md)（`opening`）。
 
-## Two streams start from the same seed
+## 双随机流与 `GRRandom`
 
-`Match.random` is the opening/reinforcement stream, seeded with
-`BattleInfo.SystemSeed`. `MapSystem.Init` creates its own `GRRandom` from
-`Match.random.seed`, without drawing from the match stream. Construction draws
-therefore do not advance the opening/reinforcement stream.
+- `Match.random` 作为开局与增援随机流，由 `BattleInfo.SystemSeed` 初始化。
+- `MapSystem.Init` 以相同的 `Match.random.seed` 创建独立地图随机流，不消耗对局随机流；因此建筑布局抽取不影响开局与增援发牌。
+- `GRRandom` 底层委托 Lua `RanState`（xoshiro256**，种子 `[seed, 0xff, 0, 0]` 后丢弃 16 次预热值，区间映射采用掩码拒绝采样）；`GRRandom.ServerRand(bottom, top)` 返回 `math_random(bottom + 1, top) - 1`。
 
-`GRRandom` delegates to Lua's `RanState`: xoshiro256** values, seeded with
-`[seed, 0xff, 0, 0]` and sixteen discarded warm-up values. Range reduction masks
-and rejects values outside the requested interval. A random call can consume
-several raw values; initialization cannot be replaced with a fixed skip count.
-`GRRandom.ServerRand(bottom, top)` returns `math_random(bottom + 1, top) - 1`.
+## 开局前的增援初始化
 
-## Reinforcement initialization before the opening
+`ReinforcementSystem.Init` 创建增援对象并按固定顺序初始化（`limitedScene` 为空或含标准场景 `1`）：
 
-`ReinforcementSystem.Init` creates the match's reinforcement object, whose
-`Init` applies `RandomTypeGroup` first to opening specialists, then to normal
-reinforcement officers, and then runs `InitUnitReinforce`. Eligible officer
-rows have the corresponding scope (2 for opening, 1 for normal) and an empty
-`limitedScene` or one containing standard versus scene 1. Opening specialists all have `typeID = 0` and cause no
-random calls here.
+1. **`RandomTypeGroup`（开局专家，`scope = 2`）**：标准开局专家 `typeID` 均为 `0`，不触发抽样。
+2. **`RandomTypeGroup`（普通军官，`scope = 1`）**：按正 `typeID` 升序遍历类型组、组内按军官 ID 升序；单成员组直接保留，多成员组调用一次 `ServerRand(0, member_count)` 保留一名代表。`typeID = 0` 不参与。
+3. **`InitUnitReinforce`**：按场景过滤 `unitReinforceRoundPool` 并按 ID 排序，调用一次 `ServerRand(0, count)` 选定本局单位增援排期。
 
-For normal officers, positive `typeID` values define groups. Groups are visited
-in ascending type ID order and their members sorted by officer ID. A singleton
-is retained without drawing. A group with multiple members calls
-`ServerRand(0, member_count)` once to retain one member. Type zero rows do not
-participate in this selection. The groups and their members, in draw order,
-are `officer_groups` in [`opening`](../../catalogs/README.md).
+完成后随机流停在 Round 0 起始态，随后 `BattleOpeningController` 依次为蓝方、红方发开局选项。
 
-`InitUnitReinforce` then filters `unitReinforceRoundPool` by the same scene,
-sorts by ID and calls `ServerRand(0, count)` once over the eligible pools,
-`unit_round_pools` in the same file. The stream now stands at the state recorded by round zero,
-before `BattleOpeningController` deals blue and then red. Later reinforcement
-consumption follows [reinforcement dealing](reinforcements.md).
+## 防御建筑布局与地图预设
 
-[`opening`](../../catalogs/README.md) retains the group members and
-pool IDs, rather than only their counts. All IDs and counts are integers read
-from `ConfigDataContainer`; no measurement or scaling is involved.
+- `MapSystem.LoadConstructionLayout` 用地图随机流调用 `RandomElementSync` 从地图的 `MatchSetting.constructionGroupID` 中选定一组建筑布局（标准组均允许水平翻转且 `isOnlyMirrorSymmetry = false`、`isCompact = false`）。
+- 随后地图随机流按蓝先红后各调用一次 `GRRandom.NextBool`（等价于 `Next(1000) < 500`，含拒绝采样），为真时翻转该方局部 `x` 坐标。
+- `MapRegion.ConvertToWorldPoint` 将组内各建筑局部坐标按主部署区朝向旋转后加上主区中心（蓝朝向 `0`、红朝向 `2`，红方在文档旋转半圈后双方中心一致，文档坐标为整数 `(±local_x, local_y + center_y)`）。
+- 初始核心血量由 `MatchSetting.GetReactorCore` 按席位索引从 `reactorCores` 读取（长度不足 2 时全员取首项）；回合上限 `maxRound` 经 `BattleSetting.Refresh` 传入，由 `GSCI_Round.IsOver` 在达到上限时判 `MaxRoundLimit`（如普通 Forest Eye `1011` 为 40 回合，锦标赛版 `1012` 为 13 回合）。开局前双方无默认商店单位与指挥官技能。
 
-## Defensive construction layout
+## 选项数量与多样性比较
 
-A map's `MatchSetting.constructionGroupID` lists the groups it may lay, which
-[`opening`](../../catalogs/README.md) states per map as `groups`.
-`MapSystem.LoadConstructionLayout` chooses one with
-`RandomElementSync` using the map stream. Each selected group permits
-horizontal reversal and has `isOnlyMirrorSymmetry = false` and
-`isCompact = false`. The map stream then calls `NextBool` once per side, blue
-first. `GRRandom.NextBool` is `Next(1000) < 500`, including rejection, rather
-than a single random bit. A true result negates that side's local x coordinate.
+- **选项数**：`BattleOpeningController.CalculateChooseCount` 取 `Config.advanceTeamSetting.chooseCount` 与“各池容量除以共享玩家数”的最小值（标准池足够大，恒等于 `chooseCount`）。
+- **多样性下限**：`BattleOpeningController.PrepareData` 将地图的 `advanceSameUnitMaximum` 传入 `ReinforcementSystem.RandAdvance` 作为 `diffUnitLimit`——尽管名字含 `Maximum`，实际作用是**不同单位种类的下限**。对候选触及的每个价位档，将“已有不同种类数 + 本候选新增种类数 + 本次之后的剩余选取数（`num - taken - 1`）”求和，低于 `diffUnitLimit` 即拒绝。
 
-A group's `datas` list the constructions in creation and index order, each a
-construction ID and a local position, all with `isRotate = false`; the same
-file states them as `constructions`. `MapRegion.ConvertToWorldPoint` rotates
-the group position by the main region's facing, then adds its center. The
-supported maps resolve to one `MapLayout` whose blue main region faces 0 and
-red's faces 2, so after the match document rotates red by half a turn both
-centers are the same point, the file's `centers`. Thus each side's document
-position is `(±local_x, local_y + center_y)`. These are integer map
-coordinates, without rounding or fitted offsets.
+## 锚点
 
-A seat starts with the reactor core `MatchSetting.GetReactorCore` reads from
-the map's `reactorCores`: by seat index, except that a list of fewer than two
-entries gives every seat its first; the file states each map's
-`reactor_cores`, before the opening's team and specialist move it. The same
-rows list no default shop unit and no commander skill, so a
-side holds neither before its opening.
+- 双随机流与范围抽取：`MapSystem.Init`、`GRRandom.ServerRand`、`GRRandom.NextBool`
+- 增援初始化顺序：`ReinforcementSystem.Init`、`ReinforcementRandomObject_Normal.Init`、`ReinforcementRandomObject_Common.RandomTypeGroup`、`ReinforcementRandomObject_Common.InitUnitReinforce`
+- 建筑布局、核心血量与回合上限：`MapSystem.LoadConstructionLayout`、`MapSystem.LoadConstruction`、`MapRegion.ConvertToWorldPoint`、`MatchSetting.GetReactorCore`、`BattleSetting.Refresh`、`GameplayController.GetMaxRound`、`GSCI_Round.IsOver`、`ConfigDataContainer.matchSettings.maxRound`
+- 开局选项数与多样性下限：`BattleOpeningController.CalculateChooseCount`、`BattleOpeningController.PrepareData`、`ReinforcementSystem.RandAdvance`
 
-The same map preset supplies `maxRound`, written as `max_round` in the file.
-`BattleSetting.Refresh` copies it from `MatchSetting`; the default gameplay
-controller reads it from the battle settings. `GSCI_Round.IsOver` reports
-`MaxRoundLimit` when the round count reaches that limit. The ordinary Forest
-Eye preset (1011) has a limit of 40 and its tournament preset (1012) a limit
-of 13; they share the same terrain layout.
+## 未确立
 
-`mechcore-tools/python/mct/pack/extract_opening.py` reads the build's typed export: each map's
-`matchSettings` row names its `MapData`, whose `layoutName` names the
-`MapLayout` whose territories give the seats' main regions. The extractor
-validates the supported flags and facings before emitting the initialization
-table.
-
-## Deal size
-
-`BattleOpeningController.CalculateChooseCount` returns the minimum of
-`Config.advanceTeamSetting.chooseCount` and each pool's size divided by the
-number of players sharing it, `AdvanceTeamSetting.chooseCount` in `level0`.
-The standard pools contain enough teams and specialists that the cap is
-`chooseCount` itself.
-
-## Diversity comparison
-
-`BattleOpeningController.PrepareData` reads the selected map's `MatchSetting`
-through `Config.GetMatchSetting`. It passes `advanceSameUnitMaximum` as
-`ReinforcementSystem.RandAdvance`'s `diffUnitLimit`; `mechcore-tools/python/mct/pack/extract_opening.py`
-checks that every supported map carries the same value. Despite its name, this argument is used as a lower bound on
-unit diversity, not an upper bound on a repeated unit's squad count.
-
-For each price tier touched by a candidate, the comparison adds the number of
-distinct types already held, the new types in the candidate, and the remaining
-picks **after** this pick. A total below `diffUnitLimit` rejects the candidate.
-The number of remaining picks is `num - taken - 1`, with `taken` starting at
-zero. In the native method, `not eax` followed by adding `num` computes
-`num + ~taken`; arithmetic negation would count the current pick twice.
-
-The constants are integers with no scaling or precision conversion.
-
-The field values come from the shipped resources, and the field access and
-comparison from the native instructions. A seed determines the alternatives
-offered, not which alternative either player chooses.
-
-## Evidence
-
-### Replayed
-
-- The flow reproduces every recorded opening: the four offers each side was
-  dealt and the construction layouts, in every replay of this version's corpus:
-  `mct corpus verify`.
-
-### Read
-
-- The opening stream is the match's, seeded with the system seed, and the map
-  draws from a stream of its own seeded the same, without drawing from the
-  match's: `MapSystem.Init`.
-- Initialization draws the officer groups and then the unit round pool, in
-  that order: `ReinforcementSystem.Init`, `ReinforcementRandomObject_Normal.Init`,
-  `ReinforcementRandomObject_Common.RandomTypeGroup`,
-  `ReinforcementRandomObject_Common.InitUnitReinforce`.
-- A range draw is `math_random(bottom + 1, top) - 1`: `GRRandom.ServerRand`.
-- A map chooses one construction group and reverses each side's with one
-  `NextBool`, blue first: `MapSystem.LoadConstructionLayout`,
-  `MapSystem.LoadConstruction`, `GRRandom.NextBool`.
-- A group position is rotated by the main region's facing and moved to its
-  centre: `MapRegion.ConvertToWorldPoint`.
-- A seat's reactor core is its map's by seat index, or the first for every
-  seat when the list is shorter than two: `MatchSetting.GetReactorCore`.
-- A map preset supplies the round limit: `BattleSetting.Refresh`,
-  `GameplayController.GetMaxRound`, `GSCI_Round.IsOver` and
-  `ConfigDataContainer.matchSettings.maxRound`.
-- The deal size is the setting's choose count, capped by each pool's share:
-  `BattleOpeningController.CalculateChooseCount`.
-- The diversity limit is a lower bound on distinct types, counting the picks
-  after this one: `BattleOpeningController.PrepareData`,
-  `ReinforcementSystem.RandAdvance`.
-
-### Not established
-
-- **Modified pools, other modes and negative match seeds.**
+- 修改后的自定义卡池、非标准模式及负的对局种子不在覆盖范围内。

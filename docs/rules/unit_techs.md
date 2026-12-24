@@ -1,68 +1,28 @@
-# Units and their technologies
+# 单位与科技归属与定价（Units and Technologies）
 
-A unit is a `ConfigDataContainer.cardDatas` row and the `mechDatas` row its
-`mechID` names. Its technologies are the IDs its card lists in `technologies`,
-each a row of one of `TechnologyGroupData`'s lists in `level0`.
+每个单位对应 `ConfigDataContainer.cardDatas` 的一行及其 `mechID` 指向的 `mechDatas` 行；其可研发科技为该卡牌 `technologies` 字段列出的 ID 列表（分别落在 `level0` `TechnologyGroupData` 的对应子表）。完整实体名称与中英对照见 [docs/terminology/units.md](../terminology/units.md) 与 [docs/terminology/technologies.md](../terminology/technologies.md)，战斗内科技效果见 [technology_effects.md](technology_effects.md)。
 
-## Naming and applying
+## 归属与命名
 
-A layout or a state names a unit by the snake case of its official English
-name, which the document crate's unit catalog carries, and names its
-technologies under it in `techs` by the name
-[`technologies`](../../catalogs/README.md) gives each.
+- 布局与状态文档以官方英文名的蛇形拼写标识单位及科技。
+- 科技的归属**严格以卡牌 `technologies` 列表为准**，不可凭 ID 末位数字猜测（例如 `1106` 属于 Melting Point、`503101` 属于 Vortex）。
+- `CardData.defaultTechnologies` 属于新账号默认免费解锁配置，不参与对局逻辑。
 
-A technology belongs to the unit whose card lists it. Reading the owner off the
-end of an ID is a rule of thumb that fails on some (`1106` is Melting Point's,
-`503101` Vortex's); [`technologies`](../../catalogs/README.md)
-and the terminology tables group by the card.
+## 研发计价
 
-## Prices
+[`catalogs/technologies.json`](../../catalogs/README.md) 记录每项科技的基础 `supply`，`units.*.price` 记录单位购买、解锁与升级价。对局中实际研发费用由 `UnitUtility.CalculateUpgradeTechnologyCost` 计算：
 
-[`technologies`](../../catalogs/README.md) gives each technology's
-own `supply`, and [`units.*.price`](../../catalogs/README.md) what
-a unit costs to buy, to unlock and to raise one level; `mechcore-tools/python/mct/pack/extract_prices.py`
-writes both. What researching one costs in a match is
-`UnitUtility.CalculateUpgradeTechnologyCost`: its own supply plus the number of
-the unit's technologies already active times a step, the unit's positive
-`techUpgradeIncreaseSupplyPerCount` or the match-wide
-`Config.upgradeTechnologyCostIncreaseDelta` otherwise, capped by a positive
-`techUpgradeMaxSupplyLimit`. [`constants.economy`](../../catalogs/README.md)
-carries the step. The sum also takes the technology's own
-`PlayerDataChangeInt.Supply`, which no standard officer writes.
+```text
+cost = base_supply + 已激活科技数 × step + tech.PlayerDataChangeInt.Supply
+```
 
-A card's `defaultTechnologies` are what a new account may unlock without
-paying, an account rule rather than a match one; nothing here uses them.
+其中步进 `step` 优先取单位自身的正值 `techUpgradeIncreaseSupplyPerCount`，否则取全局 `Config.upgradeTechnologyCostIncreaseDelta`（目录 `constants.economy`）；若 `techUpgradeMaxSupplyLimit > 0` 则受其封顶。标准军官不写入 `PlayerDataChangeInt.Supply`。
 
-What a technology writes onto its unit's numbers is
-[technology_effects.md](technology_effects.md).
+## 锚点
 
-## Units and Technologies
+- 单位卡牌与科技归属：`CardData.mechID`、`CardData.technologies`
+- 科技研发阶梯计价：`UnitUtility.CalculateUpgradeTechnologyCost`、`CardData.techUpgradeIncreaseSupplyPerCount`、`CardData.techUpgradeMaxSupplyLimit`、`Config.upgradeTechnologyCostIncreaseDelta`
 
-See [`docs/terminology/units.md`](../terminology/units.md) and
-[`docs/terminology/technologies.md`](../terminology/technologies.md) for the
-generated ID, English/Chinese name, and document name tables.
+## 未确立
 
-## Evidence
-
-### Recorded
-
-- A technology a layout names under its unit is active in the fight, alone and
-  beside an officer's correction to the same number:
-  `tests/modifier/`.
-
-### Read
-
-- A unit is its card and the mech row the card names, and its technologies are
-  the card's list: `CardData.mechID`, `CardData.technologies`.
-- Researching costs the technology's own supply plus a step per technology
-  already active, capped: `UnitUtility.CalculateUpgradeTechnologyCost`,
-  `CardData.techUpgradeIncreaseSupplyPerCount`,
-  `CardData.techUpgradeMaxSupplyLimit`,
-  `Config.upgradeTechnologyCostIncreaseDelta`.
-
-### Not established
-
-- **That `defaultTechnologies` is an account rule.** No match code read here
-  reads `CardData.defaultTechnologies`, and what does is not traced.
-- **A research's price in a match.** The formula is read; no pin under `tests/`
-  checks a paid price against it.
+- 未追踪对局外代码对 `CardData.defaultTechnologies` 的消费点；科技研发计价公式已从构建读出，尚无专项实机价格夹具。

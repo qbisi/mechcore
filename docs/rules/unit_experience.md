@@ -1,316 +1,42 @@
-# Unit experience
+# 单位经验（Unit Experience）
 
-How much experience fills each level of a unit, the formula those amounts
-follow, what a full bar means, and what Intensive Training does with it.
+本规则说明单位各等级的满经验阈值、强化训练（Intensive Training）的填满语义，以及战斗内击杀产经验与军官/科技经验倍率的结算规则。各单位每级经验表位于 [`catalogs/units.json`](../../catalogs/README.md)（`units.*.experience`）。
 
-A unit's `exp` is its experience within its current level. Paying to
-upgrade a unit starts the new level at zero, whatever the old level held;
-[`action.md`](../spec/document/action.md#upgrade_unit) states that rule. A
-document writes `exp` as `current/maximum`, such as `124/450`, whose `maximum`
-is the full bar of the unit's level from 1 through 9.
+## 满槽阈值与经验表公式
 
-The machine-readable table is
-[`units.*.experience`](../../catalogs/README.md).
-`mechcore-tools/python/mct/pack/extract_prices.py` copies it verbatim out of the build's
-`mechExpDatas`, whose `upgradeLv2` through `upgradeLv9` are its eight entries
-per unit, and checks the formula below on every row it writes.
+- **阈值读取**：`MechExpData.PreProcess` 将 `upgradeLv2..upgradeLv9` 组装为 `[0, upgradeLv2, …, upgradeLv9]`（按 `CardLevel` 索引，`Level1 = 0`）。所有读写方查询“当前等级 + 1”对应项，且 `MechExpData.GetData` 对越界索引钳制在末项，因此 **9 级与 8 级共享同一满槽阈值**（除非编队 `DataSet` 写入了 `UpgradeExp` 覆盖）。
+- **满槽状态**：`MechTeam` 独立维护 `hasEnterMaxExp`（由 `IsExpMax` 返回），供三处读取：`ExpSystem.IsValidOwner`（满槽单位不再分摊战斗经验）、`CS_AddExp.CheckAvaliable`（强化训练拒绝满槽单位）以及升级判定。付费升级会将新等级经验重置为 0（见 [action.md](../spec/document/action.md#upgrade_unit)）。
+- **经验表拟合规律**：除 Vulcan 外，所有标准单位满足 `upgrade_exp(unit, n) = round_half_up(base × F(n))`（`F(1..8) = 1, 2.25321, 3.5618, 4.49028, 5.21046, 5.79888, 6.29639, 6.72735`）；Vulcan 2–8 级以 `1.1 × base` 为基数。实际运行时一律直接查表。
+- **强化训练（Intensive Training，`1100001`）**：部署期免费技能，将目标编队当前经验直接置为本级满槽值（不改变等级，拒绝 9 级或已满槽目标）。
 
-## Where a bar is full
+## 战斗内击杀产经验
 
-A unit's bar is full at `GetUpgradeExp(level + 1)`, unless something has
-replaced its bar (below), and level 9 fills at
-the same amount as level 8. Both halves are read from the build's code:
+每支编队开战时经验初始化为哨兵值 `-1.0`（首次获得经验时从 `0` 起算）。单位阵亡按等级提供 `loot_exp`，能量塔提供 `100`，建筑提供其配置 `exp`。每次击杀的经验**发两份**：
 
-- `MechExpData.PreProcess` builds the list `GetUpgradeExp` reads as
-  `[0, upgradeLv2, …, upgradeLv9]`, indexed by `CardLevel`, whose `Level1` is
-  0. The entry at a level is the experience it takes to arrive there.
-- Every caller that sets or checks a unit's bar asks for the level above
-  its own: `UnitSystem.ChangeLevel` passes the new level plus one to
-  `UnitUtility.GetUpgradeExp`, and `CardElement` does the same through
-  `CardData.GetUpgradeExp`.
-- `MechExpData.GetData` clamps the index to the list's last entry, and nothing
-  between it and those callers checks the level. So a level 9 unit, asking
-  for a tenth level that does not exist, reads `upgradeLv9`.
+1. **击杀者整份**：若击杀者为存活、非召唤、未被敌方控制且未满槽的单位，其编队获得整份经验；若非单位击杀（如炮台、导弹），该份并入下方共享池。
+2. **等额共享池均分**：向所有满足“可获经验”条件且满足以下任一条件的编队每人分一份（同编队多成员只占一份，击杀者编队可同时领整份与一份共享）：
+   - 战斗中曾对该目标造成 **至少 1 点实际伤害**（0 伤命中不计，如燃烧弹弹壳或首击倍率截断为 0 的 Steel Ball 光束）；
+   - 击杀方在距目标 65 m（边到心）内有成员（先经阵营单位四叉树 65 m 方形粗筛再做圆判定——因四叉树按整节点返回，单位超过 20 台时 65 m 内成员也可能漏检；节点内尚未移出的阵亡成员同样可触发其编队入池）。
+   - 若为非单位击杀且无人满足共享条件，则分给击杀方全部可获经验的编队；召唤物不占名额也不分经验。
+3. **无归属、友军误伤与自爆**：
+   - 空投砸落伤害无归属，无论哪方释放，其击杀（含空投自身被砸死）均归被杀者的**敌方**；
+   - 同阵营友军误伤（如友方爆炸击杀）将共享池分给被杀者的敌方 65 m 内编队及曾命中它的编队；
+   - `SuicideEffect` 自杀不产出任何经验。
 
-The table's n-th entry is therefore the full bar of a unit at level n, and
-level 9 repeats level 8's.
+## 军官与科技的经验倍率
 
-## What a full bar means
+- **军官倍率**：写入单位卡牌 `UnitDataChangeFloatRate.ExpChangeRate`（正向累加、负向连乘），作用于该编队的整份与共享经验，不改变满槽阈值。
+- **科技倍率**：写入单位自身 `MechDataChangeFloatRate.ExpChangeRate`（科技被禁用时不生效）；击杀整份取击杀者倍率，共享池取编队首台单位倍率。
+- **组合与封顶**：单次增益按 `amount × (1 + card_add + unit_add) × card_reduce × unit_reduce` 计算，由 `FPoint.Min` 封顶至满槽值（距满槽不足 43 raw 时直接拉满；满槽编队仍占附近名额但不实际入账）。战斗结束时 `MechTeam.PruneExp` 将小数经验截断为整数带入下一回合。
 
-A full bar is a state the game keeps, not only a number it compares:
-`MechTeam` carries `hasEnterMaxExp` beside its experience, and `IsExpMax`
-answers from it. Three kinds of reader consult it:
+## 锚点
 
-- `ExpSystem.IsValidOwner`, which decides which units share the
-  experience a fight hands out, so a full unit takes no further share;
-- `CS_AddExp.CheckAvaliable`, where Intensive Training decides whether a
-  unit is a target it can take, which is why it refuses a full one;
-- the upgrade icon and the AI's upgrade action, consistent with a full bar
-  being one of the conditions a level-up rests on. The other conditions, and
-  when a full bar becomes a level, are the fight's and round's, and not
-  established here.
+- 满槽表与状态标志：`MechExpData.PreProcess`、`MechExpData.GetUpgradeExp`、`MechExpData.upgradeLv2`、`UnitSystem.ChangeLevel`、`UnitUtility.GetUpgradeExp`、`CardData.GetUpgradeExp`、`CardElement.GetNextLevelExp`、`MechTeam.hasEnterMaxExp`、`MechTeam.IsExpMax`、`CardElement.IsExpMax`、`ExpSystem.IsValidOwner`、`CS_AddExp.CheckAvaliable`
+- 击杀经验分配与四叉树范围：`ExpSystem.OnActorHitted`、`ExpSystem.DoCalculateExp`、`ExpSystem.AddAttackData`、`ExpSystem.AddRangeUnit`、`Config.assistKillExpRate`、`Config.assistExpRange`、`RectRange.Overlaps`、`FightTeam.CreateQuadtree`、`GroupManager.GetOpponentGroups`、`SupportUnitCreator.PerformAirDropDamage`、`FightCalculator.CalculateHitActorDamage`、`FightCalculator.PerformHitTargetEffect`、`DamagePerformer.PerformHitTargetEffect`、`SuicideEffect.Perform`
+- 经验产出、倍率组合与战后截断：`MechExpData.lootExpLv1`、`FightMech.GetProvideExp`、`FightCrystal.GetProvideExp`、`towerDefaultDatas.exp`、`MechTeam.AddExp`、`MechTeam.ChangeExpRate`、`MechTeam.PruneExp`、`MechTeam.MechTeam`、`MechTeam.meches`、`CardElement.RefreshExpRate`、`UnitDataChangeFloatRate.ExpChangeRate`、`MechDataChangeFloatRate.ExpChangeRate`、`TechnologyData.GetExpChangeRate`、`FightMech.GetDataFloatAddRate`、`FightMech.GetDataFloatReduceRate`、`OfficerData.get_ExpChangeRate`、`OfficerData.GetExpChangeRate`、`MechDataModifer.TryAddCommonData`、`BattleSystem.OnFightOver`、`FPoint.Min`
 
-## The formula
+## 未确立
 
-Every row but Vulcan's is one number, the first level's experience, times a
-factor that depends only on the level, rounded half up:
-
-```text
-upgrade_exp(unit, n) = round_half_up(base(unit) × F(n)),  base(unit) = upgrade_exp(unit, 1)
-```
-
-| Level n | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| F(n) | 1 | 2.25321 | 3.5618 | 4.49028 | 5.21046 | 5.79888 | 6.29639 | 6.72735 |
-
-The factors are fitted, not read: no shipped field carries them. Each is a
-value that every standard row admits once rounded half up, and the admissible
-interval is narrow enough that the five-digit figure above is not a choice
-between materially different answers. Floor and ceiling rounding admit no
-common factor at all, so the rounding is half up.
-
-Vulcan is the one exception: its levels 2 through 8 follow the formula from a
-base 1.1 times its own first level. The table is what a reader should use; the
-formula is a statement about how the table was built, and it does not describe
-Vulcan's first entry.
-
-## Intensive Training fills the bar
-
-Commander skill `1100001`, Intensive Training, sets the unit it
-targets to a full bar: `current` becomes the `maximum` of its level, whatever it
-held before. It changes the level of nothing, costs nothing to
-release, and does its work during deployment, so it is not a release the fight
-sees; [`action.md`](../spec/document/action.md#release_commander_skill) states
-the transition.
-
-It cannot target a unit at level 9, or one whose bar is already full; the
-second is the `IsExpMax` check its availability test makes. A level 9 unit can
-still hold a full bar; it cannot be trained into one.
-
-A full bar is also what a fight can leave behind. A unit that no training
-touched can open a round holding exactly its level's bar, so a full bar is a
-state a position holds rather than a trace of the skill. When a full bar turns
-into a level, and what a fight does with experience past it, belong to the
-fight and are not established here.
-
-## What a kill hands out
-
-A fight hands experience out as it goes, one kill at a time, and every
-formation keeps its own. The table's `loot_exp` is what one unit hands out when
-it is killed at its level; a tower hands out 100, and a construction its row's
-`exp`.
-
-A formation starts a round's fight at -1.0, which is not a debt: its first gain
-starts from zero. A kill hands out its amount twice over:
-
-- **The killer's formation takes the whole amount**, when the killer is a unit
-  that may take experience: alive, not summoned, not controlled by the other
-  side, and not already at a full bar. A kill no unit made, by a turret or a
-  missile say, adds the amount to the pool below instead.
-- **A pool of the same amount is split evenly.** It goes to every formation
-  that hit the target during the fight and may take experience, and to every
-  formation of the killer's side with a unit standing within 65 metres of the
-  target, edge to centre. Each formation takes one share, however many of its
-  units qualify, and the killer's formation takes a share as well as the whole.
-  A kill no unit made with no one to share it goes to every formation of the
-  killer's side that may take experience. A summon takes no share and is not
-  counted among those that do.
-- **A hit that deals nothing hit no one.** A skill's hit goes on to take life
-  and to be counted only if it deals at least 1: an Incendiary Bomb's shell,
-  which deals nothing and leaves only its fire, does not make its Hound's
-  formation one that hit the target, and a unit the fire then kills with no
-  formation near counts for every formation of the Hound's side.
-  A beam's blow is no different: a Steel Ball's first blow, its ramp's
-  multiplier truncated to nothing, deals nothing, and a Steel Ball that turns
-  to another target after it is not one that hit the first.
-- **A kill with no owner at all counts for the dead one's enemies.** An air
-  drop's hit has no owner, and the side it counts for is the one the dead unit
-  fought, whichever side dropped it: a Vulcan landing among its own side's
-  Crawlers hands their experience to the other side.
-  Its own life loss also goes through `FightCalculator.CalculateHitActorDamage`
-  and `ExpSystem.OnActorHitted`; a landing that kills the summon shares its
-  experience with its enemies as well.
-- **A kill by the dead one's own side shares with its enemies.** Where the hit
-  is of the target's own side, the pool's nearby formations are the side's
-  opponents standing within 65 metres of the target, beside every formation
-  that hit it: a Fire Badger its ally's explosion fells hands its experience to
-  the enemies about it. The killer, an exploded unit, is dead and takes nothing.
-- **A unit's own blow taking its life hands out nothing.** The hit of
-  `SuicideEffect` is no side's, and no one takes the Fire Badger's experience
-  as it takes its own life.
-
-"Within 65 metres" is asked of the side's unit quadtree first, for a square 65
-metres wide around the target. The tree answers with whole nodes, so a unit is
-found or missed depending on how the side's tree has split: once a side has
-twenty units, one standing well within 65 metres can be missed. A unit found is
-then held to the circle, and a unit found need not be alive, only still in the
-tree.
-
-## An officer's rate
-
-An officer's `exp_rate`, Smart Marksman's `+0.75` say, multiplies every gain
-of the formations of the units it reaches: what a kill hands its killer and
-what it shares out alike. A Marksman whose first kill hands it 8 takes 14 with
-Smart Marksman held, and a share of 4 is 7. A formation it does not reach gains
-what it would without it.
-
-The rate is the formation's, not a unit's. The officer writes it onto the
-unit's card, where enhancements sum and impairments compound as on a unit,
-and the card hands both halves to its formation. Each gain is then the amount
-times `(1 + enhancement) × remaining`, and the bar still caps it; the bar
-itself is the table's whatever the rate.
-
-## A technology's rate
-
-A technology's `exp_rate`, Machine Learning's `+1` on the Vortex, lands on the
-unit instead, as its own `MechDataChangeFloatRate.ExpChangeRate`: a technology
-is not one of the sources that write a card. Each gain takes it beside the
-card's, as `(1 + card enhancement + unit enhancement) × card remaining × unit
-remaining`. The unit is the killer for what a kill hands it, and the
-formation's first unit for a share, which is handed no unit; a formation's
-units are one type with one side's technologies, so each answers the same
-rate. A unit whose technologies are switched off answers none. Machine
-Learning doubles the Vortex formation's gains and leaves every other
-formation's as they are.
-
-No gain carries a formation past its bar, and one that brings it within 43
-raw of its bar, `FPoint.Min`'s tolerance, brings it to its bar exactly. A
-full formation takes no share,
-though a share is still set aside for it when it stands near. As the fight
-ends, each formation's experience is cut down to a whole number, and that is
-what the formation carries into the next round.
-
-## Evidence
-
-### Recorded
-
-- Forced timeout keeps fractional experience in the last combat snapshot
-  and cuts it from the separate settlement, preserving whole experience
-  and the no-gain sentinel: `tests/production/captured-owner-current-side.yaml`.
-- What a kill hands out and to whom, as the section above states it: every
-  formation's experience is in each recording's hash, and the
-  simulator reproduces it tick by tick in every fight the topics pin, which
-  every unit's directory, `tests/marksman/` among them, and the other
-  topics' hold.
-- A missile's kill, which no unit made and no one else shares, goes to every
-  formation of the missile's side: `tests/missile/crawlers.yaml`.
-- An air drop's kills count for the dead ones' enemies, its own side's dead
-  included, and a summon's own kills leave its side's formations their whole
-  share: `tests/battle_skill/rhino-drop.yaml`,
-  `tests/battle_skill/vulcans-descent.yaml`.
-- A summon killed by its own landing damage hands its experience to the
-  opposing formations: `tests/missile/dead-airdrop-trigger.yaml`.
-- A Fire Badger an ally's explosion fells hands its pool to every formation
-  that hit it and to the enemies within 65 metres of it, and one that took its
-  own life hands out nothing: `tests/extra_weapon/scorching-charge.yaml`,
-  `tests/extra_weapon/scorching-charge-survivor.yaml`.
-- An officer's experience rate multiplies its formation's every gain, the
-  whole and the share, and no other formation's, and leaves the bar the table's:
-  `tests/modifier/officer-exp-rate-marksman.yaml`,
-  `tests/modifier/officer-exp-rate-arclight.yaml`, against
-  `tests/modifier/officer-exp-rate-none.yaml`.
-- A technology's experience rate multiplies its unit's formation's gains and
-  no other formation's: `tests/modifier/technology-exp-rate.yaml`, where
-  the Vortex ends with 112 and with 56 without Machine Learning.
-- A kill that brings a formation within 4 raw of its bar brings it to the
-  bar: `tests/corpus/201370830-r5.yaml`, tick 403.
-- A Steel Ball whose beam dealt the Crawler it then left nothing takes no
-  share of it: `tests/corpus/201477097-r4.yaml`, tick 715, where only
-  the killer's formation takes the Crawler's pool.
-
-### Replayed
-
-- A unit an Incendiary Bomb's fire kills is shared by no formation the shell
-  struck: `mct corpus verify` fights round 5 of replay
-  201371791 as the match says only with the shell's hit left uncounted.
-
-- A formation ends the fight on its experience cut down to a whole number, and
-  opens the next round holding it: `mct corpus match` with `--recordings`
-  converts every recorded round of the corpus to its fight document and
-  compares each unit's `exp` with the next state in the match document. The
-  corpus includes fights that ran out of time, whose recordings end before the
-  cut, and the fractions they end on are cut down.
-
-### Read
-
-- The list a bar is read from is `[0, upgradeLv2, …, upgradeLv9]`, indexed by
-  level, and the index is clamped to its last entry: `MechExpData.PreProcess`,
-  `MechExpData.GetUpgradeExp`, `MechExpData.upgradeLv2`.
-- A unit's bar is the entry for the level above its own:
-  `UnitSystem.ChangeLevel`, `UnitUtility.GetUpgradeExp`,
-  `CardData.GetUpgradeExp`.
-- A full bar is kept as a state: `MechTeam.hasEnterMaxExp`, `MechTeam.IsExpMax`,
-  `CardElement.IsExpMax`.
-- A unit's bar is the table's entry unless its data set holds an
-  `UpgradeExp`, which then replaces it: `CardElement.GetNextLevelExp`.
-- A full unit takes no share of a fight's experience: `ExpSystem.IsValidOwner`.
-- A kill's experience, the killer's whole and the shared pool:
-  `ExpSystem.OnActorHitted`, `ExpSystem.DoCalculateExp`, `Config.assistKillExpRate`.
-- The air drop's self-hit reaches the experience system too:
-  `SupportUnitCreator.PerformAirDropDamage`,
-  `FightCalculator.CalculateHitActorDamage`, `ExpSystem.OnActorHitted`.
-- A hit under 1 stops before the calculator and is never heard of:
-  `DamagePerformer.PerformHitTargetEffect`,
-  `FightCalculator.PerformHitTargetEffect`, `ExpSystem.OnActorHitted`.
-- Who shares it, by attack and by distance: `ExpSystem.AddAttackData`,
-  `ExpSystem.AddRangeUnit`, `Config.assistExpRange`, `RectRange.Overlaps`,
-  `FightTeam.CreateQuadtree`; a hit of the target's own group shares with its
-  opponents' units: `ExpSystem.OnActorHitted`, `GroupManager.GetOpponentGroups`.
-- A unit's own blow takes its life from itself: `SuicideEffect.Perform`.
-- The bar caps a gain through `FPoint.Min`, which answers the bar for a sum
-  within 43 raw below it: `MechTeam.AddExp`, `FPoint.Min`.
-- A gain starts from zero and stops at the bar, and is the amount times
-  `(1 + expAddRate + add) × expReduceRate × reduce`, `add` and `reduce` being
-  the unit's own `MechDataChangeFloatRate.ExpChangeRate`, of the killer or,
-  for a share, of the formation's first unit: `MechTeam.AddExp`,
-  `ExpSystem.DoCalculateExp`.
-- A formation's `expAddRate` and `expReduceRate` are its card's
-  `UnitDataChangeFloatRate.ExpChangeRate`, and start at zero and one:
-  `CardElement.RefreshExpRate`, `MechTeam.ChangeExpRate`, `MechTeam..ctor`.
-- A technology's rate reaches the unit and not the card: `TechnologyData`
-  answers `ICommonMechDataChangeDataSource` and not
-  `IUnitDataChangeDataSource`, and `TechnologyData.GetExpChangeRate` answers
-  its entry at the unit's level.
-- `MechTeam.AddExp` reads `FightMech.GetDataFloatAddRate` and
-  `FightMech.GetDataFloatReduceRate` of `MechDataChangeFloatRate.ExpChangeRate`
-  off the unit it is handed, or off `MechTeam.meches`' first when it is handed
-  none, which `ExpSystem.DoCalculateExp` does for a share: `MechTeam.AddExp`.
-- An officer's rate reaches the card and not the unit:
-  `OfficerData.get_ExpChangeRate`, and `OfficerData.GetExpChangeRate`, which
-  answers zero to `MechDataModifer.TryAddCommonData`.
-- What a unit, a tower and a construction hand out: `MechExpData.lootExpLv1`,
-  `FightMech.GetProvideExp`, `FightCrystal.GetProvideExp`,
-  `towerDefaultDatas.exp`.
-- A fight's end cuts experience to a whole number: `BattleSystem.OnFightOver`,
-  `MechTeam.PruneExp`.
-- Intensive Training refuses a full unit: `CS_AddExp.CheckAvaliable`.
-- Every row but Vulcan's follows the formula; `mechcore-tools/python/mct/pack/extract_prices.py`
-  checks it on every row it writes, which it did on this version's table:
-  `MechExpData.upgradeLv2`.
-
-### Not established
-
-- **A hit a unit's own energy shield takes whole.** `DamagePerformer` lets the
-  shield take its part before it asks whether the hit deals at least 1, so
-  such a hit may leave its owner out of the share as a shell that deals
-  nothing does; the simulator counts it, and no recording shows a kill after
-  one.
-- **Intensive Training's refusals in play.** That it refuses a level 9 unit
-  and a full one was observed in the Training Ground on another version; no
-  test pins it.
-- **Intensive Training reaching exactly the table's value.** Every release of
-  it in another version's corpus did, at levels 1 through 4. This version's
-  corpus holds releases of it, but its replay leaves a unit's experience to the
-  fight and compares none: `mct corpus verify`. Levels 5 through 8
-  are unobserved.
-- **When a full bar becomes a level.** A fight stops a formation's gains at
-  its bar; what turns a full bar into the next level after the fight is not
-  read.
-- **What writes a unit's `UpgradeExp`.** Not an officer's `expChangeRate`,
-  which rates the gains and leaves the bar the table's in
-  `tests/modifier/officer-exp-rate-marksman.yaml`; no recording has a
-  bar changed.
-- **An impairment of the rate, and two rates on one card.** Every officer row
-  that carries one is a single enhancement, and the simulator compounds an
-  impairment and sums two enhancements as a card's `DataSet` does without a
-  recording that pins either.
+- 伤害被个人能量护盾完全吸收（扣血为 0）时是否被 `ExpSystem.OnActorHitted` 忽略尚未有实机样本区分。
+- 强化训练对 5–8 级及满级/满槽拒绝的实机夹具，以及战后满槽经验转等级的具体触发点尚未闭环。
+- `UpgradeExp` 覆盖写入源，以及多条/负向经验倍率在同一卡牌上的组合尚无实机样本。
