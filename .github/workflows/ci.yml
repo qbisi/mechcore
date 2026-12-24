@@ -122,8 +122,12 @@ jobs:
         run: |
           cargo check -p mechcore-document --no-default-features
           cargo check -p mechcore-mcfr --no-default-features
+          cargo check -p mechcore-simulation --no-default-features
+          cargo check -p mechcore-simulation --no-default-features --features parallel
           cargo check -p mechcore-engine --no-default-features
+          cargo check -p mechcore-engine --no-default-features --features timeline
           cargo check -p mechcore-engine --no-default-features --features archive,parallel,convert
+          cargo check -p mechcore --no-default-features
 
       - name: Tests (reference pack)
         run: cargo test --workspace

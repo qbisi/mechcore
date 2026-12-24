@@ -134,6 +134,31 @@ impl MechEngine {
         &self.simulation.document.build
     }
 
+    /// Resolves this pack's default map ID for layouts that omit `map_id`,
+    /// preferring the map with the fewest obstacle crystals (breaking ties by
+    /// lowest map ID).
+    #[must_use]
+    pub fn default_map_id(&self) -> Option<i32> {
+        let maps = &self.simulation.document.raw.maps;
+        maps.maps
+            .iter()
+            .min_by_key(|&(&id, name)| {
+                let obstacles = maps.map_data.get(name).map_or(0, |entries| {
+                    entries
+                        .iter()
+                        .filter(|entry| {
+                            matches!(
+                                entry,
+                                mechcore_document::build_catalog::MapBuilding::Crystal { .. }
+                            )
+                        })
+                        .count()
+                });
+                (obstacles, id)
+            })
+            .map(|(&id, _)| id)
+    }
+
     /// Identity and content fingerprint of the loaded pack.
     #[must_use]
     pub fn pack_info(&self) -> PackInfo {

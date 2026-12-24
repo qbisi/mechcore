@@ -38,7 +38,7 @@ rustPlatform.buildRustPackage {
   ];
 
   meta = {
-    description = "Deterministic Mechabellum simulator and recording toolkit";
+    description = "Deterministic battle simulator and recording toolkit";
     homepage = "https://github.com/qbisi/mechcore";
     mainProgram = "mechcore";
     platforms = [

@@ -5,17 +5,18 @@ name: gate
 # master requires; whoever merges, an agent or a person, asks GitHub to merge
 # once the gate is green (`gh pr merge --auto --rebase`), and GitHub does.
 #
-# Runs after ci or docs finishes rather than on the pull request itself, so
-# the answer is taken with the run's result already in hand, and the one of
-# the two that finishes last answers for both. `workflow_run` runs this file
-# as master holds it, whichever workflow woke it, which keeps the write token
-# out of anything a pull request's own branch can change.
+# Runs after ci, docs, mechbench, or mechcore-tools finishes rather than on the
+# pull request itself, so the answer is taken with the run's result already in
+# hand, and whichever finishes last answers for all active workflows.
+# `workflow_run` runs this file as master holds it, whichever workflow woke it,
+# which keeps the write token out of anything a pull request's own branch can
+# change.
 #
 # Every pull request is answered the same way, whether or not it resolves an
 # issue: green checks are the whole answer.
 on:
   workflow_run:
-    workflows: [ci, docs]
+    workflows: [ci, docs, mechbench, mechcore-tools]
     types: [completed]
 
 jobs:
@@ -58,27 +59,35 @@ jobs:
             exit 0
           fi
 
-          # The checks a pull request must pass, by job name: ci's Linux Rust
-          # and fixture jobs, plus docs'. Nix packages run only on master and do
-          # not gate PRs. Every required job runs on every change, so each is
-          # expected rather than discovered: a check that has not appeared yet is
-          # one still to come, not one that was skipped. Adding a job means
-          # adding it here. Only each name's latest run counts, so a re-run
-          # replaces the attempt before it.
+          # Required checks that run on every PR: ci's Linux Rust and fixture
+          # jobs, plus docs'. Nix packages run only on master and do not gate
+          # PRs. Path-filtered checks (`mechbench`'s `rust`/`web` and
+          # `mechcore-tools`) are gated conditionally: when a PR triggers them,
+          # they must finish green before the gate passes; when a PR's paths
+          # skip them, their absence does not block merge. Only each name's
+          # latest run counts, so a re-run replaces the attempt before it.
           expected='["test", "scripts", "docs"]'
-          total=$(jq 'length' <<<"$expected")
+          optional='["rust", "web", "mechcore-tools"]'
           checks=$(gh api "repos/$REPOSITORY/commits/$HEAD_SHA/check-runs?per_page=100" \
             --jq '[.check_runs[]] | group_by(.name) | map(max_by(.id))')
-          failed=$(jq -r --argjson expected "$expected" \
-            '[.[] | select(.name | IN($expected[])) | select(.status == "completed")
-                  | select(.conclusion != "success")] | length' <<<"$checks")
+          failed=$(jq -r --argjson expected "$expected" --argjson optional "$optional" \
+            '[.[] | select(.status == "completed")
+                  | select(
+                      ((.name | IN($expected[])) and .conclusion != "success")
+                      or ((.name | IN($optional[])) and .conclusion != "success" and .conclusion != "skipped")
+                    )] | length' <<<"$checks")
           if [ "$failed" != 0 ]; then
             answer failure "$failed check(s) failed on this commit"
           fi
-          waiting=$(jq -r --argjson expected "$expected" \
+          waiting_expected=$(jq -r --argjson expected "$expected" \
             '[$expected[] as $name | select(any(.[]; .name == $name and .status == "completed") | not)]
              | length' <<<"$checks")
+          waiting_optional=$(jq -r --argjson optional "$optional" \
+            '[.[] | select(.name | IN($optional[])) | select(.status != "completed")] | length' <<<"$checks")
+          waiting=$((waiting_expected + waiting_optional))
           if [ "$waiting" != 0 ]; then
+            total=$(jq -r --argjson expected "$expected" --argjson optional "$optional" \
+              '($expected | length) + ([.[] | select(.name | IN($optional[]))] | length)' <<<"$checks")
             answer pending "$waiting of $total checks not finished"
           fi
 

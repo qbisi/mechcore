@@ -640,10 +640,10 @@ fn checked_pair(
         }
         let mut embedded = reader.layout().clone();
         let mut expected = layout.clone();
-        for layout in [&mut embedded, &mut expected] {
-            layout
-                .map_id
-                .get_or_insert(mechcore_document::layout::DEFAULT_MAP_ID);
+        if let Some(default_map) = engine.default_map_id() {
+            for layout in [&mut embedded, &mut expected] {
+                layout.map_id.get_or_insert(default_map);
+            }
         }
         if let Some(diff) = engine
             .scope(|| mechcore_document::diff::layout_differences(expected, embedded))?

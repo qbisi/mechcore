@@ -22,6 +22,7 @@ use crate::kind::{Conversion, Kind, KindExt};
 use mechcore_engine::{MechEngine, Parallelism, Record, SimulationOptions, SimulationResult};
 
 /// How many unequal leaves to name before counting the rest.
+#[cfg(feature = "convert")]
 const FAILURES_SHOWN: usize = 5;
 
 /// One conversion and the options explicitly supplied by its caller.
@@ -167,7 +168,7 @@ fn validate(request: &Request, from: Kind) -> Result<(), Failure> {
     );
     if request.round.is_some() && !takes_round {
         return Err(Failure::usage(
-            "--round selects one GRBR or match round for layout, fight or mcfr",
+            "--round selects one replay or match round for layout, fight or mcfr",
         ));
     }
     if request.output.is_none() && matches!(request.to, Kind::Grbr | Kind::Match) {
@@ -193,8 +194,8 @@ fn validate(request: &Request, from: Kind) -> Result<(), Failure> {
     Ok(())
 }
 
-/// Each execution consumes the same layout projection. The native game replay
-/// path is prepared separately, without translating its actions into a match.
+/// Each execution consumes the same layout projection. External replay inputs
+/// are prepared separately, without translating their actions into a match.
 fn convert(
     engine: &Arc<MechEngine>,
     request: &Request,
@@ -213,13 +214,21 @@ fn convert(
             match_to_replay(engine, bytes, output.unwrap_or(Path::new("")))
         }
         (_, Kind::Grbr) => {
-            let layout = projected(engine, request, from, bytes)?;
-            layout_to_replay(
-                engine,
-                layout,
-                request.seed,
-                output.unwrap_or(Path::new("")),
-            )
+            #[cfg(feature = "convert")]
+            {
+                let layout = projected(engine, request, from, bytes)?;
+                layout_to_replay(
+                    engine,
+                    layout,
+                    request.seed,
+                    output.unwrap_or(Path::new("")),
+                )
+            }
+            #[cfg(not(feature = "convert"))]
+            {
+                let _ = (engine, request, from, bytes, output);
+                Err(replay_feature_required())
+            }
         }
         (_, Kind::Layout) => written_layout(
             engine,
@@ -317,23 +326,7 @@ fn projected(
             Ok(projected.layout)
         }
         Kind::Mcfr => Ok(engine.open_recording(&request.input)?.layout().clone()),
-        Kind::Grbr => {
-            let selected = engine
-                .scope(|| mechcore_document::record::select_round(bytes, request.round))
-                .map_err(Failure::refused)?;
-            if selected.synthetic {
-                engine
-                    .scope(|| mechcore_document::layout_replay::read(bytes, selected.round))
-                    .map_err(Failure::refused)
-            } else {
-                let converted = engine
-                    .scope(|| {
-                        mechcore_document::convert::document(&engine.catalog().economy, bytes)
-                    })
-                    .map_err(Failure::refused)?;
-                match_layout(engine, converted.yaml.as_bytes(), Some(selected.round))
-            }
-        }
+        Kind::Grbr => projected_replay(engine, request, bytes),
         _ => unreachable!("only battle inputs have a layout projection"),
     }
 }
@@ -351,7 +344,45 @@ fn report<T: Serialize>(value: &T, text: Option<String>) -> Result<Answer, Failu
     })
 }
 
+#[cfg(not(feature = "convert"))]
+fn replay_feature_required() -> Failure {
+    Failure::refused(
+        "external replay conversion requires building mechcore with the `convert` Cargo feature",
+    )
+}
+
+#[cfg(feature = "convert")]
+fn projected_replay(
+    engine: &Arc<MechEngine>,
+    request: &Request,
+    bytes: &[u8],
+) -> Result<mechcore_document::Layout, Failure> {
+    let selected = engine
+        .scope(|| mechcore_document::record::select_round(bytes, request.round))
+        .map_err(Failure::refused)?;
+    if selected.synthetic {
+        engine
+            .scope(|| mechcore_document::layout_replay::read(bytes, selected.round))
+            .map_err(Failure::refused)
+    } else {
+        let converted = engine
+            .scope(|| mechcore_document::convert::document(&engine.catalog().economy, bytes))
+            .map_err(Failure::refused)?;
+        match_layout(engine, converted.yaml.as_bytes(), Some(selected.round))
+    }
+}
+
+#[cfg(not(feature = "convert"))]
+fn projected_replay(
+    _engine: &Arc<MechEngine>,
+    _request: &Request,
+    _bytes: &[u8],
+) -> Result<mechcore_document::Layout, Failure> {
+    Err(replay_feature_required())
+}
+
 /// What a replay was written as, and how much of it the rules predict.
+#[cfg(feature = "convert")]
 #[derive(Serialize)]
 struct MatchReport {
     schema: &'static str,
@@ -369,10 +400,11 @@ struct MatchReport {
     further_unequal: Option<usize>,
 }
 
-/// Reads a native replay and writes the match document it records.
+/// Reads an external replay and writes the match document it records.
+#[cfg(feature = "convert")]
 fn replay_to_match(
     engine: &Arc<MechEngine>,
-    grbr: &[u8],
+    replay: &[u8],
     destination: &Path,
     expanded: bool,
 ) -> Result<Answer, Failure> {
@@ -383,7 +415,7 @@ fn replay_to_match(
         yaml,
         stated,
     } = engine
-        .scope(|| mechcore_document::convert::document(economy, grbr))
+        .scope(|| mechcore_document::convert::document(economy, replay))
         .map_err(Failure::refused)?;
     let deal = engine.scope(|| {
         mechcore_document::opening::verify(economy, &stated).and_then(|opening| {
@@ -449,7 +481,18 @@ fn replay_to_match(
     report(&converted, Some(text))
 }
 
+#[cfg(not(feature = "convert"))]
+fn replay_to_match(
+    _engine: &Arc<MechEngine>,
+    _replay: &[u8],
+    _destination: &Path,
+    _expanded: bool,
+) -> Result<Answer, Failure> {
+    Err(replay_feature_required())
+}
+
 /// The same report, as a person reads it.
+#[cfg(feature = "convert")]
 fn match_text(report: &MatchReport) -> String {
     use std::fmt::Write;
     let mut text = format!(
@@ -475,6 +518,7 @@ fn match_text(report: &MatchReport) -> String {
 }
 
 /// What a match was written as.
+#[cfg(feature = "convert")]
 #[derive(Serialize)]
 struct MatchReplayReport {
     schema: &'static str,
@@ -485,6 +529,7 @@ struct MatchReplayReport {
 }
 
 /// Writes a match back as the replay it converts from.
+#[cfg(feature = "convert")]
 fn match_to_replay(
     engine: &Arc<MechEngine>,
     bytes: &[u8],
@@ -520,7 +565,17 @@ fn match_to_replay(
     report(&written, Some(text))
 }
 
+#[cfg(not(feature = "convert"))]
+fn match_to_replay(
+    _engine: &Arc<MechEngine>,
+    _bytes: &[u8],
+    _destination: &Path,
+) -> Result<Answer, Failure> {
+    Err(replay_feature_required())
+}
+
 /// What a layout was written as.
+#[cfg(feature = "convert")]
 #[derive(Serialize)]
 struct LayoutReplayReport {
     schema: &'static str,
@@ -531,7 +586,7 @@ struct LayoutReplayReport {
 }
 
 /// Writes a replay with one deployment round whose snapshot is the layout.
-/// Compiling it first applies the same checks as the Training Ground.
+#[cfg(feature = "convert")]
 fn layout_to_replay(
     engine: &Arc<MechEngine>,
     layout: mechcore_document::Layout,
@@ -553,7 +608,8 @@ fn layout_to_replay(
         replay: destination.display().to_string(),
         map_id: plan
             .map_id
-            .unwrap_or(mechcore_document::layout::DEFAULT_MAP_ID),
+            .or_else(|| engine.default_map_id())
+            .unwrap_or_default(),
         seed: plan.seed.unwrap_or_default(),
         round: plan.round,
     };
@@ -707,4 +763,18 @@ fn written(
             output.display()
         )),
     )
+}
+
+#[cfg(test)]
+#[cfg(not(feature = "convert"))]
+mod tests {
+    use super::replay_feature_required;
+    use crate::cli::Kind;
+
+    #[test]
+    fn replay_conversion_without_feature_refuses_cleanly() {
+        let error = replay_feature_required();
+        assert_eq!(error.kind(), Kind::Refused);
+        assert!(error.reason().contains("convert"));
+    }
 }
