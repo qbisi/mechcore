@@ -6,7 +6,11 @@ rust-version.workspace = true
 
 [features]
 default = ["archive", "parallel", "timeline", "convert"]
-archive = ["mechcore-mcfr/archive", "mechcore-simulation/archive"]
+archive = [
+    "mechcore-document/archive",
+    "mechcore-mcfr/archive",
+    "mechcore-simulation/archive",
+]
 parallel = ["mechcore-simulation/parallel"]
 timeline = ["dep:blake3"]
 convert = ["mechcore-document/convert"]

@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::pack::{
-    PackKind, PackManifest, canonicalize_pack_dir, ensure_overlay_non_empty, merge_json_patch,
+    PackKind, PackManifest, PackSource, ensure_overlay_non_empty, merge_json_patch,
     validate_relative_path,
 };
 
@@ -710,7 +710,7 @@ impl LoadedAssets {
         base_dir: impl AsRef<Path>,
         overlay_dirs: &[impl AsRef<Path>],
     ) -> Result<Option<Self>, String> {
-        let layers = collect_pack_layers(base_dir.as_ref(), overlay_dirs)?;
+        let mut layers = collect_pack_layers(base_dir.as_ref(), overlay_dirs)?;
         if !layers
             .iter()
             .any(|(manifest, _)| manifest.assets_manifest.is_some())
@@ -721,12 +721,12 @@ impl LoadedAssets {
         let mut merged_manifest = Value::Object(Map::new());
         let mut merged_i18n: BTreeMap<String, Value> = BTreeMap::new();
         let mut pack_roots: BTreeMap<String, PathBuf> = BTreeMap::new();
-        let mut asset_boundaries: BTreeMap<String, PathBuf> = BTreeMap::new();
+        let mut asset_boundaries: BTreeMap<String, AssetBoundary> = BTreeMap::new();
 
-        for (pack_manifest, root) in &layers {
+        for (pack_manifest, source) in &mut layers {
             merge_asset_layer(
                 pack_manifest,
-                root,
+                source,
                 &mut merged_manifest,
                 &mut merged_i18n,
                 &mut pack_roots,
@@ -735,7 +735,7 @@ impl LoadedAssets {
         }
 
         let loaded = finalize_loaded_assets(merged_manifest, merged_i18n, pack_roots)?;
-        loaded.verify_disk_files(&asset_boundaries)?;
+        loaded.verify_source_files(&asset_boundaries, &layers)?;
         Ok(Some(loaded))
     }
 
@@ -825,22 +825,19 @@ impl LoadedAssets {
         Ok(())
     }
 
-    fn verify_disk_files(
+    fn verify_source_files(
         &self,
-        asset_boundaries: &BTreeMap<String, PathBuf>,
+        asset_boundaries: &BTreeMap<String, AssetBoundary>,
+        #[cfg_attr(not(feature = "archive"), allow(unused_variables))] layers: &[(
+            PackManifest,
+            PackSource,
+        )],
     ) -> Result<(), String> {
         let mut missing_error: Option<String> = None;
         self.manifest.visit_asset_refs(|field_path, asset_ref| {
             if missing_error.is_some() {
                 return;
             }
-            let Some(root) = self.pack_roots.get(&asset_ref.pack_id) else {
-                missing_error = Some(format!(
-                    "asset `{field_path}` references unknown source pack {:?}",
-                    asset_ref.pack_id
-                ));
-                return;
-            };
             let Some(boundary) = asset_boundaries.get(&asset_ref.pack_id) else {
                 missing_error = Some(format!(
                     "asset `{field_path}` missing containment boundary for pack {:?}",
@@ -848,10 +845,45 @@ impl LoadedAssets {
                 ));
                 return;
             };
-            let full_path = root.join(&asset_ref.path);
             let ctx = format!("asset `{field_path}` in pack {:?}", asset_ref.pack_id);
-            if let Err(error) = resolve_contained_file(boundary, &full_path, &ctx) {
-                missing_error = Some(error);
+            match boundary {
+                AssetBoundary::Dir { root, asset_dir } => {
+                    let full_path = root.join(&asset_ref.path);
+                    if let Err(error) = resolve_contained_file(asset_dir, &full_path, &ctx) {
+                        missing_error = Some(error);
+                    }
+                }
+                #[cfg(feature = "archive")]
+                AssetBoundary::Archive { manifest_dir_rel } => {
+                    let Some((_, source)) = layers
+                        .iter()
+                        .find(|(manifest, _)| manifest.id == asset_ref.pack_id)
+                    else {
+                        missing_error = Some(format!(
+                            "asset `{field_path}` references unknown source pack {:?}",
+                            asset_ref.pack_id
+                        ));
+                        return;
+                    };
+                    let rel = Path::new(&asset_ref.path);
+                    if !manifest_dir_rel.as_os_str().is_empty()
+                        && !rel.starts_with(manifest_dir_rel)
+                    {
+                        missing_error = Some(format!(
+                            "{ctx}: path {} escapes allowed directory {}",
+                            rel.display(),
+                            manifest_dir_rel.display()
+                        ));
+                        return;
+                    }
+                    if !source.has_file(rel) {
+                        missing_error = Some(format!(
+                            "missing asset file for {ctx}: {} in {}",
+                            rel.display(),
+                            source.path().display()
+                        ));
+                    }
+                }
             }
         });
         if let Some(error) = missing_error {
@@ -1034,16 +1066,93 @@ fn resolve_contained_file(
     Ok(canonical_target)
 }
 
+enum AssetBoundary {
+    Dir {
+        root: PathBuf,
+        asset_dir: PathBuf,
+    },
+    #[cfg(feature = "archive")]
+    Archive {
+        manifest_dir_rel: PathBuf,
+    },
+}
+
+/// Validates a standalone pack or overlay source's `assets_manifest` (if
+/// declared), returning `Ok(true)` when assets are present and valid.
+#[cfg(feature = "archive")]
+pub(crate) fn validate_single_source_assets(
+    source: &mut PackSource,
+    manifest: &PackManifest,
+) -> Result<bool, String> {
+    if manifest.assets_manifest.is_none() {
+        return Ok(false);
+    }
+    let mut merged_manifest = Value::Object(Map::new());
+    let mut merged_i18n: BTreeMap<String, Value> = BTreeMap::new();
+    let mut pack_roots: BTreeMap<String, PathBuf> = BTreeMap::new();
+    let mut asset_boundaries: BTreeMap<String, AssetBoundary> = BTreeMap::new();
+    merge_asset_layer(
+        manifest,
+        source,
+        &mut merged_manifest,
+        &mut merged_i18n,
+        &mut pack_roots,
+        &mut asset_boundaries,
+    )?;
+    let loaded = finalize_loaded_assets(merged_manifest, merged_i18n, pack_roots)?;
+    let mut missing_error: Option<String> = None;
+    loaded.manifest.visit_asset_refs(|field_path, asset_ref| {
+        if missing_error.is_some() {
+            return;
+        }
+        let Some(boundary) = asset_boundaries.get(&asset_ref.pack_id) else {
+            return;
+        };
+        let ctx = format!("asset `{field_path}` in pack {:?}", asset_ref.pack_id);
+        match boundary {
+            AssetBoundary::Dir { root, asset_dir } => {
+                if let Err(error) =
+                    resolve_contained_file(asset_dir, &root.join(&asset_ref.path), &ctx)
+                {
+                    missing_error = Some(error);
+                }
+            }
+            AssetBoundary::Archive { manifest_dir_rel } => {
+                let rel = Path::new(&asset_ref.path);
+                if !manifest_dir_rel.as_os_str().is_empty() && !rel.starts_with(manifest_dir_rel) {
+                    missing_error = Some(format!(
+                        "{ctx}: path {} escapes allowed directory {}",
+                        rel.display(),
+                        manifest_dir_rel.display()
+                    ));
+                    return;
+                }
+                if !source.has_file(rel) {
+                    missing_error = Some(format!(
+                        "missing asset file for {ctx}: {} in {}",
+                        rel.display(),
+                        source.path().display()
+                    ));
+                }
+            }
+        }
+    });
+    if let Some(error) = missing_error {
+        return Err(error);
+    }
+    Ok(true)
+}
+
 fn collect_pack_layers(
     base_dir: &Path,
     overlay_dirs: &[impl AsRef<Path>],
-) -> Result<Vec<(PackManifest, PathBuf)>, String> {
-    let base_dir = canonicalize_pack_dir(base_dir)?;
-    let base_manifest = PackManifest::from_dir(&base_dir)?;
+) -> Result<Vec<(PackManifest, PackSource)>, String> {
+    let mut base_source = PackSource::open(base_dir)?;
+    let base_manifest = PackManifest::from_source(&mut base_source)?;
     if base_manifest.kind != PackKind::Pack {
         return Err(format!(
             "{}: expected base pack (`kind: \"pack\"`), found `kind: \"overlay\"`",
-            base_dir.display()
+            base_source.path().display()
         ));
     }
 
@@ -1051,15 +1160,15 @@ fn collect_pack_layers(
     let mut seen_ids = BTreeSet::new();
     seen_ids.insert(base_manifest.id.clone());
     let base_id = base_manifest.id.clone();
-    layers.push((base_manifest, base_dir));
+    layers.push((base_manifest, base_source));
 
     for overlay_ref in overlay_dirs {
-        let overlay_dir = canonicalize_pack_dir(overlay_ref.as_ref())?;
-        let overlay_manifest = PackManifest::from_dir(&overlay_dir)?;
+        let mut overlay_source = PackSource::open(overlay_ref.as_ref())?;
+        let overlay_manifest = PackManifest::from_source(&mut overlay_source)?;
         if overlay_manifest.kind != PackKind::Overlay {
             return Err(format!(
                 "{}: expected overlay pack (`kind: \"overlay\"`), found `kind: \"pack\"`",
-                overlay_dir.display()
+                overlay_source.path().display()
             ));
         }
         if let Some(expected_base) = &overlay_manifest.extends
@@ -1076,19 +1185,19 @@ fn collect_pack_layers(
                 overlay_manifest.id
             ));
         }
-        ensure_overlay_non_empty(&overlay_dir, &overlay_manifest)?;
-        layers.push((overlay_manifest, overlay_dir));
+        ensure_overlay_non_empty(&overlay_source, &overlay_manifest)?;
+        layers.push((overlay_manifest, overlay_source));
     }
     Ok(layers)
 }
 
 fn merge_asset_layer(
     pack_manifest: &PackManifest,
-    root: &Path,
+    source: &mut PackSource,
     merged_manifest: &mut Value,
     merged_i18n: &mut BTreeMap<String, Value>,
     pack_roots: &mut BTreeMap<String, PathBuf>,
-    asset_boundaries: &mut BTreeMap<String, PathBuf>,
+    asset_boundaries: &mut BTreeMap<String, AssetBoundary>,
 ) -> Result<(), String> {
     let Some(manifest_rel_raw) = &pack_manifest.assets_manifest else {
         return Ok(());
@@ -1098,48 +1207,68 @@ fn merge_asset_layer(
         .parent()
         .map(Path::to_path_buf)
         .unwrap_or_default();
-    let manifest_path = root.join(&manifest_rel);
-    let canonical_manifest = resolve_contained_file(
-        root,
-        &manifest_path,
-        &format!("`assets_manifest` in pack {:?}", pack_manifest.id),
-    )?;
-    let asset_boundary =
-        fs::canonicalize(manifest_path.parent().unwrap_or(root)).map_err(|error| {
-            format!(
-                "cannot resolve assets directory for pack {:?}: {error}",
-                pack_manifest.id
-            )
-        })?;
-    if !asset_boundary.starts_with(root) {
-        return Err(format!(
-            "`assets_manifest` directory {} escapes pack root {}",
-            asset_boundary.display(),
-            root.display()
-        ));
-    }
 
-    let text = fs::read_to_string(&canonical_manifest)
-        .map_err(|error| format!("cannot read {}: {error}", canonical_manifest.display()))?;
-    let mut layer_value: Value = serde_json::from_str(&text)
-        .map_err(|error| format!("invalid JSON in {}: {error}", canonical_manifest.display()))?;
-    validate_layer_schema_version(&layer_value)
-        .map_err(|error| format!("{}: {error}", canonical_manifest.display()))?;
+    let (text, boundary, label) = match source {
+        PackSource::Dir(root) => {
+            let manifest_path = root.join(&manifest_rel);
+            let canonical_manifest = resolve_contained_file(
+                root,
+                &manifest_path,
+                &format!("`assets_manifest` in pack {:?}", pack_manifest.id),
+            )?;
+            let asset_boundary =
+                fs::canonicalize(manifest_path.parent().unwrap_or(root)).map_err(|error| {
+                    format!(
+                        "cannot resolve assets directory for pack {:?}: {error}",
+                        pack_manifest.id
+                    )
+                })?;
+            if !asset_boundary.starts_with(root.as_path()) {
+                return Err(format!(
+                    "`assets_manifest` directory {} escapes pack root {}",
+                    asset_boundary.display(),
+                    root.display()
+                ));
+            }
+            let text = fs::read_to_string(&canonical_manifest).map_err(|error| {
+                format!("cannot read {}: {error}", canonical_manifest.display())
+            })?;
+            let label = canonical_manifest.display().to_string();
+            let boundary = AssetBoundary::Dir {
+                root: root.clone(),
+                asset_dir: asset_boundary,
+            };
+            (text, boundary, label)
+        }
+        #[cfg(feature = "archive")]
+        PackSource::Archive(archive) => {
+            let text = archive.read_text(&manifest_rel)?;
+            let label = format!("{} ({})", manifest_rel.display(), archive.path().display());
+            let boundary = AssetBoundary::Archive {
+                manifest_dir_rel: manifest_dir_rel.clone(),
+            };
+            (text, boundary, label)
+        }
+    };
 
-    merge_disk_i18n_layer(
-        root,
-        &asset_boundary,
+    let mut layer_value: Value =
+        serde_json::from_str(&text).map_err(|error| format!("invalid JSON in {label}: {error}"))?;
+    validate_layer_schema_version(&layer_value).map_err(|error| format!("{label}: {error}"))?;
+
+    merge_source_i18n_layer(
+        source,
+        &boundary,
         &manifest_dir_rel,
         &layer_value,
         merged_i18n,
     )
-    .map_err(|error| format!("{}: {error}", canonical_manifest.display()))?;
+    .map_err(|error| format!("{label}: {error}"))?;
     rebase_manifest_value(&mut layer_value, &pack_manifest.id, &manifest_dir_rel)
-        .map_err(|error| format!("{}: {error}", canonical_manifest.display()))?;
+        .map_err(|error| format!("{label}: {error}"))?;
 
     merge_json_patch(merged_manifest, layer_value);
-    pack_roots.insert(pack_manifest.id.clone(), root.to_path_buf());
-    asset_boundaries.insert(pack_manifest.id.clone(), asset_boundary);
+    pack_roots.insert(pack_manifest.id.clone(), source.path().to_path_buf());
+    asset_boundaries.insert(pack_manifest.id.clone(), boundary);
     Ok(())
 }
 
@@ -1170,9 +1299,9 @@ fn validate_layer_schema_version(value: &Value) -> Result<(), String> {
     Ok(())
 }
 
-fn merge_disk_i18n_layer(
-    pack_root: &Path,
-    asset_boundary: &Path,
+fn merge_source_i18n_layer(
+    source: &mut PackSource,
+    boundary: &AssetBoundary,
     manifest_dir_rel: &Path,
     layer_value: &Value,
     merged_i18n: &mut BTreeMap<String, Value>,
@@ -1180,14 +1309,33 @@ fn merge_disk_i18n_layer(
     merge_i18n_layer_with(layer_value, merged_i18n, |locale, rel_raw| {
         let field = format!("i18n.{locale}");
         let rebased = rebase_relative_path(&field, manifest_dir_rel, rel_raw)?;
-        let full_path = pack_root.join(&rebased);
-        let canonical = resolve_contained_file(asset_boundary, &full_path, &field)?;
-        let text = fs::read_to_string(&canonical)
-            .map_err(|error| format!("cannot read i18n file {}: {error}", canonical.display()))?;
+        let (text, label) = match (source.path().to_path_buf(), boundary) {
+            (_, AssetBoundary::Dir { root, asset_dir }) => {
+                let full_path = root.join(&rebased);
+                let canonical = resolve_contained_file(asset_dir, &full_path, &field)?;
+                let text = fs::read_to_string(&canonical).map_err(|error| {
+                    format!("cannot read i18n file {}: {error}", canonical.display())
+                })?;
+                (text, canonical.display().to_string())
+            }
+            #[cfg(feature = "archive")]
+            (archive_path, AssetBoundary::Archive { manifest_dir_rel }) => {
+                let rel = Path::new(&rebased);
+                if !manifest_dir_rel.as_os_str().is_empty() && !rel.starts_with(manifest_dir_rel) {
+                    return Err(format!(
+                        "{field}: path {} escapes allowed directory {}",
+                        rel.display(),
+                        manifest_dir_rel.display()
+                    ));
+                }
+                let text = source.read_text(rel)?;
+                (text, format!("{rebased} ({})", archive_path.display()))
+            }
+        };
         let locale_value: Value = serde_json::from_str(&text)
-            .map_err(|error| format!("invalid JSON in {}: {error}", canonical.display()))?;
+            .map_err(|error| format!("invalid JSON in {label}: {error}"))?;
         if !locale_value.is_object() {
-            return Err(format!("{}: expected a JSON object", canonical.display()));
+            return Err(format!("{label}: expected a JSON object"));
         }
         Ok(locale_value)
     })

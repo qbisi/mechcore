@@ -316,3 +316,284 @@ for line in sys.stdin:
     assert_eq!(reply["actions"][0]["type"], "buy_unit");
     assert_eq!(reply["actions"][0]["name"], "sniper");
 }
+
+fn mechcore_with_store(store: &Path) -> Command {
+    let mut cmd = mechcore_no_pack();
+    cmd.env("MECHCORE_PACK_HOME", store);
+    cmd.env_remove("MECHCORE_PACK_SOURCES");
+    cmd
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn pack_bundle_inspect_store_sources_and_mpack_overlays_work_end_to_end() {
+    let tmp = TempDir::new().unwrap();
+    let store = tmp.path().join("store");
+    let ref_dir = reference_pack();
+    let mpack_path = tmp.path().join("reference-1.0.0.mpack");
+    let layout_path = tmp.path().join("ref.yaml");
+    fs::write(&layout_path, REFERENCE_LAYOUT).unwrap();
+
+    // 1. Missing logical reference in empty store fails closed (exit 2, no CWD fallback).
+    let missing = mechcore_with_store(&store)
+        .args(["--pack", "reference", "verify"])
+        .arg(&layout_path)
+        .output()
+        .unwrap();
+    assert_eq!(missing.status.code(), Some(2));
+    let missing_err: Value = serde_json::from_slice(&missing.stderr).unwrap();
+    assert_eq!(missing_err["kind"], "usage");
+
+    // 2. Bundle reference pack directory -> .mpack and inspect it.
+    let bundle_out = mechcore_with_store(&store)
+        .args(["pack", "bundle"])
+        .arg(&ref_dir)
+        .arg("-o")
+        .arg(&mpack_path)
+        .output()
+        .unwrap();
+    assert!(
+        bundle_out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&bundle_out.stderr)
+    );
+    let bundle_json: Value = serde_json::from_slice(&bundle_out.stdout).unwrap();
+    assert_eq!(bundle_json["schema"], "mechcore.pack-bundle");
+    assert_eq!(bundle_json["id"], "reference");
+    assert_eq!(bundle_json["version"], "1.0.0");
+    let sha256 = bundle_json["sha256"].as_str().unwrap().to_owned();
+    let fingerprint = bundle_json["fingerprint"].as_str().unwrap().to_owned();
+    assert_eq!(sha256.len(), 64);
+    assert_eq!(fingerprint.len(), 64);
+
+    let inspect_out = mechcore_with_store(&store)
+        .args(["pack", "inspect"])
+        .arg(&mpack_path)
+        .output()
+        .unwrap();
+    assert!(
+        inspect_out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&inspect_out.stderr)
+    );
+    let inspect_json: Value = serde_json::from_slice(&inspect_out.stdout).unwrap();
+    assert_eq!(inspect_json["fingerprint"], fingerprint);
+    assert_eq!(inspect_json["has_assets"], true);
+
+    // 3. Direct `--pack <file.mpack>` verify works without installing into store.
+    let direct_verify = mechcore_with_store(&store)
+        .arg("--pack")
+        .arg(&mpack_path)
+        .arg("verify")
+        .arg(&layout_path)
+        .output()
+        .unwrap();
+    assert!(
+        direct_verify.status.success(),
+        "{}",
+        String::from_utf8_lossy(&direct_verify.stderr)
+    );
+
+    // 4. Direct `pack add` with mismatched --sha256 is refused.
+    let bad_sha = "0".repeat(64);
+    let bad_install = mechcore_with_store(&store)
+        .args(["pack", "add", "--sha256", &bad_sha])
+        .arg(&mpack_path)
+        .output()
+        .unwrap();
+    assert_eq!(bad_install.status.code(), Some(3));
+
+    // 5. Static source registry (`file://.../index.json`): add, list, available, install.
+    let mpack_url = format!("file://{}", mpack_path.display());
+    let index_path = tmp.path().join("index.json");
+    fs::write(
+        &index_path,
+        serde_json::to_string_pretty(&json!({
+            "schema_version": 1,
+            "generated_at": "2026-12-25T00:00:00Z",
+            "packs": [{
+                "id": "reference",
+                "version": "1.0.0",
+                "compat_build": "1.0.0",
+                "kind": "pack",
+                "capabilities": ["builtin_v1"],
+                "fingerprint": fingerprint,
+                "url": mpack_url,
+                "sha256": sha256,
+                "size_bytes": bundle_json["size_bytes"]
+            }]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let index_url = format!("file://{}", index_path.display());
+
+    let src_add = mechcore_with_store(&store)
+        .args(["pack", "source", "add", "local-repo", &index_url])
+        .output()
+        .unwrap();
+    assert!(
+        src_add.status.success(),
+        "{}",
+        String::from_utf8_lossy(&src_add.stderr)
+    );
+    let src_add_json: Value = serde_json::from_slice(&src_add.stdout).unwrap();
+    assert_eq!(src_add_json["source"]["cached"], true);
+    assert_eq!(src_add_json["source"]["pack_count"], 1);
+
+    let avail_before = mechcore_with_store(&store)
+        .args(["pack", "list", "--available"])
+        .output()
+        .unwrap();
+    assert!(avail_before.status.success());
+    let avail_json: Value = serde_json::from_slice(&avail_before.stdout).unwrap();
+    assert_eq!(avail_json["packs"][0]["id"], "reference");
+    assert_eq!(avail_json["packs"][0]["installed"], false);
+
+    // Add a second source offering the same pack -> multi-source ambiguity fails closed!
+    let src_add_2 = mechcore_with_store(&store)
+        .args(["pack", "source", "add", "mirror-repo", &index_url])
+        .output()
+        .unwrap();
+    assert!(src_add_2.status.success());
+
+    let ambiguous = mechcore_with_store(&store)
+        .args(["pack", "add", "reference@1.0.0"])
+        .output()
+        .unwrap();
+    assert_eq!(ambiguous.status.code(), Some(3));
+    let amb_err: Value = serde_json::from_slice(&ambiguous.stderr).unwrap();
+    assert!(
+        amb_err["reason"]
+            .as_str()
+            .is_some_and(|r| r.contains("--source")),
+        "{amb_err}"
+    );
+
+    // Disambiguate with --source local-repo -> verifies sha256 + fingerprint and installs!
+    let install_out = mechcore_with_store(&store)
+        .args(["pack", "add", "reference@1.0.0", "--source", "local-repo"])
+        .output()
+        .unwrap();
+    assert!(
+        install_out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&install_out.stderr)
+    );
+    let install_json: Value = serde_json::from_slice(&install_out.stdout).unwrap();
+    assert_eq!(install_json["pack"]["id"], "reference");
+    assert_eq!(install_json["pack"]["source"], "source:local-repo");
+
+    // 6. Now `--pack reference` (logical name) resolves from local Pack Store!
+    let logical_verify = mechcore_with_store(&store)
+        .args(["--pack", "reference", "verify"])
+        .arg(&layout_path)
+        .output()
+        .unwrap();
+    assert!(
+        logical_verify.status.success(),
+        "{}",
+        String::from_utf8_lossy(&logical_verify.stderr)
+    );
+
+    // 7. Bundle & install a pure asset-only overlay .mpack and verify fingerprint stays identical.
+    let asset_overlay_dir = tmp.path().join("hd_skin");
+    fs::create_dir_all(asset_overlay_dir.join("assets/i18n")).unwrap();
+    fs::write(
+        asset_overlay_dir.join("pack.json"),
+        r#"{"schema_version":1,"kind":"overlay","id":"hd-skin","version":"1.0.0","extends":"reference","assets_manifest":"assets/manifest.json"}"#,
+    )
+    .unwrap();
+    fs::write(
+        asset_overlay_dir.join("assets/manifest.json"),
+        r#"{"schema_version":1,"i18n":{"en":"i18n/en.json"}}"#,
+    )
+    .unwrap();
+    fs::write(
+        asset_overlay_dir.join("assets/i18n/en.json"),
+        r#"{"units":{"sniper":{"name":"Eagle Eye"}}}"#,
+    )
+    .unwrap();
+    let overlay_mpack = tmp.path().join("hd-skin-1.0.0.mpack");
+    let ov_bundle = mechcore_with_store(&store)
+        .args(["pack", "bundle"])
+        .arg(&asset_overlay_dir)
+        .arg("-o")
+        .arg(&overlay_mpack)
+        .output()
+        .unwrap();
+    assert!(
+        ov_bundle.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ov_bundle.stderr)
+    );
+    let ov_install = mechcore_with_store(&store)
+        .args(["pack", "add"])
+        .arg(&overlay_mpack)
+        .output()
+        .unwrap();
+    assert!(
+        ov_install.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ov_install.stderr)
+    );
+
+    // Run `rpc initialize` with logical base pack + logical asset-only overlay!
+    let mut rpc = mechcore_with_store(&store)
+        .args(["--pack", "reference", "--overlay", "hd-skin", "rpc"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        let mut stdin = rpc.stdin.take().unwrap();
+        writeln!(
+            stdin,
+            "{}",
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}})
+        )
+        .unwrap();
+    }
+    let rpc_out = rpc.wait_with_output().unwrap();
+    assert!(
+        rpc_out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&rpc_out.stderr)
+    );
+    let init_reply: Value = serde_json::from_slice(&rpc_out.stdout).unwrap();
+    assert_eq!(init_reply["result"]["pack"]["fingerprint"], fingerprint);
+
+    // 8. `pack list` lists both base pack and overlay; `pack remove` removes them cleanly.
+    let list_out = mechcore_with_store(&store)
+        .args(["pack", "list"])
+        .output()
+        .unwrap();
+    assert!(list_out.status.success());
+    let list_json: Value = serde_json::from_slice(&list_out.stdout).unwrap();
+    assert_eq!(list_json["packs"].as_array().unwrap().len(), 2);
+
+    let rm_overlay = mechcore_with_store(&store)
+        .args(["pack", "remove", "--overlay", "hd-skin@1.0.0"])
+        .output()
+        .unwrap();
+    assert!(
+        rm_overlay.status.success(),
+        "{}",
+        String::from_utf8_lossy(&rm_overlay.stderr)
+    );
+    let rm_pack = mechcore_with_store(&store)
+        .args(["pack", "remove", "reference"])
+        .output()
+        .unwrap();
+    assert!(
+        rm_pack.status.success(),
+        "{}",
+        String::from_utf8_lossy(&rm_pack.stderr)
+    );
+    let rm_src = mechcore_with_store(&store)
+        .args(["pack", "source", "remove", "mirror-repo"])
+        .output()
+        .unwrap();
+    assert!(rm_src.status.success());
+}

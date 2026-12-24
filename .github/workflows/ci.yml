@@ -123,6 +123,7 @@ jobs:
       - name: Feature matrix
         run: |
           cargo check -p mechcore-document --no-default-features
+          cargo check -p mechcore-document --no-default-features --features archive
           cargo check -p mechcore-mcfr --no-default-features
           cargo check -p mechcore-simulation --no-default-features
           cargo check -p mechcore-simulation --no-default-features --features parallel

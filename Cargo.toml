@@ -29,8 +29,10 @@ parquet = { version = "59.2.0", default-features = false }
 rayon = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
 tempfile = "3"
 yaml_serde = "0.10"
+zip = { version = "9", default-features = false }
 
 [profile.release]
 codegen-units = 1

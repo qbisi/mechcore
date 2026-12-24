@@ -5,9 +5,10 @@ edition.workspace = true
 rust-version.workspace = true
 
 [features]
-# Replay consumers opt in; consumers of document types alone need no XML reader.
+# Replay and `.mpack` archive consumers opt in; bare document consumers need neither.
 default = []
 convert = ["dep:quick-xml"]
+archive = ["dep:sha2", "dep:tempfile", "dep:zip"]
 # Opt-in tests that load the external `packs/mechabellum/` ModPack.
 mechabellum-tests = []
 
@@ -16,7 +17,10 @@ blake3.workspace = true
 quick-xml = { version = "0.42", features = ["serialize"], optional = true }
 serde.workspace = true
 serde_json.workspace = true
+sha2 = { workspace = true, optional = true }
+tempfile = { workspace = true, optional = true }
 yaml_serde.workspace = true
+zip = { workspace = true, features = ["deflate"], optional = true }
 
 [dev-dependencies]
 tempfile.workspace = true
