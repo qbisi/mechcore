@@ -129,12 +129,11 @@ def check_repeated_paragraphs(paths, fail):
 
 
 # What a rules document may not cite, by docs/README.md's "Evidence a rule may
-# cite": an untracked path, an asset path id or an ISIL line, all of which
-# move between builds or machines.
+# cite": an untracked path or an asset path id, both of which move between
+# builds or machines.
 UNREPRODUCIBLE = (
     (re.compile(r"(?<![\w/.-])work/"), "a path under work/, which is not tracked"),
     (re.compile(r"\bpath[ _]id\b", re.I), "an asset path id, which moves between builds"),
-    (re.compile(r"\bISIL (line )?\d+|@isil:\d+", re.I), "an ISIL line, which moves between builds"),
 )
 
 

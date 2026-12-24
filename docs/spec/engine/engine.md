@@ -13,7 +13,7 @@
 
 与兄弟契约的分工：
 
-- [`cli.md`](../mechcore/cli.md)：定义命令行入口、退出码及有状态的 `game` / `shell` / `query` 操作；
+- [`cli.md`](../mechcore/cli.md)：定义命令行入口、退出码及文件级动词（`verify`、`convert`、`diff`、`query`、`format`、`migrate`）与 `rpc` / `solve` / `arena` 命令表面；
 - [`rpc.md`](../mechcore/rpc.md) 与 [`arena.md`](../mechcore/arena.md)：定义 JSON-RPC 2.0 线路帧协议、并发计算池及 Bot 子进程调度；其底层目录导出、决策校验、有界模拟与对局推进均委托给本契约；
 - [`state.md`](../document/state.md)、[`action.md`](../document/action.md)、[`layout.md`](../document/layout.md)、[`fight.md`](../document/fight.md) 与 [`match.md`](../document/match.md)：定义各类文档形态、14 种决策转移规则与投影语义；
 - [`mcfr.md`](../mcfr/mcfr.md)：定义 MCFR 录制档案结构、对象标识与内容哈希；

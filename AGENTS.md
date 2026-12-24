@@ -27,7 +27,10 @@ together (`cargo build --manifest-path mechcore-tools/Cargo.toml --release`).
 `cfg(target_os = "macos")`. What each CI job checks is in the comments of
 `.github/workflows/ci.yml`.
 
-Run `cargo fmt --all` before committing; CI checks it.
+Run `cargo fmt --all` before committing (plus
+`cargo fmt --manifest-path mechcore-tools/Cargo.toml --all` and
+`cargo fmt --manifest-path apps/mechbench/Cargo.toml --all` when touching those
+workspaces); CI checks formatting.
 
 Master requires the `gate` status, which `.github/workflows/gate.yml` posts
 when every check is green. Pull requests merge by rebase, the only method
@@ -65,14 +68,15 @@ rules hold whoever does it:
   MCFR content hash reads is listed in `crates/mcfr/hashed-content.txt` and
   admitted by `docs/spec/mcfr/mcfr.md`'s rules. A pull request that changes
   that file says which admission condition each changed line meets.
-- **Mirror the build.** Each new function mirrors a build method, and two
-  functions mirroring one method are a divergence. What differs between two
-  owners reaches shared code only through the interface the build uses
-  (`ISkillOwner`, `IAttacker`). A branch on a kind of object in shared code
-  points to where the build branches: an override or a type test. A new
-  variant of a shared type is handled by shared code or refused by name, not
-  handled only on the new kind's path. A divergence the build does not have is
-  a step back even when every recording agrees.
+- **Preserve live-game behavior equivalence.** The simulator must match the
+  pinned build's observable mechanics, execution ordering, and fixed-point
+  semantics, refusing unsupported variants by name rather than approximating
+  them. Avoid duplicating one combat rule across divergent code paths: shared
+  behavior should flow through a single neutral engine primitive, interface,
+  or trigger/effect mechanism rather than ad-hoc per-entity special cases.
+  Internal Rust modules, traits, and types do not need 1:1 Unity/C# class or
+  method names; they are judged by behavioral equivalence, clean
+  composability, and faithful refusal boundaries.
 - **What counts as evidence** for a mechanism or a number is
   `docs/README.md`'s to say, what shows a recording sees a mechanism is
   `tests/README.md`'s, and a rule lands in `docs/rules/` as `docs/README.md`

@@ -136,7 +136,7 @@ mechcore migrate <document.yaml> [--round <n>] [--write] [--expanded] [--report 
 
 ## 错误分类
 
-`mechcore migrate` 复用 [`cli.md#error-taxonomy`](cli.md#error-taxonomy) 的错误对象与退出码：
+`mechcore migrate` 复用 [`cli.md#错误分类`](cli.md#错误分类) 的错误对象与退出码：
 
 | 失败场景 | 错误 `kind` | 退出码 | 说明 |
 | --- | --- | --- | --- |

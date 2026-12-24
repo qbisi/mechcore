@@ -26,9 +26,10 @@ The language rule below governs both.
 
 ## Language
 
-Documents under `docs/` may be written in English or Chinese, with
-specifications migrated in place as they are refactored. Chinese prose uses
-the canonical terms recorded in [`terminology/`](terminology/README.md).
+Specifications under `docs/spec/` are written in Chinese (with `## 范围` first
+and `## 待决问题` last); rules documents under `docs/rules/` may be written in
+English or Chinese. Chinese prose uses the canonical terms recorded in
+[`terminology/`](terminology/README.md).
 
 Code identifiers, YAML fields, action types, and official game entity names
 (units, technologies, cards, commander skills, etc.) keep their English or
@@ -98,7 +99,7 @@ which a reader can reproduce from tracked files and a build:
 
 - **A call chain in the build**, named by class and method:
   `FightingState.Update` calls `FightCoreSystem.TryDstroyTower`. Names survive a
-  new build; ISIL line numbers, addresses and static-field offsets do not, so
+  new build; decompiler line numbers, arm64 addresses and static-field offsets do not, so
   they are not cited. `mct decomp run` makes a build's dump and
   `mct decomp diff` says which declarations changed between two.
 - **A table of the build's data**, named by its object and field:
@@ -285,8 +286,8 @@ is written for.
 ## Worked examples
 
 For a document format spec see [match.md](spec/document/match.md),
-[state.md](spec/document/state.md), and [action.md](spec/document/action.md)
-(Chinese); for an interface contract
+[state.md](spec/document/state.md), and [action.md](spec/document/action.md);
+for an interface contract
 [the CLI](spec/mechcore/cli.md) and its error taxonomy; for
 an algorithm contract [rvo.md](spec/simulation/rvo.md), whose fidelity boundary
 names what it does not cover rather than implying coverage.

@@ -261,7 +261,7 @@ mechcore solve <match.yaml|state.yaml> --side blue|red --bot '<command>' \
 
 ### 1. `mechcore solve` 错误分类
 
-`mechcore solve` 遵循 [`cli.md`](cli.md#error-taxonomy) 的标准错误对象与退出码，所有失败均向 `stderr` 输出一条 `mechcore.error` JSON 且保持 `stdout` 为空：
+`mechcore solve` 遵循 [`cli.md`](cli.md#错误分类) 的标准错误对象与退出码，所有失败均向 `stderr` 输出一条 `mechcore.error` JSON 且保持 `stdout` 为空：
 
 | 失败场景 | 错误 `kind` | 退出码 | 说明 |
 | --- | --- | --- | --- |

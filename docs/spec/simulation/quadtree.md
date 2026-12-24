@@ -1,165 +1,114 @@
-# RVO quadtree
+# RVO 四叉树规范（Quadtree）
 
-## Scope
+## 范围
 
-This contract defines the agent neighbour index that sampled RVO queries, as
-`crates/simulation/src/fight/rvo.rs::NativeQuadtree` implements it. It serves [rvo.md](rvo.md).
+本契约定义采样 RVO 查询所使用的代理近邻空间索引，由 `crates/simulation/src/fight/rvo.rs::NativeQuadtree` 实现，服务于 [rvo.md](rvo.md)。
 
-It is not the target quadtree in `crates/simulation/src/fight/search.rs`, which
-selects attack targets. The two have different data structures, capacities and
-traversal rules, and mixing them up produces plausible wrong answers rather
-than errors.
+本结构与 `crates/simulation/src/fight/search.rs` 中用于索敌的目标四叉树完全独立。两者的节点布局、容量上限与遍历规则各不相同，混用会产生看似合理却错误的结果而非显式报错。
 
-The tree is not merely a query accelerator, which is the reason it has a
-contract at all. Leaf capacity, linked-list insertion order, the reordering a
-split performs, branch visit order and the Q32.32 comparison rules all decide
-which of several equidistant candidates survives into the final twenty
-neighbours. Change any of them and the fight diverges.
+这棵四叉树不只是查询加速器，这正是它必须具备独立规范的原因：叶节点容量、头插链表顺序、分裂时的重排方式、子分支访问顺序以及 Q32.32 容差比较规则共同决定了多个等距候选中哪 20 个最终留存。改动其中任何一项都会引发战斗分歧。
 
-## Data structure
+## 数据结构
 
 ```text
 NativeQuadtree
-  inputs : &[AgentInput]       # the agent array, fixed for this round
-  nodes  : Vec<QuadtreeNode>   # the node array, as long as the native one
-  filled : usize               # nodes in use, the first ones
-  next   : Vec<Option<usize>>  # one singly-linked list entry per agent
+  inputs : &[AgentInput]       # 本轮固定的代理输入数组
+  nodes  : Vec<QuadtreeNode>   # 节点数组，长度与原生保持一致
+  filled : usize               # 当前已使用的前段节点数
+  next   : Vec<Option<usize>>  # 每个代理对应的单向链表后继指针
   bounds : QuadtreeRect
 
 QuadtreeNode
-  child00  # index of the first child; equal to its own index means a leaf
-  head     # index of the first agent in the leaf list
-  count    # agents in the leaf
+  child00  # 首个子节点下标；等于自身下标时表示叶节点
+  head     # 叶节点链表的首代理下标
+  count    # 叶节点计数
   max_speed
 ```
 
-Four children are always appended contiguously in one go, so a node stores only
-`child00` and the rest are `child00 + 1..3`. A branch holds no agents; every
-agent in the tree is in a leaf list.
+四个子节点始终以连续块一次性追加，因此节点只需保存 `child00`，其余三个子节点依次为 `child00 + 1..3`。内部节点不持有代理，树中所有代理都位于叶节点链表内。
 
-The node array's length is state of the fight, not of one tree. It is 16 when
-the fight's simulator is made, and when four more nodes would leave fewer than
-one slot free (`filled + 4 >= length`) it doubles before they are appended. A
-tree starts from the length the previous tree of the fight left, which the
-kernel carries as `QuadtreeCapacity`.
+节点数组的长度属于整场战斗的持久状态而非单棵树的临时状态。战斗初始化时初始长度为 `16`；每当追加四个子节点会导致剩余空槽不足一个（`filled + 4 >= length`）时，在追加前将数组容量翻倍。后续每次建树都沿用上一棵树遗留的长度（内核中以 `QuadtreeCapacity` 维护）。
 
-| Constant | Value | Meaning |
+| 常量 | 取值 | 含义 |
 | --- | ---: | --- |
-| `QUADTREE_LEAF_SIZE` | 15 | the 16th agent inserted into a leaf triggers a split |
-| `QUADTREE_MAX_DEPTH` | 11 | no split happens at or below this depth |
-| `MAX_NEIGHBOURS` | 20 | nearest neighbours one query keeps |
-| `DEFAULT_AGENT_TIME_HORIZON` | 12 s | the speed time window a node's reachable range uses |
+| `QUADTREE_LEAF_SIZE` | `15` | 第 16 个代理插入叶节点时触发分裂 |
+| `QUADTREE_MAX_DEPTH` | `11` | 达到或深于此深度时不再分裂 |
+| `MAX_NEIGHBOURS` | `20` | 单次查询保留的最大近邻数 |
+| `DEFAULT_AGENT_TIME_HORIZON` | `12 s` | 计算节点可达范围所用的速度时间窗口 |
 
-## Two positions
+## 双位置缓冲
 
-Every input carries both:
+每个代理输入同时携带两个位置：
 
-- `tree_position`, the older internal position that `BuildQuadtree` uses;
-- `position`, the current position after BufferSwitch, used as the query centre
-  and for a candidate's real distance.
+- `tree_position`：上一轮缓冲中的旧内部位置，专供 `BuildQuadtree` 建树使用；
+- `position`：`BufferSwitch` 之后的当前位置，专供查询中心与候选真实距离计算使用。
 
-This is deliberate double-buffering, not redundancy. The tree's bounds, its
-quadrant assignment, and the distance computed at query time may come from
-different time slices. In RVO coordinates `y` is world `z`, not height.
+这是刻意的双缓冲设计，而非冗余字段。树的包围盒、象限划分以及查询时的实际距离可能来自不同的时间切片。在 RVO 平面坐标系中，`y` 轴对应世界坐标 `z`，而非高度。
 
-## Bounds and centre
+## 边界与中心
 
-Construction initialises the root bounds from the first agent's
-`tree_position`, then expands in input order using the native `FPoint.Min/Max`.
-An empty input builds no tree, and a query returns an empty set.
+建树时先以首个代理的 `tree_position` 初始化根节点包围盒，再按输入数组顺序调用原生 `FPoint.Min/Max` 逐个扩展。输入为空时不建树，查询直接返回空集。
 
-A rectangle's centre is computed in this operation order:
+矩形中心必须按以下运算顺序计算：
 
 ```text
 center.x = min.x + (max.x - min.x) * 0.5
 center.y = min.y + (max.y - min.y) * 0.5
 ```
 
-It may not be rewritten as `(min + max) / 2`. When the raw width is odd, the two
-truncate differently in Q32.32. `FPoint.Min/Max` returns its second argument for
-values equal within tolerance, so the bounds depend on input order too.
+不得改写为 `(min + max) / 2`：当原始宽度为奇数时，两者在 Q32.32 下的截断结果不同。原生 `FPoint.Min/Max` 在两个参数位于容差内等价时返回第二个参数，因此包围盒结果同样依赖输入顺序。
 
-## Quadrant numbering
+## 象限编号
 
-A quadrant comes from the native tolerance comparison `center < tree_position`.
-A value equal to the centre, or differing by only 43 raw, falls to the low side.
+象限由原生容差比较 `center < tree_position` 决定。等于中心或在 43 个原始刻度（raw）容差范围内的坐标均落入低半区。
 
-| Quadrant | x | y | Formula |
+| 象限 | x | y | 计算式 |
 | ---: | --- | --- | --- |
-| 0 | low | low | `0 + 0` |
-| 1 | low | high | `0 + 1` |
-| 2 | high | low | `2 + 0` |
-| 3 | high | high | `2 + 1` |
+| `0` | 低 | 低 | `0 + 0` |
+| `1` | 低 | 高 | `0 + 1` |
+| `2` | 高 | 低 | `2 + 0` |
+| `3` | 高 | 高 | `2 + 1` |
 
 ```text
-                 y high
+                 y 高
           +---------+---------+
           |    1    |    3    |
           +---------+---------+
           |    0    |    2    |
-          +---------+---------+  x high
+          +---------+---------+  x 高
 ```
 
-## Insertion and splitting
+## 插入与分裂
 
-Agents insert strictly in input array order, which is `Simulator.agents`'
-order. The kernel adds each side's live towers, its live construction
-colliders in position order, then its live interceptors in position order,
-then the map's crystals in the order the [map catalog](../../../catalogs/README.md) lists
-them, then the live units the fight started with by Unit ID, and last the units
-whose agents joined since, in the order they joined (`RvoState.added_units`):
-`DoAddAgents` appends a summon's agent as the summon is made and a travelling
-unit's as it lands, and `List.Remove` keeps the order of the rest. A unit
-landing from travel joins behind every unit of the other side, though its ID
-is lower; replay 201475290's round 3 splits its tree in another order
-otherwise.
+代理严格按输入数组顺序（即原生 `Simulator.agents` 顺序）插入。内核按以下固定次序装配：依次加入各阵营存活能量塔、按位置排序的存活建筑碰撞体、按位置排序的存活拦截装置、按[地图目录](../../../catalogs/README.md)顺序列出的地图水晶、开战时即存在的存活机甲（按开战激活序），最后是战斗中途新增代理的单位，按加入顺序排列（`RvoState.added_units`）：`DoAddAgents` 在召唤创建或侧翼行军单位落地时追加代理，移除时 `List.Remove` 保持剩余元素相对顺序。因此，行军落地单位即使 ID 较小，也排在对方阵营原有全部单位之后，直接影响建树与分裂顺序。
 
-At a leaf:
+在叶节点执行插入时：
 
-1. with `count < 15`, or at depth 11, prepend the new agent to the leaf list
-   and count it;
-2. otherwise append four children, and make the first of them the leaf's
-   `child00`, unless appending them doubled the node array;
-3. walk the leaf's list from its head: prepend each agent into the node
-   `child00 + quadrant` and move the head to the agent it pointed to;
-4. set the leaf's `count` to 0, and continue with the new agent one level
-   deeper: into its quadrant's child, or, when the leaf stayed a leaf, into
-   the same node again.
+1. 若 `count < 15` 或当前深度已达 `11`，将新代理头插（prepend）到该叶节点链表并使 `count` 加一；
+2. 否则追加四个子节点，并且仅在追加操作**未触发节点数组翻倍**时将首子节点下标写入该叶节点的 `child00`；
+3. 从链表头遍历原叶节点链表：按象限将每个代理头插到 `child00 + quadrant` 节点，并将原链头推进至其下一节点；
+4. 将原叶节点 `count` 归零，随后携新代理下降一层继续：进入其象限对应的子节点，或在该叶节点因数组翻倍仍保持为叶节点时再次进入自身。
 
-The depth counts every pass of the loop, so a leaf that stayed a leaf is
-entered again one level deeper. A distributed agent is not counted: `count`
-counts only the agents inserted into the leaf since it was made or last
-distributed.
+深度计数器对循环的每次迭代加一，因此保持为叶节点的节点在再次进入时深度同样递增。分裂重分发的元素不计入目标节点的 `count`：`count` 只统计节点自创建或上次分裂以来直接插入的新代理数。
 
-When the split doubled the array, `child00` is still the leaf's own index, so
-step 3 sends an agent of quadrant 0 back to the leaf itself. The agent is
-prepended to the list whose head it is, pointing to itself, and the head moves
-past it: it leaves the tree. An agent of another quadrant goes to the node that
-many places after the leaf, whatever that node is.
+当分裂触发节点数组翻倍时，`child00` 仍指向该叶节点自身，因此第 3 步会把落入象限 `0` 的代理重新头插回原叶节点自身——使其 `next` 指向自身、链头越过它而脱离树结构；落入其他象限的代理则被写入紧随该叶节点之后对应偏移位置的节点（无论该槽位原为何种节点）。
 
-Prepending reverses order, and a split prepends each item again, reversing it a
-second time. That list order becomes the leaf scan order and therefore fixes
-which equidistant candidate wins. It cannot be replaced by a sorted `Vec` or a
-hash container.
+头插会反转元素顺序，分裂时的再次头插会第二次反转顺序。这条链表顺序就是叶节点的扫描顺序，并直接决定等距候选的胜负，因此不得替换为排序 `Vec` 或哈希容器。
 
-A split still happens when every point coincides and the root bounds have zero
-width and height. Every split then sends the whole list to quadrant 0, which
-holds it with a count of 0, so each level takes fifteen more agents before it
-splits. The splits that double the array lose everything inserted before them.
+即使所有代理坐标重合、根包围盒宽高为零，分裂仍照常发生：每次分裂将整条链表送入 `count` 为 `0` 的象限 `0` 子节点，因此每一层可再容纳 15 个代理才继续分裂；而在分裂触发数组翻倍时，先前已插入该叶链的代理全部脱落。
 
-## Node maximum speed
+## 节点最大速度
 
-After every insertion, `max_speed` is computed bottom-up:
+全部代理插入完成后，自底向上汇总 `max_speed`：
 
-- a leaf takes the maximum `published_calculated_speed` over its members;
-- a branch takes the maximum over its four subtrees, visited 0, 1, 2, 3.
+- 叶节点取其全部成员 `published_calculated_speed` 的最大值；
+- 分支节点按 `0, 1, 2, 3` 顺序取四个子树的最大值。
 
-What aggregates here is each agent's last published solved speed, not this
-round's `desired_speed` or `max_speed`. A building aggregates 0.
+此处汇总的是每个代理上一次已发布的求解速度，而非本轮的 `desired_speed` 或 `max_speed`。建筑的贡献恒为 `0`。
 
-## Query range
+## 查询范围
 
-On entering a node, its coarse reachable distance is computed first:
+进入任一节点时，先计算粗略可达距离：
 
 ```text
 reachable = max((node.max_speed + query.max_speed) * 12,
@@ -168,24 +117,17 @@ reachable = max((node.max_speed + query.max_speed) * 12,
 distance  = min(reachable, current_20th_neighbour_distance)
 ```
 
-The second term does not apply until twenty neighbours are held. This range
-deliberately does not use a candidate's own relative speed or radius. It decides
-only whether a node is worth visiting at all.
+第二项仅在已收满 20 个近邻时生效。该范围刻意不使用单个候选的相对速度或半径，仅用于剪枝判定节点是否值得访问。
 
-### Visiting a branch
+### 访问分支
 
-A branch performs no general rectangle distance test. It asks whether the
-axis-aligned range of radius `distance`, centred on the querying agent's current
-`position`, crosses the node's centre. Children are visited in the fixed order
-0, 1, 2, 3.
+分支节点不做通用矩形距离检测，而是检验以查询代理当前 `position` 为中心、半宽为 `distance` 的轴对齐范围是否跨过节点中心，随后严格按 `0, 1, 2, 3` 固定顺序访问相交子象限。
 
-After each subtree, if twenty neighbours are held, the current twentieth
-distance narrows `distance` for the remaining branches. A candidate found in an
-earlier branch can therefore stop a later branch from being visited at all.
+每遍历完一个子树，若已持有 20 个近邻，就用当前第 20 近邻距离收紧 `distance` 并用于后续分支。因此先访问分支中发现的候选可能直接剪枝掉后续分支。
 
-### Scanning a leaf
+### 扫描叶节点
 
-A leaf is scanned `head -> next`, filtering in order:
+叶节点沿 `head -> next` 链表扫描，按序过滤：
 
 ```text
 candidate.key != query.key
@@ -194,102 +136,54 @@ query.collides_with & candidate.layer != 0
 distance_squared(candidate.position, query.position) < leaf_range_squared
 ```
 
-Distance uses both sides' current `position`, never their `tree_position`. A
-surviving candidate is inserted in ascending distance and only the first twenty
-are kept. The distance comparison is the strict native tolerance comparison, and
-an equidistant item is appended after the equidistant items already there.
+距离计算始终使用双方的当前 `position`，绝不使用 `tree_position`。通过过滤的候选按距离升序插入结果集并截断保留前 20 项。距离比较采用原生严格容差比较；等距候选一律插在已有等距项之后。
 
-`leaf_range_squared` is computed once, on entering the leaf. Even if the scan
-fills twenty neighbours partway through and updates the twentieth distance, the
-remaining members of this leaf are still judged by the range that applied on
-entry; the twenty-item truncation is what keeps the nearer ones. The narrowed
-range affects only branches visited after leaving this leaf. This must not be
-optimised into a per-candidate shrinking circle.
+`leaf_range_squared` 仅在进入叶节点时计算一次。即便扫描中途收满 20 个近邻并缩小了第 20 近邻距离，同一叶节点剩余成员仍按进入时的 `leaf_range_squared` 过滤，由前 20 项截断负责保留更近者；收紧后的范围仅影响离开本叶节点之后访问的其他分支。不得将其优化为逐候选动态收缩半径。
 
-## The first tree, at zero positions
+## 零坐标的首棵树
 
-A newly created sampled agent already publishes its real coordinates while the
-solver's internal position buffer is still zero. The native call order is build
-the tree, then BufferSwitch, then query neighbours, so the first RVO boundary
-satisfies:
+新创建的采样代理在构造时即对外发布真实世界坐标，但求解器内部位置缓冲此时仍为零。由于原生调用顺序是先建树、再 `BufferSwitch`、最后查询近邻，首个 RVO 边界满足：
 
 ```text
-every agent's tree_position = (0, 0)
-every agent's position      = its real current position
+所有代理的 tree_position = (0, 0)
+所有代理的 position      = 各自当前真实位置
 ```
 
-The first tree is also the one that starts from an array of 16, and its
-coincident points split the most. Leaf capacity and the array's growth give
-three cases:
+首棵树同时从容量为 `16` 的节点数组起步，且重合点导致分裂最为频繁。结合叶容量与数组扩容规则，分为三种情形：
 
-- **At most 15 agents.** The root stays a leaf. A query passes through no
-  spatial branch, scans every member, and filters by real position.
-- **16 to 60 agents.** The tree splits along quadrant 0 at most three times,
-  within the 16 nodes, and keeps every agent in its deepest leaf. A query
-  centres its crossing test on the real position and reaches that leaf only
-  from within its range of the origin on both axes.
-- **More than 60 agents.** The fourth split doubles the array to 32, and the
-  first 60 agents leave the tree; the eighth doubles it to 64, and the first
-  120 have left. Only the agents inserted after the last doubling are in the
-  tree, the last of the units by ID.
+- **至多 15 个代理**：根节点保持为叶节点；查询不经过任何空间分支，直接扫描全部成员并按真实位置过滤。
+- **16 至 60 个代理**：树沿象限 `0` 至多分层 3 次（均在 16 节点容量内），全部代理保留在最深叶节点；查询以真实位置为中心做跨中心测试，仅当代理在两轴上均处于距原点的可达范围内时才能抵达该叶节点。
+- **超过 60 个代理**：第 4 次分裂将数组翻倍至 `32`，前 60 个代理脱落；第 8 次分裂翻倍至 `64`，前 120 个代理脱落。最终仅最后一次翻倍之后插入的代理留在树中。
 
-Two native scenarios separate the first two cases: Steel Ball, with 8 units per
-side plus 4 colliding buildings, is 12 agents and does not split; Rhino against
-Crawlers, with 25 units plus 4 buildings, is 29 agents and does. The first
-solve publishes at the next RVO boundary, which is MCFR tick 8 in the native
-captures. Every later build uses the positions saved at the previous RVO
-boundary rather than zeros, in the array the first tree grew.
+首次求解结果在下一个 RVO 边界对外发布；此后每次建树都使用上一 RVO 边界保存的位置，并在首棵树已扩容后的节点数组中运行。
 
-## Determinism invariants
+## 确定性不变量
 
-Changing the quadtree must preserve all of these:
+任何对本四叉树的修改都必须保持以下全部不变量：
 
-- bounds use only `tree_position`; the query centre and leaf distances use only
-  `position`;
-- leaf capacity is 15, the 16th item splits, maximum depth is 11;
-- four children are appended contiguously to the node array, which starts at
-  16 for the fight and doubles when `filled + 4` reaches its length;
-- a split that doubles the array leaves its leaf a leaf, and distributes it
-  over the nodes after it;
-- leaf members are prepended, and a split prepends again in old-list order;
-- branches are visited 0, 1, 2, 3;
-- among equidistant neighbours the one traversed first is kept;
-- the twentieth distance narrows later branches only once twenty are held;
-- the Q32.32 centre, `Min/Max` and comparisons keep the native operation order.
+- 包围盒仅使用 `tree_position`；查询中心与叶节点距离仅使用 `position`；
+- 叶容量为 `15`，第 `16` 项触发分裂，最大深度为 `11`；
+- 四个子节点连续追加至节点数组，整场战斗初始长度为 `16`，当 `filled + 4 >= length` 时翻倍；
+- 触发数组翻倍的分裂使原叶节点保持为叶节点，并将原链表按象限偏移分发到其后的节点槽位；
+- 叶成员采用头插，分裂时按原链顺序再次头插；
+- 分支访问顺序固定为 `0, 1, 2, 3`；
+- 等距近邻中先遍历到的项胜出；
+- 仅在已持有 20 个近邻后才用第 20 近邻距离收紧后续分支的查询范围；
+- Q32.32 中心坐标、`Min/Max` 及容差比较保持原生运算顺序。
 
-The unit tests covering the double buffer and the array's growth directly are
-`quadtree_builds_from_the_previous_buffer_but_queries_current_positions` and
-`a_split_that_grows_the_node_array_loses_the_list_it_splits`.
+## 保真边界
 
-## Fidelity boundary
+本四叉树沿已覆盖场景路径忠实复现目标构建的原生近邻索引行为（整体保真边界见 [rvo.md](rvo.md#保真边界)）。它是对单一游戏构建具体实现的复刻而非通用算法推导，任何超出该范围的推论均未经证实。
 
-This tree is faithful to the native neighbour index along the paths the
-recorded RVO corpus traverses, and the evidence is the tick-by-tick agreement
-that [rvo.md](rvo.md#fidelity-boundary) describes. It is a reproduction of one
-build's behaviour, not a derivation from the algorithm, so a claim about it
-outside those paths is unverified.
+以下情形未纳入本契约覆盖范围：
 
-Not established:
+- 真正超过 20 个高竞争候选时在未观测路径下的截断与排序边界；
+- 非重合点场景下触及最大深度 `11` 饱和的行为；
+- 叶链表分散在多个象限时触发节点数组翻倍并向叶后任意节点槽位分发的行为；
+- 尚未覆盖的代理群体类型及未出现的建筑碰撞层组合。
 
-- neighbour truncation and ordering that no recorded scenario has triggered,
-  which is to say the behaviour when a query genuinely exceeds twenty
-  candidates in contention;
-- depth 11 saturation outside the coincident-point case;
-- a split that doubles the array when its list spreads over several quadrants,
-  which sends agents into whatever nodes follow the leaf;
-- any agent population the corpus has not reached, buildings with collision
-  layers other than those it contains included.
+## 待决问题
 
-## Unresolved
+**常量应配置化还是硬编码？** 叶容量、最大深度、近邻上限与时间窗口均为特定构建下的原生常量。目前编译进代码意味着跨构建变更需重新编译，且数值失配表现为静默分歧而非加载错误。
 
-**Should the constants be configuration or code?** Leaf capacity, maximum
-depth, neighbour count and time horizon are native values that happen to be
-correct for the build. They are compiled in, so another build needs a rebuild
-rather than a config, and a wrong value fails as a silent divergence rather
-than as a load error.
-
-**Should the zero-position first tree be modelled or reproduced?** It is
-currently reproduced, because the native call order produces it. Whether a
-future kernel is allowed to skip building a tree it knows is degenerate, and
-still claim identity, depends on whether the first solve can ever observe the
-difference. Nobody has shown that it cannot.
+**零坐标首棵树是建模语义还是必须逐字节复现？** 当前因原生调用顺序而显式复现；未来内核是否允许跳过明显退化的首棵树建树同时仍宣称等价，取决于首次求解是否总能观测到该差异，目前尚无证据表明它不可观测。

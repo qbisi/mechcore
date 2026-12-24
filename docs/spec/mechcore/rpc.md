@@ -16,7 +16,7 @@
 - [`solve.md`](solve.md)：复用同一双向 JSON-RPC 2.0 传输层，定义面向单题求解的宿主-Bot 会话握手、纯 JSON 展开态 `problem` 格式与 `solve` 请求/响应契约；
 - [`arena.md`](arena.md)：定义 `mechcore arena` 作为连续 `solve` 问题分发者的整场对局调度与裁决规则；
 - [`state.md`](../document/state.md)、[`action.md`](../document/action.md)、[`layout.md`](../document/layout.md)、[`match.md`](../document/match.md) 与 [`fight.md`](../document/fight.md)：定义各文档形态、14 种决策转移、布局投影与战斗结算语义；
-- [`cli.md`](cli.md)：定义文件级命令行操作及有状态的 `game`、`shell` 与连续对战 `arena` 命令。
+- [`cli.md`](cli.md)：定义文件级命令行操作（`verify`、`convert`、`diff`、`query`、`format`、`migrate`）、单题求解 `solve` 与连续对战 `arena` 命令。
 
 明确不在本契约范围内的内容：
 
@@ -314,7 +314,7 @@ mechcore rpc [--parallel <N>]
 
 ## 错误分类
 
-所有失败均以 JSON-RPC 2.0 `error` 响应返回，其中 `error.data` 嵌入符合 [`cli.md`](cli.md#error-taxonomy) 契约的 `mechcore.error` 对象，使调用方能精确区分可修正重试的拒绝与不可恢复的错误：
+所有失败均以 JSON-RPC 2.0 `error` 响应返回，其中 `error.data` 嵌入符合 [`cli.md`](cli.md#错误分类) 契约的 `mechcore.error` 对象，使调用方能精确区分可修正重试的拒绝与不可恢复的错误：
 
 ```json
 {
