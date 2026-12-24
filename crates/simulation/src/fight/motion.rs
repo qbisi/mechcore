@@ -84,7 +84,7 @@ pub(in crate::fight) struct Motion {
     pub(in crate::fight) rvo_tree_z_q32: i64,
     /// Whether its agent was made since the last tree was built: a new
     /// agent's first tree reads its position as zero
-    /// (`docs/spec/simulation/rvo.md`).
+    /// (`docs/rules/rvo.md`).
     pub(in crate::fight) rvo_new_agent: bool,
     pub(in crate::fight) current_velocity_x_q32: i64,
     pub(in crate::fight) current_velocity_z_q32: i64,

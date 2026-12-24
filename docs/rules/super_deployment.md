@@ -60,7 +60,7 @@ unit runs `SuperDeploymentController.Update`, in this order:
    travelling unit in: in the list's order, it activates each unit's movement
    where it stands and takes it out of travel. Activating makes the unit's RVO
    agent, and the first tree built after reads a new agent's position as zero
-   ([rvo.md](../spec/simulation/rvo.md#首棵树)), so in the first solve
+   ([rvo.md](rvo.md#首棵树)), so in the first solve
    after the arrival no arriving unit is another's neighbour.
 
 Both comparisons are `FPoint.op_GreaterThanOrEqual`, which counts a value within

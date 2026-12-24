@@ -1,25 +1,22 @@
-"""Write the name tables of docs/rules/ and docs/terminology/ from catalogs/.
+"""Write the generated name tables of docs/terminology/ from catalogs/.
 
     mct pack rules            rewrite every table
     mct pack rules --check    exit 1 when one is stale
 
-A rules document that names units, officers, commander skills, equipment or
-technologies carries a table of their official English names and the names a
-document writes for them, so a reader can find each one in the game. A
-terminology document carries the same table with the official Simplified
-Chinese name beside the English one; docs/terminology/ is where Chinese is
-written. The table sits between two markers and is generated, never edited:
+`docs/terminology/` is the single source of generated entity name tables: each
+row gives the ID, the official English name, the official Simplified Chinese
+name, and the snake_case document name from `catalogs/`. A map has no document
+name: a document writes its ID. The table sits between two markers and is
+generated, never edited:
 
     <!-- names: officers -->
     ...
     <!-- /names -->
 
 The kinds are `units`, `officers`, `commander_skills`, `equipment`,
-`technologies`, `blueprints`, `energy_tower_skills` and `maps`. Each row gives
-the ID, the English name, the Chinese one in a terminology document, and the
-name a document writes, from `catalogs/`. A map has no
-document name: a document writes its ID. Only the standard library is used, so
-scripts/check/check-docs.py can run it wherever it runs.
+`technologies`, `blueprints`, `energy_tower_skills` and `maps`. Only the
+standard library is used, so scripts/check/check-docs.py can run it wherever
+it runs.
 """
 
 import argparse
@@ -34,9 +31,8 @@ KINDS = ("units", "officers", "commander_skills", "equipment", "technologies",
          "blueprints", "energy_tower_skills", "maps")
 
 
-def _directories(data_root: Path | None = None) -> tuple[tuple[Path, bool], ...]:
-    root = env.data_root(data_root)
-    return ((root / "docs" / "rules", False), (root / "docs" / "terminology", True))
+def _terminology_dir(data_root: Path | None = None) -> Path:
+    return env.data_root(data_root) / "docs" / "terminology"
 
 
 def load_catalog(data_root: Path | None = None):
@@ -87,42 +83,41 @@ def cell(text):
     return text.replace("|", "\\|")
 
 
-def table(kind, localized, named, chinese):
+def table(kind, localized, named):
     rows = localized.get(kind, {})
-    zh = ["中文"] if chinese else []
 
     def line(cells):
         return "| " + " | ".join(cells) + " |"
 
     def names(row):
         en, zh_name = rows[row]
-        return [cell(en)] + ([cell(zh_name)] if chinese else [])
+        return [cell(en), cell(zh_name)]
 
     if kind == "technologies":
-        lines = [line(["Unit", "ID", "English", *zh, "Document name"]),
-                 line(["---", "---:", "---", *["---"] * len(zh), "---"])]
+        lines = [line(["Unit", "ID", "English", "中文", "Document name"]),
+                 line(["---", "---:", "---", "---", "---"])]
         ordered = sorted(rows, key=lambda row: (named["technologies"].get(row, ("", ""))[1] or "", row))
         for row in ordered:
             document, unit = named["technologies"].get(row, ("", ""))
             lines.append(line([f"`{unit}`", str(row), *names(row), f"`{document}`"]))
         return lines
     if kind == "maps":
-        lines = [line(["ID", "English", *zh]), line(["---:", "---", *["---"] * len(zh)])]
+        lines = [line(["ID", "English", "中文"]), line(["---:", "---", "---"])]
         return lines + [line([str(row), *names(row)]) for row in sorted(rows)]
-    lines = [line(["ID", "English", *zh, "Document name"]),
-             line(["---:", "---", *["---"] * len(zh), "---"])]
+    lines = [line(["ID", "English", "中文", "Document name"]),
+             line(["---:", "---", "---", "---"])]
     for row in sorted(rows):
         document = named.get(kind, {}).get(row, ("", ""))[0]
         lines.append(line([str(row), *names(row), f"`{document}`"]))
     return lines
 
 
-def render(text, localized, named, chinese):
+def render(text, localized, named):
     def replace(match):
         kind = match.group(2)
         if kind not in KINDS:
             raise SystemExit(f"unknown name table kind {kind!r}; the kinds are {', '.join(KINDS)}")
-        return match.group(1) + "\n".join(table(kind, localized, named, chinese)) + "\n" + match.group(4)
+        return match.group(1) + "\n".join(table(kind, localized, named)) + "\n" + match.group(4)
 
     return BLOCK.sub(replace, text)
 
@@ -131,12 +126,11 @@ def stale(data_root: Path | None = None):
     """Every document whose tables differ from what catalogs/ gives, with the new text."""
     localized, named = catalog_tables(data_root)
     changed = {}
-    for directory, chinese in _directories(data_root):
-        if not directory.is_dir():
-            continue
+    directory = _terminology_dir(data_root)
+    if directory.is_dir():
         for path in sorted(directory.glob("*.md")):
             text = path.read_text(encoding="utf-8")
-            updated = render(text, localized, named, chinese)
+            updated = render(text, localized, named)
             if updated != text:
                 changed[path] = updated
     return changed

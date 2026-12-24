@@ -693,7 +693,7 @@ fn classify(agent: &AgentFields, other: &AgentFields) -> RvoNeighbourKind {
 }
 
 /// `FPoint.op_LessThan`, which calls values within 43 raw of each other
-/// equal; `docs/spec/simulation/rvo.md` has the whole rule.
+/// equal; `docs/rules/rvo.md` has the whole rule.
 #[allow(
     clippy::cast_sign_loss,
     reason = "the sign reinterpretation is the build's comparison"

@@ -1,293 +1,90 @@
-# Document conventions
+# 文档规范
 
-Two kinds of document live here, beside the
-[terminology](terminology/README.md) that names what they talk about, and
-which kind a document is decides what it may contain and who has to change
-when reality disagrees with it.
+本目录包含三类文档，各自有不同的权威来源与维护责任；当文档与现实冲突时，由文档所属目录决定应当改文档还是改代码：
 
-| Directory | Answerable to | When it disagrees with reality |
+| 目录 | 负责对象 | 发生偏差时的修正方式 |
 | --- | --- | --- |
-| `rules/` | the build | the document is wrong, and re-measuring is the fix |
-| `spec/` | its readers | the code is wrong, and changing the code is the fix |
+| `spec/` | 读者与消费者 | 代码有误，修改代码以符合契约 |
+| `rules/` | 目标游戏构建（`GAME_VERSION`） | 文档过时，结合反编译或实机重测更新文档 |
+| `terminology/` | 全仓中英文术语与实体名称表 | 术语表是唯一事实源，与 `catalogs/` 保持一致 |
 
-A rules document describes a mechanism the game decides. It is pinned to a
-build, it carries the evidence for what it claims, and it goes stale when the
-game changes. Most are the prose beside a machine-readable catalog in `catalogs/`:
-the catalog is what code reads, the document says what the entries mean.
+- **`spec/`** 按拥有该契约的 crate 分目录存放（`document/`、`engine/`、`mcfr/`、`mechcore/`、`simulation/`），定义面向消费者的数据格式、接口契约与模拟器架构不变量；不含反编译证据、文件哈希与具体游戏构建的维护命令（后者归 [mechcore-tools/docs/cli.md](../mechcore-tools/docs/cli.md)）。
+- **`rules/`** 记录目标游戏构建的实证机制，仅承担两项核心职责：
+  1. **人类与 Agent 可通读的精炼游戏规则参考手册**；
+  2. **版本升级的变更预警雷达**（通过 `## 锚点` 供 `mct decomp rules-anchors` 自动监测底层变更）。
+- **`terminology/`** 统一承载人工术语表（`game.md`、`mechcore.md`）以及全部由 `catalogs/` 自动生成的实体名称表（`<!-- names: <kind> -->`）。`docs/rules/` 中不得重复生成名称表。
 
-A spec defines a shape something must conform to. `spec/` is filed by the crate
-that owns each contract, so a document and the code that must satisfy it are
-found the same way. Core specifications describe the data and behavior that
-consumers can rely on. Keep consumer commands and implementation details
-in their own workspaces, including the [live-game contracts](../mechcore-tools/docs/cli.md).
-Research documents retain the commands needed to reproduce their evidence.
+## 语言
 
-The language rule below governs both.
+- `docs/spec/` 与新整理/重写的 `docs/rules/` 均使用简体中文；过渡期内尚未重写的既有 `docs/rules/` 文档保留英文，随分批核验逐步收敛到中文。
+- 中文行文中的概念名称遵循 [`terminology/`](terminology/README.md)。
+- 代码标识符、YAML 字段名、动作类型及游戏官方实体英文名/蛇形文档名（`snake_case`）在行内代码或表格中保持原拼写。
 
-## Language
+## `docs/rules/` 的定位与治理准则
 
-Specifications under `docs/spec/` are written in Chinese (with `## 范围` first
-and `## 待决问题` last); rules documents under `docs/rules/` may be written in
-English or Chinese. Chinese prose uses the canonical terms recorded in
-[`terminology/`](terminology/README.md).
+规则文档直接面向人类阅读与版本升级核验，遵循以下五条准则：
 
-Code identifiers, YAML fields, action types, and official game entity names
-(units, technologies, cards, commander skills, etc.) keep their English or
-snake_case spellings in code spans or tables as listed by `terminology/`.
+1. **篇幅受控、便于通读**：单篇规则文档目标控制在 **100–400 行**；超过约 500 行时按稳定机制域拆分，不再向单篇巨型文档末尾无限追加。
+2. **只写机制与边界，不抄数值与调用链**：具体数值留在 [`catalogs/`](../catalogs/README.md)，底层函数体细节按需用 `mct decomp zword decompile` 查阅；正文只陈述**规则语义、生效条件、优先级与明确不覆盖的边界**。
+3. **与 `tests/` 解耦**：`docs/rules/` **不维护 `tests/` fixture 逐文件清单**（不再编写或校验 `### Recorded` 路径列表）。行为回归由 `tests/` 全量 CI 守护，底层实现漂移由 `mct decomp rules-anchors` 守护。
+4. **名称表唯一事实源**：`docs/rules/` 禁止嵌入 `<!-- names: ... -->` 生成表格，一律链接至 [`terminology/`](terminology/README.md)。
+5. **不写版本号与本地路径**：全仓只在 [`GAME_VERSION`](../GAME_VERSION) 与 `catalogs/meta.json` 中记录五段式游戏版本号；规则文档禁止引用未追踪的 `work/` 路径或跨构建漂移的资产 `path_id`。
 
-## A rule is something a reader can rely on
+### 证据门禁（机制 vs 数值）
 
-A rules document states rules a reader can act on without going back to check.
-That is the whole standard, and it decides what may appear there.
+- **机制门禁**：规则必须闭合于目标构建的反编译实现（分支、状态转移、公式、调用链）。仅靠回放轨迹一致无法证明未触发分支，也不能独立敲定常量。
+- **数值门禁**：进入代码的每个常量（半径、阈值、间隔、优先级、时间窗）必须追溯到反编译代码、导出配置表或 Adapter 运行时观测字段之一；无出处的猜测不得写入规则或代码。
+- 避免将三类内容混入规则文档：模拟器自身通过率或统计计数、单次录制的偶然 tick 流水账、以及置信度/评审状态标签（这些属于提交历史而非规则本身）。
 
-A rule is a claim about the build, carried with the scope it holds in. The scope
-is not a hedge, it is what makes the rule usable: a reader who knows where a
-rule stops can work inside it and knows to stop at the edge. So state what a
-rule does not cover beside the rule itself, because a claim just outside a
-closed scope is unverified however obvious an extension of it looks.
+### 尾部结构：`## 锚点` 与 `## 未确立`
 
-Three things read like rules and are not.
+每篇新格式规则文档以 **`## 锚点`** 结尾（其后可接可选的 **`## 未确立`**），不再重复抄写整段调用链散文：
 
-- **What our own code reproduces.** That a simulator matches a corpus tick for
-  tick is a fact about the simulator. The game is not answerable to it.
-- **A single run's trace.** Tick numbers lifted from one replay record an
-  observation. The rule is whatever that observation demonstrated, and it is the
-  rule that belongs here.
-- **Confidence labels and review status.** `strongly_supported` and its
-  neighbours say how well a question was answered, not what the game does.
+- **`## 锚点`**：每条 `- ...` 列出一条核心机制主题及其依赖的最关键原生 `` `Class.member` `` 符号（嵌套类写作 `Outer.Inner.member`，显式接口成员保留完整声明名，省略泛型 arity）。
+- **`## 未确立`**（可选）：仅列出尚未闭合或刻意未覆盖的边界；没有未确立项时直接省略该节。
 
-None of them belongs in a tracked document; the commit that settled a rule is
-where its history goes. [rules/combat.md](rules/combat.md) is the worked
-example: every entry is a scoped claim, with the boundary it does not cover
-stated next to it.
+`mct decomp rules-anchors` 负责校验所有锚点在当前 `GAME_VERSION` 的 `dump.cs` 中真实存在；版本升级时 `mct decomp rules-anchors --since <旧版本>` 会对比声明与规范化 arm64 指令流，精确报告发生变动的条目。
 
-## Two gates
+> 过渡期说明：尚未完成中文化重写的旧英文规则文档仍允许临时保留 `## Evidence`（子节为 `### Recorded`、`### Replayed`、`### Read`、`### Not established` 的子集，不再强制绑定 `tests/` 路径），并在分批结合反编译重写时统一迁移至 `## 锚点` + `## 未确立`。
 
-Reproducing a replay is not proving a mechanism. Byte-identical trajectories
-over several independent replays support the main path they traverse,
-strongly. They say nothing about branches nothing took, and on their own they
-cannot fix a single number. So a mechanism and a number are held to different
-standards before either is written as a rule.
+## `docs/spec/` 的共享骨架
 
-**A mechanism** closes on the build's decompiled code: a branch, a state
-transition, a formula, a call chain. One that branches too widely to close
-exhaustively may be concluded on risk, but only with all four of: a structure
-that is self-consistent, several mutually independent native trajectories that
-match tick for tick inside a declared scope, no known counterexample and no
-unexplained first divergence inside that scope, and the unverified assumptions
-written down.
+每篇契约文档必须包含首尾两节：
 
-**A number** is any constant that reaches the code: a radius, a threshold, an
-interval, a priority, a time horizon. Every one traces to exactly one of the
-build's decompiled code, its extracted resources or serialized config, or a
-native field observed at run time through the Adapter. A number without one
-is a hypothesis: it does not enter the real code path and is not written as a
-fact about the game. Four things look like evidence for a number and are not:
-a trajectory that fits, an outcome that matches, an older project's config,
-and whatever value makes the implementation convenient. The number gate never
-relaxes because the mechanism around it was concluded on risk.
+- **第一节必须是 `## 范围`**：说明本契约定义什么、刻意不定义什么，以及与相邻契约的职责边界。
+- **最后一节必须是 `## 待决问题`**：仅记录尚未拍板的设计决策，每项陈述为明确问题；无待决项时写“无。”而非省略该节。未完成的开发任务不写入此处，而归入 PR 或 Issue（见 [CONTRIBUTING.md](../.github/CONTRIBUTING.md)）。
 
-A question reopens on an event, not on a feeling: a counterexample, a new
-build, or a task that widens the declared scope. Re-researching a closed
-question because it feels incomplete is the most expensive habit available.
+契约文档禁止包含：实现进度（Status）章节、语料计数或通过率、反编译证据/文件哈希，以及历史设计演变过程。
 
-## Evidence a rule may cite
+### 三类契约
 
-A rule outlives the build it was read on only if its evidence can be read again
-on the next one. So a rules document cites evidence of three kinds, each of
-which a reader can reproduce from tracked files and a build:
-
-- **A call chain in the build**, named by class and method:
-  `FightingState.Update` calls `FightCoreSystem.TryDstroyTower`. Names survive a
-  new build; decompiler line numbers, arm64 addresses and static-field offsets do not, so
-  they are not cited. `mct decomp run` makes a build's dump and
-  `mct decomp diff` says which declarations changed between two.
-- **A table of the build's data**, named by its object and field:
-  `ConfigDataContainer.towerStrengthenDatas.life`, or a `level0` object such as
-  `MechSkillGroupData`. The values live in `catalogs/`, generated by
-  `mct pack catalog` from the build's export, and the document says
-  what they mean. It does not copy them: a copied value is a second source
-  that goes stale with the next build.
-- **A recording**, pinned in `tests/<topic>/` with the layout and the record
-  script that make it. The pin names the fight, and the fight's hashes are the
-  measurement.
-
-Four things are not evidence and stay out:
-
-- statistics over a corpus or a capture ("148,466 of 148,595 calls", "292
-  rounds"), which change with every recording added;
-- values copied from `catalogs/` or from a build's tables;
-- anything under `work/`, which is not tracked, and `level0` path ids, which
-  move between builds;
-- a single run's numbers standing in for the rule they illustrate.
-
-A worked example that needs numbers says which units and levels it uses, so a
-reader can recompute it from `catalogs/`. A number a single recording happened to
-show, such as the tick a shot left on, stays with the fixture: it moves
-silently when the pin is re-recorded, where the rule it illustrates does not.
-
-**A rules document names no game version and ends in `## Evidence`**, so that a
-reader can tell what holds on the version `GAME_VERSION` pins from what may have
-moved. It has up to four parts, in this order, and leaves out one it has
-nothing for:
-
-- `### Recorded`: each claim a fight shows, citing the fight documents under
-  `tests/` that pin it. CI verifies them on every change, and they are
-  re-recorded whenever the version moves, so these claims move with it.
-- `### Replayed`: each claim the replay corpus of the pinned version shows,
-  citing `mct corpus verify`, which replays every round of the match
-  documents collected in that corpus or converted from its native replays by
-  `mct corpus export`, or
-  `mct corpus match`, which fights every round of them with the game.
-  These are explicit research runs; CI does not hold these claims the way it
-  holds the recorded ones. A claim the corpus of another version showed is not established here until
-  this version's corpus shows it too.
-- `### Read`: each claim read from the build, naming in backticks the members
-  it rests on, `Class.member`, as the class declares them, a nested class as
-  `Outer.Inner.member`. Namespace prefixes may disambiguate a class; an
-  explicit interface member may use its full declared name, such as
-  `FightMech.GameRiver.Fight.IAttacker.IsAttackingEnergyShield`. Generic arity
-  in a dump's filename is omitted. They are the document's anchors.
-- `### Not established`: what the document does not claim, and why.
-
-`mct decomp rules-anchors` resolves every anchor in the pinned version's dump.
-When the version moves, `mct decomp rules-anchors --since <old version>` lists
-the read claims whose anchors changed, a method's instructions or a member's
-declaration; each is read again on the new version before the move is merged.
-A claim whose anchors stand still carries over. `scripts/check/check-docs.py` holds
-the section's shape: a recorded claim that cites no pinned fight, or a read
-claim that names no anchor, fails.
-
-## A spec's shared spine
-
-Two sections are required of every spec, whatever it specifies.
-
-**`## Scope` is the first section.** It says what this contract defines, what it
-deliberately does not, and how it divides with its siblings. A reader who stops
-after Scope should already know whether this is the document they want.
-
-**`## Unresolved` is the last section.** It holds design choices nobody has made
-yet, each one stated as the question it is. A spec with nothing open writes
-`None.` under the heading rather than dropping it, because an absent section
-cannot be told apart from a question nobody asked.
-
-Unresolved is for decisions, never for work. "Whether a match document records how the
-match ended" is a decision. "The deployment executor does not exist" is work,
-and work belongs in the pull request that does it.
-
-A third case is neither. Something observed disagrees with this spec, and nobody
-has yet decided whether the spec is wrong or the reading was. That is an issue,
-and [CONTRIBUTING.md](../.github/CONTRIBUTING.md) says what becomes one and how
-it leaves.
-
-Four things are banned from every spec:
-
-- a Status section, or any statement of how much is implemented;
-- corpus counts, pass rates and measurements;
-- the evidence or provenance that produced a rule, including decompilation
-  traces and file hashes;
-- an account of how the design was arrived at, or of what an earlier version got
-  wrong.
-
-None of that is worthless. The evidence belongs in `rules/`, in the form the
-section above allows; the rest in the pull request or the commit that made
-the change.
-
-## Three kinds of spec
-
-The spine is shared. What sits between Scope and Unresolved depends on what is
-being specified.
-
-| Kind | Documents | Required sections |
+| 类型 | 文档 | 必备内容 |
 | --- | --- | --- |
-| Document format | [layout](spec/document/layout.md), [fight](spec/document/fight.md), [state](spec/document/state.md), [match](spec/document/match.md), [action](spec/document/action.md), [mcfr](spec/mcfr/mcfr.md), [timeline](spec/engine/timeline.md), [unit-rules](spec/simulation/unit-rules.md) | the shape of the document, `Normal form`, `Excluded fields` |
-| Interface contract | [engine](spec/engine/engine.md), [cli](spec/mechcore/cli.md), [rpc](spec/mechcore/rpc.md), [solve](spec/mechcore/solve.md), [arena](spec/mechcore/arena.md), [migrate](spec/mechcore/migrate.md) | each operation with its arguments, its result and what it refuses; an error taxonomy |
-| Algorithm contract | [architecture](spec/simulation/architecture.md), [rvo](spec/simulation/rvo.md), [quadtree](spec/simulation/quadtree.md) | the determinism invariants; the fidelity boundary |
+| 文档格式 | [layout](spec/document/layout.md)、[fight](spec/document/fight.md)、[state](spec/document/state.md)、[match](spec/document/match.md)、[action](spec/document/action.md)、[mcfr](spec/mcfr/mcfr.md)、[timeline](spec/engine/timeline.md)、[unit-rules](spec/simulation/unit-rules.md) | 完整字段形态、`规范形式`、`排除字段` |
+| 接口契约 | [engine](spec/engine/engine.md)、[cli](spec/mechcore/cli.md)、[rpc](spec/mechcore/rpc.md)、[solve](spec/mechcore/solve.md)、[arena](spec/mechcore/arena.md)、[migrate](spec/mechcore/migrate.md) | 每个操作的参数、返回值、拒绝条件与错误分类 |
+| 架构契约 | [architecture](spec/simulation/architecture.md) | 确定性不变量、保真边界 |
 
-A required section may be delegated to the sibling that owns it, and the spec
-that delegates says where. What is not allowed is silence: a missing section
-with no owner named is a gap.
+必备章节可显式委派给拥有它的相邻契约并标明出处，但不得静默缺失。
 
-`Excluded fields` is the counterpart of Scope, and it is what stops a settled
-question from being reopened: it names what the format deliberately leaves out
-and why, so a reader who expected a field learns it was considered.
+### 区分“边界”与“进度”
 
-The shape may be one section called `Document shape`, as in
-[layout.md](spec/document/layout.md), or a run of named sections that between
-them account for every field, as in [match.md](spec/document/match.md) and
-[state.md](spec/document/state.md). What matters is that no field is
-undescribed, not which heading describes it. Prefer named sections once one
-`Document shape` would run long enough that a reader cannot find a field in it.
+边界是契约属性（在契约变更前恒成立，写入 `## 范围`）；进度是代码在某一刻的状态（随时过时，由代码与拒绝报错表达，不写入文档）。判断方法：删去“目前 / 尚未 / 仍 / 暂未实现”后改写为一般现在时——仍成立的是边界，坍缩为空话的是进度。
 
-`Normal form` states the canonical order of every collection, so that two
-documents describing one position are the same document.
+## 自动化检查
 
-An error taxonomy is what makes an interface contract testable. A caller has to
-be able to distinguish a refusal it should retry from one it should not.
-
-A fidelity boundary states what the reproduction is faithful to and where it
-stops. It is a scope statement, not a progress report, which is the distinction
-the next section is about.
-
-## Boundary is not progress
-
-Both say "X is not covered here", and telling them apart is the rule that does
-the most work.
-
-A boundary is a property of the contract. It stays true until the contract
-changes, and it belongs in Scope. Progress is a property of the code. It is
-stale the day it is written, and it belongs nowhere tracked: the code and the
-simulator's refusals say it.
-
-The test is to rewrite the sentence in the present tense with no *current*,
-*yet*, *still*, or *not implemented*. If it survives, it is a boundary. If it
-collapses into nothing, it was progress.
-
-| Written as | Reads as | Belongs in |
-| --- | --- | --- |
-| "the simulator does not yet load map objects" | nothing survives | the simulator's refusal |
-| "a layout carries no map objects" | a rule a reader can act on | Scope |
-| "the adapter cannot capture a full state today" | nothing survives | nowhere tracked |
-| "a capture covers the layout projection" | the contract's edge | Scope |
-
-The same test catches a section title. `Current adapter compiler` and
-`Loading and current kernel boundary` both name a moment rather than a contract.
-
-## What a machine can check
-
-`scripts/check/check-docs.py` enforces the mechanical half of this file. Run it from
-the repository root, and make it pass before a document change lands:
+提交文档变更前从仓库根目录运行：
 
 ```bash
 python3 scripts/check/check-docs.py
 ```
 
-Among what it checks:
+脚本自动校验：
 
-- **Every relative link resolves**, the `#anchor` half included. A renamed
-  section silently breaks every link into it, which is the failure most likely
-  to happen without anyone noticing.
-- **Every readme is spelled `README.md`.**
-- **No document says the same paragraph twice.** A repeated paragraph is a paste
-  gone wrong or a scripted replacement that matched more than it meant to, and
-  the link check cannot see either: one such replacement once grew a 101-line
-  readme to 55,000 lines. Table rows, short lines and fenced code may repeat.
-- **Name tables and `catalogs/` stay in sync** with
-  the active `catalogs/` shards and `catalogs/README.md`, and `GAME_VERSION` remains
-  the sole version pin.
-- **`docs/rules/` citations resolve**, keeping `tests/` paths real and `Read`
-  claims anchored to `Class.member` symbols.
+- 全仓相对链接与 `#anchor` 有效；
+- 所有目录说明文件一律大写拼写为 `README.md`；
+- 无意外重复的长段落；
+- `docs/terminology/` 的生成名称表与 `catalogs/` 一致，且 `docs/rules/` 不含重复名称表；
+- `catalogs/` 分片与 `GAME_VERSION` 单一版本钉扎保持一致；
+- `docs/rules/` 的 `## 锚点`（及过渡期 `### Read`）格式合法、均含 `` `Class.member` `` 符号且不引用 `work/` 或 `path_id`。
 
-What no checker can do is tell whether a sentence is true. Nothing catches a
-rules document that quietly stopped describing the build, or a spec the code
-has drifted away from. Those need a reader, which is what the rest of this file
-is written for.
-
-## Worked examples
-
-For a document format spec see [match.md](spec/document/match.md),
-[state.md](spec/document/state.md), and [action.md](spec/document/action.md);
-for an interface contract
-[the CLI](spec/mechcore/cli.md) and its error taxonomy; for
-an algorithm contract [rvo.md](spec/simulation/rvo.md), whose fidelity boundary
-names what it does not cover rather than implying coverage.
+机器检查无法判断语义是否真实准确；对游戏行为的准确性核验仍依赖 `mct decomp rules-anchors` 与人工审阅。

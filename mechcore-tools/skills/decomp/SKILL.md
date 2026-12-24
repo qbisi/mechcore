@@ -55,4 +55,4 @@ uv run --project mechcore-tools mct decomp adapter-check --build NEW
 ```
 
 - `mct decomp adapter-check` verifies every literal IL2CPP class, field, method, and `Dictionary`/`SyncDictionary` lookup in `crates/adapter/src/` against `dump.cs` before launching the game.
-- `mct decomp rules-anchors` verifies every `docs/rules/` `### Read` anchor resolves; with `--since OLD`, it compares declarations and normalized arm64 instruction streams to surface claims that must be reread.
+- `mct decomp rules-anchors` verifies every `docs/rules/` `## 锚点` (or legacy `### Read`) anchor resolves; with `--since OLD`, it compares declarations and normalized arm64 instruction streams to surface claims that must be reread.

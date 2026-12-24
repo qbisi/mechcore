@@ -23,7 +23,7 @@ Specialist's "ATK by 13% and HP by 13%" is a `damage_rate` and `life_rate` of
 An officer is a modifier rather than a rule of its own. `Officer.AddData`
 passes the officer to `MechDataModifer.TryAddCommonData`, which reaches
 `MechDataModifer.AddData` and `SkillDataModifier.AddData`: the two overlays
-[`architecture.md`](../spec/simulation/architecture.md) describes, one on the
+[`fight_architecture.md`](fight_architecture.md) describes, one on the
 unit and one on its skills. The officer is the `IDataModifier` that tags each
 entry, which is how taking the officer away takes its corrections with it.
 
@@ -51,7 +51,7 @@ can lose precision. For example, `1288490188 / 2^32` is approximately
 ```
 
 truncated toward zero once, at the end. The shape is the build's own, and
-[`architecture.md`](../spec/simulation/architecture.md) reads it out of
+[`fight_architecture.md`](fight_architecture.md) reads it out of
 `DataSet`'s aggregation classes. Each fixture in
 [`tests/modifier/`](../../tests/modifier/) isolates one rule on one unit.
 

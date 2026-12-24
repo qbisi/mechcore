@@ -75,7 +75,7 @@ changed files before replacing a same-version dump.
 ## Stage 3 — Mechanics, Docs, Assets, and Fixtures
 
 1. Implement non-numeric combat, equipment, layout, or economy mechanics changes by mirroring the build (`ISkillOwner`, `IAttacker`).
-2. Update `docs/rules/` for every moved anchor surfaced in Stage 2, verify `uv run --project mechcore-tools mct decomp rules-anchors`, and regenerate name tables (`docs/rules/` and `docs/terminology/`):
+2. Update `docs/rules/` for every moved anchor surfaced in Stage 2, verify `uv run --project mechcore-tools mct decomp rules-anchors`, and regenerate name tables in `docs/terminology/`:
    ```bash
    uv run --project mechcore-tools mct pack rules
    ```

@@ -1,7 +1,7 @@
 # Terminology
 
 What the game and this repository call things, in English and in Simplified
-Chinese. [Chinese documentation](../README.md#language) uses these terms
+Chinese. [Chinese documentation](../README.md#语言) uses these terms
 so readers can map each concept to the English name in the code.
 
 | File | What it names | Written |
