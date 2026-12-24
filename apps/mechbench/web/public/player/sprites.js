@@ -4393,28 +4393,6 @@ const Sprites = (() => {
     glow(c, 0, 0, 4, `rgba(${team.rgb},1)`, 0.6 + 0.3 * Math.sin(t * 3));
   }
 
-  // A sprite drawn whole into a small canvas, for the legend.
-  function icon(kind, team, size, building) {
-    const canvas = document.createElement('canvas');
-    const dpr = window.devicePixelRatio || 1;
-    canvas.width = canvas.height = Math.round(size * dpr);
-    canvas.style.width = canvas.style.height = `${size}px`;
-    const c = canvas.getContext('2d');
-    const [w, h] = SIZE[kind] || [10, 10];
-    const scale = (size * dpr * 0.86) / Math.max(w, h);
-    setScale(1 / scale);
-    c.translate(canvas.width / 2, canvas.height / 2);
-    c.scale(scale, scale);
-    const p = pose();
-    p.team = TEAMS[team];
-    p.t = 0.6;
-    if (kind === 'marksman') c.translate(-1, 3);
-    if (kind === 'wasp') c.translate(0, -0.6);
-    if (building) drawBuilding(c, kind, p, w, h);
-    else drawUnit(c, kind, p, 4);
-    return canvas;
-  }
-
   function materials(kind, level, team) {
     return {
       ...(ARMOUR_BY_LEVEL[Math.min(level, 4) - 1] || BASE_MATERIALS),
@@ -4424,9 +4402,8 @@ const Sprites = (() => {
   }
 
   return {
-    TEAMS, GLOW, SIZE, weaponMuzzles, setScale, pose, drawUnit, drawBuilding, shieldGenerator, icon,
+    TEAMS, GLOW, SIZE, weaponMuzzles, setScale, pose, drawUnit, drawBuilding, shieldGenerator,
     materials, sandwormFrame, centurionState,
-    has: (kind) => kind in UNITS || kind in BUILDINGS,
     glow, flash, ease,
   };
 })();

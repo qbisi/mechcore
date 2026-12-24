@@ -10,7 +10,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use mechbench_core::{ActRequest, AdvanceRequest, WorkbenchService, session::TimelineView};
+use mechbench_core::{WorkbenchService, session::TimelineView};
 use mechcore_engine::{Error, ErrorKind};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -45,9 +45,6 @@ pub fn router(service: Arc<WorkbenchService>, static_source: Option<StaticSource
         .route("/sessions/path", post(open_library_path))
         .route("/sessions/{id}", get(get_session).delete(close_session))
         .route("/sessions/{id}/rounds/{index}", get(get_round_timeline))
-        .route("/engine/act", post(engine_act))
-        .route("/engine/preview", post(engine_preview))
-        .route("/engine/advance", post(engine_advance))
         .layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES))
         .with_state(service);
 
@@ -242,41 +239,6 @@ async fn get_round_timeline(
         bytes,
     )
         .into_response())
-}
-
-async fn engine_act(
-    State(svc): State<Arc<WorkbenchService>>,
-    Json(req): Json<ActRequest>,
-) -> Result<Json<Value>, ApiError> {
-    let result = tokio::task::spawn_blocking(move || svc.act(&req))
-        .await
-        .map_err(|err| Error::failed(format!("act worker panicked: {err}")))??;
-    Ok(Json(result))
-}
-
-#[derive(Deserialize)]
-struct PreviewBody {
-    layout: Value,
-}
-
-async fn engine_preview(
-    State(svc): State<Arc<WorkbenchService>>,
-    Json(req): Json<PreviewBody>,
-) -> Result<Json<Value>, ApiError> {
-    let result = tokio::task::spawn_blocking(move || svc.preview_layout_json(&req.layout))
-        .await
-        .map_err(|err| Error::failed(format!("preview worker panicked: {err}")))??;
-    Ok(Json(result))
-}
-
-async fn engine_advance(
-    State(svc): State<Arc<WorkbenchService>>,
-    Json(req): Json<AdvanceRequest>,
-) -> Result<Json<Value>, ApiError> {
-    let result = tokio::task::spawn_blocking(move || svc.advance(&req))
-        .await
-        .map_err(|err| Error::failed(format!("advance worker panicked: {err}")))??;
-    Ok(Json(result))
 }
 
 #[cfg(test)]

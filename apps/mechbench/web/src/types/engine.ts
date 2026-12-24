@@ -5,8 +5,6 @@ export interface HostCapabilities {
   game_build: string;
   local_library: boolean;
   native_file_dialog: boolean;
-  external_bots: boolean;
-  multi_thread: boolean;
 }
 
 export interface LibraryEntry {

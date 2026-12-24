@@ -8,6 +8,7 @@ rust-version.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+mechbench-core = { workspace = true, default-features = false }
 mechcore-engine.workspace = true
 serde.workspace = true
 serde_json.workspace = true

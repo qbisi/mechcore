@@ -1,0 +1,111 @@
+name: mechbench
+
+# Verifies the nested `apps/mechbench` Rust crates (core, server, wasm + wasm32
+# target compilation; excluding `mechbench-tauri` on Linux to avoid GTK/webkit2gtk
+# system packages) and the React/TypeScript/player frontend.
+on:
+  push:
+    branches: [master]
+    paths:
+      - apps/mechbench/**
+      - crates/document/**
+      - crates/mcfr/**
+      - crates/simulation/**
+      - crates/engine/**
+      - GAME_VERSION
+      - catalogs/**
+      - .github/workflows/mechbench.yml
+  pull_request:
+    paths:
+      - apps/mechbench/**
+      - crates/document/**
+      - crates/mcfr/**
+      - crates/simulation/**
+      - crates/engine/**
+      - GAME_VERSION
+      - catalogs/**
+      - .github/workflows/mechbench.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mechbench-${{ github.ref }}-${{ github.ref == 'refs/heads/master' && github.sha || 'head' }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/cache/restore@v4
+        id: cache
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            apps/mechbench/target
+          key: mechbench-rust-${{ runner.os }}-${{ hashFiles('apps/mechbench/Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: mechbench-rust-${{ runner.os }}-
+
+      - name: Formatting
+        run: cargo fmt --manifest-path apps/mechbench/Cargo.toml --all -- --check
+
+      - name: Lints
+        run: cargo clippy --manifest-path apps/mechbench/Cargo.toml -p mechbench-core -p mechbench-server -p mechbench-wasm --all-targets -- -D warnings
+
+      - name: Tests
+        run: cargo test --manifest-path apps/mechbench/Cargo.toml -p mechbench-core -p mechbench-server -p mechbench-wasm
+
+      - name: Check wasm32 target
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo check --manifest-path apps/mechbench/Cargo.toml -p mechbench-wasm --target wasm32-unknown-unknown
+
+      - name: Leave workspace crates out of the cache
+        if: github.ref == 'refs/heads/master' && steps.cache.outputs.cache-hit != 'true'
+        run: cargo clean --manifest-path apps/mechbench/Cargo.toml -p mechbench-core -p mechbench-server -p mechbench-wasm -p mechcore-document -p mechcore-engine -p mechcore-mcfr -p mechcore-simulation
+
+      - uses: actions/cache/save@v4
+        if: github.ref == 'refs/heads/master' && steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            apps/mechbench/target
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: apps/mechbench/web/pnpm-lock.yaml
+
+      - name: Install frontend dependencies
+        run: pnpm --dir apps/mechbench/web install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm --dir apps/mechbench/web typecheck
+
+      - name: Build
+        run: pnpm --dir apps/mechbench/web build
+
+      - name: Player tests
+        run: node --test apps/mechbench/web/tests/*.test.mjs

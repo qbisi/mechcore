@@ -8,9 +8,6 @@ interface WasmEngineInstance {
   getSessionJson(sessionId: string): string;
   closeSession(sessionId: string): boolean;
   getRoundTimelineBytes(sessionId: string, index: number, full: boolean): Uint8Array;
-  engineActJson(reqJson: string): string;
-  enginePreviewJson(layoutJson: string): string;
-  engineAdvanceJson(reqJson: string): string;
 }
 
 interface WasmBindingsModule {
