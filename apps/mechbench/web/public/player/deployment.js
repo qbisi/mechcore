@@ -443,7 +443,7 @@ const SkillPreview = (() => {
           const x=head+offset;
           c.moveTo(x-depth,-half); c.lineTo(x,0); c.lineTo(x-depth,half);
         }
-        c.strokeStyle=glow; c.lineWidth=1.4; c.stroke();
+        c.strokeStyle=glow; c.lineWidth=1.4*pixel; c.stroke();
       }
       c.restore();
       // Complete only the missing inward half at the route's first and last

@@ -68,36 +68,36 @@ const Sprites = (() => {
   };
   // The model's footprint in metres, width by length, which frames an icon.
   const SIZE = {
-    marksman: [12, 22], arclight: [18, 13], rhino: [28, 24], crawler: [4.2, 5.2],
-    sledgehammer: [7.6, 13], wasp: [7.4, 6.6], phoenix: [18.4, 12.8], fang: [6.6, 5.4],
-    hound: [7.8, 10],
-    void_eye: [8.8, 8.6],
-    vortex: [7.8, 7.0],
-    mustang: [5.8, 9.2],
+    marksman: [12, 19], arclight: [17.6, 12.8], rhino: [27.0, 27.2], crawler: [4.2, 5.2],
+    sledgehammer: [7.8, 13.1], wasp: [8.6, 7.4], phoenix: [18.2, 13.4], fang: [5.0, 4.0],
+    hound: [7.2, 10.2],
+    void_eye: [8.6, 8.7],
+    vortex: [16.9, 16.3],
+    mustang: [5.8, 9.0],
     steel_ball: [10.6, 16],
-    stormcaller: [8.8, 11.8],
-    hacker: [21.4, 21.8],
-    fire_badger: [14.2, 19.4],
-    sabertooth: [24.4, 27.6],
-    tarantula: [23, 28.6],
-    phantom_ray: [15.4, 17.4],
-    wraith: [26.8, 26.8],
-    scorpion: [27, 24.2],
-    typhoon: [21.8, 21.4],
-    farseer: [16, 23.6],
-    centurion: [24.0, 34.8],
+    stormcaller: [9.4, 11.5],
+    hacker: [20.6, 20.2],
+    fire_badger: [14.4, 18.8],
+    sabertooth: [23.4, 26.4],
+    tarantula: [22.4, 28.8],
+    phantom_ray: [15.2, 18.2],
+    wraith: [27.0, 27.0],
+    scorpion: [25.4, 22.2],
+    typhoon: [20.4, 20.0],
+    farseer: [16.2, 23.0],
+    centurion: [20.6, 33.0],
     fortress: [34.8, 28.4],
-    vulcan: [30.6, 35.4],
-    melting_point: [33.8, 33.2],
-    overlord: [44.6, 57],
-    war_factory: [67.4, 72.6],
-    sandworm: [22.4, 39.8],
-    raiden: [30.4, 45.8],
-    abyss: [53.4, 54.4],
-    mountain: [66.4, 40.6],
-    larva: [11.6, 20],
-    spider_mine: [4.6, 4.8],
-    sentry_missile: [1.6, 15.4],
+    vulcan: [30.8, 33.6],
+    melting_point: [33.8, 31.6],
+    overlord: [44.6, 57.6],
+    war_factory: [66.2, 71.6],
+    sandworm: [21.6, 38.6],
+    raiden: [30.6, 47.2],
+    abyss: [55.8, 56.2],
+    mountain: [66.4, 40.0],
+    larva: [11.3, 20.1],
+    spider_mine: [4.8, 4.6],
+    sentry_missile: [3.2, 16.0],
     energy_tower: [22, 22], research_center: [22, 22],
     interceptor: [8, 9.8],
     anti_armor_turret: [24, 24], rapid_fire_turret: [14, 20], defensive_wall: [10, 10],
@@ -108,170 +108,213 @@ const Sprites = (() => {
   // fireIndex fallbacks. Each mount carries its rotation frame (`turret`,
   // `body`, or `weapon`), optional body-frame turret `pivot`, and barrel `tip`.
   // One recorded release can feed more than one visible nozzle (e.g. Vulcan).
-  const VULCAN_NOZZLES = [[-11.4, -18.4], [11.4, -18.4]];
+  const VULCAN_NOZZLES = [[-11.28, -18.01], [11.28, -18.01]];
   const MELTING_POINT_LEGS = [[-9, -9], [9, -9], [-9, 9], [9, 9]];
   // Ordered by native `Mech_Default_14_1` weapon_index:
   // 0: weaponMain1 (left outer), 1: weaponMain2 (left inner claw),
   // 2: weaponMain3 (right inner claw), 3: weaponMain4 (right outer),
   // 4: MainWeapon (5th center control claw).
   const HACKER_CLAW_TIPS = [
-    { tip: [-10.0, -11.2], height: 15.9 },
-    { tip: [-4.6, -3.6], height: 32.9 },
-    { tip: [4.6, -3.6], height: 32.9 },
-    { tip: [8.2, -9.7], height: 15.9 },
-    { tip: [0, -9.0], height: 27.3 },
+    { tip: [-9.26, -11.70], height: 12.0 },
+    { tip: [-4.40, -11.70], height: 22.8 },
+    { tip: [4.40, -11.70], height: 22.8 },
+    { tip: [9.26, -11.70], height: 12.0 },
+    { tip: [0, -11.46], height: 19.3 },
   ];
-  const RAIDEN_COILS = [[-3.9, -21.8], [3.9, -21.8], [0, -14.0], [-10.5, -10.0], [10.5, -10.0]];
+  const RAIDEN_COILS = [
+    { tip: [-4.6, -21.7], height: 0.0 },
+    { tip: [4.6, -21.7], height: 0.0 },
+    { tip: [0, -8.4], height: 0.5 },
+    { tip: [-10.6, -10.0], height: 0.0 },
+    { tip: [10.6, -10.0], height: 0.0 },
+  ];
   const WAR_FACTORY_TURRETS = [[-25.0, -0.5], [-25.0, 13.7], [25.0, -0.5], [25.0, 13.7]];
   const WRAITH_TURRETS = Array.from({length: 8}, (_, k) => {
     const angle = (k - 3.5) * Math.PI / 6;
-    return [Math.sin(angle) * 9, -Math.cos(angle) * 9];
+    return [Math.sin(angle) * 6.4, -Math.cos(angle) * 6.4];
   });
-  const mnt = (frame, tip, pivot = [0, 0], height = undefined) => (height == null ? { frame, pivot, tip } : { frame, pivot, tip, height });
+  const mnt = (frame, tip, pivot = [0, 0], height = undefined, pivotFrame = undefined) => {
+    const out = { frame, pivot, tip };
+    if (height != null) out.height = height;
+    if (pivotFrame != null) out.pivotFrame = pivotFrame;
+    return out;
+  };
   const alt = (pair, fireIndex) => pair[(fireIndex || 0) % pair.length];
 
   function weaponMuzzles(kind, skillKey, weapon, slot, fireIndex = 0, mode = 'default') {
     switch (kind) {
       case 'marksman':
-        return [mnt('turret', [2.0, -16.6])];
+        return [mnt('turret', [3.28, -17.21], [0, 0], 14.75)];
       case 'arclight':
-        return [mnt('turret', [0, -6.2])];
+        return [mnt('turret', [0, -6.81], [0, 0], 14.00)];
       case 'sledgehammer':
-        return [mnt('turret', [0, -10.8])];
+        return [mnt('turret', [0, -7.85], [0, 0], 3.66)];
       case 'mustang':
-        return [mnt('turret', [0, -4.3], [0, 0.8])];
+        return [mnt('turret', [0, -4.58], [0, 0.54], 2.14)];
       case 'fire_badger':
-        return [mnt('turret', [0, -10.6])];
+        return [mnt('turret', [0, -10.60], [0, 0], 6.57)];
       case 'sabertooth':
         if (skillKey === 'secondary_armament') {
-          return [mnt('weapon', [0, -4.4], weapon === 4 ? [-10.4, 1.1] : [10.4, 1.1])];
+          return [mnt('weapon', [0, -4.65], weapon === 4 ? [-10.4, 1.1] : [10.4, 1.1], 3.45)];
         }
         if (skillKey === 'anti_air_missile') {
-          return [mnt('turret', [0, -6.0], [0, -1.0])];
+          return [mnt('turret', [2.91, 2.50], [0, -1.0], 12.07)];
         }
         return [mnt('turret',
-          weapon === 0 ? [-2.75, -12.6] : weapon === 2 ? [2.75, -12.6] : alt([[-2.75, -12.6], [2.75, -12.6]], fireIndex),
-          [0, -1.0],
+          weapon === 0 ? [-2.91, -12.70] : weapon === 2 ? [2.91, -12.70] : alt([[-2.91, -12.70], [2.91, -12.70]], fireIndex),
+          [0, -1.0], 9.04,
         )];
       case 'tarantula':
-        return [mnt('turret', alt([[-2.55, -14.6], [2.55, -14.6]], fireIndex))];
+        return [mnt('turret', alt([[-2.81, -14.50], [2.81, -14.50]], fireIndex), [0, 0], 8.92)];
       case 'scorpion':
-        return [mnt('turret', [0, -7.4])];
+        return [mnt('turret', [0, -11.40], [0, 0], 10.69)];
       case 'typhoon':
-        if (skillKey === 'air_defense_mark') return [mnt('turret', [6.6, -2.8])];
+        if (skillKey === 'air_defense_mark') return [mnt('turret', [6.42, -5.20], [0, 0], 16.30)];
         return [mnt('turret',
-          weapon === 0 ? [-4.3, -10.0] : weapon === 2 ? [4.3, -10.0] : alt([[-4.3, -10.0], [4.3, -10.0]], fireIndex),
+          weapon === 0 ? [-4.16, -10.28] : weapon === 2 ? [4.16, -10.28] : alt([[-4.16, -10.28], [4.16, -10.28]], fireIndex),
+          [0, 0], 12.30,
         )];
       case 'farseer':
-        return [mnt('turret', [0, -2.6], [0, -7.4])];
+        return [mnt('turret', alt([[-2.94, -3.10], [2.94, -3.10]], fireIndex), [0, -4.4], 10.30)];
       case 'vulcan':
         if (skillKey === 'incendiary_bomb' || skillKey === 'sticky_oil_bomb' || weapon === 2 || weapon === 3) {
-          return [mnt('turret', weapon === 3 ? [6.4, -6.0] : weapon === 2 ? [-6.4, -6.0] : alt([[-6.4, -6.0], [6.4, -6.0]], fireIndex))];
+          return [mnt('turret', weapon === 3 ? [6.33, -5.94] : weapon === 2 ? [-6.33, -5.94] : alt([[-6.33, -5.94], [6.33, -5.94]], fireIndex), [0, 0], 22.17)];
         }
-        return VULCAN_NOZZLES.map((tip) => mnt('turret', tip));
+        return VULCAN_NOZZLES.map((tip) => mnt('turret', tip, [0, 0], 9.70));
       case 'wraith': {
         const idx = weapon != null && weapon >= 0 && weapon < WRAITH_TURRETS.length
           ? weapon
           : (slot != null && slot >= 0 && slot < WRAITH_TURRETS.length ? slot : (fireIndex || 0) % WRAITH_TURRETS.length);
-        return [mnt('turret', WRAITH_TURRETS[idx])];
+        return [mnt('weapon', [0, -2.60], WRAITH_TURRETS[idx], -1.95)];
       }
       case 'war_factory': {
         const idx = weapon != null && weapon >= 0 && weapon < WAR_FACTORY_TURRETS.length
           ? weapon
           : (slot != null && slot >= 0 && slot < WAR_FACTORY_TURRETS.length ? slot : (fireIndex || 0) % WAR_FACTORY_TURRETS.length);
-        return [mnt('weapon', [0, -11.2], WAR_FACTORY_TURRETS[idx])];
+        const h = idx % 2 === 0 ? 18.50 : 20.60;
+        return [mnt('weapon', [0, -11.40], WAR_FACTORY_TURRETS[idx], h)];
       }
       case 'mountain':
         if (skillKey === 'gun_launched_missile') {
-          return [mnt('turret', weapon === 1 ? [14.5, -13.9] : [-14.5, -13.9])];
+          return [mnt('turret',
+            weapon === 1 ? [16.38, -11.55] : weapon === 0 ? [-16.38, -11.55] : alt([[-16.38, -11.55], [16.38, -11.55]], fireIndex),
+            [0, 0], 47.60,
+          )];
         }
-        if (skillKey === 'smoke_bomb') return [mnt('turret', [0, -14.5])];
-        return [mnt('turret',
-          weapon === 3 ? [-27.5, -19.4]
-            : weapon === 4 ? [-6.2, -14.9]
-              : weapon === 5 ? [6.2, -14.9]
-                : weapon === 6 ? [27.5, -19.4]
-                  : alt([[-27.5, -19.4], [-6.2, -14.9], [6.2, -14.9], [27.5, -19.4]], fireIndex),
+        if (skillKey === 'smoke_bomb') {
+          return [mnt('turret', alt([[-22.36, -17.05], [22.36, -17.05]], fireIndex), [0, 0], 50.40)];
+        }
+        if (weapon === 3) return [mnt('weapon', [0, -25.80], [-28.31, 2.25], 32.87, 'turret')];
+        if (weapon === 4) return [mnt('weapon', [0, -21.80], [-10.38, 2.25], 51.80, 'turret')];
+        if (weapon === 5) return [mnt('weapon', [0, -21.80], [10.38, 2.25], 51.80, 'turret')];
+        if (weapon === 6) return [mnt('weapon', [0, -25.80], [28.31, 2.25], 32.87, 'turret')];
+        return [mnt('weapon',
+          [0, (fireIndex || 0) % 4 === 0 || (fireIndex || 0) % 4 === 3 ? -25.80 : -21.80],
+          alt([[-28.31, 2.25], [-10.38, 2.25], [10.38, 2.25], [28.31, 2.25]], fireIndex),
+          (fireIndex || 0) % 4 === 0 || (fireIndex || 0) % 4 === 3 ? 32.87 : 51.80,
+          'turret',
         )];
       case 'fang':
-        return [mnt('body', [1.27, -2.95])];
+        return [mnt('body', [1.57, -2.50], [0, 0], 3.91)];
       case 'hound':
-        if (skillKey === 'incendiary_bomb') return [mnt('body', weapon === 1 ? [0.5, -2.75] : [-0.5, -2.75])];
-        return [mnt('body', alt([[-0.5, -2.75], [0.5, -2.75]], fireIndex))];
+        if (skillKey === 'incendiary_bomb') {
+          return [mnt('body',
+            weapon === 1 ? [2.00, -2.50] : weapon === 0 ? [-2.00, -2.50] : alt([[-2.00, -2.50], [2.00, -2.50]], fireIndex),
+            [0, 0], 6.64,
+          )];
+        }
+        return [mnt('body', alt([[-0.89, -5.45], [0.89, -5.45]], fireIndex), [0, 0], 4.02)];
       case 'wasp':
-        return [mnt('body', [0, -3.2])];
+        return [mnt('body', [0, -3.10], [0, 0], -0.50)];
       case 'phoenix':
-        return [mnt('body', [0, -6.3])];
+        return [mnt('body', alt([[-3.61, -6.35], [3.61, -6.35]], fireIndex), [0, 0], 0.27)];
       case 'void_eye':
-        return [mnt('body', [0, -0.35])];
+        return [mnt('body', [0, -3.50], [0, 0], 3.70)];
       case 'vortex':
-        return [mnt('body', alt([[-1.85, -3.6], [1.85, -3.6]], fireIndex))];
+        return [mnt('body', alt([[-3.58, -7.82], [3.58, -7.82]], fireIndex), [0, 0], 4.40)];
       case 'steel_ball':
         return [mnt('body',
-          weapon === 0 ? [-3.35, -5.7] : weapon === 1 ? [3.35, -5.7] : alt([[-3.35, -5.7], [3.35, -5.7]], fireIndex),
+          weapon === 0 ? [-3.91, -5.52] : weapon === 1 ? [3.91, -5.52] : alt([[-3.91, -5.52], [3.91, -5.52]], fireIndex),
+          [0, 0], 4.29,
         )];
       case 'stormcaller':
         return [mnt('turret',
-          weapon === 0 ? [-3.45, -5.6] : weapon === 1 ? [3.45, -5.6] : alt([[-3.45, -5.6], [3.45, -5.6]], fireIndex),
+          weapon === 0 ? [-3.62, -5.40] : weapon === 1 ? [3.62, -5.40] : alt([[-3.62, -5.40], [3.62, -5.40]], fireIndex),
+          [0, 0.45], 5.69,
         )];
       case 'hacker': {
         const idx = weapon != null && weapon >= 0 && weapon < HACKER_CLAW_TIPS.length ? weapon : 4;
         const claw = HACKER_CLAW_TIPS[idx];
-        return [mnt('body', claw.tip, [0, 0], claw.height)];
+        return [mnt('turret', claw.tip, [0, 0], claw.height)];
       }
       case 'phantom_ray':
-        if (skillKey === 'sticky_oil_bomb') return [mnt('body', [0, -5.6])];
-        return [mnt('body', alt([[-4.4, -4.4], [4.4, -4.4]], fireIndex))];
+        if (skillKey === 'sticky_oil_bomb') return [mnt('body', [0, -5.60], [0, 0], -0.50)];
+        return [mnt('body', alt([[-4.40, -4.90], [4.40, -4.90]], fireIndex), [0, 0], -0.90)];
       case 'centurion':
-        if (skillKey === 'dual_wield') return [mnt('turret', [-7.6, -17.2])];
-        if (skillKey === 'homing_missile') return [mnt('turret', [-3.4, 1.0])];
+        if (skillKey === 'dual_wield') return [mnt('turret', [-7.60, -19.60], [0, 0], 13.70)];
+        if (skillKey === 'homing_missile') return [mnt('turret', [-4.90, 0.60], [0, 0], 23.76)];
         if (skillKey === 'melee_mode') return undefined;
-        return [mnt('turret', mode === 'dual' ? [7.6, -17.2] : [-1.4, -16.2])];
+        return [mnt('turret', mode === 'dual' ? [7.60, -19.60] : [6.25, -18.60], [0, 0], 13.70)];
       case 'fortress':
-        if (skillKey === 'anti_air_barrage') return [mnt('body', weapon === 5 ? [11.6, -8.3] : [-11.6, -8.3])];
-        if (skillKey === 'rocket_punch') return [mnt('body', weapon === 4 ? [13.5, -12.6] : [-13.5, -12.6])];
-        return [mnt('body',
-          weapon === 0 ? [-5.6, -17.2] : weapon === 3 ? [5.6, -17.2] : alt([[-5.6, -17.2], [5.6, -17.2]], fireIndex),
+        if (skillKey === 'anti_air_barrage') return [mnt('turret', weapon === 5 ? [11.6, -8.3] : [-11.6, -8.3], [0, 0], 20.0)];
+        if (skillKey === 'rocket_punch') return [mnt('turret', weapon === 4 ? [13.5, -12.6] : [-13.5, -12.6], [0, 0], 14.0)];
+        return [mnt('turret',
+          weapon === 0 ? [-6.21, -17.17] : weapon === 3 ? [6.21, -17.17] : alt([[-6.21, -17.17], [6.21, -17.17]], fireIndex),
+          [0, 0], 30.24,
         )];
       case 'melting_point':
-        if (skillKey === 'electromagnetic_barrage') return [mnt('turret', weapon === 6 ? [7.5, -2.5] : [-7.5, -2.5])];
+        if (skillKey === 'electromagnetic_barrage') return [mnt('turret', weapon === 6 ? [7.5, -2.5] : [-7.5, -2.5], [0, 0], 22.0)];
         if (skillKey === 'energy_diffraction') {
           const idx = weapon != null && weapon >= 1 && weapon <= 4 ? weapon - 1 : (slot != null ? slot - 1 : -1);
-          return idx >= 0 && idx < MELTING_POINT_LEGS.length ? [mnt('body', MELTING_POINT_LEGS[idx])] : undefined;
+          return idx >= 0 && idx < MELTING_POINT_LEGS.length ? [mnt('body', MELTING_POINT_LEGS[idx], [0, 0], 12.5)] : undefined;
         }
-        return [mnt('turret', [0, 0.25])];
+        return [mnt('turret', [0, 0], [0, 0], 21.99)];
       case 'overlord':
-        if (skillKey === 'overlord_artillery') return [mnt('body', weapon === 1 ? [13.8, -13.4] : [-13.8, -13.4])];
+        if (skillKey === 'overlord_artillery') return [mnt('body', weapon === 1 ? [13.8, -7.4] : [-13.8, -7.4], [0, 0], -4.0)];
         return [mnt('body',
-          weapon === 2 ? [-2.8, -37.6] : weapon === 3 ? [2.8, -37.6] : alt([[-2.8, -37.6], [2.8, -37.6]], fireIndex),
+          weapon === 2 ? [-3.17, -32.21] : weapon === 3 ? [3.17, -32.21] : alt([[-3.17, -32.21], [3.17, -32.21]], fireIndex),
+          [0, 0], -10.71,
         )];
       case 'raiden': {
         const idx = weapon != null && weapon >= 0 && weapon < RAIDEN_COILS.length
           ? weapon
           : (fireIndex || 0) % 2;
-        return [mnt('body', RAIDEN_COILS[idx])];
+        const coil = RAIDEN_COILS[idx];
+        return [mnt('body', coil.tip, [0, 0], coil.height)];
       }
       case 'abyss':
-        if (skillKey === 'swarm_missiles') return [mnt('body', weapon === 1 ? [14.0, -4.0] : [-14.0, -4.0])];
-        if (skillKey === 'disintegration') return [mnt('body', [0, -4.0])];
-        return [mnt('body', [0, 5.0])];
+        if (skillKey === 'swarm_missiles') {
+          return [mnt('body',
+            weapon === 1 ? [17.10, -16.50] : weapon === 0 ? [-17.10, -16.50] : alt([[-17.10, -16.50], [17.10, -16.50]], fireIndex),
+            [0, 0], 0.90,
+          )];
+        }
+        if (skillKey === 'disintegration') return [mnt('body', [0, -4.0], [0, 0], 9.50)];
+        return [mnt('body', [0, 0], [0, 0], 9.50)];
       case 'anti_armor_turret':
-        return [mnt('turret', [0, -15.2])];
+        return [mnt('turret', [0, -15.2], [0, 0], 11.04)];
       case 'rapid_fire_turret':
-        return [mnt('turret', alt([[-0.95, -12.2], [0.95, -12.2]], fireIndex))];
+        return [mnt('turret', alt([[-0.95, -12.2], [0.95, -12.2]], fireIndex), [0, 0], 6.44)];
       case 'interceptor':
-        return [mnt('turret', [0, -6.7], [0, 0.4])];
+        return [mnt('turret', [0, -6.7], [0, 0.4], 5.20)];
       case 'energy_tower':
-        return [mnt('body', [0, 0])];
+        return [mnt('body', [0, 0], [0, 0], 40.0)];
       default:
         return undefined;
     }
   }
 
-  let LW = 0.15; // outline width in metres, set from the zoom
+  let MPP = 0.15; // CSS metres per pixel, set from the zoom
+  let LW = 0.15; // active outline width in metres, scaled per unit span
+
+  function strokeWidthFor(span) {
+    const s = Math.max(2, Number(span) || 10);
+    return Math.min(s * 0.02, Math.max(Math.min(0.12, s * 0.005), MPP * 0.75));
+  }
 
   function setScale(metresPerPixel) {
-    LW = Math.max(0.1, metresPerPixel * 0.9);
+    MPP = Math.max(0.005, Number(metresPerPixel) || 0.15);
+    LW = strokeWidthFor(10);
   }
 
   // ----------------------------------------------------------------- helpers
@@ -369,8 +412,8 @@ const Sprites = (() => {
     };
   }
 
-  // Marksman (Longbow): a biped carrying a rail rifle twice its length, the
-  // twin prongs forward, shoulder pods to its left and a battery to its back.
+  // Marksman (Longbow): a biped carrying a rail rifle, the twin prongs
+  // forward, shoulder pods to its left and a battery to its back.
   function marksman(c, p) {
     const T = p.team;
     const stride = Math.min(1, p.speed / 4) * 1.5;
@@ -412,22 +455,22 @@ const Sprites = (() => {
     circle(c, -4.3, -0.3, 2.2);
     paint(c, null, M.line, 1.2);
     for (const x of [-2.1, -1.4]) { rr(c, x, -2.9, 0.5, 2.0, 0.2); paint(c, M.pale, M.line, 0.6); }
-    // rifle on the right, kicked back by the shot
+    // rifle on the right, aligned with 3D firing muzzle [3.28, -17.21]
     c.translate(0, kick * 1.6);
-    rr(c, 0.9, -5.2, 2.2, 8.6, 0.5);
+    rr(c, 2.15, -5.2, 2.2, 8.6, 0.5);
     paint(c, M.darker);
-    rr(c, 1.15, -4.6, 1.7, 3.6, 0.3);
+    rr(c, 2.4, -4.6, 1.7, 3.6, 0.3);
     paint(c, T.accent, M.line, 0.7);
     const charge = p.chargeIn < 0.6 ? 1 - p.chargeIn / 0.6 : 0;
-    if (charge > 0) line(c, 2.0, -6, 2.0, -15.2, GLOW.marksman, 0.25 + charge * 0.5);
-    for (const x of [1.25, 2.35]) {
-      poly(c, [x, -5.2, x + 0.4, -5.2, x + 0.4, -15.4, x + 0.2, -16.3, x, -15.4]);
+    if (charge > 0) line(c, 3.25, -5.8, 3.25, -15.8, GLOW.marksman, 0.25 + charge * 0.5);
+    for (const x of [2.5, 3.6]) {
+      poly(c, [x, -5.2, x + 0.4, -5.2, x + 0.4, -16.0, x + 0.2, -17.0, x, -16.0]);
       paint(c, M.white, M.line, 0.7);
     }
-    rr(c, 1.0, -8.2, 2.0, 0.7, 0.2);
+    rr(c, 2.25, -8.2, 2.0, 0.7, 0.2);
     paint(c, M.dark, null);
-    if (charge > 0) glow(c, 2.0, -15.6, 2.2, GLOW.marksman, charge);
-    flash(c, 2.0, -16.6, 2.6, GLOW.marksman, p.fireAge, 0.18, p.fireIndex);
+    if (charge > 0) glow(c, 3.25, -16.4, 2.2, GLOW.marksman, charge);
+    flash(c, 3.28, -17.21, 2.6, GLOW.marksman, p.fireAge, 0.18, p.fireIndex);
     c.restore();
   }
 
@@ -496,14 +539,14 @@ const Sprites = (() => {
     rr(c, -1.2, -1.5, 2.4, 1.8, 0.2);
     paint(c, M.darker);
     for (let i = 0; i < 4; i++) line(c, -1.0, -1.25 + i * 0.42, 1.0, -1.25 + i * 0.42, M.mid, 0.12);
-    rr(c, -1.3, -4.9 + kick, 2.6, 3.2, 0.4);
+    rr(c, -1.3, -5.5 + kick, 2.6, 3.8, 0.4);
     paint(c, M.white);
-    rr(c, -1.45, -5.7 + kick, 2.9, 1.0, 0.45);
+    rr(c, -1.45, -6.3 + kick, 2.9, 1.0, 0.45);
     paint(c, T.accent);
     // the charge builds through attack2, the 0.7 s before the shot
     const charge = p.chargeIn < 0.7 ? 1 - p.chargeIn / 0.7 : 0;
-    glow(c, 0, -5.4 + kick, 2.4, GLOW.arclight, Math.max(charge, p.attacking ? 0.25 : 0));
-    flash(c, 0, -6.2 + kick, 2.6, GLOW.arclight, p.fireAge, 0.14, p.fireIndex);
+    glow(c, 0, -6.0 + kick, 2.4, GLOW.arclight, Math.max(charge, p.attacking ? 0.25 : 0));
+    flash(c, 0, -6.81 + kick, 2.6, GLOW.arclight, p.fireAge, 0.14, p.fireIndex);
     c.restore();
   }
 
@@ -842,10 +885,14 @@ const Sprites = (() => {
       const hx = sx * 0.9, hy = sy * 0.5;
       const kx = sx * 1.9, ky = sy * 0.9 + off * 0.5;
       const fx = sx * 2.1, fy = sy * 1.9 + off;
+      c.save();
+      c.lineCap = 'round';
+      c.lineJoin = 'round';
       c.beginPath();
       c.moveTo(hx, hy); c.lineTo(kx, ky); c.lineTo(fx, fy);
-      c.lineWidth = 0.42; c.strokeStyle = M.line; c.stroke();
+      c.lineWidth = 0.24 + LW * 1.8; c.strokeStyle = M.line; c.stroke();
       c.lineWidth = 0.24; c.strokeStyle = M.pale; c.stroke();
+      c.restore();
     }
     const spin = (p.t * (p.strike >= 0 ? 30 : 8)) % 0.6;
     poly(c, [-0.6, -1.5, 0.6, -1.5, 0, -3.3]);
@@ -894,11 +941,11 @@ const Sprites = (() => {
     const kick = recoil(p.fireAge, 0.7);
     circle(c, 0, 0, 2.3);
     paint(c, M.dark);
-    rr(c, -0.5, -9.4 + kick * 1.6, 1.0, 8.0, 0.3);
+    rr(c, -0.5, -6.8 + kick * 1.2, 1.0, 5.6, 0.3);
     paint(c, T.accent);
-    rr(c, -0.8, -10.2 + kick * 1.6, 1.6, 1.3, 0.3);
+    rr(c, -0.8, -7.65 + kick * 1.2, 1.6, 1.2, 0.3);
     paint(c, M.darker);
-    rr(c, -0.65, -5.0 + kick * 1.6, 1.3, 0.8, 0.2);
+    rr(c, -0.65, -4.2 + kick * 1.2, 1.3, 0.8, 0.2);
     paint(c, M.dark, null);
     poly(c, sym([0, -2.6, 1.5, -2.0, 2.0, 0.4, 1.4, 2.0, 0, 2.3]));
     paint(c, M.white);
@@ -907,7 +954,7 @@ const Sprites = (() => {
     circle(c, 0, 0.1, 0.45);
     paint(c, M.darker, null);
     line(c, 1.2, 1.2, 2.4, 2.6, M.gold, 0.12);
-    flash(c, 0, -10.8 + kick * 1.6, 2.6, '#ffb347', p.fireAge, 0.2, p.fireIndex);
+    flash(c, 0, -7.85 + kick * 1.2, 2.4, '#ffb347', p.fireAge, 0.2, p.fireIndex);
     c.restore();
   }
 
@@ -919,8 +966,13 @@ const Sprites = (() => {
   // colour on their outer flanks, that hold it up.
   function wasp(c, p) {
     const T = p.team;
+    const S = 1.18;
+    const prevLW = LW;
     const bob = Math.sin(p.t * 3 + p.walk) * 0.04;
-    c.scale(1 + bob, 1 + bob);
+    c.translate(0, 0.58);
+    c.scale(S * (1 + bob), S * (1 + bob));
+    LW = prevLW / S;
+    try {
     const pulse = 0.75 + 0.25 * Math.sin(p.t * 29);
     for (const sx of [-1, 1]) {
       // the strut out to the engine
@@ -975,6 +1027,10 @@ const Sprites = (() => {
       poly(c, [sx * 0.4, 0.75, sx * 0.85, 0.7, sx * 0.75, 1.4, sx * 0.4, 1.35]);
       paint(c, T.accent, M.line, 0.6);
     }
+    flash(c, 0, -3.3, 1.1, GLOW.wasp, p.fireAge, 0.12, p.fireIndex);
+    } finally {
+      LW = prevLW;
+    }
   }
 
   // Phoenix, as its model flies: a long pointed nose over a short body, a
@@ -986,22 +1042,25 @@ const Sprites = (() => {
     const bob = Math.sin(p.t * 2.4 + p.walk) * 0.03;
     c.scale(1 + bob, 1 + bob);
     for (const sx of [-1, 1]) {
-      // the swept panel, from the pylon back and out to its capped tip
-      poly(c, [sx * 4.4, -0.3, sx * 8.7, 2.2, sx * 7.9, 3.8, sx * 4.1, 1.5]);
+      // the swept panel matching isotropic 3D pitched vanes (~18.0m span)
+      poly(c, [sx * 4.0, -0.3, sx * 8.45, 2.2, sx * 7.75, 3.8, sx * 3.7, 1.4]);
       paint(c, T.accent);
-      line(c, sx * 4.6, 0.6, sx * 8.3, 2.9, T.deep, 0.25);
-      poly(c, [sx * 8.55, 2.0, sx * 9.2, 2.4, sx * 8.4, 4.05, sx * 7.75, 3.7]);
+      line(c, sx * 4.2, 0.5, sx * 8.15, 2.9, T.deep, 0.25);
+      poly(c, [sx * 8.3, 2.05, sx * 8.95, 2.45, sx * 8.25, 4.05, sx * 7.6, 3.7]);
       paint(c, T.deep);
       // the strut out to the pylon
-      poly(c, [sx * 1.0, -0.9, sx * 4.0, -0.7, sx * 4.0, 0.5, sx * 1.0, 0.6]);
+      poly(c, [sx * 1.0, -0.9, sx * 3.6, -0.7, sx * 3.6, 0.5, sx * 1.0, 0.6]);
       paint(c, M.dark);
-      rr(c, sx * 2.75 - 0.25, -1.7, 0.5, 1.0, 0.1);
+      rr(c, sx * 2.55 - 0.25, -1.7, 0.5, 1.0, 0.1);
       paint(c, T.accent, M.line, 0.6);
-      // the pylon
-      poly(c, [sx * 3.95, -3.5, sx * 4.6, -3.5, sx * 4.65, 1.9, sx * 4.3, 3.2, sx * 3.9, 2.2]);
+      // the pylon & forward wing cannon matching 3D twin wing guns [±3.61, -6.35]
+      rr(c, sx * 3.61 - 0.22, -6.3 + recoil(p.fireAge, 0.45) * 0.55, 0.44, 3.2, 0.1);
+      paint(c, M.dark);
+      poly(c, [sx * 3.3, -3.5, sx * 3.95, -3.5, sx * 4.0, 1.9, sx * 3.65, 3.2, sx * 3.25, 2.2]);
       paint(c, M.white);
-      rr(c, sx * 4.25 - 0.3, -4.1, 0.6, 0.7, 0.1);
+      rr(c, sx * 3.61 - 0.3, -4.1, 0.6, 0.7, 0.1);
       paint(c, M.mid);
+      flash(c, sx * 3.61, -6.35, 1.4, GLOW.phoenix, p.fireAge, 0.14, p.fireIndex + sx);
       // the tail boom, widening into its tailplane, red fins at its end
       poly(c, [sx * 1.25, -0.8, sx * 2.15, -0.8, sx * 2.25, 3.2, sx * 3.9, 5.3, sx * 3.8, 5.9, sx * 2.1, 5.2, sx * 1.6, 6.3, sx * 1.35, 3.3]);
       paint(c, M.white);
@@ -1033,63 +1092,78 @@ const Sprites = (() => {
     paint(c, '#9fd6f5', M.line, 0.6);
   }
 
-  // Fang, as it fires from the ground: a small biped carrying a heavy gun
-  // on its right arm, a big pack on its back to its left, a glass dome for
-  // a head and two vents glowing at the back of its chest.
+  // Fang: a compact forward-crouched armored trooper with twin white shoulder
+  // pauldrons framing a sloped glass visor, a forward-angled buckler shield
+  // tucked along its left flank, and a straight forward pulse rifle on its
+  // right arm (4.9 x 3.6 m resting footprint matching 3D Fang & r=2 m).
   function fang(c, p) {
     const T = p.team;
-    const kick = recoil(p.fireAge, 0.4) * 0.35;
-    // the feet
+    const stride = Math.min(1, p.speed / 4) * 0.45;
+    const ph = p.walk * Math.PI * 2 / 3.3;
+    const kick = recoil(p.fireAge, 0.35) * 0.28;
+    // staggered crouched boots
     for (const sx of [-1, 1]) {
-      rr(c, 0.1 + sx * 0.38 - 0.28, 1.2, 0.56, 0.75, 0.25);
-      paint(c, M.black);
+      const off = sx * 0.2 + Math.sin(ph + (sx > 0 ? Math.PI : 0)) * stride;
+      rr(c, sx * 0.92 - 0.32, off - 0.42, 0.64, 1.05, 0.2);
+      paint(c, M.dark);
+      rr(c, sx * 0.92 - 0.24, off - 0.58, 0.48, 0.36, 0.12);
+      paint(c, M.steel);
     }
-    // the pack, slung behind on the left
-    rr(c, -1.95, 0.6, 0.95, 1.3, 0.2);
-    paint(c, M.pale);
-    poly(c, [-3.7, 0.95, -3.3, 0.65, -1.9, 0.6, -1.85, 2.3, -2.6, 2.45, -3.45, 2.3, -3.75, 1.6]);
-    paint(c, M.white);
-    poly(c, [-3.7, 0.95, -3.3, 0.65, -2.55, 0.7, -2.9, 1.25, -3.65, 1.3]);
-    paint(c, T.accent, null);
-    line(c, -3.4, 1.75, -2.1, 1.75, M.mid, 0.12);
-    // the left shoulder
-    rr(c, -1.8, -0.8, 0.85, 1.4, 0.2);
+    // central armored torso & rear thruster pack with twin glow vents
+    poly(c, [-0.88, -0.78, 0.88, -0.78, 1.02, 0.15, 0.78, 1.08, -0.78, 1.08, -1.02, 0.15]);
     paint(c, M.dark);
-    rr(c, -1.5, -0.65, 0.22, 0.75, 0.08);
-    paint(c, M.black, null);
-    // the body: white plates round a dark core, the vents at its back
-    poly(c, [-0.8, 0.1, -0.35, -0.2, 0.55, -0.2, 0.85, 0.15, 0.8, 1.35, -0.75, 1.35]);
-    paint(c, M.white);
-    rr(c, -0.3, 0.1, 0.75, 1.15, 0.12);
-    paint(c, M.dark, null);
-    for (const x of [-0.4, 0.37]) {
-      rr(c, x - 0.08, 0.4, 0.16, 0.4, 0.04);
+    rr(c, -0.56, 0.62, 1.12, 0.68, 0.16);
+    paint(c, M.steel);
+    for (const sx of [-1, 1]) {
+      rr(c, sx * 0.34 - 0.13, 0.96, 0.26, 0.28, 0.06);
       paint(c, GLOW.fang, null);
     }
-    rr(c, -0.2, 1.2, 0.42, 0.45, 0.08);
-    paint(c, T.accent);
-    // the right shoulder
-    poly(c, [0.82, 0.3, 1.55, 0.25, 1.85, 0.7, 1.7, 1.45, 0.85, 1.4]);
+    // twin swept white shoulder pauldrons flanking the visor
+    for (const sx of [-1, 1]) {
+      poly(c, [
+        sx * 0.48, -0.68,
+        sx * 1.48, -0.45,
+        sx * 1.56, 0.52,
+        sx * 0.98, 0.92,
+        sx * 0.46, 0.72,
+      ]);
+      paint(c, M.white);
+      poly(c, [
+        sx * 0.68, -0.42,
+        sx * 1.24, -0.28,
+        sx * 1.26, 0.28,
+        sx * 0.7, 0.36,
+      ]);
+      paint(c, M.pale, null);
+      rr(c, sx * 0.56 - 0.14, 0.36, 0.28, 0.42, 0.06);
+      paint(c, T.accent, null);
+    }
+    // central forward-sloped glass visor (no separate dome head)
+    poly(c, [0, -1.16, 0.46, -0.72, 0.38, 0.02, -0.38, 0.02, -0.46, -0.72]);
+    paint(c, M.glass, M.line, 0.8);
+    poly(c, [0, -1.02, 0.26, -0.68, 0.2, -0.22, -0.2, -0.22, -0.26, -0.68]);
+    paint(c, '#a8efff', null);
+    rr(c, -0.26, 0.06, 0.52, 0.64, 0.1);
+    paint(c, M.pale);
+    // compact left-flank buckler shield tucked snugly alongside left shoulder
+    poly(c, [-1.42, -0.52, -2.02, -0.18, -2.42, 0.68, -2.18, 1.56, -1.52, 1.48, -1.26, 0.55]);
     paint(c, M.white);
-    // the dome
-    circle(c, 0.13, -0.1, 0.28);
-    paint(c, M.glass, M.line, 0.7);
-    // the arm and the gun on it, kicked back by its shot
+    poly(c, [-1.62, -0.36, -2.02, -0.12, -2.36, 0.68, -2.14, 1.38, -1.78, 1.22, -1.86, 0.48]);
+    paint(c, T.accent, null);
+    rr(c, -1.52, 0.04, 0.36, 0.84, 0.08);
+    paint(c, M.steel);
+    // right-arm forward pulse rifle, strictly collinear with -y (tip [1.57, -2.50])
     c.save();
     c.translate(0, kick);
-    rr(c, 1.35, -0.6, 0.6, 0.95, 0.15);
+    rr(c, 1.32, -0.32, 0.54, 0.88, 0.14);
     paint(c, M.dark);
-    rr(c, 1.9, -1.35, 0.5, 0.85, 0.2);
-    paint(c, M.pale);
-    poly(c, [1.95, -1.0, 2.6, -0.85, 1.95, -0.6]);
+    rr(c, 1.24, -2.18, 0.66, 2.18, 0.14);
     paint(c, T.accent);
-    poly(c, [0.92, -2.62, 1.55, -2.7, 1.98, -0.2, 1.28, -0.12]);
-    paint(c, T.accent);
-    poly(c, [1.18, -2.35, 1.38, -2.37, 1.62, -0.6, 1.42, -0.58]);
+    rr(c, 1.42, -2.10, 0.3, 1.82, 0.06);
     paint(c, M.darker, null);
-    rr(c, 1.05, -2.8, 0.45, 0.25, 0.08);
-    paint(c, M.dark);
-    flash(c, 1.27, -2.95, 1.0, GLOW.fang, p.fireAge, 0.12, p.fireIndex);
+    rr(c, 1.34, -2.46, 0.46, 0.34, 0.06);
+    paint(c, M.steel);
+    flash(c, 1.57, -2.50, 0.95, GLOW.fang, p.fireAge, 0.12, p.fireIndex);
     c.restore();
   }
 
@@ -1101,6 +1175,7 @@ const Sprites = (() => {
     const stride = Math.min(1, p.speed / 4) * 0.6;
     const ph = p.walk * Math.PI * 2 / 5;
     const kick = recoil(p.fireAge, 0.45) * 0.4;
+    c.translate(0, -1.1);
     // the hind legs and the tail plates
     for (const sx of [-1, 1]) {
       const off = Math.sin(ph + (sx > 0 ? 0 : Math.PI)) * stride;
@@ -1110,10 +1185,10 @@ const Sprites = (() => {
       paint(c, T.accent);
       line(c, sx * 1.05, 4.1, sx * 1.05, 5.8, T.deep, 0.15);
     }
-    // the forelegs, white, their claws ahead
+    // the forelegs, symmetric at rest, their claws ahead
     for (const sx of [-1, 1]) {
       const off = Math.sin(ph + (sx > 0 ? Math.PI : 0)) * stride;
-      const y = sx > 0 ? -0.5 : 0;
+      const y = 0;
       c.save();
       c.translate(0, off);
       for (const dx of [-0.45, 0.45]) {
@@ -1139,27 +1214,33 @@ const Sprites = (() => {
       paint(c, T.accent);
       line(c, sx * 2.25, 0.9, sx * 2.25, 3.1, 'rgba(255,255,255,0.45)', 0.18);
     }
-    // the hood, kicked back by a shot, the barrels' mouths at its front
+    // the hood, kicked back by a shot, twin barrels reaching forward (body tip [±0.89, -5.45])
     c.save();
     c.translate(0, kick);
-    for (const sx of [-1, 1]) line(c, sx * 1.1, -2.4, sx * 1.1, -3.4, M.steel, 0.1);
+    for (const sx of [-1, 1]) {
+      rr(c, sx * 0.89 - 0.34, -4.25, 0.68, 2.2, 0.14);
+      paint(c, M.steel);
+      rr(c, sx * 0.89 - 0.38, -3.95, 0.76, 0.42, 0.08);
+      paint(c, T.accent);
+    }
     poly(c, [-1.35, -2.5, 1.35, -2.5, 1.65, -1.2, 1.95, 0.1, 1.6, 1.3, 0.6, 1.6, -0.6, 1.6, -1.6, 1.3, -1.95, 0.1, -1.65, -1.2]);
     paint(c, M.white);
     line(c, 0, -2.1, 0, 1.4, M.mid, 0.12);
     for (const sx of [-1, 1]) {
       poly(c, [sx * 0.15, -1.8, sx * 1.2, -1.6, sx * 1.6, 0.3, sx * 0.3, 0.9]);
       paint(c, M.pale, null);
-      circle(c, sx * 0.5, -2.3, 0.38);
-      paint(c, M.darker);
-      circle(c, sx * 0.5, -2.3, 0.2);
-      paint(c, M.black, null);
     }
     poly(c, [-0.55, 1.1, 0.55, 1.1, 0.45, 2.3, -0.45, 2.3]);
     paint(c, T.accent);
     poly(c, [-0.13, -0.85, 0.13, -0.85, 0, -1.1]);
     paint(c, GLOW.hound, null);
     glow(c, 0, -0.95, 0.5, GLOW.hound, 0.6);
-    for (const sx of [-1, 1]) flash(c, sx * 0.5, -2.75, 1.3, '#ffcf70', p.fireAge, 0.14, p.fireIndex + sx);
+    if (p.fireSkillKey === 'incendiary_bomb') {
+      const sx = p.fireWeapon === 1 ? 1 : p.fireWeapon === 0 ? -1 : (p.fireIndex % 2 ? 1 : -1);
+      flash(c, sx * 2.0, -1.4, 1.4, '#ff8a3c', p.fireAge, 0.18, p.fireIndex);
+    } else {
+      for (const sx of [-1, 1]) flash(c, sx * 0.89, -4.35, 1.3, '#ffcf70', p.fireAge, 0.14, p.fireIndex + sx);
+    }
     c.restore();
   }
 
@@ -1184,35 +1265,33 @@ const Sprites = (() => {
     paint(c, M.dark);
     rr(c, -0.35, 0.3, 0.7, 0.35, 0.08);
     paint(c, '#8a6234', null);
-    // the claws, each round its side, and the white blade inside it
+    // the angular V-mandibles matching 3D Void Eye
     for (const sx of [-1, 1]) {
-      poly(c, [sx * 2.0, -4.9, sx * 1.5, -4.55, sx * 1.6, -1.6, sx * 2.3, -1.8, sx * 2.45, -3.1]);
+      poly(c, [sx * 1.6, -4.5, sx * 1.35, -3.9, sx * 1.55, -1.4, sx * 2.25, -1.6, sx * 2.35, -3.0]);
       paint(c, M.white);
-      poly(c, [sx * 1.95, -5.0, sx * 3.0, -4.3, sx * 3.8, -3.2, sx * 4.2, -1.8, sx * 4.3, -0.8, sx * 4.0, 0.6, sx * 3.3, 1.6, sx * 2.5, 1.7, sx * 2.2, 0.8, sx * 2.45, -0.6, sx * 2.9, -1.6, sx * 3.0, -3.0, sx * 2.5, -4.2]);
+      poly(c, [sx * 1.65, -4.6, sx * 2.75, -3.8, sx * 3.85, -1.6, sx * 4.15, 0.1, sx * 3.55, 1.4, sx * 2.4, 1.5, sx * 2.05, 0.4, sx * 2.6, -1.3, sx * 2.5, -2.9, sx * 1.95, -4.0]);
       paint(c, T.accent);
-      poly(c, [sx * 3.9, -2.6, sx * 4.2, -1.6, sx * 4.1, 0.2, sx * 3.75, 0.0, sx * 3.85, -1.6]);
+      poly(c, [sx * 3.45, -1.8, sx * 4.05, 0.0, sx * 3.5, 1.1, sx * 3.05, -0.1]);
       paint(c, T.deep, null);
-      rr(c, sx * 3.2 - 0.2, -2.3, 0.4, 0.75, 0.1);
-      paint(c, M.black, null);
-      circle(c, sx * 3.15, -3.2, 0.22);
+      circle(c, sx * 2.85, -2.1, 0.42);
       paint(c, M.steel);
     }
-    // the eye under the jaw
-    glow(c, 0, -0.35, 1.2, GLOW.void_eye, pulse);
-    poly(c, [-0.55, -0.35, 0, -0.55, 0.55, -0.35, 0, -0.2]);
+    // the forward eye lens under the prow
+    glow(c, 0, -3.1, 1.3, GLOW.void_eye, pulse);
+    circle(c, 0, -3.1, 0.65);
     paint(c, GLOW.void_eye, null);
     // the head, a white shield ending in a spike, a dark slot down its brow
-    poly(c, [0, -5.05, 0.45, -3.4, 1.35, -3.15, 1.45, -1.6, 1.15, -0.85, 0.6, -0.45, -0.6, -0.45, -1.15, -0.85, -1.45, -1.6, -1.35, -3.15, -0.45, -3.4]);
+    poly(c, [0, -4.65, 0.55, -3.3, 1.45, -2.9, 1.55, -1.3, 1.2, -0.45, 0.65, -0.1, -0.65, -0.1, -1.2, -0.45, -1.55, -1.3, -1.45, -2.9, -0.55, -3.3]);
     paint(c, M.white);
-    poly(c, [-1.4, -1.6, -0.6, -1.9, 0, -1.5, 0.6, -1.9, 1.4, -1.6, 1.1, -0.85, 0.55, -0.5, -0.55, -0.5, -1.1, -0.85]);
+    poly(c, [-1.45, -1.3, -0.6, -1.6, 0, -1.2, 0.6, -1.6, 1.45, -1.3, 1.1, -0.55, 0.55, -0.2, -0.55, -0.2, -1.1, -0.55]);
     paint(c, M.pale, null);
-    rr(c, -0.2, -3.2, 0.45, 1.2, 0.15);
+    rr(c, -0.22, -3.0, 0.44, 1.25, 0.14);
     paint(c, M.dark, null);
-    for (let i = 0; i < 6; i++) {
-      rr(c, -0.65 + i * 0.25, -0.35, 0.12, 0.25, 0.03);
+    for (let i = 0; i < 5; i++) {
+      rr(c, -0.55 + i * 0.25, -0.05, 0.12, 0.25, 0.03);
       paint(c, M.caution, null);
     }
-    flash(c, 0, -0.35, 1.6, GLOW.void_eye, p.fireAge, 0.18, p.fireIndex);
+    flash(c, 0, -3.50, 1.6, GLOW.void_eye, p.fireAge, 0.18, p.fireIndex);
   }
 
   // Vortex, as it attacks: a crab-like walker with two great claws reaching
@@ -1220,6 +1299,12 @@ const Sprites = (() => {
   // a round coil housing at its middle and two coils at its back; its claw
   // tips and coils glow, and arc as it fires.
   function vortex(c, p) {
+    const S = 2.1;
+    const prevLW = LW;
+    c.save();
+    c.scale(S, S);
+    LW = prevLW / S;
+    try {
     const T = p.team;
     const stride = Math.min(1, p.speed / 4) * 0.3;
     const ph = p.walk * Math.PI * 2 / 4;
@@ -1278,14 +1363,18 @@ const Sprites = (() => {
     // the claws, white with a stripe of the team's colour down the outside,
     // their tips glowing and arcing as it fires
     for (const sx of [-1, 1]) {
-      poly(c, [sx * 2.3, -3.5, sx * 1.45, -3.3, sx * 0.8, -2.2, sx * 0.7, -1.2, sx * 1.0, -0.5, sx * 1.9, -0.1, sx * 2.65, 0.0, sx * 2.85, -1.0, sx * 2.85, -2.3]);
+      poly(c, [sx * 2.15, -3.72, sx * 1.45, -3.45, sx * 0.8, -2.2, sx * 0.7, -1.2, sx * 1.0, -0.5, sx * 1.9, -0.1, sx * 2.65, 0.0, sx * 2.85, -1.0, sx * 2.85, -2.3]);
       paint(c, M.white);
-      poly(c, [sx * 2.15, -3.1, sx * 2.65, -2.3, sx * 2.65, -0.05, sx * 2.05, -0.1, sx * 1.95, -2.4]);
+      poly(c, [sx * 2.05, -3.25, sx * 2.65, -2.3, sx * 2.65, -0.05, sx * 2.05, -0.1, sx * 1.95, -2.4]);
       paint(c, T.accent, null);
       poly(c, [sx * 1.1, -2.3, sx * 1.5, -2.9, sx * 1.6, -1.4, sx * 1.2, -1.0]);
       paint(c, M.pale, null);
-      glow(c, sx * 1.85, -3.4, 0.7, GLOW.vortex, 0.6 * pulse);
-      flash(c, sx * 1.85, -3.6, 1.4, GLOW.vortex, p.fireAge, 0.2, p.fireIndex + sx);
+      glow(c, sx * 1.70, -3.62, 0.7, GLOW.vortex, 0.6 * pulse);
+      flash(c, sx * 1.70, -3.72, 1.4, GLOW.vortex, p.fireAge, 0.2, p.fireIndex + sx);
+    }
+    } finally {
+      LW = prevLW;
+      c.restore();
     }
   }
 
@@ -1295,12 +1384,18 @@ const Sprites = (() => {
   function mustang(c, p) {
     const T = p.team;
     const roll = (p.walk * 2.0) % 0.8;
-    // the wheels
+    // the wheels (treads clipped inside wheel discs so idle pose never protrudes)
     for (const sx of [-1, 1]) {
       for (const [y, r] of [[-1.6, 0.75], [3.3, 0.95]]) {
         circle(c, sx * 1.6, y, r);
         paint(c, M.black);
-        line(c, sx * 1.6 - r * 0.8, y - r + roll, sx * 1.6 + r * 0.8, y - r + roll, M.steel, 0.12);
+        c.save();
+        circle(c, sx * 1.6, y, r);
+        c.clip();
+        for (let ty = y - r + roll; ty <= y + r; ty += 0.8) {
+          line(c, sx * 1.6 - r * 0.85, ty, sx * 1.6 + r * 0.85, ty, M.steel, 0.12);
+        }
+        c.restore();
       }
     }
     for (const sx of [-1, 1]) {
@@ -1325,14 +1420,14 @@ const Sprites = (() => {
     // the chassis under the gun
     rr(c, -1.4, -0.4, 2.8, 3.1, 0.4);
     paint(c, M.dark);
-    // the gun housing and cockpit, turning about its mount
+    // the gun housing and cockpit, turning about its mount (pivot [0, 0.54], tip -4.58)
     c.save();
-    c.translate(0, 0.8);
+    c.translate(0, 0.54);
     c.rotate(p.turret);
-    c.translate(0, recoil(p.fireAge, 0.4) * 0.5 - 0.8);
-    poly(c, [-0.45, -3.15, 0.45, -3.15, 0.7, -1.5, 1.15, 0.0, 1.35, 1.6, 0.6, 2.2, -0.6, 2.2, -1.35, 1.6, -1.15, 0.0, -0.7, -1.5]);
+    c.translate(0, recoil(p.fireAge, 0.4) * 0.5 - 0.54);
+    poly(c, [-0.45, -3.75, 0.45, -3.75, 0.7, -1.5, 1.15, 0.0, 1.35, 1.6, 0.6, 2.2, -0.6, 2.2, -1.35, 1.6, -1.15, 0.0, -0.7, -1.5]);
     paint(c, M.white);
-    rr(c, -0.2, -3.25, 0.4, 0.3, 0.05);
+    rr(c, -0.22, -4.04, 0.44, 0.42, 0.06);
     paint(c, M.dark);
     poly(c, [-0.35, -1.1, 0.35, -1.1, 0.3, 0.2, -0.3, 0.2]);
     paint(c, M.glass, M.line, 0.6);
@@ -1341,7 +1436,7 @@ const Sprites = (() => {
     paint(c, M.darker);
     rr(c, -0.25, 0.75, 0.5, 0.6, 0.08);
     paint(c, M.pale, null);
-    flash(c, 0, -3.5, 1.2, '#ffcf70', p.fireAge, 0.12, p.fireIndex);
+    flash(c, 0, -4.04, 1.2, '#ffcf70', p.fireAge, 0.12, p.fireIndex);
     c.restore();
   }
 
@@ -1408,48 +1503,70 @@ const Sprites = (() => {
     if (p.strike >= 0 || p.fireAge < 0.3) glow(c, 0, 0, 3.0, GLOW.steel_ball, 0.6);
   }
 
-  // Stormcaller, as it fires every launcher: a tracked rocket carrier, a rack
-  // of red launch tubes each side reaching ahead of it, missiles at their
-  // mouths, and between them the cab with its glass canopy.
+  // Stormcaller: a tracked rocket carrier on four canted track pods, a rack
+  // of launch tubes each side reaching ahead of it, missiles at their mouths,
+  // and between them the cab with its glass canopy.
   function stormcaller(c, p) {
     const T = p.team;
     const kick = recoil(p.fireAge, 0.5) * 0.5;
-    if (p.turret) { c.save(); c.rotate(p.turret); }
+    // four splayed track pods & lower carriage (matching 3D Stormcaller)
+    rr(c, -1.9, -2.5, 3.8, 5.4, 0.7);
+    paint(c, M.dark);
+    for (const sx of [-1, 1]) {
+      for (const end of [-1, 1]) {
+        const front = end < 0;
+        const len = front ? 4.8 : 4.0;
+        c.save();
+        c.translate(sx * 2.55, end * (front ? 2.45 : 2.35));
+        c.rotate(sx * (front ? 0.26 : -0.26));
+        rr(c, -0.82, -len / 2, 1.64, len, 0.35);
+        paint(c, M.black);
+        rr(c, -0.74, -len / 2 + 0.35, 1.48, len - 0.7, 0.25);
+        paint(c, M.steel);
+        rr(c, -0.62, front ? 0.2 : -len / 2 + 0.45, 1.24, len * 0.42, 0.2);
+        paint(c, M.pale, null);
+        c.restore();
+      }
+    }
+    c.save();
+    c.translate(0, 0.45);
+    if (p.turret) c.rotate(p.turret);
+    c.translate(0, -0.45);
     for (const sx of [-1, 1]) {
       const mine = p.fireWeapon == null || (p.fireWeapon === 0 ? sx < 0 : p.fireWeapon === 1 ? sx > 0 : true);
-      // the rack's white back
-      poly(c, [sx * 2.0, 1.0, sx * 4.1, 1.0, sx * 4.1, 3.2, sx * 3.5, 4.3, sx * 2.0, 4.3]);
+      // the rack's white back & armored side casing
+      poly(c, [sx * 1.8, -0.2, sx * 4.4, -0.2, sx * 4.4, 3.2, sx * 3.6, 4.4, sx * 1.8, 4.4]);
       paint(c, M.white);
-      rr(c, sx * 3.0 - 0.45, 1.6, 0.9, 2.4, 0.15);
+      rr(c, sx * 3.1 - 0.7, 0.6, 1.4, 3.2, 0.2);
       paint(c, M.pale, null);
       c.save();
       c.translate(0, mine ? kick : kick * 0.2);
       // the missiles in the outer tubes
-      poly(c, [sx * 3.7, -6.7, sx * 3.95, -6.0, sx * 3.95, -5.0, sx * 3.45, -5.0, sx * 3.45, -6.0]);
+      poly(c, [sx * 3.7, -6.5, sx * 4.0, -5.7, sx * 4.0, -4.7, sx * 3.4, -4.7, sx * 3.4, -5.7]);
       paint(c, M.white);
-      // the tubes
-      rr(c, sx * 3.95 - 0.38, -5.1, 0.76, 5.7, 0.2);
+      // fuller launcher tubes
+      rr(c, sx * 3.9 - 0.5, -5.1, 1.0, 5.7, 0.22);
       paint(c, T.accent);
-      rr(c, sx * 2.95 - 0.38, -5.3, 0.76, 2.6, 0.2);
+      rr(c, sx * 2.8 - 0.5, -5.3, 1.0, 2.7, 0.22);
       paint(c, T.accent);
-      rr(c, sx * 2.95 - 0.38, -2.7, 0.76, 3.8, 0.2);
+      rr(c, sx * 2.8 - 0.5, -2.6, 1.0, 3.8, 0.22);
       paint(c, T.accent);
-      line(c, sx * 3.95, -4.8, sx * 3.95, 0.3, T.deep, 0.18);
-      line(c, sx * 2.95, -2.4, sx * 2.95, 0.8, T.deep, 0.18);
-      if (mine) for (const x of [3.95, 2.95]) flash(c, sx * x, -5.6, 1.2, '#ffb347', p.fireAge, 0.18, p.fireIndex + x);
+      line(c, sx * 3.9, -4.8, sx * 3.9, 0.3, T.deep, 0.18);
+      line(c, sx * 2.8, -2.4, sx * 2.8, 0.8, T.deep, 0.18);
+      if (mine) for (const x of [3.9, 2.8]) flash(c, sx * x, -5.6, 1.2, '#ffb347', p.fireAge, 0.18, p.fireIndex + x);
       c.restore();
     }
     // the cab: a grey wedge, its white front under the canopy
-    poly(c, [-0.6, -3.3, 0.6, -3.3, 1.9, -1.6, 1.9, 1.2, 1.2, 2.0, -1.2, 2.0, -1.9, 1.2, -1.9, -1.6]);
+    poly(c, [-0.7, -3.4, 0.7, -3.4, 2.1, -1.6, 2.1, 1.4, 1.3, 2.2, -1.3, 2.2, -2.1, 1.4, -2.1, -1.6]);
     paint(c, M.mid);
     for (const sx of [-1, 1]) {
-      rr(c, sx * 1.15 - 0.3, -0.3, 0.6, 1.4, 0.1);
+      rr(c, sx * 1.25 - 0.32, -0.3, 0.64, 1.5, 0.1);
       paint(c, M.pale);
-      rr(c, sx * 1.1 - 0.45, 1.5, 0.9, 1.0, 0.1);
+      rr(c, sx * 1.15 - 0.45, 1.5, 0.9, 1.0, 0.1);
       paint(c, M.darker);
       glow(c, sx * 1.0, -2.3, 0.5, GLOW.stormcaller, 0.5);
     }
-    poly(c, [-0.65, -2.0, 0.65, -2.0, 0.6, 0.6, -0.6, 0.6]);
+    poly(c, [-0.7, -2.1, 0.7, -2.1, 0.65, 0.7, -0.65, 0.7]);
     paint(c, M.white);
     for (const x of [-0.25, 0.05]) {
       rr(c, x, -0.6, 0.18, 1.0, 0.04);
@@ -1457,11 +1574,11 @@ const Sprites = (() => {
     }
     rr(c, -0.55, 0.9, 1.1, 1.1, 0.1);
     paint(c, M.dark);
-    poly(c, [-0.35, -4.2, 0.35, -4.2, 0.55, -2.6, 0.35, -1.85, -0.35, -1.85, -0.55, -2.6]);
+    poly(c, [-0.38, -4.2, 0.38, -4.2, 0.58, -2.6, 0.38, -1.85, -0.38, -1.85, -0.58, -2.6]);
     paint(c, M.dark);
-    poly(c, [-0.25, -3.95, 0.25, -3.95, 0.42, -2.6, 0.25, -2.0, -0.25, -2.0, -0.42, -2.6]);
+    poly(c, [-0.28, -3.95, 0.28, -3.95, 0.44, -2.6, 0.28, -2.0, -0.28, -2.0, -0.44, -2.6]);
     paint(c, M.glass, M.line, 0.6);
-    if (p.turret) c.restore();
+    c.restore();
   }
 
   // Hacker, as it attacks: a round tripod hull with a glowing core, a tail pod
@@ -1469,10 +1586,10 @@ const Sprites = (() => {
   // spiked cables, two raised inner open pincer claws, and a fifth central
   // dorsal control claw reaching forward along the centerline.
   const HACKER_CABLES = [
-    [[-2.5, 2.0], [-4.0, 3.5], [-9.8, 6.0], [-10.6, 5.5], [-10.1, -2.0], [-10.0, -7.8]],
-    [[2.5, 1.5], [4.5, 3.0], [9.0, 7.2], [9.8, 6.8], [8.0, -1.0], [8.2, -6.2]],
-    [[-1.8, 3.5], [-3.2, 9.5], [-3.8, 10.3], [-4.9, 8.7], [-4.6, -1.2]],
-    [[1.9, 3.6], [3.5, 9.6], [4.1, 10.2], [4.8, 8.5], [4.6, -1.2]],
+    [[-2.4, 1.8], [-4.2, 3.6], [-9.26, 6.2], [-9.8, 5.4], [-9.4, -1.8], [-9.26, -8.4]],
+    [[2.4, 1.8], [4.2, 3.6], [9.26, 6.2], [9.8, 5.4], [9.4, -1.8], [9.26, -8.4]],
+    [[-1.8, 3.2], [-3.4, 8.8], [-4.2, 9.6], [-4.8, 7.8], [-4.4, -9.2]],
+    [[1.8, 3.2], [3.4, 8.8], [4.2, 9.6], [4.8, 7.8], [4.4, -9.2]],
   ];
   function hacker(c, p) {
     const T = p.team;
@@ -1513,7 +1630,26 @@ const Sprites = (() => {
       glow(c, 0, -1.75, 1.15, GLOW.hacker, 0.65 * pulse);
       c.restore();
     };
-    // the four side cables (sway strongest at mid-loop, anchored near tips)
+    // three symmetric 120-degree tripod legs anchored to the chassis (body frame)
+    for (let i = 0; i < 3; i++) {
+      const a = Math.PI + (i * Math.PI * 2) / 3;
+      c.save();
+      c.rotate(a);
+      rr(c, -1.45, -8.8, 2.9, 6.2, 0.9);
+      paint(c, M.white);
+      rr(c, -1.05, -7.8, 2.1, 4.2, 0.5);
+      paint(c, T.accent, null);
+      rr(c, -1.35, -9.6, 2.7, 1.4, 0.4);
+      paint(c, M.dark);
+      circle(c, 0, -6.2, 1.1);
+      paint(c, M.steel);
+      c.restore();
+    }
+    // upper control deck & 5 claws rotate together with p.turret (matching 3D)
+    c.save();
+    c.rotate(p.turret);
+    // the four side cables (symmetric, steel-cored for battle-zoom legibility)
+    c.save();
     c.lineJoin = 'round';
     c.lineCap = 'round';
     for (const cable of HACKER_CABLES) {
@@ -1523,90 +1659,71 @@ const Sprites = (() => {
         const dx = sway * belly * 3.2;
         if (i) c.lineTo(x + dx, y); else c.moveTo(x, y);
       });
-      c.lineWidth = 0.55;
+      c.lineWidth = 0.68 + LW * 1.4;
       c.strokeStyle = M.black;
       c.stroke();
+      c.lineWidth = 0.44;
+      c.strokeStyle = M.steel;
+      c.stroke();
     }
-    c.lineCap = 'butt';
-    // the spiked heads on the two outer cables (weapons 0 & 3)
-    for (const [x, y] of [[-10.0, -8.3], [8.2, -6.8]]) {
-      circle(c, x, y + 0.1, 0.5);
+    c.restore();
+    // the spiked heads on the two outer cables (weapons 0 & 3, tips [±9.26, -11.70])
+    for (const sx of [-1, 1]) {
+      const x = sx * 9.26, y = -8.8;
+      circle(c, x, y + 0.1, 0.55);
       paint(c, M.white);
-      rr(c, x - 0.45, y - 0.85, 0.9, 0.5, 0.1);
+      rr(c, x - 0.5, y - 0.85, 1.0, 0.5, 0.1);
       paint(c, GLOW.hacker);
-      poly(c, [x - 0.55, y - 0.85, x + 0.55, y - 0.85, x, y - 2.9]);
+      poly(c, [x - 0.6, y - 0.85, x + 0.6, y - 0.85, x, y - 2.9]);
       paint(c, M.dark);
       glow(c, x, y - 0.6, 0.9, GLOW.hacker, 0.6 * pulse);
     }
-    // the tail pod
-    poly(c, [-1.5, 3.0, 1.5, 3.0, 1.3, 8.0, -1.3, 8.0]);
-    paint(c, M.white);
-    poly(c, [-0.9, 4.2, 0.9, 4.2, 0.7, 7.6, -0.7, 7.6]);
-    paint(c, T.accent, null);
-    rr(c, -1.15, 7.8, 2.3, 1.1, 0.3);
-    paint(c, M.dark);
-    // the two angled front tripod legs
-    for (const sx of [-1, 1]) {
-      c.save();
-      c.translate(sx * 4.5, -2.8);
-      c.rotate(sx * 0.68);
-      rr(c, -1.15, -2.9, 2.3, 4.6, 0.9);
-      paint(c, M.white);
-      rr(c, -0.8, -2.4, 1.6, 3.1, 0.6);
-      paint(c, T.accent, null);
-      rr(c, -0.9, -3.3, 1.8, 0.7, 0.3);
-      paint(c, M.pale);
-      c.restore();
-    }
-    // the two raised inner open pincer claws (weapons 1 & 2)
+    // the two raised inner open pincer claws (weapons 1 & 2, tips [±4.40, -11.70])
     const clawsOpen = p.attacking || p.strike >= 0;
     for (const sx of [-1, 1]) {
-      drawClawHead(sx * 4.6, -1.5, 0.95, clawsOpen);
+      drawClawHead(sx * 4.4, -9.6, 0.95, clawsOpen);
     }
-    // the body: a white ring, its team rim and dark face round the core
-    circle(c, 0, 1.0, 3.1);
+    // the body: fuller armored ring matching 3D Hacker carapace
+    circle(c, 0, 0, 4.5);
     paint(c, M.white);
-    for (let i = 0; i < 12; i++) {
-      const a = (i * Math.PI) / 6;
-      poly(c, [Math.cos(a) * 2.2, 1.0 + Math.sin(a) * 2.2, Math.cos(a + 0.18) * 3.05, 1.0 + Math.sin(a + 0.18) * 3.05, Math.cos(a - 0.18) * 3.05, 1.0 + Math.sin(a - 0.18) * 3.05]);
-      paint(c, M.dark, null);
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4;
+      poly(c, [Math.cos(a - 0.2) * 2.8, Math.sin(a - 0.2) * 2.8, Math.cos(a) * 4.35, Math.sin(a) * 4.35, Math.cos(a + 0.2) * 2.8, Math.sin(a + 0.2) * 2.8]);
+      paint(c, i % 2 ? T.accent : M.pale, null);
     }
-    circle(c, 0, 1.0, 2.1);
+    circle(c, 0, 0, 2.75);
     paint(c, T.accent);
-    circle(c, 0, 1.0, 1.8);
+    circle(c, 0, 0, 2.25);
     paint(c, M.darker);
-    circle(c, -2.85, 1.0, 0.55);
-    paint(c, M.pale);
-    glow(c, 0, 1.0, 2.0, GLOW.hacker, pulse);
-    circle(c, 0, 1.0, 0.95);
+    glow(c, 0, 0, 2.4, GLOW.hacker, pulse);
+    circle(c, 0, 0, 1.25);
     paint(c, '#1b6f8a');
-    circle(c, 0, 1.0, 0.6);
+    circle(c, 0, 0, 0.78);
     paint(c, GLOW.hacker, null);
-    // the 5th middle control claw (weapon 4 / MainWeapon): dorsal mount on
-    // the hull rim, segmented articulated conduit reaching down the centerline,
-    // and central three-pronged control claw ending at [0, -9.0].
-    poly(c, [-1.1, 3.3, 1.1, 3.3, 0.85, 4.45, -0.85, 4.45]);
+    // the 5th middle control claw (weapon 4 / MainWeapon)
+    poly(c, [-1.2, 2.6, 1.2, 2.6, 0.95, 3.85, -0.95, 3.85]);
     paint(c, M.dark);
-    poly(c, [-0.85, -1.8, 0.85, -1.8, 0.65, -2.75, -0.65, -2.75]);
-    paint(c, M.white);
-    poly(c, [-0.55, -1.95, 0.55, -1.95, 0.42, -2.6, -0.42, -2.6]);
-    paint(c, T.accent, null);
+    c.save();
     c.beginPath();
-    c.moveTo(0, -2.6);
-    c.lineTo(sway * 0.6, -3.9);
-    c.lineTo(sway * 0.8, -5.2);
-    c.lineTo(0, -6.5);
-    c.lineWidth = 0.68;
+    c.moveTo(0, -2.2);
+    c.lineTo(sway * 0.6, -4.4);
+    c.lineTo(sway * 0.8, -6.8);
+    c.lineTo(0, -9.0);
+    c.lineWidth = 0.78 + LW * 1.4;
     c.lineCap = 'round';
     c.strokeStyle = M.black;
     c.stroke();
-    c.lineCap = 'butt';
-    for (const segY of [-3.5, -4.6, -5.7]) {
-      rr(c, -0.46, segY - 0.16, 0.92, 0.32, 0.08);
+    c.lineWidth = 0.48;
+    c.strokeStyle = M.steel;
+    c.stroke();
+    c.restore();
+    for (const segY of [-4.0, -5.8, -7.6]) {
+      rr(c, -0.5, segY - 0.18, 1.0, 0.36, 0.08);
       paint(c, M.steel);
     }
-    drawClawHead(0, -6.7, 1.1, clawsOpen);
-    flash(c, 0, -9.0, 2.2, GLOW.hacker, p.fireAge, 0.2, p.fireIndex);
+    drawClawHead(0, -9.2, 1.1, clawsOpen);
+    flash(c, 0, -11.46, 2.2, GLOW.hacker, p.fireAge, 0.2, p.fireIndex);
+    c.restore();
   }
 
   // Fire Badger, as it attacks: a heavy carrier on four white track pods,
@@ -1732,7 +1849,7 @@ const Sprites = (() => {
       rr(c, -0.22, -4.5, 0.44, 1.4, 0.1);
       paint(c, M.darker);
       line(c, 0, -3.1, 0, -0.4, T.deep, 0.18);
-      if (sideFiring) flash(c, 0, -4.6, 1.8, '#ffcf66', p.fireAge, 0.15, p.fireIndex);
+      if (sideFiring) flash(c, 0, -4.65, 1.8, '#ffcf66', p.fireAge, 0.15, p.fireIndex);
       c.restore();
       circle(c, 0, 0, 1.32);
       paint(c, M.dark);
@@ -1776,17 +1893,18 @@ const Sprites = (() => {
       const kick = mainShot ? recoil(p.fireAge, 0.6) * (mine ? 1.2 : 0.2) : 0;
       c.save();
       c.translate(0, kick);
-      rr(c, sx * 2.75 - 0.75, -6.6, 1.5, 9.1, 0.3);
+      rr(c, sx * 2.91 - 0.75, -6.6, 1.5, 9.1, 0.3);
       paint(c, T.accent);
-      line(c, sx * 2.75, -6.2, sx * 2.75, 2.0, T.deep, 0.25);
-      rr(c, sx * 2.75 - 0.35, -8.3, 0.7, 1.8, 0.1);
+      line(c, sx * 2.91, -6.2, sx * 2.91, 2.0, T.deep, 0.25);
+      rr(c, sx * 2.91 - 0.35, -8.3, 0.7, 1.8, 0.1);
       paint(c, '#a8e4ee');
-      rr(c, sx * 2.75 - 0.6, -13.2, 1.2, 5.0, 0.2);
+      rr(c, sx * 2.91 - 0.6, -13.3, 1.2, 5.1, 0.2);
       paint(c, T.accent);
-      for (let y = -12.6; y < -9.4; y += 0.45) line(c, sx * 2.55, y, sx * 2.95, y, M.darker, 0.15);
-      if (mine) flash(c, sx * 2.75, -13.6, 2.2, '#ffb347', p.fireAge, 0.16, p.fireIndex + sx);
+      for (let y = -12.7; y < -9.4; y += 0.45) line(c, sx * 2.71, y, sx * 3.11, y, M.darker, 0.15);
+      if (mine) flash(c, sx * 2.91, -13.7, 2.2, '#ffb347', p.fireAge, 0.16, p.fireIndex + sx);
       c.restore();
     }
+    if (p.fireSkillKey === 'anti_air_missile') flash(c, 2.91, 1.50, 1.8, '#ffae42', p.fireAge, 0.18, p.fireIndex);
     poly(c, [0, -7.0, 1.6, -6.1, 1.6, -4.3, 0, -3.4, -1.6, -4.3, -1.6, -6.1]);
     paint(c, M.dark);
     circle(c, 0, -5.3, 0.65);
@@ -1802,15 +1920,15 @@ const Sprites = (() => {
     const T = p.team;
     const stride = Math.min(1, p.speed / 4) * 0.5;
     const ph = p.walk * Math.PI * 2 / 8;
-    // the legs, out to the corners
+    // the legs, out to the corners (anchored under deck, reaching ~22.6m span)
     for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
       const off = Math.sin(ph + (sx * sy > 0 ? 0 : Math.PI)) * stride;
       c.save();
-      c.translate(sx * 5.4, sy * (sy < 0 ? 5.2 : 5.4) + off);
+      c.translate(sx * 5.8, sy * (sy < 0 ? 5.2 : 5.4) + off);
       c.rotate(Math.atan2(sx, -sy));
-      rr(c, -1.6, -6.0, 3.2, 5.8, 1.3);
+      rr(c, -1.6, -6.8, 3.2, 7.2, 1.3);
       paint(c, M.white);
-      rr(c, -1.3, -4.6, 2.6, 2.9, 0.4);
+      rr(c, -1.3, -5.2, 2.6, 3.1, 0.4);
       paint(c, T.accent);
       circle(c, 0, -0.2, 0.9);
       paint(c, M.dark);
@@ -1846,15 +1964,15 @@ const Sprites = (() => {
       rr(c, sx * 2.6 - 0.9, 1.3, 1.8, 0.7, 0.1);
       paint(c, M.dark, null);
     }
-    // the cannons, kicked back by their shot
+    // the cannons, kicked back by their shot (aligned with 3D [±2.81, -14.50])
     for (const sx of [-1, 1]) {
       c.save();
       c.translate(0, kick * 1.0);
-      rr(c, sx * 2.55 - 0.42, -13.4, 0.84, 7.6, 0.15);
+      rr(c, sx * 2.81 - 0.42, -13.4, 0.84, 7.6, 0.15);
       paint(c, T.accent);
-      rr(c, sx * 2.55 - 0.3, -14.3, 0.6, 1.0, 0.1);
+      rr(c, sx * 2.81 - 0.3, -14.3, 0.6, 1.0, 0.1);
       paint(c, T.deep);
-      flash(c, sx * 2.55, -14.6, 1.6, '#ffcf70', p.fireAge, 0.14, p.fireIndex + sx);
+      flash(c, sx * 2.81, -14.50, 1.6, '#ffcf70', p.fireAge, 0.14, p.fireIndex + sx);
       c.restore();
     }
     // the spine and its cap
@@ -1878,16 +1996,17 @@ const Sprites = (() => {
     const T = p.team;
     const bob = Math.sin(p.t * 2.0 + p.walk) * 0.03;
     c.scale(1 + bob, 1 + bob);
+    c.translate(0, -0.3);
     const fired = p.fireAge < 0.4 ? 1 - p.fireAge / 0.4 : 0;
-    // the tail
-    for (const x of [-0.75, 0.35]) {
-      rr(c, x - 0.3, 3.2, 0.6, 4.0, 0.15);
+    // symmetric twin tail booms, horizontal stabilizer & mirrored fins
+    for (const sx of [-1, 1]) {
+      rr(c, sx * 0.65 - 0.3, 3.2, 0.6, 4.0, 0.15);
       paint(c, M.white);
     }
-    poly(c, [-3.3, 7.6, -1.2, 6.9, 1.2, 6.9, 2.3, 7.6, 1.8, 8.4, -2.8, 8.4]);
+    poly(c, sym([0, 6.9, 1.3, 6.9, 2.9, 7.6, 2.4, 8.4, 0, 8.4]));
     paint(c, M.white);
-    for (const x of [-3.5, 2.2]) {
-      poly(c, [x, 7.4, x + 0.8, 7.3, x + 1.1, 9.4, x + 0.5, 9.6]);
+    for (const sx of [-1, 1]) {
+      poly(c, [sx * 2.3, 7.4, sx * 3.1, 7.3, sx * 3.4, 9.4, sx * 2.8, 9.6]);
       paint(c, T.accent);
     }
     // the engine pods
@@ -1901,23 +2020,25 @@ const Sprites = (() => {
       rr(c, sx * 3.4 - 0.4, 4.7, 0.8, 0.6, 0.15);
       paint(c, M.black);
     }
-    // the wings and their racks
+    // the wings and their racks (symmetric wingtips)
     for (const sx of [-1, 1]) {
-      poly(c, [sx * 2.0, -2.3, sx * 5.0, -2.3, sx * 4.4, -1.2, sx * 2.0, -1.0]);
+      poly(c, [sx * 2.0, -2.3, sx * 5.2, -2.3, sx * 4.6, -1.2, sx * 2.0, -1.0]);
       paint(c, M.white);
-      rr(c, sx * 4.65 - 1.85, -4.45, 3.7, 1.8, 0.15);
+      rr(c, sx * 4.75 - 1.9, -4.45, 3.8, 1.8, 0.15);
       paint(c, M.dark);
-      rr(c, sx * 4.65 - 1.85, -5.0, 3.7, 0.65, 0.15);
+      rr(c, sx * 4.75 - 1.9, -5.0, 3.8, 0.65, 0.15);
       paint(c, T.accent);
-      for (const x of [3.5, 4.4, 5.3]) {
+      for (const x of [3.6, 4.5, 5.4]) {
         if (fired && Math.round(x * 2) % 3 === p.fireIndex % 3) continue;
         rr(c, sx * x - 0.25, -4.3, 0.5, 2.0, 0.2);
         paint(c, T.accent);
         circle(c, sx * x, -4.4, 0.25);
         paint(c, M.pale);
       }
-      rr(c, sx * 6.9 - 0.45, -5.6, 0.9, 3.5, 0.35);
-      paint(c, sx < 0 ? M.white : M.dark);
+      rr(c, sx * 7.15 - 0.45, -5.6, 0.9, 3.5, 0.35);
+      paint(c, M.dark);
+      rr(c, sx * 7.15 - 0.32, -5.4, 0.64, 1.4, 0.18);
+      paint(c, M.pale, null);
     }
     // the body and the guns ahead of it
     for (const sx of [-1, 1]) {
@@ -1936,7 +2057,12 @@ const Sprites = (() => {
     paint(c, T.accent);
     rr(c, -1.3, 2.4, 2.6, 0.9, 0.2);
     paint(c, M.white);
-    flash(c, 0, -5.6, 1.4, '#ffcf70', p.fireAge, 0.15, p.fireIndex);
+    if (p.fireSkillKey === 'sticky_oil_bomb') {
+      flash(c, 0, -5.30, 1.4, '#c8b878', p.fireAge, 0.15, p.fireIndex);
+    } else {
+      const sx = (p.fireIndex % 2) === 0 ? -1 : 1;
+      flash(c, sx * 4.40, -4.60, 1.5, '#ffcf70', p.fireAge, 0.15, p.fireIndex);
+    }
   }
 
   // Wraith: a flying ring. Its outer ring, four heavy white plates on a dark
@@ -2010,7 +2136,13 @@ const Sprites = (() => {
     const wIdx = p.fireWeapon != null && p.fireWeapon >= 0 && p.fireWeapon < WRAITH_TURRETS.length
       ? p.fireWeapon
       : (p.fireSlot != null && p.fireSlot >= 0 && p.fireSlot < WRAITH_TURRETS.length ? p.fireSlot : null);
-    const [fx, fy] = wIdx != null ? WRAITH_TURRETS[wIdx] : [0, 0];
+    let fx = 0, fy = 0;
+    if (wIdx != null) {
+      const [px, py] = WRAITH_TURRETS[wIdx];
+      const wRot = p.weaponRotations?.get(wIdx) ?? ((wIdx - 3.5) * Math.PI / 6);
+      fx = px + Math.sin(wRot) * 2.6;
+      fy = py - Math.cos(wRot) * 2.6;
+    }
     flash(c, fx, fy, 3.0, GLOW.wraith, p.fireAge, 0.2, p.fireIndex);
   }
 
@@ -2018,7 +2150,7 @@ const Sprites = (() => {
   // foot armoured in the team's colour, its white body carrying a long
   // rail launcher in the team's colour that turns to its target and kicks
   // back as it fires.
-  const SCORPION_LEGS = [[-3.0, -3.5, -10.2, -10.0], [3.0, -3.5, 9.6, -9.0], [-4.5, 0.8, -12.0, 0.8], [4.5, 0.8, 12.6, 0.9], [-3.0, 5.0, -9.6, 9.6], [3.0, 5.0, 10.0, 8.8]];
+  const SCORPION_LEGS = [[-3.0, -3.5, -9.2, -8.8], [3.0, -3.5, 9.2, -8.8], [-4.5, 0.8, -10.5, 0.8], [4.5, 0.8, 10.5, 0.8], [-3.0, 5.0, -9.2, 8.8], [3.0, 5.0, 9.2, 8.8]];
   function scorpion(c, p) {
     const T = p.team;
     const stride = Math.min(1, p.speed / 4) * 0.6;
@@ -2064,15 +2196,15 @@ const Sprites = (() => {
         paint(c, T.accent);
       }
     }
-    rr(c, -0.95, -6.0, 1.9, 17.0, 0.9);
+    rr(c, -0.95, -9.8, 1.9, 20.6, 0.9);
     paint(c, M.darker);
-    line(c, 0, -5.4, 0, 10.4, M.steel, 0.25);
-    rr(c, -1.25, -6.3, 2.5, 5.3, 0.4);
+    line(c, 0, -9.2, 0, 10.2, M.steel, 0.25);
+    rr(c, -1.25, -10.2, 2.5, 8.8, 0.4);
     paint(c, T.accent);
-    rr(c, -0.7, -7.0, 1.4, 0.9, 0.3);
+    rr(c, -0.7, -11.0, 1.4, 1.0, 0.3);
     paint(c, M.dark);
     glow(c, 0, -1.6, 0.8, GLOW.scorpion, 0.5);
-    flash(c, 0, -7.4, 2.6, '#ffb347', p.fireAge, 0.2, p.fireIndex);
+    flash(c, 0, -11.4, 2.6, '#ffb347', p.fireAge, 0.2, p.fireIndex);
     c.restore();
   }
 
@@ -2104,23 +2236,23 @@ const Sprites = (() => {
     c.save();
     c.rotate(p.turret);
     const spin = p.fireAge < 0.6 && (p.fireSkillKey == null || p.fireSkillKey === 'main') ? p.t * 40 : 0;
-    // the gatlings
+    // the gatlings (aligned with 3D [±4.16, -10.28])
     for (const sx of [-1, 1]) {
       const mine = (p.fireSkillKey == null || p.fireSkillKey === 'main')
         && (p.fireWeapon === 0 ? sx < 0 : p.fireWeapon === 2 ? sx > 0 : true);
-      rr(c, sx * 4.3 - 0.9, -3.6, 1.8, 2.2, 0.2);
+      rr(c, sx * 4.16 - 0.9, -3.6, 1.8, 2.2, 0.2);
       paint(c, M.darker);
-      rr(c, sx * 4.3 - 0.75, -8.6, 1.5, 5.2, 0.3);
+      rr(c, sx * 4.16 - 0.75, -8.8, 1.5, 5.4, 0.3);
       paint(c, M.dark);
       for (let i = 0; i < 3; i++) {
-        const x = sx * 4.3 + Math.sin(spin + (i * 2 * Math.PI) / 3) * 0.45;
-        line(c, x, -8.4, x, -3.6, M.steel, 0.16);
+        const x = sx * 4.16 + Math.sin(spin + (i * 2 * Math.PI) / 3) * 0.45;
+        line(c, x, -8.6, x, -3.6, M.steel, 0.16);
       }
-      rr(c, sx * 4.3 - 0.75, -9.6, 1.5, 1.2, 0.2);
+      rr(c, sx * 4.16 - 0.75, -9.9, 1.5, 1.2, 0.2);
       paint(c, M.white);
-      if (mine) flash(c, sx * 4.3, -10.0, 1.6, '#ffcf70', p.fireAge, 0.1, p.fireIndex + sx * Math.floor(p.t * 12));
+      if (mine) flash(c, sx * 4.16, -10.28, 1.6, '#ffcf70', p.fireAge, 0.1, p.fireIndex + sx * Math.floor(p.t * 12));
     }
-    if (p.fireSkillKey === 'air_defense_mark') flash(c, 6.6, -2.8, 2.0, '#ffae42', p.fireAge, 0.18, p.fireIndex);
+    if (p.fireSkillKey === 'air_defense_mark') flash(c, 6.42, -5.20, 2.0, '#ffae42', p.fireAge, 0.18, p.fireIndex);
     // the shields
     for (const sx of [-1, 1]) {
       rr(c, sx * 6.6 - 1.7, -1.1, 3.4, 4.3, 0.5);
@@ -2131,7 +2263,7 @@ const Sprites = (() => {
       }
       line(c, sx * 6.6, -0.6, sx * 6.6, 2.8, M.pale, 0.2);
     }
-    poly(c, [6.6, -2.8, 7.0, -2.0, 7.05, 3.0, 6.25, 3.0, 6.3, -2.0]);
+    poly(c, [6.42, -5.0, 6.82, -4.0, 6.87, 3.0, 6.07, 3.0, 6.12, -4.0]);
     paint(c, M.white);
     // the body
     rr(c, -5.2, -2.0, 10.4, 5.6, 0.8);
@@ -2206,19 +2338,27 @@ const Sprites = (() => {
     paint(c, T.accent, null);
     circle(c, 5.6, -0.6, 0.4);
     paint(c, M.pale);
-    // the sensor ball and the turret ahead
-    circle(c, -3.6, -4.3, 1.4);
-    paint(c, T.accent);
-    rr(c, -3.9, -7.6, 0.6, 2.6, 0.1);
-    paint(c, M.pale);
+    // the sensor ball and twin missile launcher turret aligned with 3D pivot [0, -4.4]
     c.save();
-    c.translate(0, -7.4);
+    c.translate(0, -4.4);
     c.rotate(p.turret);
-    rr(c, -0.2, -2.4, 0.4, 1.6, 0.1);
-    paint(c, M.mid);
-    poly(c, [0, -1.5, 1.3, -0.75, 1.3, 0.75, 0, 1.5, -1.3, 0.75, -1.3, -0.75]);
+    circle(c, 0, 0, 2.6);
+    paint(c, M.dark);
+    for (const sx of [-1, 1]) {
+      const fired = sx === (p.fireIndex % 2 ? 1 : -1);
+      const kick = fired ? recoil(p.fireAge, 0.45) * 0.9 : 0;
+      rr(c, sx * 2.94 - 1.1, -2.6 + kick, 2.2, 5.2, 0.35);
+      paint(c, M.steel);
+      rr(c, sx * 2.94 - 0.9, -1.8 + kick, 1.8, 3.2, 0.25);
+      paint(c, M.white, null);
+      rr(c, sx * 2.94 - 0.7, -3.0 + kick, 1.4, 0.6, 0.15);
+      paint(c, M.darker);
+      if (fired) flash(c, sx * 2.94, -3.10 + kick, 1.4, '#ffcf70', p.fireAge, 0.14, p.fireIndex + sx);
+    }
+    circle(c, 0, -0.5, 1.5);
     paint(c, T.accent);
-    flash(c, 0, -2.6, 1.0, '#ffcf70', p.fireAge, 0.1, p.fireIndex);
+    circle(c, 0, -1.3, 0.55);
+    paint(c, M.glass, null);
     c.restore();
     // the back: red blocks, the dome between them
     for (const sx of [-1, 1]) {
@@ -2558,10 +2698,9 @@ const Sprites = (() => {
     paint(c, M.steel);
     glow(c, 0, -4.8, 1.3, GLOW.centurion, 0.65);
 
-    // Back-left shoulder rocket pod (skill 32004)
+    // Back-left shoulder rocket pod (skill 32004, aligned straight forward 0°, tip [-4.90, 0.60])
     c.save();
-    c.translate(-3.4, 2.6);
-    c.rotate(-0.18);
+    c.translate(-4.90, 3.80);
     rr(c, -2.0, -2.8, 4.0, 5.4, 0.6);
     paint(c, T.accent);
     rr(c, -1.5, -3.2, 3.0, 1.6, 0.3);
@@ -2570,7 +2709,7 @@ const Sprites = (() => {
       circle(c, mx, -2.4, 0.32);
       paint(c, M.white, null);
     }
-    if (p.fireSkillKey === 'homing_missile') flash(c, 0, -3.6, 2.2, '#ff9513', p.fireAge, 0.18, p.fireIndex);
+    if (p.fireSkillKey === 'homing_missile') flash(c, 0, -3.2, 2.2, '#ff9513', p.fireAge, 0.18, p.fireIndex);
     c.restore();
 
     // Twin iconic split curved shoulder pauldrons with orange core rings
@@ -2752,32 +2891,32 @@ const Sprites = (() => {
       const leftKick = leftFiring ? recoil(p.fireAge, 0.55) * 1.4 : 0;
       for (const [sx, kick, firing] of [[-1, leftKick, leftFiring], [1, rightKick, rightFiring]]) {
         c.save();
-        c.translate(sx * 7.6, -0.5);
+        c.translate(sx * 7.60, -2.30);
         rr(c, -1.6, -1.0, 3.2, 4.4, 0.6);
         paint(c, M.white);
         centurionGun(c, T, kick, firing, p.fireAge, p.fireIndex);
         c.restore();
       }
     } else {
-      // DEFAULT RANGED MODE: right arm holds the heavy diagonal autocannon across
-      // the front while the left armored forearm reaches across to steady it.
+      // DEFAULT RANGED MODE: right arm holds the heavy autocannon strictly
+      // straight ahead (0° collinear with projectile path, tip [6.25, -18.60])
+      // while the left armored forearm reaches across to steady its foregrip.
       const gunShot = p.fireSkillKey == null || p.fireSkillKey === 'main';
       const kick = gunShot ? recoil(p.fireAge, 0.58) * 1.5 : 0;
       // Left support arm reaching across to grip the autocannon foregrip
       c.save();
       c.translate(-6.8, -1.2);
-      c.rotate(0.84);
-      rr(c, -1.5, -9.2, 3.0, 9.8, 0.7);
+      c.rotate(1.06);
+      rr(c, -1.5, -12.2, 3.0, 12.8, 0.7);
       paint(c, M.white);
-      rr(c, -1.7, -6.6, 3.4, 1.5, 0.35);
+      rr(c, -1.7, -8.2, 3.4, 1.5, 0.35);
       paint(c, T.accent);
-      rr(c, -1.6, -10.8, 3.2, 2.2, 0.5);
+      rr(c, -1.6, -13.4, 3.2, 2.2, 0.5);
       paint(c, M.dark);
       c.restore();
-      // Right armored forearm & heavy diagonal autocannon
+      // Right armored forearm & heavy straight-ahead autocannon
       c.save();
-      c.translate(5.5, -1.5);
-      c.rotate(-0.44);
+      c.translate(6.25, -1.30);
       rr(c, -1.7, 0.2, 3.4, 4.6, 0.65);
       paint(c, M.white);
       centurionGun(c, T, kick, gunShot, p.fireAge, p.fireIndex);
@@ -2818,11 +2957,15 @@ const Sprites = (() => {
   // Its cannons kick back in turn as they fire.
   function fortress(c, p) {
     const T = p.team;
+    // feet stay on chassis (body frame); torso, arms and shoulder cannons turn with p.turret
     for (const sx of [-1, 1]) {
-      // the foot
       rr(c, sx * 6.6 - 3.0, 4.0, 6.0, 7.6, 0.8);
       paint(c, T.accent);
       for (const x of [5.0, 6.6, 8.2]) line(c, sx * x, 4.6, sx * x, 11.0, T.deep, 0.3);
+    }
+    c.save();
+    c.rotate(p.turret);
+    for (const sx of [-1, 1]) {
       // the wing between body and arm
       poly(c, [sx * 3.4, -4.0, sx * 9.6, -3.4, sx * 9.6, 4.0, sx * 3.4, 4.2]);
       paint(c, M.mid);
@@ -2851,32 +2994,33 @@ const Sprites = (() => {
     circle(c, 0, -0.6, 0.6);
     paint(c, M.glass);
     glow(c, 0, 6.1, 0.8, GLOW.fortress, 0.6);
-    // the cannons
+    // the cannons (aligned with 3D [±6.21, -17.17])
     const mainShot = p.fireSkillKey == null || p.fireSkillKey === 'main';
     for (const sx of [-1, 1]) {
       const mine = mainShot && (p.fireWeapon === 0 ? sx < 0 : p.fireWeapon === 3 ? sx > 0 : p.fireIndex % 2 === (sx > 0 ? 1 : 0));
       const kick = mainShot ? recoil(p.fireAge, 0.7) * (mine ? 1.6 : 0.3) : 0;
       c.save();
       c.translate(0, kick);
-      rr(c, sx * 5.6 - 2.1, -9.0, 4.2, 10.0, 0.6);
+      rr(c, sx * 6.2 - 2.1, -9.0, 4.2, 10.0, 0.6);
       paint(c, T.accent);
-      rr(c, sx * 5.6 - 1.0, -7.2, 2.0, 1.2, 0.2);
+      rr(c, sx * 6.2 - 1.0, -7.2, 2.0, 1.2, 0.2);
       paint(c, M.darker);
-      poly(c, [sx * 5.6, -4.6, sx * 6.3, -1.2, sx * 4.9, -1.2]);
+      poly(c, [sx * 6.2, -4.6, sx * 6.9, -1.2, sx * 5.5, -1.2]);
       paint(c, M.white, null);
-      rr(c, sx * 5.6 - 1.5, -10.6, 3.0, 0.8, 0.2);
+      rr(c, sx * 6.2 - 1.5, -10.6, 3.0, 0.8, 0.2);
       paint(c, T.accent);
-      rr(c, sx * 5.6 - 0.6, -12.6, 1.2, 2.2, 0.1);
+      rr(c, sx * 6.2 - 0.6, -12.6, 1.2, 2.2, 0.1);
       paint(c, M.dark);
-      rr(c, sx * 5.6 - 0.85, -16.6, 1.7, 4.2, 0.3);
+      rr(c, sx * 6.2 - 0.85, -16.6, 1.7, 4.2, 0.3);
       paint(c, T.accent);
-      if (mine) flash(c, sx * 5.6, -17.2, 2.8, '#ffb347', p.fireAge, 0.16, p.fireIndex + sx);
+      if (mine) flash(c, sx * 6.21, -17.17, 2.8, '#ffb347', p.fireAge, 0.16, p.fireIndex + sx);
       c.restore();
     }
     if (p.fireSkillKey === 'anti_air_barrage' || p.fireSkillKey === 'rocket_punch') {
       const sx = p.fireWeapon === 1 || p.fireWeapon === 2 ? -1 : 1;
       flash(c, sx * 12.2, p.fireSkillKey === 'rocket_punch' ? -12.6 : -8.3, 2.4, '#ffb347', p.fireAge, 0.18, p.fireIndex);
     }
+    c.restore();
   }
 
   // Vulcan: a giant biped whose arms are flamethrowers reaching ahead, each
@@ -2988,7 +3132,10 @@ const Sprites = (() => {
       c.restore();
     }
     // the body
-    if (p.turret) { c.save(); c.rotate(p.turret); }
+    c.save();
+    c.translate(0, 0.45);
+    if (p.turret) c.rotate(p.turret);
+    c.translate(0, -0.45);
     circle(c, 0, 0, 6.4);
     paint(c, M.darker);
     for (let i = 0; i < 5; i++) {
@@ -3049,7 +3196,7 @@ const Sprites = (() => {
       rr(c, sx * 2.6 - 0.5, 7.9, 1.0, 0.5, 0.1);
       paint(c, T.accent, null);
     }
-    if (p.turret) c.restore();
+    c.restore();
   }
 
   // Overlord: a great airship, its long grey prow carrying two guns ahead
@@ -3058,6 +3205,8 @@ const Sprites = (() => {
   function overlord(c, p) {
     const T = p.team;
     const pulse = 0.7 + 0.3 * Math.sin(p.t * 3);
+    // align Y centroid and chin gun tips (-32.2m) with 3D Overlord
+    c.translate(0, 5.2);
     // the engines and fins astern
     for (const sx of [-1, 1]) {
       poly(c, [sx * 13.0, 9.0, sx * 21.5, 10.4, sx * 21.0, 12.8, sx * 13.0, 13.4]);
@@ -3094,8 +3243,8 @@ const Sprites = (() => {
       circle(c, sx * 6.6, 0.8, 1.4);
       paint(c, M.mid);
     }
-    // the prow
-    poly(c, [0, -31.6, 1.4, -30.6, 4.2, -28.8, 5.6, -25.0, 9.4, -21.4, 9.6, -19.6, 5.2, -18.8, 4.6, -12.0, 4.2, -1.0, 2.0, 2.4, -2.0, 2.4, -4.2, -1.0, -4.6, -12.0, -5.2, -18.8, -9.6, -19.6, -9.4, -21.4, -5.6, -25.0, -4.2, -28.8, -1.4, -30.6]);
+    // the prow (broadened to match 3D Overlord's armored bow deck)
+    poly(c, [0, -31.6, 2.4, -30.2, 5.4, -27.8, 7.2, -23.6, 10.6, -20.6, 10.8, -18.8, 6.6, -17.8, 6.0, -11.0, 5.4, -1.0, 3.0, 2.4, -3.0, 2.4, -5.4, -1.0, -6.0, -11.0, -6.6, -17.8, -10.8, -18.8, -10.6, -20.6, -7.2, -23.6, -5.4, -27.8, -2.4, -30.2]);
     paint(c, M.mid);
     poly(c, [0, -29.0, 3.2, -26.0, 3.6, -13.0, 0, -11.0, -3.6, -13.0, -3.2, -26.0]);
     paint(c, M.pale, null);
@@ -3270,7 +3419,7 @@ const Sprites = (() => {
   // Sandworm keyframe stream from apps/mechbench/web/public/player/sandworm-motion.js,
   // generated by scripts/player/sandworm-motion.py from Mech_Default_23.
   const SW = typeof SANDWORM_MOTION !== 'undefined' ? SANDWORM_MOTION : null;
-  const SANDWORM_SEGMENT_RADII = [3.6, 3.9, 4.1, 4.1, 3.8, 3.3];
+  const SANDWORM_SEGMENT_RADII = [4.1, 4.5, 4.7, 4.7, 4.3, 3.8];
 
   function sandwormNorm3(v, i) {
     const l = Math.hypot(v[i], v[i + 1], v[i + 2]);
@@ -3682,6 +3831,7 @@ const Sprites = (() => {
 
     const baseAlpha = c.globalAlpha ?? 1;
     c.save();
+    if (p.turret) c.rotate(p.turret);
     if (bodyAlpha < 0.99) c.globalAlpha = baseAlpha * bodyAlpha;
 
     const headHoriz = Math.hypot(f[SW.HEAD_FWD], f[SW.HEAD_FWD + 1]);
@@ -3797,30 +3947,39 @@ const Sprites = (() => {
       poly(c, [sx * 13.6, -1.2, sx * 14.7, 0.5, sx * 13.6, 2.2, sx * 12.5, 0.5]);
       paint(c, T.accent);
     }
-    // the prongs and their rail guns
+    // the prongs and their rail guns (coils 0,1 at [±4.6,-21.7]; outer 3,4 at [±10.6,-10.0])
     for (const sx of [-1, 1]) {
       for (const y of [-15.2, -12.6]) {
         circle(c, sx * 9.9, y, 0.9);
         paint(c, M.darker);
       }
-      poly(c, [sx * 9.0, -21.0, sx * 6.0, -21.0, sx * 4.4, -13.0, sx * 4.0, -6.0, sx * 5.6, -3.8, sx * 9.6, -3.8, sx * 11.0, -8.0, sx * 10.4, -14.0]);
+      poly(c, [sx * 9.2, -21.0, sx * 6.4, -21.0, sx * 4.9, -13.0, sx * 4.5, -6.0, sx * 5.8, -3.8, sx * 9.8, -3.8, sx * 11.2, -8.0, sx * 10.6, -14.0]);
       paint(c, M.white);
-      poly(c, [sx * 6.4, -20.2, sx * 5.4, -20.2, sx * 4.6, -6.4, sx * 5.8, -5.2]);
+      poly(c, [sx * 6.8, -20.2, sx * 5.8, -20.2, sx * 5.1, -6.4, sx * 6.2, -5.2]);
       paint(c, T.accent, null);
-      rr(c, sx * 3.9 - 0.5, -21.2, 1.0, 19.0, 0.3);
+      rr(c, sx * 4.6 - 0.5, -21.2, 1.0, 19.0, 0.3);
       paint(c, M.white);
-      rr(c, sx * 3.9 - 0.25, -16.4, 0.5, 6.4, 0.1);
+      rr(c, sx * 4.6 - 0.25, -16.4, 0.5, 6.4, 0.1);
       paint(c, GLOW.raiden, null);
       for (let y = -8.4; y < -2.6; y += 0.9) {
-        rr(c, sx * 3.9 - 0.5, y, 1.0, 0.4, 0.05);
+        rr(c, sx * 4.6 - 0.5, y, 1.0, 0.4, 0.05);
         paint(c, M.dark, null);
       }
-      glow(c, sx * 3.9, -13.2, 1.2, GLOW.raiden, 0.4 * pulse);
-      flash(c, sx * 3.9, -21.8, 2.4, GLOW.raiden, p.fireAge, 0.2, p.fireIndex + sx);
+      // outer emitter pod at [±10.6, -10.0]
+      circle(c, sx * 10.6, -10.0, 0.95);
+      paint(c, M.darker);
+      circle(c, sx * 10.6, -10.0, 0.5);
+      paint(c, GLOW.raiden, null);
+      glow(c, sx * 10.6, -10.0, 1.2, GLOW.raiden, 0.45 * pulse);
+      glow(c, sx * 4.6, -13.2, 1.2, GLOW.raiden, 0.4 * pulse);
+      flash(c, sx * 4.6, -21.7, 2.4, GLOW.raiden, p.fireAge, 0.2, p.fireIndex + sx);
     }
-    // the dome and its guns
-    rr(c, -0.4, -5.2, 0.8, 4.2, 0.15);
+    // the dome and its central coil emitter (w=2 at [0, -8.4])
+    rr(c, -0.5, -8.4, 1.0, 7.4, 0.2);
     paint(c, M.pale);
+    circle(c, 0, -8.4, 0.65);
+    paint(c, GLOW.raiden, null);
+    glow(c, 0, -8.4, 1.3, GLOW.raiden, 0.55 * pulse);
     for (const sx of [-1, 1]) {
       rr(c, sx * 1.1 - 0.4, 0.0, 0.8, 3.6, 0.2);
       paint(c, M.white);
@@ -3842,9 +4001,9 @@ const Sprites = (() => {
     const T = p.team;
     const pulse = 0.7 + 0.3 * Math.sin(p.t * 3);
     const trail = Math.sin(p.t * 1.3) * 0.6;
-    // the feelers
+    // the feelers (trimmed aft reach to align centroid with 3D Abyss)
     for (const sx of [-1, 1]) {
-      poly(c, [sx * 16.4, 19.5, sx * 17.2, 19.5, sx * 19.2 + trail, 32.6, sx * 18.8 + trail, 32.6]);
+      poly(c, [sx * 16.4, 19.5, sx * 17.2, 19.5, sx * 19.4 + trail, 26.8, sx * 18.8 + trail, 26.8]);
       paint(c, T.accent);
     }
     // the wings and turbines astern
@@ -3889,11 +4048,22 @@ const Sprites = (() => {
       rr(c, Math.cos(a) * 6.3 - 0.4, 5.0 + Math.sin(a) * 6.3 - 0.4, 0.8, 0.8, 0.1);
       paint(c, T.deep, null);
     }
-    flash(c, 0, 5.0, 6.0, GLOW.abyss, p.fireAge, 0.25, p.fireIndex);
-    // the shoulders and the head
+    if (p.fireSkillKey === 'swarm_missiles') {
+      const sx = p.fireWeapon === 1 ? 1 : p.fireWeapon === 0 ? -1 : (p.fireIndex % 2 ? 1 : -1);
+      flash(c, sx * 17.10, -16.50, 4.2, GLOW.abyss, p.fireAge, 0.22, p.fireIndex);
+    } else if (p.fireSkillKey === 'disintegration') {
+      flash(c, 0, -4.0, 5.4, GLOW.abyss, p.fireAge, 0.25, p.fireIndex);
+    } else {
+      flash(c, 0, 0, 6.0, GLOW.abyss, p.fireAge, 0.25, p.fireIndex);
+    }
+    // the shoulders, forward swarm missile rails ([±17.10, -16.50]) and the head
     for (const sx of [-1, 1]) {
       poly(c, [sx * 13.0, -12.0, sx * 19.5, -10.0, sx * 21.5, -6.0, sx * 19.5, -2.0, sx * 13.0, -2.0]);
       paint(c, M.mid);
+      rr(c, sx * 17.10 - 1.35, -16.50, 2.7, 6.5, 0.5);
+      paint(c, M.dark);
+      rr(c, sx * 17.10 - 0.9, -16.2, 1.8, 3.2, 0.3);
+      paint(c, T.accent);
       poly(c, [sx * 19.8, -9.0, sx * 22.6, -7.0, sx * 22.6, -2.4, sx * 20.0, -2.4]);
       paint(c, T.accent);
       rr(c, sx * 10.2 - 1.0, -9.0, 2.0, 3.6, 0.6);
@@ -3922,72 +4092,98 @@ const Sprites = (() => {
   // Mountain: a titan with a rank of eight launch pods across its
   // shoulders, four each side, the outermost and innermost in the team's
   // colour; between them a pointed white head over a hexagonal core whose
-  // orange ring glows, and its feet behind. Each pod's mouth flashes as it
-  // fires.
-  const MOUNTAIN_PODS = [[6.2, 2.6, -14.5, 10.0, true], [14.5, 2.0, -13.5, 12.0, false], [19.8, 1.8, -13.0, 12.0, false], [27.5, 2.6, -19.0, 13.0, true]];
+  // orange ring glows, and its feet behind. Standalone arc cannons (3..6)
+  // rotate individually via `p.weaponRotations`.
+  const MOUNTAIN_PODS = [
+    [10.38, 2.9, -17.55, 9.8, true, 4, 5],
+    [16.38, 2.2, -9.55, 10.4, false, 0, 1],
+    [22.36, 2.3, -15.05, 10.4, true, 2, 2],
+    [28.31, 3.6, -21.55, 10.8, true, 3, 6],
+  ];
   function mountain(c, p) {
     const T = p.team;
     // the feet
-    for (const [x, w] of [[-11, 6], [11, 6], [0, 4]]) {
-      rr(c, x - w / 2, 15.6, w, 5.6, 0.6);
+    for (const [x, w] of [[-12, 7.6], [12, 7.6], [0, 4.5]]) {
+      rr(c, x - w / 2, 10.6, w, 5.6, 0.7);
       paint(c, M.pale);
     }
-    rr(c, -0.8, 13.6, 1.6, 7.6, 0.2);
+    rr(c, -1.0, 9.2, 2.0, 7.0, 0.25);
     paint(c, M.white);
-    // the shoulders under the pods
-    if (p.turret) { c.save(); c.rotate(p.turret); }
-    rr(c, -30.0, -6.0, 60.0, 12.0, 2.0);
+    // the shoulders and upper deck (turret frame)
+    c.save();
+    c.rotate(p.turret);
+    rr(c, -30.5, -7.2, 61.0, 17.2, 2.2);
     paint(c, M.dark);
     for (const sx of [-1, 1]) {
-      poly(c, [sx * 30.0, 3.0, sx * 33.0, 4.4, sx * 32.4, 11.0, sx * 30.0, 11.4]);
+      poly(c, [sx * 8.0, -9.8, sx * 27.0, -9.8, sx * 28.5, 9.5, sx * 8.0, 9.5]);
+      paint(c, M.pale);
+      poly(c, [sx * 30.0, 2.6, sx * 33.2, 4.2, sx * 32.6, 11.4, sx * 30.0, 11.8]);
       paint(c, T.accent);
-      MOUNTAIN_PODS.forEach(([x, hw, y0, y1, red], i) => {
-        rr(c, sx * x - hw, y0, hw * 2, y1 - y0, 0.6);
+      MOUNTAIN_PODS.forEach(([x, hw, y0, y1, red, leftW, rightW], i) => {
+        const wIdx = sx < 0 ? leftW : rightW;
+        const isStandalone = i === 0 || i === 3;
+        const wRot = isStandalone ? p.weaponRotations?.get(wIdx) : null;
+        const localYaw = wRot != null ? wRot - p.turret : 0;
+        const pivotY = 2.25;
+        const matchesPod = p.fireWeapon != null
+          ? p.fireWeapon === wIdx
+          : (p.fireAge < Infinity && (p.fireIndex % 8) === (2 * i + (sx > 0 ? 1 : 0)));
+        const kick = matchesPod ? recoil(p.fireAge, 0.7) * 2.2 : 0;
+        c.save();
+        c.translate(sx * x, pivotY);
+        if (localYaw) c.rotate(localYaw);
+        c.translate(0, kick);
+        const relY0 = y0 - pivotY;
+        const relY1 = y1 - pivotY;
+        // protruding heavy gun barrel
+        rr(c, -hw * 0.42, relY0 - 1.2, hw * 0.84, -relY0 + 3.0, 0.35);
+        paint(c, M.steel);
+        rr(c, -hw * 0.56, relY0 - 1.6, hw * 1.12, 2.8, 0.35);
+        paint(c, red ? T.accent : M.dark);
+        // armored breech housing
+        rr(c, -hw, relY0 + 5.2, hw * 2, relY1 - (relY0 + 5.2), 0.6);
         paint(c, red ? T.accent : M.mid);
-        rr(c, sx * x - hw * 0.55, y0 + (y1 - y0) * 0.35, hw * 1.1, (y1 - y0) * 0.2, 0.2);
+        rr(c, -hw * 0.58, relY0 + 8.0, hw * 1.16, 4.2, 0.25);
         paint(c, M.white, null);
-        rr(c, sx * x - hw * 0.7, y0 + 0.6, hw * 1.4, 2.2, 0.3);
-        paint(c, red ? T.deep : M.darker, null);
-        rr(c, sx * x - hw, y1 - 3.0, hw * 2, 2.4, 0.3);
+        rr(c, -hw, relY1 - 3.2, hw * 2, 2.6, 0.3);
         paint(c, red ? M.white : T.accent, null);
-        const matchesPod = p.fireWeapon == null
-          || (p.fireWeapon === 3 && sx < 0 && i === 3)
-          || (p.fireWeapon === 4 && sx < 0 && i === 0)
-          || (p.fireWeapon === 5 && sx > 0 && i === 0)
-          || (p.fireWeapon === 6 && sx > 0 && i === 3)
-          || (p.fireWeapon === 0 && sx < 0 && i === 1)
-          || (p.fireWeapon === 1 && sx > 0 && i === 1)
-          || (p.fireWeapon === 2 && i === 2);
-        if (matchesPod) flash(c, sx * x, y0 - 0.4, 2.6, '#ffb347', p.fireAge, 0.18, p.fireIndex + i * sx);
+        if (matchesPod) flash(c, 0, relY0 - 2.0, 3.0, '#ffb347', p.fireAge, 0.18, p.fireIndex + i * sx);
+        c.restore();
       });
     }
     // the head and the core
-    poly(c, [0, -18.6, 2.6, -17.0, 6.2, -13.0, 6.6, -6.0, 3.4, -2.6, -3.4, -2.6, -6.6, -6.0, -6.2, -13.0, -2.6, -17.0]);
+    poly(c, [0, -16.8, 3.2, -15.2, 6.8, -11.4, 7.2, -4.4, 3.8, -1.0, -3.8, -1.0, -7.2, -4.4, -6.8, -11.4, -3.2, -15.2]);
     paint(c, M.white);
-    rr(c, -0.7, -16.6, 1.4, 3.0, 0.2);
+    rr(c, -0.8, -14.8, 1.6, 3.2, 0.2);
     paint(c, M.white, M.line, 0.8);
-    poly(c, [-2.4, -10.0, 2.4, -10.0, 2.0, -3.4, -2.0, -3.4]);
+    poly(c, [-2.6, -8.8, 2.6, -8.8, 2.2, -2.2, -2.2, -2.2]);
     paint(c, M.mid, null);
-    poly(c, [0, 2.0, 3.0, 3.7, 3.0, 7.3, 0, 9.0, -3.0, 7.3, -3.0, 3.7]);
+    poly(c, [0, 2.0, 3.2, 3.7, 3.2, 7.3, 0, 9.0, -3.2, 7.3, -3.2, 3.7]);
     paint(c, M.darker);
     c.beginPath();
     c.moveTo(0, 2.4);
-    [[2.7, 3.9], [2.7, 7.1], [0, 8.6], [-2.7, 7.1], [-2.7, 3.9]].forEach(([x, y]) => c.lineTo(x, y));
+    [[2.9, 3.9], [2.9, 7.1], [0, 8.6], [-2.9, 7.1], [-2.9, 3.9]].forEach(([x, y]) => c.lineTo(x, y));
     c.closePath();
     c.lineWidth = 0.35;
     c.strokeStyle = GLOW.mountain;
     c.stroke();
-    glow(c, 0, 5.5, 2.4, GLOW.mountain, 0.5 + 0.2 * Math.sin(p.t * 3));
-    circle(c, 0, 5.5, 0.9);
+    glow(c, 0, 5.5, 2.6, GLOW.mountain, 0.5 + 0.2 * Math.sin(p.t * 3));
+    circle(c, 0, 5.5, 0.95);
     paint(c, T.accent);
-    if (p.turret) c.restore();
+    c.restore();
   }
 
-  // Larva: a Sandworm's young, its model the Sandworm's own mesh at half its
-  // size (Mech_Default_1001_1, 11.5 m by 19.8 m against 22.3 m by 39.6 m).
+  // Larva: a Sandworm's young at 0.52 scale (matching models/worm.js).
   function larva(c, p) {
-    c.scale(0.5, 0.5);
-    sandworm(c, p);
+    const S = 0.52;
+    const prevLW = LW;
+    c.scale(S, S);
+    LW = prevLW / S;
+    try {
+      sandworm(c, p);
+    } finally {
+      LW = prevLW;
+    }
   }
 
   // Spider Mine: a red drum on four splayed legs, each foot white with an
@@ -4092,12 +4288,20 @@ const Sprites = (() => {
   function drawUnit(c, kind, p, radius, level = 1) {
     const draw = UNITS[kind];
     const previous = M;
+    const prevLW = LW;
+    const sz = SIZE[kind];
+    const span = sz ? Math.min(sz[0], sz[1]) : Math.max(3, (Number(radius) || 4) * 2);
+    LW = strokeWidthFor(span);
     M = ARMOUR_BY_LEVEL[Math.min(level, 4) - 1] || BASE_MATERIALS;
+    c.save();
+    c.lineJoin = 'round';
     try {
       if (draw) draw(c, p);
       else generic(c, p, radius, kind);
     } finally {
+      c.restore();
       M = previous;
+      LW = prevLW;
     }
   }
 
@@ -4421,8 +4625,19 @@ const Sprites = (() => {
 
   function drawBuilding(c, kind, p, width, depth) {
     const draw = BUILDINGS[kind];
-    if (draw) draw(c, p);
-    else genericBuilding(c, p, width, depth, kind);
+    const prevLW = LW;
+    const sz = SIZE[kind];
+    const span = sz ? Math.min(sz[0], sz[1]) : Math.max(4, Math.min(Number(width) || 10, Number(depth) || 10));
+    LW = strokeWidthFor(span);
+    c.save();
+    c.lineJoin = 'round';
+    try {
+      if (draw) draw(c, p);
+      else genericBuilding(c, p, width, depth, kind);
+    } finally {
+      c.restore();
+      LW = prevLW;
+    }
   }
 
   // The generator at the centre of a deployed shield.

@@ -138,6 +138,23 @@ html, body {
     fitCamera();
   }
 
+  const TURRETED_KINDS = new Set([
+    'fortress', 'marksman', 'vulcan', 'melting_point', 'mustang', 'stormcaller',
+    'sledgehammer', 'hacker', 'arclight', 'scorpion', 'fire_badger', 'sabertooth',
+    'typhoon', 'sandworm', 'tarantula', 'farseer', 'centurion', 'larva', 'mountain',
+  ]);
+  const MULTI_WEAPON_ARCS = {
+    war_factory: [
+      [0, -20 * Math.PI / 180], [1, -120 * Math.PI / 180],
+      [2, 20 * Math.PI / 180], [3, 120 * Math.PI / 180],
+    ],
+    wraith: Array.from({ length: 8 }, (_, i) => [i, (i - 3.5) * Math.PI / 6]),
+    mountain: [
+      [3, 10 * Math.PI / 180], [4, 5 * Math.PI / 180],
+      [5, -5 * Math.PI / 180], [6, -10 * Math.PI / 180],
+    ],
+  };
+
   function makePose() {
     const p = typeof Sprites !== 'undefined' && typeof Sprites.pose === 'function'
       ? Sprites.pose()
@@ -155,7 +172,16 @@ html, body {
     } else if (mode === 'attack') {
       p.stance = 1;
       p.attacking = true;
-      p.turret = 0.22 * Math.sin(Math.PI * phase);
+      const sweep = 0.22 * Math.sin(Math.PI * phase);
+      p.turret = (current.has_body === true || TURRETED_KINDS.has(current.kind)) ? sweep : 0;
+      const multi = MULTI_WEAPON_ARCS[current.kind];
+      if (multi) {
+        const wr = new Map();
+        for (const [idx, base] of multi) {
+          wr.set(idx, current.kind === 'mountain' ? p.turret + base * 0.5 : base + sweep * 0.7);
+        }
+        p.weaponRotations = wr;
+      }
       p.strikeIndex = p.fireIndex = Math.floor(t / 2);
       if (current.direct) {
         p.strike = phase / 2;
@@ -180,7 +206,7 @@ html, body {
     const dims = dimensionsOf(current);
     const spriteBox = (typeof Sprites !== 'undefined' && Sprites.SIZE?.[current.kind]) || [dims.width, dims.depth];
     const extent = Math.max(dims.width, dims.depth, spriteBox[0], spriteBox[1], 6);
-    const scale = zoom * Math.min(v.w, v.h) * 0.42 / extent;
+    const scale = zoom * Math.min(v.w, v.h) * 0.52 / extent;
     const cx = v.w / 2;
     const cy = v.h / 2;
 
@@ -213,7 +239,7 @@ html, body {
     ctx.setTransform(scale * v.dpr, 0, 0, scale * v.dpr, cx * v.dpr, cy * v.dpr);
     const drawRadius = Math.max(dims.width, dims.depth) * 0.45;
     if (typeof Sprites !== 'undefined' && typeof Sprites.drawUnit === 'function') {
-      Sprites.setScale(1 / (scale * v.dpr));
+      Sprites.setScale(1 / scale);
       Sprites.drawUnit(ctx, current.kind, p, drawRadius, current.level || 1);
     } else {
       ctx.beginPath();
@@ -238,7 +264,7 @@ html, body {
       draw2D(p);
       return;
     }
-    v.s = zoom * Math.min(v.w * 0.46, v.h * 0.56) / span;
+    v.s = zoom * Math.min(v.w * 0.50, v.h * 0.52) / span;
     const center = (focus * cam.lift - (v.h * 0.03) / v.s) / cam.rise;
     v.x = -cam.s * center;
     v.z = cam.c * center;

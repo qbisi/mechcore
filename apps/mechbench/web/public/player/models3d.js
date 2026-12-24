@@ -34,9 +34,10 @@ const Models3D = (() => {
     return undefined;
   }
 
-  // Compare each original rig to the measured resting pose once. Correct
-  // its local axes before turning the body, then keep that size through
-  // every animation and both levels of detail.
+  // Compare each original rig to the measured resting pose once. Enforce
+  // isotropic scaling (within ±1% rounding trim) so rotating turrets, wheels,
+  // and saws never suffer affine shear, and keep that size through every
+  // animation and both levels of detail.
   let reference;
   function calibrate(model) {
     const dims = modelSizes()?.[model.kind];
@@ -50,7 +51,10 @@ const Models3D = (() => {
     const b = rig.bounds();
     const spanX = b.maxX-b.minX, spanD = b.maxD-b.minD, spanH = b.high-(air ? b.low : 0);
     if (!(spanX > 0 && spanD > 0 && spanH > 0)) return null;
-    return {x:width/spanX, d:depth/spanD, h:height/spanH};
+    const sx = width/spanX, sd = depth/spanD, sh = height/spanH;
+    const base = (sx + sd + sh) / 3;
+    const clamp = (v) => Math.max(base * 0.99, Math.min(base * 1.01, v));
+    return {x:clamp(sx), d:clamp(sd), h:clamp(sh)};
   }
 
   function drawFallbackUnit(m, p, c, object, radius) {
@@ -151,34 +155,120 @@ const Models3D = (() => {
     m.ball(0,0,40,2.4,2.4,2.4,c.hot);
   });
   structures.set('defensive_wall',(m,p,c,b)=>{
-    m.box(0,0,3,b.width,b.depth,6,c.steel);
-    m.box(0,0,6,b.width*.94,b.depth*.8,4,c.pale);
-    m.box(0,-.4,8,b.width*.8,b.depth*.24,.5,c.team);
-    for (const s of [-1,1]) m.box(s*b.width*.34,0,4,1,b.depth,8,c.dark);
+    const w = b.width || 30, d = b.depth || 10;
+    // Armored plinth, sloped glacis breastwork, reinforced buttress piers & team crest.
+    m.box(0,0,1.2,w,d,2.4,c.dark);
+    m.wedge(0,0,4.1,w*.96,d*.92,3.8,c.steel);
+    m.box(0,0,6.6,w*.9,d*.62,2.2,c.pale);
+    m.wedge(0,-d*.14,7.9,w*.84,d*.36,1.1,c.white,0,.18);
+    m.box(0,-d*.18,8.1,w*.78,d*.22,.55,c.team);
+    for (const s of [-1,1]) {
+      m.box(s*w*.34,0,4.4,Math.max(1.4,w*.06),d*.96,8.8,c.dark);
+      m.wedge(s*w*.34,-d*.08,8.7,Math.max(1.6,w*.07),d*.7,1.4,c.steel);
+      if (m.detail) {
+        m.box(s*w*.46,0,3.2,Math.max(1,w*.045),d*.88,6.4,c.steel);
+        m.box(s*w*.17,-d*.36,4.2,w*.12,.6,1.2,c.deep);
+        m.box(s*w*.17,-d*.39,4.2,w*.07,.16,.45,c.glow);
+      }
+    }
   });
   function turret(m,p,c,b) {
     const heavy = b.kind === 'anti_armor_turret';
-    const r = heavy ? 10 : b.kind === 'interceptor' ? 4 : 7;
-    m.cone(0,0,r*.2,2*r,2*r,r*.4,c.steel);
-    m.cyl(0,0,r*.45,r*1.5,r*1.5,r*.18,c.team);
-    m.group(0,0,r*.9,p.turret,0,0,()=>{
-      m.box(0,0,0,r*1.25,r*1.4,r*.85,c.white);
-      m.box(0,0,r*.45,r*.76,r,r*.22,c.team);
-      for (const side of [-1,1]) {
-        m.wedge(side*r*.53,0,r*.13,r*.48,r*1.52,r*.68,c.pale);
-        m.box(side*r*.75,.15*r,.14*r,r*.11,r*.6,r*.36,c.deep);
-        if (m.detail) for (let i=0;i<3;i++) m.box(side*r*.49,r*(.13+i*.17),r*.5,r*.25,r*.08,r*.1,c.dark);
-      }
-      for (const side of heavy ? [0] : [-1,1]) {
-        const x = side*r*.33;
-        m.box(x,0,0,r*.47,r*1.65,r*.62,c.dark);
-        const d = r*(m.kick*.32-1.45), bore = r*(heavy ? .32 : .21);
-        m.rod(x,0,0,x,d,0,bore,c.steel);
-        m.rod(x,d+.18*r,0,x,d-.09*r,0,bore*1.3,c.black);
-        if (m.flash) m.ball(x,d-.15*r,0,bore,bore*4*m.flash,bore,c.hot);
+    const r = heavy ? 12 : 7;
+    m.cone(0,0,r*.22,2*r,2*r,r*.44,c.steel);
+    m.cyl(0,0,r*.5,r*1.58,r*1.58,r*.18,c.team);
+    m.group(0,0,r*.92,p.turret,0,0,()=>{
+      if (heavy) {
+        // Heavy armored anti-armor casemate turret with single long rail-cannon (tip -15.2m).
+        m.box(0,.5,0,r*1.18,r*1.28,r*.76,c.white);
+        m.wedge(0,-.4,r*.42,r*.88,r*1.12,r*.32,c.team,0,.12);
+        m.box(0,r*.66,r*.08,r*.96,r*.46,r*.62,c.dark);
+        for (const side of [-1,1]) {
+          m.wedge(side*r*.56,.1,r*.06,r*.42,r*1.36,r*.66,c.pale,side*.12);
+          m.box(side*r*.74,.2,.08*r,r*.14,r*.68,r*.38,c.deep);
+          if (m.detail) for (let i=0;i<3;i++) m.box(side*r*.5,r*(.15+i*.16),r*.44,r*.24,r*.08,r*.1,c.dark);
+        }
+        const kick = m.kick * 2.2;
+        m.box(0,-2.8+kick,0,r*.42,r*1.05,r*.52,c.dark);
+        m.wedge(0,-5.4+kick,.4,r*.34,r*.85,r*.34,c.team);
+        m.rod(0,-1.5+kick,0,0,-14.6+kick,0,r*.23,c.steel);
+        m.box(0,-14.7+kick,0,r*.31,1.2,r*.31,c.black);
+        if (m.detail) m.box(0,-15.2+kick,0,r*.18,.2,r*.18,c.glow);
+        if (m.flash) m.ball(0,-15.5+kick,0,r*.24,r*1.1*m.flash,r*.24,c.hot);
+      } else {
+        // Rapid-fire twin autocannon turret (tips at x=±0.95, d=-12.2m matching 2D muzzle).
+        m.box(0,.2,0,r*1.25,r*1.38,r*.82,c.white);
+        m.box(0,.2,r*.44,r*.78,r*.98,r*.22,c.team);
+        for (const side of [-1,1]) {
+          m.wedge(side*r*.54,.1,r*.1,r*.46,r*1.46,r*.66,c.pale);
+          m.box(side*r*.76,.18*r,.12*r,r*.12,r*.6,r*.34,c.deep);
+          if (m.detail) for (let i=0;i<3;i++) m.box(side*r*.49,r*(.13+i*.17),r*.48,r*.24,r*.08,r*.1,c.dark);
+          const x = side * .95;
+          const kick = m.kick * 1.4;
+          m.box(x,-2.0+kick,0,1.65,6.2,3.4,c.dark);
+          m.rod(x,-2.2+kick,0,x,-11.7+kick,0,1.2,c.steel);
+          m.rod(x,-11.2+kick,0,x,-12.2+kick,0,1.55,c.black);
+          if (m.flash) m.ball(x,-12.5+kick,0,1.3,5.2*m.flash,1.3,c.hot);
+        }
       }
     });
   }
-  for (const kind of ['rapid_fire_turret','anti_armor_turret','interceptor']) structures.set(kind,turret);
-  return {units,unit,resolve:resolveUnit,draw,fit};
+  for (const kind of ['rapid_fire_turret','anti_armor_turret']) structures.set(kind,turret);
+
+  // Missile Interceptor: 4 splayed landing legs, white-plated domed pod, and
+  // a single rotating team-coloured gatling on top (tip at [0, -6.7, 5.2]).
+  structures.set('interceptor',(m,p,c)=>{
+    for (const sx of [-1,1]) for (const sd of [-1,1]) {
+      const fx = sx * 3.1, fd = sd * 3.1;
+      const yaw = Math.atan2(fx, -fd);
+      m.rod(sx * 1.4, sd * 1.4, 2.3, fx, fd, .45, .85, c.steel);
+      m.wedge(fx * .72, fd * .72, 1.6, 1.3, 2.6, 1.1, c.white, yaw, .65);
+      m.box(fx, fd, .35, 1.35, 1.65, .7, c.dark, yaw);
+      if (m.detail) m.box(fx, fd, .75, .75, .95, .22, c.team, yaw);
+    }
+    m.cyl(0,0,2.2,5.0,5.0,1.6,c.dark);
+    m.cone(0,0,3.4,5.2,5.2,1.5,c.white);
+    m.cyl(0,0,4.2,3.8,3.8,.5,c.team);
+    for (let i=0; i<4; i++) {
+      const a = i * Math.PI / 2 + Math.PI / 4;
+      m.wedge(Math.sin(a)*2.35, -Math.cos(a)*2.35, 2.9, 1.6, 1.4, 1.7, c.pale, a, .25);
+    }
+    m.group(0,0,5.2,p.turret,0,0,()=>{
+      m.ball(0,.2,0,3.2,3.4,2.2,c.white);
+      m.box(0,.5,.95,1.8,2.2,.65,c.team);
+      const spin = p.fireAge < .5 ? p.t * 34 : 0;
+      const kick = m.kick * .45;
+      m.group(0,-1.8+kick,0,0,0,spin,()=>{
+        m.cyl(0,-1.1,0,1.8,1.8,2.2,c.team,0,Math.PI/2);
+        for (let i=0; i<4; i++) {
+          const a = i * Math.PI / 2;
+          m.rod(Math.sin(a)*.42,-2.0,Math.cos(a)*.42,Math.sin(a)*.42,-4.9,Math.cos(a)*.42,.34,c.steel);
+        }
+        m.cyl(0,-4.2,0,1.35,1.35,.55,c.dark,0,Math.PI/2);
+        if (m.flash) m.ball(0,-5.1,0,.95,3.2*m.flash,.95,c.hot);
+      });
+    });
+  });
+
+  // 3D Sentry Missile: oriented along heading yaw with positive `pitch` = nose up.
+  structures.set('sentry_missile',(m,p,c,obj)=>{
+    const pitch = p.pitch ?? obj?.pitch ?? 0;
+    m.group(0,0,0,0,-pitch,0,()=>{
+      m.cyl(0,.6,0,1.75,1.75,10.6,c.dark,0,Math.PI/2);
+      m.cyl(0,-3.4,0,1.92,1.92,1.6,c.caution,0,Math.PI/2);
+      m.cyl(0,2.8,0,1.9,1.9,1.2,c.team,0,Math.PI/2);
+      m.cone(0,-6.6,0,1.75,1.75,3.8,c.hot,0,Math.PI/2);
+      m.cyl(0,6.2,0,1.35,1.35,1.1,c.steel,0,Math.PI/2);
+      const flame = 2.6 + .7 * Math.sin(p.t * 42);
+      m.cone(0,6.8+flame*.5,0,1.35,1.35,flame,c.hot,0,-Math.PI/2);
+      for (let i=0; i<4; i++) {
+        const a = i * Math.PI / 2 + Math.PI / 4;
+        m.group(0,0,0,0,0,a,()=>{
+          m.wedge(1.55,4.2,0,2.3,3.2,.24,c.pale,Math.PI/2);
+          if (m.detail) m.wedge(1.1,-2.2,0,1.25,1.8,.2,c.steel,Math.PI/2);
+        });
+      }
+    });
+  });
+  return {units,structures,unit,resolve:resolveUnit,draw,fit};
 })();

@@ -34,9 +34,11 @@ function trackPod3D(m, p, c, x, d, width, depth, cover) {
     m.box(x + side * 0.63 * width, y, r, width * 0.06, r * 0.95, r * 0.31, c.mid, 0, phase);
   }
   for (let i = 0; i < 5; i++) {
-    const angle = (i + ((phase * 5 / Math.PI) % 1)) * Math.PI / 5;
-    m.box(x, d - run / 2 - Math.sin(angle) * r, r + Math.cos(angle) * r,
-      width * 0.93, r * 0.44, r * 0.17, c.dark, 0, angle);
+    const u = ((i + (phase * 5 / Math.PI)) % 5 + 5) % 5;
+    const angle = 0.08 + (u / 5) * (Math.PI * 0.78);
+    m.box(x, d - run / 2 - Math.sin(angle) * r * 0.92,
+      Math.max(r * 0.25, r + Math.cos(angle) * r * 0.92),
+      width * 0.93, r * 0.40, r * 0.16, c.dark, 0, angle);
   }
   m.box(x, d + depth * 0.22, 2.57 * r, width * 0.65, 0.22 * depth, 0.48 * r, c.dark);
   m.box(x, d - depth * 0.08, 2.46 * r, width * 0.74, 0.02 * depth, 0.16 * r, c.mid);
@@ -49,45 +51,47 @@ function trackPod3D(m, p, c, x, d, width, depth, cover) {
 
 Models3D.unit(13, 'sledgehammer', (m, p, c) => {
   for (const s of [-1, 1]) {
-    trackPod3D(m, p, c, s * 2.58, -1.72, 1.74, 4.91, c.dark);
+    trackPod3D(m, p, c, s * 2.58, -1.72, 1.74, 4.91, c.pale);
     trackPod3D(m, p, c, s * 2.58, 3.05, 1.74, 4.36, c.pale);
-    m.wedge(s * 2.86, -2.8, 1.56, 0.55, 2.2, 0.5, c.team, 0, 0.11);
+    m.wedge(s * 2.58, -2.15, 1.62, 1.56, 3.6, 0.46, c.team, 0, 0.11);
+    m.wedge(s * 2.58, 3.1, 1.62, 1.48, 2.8, 0.42, c.team, 0, -0.08);
   }
   m.box(0, 0.4, 1.6, 4.5, 8.1, 1.9, c.dark);
   m.wedge(0, -1.7, 2.1, 4.4, 5.4, 1.6, c.white, 0, 0.19);
-  m.box(0, -2.5, 2.51, 1.55, 2.1, 0.14, c.team, 0, 0.26);
+  m.box(0, -2.5, 2.54, 2.6, 3.0, 0.18, c.team, 0, 0.24);
   if (m.detail) rearGrille3D(m, c, 0, 4.43, 1.55, 3.62, 1.06);
-  m.group(0, 0.6, 2.7, p.turret, 0, 0, () => {
-    m.cyl(0, 0, 0, 4.1, 4.1, 0.82, c.steel);
-    m.box(0, 0.15, 0.86, 4.55, 3.85, 1.8, c.dark);
-    m.wedge(0, -0.2, 1.36, 3.9, 3.35, 1.1, c.white);
+  m.group(0, 0, 2.7, p.turret, 0, 0, () => {
+    m.cyl(0, 0.45, 0, 4.1, 4.1, 0.82, c.steel);
+    m.box(0, 0.6, 0.86, 4.55, 3.85, 1.8, c.dark);
+    m.wedge(0, 0.25, 1.36, 3.9, 3.35, 1.1, c.white);
+    m.box(0, 0.35, 1.94, 2.4, 2.5, 0.22, c.team);
     for (const s of [-1, 1]) {
-      m.wedge(s * 1.83, -0.41, 1.12, 1.25, 4.76, 1.6, c.white, s * 0.13, 0.08);
-      m.wedge(s * 1.71, 2.56, 1.33, 1.05, 3.48, 0.83, c.pale, s * 0.13, 0.23);
-      if (m.detail) m.wedge(s * 2.04, 2.61, 1.58, 0.36, 3.47, 0.41, c.team, s * 0.13, 0.23);
+      m.wedge(s * 1.83, 0.04, 1.12, 1.25, 4.76, 1.6, c.team, s * 0.13, 0.08);
+      m.wedge(s * 1.71, 3.01, 1.33, 1.05, 3.48, 0.83, c.pale, s * 0.13, 0.23);
+      if (m.detail) m.wedge(s * 2.04, 3.06, 1.58, 0.36, 3.47, 0.41, c.team, s * 0.13, 0.23);
     }
-    m.cyl(-0.87, 0.49, 1.94, 1.45, 1.45, 0.31, c.dark);
+    m.cyl(-0.87, 0.94, 1.94, 1.45, 1.45, 0.31, c.dark);
     const back = m.kick * 0.94;
-    m.cyl(0, -4.4 + back, 0.96, 0.62, 0.62, 5.9, c.steel, 0, Math.PI / 2);
-    m.wedge(0, -2.4 + back, 0.96, 1.68, 3.5, 1.66, c.team);
-    m.wedge(0, -6.54 + back, 0.96, 1.38, 3.12, 1.07, c.team);
-    if (m.flash) m.ball(0, -8.1 + back, 0.96, 1.85 * m.flash, 3.6 * m.flash, 1.85 * m.flash, c.hot);
+    m.cyl(0, -4.1 + back, 0.96, 0.62, 0.62, 6.2, c.steel, 0, Math.PI / 2);
+    m.wedge(0, -2.0 + back, 0.96, 1.68, 3.5, 1.66, c.team);
+    m.wedge(0, -6.24 + back, 0.96, 1.38, 3.12, 1.07, c.team);
+    if (m.flash) m.ball(0, -7.85 + back, 0.96, 1.85 * m.flash, 3.6 * m.flash, 1.85 * m.flash, c.hot);
     if (m.detail) {
-      m.box(0.92, -1.68, 1.83, 0.96, 0.91, 0.54, c.deep);
-      m.box(0.92, -2.14, 1.83, 0.73, 0.14, 0.35, c.glow);
-      m.cyl(-0.87, 0.49, 2.13, 1.05, 1.05, 0.16, c.mid);
+      m.box(0.92, -1.23, 1.83, 0.96, 0.91, 0.54, c.deep);
+      m.box(0.92, -1.69, 1.83, 0.73, 0.14, 0.35, c.glow);
+      m.cyl(-0.87, 0.94, 2.13, 1.05, 1.05, 0.16, c.mid);
       for (const s of [-1, 1]) {
-        m.box(s * 2.29, 0.46, 1.01, 0.14, 2.3, 0.85, c.deep);
+        m.box(s * 2.29, 0.91, 1.01, 0.14, 2.3, 0.85, c.deep);
         for (let i = 0; i < 3; i++) {
-          m.box(s * 2.38, i * 0.52, 1.01, 0.07, 0.25, 0.61, c.light, 0, 0.31);
-          m.box(s * 0.41, -7.79 + i * 0.37 + back, 0.96, 0.09, 0.15, 0.54, c.black);
+          m.box(s * 2.38, 0.45 + i * 0.52, 1.01, 0.07, 0.25, 0.61, c.light, 0, 0.31);
+          m.box(s * 0.41, -7.49 + i * 0.37 + back, 0.96, 0.09, 0.15, 0.54, c.black);
         }
       }
-      m.box(0, -2.79 + back, 1.52, 1.25, 0.26, 0.11, c.gold);
-      m.box(0, 2.1, 0.91, 3.43, 0.26, 0.72, c.deep);
-      m.box(0, 2.24, 0.91, 1.78, 0.09, 0.34, c.light);
-      m.cyl(0, -8.06 + back, 0.96, 0.54, 0.54, 0.12, c.black, 0, Math.PI / 2);
-      m.rod(1.6, 1.4, 1.4, 1.6, 2.85, 3.42, 0.08, c.gold);
+      m.box(0, -2.39 + back, 1.52, 1.25, 0.26, 0.11, c.gold);
+      m.box(0, 2.55, 0.91, 3.43, 0.26, 0.72, c.deep);
+      m.box(0, 2.69, 0.91, 1.78, 0.09, 0.34, c.light);
+      m.cyl(0, -7.76 + back, 0.96, 0.54, 0.54, 0.12, c.black, 0, Math.PI / 2);
+      m.rod(1.6, 1.85, 1.4, 1.6, 3.25, 2.18, 0.08, c.gold);
     }
   });
 });
@@ -95,7 +99,7 @@ Models3D.unit(13, 'sledgehammer', (m, p, c) => {
 Models3D.unit(14, 'hacker', (m, p, c) => {
   const linked = p.attacking || p.strike >= 0;
   const pulse = (1 + Math.sin(p.t * (linked ? 13 : 4))) * 0.5;
-  const hip = 16 + 0.32 * m.move * Math.sin(p.walk * 1.7);
+  const hip = 14.8 + 0.32 * m.move * Math.sin(p.walk * 1.7);
   // A tripod with armour cantilevered over each lower leg.
   for (let i = 0; i < 3; i++) {
     const phase = i * 2 * Math.PI / 3;
@@ -104,41 +108,44 @@ Models3D.unit(14, 'hacker', (m, p, c) => {
     const step = phase + p.walk * 0.72;
     const foot = d * 10 + 2.14 * m.move * Math.sin(step);
     const lift = Math.max(0, -Math.cos(step) - 0.28) * m.move * 3;
-    const knee = 10.3 + lift * 0.6;
+    const knee = 9.6 + lift * 0.6;
     m.rod(x * 2, d * 2, hip, x * 7.6, d * 7.6, knee, 1.43, c.steel);
-    m.wedge(x * 5.2, d * 5.2, hip - 2.14, 3.13, 6.78, 2.62, c.team, a, 0.69);
+    m.wedge(x * 5.2, d * 5.2, hip - 1.9, 3.13, 6.78, 2.62, c.team, a, 0.69);
     m.ball(x * 7.6, d * 7.6, knee, 2.9, 2.9, 2.9, c.dark);
-    m.rod(x * 7.6, d * 7.6, knee, x * 10, foot, lift + 0.09, 0.84, c.black);
-    m.wedge(x * 9, (d * 7.6 + foot) / 2, (knee + lift) / 2 + 0.68,
-      2.79, 9.31 - lift * 0.4, 2.47, c.white, a, 1.33);
+    m.rod(x * 7.6, d * 7.6, knee, x * 10, foot, lift + 0.19, 0.84, c.steel);
+    m.wedge(x * 9, (d * 7.6 + foot) / 2, (knee + lift) / 2 + 0.72,
+      2.79, 8.8 - lift * 0.35, 2.47, c.white, a, 1.33);
     if (m.detail) {
       m.rod(x * 3, d * 3, hip - 1, x * 6.8, d * 6.8, knee - 1.5, 0.74, c.mid);
-      m.wedge(x * 9.64, (d * 7.6 + foot) / 2, knee - 2, 1.41, 3.87, 1.46, c.deep, a, 1.34);
+      m.wedge(x * 9.64, (d * 7.6 + foot) / 2, knee - 1.8, 1.41, 3.87, 1.46, c.deep, a, 1.34);
     }
   }
   m.group(0, 0, hip, p.turret, 0.06 * m.move, 0, () => {
     m.cyl(0, 0, 0, 8.7, 8.7, 2.03, c.dark);
     m.cone(0, 0, 0.86, 9.23, 9.23, 2.31, c.white);
-    m.cyl(0, 0, 1.92, 5.21, 5.21, 0.68, c.black);
+    m.cyl(0, 0, 1.92, 5.21, 5.21, 0.68, c.team);
     m.ball(0, 0, 2.16, 3.52, 3.52, 0.7 + pulse * (linked ? 2.2 : 0.47), c.glow);
     if (m.detail) for (let i = 0; i < 8; i++) {
       const a = i * Math.PI / 4;
       m.wedge(3.88 * Math.sin(a), -3.88 * Math.cos(a), 1.14, 1.36, 3.1, 0.78,
         i % 2 ? c.team : c.pale, a, 0.62);
     }
-    // Five control cables converge on the link: two outer lower spiked cables,
-    // two upper inner pincer claws, and a fifth central dorsal control claw.
+    // Five control cables converge on the link: two outer lower spiked cables
+    // (0, 3), two upper inner pincer claws (1, 2), and a fifth central dorsal claw (4).
     for (const s of [-1, 1]) for (const high of [false, true]) {
-      let x = s * 2, d = 1.7, h = -0.5;
-      const sway = 0.65 * Math.sin(1.8 * p.t + s + Number(high));
-      const count = m.detail ? 14 : 6;
+      let x = s * 2, d = 1.7, h = -0.4;
+      const sway = 0.55 * Math.sin(1.8 * p.t + s + Number(high));
+      const count = m.detail ? 12 : 6;
       for (let i = 1; i <= count; i++) {
         const u = i / count, arc = Math.sin(Math.PI * u);
-        const nx = s * (2 + (high ? 1.8 : 6.6) * u + 3.17 * arc) + sway * u;
-        const nd = 1.7 + 8.2 * arc - u * (linked ? 11.4 : 8.1);
-        const nh = -0.5 + (high ? 11.34 : -1.67) * u + arc * (high ? 5.3 : 7.42) - (linked ? u * 1.66 : 0);
-        m.rod(x, d, h, nx, nd, nh, 0.52, c.black);
-        if (m.detail) m.ball(nx, nd, nh, 0.55, 0.55, 0.55, linked && i % 5 === 0 ? c.glow : c.black);
+        const nx = s * (2 + (high ? 2.4 : 6.8) * u + 2.8 * arc) + sway * u;
+        const nd = 1.7 + 7.2 * arc - u * (linked ? 10.6 : 8.4);
+        const nh = -0.4 + (high ? 9.6 : -1.2) * u + arc * (high ? 4.4 : 6.2) - (linked ? u * 1.2 : 0);
+        m.rod(x, d, h, nx, nd, nh, 0.66, c.steel);
+        if (m.detail) {
+          const ringColor = linked && i % 4 === 0 ? c.glow : (i % 3 === 0 ? c.team : c.mid);
+          m.ball(nx, nd, nh, 0.72, 0.72, 0.72, ringColor);
+        }
         x = nx; d = nd; h = nh;
       }
       m.cyl(x, d, h, 1.61, 1.61, 1.51, c.white, 0, Math.PI / 2);
@@ -155,16 +162,19 @@ Models3D.unit(14, 'hacker', (m, p, c) => {
     // Fifth middle control claw arching from the rear dorsal spine over the core.
     {
       let x = 0, d = 2.6, h = 1.6;
-      const sway = 0.35 * Math.sin(1.8 * p.t + 0.5);
-      const count = m.detail ? 12 : 6;
-      m.box(0, 2.8, 1.4, 2.4, 1.4, 1.6, c.dark);
+      const sway = 0.30 * Math.sin(1.8 * p.t + 0.5);
+      const count = m.detail ? 10 : 6;
+      m.box(0, 2.8, 1.4, 2.4, 1.4, 1.6, c.steel);
       for (let i = 1; i <= count; i++) {
         const u = i / count, arc = Math.sin(Math.PI * u);
         const nx = sway * arc;
-        const nd = 2.6 + 3.2 * arc - u * (linked ? 11.6 : 8.4);
-        const nh = 1.6 + 4.4 * u + 4.2 * arc - (linked ? u * 1.1 : 0);
-        m.rod(x, d, h, nx, nd, nh, 0.58, c.black);
-        if (m.detail) m.ball(nx, nd, nh, 0.62, 0.62, 0.62, linked && i % 4 === 0 ? c.glow : c.steel);
+        const nd = 2.6 + 2.8 * arc - u * (linked ? 11.2 : 9.0);
+        const nh = 1.6 + 3.8 * u + 3.6 * arc - (linked ? u * 0.9 : 0);
+        m.rod(x, d, h, nx, nd, nh, 0.72, c.steel);
+        if (m.detail) {
+          const ringColor = linked && i % 4 === 0 ? c.glow : (i % 3 === 0 ? c.pale : c.mid);
+          m.ball(nx, nd, nh, 0.78, 0.78, 0.78, ringColor);
+        }
         x = nx; d = nd; h = nh;
       }
       m.cyl(x, d, h, 1.85, 1.85, 1.65, c.white, 0, Math.PI / 2);
@@ -186,48 +196,48 @@ Models3D.unit(15, 'arclight', (m, p, c) => {
   for (const s of [-1, 1]) {
     const d = s * Math.sin(phase) * m.move * 1.65;
     const lift = Math.max(0, -s * Math.cos(phase)) * m.move * 1.4;
-    m.wedge(s * 2.8, d - 0.28, lift + 1.52, 2.67, 6.31, 2.65, c.white, 0, 0.19);
-    m.box(s * 2.8, d + 0.15, lift + 0.41, 2.1, 5.93, 0.82, c.deep);
+    m.wedge(s * 2.8, d - 0.28, lift + 1.82, 2.67, 6.1, 2.65, c.white, 0, 0.19);
+    m.box(s * 2.8, d + 0.15, lift + 0.48, 2.1, 5.75, 0.96, c.deep);
     const knee = d * 0.5 - 2.26;
-    m.rod(s * 2.8, d + 1.1, lift + 1.59, s * 2.7, knee, lift + 5.71, 1.73, c.dark);
-    m.rod(s * 2.7, knee, lift + 5.71, s * 2.44, 1.73, 11.28, 2.39, c.team);
-    m.wedge(s * 2.75, knee + 1.78, 8.54 + lift / 2, 3.24, 6.8, 2.92, c.white, 0, 0.92);
-    m.cyl(s * 2.72, knee, lift + 5.71, 2.61, 2.61, 2.8, c.mid, 0, 0, Math.PI / 2);
+    m.rod(s * 2.8, d + 1.1, lift + 1.8, s * 2.7, knee, lift + 5.85, 1.73, c.dark);
+    m.rod(s * 2.7, knee, lift + 5.85, s * 2.44, 1.73, 11.28, 2.39, c.team);
+    m.wedge(s * 2.75, knee + 1.78, 8.6 + lift / 2, 3.24, 6.8, 2.92, c.white, 0, 0.92);
+    m.cyl(s * 2.72, knee, lift + 5.85, 2.61, 2.61, 2.8, c.mid, 0, 0, Math.PI / 2);
     if (m.detail) {
-      m.rod(s * 3.47, d + 1.17, lift + 1.59, s * 3.47, knee, lift + 5.71, 0.29, c.pale);
-      m.box(s * 2.8, d + 3.2, lift + 1.48, 1.92, 2.61, 2.73, c.team, 0, -0.37);
+      m.rod(s * 3.47, d + 1.17, lift + 1.8, s * 3.47, knee, lift + 5.85, 0.29, c.pale);
+      m.box(s * 2.8, d + 3.2, lift + 1.72, 1.92, 2.61, 2.73, c.team, 0, -0.37);
       for (const end of [-1, 1]) {
-        m.box(s * 2.8, d + 3.68 + end * 0.46, lift + 2.78 - end * 0.18, 1.67, 0.29, 0.17, c.white, 0, -0.37);
+        m.box(s * 2.8, d + 3.68 + end * 0.46, lift + 3.02 - end * 0.18, 1.67, 0.29, 0.17, c.white, 0, -0.37);
       }
     }
   }
   m.group(0, 0, 11.44 + 0.28 * m.move * Math.cos(2 * phase), p.turret, -m.kick * 0.08, 0, () => {
-    m.box(0, 0, 0.7, 10.16, 8.1, 3.92, c.dark);
+    m.box(0, 0, 0.7, 10.16, 7.9, 3.92, c.dark);
     for (const s of [-1, 1]) {
-      m.wedge(s * 3.4, -0.79, 1.83, 4.81, 10.52, 3.59, c.white, s * 0.18, 0.12);
-      m.wedge(s * 2.48, 3.68, 3.13, 1.51, 4.62, 1.58, c.deep, Math.PI, -0.29);
-      m.rod(s * 4.13, 1.52, 0, s * 7.53, 1.39, -1.46, 1.17, c.steel);
+      m.wedge(s * 3.4, -0.68, 1.83, 4.81, 10.1, 3.59, c.white, s * 0.18, 0.12);
+      m.wedge(s * 2.48, 3.5, 3.13, 1.51, 4.4, 1.58, c.deep, Math.PI, -0.29);
+      m.rod(s * 4.13, 1.52, 0, s * 7.85, 1.39, -1.46, 1.17, c.steel);
       // Two slanted splints hanging outside each knee.
-      m.group(s * (7.24 + charge * 0.59), 0, -1.87, s * 0.1, 0.38, s * 0.09, () => {
-        m.wedge(0, -0.2, 1.18, 1.68, 9.97, 2.14, c.team);
-        m.wedge(0, 0, -1.26, 1.41, 9.68, 2.08, c.pale, Math.PI);
+      m.group(s * (7.55 + charge * 0.59), 0, -1.87, s * 0.1, 0.38, s * 0.09, () => {
+        m.wedge(0, -0.2, 1.18, 1.68, 9.7, 2.14, c.team);
+        m.wedge(0, 0, -1.26, 1.41, 9.4, 2.08, c.pale, Math.PI);
         for (const y of [-1.23, 1.23]) m.box(0, y, 0, 1.43, 0.51, 2.72, c.steel);
         if (m.detail) {
-          m.wedge(s * 0.51, -0.48, 1.12, 0.72, 7.51, 0.98, c.deep);
-          m.wedge(s * 0.35, -0.71, -1.32, 0.81, 7.84, 1.36, c.team, Math.PI);
+          m.wedge(s * 0.51, -0.48, 1.12, 0.72, 7.4, 0.98, c.deep);
+          m.wedge(s * 0.35, -0.71, -1.32, 0.81, 7.6, 1.36, c.team, Math.PI);
         }
       });
       if (m.detail) {
-        m.box(s * 4.27, -5.46, 1.63, 1.76, 0.86, 0.78, c.dark, s * 0.18);
-        m.box(s * 4.34, -5.89, 1.66, 1.32, 0.17, 0.4, c.glow, s * 0.18);
-        rearGrille3D(m, c, s * 2.62, 4.36, 2.01, 2.96, 2.42);
+        m.box(s * 4.27, -5.26, 1.63, 1.76, 0.86, 0.78, c.dark, s * 0.18);
+        m.box(s * 4.34, -5.69, 1.66, 1.32, 0.17, 0.4, c.glow, s * 0.18);
+        rearGrille3D(m, c, s * 2.62, 4.16, 2.01, 2.96, 2.42);
       }
     }
-    const d = -5.8 + m.kick * 1.16;
-    m.box(0, -0.6, 2.74, 3.3, 7.4, 3.3, c.steel);
+    const d = -5.5 + m.kick * 1.16;
+    m.box(0, -0.6, 2.74, 3.3, 7.1, 3.3, c.steel);
     if (m.detail) {
       for (let i = 0; i < 6; i++) {
-        m.box(0, -3.21 + i * 0.94, 4.41, 2.49, 0.47, 0.23, charge * 6 >= 6 - i ? c.glow : c.dark);
+        m.box(0, -3.0 + i * 0.9, 4.41, 2.49, 0.47, 0.23, charge * 6 >= 6 - i ? c.glow : c.dark);
       }
       m.ball(-3.54, -2.09, 3.24, 2.23, 4.59, 1.85, c.steel);
       m.ball(-3.54, -2.2, 3.41, 1.83, 4.32, 1.57, c.light);
@@ -243,15 +253,15 @@ Models3D.unit(15, 'arclight', (m, p, c) => {
 
 Models3D.unit(16, 'phoenix', (m, p, c) => {
   const bank = Math.sin(p.walk * 0.17) * m.move;
-  m.group(0, 0, 0.3 * Math.sin(p.t * 2.7), p.turret, 0.08 * m.move - m.kick * 0.13, bank * 0.19, () => {
-    m.wedge(0, -2.6, 0, 3.4, 7.7, 2.8, c.white, 0, 0.1);
+  m.group(0, 0, 0.3 * Math.sin(p.t * 2.7), 0, 0.08 * m.move - m.kick * 0.13, bank * 0.19, () => {
+    m.wedge(0, -2.4, 0, 3.4, 7.3, 2.8, c.white, 0, 0.1);
     m.box(0, 0.71, 0, 4.3, 4.2, 1.82, c.team);
-    m.ball(0, -1.9, 1.05, 1.85, 4.1, 1.42, c.dark);
-    m.ball(0, -2.2, 1.24, 1.5, 3.4, 1.2, c.ice);
+    m.ball(0, -1.8, 1.05, 1.85, 4.0, 1.42, c.dark);
+    m.ball(0, -2.1, 1.24, 1.5, 3.3, 1.2, c.ice);
     if (m.detail) {
-      m.box(0, -4.97, 0.65, 0.37, 2.41, 0.21, c.team, 0, 0.13);
-      m.box(0, -2.05, 1.86, 0.19, 2.14, 0.16, c.steel);
-      m.cone(0, -6.9, 0, 1.37, 1.15, 1.04, c.team, 0, Math.PI / 2);
+      m.box(0, -4.67, 0.65, 0.37, 2.31, 0.21, c.team, 0, 0.13);
+      m.box(0, -1.95, 1.86, 0.19, 2.14, 0.16, c.steel);
+      m.cone(0, -6.4, 0, 1.37, 1.15, 1.04, c.team, 0, Math.PI / 2);
     }
     for (const s of [-1, 1]) {
       m.box(s * 2.47, -0.42, 0.38, 4.14, 1.6, 1.41, c.steel);
@@ -268,19 +278,19 @@ Models3D.unit(16, 'phoenix', (m, p, c) => {
           }
         });
       }
-      m.wedge(s * 2.41, 2.78, 0.71, 1.39, 7.19, 1.29, c.white, Math.PI, -0.07);
+      m.wedge(s * 2.41, 2.6, 0.71, 1.39, 6.8, 1.29, c.white, Math.PI, -0.07);
       for (const stabilizer of [-1, 1]) {
-        m.wedge(s * (2.48 + stabilizer * 0.67), 5.38, 1.62, 0.96, 2.88, 1.56, c.pale,
+        m.wedge(s * (2.48 + stabilizer * 0.67), 5.05, 1.62, 0.96, 2.7, 1.56, c.pale,
           -s * stabilizer * 0.59, 0.72, s * stabilizer * 0.19);
-        m.box(s * (2.48 + stabilizer * 1.21), 6.19, 2.48, 0.73, 0.77, 0.5, c.team);
+        m.box(s * (2.48 + stabilizer * 1.21), 5.75, 2.48, 0.73, 0.77, 0.5, c.team);
       }
-      m.cyl(s * 1.16, 2.6, -0.1, 1.55, 1.55, 3.3, c.steel, 0, Math.PI / 2);
-      m.cone(s * 1.16, 4.49 + 0.4 * m.move, -0.1, 1.16, 1.16, 1.18 + m.move, c.glow, 0, -Math.PI / 2);
+      m.cyl(s * 1.16, 2.5, -0.1, 1.55, 1.55, 3.3, c.steel, 0, Math.PI / 2);
+      m.cone(s * 1.16, 4.35 + 0.4 * m.move, -0.1, 1.16, 1.16, 1.18 + m.move, c.glow, 0, -Math.PI / 2);
       m.cyl(s * 3.61, -3.41 + 0.55 * m.kick, 0.27, 0.61, 0.61, 5.84, c.dark, 0, Math.PI / 2);
       if (m.detail) {
         m.cyl(s * 3.61, -6.29 + 0.55 * m.kick, 0.27, 0.53, 0.53, 0.19, c.ice, 0, Math.PI / 2);
         m.wedge(s * 2.37, -0.51, 1.77, 0.49, 2.47, 0.95, c.team, 0, -1.04);
-        m.cyl(s * 1.16, 3.66, -0.1, 1.77, 1.77, 0.46, c.deep, 0, Math.PI / 2);
+        m.cyl(s * 1.16, 3.56, -0.1, 1.77, 1.77, 0.46, c.deep, 0, Math.PI / 2);
       }
       if (m.flash) m.ball(s * 3.61, -6.35, 0.27, 1, 4 * m.flash, 1, c.ice);
     }
@@ -291,20 +301,23 @@ Models3D.unit(17, 'war_factory', (m, p, c) => {
   m.box(0, 0, 7.5, 43, 49, 9, c.dark);
   m.wedge(0, -1, 12.6, 39, 53, 11, c.steel);
   m.wedge(0, -22, 12, 25, 27, 9, c.white, 0, 0.18);
+  m.wedge(0, -23.5, 16.4, 15, 18, 2.4, c.team, 0, 0.18);
   m.wedge(0, -26, 6.84, 18, 20, 5, c.steel);
   m.box(0, -35.74, 7.41, 7.93, 0.77, 1.15, c.ice);
   if (m.detail) for (let i = -2; i <= 2; i++) m.wedge(i * 1.68, -35.34, 8.73, 1.18, 3.52, 1.33, c.mid, 0, 1.24);
   m.box(0, 23, 11.4, 28, 20, 11, c.dark);
+  m.box(0, 23, 17.0, 26, 16, 1.4, c.team);
   if (m.detail) rearGrille3D(m, c, 0, 33, 11.4, 22, 7.9);
   for (const s of [-1, 1]) {
     for (const end of [-1, 1]) {
       trackPod3D(m, p, c, s * 18, end * 26, 8.62, 18.6, c.pale);
       trackPod3D(m, p, c, s * 26, end * 7.9, 9.43, 14.62, c.dark);
       m.wedge(s * 18, end * 22, 10, 9.7, 18.52, 7.35, c.white, end > 0 ? Math.PI : 0, 0.23);
-      m.wedge(s * 18, end * 20, 12.74, 3.82, 16.54, 2.57, c.team, end > 0 ? Math.PI : 0, 0.23);
+      m.wedge(s * 18, end * 20, 12.74, 5.4, 17.2, 2.8, c.team, end > 0 ? Math.PI : 0, 0.23);
     }
     m.wedge(s * 25.7, 0, 12.4, 13.6, 30, 11, c.white);
-    m.wedge(s * 27.7, 0, 14, 10.9, 23, 12, c.steel, Math.PI);
+    m.wedge(s * 27.7, 0, 14, 10.9, 23, 12, c.team, Math.PI);
+    m.box(s * 25.0, 5.5, 16.0, 11.2, 28, 1.6, c.team);
     // Two independent twin-barrel main cannon turrets per side pod (0/1 left, 2/3 right).
     for (const [sub, d, z] of [[0, -0.5, 16.5], [1, 13.7, 18.6]]) {
       const idx = (s < 0 ? 0 : 2) + sub;
@@ -350,9 +363,9 @@ Models3D.unit(17, 'war_factory', (m, p, c) => {
         m.cyl(s * 11.6, id, 20.0, 2.8, 2.8, 1.8, c.dark);
         m.cyl(s * 11.6, id, 21.2, 1.9, 1.9, 1.1, c.team);
       }
-      m.rod(s * 16, 15, 18, s * 16, 15, 27, 0.61, c.dark);
-      m.cyl(s * 16, 15, 27, 1.31, 1.31, 1.2, c.hot);
     }
+    m.rod(s * 16, 15, 18, s * 16, 15, 23.6, 0.65, c.dark);
+    m.cyl(s * 16, 15, 23.8, 1.35, 1.35, 1.0, c.hot);
   }
   // Stowed transverse production gantry arm across the forward deck (native prefab).
   m.cyl(-7.5, -8.5, 19.4, 10.4, 10.4, 2.8, c.dark);
@@ -364,8 +377,8 @@ Models3D.unit(17, 'war_factory', (m, p, c) => {
 });
 
 Models3D.unit(18, 'wraith', (m, p, c) => {
-  // The outer band spins independently of the eight launch positions.
-  m.group(0, 0, 0.39 * Math.sin(p.t * 1.9), p.turret, m.move * 0.11, 0, () => {
+  // The outer band spins independently of the eight aiming ventral turrets.
+  m.group(0, 0, 0.39 * Math.sin(p.t * 1.9), 0, m.move * 0.11, 0, () => {
     m.cyl(0, 0, -0.13, 19.5, 19.5, 1.65, c.dark);
     m.cyl(0, 0, 0, 11, 11, 4, c.deep);
     m.cone(0, 0, 2, 10.8, 10.8, 3.7, c.team);
@@ -402,8 +415,11 @@ Models3D.unit(18, 'wraith', (m, p, c) => {
       const a = (i - 3.5) * Math.PI / 6;
       const x = Math.sin(a), d = -Math.cos(a);
       const active = (p.fireWeapon ?? p.fireSlot ?? p.fireIndex % 8) === i;
-      m.box(6.4 * x, 6.4 * d, -1.6, 1.78, 5.7, 1.9, c.dark, a);
-      m.ball(9 * x, 9 * d, -2, 1.55, 1.55, 1.55 + (active ? m.flash * 4 : 0), c.glow);
+      const wRot = p.weaponRotations?.get(i) ?? a;
+      m.group(6.4 * x, 6.4 * d, -1.6, wRot, 0, 0, () => {
+        m.box(0, -0.5, 0, 1.78, 5.2, 1.9, c.dark);
+        m.ball(0, -2.6, -0.35, 1.55, 1.55, 1.55 + (active ? m.flash * 4 : 0), c.glow);
+      });
     }
   });
 });
@@ -419,20 +435,20 @@ function walkerFeet3D(m, p, c, span, reach, legs, plate) {
       const lift = Math.max(0, -step * Math.cos(phase)) * 1.8;
       const x = s * span * (row ? 0.87 : 1);
       const d = row * reach + step * Math.sin(phase) * 1.9;
-      const knee = 6.7 + lift * 0.58;
+      const knee = 6.9 + lift * 0.58;
       const elbowX = x * 0.48, elbowD = d * 0.49;
-      const elbowH = 3.4 + lift * 0.45;
+      const elbowH = 3.6 + lift * 0.45;
       const kneeX = x * 0.77, kneeD = d * 0.79;
       m.rod(s * 2.8, row * 2.5, 5.71, elbowX, elbowD, elbowH, 2.04, c.steel);
       m.rod(elbowX, elbowD, elbowH, kneeX, kneeD, knee, 2.17, c.dark);
-      m.rod(kneeX, kneeD, knee, x, d, lift + 0.58, 2.08, c.dark);
+      m.rod(kneeX, kneeD, knee, x, d, lift + 0.92, 2.08, c.dark);
       m.box(kneeX, kneeD, knee, 3.72, 3.19, 2.38, plate, s * row * 0.51, 0, -s * 0.17);
       // A tapered shin follows the knee. Only the narrow claw contacts the ground.
       const yaw = Math.atan2(x - kneeX, kneeD - d);
-      const pitch = Math.atan2(knee - lift - 0.6, Math.hypot(x - kneeX, d - kneeD));
-      m.group((x + kneeX) / 2, (d + kneeD) / 2, (knee + lift + 0.71) / 2, yaw, pitch, 0, () => {
-        m.wedge(0, 0, 0.43, 3.89, 6.91, 3.39, c.pale);
-        m.wedge(0, -0.36, 1.24, 2.46, 6.32, 2.11, c.white);
+      const pitch = Math.atan2(knee - lift - 0.9, Math.hypot(x - kneeX, d - kneeD));
+      m.group((x + kneeX) / 2, (d + kneeD) / 2, (knee + lift + 1.0) / 2, yaw, pitch, 0, () => {
+        m.wedge(0, 0, 0.43, 3.89, 6.7, 3.39, c.pale);
+        m.wedge(0, -0.36, 1.24, 2.46, 6.1, 2.11, c.white);
         m.wedge(0, 2.14, 1.99, 2.86, 2.59, 1.34, c.team);
         if (m.detail) {
           m.box(0, -0.17, 2.05, 1.24, 2.97, 0.42, c.black, 0, 0.091);
@@ -441,18 +457,18 @@ function walkerFeet3D(m, p, c, span, reach, legs, plate) {
           m.rod(1.19, 2.4, -0.72, 1.19, 0.47, -0.72, 0.77, c.deep);
         }
       });
-      m.wedge(x, d, 1.28 + lift, 2.61, 2.82, 2.97, c.dark, yaw, 1.22);
+      m.wedge(x, d, 1.51 + lift, 2.61, 2.82, 2.97, c.dark, yaw, 1.22);
       if (m.detail) {
         m.cyl(elbowX, elbowD, elbowH, 2.48, 2.48, 2.57, c.mid, yaw, 0, Math.PI / 2);
         m.cyl(elbowX, elbowD, elbowH, 1.12, 1.12, 2.81, c.gold, yaw, 0, Math.PI / 2);
       }
     }
   }
-  m.cyl(0, 0, 4.45, 9.6, 10.4, 3.7, c.dark);
+  m.cyl(0, 0, 4.55, 9.6, 10.4, 3.7, c.dark);
 }
 
 Models3D.unit(19, 'scorpion', (m, p, c) => {
-  walkerFeet3D(m, p, c, 11.6, 8.9, 6, c.white);
+  walkerFeet3D(m, p, c, 11.1, 9.6, 6, c.white);
   m.wedge(0, 0.94, 6.44, 9.37, 16.67, 4.73, c.steel);
   for (const s of [-1, 1]) {
     m.wedge(s * 3.78, 0.16, 7.68, 4.5, 13.82, 3.19, c.white, -s * 0.29, 0.06, s * 0.29);
@@ -518,28 +534,28 @@ Models3D.unit(20, 'fire_badger', (m, p, c) => {
     m.cyl(0, 0, 0, 6.91, 6.91, 2.64, c.team);
     m.wedge(0, 0, 1.3, 4.29, 5.41, 3.35, c.deep);
     m.wedge(0, 1.87, 3.11, 1.53, 2.77, 0.73, c.team, Math.PI, -0.63);
-    m.cyl(0, -4.25, 1.27, 2.32, 2.32, 5.4, c.mid, 0, Math.PI / 2);
+    m.cyl(0, -4.4 + 0.1, 1.27, 2.32, 2.32, 5.6, c.mid, 0, Math.PI / 2);
     m.cyl(0, -3.55, 1.27, 2.77, 2.77, 0.78, c.gold, 0, Math.PI / 2);
-    m.cyl(0, -7.45, 1.27, 1.72, 1.72, 2.65, flame ? '#f7cbff' : '#bb70fc', 0, Math.PI / 2);
-    m.cone(0, -9.24, 1.27, 2.93, 2.93, 2.05, c.white, 0, Math.PI / 2);
+    m.cyl(0, -7.65, 1.27, 1.72, 1.72, 2.85, flame ? '#f7cbff' : '#bb70fc', 0, Math.PI / 2);
+    m.cone(0, -9.54, 1.27, 2.93, 2.93, 2.05, c.white, 0, Math.PI / 2);
     if (m.detail) {
-      m.cyl(0, -10.28, 1.27, 1.44, 1.44, 0.29, c.black, 0, Math.PI / 2);
-      m.cyl(0, -10.45, 1.27, 0.76, 0.76, 0.17, c.hot, 0, Math.PI / 2);
+      m.cyl(0, -10.58, 1.27, 1.44, 1.44, 0.29, c.black, 0, Math.PI / 2);
+      m.cyl(0, -10.75, 1.27, 0.76, 0.76, 0.17, c.hot, 0, Math.PI / 2);
       for (let i = 0; i < 3; i++) m.box(0, -1.11 + i * 0.84, 2.74, 2.44, 0.38, 0.21, c.team);
     }
     for (const s of [-1, 1]) {
-      m.wedge(s * 1.53, -9.11, 1.27, 0.65, 2.87, 1.06, c.dark, s * 0.25);
+      m.wedge(s * 1.53, -9.41, 1.27, 0.65, 2.87, 1.06, c.dark, s * 0.25);
       m.wedge(s * 2.11, -3.12, 0.54, 1.61, 6.35, 1.54, c.team, -s * 0.17);
       m.rod(s * 2.09, -4.61, 0.63, s * 1.66, -6.57, 0.12, 0.36, c.gold);
-      m.rod(s * 1.66, -6.57, 0.12, s * 0.67, -8.91, 0.59, 0.36, c.gold);
+      m.rod(s * 1.66, -6.57, 0.12, s * 0.67, -9.21, 0.59, 0.36, c.gold);
       if (m.detail) {
-        m.rod(s * 0.67, -6.39, 1.96, s * 0.67, -8.68, 1.96, 0.25, c.steel);
+        m.rod(s * 0.67, -6.39, 1.96, s * 0.67, -8.98, 1.96, 0.25, c.steel);
         m.cyl(s * 1.94, -0.9, 1.6, 1.18, 1.18, 3.5, '#c088ef', 0, Math.PI / 2);
       }
     }
     if (flame) {
       const jet = flame * (4.2 + 1.25 * Math.sin(p.t * 78));
-      m.cone(0, -10.26 - jet / 2, 1.27, 2.38 * flame, 2.38 * flame, jet, c.hot, 0, Math.PI / 2);
+      m.cone(0, -10.6 - jet / 2, 1.27, 2.38 * flame, 2.38 * flame, jet, c.hot, 0, Math.PI / 2);
     }
   });
 });
@@ -547,6 +563,7 @@ Models3D.unit(20, 'fire_badger', (m, p, c) => {
 Models3D.unit(21, 'sabertooth', (m, p, c) => {
   m.box(0, 0, 3, 10.2, 18.7, 3.5, c.dark);
   m.box(0, 0, 4.9, 5.38, 19.45, 2.43, c.white);
+  m.box(0, -1.0, 6.18, 4.0, 12.2, 0.32, c.team);
   m.wedge(0, -9.11, 4.35, 7.18, 6.51, 3.51, c.white, 0, 0.22);
   m.box(0, 6.04, 6.11, 2.29, 6.5, 0.74, c.steel);
   if (m.detail) {
@@ -613,6 +630,7 @@ Models3D.unit(21, 'sabertooth', (m, p, c) => {
         m.box(x, 4.2, 5.37, 1.74, 2.01, 2.74, c.pale, 0, -0.21);
         m.box(x, 3.22, 5.37, 1.33, 0.79, 2.04, c.dark, 0, -0.21);
         if (m.detail) for (let j = -1; j <= 1; j++) m.ball(x, 2.86 + 0.14 * j, 5.37 + 0.62 * j, 0.45, 0.45, 0.45, c.gold);
+        if (p.fireSkillKey === 'anti_air_missile' && m.flash) m.ball(x, 2.5, 5.37, 2.0 * m.flash, 4.6 * m.flash, 2.0 * m.flash, c.hot);
       }
       if (active && m.flash) m.ball(x, d - 13, 2.34, 3 * m.flash, 6.4 * m.flash, 3 * m.flash, c.hot);
     }
@@ -642,7 +660,7 @@ Models3D.unit(22, 'typhoon', (m, p, c) => {
       }
       m.wedge(s * 2.18, 2.68, 4.18, 1.62, 5.47, 1.34, c.gold, -s * 1.31);
       m.rod(s * 2.1, 2.34, 1.45, s * 2.1, 2.68, 4.2, 0.74, c.dark);
-      m.rod(s * 2.1, 2.34, 2.14, s * 2.1, 4.72, 5.94, 0.18, c.mid);
+      m.rod(s * 2.1, 2.34, 2.14, s * 2.1, 4.72, 4.95, 0.18, c.mid);
       if (m.detail) {
         m.box(s * 7.24, -2.43, 1.93, 1.62, 0.31, 0.57, c.glow);
         m.wedge(s * 3.57, 1.31, 2.38, 2.36, 4.38, 0.94, c.pale, 0, 0.19);
@@ -672,8 +690,8 @@ Models3D.unit(22, 'typhoon', (m, p, c) => {
 });
 
 Models3D.unit(24, 'tarantula', (m, p, c) => {
-  walkerFeet3D(m, p, c, 10.2, 8.59, 4, c.pale);
-  m.group(0, -0.25, 8.4, p.turret, -m.kick * 0.051, 0, () => {
+  walkerFeet3D(m, p, c, 11.1, 8.59, 4, c.pale);
+  m.group(0, 0, 8.5, p.turret, -m.kick * 0.051, 0, () => {
     m.cyl(0, 0, -0.69, 13.45, 11.79, 2.92, c.steel);
     m.cone(0, 0, 1.27, 14.93, 12.33, 3.06, c.white);
     m.box(0, 4.08, 0.57, 3.45, 12.8, 2.9, c.pale);

@@ -178,3 +178,157 @@ test('a spin, a dive, an emergence and different bite targets change the rig its
     assert.notDeepEqual(sample(kind,{strike:.46,strikeAir:true}),sample(kind,{strike:.46}));
   }
 });
+
+test('all 35 models calibrate isotropically and ground units keep low >= -0.05 across idle and walk', () => {
+  for (const [, model] of registeredModels) {
+    const size = MODEL_SIZES_3D[model.kind];
+    const air = Boolean(size.air);
+    render({kind:model.kind,air},{},100);
+    assert.ok(model.axes, `${model.kind} must calibrate axes`);
+    const vals = [model.axes.x, model.axes.d, model.axes.h];
+    const aniso = Math.max(...vals) / Math.min(...vals);
+    assert.ok(aniso <= 1.05, `${model.kind} anisotropy ${aniso.toFixed(4)} exceeds 1.05`);
+
+    if (!air && !UNDERGROUND_KINDS.has(model.kind)) {
+      for (const pixels of [.25, 100]) {
+        const floorTol = pixels >= 1 ? -0.05 : -0.10;
+        for (const pose of [{}, {speed: 10, walk: .7}, {speed: 10, walk: 2.1}, {speed: 10, walk: 4.3}]) {
+          render({kind:model.kind,air:false},pose,pixels);
+          const { low } = rig.bounds();
+          assert.ok(low >= floorTol, `${model.kind} ground clip low=${low.toFixed(4)} at walk=${pose.walk ?? 0} px=${pixels}`);
+        }
+      }
+    }
+  }
+});
+
+test('3D structures expose sentry_missile with nose-up positive pitch and combat buildings', () => {
+  for (const kind of ['sentry_missile','interceptor','anti_armor_turret','rapid_fire_turret','energy_tower','research_center','defensive_wall']) {
+    assert.ok(Models3D.structures.has(kind), `Models3D.structures must expose ${kind}`);
+    const obj = {kind, width: 30, depth: 10};
+    for (const pixels of [.25, 100]) {
+      const p = Sprites.pose();
+      rig.clear();
+      Models3D.draw(rig, obj, p, 0, 0, kind === 'sentry_missile' ? 20 : 0, 0, 1, pixels);
+      assert.equal(rig.depth, 0);
+      const b = rig.bounds();
+      assert.ok(b.high > b.low && b.radius > 0, `${kind} bounds valid`);
+    }
+  }
+
+  // Positive pose.pitch climbs nose (-D) up; negative pitch dives nose (-D) down.
+  const noseTailH = (pitch) => {
+    rig.clear();
+    const p = Object.assign(Sprites.pose(), { pitch });
+    Models3D.draw(rig, {kind:'sentry_missile'}, p, 0, 0, 0, 0, 1, 100);
+    let noseH = 0, noseD = Infinity, tailH = 0, tailD = -Infinity;
+    for (const batch of rig.batches) {
+      for (let i = 0; i < batch.count * 20; i += 20) {
+        const d = batch.data[i + 10], h = batch.data[i + 11];
+        if (d < noseD) { noseD = d; noseH = h; }
+        if (d > tailD) { tailD = d; tailH = h; }
+      }
+    }
+    return { noseH, tailH };
+  };
+  const climb = noseTailH(0.5);
+  assert.ok(climb.noseH > climb.tailH + 2, `climbing sentry_missile noseH=${climb.noseH} must be above tailH=${climb.tailH}`);
+  const dive = noseTailH(-0.5);
+  assert.ok(dive.noseH < dive.tailH - 2, `diving sentry_missile noseH=${dive.noseH} must be below tailH=${dive.tailH}`);
+});
+
+test('has_body:false hulls ignore p.turret while multi-weapon units and worms rotate cleanly', () => {
+  const FIXED_HULL_KINDS = [
+    'wasp','phoenix','overlord','wraith','phantom_ray','raiden','abyss',
+    'fang','steel_ball','vortex','void_eye','hound','crawler','rhino','spider_mine',
+  ];
+  for (const kind of FIXED_HULL_KINDS) {
+    const air = Boolean(MODEL_SIZES_3D[kind]?.air);
+    const rest = render({kind,air},{},100);
+    const turned = render({kind,air},{turret:.9},100);
+    assert.deepEqual(turned, rest, `${kind} hull must ignore p.turret`);
+  }
+
+  // Wraith independent ventral turrets respond to weaponRotations
+  const wraithRest = render({kind:'wraith',air:true},{},100);
+  const wraithTurn = render({kind:'wraith',air:true},{weaponRotations: new Map([[0, .8]])},100);
+  assert.notDeepEqual(wraithTurn, wraithRest, 'wraith ventral turret 0 must rotate via weaponRotations');
+
+  // Mountain standalone cannons rotate independently inside shoulder turret group
+  const mtnBase = render({kind:'mountain',air:false},{turret:.4},100);
+  const mtnAim = render({kind:'mountain',air:false},{turret:.4, weaponRotations: new Map([[3, .9], [4, -.3]])},100);
+  assert.notDeepEqual(mtnAim, mtnBase, 'mountain standalone cannons must rotate via weaponRotations');
+
+  // Surfaced Sandworm & Larva aim head/torso with p.turret
+  for (const kind of ['sandworm','larva']) {
+    assert.notDeepEqual(render({kind,air:false},{turret:.6},100), render({kind,air:false},{},100), `${kind} must turn with p.turret`);
+  }
+});
+
+test('weapon alignment invariants: Centurion straight gun, Fang level rifle, Phantom Ray L/R parity, Farseer forward wheels', () => {
+  // 1. Centurion default autocannon barrel points straight forward (-D), not sideways
+  render({kind:'centurion',air:false},{fireAge:.05},100);
+  let foundForwardBarrel = false;
+  for (const batch of rig.batches) {
+    if (batch.kind !== 'cyl' && batch.kind !== 'box') continue;
+    for (let i = 0; i < batch.count * 20; i += 20) {
+      const a = batch.data;
+      const x = a[i + 9], d = a[i + 10], h = a[i + 11];
+      if (x > 4 && d < -6 && h > 10 && h < 18) {
+        // Longest column vector of this part must align along D (|colX| << |colD|)
+        const lens = [0, 3, 6].map((off) => ({
+          vx: a[i + off], vd: a[i + off + 1], vh: a[i + off + 2],
+          len: Math.hypot(a[i + off], a[i + off + 1], a[i + off + 2]),
+        })).sort((u, v) => v.len - u.len);
+        if (lens[0].len > 10) {
+          const forwardRatio = Math.abs(lens[0].vd) / lens[0].len;
+          assert.ok(forwardRatio > 0.99, `centurion default barrel must align forward, got forwardRatio=${forwardRatio.toFixed(4)}`);
+          foundForwardBarrel = true;
+        }
+      }
+    }
+  }
+  assert.ok(foundForwardBarrel, 'must inspect centurion default autocannon barrel');
+
+  // 2. Fang rifle stays horizontal (not pitched skyward)
+  render({kind:'fang',air:false},{},100);
+  const fangBounds = rig.bounds();
+  assert.ok(fangBounds.high <= 5.6, `fang rifle must not poke skyward, got high=${fangBounds.high.toFixed(2)}`);
+  assert.ok(fangBounds.minD <= -2.1, `fang rifle must extend forward along -D, got minD=${fangBounds.minD.toFixed(2)}`);
+
+  // 3. Phantom Ray resting symmetry and L/R muzzle flash parity (fireIndex 0 = LEFT, 1 = RIGHT)
+  render({kind:'phantom_ray',air:true},{},100);
+  const prRest = rig.bounds();
+  assert.ok(Math.abs(prRest.minX + prRest.maxX) < 0.05, `phantom_ray resting rig must be symmetric, minX=${prRest.minX} maxX=${prRest.maxX}`);
+  const hotFlashX = (fireIndex) => {
+    render({kind:'phantom_ray',air:true},{fireAge:.02, fireIndex},100);
+    const xs = [];
+    for (const batch of rig.batches) {
+      if (batch.kind !== 'ball') continue;
+      for (let i = 0; i < batch.count * 20; i += 20) {
+        if (batch.data[i + 16] > 0.5 && batch.data[i + 10] < -4) xs.push(batch.data[i + 9]);
+      }
+    }
+    return xs;
+  };
+  const leftFlashes = hotFlashX(0);
+  const rightFlashes = hotFlashX(1);
+  assert.ok(leftFlashes.some((x) => x < -3), `phantom_ray fireIndex=0 must flash LEFT wing, got ${leftFlashes}`);
+  assert.ok(rightFlashes.some((x) => x > 3), `phantom_ray fireIndex=1 must flash RIGHT wing, got ${rightFlashes}`);
+
+  // 4. Farseer wheels roll forward (positive pitch around X-axis so top moves toward -D)
+  render({kind:'farseer',air:false},{speed:10, walk:.6},100);
+  let checkedWheelSpokes = 0;
+  for (const batch of rig.batches) {
+    if (batch.kind !== 'box') continue;
+    for (let i = 0; i < batch.count * 20; i += 20) {
+      const a = batch.data;
+      if (Math.abs(Math.abs(a[i + 9]) - 7.75) < 0.4 && Math.abs(a[i + 11] - 2.44) < 0.3) {
+        // Column 1 (back D axis) has positive H component when rolling forward (+pitch)
+        assert.ok(a[i + 5] > 0.1, `farseer wheel spoke must pitch forward (+sin(pitch)), got a[5]=${a[i + 5].toFixed(3)}`);
+        checkedWheelSpokes++;
+      }
+    }
+  }
+  assert.equal(checkedWheelSpokes, 8, `expected 8 farseer wheel spokes, checked ${checkedWheelSpokes}`);
+});
