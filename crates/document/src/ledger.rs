@@ -11,7 +11,7 @@ use crate::r#match::SideState;
 
 /// Commander skills that take one of the side's own formations away and pay
 /// back what it cost.
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 pub(crate) const RECOVERY_SKILLS: [i32; 4] = [900_001, 900_002, 900_003, 900_004];
 
 /// The income a round grants, which arrives before any of its decisions.

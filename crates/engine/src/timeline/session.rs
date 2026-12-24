@@ -176,32 +176,6 @@ pub fn prepare_session_with(
     }
 }
 
-/// Prepares a [`PreparedSession`] from a recognized document kind, its path
-/// (used for title fallback and layout relative context), and raw bytes.
-///
-/// Older-build `layout`, `fight`, and `match` documents are transparently
-/// upgraded to `GAME_VERSION`. Offline `.mcfr` recordings are refused:
-/// downstream playback computes timelines strictly by simulating `layout`,
-/// `fight`, `match`, or `grbr` documents.
-///
-/// # Errors
-///
-/// Returns [`crate::error::ErrorKind::Usage`] if `seed` is passed for a
-/// non-layout kind, [`crate::error::ErrorKind::Refused`] if the kind is not
-/// playable, the document is invalid, or no playable round exists, and
-/// [`crate::error::ErrorKind::Failed`] on internal errors.
-pub fn prepare_session(
-    kind: DocumentKind,
-    input: &Path,
-    bytes: &[u8],
-    seed: Option<i32>,
-    round_filter: Option<i32>,
-) -> Result<PreparedSession> {
-    let simulation =
-        SimulationCatalog::embedded().map_err(|error| Error::failed(error.to_string()))?;
-    prepare_session_with(simulation, kind, input, bytes, seed, round_filter)
-}
-
 fn prepare_layout_session(
     simulation: &Arc<SimulationCatalog>,
     title: String,
@@ -555,13 +529,15 @@ fn compute_match_round(
         .iter()
         .map(|f| ((f.team_id, f.placement_index), f.formation_id))
         .collect();
-    timeline.opening = opening_from_match(
-        catalog,
-        [&turn.state.blue, &turn.state.red],
-        &turn.actions,
-        turn.state.reinforce_offers.as_ref(),
-        &formation_ids,
-    )
+    timeline.opening = CompiledCatalog::scope(catalog, || {
+        opening_from_match(
+            catalog,
+            [&turn.state.blue, &turn.state.red],
+            &turn.actions,
+            turn.state.reinforce_offers.as_ref(),
+            &formation_ids,
+        )
+    })
     .map_err(|error| {
         Error::failed(format!(
             "cannot project round {}'s opening state: {error}",
@@ -632,20 +608,6 @@ pub fn timeline_from_recording_with(
         )),
     }
     Ok((timeline, warnings))
-}
-
-/// Builds an enriched [`Timeline`] from any [`Recording`] (including deployed
-/// levels and survivor score attribution). Returns non-fatal degradation
-/// warnings alongside the timeline.
-///
-/// # Errors
-///
-/// Returns [`crate::error::ErrorKind::Refused`] on build mismatch or
-/// [`crate::error::ErrorKind::Failed`] when the recording cannot be read into a
-/// timeline.
-pub fn timeline_from_recording(recording: &dyn Recording) -> Result<(Timeline, Vec<String>)> {
-    let catalog = crate::catalog::compiled()?;
-    timeline_from_recording_with(catalog, recording)
 }
 
 /// Computes per-side match rosters with opening formation deltas, investment
@@ -851,14 +813,16 @@ fn score_sources(
     Ok(sources)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests {
     use super::*;
     use mechcore_document::r#match::{Action, Offers, ReinforceChoice, SideState};
 
     #[test]
     fn research_history_preserves_cost_before_later_discounts_and_across_rounds() {
-        let economy = mechcore_document::economy::Economy::embedded().unwrap();
+        let catalog = CompiledCatalog::test_mechabellum();
+        let _scope = CompiledCatalog::enter_scope(catalog);
+        let economy = &catalog.economy;
         let opening = SideState {
             supply: 5000,
             ..SideState::default()
@@ -915,7 +879,9 @@ mod tests {
 
     #[test]
     fn an_existing_technology_without_history_has_no_invented_purchase_price() {
-        let economy = mechcore_document::economy::Economy::embedded().unwrap();
+        let catalog = CompiledCatalog::test_mechabellum();
+        let _scope = CompiledCatalog::enter_scope(catalog);
+        let economy = &catalog.economy;
         let opening = SideState {
             techs: vec![1109],
             ..SideState::default()

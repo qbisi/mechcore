@@ -7,7 +7,7 @@ The `mechcore` CLI and external Rust hosts use this crate via `MechEngine`
 (explicitly constructed from a `ModPack` directory, overlays, or JSON strings)
 for
 
-- active pack metadata (`pack_info`) and static catalog export (`catalog`),
+- active pack metadata (`pack_info`) and static catalog export (`export_catalog_json`),
 - content-based document recognition, layout parsing, and match projection (`document`),
 - non-combat deterministic rules re-exported from `mechcore-document` (`rules`:
   `ShopPrice`, `BoardGeometry`, `SideDeployer`, commander-skill area legality,

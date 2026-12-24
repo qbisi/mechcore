@@ -2,6 +2,9 @@ use super::*;
 
 #[test]
 fn grouped_bodyless_selector_scores_the_root_rotation() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     // A Wraith's weapons turn on their own but carry no transform, so its
     // search scores from the root: facing 2.68°, the unit at 3 m to the
     // right is nearer the line than the one 8 m to the left, which its
@@ -30,6 +33,9 @@ fn grouped_bodyless_selector_scores_the_root_rotation() {
 
 #[test]
 fn grouped_skills_prime_one_attack_interval_sample_per_child() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(
         1,
@@ -49,6 +55,9 @@ fn grouped_skills_prime_one_attack_interval_sample_per_child() {
 
 #[test]
 fn grouped_child_range_is_parent_range_plus_ten_metres() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(
         1,
@@ -93,6 +102,9 @@ fn slot(sim: &mut Simulation, slot: usize) -> &mut Skill {
 /// only held units all keep it.
 #[test]
 fn an_attacking_sibling_gives_up_a_shared_unit_by_its_blows() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(
         1,

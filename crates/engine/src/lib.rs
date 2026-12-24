@@ -1,20 +1,20 @@
-//! Stateless Rust facade for Mechabellum rules, simulation, and timeline
+//! Stateless Rust facade for battle rules, simulation, and timeline
 //! projection.
 //!
 //! `mechcore-engine` collects the pure battle-engine capabilities shared by the
-//! `mechcore` CLI and external Rust hosts (such as desktop Tauri applications):
+//! `mechcore` CLI and external Rust hosts (such as desktop Tauri applications),
+//! anchored around [`MechEngine`] initialized from an explicit [`ModPack`]:
 //!
-//! - [`catalog`]: active `GAME_VERSION` compiled and JSON static catalogs;
+//! - [`engine`]: top-level pack-bound [`MechEngine`] facade and [`PackInfo`];
 //! - [`document`]: content-based document recognition and match projection;
 //! - [`state`]: stateless deployment validation (`StateContext`), stateless
-//!   round progression (`advance`), and round-by-round 1v1 match progression
-//!   (`MatchGame`);
+//!   round progression (`StateContext::advance`), and round-by-round 1v1 match
+//!   progression (`MatchGame`);
 //! - [`simulate`] and [`outcome`]: cancellable battle simulation, zero-tick
 //!   deployment previews, and fight settlement extraction;
 //! - [`timeline`]: HTML-free playback [`timeline::Timeline`] assembly from
 //!   recordings, layouts, fights, matches, and native replays.
 
-pub mod catalog;
 pub mod document;
 pub mod engine;
 pub mod error;
@@ -41,15 +41,15 @@ pub use mechcore_document::{
 pub use mechcore_simulation::SimulationCatalog;
 pub use side::Side;
 #[cfg(feature = "archive")]
-pub use simulate::compare_recording;
+pub use simulate::compare_recording_with;
 pub use simulate::{
     ObservationOutput, ObservationPlan, Parallelism, Record, SimulationComparison,
-    SimulationOptions, SimulationResult, fight_outcome, preview_layout, simulate as simulate_fight,
-    simulate_observed, simulate_recording,
+    SimulationOptions, SimulationResult, fight_outcome_with, preview_layout_with,
+    simulate_observed_with, simulate_recording_with, simulate_with,
 };
 pub use state::{
     ActActions, ActResult, AdvanceOptions, AdvanceResult, MatchGame, MatchOptions, StateContext,
-    StatelessAdvance, advance,
+    StatelessAdvance,
 };
 #[cfg(feature = "timeline")]
 pub use timeline::{
@@ -61,6 +61,6 @@ pub use timeline::{
     RoundSpec, Shield, SkillPathKind, SkillRole, SkillSlotMeta, SkillSlotStatus, SkillStateSpan,
     SkillTargetSpan, SkillTiming, Stance, StatisticTrack, SweepStroke, TargetSpan, TeamSpan,
     Terrain, TickSpan, Timeline, TimelineEvent, TimelineEventPayload, Unit, UnitSpan,
-    WeaponRotationTrack, compute_round, compute_round_cancellable, prepare_session,
-    timeline_from_recording,
+    WeaponRotationTrack, compute_round, compute_round_cancellable, prepare_session_with,
+    timeline_from_recording_with,
 };

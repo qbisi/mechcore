@@ -255,8 +255,8 @@ mod tests {
     use tower::ServiceExt as _;
 
     fn test_engine() -> Arc<MechEngine> {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../packs/mechabellum");
-        Arc::new(MechEngine::load_pack(dir).expect("mechabellum pack loads"))
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../packs/reference");
+        Arc::new(MechEngine::load_pack(dir).expect("reference pack loads"))
     }
 
     async fn read_json(resp: Response) -> (StatusCode, Value) {
@@ -272,7 +272,7 @@ mod tests {
         let layout_path = dir.path().join("sample.yaml");
         std::fs::write(
             &layout_path,
-            "kind: layout\nround: 1\nseed: 4242\nblue:\n  units:\n  - {name: marksman, index: 0, position: {x: 0, y: -120}}\nred:\n  units:\n  - {name: arclight, index: 0, position: {x: 0, y: -120}}\n",
+            "kind: layout\nround: 1\nseed: 4242\nblue:\n  units:\n  - {name: sniper, index: 0, position: {x: 0, y: -120}}\nred:\n  units:\n  - {name: trooper, index: 0, position: {x: 5, y: -120}}\n",
         )
         .unwrap();
 
@@ -355,7 +355,7 @@ mod tests {
     #[tokio::test]
     async fn full_view_gzip_and_library_query_filter() {
         let dir = tempfile::tempdir().unwrap();
-        let sample = "kind: layout\nround: 1\nseed: 4242\nblue:\n  units:\n  - {name: marksman, index: 0, position: {x: 0, y: -120}}\nred:\n  units:\n  - {name: arclight, index: 0, position: {x: 0, y: -120}}\n";
+        let sample = "kind: layout\nround: 1\nseed: 4242\nblue:\n  units:\n  - {name: sniper, index: 0, position: {x: 0, y: -120}}\nred:\n  units:\n  - {name: trooper, index: 0, position: {x: 5, y: -120}}\n";
         std::fs::write(dir.path().join("alpha.yaml"), sample).unwrap();
         std::fs::write(dir.path().join("zeta.yaml"), sample).unwrap();
 

@@ -307,7 +307,7 @@ pub(crate) fn flow(value: &Value, out: &mut String) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests {
     use yaml_serde::Value;
 
@@ -321,6 +321,8 @@ mod tests {
     /// keeps a name, a gauge and a build readable and a number quoted.
     #[test]
     fn a_string_is_bare_only_when_it_reads_back_as_itself() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         for bare in [
             "marksman",
             "vortex-fire_badger",
@@ -343,6 +345,8 @@ mod tests {
     #[test]
     fn syntactic_formatters_preserve_old_build_and_names() {
         const OLD_BUILD: &str = "0.0.0.0.1";
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let old_layout = format!(
             "\
 kind: layout

@@ -4,7 +4,7 @@
 //! - [`migrate_layout`] / [`migrate_layout_with_report`] and
 //!   [`migrate_match_turn`] / [`migrate_match_turn_with_report`] perform pure
 //!   static migration of `layout` and `match` documents to the active
-//!   `GAME_VERSION` without running combat simulation, applying
+//!   the active pack's build without running combat simulation, applying
 //!   `catalogs/aliases.json`, honoring `catalogs/retired.json`, projecting
 //!   `reinforce_pool`, refreshing derived costs/bars, and topping up
 //!   round-opening `supply` by the exact minimum shortfall when higher
@@ -59,7 +59,7 @@ pub struct SupplyTopUp {
 }
 
 /// Structured diagnostics produced by migrating a `layout` or `match` document
-/// to `GAME_VERSION`.
+/// to the active pack's build.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct MigrationReport {
     pub source_build: Option<String>,
@@ -194,17 +194,17 @@ pub fn peek_build(bytes: &[u8]) -> Result<Option<String>, String> {
     Ok(map.get(key).and_then(Value::as_str).map(str::to_owned))
 }
 
-/// Returns whether an optional stated build equals the active `GAME_VERSION`
+/// Returns whether an optional stated build equals the active pack's build
 /// (an omitted build always targets the active build).
 #[must_use]
 pub fn is_current_build(stated: Option<&str>) -> bool {
     CompiledCatalog::with_current(|catalog| stated.is_none_or(|build| build == catalog.build))
 }
 
-/// Migrates a `layout` YAML document (from any build) to the current `GAME_VERSION`.
+/// Migrates a `layout` YAML document (from any build) to the active pack's build.
 ///
 /// Applies `catalogs/aliases.json`, refreshes unit `exp` bars, updates `game_build`
-/// to `GAME_VERSION`, and validates via the current layout parser and compiler.
+/// to the active pack's build, and validates via the current layout parser and compiler.
 ///
 /// # Errors
 ///
@@ -214,7 +214,7 @@ pub fn migrate_layout(bytes: &[u8]) -> Result<Layout, String> {
     migrate_layout_with_report(bytes).map(|(layout, _)| layout)
 }
 
-/// Migrates a `layout` YAML document (from any build) to the current `GAME_VERSION`,
+/// Migrates a `layout` YAML document (from any build) to the active pack's build,
 /// returning both the compiled [`Layout`] and a structured [`MigrationReport`].
 ///
 /// # Errors
@@ -252,7 +252,7 @@ pub fn migrate_layout_with_report(bytes: &[u8]) -> Result<(Layout, MigrationRepo
 }
 
 /// Projects the starting [`Layout`] of a historical or current `fight` document
-/// read-only to `GAME_VERSION` for `convert` and playback hosts.
+/// read-only to the active pack's build for `convert` and playback hosts.
 ///
 /// Applies `catalogs/aliases.json` to starting entities, refreshes unit `exp`
 /// bars, drops stale `outcome`/`asserts`/trajectory fields without running any
@@ -359,7 +359,7 @@ impl MigratedMatch {
 }
 
 /// Extracts and migrates one playable round from a `match` stream into a
-/// truncated `GAME_VERSION` `kind: match` document.
+/// truncated active-pack `kind: match` document.
 ///
 /// # Errors
 ///
@@ -371,7 +371,7 @@ pub fn migrate_match_turn(bytes: &[u8], round: Option<i32>) -> Result<MigratedMa
 }
 
 /// Extracts and migrates one playable round from a `match` stream into a
-/// truncated `GAME_VERSION` `kind: match` document together with a structured
+/// truncated active-pack `kind: match` document together with a structured
 /// [`MigrationReport`].
 ///
 /// When `round` is `None`, selects the last non-terminal round in the stream
@@ -2108,7 +2108,7 @@ fn rewrite_string_seq(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests {
     use super::*;
 
@@ -2135,6 +2135,8 @@ red:
 
     #[test]
     fn peek_build_detects_old_and_current_builds() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let old_layout = sample_old_layout();
         let stated = peek_build(old_layout.as_bytes()).unwrap();
         assert_eq!(stated.as_deref(), Some(OLD_BUILD));
@@ -2143,14 +2145,21 @@ red:
         let implicit = "kind: layout\nround: 1\nblue:\n  units: []\nred:\n  units: []\n";
         assert_eq!(peek_build(implicit.as_bytes()).unwrap(), None);
         assert!(is_current_build(None));
-        assert!(is_current_build(Some(crate::economy::game_build())));
+        assert!(is_current_build(Some(
+            crate::CompiledCatalog::test_mechabellum().build.as_str()
+        )));
     }
 
     #[test]
     fn migrate_layout_applies_aliases_refreshes_exp_and_reports_diagnostics() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let (layout, report) = migrate_layout_with_report(sample_old_layout().as_bytes()).unwrap();
-        assert_eq!(layout.game_build, crate::economy::game_build());
-        let catalog = CompiledCatalog::embedded().unwrap();
+        assert_eq!(
+            layout.game_build,
+            crate::CompiledCatalog::test_mechabellum().build.as_str()
+        );
+        let catalog = crate::CompiledCatalog::test_mechabellum();
         let expected_officer = catalog
             .names
             .officers
@@ -2169,7 +2178,10 @@ red:
         );
 
         assert_eq!(report.source_build.as_deref(), Some(OLD_BUILD));
-        assert_eq!(report.target_build, crate::economy::game_build());
+        assert_eq!(
+            report.target_build,
+            crate::CompiledCatalog::test_mechabellum().build.as_str()
+        );
         assert_eq!(report.round, None);
         assert_eq!(report.supply_top_up, SupplyTopUp::default());
         assert_eq!(report.dropped_techs, [] as [DroppedTech; 0]);
@@ -2192,6 +2204,8 @@ red:
 
     #[test]
     fn migrate_fight_layout_projects_starting_layout_without_reading_outcome() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let old_fight = format!(
             "\
 kind: fight
@@ -2220,10 +2234,13 @@ hash: 25:0000000000000000000000000000000000000000000000000000000000000000
 "
         );
         let layout = migrate_fight_layout(old_fight.as_bytes()).unwrap();
-        assert_eq!(layout.game_build, crate::economy::game_build());
+        assert_eq!(
+            layout.game_build,
+            crate::CompiledCatalog::test_mechabellum().build.as_str()
+        );
         assert_eq!(layout.seed, Some(7));
         assert_eq!(layout.round, 1);
-        let catalog = CompiledCatalog::embedded().unwrap();
+        let catalog = crate::CompiledCatalog::test_mechabellum();
         assert_eq!(
             layout.blue.units[0].equipments,
             vec![catalog.names.equipment.id("basic_amplifying_core").unwrap()]
@@ -2326,12 +2343,17 @@ red: {reactor_core: 1500}
 
     #[test]
     fn migrate_match_tops_up_supply_skips_terminal_round_and_populates_report() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         // Blue starts with 50 supply, buys a 100-cost fang (deficit 50) + fits aliased equipment.
         let actions = "\n- {type: buy_unit, name: fang, position: {x: -65, y: -120}}\n- {type: use_equipment, name: small_amplifying_core, index: 0}";
         let doc = old_match_stream(50, actions, true);
         let (migrated, report) = migrate_match_turn_with_report(doc.as_bytes(), None).unwrap();
         assert!(migrated.has_actions);
-        assert_eq!(migrated.game.game_build, crate::economy::game_build());
+        assert_eq!(
+            migrated.game.game_build,
+            crate::CompiledCatalog::test_mechabellum().build.as_str()
+        );
         assert_eq!(migrated.game.source, Source::Game);
         assert_eq!(migrated.game.turns.len(), 1);
         assert_eq!(migrated.game.turns[0].round, 1);
@@ -2340,7 +2362,10 @@ red: {reactor_core: 1500}
 
         // Verify MigrationReport diagnostics.
         assert_eq!(report.source_build.as_deref(), Some(OLD_BUILD));
-        assert_eq!(report.target_build, crate::economy::game_build());
+        assert_eq!(
+            report.target_build,
+            crate::CompiledCatalog::test_mechabellum().build.as_str()
+        );
         assert_eq!(report.round, Some(1));
         assert_eq!(report.supply_top_up, SupplyTopUp { blue: 50, red: 0 });
         assert_eq!(
@@ -2372,6 +2397,8 @@ red: {reactor_core: 1500}
 
     #[test]
     fn migrate_match_refuses_non_supply_illegal_action_and_terminal_round() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         // Buying 3 units in one round violates buys_remaining (2), not supply.
         let too_many_buys = "\n- {type: buy_unit, name: fang, position: {x: -65, y: -120}}\n- {type: buy_unit, name: fang, position: {x: -125, y: -120}}\n- {type: buy_unit, name: fang, position: {x: 65, y: -120}}";
         let doc = old_match_stream(500, too_many_buys, true);
@@ -2389,6 +2416,8 @@ red: {reactor_core: 1500}
 
     #[test]
     fn migrate_match_refuses_base64_tech_loadout() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let doc = old_match_stream(200, "[]", false)
             .replace("tech_loadout: full", "tech_loadout: AAAAAAAAAAAAAAAAAAAA");
         let err = migrate_match_turn(doc.as_bytes(), Some(1)).unwrap_err();
@@ -2397,7 +2426,9 @@ red: {reactor_core: 1500}
 
     #[test]
     fn migrate_match_honors_and_reports_retired_unit_reinforcement_card() {
-        let catalog = CompiledCatalog::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let catalog = crate::CompiledCatalog::test_mechabellum();
         let retired_card = catalog
             .raw
             .unit_reinforcements
@@ -2472,10 +2503,15 @@ red:
 
     #[test]
     fn adapt_match_all_rounds_adapts_every_round_in_memory() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let actions = "\n- {type: buy_unit, name: fang, position: {x: -65, y: -120}}";
         let doc = old_match_stream(50, actions, true);
         let stated = adapt_match_all_rounds(doc.as_bytes()).unwrap();
-        assert_eq!(stated.build, crate::economy::game_build());
+        assert_eq!(
+            stated.build,
+            crate::CompiledCatalog::test_mechabellum().build.as_str()
+        );
         assert_eq!(stated.turns.len(), 2);
         assert_eq!(stated.turns[0].state.blue.supply, 100);
         assert!(stated.result.is_some());

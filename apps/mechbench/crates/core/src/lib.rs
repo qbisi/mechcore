@@ -258,14 +258,14 @@ mod tests {
 
     #[test]
     fn opens_layout_bytes_and_computes_timeline() {
-        let engine = pack_engine("mechabellum");
+        let engine = pack_engine("reference");
         let service = WorkbenchService::new(WorkbenchConfig::with_engine(
             HostMode::Http,
             Arc::clone(&engine),
         ));
         let caps = service.capabilities();
         assert_eq!(caps.game_build, engine.game_build());
-        assert_eq!(caps.pack_id, "mechabellum");
+        assert_eq!(caps.pack_id, "reference");
         assert_eq!(caps.fingerprint.len(), 64);
         let cat = service.catalog_json().unwrap();
         assert_eq!(cat["build"], engine.game_build());
@@ -276,10 +276,10 @@ round: 1
 seed: 4242
 blue:
   units:
-  - {name: marksman, index: 0, position: {x: 0, y: -120}}
+  - {name: sniper, index: 0, position: {x: 0, y: -120}}
 red:
   units:
-  - {name: arclight, index: 0, position: {x: 0, y: -120}}
+  - {name: trooper, index: 0, position: {x: 5, y: -120}}
 ";
         let summary = service.open_bytes("demo.yaml", layout, None).unwrap();
         assert_eq!(summary.kind, "layout");
@@ -347,21 +347,18 @@ red:
     fn playback_view_preserves_unit_buff_spans_while_omitting_buff_events() {
         let service = WorkbenchService::new(WorkbenchConfig::with_engine(
             HostMode::Http,
-            pack_engine("mechabellum"),
+            pack_engine("reference"),
         ));
         let layout = br"
 kind: layout
 round: 1
 seed: 4242
 blue:
-  techs:
-    farseer: [scanning_radar]
   units:
-  - {name: farseer, index: 0, position: {x: 5, y: -125}}
-  - {name: marksman, index: 1, position: {x: 40, y: -120}}
+  - {name: guardian, index: 0, position: {x: -210, y: -40}}
 red:
   units:
-  - {name: marksman, index: 0, position: {x: 0, y: -120}}
+  - {name: sniper, index: 0, position: {x: -210, y: -300}}
 ";
         let summary = service.open_bytes("buffs.yaml", layout, None).unwrap();
         let playback: Value = serde_json::from_slice(

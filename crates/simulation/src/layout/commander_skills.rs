@@ -659,9 +659,10 @@ impl CommanderSkillEffects {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "mechabellum-tests"))]
+    #[allow(clippy::unnecessary_wraps)]
     pub(crate) fn load() -> Result<Self> {
-        let doc = mechcore_document::CompiledCatalog::embedded().map_err(Error::new)?;
+        let doc = mechcore_document::CompiledCatalog::test_mechabellum();
         Ok(Self::from_build_catalog(&doc.raw))
     }
 
@@ -1625,7 +1626,7 @@ fn path_release(
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests {
     use super::*;
 
@@ -1638,6 +1639,9 @@ mod tests {
     /// what separates them is whether the fall is shorter than the wait.
     #[test]
     fn a_sub_effect_lands_as_the_recordings_have_it() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let emp = CommanderSkillEffects::load().unwrap().buffs[0].clone();
         let rhino = CommanderSkillEffects::load().unwrap().summons[1].clone();
         assert_eq!(rhino.id, 1_200_002);
@@ -1672,6 +1676,9 @@ mod tests {
     /// and every six after (`tests/battle_skill/`).
     #[test]
     fn a_scattered_strikes_sub_effects_land_their_interval_apart() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let table = CommanderSkillEffects::load().unwrap();
         let landings = |id: i32| {
             let row = table.strikes.iter().find(|row| row.id == id).unwrap();
@@ -1694,6 +1701,9 @@ mod tests {
     /// `tests/terrain/smoke.yaml` has them.
     #[test]
     fn a_smoke_bombs_fogs_land_every_four_ticks() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let table = CommanderSkillEffects::load().unwrap();
         let row = table.terrains.iter().find(|row| row.id == 600_002).unwrap();
         let landings = schedule(&Timing::of_terrain(row))
@@ -1706,6 +1716,9 @@ mod tests {
 
     #[test]
     fn an_acid_blasts_buff_takes_life_every_ten_ticks() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let table = CommanderSkillEffects::load().unwrap();
         let row = table.terrains.iter().find(|row| row.id == 500_002).unwrap();
         let Ok(SkillEffect::Terrain {

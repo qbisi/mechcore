@@ -12,11 +12,17 @@ interface WasmEngineInstance {
 
 interface WasmBindingsModule {
   default: (init?: { module_or_path?: string | URL | RequestInfo | BufferSource | WebAssembly.Module }) => Promise<unknown>;
-  MechbenchWasmEngine: new () => WasmEngineInstance;
+  MechbenchWasmEngine: {
+    fromPackJson(
+      manifestJson: string | undefined,
+      catalogJson: string,
+      aliasesJson: string | undefined,
+    ): WasmEngineInstance;
+  };
 }
 
 type WorkerRequest =
-  | { id: number; type: 'init'; wasmJsUrl: string; wasmBinaryUrl: string }
+  | { id: number; type: 'init'; wasmJsUrl: string; wasmBinaryUrl: string; packBaseUrl: string }
   | { id: number; type: 'getCatalog' }
   | { id: number; type: 'listSessions' }
   | { id: number; type: 'openBytes'; name: string; bytes: Uint8Array; seed?: number }
@@ -50,13 +56,36 @@ function parseWasmError(err: unknown): StructuredError {
   return { kind: 'failed', reason: raw };
 }
 
-async function initEngine(wasmJsUrl: string, wasmBinaryUrl: string): Promise<WasmEngineInstance> {
+async function fetchOptionalText(url: string): Promise<string | undefined> {
+  const res = await fetch(url);
+  if (res.status === 404) return undefined;
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status} fetching ${url}`);
+  }
+  return res.text();
+}
+
+async function initEngine(
+  wasmJsUrl: string,
+  wasmBinaryUrl: string,
+  packBaseUrl: string,
+): Promise<WasmEngineInstance> {
   if (engine) return engine;
   if (!initPromise) {
     initPromise = (async () => {
       const mod = (await import(/* @vite-ignore */ wasmJsUrl)) as WasmBindingsModule;
       await mod.default({ module_or_path: wasmBinaryUrl });
-      const instance = new mod.MechbenchWasmEngine();
+      const base = packBaseUrl.endsWith('/') ? packBaseUrl : `${packBaseUrl}/`;
+      const [manifestJson, catalogRes, aliasesJson] = await Promise.all([
+        fetchOptionalText(`${base}pack.json`),
+        fetch(`${base}catalog.json`),
+        fetchOptionalText(`${base}aliases.json`),
+      ]);
+      if (!catalogRes.ok) {
+        throw new Error(`HTTP ${catalogRes.status} fetching ${base}catalog.json`);
+      }
+      const catalogJson = await catalogRes.text();
+      const instance = mod.MechbenchWasmEngine.fromPackJson(manifestJson, catalogJson, aliasesJson);
       engine = instance;
       return instance;
     })();
@@ -75,7 +104,7 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
   const msg = event.data;
   try {
     if (msg.type === 'init') {
-      const inst = await initEngine(msg.wasmJsUrl, msg.wasmBinaryUrl);
+      const inst = await initEngine(msg.wasmJsUrl, msg.wasmBinaryUrl, msg.packBaseUrl);
       const response: WorkerResponse = {
         id: msg.id,
         ok: true,

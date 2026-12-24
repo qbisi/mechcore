@@ -1,3 +1,4 @@
+#![cfg(feature = "mechabellum-tests")]
 //! Synthetic pairs test the provenance gate without a game or fixture pins.
 
 use std::{
@@ -8,11 +9,16 @@ use std::{
 };
 
 mod support;
+use mechcore_document::CompiledCatalog;
 use mechcore_mcfr::{
     DurableContext, HASH_PROFILE, MCFR_FORMAT, McfrWriter, Producer, Rational, Settlement,
     TeamSettlement, TransitionEvents,
 };
 use serde_json::{Value, json};
+
+fn mechabellum() -> &'static std::sync::Arc<CompiledCatalog> {
+    CompiledCatalog::test_mechabellum()
+}
 
 const TEMPLATE: &str = "# Recording test\n\nkind: fight
 source: game
@@ -31,13 +37,15 @@ asserts:
 ";
 
 fn recording(path: &Path, producer: Producer, seed: i32, rate: u32, ticks: u32) {
+    let catalog = mechabellum();
+    let _scope = CompiledCatalog::enter_scope(catalog);
     let document = mechcore_document::fight::parse_yaml(TEMPLATE.as_bytes()).unwrap();
     let mut layout = mechcore_document::fight::project(&document);
     layout.seed = Some(seed);
-    let mut writer = McfrWriter::create(
+    let mut writer = McfrWriter::create_with(
         path,
         producer,
-        mechcore_document::game_build(),
+        catalog,
         &DurableContext {
             combat_round: 1,
             logic_step: Rational {
@@ -125,7 +133,9 @@ fn reuses_the_game_recording_and_keeps_every_query_and_the_header() {
     );
     let yaml = report["candidate"].as_str().unwrap();
     assert!(yaml.starts_with("# Recording test\n\n"));
-    let fight = mechcore_document::fight::parse_yaml(yaml.as_bytes()).unwrap();
+    let fight = CompiledCatalog::scope(mechabellum(), || {
+        mechcore_document::fight::parse_yaml(yaml.as_bytes()).unwrap()
+    });
     assert_eq!(fight.source, mechcore_document::fight::Source::Game);
     assert_eq!(fight.asserts.len(), 1);
     assert_eq!(fight.asserts[0].sql, "SELECT tick FROM ticks");
@@ -239,7 +249,7 @@ fn worker_handles_simulate_compare_layout_probe_and_recovers_from_errors() {
 
     let (mut worker, hello) = WorkerClient::start();
     assert_eq!(hello["protocol"], 1);
-    assert_eq!(hello["build"], mechcore_document::game_build());
+    assert_eq!(hello["build"], mechabellum().build);
 
     // 1. op: simulate produces a fresh simulator MCFR.
     let sim_out = dir.join("sim-out.mcfr");

@@ -7,7 +7,7 @@
 
 use std::fmt;
 use std::path::Path;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use mechcore_document::{CompiledCatalog, ModPack};
 
@@ -19,7 +19,7 @@ use crate::modifier::{
 use crate::rules::SimulationConfig;
 use crate::{Error, Result};
 
-/// Complete compiled simulation catalog for `GAME_VERSION`.
+/// Complete compiled simulation catalog bound to a loaded [`ModPack`].
 pub struct SimulationCatalog {
     pub document: Arc<CompiledCatalog>,
     pub(crate) config: SimulationConfig,
@@ -44,23 +44,21 @@ impl fmt::Debug for SimulationCatalog {
 }
 
 impl SimulationCatalog {
-    /// Returns the process-wide embedded simulation catalog for `GAME_VERSION`.
+    /// Loads and caches the external `packs/mechabellum` `ModPack` for opt-in
+    /// compatibility and regression tests (`--features mechabellum-tests`).
     ///
-    /// # Errors
+    /// # Panics
     ///
-    /// Returns an error if any embedded document or simulation table fails validation.
-    pub fn embedded() -> Result<&'static Arc<Self>> {
-        static EMBEDDED: OnceLock<std::result::Result<Arc<SimulationCatalog>, String>> =
-            OnceLock::new();
-        EMBEDDED
-            .get_or_init(|| {
-                let document = CompiledCatalog::embedded()?;
-                Self::from_document(Arc::clone(document))
-                    .map(Arc::new)
-                    .map_err(|error| error.to_string())
-            })
-            .as_ref()
-            .map_err(|message| Error::new(message.clone()))
+    /// Panics if `packs/mechabellum` is unavailable or invalid.
+    #[cfg(feature = "mechabellum-tests")]
+    #[must_use]
+    pub fn test_mechabellum() -> &'static Arc<Self> {
+        static MECHABELLUM: std::sync::OnceLock<Arc<SimulationCatalog>> =
+            std::sync::OnceLock::new();
+        MECHABELLUM.get_or_init(|| {
+            let document = Arc::clone(CompiledCatalog::test_mechabellum());
+            Arc::new(Self::from_document(document).expect("packs/mechabellum simulation catalog"))
+        })
     }
 
     /// Loads a [`SimulationCatalog`] from a `ModPack` directory at runtime.
@@ -145,11 +143,12 @@ impl SimulationCatalog {
 mod tests {
     use super::*;
 
+    #[cfg(feature = "mechabellum-tests")]
     #[test]
-    fn embedded_catalog_compiles_for_simulation_and_refuses_foreign_build() {
-        let sim = SimulationCatalog::embedded().expect("sim catalog");
-        let build = mechcore_document::game_build();
-        assert_eq!(sim.build(), build);
+    fn mechabellum_catalog_compiles_for_simulation_and_refuses_foreign_build() {
+        let sim = SimulationCatalog::test_mechabellum();
+        let _scope = CompiledCatalog::enter_scope(&sim.document);
+        let build = sim.build();
         let combat =
             mechcore_document::catalog_json(Some(build)).expect("catalog JSON for current build");
         assert_eq!(combat["build"].as_str(), Some(build));

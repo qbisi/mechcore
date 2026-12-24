@@ -8,6 +8,8 @@ rust-version.workspace = true
 # Replay consumers opt in; consumers of document types alone need no XML reader.
 default = []
 convert = ["dep:quick-xml"]
+# Opt-in tests that load the external `packs/mechabellum/` ModPack.
+mechabellum-tests = []
 
 [dependencies]
 blake3.workspace = true

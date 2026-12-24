@@ -570,17 +570,19 @@ fn verify_match(
         kind: "match",
         path: path.display().to_string(),
         error,
-        detail: serde_json::json!({
-            "seed": stated.seed,
-            "openings": 2,
-            "map_id": stated.map_id,
-            "prediction": found.map(|(opening, _)| opening),
-            "reinforcement_rounds": found.map(|(_, checked)| checked.rounds.len()),
-            "reinforcement_offers_checked": found.map(|(_, checked)| checked.offers_checked),
-            "projected_layouts": projected.and_then(Result::ok),
-            "reinforcements": found.map(|(_, checked)| &checked.rounds),
-            "coverage": coverage,
-            "fights": fights,
+        detail: engine.scope(|| {
+            serde_json::json!({
+                "seed": stated.seed,
+                "openings": 2,
+                "map_id": stated.map_id,
+                "prediction": found.map(|(opening, _)| opening),
+                "reinforcement_rounds": found.map(|(_, checked)| checked.rounds.len()),
+                "reinforcement_offers_checked": found.map(|(_, checked)| checked.offers_checked),
+                "projected_layouts": projected.and_then(Result::ok),
+                "reinforcements": found.map(|(_, checked)| &checked.rounds),
+                "coverage": coverage,
+                "fights": fights,
+            })
         }),
     })
 }

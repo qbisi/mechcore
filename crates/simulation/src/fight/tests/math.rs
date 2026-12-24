@@ -2,12 +2,18 @@ use super::*;
 
 #[test]
 fn native_delta_distinguishes_1799_from_1800_time_units() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     assert_eq!(native_time_units_to_steps(1_799), 17);
     assert_eq!(native_time_units_to_steps(1_800), 18);
 }
 
 #[test]
 fn rotation_distance_uses_the_shortest_wrapped_arc() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     assert_eq!(rotation_distance(359_000, 1_000), 2_000);
     assert_eq!(rotation_distance(1_000, 359_000), 2_000);
     assert_eq!(rotation_distance(20_000, 60_000), 40_000);
@@ -15,6 +21,9 @@ fn rotation_distance_uses_the_shortest_wrapped_arc() {
 
 #[test]
 fn exact_half_turn_uses_the_native_positive_direction() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let maximum = 6_i64 << 32;
     assert_eq!(
         rotate_towards_q32_unwrapped(0, 180_i64 << 32, maximum),
@@ -36,6 +45,9 @@ fn exact_half_turn_uses_the_native_positive_direction() {
 
 #[test]
 fn positive_body_rotation_exposes_the_exact_full_turn_for_one_tick() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let config = SimulationConfig::load().unwrap();
     let mut actor = Actor::new(
         test_placement(0, 0, 0, 0),
@@ -54,6 +66,9 @@ fn positive_body_rotation_exposes_the_exact_full_turn_for_one_tick() {
 
 #[test]
 fn native_hundredth_constant_is_not_rationally_rounded() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     assert_eq!(C0_01_RAW, 42_949_672);
     assert_eq!(q32_mul(30_i64 << 32, C0_01_RAW), 1_288_490_160);
     assert_ne!(C0_01_RAW, q32_div(Q32_ONE, 100_i64 << 32));
@@ -61,6 +76,9 @@ fn native_hundredth_constant_is_not_rationally_rounded() {
 
 #[test]
 fn native_fastest_angle_quantizes_small_jitter_to_forward() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     assert_eq!(direction_mdeg(-600, 99_200), 0);
     assert_eq!(direction_mdeg(600, -99_200), 180_000);
     assert_eq!(direction_mdeg(1_000, 151_400), 853);
@@ -68,6 +86,9 @@ fn native_fastest_angle_quantizes_small_jitter_to_forward() {
 
 #[test]
 fn raw_q32_velocity_preserves_arclight_target_angle_precision() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     assert_eq!(
         direction_mdeg_q32_raw(-198_556_428, -30_061_443_202),
         180_812
@@ -77,6 +98,9 @@ fn raw_q32_velocity_preserves_arclight_target_angle_precision() {
 
 #[test]
 fn q32_normalized_velocity_matches_frozen_arclight_delta() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let speed = space_to_q32(7_000);
     let reconstructed =
         normalized_velocity_q32_raw(space_to_q32(-1_000), space_to_q32(-151_400), speed);
@@ -96,6 +120,9 @@ fn q32_normalized_velocity_matches_frozen_arclight_delta() {
 
 #[test]
 fn q32_clamp_magnitude_stops_at_a_near_target_point() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let dx = space_to_q32(100);
     let dz = space_to_q32(-50);
     let speed = space_to_q32(7_123);
@@ -131,6 +158,9 @@ fn q32_clamp_magnitude_stops_at_a_near_target_point() {
 
 #[test]
 fn q32_clamp_magnitude_preserves_a_tolerance_equal_zero_speed_delta() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     // FPoint's comparison treats this squared magnitude (28 raw) as
     // equal to zero, so FVector2.ClampMagnitude returns the input delta.
     assert_eq!(

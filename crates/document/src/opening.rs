@@ -733,7 +733,7 @@ impl StatedOpening {
 /// # Errors
 ///
 /// Returns an error when the document names itself a match and then breaks
-/// the stream's grammar, states a build other than `GAME_VERSION`, or has a
+/// the stream's grammar, states a build other than the active pack's build, or has a
 /// malformed state field or action operand.
 pub fn stated(bytes: &[u8]) -> Result<Option<Stated>, String> {
     let Some(stream) = crate::r#match::segments(bytes)? else {
@@ -1035,20 +1035,23 @@ pub fn verify(economy: &Economy, stated: &Stated) -> Result<Prediction, String> 
     Ok(found)
 }
 
-#[cfg(all(test, feature = "convert"))]
+#[cfg(all(test, feature = "convert", feature = "mechabellum-tests"))]
 mod tests {
     use super::{Stream, deal, stated};
-    use crate::economy::Economy;
 
     /// Nothing but a match takes this path.
     #[test]
     fn a_layout_is_not_a_match() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         assert!(stated(b"kind: layout\nround: 1\n").unwrap().is_none());
         assert!(stated(b"not a document at all").unwrap().is_none());
     }
 
     #[test]
     fn an_all_zero_state_is_refused() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         assert!(Stream::from_state([0; 4]).is_err());
         let seeded = Stream::seeded(1);
         assert_eq!(Stream::from_state(seeded.state()).unwrap(), seeded);
@@ -1057,6 +1060,8 @@ mod tests {
     /// The stream is the one thing here with no tolerance at all.
     #[test]
     fn the_stream_is_lua_54_seeded_the_way_lua_seeds_it() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let mut stream = Stream::seeded(1);
         let first = stream.state();
         stream.skip(1);
@@ -1070,7 +1075,9 @@ mod tests {
     /// Dealing twice from one position gives one answer.
     #[test]
     fn a_deal_is_a_function_of_the_position_it_starts_from() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let mut one = Stream::seeded(31_103_914);
         one.skip(29);
         let mut two = Stream::seeded(31_103_914);

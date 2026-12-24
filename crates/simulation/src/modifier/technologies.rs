@@ -1057,9 +1057,10 @@ impl TechnologyEffects {
         Self::from_rows(rows, &fought_extra_weapons, document)
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "mechabellum-tests"))]
+    #[allow(clippy::unnecessary_wraps)]
     pub(crate) fn load() -> Result<Self> {
-        let catalog = crate::SimulationCatalog::embedded()?;
+        let catalog = crate::SimulationCatalog::test_mechabellum();
         Ok(catalog.technologies.clone())
     }
 
@@ -2183,7 +2184,7 @@ fn against_domains(row: &Row<'_>, at_level: impl Fn(&Vec<i64>) -> Option<i64>) -
     written
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests {
     use std::collections::BTreeSet;
 
@@ -2338,7 +2339,7 @@ mod tests {
     }
 
     fn table_of(rows: &[(i32, &str, &str, TechnologyEffectRow)]) -> TechnologyEffects {
-        let doc = mechcore_document::CompiledCatalog::embedded().unwrap();
+        let doc = mechcore_document::CompiledCatalog::test_mechabellum();
         TechnologyEffects::from_rows(
             rows.iter().map(|(id, name, unit, effect)| Row {
                 id: *id,
@@ -2411,6 +2412,9 @@ mod tests {
 
     #[test]
     fn a_technology_writes_onto_the_unit_whose_table_row_names_it() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let table = TechnologyEffects::load().unwrap();
         let written = table
             .corrections(&[RANGE_ENHANCEMENT], "marksman", 1)
@@ -2433,6 +2437,9 @@ mod tests {
     /// and its last past the list: Elite Marksman's range is 5 metres a level.
     #[test]
     fn a_technology_that_grows_writes_the_entry_for_the_level() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let table = TechnologyEffects::load().unwrap();
         let range = |level| {
             table
@@ -2451,6 +2458,9 @@ mod tests {
     /// skill's `SplashRangeValue`.
     #[test]
     fn a_technology_correcting_a_splash_writes_the_skill() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let table = TechnologyEffects::load().unwrap();
         let written = table.corrections(&[ASSAULT_MODE], "marksman", 1).unwrap();
         assert!(
@@ -2466,6 +2476,9 @@ mod tests {
     /// damage rate, as a splash value does: 7 metres on the Wasp.
     #[test]
     fn a_splash_technology_adds_its_range_to_the_splash() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let table = TechnologyEffects::load().unwrap();
         let written = table.corrections(&[406], "wasp", 1).unwrap();
         let splash = written
@@ -2487,6 +2500,9 @@ mod tests {
     /// range into the skill's `DataSet` beside its numbers.
     #[test]
     fn a_multi_attack_technology_adds_to_the_burst() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let table = probe("farseer", "multiAttackTechnologies", |effect| {
             effect.attack_interval_rate = vec![4_294_967_296];
             effect.projectile_count_value = vec![10];
@@ -2517,6 +2533,9 @@ mod tests {
     /// the inversion turns a locking skill off and a free one on.
     #[test]
     fn an_inverting_technology_turns_the_lock_over() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let table = probe("scorpion", "technologyDatas", |effect| {
             effect.inverse_lock_target = true;
             effect.min_attack_range_value = vec![75];
@@ -2538,6 +2557,9 @@ mod tests {
     /// duration `StealthTechSystem` reads, and nothing else.
     #[test]
     fn a_stealth_technology_hands_its_unit_a_source() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let table = probe("vortex", "stealthTechData", |effect| {
             effect.stealth = Some(StealthBlock {
                 trigger_life_rate: 2_147_483_648,
@@ -2569,6 +2591,9 @@ mod tests {
     /// times.
     #[test]
     fn a_siege_mode_technology_hands_its_unit_a_trench() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let table = probe("sabertooth", "siegeModeTechDatas", |effect| {
             effect.siege_mode = Some(SiegeModeBlock {
                 life_rate: 2_147_483_648,
@@ -2636,6 +2661,9 @@ mod tests {
     /// the time a strike counts and the distance by level.
     #[test]
     fn a_wreckage_recovery_technology_hands_its_unit_a_source() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let table = probe("rhino", "wreckageRecoveryTechnologies", |effect| {
             effect.main_skill_effect = true;
             effect.extra_skill_effect = true;
@@ -2670,6 +2698,9 @@ mod tests {
     /// flies.
     #[test]
     fn a_rebirth_technology_hands_its_unit_a_source() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let rebirth = |unit_id, follow_others| {
             let mut effect = empty_effect("rebirthEffectTechologyDatas");
             effect.rebirth = Some(RebirthBlock {
@@ -2726,6 +2757,9 @@ mod tests {
     /// through `DeadEffectProvider`.
     #[test]
     fn an_acid_technology_hands_its_unit_an_acid() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let table = probe("crawler", "deadAcidRangeItemTechnologyDatas", |effect| {
             effect.dead_acid = Some(DeadAcidBlock {
                 range: 9,
@@ -2784,6 +2818,9 @@ mod tests {
     /// burrow; one that takes its unit underground is refused by name.
     #[test]
     fn a_burrowing_technology_hands_its_unit_a_burrow() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let mut surface = empty_effect("burrowTechnologies");
         surface.burrow_amplify_damage_rate = vec![-1_717_986_918];
         surface.burrow_relieve_distance = vec![214_748_364_800];
@@ -2817,6 +2854,9 @@ mod tests {
     /// motion a radius change.
     #[test]
     fn a_loose_formation_technology_hands_its_unit_a_radius_change() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let table = probe("crawler", "rVORadiusChangeTechnologyTechDatas", |effect| {
             effect.rvo_move_radius = 14_602_888_806;
             effect.rvo_near_target_threshold = 107_374_182_400;
@@ -2847,6 +2887,9 @@ mod tests {
     /// repairs targets beside units is refused.
     #[test]
     fn a_repair_technology_hands_its_unit_a_repair() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let mut units = empty_effect("recoveryTechDatas");
         units.repair_life = vec![500, 1000];
         units.repair_interval = 12_884_901_888;
@@ -2887,6 +2930,9 @@ mod tests {
     /// unit.
     #[test]
     fn a_kill_explosion_technology_hands_its_unit_an_explosion() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let mut valid = empty_effect("killExplosionTechDatas");
         valid.kill_explosion_range = 51_539_607_552;
         valid.kill_explosion_hits_allies = true;
@@ -2936,6 +2982,9 @@ mod tests {
     /// A fire-extinguisher technology hands its unit the terrain it clears.
     #[test]
     fn a_fire_extinguisher_technology_hands_its_unit_what_it_clears() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let table = probe("hound", "clearRangeItemTechDatas", |effect| {
             effect.clear_radius = 40;
             effect.clear_range_item_types = vec![0, 3, 2];
@@ -2968,6 +3017,9 @@ mod tests {
     /// first at level one and the last past its list.
     #[test]
     fn a_dead_line_technology_reads_its_line_by_level() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let table = probe("mustang", "deadLineTechDatas", |effect| {
             effect.dead_line_ignores_shield = true;
             effect.damage_rate = vec![-1_503_238_553];
@@ -2994,6 +3046,9 @@ mod tests {
     /// and kind, numbers and all.
     #[test]
     fn a_technology_that_does_more_than_numbers_is_refused() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let table = probe("wasp", "unreadTechnologies", |effect| {
             effect.damage_rate = vec![1];
         });
@@ -3006,6 +3061,9 @@ mod tests {
     /// a line whose makes appear in a way not read is refused by name.
     #[test]
     fn a_production_technology_hands_its_unit_a_line() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let table = TechnologyEffects::load().unwrap();
         let lines = table.production(&[1203], "vulcan").unwrap();
         assert_eq!(lines.len(), 1);
@@ -3041,6 +3099,9 @@ mod tests {
     /// as the unit's own rate.
     #[test]
     fn machine_learning_rates_its_units_experience() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let table = TechnologyEffects::load().unwrap();
         assert_eq!(
             table
@@ -3060,6 +3121,9 @@ mod tests {
     /// last entry beyond its list, beside its life rate.
     #[test]
     fn an_armour_technology_reduces_by_the_units_level() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let table = TechnologyEffects::load().unwrap();
         let written = table.corrections(&[ARMOR_ENHANCEMENT], "rhino", 1).unwrap();
         assert_eq!(written.len(), 1);
@@ -3086,6 +3150,9 @@ mod tests {
     #[test]
     fn aerial_specialization_writes_its_numbers_against_aircraft() {
         use crate::rules::UnitDomain::Air;
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let table = TechnologyEffects::load().unwrap();
         let written = table
             .corrections(&[AERIAL_SPECIALIZATION], "marksman", 1)
@@ -3131,6 +3198,9 @@ mod tests {
     /// its extra skills where its row says so, and writes its numbers.
     #[test]
     fn an_air_attack_technology_switches_and_writes_its_numbers() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let table = TechnologyEffects::load().unwrap();
         let fang = table.main_skill(&[GRENADE_LAUNCHER], "fang").unwrap();
         assert_eq!(
@@ -3167,6 +3237,9 @@ mod tests {
     #[test]
     fn ground_specialization_writes_its_ground_rate() {
         use crate::rules::UnitDomain::Ground;
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let table = TechnologyEffects::load().unwrap();
         let written = table
             .corrections(&[GROUND_SPECIALIZATION], "wasp", 1)
@@ -3189,6 +3262,9 @@ mod tests {
     /// technologies is refused by name.
     #[test]
     fn shockwave_hands_a_second_damage() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let table = TechnologyEffects::load().unwrap();
         let shockwave = table.main_skill(&[SHOCKWAVE], "arclight").unwrap();
         assert_eq!(
@@ -3220,6 +3296,9 @@ mod tests {
     /// leave it be.
     #[test]
     fn an_interception_technology_hands_its_unit_interceptors() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let table = TechnologyEffects::load().unwrap();
         let mustang = table
             .sources(&[MISSILE_INTERCEPTION], "mustang")
@@ -3247,6 +3326,9 @@ mod tests {
     /// of range for every 7 rolled, to 100.
     #[test]
     fn a_buff_technology_adds_a_stacking_buff() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let table = TechnologyEffects::load().unwrap();
         let buffs = table
             .sources(&[COMBAT_EVOLVEMENT], "rhino")
@@ -3285,6 +3367,9 @@ mod tests {
     /// range by 30%.
     #[test]
     fn a_buff_added_on_a_hit() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let table = TechnologyEffects::load().unwrap();
         let shots = table
             .sources(&[SUPPRESSION_SHOTS], "void_eye")
@@ -3308,6 +3393,9 @@ mod tests {
     /// each to the unit's edge.
     #[test]
     fn a_buff_kept_on_the_units_around() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let table = TechnologyEffects::load().unwrap();
         let station = table
             .sources(&[MOBILE_POWER_STATION], "vortex")

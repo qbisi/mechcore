@@ -1,28 +1,36 @@
-//! Integration tests exercising `mechcore-engine`'s public facade API.
+#![cfg(feature = "mechabellum-tests")]
+//! Integration tests exercising `mechcore-engine`'s public facade API against
+//! the Mechabellum `ModPack`.
 
-use std::{path::Path, sync::atomic::AtomicBool};
+use std::{
+    path::Path,
+    sync::{Arc, atomic::AtomicBool},
+};
 
 use mechcore_document::r#match::{Action, TurnActions, Winner};
 use mechcore_engine::{
-    ActActions, AdvanceOptions, DocumentKind, ErrorKind, MatchGame, MatchOptions, StateContext,
-    advance, catalog, compute_round, identify, prepare_session, preview_layout,
-    timeline_from_recording,
+    ActActions, AdvanceOptions, DocumentKind, ErrorKind, MatchOptions, MechEngine, compute_round,
+    identify,
 };
+use mechcore_simulation::SimulationCatalog;
+
+fn engine() -> MechEngine {
+    MechEngine::from_simulation_catalog(Arc::clone(SimulationCatalog::test_mechabellum()))
+}
 
 #[test]
 fn catalog_and_document_recognition_enforce_active_build() {
-    let build = catalog::game_build();
+    let engine = engine();
+    let build = engine.game_build();
     assert_ne!(build, "");
-    assert_eq!(catalog::require_current_build(None).unwrap(), build);
-    assert_eq!(catalog::require_current_build(Some(build)).unwrap(), build);
+    assert_eq!(engine.require_build(None).unwrap(), build);
+    assert_eq!(engine.require_build(Some(build)).unwrap(), build);
     assert_eq!(
-        catalog::require_current_build(Some("0.0.0.0"))
-            .unwrap_err()
-            .kind(),
+        engine.require_build(Some("0.0.0.0")).unwrap_err().kind(),
         ErrorKind::Refused
     );
 
-    let exported = catalog::export_json(None).unwrap();
+    let exported = engine.export_catalog_json(None).unwrap();
     assert_eq!(exported["build"], build);
     assert!(exported["units"].is_object());
 
@@ -41,7 +49,8 @@ fn catalog_and_document_recognition_enforce_active_build() {
         ErrorKind::Refused
     );
     assert_eq!(
-        prepare_session(DocumentKind::Mcfr, Path::new("fight.mcfr"), &[], None, None)
+        engine
+            .prepare_session(DocumentKind::Mcfr, Path::new("fight.mcfr"), &[], None, None)
             .err()
             .expect("mcfr playback session must be refused")
             .kind(),
@@ -51,13 +60,16 @@ fn catalog_and_document_recognition_enforce_active_build() {
 
 #[test]
 fn match_game_advances_opening_and_combat_with_recording_and_timeline() {
+    let engine = engine();
     let cancel = AtomicBool::new(false);
-    let mut game = MatchGame::new_match(Some(42), Some(1001), MatchOptions::default()).unwrap();
+    let mut game = engine
+        .new_match(Some(42), Some(1001), MatchOptions::default())
+        .unwrap();
     assert_eq!(game.round(), 0);
     assert!(!game.over());
 
     let opening_state = game.standalone_opening().unwrap();
-    let opening_ctx = StateContext::from_standalone(opening_state).unwrap();
+    let opening_ctx = engine.state_context(opening_state).unwrap();
     let blue_offer = &opening_ctx
         .opening_offers(mechcore_engine::Side::Blue)
         .unwrap()[0];
@@ -97,13 +109,13 @@ fn match_game_advances_opening_and_combat_with_recording_and_timeline() {
 
     // Round 1: preview at tick 0, then advance with recording capture and build timeline.
     let r1_state = game.standalone_opening().unwrap();
-    let r1_ctx = StateContext::from_standalone(r1_state).unwrap();
+    let r1_ctx = engine.state_context(r1_state).unwrap();
     let empty_actions = TurnActions::default();
     let (layout, _) = r1_ctx
         .project_layout(&empty_actions, None, &cancel)
         .unwrap()
         .expect("round 1 produces a combat layout");
-    let preview = preview_layout(layout, &cancel).unwrap();
+    let preview = engine.preview_layout(layout, &cancel).unwrap();
     assert_eq!(preview["tick"], 0);
     assert!(preview["objects"].is_array());
 
@@ -113,7 +125,7 @@ fn match_game_advances_opening_and_combat_with_recording_and_timeline() {
     let recording = r1
         .recording
         .expect("capture_recording yields MemoryRecording");
-    let (timeline, _) = timeline_from_recording(&recording).unwrap();
+    let (timeline, _) = engine.timeline_from_recording(&recording).unwrap();
     assert_eq!(timeline.round, 1);
     assert!(timeline.ticks > 0);
     assert!(
@@ -128,6 +140,7 @@ fn match_game_advances_opening_and_combat_with_recording_and_timeline() {
 
 #[test]
 fn prepare_and_compute_layout_session_produces_html_free_timeline() {
+    let engine = engine();
     let layout_yaml = br"
 kind: layout
 seed: 7
@@ -144,8 +157,9 @@ red:
 ";
     let kind = identify(layout_yaml).unwrap();
     assert_eq!(kind, DocumentKind::Layout);
-    let session =
-        prepare_session(kind, Path::new("sandbox.yaml"), layout_yaml, None, None).unwrap();
+    let session = engine
+        .prepare_session(kind, Path::new("sandbox.yaml"), layout_yaml, None, None)
+        .unwrap();
     assert_eq!(session.specs.len(), 1);
     let computed = compute_round(&session.specs[0]).unwrap();
     assert_eq!(computed.timeline.round, 1);
@@ -161,10 +175,13 @@ red:
 
 #[test]
 fn stateless_advance_matches_match_game_across_opening_combat_and_reinforcements() {
+    let engine = engine();
     let cancel = AtomicBool::new(false);
-    let mut game = MatchGame::new_match(Some(99), Some(1001), MatchOptions::default()).unwrap();
+    let mut game = engine
+        .new_match(Some(99), Some(1001), MatchOptions::default())
+        .unwrap();
     let r0_state = game.standalone_opening().unwrap();
-    let r0_ctx = StateContext::from_standalone(r0_state.clone()).unwrap();
+    let r0_ctx = engine.state_context(r0_state.clone()).unwrap();
     let blue_offer = &r0_ctx.opening_offers(mechcore_engine::Side::Blue).unwrap()[0];
     let red_offer = &r0_ctx.opening_offers(mechcore_engine::Side::Red).unwrap()[0];
     let r0_actions = TurnActions {
@@ -181,7 +198,9 @@ fn stateless_advance_matches_match_game_across_opening_combat_and_reinforcements
     };
 
     // Round 0 -> Round 1
-    let s0 = advance(&r0_state, &r0_actions, AdvanceOptions::default(), &cancel).unwrap();
+    let s0 = engine
+        .advance(&r0_state, &r0_actions, AdvanceOptions::default(), &cancel)
+        .unwrap();
     game.advance_round(r0_actions, false, &cancel).unwrap();
     let r1_from_game = game.standalone_opening().unwrap();
     let r1_from_stateless = s0.next_state.expect("round 0 opens round 1");
@@ -189,16 +208,17 @@ fn stateless_advance_matches_match_game_across_opening_combat_and_reinforcements
 
     // Round 1 -> Round 2 (with recording capture + reinforcement dealing)
     let r1_actions = TurnActions::default();
-    let s1 = advance(
-        &r1_from_stateless,
-        &r1_actions,
-        AdvanceOptions {
-            seed: None,
-            capture_recording: true,
-        },
-        &cancel,
-    )
-    .unwrap();
+    let s1 = engine
+        .advance(
+            &r1_from_stateless,
+            &r1_actions,
+            AdvanceOptions {
+                seed: None,
+                capture_recording: true,
+            },
+            &cancel,
+        )
+        .unwrap();
     game.advance_round(r1_actions, false, &cancel).unwrap();
     let r2_from_game = game.standalone_opening().unwrap();
     let r2_from_stateless = s1.next_state.expect("round 1 opens round 2");
@@ -211,13 +231,14 @@ fn stateless_advance_matches_match_game_across_opening_combat_and_reinforcements
         blue: vec![Action::Concede],
         red: Vec::new(),
     };
-    let s_concede = advance(
-        &r2_from_stateless,
-        &concede,
-        AdvanceOptions::default(),
-        &cancel,
-    )
-    .unwrap();
+    let s_concede = engine
+        .advance(
+            &r2_from_stateless,
+            &concede,
+            AdvanceOptions::default(),
+            &cancel,
+        )
+        .unwrap();
     assert!(s_concede.next_state.is_none());
     assert!(s_concede.fight.is_none());
     let result = s_concede.result.expect("concession produces MatchResult");
@@ -227,6 +248,7 @@ fn stateless_advance_matches_match_game_across_opening_combat_and_reinforcements
 
 #[test]
 fn random_strike_timeline_reads_native_mcfr_trigger_tick_and_resolved_cues() {
+    let engine = engine();
     let layout_yaml = br"
 kind: layout
 seed: 4242
@@ -240,14 +262,15 @@ red:
   units:
   - {name: fortress, index: 0, position: {x: 0, y: -180}}
 ";
-    let session = prepare_session(
-        DocumentKind::Layout,
-        Path::new("bombardment.yaml"),
-        layout_yaml,
-        None,
-        None,
-    )
-    .unwrap();
+    let session = engine
+        .prepare_session(
+            DocumentKind::Layout,
+            Path::new("bombardment.yaml"),
+            layout_yaml,
+            None,
+            None,
+        )
+        .unwrap();
     let computed = compute_round(&session.specs[0]).unwrap();
     assert_eq!(computed.warnings, Vec::<String>::new());
     let deployment = computed
@@ -280,6 +303,7 @@ red:
 
 #[test]
 fn sandworm_and_rhino_whirlwind_emit_authoritative_skills_and_attack_cycles() {
+    let engine = engine();
     let layout_yaml = br"
 kind: layout
 seed: 4242
@@ -297,18 +321,19 @@ red:
   - {name: sledgehammer, index: 1, position: {x: 45, y: -50}}
   - {name: fang, index: 2, position: {x: 45, y: -80}}
 ";
-    let session = prepare_session(
-        DocumentKind::Layout,
-        Path::new("melee.yaml"),
-        layout_yaml,
-        None,
-        None,
-    )
-    .unwrap();
+    let session = engine
+        .prepare_session(
+            DocumentKind::Layout,
+            Path::new("melee.yaml"),
+            layout_yaml,
+            None,
+            None,
+        )
+        .unwrap();
     let computed = compute_round(&session.specs[0]).unwrap();
     let tl = &computed.timeline;
     assert_eq!(tl.schema, mechcore_engine::timeline::SCHEMA);
-    assert_eq!(tl.game_build, catalog::game_build());
+    assert_eq!(tl.game_build, engine.game_build());
 
     assert_sandworm_and_larva_cycles(tl);
     assert_rhino_whirlwind_cycles(tl);
@@ -405,14 +430,15 @@ red:
   - {name: sledgehammer, index: 1, position: {x: 65, y: -60}}
   - {name: fang, index: 2, position: {x: 5, y: -60}}
 ";
-    let session = prepare_session(
-        DocumentKind::Layout,
-        Path::new("weapons.yaml"),
-        layout_yaml,
-        None,
-        None,
-    )
-    .unwrap();
+    let session = engine()
+        .prepare_session(
+            DocumentKind::Layout,
+            Path::new("weapons.yaml"),
+            layout_yaml,
+            None,
+            None,
+        )
+        .unwrap();
     let computed = compute_round(&session.specs[0]).unwrap();
     let tl = &computed.timeline;
 
@@ -485,14 +511,15 @@ red:
   - {name: sledgehammer, index: 0, position: {x: 5, y: -50}}
   - {name: marksman, index: 1, position: {x: 120, y: -160}}
 ";
-    let session = prepare_session(
-        DocumentKind::Layout,
-        Path::new("hacker.yaml"),
-        layout_yaml,
-        None,
-        None,
-    )
-    .unwrap();
+    let session = engine()
+        .prepare_session(
+            DocumentKind::Layout,
+            Path::new("hacker.yaml"),
+            layout_yaml,
+            None,
+            None,
+        )
+        .unwrap();
     let computed = compute_round(&session.specs[0]).unwrap();
     let tl = &computed.timeline;
 
@@ -553,14 +580,15 @@ red:
   - {name: marksman, index: 1, level: 2, position: {x: 20, y: -60}}
   - {name: fortress, index: 2, position: {x: 220, y: -260}}
 ";
-    let session = prepare_session(
-        DocumentKind::Layout,
-        Path::new("rebirth.yaml"),
-        layout_yaml,
-        None,
-        None,
-    )
-    .unwrap();
+    let session = engine()
+        .prepare_session(
+            DocumentKind::Layout,
+            Path::new("rebirth.yaml"),
+            layout_yaml,
+            None,
+            None,
+        )
+        .unwrap();
     let computed = compute_round(&session.specs[0]).unwrap();
     let tl = &computed.timeline;
 
@@ -612,15 +640,17 @@ red:
   - {name: fang, index: 0, position: {x: 5, y: -50}}
   - {name: arclight, index: 1, position: {x: 0, y: -120}}
 ";
-    let layout = mechcore_engine::parse_layout(layout_yaml).unwrap();
-    let (_, recording) = mechcore_engine::simulate_recording(
-        &layout,
-        None,
-        mechcore_engine::Parallelism::Serial,
-        &AtomicBool::new(false),
-    )
-    .unwrap();
-    let (tl, warnings) = timeline_from_recording(&recording).unwrap();
+    let engine = engine();
+    let layout = engine.parse_layout(layout_yaml).unwrap();
+    let (_, recording) = engine
+        .simulate_recording(
+            &layout,
+            None,
+            mechcore_engine::Parallelism::Serial,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+    let (tl, warnings) = engine.timeline_from_recording(&recording).unwrap();
     assert_eq!(warnings, Vec::<String>::new());
 
     // Formations experience tracks match recording tick-for-tick and settlement.
@@ -703,14 +733,15 @@ red:
   units:
   - {name: abyss, index: 0, position: {x: 5, y: -125}}
 ";
-    let session = prepare_session(
-        DocumentKind::Layout,
-        Path::new("abyss-sweep.yaml"),
-        layout_yaml,
-        None,
-        None,
-    )
-    .unwrap();
+    let session = engine()
+        .prepare_session(
+            DocumentKind::Layout,
+            Path::new("abyss-sweep.yaml"),
+            layout_yaml,
+            None,
+            None,
+        )
+        .unwrap();
     let tl = &compute_round(&session.specs[0]).unwrap().timeline;
 
     let find_abyss = |team| {
@@ -812,14 +843,15 @@ red:
   - {name: fortress, index: 2, level: 2, position: {x: 0, y: -180}}
   - {name: fortress, index: 3, level: 2, position: {x: 50, y: -180}}
 ";
-    let session = prepare_session(
-        DocumentKind::Layout,
-        Path::new("centurion-preemptive.yaml"),
-        layout_yaml,
-        None,
-        None,
-    )
-    .unwrap();
+    let session = engine()
+        .prepare_session(
+            DocumentKind::Layout,
+            Path::new("centurion-preemptive.yaml"),
+            layout_yaml,
+            None,
+            None,
+        )
+        .unwrap();
     let computed = compute_round(&session.specs[0]).unwrap();
     let tl = &computed.timeline;
 
@@ -895,14 +927,15 @@ red:
   - {name: marksman, index: 0, position: {x: 0, y: -160}}
   - {name: fortress, index: 1, position: {x: 0, y: -120}}
 ";
-    let session = prepare_session(
-        DocumentKind::Layout,
-        Path::new("void-eye-emp.yaml"),
-        layout_yaml,
-        None,
-        None,
-    )
-    .unwrap();
+    let session = engine()
+        .prepare_session(
+            DocumentKind::Layout,
+            Path::new("void-eye-emp.yaml"),
+            layout_yaml,
+            None,
+            None,
+        )
+        .unwrap();
     let computed = compute_round(&session.specs[0]).unwrap();
     let tl = &computed.timeline;
 

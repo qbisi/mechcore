@@ -938,7 +938,7 @@ pub(crate) fn run_simulate(
                 &opening,
                 &deployed,
                 ctx.round(),
-                ctx.state.effective_build(),
+                ctx.state.effective_build_in(engine.catalog()),
                 ctx.state.map_id,
                 Some(seed),
             )

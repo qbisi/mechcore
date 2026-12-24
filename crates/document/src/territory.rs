@@ -340,6 +340,7 @@ mod tests {
     /// 300 metre flanks beyond the middle, inside a 720 by 620 metre map.
     #[test]
     fn the_standard_board() {
+        let _scope = CompiledCatalog::enter_scope(CompiledCatalog::test_reference());
         let territory = territory();
         assert_eq!(
             territory.main,
@@ -373,6 +374,7 @@ mod tests {
 
     #[test]
     fn tower_mapping_keeps_energy_tower_first_in_documents() {
+        let _scope = CompiledCatalog::enter_scope(CompiledCatalog::test_reference());
         assert_eq!(native_tower_index(false, 0).unwrap(), 0);
         assert_eq!(native_tower_index(false, 1).unwrap(), 1);
         assert_eq!(native_tower_index(true, 0).unwrap(), 1);

@@ -680,16 +680,22 @@ impl Region {
     /// A side's three regions, its main half first.
     pub const ALL: [Self; 3] = [Self::Main, Self::LeftFlank, Self::RightFlank];
 
-    /// Which region holds a position.
+    /// Which region holds a position, using `flank_min_y` from a [`crate::CompiledCatalog`]'s territory.
     #[must_use]
-    pub fn of(position: Position) -> Self {
-        if i64::from(position.y) < crate::territory::territory().left_flank.min_y {
+    pub const fn of_with_flank_min_y(position: Position, flank_min_y: i64) -> Self {
+        if (position.y as i64) < flank_min_y {
             Self::Main
         } else if position.x < 0 {
             Self::LeftFlank
         } else {
             Self::RightFlank
         }
+    }
+
+    /// Which region holds a position.
+    #[must_use]
+    pub fn of(position: Position) -> Self {
+        Self::of_with_flank_min_y(position, crate::territory::territory().left_flank.min_y)
     }
 
     /// Whether this region is one of the two flanks.
@@ -1154,7 +1160,7 @@ pub fn canonical_embedded_yaml(layout: Layout) -> Result<String, String> {
     crate::spelling::document(&value)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 mod recording_json {
     use super::*;
 
@@ -1179,6 +1185,8 @@ red:
 
     #[test]
     fn compact_explicit_build_and_signed_seed_preserve_release_order() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let input = layout();
         let json = canonical_json(&input).unwrap();
         assert!(json.starts_with(
@@ -1195,6 +1203,8 @@ red:
 
     #[test]
     fn only_canonical_executable_documents_are_admitted() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let mut input = layout();
         let json = canonical_json(&input).unwrap();
         for invalid in [

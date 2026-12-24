@@ -72,11 +72,9 @@ impl Table {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 fn table() -> &'static Table {
-    &CompiledCatalog::embedded()
-        .expect("embedded catalog loads")
-        .reactor_damage
+    &crate::CompiledCatalog::test_mechabellum().reactor_damage
 }
 
 /// The Lv1..Lv9 per-member reactor damage scores for a unit type ID.
@@ -140,7 +138,7 @@ pub const fn damage(blue: i64, red: i64) -> (i64, i64) {
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests {
     use super::{Survivor, damage, score, side_score, table};
 
@@ -162,6 +160,8 @@ mod tests {
     /// below are worked in.
     #[test]
     fn every_rate_is_a_quarter() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let table = table();
         for rate in [table.support, table.rebirth, table.team_changed] {
             assert_eq!(rate, 1 << 30);
@@ -170,6 +170,8 @@ mod tests {
 
     #[test]
     fn a_deployed_unit_scores_its_row() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         assert_eq!(score(deployed(FORTRESS)), Ok(350));
         assert_eq!(score(deployed(CRAWLER)), Ok(4));
     }
@@ -177,6 +179,8 @@ mod tests {
     /// A summoned Wasp scores a quarter of 17, floored.
     #[test]
     fn a_summoned_unit_scores_a_quarter_floored() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let summoned = Survivor {
             support: true,
             ..deployed(WASP)
@@ -193,6 +197,8 @@ mod tests {
     /// other way it did not come from its side's formations.
     #[test]
     fn a_controlled_unit_scores_a_quarter() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let controlled = Survivor {
             team_changed: true,
             ..deployed(FORTRESS)
@@ -209,6 +215,8 @@ mod tests {
     /// one that was reborn takes both cuts before the one floor.
     #[test]
     fn a_reborn_unit_scores_a_quarter() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let reborn = Survivor {
             reborn: true,
             ..deployed(FORTRESS)
@@ -232,6 +240,8 @@ mod tests {
     /// level reads the last.
     #[test]
     fn a_level_is_read_as_the_table_reads_it() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let unknown = Survivor {
             level: None,
             ..deployed(FORTRESS)
@@ -247,6 +257,8 @@ mod tests {
 
     #[test]
     fn one_side_with_survivors_damages_the_other() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let blue = side_score([deployed(FORTRESS), deployed(CRAWLER)]).unwrap();
         assert_eq!(blue, 354);
         assert_eq!(damage(blue, 0), (0, 354));
@@ -257,11 +269,15 @@ mod tests {
     /// takes the other's score.
     #[test]
     fn both_sides_with_survivors_damage_each_other() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         assert_eq!(damage(354, 17), (17, 354));
     }
 
     #[test]
     fn neither_side_with_survivors_damages_nothing() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         assert_eq!(side_score([]), Ok(0));
         assert_eq!(damage(0, 0), (0, 0));
     }

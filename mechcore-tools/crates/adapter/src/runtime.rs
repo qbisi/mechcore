@@ -1347,10 +1347,15 @@ fn drain_recording(
                         "capture emitted more than one recording header".into(),
                     );
                 }
-                match mechcore_mcfr::McfrWriter::create(
+                let catalog = match crate::capture::adapter_catalog() {
+                    Ok(catalog) => catalog,
+                    Err(error) => return Drained::Failed("mcfr_error", error),
+                };
+                let _ = &game_build;
+                match mechcore_mcfr::McfrWriter::create_with(
                     &arguments.output,
                     mechcore_mcfr::Producer::Game,
-                    &game_build,
+                    catalog,
                     &context,
                     &layout,
                 ) {

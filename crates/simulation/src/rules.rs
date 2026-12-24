@@ -696,9 +696,9 @@ impl SimulationConfig {
         })
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "mechabellum-tests"))]
     pub(crate) fn load() -> Result<Self> {
-        let doc = mechcore_document::CompiledCatalog::embedded().map_err(Error::new)?;
+        let doc = mechcore_document::CompiledCatalog::test_mechabellum();
         Self::from_build_catalog(&doc.raw)
     }
 }
@@ -880,9 +880,9 @@ impl UnitConfigs {
         Self::from_configs(configs)
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "mechabellum-tests"))]
     pub(crate) fn load() -> Result<Self> {
-        let doc = mechcore_document::CompiledCatalog::embedded().map_err(Error::new)?;
+        let doc = mechcore_document::CompiledCatalog::test_mechabellum();
         Self::from_build_catalog(&doc.raw)
     }
 
@@ -1783,12 +1783,15 @@ fn explosion_from_catalog(src: &bc::ExplosionConfig) -> ExplosionConfig {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests {
     use super::*;
 
     #[test]
     fn collision_radius_preserves_catalog_metres_and_rejects_off_grid_values() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         for (metres, millimetres) in [(0.0, 0), (0.001, 1), (4.125, 4_125)] {
             let radius = CollisionRadius::try_from(metres).unwrap();
             assert_eq!(radius.0, millimetres);
@@ -1800,8 +1803,16 @@ mod tests {
 
     #[test]
     fn si_values_quantize_to_the_internal_integer_grid() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let config = SimulationConfig::load().unwrap();
-        assert_eq!(config.game_build, mechcore_document::game_build());
+        assert_eq!(
+            config.game_build,
+            mechcore_document::CompiledCatalog::test_mechabellum()
+                .build
+                .as_str()
+        );
         assert_eq!(config.units.units.len(), 35);
         let arclight = config.units.get("arclight").unwrap();
         assert_eq!(arclight.collision_radius(), 9_000);
@@ -1820,6 +1831,9 @@ mod tests {
 
     #[test]
     fn formation_slot_size_is_required_whole_meter_data() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let marksman = UnitConfigs::load()
             .unwrap()
             .get("marksman")
@@ -1836,6 +1850,9 @@ mod tests {
 
     #[test]
     fn rvo_profile_is_required_and_inner_radius_cannot_exceed_outer_radius() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let marksman = UnitConfigs::load()
             .unwrap()
             .get("marksman")
@@ -1855,6 +1872,9 @@ mod tests {
 
     #[test]
     fn readable_rvo_priorities_preserve_native_q32_values() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let config = SimulationConfig::load().unwrap();
         let expected = [
             ("marksman", 25_769_803),
@@ -1891,6 +1911,9 @@ mod tests {
 
     #[test]
     fn p0_configs_preserve_path_and_topology_discriminants() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let config = SimulationConfig::load().unwrap();
         let rhino = config.units.get("rhino").unwrap();
         assert_eq!(rhino.formation.members, 1);
@@ -1925,6 +1948,9 @@ mod tests {
 
     #[test]
     fn projectile_target_offset_radius_is_zero_or_at_least_one_centimeter() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let config = SimulationConfig::load().unwrap();
         let mut stormcaller = config.units.get("stormcaller").unwrap().clone();
         for (radius, valid) in [(0.009, false), (0.01, true), (0.0, true)] {
@@ -1942,6 +1968,9 @@ mod tests {
 
     #[test]
     fn steel_ball_laser_damage_truncates_and_caps_the_native_multiplier_sequence() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let config = SimulationConfig::load().unwrap();
         let rules = config.units.get("steel_ball").unwrap();
         let stats = crate::data::Stats::of(rules).unwrap();
@@ -1962,6 +1991,9 @@ mod tests {
     /// unit that fires it.
     #[test]
     fn a_main_skill_the_kernel_cannot_fire_is_refused_by_unit() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let config = SimulationConfig::load().unwrap();
         for fired in [
             "marksman",
@@ -1979,6 +2011,9 @@ mod tests {
 
     #[test]
     fn group_fields_are_all_or_nothing_and_group_only() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let config = SimulationConfig::load().unwrap();
         let mut partial_group = config.units.get("wraith").unwrap().clone();
         partial_group.attack.weapons.allow_same_target = None;

@@ -1565,7 +1565,7 @@ impl Simulation {
 
     /// The selector, restricted to units. A test asks for one; the fight
     /// itself takes whatever stands nearest, buildings included.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "mechabellum-tests"))]
     pub(in crate::fight) fn select_normal_unit_target(
         &mut self,
         actor_id: u64,
@@ -1574,7 +1574,7 @@ impl Simulation {
         self.select_normal_unit_target_with_order(actor_id, &target_search_order, false)
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "mechabellum-tests"))]
     pub(in crate::fight) fn select_normal_unit_target_with_order(
         &mut self,
         actor_id: u64,
@@ -2606,7 +2606,7 @@ impl Simulation {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 mod cache_tests {
     use super::*;
 

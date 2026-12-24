@@ -116,18 +116,6 @@ impl MechEngine {
         Self { simulation }
     }
 
-    /// Transitional helper loading the compiled-in embedded catalog.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`crate::error::ErrorKind::Failed`] if the embedded catalog cannot load.
-    pub fn embedded() -> Result<Self> {
-        let simulation = SimulationCatalog::embedded()
-            .map(Arc::clone)
-            .map_err(|error| Error::failed(error.to_string()))?;
-        Ok(Self { simulation })
-    }
-
     /// Document catalog bound to this engine.
     #[must_use]
     pub fn catalog(&self) -> &Arc<CompiledCatalog> {

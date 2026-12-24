@@ -126,7 +126,7 @@ impl Plan {
 /// # Errors
 ///
 /// Returns an error when the JSON does not match [`Layout`], names a build other
-/// than `GAME_VERSION`, or violates any shared static layout rule.
+/// than the active pack's build, or violates any shared static layout rule.
 pub fn compile(value: &Value) -> Result<Plan, String> {
     match value.get("kind") {
         Some(Value::String(kind)) => require_layout_kind(Some(kind))?,
@@ -1384,7 +1384,7 @@ pub fn unit_footprint_with(
     rotated: bool,
 ) -> Option<(i64, i64)> {
     let (width, height) = catalog.resolve_unit_type(type_name)?.footprint?;
-    Some(if turned(rotated, position) {
+    Some(if rotated ^ catalog.region_of(position).is_flank() {
         (height, width)
     } else {
         (width, height)
@@ -1563,7 +1563,7 @@ fn validate_side_modifiers(side_name: &str, side: &Side) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests {
     use super::wears;
 
@@ -1573,6 +1573,8 @@ mod tests {
 
     #[test]
     fn a_unit_wears_what_its_card_and_the_item_allow() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         // Huge and ground, which Barrier's `mech_type: [7, 2]` asks.
         assert!(wears("fortress", 1, BARRIER).is_ok());
         // A wasp is neither.

@@ -454,12 +454,12 @@ fn attack_relation(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests {
     use super::*;
 
     fn preview_document(document: &[u8]) -> Result<DeploymentPreview> {
-        let catalog = crate::SimulationCatalog::embedded()?;
+        let catalog = crate::SimulationCatalog::test_mechabellum();
         let original = mechcore_document::parse_embedded_yaml(document).map_err(Error::new)?;
         let (layout_seed, layout) =
             crate::layout::compile_deployment(original.clone(), catalog, true)?;
@@ -469,6 +469,9 @@ mod tests {
 
     #[test]
     fn attack_forecasts_keep_locks_and_distinguish_walls_shields_and_crossing() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         // Wall geometry from the native line-of-fire fixture; the crate test
         // states its layout and never reads the recording fixture.
         let wall = b"kind: layout\nseed: 4242\nround: 1\nblue:\n  units:\n  - {name: marksman, index: 0, position: {x: -90, y: -90}}\n  constructions:\n  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}\nred:\n  units:\n  - {name: marksman, index: 0, position: {x: 170, y: -20}}\n";
@@ -557,6 +560,9 @@ mod tests {
 
     #[test]
     fn formation_graph_keeps_multiple_targets_ranges_and_reverse_edges() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let result = preview_document(MULTI.as_bytes()).unwrap();
         assert_eq!(result.tick, 0);
         let crawlers = result
@@ -595,6 +601,9 @@ mod tests {
 
     #[test]
     fn effective_properties_include_officer_effects_without_moving_members() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let base = preview_document(MULTI.as_bytes()).unwrap();
         let buffed = MULTI.replace(
             "blue:\n",
@@ -618,7 +627,7 @@ mod tests {
             b["attack_damage_ground"].as_i64().unwrap()
                 > a["attack_damage_ground"].as_i64().unwrap()
         );
-        let catalog = crate::SimulationCatalog::embedded().unwrap();
+        let catalog = crate::SimulationCatalog::test_mechabellum();
         let (_, layout) = crate::layout::compile_deployment(
             mechcore_document::parse_embedded_yaml(MULTI.as_bytes()).unwrap(),
             catalog,
@@ -646,6 +655,9 @@ mod tests {
 
     #[test]
     fn buildings_devices_and_overlapping_shields_keep_distinct_identities() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let input = b"kind: layout\nround: 1\nblue:\n  units: []\n  constructions:\n  - {name: anti_armor_turret, index: 7, position: {x: -100, y: -50}}\n  contraptions:\n  - {name: shield, index: 0, position: {x: 0, y: -150}}\n  - {name: shield, index: 1, position: {x: 0, y: -150}}\n  - {name: interceptor, index: 2, position: {x: 5, y: -105}}\n  - {name: missile, index: 3, position: {x: 200, y: -100}}\nred:\n  units:\n  - {name: rhino, index: 0, position: {x: 105, y: -55}}\n";
         let result = preview_document(input).unwrap();
         assert_eq!(result.seed_source, "layout");

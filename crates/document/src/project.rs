@@ -25,7 +25,7 @@ use crate::r#match::{Action, Offers, SideState, SkillTarget, State, TurnActions}
 /// Returns a malformed state or a side whose effects cannot be projected.
 pub fn read_state(bytes: &[u8]) -> Result<Layout, String> {
     let standalone = crate::standalone::StandaloneState::from_yaml_bytes(bytes)?;
-    let build = crate::economy::require_current_build(Some(standalone.effective_build()))?;
+    let build = crate::economy::require_current_build(standalone.build.as_deref())?;
     let crate::standalone::StandaloneBody::Round(round_body) = standalone.body else {
         return Err("state needs round >= 1".into());
     };
@@ -682,7 +682,7 @@ fn project_releases(state: &SideState, side_name: &str) -> Result<Vec<BattleSkil
         .collect()
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests {
     use super::*;
     use serde_json::json;
@@ -699,6 +699,8 @@ mod tests {
 
     #[test]
     fn legacy_record_pose_comes_from_the_round_opening_by_index() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let units = side().units;
         let as_state = |unit: &crate::layout::UnitPlacement| {
             yaml_serde::from_value::<crate::r#match::StateUnit>(yaml_serde::to_value(unit).unwrap())
@@ -736,7 +738,9 @@ mod tests {
 
     #[test]
     fn deployment_warns_for_historical_cloak_after_flank_movement() {
-        let economy = crate::economy::Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let mut opening = State {
             blue: SideState {
                 supply: 100_000,
@@ -805,7 +809,9 @@ mod tests {
 
     #[test]
     fn aerial_mode_history_warning_survives_canonical_order_and_stays_scoped() {
-        let economy = crate::economy::Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let mut opening = State {
             blue: SideState {
                 supply: 100_000,
@@ -891,7 +897,9 @@ mod tests {
 
     #[test]
     fn landed_wraith_extra_weapon_history_warning_stays_scoped() {
-        let economy = crate::economy::Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let opening = State {
             blue: SideState {
                 supply: 100_000,
@@ -970,6 +978,8 @@ mod tests {
 
     #[test]
     fn the_advance_team_joins_round_one_and_is_legacy_later() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let mut side = side();
         assign_sources(&mut side, 5, 1).unwrap();
         assert!(
@@ -996,6 +1006,8 @@ mod tests {
 
     #[test]
     fn deliveries_and_recoveries_keep_their_allocator_boundary() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let mut side = side();
         side.officers = vec![20029]; // Marksman Specialist delivers in round 2.
         assign_sources(&mut side, 6, 2).unwrap();
@@ -1019,19 +1031,28 @@ mod tests {
 
     #[test]
     fn standalone_state_accepts_public_header_loadout_and_shop() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let base_side = "random_state: [1, 2, 3, 4]\n  reactor_core: 4500\n  supply: 200\n  unlocked_units: [fang]\n  next_index: {unit: 1, contraption: 0}\n  units: []\n";
         let yaml = format!(
             "kind: state\nbuild: {}\nreinforce: false\nmax_round: 13\nmap_id: 1012\nseed: 42\nround: 3\nrandom_state: [5, 6, 7, 8]\nblue:\n  tech_loadout: full\n  shop: {{buys_remaining: 2, unlocks_remaining: 1, contraptions_remaining: 8}}\n  {base_side}red:\n  tech_loadout: {{}}\n  {base_side}",
-            crate::game_build()
+            crate::CompiledCatalog::test_mechabellum().build.as_str()
         );
-        let foreign = yaml.replacen(crate::game_build(), "another-version", 1);
+        let foreign = yaml.replacen(
+            crate::CompiledCatalog::test_mechabellum().build.as_str(),
+            "another-version",
+            1,
+        );
         let error = super::read_state(foreign.as_bytes()).unwrap_err();
         assert!(
             error.contains("unsupported game build another-version"),
             "{error}"
         );
         let layout = super::read_state(yaml.as_bytes()).unwrap();
-        assert_eq!(layout.game_build, crate::game_build());
+        assert_eq!(
+            layout.game_build,
+            crate::CompiledCatalog::test_mechabellum().build.as_str()
+        );
         assert_eq!(layout.map_id, Some(1012));
         assert_eq!(layout.seed, Some(42));
         assert_eq!(layout.round, 3);

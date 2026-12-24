@@ -10,7 +10,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -116,6 +116,83 @@ async function writeReplayFallbackIndex() {
   writeFileSync(join(DIST_DIR, 'replay-index.json'), JSON.stringify(payload));
 }
 
+function writePackBundle() {
+  const defaultPack = existsSync(join(REPO_ROOT, 'packs', 'mechabellum', 'pack.json'))
+    ? join(REPO_ROOT, 'packs', 'mechabellum')
+    : join(REPO_ROOT, 'packs', 'reference');
+  const packDir = resolve(process.env.MECHBENCH_PACK || process.env.MECHCORE_PACK || defaultPack);
+  const manifestRaw = readFileSync(join(packDir, 'pack.json'), 'utf8');
+  const manifest = JSON.parse(manifestRaw);
+  const dataDir = join(packDir, manifest.data_dir || 'data');
+  const readShard = (name) => JSON.parse(readFileSync(join(dataDir, name), 'utf8'));
+  const meta = readShard('meta.json');
+  const units = readShard('units.json');
+  const technologies = readShard('technologies.json');
+  const maps = readShard('maps.json');
+  const commanderSkills = readShard('commander_skills.json');
+  const equipments = readShard('equipments.json');
+  const officers = readShard('officers.json');
+  const reinforcements = readShard('reinforcements.json');
+
+  const catalog = {
+    schema_version: meta.schema_version,
+    build: meta.build,
+    constants: meta.constants,
+    bindings: meta.bindings,
+    units: units.units,
+    extra_reactor_scores: meta.extra_reactor_scores,
+    tower: meta.tower,
+    maps: maps.maps,
+    constructions: meta.constructions,
+    extra_constructions: meta.extra_constructions,
+    contraptions: meta.contraptions,
+    commander_skills: commanderSkills.commander_skills,
+    technologies: technologies.technologies,
+    equipments: equipments.equipments,
+    officers: officers.officers,
+    supply_reinforcement_officers: officers.supply_reinforcement_officers,
+    blueprints: meta.blueprints,
+    energy_tower_skills: meta.energy_tower_skills,
+    advance_teams: meta.advance_teams,
+    unit_reinforcements: reinforcements.unit_reinforcements,
+    opening: meta.opening,
+    reinforcements: reinforcements.reinforcements,
+  };
+
+  const compatDir = join(packDir, manifest.compat_dir || 'compat');
+  const retiredPath = join(compatDir, 'retired.json');
+  if (existsSync(retiredPath)) {
+    const retired = JSON.parse(readFileSync(retiredPath, 'utf8'));
+    const unitIds = new Set(catalog.unit_reinforcements.map((row) => row.id));
+    for (const row of retired.unit_reinforcements ?? []) {
+      if (unitIds.has(row.id)) {
+        throw new Error(`retired unit_reinforcement id ${row.id} duplicates an active entry`);
+      }
+      unitIds.add(row.id);
+      catalog.unit_reinforcements.push({ ...row, retired: true });
+    }
+    catalog.unit_reinforcements.sort((a, b) => a.id - b.id);
+    for (const section of ['officers', 'equipments', 'commander_skills']) {
+      for (const [name, spec] of Object.entries(retired[section] ?? {})) {
+        if (Object.hasOwn(catalog[section], name)) {
+          throw new Error(`retired ${section} entry '${name}' duplicates an active entry`);
+        }
+        catalog[section][name] = { ...spec, retired: true };
+      }
+    }
+  }
+
+  const outDir = join(DIST_DIR, 'pack');
+  mkdirSync(outDir, { recursive: true });
+  writeFileSync(join(outDir, 'pack.json'), manifestRaw);
+  writeFileSync(join(outDir, 'catalog.json'), JSON.stringify(catalog));
+  const aliasesPath = join(compatDir, 'aliases.json');
+  if (existsSync(aliasesPath)) {
+    writeFileSync(join(outDir, 'aliases.json'), readFileSync(aliasesPath, 'utf8'));
+  }
+  console.log(`Bundled runtime pack '${manifest.id}' (${catalog.build}) into ${outDir}`);
+}
+
 async function main() {
   run('pnpm', ['exec', 'tsc', '-b'], { cwd: WEB_DIR });
   run('pnpm', ['exec', 'vite', 'build', '--outDir', 'dist-pages'], {
@@ -156,6 +233,7 @@ async function main() {
     { cwd: REPO_ROOT },
   );
 
+  writePackBundle();
   await writeReplayFallbackIndex();
   console.log(`Static GitHub Pages bundle ready in ${DIST_DIR}`);
 }

@@ -1,4 +1,4 @@
-//! Unified compiled catalog for the active game build (`GAME_VERSION`).
+//! Unified compiled catalog for an explicitly loaded `ModPack`.
 //!
 //! All build-static document tables, entity specs, semantic bindings, and
 //! presentation metadata live in [`CompiledCatalog`] rather than in scattered
@@ -156,41 +156,18 @@ impl fmt::Debug for CompiledCatalog {
     }
 }
 
+/// RAII guard restoring the previous thread-local active [`CompiledCatalog`] on drop.
+#[cfg(any(test, feature = "mechabellum-tests"))]
+pub struct TestScopeGuard(ActiveCatalogGuard);
+
 impl CompiledCatalog {
-    /// Returns the process-wide embedded compiled catalog for `GAME_VERSION`.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if any embedded configuration table fails to parse or validate.
-    pub fn embedded() -> Result<&'static Arc<Self>, String> {
-        static EMBEDDED: OnceLock<Result<Arc<CompiledCatalog>, String>> = OnceLock::new();
-        EMBEDDED
-            .get_or_init(|| Self::load_embedded().map(Arc::new))
-            .as_ref()
-            .map_err(Clone::clone)
-    }
-
-    /// Returns the embedded historical entity alias table (`catalogs/aliases.json`).
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if `catalogs/aliases.json` fails schema validation.
-    pub fn aliases() -> Result<&'static AliasesCatalog, String> {
-        static ALIASES: OnceLock<Result<AliasesCatalog, String>> = OnceLock::new();
-        ALIASES
-            .get_or_init(AliasesCatalog::embedded)
-            .as_ref()
-            .map_err(Clone::clone)
-    }
-
-    /// Returns a reference to the single embedded catalog for `GAME_VERSION`.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the embedded catalog fails to load.
+    /// Pushes `catalog` as the active thread-local catalog until the returned
+    /// guard is dropped. Intended for test helpers.
+    #[cfg(any(test, feature = "mechabellum-tests"))]
     #[must_use]
-    pub fn current() -> &'static Self {
-        Self::embedded().unwrap_or_else(|error| panic!("embedded compiled catalog failed: {error}"))
+    pub fn enter_scope(catalog: &Arc<Self>) -> TestScopeGuard {
+        ACTIVE_CATALOGS.with(|stack| stack.borrow_mut().push(Arc::clone(catalog)));
+        TestScopeGuard(ActiveCatalogGuard)
     }
 
     /// Executes `f` with `catalog` bound as the active thread-local catalog for
@@ -204,27 +181,25 @@ impl CompiledCatalog {
         f()
     }
 
-    /// Returns the currently scoped [`CompiledCatalog`] on this thread, or
-    /// falls back to the embedded default catalog during the transitional
-    /// migration window.
+    /// Returns the currently scoped [`CompiledCatalog`] on this thread.
     ///
     /// # Errors
     ///
-    /// Returns an error if no scope is active and the embedded catalog fails to load.
+    /// Returns an error if no [`Self::scope`] is active on the current thread.
     pub fn active() -> Result<Arc<Self>, String> {
-        let scoped = ACTIVE_CATALOGS.with(|stack| stack.borrow().last().cloned());
-        if let Some(catalog) = scoped {
-            return Ok(catalog);
-        }
-        Self::embedded().map(Arc::clone)
+        ACTIVE_CATALOGS
+            .with(|stack| stack.borrow().last().cloned())
+            .ok_or_else(|| {
+                "no active ModPack catalog scoped: pass a CompiledCatalog or wrap in CompiledCatalog::scope"
+                    .to_owned()
+            })
     }
 
-    /// Runs `f` with a shared reference to the currently active catalog
-    /// (thread-local [`Self::scope`] if set, otherwise the embedded catalog).
+    /// Runs `f` with a shared reference to the currently scoped catalog.
     ///
     /// # Panics
     ///
-    /// Panics if no scope is active and the embedded catalog fails to load.
+    /// Panics if no [`Self::scope`] is active on the current thread.
     pub fn with_current<R>(f: impl FnOnce(&Self) -> R) -> R {
         let catalog = Self::active()
             .unwrap_or_else(|error| panic!("active compiled catalog failed: {error}"));
@@ -235,10 +210,57 @@ impl CompiledCatalog {
     ///
     /// # Errors
     ///
-    /// Returns an error if the active catalog fails to load or if `f` returns an error.
+    /// Returns an error if no scope is active or if `f` returns an error.
     pub fn try_with_current<R>(f: impl FnOnce(&Self) -> Result<R, String>) -> Result<R, String> {
         let catalog = Self::active()?;
         f(&catalog)
+    }
+
+    /// Loads and caches the synthetic `packs/reference` `ModPack` for tests.
+    #[cfg(test)]
+    pub(crate) fn test_reference() -> &'static Arc<Self> {
+        static REFERENCE: OnceLock<Arc<CompiledCatalog>> = OnceLock::new();
+        REFERENCE.get_or_init(|| {
+            let dir =
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
+            Arc::new(Self::load_pack(dir).expect("packs/reference loads"))
+        })
+    }
+
+    /// Loads and caches the external `packs/mechabellum` `ModPack` for opt-in
+    /// compatibility and regression tests (`--features mechabellum-tests`).
+    ///
+    /// # Panics
+    ///
+    /// Panics if `packs/mechabellum` is unavailable or invalid.
+    #[cfg(feature = "mechabellum-tests")]
+    #[must_use]
+    pub fn test_mechabellum() -> &'static Arc<Self> {
+        static MECHABELLUM: OnceLock<Arc<CompiledCatalog>> = OnceLock::new();
+        MECHABELLUM.get_or_init(|| {
+            let dir =
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum");
+            Arc::new(Self::load_pack(dir).expect("packs/mechabellum loads"))
+        })
+    }
+
+    /// Resolves which deployment [`crate::Region`] holds `position` under this catalog's territory.
+    #[must_use]
+    pub const fn region_of(&self, position: crate::Position) -> crate::Region {
+        crate::Region::of_with_flank_min_y(position, self.territory.territory.left_flank.min_y)
+    }
+
+    /// Returns a deployment [`crate::Region`]'s rectangle `((min_x, min_y), (max_x, max_y))`
+    /// in side-local metres under this catalog's territory.
+    #[must_use]
+    pub const fn region_bounds(&self, region: crate::Region) -> ((i64, i64), (i64, i64)) {
+        let territory = &self.territory.territory;
+        let rect = match region {
+            crate::Region::Main => &territory.main,
+            crate::Region::LeftFlank => &territory.left_flank,
+            crate::Region::RightFlank => &territory.right_flank,
+        };
+        ((rect.min_x, rect.min_y), (rect.max_x, rect.max_y))
     }
 
     /// Validates that an optional document `build` / `game_build` targets this
@@ -481,19 +503,6 @@ impl CompiledCatalog {
         round: Option<i32>,
     ) -> Result<crate::project::ProjectedLayout, String> {
         Self::scope(self, || crate::project::match_layout_bytes(bytes, round))
-    }
-
-    /// Builds a fresh [`CompiledCatalog`] from the build's embedded JSON shards.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the embedded catalog fails to parse or fails cross-table validation.
-    pub fn load_embedded() -> Result<Self, String> {
-        let raw = Arc::new(BuildCatalog::embedded()?);
-        let aliases = AliasesCatalog::embedded()?;
-        let fingerprint = crate::pack::compute_fingerprint(&raw)?;
-        let version = raw.build.clone();
-        Self::from_parts(raw, "mechabellum".to_owned(), version, fingerprint, aliases)
     }
 
     /// Loads and compiles a [`ModPack`](crate::ModPack) directory at runtime.
@@ -1271,11 +1280,11 @@ impl CompiledCatalog {
 }
 
 /// Returns the cached lossless [`BuildCatalog`] JSON for the requested `build`
-/// (defaulting to `GAME_VERSION` when `None`).
+/// (defaulting to the active pack's build when `None`).
 ///
 /// # Errors
 ///
-/// Fails closed if `build` mismatches `GAME_VERSION` or serialization fails.
+/// Fails closed if `build` mismatches the active pack's build or serialization fails.
 pub fn catalog_json(build: Option<&str>) -> Result<serde_json::Value, String> {
     let catalog = CompiledCatalog::active()?;
     catalog.require_build(build)?;
@@ -1283,13 +1292,98 @@ pub fn catalog_json(build: Option<&str>) -> Result<serde_json::Value, String> {
 }
 
 #[cfg(test)]
+mod reference_pack_tests {
+    use super::*;
+    use crate::build_catalog::SCHEMA_VERSION;
+    use crate::reactor_damage::Survivor;
+
+    #[test]
+    fn active_fails_closed_without_a_scope() {
+        let err = CompiledCatalog::active().unwrap_err();
+        assert!(err.contains("no active ModPack catalog scoped"), "{err}");
+    }
+
+    #[test]
+    fn reference_pack_catalog_json_layout_economy_experience_and_opening_work() {
+        let catalog = CompiledCatalog::test_reference();
+        assert_eq!(catalog.pack_id, "reference");
+        assert_eq!(catalog.build, "1.0.0");
+        assert_eq!(catalog.units.len(), 6);
+        assert_eq!(catalog.constructions.len(), 1);
+        assert_eq!(catalog.contraptions.len(), 3);
+        assert_eq!(
+            catalog.region_of(crate::Position { x: 0, y: -120 }),
+            crate::Region::Main
+        );
+        assert_eq!(
+            catalog.region_of(crate::Position { x: -320, y: 100 }),
+            crate::Region::LeftFlank
+        );
+        assert_eq!(
+            catalog.region_of(crate::Position { x: 320, y: 100 }),
+            crate::Region::RightFlank
+        );
+
+        let exported = CompiledCatalog::scope(catalog, || catalog_json(None))
+            .expect("export reference catalog");
+        assert_eq!(exported["schema_version"], SCHEMA_VERSION);
+        assert_eq!(exported["build"], "1.0.0");
+        assert!(!exported.as_object().unwrap().contains_key("version"));
+        assert!(CompiledCatalog::scope(catalog, || catalog_json(Some("0.0.0"))).is_err());
+
+        let parsed: BuildCatalog =
+            serde_json::from_value(exported).expect("reference catalog round-trips");
+        assert_eq!(parsed.units.len(), 6);
+
+        let layout = catalog
+            .parse_layout_yaml(
+                br"kind: layout
+round: 1
+seed: 77
+blue:
+  officers: [supply_officer]
+  units:
+  - {name: sniper, index: 0, position: {x: 0, y: -120}}
+red:
+  units:
+  - {name: trooper, index: 0, position: {x: 5, y: -120}}
+",
+            )
+            .expect("reference layout parses and compiles");
+        let yaml = catalog
+            .canonical_layout_yaml(&layout)
+            .expect("canonical layout yaml");
+        assert!(yaml.contains("sniper"));
+        assert!(yaml.contains("trooper"));
+
+        assert!(catalog.experience_full("sniper", 1).is_some());
+        let sniper_id = u32::try_from(catalog.unit_id_from_type("sniper").unwrap()).unwrap();
+        let score = catalog
+            .reactor_damage_score(Survivor {
+                unit_type: sniper_id,
+                level: Some(1),
+                support: false,
+                reborn: false,
+                team_changed: false,
+            })
+            .expect("sniper reactor score");
+        assert!(score > 0);
+
+        let maps = catalog.opening_maps();
+        assert_ne!(maps, [] as [i32; 0]);
+        assert!(catalog.opening_reactor_core(maps[0], 0).is_ok());
+        assert!(catalog.opening_max_round(maps[0]).is_ok());
+    }
+}
+
+#[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests {
     use super::*;
     use crate::build_catalog::SCHEMA_VERSION;
 
     #[test]
     fn compiled_catalog_covers_all_player_presentation_and_semantic_bindings() {
-        let catalog = CompiledCatalog::embedded().unwrap();
+        let catalog = CompiledCatalog::test_mechabellum();
         assert_eq!(catalog.units.len(), 35);
         assert_eq!(catalog.constructions.len(), 3);
         assert_eq!(catalog.contraptions.len(), 3);
@@ -1307,13 +1401,15 @@ mod tests {
 
     #[test]
     fn exported_catalog_json_matches_build_catalog_without_rev() {
+        let catalog = CompiledCatalog::test_mechabellum();
+        let _scope = CompiledCatalog::enter_scope(catalog);
         let value = catalog_json(None).expect("catalog builds cleanly");
         let obj = value.as_object().expect("catalog is a JSON object");
 
         // No mechcore git revision / version field.
         assert!(!obj.contains_key("version"));
         assert_eq!(value["schema_version"], SCHEMA_VERSION);
-        assert_eq!(value["build"], crate::game_build());
+        assert_eq!(value["build"], catalog.build);
         assert_eq!(value["constants"]["tick_rate"], 20);
         assert_eq!(value["constants"]["max_fight_ticks"], 2360);
 

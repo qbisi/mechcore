@@ -561,19 +561,13 @@ mod tests {
         assert!(!compiled.is_known_unit_name("marksman"));
     }
 
+    #[cfg(feature = "mechabellum-tests")]
     #[test]
-    fn loads_and_compiles_mechabellum_pack_matching_embedded() {
-        let pack = ModPack::load_dir(repo_packs_dir().join("mechabellum"))
-            .expect("mechabellum pack loads cleanly");
-        let embedded = BuildCatalog::embedded().expect("embedded catalog");
-        assert_eq!(*pack.catalog, embedded);
-        assert_eq!(
-            pack.aliases,
-            AliasesCatalog::embedded().expect("embedded aliases")
-        );
-        let compiled = pack.compile().expect("mechabellum pack compiles cleanly");
+    fn loads_and_compiles_mechabellum_pack() {
+        let compiled = CompiledCatalog::test_mechabellum();
         assert_eq!(compiled.pack_id, "mechabellum");
-        assert_eq!(compiled.build, crate::economy::game_build());
+        assert_ne!(compiled.build, "");
+        assert_eq!(compiled.units.len(), 35);
     }
 
     #[test]

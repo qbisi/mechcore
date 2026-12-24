@@ -1,3 +1,5 @@
+#![cfg(feature = "mechabellum-tests")]
+
 use std::{fs, path::PathBuf, sync::atomic::AtomicBool};
 
 use mechcore_mcfr::{
@@ -9,7 +11,7 @@ use mechcore_simulation::Parallelism;
 use mechcore_simulation::{Record, SimulationCatalog, SimulationOptions, simulate};
 
 fn catalog() -> &'static SimulationCatalog {
-    SimulationCatalog::embedded().unwrap()
+    SimulationCatalog::test_mechabellum()
 }
 
 fn fixture() -> PathBuf {
@@ -32,6 +34,9 @@ fn simulate_fixture(
 
 #[test]
 fn simulate_validates_layout_before_normalization_and_supports_cancel() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let mut layout = fixture_layout();
     let from_external = simulate(
         catalog(),
@@ -77,10 +82,13 @@ fn simulate_validates_layout_before_normalization_and_supports_cancel() {
 
 #[test]
 fn marksman_vs_arclight_runs_to_a_readable_terminal_result() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let directory = tempfile::tempdir().unwrap();
     let output = directory.path().join("fight.mcfr");
     let result = simulate_fixture(Record::File(&output), Some(7)).unwrap();
-    assert_eq!(result.game_build, mechcore_document::game_build());
+    assert_eq!(result.game_build, catalog().build());
     assert_eq!(result.seed, 7);
     assert_eq!(result.seed_source, "external");
     assert_eq!(result.end_reason, "natural_module_drain");
@@ -91,7 +99,7 @@ fn marksman_vs_arclight_runs_to_a_readable_terminal_result() {
     assert!(!result.draw);
 
     let reader = McfrReader::open(&output).unwrap();
-    assert_eq!(reader.game_build(), mechcore_document::game_build());
+    assert_eq!(reader.game_build(), catalog().build());
     assert_eq!(reader.hashes(), &result.hashes);
     assert_eq!(
         Some(reader.file_size_bytes()),
@@ -117,6 +125,9 @@ fn marksman_vs_arclight_runs_to_a_readable_terminal_result() {
 /// the reader that takes either cannot tell them apart.
 #[test]
 fn a_fight_kept_in_memory_reads_as_its_recording() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let directory = tempfile::tempdir().unwrap();
     let output = directory.path().join("fight.mcfr");
     let written = simulate_fixture(Record::File(&output), Some(7)).unwrap();
@@ -150,6 +161,9 @@ fn a_fight_kept_in_memory_reads_as_its_recording() {
 
 #[test]
 fn generated_seed_is_reported_and_replayable() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let generated = simulate_fixture(Record::Hash, None).unwrap();
     assert_eq!(generated.seed_source, "generated");
     assert_eq!(generated.output, None);
@@ -159,6 +173,9 @@ fn generated_seed_is_reported_and_replayable() {
 
 #[test]
 fn layout_seed_is_used_and_external_seed_overrides_it() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let mut layout = fixture_layout();
     layout.seed = Some(-17);
 
@@ -185,6 +202,9 @@ fn layout_seed_is_used_and_external_seed_overrides_it() {
 
 #[test]
 fn the_zero_seed_sentinel_is_refused_from_either_source() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let mut layout = fixture_layout();
     layout.seed = Some(0);
     assert!(
@@ -222,6 +242,9 @@ fn memory(layout: &str) -> mechcore_mcfr::MemoryRecording {
 
 #[test]
 fn immediate_production_follows_every_deployed_id() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let fight = memory(
         r"kind: layout
 round: 1
@@ -269,6 +292,9 @@ red:
 
 #[test]
 fn intercepted_acid_keeps_the_skill_as_periodic_damage_source() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let fight = memory(
         r"kind: layout
 round: 1
@@ -334,6 +360,9 @@ red:
 
 #[test]
 fn an_ignited_oil_keeps_its_original_side_and_the_direct_igniter() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let fight = memory(
         r"kind: layout
 round: 3
@@ -433,6 +462,9 @@ fn stream_and_read(layout: &str) -> mechcore_simulation::Observation {
 
 #[test]
 fn simultaneous_missiles_use_projectile_ids_even_when_deployment_order_is_reversed() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let observation = stream_and_read(
         r"kind: layout
 round: 1
@@ -466,6 +498,9 @@ red:
 
 #[test]
 fn capture_drops_the_formation_without_creating_a_recorder_formation() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let observation = stream_and_read(
         r"kind: layout
 round: 1
@@ -499,6 +534,9 @@ red:
 
 #[test]
 fn wall_slots_and_skill_effect_geometry_are_independent_of_runtime_order_and_scatter() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let fight = memory(
         r"kind: layout
 round: 1
@@ -546,6 +584,9 @@ red:
 
 #[test]
 fn a_summon_killed_by_its_landing_has_no_live_row_but_keeps_its_original_health() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let observation = stream_and_read(
         r"kind: layout
 round: 3
@@ -582,6 +623,9 @@ red:
 
 #[test]
 fn a_slot_permutation_fails_comparison_even_if_the_timeline_hash_matches() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let layout = br"kind: layout
 round: 1
 blue:
@@ -637,6 +681,9 @@ red:
 #[test]
 fn prepared_search_parallel_matches_serial_when_turned_unit_regains_life_priority() {
     use std::sync::{Arc, atomic::AtomicUsize};
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
 
     // An EMP'd Steel Ball with Fortified Target Lock is prepared at tick 61
     // start while life_priority is disabled, then turned by Hackers in

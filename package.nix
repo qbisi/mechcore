@@ -21,9 +21,8 @@ rustPlatform.buildRustPackage {
     fileset = lib.fileset.unions [
       ./Cargo.toml
       ./Cargo.lock
-      ./GAME_VERSION
       ./crates
-      ./packs
+      ./packs/reference
       ./scripts/arena
     ];
   };

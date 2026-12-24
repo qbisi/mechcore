@@ -2,6 +2,9 @@ use super::*;
 
 #[test]
 fn target_quadtree_twentieth_insert_reverses_old_child_ordinals() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let positions = [
         (-100 * Q32_ONE, -100 * Q32_ONE),
         (100 * Q32_ONE, -100 * Q32_ONE),
@@ -37,6 +40,9 @@ fn target_quadtree_twentieth_insert_reverses_old_child_ordinals() {
 
 #[test]
 fn target_quadtree_queries_parent_straddlers_before_children() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let mut tree = TargetActorQuadtree::new();
     tree.insert(unit_target(1), 0, 0, 1_000);
     for id in 2..=20 {
@@ -48,6 +54,9 @@ fn target_quadtree_queries_parent_straddlers_before_children() {
 
 #[test]
 fn target_quadtree_reinserts_a_moved_child_element_in_native_order() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let mut tree = TargetActorQuadtree::new();
     for id in 1..=20 {
         tree.insert(unit_target(id), -100 * Q32_ONE, -100 * Q32_ONE, 0);
@@ -61,6 +70,9 @@ fn target_quadtree_reinserts_a_moved_child_element_in_native_order() {
 
 #[test]
 fn normal_target_score_uses_strict_minimum_and_maximum_range_edges() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let distance_q32 = 20_i64 << 32;
     let score = |min_range_q32, max_range_q32| {
         full_rotation_score_from_distance_and_angle_q32(
@@ -82,6 +94,9 @@ fn normal_target_score_uses_strict_minimum_and_maximum_range_edges() {
 
 #[test]
 fn normal_target_score_adds_raw_distance_after_weighted_term() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let distance_q32 = 20_i64 << 32;
     let angle_q32 = 50_i64 << 32;
     let angle_score_q32 = q32_mul(angle_q32, TARGET_SCORE_ANGLE_FACTOR_Q32);
@@ -109,6 +124,9 @@ fn normal_target_score_adds_raw_distance_after_weighted_term() {
 /// are the candidate's own.
 #[test]
 fn a_distance_score_offset_moves_only_the_distance_score() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let distance_q32 = 174_i64 << 32;
     let score = |offset_q32| {
         full_rotation_score_from_distance_and_angle_q32(
@@ -131,6 +149,9 @@ fn a_distance_score_offset_moves_only_the_distance_score() {
 
 #[test]
 fn rotation_window_wraps_through_zero_and_tolerates_43_raw() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let degrees = |value: i64| value << 32;
     assert!(is_in_range_rotation(
         degrees(305),
@@ -167,6 +188,9 @@ fn rotation_window_wraps_through_zero_and_tolerates_43_raw() {
 
 #[test]
 fn a_candidate_in_range_outside_the_rotation_window_takes_the_range_penalty() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     // A turret pointing north-west at 315 degrees, with a window of 20 either
     // side: one candidate at about 309 degrees, one at 270.
     let score = |x: i64, z: i64, window| {
@@ -185,6 +209,9 @@ fn a_candidate_in_range_outside_the_rotation_window_takes_the_range_penalty() {
 
 #[test]
 fn a_window_is_checked_only_between_angle0_and_angle360() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let score = |rotation: i64, window| {
         TargetScorer::new(0, 0, 0, rotation << 32, 0, 115_000, window)
             .score(-50 << 32, 0, 0, 0, None)
@@ -204,6 +231,9 @@ fn a_window_is_checked_only_between_angle0_and_angle360() {
 
 #[test]
 fn normal_selector_split_query_remains_order_independent_for_a_unique_best() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let config = SimulationConfig::load().unwrap();
     let mut placements = vec![placement(0, "rhino", 0, 0, -100)];
     placements.extend(
@@ -216,6 +246,9 @@ fn normal_selector_split_query_remains_order_independent_for_a_unique_best() {
 
 #[test]
 fn normal_selector_refuses_a_building_best_candidate() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(
         1,
@@ -241,6 +274,9 @@ fn normal_selector_refuses_a_building_best_candidate() {
 
 #[test]
 fn fight_skill_adopts_a_selected_building_and_enters_moving() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(
         1,
@@ -312,6 +348,9 @@ fn fight_skill_adopts_a_selected_building_and_enters_moving() {
 
 #[test]
 fn normal_selector_keeps_the_first_native_quadtree_candidate_on_equal_score() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(
         1,
@@ -332,6 +371,9 @@ fn normal_selector_keeps_the_first_native_quadtree_candidate_on_equal_score() {
 
 #[test]
 fn normal_selector_scores_the_start_of_tick_snapshot() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(
         1,
@@ -366,6 +408,9 @@ fn normal_selector_scores_the_start_of_tick_snapshot() {
 
 #[test]
 fn fight_skill_selector_scores_the_weapon_rotation_instead_of_the_root_body() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(
         1,
@@ -400,6 +445,9 @@ fn fight_skill_selector_scores_the_weapon_rotation_instead_of_the_root_body() {
 
 #[test]
 fn same_tick_target_death_scores_live_candidate_positions() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(
         1,
@@ -463,6 +511,9 @@ fn same_tick_target_death_scores_live_candidate_positions() {
 
 #[test]
 fn the_selector_answers_a_tower_once_no_enemy_unit_is_left() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     // `SkillAttackableChecker.Check` on the tick the last enemy unit falls
     // searches again and is answered with one of that team's towers.
     let config = SimulationConfig::load().unwrap();
@@ -498,6 +549,9 @@ fn the_selector_answers_a_tower_once_no_enemy_unit_is_left() {
 
 #[test]
 fn score_cutoffs_preserve_distance_and_every_strict_improvement() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let turn = 360 * Q32_ONE;
     for rotation in [-turn, -43, 0, 43, turn / 2, turn - 43, turn, turn + 44] {
         let scorer = TargetScorer::new(
@@ -528,6 +582,9 @@ fn score_cutoffs_preserve_distance_and_every_strict_improvement() {
 
 #[test]
 fn visible_candidates_may_beat_only_the_fallback() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let mut scoring = Scoring::default();
     scoring.consider(unit_target(1), 100, false);
     assert_eq!(scoring.cutoff(true), None);

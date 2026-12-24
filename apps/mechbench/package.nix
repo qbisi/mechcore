@@ -80,8 +80,7 @@ rustPlatform.buildRustPackage {
     root = ../..;
     fileset = lib.fileset.unions [
       ../../Cargo.toml
-      ../../GAME_VERSION
-      ../../packs
+      ../../packs/reference
       ../../crates/document
       ../../crates/mcfr
       ../../crates/simulation

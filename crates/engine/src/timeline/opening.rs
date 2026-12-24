@@ -290,7 +290,7 @@ pub fn opening_from_layout(
                 continue;
             };
             let level = unit.level.unwrap_or(1);
-            let stance = placement_stance(team, unit.position, extents, level);
+            let stance = placement_stance_with(catalog, team, unit.position, extents, level);
             let origin = match unit.source {
                 UnitSource::Legacy => OpeningOrigin::Legacy,
                 UnitSource::Delivered => OpeningOrigin::Delivered,
@@ -302,7 +302,9 @@ pub fn opening_from_layout(
                 let prev_pos = unit.record_position.unwrap_or(unit.position);
                 let prev_rot = unit.record_rotated.unwrap_or(rotated);
                 unit_footprint_with(catalog, &unit.type_name, prev_pos, prev_rot)
-                    .map(|prev_extents| placement_stance(team, prev_pos, prev_extents, level))
+                    .map(|prev_extents| {
+                        placement_stance_with(catalog, team, prev_pos, prev_extents, level)
+                    })
                     .filter(|prev| !prev.same_pose(stance))
             } else {
                 None
@@ -804,7 +806,8 @@ fn unit_stance(catalog: &CompiledCatalog, team: u32, unit: &StateUnit) -> Option
     let position = unit.position?;
     let rotated = unit.rotated.unwrap_or(false);
     let extents = unit_footprint_with(catalog, &unit.type_name, position, rotated)?;
-    Some(placement_stance(
+    Some(placement_stance_with(
+        catalog,
         team,
         position,
         extents,
@@ -813,9 +816,10 @@ fn unit_stance(catalog: &CompiledCatalog, team: u32, unit: &StateUnit) -> Option
 }
 
 /// Computes a formation's world-space [`Stance`] in centimetres and tenths of a
-/// degree. Red's coordinates turn half a turn around the origin.
+/// degree against an explicit [`CompiledCatalog`].
 #[must_use]
-pub fn placement_stance(
+pub fn placement_stance_with(
+    catalog: &CompiledCatalog,
     team: u32,
     position: Position,
     (width, depth): (i64, i64),
@@ -824,7 +828,7 @@ pub fn placement_stance(
     let turn = if team == 0 { 100 } else { -100 };
     let x = i64::from(position.x) * turn;
     let z = i64::from(position.y) * turn;
-    let facing = match Region::of(position) {
+    let facing = match catalog.region_of(position) {
         Region::Main if team == 0 => 0,
         Region::Main => 1800,
         _ if x < 0 => 900,
@@ -840,7 +844,21 @@ pub fn placement_stance(
     }
 }
 
-#[cfg(test)]
+/// Computes a formation's world-space [`Stance`] in centimetres and tenths of a
+/// degree. Red's coordinates turn half a turn around the origin.
+#[must_use]
+pub fn placement_stance(
+    team: u32,
+    position: Position,
+    (width, depth): (i64, i64),
+    level: i32,
+) -> Stance {
+    CompiledCatalog::with_current(|catalog| {
+        placement_stance_with(catalog, team, position, (width, depth), level)
+    })
+}
+
+#[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests {
     use super::*;
     use mechcore_document::{
@@ -858,7 +876,8 @@ mod tests {
     #[test]
     #[allow(clippy::too_many_lines)]
     fn match_opening_tracks_net_buys_moves_upgrades_skills_recoveries_and_contraptions() {
-        let catalog = CompiledCatalog::embedded().unwrap();
+        let catalog = CompiledCatalog::test_mechabellum();
+        let _scope = CompiledCatalog::enter_scope(catalog);
         let shop = Allowances {
             buys_remaining: 5,
             unlocks_remaining: 2,
@@ -1110,7 +1129,8 @@ mod tests {
 
     #[test]
     fn standalone_layout_degrades_gracefully_preserving_source_and_record_pose() {
-        let catalog = CompiledCatalog::embedded().unwrap();
+        let catalog = CompiledCatalog::test_mechabellum();
+        let _scope = CompiledCatalog::enter_scope(catalog);
         let layout = mechcore_document::parse_embedded_yaml(
             br"
 kind: layout
@@ -1141,7 +1161,8 @@ red:
 
     #[test]
     fn moving_back_to_opening_pose_leaves_no_moved_from_marker() {
-        let catalog = CompiledCatalog::embedded().unwrap();
+        let catalog = CompiledCatalog::test_mechabellum();
+        let _scope = CompiledCatalog::enter_scope(catalog);
         let shop = Allowances {
             buys_remaining: 2,
             unlocks_remaining: 1,

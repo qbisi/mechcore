@@ -1,7 +1,11 @@
+#![cfg(feature = "mechabellum-tests")]
 use std::{fs, path::PathBuf, process::Command};
 
 #[test]
 fn verify_reports_shared_compiler_summary() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let directory = tempfile::tempdir().unwrap();
     let layout = directory.path().join("layout.yaml");
     fs::write(
@@ -50,6 +54,9 @@ red:
 
 #[test]
 fn verify_rejects_the_zero_seed_sentinel() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let directory = tempfile::tempdir().unwrap();
     let layout = directory.path().join("layout.yaml");
     fs::write(
@@ -84,6 +91,9 @@ fn verify_rejects_the_zero_seed_sentinel() {
 
 #[test]
 fn verify_rejects_contraptions_in_formations() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let directory = tempfile::tempdir().unwrap();
     let layout = directory.path().join("layout.yaml");
     fs::write(
@@ -127,6 +137,9 @@ red:
 fn verify_reads_a_batch_of_paths_from_standard_input() {
     use std::io::Write;
     use std::process::Stdio;
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
 
     let directory = tempfile::tempdir().unwrap();
     let good = directory.path().join("good.yaml");
@@ -179,6 +192,9 @@ red:
 /// is the shell's job rather than this command's.
 #[test]
 fn verify_refuses_a_directory_by_saying_what_to_name() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let directory = tempfile::tempdir().unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_mechcore"))
         .env(
@@ -199,6 +215,9 @@ fn verify_refuses_a_directory_by_saying_what_to_name() {
 
 #[test]
 fn format_emits_canonical_defaults_and_supports_in_place_write() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let directory = tempfile::tempdir().unwrap();
     let layout = directory.path().join("layout.yaml");
     fs::write(
@@ -258,6 +277,9 @@ red:
 /// Research headers survive both output modes and a second formatting pass.
 #[test]
 fn format_preserves_layout_and_fight_comment_headers() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let directory = tempfile::tempdir().unwrap();
     for kind in ["layout", "fight"] {
         let header = if kind == "layout" {
@@ -331,6 +353,9 @@ fn format_preserves_layout_and_fight_comment_headers() {
 
 #[test]
 fn diff_compares_normalized_fields() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let directory = tempfile::tempdir().unwrap();
     let left = directory.path().join("left.yaml");
     let right = directory.path().join("right.yaml");
@@ -403,6 +428,9 @@ fn mechcore(arguments: &[&std::ffi::OsStr]) -> (Option<i32>, serde_json::Value, 
 
 #[test]
 fn fight_to_layout_reads_the_starting_position_without_running_the_fight() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let directory = tempfile::tempdir().unwrap();
     let input = directory.path().join("fight.yaml");
     let output = directory.path().join("layout.yaml");
@@ -456,6 +484,9 @@ fn fight_to_layout_reads_the_starting_position_without_running_the_fight() {
 /// does not take is refused by naming the kind.
 #[test]
 fn the_kind_is_read_from_the_content_and_an_unsupported_pair_names_it() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let directory = tempfile::tempdir().unwrap();
     let layout =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/marksman-vs-arclight.yaml");
@@ -540,6 +571,9 @@ fn the_kind_is_read_from_the_content_and_an_unsupported_pair_names_it() {
 /// SQLite quoting, strings, comments, CTEs and windows survive SQL formatting.
 #[test]
 fn format_sql_preserves_sqlite_results_and_is_idempotent() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("fight.yaml");
     let sql = r#"-- SELECT and FROM here are a comment
@@ -683,6 +717,9 @@ fn verify_doc(path: &std::path::Path) -> (bool, serde_json::Value) {
 #[test]
 #[allow(clippy::too_many_lines)]
 fn format_expanded_writes_mapping_loadout_and_round_trips_compact() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let directory = tempfile::tempdir().unwrap();
     let run_ok = |args: &[&str]| -> String {
         let out = Command::new(env!("CARGO_BIN_EXE_mechcore"))
@@ -798,6 +835,9 @@ fn format_expanded_writes_mapping_loadout_and_round_trips_compact() {
 
 #[test]
 fn partial_and_opening_match_documents_verify() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let directory = tempfile::tempdir().unwrap();
     let full_path = simple_arena_match(
         directory.path(),
@@ -851,6 +891,9 @@ fn partial_and_opening_match_documents_verify() {
 
 #[test]
 fn final_result_verifies_the_last_fight_without_a_next_state() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let directory = tempfile::tempdir().unwrap();
     let base_path = simple_arena_match(
         directory.path(),
@@ -940,6 +983,9 @@ fn final_result_verifies_the_last_fight_without_a_next_state() {
 
 #[test]
 fn removed_commands_are_refused_as_usage() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let directory = tempfile::tempdir().unwrap();
     let layout = directory.path().join("layout.yaml");
     fs::write(

@@ -7,6 +7,13 @@ description = "Deterministic Mechabellum simulator and recording toolkit"
 homepage = "https://github.com/qbisi/mechcore"
 repository = "https://github.com/qbisi/mechcore"
 
+[features]
+default = []
+mechabellum-tests = [
+    "mechcore-document/mechabellum-tests",
+    "mechcore-engine/mechabellum-tests",
+]
+
 [dependencies]
 arrow-array.workspace = true
 arrow-schema.workspace = true

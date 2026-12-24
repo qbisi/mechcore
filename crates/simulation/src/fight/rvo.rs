@@ -8,7 +8,7 @@
 //! state; private native RVO buffers are neither replay inputs nor capture
 //! requirements.
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 use std::collections::BTreeMap;
 
 use mechcore_document::fixed::q32_raw_mul as q32_mul;
@@ -501,7 +501,7 @@ impl<'a, 'w> NativeQuadtree<'a, 'w> {
         max_speed
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "mechabellum-tests"))]
     fn query(&self, agent: &AgentInput) -> Vec<&'a AgentInput> {
         let (neighbours, count) = self.query_neighbours(agent);
         neighbours[..count]
@@ -668,7 +668,7 @@ struct VelocityObstacle {
     circle_center: FixedVec2,
     radius: i64,
     scale: i64,
-    #[cfg(test)]
+    #[cfg(all(test, feature = "mechabellum-tests"))]
     weight_factor: i64,
     colliding: bool,
     has_nan: bool,
@@ -744,7 +744,7 @@ impl VelocityObstacle {
                 circle_center,
                 radius: 0,
                 scale,
-                #[cfg(test)]
+                #[cfg(all(test, feature = "mechabellum-tests"))]
                 weight_factor,
                 colliding: true,
                 has_nan,
@@ -785,7 +785,7 @@ impl VelocityObstacle {
                 circle_center,
                 radius: scaled_radius,
                 scale,
-                #[cfg(test)]
+                #[cfg(all(test, feature = "mechabellum-tests"))]
                 weight_factor,
                 colliding: false,
                 has_nan: true,
@@ -828,7 +828,7 @@ impl VelocityObstacle {
             circle_center,
             radius: scaled_radius,
             scale,
-            #[cfg(test)]
+            #[cfg(all(test, feature = "mechabellum-tests"))]
             weight_factor,
             colliding: false,
             has_nan,
@@ -845,7 +845,7 @@ impl VelocityObstacle {
         if BOUNDED { x - y } else { x.saturating_sub(y) }
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "mechabellum-tests"))]
     #[inline]
     fn gradient(&self, point: FixedVec2) -> (FixedVec2, i64) {
         if self.has_nan || vec_has_nan(point) {
@@ -1126,7 +1126,7 @@ pub(crate) fn solve_agents_into(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 pub(crate) fn solve_agents(
     inputs: &[AgentInput],
     inverse_delta_time: i64,
@@ -1449,7 +1449,7 @@ fn q32_exp2_fastest(value: i64) -> i64 {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests {
     use super::*;
 
@@ -1506,6 +1506,9 @@ mod tests {
 
     #[test]
     fn a_split_that_grows_the_node_array_loses_the_list_it_splits() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         // Coincident agents, as on a fight's first tree: every split sends
         // the whole list to quadrant 0, and the fourth split of a fresh tree
         // grows the array of 16.
@@ -1547,6 +1550,9 @@ mod tests {
 
     #[test]
     fn quadtree_builds_from_the_previous_buffer_but_queries_current_positions() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let mut source = observed_agent(
             AgentKey::Unit(1),
             FixedVec2 {
@@ -1605,6 +1611,9 @@ mod tests {
 
     #[test]
     fn same_group_pair_matches_native_v7_solution() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let arclight = AgentInput {
             key: AgentKey::Unit(2),
             main_layer: 1,
@@ -1702,6 +1711,9 @@ mod tests {
     #[test]
     #[allow(clippy::too_many_lines)]
     fn same_group_vo_matches_native_v8_construction() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let arclight = AgentInput {
             key: AgentKey::Unit(2),
             main_layer: 1,
@@ -1846,6 +1858,9 @@ mod tests {
     /// among a unit's twenty neighbours and builds no velocity obstacle from it.
     #[test]
     fn a_construction_is_an_obstacle_to_the_other_group_only() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let wall = |group| AgentInput {
             passable_by_own_group: true,
             ..observed_agent(
@@ -1920,6 +1935,9 @@ mod tests {
 
     #[test]
     fn bounded_gradients_match_saturating_arithmetic_at_the_limits() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let edge = (1_i64 << 60) - 1;
         let corner = FixedVec2 { x: -edge, y: edge };
         let direction = FixedVec2 {
@@ -1970,6 +1988,9 @@ mod tests {
 
     #[test]
     fn trace_step_weights_match_native_division_schedule() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         for (i, &weight) in TRACE_STEP_WEIGHTS.iter().enumerate() {
             let step_index = i64::try_from(i).unwrap();
             let elapsed = q32_div(
@@ -1987,6 +2008,9 @@ mod tests {
 
     #[test]
     fn bounded_zero_comparisons_match_fpoint_tolerances() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         for d in [
             -(1_i64 << 62),
             -45,

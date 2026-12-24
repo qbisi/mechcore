@@ -297,9 +297,10 @@ impl Contraptions {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "mechabellum-tests"))]
+    #[allow(clippy::unnecessary_wraps)]
     pub(crate) fn load() -> Result<Self> {
-        let doc = mechcore_document::CompiledCatalog::embedded().map_err(Error::new)?;
+        let doc = mechcore_document::CompiledCatalog::test_mechabellum();
         Ok(Self::from_build_catalog(&doc.raw))
     }
 
@@ -613,7 +614,7 @@ fn ticks(seconds_raw: i64) -> Result<u32> {
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests {
     use super::*;
 
@@ -621,6 +622,9 @@ mod tests {
     /// truncated as it truncates them.
     #[test]
     fn the_interceptor_row_reads_as_the_build_reads_it() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let layout = mechcore_document::parse_yaml(
             b"kind: layout\nround: 1\nblue:\n  units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]\n  contraptions: [{name: interceptor, index: 0, position: {x: 5, y: -85}}]\nred:\n  units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]\n",
         )

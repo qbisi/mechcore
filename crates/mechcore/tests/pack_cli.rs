@@ -247,3 +247,72 @@ fn reference_pack_works_end_to_end_across_verify_convert_format_diff_query_and_r
     assert_eq!(lines[1]["result"]["build"], "1.0.0");
     assert_eq!(lines[1]["result"]["units"]["sniper"]["max_life"], 2500);
 }
+
+#[test]
+fn solve_with_reference_pack_serializes_actions_inside_catalog_scope() {
+    let tmp = TempDir::new().unwrap();
+    let pack = reference_pack();
+    let state_path = tmp.path().join("state.yaml");
+    fs::write(
+        &state_path,
+        r"kind: state
+build: 1.0.0
+round: 1
+seed: 42
+blue:
+  reactor_core: 2000
+  supply: 500
+  unlocked_units: [trooper, sniper]
+  next_index: {unit: 1, contraption: 0}
+  units:
+  - {name: sniper, index: 0, position: {x: 0, y: -50}, source: legacy}
+red:
+  reactor_core: 2000
+  supply: 500
+  unlocked_units: [trooper, sniper]
+  next_index: {unit: 1, contraption: 0}
+  units:
+  - {name: trooper, index: 0, position: {x: 5, y: -50}, source: legacy}
+",
+    )
+    .unwrap();
+    let bot_path = tmp.path().join("bot.py");
+    fs::write(
+        &bot_path,
+        r#"import json, sys
+for line in sys.stdin:
+    if not line.strip():
+        continue
+    msg = json.loads(line)
+    if msg["method"] == "initialize":
+        print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": {"name": "ref-bot"}}), flush=True)
+    elif msg["method"] == "solve":
+        print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": {"actions": [{"type": "buy_unit", "name": "sniper", "position": {"x": 40, "y": -50}}]}}), flush=True)
+"#,
+    )
+    .unwrap();
+
+    let out = mechcore_no_pack()
+        .arg("--pack")
+        .arg(&pack)
+        .args([
+            "solve",
+            state_path.to_str().unwrap(),
+            "--side",
+            "blue",
+            "--bot",
+            &format!("exec python3 {}", bot_path.display()),
+            "--format",
+            "json",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let reply: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(reply["actions"][0]["type"], "buy_unit");
+    assert_eq!(reply["actions"][0]["name"], "sniper");
+}

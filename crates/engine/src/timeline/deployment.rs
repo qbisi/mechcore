@@ -112,18 +112,21 @@ pub(crate) fn deployments_with(
     result
 }
 
-#[cfg(test)]
-pub(crate) fn deployments(layout: Option<&Layout>) -> Result<Vec<Deployment>, String> {
-    CompiledCatalog::try_with_current(|catalog| Ok(deployments_with(catalog, layout)))
-}
-
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests {
-    use super::{DeploymentGeometry, deployments};
+    use super::{CompiledCatalog, DeploymentGeometry, deployments_with};
+
+    fn parse_and_deployments(yaml: &[u8]) -> Vec<super::Deployment> {
+        let catalog = CompiledCatalog::test_mechabellum();
+        let layout = CompiledCatalog::scope(catalog, || {
+            mechcore_document::parse_embedded_yaml(yaml).unwrap()
+        });
+        deployments_with(catalog, Some(&layout))
+    }
 
     #[test]
     fn beacon_variants_preserve_three_ordered_points_in_world_coordinates() {
-        let layout = mechcore_document::parse_embedded_yaml(
+        let releases = parse_and_deployments(
             br"
 kind: layout
 round: 2
@@ -136,9 +139,7 @@ red:
   battle_skills:
   - {name: mobile_beacon_card, positions: [{x: 60, y: -120}, {x: 60, y: -120}, {x: -20, y: 80}]}
 ",
-        )
-        .unwrap();
-        let releases = deployments(Some(&layout)).unwrap();
+        );
         assert_eq!(releases.len(), 2);
         assert!(releases.iter().all(|d| {
             d.geometry == DeploymentGeometry::Path
@@ -159,7 +160,7 @@ red:
 
     #[test]
     fn buff_and_shield_previews_use_release_ranges_without_buff_lifetimes() {
-        let layout = mechcore_document::parse_embedded_yaml(
+        let releases = parse_and_deployments(
             br"
 kind: layout
 round: 2
@@ -175,9 +176,7 @@ red:
   - {name: shield_airdrop, positions: [{x: 30, y: -80}]}
   - {name: shield_airdrop, standing: {position: {x: -80, y: -100}}}
 ",
-        )
-        .unwrap();
-        let releases = deployments(Some(&layout)).unwrap();
+        );
         assert_eq!(
             releases
                 .iter()
@@ -201,7 +200,7 @@ red:
 
     #[test]
     fn summons_use_their_deployment_ranges_and_creator_appearance_delay() {
-        let layout = mechcore_document::parse_embedded_yaml(
+        let releases = parse_and_deployments(
             br"
 kind: layout
 round: 1
@@ -215,9 +214,7 @@ blue:
   - {name: vulcans_descent, positions: [{x: 0, y: 70}]}
 red: {units: []}
 ",
-        )
-        .unwrap();
-        let releases = deployments(Some(&layout)).unwrap();
+        );
         assert_eq!(
             releases.iter().map(|d| d.radius).collect::<Vec<_>>(),
             [3200, 2000, 2500, 2500, 2500]
@@ -234,7 +231,7 @@ red: {units: []}
 
     #[test]
     fn single_impacts_have_circle_ranges() {
-        let layout = mechcore_document::parse_embedded_yaml(
+        let releases = parse_and_deployments(
             br"
 kind: layout
 round: 1
@@ -250,9 +247,7 @@ red:
   battle_skills:
   - {name: nuke, positions: [{x: 90, y: 40}]}
 ",
-        )
-        .unwrap();
-        let releases = deployments(Some(&layout)).unwrap();
+        );
         assert_eq!(releases.len(), 5);
         let sizes: Vec<_> = releases.iter().map(|d| (d.radius, d.start_ms)).collect();
         assert_eq!(
@@ -279,7 +274,7 @@ red:
 
     #[test]
     fn random_strikes_use_the_outer_footprint_and_preserve_their_release_side() {
-        let layout = mechcore_document::parse_embedded_yaml(
+        let releases = parse_and_deployments(
             br"
 kind: layout
 round: 1
@@ -292,9 +287,7 @@ red:
   battle_skills:
   - {name: lightning_storm, positions: [{x: 90, y: 70}]}
 ",
-        )
-        .unwrap();
-        let releases = deployments(Some(&layout)).unwrap();
+        );
         assert_eq!(releases.len(), 2);
         for release in &releases {
             assert_eq!(release.geometry, DeploymentGeometry::Circle);
@@ -317,7 +310,7 @@ red:
 
     #[test]
     fn ion_preview_reads_the_damage_row_and_preserves_release_direction() {
-        let layout = mechcore_document::parse_embedded_yaml(
+        let releases = parse_and_deployments(
             br"
 kind: layout
 round: 1
@@ -330,9 +323,7 @@ red:
   battle_skills:
   - {name: ion_blast, positions: [{x: -90, y: 40}, {x: 90, y: 40}]}
 ",
-        )
-        .unwrap();
-        let releases = deployments(Some(&layout)).unwrap();
+        );
         assert_eq!(releases.len(), 2);
         for d in &releases {
             assert_eq!(
@@ -347,7 +338,7 @@ red:
 
     #[test]
     fn releases_keep_order_and_world_coordinates_without_replaying_standing_oil() {
-        let layout = mechcore_document::parse_embedded_yaml(
+        let releases = parse_and_deployments(
             br"
 kind: layout
 round: 2
@@ -363,9 +354,7 @@ red:
   - {name: smoke_bomb, positions: [{x: -60, y: -40}, {x: 60, y: -40}]}
   - {name: sticky_oil_bomb, positions: [{x: -20, y: -60}, {x: 20, y: -60}]}
 ",
-        )
-        .unwrap();
-        let releases = deployments(Some(&layout)).unwrap();
+        );
         assert_eq!(releases.len(), 4);
         assert_eq!(releases[0].kind, "incendiary_bomb");
         assert_eq!(releases[0].ordinal, 1);

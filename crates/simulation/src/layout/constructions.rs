@@ -150,9 +150,9 @@ impl Constructions {
         Ok(Self { rows, skills })
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "mechabellum-tests"))]
     pub(crate) fn load() -> Result<Self> {
-        let doc = mechcore_document::CompiledCatalog::embedded().map_err(Error::new)?;
+        let doc = mechcore_document::CompiledCatalog::test_mechabellum();
         Self::from_build_catalog(&doc.raw)
     }
 
@@ -312,7 +312,7 @@ fn construction_offsets(row: &ConstructionRow) -> Option<Vec<i64>> {
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests {
     use super::Constructions;
     use mechcore_document::{NativeFormation, Placement, Position};
@@ -339,6 +339,9 @@ mod tests {
     /// which is the whole of what the geometry rests on.
     #[test]
     fn a_wall_is_five_blocks_twelve_metres_apart() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let table = Constructions::load().unwrap();
         let built = table
             .buildings(0, &placement("defensive_wall", 1, -140, -55))
@@ -371,6 +374,9 @@ mod tests {
     /// which is the transform a unit placement gets.
     #[test]
     fn reds_wall_is_turned_around_with_the_rest_of_its_board() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let table = Constructions::load().unwrap();
         let built = table
             .buildings(1, &placement("defensive_wall", 1, 140, -55))
@@ -388,6 +394,9 @@ mod tests {
     /// the row's own damage.
     #[test]
     fn a_turret_carries_its_skill() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let table = Constructions::load().unwrap();
         let built = table
             .buildings(0, &placement("anti_armor_turret", 2, -140, -100))
