@@ -61,6 +61,26 @@ fn get_catalog(state: State<'_, AppState>) -> Result<Value, TauriError> {
 }
 
 #[tauri::command]
+#[allow(clippy::needless_pass_by_value)]
+fn get_assets(state: State<'_, AppState>) -> Result<Option<Value>, TauriError> {
+    Ok(state.service.assets_json()?.cloned())
+}
+
+#[tauri::command]
+async fn read_pack_asset(
+    state: State<'_, AppState>,
+    pack_id: String,
+    path: String,
+) -> Result<Response, TauriError> {
+    let svc = Arc::clone(&state.service);
+    let (bytes, _content_type) =
+        tauri::async_runtime::spawn_blocking(move || svc.read_pack_asset(&pack_id, &path))
+            .await
+            .map_err(|err| Error::failed(format!("asset worker panicked: {err}")))??;
+    Ok(Response::new(bytes))
+}
+
+#[tauri::command]
 async fn list_library(
     state: State<'_, AppState>,
     query: Option<String>,
@@ -279,6 +299,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             get_capabilities,
             get_catalog,
+            get_assets,
+            read_pack_asset,
             list_library,
             list_sessions,
             open_document_bytes,

@@ -40,6 +40,8 @@ pub fn router(service: Arc<WorkbenchService>, static_source: Option<StaticSource
         .route("/health", get(health))
         .route("/capabilities", get(capabilities))
         .route("/catalog", get(catalog))
+        .route("/assets", get(assets))
+        .route("/assets/files/{pack_id}/{*path}", get(get_pack_asset_file))
         .route("/library", get(list_library))
         .route("/sessions", get(list_sessions).post(open_bytes))
         .route("/sessions/path", post(open_library_path))
@@ -123,6 +125,29 @@ async fn capabilities(State(svc): State<Arc<WorkbenchService>>) -> impl IntoResp
 async fn catalog(State(svc): State<Arc<WorkbenchService>>) -> Result<Json<Value>, ApiError> {
     let value = svc.catalog_json()?.clone();
     Ok(Json(value))
+}
+
+async fn assets(State(svc): State<Arc<WorkbenchService>>) -> Result<Json<Option<Value>>, ApiError> {
+    Ok(Json(svc.assets_json()?.cloned()))
+}
+
+async fn get_pack_asset_file(
+    State(svc): State<Arc<WorkbenchService>>,
+    Path((pack_id, rel_path)): Path<(String, String)>,
+) -> Result<Response, ApiError> {
+    let (bytes, content_type) =
+        tokio::task::spawn_blocking(move || svc.read_pack_asset(&pack_id, &rel_path))
+            .await
+            .map_err(|err| Error::failed(format!("asset worker panicked: {err}")))??;
+    Ok((
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, content_type),
+            (header::CACHE_CONTROL, "no-cache"),
+        ],
+        bytes,
+    )
+        .into_response())
 }
 
 #[derive(Deserialize)]
@@ -458,5 +483,56 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn assets_endpoints_serve_manifest_files_and_refuse_traversal() {
+        let service = Arc::new(WorkbenchService::new(WorkbenchConfig::with_engine(
+            HostMode::Http,
+            test_engine(),
+        )));
+        let app = router(service, None);
+
+        let (status, payload) = read_json(
+            app.clone()
+                .oneshot(Request::get("/api/assets").body(Body::empty()).unwrap())
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(payload["manifest"]["schema_version"], 1);
+        assert_eq!(payload["i18n"]["en"]["units"]["sniper"]["name"], "Sniper");
+
+        let file_resp = app
+            .clone()
+            .oneshot(
+                Request::get("/api/assets/files/reference/assets/i18n/en.json")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(file_resp.status(), StatusCode::OK);
+        assert_eq!(
+            file_resp
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok()),
+            Some("application/json; charset=utf-8")
+        );
+
+        let (status, err) = read_json(
+            app.oneshot(
+                Request::get("/api/assets/files/reference/pack.json")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(err["error"]["kind"], "refused");
     }
 }

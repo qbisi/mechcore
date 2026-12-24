@@ -80,6 +80,7 @@
   </div>
 </footer>
 <script src="./player/sandworm-motion.js"></script>
+<script src="./player/visuals.js"></script>
 <script src="./player/sprites.js"></script>
 <script src="./player/scene3d.js"></script>
 <script src="./player/board3d.js"></script>
@@ -116,6 +117,7 @@ window.bootMechbenchPlayer = function bootMechbenchPlayer(config) {
   window.__MECHBENCH_BOOTED__ = true;
   window.__MECHBENCH_BOOT__ = {
     ...config,
+    assetsManifest: config?.assetsManifest || null,
     rosterAssets: config?.rosterAssets || { units: {}, techs: {}, images: {} },
     arsenalAssets: config?.arsenalAssets || { skills: {}, equipment: {}, images: {} },
     towerAssets: config?.towerAssets || { energy: {}, blueprints: {}, names: { energy: {}, blueprints: {} }, images: {} },

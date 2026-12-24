@@ -49,6 +49,7 @@
 
   const hostBoot = window.__MECHBENCH_BOOT__ || null;
   const embedded = hostBoot ? hostBoot.embedded : JSON.parse(document.getElementById('timeline').textContent);
+  const assetsManifest = hostBoot ? (hostBoot.assetsManifest || null) : readEmbeddedJson('assets-manifest', null);
   const rosterAssets = normalizeRoster(hostBoot ? hostBoot.rosterAssets : readEmbeddedJson('roster-assets', null));
   const arsenalAssets = normalizeArsenal(hostBoot ? hostBoot.arsenalAssets : readEmbeddedJson('arsenal-assets', null));
   const towerAssets = normalizeTowers(hostBoot ? hostBoot.towerAssets : readEmbeddedJson('tower-assets', null));
@@ -72,49 +73,12 @@
   let settlement = ScoreSettlement.prepare(data);
   let END = LAST + Math.ceil(settlement.duration * TPS);
   const TEAMS = Sprites.TEAMS;
-  // The game's English names, as docs/terminology/ lists them.
-  const NAMES = {
-    marksman: 'Marksman', arclight: 'Arclight', rhino: 'Rhino', crawler: 'Crawler',
-    sledgehammer: 'Sledgehammer', wasp: 'Wasp', phoenix: 'Phoenix', fang: 'Fang',
-    hound: 'Hound',
-    void_eye: 'Void Eye',
-    vortex: 'Vortex',
-    mustang: 'Mustang',
-    steel_ball: 'Steel Ball',
-    stormcaller: 'Stormcaller',
-    hacker: 'Hacker',
-    fire_badger: 'Fire Badger',
-    sabertooth: 'Sabertooth',
-    tarantula: 'Tarantula',
-    phantom_ray: 'Phantom Ray',
-    wraith: 'Wraith',
-    scorpion: 'Scorpion',
-    typhoon: 'Typhoon',
-    farseer: 'Farseer',
-    centurion: 'Centurion',
-    fortress: 'Fortress',
-    vulcan: 'Vulcan',
-    melting_point: 'Melting Point',
-    overlord: 'Overlord',
-    war_factory: 'War Factory',
-    sandworm: 'Sandworm',
-    raiden: 'Raiden',
-    abyss: 'Abyss',
-    mountain: 'Mountain',
-    larva: 'Larva',
-    spider_mine: 'Spider Mine',
-    sentry_missile: 'Sentry Missile',
-    energy_tower: 'Energy Tower',
-    research_center: 'Research Center', anti_armor_turret: 'Anti-Armor Cannon',
-    rapid_fire_turret: 'Rapid-Fire Cannon', defensive_wall: 'Defensive Wall',
-    interceptor: 'Missile Interceptor',
-  };
   function humanizeKind(kind) {
     if (!kind) return '';
     return String(kind).replaceAll('_', ' ').replace(/\b\w/g, (c) => c.toUpperCase());
   }
   function displayKindName(kind) {
-    return rosterAssets.units[kind]?.name || NAMES[kind] || humanizeKind(kind);
+    return rosterAssets.units[kind]?.name || humanizeKind(kind);
   }
   function badgeCode(label, fallback = '?') {
     const clean = String(label || '').trim();
@@ -131,30 +95,204 @@
       .replaceAll('"', '&quot;');
   }
   const MOTION = ['idle', 'moving', 'attacking', 'stopped', 'transitioning'];
-  // A spin that strikes all about its unit, as a Rhino's Whirlwind does: the
-  // skill slot that strikes it, how long before the blow it starts and how
-  // long it lasts, in seconds. A Rhino spins with TechAttack, 1.7 s; its
-  // Whirlwind enters its attack 13 ticks before the blow lands, 0.65 s, half
-  // way through its turn.
-  const SPINS = { rhino: { slot: 1, windup: 0.65, length: 1.7 } };
-  const SANDWORM_ACTIONS = {
-    underground: true,
-    attackMaxDistance: 50,
-    biteScale: 1,
-    biteGlow: 4.5,
-    wakeStep: 4.2,
-    wakeScale: 1,
-  };
-  const ACTIONS = {
-    rhino: { standing: true },
-    sandworm: SANDWORM_ACTIONS,
-    larva: { ...SANDWORM_ACTIONS, biteScale: 0.55, biteGlow: 2.5, wakeStep: 2.4, wakeScale: 0.52 },
-  };
-  // How long a stance takes to change, in ticks: a Rhino raising its
-  // chainsaws ahead of it to walk, or lowering them to its sides to fight.
+  // How long a stance takes to change, in ticks, for `builtin:standing` rigs.
   const STANCE_TICKS = 5;
   const DEFAULT_SWING = [0.25, 0.6];
+  const DEFAULT_SPIN = { windup: 0.65, length: 1.7 };
   let LONGEST_EFFECT = 3 * TPS;
+
+  // --------------------------------------------------- 5-layer visual registry
+  // Minimal inline fallback when optional `visuals.js` is not loaded in a test harness.
+  function createFallbackVisualResolver() {
+    const defaultSkill = (pathKind) => {
+      if (pathKind === 'laser') {
+        return { anim: null, vfx: { preset: 'builtin:beam', effectivePreset: 'builtin:beam', params: { style: 'laser', outer: '#3f78ff', inner: '#ffffff', width: 1.8, fade_s: 0.3 } } };
+      }
+      if (pathKind === 'sweep') {
+        return { anim: null, vfx: { preset: 'builtin:sweep_beam', effectivePreset: 'builtin:sweep_beam', params: { outer: '#bc35ff', mid: '#f975ff', inner: '#fff0ff', beam_outer: '#9933ff', beam_mid: '#f975ff', beam_inner: '#ffffff', shield_color: '#74d8ff', fade_s: 0.7 } } };
+      }
+      if (pathKind === 'control_beam') {
+        return { anim: null, vfx: { preset: 'builtin:control_beam', effectivePreset: 'builtin:control_beam', params: { outer: '#3200ff', inner: '#9fb6ff', chain: '#ff00a0', emitter_glow: '#1cfefc', width: 1.2, fade_s: 0.5 } } };
+      }
+      if (pathKind === 'around') {
+        return { anim: { type: 'spin', windup_s: 0.65, duration_s: 1.7 }, vfx: { preset: 'builtin:ring_slash', effectivePreset: 'builtin:ring_slash', params: { color: '#ffc46b', blade_color: '#ffffff', spark_color: '#ffa13a', life: 0.85 } } };
+      }
+      if (pathKind === 'direct') {
+        return { anim: { type: 'melee_swing', windup_s: 0.25, duration_s: 0.6 }, vfx: { preset: 'builtin:melee_arc', effectivePreset: 'builtin:melee_arc', params: { style: 'sparks', color: '#ff9f43', life: 0.3 } } };
+      }
+      return { anim: null, vfx: { preset: 'builtin:projectile', effectivePreset: 'builtin:projectile', params: { style: 'bolt', color: '#f4f4f4', trail: 8, head: 0.6, width: 0.5 } } };
+    };
+    return {
+      manifest: {},
+      registry: null,
+      resolveUnitSkill: ({ pathKind = 'projectile', runtime = null }) => ({ ...defaultSkill(pathKind), runtime: runtime || {} }),
+      resolveUnitState: () => ({ anim: null, vfx: null, runtime: {} }),
+      resolveUnitModel: () => ({ rig: 'builtin:default', effectiveRig: 'builtin:default', scale: 1 }),
+      resolveBuilding: (_k, pathKind = 'projectile') => ({ model: { rig: 'builtin:default', effectiveRig: 'builtin:default', scale: 1 }, vfx: defaultSkill(pathKind).vfx }),
+      resolveCommanderSkill: () => ({ telegraph: null, vfx: null }),
+      resolveShield: () => ({ preset: 'builtin:shield_dome', effectivePreset: 'builtin:shield_dome', params: { color: '#38bdf8', opacity: 0.35 } }),
+      resolveTerrain: () => ({ preset: 'builtin:ground_patch', effectivePreset: 'builtin:ground_patch', params: { color: '#1f2937', opacity: 0.55 } }),
+      resolveBuff: () => null,
+    };
+  }
+
+  const visualRegistry = typeof Visuals !== 'undefined' ? Visuals.createRegistry() : null;
+  if (visualRegistry) {
+    // Register optional host custom VFX presets & rigs referenced by private player manifests.
+    // Unregistered `custom:*` presets from third-party packs silently degrade to their mandatory `fallback`.
+    visualRegistry.registerCustomRig('custom:mechabellum/burrowing_worm', { underground: true });
+    visualRegistry.registerCustomVfx('custom:mechabellum/arc_splash', (x, z, age, seed, radius) => {
+      arcSplash(x, z, age, seed, radius);
+    });
+    visualRegistry.registerCustomVfx('custom:mechabellum/lance_thrust', (x, z, age, seed, params) => {
+      drawLanceThrust(x, z, age, seed, params);
+    });
+    visualRegistry.registerCustomVfx('custom:mechabellum/sandworm_bite', (x, z, age, seed, params) => {
+      drawSandwormBite(x, z, age, seed, params);
+    });
+    visualRegistry.registerCustomVfx('custom:mechabellum/whirlwind_blades', (x, z, radius, age, seed, params) => {
+      whirlwind(x, z, radius, age, seed, params);
+    });
+    visualRegistry.registerCustomVfx('custom:mechabellum/vulcan_dual_flame', (p, look) => {
+      drawDualFlameStream(p, look);
+    });
+  }
+  const visualResolver = visualRegistry
+    ? Visuals.createResolver(assetsManifest, visualRegistry)
+    : createFallbackVisualResolver();
+
+  function normalizeProjectileLook(vfx) {
+    if (typeof Visuals !== 'undefined') return Visuals.normalizeProjectileLook(vfx);
+    const p = vfx?.params || {};
+    const color = p.color || p.colour || '#f4f4f4';
+    return {
+      preset: vfx?.effectivePreset || 'builtin:projectile',
+      style: p.style || 'bolt',
+      colour: color,
+      color,
+      core: p.core,
+      tail: p.tail,
+      sparks: p.sparks || color,
+      flame: p.flame || color,
+      ring: p.ring || color,
+      trail: p.trail ?? 8,
+      head: p.head ?? 0.6,
+      width: p.width ?? 0.5,
+      length: p.length ?? 3.6,
+      size: p.size ?? 4,
+      smoke: p.smoke ?? 0,
+      params: p,
+    };
+  }
+
+  function normalizeBeamLook(vfx) {
+    if (typeof Visuals !== 'undefined') return Visuals.normalizeBeamLook(vfx);
+    const p = vfx?.params || {};
+    const outer = p.outer || p.color || '#3f78ff';
+    return {
+      preset: vfx?.effectivePreset || 'builtin:beam',
+      style: p.style || 'laser',
+      outer,
+      inner: p.inner || '#ffffff',
+      end: p.end,
+      chain: p.chain,
+      emitter_glow: p.emitter_glow || '#1cfefc',
+      mid: p.mid || '#f975ff',
+      beam_outer: p.beam_outer || outer,
+      beam_mid: p.beam_mid || '#f975ff',
+      beam_inner: p.beam_inner || '#ffffff',
+      shield_color: p.shield_color || '#74d8ff',
+      width: p.width ?? 1.8,
+      life: p.fade_s ?? p.life ?? 0.3,
+      params: p,
+    };
+  }
+
+  let activeTechsByTeamKind = new Map();
+  let equipmentsByFormation = new Map();
+  let rigResolutionCache = new Map();
+
+  function activeModifiersAt(u, tick) {
+    if (!u || u.what !== 'unit') return null;
+    const technologies = isTechDisabledAt(u, tick)
+      ? []
+      : (activeTechsByTeamKind.get(`${u.originalTeam}:${u.kind}`) || []);
+    const equipments = (u.formation != null ? equipmentsByFormation.get(u.formation) : null) || [];
+    const buffs = [];
+    if (u.buffs && u.buffs.length) {
+      const k = Math.floor(tick);
+      for (const b of u.buffs) {
+        if (b.key && k >= b.from && k <= b.to) buffs.push(b.key);
+      }
+    }
+    return { technologies, equipments, buffs };
+  }
+
+  function unitRigAt(u, tick) {
+    if (!u || u.what !== 'unit') {
+      return {
+        model: visualResolver.resolveUnitModel(''),
+        standing: false,
+        underground: false,
+        attackMaxDistance: null,
+        wakeStep: 0,
+        wakeScale: 1,
+      };
+    }
+    const modifiers = activeModifiersAt(u, tick);
+    const cacheKey = `${u.kind}|${modifiers.technologies.join(',')}|${modifiers.equipments.join(',')}|${modifiers.buffs.join(',')}`;
+    const cached = rigResolutionCache.get(cacheKey);
+    if (cached) return cached;
+    const model = visualResolver.resolveUnitModel(u.kind, modifiers);
+    const burrowState = visualResolver.resolveUnitState({
+      unitKey: u.kind,
+      machine: 'burrow',
+      state: 'underground',
+      modifiers,
+    });
+    const burrowParams = burrowState?.anim?.params || null;
+    const isBurrowing = model.effectiveRig === 'custom:mechabellum/burrowing_worm' || Boolean(burrowParams?.underground);
+    const resolved = {
+      model,
+      standing: model.effectiveRig === 'builtin:standing',
+      underground: isBurrowing,
+      attackMaxDistance: isBurrowing ? (burrowParams?.attackMaxDistance ?? 50) : null,
+      wakeStep: isBurrowing ? (burrowParams?.wakeStep ?? 0) : 0,
+      wakeScale: isBurrowing ? (burrowParams?.wakeScale ?? model.scale ?? 1) : 1,
+    };
+    rigResolutionCache.set(cacheKey, resolved);
+    return resolved;
+  }
+
+  function resolveEntitySkillVisual(by, skillKey, pathKind, tick, runtime = null) {
+    if (by?.what === 'building') {
+      const bRes = visualResolver.resolveBuilding(by.kind, pathKind || 'projectile');
+      return { anim: null, vfx: bRes.vfx, runtime: runtime || {} };
+    }
+    if (by?.what === 'unit') {
+      return visualResolver.resolveUnitSkill({
+        unitKey: by.kind,
+        skillKey: skillKey || 'main',
+        pathKind: pathKind || 'projectile',
+        modifiers: activeModifiersAt(by, tick),
+        runtime,
+      });
+    }
+    return visualResolver.resolveUnitSkill({
+      unitKey: '',
+      skillKey: skillKey || 'main',
+      pathKind: pathKind || 'projectile',
+      runtime,
+    });
+  }
+
+  function spinTimingFor(u, skillKey, tick) {
+    const res = resolveEntitySkillVisual(u, skillKey || 'whirlwind', 'around', tick);
+    return {
+      windup: res.anim?.windup_s ?? DEFAULT_SPIN.windup,
+      length: res.anim?.duration_s ?? DEFAULT_SPIN.length,
+    };
+  }
 
   // ------------------------------------------------------------ the tracks
   function decode(steps, n, scale = 1) {
@@ -175,13 +313,18 @@
   }
   // A unit's stance tick by tick, 0 standing to 1 planted, averaged over the
   // ticks a change takes so that it eases from one to the other based on motion.
-  function stances(kind, sp) {
-    const action = ACTIONS[kind];
-    if (!action || !action.standing) return null;
+  function stances(u, sp) {
+    let anyStanding = false;
     const planted = new Float64Array(sp.n);
     for (let i = 0; i < sp.n; i++) {
-      planted[i] = sp.Mo[i] === 1 ? 0 : 1;
+      if (unitRigAt(u, sp.from + i).standing) {
+        anyStanding = true;
+        planted[i] = sp.Mo[i] === 1 ? 0 : 1;
+      } else {
+        planted[i] = 1;
+      }
     }
+    if (!anyStanding) return null;
     const eased = new Float64Array(sp.n);
     let sum = 0;
     for (let i = 0; i < sp.n; i++) {
@@ -304,6 +447,26 @@
       return k ? byRef.get(k) : undefined;
     };
 
+    // Index active technologies and formation equipments for Layer 4 `visual_overrides`.
+    rigResolutionCache = new Map();
+    activeTechsByTeamKind = new Map();
+    if (Array.isArray(data.rosters)) {
+      for (let side = 0; side < data.rosters.length; side++) {
+        for (const row of data.rosters[side] || []) {
+          const activeKeys = (row.techs || []).filter((t) => t.active && t.key).map((t) => t.key);
+          if (activeKeys.length) {
+            activeTechsByTeamKind.set(`${side}:${row.kind}`, activeKeys);
+          }
+        }
+      }
+    }
+    equipmentsByFormation = new Map();
+    for (const f of data.opening?.formations || []) {
+      if (f.formation_id == null) continue;
+      const eqs = (f.equipments || f.equipment || []).map((eq) => (typeof eq === 'string' ? eq : eq.key)).filter(Boolean);
+      if (eqs.length) equipmentsByFormation.set(f.formation_id, eqs);
+    }
+
     const units = (data.units || []).map((u) => {
       const spans = (u.spans || []).map((sp) => {
         const n = sp.to - sp.from + 1;
@@ -326,7 +489,7 @@
         };
         s.D = new Float64Array(n);
         for (let i = 1; i < n; i++) s.D[i] = s.D[i - 1] + Math.hypot(s.X[i] - s.X[i - 1], s.Z[i] - s.Z[i - 1]);
-        s.stance = stances(u.kind, s);
+        s.stance = null;
         return s;
       });
       const first = spans[0] || null;
@@ -382,6 +545,9 @@
         hits: [], deaths: [], death: null, spawn: null,
         underground: u.underground ? u.underground.transitions : null,
       };
+      for (const s of spans) {
+        s.stance = stances(o, s);
+      }
       byRef.set(`u${u.id}`, o);
       return o;
     });
@@ -510,9 +676,7 @@
           const by = localRef(e.source);
           const direct = e.subject == null;
           const sk = by?.what === 'unit' && e.skill_slot != null ? by.skillsBySlot.get(e.skill_slot) : undefined;
-          const isSpin = by?.what === 'unit' && direct && (
-            sk ? sk.kind === 'around' : Boolean(SPINS[by.kind] && SPINS[by.kind].slot === e.skill_slot)
-          );
+          const isSpin = by?.what === 'unit' && direct && Boolean(sk && sk.kind === 'around');
           if (isSpin) {
             // a spin's blows land on one tick, and it whirls once about its unit
             e.spin = true;
@@ -521,7 +685,7 @@
               e.whirl = true;
             }
           } else if (by && by.what === 'unit' && direct) {
-            const maxReach = ACTIONS[by.kind]?.attackMaxDistance;
+            const maxReach = unitRigAt(by, e.tick).attackMaxDistance;
             let meta = null;
             if (maxReach && target) {
               const bp = placeOfObj(by, e.tick);
@@ -794,7 +958,7 @@
   }
 
   function attackCycleTargetMeta(u, cycle) {
-    const maxReach = ACTIONS[u.kind]?.attackMaxDistance;
+    const maxReach = unitRigAt(u, cycle.start_tick).attackMaxDistance;
     if (!maxReach) return null;
     if (!cycle.target) return { reach: 0.4, air: false };
     const bp = placeOfObj(u, cycle.start_tick);
@@ -921,19 +1085,20 @@
     }
 
     if (o.what === 'unit' && o.hasSpinCycles) {
-      const { windup, length } = SPINS[o.kind] || { windup: 0.65, length: 1.7 };
       for (let j = o.attackCycles.length - 1; j >= 0; j--) {
         const cycle = o.attackCycles[j];
         const sk = o.skillsBySlot.get(cycle.slot);
         if (!sk || sk.kind !== 'around') continue;
         if (cycle.start_tick - 0.5 > tau) continue;
         if (tau - cycle.start_tick > 15 * TPS) break;
+        const { windup, length } = spinTimingFor(o, sk.skill_key, tau);
         const s = attackCyclePhase(cycle, tau, windup, length);
         const after = pose.strike >= 0 && strikeStart > cycle.start_tick;
         if (s >= 0 && !after) { pose.spin = s; break; }
       }
     } else if (o.spins && o.spins.length) {
-      const { windup, length } = SPINS[o.kind] || { windup: 0.65, length: 1.7 };
+      const spinSk = (o.skills || []).find((sk) => sk.kind === 'around');
+      const { windup, length } = spinTimingFor(o, spinSk?.skill_key, tau);
       const k = before(o.spins, tau + windup * TPS + 0.5);
       for (const j of [k, k - 1]) {
         if (j < 0) continue;
@@ -1396,12 +1561,9 @@
   function drawUndergroundWakes() {
     const maxAgeTicks = 2.5 * TPS;
     for (const u of units) {
-      const action = ACTIONS[u.kind];
-      if (u.air || !u.underground || !action?.wakeStep) continue;
+      if (u.air || !u.underground) continue;
       const big = unitScale(u);
       const cur = unitAt(u, tau);
-      const step = action.wakeStep;
-      const wScale = action.wakeScale;
       for (const sp of u.spans) {
         if (!sp.V || tau < sp.from) continue;
         const tEnd = Math.min(Math.floor(tau), sp.to);
@@ -1410,6 +1572,10 @@
         for (let t = tStart; t <= tEnd; t++) {
           const i = t - sp.from;
           if (sp.V[i] !== 3) continue;
+          const rig = unitRigAt(u, t);
+          if (!rig.wakeStep) continue;
+          const step = rig.wakeStep;
+          const wScale = rig.wakeScale;
           const d = sp.D[i];
           const bucket = Math.floor(d / step);
           if (bucket === lastBucket) continue;
@@ -1566,7 +1732,7 @@
     p.mode = modeInfo.mode;
     p.modeBlend = 0;
     p.dualRanged = Boolean(modeInfo.dualRanged);
-    if (ACTIONS[u.kind]?.underground) p.crater = 1;
+    if (unitRigAt(u, 1).underground) p.crater = 1;
     return p;
   }
   function drawUnits(air, bars, isS0 = false) {
@@ -1709,124 +1875,37 @@
     };
   }
 
-  // A projectile's look follows the weapon that fired it, after the effect
-  // the game flies for that weapon: its colours are the start colours of
-  // the effect's particle systems, its lengths their sizes and stretch.
-  //   bolt: a glowing streak, `colour` at its head fading back along
-  //         `trail` metres, `core` at the head and `tail` its far colour;
-  //   shell: a dark slug trailing smoke and `sparks`;
-  //   missile: a missile `length` metres long, its exhaust burning `flame`
-  //         over a trail of smoke;
-  //   flame: a jet of burning fuel;
-  //   orb: a ball of light `size` metres across, ringed.
-  const SHOTS = {
-    // efx_2016_mech_huguang_projectile: arrow #ff3636 stretched 10 m, white
-    // trails, sparks #ff6000
-    arclight: { style: 'bolt', colour: '#ff3636', core: '#ff6000', tail: '#ffffff', trail: 40, head: 1.0, width: 0.9 },
-    // efx_2011_mech_changgong_bullet: Bullet #5790ff, a 5 m trail
-    marksman: { style: 'bolt', colour: '#5790ff', trail: 34, head: 0.9, width: 0.7 },
-    // efx_2012_mech_jianya_bullet: arrow #0080ff, 1.5 m
-    fang: { style: 'bolt', colour: '#0080ff', trail: 8, head: 0.5, width: 0.4 },
-    // Oculus_LaserProjectile: Bullet #5790ff, its trail #bc35ff
-    void_eye: { style: 'bolt', colour: '#5790ff', tail: '#bc35ff', trail: 16, head: 0.6, width: 0.6 },
-    // efx_2024_mech_tarantula_bullet: arrow #ff6a31 over #ff3c00, light #ffa900
-    tarantula: { style: 'bolt', colour: '#ff6a31', core: '#ffa900', trail: 12, head: 0.9, width: 0.8 },
-    // efx_2015_mech_fenghuang_bullet_New: core #ff6950, trails #acf6ff
-    phoenix: { style: 'bolt', colour: '#ff6950', tail: '#acf6ff', trail: 18, head: 0.9, width: 0.7 },
-    // efx_2033_Centurion_bullet: an autocannon shell tinted (0.78, 0.59, 0.27)
-    centurion: { style: 'bolt', colour: '#c8964a', tail: '#ffffff', trail: 14, head: 0.8, width: 0.7 },
-    // FX_Mech_Yema_AutoCannonFire: Bullet #ff9242
-    mustang: { style: 'bolt', colour: '#ff9242', trail: 10, head: 0.5, width: 0.45 },
-    wasp: { style: 'bolt', colour: Sprites.GLOW.wasp, trail: 7, head: 0.55, width: 0.45 },
-    // efx_2004_mechtiechui_bullet: glow #fff999, sparks #ffa368
-    sledgehammer: { style: 'shell', colour: '#fff999', sparks: '#ffa368', head: 0.9 },
-    // efx_2001_mech_baolei_03_bullet, Tiger_MainCannonBullet: a 1.5 m shell,
-    // sparks #ff9898
-    fortress: { style: 'shell', colour: '#ffd0b0', sparks: '#ff9898', head: 1.2, smoke: 1 },
-    sabertooth: { style: 'shell', colour: '#ffd0b0', sparks: '#ff9898', head: 1.2, smoke: 1 },
-    // WarFactory_bullet: sparks #99d3ff, a smoke trail
-    war_factory: { style: 'shell', colour: '#dff0ff', sparks: '#99d3ff', head: 1.4, smoke: 1.6 },
-    // no effect of their own found: the large cannon's, FX_LargeCannonFire,
-    // light #ffc06b
-    typhoon: { style: 'shell', colour: '#ffc06b', sparks: '#ffac7b', head: 0.8 },
-    mountain: { style: 'shell', colour: '#ffc06b', sparks: '#ffac7b', head: 1.2, smoke: 1 },
-    // Mech_11_Missile: 7.8 m, sparks #99faff
-    overlord: { style: 'missile', length: 7.8, width: 1.8, flame: '#99faff', smoke: 1.2 },
-    // Mech_12_Projectile: 6.5 m, smoke #ffd9ba
-    stormcaller: { style: 'missile', length: 6.5, width: 1.3, flame: '#ffd9ba', smoke: 1.6 },
-    // Hound_FlameMissile: 3.6 m, sparks #ffdf99
-    hound: { style: 'missile', length: 3.6, width: 0.8, flame: '#ffdf99', smoke: 0.8 },
-    // PhantomRayMissile: 3.0 m
-    phantom_ray: { style: 'missile', length: 3.0, width: 0.85, flame: '#ffffff', smoke: 0.8 },
-    // ProphetAntiAirMissile, KrakenMissile: 4.1 m, muzzle fire #3c87d8
-    farseer: { style: 'missile', length: 4.1, width: 1.2, flame: '#3c87d8', smoke: 1 },
-    abyss: { style: 'missile', length: 4.1, width: 1.2, flame: '#3c87d8', smoke: 1 },
-    // FireBadger_Attack, efx_2020_FireBadger_LongAttack: fuel #ff9485
-    fire_badger: { style: 'flame', colour: '#ff9485', size: 6 },
-    // efx_2008_mech_huoshen_cast
-    vulcan: { style: 'flame', colour: '#ff8a3c', size: 8 },
-    // Mech19_Projectile_Normal: lighten #99ddff, lightning #80ffff
-    scorpion: { style: 'orb', colour: '#99ddff', ring: '#80ffff', size: 5 },
-    // UfoBullet: glow #535585, sparks #fffae8
-    wraith: { style: 'orb', colour: '#c9c8ff', ring: '#fffae8', size: 3 },
-    rapid_fire_turret: { style: 'bolt', colour: '#ffd36b', trail: 10, head: 0.45, width: 0.4 },
-    anti_armor_turret: { style: 'bolt', colour: '#ff9b3d', trail: 12, head: 1.3, width: 1.1 },
-    energy_tower: { style: 'bolt', colour: '#6ff0ff', trail: 14, head: 1.1, width: 0.9 },
-  };
-  // Extra-skill projectile overrides keyed by `(unit_kind, skill_key)`, where an
-  // unlocked secondary weapon fires a distinct munition from the unit's main look.
-  const SKILL_SHOTS = {
-    'fortress:anti_air_barrage': { style: 'missile', length: 3.2, width: 0.85, flame: '#ffd480', smoke: 0.8 },
-    'fortress:rocket_punch': { style: 'missile', length: 4.5, width: 1.15, flame: '#ff9a3c', smoke: 1.1 },
-    'vulcan:incendiary_bomb': { style: 'missile', length: 3.4, width: 0.9, flame: '#ff9642', smoke: 0.9 },
-    'vulcan:sticky_oil_bomb': { style: 'missile', length: 3.4, width: 0.9, flame: '#c8b878', smoke: 0.9 },
-    'melting_point:electromagnetic_barrage': { style: 'missile', length: 3.2, width: 0.85, flame: '#66d9ff', smoke: 0.8 },
-    'overlord:overlord_artillery': { style: 'missile', length: 4.0, width: 1.0, flame: '#99faff', smoke: 0.9 },
-    'sabertooth:anti_air_missile': { style: 'missile', length: 3.8, width: 0.95, flame: '#ffd98a', smoke: 0.9 },
-    'sabertooth:secondary_armament': { style: 'bolt', colour: '#ffcf66', trail: 10, head: 0.65, width: 0.55 },
-    'typhoon:air_defense_mark': { style: 'missile', length: 3.6, width: 0.9, flame: '#66d9ff', smoke: 0.85 },
-    'phantom_ray:sticky_oil_bomb': { style: 'missile', length: 3.0, width: 0.85, flame: '#c8b878', smoke: 0.8 },
-    'hound:incendiary_bomb': { style: 'missile', length: 3.2, width: 0.8, flame: '#ff9642', smoke: 0.8 },
-    'abyss:swarm_missiles': { style: 'missile', length: 4.1, width: 1.2, flame: '#f975ff', smoke: 1.0 },
-    'centurion:dual_wield': { style: 'bolt', colour: '#e0b05c', tail: '#ffffff', trail: 12, head: 0.7, width: 0.6 },
-    'centurion:homing_missile': { style: 'missile', length: 3.8, width: 0.95, flame: '#ff9513', smoke: 0.9 },
-    'mountain:gun_launched_missile': { style: 'missile', length: 4.4, width: 1.1, flame: '#ffb347', smoke: 1.0 },
-    'mountain:smoke_bomb': { style: 'shell', colour: '#cfd8e3', sparks: '#9fb0c4', head: 1.3, smoke: 1.4 },
-  };
-  function skillShotLook(kind, skillKey) {
-    return (kind && skillKey && SKILL_SHOTS[`${kind}:${skillKey}`]) || null;
+  // Resolves a projectile's visual appearance through the 5-layer ModPack visual resolver.
+  function projectileLookFor(by, skillKey, tick) {
+    const res = resolveEntitySkillVisual(by, skillKey || 'main', 'projectile', tick);
+    return normalizeProjectileLook(res.vfx);
   }
-  const DEFAULT_SHOT = { style: 'bolt', colour: '#f4f4f4', trail: 8, head: 0.6, width: 0.5 };
 
-  // Use the catalog's base Arclight radius (metres) when the fire cue
-  // carries no splash radius.
-  const ARCLIGHT_SPLASH = 7;
-
-  const FLAME_LOOKBACK_SECONDS = 0.3;
-  const VULCAN_AFTERGLOW_SECONDS = 0.15;
-  function drawVulcanFlames(p) {
+  function drawDualFlameStream(p, look) {
     const impact = p.gone?.tick ?? p.to;
-    const fade = 1 - Math.max(0, tau - impact) / (VULCAN_AFTERGLOW_SECONDS * TPS);
+    const afterglowSec = look.params?.afterglow_s ?? 0.15;
+    const lookbackSec = look.params?.lookback_s ?? 0.3;
+    const fade = 1 - Math.max(0, tau - impact) / (afterglowSec * TPS);
     if (tau < p.from - 1 || fade <= 0) return;
     const front = Math.min(tau, impact);
-    const back = Math.max(p.from - 1, front - FLAME_LOOKBACK_SECONDS * TPS * fade);
+    const back = Math.max(p.from - 1, front - lookbackSec * TPS * fade);
     for (let nozzle = 0; nozzle < p.mounts.length; nozzle++) {
       const head = projectileAt(p, front, nozzle);
       const tail = projectileAt(p, back, nozzle);
-      drawFlamePuffs(head, tail, SHOTS.vulcan, p.id * 13 + nozzle, fade);
+      drawFlamePuffs(head, tail, look, p.id * 13 + nozzle, fade);
     }
   }
 
   function drawProjectiles() {
     for (const p of projectiles.values()) {
-      if (p.by?.kind === 'vulcan' && p.mounts && p.mounts.length > 1) {
-        drawVulcanFlames(p);
+      const look = projectileLookFor(p.by, p.skillKey, tau);
+      if (look.preset === 'custom:mechabellum/vulcan_dual_flame' && p.mounts && p.mounts.length > 1) {
+        drawDualFlameStream(p, look);
         continue;
       }
       if (tau < p.from - 1 || tau > p.to + 2) continue;
       const head = projectileAt(p, tau);
       if (!head) continue;
-      const kind = p.by ? p.by.kind : '';
       if (p.kind === 'missile') {
         // a Sentry Missile is its own projectile: drawn along its flight,
         // over the smoke it trails
@@ -1851,7 +1930,6 @@
         Sprites.drawUnit(ctx, 'sentry_missile', pose, 1);
         continue;
       }
-      const look = skillShotLook(kind, p.skillKey) || SHOTS[kind] || DEFAULT_SHOT;
       // a shot in the air casts a shadow, away from the sun by its height
       if (head.y > 1) {
         place(head.x + head.y * AIR_SHADOW[0], head.z + head.y * AIR_SHADOW[1]);
@@ -2138,23 +2216,12 @@
     ctx.globalAlpha = 1;
   }
 
-  // A weapon that strikes at range without a projectile draws its blow from
-  // the attacker to the target, after the effect the game plays for it:
-  //   lightning: a jagged arc (FX_TeslaCrab_Attack, FX_ThunderboltAttack:
-  //              lightning #3b5ad9 and #6d83dd, electric #77fffc);
-  //   laser:     a straight beam over a glow (efx_2013_mech_rongdian_rays:
-  //              rings #3f78ff; efx_2014_mech_gangqiu_RayEffect: white);
-  //   control:   a beam and a chain (ControllBeam: #0021ff, #3200ff, chain
-  //              #ff00a0);
-  //   sweep:     a violet ray (Kraken_Laser: trails #bc35ff, #ac88ff).
-  const BEAMS = {
-    vortex: { style: 'lightning', outer: '#6d83dd', inner: '#e8f6ff', end: '#77fffc', width: 1.0, life: 0.25 },
-    raiden: { style: 'lightning', outer: '#3b5ad9', inner: '#e8f6ff', end: '#77fffc', width: 1.8, life: 0.35 },
-    melting_point: { style: 'laser', outer: '#3f78ff', inner: '#ffffff', width: 2.4, life: 0.3 },
-    steel_ball: { style: 'laser', outer: '#ffffff', inner: '#ffffff', width: 1.0, life: 0.15 },
-    hacker: { style: 'control', outer: '#3200ff', inner: '#9fb6ff', chain: '#ff00a0', width: 1.2, life: 0.5 },
-    abyss: { style: 'laser', outer: '#bc35ff', inner: '#f1e0ff', width: 2.0, life: 0.4 },
-  };
+  // Resolves a beam/control/sweep visual look through the 5-layer ModPack visual resolver.
+  function beamLookFor(by, skillKey, pathKind, tick, runtime = null) {
+    const res = resolveEntitySkillVisual(by, skillKey || 'main', pathKind || 'laser', tick, runtime);
+    return normalizeBeamLook(res.vfx);
+  }
+
   function beam(from, to, age, look, seed) {
     if (age > look.life) return;
     const k = 1 - age / look.life;
@@ -2213,12 +2280,11 @@
     Sprites.glow(ctx, 0, 0, look.width * 1.6, look.outer, k * 0.8);
   }
 
-  // Continuous Hacker control beam (`14001` core & `14002` four cable heads):
-  // unlike damage rays, control beams deal control progress rather than HP
-  // damage, so they are driven directly from live skill_states and skill_targets.
-  function drawControlBeam(from, to, timeSec, seed, strength = 1) {
-    const look = BEAMS.hacker;
-    const width = look.width * strength;
+  // Continuous control beams (`kind: "control_beam"`): driven directly from live
+  // skill_states and skill_targets, styled via the 5-layer visual resolver.
+  function drawControlBeam(from, to, timeSec, seed, strength = 1, look = null) {
+    const beamLook = look || normalizeBeamLook(visualResolver.resolveUnitSkill({ unitKey: '', skillKey: 'main', pathKind: 'control_beam' }).vfx);
+    const width = beamLook.width * strength;
     const pulse = 0.82 + 0.18 * Math.sin(timeSec * 14 + seed);
     const start = project(from.x, from.z, from.y || 0);
     const end = project(to.x, to.z, to.y || 0);
@@ -2226,39 +2292,37 @@
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.lineCap = 'round';
-    // wide royal-blue / violet outer aura
     ctx.beginPath();
     ctx.moveTo(start.x, start.y);
     ctx.lineTo(end.x, end.y);
     ctx.globalAlpha = 0.42 * pulse;
-    ctx.strokeStyle = look.outer;
+    ctx.strokeStyle = beamLook.outer;
     ctx.lineWidth = Math.max(3, width * 2.1 * view.s);
     ctx.stroke();
-    // bright cyan-white inner core
     ctx.beginPath();
     ctx.moveTo(start.x, start.y);
     ctx.lineTo(end.x, end.y);
     ctx.globalAlpha = 0.92 * pulse;
-    ctx.strokeStyle = look.inner;
+    ctx.strokeStyle = beamLook.inner;
     ctx.lineWidth = Math.max(1.2, width * 0.45 * view.s);
     ctx.stroke();
-    // animated magenta control chain marching from Hacker toward target
-    ctx.beginPath();
-    ctx.moveTo(start.x, start.y);
-    ctx.lineTo(end.x, end.y);
-    ctx.setLineDash([Math.max(3, view.s * 1.6), Math.max(2, view.s * 1.0)]);
-    ctx.lineDashOffset = -timeSec * 55 * view.s;
-    ctx.globalAlpha = 0.95;
-    ctx.strokeStyle = look.chain;
-    ctx.lineWidth = Math.max(1.5, width * 0.55 * view.s);
-    ctx.stroke();
-    ctx.setLineDash([]);
+    if (beamLook.chain) {
+      ctx.beginPath();
+      ctx.moveTo(start.x, start.y);
+      ctx.lineTo(end.x, end.y);
+      ctx.setLineDash([Math.max(3, view.s * 1.6), Math.max(2, view.s * 1.0)]);
+      ctx.lineDashOffset = -timeSec * 55 * view.s;
+      ctx.globalAlpha = 0.95;
+      ctx.strokeStyle = beamLook.chain;
+      ctx.lineWidth = Math.max(1.5, width * 0.55 * view.s);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
     ctx.restore();
-    // emitter and target lock halos
     place(from.x, from.z, 0, 1, from.y || 0);
-    Sprites.glow(ctx, 0, 0, width * 2.0, '#1cfefc', 0.85 * pulse);
+    Sprites.glow(ctx, 0, 0, width * 2.0, beamLook.emitter_glow || '#1cfefc', 0.85 * pulse);
     place(to.x, to.z, 0, 1, to.y || 0);
-    Sprites.glow(ctx, 0, 0, width * 2.8, look.chain, 0.8 * pulse);
+    Sprites.glow(ctx, 0, 0, width * 2.8, beamLook.chain || beamLook.outer, 0.8 * pulse);
   }
 
   // Intersects the 2D ray from `from` to `to` against opposing active energy
@@ -2298,7 +2362,10 @@
     return hit;
   }
 
-  function drawSweepBeam(from, stroke, targetY, ownerTeam, prog, active, fade, seed) {
+  function drawSweepBeam(from, stroke, targetY, ownerTeam, prog, active, fade, seed, look = null) {
+    // Layer 5 runtime physical truth from Timeline (`SweepStroke`) always governs
+    // start/end coordinates, sweep width, and shield clipping.
+    const sweepLook = look || normalizeBeamLook(visualResolver.resolveUnitSkill({ unitKey: '', skillKey: 'main', pathKind: 'sweep' }).vfx);
     const sx = stroke.start[0] / 100;
     const sz = stroke.start[1] / 100;
     const ex = stroke.end[0] / 100;
@@ -2320,74 +2387,70 @@
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.lineCap = 'round';
-    // Scorched violet plasma strip cut across the ground/air plane (hidden on shield surface)
     if (!shieldHit) {
       ctx.beginPath();
       ctx.moveTo(pStart.x, pStart.y);
       ctx.lineTo(pRawHead.x, pRawHead.y);
       ctx.globalAlpha = 0.28 * fade;
-      ctx.strokeStyle = '#bc35ff';
+      ctx.strokeStyle = sweepLook.outer;
       ctx.lineWidth = Math.max(4, width * view.s);
       ctx.stroke();
       ctx.beginPath();
       ctx.moveTo(pStart.x, pStart.y);
       ctx.lineTo(pRawHead.x, pRawHead.y);
       ctx.globalAlpha = 0.62 * fade;
-      ctx.strokeStyle = '#f975ff';
+      ctx.strokeStyle = sweepLook.mid;
       ctx.lineWidth = Math.max(2, width * 0.34 * view.s);
       ctx.stroke();
       ctx.beginPath();
       ctx.moveTo(pStart.x, pStart.y);
       ctx.lineTo(pRawHead.x, pRawHead.y);
       ctx.globalAlpha = 0.85 * fade;
-      ctx.strokeStyle = '#fff0ff';
+      ctx.strokeStyle = sweepLook.inner;
       ctx.lineWidth = Math.max(1, width * 0.12 * view.s);
       ctx.stroke();
     }
 
     if (active) {
-      // Faint guide trace showing the remaining sweep corridor ahead of the beam
       const pEnd = project(ex, ez, targetY);
       ctx.beginPath();
       ctx.moveTo(pRawHead.x, pRawHead.y);
       ctx.lineTo(pEnd.x, pEnd.y);
       ctx.setLineDash([Math.max(3, 2 * view.s), Math.max(3, 2 * view.s)]);
       ctx.globalAlpha = 0.22;
-      ctx.strokeStyle = '#f975ff';
+      ctx.strokeStyle = sweepLook.mid;
       ctx.lineWidth = Math.max(1, 0.7 * view.s);
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Descending Kraken_Laser beam from Abyss emitter to moving sweep head (or shield shell)
       const pFrom = project(from.x, from.z, from.y || 0);
       ctx.beginPath();
       ctx.moveTo(pFrom.x, pFrom.y);
       ctx.lineTo(pHead.x, pHead.y);
       ctx.globalAlpha = 0.48;
-      ctx.strokeStyle = '#9933ff';
+      ctx.strokeStyle = sweepLook.beam_outer;
       ctx.lineWidth = Math.max(5, 5.4 * view.s);
       ctx.stroke();
       ctx.beginPath();
       ctx.moveTo(pFrom.x, pFrom.y);
       ctx.lineTo(pHead.x, pHead.y);
       ctx.globalAlpha = 0.85;
-      ctx.strokeStyle = '#f975ff';
+      ctx.strokeStyle = sweepLook.beam_mid;
       ctx.lineWidth = Math.max(2.5, 2.4 * view.s);
       ctx.stroke();
       ctx.beginPath();
       ctx.moveTo(pFrom.x, pFrom.y);
       ctx.lineTo(pHead.x, pHead.y);
       ctx.globalAlpha = 1;
-      ctx.strokeStyle = '#ffffff';
+      ctx.strokeStyle = sweepLook.beam_inner;
       ctx.lineWidth = Math.max(1.2, 0.95 * view.s);
       ctx.stroke();
     }
     ctx.restore();
 
     if (active) {
-      // Intense plasma flare & sparks at the cutting head (cyan-violet on shield shell) + emitter
       place(head.x, head.z, 0, 1, head.y);
-      Sprites.glow(ctx, 0, 0, width * (shieldHit ? 1.55 : 1.35), shieldHit ? '#74d8ff' : '#bc35ff', 0.9);
+      Sprites.glow(ctx, 0, 0, width * (shieldHit ? 1.55 : 1.35), shieldHit ? sweepLook.shield_color : sweepLook.outer, 0.9);
       Sprites.glow(ctx, 0, 0, width * 0.55, '#ffffff', 0.95);
       const rnd = random(seed * 41 + Math.floor(tau * 4));
       ctx.save();
@@ -2401,7 +2464,7 @@
       }
       ctx.restore();
       place(from.x, from.z, 0, 1, from.y || 0);
-      Sprites.glow(ctx, 0, 0, 6.5, '#f975ff', 0.9);
+      Sprites.glow(ctx, 0, 0, 6.5, sweepLook.mid, 0.9);
     }
   }
 
@@ -2449,7 +2512,8 @@
               }
             }
           }
-          drawControlBeam(from, to, timeSec, seed, strength);
+          const ctrlLook = beamLookFor(u, skillKey, 'control_beam', tau);
+          drawControlBeam(from, to, timeSec, seed, strength, ctrlLook);
         };
         for (const sk of u.skills) {
           if (sk.kind !== 'control_beam') continue;
@@ -2488,19 +2552,27 @@
         }
       }
 
-      // 3. Abyss horizontal / vertical continuous sweeping laser & ground plasma cut
-      // driven directly from authoritative runtime `AttackCycle.sweep` (SweepStroke).
+      // 3. Continuous sweeping lasers & ground plasma cuts driven directly from
+      // authoritative runtime `AttackCycle.sweep` (SweepStroke) and styled via
+      // the 5-layer visual resolver.
       if (u.hasSweeps) {
         for (const cycle of u.attackCycles) {
           const stroke = cycle.sweep;
           if (!stroke) continue;
+          const sk = u.skillsBySlot.get(cycle.slot);
+          const sweepLook = beamLookFor(u, sk?.skill_key || 'main', 'sweep', tau, {
+            sweep: stroke,
+            start_tick: cycle.start_tick,
+            end_tick: cycle.end_tick,
+          });
+          const localFadeTicks = (sweepLook.life || 0.7) * TPS;
           const start = (cycle.impact_tick ?? cycle.start_tick) - 0.5;
           const end = (cycle.attacking_end_tick ?? cycle.end_tick) + 0.5;
-          if (tau < start || tau > end + sweepFadeTicks) continue;
+          if (tau < start || tau > end + localFadeTicks) continue;
           const total = Math.max(1, end - start);
           const prog = Math.max(0, Math.min(1, (tau - start) / total));
           const active = Boolean(s) && tau <= end;
-          const fade = tau <= end ? 1 : Math.max(0, 1 - (tau - end) / sweepFadeTicks);
+          const fade = tau <= end ? 1 : Math.max(0, 1 - (tau - end) / localFadeTicks);
           const targetObj = cycle.target ? ref(cycle.target) : null;
           const targetY = stroke.targets_air
             ? (placeOfObj(targetObj, cycle.start_tick)?.y ?? (s?.air ? s.y : 0))
@@ -2508,7 +2580,7 @@
           const emitter = s
             ? { x: s.x, z: s.z, y: (s.air ? s.y : 0) - (camera ? 12 : 0) }
             : { x: stroke.start[0] / 100, z: stroke.start[1] / 100, y: targetY };
-          drawSweepBeam(emitter, stroke, targetY, s ? s.team : teamAt(u, cycle.start_tick), prog, active, fade, u.id * 31 + cycle.start_tick);
+          drawSweepBeam(emitter, stroke, targetY, s ? s.team : teamAt(u, cycle.start_tick), prog, active, fade, u.id * 31 + cycle.start_tick, sweepLook);
         }
       }
     }
@@ -2542,24 +2614,46 @@
             break;
           }
           if (e.intercepted) { burst(x, z, age, 0.35, 2.5, '#ffffff', e.seed, 6); break; }
-          const kind = e.by ? e.by.kind : '';
-          if (e.splash > 0 && kind !== 'arclight') splashRing(x, z, e.splash, age, splashColour(e.by, e.skillKey));
-          if (kind === 'sledgehammer') { smoke(x, z, age, 1.6, 4.5, e.seed); burst(x, z, age, 0.55, 5, '#ff8a2a', e.seed, 10); }
-          else if (kind === 'anti_armor_turret') { smoke(x, z, age, 1.6, 4, e.seed); burst(x, z, age, 0.6, 4.5, '#ff7a2a', e.seed, 10); }
-          else if (kind === 'arclight') arcSplash(x, z, age, e.seed, e.splash || ARCLIGHT_SPLASH);
-          else if (kind === 'marksman') burst(x, z, age, 0.35, 3.2, Sprites.GLOW.marksman, e.seed, 6);
-          else if (kind === 'wasp') burst(x, z, age, 0.3, 2.0, '#ffcf40', e.seed, 4);
-          else {
-            // the rest burst as their shot looks: a missile or a shell with
-            // smoke, a ball of light in its own colour, fuel as fire
-            const look = skillShotLook(kind, e.skillKey) || SHOTS[kind] || DEFAULT_SHOT;
-            if (look.style === 'missile' || look.style === 'shell') {
-              const r = look.style === 'missile' ? look.length * 0.7 : look.head * 3.5;
-              smoke(x, z, age, 1.4, r, e.seed);
-              burst(x, z, age, 0.5, r, '#ff9a3a', e.seed, 8);
-            } else if (look.style === 'orb') burst(x, z, age, 0.45, look.size * 1.4, look.colour, e.seed, 8);
-            else if (look.style === 'flame') burst(x, z, age, 0.5, look.size * 0.8, look.colour, e.seed, 6);
-            else burst(x, z, age, 0.25, Math.max(1.6, look.head * 2.5), look.core || look.colour, e.seed, 3);
+          const look = projectileLookFor(e.by, e.skillKey, e.tick);
+          const impactVfx = look.impact_preset && visualRegistry
+            ? visualRegistry.resolveVfx(
+              { preset: look.impact_preset, fallback: look.impact_fallback || 'builtin:explosion_ring', params: look.params },
+              'builtin:explosion_ring',
+            )
+            : null;
+          const suppressDefaultSplash = Boolean(impactVfx && impactVfx.isCustom);
+          if (e.splash > 0 && !suppressDefaultSplash) {
+            splashRing(x, z, e.splash, age, splashColour(e.by, e.skillKey, e.tick));
+          }
+          if (impactVfx?.isCustom && typeof impactVfx.handler === 'function') {
+            impactVfx.handler(x, z, age, e.seed, e.splash || look.impact_radius || 7);
+          } else if (impactVfx?.effectivePreset === 'builtin:explosion_ring') {
+            const ringRadius = e.splash || look.impact_radius || Math.max(3, look.head * 3.5);
+            if (!(e.splash > 0)) {
+              splashRing(x, z, ringRadius, age, look.impact_color || look.color);
+            }
+            smoke(x, z, age, 1.4, ringRadius * 0.7, e.seed);
+            burst(x, z, age, look.impact_life ?? 0.5, ringRadius, look.impact_color || look.color, e.seed, look.impact_sparks ?? 8);
+          } else if (look.impact_color || look.impact_smoke) {
+            if (look.impact_smoke) smoke(x, z, age, 1.6, look.impact_smoke, e.seed);
+            burst(
+              x, z, age,
+              look.impact_life ?? 0.5,
+              look.impact_radius ?? Math.max(2, look.head * 3.5),
+              look.impact_color || look.core || look.color,
+              e.seed,
+              look.impact_sparks ?? 8,
+            );
+          } else if (look.style === 'missile' || look.style === 'shell') {
+            const r = look.style === 'missile' ? look.length * 0.7 : look.head * 3.5;
+            smoke(x, z, age, 1.4, r, e.seed);
+            burst(x, z, age, 0.5, r, '#ff9a3a', e.seed, 8);
+          } else if (look.style === 'orb') {
+            burst(x, z, age, 0.45, look.size * 1.4, look.colour, e.seed, 8);
+          } else if (look.style === 'flame') {
+            burst(x, z, age, 0.5, look.size * 0.8, look.colour, e.seed, 6);
+          } else {
+            burst(x, z, age, 0.25, Math.max(1.6, look.head * 2.5), look.core || look.colour, e.seed, 3);
           }
           break;
         }
@@ -2569,49 +2663,69 @@
             const by = ref(e.source);
             const at = placeOf(e.target, e.tick);
             const from = placeOf(e.source, e.tick);
+            const sk = by?.what === 'unit' && e.skill_slot != null ? by.skillsBySlot.get(e.skill_slot) : undefined;
             if (e.spin) {
-              // a spin whirls about its unit, and rings what it reaches there
-              if (e.whirl && from) whirlwind(from.x, from.z, e.ring || 0, age, e.seed);
-              if (e.ring && from) splashRing(from.x, from.z, e.ring, age, '#ffc46b');
+              const spinRes = resolveEntitySkillVisual(by, sk?.skill_key || 'whirlwind', 'around', e.tick, { radius: e.ring || 0 });
+              const ringColor = spinRes.vfx.params?.color || '#ffc46b';
+              if (e.whirl && from) {
+                if (spinRes.vfx.isCustom && typeof spinRes.vfx.handler === 'function') {
+                  spinRes.vfx.handler(from.x, from.z, e.ring || 0, age, e.seed, spinRes.vfx.params);
+                } else {
+                  whirlwind(from.x, from.z, e.ring || 0, age, e.seed, spinRes.vfx.params);
+                }
+              }
+              if (e.ring && from) splashRing(from.x, from.z, e.ring, age, ringColor);
               break;
             }
-            const sk = by?.what === 'unit' && e.skill_slot != null ? by.skillsBySlot.get(e.skill_slot) : undefined;
             if (sk?.kind === 'sweep') {
               // The sweeping beam itself is drawn continuously by drawActiveBeams;
-              // draw a brief violet burn flash where each target is struck.
+              // draw a brief burn flash where each target is struck.
+              const sweepLook = beamLookFor(by, sk.skill_key, 'sweep', e.tick);
               if (at && age <= 0.3) {
                 place(at.x, at.z, 0, 1, at.y || 0);
-                Sprites.glow(ctx, 0, 0, 4.5, '#f975ff', 1 - age / 0.3);
+                Sprites.glow(ctx, 0, 0, 4.5, sweepLook.mid || '#f975ff', 1 - age / 0.3);
               }
             } else if (sk?.kind === 'control_beam') {
-              // Control beams (including 0.3x damage against shields/buildings/immune units)
-              // are drawn continuously by drawActiveBeams; avoid double-drawing here.
-            } else if (by && at && from && BEAMS[by.kind]) {
-              // Channeled multi-weapon laser skills (e.g. Steel Ball weapon_indices [0, 1])
-              // fire from every bound weapon socket simultaneously (ChanneledSkill.OnSkillFirstAttackStart).
-              const multiWeapons = sk?.kind === 'laser' && sk.weapon_indices?.length > 1
-                ? sk.weapon_indices
-                : [sk?.weapon_indices?.length === 1 ? sk.weapon_indices[0] : undefined];
-              const sp = by.what === 'unit' ? unitSpanNearest(by, e.tick) : null;
-              const clamped = sp ? Math.min(Math.max(e.tick, sp.from), sp.to) : e.tick;
-              const uState = sp ? unitAt(by, clamped) : null;
-              const k = by.what === 'unit' ? unitScale(by, e.tick) : 1;
-              for (let wi = 0; wi < multiWeapons.length; wi++) {
-                const weaponIndex = multiWeapons[wi];
-                const emitter = { x: from.x, z: from.z, y: from.y };
-                const mount = Sprites.weaponMuzzles(by.kind, sk?.skill_key, weaponIndex, e.skill_slot, e.seed + wi)?.[0];
-                if (mount && uState) {
-                  const weaponRot = weaponRotationAt(sp, weaponIndex, e.skill_slot, clamped);
-                  const offset = muzzleWorldOffset(mount, uState.body, uState.turret, weaponRot);
-                  emitter.x += offset.x * k;
-                  emitter.z += offset.z * k;
+              // Control beams are drawn continuously by drawActiveBeams; avoid double-drawing here.
+            } else if (by && at && from) {
+              const pathKind = sk?.kind || 'direct';
+              const resolved = resolveEntitySkillVisual(by, sk?.skill_key || 'main', pathKind, e.tick, {
+                from,
+                to: at,
+                radius: e.ring || 0,
+              });
+              const isBeamHit = !sk?.melee && (
+                sk?.kind === 'laser'
+                || resolved.vfx.effectivePreset === 'builtin:beam'
+                || resolved.vfx.effectivePreset === 'builtin:lightning'
+              );
+              if (isBeamHit) {
+                const bLook = normalizeBeamLook(resolved.vfx);
+                // Channeled multi-weapon laser skills fire from every bound weapon socket simultaneously.
+                const multiWeapons = sk?.kind === 'laser' && sk.weapon_indices?.length > 1
+                  ? sk.weapon_indices
+                  : [sk?.weapon_indices?.length === 1 ? sk.weapon_indices[0] : undefined];
+                const sp = by.what === 'unit' ? unitSpanNearest(by, e.tick) : null;
+                const clamped = sp ? Math.min(Math.max(e.tick, sp.from), sp.to) : e.tick;
+                const uState = sp ? unitAt(by, clamped) : null;
+                const k = by.what === 'unit' ? unitScale(by, e.tick) : 1;
+                for (let wi = 0; wi < multiWeapons.length; wi++) {
+                  const weaponIndex = multiWeapons[wi];
+                  const emitter = { x: from.x, z: from.z, y: from.y };
+                  const mount = Sprites.weaponMuzzles(by.kind, sk?.skill_key, weaponIndex, e.skill_slot, e.seed + wi)?.[0];
+                  if (mount && uState) {
+                    const weaponRot = weaponRotationAt(sp, weaponIndex, e.skill_slot, clamped);
+                    const offset = muzzleWorldOffset(mount, uState.body, uState.turret, weaponRot);
+                    emitter.x += offset.x * k;
+                    emitter.z += offset.z * k;
+                  }
+                  beam(emitter, at, age, bLook, e.seed + wi * 13);
                 }
-                beam(emitter, at, age, BEAMS[by.kind], e.seed + wi * 13);
+              } else if (by.what === 'unit') {
+                drawMeleeEffect(at.x, at.z, age, resolved.vfx, e.seed, Sprites.GLOW[by.kind]);
               }
-            } else if (by && at && by.what === 'unit') {
-              slash(at.x, at.z, age, by.kind, e.seed, teamAt(by, e.tick));
             }
-            if (e.ring && at) splashRing(at.x, at.z, e.ring, age, splashColour(by, sk?.skill_key));
+            if (e.ring && at) splashRing(at.x, at.z, e.ring, age, splashColour(by, sk?.skill_key, e.tick));
           }
           if (numbers) {
             const at = placeOf(e.target, e.tick);
@@ -2732,14 +2846,13 @@
     ctx.stroke();
     ctx.restore();
   }
-  // A Rhino's Whirlwind about it, out to `radius`, after
-  // efx_2018_mech_xiniu_rotate: a warm swirl (#ffe1b0 at 0.39) turning for
-  // 0.75 s, white blade arcs cutting round it clockwise for 0.58 s, orange
-  // sparks (#ffa13a) flung out for a second.
-  function whirlwind(x, z, radius, age, seed) {
-    if (age < 0 || age > 1) return;
+  function whirlwind(x, z, radius, age, seed, params = null) {
+    const life = params?.life ?? 1;
+    if (age < 0 || age > life) return;
     const r = Math.max(radius, 8);
     const rnd = random(seed);
+    const bladeColor = params?.blade_color || '#ffffff';
+    const sparkColor = params?.spark_color || '#ffa13a';
     place(x, z);
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
@@ -2755,7 +2868,6 @@
       ctx.beginPath();
       ctx.arc(0, 0, r, 0, Math.PI * 2);
       ctx.fill();
-      // the swirl's arms, curling out as it turns
       ctx.strokeStyle = '#ffe1b0';
       ctx.lineCap = 'round';
       const turn = age * 14;
@@ -2775,10 +2887,9 @@
       }
     }
     if (age < 0.58) {
-      // the blades: white arcs at their own radii, sweeping on clockwise
       const k = age / 0.58;
       const fade = 1 - k;
-      ctx.strokeStyle = '#ffffff';
+      ctx.strokeStyle = bladeColor;
       ctx.lineCap = 'round';
       for (let i = 0; i < 8; i++) {
         const d = r * (0.45 + 0.5 * rnd());
@@ -2791,8 +2902,7 @@
         ctx.stroke();
       }
     }
-    // sparks thrown out from the blades' edge
-    ctx.fillStyle = '#ffa13a';
+    ctx.fillStyle = sparkColor;
     for (let i = 0; i < 24; i++) {
       const a = rnd() * Math.PI * 2;
       const d = r * (0.4 + 0.5 * rnd()) + age * (5 + 10 * rnd());
@@ -2803,25 +2913,20 @@
     ctx.restore();
   }
 
-  // A splash takes its weapon's colour: its shot's, its beam's, else its
-  // side's.
-  function splashColour(by, skillKey = null) {
-    const skLook = skillShotLook(by?.kind, skillKey);
-    if (skLook) {
-      return skLook.core || skLook.colour || skLook.flame;
-    }
+  // A splash takes its weapon's resolved visual colour, else its side's accent.
+  function splashColour(by, skillKey = null, tick = tau) {
     if (!by) return '#ffe08a';
-    const shot = SHOTS[by.kind];
-    if (shot) return shot.core || shot.colour || shot.flame;
-    const beamLook = BEAMS[by.kind];
-    if (beamLook) return beamLook.outer;
-    return (TEAMS[by.team] || TEAMS[0]).accent;
+    const sk = by.what === 'unit' && skillKey
+      ? (by.skills || []).find((s) => s.skill_key === skillKey)
+      : (by.skills?.[0] || null);
+    const pathKind = sk?.kind || 'projectile';
+    const res = resolveEntitySkillVisual(by, skillKey || sk?.skill_key || 'main', pathKind, tick);
+    const p = res.vfx.params || {};
+    return p.impact_color || p.core || p.outer || p.color || p.colour || p.flame || (TEAMS[by.team] || TEAMS[0]).accent;
   }
 
-  // An Arclight's shot bursting where it lands, after
-  // efx_2016_mech_huguang_behit: a white flash in a wide dark-red glow
-  // (#804040), white rings running out over its splash, pink sparks
-  // (#ffaeae) thrown outward and grey smoke left behind.
+  // Custom VFX (`custom:mechabellum/arc_splash`): dark-red glow, expanding double
+  // white rings, pink sparks, and lingering smoke.
   function arcSplash(x, z, age, seed, radius) {
     if (age < 3) smoke(x, z, age, 3, radius * 0.8, seed);
     const life = 0.5;
@@ -2858,82 +2963,114 @@
     ctx.restore();
   }
 
-  // A melee blow where it landed: a rhino's blade cuts an arc, a crawler's
-  // drill throws sparks, a sandworm's jaws snap shut with 3-claw arcs.
-  function slash(x, z, age, kind, seed, team) {
-    const bite = ACTIONS[kind]?.biteScale;
-    const life = bite ? 0.4 : 0.3;
+  // Custom VFX (`custom:mechabellum/lance_thrust`): pile-bunker bronze thrust
+  // shockwave + bright lance flash + directional sparks.
+  function drawLanceThrust(x, z, age, seed, params) {
+    const life = params?.life ?? 0.3;
     if (age > life) return;
     const k = age / life;
+    const color = params?.color || '#ff9513';
+    const core = params?.core || '#fff2cc';
+    const sparks = params?.sparks || '#ffd080';
+    const rnd = random(seed);
     place(x, z, (seed * 1373) % 3600);
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = 1 - k;
-    const glow = Sprites.GLOW[kind] || '#ffffff';
-    if (kind === 'rhino') {
-      ctx.strokeStyle = glow;
-      ctx.lineWidth = 1.2 * (1 - k);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.4 * (1 - k);
+    ctx.beginPath();
+    ctx.arc(0, 0, 3.2 + 5.8 * Sprites.ease(k), -2.4, -0.7);
+    ctx.stroke();
+    ctx.strokeStyle = core;
+    ctx.lineWidth = 0.65 * (1 - k);
+    ctx.beginPath();
+    ctx.moveTo(0, 3.5);
+    ctx.lineTo(0, -6.0 - 4.5 * k);
+    ctx.stroke();
+    ctx.strokeStyle = sparks;
+    ctx.lineWidth = 0.35 * (1 - k);
+    ctx.beginPath();
+    for (let j = 0; j < 7; j++) {
+      const a = (rnd() - 0.5) * 1.8 - Math.PI / 2;
+      const d = 1.5 + 5.5 * k * (0.4 + rnd());
+      ctx.moveTo(Math.cos(a) * d * 0.3, Math.sin(a) * d * 0.3);
+      ctx.lineTo(Math.cos(a) * d, Math.sin(a) * d);
+    }
+    ctx.stroke();
+    Sprites.glow(ctx, 0, 0, params?.glow ?? 3, color, 1 - k);
+    ctx.restore();
+  }
+
+  // Custom VFX (`custom:mechabellum/sandworm_bite`): expanding bite shockwave,
+  // three 120-degree saw-claw arcs, and flying amber stone sparks.
+  function drawSandwormBite(x, z, age, seed, params) {
+    const life = params?.life ?? 0.4;
+    if (age > life) return;
+    const k = age / life;
+    const sc = params?.bite_scale ?? 1.0;
+    const glowColor = params?.color || '#32677e';
+    const rnd = random(seed);
+    place(x, z, (seed * 1373) % 3600);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = 1 - k;
+    ctx.strokeStyle = '#ffa347';
+    ctx.lineWidth = 1.1 * sc * (1 - k);
+    ctx.beginPath();
+    ctx.arc(0, 0, (2.2 + 6.4 * Sprites.ease(k)) * sc, 0, Math.PI * 2);
+    ctx.stroke();
+    for (let i = 0; i < 3; i++) {
+      const a = (i * Math.PI * 2) / 3;
+      ctx.strokeStyle = i === 0 ? glowColor : '#ffd38a';
+      ctx.lineWidth = 0.85 * sc * (1 - k);
       ctx.beginPath();
-      ctx.arc(0, 0, 5 + 3 * k, -2.2, -0.6);
+      ctx.arc(Math.cos(a) * 1.8 * sc, Math.sin(a) * 1.8 * sc, (3.2 + 3.0 * k) * sc, a - 0.55, a + 0.55);
       ctx.stroke();
-      ctx.strokeStyle = '#ffffff';
+    }
+    ctx.strokeStyle = '#ffbb66';
+    ctx.lineWidth = 0.25 * sc;
+    ctx.beginPath();
+    for (let j = 0; j < 7; j++) {
+      const a = rnd() * Math.PI * 2;
+      const d = (1.0 + 4.8 * k * (0.4 + rnd())) * sc;
+      ctx.moveTo(Math.cos(a) * d * 0.45, Math.sin(a) * d * 0.45);
+      ctx.lineTo(Math.cos(a) * d, Math.sin(a) * d);
+    }
+    ctx.stroke();
+    Sprites.glow(ctx, 0, 0, params?.bite_glow ?? 4.5, glowColor, 1 - k);
+    ctx.restore();
+  }
+
+  // Dispatches a melee hit through the resolved `builtin:melee_arc` or registered `custom:*` preset.
+  function drawMeleeEffect(x, z, age, resolvedVfx, seed, fallbackGlow) {
+    if (resolvedVfx?.isCustom && typeof resolvedVfx.handler === 'function') {
+      resolvedVfx.handler(x, z, age, seed, resolvedVfx.params || {});
+      return;
+    }
+    const params = resolvedVfx?.params || {};
+    const life = params.fade_s ?? params.life ?? 0.3;
+    if (age > life) return;
+    const k = age / life;
+    const color = params.color || params.colour || fallbackGlow || '#ffffff';
+    const core = params.core || '#ffffff';
+    const style = params.style || 'arc';
+    place(x, z, (seed * 1373) % 3600);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = 1 - k;
+    if (style === 'arc') {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = (params.width ?? 1.2) * (1 - k);
+      ctx.beginPath();
+      ctx.arc(0, 0, (params.radius ?? 5) + 3 * k, -2.2, -0.6);
+      ctx.stroke();
+      ctx.strokeStyle = core;
       ctx.lineWidth = 0.4 * (1 - k);
-      ctx.stroke();
-    } else if (kind === 'centurion') {
-      // Pile-bunker bronze lance impact: golden-orange thrust shockwave + bright lance flash
-      const rnd = random(seed);
-      ctx.strokeStyle = '#ff9513';
-      ctx.lineWidth = 1.4 * (1 - k);
-      ctx.beginPath();
-      ctx.arc(0, 0, 3.2 + 5.8 * Sprites.ease(k), -2.4, -0.7);
-      ctx.stroke();
-      ctx.strokeStyle = '#fff2cc';
-      ctx.lineWidth = 0.65 * (1 - k);
-      ctx.beginPath();
-      ctx.moveTo(0, 3.5);
-      ctx.lineTo(0, -6.0 - 4.5 * k);
-      ctx.stroke();
-      ctx.strokeStyle = '#ffd080';
-      ctx.lineWidth = 0.35 * (1 - k);
-      ctx.beginPath();
-      for (let j = 0; j < 7; j++) {
-        const a = (rnd() - 0.5) * 1.8 - Math.PI / 2;
-        const d = 1.5 + 5.5 * k * (0.4 + rnd());
-        ctx.moveTo(Math.cos(a) * d * 0.3, Math.sin(a) * d * 0.3);
-        ctx.lineTo(Math.cos(a) * d, Math.sin(a) * d);
-      }
-      ctx.stroke();
-    } else if (bite) {
-      const sc = bite;
-      const rnd = random(seed);
-      // efx_2023_sandworm_attack: expanding bite shockwave, three 120-degree
-      // saw-claw arcs, and flying amber stone sparks
-      ctx.strokeStyle = '#ffa347';
-      ctx.lineWidth = 1.1 * sc * (1 - k);
-      ctx.beginPath();
-      ctx.arc(0, 0, (2.2 + 6.4 * Sprites.ease(k)) * sc, 0, Math.PI * 2);
-      ctx.stroke();
-      for (let i = 0; i < 3; i++) {
-        const a = (i * Math.PI * 2) / 3;
-        ctx.strokeStyle = i === 0 ? glow : '#ffd38a';
-        ctx.lineWidth = 0.85 * sc * (1 - k);
-        ctx.beginPath();
-        ctx.arc(Math.cos(a) * 1.8 * sc, Math.sin(a) * 1.8 * sc, (3.2 + 3.0 * k) * sc, a - 0.55, a + 0.55);
-        ctx.stroke();
-      }
-      ctx.strokeStyle = '#ffbb66';
-      ctx.lineWidth = 0.25 * sc;
-      ctx.beginPath();
-      for (let j = 0; j < 7; j++) {
-        const a = rnd() * Math.PI * 2;
-        const d = (1.0 + 4.8 * k * (0.4 + rnd())) * sc;
-        ctx.moveTo(Math.cos(a) * d * 0.45, Math.sin(a) * d * 0.45);
-        ctx.lineTo(Math.cos(a) * d, Math.sin(a) * d);
-      }
       ctx.stroke();
     } else {
       const rnd = random(seed);
-      ctx.strokeStyle = glow;
+      ctx.strokeStyle = color;
       ctx.lineWidth = 0.18;
       ctx.beginPath();
       for (let j = 0; j < 6; j++) {
@@ -2944,7 +3081,7 @@
       }
       ctx.stroke();
     }
-    Sprites.glow(ctx, 0, 0, ACTIONS[kind]?.biteGlow ?? 3, glow, 1 - k);
+    Sprites.glow(ctx, 0, 0, params.glow ?? 3, color, 1 - k);
     ctx.restore();
   }
 
@@ -3314,7 +3451,7 @@
       st.bar.hidden = true;
       return;
     }
-    const displayNames = { ...NAMES };
+    const displayNames = {};
     for (const [k, u] of Object.entries(rosterAssets.units)) {
       if (u?.name) displayNames[k] = u.name;
     }
@@ -3969,6 +4106,8 @@
     seek: (t) => setTau(t), play: () => { playing = true; }, pause: () => { playing = false; },
     get tau() { return tau; }, view, fit, snapshot,
     get startTick() { return START; }, get playhead() { return cursor; }, get endTick() { return END; },
+    visualResolver,
+    sampleUnitRig: (u, t) => unitRigAt(u, t),
     sampleProjectile: (p, t, nozzle = 0) => projectileAt(p, t, nozzle),
     samplePose: (u, t) => {
       const s = unitAt(u, t);

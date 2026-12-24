@@ -340,3 +340,185 @@ red:
         "TimelineBuilder::on_finish must reject terminal Identities missing observed entities"
     );
 }
+
+#[test]
+fn mech_engine_loads_and_exports_reference_pack_assets() {
+    use mechcore_engine::{I18nDomain, I18nField};
+
+    let ref_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
+    let base_engine = MechEngine::load_pack(&ref_dir).expect("load reference pack");
+    assert!(base_engine.has_assets());
+
+    let loaded = base_engine
+        .load_assets()
+        .expect("load reference assets")
+        .expect("reference pack declares assets");
+    assert_eq!(loaded.manifest.schema_version, 1);
+    assert_eq!(
+        loaded.manifest.units["sniper"].skills["main"]
+            .vfx
+            .as_ref()
+            .unwrap()
+            .preset,
+        "builtin:beam"
+    );
+    assert_eq!(
+        loaded.i18n.resolve_name("zh", I18nDomain::Unit, "sniper"),
+        "狙击手"
+    );
+    assert_eq!(
+        loaded
+            .i18n
+            .resolve_tech_field("en", "sniper", "double_burst", I18nField::Name),
+        Some("Double Burst")
+    );
+
+    let exported = base_engine
+        .export_assets_json()
+        .expect("export reference assets")
+        .expect("exported JSON present");
+    assert_eq!(exported["manifest"]["schema_version"], 1);
+    assert_eq!(
+        exported["i18n"]["en"]["units"]["brawler"]["name"],
+        "Brawler"
+    );
+    assert_eq!(
+        exported["i18n"]["zh"]["units"]["brawler"]["name"],
+        "重锤机甲"
+    );
+    assert!(
+        exported.get("pack_roots").is_none(),
+        "exported assets JSON must not expose host filesystem paths"
+    );
+}
+
+#[test]
+fn mech_engine_applies_pure_asset_overlay_without_changing_fingerprint() {
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use mechcore_engine::I18nDomain;
+
+    let ref_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
+    let base_engine = MechEngine::load_pack(&ref_dir).expect("load reference pack");
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let overlay_dir = std::env::temp_dir().join(format!(
+        "mechcore-engine-asset-overlay-{}-{nanos}",
+        std::process::id()
+    ));
+    fs::create_dir_all(overlay_dir.join("assets/icons")).unwrap();
+    fs::create_dir_all(overlay_dir.join("assets/i18n")).unwrap();
+    fs::write(
+        overlay_dir.join("pack.json"),
+        r#"{"schema_version":1,"kind":"overlay","id":"reference-skin-overlay","version":"1.0.0","extends":"reference","assets_manifest":"assets/manifest.json"}"#,
+    )
+    .unwrap();
+    fs::write(
+        overlay_dir.join("assets/icons/sniper.png"),
+        b"\x89PNG\r\n\x1a\n",
+    )
+    .unwrap();
+    fs::write(
+        overlay_dir.join("assets/i18n/en.json"),
+        r#"{"units":{"sniper":{"name":"Rail Sniper"}}}"#,
+    )
+    .unwrap();
+    fs::write(
+        overlay_dir.join("assets/manifest.json"),
+        r##"{"schema_version":1,"i18n":{"en":"i18n/en.json"},"units":{"sniper":{"portrait":"icons/sniper.png","skills":{"main":{"vfx":{"preset":"custom:skin/rail_beam","fallback":"builtin:beam","params":{"outer":"#22d3ee","width":2.4}}}}}}}"##,
+    )
+    .unwrap();
+
+    let overlaid_engine =
+        MechEngine::load_pack_with_overlays(&ref_dir, &[&overlay_dir]).expect("load with overlay");
+    assert_eq!(
+        overlaid_engine.pack_info().fingerprint,
+        base_engine.pack_info().fingerprint,
+        "pure asset overlay must not change rule fingerprint"
+    );
+    let overlaid_assets = overlaid_engine
+        .load_assets()
+        .expect("load overlaid assets")
+        .expect("overlaid assets present");
+    let portrait = overlaid_assets.manifest.units["sniper"]
+        .portrait
+        .as_ref()
+        .expect("overlay portrait rebased");
+    assert_eq!(portrait.pack_id, "reference-skin-overlay");
+    assert_eq!(portrait.path, "assets/icons/sniper.png");
+    assert_eq!(
+        overlaid_assets.manifest.units["sniper"].skills["main"]
+            .vfx
+            .as_ref()
+            .unwrap()
+            .preset,
+        "custom:skin/rail_beam"
+    );
+    assert_eq!(
+        overlaid_assets
+            .i18n
+            .resolve_name("en", I18nDomain::Unit, "sniper"),
+        "Rail Sniper"
+    );
+    assert_eq!(
+        overlaid_assets
+            .i18n
+            .resolve_name("en", I18nDomain::Unit, "brawler"),
+        "Brawler"
+    );
+    assert_eq!(
+        overlaid_assets
+            .i18n
+            .resolve_name("zh", I18nDomain::Unit, "sniper"),
+        "狙击手"
+    );
+    let _ = fs::remove_dir_all(&overlay_dir);
+}
+
+#[test]
+fn mech_engine_handles_in_memory_pack_assets_cleanly() {
+    use std::collections::BTreeMap;
+
+    use mechcore_engine::{LoadedAssets, ModPack};
+
+    let ref_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
+    let pack = ModPack::load_dir(&ref_dir).expect("load reference ModPack");
+    let manifest_json = serde_json::to_string(&pack.manifest).unwrap();
+    let catalog_json = serde_json::to_string(pack.catalog.as_ref()).unwrap();
+    let inline_engine =
+        MechEngine::from_pack_json(Some(&manifest_json), &catalog_json, None).expect("inline");
+    assert!(!inline_engine.has_assets());
+    assert!(inline_engine.load_assets().expect("inline none").is_none());
+    assert!(
+        inline_engine
+            .export_assets_json()
+            .expect("inline export none")
+            .is_none()
+    );
+
+    let mut i18n_files = BTreeMap::new();
+    i18n_files.insert(
+        "en".to_owned(),
+        r#"{"units":{"sniper":{"name":"Inline Sniper"}}}"#.to_owned(),
+    );
+    let inline_assets = LoadedAssets::from_json(
+        "reference",
+        "assets",
+        r#"{"schema_version":1,"i18n":{"en":"i18n/en.json"}}"#,
+        &i18n_files,
+    )
+    .expect("parse inline assets");
+    let inline_with_assets = inline_engine.with_loaded_assets(inline_assets);
+    assert!(inline_with_assets.has_assets());
+    let exported_inline = inline_with_assets
+        .export_assets_json()
+        .expect("export inline")
+        .expect("inline assets present");
+    assert_eq!(
+        exported_inline["i18n"]["en"]["units"]["sniper"]["name"],
+        "Inline Sniper"
+    );
+}

@@ -10,9 +10,9 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const WEB_DIR = resolve(__dirname, '..');
@@ -116,6 +116,118 @@ async function writeReplayFallbackIndex() {
   writeFileSync(join(DIST_DIR, 'replay-index.json'), JSON.stringify(payload));
 }
 
+function assertSafeRelPath(field, raw) {
+  if (typeof raw !== 'string' || !raw.trim()) {
+    throw new Error(`${field} must be a non-empty relative path`);
+  }
+  if (raw.includes('\0') || raw.includes('\\') || raw.startsWith('/')) {
+    throw new Error(`${field} contains forbidden path syntax: ${JSON.stringify(raw)}`);
+  }
+  const segments = raw.split('/');
+  for (const seg of segments) {
+    if (!seg || seg === '.' || seg === '..') {
+      throw new Error(`${field} contains forbidden path segment: ${JSON.stringify(raw)}`);
+    }
+  }
+  return segments.join('/');
+}
+
+function resolveContainedFile(boundaryDir, targetPath, context) {
+  const canonicalBoundary = realpathSync(boundaryDir);
+  const canonicalTarget = realpathSync(targetPath);
+  const boundaryPrefix = canonicalBoundary.endsWith(sep)
+    ? canonicalBoundary
+    : `${canonicalBoundary}${sep}`;
+  if (canonicalTarget !== canonicalBoundary && !canonicalTarget.startsWith(boundaryPrefix)) {
+    throw new Error(`${context}: path ${canonicalTarget} escapes ${canonicalBoundary}`);
+  }
+  if (!statSync(canonicalTarget).isFile()) {
+    throw new Error(`${context}: ${canonicalTarget} is not a regular file`);
+  }
+  return canonicalTarget;
+}
+
+function collectManifestAssetPaths(assetsManifest) {
+  const refs = [];
+  const add = (field, value) => {
+    if (typeof value === 'string') {
+      refs.push([field, value]);
+    }
+  };
+  for (const [locale, rel] of Object.entries(assetsManifest.i18n ?? {})) {
+    add(`i18n.${locale}`, rel);
+  }
+  for (const [key, bundle] of Object.entries(assetsManifest.bundles ?? {})) {
+    add(`bundles.${key}.src`, bundle?.src);
+  }
+  for (const [unitKey, unit] of Object.entries(assetsManifest.units ?? {})) {
+    add(`units.${unitKey}.portrait`, unit?.portrait);
+    add(`units.${unitKey}.icon`, unit?.icon);
+    add(`units.${unitKey}.model.src`, unit?.model?.src);
+  }
+  for (const [unitKey, techs] of Object.entries(assetsManifest.technologies ?? {})) {
+    for (const [techKey, spec] of Object.entries(techs ?? {})) {
+      add(`technologies.${unitKey}.${techKey}.icon`, spec?.icon);
+    }
+  }
+  for (const [key, spec] of Object.entries(assetsManifest.equipments ?? {})) {
+    add(`equipments.${key}.icon`, spec?.icon);
+  }
+  for (const [key, spec] of Object.entries(assetsManifest.commander_skills ?? {})) {
+    add(`commander_skills.${key}.icon`, spec?.icon);
+  }
+  for (const [key, spec] of Object.entries(assetsManifest.officers ?? {})) {
+    add(`officers.${key}.portrait`, spec?.portrait);
+    add(`officers.${key}.icon`, spec?.icon);
+  }
+  for (const [key, spec] of Object.entries(assetsManifest.energy_tower_skills ?? {})) {
+    add(`energy_tower_skills.${key}.portrait`, spec?.portrait);
+    add(`energy_tower_skills.${key}.icon`, spec?.icon);
+  }
+  for (const [key, spec] of Object.entries(assetsManifest.buildings ?? {})) {
+    add(`buildings.${key}.icon`, spec?.icon);
+    add(`buildings.${key}.model.src`, spec?.model?.src);
+  }
+  for (const [key, spec] of Object.entries(assetsManifest.buffs ?? {})) {
+    add(`buffs.${key}.icon`, spec?.icon);
+  }
+  return refs;
+}
+
+export function copyDeclaredPackAssets(packDir, outDir, assetsManifestRaw) {
+  const manifestRel = assertSafeRelPath('pack.json assets_manifest', assetsManifestRaw.trim());
+  const canonicalPackDir = realpathSync(packDir);
+  const manifestSrc = resolveContainedFile(
+    canonicalPackDir,
+    join(canonicalPackDir, manifestRel),
+    'pack.json assets_manifest',
+  );
+  const manifestDir = realpathSync(dirname(manifestSrc));
+  const packPrefix = canonicalPackDir.endsWith(sep)
+    ? canonicalPackDir
+    : `${canonicalPackDir}${sep}`;
+  if (manifestDir !== canonicalPackDir && !manifestDir.startsWith(packPrefix)) {
+    throw new Error(`assets_manifest directory ${manifestDir} escapes pack root ${canonicalPackDir}`);
+  }
+
+  const manifestDst = join(outDir, manifestRel);
+  mkdirSync(dirname(manifestDst), { recursive: true });
+  copyFileSync(manifestSrc, manifestDst);
+
+  const parsed = JSON.parse(readFileSync(manifestSrc, 'utf8'));
+  const manifestDirRel = dirname(manifestRel) === '.' ? '' : dirname(manifestRel);
+  for (const [field, rawPath] of collectManifestAssetPaths(parsed)) {
+    const safeRel = assertSafeRelPath(field, rawPath);
+    const assetSrc = resolveContainedFile(manifestDir, join(manifestDir, safeRel), field);
+    // Double-check containment inside pack root as well.
+    resolveContainedFile(canonicalPackDir, assetSrc, field);
+    const packRel = manifestDirRel ? `${manifestDirRel}/${safeRel}` : safeRel;
+    const assetDst = join(outDir, packRel);
+    mkdirSync(dirname(assetDst), { recursive: true });
+    copyFileSync(assetSrc, assetDst);
+  }
+}
+
 function writePackBundle() {
   const defaultPack = existsSync(join(REPO_ROOT, 'packs', 'mechabellum', 'pack.json'))
     ? join(REPO_ROOT, 'packs', 'mechabellum')
@@ -190,6 +302,9 @@ function writePackBundle() {
   if (existsSync(aliasesPath)) {
     writeFileSync(join(outDir, 'aliases.json'), readFileSync(aliasesPath, 'utf8'));
   }
+  if (typeof manifest.assets_manifest === 'string' && manifest.assets_manifest.trim()) {
+    copyDeclaredPackAssets(packDir, outDir, manifest.assets_manifest);
+  }
   console.log(`Bundled runtime pack '${manifest.id}' (${catalog.build}) into ${outDir}`);
 }
 
@@ -238,7 +353,10 @@ async function main() {
   console.log(`Static GitHub Pages bundle ready in ${DIST_DIR}`);
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+const isDirectRun = process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url;
+if (isDirectRun) {
+  main().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}

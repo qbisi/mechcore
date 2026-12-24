@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 const source = (name) => readFileSync(new URL(`../public/player/${name}.js`, import.meta.url), 'utf8');
+const privateManifestJson = readFileSync(new URL('../public/player/manifest.json', import.meta.url), 'utf8');
 const referenceCatalog = JSON.parse(readFileSync(new URL('../../../../packs/reference/data/units.json', import.meta.url), 'utf8'));
 
 // Built-in sprite units that define bespoke weapon muzzle mounts in sprites.js.
@@ -138,6 +139,7 @@ function bootPlayer(timeline) {
     return elements.get(id);
   };
   getEl('timeline').textContent = JSON.stringify(timeline);
+  getEl('assets-manifest').textContent = privateManifestJson;
   getEl('roster-assets').textContent = JSON.stringify({ units: {}, techs: {}, images: {} });
   getEl('arsenal-assets').textContent = JSON.stringify({ skills: {}, equipment: {}, images: {} });
   getEl('tower-assets').textContent = JSON.stringify({ energy: {}, blueprints: {}, images: {} });
@@ -178,7 +180,7 @@ function bootPlayer(timeline) {
   };
   windowObj.window = windowObj;
   const scripts = [
-    'sandworm-motion', 'sprites', 'snapshot', 'terrain', 'skill-icons', 'deployment',
+    'sandworm-motion', 'visuals', 'sprites', 'snapshot', 'terrain', 'skill-icons', 'deployment',
     'opening', 'spawn', 'settlement', 'hud', 'roster', 'arsenal', 'player',
   ];
   vm.runInNewContext(scripts.map(source).join('\n'), context);

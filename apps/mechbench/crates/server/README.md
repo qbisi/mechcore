@@ -6,7 +6,8 @@ This binary crate owns
 
 - CLI flag parsing (`--host`, `--port`, `--library`, `--no-library`,
   `--static-dir`, `--no-static`, and pack selection),
-- the `/api/*` HTTP routes delegating session, timeline, catalog, and library
+- the `/api/*` HTTP routes delegating session, timeline, catalog, `ModPack`
+  assets (`/api/assets` and `/api/assets/files/{pack_id}/{*path}`), and library
   operations to `mechbench-core::WorkbenchService` (`api`), and
 - optional compile-time embedding of built frontend assets (`web/dist`) with
   runtime `--static-dir` override for local development (`embedded`).

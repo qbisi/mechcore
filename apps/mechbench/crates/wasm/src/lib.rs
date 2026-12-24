@@ -5,10 +5,10 @@
 //! filesystem access, delegating all session state, pre-serialized timeline
 //! caching, and round computation to `mechbench-core` (`default-features = false`).
 
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
 
 use mechbench_core::session::{SessionStore, SessionSummary, TimelineView};
-use mechcore_engine::{Error, MechEngine, Result};
+use mechcore_engine::{Error, LoadedAssets, MechEngine, Result};
 use serde::Serialize;
 use serde_json::json;
 use wasm_bindgen::prelude::*;
@@ -21,6 +21,7 @@ struct WasmWorkbench {
     engine: Arc<MechEngine>,
     sessions: SessionStore,
     catalog_json: Option<String>,
+    assets_json: Option<String>,
 }
 
 impl WasmWorkbench {
@@ -35,6 +36,7 @@ impl WasmWorkbench {
             engine,
             sessions,
             catalog_json: None,
+            assets_json: None,
         }
     }
 
@@ -49,6 +51,30 @@ impl WasmWorkbench {
             aliases_json,
         )?);
         Ok(Self::from_engine(engine))
+    }
+
+    fn load_assets_json(
+        &mut self,
+        manifest_dir_rel: &str,
+        manifest_json: &str,
+        i18n_files_json: &str,
+    ) -> Result<&str> {
+        let i18n_files: BTreeMap<String, String> = serde_json::from_str(i18n_files_json)
+            .map_err(|err| Error::refused(format!("invalid i18n files map JSON: {err}")))?;
+        let pack_id = self.engine.pack_info().id;
+        let loaded =
+            LoadedAssets::from_json(&pack_id, manifest_dir_rel, manifest_json, &i18n_files)
+                .map_err(Error::refused)?;
+        let exported = MechEngine::serialize_loaded_assets_json(&loaded)?;
+        let serialized = serde_json::to_string(&exported)
+            .map_err(|err| Error::failed(format!("failed to serialize pack assets: {err}")))?;
+        self.engine = Arc::new((*self.engine).clone().with_loaded_assets(loaded));
+        self.assets_json = Some(serialized);
+        Ok(self.assets_json.as_deref().unwrap_or("null"))
+    }
+
+    fn assets_json(&self) -> &str {
+        self.assets_json.as_deref().unwrap_or("null")
     }
 
     fn catalog_json(&mut self) -> Result<&str> {
@@ -175,6 +201,34 @@ impl MechbenchWasmEngine {
             .catalog_json()
             .map(ToOwned::to_owned)
             .map_err(|err| encode_js_error(&err))
+    }
+
+    /// Parses, rebases, and strictly validates an in-memory `assets/manifest.json`
+    /// and its locale JSON files map (`{ "<locale>": "<json string>" }`),
+    /// returning the normalized `{ "manifest", "i18n" }` JSON payload.
+    ///
+    /// # Errors
+    ///
+    /// Returns a JSON-encoded [`mechcore_engine::Error`] string if validation fails.
+    #[wasm_bindgen(js_name = loadAssetsJson)]
+    pub fn load_assets_json(
+        &mut self,
+        manifest_dir_rel: &str,
+        manifest_json: &str,
+        i18n_files_json: &str,
+    ) -> std::result::Result<String, JsValue> {
+        self.inner
+            .load_assets_json(manifest_dir_rel, manifest_json, i18n_files_json)
+            .map(ToOwned::to_owned)
+            .map_err(|err| encode_js_error(&err))
+    }
+
+    /// Returns the loaded pack's validated `{ "manifest", "i18n" }` JSON string,
+    /// or `"null"` when no assets were loaded.
+    #[wasm_bindgen(js_name = getAssetsJson)]
+    #[must_use]
+    pub fn get_assets_json(&self) -> String {
+        self.inner.assets_json().to_owned()
     }
 
     /// Lists all active sessions as a JSON string (`SessionSummary[]`).
@@ -353,6 +407,43 @@ red:
         let mut wb = pack_workbench("reference");
         let err = wb
             .open_bytes("fight.mcfr", b"PK\x03\x04fake", None)
+            .unwrap_err();
+        assert_eq!(err.kind(), mechcore_engine::ErrorKind::Refused);
+    }
+
+    #[test]
+    fn wasm_workbench_validates_and_exports_in_memory_assets() {
+        let mut wb = pack_workbench("reference");
+        assert_eq!(wb.assets_json(), "null");
+
+        let ref_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../packs/reference");
+        let manifest_json = std::fs::read_to_string(ref_dir.join("assets/manifest.json")).unwrap();
+        let mut i18n_map = BTreeMap::new();
+        i18n_map.insert(
+            "en".to_owned(),
+            std::fs::read_to_string(ref_dir.join("assets/i18n/en.json")).unwrap(),
+        );
+        i18n_map.insert(
+            "zh".to_owned(),
+            std::fs::read_to_string(ref_dir.join("assets/i18n/zh.json")).unwrap(),
+        );
+        let i18n_json = serde_json::to_string(&i18n_map).unwrap();
+
+        let exported: Value = serde_json::from_str(
+            wb.load_assets_json("assets", &manifest_json, &i18n_json)
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(exported["manifest"]["schema_version"], 1);
+        assert_eq!(exported["i18n"]["zh"]["units"]["sniper"]["name"], "狙击手");
+        assert_eq!(exported["manifest"]["i18n"]["en"]["pack_id"], "reference");
+        assert_eq!(
+            exported["manifest"]["i18n"]["en"]["path"],
+            "assets/i18n/en.json"
+        );
+
+        let err = wb
+            .load_assets_json("assets", r#"{"schema_version":99}"#, "{}")
             .unwrap_err();
         assert_eq!(err.kind(), mechcore_engine::ErrorKind::Refused);
     }

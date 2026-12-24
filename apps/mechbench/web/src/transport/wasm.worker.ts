@@ -3,6 +3,8 @@
 interface WasmEngineInstance {
   gameBuild(): string;
   getCatalogJson(): string;
+  loadAssetsJson(manifestDirRel: string, manifestJson: string, i18nFilesJson: string): string;
+  getAssetsJson(): string;
   listSessionsJson(): string;
   openBytesJson(name: string, bytes: Uint8Array, seed: number | undefined): string;
   getSessionJson(sessionId: string): string;
@@ -24,6 +26,7 @@ interface WasmBindingsModule {
 type WorkerRequest =
   | { id: number; type: 'init'; wasmJsUrl: string; wasmBinaryUrl: string; packBaseUrl: string }
   | { id: number; type: 'getCatalog' }
+  | { id: number; type: 'getAssets' }
   | { id: number; type: 'listSessions' }
   | { id: number; type: 'openBytes'; name: string; bytes: Uint8Array; seed?: number }
   | { id: number; type: 'getSession'; sessionId: string }
@@ -42,6 +45,9 @@ type WorkerResponse =
 
 let engine: WasmEngineInstance | null = null;
 let initPromise: Promise<WasmEngineInstance> | null = null;
+let packAssetsBase = '';
+let packAssetsManifestRel: string | null = null;
+let assetsPromise: Promise<unknown> | null = null;
 
 function parseWasmError(err: unknown): StructuredError {
   const raw = typeof err === 'string' ? err : err instanceof Error ? err.message : String(err);
@@ -86,11 +92,56 @@ async function initEngine(
       }
       const catalogJson = await catalogRes.text();
       const instance = mod.MechbenchWasmEngine.fromPackJson(manifestJson, catalogJson, aliasesJson);
+
+      let assetsManifestRel: string | null = null;
+      if (manifestJson) {
+        try {
+          const parsedManifest = JSON.parse(manifestJson) as { assets_manifest?: unknown };
+          if (typeof parsedManifest.assets_manifest === 'string' && parsedManifest.assets_manifest.trim()) {
+            assetsManifestRel = parsedManifest.assets_manifest.trim();
+          }
+        } catch {
+          // Handled by Rust pack validation above
+        }
+      }
+      packAssetsBase = base;
+      packAssetsManifestRel = assetsManifestRel;
+      assetsPromise = null;
       engine = instance;
       return instance;
     })();
   }
   return initPromise;
+}
+
+async function loadOptionalAssets(inst: WasmEngineInstance): Promise<unknown> {
+  if (!packAssetsManifestRel) return null;
+  if (!assetsPromise) {
+    const rel = packAssetsManifestRel;
+    const base = packAssetsBase;
+    assetsPromise = (async () => {
+      const assetsManifestText = await fetchOptionalText(`${base}${rel}`);
+      if (!assetsManifestText) {
+        throw new Error(`declared assets_manifest ${JSON.stringify(rel)} not found`);
+      }
+      const slashIdx = rel.lastIndexOf('/');
+      const manifestDirRel = slashIdx >= 0 ? rel.slice(0, slashIdx) : '';
+      const parsedAssets = JSON.parse(assetsManifestText) as { i18n?: Record<string, string> };
+      const i18nFiles: Record<string, string> = {};
+      const dirPrefix = manifestDirRel ? `${manifestDirRel}/` : '';
+      for (const [locale, relPath] of Object.entries(parsedAssets.i18n ?? {})) {
+        const text = await fetchOptionalText(`${base}${dirPrefix}${relPath}`);
+        if (text !== undefined) {
+          i18nFiles[locale] = text;
+        }
+      }
+      return JSON.parse(inst.loadAssetsJson(manifestDirRel, assetsManifestText, JSON.stringify(i18nFiles)));
+    })().catch((err) => {
+      assetsPromise = null;
+      throw err;
+    });
+  }
+  return assetsPromise;
 }
 
 function requireEngine(): WasmEngineInstance {
@@ -108,7 +159,7 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
       const response: WorkerResponse = {
         id: msg.id,
         ok: true,
-        value: { game_build: inst.gameBuild() },
+        value: { game_build: inst.gameBuild(), has_pack_assets: Boolean(packAssetsManifestRel) },
       };
       self.postMessage(response);
       return;
@@ -118,6 +169,11 @@ self.addEventListener('message', async (event: MessageEvent<WorkerRequest>) => {
     switch (msg.type) {
       case 'getCatalog': {
         const value = JSON.parse(inst.getCatalogJson());
+        self.postMessage({ id: msg.id, ok: true, value } satisfies WorkerResponse);
+        return;
+      }
+      case 'getAssets': {
+        const value = await loadOptionalAssets(inst);
         self.postMessage({ id: msg.id, ok: true, value } satisfies WorkerResponse);
         return;
       }

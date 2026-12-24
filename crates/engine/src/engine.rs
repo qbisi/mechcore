@@ -5,11 +5,12 @@
 //! advancement, and playback timeline assembly — runs against the explicit
 //! [`SimulationCatalog`] held by a [`MechEngine`] instance.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, atomic::AtomicBool};
 
 use mechcore_document::{
-    CompiledCatalog, Fight, Layout, ModPack,
+    AssetsManifest, CompiledCatalog, Fight, I18nLocaleTable, Layout, LoadedAssets, ModPack,
     r#match::{Match, MatchFormat, State, TurnActions},
     project::Deployment,
     standalone::StandaloneState,
@@ -47,27 +48,46 @@ pub struct PackInfo {
     pub fingerprint: String,
 }
 
+#[derive(Clone, Debug)]
+enum AssetSource {
+    /// Loaded from a [`ModPack`] (lazy opt-in disk asset loading; zero I/O during simulation).
+    Pack(Arc<ModPack>),
+    /// In-memory pack or pre-validated [`LoadedAssets`].
+    Inline(Option<Arc<LoadedAssets>>),
+}
+
+#[derive(Serialize)]
+struct ExportedAssetsRef<'a> {
+    manifest: &'a AssetsManifest,
+    i18n: &'a BTreeMap<String, I18nLocaleTable>,
+}
+
 /// Top-level pack-bound engine facade holding a compiled [`SimulationCatalog`].
 #[derive(Clone, Debug)]
 pub struct MechEngine {
     simulation: Arc<SimulationCatalog>,
+    assets: AssetSource,
 }
 
 impl MechEngine {
     /// Loads a `ModPack` directory from disk and compiles its simulation catalog.
+    ///
+    /// Pure simulation loading performs zero asset file I/O; call
+    /// [`MechEngine::load_assets`] or [`MechEngine::export_assets_json`]
+    /// explicitly when rendering visuals or localized text.
     ///
     /// # Errors
     ///
     /// Returns [`crate::error::ErrorKind::Refused`] if the pack manifest, shards,
     /// or cross-table validation fail.
     pub fn load_pack(path: impl AsRef<Path>) -> Result<Self> {
-        let simulation = SimulationCatalog::load_pack(path)
-            .map(Arc::new)
-            .map_err(|error| Error::refused(error.to_string()))?;
-        Ok(Self { simulation })
+        Self::load_pack_with_overlays(path, &[] as &[&Path])
     }
 
     /// Loads a base `ModPack` directory with ordered RFC 7396 overlay directories.
+    ///
+    /// Pure simulation loading performs zero asset file I/O; asset overlays are
+    /// loaded and validated lazily on [`MechEngine::load_assets`].
     ///
     /// # Errors
     ///
@@ -77,10 +97,8 @@ impl MechEngine {
         path: impl AsRef<Path>,
         overlays: &[impl AsRef<Path>],
     ) -> Result<Self> {
-        let simulation = SimulationCatalog::load_pack_with_overlays(path, overlays)
-            .map(Arc::new)
-            .map_err(|error| Error::refused(error.to_string()))?;
-        Ok(Self { simulation })
+        let pack = ModPack::load_with_overlays(path, overlays).map_err(Error::refused)?;
+        Self::from_pack(&pack)
     }
 
     /// Compiles a [`MechEngine`] from an already-loaded [`ModPack`].
@@ -92,10 +110,17 @@ impl MechEngine {
         let simulation = SimulationCatalog::from_pack(pack)
             .map(Arc::new)
             .map_err(|error| Error::refused(error.to_string()))?;
-        Ok(Self { simulation })
+        Ok(Self {
+            simulation,
+            assets: AssetSource::Pack(Arc::new(pack.clone())),
+        })
     }
 
     /// Compiles a [`MechEngine`] from in-memory JSON strings (for WASM, RPC, and tests).
+    ///
+    /// In-memory engines start with no loaded assets; chain
+    /// [`MechEngine::with_loaded_assets`] to attach assets validated via
+    /// [`LoadedAssets::from_json`] or [`LoadedAssets::from_json_layers`].
     ///
     /// # Errors
     ///
@@ -107,13 +132,89 @@ impl MechEngine {
     ) -> Result<Self> {
         let pack = ModPack::from_json(manifest_json, catalog_json, aliases_json)
             .map_err(Error::refused)?;
-        Self::from_pack(&pack)
+        let simulation = SimulationCatalog::from_pack(&pack)
+            .map(Arc::new)
+            .map_err(|error| Error::refused(error.to_string()))?;
+        Ok(Self {
+            simulation,
+            assets: AssetSource::Inline(None),
+        })
     }
 
     /// Wraps an already-compiled [`SimulationCatalog`].
     #[must_use]
     pub const fn from_simulation_catalog(simulation: Arc<SimulationCatalog>) -> Self {
-        Self { simulation }
+        Self {
+            simulation,
+            assets: AssetSource::Inline(None),
+        }
+    }
+
+    /// Attaches pre-validated in-memory [`LoadedAssets`] (for WASM, RPC, or
+    /// test hosts) without affecting simulation state or pack fingerprinting.
+    #[must_use]
+    pub fn with_loaded_assets(mut self, assets: LoadedAssets) -> Self {
+        self.assets = AssetSource::Inline(Some(Arc::new(assets)));
+        self
+    }
+
+    /// Returns `true` if this engine's pack stack declares `assets_manifest` or
+    /// carries attached in-memory [`LoadedAssets`].
+    #[must_use]
+    pub fn has_assets(&self) -> bool {
+        match &self.assets {
+            AssetSource::Pack(pack) => pack.has_assets(),
+            AssetSource::Inline(assets) => assets.is_some(),
+        }
+    }
+
+    /// Explicitly loads, merges, rebases, and fail-closed validates the
+    /// `ModPack` visual asset manifest and localization tables.
+    ///
+    /// Returns `Ok(None)` when neither the base pack nor any overlay declares
+    /// `assets_manifest` (or for in-memory engines without attached assets).
+    /// Does not affect simulation state or `pack_info().fingerprint`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::error::ErrorKind::Refused`] if any asset manifest, i18n
+    /// file, path-safety invariant, or referenced resource fails validation.
+    pub fn load_assets(&self) -> Result<Option<LoadedAssets>> {
+        match &self.assets {
+            AssetSource::Pack(pack) => pack.load_assets().map_err(Error::refused),
+            AssetSource::Inline(assets) => Ok(assets.as_deref().cloned()),
+        }
+    }
+
+    /// Serializes a validated [`LoadedAssets`] bundle into its host-portable
+    /// JSON representation (`{ "manifest": ..., "i18n": ... }`), omitting
+    /// machine-local filesystem roots.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::error::ErrorKind::Failed`] on serialization error.
+    pub fn serialize_loaded_assets_json(assets: &LoadedAssets) -> Result<Value> {
+        serde_json::to_value(ExportedAssetsRef {
+            manifest: &assets.manifest,
+            i18n: &assets.i18n.locales,
+        })
+        .map_err(|error| Error::failed(format!("failed to serialize loaded assets: {error}")))
+    }
+
+    /// Explicitly loads and exports the pack's merged `assets/manifest.json`
+    /// and `assets/i18n/` tables as host-portable JSON (`{ "manifest", "i18n" }`).
+    ///
+    /// Returns `Ok(None)` when no assets are declared or attached.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::error::ErrorKind::Refused`] if asset validation fails,
+    /// or [`crate::error::ErrorKind::Failed`] on serialization error.
+    pub fn export_assets_json(&self) -> Result<Option<Value>> {
+        let Some(loaded) = self.load_assets()? else {
+            return Ok(None);
+        };
+        Self::serialize_loaded_assets_json(&loaded).map(Some)
     }
 
     /// Document catalog bound to this engine.
