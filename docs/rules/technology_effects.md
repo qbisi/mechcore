@@ -761,7 +761,7 @@ the controller's cached maximum from the owner's current move speed, which
 `RVOControllerFixed.StopMove` uses later: it does not retain the value cached
 before death. The first tree built
 after reads it at zero, and its first solve takes no speed unless entering a
-state hands it one ([rvo.md](../spec/simulation/rvo.md#the-first-tree)). It is counted
+state hands it one ([rvo.md](../spec/simulation/rvo.md#首棵树)). It is counted
 reborn (`FightMech.AddRebirthCount`), which cuts its score
 ([`reactor_damage.md`](reactor_damage.md)). A unit that dies again with no
 rebirth left is gone. A fight that ends while a unit rises drops its task

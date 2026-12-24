@@ -1,228 +1,127 @@
-# RVO movement avoidance
+# RVO 避障移动规范（RVO）
 
-## Scope
+## 范围
 
-This contract defines fixed-point sampled RVO as the build performs it: the agent inputs, the four-tick pipeline, how a neighbour becomes a velocity
-obstacle, and how a velocity is solved. It reproduces the combat movement
-behaviour of the native `GRPF.RVO.Sampled.Agent`, `RVOAgentFixed` and
-`RVOControllerFixed`. It is not a general RVO library, and nothing here should
-be read as the algorithm rather than as this build's version of it.
+本契约定义目标构建所执行的定点采样 RVO（Reciprocal Velocity Obstacles）避障模型：代理输入、四帧双缓冲管线、近邻如何生成速度障碍（VO）以及最终速度如何求解。它复现原生 `GRPF.RVO.Sampled.Agent`、`RVOAgentFixed` 与 `RVOControllerFixed` 的战斗移动行为，而非通用 RVO 库；本文档中的任何细节均应理解为该构建的具体实现而非通用算法推导。
 
-The implementation is `crates/simulation/src/fight/rvo.rs`, entered from the combat
-loop at `crates/simulation/src/fight/motion.rs::step_rvo`. The neighbour index it
-queries is [quadtree.md](quadtree.md).
+实现位于 `crates/simulation/src/fight/rvo.rs`，由战斗主循环经 `crates/simulation/src/fight/motion.rs::step_rvo` 驱动；其查询的近邻索引由 [quadtree.md](quadtree.md) 定义。
 
-This module is agent-agent avoidance and nothing else. Target selection uses a
-different quadtree in `crates/simulation/src/fight/search.rs`, with different data
-structures, capacities and traversal rules. The two must not be mixed.
+本模块只负责代理间避障。攻击目标选择使用 `crates/simulation/src/fight/search.rs` 中的另一套四叉树，两者的数据结构、容量上限与遍历规则互不相同，不得混用。
 
-The solver takes two kinds of agent: every live unit, and every live building
-with collision enabled. A building participates as a locked, immovable ground
-agent that never avoids anything but that neighbours must avoid. A
-construction is one only to the other side: it sinks for its own, whose units
-still count it among their neighbours and build no velocity obstacle from it.
+求解器接收两类代理：所有存活机甲，以及所有启用碰撞的存活建筑。建筑作为锁定的不可移动地面代理参与求解，自身不避让任何对象，但周围近邻必须避让它。己方建筑对友军呈可穿越语义时，友军仍将其计入近邻名额，但在构造速度障碍时忽略它。
 
-RVO's private double buffers, neighbour lists and VO lists are inputs to
-nothing. They appear in no layout and in no hashed table of a recording, and a
-simulator recomputes them from the publicly restorable unit, building and
-movement state. The RVO instrument channels observe them
-([MCFR](../mcfr/mcfr.md#仪表盘通道)).
+RVO 的私有双缓冲、近邻列表与速度障碍列表不作为任何外部文档的输入，也不进入布局文件或 MCFR 录制的入哈希表；模拟器始终从公开可恢复的机甲、建筑与移动状态重新推导它们。需要观测这些内部状态时使用 RVO 仪表盘通道（[mcfr.md](../mcfr/mcfr.md#仪表盘通道)）。
 
-A map's neutral `FightCrystal`s are the map's, not a Training Ground artefact to
-be deleted. `layout.map_id` selects the map, and the kernel puts every crystal of
-collider priority 2 or more that the [map catalog](../../../catalogs/README.md) lists in the tree as an
-immovable agent on its own priority's layer, at its map position floored to
-whole metres, with its radius for both radii;
-[map.md](../../rules/map.md) states which crystals those are and why.
+地图上的中立 `FightCrystal` 属于地图固有对象。`layout.map_id` 选定地图后，内核将[地图目录](../../../catalogs/README.md)中所有碰撞优先级 `>= 2` 的中立水晶按各自优先级所在层注册为不可移动代理，坐标向下取整至整米，内外半径均取水晶半径；具体筛选规则见 [map.md](../../rules/map.md)。
 
-## Coordinates and numerics
+## 坐标与数值规则
 
-RVO works on the world's horizontal plane:
+RVO 运行在世界坐标系的水平面上：
 
 ```text
 RVO.x = world.x + 400 m
 RVO.y = world.z + 400 m
 ```
 
-The translation changes no distance. It keeps native RVO coordinates positive.
-World height `world.y` takes no part in avoidance here. The build's does in two
-places this module does not model: it makes no VO for a neighbour whose
-vertical range does not overlap the agent's, and it skips the solve for an
-agent under manual control ([Unresolved](#unresolved)).
+该平移不改变任何距离，仅确保原生 RVO 坐标保持非负。世界高度 `world.y` 在本模块中不参与避障；原生构建有两处本模块未建模的分支：对垂直范围无重叠的近邻不生成 VO，以及对处于手动控制下的代理跳过求解（见[待决问题](#待决问题)）。
 
-Position, radius, velocity, time and weight are all signed Q32.32 raw integers.
-A metre value from a unit configuration quantises to 1 mm first, then enters
-Q32.32. An intermediate value may not be converted to `f32` or `f64` and back,
-because every one of these decides tick-by-tick agreement:
+位置、半径、速度、时间与权重全部以有符号 Q32.32 原始整数运算。单位配置中的米制数值先量化到 `1 mm` 再转入 Q32.32。任何中间值都不得转成 `f32` 或 `f64` 再转回，以下每条规则都直接决定逐帧一致性：
 
-- multiplication follows the native raw truncation and wrapping path;
-- division rounds to nearest on the absolute value, then restores the sign;
-- vector division computes one shared reciprocal, then multiplies each
-  component by it;
-- `FPoint.op_LessThan` treats values within 43 raw as equal, so at least 44 raw
-  of difference is required for true; `op_GreaterThan`, `op_GreaterThanOrEqual`
-  and `op_LessThanOrEqual` use the same tolerance, and all four are false
-  against the sentinel;
-- `FPoint.Min/Max` returns its second argument when the two are equivalent, so
-  argument order is part of the behaviour;
-- square root, trigonometric and exponential functions use the `Fastest`
-  fixed-point approximations that match the target build.
+- 乘法遵循原生原始整数截断与回绕路径；
+- 除法先对绝对值四舍五入，再恢复符号；
+- 向量除法先计算单个共享倒数，再分别乘以各分量；
+- `FPoint.op_LessThan` 将差值不超过 `43` 个原始刻度（raw）的两值视作相等，即至少相差 `44` raw 才为真；`op_GreaterThan`、`op_GreaterThanOrEqual` 与 `op_LessThanOrEqual` 采用同一容差，且四者与哨兵值比较均返回假；
+- `FPoint.Min/Max` 在两参数于容差内等价时返回第二个参数，因此参数顺序属于契约行为；
+- 平方根、三角函数与指数函数采用与目标构建一致的 `Fastest` 定点近似实现。
 
-The collision branch's `centerMagnitude < radius` uses the same 43-raw tolerant
-comparison (`FPoint.op_LessThan`), so contact within 43 raw takes the
-non-colliding tangent path rather than entering the collision branch.
+碰撞分支的 `centerMagnitude < radius` 同样使用 43-raw 容差比较（`FPoint.op_LessThan`），因此处于 43 raw 容差内的贴边接触会进入非碰撞切线路径而非碰撞分离线路径。
 
-## The four-tick double-buffered pipeline
+## 四帧双缓冲管线
 
-An ordinary combat logic tick is about `0.05 s`, and RVO solves once every four
-of them. One RVO boundary runs in this order:
+单个普通战斗逻辑帧约为 `0.05 s`，RVO 每隔 4 帧求解一次。每个 RVO 边界严格按以下顺序执行：
 
-1. publish the target point and velocity the previous solve produced;
-2. update each unit's current velocity from what was published;
-3. assemble agent inputs for buildings and live units;
-4. build the quadtree from `tree_position` and aggregate each node's maximum
-   published speed;
-5. switch agents to their current `position`, then query the tree already built;
-6. generate velocity obstacles for the neighbours and solve;
-7. store the new target point and velocity in the solver buffer, to be published
-   at the next four-tick boundary.
+1. 发布上一次求解得到的目标点偏移与速度；
+2. 用刚发布的结果更新每台机甲的当前速度；
+3. 为碰撞建筑与存活机甲装配本轮代理输入；
+4. 使用 `tree_position` 构建四叉树并自底向上汇总各节点的最大已发布速度；
+5. 将代理位置切换（BufferSwitch）为当前 `position`，随后查询刚建好的四叉树；
+6. 为所选近邻生成速度障碍并求解新速度；
+7. 将新目标点偏移与速度写入求解器缓冲，留待下一个四帧边界发布。
 
-Initial unit agents enter the input list in the order
-`FightTeam.OnFightStart` activates its sorted mechs: the same
-`FightUtility.ActorComparer` order used for their updates, including its
-43-raw-unit z comparison tolerance. This order is captured at fight start
-and survives later side changes. Later agents append in creation order;
-recording IDs never replace either order. `tests/corpus/2477-r4.yaml` pins
-an expansion-sensitive tree that distinguishes them.
+开战时已存在的机甲按 `FightTeam.OnFightStart` 激活已排序机甲的顺序进入输入列表，即与机甲更新一致的 `FightUtility.ActorComparer` 顺序（包含其 43-raw 的 `z` 轴容差比较）。该顺序在开战时固定，不因后续阵营转换而改变；战斗中途新增的代理按创建顺序追加在末尾。录制身份 ID 绝不能替代上述顺序。
 
-So a full RVO period separates solving from taking effect. Within a combat logic
-tick, a unit's movement consumes the currently published target and velocity
-first, and only afterwards may that tick reach an RVO boundary.
+由此，一个完整的 RVO 周期将“求解”与“生效”隔开。在单个战斗逻辑帧内，机甲移动先消费当前已发布的目标与速度，此后该帧若恰逢 RVO 边界才执行新一轮求解。
 
-What the solve takes in is what `MotionController.Move` handed the agent last,
-and `Move` hands it anything only on the update before a boundary, when
-`RVOSimulatorFixed`'s counter reads 3: on the other three it returns at once.
-So the target point, and the speed `CalculateMoveSpeed` reads from the facing
-and the published velocity, are those of the boundary's own tick when the unit
-moves on it, and those of four ticks before when it does not, as on a tick it
-changes state. `StopMove` is not held back.
+求解器接收的移动意图来自 `MotionController.Move` 最近一次写入；而 `Move` 仅在 RVO 边界前的更新（`RVOSimulatorFixed` 计数器为 `3`）才向代理提交目标与速度，其余 3 帧直接返回。因此，当机甲在边界帧处于移动态时，目标点及 `CalculateMoveSpeed` 依据朝向与已发布速度算出的期望速度取自该边界帧本身；当机甲在该帧切换状态而未调用 `Move` 时，则沿用 4 帧前的输入。`StopMove` 不受此节流限制。
 
-### The first tree
+### 首棵树
 
-A native sampled agent writes its public `Position` at construction but does not
-initialise the solver's internal position buffer, and the first `BuildQuadtree`
-happens before the first `BufferSwitch`. Every new agent's first
-`tree_position` is therefore `(0, 0)`, while the neighbour query that follows
-already uses the real `position`.
+原生采样代理在构造时即写出公开 `Position`，但求解器内部位置缓冲仍保持为零，且首次 `BuildQuadtree` 先于首次 `BufferSwitch` 执行。因此每个新代理的首个 `tree_position` 恒为 `(0, 0)`，而紧随其后的近邻查询已使用真实 `position`：
 
 ```text
-first boundary: tree_position = (0, 0),          position = real current
-later:          tree_position = previous boundary, position = real current
+首个边界：tree_position = (0, 0)，        position = 当前真实位置
+后续边界：tree_position = 上一边界位置，   position = 当前真实位置
 ```
 
-The simulator reproduces this explicitly through `rvo_first_tree_pending`. It is
-not jitter, and skipping the first solve is not an equivalent substitute.
+模拟器通过 `rvo_first_tree_pending` 显式复现这一过程；它并非数值抖动，也不能通过跳过首次求解替代。
 
-An agent made during the fight has the same first tree. A travelling unit's
-agent is made as it arrives (`RVOControllerFixed.Active` from
-`SuperDeploymentController.FinishTranvel`), so the first tree built after it
-reads its position as `(0, 0)` while its own query already uses the real one:
-a squad that arrives together is solved once with none of its members among
-another's neighbours. A summon's agent is made as the summon is, locked while
-it appears, and the first tree built after reads it at zero too: Crawlers
-an Underground Threat makes are not among the neighbours of the solve that
-follows, and are from the next. A unit that rises again has its agent made
-again as it enters the fight (`MotionController.EnterFight`), with the same
-first tree, and reaches its first solve with no speed, as a summon does. The
-simulator marks such an agent with `rvo_new_agent` until its first tree is
-built.
-Combined with leaf capacity it is observable: at 12 agents the root does not
-split and the whole leaf is scanned, while at 29 agents the zero-coordinate tree
-splits and a query from a real position may not reach the branch holding the
-agents. [quadtree.md](quadtree.md#the-first-tree-at-zero-positions) has the
-query semantics.
+战斗中途新创建的代理具有相同的首棵树行为：
+- 侧翼行军单位在抵达时创建代理（`SuperDeploymentController.FinishTranvel` 调用 `RVOControllerFixed.Active`），因此其后的首棵树将该小队全部成员读作 `(0, 0)`，而各自查询已使用真实坐标，使同批抵达的成员在首次求解中互不出现在对方近邻内；
+- 召唤单位在创建时即生成代理（现身期间锁定），随后的首棵树同样将其读作零坐标，直到再下一个边界才以真实位置参与近邻建树；
+- 复活单位在重新入场时重建代理（`MotionController.EnterFight`），同样经历零坐标首棵树，且首次求解时初始速度为零。
 
-## Agent input
+模拟器以 `rvo_new_agent` 标记此类代理，直至其完成首棵树构建。零坐标首棵树在叶容量与节点数组扩容下的查询语义见 [quadtree.md](quadtree.md#零坐标的首棵树)。
 
-| Field | Meaning |
+## 代理输入
+
+| 字段 | 含义 |
 | --- | --- |
-| `key` | stable identity within the Unit or Building namespace |
-| `main_layer` | `Underground=0`, `Ground=1`, `Air=2`; a different main layer is excluded outright |
-| `layer` | a single bit derived from collider priority |
-| `collides_with` | the candidate layer mask the querying agent accepts |
-| `group` | the avoidance group; the kernel fills it with the team ID |
-| `team` / `team_radius` | the agent's team, zero for none, and the radius it keeps from an agent of its group and team; the kernel fills them for a unit whose technology loosens its formation, the team with its unit type |
-| `locked` | true for an immovable agent, whose neighbours carry all the avoidance; it solves to no speed where it stands, and has no desired velocity |
-| `tree_position` | the older internal position this round's tree is built from |
-| `position` | the current position used by the query and by every VO |
-| `current_velocity` | the velocity implied by the last published target and speed |
-| `desired_velocity` | the velocity implied by this tick's target direction and desired speed |
-| `desired_target_delta` | the vector from the current position to the original movement target |
-| `desired_speed` | the speed requested now |
-| `max_speed` | the speed ceiling, used by the tree's reachable range and by the overspeed penalty |
-| `published_calculated_speed` | the last published solved speed, aggregated by quadtree nodes |
-| `radius_outer` / `radius_inner` | the RVO radii, which are not the MCFR collision radius field |
-| `size` | the native ordered enumeration `Xs < S < M < L` |
-| `priority` | the Q32.32 weight that splits avoidance responsibility within a group |
+| `key` | 单位或建筑命名空间内的稳定标识 |
+| `main_layer` | `Underground=0`、`Ground=1`、`Air=2`；不同主层直接互不感知 |
+| `layer` | 由碰撞优先级派生的单个位标志 |
+| `collides_with` | 查询代理接纳的候选层位掩码 |
+| `group` | 避障分组标识；内核当前填入阵营 ID |
+| `team` / `team_radius` | 代理所属同队标识（`0` 表示无）及与同组同队代理保持的间距半径；内核对启用松散阵型科技的单位填入其单位类型与对应半径 |
+| `locked` | 不可移动代理为 `true`，全部避让责任由近邻承担；其求解速度恒为零且无期望速度 |
+| `tree_position` | 本轮建树使用的旧内部位置 |
+| `position` | 近邻查询与全部 VO 构造使用的当前位置 |
+| `current_velocity` | 由上一次发布的目标与速度推导出的当前速度 |
+| `desired_velocity` | 由本帧目标方向与期望速度推导出的期望速度 |
+| `desired_target_delta` | 从当前位置指向原始移动目标的位移向量 |
+| `desired_speed` | 本帧请求的期望速率 |
+| `max_speed` | 速度上限，供四叉树可达范围与超速惩罚使用 |
+| `published_calculated_speed` | 上一次已发布的求解速率，供四叉树节点汇总最大值 |
+| `radius_outer` / `radius_inner` | RVO 外/内半径（区别于 MCFR 碰撞半径字段） |
+| `size` | 原生有序体型枚举 `Xs < S < M < L` |
+| `priority` | 同组内分配避让责任比例的 Q32.32 权重 |
 
-A unit's `outer_radius`, `inner_radius`, `size`, `collider_priority` and
-`priority` come from the [unit catalog](unit-rules.md) under `units.*.rvo`. A unit's move
-ability overrides them while it holds the agent (`fight/underground.rs`): it
-locks the agent on collider priority 11 at priority 1 while the unit burrows
-or surfaces, which zeroes its current velocity at the next boundary, and puts
-it on the underground main layer while the unit is below. The configuration
-requires `inner_radius <= outer_radius`, a priority in `0..=1`, and a collider
-priority in `1..=10`.
+单位的 `outer_radius`、`inner_radius`、`size`、`collider_priority` 与 `priority` 来自[单位数值配置](unit-rules.md)的 `units.*.rvo`。潜地类移动能力接管代理期间（`fight/underground.rs`）会覆盖其中部分字段：潜入或破土阶段将代理锁定在碰撞优先级 `11`、权重 `1`（在下个边界将其当前速度归零），处于地下期间则将 `main_layer` 切为 `Underground`。配置约束要求 `inner_radius <= outer_radius`、`priority` 位于 `0..=1` 且 `collider_priority` 位于 `1..=10`。
 
-### Collision layers
+### 碰撞层
 
-For priority `p`, a movable agent uses the even bit `2p-2` and accepts its own
-layer and every higher bit. An immovable building uses the odd bit `2p-1` and
-sets its own `collides_with` to 0. A colliding building uses priority 10,
-`size=M`, inner and outer radius both half the building's width, and
-`locked=true`. A construction does the same on its row's
-`pathfinding_collider_priority` instead of 10 — 5 for a Defensive Wall — and
-is marked `passable_by_own_group` when its row answers `IsEnableBlock`, a
-`blockWidth` above 0 and a `defaultActorVisibility` below 2, which is what
-`RVOControllerFixed.RefreshGroup` sets `ignoreSameGroup` from: a Defensive
-Wall's blocks are, a Rapid-Fire Turret, whose `blockWidth` is 0, is not, and
-its own side steers round it. A map's crystal does the same on its own
-`pathfindingColliderPriority`, with its radius for both radii.
+对于优先级 `p`，可移动代理占用偶数位 `2p - 2`，并接纳自身层及全部更高位；不可移动建筑占用奇数位 `2p - 1`，并将自身的 `collides_with` 设为 `0`。普通碰撞建筑取优先级 `10`、`size = M`、内外半径均取建筑宽度的一半且 `locked = true`。可部署建筑改用配置行中的 `pathfinding_collider_priority`（例如城墙为 `5`），并在同时满足 `IsEnableBlock`、`blockWidth > 0` 与 `defaultActorVisibility < 2` 时标记 `passable_by_own_group`（对应 `RVOControllerFixed.RefreshGroup` 设置 `ignoreSameGroup`：例如城墙区块对友军可穿越，而 `blockWidth == 0` 的炮台对友军不可穿越，友军需绕行）。地图中立水晶同样使用自身 `pathfindingColliderPriority`，内外半径均取水晶半径。
 
-The filter is directional: a candidate becomes a neighbour only when
-`query.collides_with & candidate.layer != 0`. A building therefore avoids
-nothing itself, while a unit's query can still be matched by a high-priority
-building layer. A candidate marked `passable_by_own_group` is still selected by
-a query of its own group, and takes one of the twenty places; it is dropped
-only when velocity obstacles are built, which is how a wall lets its own side
-through. A native RVO capture showed it: a Crawler crossing its own wall lists
-three of the wall's blocks among twenty neighbours and builds seventeen
-obstacles.
+碰撞层过滤具有方向性：仅当 `query.collides_with & candidate.layer != 0` 时候选才成为近邻。因此建筑自身不避让任何对象，而机甲查询仍会命中高优先级建筑层。标记为 `passable_by_own_group` 的候选仍会被同组代理选入 20 个近邻名额并占据席位，直到构造速度障碍阶段才被跳过，从而既允许友军穿墙又保留名额占位效应。
 
-## Neighbour selection
+## 近邻筛选
 
-Each agent keeps at most 20 neighbours from the quadtree. Candidates filter in
-this order:
+每个代理从四叉树中最多保留 20 个近邻，候选按以下顺序过滤：
 
-1. exclude the agent's own key;
-2. exclude a different `main_layer`;
-3. exclude a layer the querying agent's collision mask does not accept;
-4. require the squared current-coordinate distance to be strictly below the
-   squared query range;
-5. insert in ascending distance and truncate to 20.
+1. 排除自身 `key`；
+2. 排除不同 `main_layer`；
+3. 排除不被查询代理 `collides_with` 掩码接纳的 `layer`；
+4. 要求当前坐标距离平方严格小于叶节点查询范围平方；
+5. 按距离升序插入结果集并截断为前 20 项。
 
-An equidistant candidate is never inserted ahead of an equidistant item already
-held, so the quadtree traversal order decides every tie. Input assembly, leaf
-list order and branch visit order are all deterministic state, and none of them
-may be re-sorted by ID afterwards.
+等距候选绝不插在已有等距项之前，因此四叉树遍历顺序唯一决定平局归属。输入装配顺序、叶链表顺序与分支访问顺序均属于确定性状态，事后绝不可按 ID 重排。
 
-## Velocity obstacles from neighbours
+## 由近邻构造速度障碍
 
-Let `center = other.position - self.position`.
+令相对位置向量 `center = other.position - self.position`。
 
-### A different group
+### 异组近邻
 
-A different group uses a short time window:
+不同分组使用极短的时间窗口：
 
 ```text
 offset          = (0, 0)
@@ -230,21 +129,19 @@ radius          = self.outer + other.inner
 inverse_horizon = 100        # 0.01 s
 ```
 
-The algorithm only compares whether the groups are equal. The kernel happens to
-fill `group` with a team ID, and the RVO module does not interpret the value as
-an allegiance.
+算法本身只比较 `group` 是否相等；内核将阵营 ID 填入 `group`，RVO 模块不将其解释为敌我隶属关系。
 
-### The same group
+### 同组近邻
 
-The same group first computes the querying agent's share of the avoidance, `s`:
+同组近邻先计算查询代理分担的避让份额 `s`：
 
 ```text
-other.locked:              s = 1
-otherwise:                 s = other.priority / (self.priority + other.priority)
-weights summing to 0 or less: s = 0.5
+other.locked:                  s = 1
+一般情形：                      s = other.priority / (self.priority + other.priority)
+两者权重之和 <= 0：             s = 0.5
 ```
 
-Then it builds the cooperative velocity centre:
+随后构造协同速度中心：
 
 ```text
 other_optimal = Lerp(other.current_velocity,
@@ -253,47 +150,25 @@ other_optimal = Lerp(other.current_velocity,
 offset        = Lerp(self.current_velocity, other_optimal, s)
 ```
 
-The radius choice is asymmetric: when the querying agent's size is smaller than
-the neighbour's, both inner radii are used, and otherwise both outer radii. Two
-agents of the same team, the team above zero, use both team radii instead,
-whatever their sizes. The time window is fixed at 12 seconds, so `inverse_horizon = 1/12`.
+半径选择是不对称的：当查询代理的 `size` 小于近邻时，双方均采用内半径；否则双方均采用外半径。若两者具有相同的非零 `team`，则不论体型大小，一律改用双方的 `team_radius`。同组时间窗口固定为 `12 s`，即 `inverse_horizon = 1/12`。
 
-### VO geometry
+### 速度障碍几何
 
-Each VO's base weight is:
+每个 VO 的基础权重为：
 
 ```text
 weight_factor = max(1, 1 + 4 * exp(-((|center|^2 / radius^2)^2)))
 ```
 
-If the current centre distance is strictly below the radius, an
-already-colliding separation line is constructed, with a response coefficient of
-`0.3` and `inverse_delta_time = 1 / (4 * logic_delta)`. This uses the tolerant
-comparison on the approximate magnitude; contact within 43 raw does not
-enter the collision branch.
+若当前中心距严格小于组合半径，则构造已碰撞分离线，响应系数为 `0.3`，`inverse_delta_time = 1 / (4 * logic_delta)`。该比较针对近似模长使用 43-raw 容差比较；处于 43 raw 容差内的贴边接触不进入碰撞分支。
 
-Without a collision, the relative position and radius project into velocity
-space as two tangents, a cut-off line and a far arc. Tangent angles use the
-fixed-point `Atan2Fastest`, `AcosFastest`, `SinFastest` and `CosFastest`. For a
-candidate velocity, a VO returns the gradient that leaves the forbidden region
-and the depth of penetration; an effective gradient is then multiplied by
-`2 * weight_factor`, and a positive weight gains one further raw `Q32_ONE`.
-Every test on the way uses the tolerance comparisons. These are: the colliding
-line's distance `>= 0`, the cut-off distance `<= 0`, both tangent distances
-`>= 0`, the arc's two dot products `> 0` and `< 0`, the nearer tangent `<`, and
-the positive weight `> 0`. A candidate within 43 raw of a boundary falls on its
-forbidden side.
+未碰撞时，相对位置与半径向速度空间投影为两条切线、一条截断线与一条远端圆弧。切线角使用定点近似 `Atan2Fastest`、`AcosFastest`、`SinFastest` 与 `CosFastest` 计算。给定候选速度，VO 返回离开禁区的梯度与穿透深度；有效梯度乘以 `2 * weight_factor`，正权重再额外加上一个原始 `Q32_ONE`。沿途所有判定均使用容差比较，包括：碰撞分离线距离 `>= 0`、截断距离 `<= 0`、两条切线距离 `>= 0`、圆弧两项点积 `> 0` 与 `< 0`、较近切线比较 `<`，以及正权重判定 `> 0`。距离边界不超过 43 raw 的候选速度落入禁区一侧。
 
-The contact tolerance can send a radius just above the approximate distance
-down the tangent path. Its cosine then exceeds one: `Acos` and the tangent
-vectors become NaN. Preserve those invalid tangents. Their distance comparisons
-are false, so this VO contributes no gradient; do not clamp its cosine or
-replace it with a separation line.
+贴边容差可能导致半径略大于近似距离的候选进入切线路径，此时余弦值超过 `1`，`Acos` 与切线向量变为 `NaN`。必须原样保留这些无效切线：它们的距离比较全部返回假，使该 VO 不贡献梯度；绝不可钳制余弦值或将其改写为碰撞分离线。
 
-## Solving for a velocity
+## 速度求解
 
-The solve first applies a clockwise symmetry bias to the desired velocity, using
-only the largest positive penetration across all VOs:
+求解前，先取所有 VO 中最大的正穿透深度，对期望速度与目标偏移施加顺时针对称破缺偏置：
 
 ```text
 bias = min(0.1, max_penetration / |desired_velocity|)
@@ -301,16 +176,12 @@ desired += clockwise_tangent(desired) * bias
 target  += clockwise_tangent(target)  * bias
 ```
 
-A desired velocity with magnitude below `0.001` leaves the vectors unmodified,
-while still keeping the question of whether it lies inside a VO.
+若 `desired_velocity` 的模长小于 `0.001`，则保持向量不变，但仍照常判定其是否落入任一 VO 内。
 
-- If the biased desired velocity lies in no VO, the original target point delta
-  and `desired_speed` are kept as they are.
-- If it lies inside one, two traces start, one from `current_velocity` and one
-  from the biased `desired_velocity`, and the lower-scoring trace wins. On a
-  score equal within tolerance the second is chosen.
+- 若偏置后的期望速度未落入任何 VO，直接保留原始目标点偏移与 `desired_speed`。
+- 若落入至少一个 VO，则分别从 `current_velocity` 与偏置后的 `desired_velocity` 启动两条梯度追踪轨迹，取最终评分更低者；若两条轨迹评分在容差内相等，选第二条。
 
-Each trace runs exactly 50 iterations:
+每条轨迹严格执行 `50` 次迭代：
 
 ```text
 step_size = max(outer_radius, 0x33333333 * desired_speed)
@@ -319,111 +190,49 @@ step      = remaining^2 * step_size
 point    += normalize(gradient) * step
 ```
 
-The step-size maximum is native `FPoint.Max`, including its tolerance and
-second-operand tie rule. A radius of six metres and one fifth of a thirty
-metres-per-second desired speed differ by six raw units, so the speed term
-wins even though it is slightly smaller (`tests/avoidance/trace-step-tolerance.yaml`).
-An integer maximum changes the trace and the velocity published four ticks later.
+其中 `step_size` 的最大值必须使用原生 `FPoint.Max`（含 43-raw 容差与等价时取第二操作数的规则）：例如半径 `6 m` 与 `30 m/s` 期望速度的五分之一仅相差 6 raw，因此即便后者略小也会按第二操作数规则胜出；改用普通整数取大会改变轨迹并在 4 帧后导致已发布速度分歧。
 
-The first evaluation becomes the incumbent unconditionally. After that, only a
-score lower by at least 44 raw replaces it. The gradient score is the sum of:
+首次评估无条件成为当前最优解；此后仅当新评分低于当前最优至少 `44` raw 时才替换。单点梯度评分由四项组成：
 
-- the single highest-weighted gradient across all VOs, never a sum over
-  several, a later VO replacing it only when its weight is `>` by tolerance;
-- an attraction term toward the biased desired velocity, weight `0.1`;
-- a penalty for exceeding maximum speed, weight `3`, when the speed is `>` the
-  maximum by tolerance;
-- a penalty for exceeding the desired speed, weighted by two separately
-  truncated `0.1` terms added together.
+- 所有 VO 中权重最高的**单条**梯度（绝不对多条 VO 梯度求和；仅当后续 VO 权重在容差意义下严格 `>` 当前最大者时才替换）；
+- 指向偏置后期望速度的吸引项，权重 `0.1`；
+- 超出 `max_speed` 的惩罚项，权重 `3`（仅当速度在容差意义下严格 `>` 上限时触发）；
+- 超出 `desired_speed` 的惩罚项，权重为两个分别截断后的 `0.1` 项相加。
 
-The best point becomes the new target point delta directly, and the solved speed
-is `FPoint.Min(|point|, max_speed)`, so a length within 43 raw of the maximum
-solves to the maximum (`tests/corpus/67262689-r6.yaml`, Fang 158 on tick 212). No further multiplication by a time step happens
-here: the target point delta and the speed are two independent outputs of the
-native `CalculateVelocity`.
+最优 `point` 直接作为新的目标点偏移，求解速率取 `FPoint.Min(|point|, max_speed)`（因此模长距 `max_speed` 不足 43 raw 时会被 `FPoint.Min` 规则解析为 `max_speed`）。此处不再乘以时间步长：目标点偏移与速率是原生 `CalculateVelocity` 的两个独立输出。
 
-## Determinism invariants
+## 确定性不变量
 
-Changing this module must preserve all of these:
+任何对本模块的修改都必须保持以下全部不变量：
 
-- the coordinate translation, and that world height takes no part, until the
-  build's two height and manual-control branches are modelled;
-- every Q32.32 rule above, including the 43-raw tolerance, `Min/Max` returning
-  its second argument, the shared reciprocal in vector division, and the
-  `Fastest` approximations;
-- the 43-raw tolerant comparison (`FPoint.op_LessThan`) in the collision
-  branch, preserving NaN tangents when contact within tolerance takes the
-  tangent path;
-- the seven-step boundary order, and the full RVO period between solving and
-  taking effect;
-- the zero `tree_position` on the first tree;
-- neighbour ties resolved by traversal order, never re-sorted by ID;
-- the asymmetric inner-or-outer radius choice by size;
-- exactly 50 trace iterations, and the 44-raw threshold for replacing the
-  incumbent;
-- scoring from the single highest-weighted gradient rather than a sum.
+- 水平面坐标平移及“不参与世界高度判断”语义保持不变，直至原生高度重叠与手动控制分支被正式建模；
+- 保留全部 Q32.32 运算规则，包括 43-raw 容差、`Min/Max` 等价取第二参数、向量除法共享倒数以及 `Fastest` 定点近似；
+- 碰撞分支保持 43-raw 容差比较（`FPoint.op_LessThan`），并在贴边容差走切线路径时保留 `NaN` 切线；
+- 保持七步边界执行次序，以及“求解”与“生效”之间相隔一个完整四帧周期的延迟；
+- 保持首棵树的零 `tree_position` 行为；
+- 等距近邻平局严格按四叉树遍历顺序裁决，绝不按 ID 重排；
+- 保持同组按体型大小不对称选择内/外半径的规则；
+- 保持恰好 50 次追踪迭代及 44-raw 的最优解替换阈值；
+- 保持按单条最高权重 VO 梯度评分，绝不改为多条累加。
 
-Three layers of test hold this:
+## 保真边界
 
-- `rvo.rs` unit tests pin the build's same-group pair solution and VO
-  construction at raw values;
-- kernel tests cover building collision, Q32.32 distance boundaries, the tree's
-  coarse reachable range, and the behaviour at the edge of stopping;
-- the native samples, each unit's `vs-*.yaml` under `tests/`, are fight documents
-  holding the recording's `result_hash`, over every field of every tick, the
-  Steel Ball fight sample included; `verify` holds the simulator to every one
-  and needs no game.
+本契约忠实复现目标游戏构建在已覆盖路径上的避障行为，而非对通用 RVO 算法的理论推导；超出覆盖范围的任何行为推论均未经证实。
 
-```text
-cargo test -p mechcore-simulation rvo
-cargo run --release -p mechcore -- verify tests/*/vs-*.yaml
-```
+已覆盖范围：地面、空中与地下编队单位移动，包含单近邻与多近邻避障、密集多编队穿插行军、碰撞建筑与地图中立水晶，以及阵营转换触发的分组切换。
 
-## Fidelity boundary
+未覆盖范围：
 
-This is a reproduction of one build's behaviour, established by tick-for-tick
-agreement between several mutually independent native trajectories and the
-simulator, with no known counterexample. It is not a derivation from the RVO
-algorithm, so agreement inside the recorded corpus is not an argument about
-anything outside it.
+- 静态多边形障碍物（obstacles）；
+- 尚未在覆盖场景中触发的高竞争 20 近邻截断与排序边界；
+- 尚未触及的单位类型及其余未触发的内部条件分支。
 
-Covered: ground, airborne and underground Formation Unit movement across the
-pinned tests and corpus, including single and multiple neighbours, dense
-multi-unit migration, colliding buildings and map crystals, and group
-transitions under side change.
+仪表盘通道仅用于研究与定位分歧（[mcfr.md](../mcfr/mcfr.md#仪表盘通道)），不可替代完整 MCFR 内容哈希，也不属于布局字段。
 
-Not covered:
+## 待决问题
 
-- obstacles;
-- neighbour truncation and ordering that no recorded scenario has triggered;
-- units absent from the corpus, and any other internal condition branch nothing
-  has taken.
+**`group` 是否应正式绑定为阵营语义？** 当前模块只比较分组标识是否相等，而内核将阵营 ID 填入其中。需要明确该字段究竟是调用方可自由赋值的透明分区键，还是固定表示阵营从而禁止调用方另作他用。
 
-A claim about any of those is unverified, however natural an extension of a
-covered one it looks.
+**高度重叠与手动控制分支。** 原生构建对垂直范围无重叠的近邻不生成 VO，并跳过受手动控制代理的求解；两处分支目前均未建模。真机 `rvo_neighbour`（`other_elevation`）与 `rvo_solve`（`manual`）仪表盘通道可观测战斗是否触及它们。
 
-Instrument channels exist for research and for locating a divergence
-([mcfr.md](../mcfr/mcfr.md#仪表盘通道)). None substitutes for a full
-MCFR fight hash, and none is a layout field.
-
-## Unresolved
-
-**Should `group` mean allegiance?** The module compares group identity and
-nothing else, while the kernel fills it with a team ID. Either the field is an
-opaque partition that a caller may key however it likes, in which case the
-kernel's choice is incidental, or it is the team, in which case the module
-should say so and a caller should stop being free to change it.
-
-**Height and manual control.** The build makes no VO for a neighbour whose
-vertical range does not overlap the agent's, and skips the solve of an agent
-under manual control. Neither is modelled: no pinned fight or corpus round is
-known to reach them. The game's `rvo_neighbour` channel names the first
-(`other_elevation`) and `rvo_solve` the second (`manual`), so a recording shows
-whether a fight does.
-
-**Should a building be an agent or a boundary?** A colliding building is
-currently a locked agent with a synthesised priority, size and radius, which
-puts it in the neighbour budget of 20. A dense scene can therefore spend
-neighbour slots on walls and drop units that matter more. Modelling static
-geometry separately would remove that interaction at the cost of a second
-avoidance path.
+**碰撞建筑应建模为代理还是静态边界？** 当前碰撞建筑作为带合成优先级、体型与半径的锁定代理进入 20 近邻配额，在密集场景下会占用近邻名额并挤掉重要单位。若将其拆分为独立静态几何层，虽可消除占位耦合，但会偏离原生行为并引入第二套避障路径。

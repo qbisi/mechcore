@@ -72,7 +72,7 @@ directory alone keeps a readme, for the rules of pinning a round:
 | [`wraith/`](wraith/) | how a Wraith's four slots choose their targets, beside its standard fights | [`combat.md`](../docs/rules/combat.md#a-grouped-slot-searches-around-its-siblings-locks) |
 | [`settlement/`](settlement/) | final scores and experience after natural endings and forced timeouts | [`reactor_damage.md`](../docs/rules/reactor_damage.md) |
 | [`corpus/`](corpus/README.md) | rounds of the replay corpus the simulator plays back, each named for its replay and round |  |
-| every other unit, `arclight/` to `wasp/` | that unit's [standard fights](#standard-unit-layouts) | [`combat.md`](../docs/rules/combat.md) |
+| every other unit, `abyss/` to `wasp/` | that unit's [standard fights](#standard-unit-layouts) | [`combat.md`](../docs/rules/combat.md) |
 
 **A fixture that bears on several topics is cited, not copied.** It stays in
 its home, and every other topic reaches it by its path: a rule's `### Recorded`
@@ -248,7 +248,7 @@ For the attack interval, select `enabled__current_attack_interval` from
 5. **A measurement has two halves, and only both agreeing make a rule:** what
    the game stores, and what the game computes.
 6. **A rule lands as a table and code, and a refusal comes before a guess.**
-   The numbers go into `catalogs/<build>.json`, their source into `docs/rules/`, and the
+   The numbers go into the eight versionless shards under [`catalogs/`](../catalogs/README.md), their source into `docs/rules/`, and the
    cases not reached are refused by name.
 
 ## Standard unit layouts
@@ -292,7 +292,7 @@ Without technology a unit has only its main skill: `FightMech`'s constructor
 adds one skill, `mechData.GetMainSkillID()`, and extra skills reach a mech
 only through a technology's `ExtraSkillSystem`. So the definition's second
 condition is met by the main attack alone, and each unit's main skill row
-agrees with its `units.<unit>` entry in `catalogs/<build>.json`.
+agrees with its `units.<unit>` entry in `catalogs/units.json` (one of the eight versionless shards under [`catalogs/`](../catalogs/README.md)).
 
 Every unit is pinned. Each mechanism the recordings exposed is named in
 [`combat.md`](../docs/rules/combat.md). Two of them were read off five of the
