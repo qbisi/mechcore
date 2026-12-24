@@ -5,8 +5,9 @@ non-combat deterministic rules for `mechcore`.
 
 This crate owns
 
-- runtime `ModPack` loading, RFC 7396 overlay merging, `blake3` catalog
-  fingerprinting, and compiled catalog schemas (`pack`, `build_catalog`,
+- runtime `ModPack` loading, RFC 7396 overlay merging (including `assets/`
+  visual and localization manifests with source-pack path rebasing), `blake3`
+  catalog fingerprinting, and compiled catalog schemas (`pack`, `build_catalog`,
   `compiled_catalog`, `catalog`),
 - the five document formats—`layout`, `fight`, `state`, `action`, and
   `match`—with canonical serialization, structural diffing, and static

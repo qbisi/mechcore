@@ -18,6 +18,7 @@ hash_profile = "29"
 
 与兄弟规范的分工：
 
+- [`stream.md`](stream.md)：定义单回合战斗帧在模拟器、外部实时录制器与归档读取器之间向各类下游消费者（归档写入器、哈希校验器、时间轴投影器与流式观察器）传输的 `FrameStream` / `FrameSink` 接口契约；
 - [`layout.md`](../document/layout.md)：定义战斗起始布局的语义、合法性校验与阵营局部坐标系（本文仅规定其在容器内以 `layout.json` 嵌入的规范表示）；
 - [`fight.md`](../document/fight.md)：定义战斗文档、`<profile>:<result>` 形式的轨迹钉住引用，以及容器外的战斗结局（`FightOutcome`，与原生 `Settlement` 的边界与投影契约见[与战斗结局（`FightOutcome`）的边界与投影契约](#与战斗结局fightoutcome的边界与投影契约)）；
 - [`cli.md`](../mechcore/cli.md)：定义 `query`、`diff`、`verify`、`convert` 等消费端契约。
