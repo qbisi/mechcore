@@ -18,7 +18,8 @@ for
 - cancellable battle simulation, recording comparison, zero-tick deployment
   previews, and settlement outcome extraction (`simulate`, `outcome`), and
 - optional HTML-free playback `Timeline` assembly (`timeline`, gated by the
-  `timeline` Cargo feature; native GRBR session support is gated by `convert`).
+  `timeline` Cargo feature; optional external replay session support is gated
+  by `convert`).
 
 [engine.md](../../docs/spec/engine/engine.md) holds the facade interface contract,
 and [timeline.md](../../docs/spec/engine/timeline.md) holds the `Timeline` output
