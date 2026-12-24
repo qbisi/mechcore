@@ -1,7 +1,10 @@
-//! Deployment activation states and build-configured names for top HUD cards.
+//! Deployment activation states for Energy Tower skills and Research Center
+//! blueprints, keyed by `ModPack` semantic keys.
 
 use mechcore_document::CompiledCatalog;
 use serde::Serialize;
+
+use super::keys::{blueprint_key, energy_tower_skill_key};
 
 #[derive(Debug, Default, Serialize)]
 pub struct TowerCards {
@@ -11,13 +14,12 @@ pub struct TowerCards {
 
 #[derive(Debug, Serialize)]
 pub struct TowerChoice {
-    pub id: i32,
-    pub name: String,
+    pub key: String,
     pub active: bool,
     /// True when activated during this match round (omitted when false or unknown).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub activated_this_round: bool,
-    /// Activation cost, or the supply granted by Rapid Resupply.
+    /// Activation cost, or the supply granted by supply-granting skills.
     pub supply: i32,
 }
 
@@ -44,17 +46,17 @@ pub fn tower_cards_with_opening(
 ) -> TowerCards {
     let choices = |rows: &[mechcore_document::compiled_catalog::TowerCardChoiceEntry],
                    held: &[i32],
-                   before: Option<&[i32]>| {
+                   before: Option<&[i32]>,
+                   resolve_key: fn(&CompiledCatalog, i32) -> String| {
         rows.iter()
             .map(|row| {
                 let active = held.contains(&row.id);
                 let activated_this_round =
                     active && before.is_some_and(|prior| !prior.contains(&row.id));
                 TowerChoice {
-                    id: row.id,
+                    key: resolve_key(catalog, row.id),
                     active,
                     activated_this_round,
-                    name: row.name.clone(),
                     supply: if row.granted == 0 {
                         row.supply
                     } else {
@@ -69,11 +71,13 @@ pub fn tower_cards_with_opening(
             &catalog.tower_cards.energy_tower_skills,
             energy,
             opening_energy,
+            energy_tower_skill_key,
         ),
         blueprints: choices(
             &catalog.tower_cards.blueprints,
             blueprints,
             opening_blueprints,
+            blueprint_key,
         ),
     }
 }

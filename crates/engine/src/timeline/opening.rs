@@ -26,6 +26,8 @@ use mechcore_document::{
 };
 use serde::Serialize;
 
+use super::keys::{commander_skill_key, equipment_key, reinforce_card_key, technology_key};
+
 /// Where a formation stands and its level, in world centimetres.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Stance {
@@ -79,16 +81,16 @@ pub enum DeploymentSkillKind {
 }
 
 /// One deployment-phase commander skill applied to a formation this round.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct AppliedDeploymentSkill {
-    pub skill_id: i32,
+    pub skill_key: String,
     pub kind: DeploymentSkillKind,
 }
 
 /// One equipment worn by a formation at combat start.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct EquippedItem {
-    pub id: i32,
+    pub key: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub added_this_round: bool,
 }
@@ -103,7 +105,6 @@ pub struct OpeningFormation {
     /// when recovered before combat.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub formation_id: Option<u64>,
-    pub unit_type: u32,
     pub kind: String,
     /// Final standing pose at combat start (or pose immediately before recovery
     /// when `recovered` is `true`).
@@ -141,7 +142,7 @@ pub struct RecoveredConstruction {
     /// World-x segment offsets in centimetres relative to `x` (`[0]` for a
     /// turret; `[-2400, -1200, 0, 1200, 2400]` for a five-segment wall).
     pub segment_offsets: Vec<i64>,
-    pub skill_id: i32,
+    pub skill_key: String,
 }
 
 /// A contraption newly placed via `release_contraption` during this round.
@@ -155,10 +156,10 @@ pub struct NewContraption {
 }
 
 /// The reinforcement offer answer chosen during a match round.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum OpeningReinforceChoice {
-    Card { id: i32 },
+    Card { key: String },
     Refund { amount: i32 },
 }
 
@@ -172,16 +173,16 @@ pub struct OpeningAction {
     /// `use_equipment`, `release_commander_skill`, `release_contraption`).
     #[serde(rename = "type")]
     pub action: String,
-    /// Document name of the card, unit, technology, blueprint, tower skill,
+    /// Semantic key of the card, unit, technology, blueprint, tower skill,
     /// equipment, commander skill, contraption, or fortified tower.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub name: Option<String>,
+    pub key: Option<String>,
     /// Unit kind targeted or affected by the decision.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unit: Option<String>,
-    /// Researched technology ID (`upgrade_technology`).
+    /// Researched technology semantic key (`upgrade_technology`).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub tech: Option<i32>,
+    pub tech: Option<String>,
     /// Formation placement index acted upon when the decision creates or
     /// targets a formation.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -309,15 +310,10 @@ pub fn opening_from_layout(
             } else {
                 None
             };
-            let unit_type = catalog
-                .unit_id_from_type(&unit.type_name)
-                .and_then(|id| u32::try_from(id).ok())
-                .unwrap_or(0);
             formations.push(OpeningFormation {
                 team,
                 placement_index: unit.index,
                 formation_id: formation_ids.get(&(team, unit.index)).copied(),
-                unit_type,
                 kind: unit.type_name.clone(),
                 stance,
                 origin,
@@ -329,7 +325,7 @@ pub fn opening_from_layout(
                     .equipments
                     .iter()
                     .map(|&id| EquippedItem {
-                        id,
+                        key: equipment_key(catalog, id),
                         added_this_round: false,
                     })
                     .collect(),
@@ -411,7 +407,9 @@ pub fn opening_from_match(
             }
             if let Action::ChooseReinforceItem { id, .. } = action {
                 reinforce_choice = Some(match *id {
-                    ReinforceChoice::Card(card) => OpeningReinforceChoice::Card { id: card },
+                    ReinforceChoice::Card(card) => OpeningReinforceChoice::Card {
+                        key: reinforce_card_key(catalog, card),
+                    },
                     ReinforceChoice::Refund(amount) => OpeningReinforceChoice::Refund { amount },
                 });
             }
@@ -458,7 +456,9 @@ pub fn opening_from_match(
             && let Some(choice) = offers.and_then(|deal| deal.choice(choice_idx))
         {
             reinforce_choice = Some(match choice {
-                ReinforceChoice::Card(id) => OpeningReinforceChoice::Card { id },
+                ReinforceChoice::Card(id) => OpeningReinforceChoice::Card {
+                    key: reinforce_card_key(catalog, id),
+                },
                 ReinforceChoice::Refund(amount) => OpeningReinforceChoice::Refund { amount },
             });
         }
@@ -477,15 +477,13 @@ pub fn opening_from_match(
             let Some(kind) = deployment_skill_kind(catalog, slot.id) else {
                 continue;
             };
+            let skill_key = commander_skill_key(catalog, slot.id);
             match release.target {
                 SkillTarget::Unit(idx) => {
                     skills_by_unit
                         .entry(idx)
                         .or_default()
-                        .push(AppliedDeploymentSkill {
-                            skill_id: slot.id,
-                            kind,
-                        });
+                        .push(AppliedDeploymentSkill { skill_key, kind });
                 }
                 SkillTarget::Construction(idx) if kind == DeploymentSkillKind::FieldRecovery => {
                     if let Some(placement) = open_side.constructions.iter().find(|c| c.index == idx)
@@ -496,7 +494,7 @@ pub fn opening_from_match(
                             placement.index,
                             &placement.type_name,
                             placement.position,
-                            slot.id,
+                            skill_key,
                         ));
                     }
                 }
@@ -521,18 +519,18 @@ pub fn opening_from_match(
             let moved_from = info.opening_stance.filter(|prev| !prev.same_pose(stance));
             let level_before = (stance.level > info.initial_level).then_some(info.initial_level);
             let mut applied_skills = skills_by_unit.remove(&placement_index).unwrap_or_default();
-            applied_skills.sort_by_key(|s| (s.kind, s.skill_id));
+            applied_skills.sort_by(|a, b| {
+                a.kind
+                    .cmp(&b.kind)
+                    .then_with(|| a.skill_key.cmp(&b.skill_key))
+            });
             let equipments = if recovered {
                 Vec::new()
             } else {
                 closing.map_or_else(Vec::new, |u| {
-                    diff_equipments(&info.initial_equipments, &u.equipments)
+                    diff_equipments(catalog, &info.initial_equipments, &u.equipments)
                 })
             };
-            let unit_type = catalog
-                .unit_id_from_type(&info.kind)
-                .and_then(|id| u32::try_from(id).ok())
-                .unwrap_or(0);
             formations.push(OpeningFormation {
                 team,
                 placement_index,
@@ -541,7 +539,6 @@ pub fn opening_from_match(
                 } else {
                     formation_ids.get(&(team, placement_index)).copied()
                 },
-                unit_type,
                 kind: info.kind,
                 stance,
                 origin: info.origin,
@@ -639,9 +636,14 @@ fn record_opening_action(
     after: &SideState,
 ) -> Result<OpeningAction, String> {
     let fields = serde_json::to_value(action).map_err(|error| error.to_string())?;
-    let text = |key: &str| fields.get(key).and_then(|v| v.as_str()).map(str::to_owned);
+    let text = |field: &str| {
+        fields
+            .get(field)
+            .and_then(|v| v.as_str())
+            .map(str::to_owned)
+    };
     let action_type = text("type").unwrap_or_default();
-    let mut name = text("name").or_else(|| text("tech"));
+    let mut key = text("name").or_else(|| text("tech"));
     let mut unit = None;
     let mut tech = None;
     let mut placement_index = None;
@@ -655,12 +657,12 @@ fn record_opening_action(
                 .find(|e| before.active_units().all(|prev| prev.index != e.index))
             {
                 unit = Some(created.type_name.clone());
-                name = Some(created.type_name.clone());
+                key = Some(created.type_name.clone());
                 placement_index = Some(created.index);
                 level = created.level.filter(|&lvl| lvl > 1);
                 flank = unit_stance(catalog, team, created).is_some_and(|st| st.facing % 1800 != 0);
             } else {
-                unit.clone_from(&name);
+                unit.clone_from(&key);
             }
         }
         Action::MoveUnit { index, .. } => {
@@ -678,14 +680,20 @@ fn record_opening_action(
             }
         }
         Action::UnlockUnit { .. } => {
-            unit.clone_from(&name);
+            unit.clone_from(&key);
         }
         Action::UpgradeTechnology { tech: tech_id, .. } => {
             unit = text("unit");
-            tech = Some(*tech_id);
+            let tech_key = text("tech")
+                .or_else(|| {
+                    technology_key(catalog, unit.as_deref(), *tech_id).map(ToOwned::to_owned)
+                })
+                .unwrap_or_else(|| format!("tech_{tech_id}"));
+            key = Some(tech_key.clone());
+            tech = Some(tech_key);
         }
         Action::StrengthenTower { tower } => {
-            name = Some(tower_name_for_slot(catalog, *tower).to_owned());
+            key = Some(tower_name_for_slot(catalog, *tower).to_owned());
             level = usize::try_from(*tower)
                 .ok()
                 .and_then(|slot| after.tower_strengthen_levels.get(slot).copied());
@@ -716,7 +724,7 @@ fn record_opening_action(
 
     Ok(OpeningAction {
         action: action_type,
-        name,
+        key,
         unit,
         tech,
         placement_index,
@@ -755,7 +763,7 @@ fn recovered_construction(
     index: i32,
     kind: &str,
     position: Position,
-    skill_id: i32,
+    skill_key: String,
 ) -> RecoveredConstruction {
     let turn = if team == 0 { 100 } else { -100 };
     let spec = catalog.raw.constructions.get(kind);
@@ -777,11 +785,11 @@ fn recovered_construction(
         depth,
         facing: if team == 0 { 0 } else { 1800 },
         segment_offsets,
-        skill_id,
+        skill_key,
     }
 }
 
-fn diff_equipments(before: &[i32], after: &[i32]) -> Vec<EquippedItem> {
+fn diff_equipments(catalog: &CompiledCatalog, before: &[i32], after: &[i32]) -> Vec<EquippedItem> {
     let mut remaining: HashMap<i32, usize> = HashMap::new();
     for &id in before {
         *remaining.entry(id).or_default() += 1;
@@ -798,7 +806,7 @@ fn diff_equipments(before: &[i32], after: &[i32]) -> Vec<EquippedItem> {
                 }
             });
             EquippedItem {
-                id,
+                key: equipment_key(catalog, id),
                 added_this_round: !existed,
             }
         })
@@ -1034,7 +1042,7 @@ mod tests {
         assert!(opening.sides[0].actions[9].spent < 0);
         assert_eq!(opening.sides[0].actions[12].action, "strengthen_tower");
         assert_eq!(
-            opening.sides[0].actions[12].name.as_deref(),
+            opening.sides[0].actions[12].key.as_deref(),
             Some("energy_tower")
         );
         assert_eq!(opening.sides[0].actions[12].level, Some(1));
@@ -1063,7 +1071,7 @@ mod tests {
         assert_eq!(
             f0.applied_skills,
             [AppliedDeploymentSkill {
-                skill_id: 1_000_001,
+                skill_key: "redeployment".into(),
                 kind: DeploymentSkillKind::Redeployment,
             }]
         );
@@ -1084,7 +1092,7 @@ mod tests {
         assert_eq!(
             f2.applied_skills,
             [AppliedDeploymentSkill {
-                skill_id: 900_001,
+                skill_key: "field_recovery".into(),
                 kind: DeploymentSkillKind::FieldRecovery,
             }]
         );
@@ -1100,14 +1108,14 @@ mod tests {
         assert_eq!(
             f3.applied_skills,
             [AppliedDeploymentSkill {
-                skill_id: 1_100_001,
+                skill_key: "intensive_training".into(),
                 kind: DeploymentSkillKind::IntensiveTraining,
             }]
         );
         assert_eq!(
             f3.equipments,
             [EquippedItem {
-                id: 13_030_001,
+                key: "laser_sights".into(),
                 added_this_round: true,
             }]
         );
@@ -1116,6 +1124,7 @@ mod tests {
         assert_eq!(opening.recovered_constructions.len(), 1);
         let wall = &opening.recovered_constructions[0];
         assert_eq!(wall.kind, "defensive_wall");
+        assert_eq!(wall.skill_key, "field_recovery");
         assert_eq!(
             (wall.x, wall.z, wall.width, wall.depth),
             (0, -4_000, 6_000, 1_000)

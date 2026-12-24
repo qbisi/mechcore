@@ -1,9 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useI18n } from '../i18n';
-import {
-  enrichTimelineOfficers,
-  type PlayerAssetsBundle,
-} from '../player/assets';
+import type { PlayerAssetsBundle } from '../player/assets';
 import { useEngineClient } from '../transport';
 import type { SessionSummary, Timeline } from '../types/engine';
 
@@ -22,6 +19,7 @@ interface StageWindow extends Window {
     rosterAssets: PlayerAssetsBundle['roster'];
     arsenalAssets: PlayerAssetsBundle['arsenal'];
     towerAssets: PlayerAssetsBundle['towers'];
+    officerAssets: PlayerAssetsBundle['officers'];
     fetchRound: (index: number) => Promise<Timeline>;
   }) => void;
   setMechbenchDrawerState?: (open: boolean, label: string) => void;
@@ -85,8 +83,7 @@ export function ReplayPlayerStage({
       .getRoundTimeline(session.id, 0)
       .then(async (payload) => {
         if (cancelled) return;
-        const enriched = enrichTimelineOfficers(payload.timeline, assets?.officers);
-        setInitialTimeline(enriched);
+        setInitialTimeline(payload.timeline);
         setLoading(false);
         try {
           const refreshed = await client.getSession(session.id);
@@ -104,7 +101,7 @@ export function ReplayPlayerStage({
     return () => {
       cancelled = true;
     };
-  }, [client, session.id, assets.officers, onSessionRefresh, onError]);
+  }, [client, session.id, onSessionRefresh, onError]);
 
   const fetchRoundForStage = useCallback(
     async (index: number): Promise<Timeline> => {
@@ -117,9 +114,9 @@ export function ReplayPlayerStage({
           })
           .catch(() => {});
       }
-      return enrichTimelineOfficers(payload.timeline, assets?.officers);
+      return payload.timeline;
     },
-    [client, session.id, assets.officers, onSessionRefresh],
+    [client, session.id, onSessionRefresh],
   );
 
   // Boot the 1:1 player stage once both iframe DOM and initial timeline are ready.
@@ -142,6 +139,7 @@ export function ReplayPlayerStage({
       rosterAssets: assets.roster,
       arsenalAssets: assets.arsenal,
       towerAssets: assets.towers,
+      officerAssets: assets.officers,
       fetchRound: fetchRoundForStage,
     });
   }, [

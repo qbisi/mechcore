@@ -42,13 +42,11 @@ export interface SessionSummary {
 }
 
 export interface CoreOfficer {
-  id: number;
-  name: string;
-  effect?: string;
+  key: string;
 }
 
 export interface CoreSummary {
-  name: string;
+  seat: 'blue' | 'red';
   begin: number | null;
   maximum: number | null;
   damage: number;
@@ -58,6 +56,7 @@ export interface CoreSummary {
 
 export interface Timeline {
   schema: string;
+  schema_version: number;
   producer: string;
   round: number;
   ticks: number;
@@ -135,11 +134,21 @@ export interface CatalogTech {
   localization?: { en?: string; zh?: string };
 }
 
+export interface CatalogNamedEntry {
+  id: number;
+  name?: string;
+  localization?: { en?: string; zh?: string };
+}
+
 export interface CatalogJson {
   schema_version: number;
   build: string;
   units: Record<string, CatalogUnit>;
   technologies: Record<string, Record<string, CatalogTech>>;
-  commander_skills?: Record<string, { id: number; localization?: { en?: string; zh?: string } }>;
+  commander_skills?: Record<string, CatalogNamedEntry>;
+  equipments?: Record<string, CatalogNamedEntry>;
+  officers?: Record<string, CatalogNamedEntry>;
+  energy_tower_skills?: Record<string, CatalogNamedEntry>;
+  blueprints?: Record<string, CatalogNamedEntry>;
   maps?: Record<string, unknown>;
 }

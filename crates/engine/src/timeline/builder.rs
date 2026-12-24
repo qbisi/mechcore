@@ -20,6 +20,7 @@ use mechcore_mcfr::{
 };
 
 use super::deployment::deployments_with;
+use super::keys::{BuffKeyTable, officer_key, production_source_key};
 use super::opening::{Opening, opening_from_layout};
 use super::roster::unit_roster_with;
 use super::skills::{
@@ -30,7 +31,7 @@ use super::tower::tower_cards_with;
 use super::{
     Arsenal, BuffSpan, Building, BuildingCategory, ControlSpan, Core, Deployment, Field,
     FollowTargetSpan, FormationTrack, MARGIN, Officer, PersonalShieldTrack, ProductionLineTrack,
-    Projectile, Rebirth, RebirthSpan, SCHEMA, ScoreSource, Shield, StatisticTrack,
+    Projectile, Rebirth, RebirthSpan, SCHEMA, SCHEMA_VERSION, ScoreSource, Shield, StatisticTrack,
     TICKS_PER_SECOND, TargetSpan, TeamSpan, Terrain, TerrainFrame, TerrainShape, TickSpan,
     Timeline, TimelineEvent, TimelineEventPayload, TowerCards, Track, Unit, UnitSpan,
     WeaponRotationTrack, centimetres, centimetres3, deployment_regions, released_arsenal_with,
@@ -95,6 +96,8 @@ pub struct TimelineBuilder<'a> {
     projectile_releases: HashMap<u64, ProjectileReleaseMeta>,
     /// Catalog `BuffDataKind::Buff` IDs whose `disable_technology` flag is true.
     emp_buff_ids: HashSet<u32>,
+    /// Catalog lookup table resolving buff/technology IDs to semantic keys.
+    buff_keys: BuffKeyTable,
     /// Whether any tracked unit owns a sweep skill requiring actor positions.
     has_sweep_units: bool,
     /// Last observed positions/teams/domains of live actors for `CreateAttackArea`.
@@ -150,6 +153,7 @@ impl<'a> TimelineBuilder<'a> {
     #[must_use]
     pub fn new(catalog: &'a CompiledCatalog) -> Self {
         let emp_buff_ids = collect_emp_buff_ids(catalog);
+        let buff_keys = BuffKeyTable::from_catalog(catalog);
         Self {
             catalog,
             warnings: None,
@@ -179,6 +183,7 @@ impl<'a> TimelineBuilder<'a> {
             splashes: BTreeMap::new(),
             projectile_releases: HashMap::new(),
             emp_buff_ids,
+            buff_keys,
             has_sweep_units: false,
             sweep_actors: HashMap::new(),
             last_survivors: Vec::new(),
@@ -387,7 +392,15 @@ impl<'a> TimelineBuilder<'a> {
             actors: &self.sweep_actors,
             shields,
         };
-        unit.push(catalog, tick, state, position, tech_disabled, &sweep_ctx);
+        unit.push(
+            catalog,
+            &self.buff_keys,
+            tick,
+            state,
+            position,
+            tech_disabled,
+            &sweep_ctx,
+        );
     }
 
     fn ingest_rebirth(&mut self, tick: u32, state: &RebirthState) {
@@ -572,7 +585,7 @@ impl<'a> TimelineBuilder<'a> {
                     }
                 }
             }
-            other => convert_stateless_event_payload(other),
+            other => convert_stateless_event_payload(self.catalog, &self.buff_keys, other),
         }
     }
 
@@ -786,7 +799,6 @@ impl<'a> TimelineBuilder<'a> {
         for mut deployment in deployments_with(catalog, Some(layout)) {
             if let Some(skill) = by_ordinal.get(&(deployment.team, deployment.ordinal)) {
                 deployment.skill_id = Some(skill.skill_id);
-                deployment.skill_type_id = Some(skill.skill_type_id);
                 deployment.trigger_tick = skill.trigger_tick;
             }
             self.reach = (
@@ -801,6 +813,7 @@ impl<'a> TimelineBuilder<'a> {
             );
             deployments.push(deployment);
         }
+        deployments.sort_by_key(|d| (d.team, d.ordinal));
         Ok(deployments)
     }
 
@@ -854,13 +867,14 @@ impl<'a> TimelineBuilder<'a> {
 
         let mut timeline = Timeline {
             schema: SCHEMA,
+            schema_version: SCHEMA_VERSION,
             game_build,
             producer: producer.as_str(),
             round: layout.round,
             ticks: self.last_tick,
             ticks_per_second: TICKS_PER_SECOND,
-            cores: ["Blue", "Red"].map(|name| Core {
-                name: name.into(),
+            cores: crate::Side::BOTH.map(|seat| Core {
+                seat,
                 begin: None,
                 maximum: None,
                 damage: 0,
@@ -1092,23 +1106,13 @@ fn populate_metadata(
             tower_cards_with(catalog, &side.energy_tower_skills, &side.blueprints);
         timeline.arsenals[team] = released_arsenal_with(catalog, side);
     }
-    let officers_by_id: HashMap<i32, &str> = catalog
-        .raw
-        .officers
-        .values()
-        .map(|spec| (spec.id, spec.name.as_str()))
-        .collect();
     for (team, core) in timeline.cores.iter_mut().enumerate() {
         core.damage = settlement.teams[1 - team].score;
         core.officers = [&layout.blue, &layout.red][team]
             .officers
             .iter()
-            .map(|id| Officer {
-                id: *id,
-                name: officers_by_id
-                    .get(id)
-                    .map_or_else(|| format!("Officer {id}"), |&name| name.to_owned()),
-                effect: String::new(),
+            .map(|&id| Officer {
+                key: officer_key(catalog, id),
             })
             .collect();
     }
@@ -1116,7 +1120,6 @@ fn populate_metadata(
 
 struct UnitBuilder {
     id: u64,
-    unit_type: u32,
     kind: String,
     level: u32,
     original_team: u32,
@@ -1150,6 +1153,7 @@ struct BuffKey {
 }
 
 struct OpenBuff {
+    key: Option<String>,
     data: BuffDataRef,
     source: Option<ObjectRef>,
     source_team: u32,
@@ -1177,7 +1181,6 @@ impl UnitBuilder {
             resolve_unit_skills(catalog, &kind, identity.original_team_id, layout);
         Self {
             id: identity.unit_id,
-            unit_type: identity.unit_type_id,
             kind,
             level: identity.level,
             original_team: identity.original_team_id,
@@ -1219,7 +1222,6 @@ impl UnitBuilder {
         );
         Self {
             id: state.unit_id,
-            unit_type: state.unit_type_id,
             kind,
             level: 1,
             original_team: state.original_team_id,
@@ -1256,9 +1258,11 @@ impl UnitBuilder {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn push(
         &mut self,
         catalog: &CompiledCatalog,
+        buff_keys: &BuffKeyTable,
         tick: u32,
         state: &LiveUnitState,
         position: (i64, i64, i64),
@@ -1271,11 +1275,7 @@ impl UnitBuilder {
         }
         self.radius = centimetres(state.collision_radius);
         self.max_life = self.max_life.max(state.life.maximum);
-        ensure_observed_slots(
-            &mut self.skills,
-            catalog.raw.units.get(&self.kind),
-            &state.skills,
-        );
+        ensure_observed_slots(&mut self.skills, &state.skills);
 
         let continues_span = self
             .spans
@@ -1336,14 +1336,14 @@ impl UnitBuilder {
             }
         }
 
-        self.push_buffs(tick, &state.buffs);
+        self.push_buffs(buff_keys, tick, &state.buffs);
         self.push_control(tick, state.control.as_ref());
-        self.push_production_lines(tick, &state.production_lines);
+        self.push_production_lines(catalog, tick, &state.production_lines);
         self.skill_tracker
             .on_tick(tick, &state.skills, &self.skills, sweep_ctx);
     }
 
-    fn push_buffs(&mut self, tick: u32, buffs: &[BuffState]) {
+    fn push_buffs(&mut self, buff_keys: &BuffKeyTable, tick: u32, buffs: &[BuffState]) {
         let mut counts: HashMap<(BuffDataKind, u32, Option<ObjectRef>, u32), u32> = HashMap::new();
         let mut seen = HashSet::with_capacity(buffs.len());
         for buff in buffs {
@@ -1372,6 +1372,7 @@ impl UnitBuilder {
                 self.open_buffs.insert(
                     key,
                     OpenBuff {
+                        key: buff_keys.resolve_ref(buff.data),
                         data: buff.data,
                         source: buff.source,
                         source_team: buff.source_team,
@@ -1418,7 +1419,12 @@ impl UnitBuilder {
         }
     }
 
-    fn push_production_lines(&mut self, tick: u32, lines: &[ProductionLineState]) {
+    fn push_production_lines(
+        &mut self,
+        catalog: &CompiledCatalog,
+        tick: u32,
+        lines: &[ProductionLineState],
+    ) {
         let mut seen = HashSet::with_capacity(lines.len());
         for line in lines {
             seen.insert(line.source_id);
@@ -1436,7 +1442,7 @@ impl UnitBuilder {
                 self.open_production.insert(
                     line.source_id,
                     ProductionLineTrack {
-                        source_id: line.source_id,
+                        source_key: production_source_key(catalog, &self.kind, line.source_id),
                         from: tick,
                         to: tick,
                         counter,
@@ -1484,8 +1490,11 @@ impl UnitBuilder {
                 b.source.map(object_ref_sort_key),
             )
         });
-        self.production_lines
-            .sort_by_key(|line| (line.source_id, line.from));
+        self.production_lines.sort_by(|a, b| {
+            a.source_key
+                .cmp(&b.source_key)
+                .then_with(|| a.from.cmp(&b.from))
+        });
         let underground = underground_for_unit(
             catalog,
             &self.kind,
@@ -1495,7 +1504,6 @@ impl UnitBuilder {
         );
         Unit {
             id: self.id,
-            unit_type: self.unit_type,
             kind: self.kind,
             level: self.level,
             original_team: self.original_team,
@@ -1518,6 +1526,7 @@ impl UnitBuilder {
             controls: self.controls,
             production_lines: self.production_lines,
             underground,
+            custom_states: Vec::new(),
         }
     }
 }
@@ -1525,6 +1534,7 @@ impl UnitBuilder {
 impl OpenBuff {
     fn finish(self) -> BuffSpan {
         BuffSpan {
+            key: self.key,
             data: self.data,
             source: self.source,
             source_team: self.source_team,
@@ -1837,7 +1847,6 @@ impl RebirthBuilder {
 struct BuildingBuilder {
     id: u64,
     team: u32,
-    building_type: u32,
     category: BuildingCategory,
     kind: String,
     group: Option<i32>,
@@ -1927,7 +1936,6 @@ impl BuildingBuilder {
         Self {
             id: state.building_id,
             team: state.team_id,
-            building_type: state.building_type_id,
             category,
             kind,
             group,
@@ -2046,7 +2054,6 @@ impl BuildingBuilder {
         Building {
             id: self.id,
             team: self.team,
-            building_type: self.building_type,
             category: self.category,
             kind: self.kind,
             group: self.group,
@@ -2314,7 +2321,6 @@ struct FormationBuilder {
     formation_id: u64,
     team: u32,
     placement_index: i32,
-    unit_type: u32,
     kind: String,
     level: u32,
     members: Vec<u64>,
@@ -2333,21 +2339,19 @@ impl FormationBuilder {
         identity: Option<&FormationIdentity>,
         settled_experience: i64,
     ) -> Self {
-        let (placement_index, unit_type, kind, level, members) = match identity {
+        let (placement_index, kind, level, members) = match identity {
             Some(id) => (
                 id.placement_index,
-                id.unit_type_id,
                 id.name.clone(),
                 id.level,
                 id.members.clone(),
             ),
-            None => (0, 0, unit_kind_with(catalog, 0), 1, Vec::new()),
+            None => (0, unit_kind_with(catalog, 0), 1, Vec::new()),
         };
         Self {
             formation_id: state.formation_id,
             team: state.team_id,
             placement_index,
-            unit_type,
             kind,
             level,
             members,
@@ -2361,7 +2365,6 @@ impl FormationBuilder {
 
     fn apply_identity(&mut self, identity: &FormationIdentity) {
         self.placement_index = identity.placement_index;
-        self.unit_type = identity.unit_type_id;
         self.kind.clone_from(&identity.name);
         self.level = identity.level;
         self.members.clone_from(&identity.members);
@@ -2387,7 +2390,6 @@ impl FormationBuilder {
             formation_id: self.formation_id,
             team: self.team,
             placement_index: self.placement_index,
-            unit_type: self.unit_type,
             kind: self.kind,
             level: self.level,
             members: self.members,
@@ -2462,7 +2464,11 @@ impl StatisticBuilder {
     }
 }
 
-fn convert_stateless_event_payload(payload: &EventPayload) -> TimelineEventPayload {
+fn convert_stateless_event_payload(
+    catalog: &CompiledCatalog,
+    buff_keys: &BuffKeyTable,
+    payload: &EventPayload,
+) -> TimelineEventPayload {
     match *payload {
         EventPayload::ProjectileRemoved {
             position,
@@ -2490,7 +2496,7 @@ fn convert_stateless_event_payload(payload: &EventPayload) -> TimelineEventPaylo
                 y,
                 z,
                 team: team_id,
-                unit_type: unit_type_id,
+                unit_key: unit_kind_with(catalog, unit_type_id),
             }
         }
         EventPayload::UnitDied { position, reason } => {
@@ -2546,12 +2552,16 @@ fn convert_stateless_event_payload(payload: &EventPayload) -> TimelineEventPaylo
             let (x, y, z) = centimetres3(position);
             TimelineEventPayload::TerrainRemoved { x, y, z, reason }
         }
-        EventPayload::BuffApplied { buff_id, duration } => {
-            TimelineEventPayload::BuffApplied { buff_id, duration }
-        }
-        EventPayload::BuffRemoved { buff_id, reason } => {
-            TimelineEventPayload::BuffRemoved { buff_id, reason }
-        }
+        EventPayload::BuffApplied { buff_id, duration } => TimelineEventPayload::BuffApplied {
+            buff_key: buff_keys.resolve_event_id(buff_id),
+            buff_id,
+            duration,
+        },
+        EventPayload::BuffRemoved { buff_id, reason } => TimelineEventPayload::BuffRemoved {
+            buff_key: buff_keys.resolve_event_id(buff_id),
+            buff_id,
+            reason,
+        },
         EventPayload::ProjectileReleased { .. }
         | EventPayload::Damage { .. }
         | EventPayload::BattleSkillResolved { .. } => {

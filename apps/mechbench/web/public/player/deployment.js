@@ -44,7 +44,7 @@ const SkillPreview = (() => {
         ?? byKey.get(`${e.team}:${e.layout_ordinal}`);
       if (!d) continue;
       if (d.trigger_tick == null || e.tick < d.trigger_tick) d.trigger_tick = e.tick;
-      if ((d.kind === 'orbital_bombardment' || d.kind === 'lightning_storm') && e.interrupted_by == null) {
+      if ((d.key === 'orbital_bombardment' || d.key === 'lightning_storm') && e.interrupted_by == null) {
         d.strikes.push({
           tick: e.tick,
           x: e.x / 100,
@@ -63,8 +63,8 @@ const SkillPreview = (() => {
       if (tick < 1) return d.routeLength > 0 ? { elapsed: 0, countdown: false, opacity: 1, progress: 0 } : null;
       return tick >= d.endTick ? null : { elapsed, countdown: false, opacity: 1, progress: 0 };
     }
-    const scattered = d.kind === 'orbital_bombardment' || d.kind === 'lightning_storm';
-    const summon = ['underground_threat','rhino_assault','wasp_swarm','mobilize_battleship','vulcans_descent'].includes(d.kind);
+    const scattered = d.key === 'orbital_bombardment' || d.key === 'lightning_storm';
+    const summon = ['underground_threat','rhino_assault','wasp_swarm','mobilize_battleship','vulcans_descent'].includes(d.key);
     // Random-damage views hide their main frame at the first resolved sub-effect.
     // Use the recorded trigger_tick when available, with a short fade.
     // Preview-only frames retain the nominal start as their fallback.
@@ -176,14 +176,14 @@ const SkillPreview = (() => {
     const stage = state(d, tick, tps);
     if (!stage || d.r <= 0) return;
     const icons = typeof NativeSkillIcons !== 'undefined' ? NativeSkillIcons : null;
-    const glyph = icons?.[d.kind] || fallbackSkillGlyph(d.kind);
+    const glyph = icons?.[d.key] || fallbackSkillGlyph(d.key);
     const pixel = 1 / Math.max(0.3, pixelsPerMetre);
     // Badge geometry stays in world metres, so glyph, ring and ring weight
     // scale together with the battlefield rather than cancelling camera zoom.
     const R = Math.min(d.r * 0.75, 18), badgePixel = R / 22;
     const half = d.length / 2, corner = d.r * 0.22;
     const rgb = team.rgb;
-    const striking = d.kind === 'ion_blast' && !stage.countdown;
+    const striking = d.key === 'ion_blast' && !stage.countdown;
     c.save(); c.lineJoin = 'round'; c.lineCap = 'round';
     c.globalAlpha *= stage.opacity;
     if (striking) c.globalAlpha *= 0.38;
@@ -225,7 +225,7 @@ const SkillPreview = (() => {
     if (striking) c.globalAlpha *= 0.38;
     for (const [i, p] of d.points.entries()) {
       const end = i === 0 || i === d.points.length-1;
-      if (d.geometry === 'circle' || (d.kind === 'ion_blast' && !end)) continue;
+      if (d.geometry === 'circle' || (d.key === 'ion_blast' && !end)) continue;
       c.fillStyle = `rgba(${rgb},${end ? 0.85 : 0.38})`;
       disc(c, p.x, p.y, (end ? 2.2 : 1.2) * pixel);
       if (end) {
@@ -252,7 +252,7 @@ const SkillPreview = (() => {
   // A presentation forecast, not reconstructed damage events. MCFR does not
   // identify commander sub-effects, empty impacts or their interception points.
   function strike(d, tick, tps) {
-    if (d.kind !== 'ion_blast' || d.count < 1 || d.interval <= 0) return null;
+    if (d.key !== 'ion_blast' || d.count < 1 || d.interval <= 0) return null;
     const elapsed = (tick - 1) / tps;
     const last = d.start + (d.count-1)*d.interval;
     const tail = 0.6;
@@ -272,7 +272,7 @@ const SkillPreview = (() => {
   }
 
   function drawStrike(c, d, tick, tps, team, pixelsPerMetre = 1) {
-    if (d.kind !== 'ion_blast') {
+    if (d.key !== 'ion_blast') {
       drawScatteredStrike(c,d,tick,tps,team,pixelsPerMetre);
       return;
     }
@@ -306,8 +306,8 @@ const SkillPreview = (() => {
   // Recorded MCFR battle_skill_resolved ground arrivals for random-scatter skills.
   // Shield-intercepted strikes render on the intercepting shield instead.
   function scatteredStrike(d,tick,tps) {
-    if (!d.strikes?.length || !['orbital_bombardment','lightning_storm'].includes(d.kind)) return null;
-    const lightning=d.kind==='lightning_storm', lifetime=lightning?0.6:0.85;
+    if (!d.strikes?.length || !['orbital_bombardment','lightning_storm'].includes(d.key)) return null;
+    const lightning=d.key==='lightning_storm', lifetime=lightning?0.6:0.85;
     const flashes=d.strikes.map(p=>({...p,age:(tick-p.tick)/tps}))
       .filter(p=>p.age>=0 && p.age<lifetime);
     return flashes.length ? {radius:flashes[0].radius,flashes,lightning,lifetime} : null;

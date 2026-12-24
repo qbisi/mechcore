@@ -290,8 +290,13 @@ red:
             .unwrap();
         let payload: Value = serde_json::from_slice(&raw).unwrap();
         assert_eq!(payload["round"], 1);
+        assert_eq!(payload["timeline"]["schema"], "mechcore.timeline");
+        assert_eq!(payload["timeline"]["schema_version"], 2);
         assert!(payload["timeline"]["ticks"].as_u64().unwrap() > 0);
         assert!(payload["timeline"]["opening"]["formations"].is_array());
+        assert_eq!(payload["timeline"]["cores"][0]["seat"], "blue");
+        assert_eq!(payload["timeline"]["cores"][1]["seat"], "red");
+        assert!(payload["timeline"]["cores"][0].get("name").is_none());
         assert_eq!(payload["timeline"]["cores"][0]["begin"], 1);
         assert!(
             payload["timeline"]["events"]

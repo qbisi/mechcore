@@ -7,19 +7,19 @@ const source = (name) => readFileSync(new URL(`../public/player/${name}.js`, imp
 const { SkillPreview, OpeningView, SnapshotContext } = vm.runInNewContext(
   `${source('snapshot')}\n${source('skill-icons')}\n${source('deployment')}\n${source('opening')}\n({ SkillPreview, OpeningView, SnapshotContext });`, { Math });
 const team = { rgb: '61,141,255' };
-const release = (kind = 'sticky_oil_bomb', extra = {}) => SkillPreview.prepare({
-  kind, geometry: 'line', team: 0, ordinal: 0, x0: -6000, z0: -4000, x1: 6000, z1: -4000,
+const release = (key = 'sticky_oil_bomb', extra = {}) => SkillPreview.prepare({
+  key, geometry: 'line', team: 0, ordinal: 0, x0: -6000, z0: -4000, x1: 6000, z1: -4000,
   radius: 3000, start_ms: 3000, interval_ms: 200, count: 7, ...extra,
-  ...(kind === 'ion_blast' ? { radius: 2000, interval_ms: 300, count: 60, ...extra } : {}),
+  ...(key === 'ion_blast' ? { radius: 2000, interval_ms: 300, count: 60, ...extra } : {}),
 });
-const circle = (kind, extra = {}) => release(kind, {
+const circle = (key, extra = {}) => release(key, {
   geometry:'circle', x0:2000, z0:3000, x1:2000, z1:3000,
-  radius:kind==='nuke'?10000:kind==='orbital_javelin'?3000:4000,
-  start_ms:kind==='nuke'?15000:3000, interval_ms:0, count:1, ...extra,
+  radius:key==='nuke'?10000:key==='orbital_javelin'?3000:4000,
+  start_ms:key==='nuke'?15000:3000, interval_ms:0, count:1, ...extra,
 });
-const scattered = (kind, extra = {}) => circle(kind, {
-  radius:13000, interval_ms:kind==='lightning_storm'?400:1000,
-  count:kind==='lightning_storm'?30:15, ...extra,
+const scattered = (key, extra = {}) => circle(key, {
+  radius:13000, interval_ms:key==='lightning_storm'?400:1000,
+  count:key==='lightning_storm'?30:15, ...extra,
 });
 
 const beacon = (path, extra={}) => release('mobile_beacon', {
@@ -426,7 +426,7 @@ test('all deployment glyphs and their rings scale in proportion to battlefield z
         Math.max(...boxes.map(b=>b[3]))-Math.min(...boxes.map(b=>b[1])),ringWeight];
     };
     const a=measure(1), b=measure(2);
-    for (let i=0;i<a.length;i++) assert.ok(Math.abs(b[i]-2*a[i])<1e-9,d.kind);
+    for (let i=0;i<a.length;i++) assert.ok(Math.abs(b[i]-2*a[i])<1e-9,d.key);
   }
 });
 
@@ -514,20 +514,20 @@ test('opening S(0) renders green new frames, yellow moved frames and arrows, upg
         {
           kind: 'marksman', count: 1, investment_supply: 300,
           techs: [
-            { id: 101, active: true, activated_this_round: false },
-            { id: 102, active: true, activated_this_round: true },
-            { id: 103, active: false, activated_this_round: false },
+            { key: 'range_enhancement', active: true, activated_this_round: false },
+            { key: 'double_shot', active: true, activated_this_round: true },
+            { key: 'electromagnetic_shot', active: false, activated_this_round: false },
           ],
         },
         {
           kind: 'crawler', count: 1, investment_supply: 200,
-          techs: [{ id: 209, active: true, activated_this_round: false }],
+          techs: [{ key: 'mechanical_rage', active: true, activated_this_round: false }],
         },
       ],
       [
         {
           kind: 'fang', count: 1, investment_supply: 100,
-          techs: [{ id: 301, active: true, activated_this_round: true }],
+          techs: [{ key: 'ignite', active: true, activated_this_round: true }],
         },
       ],
     ],
@@ -535,32 +535,32 @@ test('opening S(0) renders green new frames, yellow moved frames and arrows, upg
       sides: [{ opening_supply: 500 }, { opening_supply: 400 }],
       formations: [
         {
-          team: 0, placement_index: 0, formation_id: 10, unit_type: 2, kind: 'marksman', origin: 'bought',
+          team: 0, placement_index: 0, formation_id: 10, kind: 'marksman', origin: 'bought',
           stance: { x: 0, z: -3000, width: 2000, depth: 2000, facing: 0, level: 2 },
           level_before: 1,
-          applied_skills: [{ skill_id: 1100001, kind: 'intensive_training' }],
+          applied_skills: [{ skill_key: 'intensive_training', kind: 'intensive_training' }],
         },
         {
-          team: 0, placement_index: 1, formation_id: 11, unit_type: 10, kind: 'crawler', origin: 'legacy',
+          team: 0, placement_index: 1, formation_id: 11, kind: 'crawler', origin: 'legacy',
           stance: { x: 2000, z: -1500, width: 5000, depth: 2000, facing: 0, level: 1 },
           moved_from: { x: -4000, z: -2000, width: 5000, depth: 2000, facing: 0, level: 1 },
-          applied_skills: [{ skill_id: 1000001, kind: 'redeployment' }],
+          applied_skills: [{ skill_key: 'redeployment', kind: 'redeployment' }],
         },
         {
-          team: 0, placement_index: 2, unit_type: 5, kind: 'rhino', origin: 'legacy',
+          team: 0, placement_index: 2, kind: 'rhino', origin: 'legacy',
           stance: { x: 9000, z: -3000, width: 3000, depth: 3000, facing: 0, level: 1 },
           recovered: true,
-          applied_skills: [{ skill_id: 900001, kind: 'field_recovery' }],
+          applied_skills: [{ skill_key: 'field_recovery', kind: 'field_recovery' }],
         },
         {
-          team: 1, placement_index: 0, formation_id: 20, unit_type: 9, kind: 'fang', origin: 'legacy',
+          team: 1, placement_index: 0, formation_id: 20, kind: 'fang', origin: 'legacy',
           stance: { x: 6000, z: 2000, width: 5000, depth: 2000, facing: 1800, level: 1 },
         },
       ],
       recovered_constructions: [
         {
           team: 0, index: 0, kind: 'defensive_wall', x: 0, z: -4000, width: 6000, depth: 1000,
-          facing: 0, segment_offsets: [-2400, -1200, 0, 1200, 2400], skill_id: 900001,
+          facing: 0, segment_offsets: [-2400, -1200, 0, 1200, 2400], skill_key: 'field_recovery',
         },
       ],
       new_contraptions: [],
@@ -611,12 +611,12 @@ test('opening S(0) renders green new frames, yellow moved frames and arrows, upg
   // DOM overlay descriptors distinguish prior-round techs from gold this-round techs, and include deployment skills.
   const dom0 = OpeningView.domOverlays(model, 0, 20, true);
   const marksmanTech = dom0.techs.find((t) => t.key === 't:0:0');
-  assert.deepEqual(Array.from(marksmanTech.items, (x) => [x.id, x.isNew]), [
-    [101, false],
-    [102, true],
+  assert.deepEqual(Array.from(marksmanTech.items, (x) => [x.key, x.isNew]), [
+    ['range_enhancement', false],
+    ['double_shot', true],
   ]);
   const fangTech = dom0.techs.find((t) => t.key === 't:1:0');
-  assert.deepEqual(Array.from(fangTech.items, (x) => [x.id, x.isNew]), [[301, true]]);
+  assert.deepEqual(Array.from(fangTech.items, (x) => [x.key, x.isNew]), [['ignite', true]]);
   assert.equal(dom0.techs.find((t) => t.key === 't:0:2'), undefined, 'recovered formation emits no tech strip');
   assert.equal(dom0.skills.length, 4, '3 formation deployment skills + 1 recovered construction skill');
 

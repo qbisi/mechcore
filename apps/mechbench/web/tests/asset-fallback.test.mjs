@@ -3,7 +3,6 @@ import vm from 'node:vm';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  enrichTimelineOfficers,
   loadPlayerAssets,
   resetPlayerAssetsCache,
 } from '../src/player/assets.ts';
@@ -12,6 +11,8 @@ const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const refUnits = JSON.parse(read('../../../../packs/reference/data/units.json'));
 const refTechs = JSON.parse(read('../../../../packs/reference/data/technologies.json'));
 const refSkills = JSON.parse(read('../../../../packs/reference/data/commander_skills.json'));
+const refOfficers = JSON.parse(read('../../../../packs/reference/data/officers.json'));
+const refMeta = JSON.parse(read('../../../../packs/reference/data/meta.json'));
 
 function makeReferenceCatalog() {
   return {
@@ -34,6 +35,9 @@ function makeReferenceCatalog() {
         localization: { en: 'Tactical Strike', zh: '战术打击' },
       },
     },
+    officers: refOfficers.officers ?? {},
+    energy_tower_skills: refMeta.energy_tower_skills ?? {},
+    blueprints: refMeta.blueprints ?? {},
   };
 }
 
@@ -154,8 +158,12 @@ test('loadPlayerAssets degrades gracefully on HTTP 404 and synthesizes catalog f
   assert.equal(requested.length, 5);
   assert.deepEqual(assets.roster.images, {});
   assert.deepEqual(assets.arsenal.images, {});
-  assert.deepEqual(assets.towers, { energy: {}, blueprints: {}, images: {} });
-  assert.deepEqual(assets.officers, {});
+  assert.deepEqual(assets.towers.energy, {});
+  assert.deepEqual(assets.towers.blueprints, {});
+  assert.deepEqual(assets.towers.images, {});
+  assert.ok(assets.towers.names?.energy?.enhanced_range, 'tower skill name synthesized from catalog');
+  assert.ok(assets.officers.supply_officer?.name, 'officer name synthesized by semantic key from catalog');
+  assert.equal(assets.officers.supply_officer?.effect, '');
   assert.deepEqual(assets.codex, { units: {}, techs: {}, tags: {} });
 
   // Unit display names synthesized from packs/reference catalog.
@@ -164,32 +172,55 @@ test('loadPlayerAssets degrades gracefully on HTTP 404 and synthesizes catalog f
   assert.equal(assets.roster.units.sniper?.name, 'Sniper');
   assert.equal(assets.roster.units.sniper?.portrait, '');
 
-  // Tech labels and base supply prices synthesized from catalog.
-  const firstUnitTechs = Object.values(catalog.technologies)[0] ?? {};
-  const firstTech = Object.values(firstUnitTechs)[0];
+  // Tech labels and base supply prices synthesized from catalog by semantic key.
+  const [firstUnitKind, firstUnitTechs] = Object.entries(catalog.technologies)[0] ?? ['', {}];
+  const [firstTechSlug, firstTech] = Object.entries(firstUnitTechs)[0] ?? ['', null];
   if (firstTech) {
-    const entry = assets.roster.techs[String(firstTech.id)];
-    assert.ok(entry, 'tech fallback entry synthesized');
+    const entry = assets.roster.techs[`${firstUnitKind}:${firstTechSlug}`];
+    assert.ok(entry, 'scoped tech fallback entry synthesized');
     assert.equal(entry.base_supply, firstTech.supply);
     assert.ok(entry.name.length > 0);
   }
+});
 
-  // Enriching timeline officers never throws with empty officer bundle.
-  const timeline = {
-    schema: 'mechcore.timeline',
-    producer: 'simulator',
-    round: 1,
-    ticks: 10,
-    ticks_per_second: 20,
-    cores: [
-      { name: 'Blue', begin: 3000, maximum: 3000, damage: 0, supply: 200, officers: [{ id: 99, name: 'Commander' }] },
-      { name: 'Red', begin: 3000, maximum: 3000, damage: 0, supply: 200 },
-    ],
+test('loadPlayerAssets preserves distinct supply costs for shared tech slugs across units without artwork', async () => {
+  resetPlayerAssetsCache();
+  const fetch404 = async () => ({
+    ok: false,
+    status: 404,
+    async json() {
+      throw new Error('404 Not Found');
+    },
+  });
+
+  const catalog = {
+    ...makeReferenceCatalog(),
+    technologies: {
+      trooper: {
+        range_enhancement: {
+          id: 90101,
+          name: 'Range Enhancement',
+          supply: 500,
+          localization: { en: 'Range Enhancement', zh: '射程强化' },
+        },
+      },
+      sniper: {
+        range_enhancement: {
+          id: 90201,
+          name: 'Range Enhancement',
+          supply: 300,
+          localization: { en: 'Range Enhancement', zh: '射程强化' },
+        },
+      },
+    },
   };
-  const enriched = enrichTimelineOfficers(timeline, assets.officers);
-  assert.equal(enriched.cores[0].officers[0].name, 'Commander');
-  assert.equal(enriched.cores[0].officers[0].effect, 'Description unavailable');
-  assert.deepEqual(enriched.cores[1].officers, []);
+
+  const assets = await loadPlayerAssets(catalog, { fetchImpl: fetch404, bypassCache: true });
+
+  assert.equal(assets.roster.techs['trooper:range_enhancement']?.base_supply, 500);
+  assert.equal(assets.roster.techs['sniper:range_enhancement']?.base_supply, 300);
+  assert.equal(assets.roster.techs['90101']?.base_supply, 500);
+  assert.equal(assets.roster.techs['90201']?.base_supply, 300);
 });
 
 test('sprites, models3d, scene3d, and deployment render reference units cleanly without optional scripts', () => {
@@ -215,7 +246,7 @@ test('sprites, models3d, scene3d, and deployment render reference units cleanly 
     const rig = new Scene3D.Rig();
     Models3D.draw(
       rig,
-      { kind, unit_type: spec.id, radius: spec.collision_radius, air: spec.domain === 'air' },
+      { kind, radius: spec.collision_radius, air: spec.domain === 'air' },
       Sprites.pose(),
       0,
       0,
@@ -230,7 +261,7 @@ test('sprites, models3d, scene3d, and deployment render reference units cleanly 
 
   // Unknown custom skill renders fallback diamond + label badge without NativeSkillIcons.
   const skill = SkillPreview.prepare({
-    kind: 'orbital_pulse',
+    key: 'orbital_pulse',
     geometry: 'circle',
     team: 0,
     x0: 0,
@@ -258,26 +289,26 @@ test('roster, arsenal, and player.js render packs/reference battle with empty as
   };
   const timeline = {
     schema: 'mechcore.timeline',
+    schema_version: 2,
     producer: 'simulator',
     round: 1,
-    title: 'Reference Fallback Fight',
     ticks_per_second: 20,
     ticks: 20,
     cores: [
       {
-        name: 'Blue',
+        seat: 'blue',
         begin: 3000,
         maximum: 3000,
         damage: 0,
         supply: 200,
-        officers: [],
+        officers: [{ key: 'supply_officer' }],
         tower_cards: {
-          energy: [{ id: 5, name: 'Enhanced Range', supply: 100, active: true }],
-          blueprints: [{ id: 4, name: 'Attack Upgrade', supply: 200, active: false }],
+          energy: [{ key: 'enhanced_range', supply: 100, active: true }],
+          blueprints: [{ key: 'attack_enhancement', supply: 200, active: false }],
         },
       },
       {
-        name: 'Red',
+        seat: 'red',
         begin: 3000,
         maximum: 3000,
         damage: 0,
@@ -291,7 +322,7 @@ test('roster, arsenal, and player.js render packs/reference battle with empty as
         kind: 'trooper',
         count: 1,
         investment_supply: 100,
-        techs: [{ id: 11001, active: true, activated_this_round: true }],
+        techs: [{ key: 'reinforced_plating', active: true, activated_this_round: true }],
       }],
       [{
         kind: 'sniper',
@@ -301,7 +332,7 @@ test('roster, arsenal, and player.js render packs/reference battle with empty as
       }],
     ],
     arsenals: [
-      { skills: [{ id: 50001, kind: 'tactical_strike', cooldown: 0, released: false, used: false }], equipment: [] },
+      { skills: [{ key: 'tactical_strike', cooldown: 0, released: false, used: false }], equipment: [] },
       { skills: [], equipment: [] },
     ],
     score_sources: [],
@@ -310,46 +341,56 @@ test('roster, arsenal, and player.js render packs/reference battle with empty as
     units: [
       {
         id: 1,
-        unit_type: refUnits.units.trooper.id,
         kind: 'trooper',
-        team: 0,
+        original_team: 0,
         level: 1,
         air: false,
         radius: Math.round(refUnits.units.trooper.collision_radius * 100),
         max_life: refUnits.units.trooper.max_life,
+        skills: [{ slot: 0, skill_key: 'main', role: 'main', kind: 'projectile', melee: false, weapon_mode: 'normal', weapon_indices: [0] }],
+        teams: [{ from: 1, to: 20, team: 0 }],
         spans: [{
           from: 1,
           to: 20,
+          rebirth_count: 0,
           x: [-5000, '19'],
           z: [0, '19'],
           y: [0, '19'],
+          vx: [0, '19'],
+          vz: [0, '19'],
           body: [0, '19'],
           turret: [0, '19'],
           life: [200, '19'],
-          shield: [0, '19'],
+          max_life: [200, '19'],
           motion: [0, '19'],
+          move_speed: [0, '19'],
         }],
       },
       {
         id: 2,
-        unit_type: refUnits.units.sniper.id,
         kind: 'sniper',
-        team: 1,
+        original_team: 1,
         level: 1,
         air: false,
         radius: Math.round(refUnits.units.sniper.collision_radius * 100),
         max_life: refUnits.units.sniper.max_life,
+        skills: [{ slot: 0, skill_key: 'main', role: 'main', kind: 'projectile', melee: false, weapon_mode: 'normal', weapon_indices: [0] }],
+        teams: [{ from: 1, to: 20, team: 1 }],
         spans: [{
           from: 1,
           to: 20,
+          rebirth_count: 0,
           x: [5000, '19'],
           z: [0, '19'],
           y: [0, '19'],
+          vx: [0, '19'],
+          vz: [0, '19'],
           body: [1800, '19'],
           turret: [1800, '19'],
           life: [1500, '19'],
-          shield: [0, '19'],
+          max_life: [1500, '19'],
           motion: [0, '19'],
+          move_speed: [0, '19'],
         }],
       },
     ],
@@ -367,15 +408,18 @@ test('roster, arsenal, and player.js render packs/reference battle with empty as
   getEl('timeline').textContent = JSON.stringify(timeline);
   getEl('roster-assets').textContent = JSON.stringify({
     units: { trooper: { id: 1, name: 'Trooper', portrait: '' }, sniper: { id: 2, name: 'Sniper', portrait: '' } },
-    techs: { 11001: { name: 'Reinforced Plating', effect: '', icon: '', base_supply: 200 } },
+    techs: { 'trooper:reinforced_plating': { name: 'Reinforced Plating', effect: '', icon: '', base_supply: 200 } },
     images: {},
   });
   getEl('arsenal-assets').textContent = JSON.stringify({
-    skills: { 50001: { kind: 'tactical_strike', name: 'Tactical Strike', effect: '', icon: '' } },
+    skills: { tactical_strike: { kind: 'tactical_strike', name: 'Tactical Strike', effect: '', icon: '' } },
     equipment: {},
     images: {},
   });
-  getEl('tower-assets').textContent = JSON.stringify({ energy: {}, blueprints: {}, images: {} });
+  getEl('tower-assets').textContent = JSON.stringify({ energy: {}, blueprints: {}, names: { energy: {}, blueprints: {} }, images: {} });
+  getEl('officer-assets').textContent = JSON.stringify({
+    supply_officer: { name: 'Logistics Officer', effect: 'Grants extra supply' },
+  });
 
   const speedEl = makeElement('select', 'speed');
   speedEl.append(...['0.5', '1', '2', '4'].map((v) => Object.assign(makeElement('option'), { value: v })));
@@ -452,6 +496,12 @@ test('roster, arsenal, and player.js render packs/reference battle with empty as
     skillCard.children.some((c) => String(c.className || '').includes('arsenal-fallback-badge') && c.textContent === 'TS'),
     'arsenal skill renders TS monogram fallback',
   );
+
+  // Verify officers looked up cleanly from officerAssets without mutating Timeline
+  const officerList0 = getEl('officer-list-0');
+  assert.equal(officerList0.children.length, 1);
+  assert.equal(officerList0.children[0].children[0].textContent, 'Logistics Officer');
+  assert.equal(officerList0.children[0].children[1].textContent, 'Grants extra supply');
 
   // Verify tower cards never emit broken <img src="undefined">
   assert.ok(

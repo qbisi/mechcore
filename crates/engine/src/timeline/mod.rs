@@ -5,6 +5,7 @@
 pub mod arsenal;
 mod builder;
 pub mod deployment;
+mod keys;
 pub mod opening;
 pub mod roster;
 pub mod session;
@@ -42,6 +43,7 @@ use mechcore_mcfr::{
 use serde::{Deserialize, Serialize};
 
 pub const SCHEMA: &str = "mechcore.timeline";
+pub const SCHEMA_VERSION: u32 = 2;
 
 /// Logic ticks per second: the `1/20` logic step MCFR's `DurableContext`
 /// fixes for every producer.
@@ -79,6 +81,7 @@ impl From<String> for Error {
 #[derive(Debug, Serialize)]
 pub struct Timeline {
     pub schema: &'static str,
+    pub schema_version: u32,
     pub game_build: String,
     /// Who fought it: `game` or `simulator`.
     pub producer: &'static str,
@@ -110,7 +113,7 @@ pub struct Timeline {
 /// Player core health, supply, officers, and tower cards.
 #[derive(Debug, Serialize)]
 pub struct Core {
-    pub name: String,
+    pub seat: crate::Side,
     pub begin: Option<i32>,
     pub maximum: Option<i32>,
     pub damage: i32,
@@ -120,16 +123,10 @@ pub struct Core {
     pub tower_cards: TowerCards,
 }
 
-/// Officer held in this deployment.
-///
-/// The engine fills `id` and `name` from the active build catalog; `effect` is
-/// optional presentation text omitted when empty.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+/// Officer held in this deployment, identified solely by its `ModPack` semantic key.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Officer {
-    pub id: i32,
-    pub name: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub effect: String,
+    pub key: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -186,7 +183,6 @@ pub struct Field {
 #[derive(Debug, Serialize)]
 pub struct Unit {
     pub id: u64,
-    pub unit_type: u32,
     pub kind: String,
     pub level: u32,
     pub original_team: u32,
@@ -221,6 +217,8 @@ pub struct Unit {
     pub production_lines: Vec<ProductionLineTrack>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub underground: Option<Underground>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub custom_states: Vec<CustomStateSpan>,
 }
 
 /// One contiguous alive lifetime segment `[from, to]` of a [`Unit`].
@@ -301,6 +299,8 @@ pub struct WeaponRotationTrack {
 /// Active buff span `[from, to]` with per-tick stack counts.
 #[derive(Debug, Serialize)]
 pub struct BuffSpan {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
     pub data: BuffDataRef,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<ObjectRef>,
@@ -323,10 +323,20 @@ pub struct ControlSpan {
 /// Production line interval counter track `[from, to]`.
 #[derive(Debug, Serialize)]
 pub struct ProductionLineTrack {
-    pub source_id: i32,
+    pub source_key: String,
     pub from: u32,
     pub to: u32,
     pub counter: Track,
+}
+
+/// Reserved extension span `[from, to]` for declarative custom state machines
+/// (`behaviors`), emitted in `(machine, from, state)` order.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct CustomStateSpan {
+    pub machine: String,
+    pub state: String,
+    pub from: u32,
+    pub to: u32,
 }
 
 /// Burrowing transition metadata for underground-capable units.
@@ -394,7 +404,6 @@ pub enum BuildingCategory {
 pub struct Building {
     pub id: u64,
     pub team: u32,
-    pub building_type: u32,
     pub category: BuildingCategory,
     pub kind: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -524,7 +533,6 @@ pub struct FormationTrack {
     pub formation_id: u64,
     pub team: u32,
     pub placement_index: i32,
-    pub unit_type: u32,
     pub kind: String,
     pub level: u32,
     pub members: Vec<u64>,
@@ -648,14 +656,14 @@ impl Serialize for TimelineEvent {
                 y,
                 z,
                 team,
-                unit_type,
+                unit_key,
             } => {
                 map.serialize_entry("kind", "unit_created")?;
                 map.serialize_entry("x", x)?;
                 map.serialize_entry("y", y)?;
                 map.serialize_entry("z", z)?;
                 map.serialize_entry("team", team)?;
-                map.serialize_entry("unit_type", unit_type)?;
+                map.serialize_entry("unit_key", unit_key)?;
             }
             TimelineEventPayload::UnitDied { x, y, z, reason } => {
                 map.serialize_entry("kind", "unit_died")?;
@@ -725,13 +733,27 @@ impl Serialize for TimelineEvent {
                 map.serialize_entry("z", z)?;
                 map.serialize_entry("reason", reason)?;
             }
-            TimelineEventPayload::BuffApplied { buff_id, duration } => {
+            TimelineEventPayload::BuffApplied {
+                buff_key,
+                buff_id,
+                duration,
+            } => {
                 map.serialize_entry("kind", "buff_applied")?;
+                if let Some(buff_key) = buff_key {
+                    map.serialize_entry("buff_key", buff_key)?;
+                }
                 map.serialize_entry("buff_id", buff_id)?;
                 map.serialize_entry("duration", duration)?;
             }
-            TimelineEventPayload::BuffRemoved { buff_id, reason } => {
+            TimelineEventPayload::BuffRemoved {
+                buff_key,
+                buff_id,
+                reason,
+            } => {
                 map.serialize_entry("kind", "buff_removed")?;
+                if let Some(buff_key) = buff_key {
+                    map.serialize_entry("buff_key", buff_key)?;
+                }
                 map.serialize_entry("buff_id", buff_id)?;
                 map.serialize_entry("reason", reason)?;
             }
@@ -800,7 +822,7 @@ pub enum TimelineEventPayload {
         y: i64,
         z: i64,
         team: u32,
-        unit_type: u32,
+        unit_key: String,
     },
     UnitDied {
         x: i64,
@@ -847,10 +869,14 @@ pub enum TimelineEventPayload {
         reason: TerrainRemovedReason,
     },
     BuffApplied {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        buff_key: Option<String>,
         buff_id: u32,
         duration: i32,
     },
     BuffRemoved {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        buff_key: Option<String>,
         buff_id: u32,
         reason: BuffRemovedReason,
     },

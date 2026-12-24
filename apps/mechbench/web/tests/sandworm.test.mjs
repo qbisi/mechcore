@@ -286,13 +286,14 @@ test('player drives timeline underground transitions, 50m splash reach, wakes, a
 
   const makeTimeline = (movingZ, extraUnits = []) => ({
     schema: 'mechcore.timeline',
+    schema_version: 2,
     producer: 'simulator',
     round: 1,
     ticks: N,
     ticks_per_second: 20,
     cores: [
-      { name: 'Blue', begin: 3000, maximum: 3000, damage: 0, supply: 200, officers: [], tower_cards: { energy: [], blueprints: [] } },
-      { name: 'Red', begin: 3000, maximum: 3000, damage: 0, supply: 200, officers: [], tower_cards: { energy: [], blueprints: [] } },
+      { seat: 'blue', begin: 3000, maximum: 3000, damage: 0, supply: 200, officers: [], tower_cards: { energy: [], blueprints: [] } },
+      { seat: 'red', begin: 3000, maximum: 3000, damage: 0, supply: 200, officers: [], tower_cards: { energy: [], blueprints: [] } },
     ],
     rosters: [[], []],
     arsenals: [{ skills: [], equipment: [] }, { skills: [], equipment: [] }],
@@ -301,8 +302,8 @@ test('player drives timeline underground transitions, 50m splash reach, wakes, a
     regions: [],
     units: [
       {
-        id: 1, unit_type: 23, original_team: 0, kind: 'sandworm', level: 1, air: false, radius: 1200, max_life: 5000,
-        skills: [{ slot: 0, skill_id: 23001, role: 'main', kind: 'direct', melee: true, weapon_indices: [0] }],
+        id: 1, original_team: 0, kind: 'sandworm', level: 1, air: false, radius: 1200, max_life: 5000,
+        skills: [{ slot: 0, skill_key: 'main', role: 'main', kind: 'direct', melee: true, weapon_indices: [0] }],
         teams: [{ from: 1, to: N, team: 0 }],
         skill_targets: [
           { slot: 0, from: 75, to: 75, target: { kind: 'unit', id: 3 } },
@@ -341,7 +342,7 @@ test('player drives timeline underground transitions, 50m splash reach, wakes, a
   });
 
   const makeSimpleUnit = ({ id, team, kind, air, radius, maxLife, to = N, x, y = 0, z, body = 1800, motion = 0, vis = null, ug = null }) => ({
-    id, unit_type: id, original_team: team, kind, level: 1, air, radius, max_life: maxLife,
+    id, original_team: team, kind, level: 1, air, radius, max_life: maxLife,
     skills: [],
     teams: [{ from: 1, to, team }],
     spans: [{

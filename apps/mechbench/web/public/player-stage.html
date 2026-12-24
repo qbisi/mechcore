@@ -118,7 +118,8 @@ window.bootMechbenchPlayer = function bootMechbenchPlayer(config) {
     ...config,
     rosterAssets: config?.rosterAssets || { units: {}, techs: {}, images: {} },
     arsenalAssets: config?.arsenalAssets || { skills: {}, equipment: {}, images: {} },
-    towerAssets: config?.towerAssets || { energy: {}, blueprints: {}, images: {} },
+    towerAssets: config?.towerAssets || { energy: {}, blueprints: {}, names: { energy: {}, blueprints: {} }, images: {} },
+    officerAssets: config?.officerAssets || {},
   };
   const drawerBtn = document.getElementById('toggle-drawer');
   if (drawerBtn && typeof config.onToggleDrawer === 'function') {

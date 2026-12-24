@@ -73,10 +73,10 @@ const referenceUnits = Object.entries(referenceCatalog.units).sort(([,a],[,b]) =
 
 test('the detailed resting rigs match the measured width, depth and height in metres', () => {
   assert.deepEqual(Object.keys(MODEL_SIZES_3D), registeredModels.map(([,m]) => m.kind));
-  for (const [id, model] of registeredModels) {
+  for (const [, model] of registeredModels) {
     const size = MODEL_SIZES_3D[model.kind];
     const air = Boolean(size.air);
-    render({kind:model.kind,unit_type:id,air},{},100);
+    render({kind:model.kind,air},{},100);
     const b = rig.bounds();
     const measured = [b.maxX-b.minX,b.maxD-b.minD,b.high-(air ? b.low : 0)];
     for (const [i,expected] of [size.width,size.depth,size.height].entries()) {
@@ -89,15 +89,15 @@ test('every reference unit and registered model fits asymmetric margins with bot
   const fitCases = [
     ...referenceUnits.map(([kind, u]) => ({
       kind,
-      object: {kind, unit_type: u.id, radius: u.collision_radius, air: u.domain === 'air'},
+      object: {kind, radius: u.collision_radius, air: u.domain === 'air'},
       width: u.formation.footprint.width,
       depth: u.formation.footprint.depth,
     })),
-    ...registeredModels.map(([id, model]) => {
+    ...registeredModels.map(([, model]) => {
       const size = MODEL_SIZES_3D[model.kind];
       return {
         kind: model.kind,
-        object: {kind: model.kind, unit_type: id, air: Boolean(size.air)},
+        object: {kind: model.kind, air: Boolean(size.air)},
         width: Math.max(20, Math.ceil(size.width / 10) * 10 + 10),
         depth: Math.max(20, Math.ceil(size.depth / 10) * 10 + 10),
       };
@@ -127,8 +127,8 @@ test('every reference unit and registered model fits asymmetric margins with bot
 
 for (const [kind, u] of referenceUnits) {
   test('reference unit '+u.id+' '+kind+' uses geometric fallback without colliding on numeric ID', () => {
-    assert.equal(Models3D.resolve({kind, unit_type: u.id}), undefined);
-    const object = {kind, unit_type: u.id, radius: u.collision_radius, air: u.domain === 'air'};
+    assert.equal(Models3D.resolve({kind, id: u.id}), undefined);
+    const object = {kind, id: u.id, radius: u.collision_radius, air: u.domain === 'air'};
     for (const pixels of [.25, 100]) {
       const rest = render(object, {}, pixels);
       const move = {speed: u.move_speed, walk: 2.71};
@@ -154,7 +154,7 @@ for (const [id, model] of registeredModels) {
   const air = Boolean(MODEL_SIZES_3D[kind]?.air);
   test('model '+id+' '+kind+' moves, attacks and returns to its original pose', () => {
     assert.equal(Models3D.units.get(id)?.kind, kind);
-    const object = {kind, unit_type: id, air};
+    const object = {kind, air};
     for (const pixels of [.25,100]) {
       const rest = render(object,{},pixels);
       const move = {speed: 10, walk: 2.71};

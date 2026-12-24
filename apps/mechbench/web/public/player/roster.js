@@ -8,6 +8,9 @@ const UnitRoster=(()=>{
     if(words.length>=2)return (words[0][0]+words[1][0]).toUpperCase();
     return text.slice(0,2).toUpperCase();
   }
+  function humanize(slug){
+    return String(slug||'').replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase());
+  }
   function supplyIcon(team,key){
     const source=document.getElementById(`supply-card-${team}`)?.querySelector?.('svg');
     if(!source)return document.createElement('span');
@@ -83,24 +86,26 @@ const UnitRoster=(()=>{
         el.style[team===0?'left':'right']=point.x+'px';el.style.top=point.y+'px';
         row.append(el);return el;
       }
-      techList.forEach(({id,active,activated_this_round,purchase_supply},i)=>{
+      techList.forEach(({key,active,activated_this_round,purchase_supply},i)=>{
         const status=active?(activated_this_round?'Activated this round':'Active'):'Inactive';
-        const tech=techsMap[id];const el=badge(shape.techs[i],'unit-tech '+(active?'active':'inactive')+(active&&activated_this_round?' activated':''));
-        el.dataset.techId=String(id);
-        el.tabIndex=0;el.setAttribute('role','img');el.setAttribute('aria-label',`${tech?.name||`Technology ${id}`} (${status})`);
+        const tech=techsMap[`${entry.kind}:${key}`]||techsMap[key];
+        const techLabel=tech?.name||humanize(key);
+        const el=badge(shape.techs[i],'unit-tech '+(active?'active':'inactive')+(active&&activated_this_round?' activated':''));
+        el.dataset.techKey=String(key);
+        el.tabIndex=0;el.setAttribute('role','img');el.setAttribute('aria-label',`${techLabel} (${status})`);
         el.setAttribute('aria-describedby','roster-tooltip');
         if(tech?.icon && imagesMap[tech.icon]){
           const icon=document.createElement('img');icon.src=imagesMap[tech.icon];icon.alt='';icon.draggable=false;el.append(icon);
         }else{
           const fallback=document.createElement('span');
           fallback.className='tech-fallback-badge';
-          fallback.textContent=badgeText(tech?.name,`T${String(id).slice(-1)}`);
+          fallback.textContent=badgeText(techLabel,'T');
           el.append(fallback);
         }
         const show=()=>{
           if(!tooltip)return;
           tooltip.replaceChildren();
-          const title=document.createElement('b');title.textContent=`${tech?.name||`Technology ${id}`} · ${status}`;
+          const title=document.createElement('b');title.textContent=`${techLabel} · ${status}`;
           const effect=document.createElement('p');effect.textContent=tech?.effect||'Description unavailable';
           tooltip.append(title,effect);
           if(tech?.base_supply!==undefined){

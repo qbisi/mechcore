@@ -3,6 +3,8 @@
 use mechcore_document::{CompiledCatalog, layout, r#match::SideState};
 use serde::{Deserialize, Serialize};
 
+use super::keys::{commander_skill_key, equipment_key};
+
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct Arsenal {
     pub skills: Vec<SkillSlot>,
@@ -11,7 +13,7 @@ pub struct Arsenal {
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct SkillSlot {
-    pub id: i32,
+    pub key: String,
     pub cooldown: i32,
     pub used: bool,
     pub released: bool,
@@ -19,19 +21,19 @@ pub struct SkillSlot {
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct HeldItem {
-    pub id: i32,
+    pub key: String,
 }
 
 /// The match's completed deployment retains unused inventory and skill slots.
 #[must_use]
-pub fn arsenal(state: &SideState) -> Arsenal {
+pub fn arsenal(catalog: &CompiledCatalog, state: &SideState) -> Arsenal {
     let mut slots: Vec<_> = state.battle_skills.iter().collect();
     slots.sort_by_key(|slot| slot.index);
     Arsenal {
         skills: slots
             .into_iter()
             .map(|slot| SkillSlot {
-                id: slot.id,
+                key: commander_skill_key(catalog, slot.id),
                 cooldown: slot.cooldown,
                 used: slot
                     .release
@@ -40,7 +42,13 @@ pub fn arsenal(state: &SideState) -> Arsenal {
                 released: slot.release.is_some(),
             })
             .collect(),
-        equipment: state.equipments.iter().map(|&id| HeldItem { id }).collect(),
+        equipment: state
+            .equipments
+            .iter()
+            .map(|&id| HeldItem {
+                key: equipment_key(catalog, id),
+            })
+            .collect(),
     }
 }
 
@@ -54,9 +62,9 @@ pub fn released_with(catalog: &CompiledCatalog, side: &layout::Side) -> Arsenal 
             let layout::BattleSkillEntry::Release(release) = entry else {
                 return None;
             };
-            let id = catalog.battle_skill_id(&release.type_name)?;
+            catalog.battle_skill_id(&release.type_name)?;
             Some(SkillSlot {
-                id,
+                key: release.type_name.clone(),
                 cooldown: 0,
                 used: false,
                 released: true,

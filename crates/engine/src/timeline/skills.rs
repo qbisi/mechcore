@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use mechcore_document::build_catalog::{
-    AttackConfig, AttackPath, AttackTiming, CommanderSkillEffectSpec, UnitSpec, WeaponMode,
+    AttackConfig, AttackPath, AttackTiming, CommanderSkillEffectSpec, WeaponMode,
 };
 use mechcore_document::{CompiledCatalog, Layout};
 use mechcore_mcfr::{
@@ -14,6 +14,7 @@ use mechcore_mcfr::{
 };
 use serde::Serialize;
 
+use super::keys::technology_key;
 use super::{TICKS_PER_SECOND, centimetres};
 
 /// Whether a skill slot belongs to the unit's main skill or a technology extra
@@ -108,9 +109,9 @@ pub struct SweepStroke {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct SkillSlotMeta {
     pub slot: u16,
-    pub skill_id: i32,
+    pub skill_key: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub tech_id: Option<i32>,
+    pub tech_key: Option<String>,
     pub role: SkillRole,
     pub kind: SkillPathKind,
     pub melee: bool,
@@ -182,10 +183,10 @@ pub struct SkillTargetSpan {
 /// Active window of a permanent preemptive skill (such as a melee mode or
 /// charge stance), projected from MCFR main/preemptive slot
 /// `SkillMachineState::Lock` transitions.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct PreemptiveSpan {
     pub slot: u16,
-    pub skill_id: i32,
+    pub skill_key: String,
     /// Tick when the permanent preemptive skill activated (main skill entered `Lock`).
     pub from: u32,
     /// Last tick the preemptive state remained active in this alive span.
@@ -352,10 +353,20 @@ pub(crate) fn resolve_unit_skills(
             {
                 sweep_config = Some(cfg);
             }
+            let tech_key = resolved.tech_id.and_then(|tid| {
+                technology_key(catalog, Some(unit_kind), tid).map(ToOwned::to_owned)
+            });
+            let skill_key = if resolved.is_main {
+                "main".to_owned()
+            } else if let Some(ref key) = tech_key {
+                key.clone()
+            } else {
+                format!("extra_{}", resolved.slot)
+            };
             SkillSlotMeta {
                 slot: resolved.slot,
-                skill_id: resolved.skill_id,
-                tech_id: resolved.tech_id,
+                skill_key,
+                tech_key,
                 role: if resolved.is_main {
                     SkillRole::Main
                 } else {
@@ -542,17 +553,19 @@ fn compute_sweep_stroke(
 /// case a catalog entry is incomplete for an exotic unit).
 pub(crate) fn ensure_observed_slots(
     skills: &mut Vec<SkillSlotMeta>,
-    spec: Option<&UnitSpec>,
     observed_skills: &[SkillState],
 ) {
-    let fallback_skill_id = spec.map_or(0, |s| s.main_skill);
     for state in observed_skills {
         while skills.len() <= usize::from(state.skill_slot) {
             let slot = u16::try_from(skills.len()).unwrap_or(u16::MAX);
             skills.push(SkillSlotMeta {
                 slot,
-                skill_id: fallback_skill_id,
-                tech_id: None,
+                skill_key: if slot == 0 {
+                    "main".to_owned()
+                } else {
+                    format!("extra_{slot}")
+                },
+                tech_key: None,
                 role: if slot == 0 {
                     SkillRole::Main
                 } else {
@@ -985,7 +998,7 @@ impl UnitSkillTracker {
                         meta.slot,
                         PreemptiveSpan {
                             slot: meta.slot,
-                            skill_id: meta.skill_id,
+                            skill_key: meta.skill_key.clone(),
                             from: tick,
                             to: tick,
                             ready_tick: p_unlocked.then_some(tick),
