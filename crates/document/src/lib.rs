@@ -14,6 +14,7 @@
 //! `record`, `convert`, `layout_replay` and `match_replay` modules read and
 //! write external replay streams.
 
+pub mod assets;
 mod board;
 pub mod build_catalog;
 pub mod catalog;
@@ -58,6 +59,14 @@ pub mod targets;
 pub mod territory;
 pub mod transition;
 
+pub use assets::{
+    ASSETS_SCHEMA_VERSION, AnimSpec, AssetBundleKind, AssetBundleRef, AssetLayerInput, AssetRef,
+    AssetsManifest, BuffVisualSpec, BuildingVisualSpec, DefaultsVisualSpec, I18nCatalog,
+    I18nDomain, I18nEntry, I18nField, I18nLocaleTable, IconVisualSpec, LoadedAssets, ModelRef,
+    ModifierVisualSpec, SkillBindingVisual, SkillPathKind, SkillVisualSpec, TechVisualSpec,
+    UnitVisualSpec, VfxRef, interpolate_template, interpolate_template_value,
+    interpolate_template_with, prettify_key,
+};
 pub use build_catalog::{BuildCatalog, ContraptionKind};
 pub use catalog::{
     NativeFormation, battle_skill_type_from_id, chain_blueprint, chain_officer,

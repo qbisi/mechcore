@@ -3,7 +3,7 @@
 //! Implements the container, manifest, overlay, and fingerprinting contract
 //! specified in `docs/spec/document/pack.md`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
@@ -11,6 +11,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::assets::LoadedAssets;
 use crate::build_catalog::{AliasesCatalog, BuildCatalog, RetiredCatalog, SCHEMA_VERSION};
 use crate::compiled_catalog::CompiledCatalog;
 
@@ -172,6 +173,12 @@ impl PackManifest {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct PackSourceDirs {
+    base_dir: PathBuf,
+    overlay_dirs: Vec<PathBuf>,
+}
+
 /// A loaded, merged, and schema-validated runtime `ModPack`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ModPack {
@@ -180,6 +187,7 @@ pub struct ModPack {
     pub catalog: Arc<BuildCatalog>,
     pub aliases: AliasesCatalog,
     pub fingerprint: String,
+    source_dirs: Option<PackSourceDirs>,
 }
 
 impl ModPack {
@@ -204,8 +212,8 @@ impl ModPack {
         base_dir: impl AsRef<Path>,
         overlay_dirs: &[impl AsRef<Path>],
     ) -> Result<Self, String> {
-        let base_dir = base_dir.as_ref();
-        let manifest = PackManifest::from_dir(base_dir)?;
+        let base_dir = canonicalize_pack_dir(base_dir.as_ref())?;
+        let manifest = PackManifest::from_dir(&base_dir)?;
         if manifest.kind != PackKind::Pack {
             return Err(format!(
                 "{}: expected base pack (`kind: \"pack\"`), found `kind: \"overlay\"`",
@@ -213,49 +221,35 @@ impl ModPack {
             ));
         }
 
-        let mut merged_data = load_data_value(base_dir, &manifest, true)?;
-        let mut merged_aliases = load_optional_compat_value(base_dir, &manifest, "aliases.json")?;
-        let mut merged_retired = load_optional_compat_value(base_dir, &manifest, "retired.json")?;
+        let mut merged_data = load_base_data_value(&base_dir, &manifest)?;
+        let mut merged_aliases = load_optional_compat_value(&base_dir, &manifest, "aliases.json")?;
+        let mut merged_retired = load_optional_compat_value(&base_dir, &manifest, "retired.json")?;
         let mut overlays = Vec::with_capacity(overlay_dirs.len());
+        let mut canonical_overlay_dirs = Vec::with_capacity(overlay_dirs.len());
+        let mut seen_ids = BTreeSet::new();
+        seen_ids.insert(manifest.id.clone());
+        let mut has_rule_overlay = false;
 
         for overlay_ref in overlay_dirs {
-            let overlay_dir = overlay_ref.as_ref();
-            let overlay_manifest = PackManifest::from_dir(overlay_dir)?;
-            if overlay_manifest.kind != PackKind::Overlay {
-                return Err(format!(
-                    "{}: expected overlay pack (`kind: \"overlay\"`), found `kind: \"pack\"`",
-                    overlay_dir.display()
-                ));
-            }
-            if let Some(expected_base) = &overlay_manifest.extends
-                && expected_base != &manifest.id
-            {
-                return Err(format!(
-                    "overlay {:?} extends {:?}, but base pack id is {:?}",
-                    overlay_manifest.id, expected_base, manifest.id
-                ));
-            }
+            let overlay_dir = canonicalize_pack_dir(overlay_ref.as_ref())?;
+            let overlay_manifest =
+                load_overlay_manifest(&overlay_dir, &manifest.id, &mut seen_ids)?;
 
-            let patch_data = load_data_value(overlay_dir, &overlay_manifest, false)?;
-            merge_json_patch(&mut merged_data, patch_data);
-
-            if let Some(patch_aliases) =
-                load_optional_compat_value(overlay_dir, &overlay_manifest, "aliases.json")?
-            {
-                match &mut merged_aliases {
-                    Some(existing) => merge_json_patch(existing, patch_aliases),
-                    None => merged_aliases = Some(patch_aliases),
-                }
+            if let Some(patch_data) = load_overlay_data_value(&overlay_dir, &overlay_manifest)? {
+                has_rule_overlay = true;
+                merge_json_patch(&mut merged_data, patch_data);
             }
+            merge_optional_patch(
+                &mut merged_aliases,
+                load_optional_compat_value(&overlay_dir, &overlay_manifest, "aliases.json")?,
+            );
             if let Some(patch_retired) =
-                load_optional_compat_value(overlay_dir, &overlay_manifest, "retired.json")?
+                load_optional_compat_value(&overlay_dir, &overlay_manifest, "retired.json")?
             {
-                match &mut merged_retired {
-                    Some(existing) => merge_json_patch(existing, patch_retired),
-                    None => merged_retired = Some(patch_retired),
-                }
+                merge_optional_patch(&mut merged_retired, Some(patch_retired));
             }
             overlays.push(overlay_manifest);
+            canonical_overlay_dirs.push(overlay_dir);
         }
 
         let mut catalog: BuildCatalog = serde_json::from_value(merged_data)
@@ -267,7 +261,7 @@ impl ModPack {
             ));
         }
         let expected_build = manifest.effective_compat_build();
-        if overlays.is_empty() && catalog.build != expected_build {
+        if !has_rule_overlay && catalog.build != expected_build {
             return Err(format!(
                 "pack {:?} meta build {:?} does not match manifest compat_build {:?}",
                 manifest.id, catalog.build, expected_build
@@ -286,12 +280,17 @@ impl ModPack {
         };
 
         let fingerprint = compute_fingerprint(&catalog)?;
+        let source_dirs = Some(PackSourceDirs {
+            base_dir,
+            overlay_dirs: canonical_overlay_dirs,
+        });
         Ok(Self {
             manifest,
             overlays,
             catalog: Arc::new(catalog),
             aliases,
             fingerprint,
+            source_dirs,
         })
     }
 
@@ -351,7 +350,58 @@ impl ModPack {
             catalog: Arc::new(catalog),
             aliases,
             fingerprint,
+            source_dirs: None,
         })
+    }
+
+    /// Returns `true` if the base pack or any loaded overlay declares an
+    /// `assets_manifest`.
+    #[must_use]
+    pub fn has_assets(&self) -> bool {
+        self.manifest.assets_manifest.is_some()
+            || self
+                .overlays
+                .iter()
+                .any(|overlay| overlay.assets_manifest.is_some())
+    }
+
+    /// Explicitly loads, merges, rebases, and fail-closed validates the
+    /// `assets/` manifest and localization tables for this pack stack.
+    ///
+    /// Returns `Ok(None)` when neither the base pack nor any overlay declares
+    /// `assets_manifest`. Pure simulation loading never calls this method and
+    /// performs zero asset file I/O.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if this `ModPack` was constructed in-memory while
+    /// declaring `assets_manifest`, or if any asset manifest, i18n file, or
+    /// referenced asset file fails validation.
+    pub fn load_assets(&self) -> Result<Option<LoadedAssets>, String> {
+        if !self.has_assets() {
+            return Ok(None);
+        }
+        let Some(sources) = &self.source_dirs else {
+            return Err(
+                "cannot load disk assets for an in-memory ModPack; use LoadedAssets::from_json"
+                    .to_owned(),
+            );
+        };
+        LoadedAssets::load_with_overlays(&sources.base_dir, &sources.overlay_dirs)
+    }
+
+    /// Explicitly loads, RFC 7396-merges, rebases, and validates `assets/`
+    /// across a base `ModPack` directory and ordered overlay directories.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if any pack manifest, `assets/manifest.json`, i18n
+    /// file, or referenced resource fails validation.
+    pub fn load_assets_with_overlays(
+        base_dir: impl AsRef<Path>,
+        overlay_dirs: &[impl AsRef<Path>],
+    ) -> Result<Option<LoadedAssets>, String> {
+        LoadedAssets::load_with_overlays(base_dir, overlay_dirs)
     }
 
     /// Compiles this loaded pack into a [`CompiledCatalog`].
@@ -420,9 +470,14 @@ fn is_valid_pack_id(id: &str) -> bool {
         })
 }
 
-fn validate_relative_path(field: &str, raw: &str) -> Result<PathBuf, String> {
+pub(crate) fn validate_relative_path(field: &str, raw: &str) -> Result<PathBuf, String> {
     if raw.trim().is_empty() {
         return Err(format!("pack manifest field `{field}` must not be empty"));
+    }
+    if raw.contains('\0') {
+        return Err(format!(
+            "pack manifest field `{field}` must not contain NUL bytes: {raw:?}"
+        ));
     }
     if raw.contains('\\') {
         return Err(format!(
@@ -455,36 +510,126 @@ fn validate_relative_path(field: &str, raw: &str) -> Result<PathBuf, String> {
     Ok(normalized)
 }
 
-fn load_data_value(
-    root: &Path,
+pub(crate) fn canonicalize_pack_dir(dir: &Path) -> Result<PathBuf, String> {
+    let canonical = fs::canonicalize(dir)
+        .map_err(|error| format!("cannot resolve pack directory {}: {error}", dir.display()))?;
+    if !canonical.is_dir() {
+        return Err(format!(
+            "pack path {} is not a directory",
+            canonical.display()
+        ));
+    }
+    Ok(canonical)
+}
+
+pub(crate) fn ensure_overlay_non_empty(
+    overlay_dir: &Path,
     manifest: &PackManifest,
-    require_all_shards: bool,
-) -> Result<Value, String> {
+) -> Result<(), String> {
+    let has_declared_payload = manifest.data_dir.is_some()
+        || manifest.data_file.is_some()
+        || manifest.compat_dir.is_some()
+        || manifest.assets_manifest.is_some();
+    let has_implicit_payload =
+        overlay_dir.join("data").is_dir() || overlay_dir.join("compat").is_dir();
+    if !has_declared_payload && !has_implicit_payload {
+        return Err(format!(
+            "overlay {:?} is empty: must declare `data_dir`, `data_file`, `compat_dir`, or `assets_manifest`, or provide a `data/` or `compat/` directory",
+            manifest.id
+        ));
+    }
+    Ok(())
+}
+
+fn load_overlay_manifest(
+    overlay_dir: &Path,
+    base_id: &str,
+    seen_ids: &mut BTreeSet<String>,
+) -> Result<PackManifest, String> {
+    let overlay_manifest = PackManifest::from_dir(overlay_dir)?;
+    if overlay_manifest.kind != PackKind::Overlay {
+        return Err(format!(
+            "{}: expected overlay pack (`kind: \"overlay\"`), found `kind: \"pack\"`",
+            overlay_dir.display()
+        ));
+    }
+    if let Some(expected_base) = &overlay_manifest.extends
+        && expected_base != base_id
+    {
+        return Err(format!(
+            "overlay {:?} extends {:?}, but base pack id is {:?}",
+            overlay_manifest.id, expected_base, base_id
+        ));
+    }
+    if !seen_ids.insert(overlay_manifest.id.clone()) {
+        return Err(format!(
+            "duplicate pack id {:?} in overlay stack",
+            overlay_manifest.id
+        ));
+    }
+    ensure_overlay_non_empty(overlay_dir, &overlay_manifest)?;
+    Ok(overlay_manifest)
+}
+
+fn merge_optional_patch(target: &mut Option<Value>, patch: Option<Value>) {
+    if let Some(patch_val) = patch {
+        let slot = target.get_or_insert_with(|| Value::Object(serde_json::Map::new()));
+        merge_json_patch(slot, patch_val);
+    }
+}
+
+fn load_base_data_value(root: &Path, manifest: &PackManifest) -> Result<Value, String> {
     if let Some(data_file) = &manifest.data_file {
-        let rel = validate_relative_path("data_file", data_file)?;
-        let path = root.join(rel);
-        let text = fs::read_to_string(&path)
-            .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
-        let value: Value = serde_json::from_str(&text)
-            .map_err(|error| format!("invalid JSON in {}: {error}", path.display()))?;
-        if !value.is_object() {
-            return Err(format!("{}: expected a JSON object", path.display()));
-        }
-        return Ok(value);
+        return read_json_object_file(&root.join(validate_relative_path("data_file", data_file)?));
     }
 
     let data_dir_str = manifest.data_dir.as_deref().unwrap_or("data");
     let data_dir = root.join(validate_relative_path("data_dir", data_dir_str)?);
     if !data_dir.is_dir() {
-        if require_all_shards {
+        return Err(format!(
+            "missing pack data directory {}",
+            data_dir.display()
+        ));
+    }
+    load_shards_from_dir(&data_dir, true)
+}
+
+fn load_overlay_data_value(root: &Path, manifest: &PackManifest) -> Result<Option<Value>, String> {
+    if let Some(data_file) = &manifest.data_file {
+        let path = root.join(validate_relative_path("data_file", data_file)?);
+        return read_json_object_file(&path).map(Some);
+    }
+
+    if let Some(data_dir_str) = &manifest.data_dir {
+        let data_dir = root.join(validate_relative_path("data_dir", data_dir_str)?);
+        if !data_dir.is_dir() {
             return Err(format!(
-                "missing pack data directory {}",
+                "missing overlay pack data directory {}",
                 data_dir.display()
             ));
         }
-        return Ok(Value::Object(serde_json::Map::new()));
+        return load_shards_from_dir(&data_dir, false).map(Some);
     }
 
+    let implicit_data_dir = root.join("data");
+    if !implicit_data_dir.is_dir() {
+        return Ok(None);
+    }
+    load_shards_from_dir(&implicit_data_dir, false).map(Some)
+}
+
+fn read_json_object_file(path: &Path) -> Result<Value, String> {
+    let text = fs::read_to_string(path)
+        .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+    let value: Value = serde_json::from_str(&text)
+        .map_err(|error| format!("invalid JSON in {}: {error}", path.display()))?;
+    if !value.is_object() {
+        return Err(format!("{}: expected a JSON object", path.display()));
+    }
+    Ok(value)
+}
+
+fn load_shards_from_dir(data_dir: &Path, require_all_shards: bool) -> Result<Value, String> {
     let mut assembled = serde_json::Map::new();
     for shard in PACK_DATA_SHARDS {
         let path = data_dir.join(shard);
@@ -494,12 +639,8 @@ fn load_data_value(
             }
             continue;
         }
-        let text = fs::read_to_string(&path)
-            .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
-        let value: Value = serde_json::from_str(&text)
-            .map_err(|error| format!("invalid JSON in {}: {error}", path.display()))?;
-        let Value::Object(map) = value else {
-            return Err(format!("{}: expected a JSON object", path.display()));
+        let Value::Object(map) = read_json_object_file(&path)? else {
+            unreachable!("read_json_object_file verifies JSON object");
         };
         for (key, entry) in map {
             if assembled.contains_key(&key) {
@@ -520,21 +661,20 @@ fn load_optional_compat_value(
     filename: &str,
 ) -> Result<Option<Value>, String> {
     let compat_dir = match &manifest.compat_dir {
-        Some(raw) => root.join(validate_relative_path("compat_dir", raw)?),
+        Some(raw) => {
+            let dir = root.join(validate_relative_path("compat_dir", raw)?);
+            if !dir.is_dir() {
+                return Err(format!("missing pack compat directory {}", dir.display()));
+            }
+            dir
+        }
         None => root.join("compat"),
     };
     let path = compat_dir.join(filename);
     if !path.is_file() {
         return Ok(None);
     }
-    let text = fs::read_to_string(&path)
-        .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
-    let value: Value = serde_json::from_str(&text)
-        .map_err(|error| format!("invalid JSON in {}: {error}", path.display()))?;
-    if !value.is_object() {
-        return Err(format!("{}: expected a JSON object", path.display()));
-    }
-    Ok(Some(value))
+    read_json_object_file(&path).map(Some)
 }
 
 #[cfg(test)]
@@ -621,12 +761,52 @@ mod tests {
         fs::create_dir_all(&bad_extends).expect("mkdir");
         fs::write(
             bad_extends.join("pack.json"),
-            r#"{"schema_version":1,"kind":"overlay","id":"bad","version":"1.0.0","extends":"other"}"#,
+            r#"{"schema_version":1,"kind":"overlay","id":"bad","version":"1.0.0","extends":"other","data_dir":"data"}"#,
         )
         .expect("write");
         let err = ModPack::load_with_overlays(repo_packs_dir().join("reference"), &[&bad_extends])
             .unwrap_err();
         assert!(err.contains("extends"), "{err}");
+
+        // Truly empty overlay directory (no declared payload and no implicit data/ or compat/) fails closed.
+        let empty_dir = tmp.path().join("empty_overlay");
+        fs::create_dir_all(&empty_dir).expect("mkdir");
+        fs::write(
+            empty_dir.join("pack.json"),
+            r#"{"schema_version":1,"kind":"overlay","id":"empty","version":"1.0.0","extends":"reference"}"#,
+        )
+        .expect("write");
+        let empty_err =
+            ModPack::load_with_overlays(repo_packs_dir().join("reference"), &[&empty_dir])
+                .unwrap_err();
+        assert!(empty_err.contains("is empty"), "{empty_err}");
+        let assets_empty_err =
+            ModPack::load_assets_with_overlays(repo_packs_dir().join("reference"), &[&empty_dir])
+                .unwrap_err();
+        assert!(assets_empty_err.contains("is empty"), "{assets_empty_err}");
+
+        // Pure asset-only overlay is accepted by manifest validation.
+        let asset_only = PackManifest::from_json(
+            r#"{"schema_version":1,"kind":"overlay","id":"hd-skin","version":"1.0.0","extends":"reference","assets_manifest":"assets/manifest.json"}"#,
+        )
+        .expect("asset-only overlay manifest is valid");
+        assert_eq!(asset_only.kind, PackKind::Overlay);
+        assert_eq!(
+            asset_only.assets_manifest.as_deref(),
+            Some("assets/manifest.json")
+        );
+
+        // Overlay declaring missing data_dir fails closed.
+        let missing_data = tmp.path().join("missing_data");
+        fs::create_dir_all(&missing_data).expect("mkdir");
+        fs::write(
+            missing_data.join("pack.json"),
+            r#"{"schema_version":1,"kind":"overlay","id":"missing-data","version":"1.0.0","extends":"reference","data_dir":"data"}"#,
+        )
+        .expect("write");
+        let err = ModPack::load_with_overlays(repo_packs_dir().join("reference"), &[&missing_data])
+            .unwrap_err();
+        assert!(err.contains("missing overlay pack data directory"), "{err}");
 
         let bad_cap = PackManifest::from_json(
             r#"{"schema_version":1,"id":"future","version":"1.0.0","capabilities":["fsm_v9"]}"#,
@@ -641,6 +821,89 @@ mod tests {
         assert!(
             bad_behaviors.contains("custom behaviors"),
             "{bad_behaviors}"
+        );
+    }
+
+    #[test]
+    fn implicit_data_and_compat_overlays_respect_rfc7396_and_build_checks() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+
+        // Implicit `data/` overlay (omitting `data_dir` in pack.json) works cleanly.
+        let implicit_data = tmp.path().join("implicit_data_overlay");
+        fs::create_dir_all(implicit_data.join("data")).expect("mkdir");
+        fs::write(
+            implicit_data.join("pack.json"),
+            r#"{"schema_version":1,"kind":"overlay","id":"implicit-data","version":"1.0.0","extends":"reference"}"#,
+        )
+        .expect("write");
+        fs::write(
+            implicit_data.join("data/units.json"),
+            r#"{"units":{"sniper":{"max_life":2200}}}"#,
+        )
+        .expect("write");
+        let patched =
+            ModPack::load_with_overlays(repo_packs_dir().join("reference"), &[&implicit_data])
+                .expect("implicit data/ overlay loads");
+        assert_eq!(patched.catalog.units["sniper"].max_life, 2200);
+
+        // Implicit `compat/` overlay (omitting `compat_dir` in pack.json) works cleanly and
+        // strips RFC 7396 null tombstones even when the base pack has no `compat/aliases.json`.
+        let implicit_compat = tmp.path().join("implicit_compat_overlay");
+        fs::create_dir_all(implicit_compat.join("compat")).expect("mkdir");
+        fs::write(
+            implicit_compat.join("pack.json"),
+            r#"{"schema_version":1,"kind":"overlay","id":"implicit-compat","version":"1.0.0","extends":"reference"}"#,
+        )
+        .expect("write");
+        fs::write(
+            implicit_compat.join("compat/aliases.json"),
+            r#"{"units":{"old_sniper":"sniper","obsolete_alias":null}}"#,
+        )
+        .expect("write");
+        let base = ModPack::load_dir(repo_packs_dir().join("reference")).expect("base");
+        let compat_loaded =
+            ModPack::load_with_overlays(repo_packs_dir().join("reference"), &[&implicit_compat])
+                .expect("implicit compat/ overlay loads");
+        assert_eq!(compat_loaded.fingerprint, base.fingerprint);
+        assert_eq!(
+            compat_loaded
+                .aliases
+                .units
+                .get("old_sniper")
+                .map(String::as_str),
+            Some("sniper")
+        );
+        assert!(!compat_loaded.aliases.units.contains_key("obsolete_alias"));
+
+        // A compat-only `retired.json` overlay must not bypass `catalog.build` mismatch checks.
+        let bad_build_base = tmp.path().join("bad_build_base");
+        fs::create_dir_all(bad_build_base.join("data")).expect("mkdir");
+        let ref_dir = repo_packs_dir().join("reference");
+        for shard in PACK_DATA_SHARDS {
+            fs::copy(
+                ref_dir.join("data").join(shard),
+                bad_build_base.join("data").join(shard),
+            )
+            .expect("copy shard");
+        }
+        fs::write(
+            bad_build_base.join("pack.json"),
+            r#"{"schema_version":1,"kind":"pack","id":"bad-build","version":"2.0.0","data_dir":"data"}"#,
+        )
+        .expect("write base manifest");
+        let retired_only = tmp.path().join("retired_only_overlay");
+        fs::create_dir_all(retired_only.join("compat")).expect("mkdir");
+        fs::write(
+            retired_only.join("pack.json"),
+            r#"{"schema_version":1,"kind":"overlay","id":"retired-only","version":"1.0.0","extends":"bad-build","compat_dir":"compat"}"#,
+        )
+        .expect("write retired overlay manifest");
+        fs::write(retired_only.join("compat/retired.json"), "{}").expect("write retired");
+        let err = ModPack::load_with_overlays(&bad_build_base, &[&retired_only])
+            .expect_err("retired-only overlay must not mask base build mismatch");
+        assert!(
+            err.contains("does not match manifest compat_build"),
+            "{err}"
         );
     }
 

@@ -10,5 +10,6 @@
   "description": "Minimal self-contained synthetic ModPack for core engine tests and mod authoring.",
   "compat_build": "1.0.0",
   "data_dir": "data",
+  "assets_manifest": "assets/manifest.json",
   "capabilities": ["builtin_v1"]
 }
