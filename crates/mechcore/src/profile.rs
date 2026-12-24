@@ -3,9 +3,10 @@
 //! The phases a computation reports say how its duration splits between
 //! building the scene, stepping, reading and recording; this says which
 //! functions inside them the time is spent in. The conversion's call stacks are
-//! sampled while it runs and drawn as an SVG flame graph. A release build strips
-//! its symbols, so its graph names addresses; the `profiling` profile is the
-//! release build with them kept.
+//! sampled while it runs and drawn as an SVG flame graph (opt-in via the
+//! `profile` Cargo feature). A release build strips its symbols, so its graph
+//! names addresses; the `profiling` profile is the release build with them kept
+//! (`cargo build --profile profiling --features profile`).
 
 use std::path::Path;
 

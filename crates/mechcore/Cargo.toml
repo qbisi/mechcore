@@ -8,7 +8,7 @@ homepage = "https://github.com/qbisi/mechcore"
 repository = "https://github.com/qbisi/mechcore"
 
 [features]
-default = ["convert", "profile", "pack-manager"]
+default = ["convert", "pack-manager"]
 convert = ["mechcore-document/convert", "mechcore-engine/convert"]
 profile = ["dep:pprof"]
 pack-manager = ["dep:rustls", "dep:ureq"]

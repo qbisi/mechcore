@@ -147,7 +147,7 @@ mechcore [--pack <path|id[@ver]>] [--overlay <path|id[@ver]>]... <namespace> <ve
 
 性能剖析数据用于跨改动追踪模拟器耗时，包含总耗时、相对战斗游戏时间的倍率，以及可加总至总耗时的五个阶段耗时：`prepare`（构建场景）、`step`（逐帧推进规则）、`snapshot`（读出每帧状态）、`record`（对每帧计算哈希并在留存录制时写入）和 `finish`（关闭录制并在落盘时回读各帧哈希校核结果哈希）。此外还报告战斗规模指标 `unit_ticks`（每帧存活机甲数累计之和）、`peak_live_units`（峰值存活机甲数）、单帧与单 `unit_tick` 的 `step` 耗时，以及 `step` 耗时最长的帧号与其当时机甲数。
 
-**`--profile <svg>` 采样热点分布。** 阶段耗时展示时间在各阶段间的切分，`--profile` 进一步定位函数级热点：在转换运行期间以每秒 1000 次采样调用栈并输出火焰图至 `<svg>`，报告中以 `flamegraph` 字段记录该路径。未传 `--force` 时拒绝覆盖已有 `<svg>`。普通 release 构建会剥离符号表导致仅显示地址；使用 `cargo build --profile profiling` 可构建保留符号表的优化版本用于剖析。
+**`--profile <svg>` 采样热点分布（可选 `profile` 特性）。** 阶段耗时展示时间在各阶段间的切分，`--profile` 进一步定位函数级热点：在转换运行期间以每秒 1000 次采样调用栈并输出火焰图至 `<svg>`，报告中以 `flamegraph` 字段记录该路径。该选项需在构建 `mechcore` 时启用可选 `profile` Cargo 特性（否则命令返回 `refused` 错误）；未传 `--force` 时拒绝覆盖已有 `<svg>`。普通 release 构建会剥离符号表导致仅显示地址；使用 `cargo build --profile profiling --features profile` 可构建保留符号表的优化版本用于剖析。
 
 **`fight` 转 `mcfr` 或 `fight`（计算）。** 以战斗文档自身声明的种子模拟其投影起始布局，因此不接受 `--seed`。转换为 `fight` 时产出重新模拟的 `source: simulator` 战斗文档（并对旧构建起始布局经由当前 `ModPack` 的 `compat/aliases.json` 执行透明静态迁移）。
 

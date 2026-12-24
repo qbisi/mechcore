@@ -60,9 +60,10 @@ unimplemented report does not need the Finding template's admission tests.
 
 A `perf` issue records a measured performance bottleneck, regression, or
 optimization opportunity. Include the pinned commit, build profile (such as
-`--release` or `--profile profiling`), exact command, reproducible input or
-fixture, and baseline timings or profile samples (for example from
-`convert --profile`). A speculative micro-optimization found only by reading
+`--release` or `--profile profiling --features profile`), exact command,
+reproducible input or fixture, and baseline timings or profile samples (for
+example from `convert --profile`, which requires building with
+`--features profile`). A speculative micro-optimization found only by reading
 code without measurements does not qualify.
 
 A `perf` issue closes with the pull request's `Closes #n` once before/after
