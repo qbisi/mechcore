@@ -6,9 +6,8 @@
 A rules document ends in `## 锚点` (optionally followed by `## 未确立`), where
 each bullet lists the build members a rule rests on as ``Class.member`` in
 backticks (``Outer.Inner.member`` for a nested class): a method, a field or a
-property the class itself declares, not a class nested in it. During migration
-from legacy English rules documents, `## Evidence` / `### Read` bullets are
-also parsed. Those symbols are the document's anchors — what a claim read from
+property the class itself declares, not a class nested in it. Those symbols are
+the document's anchors — what a claim read from
 the build rests on, and what can move under it when the game updates.
 Namespace prefixes and explicit interface member names keep their dots;
 generic arity in the dump's filename is not part of the anchor.
@@ -40,21 +39,12 @@ DECLARATION = re.compile(r"^\t(?:public|private|protected|internal)\b")
 
 
 def read_items(path):
-    """(claim, [(class, member)]) for every anchor bullet in `## 锚点` or legacy `## Evidence` / `### Read`."""
+    """(claim, [(class, member)]) for every anchor bullet in `## 锚点`."""
     lines = path.read_text(encoding="utf-8").splitlines()
-    items, section, active = [], None, False
+    items, active = [], False
     for line in lines:
         if line.startswith("## "):
-            heading = line[3:].strip()
-            if heading == "锚点":
-                section, active = "锚点", True
-            elif heading == "Evidence":
-                section, active = "Evidence", False
-            else:
-                section, active = None, False
-            continue
-        if section == "Evidence" and line.startswith("### "):
-            active = line[4:].strip() == "Read"
+            active = line[3:].strip() == "锚点"
             continue
         if not active:
             continue

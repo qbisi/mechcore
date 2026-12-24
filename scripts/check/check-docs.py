@@ -162,14 +162,7 @@ def check_rules_evidence(fail):
 
 # A rules document ends in `## 锚点` (optionally followed by `## 未确立`),
 # listing the `Class.member` build anchors each rule rests on for
-# `mct decomp rules-anchors`. During migration from legacy English rules
-# documents, `## Evidence` with `### Read` is also accepted; fixture paths are
-# no longer required or coupled here.
-LEGACY_EVIDENCE_PARTS = ("Recorded", "Replayed", "Read", "Not established")
-REPLAY_SCRIPTS = (
-    "mct corpus verify",
-    "mct corpus match",
-)
+# `mct decomp rules-anchors`.
 ANCHOR = re.compile(r"`[A-Z][A-Za-z0-9_]*(?:\.[A-Z][A-Za-z0-9_]*)*\.[A-Za-z_][A-Za-z0-9_]*`")
 
 
@@ -205,56 +198,22 @@ def parse_anchor_tail(text):
     return anchors, unresolved
 
 
-def legacy_evidence_items(text):
-    """{part: [item text]} for a trailing legacy `## Evidence` section, or None."""
-    parts, section, part = {}, None, None
-    for line in text.splitlines():
-        if line.startswith("## "):
-            if section == "Evidence":
-                return None
-            section = line[3:].strip()
-            part = None
-        elif section == "Evidence" and line.startswith("### "):
-            part = line[4:].strip()
-            parts.setdefault(part, [])
-        elif section == "Evidence" and part and line.startswith("- "):
-            parts[part].append(line[2:])
-        elif section == "Evidence" and part and line.startswith("  ") and parts[part]:
-            parts[part][-1] += " " + line.strip()
-    return parts if any(line.strip() == "## Evidence" for line in text.splitlines()) else None
-
-
 def check_rules_evidence_sections(fail):
     for path in rules_markdown():
         name = path.relative_to(REPO)
         text = path.read_text(encoding="utf-8")
         tail = parse_anchor_tail(text)
-        if tail is not None:
-            anchors, unresolved = tail
-            if not anchors:
-                fail(f"{name}: `## 锚点` must contain at least one bullet with a `Class.member` anchor")
-            for item in anchors:
-                if not ANCHOR.search(item):
-                    fail(f"{name}: an anchor item names no `Class.member` it rests on: {item[:80]}")
-            if unresolved is not None and not unresolved:
-                fail(f"{name}: `## 未确立` is empty; omit it when nothing is unresolved")
+        if tail is None:
+            fail(f"{name}: must end in `## 锚点` (with optional `## 未确立`)")
             continue
-
-        parts = legacy_evidence_items(text)
-        order = [part for part in LEGACY_EVIDENCE_PARTS if part in (parts or {})]
-        if not parts or list(parts) != order or any(not items for items in parts.values()):
-            fail(
-                f"{name}: must end in `## 锚点` (with optional `## 未确立`) "
-                f"or legacy `## Evidence` (parts among ### {', ### '.join(LEGACY_EVIDENCE_PARTS)})"
-            )
-            continue
-        for item in parts.get("Replayed", []):
-            if not any(f"`{script}`" in item for script in REPLAY_SCRIPTS):
-                fail(f"{name}: a replayed claim cites mct corpus verify or "
-                     f"mct corpus match: {item[:80]}")
-        for item in parts.get("Read", []):
+        anchors, unresolved = tail
+        if not anchors:
+            fail(f"{name}: `## 锚点` must contain at least one bullet with a `Class.member` anchor")
+        for item in anchors:
             if not ANCHOR.search(item):
-                fail(f"{name}: a read claim names no `Class.member` it rests on: {item[:80]}")
+                fail(f"{name}: an anchor item names no `Class.member` it rests on: {item[:80]}")
+        if unresolved is not None and not unresolved:
+            fail(f"{name}: `## 未确立` is empty; omit it when nothing is unresolved")
 
 
 # The game version is written once, in GAME_VERSION; everything else reads it.

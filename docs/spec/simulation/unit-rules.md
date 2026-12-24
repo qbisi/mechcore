@@ -60,7 +60,7 @@
 | `splash_radius` | 原生基础范围伤害半径；`0` 表示无范围效果。 |
 | `fire_damage` | 技能 `ProjectileSkillData.damageType` 为 `Fire`：命中范围触及油污时将其点燃。规则见 [`docs/rules/terrain.md`](../../rules/terrain.md)；省略表示 `false`。 |
 | `self_splash`、`diffusion` | `useSelfSplash` 表示范围伤害以释放单位自身为中心测算；`diffusion` 对应 `isDiffusion` 的秒级间隔 `interval` 与米级步进 `speed`，表示伤害范围从落点出发每经 `interval` 向外扩展 `speed`。规则见 [`docs/rules/extra_weapons.md`](../../rules/extra_weapons.md)；省略表示均不启用。 |
-| `side_arm` | 副武器额外技能参数：`sideArmSearchRange` 表示在主技能锁定目标周围多少米内自主索敌，`sideArmFireDelay` 表示在主技能发起一击后延迟多少秒启动自身攻击。规则见 [`docs/rules/extra_weapons.md`](../../rules/extra_weapons.md#a-side-arm)；仅当 `weapons.mode` 为 `side_arm` 时存在。 |
+| `side_arm` | 副武器额外技能参数：`sideArmSearchRange` 表示在主技能锁定目标周围多少米内自主索敌，`sideArmFireDelay` 表示在主技能发起一击后延迟多少秒启动自身攻击。规则见 [`docs/rules/extra_weapons.md`](../../rules/extra_weapons.md#副武器side-arm)；仅当 `weapons.mode` 为 `side_arm` 时存在。 |
 | `melee` | 主技能的 `SkillData.isMeleeAttack` 标志，驱动战斗内的近战分支并决定目标筛选中的近战/远程分类。 |
 | `default_rotation_search` | 主技能的 `useDefaultRotationSearchTarget` 标志：索敌评分以各武器静息默认朝向为基准，而非当前实际朝向。规则见 [`docs/rules/standalone_weapons.md`](../../rules/standalone_weapons.md)；省略表示 `false`。 |
 
