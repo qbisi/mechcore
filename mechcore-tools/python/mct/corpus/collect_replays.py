@@ -36,7 +36,7 @@ import tempfile
 import time
 
 from .. import env
-from . import rpc as corpus_rpc
+from . import replay, rpc as corpus_rpc
 
 
 def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
@@ -98,12 +98,21 @@ def export_match(mechcore: Path, captured: dict, root: Path) -> bool:
         with tempfile.TemporaryDirectory(prefix=".watch-match-", dir=destination.parent) as pending:
             temporary = Path(pending) / destination.name
             converted = subprocess.run(
-                [str(mechcore), *corpus_rpc.pack_args(), "convert", str(native), "--to", "match", str(temporary)],
+                [
+                    str(mechcore),
+                    *corpus_rpc.pack_args(),
+                    "convert",
+                    str(native),
+                    "--to",
+                    "match",
+                    str(temporary),
+                ],
                 capture_output=True, text=True, cwd=root,
             )
             if converted.returncode != 0:
                 captured["conversion_error"] = answer(converted)
                 return False
+            replay.anonymize_match(temporary)
             try:
                 os.link(temporary, destination)
             except FileExistsError:
@@ -133,7 +142,7 @@ def main(argv: list[str] | None = None) -> int:
         if success:
             try:
                 success = export_match(arguments.mechcore, captured, root)
-            except OSError as error:
+            except (OSError, RuntimeError) as error:
                 captured["conversion_error"] = {"kind": "failed", "reason": str(error)}
                 success = False
         print(json.dumps(captured, ensure_ascii=False), flush=True)

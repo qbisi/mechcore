@@ -23,7 +23,7 @@ import sys
 import tempfile
 
 from .. import build_data, env
-from . import rpc as mechcore_rpc
+from . import replay, rpc as mechcore_rpc
 
 
 def parse_arguments(argv: list[str] | None = None) -> argparse.Namespace:
@@ -104,6 +104,12 @@ def main(argv: list[str] | None = None) -> int:
         if converted.returncode != 0 or not match_doc.is_file():
             refused.append(source.name)
             print(f"  refused: {converted.stderr.strip() or converted.stdout.strip()}", flush=True)
+            continue
+        try:
+            replay.anonymize_match(match_doc)
+        except (OSError, RuntimeError) as error:
+            refused.append(source.name)
+            print(f"  anonymization failed: {error}", flush=True)
             continue
         problem = round_trip(executable, root, match_doc)
         if problem:
