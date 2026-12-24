@@ -53,6 +53,30 @@ const Scene3D = (() => {
       if (Math.hypot(...n) < 1e-8) return;
       for (const p of [a,b,c]) vertices.push(...p, ...n);
     }
+    if (kind === 'shell') {
+      // Loft the Blender armour profile from the narrow lip to the cropped tail.
+      // Each station gives depth, half-width, floor and crown.
+      const stations = [[-.5,.23,-.4,-.08],[-.31,.44,-.5,.28],[.16,.5,-.48,.5],[.5,.36,-.37,.29]];
+      const section = detail
+        ? [[-.78,0],[.78,0],[1,.24],[.97,.7],[.63,1],[-.63,1],[-.97,.7],[-1,.24]]
+        : [[-1,0],[1,0],[.63,1],[-.63,1]];
+      const rings = stations.map(([d,w,low,high]) =>
+        section.map(([x,t]) => [x*w,d,low+t*(high-low)]));
+      for (let k=1; k<rings.length; k++) {
+        const a=rings[k-1], b=rings[k];
+        for (let i=0; i<a.length; i++) {
+          const j=(i+1)%a.length;
+          triangle(a[i],b[i],b[j]);
+          triangle(a[i],b[j],a[j]);
+        }
+      }
+      const front=rings[0], rear=rings[rings.length-1];
+      for (let i=1; i<section.length-1; i++) {
+        triangle(front[0],front[i],front[i+1]);
+        triangle(rear[0],rear[i+1],rear[i]);
+      }
+      return new Float32Array(vertices);
+    }
     if (kind === 'keel') {
       // A pointed forebody with a raised spine and swept chines.
       const nose=[0,-.5,-.22], peak=[0,-.14,.5], tail=[0,.5,.39], base=[0,.5,-.5];
@@ -277,7 +301,7 @@ const Scene3D = (() => {
       this.stack = [new Float64Array(12)];
       this.part = new Float64Array(12);
       this.batches = [];
-      for (const kind of ['box','wedge','keel','cyl','cone','ball']) {
+      for (const kind of ['box','wedge','keel','cyl','cone','ball','shell']) {
         const levels = [new Batch(),new Batch()];
         for (const [i,batch] of levels.entries()) {
           batch.kind = kind;
