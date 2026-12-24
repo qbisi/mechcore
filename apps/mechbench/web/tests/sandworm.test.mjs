@@ -121,7 +121,7 @@ function bootPlayer(timeline) {
   getEl('timeline').textContent = JSON.stringify(timeline);
   getEl('roster-assets').textContent = JSON.stringify({ units: {}, techs: {}, images: {} });
   getEl('arsenal-assets').textContent = JSON.stringify({ skills: {}, equipment: {}, images: {} });
-  getEl('tower-assets').textContent = readFileSync(new URL('../public/player/tower-cards.json', import.meta.url), 'utf8');
+  getEl('tower-assets').textContent = JSON.stringify({ energy: {}, blueprints: {}, images: {} });
   const optAutoplay = makeElement('input', 'opt-autoplay');
   optAutoplay.checked = false;
   elements.set('opt-autoplay', optAutoplay);

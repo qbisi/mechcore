@@ -85,7 +85,7 @@ export function ReplayPlayerStage({
       .getRoundTimeline(session.id, 0)
       .then(async (payload) => {
         if (cancelled) return;
-        const enriched = enrichTimelineOfficers(payload.timeline, assets.officers);
+        const enriched = enrichTimelineOfficers(payload.timeline, assets?.officers);
         setInitialTimeline(enriched);
         setLoading(false);
         try {
@@ -117,7 +117,7 @@ export function ReplayPlayerStage({
           })
           .catch(() => {});
       }
-      return enrichTimelineOfficers(payload.timeline, assets.officers);
+      return enrichTimelineOfficers(payload.timeline, assets?.officers);
     },
     [client, session.id, assets.officers, onSessionRefresh],
   );

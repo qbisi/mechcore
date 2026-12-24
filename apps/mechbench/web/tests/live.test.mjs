@@ -144,7 +144,7 @@ function bootLivePlayer({ rounds, fetchImpl, autoplay = false }) {
   });
   getEl('roster-assets').textContent = JSON.stringify({ units: {}, techs: {}, images: {} });
   getEl('arsenal-assets').textContent = JSON.stringify({ skills: {}, equipment: {}, images: {} });
-  getEl('tower-assets').textContent = readFileSync(new URL('../public/player/tower-cards.json', import.meta.url), 'utf8');
+  getEl('tower-assets').textContent = JSON.stringify({ energy: {}, blueprints: {}, images: {} });
   const optAutoplay = makeElement('input', 'opt-autoplay');
   optAutoplay.checked = autoplay;
   elements.set('opt-autoplay', optAutoplay);

@@ -1,12 +1,23 @@
 // Closed deployment drawers: geometry mirrors, portraits and icons do not.
 'use strict';
 const UnitRoster=(()=>{
+  function badgeText(label,fallback='?'){
+    const text=String(label||'').trim();
+    if(!text)return fallback;
+    const words=text.split(/[\s_-]+/).filter(Boolean);
+    if(words.length>=2)return (words[0][0]+words[1][0]).toUpperCase();
+    return text.slice(0,2).toUpperCase();
+  }
   function supplyIcon(team,key){
-    const icon=document.getElementById(`supply-card-${team}`).querySelector('svg').cloneNode(true);
+    const source=document.getElementById(`supply-card-${team}`)?.querySelector?.('svg');
+    if(!source)return document.createElement('span');
+    const icon=source.cloneNode(true);
     icon.setAttribute('aria-hidden','true');
     const maskId=`roster-supply-cut-${team}-${key}`;
-    icon.querySelector('mask').id=maskId;
-    icon.querySelector('[mask]').setAttribute('mask',`url(#${maskId})`);
+    const mask=icon.querySelector?.('mask');
+    if(mask)mask.id=maskId;
+    const masked=icon.querySelector?.('[mask]');
+    if(masked)masked.setAttribute('mask',`url(#${maskId})`);
     return icon;
   }
   function geometry(techCount){
@@ -20,17 +31,22 @@ const UnitRoster=(()=>{
       techs:Array.from({length:techCount},(_,i)=>({x:start+pitch*(i%columns),y:startY+rowPitch*Math.floor(i/columns)}))};
   }
   function render(root,entries,assets,team,tooltip){
+    const safeEntries=Array.isArray(entries)?entries:[];
+    const unitsMap=assets?.units||{};
+    const techsMap=assets?.techs||{};
+    const imagesMap=assets?.images||{};
     root.replaceChildren();root.scrollTop=0;
-    const width=Math.max(122,...entries.map(entry=>geometry(entry.techs.length).width));
+    const width=Math.max(122,...safeEntries.map(entry=>geometry((entry.techs||[]).length).width));
     // Centre a six-unit scrollbar in the twenty-unit gap before the arsenal.
     root.style.width=(width+13)+"px";
     root.parentElement?.style.setProperty("--roster-width",(width+20)+"px");
-    const hide=()=>{tooltip.hidden=true;};
+    const hide=()=>{if(tooltip)tooltip.hidden=true;};
     root.onscroll=hide;
-    const sorted=[...entries].sort((a,b)=>(b.investment_supply??0)-(a.investment_supply??0)||(a.kind<b.kind?-1:a.kind>b.kind?1:0));
+    const sorted=[...safeEntries].sort((a,b)=>(b.investment_supply??0)-(a.investment_supply??0)||(a.kind<b.kind?-1:a.kind>b.kind?1:0));
     for(const [index,entry] of sorted.entries()){
-      const unit=assets.units[entry.kind],name=unit?.name||entry.kind.replaceAll('_',' ');
-      const shape=geometry(entry.techs.length);
+      const unit=unitsMap[entry.kind],name=unit?.name||entry.kind.replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase());
+      const techList=Array.isArray(entry.techs)?entry.techs:[];
+      const shape=geometry(techList.length);
       const change=Number.isInteger(entry.count_before)?entry.count-entry.count_before:0;
       const delta=change?` · ${change>0?'+':''}${change} this round`:'';
       const row=document.createElement('article');
@@ -47,26 +63,42 @@ const UnitRoster=(()=>{
       const id=`drawer-${team}-${index}`;
       frame.innerHTML=`<defs><linearGradient id="${id}" x2="1" y2="1"><stop stop-color="#243448" stop-opacity=".94"/><stop offset="1" stop-color="#0c141e" stop-opacity=".9"/></linearGradient></defs><path d="${shape.path}" fill="url(#${id})" stroke="#73849b" stroke-width="1.2"/><path d="M${shape.width-1} 1V${shape.height-1}" fill="none" stroke="${team===0?'#509ee3':'#d96d79'}" stroke-width="2"/>`;
       row.append(frame);
-      if(unit && assets.images[unit.portrait]){
+      if(unit?.portrait && imagesMap[unit.portrait]){
         const portrait=document.createElement('img');portrait.className='unit-portrait';
-        portrait.src=assets.images[unit.portrait];portrait.alt=name;portrait.draggable=false;
+        portrait.src=imagesMap[unit.portrait];portrait.alt=name;portrait.draggable=false;
         portrait.style.top=(shape.height/2-28)+'px';row.append(portrait);
+      }else{
+        const fallback=document.createElement('div');
+        fallback.className='unit-portrait unit-portrait-fallback';
+        fallback.setAttribute('aria-hidden','true');
+        fallback.style.top=(shape.height/2-28)+'px';
+        const code=document.createElement('span');code.className='unit-portrait-code';
+        code.textContent=badgeText(name,'U');
+        const cap=document.createElement('span');cap.className='unit-portrait-name';
+        cap.textContent=name;
+        fallback.append(code,cap);row.append(fallback);
       }
       function badge(point,className){
         const el=document.createElement('span');el.className='drawer-badge '+className;
         el.style[team===0?'left':'right']=point.x+'px';el.style.top=point.y+'px';
         row.append(el);return el;
       }
-      entry.techs.forEach(({id,active,activated_this_round,purchase_supply},i)=>{
+      techList.forEach(({id,active,activated_this_round,purchase_supply},i)=>{
         const status=active?(activated_this_round?'Activated this round':'Active'):'Inactive';
-        const tech=assets.techs[id];const el=badge(shape.techs[i],'unit-tech '+(active?'active':'inactive')+(active&&activated_this_round?' activated':''));
+        const tech=techsMap[id];const el=badge(shape.techs[i],'unit-tech '+(active?'active':'inactive')+(active&&activated_this_round?' activated':''));
         el.dataset.techId=String(id);
         el.tabIndex=0;el.setAttribute('role','img');el.setAttribute('aria-label',`${tech?.name||`Technology ${id}`} (${status})`);
         el.setAttribute('aria-describedby','roster-tooltip');
-        if(tech && assets.images[tech.icon]){
-          const icon=document.createElement('img');icon.src=assets.images[tech.icon];icon.alt='';icon.draggable=false;el.append(icon);
-        }else el.textContent='?';
+        if(tech?.icon && imagesMap[tech.icon]){
+          const icon=document.createElement('img');icon.src=imagesMap[tech.icon];icon.alt='';icon.draggable=false;el.append(icon);
+        }else{
+          const fallback=document.createElement('span');
+          fallback.className='tech-fallback-badge';
+          fallback.textContent=badgeText(tech?.name,`T${String(id).slice(-1)}`);
+          el.append(fallback);
+        }
         const show=()=>{
+          if(!tooltip)return;
           tooltip.replaceChildren();
           const title=document.createElement('b');title.textContent=`${tech?.name||`Technology ${id}`} · ${status}`;
           const effect=document.createElement('p');effect.textContent=tech?.effect||'Description unavailable';

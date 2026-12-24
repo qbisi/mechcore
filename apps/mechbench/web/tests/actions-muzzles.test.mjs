@@ -4,7 +4,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 const source = (name) => readFileSync(new URL(`../public/player/${name}.js`, import.meta.url), 'utf8');
-const catalog = JSON.parse(readFileSync(new URL('../../../../packs/mechabellum/data/units.json', import.meta.url), 'utf8'));
+const referenceCatalog = JSON.parse(readFileSync(new URL('../../../../packs/reference/data/units.json', import.meta.url), 'utf8'));
+
+// Built-in sprite units that define bespoke weapon muzzle mounts in sprites.js.
+const BUILTIN_RANGED_MUZZLES = [
+  ['marksman', 2001, 0], ['arclight', 15001, 0], ['sledgehammer', 13001, 0],
+  ['mustang', 7001, 0], ['fire_badger', 20001, 0], ['sabertooth', 21001, 0],
+  ['tarantula', 24001, 0], ['scorpion', 19001, 0], ['typhoon', 22001, 0],
+  ['farseer', 26001, 0], ['hound', 28001, 0], ['vulcan', 3001, 0],
+  ['war_factory', 17001, 0], ['wraith', 18001, 0], ['mountain', 2002001, 0],
+  ['fang', 9001, 0], ['wasp', 6001, 0], ['phoenix', 16001, 0],
+  ['void_eye', 30001, 0], ['vortex', 31001, 0], ['steel_ball', 8001, 0],
+  ['stormcaller', 12001, 0], ['hacker', 14001, 0], ['phantom_ray', 25001, 0],
+  ['centurion', 32001, 0], ['fortress', 1001, 0], ['melting_point', 4001, 0],
+  ['overlord', 11001, 0], ['raiden', 27001, 0], ['abyss', 29001, 0],
+];
 
 function loadRuntime() {
   const scripts = [
@@ -126,7 +140,7 @@ function bootPlayer(timeline) {
   getEl('timeline').textContent = JSON.stringify(timeline);
   getEl('roster-assets').textContent = JSON.stringify({ units: {}, techs: {}, images: {} });
   getEl('arsenal-assets').textContent = JSON.stringify({ skills: {}, equipment: {}, images: {} });
-  getEl('tower-assets').textContent = readFileSync(new URL('../public/player/tower-cards.json', import.meta.url), 'utf8');
+  getEl('tower-assets').textContent = JSON.stringify({ energy: {}, blueprints: {}, images: {} });
   const optAutoplay = makeElement('input', 'opt-autoplay');
   optAutoplay.checked = false;
   elements.set('opt-autoplay', optAutoplay);
@@ -215,16 +229,19 @@ test('weaponMuzzles covers every non-melee ranged/beam unit and combat building 
   const { Sprites } = loadRuntime();
   const validFrames = new Set(['body', 'turret', 'weapon']);
 
-  for (const [kind, u] of Object.entries(catalog.units)) {
-    const pathType = u.attack.path.type;
-    if (u.attack.melee || pathType === 'suicide' || pathType === 'support') continue;
-    const mounts = Sprites.weaponMuzzles(kind, u.main_skill, u.attack.weapons.indices[0], 0, 0);
+  for (const [kind, skillId, weaponIdx] of BUILTIN_RANGED_MUZZLES) {
+    const mounts = Sprites.weaponMuzzles(kind, skillId, weaponIdx, 0, 0);
     assert.ok(Array.isArray(mounts) && mounts.length > 0, `${kind} must expose main muzzle mount`);
     for (const m of mounts) {
       assert.ok(validFrames.has(m.frame), `${kind} invalid frame ${m.frame}`);
       assert.ok(Number.isFinite(m.pivot[0]) && Number.isFinite(m.pivot[1]), `${kind} finite pivot`);
       assert.ok(Number.isFinite(m.tip[0]) && Number.isFinite(m.tip[1]), `${kind} finite tip`);
     }
+  }
+
+  for (const [kind, u] of Object.entries(referenceCatalog.units)) {
+    const mounts = Sprites.weaponMuzzles(kind, u.main_skill, u.attack.weapons.indices[0], 0, 0);
+    assert.equal(mounts, undefined, `reference unit ${kind} gracefully falls back to default muzzle`);
   }
 
   for (const bKind of ['anti_armor_turret', 'rapid_fire_turret', 'interceptor', 'energy_tower']) {

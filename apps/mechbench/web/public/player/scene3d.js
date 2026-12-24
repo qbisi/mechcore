@@ -235,7 +235,8 @@ const Scene3D = (() => {
         a[offset+i+6] = mat[i+6]*h;
         a[offset+i+9] = mat[i+9];
       }
-      const rgb = parseInt(color.slice(1),16);
+      const hex = typeof color === 'string' && color.startsWith('#') ? color.slice(1) : '7f8691';
+      const rgb = parseInt(hex,16) || 0x7f8691;
       a[offset+12] = (rgb >> 16) / 255;
       a[offset+13] = ((rgb >> 8) & 255) / 255;
       a[offset+14] = (rgb & 255) / 255;
@@ -313,6 +314,7 @@ const Scene3D = (() => {
           }
         }
       }
+      if (high < low) return {minX:0,maxX:0,minD:0,maxD:0,low:0,high:0,radius:0};
       return {minX,maxX,minD,maxD,low,high,radius:Math.sqrt(radius2)};
     }
     start(p,colors,x,z,h,yaw,scale,detail,alpha=1,clip=null,axes=null) {
@@ -331,14 +333,20 @@ const Scene3D = (() => {
       this.colors = colors;
       this.hurt = p.hurt || 0;
       this.move = Math.min(1,Math.abs(p.speed)/4);
-      this.kick = p.fireAge < .06 ? p.fireAge/.06 : 1-Sprites.ease((p.fireAge-.06)/.42);
+      const ease = (t) => (typeof Sprites !== 'undefined' && typeof Sprites.ease === 'function')
+        ? Sprites.ease(t)
+        : Math.max(0, Math.min(1, t));
+      this.kick = p.fireAge < .06 ? p.fireAge/.06 : 1-ease((p.fireAge-.06)/.42);
       this.fireAge = p.fireAge;
       this.flash = this.flare(.14);
     }
     // A shot starts at the muzzle. Its flash grows over the first 20 ms,
     // so a shot released on tick 1 has no footprint in the opening pose.
     flare(duration) {
-      return Sprites.ease(this.fireAge/.02)*Math.max(0,1-this.fireAge/duration);
+      const ease = (t) => (typeof Sprites !== 'undefined' && typeof Sprites.ease === 'function')
+        ? Sprites.ease(t)
+        : Math.max(0, Math.min(1, t));
+      return ease(this.fireAge/.02)*Math.max(0,1-this.fireAge/duration);
     }
     group(x,d,h,yaw,pitch,roll,draw,scale=1) {
       const parent = this.stack[this.depth++];
