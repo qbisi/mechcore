@@ -71,16 +71,16 @@ the rest, and does something more, although many carry numbers as well: Double
 Shot's second shot, High-Explosive Ammo's splash, Energy Absorption's life
 steal, Field Maintenance's repair. 66 of the 241 technologies are plain. The
 simulator applies a plain technology's numbers, a lifesteal technology's
-with the life steal [combat.md](combat.md#lifesteal) states, and a repair
-technology's with [its repair](combat.md#repair), a sweep technology's with
+with the life steal [damage_and_defense.md](damage_and_defense.md#吸血lifesteal) states, and a repair
+technology's with [its repair](damage_and_defense.md#自愈维修repair), a sweep technology's with
 the strip it changes ([sweep.md](sweep.md#扫射科技)), an armour
-technology's with the reduction of each hit [combat.md](combat.md#armour)
+technology's with the reduction of each hit [damage_and_defense.md](damage_and_defense.md#个人能量护盾与护甲减伤)
 states, which its row's `reduce_damage_value` gives by unit level, a
 search-target technology's with its numbers against aircraft and its search
 by distance, a damage-intensify technology's with its damage against one
 domain, a secondary-damage technology's with the second damage it deals
 around its unit's hits, an air-attack technology's with its skills turned onto or off
-aircraft ([combat.md](combat.md#aerial-and-ground-targets)), Secondary Armament,
+aircraft ([targeting.md](targeting.md#评分几何与空地目标)), Secondary Armament,
 Anti-Air Missile, Incendiary Bomb, Scorching Charge, Homing Missile, Sticky
 Oil Bomb, Whirlwind and Energy Diffraction with
 the skill each adds, and Energy Diffraction's `all_weapon_reduce_damage_rate`

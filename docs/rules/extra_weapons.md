@@ -209,7 +209,7 @@ unit; it does not turn towards its lock.
 
 Energy Diffraction's four beams are lasers, a group of the four skills its row
 makes, each the main skill's child. The group behaves as a grouped main
-skill's does ([combat.md](combat.md#a-grouped-slot-searches-around-its-siblings-locks)),
+skill's does ([targeting.md](targeting.md#预搜索帧初准备与实时索敌)),
 its first skill in the core's place:
 
 - **The first starts on its own, the others as the group attacks.** The first
@@ -1072,7 +1072,7 @@ that is not melee, so the simulator refuses it.
   two formations: `tests/extra_weapon/matrix-bombardment-formations.yaml`.
 - Swarm Missiles' 46 missiles are shared out evenly among the units within
   the skill's reach and its extra search range
-  ([combat.md](combat.md#ordinary-projectiles)): two units 23 each,
+  ([projectiles.md](projectiles.md#均匀分配连发isevenlyallocated)): two units 23 each,
   `tests/extra_weapon/swarm-missiles-mixed.yaml`; a Crawler swarm over
   three volleys, `tests/extra_weapon/swarm-missiles-crawlers.yaml`.
 - Swarm Missiles allocate across wall blocks in the opposing team tree as

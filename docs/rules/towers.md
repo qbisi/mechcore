@@ -11,7 +11,7 @@
 
 - 塔归零后入队 `DeadEffectSystem`，待当帧 `FightCoreSystem` 与 `ProjectileSystem` 全部更新完毕后由 `DeadEffectSystem.Update` 触发 `OnDead` → `OnTowerDestoryed` → `BuildingSystem.OnTowerDestroyed`，经单次 `BuffSystem.AddBuff` 写入己方（`addBufToOwner`）存活单位列表。
 - **生效时机**：倒塔当帧剩余结算及已落弹道均无减益；减益自下一帧起计数（`BuffManager.Update` 位于单位/建筑更新末尾），胜负已决后不再推进，战斗结束时先清单位再清建筑上的残留减益。在途弹道命中时实时读取发射者当前伤害（减益消失或发射者阵亡清 Buff 后恢复全额伤害）。
-- **组合与刷新**：减益同时修正移速、输出伤害与受击增伤，写入普通 `buffDatas`（与油/酸等其他分组 Buff 按增强累加、减益连乘组合，阵亡时后入先清）并额外写入 `towerBuffDatas`（专供次生伤害读取，见 [combat.md](combat.md#a-second-damage-around-a-hit)）。同方第二座塔在减益期间倒塌时不叠倍率，而是因 `isAdditiveMode` 延长持续时间（`Buff.Reset`）。
+- **组合与刷新**：减益同时修正移速、输出伤害与受击增伤，写入普通 `buffDatas`（与油/酸等其他分组 Buff 按增强累加、减益连乘组合，阵亡时后入先清）并额外写入 `towerBuffDatas`（专供次生伤害读取，见 [damage_and_defense.md](damage_and_defense.md#次生伤害secondary-damage)）。同方第二座塔在减益期间倒塌时不叠倍率，而是因 `isAdditiveMode` 延长持续时间（`Buff.Reset`）。
 - **共享死亡序**：`DeadEffectSystem` 按共享死亡序回调，若塔先于触发 Buff 召唤的死亡单位结算，后者生成的召唤物不继承倒塔减益；科技亡语召唤在更早的控制器阶段已入队，可继承。倒塔视同普通单位阵亡（不同于 `FightConstruction`），攻击者可正常重搜。RVO 停步攻击仍传开战 `_maxSpeed`，移动时才传减速后的速度。
 
 ## 建筑承受倒塔减益
