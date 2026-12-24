@@ -1,32 +1,33 @@
 #!/usr/bin/env python3
-"""A player modelled on the game's own computer opponent, for `mechcore arena` and `mechcore solve`.
+"""A pack-driven heuristic reference opponent for `mechcore arena` and `mechcore solve`.
 
-    mechcore arena new --blue 'python3 scripts/arena/game-ai-player.py --seed 1' \
-        --red 'python3 scripts/arena/random-player.py' > m.yaml
+    mechcore --pack packs/reference arena new \
+        --blue 'python3 scripts/arena/game-ai-player.py --seed 1' \
+        --red 'python3 scripts/arena/random-player.py --seed 2' > m.yaml
 
 Communicates over bidirectional JSON-RPC 2.0 JSON Lines using only the Python 3
 standard library.
 
 Its random seed comes from `--seed`, independently of the match's player
-seed; when omitted, Python initializes it from system randomness.
+seed; when omitted, Python initializes it from system randomness. The active
+`ModPack` comes from `--pack`, falling back to `MECHCORE_PACK` and then
+`packs/reference`.
 
-It is the arena's reference opponent: what the build's `SimpleDecision` does
-each round, read from the decompilation, reimplemented over the request
-stream. It is a reference and not a copy. The game's own random streams,
-its first-round formations from the advance team's position table and its
-commander skills are left out, and the board's own refusals stand in for the
-build's availability checks, as in `random-player.py`.
+This bot is a lightweight rule-driven reference opponent over the JSON-RPC
+request stream: commander-skill deployments are skipped and legality is
+delegated to `act` dry-runs, as in `random-player.py`.
 
-Each round, in the build's order:
+Each round:
 
 - the opening takes a random offer;
-- a reinforcement card is drawn among those it can take, leaving out commander
-  skills and the Dominion Core, and the decline is what is left;
+- a reinforcement card is drawn among non-commander-skill offers (excluding
+  any `--shun-equipment` items), falling back to the decline refund;
 - shopping: an unlock with probability `min(1, w/100)`, one purchase, then up
   to 20 actions drawn by weight among buying, researching, upgrading a unit
   whose experience bar is full, fitting equipment and activating a blueprint,
   each weight moving linearly from its first-round to its tenth-round value;
-- units the round brought that it did not buy are moved beside older ones;
+- units the round brought that it did not buy are moved beside older ones,
+  keeping long-range units (`attack.range >= 100`) behind the front line;
 - from round 2 (with probability 0.3 there, always later) one or two units
   that may move are sent to the flank the other side holds more of.
 
@@ -51,10 +52,10 @@ X_MIN, X_MAX, Y_MIN, Y_MAX = -200, 200, -260, -60
 CENTRE = ((X_MIN + X_MAX) // 2, (Y_MIN + Y_MAX) // 2)
 WIDTH, HEIGHT = X_MAX - X_MIN, Y_MAX - Y_MIN
 
-# Units the AI keeps behind its front line: marksman, wasp, overlord, stormcaller.
-BACK_LINE = {"marksman", "wasp", "overlord", "stormcaller"}
-# What the AI marks as difficult for itself and never takes.
-SHUNNED_EQUIPMENT = {"dominion_core"}
+# Units with attack.range >= BACK_LINE_MIN_RANGE are kept behind the front line.
+BACK_LINE_MIN_RANGE = 100
+# Optional equipment slugs the bot avoids (empty by default; override via --shun-equipment).
+DEFAULT_SHUNNED_EQUIPMENT = frozenset()
 # The weighted actions of the shopping controller: first-round and
 # tenth-round weights.
 WEIGHTS = {
@@ -71,9 +72,12 @@ SHOPPING_STEPS = 20
 
 def resolve_pack_dir(explicit=None):
     raw = explicit or os.environ.get("MECHCORE_PACK")
-    if not raw:
-        sys.exit("game-ai-player.py requires a ModPack: pass --pack <dir> or set MECHCORE_PACK")
-    return pathlib.Path(raw)
+    if raw:
+        return pathlib.Path(raw)
+    default_ref = ROOT / "packs" / "reference"
+    if (default_ref / "pack.json").is_file():
+        return default_ref
+    sys.exit("game-ai-player.py requires a ModPack: pass --pack <dir> or set MECHCORE_PACK")
 
 
 def load_catalog(pack_dir):
@@ -100,18 +104,20 @@ def load_catalog(pack_dir):
 
 
 def catalogue(cat):
-    """Each deployable unit type's price, footprint, domain and whether it hits air."""
+    """Each deployable unit type's price, footprint, domain, air targeting, and back-line role."""
     units = {}
     for name, spec in cat["units"].items():
         if not spec.get("deployable") or "price" not in spec:
             continue
         fp = spec["footprint"]
+        attack = spec["attack"]
         units[name] = {
             "supply": spec["price"]["supply"],
             "width": fp["width"],
             "depth": fp["depth"],
             "air": spec["domain"] == "air",
-            "hits_air": bool(spec["attack"]["targets"]["air"]),
+            "hits_air": bool(attack["targets"]["air"]),
+            "back_line": float(attack.get("range", 0)) >= BACK_LINE_MIN_RANGE,
         }
     return units
 
@@ -136,12 +142,13 @@ def decision_state(view):
 
 
 class Player:
-    def __init__(self, seed, pack_dir):
+    def __init__(self, seed, pack_dir, shunned_equipment=DEFAULT_SHUNNED_EQUIPMENT):
         self.draw = random.Random(seed)
         cat = load_catalog(pack_dir)
         self.units = catalogue(cat)
         self.blueprints = blueprints(cat)
         self.skills = set(cat["commander_skills"].keys())
+        self.shunned_equipment = set(shunned_equipment)
 
     # The stream.
 
@@ -199,7 +206,7 @@ class Player:
         cards = []
         for index, offer in enumerate(offers[:-1]):
             name = offer["name"]
-            if name in self.skills or name in SHUNNED_EQUIPMENT:
+            if name in self.skills or name in self.shunned_equipment:
                 continue
             decision = {"type": "choose_reinforce_item", "index": index, "name": name}
             if self.legal(decision):
@@ -332,7 +339,7 @@ class Player:
     def equip(self):
         position = self.view()
         items = [item for item in position.get("equipments", []) or []
-                 if item not in SHUNNED_EQUIPMENT]
+                 if item not in self.shunned_equipment]
         self.draw.shuffle(items)
         for item in items:
             for unit in position.get("units", []):
@@ -359,7 +366,7 @@ class Player:
             near = self.draw.choice(old)
             x = near["position"]["x"] + self.draw.uniform(-2, 2) * unit["width"]
             y = near["position"]["y"] + self.draw.uniform(-2, 2) * unit["depth"]
-            if name in BACK_LINE:
+            if unit["back_line"]:
                 front = max(u["position"]["y"] for u in position.get("units", []))
                 if y > front:
                     y = front - unit["depth"] - self.draw.randrange(3 * unit["depth"])
@@ -439,10 +446,22 @@ class Player:
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--seed", type=int, help="the bot's random seed; independent of the player seed, random when omitted")
-    parser.add_argument("--pack", help="ModPack directory (falls back to MECHCORE_PACK)")
+    parser.add_argument("--pack", help="ModPack directory (defaults to MECHCORE_PACK or packs/reference)")
+    parser.add_argument(
+        "--shun-equipment",
+        action="append",
+        default=[],
+        help="equipment slug to avoid picking or equipping (repeatable)",
+    )
     args = parser.parse_args()
     pack_dir = resolve_pack_dir(args.pack)
-    return Player(args.seed, pack_dir).play()
+    env_shun = [
+        item.strip()
+        for item in os.environ.get("MECHCORE_AI_SHUN_EQUIPMENT", "").split(",")
+        if item.strip()
+    ]
+    shunned = set(DEFAULT_SHUNNED_EQUIPMENT) | set(env_shun) | set(args.shun_equipment)
+    return Player(args.seed, pack_dir, shunned_equipment=shunned).play()
 
 
 if __name__ == "__main__":
