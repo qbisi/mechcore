@@ -200,7 +200,7 @@ impl Simulation {
     }
 
     /// Snapshot attack damage reported for a control-beam skill: warm-up
-    /// damage computed over the unit's normal attack damage (including base
+    /// damage computed over the skill's normal attack damage (including base
     /// damage reduction rates).
     pub(in crate::fight) fn beam_snapshot_damage(&self, skill_ref: SkillRef) -> Option<i32> {
         if self.skill(skill_ref).kind != SkillKind::ControlBeam {
@@ -219,7 +219,9 @@ impl Simulation {
             unreachable!("a control beam's damage needs a control beam's path")
         };
         let warm = warm_up(
-            actor.stats.normal_damage(&actor.rules),
+            self.skill_damage_stats(skill_ref, 0)
+                .expect("compiled skill damage data resolves")
+                .normal_damage(&actor.rules),
             warmup_damage_multiplier,
         );
         Some(i32::try_from(warm).unwrap_or(i32::MAX))

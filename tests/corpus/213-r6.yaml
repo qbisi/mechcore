@@ -1,0 +1,113 @@
+# Pins the game recording of projected match 20261220--213, round 6.
+# Hacker 147 hits shield 2 for 32 with its main beam and 36 with
+# its extra beam. Only the main beam takes the allied damage penalty.
+kind: fight
+source: game
+map_id: 1012
+seed: 806465826
+round: 6
+blue:
+  officers: [basic_equipment_specialist]
+  techs:
+    mustang: [missile_interceptor]
+    void_eye: [suppression_shots]
+  units:
+  - {name: vortex, index: 0, position: {x: 0, y: -140}, exp: 750/750}
+  - {name: vortex, index: 1, position: {x: -120, y: -140}, level: 2, exp: 371/1690}
+  - {name: vortex, index: 2, position: {x: 120, y: -140}, level: 2, exp: 74/1690}
+  - {name: mustang, index: 3, position: {x: 75, y: -210}, exp: 1033/1200}
+  - {name: mustang, index: 4, position: {x: -75, y: -210}, level: 2, exp: 1029/2704}
+  - {name: hound, index: 5, position: {x: -120, y: -190}, level: 2, exp: 378/1690}
+  - {name: hound, index: 6, position: {x: 120, y: -190}, exp: 740/750}
+  - {name: void_eye, index: 7, position: {x: 0, y: -250}, exp: 650/650, equipments: [basic_laser_sight]}
+  - {name: void_eye, index: 8, position: {x: 0, y: -230}, exp: 650/650, equipments: [basic_heavy_armor]}
+  - {name: hound, index: 9, position: {x: 0, y: -190}, level: 2, exp: 550/1690}
+  - {name: hound, index: 10, position: {x: 280, y: -190}, exp: 750/750, equipments: [basic_fire_control_system]}
+  - {name: mustang, index: 11, position: {x: 290, y: -225}, level: 2, exp: 760/2704, rotated: true, equipments: [basic_amplifying_core]}
+  - {name: mustang, index: 12, position: {x: 165, y: -210}, exp: 803/1200, equipments: [basic_amplifying_core]}
+  - {name: hound, index: 13, position: {x: -280, y: -190}, exp: 624/750}
+  - {name: mustang, index: 14, position: {x: -290, y: -225}, exp: 937/1200, rotated: true}
+  - {name: mustang, index: 15, position: {x: -175, y: -210}, exp: 1051/1200}
+  - {name: void_eye, index: 16, position: {x: 120, y: -210}, exp: 300/650}
+  - {name: void_eye, index: 17, position: {x: -120, y: -210}, exp: 650/650}
+  - {name: marksman, index: 18, position: {x: -140, y: -150}, level: 4, source: joined}
+  - {name: marksman, index: 19, position: {x: 140, y: -150}, level: 4, source: joined}
+  - {name: melting_point, index: 20, position: {x: 120, y: -240}, equipments: [basic_laser_sight], source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  contraptions:
+  - {name: shield, index: 11, position: {x: 228, y: -227}}
+  - {name: missile, index: 12, position: {x: 280, y: -288}}
+  - {name: missile, index: 13, position: {x: -268, y: -293}}
+  - {name: shield, index: 14, position: {x: -227, y: -217}}
+  - {name: missile, index: 15, position: {x: 12, y: -25}}
+red:
+  officers: [training_specialist, fortified_hacker]
+  techs:
+    marksman: [quick_reload]
+    hacker: [range_enhancement, multi_control]
+  units:
+  - {name: crawler, index: 0, position: {x: 275, y: -20}, exp: 78/450}
+  - {name: crawler, index: 1, position: {x: -275, y: -20}, exp: 184/450}
+  - {name: crawler, index: 2, position: {x: -5, y: -180}, exp: 117/450}
+  - {name: steel_ball, index: 3, position: {x: 45, y: -200}, exp: 427/1000}
+  - {name: steel_ball, index: 4, position: {x: -5, y: -200}, exp: 709/1000}
+  - {name: stormcaller, index: 5, position: {x: -350, y: 285}, exp: 1067/1100}
+  - {name: fortress, index: 6, position: {x: -320, y: 280}, level: 3, exp: 3248/5699, equipments: [dominator_module]}
+  - {name: fortress, index: 7, position: {x: 320, y: 290}, exp: 1116/1600}
+  - {name: crawler, index: 8, position: {x: 350, y: 285}, exp: 185/450}
+  - {name: hacker, index: 9, position: {x: -345, y: 245}, exp: 260/560}
+  - {name: hacker, index: 10, position: {x: 315, y: 255}, exp: 158/560}
+  - {name: fortress, index: 11, position: {x: -10, y: -230}, exp: 400/1600}
+  - {name: hacker, index: 12, position: {x: 25, y: -225}}
+  - {name: marksman, index: 13, position: {x: -20, y: -260}, level: 4, source: joined}
+  - {name: marksman, index: 14, position: {x: 40, y: -260}, level: 4, source: joined}
+  - {name: hacker, index: 15, position: {x: -45, y: -225}, source: joined}
+  - {name: hacker, index: 16, position: {x: -75, y: -225}, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 1, exp: 1690}
+    - {index: 2, exp: 156}
+    - {index: 3, exp: 1200}
+    - {index: 4, exp: 2076}
+    - {index: 5, exp: 737}
+    - {index: 6, exp: 750}
+    - {index: 9, exp: 1194}
+    - {index: 11, exp: 1963}
+    - {index: 12, exp: 1200}
+    - {index: 13, exp: 750}
+    - {index: 14, exp: 1200}
+    - {index: 15, exp: 1200}
+    - {index: 16, exp: 650}
+    - {index: 18, exp: 1673}
+    - {index: 19, exp: 1039}
+    - {index: 20, exp: 1400}
+    shields:
+    - {source: contraption, index: 11, retained: false}
+    - {source: contraption, index: 14, retained: false}
+    missiles:
+    - {index: 12, retained: false}
+    - {index: 13, retained: false}
+    - {index: 15, retained: false}
+  red:
+    core_damage: 1758
+    units:
+    - {index: 0, exp: 103}
+    - {index: 1, exp: 235}
+    - {index: 3, exp: 439}
+    - {index: 6, exp: 4297}
+    - {index: 7, exp: 1365}
+    - {index: 8, exp: 216}
+    - {index: 9, exp: 464}
+    - {index: 10, exp: 163}
+    - {index: 11, exp: 603}
+    - {index: 12, exp: 560}
+    - {index: 13, exp: 475}
+    - {index: 14, exp: 697}
+    - {index: 15, exp: 560}
+ticks: 962
+hash: 30:5693c05ccb8aacff8cc755288eb118fff94c743e4b96cb849ff69d4c043aa8a9

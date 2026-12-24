@@ -20,7 +20,9 @@ mod technologies;
 
 pub(crate) use effects::fixed_to_space;
 pub(crate) use energy_tower::EnergyTowerSkillEffects;
-pub(crate) use equipment::{EquipmentEffects, IMPORTANT_SOURCE, SOURCE as EQUIPMENT_SOURCE};
+pub(crate) use equipment::{
+    EquipmentEffects, IMPORTANT_SOURCE, RELATED_SOURCE, SOURCE as EQUIPMENT_SOURCE,
+};
 pub(crate) use officers::{ContraptionRates, OfficerEffects};
 pub(crate) use providers::EffectProvider;
 pub(crate) use sources::{

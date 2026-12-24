@@ -1181,13 +1181,15 @@ impl Simulation {
                     crate::rules::AttackPath::Laser { damage_multipliers }
                         if rules.damage_rate > 0.0 =>
                     {
-                        actor.stats.ramped_laser_damage(
-                            actor.rules.attack.base_damage,
-                            damage_multipliers,
-                            (rules.damage_rate, 0),
-                            (0, UnitDomain::Ground),
-                            true,
-                        )
+                        self.skill_damage_stats(skill_ref, 0)
+                            .expect("the layout verified the extra damage corrections")
+                            .ramped_laser_damage(
+                                actor.rules.attack.base_damage,
+                                damage_multipliers,
+                                (rules.damage_rate, 0),
+                                (0, UnitDomain::Ground),
+                                true,
+                            )
                     }
                     _ => self
                         .extra_skill_damage(actor, &actor.skills.extras[index], skill_ref, None)
