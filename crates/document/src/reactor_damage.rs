@@ -1,17 +1,17 @@
 //! What a fight's survivors take off the other side's reactor core.
 //!
 //! [`BuildCatalog`] carries per-unit scores and `constants.reactor_score_rates`.
-//! `docs/rules/reactor_damage.md` states the rule: each unit
-//! alive when a fight ends scores its row's value at its level, cut by a rate
-//! for each way it did not come from its own side's formations, and every side
-//! that scores takes its score off every other side's core.
+//! Each unit alive when a fight ends scores its row's value at its level,
+//! scaled by a rate for each way it did not come from its own side's
+//! formations, and every side that scores takes its score off every other
+//! side's core.
 
 use std::collections::BTreeMap;
 
 use crate::CompiledCatalog;
 use crate::build_catalog::BuildCatalog;
 
-/// `FPoint`'s one.
+/// Q32.32 unit value (`1.0`).
 const ONE: i64 = 1 << 32;
 
 pub(crate) struct Table {
@@ -45,7 +45,7 @@ impl Table {
             .get(&unit.unit_type)
             .ok_or_else(|| format!("unit type {} has no score", unit.unit_type))?;
         let value = match unit.level {
-            // `MechExpData.GetData` reads past the last level as the last.
+            // Levels past the end of the table clamp to the last entry.
             Some(level) => {
                 let at = usize::try_from(level.max(1) - 1).unwrap_or(0);
                 row[at.min(row.len() - 1)]
@@ -93,8 +93,8 @@ pub struct Survivor {
     /// Its level, when it is known. A unit whose row scores every level alike
     /// needs none.
     pub level: Option<i32>,
-    /// Whether it was not deployed from its side's own formations: summoned,
-    /// produced or spawned, which is any `MechCreateType` but the default.
+    /// Whether it was not deployed from its side's own formations (summoned,
+    /// produced, or spawned rather than originally deployed).
     pub support: bool,
     /// Whether it has been reborn in this fight.
     pub reborn: bool,
@@ -102,8 +102,8 @@ pub struct Survivor {
     pub team_changed: bool,
 }
 
-/// `FightMech.GetScore`: the unit's row at its level, times the rate of each
-/// way it did not come from its side's formations, floored.
+/// Evaluates one surviving unit's reactor score: its level row multiplied by
+/// each non-standard provenance rate, floored.
 ///
 /// # Errors
 ///
@@ -113,7 +113,7 @@ pub fn score(unit: Survivor) -> Result<i64, String> {
     CompiledCatalog::with_current(|catalog| catalog.reactor_damage.score(unit))
 }
 
-/// `FPoint` multiplication.
+/// Q32.32 fixed-point multiplication.
 fn multiply(left: i64, right: i64) -> i64 {
     i64::try_from((i128::from(left) * i128::from(right)) >> 32).unwrap_or(i64::MAX)
 }
@@ -127,9 +127,8 @@ pub fn side_score(survivors: impl IntoIterator<Item = Survivor>) -> Result<i64, 
     survivors.into_iter().map(score).sum()
 }
 
-/// `TeamScoreCalculatorReduce.Perform` over two sides: each side that scores
-/// takes its score off the other's core. Answers the damage blue's core and
-/// red's core take, given blue's score and red's.
+/// Computes reactor core damage across two sides: each side that scores
+/// deals its score to the opposing core. Returns `(blue_damage, red_damage)`.
 #[must_use]
 pub const fn damage(blue: i64, red: i64) -> (i64, i64) {
     (

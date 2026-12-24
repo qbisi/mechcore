@@ -3,12 +3,12 @@
 //! The opening is the one part of a match that no action records and no
 //! snapshot carries: a replay stores the combination taken and not the three
 //! refused. It is not lost, though. The deal is drawn from the match's
-//! reinforcement stream, which is seeded from `BattleInfo.SystemSeed`, so the
-//! four combinations are a function of a number the document already holds.
+//! reinforcement stream, which is seeded from the match seed, so the four
+//! combinations are a deterministic function of a number the document already
+//! holds.
 //!
-//! `docs/rules/opening.md` pins the deal parameters and their arithmetic to
-//! the build. Initialization advances the reinforcement stream explicitly;
-//! map constructions use a separate stream seeded with the same match seed.
+//! Initialization advances the reinforcement stream explicitly; map
+//! constructions use a separate stream seeded with the same match seed.
 
 use crate::build_catalog::BuildCatalog;
 use crate::economy::{Economy, OpeningKind};
@@ -19,9 +19,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// How many combinations a side is dealt.
 ///
-/// The build's `AdvanceTeamSetting.chooseCount` is 4.
-/// `CalculateChooseCount` caps it by the available teams and specialists per
-/// player; neither cap binds for the standard 1v1 pools.
+/// The standard 1v1 opening deals 4 choices per seat, capped by the available
+/// advance teams and specialists per player.
 pub const CHOOSE_COUNT: usize = 4;
 
 /// `RandAdvance`'s `diffUnitLimit` under this mode's match setting.
@@ -212,7 +211,7 @@ fn deal_from_pools(pools: &Pools, stream: &mut Stream) -> Result<Deal, String> {
     Ok(Deal { blue, red })
 }
 
-/// One `ReinforcePool.RandAdvance` call: the combinations one side is dealt.
+/// Deals the opening combinations offered to one side.
 ///
 /// Both pools are sorted on entry and drawn by a partial Fisher-Yates, so the
 /// `i`th pick is the `i`th offer. The team half is refused and redrawn until it
@@ -473,9 +472,8 @@ pub fn maps() -> Result<Vec<i32>, String> {
 /// The reactor core a seat starts a match on `map_id` with, before its
 /// opening moves it.
 ///
-/// This is `MatchSetting.GetReactorCore`, which reads the map's
-/// `reactorCores` by seat and gives every seat the first entry when the list
-/// holds fewer than two. `seat` is 0 for blue and 1 for red.
+/// Reads the map's `reactor_cores` by seat and falls back to the first entry
+/// when the list holds fewer than two. `seat` is 0 for blue and 1 for red.
 ///
 /// # Errors
 /// Refuses a map without a supported opening, or a seat the list cannot name.

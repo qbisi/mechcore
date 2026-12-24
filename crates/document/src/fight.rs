@@ -5,10 +5,9 @@
 //! trajectory pins (`ticks`, `hash`). [`project`] extracts the pure layout;
 //! [`parse_yaml`] validates that layout, the outcome invariants, and trajectory.
 
+use crate::ContraptionKind;
 use crate::compile::compile_layout;
-use crate::layout::{
-    BattleSkillEntry, Layout, SHIELD_AIRDROP_SKILL, STICKY_OIL_BOMB_SKILL, Side, Standing,
-};
+use crate::layout::{BattleSkillEntry, Layout, Side, Standing};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -2006,8 +2005,10 @@ fn expected_shield_count(layout_side: &Side) -> usize {
     let contraptions = layout_side
         .contraptions
         .iter()
-        .filter(|c| c.type_name == "shield")
+        .filter(|c| crate::catalog::contraption_kind(&c.type_name) == Some(ContraptionKind::Shield))
         .count();
+    let standing_shield_id =
+        crate::CompiledCatalog::with_current(crate::CompiledCatalog::standing_shield_skill);
     let skills = layout_side
         .battle_skills
         .iter()
@@ -2017,7 +2018,7 @@ fn expected_shield_count(layout_side: &Side) -> usize {
                     entry,
                     BattleSkillEntry::Release(r)
                         if crate::catalog::resolve_battle_skill_type(&r.type_name)
-                            .is_some_and(|spec| spec.commander_skill_id == SHIELD_AIRDROP_SKILL)
+                            .is_some_and(|spec| spec.commander_skill_id == standing_shield_id)
                 )
         })
         .count();
@@ -2030,6 +2031,13 @@ fn validate_outcome_shields(
     shields: &[ShieldOutcome],
     expanded: bool,
 ) -> Result<(), String> {
+    let (standing_shield_id, standing_shield_name) =
+        crate::CompiledCatalog::with_current(|catalog| {
+            (
+                catalog.standing_shield_skill(),
+                catalog.standing_shield_skill_name(),
+            )
+        });
     let mut seen_contraptions = BTreeSet::new();
     let mut seen_skills = BTreeSet::new();
     for shield in shields {
@@ -2045,10 +2053,11 @@ fn validate_outcome_shields(
                         "outcome.{side_name}.shields duplicates contraption index {index}"
                     ));
                 }
-                let valid = layout_side
-                    .contraptions
-                    .iter()
-                    .any(|c| c.index == index && c.type_name == "shield");
+                let valid = layout_side.contraptions.iter().any(|c| {
+                    c.index == index
+                        && crate::catalog::contraption_kind(&c.type_name)
+                            == Some(ContraptionKind::Shield)
+                });
                 if !valid {
                     return Err(format!(
                         "outcome.{side_name}.shields contraption index {index} is not a shield"
@@ -2070,15 +2079,14 @@ fn validate_outcome_shields(
                 match layout_side.battle_skills.get(ordinal) {
                     Some(BattleSkillEntry::Standing(Standing::Shield { .. })) => true,
                     Some(BattleSkillEntry::Release(r))
-                        if crate::catalog::resolve_battle_skill_type(&r.type_name).is_some_and(
-                            |spec| spec.commander_skill_id == SHIELD_AIRDROP_SKILL,
-                        ) =>
+                        if crate::catalog::resolve_battle_skill_type(&r.type_name)
+                            .is_some_and(|spec| spec.commander_skill_id == standing_shield_id) =>
                     {
                         false
                     }
                     _ => {
                         return Err(format!(
-                            "outcome.{side_name}.shields battle_skill ordinal {ordinal} is not a shield_airdrop"
+                            "outcome.{side_name}.shields battle_skill ordinal {ordinal} is not a {standing_shield_name}"
                         ));
                     }
                 }
@@ -2095,7 +2103,7 @@ fn validate_outcome_shields(
                 || (st.destroyed_tick.is_some() && st.energy != 0);
             let invalid_energy = st.max_energy < 0 || st.energy < 0 || st.energy > st.max_energy;
             let invalid_lifecycle = if st.max_energy == 0 {
-                // Only an unlanded `shield_airdrop` release can end with zero max_energy.
+                // Only an unlanded standing-shield release can end with zero max_energy.
                 is_standing_shield
                     || shield.retained
                     || st.energy != 0
@@ -2133,7 +2141,7 @@ fn validate_outcome_interceptors(
         side_name,
         layout_side,
         "interceptors",
-        "interceptor",
+        ContraptionKind::Interceptor,
         interceptors.iter().map(|i| i.index),
     )?;
     if !expanded {
@@ -2142,7 +2150,9 @@ fn validate_outcome_interceptors(
     let expected = layout_side
         .contraptions
         .iter()
-        .filter(|c| c.type_name == "interceptor")
+        .filter(|c| {
+            crate::catalog::contraption_kind(&c.type_name) == Some(ContraptionKind::Interceptor)
+        })
         .count();
     if interceptors.len() != expected {
         return Err(format!(
@@ -2200,10 +2210,11 @@ fn validate_missile_target(
         MissileTarget::Construction(c_idx) => {
             opp_layout.constructions.iter().any(|c| c.index == *c_idx)
         }
-        MissileTarget::Interceptor(i_idx) => opp_layout
-            .contraptions
-            .iter()
-            .any(|c| c.index == *i_idx && c.type_name == "interceptor"),
+        MissileTarget::Interceptor(i_idx) => opp_layout.contraptions.iter().any(|c| {
+            c.index == *i_idx
+                && crate::catalog::contraption_kind(&c.type_name)
+                    == Some(ContraptionKind::Interceptor)
+        }),
         MissileTarget::Dynamic(name) => crate::catalog::is_known_unit_name(name),
     };
     if !valid {
@@ -2225,7 +2236,7 @@ fn validate_outcome_missiles(
         side_name,
         layout_side,
         "missiles",
-        "missile",
+        ContraptionKind::Missile,
         missiles.iter().map(|m| m.index),
     )?;
     if !expanded {
@@ -2234,7 +2245,9 @@ fn validate_outcome_missiles(
     let expected = layout_side
         .contraptions
         .iter()
-        .filter(|c| c.type_name == "missile")
+        .filter(|c| {
+            crate::catalog::contraption_kind(&c.type_name) == Some(ContraptionKind::Missile)
+        })
         .count();
     if missiles.len() != expected {
         return Err(format!(
@@ -2302,7 +2315,7 @@ fn validate_outcome_contraption_kind(
     side_name: &str,
     layout_side: &Side,
     field: &str,
-    expected_type: &str,
+    expected_kind: ContraptionKind,
     indices: impl Iterator<Item = i32>,
 ) -> Result<(), String> {
     let mut seen = BTreeSet::new();
@@ -2312,13 +2325,14 @@ fn validate_outcome_contraption_kind(
                 "outcome.{side_name}.{field} duplicates index {index}"
             ));
         }
-        let valid = layout_side
-            .contraptions
-            .iter()
-            .any(|c| c.index == index && c.type_name == expected_type);
+        let valid = layout_side.contraptions.iter().any(|c| {
+            c.index == index
+                && crate::catalog::contraption_kind(&c.type_name) == Some(expected_kind)
+        });
         if !valid {
             return Err(format!(
-                "outcome.{side_name}.{field} index {index} is not a {expected_type}"
+                "outcome.{side_name}.{field} index {index} is not a {}",
+                expected_kind.label()
             ));
         }
     }
@@ -2331,6 +2345,12 @@ fn validate_outcome_oils(
     oils: &[OilOutcome],
     expanded: bool,
 ) -> Result<(), String> {
+    let (standing_oil_id, standing_oil_name) = crate::CompiledCatalog::with_current(|catalog| {
+        (
+            catalog.standing_oil_skill(),
+            catalog.standing_oil_skill_name(),
+        )
+    });
     let mut seen = BTreeSet::new();
     for oil in oils {
         if !seen.insert(oil.ordinal) {
@@ -2347,12 +2367,12 @@ fn validate_outcome_oils(
                     entry,
                     BattleSkillEntry::Release(r)
                         if crate::catalog::resolve_battle_skill_type(&r.type_name)
-                            .is_some_and(|spec| spec.commander_skill_id == STICKY_OIL_BOMB_SKILL)
+                            .is_some_and(|spec| spec.commander_skill_id == standing_oil_id)
                 )
             });
         if !valid {
             return Err(format!(
-                "outcome.{side_name}.oils ordinal {} is not a sticky_oil_bomb release",
+                "outcome.{side_name}.oils ordinal {} is not a {standing_oil_name} release",
                 oil.ordinal
             ));
         }
@@ -2376,13 +2396,13 @@ fn validate_outcome_oils(
                     entry,
                     BattleSkillEntry::Release(r)
                         if crate::catalog::resolve_battle_skill_type(&r.type_name)
-                            .is_some_and(|spec| spec.commander_skill_id == STICKY_OIL_BOMB_SKILL)
+                            .is_some_and(|spec| spec.commander_skill_id == standing_oil_id)
                 )
             })
             .count();
         if oils.len() != expected {
             return Err(format!(
-                "outcome.{side_name}.oils count {} must match released sticky_oil_bomb count {expected}",
+                "outcome.{side_name}.oils count {} must match released {standing_oil_name} count {expected}",
                 oils.len()
             ));
         }

@@ -51,10 +51,10 @@ pub struct SidePlan {
     pub recovered: Vec<i32>,
     pub constructions: Vec<Placement>,
     pub contraptions: Vec<Placement>,
-    /// The Shield Airdrops earlier releases left standing, installed after
-    /// the contraptions.
+    /// The standing shields earlier releases left behind, installed after the
+    /// contraptions.
     pub standing_shields: Vec<Position>,
-    /// The Sticky Oil Bomb areas earlier releases left, installed after the
+    /// The standing oil areas earlier releases left behind, installed after the
     /// standing shields.
     pub standing_oil: Vec<OilArea>,
     /// This round's releases, in release order, installed last.
@@ -69,8 +69,6 @@ pub struct Plan {
     pub blue: SidePlan,
     pub red: SidePlan,
 }
-
-pub(crate) const SHIELD_RADIUS: i64 = 70;
 
 /// The map's bound, which a battle skill's map rule measures against.
 fn battlefield() -> crate::territory::Rect {
@@ -89,10 +87,6 @@ fn left_flank() -> crate::territory::Rect {
 fn right_flank() -> crate::territory::Rect {
     crate::territory::territory().right_flank
 }
-const OIL_TERRAIN_RADIUS: i64 = 30;
-const ENEMY_TOWER_X: [i64; 2] = [-140, 140];
-const ENEMY_TOWER_Y: i64 = 170;
-const ENEMY_TOWER_PROTECTION_RANGE: i64 = 140;
 
 impl Plan {
     #[must_use]
@@ -397,11 +391,9 @@ pub(crate) fn equipment_rows_from_catalog(
         .collect()
 }
 
-/// Whether a unit of `type_name` may wear item `equipment`, as
-/// `EquipmentManager.CanUseEquipment` asks besides a free slot: its card has
-/// to set `canAddEquipment` (`CardElement.CanAddEquipment`), and the item's
-/// own targets have to reach it (`UnitUtility.IsEffectTarget`). The game
-/// fights a unit it refuses one to without it.
+/// Whether a unit of `type_name` may wear item `equipment` besides having a
+/// free slot: its card must allow equipment and the item's own target filter
+/// must admit the unit.
 ///
 /// # Errors
 ///
@@ -685,9 +677,11 @@ fn compile_contraptions(
         })
 }
 
-/// A standing Shield Airdrop is an existing world object, not a release, so it
+/// A standing shield is an existing world object, not a release, so it
 /// only has to stand on the battlefield.
 fn compile_standing_shields(side_name: &str, shields: &[Position]) -> Result<(), String> {
+    let skill_name =
+        crate::CompiledCatalog::with_current(crate::CompiledCatalog::standing_shield_skill_name);
     for (shield_index, &position) in shields.iter().enumerate() {
         if !position_within(
             position,
@@ -697,7 +691,7 @@ fn compile_standing_shields(side_name: &str, shields: &[Position]) -> Result<(),
             battlefield().max_y,
         ) {
             return Err(format!(
-                "side {side_name} standing shield_airdrop[{shield_index}] center ({}, {}) is \
+                "side {side_name} standing {skill_name}[{shield_index}] center ({}, {}) is \
                  outside the battlefield",
                 position.x, position.y
             ));
@@ -706,13 +700,18 @@ fn compile_standing_shields(side_name: &str, shields: &[Position]) -> Result<(),
     Ok(())
 }
 
-/// A standing Sticky Oil Bomb area says where it is and how much of it is
-/// left; how wide each point is and how many points a release expands into
-/// are the skill's, which `docs/rules/battle_skill.md` carries.
+/// A standing oil area says where it is and how much of it is left; how wide
+/// each point is and how many points a release expands into come from the
+/// active catalog's standing oil skill specification.
 fn compile_standing_oil(side_name: &str, areas: &[OilArea]) -> Result<(), String> {
-    let radius = OIL_TERRAIN_RADIUS;
+    let (skill_name, radius) = crate::CompiledCatalog::with_current(|catalog| {
+        (
+            catalog.standing_oil_skill_name(),
+            catalog.standing_oil_radius(),
+        )
+    });
     for (area_index, area) in areas.iter().enumerate() {
-        let at = format!("side {side_name} standing sticky_oil_bomb[{area_index}]");
+        let at = format!("side {side_name} standing {skill_name}[{area_index}]");
         if area.control_points.len() != 2 {
             return Err(format!(
                 "{at} control_points must contain exactly two points"
@@ -740,8 +739,8 @@ fn compile_standing_oil(side_name: &str, areas: &[OilArea]) -> Result<(), String
     Ok(())
 }
 
-/// Checks a Sticky Oil Bomb area's `grid_rows`: which of the seven generated
-/// points survive, and each one's shield-clipped mask when it is not whole.
+/// Checks a standing oil area's `grid_rows`: which of the generated points
+/// survive, and each one's shield-clipped mask when it is not whole.
 pub(crate) fn validate_grid_rows(
     at: &str,
     grid_rows: &std::collections::BTreeMap<u32, Vec<u32>>,
@@ -811,7 +810,7 @@ fn compile_battle_skills(
 
 /// Checks a waypoint release against the native mouse-placement range.
 ///
-/// `MapVector(Vector3)` truncates each world coordinate towards zero after
+/// Integer grid quantization truncates each world coordinate towards zero after
 /// the client clamps it. Test the endpoint's truncation cell, so real
 /// recordings just beyond the nominal radius remain representable.
 ///
@@ -914,21 +913,22 @@ fn validate_battle_skill_positions(
     }
 
     if let Some(radius) = spec.tower_exclusion_radius {
-        let minimum_distance = ENEMY_TOWER_PROTECTION_RANGE + radius;
+        let minimum_distance = crate::territory::enemy_tower_protection_range() + radius;
         let minimum_distance_q32 = minimum_distance << 32;
+        let enemy_towers = crate::territory::enemy_towers_local();
         for &position in positions {
             let x = i64::from(position.x);
             let y = i64::from(position.y);
-            for &tower_x in &ENEMY_TOWER_X {
+            for (tower_x, tower_y) in enemy_towers {
                 let dx = x - tower_x;
-                let dy = y - ENEMY_TOWER_Y;
-                // `CommanderSkillManager.CanReleaseCommanderSkill` compares
-                // `FVector3.Distance`, whose `FPoint.RawSqrt` approximation
-                // also decides which side of the protection boundary wins.
+                let dy = y - tower_y;
+                // Fixed-point distance uses the fast Q32.32 square-root
+                // approximation, which decides which side of the protection
+                // boundary wins.
                 let distance_q32 = crate::fixed::fpcs_sqrt_fastest((dx * dx + dy * dy) << 32);
                 if distance_q32 <= minimum_distance_q32 {
                     return Err(format!(
-                        "side {side_name} battle skill type {type_name:?} at ({}, {}) must be more than {minimum_distance} m from enemy tower center ({tower_x}, {ENEMY_TOWER_Y})",
+                        "side {side_name} battle skill type {type_name:?} at ({}, {}) must be more than {minimum_distance} m from enemy tower center ({tower_x}, {tower_y})",
                         position.x, position.y
                     ));
                 }
@@ -1098,16 +1098,18 @@ pub(crate) fn validate_placement_footprints(
     placements: &[Placement],
 ) -> Result<(), String> {
     for placement in placements {
-        match placement.native {
-            NativeFormation::Contraption(10001) => {
-                validate_shield_position(side_name, placement)?;
-                continue;
+        if let NativeFormation::Contraption(id) = placement.native {
+            match crate::catalog::contraption_kind_from_id(id) {
+                Some(crate::ContraptionKind::Shield) => {
+                    validate_shield_position(side_name, placement, id)?;
+                    continue;
+                }
+                Some(crate::ContraptionKind::Missile) => {
+                    validate_missile_position(side_name, placement)?;
+                    continue;
+                }
+                Some(crate::ContraptionKind::Interceptor) | None => {}
             }
-            NativeFormation::Contraption(20001) => {
-                validate_missile_position(side_name, placement)?;
-                continue;
-            }
-            _ => {}
         }
         let (width, height) = placement_footprint(placement)
             .ok_or_else(|| missing_footprint(side_name, placement))?;
@@ -1195,16 +1197,25 @@ pub(crate) fn validate_placement_footprints(
     Ok(())
 }
 
-fn validate_shield_position(side_name: &str, placement: &Placement) -> Result<(), String> {
-    let min_x = deployment().min_x + SHIELD_RADIUS;
-    let max_x = deployment().max_x - SHIELD_RADIUS;
-    let min_y = deployment().min_y + SHIELD_RADIUS;
-    let max_y = deployment().max_y - SHIELD_RADIUS;
+fn validate_shield_position(
+    side_name: &str,
+    placement: &Placement,
+    contraption_id: i32,
+) -> Result<(), String> {
+    let shield_radius = crate::CompiledCatalog::with_current(|catalog| {
+        catalog
+            .contraption_shield_radius(contraption_id)
+            .unwrap_or_else(|| catalog.default_shield_radius())
+    });
+    let min_x = deployment().min_x + shield_radius;
+    let max_x = deployment().max_x - shield_radius;
+    let min_y = deployment().min_y + shield_radius;
+    let max_y = deployment().max_y - shield_radius;
     if position_within(placement.position, min_x, max_x, min_y, max_y) {
         Ok(())
     } else {
         Err(format!(
-            "side {side_name} placement type {:?} at ({}, {}) places its radius-{SHIELD_RADIUS} edge outside the own-side deployment boundary: center must be within x=[{min_x},{max_x}], y=[{min_y},{max_y}]",
+            "side {side_name} placement type {:?} at ({}, {}) places its radius-{shield_radius} edge outside the own-side deployment boundary: center must be within x=[{min_x},{max_x}], y=[{min_y},{max_y}]",
             placement.type_name, placement.position.x, placement.position.y
         ))
     }
@@ -1301,10 +1312,11 @@ pub(crate) fn validate_placement_collisions(blue: &SidePlan, red: &SidePlan) -> 
             }),
     );
 
+    let world_towers = crate::territory::world_towers();
     for (index, &(left_side, left, left_x, left_y)) in world.iter().enumerate() {
         let (left_width, left_height) =
             placement_footprint(left).ok_or_else(|| missing_footprint(left_side, left))?;
-        for ((tower_x, tower_y), tower) in crate::board::TOWERS {
+        for ((tower_x, tower_y), tower) in world_towers {
             let overlaps_x =
                 (left_x - tower_x).abs() * 2 < left_width + crate::board::TOWER_FOOTPRINT;
             let overlaps_y =
@@ -1337,11 +1349,12 @@ pub(crate) fn validate_placement_collisions(blue: &SidePlan, red: &SidePlan) -> 
     Ok(())
 }
 
-const fn participates_in_collision(placement: &Placement) -> bool {
-    !matches!(
-        placement.native,
-        NativeFormation::Contraption(10001 | 20001)
-    )
+fn participates_in_collision(placement: &Placement) -> bool {
+    match placement.native {
+        NativeFormation::Contraption(id) => crate::catalog::contraption_kind_from_id(id)
+            .is_none_or(crate::ContraptionKind::participates_in_deployment_collision),
+        NativeFormation::Unit(_) | NativeFormation::Construction(_) => true,
+    }
 }
 
 fn missing_footprint(side_name: &str, placement: &Placement) -> String {

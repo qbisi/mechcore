@@ -23,10 +23,10 @@ impl Drop for ActiveCatalogGuard {
     }
 }
 
-pub use crate::build_catalog::{AliasesCatalog, SemanticBindings};
+pub use crate::build_catalog::{AliasesCatalog, ContraptionKind, SemanticBindings};
 use crate::build_catalog::{
     BattleSkillMapRuleSpec, BattleSkillShapeSpec, BuildCatalog, CommanderSkillEffectSpec,
-    ContraptionSpec,
+    ContraptionSpec, UnitDomain,
 };
 use crate::catalog::{BattleSkillMapRule, BattleSkillShape, BattleSkillSpec, NativeFormation};
 use crate::compile::EquipmentRow;
@@ -74,7 +74,51 @@ pub struct ConstructionCatalogEntry {
 pub struct ContraptionCatalogEntry {
     pub id: i32,
     pub name: String,
+    pub kind: ContraptionKind,
     pub footprint: Option<(i64, i64)>,
+    pub shield_radius: Option<i64>,
+}
+
+/// One technology and owning unit whose activation order relative to flank
+/// deployment affects runtime initialization.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InitOrderTech {
+    pub tech_id: i32,
+    pub tech_name: String,
+    pub unit_slug: String,
+    pub unit_label: String,
+}
+
+/// An air-to-ground domain-switching technology paired with an extra-weapon
+/// technology on the same air unit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LandedExtraWeaponPair {
+    pub land_tech_id: i32,
+    pub land_tech_name: String,
+    pub extra_weapon_tech_id: i32,
+    pub extra_weapon_tech_name: String,
+    pub unit_slug: String,
+    pub unit_label: String,
+}
+
+/// Generic initialization-order sensitivity metadata derived from catalog
+/// unit, technology, and officer effect fields.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct InitOrderMetadata {
+    /// Cloak technologies whose activation order relative to flank deployment
+    /// affects travelling formations.
+    pub cloak_techs: Vec<InitOrderTech>,
+    /// Ground-to-air domain-switching technologies whose travelling life
+    /// corrections depend on research order when paired with air officers.
+    pub ground_to_air_techs: Vec<InitOrderTech>,
+    /// Terrain-clearing technologies whose activation order relative to flank
+    /// deployment affects travelling formations.
+    pub terrain_clear_techs: Vec<InitOrderTech>,
+    /// Air-to-ground + extra-weapon technology pairs on the same air unit
+    /// whose research order interacts with air-unit officers.
+    pub landed_extra_weapon_pairs: Vec<LandedExtraWeaponPair>,
+    /// Officers whose combat effect targets air units (`mech_type == 1`).
+    pub air_officers: Vec<(i32, String)>,
 }
 
 /// One choice in the top HUD Energy Tower or Research Center card list.
@@ -620,6 +664,8 @@ impl CompiledCatalog {
         let mut contraptions = BTreeMap::new();
         let mut contraptions_by_id = BTreeMap::new();
         for (name, spec) in &raw.contraptions {
+            let kind = spec.kind();
+            let shield_radius = spec.shield_radius_metres();
             let (id, footprint) = match spec {
                 ContraptionSpec::Shield { id, footprint, .. }
                 | ContraptionSpec::Missile { id, footprint, .. }
@@ -633,7 +679,9 @@ impl CompiledCatalog {
                 ContraptionCatalogEntry {
                     id,
                     name: name.clone(),
+                    kind,
                     footprint,
+                    shield_radius,
                 },
             );
         }
@@ -730,7 +778,7 @@ impl CompiledCatalog {
                     id: skill.id,
                     geometry,
                     radius_q32: *effect_range,
-                    // CS_SupportUnit.GetCountDownEffectLifeTime adds APPEAR_DURATION (1s = 1 << 32).
+                    // Support-unit countdown adds the 1 s appear duration (1 << 32).
                     start_time_q32: *start_time + (1_i64 << 32),
                     interval_time_q32: 0,
                     count: 1,
@@ -981,6 +1029,35 @@ impl CompiledCatalog {
         self.contraptions_by_id.get(&id).map(String::as_str)
     }
 
+    /// Resolves a contraption type name to its semantic [`ContraptionKind`].
+    #[must_use]
+    pub fn contraption_kind(&self, type_name: &str) -> Option<ContraptionKind> {
+        self.contraptions.get(type_name).map(|entry| entry.kind)
+    }
+
+    /// Resolves a native contraption type ID to its semantic [`ContraptionKind`].
+    #[must_use]
+    pub fn contraption_kind_from_id(&self, id: i32) -> Option<ContraptionKind> {
+        let name = self.contraptions_by_id.get(&id)?;
+        self.contraptions.get(name).map(|entry| entry.kind)
+    }
+
+    /// Returns the shield radius in whole metres for a shield contraption ID.
+    #[must_use]
+    pub fn contraption_shield_radius(&self, id: i32) -> Option<i64> {
+        let name = self.contraptions_by_id.get(&id)?;
+        self.contraptions.get(name)?.shield_radius
+    }
+
+    /// Returns the shield radius in whole metres for the pack's shield contraption.
+    #[must_use]
+    pub fn default_shield_radius(&self) -> i64 {
+        self.contraptions
+            .values()
+            .find_map(|entry| entry.shield_radius)
+            .unwrap_or(70)
+    }
+
     /// Resolves a contraption type name to its formation spec.
     #[must_use]
     pub(crate) fn resolve_contraption_type(
@@ -1086,13 +1163,19 @@ impl CompiledCatalog {
         self.bindings.mass_recruit_skills.contains(&skill_id)
     }
 
-    /// Per-round unit purchase allowance delta granted by an officer
-    /// (`OfficerData.shopBuyCount`), or 0 when the officer does not change it.
+    /// Per-round unit purchase allowance delta granted by an officer, or 0
+    /// when the officer does not change it.
     #[must_use]
     pub fn officer_shop_buy_count(&self, officer_id: i32) -> i32 {
         self.economy
             .officer(officer_id)
             .map_or(0, |officer| officer.shop_buy_count)
+    }
+
+    /// Energy tower skill IDs whose combat effects are visible to fights.
+    #[must_use]
+    pub fn fight_visible_energy_tower_skills(&self) -> &[i32] {
+        &self.bindings.fight_visible_energy_tower_skills
     }
 
     /// Whether an energy tower skill has combat-visible effects.
@@ -1103,7 +1186,78 @@ impl CompiledCatalog {
             .contains(&skill_id)
     }
 
+    /// Commander skill ID for standing battlefield shield airdrops.
+    #[must_use]
+    pub const fn standing_shield_skill(&self) -> i32 {
+        self.bindings.standing_shield_skill
+    }
+
+    /// Commander skill ID for standing battlefield oil pools.
+    #[must_use]
+    pub const fn standing_oil_skill(&self) -> i32 {
+        self.bindings.standing_oil_skill
+    }
+
+    /// Whether `skill_id` is the pack's standing shield skill.
+    #[must_use]
+    pub const fn is_standing_shield_skill(&self, skill_id: i32) -> bool {
+        skill_id == self.bindings.standing_shield_skill
+    }
+
+    /// Whether `skill_id` is the pack's standing oil skill.
+    #[must_use]
+    pub const fn is_standing_oil_skill(&self, skill_id: i32) -> bool {
+        skill_id == self.bindings.standing_oil_skill
+    }
+
+    /// Layout name of the pack's standing shield skill.
+    #[must_use]
+    pub fn standing_shield_skill_name(&self) -> String {
+        self.battle_skill_type_from_id(self.bindings.standing_shield_skill)
+            .map_or_else(
+                || self.bindings.standing_shield_skill.to_string(),
+                str::to_owned,
+            )
+    }
+
+    /// Layout name of the pack's standing oil skill.
+    #[must_use]
+    pub fn standing_oil_skill_name(&self) -> String {
+        self.battle_skill_type_from_id(self.bindings.standing_oil_skill)
+            .map_or_else(
+                || self.bindings.standing_oil_skill.to_string(),
+                str::to_owned,
+            )
+    }
+
+    /// Radius in whole metres of a single standing oil terrain point.
+    #[must_use]
+    pub fn standing_oil_radius(&self) -> i64 {
+        self.raw
+            .commander_skills
+            .values()
+            .find(|skill| skill.id == self.bindings.standing_oil_skill)
+            .and_then(|skill| match &skill.effect {
+                CommanderSkillEffectSpec::Terrain {
+                    sub_effect_range, ..
+                } if *sub_effect_range > 0 => Some(*sub_effect_range >> 32),
+                _ => skill.deployment.map(|dep| match dep.shape {
+                    BattleSkillShapeSpec::Line { width }
+                    | BattleSkillShapeSpec::Path { width, .. } => width,
+                    BattleSkillShapeSpec::Circle { radius }
+                    | BattleSkillShapeSpec::RandomCircle { radius, .. } => radius,
+                }),
+            })
+            .unwrap_or(30)
+    }
+
     // ---- Sub-table accessors ----
+
+    /// Default map ID for layouts that omit `map_id`.
+    #[must_use]
+    pub const fn default_map_id(&self) -> i32 {
+        self.territory.default_map_id
+    }
 
     /// Standard 1v1 territory geometry.
     #[must_use]
@@ -1111,7 +1265,31 @@ impl CompiledCatalog {
         &self.territory.territory
     }
 
-    /// Unit target category used by `IsEffectTarget` checks.
+    /// Own-side fixed tower centres in side-local metres.
+    #[must_use]
+    pub const fn own_towers_local(&self) -> [(i64, i64); crate::layout::TOWER_COUNT] {
+        self.territory.own_towers
+    }
+
+    /// Opposing-side fixed tower centres in side-local metres.
+    #[must_use]
+    pub const fn enemy_towers_local(&self) -> [(i64, i64); crate::layout::TOWER_COUNT] {
+        self.territory.enemy_towers
+    }
+
+    /// Base enemy tower protection radius in metres for tower-excluded skills.
+    #[must_use]
+    pub const fn enemy_tower_protection_range(&self) -> i64 {
+        self.territory.enemy_tower_protection_range
+    }
+
+    /// Generic initialization-order sensitivity rules derived from catalog effects.
+    #[must_use]
+    pub const fn init_order(&self) -> &InitOrderMetadata {
+        &self.economy.init_order
+    }
+
+    /// Unit target category used by target-filter checks.
     #[must_use]
     pub fn unit_category(&self, type_name: &str) -> Option<Category<'_>> {
         self.unit_categories
@@ -1291,6 +1469,93 @@ pub fn catalog_json(build: Option<&str>) -> Result<serde_json::Value, String> {
     catalog.export_json()
 }
 
+pub(crate) fn build_init_order_metadata(raw: &BuildCatalog) -> InitOrderMetadata {
+    let mut meta = InitOrderMetadata::default();
+    for (unit_slug, tech_map) in &raw.technologies {
+        let Some(unit) = raw.units.get(unit_slug) else {
+            continue;
+        };
+        let unit_label = unit
+            .localization
+            .as_ref()
+            .map(|loc| loc.en.as_str())
+            .filter(|en| !en.is_empty())
+            .unwrap_or(unit_slug.as_str())
+            .to_owned();
+        let mut air_to_ground: Vec<(i32, String)> = Vec::new();
+        let mut extra_weapons: Vec<(i32, String)> = Vec::new();
+
+        for tech in tech_map.values() {
+            match tech.effect.kind.as_str() {
+                "moveAbilityDynamicTechDatas" if tech.effect.cloak_delay > 0 => {
+                    meta.cloak_techs.push(InitOrderTech {
+                        tech_id: tech.id,
+                        tech_name: tech.name.clone(),
+                        unit_slug: unit_slug.clone(),
+                        unit_label: unit_label.clone(),
+                    });
+                }
+                "flyTechDatas" => match unit.domain {
+                    UnitDomain::Ground => {
+                        meta.ground_to_air_techs.push(InitOrderTech {
+                            tech_id: tech.id,
+                            tech_name: tech.name.clone(),
+                            unit_slug: unit_slug.clone(),
+                            unit_label: unit_label.clone(),
+                        });
+                    }
+                    UnitDomain::Air => {
+                        air_to_ground.push((tech.id, tech.name.clone()));
+                    }
+                },
+                "clearRangeItemTechDatas" => {
+                    meta.terrain_clear_techs.push(InitOrderTech {
+                        tech_id: tech.id,
+                        tech_name: tech.name.clone(),
+                        unit_slug: unit_slug.clone(),
+                        unit_label: unit_label.clone(),
+                    });
+                }
+                "extraWeaponTechnologies" if unit.domain == UnitDomain::Air => {
+                    extra_weapons.push((tech.id, tech.name.clone()));
+                }
+                _ => {}
+            }
+        }
+        air_to_ground.sort_by_key(|(id, _)| *id);
+        extra_weapons.sort_by_key(|(id, _)| *id);
+        for (land_tech_id, land_tech_name) in &air_to_ground {
+            for (extra_weapon_tech_id, extra_weapon_tech_name) in &extra_weapons {
+                meta.landed_extra_weapon_pairs.push(LandedExtraWeaponPair {
+                    land_tech_id: *land_tech_id,
+                    land_tech_name: land_tech_name.clone(),
+                    extra_weapon_tech_id: *extra_weapon_tech_id,
+                    extra_weapon_tech_name: extra_weapon_tech_name.clone(),
+                    unit_slug: unit_slug.clone(),
+                    unit_label: unit_label.clone(),
+                });
+            }
+        }
+    }
+    meta.cloak_techs.sort_by_key(|entry| entry.tech_id);
+    meta.ground_to_air_techs.sort_by_key(|entry| entry.tech_id);
+    meta.terrain_clear_techs.sort_by_key(|entry| entry.tech_id);
+    meta.landed_extra_weapon_pairs
+        .sort_by_key(|entry| (entry.land_tech_id, entry.extra_weapon_tech_id));
+
+    for officer in raw.officers.values() {
+        if officer
+            .effect
+            .as_ref()
+            .is_some_and(|effect| effect.mech_type == 1)
+        {
+            meta.air_officers.push((officer.id, officer.name.clone()));
+        }
+    }
+    meta.air_officers.sort_by_key(|(id, _)| *id);
+    meta
+}
+
 #[cfg(test)]
 mod reference_pack_tests {
     use super::*;
@@ -1374,6 +1639,101 @@ red:
         assert!(catalog.opening_reactor_core(maps[0], 0).is_ok());
         assert!(catalog.opening_max_round(maps[0]).is_ok());
     }
+
+    #[test]
+    fn reference_pack_map_towers_contraptions_and_standing_bindings() {
+        let catalog = CompiledCatalog::test_reference();
+        assert_eq!(catalog.default_map_id(), 1021);
+        assert_eq!(catalog.own_towers_local(), [(-140, -170), (140, -170)]);
+        assert_eq!(catalog.enemy_towers_local(), [(-140, 170), (140, 170)]);
+        assert_eq!(catalog.enemy_tower_protection_range(), 140);
+        assert_eq!(
+            catalog.contraption_kind("shield"),
+            Some(ContraptionKind::Shield)
+        );
+        assert_eq!(
+            catalog.contraption_kind("missile"),
+            Some(ContraptionKind::Missile)
+        );
+        assert_eq!(
+            catalog.contraption_kind("interceptor"),
+            Some(ContraptionKind::Interceptor)
+        );
+        assert_eq!(catalog.default_shield_radius(), 70);
+        assert_eq!(catalog.standing_shield_skill_name(), "shield_drop");
+        assert_eq!(catalog.standing_oil_skill_name(), "oil_drop");
+        CompiledCatalog::scope(catalog, || {
+            let shield = crate::Standing::Shield {
+                position: crate::Position { x: 0, y: 0 },
+            };
+            let oil = crate::Standing::Oil(crate::OilArea {
+                control_points: vec![
+                    crate::Position { x: -30, y: 0 },
+                    crate::Position { x: 30, y: 0 },
+                ],
+                grid_rows: BTreeMap::new(),
+            });
+            assert_eq!(shield.skill_name(), "shield_drop");
+            assert_eq!(oil.skill_name(), "oil_drop");
+            assert!(
+                shield
+                    .require_skill(catalog.standing_shield_skill())
+                    .is_ok()
+            );
+            assert!(oil.require_skill(catalog.standing_oil_skill()).is_ok());
+            assert!(shield.require_skill(catalog.standing_oil_skill()).is_err());
+        });
+
+        // Layout normalization with standing entries must succeed without an
+        // active thread-local catalog scope (e.g. `Fight::normalized()`).
+        let unscoped = crate::Layout {
+            kind: crate::DocumentKind::Layout,
+            game_build: catalog.build.clone(),
+            map_id: Some(catalog.default_map_id()),
+            seed: Some(1),
+            round: 2,
+            blue: crate::Side {
+                officers: Vec::new(),
+                techs: Vec::new(),
+                blueprints: Vec::new(),
+                energy_tower_skills: Vec::new(),
+                tower_strengthen_levels: Vec::new(),
+                units: Vec::new(),
+                recovered: Vec::new(),
+                constructions: Vec::new(),
+                contraptions: Vec::new(),
+                battle_skills: vec![
+                    crate::BattleSkillEntry::Standing(crate::Standing::Oil(crate::OilArea {
+                        control_points: vec![
+                            crate::Position { x: -30, y: 0 },
+                            crate::Position { x: 30, y: 0 },
+                        ],
+                        grid_rows: BTreeMap::new(),
+                    })),
+                    crate::BattleSkillEntry::Standing(crate::Standing::Shield {
+                        position: crate::Position { x: 0, y: 0 },
+                    }),
+                ],
+            },
+            red: crate::Side {
+                officers: Vec::new(),
+                techs: Vec::new(),
+                blueprints: Vec::new(),
+                energy_tower_skills: Vec::new(),
+                tower_strengthen_levels: Vec::new(),
+                units: Vec::new(),
+                recovered: Vec::new(),
+                constructions: Vec::new(),
+                contraptions: Vec::new(),
+                battle_skills: Vec::new(),
+            },
+        };
+        let normalized = unscoped.normalized();
+        assert!(matches!(
+            normalized.blue.battle_skills[0],
+            crate::BattleSkillEntry::Standing(crate::Standing::Shield { .. })
+        ));
+    }
 }
 
 #[cfg(all(test, feature = "mechabellum-tests"))]
@@ -1397,6 +1757,12 @@ mod tests {
         assert_eq!(catalog.research_limit(29), 6);
         assert_eq!(catalog.research_limit(2002), 6);
         assert_eq!(catalog.research_limit(2), 4);
+        assert_eq!(catalog.default_map_id(), 1021);
+        assert_eq!(catalog.init_order().cloak_techs.len(), 1);
+        assert_eq!(catalog.init_order().ground_to_air_techs.len(), 1);
+        assert_eq!(catalog.init_order().terrain_clear_techs.len(), 1);
+        assert_eq!(catalog.init_order().landed_extra_weapon_pairs.len(), 1);
+        assert_eq!(catalog.init_order().air_officers.len(), 1);
     }
 
     #[test]

@@ -1,13 +1,12 @@
-//! Which units a row reaches: `UnitUtility.IsEffectTarget`.
+//! Which units a catalog row reaches by target filter.
 //!
-//! Officers, equipment, energy-tower skills and unit reinforcements all ask
-//! that one method, which switches on the row's `UnitEffectTargetType`. So a
-//! category means the same thing whichever table names it, and it is resolved
-//! here rather than by each table, for the simulator and the layout alike.
+//! Officers, equipment, energy-tower skills, and unit reinforcements all share
+//! this single target-filter classification so a category means the same thing
+//! across simulation and layout validation alike.
 
 use serde::{Deserialize, Serialize};
 
-/// `UnitType`: what a row targeting small, medium or huge units reads.
+/// Unit size class matched by small, medium, or huge target filters.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum UnitSize {
@@ -16,37 +15,35 @@ pub enum UnitSize {
     Huge,
 }
 
-/// What `IsEffectTarget` reads of a unit.
+/// Unit attributes read by target-filter evaluation.
 #[derive(Debug, Clone, Copy)]
 pub struct Category<'a> {
     pub type_name: &'a str,
-    /// The main skill's `SkillData.isMeleeAttack`.
+    /// Whether the unit's main attack is melee.
     pub melee: bool,
-    /// `IUnitStateEffect.GetUnitStateType`: whether it is a ground unit.
+    /// Whether the unit is currently in the ground domain.
     pub ground: bool,
     pub size: UnitSize,
 }
 
-/// A row's `UnitEffectTargetType`, for the categories this build resolves.
+/// Target filter category resolved from a catalog row's `mech_type`.
 #[derive(Debug, Clone)]
 pub enum Targets {
     /// `All` (0): every unit.
     Every,
     /// `Custom` (10): the units the row lists.
     Listed(Vec<String>),
-    /// `Air` (1): a unit that flies. The units such a row lists are the
-    /// flying types, and `IsEffectTarget` does not read them.
+    /// `Air` (1): a unit that flies. Listed names on an air row are ignored.
     Air,
-    /// `Melee` (3): a unit whose main skill's `isMeleeAttack` is set.
+    /// `Melee` (3): a unit whose main attack is melee.
     Melee,
-    /// `Ranged` (4): a unit whose main skill's `isMeleeAttack` is clear.
+    /// `Ranged` (4): a unit whose main attack is not melee.
     Ranged,
     /// `Ground` (2): a unit that does not fly.
     Ground,
-    /// `Small`, `Medium` and `Huge` (5 to 7): a unit of that `UnitType`.
+    /// `Small`, `Medium` and `Huge` (5 to 7): a unit of that [`UnitSize`].
     Size(UnitSize),
-    /// A row naming several categories: `IsEffectTarget` walks them and
-    /// reaches the unit only if every one does.
+    /// A row naming several categories: reaches the unit only if every one does.
     AllOf(Vec<Targets>),
     /// A category this build does not resolve, carrying what to say about it.
     Refused(String),
@@ -94,9 +91,8 @@ impl Targets {
         }
     }
 
-    /// Whether the category names a unit by whether it flies
-    /// (`IUnitStateEffect.GetUnitStateType`), which a technology that turns
-    /// its unit's domain changes in the fight.
+    /// Whether the category filters a unit by its air/ground domain, which a
+    /// domain-switching technology changes in the fight.
     #[must_use]
     pub fn by_domain(&self) -> bool {
         match self {
@@ -113,8 +109,7 @@ impl Targets {
 
     /// Whether the row writes onto this unit.
     ///
-    /// `IsEffectTarget` reads Melee and Ranged from the unit's main
-    /// `SkillData.isMeleeAttack`.
+    /// Melee and Ranged are read from the unit's main attack `melee` flag.
     ///
     /// # Errors
     ///

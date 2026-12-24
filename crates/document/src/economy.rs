@@ -60,6 +60,7 @@ pub struct Economy {
     reinforce_decline: i32,
     reinforce_levels: Vec<ReinforceLevel>,
     cooldowns: BTreeMap<i32, Cooldown>,
+    pub(crate) init_order: crate::compiled_catalog::InitOrderMetadata,
 }
 
 /// What an ordinary reinforcement card without a custom price costs at each level.
@@ -89,8 +90,7 @@ pub struct UnitPrice {
     pub upgrade_supply: i32,
     #[serde(default)]
     pub unlock_supply: i32,
-    /// `CardData.canAddEquipment`, which `CardElement.CanAddEquipment` reads
-    /// before any slot.
+    /// Whether units of this card may equip items.
     #[serde(default = "wears_equipment")]
     pub wears_equipment: bool,
 }
@@ -207,13 +207,12 @@ pub struct Officer {
     pub upgrade_supply: i32,
     /// The level a unit the officer covers arrives at when bought.
     ///
-    /// Elite Specialist recruits every unit at level 2 and Elite Crawler
-    /// recruits Crawlers at level 5. The levels are not free: buying pays the
-    /// unit's price plus one upgrade for each level above the first.
+    /// Bought levels are not free: purchasing pays the unit's base price plus
+    /// one upgrade for each level above the first.
     #[serde(default, skip_serializing_if = "is_zero_i32")]
     pub shop_unit_level: i32,
-    /// Change to each round's unit purchase limit (`OfficerData.shopBuyCount`):
-    /// Additional Deployment Slot adds 1, Mining Outpost removes 1.
+    /// Change to each round's unit purchase limit (positive adds extra buys,
+    /// negative reduces them).
     #[serde(default, skip_serializing_if = "is_zero_i32")]
     pub shop_buy_count: i32,
     #[serde(default, skip_serializing_if = "is_zero_i32")]
@@ -228,23 +227,17 @@ pub struct Officer {
     /// Equipment it hands out when it arrives.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub equipment: Vec<i32>,
-    /// `OfficerData.randomEquipment`: it hands out one of `equipment` each
-    /// time rather than all of it, drawn from the side's own stream.
+    /// When true, grants one random item from `equipment` drawn from the
+    /// side's own stream rather than all of them.
     #[serde(default, skip_serializing_if = "is_false")]
     pub random_equipment: bool,
-    /// The equipment slots it adds to every formation of its side,
-    /// `OfficerData.equipmentCountChangeValue`, which build 2.0 added: Equipment
-    /// Expansion adds one.
+    /// Extra equipment slots added to every formation of its side.
     #[serde(default, skip_serializing_if = "is_zero_i32")]
     pub equipment_slots: i32,
-    /// The rounds the officer hands out what it hands out.
+    /// The absolute rounds in which the officer delivers its scheduled grant.
     ///
-    /// Each is an absolute round rather than one counted from the officer's
-    /// arrival, and it is the round the officer's own description names:
-    /// Marksman Specialist reads "Get 1 Rank 3 Marksman squad(s) for free on
-    /// round 2" and states 2, while Rhino Specialist states 4. `OfficerData.activeRound` is a list from
-    /// build 2.0 on, and an officer hands out in every round it lists. Only an
-    /// officer with something to hand out states any.
+    /// Each entry is an absolute round number rather than an offset from the
+    /// officer's arrival; only officers with scheduled deliveries populate it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub active_round: Vec<i32>,
     /// A unit it unlocks and hands out a squad of.
@@ -496,6 +489,7 @@ impl Economy {
             reinforce_decline: econ.reinforce_decline,
             reinforce_levels: econ.reinforce_levels.clone(),
             cooldowns,
+            init_order: crate::compiled_catalog::build_init_order_metadata(raw),
         })
     }
 
@@ -609,8 +603,8 @@ impl Economy {
         self.officers.get(&officer)
     }
 
-    /// How many equipment a formation of a side holding `officers` can wear:
-    /// `CardElement.GetEquipmentSlotCount`, one plus what the officers add.
+    /// How many equipment items a formation of a side holding `officers` can
+    /// wear: one base slot plus whatever the active officers add.
     #[must_use]
     pub fn equipment_slots(&self, officers: &[i32]) -> usize {
         let added: i32 = officers
@@ -678,9 +672,7 @@ impl Economy {
 
     /// What declining the round's reinforcement pays back.
     ///
-    /// Declining is itself an item rather than the absence of one, which is
-    /// why it pays: `ReinforcementManager.GetGiveUpReinforce` hands back an
-    /// `AddSupplyReinforceItem`.
+    /// Declining grants a configured supply refund rather than an offer card.
     #[must_use]
     pub const fn reinforce_decline(&self) -> i32 {
         self.reinforce_decline

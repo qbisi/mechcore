@@ -327,7 +327,7 @@ fn round_to_int(value: i64) -> i64 {
     }
 }
 
-/// Native `GridBlockInt` cell template produced by `FightCacheData.GetGridBlockInt`.
+/// Integer terrain grid cell template for a circular area effect.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GridTemplate {
     pub position_x: i64,
@@ -358,7 +358,7 @@ impl GridTemplate {
     }
 }
 
-/// `GridBlockInt.CalculateGridDataForCheck`: lower-corner cell centre and lattice span.
+/// Computes lower-corner cell centre and lattice span for a circular terrain grid.
 #[must_use]
 pub fn grid_data((x, y, radius): (i64, i64, i64)) -> (i64, i64, usize) {
     let corner = |centre: i64| {
@@ -423,8 +423,8 @@ pub fn oil_circle_template_mask(radius_q32: i64) -> Result<Vec<u32>, String> {
     Ok(circle_grid_template(radius_q32)?.recorded_rows())
 }
 
-/// A Sticky Oil Bomb point's grid rows turned half a turn, which is how red's own frame
-/// holds what the world frame does.
+/// A standing oil point's grid rows turned half a turn, which is how red's own
+/// frame holds what the world frame does.
 #[must_use]
 pub fn rotate_oil_grid_rows(rows: &[u32]) -> Vec<u32> {
     rows.iter()

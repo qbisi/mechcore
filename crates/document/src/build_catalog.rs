@@ -325,7 +325,7 @@ pub struct GroundFireConstants {
     pub interval: i64,
 }
 
-/// Formation assist experience parameters (`ExpSystem`).
+/// Formation assist experience parameters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExperienceConstants {
@@ -399,7 +399,7 @@ pub struct LocalizedName {
 #[serde(deny_unknown_fields)]
 #[allow(
     clippy::struct_excessive_bools,
-    reason = "unit flags are independent attributes from MechData"
+    reason = "unit flags are independent attributes from unit catalog rows"
 )]
 pub struct UnitSpec {
     pub id: u32,
@@ -598,25 +598,23 @@ pub enum WeaponMode {
     Normal,
     Group,
     Standalone,
-    /// `WeaponMode.SideArm`: an extra skill that fires in turn with its unit's
+    /// Side-arm weapon mode: an extra skill that fires in turn with its unit's
     /// main skill, at what stands about the main skill's lock. It is one skill
-    /// of its weapons, as a normal row's is (`FightSkillFactory.Create` groups
-    /// only `Group`).
+    /// of its weapons, as a normal row's is (only `Group` weapons merge).
     SideArm,
 }
 
 impl WeaponMode {
     /// Whether an extra weapon row with this mode joins a unit's main skill
-    /// group (`FightSkillFactory.PrepareGroupedSkill`).
+    /// group.
     #[must_use]
     pub const fn joins_main_group(self, main_mode: Self) -> bool {
         matches!((self, main_mode), (Self::Group, Self::Group))
     }
 }
 
-/// One resolved slot in `FightMech.GetSkills()`, shared by both the simulator
-/// and the engine's timeline projection (`SkillManager.SortSkills` +
-/// `FightSkillFactory.PrepareGroupedSkill`).
+/// One resolved unit skill slot, shared by both the simulator and the engine's
+/// timeline projection.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ResolvedSkillSlot<'a> {
     pub slot: u16,
@@ -651,9 +649,8 @@ impl WeaponTopology {
 }
 
 impl UnitSpec {
-    /// Resolves the deterministic `FightMech.GetSkills()` slot table for this
-    /// unit under the researched technology set `techs`, mirroring
-    /// `SkillManager.SortSkills` and `FightSkillFactory.PrepareGroupedSkill`.
+    /// Resolves the deterministic skill slot table for this unit under the
+    /// researched technology set `techs`.
     #[must_use]
     pub fn resolve_skill_slots(
         &self,
@@ -1055,6 +1052,10 @@ pub struct TowerLevel {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MapsSpec {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_map_id: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enemy_tower_protection_range: Option<i64>,
     pub maps: BTreeMap<i32, String>,
     pub layouts: BTreeMap<String, String>,
     pub map_layouts: BTreeMap<String, Vec<PlayerTerritorySpec>>,
@@ -1118,7 +1119,7 @@ pub struct ConstructionSpec {
     pub skill: Option<ConstructionSkillRow>,
 }
 
-/// Raw `ConstructionData` row.
+/// Raw construction specification row.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[allow(
@@ -1164,6 +1165,33 @@ pub struct ConstructionSkillRow {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub name: String,
     pub attack: AttackConfig,
+}
+
+/// Semantic category of a deployable contraption.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ContraptionKind {
+    Shield,
+    Missile,
+    Interceptor,
+}
+
+impl ContraptionKind {
+    /// Whether contraptions of this category occupy deployment collision space
+    /// and align to the 10 m grid.
+    #[must_use]
+    pub const fn participates_in_deployment_collision(self) -> bool {
+        matches!(self, Self::Interceptor)
+    }
+
+    /// Neutral human-readable category label for diagnostics.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Shield => "shield",
+            Self::Missile => "missile",
+            Self::Interceptor => "interceptor",
+        }
+    }
 }
 
 /// Complete specification of a deployable contraption, tagged by `category`.
@@ -1224,6 +1252,28 @@ pub enum ContraptionSpec {
         rise: i64,
         judgment_probability: i64,
     },
+}
+
+impl ContraptionSpec {
+    /// Returns the typed semantic category of this contraption.
+    #[must_use]
+    pub const fn kind(&self) -> ContraptionKind {
+        match self {
+            Self::Shield { .. } => ContraptionKind::Shield,
+            Self::Missile { .. } => ContraptionKind::Missile,
+            Self::Interceptor { .. } => ContraptionKind::Interceptor,
+        }
+    }
+
+    /// Returns the shield radius in whole metres (converting from Q32.32) for
+    /// shield contraptions.
+    #[must_use]
+    pub const fn shield_radius_metres(&self) -> Option<i64> {
+        match self {
+            Self::Shield { radius, .. } => Some(*radius >> 32),
+            Self::Missile { .. } | Self::Interceptor { .. } => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1511,7 +1561,7 @@ pub struct TechnologySpec {
     pub effect: TechnologyEffectRow,
 }
 
-/// Lossless `TechnologyData` combat effect fields.
+/// Lossless technology combat effect fields.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[allow(
@@ -2119,7 +2169,7 @@ pub struct SupplyReinforcementOfficer {
     pub granted_supply: i32,
 }
 
-/// Lossless `OfficerData` combat effect fields.
+/// Lossless officer combat effect fields.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OfficerEffectRow {

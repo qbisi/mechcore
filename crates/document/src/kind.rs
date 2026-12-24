@@ -2,8 +2,8 @@
 //!
 //! A document's kind is always inferred from its raw content, never from a file
 //! name or extension: MCFR archives begin with the ZIP local file header,
-//! native GRBR replays begin with the .NET `BinaryFormatter` header, and YAML
-//! documents declare `kind: <kind>` in their first document segment.
+//! external binary replays begin with their 17-byte serialization header, and
+//! YAML documents declare `kind: <kind>` in their first document segment.
 
 use std::{
     fmt,
@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 /// A ZIP local file header, which opens every MCFR archive.
 pub const MCFR_HEADER: [u8; 4] = *b"PK\x03\x04";
 
-/// `BinaryFormatter`'s serialization header: record type 0, root id 1,
+/// External binary replay serialization header: record type 0, root id 1,
 /// header id -1, format version 1.0.
 pub const GRBR_HEADER: [u8; 17] = [
     0x00, 0x01, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -72,8 +72,8 @@ impl DocumentKind {
 ///
 /// # Errors
 ///
-/// Returns an error when `bytes` are neither an MCFR archive, a native GRBR
-/// replay, nor a YAML document naming a recognized `kind: <kind>`.
+/// Returns an error when `bytes` are neither an MCFR archive, an external
+/// binary replay, nor a YAML document naming a recognized `kind: <kind>`.
 pub fn identify(bytes: &[u8]) -> Result<DocumentKind, String> {
     if bytes.starts_with(&MCFR_HEADER) {
         return Ok(DocumentKind::Mcfr);

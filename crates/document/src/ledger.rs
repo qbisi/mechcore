@@ -91,15 +91,16 @@ impl<'a> Purse<'a> {
             .sum()
     }
 
-    /// `CardElement.GetBaseSupply`, retained as a formation's recovery value.
+    /// Base level-1 supply price after officer discounts, retained as a
+    /// formation's recovery value.
     pub(crate) fn buy(&self, unit: i32) -> Option<i32> {
         let price = self.economy.unit(unit)?.supply;
         Some((price + self.modifier(|officer| officer.unit_supply, Some(unit))).max(0))
     }
 
-    /// `CardElement.GetSupply`: `CardData.GetMoney` adds the unmodified
-    /// level costs before the purchase correction and the single floor.
-    /// Upgrade discounts belong to `GetUpgradeSupply`, not this shop price.
+    /// Actual shop purchase price at `level`: adds unmodified level costs
+    /// before the purchase discount and single zero floor. Upgrade discounts
+    /// apply to formation upgrades, not shop purchases.
     pub(crate) fn buy_at_level(&self, unit: i32, level: i32) -> Option<i32> {
         let row = self.economy.unit(unit)?;
         Some(
@@ -112,9 +113,8 @@ impl<'a> Purse<'a> {
 
     /// The level a bought unit arrives at, which an officer can raise.
     ///
-    /// Two officers that cover the same unit do not add their levels: Elite
-    /// Specialist recruits everything at 2 and Elite Crawler recruits Crawlers
-    /// at 5, and a side holding both buys a Crawler at 5 rather than at 6.
+    /// Multiple officers covering the same unit take the highest recruiting
+    /// level rather than summing their levels.
     pub(crate) fn shop_level(&self, unit: i32) -> i32 {
         let officers = self
             .officers
@@ -136,10 +136,9 @@ impl<'a> Purse<'a> {
         self.upgrade_wearing(unit, 0)
     }
 
-    /// `CardElement.GetUpgradeSupply`: the level's price plus every
-    /// `UpGradeSupplyChangeValue` the formation's data set holds, the side's
-    /// officers' and each item it wears, `worn`. The set sums them, two of
-    /// one item included, and the price is floored at zero once.
+    /// Level upgrade cost: base upgrade supply plus active officer modifiers
+    /// and each equipped item's upgrade discount (`worn`), summed and floored
+    /// at zero once.
     pub(crate) fn upgrade_wearing(&self, unit: i32, worn: i32) -> Option<i32> {
         let price = self.economy.unit(unit)?.upgrade_supply;
         Some((price + self.modifier(|officer| officer.upgrade_supply, Some(unit)) + worn).max(0))
@@ -147,13 +146,9 @@ impl<'a> Purse<'a> {
 
     /// What researching a technology costs, given how many the unit already has.
     ///
-    /// `UnitTechnologyManager.GetUpgradeCost` prices a technology as the step
-    /// times the count already active plus its own supply, so the second
-    /// technology on one unit costs more than the first.
-    ///
-    /// A technology discount is scoped like every other. Efficient Technology
-    /// Research covers every unit, while Sabertooth Specialist covers only its
-    /// own, so the discount asks about the unit the technology belongs to.
+    /// Each researched technology adds `technology_repeat_step` to subsequent
+    /// technologies on the same unit. Officer technology discounts apply only
+    /// when the officer covers the technology's owning unit.
     pub(crate) fn technology(&self, technology: i32, unit: i32, researched: i32) -> Option<i32> {
         let price = self.economy.technology(technology)?
             + researched * self.economy.technology_repeat_step();

@@ -1,11 +1,10 @@
 //! Which formations a side may move during deployment.
 //!
-//! `docs/rules/mobility.md` states the rule and its evidence. A formation may
-//! move in the round it arrives, and in no later round unless something frees
-//! it: the Deployment Module, a Jump Drive technology, or a Redeploy release.
-//! The formation's source states whether it arrived this round; equipment
-//! and technologies supply persistent freedom, and Redeploy is remembered
-//! in the skill panel.
+//! A formation may move in the round it arrives, and in no later round unless
+//! something frees it: mobility-granting equipment or technologies configured
+//! in [`crate::build_catalog::SemanticBindings`], or a redeploy skill release
+//! remembered in the skill panel. The formation's source states whether it
+//! arrived this round.
 
 use crate::CompiledCatalog;
 use crate::r#match::{SideState, StateUnit};

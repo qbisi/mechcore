@@ -1,4 +1,4 @@
-//! The build's `GRRandom` type 1: `RanState` xoshiro256** plus its integer projection.
+//! Deterministic xoshiro256** PRNG stream and its bounded integer / fixed-point projections.
 
 use crate::fixed::q32_mul;
 
@@ -19,8 +19,7 @@ impl GrRandom {
         state
     }
 
-    /// `FightTeam.RefreshRandomData`: builds one team's combat stream seeded by
-    /// `(round + teamIndex) * 4444`.
+    /// Builds one team's combat stream seeded by `(round + team) * 4444`.
     #[must_use]
     pub fn team_stream(round: u32, team: u32) -> Self {
         Self::new(u64::from(
@@ -80,15 +79,13 @@ impl GrRandom {
             .expect("the sample remains inside the i32 input range")
     }
 
-    /// `NextFixInRangePrecision`, which `NextFixInRange10` and
-    /// `NextFixInRange100` call: an `FPoint` within `range` either way, a
-    /// whole number of `factor_raw`s, the build's `C0_1` or `C0_01`. The range
-    /// is counted in those steps by `FPoint.RoundToInt`, which rounds a half to
-    /// the even neighbour, and the step is the truncated constant, so a draw
-    /// of `n` is `n x factor_raw` exactly.
+    /// Draws a quantized Q32.32 offset within `±range_q32` as an integer
+    /// multiple of `factor_raw` (`0.1` or `0.01` in Q32.32). The range is
+    /// counted in those steps using half-to-even rounding, and the step is the
+    /// truncated constant, so a draw of `n` is `n * factor_raw` exactly.
     ///
-    /// `None` for a range of less than half a step, which leaves nothing to
-    /// draw from.
+    /// Returns `None` for a range of less than half a step, which leaves
+    /// nothing to draw from.
     pub fn next_fix_in_range(
         &mut self,
         range_q32: i64,

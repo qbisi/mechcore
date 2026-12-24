@@ -19,23 +19,11 @@
 
 use crate::catalog::NativeFormation;
 use crate::compile::{Placement, Plan, SidePlan};
-use crate::layout::{
-    DEFAULT_MAP_ID, OilArea, Position, SHIELD_AIRDROP_SKILL, STICKY_OIL_BOMB_SKILL,
-};
+use crate::layout::{OilArea, Position};
 use std::fmt::Write as _;
 
 mod read;
 pub use read::read;
-
-/// Field Recovery's commander skill, which recovers one of the side's own
-/// objects during the deployment.
-const FIELD_RECOVERY_SKILL: i32 = 900_001;
-
-/// Commander skills that fill a formation's experience bar:
-/// Intensive Training.
-///
-/// A deployment skill whose release carries a target and no battle order.
-const TRAINING_SKILLS: [i32; 1] = [1_100_001];
 
 /// Writes `plan` as a replay whose round `plan.round` is the layout's fight.
 ///
@@ -72,7 +60,7 @@ pub fn layout_replay(plan: &Plan, game_build: &str) -> Result<Vec<u8>, String> {
     let seed = plan
         .seed
         .ok_or("a layout replay needs a seed: the game seeds the fight from it")?;
-    let map_id = plan.map_id.unwrap_or(DEFAULT_MAP_ID);
+    let map_id = plan.map_id.unwrap_or_else(|| catalog.default_map_id());
     let version = build_number(game_build)?;
     let mut xml = String::from("\u{feff}");
     write_record(&mut xml, plan, &deployments, seed, map_id, version);
@@ -457,9 +445,18 @@ fn write_battle_skill_panel(
             )
         })
         .collect();
+    let (standing_shield_id, standing_oil_id, recovery_skill_id, training_skill_id) =
+        crate::CompiledCatalog::with_current(|catalog| {
+            (
+                catalog.standing_shield_skill(),
+                catalog.standing_oil_skill(),
+                catalog.bindings.recovery_skills.first().copied(),
+                catalog.bindings.training_skills.first().copied(),
+            )
+        });
     for center in &side.standing_shields {
         slots.push((
-            SHIELD_AIRDROP_SKILL,
+            standing_shield_id,
             true,
             format!(
                 "<rangeItems>{}</rangeItems>",
@@ -468,18 +465,21 @@ fn write_battle_skill_panel(
         ));
     }
     for area in &side.standing_oil {
-        slots.push((STICKY_OIL_BOMB_SKILL, true, oil_range_item(area, sign)));
+        slots.push((standing_oil_id, true, oil_range_item(area, sign)));
     }
-    // Field Recovery slots follow the fight's slots, one inactive slot per
-    // recovered squad (2.1+ `CanReleaseCommanderSkill` refuses an already-active
-    // unit-effect skill).
-    for _ in &deployment.recovered {
-        slots.push((FIELD_RECOVERY_SKILL, false, String::from("<rangeItems />")));
+    // Recovery slots follow the fight's slots, one inactive slot per
+    // recovered squad (2.1+ refuses an already-active unit-effect skill).
+    if let Some(recovery_skill) = recovery_skill_id {
+        for _ in &deployment.recovered {
+            slots.push((recovery_skill, false, String::from("<rangeItems />")));
+        }
     }
     // Auxiliary deployment slots follow the fight's slots and recovery, so
     // none of their indices changes. Each training target gets its own slot.
-    for _ in &deployment.trained {
-        slots.push((TRAINING_SKILLS[0], false, String::from("<rangeItems />")));
+    if let Some(training_skill) = training_skill_id {
+        for _ in &deployment.trained {
+            slots.push((training_skill, false, String::from("<rangeItems />")));
+        }
     }
     if slots.is_empty() {
         xml.push_str("<commanderSkills />");
@@ -1349,7 +1349,7 @@ mod tests {
         let altered = binary_formatter(
             BATTLE_ID,
             build_number(crate::CompiledCatalog::test_mechabellum().build.as_str()).unwrap(),
-            DEFAULT_MAP_ID,
+            crate::CompiledCatalog::test_mechabellum().default_map_id(),
             xml.as_bytes(),
         );
         assert!(
@@ -1442,7 +1442,8 @@ mod tests {
         assert!(xml.contains("<position><x>5</x><y>-95</y></position>"));
         assert!(xml.contains("<position><x>-5</x><y>95</y></position>"));
         assert!(xml.contains("<SystemSeed>4242</SystemSeed>"));
-        assert!(xml.contains("<MapID>1021</MapID>"));
+        let default_map = crate::CompiledCatalog::test_mechabellum().default_map_id();
+        assert!(xml.contains(&format!("<MapID>{default_map}</MapID>")));
         let build = crate::CompiledCatalog::test_mechabellum()
             .build
             .as_str()
