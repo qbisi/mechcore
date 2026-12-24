@@ -60,7 +60,7 @@ pub use timeline::{
     PreparedSession, ProductionLineTrack, Projectile, Rebirth, RebirthSpan, RecoveredConstruction,
     RoundSpec, Shield, SkillPathKind, SkillRole, SkillSlotMeta, SkillSlotStatus, SkillStateSpan,
     SkillTargetSpan, SkillTiming, Stance, StatisticTrack, SweepStroke, TargetSpan, TeamSpan,
-    Terrain, TickSpan, Timeline, TimelineEvent, TimelineEventPayload, Unit, UnitSpan,
-    WeaponRotationTrack, compute_round, compute_round_cancellable, prepare_session_with,
+    Terrain, TickSpan, Timeline, TimelineBuilder, TimelineEvent, TimelineEventPayload, Unit,
+    UnitSpan, WeaponRotationTrack, compute_round, compute_round_cancellable, prepare_session_with,
     timeline_from_recording_with,
 };

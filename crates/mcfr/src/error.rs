@@ -13,12 +13,17 @@ pub enum Error {
     #[cfg(feature = "archive")]
     Zip(zip::result::ZipError),
     Invalid(String),
+    Cancelled(String),
     Internal(String),
 }
 
 impl Error {
-    pub(crate) fn invalid(message: impl Into<String>) -> Self {
+    pub fn invalid(message: impl Into<String>) -> Self {
         Self::Invalid(message.into())
+    }
+
+    pub fn cancelled(message: impl Into<String>) -> Self {
+        Self::Cancelled(message.into())
     }
 
     pub(crate) fn internal(message: impl Into<String>) -> Self {
@@ -39,7 +44,9 @@ impl fmt::Display for Error {
             Self::Parquet(error) => write!(formatter, "Parquet error: {error}"),
             #[cfg(feature = "archive")]
             Self::Zip(error) => write!(formatter, "ZIP error: {error}"),
-            Self::Invalid(message) | Self::Internal(message) => formatter.write_str(message),
+            Self::Invalid(message) | Self::Cancelled(message) | Self::Internal(message) => {
+                formatter.write_str(message)
+            }
         }
     }
 }

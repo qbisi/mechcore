@@ -9,7 +9,10 @@ use std::borrow::Cow;
 
 #[cfg(feature = "archive")]
 use crate::McfrReader;
-use crate::{Error, Hashes, Identities, Meta, Producer, Result, TransitionEvents, WorldSnapshot};
+use crate::{
+    DurableContext, Error, Hashes, Identities, Meta, Producer, Result, TransitionEvents,
+    WorldSnapshot,
+};
 use mechcore_document::Layout;
 
 /// One fight's timeline: the layout it started from, and each tick's state
@@ -31,6 +34,20 @@ pub trait Recording {
     }
     fn terminal_tick(&self) -> u32 {
         self.meta().terminal_tick
+    }
+
+    /// Reconstructs the recording's [`DurableContext`] from `meta.json` and
+    /// `layout.json.seed`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Invalid`] if the embedded layout is missing its seed.
+    fn context(&self) -> Result<DurableContext> {
+        let seed = self
+            .layout()
+            .seed
+            .ok_or_else(|| Error::invalid("missing seed"))?;
+        Ok(self.meta().durable_context.with_match_seed(seed))
     }
 
     /// The state at one tick.

@@ -96,3 +96,191 @@ red:
     let computed = compute_round(&session.specs[0]).unwrap();
     assert_eq!(computed.timeline.ticks, timeline.ticks);
 }
+
+#[test]
+fn streaming_timeline_builder_matches_memory_and_archive_replay_byte_for_byte() {
+    use mechcore_mcfr::{FrameHeader, FrameSink, IdentityDelta, Recording};
+
+    let engine = reference_engine();
+    let cancel = AtomicBool::new(false);
+    let layout_yaml = br"
+kind: layout
+seed: 77
+round: 1
+blue:
+  officers: [supply_officer]
+  techs:
+    sniper: [long_barrel]
+  units:
+  - {name: sniper, index: 0, position: {x: 0, y: -50}, equipments: [range_optic]}
+red:
+  units:
+  - {name: trooper, index: 0, position: {x: 5, y: -50}}
+";
+    let layout = engine.parse_layout(layout_yaml).unwrap();
+
+    // 1. Direct streaming from simulation via TimelineBuilder (zero MemoryRecording).
+    let mut streamed_warnings = Vec::new();
+    let streamed = mechcore_simulation::simulate_into_pipelined(
+        engine.simulation_catalog(),
+        &layout,
+        &mechcore_engine::SimulationOptions::default().with_cancel(&cancel),
+        mechcore_engine::TimelineBuilder::new(engine.catalog())
+            .with_warnings(&mut streamed_warnings),
+    )
+    .unwrap();
+    let streamed_timeline = streamed.output.expect("streamed timeline finished");
+    assert_eq!(streamed_warnings, Vec::<String>::new());
+    let streamed_json = serde_json::to_string(&streamed_timeline).unwrap();
+
+    // 2. Replay from MemoryRecording.
+    let (_, recording) = engine
+        .simulate_recording(&layout, None, Parallelism::Serial, &cancel)
+        .unwrap();
+    let (mem_timeline, mem_warnings) = engine.timeline_from_recording(&recording).unwrap();
+    assert_eq!(mem_warnings, Vec::<String>::new());
+    let mem_json = serde_json::to_string(&mem_timeline).unwrap();
+    assert_eq!(streamed_json, mem_json);
+
+    // 3. Replay from on-disk .mcfr archive via McfrReader::replay_into.
+    #[cfg(feature = "archive")]
+    {
+        let path = std::env::temp_dir().join(format!(
+            "mechcore-engine-timeline-parity-{}.mcfr",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&path);
+        engine
+            .simulate_fight(
+                &layout,
+                mechcore_engine::Record::File(&path),
+                &mechcore_engine::SimulationOptions::default().with_cancel(&cancel),
+            )
+            .unwrap();
+        let reader = mechcore_mcfr::McfrReader::open_with(&path, engine.catalog()).unwrap();
+        let archive_timeline = reader
+            .replay_into(mechcore_engine::TimelineBuilder::new(engine.catalog()))
+            .unwrap()
+            .expect("archive replay finished");
+        let _ = std::fs::remove_file(&path);
+        let archive_json = serde_json::to_string(&archive_timeline).unwrap();
+        assert_eq!(streamed_json, archive_json);
+    }
+
+    // 4. Streaming with eager on_identity_delta(0, ...) produces byte-identical JSON.
+    let mut delta_builder = mechcore_engine::TimelineBuilder::new(engine.catalog());
+    let header = FrameHeader {
+        producer: recording.producer(),
+        game_build: recording.game_build().to_owned(),
+        pack_fingerprint: None,
+        context: recording.context().unwrap(),
+        layout: recording.layout().clone(),
+    };
+    delta_builder.on_start(&header).unwrap();
+    let ids = recording.identities();
+    delta_builder
+        .on_identity_delta(
+            0,
+            &IdentityDelta {
+                buildings: ids.buildings.clone(),
+                formations: ids.formations.clone(),
+                missiles: Vec::new(),
+                shields: ids.shields.clone(),
+                skills: ids.skills.clone(),
+                terrains: ids.terrains.clone(),
+                units: ids.units.clone(),
+            },
+        )
+        .unwrap();
+    for tick in 1..=recording.terminal_tick() {
+        let state = recording.state(tick).unwrap();
+        let events = recording.events(tick).unwrap();
+        assert!(
+            delta_builder
+                .on_tick(tick, state.as_ref(), events.as_ref())
+                .unwrap()
+                .is_continue()
+        );
+    }
+    let delta_timeline = delta_builder
+        .on_finish(ids, recording.settlement())
+        .unwrap();
+    let delta_json = serde_json::to_string(&delta_timeline).unwrap();
+    assert_eq!(streamed_json, delta_json);
+}
+
+#[test]
+fn timeline_builder_rejects_mismatched_terminal_formations() {
+    use mechcore_mcfr::{FrameHeader, FrameSink, Recording};
+
+    let engine = reference_engine();
+    let cancel = AtomicBool::new(false);
+    let layout = engine
+        .parse_layout(
+            br"
+kind: layout
+seed: 77
+round: 1
+blue:
+  units:
+  - {name: sniper, index: 0, position: {x: 0, y: -50}}
+red:
+  units:
+  - {name: trooper, index: 0, position: {x: 5, y: -50}}
+",
+        )
+        .unwrap();
+    let (_, recording) = engine
+        .simulate_recording(&layout, None, Parallelism::Serial, &cancel)
+        .unwrap();
+    let header = FrameHeader {
+        producer: recording.producer(),
+        game_build: recording.game_build().to_owned(),
+        pack_fingerprint: None,
+        context: recording.context().unwrap(),
+        layout: recording.layout().clone(),
+    };
+    let mut builder = mechcore_engine::TimelineBuilder::new(engine.catalog());
+    builder.on_start(&header).unwrap();
+    for tick in 1..=recording.terminal_tick() {
+        let state = recording.state(tick).unwrap();
+        let events = recording.events(tick).unwrap();
+        assert!(
+            builder
+                .on_tick(tick, state.as_ref(), events.as_ref())
+                .unwrap()
+                .is_continue()
+        );
+    }
+    let mut bad_settlement = recording.settlement().clone();
+    bad_settlement.formations.pop();
+    assert!(
+        builder
+            .on_finish(recording.identities(), &bad_settlement)
+            .is_err(),
+        "TimelineBuilder::on_finish must reject missing terminal formations"
+    );
+
+    // Also verify incomplete terminal Identities (missing observed units/formations) fails closed.
+    let mut missing_ids_builder = mechcore_engine::TimelineBuilder::new(engine.catalog());
+    missing_ids_builder.on_start(&header).unwrap();
+    for tick in 1..=recording.terminal_tick() {
+        let state = recording.state(tick).unwrap();
+        let events = recording.events(tick).unwrap();
+        assert!(
+            missing_ids_builder
+                .on_tick(tick, state.as_ref(), events.as_ref())
+                .unwrap()
+                .is_continue()
+        );
+    }
+    assert!(
+        missing_ids_builder
+            .on_finish(
+                &mechcore_mcfr::Identities::default(),
+                recording.settlement()
+            )
+            .is_err(),
+        "TimelineBuilder::on_finish must reject terminal Identities missing observed entities"
+    );
+}

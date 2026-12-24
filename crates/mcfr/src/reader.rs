@@ -3,8 +3,9 @@ use std::{collections::BTreeMap, fs, path::Path, sync::Arc};
 use mechcore_document::CompiledCatalog;
 
 use crate::{
-    DurableContext, Error, Hashes, Identities, InstrumentRow, Meta, Producer, Result, TickSlice,
-    TransitionEvents, WorldSnapshot, canonical, parquet_storage::StorageReader,
+    DurableContext, Error, FrameSink, Hashes, Identities, InstrumentRow, Meta, Producer, Result,
+    TickSlice, TransitionEvents, WorldSnapshot, canonical, parquet_storage::StorageReader,
+    replay_recording_into,
 };
 
 pub struct McfrReader {
@@ -289,5 +290,19 @@ impl McfrReader {
                     .ok_or_else(|| Error::invalid("tick index overflow"))?,
             ))
         }
+    }
+
+    /// Replays this archive's ticks (`1..=terminal_tick`), identities, and
+    /// settlement into `sink` via [`FrameSink`].
+    ///
+    /// Returns `Ok(None)` if the sink requests an early stop with
+    /// `ControlFlow::Break(())` (after invoking `on_abort(AbortReason::EarlyStop)`).
+    ///
+    /// # Errors
+    ///
+    /// Aborts `sink` with [`crate::AbortReason::ProducerFailed`] and returns
+    /// any decoding or sink error.
+    pub fn replay_into<S: FrameSink>(&self, sink: S) -> Result<Option<S::Output>> {
+        replay_recording_into(self, sink)
     }
 }

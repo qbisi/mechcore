@@ -19,10 +19,10 @@ use mechcore_simulation::SimulationCatalog;
 use crate::{
     document::DocumentKind,
     error::{Error, Result},
-    simulate::{Parallelism, Record, SimulationOptions, simulate_with},
+    simulate::{Parallelism, SimulationOptions},
     timeline::{
-        Arsenal, MARGIN, RosterEntry, ScoreSource, Timeline, arsenal, opening_from_match,
-        timeline_with, tower_cards_with_opening, unit_roster_with,
+        Arsenal, MARGIN, RosterEntry, Timeline, TimelineBuilder, arsenal, opening_from_match,
+        tower_cards_with_opening, unit_roster_with,
     },
 };
 
@@ -457,12 +457,14 @@ pub fn compute_round_cancellable(spec: &RoundSpec, cancel: &AtomicBool) -> Resul
             if *allow_generated_seed {
                 options = options.allow_generated_seed();
             }
-            let result = simulate_with(simulation, layout, Record::Memory, &options)?;
-            let recording = result
-                .recording
-                .ok_or_else(|| Error::failed("the simulator kept no recording of the fight"))?;
-            let (mut timeline, warnings) =
-                timeline_from_recording_with(&simulation.document, &recording)?;
+            let mut warnings = Vec::new();
+            let builder = TimelineBuilder::new(&simulation.document).with_warnings(&mut warnings);
+            let streamed =
+                mechcore_simulation::simulate_into_pipelined(simulation, layout, &options, builder)
+                    .map_err(|error| Error::from_simulation(&error))?;
+            let mut timeline = streamed
+                .output
+                .ok_or_else(|| Error::failed("timeline builder stopped simulation early"))?;
             if *layout_core_one {
                 for core in &mut timeline.cores {
                     core.begin = Some(1);
@@ -471,8 +473,8 @@ pub fn compute_round_cancellable(spec: &RoundSpec, cancel: &AtomicBool) -> Resul
             }
             Ok(ComputedRound {
                 producer: "simulator",
-                seed: Some(result.seed),
-                seed_source: Some(result.seed_source),
+                seed: Some(streamed.seed),
+                seed_source: Some(streamed.seed_source),
                 timeline,
                 warnings,
             })
@@ -515,19 +517,25 @@ fn compute_match_round(
     catalog
         .require_build(Some(&stated.build))
         .map_err(Error::refused)?;
-    let (_, recording) = crate::simulate::simulate_recording_with(
+    let options = SimulationOptions::default()
+        .with_parallelism(Parallelism::Serial)
+        .with_cancel(cancel);
+    let mut warnings = Vec::new();
+    let builder = TimelineBuilder::new(catalog).with_warnings(&mut warnings);
+    let streamed = mechcore_simulation::simulate_into_pipelined(
         simulation,
         deployment_layout,
-        None,
-        Parallelism::Serial,
-        cancel,
-    )?;
-    let (mut timeline, warnings) = timeline_from_recording_with(catalog, &recording)?;
-    let formation_ids: BTreeMap<(u32, i32), u64> = recording
-        .identities()
+        &options,
+        builder,
+    )
+    .map_err(|error| Error::from_simulation(&error))?;
+    let mut timeline = streamed
+        .output
+        .ok_or_else(|| Error::failed("timeline builder stopped simulation early"))?;
+    let formation_ids: BTreeMap<(u32, i32), u64> = timeline
         .formations
         .iter()
-        .map(|f| ((f.team_id, f.placement_index), f.formation_id))
+        .map(|f| ((f.team, f.placement_index), f.formation_id))
         .collect();
     timeline.opening = CompiledCatalog::scope(catalog, || {
         opening_from_match(
@@ -595,18 +603,11 @@ pub fn timeline_from_recording_with(
     catalog
         .require_build(Some(recording.game_build()))
         .map_err(Error::refused)?;
-    let mut timeline = timeline_with(catalog, recording)
-        .map_err(|error| Error::failed(format!("cannot read the fight: {error}")))?;
     let mut warnings = Vec::new();
-    let scores =
-        deployed_levels(recording).and_then(|levels| score_sources(catalog, recording, &levels));
-    match scores {
-        Ok(sources) => timeline.score_sources = sources,
-        Err(error) => warnings.push(format!(
-            "cannot attribute settlement to survivors; showing team totals: {}",
-            error.reason()
-        )),
-    }
+    let builder = TimelineBuilder::new(catalog).with_warnings(&mut warnings);
+    let timeline = mechcore_mcfr::replay_recording_into(recording, builder)
+        .map_err(|error| Error::failed(format!("cannot read the fight: {error}")))?
+        .ok_or_else(|| Error::failed("timeline builder stopped replay early"))?;
     Ok((timeline, warnings))
 }
 
@@ -732,85 +733,6 @@ fn remember_research_prices(
         state = next;
     }
     Ok(())
-}
-
-/// Match by original unit ID so control and rebirth retain the deployment level.
-fn deployed_levels(recording: &dyn Recording) -> Result<BTreeMap<u64, Option<i32>>> {
-    recording
-        .identities()
-        .units
-        .iter()
-        .filter(|u| matches!(u.origin, mechcore_mcfr::UnitOrigin::Deployed { .. }))
-        .map(|u| {
-            i32::try_from(u.level)
-                .map(|level| (u.unit_id, Some(level)))
-                .map_err(|_| Error::refused("deployment level out of range"))
-        })
-        .collect()
-}
-
-/// Computes per-survivor reactor score contributions and checks that their sum
-/// matches the recording's settled team totals.
-///
-/// # Errors
-///
-/// Returns [`crate::error::ErrorKind::Refused`] when the terminal snapshot is
-/// absent, a unit score cannot be evaluated, or the attributed sum disagrees
-/// with recorded settlement.
-fn score_sources(
-    catalog: &CompiledCatalog,
-    recording: &dyn Recording,
-    levels: &BTreeMap<u64, Option<i32>>,
-) -> Result<Vec<ScoreSource>> {
-    use mechcore_document::reactor_damage::Survivor;
-    let tick = recording.terminal_tick();
-    let final_state = recording
-        .state(tick)
-        .map(std::borrow::Cow::into_owned)
-        .map_err(|error| Error::refused(format!("recording has no tick {tick}: {error}")))?;
-    let mut sources = Vec::new();
-    for unit in final_state
-        .live_units
-        .iter()
-        .filter(|u| u.active && u.life.current > 0)
-    {
-        let level = levels.get(&unit.unit_id);
-        let value = catalog
-            .reactor_damage_score(Survivor {
-                unit_type: unit.unit_type_id,
-                level: level.copied().flatten(),
-                support: level.is_none(),
-                reborn: unit.rebirth_count > 0,
-                team_changed: unit.team_id != unit.original_team_id,
-            })
-            .map_err(Error::refused)?;
-        if value > 0 {
-            let cm = |v: i64| i64::try_from((i128::from(v) * 100 + (1 << 31)) >> 32).unwrap_or(0);
-            sources.push(ScoreSource {
-                unit: unit.unit_id,
-                team: unit.team_id,
-                score: value,
-                x: cm(unit.position.x),
-                y: cm(unit.position.y),
-                z: cm(unit.position.z),
-            });
-        }
-    }
-    for team in [0, 1] {
-        let total: i64 = sources
-            .iter()
-            .filter(|s| s.team == team)
-            .map(|s| s.score)
-            .sum();
-        let recorded = i64::from(recording.settlement().teams[team as usize].score);
-        if total != recorded {
-            return Err(Error::refused(format!(
-                "team {team} survivor scores total {total}, settlement records {recorded}"
-            )));
-        }
-    }
-    sources.sort_by_key(|s| s.unit);
-    Ok(sources)
 }
 
 #[cfg(test)]

@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::ops::ControlFlow;
 use std::sync::Arc;
 #[cfg(feature = "archive")]
 use std::{
@@ -13,8 +14,10 @@ use tempfile::TempPath;
 #[cfg(feature = "archive")]
 use crate::parquet_storage::{self, StorageWriter};
 use crate::{
-    DurableContext, Error, Hashes, Identities, InstrumentRow, MemoryRecording, Meta, Producer,
-    Result, TickHashes, TransitionEvents, WorldSnapshot, canonical,
+    AbortReason, DurableContext, Error, FrameHeader, FrameSink, Hashes, Identities, IdentityDelta,
+    IdentityDeltaTracker, InstrumentRow, MemoryRecording, Meta, Producer, Result, Settlement,
+    TickHashes, TransitionEvents, WorldSnapshot, canonical,
+    stream::{SinkState, finalize_hashes, validate_tick_frame},
 };
 
 /// A failed append invalidates the recording. No further tick, instrument
@@ -29,18 +32,45 @@ pub struct McfrWriter {
     producer: Option<Producer>,
     catalog: Option<Arc<CompiledCatalog>>,
     layout: Option<Layout>,
-    context: DurableContext,
+    context: Option<DurableContext>,
     /// Every tick appended, for a writer that keeps the timeline in memory.
     memory: Option<Vec<(WorldSnapshot, TransitionEvents)>>,
     tick_hashes: Vec<[u8; canonical::HASH_BYTES]>,
     /// The canonical bytes of the tick last hashed, kept to reuse.
     state_bytes: Vec<u8>,
     event_bytes: Vec<u8>,
-    poisoned: bool,
+    state: SinkState,
     last_formations: Vec<crate::FormationState>,
+    deltas: IdentityDeltaTracker,
 }
 
 impl McfrWriter {
+    /// Creates an unstarted archive writer ready to be driven via [`FrameSink`].
+    ///
+    /// No temporary files are created until [`FrameSink::on_start`] succeeds;
+    /// aborting or dropping before [`FrameSink::on_finish`] never publishes
+    /// `path`.
+    #[cfg(feature = "archive")]
+    #[must_use]
+    pub fn for_archive(path: impl AsRef<Path>, catalog: Arc<CompiledCatalog>) -> Self {
+        Self {
+            target: Some(path.as_ref().to_path_buf()),
+            temporary: None,
+            storage: None,
+            producer: None,
+            catalog: Some(catalog),
+            layout: None,
+            context: None,
+            memory: None,
+            tick_hashes: Vec::new(),
+            state_bytes: Vec::new(),
+            event_bytes: Vec::new(),
+            state: SinkState::Ready,
+            last_formations: Vec::new(),
+            deltas: IdentityDeltaTracker::default(),
+        }
+    }
+
     /// Starts an empty MCFR container validated against an explicit [`CompiledCatalog`].
     ///
     /// # Errors
@@ -55,37 +85,16 @@ impl McfrWriter {
         context: &DurableContext,
         layout: &Layout,
     ) -> Result<Self> {
-        let target = path.as_ref().to_path_buf();
-        if target.exists() {
-            return Err(Error::invalid(format!(
-                "refusing to overwrite existing MCFR {}",
-                target.display()
-            )));
-        }
-        let parent = target.parent().unwrap_or_else(|| Path::new("."));
-        fs::create_dir_all(parent)?;
-        let layout = embedded_layout(catalog, context, layout)?;
-        let temporary = tempfile::Builder::new()
-            .prefix(".mcfr-")
-            .suffix(".zip.part")
-            .tempfile_in(parent)?
-            .into_temp_path();
-        let storage = StorageWriter::create(parent)?;
-        Ok(Self {
-            target: Some(target),
-            temporary: Some(temporary),
-            storage: Some(storage),
-            producer: Some(producer),
-            catalog: Some(Arc::clone(catalog)),
-            layout: Some(layout),
+        let mut writer = Self::for_archive(path, Arc::clone(catalog));
+        let header = FrameHeader {
+            producer,
+            game_build: catalog.build.clone(),
+            pack_fingerprint: Some(catalog.fingerprint.clone()),
             context: context.clone(),
-            memory: None,
-            tick_hashes: Vec::new(),
-            state_bytes: Vec::new(),
-            event_bytes: Vec::new(),
-            poisoned: false,
-            last_formations: Vec::new(),
-        })
+            layout: layout.clone(),
+        };
+        writer.on_start(&header)?;
+        Ok(writer)
     }
 
     /// Starts an empty MCFR container. The first appended state is `S(1)`.
@@ -131,13 +140,14 @@ impl McfrWriter {
             producer: None,
             catalog: None,
             layout: None,
-            context: context.clone(),
+            context: Some(context.clone()),
             memory: None,
             tick_hashes: Vec::new(),
             state_bytes: Vec::new(),
             event_bytes: Vec::new(),
-            poisoned: false,
+            state: SinkState::Streaming,
             last_formations: Vec::new(),
+            deltas: IdentityDeltaTracker::default(),
         })
     }
 
@@ -163,13 +173,14 @@ impl McfrWriter {
             producer: Some(producer),
             catalog: Some(Arc::clone(catalog)),
             layout: Some(layout),
-            context: context.clone(),
+            context: Some(context.clone()),
             memory: Some(Vec::new()),
             tick_hashes: Vec::new(),
             state_bytes: Vec::new(),
             event_bytes: Vec::new(),
-            poisoned: false,
+            state: SinkState::Streaming,
             last_formations: Vec::new(),
+            deltas: IdentityDeltaTracker::default(),
         })
     }
 
@@ -199,19 +210,24 @@ impl McfrWriter {
     }
 
     fn ensure_writable(&self) -> Result<()> {
-        if self.poisoned {
-            return Err(Error::invalid(
-                "cannot use an MCFR writer after a failed append",
-            ));
+        match self.state {
+            SinkState::Streaming => Ok(()),
+            SinkState::Ready => Err(Error::invalid("FrameSink::on_start has not been called")),
+            SinkState::Stopped | SinkState::Poisoned => Err(Error::invalid(
+                "cannot use an MCFR writer after a failed append or abort",
+            )),
         }
-        Ok(())
     }
 
-    // Only a successful append clears the flag, including when validation
-    // fails before the first storage operation.
+    // Only a successful append clears the poisoned flag, including when
+    // validation fails before the first storage operation.
     fn begin_append(&mut self) -> Result<()> {
+        if self.state == SinkState::Ready {
+            self.state = SinkState::Poisoned;
+            return Err(Error::invalid("FrameSink::on_start has not been called"));
+        }
         self.ensure_writable()?;
-        self.poisoned = true;
+        self.state = SinkState::Poisoned;
         Ok(())
     }
 
@@ -245,13 +261,11 @@ impl McfrWriter {
         state: WorldSnapshot,
         events: &TransitionEvents,
     ) -> Result<TickHashes> {
-        self.record_canonical_tick(Cow::Owned(state), events)
+        let next = self.next_tick()?;
+        self.record_canonical_tick(next, Cow::Owned(state), events)
     }
 
     /// Appends one already-canonicalized logical tick without taking ownership of `state`.
-    ///
-    /// Intended for hash-only comparison paths that may need to retain `state` on divergence
-    /// without cloning it on every matching tick.
     ///
     /// # Errors
     ///
@@ -262,26 +276,26 @@ impl McfrWriter {
         state: &WorldSnapshot,
         events: &TransitionEvents,
     ) -> Result<TickHashes> {
-        self.record_canonical_tick(Cow::Borrowed(state), events)
+        let next = self.next_tick()?;
+        self.record_canonical_tick(next, Cow::Borrowed(state), events)
+    }
+
+    fn next_tick(&self) -> Result<u32> {
+        u32::try_from(self.tick_hashes.len())
+            .map_err(|_| Error::invalid("tick count overflow"))?
+            .checked_add(1)
+            .ok_or_else(|| Error::invalid("tick count overflow"))
     }
 
     fn record_canonical_tick(
         &mut self,
+        tick: u32,
         state: Cow<'_, WorldSnapshot>,
         events: &TransitionEvents,
     ) -> Result<TickHashes> {
         self.begin_append()?;
-        if !state.is_canonical() {
-            return Err(Error::invalid("snapshot is not in canonical order"));
-        }
-        let tick = u32::try_from(self.tick_hashes.len())
-            .map_err(|_| Error::invalid("tick count overflow"))?
-            .checked_add(1)
-            .ok_or_else(|| Error::invalid("tick count overflow"))?;
-        state.object_keys()?;
-        for event in &events.events {
-            crate::validation::validate_event_refs(event)?;
-        }
+        let expected = self.next_tick()?;
+        validate_tick_frame(tick, expected, state.as_ref(), events)?;
         canonical::encode_into(&mut self.state_bytes, state.as_ref())?;
         canonical::encode_into(&mut self.event_bytes, events)?;
         let tick_hash = canonical::tick_hash(tick, &self.state_bytes, &self.event_bytes);
@@ -297,7 +311,7 @@ impl McfrWriter {
             memory.push((state.into_owned(), events.clone()));
         }
         self.tick_hashes.push(tick_hash);
-        self.poisoned = false;
+        self.state = SinkState::Streaming;
         Ok(TickHashes {
             tick_hash: canonical::hex(&tick_hash),
         })
@@ -307,6 +321,8 @@ impl McfrWriter {
     ///
     /// A channel is published once it has been appended to, rows or not, and
     /// the hash does not read it. A hash-only writer keeps nothing.
+    ///
+    /// This sideband channel is intentionally outside [`FrameSink`].
     ///
     /// # Errors
     ///
@@ -327,34 +343,13 @@ impl McfrWriter {
         }
         #[cfg(not(feature = "archive"))]
         let _ = rows;
-        self.poisoned = false;
+        self.state = SinkState::Streaming;
         Ok(())
     }
 
-    fn final_hashes(&self, settlement: &crate::Settlement) -> Result<Hashes> {
+    fn final_hashes(&self, settlement: &Settlement) -> Result<Hashes> {
         self.ensure_writable()?;
-        settlement.validate()?;
-        if settlement
-            .formations
-            .iter()
-            .map(|f| (f.formation_id, f.team_id, f.max_experience))
-            .ne(self
-                .last_formations
-                .iter()
-                .map(|f| (f.formation_id, f.team_id, f.max_experience)))
-        {
-            return Err(Error::invalid(
-                "settlement must contain every terminal formation with its identity and bar",
-            ));
-        }
-        let settlement_bytes = canonical::encode(settlement)?;
-        if self.tick_hashes.is_empty() {
-            return Err(Error::invalid("an MCFR must contain at least tick 1"));
-        }
-        Ok(Hashes::from_raw(canonical::result_hash(
-            &self.tick_hashes,
-            &settlement_bytes,
-        )))
+        finalize_hashes(&self.tick_hashes, &self.last_formations, settlement)
     }
 
     /// Finalizes the timeline hash and hands back the timeline a writer made
@@ -366,10 +361,11 @@ impl McfrWriter {
     /// written, and after any append failure.
     pub fn finish_in_memory(
         mut self,
-        settlement: crate::Settlement,
+        settlement: Settlement,
         identities: Identities,
     ) -> Result<MemoryRecording> {
         let hashes = self.final_hashes(&settlement)?;
+        self.deltas.verify_subset_of(&identities)?;
         let meta = self.meta(settlement, &hashes)?;
         let layout = self
             .layout
@@ -395,7 +391,7 @@ impl McfrWriter {
         Ok(recording)
     }
 
-    fn meta(&self, settlement: crate::Settlement, hashes: &Hashes) -> Result<Meta> {
+    fn meta(&self, settlement: Settlement, hashes: &Hashes) -> Result<Meta> {
         let producer = self
             .producer
             .ok_or_else(|| Error::invalid("writer producer is unavailable"))?;
@@ -403,12 +399,16 @@ impl McfrWriter {
             .layout
             .as_ref()
             .ok_or_else(|| Error::invalid("writer layout is unavailable"))?;
+        let context = self
+            .context
+            .as_ref()
+            .ok_or_else(|| Error::invalid("writer context is unavailable"))?;
         let tick_count = u32::try_from(self.tick_hashes.len())
             .map_err(|_| Error::invalid("tick count overflow"))?;
         Meta::new(
             producer,
             layout.game_build.clone(),
-            &self.context,
+            context,
             settlement,
             hashes,
             tick_count,
@@ -422,12 +422,9 @@ impl McfrWriter {
     /// Returns an error when no tick was written, after any append failure, or if metadata
     /// finalization and atomic publication fail.
     #[allow(unused_mut)]
-    pub fn finish(
-        mut self,
-        settlement: &crate::Settlement,
-        identities: &Identities,
-    ) -> Result<Hashes> {
+    pub fn finish(mut self, settlement: &Settlement, identities: &Identities) -> Result<Hashes> {
         let hashes = self.final_hashes(settlement)?;
+        self.deltas.verify_subset_of(identities)?;
         if self.memory.is_some() {
             return Err(Error::invalid(
                 "an in-memory recording requires finish_in_memory",
@@ -435,7 +432,6 @@ impl McfrWriter {
         }
         #[cfg(not(feature = "archive"))]
         {
-            let _ = identities;
             Ok(hashes)
         }
         #[cfg(feature = "archive")]
@@ -477,10 +473,94 @@ impl McfrWriter {
     }
 }
 
+impl FrameSink for McfrWriter {
+    type Output = Hashes;
+
+    fn on_start(&mut self, header: &FrameHeader) -> Result<()> {
+        if self.state != SinkState::Ready {
+            self.state = SinkState::Poisoned;
+            return Err(Error::invalid(
+                "FrameSink::on_start called on an already-started or poisoned McfrWriter",
+            ));
+        }
+        self.state = SinkState::Poisoned;
+        header.validate()?;
+        #[cfg(feature = "archive")]
+        if let Some(target) = self.target.as_ref() {
+            if target.exists() {
+                return Err(Error::invalid(format!(
+                    "refusing to overwrite existing MCFR {}",
+                    target.display()
+                )));
+            }
+            let catalog = self
+                .catalog
+                .as_ref()
+                .ok_or_else(|| Error::invalid("archive writer catalog is unavailable"))?;
+            let layout = embedded_layout(catalog, &header.context, &header.layout)?;
+            let parent = target.parent().unwrap_or_else(|| Path::new("."));
+            fs::create_dir_all(parent)?;
+            let temporary = tempfile::Builder::new()
+                .prefix(".mcfr-")
+                .suffix(".zip.part")
+                .tempfile_in(parent)?
+                .into_temp_path();
+            let storage = StorageWriter::create(parent)?;
+            self.temporary = Some(temporary);
+            self.storage = Some(storage);
+            self.producer = Some(header.producer);
+            self.layout = Some(layout);
+            self.context = Some(header.context.clone());
+            self.state = SinkState::Streaming;
+            return Ok(());
+        }
+        self.producer = Some(header.producer);
+        self.layout = Some(header.layout.clone().normalized());
+        self.context = Some(header.context.clone());
+        self.state = SinkState::Streaming;
+        Ok(())
+    }
+
+    fn on_identity_delta(&mut self, tick: u32, delta: &IdentityDelta) -> Result<()> {
+        self.begin_append()?;
+        let current = u32::try_from(self.tick_hashes.len())
+            .map_err(|_| Error::invalid("tick count overflow"))?;
+        self.deltas.record(tick, current, delta)?;
+        self.state = SinkState::Streaming;
+        Ok(())
+    }
+
+    fn on_tick(
+        &mut self,
+        tick: u32,
+        state: &WorldSnapshot,
+        events: &TransitionEvents,
+    ) -> Result<ControlFlow<()>> {
+        self.record_canonical_tick(tick, Cow::Borrowed(state), events)?;
+        Ok(ControlFlow::Continue(()))
+    }
+
+    fn on_finish(self, identities: &Identities, settlement: &Settlement) -> Result<Hashes> {
+        self.finish(settlement, identities)
+    }
+
+    fn on_abort(mut self, _reason: AbortReason) {
+        self.state = SinkState::Poisoned;
+        #[cfg(feature = "archive")]
+        {
+            drop(self.storage.take());
+            drop(self.temporary.take());
+        }
+        self.memory = None;
+        self.tick_hashes.clear();
+        self.last_formations.clear();
+    }
+}
+
 /// The layout a recording embeds, in canonical form, once it is checked
 /// against the build and the durable context: its seed is the match seed and
 /// its round the combat round.
-fn embedded_layout(
+pub(crate) fn embedded_layout(
     catalog: &Arc<CompiledCatalog>,
     context: &DurableContext,
     layout: &Layout,

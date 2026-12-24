@@ -26,6 +26,7 @@ mod parquet_storage;
 mod reader;
 mod recording;
 mod scene;
+mod stream;
 mod validation;
 mod writer;
 
@@ -43,4 +44,8 @@ pub use parquet_storage::tables::{
 #[cfg(feature = "archive")]
 pub use reader::{McfrReader, Published};
 pub use recording::{MemoryRecording, Recording};
+pub use stream::{
+    AbortReason, FrameHeader, FrameSink, HashSink, IdentityDelta, IdentityDeltaTracker, MemorySink,
+    TeeSink, replay_recording_into, validate_settlement_formations, validate_tick_frame,
+};
 pub use writer::McfrWriter;

@@ -2,6 +2,7 @@ use crate::capture::{self, CaptureMessage, InstrumentRows};
 use crate::il2cpp::{Api, Class, Error as Il2CppError, FieldInfo, Object};
 use crate::operations;
 use crate::scheduler::{ConnectionId, Next, Scheduler, Waiting};
+use mechcore_mcfr::{AbortReason, FrameHeader, FrameSink, McfrWriter, Producer};
 use mechcore_protocol::{
     Admission, Claim, EVICTED_CODE, GAME_STOPPED_CODE, GameIdentity, Hello, InstrumentChannel,
     Leaving, MAX_LEVEL, MAX_WATCH_ENTRY_TIMEOUT_SECONDS, MAX_WATCH_SCENE_WAIT_SECONDS, Operation,
@@ -14,6 +15,7 @@ use std::env;
 use std::ffi::{CString, c_void};
 use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};
+use std::ops::ControlFlow;
 use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
@@ -1307,9 +1309,18 @@ enum Drained {
     Failed(&'static str, String),
 }
 
-/// Reads a capture's ticks into its recording until the terminal tick
-/// publishes it. It never touches the runtime, which a replay's fight may be
-/// holding on the main thread meanwhile.
+/// Aborts an active [`McfrWriter`] sink cleanly so uncommitted temporary
+/// archives are discarded without publishing partial output.
+fn abort_writer(writer: &mut Option<McfrWriter>, reason: AbortReason) {
+    if let Some(active) = writer.take() {
+        active.on_abort(reason);
+    }
+}
+
+/// Reads a capture's ticks into its recording via [`FrameSink`] until both the
+/// terminal tick and out-of-order settlement converge and publish the archive.
+/// It never touches the runtime, which a replay's fight may be holding on the
+/// main thread meanwhile.
 #[allow(clippy::too_many_lines)] // One message loop, each arm short.
 fn drain_recording(
     request: &Request,
@@ -1318,21 +1329,26 @@ fn drain_recording(
 ) -> Drained {
     let deadline = Instant::now() + RECORDING_TIMEOUT;
     let mut pending = None;
-    let mut writer = None;
-    let mut recorded_tick = 0_u64;
+    let mut writer: Option<McfrWriter> = None;
+    let mut recorded_tick = 0_u32;
     let mut settlement = None;
     let mut terminal_seen = false;
     loop {
         // Stop collecting ticks as soon as the capture is abandoned.
         if abandoning() {
             let (code, message) = abandonment();
+            let reason = if code == EVICTED_CODE {
+                AbortReason::Evicted
+            } else {
+                AbortReason::Cancelled
+            };
+            abort_writer(&mut writer, reason);
             return Drained::Failed(code, message);
         }
         if Instant::now() >= deadline {
-            return Drained::Failed(
-                "operation_timeout",
-                "recording timed out before fighting-to-over boundary".into(),
-            );
+            let message = "recording timed out before fighting-to-over boundary".to_owned();
+            abort_writer(&mut writer, AbortReason::ProducerFailed(message.clone()));
+            return Drained::Failed("operation_timeout", message);
         }
         let message = pending.take().or_else(capture::poll);
         let finished = match message {
@@ -1342,33 +1358,32 @@ fn drain_recording(
                 layout,
             }) => {
                 if writer.is_some() {
-                    return Drained::Failed(
-                        "capture_failed",
-                        "capture emitted more than one recording header".into(),
-                    );
+                    let message = "capture emitted more than one recording header".to_owned();
+                    abort_writer(&mut writer, AbortReason::ProducerFailed(message.clone()));
+                    return Drained::Failed("capture_failed", message);
                 }
                 let catalog = match crate::capture::adapter_catalog() {
                     Ok(catalog) => catalog,
                     Err(error) => return Drained::Failed("mcfr_error", error),
                 };
-                let _ = &game_build;
-                match mechcore_mcfr::McfrWriter::create_with(
-                    &arguments.output,
-                    mechcore_mcfr::Producer::Game,
-                    catalog,
-                    &context,
-                    &layout,
-                ) {
-                    Ok(created) => writer = Some(created),
-                    Err(error) => {
-                        return Drained::Failed("mcfr_error", error.to_string());
-                    }
+                let mut created = McfrWriter::for_archive(&arguments.output, Arc::clone(catalog));
+                let header = FrameHeader {
+                    producer: Producer::Game,
+                    game_build,
+                    pack_fingerprint: Some(catalog.fingerprint.clone()),
+                    context,
+                    layout,
+                };
+                if let Err(error) = created.on_start(&header) {
+                    created.on_abort(AbortReason::ProducerFailed(error.to_string()));
+                    return Drained::Failed("mcfr_error", error.to_string());
                 }
+                writer = Some(created);
                 false
             }
             Some(CaptureMessage::Transition {
                 events,
-                state,
+                mut state,
                 instrument,
                 terminal,
             }) => {
@@ -1378,13 +1393,32 @@ fn drain_recording(
                         "capture tick preceded its recording header".into(),
                     );
                 };
-                if let Err(error) = active.append_tick(state, &events) {
-                    return Drained::Failed("mcfr_error", error.to_string());
+                let Some(next_tick) = recorded_tick.checked_add(1) else {
+                    let message = "the recording holds more ticks than an MCFR counts".to_owned();
+                    abort_writer(&mut writer, AbortReason::ProducerFailed(message.clone()));
+                    return Drained::Failed("mcfr_error", message);
+                };
+                state.canonicalize();
+                match active.on_tick(next_tick, &state, &events) {
+                    Ok(ControlFlow::Continue(())) => {}
+                    Ok(ControlFlow::Break(())) => {
+                        abort_writer(&mut writer, AbortReason::EarlyStop);
+                        return Drained::Failed(
+                            "mcfr_error",
+                            "recording sink requested unexpected early stop".into(),
+                        );
+                    }
+                    Err(error) => {
+                        let message = error.to_string();
+                        abort_writer(&mut writer, AbortReason::ProducerFailed(message.clone()));
+                        return Drained::Failed("mcfr_error", message);
+                    }
                 }
-                recorded_tick += 1;
+                recorded_tick = next_tick;
                 if let Err((code, error)) =
                     append_instrument(active, &arguments.instrument, instrument)
                 {
+                    abort_writer(&mut writer, AbortReason::ProducerFailed(error.clone()));
                     return Drained::Failed(code, error);
                 }
                 terminal_seen |= terminal;
@@ -1392,11 +1426,14 @@ fn drain_recording(
             }
             Some(CaptureMessage::Settlement(value)) => {
                 if settlement.replace(value).is_some() {
-                    return Drained::Failed("capture_failed", "capture settled twice".into());
+                    let message = "capture settled twice".to_owned();
+                    abort_writer(&mut writer, AbortReason::ProducerFailed(message.clone()));
+                    return Drained::Failed("capture_failed", message);
                 }
                 terminal_seen
             }
             Some(CaptureMessage::Failure(error)) => {
+                abort_writer(&mut writer, AbortReason::ProducerFailed(error.clone()));
                 return Drained::Failed("capture_failed", error);
             }
             // Forced timeout settles outside FightController.Update. The
@@ -1408,16 +1445,15 @@ fn drain_recording(
                     continue;
                 }
                 if writer.is_none() || recorded_tick == 0 {
-                    return Drained::Failed(
-                        "capture_failed",
-                        "the replay ended without fighting the requested round".into(),
-                    );
+                    let message =
+                        "the replay ended without fighting the requested round".to_owned();
+                    abort_writer(&mut writer, AbortReason::ProducerFailed(message.clone()));
+                    return Drained::Failed("capture_failed", message);
                 }
                 if settlement.is_none() {
-                    return Drained::Failed(
-                        "capture_failed",
-                        "fight ended without complete settlement".into(),
-                    );
+                    let message = "fight ended without complete settlement".to_owned();
+                    abort_writer(&mut writer, AbortReason::ProducerFailed(message.clone()));
+                    return Drained::Failed("capture_failed", message);
                 }
                 true
             }
@@ -1427,9 +1463,9 @@ fn drain_recording(
             }
         };
         if finished {
-            let hashes = match writer.take().expect("writer checked above").finish(
-                settlement.as_ref().expect("settlement checked above"),
+            let hashes = match writer.take().expect("writer checked above").on_finish(
                 &capture::identities(),
+                settlement.as_ref().expect("settlement checked above"),
             ) {
                 Ok(hashes) => hashes,
                 Err(error) => {
@@ -1440,16 +1476,8 @@ fn drain_recording(
                     ));
                 }
             };
-            // `finish` has read the packaged file back and matched its hashes
+            // `on_finish` has read the packaged file back and matched its hashes
             // before publishing it, and a recording's terminal tick is its last.
-            let Ok(tick_count) = u32::try_from(recorded_tick) else {
-                remove_published(&arguments.output);
-                return Drained::Published(Response::failure(
-                    request.id,
-                    "mcfr_error",
-                    "the recording holds more ticks than an MCFR counts",
-                ));
-            };
             return Drained::Published(Response::success(
                 request.id,
                 serde_json::json!({
@@ -1457,8 +1485,8 @@ fn drain_recording(
                     "grbr": arguments.grbr,
                     "round": arguments.round,
                     "output": arguments.output,
-                    "tick_count": tick_count,
-                    "terminal_tick": tick_count,
+                    "tick_count": recorded_tick,
+                    "terminal_tick": recorded_tick,
                     "hashes": hashes,
                     "instrument": arguments.instrument,
                 }),

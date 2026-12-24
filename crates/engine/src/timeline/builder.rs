@@ -1,19 +1,22 @@
-//! Incremental MCFR-to-[`Timeline`] builder.
+//! Streaming MCFR-to-[`Timeline`] [`FrameSink`] builder.
 //!
-//! Converts per-tick MCFR snapshots, events, identities, and settlement into
-//! entity-oriented tracks and sparse spans without heuristic re-derivation.
+//! Converts per-tick MCFR snapshots, events, optional identity deltas,
+//! terminal identities, and settlement into entity-oriented tracks and sparse
+//! spans in a single pass without retaining a full recording in memory.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::ops::ControlFlow;
 
 use mechcore_document::build_catalog::UnitDomain;
 use mechcore_document::{CompiledCatalog, Layout};
 use mechcore_mcfr::{
-    BuffDataKind, BuffDataRef, BuffState, BuildingKind, BuildingState, ControlState,
-    DamageStatistics, Domain, Event, EventPayload, FormationIdentity, FormationState,
-    LiveUnitState, MotionState, ObjectKind, ObjectRef, ProductionLineState, ProjectileState,
-    RebirthAction, RebirthState, RecorderKind, Recording, ShieldIdentity, ShieldOrigin,
-    ShieldRoundPolicy, ShieldSourceKind, ShieldState, SkillIdentity, TerrainIdentity,
-    TerrainOrigin, TerrainState, UnitIdentity, UnitOrigin, Visibility,
+    AbortReason, BuffDataKind, BuffDataRef, BuffState, BuildingIdentity, BuildingKind,
+    BuildingState, ControlState, DamageStatistics, Domain, Event, EventPayload, FormationIdentity,
+    FormationState, FrameHeader, FrameSink, Identities, IdentityDelta, IdentityDeltaTracker,
+    LiveUnitState, MotionState, ObjectKind, ObjectRef, Producer, ProductionLineState,
+    ProjectileState, QVec3, RebirthAction, RebirthState, RecorderKind, Settlement, ShieldOrigin,
+    ShieldRoundPolicy, ShieldSourceKind, ShieldState, SkillIdentity, TerrainOrigin, TerrainState,
+    TransitionEvents, UnitIdentity, UnitOrigin, Visibility, WorldSnapshot,
 };
 
 use super::deployment::deployments_with;
@@ -25,26 +28,54 @@ use super::skills::{
 };
 use super::tower::tower_cards_with;
 use super::{
-    Arsenal, BuffSpan, Building, BuildingCategory, ControlSpan, Core, Deployment, Error, Field,
+    Arsenal, BuffSpan, Building, BuildingCategory, ControlSpan, Core, Deployment, Field,
     FollowTargetSpan, FormationTrack, MARGIN, Officer, PersonalShieldTrack, ProductionLineTrack,
-    Projectile, Rebirth, RebirthSpan, SCHEMA, Shield, StatisticTrack, TICKS_PER_SECOND, TargetSpan,
-    TeamSpan, Terrain, TerrainFrame, TerrainShape, TickSpan, Timeline, TimelineEvent,
-    TimelineEventPayload, TowerCards, Track, Unit, UnitSpan, WeaponRotationTrack, centimetres,
-    centimetres3, deployment_regions, released_arsenal_with, scaled, tenths_of_a_degree,
-    terrain_grid, underground_for_unit, unit_kind_with,
+    Projectile, Rebirth, RebirthSpan, SCHEMA, ScoreSource, Shield, StatisticTrack,
+    TICKS_PER_SECOND, TargetSpan, TeamSpan, Terrain, TerrainFrame, TerrainShape, TickSpan,
+    Timeline, TimelineEvent, TimelineEventPayload, TowerCards, Track, Unit, UnitSpan,
+    WeaponRotationTrack, centimetres, centimetres3, deployment_regions, released_arsenal_with,
+    scaled, tenths_of_a_degree, terrain_grid, underground_for_unit, unit_kind_with,
 };
 
-pub(crate) struct Builder<'a> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SinkState {
+    Ready,
+    Streaming,
+    Poisoned,
+}
+
+#[derive(Clone, Copy)]
+struct TerminalSurvivor {
+    unit_id: u64,
+    unit_type_id: u32,
+    team_id: u32,
+    original_team_id: u32,
+    rebirth_count: u32,
+    position: QVec3,
+}
+
+/// Single-pass [`FrameSink`] projecting a combat frame stream into a [`Timeline`].
+///
+/// `on_start` stores header metadata and layout, `on_tick` accumulates tracks,
+/// spans, and events without requiring `Identities` or `Settlement`, optional
+/// `on_identity_delta` eagerly enriches entity metadata, and `on_finish`
+/// resolves authoritative identities, deployments, settlement, and survivor
+/// score attribution in one pass.
+pub struct TimelineBuilder<'a> {
     catalog: &'a CompiledCatalog,
-    recording: &'a dyn Recording,
-    layout: &'a Layout,
+    warnings: Option<&'a mut Vec<String>>,
+    state: SinkState,
+    producer: Option<Producer>,
+    game_build: Option<String>,
+    layout: Option<Layout>,
+    last_tick: u32,
+    delta_tracker: IdentityDeltaTracker,
     building_ids: HashMap<u64, BuildingIdentityEntry>,
     missile_ids: HashMap<u64, i32>,
-    shield_ids: HashMap<u64, &'a ShieldIdentity>,
-    terrain_ids: HashMap<u64, &'a TerrainIdentity>,
-    skill_ids: HashMap<u64, &'a SkillIdentity>,
-    formation_ids: HashMap<u64, &'a FormationIdentity>,
-    settled_exp: HashMap<u64, i64>,
+    shield_ids: HashMap<u64, ShieldOrigin>,
+    terrain_ids: HashMap<u64, TerrainOrigin>,
+    skill_ids: HashMap<u64, SkillIdentity>,
+    formation_ids: HashMap<u64, FormationIdentity>,
     units: BTreeMap<u64, UnitBuilder>,
     rebirths: BTreeMap<u64, RebirthBuilder>,
     buildings: BTreeMap<u64, BuildingBuilder>,
@@ -53,8 +84,10 @@ pub(crate) struct Builder<'a> {
     terrains: BTreeMap<u64, Terrain>,
     formations: BTreeMap<u64, FormationBuilder>,
     statistics: BTreeMap<(u32, RecorderKind, u64), StatisticBuilder>,
-    deployments: Vec<Deployment>,
     events: Vec<TimelineEvent>,
+    /// Indices in `self.events` for `BattleSkillResolved` events awaiting
+    /// authoritative `Identities.skills` resolution in `on_finish`.
+    unresolved_skill_events: Vec<usize>,
     reach: (i64, i64),
     /// Each unit's skills' splash radius in centimetres as of the current tick.
     splashes: BTreeMap<(u64, u16), i64>,
@@ -66,6 +99,10 @@ pub(crate) struct Builder<'a> {
     has_sweep_units: bool,
     /// Last observed positions/teams/domains of live actors for `CreateAttackArea`.
     sweep_actors: HashMap<ObjectRef, SweepActorPos>,
+    /// Active live units from the latest tick for terminal survivor score attribution.
+    last_survivors: Vec<TerminalSurvivor>,
+    /// Formations observed on the latest tick for terminal settlement validation.
+    last_formations: Vec<FormationState>,
 }
 
 #[derive(Clone)]
@@ -76,6 +113,31 @@ struct BuildingIdentityEntry {
     recorder_id: Option<u64>,
 }
 
+impl BuildingIdentityEntry {
+    fn from_identity(b: &BuildingIdentity) -> Self {
+        let (category, group, recorder_id) = match b.kind {
+            BuildingKind::Tower => (BuildingCategory::Tower, None, None),
+            BuildingKind::Construction {
+                construction_index,
+                recorder_id,
+            } => (
+                BuildingCategory::Construction,
+                Some(construction_index),
+                Some(recorder_id),
+            ),
+            BuildingKind::Interceptor { contraption_index } => {
+                (BuildingCategory::Interceptor, Some(contraption_index), None)
+            }
+        };
+        Self {
+            category,
+            name: b.name.clone(),
+            group,
+            recorder_id,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 struct ProjectileReleaseMeta {
     fired_tick: u32,
@@ -83,88 +145,27 @@ struct ProjectileReleaseMeta {
     weapon_index: Option<i32>,
 }
 
-impl<'a> Builder<'a> {
-    pub(crate) fn new(catalog: &'a CompiledCatalog, recording: &'a dyn Recording) -> Self {
-        let layout = recording.layout();
-        let identities = recording.identities();
-
-        let mut building_ids = HashMap::new();
-        for b in &identities.buildings {
-            let (category, group, recorder_id) = match b.kind {
-                BuildingKind::Tower => (BuildingCategory::Tower, None, None),
-                BuildingKind::Construction {
-                    construction_index,
-                    recorder_id,
-                } => (
-                    BuildingCategory::Construction,
-                    Some(construction_index),
-                    Some(recorder_id),
-                ),
-                BuildingKind::Interceptor { contraption_index } => {
-                    (BuildingCategory::Interceptor, Some(contraption_index), None)
-                }
-            };
-            let entry = BuildingIdentityEntry {
-                category,
-                name: b.name.clone(),
-                group,
-                recorder_id,
-            };
-            for &id in &b.members {
-                building_ids.insert(id, entry.clone());
-            }
-        }
-
-        let missile_ids: HashMap<u64, i32> = identities
-            .missiles
-            .iter()
-            .map(|m| (m.projectile_id, m.contraption_index))
-            .collect();
-        let shield_ids: HashMap<u64, &'a ShieldIdentity> = identities
-            .shields
-            .iter()
-            .map(|s| (s.shield_id, s))
-            .collect();
-        let terrain_ids: HashMap<u64, &'a TerrainIdentity> = identities
-            .terrains
-            .iter()
-            .map(|t| (t.terrain_id, t))
-            .collect();
-        let skill_ids: HashMap<u64, &'a SkillIdentity> =
-            identities.skills.iter().map(|s| (s.skill_id, s)).collect();
-        let formation_ids: HashMap<u64, &'a FormationIdentity> = identities
-            .formations
-            .iter()
-            .map(|f| (f.formation_id, f))
-            .collect();
-        let settled_exp: HashMap<u64, i64> = recording
-            .settlement()
-            .formations
-            .iter()
-            .map(|f| (f.formation_id, settled_whole_exp(f.experience)))
-            .collect();
-
-        let mut units = BTreeMap::new();
-        let mut has_sweep_units = false;
-        for identity in &identities.units {
-            let builder = UnitBuilder::from_identity(catalog, layout, identity);
-            has_sweep_units |= builder.sweep_config.is_some();
-            units.insert(identity.unit_id, builder);
-        }
+impl<'a> TimelineBuilder<'a> {
+    /// Creates an unstarted [`TimelineBuilder`] bound to `catalog`.
+    #[must_use]
+    pub fn new(catalog: &'a CompiledCatalog) -> Self {
         let emp_buff_ids = collect_emp_buff_ids(catalog);
-
         Self {
             catalog,
-            recording,
-            layout,
-            building_ids,
-            missile_ids,
-            shield_ids,
-            terrain_ids,
-            skill_ids,
-            formation_ids,
-            settled_exp,
-            units,
+            warnings: None,
+            state: SinkState::Ready,
+            producer: None,
+            game_build: None,
+            layout: None,
+            last_tick: 0,
+            delta_tracker: IdentityDeltaTracker::default(),
+            building_ids: HashMap::new(),
+            missile_ids: HashMap::new(),
+            shield_ids: HashMap::new(),
+            terrain_ids: HashMap::new(),
+            skill_ids: HashMap::new(),
+            formation_ids: HashMap::new(),
+            units: BTreeMap::new(),
             rebirths: BTreeMap::new(),
             buildings: BTreeMap::new(),
             projectiles: BTreeMap::new(),
@@ -172,55 +173,103 @@ impl<'a> Builder<'a> {
             terrains: BTreeMap::new(),
             formations: BTreeMap::new(),
             statistics: BTreeMap::new(),
-            deployments: Vec::new(),
             events: Vec::new(),
+            unresolved_skill_events: Vec::new(),
             reach: (0, 0),
             splashes: BTreeMap::new(),
             projectile_releases: HashMap::new(),
             emp_buff_ids,
-            has_sweep_units,
+            has_sweep_units: false,
             sweep_actors: HashMap::new(),
+            last_survivors: Vec::new(),
+            last_formations: Vec::new(),
         }
     }
 
-    pub(crate) fn init_deployments(&mut self) {
-        let by_ordinal: HashMap<(u32, usize), &SkillIdentity> = self
-            .recording
-            .identities()
-            .skills
-            .iter()
-            .filter_map(|s| {
-                usize::try_from(s.layout_ordinal)
-                    .ok()
-                    .map(|ord| ((s.team_id, ord), s))
-            })
-            .collect();
-
-        for mut deployment in deployments_with(self.catalog, Some(self.layout)) {
-            if let Some(skill) = by_ordinal.get(&(deployment.team, deployment.ordinal)) {
-                deployment.skill_id = Some(skill.skill_id);
-                deployment.skill_type_id = Some(skill.skill_type_id);
-                deployment.trigger_tick = skill.trigger_tick;
-            }
-            self.reach(
-                deployment.x0.abs() + deployment.radius,
-                deployment.z0.abs() + deployment.radius,
-            );
-            self.reach(
-                deployment.x1.abs() + deployment.radius,
-                deployment.z1.abs() + deployment.radius,
-            );
-            self.deployments.push(deployment);
-        }
+    /// Attaches an optional sink for non-fatal timeline attribution warnings
+    /// (such as degraded survivor score attribution).
+    #[must_use]
+    pub const fn with_warnings(mut self, warnings: &'a mut Vec<String>) -> Self {
+        self.warnings = Some(warnings);
+        self
     }
 
     fn reach(&mut self, x: i64, z: i64) {
         self.reach = (self.reach.0.max(x.abs()), self.reach.1.max(z.abs()));
     }
 
-    pub(crate) fn ingest_tick(&mut self, tick: u32) -> Result<(), Error> {
-        let state = self.recording.state(tick)?;
+    fn apply_identity_delta(&mut self, delta: &IdentityDelta) {
+        let catalog = self.catalog;
+        let layout = self.layout.as_ref().expect("streaming layout present");
+
+        for b in &delta.buildings {
+            let entry = BuildingIdentityEntry::from_identity(b);
+            for &id in &b.members {
+                self.building_ids.insert(id, entry.clone());
+                if let Some(builder) = self.buildings.get_mut(&id) {
+                    builder.apply_identity(&entry);
+                }
+            }
+        }
+        let missile_kind = (!delta.missiles.is_empty())
+            .then(|| missile_contraption_kind(catalog))
+            .flatten();
+        for m in &delta.missiles {
+            self.missile_ids
+                .insert(m.projectile_id, m.contraption_index);
+            if let Some(builder) = self.projectiles.get_mut(&m.projectile_id) {
+                builder.apply_missile(m.contraption_index, missile_kind.clone());
+            }
+        }
+        for s in &delta.shields {
+            self.shield_ids.insert(s.shield_id, s.source);
+            if let Some(builder) = self.shields.get_mut(&s.shield_id) {
+                builder.apply_origin(s.source);
+            }
+        }
+        for t in &delta.terrains {
+            self.terrain_ids.insert(t.terrain_id, t.origin);
+            if let Some(terrain) = self.terrains.get_mut(&t.terrain_id) {
+                terrain.origin = t.origin;
+            }
+        }
+        for sk in &delta.skills {
+            self.skill_ids.insert(sk.skill_id, sk.clone());
+        }
+        for f in &delta.formations {
+            self.formation_ids.insert(f.formation_id, f.clone());
+            if let Some(builder) = self.formations.get_mut(&f.formation_id) {
+                builder.apply_identity(f);
+            }
+        }
+        for u in &delta.units {
+            if let Some(builder) = self.units.get_mut(&u.unit_id) {
+                builder.apply_identity(u);
+            } else {
+                let builder = UnitBuilder::from_identity(catalog, layout, u);
+                self.has_sweep_units |= builder.sweep_config.is_some();
+                self.units.insert(u.unit_id, builder);
+            }
+        }
+    }
+
+    fn ingest_tick_frame(&mut self, tick: u32, state: &WorldSnapshot, events: &TransitionEvents) {
         let mut alive_units = HashSet::with_capacity(state.live_units.len());
+
+        self.last_formations.clone_from(&state.formations);
+        self.last_survivors.clear();
+        for unit in &state.live_units {
+            if unit.active && unit.life.current > 0 {
+                self.last_survivors.push(TerminalSurvivor {
+                    unit_id: unit.unit_id,
+                    unit_type_id: unit.unit_type_id,
+                    team_id: unit.team_id,
+                    original_team_id: unit.original_team_id,
+                    rebirth_count: unit.rebirth_count,
+                    position: unit.position,
+                });
+            }
+        }
 
         let needs_sweep_actors = self.has_sweep_units
             || state
@@ -292,10 +341,9 @@ impl<'a> Builder<'a> {
             self.ingest_statistic(tick, stat);
         }
 
-        let events = self.recording.events(tick)?;
         for (ordinal, event) in events.events.iter().enumerate() {
             let ordinal = u32::try_from(ordinal).unwrap_or(u32::MAX);
-            self.ingest_event(tick, ordinal, event)?;
+            self.ingest_event(tick, ordinal, event);
         }
 
         // Close open skill/buff/control/team state for units not present in
@@ -306,7 +354,6 @@ impl<'a> Builder<'a> {
                 builder.on_absent();
             }
         }
-        Ok(())
     }
 
     fn ingest_unit(&mut self, tick: u32, state: &LiveUnitState, shields: &[ShieldState]) {
@@ -325,7 +372,7 @@ impl<'a> Builder<'a> {
             .iter()
             .any(|b| b.data.kind == BuffDataKind::Buff && self.emp_buff_ids.contains(&b.data.id));
         let catalog = self.catalog;
-        let layout = self.layout;
+        let layout = self.layout.as_ref().expect("streaming layout present");
         let unit = self.units.entry(state.unit_id).or_insert_with(|| {
             let builder = UnitBuilder::fallback_from_state(catalog, layout, state);
             if builder.sweep_config.is_some() {
@@ -384,7 +431,8 @@ impl<'a> Builder<'a> {
         let origin = self
             .shield_ids
             .get(&state.shield_id)
-            .map_or_else(|| fallback_shield_origin(state), |id| id.source);
+            .copied()
+            .unwrap_or_else(|| fallback_shield_origin(state));
         let shield = self
             .shields
             .entry(state.shield_id)
@@ -403,12 +451,11 @@ impl<'a> Builder<'a> {
             radius,
             grid: state.grid.as_ref().map(terrain_grid),
         };
-        let origin = self.terrain_ids.get(&state.terrain_id).map_or(
+        let origin = self.terrain_ids.get(&state.terrain_id).copied().unwrap_or(
             TerrainOrigin::StandingOil {
                 layout_ordinal: 0,
                 sub_index: 0,
             },
-            |id| id.origin,
         );
         let terrain = self
             .terrains
@@ -439,17 +486,12 @@ impl<'a> Builder<'a> {
     }
 
     fn ingest_formation(&mut self, tick: u32, state: &FormationState) {
-        let identity = self.formation_ids.get(&state.formation_id).copied();
-        let settled = self
-            .settled_exp
-            .get(&state.formation_id)
-            .copied()
-            .unwrap_or(0);
+        let identity = self.formation_ids.get(&state.formation_id);
         let catalog = self.catalog;
         let formation = self
             .formations
             .entry(state.formation_id)
-            .or_insert_with(|| FormationBuilder::new(catalog, tick, state, identity, settled));
+            .or_insert_with(|| FormationBuilder::new(catalog, tick, state, identity, 0));
         formation.push(tick, state);
     }
 
@@ -468,8 +510,9 @@ impl<'a> Builder<'a> {
         (splash > 0).then_some(splash)
     }
 
-    fn ingest_event(&mut self, tick: u32, ordinal: u32, event: &Event) -> Result<(), Error> {
-        let payload = self.convert_event_payload(tick, event)?;
+    fn ingest_event(&mut self, tick: u32, ordinal: u32, event: &Event) {
+        let event_index = self.events.len();
+        let payload = self.convert_event_payload(tick, event_index, event);
         self.events.push(TimelineEvent {
             tick,
             ordinal,
@@ -479,15 +522,15 @@ impl<'a> Builder<'a> {
             target: event.target,
             payload,
         });
-        Ok(())
     }
 
     fn convert_event_payload(
         &mut self,
         tick: u32,
+        event_index: usize,
         event: &Event,
-    ) -> Result<TimelineEventPayload, Error> {
-        let payload = match &event.payload {
+    ) -> TimelineEventPayload {
+        match &event.payload {
             &EventPayload::ProjectileReleased {
                 skill_slot,
                 weapon_index,
@@ -501,26 +544,36 @@ impl<'a> Builder<'a> {
                 sub_index,
                 interrupted_by,
             } => {
-                let skill = event
-                    .subject
-                    .and_then(|o| self.skill_ids.get(&o.id).copied())
-                    .ok_or_else(|| Error("unidentified battle skill".into()))?;
                 let (x, y, z) = centimetres3(position);
-                TimelineEventPayload::BattleSkillResolved {
-                    skill_id: skill.skill_id,
-                    team: skill.team_id,
-                    layout_ordinal: skill.layout_ordinal,
-                    sub_index,
-                    x,
-                    y,
-                    z,
-                    radius: centimetres(radius),
-                    interrupted_by,
+                if let Some(skill) = event.subject.and_then(|o| self.skill_ids.get(&o.id)) {
+                    TimelineEventPayload::BattleSkillResolved {
+                        skill_id: skill.skill_id,
+                        team: skill.team_id,
+                        layout_ordinal: skill.layout_ordinal,
+                        sub_index,
+                        x,
+                        y,
+                        z,
+                        radius: centimetres(radius),
+                        interrupted_by,
+                    }
+                } else {
+                    self.unresolved_skill_events.push(event_index);
+                    TimelineEventPayload::BattleSkillResolved {
+                        skill_id: event.subject.map_or(0, |o| o.id),
+                        team: event.source_team_id.unwrap_or(0),
+                        layout_ordinal: 0,
+                        sub_index,
+                        x,
+                        y,
+                        z,
+                        radius: centimetres(radius),
+                        interrupted_by,
+                    }
                 }
             }
             other => convert_stateless_event_payload(other),
-        };
-        Ok(payload)
+        }
     }
 
     fn on_projectile_released(
@@ -577,62 +630,234 @@ impl<'a> Builder<'a> {
         }
     }
 
-    pub(crate) fn finish(mut self) -> Timeline {
-        let regions = deployment_regions(self.catalog);
-        for region in &regions {
-            self.reach(region.x0, region.z0);
-            self.reach(region.x1, region.z1);
+    fn apply_terminal_identities(
+        &mut self,
+        identities: &Identities,
+        settlement: &Settlement,
+    ) -> mechcore_mcfr::Result<()> {
+        let catalog = self.catalog;
+        let layout = self
+            .layout
+            .as_ref()
+            .ok_or_else(|| mechcore_mcfr::Error::invalid("timeline builder layout missing"))?;
+
+        let unit_ids: HashSet<u64> = identities.units.iter().map(|u| u.unit_id).collect();
+        for &id in self.units.keys().chain(self.rebirths.keys()) {
+            if !unit_ids.contains(&id) {
+                return Err(mechcore_mcfr::Error::invalid(format!(
+                    "terminal identities missing observed unit {id}"
+                )));
+            }
+        }
+        for identity in &identities.units {
+            if let Some(unit) = self.units.get_mut(&identity.unit_id) {
+                unit.apply_identity(identity);
+            } else {
+                self.units.insert(
+                    identity.unit_id,
+                    UnitBuilder::from_identity(catalog, layout, identity),
+                );
+            }
         }
 
+        let mut building_ids = HashMap::new();
+        for b in &identities.buildings {
+            let entry = BuildingIdentityEntry::from_identity(b);
+            for &id in &b.members {
+                building_ids.insert(id, entry.clone());
+            }
+        }
+        for (&id, building) in &mut self.buildings {
+            let entry = building_ids.get(&id).ok_or_else(|| {
+                mechcore_mcfr::Error::invalid(format!(
+                    "terminal identities missing observed building {id}"
+                ))
+            })?;
+            building.apply_identity(entry);
+        }
+
+        let missile_ids: HashMap<u64, i32> = identities
+            .missiles
+            .iter()
+            .map(|m| (m.projectile_id, m.contraption_index))
+            .collect();
+        let missile_kind = (!missile_ids.is_empty())
+            .then(|| missile_contraption_kind(catalog))
+            .flatten();
+        for (&id, projectile) in &mut self.projectiles {
+            if let Some(&contraption_index) = missile_ids.get(&id) {
+                projectile.apply_missile(contraption_index, missile_kind.clone());
+            }
+        }
+
+        let shield_ids: HashMap<u64, ShieldOrigin> = identities
+            .shields
+            .iter()
+            .map(|s| (s.shield_id, s.source))
+            .collect();
+        for (&id, shield) in &mut self.shields {
+            let &origin = shield_ids.get(&id).ok_or_else(|| {
+                mechcore_mcfr::Error::invalid(format!(
+                    "terminal identities missing observed shield {id}"
+                ))
+            })?;
+            shield.apply_origin(origin);
+        }
+
+        let terrain_ids: HashMap<u64, TerrainOrigin> = identities
+            .terrains
+            .iter()
+            .map(|t| (t.terrain_id, t.origin))
+            .collect();
+        for (&id, terrain) in &mut self.terrains {
+            let &origin = terrain_ids.get(&id).ok_or_else(|| {
+                mechcore_mcfr::Error::invalid(format!(
+                    "terminal identities missing observed terrain {id}"
+                ))
+            })?;
+            terrain.origin = origin;
+        }
+
+        let settled_exp: HashMap<u64, i64> = settlement
+            .formations
+            .iter()
+            .map(|f| (f.formation_id, settled_whole_exp(f.experience)))
+            .collect();
+        let formation_ids: HashMap<u64, &FormationIdentity> = identities
+            .formations
+            .iter()
+            .map(|f| (f.formation_id, f))
+            .collect();
+        for (&id, formation) in &mut self.formations {
+            let identity = formation_ids.get(&id).copied().ok_or_else(|| {
+                mechcore_mcfr::Error::invalid(format!(
+                    "terminal identities missing observed formation {id}"
+                ))
+            })?;
+            formation.apply_identity(identity);
+            if let Some(&settled) = settled_exp.get(&id) {
+                formation.set_settled_experience(settled);
+            }
+        }
+        Ok(())
+    }
+
+    fn resolve_skills_and_deployments(
+        &mut self,
+        identities: &Identities,
+    ) -> mechcore_mcfr::Result<Vec<Deployment>> {
         let catalog = self.catalog;
-        let layout = self.layout;
-        let units: Vec<Unit> = self
-            .units
-            .into_values()
-            .map(|u| u.finish(catalog, layout))
-            .collect();
-        let rebirths: Vec<Rebirth> = self
-            .rebirths
-            .into_values()
-            .map(RebirthBuilder::finish)
-            .collect();
-        let buildings: Vec<Building> = self
-            .buildings
-            .into_values()
-            .map(BuildingBuilder::finish)
-            .collect();
-        let releases = &self.projectile_releases;
-        let projectiles: Vec<Projectile> = self
-            .projectiles
-            .into_values()
-            .map(|p| {
-                let release = releases.get(&p.id).copied();
-                p.finish(release)
+        let layout = self
+            .layout
+            .as_ref()
+            .ok_or_else(|| mechcore_mcfr::Error::invalid("timeline builder layout missing"))?;
+
+        let skill_ids: HashMap<u64, &SkillIdentity> =
+            identities.skills.iter().map(|s| (s.skill_id, s)).collect();
+        for idx in std::mem::take(&mut self.unresolved_skill_events) {
+            let event = &mut self.events[idx];
+            let skill = event
+                .subject
+                .and_then(|o| skill_ids.get(&o.id).copied())
+                .ok_or_else(|| mechcore_mcfr::Error::invalid("unidentified battle skill"))?;
+            if let TimelineEventPayload::BattleSkillResolved {
+                skill_id,
+                team,
+                layout_ordinal,
+                ..
+            } = &mut event.payload
+            {
+                *skill_id = skill.skill_id;
+                *team = skill.team_id;
+                *layout_ordinal = skill.layout_ordinal;
+            }
+        }
+
+        let by_ordinal: HashMap<(u32, usize), &SkillIdentity> = identities
+            .skills
+            .iter()
+            .filter_map(|s| {
+                usize::try_from(s.layout_ordinal)
+                    .ok()
+                    .map(|ord| ((s.team_id, ord), s))
             })
             .collect();
-        let shields: Vec<Shield> = self
-            .shields
-            .into_values()
-            .map(ShieldBuilder::finish)
-            .collect();
-        let terrains: Vec<Terrain> = self.terrains.into_values().collect();
-        let formations: Vec<FormationTrack> = self
-            .formations
-            .into_values()
-            .map(FormationBuilder::finish)
-            .collect();
-        let statistics: Vec<StatisticTrack> = self
-            .statistics
-            .into_values()
-            .map(StatisticBuilder::finish)
-            .collect();
+        let mut deployments = Vec::new();
+        for mut deployment in deployments_with(catalog, Some(layout)) {
+            if let Some(skill) = by_ordinal.get(&(deployment.team, deployment.ordinal)) {
+                deployment.skill_id = Some(skill.skill_id);
+                deployment.skill_type_id = Some(skill.skill_type_id);
+                deployment.trigger_tick = skill.trigger_tick;
+            }
+            self.reach = (
+                self.reach
+                    .0
+                    .max((deployment.x0.abs() + deployment.radius).abs())
+                    .max((deployment.x1.abs() + deployment.radius).abs()),
+                self.reach
+                    .1
+                    .max((deployment.z0.abs() + deployment.radius).abs())
+                    .max((deployment.z1.abs() + deployment.radius).abs()),
+            );
+            deployments.push(deployment);
+        }
+        Ok(deployments)
+    }
+
+    fn attribute_score_sources(
+        &mut self,
+        identities: &Identities,
+        settlement: &Settlement,
+    ) -> Vec<ScoreSource> {
+        match compute_score_sources(self.catalog, &self.last_survivors, identities, settlement) {
+            Ok(sources) => sources,
+            Err(reason) => {
+                if let Some(warnings) = self.warnings.as_deref_mut() {
+                    warnings.push(format!(
+                        "cannot attribute settlement to survivors; showing team totals: {reason}"
+                    ));
+                }
+                Vec::new()
+            }
+        }
+    }
+
+    fn resolve_identities_and_finish(
+        mut self,
+        identities: &Identities,
+        settlement: &Settlement,
+    ) -> mechcore_mcfr::Result<Timeline> {
+        let catalog = self.catalog;
+        let producer = self
+            .producer
+            .ok_or_else(|| mechcore_mcfr::Error::invalid("timeline builder producer missing"))?;
+        let game_build = self
+            .game_build
+            .as_ref()
+            .ok_or_else(|| mechcore_mcfr::Error::invalid("timeline builder game_build missing"))?
+            .clone();
+
+        self.apply_terminal_identities(identities, settlement)?;
+        let deployments = self.resolve_skills_and_deployments(identities)?;
+
+        let regions = deployment_regions(catalog);
+        for region in &regions {
+            self.reach = (
+                self.reach.0.max(region.x0.abs()).max(region.x1.abs()),
+                self.reach.1.max(region.z0.abs()).max(region.z1.abs()),
+            );
+        }
+
+        let score_sources = self.attribute_score_sources(identities, settlement);
+        let layout = self.layout.as_ref().expect("checked above");
+        let releases = &self.projectile_releases;
 
         let mut timeline = Timeline {
             schema: SCHEMA,
-            game_build: self.recording.game_build().to_owned(),
-            producer: self.recording.producer().as_str(),
-            round: self.layout.round,
-            ticks: self.recording.terminal_tick(),
+            game_build,
+            producer: producer.as_str(),
+            round: layout.round,
+            ticks: self.last_tick,
             ticks_per_second: TICKS_PER_SECOND,
             cores: ["Blue", "Red"].map(|name| Core {
                 name: name.into(),
@@ -645,37 +870,213 @@ impl<'a> Builder<'a> {
             }),
             rosters: [Vec::new(), Vec::new()],
             arsenals: [Arsenal::default(), Arsenal::default()],
-            score_sources: Vec::new(),
+            score_sources,
             field: Field {
                 half_width: self.reach.0 + MARGIN,
                 half_depth: self.reach.1 + MARGIN,
             },
             regions,
             opening: Opening::default(),
-            units,
-            rebirths,
-            buildings,
-            projectiles,
-            shields,
-            terrains,
-            deployments: self.deployments,
-            formations,
-            statistics,
+            units: self
+                .units
+                .into_values()
+                .map(|u| u.finish(catalog, layout))
+                .collect(),
+            rebirths: self
+                .rebirths
+                .into_values()
+                .map(RebirthBuilder::finish)
+                .collect(),
+            buildings: self
+                .buildings
+                .into_values()
+                .map(BuildingBuilder::finish)
+                .collect(),
+            projectiles: self
+                .projectiles
+                .into_values()
+                .map(|p| {
+                    let release = releases.get(&p.id).copied();
+                    p.finish(release)
+                })
+                .collect(),
+            shields: self
+                .shields
+                .into_values()
+                .map(ShieldBuilder::finish)
+                .collect(),
+            terrains: self.terrains.into_values().collect(),
+            deployments,
+            formations: self
+                .formations
+                .into_values()
+                .map(FormationBuilder::finish)
+                .collect(),
+            statistics: self
+                .statistics
+                .into_values()
+                .map(StatisticBuilder::finish)
+                .collect(),
             events: self.events,
         };
-        populate_metadata(&mut timeline, self.catalog, self.recording);
-        timeline
+        populate_metadata(&mut timeline, catalog, layout, identities, settlement);
+        Ok(timeline)
     }
+}
+
+impl FrameSink for TimelineBuilder<'_> {
+    type Output = Timeline;
+
+    fn on_start(&mut self, header: &FrameHeader) -> mechcore_mcfr::Result<()> {
+        if self.state != SinkState::Ready {
+            self.state = SinkState::Poisoned;
+            return Err(mechcore_mcfr::Error::invalid(
+                "FrameSink::on_start called on a started or poisoned TimelineBuilder",
+            ));
+        }
+        self.state = SinkState::Poisoned;
+        header.validate()?;
+        self.catalog
+            .require_build(Some(&header.game_build))
+            .map_err(mechcore_mcfr::Error::invalid)?;
+        self.producer = Some(header.producer);
+        self.game_build = Some(header.game_build.clone());
+        self.layout = Some(header.layout.clone());
+        self.state = SinkState::Streaming;
+        Ok(())
+    }
+
+    fn on_identity_delta(&mut self, tick: u32, delta: &IdentityDelta) -> mechcore_mcfr::Result<()> {
+        if self.state != SinkState::Streaming {
+            self.state = SinkState::Poisoned;
+            return Err(mechcore_mcfr::Error::invalid(
+                "TimelineBuilder::on_identity_delta requires streaming state",
+            ));
+        }
+        self.state = SinkState::Poisoned;
+        self.delta_tracker.record(tick, self.last_tick, delta)?;
+        self.apply_identity_delta(delta);
+        self.state = SinkState::Streaming;
+        Ok(())
+    }
+
+    fn on_tick(
+        &mut self,
+        tick: u32,
+        state: &WorldSnapshot,
+        events: &TransitionEvents,
+    ) -> mechcore_mcfr::Result<ControlFlow<()>> {
+        if self.state != SinkState::Streaming {
+            self.state = SinkState::Poisoned;
+            return Err(mechcore_mcfr::Error::invalid(
+                "TimelineBuilder::on_tick requires streaming state",
+            ));
+        }
+        self.state = SinkState::Poisoned;
+        let expected = self
+            .last_tick
+            .checked_add(1)
+            .ok_or_else(|| mechcore_mcfr::Error::invalid("tick count overflow"))?;
+        mechcore_mcfr::validate_tick_frame(tick, expected, state, events)?;
+        self.ingest_tick_frame(tick, state, events);
+        self.last_tick = tick;
+        self.state = SinkState::Streaming;
+        Ok(ControlFlow::Continue(()))
+    }
+
+    fn on_finish(
+        self,
+        identities: &Identities,
+        settlement: &Settlement,
+    ) -> mechcore_mcfr::Result<Timeline> {
+        if self.state != SinkState::Streaming {
+            return Err(mechcore_mcfr::Error::invalid(
+                "TimelineBuilder::on_finish requires a streaming, unpoisoned sink",
+            ));
+        }
+        if self.last_tick == 0 {
+            return Err(mechcore_mcfr::Error::invalid(
+                "TimelineBuilder requires at least tick 1 before finish",
+            ));
+        }
+        mechcore_mcfr::validate_settlement_formations(&self.last_formations, settlement)?;
+        self.delta_tracker.verify_subset_of(identities)?;
+        self.resolve_identities_and_finish(identities, settlement)
+    }
+
+    fn on_abort(mut self, _reason: AbortReason) {
+        self.state = SinkState::Poisoned;
+        self.units.clear();
+        self.events.clear();
+    }
+}
+
+fn compute_score_sources(
+    catalog: &CompiledCatalog,
+    survivors: &[TerminalSurvivor],
+    identities: &Identities,
+    settlement: &Settlement,
+) -> Result<Vec<ScoreSource>, String> {
+    use mechcore_document::reactor_damage::Survivor;
+
+    let levels: BTreeMap<u64, Option<i32>> = identities
+        .units
+        .iter()
+        .filter(|u| matches!(u.origin, UnitOrigin::Deployed { .. }))
+        .map(|u| {
+            i32::try_from(u.level)
+                .map(|level| (u.unit_id, Some(level)))
+                .map_err(|_| "deployment level out of range".to_owned())
+        })
+        .collect::<Result<_, _>>()?;
+
+    let mut sources = Vec::new();
+    for unit in survivors {
+        let level = levels.get(&unit.unit_id);
+        let value = catalog.reactor_damage_score(Survivor {
+            unit_type: unit.unit_type_id,
+            level: level.copied().flatten(),
+            support: level.is_none(),
+            reborn: unit.rebirth_count > 0,
+            team_changed: unit.team_id != unit.original_team_id,
+        })?;
+        if value > 0 {
+            let cm = |v: i64| i64::try_from((i128::from(v) * 100 + (1 << 31)) >> 32).unwrap_or(0);
+            sources.push(ScoreSource {
+                unit: unit.unit_id,
+                team: unit.team_id,
+                score: value,
+                x: cm(unit.position.x),
+                y: cm(unit.position.y),
+                z: cm(unit.position.z),
+            });
+        }
+    }
+    for team in [0, 1] {
+        let total: i64 = sources
+            .iter()
+            .filter(|s| s.team == team)
+            .map(|s| s.score)
+            .sum();
+        let recorded = i64::from(settlement.teams[team as usize].score);
+        if total != recorded {
+            return Err(format!(
+                "team {team} survivor scores total {total}, settlement records {recorded}"
+            ));
+        }
+    }
+    sources.sort_by_key(|s| s.unit);
+    Ok(sources)
 }
 
 fn populate_metadata(
     timeline: &mut Timeline,
     catalog: &CompiledCatalog,
-    recording: &dyn Recording,
+    layout: &Layout,
+    identities: &Identities,
+    settlement: &Settlement,
 ) {
-    let layout = recording.layout();
-    let formation_ids: BTreeMap<(u32, i32), u64> = recording
-        .identities()
+    let formation_ids: BTreeMap<(u32, i32), u64> = identities
         .formations
         .iter()
         .map(|f| ((f.team_id, f.placement_index), f.formation_id))
@@ -698,7 +1099,7 @@ fn populate_metadata(
         .map(|spec| (spec.id, spec.name.as_str()))
         .collect();
     for (team, core) in timeline.cores.iter_mut().enumerate() {
-        core.damage = recording.settlement().teams[1 - team].score;
+        core.damage = settlement.teams[1 - team].score;
         core.officers = [&layout.blue, &layout.red][team]
             .officers
             .iter()
@@ -840,6 +1241,18 @@ impl UnitBuilder {
             open_production: HashMap::new(),
             production_lines: Vec::new(),
             skill_tracker: UnitSkillTracker::default(),
+        }
+    }
+
+    fn apply_identity(&mut self, identity: &UnitIdentity) {
+        self.level = identity.level;
+        self.origin = identity.origin;
+        self.formation = match identity.origin {
+            UnitOrigin::Deployed { formation_id } => Some(formation_id),
+            UnitOrigin::Summon { .. } | UnitOrigin::Produced { .. } => None,
+        };
+        if !self.saw_snapshot {
+            self.max_life = identity.initial_max_life.unwrap_or(0);
         }
     }
 
@@ -1535,6 +1948,13 @@ impl BuildingBuilder {
         }
     }
 
+    fn apply_identity(&mut self, entry: &BuildingIdentityEntry) {
+        self.category = entry.category;
+        self.kind.clone_from(&entry.name);
+        self.group = entry.group;
+        self.recorder_id = entry.recorder_id;
+    }
+
     fn push(&mut self, tick: u32, state: &BuildingState) {
         while self.to + 1 < tick {
             self.to += 1;
@@ -1696,6 +2116,11 @@ impl ProjectileBuilder {
         }
     }
 
+    fn apply_missile(&mut self, contraption_index: i32, kind: Option<String>) {
+        self.contraption_index = Some(contraption_index);
+        self.kind = kind;
+    }
+
     fn push(
         &mut self,
         tick: u32,
@@ -1803,6 +2228,10 @@ impl ShieldBuilder {
             enabled: state.controller.map(|_| Track::default()),
             recover_due_tick: None,
         }
+    }
+
+    const fn apply_origin(&mut self, origin: ShieldOrigin) {
+        self.origin = origin;
     }
 
     fn push(&mut self, tick: u32, state: &ShieldState, x: i64, z: i64) {
@@ -1928,6 +2357,18 @@ impl FormationBuilder {
             max_experience: centi_exp(state.max_experience),
             settled_experience,
         }
+    }
+
+    fn apply_identity(&mut self, identity: &FormationIdentity) {
+        self.placement_index = identity.placement_index;
+        self.unit_type = identity.unit_type_id;
+        self.kind.clone_from(&identity.name);
+        self.level = identity.level;
+        self.members.clone_from(&identity.members);
+    }
+
+    const fn set_settled_experience(&mut self, settled_experience: i64) {
+        self.settled_experience = settled_experience;
     }
 
     fn push(&mut self, tick: u32, state: &FormationState) {
