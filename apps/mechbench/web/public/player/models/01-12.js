@@ -324,8 +324,12 @@ Models3D.unit(5, 'rhino', (m, p, c) => {
       m.rod(side * 3.1, 1.2, hip - 0.3, x, wd, wheelR + 0.3, 2.6, c.dark);
       m.wedge(x, (1.4 + wd) * 0.5, (hip + wheelR + 1.8) * 0.5, 3.4, 7.6, 3.2, c.white, side * 0.08, 0.36);
       m.wedge(x, wd - 0.3, wheelR * 2 + 0.45, 3.45, 6.2, 2.05, c.white, 0, -0.22);
-      m.box(x, wd + 0.2, wheelR * 2 + 1.12, 2.3, 2.6, 0.45, c.caution, 0, -0.22);
+      m.shell(x, wd + 0.55, 7.85, 3.1, 4.1, 1.36, c.team, 0, -0.14);
       if (m.detail) {
+        m.box(x, wd + 2.9, 6.4, 2.38, 0.52, 1.24, c.steel, 0, -0.22);
+        for (let i = -1; i <= 1; i++) {
+          m.box(x + i * 0.66, wd + 3.2, 6.4, 0.32, 0.16, 0.9, c.caution, 0, -0.22, 0.4);
+        }
         m.rod(x + side * 1.35, 2.0, hip - 0.5, x + side * 1.35, wd, wheelR + 0.4, 0.45, c.pale);
         m.box(x, wd + 2.7, wheelR + 1.1, 2.5, 0.7, 1.6, c.deep, 0, -0.4);
       }
@@ -334,39 +338,68 @@ Models3D.unit(5, 'rhino', (m, p, c) => {
 
   // Forward-hunched armored bull-nose carapace, bold dorsal crest & overhanging pauldrons.
   m.group(0, -0.6 - cut * 1.8, hip + 0.4, twist, 0.08 + cut * 0.14, 0, () => {
-    m.box(0, 0.2, 3.4, 11.2, 9.6, 6.2, c.dark);
-    // Tapered forward-hunched white bull-nose carapace (no unicorn chest cone).
-    m.keel(0, -1.6, 5.2, 11.4, 12.6, 6.8, c.white, 0, 0.18);
-    m.wedge(0, -4.6, 3.1, 9.6, 6.2, 5.6, c.pale, 0, 0.34);
-    m.wedge(0, -1.6, 8.6, 2.1, 10.6, 2.9, c.team, 0, 0.28);
-    // Cowled armored optical visor brow under the dorsal crest.
-    m.box(0, -6.2, 5.5, 4.2, 1.5, 1.6, c.black, 0, 0.2);
-    m.box(0, -6.92, 5.5, 3.1, 0.34, 0.62, c.glow, 0, 0.2);
-    // Sloped compact rear armor deck with recessed central amber reactor core.
-    m.wedge(0, 3.9, 4.1, 8.6, 4.6, 5.8, c.steel, Math.PI, -0.18);
-    m.cyl(0, 4.6, 6.8, 3.6, 3.6, 1.1, c.dark, 0, -0.22);
-    m.ball(0, 4.7, 7.1, 2.5, 2.5, 1.6, c.glow);
-    if (m.detail) {
-      m.box(0, -4.9, 1.5, 5.4, 1.6, 2.0, c.dark, 0, 0.32);
-      for (const s of [-1, 1]) {
-        m.box(s * 3.2, 4.6, 4.4, 1.8, 1.8, 3.6, c.dark, 0, -0.2);
-        m.box(s * 3.2, 5.55, 4.4, 1.2, 0.26, 2.4, c.mid, 0, -0.2);
-      }
-    }
+    m.box(0, 0.2, 3.4, 10.4, 8.8, 5.8, c.dark);
+    m.shell(0, -2.5, 4.1, 10, 10.8, 6.4, c.steel, 0, 0.21);
+    // Projecting ram above a recessed optical slit.
+    m.box(0, -6.6, 4.3, 4.4, 1.9, 2.6, c.black, 0, 0.18);
+    m.box(0, -7.58, 4.3, 3.3, 0.32, 0.44, c.glow, 0, 0.18);
+    m.shell(0, -5.9, 2.9, 4.2, 4.8, 2.3, c.pale);
+    m.shell(0, -2.7, 7.2, 3.4, 11.8, 4.6, c.black, 0, 0.18);
+    m.shell(0, -3.6, 8.3, 2.45, 12.6, 4.1, c.team, 0, 0.22);
+    m.shell(0, -6.6, 7.7, 2.65, 6.8, 3.2, c.team, 0, 0.31);
 
+    // Shingled spine steps down between two exhaust banks.
+    m.box(0, 4.8, 4.35, 4.3, 4.8, 5.4, c.black, 0, -0.23);
+    for (let i = 0; i < 4; i++) {
+      m.shell(0, 1.85 + i * 1.56, 10.08 - i * 0.82, 3.7 - i * 0.24,
+        2.54, 1.46, i === 0 ? c.team : c.mid, 0, -0.14);
+    }
+    m.box(0, 7.3, 4.4, 3.4, 0.65, 3.2, c.darker, 0, -0.23);
+    if (m.detail) {
+      m.cyl(0, 7.87, 4.4, 1.56, 1.56, 0.64, c.steel, 0, half - 0.23);
+      m.cyl(0, 8.19, 4.32, 1.03, 1.03, 0.16, c.black, 0, half - 0.23);
+      m.box(0, 8.28, 4.3, 0.7, 0.12, 0.22, c.caution, 0, -0.23);
+    }
     for (const side of [-1, 1]) {
       const swing = side === hand ? cut : 0;
       const back = side === hand ? windup : 0;
       const brace = side === hand ? 0 : cut;
-      // Bulky overhanging team-colored shoulder pauldron with crisp white inner trim.
-      m.group(side * 6.9, 0.3, 5.8, -side * 0.14, 0.16, side * 0.28, () => {
-        m.wedge(side * 0.6, -0.4, 0, 6.4, 9.4, 6.6, c.team, 0, 0.12);
-        m.wedge(-side * 1.8, -0.4, 0.5, 2.6, 8.6, 5.8, c.white, 0, 0.14);
-        m.keel(side * 1.1, -0.6, 3.1, 5.6, 8.4, 2.2, c.team, 0, 0.18);
+      m.shell(side * 3.55, -2.3, 6.45, 4.7, 10.8, 5.6, c.white, side * 0.09, 0.18, side * 0.22);
+      m.shell(side * 3.1, -5.65, 4.05, 3.1, 5.3, 4.6, c.pale, 0, 0.28);
+      m.shell(side * 3.35, 3.95, 5.68, 3.9, 7.9, 5.4, c.pale, side * 0.08, -0.45, side * 0.14);
+      m.group(side * 3.25, 6.05, 7.1, side * 0.09, -0.68, 0, () => {
+        m.box(0, 0, 0, 2.88, 5.4, 2.2, c.steel);
+        m.box(0, 0, 1.03, 2.42, 4.65, 0.54, c.line);
+        m.box(0, 0, 1.32, 1.55, 3.74, 0.08, c.glow);
+        const fins = m.detail ? 6 : 3;
+        for (let i = 0; i < fins; i++) {
+          m.box(0, (i + 0.5) * 4 / fins - 2, 1.53, 2.16, 2.45 / fins, 0.24, c.dark, 0, 0.38);
+        }
+      });
+      if (m.detail) {
+        m.rod(side * 5.1, 2.4, 6.8, side * 5.3, 6.6, 3.1, 0.66, c.steel);
+        m.rod(side * 5.3, 6.6, 3.1, side * 3.1, 7.3, 2.7, 0.72, c.caution);
+        m.box(side * 0.96, 7.73, 4.4, 0.38, 0.24, 2.35, c.mid, 0, -0.23);
+        m.shell(side * 3.2, -2.8, 8.64, 1.32, 3.4, 0.76, c.caution, 0, 0.41);
+      }
+
+      // Split mantles expose the underframe behind the shoulder.
+      m.group(side * 7.7, 0.25, 5.8, -side * 0.16, 0.14, side * 0.28, () => {
+        m.shell(0, 0, 0, 5.7, 9.6, 6.8, c.deep);
+        m.shell(0, -0.5, 1.3, 6.2, 10.8, 6.3, c.team);
+        m.shell(-side * 1.36, 0.35, 3.1, 2.54, 9.4, 3.5, c.white);
+        m.shell(side * 2.28, 0.5, -0.28, 2.05, 8.1, 5.4, c.team);
         if (m.detail) {
-          m.box(side * 0.8, -4.9, -0.2, 4.2, 0.6, 3.4, c.deep);
-          m.box(side * 0.8, -5.22, -0.2, 3.0, 0.24, 1.0, c.pale);
-          m.box(side * 3.6, 0.1, -0.3, 0.55, 6.2, 3.6, c.deep);
+          m.cyl(side * 3.18, 1.26, 0, 3.2, 3.2, 0.54, c.deep, 0, 0, half);
+          m.cyl(side * 3.48, 1.26, 0, 2.24, 2.24, 0.25, c.steel, 0, 0, half);
+          m.cyl(side * 3.64, 1.26, 0, 1.5, 1.5, 0.22, c.pale, 0, 0, half);
+          m.box(side * 3.77, 1.26, 0, 0.12, 0.94, 0.22, c.dark, 0, 0.62);
+          m.box(side * 0.92, 4.82, 0.55, 2.25, 0.64, 3.5, c.dark);
+          for (let j = -1; j <= 1; j++) {
+            m.box(side * 0.92, 5.16, 0.55 + j * 0.8, 1.68, 0.34, 0.32, c.mid, 0, -0.2);
+          }
+          m.box(side * 0.89, 0.46, 4.29, 1.42, 0.48, 0.28, c.white, 0, 0.28);
+          m.box(side * 0.89, -0.42, 4.05, 1.42, 0.48, 0.28, c.white, 0, 0.28);
         }
       });
 
