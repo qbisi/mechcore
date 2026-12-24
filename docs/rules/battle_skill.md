@@ -267,7 +267,7 @@ no tree, never updated, and not counted for its side, though a side with a
 summon still appearing has not lost and the fight cannot end. Its movement
 agent is there from the start, locked where it stands, and the units moving
 around it turn aside, from the second solve on: the first after it is made
-finds it at zero, as any new agent ([rvo.md](../spec/simulation/rvo.md)). It draws its skills' first intervals from its side's
+finds it at zero, as any new agent ([rvo.md](rvo.md)). It draws its skills' first intervals from its side's
 stream when it joins, not when it is made.
 
 **Joining.** At the start of the tick a second on, before the modules update,
@@ -533,35 +533,7 @@ calls `MotionController.ChangeToAutoMove` before the unit's motion updates.
 
 ## Names
 
-<!-- names: commander_skills -->
-| ID | English | Document name |
-| ---: | --- | --- |
-| 100002 | Incendiary Bomb | `incendiary_bomb` |
-| 200001 | Electromagnetic Impact | `electromagnetic_impact` |
-| 200002 | Electromagnetic Blast | `electromagnetic_blast` |
-| 200003 | Photon Emission | `photon_emission` |
-| 300001 | Missile Strike | `missile_strike` |
-| 300003 | Orbital Bombardment | `orbital_bombardment` |
-| 300004 | Nuke | `nuke` |
-| 300005 | Lightning Storm | `lightning_storm` |
-| 300006 | Ion Blast | `ion_blast` |
-| 300007 | Orbital Javelin | `orbital_javelin` |
-| 300016 | Heavy missile strike | `heavy_missile_strike` |
-| 400002 | Sticky Oil Bomb | `sticky_oil_bomb` |
-| 500002 | Acid Blast | `acid_blast` |
-| 600002 | Smoke Bomb | `smoke_bomb` |
-| 800001 | Shield Airdrop | `shield_airdrop` |
-| 900001 | Field Recovery | `field_recovery` |
-| 1000001 | Redeployment | `redeployment` |
-| 1100001 | Intensive Training | `intensive_training` |
-| 1200001 | Underground Threat | `underground_threat` |
-| 1200002 | Rhino Assault | `rhino_assault` |
-| 1200003 | Wasp Swarm | `wasp_swarm` |
-| 1200004 | Mobilize Battleship | `mobilize_battleship` |
-| 1200005 | Vulcan's Descent | `vulcans_descent` |
-| 1500001 | Mobile Beacon | `mobile_beacon` |
-| 1500002 | Mobile Beacon | `mobile_beacon_card` |
-<!-- /names -->
+See [`docs/terminology/commander_skills.md`](../terminology/commander_skills.md) for the generated ID, English/Chinese name, and document name table.
 
 ## Evidence
 

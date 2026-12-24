@@ -1,14 +1,15 @@
 """Hold every rules document's anchors to the game version it describes.
 
     mct decomp rules-anchors                 every anchor resolves in this version's dump
-    mct decomp rules-anchors --since OLD     which read claims a move from OLD may have changed
+    mct decomp rules-anchors --since OLD     which claims a move from OLD may have changed
 
-A rules document ends in `## Evidence`, and each item under its `### Read`
-names the build members the claim was read from, as `Class.member` in
-backticks, `Outer.Inner.member` for a nested class: a method, a field or a
-property the class itself declares, not a class nested in it. Those are the
-document's anchors. They are what a claim read from the build rests on, and
-what can move under it when the game does.
+A rules document ends in `## 锚点` (optionally followed by `## 未确立`), where
+each bullet lists the build members a rule rests on as ``Class.member`` in
+backticks (``Outer.Inner.member`` for a nested class): a method, a field or a
+property the class itself declares, not a class nested in it. During migration
+from legacy English rules documents, `## Evidence` / `### Read` bullets are
+also parsed. Those symbols are the document's anchors — what a claim read from
+the build rests on, and what can move under it when the game updates.
 Namespace prefixes and explicit interface member names keep their dots;
 generic arity in the dump's filename is not part of the anchor.
 
@@ -39,21 +40,23 @@ DECLARATION = re.compile(r"^\t(?:public|private|protected|internal)\b")
 
 
 def read_items(path):
-    """(claim, [(class, member)]) for every item under the document's `### Read`."""
+    """(claim, [(class, member)]) for every anchor bullet in `## 锚点` or legacy `## Evidence` / `### Read`."""
     lines = path.read_text(encoding="utf-8").splitlines()
-    items, section, current = [], None, None
+    items, section, active = [], None, False
     for line in lines:
         if line.startswith("## "):
-            section = line[3:].strip() if line[3:].strip() == "Evidence" else None
-            current = None
+            heading = line[3:].strip()
+            if heading == "锚点":
+                section, active = "锚点", True
+            elif heading == "Evidence":
+                section, active = "Evidence", False
+            else:
+                section, active = None, False
             continue
-        if section != "Evidence":
+        if section == "Evidence" and line.startswith("### "):
+            active = line[4:].strip() == "Read"
             continue
-        if line.startswith("### "):
-            section_part = line[4:].strip()
-            current = [] if section_part == "Read" else None
-            continue
-        if current is None:
+        if not active:
             continue
         if line.startswith("- "):
             items.append([line[2:], ANCHOR.findall(line)])
@@ -160,7 +163,9 @@ def main(argv: list[str] | None = None) -> int:
     old = Dump(arguments.since, load_arm64=True) if compare else None
     try:
         unresolved, moved, counted = [], [], 0
-        for path in sorted(rules.glob("*.md")):
+        for path in sorted(rules.rglob("*.md")):
+            if path.name == "README.md":
+                continue
             for claim, anchors in read_items(path):
                 for cls, member in anchors:
                     counted += 1

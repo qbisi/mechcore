@@ -51,38 +51,7 @@ the level is free; no level is ever paid back.
 
 ## Names
 
-<!-- names: equipment -->
-| ID | English | Document name |
-| ---: | --- | --- |
-| 131603 | Regeneration Barrier | `regeneration_barrier` |
-| 131801 | Anti-Air Radar | `anti_air_radar` |
-| 1305003 | Photon Coating | `photon_coating` |
-| 1306001 | Tank Production Line | `tank_production_line` |
-| 1306002 | Mustang Production Line | `mustang_production_line` |
-| 1306003 | Steel Ball Production Line | `steel_ball_production_line` |
-| 1307001 | Barrier | `barrier` |
-| 1308001 | Anti-Interference Module | `anti_interference_module` |
-| 1308003 | Nullifier Armor | `nullifier_armor` |
-| 1309001 | Absorption Module | `absorption_module` |
-| 13010001 | Portable Shield | `portable_shield` |
-| 13020001 | Nano Repair Kit | `nano_repair_kit` |
-| 13030001 | Laser Sights | `laser_sights` |
-| 13030002 | Heavy Armor | `heavy_armor` |
-| 13030003 | Improved Firepower Control System | `improved_firepower_control_system` |
-| 13030004 | Enhancement Module | `enhancement_module` |
-| 13030005 | Haste Module | `haste_module` |
-| 13030006 | Super Heavy Armor | `super_heavy_armor` |
-| 13030007 | Amplifying Core | `amplifying_core` |
-| 13030009 | Basic Amplifying Core | `basic_amplifying_core` |
-| 13030010 | Dominion Core | `dominion_core` |
-| 13030039 | Vanguard Module | `vanguard_module` |
-| 13030042 | Dominator Module | `dominator_module` |
-| 13030521 | Basic Laser Sight | `basic_laser_sight` |
-| 13030522 | Basic Fire Control System | `basic_fire_control_system` |
-| 13030523 | Basic Heavy Armor | `basic_heavy_armor` |
-| 13040001 | Deployment Module | `deployment_module` |
-| 13150101 | Explosive Ammo | `explosive_ammo` |
-<!-- /names -->
+See [`docs/terminology/equipment.md`](../terminology/equipment.md) for the generated ID, English/Chinese name, and document name table.
 
 ## Evidence
 

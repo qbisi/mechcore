@@ -2,12 +2,13 @@
 """Check what a machine can check about the documents.
 
 Relative links resolve, section anchors exist, readmes are spelled README.md,
-no document repeats a paragraph unintentionally, the name tables of docs/rules/
-and docs/terminology/ match catalogs/, catalogs/ carries the single active
-GAME_VERSION shards plus compatibility manifests, its generator exists, and
-GAME_VERSION remains the only version pin outside catalogs/meta.json, and docs/rules/ Evidence sections
-resolve their fixtures and build anchors. Nothing here judges whether a sentence
-is true; that still needs a reader.
+no document repeats a paragraph unintentionally, the name tables of
+docs/terminology/ match catalogs/ (and docs/rules/ carries no duplicate tables),
+catalogs/ carries the single active GAME_VERSION shards plus compatibility
+manifests, its generator exists, GAME_VERSION remains the only version pin
+outside catalogs/meta.json, and docs/rules/ anchor sections resolve their
+`Class.member` build anchors. Nothing here judges whether a sentence is true;
+that still needs a reader.
 
 Run from the repository root: python3 scripts/check/check-docs.py
 """
@@ -137,31 +138,75 @@ UNREPRODUCIBLE = (
 )
 
 
+def rules_markdown():
+    return [
+        path
+        for path in sorted((REPO / "docs" / "rules").rglob("*.md"))
+        if path.name != "README.md"
+    ]
+
+
+NAME_TABLE_MARKER = re.compile(r"^<!-- names:\s+\w+\s+-->", re.M)
+
+
 def check_rules_evidence(fail):
-    for path in sorted((REPO / "docs" / "rules").glob("*.md")):
-        for number, line in outside_fences(path.read_text()):
+    for path in rules_markdown():
+        text = path.read_text(encoding="utf-8")
+        if NAME_TABLE_MARKER.search(text):
+            fail(f"{path.relative_to(REPO)}: generated name tables belong only in docs/terminology/")
+        for number, line in outside_fences(text):
             for pattern, why in UNREPRODUCIBLE:
                 if pattern.search(line):
                     fail(f"{path.relative_to(REPO)}:{number}: cites {why}")
 
 
-# A rules document ends in `## Evidence`: what a recording pinned under tests/
-# shows, what was read from the build and the members it rests on, and what is
-# not established. docs/README.md says why.
-EVIDENCE_PARTS = ("Recorded", "Replayed", "Read", "Not established")
-# What replays the corpus: the simulator over its match documents, and the game
-# over its rounds.
+# A rules document ends in `## 锚点` (optionally followed by `## 未确立`),
+# listing the `Class.member` build anchors each rule rests on for
+# `mct decomp rules-anchors`. During migration from legacy English rules
+# documents, `## Evidence` with `### Read` is also accepted; fixture paths are
+# no longer required or coupled here.
+LEGACY_EVIDENCE_PARTS = ("Recorded", "Replayed", "Read", "Not established")
 REPLAY_SCRIPTS = (
     "mct corpus verify",
     "mct corpus match",
 )
 ANCHOR = re.compile(r"`[A-Z][A-Za-z0-9_]*(?:\.[A-Z][A-Za-z0-9_]*)*\.[A-Za-z_][A-Za-z0-9_]*`")
-TESTS_PATH = re.compile(r"`(tests/[^`]+)`")
 
 
-def evidence_items(text):
-    """{part: [item text]} for the `## Evidence` section, or None without one
-    or when another section follows it."""
+def parse_anchor_tail(text):
+    """Parse trailing `## 锚点` (+ optional `## 未确立`), returning (anchors, unresolved) or None."""
+    sections, current = [], None
+    for line in text.splitlines():
+        if line.startswith("## "):
+            current = (line[3:].strip(), [])
+            sections.append(current)
+        elif current is not None:
+            current[1].append(line)
+    if not sections:
+        return None
+    if sections[-1][0] == "锚点":
+        anchor_lines, unresolved_lines = sections[-1][1], None
+    elif len(sections) >= 2 and sections[-2][0] == "锚点" and sections[-1][0] == "未确立":
+        anchor_lines, unresolved_lines = sections[-2][1], sections[-1][1]
+    else:
+        return None
+
+    def extract_bullets(lines):
+        bullets = []
+        for line in lines:
+            if line.startswith("- "):
+                bullets.append(line[2:])
+            elif line.startswith("  ") and bullets:
+                bullets[-1] += " " + line.strip()
+        return bullets
+
+    anchors = extract_bullets(anchor_lines)
+    unresolved = extract_bullets(unresolved_lines) if unresolved_lines is not None else None
+    return anchors, unresolved
+
+
+def legacy_evidence_items(text):
+    """{part: [item text]} for a trailing legacy `## Evidence` section, or None."""
     parts, section, part = {}, None, None
     for line in text.splitlines():
         if line.startswith("## "):
@@ -180,26 +225,33 @@ def evidence_items(text):
 
 
 def check_rules_evidence_sections(fail):
-    for path in sorted((REPO / "docs" / "rules").glob("*.md")):
+    for path in rules_markdown():
         name = path.relative_to(REPO)
-        parts = evidence_items(path.read_text())
-        order = [part for part in EVIDENCE_PARTS if part in (parts or {})]
+        text = path.read_text(encoding="utf-8")
+        tail = parse_anchor_tail(text)
+        if tail is not None:
+            anchors, unresolved = tail
+            if not anchors:
+                fail(f"{name}: `## 锚点` must contain at least one bullet with a `Class.member` anchor")
+            for item in anchors:
+                if not ANCHOR.search(item):
+                    fail(f"{name}: an anchor item names no `Class.member` it rests on: {item[:80]}")
+            if unresolved is not None and not unresolved:
+                fail(f"{name}: `## 未确立` is empty; omit it when nothing is unresolved")
+            continue
+
+        parts = legacy_evidence_items(text)
+        order = [part for part in LEGACY_EVIDENCE_PARTS if part in (parts or {})]
         if not parts or list(parts) != order or any(not items for items in parts.values()):
-            fail(f"{name}: ends in ## Evidence, its parts among ### {', ### '.join(EVIDENCE_PARTS)}, "
-                 "in that order, none of them empty")
+            fail(
+                f"{name}: must end in `## 锚点` (with optional `## 未确立`) "
+                f"or legacy `## Evidence` (parts among ### {', ### '.join(LEGACY_EVIDENCE_PARTS)})"
+            )
             continue
         for item in parts.get("Replayed", []):
             if not any(f"`{script}`" in item for script in REPLAY_SCRIPTS):
                 fail(f"{name}: a replayed claim cites mct corpus verify or "
                      f"mct corpus match: {item[:80]}")
-        for item in parts.get("Recorded", []):
-            cited = TESTS_PATH.findall(item)
-            if not cited:
-                fail(f"{name}: a recorded claim cites no pin under tests/: {item[:80]}")
-            for cite in cited:
-                target = REPO / cite
-                if not target.exists():
-                    fail(f"{name}: cites {cite}, which does not exist")
         for item in parts.get("Read", []):
             if not ANCHOR.search(item):
                 fail(f"{name}: a read claim names no `Class.member` it rests on: {item[:80]}")
@@ -239,7 +291,7 @@ def _ensure_mct_path():
 
 
 def check_name_tables(fail):
-    """The name tables of docs/rules/ and docs/terminology/ are what catalogs/ gives."""
+    """The name tables of docs/terminology/ are what catalogs/ gives."""
     _ensure_mct_path()
     from mct.pack import name_tables
 

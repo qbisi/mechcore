@@ -1,5 +1,5 @@
 # A Crawler formation against one Rhino: Crawlers charging a large target, a
-# sample the RVO module is held to (docs/spec/simulation/rvo.md). Map 1021,
+# sample the RVO module is held to (docs/rules/rvo.md). Map 1021,
 # seed 1787757964.
 kind: fight
 source: game

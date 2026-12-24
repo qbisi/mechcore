@@ -18,9 +18,9 @@ uv run --project mechcore-tools mct pack catalog --check
 
 Pass `--output-dir DIR` to write outside `<data_root>/catalogs/` or `--build BUILD` to target another local decompilation. Update `catalogs/aliases.json` and `catalogs/retired.json` by hand when entity slugs rename or reinforcement cards retire.
 
-## 2. Generated name tables (`docs/rules/` and `docs/terminology/`)
+## 2. Generated name tables (`docs/terminology/`)
 
-Synchronize or verify every `<!-- names: <kind> -->` table from `catalogs/` (pure stdlib):
+Synchronize or verify every `<!-- names: <kind> -->` table in `docs/terminology/` from `catalogs/` (pure stdlib):
 
 ```sh
 uv run --project mechcore-tools mct pack rules
