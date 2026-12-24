@@ -10,9 +10,11 @@
 - 两种回合时点（**开局态**与**部署态**）的约束与合法字段；
 - 独立状态作为单步部署及跨回合演化 MDP 求解局面的完备性要求；
 - 根级共享字段、第 0 回合开局状态 `state(0)` 与常规回合阵营状态结构；
-- 实体命名规则、到 [layout.md](layout.md) 的投影关系、规范形式、原生回放重建规则及排除字段。
+- 实体命名规则、到 [layout.md](layout.md) 的投影关系、规范形式、外部回放重建规则及排除字段。
 
 主要消费入口与姊妹文档分工：
+
+- [`pack.md`](pack.md)：定义运行时加载的规则包（`ModPack`）、数据分片（`packs/<id>/data/`）与兼容构建匹配；
 
 - [`match.md`](match.md)：定义整场对局 YAML 流、`kind: match` 头文件、回合间结算与端到端覆盖率校验；
 - [`action.md`](action.md)：定义 14 种决策、单步状态转移边界与净决策折叠规则；
@@ -128,7 +130,7 @@ red: {...}
 
 ```yaml
 kind: state
-build: <GAME_VERSION>
+build: <pack_version>
 reinforce: true
 max_round: 13
 map_id: 1012
@@ -190,7 +192,7 @@ red: {...}
 - `kind`：固定为 `state`。
 - `round`：非负整数，`0` 表示开局选队态，`>= 1` 表示对应常规部署回合。
 - **独立状态公共头（段内状态省略）**：
-  - `build`：可选字符串（非空），标识数据表版本；省略时默认取当前程序绑定的 `GAME_VERSION`；单版本严格路径仅接受 `GAME_VERSION`，其他构建或空字符串拒绝（历史版本迁移见 [`migrate.md`](../mechcore/migrate.md)）。
+  - `build`：可选字符串（非空），标识规则包兼容构建版本；省略时默认取当前加载 [`ModPack`](pack.md#内容指纹与版本匹配) 的 `compat_build`（缺省为 `pack_version`）；严格路径仅接受与当前加载包一致的版本，其他构建或空字符串拒绝（历史版本迁移见 [`migrate.md`](../mechcore/migrate.md)）。
   - `reinforce`：可选布尔值，默认 `true`，意义同 [match.md](match.md)。
   - `max_round`：可选正整数（`>= 1`），决定终局回合上限；省略时按 `map_id` 对应地图预设取值。
   - `map_id` 与 `seed`：可选整数（置于根级而非阵营下，因为整场战斗与初始增援池由双方共享）。`map_id` 语义同 [layout.md](layout.md#种子与地图)；独立状态的 `seed` 若省略则默认取 `1`（显式 `0` 拒绝），保证 `reinforce_pool` 展开/紧缩双向无损互转及模拟开战均具备确定性种子。
@@ -257,7 +259,7 @@ reinforce_pool: [supply_specialist, laser_sights, extended_range_fortress]
 | 字段 | 要求 | 说明 |
 | --- | --- | --- |
 | `reactor_core` | 必填，正整数 | 第 0 回合选队前的初始核心血量（标准 1v1 地图默认 4500）。选队后按所选 offer 的 `core_modify` 加减并写入 `round: 1` 的 `reactor_core`。 |
-| `seed` | 可选，`i32` | 玩家个人随机流 `PlayerRecord.seed`。用于第 0 → 第 1 回合初始化玩家 `random_state`（支持无损导出回原生 GRBR）；省略时无法预测会随机抽取物品的军官交付。 |
+| `seed` | 可选，`i32` | 玩家个人随机流种子。用于第 0 → 第 1 回合初始化玩家 `random_state`（支持经可选 `convert` 特性无损导出外部回放）；省略时无法预测会随机抽取物品的军官交付。 |
 | `offers` | 必填列表（4 项） | 本局开局发给该阵营的 4 组先遣队与专家组合 `{team, specialist, core_modify}`，详见 [match.md](match.md#1-第-0-回合语义state0-action0)。 |
 | `constructions` | 必填列表 | 地图在第 0 回合发牌前就位的基础建筑（如 `defensive_wall`、`rapid_fire_turret`）。 |
 | `tech_loadout` | 独立状态允许/推荐 | 与 `match` 头文件中的定义相同，声明各单位允许研发的科技集合。 |
@@ -276,7 +278,7 @@ reinforce_pool: [supply_specialist, laser_sights, extended_range_fortress]
 - **`tech_loadout`（仅独立状态）**：声明本阵营可研科技白名单（`"full"` 或按单位分组的 `{unit: [tech, ...]}` 映射）；在段内状态中由 `match` 头文件统一承载。
 - **`unlocked_units`**：商店中已解锁可购买的单位类型列表，使用蛇形英文名，按单位 ID 升序排列。互补的“未解锁列表”及无标准变动的 `MaxUnlockCount` 均不写入。
 - **`shop`（仅独立部署态可选）**：包含 `buys_remaining`、`unlocks_remaining`、`contraptions_remaining` 三个非负整数字段，记录本回合当前剩余限额。
-  - 回合开启时，所有限额完全由 `officers` 确定性决定：**2 次购买 + 每名 Additional Deployment Slot（`10004`）加 1 次、1 次解锁、8 次装置释放**（见 [rules/contraptions.md](../../rules/contraptions.md)）。因此**段内开局状态不保存 `shop`**（写即拒绝）；独立状态处于部署过程中时写出 `shop`，使下游可在不重放前置决策的情况下继续校验下一动作的次数限制。
+  - 回合开启时，所有限额完全由 `officers` 与当前 `ModPack`（`packs/<id>/data/meta.json`）确定性决定：**2 次购买 + 每名 Additional Deployment Slot（`10004`）加 1 次、1 次解锁、8 次装置释放**。因此**段内开局状态不保存 `shop`**（写即拒绝）；独立状态处于部署过程中时写出 `shop`，使下游可在不重放前置决策的情况下继续校验下一动作的次数限制。
 - **`next_index`**：单调递增索引分配器 `{unit: <i32>, contraption: <i32>}`，无论列表是否为空始终显式写出。
   - 每购买、发牌或军官交付一队单位即推进 `next_index.unit`，每放置一件装置即推进 `next_index.contraption`。已阵亡、消耗或回收的索引永不复用。
   - 分配器不仅给出下一个可用编号，也承载了对象列表无法体现的**状态差异**（例如在历史回放比较或状态 diff 时，识别曾经购买或消耗过哪些槽位）。
@@ -292,7 +294,7 @@ reinforce_pool: [supply_specialist, laser_sights, extended_range_fortress]
   - 状态完整保留标准 1v1 全部五项技能（不同于 `layout` 只保留战斗可见的 `5`、`6`）：其中 `rapid_resupply`（`1`）虽属纯经济技能，却自带“当回合提前支取、下一回合开启时从回合收入抵扣”的跨回合债务，状态若丢弃它就无法正确结算下一回合的开局 `supply`。原生快照会在下一回合延迟一行记录该标志，只能用于辅助反推上一回合补给，绝不可直接抄入新回合的 `energy_tower_skills`。
 - **`tower_strengthen_levels`**：固定为长度 2 的数组，记录两座基础设施的强化等级（各取值 `0..=4`），**统一规范下标**：**`0` 为能量塔（`energy_tower`），`1` 为研发中心（`research_center`）**。
   - 静态占位 `footprint: {width: 20, depth: 20}` 与双方固定本方局部坐标由 [`catalog`](../mechcore/rpc.md#catalog请求) 统一提供，状态文档不再按展开形态额外重复 `towers` 列表。
-  - 游戏原生 `BuildingManager.buildings` 对红蓝双方的内部排序相反（蓝方 `[EnergyTower, ResearchCenter]`，红方 `[ResearchCenter, EnergyTower]`）；文档格式在转换、导出、编译与采集边界自动完成红方的 `0 <-> 1` 映射（依据 [`catalogs/`](../../../packs/README.md) `maps`）。
+  - 若外部回放或底层建筑表对红蓝双方的塔序相反，文档格式在转换、导出与编译边界自动完成红方的 `0 <-> 1` 映射（依据当前 `ModPack` 的 `packs/<id>/data/maps.json`）。
 - **`equipments`**：本阵营当前持有、尚未被任何存活编队穿戴的装备库存（按装备 ID 升序排列的多重集；空列表省略）。
   - 状态采用**未穿戴库存 + 各编队穿戴列表**的差分化存储，两者互斥且共同完备所有装备资产（不同于原生 `equipmentDatas` 把已穿戴和未穿戴全部写在一起）。
   - 回收带装备编队时，其佩戴装备必须同时全部退回本字段；空列表省略。
@@ -322,7 +324,7 @@ units:
   - 军官在常规回合开启时交付的小队在当回合开局为 `delivered`；
   - 幸存至下一回合开局的所有编队（含上一回合的 `joined` / `delivered` / 新购编队）统一转为 `legacy`；
   - 部署阶段通过增援卡或商店购买加入的编队在部署态中标记为 `joined`。
-- **部署移动权限不落盘**：`movable` 不是文档字段，而是由 `source` 与其他状态推导的派生性质——当回合 `joined`/`delivered` 的编队可移动；`legacy` 编队仅当装备 Deployment Module、所属单位已研究 Jump Drive、或本回合被 `redeployment` 技能指定为目标时才可移动（规则见 [rules/mobility.md](../../rules/mobility.md)）。运行时视图（如 `rpc act`/`convert` 或对局视图）可额外附带派生属性，但绝不写入 `state`。
+- **部署移动权限不落盘**：`movable` 不是文档字段，而是由 `source` 与其他状态推导的派生性质——当回合 `joined`/`delivered` 的编队可移动；`legacy` 编队仅当装备 Deployment Module、所属单位已研究 Jump Drive、或本回合被 `redeployment` 技能指定为目标时才可移动。运行时视图（如 `rpc act`/`convert` 或对局视图）可额外附带派生属性，但绝不写入 `state`。
 - **部署期专属字段**（仅部署态允许出现，段内开局态禁止）：
   - `travelling`：`true` 表示跨区域（进入侧翼）待传送标记，回合战斗结算后清空；
   - `recovered`：`true` 表示本回合已被 `field_recovery` 回收的墓碑。墓碑**仅保留** `name`、`index`、`value`、`level`、`source` 与 `recovered: true`，**必须清空且禁止携带** `position`、`exp`、`rotated`、`equipments`、`travelling`、`recordPosition`、`recordRotated`。该墓碑在下一回合开局时被清理，而它占用的编号在 `next_index.unit` 中保持已消耗。
@@ -362,13 +364,13 @@ battle_skills:
 
 - **`index`**：技能加入面板时分配的终身槽位号，`release_commander_skill` 通过该索引寻址。面板只追加不缩减、不重排，支持同一技能 ID 在面板中拥有多个独立槽位。
 - **`name`** / **`cooldown`**：技能蛇形名称与当前剩余冷却回合数。
-  - 新技能加入面板时取该技能表的 `initial_cooldown`（[rules/commander_skills.md](../../rules/commander_skills.md) 说明部分强力技能如核弹、雷暴、离子轰炸的 `initial_cooldown` 为 `1`）；
+  - 新技能加入面板时取当前 `ModPack` `packs/<id>/data/commander_skills.json` 中该技能的 `initial_cooldown`（部分高阶技能为 `1`）；
   - 每个新回合开启时，上一回合曾释放（含部署期释放）的槽位重置为该技能的 `cooldown`，其余未释放槽位递减 `1`（下限 `0`）。
 - **`standing`**：先前回合遗留在场上的技能造物列表（无滞留物时省略）。标准 1v1 中仅 `shield_airdrop` 与 `sticky_oil_bomb` 允许携带 `standing`，其余技能若带该字段按名字拒绝；同一槽位在先后回合可留下多个滞留物。
 - **`release`（仅部署态）**：记录本回合对该槽位执行 `release_commander_skill` 后的释放信息；开局态下必须省略。
   - 战斗释放（投放战场技能）：包含 0-based 释放顺序号 `order` 与 `target`；
   - 部署期释放（`field_recovery`、`redeployment`、`intensive_training`）：已即时改写状态，只保留 `target` 而省略 `order`。
-  - **`target` 三态互斥**：采用 `{area: [...]}`、`{unit: <index>}`、`{construction: <index>}` 三种纯 YAML 单键映射之一（见 [action.md](action.md)）。指向单位/建筑时状态只保存已解析的对象 `index`，不保留原生回放里的鼠标点击坐标 `Positions`；`area` 点列长度须匹配 [rules/battle_skill.md](../../rules/battle_skill.md) 定义。
+  - **`target` 三态互斥**：采用 `{area: [...]}`、`{unit: <index>}`、`{construction: <index>}` 三种纯 YAML 单键映射之一（见 [action.md](action.md)）。指向单位/建筑时状态只保存已解析的对象 `index`，不保留外部回放里的指针点击坐标；`area` 点列长度须匹配当前 `ModPack` `packs/<id>/data/commander_skills.json` 中该技能的几何目标点数定义。
 
 #### 4. 展开态战场技能与 `sub_effects` 字段
 
@@ -394,7 +396,7 @@ battle_skills:
 文档统一使用游戏实体对应的蛇形英文名替代数字 ID：
 
 - 单位类型名与装置名沿用 [layout.md](layout.md) 约定；
-- 军官、科技、蓝图、能量塔技能、战场技能与装备名均来自 [`catalogs/`](../../../packs/README.md)（对应游戏英文名去撇号转蛇形，例如 `supply_specialist`、`grenade_launcher`、`field_recovery`、`rapid_resupply`、`intensive_training`、`photon_coating`）；
+- 军官、科技、蓝图、能量塔技能、战场技能与装备名均来自当前加载 [`ModPack`](pack.md) 的 `packs/<id>/data/` 分片（规范蛇形英文名，例如 `supply_specialist`、`grenade_launcher`、`field_recovery`、`rapid_resupply`、`intensive_training`、`photon_coating`）；
 - 同名冲突由规则显式消歧：增援卡授予的移动信标写为 `mobile_beacon_card`，研发中心蓝图授予的写为 `mobile_beacon`；
 - **单位增援卡按回合上下文消歧**：卡面名称按 `<unit>_<squads>x_lv<level>` 拼写，不包含回合号；解析 ID 时结合所在状态段或独立状态的 `round` 上下文定位；
 - 虽然文档按名称拼写，但所有集合排序仍以底层**数字 ID 升序**为准；出现当前版本目录未知的名称时一律拒绝。
@@ -455,19 +457,19 @@ layout = project(state)
 
 ---
 
-## 从原生回放重建状态
+## 从外部回放重建状态
 
-原生 GRBR 中绝大部分回合状态可直接读取，但有两类差异需要转换器结合 [match.md#转换重算项与服务端重建快照差异](match.md#转换重算项与服务端重建快照差异) 重建：
+启用可选 `convert` 特性导入外部回放时，绝大部分回合状态可直接读取，但有两类差异需要导入器结合 [match.md#转换重算项与服务端重建快照差异](match.md#转换重算项与服务端重建快照差异) 重建：
 
-1. **三项不可直接照抄的字段**：原生每回合快照采集于游戏“回合开启重置（发收入、冷却倒计时、清除过回合标志）”**之前**，因此：
+1. **三项不可直接照抄的字段**：外部每回合快照采集于“回合开启重置（发收入、冷却倒计时、清除过回合标志）”**之前**，因此：
    - `supply` 需在旧结余上叠加当回合收入、军官收益与上一回合 `rapid_resupply` 欠款后再减去本回合已执行动作开销；
    - `battle_skills[].cooldown` 需依据上一回合槽位释放记录执行重设或减 1；
-   - `energy_tower_skills` 在开局强制清零，仅依据该回合自身动作重新填充（不照抄原生快照延迟记录的旧标志）。
+   - `energy_tower_skills` 在开局强制清零，仅依据该回合自身动作重新填充（不照抄外部快照延迟记录的旧标志）。
 2. **其他边界重建**：
-   - 第 1、2 回合在原生战报前发生，因此编队花名册一律从逐回合玩家数据读取，而不依赖场次级战报；
-   - 原生快照同样早于当回合军官交付，转换器按军官时间表补齐交付的小队（依 [rules/landing.md](../../rules/landing.md) 确定性落点）、技能、装备与商店解锁；
-   - 战场技能滞留物 `standing` 从原生面板槽位的 `rangeItems` 提取，再投影归位到对应槽位下；
-   - 原生未穿戴 + 已穿戴一并写入的 `equipmentDatas` 在导入时扣除编队佩戴后得到净库存 `equipments`。
+   - 第 1、2 回合在部分外部战报之前发生，因此编队花名册一律从逐回合玩家数据读取，而不依赖场次级战报；
+   - 外部快照同样早于当回合军官交付，导入器按军官时间表补齐交付的小队（按地图主部署区中心 10 米对齐网格确定性搜索首个无碰撞空位落点）、技能、装备与商店解锁；
+   - 战场技能滞留物 `standing` 从外部面板槽位的滞留数据提取，再投影归位到对应槽位下；
+   - 外部快照中将未穿戴与已穿戴一并写入的装备全集，在导入时扣除编队佩戴后得到净库存 `equipments`。
 
 ---
 

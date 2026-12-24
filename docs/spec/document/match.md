@@ -6,7 +6,7 @@
 
 ```yaml
 kind: match
-build: <GAME_VERSION>
+build: <pack_version>
 source: game
 reinforce: true
 max_round: 40
@@ -41,8 +41,9 @@ blue: {...}
 red: {...}
 ```
 
-流中的每份独立 YAML 文档称作一个**段（segment）**，首行均由 `kind` 标明段类型。本文档定义 `kind: match` 头文件、`kind: result` 终局段、流语法、基于种子的发牌核验、跨回合不变式，以及原生 `.grbr` 回放与 `match` 文档的双向转换（`convert --to match` 与 `convert --to grbr`）；单段载荷与投影分工如下：
+流中的每份独立 YAML 文档称作一个**段（segment）**，首行均由 `kind` 标明段类型。本文档定义 `kind: match` 头文件、`kind: result` 终局段、流语法、基于种子的发牌核验、跨回合不变式，以及可选外部回放导入导出（`convert` 特性）的双向转换边界；单段载荷与投影分工如下：
 
+- [pack.md](pack.md)：定义运行时加载的规则包（`ModPack`）、数据分片（`packs/<id>/data/`）与兼容构建匹配；
 - [state.md](state.md)：定义 `kind: state` 段内状态与独立状态的完整结构；
 - [action.md](action.md)：定义 `kind: action` 双方决策序列的 14 种动作与单步转移语义；
 - [layout.md](layout.md)：定义状态朝战斗模拟输入投影而成的纯战斗布局（`layout` 永不出现在对局流中）。
@@ -88,7 +89,7 @@ red: {reactor_core: -240}
 
 - `result` 为可选收尾段，整场至多出现一次且必居流末；其 `round` 指明最后一次发生战斗的回合、或发生 `concede` 的回合，须紧接该回合的 `action` 段之后，或紧接由该回合打出的终局 `state(round + 1)` 之后（不能跳过决策直接接在普通非终局 `state` 后）。截断对局同样可以携带 `result`。
 - `winner` 取值为 `blue`、`red` 或 `draw`；双方均须写出带符号的最终核心血量 `reactor_core`（允许负值）：
-  - **常规战斗终局**：若未发生认输且 `round < max_round`，至少一方 `reactor_core <= 0`（唯一存活方胜；双方同时归零或为负则判 `draw`）。若打满至 `round == max_round` 且双方核心血量均为正，对齐原生 `GRCore`（`MatchUtility.GetWinnerTeam`）一律判 `draw`。
+  - **常规战斗终局**：若未发生认输且 `round < max_round`，至少一方 `reactor_core <= 0`（唯一存活方胜；双方同时归零或为负则判 `draw`）。若打满至 `round == max_round` 且双方核心血量均为正，一律判 `draw`。
   - **认输终局**：发生 `concede` 时另一方获胜且本回合不发生战斗，双方终局核心维持该回合开局时的 `reactor_core`；若流同时附带了终局 `state`，`result` 中的核心数值必须与之一致。
 - **缺失含义与验证**：缺席 `result` 仅表示终局比分尚未记入文档（不代表对局一定还在进行），仅有胜者而无双方终局核心不得写 `result`。在未产生下一回合状态的末局上，`mechcore verify` 直接将末回合战斗模拟结算后的核心扣血（开局部署核心减去战斗 `core_damage`）与 `result` 核心对比校验，无需伪造下一回合 `state`；认输终局则直接核对未变动的开局核心。无论来源是锦标赛赛果拉取还是本地对局结算，`result` 结构完全一致，产出后端由头文件 `source` 区分。
 
@@ -103,10 +104,10 @@ red: {reactor_core: -240}
 | 层级 | 字段 | 归属分类 | 含义与来源 |
 | --- | --- | --- | --- |
 | 根级 | `kind` | 格式定位 | 恒为 `match` |
-| 根级 | `build` | 规则不变量 | 匹配表所依据的游戏版本 `Application.version`（由 `GAME_VERSION` 钉住） |
+| 根级 | `build` | 规则不变量 | 文档所依据的规则包兼容构建版本（对齐当前加载 [`ModPack`](pack.md#内容指纹与版本匹配) 的 `compat_build`，缺省为 `pack_version`） |
 | 根级 | `source` | 溯源元信息 | 产生对局战斗结果的后端：`game` 或 `simulator` |
 | 根级 | `reinforce` | 规则不变量 | 是否启用增援发牌与选择，默认 `true` |
-| 根级 | `max_round` | 规则不变量 | 最大回合数上限（正整数），默认取 `map_id` 在 [`catalogs/`](../../../packs/README.md) `opening.maps` 中的预设（地图 `1012` 为 `13`，其余为 `40`） |
+| 根级 | `max_round` | 规则不变量 | 最大回合数上限（正整数），默认取 `map_id` 在当前 `ModPack` `packs/<id>/data/meta.json` `opening.maps` 中的预设（例如地图 `1012` 为 `13`，其余为 `40`） |
 | 根级 | `map_id` | 规则不变量 | 地图标识，来源同 `BattleInfo.MapID` |
 | 根级 | `seed` | 规则不变量 | 共享随机种子，来源同 `BattleInfo.SystemSeed` |
 | 阵营级 | `blue`/`red.name` | 溯源元信息 | 玩家或 Bot 展示名（来自 `PlayerRecord.name`，省略默认 `blue`/`red`，规范输出恒写出） |
@@ -120,9 +121,9 @@ red: {reactor_core: -240}
 ### 2. `source` 溯源与 `build` 版本兼容
 
 - **`source`（必填）**：只能为 `game` 或 `simulator`，记录产生该对局战斗结果的执行后端——它只是**来源事实标记**，绝不用于反向决定后续命令的执行后端：
-  - 原生游戏录像转换写 `source: game`；由当前执行产生的新战斗（如 `arena` 或本地推进）写入实际承担战斗计算的后端；格式化、截断与 `to GRBR` 往返在未重新执行战斗时保留原 `source`（合成 GRBR 在 `<MechcoreMatch><Source>` 中保存）；
-  - 未标注来源的原生录像默认视为 `game`；缺少 `source`、未知取值或畸形 `<MechcoreMatch>` 元数据一律拒绝。若基于异后端前缀继续模拟后续新回合，产出文档的 `source` 改写为本次执行战斗的后端，不单独逐回合认证来源。
-- **`build`（规范输出必填）**：与 [layout.md](layout.md#文档结构与根级字段) 的 `game_build` 同义，新生成与原生转换对局均从仓库唯一版本钉 `GAME_VERSION` 读取，不在代码或文档中多处硬编码。若输入头文件省略 `build` 则视作当前 `GAME_VERSION`；正常单版本校验、投影与模拟仅接受等于 `GAME_VERSION` 的构建，其他构建或空字符串按严格模式拒绝（历史构建的跨版本迁移与兼容播放由 [`migrate.md`](../mechcore/migrate.md) 定义）。
+  - 外部参考回放导入写 `source: game`；由当前执行产生的新战斗（如 `arena` 或本地推进）写入实际承担战斗计算的后端；格式化、截断与可选外部回放往返在未重新执行战斗时保留原 `source`；
+  - 未标注来源的外部回放默认视为 `game`；缺少 `source`、未知取值或畸形来源元数据一律拒绝。若基于异后端前缀继续模拟后续新回合，产出文档的 `source` 改写为本次执行战斗的后端，不单独逐回合认证来源。
+- **`build`（规范输出必填）**：与 [layout.md](layout.md#文档结构与根级字段) 的 `game_build` 同义，新生成与转换产出的对局均写入当前加载 `ModPack` 的 `compat_build`（缺省为 `pack_version`，见 [`pack.md`](pack.md#内容指纹与版本匹配)）。若输入头文件省略 `build` 则视作当前已加载包的兼容构建版本；严格校验、投影与模拟仅接受与当前加载包一致的构建标识，其他构建或空字符串一律拒绝（历史构建的跨版本迁移与兼容播放由 [`migrate.md`](../mechcore/migrate.md) 定义）。
 
 ### 3. `tech_loadout` 编码规范
 
@@ -163,7 +164,7 @@ red: {reactor_core: -240}
 
 ### 1. 第 0 回合语义（`state(0)` + `action(0)`）
 
-- 在完整对局流中，第 0 回合由 [state.md](state.md#1-第-0-回合开局状态round-0) 定义的 `state(0)` 与 [action.md](action.md#choose_advance_team) 定义的 `action(0)` 构成：`state(0)` 记录双方开局 `reactor_core`、可选玩家 `seed`、各 4 组带显式 `core_modify`（须精确等于 [`catalogs/`](../../../packs/README.md) `advance_teams` 与开局专家修饰之和）的开局备选 `offers`，以及地图生成的对称初始 `constructions`。
+- 在完整对局流中，第 0 回合由 [state.md](state.md#1-第-0-回合开局状态round-0) 定义的 `state(0)` 与 [action.md](action.md#choose_advance_team) 定义的 `action(0)` 构成：`state(0)` 记录双方开局 `reactor_core`、可选玩家 `seed`、各 4 组带显式 `core_modify`（须精确等于当前 `ModPack` `packs/<id>/data/meta.json` 中 `advance_teams` 与开局专家修饰之和）的开局备选 `offers`，以及地图生成的对称初始 `constructions`。
 - `action(0)` 中各方只能包含唯一一条 `choose_advance_team`，其 `index`、`name` 与 `specialist` 必须匹配 `state(0)` 对应阵营的 `offers[index]`；应用该决策后，按 `core_modify` 调整第 0 回合 `reactor_core` 并交付首回合编队与专家，生成 `state(1)`（标准 1v1 在开局前不解锁其他单位、不授予战场技能、双塔强化等级均为 `0`）。
 
 ### 2. 基于种子的发牌核验（`mechcore verify`）
@@ -172,7 +173,7 @@ red: {reactor_core: -240}
 mechcore verify <match.yaml>
 ```
 
-对局中的开局发牌与每回合增援发牌均由头文件 `seed` 与 `map_id` 确定性生成，因此校验器无需原 GRBR 回放即可独立验证：
+对局中的开局发牌与每回合增援发牌均由头文件 `seed` 与 `map_id` 确定性生成，因此校验器无需原始外部回放文件即可独立验证：
 
 1. **全量结构预读**：首先用完整文档类型解析每一段的全部状态字段与动作操作数（包含发牌不直接使用的字段）；缺失必填键、类型错位、未知动作/状态字段、未知技能目标形式均拒绝。
 2. **第 0 回合开局核验**：基于 `seed` 与 `map_id` 直接推算开局（含地图建筑分组与翻转标志），逐项核对 `state(0)` 中双方 4 组 `offers` 顺序及 `constructions` 坐标，并核对 `action(0)` 所选索引与组合一致（不搜寻替代流偏移，支持半途仅单方选队场景）。
@@ -239,107 +240,51 @@ $$\text{supply}(R + 1) = \text{supply}(R) - \text{spent}(R) + \text{income}(R + 
 
 ---
 
-## 原生回放双向转换（GRBR 与 Match 互转）
+## 外部回放双向转换
 
-`match` 与游戏原生 `.grbr` 回放之间支持双向无损转换：从原生录像提取对局文档（`convert --to match`），以及将完整对局写回为可直接在真机游戏或模拟器入口回放的合成 `.grbr`（`convert --to grbr`）。对于标准动作规范形式下的完整对局，满足 `match → grbr → match` 逐字节幂等（历史非规范序列写回再转回后会折叠为 `format` 标准形式）。
+当启用可选的 `convert` 编译特性时，工具链支持 `match` 文档与外部二进制回放格式之间的双向无损转换：从外部回放提取对局文档，以及将完整对局导出为可执行外部回放。外部回放的底层序列化封装属于 `convert` 特性模块内部实现，不属于核心文档规范。对于标准动作规范形式下的完整对局，满足「对局 → 外部回放 → 对局」逐字节幂等（历史非规范序列写回再转回后会折叠为 `format` 标准形式）。
 
-### 1. 原生回放转对局（`convert --to match`）
+### 1. 外部回放导入为对局
 
-```bash
-mechcore convert <replay.grbr> --to match <match.yaml> [--force]
-```
-
-- **纯静态脱机转换**：转换器仅解析单个原生 `.rep.grbr` 文件（支持客户端录制与在游戏内打开服务端回放转存的 `.rep.grbr`，不支持原始服务端 `.rep.bak`），不启动游戏进程也不运行战斗模拟。未携带合成源标记的原生录像默认记为 `source: game`。
-- **拒绝原则**：以下情形一律明确报错拒绝而非猜测：非当前匹配版本、非 `VS_1_1` 模式、`Test` 测试局、携带任意非空 `BattleInfo.gameRules`、双边回合序列不共享或非连续、普通增援与单位增援开关彼此不一致（单布尔键 `reinforce` 无法表达）、出现本构建目录未定义实体或本格式不支持的动作。
+- **纯静态脱机转换**：导入器仅解析单个外部回放文件，不启动外部进程也不运行战斗模拟。未携带合成源标记的外部回放默认记为 `source: game`。
+- **拒绝原则**：以下情形一律明确报错拒绝而非猜测：构建版本与当前加载 `ModPack` 不一致、非标准 1v1 模式、测试局、携带任意非空自定义规则开关、双边回合序列不共享或非连续、普通增援与单位增援开关彼此不一致（单布尔键 `reinforce` 无法表达）、出现当前规则包未定义实体或本格式不支持的动作。
 - **完整前缀 vs 观战截断缓存**：
-  - 完整对局从第 0 回合重放读出各阵营选队（原录只记小队，专家 ID 由第 1 回合 `officers` 反推）并验证随机流重建的 4 组备选；仅含开局而无任何常规部署回合的录像直接拒绝。
-  - 观战缓存若只含第 0 回合占位与一段自第 $N$ 回合起的连续后缀，转换省略第 0 回合而以截断对局输出：直接采纳首段快照的预发牌共享随机流与累计增援池日志、验证首段发牌并还原检查点与玩家流；截断对局不再导回完整原生回放。
-- **流吻合检查与原生终局**：原生中每回合随机状态均须与 `seed`（及各阵营 `state(0).seed`）逐步推进的流状态及增援池日志严格一致。因原生回放只在“下一回合开启快照”中记入上一场战斗结果，最后一回合打完后不会生成后续快照，故**从原生回放转换得到的 `match` 总是止于最后一回合的 `action` 段**（不含 `result` 段；锦标赛拉取流程会在转换后结合官方赛果接口补充并互验 `result` 段）。若原生存在 `concede`（`PAD_GiveUp`），无论录制中该阵营在该回合前后是否夹带多余操作，规范转换统一写为该阵营当回合唯一动作 `concede` 并立即收尾（存在后续回合或双方同时认输均拒绝）。
+  - 完整对局从第 0 回合重放读出各阵营选队（专家身份必要时由第 1 回合 `officers` 反推）并验证随机流重建的 4 组备选；仅含开局而无任何常规部署回合的回放直接拒绝。
+  - 截断缓存若只含第 0 回合占位与一段自第 $N$ 回合起的连续后缀，转换省略第 0 回合而以截断对局输出：直接采纳首段快照的预发牌共享随机流与累计增援池变化、验证首段发牌并还原检查点与玩家流；截断对局不再导回完整外部回放。
+- **流吻合检查与终局边界**：每回合随机状态均须与 `seed`（及各阵营 `state(0).seed`）逐步推进的流状态及增援池变化严格一致。因外部回放只在下一回合开启快照中记入上一场战斗结果，最后一回合结束后无后续快照，故导入得到的 `match` 总是止于最后一回合的 `action` 段（不含 `result` 段）。若存在认输动作，无论原录该阵营同回合是否夹带多余操作，规范导入统一写为该阵营当回合唯一动作 `concede` 并立即收尾（存在后续回合或双方同时认输均拒绝）。
 
 #### 转换重算项与服务端重建快照差异
 
-各单段字段的重算细节已由 [state.md](state.md#从原生回放重建状态) 给出，此处汇总整场对局级的一致性重算与对账边界：
+各单段字段的重算细节已由 [state.md](state.md#从外部回放重建状态) 给出，此处汇总整场对局级的一致性重算与对账边界：
 
 | 转换重建项 | 对局级核对逻辑 |
 | --- | --- |
-| 共享与玩家 `random_state` | 原生快照处于发牌与军官交付**之前**；转换核对所有前序随机字精确吻合后，在 `state` 中写入发牌/交付**之后**的断点 |
-| `reinforce_pool` | 用初始池 + 真实发牌与选择记录校验并等价压缩原生 `poolOPs` 历史日志 |
-| `supply` | 客户端快照在旧结余上叠加地图回合收入、装备/军官收益并扣减上一回合 `rapid_resupply` 欠款；服务端重建快照若已置 `IsSpecialSupply=true` 则直接采用其已含收入的补给 |
-| `reinforce_offers` 末尾退款 | 原生列表不含拒绝项；转换依据地图预设或单位增援表在末尾补入 `{type: supply, name: refund_<amount>, cost: -<amount>}` |
-| `battle_skills[].cooldown` & `standing` | 按上一回合实际释放与面板 `rangeItems` 重算；油田按 `round` 倒计时归零丢弃，空投护盾持续存在直到实体消亡，无关其他技能出现 `rangeItems` 一律拒绝 |
-| `energy_tower_skills` 双源对账 | 客户端快照在后一回合滞后记录带延迟扣款的技能 `1` 标志；转换器强校验「第 $R$ 回合动作激活」与「第 $R+1$ 回合快照标志」严格一致（仅末回合无后继快照不对比），随后在每回合开局态中置空 |
-| `equipments` & 军官交付 & `travelling` | `equipments` 扣除各编队佩戴后入库；军官按周期交付编队依 [rules/landing.md](../../rules/landing.md) 确定性落盘并标记 `delivered`（第 1 回合先遣队标 `joined`，其余标 `legacy`）；战斗前已清空所有 `travelling`，故转换后状态不含该标记 |
+| 共享与玩家 `random_state` | 外部快照处于发牌与军官交付**之前**；导入核对所有前序随机字精确吻合后，在 `state` 中写入发牌/交付**之后**的断点 |
+| `reinforce_pool` | 用初始池 + 真实发牌与选择记录校验并等价压缩增援池操作历史 |
+| `supply` | 客户端快照在旧结余上叠加地图回合收入、装备/军官收益并扣减上一回合 `rapid_resupply` 欠款；服务端重建快照若已标记含当回合收入则直接采用 |
+| `reinforce_offers` 末尾退款 | 外部列表不含拒绝项；导入依据规则包地图预设或单位增援表在末尾补入 `{type: supply, name: refund_<amount>, cost: -<amount>}` |
+| `battle_skills[].cooldown` & `standing` | 按上一回合实际释放与滞留条目重算；油田按回合倒计时归零丢弃，空投护盾持续存在直到实体消亡，无关其他技能出现滞留物一律拒绝 |
+| `energy_tower_skills` 双源对账 | 客户端快照在后一回合滞后记录带延迟扣款的技能标志；导入器强校验「第 $R$ 回合动作激活」与「第 $R+1$ 回合快照标志」严格一致（仅末回合无后继快照不对比），随后在每回合开局态中置空 |
+| `equipments` & 军官交付 & `travelling` | `equipments` 扣除各编队佩戴后入库；军官按周期交付编队按主部署区中心 10 米对齐网格确定性搜索空位落盘并标记 `delivered`（第 1 回合先遣队标 `joined`，其余标 `legacy`）；战斗前已清空所有 `travelling`，故导入后状态不含该标记 |
 
-针对**服务端下载转换的重构快照**（`IsSpecialSupply = true`），还包含以下特定重建规则：
-1. 其第 0 回合 `Match.random` 位于增援池初始化**之前**（客户端录像位于之后），转换器分别按对应节点核对；
-2. 服务端第 0 回合动作省略小队 ID、增援选择省略下标（非零卡 ID 须落入该回合牌面，零视作拒绝），转换器结合牌面与首回合军官反推对应索引；
-3. 开局若编队坐标写为 `(0, 0)` 或 `(int.MinValue, int.MinValue)`，代表按创建顺序使用游戏自动落点；二阶研发链在服务端快照中若同时残留高低两级，仅保留高阶；地图 `1012` 复用地图 `1011` 的棋盘与部署规则。
+针对服务端下载转换的重构快照，导入器额外处理：第 0 回合共享随机流位于增援池初始化之前；第 0 回合选队与增援选择省略下标时结合牌面与首回合军官反推索引；特殊哨兵坐标按创建顺序解析为自动落点；二阶研发链同时残留高低两级时仅保留高阶；地图 `1012` 复用地图 `1011` 的棋盘与部署规则。
 
-### 2. 对局写回原生回放（`convert --to grbr`）
+### 2. 对局导出为外部回放
 
-```bash
-mechcore convert <match.yaml> --to grbr <replay.grbr> [--force]
-```
+导出要求输入为**包含第 0 回合开局与选队决策的完整前缀**（截断对局不补造历史，直接拒绝）。对同一份 `match` 与当前加载的 `ModPack`，输出具备严格字节确定性。
 
-写回要求输入为**包含第 0 回合开局与选队决策的完整前缀**（截断对局不补造历史，直接拒绝）。对同一份 `match` 与当前构建版本，输出具备严格字节确定性。
+- **元数据与规则头**：导出器在外部回放载体中无损保留 `source` 与 `reinforce` 元数据（反向导入若发现缺失、畸形或与增援开关冲突一律拒绝），写入根级 `seed`、`map_id`、`max_round`、标准 1v1 常量、双方展示名、初始核心、`state(0)` 玩家 `seed` 与展开后的 `tech_loadout`。
+- **随机流断点与增援池重建**：根据种子重演并回填每一回合快照应处的“发牌与交付前”随机流断点（共享随机流与双边玩家随机流），并按规则包条件刷新规则重建各回合不可重复卡牌移除/替补记录与 4 级战场技能的下一回合临时互斥。
+- **回合快照逆向回退**：因 `state` 记录回合开启**之后**的状态而外部快照要求开启**之前**的状态，导出对第 $R \ge 1$ 回合执行逆向回退——撤回本回合开局军官交付并回退 `unitIndex`、扣回本回合基础收入与装备收益并加回上回合 `rapid_resupply` 欠款、还原面板冷却、合并穿戴与库存装备、回填滞留条目，随后立即按导入规则验证其可无差重开回原 `state`。第 0 回合仅写入开局选队而不写部署结束标记。
+- **决策顺序与合成时钟**：从第 1 回合起按原序列顺序逐方写出，遵守 [action.md](action.md#3-标准-12-阶段规范化convert-与-format) 的阶段与依赖顺序；显式落点的 `buy_unit` 拆为默认落点购买紧随单编队移动；非 `concede` 回合末尾追加部署结束标记；动作时钟使用等距合成步长（导入时忽略时间字段）。
 
-#### 文件封装、`BattleRecord` 与 `<MechcoreMatch>` 元数据
-
-- **封装格式**：沿用 [layout.md](layout.md#1-文件封装binaryformatter-与-gameriverreplay) 的 `.NET BinaryFormatter` 流（根节点 `GameRiver.Replay` + UTF-8 BOM `BattleRecord` XML），其中 `battleID` 固定为 `battle`、`mapID` 为对局 `map_id`、`Seat` 固定为 `0`（本地录制回放）、`Version` 为 `GAME_VERSION` 末段构建号、`playerDatas` 为 `{id: 1, name: blue}` 与 `{id: 2, name: red}`。
-- **`<MechcoreMatch>` 帧内元数据**：合成 `.grbr` 在 `<BattleRecord>` 下紧跟写入唯一一个元数据节点：
-
-```xml
-<MechcoreMatch>
-  <Source>simulator</Source>
-  <Reinforcements>true</Reinforcements>
-</MechcoreMatch>
-```
-
-  `<Source>` 与 `<Reinforcements>` 均为必填：分别无损保留头文件 `source`（写回不篡改实际产出后端）与 `reinforce` 布尔值，本身并非原生 `gameRules` ID。反向读取时先读取该元数据再赋值规则：若缺失、不完整、重复、畸形或 `<Reinforcements>` 与原生双增援开关冲突，一律**直接报错拒绝**而不降级猜测。
-
-- **`BattleInfo` 与 `PlayerRecord`**：`BattleInfo` 写入根级 `seed`（`SystemSeed`）、`map_id`、`MaxRound = max_round`、`VS_1_1`、标准 1v1 常量（开启先遣队与建筑、`DeployTime = 100`）、无 `gameRules` 与 `matchType`，且 `EnableReinforcement` 与 `EnableUnitReinforcement` 同时设为 `reinforce`。`PlayerRecord` 按先蓝后红顺序写入双方 `name`、来自 `state(0)` 的 `seed` 与 `reactor_core`（同时作为初始与上限核心）、全局统一回合补给参数，以及将 `tech_loadout` 展开到 `data.unitDatas`（`"full"` 展开全部标准科技，写回决策仍严格遵守每单位 4/6 项研发上限）。
-
-#### 随机流断点与增援池日志重建
-
-写回时根据种子重演并回填每一回合原生快照应处断点（原生快照位于当回合发牌与交付**之前**，区别于 `state` 位于**之后**）：
-
-- **共享随机流（`Match.random`）**：第 0 回合写入根级 `seed` 初始化状态（发开局四选前）；对发牌回合写入该轮发牌**前**的流状态（并将牌面写入 `reinforceItems`），其紧邻下一回合写入发牌**后**状态，不发牌回合沿用此前流状态。当 `reinforce: false` 时无牌面、无刷新日志，共享流停在开局初始位置。
-- **玩家随机流（`Player.random`）**：各自从 `state(0).blue/red.seed` 起步，每当早先回合有需要随机抽发装备的军官实际抽取时向前推进。
-- **历史增援池日志（`poolOPs` 与 `RoundExcludeReinforce`）**：完整对局按 [rules/reinforcements.md](../../rules/reinforcements.md) 重建自开局起每一轮条件刷新移除与替补条目及被选走的不可重复卡牌日志（同回合双选固定按先蓝后红写入——因还原回合时会重新整理池集合，顺序不影响语义），并将 4 级战场技能在紧邻下一回合的排除表写入 `RoundExcludeReinforce`。
-
-#### 回合快照逆向回退
-
-因为 `state` 记录回合开启**之后**的状态而原生快照要求开启**之前**的状态，导出每回合快照时需做精确的“回合开启逆向回退”，随后立刻用转换器规则验证其能无差重开回原 `state`：
-
-- **第 0 回合**：仅持初始核心与建筑、无部署前状态；动作仅包含单条 `PAD_ChooseAdvanceTeam`（写所选 offer 下标与小队，专家身份在转回时从第 1 回合 `officers` 还原），**不写 `PAD_FinishDeploy`**（真机第 0 回合无结束部署动作，写出会提前误结束第 1 回合部署）。
-- **第 $R \ge 1$ 回合快照回退**：
-  1. 撤回本回合开局军官交付的战场技能、未穿戴装备（含按玩家流抽取的那一件）与小队，并按交付队数回退 `unitIndex` 分配器；
-  2. 从 `supply` 中扣回本回合基础收入与存活装备收益，并加上上一回合激活 `rapid_resupply` 产生的欠款（同时把上一回合激活过的 `rapid_resupply` 写进当前快照的 `energyTowerSkills`）；
-  3. 还原面板冷却：上一回合释放过（含部署释放）的槽位标为 `active`（让开局重启冷却），其余未释放但冷却未归零的槽位将 `cooldown` 加 1；
-  4. 合并穿戴与库存装备写入全量 `equipmentDatas`，二阶连锁蓝图并列写入对应产物军官，并将各槽位 `standing` 滞留物写回对应槽位的 `rangeItems`。
-
-#### 决策映射、顺序与虚拟时钟
-
-从第 1 回合起按原序列顺序逐方写出（非 `concede` 回合末尾追加 `PAD_FinishDeploy`），并遵守 [action.md](action.md#3-标准-12-阶段规范化convert-与-format) 的阶段与依赖顺序：
-
-| 文档决策 | 原生写入动作 |
-| --- | --- |
-| `choose_reinforce_item` | `PAD_ChooseReinforceItem`（拒绝项写下标 `-1`） |
-| `buy_unit` | `PAD_BuyUnit`（游戏先自动落地；若决策自带显式 `position`/`rotated`，紧随补一条 `PAD_MoveUnit` 移至目标位姿；买级由当前军官与能量塔动态决定，不作动作参数） |
-| `move_unit` | 单编队 `PAD_MoveUnit` |
-| `release_commander_skill` | `PAD_ReleaseCommanderSkill`（带槽位号与区域/对象目标） |
-| `concede` | `PAD_GiveUp`（不附加 `PAD_FinishDeploy`） |
-| 其余 9 类决策 | 各自同名 `PAD_*` 原生动作（`PAD_UpgradeUnit`、`PAD_UnlockUnit`、`PAD_UpgradeTechnology`、`PAD_ActiveBlueprint`、`PAD_ActiveEnergyTowerSkill`、`PAD_StrengthenTower`、`PAD_UseEquipment`、`PAD_ReleaseContraption`） |
-
-原生时钟记录为 `Time = 0`，`LocalTime` 按步长 2 秒（游戏 `0.05` 秒精度刻度）从第 2 秒起递增；若操作数较多超出 `DeployTime`（100 秒）或第 0 回合 `PrepareTime`（30 秒），则等距压缩步长以容纳全部动作（转换回读完全忽略时间字段）。
-
-#### 写回拒绝条件
+#### 导出拒绝条件
 
 以下情形均明确报错拒绝写出：
-- 末回合决策之后仍带有下一回合 `state`（原生回放无法记录末回合之后的独立开启快照）；
-- 缺少第 0 回合开局或任一方缺省玩家 `seed`（无法重建玩家随机流与 `<PlayerRecord><seed>`）；
+- 末回合决策之后仍带有下一回合 `state`（外部回放无法记录末回合之后的独立开启快照）；
+- 缺少第 0 回合开局或任一方缺省玩家 `seed`（无法重建玩家随机流）；
 - 发牌核验未通过（如启用增援却未选牌或随机断点不匹配）；
-- 逆向回退后的快照无法通过转换开启规则精确复现原 `state`、决策落地发生碰撞或非法步骤、或存在面板无对应槽位的 `standing` 滞留物。
+- 逆向回退后的快照无法通过导入开启规则精确复现原 `state`、决策落地发生碰撞或非法步骤、或存在面板无对应槽位的 `standing` 滞留物。
 
 ---
 
@@ -371,22 +316,22 @@ mechcore convert <match.yaml> --to grbr <replay.grbr> [--force]
 
 ## 排除字段
 
-| 原生字段 | 排除原因 |
+| 排除字段 / 概念 | 排除原因 |
 | --- | --- |
 | 完整单场战后结算表 | 各回合变动已由下一回合 `state` 体现；`result` 仅记最终胜负与核心血量（终局经验、残余建筑与装置无需结转） |
-| `BattleInfo.BattleID` | 仅标识服务端记录主键，无任何规则读取 |
-| `BattleRecord.Seat` | 仅记录采集回放的客户端席位，非对局客观属性 |
-| `PlayerRecord.id`, `ad` | 账号身份字段，无任何机制读取 |
-| `PlayerRecord.data.styleData` | 皮肤外观数据 |
-| `PlayerRecord.data.team`, `isLeader`, `type` | 阵营已由数组位置唯一确定 |
-| `PlayerRecord.data` 局内回合基础补给参数 | 所有标准对战地图共用同一套基础回合收入表 |
-| `BattleRecord.reinforceItems` | 顶层占位空列表，实际牌面在逐回合 `matchDatas` 中 |
-| `PAD_GiveUp.Time`, `LocalTime` | 认输顺序已由所处段与列表决定，无规则读取时间戳（写回均填合成步长） |
-| `BattleRecord.Version`, `CreateTime` | 原生帧号与墙上时间；对局级语义事实由 `build` 与 `source` 表达 |
-| `PAD_Undo`, `PAD_Redo`, `PAD_CancelReleaseCommanderSkill` | 文档只保留折叠后的净决策，写回原生不再回填撤回操作历史 |
-| `PAD_MoveUnit.positionRecord`, `rotateRecord`, `superDeployRecord` | 仅重申移动前位姿，写回不填历史快照位姿 |
-| `NewUnitData.RoundCount` | 读取或写回均无规则消费 |
-| 标准 1v1 固定模式常量与非空 `BattleInfo.gameRules` | 模式常量属本格式隐含前提；非空自定义规则（如 `999917`、`999903`）破坏既有前提，直接整场拒绝而不进文档 |
+| 对局服务端主键 | 仅标识外部记录主键，无任何规则读取 |
+| 录制客户端席位号 | 仅记录采集回放的客户端席位，非对局客观属性 |
+| 玩家账号身份字段 | 账号 ID 与广告/渠道标识，无任何机制读取 |
+| 皮肤外观数据 | 仅影响视觉表现，不影响任何规则 |
+| 冗余阵营与领队标志 | 阵营已由 `blue`/`red` 键与列表位置唯一确定 |
+| 局内回合基础补给参数 | 所有标准对战地图共用同一套规则包基础回合收入表 |
+| 顶层空增援占位列表 | 实际牌面已记录于逐回合 `state.reinforce_offers` 中 |
+| 动作与认输时间戳 | 执行顺序已由所处段与列表决定，无规则读取时间戳 |
+| 外部回放文件创建墙上时间 | 对局级语义事实由 `build` 与 `source` 表达 |
+| 撤回、重做与取消技能释放历史 | 文档只保留折叠后的净决策，导出不再回填撤回操作历史 |
+| 移动动作携带的移动前位姿快照 | 仅重申移动前位姿，导出不填历史快照位姿 |
+| 编队存活回合计数 | 读取或导出均无规则消费 |
+| 标准 1v1 固定模式常量与非空自定义规则开关 | 模式常量属本格式隐含前提；非空自定义规则破坏既有前提，直接整场拒绝而不进文档 |
 
 ---
 

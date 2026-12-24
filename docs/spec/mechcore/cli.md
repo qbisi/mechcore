@@ -4,11 +4,11 @@
 
 本契约定义 `mechcore` 可执行文件的命令行表面：它面向文件提供的所有动词、每项操作的输入与输出、结果写出的格式以及退出码的含义。
 
-各操作背后的游戏规则不归本文档定义。单条决策对局面的影响见[决策段规范](../document/action.md)与[状态规范](../document/state.md)，布局结构见 [layout.md](../document/layout.md)，无状态 JSON-RPC 引擎协议见 [rpc.md](rpc.md)，单题 Bot 求解见 [solve.md](solve.md)，连续对战调度见 [arena.md](arena.md)，跨版本文档迁移见 [migrate.md](migrate.md)。游戏本身的判定规则归 [`docs/rules/`](../../rules)，与二进制内嵌并参与计算的静态目录 [`catalogs/`](../../../packs/README.md) 配套。本文档只规定各项操作如何调用以及返回何种结果。
+各操作背后的规则与静态目录结构不归本文档定义。数据包容器与目录分片见 [pack.md](../document/pack.md)，单条决策对局面的影响见[决策段规范](../document/action.md)与[状态规范](../document/state.md)，布局结构见 [layout.md](../document/layout.md)，无状态 JSON-RPC 引擎协议见 [rpc.md](rpc.md)，单题 Bot 求解见 [solve.md](solve.md)，连续对战调度见 [arena.md](arena.md)，跨版本文档迁移见 [migrate.md](migrate.md)。本文档只规定各项操作如何调用以及返回何种结果。
 
 本二进制执行的对局均指文档定义的标准 1v1 对局，遵循运行时显式加载的 [ModPack 数据包](../document/pack.md) 与模拟器规则。
 
-对局文档头文件始终以 `build` 记录游戏构建版本；布局与战斗文档仅在其版本不同于活跃数据包声明的 `game_build` 时写出 `game_build`。每个数据包在 [`packs/`](../../../packs/README.md)（或外部目录）下提供目标构建的静态目录、历史实体别名表（`compat/aliases.json`）与退役增援卡表（`compat/retired.json`）。严格模式命令（`verify`、`rpc`、`solve`、`arena`）仅接受当前数据包的 `game_build`（或省略构建号）；`format` 对旧构建文档仅做纯语法规范化而不改写其 `build` 或实体名称；`migrate` 对旧构建的 `layout` 与 `match` 文档执行纯静态版本迁移而不运行战斗模拟（[migrate.md](migrate.md)）；`convert` 在接收到旧构建输入时透明应用同一套静态迁移投影（包括为重放决策补齐回合开局补给差额，以及对旧版 `fight` 文档投影起始布局）。原生 `.grbr` 转换统一以当前数据包的 `game_build` 为目标构建。
+对局文档头文件始终以 `build` 记录规则包兼容构建版本；布局与战斗文档仅在其版本不同于活跃数据包声明的 `compat_build`（缺省为 `pack_version`）时写出 `game_build`。每个数据包在 `packs/<id>/data/`（或任意外部目录）下提供目标构建的静态目录、可选历史实体别名表（`compat/aliases.json`）与可选退役增援卡表（`compat/retired.json`）。严格模式命令（`verify`、`rpc`、`solve`、`arena`）仅接受当前数据包的兼容构建版本（或省略构建号）；`format` 对旧构建文档仅做纯语法规范化而不改写其 `build` 或实体名称；`migrate` 对旧构建的 `layout` 与 `match` 文档执行纯静态版本迁移而不运行战斗模拟（[migrate.md](migrate.md)）；`convert` 在接收到旧构建输入时透明应用同一套静态迁移投影（包括为重放决策补齐回合开局补给差额，以及对旧版 `fight` 文档投影起始布局）。启用可选 `convert` 特性时，外部回放导入导出统一以当前数据包的 `compat_build`（缺省为 `pack_version`）为目标构建。
 
 本二进制不包含匹配系统、账号体系或持久化对局协调状态：双人对局在 [`arena`](#arena) 中于内存内运行，或由外部工具经由 [`rpc`](#rpc) 驱动。
 
@@ -31,7 +31,7 @@ mechcore [--pack <dir>] [--overlay <path>]... <namespace> <verb> [operands] [--o
 
 **面向文件的操作均为顶层动词，且同一动词对其接受的所有文档类型保持统一语义。** 文档类型始终依据内容本身识别，绝不依据参数标志或文件扩展名猜测；若向某个动词传入其不支持的类型，命令必须拒绝并在原因中指明该类型。各类型的识别方式及动词支持矩阵见[文档类型与动词](#文档类型与动词)。
 
-**`convert <in> --to <kind> [<out>]` 从输入派生另一种类型的文档。** `--to` 为必填选项。每对输入与目标类型的组合分别对应三类语义之一：**投影（projection）**，提取输入的子集；**转码（transcode）**，将输入编码为另一格式或拒绝目标格式无法承载的内容；**计算（computation）**，通过模拟器执行战斗以推导出输入本身不包含的事实。省略 `<out>` 时，转换为 `layout` 或 `fight` 会将文档写出到标准输出，通过模拟器计算 `mcfr` 则直接输出模拟结果而不落盘保存录制文件。转换为 `grbr` 或 `match` 必须提供 `<out>`。
+**`convert <in> --to <kind> [<out>]` 从输入派生另一种类型的文档。** `--to` 为必填选项。每对输入与目标类型的组合分别对应三类语义之一：**投影（projection）**，提取输入的子集；**转码（transcode）**，将输入编码为另一格式或拒绝目标格式无法承载的内容；**计算（computation）**，通过模拟器执行战斗以推导出输入本身不包含的事实。省略 `<out>` 时，转换为 `layout` 或 `fight` 会将文档写出到标准输出，通过模拟器计算 `mcfr` 则直接输出模拟结果而不落盘保存录制文件。转换为 `match` 或可选外部二进制回放必须提供 `<out>`。
 
 `rpc` 独立于上述两类形态，因为它的作用对象是无状态 JSON-RPC 服务而非文件或命名空间。`solve` 是面向 `match` 或独立 `state` 文档的顶层动词，通过共享的双向 RPC 协议调用 Bot 进程（[solve.md](solve.md)）。
 
@@ -45,19 +45,19 @@ mechcore [--pack <dir>] [--overlay <path>]... <namespace> <verb> [operands] [--o
 | `state` | 声明 `kind: state` 的 YAML 文档 |
 | `action` | 声明 `kind: action` 的 YAML 文档 |
 | `mcfr` | [MCFR](../mcfr/mcfr.md) 档案开头的 ZIP 本地文件头 |
-| `grbr` | 原生回放文件开头的 .NET `BinaryFormatter` 序列化头 |
+| 外部回放（可选 `convert` 特性） | 符合可选 `convert` 模块支持的外部二进制回放魔数头 |
 
 未声明 `kind` 或声明了本二进制不支持类型的 YAML 文档一律拒绝，不做猜测。
 
 | 类型 | `verify` | `convert --to` | `diff` | `query` | `format` | `migrate` |
 | --- | --- | --- | --- | --- | --- | --- |
-| `layout` | 支持 | `grbr`（转码）、`mcfr`（计算）、`fight`（计算） | 支持 | — | 支持 | 支持 |
-| `fight` | 支持 | `layout`（投影）、`grbr`（转码）、`mcfr` 与 `fight`（计算） | 支持 | — | 支持 | — |
-| `match` | 支持 | `grbr`（转码）、`layout`（投影）、`fight` 与 `mcfr`（计算） | — | — | 支持 | 支持 |
+| `layout` | 支持 | 外部回放（转码，可选 `convert`）、`mcfr`（计算）、`fight`（计算） | 支持 | — | 支持 | 支持 |
+| `fight` | 支持 | `layout`（投影）、外部回放（转码，可选 `convert`）、`mcfr` 与 `fight`（计算） | 支持 | — | 支持 | — |
+| `match` | 支持 | 外部回放（转码，可选 `convert`）、`layout`（投影）、`fight` 与 `mcfr`（计算） | — | — | 支持 | 支持 |
 | `state` | — | — | — | — | — | — |
 | `action` | — | — | — | — | — | — |
-| `mcfr` | 支持 | `fight` 与 `layout`（投影）、`grbr`（转码） | 支持 | 支持 | — | — |
-| `grbr` | — | `match`（转码）、`layout`（投影）、`mcfr` 与 `fight`（计算） | — | — | — | — |
+| `mcfr` | 支持 | `fight` 与 `layout`（投影）、外部回放（转码，可选 `convert`） | 支持 | 支持 | — | — |
+| 外部回放（可选 `convert`） | — | `match`（转码）、`layout`（投影）、`mcfr` 与 `fight`（计算） | — | — | — | — |
 
 `state` 与 `action` 在 `match` 内部随对局一起校验。独立 `state` 文档同时支持 `solve` 以及无状态 `rpc` 操作。
 
@@ -125,19 +125,19 @@ mechcore [--pack <dir>] [--overlay <path>]... <namespace> <verb> [operands] [--o
 
 ## `convert`
 
-`convert <in> --to <kind> [<out>]` 从输入派生另一种类型的文档。传入 `--force` 允许覆盖已存在的 `<out>`；转换为 `match`、`layout` 或 `fight` 时传入 `--expanded` 可写出展开态 YAML（对 `fight` 会同时展开确定性输入的 `sub_effects` 与完整实体级 `outcome`）。向 `mcfr` 或 `grbr` 转换传入 `--expanded` 属于 `usage` 错误。未传入 `--force` 时拒绝覆盖已有目标文件，防止静默覆写导致文档溯源丢失；输入文件始终只读。转换对未列入[文档类型与动词](#文档类型与动词)支持表时直接拒绝，并同时指明源类型与目标类型。
+`convert <in> --to <kind> [<out>]` 从输入派生另一种类型的文档。传入 `--force` 允许覆盖已存在的 `<out>`；转换为 `match`、`layout` 或 `fight` 时传入 `--expanded` 可写出展开态 YAML（对 `fight` 会同时展开确定性输入的 `sub_effects` 与完整实体级 `outcome`）。向 `mcfr` 或外部回放转换传入 `--expanded` 属于 `usage` 错误。未传入 `--force` 时拒绝覆盖已有目标文件，防止静默覆写导致文档溯源丢失；输入文件始终只读。转换对未列入[文档类型与动词](#文档类型与动词)支持表时直接拒绝，并同时指明源类型与目标类型。
 
 当模拟器计算 `fight` 或 `mcfr` 时，`--parallel <n>` 可设定该场战斗计算工作线程数的正整数上限（默认 `1`，并受进程可用并发度封顶）。小规模单位组仍串行执行，录制线程独立运行。调整并发上限不改变战斗过程与内容哈希。向投影或转码操作传入 `--parallel` 属于 `usage` 错误。
 
-**`grbr` 转 `match`（转码）。** 读取原生回放并将记录的对局文档写入 `<out>`，返回写出路径及各回合状态转移的规则预测覆盖情况。无法解析的回放整份拒绝而非部分转换，并在拒绝原因中指明触发拒绝的回放属性。
+**外部回放转 `match`（转码，可选 `convert` 特性）。** 读取外部二进制回放并将记录的对局文档写入 `<out>`，返回写出路径及各回合状态转移的规则预测覆盖情况。无法解析的回放整份拒绝而非部分转换，并在拒绝原因中指明触发拒绝的回放属性。
 
-**`match` 转 `grbr`（转码）。** 将对局写回为 `<out>` 处的原生回放文件；该回放可无损转回逐字节一致的同一对局文档，且其各回合可由游戏客户端重演（回放与原对局可能分歧的边界见 [match.md](../document/match.md#2-对局写回原生回放convert---to-grbr)）。无法编码的对局直接拒绝并说明原因。结果返回回放路径、地图、种子与回合信息。两类整局转码均拒绝 `--round`。缺少开局或完整前缀的截断对局不能编码为整局回放；若需回放其中某一可用回合，应先将其投影为布局再编码为合成单回合回放。
+**`match` 转外部回放（转码，可选 `convert` 特性）。** 将对局导出为 `<out>` 处的外部回放文件；该回放可无损转回逐字节一致的同一对局文档（导出边界与拒绝条件见 [match.md](../document/match.md#2-对局导出为外部回放)）。无法编码的对局直接拒绝并说明原因。结果返回回放路径、地图、种子与回合信息。两类整局转码均拒绝 `--round`。缺少开局或完整前缀的截断对局不能编码为整局回放；若需导出其中某一可用回合，应先将其投影为布局再编码为单回合合成回放。
 
-**`layout`、`fight` 或 `mcfr` 转 `grbr`（转码）。** 将布局写为 `<out>` 处可供游戏客户端执行的单回合合成回放：由快照载入传统单位，再通过原生恢复指令装载其余实体。输入为 `fight` 或 `mcfr` 时，先投影其内嵌起始布局；生成的回放仅携带该起始阵型，不携带原始决策、时间线或结算结果。仅 `layout` 输入接受 `--seed`（用于覆盖布局自身种子），且布局与 `--seed` 二者至少其一必须提供种子。布局须通过编译并满足[合成原生回放要求](../document/layout.md#合成原生回放grbr)。结果返回回放路径、地图、种子与回合号。
+**`layout`、`fight` 或 `mcfr` 转外部回放（转码，可选 `convert` 特性）。** 将布局导出为 `<out>` 处的单回合合成回放。输入为 `fight` 或 `mcfr` 时，先投影其内嵌起始布局；生成的回放仅携带该起始阵型，不携带原始决策、时间线或结算结果。仅 `layout` 输入接受 `--seed`（用于覆盖布局自身种子），且布局与 `--seed` 二者至少其一必须提供种子。布局须通过编译并满足[外部回放导入导出要求](../document/layout.md#外部回放导入导出)。结果返回回放路径、地图、种子与回合号。
 
 **`match` 转 `layout`（单回合投影）。** `--round <n>` 显式选择已记录回合；省略时选取流中最后一个状态（包括截断对局的最后一个已捕获状态）。不含部署状态的对局被拒绝。输出布局为该回合开战前的阵型，即对该回合开局态应用当回合决策后的投影结果；它只包含对局明确声明的事实，若当回合决策无法被规则结算则拒绝。省略 `<out>` 时向标准输出写出布局文档；提供 `<out>` 时写入目标路径并返回路径与回合号。
 
-触及[顺序敏感初始化的投影告警边界](../document/match.md#2-顺序敏感初始化的投影告警边界)时，转换会向标准错误输出告警并继续产出投影布局。布局无法保留科技研发与移动之间的先后顺序；GRBR 转换与对局格式化按 [action.md](../document/action.md#3-标准-12-阶段规范化convert-与-format) 保留必要的动作顺序。`arena` 在结算回合时使用同一条投影路径。
+触及[顺序敏感初始化的投影告警边界](../document/match.md#2-顺序敏感初始化的投影告警边界)时，转换会向标准错误输出告警并继续产出投影布局。布局无法保留科技研发与移动之间的先后顺序；外部回放转换与对局格式化按 [action.md](../document/action.md#3-标准-12-阶段规范化convert-与-format) 保留必要的动作顺序。`arena` 在结算回合时使用同一条投影路径。
 
 **`match` 转 `fight` 或 `mcfr`（计算）。** 按与 `match` 转 `layout` 相同的规则选取并投影目标回合的状态与决策，再在模拟器中重新执行该场战斗，而非从后续对局状态反推战果。随机种子由对局提供，因此拒绝 `--seed`。截断对局仅使用其已包含的决策。
 
@@ -149,13 +149,13 @@ mechcore [--pack <dir>] [--overlay <path>]... <namespace> <verb> [operands] [--o
 
 **`--profile <svg>` 采样热点分布。** 阶段耗时展示时间在各阶段间的切分，`--profile` 进一步定位函数级热点：在转换运行期间以每秒 1000 次采样调用栈并输出火焰图至 `<svg>`，报告中以 `flamegraph` 字段记录该路径。未传 `--force` 时拒绝覆盖已有 `<svg>`。普通 release 构建会剥离符号表导致仅显示地址；使用 `cargo build --profile profiling` 可构建保留符号表的优化版本用于剖析。
 
-**`fight` 转 `mcfr` 或 `fight`（计算）。** 以战斗文档自身声明的种子模拟其投影起始布局，因此不接受 `--seed`。转换为 `fight` 时产出重新模拟的 `source: simulator` 战斗文档（并对旧构建起始布局经由 `catalogs/aliases.json` 执行透明静态迁移）。
+**`fight` 转 `mcfr` 或 `fight`（计算）。** 以战斗文档自身声明的种子模拟其投影起始布局，因此不接受 `--seed`。转换为 `fight` 时产出重新模拟的 `source: simulator` 战斗文档（并对旧构建起始布局经由当前 `ModPack` 的 `compat/aliases.json` 执行透明静态迁移）。
 
-**`grbr` 转 `layout`（投影）。** 选取对局快照与双方玩家共有的正整数回合；`--round <n>` 显式指定回合号，省略时选取可用的最大回合号（而非条目计数）。标准回放沿用 `grbr` → `match` → `layout` 路径；合成[布局回放](../document/layout.md#合成原生回放grbr)直接恢复其快照与指令，前置空占位回合不计为可用回合。所选回合不存在或不可表达时直接拒绝，不回退至其他回合。
+**外部回放转 `layout`（投影，可选 `convert` 特性）。** 选取对局快照与双方玩家共有的正整数回合；`--round <n>` 显式指定回合号，省略时选取可用的最大回合号（而非条目计数）。标准整局回放沿用「外部回放 → `match` → `layout`」路径；单回合合成[布局回放](../document/layout.md#外部回放导入导出)直接恢复其快照与指令，前置空占位回合不计为可用回合。所选回合不存在或不可表达时直接拒绝，不回退至其他回合。
 
-**`grbr` 转 `mcfr` 或 `fight`（计算）。** 沿用上述回合选取规则，将 `grbr` 转 `layout` 投影得到的布局交由模拟器执行；不支持的投影直接拒绝。
+**外部回放转 `mcfr` 或 `fight`（计算，可选 `convert` 特性）。** 沿用上述回合选取规则，将外部回放投影得到的布局交由模拟器执行；不支持的投影直接拒绝。
 
-**`mcfr` 转 `layout`（投影）。** 从通过校验的 MCFR 档案中读取 `layout.json` 并输出标准布局文档；即使该录制的战果无法映射为战斗文档，仍可导出其起始布局，并保留原始种子与回合号。输入为 `layout`、`fight` 或 `mcfr` 时拒绝 `--round`；仅 `grbr` 与 `match` 在选取单回合导出 `layout`、`fight` 或 `mcfr` 时接受 `--round`。除 `layout` 外的输入均拒绝 `--seed`。
+**`mcfr` 转 `layout`（投影）。** 从通过校验的 MCFR 档案中读取 `layout.json` 并输出标准布局文档；即使该录制的战果无法映射为战斗文档，仍可导出其起始布局，并保留原始种子与回合号。输入为 `layout`、`fight` 或 `mcfr` 时拒绝 `--round`；仅外部回放与 `match` 在选取单回合导出 `layout`、`fight` 或 `mcfr` 时接受 `--round`。除 `layout` 外的输入均拒绝 `--seed`。
 
 **`mcfr` 转 `fight`（投影）。** 从录制档案读取战斗结算结果，与内嵌起始布局组合写出[战斗文档](../document/fight.md)：`source` 依据录制的 `producer` 设为 `game`（真机录制）或 `simulator`（模拟器写出），`ticks` 与 `hash` 直接取自录制。全部结果均从录制读取而非重新计算；若录制缺少任一必需结果则拒绝并列出全部缺失项，不写出文件。省略 `<out>` 时写往标准输出；提供 `<out>` 时写入目标路径并返回路径、回合号与 `source`。
 
@@ -213,7 +213,7 @@ SQL 可包含一条或多条由分号 `;`（位于字符串与注释之外）分
 
 ## `format`
 
-`format <document>` 将文档按规范形式写出，传入 `--write` 时原地覆写。支持 `layout`、`fight` 与 `match` 三种类型。文档顶部的连续注释块及其中的空行原样保留，文档内部的注释不予保留；无顶部注释块时的前导空行会被移除。对于声明了非当前 `GAME_VERSION` 旧构建号（`build` / `game_build`）的文档，`format` 仅做语法级规范拼写（以及战斗断言的 SQL 格式化），不改动 `build`、实体名或动作序列，且拒绝 `--expanded`（旧版本文档请使用 [`migrate`](#migrate) 迁移）。对当前版本对局文档，`--expanded` 将双方 `tech_loadout` 展开为单位到科技列表的完整映射（即使原值为 `"full"`），并将每回合的 `reinforce_pool`（开启增援时含第 0 回合）展开为完整活跃普通增援池卡牌列表（而非 `{removed, added}` 差值）；对当前版本布局或战斗文档，`--expanded` 为双方随机圆散布类 `battle_skills`（`orbital_bombardment`、`lightning_storm`）展开 `sub_effects`（存续型 `sticky_oil_bomb` 与静态几何技能保持紧凑，其几何、落地时间表与油污模板位于静态目录）；此外，`convert --to fight --expanded` 会同时输出完整的展开战果（[fight.md](../document/fight.md#展开战果expanded)），而 `format --expanded` 对战斗文档会规范化并保留已有的展开战果，不会为紧凑战果重新模拟。不传 `--expanded` 时，展开态输入（含 `sub_effects` 与展开战果）经校验后统一收口回紧凑规范形式。
+`format <document>` 将文档按规范形式写出，传入 `--write` 时原地覆写。支持 `layout`、`fight` 与 `match` 三种类型。文档顶部的连续注释块及其中的空行原样保留，文档内部的注释不予保留；无顶部注释块时的前导空行会被移除。对于声明了与当前加载 `ModPack` 的 `compat_build`（缺省为 `pack_version`）不一致的旧构建号（`build` / `game_build`）的文档，`format` 仅做语法级规范拼写（以及战斗断言的 SQL 格式化），不改动 `build`、实体名或动作序列，且拒绝 `--expanded`（旧版本文档请使用 [`migrate`](#migrate) 迁移）。对当前版本对局文档，`--expanded` 将双方 `tech_loadout` 展开为单位到科技列表的完整映射（即使原值为 `"full"`），并将每回合的 `reinforce_pool`（开启增援时含第 0 回合）展开为完整活跃普通增援池卡牌列表（而非 `{removed, added}` 差值）；对当前版本布局或战斗文档，`--expanded` 为双方随机圆散布类 `battle_skills`（`orbital_bombardment`、`lightning_storm`）展开 `sub_effects`（存续型 `sticky_oil_bomb` 与静态几何技能保持紧凑，其几何、落地时间表与油污模板位于静态目录）；此外，`convert --to fight --expanded` 会同时输出完整的展开战果（[fight.md](../document/fight.md#展开战果expanded)），而 `format --expanded` 对战斗文档会规范化并保留已有的展开战果，不会为紧凑战果重新模拟。不传 `--expanded` 时，展开态输入（含 `sub_effects` 与展开战果）经校验后统一收口回紧凑规范形式。
 
 战斗断言中的 SQL 使用 `syntaqlite` 内置的 SQLite 方言与默认样式格式化：80 列行宽、2 空格缩进、关键字大写并以分号结尾，同时正确处理 SQL 字符串与注释。存在语法解析错误的断言会在写出文件前被拒绝。普通读取与规范序列化原样保留 SQL 文本，SQL 重写仅发生于 `format`。
 
@@ -225,7 +225,7 @@ SQL 可包含一条或多条由分号 `;`（位于字符串与注释之外）分
 mechcore migrate <document.yaml> [--round <n>] [--write] [--expanded] [--report <path>]
 ```
 
-使用 `catalogs/aliases.json` 与 `catalogs/retired.json` 对旧构建版本的 `layout` 或 `match` 文档执行纯静态迁移至当前活跃 `GAME_VERSION`，向标准输出写出规范 YAML（传入 `--write` 时原子原地覆写），并可通过 `--report <path>` 写出结构化 JSON 报告 `mechcore.migrate-report`。`migrate` 从不执行战斗模拟，且拒绝 `kind: fight`（如需在当前模拟器下重算 `source: simulator` 战果，使用 `convert <fight.yaml> --to fight`；如需更新 `source: game` 夹具，须在目标版本真机上重新录制）。对 `layout` 执行别名映射、刷新单位 `exp` 并校验编译；对 `match` 提取单个可玩回合（`--round <n>`，默认取最后一个非终局回合）为截断 `kind: match`，携带该回合 `state` 与校验后的 `action`，保留原始 `source`，并在新版本涨价导致补给缺口时补齐回合开局 `supply`。完整规范见 [migrate.md](migrate.md)。
+使用当前加载 `ModPack` 的 `compat/aliases.json` 与 `compat/retired.json` 对旧构建版本的 `layout` 或 `match` 文档执行纯静态迁移至当前规则包版本（`compat_build` / `pack_version`），向标准输出写出规范 YAML（传入 `--write` 时原子原地覆写），并可通过 `--report <path>` 写出结构化 JSON 报告 `mechcore.migrate-report`。`migrate` 从不执行战斗模拟，且拒绝 `kind: fight`（如需在当前模拟器下重算 `source: simulator` 战果，使用 `convert <fight.yaml> --to fight`；如需更新 `source: game` 夹具，须在目标版本参考执行器上重新录制）。对 `layout` 执行别名映射、刷新单位 `exp` 并校验编译；对 `match` 提取单个可玩回合（`--round <n>`，默认取最后一个非终局回合）为截断 `kind: match`，携带该回合 `state` 与校验后的 `action`，保留原始 `source`，并在新版本涨价导致补给缺口时补齐回合开局 `supply`。完整规范见 [migrate.md](migrate.md)。
 
 ## `rpc`
 

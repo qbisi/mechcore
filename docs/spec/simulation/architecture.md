@@ -4,7 +4,7 @@
 
 本契约定义 `crates/simulation` 战斗模拟器的整体软件架构：代码如何按准备层与战斗内核组织、单位衍生属性如何经三层叠加层求值、伤害结算与攻击目标检查如何收口到单一通道、编译与运行的显式拒绝（fail-closed）边界，以及模拟器必须遵守的确定性不变量。
 
-本契约不规定具体游戏构建的原生类名、系统清单或单项机制的实证数值——目标构建的原生战斗架构与专项规则归 [`docs/rules/fight_architecture.md`](../../rules/fight_architecture.md) 与 [`docs/rules/`](../../rules/)；单位基线配置格式归 [unit-rules.md](unit-rules.md)。
+本契约不规定具体规则包的实体平衡数值或专项内容配置——规则包容器与数据分片归 [pack.md](../document/pack.md)，单位基线配置格式归 [unit-rules.md](unit-rules.md)。
 
 三条核心架构原则贯穿整个模拟器：
 

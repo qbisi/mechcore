@@ -34,7 +34,7 @@
 
 | 物理量 | 单位 | 换算关系 | 说明 |
 | --- | --- | --- | --- |
-| 坐标、长度、半径、尺寸 | 厘米（`cm`） | `raw_q32 * 100` | Unity 左手 Y 轴朝上：`+x` 向右、`+z` 向北、`+y` 向上 |
+| 坐标、长度、半径、尺寸 | 厘米（`cm`） | `raw_q32 * 100` | 左手 Y 轴朝上世界坐标系：`+x` 向右、`+z` 向北、`+y` 向上 |
 | 速度 | 厘米/秒（`cm/s`） | `raw_q32 * 100` | 对应 MCFR `velocity`、`move_speed` |
 | 朝向与旋转角 | 0.1 度（`0..3600`） | `(raw_q32 * 10).rem_euclid(3600)` | `0` 指向 `+z`，顺时针 `900` 指向 `+x` |
 | 经验（实时轨道） | 0.01 经验（`centi-exp`） | `max(0, raw_q32) * 100` | MCFR 负值哨兵 `-1.0` 规范化为 `0` |
@@ -72,7 +72,7 @@
 | 字段 | 类型 | 必需 | 说明 |
 | --- | --- | --- | --- |
 | `schema` | `string` | 是 | 固定 `"mechcore.timeline"` |
-| `game_build` | `string` | 是 | 录制对应的构建标识（必等于 `GAME_VERSION`） |
+| `game_build` | `string` | 是 | 录制对应的规则包兼容构建标识（对齐当前加载 `ModPack` 的 `compat_build` / `pack_version`） |
 | `producer` | `"game" \| "simulator"` | 是 | 录制生产者 |
 | `round` | `i32` | 是 | 战斗回合号 |
 | `ticks` | `u32` | 是 | 终止逻辑帧号（`>= 1`，对应 `S(1)..S(ticks)`） |
@@ -228,10 +228,10 @@ SkillSlotMeta = {
 }
 ```
 
-渲染宿主可直接按原生 `GRClient` 规则消费 `SkillSlotMeta`：
+渲染宿主可直接按以下约定消费 `SkillSlotMeta`：
 
-- 攻速动画倍率按原生 `AnimationController.GetAttackAniSpeed()` 结合 `timing` 与 `AttackCycle.interval_ticks` 计算，无需手写逐单位挥砍时长表；
-- 多武器非投射物槽位（`weapon_indices.length > 1`）：`laser` / `control_beam` 对全部 `weapon_indices` 并发出束（镜像 `ChanneledSkill.OnSkillFirstAttackStart`，如钢球双激光），近战 `direct` 按 `AttackCycle.sequence % weapon_indices.length` 左右交替（镜像 `NormalSkill.OnSkillPerformAttack`，如犀牛双刃）；`group` / `standalone` 多目标技能已由 `FightSkillFactory` 拆为独立槽位并各自持有唯一 `weapon_indices`。
+- 攻速动画倍率结合 `timing` 与 `AttackCycle.interval_ticks` 动态缩放，无需手写逐单位挥砍时长表；
+- 多武器非投射物槽位（`weapon_indices.length > 1`）：`laser` / `control_beam` 对全部 `weapon_indices` 并发出束（如双光束单位），近战 `direct` 按 `AttackCycle.sequence % weapon_indices.length` 左右交替；`group` / `standalone` 多目标技能已拆分为独立槽位并各自持有唯一 `weapon_indices`。
 
 `AttackCycle` 直接由 MCFR `skills[].enabled` 的状态机边沿与事件流提取，不依赖单位类型硬编码：
 

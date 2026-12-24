@@ -22,7 +22,7 @@
 
 - **无对局会话与无回合提交**：`mechcore rpc` 不持有正在进行的对局草稿，不提供提交回合动作或推进对局文件的接口，也不会写入任何对局文件或 MCFR 录制文件；
 - **战前初始化预览合并于模拟接口**：开战边界的单位初始化属性与首轮索敌/攻击关系预览通过 `simulate` 搭配 `until: {"tick": 0}` 与 `collect` 中的 `"preview"` 预设请求获取，不另设独立预览方法；
-- **无候选动作枚举或跨回合推进方法**：`catalog` 导出当前 `GAME_VERSION` 的无损静态目录（与 [`catalogs/`](../../../packs/README.md) 装配而成的 `BuildCatalog` 同构，不含 `mechcore` 修订号 `rev`/`version`）；候选动作与依存费用枚举（`candidates`）及跨回合开局推进（`advance`）属于本契约待决项（见[待决问题](#待决问题)）。
+- **无候选动作枚举或跨回合推进方法**：`catalog` 导出当前加载 [`ModPack`](../document/pack.md) 的无损静态目录（由 `packs/<id>/data/` 装配而成的 `BuildCatalog` 同构，不含 `mechcore` 修订号 `rev`/`version`）；候选动作与依存费用枚举（`candidates`）及跨回合开局推进（`advance`）属于本契约待决项（见[待决问题](#待决问题)）。
 
 ---
 
@@ -94,8 +94,8 @@ mechcore --pack <dir> [--overlay <path>]... rpc [--parallel <N>]
   ```json
   {
     "protocol": "mechcore-rpc",
-    "version": "<GAME_VERSION>-<rev>",
-    "game_build": "<pack.game_build>",
+    "version": "<mechcore_version>",
+    "game_build": "<pack.compat_build>",
     "pack": {
       "id": "<pack.id>",
       "version": "<pack.version>",
@@ -111,17 +111,17 @@ mechcore --pack <dir> [--overlay <path>]... rpc [--parallel <N>]
 
 ### `catalog`（请求）
 
-无状态、纯静态地导出当前 `GAME_VERSION` 的**无损完整静态目录**（由仓库 [`catalogs/`](../../../packs/README.md) 分片装配而成的 `BuildCatalog`），与 `expanded` 形态的 `state`（见 [state.md](../document/state.md)）联立构成战斗模拟与完整决策 MDP 所需的全部静态知识。服务端在主事件循环中即时响应，不读写本地磁盘文件，不占用 `--parallel` 计算槽位。
+无状态、纯静态地导出当前加载 [`ModPack`](../document/pack.md) 的**无损完整静态目录**（由 `packs/<id>/data/` 及叠层装配而成的 `BuildCatalog`），与 `expanded` 形态的 `state`（见 [state.md](../document/state.md)）联立构成战斗模拟与完整决策 MDP 所需的全部静态知识。服务端在主事件循环中即时响应，不读写本地磁盘文件，不占用 `--parallel` 计算槽位。
 
 - **Params**（可选）：省略、`null`、空对象 `{}` 或 `{"build"?: "<build>"}`。
-  - `build`（可选字符串）：若提供则必须等于当前 `GAME_VERSION`；省略或为 `null` 时等价于 `GAME_VERSION`。传入未知键、非对象或非字符串 `build` 按 `-32602`（`usage`）拒绝；传入非当前 `GAME_VERSION` 或空字符串按 `-32001`（`refused`）拒绝。
+  - `build`（可选字符串）：若提供则必须等于当前加载规则包的 `compat_build`（缺省为 `pack_version`）；省略或为 `null` 时等价于当前加载规则包的兼容构建版本。传入未知键、非对象或非字符串 `build` 按 `-32602`（`usage`）拒绝；传入不匹配或空字符串按 `-32001`（`refused`）拒绝。
 - **设计边界与编码约定**：
-  - **版本标识与去修订号**：顶层包含 `schema_version`（当前为 `1`）与 `build`（游戏构建号 `GAME_VERSION`），**不携带 `mechcore` 自身的 git `rev`/`version`**（引擎版本通过 `initialize` 响应获取）；目录内容完全由当前游戏构建的数据决定；
+  - **版本标识与去修订号**：顶层包含 `schema_version`（当前为 `1`）与 `build`（规则包兼容构建标识 `compat_build` / `pack_version`），**不携带 `mechcore` 自身的 git `rev`/`version`**（引擎版本通过 `initialize` 响应获取）；目录内容完全由当前加载规则包与叠层数据决定；
   - **实体内联与无损存储**：各具名实体映射均以规范蛇形名称（字典序）作为 JSON 对象键，并在实体对象内直接内联原生 `id`、官方中英本地化 `localization`、部署几何（`footprint`/`deployment`）、经济属性（`price`/`card`/`economy`/`supply`）及无损战斗效果参数（原生 `Q32.32` 定点数保留精确 `i64` 原值，单位/塔标量保留提取表原值）；
   - **顶层段结构**：响应对象包含 `schema_version`、`build`、`constants`（逻辑帧率 `tick_rate`、最大帧数 `max_fight_ticks`、超距部署、核伤系数、地面火、经验与经济常量）、`bindings`（语义 ID 绑定表）、`units`（全部可部署与衍生单位）、`extra_reactor_scores`、`tower`（占地、固定双塔坐标、4 塔基础属性、摧毁 debuff 与强化表）、`maps`（1v1 地图映射、领地布局、中立水晶与地图名本地化）、`constructions`（可部署建筑及其炮台武器）、`extra_constructions`、`contraptions`（按 `category` 标记的 `shield`/`missile`/`interceptor`）、`commander_skills`（指挥官技能，按 `effect.category` 标记，战场技能附带 `deployment` 几何规则）、`technologies`（按 `<unit_name>.<tech_name>` 二级索引的单位科技）、`equipments`（装备）、`officers`（军官）、`supply_reinforcement_officers`、`blueprints`（蓝图及其连锁后继与战斗效果）、`energy_tower_skills`（能量塔技能）、`advance_teams`（开局先遣队）、`unit_reinforcements`（单位增援卡，含标记 `retired: true` 的退役兼容卡）、`opening`（开局初始化表）与 `reinforcements`（当前 1v1 增援发牌预测表）。
 - **拒绝与错误**：
   - 重复复用的在途请求 `id`，或 `params` 携带未知字段/非对象/`build` 类型非字符串：返回 `-32602`（`usage`）；
-  - 请求非当前 `GAME_VERSION` 或空字符串 `build`：返回 `-32001`（`refused`）。
+  - 请求与当前加载规则包不一致的构建号或空字符串 `build`：返回 `-32001`（`refused`）。
 
 ### `convert`（请求）
 
@@ -149,14 +149,14 @@ mechcore --pack <dir> [--overlay <path>]... rpc [--parallel <N>]
     - `opening`：若流中存在第 0 回合 `action` 段则为该对象，否则为 `null`；
     - `rounds`：正回合数组，元素按回合顺序列出 `{"round": <i32>, "state": <object>, "actions": <object | null>}`；
     - `result`：若流末存在 `kind: result` 终局段则为 `{"round": <i32>, "winner": "blue" | "red" | "draw", "blue": {"reactor_core": <i32>}, "red": {"reactor_core": <i32>}}`，否则为 `null`。
-  - **构建校验**：对所有 `to` 目标生效——输入声明的 `build` 缺省视为 `GAME_VERSION`，若显式声明其他构建或空字符串，按 `-32001`（`refused`）拒绝（历史版本须先经 [`migrate.md`](migrate.md) 迁移）。
+  - **构建校验**：对所有 `to` 目标生效——输入声明的 `build` 缺省视为当前加载规则包的 `compat_build`（缺省为 `pack_version`），若显式声明其他构建或空字符串，按 `-32001`（`refused`）拒绝（历史版本须先经 [`migrate.md`](migrate.md) 迁移）。
 - **Result**：
   ```json
   {
     "source_kind": "match",
     "state": {
       "kind": "state",
-      "build": "<GAME_VERSION>",
+      "build": "<pack_version>",
       "reinforce": true,
       "max_round": 40,
       "map_id": 1001,
@@ -178,11 +178,11 @@ mechcore --pack <dir> [--overlay <path>]... rpc [--parallel <N>]
   - `<to>`：与参数 `to` 同名的字段（`"state"`、`"layout"`、`"fight"` 或 `"match"`），承载目标导出 JSON 对象。
 - **请求示例**：
   ```json
-  {"jsonrpc":"2.0","id":1,"method":"convert","params":{"input":"kind: match\nbuild: <GAME_VERSION>\n...","to":"state","round":3,"apply_actions":false,"expanded":true}}
+  {"jsonrpc":"2.0","id":1,"method":"convert","params":{"input":"kind: match\nbuild: <pack_version>\n...","to":"state","round":3,"apply_actions":false,"expanded":true}}
   ```
 - **拒绝与错误**：
   - 未知 `to` 目标、在不支持的目标/源组合上显式传入 `round`/`apply_actions`/`expanded`、对 `to: "match"` 传入非字符串 `input` 或参数类型错误：返回 `-32602`（`usage`）；
-  - 源文档类型与目标不兼容（如 `layout` 转 `state`、`state` 转 `layout`、`layout` 转 `fight` 等）、YAML/结构解析失败、构建版本非当前 `GAME_VERSION`、指定 `round` 不存在、`apply_actions: true` 但目标回合缺少 `action` 段或决策非法、以及 `expanded: true` 下紧凑 `reinforce_pool` 缺少 `seed`：返回 `-32001`（`refused`）。
+  - 源文档类型与目标不兼容（如 `layout` 转 `state`、`state` 转 `layout`、`layout` 转 `fight` 等）、YAML/结构解析失败、构建版本与当前加载规则包不一致、指定 `round` 不存在、`apply_actions: true` 但目标回合缺少 `action` 段或决策非法、以及 `expanded: true` 下紧凑 `reinforce_pool` 缺少 `seed`：返回 `-32001`（`refused`）。
 
 ### `act`（请求）
 
@@ -200,7 +200,7 @@ mechcore --pack <dir> [--overlay <path>]... rpc [--parallel <N>]
   {
     "state": {
       "kind": "state",
-      "build": "<GAME_VERSION>",
+      "build": "<pack_version>",
       "round": 1,
       "blue": {
         "supply": 50,

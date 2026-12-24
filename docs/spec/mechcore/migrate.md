@@ -2,24 +2,24 @@
 
 ## 范围
 
-本契约定义 `mechcore migrate` 命令及其底层纯静态跨版本文档迁移规则，以及 `format`、`convert`、`verify` 与 `mechcore-engine` 面对非当前 `GAME_VERSION` 旧构建文档时的职责分工：
+本契约定义 `mechcore migrate` 命令及其底层纯静态跨版本文档迁移规则，以及 `format`、`convert`、`verify` 与 `mechcore-engine` 面对与当前加载 [`ModPack`](../document/pack.md) 的 `compat_build`（缺省为 `pack_version`）不一致的旧构建文档时的职责分工：
 
 - `mechcore migrate` 命令行入口、操作数、选项与结构化诊断报告（`MigrationReport`）；
-- `layout` 与 `match` 两类历史版本输入文档到当前 `GAME_VERSION` 的纯静态迁移语义；
-- 实体重命名表（`catalogs/aliases.json`）与移出正常 1v1 增援池但保留机制的退役增援卡表（`catalogs/retired.json`）在迁移及读取中的作用边界；
+- `layout` 与 `match` 两类历史版本输入文档到当前加载规则包版本（`pack_version` / `compat_build`）的纯静态迁移语义；
+- 实体重命名表（`packs/<id>/compat/aliases.json`）与移出正常 1v1 增援池但保留机制的退役增援卡表（`packs/<id>/compat/retired.json`）在迁移及读取中的作用边界；
 - 历史 `match` 回合动作在新版本补给价格上调时的开局补给补足策略（同时适用于 `migrate`、`convert` 与 `mechcore-engine` 内存时间线适配）；
 - 错误分类与拒绝条件。
 
 与兄弟契约的分工：
 
 - [`cli.md`](cli.md)：定义全局命令语法、退出码、`verify`、`convert`、`format` 等主命令表面；
-- [`layout.md`](../document/layout.md)、[`fight.md`](../document/fight.md)、[`match.md`](../document/match.md)、[`state.md`](../document/state.md) 与 [`action.md`](../document/action.md)：定义当前 `GAME_VERSION` 各类文档的规范结构与校验语义；
-- [`packs/README.md`](../../../packs/README.md)：定义单版本静态目录分片与跨版本兼容表（`aliases.json`、`retired.json`）的组织方式。
+- [`pack.md`](../document/pack.md)：定义 `ModPack` 容器、数据分片（`packs/<id>/data/`）、兼容表（`compat/aliases.json`、`compat/retired.json`）与 `compat_build` 版本匹配规则；
+- [`layout.md`](../document/layout.md)、[`fight.md`](../document/fight.md)、[`match.md`](../document/match.md)、[`state.md`](../document/state.md) 与 [`action.md`](../document/action.md)：定义当前加载规则包下各类文档的规范结构与校验语义。
 
 明确不在本契约范围内的内容：
 
-- **不执行战斗模拟，也不改写战斗证据（`kind: fight`）**：`migrate` 是纯静态输入迁移命令，从不调用模拟器、不重算 `outcome`/`ticks`/`hash`，也不验证或重写 `asserts`。对 `kind: fight` 执行 `migrate` 一律按 `refused`（退出码 `3`）拒绝；若需以当前模拟器重新演算某个历史 `fight` 的起始布局，使用 `mechcore convert <fight.yaml> --to fight`（产出 `source: simulator`）；若需更新 `source: game` 的真机钉住夹具，须在新版本真机上重新录制；
-- **不恢复历史版本的战斗模拟一致性**：`mechcore` 仅内嵌当前 `GAME_VERSION` 一份静态目录与模拟规则，不保留旧版本战斗数值或旧版本发牌校验；
+- **不执行战斗模拟，也不改写战斗证据（`kind: fight`）**：`migrate` 是纯静态输入迁移命令，从不调用模拟器、不重算 `outcome`/`ticks`/`hash`，也不验证或重写 `asserts`。对 `kind: fight` 执行 `migrate` 一律按 `refused`（退出码 `3`）拒绝；若需以当前模拟器重新演算某个历史 `fight` 的起始布局，使用 `mechcore convert <fight.yaml> --to fight`（产出 `source: simulator`）；若需更新 `source: game` 的权威钉住夹具，须在新版本参考执行器上重新录制；
+- **不恢复历史版本的战斗模拟一致性**：每次调用仅针对当前加载的单个 `ModPack`（及其叠层）执行校验与模拟，不内嵌或恢复旧版本战斗数值与旧版本发牌校验；
 - **不兼容旧版 Base64url `tech_loadout` 位图**：`tech_loadout` 仅接受 `"full"` 或 `{unit: [tech, ...]}` 映射，不再解码或输出 Base64url 字符串；
 - **不写盘多回合迁移对局，也不引入 `source: migrated`**：跨版本修改后旧对局的跨回合随机流、发牌与战斗衔接不再闭合，因此落盘迁移仅产出单回合截断 `kind: match`，并原样保留原对局的 `source`（`game` 或 `simulator`）；多回合只读时间线回放仅在 `mechcore-engine` 内存中按回合独立适配。
 
@@ -52,8 +52,8 @@ mechcore migrate <document.yaml> [--round <n>] [--write] [--expanded] [--report 
 ```json
 {
   "schema": "mechcore.migrate-report",
-  "source_build": "0.0.0.0.1",
-  "target_build": "<GAME_VERSION>",
+  "source_build": "0.9.0",
+  "target_build": "<pack_version>",
   "round": 1,
   "aliases_applied": [
     {"namespace": "equipments", "from": "small_amplifying_core", "to": "basic_amplifying_core"}
@@ -72,10 +72,10 @@ mechcore migrate <document.yaml> [--round <n>] [--write] [--expanded] [--report 
 | --- | --- | --- |
 | `schema` | 字符串 | CLI 报告固定为 `"mechcore.migrate-report"`。 |
 | `source_build` | 字符串或 `null` | 源文档声明的 `build` / `game_build`；若源文档省略构建号则为 `null`。 |
-| `target_build` | 字符串 | 迁移目标版本（当前二进制内嵌的 `GAME_VERSION`）。 |
+| `target_build` | 字符串 | 迁移目标版本（当前加载 `ModPack` 的 `compat_build`，缺省为 `pack_version`）。 |
 | `round` | 可选整数 | 仅迁移 `kind: match` 时存在，表示本次提取迁移的回合号；迁移 `layout` 时省略。 |
 | `aliases_applied` | 对象数组 | 本次实际触发改写的实体别名列表（去重排序），每项包含 `namespace`、`from`、`to`。 |
-| `retired_entities` | 字符串数组 | 本次迁移识别并保留的退役实体名称（来自 `catalogs/retired.json`，去重排序）。 |
+| `retired_entities` | 字符串数组 | 本次迁移识别并保留的退役实体名称（来自 `packs/<id>/compat/retired.json`，去重排序）。 |
 | `dropped_techs` | 对象数组 | 从双方 `tech_loadout` 滤除的当前版本已删科技（去重排序），每项包含 `side`、`unit`、`tech`。 |
 | `supply_top_up` | `{blue, red}` | 为使当回合其余均合法的动作序列在新价格下通过而精确补足的双方开局 `supply` 最小缺口（`layout` 或未触发补足时均为 `0`）。 |
 
@@ -83,10 +83,10 @@ mechcore migrate <document.yaml> [--round <n>] [--write] [--expanded] [--report 
 
 ## 跨版本兼容表
 
-单版本引擎通过 [`catalogs/`](../../../packs/README.md) 中两份与构建解耦的兼容清单承接历史文档：
+规则包通过 [`ModPack`](../document/pack.md) 中两份可选的跨版本兼容清单（位于 `packs/<id>/compat/`）承接历史文档：
 
-1. **实体别名表（`catalogs/aliases.json`）**：按实体命名空间（`units`、`technologies`、`equipments`、`officers`、`commander_skills`、`constructions`、`contraptions`、`blueprints`、`energy_tower_skills`、`advance_teams`）记录历史蛇形英文名到当前 `GAME_VERSION` 规范名的映射（支持传递链归约）。普通当前版本严格解析不启用别名，仅在 `migrate` 以及 `convert` / `mechcore-engine` 读取旧版本文档时触发映射。
-2. **退役增援卡表（`catalogs/retired.json`）**：保留已从当前版本正常 1v1 增援发牌池移除、但机制与效果仍可在当前引擎执行的增援卡（如退役单位增援卡或退役普通增援卡）。这些条目注入经济/命名与效果表，使历史残局中的 `reinforce_offers`、`choose_reinforce_item` 与已持有实体继续合法运行，但**绝不进入**当前版本的正常 1v1 发牌池（`Dealer`）。
+1. **实体别名表（`compat/aliases.json`）**：按实体命名空间（`units`、`technologies`、`equipments`、`officers`、`commander_skills`、`constructions`、`contraptions`、`blueprints`、`energy_tower_skills`、`advance_teams`）记录历史蛇形英文名到当前规则包规范名的映射（支持传递链归约）。普通当前版本严格解析不启用别名，仅在 `migrate` 以及 `convert` / `mechcore-engine` 读取旧版本文档时触发映射。
+2. **退役增援卡表（`compat/retired.json`）**：保留已从当前版本正常 1v1 增援发牌池移除、但机制与效果仍可在当前引擎执行的增援卡（如退役单位增援卡或退役普通增援卡）。这些条目注入经济/命名与效果表，使历史残局中的 `reinforce_offers`、`choose_reinforce_item` 与已持有实体继续合法运行，但**绝不进入**当前版本的正常 1v1 发牌池（`Dealer`）。
 
 ---
 
@@ -94,43 +94,43 @@ mechcore migrate <document.yaml> [--round <n>] [--write] [--expanded] [--report 
 
 ### 1. `layout` 迁移
 
-1. 对 `blue` / `red` 下全部实体名字段（单位、军官、装备、科技、战场技能、能量塔技能、蓝图、建筑、装置）执行 `aliases.json` 规范化映射，并刷新单位 `exp` 上限；
-2. 将 `game_build` 更新为当前 `GAME_VERSION`（按规范形式省略 `game_build`）；
-3. 经当前 `GAME_VERSION` 布局解析器与静态布局编译器全量校验，通过后以规范形式（或 `--expanded`）写出。
+1. 对 `blue` / `red` 下全部实体名字段（单位、军官、装备、科技、战场技能、能量塔技能、蓝图、建筑、装置）执行 `compat/aliases.json` 规范化映射，并刷新单位 `exp` 上限；
+2. 将 `game_build` 更新为当前加载 `ModPack` 的 `compat_build`（缺省为 `pack_version`；按规范形式省略 `game_build`）；
+3. 经当前规则包的布局解析器与静态布局编译器全量校验，通过后以规范形式（或 `--expanded`）写出。
 
-若出现既不在当前目录也不在别名表/退役表中的实体，或布局违反当前版本部署合法性（如足迹碰撞、槽位超限），按 `refused` 拒绝。
+若出现既不在当前规则包数据分片也不在别名表/退役表中的实体，或布局违反当前规则包部署合法性（如足迹碰撞、槽位超限），按 `refused` 拒绝。
 
 ### 2. `match` 迁移（单回合截断残局 + 当回合动作验证）
 
-将源对局裁剪并迁移为当前 `GAME_VERSION` 的**单回合截断对局（`kind: match`）**，仅保留对局头文件、目标回合 `kind: state` 以及（若源对局该回合存在决策段）该回合双方 `kind: action`，丢弃其余回合与终局 `result` 段：
+将源对局裁剪并迁移为当前加载规则包版本的**单回合截断对局（`kind: match`）**，仅保留对局头文件、目标回合 `kind: state` 以及（若源对局该回合存在决策段）该回合双方 `kind: action`，丢弃其余回合与终局 `result` 段：
 
 1. **回合选取**：指定 `--round <n>` 时定位该回合（不存在或已终局即任一方 `reactor_core <= 0` 按 `refused` 拒绝）；未指定时取流中最后一个非终局回合（全流无非终局回合则拒绝）。
-2. **头文件迁移**：将 `build` 更新为当前 `GAME_VERSION`，原样保留 `source`（`game` 或 `simulator`）、`reinforce`、`max_round`、`map_id`、`seed` 与双方 `name`/`elo_score`；对双方 `tech_loadout` 应用单位与科技别名映射并滤除当前目录已移除的科技条目（记录至 `dropped_techs`，不接受 Base64url 位图）。
+2. **头文件迁移**：将 `build` 更新为当前加载 `ModPack` 的 `compat_build`（缺省为 `pack_version`），原样保留 `source`（`game` 或 `simulator`）、`reinforce`、`max_round`、`map_id`、`seed` 与双方 `name`/`elo_score`；对双方 `tech_loadout` 应用单位与科技别名映射并滤除当前规则包已移除的科技条目（记录至 `dropped_techs`，不接受 Base64url 位图）。
 3. **目标回合状态迁移**：
-   - 对全量实体名字段应用 `aliases.json` 映射，并认可 `retired.json` 中的退役增援卡；
-   - `reinforce_offers`：活跃卡按当前 `catalog` 刷新 `cost`；退役卡保留 `retired.json` 定义的价格与展开参数；
-   - `reinforce_pool`（当 `reinforce: true` 且 `round >= 1`）：按当前 `GAME_VERSION` 的初始普通增援池 `initial(seed)` 执行容错投影——将 `removed` / `added` 经别名映射并过滤掉退役或无效卡后，收敛到当前初始池（`removed' = removed ∩ initial`，`added' = added \ initial`；若某 `added'` 与 `initial` 存在同互斥军官组冲突，优先保留 `added'` 并将 `initial` 中同组代表并入 `removed'`），确保还原出的活跃池满足当前版本全部不变式；
+   - 对全量实体名字段应用 `compat/aliases.json` 映射，并认可 `compat/retired.json` 中的退役增援卡；
+   - `reinforce_offers`：活跃卡按当前规则包刷新 `cost`；退役卡保留 `compat/retired.json` 定义的价格与展开参数；
+   - `reinforce_pool`（当 `reinforce: true` 且 `round >= 1`）：按当前加载规则包的初始普通增援池 `initial(seed)` 执行容错投影——将 `removed` / `added` 经别名映射并过滤掉退役或无效卡后，收敛到当前初始池（`removed' = removed ∩ initial`，`added' = added \ initial`；若某 `added'` 与 `initial` 存在同互斥军官组冲突，优先保留 `added'` 并将 `initial` 中同组代表并入 `removed'`），确保还原出的活跃池满足当前规则包全部不变式；
    - `units[].exp`：按当前经验表刷新当前等级上限并将已获经验钳位至不超过新上限；`round: 0` 的 `offers[].core_modify` 按当前开局先遣队与专家表刷新。
 4. **当回合动作校验与开局补给补足**：
-   - 若源对局包含目标回合的 `kind: action`：对双方动作中的实体名应用 `aliases.json` 映射，随后在迁移后的开局态 `state(R)` 上按当前 `GAME_VERSION` 规则逐条校验（`round: 0` 校验选队索引与名称；`round >= 1` 经 `transition` 逐条执行）；
+   - 若源对局包含目标回合的 `kind: action`：对双方动作中的实体名应用 `compat/aliases.json` 映射，随后在迁移后的开局态 `state(R)` 上按当前加载规则包逐条校验（`round: 0` 校验选队索引与名称；`round >= 1` 经 `transition` 逐条执行）；
    - **补给不足自动补足**：在常规回合（`round >= 1`）按顺序校验某一方动作序列时，若仅因新版本价格上调导致当前步执行后 `supply < 0`（其余购买/解锁/装置次数限额、位置、前置与对象存在性均合法），则记录最小缺口（写入 `supply_top_up`）并同步**提高该方本回合开局 `state(R).<side>.supply`**，使整条动作序列在当前版本下以最小增幅合法通过；
    - 若出现非补给原因的非法动作（如单位/科技/技能已彻底删除、超过商店购买/解锁次数、坐标冲突或增援槽位越界），按 `refused` 拒绝并指出阵营与动作下标；
    - 动作全部合法后执行标准部署规范化，再经当前 `match` 布局投影编译校验，最后以规范形式输出。
 
-单回合截断输出确保每份落盘对局都满足当前 `GAME_VERSION` 的全部部署与投影不变式，避免跨回合伪造发牌流或引入新的 `source` 枚举值。
+单回合截断输出确保每份落盘对局都满足当前加载规则包的全部部署与投影不变式，避免跨回合伪造发牌流或引入新的 `source` 枚举值。
 
 ---
 
 ## 各命令面对旧 `build` 文档的行为分工
 
-| 命令 / 组件 | `build == GAME_VERSION`（或省略） | `build != GAME_VERSION`（旧构建文档） |
+| 命令 / 组件 | `build == compat_build`（或省略） | `build != compat_build`（旧构建文档） |
 | --- | --- | --- |
-| `verify` | 按当前目录与模拟规则严格验证 | **拒绝（`refused`）**：提示文档版本与 `GAME_VERSION` 不一致 |
+| `verify` | 按当前规则包与模拟规则严格验证 | **拒绝（`refused`）**：提示文档版本与当前加载 `ModPack` 不一致 |
 | `format` | 完整语义校验与规范化输出 | **仅做纯语法规范格式化**（保留原 `build`、实体名与动作内容，格式化 `fight` 断言 SQL）；传入 `--expanded` 时 **拒绝**，提示改用 `migrate` |
-| `migrate` | 对 `layout` 幂等校验并规范化；对 `match` 截取目标回合；**拒绝 `fight`** | 对 `layout` 与 `match` 执行纯静态迁移并产出当前 `GAME_VERSION` 文档；**拒绝 `fight`**（指引使用 `convert --to fight` 重演算或真机重录 `source: game` 夹具） |
-| `convert` | 直接转换/投影/模拟 | 对 `layout`、`fight`（投影其起始布局，支持 `--to layout`/`grbr`/`mcfr`/`fight`）与 `match`（投影到 `layout`/`fight`/`mcfr`）复用本规范的静态迁移投影与开局补给补足；`match --to grbr` 要求完整当前版本对局（旧版本拒绝） |
+| `migrate` | 对 `layout` 幂等校验并规范化；对 `match` 截取目标回合；**拒绝 `fight`** | 对 `layout` 与 `match` 执行纯静态迁移并产出当前规则包版本文档；**拒绝 `fight`**（指引使用 `convert --to fight` 重演算或参考执行器重录 `source: game` 夹具） |
+| `convert` | 直接转换/投影/模拟 | 对 `layout`、`fight`（投影其起始布局，支持 `--to layout`/`mcfr`/`fight` 及可选外部回放导出）与 `match`（投影到 `layout`/`fight`/`mcfr`）复用本规范的静态迁移投影与开局补给补足；整局外部回放导出要求完整当前版本对局（旧版本拒绝） |
 | `mechcore-engine` | `prepare_session` 准备回放会话 | 对 `layout`、`fight`（只读起始布局投影）与 `match`（只读内存多回合适配）复用本规范的迁移与逐回合补给补足（旧 `match` 跳过跨回合发牌校验，不落盘改写原文件） |
-| `rpc` / `solve` / `arena` | 按当前单版本目录执行 | **拒绝（`refused`）**：调用方应先经 `migrate` 迁移至当前 `GAME_VERSION` |
+| `rpc` / `solve` / `arena` | 按当前加载 `ModPack` 执行 | **拒绝（`refused`）**：调用方应先经 `migrate` 迁移至当前规则包版本 |
 
 ---
 
@@ -148,4 +148,4 @@ mechcore migrate <document.yaml> [--round <n>] [--write] [--expanded] [--report 
 
 ## 待决问题
 
-None.
+无。

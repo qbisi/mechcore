@@ -40,7 +40,7 @@
 | `state` | `StateContext`、`ActActions`、`ActResult`、`advance`、`AdvanceOptions`、`StatelessAdvance`、`MatchGame`、`MatchOptions`、`AdvanceResult` | 单回合无状态部署上下文（单边校验委托 `SideDeployer`）、无状态跨回合战斗结算推进与整场对局开局发牌/推进 |
 | `simulate` | `simulate`、`fight_outcome`、`simulate_recording`、`compare_recording`、`preview_layout`、`simulate_observed`、`ObservationOutput`、`SimulationOptions`、`Parallelism`、`Record` | 全路径支持协作式取消（`&AtomicBool`）的战斗模拟、内存/落盘录制、录制比对、零帧战前预览与观测计划执行 |
 | `outcome` | `Reading`、`open`、`read`、`read_expanded`、`fight`、`fight_expanded`、`observed`、`observed_expanded` | 委托 `mechcore-mcfr::outcome` 从 MCFR 录制或结算证据提取紧凑/展开态 `Fight` 战果并映射统一 `Error` |
-| `timeline` | `Timeline`、`PreparedSession`、`RoundSpec`、`ComputedRound`、`prepare_session`、`compute_round`、`compute_round_cancellable`、`timeline_from_recording` | （受 `timeline` Cargo feature 控制，GRBR 回放受 `convert` feature 控制）将可回放文档准备为回合清单并按需模拟产出纯数据 `Timeline` |
+| `timeline` | `Timeline`、`PreparedSession`、`RoundSpec`、`ComputedRound`、`prepare_session`、`compute_round`、`compute_round_cancellable`、`timeline_from_recording` | （受 `timeline` Cargo feature 控制，外部二进制回放支持受 `convert` feature 控制）将可回放文档准备为回合清单并按需模拟产出纯数据 `Timeline` |
 | `error` | `Error`、`ErrorKind`、`Result<T>` | 统一可判定错误分类、模拟器拒绝位置（`sites`）与结构化详情（`details`） |
 
 ---
@@ -70,12 +70,12 @@
 
 ## 目录接口（`catalog`）
 
-所有接口均只服务于当前二进制内嵌的单一 `GAME_VERSION` 构建。
+所有目录接口均服务于当前运行时加载的 [`ModPack`](../document/pack.md)（推荐通过 `MechEngine` 实例访问；模块级自由函数仅为过渡包装）：
 
-- `game_build() -> &'static str`：返回当前编译内嵌的 `GAME_VERSION` 字符串。
-- `require_current_build(build: Option<&str>) -> Result<String>`：校验声明构建号；`None` 默认取 `GAME_VERSION`，传入空字符串或非当前 `GAME_VERSION` 按 `Refused` 拒绝。
-- `compiled() -> Result<&'static Arc<CompiledCatalog>>`：返回共享的只读编译期目录（经济表、占地几何、技能 ID 映射、先遣队与增援规则表）。
-- `export_json(build: Option<&str>) -> Result<serde_json::Value>`：校验 `build` 后导出与 [`rpc.md` 的 `catalog` 方法](../mechcore/rpc.md#catalog请求) 同构的无损 JSON 静态目录（含 `schema_version`、`build` 及全部实体配置与中英本地化字段）。
+- `game_build() -> &str`：返回当前加载规则包的兼容构建标识 `compat_build`（缺省为 `pack_version`）。
+- `require_build(build: Option<&str>) -> Result<String>`：校验声明构建号；`None` 默认取当前加载规则包的 `compat_build`，传入空字符串或与当前包不匹配的版本按 `Refused` 拒绝。
+- `compiled() -> &Arc<CompiledCatalog>`：返回当前加载规则包的只读编译目录（经济表、占地几何、技能 ID 映射、先遣队与增援规则表）。
+- `export_catalog_json(build: Option<&str>) -> Result<serde_json::Value>`：校验 `build` 后导出与 [`rpc.md` 的 `catalog` 方法](../mechcore/rpc.md#catalog请求) 同构的无损 JSON 静态目录（含 `schema_version`、`build` 及全部实体配置与中英本地化字段）。
 
 ---
 
@@ -83,7 +83,7 @@
 
 ### `DocumentKind`
 
-引擎识别 7 种文档形态，始终依据内容本身判定，从不依赖文件名或扩展名：
+引擎依据内容本身识别核心文档形态（启用可选 `convert` 特性时另支持识别外部二进制回放），从不依赖文件名或扩展名：
 
 | 枚举变体 | `name()` | 内容判定规则 |
 | :--- | :--- | :--- |
@@ -93,9 +93,9 @@
 | `State` | `"state"` | YAML 首段声明 `kind: state` |
 | `Action` | `"action"` | YAML 首段声明 `kind: action` |
 | `Mcfr` | `"mcfr"` | 以 ZIP 本地文件头 `PK\x03\x04` 开头 |
-| `Grbr` | `"grbr"` | 以 .NET `BinaryFormatter` 17 字节序列化头开头 |
+| 外部回放（可选 `convert` 特性） | 外部回放类型名 | 符合可选 `convert` 模块支持的外部二进制回放魔数头 |
 
-- `identify(bytes: &[u8]) -> Result<DocumentKind>`：对内存字节切片识别文档类型。无法识别、缺失 `kind` 字段、或 YAML 伪造 `kind: mcfr` / `kind: grbr` 均按 `Refused` 拒绝；HTML 文档不属引擎识别范围，按 `Refused` 拒绝。
+- `identify(bytes: &[u8]) -> Result<DocumentKind>`：对内存字节切片识别文档类型。无法识别、缺失 `kind` 字段、或 YAML 伪造二进制录制/回放 `kind` 均按 `Refused` 拒绝；HTML 文档不属引擎识别范围，按 `Refused` 拒绝。
 - `read_file(path: &Path) -> Result<(DocumentKind, Vec<u8>)>`：读取文件并识别类型。
   - 若 `path` 为目录，按 `Usage` 拒绝；
   - 若为 `DocumentKind::Mcfr`，仅校验前 4 字节魔数并返回空 `Vec<u8>`，避免把大体积录制档案读入内存（调用方直接用 `McfrReader::open(path)` 打开）；
@@ -111,7 +111,7 @@
 `StateContext` 封装一份不可变的独立回合状态（`StandaloneState`，覆盖 `round == 0` 开局选队与 `round >= 1` 部署回合），供部署交互干跑校验、试验场投影与 RPC 服务共享：
 
 - **构造**：
-  - `StateContext::from_standalone(state)` / `StateContext::from_json_state(value)`：解析并强制校验有效构建等于 `GAME_VERSION`；非 JSON 对象返回 `Usage`，解析或版本错误返回 `Refused`。
+  - `StateContext::from_standalone(state)` / `StateContext::from_json_state(value)`：解析并强制校验有效构建等于当前加载 `ModPack` 的 `compat_build`（缺省为 `pack_version`）；非 JSON 对象返回 `Usage`，解析或版本错误返回 `Refused`。
 - **单边步进与校验**：
   - `step_side_actions(side, actions: &[Action], cancel)` 与 `step_raw_side_actions(side, raw: &[Value], cancel)`：按序校验每条决策（开局合法性、科技配置携带检查、资源/商店限额、落地碰撞与领地编译），记录部署顺序告警；
     - 取消时返回 `Cancelled`；
@@ -135,7 +135,7 @@
 `MatchGame` 在内存中持有推进中的规范 `Match` 文档，无外部文件写副作用，供 `mechcore arena` 与人机对战宿主驱动整场对局：
 
 - `MatchGame::new_match(seed, map, options: MatchOptions) -> Result<Self>`：按指定或随机正整数种子初始化地图、双边玩家独立随机种子、标准或全科技配置及第 0 回合先遣队发牌；`seed <= 0`、`max_round < 1`、`base_core <= 0` 或不支持的地图按 `Refused` 拒绝。
-- `MatchGame::load_match_file(path, round, max_round, base_core)` / `MatchGame::reopen_match(document, round, max_round, base_core)`：从既有对局文档的第 `round` 回合开局检查点续跑，清除该回合及之后的未结算动作与终局段；目标回合不存在、版本非 `GAME_VERSION`、参数越界、在非第 0 回合传入 `base_core` 或检查点已终局均按 `Refused` 拒绝。
+- `MatchGame::load_match_file(path, round, max_round, base_core)` / `MatchGame::reopen_match(document, round, max_round, base_core)`：从既有对局文档的第 `round` 回合开局检查点续跑，清除该回合及之后的未结算动作与终局段；目标回合不存在、版本与当前加载 `ModPack` 不一致、参数越界、在非第 0 回合传入 `base_core` 或检查点已终局均按 `Refused` 拒绝。
 - `round()`、`over()`、`set_player_names([blue, red])`、`match_document()`、`canonical_yaml()`、`standalone_opening()`、`problem_json(ref_id)`：只读查询当前回合、终局判定与导出当回合不可变开局态或 `solve` 问题载荷。
 - `advance_round(answers: TurnActions, capture_recording: bool, cancel: &AtomicBool) -> Result<AdvanceResult>`：
   - 将双方已校验决策写入当前回合；
@@ -160,7 +160,7 @@
 
 ### `outcome`
 
-委托 `mechcore-mcfr::outcome` 从磁盘 MCFR（`open`、`fight`、`fight_expanded`）、任意内存/磁盘 `Recording`（`read`、`read_expanded`）或模拟器流式证据（`observed`、`observed_expanded`）提取规范紧凑或展开态 `Fight` 战果。录制缺少必需结算事实或版本非 `GAME_VERSION` 时按 `Refused` 拒绝。
+委托 `mechcore-mcfr::outcome` 从磁盘 MCFR（`open`、`fight`、`fight_expanded`）、任意内存/磁盘 `Recording`（`read`、`read_expanded`）或模拟器流式证据（`observed`、`observed_expanded`）提取规范紧凑或展开态 `Fight` 战果。录制缺少必需结算事实或版本与当前加载 `ModPack` 不一致时按 `Refused` 拒绝。
 
 ---
 
@@ -169,10 +169,10 @@
 `timeline` 模块将任意可回放输入投影为前端无关的纯数据 `Timeline`（`schema: "mechcore.timeline"`，完整字段契约、实体轨道、攻击周期、实时编队经验/战损统计与 15 类事件流见 [`timeline.md`](timeline.md)）。不需要回放渲染的外部宿主可关闭 `timeline` feature 以裁剪依赖。
 
 - `prepare_session(kind, input_path, bytes, seed, round_filter) -> Result<PreparedSession>`：
-  - 接受 `Layout`、`Fight`、`Match`、`Grbr`（需启用 `convert` feature）四类可模拟输入；传入 `Mcfr`、`State` 或 `Action` 按 `Refused` 拒绝（下游回放统一由布局/状态文档即时模拟演算，不直接播放离线 `.mcfr` 录制档案）；
+  - 接受 `Layout`、`Fight`、`Match` 以及可选 `convert` 特性启用的外部二进制回放等可模拟输入；传入 `Mcfr`、`State` 或 `Action` 按 `Refused` 拒绝（下游回放统一由布局/状态文档即时模拟演算，不直接播放离线 `.mcfr` 录制档案）；
   - 非 `Layout` 输入传入 `seed` 按 `Usage` 拒绝；
   - 对历史版本的 `Layout`、`Fight`、`Match` 自动执行透明升级投影；
-  - 对 `Match` 与非合成 `Grbr` 自动排除无完整决策的尾部开局回合与认输回合，并为每个可玩回合生成稳定的 `blake3` 内容缓存键（`RoundSpec.key`）；无任何可玩回合时按 `Refused` 拒绝。
+  - 对 `Match` 与外部整局回放自动排除无完整决策的尾部开局回合与认输回合，并为每个可玩回合生成稳定的 `blake3` 内容缓存键（`RoundSpec.key`）；无任何可玩回合时按 `Refused` 拒绝。
 - `compute_round(spec: &RoundSpec) -> Result<ComputedRound>` / `compute_round_cancellable(spec: &RoundSpec, cancel: &AtomicBool) -> Result<ComputedRound>`：按需运行单回合可取消内存模拟并组装完整 `Timeline` 与非致命降级告警（`warnings`，如幸存者归因失败回退团队总分）。
 - `timeline_from_recording(recording: &dyn Recording) -> Result<(Timeline, Vec<String>)>`：直接从任意 `Recording`（例如 `MatchGame::advance_round(..., true, ...)` 或 `advance(..., AdvanceOptions { capture_recording: true, .. }, ...)` 产出的 `MemoryRecording`）生成带部署等级、原生技能 `trigger_tick` 与幸存者归因的 `Timeline`；不二次初始化模拟器。
 - **无视觉资产内嵌约定**：

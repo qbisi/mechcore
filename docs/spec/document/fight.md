@@ -43,7 +43,7 @@ outcome:
 
 战斗文档对应[对局文档](match.md#1-回合间演进与覆盖率分类)中的一次战斗（`fight` 类迁移字段）。输入棋盘由 [`layout.md`](layout.md) 规定，轨迹内容哈希由 [`mcfr.md`](../mcfr/mcfr.md#内容哈希) 定义。
 
-战斗文档将“纯净起始布局”与“战斗结局 `outcome`”严格解耦：`blue` 与 `red` 直接复用 [`layout.md`](layout.md) 的阵营结构，不夹带任何结果字段；全部战后结果统一收口于根级 `outcome`。它不记录每帧的演化过程，逐帧状态保存在 MCFR 录制文件中，本文档通过 `hash` 锚定该轨迹。至于战前核心血量存量与整局胜负判定，则归属 `state`/`match`，战斗文档不承载战前 `reactor_core`。无论 `source` 为何值，一份结构合法的战斗文档都是有效文档；但 `source: simulator` 仅代表模拟器自身的计算产物，**永远不可作为回归钉住（pin）夹具**——关于回归夹具的准入条件由 [`tests/README.md`](../../../tests/README.md) 统一规定。
+战斗文档将“纯净起始布局”与“战斗结局 `outcome`”严格解耦：`blue` 与 `red` 直接复用 [`layout.md`](layout.md) 的阵营结构，不夹带任何结果字段；全部战后结果统一收口于根级 `outcome`。它不记录每帧的演化过程，逐帧状态保存在 MCFR 录制文件中，本文档通过 `hash` 锚定该轨迹。至于战前核心血量存量与整局胜负判定，则归属 `state`/`match`，战斗文档不承载战前 `reactor_core`。无论 `source` 为何值，一份结构合法的战斗文档都是有效文档；但 `source: simulator` 仅代表模拟器自身的计算产物，**永远不可作为权威回归钉住（pin）夹具**（权威基准哈希须来源于 `source: game` 真实参考执行）。
 
 ---
 
@@ -81,7 +81,7 @@ layout = project(fight)
 
 ### 执行来源 `source` 与轨迹校验
 
-- **`game`**：由真实游戏执行并录制得到。它是游戏实际行为的**权威证据**，也是回归测试夹具的唯一合法来源。由于游戏分别从原始回放回合与从[合成原生回放](layout.md#合成原生回放grbr)跑同一场战斗时每帧完全一致（含内容哈希），这两种来源均标记为 `game`（若二者产生分歧属于录制缺陷而非第二种“游戏”语义）。
+- **`game`**：由外部权威参考执行器运行并录制得到。它是实际行为的**权威证据**，也是回归钉住夹具的唯一合法来源。无论源自原始对局回放还是通过可选 `convert` 特性导出的单回合[外部回放](layout.md#外部回放导入导出)，只要对应同一场战斗并产出一致轨迹（含内容哈希），这两种来源均标记为 `game`（若二者产生分歧属于录制缺陷而非第二种语义）。
 - **`simulator`**：由本仓库模拟器计算得出，用于记录模拟输出与对齐检查，不构成关于游戏行为的证据。
 
 `source` 与对应 MCFR 录制的元数据 `producer`（[`mcfr.md#文件元数据`](../mcfr/mcfr.md#文件元数据)）保持一致；`hash` 本身不区分两者，因为对齐的场景下双端对同一场战斗生成相同的时间线。
@@ -98,7 +98,7 @@ layout = project(fight)
 
 | 字段 | 要求 | 说明 |
 | --- | --- | --- |
-| `core_damage` | 必填非负整数 | 敌方对本方反应堆核心造成的生命扣减量（包含 `0`，计算规则见 [`reactor_damage.md`](../../rules/reactor_damage.md)）。 |
+| `core_damage` | 必填非负整数 | 敌方对本方反应堆核心造成的生命扣减量（包含 `0`，等于敌方战终存活编队、空投召唤、动态生成及转阵营幸存单位按规则包分值汇总的最终得分）。 |
 | `score` | 仅展开形态必填非负整数 | 本方最终核心得分总计（恒等于对方 `core_damage`）。 |
 | `dynamic_score` | 仅展开形态必填非负整数 | 本方自有场内动态生成单位（非 `battle_skills` 空投）的存活得分。 |
 | `turned_score` | 仅展开形态必填非负整数 | 战终存活在本方的敌方被黑客转换单位的得分之和。 |
@@ -114,7 +114,7 @@ layout = project(fight)
 ### 编队经验（`units`）
 
 - `index` 必须引用本方 `layout.units` 中已声明的编队 `index`，不得重复；
-- `exp` 为该编队战后最终经验值（整数截断，见 [`unit_experience.md#战斗内击杀产经验`](../../rules/unit_experience.md#战斗内击杀产经验)），须满足不变式 **`before <= exp <= max`**，其中 `before` 为本方布局中该编队的起始 `exp.current`（省略时为 `0`），`max` 为[单位经验索引](../../rules/unit_experience.md)中该单位当前等级（`1..=9`）的满槽值；
+- `exp` 为该编队战后最终经验值（战后向零整数截断），须满足不变式 **`before <= exp <= max`**，其中 `before` 为本方布局中该编队的起始 `exp.current`（省略时为 `0`），`max` 为当前加载 [`ModPack`](pack.md) 单位配置中该单位当前等级（`1..=9`）的满槽经验上限；
 - 规范形式采用稀疏表示：**当且仅当战后经验有增长（`exp > before`）时写出**；缺席表示战后经验与开局一致（`exp == before`）。列表按 `index` 严格升序排列。
 
 ### 统一护盾（`shields`）
@@ -203,7 +203,7 @@ asserts:
 
 战斗文档处于规范形式，当且仅当其投影 `project(fight)` 处于布局规范形式，`outcome` 按对应模式（紧凑或展开）的归一化与排序规则整理完成（当任意一方 `battle_skills` 因规范化发生重排时，同步重映射本方 `shields`/`summons`/`oils` 的 `ordinal` 以及对侧 `missiles[].target.summon` 的 `ordinal`），且满足以下顺序与省略规则：
 
-- **根级字段顺序**：`kind` → `source` → `game_build`（与 `GAME_VERSION` 不同时写入）→ `map_id` → `seed` → `round` → `blue` → `red` → `outcome` → `asserts` → `ticks` → `hash`；
+- **根级字段顺序**：`kind` → `source` → `game_build`（与当前加载 `ModPack` 的 `compat_build` / `pack_version` 不同时写入，见 [`pack.md`](pack.md#内容指纹与版本匹配)）→ `map_id` → `seed` → `round` → `blue` → `red` → `outcome` → `asserts` → `ticks` → `hash`；
 - **`outcome` 阵营内字段顺序**：`core_damage`（恒显式写出，含 `0`）→（仅展开形态：`score` → `dynamic_score` → `turned_score`）→ `units` →（仅展开形态：`summons` → `towers` → `constructions`）→ `shields` → `interceptors` → `missiles` → `oils`；空列表省略；
 - **紧凑形态下的稀疏省略**：`units` 省略经验未增长的编队；`shields` / `interceptors` / `missiles` 省略 `retained: true` 的条目；`oils` 省略 7 点完整无裁切留存的条目（展开形态则上述实体全部稠密写出）；
 - **格式化折叠与保留**：无参数 `mechcore format` 将展开的 `sub_effects` 与展开 `outcome` 一并收缩为紧凑规范形式；`mechcore format --expanded` 保留既有展开 `outcome` 并同步重算确定性展开字段；`mechcore verify` 对紧凑文档校验紧凑结局，对展开文档校验全部展开战果字段。
@@ -220,7 +220,7 @@ asserts:
 | 战前起始 `reactor_core` | 战斗文档与布局专注于单回合战斗演算与 `core_damage` 结算，不独立判定对局终结；核心血量归属 `state` 与 `match` |
 | 录制文件中的逐帧状态流 | 战斗文档只表征结局；过程路径由录制文件与 `hash` 承载 |
 | 仪表盘通道（instrument channels） | 用于解释机制调试过程而非战斗规则输出，不进入哈希（见 [`mcfr.md`](../mcfr/mcfr.md#仪表盘通道)） |
-| 录制本身的构建信息 | 布局自带 `game_build` 声明依据版本；读取器按构建注册表切换对应目录，未注册构建直接拒绝 |
+| 录制本身的构建信息 | 布局自带 `game_build` 声明所依据的规则包兼容构建版本；读取器校验其与当前加载 `ModPack` 一致，不匹配直接拒绝 |
 
 ---
 
