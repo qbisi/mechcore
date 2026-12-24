@@ -17,13 +17,7 @@ pub fn game_build() -> &'static str {
     include_str!("../../../GAME_VERSION").trim()
 }
 
-/// Short git revision (`<rev>[-dirty]`) of the `mechcore` build.
-#[must_use]
-pub const fn git_rev() -> &'static str {
-    env!("MECHCORE_GIT_REV")
-}
-
-/// Binary build version formatted as `<game_build>-<rev>[-dirty]`.
+/// Binary build version formatted as `<game_build>-<rev>`.
 #[must_use]
 pub const fn version() -> &'static str {
     env!("MECHCORE_VERSION")

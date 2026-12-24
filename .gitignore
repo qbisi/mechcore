@@ -1,4 +1,5 @@
 .DS_Store
+*.pyc
 /.venv/
 /apps/mechbench/target/
 /apps/mechbench/crates/tauri/gen/
@@ -11,3 +12,5 @@
 /target/
 /work/
 __pycache__
+result
+result-*

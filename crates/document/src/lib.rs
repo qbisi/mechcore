@@ -60,7 +60,7 @@ pub use catalog::{
 };
 pub use compile::{BattleSkill, Placement, Plan, SidePlan, compile, compile_layout};
 pub use compiled_catalog::{CompiledCatalog, catalog_json};
-pub use economy::{game_build, git_rev, version};
+pub use economy::{game_build, version};
 pub use fight::{
     ConstructionOutcome, Fight, FightHash, FightKind, FightOutcome, InterceptorOutcome,
     InterceptorOutcomeStats, MissileOutcome, MissileOutcomeStats, MissileStatus, MissileTarget,

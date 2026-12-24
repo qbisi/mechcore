@@ -11,33 +11,24 @@ repository = "https://github.com/qbisi/mechcore"
 arrow-array.workspace = true
 arrow-schema.workspace = true
 blake3.workspace = true
-libc.workspace = true
 mechcore-document = { workspace = true, features = ["convert"] }
-mechcore-engine.workspace = true
+mechcore-engine = { workspace = true, default-features = false, features = ["archive", "parallel", "convert"] }
 mechcore-mcfr.workspace = true
-pprof = { version = "0.15", default-features = false, features = ["flamegraph"] }
 rayon.workspace = true
 rusqlite = { version = "0.40.2", features = ["bundled", "hooks", "functions"] }
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 syntaqlite = { version = "0.12.1", default-features = false, features = ["sqlite", "fmt"] }
 tempfile.workspace = true
-tokio = { version = "1", features = ["io-std", "io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
+tokio = { version = "1", features = ["io-std", "io-util", "macros", "process", "rt", "sync", "time"] }
 yaml_serde.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+pprof = { version = "0.15", default-features = false, features = ["flamegraph"] }
 
 [target.'cfg(target_env = "musl")'.dependencies]
 mimalloc = "0.1.52"
-
-[package.metadata.deb]
-maintainer = "qbisi <qbisicwate@gmail.com>"
-copyright = "2026, qbisi <qbisicwate@gmail.com>"
-section = "games"
-priority = "optional"
-depends = "$auto"
-assets = [
-    ["target/release/mechcore", "usr/bin/", "755"],
-    ["../../README.md", "usr/share/doc/mechcore/README.md", "644"],
-]
 
 [lints]
 workspace = true
