@@ -7,11 +7,6 @@ on:
   push:
     branches: [master]
   workflow_dispatch:
-    inputs:
-      benchmark:
-        description: Compare glibc vs musl (mimalloc) with scripts/benchmark_ci.py
-        type: boolean
-        default: false
 
 concurrency:
   group: musl-${{ github.ref }}-${{ github.ref == 'refs/heads/master' && github.sha || 'head' }}
@@ -93,40 +88,3 @@ jobs:
             ~/.cargo/git/db
             target/${{ matrix.target }}
           key: ${{ steps.cache.outputs.cache-primary-key }}
-
-  benchmark:
-    if: github.event_name == 'workflow_dispatch' && inputs.benchmark == true
-    needs: build
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Download x86_64 musl binary
-        uses: actions/download-artifact@v4
-        with:
-          name: mechcore-x86_64-unknown-linux-musl
-          path: dist/musl
-
-      - name: Make musl binary executable
-        run: chmod +x dist/musl/mechcore
-
-      - name: Build glibc release binary
-        env:
-          CARGO_INCREMENTAL: 0
-          MECHCORE_GIT_REV: ${{ github.sha }}
-        run: |
-          export MECHCORE_GIT_REV="${MECHCORE_GIT_REV:0:7}"
-          cargo build --release --locked -p mechcore
-
-      - name: Compare glibc vs musl (mimalloc)
-        env:
-          MECHCORE_PACK: packs/mechabellum
-        run: |
-          python3 scripts/benchmark_ci.py target/release/mechcore \
-            dist/musl/mechcore benchmark-results.json | tee -a "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload benchmark JSON
-        uses: actions/upload-artifact@v4
-        with:
-          name: musl-benchmark-results
-          path: benchmark-results.json
