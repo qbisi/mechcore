@@ -475,7 +475,7 @@ impl WasmWorkbench {
         let timeline = advanced
             .recording
             .as_ref()
-            .map(|rec| timeline_from_recording(rec, None))
+            .map(|rec| timeline_from_recording(rec))
             .transpose()?
             .map(|(tl, _)| tl);
         serde_json::to_string(&json!({

@@ -77,7 +77,7 @@ changed files before replacing a same-version dump.
    uv run --with UnityPy==1.25.3 --with pillow python3 mechcore-tools/scripts/player/hud-assets.py
    node --test apps/mechbench/web/tests/*.test.mjs
    ```
-   (Run `model-views.py`, `pose-timing.py`, `shot-effects.py`, `skill-icons.py`, or `hud-font.py` if new deployable units, VFX, or HUD font artwork were added.)
+   (Run `model-views.py`, `shot-effects.py`, `skill-icons.py`, or `hud-font.py` if new deployable units, VFX, or HUD font artwork were added.)
 4. Migrate and re-record `tests/` against the live game (`--level 0`):
    - Update any renamed entity slugs in `tests/` first (use `mechcore migrate` for layout probes, or `mechcore convert <fight.yaml> --to fight` to preview fights before re-recording with the live game).
    - Build `mechcore-tools` with `cargo build --manifest-path mechcore-tools/Cargo.toml --release`.

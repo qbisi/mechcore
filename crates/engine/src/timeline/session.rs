@@ -13,7 +13,7 @@ use std::{
 };
 
 use mechcore_document::Layout;
-use mechcore_mcfr::{Recording, UnitPose};
+use mechcore_mcfr::Recording;
 
 use crate::{
     catalog,
@@ -421,7 +421,7 @@ pub fn compute_round_cancellable(spec: &RoundSpec, cancel: &AtomicBool) -> Resul
             let recording = result
                 .recording
                 .ok_or_else(|| Error::failed("the simulator kept no recording of the fight"))?;
-            let (mut timeline, warnings) = timeline_from_recording(&recording, None)?;
+            let (mut timeline, warnings) = timeline_from_recording(&recording)?;
             if *layout_core_one {
                 for core in &mut timeline.cores {
                     core.begin = Some(1);
@@ -473,7 +473,7 @@ fn compute_match_round(
     catalog::require_current_build(Some(&stated.build))?;
     let (_, recording) =
         crate::simulate::simulate_recording(deployment_layout, None, Parallelism::Serial, cancel)?;
-    let (mut timeline, warnings) = timeline_from_recording(&recording, None)?;
+    let (mut timeline, warnings) = timeline_from_recording(&recording)?;
     let formation_ids: BTreeMap<(u32, i32), u64> = recording
         .identities()
         .formations
@@ -538,13 +538,10 @@ fn compute_match_round(
 /// Returns [`crate::error::ErrorKind::Refused`] on build mismatch or
 /// [`crate::error::ErrorKind::Failed`] when the recording cannot be read into a
 /// timeline.
-pub fn timeline_from_recording(
-    recording: &dyn Recording,
-    poses: Option<&[(u32, UnitPose)]>,
-) -> Result<(Timeline, Vec<String>)> {
+pub fn timeline_from_recording(recording: &dyn Recording) -> Result<(Timeline, Vec<String>)> {
     catalog::require_current_build(Some(recording.game_build()))?;
     let doc_catalog = catalog::compiled()?;
-    let mut timeline = timeline_with(doc_catalog, recording, poses)
+    let mut timeline = timeline_with(doc_catalog, recording)
         .map_err(|error| Error::failed(format!("cannot read the fight: {error}")))?;
     let mut warnings = Vec::new();
     let scores = deployed_levels(recording).and_then(|levels| score_sources(recording, &levels));

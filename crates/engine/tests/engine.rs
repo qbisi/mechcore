@@ -113,7 +113,7 @@ fn match_game_advances_opening_and_combat_with_recording_and_timeline() {
     let recording = r1
         .recording
         .expect("capture_recording yields MemoryRecording");
-    let (timeline, _) = timeline_from_recording(&recording, None).unwrap();
+    let (timeline, _) = timeline_from_recording(&recording).unwrap();
     assert_eq!(timeline.round, 1);
     assert!(timeline.ticks > 0);
     assert!(
@@ -620,7 +620,7 @@ red:
         &AtomicBool::new(false),
     )
     .unwrap();
-    let (tl, warnings) = timeline_from_recording(&recording, None).unwrap();
+    let (tl, warnings) = timeline_from_recording(&recording).unwrap();
     assert_eq!(warnings, Vec::<String>::new());
 
     // Formations experience tracks match recording tick-for-tick and settlement.

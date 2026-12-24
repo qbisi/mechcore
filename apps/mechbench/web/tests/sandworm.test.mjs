@@ -338,7 +338,6 @@ test('player drives timeline underground transitions, 50m splash reach, wakes, a
       { tick: 85, ordinal: 0, kind: 'damage', source: { kind: 'unit', id: 1 }, target: { kind: 'unit', id: 4 }, skill_slot: 0, amount: 500, splash: 1200 },
       { tick: 17, ordinal: 0, kind: 'damage', source: { kind: 'unit', id: 5 }, target: { kind: 'unit', id: 7 }, skill_slot: 0, amount: 200, splash: 600 },
     ],
-    clips: [],
   });
 
   const makeSimpleUnit = ({ id, team, kind, air, radius, maxLife, to = N, x, y = 0, z, body = 1800, motion = 0, vis = null, ug = null }) => ({

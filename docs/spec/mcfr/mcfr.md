@@ -942,7 +942,7 @@ ShieldControllerState = {
 
 ## 仪表盘通道
 
-仪表盘通道用于随录制旁路保存研究诊断数据（如索敌评分过程、RVO 邻域与速度障碍、技能检查调用、动画姿态等）。通道存储为 `instrument/<channel>.parquet`（`<channel>` 仅允许小写字母、数字与下划线 `[a-z0-9_]+`），**完全不参与内容哈希**，其 Schema 演进不触发 `MCFR_FORMAT` 或 `HASH_PROFILE` 变更。
+仪表盘通道用于随录制旁路保存研究诊断数据（如索敌评分过程、RVO 邻域与速度障碍、技能检查调用等）。通道存储为 `instrument/<channel>.parquet`（`<channel>` 仅允许小写字母、数字与下划线 `[a-z0-9_]+`），**完全不参与内容哈希**，其 Schema 演进不触发 `MCFR_FORMAT` 或 `HASH_PROFILE` 变更。
 
 - 每条通道对应一个 Rust 行类型，其 Arrow Schema 由该类型通过 `serde_arrow` 推导（无数据枚举编码为字符串）。成员首列固定为 `tick: UINT32 required`，其余列为行类型自身字段（行类型不得包含 `tick` 字段）。
 - 请求录制的通道即使整场未观测到任何行，也必须以空表成员写入容器；未请求的通道不写入成员，读取器对缺席通道返回 `None`（区别于空列表 `Some([])`）。

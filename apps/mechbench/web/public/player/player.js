@@ -81,17 +81,9 @@
   // long it lasts, in seconds. A Rhino spins with TechAttack, 1.7 s; its
   // Whirlwind enters its attack 13 ticks before the blow lands, 0.65 s, half
   // way through its turn.
-  const SPINS = { rhino: { slot: 1, windup: 0.65, length: 1.7, clip: 'Rhinoceros_FiringA_03' } };
-  // How the game animates a unit's attack, read off its recorded poses: the
-  // clip a shot or blow plays in, its length in seconds as played, and for a
-  // melee unit the side each clip strikes with. A recording that holds poses
-  // drives these from the clip itself; one that does not, from its events.
-  let CLIPS = data.clips || [];
+  const SPINS = { rhino: { slot: 1, windup: 0.65, length: 1.7 } };
   const SANDWORM_ACTIONS = {
-    burrow: 'Down',
-    emerge: 'Up',
-    underground: 'DownIdle',
-    strikes: { ground_near: 0, ground_far: 1, air_near: 2, air_far: 3 },
+    underground: true,
     attackMaxDistance: 50,
     biteScale: 1,
     biteGlow: 4.5,
@@ -99,9 +91,7 @@
     wakeScale: 1,
   };
   const ACTIONS = {
-    marksman: { fire: 'Longbow_FiringA', fireLength: 1.067, charge: 'Longbow_PreAttack', chargeLength: 0.5 },
-    arclight: { charge: 'attack2', chargeLength: 0.7 },
-    rhino: { strikes: { Rhinoceros_FiringAL: 0, Rhinoceros_FiringAR: 1 }, standing: ['Rhinoceros_Walk'] },
+    rhino: { standing: true },
     sandworm: SANDWORM_ACTIONS,
     larva: { ...SANDWORM_ACTIONS, biteScale: 0.55, biteGlow: 2.5, wakeStep: 2.4, wakeScale: 0.52 },
   };
@@ -129,15 +119,13 @@
     return out;
   }
   // A unit's stance tick by tick, 0 standing to 1 planted, averaged over the
-  // ticks a change takes so that it eases from one to the other: from its
-  // recorded clip when the recording holds poses, else from whether it moves.
+  // ticks a change takes so that it eases from one to the other based on motion.
   function stances(kind, sp) {
     const action = ACTIONS[kind];
     if (!action || !action.standing) return null;
     const planted = new Float64Array(sp.n);
     for (let i = 0; i < sp.n; i++) {
-      const clip = sp.PC && sp.PC[i] >= 0 ? CLIPS[sp.PC[i]] : null;
-      planted[i] = clip ? (action.standing.includes(clip) ? 0 : 1) : (sp.Mo[i] === 1 ? 0 : 1);
+      planted[i] = sp.Mo[i] === 1 ? 0 : 1;
     }
     const eased = new Float64Array(sp.n);
     let sum = 0;
@@ -275,8 +263,6 @@
           Dom: sp.domain ? decode(sp.domain, n) : null,
           Siege: sp.siege_elapsed ? decode(sp.siege_elapsed, n) : null,
           V: sp.visibility ? decode(sp.visibility, n) : null,
-          PC: sp.pose ? decode(sp.pose.clip, n) : null,
-          PT: sp.pose ? decode(sp.pose.time, n, 0.001) : null,
           weaponRotations: (sp.weapon_rotations || []).map((wr) => ({
             slot: wr.slot,
             weaponIndex: wr.weapon_index,
@@ -624,15 +610,7 @@
       visibility: sp.V ? sp.V[i] : 0,
       walk: lerp(sp.D, i, f, n), speed: i + 1 < n ? (sp.D[i + 1] - sp.D[i]) * TPS : 0,
       stance: sp.stance ? lerp(sp.stance, i, f, n) : 0,
-      ...clipAt(sp, i, f),
     };
-  }
-  // The clip a unit's model plays and how far through it, interpolated within
-  // a clip and not across a change of clip.
-  function clipAt(sp, i, f) {
-    if (!sp.PC || sp.PC[i] < 0) return { clip: null, clipTime: 0 };
-    const same = i + 1 < sp.n && sp.PC[i + 1] === sp.PC[i] && sp.PT[i + 1] >= sp.PT[i];
-    return { clip: CLIPS[sp.PC[i]], clipTime: same ? sp.PT[i] + (sp.PT[i + 1] - sp.PT[i]) * f : sp.PT[i] };
   }
   // Where an object named by an event stood at tick `t`, for an effect there.
   function placeOf(r, t) {
@@ -912,35 +890,6 @@
     }
     const hit = before(o.hits, tau);
     pose.hurt = hit >= 0 ? Math.max(0, 1 - (tau - o.hits[hit]) / (0.15 * TPS)) : 0;
-  }
-
-  // Takes a unit's attack from the clip its model plays, where the recording
-  // holds poses: the phase of a strike and which arm strikes, how far a shot's
-  // recoil has run, and how near the next shot is.
-  function posed(kind, clip, time, p) {
-    const action = ACTIONS[kind];
-    if (!action) return;
-    const phase = time - Math.floor(time);
-    if (action.strikes) {
-      const side = action.strikes[clip];
-      p.strike = side === undefined ? -1 : phase;
-      p.strikeIndex = side === undefined ? 0 : side;
-      if (side !== undefined && action.attackMaxDistance) {
-        p.strikeReach = (clip === 'ground_far' || clip === 'air_far') ? 1 : 0;
-        p.strikeAir = clip === 'air_near' || clip === 'air_far';
-      }
-    }
-    if (action.burrow || action.emerge || action.underground) {
-      p.burrow = clip === action.burrow ? phase : -1;
-      p.emerge = clip === action.emerge ? phase : -1;
-      p.underground = clip === action.underground ? 1 : 0;
-    }
-    if (SPINS[kind]) p.spin = clip === SPINS[kind].clip ? phase : -1;
-    if (action.fire) p.fireAge = clip === action.fire ? phase * action.fireLength : Infinity;
-    if (action.charge) {
-      p.chargeIn = clip === action.charge ? (1 - phase) * action.chargeLength : Infinity;
-      if (clip === action.charge) p.attacking = true;
-    }
   }
 
   // Where a turret construction points: native recorded weapon rotation when
@@ -1547,7 +1496,6 @@
         if (active != null) p.turret = active;
       }
     }
-    if (s.clip) posed(u.kind, s.clip, s.clipTime, p);
     return p;
   }
   function openingUnitPose(u, s) {
@@ -1640,10 +1588,7 @@
       const s = unitAt(u, tau);
       if (!s || s.air !== air || !inView(u.kind,s.x,s.z,s.y,unitScale(u, isS0 ? 0 : tau))) continue;
       const ug = !isS0 && !air && u.underground ? undergroundState(u, tau, s) : null;
-      const underClip = ACTIONS[u.kind]?.underground;
-      const inUnder = ug && (s.clip && underClip
-        ? s.clip === underClip
-        : (ug.underground > 0.5 || ug.burrow > 0.78 || (ug.emerge >= 0 && ug.emerge < 0.25)));
+      const inUnder = ug && (ug.underground > 0.5 || ug.burrow > 0.78 || (ug.emerge >= 0 && ug.emerge < 0.25));
       if (inUnder) under.push([u, s, ug]);
       else above.push([u, s, ug]);
     }
@@ -3634,7 +3579,6 @@
     LAST = data.ticks;
     settlement=ScoreSettlement.prepare(data);
     END=LAST+Math.ceil(settlement.duration*TPS);
-    CLIPS = data.clips || [];
     LONGEST_EFFECT = 3 * TPS;
     ({ byRef, units, rebirths, buildings, projectiles, shields, terrains, deployments, events, decals, fallen } = tracks());
     opening = OpeningView.prepare(data, units);

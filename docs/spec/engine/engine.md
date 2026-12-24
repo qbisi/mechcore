@@ -149,7 +149,7 @@
   - 对历史版本的 `Layout`、`Fight`、`Match` 自动执行透明升级投影；
   - 对 `Match` 与非合成 `Grbr` 自动排除无完整决策的尾部开局回合与认输回合，并为每个可玩回合生成稳定的 `blake3` 内容缓存键（`RoundSpec.key`）；无任何可玩回合时按 `Refused` 拒绝。
 - `compute_round(spec: &RoundSpec) -> Result<ComputedRound>` / `compute_round_cancellable(spec: &RoundSpec, cancel: &AtomicBool) -> Result<ComputedRound>`：按需运行单回合可取消内存模拟并组装完整 `Timeline` 与非致命降级告警（`warnings`，如幸存者归因失败回退团队总分）。
-- `timeline_from_recording(recording: &dyn Recording, poses: Option<&[(u32, UnitPose)]>) -> Result<(Timeline, Vec<String>)>`：直接从任意 `Recording`（例如 `MatchGame::advance_round(..., true, ...)` 或 `advance(..., AdvanceOptions { capture_recording: true, .. }, ...)` 产出的 `MemoryRecording`）生成带部署等级、原生技能 `trigger_tick` 与幸存者归因的 `Timeline`；不二次初始化模拟器。
+- `timeline_from_recording(recording: &dyn Recording) -> Result<(Timeline, Vec<String>)>`：直接从任意 `Recording`（例如 `MatchGame::advance_round(..., true, ...)` 或 `advance(..., AdvanceOptions { capture_recording: true, .. }, ...)` 产出的 `MemoryRecording`）生成带部署等级、原生技能 `trigger_tick` 与幸存者归因的 `Timeline`；不二次初始化模拟器。
 - **无视觉资产内嵌约定**：
   - `arsenal::released_with` 通过 `CompiledCatalog::battle_skill_id` 解析技能 ID，不读取任何前端图标表；
   - `cores[].officers` 仅从当前 `CompiledCatalog` 填入 `id` 与官方名称 `name`，`effect` 默认为空字符串且序列化时省略；富文本说明与图标由上层应用按 ID 自行关联。

@@ -313,7 +313,7 @@ impl WorkbenchService {
         let timeline = advanced
             .recording
             .as_ref()
-            .map(|rec| timeline_from_recording(rec, None))
+            .map(|rec| timeline_from_recording(rec))
             .transpose()?
             .map(|(tl, _)| tl);
         Ok(json!({

@@ -31,7 +31,6 @@ const makeTimeline = (round, ticks = 4) => ({
   formations: [],
   statistics: [],
   events: [],
-  clips: [],
 });
 
 const makeCanvasContext = () => new Proxy({}, {
