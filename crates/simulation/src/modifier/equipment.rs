@@ -100,6 +100,9 @@ const PRIORITY: i32 = 1;
 
 /// Overlay source tag for standard equipment entries.
 pub(crate) const SOURCE: &str = "Modifier";
+
+/// Side-wide equipment corrections written directly to the main skill.
+pub(crate) const RELATED_SOURCE: &str = "RelatedEquipment";
 /// Overlay source tag for critical-unit equipment entries (independently removable).
 pub(crate) const IMPORTANT_SOURCE: &str = "ImportantUnitData";
 
@@ -274,7 +277,7 @@ impl EquipmentEffects {
                         channel,
                         Entry {
                             index,
-                            source: SOURCE,
+                            source: RELATED_SOURCE,
                             correction,
                         },
                     ));

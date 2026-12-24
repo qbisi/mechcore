@@ -1,0 +1,102 @@
+# Pins the game recording of projected match 20261220--213, round 5.
+# At tick 36 the main and extra beams raise control on unit 9 from 6
+# to 238. Applying the allied equipment penalty twice gives 226.
+kind: fight
+source: game
+map_id: 1012
+seed: 806465826
+round: 5
+blue:
+  officers: [basic_equipment_specialist]
+  techs:
+    mustang: [missile_interceptor]
+    void_eye: [suppression_shots]
+  units:
+  - {name: vortex, index: 0, position: {x: 0, y: -140}, exp: 301/750}
+  - {name: vortex, index: 1, position: {x: -120, y: -140}, level: 2, exp: 66/1690}
+  - {name: vortex, index: 2, position: {x: 120, y: -140}, level: 2}
+  - {name: mustang, index: 3, position: {x: 75, y: -210}, exp: 895/1200}
+  - {name: mustang, index: 4, position: {x: -75, y: -210}, level: 2}
+  - {name: hound, index: 5, position: {x: -120, y: -190}, level: 2}
+  - {name: hound, index: 6, position: {x: 120, y: -190}, exp: 595/750}
+  - {name: void_eye, index: 7, position: {x: 0, y: -250}, exp: 519/650, equipments: [basic_laser_sight]}
+  - {name: void_eye, index: 8, position: {x: 0, y: -230}, exp: 429/650, equipments: [basic_heavy_armor]}
+  - {name: hound, index: 9, position: {x: 0, y: -190}, level: 2}
+  - {name: hound, index: 10, position: {x: 280, y: -190}, exp: 620/750, equipments: [basic_fire_control_system]}
+  - {name: mustang, index: 11, position: {x: 290, y: -225}, level: 2, rotated: true, equipments: [basic_amplifying_core]}
+  - {name: mustang, index: 12, position: {x: 165, y: -210}, exp: 436/1200, equipments: [basic_amplifying_core]}
+  - {name: hound, index: 13, position: {x: -280, y: -190}, exp: 306/750}
+  - {name: mustang, index: 14, position: {x: -290, y: -225}, exp: 606/1200, rotated: true}
+  - {name: mustang, index: 15, position: {x: -175, y: -210}, exp: 309/1200}
+  - {name: void_eye, index: 16, position: {x: 120, y: -210}, source: joined}
+  - {name: void_eye, index: 17, position: {x: -120, y: -210}, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  contraptions:
+  - {name: missile, index: 8, position: {x: 279, y: -235}}
+  - {name: missile, index: 9, position: {x: -241, y: -242}}
+  - {name: missile, index: 10, position: {x: -4, y: -36}}
+  battle_skills:
+  - {name: rhino_assault, positions: [{x: -333, y: 283}]}
+red:
+  officers: [training_specialist, fortified_hacker]
+  techs:
+    hacker: [multi_control]
+  units:
+  - {name: crawler, index: 0, position: {x: 275, y: -20}, exp: 58/450}
+  - {name: crawler, index: 1, position: {x: -275, y: -20}, exp: 144/450}
+  - {name: crawler, index: 2, position: {x: -5, y: -180}, exp: 117/450}
+  - {name: steel_ball, index: 3, position: {x: 45, y: -200}, exp: 427/1000}
+  - {name: steel_ball, index: 4, position: {x: -5, y: -200}, exp: 709/1000}
+  - {name: stormcaller, index: 5, position: {x: -350, y: 285}, exp: 1050/1100}
+  - {name: fortress, index: 6, position: {x: -320, y: 280}, level: 3, equipments: [dominator_module]}
+  - {name: fortress, index: 7, position: {x: 320, y: 290}, exp: 668/1600}
+  - {name: crawler, index: 8, position: {x: 350, y: 285}, exp: 34/450}
+  - {name: hacker, index: 9, position: {x: -345, y: 245}, exp: 14/560}
+  - {name: hacker, index: 10, position: {x: 315, y: 255}, exp: 17/560}
+  - {name: fortress, index: 11, position: {x: -10, y: -230}, source: joined}
+  - {name: hacker, index: 12, position: {x: 25, y: -225}, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+  battle_skills:
+  - {name: rhino_assault, positions: [{x: -279, y: 261}]}
+outcome:
+  blue:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 750}
+    - {index: 1, exp: 371}
+    - {index: 2, exp: 74}
+    - {index: 3, exp: 1033}
+    - {index: 4, exp: 1029}
+    - {index: 5, exp: 378}
+    - {index: 6, exp: 740}
+    - {index: 7, exp: 650}
+    - {index: 8, exp: 650}
+    - {index: 9, exp: 550}
+    - {index: 10, exp: 750}
+    - {index: 11, exp: 760}
+    - {index: 12, exp: 803}
+    - {index: 13, exp: 624}
+    - {index: 14, exp: 937}
+    - {index: 15, exp: 1051}
+    - {index: 16, exp: 300}
+    - {index: 17, exp: 650}
+    missiles:
+    - {index: 8, retained: false}
+    - {index: 9, retained: false}
+    - {index: 10, retained: false}
+  red:
+    core_damage: 902
+    units:
+    - {index: 0, exp: 78}
+    - {index: 1, exp: 184}
+    - {index: 5, exp: 1067}
+    - {index: 6, exp: 3248}
+    - {index: 7, exp: 1116}
+    - {index: 8, exp: 185}
+    - {index: 9, exp: 260}
+    - {index: 10, exp: 158}
+    - {index: 11, exp: 400}
+ticks: 1753
+hash: 30:34516df6eb2b63fe61c94e46e3fb4215490d30cf0394b159c36027800cd1f5bc

@@ -516,6 +516,13 @@ pub(crate) struct Overlays {
 }
 
 impl Overlays {
+    pub(crate) fn has_skill_source(&self, source: &str) -> bool {
+        self.skill
+            .entries
+            .iter()
+            .any(|entry| entry.source == source)
+    }
+
     /// Scales `amount` by the rate contributions written to `index` by buffs
     /// from `source`, multiplying in Q32.32 by `(1 + enhance)` and then by the
     /// impairment remainder, truncating toward zero.

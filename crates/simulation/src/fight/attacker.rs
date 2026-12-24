@@ -501,8 +501,20 @@ impl Simulation {
             SkillSlot::Extra(index) => Some(actor.skills.extras[index].rules.technology),
         };
         let mut stats = std::borrow::Cow::Borrowed(&actor.stats);
-        if matches!(skill_ref.slot, SkillSlot::Extra(_)) && stats.kills != skill.kill_count {
-            stats.to_mut().kills = skill.kill_count;
+        if matches!(skill_ref.slot, SkillSlot::Extra(_)) {
+            if stats.kills != skill.kill_count {
+                stats.to_mut().kills = skill.kill_count;
+            }
+            // Related equipment writes to the main skill only. Keep other
+            // modifiers, including the wearer's own equipment, on extras.
+            let source = crate::modifier::RELATED_SOURCE;
+            if stats.overlays.has_skill_source(source) {
+                stats
+                    .to_mut()
+                    .overlays
+                    .channel(crate::data::Channel::Skill)
+                    .withdraw(source);
+            }
         }
         if skill.disabled
             && let Some(source) = actor

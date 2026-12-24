@@ -1,0 +1,105 @@
+# Pins the game recording of projected match 20261220--346, round 8.
+# Melting Point 74 starts with 3 main damage and 4 on each of
+# slots 2 through 5 alongside Electromagnetic Barrage.
+kind: fight
+source: game
+map_id: 1012
+seed: 575810429
+round: 8
+blue:
+  officers: [training_specialist]
+  techs:
+    melting_point: [electromagnetic_barrage, energy_diffraction, range_enhancement]
+    mustang: [missile_interceptor]
+  blueprints: [attack_enhancement_ii, defense_enhancement_ii]
+  energy_tower_skills: [enhanced_range]
+  units:
+  - {name: fang, index: 0, position: {x: -75, y: -60}, exp: 529/600}
+  - {name: fang, index: 1, position: {x: -5, y: -110}, exp: 600/600}
+  - {name: fang, index: 2, position: {x: 45, y: -70}, exp: 600/600}
+  - {name: tarantula, index: 3, position: {x: -65, y: -105}, exp: 1100/1500}
+  - {name: tarantula, index: 4, position: {x: 55, y: -115}, exp: 1443/1500}
+  - {name: void_eye, index: 5, position: {x: 90, y: -50}, level: 3, exp: 609/2315}
+  - {name: void_eye, index: 6, position: {x: -10, y: -70}, exp: 650/650}
+  - {name: mustang, index: 7, position: {x: 155, y: -40}, exp: 278/1200}
+  - {name: void_eye, index: 8, position: {x: -50, y: -30}, exp: 650/650}
+  - {name: mustang, index: 9, position: {x: -115, y: -30}, exp: 448/1200}
+  - {name: mustang, index: 10, position: {x: 45, y: -40}, exp: 56/1200, equipments: [explosive_ammo]}
+  - {name: melting_point, index: 11, position: {x: -120, y: -60}, level: 9, equipments: [enhancement_module]}
+  - {name: crawler, index: 12, position: {x: 275, y: -90}, exp: 144/450}
+  - {name: melting_point, index: 13, position: {x: -230, y: -190}, level: 2, exp: 1404/3154, equipments: [enhancement_module]}
+  - {name: melting_point, index: 14, position: {x: 200, y: -180}, level: 3, equipments: [dominator_module]}
+  - {name: hound, index: 15, position: {x: 260, y: -40}}
+  - {name: phantom_ray, index: 16, position: {x: -275, y: -20}, level: 2, exp: 12/2479}
+  - {name: phantom_ray, index: 17, position: {x: -205, y: -20}, level: 2, exp: 13/2479}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+red:
+  officers: [fortified_specialist]
+  techs:
+    wasp: [jump_drive]
+    steel_ball: [range_enhancement]
+    wraith: [degeneration_beam]
+    hound: [chamber_compression]
+  blueprints: [attack_enhancement]
+  energy_tower_skills: [enhanced_range, high_mobility]
+  units:
+  - {name: hound, index: 0, position: {x: 110, y: -170}, level: 2, exp: 1667/1690}
+  - {name: hound, index: 1, position: {x: -170, y: -170}, level: 2, exp: 1456/1690}
+  - {name: hound, index: 2, position: {x: -110, y: -170}, level: 2, exp: 1690/1690}
+  - {name: steel_ball, index: 3, position: {x: -245, y: -300}, exp: 1000/1000}
+  - {name: steel_ball, index: 4, position: {x: 245, y: -300}, level: 2}
+  - {name: crawler, index: 5, position: {x: -140, y: -205}, exp: 450/450, rotated: true}
+  - {name: crawler, index: 6, position: {x: 140, y: -205}, exp: 450/450, rotated: true}
+  - {name: marksman, index: 7, position: {x: 160, y: -190}, level: 2, exp: 1465/1465}
+  - {name: marksman, index: 8, position: {x: -160, y: -190}, level: 2, exp: 1304/1465}
+  - {name: hound, index: 9, position: {x: 170, y: -170}, level: 3, exp: 790/2671}
+  - {name: crawler, index: 10, position: {x: -220, y: -235}, exp: 450/450, rotated: true}
+  - {name: crawler, index: 11, position: {x: 220, y: -205}, exp: 450/450, rotated: true}
+  - {name: wasp, index: 12, position: {x: -185, y: -250}, exp: 807/900}
+  - {name: wasp, index: 13, position: {x: 175, y: -300}, exp: 859/900}
+  - {name: vulcan, index: 14, position: {x: -140, y: -140}, level: 3, exp: 1115/8620}
+  - {name: vulcan, index: 15, position: {x: 140, y: -130}, level: 2, exp: 4077/5453, equipments: [enhancement_module]}
+  - {name: vulcan, index: 16, position: {x: -210, y: -140}, level: 2, exp: 954/5453}
+  - {name: vulcan, index: 17, position: {x: 210, y: -140}, level: 2, exp: 291/5453}
+  - {name: wraith, index: 18, position: {x: 185, y: -195}, level: 3, exp: 1206/8014}
+  - {name: wraith, index: 19, position: {x: -205, y: -175}}
+  - {name: steel_ball, index: 20, position: {x: -195, y: -300}, level: 2, source: joined}
+  - {name: steel_ball, index: 21, position: {x: 280, y: -285}, level: 2, rotated: true, source: joined}
+  - {name: steel_ball, index: 22, position: {x: 125, y: -300}, level: 2, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: 140, y: -55}}
+outcome:
+  blue:
+    core_damage: 778
+    units:
+    - {index: 0, exp: 600}
+    - {index: 3, exp: 1216}
+    - {index: 4, exp: 1500}
+    - {index: 5, exp: 729}
+    - {index: 9, exp: 459}
+    - {index: 11, exp: 4775}
+    - {index: 13, exp: 3154}
+    - {index: 14, exp: 4987}
+    - {index: 16, exp: 34}
+    - {index: 17, exp: 40}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 1690}
+    - {index: 1, exp: 1690}
+    - {index: 4, exp: 1785}
+    - {index: 8, exp: 1465}
+    - {index: 9, exp: 960}
+    - {index: 12, exp: 900}
+    - {index: 13, exp: 900}
+    - {index: 14, exp: 2948}
+    - {index: 15, exp: 4509}
+    - {index: 16, exp: 1414}
+    - {index: 17, exp: 2325}
+    - {index: 18, exp: 3900}
+    - {index: 20, exp: 1247}
+    - {index: 21, exp: 1740}
+    - {index: 22, exp: 2253}
+ticks: 1031
+hash: 30:1160fb2adf975cf70c8caffa1185548da630e4bf29352cede25e998822a20c84
