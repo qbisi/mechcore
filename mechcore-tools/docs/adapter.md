@@ -661,7 +661,7 @@ which returns an error instead of accepting the capture.
 
 A request of a higher level stops the operation at its next poll with
 `evicted`; the scheduler returns the game to the main menu for its claimant.
-`mechcore-tools/scripts/corpus/collect-replays.py` asks at level 0 and stops at other errors.
+`mct corpus collect` asks at level 0 and stops at other errors.
 The CLI defaults `output_dir` to `work/watch/`; the raw adapter API requires it.
 
 After a game update, qualify this path with a live batch: every accepted entry
@@ -732,7 +732,7 @@ publishes atomically without overwriting. The result contains `ready`,
 `battle_id`, `replay_path` and `output`. The native `BattleID` is the match's
 identity, independent of the numeric server filename. Native cache files
 remain in the game's Replay directory. Match conversion and batch publication
-belong to `mechcore-tools/scripts/corpus/tournament-replays.py`, outside this API.
+belong to `mct corpus tournament`, outside this API.
 
 ### quit_match
 

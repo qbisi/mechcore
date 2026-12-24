@@ -30,13 +30,13 @@ Where its effects live:
 - [`officers.*.economy`](../../catalogs/README.md): what it does to a
   ledger, a discount and the units it applies to, an income, and the skills,
   equipment and opening squad it hands out. Supply grants for unit rounds
-  are in `supply_reinforcement_officers`. `mechcore-tools/scripts/extract/extract_prices.py`
+  are in `supply_reinforcement_officers`. `mechcore-tools/python/mct/pack/extract_prices.py`
   extracts both.
 - [`officers.*.effect`](../../catalogs/README.md): the
   corrections it writes onto units in a fight, which
   [officer_effects.md](officer_effects.md) explains. Chain blueprint
   corrections live in `blueprints.*.officer_effect`.
-  `mechcore-tools/scripts/extract/extract-officer-effects.py` writes it.
+  `mechcore-tools/python/mct/pack/extract_officer_effects.py` writes it.
 - [`reinforcements`](../../catalogs/README.md): when the
   pool may deal it, its level, group and appear condition, which
   [reinforcements.md](reinforcements.md) explains.
@@ -198,14 +198,14 @@ raises every formation's equipment slots from one to two
 
 - A Mass-produced equipment officer's three items are in the inventory from the
   decision that took it, and can be fitted in the same round:
-  `mechcore-tools/scripts/corpus/verify-matches.py`.
+  `mct corpus verify`.
 - Secondary Equipment Expert hands out one item a round, the one its side's
-  stream draws: `mechcore-tools/scripts/corpus/verify-matches.py`.
+  stream draws: `mct corpus verify`.
 - A side's own stream is where its seed puts it, advanced once for every
   hand-out an earlier round drew, on every round of every replay; conversion
-  refuses a replay where it is not: `mechcore-tools/scripts/corpus/verify-matches.py`.
+  refuses a replay where it is not: `mct corpus verify`.
 - An officer card taken puts its own ID into the side's officers:
-  `mechcore-tools/scripts/corpus/verify-matches.py`.
+  `mct corpus verify`.
 
 ### Read
 

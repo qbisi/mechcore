@@ -5,7 +5,7 @@ of the Mountain and of the War Factory. Each [unit's `attack`](../../catalogs/RE
 `weapons.mode: standalone`, gives each weapon's arc under `weapons.arcs` and
 what it turns about under `weapons.mount`, and sets `default_rotation_search`;
 the War Factory's also gives its guns' own `weapons.rotation_speed` and sets
-`mech_search`. `mechcore-tools/scripts/extract/extract-units.py` writes them all from the
+`mech_search`. `mechcore-tools/python/mct/pack/extract_units.py` writes them all from the
 unit's `MechData` and its main skill's weapons.
 
 ## A batch of main skills

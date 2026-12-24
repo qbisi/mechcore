@@ -166,7 +166,7 @@ after the one before.
 The Electromagnetic Impact and the Electromagnetic Blast are rows of
 `buffCommanderSkills` that differ in their range alone; both write the same
 buff. [`commander_skills.*.effect`](../../catalogs/README.md),
-which `mechcore-tools/scripts/extract/extract-commander-skill-effects.py` reads out of
+which `mechcore-tools/python/mct/pack/extract_commander_skill_effects.py` reads out of
 `CommanderSkillGroupData`, holds them with that buff.
 
 Where its sub-effect lands it reaches every live unit of either side, the
@@ -752,7 +752,7 @@ calls `MotionController.ChangeToAutoMove` before the unit's motion updates.
 ### Replayed
 
 - Missile Specialist hands out Heavy Missile Strike as round 3 opens, and a
-  side releases it at one position: `mechcore-tools/scripts/corpus/verify-matches.py`.
+  side releases it at one position: `mct corpus verify`.
 
 ### Read
 

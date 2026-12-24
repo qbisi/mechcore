@@ -6,7 +6,7 @@ takes its score off the other side's core.
 
 The [build catalog](../../catalogs/README.md) stores per-level scores in
 `units.*.reactor_score` and `extra_reactor_scores`, and the three rates in
-`constants.reactor_score_rates`. `mechcore-tools/scripts/extract/extract_prices.py` reads
+`constants.reactor_score_rates`. `mechcore-tools/python/mct/pack/extract_prices.py` reads
 the scores from `mechExpDatas` and the rates from the `Config` object of `level0`.
 
 The rule holds for a standard 1v1 fight. A match in the asynchronous mode, or
@@ -86,7 +86,7 @@ and taken out again before the score is compared, so it does not count either.
 
 - Each core falls, round by round, by exactly what the rule above answers from
   the round's recording, the scores its last tick records as
-  `mechcore convert <recording> --to fight` reads them: `mechcore-tools/scripts/corpus/match-replays.py` records every round of
+  `mechcore convert <recording> --to fight` reads them: `mct corpus match` records every round of
   the corpus with the game and compares its answer with the fall between the
   round's state and the next in the match document, and `--recordings` repeats
   the comparison over recordings already made. The fights of the corpus

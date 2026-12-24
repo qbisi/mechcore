@@ -80,34 +80,35 @@ rules hold whoever does it:
 
 The evidence lives outside this repository's history. Decompilation and its
 `index.sqlite` are generated locally under `work/decomp/<build>/` by
-`mechcore-tools/scripts/decomp/decompile.py` on the machine with the game. These artifacts
+`mct decomp run` on the machine with the game. These artifacts
 stay local and are not uploaded to a Git repository.
 Collected match documents are in the public `mechcore-replay`, under
 `matches/<version>/`, fetched at master to `work/replay/` by
-`mechcore-tools/scripts/corpus/replay.py sync`. Native GRBR files are local research inputs;
+`mct corpus replay sync`. Native GRBR files are local research inputs;
 the earlier public native archive remains in Git history. Recordings exist
 only on the machine that made them.
 
 **The game version is written only in `GAME_VERSION`**, one line, the game's
 own `Application.version`. The server matches games and spectators by it, so
 one version is one rule set; a Steam update that keeps the version (a new
-buildid) is not a new version. Crates embed it, `mechcore-tools/scripts/build_data.py` reads
+buildid) is not a new version. Crates embed it, `mechcore-tools/python/mct/build_data.py` reads
 it, and the corpus and decompilation directories are named by it;
 tests and docs never write a version of their own. Changing version is
 changing this line on a branch and moving the decompilation, the single active
 build extraction (`catalogs/`, recording any renamed slugs in `catalogs/aliases.json`
 and removed reinforcement cards in `catalogs/retired.json`), the recordings and
-pins in `tests/`, and the corpus to it, then merging when all is green. `mechcore-tools/scripts/decomp/rules-anchors.py --since <old>` lists the rules whose
+pins in `tests/`, and the corpus to it, then merging when all is green. `mct decomp rules-anchors --since <old>` lists the rules whose
 anchors moved, each reread on the new version (see `docs/README.md`).
 
-For a new version, the session with the game runs `mechcore-tools/scripts/decomp/decompile.py`,
+For a new version, the session with the game runs `mct decomp run` (via
+`uv run --project mechcore-tools mct ...`),
 which reads the build from the installed game and fetches its pinned tools
 into `work/tools/`.
-`mechcore-tools/scripts/decomp/decomp-diff.py <old> <new>` compares two builds, and `--config`
-their tables. To inspect or diff a method's C, `mechcore-tools/scripts/decomp/zword.py
-decompile Class.Method` (or `mechcore-tools/scripts/decomp/query.py c Class.Method --since <old>`)
+`mct decomp diff <old> <new>` compares two builds, and `--config`
+their tables. To inspect or diff a method's C, `mct decomp zword decompile Class.Method`
+(or `mct decomp query c Class.Method --since <old>`)
 decompiles the arm64 slice with lazy IL2CPP struct typing and `dump.cs` interface
-slot annotations; `decompile.py` (or `zword.py prepare`) prepares the zword store
+slot annotations; `mct decomp run` (or `mct decomp zword prepare`) prepares the zword store
 once per build on the machine with the game.
 
 To ask what a recording holds (events in a window, a unit's state at a tick,

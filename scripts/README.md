@@ -1,9 +1,8 @@
 # Scripts
 
 Repository verification, performance benchmarking, and reference arena bots
-for `mechcore`. Game-alignment scripts (`decomp/`, `extract/`, `player/`,
-`corpus/`, `build_data.py`) live in
-[`mechcore-tools/scripts/`](../mechcore-tools/scripts/README.md).
+for `mechcore`. Game-alignment tooling (`mct decomp`, `mct pack`, `mct corpus`,
+`mct check`) lives in [`mechcore-tools/`](../mechcore-tools/README.md).
 
 Each script says in its own docstring how to run it. Scripts are Python 3 from
 the standard library unless the docstring names the packages to run it with

@@ -98,7 +98,7 @@ one board, so an ordered list says more than any interface could:
 
 - Every locally recorded replay carries both sides whole: every replay of this
   version's corpus converts with both sides' snapshots in every round, whether a
-  spectator recorded it or either player: `mechcore-tools/scripts/corpus/verify-matches.py`.
+  spectator recorded it or either player: `mct corpus verify`.
 
 ### Read
 

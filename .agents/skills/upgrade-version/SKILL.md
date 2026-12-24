@@ -7,6 +7,12 @@ description: Prepare or perform a Mechabellum version upgrade in mechcore. Compa
 
 Follow `AGENTS.md`, `catalogs/README.md`, `docs/README.md`, and `tests/README.md`. Never write five-part game version strings anywhere outside `GAME_VERSION` and `catalogs/meta.json`.
 
+See also the tool skills under `mechcore-tools/skills/`:
+- [decomp](../../../mechcore-tools/skills/decomp/SKILL.md)
+- [pack-build](../../../mechcore-tools/skills/pack-build/SKILL.md)
+- [capture-and-align](../../../mechcore-tools/skills/capture-and-align/SKILL.md)
+- [corpus](../../../mechcore-tools/skills/corpus/SKILL.md)
+
 ## Stage 0 — Establish the release and scope
 
 For a notes-only request, report the findings here and stop. For an upgrade,
@@ -35,18 +41,19 @@ changed files before replacing a same-version dump.
 
 ## Stage 1 — Decompile and audit the installed build
 
-1. On the machine with the updated game installed, run `decompile` (`python3 mechcore-tools/scripts/decomp/decompile.py`).
+1. On the machine with the updated game installed, run `mct decomp run`.
    Immediately verify Adapter IL2CPP reflection lookups against the new build's `dump.cs` before launching the game:
    ```bash
-   python3 mechcore-tools/scripts/decomp/adapter-check.py --build <new-build>
+   uv run --project mechcore-tools mct decomp run
+   uv run --project mechcore-tools mct decomp adapter-check --build <new-build>
    ```
 2. Check both builds for `il2cppdumper/dump.cs`, config exports and zword metadata.
    If the older build lacks arm64 metadata, prepare it only from matching
    historical inputs. Never pair an old slice with the current game's
    metadata. Compare declarations and config tables against `<old-build>`:
    ```bash
-   python3 mechcore-tools/scripts/decomp/decomp-diff.py <old-build> <new-build>
-   python3 mechcore-tools/scripts/decomp/decomp-diff.py <old-build> <new-build> --config
+   uv run --project mechcore-tools mct decomp diff <old-build> <new-build>
+   uv run --project mechcore-tools mct decomp diff <old-build> <new-build> --config
    ```
    Ignore rows restricted exclusively to `limitedScene` values `8` and `9` (Interstellar Expedition).
 3. Reconcile the diffs with the announcement checklist. Keep unexplained
@@ -56,28 +63,28 @@ changed files before replacing a same-version dump.
 
 1. Record any renamed entity slugs (same native ID, new snake_case name) into `catalogs/aliases.json` and any reinforcement cards removed from the active 1v1 pool whose mechanics remain valid into `catalogs/retired.json`.
 2. Set `GAME_VERSION` to `<new-build>` (single version pin).
-3. Now run `python3 mechcore-tools/scripts/decomp/rules-anchors.py --since <old-build>`.
+3. Now run `uv run --project mechcore-tools mct decomp rules-anchors --since <old-build>`.
    Its target comes from `GAME_VERSION`. Reread moved anchors on the new build.
-4. Update `mechcore-tools/scripts/extract/` extractors and `crates/document` / `crates/simulation` catalog structs if new standard-1v1 tables, entity kinds, or semantic fields appeared.
+4. Update `mechcore-tools/python/mct/pack/` extractors and `crates/document` / `crates/simulation` catalog structs if new standard-1v1 tables, entity kinds, or semantic fields appeared.
 5. Regenerate and verify the 8 catalog shards under `catalogs/`:
    ```bash
-   python3 mechcore-tools/scripts/extract/build-catalog.py
-   python3 mechcore-tools/scripts/extract/build-catalog.py --check
+   uv run --project mechcore-tools mct pack catalog
+   uv run --project mechcore-tools mct pack catalog --check
    ```
 
 ## Stage 3 — Mechanics, Docs, Assets, and Fixtures
 
 1. Implement non-numeric combat, equipment, layout, or economy mechanics changes by mirroring the build (`ISkillOwner`, `IAttacker`).
-2. Update `docs/rules/` for every moved anchor surfaced in Stage 2, verify `python3 mechcore-tools/scripts/decomp/rules-anchors.py`, and regenerate name tables (`docs/rules/` and `docs/terminology/`):
+2. Update `docs/rules/` for every moved anchor surfaced in Stage 2, verify `uv run --project mechcore-tools mct decomp rules-anchors`, and regenerate name tables (`docs/rules/` and `docs/terminology/`):
    ```bash
-   python3 mechcore-tools/scripts/extract/name-tables.py
+   uv run --project mechcore-tools mct pack rules
    ```
 3. Refresh Player HUD assets and check vectors/tests:
    ```bash
-   uv run --with UnityPy==1.25.3 --with pillow python3 mechcore-tools/scripts/player/hud-assets.py
+   uv run --project mechcore-tools --extra assets mct pack assets
    node --test apps/mechbench/web/tests/*.test.mjs
    ```
-   (Run `model-views.py`, `shot-effects.py`, `skill-icons.py`, or `hud-font.py` if new deployable units, VFX, or HUD font artwork were added.)
+   (Run `mct pack model-views --dimensions write`, `mct pack sandworm-motion --write`, `mct pack skill-icons`, or `mct pack hud-font` if new deployable units, VFX, or HUD font artwork were added.)
 4. Migrate and re-record `tests/` against the live game (`--level 0`):
    - Update any renamed entity slugs in `tests/` first (use `mechcore migrate` for layout probes, or `mechcore convert <fight.yaml> --to fight` to preview fights before re-recording with the live game).
    - Build `mechcore-tools` with `cargo build --manifest-path mechcore-tools/Cargo.toml --release`.
@@ -122,5 +129,6 @@ changed files before replacing a same-version dump.
    - `cargo test --manifest-path mechcore-tools/Cargo.toml --workspace`
    - `node --test apps/mechbench/web/tests/*.test.mjs`
    - `python3 scripts/check/check-docs.py && python3 scripts/check/check-fixture-readers.py`
+   - `uv run --project mechcore-tools mct check skills`
    - `scripts/check/check-scripts.sh` (all fixtures pass)
-   - Smoke-test historical match migration: sync `work/replay/` (`python3 mechcore-tools/scripts/corpus/replay.py sync`) and verify `mechcore migrate` on prior-version match documents.
+   - Smoke-test historical match migration: sync `work/replay/` (`uv run --project mechcore-tools mct corpus replay sync`) and verify `mechcore migrate` on prior-version match documents.

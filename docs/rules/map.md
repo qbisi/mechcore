@@ -230,7 +230,7 @@ strength is at least the projectile's.
 ### Replayed
 
 - Every arrival, move, purchase and contraption of this version's corpus
-  stands where the board's regions allow it: `mechcore-tools/scripts/corpus/verify-matches.py`
+  stands where the board's regions allow it: `mct corpus verify`
   ([`landing.md`](landing.md)).
 
 ### Read

@@ -6,7 +6,7 @@ may research and what each costs is [unit_techs.md](unit_techs.md)'s.
 
 [`technologies.*.*.effect`](../../catalogs/README.md) holds
 every technology a unit may research, with the numbers it writes onto its
-unit; `mechcore-tools/scripts/extract/extract-technology-effects.py` writes it from every list
+unit; `mechcore-tools/python/mct/pack/extract_technology_effects.py` writes it from every list
 of `TechnologyGroupData` in `level0`. A row's `kind` names the list it comes
 from.
 
@@ -2614,7 +2614,7 @@ derive (a minimum range):
   fields land in the same channels: `TechnologyData.lifeChangeRate`,
   `TechnologyData.damageChangeRate`, `TechnologyData.attackRangeChangeValue`.
 - An effect is a list indexed by rank, and a growing list is its first entry
-  times the rank; `mechcore-tools/scripts/extract/extract-technology-effects.py` refuses a table where
+  times the rank; `mechcore-tools/python/mct/pack/extract_technology_effects.py` refuses a table where
   that does not hold, and wrote this version's: `TechnologyData.damageChangeRate`.
 - A getter reads entry `ISkillOwner.GetLevel()` of its list, the last past it,
   and the first when it is given no unit: `TechnologyData.GetDamageChangeRate`.
