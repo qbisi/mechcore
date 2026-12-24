@@ -1,11 +1,11 @@
 """Compare two existing mechcore binaries on the same local input.
 
-    python3 scripts/benchmark.py ./before ./after convert fight.yaml --write
-    python3 scripts/benchmark.py ./before ./after convert layout.yaml --seed 7 --after-parallel 8
-    python3 scripts/benchmark.py ./before ./after convert fight.mcfr --to fight
-    python3 scripts/benchmark.py ./before ./after simulate match.yaml --round 3 --parallel 8 --batch 16
-    python3 scripts/benchmark.py ./before ./after simulate state.yaml --preview
-    python3 scripts/benchmark.py ./before ./after simulate fight.yaml --fight
+    python3 scripts/benchmark/compare.py ./before ./after convert fight.yaml --write
+    python3 scripts/benchmark/compare.py ./before ./after convert layout.yaml --seed 7 --after-parallel 8
+    python3 scripts/benchmark/compare.py ./before ./after convert fight.mcfr --to fight
+    python3 scripts/benchmark/compare.py ./before ./after simulate match.yaml --round 3 --parallel 8 --batch 16
+    python3 scripts/benchmark/compare.py ./before ./after simulate state.yaml --preview
+    python3 scripts/benchmark/compare.py ./before ./after simulate fight.yaml --fight
 
 Redirect stdout to keep the JSON report. Each binary warms up once. Timed
 runs alternate order and include process startup for convert. RPC uses two
@@ -26,9 +26,11 @@ import json
 from pathlib import Path
 from statistics import median
 import subprocess
+import sys
 import tempfile
 import time
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import mechcore_rpc
 
 

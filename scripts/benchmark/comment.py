@@ -1,6 +1,6 @@
 """Publish the perf workflow's results from the default branch only.
 
-    GH_TOKEN=... python3 scripts/benchmark_comment.py
+    GH_TOKEN=... python3 scripts/benchmark/comment.py
 
 Reads GITHUB_EVENT_PATH and GITHUB_REPOSITORY in the workflow_run job.
 The PR supplies data only. Never unpack its artifact into the checkout.
@@ -15,7 +15,7 @@ import re
 import subprocess
 import zipfile
 
-from benchmark_ci import table
+from suite import table
 
 
 MARKER = re.compile(r"<!-- mechcore-perf (\d+)\.(\d+) -->")

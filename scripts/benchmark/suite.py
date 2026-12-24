@@ -1,8 +1,8 @@
 """Run the PR comparison using synthetic reference fights or optional corpus fixtures.
 
-    python3 scripts/benchmark_ci.py ./before ./after results.json
-    python3 scripts/benchmark_ci.py --pack packs/reference ./before ./after results.json
-    python3 scripts/benchmark_ci.py --pack packs/mechabellum --suite corpus ./before ./after results.json
+    python3 scripts/benchmark/suite.py ./before ./after results.json
+    python3 scripts/benchmark/suite.py --pack packs/reference ./before ./after results.json
+    python3 scripts/benchmark/suite.py --pack packs/mechabellum --suite corpus ./before ./after results.json
 
 Print a Markdown table and keep the checked samples and phase timings in JSON.
 A failed case leaves the other comparisons usable and never gets a speedup.
@@ -17,7 +17,7 @@ import subprocess
 import sys
 import tempfile
 
-import benchmark
+from compare import ResultMismatch, arguments, compare
 
 
 RUNS = 5
@@ -245,10 +245,10 @@ def measure(before, after, *, pack: Path | None = None, suite: str = "auto"):
                 print(name, file=sys.stderr, flush=True)
                 argv = [before, after, "--runs", str(RUNS), *case]
                 try:
-                    results[name] = benchmark.compare(benchmark.arguments(argv))
+                    results[name] = compare(arguments(argv))
                 except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
                     print(f"{name} failed: {error}", file=sys.stderr)
-                    results[name] = "mismatch" if isinstance(error, benchmark.ResultMismatch) else "failed"
+                    results[name] = "mismatch" if isinstance(error, ResultMismatch) else "failed"
             return results
     finally:
         if prev_pack_env is None:
