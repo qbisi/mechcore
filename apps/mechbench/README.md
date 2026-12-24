@@ -24,12 +24,12 @@ frontend shared across three runtime targets:
 
 | Path | Role |
 | --- | --- |
-| `crates/core/` | `mechbench-core`: shared session store, background round compute worker, safe library scanning, and engine RPC helpers (no HTTP or Tauri dependency) |
+| `crates/core/` | `mechbench-core`: shared session store, bounded pre-serialized timeline cache, and (behind the default `native` feature) background round compute worker and safe library scanning (no HTTP or Tauri dependency) |
 | `crates/server/` | `mechbench-server` (binary `mechbench`): `mechbench serve` single-binary Axum HTTP server embedding `web/dist` at compile time for `/api/*` and standalone web hosting |
 | `crates/tauri/` | `mechbench-tauri` (binary `mechbench-app`): Tauri v2 desktop bundle embedding `web/dist` directly over in-process `mechbench-core` IPC with native file/folder dialogs |
-| `crates/wasm/` | `mechbench-wasm`: `cdylib` WebAssembly bindings over `mechcore-engine` (`default-features = false`, zero C/Parquet/Rayon dependencies) for pure-browser static deployments |
+| `crates/wasm/` | `mechbench-wasm`: `cdylib` WebAssembly bindings over `mechbench-core` (`default-features = false`, zero C/Parquet/Rayon dependencies) for pure-browser static deployments |
 | `package.nix` | Nix package building `web/` into a standalone `mechbench` binary with embedded UI (exposed as `github:qbisi/mechcore#mechbench`) |
-| `web/` | Single React + TypeScript + Vite frontend with two top-level views (Replay Player with collapsible right-side replay drawer and bottom-right on-demand local or `qbisi/mechcore-replay` search + in-game Hangar-style 3D/2D Unit Codex with live stats, formation grid, and tech loadout presets), EN/ZH language toggle, pluggable `transport/` (`HttpClient`, `TauriClient`, and `WasmClient` Web Worker), isolated stage pages (`public/player-stage.html`, `public/model-stage.html`) backed by the canonical 2D/3D player runtime under `public/player/`, demo scenes (`scenes/`), and Node visual/3D regression tests (`tests/*.test.mjs`) |
+| `web/` | Single React + TypeScript + Vite frontend with two top-level views (Replay Player with collapsible right-side replay drawer and bottom-right on-demand local or `qbisi/mechcore-replay` search + in-game Hangar-style 3D/2D Unit Codex with live stats, formation grid, and tech loadout presets), EN/ZH language toggle, pluggable `transport/` (`HttpClient`, `TauriClient`, and `WasmClient` Web Worker), isolated stage pages (`public/player-stage.html`, `public/model-stage.html`) backed by the canonical 2D/3D player runtime under `public/player/`, and Node visual/3D regression tests (`tests/*.test.mjs`) |
 
 ## Local Development & Standalone Packaging
 

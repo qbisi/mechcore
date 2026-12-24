@@ -16,6 +16,7 @@ on:
       - crates/engine/**
       - apps/mechbench/Cargo.toml
       - apps/mechbench/Cargo.lock
+      - apps/mechbench/crates/core/**
       - apps/mechbench/crates/wasm/**
       - apps/mechbench/web/**
       - .github/workflows/pages.yml

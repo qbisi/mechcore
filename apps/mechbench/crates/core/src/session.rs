@@ -1,21 +1,30 @@
-//! Multi-session playback manager with background round prefetching,
-//! on-demand priority scheduling, and pre-serialized JSON caching.
+//! Multi-session playback store, bounded pre-serialized JSON caching, and
+//! (on native hosts) background round prefetching with on-demand priority
+//! scheduling.
 
 use std::{
     collections::{HashMap, VecDeque},
     path::Path,
-    sync::{
-        Arc, Condvar, Mutex,
-        atomic::{AtomicU64, Ordering},
-    },
+    sync::Arc,
+};
+
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+use std::{
+    sync::{Condvar, Mutex},
     thread,
 };
 
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+use mechcore_engine::read_file;
 use mechcore_engine::{
     ComputedRound, DocumentKind, Error, PreparedSession, Result, RoundSpec, TimelineEventPayload,
-    compute_round, identify, prepare_session, read_file,
+    compute_round, identify, prepare_session,
 };
 use serde::{Deserialize, Serialize};
+
+/// Default soft RAM budget (256 MiB) for pre-serialized timeline JSON blobs on
+/// native hosts.
+pub const DEFAULT_TIMELINE_CACHE_BYTES: usize = 256 * 1024 * 1024;
 
 /// Controls how much of the MCFR event stream is serialized into a round's
 /// timeline payload.
@@ -79,29 +88,31 @@ pub struct SessionSummary {
 ///
 /// Storing already-encoded JSON bytes directly avoids building multi-million-node
 /// `serde_json::Value` DOM trees in memory and eliminates re-serialization on
-/// every HTTP or Tauri IPC read.
-struct CachedRoundJson {
-    round: i32,
-    producer: &'static str,
-    ticks: u32,
-    seed: Option<i32>,
-    seed_source: Option<&'static str>,
-    warnings: Vec<String>,
-    timeline_json: Arc<[u8]>,
+/// every HTTP, Tauri IPC, or WASM Worker read.
+pub struct CachedRoundJson {
+    pub round: i32,
+    pub producer: &'static str,
+    pub ticks: u32,
+    pub seed: Option<i32>,
+    pub seed_source: Option<&'static str>,
+    pub warnings: Vec<String>,
+    pub timeline_json: Arc<[u8]>,
 }
 
+/// JSON envelope header prepended before `"timeline":<bytes>` by
+/// [`encode_round_payload_json`].
 #[derive(Serialize)]
-struct RoundEnvelopeHeader<'a> {
-    session_id: &'a str,
-    index: usize,
-    round: i32,
-    producer: &'static str,
+pub struct RoundEnvelopeHeader<'a> {
+    pub session_id: &'a str,
+    pub index: usize,
+    pub round: i32,
+    pub producer: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
-    seed: Option<i32>,
+    pub seed: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    seed_source: Option<&'static str>,
+    pub seed_source: Option<&'static str>,
     #[serde(skip_serializing_if = "is_empty_slice")]
-    warnings: &'a [String],
+    pub warnings: &'a [String],
 }
 
 fn is_empty_slice(items: &[String]) -> bool {
@@ -110,8 +121,11 @@ fn is_empty_slice(items: &[String]) -> bool {
 
 enum RoundSlot {
     Pending,
+    #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
     Computing,
-    Ready { playback: Arc<CachedRoundJson> },
+    Ready {
+        playback: Arc<CachedRoundJson>,
+    },
     Failed(String),
 }
 
@@ -145,6 +159,7 @@ impl SessionRecord {
                     error: None,
                     warnings: Vec::new(),
                 },
+                #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
                 RoundSlot::Computing => RoundSummary {
                     index,
                     round: spec.round,
@@ -193,26 +208,137 @@ impl SessionRecord {
     }
 }
 
-/// Soft RAM budget for pre-serialized timeline JSON blobs kept in memory.
-const MAX_TIMELINE_CACHE_BYTES: usize = 256 * 1024 * 1024;
-
-struct SharedState {
+/// Single-threaded session registry and bounded FIFO pre-serialized timeline
+/// cache.
+///
+/// Used directly by `mechbench-wasm` on `wasm32-unknown-unknown` and wrapped by
+/// [`SessionManager`] on native hosts with a background prefetch worker.
+pub struct SessionStore {
+    id_prefix: &'static str,
+    next_id: u64,
     sessions: HashMap<String, SessionRecord>,
     session_order: VecDeque<String>,
-    /// Priority jobs requested synchronously by a client (`get_round_timeline_json`).
-    priority_queue: VecDeque<(String, usize)>,
-    /// Background prefetch jobs queued when sessions open.
-    prefetch_queue: VecDeque<(String, usize)>,
     /// Memoized pre-serialized timelines by `(RoundSpec.key, TimelineView)`.
     timeline_cache: HashMap<(String, TimelineView), Arc<CachedRoundJson>>,
-    /// Insertion order for FIFO eviction once `cache_bytes > MAX_TIMELINE_CACHE_BYTES`.
+    /// Insertion order for FIFO eviction once `cache_bytes > max_cache_bytes`.
     cache_order: VecDeque<(String, TimelineView)>,
     cache_bytes: usize,
     max_sessions: usize,
-    shutdown: bool,
+    max_cache_bytes: usize,
 }
 
-impl SharedState {
+impl SessionStore {
+    /// Creates a new session store with bounded session and timeline cache
+    /// capacity.
+    #[must_use]
+    pub fn new(id_prefix: &'static str, max_sessions: usize, max_cache_bytes: usize) -> Self {
+        Self {
+            id_prefix,
+            next_id: 1,
+            sessions: HashMap::new(),
+            session_order: VecDeque::new(),
+            timeline_cache: HashMap::new(),
+            cache_order: VecDeque::new(),
+            cache_bytes: 0,
+            max_sessions: max_sessions.max(1),
+            max_cache_bytes,
+        }
+    }
+
+    /// Opens a playable document (`layout`, `fight`, `match`, or `grbr`) from
+    /// in-memory bytes. Offline `.mcfr` archives are refused by
+    /// `mechcore_engine::prepare_session`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`mechcore_engine::Error`] if the document cannot be recognized,
+    /// is not a simulatable format, or has no playable rounds.
+    pub fn open_bytes(
+        &mut self,
+        name: &str,
+        bytes: &[u8],
+        seed: Option<i32>,
+    ) -> Result<SessionSummary> {
+        let kind = identify(bytes)?;
+        let prepared = prepare_session(kind, Path::new(name), bytes, seed, None)?;
+        let (summary, _) = self.insert_prepared(kind, name.to_owned(), prepared);
+        Ok(summary)
+    }
+
+    fn insert_prepared(
+        &mut self,
+        kind: DocumentKind,
+        source_label: String,
+        prepared: PreparedSession,
+    ) -> (SessionSummary, Vec<usize>) {
+        let id = format!("{}{}", self.id_prefix, self.next_id);
+        self.next_id = self.next_id.saturating_add(1);
+
+        let specs: Vec<Arc<RoundSpec>> = prepared.specs.into_iter().map(Arc::new).collect();
+        let mut slots = Vec::with_capacity(specs.len());
+        let mut pending = Vec::new();
+        for (index, spec) in specs.iter().enumerate() {
+            if let Some(playback) = self
+                .timeline_cache
+                .get(&(spec.key.clone(), TimelineView::Playback))
+                .cloned()
+            {
+                slots.push(RoundSlot::Ready { playback });
+            } else {
+                slots.push(RoundSlot::Pending);
+                pending.push(index);
+            }
+        }
+
+        let record = SessionRecord {
+            id: id.clone(),
+            kind: kind.name(),
+            title: prepared.title,
+            producer: prepared.producer,
+            single_round: prepared.single_round,
+            warnings: prepared.warnings,
+            source_label,
+            specs,
+            slots,
+        };
+        let summary = record.summary();
+
+        // Evict oldest sessions when above capacity.
+        while self.session_order.len() >= self.max_sessions {
+            if let Some(evicted) = self.session_order.pop_front() {
+                self.sessions.remove(&evicted);
+            }
+        }
+        self.sessions.insert(id.clone(), record);
+        self.session_order.push_back(id);
+        (summary, pending)
+    }
+
+    /// Lists all open sessions in most-recently-opened-first order.
+    #[must_use]
+    pub fn list_sessions(&self) -> Vec<SessionSummary> {
+        self.session_order
+            .iter()
+            .rev()
+            .filter_map(|id| self.sessions.get(id).map(SessionRecord::summary))
+            .collect()
+    }
+
+    /// Returns metadata and per-round readiness for one open session.
+    #[must_use]
+    pub fn session_summary(&self, session_id: &str) -> Option<SessionSummary> {
+        self.sessions.get(session_id).map(SessionRecord::summary)
+    }
+
+    /// Closes an open session, removing it from active state.
+    pub fn close_session(&mut self, session_id: &str) -> bool {
+        let removed = self.sessions.remove(session_id).is_some();
+        if removed {
+            self.session_order.retain(|id| id != session_id);
+        }
+        removed
+    }
+
     fn insert_cached_timeline(&mut self, key: (String, TimelineView), entry: Arc<CachedRoundJson>) {
         let added = entry.timeline_json.len();
         if let Some(prev) = self.timeline_cache.insert(key.clone(), entry) {
@@ -222,7 +348,7 @@ impl SharedState {
         self.cache_order.push_back(key);
         self.cache_bytes = self.cache_bytes.saturating_add(added);
 
-        while self.cache_bytes > MAX_TIMELINE_CACHE_BYTES && self.cache_order.len() > 1 {
+        while self.cache_bytes > self.max_cache_bytes && self.cache_order.len() > 1 {
             let Some(oldest) = self.cache_order.pop_front() else {
                 break;
             };
@@ -231,29 +357,176 @@ impl SharedState {
             }
         }
     }
+
+    /// Synchronously retrieves or computes one round's pre-serialized JSON
+    /// envelope bytes for the requested [`TimelineView`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`mechcore_engine::ErrorKind::Refused`] if the session or round
+    /// does not exist, or [`mechcore_engine::ErrorKind::Failed`] if simulation
+    /// or serialization fails.
+    pub fn get_round_timeline_json(
+        &mut self,
+        session_id: &str,
+        index: usize,
+        view: TimelineView,
+    ) -> Result<Vec<u8>> {
+        let (spec, cache_key, round) = {
+            let session = self
+                .sessions
+                .get(session_id)
+                .ok_or_else(|| Error::refused(format!("session {session_id:?} does not exist")))?;
+            let spec = session.specs.get(index).ok_or_else(|| {
+                Error::refused(format!(
+                    "round index {index} out of range (session has {} rounds)",
+                    session.specs.len()
+                ))
+            })?;
+            (Arc::clone(spec), (spec.key.clone(), view), spec.round)
+        };
+
+        if let Some(cached) = self.timeline_cache.get(&cache_key).cloned() {
+            if view == TimelineView::Playback
+                && let Some(session) = self.sessions.get_mut(session_id)
+                && index < session.slots.len()
+            {
+                session.slots[index] = RoundSlot::Ready {
+                    playback: Arc::clone(&cached),
+                };
+            }
+            return encode_round_payload_json(session_id, index, &cached);
+        }
+
+        match compute_cached_round(round, &spec, view) {
+            Ok(cached) => {
+                let cached = Arc::new(cached);
+                if view == TimelineView::Playback
+                    && let Some(session) = self.sessions.get_mut(session_id)
+                    && index < session.slots.len()
+                {
+                    session.slots[index] = RoundSlot::Ready {
+                        playback: Arc::clone(&cached),
+                    };
+                }
+                let encoded = encode_round_payload_json(session_id, index, &cached)?;
+                self.insert_cached_timeline(cache_key, cached);
+                Ok(encoded)
+            }
+            Err(err) => {
+                if view == TimelineView::Playback
+                    && let Some(session) = self.sessions.get_mut(session_id)
+                    && index < session.slots.len()
+                {
+                    session.slots[index] = RoundSlot::Failed(err.reason().to_owned());
+                }
+                Err(err)
+            }
+        }
+    }
 }
 
-/// Manages open playback sessions and background round computation.
+/// Simulates one [`RoundSpec`] and pre-serializes its timeline payload for the
+/// requested [`TimelineView`].
+///
+/// # Errors
+///
+/// Propagates simulation or JSON serialization failures.
+pub fn compute_cached_round(
+    round: i32,
+    spec: &RoundSpec,
+    view: TimelineView,
+) -> Result<CachedRoundJson> {
+    let ComputedRound {
+        producer,
+        seed,
+        seed_source,
+        mut timeline,
+        warnings,
+    } = compute_round(spec)?;
+    let ticks = timeline.ticks;
+    if view == TimelineView::Playback {
+        // Keep `Unit.buffs` (`BuffSpan[]`) completely intact for buff VFX
+        // (slow, ignite, photon coating, EMP, etc.) while omitting redundant
+        // per-pulse aura refresh events from `events[]`.
+        timeline.events.retain(|event| {
+            !matches!(
+                event.payload,
+                TimelineEventPayload::BuffApplied { .. } | TimelineEventPayload::BuffRemoved { .. }
+            )
+        });
+    }
+    let timeline_json = serde_json::to_vec(&timeline)
+        .map_err(|err| Error::failed(format!("failed to serialize timeline: {err}")))?;
+    Ok(CachedRoundJson {
+        round,
+        producer,
+        ticks,
+        seed,
+        seed_source,
+        warnings,
+        timeline_json: Arc::from(timeline_json),
+    })
+}
+
+/// Wraps a pre-serialized [`CachedRoundJson`] in the standard round response
+/// JSON envelope without deserializing or cloning the timeline DOM.
+///
+/// # Errors
+///
+/// Returns [`mechcore_engine::ErrorKind::Failed`] if header serialization fails.
+pub fn encode_round_payload_json(
+    session_id: &str,
+    index: usize,
+    cached: &CachedRoundJson,
+) -> Result<Vec<u8>> {
+    let header = serde_json::to_vec(&RoundEnvelopeHeader {
+        session_id,
+        index,
+        round: cached.round,
+        producer: cached.producer,
+        seed: cached.seed,
+        seed_source: cached.seed_source,
+        warnings: &cached.warnings,
+    })
+    .map_err(|err| Error::failed(format!("failed to encode round header: {err}")))?;
+    debug_assert!(header.ends_with(b"}"));
+    let mut out = Vec::with_capacity(header.len() + 14 + cached.timeline_json.len());
+    out.extend_from_slice(&header[..header.len().saturating_sub(1)]);
+    out.extend_from_slice(br#","timeline":"#);
+    out.extend_from_slice(&cached.timeline_json);
+    out.push(b'}');
+    Ok(out)
+}
+
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+struct SharedState {
+    store: SessionStore,
+    /// Priority jobs requested synchronously by a client (`get_round_timeline_json`).
+    priority_queue: VecDeque<(String, usize)>,
+    /// Background prefetch jobs queued when sessions open.
+    prefetch_queue: VecDeque<(String, usize)>,
+    shutdown: bool,
+}
+
+/// Manages open playback sessions and background round computation on native
+/// hosts.
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 pub struct SessionManager {
     inner: Arc<(Mutex<SharedState>, Condvar)>,
-    next_id: AtomicU64,
     worker: Option<thread::JoinHandle<()>>,
 }
 
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 impl SessionManager {
     /// Creates a new manager with a dedicated background computation worker.
     #[must_use]
     pub fn new(max_sessions: usize) -> Self {
         let inner = Arc::new((
             Mutex::new(SharedState {
-                sessions: HashMap::new(),
-                session_order: VecDeque::new(),
+                store: SessionStore::new("s", max_sessions, DEFAULT_TIMELINE_CACHE_BYTES),
                 priority_queue: VecDeque::new(),
                 prefetch_queue: VecDeque::new(),
-                timeline_cache: HashMap::new(),
-                cache_order: VecDeque::new(),
-                cache_bytes: 0,
-                max_sessions: max_sessions.max(1),
                 shutdown: false,
             }),
             Condvar::new(),
@@ -263,11 +536,7 @@ impl SessionManager {
             .name("mechbench-round-worker".into())
             .spawn(move || worker_loop(&worker_inner))
             .ok();
-        Self {
-            inner,
-            next_id: AtomicU64::new(1),
-            worker,
-        }
+        Self { inner, worker }
     }
 
     /// Opens a playable document (`layout`, `fight`, `match`, or `grbr`) from
@@ -312,55 +581,17 @@ impl SessionManager {
         source_label: String,
         prepared: PreparedSession,
     ) -> SessionSummary {
-        let id = format!("s{}", self.next_id.fetch_add(1, Ordering::Relaxed));
         let (lock, cv) = &*self.inner;
         let mut guard = lock
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-
-        let specs: Vec<Arc<RoundSpec>> = prepared.specs.into_iter().map(Arc::new).collect();
-        let mut slots = Vec::with_capacity(specs.len());
-        let mut to_queue = Vec::new();
-        for (index, spec) in specs.iter().enumerate() {
-            if let Some(playback) = guard
-                .timeline_cache
-                .get(&(spec.key.clone(), TimelineView::Playback))
-                .cloned()
-            {
-                slots.push(RoundSlot::Ready { playback });
-            } else {
-                slots.push(RoundSlot::Pending);
-                to_queue.push(index);
-            }
-        }
-
-        let record = SessionRecord {
-            id: id.clone(),
-            kind: kind.name(),
-            title: prepared.title,
-            producer: prepared.producer,
-            single_round: prepared.single_round,
-            warnings: prepared.warnings,
-            source_label,
-            specs,
-            slots,
-        };
-        let summary = record.summary();
-
-        // Evict oldest sessions when above capacity.
-        while guard.session_order.len() >= guard.max_sessions {
-            if let Some(evicted) = guard.session_order.pop_front() {
-                guard.sessions.remove(&evicted);
-            }
-        }
-        guard.sessions.insert(id.clone(), record);
-        guard.session_order.push_back(id.clone());
+        let (summary, to_queue) = guard.store.insert_prepared(kind, source_label, prepared);
 
         // Queue round 0 with priority and remaining rounds for background prefetch.
         if let Some((&first, rest)) = to_queue.split_first() {
-            guard.priority_queue.push_back((id.clone(), first));
+            guard.priority_queue.push_back((summary.id.clone(), first));
             for &idx in rest {
-                guard.prefetch_queue.push_back((id.clone(), idx));
+                guard.prefetch_queue.push_back((summary.id.clone(), idx));
             }
             cv.notify_all();
         }
@@ -374,12 +605,7 @@ impl SessionManager {
         let guard = lock
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        guard
-            .session_order
-            .iter()
-            .rev()
-            .filter_map(|id| guard.sessions.get(id).map(SessionRecord::summary))
-            .collect()
+        guard.store.list_sessions()
     }
 
     /// Returns metadata and per-round readiness for one open session.
@@ -389,7 +615,7 @@ impl SessionManager {
         let guard = lock
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        guard.sessions.get(session_id).map(SessionRecord::summary)
+        guard.store.session_summary(session_id)
     }
 
     /// Closes an open session, removing it from active state.
@@ -399,9 +625,8 @@ impl SessionManager {
         let mut guard = lock
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let removed = guard.sessions.remove(session_id).is_some();
+        let removed = guard.store.close_session(session_id);
         if removed {
-            guard.session_order.retain(|id| id != session_id);
             guard.priority_queue.retain(|(id, _)| id != session_id);
             guard.prefetch_queue.retain(|(id, _)| id != session_id);
             cv.notify_all();
@@ -441,7 +666,7 @@ impl SessionManager {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         loop {
-            let Some(session) = guard.sessions.get(session_id) else {
+            let Some(session) = guard.store.sessions.get(session_id) else {
                 return Err(Error::refused(format!(
                     "session {session_id:?} does not exist"
                 )));
@@ -480,7 +705,7 @@ impl SessionManager {
             let guard = lock
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let Some(session) = guard.sessions.get(session_id) else {
+            let Some(session) = guard.store.sessions.get(session_id) else {
                 return Err(Error::refused(format!(
                     "session {session_id:?} does not exist"
                 )));
@@ -492,6 +717,7 @@ impl SessionManager {
                 )));
             };
             if let Some(cached) = guard
+                .store
                 .timeline_cache
                 .get(&(spec.key.clone(), TimelineView::Full))
                 .cloned()
@@ -505,11 +731,14 @@ impl SessionManager {
         let mut guard = lock
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        guard.insert_cached_timeline((key, TimelineView::Full), Arc::clone(&cached));
+        guard
+            .store
+            .insert_cached_timeline((key, TimelineView::Full), Arc::clone(&cached));
         Ok(cached)
     }
 }
 
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 impl Drop for SessionManager {
     fn drop(&mut self) {
         {
@@ -525,6 +754,7 @@ impl Drop for SessionManager {
     }
 }
 
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 fn worker_loop(inner: &(Mutex<SharedState>, Condvar)) {
     let (lock, cv) = inner;
     loop {
@@ -541,7 +771,7 @@ fn worker_loop(inner: &(Mutex<SharedState>, Condvar)) {
                     .pop_front()
                     .or_else(|| guard.prefetch_queue.pop_front())
                 {
-                    let Some(session) = guard.sessions.get_mut(&session_id) else {
+                    let Some(session) = guard.store.sessions.get_mut(&session_id) else {
                         continue;
                     };
                     if index >= session.slots.len()
@@ -570,15 +800,17 @@ fn worker_loop(inner: &(Mutex<SharedState>, Condvar)) {
         match result {
             Ok(cached) => {
                 let playback = Arc::new(cached);
-                guard.insert_cached_timeline((key, TimelineView::Playback), Arc::clone(&playback));
-                if let Some(session_mut) = guard.sessions.get_mut(&session_id)
+                guard
+                    .store
+                    .insert_cached_timeline((key, TimelineView::Playback), Arc::clone(&playback));
+                if let Some(session_mut) = guard.store.sessions.get_mut(&session_id)
                     && index < session_mut.slots.len()
                 {
                     session_mut.slots[index] = RoundSlot::Ready { playback };
                 }
             }
             Err(err) => {
-                if let Some(session_mut) = guard.sessions.get_mut(&session_id)
+                if let Some(session_mut) = guard.store.sessions.get_mut(&session_id)
                     && index < session_mut.slots.len()
                 {
                     session_mut.slots[index] = RoundSlot::Failed(err.reason().to_owned());
@@ -589,63 +821,45 @@ fn worker_loop(inner: &(Mutex<SharedState>, Condvar)) {
     }
 }
 
-fn compute_cached_round(
-    round: i32,
-    spec: &RoundSpec,
-    view: TimelineView,
-) -> Result<CachedRoundJson> {
-    let ComputedRound {
-        producer,
-        seed,
-        seed_source,
-        mut timeline,
-        warnings,
-    } = compute_round(spec)?;
-    let ticks = timeline.ticks;
-    if view == TimelineView::Playback {
-        // Keep `Unit.buffs` (`BuffSpan[]`) completely intact for buff VFX
-        // (slow, ignite, photon coating, EMP, etc.) while omitting redundant
-        // per-pulse aura refresh events from `events[]`.
-        timeline.events.retain(|event| {
-            !matches!(
-                event.payload,
-                TimelineEventPayload::BuffApplied { .. } | TimelineEventPayload::BuffRemoved { .. }
-            )
-        });
-    }
-    let timeline_json = serde_json::to_vec(&timeline)
-        .map_err(|err| Error::failed(format!("failed to serialize timeline: {err}")))?;
-    Ok(CachedRoundJson {
-        round,
-        producer,
-        ticks,
-        seed,
-        seed_source,
-        warnings,
-        timeline_json: Arc::from(timeline_json),
-    })
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::Value;
 
-fn encode_round_payload_json(
-    session_id: &str,
-    index: usize,
-    cached: &CachedRoundJson,
-) -> Result<Vec<u8>> {
-    let header = serde_json::to_vec(&RoundEnvelopeHeader {
-        session_id,
-        index,
-        round: cached.round,
-        producer: cached.producer,
-        seed: cached.seed,
-        seed_source: cached.seed_source,
-        warnings: &cached.warnings,
-    })
-    .map_err(|err| Error::failed(format!("failed to encode round header: {err}")))?;
-    debug_assert!(header.ends_with(b"}"));
-    let mut out = Vec::with_capacity(header.len() + 14 + cached.timeline_json.len());
-    out.extend_from_slice(&header[..header.len().saturating_sub(1)]);
-    out.extend_from_slice(br#","timeline":"#);
-    out.extend_from_slice(&cached.timeline_json);
-    out.push(b'}');
-    Ok(out)
+    #[test]
+    fn session_store_opens_simulates_and_caches_synchronously() {
+        let mut store = SessionStore::new("t", 4, 16 * 1024 * 1024);
+        let layout = br"
+kind: layout
+round: 1
+seed: 4242
+blue:
+  units:
+  - {name: marksman, index: 0, position: {x: 0, y: -120}}
+red:
+  units:
+  - {name: arclight, index: 0, position: {x: 0, y: -120}}
+";
+        let summary = store.open_bytes("demo.yaml", layout, None).unwrap();
+        assert_eq!(summary.id, "t1");
+        assert!(matches!(summary.rounds[0].status, RoundStatusKind::Pending));
+
+        let raw = store
+            .get_round_timeline_json(&summary.id, 0, TimelineView::Playback)
+            .unwrap();
+        let payload: Value = serde_json::from_slice(&raw).unwrap();
+        assert_eq!(payload["round"], 1);
+        assert!(payload["timeline"]["ticks"].as_u64().unwrap() > 0);
+
+        let cached = store
+            .get_round_timeline_json(&summary.id, 0, TimelineView::Playback)
+            .unwrap();
+        assert_eq!(cached, raw);
+        assert!(matches!(
+            store.session_summary(&summary.id).unwrap().rounds[0].status,
+            RoundStatusKind::Ready
+        ));
+        assert!(store.close_session(&summary.id));
+        assert!(store.list_sessions().is_empty());
+    }
 }

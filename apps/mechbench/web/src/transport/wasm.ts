@@ -112,8 +112,6 @@ export class WasmEngineClient implements EngineClient {
       game_build: gameBuild,
       local_library: true,
       native_file_dialog: false,
-      external_bots: false,
-      multi_thread: false,
     };
   }
 

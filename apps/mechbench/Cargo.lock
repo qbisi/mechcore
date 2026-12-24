@@ -2008,6 +2008,7 @@ dependencies = [
 name = "mechbench-wasm"
 version = "0.1.0"
 dependencies = [
+ "mechbench-core",
  "mechcore-engine",
  "serde",
  "serde_json",

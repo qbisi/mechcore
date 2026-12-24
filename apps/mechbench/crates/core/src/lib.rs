@@ -1,347 +1,232 @@
 //! Shared headless workbench service layer (`mechbench-core`).
 //!
-//! Used identically by the local HTTP backend (`mechbench-server`) and the
-//! desktop Tauri wrapper (`mechbench-tauri`), keeping all session state,
-//! background round simulation, library browsing, and engine RPC calls free of
-//! transport dependencies.
+//! Shared by the local HTTP backend (`mechbench-server`), the desktop Tauri
+//! wrapper (`mechbench-tauri`), and the static WebAssembly build
+//! (`mechbench-wasm`, with `default-features = false`), keeping session state,
+//! pre-serialized timeline caching, and (on native hosts) background round
+//! simulation and library browsing free of transport dependencies.
 
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 pub mod library;
 pub mod session;
 
-use std::{
-    path::Path,
-    sync::{OnceLock, RwLock, atomic::AtomicBool},
-};
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+mod native {
+    use std::{
+        path::Path,
+        sync::{OnceLock, RwLock},
+    };
 
-use mechcore_engine::{
-    ActActions, Action, AdvanceOptions, Error, MatchFormat, Result, Side, StateContext,
-    TurnActions, catalog, fight_to_json, parse_layout, preview_layout, timeline_from_recording,
-};
-use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+    use mechcore_engine::{Result, catalog};
+    use serde::Serialize;
+    use serde_json::Value;
 
-use crate::{
-    library::{LibraryEntry, LibraryRoot, resolve_entry, scan_roots},
-    session::{SessionManager, SessionSummary, TimelineView},
-};
+    use crate::{
+        library::{LibraryEntry, LibraryRoot, resolve_entry, scan_roots},
+        session::{SessionManager, SessionSummary, TimelineView},
+    };
 
-/// Active host runtime mode.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum HostMode {
-    Http,
-    Tauri,
-}
-
-/// Capabilities advertised to the web frontend so UI controls degrade cleanly
-/// across HTTP server, Tauri desktop, and static WASM modes.
-#[derive(Clone, Debug, Serialize)]
-#[allow(clippy::struct_excessive_bools)]
-pub struct HostCapabilities {
-    pub mode: HostMode,
-    pub game_build: &'static str,
-    pub local_library: bool,
-    pub native_file_dialog: bool,
-    pub external_bots: bool,
-    pub multi_thread: bool,
-}
-
-/// Configuration for constructing a [`WorkbenchService`].
-#[derive(Clone, Debug)]
-pub struct WorkbenchConfig {
-    pub mode: HostMode,
-    pub library_roots: Vec<LibraryRoot>,
-    pub max_sessions: usize,
-}
-
-impl Default for WorkbenchConfig {
-    fn default() -> Self {
-        Self {
-            mode: HostMode::Http,
-            library_roots: Vec::new(),
-            max_sessions: 16,
-        }
+    /// Active host runtime mode.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum HostMode {
+        Http,
+        Tauri,
     }
-}
 
-/// Request payload for stateless deployment action application (`act`).
-#[derive(Debug, Deserialize)]
-pub struct ActRequest {
-    pub state: Value,
-    #[serde(default)]
-    pub blue: Option<Vec<Value>>,
-    #[serde(default)]
-    pub red: Option<Vec<Value>>,
-}
+    /// Capabilities advertised to the web frontend so UI controls degrade
+    /// cleanly across HTTP server, Tauri desktop, and static WASM modes.
+    #[derive(Clone, Debug, Serialize)]
+    pub struct HostCapabilities {
+        pub mode: HostMode,
+        pub game_build: &'static str,
+        pub local_library: bool,
+        pub native_file_dialog: bool,
+    }
 
-/// Request payload for stateless cross-round advancement (`advance`).
-#[derive(Debug, Deserialize)]
-pub struct AdvanceRequest {
-    pub state: Value,
-    #[serde(default)]
-    pub blue: Vec<Value>,
-    #[serde(default)]
-    pub red: Vec<Value>,
-    #[serde(default)]
-    pub seed: Option<i32>,
-    #[serde(default)]
-    pub capture_timeline: bool,
-}
+    /// Configuration for constructing a [`WorkbenchService`].
+    #[derive(Clone, Debug)]
+    pub struct WorkbenchConfig {
+        pub mode: HostMode,
+        pub library_roots: Vec<LibraryRoot>,
+        pub max_sessions: usize,
+    }
 
-/// Core transport-agnostic service shared by HTTP and Tauri hosts.
-pub struct WorkbenchService {
-    mode: HostMode,
-    library_roots: RwLock<Vec<LibraryRoot>>,
-    sessions: SessionManager,
-    catalog_cache: OnceLock<Value>,
-}
-
-impl WorkbenchService {
-    /// Creates a new [`WorkbenchService`] with the given configuration.
-    #[must_use]
-    pub fn new(config: WorkbenchConfig) -> Self {
-        let sessions = SessionManager::new(config.max_sessions);
-        Self {
-            mode: config.mode,
-            library_roots: RwLock::new(config.library_roots),
-            sessions,
-            catalog_cache: OnceLock::new(),
+    impl Default for WorkbenchConfig {
+        fn default() -> Self {
+            Self {
+                mode: HostMode::Http,
+                library_roots: Vec::new(),
+                max_sessions: 16,
+            }
         }
     }
 
-    /// Returns runtime capabilities for the frontend's transport/UI layer.
-    #[must_use]
-    pub fn capabilities(&self) -> HostCapabilities {
-        let has_library = !self
-            .library_roots
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .is_empty();
-        HostCapabilities {
-            mode: self.mode,
-            game_build: catalog::game_build(),
-            local_library: has_library,
-            native_file_dialog: self.mode == HostMode::Tauri,
-            external_bots: true,
-            multi_thread: true,
+    /// Core transport-agnostic service shared by HTTP and Tauri hosts.
+    pub struct WorkbenchService {
+        mode: HostMode,
+        library_roots: RwLock<Vec<LibraryRoot>>,
+        sessions: SessionManager,
+        catalog_cache: OnceLock<Value>,
+    }
+
+    impl WorkbenchService {
+        /// Creates a new [`WorkbenchService`] with the given configuration.
+        #[must_use]
+        pub fn new(config: WorkbenchConfig) -> Self {
+            let sessions = SessionManager::new(config.max_sessions);
+            Self {
+                mode: config.mode,
+                library_roots: RwLock::new(config.library_roots),
+                sessions,
+                catalog_cache: OnceLock::new(),
+            }
         }
-    }
 
-    /// Replaces the mounted local library roots at runtime (used by desktop
-    /// hosts after the user selects a replay directory via native dialog).
-    pub fn set_library_roots(&self, roots: Vec<LibraryRoot>) {
-        let mut guard = self
-            .library_roots
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        *guard = roots;
-    }
-
-    /// Returns the active `GAME_VERSION` lossless JSON catalog (cached once).
-    ///
-    /// # Errors
-    ///
-    /// Propagates [`mechcore_engine::catalog::export_json`] errors.
-    pub fn catalog_json(&self) -> Result<&Value> {
-        if let Some(cached) = self.catalog_cache.get() {
-            return Ok(cached);
+        /// Returns runtime capabilities for the frontend's transport/UI layer.
+        #[must_use]
+        pub fn capabilities(&self) -> HostCapabilities {
+            let has_library = !self
+                .library_roots
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .is_empty();
+            HostCapabilities {
+                mode: self.mode,
+                game_build: catalog::game_build(),
+                local_library: has_library,
+                native_file_dialog: self.mode == HostMode::Tauri,
+            }
         }
-        let exported = catalog::export_json(None)?;
-        Ok(self.catalog_cache.get_or_init(|| exported))
-    }
 
-    /// Scans configured local library directories for playable files matching
-    /// an optional case-insensitive substring `query`.
-    #[must_use]
-    pub fn list_library(&self, query: Option<&str>, limit: usize) -> Vec<LibraryEntry> {
-        let roots = self
-            .library_roots
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        scan_roots(&roots, query, limit)
-    }
+        /// Replaces the mounted local library roots at runtime (used by desktop
+        /// hosts after the user selects a replay directory via native dialog).
+        pub fn set_library_roots(&self, roots: Vec<LibraryRoot>) {
+            let mut guard = self
+                .library_roots
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            *guard = roots;
+        }
 
-    /// Opens an uploaded/dropped document from raw bytes.
-    ///
-    /// # Errors
-    ///
-    /// Propagates recognition and session preparation errors.
-    pub fn open_bytes(
-        &self,
-        name: &str,
-        bytes: &[u8],
-        seed: Option<i32>,
-    ) -> Result<SessionSummary> {
-        self.sessions.open_bytes(name, bytes, seed)
-    }
+        /// Returns the active `GAME_VERSION` lossless JSON catalog (cached once).
+        ///
+        /// # Errors
+        ///
+        /// Propagates [`mechcore_engine::catalog::export_json`] errors.
+        pub fn catalog_json(&self) -> Result<&Value> {
+            if let Some(cached) = self.catalog_cache.get() {
+                return Ok(cached);
+            }
+            let exported = catalog::export_json(None)?;
+            Ok(self.catalog_cache.get_or_init(|| exported))
+        }
 
-    /// Opens a file directly from a local path selected via a native OS file
-    /// dialog (desktop hosts only; bypasses byte-copy over IPC).
-    ///
-    /// # Errors
-    ///
-    /// Propagates I/O, recognition, and session preparation errors.
-    pub fn open_local_path(&self, path: &Path, seed: Option<i32>) -> Result<SessionSummary> {
-        let label = path
-            .file_name()
-            .and_then(|s| s.to_str())
-            .map_or_else(|| path.display().to_string(), ToOwned::to_owned);
-        self.sessions.open_path(label, path, seed)
-    }
-
-    /// Opens a file by library entry ID (`<root_label>/<relative_path>`),
-    /// rejecting any path outside configured library roots.
-    ///
-    /// # Errors
-    ///
-    /// Propagates path validation, I/O, and session preparation errors.
-    pub fn open_library_entry(&self, entry_id: &str, seed: Option<i32>) -> Result<SessionSummary> {
-        let path = {
+        /// Scans configured local library directories for playable files matching
+        /// an optional case-insensitive substring `query`.
+        #[must_use]
+        pub fn list_library(&self, query: Option<&str>, limit: usize) -> Vec<LibraryEntry> {
             let roots = self
                 .library_roots
                 .read()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            resolve_entry(&roots, entry_id)?
-        };
-        self.sessions.open_path(entry_id.to_owned(), &path, seed)
-    }
+            scan_roots(&roots, query, limit)
+        }
 
-    /// Lists all active sessions.
-    #[must_use]
-    pub fn list_sessions(&self) -> Vec<SessionSummary> {
-        self.sessions.list_sessions()
-    }
+        /// Opens an uploaded/dropped document from raw bytes.
+        ///
+        /// # Errors
+        ///
+        /// Propagates recognition and session preparation errors.
+        pub fn open_bytes(
+            &self,
+            name: &str,
+            bytes: &[u8],
+            seed: Option<i32>,
+        ) -> Result<SessionSummary> {
+            self.sessions.open_bytes(name, bytes, seed)
+        }
 
-    /// Returns one active session's metadata and per-round readiness.
-    #[must_use]
-    pub fn session_summary(&self, session_id: &str) -> Option<SessionSummary> {
-        self.sessions.session_summary(session_id)
-    }
+        /// Opens a file directly from a local path selected via a native OS file
+        /// dialog (desktop hosts only; bypasses byte-copy over IPC).
+        ///
+        /// # Errors
+        ///
+        /// Propagates I/O, recognition, and session preparation errors.
+        pub fn open_local_path(&self, path: &Path, seed: Option<i32>) -> Result<SessionSummary> {
+            let label = path
+                .file_name()
+                .and_then(|s| s.to_str())
+                .map_or_else(|| path.display().to_string(), ToOwned::to_owned);
+            self.sessions.open_path(label, path, seed)
+        }
 
-    /// Closes an active session.
-    #[must_use]
-    pub fn close_session(&self, session_id: &str) -> bool {
-        self.sessions.close_session(session_id)
-    }
+        /// Opens a file by library entry ID (`<root_label>/<relative_path>`),
+        /// rejecting any path outside configured library roots.
+        ///
+        /// # Errors
+        ///
+        /// Propagates path validation, I/O, and session preparation errors.
+        pub fn open_library_entry(
+            &self,
+            entry_id: &str,
+            seed: Option<i32>,
+        ) -> Result<SessionSummary> {
+            let path = {
+                let roots = self
+                    .library_roots
+                    .read()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                resolve_entry(&roots, entry_id)?
+            };
+            self.sessions.open_path(entry_id.to_owned(), &path, seed)
+        }
 
-    /// Returns a round's pre-serialized JSON timeline envelope for the
-    /// requested [`TimelineView`], computing it on demand if needed.
-    ///
-    /// # Errors
-    ///
-    /// Propagates missing-session, out-of-range, or simulation errors.
-    pub fn get_round_timeline_json(
-        &self,
-        session_id: &str,
-        index: usize,
-        view: TimelineView,
-    ) -> Result<Vec<u8>> {
-        self.sessions
-            .get_round_timeline_json(session_id, index, view)
-    }
+        /// Lists all active sessions.
+        #[must_use]
+        pub fn list_sessions(&self) -> Vec<SessionSummary> {
+            self.sessions.list_sessions()
+        }
 
-    /// Statelessly validates and applies deployment actions onto a round state.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`mechcore_engine::Error`] on malformed JSON or illegal actions.
-    pub fn act(&self, req: &ActRequest) -> Result<Value> {
-        let cancel = AtomicBool::new(false);
-        let ctx = StateContext::from_json_state(&req.state)?;
-        let blue_actions = parse_optional_actions(&ctx, Side::Blue, req.blue.as_deref())?;
-        let red_actions = parse_optional_actions(&ctx, Side::Red, req.red.as_deref())?;
-        let acted = ctx.act(
-            ActActions {
-                blue: blue_actions.as_deref(),
-                red: red_actions.as_deref(),
-            },
-            &cancel,
-        )?;
-        let state_json = acted
-            .state
-            .to_json_value(MatchFormat::Expanded, true)
-            .map_err(Error::failed)?;
-        Ok(json!({
-            "state": state_json,
-            "warnings": acted.warnings,
-            "either_conceded": acted.either_conceded,
-        }))
-    }
+        /// Returns one active session's metadata and per-round readiness.
+        #[must_use]
+        pub fn session_summary(&self, session_id: &str) -> Option<SessionSummary> {
+            self.sessions.session_summary(session_id)
+        }
 
-    /// Runs a zero-tick deployment preview on a layout JSON value.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`mechcore_engine::Error`] on invalid layout JSON or compilation refusal.
-    pub fn preview_layout_json(&self, layout_json: &Value) -> Result<Value> {
-        let bytes = serde_json::to_vec(layout_json)
-            .map_err(|err| Error::usage(format!("invalid layout JSON: {err}")))?;
-        let layout = parse_layout(&bytes)?;
-        let cancel = AtomicBool::new(false);
-        preview_layout(layout, &cancel)
-    }
+        /// Closes an active session.
+        #[must_use]
+        pub fn close_session(&self, session_id: &str) -> bool {
+            self.sessions.close_session(session_id)
+        }
 
-    /// Statelessly advances one round from a round-opening state JSON value.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`mechcore_engine::Error`] on invalid input, illegal actions, or
-    /// simulation/settlement failure.
-    pub fn advance(&self, req: &AdvanceRequest) -> Result<Value> {
-        let cancel = AtomicBool::new(false);
-        let ctx = StateContext::from_json_state(&req.state)?;
-        let (blue, _, _) = ctx.validate_raw_side_actions(Side::Blue, &req.blue)?;
-        let (red, _, _) = ctx.validate_raw_side_actions(Side::Red, &req.red)?;
-        let advanced = ctx.advance(
-            &TurnActions { blue, red },
-            AdvanceOptions {
-                seed: req.seed,
-                capture_recording: req.capture_timeline,
-            },
-            &cancel,
-        )?;
-        let next_state = advanced
-            .next_state
-            .as_ref()
-            .map(|st| st.to_json_value(MatchFormat::Expanded, true))
-            .transpose()
-            .map_err(Error::failed)?;
-        let fight = advanced
-            .fight
-            .map(|f| fight_to_json(f, MatchFormat::Expanded))
-            .transpose()?;
-        let timeline = advanced
-            .recording
-            .as_ref()
-            .map(|rec| timeline_from_recording(rec))
-            .transpose()?
-            .map(|(tl, _)| tl);
-        Ok(json!({
-            "round": advanced.round,
-            "next_state": next_state,
-            "fight": fight,
-            "result": advanced.result,
-            "warnings": advanced.warnings,
-            "timeline": timeline,
-        }))
+        /// Returns a round's pre-serialized JSON timeline envelope for the
+        /// requested [`TimelineView`], computing it on demand if needed.
+        ///
+        /// # Errors
+        ///
+        /// Propagates missing-session, out-of-range, or simulation errors.
+        pub fn get_round_timeline_json(
+            &self,
+            session_id: &str,
+            index: usize,
+            view: TimelineView,
+        ) -> Result<Vec<u8>> {
+            self.sessions
+                .get_round_timeline_json(session_id, index, view)
+        }
     }
 }
 
-fn parse_optional_actions(
-    ctx: &StateContext,
-    side: Side,
-    raw: Option<&[Value]>,
-) -> Result<Option<Vec<Action>>> {
-    let Some(raw) = raw else {
-        return Ok(None);
-    };
-    let (actions, _, _) = ctx.validate_raw_side_actions(side, raw)?;
-    Ok(Some(actions))
-}
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+pub use native::{HostCapabilities, HostMode, WorkbenchConfig, WorkbenchService};
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native", not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
+    use crate::session::TimelineView;
+    use mechcore_engine::catalog;
+    use serde_json::Value;
 
     #[test]
     fn opens_layout_bytes_and_computes_timeline() {

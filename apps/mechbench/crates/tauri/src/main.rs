@@ -10,7 +10,7 @@
 use std::{env, path::PathBuf, sync::Arc};
 
 use mechbench_core::{
-    ActRequest, AdvanceRequest, HostCapabilities, HostMode, WorkbenchConfig, WorkbenchService,
+    HostCapabilities, HostMode, WorkbenchConfig, WorkbenchService,
     library::{LibraryEntry, LibraryRoot},
     session::{SessionSummary, TimelineView},
 };
@@ -201,36 +201,6 @@ async fn get_round_timeline(
     Ok(Response::new(bytes))
 }
 
-#[tauri::command]
-async fn engine_act(state: State<'_, AppState>, request: ActRequest) -> Result<Value, TauriError> {
-    let svc = Arc::clone(&state.service);
-    tauri::async_runtime::spawn_blocking(move || svc.act(&request))
-        .await
-        .map_err(|err| Error::failed(format!("act worker panicked: {err}")))?
-        .map_err(Into::into)
-}
-
-#[tauri::command]
-async fn engine_preview(state: State<'_, AppState>, layout: Value) -> Result<Value, TauriError> {
-    let svc = Arc::clone(&state.service);
-    tauri::async_runtime::spawn_blocking(move || svc.preview_layout_json(&layout))
-        .await
-        .map_err(|err| Error::failed(format!("preview worker panicked: {err}")))?
-        .map_err(Into::into)
-}
-
-#[tauri::command]
-async fn engine_advance(
-    state: State<'_, AppState>,
-    request: AdvanceRequest,
-) -> Result<Value, TauriError> {
-    let svc = Arc::clone(&state.service);
-    tauri::async_runtime::spawn_blocking(move || svc.advance(&request))
-        .await
-        .map_err(|err| Error::failed(format!("advance worker panicked: {err}")))?
-        .map_err(Into::into)
-}
-
 fn initial_library_roots() -> Vec<LibraryRoot> {
     let mut roots = Vec::new();
     let mut args = env::args().skip(1);
@@ -281,9 +251,6 @@ fn main() {
             get_session,
             close_session,
             get_round_timeline,
-            engine_act,
-            engine_preview,
-            engine_advance,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Mechbench desktop application");
