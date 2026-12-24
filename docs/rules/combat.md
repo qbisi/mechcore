@@ -1532,7 +1532,7 @@ publishes none: an Overlord handed a tower on the tick the last enemy died,
 and idle from the next, stays where it stood rather than walking on at the
 next publish. A unit walking a Mobile Beacon is the exception while the won
 fight runs on: its command stays active
-([battle_skill.md](battle_skill.md#a-mobile-beacon)), so an attack changes to
+([battle_skill.md](battle_skill.md#移动信标)), so an attack changes to
 moving rather than idle, and the unit goes on moving and turning to where it
 moves. The fight's end idles every motion and stops every unit.
 

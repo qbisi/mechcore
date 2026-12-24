@@ -255,7 +255,7 @@ recovered: [8]
 
 - **索引单调分段不变式**：原生分配器按创建时间顺次发号，因此全局编队索引必严格分属三个连续递进区间：**所有 `legacy` 索引 `<` 所有 `delivered` 与 `recovered` 索引 `<` 所有 `joined` 索引**。任何破坏区间顺序的声明一律拒绝。
 - **非传送侧翼约束**：单位只能在回合中跨区移动进入侧翼并处于 `travelling`；因此任何位于侧翼且 `travelling: false` 的编队，其 `source` 必为 `legacy`。
-- **战斗索敌差异（`IsOldUnit`）**：开战瞬间拥有武器且不阻挡的防御建筑选择初始朝向时，只从对方塔、炮台与 `IsOldUnit` 为真的目标（即 `legacy` 编队与 `delivered` 小队，**绝不含 `joined` 编队**）中按评分择优转向，且 `delivered` 小队按位于棋盘原点 `(0, 0)` 参与评分与测角（详见[炮台初始朝向规则](../../rules/turrets.md#as-the-fight-starts-it-faces-the-target-its-selector-scores-best)）。
+- **战斗索敌差异（`IsOldUnit`）**：开战瞬间拥有武器且不阻挡的防御建筑选择初始朝向时，只从对方塔、炮台与 `IsOldUnit` 为真的目标（即 `legacy` 编队与 `delivered` 小队，**绝不含 `joined` 编队**）中按评分择优转向，且 `delivered` 小队按位于棋盘原点 `(0, 0)` 参与评分与测角（详见[炮台初始朝向规则](../../rules/turrets.md#开战初始朝向)）。
 - **`recovered`（战地回收索引集）**：按升序记录那些“在回合开启时由军官交付、随即在部署期被战地回收（Field Recovery）收回”的小队 `index`。这些小队在开战时已不在场上，不写入 `units`、索引与 `units[].index` 严格互斥且须落在 `delivered` 索引区间内，供[合成原生回放](#合成原生回放grbr)在回合决策中精确复现。
 - **回放开局采集**：从回放回合开局采集时，第 1 回合依 `MechTeam.IsOldUnit` 区分（真实先遣队为 `joined`，合成快照可含 `legacy`），第 2 回合起依开局分配器、军官交付事件与新购操作区分。
 
@@ -325,7 +325,7 @@ battle_skills:
 - **位置元组长度**：单点技能取 1 个目标中心；两点线式技能取 `[起点, 终点]`（第二点为实际坐标而非方向向量）；`mobile_beacon`（含 `mobile_beacon_card`）取 3 个有序点：`[选中/起始点, 中间路径点, 终点]`。各技能所需静态与运行时 `GetEffectPositionCount()` 须严格一致（禁止截断或补齐）。
 - **Mobile Beacon 200 米截断规则**：每对相邻点之间必须能被客户端 200 米放置圆盘后的向零整数截断（`MapVector`）所覆盖——校验时检测对应整型截断像元矩形是否与 200 米圆盘相交（允许对角方向相切像元，但排除精确轴向延拓出的整米外切像元）。
 - **重复释放与语义不可交换性**：同技能可在一回合中合法释放多次（如导弹专家提供两枚导弹轰炸），故 `battle_skills` 中本回合释放段落代表严格有序的释放历史而非集合。**规范化器绝不可对本回合释放条目重排序**：同一阵营的散射类战场技能按释放顺序依次从该阵营唯一共享的 `FightTeam.random` 流中抽取散布坐标（蓝红两流相互独立，且均在每回合 `BattleSystem.OnEnterDeployment` 时重置）。相比之下，`units` 声明顺序不消耗共享随机流，因而允许按 `index` 规范重排。
-- **地图与敌塔几何校验**：编译器依据全图 `720 × 620` 边界（[地图规则](../../rules/map.md#the-board)）与敌方双塔固定局部中心 `(-140, 170)`、`(140, 170)` 在变更前做静态几何预检，原生 `CanReleaseCommanderSkill` 与 `PAD_ReleaseCommanderSkill` 回读构成最终权威校验。
+- **地图与敌塔几何校验**：编译器依据全图 `720 × 620` 边界（[地图规则](../../rules/map.md#棋盘区域与地图边界)）与敌方双塔固定局部中心 `(-140, 170)`、`(140, 170)` 在变更前做静态几何预检，原生 `CanReleaseCommanderSkill` 与 `PAD_ReleaseCommanderSkill` 回读构成最终权威校验。
 
 ---
 
