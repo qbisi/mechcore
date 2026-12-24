@@ -54,7 +54,7 @@ jobs:
         env:
           MECHCORE_PACK: packs/mechabellum
         run: |
-          python3 ../head/scripts/benchmark_ci.py target/release/mechcore \
+          python3 ../head/scripts/benchmark/suite.py target/release/mechcore \
             ../head/target/release/mechcore ../results.json | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
 
