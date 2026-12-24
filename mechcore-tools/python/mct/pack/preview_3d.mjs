@@ -22,7 +22,7 @@ function findDataRoot() {
 
 const root = findDataRoot();
 const read = path => readFileSync(join(root,path),'utf8');
-const catalog = JSON.parse(read('catalogs/units.json'));
+const catalog = JSON.parse(read('packs/mechabellum/data/units.json'));
 const models = Object.entries(catalog.units).map(([kind,u]) => ({
   kind, id:u.id, air:u.domain === 'air', travel:u.move_speed,
   direct:u.attack.path.type !== 'projectile',

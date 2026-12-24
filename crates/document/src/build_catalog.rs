@@ -198,8 +198,10 @@ impl AliasesCatalog {
     ///
     /// Returns an error if the JSON does not match [`AliasesCatalog`].
     pub fn embedded() -> Result<Self, String> {
-        serde_json::from_str(include_str!("../../../catalogs/aliases.json"))
-            .map_err(|error| format!("invalid catalogs/aliases.json: {error}"))
+        serde_json::from_str(include_str!(
+            "../../../packs/mechabellum/compat/aliases.json"
+        ))
+        .map_err(|error| format!("invalid packs/mechabellum/compat/aliases.json: {error}"))
     }
 
     fn resolve_map<'a>(map: &'a BTreeMap<String, String>, name: &'a str) -> &'a str {
@@ -301,8 +303,10 @@ impl RetiredCatalog {
     ///
     /// Returns an error if the JSON does not match [`RetiredCatalog`].
     pub fn embedded() -> Result<Self, String> {
-        serde_json::from_str(include_str!("../../../catalogs/retired.json"))
-            .map_err(|error| format!("invalid catalogs/retired.json: {error}"))
+        serde_json::from_str(include_str!(
+            "../../../packs/mechabellum/compat/retired.json"
+        ))
+        .map_err(|error| format!("invalid packs/mechabellum/compat/retired.json: {error}"))
     }
 }
 
@@ -316,8 +320,9 @@ impl BuildCatalog {
     /// Returns an error if any shard or retired manifest fails schema validation
     /// or `meta.json` does not match `GAME_VERSION`.
     pub fn embedded() -> Result<Self, String> {
-        let meta: MetaShard = serde_json::from_str(include_str!("../../../catalogs/meta.json"))
-            .map_err(|error| format!("invalid catalogs/meta.json: {error}"))?;
+        let meta: MetaShard =
+            serde_json::from_str(include_str!("../../../packs/mechabellum/data/meta.json"))
+                .map_err(|error| format!("invalid packs/mechabellum/data/meta.json: {error}"))?;
         if meta.schema_version != SCHEMA_VERSION {
             return Err(format!(
                 "unsupported build catalog schema_version {}, expected {SCHEMA_VERSION}",
@@ -331,25 +336,34 @@ impl BuildCatalog {
                 meta.build
             ));
         }
-        let units: UnitsShard = serde_json::from_str(include_str!("../../../catalogs/units.json"))
-            .map_err(|error| format!("invalid catalogs/units.json: {error}"))?;
-        let technologies: TechnologiesShard =
-            serde_json::from_str(include_str!("../../../catalogs/technologies.json"))
-                .map_err(|error| format!("invalid catalogs/technologies.json: {error}"))?;
-        let maps: MapsShard = serde_json::from_str(include_str!("../../../catalogs/maps.json"))
-            .map_err(|error| format!("invalid catalogs/maps.json: {error}"))?;
-        let commander_skills: CommanderSkillsShard =
-            serde_json::from_str(include_str!("../../../catalogs/commander_skills.json"))
-                .map_err(|error| format!("invalid catalogs/commander_skills.json: {error}"))?;
-        let equipments: EquipmentsShard =
-            serde_json::from_str(include_str!("../../../catalogs/equipments.json"))
-                .map_err(|error| format!("invalid catalogs/equipments.json: {error}"))?;
-        let officers: OfficersShard =
-            serde_json::from_str(include_str!("../../../catalogs/officers.json"))
-                .map_err(|error| format!("invalid catalogs/officers.json: {error}"))?;
-        let reinforcements: ReinforcementsShard =
-            serde_json::from_str(include_str!("../../../catalogs/reinforcements.json"))
-                .map_err(|error| format!("invalid catalogs/reinforcements.json: {error}"))?;
+        let units: UnitsShard =
+            serde_json::from_str(include_str!("../../../packs/mechabellum/data/units.json"))
+                .map_err(|error| format!("invalid packs/mechabellum/data/units.json: {error}"))?;
+        let technologies: TechnologiesShard = serde_json::from_str(include_str!(
+            "../../../packs/mechabellum/data/technologies.json"
+        ))
+        .map_err(|error| format!("invalid packs/mechabellum/data/technologies.json: {error}"))?;
+        let maps: MapsShard =
+            serde_json::from_str(include_str!("../../../packs/mechabellum/data/maps.json"))
+                .map_err(|error| format!("invalid packs/mechabellum/data/maps.json: {error}"))?;
+        let commander_skills: CommanderSkillsShard = serde_json::from_str(include_str!(
+            "../../../packs/mechabellum/data/commander_skills.json"
+        ))
+        .map_err(|error| {
+            format!("invalid packs/mechabellum/data/commander_skills.json: {error}")
+        })?;
+        let equipments: EquipmentsShard = serde_json::from_str(include_str!(
+            "../../../packs/mechabellum/data/equipments.json"
+        ))
+        .map_err(|error| format!("invalid packs/mechabellum/data/equipments.json: {error}"))?;
+        let officers: OfficersShard = serde_json::from_str(include_str!(
+            "../../../packs/mechabellum/data/officers.json"
+        ))
+        .map_err(|error| format!("invalid packs/mechabellum/data/officers.json: {error}"))?;
+        let reinforcements: ReinforcementsShard = serde_json::from_str(include_str!(
+            "../../../packs/mechabellum/data/reinforcements.json"
+        ))
+        .map_err(|error| format!("invalid packs/mechabellum/data/reinforcements.json: {error}"))?;
 
         let mut catalog = Self {
             schema_version: meta.schema_version,
@@ -381,7 +395,7 @@ impl BuildCatalog {
         Ok(catalog)
     }
 
-    fn merge_retired(&mut self, retired: RetiredCatalog) -> Result<(), String> {
+    pub(crate) fn merge_retired(&mut self, retired: RetiredCatalog) -> Result<(), String> {
         let mut unit_ids: std::collections::BTreeSet<i32> =
             self.unit_reinforcements.iter().map(|row| row.id).collect();
         for mut row in retired.unit_reinforcements {

@@ -7,7 +7,7 @@ description: Assemble the eight versionless catalog shards, regenerate docs name
 
 All packing commands read local exports from `work/decomp/<build>/` (prepared by the [decomp skill](../decomp/SKILL.md)) and resolve the data repository via `--data-root`, `MECHCORE_DATA_ROOT`, or `GAME_VERSION` walk-up.
 
-## 1. Static catalog shards (`catalogs/`)
+## 1. Static catalog shards (`packs/mechabellum/data/`)
 
 Regenerate or byte-verify all eight compact-leaf JSON shards (`meta.json`, `units.json`, `technologies.json`, `maps.json`, `commander_skills.json`, `equipments.json`, `officers.json`, `reinforcements.json`):
 
@@ -16,11 +16,11 @@ uv run --project mechcore-tools mct pack catalog
 uv run --project mechcore-tools mct pack catalog --check
 ```
 
-Pass `--output-dir DIR` to write outside `<data_root>/catalogs/` or `--build BUILD` to target another local decompilation. Update `catalogs/aliases.json` and `catalogs/retired.json` by hand when entity slugs rename or reinforcement cards retire.
+Pass `--output-dir DIR` to write outside `<data_root>/packs/mechabellum/data/` or `--build BUILD` to target another local decompilation. Update `packs/mechabellum/compat/aliases.json` and `packs/mechabellum/compat/retired.json` by hand when entity slugs rename or reinforcement cards retire.
 
 ## 2. Generated name tables (`docs/terminology/`)
 
-Synchronize or verify every `<!-- names: <kind> -->` table in `docs/terminology/` from `catalogs/` (pure stdlib):
+Synchronize or verify every `<!-- names: <kind> -->` table in `docs/terminology/` from `packs/mechabellum/data/` (pure stdlib):
 
 ```sh
 uv run --project mechcore-tools mct pack rules

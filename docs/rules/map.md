@@ -1,6 +1,6 @@
 # 1v1 地图与中立水晶（1v1 Maps）
 
-标准 1v1 布局通过 `map_id`（缺省取 `1021`）选择 `ConfigDataContainer.matchSettings` 行及其指向的 `MapData`（详见 [`catalogs/maps.json`](../../catalogs/README.md)）：
+标准 1v1 布局通过 `map_id`（缺省取 `1021`）选择 `ConfigDataContainer.matchSettings` 行及其指向的 `MapData`（详见 [`catalogs/maps.json`](../../packs/README.md)）：
 
 | MapID | 地图 | 变体 | MapData |
 | ---: | --- | --- | --- |

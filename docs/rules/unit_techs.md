@@ -10,7 +10,7 @@
 
 ## 研发计价
 
-[`catalogs/technologies.json`](../../catalogs/README.md) 记录每项科技的基础 `supply`，`units.*.price` 记录单位购买、解锁与升级价。对局中实际研发费用由 `UnitUtility.CalculateUpgradeTechnologyCost` 计算：
+[`catalogs/technologies.json`](../../packs/README.md) 记录每项科技的基础 `supply`，`units.*.price` 记录单位购买、解锁与升级价。对局中实际研发费用由 `UnitUtility.CalculateUpgradeTechnologyCost` 计算：
 
 ```text
 cost = base_supply + 已激活科技数 × step + tech.PlayerDataChangeInt.Supply

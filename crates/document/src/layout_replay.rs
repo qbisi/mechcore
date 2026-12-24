@@ -45,7 +45,7 @@ const TRAINING_SKILLS: [i32; 1] = [1_100_001];
 /// measured against, or when it names no seed.
 pub fn layout_replay(plan: &Plan, game_build: &str) -> Result<Vec<u8>, String> {
     crate::economy::require_current_build(Some(game_build))?;
-    let catalog = crate::CompiledCatalog::embedded()?;
+    let catalog = crate::CompiledCatalog::active()?;
     let economy = &catalog.economy;
     let mut refusals = Vec::new();
     let mut deployments = Vec::new();

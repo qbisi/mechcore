@@ -1,11 +1,11 @@
-"""Assemble the single-version sharded catalog under `catalogs/` from build exports.
+"""Assemble the single-version sharded catalog under `packs/mechabellum/data/` from build exports.
 
 Usage:
     mct pack catalog [--build BUILD] [--output-dir DIR] [--check] [--verbose]
 
 Runs the extraction stages under `mct.pack` in-process (sharing one loaded
 `mct.build_data` export cache) into a temporary staging directory and writes
-the eight fixed compact-leaf JSON shards under `catalogs/`.
+the eight fixed compact-leaf JSON shards under `packs/mechabellum/data/`.
 """
 
 from __future__ import annotations
@@ -586,7 +586,7 @@ def main(argv: list[str] | None = None) -> int:
         "--output-dir",
         type=Path,
         default=None,
-        help="Output catalog directory (defaults to catalogs/).",
+        help="Output catalog shard directory (defaults to packs/mechabellum/data/).",
     )
     parser.add_argument(
         "--check",

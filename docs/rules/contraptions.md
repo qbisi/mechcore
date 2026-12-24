@@ -1,6 +1,6 @@
 # 战场装置（Contraptions）
 
-本规则涵盖三类可释放战场装置——拦截装置（`InterceptSystem`）、哨兵导弹（`MineSystem`）与战场护盾（`AdvancedEnergyShieldSystem`，含空投护盾与单位随身 Barrier）——的回合限额、战斗内机制、军官加成与跨回合留存。配置表位于 [`catalogs/maps.json`](../../catalogs/README.md)（`contraptions`）。
+本规则涵盖三类可释放战场装置——拦截装置（`InterceptSystem`）、哨兵导弹（`MineSystem`）与战场护盾（`AdvancedEnergyShieldSystem`，含空投护盾与单位随身 Barrier）——的回合限额、战斗内机制、军官加成与跨回合留存。配置表位于 [`catalogs/maps.json`](../../packs/README.md)（`contraptions`）。
 
 ## 回合限额与跨回合留存
 

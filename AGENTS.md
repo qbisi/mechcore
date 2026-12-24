@@ -99,8 +99,8 @@ buildid) is not a new version. Crates embed it, `mechcore-tools/python/mct/build
 it, and the corpus and decompilation directories are named by it;
 tests and docs never write a version of their own. Changing version is
 changing this line on a branch and moving the decompilation, the single active
-build extraction (`catalogs/`, recording any renamed slugs in `catalogs/aliases.json`
-and removed reinforcement cards in `catalogs/retired.json`), the recordings and
+build extraction (`packs/mechabellum/`, recording any renamed slugs in `packs/mechabellum/compat/aliases.json`
+and removed reinforcement cards in `packs/mechabellum/compat/retired.json`), the recordings and
 pins in `tests/`, and the corpus to it, then merging when all is green. `mct decomp rules-anchors --since <old>` lists the rules whose
 anchors moved, each reread on the new version (see `docs/README.md`).
 

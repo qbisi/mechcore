@@ -1,0 +1,42 @@
+{
+  "unit_reinforcements": [
+    { "id": 102001, "supply": 50, "unit": 1, "squads": 1, "level": 1, "from_round": 2 },
+    { "id": 102002, "supply": 50, "unit": 2, "squads": 1, "level": 1, "from_round": 2 },
+    { "id": 102003, "supply": 100, "unit": 3, "squads": 1, "level": 1, "from_round": 2 },
+    { "id": 102004, "supply": 100, "unit": 4, "squads": 1, "level": 1, "from_round": 2 },
+    { "id": 102005, "supply": 100, "unit": 5, "squads": 1, "level": 1, "from_round": 2 }
+  ],
+  "reinforcements": {
+    "ordinary_count": 4,
+    "unit_count": 4,
+    "level_four_skills": [],
+    "cards": {
+      "10002": { "level": 1, "group": 0, "earliest": 0, "latest": 10, "repeated": false, "absent_units": [] },
+      "10003": { "level": 1, "group": 0, "earliest": 0, "latest": 10, "repeated": false, "absent_units": [] },
+      "1300001": { "level": 1, "group": 0, "earliest": 0, "latest": 10, "repeated": true, "absent_units": [] },
+      "1300002": { "level": 1, "group": 0, "earliest": 0, "latest": 10, "repeated": true, "absent_units": [] }
+    },
+    "units": {
+      "102001": { "unit": 1, "round": 2 },
+      "102002": { "unit": 2, "round": 2 },
+      "102003": { "unit": 3, "round": 2 },
+      "102004": { "unit": 4, "round": 2 },
+      "102005": { "unit": 5, "round": 2 }
+    },
+    "pools": {
+      "1": { "rounds": [2, 5, 8, 11], "decline_supply": [50, 150, 400, 700], "supply_round": 40, "supplies": [50008] }
+    },
+    "weights": {
+      "2": [100, 0, 0, 0, 0]
+    },
+    "prevented": {},
+    "unit_costs": {
+      "1": { "supply": 100, "unlock": 0, "upgrade": 50, "tech_step": 200, "tech_cap": 0 },
+      "2": { "supply": 100, "unlock": 0, "upgrade": 50, "tech_step": 200, "tech_cap": 0 },
+      "3": { "supply": 200, "unlock": 0, "upgrade": 100, "tech_step": 200, "tech_cap": 0 },
+      "4": { "supply": 200, "unlock": 0, "upgrade": 100, "tech_step": 200, "tech_cap": 0 },
+      "5": { "supply": 200, "unlock": 0, "upgrade": 100, "tech_step": 200, "tech_cap": 0 },
+      "6": { "supply": 400, "unlock": 200, "upgrade": 200, "tech_step": 200, "tech_cap": 0 }
+    }
+  }
+}

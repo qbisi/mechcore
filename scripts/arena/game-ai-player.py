@@ -80,7 +80,9 @@ def load_catalog():
         "officers.json",
         "reinforcements.json",
     ):
-        merged.update(json.loads((ROOT / "catalogs" / name).read_text(encoding="utf-8")))
+        merged.update(
+            json.loads((ROOT / "packs" / "mechabellum" / "data" / name).read_text(encoding="utf-8"))
+        )
     return merged
 
 

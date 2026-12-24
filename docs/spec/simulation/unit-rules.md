@@ -2,7 +2,7 @@
 
 ## 范围
 
-本契约定义[构建静态目录](../../../catalogs/README.md) `units` 映射中所有可部署与衍生编队单位（Formation Units）的基线战斗数据。映射键为文档中使用的规范单位名，条目内的 `id` 为原生单位类型编号。模拟器从这些条目推导每个单位的基础战斗配置；[布局规范](../document/layout.md)决定参战单位，[数据层](architecture.md#数据层)在其上叠加各类修正。
+本契约定义[构建静态目录](../../../packs/README.md) `units` 映射中所有可部署与衍生编队单位（Formation Units）的基线战斗数据。映射键为文档中使用的规范单位名，条目内的 `id` 为原生单位类型编号。模拟器从这些条目推导每个单位的基础战斗配置；[布局规范](../document/layout.md)决定参战单位，[数据层](architecture.md#数据层)在其上叠加各类修正。
 
 ## 文件形态
 
@@ -101,7 +101,7 @@
 
 ## 模拟器读取的配置
 
-二进制在编译期从 [`catalogs/`](../../../catalogs/README.md) 装配并内嵌单一活跃 `GAME_VERSION` 的静态目录。`SimulationCatalog` 从与文档校验同一份目录编译出单位、能量塔与地图配置。严格路径上拒绝声明了其他构建版本的文档（历史文档须先经 [`mechcore migrate`](../mechcore/migrate.md) 迁移）。加载目录本身不保证模拟器已覆盖所有机制：需要未支持编队生成器或攻击路径的战斗会按名拒绝。
+二进制在编译期从 [`catalogs/`](../../../packs/README.md) 装配并内嵌单一活跃 `GAME_VERSION` 的静态目录。`SimulationCatalog` 从与文档校验同一份目录编译出单位、能量塔与地图配置。严格路径上拒绝声明了其他构建版本的文档（历史文档须先经 [`mechcore migrate`](../mechcore/migrate.md) 迁移）。加载目录本身不保证模拟器已覆盖所有机制：需要未支持编队生成器或攻击路径的战斗会按名拒绝。
 
 ## 规范形式
 

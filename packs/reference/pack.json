@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "kind": "pack",
+  "id": "reference",
+  "version": "1.0.0",
+  "name": {
+    "en": "Reference Pack",
+    "zh": "参考规则包"
+  },
+  "description": "Minimal self-contained synthetic ModPack for core engine tests and mod authoring.",
+  "compat_build": "1.0.0",
+  "data_dir": "data",
+  "capabilities": ["builtin_v1"]
+}

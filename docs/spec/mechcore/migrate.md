@@ -14,7 +14,7 @@
 
 - [`cli.md`](cli.md)：定义全局命令语法、退出码、`verify`、`convert`、`format` 等主命令表面；
 - [`layout.md`](../document/layout.md)、[`fight.md`](../document/fight.md)、[`match.md`](../document/match.md)、[`state.md`](../document/state.md) 与 [`action.md`](../document/action.md)：定义当前 `GAME_VERSION` 各类文档的规范结构与校验语义；
-- [`catalogs/README.md`](../../../catalogs/README.md)：定义单版本静态目录分片与跨版本兼容表（`aliases.json`、`retired.json`）的组织方式。
+- [`packs/README.md`](../../../packs/README.md)：定义单版本静态目录分片与跨版本兼容表（`aliases.json`、`retired.json`）的组织方式。
 
 明确不在本契约范围内的内容：
 
@@ -83,7 +83,7 @@ mechcore migrate <document.yaml> [--round <n>] [--write] [--expanded] [--report 
 
 ## 跨版本兼容表
 
-单版本引擎通过 [`catalogs/`](../../../catalogs/README.md) 中两份与构建解耦的兼容清单承接历史文档：
+单版本引擎通过 [`catalogs/`](../../../packs/README.md) 中两份与构建解耦的兼容清单承接历史文档：
 
 1. **实体别名表（`catalogs/aliases.json`）**：按实体命名空间（`units`、`technologies`、`equipments`、`officers`、`commander_skills`、`constructions`、`contraptions`、`blueprints`、`energy_tower_skills`、`advance_teams`）记录历史蛇形英文名到当前 `GAME_VERSION` 规范名的映射（支持传递链归约）。普通当前版本严格解析不启用别名，仅在 `migrate` 以及 `convert` / `mechcore-engine` 读取旧版本文档时触发映射。
 2. **退役增援卡表（`catalogs/retired.json`）**：保留已从当前版本正常 1v1 增援发牌池移除、但机制与效果仍可在当前引擎执行的增援卡（如退役单位增援卡或退役普通增援卡）。这些条目注入经济/命名与效果表，使历史残局中的 `reinforce_offers`、`choose_reinforce_item` 与已持有实体继续合法运行，但**绝不进入**当前版本的正常 1v1 发牌池（`Dealer`）。

@@ -1,6 +1,6 @@
 # 种子开局初始化（Seeded Opening Initialization）
 
-本规则覆盖标准 1v1 无特殊规则下的开局初始化（地图 `1001`、`1011`、`1021`、`1031`、`1032`）：随机流拆分、增援预初始化、开局防御建筑排布、选项数量与多样性下限。后续发牌见 [reinforcements.md](reinforcements.md)，配置表位于 [`catalogs/`](../../catalogs/README.md)（`opening`）。
+本规则覆盖标准 1v1 无特殊规则下的开局初始化（地图 `1001`、`1011`、`1021`、`1031`、`1032`）：随机流拆分、增援预初始化、开局防御建筑排布、选项数量与多样性下限。后续发牌见 [reinforcements.md](reinforcements.md)，配置表位于 [`catalogs/`](../../packs/README.md)（`opening`）。
 
 ## 双随机流与 `GRRandom`
 

@@ -655,8 +655,8 @@ impl StandaloneState {
     /// # Errors
     /// Returns an error if the state cannot be serialized in expanded form.
     pub fn problem_json(&self, ref_id: Option<&str>) -> Result<JsonValue, String> {
-        crate::economy::require_current_build(self.build.as_deref())?;
-        let catalog = crate::CompiledCatalog::embedded()?;
+        let catalog = crate::CompiledCatalog::active()?;
+        catalog.require_build(self.build.as_deref())?;
         let mut materialized = self.clone();
         let full_loadout = || catalog.economy.unit_technologies();
         match &mut materialized.body {
@@ -712,8 +712,8 @@ pub fn problem_json(
     target_round: i32,
     ref_id: Option<&str>,
 ) -> Result<JsonValue, String> {
-    crate::economy::require_current_build(Some(&game.game_build))?;
-    let catalog = crate::CompiledCatalog::embedded()?;
+    let catalog = crate::CompiledCatalog::active()?;
+    catalog.require_build(Some(&game.game_build))?;
     let state = StandaloneState::from_match_round(game, target_round)?
         .to_json_value(MatchFormat::Expanded, false)?;
     let mut problem = JsonMap::new();

@@ -22,7 +22,7 @@
 
 - **无对局会话与无回合提交**：`mechcore rpc` 不持有正在进行的对局草稿，不提供提交回合动作或推进对局文件的接口，也不会写入任何对局文件或 MCFR 录制文件；
 - **战前初始化预览合并于模拟接口**：开战边界的单位初始化属性与首轮索敌/攻击关系预览通过 `simulate` 搭配 `until: {"tick": 0}` 与 `collect` 中的 `"preview"` 预设请求获取，不另设独立预览方法；
-- **无候选动作枚举或跨回合推进方法**：`catalog` 导出当前 `GAME_VERSION` 的无损静态目录（与 [`catalogs/`](../../../catalogs/README.md) 装配而成的 `BuildCatalog` 同构，不含 `mechcore` 修订号 `rev`/`version`）；候选动作与依存费用枚举（`candidates`）及跨回合开局推进（`advance`）属于本契约待决项（见[待决问题](#待决问题)）。
+- **无候选动作枚举或跨回合推进方法**：`catalog` 导出当前 `GAME_VERSION` 的无损静态目录（与 [`catalogs/`](../../../packs/README.md) 装配而成的 `BuildCatalog` 同构，不含 `mechcore` 修订号 `rev`/`version`）；候选动作与依存费用枚举（`candidates`）及跨回合开局推进（`advance`）属于本契约待决项（见[待决问题](#待决问题)）。
 
 ---
 
@@ -104,7 +104,7 @@ mechcore rpc [--parallel <N>]
 
 ### `catalog`（请求）
 
-无状态、纯静态地导出当前 `GAME_VERSION` 的**无损完整静态目录**（由仓库 [`catalogs/`](../../../catalogs/README.md) 分片装配而成的 `BuildCatalog`），与 `expanded` 形态的 `state`（见 [state.md](../document/state.md)）联立构成战斗模拟与完整决策 MDP 所需的全部静态知识。服务端在主事件循环中即时响应，不读写本地磁盘文件，不占用 `--parallel` 计算槽位。
+无状态、纯静态地导出当前 `GAME_VERSION` 的**无损完整静态目录**（由仓库 [`catalogs/`](../../../packs/README.md) 分片装配而成的 `BuildCatalog`），与 `expanded` 形态的 `state`（见 [state.md](../document/state.md)）联立构成战斗模拟与完整决策 MDP 所需的全部静态知识。服务端在主事件循环中即时响应，不读写本地磁盘文件，不占用 `--parallel` 计算槽位。
 
 - **Params**（可选）：省略、`null`、空对象 `{}` 或 `{"build"?: "<build>"}`。
   - `build`（可选字符串）：若提供则必须等于当前 `GAME_VERSION`；省略或为 `null` 时等价于 `GAME_VERSION`。传入未知键、非对象或非字符串 `build` 按 `-32602`（`usage`）拒绝；传入非当前 `GAME_VERSION` 或空字符串按 `-32001`（`refused`）拒绝。

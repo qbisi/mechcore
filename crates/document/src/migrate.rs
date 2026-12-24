@@ -198,7 +198,7 @@ pub fn peek_build(bytes: &[u8]) -> Result<Option<String>, String> {
 /// (an omitted build always targets the active build).
 #[must_use]
 pub fn is_current_build(stated: Option<&str>) -> bool {
-    stated.is_none_or(|build| build == crate::economy::game_build())
+    CompiledCatalog::with_current(|catalog| stated.is_none_or(|build| build == catalog.build))
 }
 
 /// Migrates a `layout` YAML document (from any build) to the current `GAME_VERSION`.
@@ -222,8 +222,9 @@ pub fn migrate_layout(bytes: &[u8]) -> Result<Layout, String> {
 /// Refuses malformed documents, unmapped deleted entities, or layouts that fail
 /// current-build compilation.
 pub fn migrate_layout_with_report(bytes: &[u8]) -> Result<(Layout, MigrationReport), String> {
-    let catalog = CompiledCatalog::embedded()?;
-    let aliases = CompiledCatalog::aliases()?;
+    let catalog_arc = CompiledCatalog::active()?;
+    let catalog = catalog_arc.as_ref();
+    let aliases = &catalog.aliases;
     let mut value: Value =
         yaml_serde::from_slice(bytes).map_err(|error| format!("invalid layout YAML: {error}"))?;
     let root = value
@@ -262,8 +263,9 @@ pub fn migrate_layout_with_report(bytes: &[u8]) -> Result<(Layout, MigrationRepo
 /// Refuses malformed fights, unmapped deleted entities, or starting layouts
 /// that fail current-build compilation.
 pub fn migrate_fight_layout(bytes: &[u8]) -> Result<Layout, String> {
-    let catalog = CompiledCatalog::embedded()?;
-    let aliases = CompiledCatalog::aliases()?;
+    let catalog_arc = CompiledCatalog::active()?;
+    let catalog = catalog_arc.as_ref();
+    let aliases = &catalog.aliases;
     let value: Value =
         yaml_serde::from_slice(bytes).map_err(|error| format!("invalid fight YAML: {error}"))?;
     let root = value
@@ -389,8 +391,9 @@ pub fn migrate_match_turn_with_report(
     bytes: &[u8],
     round: Option<i32>,
 ) -> Result<(MigratedMatch, MigrationReport), String> {
-    let catalog = CompiledCatalog::embedded()?;
-    let aliases = CompiledCatalog::aliases()?;
+    let catalog_arc = CompiledCatalog::active()?;
+    let catalog = catalog_arc.as_ref();
+    let aliases = &catalog.aliases;
     let stream = crate::r#match::segments(bytes)?.ok_or("expected a match document")?;
     let source_build = stream
         .header
@@ -483,7 +486,7 @@ fn migrate_opening_turn(
     stream: &crate::r#match::Segments,
     header: MigratedHeader,
     catalog: &CompiledCatalog,
-    aliases: &'static AliasesCatalog,
+    aliases: &AliasesCatalog,
     collector: &mut ReportCollector,
 ) -> Result<MigratedMatch, String> {
     let opening_state_val = stream
@@ -555,8 +558,9 @@ fn migrate_opening_turn(
 /// Refuses malformed matches, Base64url `tech_loadout`, unmapped deleted
 /// entities, or non-supply illegal actions.
 pub fn adapt_match_all_rounds(bytes: &[u8]) -> Result<Stated, String> {
-    let catalog = CompiledCatalog::embedded()?;
-    let aliases = CompiledCatalog::aliases()?;
+    let catalog_arc = CompiledCatalog::active()?;
+    let catalog = catalog_arc.as_ref();
+    let aliases = &catalog.aliases;
     let stream = crate::r#match::segments(bytes)?.ok_or("expected a match document")?;
     let mut collector = ReportCollector::default();
     let header = parse_migrated_header(&stream.header, catalog, aliases, &mut collector)?;
@@ -641,7 +645,7 @@ fn adapt_opening_actions(
     blue_open: Option<&OpeningStateSideParsed>,
     red_open: Option<&OpeningStateSideParsed>,
     catalog: &CompiledCatalog,
-    aliases: &'static AliasesCatalog,
+    aliases: &AliasesCatalog,
     collector: &mut ReportCollector,
 ) -> Result<(TurnActions, Option<StatedOpening>, Option<StatedOpening>), String> {
     let (Some(val), Some(bo), Some(ro)) = (opening, blue_open, red_open) else {
@@ -921,7 +925,7 @@ fn parse_migrated_opening_state(
     raw: &Value,
     reinforce: bool,
     catalog: &CompiledCatalog,
-    aliases: &'static AliasesCatalog,
+    aliases: &AliasesCatalog,
     collector: &mut ReportCollector,
 ) -> Result<(OpeningStateSideParsed, OpeningStateSideParsed), String> {
     let map = raw
@@ -951,7 +955,7 @@ fn parse_migrated_opening_side(
     raw: &Value,
     side_name: &str,
     catalog: &CompiledCatalog,
-    aliases: &'static AliasesCatalog,
+    aliases: &AliasesCatalog,
     collector: &mut ReportCollector,
 ) -> Result<OpeningStateSideParsed, String> {
     let map = raw
@@ -1029,7 +1033,7 @@ fn parse_migrated_opening_actions(
     blue_offers: &[OpeningOffer],
     red_offers: &[OpeningOffer],
     catalog: &CompiledCatalog,
-    aliases: &'static AliasesCatalog,
+    aliases: &AliasesCatalog,
     collector: &mut ReportCollector,
 ) -> Result<(Option<i32>, Option<i32>), String> {
     let mut actions_val = raw.clone();
@@ -1085,7 +1089,7 @@ fn migrate_round_segment(
     round_seg: &crate::r#match::RoundSegments,
     header: &MigratedHeader,
     catalog: &CompiledCatalog,
-    aliases: &'static AliasesCatalog,
+    aliases: &AliasesCatalog,
     normalize_actions: bool,
     collector: &mut ReportCollector,
 ) -> Result<(Turn, bool), String> {
@@ -1310,14 +1314,15 @@ fn map_ordinary_card<'a>(aliases: &'a AliasesCatalog, name: &'a str) -> (&'stati
 fn rewrite_layout_side(
     side: &mut Mapping,
     catalog: &CompiledCatalog,
-    aliases: &'static AliasesCatalog,
+    aliases: &AliasesCatalog,
     collector: &mut ReportCollector,
 ) {
     rewrite_string_seq(
         side,
         "officers",
         "officers",
-        |s| aliases.officer(s),
+        aliases,
+        AliasesCatalog::officer,
         collector,
     );
     if let Some(officers) = side.get("officers").and_then(Value::as_sequence) {
@@ -1332,14 +1337,16 @@ fn rewrite_layout_side(
         side,
         "blueprints",
         "blueprints",
-        |s| aliases.blueprint(s),
+        aliases,
+        AliasesCatalog::blueprint,
         collector,
     );
     rewrite_string_seq(
         side,
         "energy_tower_skills",
         "energy_tower_skills",
-        |s| aliases.energy_tower_skill(s),
+        aliases,
+        AliasesCatalog::energy_tower_skill,
         collector,
     );
     if let Some(units) = side.get_mut("units").and_then(Value::as_sequence_mut) {
@@ -1365,7 +1372,8 @@ fn rewrite_layout_side(
                     skill_map,
                     "name",
                     "commander_skills",
-                    |s| aliases.commander_skill(s),
+                    aliases,
+                    AliasesCatalog::commander_skill,
                     collector,
                 );
                 if let Some(name) = skill_map.get("name").and_then(Value::as_str) {
@@ -1391,7 +1399,7 @@ fn rewrite_round_state_segment(
     seed: i32,
     reinforce: bool,
     catalog: &CompiledCatalog,
-    aliases: &'static AliasesCatalog,
+    aliases: &AliasesCatalog,
     collector: &mut ReportCollector,
 ) -> Result<Option<PoolDelta>, String> {
     let Some(root) = state_val.as_mapping_mut() else {
@@ -1490,13 +1498,20 @@ fn rewrite_offer_entry(
     offer: &mut Mapping,
     round: i32,
     catalog: &CompiledCatalog,
-    aliases: &'static AliasesCatalog,
+    aliases: &AliasesCatalog,
     collector: &mut ReportCollector,
 ) {
     let kind = offer.get("type").and_then(Value::as_str).map(str::to_owned);
     match kind.as_deref() {
         Some("officer") => {
-            rewrite_string_field(offer, "name", "officers", |s| aliases.officer(s), collector);
+            rewrite_string_field(
+                offer,
+                "name",
+                "officers",
+                aliases,
+                AliasesCatalog::officer,
+                collector,
+            );
             if let Some(name) = offer.get("name").and_then(Value::as_str) {
                 collector.check_retired_officer(catalog, name);
                 if let Some(id) = catalog.names.officers.id(name)
@@ -1511,7 +1526,8 @@ fn rewrite_offer_entry(
                 offer,
                 "name",
                 "equipments",
-                |s| aliases.equipment(s),
+                aliases,
+                AliasesCatalog::equipment,
                 collector,
             );
             if let Some(name) = offer.get("name").and_then(Value::as_str) {
@@ -1528,7 +1544,8 @@ fn rewrite_offer_entry(
                 offer,
                 "name",
                 "commander_skills",
-                |s| aliases.commander_skill(s),
+                aliases,
+                AliasesCatalog::commander_skill,
                 collector,
             );
             if let Some(name) = offer.get("name").and_then(Value::as_str) {
@@ -1541,7 +1558,14 @@ fn rewrite_offer_entry(
             }
         }
         Some("unit") => {
-            rewrite_string_field(offer, "unit", "units", |s| aliases.unit(s), collector);
+            rewrite_string_field(
+                offer,
+                "unit",
+                "units",
+                aliases,
+                AliasesCatalog::unit,
+                collector,
+            );
             if let Some(mapped_unit) = offer.get("unit").and_then(Value::as_str).map(str::to_owned)
                 && let Some(squads) = offer.get("squads").and_then(Value::as_i64)
                 && let Some(level) = offer.get("level").and_then(Value::as_i64)
@@ -1563,38 +1587,46 @@ fn rewrite_offer_entry(
     }
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "sequentially rewrites each named field of one side state"
+)]
 fn rewrite_state_side(
     side: &mut Mapping,
     catalog: &CompiledCatalog,
-    aliases: &'static AliasesCatalog,
+    aliases: &AliasesCatalog,
     collector: &mut ReportCollector,
 ) {
     rewrite_string_seq(
         side,
         "unlocked_units",
         "units",
-        |s| aliases.unit(s),
+        aliases,
+        AliasesCatalog::unit,
         collector,
     );
     rewrite_string_seq(
         side,
         "blueprints",
         "blueprints",
-        |s| aliases.blueprint(s),
+        aliases,
+        AliasesCatalog::blueprint,
         collector,
     );
     rewrite_string_seq(
         side,
         "energy_tower_skills",
         "energy_tower_skills",
-        |s| aliases.energy_tower_skill(s),
+        aliases,
+        AliasesCatalog::energy_tower_skill,
         collector,
     );
     rewrite_string_seq(
         side,
         "equipments",
         "equipments",
-        |s| aliases.equipment(s),
+        aliases,
+        AliasesCatalog::equipment,
         collector,
     );
     if let Some(equipments) = side.get("equipments").and_then(Value::as_sequence) {
@@ -1608,7 +1640,8 @@ fn rewrite_state_side(
         side,
         "officers",
         "officers",
-        |s| aliases.officer(s),
+        aliases,
+        AliasesCatalog::officer,
         collector,
     );
     if let Some(officers) = side.get("officers").and_then(Value::as_sequence) {
@@ -1629,7 +1662,8 @@ fn rewrite_state_side(
                     skill_map,
                     "name",
                     "commander_skills",
-                    |s| aliases.commander_skill(s),
+                    aliases,
+                    AliasesCatalog::commander_skill,
                     collector,
                 );
                 if let Some(name) = skill_map.get("name").and_then(Value::as_str) {
@@ -1671,7 +1705,7 @@ fn rewrite_action_segment(
     actions_val: &mut Value,
     round: i32,
     catalog: &CompiledCatalog,
-    aliases: &'static AliasesCatalog,
+    aliases: &AliasesCatalog,
     collector: &mut ReportCollector,
 ) {
     let Some(root) = actions_val.as_mapping_mut() else {
@@ -1689,11 +1723,15 @@ fn rewrite_action_segment(
     }
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "dispatches alias rewrites across all action variants"
+)]
 fn rewrite_action_entry(
     map: &mut Mapping,
     round: i32,
     catalog: &CompiledCatalog,
-    aliases: &'static AliasesCatalog,
+    aliases: &AliasesCatalog,
     collector: &mut ReportCollector,
 ) {
     let action_type = map.get("type").and_then(Value::as_str).map(str::to_owned);
@@ -1709,7 +1747,8 @@ fn rewrite_action_entry(
                 map,
                 "specialist",
                 "officers",
-                |s| aliases.officer(s),
+                aliases,
+                AliasesCatalog::officer,
                 collector,
             );
             if let Some(spec) = map.get("specialist").and_then(Value::as_str) {
@@ -1717,18 +1756,32 @@ fn rewrite_action_entry(
             }
         }
         Some("buy_unit" | "unlock_unit") => {
-            rewrite_string_field(map, "name", "units", |s| aliases.unit(s), collector);
+            rewrite_string_field(
+                map,
+                "name",
+                "units",
+                aliases,
+                AliasesCatalog::unit,
+                collector,
+            );
         }
         Some("upgrade_technology") => {
-            rewrite_string_field(map, "unit", "units", |s| aliases.unit(s), collector);
-            if let Some(mapped_unit) = map.get("unit").and_then(Value::as_str).map(str::to_owned) {
-                rewrite_string_field(
-                    map,
-                    "tech",
-                    "technologies",
-                    |s| aliases.technology(&mapped_unit, s),
-                    collector,
-                );
+            rewrite_string_field(
+                map,
+                "unit",
+                "units",
+                aliases,
+                AliasesCatalog::unit,
+                collector,
+            );
+            if let Some(mapped_unit) = map.get("unit").and_then(Value::as_str).map(str::to_owned)
+                && let Some(Value::String(current)) = map.get_mut("tech")
+            {
+                let updated = aliases.technology(&mapped_unit, current);
+                if updated != current.as_str() {
+                    collector.record_alias("technologies", current, updated);
+                    *current = updated.to_owned();
+                }
             }
         }
         Some("active_blueprint") => {
@@ -1736,7 +1789,8 @@ fn rewrite_action_entry(
                 map,
                 "name",
                 "blueprints",
-                |s| aliases.blueprint(s),
+                aliases,
+                AliasesCatalog::blueprint,
                 collector,
             );
         }
@@ -1745,7 +1799,8 @@ fn rewrite_action_entry(
                 map,
                 "name",
                 "energy_tower_skills",
-                |s| aliases.energy_tower_skill(s),
+                aliases,
+                AliasesCatalog::energy_tower_skill,
                 collector,
             );
         }
@@ -1754,7 +1809,8 @@ fn rewrite_action_entry(
                 map,
                 "name",
                 "equipments",
-                |s| aliases.equipment(s),
+                aliases,
+                AliasesCatalog::equipment,
                 collector,
             );
             if let Some(name) = map.get("name").and_then(Value::as_str) {
@@ -1766,7 +1822,8 @@ fn rewrite_action_entry(
                 map,
                 "name",
                 "commander_skills",
-                |s| aliases.commander_skill(s),
+                aliases,
+                AliasesCatalog::commander_skill,
                 collector,
             );
             if let Some(name) = map.get("name").and_then(Value::as_str) {
@@ -1778,7 +1835,8 @@ fn rewrite_action_entry(
                 map,
                 "name",
                 "contraptions",
-                |s| aliases.contraption(s),
+                aliases,
+                AliasesCatalog::contraption,
                 collector,
             );
         }
@@ -1815,15 +1873,23 @@ fn rewrite_reinforce_action(
 fn rewrite_unit_entry(
     unit_map: &mut Mapping,
     catalog: &CompiledCatalog,
-    aliases: &'static AliasesCatalog,
+    aliases: &AliasesCatalog,
     collector: &mut ReportCollector,
 ) {
-    rewrite_string_field(unit_map, "name", "units", |s| aliases.unit(s), collector);
+    rewrite_string_field(
+        unit_map,
+        "name",
+        "units",
+        aliases,
+        AliasesCatalog::unit,
+        collector,
+    );
     rewrite_string_seq(
         unit_map,
         "equipments",
         "equipments",
-        |s| aliases.equipment(s),
+        aliases,
+        AliasesCatalog::equipment,
         collector,
     );
     if let Some(equipments) = unit_map.get("equipments").and_then(Value::as_sequence) {
@@ -1922,7 +1988,7 @@ fn resolve_advance_team_alias(
 
 fn rewrite_constructions_seq(
     val: &mut Value,
-    aliases: &'static AliasesCatalog,
+    aliases: &AliasesCatalog,
     collector: &mut ReportCollector,
 ) {
     if let Some(seq) = val.as_sequence_mut() {
@@ -1932,7 +1998,8 @@ fn rewrite_constructions_seq(
                     map,
                     "name",
                     "constructions",
-                    |s| aliases.construction(s),
+                    aliases,
+                    AliasesCatalog::construction,
                     collector,
                 );
             }
@@ -1942,7 +2009,7 @@ fn rewrite_constructions_seq(
 
 fn rewrite_contraptions_seq(
     val: &mut Value,
-    aliases: &'static AliasesCatalog,
+    aliases: &AliasesCatalog,
     collector: &mut ReportCollector,
 ) {
     if let Some(seq) = val.as_sequence_mut() {
@@ -1952,7 +2019,8 @@ fn rewrite_contraptions_seq(
                     map,
                     "name",
                     "contraptions",
-                    |s| aliases.contraption(s),
+                    aliases,
+                    AliasesCatalog::contraption,
                     collector,
                 );
             }
@@ -2006,11 +2074,12 @@ fn rewrite_string_field(
     map: &mut Mapping,
     key: &str,
     namespace: &str,
-    rename: impl FnOnce(&str) -> &str,
+    aliases: &AliasesCatalog,
+    rename: for<'a> fn(&'a AliasesCatalog, &'a str) -> &'a str,
     collector: &mut ReportCollector,
 ) {
     if let Some(Value::String(current)) = map.get_mut(key) {
-        let updated = rename(current);
+        let updated = rename(aliases, current);
         if updated != current.as_str() {
             collector.record_alias(namespace, current, updated);
             *current = updated.to_owned();
@@ -2022,13 +2091,14 @@ fn rewrite_string_seq(
     map: &mut Mapping,
     key: &str,
     namespace: &str,
-    rename: impl Fn(&str) -> &str,
+    aliases: &AliasesCatalog,
+    rename: for<'a> fn(&'a AliasesCatalog, &'a str) -> &'a str,
     collector: &mut ReportCollector,
 ) {
     if let Some(Value::Sequence(seq)) = map.get_mut(key) {
         for item in seq {
             if let Value::String(text) = item {
-                let updated = rename(text);
+                let updated = rename(aliases, text);
                 if updated != text.as_str() {
                     collector.record_alias(namespace, text, updated);
                     *text = updated.to_owned();

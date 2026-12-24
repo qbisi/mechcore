@@ -588,7 +588,7 @@ pub(crate) mod card {
                 .refund
                 .checked_neg()
                 .ok_or_else(|| S::Error::custom("reinforcement refund overflows cost"))?;
-            let catalog = crate::CompiledCatalog::current();
+            let catalog = crate::CompiledCatalog::active().map_err(S::Error::custom)?;
             let economy = &catalog.economy;
             let mut entries = Vec::with_capacity(offers.dealt.len() + 1);
             for &card in &offers.dealt {
@@ -653,7 +653,7 @@ pub(crate) mod card {
                     ));
                 }
             };
-            let catalog = crate::CompiledCatalog::current();
+            let catalog = crate::CompiledCatalog::active().map_err(D::Error::custom)?;
             let economy = &catalog.economy;
             let mut dealt = Vec::with_capacity(entries.len());
             for entry in entries {
@@ -798,7 +798,8 @@ pub mod loadout {
         S: Serializer,
         M: Borrow<BTreeMap<i32, Vec<i32>>>,
     {
-        let compiled = crate::CompiledCatalog::current();
+        use serde::ser::Error;
+        let compiled = crate::CompiledCatalog::active().map_err(S::Error::custom)?;
         let full = compiled.economy.unit_technologies();
         if is_full_loadout(map.borrow(), &full) {
             serializer.serialize_str("full")
@@ -818,7 +819,7 @@ pub mod loadout {
         M: Borrow<BTreeMap<i32, Vec<i32>>>,
     {
         use serde::ser::Error;
-        let compiled = crate::CompiledCatalog::current();
+        let compiled = crate::CompiledCatalog::active().map_err(S::Error::custom)?;
         let mut rows = Vec::new();
         for (unit, technologies) in map.borrow() {
             let name = compiled

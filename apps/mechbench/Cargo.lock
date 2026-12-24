@@ -2019,6 +2019,7 @@ dependencies = [
 name = "mechcore-document"
 version = "0.1.0"
 dependencies = [
+ "blake3",
  "quick-xml",
  "serde",
  "serde_json",

@@ -231,7 +231,10 @@ def check_version_pins(fail):
         capture_output=True,
     ).stdout.decode().split("\0")
     for name in filter(None, listed):
-        if name in VERSION_WRITERS or name == "catalogs/meta.json":
+        if name in VERSION_WRITERS or name in {
+            "packs/mechabellum/pack.json",
+            "packs/mechabellum/data/meta.json",
+        }:
             continue
         try:
             text = (REPO / name).read_text()
@@ -258,19 +261,20 @@ def check_name_tables(fail):
         fail(f"{path.relative_to(REPO)}: a name table is stale; run `mct pack rules`")
 
 
-def check_catalogs(fail):
-    """The single active GAME_VERSION catalog shards and compat manifests exist under catalogs/."""
+def check_packs(fail):
+    """Verify `packs/mechabellum/` (aligned to GAME_VERSION) and `packs/reference/`."""
     _ensure_mct_path()
     from mct import build_data
 
     version = (REPO / "GAME_VERSION").read_text(encoding="utf-8").strip()
     builder = REPO / "mechcore-tools" / "python" / "mct" / "pack" / "build_catalog.py"
     if not builder.is_file():
-        fail("catalogs/README.md: mechcore-tools/python/mct/pack/build_catalog.py does not exist")
-    tracked = {
+        fail("packs/README.md: mechcore-tools/python/mct/pack/build_catalog.py does not exist")
+
+    mech_tracked = {
         p
         for p in subprocess.run(
-            ["git", "ls-files", "--cached", "--others", "--exclude-standard", "catalogs"],
+            ["git", "ls-files", "--cached", "--others", "--exclude-standard", "packs/mechabellum"],
             cwd=REPO,
             capture_output=True,
             text=True,
@@ -278,28 +282,47 @@ def check_catalogs(fail):
         ).stdout.split()
         if (REPO / p).exists()
     }
-    allowed = {"catalogs/README.md"} | {
-        f"catalogs/{name}" for name in (*build_data.CATALOG_SHARDS, *build_data.CATALOG_COMPAT_FILES)
-    }
-    for path in sorted(allowed - tracked):
-        fail(f"catalogs/: missing required file {path}")
-    for path in sorted(tracked - allowed):
-        fail(f"{path}: unexpected file under catalogs/")
-    meta_path = REPO / "catalogs" / "meta.json"
+    mech_allowed = (
+        {"packs/mechabellum/pack.json"}
+        | {f"packs/mechabellum/data/{name}" for name in build_data.CATALOG_SHARDS}
+        | {f"packs/mechabellum/compat/{name}" for name in build_data.CATALOG_COMPAT_FILES}
+    )
+    for path in sorted(mech_allowed - mech_tracked):
+        fail(f"packs/mechabellum/: missing required file {path}")
+    for path in sorted(mech_tracked - mech_allowed):
+        fail(f"{path}: unexpected file under packs/mechabellum/")
+
+    meta_path = REPO / "packs" / "mechabellum" / "data" / "meta.json"
     if meta_path.is_file():
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
         if meta.get("build") != version:
-            fail(f"catalogs/meta.json: build is {meta.get('build')!r}, expected GAME_VERSION {version!r}")
+            fail(f"packs/mechabellum/data/meta.json: build is {meta.get('build')!r}, expected GAME_VERSION {version!r}")
+    manifest_path = REPO / "packs" / "mechabellum" / "pack.json"
+    if manifest_path.is_file():
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if manifest.get("version") != version:
+            fail(f"packs/mechabellum/pack.json: version is {manifest.get('version')!r}, expected GAME_VERSION {version!r}")
+        if manifest.get("compat_build", manifest.get("version")) != version:
+            fail(f"packs/mechabellum/pack.json: compat_build does not match GAME_VERSION {version!r}")
+
+    ref_manifest = REPO / "packs" / "reference" / "pack.json"
+    if not ref_manifest.is_file():
+        fail("packs/reference/pack.json: missing synthetic reference pack manifest")
+    for name in build_data.CATALOG_SHARDS:
+        shard_path = REPO / "packs" / "reference" / "data" / name
+        if not shard_path.is_file():
+            fail(f"packs/reference/data/{name}: missing required synthetic reference shard")
 
 
 def check_player_hud_assets(fail):
-    """Player HUD JSON assets cover every entity in catalogs/ and resolve every image key."""
+    """Player HUD JSON assets cover every entity in packs/mechabellum/ and resolve every image key."""
     _ensure_mct_path()
     from mct import build_data
 
-    if not (REPO / "catalogs" / "meta.json").is_file():
+    data_dir = REPO / "packs" / "mechabellum" / "data"
+    if not (data_dir / "meta.json").is_file():
         return
-    cat = build_data.load_catalog(REPO / "catalogs")
+    cat = build_data.load_catalog(data_dir)
     web = REPO / "apps" / "mechbench" / "web" / "public" / "player"
 
     def load_web(name):
@@ -352,7 +375,7 @@ def main():
     check_readme_naming(problems.append)
     check_repeated_paragraphs(paths, problems.append)
     check_name_tables(problems.append)
-    check_catalogs(problems.append)
+    check_packs(problems.append)
     check_player_hud_assets(problems.append)
     check_rules_evidence(problems.append)
     check_version_pins(problems.append)

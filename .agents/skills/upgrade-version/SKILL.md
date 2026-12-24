@@ -5,7 +5,7 @@ description: Prepare or perform a Mechabellum version upgrade in mechcore. Compa
 
 # Upgrading to a New Game Version
 
-Follow `AGENTS.md`, `catalogs/README.md`, `docs/README.md`, and `tests/README.md`. Never write five-part game version strings anywhere outside `GAME_VERSION` and `catalogs/meta.json`.
+Follow `AGENTS.md`, `packs/README.md`, `docs/README.md`, and `tests/README.md`. Never write five-part game version strings anywhere outside `GAME_VERSION`, `packs/mechabellum/pack.json`, and `packs/mechabellum/data/meta.json`.
 
 See also the tool skills under `mechcore-tools/skills/`:
 - [decomp](../../../mechcore-tools/skills/decomp/SKILL.md)
@@ -61,12 +61,12 @@ changed files before replacing a same-version dump.
 
 ## Stage 2 — Switch the pin, catalogs and compatibility manifests
 
-1. Record any renamed entity slugs (same native ID, new snake_case name) into `catalogs/aliases.json` and any reinforcement cards removed from the active 1v1 pool whose mechanics remain valid into `catalogs/retired.json`.
+1. Record any renamed entity slugs (same native ID, new snake_case name) into `packs/mechabellum/compat/aliases.json` and any reinforcement cards removed from the active 1v1 pool whose mechanics remain valid into `packs/mechabellum/compat/retired.json`.
 2. Set `GAME_VERSION` to `<new-build>` (single version pin).
 3. Now run `uv run --project mechcore-tools mct decomp rules-anchors --since <old-build>`.
    Its target comes from `GAME_VERSION`. Reread moved anchors on the new build.
 4. Update `mechcore-tools/python/mct/pack/` extractors and `crates/document` / `crates/simulation` catalog structs if new standard-1v1 tables, entity kinds, or semantic fields appeared.
-5. Regenerate and verify the 8 catalog shards under `catalogs/`:
+5. Regenerate and verify the 8 catalog shards under `packs/mechabellum/data/`:
    ```bash
    uv run --project mechcore-tools mct pack catalog
    uv run --project mechcore-tools mct pack catalog --check

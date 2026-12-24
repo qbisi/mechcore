@@ -23,7 +23,7 @@ rustPlatform.buildRustPackage {
       ./Cargo.lock
       ./GAME_VERSION
       ./crates
-      ./catalogs
+      ./packs
       ./scripts/arena
     ];
   };

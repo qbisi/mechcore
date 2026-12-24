@@ -18,7 +18,7 @@ so readers can map each concept to the English name in the code.
 | [`maps.md`](maps.md) | maps | generated |
 
 A generated table is the game's official English and Simplified Chinese
-names, from the build's catalog under [`catalogs/`](../../catalogs/README.md), and
+names, from the build's catalog under [`catalogs/`](../../packs/README.md), and
 `mct pack rules` writes it between its markers;
 `scripts/check/check-docs.py` fails when one is stale. A name the game gives
 is never translated by hand.

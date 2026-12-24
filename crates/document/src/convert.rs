@@ -23,9 +23,15 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// The version a replay's header names: the last component of the game
 /// version `GAME_VERSION` pins, which is how a GRBR carries it (`2324`).
-fn replay_version() -> &'static str {
-    let build = crate::economy::game_build();
-    build.rsplit('.').next().unwrap_or(build)
+fn replay_version() -> String {
+    crate::CompiledCatalog::with_current(|catalog| {
+        catalog
+            .build
+            .rsplit('.')
+            .next()
+            .unwrap_or(&catalog.build)
+            .to_owned()
+    })
 }
 /// Energy tower skill `1`, the only one carrying a next-round supply change.
 const RAPID_SUPPLY_SKILL: i32 = 1;
@@ -81,7 +87,7 @@ pub fn match_from_grbr(grbr: &[u8]) -> Result<Match, String> {
 
     let match_rounds = validate_round_sequence(&record.match_rounds, [&blue, &red])?;
 
-    let catalog = crate::CompiledCatalog::embedded()?;
+    let catalog = crate::CompiledCatalog::active()?;
     let economy = &catalog.economy;
     let has_opening = match_rounds[1] == 1
         && [&blue, &red]
@@ -135,7 +141,7 @@ pub fn match_from_grbr(grbr: &[u8]) -> Result<Match, String> {
         max_round,
         result: None,
         has_opening,
-        game_build: crate::economy::game_build().to_owned(),
+        game_build: catalog.build.clone(),
         map_id: record.info.map_id,
         seed: record.info.system_seed,
         blue: match_side(
