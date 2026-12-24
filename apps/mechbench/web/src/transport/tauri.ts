@@ -1,7 +1,9 @@
 import type {
+  AssetRefJson,
   CatalogJson,
   HostCapabilities,
   LibraryEntry,
+  ModPackAssetsJson,
   RoundTimelinePayload,
   SessionSummary,
 } from '../types/engine';
@@ -29,11 +31,35 @@ interface TauriErrorPayload {
 
 const utf8Decoder = new TextDecoder();
 
+function mimeTypeForPath(path: string): string {
+  const ext = path.split('.').pop()?.toLowerCase();
+  switch (ext) {
+    case 'png':
+      return 'image/png';
+    case 'webp':
+      return 'image/webp';
+    case 'jpg':
+    case 'jpeg':
+      return 'image/jpeg';
+    case 'svg':
+      return 'image/svg+xml';
+    case 'glb':
+      return 'model/gltf-binary';
+    case 'gltf':
+      return 'model/gltf+json';
+    case 'json':
+      return 'application/json';
+    default:
+      return 'application/octet-stream';
+  }
+}
+
 /**
  * Tauri v2 desktop IPC transport delegating directly to `mechbench-tauri`
  * commands backed by `mechbench-core`.
  */
 export class TauriEngineClient implements EngineClient {
+  private readonly assetUrlCache = new Map<string, Promise<string | null>>();
   private async invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
     const internals = window.__TAURI_INTERNALS__;
     if (!internals) {
@@ -61,6 +87,32 @@ export class TauriEngineClient implements EngineClient {
 
   getCatalog(): Promise<CatalogJson> {
     return this.invoke<CatalogJson>('get_catalog');
+  }
+
+  getAssets(): Promise<ModPackAssetsJson | null> {
+    return this.invoke<ModPackAssetsJson | null>('get_assets');
+  }
+
+  resolveAssetUrl(ref: AssetRefJson): Promise<string | null> {
+    const cacheKey = `${ref.pack_id}:${ref.path}`;
+    const existing = this.assetUrlCache.get(cacheKey);
+    if (existing) return existing;
+    const pending = this.invoke<ArrayBuffer | Uint8Array>('read_pack_asset', {
+      packId: ref.pack_id,
+      path: ref.path,
+    })
+      .then((raw) => {
+        const bytes = raw instanceof Uint8Array
+          ? new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength)
+          : new Uint8Array(raw);
+        const copy = new Uint8Array(bytes.byteLength);
+        copy.set(bytes);
+        const blob = new Blob([copy.buffer], { type: mimeTypeForPath(ref.path) });
+        return URL.createObjectURL(blob);
+      })
+      .catch(() => null);
+    this.assetUrlCache.set(cacheKey, pending);
+    return pending;
   }
 
   listLibrary(query?: string, limit = 1500): Promise<LibraryEntry[]> {

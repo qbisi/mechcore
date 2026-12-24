@@ -1,7 +1,9 @@
 import type {
+  AssetRefJson,
   CatalogJson,
   HostCapabilities,
   LibraryEntry,
+  ModPackAssetsJson,
   RoundTimelinePayload,
   SessionSummary,
 } from '../types/engine';
@@ -24,11 +26,13 @@ export class EngineClientError extends Error {
  * Mode-agnostic transport contract implemented identically by:
  *   - HttpEngineClient (local Axum web backend / AGY sidebar debugging)
  *   - TauriEngineClient (desktop Tauri v2 host)
- *   - WasmEngineClient (future static GitHub Pages Web Worker)
+ *   - WasmEngineClient (static GitHub Pages Web Worker)
  */
 export interface EngineClient {
   getCapabilities(): Promise<HostCapabilities>;
   getCatalog(): Promise<CatalogJson>;
+  getAssets(): Promise<ModPackAssetsJson | null>;
+  resolveAssetUrl?(ref: AssetRefJson): Promise<string | null>;
   listLibrary(query?: string, limit?: number): Promise<LibraryEntry[]>;
   listSessions(): Promise<SessionSummary[]>;
   openDocumentBytes(name: string, bytes: Uint8Array, seed?: number): Promise<SessionSummary>;

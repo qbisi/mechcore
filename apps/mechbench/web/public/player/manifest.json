@@ -1,0 +1,688 @@
+{
+  "schema_version": 1,
+  "defaults": {
+    "skills": {
+      "around": {
+        "anim": { "type": "spin", "windup_s": 0.65, "duration_s": 1.7 },
+        "vfx": {
+          "preset": "builtin:ring_slash",
+          "params": { "color": "#ffc46b", "blade_color": "#ffffff", "spark_color": "#ffa13a" }
+        }
+      },
+      "control_beam": {
+        "vfx": {
+          "preset": "builtin:control_beam",
+          "params": {
+            "outer": "#3200ff",
+            "inner": "#9fb6ff",
+            "chain": "#ff00a0",
+            "emitter_glow": "#1cfefc",
+            "width": 1.2,
+            "fade_s": 0.5
+          }
+        }
+      },
+      "direct": {
+        "anim": { "type": "melee_swing", "windup_s": 0.25, "duration_s": 0.6 },
+        "vfx": {
+          "preset": "builtin:melee_arc",
+          "params": { "style": "sparks", "color": "#ff9f43", "life": 0.3 }
+        }
+      },
+      "laser": {
+        "vfx": {
+          "preset": "builtin:beam",
+          "params": { "outer": "#3f78ff", "inner": "#ffffff", "width": 1.8, "fade_s": 0.3 }
+        }
+      },
+      "projectile": {
+        "vfx": {
+          "preset": "builtin:projectile",
+          "params": { "style": "bolt", "color": "#f4f4f4", "trail": 8, "head": 0.6, "width": 0.5 }
+        }
+      },
+      "sweep": {
+        "vfx": {
+          "preset": "builtin:sweep_beam",
+          "params": {
+            "outer": "#bc35ff",
+            "mid": "#f975ff",
+            "inner": "#fff0ff",
+            "beam_outer": "#9933ff",
+            "beam_mid": "#f975ff",
+            "beam_inner": "#ffffff",
+            "shield_color": "#74d8ff",
+            "fade_s": 0.7
+          }
+        }
+      }
+    }
+  },
+  "units": {
+    "abyss": {
+      "model": { "src": "models/25-2002.js", "rig": "builtin:default" },
+      "skills": {
+        "main": {
+          "vfx": {
+            "preset": "builtin:sweep_beam",
+            "params": {
+              "outer": "#bc35ff",
+              "mid": "#f975ff",
+              "inner": "#fff0ff",
+              "beam_outer": "#9933ff",
+              "beam_mid": "#f975ff",
+              "beam_inner": "#ffffff",
+              "shield_color": "#74d8ff",
+              "fade_s": 0.7
+            }
+          }
+        },
+        "swarm_missiles": {
+          "vfx": {
+            "preset": "builtin:projectile",
+            "params": { "style": "missile", "length": 4.1, "width": 1.2, "flame": "#f975ff", "smoke": 1.0 }
+          }
+        }
+      }
+    },
+    "arclight": {
+      "model": { "src": "models/01-12.js", "rig": "builtin:turret" },
+      "skills": {
+        "main": {
+          "vfx": {
+            "preset": "builtin:projectile",
+            "params": {
+              "style": "bolt",
+              "color": "#ff3636",
+              "core": "#ff6000",
+              "tail": "#ffffff",
+              "trail": 40,
+              "head": 1.0,
+              "width": 0.9,
+              "impact_preset": "custom:mechabellum/arc_splash",
+              "impact_fallback": "builtin:explosion_ring",
+              "impact_radius": 7
+            }
+          }
+        }
+      }
+    },
+    "centurion": {
+      "model": { "src": "models/25-2002.js", "rig": "builtin:turret" },
+      "skills": {
+        "dual_wield": {
+          "vfx": {
+            "preset": "builtin:projectile",
+            "params": { "style": "bolt", "color": "#e0b05c", "tail": "#ffffff", "trail": 12, "head": 0.7, "width": 0.6 }
+          }
+        },
+        "homing_missile": {
+          "vfx": {
+            "preset": "builtin:projectile",
+            "params": { "style": "missile", "length": 3.8, "width": 0.95, "flame": "#ff9513", "smoke": 0.9 }
+          }
+        },
+        "main": {
+          "vfx": {
+            "preset": "builtin:projectile",
+            "params": { "style": "bolt", "color": "#c8964a", "tail": "#ffffff", "trail": 14, "head": 0.8, "width": 0.7 }
+          }
+        },
+        "melee_mode": {
+          "vfx": {
+            "preset": "custom:mechabellum/lance_thrust",
+            "fallback": "builtin:melee_arc",
+            "params": { "color": "#ff9513", "core": "#fff2cc", "sparks": "#ffd080", "glow": 3, "life": 0.3 }
+          }
+        }
+      }
+    },
+    "crawler": {
+      "model": { "src": "models/01-12.js", "rig": "builtin:default" },
+      "skills": {
+        "main": {
+          "vfx": {
+            "preset": "builtin:melee_arc",
+            "params": { "style": "sparks", "color": "#ffb648", "glow": 3, "life": 0.3 }
+          }
+        }
+      }
+    },
+    "fang": {
+      "model": { "src": "models/01-12.js", "rig": "builtin:default" },
+      "skills": {
+        "main": {
+          "vfx": {
+            "preset": "builtin:projectile",
+            "params": { "style": "bolt", "color": "#0080ff", "trail": 8, "head": 0.5, "width": 0.4 }
+          }
+        }
+      }
+    },
+    "farseer": {
+      "model": { "src": "models/25-2002.js", "rig": "builtin:turret" },
+      "skills": {
+        "main": {
+          "vfx": {
+            "preset": "builtin:projectile",
+            "params": { "style": "missile", "length": 4.1, "width": 1.2, "flame": "#3c87d8", "smoke": 1.0 }
+          }
+        }
+      }
+    },
+    "fire_badger": {
+      "model": { "src": "models/13-24.js", "rig": "builtin:turret" },
+      "skills": {
+        "main": {
+          "vfx": {
+            "preset": "builtin:projectile",
+            "params": { "style": "flame", "color": "#ff9485", "size": 6 }
+          }
+        }
+      }
+    },
+    "fortress": {
+      "model": { "src": "models/01-12.js", "rig": "builtin:turret" },
+      "skills": {
+        "anti_air_barrage": {
+          "vfx": {
+            "preset": "builtin:projectile",
+            "params": { "style": "missile", "length": 3.2, "width": 0.85, "flame": "#ffd480", "smoke": 0.8 }
+          }
+        },
+        "main": {
+          "vfx": {
+            "preset": "builtin:projectile",
+            "params": { "style": "shell", "color": "#ffd0b0", "sparks": "#ff9898", "head": 1.2, "smoke": 1.0 }
+          }
+        },
+        "rocket_punch": {
+          "vfx": {
+            "preset": "builtin:projectile",
+            "params": { "style": "missile", "length": 4.5, "width": 1.15, "flame": "#ff9a3c", "smoke": 1.1 }
+          }
+        }
+      }
+    },
+    "hacker": {
+      "model": { "src": "models/13-24.js", "rig": "builtin:default" },
+      "skills": {
+        "main": {
+          "vfx": {
+            "preset": "builtin:control_beam",
+            "params": {
+              "outer": "#3200ff",
+              "inner": "#9fb6ff",
+              "chain": "#ff00a0",
+              "emitter_glow": "#1cfefc",
+              "width": 1.2,
+              "fade_s": 0.5
+            }
+          }
+        },
+        "multi_control": {
+          "vfx": {
+            "preset": "builtin:control_beam",
+            "params": {
+              "outer": "#3200ff",
+              "inner": "#9fb6ff",
+              "chain": "#ff00a0",
+              "emitter_glow": "#1cfefc",
+              "width": 1.2,
+              "fade_s": 0.5
+            }
+          }
+        }
+      }
+    },
+    "hound": {
+      "model": { "src": "models/25-2002.js", "rig": "builtin:turret" },
+      "skills": {
+        "incendiary_bomb": {
+          "vfx": {
+            "preset": "builtin:projectile",
+            "params": { "style": "missile", "length": 3.2, "width": 0.8, "flame": "#ff9642", "smoke": 0.8 }
+          }
+        },
+        "main": {
+          "vfx": {
+            "preset": "builtin:projectile",
+            "params": { "style": "missile", "length": 3.6, "width": 0.8, "flame": "#ffdf99", "smoke": 0.8 }
+          }
+        }
+      }
+    },
+    "larva": {
+      "model": {
+        "src": "models/worm.js",
+        "rig": "custom:mechabellum/burrowing_worm",
+        "fallback_rig": "builtin:default",
+        "scale": 0.55
+      },
+      "skills": {
+        "main": {
+          "vfx": {
+            "preset": "custom:mechabellum/sandworm_bite",
+            "fallback": "builtin:melee_arc",
+            "params": { "color": "#32677e", "bite_scale": 0.55, "bite_glow": 2.5, "life": 0.4 }
+          }
+        }
+      },
+      "states": {
+        "burrow": {
+          "underground": {
+            "anim": {
+              "type": "burrow",
+              "params": { "underground": true, "attackMaxDistance": 50, "wakeStep": 2.4, "wakeScale": 0.52 }
+            }
+          }
+        }
+      }
+    },
+    "marksman": {
+      "model": { "src": "models/01-12.js", "rig": "builtin:turret" },
+      "skills": {
+        "main": {
+          "vfx": {
+            "preset": "builtin:projectile",
+            "params": {
+              "style": "bolt",
+              "color": "#5790ff",
+              "trail": 34,
+              "head": 0.9,
+              "width": 0.7,
+              "impact_color": "#5ff2ff",
+              "impact_radius": 3.2,
+              "impact_life": 0.35,
+              "impact_sparks": 6
+            }
+          }
+        }
+      }
+    },
+    "melting_point": {
+      "model": { "src": "models/13-24.js", "rig": "builtin:turret" },
+      "skills": {
+        "electromagnetic_barrage": {
+          "vfx": {
+            "preset": "builtin:projectile",
+            "params": { "style": "missile", "length": 3.2, "width": 0.85, "flame": "#66d9ff", "smoke": 0.8 }
+          }
+        },
+        "energy_diffraction": {
+          "vfx": {
+            "preset": "builtin:beam",
+            "params": { "style": "laser", "outer": "#3f78ff", "inner": "#ffffff", "width": 2.4, "fade_s": 0.3 }
+          }
+        },
+        "main": {
+          "vfx": {
+            "preset": "builtin:beam",
+            "params": { "style": "laser", "outer": "#3f78ff", "inner": "#ffffff", "width": 2.4, "fade_s": 0.3 }
+          }
+        }
+      }
+    },
+    "mountain": {
+      "model": { "src": "models/25-2002.js", "rig": "builtin:turret" },
+      "skills": {
+        "gun_launched_missile": {
+          "vfx": {
+            "preset": "builtin:projectile",
+            "params": { "style": "missile", "length": 4.4, "width": 1.1, "flame": "#ffb347", "smoke": 1.0 }
+          }
+        },
+        "main": {
+          "vfx": {
+            "preset": "builtin:projectile",
+            "params": { "style": "shell", "color": "#ffc06b", "sparks": "#ffac7b", "head": 1.2, "smoke": 1.0 }
+          }
+        },
+        "smoke_bomb": {
+          "vfx": {
+            "preset": "builtin:projectile",
+            "params": { "style": "shell", "color": "#cfd8e3", "sparks": "#9fb0c4", "head": 1.3, "smoke": 1.4 }
+          }
+        }
+      }
+    },
+    "mustang": {
+      "model": { "src": "models/01-12.js", "rig": "builtin:turret" },
+      "skills": {
+        "main": {
+          "vfx": {
+            "preset": "builtin:projectile",
+            "params": { "style": "bolt", "color": "#ff9242", "trail": 10, "head": 0.5, "width": 0.45 }
+          }
+        }
+      }
+    },
+    "overlord": {
+      "model": { "src": "models/01-12.js", "rig": "builtin:default" },
+      "skills": {
+        "main": {
+          "vfx": {
+            "preset": "builtin:projectile",
+            "params": { "style": "missile", "length": 7.8, "width": 1.8, "flame": "#99faff", "smoke": 1.2 }
+          }
+        },
+        "overlord_artillery": {
+          "vfx": {
+            "preset": "builtin:projectile",
+            "params": { "style": "missile", "length": 4.0, "width": 1.0, "flame": "#99faff", "smoke": 0.9 }
+          }
+        }
+      }
+    },
+    "phantom_ray": {
+      "model": { "src": "models/25-2002.js", "rig": "builtin:default" },
+      "skills": {
+        "main": {
+          "vfx": {
+            "preset": "builtin:projectile",
+            "params": { "style": "missile", "length": 3.0, "width": 0.85, "flame": "#ffffff", "smoke": 0.8 }
+          }
+        },
+        "sticky_oil_bomb": {
+          "vfx": {
+            "preset": "builtin:projectile",
+            "params": { "style": "missile", "length": 3.0, "width": 0.85, "flame": "#c8b878", "smoke": 0.8 }
+          }
+        }
+      }
+    },
+    "phoenix": {
+      "model": { "src": "models/01-12.js", "rig": "builtin:default" },
+      "skills": {
+        "main": {
+          "vfx": {
+            "preset": "builtin:projectile",
+            "params": { "style": "bolt", "color": "#ff6950", "tail": "#acf6ff", "trail": 18, "head": 0.9, "width": 0.7 }
+          }
+        }
+      }
+    },
+    "raiden": {
+      "model": { "src": "models/25-2002.js", "rig": "builtin:default" },
+      "skills": {
+        "main": {
+          "vfx": {
+            "preset": "builtin:lightning",
+            "params": { "style": "lightning", "outer": "#3b5ad9", "inner": "#e8f6ff", "end": "#77fffc", "width": 1.8, "fade_s": 0.35 }
+          }
+        }
+      }
+    },
+    "rhino": {
+      "model": { "src": "models/01-12.js", "rig": "builtin:standing" },
+      "skills": {
+        "main": {
+          "vfx": {
+            "preset": "builtin:melee_arc",
+            "params": { "style": "arc", "color": "#ffa236", "core": "#ffffff", "glow": 3, "life": 0.3 }
+          }
+        },
+        "whirlwind": {
+          "anim": { "type": "spin", "windup_s": 0.65, "duration_s": 1.7 },
+          "vfx": {
+            "preset": "custom:mechabellum/whirlwind_blades",
+            "fallback": "builtin:ring_slash",
+            "params": { "color": "#ffc46b", "blade_color": "#ffffff", "spark_color": "#ffa13a", "life": 0.85 }
+          }
+        }
+      }
+    },
+    "sabertooth": {
+      "model": { "src": "models/25-2002.js", "rig": "builtin:turret" },
+      "skills": {
+        "anti_air_missile": {
+          "vfx": {
+            "preset": "builtin:projectile",
+            "params": { "style": "missile", "length": 3.8, "width": 0.95, "flame": "#ffd98a", "smoke": 0.9 }
+          }
+        },
+        "main": {
+          "vfx": {
+            "preset": "builtin:projectile",
+            "params": { "style": "shell", "color": "#ffd0b0", "sparks": "#ff9898", "head": 1.2, "smoke": 1.0 }
+          }
+        },
+        "secondary_armament": {
+          "vfx": {
+            "preset": "builtin:projectile",
+            "params": { "style": "bolt", "color": "#ffcf66", "trail": 10, "head": 0.65, "width": 0.55 }
+          }
+        }
+      }
+    },
+    "sandworm": {
+      "model": {
+        "src": "models/worm.js",
+        "rig": "custom:mechabellum/burrowing_worm",
+        "fallback_rig": "builtin:default",
+        "scale": 1.0
+      },
+      "skills": {
+        "main": {
+          "vfx": {
+            "preset": "custom:mechabellum/sandworm_bite",
+            "fallback": "builtin:melee_arc",
+            "params": { "color": "#32677e", "bite_scale": 1.0, "bite_glow": 4.5, "life": 0.4 }
+          }
+        }
+      },
+      "states": {
+        "burrow": {
+          "underground": {
+            "anim": {
+              "type": "burrow",
+              "params": { "underground": true, "attackMaxDistance": 50, "wakeStep": 4.2, "wakeScale": 1.0 }
+            }
+          }
+        }
+      }
+    },
+    "scorpion": {
+      "model": { "src": "models/13-24.js", "rig": "builtin:turret" },
+      "skills": {
+        "main": {
+          "vfx": {
+            "preset": "builtin:projectile",
+            "params": { "style": "orb", "color": "#99ddff", "ring": "#80ffff", "size": 5 }
+          }
+        }
+      }
+    },
+    "sledgehammer": {
+      "model": { "src": "models/01-12.js", "rig": "builtin:turret" },
+      "skills": {
+        "main": {
+          "vfx": {
+            "preset": "builtin:projectile",
+            "params": {
+              "style": "shell",
+              "color": "#fff999",
+              "sparks": "#ffa368",
+              "head": 0.9,
+              "impact_color": "#ff8a2a",
+              "impact_radius": 5,
+              "impact_life": 0.55,
+              "impact_smoke": 4.5,
+              "impact_sparks": 10
+            }
+          }
+        }
+      }
+    },
+    "steel_ball": {
+      "model": { "src": "models/13-24.js", "rig": "builtin:default" },
+      "skills": {
+        "main": {
+          "vfx": {
+            "preset": "builtin:beam",
+            "params": { "style": "laser", "outer": "#ffffff", "inner": "#ffffff", "width": 1.0, "fade_s": 0.15 }
+          }
+        }
+      }
+    },
+    "stormcaller": {
+      "model": { "src": "models/01-12.js", "rig": "builtin:default" },
+      "skills": {
+        "main": {
+          "vfx": {
+            "preset": "builtin:projectile",
+            "params": { "style": "missile", "length": 6.5, "width": 1.3, "flame": "#ffd9ba", "smoke": 1.6 }
+          }
+        }
+      }
+    },
+    "tarantula": {
+      "model": { "src": "models/25-2002.js", "rig": "builtin:turret" },
+      "skills": {
+        "main": {
+          "vfx": {
+            "preset": "builtin:projectile",
+            "params": { "style": "bolt", "color": "#ff6a31", "core": "#ffa900", "trail": 12, "head": 0.9, "width": 0.8 }
+          }
+        }
+      }
+    },
+    "typhoon": {
+      "model": { "src": "models/13-24.js", "rig": "builtin:turret" },
+      "skills": {
+        "air_defense_mark": {
+          "vfx": {
+            "preset": "builtin:projectile",
+            "params": { "style": "missile", "length": 3.6, "width": 0.9, "flame": "#66d9ff", "smoke": 0.85 }
+          }
+        },
+        "main": {
+          "vfx": {
+            "preset": "builtin:projectile",
+            "params": { "style": "shell", "color": "#ffc06b", "sparks": "#ffac7b", "head": 0.8 }
+          }
+        }
+      }
+    },
+    "void_eye": {
+      "model": { "src": "models/25-2002.js", "rig": "builtin:default" },
+      "skills": {
+        "main": {
+          "vfx": {
+            "preset": "builtin:projectile",
+            "params": { "style": "bolt", "color": "#5790ff", "tail": "#bc35ff", "trail": 16, "head": 0.6, "width": 0.6 }
+          }
+        }
+      }
+    },
+    "vortex": {
+      "model": { "src": "models/25-2002.js", "rig": "builtin:default" },
+      "skills": {
+        "main": {
+          "vfx": {
+            "preset": "builtin:lightning",
+            "params": { "style": "lightning", "outer": "#6d83dd", "inner": "#e8f6ff", "end": "#77fffc", "width": 1.0, "fade_s": 0.25 }
+          }
+        }
+      }
+    },
+    "vulcan": {
+      "model": { "src": "models/01-12.js", "rig": "builtin:turret" },
+      "skills": {
+        "incendiary_bomb": {
+          "vfx": {
+            "preset": "builtin:projectile",
+            "params": { "style": "missile", "length": 3.4, "width": 0.9, "flame": "#ff9642", "smoke": 0.9 }
+          }
+        },
+        "main": {
+          "vfx": {
+            "preset": "custom:mechabellum/vulcan_dual_flame",
+            "fallback": "builtin:projectile",
+            "params": { "style": "flame", "color": "#ff8a3c", "size": 8, "afterglow_s": 0.15, "lookback_s": 0.3 }
+          }
+        },
+        "sticky_oil_bomb": {
+          "vfx": {
+            "preset": "builtin:projectile",
+            "params": { "style": "missile", "length": 3.4, "width": 0.9, "flame": "#c8b878", "smoke": 0.9 }
+          }
+        }
+      }
+    },
+    "war_factory": {
+      "model": { "src": "models/13-24.js", "rig": "builtin:default" },
+      "skills": {
+        "main": {
+          "vfx": {
+            "preset": "builtin:projectile",
+            "params": { "style": "shell", "color": "#dff0ff", "sparks": "#99d3ff", "head": 1.4, "smoke": 1.6 }
+          }
+        }
+      }
+    },
+    "wasp": {
+      "model": { "src": "models/01-12.js", "rig": "builtin:default" },
+      "skills": {
+        "main": {
+          "vfx": {
+            "preset": "builtin:projectile",
+            "params": {
+              "style": "bolt",
+              "color": "#ffd84e",
+              "trail": 7,
+              "head": 0.55,
+              "width": 0.45,
+              "impact_color": "#ffcf40",
+              "impact_radius": 2.0,
+              "impact_life": 0.3,
+              "impact_sparks": 4
+            }
+          }
+        }
+      }
+    },
+    "wraith": {
+      "model": { "src": "models/13-24.js", "rig": "builtin:default" },
+      "skills": {
+        "main": {
+          "vfx": {
+            "preset": "builtin:projectile",
+            "params": { "style": "orb", "color": "#c9c8ff", "ring": "#fffae8", "size": 3 }
+          }
+        }
+      }
+    }
+  },
+  "buildings": {
+    "anti_armor_turret": {
+      "vfx": {
+        "preset": "builtin:projectile",
+        "params": {
+          "style": "bolt",
+          "color": "#ff9b3d",
+          "trail": 12,
+          "head": 1.3,
+          "width": 1.1,
+          "impact_color": "#ff7a2a",
+          "impact_radius": 4.5,
+          "impact_life": 0.6,
+          "impact_smoke": 4,
+          "impact_sparks": 10
+        }
+      }
+    },
+    "energy_tower": {
+      "vfx": {
+        "preset": "builtin:projectile",
+        "params": { "style": "bolt", "color": "#6ff0ff", "trail": 14, "head": 1.1, "width": 0.9 }
+      }
+    },
+    "rapid_fire_turret": {
+      "vfx": {
+        "preset": "builtin:projectile",
+        "params": { "style": "bolt", "color": "#ffd36b", "trail": 10, "head": 0.45, "width": 0.4 }
+      }
+    }
+  }
+}

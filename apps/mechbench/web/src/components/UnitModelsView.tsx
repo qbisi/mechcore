@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useI18n } from '../i18n';
-import type { PlayerAssetsBundle, UnitCodexEntry } from '../player/assets';
+import {
+  resolveI18nField,
+  resolveI18nTechField,
+  type PlayerAssetsBundle,
+  type UnitCodexEntry,
+} from '../player/assets';
 import type { CatalogJson, CatalogUnit } from '../types/engine';
 import { FormationGrid } from './FormationGrid';
 
@@ -195,17 +200,20 @@ export function UnitModelsView({ catalog, assets, active }: UnitModelsViewProps)
     const rosterUnits = assets?.roster?.units ?? {};
     const rosterImages = assets?.roster?.images ?? {};
     const codexUnits = assets?.codex?.units ?? {};
+    const i18n = assets?.i18n;
     return Object.entries(catalog.units ?? {})
       .filter(([, spec]) => spec.deployable !== false)
       .map(([kind, spec]) => {
         const panelUnit = rosterUnits[kind];
         const portraitSrc = panelUnit?.portrait ? rosterImages[panelUnit.portrait] ?? null : null;
         const codex = codexUnits[kind] ?? null;
+        const en = resolveI18nField(i18n, 'en', 'units', kind, 'name') ?? spec.localization?.en ?? panelUnit?.name ?? kind;
+        const zh = resolveI18nField(i18n, 'zh', 'units', kind, 'name') ?? spec.localization?.zh ?? en;
         return {
           kind,
           spec,
-          en: spec.localization?.en ?? panelUnit?.name ?? kind,
-          zh: spec.localization?.zh ?? spec.localization?.en ?? panelUnit?.name ?? kind,
+          en,
+          zh,
           sort: codex?.sort ?? spec.id,
           codex,
           portraitSrc,
@@ -326,11 +334,13 @@ export function UnitModelsView({ catalog, assets, active }: UnitModelsViewProps)
         const panelTech = rosterTechs[String(tech.id)];
         const codexTech = codexTechs[String(tech.id)];
         const iconSrc = panelTech?.icon ? rosterImages[panelTech.icon] ?? null : null;
+        const en = resolveI18nTechField(assets?.i18n, 'en', selected.kind, slug, 'name') ?? tech.localization?.en ?? tech.name;
+        const zh = resolveI18nTechField(assets?.i18n, 'zh', selected.kind, slug, 'name') ?? tech.localization?.zh ?? en;
         return {
           slug,
           id: tech.id,
-          en: tech.localization?.en ?? tech.name,
-          zh: tech.localization?.zh ?? tech.localization?.en ?? tech.name,
+          en,
+          zh,
           supply: tech.supply,
           effectEn: codexTech?.effect?.en ?? panelTech?.effect ?? '',
           effectZh: codexTech?.effect?.zh ?? panelTech?.effect ?? '',

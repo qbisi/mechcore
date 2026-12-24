@@ -58,6 +58,7 @@
 - **元数据与目录查询**：
   - `catalog()` / `simulation_catalog()` / `game_build()` / `pack_info() -> PackInfo`（返回 `id`、`version`、`compat_build` 与内容指纹 `fingerprint`）；
   - `export_catalog_json(build: Option<&str>)`：校验可选 `build` 后导出当前数据包的无损 JSON 静态目录；
+  - `has_assets()` / `load_assets()` / `export_assets_json()` / `with_loaded_assets(LoadedAssets)` / `serialize_loaded_assets_json(&LoadedAssets)`：按需只读加载、叠层合并、重定基校验并导出当前 `ModPack` 的 `assets/manifest.json` 与 `assets/i18n/`（无宿主绝对路径泄漏；纯仿真加载不触发资产文件 I/O，也不影响 `fingerprint`）；
   - `scope(f)`：在当前线程为 `mechcore-document` 的 serde 与辅助调用绑定该数据包的 RAII 作用域（Rayon 并行模拟工作线程一律显式传递 `&SimulationCatalog`，不依赖线程局部状态）。
 - **门面方法**：
   - 文档与投影：`parse_layout`、`fight_to_json`、`project_match`、`require_build`；

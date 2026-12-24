@@ -30,6 +30,14 @@ pub use engine::{MechEngine, PackInfo};
 pub use error::{Error, ErrorKind, Result};
 pub use mechcore_document::{
     CompiledCatalog, Fight, Layout, ModPack, PackKind, PackManifest,
+    assets::{
+        self, ASSETS_SCHEMA_VERSION, AnimSpec, AssetBundleKind, AssetBundleRef, AssetLayerInput,
+        AssetRef, AssetsManifest, BuffVisualSpec, BuildingVisualSpec, DefaultsVisualSpec,
+        I18nCatalog, I18nDomain, I18nEntry, I18nField, I18nLocaleTable, IconVisualSpec,
+        LoadedAssets, ModelRef, ModifierVisualSpec, SkillBindingVisual, SkillVisualSpec,
+        TechVisualSpec, UnitVisualSpec, VfxRef, interpolate_template, interpolate_template_value,
+        interpolate_template_with, prettify_key,
+    },
     r#match::{Action, Match, MatchFormat, TurnActions},
     rules::{
         self, BoardGeometry, ShopPrice, SideDeployer, battle_skill_area_legal,

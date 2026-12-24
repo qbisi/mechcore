@@ -1,7 +1,9 @@
 import type {
+  AssetRefJson,
   CatalogJson,
   HostCapabilities,
   LibraryEntry,
+  ModPackAssetsJson,
   RoundTimelinePayload,
   SessionSummary,
 } from '../types/engine';
@@ -50,6 +52,22 @@ export class HttpEngineClient implements EngineClient {
 
   getCatalog(): Promise<CatalogJson> {
     return this.requestJson<CatalogJson>('/api/catalog');
+  }
+
+  getAssets(): Promise<ModPackAssetsJson | null> {
+    return this.requestJson<ModPackAssetsJson | null>('/api/assets');
+  }
+
+  resolveAssetUrl(ref: AssetRefJson): Promise<string | null> {
+    const encodedPath = ref.path
+      .split('/')
+      .filter(Boolean)
+      .map(encodeURIComponent)
+      .join('/');
+    if (!encodedPath) return Promise.resolve(null);
+    return Promise.resolve(
+      `${this.baseUrl}/api/assets/files/${encodeURIComponent(ref.pack_id)}/${encodedPath}`,
+    );
   }
 
   async listLibrary(query?: string, limit = 1500): Promise<LibraryEntry[]> {

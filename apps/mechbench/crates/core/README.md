@@ -8,8 +8,9 @@ This crate owns
 - transport-neutral session storage (`SessionStore`), bounded pre-serialized
   `Timeline` caching, and on-demand round computation (`session`), and
 - behind the default `native` Cargo feature (`mechcore-engine/parallel`):
-  `WorkbenchService`, background round compute workers, and safe read-only
-  library directory scanning (`library`).
+  `WorkbenchService`, opt-in `ModPack` visual/i18n asset JSON export and
+  fail-closed declared pack asset file reading, background round compute
+  workers, and safe read-only library directory scanning (`library`).
 
 [apps/mechbench/README.md](../../README.md),
 [engine.md](../../../../docs/spec/engine/engine.md), and

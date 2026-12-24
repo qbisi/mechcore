@@ -4,7 +4,7 @@ import { ReplayDrawer } from './components/ReplayDrawer';
 import { ReplayPlayerStage } from './components/ReplayPlayerStage';
 import { UnitModelsView } from './components/UnitModelsView';
 import { I18nProvider, useI18n } from './i18n';
-import { loadPlayerAssets, type PlayerAssetsBundle } from './player/assets';
+import { hydratePlayerAssets, loadRawPlayerAssets, type PlayerAssetsBundle } from './player/assets';
 import {
   createEngineClient,
   EngineClientContext,
@@ -15,18 +15,24 @@ import type {
   CatalogJson,
   HostCapabilities,
   LibraryEntry,
+  ModPackAssetsJson,
   SessionSummary,
 } from './types/engine';
 
 function WorkbenchApp() {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const client = useEngineClient();
   const [activeTab, setActiveTab] = useState<TopTab>('player');
   const [drawerOpen, setDrawerOpen] = useState(true);
 
   const [capabilities, setCapabilities] = useState<HostCapabilities | null>(null);
   const [catalog, setCatalog] = useState<CatalogJson | null>(null);
-  const [assets, setAssets] = useState<PlayerAssetsBundle | null>(null);
+  const [packAssets, setPackAssets] = useState<ModPackAssetsJson | null>(null);
+  const [baseAssets, setBaseAssets] = useState<PlayerAssetsBundle | null>(null);
+  const assets = useMemo(
+    () => (baseAssets ? hydratePlayerAssets(baseAssets, catalog, { packAssets, locale }) : null),
+    [baseAssets, catalog, packAssets, locale],
+  );
 
   const [library, setLibrary] = useState<LibraryEntry[]>([]);
   const [search, setSearch] = useState('');
@@ -46,21 +52,40 @@ function WorkbenchApp() {
     let cancelled = false;
     (async () => {
       try {
-        const [caps, openSessions, cat] = await Promise.all([
+        let assetsLoadError: string | null = null;
+        const [caps, openSessions, cat, modPackAssets] = await Promise.all([
           client.getCapabilities(),
           client.listSessions(),
           client.getCatalog(),
+          client.getAssets().catch((err) => {
+            assetsLoadError =
+              err instanceof EngineClientError
+                ? `${err.kind}: ${err.message}`
+                : err instanceof Error
+                  ? err.message
+                  : String(err);
+            return null;
+          }),
         ]);
         if (cancelled) return;
         setCapabilities(caps);
         setCatalog(cat);
+        setPackAssets(modPackAssets);
+        if (assetsLoadError) {
+          setError(assetsLoadError);
+        }
         setSessions(openSessions);
         if (openSessions.length > 0) {
           setActiveSessionId(openSessions[0].id);
         }
-        const loadedAssets = await loadPlayerAssets(cat);
+        const loadedAssets = await loadRawPlayerAssets({
+          packAssets: modPackAssets,
+          resolveAssetUrl: client.resolveAssetUrl
+            ? (ref) => client.resolveAssetUrl!(ref)
+            : undefined,
+        });
         if (cancelled) return;
-        setAssets(loadedAssets);
+        setBaseAssets(loadedAssets);
 
         // Optional `?replay=<entry>` deep-link (e.g. sharing a qbisi/mechcore-replay match).
         const requestedReplay = new URLSearchParams(window.location.search).get('replay')?.trim();
@@ -255,7 +280,7 @@ function WorkbenchApp() {
           <section className="player-stage-pane" aria-label={t.player.stageAria}>
             {activeSession && assets ? (
               <ReplayPlayerStage
-                key={activeSession.id}
+                key={`${activeSession.id}:${locale}`}
                 session={activeSession}
                 assets={assets}
                 active={activeTab === 'player'}

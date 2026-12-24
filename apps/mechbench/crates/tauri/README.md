@@ -6,8 +6,8 @@ workbench.
 This binary crate owns
 
 - native application window lifecycle and Tauri v2 command bindings delegating
-  all session, timeline, catalog, and library calls directly to in-process
-  `mechbench-core::WorkbenchService`,
+  all session, timeline, catalog, `ModPack` assets, and library calls directly
+  to in-process `mechbench-core::WorkbenchService`,
 - raw binary IPC delivery of pre-serialized `Timeline` payloads without opening
   any local HTTP ports, and
 - native OS file and folder picker dialogs (`tauri-plugin-dialog`) for loading

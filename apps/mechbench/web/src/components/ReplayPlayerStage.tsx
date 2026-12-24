@@ -16,6 +16,7 @@ interface StageWindow extends Window {
       rounds: Array<{ index: number; round: number }>;
       initial: Timeline;
     };
+    assetsManifest?: PlayerAssetsBundle['manifest'];
     rosterAssets: PlayerAssetsBundle['roster'];
     arsenalAssets: PlayerAssetsBundle['arsenal'];
     towerAssets: PlayerAssetsBundle['towers'];
@@ -136,6 +137,7 @@ export function ReplayPlayerStage({
         rounds: session.rounds.map((r) => ({ index: r.index, round: r.round })),
         initial: initialTimeline,
       },
+      assetsManifest: assets.manifest,
       rosterAssets: assets.roster,
       arsenalAssets: assets.arsenal,
       towerAssets: assets.towers,

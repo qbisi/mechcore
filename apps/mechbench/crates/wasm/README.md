@@ -6,8 +6,9 @@ entirely inside a browser Dedicated Web Worker.
 This crate owns
 
 - the `wasm-bindgen` JavaScript entrypoint (`MechbenchWasmEngine`) exposing
-  catalog export, session creation/management, and round timeline computation
-  for static web deployments, and
+  catalog export, validated in-memory `ModPack` assets JSON loading/export,
+  session creation/management, and round timeline computation for static web
+  deployments, and
 - thin single-threaded delegation to `mechbench-core::session::SessionStore`
   compiled with `default-features = false` (no Rayon threads, no Parquet/C
   archive libraries, and no OS filesystem access).

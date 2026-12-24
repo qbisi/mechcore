@@ -1,7 +1,9 @@
 import type {
+  AssetRefJson,
   CatalogJson,
   HostCapabilities,
   LibraryEntry,
+  ModPackAssetsJson,
   RoundTimelinePayload,
   SessionSummary,
 } from '../types/engine';
@@ -32,11 +34,11 @@ const utf8Decoder = new TextDecoder();
  */
 export class WasmEngineClient implements EngineClient {
   private worker: Worker | null = null;
-  private readyPromise: Promise<string> | null = null;
+  private readyPromise: Promise<{ game_build: string; has_pack_assets: boolean }> | null = null;
   private nextRequestId = 1;
   private readonly pending = new Map<number, PendingCall>();
 
-  private ensureWorker(): Promise<string> {
+  private ensureWorker(): Promise<{ game_build: string; has_pack_assets: boolean }> {
     if (this.readyPromise) return this.readyPromise;
     const worker = new Worker(new URL('./wasm.worker.ts', import.meta.url), {
       type: 'module',
@@ -71,12 +73,12 @@ export class WasmEngineClient implements EngineClient {
     const wasmJsUrl = new URL('./wasm/mechbench_wasm.js', window.location.href).href;
     const wasmBinaryUrl = new URL('./wasm/mechbench_wasm_bg.wasm', window.location.href).href;
     const packBaseUrl = new URL('./pack/', window.location.href).href;
-    this.readyPromise = this.callWorker<{ game_build: string }>({
+    this.readyPromise = this.callWorker<{ game_build: string; has_pack_assets: boolean }>({
       type: 'init',
       wasmJsUrl,
       wasmBinaryUrl,
       packBaseUrl,
-    }).then((res) => res.game_build);
+    });
     return this.readyPromise;
   }
 
@@ -108,10 +110,11 @@ export class WasmEngineClient implements EngineClient {
   }
 
   async getCapabilities(): Promise<HostCapabilities> {
-    const gameBuild = await this.ensureWorker();
+    const { game_build, has_pack_assets } = await this.ensureWorker();
     return {
       mode: 'wasm',
-      game_build: gameBuild,
+      game_build,
+      has_pack_assets,
       local_library: true,
       native_file_dialog: false,
     };
@@ -119,6 +122,16 @@ export class WasmEngineClient implements EngineClient {
 
   getCatalog(): Promise<CatalogJson> {
     return this.request<CatalogJson>({ type: 'getCatalog' });
+  }
+
+  getAssets(): Promise<ModPackAssetsJson | null> {
+    return this.request<ModPackAssetsJson | null>({ type: 'getAssets' });
+  }
+
+  resolveAssetUrl(ref: AssetRefJson): Promise<string | null> {
+    const clean = ref.path.replace(/^\/+/, '');
+    if (!clean) return Promise.resolve(null);
+    return Promise.resolve(new URL(`./pack/${clean}`, window.location.href).href);
   }
 
   listLibrary(query?: string, limit = 200): Promise<LibraryEntry[]> {
