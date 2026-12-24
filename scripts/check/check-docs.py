@@ -380,6 +380,50 @@ def check_reference_pack(fail, root=REPO):
                     f"expected manifest compat_build {compat_build!r}"
                 )
 
+    assets_manifest_rel = manifest.get("assets_manifest")
+    if assets_manifest_rel is not None:
+        if not isinstance(assets_manifest_rel, str) or not assets_manifest_rel.strip():
+            fail("packs/reference/pack.json: assets_manifest must be a non-empty relative path string")
+            return
+        assets_manifest_path = ref_dir / assets_manifest_rel
+        if not assets_manifest_path.is_file():
+            fail(f"packs/reference/{assets_manifest_rel}: missing declared assets manifest")
+            return
+        try:
+            assets_manifest = json.loads(assets_manifest_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            fail(f"packs/reference/{assets_manifest_rel}: invalid JSON ({exc})")
+            return
+        if not isinstance(assets_manifest, dict):
+            fail(f"packs/reference/{assets_manifest_rel}: assets manifest must be a JSON object")
+            return
+        if assets_manifest.get("schema_version") != 1:
+            fail(
+                f"packs/reference/{assets_manifest_rel}: schema_version is "
+                f"{assets_manifest.get('schema_version')!r}, expected 1"
+            )
+        i18n_map = assets_manifest.get("i18n")
+        if i18n_map is not None:
+            if not isinstance(i18n_map, dict):
+                fail(f"packs/reference/{assets_manifest_rel}: i18n must be a JSON object")
+            else:
+                manifest_dir = assets_manifest_path.parent
+                for locale, rel_path in i18n_map.items():
+                    if not isinstance(rel_path, str) or not rel_path.strip():
+                        fail(f"packs/reference/{assets_manifest_rel}: i18n.{locale} must be a relative path")
+                        continue
+                    locale_path = manifest_dir / rel_path
+                    if not locale_path.is_file():
+                        fail(f"packs/reference/{assets_manifest_rel}: missing i18n.{locale} file {rel_path}")
+                        continue
+                    try:
+                        locale_data = json.loads(locale_path.read_text(encoding="utf-8"))
+                    except json.JSONDecodeError as exc:
+                        fail(f"{locale_path.relative_to(root)}: invalid JSON ({exc})")
+                        continue
+                    if not isinstance(locale_data, dict):
+                        fail(f"{locale_path.relative_to(root)}: i18n table must be a JSON object")
+
 
 def check_name_tables(fail, root=REPO, skipped=None):
     """The name tables of docs/terminology/ match packs/mechabellum/ (optional commercial check)."""

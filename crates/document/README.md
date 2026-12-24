@@ -7,8 +7,8 @@ This crate owns
 
 - runtime `ModPack` loading, RFC 7396 overlay merging (including `assets/`
   visual and localization manifests with source-pack path rebasing), `blake3`
-  catalog fingerprinting, and compiled catalog schemas (`pack`, `build_catalog`,
-  `compiled_catalog`, `catalog`),
+  catalog fingerprinting, and compiled catalog schemas (`pack`, `assets`,
+  `build_catalog`, `compiled_catalog`, `catalog`),
 - the five document formats—`layout`, `fight`, `state`, `action`, and
   `match`—with canonical serialization, structural diffing, and static
   cross-version migration (`layout`, `fight`, `state`, `match`, `diff`,
