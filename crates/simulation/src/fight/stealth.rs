@@ -154,7 +154,7 @@ impl Simulation {
             if self.stealth.pending.contains(&unit) {
                 continue;
             }
-            if rvo::fpoint_greater_than(time, source.duration_q32) {
+            if fpoint_greater_than(time, source.duration_q32) {
                 self.end_stealth(unit);
             } else if let Some((_, time)) = self.stealth.owners.get_mut(&unit) {
                 *time = time.saturating_add(NATIVE_LOGIC_DELTA_Q32);

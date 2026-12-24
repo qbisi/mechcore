@@ -131,7 +131,7 @@ impl Simulation {
         let c = self.distance_2d(source_last, target_first);
         let d = self.distance_2d(source_last, target_last);
         let nearest = [b, c, d].into_iter().fold(a, |nearest, distance| {
-            if rvo::fpoint_less_than(distance, nearest) {
+            if fpoint_less_than(distance, nearest) {
                 distance
             } else {
                 nearest
@@ -568,7 +568,7 @@ impl Simulation {
             .groups
             .get_mut(&group)
             .expect("a group held");
-        if rvo::fpoint_less_than(to_first, to_last) {
+        if fpoint_less_than(to_first, to_last) {
             members.insert(0, unit);
         } else {
             members.push(unit);

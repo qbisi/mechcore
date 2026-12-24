@@ -5,11 +5,13 @@
 //! what they do.
 
 use mechcore_document::build_catalog::{BuildCatalog, ContraptionSpec, MissileBuffRow};
-use mechcore_document::fixed::{LOGIC_DELTA_RAW, Q32_ONE};
+use mechcore_document::fixed::Q32_ONE;
 use mechcore_document::{NativeFormation, Placement};
 
 use crate::{
-    Error, Result, modifier::ContraptionRates, rules::SPACE_UNITS_PER_METER_SCALE as SPACE,
+    Error, Result,
+    modifier::{ContraptionRates, fixed_to_space},
+    rules::SPACE_UNITS_PER_METER_SCALE as SPACE,
 };
 
 #[derive(Debug, Clone)]
@@ -579,11 +581,6 @@ impl InterceptNumbers {
     }
 }
 
-/// An `FPoint` raw length in space units.
-fn fixed_to_space(raw: i64) -> i64 {
-    i64::try_from((i128::from(raw) * i128::from(SPACE)) >> 32).unwrap_or(i64::MAX)
-}
-
 /// A whole number of points times an `FPoint` rate, truncated as the build casts
 /// the product back to an integer: `attackNum × 0.3` is 18149, not 18150,
 /// because the rate the build stores is a hair under 0.3.
@@ -604,8 +601,12 @@ fn raised(points: i64, rate_raw: i64) -> i64 {
 /// A time in seconds as whole ticks, `(int)(time / LogicDeltaTime)` in `FPoint`
 /// division: 0.1 s is two ticks.
 fn ticks(seconds_raw: i64) -> Result<u32> {
-    let quotient = (i128::from(seconds_raw) << 32) / i128::from(LOGIC_DELTA_RAW);
-    u32::try_from(quotient >> 32).map_err(|_| {
+    let whole = super::commander_skills::ticks(seconds_raw).map_err(|_| {
+        Error::new(format!(
+            "an interceptor time of {seconds_raw} is not a tick count"
+        ))
+    })?;
+    u32::try_from(whole).map_err(|_| {
         Error::new(format!(
             "an interceptor time of {seconds_raw} is not a tick count"
         ))

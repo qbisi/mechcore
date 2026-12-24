@@ -1,6 +1,6 @@
 pub(crate) use mechcore_document::fixed::{
-    clamp_magnitude_q32_raw, fpcs_sqrt_fastest, fpoint_less_or_equal, native_q32_magnitude,
-    q32_div, q32_mul,
+    clamp_magnitude_q32_raw, fpcs_sqrt_fastest, fpoint_less_or_equal, fpoint_less_than,
+    native_q32_magnitude, q32_div, q32_mul, q32_raw_mul,
 };
 
 use super::*;
@@ -19,7 +19,7 @@ pub(in crate::fight) fn native_time_units_to_steps(time_units: u64) -> u64 {
 }
 
 /// Native time units as Q32.32 seconds, the fraction truncated.
-pub(in crate::fight) fn time_units_to_seconds_q32(time_units: u64) -> i64 {
+pub(crate) fn time_units_to_seconds_q32(time_units: u64) -> i64 {
     i64::try_from((u128::from(time_units) << 32) / u128::from(TIME_UNITS_PER_SECOND))
         .unwrap_or(i64::MAX)
 }
@@ -92,7 +92,7 @@ pub(in crate::fight) fn rotate_towards_q32_unwrapped(
 ) -> i64 {
     // FightTransform.RotateTo returns before changing rotation when the
     // converted angle compares equal under FPoint's tolerance.
-    if super::rvo::fpoint_equal(current, target) {
+    if fpoint_equal(current, target) {
         return current;
     }
     let full = 360_i64 << 32;
@@ -100,12 +100,12 @@ pub(in crate::fight) fn rotate_towards_q32_unwrapped(
     let current = current.rem_euclid(full);
     let target = target.rem_euclid(full);
     let mut delta = (target - current).rem_euclid(full);
-    if super::rvo::fpoint_less_than(half, delta) {
+    if fpoint_less_than(half, delta) {
         delta -= full;
     }
     // RotateLeft/RotateRight use FPoint.Min(distance, rotateDelta), whose
     // equal-within-tolerance branch returns the second argument.
-    let turn = super::rvo::fpoint_min(delta.abs(), maximum);
+    let turn = fpoint_min(delta.abs(), maximum);
     current + if delta < 0 { -turn } else { turn }
 }
 
@@ -146,7 +146,7 @@ pub(in crate::fight) fn line_overlaps_circle_q32(
         }
     };
     let reach = radius_q32.saturating_add(width_q32 / 2);
-    rvo::fpoint_less_than(distance_sq, q32_mul(reach, reach))
+    fpoint_less_than(distance_sq, q32_mul(reach, reach))
 }
 
 #[cfg(test)]
@@ -168,7 +168,7 @@ pub(in crate::fight) fn q32_distance_within(
     dx.saturating_mul(dx).saturating_add(dz.saturating_mul(dz)) <= bound.saturating_mul(bound)
 }
 
-pub(in crate::fight) fn space_to_q32(value: i64) -> i64 {
+pub(crate) fn space_to_q32(value: i64) -> i64 {
     // Map coordinates and attack ranges fit in the integer half of Q32.32.
     // Keep the wider calculation for outliers, including saturated ranges.
     if let Some(scaled) = value.checked_mul(Q32_ONE) {
@@ -188,17 +188,45 @@ pub(in crate::fight) fn q32_to_space_rounded(value: i64) -> i64 {
     i64::try_from(rounded).unwrap_or(if rounded < 0 { i64::MIN } else { i64::MAX })
 }
 
-/// `FPoint.Min`: the smaller, except that a smaller one within 43 raw of
-/// the other answers the other.
-pub(in crate::fight) fn fpoint_min(left: i64, right: i64) -> i64 {
-    const NAN: i64 = i64::MIN + 1;
-    if left == NAN || right == NAN || left >= right {
-        return right;
-    }
-    if right.saturating_sub(left) <= 43 {
-        right
+/// `FPoint.op_Equality`: within 43 raw either way, false against the sentinel.
+#[allow(
+    clippy::cast_sign_loss,
+    reason = "the unsigned comparison reproduces the build's tolerance test"
+)]
+pub(in crate::fight) fn fpoint_equal(left: i64, right: i64) -> bool {
+    const SENTINEL: i64 = i64::MIN + 1;
+    left != SENTINEL && right != SENTINEL && (left.wrapping_sub(right).wrapping_add(43) as u64) < 87
+}
+
+/// `FPoint.op_GreaterThan`: the same 43-raw tolerance, the other way.
+pub(in crate::fight) fn fpoint_greater_than(left: i64, right: i64) -> bool {
+    fpoint_less_than(right, left)
+}
+
+/// `FPoint.op_GreaterThanOrEqual`: true within 43 raw below, false against
+/// the sentinel.
+pub(in crate::fight) fn fpoint_greater_or_equal(left: i64, right: i64) -> bool {
+    const SENTINEL: i64 = i64::MIN + 1;
+    left != SENTINEL && right != SENTINEL && !fpoint_less_than(left, right)
+}
+
+/// Native `FPoint.Min` and `FPoint.Max` delegate to the tolerant comparison
+/// above and return their second argument when the operands compare equal.
+/// Preserve that argument-order tie behaviour: quadtree bounds and branch
+/// radii feed their result back into later center and reach calculations.
+pub(in crate::fight) fn fpoint_min(first: i64, second: i64) -> i64 {
+    if fpoint_less_than(first, second) {
+        first
     } else {
-        left
+        second
+    }
+}
+
+pub(in crate::fight) fn fpoint_max(first: i64, second: i64) -> i64 {
+    if fpoint_less_than(second, first) {
+        first
+    } else {
+        second
     }
 }
 
@@ -453,11 +481,11 @@ pub(in crate::fight) fn direction_mdeg_q32_raw(dx: i64, dz: i64) -> i64 {
 /// comparisons, so an angle down to -43 raw remains negative rather than
 /// becoming a positive distance around the circle.
 pub(in crate::fight) fn calculate_angle_q32(rotation: i64, dx: i64, dz: i64) -> (i64, bool) {
-    if rvo::fpoint_equal(dx, 0) && rvo::fpoint_equal(dz, 0) {
+    if fpoint_equal(dx, 0) && fpoint_equal(dz, 0) {
         return (0, false);
     }
     let delta = clamp_rotation(direction_degrees_q32_raw(dx, dz).saturating_sub(rotation));
-    let left = rvo::fpoint_greater_than(delta, 180_i64 << 32);
+    let left = fpoint_greater_than(delta, 180_i64 << 32);
     (
         if left {
             (360_i64 << 32).saturating_sub(delta)
@@ -473,8 +501,7 @@ pub(in crate::fight) fn calculate_angle_q32(rotation: i64, dx: i64, dz: i64) -> 
 /// target stands on its own position keeps its facing. The vector's
 /// components use `FPoint` equality, as `FVector3.op_Equality` does.
 pub(in crate::fight) fn turn_direction_q32(dx: i64, dz: i64) -> Option<i64> {
-    (!rvo::fpoint_equal(dx, 0) || !rvo::fpoint_equal(dz, 0))
-        .then(|| direction_degrees_q32_raw(dx, dz))
+    (!fpoint_equal(dx, 0) || !fpoint_equal(dz, 0)).then(|| direction_degrees_q32_raw(dx, dz))
 }
 
 /// `FightUtility.ConvertToAngle`: the angle from forward, mirrored to the left
@@ -492,7 +519,7 @@ pub(in crate::fight) fn direction_degrees_q32_raw(dx: i64, dz: i64) -> i64 {
     let cosine = q32_div(dz, magnitude).clamp(-Q32_ONE, Q32_ONE);
     let radians = fpcs_acos_fastest(cosine);
     let degrees = q32_mul(radians, 0x0039_4BB8_34C8);
-    let degrees = if rvo::fpoint_less_than(0, degrees) && rvo::fpoint_less_than(dx, 0) {
+    let degrees = if fpoint_less_than(0, degrees) && fpoint_less_than(dx, 0) {
         (360_i64 << 32).saturating_sub(degrees)
     } else {
         degrees

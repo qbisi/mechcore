@@ -165,7 +165,7 @@ impl Simulation {
             return false;
         }
         let current = actor.stats.move_speed_q32();
-        if rvo::fpoint_greater_than(current, speed << 32) {
+        if fpoint_greater_than(current, speed << 32) {
             speed = (current >> 32) + 1;
         }
         let next =

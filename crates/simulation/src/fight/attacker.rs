@@ -211,7 +211,7 @@ impl Attacker<'_> {
                 edge_distance_q32 >= space_to_q32(self.min_range)
                     && edge_distance_q32 <= space_to_q32(range)
             }
-            RangeCheck::Mech => rvo::fpoint_less_than(
+            RangeCheck::Mech => fpoint_less_than(
                 edge_distance_q32,
                 space_to_q32(range).saturating_sub(1_i64 << 32),
             ),

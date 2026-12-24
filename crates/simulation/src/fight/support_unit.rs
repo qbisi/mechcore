@@ -433,7 +433,7 @@ impl Simulation {
             // Rounding the lifetime up to whole ticks leaves e.g. 1.3 seconds
             // one update too long (26 deltas are only 20 raw short).
             if creator.summon.finish_time_q32.is_some_and(|finish| {
-                rvo::fpoint_greater_or_equal(
+                fpoint_greater_or_equal(
                     i64::try_from(creator.updates)
                         .unwrap_or(i64::MAX)
                         .saturating_mul(NATIVE_LOGIC_DELTA_Q32),

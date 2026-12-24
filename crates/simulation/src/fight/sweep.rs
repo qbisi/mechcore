@@ -319,7 +319,7 @@ impl Simulation {
                 .is_some_and(|view| view.domain == UnitDomain::Air);
             sweep.prepared = true;
         }
-        if rvo::fpoint_less_than(0, sweep.delay_q32) {
+        if fpoint_less_than(0, sweep.delay_q32) {
             sweep.delay_q32 = sweep.delay_q32.saturating_sub(NATIVE_LOGIC_DELTA_Q32);
         } else {
             sweep.delta_frame += 1;

@@ -804,7 +804,7 @@ impl TargetScorer {
 /// checks a window only when it starts above `Angle0` and ends below
 /// `Angle360`.
 fn rotation_window(rotation_q32: i64, left_q32: i64, right_q32: i64) -> Option<(i64, i64)> {
-    let less = rvo::fpoint_less_than;
+    let less = fpoint_less_than;
     let full_rotation = 360_i64 << 32;
     let min_q32 = clamp_rotation(rotation_q32.saturating_sub(left_q32));
     let max_q32 = clamp_rotation(rotation_q32.saturating_add(right_q32));
@@ -825,7 +825,7 @@ pub(in crate::fight) fn search_rotation_window(
     let right = i64::from(right) << 32;
     let min = clamp_rotation(rest.saturating_sub(left));
     let max = clamp_rotation(rest.saturating_add(right));
-    if rvo::fpoint_equal(min, 0) || rvo::fpoint_equal(max, 360_i64 << 32) {
+    if fpoint_equal(min, 0) || fpoint_equal(max, 360_i64 << 32) {
         return None;
     }
     let off_rest = (rotation - rest + (180_i64 << 32)).rem_euclid(360_i64 << 32) - (180_i64 << 32);
@@ -836,9 +836,9 @@ pub(in crate::fight) fn search_rotation_window(
 /// from `Angle360`, with `FPoint`'s tolerant comparisons.
 pub(in crate::fight) fn clamp_rotation(rotation_q32: i64) -> i64 {
     let full_rotation = 360_i64 << 32;
-    if rvo::fpoint_less_than(rotation_q32, 0) {
+    if fpoint_less_than(rotation_q32, 0) {
         rotation_q32.saturating_add(full_rotation)
-    } else if !rvo::fpoint_less_than(rotation_q32, full_rotation) {
+    } else if !fpoint_less_than(rotation_q32, full_rotation) {
         rotation_q32.saturating_sub(full_rotation)
     } else {
         rotation_q32
@@ -853,7 +853,7 @@ pub(in crate::fight) fn is_in_range_rotation(
     min_q32: i64,
     max_q32: i64,
 ) -> bool {
-    let less = rvo::fpoint_less_than;
+    let less = fpoint_less_than;
     if less(min_q32, max_q32) {
         !less(rotation_q32, min_q32) && !less(max_q32, rotation_q32)
     } else {

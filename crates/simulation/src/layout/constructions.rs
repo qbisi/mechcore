@@ -23,6 +23,7 @@ use mechcore_document::{NativeFormation, Placement};
 
 use crate::{
     Error, Result,
+    modifier::fixed_to_space,
     rules::{AttackConfig, SPACE_UNITS_PER_METER_SCALE as SPACE, attack_config_from_catalog},
 };
 
@@ -86,15 +87,6 @@ pub(crate) struct ConstructionBuilding {
     /// `ignoreSameGroup` from it); a turret, whose `blockWidth` is 0, it
     /// avoids.
     pub(crate) enable_block: bool,
-}
-
-const FIXED_ONE: i128 = 1 << 32;
-
-/// An `FPoint` in space units. Every radius in the table is a whole number of
-/// metres, so this is exact.
-fn fixed_to_space(raw: i64) -> i64 {
-    let scaled = i128::from(raw) * i128::from(SPACE) / FIXED_ONE;
-    i64::try_from(scaled).unwrap_or(i64::MAX)
 }
 
 /// Every construction the build holds, by the id a layout compiles to.
@@ -261,7 +253,7 @@ impl Constructions {
             clippy::cast_precision_loss,
             reason = "a whole number of degrees, exact in f64"
         )]
-        let angle = row.attack_angle as f64 / FIXED_ONE as f64;
+        let angle = row.attack_angle as f64 / mechcore_document::fixed::Q32_ONE as f64;
         if (attack.attack_half_angle - angle).abs() > f64::EPSILON {
             return Err(Error::new(format!(
                 "{named} turns {angle} degrees and its skill {} says {}",

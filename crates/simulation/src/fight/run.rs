@@ -566,7 +566,7 @@ fn run_recorder_loop(
 ) -> Result<RecorderOutcome> {
     use std::sync::atomic::Ordering;
 
-    #[allow(unused_mut)]
+    #[cfg_attr(not(feature = "archive"), allow(unused_mut))]
     let mut first_divergence = None;
     #[cfg(feature = "archive")]
     let mut divergent_tick = None;

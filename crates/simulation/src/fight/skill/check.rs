@@ -689,9 +689,9 @@ impl Simulation {
         let rest = parent.saturating_add(i64::from(arc.default) << 32);
         let min = clamp_rotation(rest.saturating_sub(i64::from(left) << 32));
         let max = clamp_rotation(rest.saturating_add(i64::from(right) << 32));
-        !rvo::fpoint_equal(min, 0)
-            && !rvo::fpoint_equal(max, 360_i64 << 32)
-            && (rvo::fpoint_equal(rotation, min) || rvo::fpoint_equal(rotation, max))
+        !fpoint_equal(min, 0)
+            && !fpoint_equal(max, 360_i64 << 32)
+            && (fpoint_equal(rotation, min) || fpoint_equal(rotation, max))
     }
 
     /// `SkillAttackState.Finish`: `StopAttack` drops the lock, the weapons
@@ -987,8 +987,7 @@ impl Simulation {
             }
             // GetNearestWall skips only a strictly farther block. Equal
             // distances (under FPoint's comparison) replace the previous wall.
-            if nearest.is_none_or(|(best, _)| !super::super::rvo::fpoint_less_than(best, distance))
-            {
+            if nearest.is_none_or(|(best, _)| !fpoint_less_than(best, distance)) {
                 nearest = Some((distance, building.building_id));
             }
         }

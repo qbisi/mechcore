@@ -25,20 +25,12 @@ use mechcore_document::fixed::LOGIC_DELTA_RAW;
 
 use crate::{
     Error, Result,
+    fight::{space_to_q32, time_units_to_seconds_q32},
     rules::{AttackPath, AttackTargets, UnitConfig, UnitDomain},
 };
 
 /// One, in the Q32.32 fixed point a rate is stored in.
 const ONE: i128 = 1 << 32;
-
-/// Millimetres to Q32.32 metres, exact for any whole number of millimetres a
-/// description quantizes to.
-fn space_to_q32(millimetres: i64) -> i64 {
-    i64::try_from(
-        i128::from(millimetres) * ONE / i128::from(crate::rules::SPACE_UNITS_PER_METER_SCALE),
-    )
-    .expect("a quantized speed fits Q32.32")
-}
 
 /// `AttackIntervalProperty.Refresh`'s last step: a skill's interval, once its
 /// corrections are in, is never under one logic tick
@@ -51,15 +43,6 @@ pub(crate) const fn attack_interval_property(composed_q32: i64) -> i64 {
     } else {
         LOGIC_DELTA_RAW
     }
-}
-
-/// Time units to Q32.32 seconds, as a description's interval becomes the
-/// `FPoint` `AttackIntervalProperty` holds.
-fn time_to_q32(time_units: i64) -> i64 {
-    i64::try_from(
-        i128::from(time_units) * ONE / i128::from(crate::rules::TIME_UNITS_PER_SECOND_SCALE),
-    )
-    .expect("a quantized interval fits Q32.32")
 }
 
 /// Which of a unit's numbers an overlay entry corrects.
@@ -1059,13 +1042,11 @@ impl Stats {
     /// below zero; see [`Overlays::resolve`].
     pub(crate) fn interval_of(&self, time_units: u64, skill: Option<&[Entry]>) -> Result<i64> {
         // A value is Q32.32 seconds already, and so is the interval.
-        let composed = self.skill_overlays(skill).resolve(
-            Index::AttackInterval,
-            time_to_q32(
-                i64::try_from(time_units)
-                    .map_err(|_| Error::new("attack interval is outside the signed range"))?,
-            ),
-        )?;
+        let _ = i64::try_from(time_units)
+            .map_err(|_| Error::new("attack interval is outside the signed range"))?;
+        let composed = self
+            .skill_overlays(skill)
+            .resolve(Index::AttackInterval, time_units_to_seconds_q32(time_units))?;
         if composed < 0 {
             return Err(Error::new("attack interval resolved below zero"));
         }
@@ -1548,7 +1529,7 @@ mod tests {
         );
         assert_eq!(
             stats.attack_interval_q32(),
-            super::time_to_q32(i64::try_from(rules.attack.interval_time_units()).unwrap())
+            super::time_units_to_seconds_q32(rules.attack.interval_time_units())
         );
         assert_eq!(
             stats.attack_range_against(UnitDomain::Ground),
@@ -1613,7 +1594,7 @@ mod tests {
             );
             assert_eq!(
                 stats.attack_interval_q32(),
-                super::time_to_q32(i64::try_from(rules.attack.interval_time_units()).unwrap())
+                super::time_units_to_seconds_q32(rules.attack.interval_time_units())
             );
             assert_eq!(
                 stats.attack_range_against(UnitDomain::Ground),

@@ -859,7 +859,7 @@ pub(in crate::fight) fn held_within_arc(
             // a signed offset about the rest of an asymmetric arc. Ties take min.
             let to_min = (min - turned).rem_euclid(full);
             let from_max = (turned - max).rem_euclid(full);
-            if rvo::fpoint_less_than(from_max, to_min) {
+            if fpoint_less_than(from_max, to_min) {
                 max
             } else {
                 min

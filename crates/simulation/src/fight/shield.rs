@@ -14,13 +14,10 @@
 //! deactivated rather than destroyed (`PerformHitAdvancedEndergyShieldEffect`
 //! branches on the owner), staying on the board with no energy.
 
-use super::*;
-use super::{
-    math::{
-        fpcs_acos_fastest, fpcs_asin_fastest, fpcs_cos_fastest, fpcs_sin_fastest, fpcs_sqrt_fastest,
-    },
-    rvo,
+use super::math::{
+    fpcs_acos_fastest, fpcs_asin_fastest, fpcs_cos_fastest, fpcs_sin_fastest, fpcs_sqrt_fastest,
 };
+use super::*;
 use crate::layout::{ShieldKind, ShieldPlacement};
 use mechcore_mcfr::{ShieldDestroyedReason, ShieldRoundPolicy, ShieldSourceKind, ShieldState};
 
@@ -319,7 +316,7 @@ impl EnergyShield {
     pub(in crate::fight) fn contains(&self, x_q32: i64, y_q32: i64, z_q32: i64) -> bool {
         self.active
             && self.energy > 0
-            && rvo::fpoint_less_than(
+            && fpoint_less_than(
                 native_q32_magnitude_3d(
                     x_q32.saturating_sub(self.x_q32),
                     y_q32,
@@ -340,7 +337,7 @@ impl EnergyShield {
     ) -> bool {
         self.active
             && self.energy > 0
-            && super::rvo::fpoint_less_than(
+            && fpoint_less_than(
                 native_q32_magnitude_3d(
                     x_q32.saturating_sub(self.x_q32),
                     y_q32,
@@ -1086,17 +1083,17 @@ const fn add(left: Vector, right: Vector) -> Vector {
 
 pub(in crate::fight) fn scale(vector: Vector, factor: i64) -> Vector {
     (
-        rvo::q32_mul(vector.0, factor),
-        rvo::q32_mul(vector.1, factor),
-        rvo::q32_mul(vector.2, factor),
+        q32_raw_mul(vector.0, factor),
+        q32_raw_mul(vector.1, factor),
+        q32_raw_mul(vector.2, factor),
     )
 }
 
 /// `FVector3.SqrMagnitude`: `(y² + x²) + z²`.
 fn square_magnitude(vector: Vector) -> i64 {
-    rvo::q32_mul(vector.1, vector.1)
-        .wrapping_add(rvo::q32_mul(vector.0, vector.0))
-        .wrapping_add(rvo::q32_mul(vector.2, vector.2))
+    q32_raw_mul(vector.1, vector.1)
+        .wrapping_add(q32_raw_mul(vector.0, vector.0))
+        .wrapping_add(q32_raw_mul(vector.2, vector.2))
 }
 
 fn magnitude(vector: Vector) -> i64 {
@@ -1109,29 +1106,29 @@ pub(in crate::fight) fn normalized(vector: Vector) -> Vector {
     if length < NORMALIZE_EPSILON {
         return (0, 0, 0);
     }
-    scale(vector, rvo::q32_div(Q32_ONE, length))
+    scale(vector, q32_div(Q32_ONE, length))
 }
 
 /// `FVector3.Angle`, in degrees: `AngleRad` through `FPCSMath.AcosFastest`.
 fn angle(from: Vector, to: Vector) -> i64 {
-    rvo::q32_mul(angle_rad(from, to), RAD_TO_DEG)
+    q32_raw_mul(angle_rad(from, to), RAD_TO_DEG)
 }
 
 /// `FVector3.AngleRad`, shared by shield and building intersections.
 pub(in crate::fight) fn angle_rad(from: Vector, to: Vector) -> i64 {
     let (first, second) = (square_magnitude(from), square_magnitude(to));
     let denominator = if first.wrapping_add(second) < 0x1_6A09_0000_0001 {
-        fpcs_sqrt_fastest(rvo::q32_mul(first, second))
+        fpcs_sqrt_fastest(q32_raw_mul(first, second))
     } else {
-        rvo::q32_mul(fpcs_sqrt_fastest(first), fpcs_sqrt_fastest(second))
+        q32_raw_mul(fpcs_sqrt_fastest(first), fpcs_sqrt_fastest(second))
     };
     if denominator <= ANGLE_EPSILON {
         return 0;
     }
-    let dot = rvo::q32_mul(from.1, to.1)
-        .wrapping_add(rvo::q32_mul(from.0, to.0))
-        .wrapping_add(rvo::q32_mul(from.2, to.2));
-    let cosine = rvo::q32_div(dot, denominator).clamp(-Q32_ONE, Q32_ONE);
+    let dot = q32_raw_mul(from.1, to.1)
+        .wrapping_add(q32_raw_mul(from.0, to.0))
+        .wrapping_add(q32_raw_mul(from.2, to.2));
+    let cosine = q32_div(dot, denominator).clamp(-Q32_ONE, Q32_ONE);
     fpcs_acos_fastest(cosine)
 }
 
@@ -1141,10 +1138,10 @@ fn clamp_magnitude(vector: Vector, length: Option<i64>) -> Vector {
         return vector;
     };
     let square = square_magnitude(vector);
-    if !rvo::fpoint_greater_than(square, rvo::q32_mul(length, length)) {
+    if !fpoint_greater_than(square, q32_raw_mul(length, length)) {
         return vector;
     }
-    let inverse = rvo::q32_div(Q32_ONE, fpcs_sqrt_fastest(square));
+    let inverse = q32_div(Q32_ONE, fpcs_sqrt_fastest(square));
     scale(scale(vector, inverse), length)
 }
 
@@ -1161,18 +1158,18 @@ fn point_on_circle(
     let to_center = sub(center, inside);
     let way = sub(outside, inside);
     let distance = magnitude(to_center);
-    if rvo::fpoint_less_or_equal(distance, 0) {
+    if fpoint_less_or_equal(distance, 0) {
         return add(center, scale(normalized(way), offset.wrapping_add(radius)));
     }
     let theta = angle(to_center, way);
-    if rvo::fpoint_less_than(theta, ANGLE_180) {
-        let sine = fpcs_sin_fastest(rvo::q32_mul(theta, DEG_TO_RAD));
-        let across = rvo::q32_mul(sine, distance);
-        let length = fpcs_asin_fastest(rvo::q32_div(across, radius)).map(|chord| {
-            let chord = rvo::q32_mul(rvo::q32_mul(chord, RAD_TO_DEG), DEG_TO_RAD);
-            let along = rvo::q32_mul(fpcs_cos_fastest(rvo::q32_mul(theta, DEG_TO_RAD)), distance);
+    if fpoint_less_than(theta, ANGLE_180) {
+        let sine = fpcs_sin_fastest(q32_raw_mul(theta, DEG_TO_RAD));
+        let across = q32_raw_mul(sine, distance);
+        let length = fpcs_asin_fastest(q32_div(across, radius)).map(|chord| {
+            let chord = q32_raw_mul(q32_raw_mul(chord, RAD_TO_DEG), DEG_TO_RAD);
+            let along = q32_raw_mul(fpcs_cos_fastest(q32_raw_mul(theta, DEG_TO_RAD)), distance);
             along
-                .wrapping_add(rvo::q32_mul(radius, fpcs_cos_fastest(chord)))
+                .wrapping_add(q32_raw_mul(radius, fpcs_cos_fastest(chord)))
                 .wrapping_add(offset)
         });
         return add(inside, clamp_magnitude(scale(way, 100 << 32), length));

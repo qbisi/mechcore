@@ -310,18 +310,6 @@ impl Refusals {
     }
 }
 
-/// The registry's refusals: one clause a side naming every field it owes.
-fn registry_refusals(sides: &[(&str, u32, &SidePlan); 2]) -> Refusals {
-    let mut refused = Refusals::default();
-    for (name, _, side) in sides {
-        let missing = crate::module::unsupported(side);
-        if !missing.is_empty() {
-            refused.push(crate::module::refusal(name, &missing));
-        }
-    }
-    refused
-}
-
 /// Both sides' formations of one source, by side and layout index.
 fn formations_of(
     sides: &[(&str, u32, &SidePlan); 2],
@@ -394,11 +382,9 @@ fn compile_plan_with_units(
     let contraptions = &catalog.contraptions;
     let skill_effects = loadouts.skill_effects;
 
-    // Both sides are asked everything before either is refused. The registry
-    // speaks first, one clause a side naming every field it owes; what the
-    // registry lets through is then refused member by member.
+    // Both sides are asked everything before either is refused, member by member.
     let sides = [("blue", 0, &plan.blue), ("red", 1, &plan.red)];
-    let mut refused = registry_refusals(&sides);
+    let mut refused = Refusals::default();
     let mut placements = Vec::new();
     // Both sides' constructions are resolved here rather than in the kernel,
     // because this is the only place a refusal can still name the side and the

@@ -79,7 +79,6 @@ mod path_finding;
 mod pilot;
 mod preview;
 mod projectile;
-mod random;
 mod reactive_armor;
 mod rebirth;
 mod recovery;
@@ -112,11 +111,11 @@ use deploy::*;
 use intercept::*;
 pub(crate) use math::*;
 use mechcore_document::fixed::{C0_1_RAW, LOGIC_DELTA_RAW as NATIVE_LOGIC_DELTA_Q32, Q32_ONE};
+use mechcore_document::random::GrRandom;
 use mine::*;
 use motion::*;
 pub(crate) use preview::preview;
 use projectile::*;
-use random::GrRandom;
 pub(crate) use run::*;
 pub use run::{
     DivergentTick, Phases, SimulationComparison, SimulationProfile, SimulationResult, SlowestStep,
