@@ -21,9 +21,9 @@ concurrency:
 # guess which checks were still to come; the caches below are what keep a run
 # that changed nothing a job reads cheap.
 jobs:
-  # Build the flake's package checks on master on every supported native platform.
-  # Darwin checks both the CLI and the package with the independently built
-  # Adapter. Only master publishes newly built store paths to Cachix.
+  # Build the flake's package checks (`mechcore` and `mechbench`) on master on
+  # every supported native platform. Only master publishes newly built store
+  # paths to Cachix.
   nix:
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     name: nix (${{ matrix.system }})
@@ -143,12 +143,9 @@ jobs:
   scripts:
     runs-on: ubuntu-latest
     # The release profile's single codegen unit and LTO make the fastest
-    # binary, and its build took two minutes here; with sixteen units and no
-    # LTO it takes half as long, and every pinned fight verifies as fast and
-    # with the same hash.
-    env:
-      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
-      CARGO_PROFILE_RELEASE_LTO: false
+    # binary, and its build took two minutes here; `release-fast` uses sixteen
+    # units and no LTO so it builds in half the time, and every pinned fight
+    # verifies as fast and with the same hash.
     steps:
       - uses: actions/checkout@v4
 
@@ -160,17 +157,18 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target
-          key: cargo-scripts-fast-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
-          restore-keys: cargo-scripts-fast-${{ runner.os }}-
+          key: cargo-scripts-release-fast-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: cargo-scripts-release-fast-${{ runner.os }}-
 
-      - name: Release build, without the Adapter
-        run: cargo build --release -p mechcore
+      - name: Build mechcore (release-fast)
+        run: cargo build --profile release-fast -p mechcore
 
       # Every fight document under `tests/*/` is fought again by the
       # simulator and compared with what the game recorded, while recording
       # them stays a thing only a machine with the game can do.
       - name: Every pinned fight verifies
         env:
+          MECHCORE: target/release-fast/mechcore
           FIXTURE_REPORT_DIR: reports/fixtures
         run: scripts/check/check-scripts.sh
 
@@ -183,6 +181,12 @@ jobs:
         with:
           name: fixture-verify
           path: reports/fixtures/
+
+      # What the next run builds again anyway is not worth storing: the cache
+      # keeps the dependencies alone.
+      - name: Leave the workspace's own crates out of the cache
+        if: github.ref == 'refs/heads/master' && steps.cache.outputs.cache-hit != 'true'
+        run: cargo clean --profile release-fast -p mechcore -p mechcore-document -p mechcore-engine -p mechcore-mcfr -p mechcore-simulation
 
       - uses: actions/cache/save@v4
         if: github.ref == 'refs/heads/master' && steps.cache.outputs.cache-hit != 'true'

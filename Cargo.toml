@@ -35,8 +35,6 @@ yaml_serde = "0.10"
 [profile.release]
 codegen-units = 1
 lto = "thin"
-# Keep unwinding enabled: the independently built Adapter catches panics at
-# the game boundary instead of aborting the host process.
 strip = "symbols"
 
 # The release build with its symbols kept, so `convert --profile` names the

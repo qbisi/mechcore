@@ -12,6 +12,7 @@ use std::path::Path;
 use crate::cli::Failure;
 
 /// How often the call stacks are sampled, per second.
+#[cfg(unix)]
 const FREQUENCY: i32 = 1000;
 
 /// Runs `conversion`, sampling it into a flame graph at `destination` when one
@@ -19,9 +20,9 @@ const FREQUENCY: i32 = 1000;
 ///
 /// # Errors
 ///
-/// Returns a refusal for an existing destination without `force`, a failure
-/// when the sampler cannot start or the graph cannot be written, and whatever
-/// `conversion` returns.
+/// Returns a refusal for an existing destination without `force` or on
+/// non-Unix platforms, a failure when the sampler cannot start or the graph
+/// cannot be written, and whatever `conversion` returns.
 pub(crate) fn sampled<T>(
     destination: Option<&Path>,
     force: bool,
@@ -30,6 +31,15 @@ pub(crate) fn sampled<T>(
     let Some(destination) = destination else {
         return conversion();
     };
+    sample_to(destination, force, conversion)
+}
+
+#[cfg(unix)]
+fn sample_to<T>(
+    destination: &Path,
+    force: bool,
+    conversion: impl FnOnce() -> Result<T, Failure>,
+) -> Result<T, Failure> {
     if destination.exists() && !force {
         return Err(Failure::refused(format!(
             "{} already exists; pass --force to replace it",
@@ -56,4 +66,15 @@ pub(crate) fn sampled<T>(
         ))
     })?;
     Ok(converted)
+}
+
+#[cfg(not(unix))]
+fn sample_to<T>(
+    _destination: &Path,
+    _force: bool,
+    _conversion: impl FnOnce() -> Result<T, Failure>,
+) -> Result<T, Failure> {
+    Err(Failure::refused(
+        "--profile is only supported on Unix platforms",
+    ))
 }

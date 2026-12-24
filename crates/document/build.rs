@@ -1,4 +1,8 @@
-use std::{env, fs, path::Path, process::Command};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 fn git(repo_root: &Path, args: &[&str]) -> Option<String> {
     let output = Command::new("git")
@@ -13,33 +17,35 @@ fn git(repo_root: &Path, args: &[&str]) -> Option<String> {
     Some(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
+fn git_path(repo_root: &Path, rel: &str) -> Option<PathBuf> {
+    let raw = git(repo_root, &["rev-parse", "--git-path", rel])?;
+    if raw.is_empty() {
+        return None;
+    }
+    let path = PathBuf::from(raw);
+    Some(if path.is_absolute() {
+        path
+    } else {
+        repo_root.join(path)
+    })
+}
+
 fn watch_git_paths(repo_root: &Path) {
-    let Some(git_dir_raw) = git(repo_root, &["rev-parse", "--git-dir"]) else {
+    let Some(head_path) = git_path(repo_root, "HEAD") else {
         return;
     };
-    let git_dir = Path::new(&git_dir_raw);
-    let git_dir = if git_dir.is_absolute() {
-        git_dir.to_path_buf()
-    } else {
-        repo_root.join(git_dir)
-    };
-    let head_path = git_dir.join("HEAD");
     println!("cargo:rerun-if-changed={}", head_path.display());
-    let index_path = git_dir.join("index");
-    if index_path.exists() {
-        println!("cargo:rerun-if-changed={}", index_path.display());
-    }
-    let packed_refs = git_dir.join("packed-refs");
-    if packed_refs.exists() {
+    if let Some(packed_refs) = git_path(repo_root, "packed-refs")
+        && packed_refs.exists()
+    {
         println!("cargo:rerun-if-changed={}", packed_refs.display());
     }
     if let Ok(head) = fs::read_to_string(&head_path)
         && let Some(rel_ref) = head.trim().strip_prefix("ref: ")
+        && let Some(ref_path) = git_path(repo_root, rel_ref.trim())
+        && ref_path.exists()
     {
-        let ref_path = git_dir.join(rel_ref.trim());
-        if ref_path.exists() {
-            println!("cargo:rerun-if-changed={}", ref_path.display());
-        }
+        println!("cargo:rerun-if-changed={}", ref_path.display());
     }
 }
 
@@ -51,14 +57,10 @@ fn resolve_rev(repo_root: &Path) -> String {
         }
     }
     watch_git_paths(repo_root);
-    let Some(sha) = git(repo_root, &["rev-parse", "--short=7", "HEAD"]) else {
-        return "unknown".to_owned();
-    };
-    if sha.is_empty() {
-        return "unknown".to_owned();
+    match git(repo_root, &["rev-parse", "--short=7", "HEAD"]) {
+        Some(sha) if !sha.is_empty() => sha,
+        _ => "unknown".to_owned(),
     }
-    let dirty = git(repo_root, &["status", "--porcelain"]).is_some_and(|out| !out.is_empty());
-    if dirty { format!("{sha}-dirty") } else { sha }
 }
 
 fn main() {
@@ -73,6 +75,5 @@ fn main() {
         .trim()
         .to_owned();
     let rev = resolve_rev(&repo_root);
-    println!("cargo:rustc-env=MECHCORE_GIT_REV={rev}");
     println!("cargo:rustc-env=MECHCORE_VERSION={game_build}-{rev}");
 }
