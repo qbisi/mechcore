@@ -10,6 +10,10 @@ archive = ["mechcore-mcfr/archive", "mechcore-simulation/archive"]
 parallel = ["mechcore-simulation/parallel"]
 timeline = ["dep:blake3"]
 convert = ["mechcore-document/convert"]
+mechabellum-tests = [
+    "mechcore-document/mechabellum-tests",
+    "mechcore-simulation/mechabellum-tests",
+]
 
 [dependencies]
 blake3 = { workspace = true, optional = true }

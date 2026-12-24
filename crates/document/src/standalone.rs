@@ -110,10 +110,10 @@ impl StandaloneState {
         self.reinforce.unwrap_or(true)
     }
 
-    /// Declared `build`, defaulting to this binary's `GAME_VERSION`.
+    /// Declared `build`, defaulting to `catalog.build` when omitted.
     #[must_use]
-    pub fn effective_build(&self) -> &str {
-        self.build.as_deref().unwrap_or(crate::game_build())
+    pub fn effective_build_in<'a>(&'a self, catalog: &'a crate::CompiledCatalog) -> &'a str {
+        self.build.as_deref().unwrap_or(&catalog.build)
     }
 
     /// Whether either reactor core has reached zero or below.
@@ -398,7 +398,7 @@ impl StandaloneState {
     /// # Errors
     /// Returns an error if any standalone state invariant is violated.
     pub fn validate(&self) -> Result<(), String> {
-        crate::economy::require_current_build(Some(self.effective_build()))?;
+        crate::economy::require_current_build(self.build.as_deref())?;
         if self.seed == 0 {
             return Err("state seed 0 is not valid".into());
         }
@@ -555,7 +555,7 @@ impl StandaloneState {
         format: MatchFormat,
         runtime_fields: bool,
     ) -> Result<JsonValue, String> {
-        crate::economy::require_current_build(Some(self.effective_build()))?;
+        crate::economy::require_current_build(self.build.as_deref())?;
         let mut root = JsonMap::new();
         root.insert("kind".into(), JsonValue::String("state".into()));
         if let Some(build) = &self.build {
@@ -1131,7 +1131,7 @@ fn round_side_to_json(
     Ok(JsonValue::Object(ordered))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests {
     use super::*;
     use crate::r#match::MatchFormat;
@@ -1139,6 +1139,8 @@ mod tests {
 
     #[test]
     fn minimal_standalone_state_and_u64_random_words_round_trip() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let large_word = u64::MAX - 42;
         let doc = json!({
             "kind": "state",
@@ -1178,6 +1180,8 @@ mod tests {
 
     #[test]
     fn zero_random_state_and_bad_shop_are_refused() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let zero = json!({
             "kind": "state",
             "round": 1,
@@ -1201,6 +1205,8 @@ mod tests {
 
     #[test]
     fn seedless_expanded_pool_and_opening_vs_intermediate_classification() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let first_card = crate::names::card::name::<yaml_serde::Error>(
             crate::reinforcement::initial_members(42).unwrap()[0],
         )
@@ -1239,6 +1245,8 @@ mod tests {
 
     #[test]
     fn standalone_problem_json_materializes_tech_loadout() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let doc = json!({
             "kind": "state",
             "round": 1,
@@ -1264,7 +1272,9 @@ mod tests {
 
     #[test]
     fn match_problem_json_normalizes_history_actions() {
-        let economy = crate::economy::Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let pred = crate::opening::predict(economy, 7, 1001).unwrap();
         let opened_side = SideState {
             random_state: [1, 2, 3, 4],
@@ -1285,7 +1295,10 @@ mod tests {
         blue_end.supply = 100;
         let r#match = Match {
             has_opening: true,
-            game_build: crate::game_build().to_owned(),
+            game_build: crate::CompiledCatalog::test_mechabellum()
+                .build
+                .as_str()
+                .to_owned(),
             source: crate::r#match::Source::Simulator,
             reinforce: true,
             max_round: 13,
@@ -1351,6 +1364,8 @@ mod tests {
 
     #[test]
     fn rejects_later_round_joined_opening_round1_offers_bad_pool_delta_and_bad_offer_count() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         // 1. round 2 with source: joined is not a clean round opening
         let r2_joined = json!({
             "kind": "state",
@@ -1405,11 +1420,16 @@ mod tests {
 
     #[test]
     fn round_zero_standalone_opening_and_problem_json() {
-        let economy = crate::economy::Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let pred = crate::opening::predict(economy, 7, 1001).unwrap();
         let mut r#match = Match {
             has_opening: true,
-            game_build: crate::game_build().to_owned(),
+            game_build: crate::CompiledCatalog::test_mechabellum()
+                .build
+                .as_str()
+                .to_owned(),
             source: crate::r#match::Source::Simulator,
             reinforce: true,
             max_round: 13,
@@ -1467,6 +1487,8 @@ mod tests {
 
     #[test]
     fn standalone_expanded_state_preserves_tower_levels_and_omits_sizes() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let doc = json!({
             "kind": "state",
             "round": 2,
@@ -1529,7 +1551,9 @@ mod tests {
 
     #[test]
     fn standalone_omitted_tower_levels_default_to_zero() {
-        let economy = crate::economy::Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let doc = json!({
             "kind": "state",
             "round": 1,
@@ -1575,7 +1599,9 @@ mod tests {
 
     #[test]
     fn chained_projection_keeps_tombstones_and_legacy_origin_pose() {
-        let economy = crate::economy::Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let initial = SideState {
             supply: 500,
             unlocked_units: vec![6],
@@ -1649,7 +1675,7 @@ mod tests {
             &opening,
             &end_state,
             2,
-            crate::game_build(),
+            crate::CompiledCatalog::test_mechabellum().build.as_str(),
             Some(1001),
             Some(7),
         )
@@ -1658,7 +1684,7 @@ mod tests {
             &mid_state,
             &end_state,
             2,
-            crate::game_build(),
+            crate::CompiledCatalog::test_mechabellum().build.as_str(),
             Some(1001),
             Some(7),
         )
@@ -1760,6 +1786,8 @@ mod tests {
 
     #[test]
     fn standalone_expanded_state_round_trips_battle_skill_sub_effects() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let parsed = StandaloneState::from_json_value(&battle_skill_round_trip_fixture()).unwrap();
         let expanded = parsed.to_json_value(MatchFormat::Expanded, false).unwrap();
 
@@ -1812,6 +1840,8 @@ mod tests {
 
     #[test]
     fn standalone_expanded_state_rejects_invalid_and_non_expandable_sub_effects() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let parsed = StandaloneState::from_json_value(&battle_skill_round_trip_fixture()).unwrap();
         let expanded = parsed.to_json_value(MatchFormat::Expanded, false).unwrap();
 
@@ -1859,6 +1889,8 @@ mod tests {
 
     #[test]
     fn standing_oil_grid_rows_accepts_canonical_keys_and_rejects_malformed_or_duplicate() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let base = battle_skill_round_trip_fixture();
         for bad_key in ["-1", "00", "+0", "abc", ""] {
             let mut doc = base.clone();

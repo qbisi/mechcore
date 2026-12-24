@@ -567,7 +567,7 @@ impl Simulation {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests {
     use mechcore_document::r#match::MatchFormat;
     use mechcore_document::rotate_oil_grid_rows;
@@ -579,6 +579,9 @@ mod tests {
 
     #[test]
     fn oil_template_mask_matches_grid_block_recorded_rows_bit_for_bit() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let radius_q32 = 30 << 32;
         let recorded = super::super::grid::GridBlock::of_circle((-60 << 32, -40 << 32, radius_q32))
             .unwrap()
@@ -730,6 +733,9 @@ mod tests {
 
     #[test]
     fn expanded_sub_effects_match_simulation_runtime_sub_effects_exactly() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let doc = cross_crate_skill_state_fixture();
         let parsed = StandaloneState::from_json_value(&doc).unwrap();
         let expanded = parsed.to_json_value(MatchFormat::Expanded, false).unwrap();
@@ -742,17 +748,17 @@ mod tests {
                 slot.release = None;
             }
         }
+        let catalog = crate::SimulationCatalog::test_mechabellum();
         let layout = mechcore_document::project::project_standalone(
             &opened,
             &round_body.state,
             parsed.round,
-            parsed.effective_build(),
+            parsed.effective_build_in(&catalog.document),
             parsed.map_id,
             Some(parsed.seed),
         )
         .unwrap();
         let yaml = mechcore_document::canonical_yaml(layout).unwrap();
-        let catalog = crate::SimulationCatalog::embedded().unwrap();
         let (seed, compiled) = crate::layout::compile_with_seed(yaml.as_bytes(), catalog).unwrap();
         let sim =
             Simulation::new_unprepared_with_catalog(&compiled, catalog, seed.unwrap()).unwrap();

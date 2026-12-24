@@ -182,7 +182,7 @@ pub(crate) struct DeadSummonOnDeath {
 
 impl CompiledLayout {
     /// A layout of units and nothing else, which is what a kernel test builds.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "mechabellum-tests"))]
     pub(crate) fn of_units(round: u32, placements: Vec<Placement>) -> Self {
         Self {
             round,
@@ -235,9 +235,9 @@ pub(crate) fn prepare(
     Ok((seed, layout, parsed.normalized()))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 fn compile(bytes: &[u8], units: &UnitConfigs) -> Result<CompiledLayout> {
-    let catalog = crate::SimulationCatalog::embedded()?;
+    let catalog = crate::SimulationCatalog::test_mechabellum();
     compile_deployment_with_units(
         mechcore_document::parse_embedded_yaml(bytes).map_err(Error::new)?,
         units,
@@ -253,6 +253,7 @@ fn compile(bytes: &[u8], units: &UnitConfigs) -> Result<CompiledLayout> {
 /// technologies, equipment and the energy tower's skills; and the battle
 /// skills', whose `Config` fire an extra weapon's fire deals.
 struct Loadouts<'a> {
+    document: &'a mechcore_document::CompiledCatalog,
     officers: &'a OfficerEffects,
     technologies: &'a TechnologyEffects,
     equipment: &'a EquipmentEffects,
@@ -261,8 +262,9 @@ struct Loadouts<'a> {
 }
 
 impl<'a> Loadouts<'a> {
-    const fn from_catalog(catalog: &'a crate::SimulationCatalog) -> Self {
+    fn from_catalog(catalog: &'a crate::SimulationCatalog) -> Self {
         Self {
+            document: &catalog.document,
             officers: &catalog.officers,
             technologies: &catalog.technologies,
             equipment: &catalog.equipment,
@@ -329,7 +331,7 @@ fn formations_of(
         .collect()
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 pub(crate) fn compile_with_seed(
     bytes: &[u8],
     catalog: &crate::SimulationCatalog,
@@ -1076,7 +1078,7 @@ fn compile_formation(
     else {
         return None;
     };
-    let (world_x, world_z, rotation) = world_placement(formation.position, team);
+    let (world_x, world_z, rotation) = world_placement(loadouts.document, formation.position, team);
     Some(Placement {
         team,
         unit_id: 0,
@@ -1087,6 +1089,7 @@ fn compile_formation(
         record_origin: (formation.record_position.is_some() || formation.record_rotated.is_some())
             .then(|| {
                 let (x, z, facing) = world_placement(
+                    loadouts.document,
                     formation.record_position.unwrap_or(formation.position),
                     team,
                 );
@@ -1113,7 +1116,11 @@ fn compile_formation(
 
 /// Where a formation stands in the world, red's half turned about the
 /// centre, and which way it faces.
-fn world_placement(position: mechcore_document::Position, team: u32) -> (i64, i64, i64) {
+fn world_placement(
+    document: &mechcore_document::CompiledCatalog,
+    position: mechcore_document::Position,
+    team: u32,
+) -> (i64, i64, i64) {
     let local_x = i64::from(position.x);
     let local_z = i64::from(position.y);
     let (world_x, world_z) = if team == 0 {
@@ -1124,15 +1131,20 @@ fn world_placement(position: mechcore_document::Position, team: u32) -> (i64, i6
     (
         world_x,
         world_z,
-        formation_rotation(position, team, world_x),
+        formation_rotation(document, position, team, world_x),
     )
 }
 
 /// A formation faces the enemy from its side's half, and the middle from a
 /// flank: the world's left flank faces +x and its right flank -x, whichever
 /// side stands there.
-fn formation_rotation(position: mechcore_document::Position, team: u32, world_x: i64) -> i64 {
-    match mechcore_document::Region::of(position) {
+fn formation_rotation(
+    document: &mechcore_document::CompiledCatalog,
+    position: mechcore_document::Position,
+    team: u32,
+    world_x: i64,
+) -> i64 {
+    match document.region_of(position) {
         mechcore_document::Region::Main if team == 0 => 0,
         mechcore_document::Region::Main => 180_000,
         _ if world_x < 0 => 90_000,
@@ -2529,7 +2541,7 @@ fn validate_formation_footprint(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests {
     use super::*;
     use crate::rules::SimulationConfig;
@@ -2550,6 +2562,9 @@ red:
 
     #[test]
     fn compiles_side_local_positions_into_one_world() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let layout = compile_default(LAYOUT).unwrap();
         assert_eq!(layout.placements[0].world_z, -50);
         assert_eq!(layout.placements[1].world_z, 50);
@@ -2561,6 +2576,9 @@ red:
 
     #[test]
     fn formation_index_is_the_stated_unit_index_across_a_gap() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let value = LAYOUT.replace(
             "units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]",
             "units:\n      - {name: arclight, index: 0, position: {x: 20, y: -100}}\n      - {name: rhino, index: 5, position: {x: -15, y: -105}}",
@@ -2572,6 +2590,9 @@ red:
 
     #[test]
     fn formation_index_preserves_native_declaration_order_before_seeded_generation() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let value = LAYOUT.replace(
             "units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]",
             "units:\n      - {name: arclight, index: 0, position: {x: 20, y: -100}}\n      - {name: rhino, index: 1, position: {x: -15, y: -105}}",
@@ -2598,6 +2619,9 @@ red:
     /// recorded natively.
     #[test]
     fn an_officer_writes_onto_the_units_it_reaches() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let value = LAYOUT.replace(
             "blue:\n  units:",
             "blue:\n  officers: [advanced_offensive_tactics]\n  units:",
@@ -2617,6 +2641,9 @@ red:
     /// rather than as a refusal.
     #[test]
     fn an_officer_with_no_combat_effect_compiles_to_no_correction() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let value = LAYOUT.replace(
             "blue:\n  units:",
             "blue:\n  officers: [supply_specialist]\n  units:",
@@ -2629,6 +2656,9 @@ red:
     /// row names, and on nothing else.
     #[test]
     fn a_technology_writes_onto_the_unit_that_researched_it() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let value = LAYOUT.replace(
             "units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]",
             "techs: {marksman: [range_enhancement]}\n  units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]",
@@ -2645,6 +2675,9 @@ red:
     /// the layout that carries it compiles.
     #[test]
     fn a_wall_reaches_the_fight_as_five_buildings() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let value = LAYOUT.replace(
             "units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]",
             "units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]\n  constructions: [{name: defensive_wall, index: 0, position: {x: 140, y: -105}}]",
@@ -2665,6 +2698,9 @@ red:
     /// neither reaches a construction, so its skill keeps the row's numbers.
     #[test]
     fn a_turret_beside_an_officer_is_placed() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let turret = LAYOUT.replace(
             "units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]",
             "units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]\n  constructions: [{name: rapid_fire_turret, index: 1, position: {x: 140, y: -100}}]",
@@ -2685,6 +2721,9 @@ red:
 
     #[test]
     fn restores_standing_oil_with_the_cells_a_point_holds() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let standing = |grid: &str| {
             LAYOUT.replace(
                 "units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]",
@@ -2713,6 +2752,9 @@ red:
 
     #[test]
     fn compiles_multi_member_formations_as_one_deployment_placement() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let value = LAYOUT.replace(
             "{name: marksman, index: 0, position: {x: 0, y: -50}}",
             "{name: crawler, index: 0, position: {x: 5, y: -50}}",
@@ -2724,6 +2766,9 @@ red:
 
     #[test]
     fn rotated_formation_swaps_config_footprint_without_rotating_unit_facing() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let value = LAYOUT.replace(
             "{name: arclight, index: 0, position: {x: 0, y: -50}}",
             "{name: crawler, index: 0, rotated: true, position: {x: 0, y: -105}}",
@@ -2738,6 +2783,9 @@ red:
 
     #[test]
     fn historical_pose_defaults_each_component_independently() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let value = LAYOUT.replace(
             "{name: arclight, index: 0, position: {x: 0, y: -50}}",
             "{name: typhoon, index: 0, position: {x: 0, y: -100}, rotated: true, recordRotated: false}",

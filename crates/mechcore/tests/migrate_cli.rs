@@ -1,4 +1,11 @@
+#![cfg(feature = "mechabellum-tests")]
+
+use mechcore_document::CompiledCatalog;
 use std::{fs, process::Command};
+
+fn mechabellum_build() -> &'static str {
+    CompiledCatalog::test_mechabellum().build.as_str()
+}
 
 const OLD_BUILD: &str = "0.0.0.0.1";
 
@@ -127,7 +134,7 @@ fn migrate_and_convert_old_layout_end_to_end() {
         serde_json::from_str(&fs::read_to_string(&report_path).unwrap()).unwrap();
     assert_eq!(report["schema"], "mechcore.migrate-report");
     assert_eq!(report["source_build"], OLD_BUILD);
-    assert_eq!(report["target_build"], mechcore_document::game_build());
+    assert_eq!(report["target_build"], mechabellum_build());
     assert!(report.get("round").is_none());
     assert_eq!(report["supply_top_up"]["blue"], 0);
     assert_eq!(report["supply_top_up"]["red"], 0);
@@ -382,7 +389,7 @@ fn migrate_old_match_preserves_source_tops_up_supply_and_writes_report() {
     assert_eq!(migrated.stderr, b"");
     let mig_text = String::from_utf8(migrated.stdout).unwrap();
     assert!(mig_text.starts_with("# match header comment\n"));
-    assert!(mig_text.contains(&format!("build: {}", mechcore_document::game_build())));
+    assert!(mig_text.contains(&format!("build: {}", mechabellum_build())));
     assert!(mig_text.contains("source: game"));
     assert!(!mig_text.contains("kind: result"));
     assert!(mig_text.contains("basic_amplifying_core"));
@@ -394,7 +401,7 @@ fn migrate_old_match_preserves_source_tops_up_supply_and_writes_report() {
         serde_json::from_str(&fs::read_to_string(&report_path).unwrap()).unwrap();
     assert_eq!(report["schema"], "mechcore.migrate-report");
     assert_eq!(report["source_build"], OLD_BUILD);
-    assert_eq!(report["target_build"], mechcore_document::game_build());
+    assert_eq!(report["target_build"], mechabellum_build());
     assert_eq!(report["round"], 1);
     assert_eq!(report["supply_top_up"]["blue"], 50);
     assert_eq!(report["supply_top_up"]["red"], 0);

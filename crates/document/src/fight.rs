@@ -2390,7 +2390,7 @@ fn validate_outcome_oils(
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests {
     use super::*;
     use crate::layout::Experience;
@@ -2442,6 +2442,8 @@ hash: 23:380d721bf2aa581622f521e4386160a0b5eedfb16ffed7b477b7e288c31534ef
 
     #[test]
     fn the_worked_example_is_in_normal_form() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let fight = example();
         assert_eq!(fight.source, Source::Game);
         assert_eq!(fight.outcome.blue.core_damage, 0);
@@ -2472,6 +2474,8 @@ hash: 23:380d721bf2aa581622f521e4386160a0b5eedfb16ffed7b477b7e288c31534ef
 
     #[test]
     fn projection_keeps_only_the_starting_layout() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let projected = project(&example());
         assert_eq!(
             projected.blue.units[0].exp,
@@ -2490,6 +2494,8 @@ hash: 23:380d721bf2aa581622f521e4386160a0b5eedfb16ffed7b477b7e288c31534ef
 
     #[test]
     fn historical_rotation_survives_fight_normalization_and_projection() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let mut fight = example();
         fight.blue.units[0].rotated = Some(true);
         fight.blue.units[0].record_rotated = Some(false);
@@ -2504,6 +2510,8 @@ hash: 23:380d721bf2aa581622f521e4386160a0b5eedfb16ffed7b477b7e288c31534ef
 
     #[test]
     fn normalization_remaps_battle_skill_ordinals_and_drops_defaults() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let text = "\
 kind: fight
 source: game
@@ -2549,6 +2557,8 @@ outcome:
 
     #[test]
     fn outcome_validation_enforces_invariants_and_layout_references() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         assert!(edited("core_damage: 37", "core_damage: 0").is_ok());
         assert!(
             edited("core_damage: 37", "core_damage: -1")
@@ -2602,6 +2612,8 @@ outcome:
 
     #[test]
     fn seed_kind_and_trajectory_are_validated() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         assert!(edited("seed: 4242\n", "").unwrap_err().contains("seed"));
         assert!(edited("seed: 4242", "seed: 0").is_err());
         assert!(
@@ -2631,6 +2643,8 @@ outcome:
 
     #[test]
     fn assertions_and_spelling_preserve_sql_and_rows() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let mut fight = example();
         fight.asserts.push(Assert {
             sql: "SELECT tick\nFROM events\nWHERE type = 'damage'\nORDER BY tick;\n".into(),
@@ -2678,6 +2692,8 @@ outcome:
 
     #[test]
     fn expanded_layout_and_fight_round_trip_sub_effects() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let fight = parse_yaml(expanded_sub_effects_fixture_yaml().as_bytes()).unwrap();
         let expanded_fight =
             canonical_yaml_with(fight.clone(), crate::r#match::MatchFormat::Expanded).unwrap();
@@ -2727,6 +2743,8 @@ outcome:
 
     #[test]
     fn expanded_layout_and_fight_reject_invalid_sub_effects() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let fight = parse_yaml(expanded_sub_effects_fixture_yaml().as_bytes()).unwrap();
         let expanded_fight =
             canonical_yaml_with(fight.clone(), crate::r#match::MatchFormat::Expanded).unwrap();
@@ -2778,6 +2796,8 @@ outcome:
 
     #[test]
     fn expanded_outcome_rebirth_death_ticks_round_trip_and_validation() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let base = expanded_outcome_fight_yaml();
 
         // Reborn-then-dead member splits its first death (0.75 mass) and final exit (0.25 mass).
@@ -2872,6 +2892,8 @@ outcome:
 
     #[test]
     fn expanded_outcome_round_trip_cross_side_remap_and_compact_collapse() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let fight = parse_yaml(expanded_outcome_fight_yaml().as_bytes()).unwrap();
         assert!(fight.outcome.is_expanded());
         // Cross-side MissileTarget::Summon ordinal remapping:
@@ -2933,6 +2955,8 @@ outcome:
 
     #[test]
     fn expanded_outcome_rejects_half_expanded_and_inconsistent_fields() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let base = expanded_outcome_fight_yaml();
 
         // Missing dynamic_score makes side half-expanded.

@@ -1,7 +1,7 @@
 use super::*;
 
 impl Actor {
-    #[cfg(test)]
+    #[cfg(all(test, feature = "mechabellum-tests"))]
     pub(in crate::fight) fn new(placement: Placement, rules: UnitConfig, seed: i32) -> Self {
         let (x_q32, z_q32) = generate_formation_positions(&placement, &rules, seed)
             .expect("embedded test config has a valid formation definition")[0];
@@ -13,7 +13,7 @@ impl Actor {
     ///
     /// The build never swaps a description; a test does, and a derived number
     /// that kept the old one would be a cache telling a lie.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "mechabellum-tests"))]
     pub(in crate::fight) fn describe(&mut self, rules: UnitConfig) {
         self.stats = crate::data::Stats::of(&rules).expect("an uncorrected description resolves");
         self.skills.main.kind = SkillKind::of(&rules.attack.path);

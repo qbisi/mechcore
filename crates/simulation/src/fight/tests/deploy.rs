@@ -2,6 +2,9 @@ use super::*;
 
 #[test]
 fn historical_rotation_changes_preparation_members_without_moving_combat_members() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let config = SimulationConfig::load().unwrap();
     for team in [0, 1] {
         let mut current = placement(team, "typhoon", 0, 0, -100);
@@ -9,6 +12,7 @@ fn historical_rotation_changes_preparation_members_without_moving_combat_members
         let baseline = initialize_actors(
             &CompiledLayout::of_units(7, vec![current.clone()]),
             &config.units,
+            &crate::SimulationCatalog::test_mechabellum().document,
             4242,
         )
         .unwrap();
@@ -17,6 +21,7 @@ fn historical_rotation_changes_preparation_members_without_moving_combat_members
         let historical = initialize_actors(
             &CompiledLayout::of_units(7, vec![opening]),
             &config.units,
+            &crate::SimulationCatalog::test_mechabellum().document,
             4242,
         )
         .unwrap();
@@ -24,6 +29,7 @@ fn historical_rotation_changes_preparation_members_without_moving_combat_members
         let restored = initialize_actors(
             &CompiledLayout::of_units(7, vec![current]),
             &config.units,
+            &crate::SimulationCatalog::test_mechabellum().document,
             4242,
         )
         .unwrap();
@@ -48,6 +54,9 @@ fn historical_rotation_changes_preparation_members_without_moving_combat_members
 
 #[test]
 fn initial_identity_uses_seeded_snapshot_coordinates_not_layout_centers() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let layout = CompiledLayout::of_units(
         1,
         vec![
@@ -57,7 +66,13 @@ fn initial_identity_uses_seeded_snapshot_coordinates_not_layout_centers() {
         ],
     );
     let config = SimulationConfig::load().unwrap();
-    let actors = initialize_actors(&layout, &config.units, 1_787_591_883).unwrap();
+    let actors = initialize_actors(
+        &layout,
+        &config.units,
+        &crate::SimulationCatalog::test_mechabellum().document,
+        1_787_591_883,
+    )
+    .unwrap();
     let first = &actors[&1];
     let second = &actors[&2];
     assert_eq!(first.placement.team, 0);
@@ -74,6 +89,9 @@ fn initial_identity_uses_seeded_snapshot_coordinates_not_layout_centers() {
 #[test]
 #[allow(clippy::too_many_lines)]
 fn multi_formation_initial_state_and_target_search_entry_match_the_build() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let layout = CompiledLayout::of_units(
         1,
         vec![
@@ -83,7 +101,13 @@ fn multi_formation_initial_state_and_target_search_entry_match_the_build() {
         ],
     );
     let config = SimulationConfig::load().unwrap();
-    let actors = initialize_actors(&layout, &config.units, 1_787_601_811).unwrap();
+    let actors = initialize_actors(
+        &layout,
+        &config.units,
+        &crate::SimulationCatalog::test_mechabellum().document,
+        1_787_601_811,
+    )
+    .unwrap();
     let actual = actors
         .iter()
         .map(|(&unit_id, actor)| {
@@ -263,6 +287,9 @@ fn multi_formation_initial_state_and_target_search_entry_match_the_build() {
 
 #[test]
 fn crawler_member_grid_and_jitter_follow_native_creation_order() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let config = SimulationConfig::load().unwrap();
     let rules = config.units.get("crawler").unwrap();
     let placement = placement(0, "crawler", 0, 0, 0);
@@ -334,6 +361,9 @@ fn crawler_member_grid_and_jitter_follow_native_creation_order() {
 
 #[test]
 fn hound_partial_last_row_preserves_native_q32_centering() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let config = SimulationConfig::load().unwrap();
     let rules = config.units.get("hound").unwrap();
     let placement = placement(0, "hound", 0, 0, 0);
@@ -364,9 +394,18 @@ fn hound_partial_last_row_preserves_native_q32_centering() {
 
 #[test]
 fn multi_member_identity_is_assigned_after_generation_and_shared_by_formation() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let config = SimulationConfig::load().unwrap();
     let layout = CompiledLayout::of_units(1, vec![placement(0, "crawler", 0, 5, -50)]);
-    let actors = initialize_actors(&layout, &config.units, 1_787_601_811).unwrap();
+    let actors = initialize_actors(
+        &layout,
+        &config.units,
+        &crate::SimulationCatalog::test_mechabellum().document,
+        1_787_601_811,
+    )
+    .unwrap();
     assert_eq!(actors.len(), 24);
     assert!(
         actors
@@ -380,6 +419,9 @@ fn multi_member_identity_is_assigned_after_generation_and_shared_by_formation() 
 
 #[test]
 fn negative_formation_seed_is_sign_extended_like_the_native_constructor() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let config = SimulationConfig::load().unwrap();
     let rules = config.units.get("arclight").unwrap().clone();
     let actor = Actor::new(test_placement(0, 0, 0, 0), rules, -1);
@@ -401,6 +443,9 @@ fn negative_formation_seed_is_sign_extended_like_the_native_constructor() {
 
 #[test]
 fn formation_seed_addition_wraps_at_the_native_i32_boundary() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let config = SimulationConfig::load().unwrap();
     let rules = config.units.get("arclight").unwrap().clone();
     let actor = Actor::new(test_placement(0, 1, 0, 0), rules, i32::MAX);
@@ -415,6 +460,9 @@ fn formation_seed_addition_wraps_at_the_native_i32_boundary() {
 
 #[test]
 fn deployment_raw_alone_still_rounds_tick_twenty_two_up() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let initial_z_q32 = 100 * Q32_ONE + 7 * C0_1_RAW;
     let fixed_delta_z_q32 = q32_mul(-30_061_443_202, NATIVE_LOGIC_DELTA_Q32);
     let deploy_only_z_q32 = initial_z_q32 + 14 * fixed_delta_z_q32;
@@ -426,6 +474,9 @@ fn deployment_raw_alone_still_rounds_tick_twenty_two_up() {
 
 #[test]
 fn deployment_raw_and_per_tick_target_direction_round_tick_twenty_two_down() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let layout = CompiledLayout::of_units(
         1,
         vec![
@@ -477,6 +528,9 @@ fn deployment_raw_and_per_tick_target_direction_round_tick_twenty_two_down() {
 
 #[test]
 fn tick_fifteen_aim_uses_raw_q32_positions() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let layout = CompiledLayout::of_units(
         1,
         vec![

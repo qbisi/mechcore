@@ -251,9 +251,9 @@ impl EquipmentEffects {
         Ok(Self { equipment })
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "mechabellum-tests"))]
     pub(crate) fn load() -> Result<Self> {
-        let doc = mechcore_document::CompiledCatalog::embedded().map_err(Error::new)?;
+        let doc = mechcore_document::CompiledCatalog::test_mechabellum();
         Self::from_build_catalog(&doc.raw)
     }
 
@@ -1017,7 +1017,7 @@ fn corrections_of(
     Ok(corrections)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests {
     use super::EquipmentEffects;
     use crate::{
@@ -1050,6 +1050,9 @@ mod tests {
     /// damage, and 160 m of range.
     #[test]
     fn an_equipment_sums_with_an_officer_in_one_channel() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let marksman = unit("marksman");
         let equipment = EquipmentEffects::load().unwrap();
         let officers = OfficerEffects::load().unwrap();
@@ -1093,6 +1096,9 @@ mod tests {
     /// Laser Sights is a Ranged row, and reaches a melee unit as nothing.
     #[test]
     fn a_ranged_equipment_writes_nothing_onto_a_melee_unit() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let equipment = EquipmentEffects::load().unwrap();
         assert_eq!(
             equipment
@@ -1114,6 +1120,9 @@ mod tests {
     /// writes no number: it is worn and changes nothing.
     #[test]
     fn a_kind_that_does_nothing_more_is_applied_for_its_numbers() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let equipment = EquipmentEffects::load().unwrap();
         assert_eq!(
             equipment
@@ -1128,6 +1137,9 @@ mod tests {
     /// hands its unit an `ILifeSteal` of 0.9 at an equipment's priority.
     #[test]
     fn a_lifesteal_item_writes_its_numbers_and_hands_a_source() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let equipment = EquipmentEffects::load().unwrap();
         let marksman = unit("marksman");
         let written = equipment.corrections(ABSORPTION_MODULE, &marksman).unwrap();
@@ -1147,6 +1159,9 @@ mod tests {
     /// numbers at an equipment's priority, and writes no number.
     #[test]
     fn a_repair_item_hands_a_source() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let equipment = EquipmentEffects::load().unwrap();
         let marksman = unit("marksman");
         assert_eq!(
@@ -1180,6 +1195,9 @@ mod tests {
     /// Photon Coating adds buff 4000 to its unit as the fight starts.
     #[test]
     fn a_buff_item_adds_its_buff_as_the_fight_starts() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let equipment = EquipmentEffects::load().unwrap();
         let marksman = unit("marksman");
         let buff = equipment
@@ -1196,6 +1214,9 @@ mod tests {
     /// Impact's among them.
     #[test]
     fn an_anti_interference_item_names_the_buffs_its_unit_ignores() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let equipment = EquipmentEffects::load().unwrap();
         let rhino = unit("rhino");
         assert_eq!(
@@ -1217,6 +1238,9 @@ mod tests {
     /// equipment's priority.
     #[test]
     fn a_shield_item_hands_a_source() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let equipment = EquipmentEffects::load().unwrap();
         let marksman = unit("marksman");
         let shield = equipment
@@ -1232,6 +1256,9 @@ mod tests {
     /// Marksman, on the ground but medium, carry none.
     #[test]
     fn a_barrier_reaches_huge_ground_units() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let equipment = EquipmentEffects::load().unwrap();
         let carried = equipment
             .carried_shield(BARRIER_ITEM, &unit("fortress"))
@@ -1252,6 +1279,9 @@ mod tests {
     /// seven batches at most and twenty alive, at its two offsets.
     #[test]
     fn a_production_line_hands_its_unit_a_line() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let equipment = EquipmentEffects::load().unwrap();
         let fortress = unit("fortress");
         let line = equipment
@@ -1269,6 +1299,9 @@ mod tests {
     /// damage rates as an ordinary row does.
     #[test]
     fn an_important_item_marks_its_unit_and_writes_its_numbers() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let equipment = EquipmentEffects::load().unwrap();
         let marksman = unit("marksman");
         assert!(equipment.important(DOMINION_CORE, &marksman).unwrap());
@@ -1284,6 +1317,9 @@ mod tests {
 
     #[test]
     fn an_unobtainable_equipment_is_absent() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let equipment = EquipmentEffects::load().unwrap();
         let marksman = unit("marksman");
         let refused = equipment
@@ -1296,6 +1332,9 @@ mod tests {
 
     #[test]
     fn every_obtainable_equipment_has_its_effects_read() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let equipment = EquipmentEffects::load().unwrap();
         for (id, item) in &equipment.equipment {
             assert!(item.effect.is_ok(), "equipment {id}: {:?}", item.effect);
@@ -1307,7 +1346,10 @@ mod tests {
 
     #[test]
     fn an_unimplemented_kind_is_refused_even_with_plain_corrections() {
-        let doc = mechcore_document::CompiledCatalog::embedded().unwrap();
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
+        let doc = mechcore_document::CompiledCatalog::test_mechabellum();
         let spec = doc
             .raw
             .equipments

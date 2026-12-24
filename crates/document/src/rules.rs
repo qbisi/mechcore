@@ -637,13 +637,15 @@ pub fn evaluate_match_result(
     (result, at_limit && core_winner.is_none())
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests {
     use super::*;
 
     #[test]
     fn unit_shop_price_reflects_officers_and_elite_recruitment() {
-        let catalog = CompiledCatalog::current();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let catalog = CompiledCatalog::test_mechabellum();
         let economy = &catalog.economy;
         let marksman_id = catalog.unit_id_from_type("marksman").unwrap();
         let base_state = SideState::default();
@@ -661,7 +663,9 @@ mod tests {
 
     #[test]
     fn board_geometry_matches_grid_flanks_towers_and_contraptions() {
-        let catalog = CompiledCatalog::current();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let catalog = CompiledCatalog::test_mechabellum();
         let marksman_id = catalog.unit_id_from_type("marksman").unwrap();
         let state = SideState::default();
         let geom = BoardGeometry::new(&state);
@@ -706,6 +710,8 @@ mod tests {
 
     #[test]
     fn battle_skill_area_legality_checks_map_path_and_tower_rules() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         // Underground Threat: radius 32, contained, enemy tower exclusion 32.
         assert!(battle_skill_area_legal(
             1_200_001,
@@ -740,7 +746,9 @@ mod tests {
 
     #[test]
     fn side_deployer_validates_economy_loadout_geometry_and_concede() {
-        let catalog = CompiledCatalog::current();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let catalog = CompiledCatalog::test_mechabellum();
         let economy = &catalog.economy;
         let marksman_id = catalog.unit_id_from_type("marksman").unwrap();
         let mut opened = SideState {
@@ -798,6 +806,8 @@ mod tests {
 
     #[test]
     fn evaluate_match_result_timeout_is_always_draw() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         for (blue, red) in [(320, 1266), (402, 12), (500, 500)] {
             let (result, stop_without_next) = evaluate_match_result(13, Some(13), blue, red);
             let result = result.expect("round limit produces a match result");

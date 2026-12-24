@@ -22,7 +22,7 @@ pub use opening::{
 pub use roster::{RosterEntry, RosterTechnology, unit_roster_with};
 pub use session::{
     ComputedRound, PreparedSession, RoundSpec, compute_round, compute_round_cancellable,
-    prepare_session, prepare_session_with, timeline_from_recording, timeline_from_recording_with,
+    prepare_session_with, timeline_from_recording_with,
 };
 pub use skills::{
     AttackCycle, PreemptiveSpan, SkillPathKind, SkillRole, SkillSlotMeta, SkillSlotStatus,
@@ -154,12 +154,12 @@ pub struct DeploymentRegion {
     pub z1: i64,
 }
 
-pub(crate) fn deployment_regions() -> Vec<DeploymentRegion> {
+pub(crate) fn deployment_regions(catalog: &CompiledCatalog) -> Vec<DeploymentRegion> {
     let mut regions = Vec::new();
     for team in [0, 1] {
         let turn = if team == 0 { 100 } else { -100 };
         for region in Region::ALL {
-            let ((x0, y0), (x1, y1)) = region.bounds();
+            let ((x0, y0), (x1, y1)) = catalog.region_bounds(region);
             let (xa, xb) = (x0 * turn, x1 * turn);
             let (za, zb) = (y0 * turn, y1 * turn);
             regions.push(DeploymentRegion {
@@ -869,21 +869,6 @@ pub enum TimelineEventPayload {
     },
 }
 
-/// Projects a [`Recording`] into a [`Timeline`] using the active embedded
-/// catalog.
-///
-/// # Errors
-///
-/// Returns an error when the recording's build mismatches `GAME_VERSION`, the
-/// embedded catalog fails to load, or a tick cannot be read.
-pub fn timeline(recording: &dyn Recording) -> Result<Timeline, Error> {
-    mechcore_document::economy::require_current_build(Some(recording.game_build()))
-        .map_err(|error| Error(format!("cannot load build catalog: {error}")))?;
-    let catalog = CompiledCatalog::embedded()
-        .map_err(|error| Error(format!("cannot load build catalog: {error}")))?;
-    timeline_with(catalog, recording)
-}
-
 /// Projects a [`Recording`] into a [`Timeline`] against an explicit
 /// [`CompiledCatalog`].
 ///
@@ -963,11 +948,6 @@ pub(crate) fn unit_kind_with(catalog: &CompiledCatalog, unit_type: u32) -> Strin
         .ok()
         .and_then(|id| catalog.unit_type_from_id(id))
         .map_or_else(|| format!("unit_{unit_type}"), |(name, _)| name.to_owned())
-}
-
-#[cfg(test)]
-fn unit_kind(unit_type: u32) -> String {
-    CompiledCatalog::with_current(|catalog| unit_kind_with(catalog, unit_type))
 }
 
 pub(crate) fn underground_for_unit(
@@ -1074,10 +1054,11 @@ fn classify_underground_transitions(
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "mechabellum-tests")]
+    use super::{CompiledCatalog, ticks_from_seconds, unit_kind_with};
     use super::{
-        CompiledCatalog, UndergroundTransition, UndergroundTransitionKind, centimetres,
-        classify_underground_transitions, tenths_of_a_degree, terrain_grid, ticks_from_seconds,
-        unit_kind,
+        UndergroundTransition, UndergroundTransitionKind, centimetres,
+        classify_underground_transitions, tenths_of_a_degree, terrain_grid,
     };
     use mechcore_mcfr::TerrainGridState;
 
@@ -1125,16 +1106,20 @@ mod tests {
         assert_eq!(tenths_of_a_degree(360 * METRE), 0);
     }
 
+    #[cfg(feature = "mechabellum-tests")]
     #[test]
     fn unit_kind_resolves_standard_and_summoned_units() {
-        assert_eq!(unit_kind(23), "sandworm");
-        assert_eq!(unit_kind(1001), "larva");
-        assert_eq!(unit_kind(1002), "spider_mine");
+        let catalog = CompiledCatalog::test_mechabellum();
+        assert_eq!(unit_kind_with(catalog, 23), "sandworm");
+        assert_eq!(unit_kind_with(catalog, 1001), "larva");
+        assert_eq!(unit_kind_with(catalog, 1002), "spider_mine");
         for id in (1..=32).chain([2002]) {
-            let (expected, _) = mechcore_document::unit_type_from_id(id).unwrap();
-            assert_eq!(unit_kind(u32::try_from(id).unwrap()), expected.as_str());
+            let (expected, _) = catalog.unit_type_from_id(id).unwrap();
+            assert_eq!(
+                unit_kind_with(catalog, u32::try_from(id).unwrap()),
+                expected
+            );
         }
-        let catalog = CompiledCatalog::embedded().unwrap();
         assert_eq!(
             ticks_from_seconds(catalog.unit_underground("sandworm").unwrap().enter),
             20

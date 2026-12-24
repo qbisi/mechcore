@@ -1,3 +1,4 @@
+#![cfg(feature = "mechabellum-tests")]
 //! The conversion matrix: projecting input, encoding it, and fighting it are
 //! separate operations, with one layout shared by their execution paths.
 
@@ -48,6 +49,9 @@ fn layout(at: &Path) {
 
 #[test]
 fn parallel_conversion_preserves_the_recorded_fight() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let dir = tempfile::tempdir().unwrap();
     let input = dir.path().join("crowd.yaml");
     let file = dir.path().join("crowd.mcfr");
@@ -71,6 +75,9 @@ fn parallel_conversion_preserves_the_recorded_fight() {
 
 #[test]
 fn synthetic_replay_and_recording_share_the_same_layout_and_simulation() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let dir = tempfile::tempdir().unwrap();
     let input = dir.path().join("input.yaml");
     let grbr = dir.path().join("input.grbr");
@@ -107,6 +114,9 @@ fn synthetic_replay_and_recording_share_the_same_layout_and_simulation() {
 
 #[test]
 fn conversion_options_are_refused() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let dir = tempfile::tempdir().unwrap();
     let input = dir.path().join("input.yaml");
     let grbr = dir.path().join("input.grbr");
@@ -154,6 +164,9 @@ fn conversion_options_are_refused() {
 
 #[test]
 fn convert_expanded_writes_sub_effects_for_layout_fight_and_match_and_refuses_others() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let dir = tempfile::tempdir().unwrap();
     let input = dir.path().join("layout.yaml");
     fs::write(
@@ -217,6 +230,9 @@ fn convert_expanded_writes_sub_effects_for_layout_fight_and_match_and_refuses_ot
 
 #[test]
 fn publishing_an_mcfr_rejects_a_unit_that_disagrees_with_its_identity() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let dir = tempfile::tempdir().unwrap();
     let input = dir.path().join("input.yaml");
     let mcfr = dir.path().join("input.mcfr");
@@ -342,6 +358,9 @@ fn assert_round_conversion(path: &Path, round: Option<&str>, directory: &Path) {
 
 #[test]
 fn converting_a_match_selects_a_round_then_fights_its_projected_layout() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let directory = tempfile::tempdir().unwrap();
     let path = generate_match(directory.path(), 12345, 1011, 2);
     let layout_path = directory.path().join("round.yaml");
@@ -403,6 +422,9 @@ fn converting_a_match_selects_a_round_then_fights_its_projected_layout() {
 #[test]
 fn repeated_reinforcement_and_paid_upgrade_order_on_grbr_conversion() {
     use mechcore_document::r#match::{self as match_doc, Action};
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let directory = tempfile::tempdir().unwrap();
     let path = generate_match(directory.path(), 12345, 1011, 2);
 

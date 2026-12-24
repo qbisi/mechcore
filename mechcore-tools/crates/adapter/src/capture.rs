@@ -3814,6 +3814,31 @@ struct CapturedSnapshot {
 /// `ConstructionElement` retain the side-local placement, level, rotation and equipment data
 /// that the fight representation no longer exposes directly. The caller caches the resulting
 /// YAML before `Match.ChangeProcessState` consumes the deployment state.
+pub(crate) fn adapter_catalog()
+-> Result<&'static std::sync::Arc<mechcore_document::CompiledCatalog>, String> {
+    static CATALOG: std::sync::OnceLock<
+        Result<std::sync::Arc<mechcore_document::CompiledCatalog>, String>,
+    > = std::sync::OnceLock::new();
+    CATALOG
+        .get_or_init(|| {
+            let dir = std::env::var_os("MECHCORE_PACK")
+                .filter(|v| !v.is_empty())
+                .map(std::path::PathBuf::from)
+                .or_else(|| {
+                    std::env::var_os("MECHCORE_DATA_ROOT")
+                        .filter(|v| !v.is_empty())
+                        .map(|root| std::path::PathBuf::from(root).join("packs/mechabellum"))
+                })
+                .unwrap_or_else(|| {
+                    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .join("../../../packs/mechabellum")
+                });
+            mechcore_document::CompiledCatalog::load_pack(dir).map(std::sync::Arc::new)
+        })
+        .as_ref()
+        .map_err(Clone::clone)
+}
+
 fn read_native_layout(
     runtime: &Runtime,
     context: &DurableContext,
@@ -3830,7 +3855,9 @@ fn read_native_layout(
         opening_next_units,
     )?;
     let layout = layout.normalized();
-    mechcore_document::compile_layout(layout.clone())
+    let catalog = adapter_catalog()?;
+    catalog
+        .compile_layout(layout.clone())
         .map_err(|error| format!("invalid native layout: {error}"))?;
     Ok(layout)
 }
@@ -3902,7 +3929,7 @@ fn read_native_layout_inner(
     }
     let layout = Layout {
         kind: DocumentKind::Layout,
-        game_build: mechcore_document::game_build().to_owned(),
+        game_build: include_str!("../../../../GAME_VERSION").trim().to_owned(),
         map_id: Some(invoke_value::<i32>(
             runtime.api,
             invoke_object(runtime.api, current, "GetBattleInfo")?,
@@ -8299,8 +8326,11 @@ mod tests {
     /// enhancement the game never granted. This is the check that they still agree.
     #[test]
     fn enhancement_chains_grant_the_officers_the_shipped_economy_names() {
-        let economy =
-            mechcore_document::economy::Economy::embedded().expect("the shipped economy loads");
+        let pack_dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../packs/mechabellum");
+        let catalog = mechcore_document::CompiledCatalog::load_pack(pack_dir)
+            .expect("the shipped mechabellum pack loads");
+        let economy = &catalog.economy;
         for (chain, granted) in [
             ([4, 401], ATTACK_ENHANCEMENT_OFFICERS),
             ([5, 501], DEFENSE_ENHANCEMENT_OFFICERS),
@@ -9382,11 +9412,12 @@ mod tests {
             combat_round: 1,
             match_seed: 7,
         };
-        let layout = mechcore_document::parse_yaml(b"kind: layout\nseed: 7\nround: 1\nblue:\n  units:\n  - {name: marksman, index: 0, source: joined, position: {x: 0, y: -50}}\nred:\n  units:\n  - {name: marksman, index: 0, source: joined, position: {x: 0, y: -50}}\n").unwrap();
-        let mut writer = mechcore_mcfr::McfrWriter::create(
+        let catalog = adapter_catalog().expect("adapter pack loads");
+        let layout = catalog.parse_layout_yaml(b"kind: layout\nseed: 7\nround: 1\nblue:\n  units:\n  - {name: marksman, index: 0, source: joined, position: {x: 0, y: -50}}\nred:\n  units:\n  - {name: marksman, index: 0, source: joined, position: {x: 0, y: -50}}\n").unwrap();
+        let mut writer = mechcore_mcfr::McfrWriter::create_with(
             &path,
             mechcore_mcfr::Producer::Game,
-            mechcore_document::game_build(),
+            catalog,
             &context,
             &layout,
         )
@@ -9412,7 +9443,7 @@ mod tests {
                 &identities,
             )
             .unwrap();
-        let reader = mechcore_mcfr::McfrReader::open(path).unwrap();
+        let reader = mechcore_mcfr::McfrReader::open_with(path, catalog).unwrap();
         let events = reader.events(1).unwrap();
         assert_eq!(events.events.len(), 3);
         assert!(matches!(

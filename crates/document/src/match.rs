@@ -1861,11 +1861,13 @@ fn conceded(actions: &Value, round: i32) -> Result<bool, String> {
     Ok(any)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests {
     #[test]
     fn hidden_and_explicit_zero_restore_the_same_level_bar() {
         use super::{Experience, StateUnit};
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
 
         for (level, maximum) in [(1, 450), (2, 1014)] {
             for exp in [String::new(), format!(", exp: 0/{maximum}")] {
@@ -1890,6 +1892,8 @@ mod tests {
 
     #[test]
     fn actions_read_targets_and_refuse_lost_operands() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         for target in [
             "{area: [{x: 10, y: -20}]}",
             "{unit: 4}",
@@ -1934,6 +1938,8 @@ mod tests {
             #[serde(with = "crate::names::loadout")]
             rows: std::collections::BTreeMap<i32, Vec<i32>>,
         }
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let loadout = Loadout {
             rows: [(2002, vec![72_002]), (31, vec![631])].into(),
         };
@@ -1962,6 +1968,8 @@ mod tests {
     fn every_action_reads_back_what_it_writes() {
         use super::{Action, SkillTarget};
         use crate::layout::Position;
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let at = Position { x: 10, y: -20 };
         let samples = [
             Action::ChooseReinforceItem {
@@ -2060,6 +2068,8 @@ mod tests {
     #[test]
     fn offers_end_in_the_decline_and_its_refund() {
         use super::{Offers, State, payload};
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let state = |offers: &str| {
             format!(
                 "random_state: [1, 2, 3, 4]\nreinforce_offers: {offers}\nblue: {{random_state: [1, 2, 3, 4], reactor_core: 0, supply: 0, unlocked_units: [], \
@@ -2152,6 +2162,8 @@ mod tests {
 
     #[test]
     fn pool_changes_use_card_names_and_require_complete_random_states() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let state = super::State {
             random_state: [1, 2, 3, 4],
             reinforce_pool: super::PoolDelta {
@@ -2185,6 +2197,8 @@ mod tests {
 
     #[test]
     fn a_state_refuses_a_field_it_does_not_define() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let formation = "{name: crawler, index: 0, position: {x: 0, y: -160}, value: 100}";
         let read =
             |formation: &str| yaml_serde::from_str::<super::StateUnit>(formation).map(|_| ());
@@ -2203,6 +2217,8 @@ mod tests {
     #[test]
     fn equipments_spell_inline_and_tombstones_refuse_worn_items() {
         use super::{PanelSkill, Release, SideState, SkillTarget, StateUnit};
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
 
         let unit: StateUnit = yaml_serde::from_str(
             "{name: crawler, index: 0, position: {x: 0, y: -160}, equipments: [heavy_armor, laser_sights]}",
@@ -2262,16 +2278,24 @@ mod tests {
 
     #[test]
     fn the_header_always_preserves_its_game_build() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let input = b"kind: match\nsource: simulator\nreinforce: true\nmax_round: 40\nmap_id: 1021\nseed: 1\nblue: {tech_loadout: {}}\nred: {tech_loadout: {}}\n---\nkind: state\nround: 0\nblue: {reactor_core: 4500, offers: [], constructions: []}\nred: {reactor_core: 4500, offers: [], constructions: []}\n---\nkind: action\nround: 0\nblue: []\nred: []\n";
         let game = super::read(input).unwrap().unwrap();
         let written = super::canonical_yaml(&game).unwrap();
         let header = super::segment_values(&game).unwrap().remove(0);
-        assert_eq!(header["build"].as_str(), Some(crate::game_build()));
+        assert_eq!(
+            header["build"].as_str(),
+            Some(crate::CompiledCatalog::test_mechabellum().build.as_str())
+        );
         assert!(header.get("game_build").is_none());
         let read = super::read(written.as_bytes()).unwrap().unwrap();
         assert_eq!(super::canonical_yaml(&read).unwrap(), written);
         let foreign_yaml = written.replace(
-            &format!("build: {}", crate::game_build()),
+            &format!(
+                "build: {}",
+                crate::CompiledCatalog::test_mechabellum().build.as_str()
+            ),
             "build: another-version",
         );
         let error = super::read(foreign_yaml.as_bytes()).unwrap_err();
@@ -2280,6 +2304,8 @@ mod tests {
 
     #[test]
     fn historical_ratings_are_optional_header_metadata() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let input = b"kind: match\nsource: simulator\nreinforce: true\nmap_id: 1021\nseed: 1\nblue: {elo_score: 1448, tech_loadout: {}}\nred: {tech_loadout: {}}\n---\nkind: state\nround: 0\nblue: {reactor_core: 4500, offers: [], constructions: []}\nred: {reactor_core: 4500, offers: [], constructions: []}\n---\nkind: action\nround: 0\nblue: []\nred: []\n";
         let game = super::read(input).unwrap().unwrap();
         assert_eq!(game.blue.elo_score, Some(1448));
@@ -2330,6 +2356,8 @@ mod tests {
 
     #[test]
     fn final_results_are_terminal_and_require_consistent_scores() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let prefix = format!("{HEADER}{}{}", state(6, 4800), actions(6, "[]"));
         let result = "---\nkind: result\nround: 6\nwinner: blue\nblue: {reactor_core: 4700}\nred: {reactor_core: -240}\n";
         let complete = format!("{prefix}{result}");
@@ -2360,6 +2388,8 @@ mod tests {
 
     #[test]
     fn positive_final_cores_require_the_maps_round_limit() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let stream = format!(
             "kind: match\nsource: simulator\nreinforce: true\nmap_id: 1012\nseed: 1\n{}{}---\nkind: result\nround: 13\nwinner: draw\nblue: {{reactor_core: 402}}\nred: {{reactor_core: 12}}\n",
             state(13, 402),
@@ -2379,6 +2409,8 @@ mod tests {
 
     #[test]
     fn mutual_knockout_is_always_a_draw() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let stream = format!(
             "{HEADER}{}{}---\nkind: result\nround: 6\nwinner: draw\nblue: {{reactor_core: -100}}\nred: {{reactor_core: -500}}\n",
             state(6, 400),
@@ -2393,6 +2425,8 @@ mod tests {
     /// append the next one.
     #[test]
     fn a_stream_may_end_after_any_segment() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let full = format!(
             "{HEADER}{OPENING}{}{}{}",
             state(1, 4800),
@@ -2416,6 +2450,8 @@ mod tests {
 
     #[test]
     fn segments_alternate_and_count_up() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let skipped = format!("{HEADER}{OPENING}{}", state(2, 4800));
         assert!(
             read(&skipped)
@@ -2453,6 +2489,8 @@ mod tests {
 
     #[test]
     fn nothing_follows_a_concession() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let conceded = format!(
             "{HEADER}{OPENING}{}{}",
             state(1, 4800),
@@ -2479,6 +2517,8 @@ mod tests {
 
     #[test]
     fn nothing_follows_a_destroyed_reactor_core() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let ended = format!(
             "{HEADER}{OPENING}{}{}{}",
             state(1, 4800),
@@ -2499,6 +2539,8 @@ mod tests {
     /// decisions after it.
     #[test]
     fn a_match_ended_by_a_fight_is_written_without_a_round_after_it() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let side = || super::MatchSide {
             elo_score: None,
             name: "player".to_owned(),
@@ -2534,7 +2576,10 @@ mod tests {
             max_round: 40,
             result: None,
             has_opening: true,
-            game_build: crate::game_build().to_owned(),
+            game_build: crate::CompiledCatalog::test_mechabellum()
+                .build
+                .as_str()
+                .to_owned(),
             map_id: 1021,
             seed: 1,
             blue: side(),
@@ -2552,6 +2597,8 @@ mod tests {
     /// that round can have left a release on its panel.
     #[test]
     fn a_state_segment_carries_no_release() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let released = format!(
             "{HEADER}{OPENING}---\nkind: state\nround: 1\nblue:\n  battle_skills:\n  - {{index: 0, id: 900001, cooldown: 0, release: {{order: 1, target: {{unit: 4}}}}}}\n"
         );
@@ -2565,6 +2612,8 @@ mod tests {
     /// The spelling follows the three rules and says what the value says.
     #[test]
     fn a_segment_is_spelled_by_shape() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let block = "kind: state\nround: 3\nreinforce_offers:\n- 1033115\n- 1031122\nblue:\n  shop:\n    unlocked_units:\n    - 2\n    - 10\n    buys_remaining: 2\n  next_index:\n    unit: 7\n    contraption: 0\n  units:\n  - type: vortex\n    index: 0\n    position:\n      x: -120\n      y: -100\n  constructions: []\nred:\n  units:\n  - type: release_commander_skill\n    target:\n      area:\n      - x: 197\n        y: -40\n  - type: concede\n";
         let value: yaml_serde::Value = yaml_serde::from_str(block).unwrap();
         let spelled = crate::spelling::document(&value).unwrap();
@@ -2587,6 +2636,8 @@ mod tests {
     /// Integer keys, as a tech loadout has, are written bare.
     #[test]
     fn a_tech_loadout_row_is_one_line() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let value: yaml_serde::Value = yaml_serde::from_str(
             "blue:\n  tech_loadout:\n    1: [1001, 1105]\n    2001: [32001]\n",
         )
@@ -2600,6 +2651,8 @@ mod tests {
     /// A string the reader would take for another type keeps its quotes.
     #[test]
     fn a_string_that_reads_as_another_type_is_quoted() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         for (value, written) in [
             ("marksman", "marksman"),
             ("y", "y"),
@@ -2617,6 +2670,8 @@ mod tests {
 
     #[test]
     fn only_a_match_header_opens_a_match() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         assert!(segments(b"kind: layout\nsides: {}\n").unwrap().is_none());
         assert!(segments(b"not: [a document").unwrap().is_none());
         assert!(segments(b"").unwrap().is_none());
@@ -2624,6 +2679,8 @@ mod tests {
 
     #[test]
     fn opening_state_segment_omits_and_refuses_reinforce_choice() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let side = || super::MatchSide {
             name: "side".into(),
             elo_score: None,
@@ -2662,7 +2719,10 @@ mod tests {
             max_round: 40,
             result: None,
             has_opening: false,
-            game_build: crate::game_build().to_owned(),
+            game_build: crate::CompiledCatalog::test_mechabellum()
+                .build
+                .as_str()
+                .to_owned(),
             map_id: 1021,
             seed: 1,
             blue: side(),
@@ -2696,6 +2756,8 @@ mod tests {
 
     #[test]
     fn invalid_tower_strengthen_levels_are_refused() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let valid = || super::State {
             blue: super::SideState {
                 tower_strengthen_levels: vec![0, 0],
@@ -2725,9 +2787,14 @@ mod tests {
 
     #[test]
     fn opening_offer_serializes_core_modify_and_refuses_mismatch() {
-        let predicted =
-            crate::opening::predict(crate::economy::Economy::embedded().unwrap(), 12345, 1012)
-                .unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let predicted = crate::opening::predict(
+            &crate::CompiledCatalog::test_mechabellum().economy,
+            12345,
+            1012,
+        )
+        .unwrap();
         let offer = predicted.deal.blue[0];
         let expected_modify = offer.core_modify().unwrap();
         let value = yaml_serde::to_value(offer).unwrap();
@@ -2753,7 +2820,9 @@ mod tests {
 
     #[test]
     fn canonical_match_writes_compact_and_expanded_loadouts() {
-        let economy = crate::economy::Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let mut custom = economy.unit_technologies();
         for (unit, list) in &mut custom {
             list.truncate(super::research_limit(*unit));
@@ -2772,7 +2841,10 @@ mod tests {
         };
         let game = super::Match {
             has_opening: true,
-            game_build: crate::game_build().to_owned(),
+            game_build: crate::CompiledCatalog::test_mechabellum()
+                .build
+                .as_str()
+                .to_owned(),
             source: super::Source::Simulator,
             reinforce: true,
             max_round: 13,
@@ -2797,7 +2869,9 @@ mod tests {
 
     #[test]
     fn canonical_match_expanded_preserves_tower_levels_and_rejects_towers_or_size() {
-        let economy = crate::economy::Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let pred = crate::opening::predict(economy, 7, 1001).unwrap();
         let side = || super::MatchSide {
             name: "side".into(),
@@ -2836,7 +2910,10 @@ mod tests {
         };
         let game = super::Match {
             has_opening: true,
-            game_build: crate::game_build().to_owned(),
+            game_build: crate::CompiledCatalog::test_mechabellum()
+                .build
+                .as_str()
+                .to_owned(),
             source: super::Source::Simulator,
             reinforce: true,
             max_round: 40,
@@ -2878,7 +2955,7 @@ mod tests {
     }
 
     fn pool_fixture_match(reinforce: bool) -> super::Match {
-        let economy = crate::economy::Economy::embedded().unwrap();
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let initial = crate::reinforcement::initial_members(7).unwrap();
         let group1 = [30101, 30102, 30104, 30105];
         let removed = *group1
@@ -2927,7 +3004,10 @@ mod tests {
         };
         super::Match {
             has_opening: true,
-            game_build: crate::game_build().to_owned(),
+            game_build: crate::CompiledCatalog::test_mechabellum()
+                .build
+                .as_str()
+                .to_owned(),
             source: super::Source::Simulator,
             reinforce,
             max_round: 40,
@@ -2965,6 +3045,8 @@ mod tests {
 
     #[test]
     fn expanded_reinforce_pool_round_trips() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let game = pool_fixture_match(true);
         let expanded = super::canonical_yaml_with(&game, super::MatchFormat::Expanded).unwrap();
         assert_eq!(expanded.matches("reinforce_pool: [").count(), 3);
@@ -2984,6 +3066,8 @@ mod tests {
 
     #[test]
     fn expanded_reinforce_pool_refuses_invalid_lists() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let game = pool_fixture_match(true);
         let expanded = super::canonical_yaml_with(&game, super::MatchFormat::Expanded).unwrap();
         let no_reinforce = pool_fixture_match(false);
@@ -3034,6 +3118,8 @@ mod tests {
 
     #[test]
     fn expanded_match_does_not_expand_standing_oil_and_rejects_sub_effects() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let mut game = pool_fixture_match(false);
         let mut grid_rows = std::collections::BTreeMap::new();
         grid_rows.insert(0, Vec::new());

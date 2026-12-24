@@ -178,9 +178,10 @@ pub(in crate::fight) fn generate_formation_positions(
 pub(in crate::fight) fn initialize_actors(
     layout: &CompiledLayout,
     configs: &UnitConfigs,
+    document: &mechcore_document::CompiledCatalog,
     seed: i32,
 ) -> Result<ActorMap> {
-    let flanked = flanked_sides(&layout.placements);
+    let flanked = flanked_sides(&layout.placements, document);
     let mut initial = Vec::new();
     for placement in &layout.placements {
         let rules = configs.get(placement.type_name.as_str()).ok_or_else(|| {
@@ -270,7 +271,10 @@ const DEFENSE_AREA_HEIGHT_OFFSET: i64 = 150;
 /// `MapRegion.IsDefenseRegionEmpty` asks whether it holds anything. A side's
 /// left is beside the other's right flank, and its right beside the other's
 /// left one.
-fn flanked_sides(placements: &[Placement]) -> BTreeSet<(u32, bool)> {
+fn flanked_sides(
+    placements: &[Placement],
+    document: &mechcore_document::CompiledCatalog,
+) -> BTreeSet<(u32, bool)> {
     let mut flanked = BTreeSet::new();
     for placement in placements {
         let (x, z) = if placement.team == 0 {
@@ -283,7 +287,7 @@ fn flanked_sides(placements: &[Placement]) -> BTreeSet<(u32, bool)> {
             y: i32::try_from(z).unwrap_or(i32::MAX),
         };
         let other = u32::from(placement.team == 0);
-        match mechcore_document::Region::of(position) {
+        match document.region_of(position) {
             mechcore_document::Region::Main => {}
             mechcore_document::Region::LeftFlank => {
                 flanked.insert((other, false));

@@ -1171,7 +1171,7 @@ impl Nrbf {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests {
     use super::*;
     use crate::compile::compile;
@@ -1179,11 +1179,18 @@ mod tests {
 
     fn plan(layout: &serde_json::Value) -> Plan {
         let plan = compile(layout).unwrap();
-        if let Ok(replay) = layout_replay(&plan, crate::game_build()) {
+        if let Ok(replay) = layout_replay(
+            &plan,
+            crate::CompiledCatalog::test_mechabellum().build.as_str(),
+        ) {
             let restored = read(&replay, plan.round).unwrap();
             let restored = crate::compile_layout(restored).unwrap();
             assert_eq!(
-                layout_replay(&restored, crate::game_build()).unwrap(),
+                layout_replay(
+                    &restored,
+                    crate::CompiledCatalog::test_mechabellum().build.as_str()
+                )
+                .unwrap(),
                 replay
             );
         }
@@ -1192,6 +1199,8 @@ mod tests {
 
     #[test]
     fn legacy_record_position_survives_projection_and_replay() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let value = json!({
             "kind": "layout", "seed": 4242, "round": 7,
             "blue": {"units": [{"name": "marksman", "index": 0,
@@ -1205,7 +1214,11 @@ mod tests {
             compiled.blue.units[0].record_position,
             Some(Position { x: -100, y: -100 })
         );
-        let replay = layout_replay(&compiled, crate::game_build()).unwrap();
+        let replay = layout_replay(
+            &compiled,
+            crate::CompiledCatalog::test_mechabellum().build.as_str(),
+        )
+        .unwrap();
         let xml = embedded_xml(&replay);
         assert!(xml.contains("<Position><x>-100</x><y>-100</y></Position>"));
         assert!(xml.contains("<position><x>100</x><y>-100</y></position>"));
@@ -1229,6 +1242,8 @@ mod tests {
 
     #[test]
     fn historical_rotation_is_explicit_even_when_both_footprints_fit() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         for side in ["blue", "red"] {
             for rotated in [false, true] {
                 for travelling in [false, true] {
@@ -1249,7 +1264,11 @@ mod tests {
                     // recover which member grid the round opened with.
                     unit["recordRotated"] = json!(!rotated);
                     let compiled = plan(&value);
-                    let replay = layout_replay(&compiled, crate::game_build()).unwrap();
+                    let replay = layout_replay(
+                        &compiled,
+                        crate::CompiledCatalog::test_mechabellum().build.as_str(),
+                    )
+                    .unwrap();
                     let xml = embedded_xml(&replay);
                     assert!(xml.contains(&format!("<rotateRecord>{}</rotateRecord>", !rotated)));
                     {
@@ -1278,6 +1297,8 @@ mod tests {
 
     #[test]
     fn record_rotation_defaults_to_current_rotation_without_guessing() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let mut value = json!({
             "kind": "layout", "map_id": 1012, "seed": 4242, "round": 9,
             "blue": {"units": [{"name": "arclight", "index": 0,
@@ -1293,7 +1314,11 @@ mod tests {
         );
         value["red"]["units"][0]["recordRotated"] = json!(false);
         let compiled = plan(&value);
-        let replay = layout_replay(&compiled, crate::game_build()).unwrap();
+        let replay = layout_replay(
+            &compiled,
+            crate::CompiledCatalog::test_mechabellum().build.as_str(),
+        )
+        .unwrap();
         let expected: crate::Layout = serde_json::from_value(value).unwrap();
         assert_eq!(
             read(&replay, 9).unwrap().normalized(),
@@ -1303,9 +1328,15 @@ mod tests {
 
     #[test]
     fn extraction_refuses_placeholder_rounds_and_noncanonical_native_fields() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let mut layout = rhino_mirror();
         layout["round"] = json!(3);
-        let replay = layout_replay(&plan(&layout), crate::game_build()).unwrap();
+        let replay = layout_replay(
+            &plan(&layout),
+            crate::CompiledCatalog::test_mechabellum().build.as_str(),
+        )
+        .unwrap();
         let selected = crate::record::select_round(&replay, None).unwrap();
         assert_eq!(selected.round, 3);
         assert!(selected.synthetic);
@@ -1317,7 +1348,7 @@ mod tests {
         let xml = embedded_xml(&replay).replace("<FightTime>120", "<FightTime>119");
         let altered = binary_formatter(
             BATTLE_ID,
-            build_number(crate::game_build()).unwrap(),
+            build_number(crate::CompiledCatalog::test_mechabellum().build.as_str()).unwrap(),
             DEFAULT_MAP_ID,
             xml.as_bytes(),
         );
@@ -1344,13 +1375,19 @@ mod tests {
 
     #[test]
     fn a_first_round_legacy_snapshot_already_has_native_age() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         for (round, expected) in [(1, 1), (2, 0)] {
             let mut layout = rhino_mirror();
             layout["round"] = round.into();
             for side in ["blue", "red"] {
                 layout[side]["units"][0]["source"] = "legacy".into();
             }
-            let replay = layout_replay(&plan(&layout), crate::game_build()).unwrap();
+            let replay = layout_replay(
+                &plan(&layout),
+                crate::CompiledCatalog::test_mechabellum().build.as_str(),
+            )
+            .unwrap();
             let xml = embedded_xml(&replay);
             let units = xml.split("<NewUnitData>").skip(1).collect::<Vec<_>>();
             assert_eq!(units.len(), 2);
@@ -1363,7 +1400,13 @@ mod tests {
 
     #[test]
     fn the_record_string_is_prefixed_by_its_byte_length() {
-        let replay = layout_replay(&plan(&rhino_mirror()), crate::game_build()).unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let replay = layout_replay(
+            &plan(&rhino_mirror()),
+            crate::CompiledCatalog::test_mechabellum().build.as_str(),
+        )
+        .unwrap();
         let start = replay
             .windows(3)
             .position(|window| window == b"\xef\xbb\xbf")
@@ -1381,7 +1424,13 @@ mod tests {
 
     #[test]
     fn red_is_written_in_the_board_frame() {
-        let replay = layout_replay(&plan(&rhino_mirror()), crate::game_build()).unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let replay = layout_replay(
+            &plan(&rhino_mirror()),
+            crate::CompiledCatalog::test_mechabellum().build.as_str(),
+        )
+        .unwrap();
         let xml = embedded_xml(&replay);
         // Each Rhino joins during the round, at the index the allocator hands
         // it, and is moved into place.
@@ -1394,19 +1443,30 @@ mod tests {
         assert!(xml.contains("<position><x>-5</x><y>95</y></position>"));
         assert!(xml.contains("<SystemSeed>4242</SystemSeed>"));
         assert!(xml.contains("<MapID>1021</MapID>"));
-        let build = crate::game_build().rsplit('.').next().unwrap();
+        let build = crate::CompiledCatalog::test_mechabellum()
+            .build
+            .as_str()
+            .rsplit('.')
+            .next()
+            .unwrap();
         assert!(xml.contains(&format!("<Version>{build}</Version>")));
     }
 
     #[test]
     fn what_is_not_measured_is_refused_by_name() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let mut layout = rhino_mirror();
         layout["round"] = json!(3);
         layout["blue"]["units"] = json!([{
             "name": "marksman", "index": 0, "travelling": true, "exp": "100/650",
             "position": {"x": -330, "y": 100}, "source": "joined",
         }]);
-        let error = layout_replay(&plan(&layout), crate::game_build()).unwrap_err();
+        let error = layout_replay(
+            &plan(&layout),
+            crate::CompiledCatalog::test_mechabellum().build.as_str(),
+        )
+        .unwrap_err();
         assert!(
             error.contains("side blue unit marksman at (-330, 100) exp"),
             "{error}"
@@ -1415,6 +1475,8 @@ mod tests {
 
     #[test]
     fn a_clipped_grid_reads_back_through_the_replay_reader() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let rows = vec![
             240, 1020, 2046, 2046, 4095, 4095, 1023, 511, 254, 126, 60, 48,
         ];
@@ -1433,6 +1495,8 @@ mod tests {
 
     #[test]
     fn a_squad_an_officer_delivers_is_a_unit_of_the_layout() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let legacy = json!({"name": "marksman", "index": 0, "position": {"x": 0, "y": -50}, "source": "legacy"});
         let layout = |units: serde_json::Value, recovered: serde_json::Value| {
             json!({
@@ -1446,7 +1510,11 @@ mod tests {
         // A squad the layout lists as recovered: the round's first decision
         // recovers it from a Field Recovery slot, the panel's last.
         let lone = layout(json!([legacy.clone()]), json!([1]));
-        let replay = layout_replay(&plan(&lone), crate::game_build()).unwrap();
+        let replay = layout_replay(
+            &plan(&lone),
+            crate::CompiledCatalog::test_mechabellum().build.as_str(),
+        )
+        .unwrap();
         let xml = embedded_xml(&replay);
         assert!(xml.contains("<index>0</index><id>900001</id>"), "{xml}");
         assert!(xml.contains("<SkillIndex>0</SkillIndex><Positions /><UnitIndex>1</UnitIndex>"));
@@ -1457,7 +1525,11 @@ mod tests {
             ]),
             json!([]),
         );
-        let replay = layout_replay(&plan(&held), crate::game_build()).unwrap();
+        let replay = layout_replay(
+            &plan(&held),
+            crate::CompiledCatalog::test_mechabellum().build.as_str(),
+        )
+        .unwrap();
         let xml = embedded_xml(&replay);
         // The round opens with the allocator at the squad's index, which the
         // delivery takes, and the round upgrades and moves it.
@@ -1468,15 +1540,25 @@ mod tests {
         // so is a delivery the layout does not state.
         let mut wrong = held.clone();
         wrong["blue"]["units"][1]["name"] = json!("arclight");
-        let error = layout_replay(&plan(&wrong), crate::game_build()).unwrap_err();
+        let error = layout_replay(
+            &plan(&wrong),
+            crate::CompiledCatalog::test_mechabellum().build.as_str(),
+        )
+        .unwrap_err();
         assert!(error.contains("level 3 marksman squad"), "{error}");
         let unstated = layout(json!([legacy]), json!([]));
-        let error = layout_replay(&plan(&unstated), crate::game_build()).unwrap_err();
+        let error = layout_replay(
+            &plan(&unstated),
+            crate::CompiledCatalog::test_mechabellum().build.as_str(),
+        )
+        .unwrap_err();
         assert!(error.contains("each delivery is stated once"), "{error}");
     }
 
     #[test]
     fn round_one_units_join_through_actions_instead_of_the_snapshot() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let layout = json!({
             "kind": "layout", "seed": 4242, "round": 1,
             "blue": {"units": [
@@ -1485,7 +1567,11 @@ mod tests {
             ]},
             "red": {"units": [{"name": "arclight", "index": 0, "position": {"x": 0, "y": -100}, "source": "joined"}]}
         });
-        let replay = layout_replay(&plan(&layout), crate::game_build()).unwrap();
+        let replay = layout_replay(
+            &plan(&layout),
+            crate::CompiledCatalog::test_mechabellum().build.as_str(),
+        )
+        .unwrap();
         let xml = embedded_xml(&replay);
         assert!(!xml.contains("<NewUnitData>"));
         assert_eq!(xml.matches("<UIDX>-1</UIDX><IsFixedPosition>").count(), 3);
@@ -1495,6 +1581,8 @@ mod tests {
 
     #[test]
     fn a_unit_that_joins_during_the_round_is_added_in_index_order() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let travelling = |index: i32, x: i32, y: i32| json!({"name": "marksman", "index": index, "travelling": true, "position": {"x": x, "y": y}, "source": "joined"});
         let layout = json!({
             "kind": "layout", "seed": 4242, "round": 3,
@@ -1506,7 +1594,11 @@ mod tests {
             ]},
             "red": {"units": [{"name": "arclight", "index": 0, "position": {"x": 0, "y": -50}, "source": "legacy"}]},
         });
-        let replay = layout_replay(&plan(&layout), crate::game_build()).unwrap();
+        let replay = layout_replay(
+            &plan(&layout),
+            crate::CompiledCatalog::test_mechabellum().build.as_str(),
+        )
+        .unwrap();
         let xml = embedded_xml(&replay);
         // The legacy unit opens the round, and the allocator after it hands
         // each joining unit its index, in index order.
@@ -1528,6 +1620,8 @@ mod tests {
     /// take an index one of them stands at.
     #[test]
     fn units_that_skip_an_index_state_theirs() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let unit = |index: i32, x: i32| json!({"name": "marksman", "index": index, "position": {"x": x, "y": -60}, "source": "joined"});
         let layout = |officers: serde_json::Value| {
             json!({
@@ -1536,7 +1630,11 @@ mod tests {
                 "red": {"units": [{"name": "arclight", "index": 0, "position": {"x": 0, "y": -50}, "source": "joined"}]},
             })
         };
-        let replay = layout_replay(&plan(&layout(json!([]))), crate::game_build()).unwrap();
+        let replay = layout_replay(
+            &plan(&layout(json!([]))),
+            crate::CompiledCatalog::test_mechabellum().build.as_str(),
+        )
+        .unwrap();
         let xml = embedded_xml(&replay);
         for index in [0, 2] {
             assert!(xml.contains(&format!("<UIDX>{index}</UIDX><IsFixedPosition>")));
@@ -1545,7 +1643,7 @@ mod tests {
         assert!(xml.contains("<UIDX>-1</UIDX><IsFixedPosition>"));
         let error = layout_replay(
             &plan(&layout(json!(["marksman_specialist"]))),
-            crate::game_build(),
+            crate::CompiledCatalog::test_mechabellum().build.as_str(),
         )
         .unwrap_err();
         assert!(
@@ -1558,6 +1656,8 @@ mod tests {
     /// undo, independent of how a match made the formation movable.
     #[test]
     fn a_legacy_traveller_preserves_its_preparation_position() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let layout = |equipment: serde_json::Value| {
             json!({
                 "kind": "layout", "seed": 4242, "round": 3,
@@ -1569,7 +1669,7 @@ mod tests {
         };
         let replay = layout_replay(
             &plan(&layout(json!(["deployment_module"]))),
-            crate::game_build(),
+            crate::CompiledCatalog::test_mechabellum().build.as_str(),
         )
         .unwrap();
         let xml = embedded_xml(&replay);
@@ -1579,7 +1679,11 @@ mod tests {
             "<position><x>330</x><y>285</y></position><isRotate>false</isRotate>\
              <positionRecord><x>-330</x><y>285</y></positionRecord>"
         ));
-        let replay = layout_replay(&plan(&layout(json!([]))), crate::game_build()).unwrap();
+        let replay = layout_replay(
+            &plan(&layout(json!([]))),
+            crate::CompiledCatalog::test_mechabellum().build.as_str(),
+        )
+        .unwrap();
         let xml = embedded_xml(&replay);
         assert!(xml.contains("xsi:type=\"MAD_MoveUnit\""));
         assert!(xml.contains("<IsForce>true</IsForce><IsUndo>true</IsUndo>"));
@@ -1588,7 +1692,11 @@ mod tests {
         for record in [Position { x: -330, y: 285 }, Position { x: 330, y: 255 }] {
             let mut explicit = layout(json!([]));
             explicit["blue"]["units"][0]["recordPosition"] = serde_json::to_value(record).unwrap();
-            let replay = layout_replay(&plan(&explicit), crate::game_build()).unwrap();
+            let replay = layout_replay(
+                &plan(&explicit),
+                crate::CompiledCatalog::test_mechabellum().build.as_str(),
+            )
+            .unwrap();
             assert!(embedded_xml(&replay).contains(&format!(
                 "<positionRecord><x>{}</x><y>{}</y></positionRecord>",
                 record.x, record.y
@@ -1602,6 +1710,8 @@ mod tests {
 
     #[test]
     fn delivered_and_joined_full_bars_are_restored_after_creation_and_upgrades() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let layout = json!({
             "kind": "layout", "seed": 4242, "round": 2,
             "blue": {"officers": ["marksman_specialist"], "units": [
@@ -1613,7 +1723,11 @@ mod tests {
             "red": {"units": [{"name": "arclight", "index": 0,
                      "position": {"x": 0, "y": -50}}]}
         });
-        let replay = layout_replay(&plan(&layout), crate::game_build()).unwrap();
+        let replay = layout_replay(
+            &plan(&layout),
+            crate::CompiledCatalog::test_mechabellum().build.as_str(),
+        )
+        .unwrap();
         let xml = embedded_xml(&replay);
         assert_eq!(xml.matches("<id>1100001</id>").count(), 2);
         assert_eq!(
@@ -1637,6 +1751,8 @@ mod tests {
 
     #[test]
     fn training_slots_follow_fight_and_recovery_slots() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let layout = json!({
             "kind": "layout", "seed": 4242, "round": 2,
             "blue": {
@@ -1648,7 +1764,11 @@ mod tests {
             "red": {"units": [{"name": "arclight", "index": 0,
                      "position": {"x": 0, "y": -50}}]}
         });
-        let replay = layout_replay(&plan(&layout), crate::game_build()).unwrap();
+        let replay = layout_replay(
+            &plan(&layout),
+            crate::CompiledCatalog::test_mechabellum().build.as_str(),
+        )
+        .unwrap();
         let xml = embedded_xml(&replay);
         assert!(xml.contains("<index>1</index><id>900001</id>"));
         assert!(xml.contains("<index>2</index><id>1100001</id>"));
@@ -1659,20 +1779,32 @@ mod tests {
 
     #[test]
     fn new_last_level_experience_cannot_be_restored_by_training() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let mut layout = rhino_mirror();
         layout["round"] = json!(3);
         layout["blue"]["units"][0]["level"] = json!(9);
         let full = crate::experience::full("rhino", 9).unwrap();
         layout["blue"]["units"][0]["exp"] = json!(format!("{full}/{full}"));
-        let error = layout_replay(&plan(&layout), crate::game_build()).unwrap_err();
+        let error = layout_replay(
+            &plan(&layout),
+            crate::CompiledCatalog::test_mechabellum().build.as_str(),
+        )
+        .unwrap_err();
         assert!(error.contains("full bar below the last level"), "{error}");
     }
 
     #[test]
     fn a_layout_without_a_seed_is_refused() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let mut layout = rhino_mirror();
         layout.as_object_mut().unwrap().remove("seed");
-        let error = layout_replay(&plan(&layout), crate::game_build()).unwrap_err();
+        let error = layout_replay(
+            &plan(&layout),
+            crate::CompiledCatalog::test_mechabellum().build.as_str(),
+        )
+        .unwrap_err();
         assert!(error.contains("needs a seed"), "{error}");
     }
 }

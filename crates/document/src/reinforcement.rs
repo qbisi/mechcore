@@ -1413,7 +1413,7 @@ fn walk(
     })
 }
 
-#[cfg(all(test, feature = "convert"))]
+#[cfg(all(test, feature = "convert", feature = "mechabellum-tests"))]
 mod tests {
     use super::*;
 
@@ -1446,10 +1446,13 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::too_many_lines)]
     fn a_native_suffix_deals_from_its_recorded_checkpoint() {
         use crate::r#match::{Match, MatchSide, Opening, TurnActions};
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
 
-        let economy = Economy::embedded().unwrap();
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let opening = crate::opening::predict(economy, 12345, 1011).unwrap();
         let side = |offers: Vec<_>, constructions| MatchSide {
             elo_score: None,
@@ -1476,7 +1479,10 @@ mod tests {
             max_round: 40,
             result: None,
             has_opening: false,
-            game_build: crate::game_build().into(),
+            game_build: crate::CompiledCatalog::test_mechabellum()
+                .build
+                .as_str()
+                .into(),
             map_id: 1011,
             seed: 12345,
             blue: side(Vec::new(), Vec::new()),
@@ -1491,7 +1497,7 @@ mod tests {
                 actions: TurnActions::default(),
             }],
         };
-        let config = &crate::CompiledCatalog::embedded().unwrap().reinforcement;
+        let config = &crate::CompiledCatalog::test_mechabellum().reinforcement;
         let mut dealer = Dealer::new(config, &opening).unwrap();
         let initial = dealer.members();
         for round in 2..5 {
@@ -1536,9 +1542,13 @@ mod tests {
             0
         );
         assert!(
-            crate::match_replay::match_replay(economy, &stated, crate::game_build())
-                .unwrap_err()
-                .contains("partial match")
+            crate::match_replay::match_replay(
+                economy,
+                &stated,
+                crate::CompiledCatalog::test_mechabellum().build.as_str()
+            )
+            .unwrap_err()
+            .contains("partial match")
         );
         native[1].random_state.states.values = vec![0; 4];
         assert!(fill_recorded_checkpoints(economy, &mut game, &native).is_err());
@@ -1546,11 +1556,13 @@ mod tests {
 
     #[test]
     fn a_pool_checkpoint_continues_without_earlier_draws_or_choices() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let mut replacements = 0;
         let mut removals = 0;
         let mut exclusions = 0;
-        let config = &crate::CompiledCatalog::embedded().unwrap().reinforcement;
+        let config = &crate::CompiledCatalog::test_mechabellum().reinforcement;
         for seed in 1..=32 {
             let opening = crate::opening::predict(economy, seed, 1011).unwrap();
             let mut dealer = Dealer::new(config, &opening).unwrap();
@@ -1608,8 +1620,12 @@ mod tests {
 
     #[test]
     fn a_pool_checkpoint_refuses_noncanonical_or_impossible_membership() {
-        let config = &crate::CompiledCatalog::embedded().unwrap().reinforcement;
-        let opening = crate::opening::predict(Economy::embedded().unwrap(), 1, 1011).unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let config = &crate::CompiledCatalog::test_mechabellum().reinforcement;
+        let opening =
+            crate::opening::predict(&crate::CompiledCatalog::test_mechabellum().economy, 1, 1011)
+                .unwrap();
         let initial = Dealer::new(config, &opening).unwrap();
         let id = *initial.members().first().unwrap();
         for delta in [
@@ -1648,6 +1664,8 @@ mod tests {
     /// nothing never stops it.
     #[test]
     fn a_share_of_investment_bounds_every_player() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let share = SupplyShare {
             low: 0,
             high: 15,
@@ -1669,7 +1687,9 @@ mod tests {
     /// other round the ordinary one.
     #[test]
     fn a_decline_pays_by_pool_and_round() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let paid = |pool, round| decline_supply(economy, pool, round).unwrap();
         // Pool 1 deals units in rounds 2, 5, 8 and 11.
         assert_eq!(

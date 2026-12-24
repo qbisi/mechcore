@@ -1009,7 +1009,7 @@ fn move_record(unit: i32, index: i32, position: Position, rotated: bool, sign: i
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests {
     use super::*;
     use crate::r#match::Allowances;
@@ -1029,6 +1029,8 @@ mod tests {
 
     #[test]
     fn snapshot_writes_every_copy_and_preserves_the_units_fitting_order() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let mut unit: crate::r#match::StateUnit =
             yaml_serde::from_str("{name: crawler, index: 0, position: {x: 0, y: -160}}").unwrap();
         unit.equipments = vec![13_030_002, 13_030_001];
@@ -1056,7 +1058,7 @@ mod tests {
     }
 
     fn native(actions: &[Action]) -> Vec<Action> {
-        let economy = Economy::embedded().unwrap();
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let opened = opened();
         let lowered = native_actions(economy, &opened, actions, None, false).unwrap();
         assert_eq!(
@@ -1068,6 +1070,8 @@ mod tests {
 
     #[test]
     fn native_encoding_does_not_pull_research_before_explicit_flank_placement() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let lowered = native(&[
             buy(25, 310, 50),
             Action::UpgradeTechnology {
@@ -1090,6 +1094,8 @@ mod tests {
 
     #[test]
     fn research_stays_after_both_purchases_and_their_explicit_placements() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let lowered = native(&[
             buy(6, -100, -160),
             buy(6, 100, -160),
@@ -1109,7 +1115,9 @@ mod tests {
 
     #[test]
     fn native_encoding_keeps_research_and_the_upfront_supply_stage_in_order() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let mut opening = opened();
         let cost = crate::ledger::Purse::new(economy, &opening.officers)
             .buy(6)
@@ -1147,6 +1155,8 @@ mod tests {
 
     #[test]
     fn default_purchase_research_and_movement_are_encoded_in_match_order() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let actions = [
             Action::BuyUnit {
                 unit: 6,
@@ -1173,6 +1183,8 @@ mod tests {
 
     #[test]
     fn purchases_keep_their_elite_recruitment_position() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let lowered = native(&[
             buy(10, -100, -160),
             Action::ActiveEnergyTowerSkill { skill: 4 },
@@ -1187,8 +1199,10 @@ mod tests {
 
     #[test]
     fn native_encoding_refuses_research_before_its_formation_exists() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let error = native_actions(
-            Economy::embedded().unwrap(),
+            &crate::CompiledCatalog::test_mechabellum().economy,
             &opened(),
             &[
                 Action::UpgradeTechnology { unit: 6, tech: 206 },

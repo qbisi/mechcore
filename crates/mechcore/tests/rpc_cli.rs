@@ -1,4 +1,15 @@
+#![cfg(feature = "mechabellum-tests")]
 //! Integration tests for `mechcore rpc` stateless JSON-RPC 2.0 server.
+
+use mechcore_document::CompiledCatalog;
+
+fn mechabellum() -> &'static std::sync::Arc<CompiledCatalog> {
+    CompiledCatalog::test_mechabellum()
+}
+
+fn mechabellum_build() -> &'static str {
+    mechabellum().build.as_str()
+}
 
 use std::{
     fs,
@@ -191,7 +202,7 @@ fn rpc_initialize_framing_batching_and_cancel() {
     let init_output = &by_id(json!(1))["result"];
     assert_eq!(init_output["protocol"], "mechcore-rpc");
     assert_eq!(init_output["version"], mechcore_document::version());
-    assert_eq!(init_output["game_build"], mechcore_document::game_build());
+    assert_eq!(init_output["game_build"], mechabellum_build());
     assert_eq!(init_output["parallel"], 1);
     assert_eq!(
         init_output["capabilities"]["methods"],
@@ -839,11 +850,13 @@ fn rpc_act_strengthen_tower_matches_when_tower_levels_omitted_or_expanded() {
 }
 
 fn build_restricted_legality_state(dir: &Path) -> (Value, String, Vec<String>, String) {
+    let catalog = mechabellum();
+    let _scope = CompiledCatalog::enter_scope(catalog);
     let match_yaml = sample_match_yaml(dir);
     let mut game = mechcore_document::r#match::read(match_yaml.as_bytes())
         .unwrap()
         .unwrap();
-    let economy = mechcore_document::economy::Economy::embedded().unwrap();
+    let economy = &catalog.economy;
     let available = economy.unit_technologies();
     let arclight_id = available
         .keys()
@@ -985,10 +998,7 @@ fn rpc_enforces_loadout_research_reinforcement_and_board_collisions() {
 }
 
 fn skill_sub_effects_match_yaml() -> String {
-    let build =
-        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../GAME_VERSION"))
-            .unwrap();
-    let build = build.trim();
+    let build = mechabellum_build();
     format!(
         r"kind: match
 source: simulator
@@ -1217,7 +1227,7 @@ fn rpc_catalog_rejects_invalid_params() {
 
 #[test]
 fn rpc_catalog_serves_current_build_and_refuses_foreign() {
-    let current = mechcore_document::game_build();
+    let current = mechabellum_build();
     let ok_req = json!({
         "jsonrpc": "2.0",
         "id": 1,
@@ -1253,7 +1263,7 @@ fn rpc_catalog_export_and_param_validation() {
         "jsonrpc": "2.0",
         "id": 4,
         "method": "catalog",
-        "params": {"build": mechcore_document::game_build()}
+        "params": {"build": mechabellum_build()}
     });
 
     let (replies, stderr, status) = roundtrip(
@@ -1277,7 +1287,7 @@ fn rpc_catalog_export_and_param_validation() {
     assert_eq!(cat1, cat4);
     assert!(cat1.get("version").is_none());
     assert_eq!(cat1["schema_version"], 1);
-    assert_eq!(cat1["build"], mechcore_document::game_build());
+    assert_eq!(cat1["build"], mechabellum_build());
     assert_eq!(cat1["constants"]["tick_rate"], 20);
     assert_eq!(cat1["units"].as_object().unwrap().len(), 35);
     assert_eq!(cat1["units"]["fortress"]["price"]["supply"], 400);
@@ -1341,7 +1351,7 @@ fn rpc_catalog_export_and_param_validation() {
     );
     let parsed: mechcore_document::BuildCatalog =
         serde_json::from_value(cat1.clone()).expect("RPC catalog parses losslessly");
-    assert_eq!(parsed.build, mechcore_document::game_build());
+    assert_eq!(parsed.build, mechabellum_build());
 }
 
 fn layout_to_state(layout: &Value) -> Value {

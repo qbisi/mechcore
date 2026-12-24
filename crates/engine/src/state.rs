@@ -36,10 +36,6 @@ use crate::{
     simulate,
 };
 
-/// Embedded standard technology loadout used by [`MatchGame::new_match`] when
-/// `full_tech_loadout` is `false`.
-const DEFAULT_LOADOUT_YAML: &str = include_str!("../default-loadout.yaml");
-
 /// Pre-parsed immutable standalone state context for stateless deployment
 /// validation, state transitions, and layout projection.
 #[derive(Clone)]
@@ -106,16 +102,6 @@ pub struct StatelessAdvance {
 /// non-terminal round-opening state, actions fail validation, or required
 /// reinforcement checkpoint metadata (`map_id`, `random_state`) is missing, and
 /// [`crate::error::ErrorKind::Failed`] on internal simulation/settlement error.
-pub fn advance(
-    state: &StandaloneState,
-    actions: &TurnActions,
-    options: AdvanceOptions,
-    cancel: &AtomicBool,
-) -> Result<StatelessAdvance> {
-    let ctx = StateContext::from_standalone(state.clone())?;
-    ctx.advance(actions, options, cancel)
-}
-
 impl StateContext {
     /// Builds a context from an already-parsed [`StandaloneState`] against an
     /// explicit [`SimulationCatalog`].
@@ -129,23 +115,9 @@ impl StateContext {
     ) -> Result<Self> {
         simulation
             .document
-            .require_build(Some(state.effective_build()))
+            .require_build(state.build.as_deref())
             .map_err(Error::refused)?;
         Ok(Self { state, simulation })
-    }
-
-    /// Builds a context from an already-parsed [`StandaloneState`], enforcing
-    /// that its effective build matches `GAME_VERSION`.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`crate::error::ErrorKind::Refused`] on build mismatch or
-    /// [`crate::error::ErrorKind::Failed`] if the embedded catalog cannot load.
-    pub fn from_standalone(state: StandaloneState) -> Result<Self> {
-        let simulation = SimulationCatalog::embedded()
-            .map(Arc::clone)
-            .map_err(|error| Error::failed(error.to_string()))?;
-        Self::from_standalone_with(simulation, state)
     }
 
     /// Parses a JSON `kind: state` object against an explicit [`SimulationCatalog`].
@@ -164,20 +136,6 @@ impl StateContext {
             .parse_standalone_state_json(value)
             .map_err(Error::refused)?;
         Self::from_standalone_with(simulation, state)
-    }
-
-    /// Parses a JSON `kind: state` object into an immutable [`StateContext`].
-    ///
-    /// # Errors
-    ///
-    /// Returns [`crate::error::ErrorKind::Usage`] if `value` is not a JSON
-    /// object, or [`crate::error::ErrorKind::Refused`] if parsing or build
-    /// verification fails.
-    pub fn from_json_state(value: &Value) -> Result<Self> {
-        let simulation = SimulationCatalog::embedded()
-            .map(Arc::clone)
-            .map_err(|error| Error::failed(error.to_string()))?;
-        Self::from_json_state_with(simulation, value)
     }
 
     #[must_use]
@@ -225,7 +183,9 @@ impl StateContext {
                     if let Some(shop) = &side.shop {
                         base.shop.clone_from(shop);
                     } else {
-                        transition::open_allowances(&mut base);
+                        CompiledCatalog::scope(&self.simulation.document, || {
+                            transition::open_allowances(&mut base);
+                        });
                     }
                     base
                 };
@@ -540,7 +500,7 @@ impl StateContext {
                 &opening,
                 &deployed,
                 self.round(),
-                self.state.effective_build(),
+                self.state.effective_build_in(&self.simulation.document),
                 self.state.map_id,
                 Some(seed.unwrap_or(self.state.seed)),
             )
@@ -588,7 +548,7 @@ impl StateContext {
                 "state is already terminal (reactor_core <= 0)",
             ));
         }
-        if !self.state.is_round_opening() {
+        if !CompiledCatalog::scope(&self.simulation.document, || self.state.is_round_opening()) {
             return Err(Error::refused(
                 "advance requires a round-opening state, not a deployment intermediate state",
             ));
@@ -676,7 +636,7 @@ impl StateContext {
                 opened,
                 &deployed,
                 round,
-                self.state.effective_build(),
+                self.state.effective_build_in(&self.simulation.document),
                 self.state.map_id,
                 Some(options.seed.unwrap_or(self.state.seed)),
             )
@@ -755,8 +715,10 @@ impl StateContext {
                 side.tower_strengthen_levels = vec![0; mechcore_document::layout::TOWER_COUNT];
             }
         }
-        transition::open_allowances(&mut next_turn_state.blue);
-        transition::open_allowances(&mut next_turn_state.red);
+        CompiledCatalog::scope(&self.simulation.document, || {
+            transition::open_allowances(&mut next_turn_state.blue);
+            transition::open_allowances(&mut next_turn_state.red);
+        });
 
         let side_has_random_state = [
             next_turn_state.blue.random_state != [0; 4],
@@ -836,7 +798,10 @@ impl StateContext {
         });
         let stated = Stated {
             has_opening: next_round == 1,
-            build: self.state.effective_build().to_owned(),
+            build: self
+                .state
+                .effective_build_in(&self.simulation.document)
+                .to_owned(),
             source: mechcore_document::r#match::Source::Simulator,
             reinforce,
             max_round: effective_max_round.unwrap_or(40),
@@ -955,21 +920,6 @@ impl MatchGame {
         dealt_game(simulation, seed, map, options, draw)
     }
 
-    /// Deals a new match in memory using random or caller-supplied seed, map,
-    /// and rule options.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`crate::error::ErrorKind::Refused`] when `seed <= 0`,
-    /// `max_round < 1`, `base_core <= 0`, or the map is unsupported; returns
-    /// [`crate::error::ErrorKind::Failed`] if embedded catalog/loadout loading fails.
-    pub fn new_match(seed: Option<i32>, map: Option<i32>, options: MatchOptions) -> Result<Self> {
-        let simulation = SimulationCatalog::embedded()
-            .map(Arc::clone)
-            .map_err(|error| Error::failed(error.to_string()))?;
-        Self::new_match_with(simulation, seed, map, options)
-    }
-
     /// Loads a `kind: match` document from disk and reopens `round` against an
     /// explicit [`SimulationCatalog`].
     ///
@@ -994,27 +944,6 @@ impl MatchGame {
             .map_err(Error::refused)?
             .ok_or_else(|| Error::refused(format!("{} is not a match document", path.display())))?;
         Self::reopen_match_with(simulation, document, round, max_round, base_core)
-    }
-
-    /// Loads a `kind: match` document from disk and reopens the requested round
-    /// checkpoint in memory.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`crate::error::ErrorKind::Failed`] on I/O error, or
-    /// [`crate::error::ErrorKind::Refused`] if the file is not a current-build
-    /// match, the round does not exist, overrides are invalid, or the checkpoint
-    /// is already finished.
-    pub fn load_match_file(
-        path: &Path,
-        round: i32,
-        max_round: Option<i32>,
-        base_core: Option<i32>,
-    ) -> Result<Self> {
-        let simulation = SimulationCatalog::embedded()
-            .map(Arc::clone)
-            .map_err(|error| Error::failed(error.to_string()))?;
-        Self::load_match_file_with(simulation, path, round, max_round, base_core)
     }
 
     /// Reopens an in-memory [`Match`] at `round` against an explicit
@@ -1051,26 +980,6 @@ impl MatchGame {
             document.red.reactor_core = Some(base_core);
         }
         reopen_document(simulation, document, round)
-    }
-
-    /// Reopens an in-memory [`Match`] at `round` with optional `max_round` and
-    /// `base_core` overrides.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`crate::error::ErrorKind::Refused`] when overrides are invalid,
-    /// the build mismatches `GAME_VERSION`, `round` is absent, or the reopened
-    /// round is already finished.
-    pub fn reopen_match(
-        document: Match,
-        round: i32,
-        max_round: Option<i32>,
-        base_core: Option<i32>,
-    ) -> Result<Self> {
-        let simulation = SimulationCatalog::embedded()
-            .map(Arc::clone)
-            .map_err(|error| Error::failed(error.to_string()))?;
-        Self::reopen_match_with(simulation, document, round, max_round, base_core)
     }
 
     /// Sets both player names and clears historical Elo scores.
@@ -1433,15 +1342,17 @@ fn dealt_game(
     }
     let dealt = CompiledCatalog::scope(catalog, || opening::predict(economy, seed, map_id))
         .map_err(Error::refused)?;
-    let loadout = if options.full_tech_loadout || catalog.pack_id != "mechabellum" {
+    let loadout = if options.full_tech_loadout {
         economy.unit_technologies()
     } else {
-        CompiledCatalog::scope(catalog, || {
-            mechcore_document::names::loadout::deserialize(yaml_serde::Deserializer::from_str(
-                DEFAULT_LOADOUT_YAML,
-            ))
-        })
-        .map_err(|error| Error::failed(format!("cannot read the default loadout: {error}")))?
+        economy
+            .unit_technologies()
+            .into_iter()
+            .map(|(unit, mut techs)| {
+                techs.truncate(catalog.research_limit(unit));
+                (unit, techs)
+            })
+            .collect()
     };
     let mut side =
         |name: String, offers: &[OpeningOffer], constructions: &[StaticPlacement]| MatchSide {

@@ -67,13 +67,7 @@ fn main() {
     println!("cargo:rerun-if-env-changed=MECHCORE_GIT_REV");
     let manifest_dir = env::var("CARGO_MANIFEST_DIR").unwrap_or_else(|_| ".".to_owned());
     let repo_root = Path::new(&manifest_dir).join("../..");
-    let version_file = repo_root.join("GAME_VERSION");
-    println!("cargo:rerun-if-changed={}", version_file.display());
-
-    let game_build = fs::read_to_string(&version_file)
-        .expect("read GAME_VERSION")
-        .trim()
-        .to_owned();
+    let pkg_version = env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "0.0.0".to_owned());
     let rev = resolve_rev(&repo_root);
-    println!("cargo:rustc-env=MECHCORE_VERSION={game_build}-{rev}");
+    println!("cargo:rustc-env=MECHCORE_VERSION={pkg_version}-{rev}");
 }

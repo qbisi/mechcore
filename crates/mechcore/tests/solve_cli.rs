@@ -1,3 +1,4 @@
+#![cfg(feature = "mechabellum-tests")]
 //! Integration tests for `mechcore solve`.
 
 use std::{fs, path::Path, process::Command};

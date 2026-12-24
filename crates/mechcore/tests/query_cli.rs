@@ -1,6 +1,16 @@
-use std::{path::Path, path::PathBuf, process::Command};
+use std::{fs, path::Path, path::PathBuf, process::Command};
 
+use mechcore_document::CompiledCatalog;
 use mechcore_mcfr::McfrReader;
+
+fn ref_catalog() -> &'static std::sync::Arc<CompiledCatalog> {
+    static CATALOG: std::sync::OnceLock<std::sync::Arc<CompiledCatalog>> =
+        std::sync::OnceLock::new();
+    CATALOG.get_or_init(|| {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
+        std::sync::Arc::new(CompiledCatalog::load_pack(dir).expect("packs/reference loads"))
+    })
+}
 
 fn recording(directory: &Path) -> PathBuf {
     recording_with_seed(directory, 7)
@@ -8,13 +18,19 @@ fn recording(directory: &Path) -> PathBuf {
 
 fn recording_with_seed(directory: &Path, seed: u32) -> PathBuf {
     let output = directory.join(format!("fight-{seed}.mcfr"));
-    let layout =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/marksman-vs-arclight.yaml");
-    let pack = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum");
+    let layout = directory.join("reference-sniper-vs-guardian.yaml");
+    if !layout.exists() {
+        fs::write(
+            &layout,
+            "kind: layout\nround: 1\nblue:\n  units:\n  - {name: sniper, index: 0, position: {x: 0, y: -50}}\nred:\n  units:\n  - {name: guardian, index: 0, position: {x: 0, y: -50}}\n",
+        )
+        .unwrap();
+    }
+    let pack = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
     let command = Command::new(env!("CARGO_BIN_EXE_mechcore"))
         .env("MECHCORE_PACK", pack)
         .args(["convert", "--to", "mcfr"])
-        .arg(layout)
+        .arg(&layout)
         .args(["--seed", &seed.to_string()])
         .arg(&output)
         .output()
@@ -67,7 +83,7 @@ fn single(recording: &Path, sql: &str) -> serde_json::Value {
 fn every_row_and_element_of_a_recording_is_a_row_of_its_tables() {
     let directory = tempfile::tempdir().unwrap();
     let path = recording(directory.path());
-    let reader = McfrReader::open(&path).unwrap();
+    let reader = McfrReader::open_with(&path, ref_catalog()).unwrap();
     let (mut units, mut buffs, mut skills, mut events) = (0, 0, 0, 0);
     for tick in 1..=reader.tick_count() {
         let state = reader.state(tick).unwrap();
@@ -266,7 +282,9 @@ fn headers_and_identity_links_do_not_load_a_tick_table() {
 fn a_join_key_is_a_read_even_without_explicit_column_references() {
     let directory = tempfile::tempdir().unwrap();
     let path = recording(directory.path());
-    let expected = McfrReader::open(&path).unwrap().tick_count();
+    let expected = McfrReader::open_with(&path, ref_catalog())
+        .unwrap()
+        .tick_count();
     let (code, answer) = query(
         &path,
         &[

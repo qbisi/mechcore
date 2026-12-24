@@ -549,12 +549,14 @@ fn render(value: &Value) -> String {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests {
     use super::*;
 
     #[test]
     fn a_warning_passes_but_does_not_hide_a_later_failure() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let mut fights = Fights {
             rounds: vec![Fought::Warning {
                 round: 5,
@@ -660,6 +662,8 @@ mod tests {
     /// field cannot leave an entry that no leaf matches.
     #[test]
     fn every_listed_field_is_one_a_position_holds() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let fields = side_fields();
         assert!(fields.iter().any(|field| field == "units.exp"));
         for field in DEALT_FROM.iter().chain(FIGHT).chain(UNIMPLEMENTED) {

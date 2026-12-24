@@ -77,7 +77,7 @@ pub(crate) fn run(mut args: Args, engine: &Arc<MechEngine>, pack_path: Option<&P
                     standalone.round
                 )));
             }
-            if !standalone.is_round_opening() {
+            if !engine.scope(|| standalone.is_round_opening()) {
                 return Err(Failure::refused(
                     "solve only accepts round-opening state documents, not deployment intermediate states",
                 ));
@@ -114,7 +114,7 @@ pub(crate) fn run(mut args: Args, engine: &Arc<MechEngine>, pack_path: Option<&P
         log.as_ref(),
     ))?;
 
-    emit(&result, format)?;
+    engine.scope(|| emit(&result, format))?;
     Ok(Verdict::Yes)
 }
 

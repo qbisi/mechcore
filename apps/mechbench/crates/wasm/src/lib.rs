@@ -51,11 +51,6 @@ impl WasmWorkbench {
         Ok(Self::from_engine(engine))
     }
 
-    fn embedded() -> Result<Self> {
-        let engine = Arc::new(MechEngine::embedded()?);
-        Ok(Self::from_engine(engine))
-    }
-
     fn catalog_json(&mut self) -> Result<&str> {
         if self.catalog_json.is_none() {
             let exported = self.engine.export_catalog_json(None)?;
@@ -127,21 +122,6 @@ pub struct MechbenchWasmEngine {
 
 #[wasm_bindgen]
 impl MechbenchWasmEngine {
-    /// Transitional constructor creating an in-memory WASM workbench engine
-    /// from the embedded catalog. Prefer [`Self::from_pack_json`] for runtime
-    /// `ModPack` loading.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the transitional embedded catalog fails to initialize.
-    #[wasm_bindgen(constructor)]
-    #[must_use]
-    pub fn new() -> Self {
-        Self {
-            inner: WasmWorkbench::embedded().expect("embedded catalog loads"),
-        }
-    }
-
     /// Creates a new in-memory WASM workbench engine from runtime `ModPack`
     /// JSON strings (`pack.json`, assembled `BuildCatalog` JSON, and optional
     /// `aliases.json`).
@@ -273,12 +253,6 @@ impl MechbenchWasmEngine {
     }
 }
 
-impl Default for MechbenchWasmEngine {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -301,7 +275,7 @@ mod tests {
 
     #[test]
     fn wasm_workbench_opens_simulates_and_caches_layout_round() {
-        let mut wb = pack_workbench("mechabellum");
+        let mut wb = pack_workbench("reference");
         let expected_build = wb.engine.game_build().to_owned();
         let cat: Value = serde_json::from_str(wb.catalog_json().unwrap()).unwrap();
         assert_eq!(cat["build"], expected_build);
@@ -312,10 +286,10 @@ round: 1
 seed: 4242
 blue:
   units:
-  - {name: marksman, index: 0, position: {x: 0, y: -120}}
+  - {name: sniper, index: 0, position: {x: 0, y: -120}}
 red:
   units:
-  - {name: arclight, index: 0, position: {x: 0, y: -120}}
+  - {name: trooper, index: 0, position: {x: 5, y: -120}}
 ";
         let summary = wb.open_bytes("demo.yaml", layout, None).unwrap();
         assert_eq!(summary.kind, "layout");

@@ -53,16 +53,6 @@ pub fn open_with(catalog: &Arc<CompiledCatalog>, path: &Path) -> Result<McfrRead
     mechcore_mcfr::outcome::open_with(catalog, path).map_err(Error::from)
 }
 
-/// Opens a recording on disk.
-///
-/// # Errors
-///
-/// Returns a refusal when the file is not a readable recording for this build.
-#[cfg(feature = "archive")]
-pub fn open(path: &Path) -> Result<McfrReader> {
-    mechcore_mcfr::outcome::open(path).map_err(Error::from)
-}
-
 /// Compact fight document read from a recording on disk using an explicit [`CompiledCatalog`].
 ///
 /// # Errors
@@ -71,16 +61,6 @@ pub fn open(path: &Path) -> Result<McfrReader> {
 #[cfg(feature = "archive")]
 pub fn fight_with(catalog: &Arc<CompiledCatalog>, path: &Path) -> Result<Fight> {
     mechcore_mcfr::outcome::fight_with(catalog, path).map_err(Error::from)
-}
-
-/// Compact fight document read from a recording on disk.
-///
-/// # Errors
-///
-/// Returns a refusal on invalid recording or unresolved settlement fields.
-#[cfg(feature = "archive")]
-pub fn fight(path: &Path) -> Result<Fight> {
-    mechcore_mcfr::outcome::fight(path).map_err(Error::from)
 }
 
 /// Expanded fight document read from a recording on disk using an explicit [`CompiledCatalog`].
@@ -93,16 +73,6 @@ pub fn fight_expanded_with(catalog: &Arc<CompiledCatalog>, path: &Path) -> Resul
     mechcore_mcfr::outcome::fight_expanded_with(catalog, path).map_err(Error::from)
 }
 
-/// Expanded fight document read from a recording on disk.
-///
-/// # Errors
-///
-/// Returns a refusal on invalid recording or unresolved settlement fields.
-#[cfg(feature = "archive")]
-pub fn fight_expanded(path: &Path) -> Result<Fight> {
-    mechcore_mcfr::outcome::fight_expanded(path).map_err(Error::from)
-}
-
 /// Reads a recording against an explicit [`CompiledCatalog`].
 ///
 /// # Errors
@@ -110,17 +80,6 @@ pub fn fight_expanded(path: &Path) -> Result<Fight> {
 /// Returns a refusal when the scene cannot be matched to the embedded layout.
 pub fn read_with(catalog: &Arc<CompiledCatalog>, reader: &dyn Recording) -> Result<Reading> {
     mechcore_mcfr::outcome::read_with(catalog, reader)
-        .map(Reading::from_mcfr)
-        .map_err(Error::from)
-}
-
-/// Reads a recording for what its fight decided.
-///
-/// # Errors
-///
-/// Returns a refusal when the scene cannot be matched to the embedded layout.
-pub fn read(reader: &dyn Recording) -> Result<Reading> {
-    mechcore_mcfr::outcome::read(reader)
         .map(Reading::from_mcfr)
         .map_err(Error::from)
 }
@@ -140,17 +99,6 @@ pub fn read_expanded_with(
         .map_err(Error::from)
 }
 
-/// Reads a recording with full per-tick expanded outcome evidence.
-///
-/// # Errors
-///
-/// Returns a refusal when the recording cannot be read or matched.
-pub fn read_expanded(reader: &dyn Recording) -> Result<Reading> {
-    mechcore_mcfr::outcome::read_expanded(reader)
-        .map(Reading::from_mcfr)
-        .map_err(Error::from)
-}
-
 /// Builds a compact [`Fight`] from simulator settlement evidence against an
 /// explicit [`CompiledCatalog`].
 ///
@@ -164,15 +112,6 @@ pub fn observed_with(
     tick: u32,
 ) -> Result<Fight> {
     mechcore_mcfr::outcome::observed_with(catalog, layout, facts, tick).map_err(Error::from)
-}
-
-/// Builds a compact [`Fight`] from simulator settlement evidence.
-///
-/// # Errors
-///
-/// Returns a refusal on build mismatch or incomplete evidence.
-pub fn observed(layout: Layout, facts: SettlementEvidence, tick: u32) -> Result<Fight> {
-    mechcore_mcfr::outcome::observed(layout, facts, tick).map_err(Error::from)
 }
 
 /// Builds an expanded [`Fight`] from simulator settlement evidence against an
@@ -189,13 +128,4 @@ pub fn observed_expanded_with(
 ) -> Result<Fight> {
     mechcore_mcfr::outcome::observed_expanded_with(catalog, layout, facts, tick)
         .map_err(Error::from)
-}
-
-/// Builds an expanded [`Fight`] from simulator settlement evidence.
-///
-/// # Errors
-///
-/// Returns a refusal on build mismatch or incomplete evidence.
-pub fn observed_expanded(layout: Layout, facts: SettlementEvidence, tick: u32) -> Result<Fight> {
-    mechcore_mcfr::outcome::observed_expanded(layout, facts, tick).map_err(Error::from)
 }

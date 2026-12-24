@@ -63,7 +63,7 @@ impl std::fmt::Display for Unsettled {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 pub(crate) const EXTRA_DEPLOYMENT_CARD: i32 = 10_004;
 /// How many purchases each of those two adds.
 ///
@@ -1441,7 +1441,7 @@ fn apply_battle_skill_outcomes(
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests {
     use super::{EXTRA_DEPLOYMENT_CARD, Stream, Unsettled, step_placing};
     use crate::economy::Economy;
@@ -1670,6 +1670,8 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// fought from.
     #[test]
     fn a_fight_writes_what_it_decided_onto_its_position() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let (layout_side, outcome_side, position) = fought_fixture();
         let next = super::fought(&position, &layout_side, &outcome_side).unwrap();
         assert_eq!(next.reactor_core, 2963);
@@ -1698,6 +1700,8 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// that states what the position does not hold is refused.
     #[test]
     fn a_fight_of_another_position_is_refused() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let (layout_side, outcome_side, mut position) = fought_fixture();
         position.units.pop();
         assert_eq!(
@@ -1721,7 +1725,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// A round lets a side release eight contraptions, and refuses a ninth.
     #[test]
     fn a_round_releases_eight_contraptions() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let opened = super::open_round(economy, &solvent(), 3, &mut |_, _| None, None).unwrap();
         assert_eq!(opened.shop.contraptions_remaining, 8);
         let shield = |x| Action::ReleaseContraption {
@@ -1739,7 +1745,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
 
     #[test]
     fn purchase_level_is_derived_from_the_current_shop() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let state = solvent();
         let buy = Action::BuyUnit {
             unit: 1,
@@ -1763,7 +1771,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// sources charge 150 for a level-2 Crawler, while a later upgrade is free.
     #[test]
     fn a_purchase_does_not_use_formation_upgrade_discounts() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let buy = Action::BuyUnit {
             unit: 10,
             position: Some(Position { x: 0, y: -160 }),
@@ -1822,7 +1832,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// level price, and the price stops at zero rather than paying back.
     #[test]
     fn two_enhancement_modules_both_take_off_an_upgrade() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let paid = |modules: usize| {
             let mut state = side_holding(&[(0, Position { x: 0, y: -160 })]);
             state.units[0].type_name = "fortress".into();
@@ -1853,7 +1865,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// list is a multiset and this pins it without needing a replay.
     #[test]
     fn a_repeatable_officer_card_stacks() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let state = SideState {
             officers: vec![20022],
             ..solvent()
@@ -1873,7 +1887,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// round's own, or, when the caller cannot say, nothing it would guess.
     #[test]
     fn a_decline_pays_the_round_figure() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let state = SideState {
             reinforce_choice: Some(Offers::UNANSWERED),
             ..SideState::default()
@@ -1933,7 +1949,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// look up a card that does not exist.
     #[test]
     fn a_declined_offer_hands_out_nothing() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let state = SideState::default();
         let declined = [Action::ChooseReinforceItem {
             index: 0,
@@ -1954,7 +1972,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// A card taken and not fitted stays in the side's stock.
     #[test]
     fn an_unfitted_card_stays_in_stock() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let taken = [Action::ChooseReinforceItem {
             index: 0,
             id: crate::r#match::ReinforceChoice::Card(13_030_001),
@@ -1970,7 +1990,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// as neither being applied.
     #[test]
     fn taking_and_fitting_in_one_round_leaves_the_stock_alone() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let taken = [
             Action::ChooseReinforceItem {
                 index: 0,
@@ -2002,7 +2024,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// spent; every other counts down, and none goes below zero.
     #[test]
     fn an_opening_restarts_spent_slots_and_counts_the_rest_down() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let released = PanelSkill {
             release: Some(Release {
                 order: Some(0),
@@ -2039,7 +2063,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// opens.
     #[test]
     fn a_newly_added_skill_starts_at_its_initial_cooldown() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         for (skill_id, expected_initial) in [(300_001, 0), (300_004, 1), (300_005, 1), (300_006, 1)]
         {
             let state = solvent();
@@ -2062,7 +2088,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// every Extra Deployment card held, and energy tower skills lapse.
     #[test]
     fn an_opening_refills_the_shop_and_lapses_tower_skills() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let state = SideState {
             unlocked_units: Vec::new(),
             shop: crate::r#match::Allowances {
@@ -2086,7 +2114,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// round 1's whole board arrived with the opening.
     #[test]
     fn an_opening_fixes_the_board_unless_something_frees_it() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let formation = |index| StateUnit {
             record_position: None,
             record_rotated: None,
@@ -2135,7 +2165,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// Opening source tags replace movement flags and survive a document round trip.
     #[test]
     fn opening_sources_survive_serialization_and_preserve_movement() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let state = SideState {
             officers: vec![20_029], // Marksman Specialist delivers in round 2.
             next_index: crate::r#match::NextIndex {
@@ -2195,7 +2227,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// round still owes.
     #[test]
     fn an_opening_pays_the_income_less_what_rapid_supply_owes() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let worn = |index| StateUnit {
             record_position: None,
             record_rotated: None,
@@ -2235,7 +2269,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// halves of the opening move the map's reactor core.
     #[test]
     fn round_zero_opens_round_one_on_the_chosen_team() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let before = super::before_opening(4500, Vec::new());
         let choice = Action::ChooseAdvanceTeam {
             index: 2,
@@ -2274,7 +2310,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// prediction carries no crossing into the next round.
     #[test]
     fn a_prediction_carries_no_crossing_into_the_next_round() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let mut state = SideState::default();
         state.units.push(StateUnit {
             record_position: None,
@@ -2300,7 +2338,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// Missile Specialist `10011` puts `300016` on the panel as round 3 opens.
     #[test]
     fn an_officer_delivers_on_its_own_schedule() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let state = SideState {
             officers: vec![10011],
             ..SideState::default()
@@ -2321,7 +2361,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// fit what it handed out in the same round.
     #[test]
     fn an_officer_with_no_round_hands_out_as_it_is_taken() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let state = SideState {
             supply: 1_000,
             ..side_holding(&[(0, Position { x: 0, y: -160 })])
@@ -2348,7 +2390,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// Secondary Fire Control System as round 2 did.
     #[test]
     fn an_officer_that_draws_hands_out_one_item_from_the_side_stream() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let state = SideState {
             officers: vec![10_015],
             ..SideState::default()
@@ -2385,7 +2429,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// Fitting one of several copies takes exactly one out.
     #[test]
     fn fitting_takes_one_copy_out_of_a_stack() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let state = SideState {
             equipments: vec![13_030_521; 3],
             ..side_holding(&[(0, Position { x: 0, y: -160 })])
@@ -2407,7 +2453,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// the return the second fit has nothing to take.
     #[test]
     fn recovering_a_formation_returns_what_it_wore() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let state = SideState {
             battle_skills: vec![crate::r#match::PanelSkill {
                 index: 0,
@@ -2476,7 +2524,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// position that compares equal to a recorded one.
     #[test]
     fn a_fit_with_nothing_in_stock_is_refused() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let fitted = Action::UseEquipment {
             equipment: 13_030_004,
             index: 0,
@@ -2493,7 +2543,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// second Rapid Resupply or put a second skill on the panel.
     #[test]
     fn an_active_item_is_not_activated_again() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         for activated in [
             Action::ActiveEnergyTowerSkill { skill: 1 },
             Action::ActiveBlueprint { id: 2 },
@@ -2510,7 +2562,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// again once the second has replaced it.
     #[test]
     fn a_chain_is_activated_in_order() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let first = Action::ActiveBlueprint { id: 4 };
         let second = Action::ActiveBlueprint { id: 401 };
         assert!(matches!(
@@ -2529,7 +2583,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// would pay the unlock and spend the round's allowance a second time.
     #[test]
     fn an_unlocked_unit_is_not_unlocked_again() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let unlocked = Action::UnlockUnit { unit: 2 };
         assert!(matches!(
             step(economy, &solvent(), &unlocked),
@@ -2544,7 +2600,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// rather than a maximum over whatever survived.
     #[test]
     fn releasing_a_contraption_advances_its_allocator() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let state = SideState {
             next_index: crate::r#match::NextIndex {
                 unit: 7,
@@ -2575,7 +2633,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// index.
     #[test]
     fn a_purchase_files_the_formation_it_creates() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let state = SideState {
             supply: 1000,
             unlocked_units: vec![9],
@@ -2612,7 +2672,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// clue: the experience it saves is the experience the upgrade discards.
     #[test]
     fn an_upgrade_clears_the_experience_it_replaces() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let mut state = side_holding(&[(0, Position { x: 0, y: -160 })]);
         state.supply = 1000;
         state.units[0].exp = Some(Experience {
@@ -2632,7 +2694,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// A formation partway along its bar does not buy its next level.
     #[test]
     fn an_upgrade_waits_for_a_full_bar() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let mut state = side_holding(&[(0, Position { x: 0, y: -160 })]);
         state.supply = 1000;
         state.units[0].exp = Some(Experience {
@@ -2651,7 +2715,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// every later purchase of the round is counted from.
     #[test]
     fn a_squad_card_unlocks_its_unit_and_takes_its_indices() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let state = SideState {
             supply: 1000,
             reinforce_choice: Some(Offers::UNANSWERED),
@@ -2700,7 +2766,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// team's own `100` and the specialist's `0`.
     #[test]
     fn an_opening_settles_the_core_and_delivers_nothing() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let state = SideState::default();
         let chosen = Action::ChooseAdvanceTeam {
             index: 2,
@@ -2718,7 +2786,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// pairing anything else is refused rather than settled.
     #[test]
     fn an_opening_pairs_a_team_with_a_specialist() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         for (id, specialist) in [(20005, 9890), (9890, 9891), (20005, 20032)] {
             let chosen = Action::ChooseAdvanceTeam {
                 index: 0,
@@ -2738,7 +2808,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// The specialist half prices the core as well as the team half.
     #[test]
     fn both_halves_of_an_opening_price_the_core() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let chosen = Action::ChooseAdvanceTeam {
             index: 0,
             id: 9890,
@@ -2752,7 +2824,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// skill is not the panel the decision was taken from.
     #[test]
     fn deployment_releases_do_not_take_battle_ordinals() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let mut state = side_holding(&[(0, Position { x: 0, y: -160 })]);
         state.battle_skills = vec![
             slot(0, 300_001, 0),
@@ -2784,7 +2858,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
 
     #[test]
     fn a_release_naming_another_skill_is_refused() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let mut state = side_holding(&[(5, Position { x: 0, y: -160 })]);
         state.battle_skills = vec![crate::r#match::PanelSkill {
             index: 0,
@@ -2808,7 +2884,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// while it cools.
     #[test]
     fn an_active_or_cooling_slot_is_not_released_at_a_formation() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let mut state = side_holding(&[
             (5, Position { x: 0, y: -160 }),
             (6, Position { x: 40, y: -160 }),
@@ -2834,7 +2912,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// Field Recovery pays back what a formation cost and returns what it wore.
     #[test]
     fn recovering_a_formation_pays_and_returns() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let mut state = side_holding(&[(5, Position { x: 0, y: -160 })]);
         state.battle_skills = vec![crate::r#match::PanelSkill {
             index: 0,
@@ -2878,7 +2958,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// leaves no release behind: its work is done before the fight.
     #[test]
     fn training_fills_the_bar_and_spends_the_slot() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let mut state = side_holding(&[(0, Position { x: 0, y: -160 })]);
         state.units[0].exp = Some(Experience {
             current: 54,
@@ -2938,7 +3020,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
 
     #[test]
     fn default_purchase_avoids_standing_formations() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let vacant_landing =
             crate::landing::landing(&side_holding(&[]), "marksman", false).unwrap();
         let mut opened = side_holding(&[(0, vacant_landing)]);
@@ -2963,7 +3047,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// move after any of them is allowed.
     #[test]
     fn only_a_formation_free_to_move_moves() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let mut fixed = side_holding(&[(0, Position { x: 0, y: -160 })]);
         fixed.units[0].source = crate::layout::UnitSource::Legacy;
         fixed.supply = 1000;
@@ -3066,7 +3152,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// A move writes the board and nothing else, travelling included.
     #[test]
     fn a_move_writes_the_board_alone() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let mut state = side_holding(&[(0, Position { x: 0, y: -160 })]);
         state.supply = 700;
         let next = step(
@@ -3090,7 +3178,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// the region it arrives in decides.
     #[test]
     fn arriving_on_a_flank_starts_travelling() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let state = side_holding(&[(0, Position { x: 0, y: -160 })]);
         let moved = [Action::MoveUnit {
             index: 0,
@@ -3108,7 +3198,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// does not leave it.
     #[test]
     fn a_move_inside_one_region_settles_nothing() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let state = side_holding(&[(0, Position { x: 0, y: -160 })]);
         let about_the_main_half = [Action::MoveUnit {
             index: 0,
@@ -3147,7 +3239,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// the tracked set that starts from a settled formation.
     #[test]
     fn crossing_between_flanks_travels_again() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let state = side_holding(&[(0, Position { x: -330, y: 100 })]);
         let crossed = [Action::MoveUnit {
             index: 0,
@@ -3163,7 +3257,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// Coming back to the main half takes a formation out of the set.
     #[test]
     fn returning_to_the_main_half_settles() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let mut state = side_holding(&[(0, Position { x: -330, y: 100 })]);
         state.units[0].travelling = Some(true);
         assert_eq!(travelling(&state), vec![0]);
@@ -3186,7 +3282,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// look like a change of region.
     #[test]
     fn a_formation_created_this_round_starts_settled() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let bought = [
             Action::BuyUnit {
                 unit: 1,
@@ -3210,7 +3308,9 @@ hash: 23:0000000000000000000000000000000000000000000000000000000000000000
     /// clamping at zero rather than going negative.
     #[test]
     fn mining_outpost_reduces_round_buy_allowance_and_clamps_at_zero() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let mining_outpost = 10_541;
         assert_eq!(economy.officer(mining_outpost).unwrap().shop_buy_count, -1);
 

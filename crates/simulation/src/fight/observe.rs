@@ -1021,12 +1021,15 @@ impl BattleObserver {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests {
     use super::*;
 
     #[test]
     fn pre_cancelled_plan_marks_error_as_cancelled() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let layout: mechcore_document::Layout = serde_json::from_value(json!({
             "kind": "layout",
             "round": 1,
@@ -1037,7 +1040,7 @@ mod tests {
         .unwrap();
         let plan = ObservationPlan::parse(None, None).unwrap();
         let cancel = AtomicBool::new(true);
-        let catalog = crate::SimulationCatalog::embedded().unwrap();
+        let catalog = crate::SimulationCatalog::test_mechabellum();
         let err = plan
             .run(catalog, &layout, &cancel)
             .err()

@@ -70,10 +70,12 @@ export class WasmEngineClient implements EngineClient {
 
     const wasmJsUrl = new URL('./wasm/mechbench_wasm.js', window.location.href).href;
     const wasmBinaryUrl = new URL('./wasm/mechbench_wasm_bg.wasm', window.location.href).href;
+    const packBaseUrl = new URL('./pack/', window.location.href).href;
     this.readyPromise = this.callWorker<{ game_build: string }>({
       type: 'init',
       wasmJsUrl,
       wasmBinaryUrl,
+      packBaseUrl,
     }).then((res) => res.game_build);
     return this.readyPromise;
   }

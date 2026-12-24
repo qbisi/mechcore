@@ -86,9 +86,9 @@ impl EnergyTowerSkillEffects {
         Ok(Self { skills })
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "mechabellum-tests"))]
     pub(crate) fn load() -> Result<Self> {
-        let doc = mechcore_document::CompiledCatalog::embedded().map_err(Error::new)?;
+        let doc = mechcore_document::CompiledCatalog::test_mechabellum();
         Self::from_build_catalog(&doc.raw)
     }
 
@@ -152,7 +152,7 @@ impl Skill {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests {
     use super::EnergyTowerSkillEffects;
     use crate::{
@@ -171,6 +171,9 @@ mod tests {
     /// speed under both skills, and a Rhino at its own range and 11 of speed.
     #[test]
     fn range_reaches_a_ranged_unit_and_speed_every_unit() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let skills = EnergyTowerSkillEffects::load().unwrap();
         let both = [ENHANCED_RANGE, HIGH_MOBILITY];
         let marksman = unit("marksman");

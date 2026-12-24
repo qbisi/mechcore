@@ -1,6 +1,6 @@
 //! Lossless single-version build catalog schema assembled from `catalogs/`.
 //!
-//! A [`BuildCatalog`] is the single static source of truth for `GAME_VERSION`:
+//! A [`BuildCatalog`] is the single static source of truth for a loaded `ModPack`:
 //! it carries all combat, economy, deployment, reinforcement, opening, map,
 //! tower, naming, and localization tables with native IDs inlined on every
 //! entity, merged with `catalogs/retired.json` (cards removed from the active
@@ -69,7 +69,7 @@ fn is_default_cycle(value: &CycleBlock) -> bool {
     *value == CycleBlock::default()
 }
 
-/// Complete static catalog for the active game build (`GAME_VERSION`).
+/// Complete static catalog for the active pack's build.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BuildCatalog {
@@ -100,71 +100,6 @@ pub struct BuildCatalog {
     pub reinforcements: ReinforcementSpec,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct MetaShard {
-    schema_version: u32,
-    build: String,
-    constants: BuildConstants,
-    bindings: SemanticBindings,
-    #[serde(default)]
-    extra_reactor_scores: BTreeMap<u32, Vec<i32>>,
-    tower: TowerSpec,
-    constructions: BTreeMap<String, ConstructionSpec>,
-    #[serde(default)]
-    extra_constructions: Vec<ConstructionRow>,
-    contraptions: BTreeMap<String, ContraptionSpec>,
-    blueprints: BTreeMap<String, BlueprintSpec>,
-    energy_tower_skills: BTreeMap<String, EnergyTowerSkillSpec>,
-    advance_teams: BTreeMap<String, AdvanceTeamSpec>,
-    opening: OpeningSpec,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct UnitsShard {
-    units: BTreeMap<String, UnitSpec>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct TechnologiesShard {
-    technologies: BTreeMap<String, BTreeMap<String, TechnologySpec>>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct MapsShard {
-    maps: MapsSpec,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct CommanderSkillsShard {
-    commander_skills: BTreeMap<String, CommanderSkillSpec>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct EquipmentsShard {
-    equipments: BTreeMap<String, EquipmentSpec>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct OfficersShard {
-    officers: BTreeMap<String, OfficerSpec>,
-    #[serde(default)]
-    supply_reinforcement_officers: Vec<SupplyReinforcementOfficer>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ReinforcementsShard {
-    unit_reinforcements: Vec<UnitReinforcementSpec>,
-    reinforcements: ReinforcementSpec,
-}
-
 /// Historical entity slug renames used by `mechcore migrate` and old-build projections.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -192,18 +127,6 @@ pub struct AliasesCatalog {
 }
 
 impl AliasesCatalog {
-    /// Parses the embedded `catalogs/aliases.json`.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the JSON does not match [`AliasesCatalog`].
-    pub fn embedded() -> Result<Self, String> {
-        serde_json::from_str(include_str!(
-            "../../../packs/mechabellum/compat/aliases.json"
-        ))
-        .map_err(|error| format!("invalid packs/mechabellum/compat/aliases.json: {error}"))
-    }
-
     fn resolve_map<'a>(map: &'a BTreeMap<String, String>, name: &'a str) -> &'a str {
         let mut current = name;
         for _ in 0..8 {
@@ -296,105 +219,7 @@ pub struct RetiredCatalog {
     pub commander_skills: BTreeMap<String, CommanderSkillSpec>,
 }
 
-impl RetiredCatalog {
-    /// Parses the embedded `catalogs/retired.json`.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the JSON does not match [`RetiredCatalog`].
-    pub fn embedded() -> Result<Self, String> {
-        serde_json::from_str(include_str!(
-            "../../../packs/mechabellum/compat/retired.json"
-        ))
-        .map_err(|error| format!("invalid packs/mechabellum/compat/retired.json: {error}"))
-    }
-}
-
 impl BuildCatalog {
-    /// Parses and assembles the single active embedded build catalog from the eight
-    /// shards under `catalogs/`, merging retired cards from `catalogs/retired.json`
-    /// without adding them to the active 1v1 dealing pools.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if any shard or retired manifest fails schema validation
-    /// or `meta.json` does not match `GAME_VERSION`.
-    pub fn embedded() -> Result<Self, String> {
-        let meta: MetaShard =
-            serde_json::from_str(include_str!("../../../packs/mechabellum/data/meta.json"))
-                .map_err(|error| format!("invalid packs/mechabellum/data/meta.json: {error}"))?;
-        if meta.schema_version != SCHEMA_VERSION {
-            return Err(format!(
-                "unsupported build catalog schema_version {}, expected {SCHEMA_VERSION}",
-                meta.schema_version
-            ));
-        }
-        let expected = crate::economy::game_build();
-        if meta.build != expected {
-            return Err(format!(
-                "embedded build catalog targets {}, expected GAME_VERSION {expected}",
-                meta.build
-            ));
-        }
-        let units: UnitsShard =
-            serde_json::from_str(include_str!("../../../packs/mechabellum/data/units.json"))
-                .map_err(|error| format!("invalid packs/mechabellum/data/units.json: {error}"))?;
-        let technologies: TechnologiesShard = serde_json::from_str(include_str!(
-            "../../../packs/mechabellum/data/technologies.json"
-        ))
-        .map_err(|error| format!("invalid packs/mechabellum/data/technologies.json: {error}"))?;
-        let maps: MapsShard =
-            serde_json::from_str(include_str!("../../../packs/mechabellum/data/maps.json"))
-                .map_err(|error| format!("invalid packs/mechabellum/data/maps.json: {error}"))?;
-        let commander_skills: CommanderSkillsShard = serde_json::from_str(include_str!(
-            "../../../packs/mechabellum/data/commander_skills.json"
-        ))
-        .map_err(|error| {
-            format!("invalid packs/mechabellum/data/commander_skills.json: {error}")
-        })?;
-        let equipments: EquipmentsShard = serde_json::from_str(include_str!(
-            "../../../packs/mechabellum/data/equipments.json"
-        ))
-        .map_err(|error| format!("invalid packs/mechabellum/data/equipments.json: {error}"))?;
-        let officers: OfficersShard = serde_json::from_str(include_str!(
-            "../../../packs/mechabellum/data/officers.json"
-        ))
-        .map_err(|error| format!("invalid packs/mechabellum/data/officers.json: {error}"))?;
-        let reinforcements: ReinforcementsShard = serde_json::from_str(include_str!(
-            "../../../packs/mechabellum/data/reinforcements.json"
-        ))
-        .map_err(|error| format!("invalid packs/mechabellum/data/reinforcements.json: {error}"))?;
-
-        let mut catalog = Self {
-            schema_version: meta.schema_version,
-            build: meta.build,
-            constants: meta.constants,
-            bindings: meta.bindings,
-            units: units.units,
-            extra_reactor_scores: meta.extra_reactor_scores,
-            tower: meta.tower,
-            maps: maps.maps,
-            constructions: meta.constructions,
-            extra_constructions: meta.extra_constructions,
-            contraptions: meta.contraptions,
-            commander_skills: commander_skills.commander_skills,
-            technologies: technologies.technologies,
-            equipments: equipments.equipments,
-            officers: officers.officers,
-            supply_reinforcement_officers: officers.supply_reinforcement_officers,
-            blueprints: meta.blueprints,
-            energy_tower_skills: meta.energy_tower_skills,
-            advance_teams: meta.advance_teams,
-            unit_reinforcements: reinforcements.unit_reinforcements,
-            opening: meta.opening,
-            reinforcements: reinforcements.reinforcements,
-        };
-
-        let retired = RetiredCatalog::embedded()?;
-        catalog.merge_retired(retired)?;
-        Ok(catalog)
-    }
-
     pub(crate) fn merge_retired(&mut self, retired: RetiredCatalog) -> Result<(), String> {
         let mut unit_ids: std::collections::BTreeSet<i32> =
             self.unit_reinforcements.iter().map(|row| row.id).collect();
@@ -2493,14 +2318,16 @@ pub struct ReinforcementUnitCostSpec {
     pub tech_cap: i32,
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests {
-    use super::{AliasesCatalog, BuildCatalog, RetiredCatalog};
+    use super::BuildCatalog;
 
     #[test]
-    fn embedded_build_catalog_parses_and_roundtrips() {
-        let catalog = BuildCatalog::embedded().expect("embedded catalog parses strictly");
-        assert_eq!(catalog.build, crate::economy::game_build());
+    fn mechabellum_build_catalog_parses_and_roundtrips() {
+        let compiled = crate::CompiledCatalog::test_mechabellum();
+        let _scope = crate::CompiledCatalog::enter_scope(compiled);
+        let catalog = compiled.raw.as_ref();
+        assert_eq!(catalog.build, compiled.build);
         assert_eq!(catalog.units.len(), 35);
         assert_eq!(catalog.constructions.len(), 3);
         assert_eq!(catalog.contraptions.len(), 3);
@@ -2511,21 +2338,18 @@ mod tests {
         assert_eq!(catalog.energy_tower_skills.len(), 5);
         assert_eq!(catalog.advance_teams.len(), 29);
 
-        let retired = RetiredCatalog::embedded().expect("retired catalog parses");
-        assert_eq!(
-            catalog
-                .unit_reinforcements
-                .iter()
-                .filter(|row| row.retired)
-                .count(),
-            retired.unit_reinforcements.len()
-        );
+        let retired_count = catalog
+            .unit_reinforcements
+            .iter()
+            .filter(|row| row.retired)
+            .count();
+        assert!(retired_count > 0);
         // Active 1v1 dealing table never includes retired unit reinforcement cards.
-        for row in &retired.unit_reinforcements {
+        for row in catalog.unit_reinforcements.iter().filter(|row| row.retired) {
             assert!(!catalog.reinforcements.units.contains_key(&row.id));
         }
 
-        let aliases = AliasesCatalog::embedded().expect("aliases catalog parses");
+        let aliases = &compiled.aliases;
         assert_eq!(
             aliases.equipment("secondary_heavy_armor"),
             "basic_heavy_armor"
@@ -2535,16 +2359,18 @@ mod tests {
             "basic_equipment_specialist"
         );
 
-        let serialized = serde_json::to_string(&catalog).expect("catalog serializes");
+        let serialized = serde_json::to_string(catalog).expect("catalog serializes");
         let reparsed = BuildCatalog::from_json(&serialized).expect("round-tripped catalog parses");
-        assert_eq!(catalog, reparsed);
+        assert_eq!(*catalog, reparsed);
     }
 
     #[test]
     fn resolve_skill_slots_matches_grouped_standalone_and_extra_ordering() {
         use std::collections::HashSet;
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
 
-        let catalog = BuildCatalog::embedded().expect("embedded catalog parses");
+        let catalog = crate::CompiledCatalog::test_mechabellum().raw.as_ref();
 
         let mp = catalog.units["melting_point"].resolve_skill_slots(&HashSet::from([1_106, 1_107]));
         let mp_summary: Vec<_> = mp

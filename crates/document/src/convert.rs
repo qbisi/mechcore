@@ -22,7 +22,7 @@ use crate::record::{self, ActionRecord, PlayerData, PlayerRoundRecord};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The version a replay's header names: the last component of the game
-/// version `GAME_VERSION` pins, which is how a GRBR carries it (`2324`).
+/// version the active pack pins, which is how a replay header carries it.
 fn replay_version() -> String {
     crate::CompiledCatalog::with_current(|catalog| {
         catalog
@@ -1668,7 +1668,7 @@ fn skill_target(action: &ActionRecord, seat: Seat) -> Result<SkillTarget, String
 }
 
 /// Unit IDs a state may hold, for the catalogue coverage test.
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests {
     use crate::Position;
     use crate::r#match::Action;
@@ -1715,7 +1715,7 @@ mod tests {
 
     fn header_fixture(reinforce: bool, full_tech_loadout: bool) -> crate::r#match::Match {
         use crate::r#match::{Match, Source, State, Turn, TurnActions};
-        let economy = crate::economy::Economy::embedded().unwrap();
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let predicted = crate::opening::predict(economy, 12345, 1012).unwrap();
         let (mut blue, blue_state) = opening_side(
             economy,
@@ -1741,7 +1741,10 @@ mod tests {
             max_round: 13,
             result: None,
             has_opening: true,
-            game_build: crate::game_build().into(),
+            game_build: crate::CompiledCatalog::test_mechabellum()
+                .build
+                .as_str()
+                .into(),
             map_id: 1012,
             seed: 12345,
             blue,
@@ -1763,7 +1766,9 @@ mod tests {
     #[test]
     fn replay_preserves_sources_and_all_rule_combinations() {
         use crate::r#match::Source;
-        let economy = crate::economy::Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         for source in [Source::Game, Source::Simulator] {
             for reinforce in [false, true] {
                 for full_tech_loadout in [false, true] {
@@ -1771,9 +1776,12 @@ mod tests {
                     game.source = source;
                     let yaml = crate::r#match::canonical_yaml(&game).unwrap();
                     let stated = crate::opening::stated(yaml.as_bytes()).unwrap().unwrap();
-                    let native =
-                        crate::match_replay::match_replay(economy, &stated, crate::game_build())
-                            .unwrap();
+                    let native = crate::match_replay::match_replay(
+                        economy,
+                        &stated,
+                        crate::CompiledCatalog::test_mechabellum().build.as_str(),
+                    )
+                    .unwrap();
                     let restored = super::document(economy, &native).unwrap();
                     assert_eq!(
                         restored.yaml, yaml,
@@ -1809,7 +1817,9 @@ mod tests {
     #[test]
     fn header_defaults_and_disabled_reinforcement_checkpoints_are_checked() {
         use crate::r#match::{State, Turn, TurnActions};
-        let economy = crate::economy::Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let mut game = header_fixture(false, true);
         let prior = &game.turns[0];
         let next = |side: &crate::r#match::SideState, red| {
@@ -1846,8 +1856,12 @@ mod tests {
         let deal = crate::reinforcement::verify(economy, &stated, &prediction).unwrap();
         assert!(deal.rounds.is_empty());
         assert_eq!(deal.offers_checked, 0);
-        let native =
-            crate::match_replay::match_replay(economy, &stated, crate::game_build()).unwrap();
+        let native = crate::match_replay::match_replay(
+            economy,
+            &stated,
+            crate::CompiledCatalog::test_mechabellum().build.as_str(),
+        )
+        .unwrap();
         assert_eq!(super::document(economy, &native).unwrap().yaml, yaml);
         let mut bad = game.clone();
         bad.turns[1].state.random_state[0] ^= 1;
@@ -1884,7 +1898,9 @@ mod tests {
     #[test]
     fn a_server_opening_starts_before_pool_setup_and_keeps_its_chosen_offer() {
         use crate::r#match::{Match, State, Turn, TurnActions};
-        let economy = crate::economy::Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let predicted = crate::opening::predict(economy, 12345, 1012).unwrap();
         let (blue, blue_state) = opening_side(
             economy,
@@ -1906,7 +1922,10 @@ mod tests {
             max_round: 13,
             result: None,
             has_opening: true,
-            game_build: crate::game_build().into(),
+            game_build: crate::CompiledCatalog::test_mechabellum()
+                .build
+                .as_str()
+                .into(),
             map_id: 1012,
             seed: 12345,
             blue,
@@ -1924,8 +1943,12 @@ mod tests {
         crate::reinforcement::fill_checkpoints(economy, &mut game).unwrap();
         let yaml = crate::r#match::canonical_yaml(&game).unwrap();
         let stated = crate::opening::stated(yaml.as_bytes()).unwrap().unwrap();
-        let native =
-            crate::match_replay::match_replay(economy, &stated, crate::game_build()).unwrap();
+        let native = crate::match_replay::match_replay(
+            economy,
+            &stated,
+            crate::CompiledCatalog::test_mechabellum().build.as_str(),
+        )
+        .unwrap();
         let expected = super::document(economy, &native).unwrap().yaml;
         let words = |state: [u64; 4]| {
             state
@@ -1994,6 +2017,8 @@ mod tests {
 
     #[test]
     fn an_unanswered_round_does_not_invent_a_reinforcement_choice() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         for (recorded, expected) in [
             ("", Vec::new()),
             (
@@ -2003,7 +2028,7 @@ mod tests {
         ] {
             let round = quick_xml::de::from_str(&snapshot_round(false, recorded)).unwrap();
             let found = super::actions(
-                crate::economy::Economy::embedded().unwrap(),
+                &crate::CompiledCatalog::test_mechabellum().economy,
                 &round,
                 super::Seat::Blue,
                 &crate::r#match::SideState::default(),
@@ -2020,7 +2045,9 @@ mod tests {
 
     #[test]
     fn server_supply_is_already_paid_and_completed_research_has_one_active_stage() {
-        let economy = crate::economy::Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         for (special, supply) in [(true, 1250), (false, 2250)] {
             let round = snapshot_round(special, "");
             let player = format!(
@@ -2043,7 +2070,9 @@ mod tests {
 
     #[test]
     fn equipment_instances_follow_snapshot_indices_and_grant_order() {
-        let economy = crate::economy::Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let xml = snapshot_round(
             false,
             r#"<MatchActionData xsi:type="PAD_UseEquipment">
@@ -2085,7 +2114,9 @@ mod tests {
 
     #[test]
     fn equipment_eidx_resolves_card_and_officer_grants_in_the_same_round() {
-        let economy = crate::economy::Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         // Equipment card (13030001) and immediate-grant officer (10526
         // mass_produced_heavy_armor, granting 3x 13030523) allocate indices
         // consecutively after the snapshot's equipmentIndex (5), and
@@ -2153,7 +2184,9 @@ mod tests {
 
     #[test]
     fn opening_officer_random_equipment_grant_receives_next_eidx() {
-        let economy = crate::economy::Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let round = snapshot_round(
             false,
             r#"<MatchActionData xsi:type="PAD_UseEquipment">
@@ -2204,7 +2237,9 @@ mod tests {
 
     #[test]
     fn unindexed_snapshots_and_negative_eidx_follow_native_fallback() {
-        let economy = crate::economy::Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         // Mirrors ApplyEquipmentSnapshot + RestoreEquipmentData when <index> is
         // absent or -1 and <equipmentIndex> is 0: unit.equipments holds IDs,
         // while the manager still assigns sequential indices 0, 1, ... to the
@@ -2288,6 +2323,8 @@ mod tests {
 
     #[test]
     fn duplicate_equipment_indices_and_missing_inventory_are_refused() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let duplicate_inventory = snapshot_round(false, "").replace(
             "<unitIndex>0</unitIndex>",
             "<unitIndex>0</unitIndex><equipmentDatas>\
@@ -2334,6 +2371,8 @@ mod tests {
 
     #[test]
     fn snapshot_equipment_preserves_fitting_order_and_counts_unfitted_copies() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let with_equipment = snapshot_round(false, "").replace(
             "<unitIndex>0</unitIndex>",
             "<unitIndex>1</unitIndex><units><NewUnitData><id>2</id><Index>0</Index>\
@@ -2385,6 +2424,8 @@ mod tests {
 
     #[test]
     fn unplaced_server_units_land_in_each_sides_frame() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         for coordinate in [i32::MIN, 0] {
             let unit = format!(
                 "<units><NewUnitData><id>2</id><Index>0</Index><Exp>0</Exp><Level>0</Level>\
@@ -2404,6 +2445,8 @@ mod tests {
 
     #[test]
     fn server_card_ids_resolve_missing_indices_without_turning_picks_into_declines() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let offers = crate::r#match::Offers {
             dealt: vec![31802, 1_200_001],
             refund: 50,
@@ -2451,6 +2494,8 @@ mod tests {
     /// which only the first release, standing again, accounts for.
     #[test]
     fn undoing_a_cancel_stands_its_release_again() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let entry = |kind: &str, index: &str| {
             format!(r#"<MatchActionData xsi:type="{kind}">{index}</MatchActionData>"#)
         };
@@ -2488,6 +2533,8 @@ mod tests {
     fn a_pool_log_may_order_only_its_choices_otherwise() {
         use crate::reinforcement::{Pool, level_four_skills};
         use std::fmt::Write as _;
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let skills = level_four_skills().unwrap();
         let rounds = |log: &[(i32, i32)], excluded: &[i32]| {
             let log = log.iter().fold(String::new(), |mut all, (operation, id)| {

@@ -881,7 +881,7 @@ impl Stats {
     /// # Errors
     ///
     /// See [`Stats::at_level`].
-    #[cfg(test)]
+    #[cfg(all(test, feature = "mechabellum-tests"))]
     pub(crate) fn of(rules: &UnitConfig) -> Result<Self> {
         Self::at_level(rules, 1)
     }
@@ -1478,7 +1478,7 @@ impl Stats {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests {
     use super::{Channel, Correction, Entry, Index, Overlay, Stats};
     use crate::rules::{SimulationConfig, UnitDomain};
@@ -1496,6 +1496,9 @@ mod tests {
     /// that leaves less than 1 leaves 1.
     #[test]
     fn a_projectile_life_rate_multiplies_the_rows_life() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let rated = |add, reduce| {
             Overlay::of(&[Entry {
                 index: Index::ProjectileLife,
@@ -1516,6 +1519,9 @@ mod tests {
     /// This is what keeps the recordings identical while the layer is empty.
     #[test]
     fn an_empty_overlay_answers_the_description() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let rules = marksman();
         let stats = Stats::of(&rules).unwrap();
         assert_eq!(
@@ -1546,6 +1552,9 @@ mod tests {
     /// reads 4983 after four kills and 3560 again on its last tick.
     #[test]
     fn each_kill_adds_the_kill_count_rate_to_the_damage() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let rhino = crate::rules::UnitConfigs::load()
             .unwrap()
             .get("rhino")
@@ -1578,6 +1587,9 @@ mod tests {
 
     #[test]
     fn a_level_multiplies_base_life_and_damage() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let rules = marksman();
         for (level, life, damage) in [(2, 3244, 4658), (3, 4866, 6987)] {
             let stats = Stats::at_level(&rules, level).unwrap();
@@ -1609,6 +1621,9 @@ mod tests {
     /// it would be `2329 × (1 + 1 + 0.3)`, 5356; the recording is not.
     #[test]
     fn a_level_is_applied_before_the_overlays() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let rules = marksman();
         let officer = Entry {
             index: Index::AttackDamage,
@@ -1634,6 +1649,9 @@ mod tests {
     /// `+0.6` enhancement. Compounding would give 3935.
     #[test]
     fn a_rate_sums_within_its_channel_and_multiplies_once() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let rules = marksman();
         let mut stats = Stats::of(&rules).unwrap();
         assert_eq!(
@@ -1661,6 +1679,9 @@ mod tests {
     /// A correction that changes nothing needs no composition rule at all.
     #[test]
     fn a_neutral_correction_leaves_the_description_alone() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let rules = marksman();
         let mut stats = Stats::of(&rules).unwrap();
         stats.overlays.channel(Channel::Buff).write(Entry {
@@ -1679,6 +1700,9 @@ mod tests {
     /// multiplies it, and two values add.
     #[test]
     fn values_add_to_the_description_before_a_rate_multiplies_it() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let rules = marksman();
         let mut stats = Stats::of(&rules).unwrap();
         let base = rules.attack.range();
@@ -1721,6 +1745,9 @@ mod tests {
     /// into it.
     #[test]
     fn impairments_compound_and_enhancements_sum() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let rules = marksman();
         let base = rules.attack.base_damage;
         let eleven_percent = 472_446_402_i64;
@@ -1763,6 +1790,9 @@ mod tests {
     /// arithmetic nobody has measured, so two channels on it are refused.
     #[test]
     fn two_channels_on_an_unread_property_are_refused() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let rules = marksman();
         let mut stats = Stats::of(&rules).unwrap();
         for channel in [Channel::Skill, Channel::Buff] {
@@ -1789,6 +1819,9 @@ mod tests {
     /// multiplied, as `DamageProperty.CalculateDamage` computes it.
     #[test]
     fn damage_composes_across_channels_as_one_factor() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let rules = marksman();
         let mut stats = Stats::of(&rules).unwrap();
         stats.overlays.channel(Channel::Skill).write(Entry {
@@ -1816,6 +1849,9 @@ mod tests {
     /// one module wrote is exactly what taking it away removes.
     #[test]
     fn withdrawing_a_module_restores_the_number_it_found() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let rules = marksman();
         let mut stats = Stats::of(&rules).unwrap();
         let before = stats.clone();

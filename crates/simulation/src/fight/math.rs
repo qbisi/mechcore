@@ -53,7 +53,7 @@ pub(in crate::fight) fn seconds_q32_to_steps(seconds_q32: i64) -> u64 {
         >> 32
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 pub(in crate::fight) fn rotation_distance(left: i64, right: i64) -> i64 {
     ((right.rem_euclid(360_000) - left.rem_euclid(360_000) + 540_000).rem_euclid(360_000) - 180_000)
         .abs()
@@ -149,12 +149,12 @@ pub(in crate::fight) fn line_overlaps_circle_q32(
     fpoint_less_than(distance_sq, q32_mul(reach, reach))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 pub(in crate::fight) fn magnitude(x: i64, z: i64) -> i64 {
     integer_sqrt(i128::from(x) * i128::from(x) + i128::from(z) * i128::from(z))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 pub(in crate::fight) fn q32_distance_within(
     source_x_q32: i64,
     source_z_q32: i64,
@@ -447,7 +447,7 @@ pub(crate) fn fpcs_cos_fastest(value: i64) -> i64 {
     fpcs_sin_fastest(value.saturating_add(0x1_921F_B544))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 pub(in crate::fight) fn integer_sqrt(value: i128) -> i64 {
     if value <= 0 {
         return 0;
@@ -466,12 +466,12 @@ pub(in crate::fight) fn integer_sqrt(value: i128) -> i64 {
     i64::try_from(low).unwrap_or(i64::MAX)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 pub(in crate::fight) fn direction_mdeg(dx: i64, dz: i64) -> i64 {
     direction_mdeg_q32_raw(space_to_q32(dx), space_to_q32(dz))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 pub(in crate::fight) fn direction_mdeg_q32_raw(dx: i64, dz: i64) -> i64 {
     degrees_q32_to_mdeg(direction_degrees_q32_raw(dx, dz))
 }

@@ -27,11 +27,9 @@ pub(crate) fn from_build_catalog(raw: &BuildCatalog) -> Result<BTreeMap<String, 
     Ok(table)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 fn table() -> &'static BTreeMap<String, Vec<i32>> {
-    &CompiledCatalog::embedded()
-        .expect("embedded catalog loads")
-        .experience
+    &crate::CompiledCatalog::test_mechabellum().experience
 }
 
 /// The highest level a formation reaches.
@@ -47,7 +45,7 @@ pub fn full(type_name: &str, level: i32) -> Option<i32> {
     CompiledCatalog::with_current(|catalog| catalog.experience_full(type_name, level))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests {
     use super::{full, table};
 
@@ -57,6 +55,8 @@ mod tests {
     /// one.
     #[test]
     fn every_sold_unit_has_eight_levels() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         assert_eq!(table().len(), 35);
         assert!(table().values().all(|row| row.len() == 8));
         assert_eq!(full("marksman", 1), Some(650));
@@ -84,6 +84,8 @@ mod tests {
             (629_639, 100_000),
             (672_735, 100_000),
         ];
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let predict = |base: i64| -> Vec<i32> {
             FACTORS
                 .iter()

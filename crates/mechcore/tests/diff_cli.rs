@@ -1,10 +1,24 @@
 use std::{path::Path, process::Command};
 mod support;
 
+use mechcore_document::CompiledCatalog;
 use mechcore_mcfr::{
     DamageStatistics, DurableContext, Event, EventPayload, McfrWriter, ObjectKind, ObjectRef,
     Producer, QVec3, Rational, RecorderKind, ShieldSourceKind, TransitionEvents, WorldSnapshot,
 };
+
+fn ref_catalog() -> &'static std::sync::Arc<CompiledCatalog> {
+    static CATALOG: std::sync::OnceLock<std::sync::Arc<CompiledCatalog>> =
+        std::sync::OnceLock::new();
+    CATALOG.get_or_init(|| {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/reference");
+        std::sync::Arc::new(CompiledCatalog::load_pack(dir).expect("packs/reference loads"))
+    })
+}
+
+fn ref_deployment() -> (WorldSnapshot, mechcore_mcfr::Identities) {
+    support::deployment_for(ref_catalog(), "sniper", 2)
+}
 
 #[test]
 fn compare_reports_equal_result_hashes() {
@@ -327,23 +341,17 @@ fn recording_writer(path: &Path, seed: i32) -> McfrWriter {
         match_seed: seed,
     };
     let layout = format!(
-        "kind: layout\nseed: {seed}\nround: 1\nblue:\n  units:\n  - name: marksman\n    index: 0\n    position: {{x: 0, y: -50}}\nred:\n  units:\n  - name: marksman\n    index: 0\n    position: {{x: 0, y: -50}}\n"
+        "kind: layout\nseed: {seed}\nround: 1\nblue:\n  units:\n  - name: sniper\n    index: 0\n    position: {{x: 0, y: -50}}\nred:\n  units:\n  - name: sniper\n    index: 0\n    position: {{x: 0, y: -50}}\n"
     );
-    let layout = mechcore_document::parse_yaml(layout.as_bytes()).unwrap();
-    McfrWriter::create(
-        path,
-        Producer::Simulator,
-        mechcore_document::game_build(),
-        &context,
-        &layout,
-    )
-    .unwrap()
+    let catalog = ref_catalog();
+    let layout = catalog.parse_layout_yaml(layout.as_bytes()).unwrap();
+    McfrWriter::create_with(path, Producer::Simulator, catalog, &context, &layout).unwrap()
 }
 
 fn write_three_ticks(path: &Path, change: fn(&mut WorldSnapshot, &mut TransitionEvents)) {
     let mut writer = recording_writer(path, 42);
     let mut settlement = test_settlement();
-    let (initial, ids) = support::deployment();
+    let (initial, ids) = ref_deployment();
     for tick in 1..=3 {
         let mut state = initial.clone();
         // Independent unit recorders share an ID across both teams.
@@ -384,7 +392,7 @@ fn write_three_ticks(path: &Path, change: fn(&mut WorldSnapshot, &mut Transition
 
 fn write_recording(path: &Path, seed: i32, damages: &[i32]) {
     let mut writer = recording_writer(path, seed);
-    let (state, ids) = support::deployment();
+    let (state, ids) = ref_deployment();
     for &damage in damages {
         writer
             .append_tick(
@@ -417,10 +425,13 @@ fn write_shield_recording(path: &Path, source_kind: ShieldSourceKind) {
         combat_round: 1,
         match_seed: 42,
     };
-    let mut layout=mechcore_document::parse_yaml(b"kind: layout\nseed: 42\nround: 1\nblue:\n  units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]\nred:\n  units: [{name: marksman, index: 0, position: {x: 0, y: -50}}]\n").unwrap();
-    let (state, mut ids) = support::deployment();
+    let catalog = ref_catalog();
+    let mut layout = catalog
+        .parse_layout_yaml(b"kind: layout\nseed: 42\nround: 1\nblue:\n  units: [{name: sniper, index: 0, position: {x: 0, y: -50}}]\nred:\n  units: [{name: sniper, index: 0, position: {x: 0, y: -50}}]\n")
+        .unwrap();
+    let (state, mut ids) = ref_deployment();
     let (origin, source) = if source_kind == ShieldSourceKind::CommanderSkill {
-        let name = "shield_airdrop";
+        let name = "shield_drop";
         layout
             .red
             .battle_skills
@@ -439,10 +450,7 @@ fn write_shield_recording(path: &Path, source_kind: ShieldSourceKind) {
                 z: 50 << 32,
             }],
             skill_id: 1,
-            skill_type_id: u32::try_from(
-                mechcore_document::catalog::battle_skill_id(name).unwrap(),
-            )
-            .unwrap(),
+            skill_type_id: u32::try_from(catalog.battle_skill_id(name).unwrap()).unwrap(),
             team_id: 1,
             trigger_tick: None,
         });
@@ -466,14 +474,8 @@ fn write_shield_recording(path: &Path, source_kind: ShieldSourceKind) {
         team_id: 1,
         source: origin,
     });
-    let mut writer = McfrWriter::create(
-        path,
-        Producer::Simulator,
-        mechcore_document::game_build(),
-        &context,
-        &layout,
-    )
-    .unwrap();
+    let mut writer =
+        McfrWriter::create_with(path, Producer::Simulator, catalog, &context, &layout).unwrap();
     writer
         .append_tick(
             state,
@@ -497,7 +499,7 @@ fn write_shield_recording(path: &Path, source_kind: ShieldSourceKind) {
 
 fn test_settlement() -> mechcore_mcfr::Settlement {
     mechcore_mcfr::Settlement {
-        formations: support::deployment().0.formations,
+        formations: ref_deployment().0.formations,
         teams: vec![
             mechcore_mcfr::TeamSettlement {
                 retained_contraptions: Vec::new(),
@@ -519,11 +521,12 @@ fn settlement_only_diff_has_no_divergent_tick_and_selects_as_its_own_group() {
     let left = directory.path().join("left.mcfr");
     let right = directory.path().join("right.mcfr");
     write_recording(&left, 42, &[1]);
-    let reader = mechcore_mcfr::McfrReader::open(&left).unwrap();
-    let mut writer = mechcore_mcfr::McfrWriter::create(
+    let catalog = ref_catalog();
+    let reader = mechcore_mcfr::McfrReader::open_with(&left, catalog).unwrap();
+    let mut writer = mechcore_mcfr::McfrWriter::create_with(
         &right,
         reader.producer(),
-        reader.game_build(),
+        catalog,
         reader.context(),
         reader.layout(),
     )

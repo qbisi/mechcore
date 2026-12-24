@@ -574,7 +574,7 @@ impl<'a> Builder<'a> {
     }
 
     pub(crate) fn finish(mut self) -> Timeline {
-        let regions = deployment_regions();
+        let regions = deployment_regions(self.catalog);
         for region in &regions {
             self.reach(region.x0, region.z0);
             self.reach(region.x1, region.z1);

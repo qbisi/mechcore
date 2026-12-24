@@ -1522,7 +1522,7 @@ fn buff_removed(subject: ObjectRef, buff_id: u32, reason: BuffRemovedReason) -> 
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests {
 
     /// Rows 1 to 5 last 9, 7, 5, 3 and 1 seconds, and the tower-loss fights

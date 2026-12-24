@@ -1,10 +1,12 @@
-//! Two deployed Marksmen, shared by synthetic recording tests.
+//! Two deployed single-member units, shared by synthetic recording tests.
+use mechcore_document::CompiledCatalog;
 use mechcore_mcfr::{
     DamageStatistics, Domain, FormationIdentity, FormationState, GaugeI32, Identities,
     LiveUnitState, MotionState, PersonalShieldState, QPlanar, QVec3, RecorderKind, UnitIdentity,
     UnitOrigin, Visibility, WorldSnapshot,
 };
-fn unit(team_id: u32) -> LiveUnitState {
+
+fn unit(team_id: u32, unit_type_id: u32) -> LiveUnitState {
     LiveUnitState {
         active: true,
         body_rotation: 0,
@@ -42,23 +44,26 @@ fn unit(team_id: u32) -> LiveUnitState {
         team_id,
         turret_rotation: None,
         unit_id: u64::from(team_id) + 1,
-        unit_type_id: 2,
+        unit_type_id,
         velocity: QPlanar { x: 0, z: 0 },
         visibility: Visibility::Normal,
     }
 }
 
-pub fn deployment() -> (WorldSnapshot, Identities) {
+pub fn deployment_for(
+    catalog: &CompiledCatalog,
+    unit_name: &str,
+    unit_type_id: u32,
+) -> (WorldSnapshot, Identities) {
+    let max_exp = i64::from(catalog.experience_full(unit_name, 1).unwrap()) << 32;
     let state = WorldSnapshot {
-        live_units: (0..=1).map(unit).collect(),
+        live_units: (0..=1).map(|team_id| unit(team_id, unit_type_id)).collect(),
         formations: (0..=1)
             .map(|team_id| FormationState {
                 team_id,
                 formation_id: u64::from(team_id) + 1,
                 experience: 0,
-                max_experience: i64::from(
-                    mechcore_document::experience::full("marksman", 1).unwrap(),
-                ) << 32,
+                max_experience: max_exp,
             })
             .collect(),
         statistics: (0..=1)
@@ -88,7 +93,7 @@ pub fn deployment() -> (WorldSnapshot, Identities) {
         ids.formations.push(FormationIdentity {
             formation_id,
             members: vec![u.unit_id],
-            name: "marksman".into(),
+            name: unit_name.into(),
             placement_index: 0,
             unit_type_id: u.unit_type_id,
             team_id: u.team_id,
@@ -96,4 +101,10 @@ pub fn deployment() -> (WorldSnapshot, Identities) {
         });
     }
     (state, ids)
+}
+
+#[cfg(feature = "mechabellum-tests")]
+#[allow(dead_code)]
+pub fn deployment() -> (WorldSnapshot, Identities) {
+    deployment_for(CompiledCatalog::test_mechabellum(), "marksman", 2)
 }

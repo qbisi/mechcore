@@ -888,7 +888,7 @@ pub mod loadout {
         deserializer.deserialize_any(Visitor)
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "mechabellum-tests"))]
     mod tests {
         use super::*;
         use serde::Deserialize;
@@ -908,7 +908,9 @@ pub mod loadout {
 
         #[test]
         fn loadout_round_trips_full_empty_and_partial_mappings() {
-            let economy = crate::economy::Economy::embedded().unwrap();
+            let _scope =
+                crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+            let economy = &crate::CompiledCatalog::test_mechabellum().economy;
             let full = economy.unit_technologies();
             let full_yaml = yaml_serde::to_string(&CompactWrapper(&full)).unwrap();
             assert_eq!(full_yaml.trim(), "full");
@@ -941,6 +943,8 @@ pub mod loadout {
 
         #[test]
         fn loadout_refuses_legacy_base64url_and_unknown_strings() {
+            let _scope =
+                crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
             assert!(yaml_serde::from_str::<Wrapper>("bad").is_err());
             assert!(
                 yaml_serde::from_str::<Wrapper>("Q_zQg-wvEatKxuTDd7EHjP___y_RWVse6ZdLS3x5AQ")

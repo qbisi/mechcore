@@ -25,7 +25,7 @@ use mechcore_mcfr::{
 
 use serde::Serialize;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 use crate::rules::SimulationConfig;
 use crate::{
     Error, Record, Result,
@@ -97,14 +97,14 @@ mod super_deployment;
 mod support_unit;
 mod sweep;
 mod terrain;
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests;
 mod timers;
 mod tower;
 mod underground;
 mod wreckage;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 use attacker::Facing;
 use construction::*;
 use damage::*;
@@ -124,9 +124,9 @@ pub use run::{
 };
 use rvo::{AgentInput as RvoAgentInput, AgentKey as RvoAgentKey, AgentSizeType, FixedVec2};
 use search::*;
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 use skill::ATTACK_COUNT_RESET;
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 use skill::Performer;
 use skill::{
     ExtraSkill, FightSkillPhase, GroupBehaviour, JoinedSlot, Launch, Skill, SkillKind,
@@ -867,7 +867,7 @@ const _: fn() = || {
 };
 
 impl Simulation {
-    #[cfg(test)]
+    #[cfg(all(test, feature = "mechabellum-tests"))]
     fn new(
         layout: &CompiledLayout,
         configs: &UnitConfigs,
@@ -898,7 +898,7 @@ impl Simulation {
         )
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "mechabellum-tests"))]
     fn new_unprepared(
         layout: &CompiledLayout,
         configs: &UnitConfigs,
@@ -906,7 +906,7 @@ impl Simulation {
         maps: &MapsConfig,
         seed: i32,
     ) -> Result<Self> {
-        let catalog = crate::SimulationCatalog::embedded()?;
+        let catalog = crate::SimulationCatalog::test_mechabellum();
         Self::new_unprepared_parts(
             layout,
             configs,
@@ -938,7 +938,7 @@ impl Simulation {
                 ))
             })?;
         }
-        let mut actors = initialize_actors(layout, configs, seed)?;
+        let mut actors = initialize_actors(layout, configs, &document, seed)?;
         let travels = super_deployment::enter_travel(
             &mut actors,
             &layout.travel_time_rates,

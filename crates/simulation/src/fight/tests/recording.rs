@@ -12,7 +12,7 @@ struct Probe {
 
 impl Probe {
     fn new(layout: &[u8]) -> Self {
-        let catalog = crate::SimulationCatalog::embedded().unwrap();
+        let catalog = crate::SimulationCatalog::test_mechabellum();
         let parsed = mechcore_document::parse_yaml(layout).unwrap();
         let fight = crate::simulate(
             catalog,
@@ -77,7 +77,7 @@ impl Probe {
     /// Replay the simulator up to the boundary in question. None of these
     /// layouts creates dynamic units before the tested action.
     fn mechanism(&self, at: u32, mut change: impl FnMut(u32, &mut Simulation)) {
-        let catalog = crate::SimulationCatalog::embedded().unwrap();
+        let catalog = crate::SimulationCatalog::test_mechabellum();
         let (_, layout) =
             crate::layout::compile_deployment(self.fight.layout().clone(), catalog, false).unwrap();
         let mut sim = Simulation::new_unprepared_with_catalog(&layout, catalog, SEED).unwrap();
@@ -118,6 +118,9 @@ impl Probe {
 
 #[test]
 fn turning_is_visible_at_the_transfer() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let probe = Probe::new(
         br"kind: layout
 round: 1
@@ -176,6 +179,9 @@ red:
 
 #[test]
 fn the_barrier_recovery_clock_is_observable_before_the_shield_ever_breaks() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let probe = Probe::new(br"kind: layout
 round: 1
 blue:
@@ -237,6 +243,9 @@ red:
 
 #[test]
 fn an_airdrop_has_a_resolution_and_a_creation_at_the_landing_tick() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let probe = Probe::new(
         br"kind: layout
 round: 1
@@ -301,6 +310,9 @@ red:
 
 #[test]
 fn the_core_dies_from_combat_before_its_team_collapses() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let probe = Probe::new(
         br"kind: layout
 round: 1
@@ -366,6 +378,9 @@ red:
 
 #[test]
 fn a_laser_kill_is_followed_by_teardown_without_a_combat_attacker() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let probe = Probe::new(
         br"kind: layout
 round: 1
@@ -416,6 +431,9 @@ red:
 
 #[test]
 fn a_suicide_names_the_unit_itself_on_the_explosion_tick() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let probe = Probe::new(
         br"kind: layout
 round: 1
@@ -464,6 +482,9 @@ red:
 
 #[test]
 fn renewing_disintegration_changes_the_application_but_not_the_disposable_hit() {
+    let _scope = mechcore_document::CompiledCatalog::enter_scope(
+        mechcore_document::CompiledCatalog::test_mechabellum(),
+    );
     let probe = Probe::new(
         br"kind: layout
 round: 1

@@ -2652,14 +2652,17 @@ impl Simulation {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests {
     #[test]
     fn underground_approach_refuses_a_skill_that_cannot_cross_shields() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         // The native crossing skill is pinned by
         // tests/shield/underground-sandworm-crosses.yaml. This synthetic skill
         // checks the refusal for an unsupported underground approach.
-        let catalog = crate::SimulationCatalog::embedded().unwrap();
+        let catalog = crate::SimulationCatalog::test_mechabellum();
         let (_, layout) = crate::layout::compile_with_seed(
             b"kind: layout\nround: 1\nblue:\n  units:\n  - {name: sandworm, index: 0, position: {x: 0, y: -120}}\nred:\n  units:\n  - {name: vulcan, index: 0, position: {x: 0, y: -120}, equipments: [barrier]}\n",
             catalog,

@@ -854,8 +854,8 @@ mod tests {
     fn test_engine() -> Arc<MechEngine> {
         let pack_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../../..")
-            .join("packs/mechabellum");
-        Arc::new(MechEngine::load_pack(&pack_dir).expect("load mechabellum pack"))
+            .join("packs/reference");
+        Arc::new(MechEngine::load_pack(&pack_dir).expect("load reference pack"))
     }
 
     #[test]
@@ -867,10 +867,10 @@ round: 1
 seed: 4242
 blue:
   units:
-  - {name: marksman, index: 0, position: {x: 0, y: -120}}
+  - {name: sniper, index: 0, position: {x: 0, y: -120}}
 red:
   units:
-  - {name: arclight, index: 0, position: {x: 0, y: -120}}
+  - {name: trooper, index: 0, position: {x: 5, y: -120}}
 ";
         let summary = store.open_bytes("demo.yaml", layout, None).unwrap();
         assert_eq!(summary.id, "t1");

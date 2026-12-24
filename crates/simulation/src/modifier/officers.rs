@@ -127,9 +127,9 @@ impl OfficerEffects {
         Ok(Self { officers })
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "mechabellum-tests"))]
     pub(crate) fn load() -> Result<Self> {
-        let doc = mechcore_document::CompiledCatalog::embedded().map_err(Error::new)?;
+        let doc = mechcore_document::CompiledCatalog::test_mechabellum();
         Self::from_build_catalog(&doc.raw)
     }
 
@@ -335,7 +335,7 @@ fn corrections_of(row: &Row) -> Vec<(Channel, Index, Correction)> {
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests {
     use super::{Channel, Index, OfficerEffects};
     use crate::{
@@ -364,6 +364,9 @@ mod tests {
     /// second.
     #[test]
     fn a_plain_integer_is_a_value_in_the_unit_channel() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let table = OfficerEffects::load().unwrap();
         let speed = table
             .corrections(&[ADVANCED_POWER_SYSTEM], &unit("marksman"))
@@ -376,6 +379,9 @@ mod tests {
 
     #[test]
     fn a_rate_lands_in_the_channel_its_recording_keeps_it_in() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let table = OfficerEffects::load().unwrap();
         let damage = table
             .corrections(&[ADVANCED_OFFENSIVE_TACTICS], &unit("marksman"))
@@ -402,6 +408,9 @@ mod tests {
     /// Two of one officer are two entries, which the data layer then sums.
     #[test]
     fn holding_one_officer_twice_writes_it_twice() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let table = OfficerEffects::load().unwrap();
         let held = [ADVANCED_OFFENSIVE_TACTICS, ADVANCED_OFFENSIVE_TACTICS];
         assert_eq!(
@@ -412,6 +421,9 @@ mod tests {
 
     #[test]
     fn an_officer_reaches_only_the_units_its_row_lists() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let table = OfficerEffects::load().unwrap();
         assert_eq!(
             table
@@ -436,6 +448,9 @@ mod tests {
     /// on all six of these.
     #[test]
     fn a_ranged_officer_reaches_every_unit_that_is_not_melee() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let table = OfficerEffects::load().unwrap();
         for ranged in ["marksman", "arclight", "fang", "steel_ball"] {
             let written = table
@@ -462,6 +477,9 @@ mod tests {
     #[test]
     fn an_experience_rate_is_the_formations_and_reaches_its_listed_unit() {
         const SMART_MARKSMAN: i32 = 30202;
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let table = OfficerEffects::load().unwrap();
         let marksman = unit("marksman");
         assert_eq!(
@@ -495,6 +513,9 @@ mod tests {
         use super::ContraptionRates;
         const SHIELD_DEVICE: i32 = 10007;
         const MISSILE_DEVICE: i32 = 10008;
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let table = OfficerEffects::load().unwrap();
         for id in [SHIELD_DEVICE, MISSILE_DEVICE] {
             assert_eq!(
@@ -518,6 +539,9 @@ mod tests {
     /// nothing onto a unit rather than refusing the fight.
     #[test]
     fn an_officer_with_no_combat_effect_writes_nothing() {
+        let _scope = mechcore_document::CompiledCatalog::enter_scope(
+            mechcore_document::CompiledCatalog::test_mechabellum(),
+        );
         let table = OfficerEffects::load().unwrap();
         assert_eq!(
             table

@@ -921,7 +921,7 @@ fn step_aside(
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "mechabellum-tests"))]
 mod tests {
     use super::*;
     use crate::layout::{Position, UnitSource};
@@ -1022,7 +1022,7 @@ mod tests {
     fn close(opened: &SideState, actions: &[Action]) -> SideState {
         actions.iter().fold(opened.clone(), |position, action| {
             crate::transition::step_placing(
-                Economy::embedded().unwrap(),
+                &crate::CompiledCatalog::test_mechabellum().economy,
                 &position,
                 action,
                 None,
@@ -1033,7 +1033,7 @@ mod tests {
     }
 
     fn normalized(opened: &SideState, closed: &SideState) -> Vec<Action> {
-        let economy = Economy::embedded().unwrap();
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let actions = deployment(economy, opened, closed, None, false).unwrap();
         assert_eq!(
             crate::transition::deployed(economy, opened, &actions, false, None).unwrap(),
@@ -1055,6 +1055,8 @@ mod tests {
 
     #[test]
     fn cloak_history_keeps_crossings_and_research_between_move_runs() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let mut opened = side();
         opened.units[0].type_name = "phantom_ray".into();
         opened.units[0].position.as_mut().unwrap().x = -100;
@@ -1092,6 +1094,8 @@ mod tests {
 
     #[test]
     fn purchased_cloak_units_keep_research_after_flank_deployment() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let opened = side();
         let history = vec![
             bought(25, -150, -260),
@@ -1110,6 +1114,8 @@ mod tests {
 
     #[test]
     fn other_initialization_warnings_also_retain_history() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         for (name, tech, initial_techs, officers, destination) in [
             ("void_eye", 4430, vec![], vec![20021], (330, 50)),
             ("hound", 4228, vec![], vec![], (330, 50)),
@@ -1137,6 +1143,8 @@ mod tests {
 
     #[test]
     fn ordinary_history_still_reconstructs_a_legal_endpoint_plan() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let opened = side();
         let history = vec![moved(0, 20, -160), moved(0, -100, -160)];
         let ended = close(&opened, &history);
@@ -1148,7 +1156,9 @@ mod tests {
 
     #[test]
     fn fallback_refuses_history_that_fails_to_replay_the_endpoint() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let opened = side();
         let mut closed = opened.clone();
         closed.supply += 1;
@@ -1164,6 +1174,8 @@ mod tests {
 
     #[test]
     fn move_compaction_does_not_cross_another_units_move() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let opened = side();
         let history = vec![
             moved(0, -100, -160),
@@ -1172,7 +1184,7 @@ mod tests {
         ];
         assert_eq!(
             collapse_same_region_moves(
-                Economy::embedded().unwrap(),
+                &crate::CompiledCatalog::test_mechabellum().economy,
                 &opened,
                 &history,
                 false,
@@ -1188,7 +1200,7 @@ mod tests {
         closed: &SideState,
         dependencies: &DeploymentHistory,
     ) -> Vec<Action> {
-        let economy = Economy::embedded().unwrap();
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let actions =
             deployment_with_history(economy, opened, closed, None, false, dependencies).unwrap();
         let reproduced =
@@ -1211,6 +1223,8 @@ mod tests {
 
     #[test]
     fn up_front_module_fitting_is_standard_and_full_price_upgrades_keep_history() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let mut opened = side();
         opened.units[0].type_name = "melting_point".into();
         opened.units[0].level = Some(4);
@@ -1253,7 +1267,13 @@ mod tests {
         ] {
             let closed = close(&opened, &history);
             assert_eq!(opened.supply - closed.supply, cost);
-            let pure = deployment(Economy::embedded().unwrap(), &opened, &closed, None, false);
+            let pure = deployment(
+                &crate::CompiledCatalog::test_mechabellum().economy,
+                &opened,
+                &closed,
+                None,
+                false,
+            );
             if cost == 200 {
                 assert_eq!(pure.unwrap(), history);
             } else {
@@ -1268,6 +1288,8 @@ mod tests {
 
     #[test]
     fn staggered_module_fittings_fall_back_without_changing_the_paid_cost() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let mut opened = side();
         opened.units[0].type_name = "melting_point".into();
         opened.officers.push(10540);
@@ -1292,9 +1314,15 @@ mod tests {
         let closed = close(&opened, &history);
         assert_eq!(opened.supply - closed.supply, 300);
         assert!(
-            deployment(Economy::embedded().unwrap(), &opened, &closed, None, false)
-                .unwrap_err()
-                .contains("supply")
+            deployment(
+                &crate::CompiledCatalog::test_mechabellum().economy,
+                &opened,
+                &closed,
+                None,
+                false
+            )
+            .unwrap_err()
+            .contains("supply")
         );
         assert_eq!(
             normalized_with_history(&opened, &closed, &recorded_history(&opened, &history)),
@@ -1304,6 +1332,8 @@ mod tests {
 
     #[test]
     fn a_purchase_and_its_immediate_move_remain_separate_actions() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let opened = side();
         let purchase = Action::BuyUnit {
             unit: 1,
@@ -1324,6 +1354,8 @@ mod tests {
 
     #[test]
     fn a_vacated_waypoint_does_not_block_a_later_purchase() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let mut opened = side();
         opened.units[0].position = Some(Position { x: -350, y: 285 });
         let closed = close(
@@ -1341,6 +1373,8 @@ mod tests {
 
     #[test]
     fn an_exchange_uses_legal_space_before_either_final_move() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let opened = side();
         let closed = close(&opened, &[moved(0, 20, -160), moved(1, 0, -160)]);
         assert_eq!(normalized(&opened, &closed).len(), 3);
@@ -1348,6 +1382,8 @@ mod tests {
 
     #[test]
     fn default_purchase_refuses_a_full_board_instead_of_moving_early() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let mut opened = side();
         while let Some(position) = crate::landing::landing(&opened, "marksman", false) {
             let mut held = opened.units[0].clone();
@@ -1358,8 +1394,14 @@ mod tests {
         }
         let history = [moved(0, 310, 50), default_purchase(2)];
         let closed = close(&opened, &history);
-        let error =
-            deployment(Economy::embedded().unwrap(), &opened, &closed, None, false).unwrap_err();
+        let error = deployment(
+            &crate::CompiledCatalog::test_mechabellum().economy,
+            &opened,
+            &closed,
+            None,
+            false,
+        )
+        .unwrap_err();
         assert!(
             error.contains("default purchase of marksman has no landing space"),
             "{error}"
@@ -1372,6 +1414,8 @@ mod tests {
 
     #[test]
     fn existing_and_new_formations_move_after_equipment_and_before_upgrades() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let mut opened = side();
         opened.units[0].type_name = "wasp".into();
         opened.units[0].source = UnitSource::Legacy;
@@ -1411,6 +1455,8 @@ mod tests {
 
     #[test]
     fn a_purchase_vacates_its_default_landing_before_interceptor_placement() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let opened = side();
         let landed = close(&opened, &[default_purchase(1)]);
         let position = landed
@@ -1431,6 +1477,8 @@ mod tests {
 
     #[test]
     fn jump_drive_precedes_the_existing_formations_move() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let mut opened = side();
         opened.units[0].type_name = "wasp".into();
         opened.units[0].source = UnitSource::Legacy;
@@ -1444,6 +1492,8 @@ mod tests {
 
     #[test]
     fn recovery_depends_on_research_of_its_last_formation() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let mut opened = side();
         opened.units.truncate(1);
         opened.battle_skills.push(slot(900_001));
@@ -1462,6 +1512,8 @@ mod tests {
 
     #[test]
     fn recovery_uses_the_module_only_if_an_upgrade_benefits() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let mut opened = side();
         opened.battle_skills.push(slot(900_001));
         opened.equipments.push(ENHANCEMENT_MODULE);
@@ -1483,9 +1535,15 @@ mod tests {
         let paid = [Action::UpgradeUnit { index: 0 }, recover.clone()];
         let closed = close(&opened, &paid);
         assert!(
-            deployment(Economy::embedded().unwrap(), &opened, &closed, None, false)
-                .unwrap_err()
-                .contains("supply")
+            deployment(
+                &crate::CompiledCatalog::test_mechabellum().economy,
+                &opened,
+                &closed,
+                None,
+                false
+            )
+            .unwrap_err()
+            .contains("supply")
         );
         assert_eq!(
             normalized_with_history(&opened, &closed, &recorded_history(&opened, &paid)),
@@ -1499,6 +1557,8 @@ mod tests {
 
     #[test]
     fn elite_recruitment_keeps_each_purchase_level_and_price() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let opened = side();
         let elite = Action::ActiveEnergyTowerSkill { skill: 4 };
         let closed = close(
@@ -1520,6 +1580,8 @@ mod tests {
 
     #[test]
     fn elite_recruitment_uses_the_economic_cut_for_a_recovered_purchase() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let mut opened = side();
         opened.battle_skills.push(slot(900_001));
         opened.equipments.push(ENHANCEMENT_MODULE);
@@ -1548,6 +1610,8 @@ mod tests {
 
     #[test]
     fn elite_recruitment_buys_a_higher_rank_with_an_empty_bar() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let opened = side();
         let elite = Action::ActiveEnergyTowerSkill { skill: 4 };
         let buy = default_purchase(2);
@@ -1559,6 +1623,8 @@ mod tests {
 
     #[test]
     fn a_recovered_purchase_keeps_its_recorded_type_and_upgrade() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let mut opened = side();
         opened.battle_skills.push(slot(900_001));
         let train = add_training(&mut opened, 2);
@@ -1582,6 +1648,8 @@ mod tests {
 
     #[test]
     fn consumed_redeployment_survives_its_target_being_recovered() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let mut opened = side();
         opened.battle_skills.push(slot(1_000_001));
         opened.battle_skills.push(PanelSkill {
@@ -1605,6 +1673,8 @@ mod tests {
 
     #[test]
     fn training_keeps_its_target_when_multiple_formations_upgrade() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let mut opened = side();
         opened.battle_skills.push(slot(1_100_001));
         fill_bar(&mut opened.units[0]);
@@ -1632,6 +1702,8 @@ mod tests {
 
     #[test]
     fn recovery_restores_continuous_training_and_existing_module_refunds() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let mut opened = side();
         opened.units[0].exp = Experience::of(1, "marksman", 1).unwrap();
         opened.units[0].equipments.push(ENHANCEMENT_MODULE);
@@ -1670,6 +1742,8 @@ mod tests {
 
     #[test]
     fn purchase_levels_allow_a_later_upgrade_without_reversing_elite_recruitment() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let mut opened = side();
         let train = add_training(&mut opened, 2);
         let closed = close(
@@ -1698,6 +1772,8 @@ mod tests {
 
     #[test]
     fn research_follows_default_purchases_and_precedes_unified_movement() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let opened = side();
         let research = Action::UpgradeTechnology { unit: 6, tech: 206 };
         let purchases = [bought(6, 310, 50), bought(1, -100, -160)];
@@ -1719,7 +1795,9 @@ mod tests {
 
     #[test]
     fn a_reinforced_formation_can_be_recovered_using_the_recorded_choice() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let mut opened = side();
         opened.reinforce_choice = Some(Offers::UNANSWERED);
         opened.battle_skills = vec![slot(RECOVERY_SKILLS[0])];
@@ -1751,6 +1829,8 @@ mod tests {
 
     #[test]
     fn rapid_resupply_is_the_upfront_budget_stage() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let mut opened = side();
         opened.supply = 200;
         let actions = [
@@ -1765,6 +1845,8 @@ mod tests {
 
     #[test]
     fn optional_rapid_resupply_precedes_spending_even_when_supply_is_sufficient() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let opened = side();
         let purchase = bought(1, -100, -160);
         let loan = Action::ActiveEnergyTowerSkill { skill: 1 };
@@ -1777,7 +1859,9 @@ mod tests {
 
     #[test]
     fn rapid_resupply_follows_the_reinforcement_choice() {
-        let economy = Economy::embedded().unwrap();
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
+        let economy = &crate::CompiledCatalog::test_mechabellum().economy;
         let mut opened = side();
         opened.reinforce_choice = Some(Offers::UNANSWERED);
         let offers = Offers {
@@ -1811,6 +1895,8 @@ mod tests {
 
     #[test]
     fn purchases_depend_on_unlock_allowance_and_shop_level() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let mut opened = side();
         opened.shop.buys_remaining = 0;
         opened.unlocked_units.retain(|unit| *unit != 6);
@@ -1846,6 +1932,8 @@ mod tests {
 
     #[test]
     fn movement_precedes_devices_and_unused_unlocks_precede_combat() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let mut opened = side();
         opened.unlocked_units.retain(|unit| *unit != 25);
         opened.tower_strengthen_levels = vec![0, 0];
@@ -1886,6 +1974,8 @@ mod tests {
 
     #[test]
     fn a_recovery_blueprint_preserves_earlier_panel_allocation() {
+        let _scope =
+            crate::CompiledCatalog::enter_scope(crate::CompiledCatalog::test_mechabellum());
         let opened = side();
         let closed = close(
             &opened,
