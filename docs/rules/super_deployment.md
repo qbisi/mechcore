@@ -1,288 +1,39 @@
-# Travelling units
+# 侧翼行军单位（Travelling Units / Super Deployment）
 
-A formation deployed onto a flank travels there: it opens the next fight in
-travel and arrives during it. Its units stand where their layout put them from
-the first tick. They start on part of their life, heal once a second, and all of
-a side's travelling units arrive together once the travel time is up. Until then
-they can be struck and killed, but do nothing themselves.
+部署在两侧翼的编队开战时处于行军（travelling）态：首帧即站在布局坐标处、初始残血、每秒回复一次、行军时间届满后全员同时抵达。抵达前可被索敌与击杀，但自身不行动。常量 `superDeploymentLifeRate`（`0.4`）与 `superDeploymentTravelTime`（`8 s`）见 `catalogs/constants.super_deployment`。
 
-## On the field, not in it
+## 在场但不更新
 
-A travelling unit is one of its side's units from the start:
-`FightTeam.activeMeches` holds it and `FightCoreSystem.TeamUpdate` counts it
-alive, so a side whose other units are dead has not lost. A search finds it and a
-shot kills it: `FightActor.IsValidTarget` asks only whether it is visible and
-alive. What travel withholds is its own update, because `TeamUpdate` skips
-`FightMech.Update` for a unit with `FightMech.IsSuperDeployment` set. Its skill
-does not search, fire or cool, its motion does not move, and its buffs do not
-run.
+- 行军单位自开战起即在 `FightTeam.activeMeches` 中计入存活，可被敌方索敌与击杀，也会执行开战预搜索拿到首个锁定（但攻击目标需抵达后首次更新才搜索）。
+- `FightCoreSystem.TeamUpdate` 跳过 `IsSuperDeployment` 单位的 `FightMech.Update`（含胜负已决排空期，直至最终 `ExitFight` 才清锁离态）：技能不索敌/开火/冷却、移动不推进、增益不走表、无 RVO 代理（`MotionController.EnterFight` 跳过 `RVOControllerFixed.Active`，其他单位直接穿过）。战斗因待决召唤短暂停歇时不重置其已抽攻击间隔，行军时钟每帧只计一次。
 
-It has no RVO agent while it travels either: `MotionController.EnterFight`
-skips `RVOControllerFixed.Active` for it, so other units walk through where it
-stands. The presearch that gives every unit its first lock gives it one too.
-The skill's attack target is searched only by the unit's own update, so the
-recording names none until the first update after it arrives.
+## 残血、定时回血与同步抵达
 
-The same skip applies while a decided fight drains its remaining work:
-`TeamUpdate` does not run the travelling unit's non-fighting skill update
-either. Its presearch lock remains until final fight exit, even if the
-target has died. Final `ExitFight` clears that lock and takes the unit out
-of travel.
-The skip also preserves its sampled attack interval during a temporary
-absence of enemies: waiting for summons does not reset a travelling unit's
-interval to the unstaggered value.
-The travelling unit's clock is held once per tick, so that pause does not
-subtract extra elapsed time before arrival.
+`SuperDeploymentController.EnterTravel` 将初始血量设为 `trunc(max_life × superDeploymentLifeRate)`（Q32.32 乘积截断）。每方一个控制器，在 `InterceptSystem` 之后按序更新：
 
-Its formation stands where a settled one does, turned to face the middle
-([`unit-rules.md`](../spec/simulation/unit-rules.md)).
+1. 将逻辑帧长累加至 `travelTime` 与 `recoveryTime`；
+2. 当 `recoveryTime >= 1 s`（`FPoint.op_GreaterThanOrEqual`，含 43-raw 容差）时减去 `1 s`，为所有存活行军单位回复 `max_life × (1 - rate) / travelTime`（因 20 帧 = `1 s - 16 raw`，前两次回血在第 20、40 帧，第三次在第 61 帧，第 8 次与抵达同在第 161 帧）；
+3. 当 `travelTime >= TravelTime()` 时，`FinishTranvel` 按列表顺序先激活移动（创建 RVO 代理，经历零坐标[首棵树](rvo.md#首棵树)）再退出行军态。`TravelTime() = base × (1 + superDeploymentTimeChangeRate)`；Quick Teleport 写入 `-0.5` 将行军减半（不可叠加两份）。
 
-## Life and arrival
+行军中阵亡的单位在当帧行军更新后经 `OnMechDead` 移出；但 `FinishTranvel` 处理整个留存列表，因此抵达当帧被打至 0 血的单位仍先退出行军再跑死亡回调（普通单位在 `DeadEffectSystem.Update` 死亡回调后停用效果，召唤单位在 `FightMech.OnDead` 内部停用）。战斗可带着仍在行军的单位直接结束；战斗提前退出时 `OnExitFight` 调用 `ExitTravel` 激活效果但不激活移动（按当前阵营归属处理，含行军中被控制的单位）。
 
-`SuperDeploymentController.EnterTravel` sets each unit's life to its maximum
-times `superDeploymentLifeRate`, an FPoint product truncated to an integer:
-0.4, stored a hair under it, so 4813 starts at 1925.
-[`constants.super_deployment`](../../catalogs/README.md) holds the
-rate and `superDeploymentTravelTime`, 8 seconds, as
-[`extract-super-deployment.py`](../../mechcore-tools/python/mct/pack/extract_super_deployment.py)
-reads them from `Config`.
+## 战前修正与抵达激活
 
-Each side has one `SuperDeploymentController`. `SuperDeploymentSystem` updates
-after `InterceptSystem`, and each controller that still holds a travelling
-unit runs `SuperDeploymentController.Update`, in this order:
+- **静态属性修正**：军官、科技、装备、能量塔技能在构图期通过 `AddData` 照常写入（不区分行军），因此初始残血与回血均按修正后的最大生命计算。
+- **由 `ActiveCheck` 门控的效果推迟至抵达激活**：
+  - 侧翼放置时 `OnEnterSuperDeployment` 调用 `DeactiveEffect` 停用效果，抵达时 `ActiveEffect` 统一开启；
+  - 领域索敌科技（`SearchTargetSpecificProvider`）行军期间移除专属射程/评分偏置并回退 `Normal` 索敌，抵达后恢复 `DistanceIntensify`；
+  - 额外武器行军中无论开/关都不更新，抵达后行为完全一致，因此录制忽略行军期技能状态（[mcfr.md](../spec/mcfr/mcfr.md#武器技能skills)）；
+  - 生产线（`SupportUnitProvider`）行军中禁用但计时继续，抵达首帧（第 161 帧）即产出首波；
+  - 随身 Barrier（`AdvancedEnergyShieldProvider`）行军中处于未激活空能量态，抵达时满能激活并排在己方现存护盾之后；若抵达时受 EMP 禁科技，仍先满能激活再由禁用保存能量，待 EMP 结束后恢复；
+  - 个人护盾与自愈（`EnergyShieldProvider`、`AutoRecoveryEffectProvider`）行军中关闭，抵达时满盾开启/重新计时。
 
-1. It adds the logic delta to its travel time and its recovery time, both
-   FPoint seconds starting at zero.
-2. When the recovery time reaches a second, it takes a second off and heals
-   every travelling unit by its maximum life times one less the rate, divided
-   by the travel time.
-3. When the travel time reaches `TravelTime()`, `FinishTranvel` brings every
-   travelling unit in: in the list's order, it activates each unit's movement
-   where it stands and takes it out of travel. Activating makes the unit's RVO
-   agent, and the first tree built after reads a new agent's position as zero
-   ([rvo.md](rvo.md#首棵树)), so in the first solve
-   after the arrival no arriving unit is another's neighbour.
+## 锚点
 
-Both comparisons are `FPoint.op_GreaterThanOrEqual`, which counts a value within
-43 raw below as equal. Twenty logic deltas are a second less 16 raw, so the
-first two heals land on ticks 20 and 40, and the third on 61, once the
-remainder has run out. The eighth heal and the arrival share tick 161.
+- 行军跳过与 RVO 延迟激活：`FightCoreSystem.TeamUpdate`、`FightMech.IsSuperDeployment`、`MotionController.EnterFight`、`RVOControllerFixed.Active`、`FightController.AddModules`
+- 残血、回血、抵达与死亡/退场：`SuperDeploymentController.EnterTravel`、`SuperDeploymentController.Update`、`SuperDeploymentController.TravelTime`、`SuperDeploymentController.FinishTranvel`、`SuperDeploymentController.OnMechDead`、`SuperDeploymentSystem.OnExitFight`、`SuperDeploymentController.OnExitFight`、`SuperDeploymentController.ExitTravel`、`DeadEffectSystem.Update`、`FightMech.OnDead`、`FightMech.IsSummonMech`
+- 效果停用与抵达激活：`EffectProvider.AddEffect`、`EffectProvider.ActiveCheck`、`EffectProvider.IsLockedEffect`、`BattleSystem.OnEnterSuperDeployment`、`FightEffectSystem.DeactiveEffect`、`FightEffectSystem.ActiveEffect`、`ExtraSkillProvider.DisableSkill`、`SearchTargetSpecificProvider.DoDeactive`、`SearchTargetSpecificProvider.DoActive`、`FightSkill.ChangeSearchTargetType`、`SupportUnitProvider.Deactive`、`SupportUnitProvider.Active`、`SupportUnitSystem.Disable`、`SupportUnitSystem.Enable`、`AdvancedEnergyShieldProvider.DoDeactive`、`AdvancedEnergyShieldProvider.DoActive`、`AdvancedEnergyShieldSystem.ActiveEnergyShield`、`FightEffectMananger.ActiveEffect`、`FightEffectMananger.RefreshOtherEffect`、`AdvancedEnergyShieldProvider.DisableEffect`、`AdvancedEnergyShieldProvider.EnableEffect`、`AdvancedEnergyShieldController.Disable`、`AdvancedEnergyShieldController.Enable`、`EnergyShieldProvider.DoDeactive`、`EnergyShieldProvider.DoActive`、`AutoRecoveryEffectProvider.DoDeactive`、`AutoRecoveryEffectProvider.DoActive`、`AutoRecoverySystem.RemoveMech`、`AutoRecoverySystem.AddMech`
 
-`TravelTime()` is the travel time times one plus the side's
-`FightTeam.superDeploymentTimeChangeRate`. Quick Teleport's `-0.5` sets that
-rate through `FightTeam.SetSuperDeploymentTimeChangeRate` and halves the
-travel. Quick Teleport is the one officer that sets it, and the pool deals it
-once, so a side has at most one rate to set; the setter does not add, and a
-layout cannot hold Quick Teleport twice
-([layout.md](../spec/document/layout.md#军官officers)).
+## 未确立
 
-A unit that dies while travelling leaves the list through
-`SuperDeploymentController.OnMechDead`, after the travel update of that tick.
-Recovery checks `FightActor.IsAlive`, but arrival processes the whole retained
-list: a unit struck to zero life on its arrival tick still exits travel before
-its `FightMech.OnDead` callback. A side whose travelling units all
-died stops counting. Nothing waits for travel to finish: a fight can end with
-units still travelling.
-
-For an ordinary unit, `DeadEffectSystem.Update` deactivates its effects after
-`FightMech.OnDead` and its listeners return. The travel death listener can
-therefore exit travel and restore effects before that final deactivation.
-Summons instead deactivate their effects within `FightMech.OnDead`, before
-its listeners.
-
-## Corrections
-
-Officers, technologies, equipment and Energy Tower skills write onto a
-travelling unit as they write onto any other, when the fight is built:
-`EffectProvider.AddEffect` calls each data source's `AddData` without asking
-about travel. So a travelling unit starts on its share of its corrected life
-and heals by its corrected maximum. What travel holds back is
-`EffectProvider.ActiveCheck`; corrections owned by activation wait with it.
-
-**A search-target provider's ranges and preference wait for arrival.**
-Deactivating the provider removes its domain-specific range and search-offset
-entries and returns the selector to `Normal`
-(`SearchTargetSpecificProvider.DoDeactive`). Presearch therefore uses the
-shorter range without that domain preference while the unit travels.
-Arrival's `DoActive` writes those entries back and changes the selector to
-`DistanceIntensify`.
-
-**Fight exit ends travel.**
-If the fight exits before arrival, `SuperDeploymentController.OnExitFight`
-calls `ExitTravel` for every remaining unit and clears the travel list. This
-activates its effects and takes it out of travel without the movement
-activation that normal `FinishTranvel` performs. Providers read the owner's
-current side, including a unit turned while travelling.
-
-**Whether a travelling unit's extra weapons are on does not change the fight.**
-A unit placed on a flank has its effects switched off
-(`BattleSystem.OnEnterSuperDeployment`, `FightEffectSystem.DeactiveEffect`),
-the skills an extra weapon technology adds with them
-(`ExtraSkillProvider.DisableSkill`), and all are switched on as it arrives
-(`SuperDeploymentController.ExitTravel`, `FightEffectSystem.ActiveEffect`). So
-the order a match placed the unit and researched its technologies decides
-whether its extra weapons are on through the travel: a technology researched
-after the unit's last deployment action stays on. A layout states neither
-order, and the game fights every travelling unit of a layout with its extra
-weapons off. It makes no difference: a travelling unit does not update, and
-from its arrival it is the same unit either way. Blue's two Fire Badgers of
-replay `2324_20260925--134259672`, bought onto the two flanks in round 3 with
-Scorching Charge researched after both, the one a commander skill, an item and
-an upgrade then passed off and the other on, fight that round as its layout
-does from tick 161 on, every tick before differing only in that charge. A
-recording therefore reads no skill of a travelling unit
-([mcfr.md](../spec/mcfr/mcfr.md#武器技能skills)).
-
-**A production line makes nothing on the way.** Switching a travelling unit's
-effects off disables its lines (`SupportUnitProvider.Deactive`,
-`SupportUnitSystem.Disable`), which count their interval on and make nothing,
-and arriving enables them (`SupportUnitProvider.Active`). The interval has run
-out by then, so a line makes its first batch on its first update after the
-arrival, tick 161, and its next ones every interval from there.
-
-**A Barrier rises as its unit arrives.** Switching the effects off
-deactivates the shield a unit carries (`AdvancedEnergyShieldProvider.
-DoDeactive`, `AdvancedEnergyShieldSystem.DeactiveEnergyShield`): it stands
-from the first tick, inactive and empty. Arriving activates it with a reset
-(`DoActive`, `ActiveEnergyShield`), full, after every other active shield of
-its side. If EMP holds the arriving unit's technologies off, activation
-still fills its Barrier: the effect manager then disables it and saves that
-energy. The battlefield shield remains inactive and empty until EMP ends,
-when enabling the controller restores the saved energy. The source lock
-checked by `EffectProvider.ActiveCheck` is its unit-state lock, not EMP.
-
-**A unit's own shield and its repair wait for the arrival too.** The shield
-closes with the effects (`EnergyShieldProvider.DoDeactive`) and stands empty
-on the way; arriving opens it full (`DoActive`). The repair leaves its side's
-(`AutoRecoveryEffectProvider.DoDeactive`, `AutoRecoverySystem.RemoveMech`),
-so the travel's heals are a travelling unit's only ones, and arriving adds it
-back reset (`DoActive`, `AutoRecoverySystem.AddMech`): its start clock runs
-from the arrival.
-
-## Evidence
-
-### Recorded
-
-- A travelling Void Eye struck to zero life on its arrival tick enables its
-  aerial mode before its death callback samples the death position:
-  `tests/super_deployment/lethal-hit-on-flight-arrival.yaml`.
-
-- A travelling Fortress retains its sampled interval of 35 while the enemy
-  side is empty on ticks 75–77 before more summons arrive. It still reads
-  35 when travel ends on tick 161:
-  `tests/super_deployment/paused-fight-keeps-sampled-interval.yaml`.
-
-- A Hacker turned while travelling exits travel on the fight's last tick,
-  activating its extra skills and Barrier on its current side:
-  `tests/shield/captured-traveller-at-fight-end.yaml`.
-
-- A travelling unit wearing Photon Coating activates its buff controller
-  on arrival, and an existing EMP does not disable that equipment source:
-  `tests/equipment_buff/photon-coating-arrives-with-disabled-tech.yaml`.
-
-- A travelling unit stands where its layout put it and starts on 0.4 of its
-  life. It heals on ticks 20, 40, 61 and every twenty ticks after, arrives on
-  161, and names no attack target until it has updated:
-  `tests/super_deployment/arrives.yaml`.
-- Travelling units can be struck and killed, both sides travel at once, and
-  the survivors arrive together:
-  `tests/super_deployment/struck-while-travelling.yaml`.
-- Officers, equipment, technologies and Energy Tower skills correct a
-  travelling unit from the first tick:
-  `tests/super_deployment/officers-and-equipment.yaml`,
-  `tests/super_deployment/technologies.yaml`,
-  `tests/super_deployment/energy-tower-skills.yaml`.
-- Travelling units with extra weapons, on either flank of either side, fight
-  from their arrival as units that did not travel: `tests/super_deployment/extra-weapons.yaml`.
-- A travelling Phantom Ray presearches without Ground Targeting's range
-  increase and retains that first lock; the domain range returns on arrival:
-  `tests/super_deployment/domain-range-waits-for-arrival.yaml`.
-- Travelling Wasps with Aerial Specialization presearch a tower without
-  their domain preference, which returns on arrival:
-  `tests/super_deployment/search-preference-waits.yaml`.
-- Whether a travelling unit's extra weapon is on changes nothing but that
-  weapon's own state before its arrival: recorded from their replays, these
-  two rounds differed from their layouts' fights on ticks 1 to 160 in that
-  state alone, `tests/corpus/134259672-r3.yaml`,
-  `tests/corpus/201370830-r7.yaml`.
-- Quick Teleport halves the travel, with four heals of a quarter of 0.6:
-  `tests/super_deployment/quick-teleport.yaml`.
-- A travelling Raiden's Tank Production Line makes its first Tanks on tick
-  161, as the Raiden arrives, and every 260 ticks after:
-  `tests/super_deployment/production-waits-for-arrival.yaml`.
-- A travelling Tarantula's Spider Mine, a support skill's line, lays its first
-  two mines on tick 161, as the Tarantula arrives, and two each 300 ticks
-  after: `tests/super_deployment/support-skill-lays-on-arrival.yaml`.
-- A travelling Fortress's Barrier stands inactive and empty until tick 161
-  and rises full as the Fortress arrives:
-  `tests/super_deployment/barrier-rises-on-arrival.yaml`.
-- A travelling Fortress arriving under EMP saves its full Barrier energy
-  while keeping the battlefield shield inactive, then restores it when EMP
-  ends: `tests/super_deployment/barrier-restores-after-arrival-under-emp.yaml`.
-- Two travelling Phoenixes' own shields stand empty until tick 161 and open
-  full then, and their Nano Repair Kit repairs nothing on the way and first
-  on tick 181: `tests/super_deployment/own-shield-and-repair-wait.yaml`.
-- A squad that arrives together is solved once with none of its members among
-  another's RVO neighbours, and walks off where a squad whose members saw each
-  other would stand blocked: `tests/corpus/134270595-r2.yaml`.
-
-### Read
-
-- Fight exit takes every remaining unit out of travel without activating
-  movement: `SuperDeploymentSystem.OnExitFight`,
-  `SuperDeploymentController.OnExitFight`,
-  `SuperDeploymentController.ExitTravel`. Normal arrival activates movement
-  first: `SuperDeploymentController.FinishTranvel`.
-
-- A travelling unit is counted alive and not updated:
-  `FightCoreSystem.TeamUpdate`, `FightMech.IsSuperDeployment`.
-- It has no RVO agent until it arrives: `MotionController.EnterFight`,
-  `RVOControllerFixed.Active`.
-- Its life and the controller's update: `SuperDeploymentController.EnterTravel`,
-  `SuperDeploymentController.Update`, `SuperDeploymentController.TravelTime`,
-  `SuperDeploymentController.FinishTranvel`.
-- A unit that dies leaves the travel: `SuperDeploymentController.OnMechDead`.
-- Ordinary units deactivate effects after their death listeners; summons
-  deactivate within their own callback: `DeadEffectSystem.Update`,
-  `FightMech.OnDead`, `FightMech.IsSummonMech`.
-- The order of the systems: `FightController.AddModules`.
-- Corrections are written without regard to travel: `EffectProvider.AddEffect`,
-  `EffectProvider.ActiveCheck`.
-- Domain-specific range and search-offset entries are removed during
-  travel and restored on arrival with the selector's preference:
-  `SearchTargetSpecificProvider.DoDeactive`,
-  `SearchTargetSpecificProvider.DoActive`, `FightSkill.ChangeSearchTargetType`.
-- Placing a unit on a flank switches its effects off and arriving switches
-  them on: `BattleSystem.OnEnterSuperDeployment`,
-  `FightEffectSystem.DeactiveEffect`, `SuperDeploymentController.ExitTravel`,
-  `FightEffectSystem.ActiveEffect`, `ExtraSkillProvider.DisableSkill`.
-- A production line is disabled with its unit's effects and enabled with
-  them: `SupportUnitProvider.Deactive`, `SupportUnitProvider.Active`,
-  `SupportUnitSystem.Disable`, `SupportUnitSystem.Enable`.
-- A carried shield is deactivated with its unit's effects and activated,
-  refilled, with them: `AdvancedEnergyShieldProvider.DoDeactive`,
-  `AdvancedEnergyShieldProvider.DoActive`,
-  `AdvancedEnergyShieldSystem.ActiveEnergyShield`,
-  `EffectProvider.ActiveCheck`, `EffectProvider.IsLockedEffect`.
-- Activation precedes the disabling modifiers, so EMP saves a newly active
-  Barrier's energy for restoration: `FightEffectMananger.ActiveEffect`,
-  `FightEffectMananger.RefreshOtherEffect`,
-  `AdvancedEnergyShieldProvider.DisableEffect`,
-  `AdvancedEnergyShieldProvider.EnableEffect`,
-  `AdvancedEnergyShieldController.Disable`,
-  `AdvancedEnergyShieldController.Enable`.
-- A unit's own shield closes and opens with its effects, and its repair
-  leaves and rejoins its side's: `EnergyShieldProvider.DoDeactive`,
-  `EnergyShieldProvider.DoActive`, `AutoRecoveryEffectProvider.DoDeactive`,
-  `AutoRecoveryEffectProvider.DoActive`, `AutoRecoverySystem.RemoveMech`,
-  `AutoRecoverySystem.AddMech`.
-
-### Not established
-
-
-- **The order of two sides' travelling units in the list**, beyond the
-  identity order the recordings agree with.
-- **A travelling unit's generic effect providers beyond those recorded
-  above.** Travel's `ActiveCheck` gates their activation on arrival; the
-  buff-controller and production-line cases have recordings, but those
-  do not establish every other provider.
+- 双方行军单位在列表中的精确排序依据（超出当前录制一致的身份序）以及未实测覆盖的通用 `EffectProvider` 子类抵达行为尚未逐一验证。

@@ -256,7 +256,7 @@ and share out targets as a group of beams does, and may share a target
   95, its own 10 beyond.
 - **Each is a beam of its own.** Each skill's `ControllEffect` adds the skill
   to its target's entry and takes it away
-  ([control.md](control.md#progress-and-the-turn)), so an entry lists the
+  ([control.md](control.md#控制进度与阵营转换)), so an entry lists the
   Hacker once for each beam on it, and each counts its own warm-up hits.
 - **Each winds up its blow.** A skill of the group starts a blow when its
   interval is up and lands it at the attack point, 0.2 seconds on, as the

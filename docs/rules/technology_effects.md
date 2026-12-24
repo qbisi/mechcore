@@ -20,7 +20,7 @@ both, and **the composition rule is the same one**:
 (base + Σ value) × (1 + Σ enhance) × Π (1 − impair)
 ```
 
-[officer_effects.md](officer_effects.md#how-a-correction-composes) carries that
+[officer_effects.md](officer_effects.md#修正组合规则) carries that
 rule and the captures that measured it.
 
 ## An effect is a list, indexed by rank
@@ -73,7 +73,7 @@ steal, Field Maintenance's repair. 66 of the 241 technologies are plain. The
 simulator applies a plain technology's numbers, a lifesteal technology's
 with the life steal [combat.md](combat.md#lifesteal) states, and a repair
 technology's with [its repair](combat.md#repair), a sweep technology's with
-the strip it changes ([sweep.md](sweep.md#technology)), an armour
+the strip it changes ([sweep.md](sweep.md#扫射科技)), an armour
 technology's with the reduction of each hit [combat.md](combat.md#armour)
 states, which its row's `reduce_damage_value` gives by unit level, a
 search-target technology's with its numbers against aircraft and its search
@@ -95,7 +95,7 @@ under which its unit's hits destroy what they strike
 ([below](#dead-line-technologies)), a damage-share technology's with the
 group its units share every hit in ([below](#damage-share-technologies)), a
 barrier technology's with the battlefield shield its unit carries
-([contraptions.md](contraptions.md#a-shield)), a
+([contraptions.md](contraptions.md#战场护盾与随身护盾)), a
 reactive armor technology's with the rate it puts on its unit's first hits
 ([below](#reactive-armor-technologies)), a fire technology's with the fire
 each hit of its unit's main skill leaves ([below](#fire-technologies)), a
@@ -104,9 +104,9 @@ with the interceptors it makes its unit
 ([below](#missile-interception)), a production technology's with the line it
 runs ([below](#production-lines)), a move-ability attack technology's with
 its unit's shorter surfacing and the stronger first attack after it
-([underground.md](underground.md#a-stronger-surfacing)), a move-ability
+([underground.md](underground.md#破土强化strike)), a move-ability
 terrain technology's with the sand fog its unit leaves as it surfaces
-([underground.md](underground.md#a-sand-fog-as-it-surfaces)), and refuses
+([underground.md](underground.md#破土沙雾sandstorm)), and refuses
 every other technology by name and kind, since applying a subclass's numbers
 alone would fight it as something it is not.
 
@@ -150,7 +150,7 @@ Its buffs still select targets and write under the unit's current side.
 
 **A buff technology whose trigger is the fight's start adds its buff to its
 unit on the fight's first tick, once,** as a buff item does
-([equipment_effects.md](equipment_effects.md#buff-items)): both are the same
+([equipment_effects.md](equipment_effects.md#增益与免疫装备)): both are the same
 buff source. Combat Evolvement is one, on the Rhino. Photon Coating is
 another: 30 seconds in which its unit takes 30% less damage and no debuff
 reaches it. The effect a source names is only what the client shows.
@@ -381,7 +381,7 @@ old burst merely because it is not the first gun.
 
 Saturation Bombardment also [turns its unit's lock over](#turning-the-lock-over),
 and its four projectiles leave from each of a Mountain's standalone weapons,
-each weapon's burst its own ([standalone_weapons.md](standalone_weapons.md#a-batch-of-main-skills)).
+each weapon's burst its own ([standalone_weapons.md](standalone_weapons.md#独立主技能批)).
 
 ## Stealth technologies
 
@@ -1040,7 +1040,7 @@ Missile Interception makes its unit an interceptor: Mustang, Sabertooth,
 Farseer and War Factory each research one. Its row's `intercept` holds what
 an interceptor building's row holds, and the unit's interceptors take enemy
 projectiles out of the air as a building's do
-([contraptions.md](contraptions.md#an-interceptor)), with three differences.
+([contraptions.md](contraptions.md#拦截装置)), with three differences.
 
 - **They stand where the unit stands.** The reach is measured from the unit
   as it moves, and they intercept for the side the unit stands on.
@@ -1091,7 +1091,7 @@ A row of `supportUnitTechnologies` is a `SupportUnitTech`, which answers
 `ISupportEffectDataSource` as a production item's `SupportUnitEquipment` does:
 `SupportUnitEffectProvider` hands its unit's side a creator as the fight
 starts, and the line runs as
-[equipment_effects.md](equipment_effects.md#production-lines) states. Its row's
+[equipment_effects.md](equipment_effects.md#生产线装备) states. Its row's
 `production` holds what the line makes and where. Best Partner, Shooting Squad
 and Summon Hounds make their units at the unit's own level
 (`unit_level` 3, `DynamicMechLevel.Parent`), each appearing by a transition
@@ -1913,7 +1913,7 @@ description's time units holds.
 The interval technologies put a value and a rate on one number: Mechanical Rage
 and Armour Piercing Bullets are the one pair that do, and they are what
 measured the order in the composition rule, which
-[officer_effects.md](officer_effects.md#how-a-correction-composes) carries.
+[officer_effects.md](officer_effects.md#修正组合规则) carries.
 
 A projectile's life is the one a skill's projectiles leave with, which an
 interceptor's hits take off: Heavy Missile's `projectile_life_rate` lands in
