@@ -1,4 +1,4 @@
-//! The `exp_range` instrument channel: each kill's search for the formations
+//! The `exp_range` probe channel: each kill's search for the formations
 //! near enough to share its experience.
 //!
 //! `ExpSystem.DoCalculateExp` lists the formations that hit the target and then
@@ -88,7 +88,7 @@ fn record(
     let mut state = capture_state()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if !state.armed || !state.instruments.exp_range {
+    if !state.armed || !state.probes.exp_range {
         return;
     }
     if !state.in_update {

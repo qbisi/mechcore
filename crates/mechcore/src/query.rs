@@ -15,7 +15,7 @@ use std::{
 };
 
 use mechcore_engine::MechEngine;
-use mechcore_mcfr::{McfrTables, TableOrigin};
+use mechcore_mcfr::McfrTables;
 use rusqlite::{
     Connection, TransactionBehavior,
     functions::FunctionFlags,
@@ -920,16 +920,12 @@ impl Attached {
             .members
             .iter()
             .flat_map(|(member, table)| {
-                let origin = match self.recording.origin(member) {
-                    Ok(TableOrigin::Instrument) => "instrument",
-                    _ => "hashed",
-                };
                 let database = database.clone();
                 table.all().into_iter().map(move |table| SchemaTable {
                     database: database.clone(),
                     name: table.name.clone(),
                     member: format!("{member}.parquet"),
-                    origin,
+                    origin: "hashed",
                     key: table.key().map(|column| column.name.clone()).collect(),
                     columns: table.columns().map(SchemaColumn::of).collect(),
                 })

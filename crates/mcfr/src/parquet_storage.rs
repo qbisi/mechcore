@@ -43,7 +43,6 @@ use crate::{
     TerrainLogicLifetime, TerrainState, TerrainType, TransitionEvents, Visibility, WeaponState,
     WorldSnapshot, canonical,
     event_table::{batch_events, event_batch, event_schema},
-    instrument::{self, ChannelSchema, InstrumentRow},
 };
 
 pub(crate) mod tables;
@@ -69,9 +68,6 @@ const TABLE_MEMBERS: [&str; 9] = [
     "formations.parquet",
     "events.parquet",
 ];
-
-/// Where a recording's instrument channels sit inside the container.
-const INSTRUMENT_DIRECTORY: &str = "instrument";
 
 const TICKS_PER_ROW_GROUP: u64 = 1024;
 const ROWS_PER_TICK_GROUP: usize = 1024;
@@ -100,14 +96,7 @@ pub(crate) struct StorageWriter {
     terrain_rows: Vec<(u32, TerrainState)>,
     event_rows: Vec<(u32, u32, Event)>,
     events: Option<ArrowWriter<File>>,
-    channels: BTreeMap<&'static str, ChannelWriter>,
     tick_hashes: Vec<[u8; canonical::HASH_BYTES]>,
-}
-
-/// One instrument channel's member, open while the fight is recorded.
-struct ChannelWriter {
-    schema: ChannelSchema,
-    writer: Option<ArrowWriter<File>>,
 }
 
 impl StorageWriter {
@@ -135,51 +124,8 @@ impl StorageWriter {
             terrain_rows: Vec::new(),
             event_rows: Vec::new(),
             events: None,
-            channels: BTreeMap::new(),
             tick_hashes: Vec::new(),
         })
-    }
-
-    /// Appends one tick's rows of a channel, opening its member on first use.
-    ///
-    /// A channel opened with no rows is still published, empty: a study that
-    /// asked for it and saw nothing is told so, not left to guess.
-    pub(crate) fn append_instrument<R: InstrumentRow>(
-        &mut self,
-        tick: u32,
-        rows: &[R],
-    ) -> Result<()> {
-        if !self.channels.contains_key(R::CHANNEL) {
-            let schema = ChannelSchema::of::<R>()?;
-            let directory = self.directory.path().join(INSTRUMENT_DIRECTORY);
-            std::fs::create_dir_all(&directory)?;
-            let writer = create_member(
-                directory.join(format!("{}.parquet", R::CHANNEL)),
-                Arc::clone(&schema.schema),
-                Track::Instrument,
-            )?;
-            self.channels.insert(
-                R::CHANNEL,
-                ChannelWriter {
-                    schema,
-                    writer: Some(writer),
-                },
-            );
-        }
-        if rows.is_empty() {
-            return Ok(());
-        }
-        let channel = self
-            .channels
-            .get_mut(R::CHANNEL)
-            .ok_or_else(|| Error::invalid("instrument channel was not opened"))?;
-        let batch = channel.schema.batch(tick, rows)?;
-        channel
-            .writer
-            .as_mut()
-            .ok_or_else(|| Error::invalid("instrument channel writer is closed"))?
-            .write(&batch)?;
-        Ok(())
     }
 
     fn append_state(&mut self, tick: u32, state: WorldSnapshot) {
@@ -208,16 +154,6 @@ impl StorageWriter {
         events: &TransitionEvents,
         tick_hash: [u8; canonical::HASH_BYTES],
     ) -> Result<()> {
-        // The channel rows for tick 1024 are appended after its state.
-        if tick > 1 && u64::from(tick - 1).is_multiple_of(TICKS_PER_ROW_GROUP) {
-            for channel in self.channels.values_mut() {
-                channel
-                    .writer
-                    .as_mut()
-                    .ok_or_else(|| Error::invalid("instrument channel writer is closed"))?
-                    .flush()?;
-            }
-        }
         self.append_state(tick, state);
         for (ordinal, event) in events.events.iter().cloned().enumerate() {
             self.event_rows.push((
@@ -331,9 +267,6 @@ impl StorageWriter {
                 writer.close()?;
             }
         }
-        for channel in self.channels.values_mut() {
-            close_writer(&mut channel.writer)?;
-        }
         for (name, bytes) in [
             ("meta.json", encode_json(meta)?),
             (
@@ -397,14 +330,6 @@ fn write_buffer<T>(
     Ok(())
 }
 
-fn close_writer(writer: &mut Option<ArrowWriter<File>>) -> Result<()> {
-    writer
-        .take()
-        .ok_or_else(|| Error::invalid("Parquet member writer is closed"))?
-        .close()?;
-    Ok(())
-}
-
 #[derive(Clone, Copy)]
 enum Track {
     Ticks,
@@ -417,7 +342,6 @@ enum Track {
     Statistics,
     Formations,
     Events,
-    Instrument,
 }
 
 impl Track {
@@ -434,7 +358,7 @@ impl Track {
             Self::Statistics => Some(("statistics.parquet", statistic_schema())),
             Self::Formations => Some(("formations.parquet", formation_schema())),
             Self::Events => Some(("events.parquet", event_schema())),
-            Self::Ticks | Self::Instrument => None,
+            Self::Ticks => None,
         }
     }
 }
@@ -471,7 +395,7 @@ fn writer_properties(track: Track) -> Result<WriterProperties> {
 
 fn dictionary_paths(track: Track) -> &'static [&'static str] {
     match track {
-        Track::Ticks | Track::Rebirths | Track::Instrument => &[],
+        Track::Ticks | Track::Rebirths => &[],
         Track::Events => &["type", "object.kind", "source.kind", "target.kind"],
         Track::Units => &[
             "team_id",
@@ -518,8 +442,7 @@ fn delta_paths(track: Track) -> &'static [&'static str] {
         | Track::Terrains
         | Track::Statistics
         | Track::Formations
-        | Track::Events
-        | Track::Instrument => &["tick"],
+        | Track::Events => &["tick"],
     }
 }
 
@@ -1856,7 +1779,6 @@ pub(crate) fn package_members(directory: &Path, output: &Path) -> Result<()> {
             .filter(|name| directory.join(name).exists())
             .map(|name| (*name).to_owned()),
     );
-    names.extend(instrument_member_names(directory)?);
     for name in names {
         archive.start_file(name.as_str(), options)?;
         let mut member = File::open(directory.join(&name))?;
@@ -1864,33 +1786,6 @@ pub(crate) fn package_members(directory: &Path, output: &Path) -> Result<()> {
     }
     archive.finish()?.sync_all()?;
     Ok(())
-}
-
-/// The channel members a finished recording directory holds, in name order.
-fn instrument_member_names(directory: &Path) -> Result<Vec<String>> {
-    let channels = directory.join(INSTRUMENT_DIRECTORY);
-    if !channels.exists() {
-        return Ok(Vec::new());
-    }
-    let mut names = Vec::new();
-    for entry in std::fs::read_dir(channels)? {
-        let name = entry?.file_name();
-        let name = name
-            .to_str()
-            .ok_or_else(|| Error::invalid("instrument member name is not UTF-8"))?;
-        names.push(format!("{INSTRUMENT_DIRECTORY}/{name}"));
-    }
-    names.sort();
-    Ok(names)
-}
-
-/// The channel an `instrument/<channel>.parquet` member holds.
-fn instrument_channel(member: &str) -> Option<&str> {
-    member
-        .strip_prefix(INSTRUMENT_DIRECTORY)?
-        .strip_prefix('/')?
-        .strip_suffix(".parquet")
-        .filter(|channel| instrument::valid_channel_name(channel))
 }
 
 pub(crate) struct StorageReader {
@@ -1901,10 +1796,9 @@ pub(crate) struct StorageReader {
     member_sizes: BTreeMap<String, u64>,
     tick_hashes: Vec<[u8; canonical::HASH_BYTES]>,
     pub(crate) ticks: Vec<(WorldSnapshot, TransitionEvents)>,
-    instrument: BTreeMap<String, MemberSlice>,
 }
 
-/// Validate the published summary without reading the timeline or instruments.
+/// Validate the published summary without reading the timeline.
 pub(crate) fn published(path: &Path) -> Result<(Hashes, BTreeMap<String, u64>)> {
     let members = open_members(path)?;
     let member_sizes = members
@@ -1995,12 +1889,6 @@ impl StorageReader {
         }
         through(&mut ticks, tick_hashes.len())?;
         observed.finish(&metadata, ticks.last().map(|(state, _)| state))?;
-        let instrument = members
-            .iter()
-            .filter_map(|(name, slice)| {
-                instrument_channel(name).map(|channel| (channel.to_owned(), slice.clone()))
-            })
-            .collect();
         Ok(Self {
             metadata,
             layout,
@@ -2009,34 +1897,7 @@ impl StorageReader {
             member_sizes,
             tick_hashes,
             ticks,
-            instrument,
         })
-    }
-
-    /// The instrument channels the recording holds, in name order.
-    pub(crate) fn instrument_channels(&self) -> impl Iterator<Item = &str> {
-        self.instrument.keys().map(String::as_str)
-    }
-
-    /// Every row of one channel with its tick, or `None` if it was not recorded.
-    pub(crate) fn instrument<R: InstrumentRow>(&self) -> Result<Option<Vec<(u32, R)>>> {
-        let Some(slice) = self.instrument.get(R::CHANNEL) else {
-            return Ok(None);
-        };
-        let tick_count = self.metadata.tick_count;
-        let mut rows = Vec::new();
-        for batch in instrument_builder(slice.clone(), R::CHANNEL)?.build()? {
-            for (tick, row) in instrument::batch_rows::<R>(&batch?)? {
-                if tick == 0 || tick > tick_count {
-                    return Err(Error::invalid(format!(
-                        "channel {} has a row at tick {tick}, outside 1..={tick_count}",
-                        R::CHANNEL
-                    )));
-                }
-                rows.push((tick, row));
-            }
-        }
-        Ok(Some(rows))
     }
 
     pub(crate) const fn member_sizes(&self) -> &BTreeMap<String, u64> {
@@ -2851,23 +2712,13 @@ fn checked_builder(
             "{label}.parquet schema does not match format {MCFR_FORMAT}"
         )));
     }
-    check_physical(&builder, label, false)?;
+    check_physical(&builder, label)?;
     Ok(builder.with_batch_size(ROWS_PER_BATCH))
-}
-
-fn instrument_builder(
-    slice: MemberSlice,
-    label: &str,
-) -> Result<ParquetRecordBatchReaderBuilder<MemberSlice>> {
-    let builder = ParquetRecordBatchReaderBuilder::try_new(slice)?;
-    check_physical(&builder, label, true)?;
-    Ok(builder)
 }
 
 fn check_physical(
     builder: &ParquetRecordBatchReaderBuilder<MemberSlice>,
     label: &str,
-    instrument: bool,
 ) -> Result<()> {
     use parquet::file::statistics::Statistics;
     let file = builder.metadata().file_metadata();
@@ -2879,7 +2730,7 @@ fn check_physical(
             "{label}.parquet carries key/value metadata"
         )));
     }
-    if !instrument && file.num_rows() == 0 {
+    if file.num_rows() == 0 {
         return Err(Error::invalid(format!("{label}.parquet is empty")));
     }
     let mut previous = None;
@@ -2994,19 +2845,11 @@ fn open_members(path: &Path) -> Result<BTreeMap<String, MemberSlice>> {
     if signature == *b"PK\x01\x02" {
         return Err(Error::invalid("duplicate ZIP directory entry"));
     }
-    let expected = REQUIRED_MEMBERS
-        .into_iter()
-        .chain(
-            TABLE_MEMBERS
-                .into_iter()
-                .filter(|name| ranges.contains_key(*name)),
-        )
-        .chain(
-            ranges
-                .keys()
-                .filter(|name| instrument_channel(name).is_some())
-                .map(String::as_str),
-        );
+    let expected = REQUIRED_MEMBERS.into_iter().chain(
+        TABLE_MEMBERS
+            .into_iter()
+            .filter(|name| ranges.contains_key(*name)),
+    );
     if names.iter().map(String::as_str).ne(expected) {
         return Err(Error::invalid(
             "unexpected, missing or unordered MCFR members",

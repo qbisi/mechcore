@@ -255,13 +255,13 @@ pub(crate) enum Record {
         layout: Value,
         seed: Option<i32>,
         output: PathBuf,
-        instrument: Vec<mechcore_protocol::InstrumentChannel>,
+        probe: Vec<mechcore_protocol::ProbeChannel>,
     },
     Replay {
         grbr: PathBuf,
         round: i32,
         output: PathBuf,
-        instrument: Vec<mechcore_protocol::InstrumentChannel>,
+        probe: Vec<mechcore_protocol::ProbeChannel>,
     },
     Watch {
         output_dir: Option<PathBuf>,
@@ -296,18 +296,18 @@ impl Record {
                 layout,
                 seed,
                 output,
-                instrument,
+                probe,
             } => session
-                .record_layout(layout, seed, output, force, instrument)
+                .record_layout(layout, seed, output, force, probe)
                 .await
                 .map_err(Failure::refused),
             Self::Replay {
                 grbr,
                 round,
                 output,
-                instrument,
+                probe,
             } => session
-                .record_replay_round(grbr, round, output, force, instrument)
+                .record_replay_round(grbr, round, output, force, probe)
                 .await
                 .map_err(Failure::refused),
             Self::Watch {
@@ -322,11 +322,9 @@ impl Record {
     }
 }
 
-/// `--instrument a,b`: the instrument channels a recording carries.
-pub(crate) fn instrument(
-    arguments: &mut Args,
-) -> Result<Vec<mechcore_protocol::InstrumentChannel>, Failure> {
-    let Some(list) = arguments.value("--instrument")? else {
+/// `--probe a,b`: the diagnostic probe channels written beside a recording.
+pub(crate) fn probe(arguments: &mut Args) -> Result<Vec<mechcore_protocol::ProbeChannel>, Failure> {
+    let Some(list) = arguments.value("--probe")? else {
         return Ok(Vec::new());
     };
     let mut channels = list
@@ -334,9 +332,9 @@ pub(crate) fn instrument(
         .map(|name| {
             serde_json::from_value(Value::String(name.trim().to_owned())).map_err(|_| {
                 Failure::usage(format!(
-                    "{name:?} is not an instrument channel; the channels are {}",
-                    mechcore_protocol::InstrumentChannel::ALL
-                        .map(mechcore_protocol::InstrumentChannel::as_str)
+                    "{name:?} is not a probe channel; the channels are {}",
+                    mechcore_protocol::ProbeChannel::ALL
+                        .map(mechcore_protocol::ProbeChannel::as_str)
                         .join(", ")
                 ))
             })
@@ -399,7 +397,7 @@ mod tests {
             &["a.mcfr"][..],
             &["--watch"],
             &["--round", "3", "a.mcfr"],
-            &["--instrument", "target_refs"],
+            &["--probe", "target_refs"],
             &["--seed", "7"],
         ] {
             assert!(Record::read_watch(args(line)).is_err(), "{line:?}");

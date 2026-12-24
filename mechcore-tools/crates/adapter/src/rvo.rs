@@ -1,4 +1,4 @@
-//! The RVO instrument channels: each `RVOAgentFixed.CalculateVelocity`, read on
+//! The RVO probe channels: each `RVOAgentFixed.CalculateVelocity`, read on
 //! either side of the call, with the bias and the two traces it made.
 //!
 //! A solve only ever sees its own neighbour list, at most `maxNeighbours`
@@ -379,7 +379,7 @@ unsafe extern "C" fn calculate_velocity_hook(
         let mut state = capture_state()
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if !state.armed || !state.instruments.rvo.any() {
+        if !state.armed || !state.probes.rvo.any() {
             return;
         }
         if !state.in_update {
@@ -777,7 +777,7 @@ fn name_agents(api: Api, metadata: &RvoMetadata, capture: &mut CaptureState) -> 
 /// This tick's rows of each RVO channel asked for, from the solves the hooks
 /// read during it.
 pub(crate) fn drain(api: Api, capture: &mut CaptureState) -> Result<RvoRows, String> {
-    let channels = capture.instruments.rvo;
+    let channels = capture.probes.rvo;
     if !channels.any() {
         return Ok(RvoRows::default());
     }

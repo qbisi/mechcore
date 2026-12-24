@@ -2,9 +2,8 @@
 //! that asks its own questions of them rather than the fight they describe.
 //!
 //! [`McfrTables`] opens a recording without decoding it: a table is read only
-//! when it is asked for, so a question about the events never pays for the
-//! instrument channels beside them. What it answers is the stored form, with
-//! enum tags as the integers the format writes; [`column_tags`] names them.
+//! when it is asked for. What it answers is the stored form, with enum tags as
+//! the integers the format writes; [`column_tags`] names them.
 
 use std::{collections::BTreeMap, path::Path, sync::Arc};
 
@@ -14,12 +13,11 @@ use mechcore_document::CompiledCatalog;
 use serde::Serialize;
 
 use super::{
-    ATTACK_PHASES, BUFF_DATA_KINDS, INSTRUMENT_DIRECTORY, MemberSlice, RECORDER_KINDS,
-    SKILL_MACHINE_STATES, TABLE_MEMBERS, building_schema, checked_builder, decode_domain,
-    decode_kind, decode_motion, decode_shield_round_policy, decode_shield_source,
-    decode_terrain_type, decode_visibility, formation_schema, instrument_channel,
-    object_ref_fields, open_members, projectile_schema, rebirth_schema, shield_schema,
-    statistic_schema, terrain_schema, tick_fields, unit_schema,
+    ATTACK_PHASES, BUFF_DATA_KINDS, MemberSlice, RECORDER_KINDS, SKILL_MACHINE_STATES,
+    TABLE_MEMBERS, building_schema, checked_builder, decode_domain, decode_kind, decode_motion,
+    decode_shield_round_policy, decode_shield_source, decode_terrain_type, decode_visibility,
+    formation_schema, object_ref_fields, open_members, projectile_schema, rebirth_schema,
+    shield_schema, statistic_schema, terrain_schema, tick_fields, unit_schema,
 };
 use crate::{Error, Identities, Meta, Result, event_table};
 
@@ -29,15 +27,6 @@ pub struct McfrTables {
     metadata: Meta,
     layout: mechcore_document::Layout,
     identities: Identities,
-}
-
-/// Where a table's rows come from, and whether the content hash reads them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TableOrigin {
-    /// A per-tick table the content hash reads.
-    Hashed,
-    /// An instrument channel, outside the hash.
-    Instrument,
 }
 
 impl McfrTables {
@@ -119,9 +108,8 @@ impl McfrTables {
         &self.identities
     }
 
-    /// Every table the recording answers, in container order: `ticks`, the
-    /// nine per-tick tables whether stored or not, then each instrument
-    /// channel present as `instrument/<channel>`.
+    /// Every table the recording answers, in container order: `ticks` and the
+    /// nine per-tick tables whether stored or not.
     #[must_use]
     pub fn tables(&self) -> Vec<String> {
         let mut tables = vec!["ticks".to_owned()];
@@ -130,41 +118,15 @@ impl McfrTables {
                 .iter()
                 .map(|member| member.trim_end_matches(".parquet").to_owned()),
         );
-        tables.extend(
-            self.members
-                .keys()
-                .filter_map(|member| instrument_channel(member))
-                .map(|channel| format!("{INSTRUMENT_DIRECTORY}/{channel}")),
-        );
         tables
     }
 
-    /// Whether the content hash reads a table.
+    /// A per-tick table's Arrow schema, stored or not.
     ///
     /// # Errors
     ///
     /// Returns an error for a table the recording does not answer.
-    pub fn origin(&self, table: &str) -> Result<TableOrigin> {
-        if self.instrument_member(table).is_some() {
-            Ok(TableOrigin::Instrument)
-        } else if fixed_schema(table).is_some() {
-            Ok(TableOrigin::Hashed)
-        } else {
-            Err(unknown(table))
-        }
-    }
-
-    /// A table's Arrow schema. A per-tick table's is the format's own, stored
-    /// or not; an instrument channel's is read from its footer.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error for a table the recording does not answer, or a
-    /// channel whose footer does not read.
     pub fn schema(&self, table: &str) -> Result<SchemaRef> {
-        if let Some(member) = self.instrument_member(table) {
-            return Ok(super::instrument_builder(member, table)?.schema().clone());
-        }
         fixed_schema(table).ok_or_else(|| unknown(table))
     }
 
@@ -176,15 +138,11 @@ impl McfrTables {
     /// Returns an error for a table the recording does not answer, or one
     /// whose stored schema is not the format's.
     pub fn batches(&self, table: &str) -> Result<Vec<RecordBatch>> {
-        let builder = if let Some(member) = self.instrument_member(table) {
-            super::instrument_builder(member, table)?
-        } else {
-            let schema = fixed_schema(table).ok_or_else(|| unknown(table))?;
-            let Some(member) = self.members.get(&format!("{table}.parquet")).cloned() else {
-                return Ok(Vec::new());
-            };
-            checked_builder(member, &schema, table)?
+        let schema = fixed_schema(table).ok_or_else(|| unknown(table))?;
+        let Some(member) = self.members.get(&format!("{table}.parquet")).cloned() else {
+            return Ok(Vec::new());
         };
+        let builder = checked_builder(member, &schema, table)?;
         Ok(builder
             .build()?
             .collect::<std::result::Result<Vec<_>, _>>()?)
@@ -195,13 +153,6 @@ impl McfrTables {
     #[must_use]
     pub fn schema_of(table: &str) -> Option<SchemaRef> {
         fixed_schema(table)
-    }
-
-    fn instrument_member(&self, table: &str) -> Option<MemberSlice> {
-        table
-            .strip_prefix(INSTRUMENT_DIRECTORY)?
-            .strip_prefix('/')?;
-        self.members.get(&format!("{table}.parquet")).cloned()
     }
 }
 

@@ -523,7 +523,7 @@ fn record(search: Result<RawSearch, String>) {
     let mut state = capture_state()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if !state.armed || !state.in_update || !state.instruments.target.any() {
+    if !state.armed || !state.in_update || !state.probes.target.any() {
         return;
     }
     match search {
@@ -845,7 +845,7 @@ fn check_team_winner(
 pub(crate) fn drain(
     capture: &mut CaptureState,
 ) -> (Option<Vec<TargetSearch>>, Option<Vec<TargetCandidate>>) {
-    let channels = capture.instruments.target;
+    let channels = capture.probes.target;
     let searches = std::mem::take(&mut capture.target_searches);
     let mut search_rows = channels.search.then(Vec::new);
     let mut candidate_rows = channels.candidate.then(Vec::new);

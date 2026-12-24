@@ -24,7 +24,7 @@ impl Entry {
                 self.path,
                 d["original"],
                 d["inputs"],
-                d["instrument"],
+                d["probe"],
                 d["game"],
                 d["sim"],
                 d["candidate"],
@@ -78,12 +78,19 @@ impl Entry {
         );
         let job = Task::read(&self.path)?;
         ensure!(!job.probe, "cannot publish a layout");
-        let keys = job.keys(inputs, &self.detail["instrument"]);
+        let keys = job.keys(inputs, &self.detail["probe"]);
+        let expected_probes: Vec<mechcore_protocol::ProbeChannel> =
+            serde_json::from_value(self.detail["probe"].clone()).unwrap_or_default();
         let mut request = json!({"op":"compare","input":self.path});
         for (side, key) in ["game", "sim"].into_iter().zip(keys) {
             let artifact: Artifact = serde_json::from_value(self.detail[side].clone())?;
             ensure!(artifact.key == key, "{side} key changed for {}", self.path);
-            artifact.check_in(root)?;
+            let side_probes = if side == "game" {
+                expected_probes.as_slice()
+            } else {
+                &[]
+            };
+            artifact.check_in(root, side_probes)?;
             request[if side == "sim" { "simulator" } else { "game" }] =
                 json!(artifact.path_in(root));
         }

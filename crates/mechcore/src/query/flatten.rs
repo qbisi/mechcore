@@ -15,8 +15,7 @@
 //! - An enum tag is its name, as [`column_tags`] gives it.
 //!
 //! A member's own table is keyed by `tick` and the identity the format orders
-//! its rows by; one with no such identity, an instrument channel, by `row`, its
-//! place in the member.
+//! its rows by.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -58,8 +57,6 @@ enum Source {
     Inherited(usize),
     /// The element's place in its list.
     Ordinal,
-    /// The row's place in the member.
-    Row,
     /// A scalar, by the struct children from the element down; an empty path
     /// is the element itself.
     Field(Vec<usize>),
@@ -138,15 +135,9 @@ impl Table {
     }
 }
 
-/// The SQL name of a member's own table: `instrument/rvo_vo` is
-/// `instrument_rvo_vo`.
-fn table_name(member: &str) -> String {
-    member.replace('/', "_")
-}
-
 /// The columns a member's own table is keyed by, after `tick`.
-fn identity(member: &str) -> Option<&'static [&'static str]> {
-    Some(match member {
+fn identity(member: &str) -> Result<&'static [&'static str], String> {
+    Ok(match member {
         "ticks" => &[],
         "units" | "rebirths" => &["unit_id"],
         "projectiles" => &["projectile_id"],
@@ -156,47 +147,33 @@ fn identity(member: &str) -> Option<&'static [&'static str]> {
         "statistics" => &["team_id", "recorder", "recorder_id"],
         "formations" => &["formation_id"],
         "events" => &["ordinal"],
-        _ => return None,
+        _ => return Err(format!("unknown MCFR member {member:?}")),
     })
 }
 
 /// A member's own table, holding the tables of its lists.
 pub(crate) fn tables(member: &str, schema: &Schema) -> Result<Table, String> {
     let label = format!("{member}.parquet");
-    let mut columns = Vec::new();
-    let keyed = identity(member);
-    if keyed.is_none() {
-        columns.push(Column {
-            name: "row".to_owned(),
-            nullable: false,
-            path: format!("{label}:<row>"),
-            data_type: DataType::UInt64,
-            tags: None,
-            source: Source::Row,
-        });
-    }
+    let identity = identity(member)?;
     let mut table = element_table(
         member,
-        table_name(member),
+        member.to_owned(),
         &label,
-        columns,
+        Vec::new(),
         schema.fields(),
         &Layout::default(),
     )?;
-    table.key = match keyed {
-        Some(identity) => ["tick"]
-            .iter()
-            .chain(identity)
-            .map(|name| {
-                table
-                    .columns
-                    .iter()
-                    .position(|column| column.name == *name)
-                    .ok_or_else(|| format!("{label} has no key column {name}"))
-            })
-            .collect::<Result<_, _>>()?,
-        None => vec![0],
-    };
+    table.key = ["tick"]
+        .iter()
+        .chain(identity)
+        .map(|name| {
+            table
+                .columns
+                .iter()
+                .position(|column| column.name == *name)
+                .ok_or_else(|| format!("{label} has no key column {name}"))
+        })
+        .collect::<Result<_, _>>()?;
     // The key is known only now, so the lists' tables inherit it now.
     for (_, child) in &mut table.children {
         inherit(child, &table.columns, &table.key, None)?;
@@ -437,16 +414,11 @@ pub(crate) fn insert(
             statements.insert(each.name.clone(), statement);
         }
     }
-    let mut writer = Writer {
-        statements,
-        wanted,
-        row: 0,
-    };
+    let mut writer = Writer { statements, wanted };
     for batch in batches {
         let element: ArrayRef = std::sync::Arc::new(StructArray::from(batch.clone()));
         for index in 0..batch.num_rows() {
             writer.row(table, &element, index, &[], 0)?;
-            writer.row += 1;
         }
     }
     Ok(())
@@ -455,7 +427,6 @@ pub(crate) fn insert(
 struct Writer<'t, 'w> {
     statements: BTreeMap<String, rusqlite::Statement<'t>>,
     wanted: &'w BTreeSet<String>,
-    row: u64,
 }
 
 impl Writer<'_, '_> {
@@ -470,7 +441,7 @@ impl Writer<'_, '_> {
         let values = table
             .columns
             .iter()
-            .map(|column| self.value(column, element, index, inherited, ordinal))
+            .map(|column| Self::value(column, element, index, inherited, ordinal))
             .collect::<Result<Vec<_>, _>>()?;
         if let Some(statement) = self.statements.get_mut(&table.name) {
             statement
@@ -510,7 +481,6 @@ impl Writer<'_, '_> {
     }
 
     fn value(
-        &self,
         column: &Column,
         element: &ArrayRef,
         index: usize,
@@ -520,7 +490,6 @@ impl Writer<'_, '_> {
         Ok(match &column.source {
             Source::Inherited(at) => inherited[*at].clone(),
             Source::Ordinal => Sql::Integer(i64::try_from(ordinal).map_err(|_| "ordinal")?),
-            Source::Row => Sql::Integer(i64::try_from(self.row).map_err(|_| "row")?),
             Source::Has(path) => Sql::Integer(i64::from(walk(element, index, path).is_some())),
             Source::Field(path) => match walk(element, index, path) {
                 None => Sql::Null,

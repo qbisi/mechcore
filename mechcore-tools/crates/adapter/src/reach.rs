@@ -1,4 +1,4 @@
-//! The `projectile_reach` instrument channel: each projectile's reach check.
+//! The `projectile_reach` probe channel: each projectile's reach check.
 //!
 //! `FightProjectile.Update` asks `CalculateMaxMoveDistance` and then
 //! `FightCalculator.IsInRange3D` whether the projectile still stands within that
@@ -186,7 +186,7 @@ fn record(pending: Pending, transform: *mut Object, radius: i64, at: [i64; 3], i
     let mut state = capture_state()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if !state.armed || !state.instruments.projectile_reach {
+    if !state.armed || !state.probes.projectile_reach {
         return;
     }
     if !state.in_update {

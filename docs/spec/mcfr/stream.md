@@ -9,7 +9,7 @@
 - 流头部元数据（`FrameHeader`）、增量实体身份通知（`IdentityDelta`）与中止原因（`AbortReason`）的数据语义；
 - `FrameSink` 的四阶段主生命周期（`on_start`、`on_tick`、`on_finish`、`on_abort`）与可选实时身份增量钩子（`on_identity_delta`）；
 - 生产者规范化前置条件、乱序结算收敛义务、失败毒化（poisoning）语义与提前终止（`EarlyStop`）约束；
-- 核心哈希事实流与可选非哈希旁路观测事件、外部诊断探针通道的职责隔离。
+- 核心哈希事实流与可选非哈希旁路观测事件及完全位于 MCFR 之外的外部诊断探针的职责隔离。
 
 与兄弟契约的分工：
 
@@ -21,7 +21,7 @@
 明确不在本契约范围内的内容：
 
 - **物理文件封装与压缩编码**：归属 [`mcfr.md`](mcfr.md) 中的 `McfrWriter` / `McfrReader` 实现细节；
-- **特定外部工具的诊断探针通道**：外部录制器采集的内部求解探针属于独立旁路通道，仅可附加于归档写入器侧，不得进入核心 `FrameSink` 接口；
+- **特定外部工具的诊断探针**：外部录制器采集的内部求解探针完全位于 MCFR 容器与核心 `FrameSink` 接口之外，由外部工具独立写入旁路探针目录；
 - **前端展示文案与视觉资产**：帧流只传输战斗物理与逻辑事实，不携带图标、3D 挂点、特效颜色或自然语言文本。
 
 ---
@@ -120,7 +120,7 @@
 | 生产者 | 必须履行的流式义务 |
 | --- | --- |
 | **战斗模拟器（`mechcore-simulation`）** | 每完成一逻辑帧直接按不可变引用调用 `on_tick`，不在模拟器内缓存全量历史快照；支持实时沙盘或边算边播时同步发出 `on_identity_delta`；响应 `ControlFlow::Break(())` 与外部取消令牌并走 `on_abort`。 |
-| **外部实时录制器（外部宿主适配器）** | 若底层宿主的结算回调早于终帧对象收集完成到达，适配器必须在内部暂存并收敛乱序，保证严格按 `on_start -> on_tick(1..=N) -> on_finish(identities, settlement)` 顺序交付；底层外部数字 ID 到当前 `ModPack` 索引空间的映射在适配器边界完成；专属诊断探针通道通过旁路直接附加到归档写入器，不进入 `FrameSink`。 |
+| **外部实时录制器（外部宿主适配器）** | 若底层宿主的结算回调早于终帧对象收集完成到达，适配器必须在内部暂存并收敛乱序，保证严格按 `on_start -> on_tick(1..=N) -> on_finish(identities, settlement)` 顺序交付；底层外部数字 ID 到当前 `ModPack` 索引空间的映射在适配器边界完成；专属诊断探针完全位于 MCFR 容器与 `FrameSink` 之外，由外部工具写入独立旁路探针目录。 |
 | **归档读取器（`McfrReader`）** | 提供 `replay_into<S: FrameSink>(&self, sink: S) -> Result<Option<S::Output>>`：按值接收 `sink`，从已落盘 `.mcfr` 依次驱动 `on_start`、逐帧 `on_tick(1..=terminal_tick)` 与 `on_finish(identities, settlement)`。正常完播返回 `Ok(Some(output))`；在 `on_finish` 之前若遇到 `ControlFlow::Break(())`，调用 `on_abort(AbortReason::EarlyStop)` 并返回 `Ok(None)`；在 `on_finish` 之前若发生归档读取或 Sink 错误，调用 `on_abort(AbortReason::ProducerFailed(...))` 并返回 `Err(e)`；一旦进入 `on_finish(self, ...)`，`sink` 所有权已移交，若 `on_finish` 自身失败由其内部自行清理未提交状态并直接返回 `Err(e)`，不再调用 `on_abort`。由此使离线录制与实时模拟对任意消费者语义完全等价。 |
 
 ### 下游消费者

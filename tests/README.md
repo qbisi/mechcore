@@ -39,4 +39,4 @@
 | `m5-rotated` | 旋转编队与侧向目标 |
 | `m6-formations` | 双编队对阵 Crawler 集群与 Marksman |
 
-关于实机录制读法、仪表盘通道（`--instrument`）及机制研究/证人（witness）核验方法，见 [`mechcore-tools/skills/capture-and-align/SKILL.md`](../mechcore-tools/skills/capture-and-align/SKILL.md)。
+关于实机录制读法、旁路探针通道（`--probe` 与 `mechcore-tools probe query`）及机制研究/证人（witness）核验方法，见 [`mechcore-tools/skills/capture-and-align/SKILL.md`](../mechcore-tools/skills/capture-and-align/SKILL.md)。

@@ -1,7 +1,7 @@
 """Unified command-line entry point for mechcore-tools (`mct`).
 
 Usage:
-    mct [--data-root PATH] <decomp|pack|corpus|check> <subcommand> [args...]
+    mct [--data-root PATH] <decomp|pack|corpus|probe|check> <subcommand> [args...]
 """
 
 from __future__ import annotations
@@ -45,6 +45,9 @@ COMMANDS: dict[str, dict[str, tuple[str, str]]] = {
         "match": ("mct.corpus.match_replays", "Fight local replays vs match-written replays or check --recordings"),
         "export": ("mct.corpus.export_replay_corpus", "Convert local GRBR archive into match YAML and check round-trip"),
         "default-loadout": ("mct.corpus.default_loadout", "Rank default unit technology loadouts from the replay corpus"),
+    },
+    "probe": {
+        "query": ("mct.probe.query", "Query MCFR recordings joined with sidecar probe directories"),
     },
     "check": {
         "skills": ("mct.check.skills", "Verify CLI commands and relative links across mechcore-tools/skills/*/SKILL.md"),

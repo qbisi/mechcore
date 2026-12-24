@@ -14,7 +14,6 @@ mod evidence;
 #[cfg(all(test, feature = "archive"))]
 mod hashed_content;
 mod identities;
-mod instrument;
 mod metadata;
 mod model;
 mod numbering;
@@ -33,14 +32,11 @@ mod writer;
 pub use error::{Error, Result};
 pub use evidence::{CreatedUnitEvidence, ExpandedEvidence, MissileEvidence, SettlementEvidence};
 pub use identities::*;
-pub use instrument::{INSTRUMENT_TICK_COLUMN, InstrumentRow, valid_channel_name};
 pub use metadata::{Meta, Timing};
 pub use model::*;
 pub use numbering::UnitNumbering;
 #[cfg(feature = "archive")]
-pub use parquet_storage::tables::{
-    EventKindColumns, McfrTables, TableOrigin, column_tags, event_kinds,
-};
+pub use parquet_storage::tables::{EventKindColumns, McfrTables, column_tags, event_kinds};
 #[cfg(feature = "archive")]
 pub use reader::{McfrReader, Published};
 pub use recording::{MemoryRecording, Recording};

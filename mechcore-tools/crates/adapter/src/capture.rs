@@ -32,7 +32,7 @@ use mechcore_mcfr::{
 };
 use mechcore_mcfr::{BuildingDestroyedReason, Identities, UnitDeathReason};
 use mechcore_protocol::{
-    CheckedSkill, ExpRange, InstrumentChannel, ProjectileReach, RvoNeighbour, RvoSolve, RvoVo,
+    CheckedSkill, ExpRange, ProbeChannel, ProjectileReach, RvoNeighbour, RvoSolve, RvoVo,
     SkillAttackableCheck, TargetCandidate, TargetRefs, TargetSearch,
 };
 use std::{
@@ -120,10 +120,10 @@ struct MapVector {
     y: i32,
 }
 
-/// The instrument channels a recording asked for.
+/// The diagnostic probe channels a recording asked for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[allow(clippy::struct_excessive_bools)] // One switch per channel, and they combine freely.
-pub(crate) struct Instruments {
+pub(crate) struct Probes {
     target_refs: bool,
     skill_attackable_checker: bool,
     pub(crate) projectile_reach: bool,
@@ -132,30 +132,30 @@ pub(crate) struct Instruments {
     pub(crate) rvo: RvoChannels,
 }
 
-impl Instruments {
-    pub(crate) fn of(channels: &[InstrumentChannel]) -> Self {
+impl Probes {
+    pub(crate) fn of(channels: &[ProbeChannel]) -> Self {
         Self {
-            target_refs: channels.contains(&InstrumentChannel::TargetRefs),
-            skill_attackable_checker: channels.contains(&InstrumentChannel::SkillAttackableChecker),
-            projectile_reach: channels.contains(&InstrumentChannel::ProjectileReach),
-            exp_range: channels.contains(&InstrumentChannel::ExpRange),
+            target_refs: channels.contains(&ProbeChannel::TargetRefs),
+            skill_attackable_checker: channels.contains(&ProbeChannel::SkillAttackableChecker),
+            projectile_reach: channels.contains(&ProbeChannel::ProjectileReach),
+            exp_range: channels.contains(&ProbeChannel::ExpRange),
             target: TargetChannels {
-                search: channels.contains(&InstrumentChannel::TargetSearch),
-                candidate: channels.contains(&InstrumentChannel::TargetCandidate),
+                search: channels.contains(&ProbeChannel::TargetSearch),
+                candidate: channels.contains(&ProbeChannel::TargetCandidate),
             },
             rvo: RvoChannels {
-                solve: channels.contains(&InstrumentChannel::RvoSolve),
-                neighbour: channels.contains(&InstrumentChannel::RvoNeighbour),
-                vo: channels.contains(&InstrumentChannel::RvoVo),
+                solve: channels.contains(&ProbeChannel::RvoSolve),
+                neighbour: channels.contains(&ProbeChannel::RvoNeighbour),
+                vo: channels.contains(&ProbeChannel::RvoVo),
             },
         }
     }
 }
 
-/// One tick's rows of each channel a recording asked for; `None` for a
+/// One tick's rows of each probe channel a recording asked for; `None` for a
 /// channel it did not ask for.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct InstrumentRows {
+pub(crate) struct ProbeRows {
     pub(crate) target_refs: Option<Vec<TargetRefs>>,
     pub(crate) skill_attackable_checker: Option<Vec<SkillAttackableCheck>>,
     pub(crate) target_search: Option<Vec<TargetSearch>>,
@@ -180,7 +180,7 @@ pub(crate) enum CaptureMessage {
     Transition {
         events: TransitionEvents,
         state: WorldSnapshot,
-        instrument: InstrumentRows,
+        probe: ProbeRows,
         terminal: bool,
     },
     Settlement(mechcore_mcfr::Settlement),
@@ -282,7 +282,7 @@ struct CheckerMetadata {
 pub(crate) struct CaptureState {
     availability: Option<String>,
     pub(crate) metadata: Metadata,
-    pub(crate) instruments: Instruments,
+    pub(crate) probes: Probes,
     pub(crate) armed: bool,
     initialized: bool,
     entered_fighting: bool,
@@ -368,7 +368,7 @@ impl CaptureState {
         self.native_tick_step = None;
         self.deployment_layout = None;
         self.opening_next_units = None;
-        self.instruments = Instruments::default();
+        self.probes = Probes::default();
         rvo::arm(RvoChannels::default());
         reach::arm(false);
         self.projectile_reaches.clear();
@@ -1020,7 +1020,7 @@ fn initialize_inner(runtime: &Runtime) -> Result<Metadata, String> {
             Ok(selector) => (Some(selector), None),
             Err(error) => (None, Some(error)),
         };
-        let (checker, checker_error) = match initialize_checker_instrumentation(api) {
+        let (checker, checker_error) = match initialize_checker_probe(api) {
             Ok(checker) => (Some(checker), None),
             Err(error) => (None, Some(error)),
         };
@@ -1096,7 +1096,7 @@ fn initialize_inner(runtime: &Runtime) -> Result<Metadata, String> {
 }
 
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-fn initialize_checker_instrumentation(api: Api) -> Result<CheckerMetadata, String> {
+fn initialize_checker_probe(api: Api) -> Result<CheckerMetadata, String> {
     let checker = api
         .class("GRFight.dll", "GameRiver.Fight", "SkillAttackableChecker")
         .map_err(|error| error.to_string())?;
@@ -1125,7 +1125,7 @@ fn initialize_checker_instrumentation(api: Api) -> Result<CheckerMetadata, Strin
     })
 }
 
-pub(crate) fn start(round: i32, instruments: Instruments) -> Result<(), String> {
+pub(crate) fn start(round: i32, probes: Probes) -> Result<(), String> {
     let mut state = capture_state()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -1135,21 +1135,21 @@ pub(crate) fn start(round: i32, instruments: Instruments) -> Result<(), String> 
     if state.armed {
         return Err("a fight recording is already active".into());
     }
-    if (instruments.target_refs || instruments.skill_attackable_checker)
+    if (probes.target_refs || probes.skill_attackable_checker)
         && (state.metadata.fight_skill_class.is_none()
             || state.metadata.fight_skill_lock_target.is_none()
             || state.metadata.fight_skill_attack_target.is_none())
     {
         return Err(
-            "target-reference instrumentation is unavailable because native target fields could not be resolved"
+            "target-reference probes are unavailable because native target fields could not be resolved"
                 .into(),
         );
     }
-    validate_target_availability(instruments, &state.metadata)?;
-    validate_checker_availability(instruments, &state.metadata)?;
-    validate_reach_availability(instruments, &state.metadata)?;
-    validate_exp_range_availability(instruments, &state.metadata)?;
-    if instruments.rvo.any() && state.metadata.rvo.is_none() {
+    validate_target_availability(probes, &state.metadata)?;
+    validate_checker_availability(probes, &state.metadata)?;
+    validate_reach_availability(probes, &state.metadata)?;
+    validate_exp_range_availability(probes, &state.metadata)?;
+    if probes.rvo.any() && state.metadata.rvo.is_none() {
         return Err(format!(
             "the RVO channels are unavailable: {}",
             state
@@ -1163,20 +1163,17 @@ pub(crate) fn start(round: i32, instruments: Instruments) -> Result<(), String> 
     state.reset_session();
     state.await_replay_deployment = true;
     state.replay_round = round;
-    state.instruments = instruments;
+    state.probes = probes;
     state.armed = true;
-    rvo::arm(instruments.rvo);
-    reach::arm(instruments.projectile_reach);
-    exp_range::arm(instruments.exp_range);
-    selector::arm(instruments.target);
+    rvo::arm(probes.rvo);
+    reach::arm(probes.projectile_reach);
+    exp_range::arm(probes.exp_range);
+    selector::arm(probes.target);
     Ok(())
 }
 
-fn validate_target_availability(
-    instruments: Instruments,
-    metadata: &Metadata,
-) -> Result<(), String> {
-    if instruments.target.any() && metadata.selector.is_none() {
+fn validate_target_availability(probes: Probes, metadata: &Metadata) -> Result<(), String> {
+    if probes.target.any() && metadata.selector.is_none() {
         Err(format!(
             "the target search channels are unavailable: {}",
             metadata
@@ -1189,14 +1186,11 @@ fn validate_target_availability(
     }
 }
 
-fn validate_exp_range_availability(
-    instruments: Instruments,
-    metadata: &Metadata,
-) -> Result<(), String> {
-    if instruments.exp_range && !metadata.exp_range {
+fn validate_exp_range_availability(probes: Probes, metadata: &Metadata) -> Result<(), String> {
+    if probes.exp_range && !metadata.exp_range {
         Err(format!(
             "{} is unavailable: {}",
-            InstrumentChannel::ExpRange.as_str(),
+            ProbeChannel::ExpRange.as_str(),
             metadata
                 .exp_range_error
                 .as_deref()
@@ -1207,14 +1201,11 @@ fn validate_exp_range_availability(
     }
 }
 
-fn validate_reach_availability(
-    instruments: Instruments,
-    metadata: &Metadata,
-) -> Result<(), String> {
-    if instruments.projectile_reach && metadata.reach.is_none() {
+fn validate_reach_availability(probes: Probes, metadata: &Metadata) -> Result<(), String> {
+    if probes.projectile_reach && metadata.reach.is_none() {
         Err(format!(
             "{} is unavailable: {}",
-            InstrumentChannel::ProjectileReach.as_str(),
+            ProbeChannel::ProjectileReach.as_str(),
             metadata
                 .reach_error
                 .as_deref()
@@ -1225,14 +1216,11 @@ fn validate_reach_availability(
     }
 }
 
-fn validate_checker_availability(
-    instruments: Instruments,
-    metadata: &Metadata,
-) -> Result<(), String> {
-    if instruments.skill_attackable_checker && metadata.checker.is_none() {
+fn validate_checker_availability(probes: Probes, metadata: &Metadata) -> Result<(), String> {
+    if probes.skill_attackable_checker && metadata.checker.is_none() {
         Err(format!(
             "{} is unavailable: {}",
-            InstrumentChannel::SkillAttackableChecker.as_str(),
+            ProbeChannel::SkillAttackableChecker.as_str(),
             metadata
                 .checker_error
                 .as_deref()
@@ -1470,7 +1458,7 @@ fn open_native_checker_call(
     let mut state = capture_state()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if !state.armed || !state.in_update || !state.instruments.skill_attackable_checker {
+    if !state.armed || !state.in_update || !state.probes.skill_attackable_checker {
         return None;
     }
     let result = (|| {
@@ -1788,7 +1776,7 @@ unsafe extern "C" fn update_hook(controller: *mut Object, method: *const MethodI
             state.push(CaptureMessage::Transition {
                 events,
                 state: next.world,
-                instrument: next.instrument,
+                probe: next.probe,
                 terminal,
             })?;
             if terminal {
@@ -3805,7 +3793,7 @@ struct RawTerrainApplication {
 struct CapturedSnapshot {
     native_tick: u64,
     world: WorldSnapshot,
-    instrument: InstrumentRows,
+    probe: ProbeRows,
 }
 
 /// Reads the replay layout from the match's deployment objects before entering combat.
@@ -5337,7 +5325,7 @@ fn snapshot(
                 unit,
                 team_id,
                 &capture.metadata,
-                capture.instruments,
+                capture.probes,
             )?;
             raw.state.production_lines = production_lines
                 .remove(&(unit as usize))
@@ -5482,7 +5470,7 @@ fn snapshot(
     // Earlier snapshots establish temporary identities for native event hooks.
     // Finalize only on the first advancing combat snapshot, not deployment or
     // a zero/backwards clock transition. All reference resolution below then
-    // uses the final IDs, including projectiles and instrumentation.
+    // uses the final IDs, including projectiles and probes.
     if !initial
         && !capture.shield_ids_finalized
         && capture
@@ -5579,7 +5567,7 @@ fn snapshot(
         skill.lock_target = lock_target;
         skill.attack_target = attack_target;
     }
-    let target_refs = if capture.instruments.target_refs {
+    let target_refs = if capture.probes.target_refs {
         let mut rows = Vec::with_capacity(raw_target_refs.len());
         for (unit_id, refs) in raw_target_refs {
             rows.push(TargetRefs {
@@ -5618,9 +5606,9 @@ fn snapshot(
         neighbour: rvo_neighbour,
         vo: rvo_vo,
     } = rvo::drain(runtime.api, capture)?;
-    let instrument = InstrumentRows {
+    let probe = ProbeRows {
         target_refs,
-        skill_attackable_checker: if capture.instruments.skill_attackable_checker {
+        skill_attackable_checker: if capture.probes.skill_attackable_checker {
             Some(drain_skill_attackable_checker_calls(
                 runtime.api,
                 native_tick,
@@ -5635,11 +5623,11 @@ fn snapshot(
         rvo_neighbour,
         rvo_vo,
         projectile_reach: capture
-            .instruments
+            .probes
             .projectile_reach
             .then(|| std::mem::take(&mut capture.projectile_reaches)),
         exp_range: capture
-            .instruments
+            .probes
             .exp_range
             .then(|| std::mem::take(&mut capture.exp_ranges)),
     };
@@ -5693,7 +5681,7 @@ fn snapshot(
             statistics,
             formations,
         },
-        instrument,
+        probe,
     })
 }
 
@@ -6103,7 +6091,7 @@ fn read_unit(
     unit: *mut Object,
     team_id: u32,
     metadata: &Metadata,
-    instruments: Instruments,
+    probes: Probes,
 ) -> Result<RawUnit, String> {
     if unit.is_null() {
         return Err("team contains a null unit".into());
@@ -6177,7 +6165,7 @@ fn read_unit(
     let mech_lock_target = api
         .field_value::<*mut Object>(unit, metadata.fight_mech_lock_target as *mut FieldInfo)
         .map_err(|error| error.to_string())? as usize;
-    let target_refs = if instruments.target_refs {
+    let target_refs = if probes.target_refs {
         {
             let normal_skill_fields_available = api.class_is_or_inherits(
                 api.object_class(main_skill).unwrap_or(ptr::null_mut()),
@@ -9025,46 +9013,40 @@ mod tests {
 
     #[test]
     fn channels_combine_freely_and_are_off_by_default() {
-        use mechcore_mcfr::InstrumentRow as _;
+        use mechcore_protocol::ProbeRow as _;
 
-        assert_eq!(CaptureState::default().instruments, Instruments::default());
-        let all = Instruments::of(&InstrumentChannel::ALL);
+        assert_eq!(CaptureState::default().probes, Probes::default());
+        let all = Probes::of(&ProbeChannel::ALL);
         assert!(all.target_refs && all.skill_attackable_checker && all.target.any());
         assert!(all.target.search && all.target.candidate);
         assert!(all.rvo.solve && all.rvo.neighbour && all.rvo.vo);
-        let one = Instruments::of(&[InstrumentChannel::TargetSearch]);
+        let one = Probes::of(&[ProbeChannel::TargetSearch]);
         assert!(one.target.search && !one.target.candidate && !one.target_refs);
         assert!(!one.skill_attackable_checker && !one.rvo.any());
         // A channel is asked for by the name its rows are stored under.
-        assert_eq!(InstrumentChannel::TargetRefs.as_str(), TargetRefs::CHANNEL);
+        assert_eq!(ProbeChannel::TargetRefs.as_str(), TargetRefs::CHANNEL);
         assert_eq!(
-            InstrumentChannel::SkillAttackableChecker.as_str(),
+            ProbeChannel::SkillAttackableChecker.as_str(),
             SkillAttackableCheck::CHANNEL
         );
+        assert_eq!(ProbeChannel::TargetSearch.as_str(), TargetSearch::CHANNEL);
         assert_eq!(
-            InstrumentChannel::TargetSearch.as_str(),
-            TargetSearch::CHANNEL
-        );
-        assert_eq!(
-            InstrumentChannel::TargetCandidate.as_str(),
+            ProbeChannel::TargetCandidate.as_str(),
             TargetCandidate::CHANNEL
         );
-        assert_eq!(InstrumentChannel::RvoSolve.as_str(), RvoSolve::CHANNEL);
-        assert_eq!(
-            InstrumentChannel::RvoNeighbour.as_str(),
-            RvoNeighbour::CHANNEL
-        );
-        assert_eq!(InstrumentChannel::RvoVo.as_str(), RvoVo::CHANNEL);
-        let rvo = Instruments::of(&[InstrumentChannel::RvoNeighbour]).rvo;
+        assert_eq!(ProbeChannel::RvoSolve.as_str(), RvoSolve::CHANNEL);
+        assert_eq!(ProbeChannel::RvoNeighbour.as_str(), RvoNeighbour::CHANNEL);
+        assert_eq!(ProbeChannel::RvoVo.as_str(), RvoVo::CHANNEL);
+        let rvo = Probes::of(&[ProbeChannel::RvoNeighbour]).rvo;
         assert!(rvo.neighbour && !rvo.solve && !rvo.vo && rvo.any());
-        assert!(!Instruments::default().rvo.any());
+        assert!(!Probes::default().rvo.any());
 
         let unavailable = Metadata {
             checker_error: Some("hook refused".into()),
             selector_error: Some("forced selector hook failure".into()),
             ..Metadata::default()
         };
-        let others = Instruments::of(&[InstrumentChannel::TargetRefs]);
+        let others = Probes::of(&[ProbeChannel::TargetRefs]);
         assert!(validate_checker_availability(others, &unavailable).is_ok());
         assert!(validate_target_availability(others, &unavailable).is_ok());
         let error = validate_checker_availability(all, &unavailable).unwrap_err();

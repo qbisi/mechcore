@@ -187,7 +187,7 @@ SQL 可包含一条或多条由分号 `;`（位于字符串与注释之外）分
 
 结果包含 `columns`（输出列名数组）与 `rows`（按结果顺序排列的值数组列表）。`--format text` 以对齐列宽的表格形式输出。
 
-**表与列布局规则。** 录制的每个成员映射为同名表，`instrument/<channel>` 映射为 `instrument_<channel>`；录制中省略的逐帧成员表现为空表。各成员的列由其 Schema 经统一规则展开：
+**表与列布局规则。** 录制的每个成员映射为同名表；录制中省略的逐帧成员表现为空表。各成员的列由其 Schema 经统一规则展开：
 
 - 标量字段直接映射为同名列；
 - 结构体字段展开为所属行的 `<struct>__<field>` 列（如位置展开为 `position__x`、`position__y`、`position__z`，事件来源展开为 `source__kind`、`source__id`）；双下划线 `__` 专用于分隔表名与列名中的路径层级，格式自身字段名不含 `__`，保证无命名冲突。可空结构体额外增加 `has_<struct>` 列（存在时为 `1`），用于区分结构体整体为空与内部字段为空；
@@ -195,7 +195,7 @@ SQL 可包含一条或多条由分号 `;`（位于字符串与注释之外）分
 - 枚举列存储 [mcfr.md](../mcfr/mcfr.md#公共类型与枚举标签) 定义的标签名（含 `ObjectRef` 的 `kind`）；`events.reason` 因枚举定义随事件类型变化而在基表中保留整数标签，各事件分类型视图则还原为标签名；
 - 定点数、`tick_hash` 及其他整数按原始存储值保留（无符号 64 位整数在 SQLite 有符号整型中保持原始位模式），二进制值以小写十六进制字符串表示。
 
-各逐帧成员表以 `tick` 加上格式规定的行序标识为主键：`unit_id`、`projectile_id`、`building_id`、`shield_id`、`terrain_id`、`formation_id`、`statistics` 的记录者标识，以及 `events` 的 `ordinal`。仪表盘通道无对象标识，以成员内行号 `row` 为主键。`meta` 表以 `key`/`value` 形式包含 `meta.json` 的九项字段、原始 `layout.json`、`identities.json` 以及输入 `path`。单行视图 `fight` 暴露 `producer`、`game_build`、`format`、`hash_profile`、`result_hash`、`tick_count`、`terminal_tick` 与 `combat_round`。多录制模式下 `--schema` 在 `database` 字段标明每张表所属录制，标注每张表是否参与内容哈希，并给出每列在成员中的位置及枚举列的合法标签集合。
+各逐帧成员表以 `tick` 加上格式规定的行序标识为主键：`unit_id`、`projectile_id`、`building_id`、`shield_id`、`terrain_id`、`formation_id`、`statistics` 的记录者标识，以及 `events` 的 `ordinal`。`meta` 表以 `key`/`value` 形式包含 `meta.json` 的九项字段、原始 `layout.json`、`identities.json` 以及输入 `path`。单行视图 `fight` 暴露 `producer`、`game_build`、`format`、`hash_profile`、`result_hash`、`tick_count`、`terminal_tick` 与 `combat_round`。多录制模式下 `--schema` 在 `database` 字段标明每张表所属录制，标注每张表是否参与内容哈希，并给出每列在成员中的位置及枚举列的合法标签集合。
 
 **事件分类型视图。** 每种事件类型都在 `events` 之上提供 `ev_<kind>` 视图（如 `ev_damage`、`ev_buff_removed`），仅筛选该类事件行并保留 `tick`、`ordinal`、对象引用以及该类型允许设置的负载列；带有 `reason` 的事件视图将其转为该事件专属枚举的标签名。
 

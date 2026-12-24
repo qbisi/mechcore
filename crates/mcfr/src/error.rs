@@ -3,8 +3,6 @@ use std::{fmt, io};
 #[derive(Debug)]
 pub enum Error {
     Io(io::Error),
-    #[cfg(feature = "archive")]
-    SerdeArrow(serde_arrow::Error),
     Json(serde_json::Error),
     #[cfg(feature = "archive")]
     Arrow(arrow_schema::ArrowError),
@@ -35,8 +33,6 @@ impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Io(error) => write!(formatter, "I/O error: {error}"),
-            #[cfg(feature = "archive")]
-            Self::SerdeArrow(error) => write!(formatter, "instrument channel error: {error}"),
             Self::Json(error) => write!(formatter, "JSON error: {error}"),
             #[cfg(feature = "archive")]
             Self::Arrow(error) => write!(formatter, "Arrow error: {error}"),
@@ -56,13 +52,6 @@ impl std::error::Error for Error {}
 impl From<io::Error> for Error {
     fn from(error: io::Error) -> Self {
         Self::Io(error)
-    }
-}
-
-#[cfg(feature = "archive")]
-impl From<serde_arrow::Error> for Error {
-    fn from(error: serde_arrow::Error) -> Self {
-        Self::SerdeArrow(error)
     }
 }
 

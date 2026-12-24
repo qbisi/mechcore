@@ -55,8 +55,8 @@ The game is shared ([adapter.md](adapter.md#turns)), so every claim
 is greeted, however many clients are connected and whatever they are doing:
 
 ```json
-{"kind":"hello","protocol":"mechcore.adapter.v16","capabilities":["status", "..."],"game":{"adapter":"…","headless":true,"offline":true,"linger_seconds":30}}
-{"kind":"leaving","protocol":"mechcore.adapter.v16"}
+{"kind":"hello","protocol":"mechcore.adapter.v17","capabilities":["status", "..."],"game":{"adapter":"…","headless":true,"offline":true,"linger_seconds":30}}
+{"kind":"leaving","protocol":"mechcore.adapter.v17"}
 ```
 
 The one other answer is `leaving`, from a game that has started to quit. A

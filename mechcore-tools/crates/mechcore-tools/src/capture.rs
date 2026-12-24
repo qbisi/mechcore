@@ -56,7 +56,7 @@ struct Request {
     force: bool,
     expanded: bool,
     format: Option<Format>,
-    instrument: Vec<mechcore_protocol::InstrumentChannel>,
+    probe: Vec<mechcore_protocol::ProbeChannel>,
 }
 
 /// Reads `capture <in> --to <mcfr|fight> <out>` off a command line.
@@ -73,7 +73,7 @@ fn parse(mut arguments: Args) -> Result<(Request, u8), Failure> {
     let expanded = arguments.flag("--expanded")?;
     let seed = arguments.parsed::<i32>("--seed", "a signed 32-bit integer")?;
     let round = arguments.parsed::<i32>("--round", "a round number")?;
-    let instrument = crate::game::instrument(&mut arguments)?;
+    let probe = crate::game::probe(&mut arguments)?;
     let level = crate::acquire::level(&mut arguments)?;
     let to = arguments
         .value("--to")?
@@ -89,6 +89,11 @@ fn parse(mut arguments: Args) -> Result<(Request, u8), Failure> {
             "--expanded only applies when capturing to fight",
         ));
     }
+    if !probe.is_empty() && to != Target::Mcfr {
+        return Err(Failure::usage(
+            "--probe only applies when capturing to mcfr",
+        ));
+    }
     let input = arguments.path("a file to capture")?;
     let output = arguments.path("the file to write")?;
     arguments.finish()?;
@@ -102,7 +107,7 @@ fn parse(mut arguments: Args) -> Result<(Request, u8), Failure> {
             force,
             expanded,
             format,
-            instrument,
+            probe,
         },
         level,
     ))
@@ -199,7 +204,7 @@ fn recorded(
             grbr,
             round: selected.round,
             output,
-            instrument: request.instrument.clone(),
+            probe: request.probe.clone(),
         });
     }
     let projected = CompiledCatalog::scope(catalog, || {
@@ -215,7 +220,7 @@ fn recorded(
         layout,
         seed: request.seed,
         output,
-        instrument: request.instrument.clone(),
+        probe: request.probe.clone(),
     })
 }
 
@@ -301,7 +306,7 @@ mod tests {
             force: false,
             expanded: false,
             format: None,
-            instrument: Vec::new(),
+            probe: Vec::new(),
         };
         let catalog = crate::pack::load_catalog().unwrap();
         let output = PathBuf::from("native.mcfr");
@@ -367,5 +372,35 @@ mod tests {
         assert_eq!(fight_req.to, Target::Fight);
         assert!(fight_req.expanded);
         assert_eq!(fight_req.format, Some(Format::Yaml));
+
+        let probe_on_fight = parse(args(&[
+            "in.yaml",
+            "--to",
+            "fight",
+            "out.yaml",
+            "--probe",
+            "target_refs",
+        ]))
+        .err()
+        .expect("--probe must be refused on --to fight");
+        assert!(
+            probe_on_fight.reason().contains("--probe"),
+            "{probe_on_fight:?}"
+        );
+
+        let (mcfr_probe_req, _) = parse(args(&[
+            "in.yaml",
+            "--to",
+            "mcfr",
+            "out.mcfr",
+            "--probe",
+            "target_refs",
+        ]))
+        .unwrap();
+        assert_eq!(mcfr_probe_req.to, Target::Mcfr);
+        assert_eq!(
+            mcfr_probe_req.probe,
+            vec![mechcore_protocol::ProbeChannel::TargetRefs]
+        );
     }
 }

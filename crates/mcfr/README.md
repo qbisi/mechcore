@@ -16,9 +16,7 @@ This crate owns
   per-tick / result hashing locked by [`hashed-content.txt`](hashed-content.txt)
   (`canonical`, `validation`),
 - streaming settlement evidence and deterministic `FightOutcome` extraction
-  from recordings (`evidence`, `outcome`),
-- generic, hash-excluded diagnostic instrument channel primitives
-  (`instrument`), and
+  from recordings (`evidence`, `outcome`), and
 - optional STORE-only ZIP64 + ZSTD Parquet archive reading and atomic writing
   behind the default `archive` Cargo feature (`parquet_storage`, `event_table`,
   `reader`, `writer`; disabled on lightweight / `wasm32` targets).
@@ -32,10 +30,10 @@ the streaming `FrameStream` / `FrameSink` producer-consumer contract.
 - **Hash admission discipline**: every change to
   [`hashed-content.txt`](hashed-content.txt) must satisfy the admission rules in
   [mcfr.md](../../docs/spec/mcfr/mcfr.md#入哈希准入条件).
-- **No game-specific probes or embedded packs**: keep reverse-engineering
-  instrument schemas, embedded commercial catalogs, and repository-level version
-  pins outside this crate; unit tests rely only on synthetic fixtures or the
-  reference pack.
+- **No game-specific probes or embedded packs**: keep diagnostic probe
+  schemas and sidecar storage, embedded commercial catalogs, and
+  repository-level version pins outside this crate; unit tests rely only on
+  synthetic fixtures or the reference pack.
 - **No combat execution or query engine**: this crate stores, validates, hashes,
   and projects recordings; simulation lives in `mechcore-simulation` and SQL
   querying lives in `mechcore`.

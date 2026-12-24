@@ -65,7 +65,7 @@ RVO 运行在世界坐标水平面上并平移为非负坐标：`RVO.x = world.x
   - 单点评分含四项：最高权重**单条** VO 梯度（不累加）、指向偏置期望速度吸引项（`0.1`）、超 `max_speed` 惩罚（`3`）、超 `desired_speed` 惩罚（两个分别截断的 `0.1` 项相加）。
 - 最优 `point` 直接作为新目标点偏移，求解速率为 `FPoint.Min(|point|, max_speed)`。
 
-仪表盘观测通道见 [mcfr.md](../spec/mcfr/mcfr.md#仪表盘通道)。
+旁路诊断探针通道（`rvo_solve`、`rvo_neighbour`、`rvo_vo`）见 [adapter.md](../../mechcore-tools/docs/adapter.md#record_replay_round) 与 [cli.md](../../mechcore-tools/docs/cli.md#probe-query)。
 
 ## 锚点
 

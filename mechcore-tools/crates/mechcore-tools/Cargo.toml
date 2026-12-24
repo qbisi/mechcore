@@ -7,12 +7,14 @@ description = "Mechabellum game-alignment CLI driving the in-process adapter"
 
 [dependencies]
 anyhow = "1"
-rusqlite = { version = "0.40.2", features = ["bundled"] }
+arrow-array.workspace = true
+arrow-schema.workspace = true
 blake3.workspace = true
 libc.workspace = true
 mechcore-document = { workspace = true, features = ["convert"] }
 mechcore-mcfr.workspace = true
 mechcore-protocol.workspace = true
+rusqlite = { version = "0.40.2", features = ["bundled", "hooks", "functions"] }
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
