@@ -9,6 +9,9 @@ This crate owns
 - the tick-indexed world snapshot, transition event, identity manifest,
   metadata, and settlement data model (`model`, `identities`, `metadata`,
   `numbering`, `recording`),
+- the `FrameStream` / `FrameSink` streaming interface, header and identity-delta
+  validation, zero-history hashing, fan-out teeing, and recording replay
+  (`stream`),
 - deterministic canonicalization, fail-closed semantic validation, and BLAKE3
   per-tick / result hashing locked by [`hashed-content.txt`](hashed-content.txt)
   (`canonical`, `validation`),

@@ -28,7 +28,7 @@ use std::{
 pub use fight::observe::{Observation, ObservationPlan};
 pub use fight::{
     DivergentTick, Phases, SimulationComparison, SimulationProfile, SimulationResult, SlowestStep,
-    TimelineSummary,
+    StreamSimulationResult, TimelineSummary,
 };
 
 /// Intra-fight parallelism policy injected by callers such as the RPC compute pool.
@@ -184,25 +184,28 @@ impl std::error::Error for Error {}
 impl From<mechcore_mcfr::Error> for Error {
     #[track_caller]
     fn from(error: mechcore_mcfr::Error) -> Self {
-        Self::new(error.to_string())
+        if matches!(error, mechcore_mcfr::Error::Cancelled(_)) {
+            Self::cancelled(error.to_string())
+        } else {
+            Self::new(error.to_string())
+        }
     }
 }
 
 type Result<T> = std::result::Result<T, Error>;
 
-/// Simulates a validated [`mechcore_document::Layout`] against `catalog`,
-/// recording its timeline according to `record` and `options`.
-///
-/// # Errors
-///
-/// Returns an error for build mismatches, invalid static layouts, missing or
-/// sentinel (`0`) seeds, unsupported mechanics, cancellation, or MCFR failures.
-pub fn simulate(
+struct PreparedSimulation {
+    compiled: layout::CompiledLayout,
+    replay_layout: mechcore_document::Layout,
+    seed: i32,
+    seed_source: &'static str,
+}
+
+fn prepare_inputs(
     catalog: &SimulationCatalog,
     layout: &mechcore_document::Layout,
-    record: Record<'_>,
     options: &SimulationOptions<'_>,
-) -> Result<SimulationResult> {
+) -> Result<PreparedSimulation> {
     if options
         .cancel
         .is_some_and(|flag| flag.load(Ordering::Relaxed))
@@ -214,7 +217,7 @@ pub fn simulate(
         .require_build(Some(&layout.game_build))
         .map_err(Error::new)?;
     let (layout_seed, compiled, replay_layout) = layout::prepare(layout.clone(), catalog)?;
-    let (seed, source) = match (options.seed, layout_seed) {
+    let (seed, seed_source) = match (options.seed, layout_seed) {
         (Some(0), _) => {
             return Err(Error::new(
                 "seed 0 is the system-random request, not a match seed: omit the seed to generate one",
@@ -229,15 +232,113 @@ pub fn simulate(
             ));
         }
     };
-    fight::run(
-        &compiled,
-        catalog,
+    Ok(PreparedSimulation {
+        compiled,
+        replay_layout,
         seed,
-        source,
+        seed_source,
+    })
+}
+
+/// Simulates a validated [`mechcore_document::Layout`] against `catalog`,
+/// recording its timeline according to `record` and `options`.
+///
+/// # Errors
+///
+/// Returns an error for build mismatches, invalid static layouts, missing or
+/// sentinel (`0`) seeds, unsupported mechanics, cancellation, or MCFR failures.
+pub fn simulate(
+    catalog: &SimulationCatalog,
+    layout: &mechcore_document::Layout,
+    record: Record<'_>,
+    options: &SimulationOptions<'_>,
+) -> Result<SimulationResult> {
+    let prepared = prepare_inputs(catalog, layout, options)?;
+    fight::run(
+        &prepared.compiled,
+        catalog,
+        prepared.seed,
+        prepared.seed_source,
         record,
-        &replay_layout,
+        &prepared.replay_layout,
         options.parallelism.clone(),
         options.cancel,
+    )
+}
+
+/// Simulates a validated [`mechcore_document::Layout`] against `catalog`,
+/// streaming canonical ticks directly into `sink` on the calling thread without
+/// buffering full recording history in memory.
+///
+/// # Errors
+///
+/// Returns an error for build mismatches, invalid static layouts, missing or
+/// sentinel (`0`) seeds, unsupported mechanics, cancellation, or sink failures.
+pub fn simulate_into<S: mechcore_mcfr::FrameSink>(
+    catalog: &SimulationCatalog,
+    layout: &mechcore_document::Layout,
+    options: &SimulationOptions<'_>,
+    sink: S,
+) -> Result<StreamSimulationResult<S::Output>> {
+    let prepared = match prepare_inputs(catalog, layout, options) {
+        Ok(prepared) => prepared,
+        Err(err) => {
+            let reason = if err.is_cancelled() {
+                mechcore_mcfr::AbortReason::Cancelled
+            } else {
+                mechcore_mcfr::AbortReason::ProducerFailed(err.to_string())
+            };
+            sink.on_abort(reason);
+            return Err(err);
+        }
+    };
+    fight::run_into_inline(
+        &prepared.compiled,
+        catalog,
+        prepared.seed,
+        prepared.seed_source,
+        &prepared.replay_layout,
+        options.parallelism.clone(),
+        options.cancel,
+        sink,
+    )
+}
+
+/// Simulates a validated [`mechcore_document::Layout`] against `catalog`,
+/// streaming canonical ticks into a [`Send`] `sink` overlapped on a scoped
+/// worker thread (falling back to inline execution on `wasm32`).
+///
+/// # Errors
+///
+/// Returns an error for build mismatches, invalid static layouts, missing or
+/// sentinel (`0`) seeds, unsupported mechanics, cancellation, or sink failures.
+pub fn simulate_into_pipelined<S: mechcore_mcfr::FrameSink + Send>(
+    catalog: &SimulationCatalog,
+    layout: &mechcore_document::Layout,
+    options: &SimulationOptions<'_>,
+    sink: S,
+) -> Result<StreamSimulationResult<S::Output>> {
+    let prepared = match prepare_inputs(catalog, layout, options) {
+        Ok(prepared) => prepared,
+        Err(err) => {
+            let reason = if err.is_cancelled() {
+                mechcore_mcfr::AbortReason::Cancelled
+            } else {
+                mechcore_mcfr::AbortReason::ProducerFailed(err.to_string())
+            };
+            sink.on_abort(reason);
+            return Err(err);
+        }
+    };
+    fight::run_into_pipelined(
+        &prepared.compiled,
+        catalog,
+        prepared.seed,
+        prepared.seed_source,
+        &prepared.replay_layout,
+        options.parallelism.clone(),
+        options.cancel,
+        sink,
     )
 }
 

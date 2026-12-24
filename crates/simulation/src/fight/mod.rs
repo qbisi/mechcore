@@ -11,16 +11,16 @@ use std::{
     time::Duration,
 };
 
-#[cfg(feature = "archive")]
-use mechcore_mcfr::McfrReader;
 use mechcore_mcfr::{
-    AttackPhase, BuildingState, ControlState, DamageStatistics, Domain, DurableContext,
-    EnabledSkill, Event, EventPayload, FormationState, GaugeI32, Hashes, IdentityAllocator,
-    LiveUnitState, McfrWriter, MemoryRecording, MotionState, ObjectKind, ObjectRef,
-    PersonalShieldState, Producer, ProjectileState, QPlanar, QPose, QVec3, Rational, RecorderKind,
-    Recording, SkillMachineState, SkillState, TickSlice, TransitionEvents, Visibility, WeaponState,
-    WorldSnapshot,
+    AbortReason, AttackPhase, BuildingState, ControlState, DamageStatistics, Domain,
+    DurableContext, EnabledSkill, Event, EventPayload, FormationState, FrameHeader, FrameSink,
+    GaugeI32, HashSink, Hashes, IdentityAllocator, LiveUnitState, MemoryRecording, MemorySink,
+    MotionState, ObjectKind, ObjectRef, PersonalShieldState, Producer, ProjectileState, QPlanar,
+    QPose, QVec3, Rational, RecorderKind, Recording, SkillMachineState, SkillState, TickSlice,
+    TransitionEvents, Visibility, WeaponState, WorldSnapshot,
 };
+#[cfg(feature = "archive")]
+use mechcore_mcfr::{McfrReader, McfrWriter, Settlement};
 
 use serde::Serialize;
 
@@ -119,7 +119,7 @@ use projectile::*;
 pub(crate) use run::*;
 pub use run::{
     DivergentTick, Phases, SimulationComparison, SimulationProfile, SimulationResult, SlowestStep,
-    TimelineSummary,
+    StreamSimulationResult, TimelineSummary,
 };
 use rvo::{AgentInput as RvoAgentInput, AgentKey as RvoAgentKey, AgentSizeType, FixedVec2};
 use search::*;

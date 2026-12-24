@@ -1,3 +1,6 @@
+use std::ops::ControlFlow;
+use std::sync::Arc;
+
 use super::*;
 
 #[derive(Clone, Copy)]
@@ -59,6 +62,19 @@ pub struct SimulationResult {
     pub recording: Option<MemoryRecording>,
 }
 
+/// Output of streaming a single-round simulation directly into a [`FrameSink`].
+#[derive(Debug)]
+pub struct StreamSimulationResult<T> {
+    pub seed: i32,
+    pub seed_source: &'static str,
+    pub steps: u64,
+    pub end_reason: &'static str,
+    /// `Some(output)` when the stream finished naturally via `FrameSink::on_finish`;
+    /// `None` when the sink returned `ControlFlow::Break(())` and aborted with
+    /// `AbortReason::EarlyStop`.
+    pub output: Option<T>,
+}
+
 /// What a fight cost to compute, for following the simulator's speed from one
 /// change to the next.
 #[derive(Debug, Clone, Serialize)]
@@ -106,7 +122,7 @@ pub struct SlowestStep {
     pub live_units: u64,
 }
 
-/// What [`execute`] measures as it fights.
+/// What [`execute_into`] measures as it fights.
 #[derive(Default)]
 pub(in crate::fight) struct Costs {
     prepare: Duration,
@@ -159,25 +175,16 @@ pub struct DivergentTick {
     pub simulation: Option<TickSlice>,
 }
 
-pub(in crate::fight) struct Execution {
-    pub(in crate::fight) simulation: Simulation,
-    pub(in crate::fight) writer: McfrWriter,
-    numbering: mechcore_mcfr::UnitNumbering,
-    pub(in crate::fight) steps: u64,
-    pub(in crate::fight) end_reason: &'static str,
-    pub(in crate::fight) first_divergence: Option<u32>,
-    #[cfg(feature = "archive")]
-    pub(in crate::fight) divergent_tick: Option<DivergentTick>,
-    pub(in crate::fight) costs: Costs,
+struct StreamExecution<T> {
+    simulation: Simulation,
+    steps: u64,
+    end_reason: &'static str,
+    output: Option<T>,
+    costs: Costs,
+    finish: Duration,
 }
 
-impl Execution {
-    fn settlement(&self) -> Result<mechcore_mcfr::Settlement> {
-        self.simulation.settlement()
-    }
-}
-
-#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn run(
     layout: &CompiledLayout,
     catalog: &crate::SimulationCatalog,
@@ -188,46 +195,181 @@ pub(crate) fn run(
     parallelism: crate::Parallelism,
     cancel: Option<&std::sync::atomic::AtomicBool>,
 ) -> Result<SimulationResult> {
-    let config = &catalog.config;
     let generation_started = Clock::now();
-    let execution = execute(
+    match record {
+        Record::Hash => {
+            let execution = execute_into_pipelined(
+                layout,
+                catalog,
+                seed,
+                replay_layout,
+                parallelism,
+                cancel,
+                HashSink::new(),
+            )?;
+            let hashes = execution
+                .output
+                .ok_or_else(|| Error::new("hash sink stopped early"))?;
+            build_simulation_result(
+                catalog,
+                seed,
+                seed_source,
+                None,
+                generation_started,
+                &execution.simulation,
+                execution.steps,
+                execution.end_reason,
+                &execution.costs,
+                execution.finish,
+                hashes,
+                None,
+            )
+        }
+        Record::Memory => {
+            let execution = execute_into_pipelined(
+                layout,
+                catalog,
+                seed,
+                replay_layout,
+                parallelism,
+                cancel,
+                MemorySink::new(Arc::clone(&catalog.document)),
+            )?;
+            let recording = execution
+                .output
+                .ok_or_else(|| Error::new("memory sink stopped early"))?;
+            let hashes = recording.hashes().clone();
+            build_simulation_result(
+                catalog,
+                seed,
+                seed_source,
+                None,
+                generation_started,
+                &execution.simulation,
+                execution.steps,
+                execution.end_reason,
+                &execution.costs,
+                execution.finish,
+                hashes,
+                Some(recording),
+            )
+        }
+        Record::File(path) => {
+            #[cfg(feature = "archive")]
+            {
+                let execution = execute_into_pipelined(
+                    layout,
+                    catalog,
+                    seed,
+                    replay_layout,
+                    parallelism,
+                    cancel,
+                    McfrWriter::for_archive(path, Arc::clone(&catalog.document)),
+                )?;
+                let hashes = execution
+                    .output
+                    .ok_or_else(|| Error::new("archive writer stopped early"))?;
+                build_simulation_result(
+                    catalog,
+                    seed,
+                    seed_source,
+                    Some(path),
+                    generation_started,
+                    &execution.simulation,
+                    execution.steps,
+                    execution.end_reason,
+                    &execution.costs,
+                    execution.finish,
+                    hashes,
+                    None,
+                )
+            }
+            #[cfg(not(feature = "archive"))]
+            {
+                let _ = path;
+                Err(Error::new(
+                    "writing MCFR archive files requires the `archive` Cargo feature",
+                ))
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn run_into_inline<S: FrameSink>(
+    layout: &CompiledLayout,
+    catalog: &crate::SimulationCatalog,
+    seed: i32,
+    seed_source: &'static str,
+    replay_layout: &mechcore_document::Layout,
+    parallelism: crate::Parallelism,
+    cancel: Option<&std::sync::atomic::AtomicBool>,
+    sink: S,
+) -> Result<StreamSimulationResult<S::Output>> {
+    let execution = execute_into_inline(
         layout,
         catalog,
         seed,
-        record,
-        #[cfg(feature = "archive")]
-        None,
-        Some(replay_layout),
+        replay_layout,
         parallelism,
         cancel,
+        sink,
     )?;
-    let settlement = execution.settlement()?;
-    let identities = match record {
-        Record::Hash => mechcore_mcfr::Identities::default(),
-        Record::File(_) | Record::Memory => execution.simulation.identities(&execution.numbering),
-    };
-    let Execution {
-        simulation,
-        writer,
-        steps,
-        end_reason,
-        first_divergence,
-        costs,
-        ..
-    } = execution;
-    debug_assert!(first_divergence.is_none());
-    let finish_started = Clock::now();
-    let (hashes, recording) = match record {
-        Record::Memory => {
-            let recording = writer.finish_in_memory(settlement, identities)?;
-            (recording.hashes().clone(), Some(recording))
-        }
-        Record::Hash | Record::File(_) => (writer.finish(&settlement, &identities)?, None),
-    };
-    let output = match record {
-        Record::File(path) => Some(path),
-        Record::Hash | Record::Memory => None,
-    };
+    Ok(StreamSimulationResult {
+        seed,
+        seed_source,
+        steps: execution.steps,
+        end_reason: execution.end_reason,
+        output: execution.output,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn run_into_pipelined<S: FrameSink + Send>(
+    layout: &CompiledLayout,
+    catalog: &crate::SimulationCatalog,
+    seed: i32,
+    seed_source: &'static str,
+    replay_layout: &mechcore_document::Layout,
+    parallelism: crate::Parallelism,
+    cancel: Option<&std::sync::atomic::AtomicBool>,
+    sink: S,
+) -> Result<StreamSimulationResult<S::Output>> {
+    let execution = execute_into_pipelined(
+        layout,
+        catalog,
+        seed,
+        replay_layout,
+        parallelism,
+        cancel,
+        sink,
+    )?;
+    Ok(StreamSimulationResult {
+        seed,
+        seed_source,
+        steps: execution.steps,
+        end_reason: execution.end_reason,
+        output: execution.output,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_simulation_result(
+    catalog: &crate::SimulationCatalog,
+    seed: i32,
+    seed_source: &'static str,
+    output: Option<&std::path::Path>,
+    generation_started: Clock,
+    simulation: &Simulation,
+    steps: u64,
+    end_reason: &'static str,
+    costs: &Costs,
+    finish_elapsed: Duration,
+    hashes: Hashes,
+    recording: Option<MemoryRecording>,
+) -> Result<SimulationResult> {
+    let config = &catalog.config;
+    let verify_started = Clock::now();
     #[cfg(feature = "archive")]
     let (file_size_bytes, member_sizes_bytes) = if let Some(path) = output {
         let published = mechcore_mcfr::McfrReader::published(path)?;
@@ -243,7 +385,7 @@ pub(crate) fn run(
     };
     #[cfg(not(feature = "archive"))]
     let (file_size_bytes, member_sizes_bytes) = (None, None);
-    let finish = finish_started.elapsed();
+    let finish = finish_elapsed + verify_started.elapsed();
     let generation_duration = generation_started.elapsed();
     let simulated_duration_milliseconds = steps
         .saturating_mul(LOGIC_TICK_TIME_UNITS)
@@ -326,6 +468,103 @@ fn per(total: f64, count: u64) -> f64 {
 }
 
 #[cfg(feature = "archive")]
+struct CompareOutput {
+    hashes: Option<Hashes>,
+    identities_equal: Option<bool>,
+}
+
+#[cfg(feature = "archive")]
+struct CompareSink<'a> {
+    hasher: HashSink,
+    recording: &'a McfrReader,
+    divergence: &'a mut Option<(u32, DivergentTick)>,
+}
+
+#[cfg(feature = "archive")]
+impl FrameSink for CompareSink<'_> {
+    type Output = CompareOutput;
+
+    fn on_start(&mut self, header: &FrameHeader) -> mechcore_mcfr::Result<()> {
+        self.hasher.on_start(header)
+    }
+
+    fn on_tick(
+        &mut self,
+        tick: u32,
+        state: &WorldSnapshot,
+        events: &TransitionEvents,
+    ) -> mechcore_mcfr::Result<ControlFlow<()>> {
+        let _ = self.hasher.on_tick(tick, state, events)?;
+        let tick_hash = self
+            .hasher
+            .last_tick_hash_hex()
+            .expect("hasher recorded tick");
+        let expected_hash = if tick <= self.recording.tick_count() {
+            Some(self.recording.tick_hash(tick)?)
+        } else {
+            None
+        };
+        if expected_hash.as_deref() != Some(tick_hash.as_str()) {
+            let recording_slice = if expected_hash.is_some() {
+                Some(self.recording.tick(tick)?)
+            } else {
+                None
+            };
+            *self.divergence = Some((
+                tick,
+                DivergentTick {
+                    recording: recording_slice,
+                    simulation: Some(TickSlice {
+                        tick,
+                        state: state.clone(),
+                        events: events.clone(),
+                        tick_hash,
+                    }),
+                },
+            ));
+            return Ok(ControlFlow::Break(()));
+        }
+        Ok(ControlFlow::Continue(()))
+    }
+
+    fn on_finish(
+        self,
+        identities: &mechcore_mcfr::Identities,
+        settlement: &Settlement,
+    ) -> mechcore_mcfr::Result<CompareOutput> {
+        if self.hasher.tick_count() < self.recording.tick_count() {
+            let div_tick = self
+                .hasher
+                .tick_count()
+                .checked_add(1)
+                .ok_or_else(|| mechcore_mcfr::Error::invalid("tick index overflow"))?;
+            *self.divergence = Some((
+                div_tick,
+                DivergentTick {
+                    recording: Some(self.recording.tick(div_tick)?),
+                    simulation: None,
+                },
+            ));
+            self.hasher.on_abort(AbortReason::EarlyStop);
+            return Ok(CompareOutput {
+                hashes: None,
+                identities_equal: None,
+            });
+        }
+        let hashes = self.hasher.on_finish(identities, settlement)?;
+        let identities_equal = Some(*identities == *self.recording.identities());
+        Ok(CompareOutput {
+            hashes: Some(hashes),
+            identities_equal,
+        })
+    }
+
+    fn on_abort(self, reason: AbortReason) {
+        self.hasher.on_abort(reason);
+    }
+}
+
+#[cfg(feature = "archive")]
 pub(crate) fn compare(
     layout: &CompiledLayout,
     catalog: &crate::SimulationCatalog,
@@ -341,39 +580,30 @@ pub(crate) fn compare(
             config.game_build
         )));
     }
-    let execution = execute(
+    let mut divergence = None;
+    let execution = execute_into_pipelined(
         layout,
         catalog,
         seed,
-        Record::Hash,
-        Some(recording),
-        None,
+        recording.layout(),
         crate::Parallelism::Serial,
         cancel,
+        CompareSink {
+            hasher: HashSink::new(),
+            recording,
+            divergence: &mut divergence,
+        },
     )?;
-    let identities_equal = execution
-        .first_divergence
-        .is_none()
-        .then(|| execution.simulation.identities(&execution.numbering) == *recording.identities());
-    let settlement = execution
-        .first_divergence
-        .is_none()
-        .then(|| execution.settlement())
-        .transpose()?;
-    let Execution {
-        writer,
-        steps,
-        first_divergence,
-        divergent_tick,
-        ..
-    } = execution;
-    let simulation_hashes = if first_divergence.is_none() {
-        Some(writer.finish(
-            settlement.as_ref().expect("a complete execution settled"),
-            &mechcore_mcfr::Identities::default(),
-        )?)
-    } else {
-        None
+    let (first_divergence, divergent_tick) = match divergence {
+        Some((tick, slice)) => (Some(tick), Some(slice)),
+        None => (None, None),
+    };
+    let (simulation_hashes, identities_equal) = match execution.output {
+        Some(CompareOutput {
+            hashes,
+            identities_equal,
+        }) => (hashes, identities_equal),
+        None => (None, None),
     };
     Ok(SimulationComparison {
         schema: "mechcore.sim-compare-result",
@@ -391,7 +621,7 @@ pub(crate) fn compare(
         },
         simulation: TimelineSummary {
             result_hash: simulation_hashes.map(|hashes| hashes.result_hash),
-            tick_count: u32::try_from(steps)
+            tick_count: u32::try_from(execution.steps)
                 .map_err(|_| Error::new("simulation tick count exceeds u32"))?,
             complete: first_divergence.is_none(),
         },
@@ -400,20 +630,12 @@ pub(crate) fn compare(
     })
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(in crate::fight) fn execute(
+fn build_frame_header(
     layout: &CompiledLayout,
     catalog: &crate::SimulationCatalog,
     seed: i32,
-    record: Record<'_>,
-    #[cfg(feature = "archive")] recording: Option<&McfrReader>,
-    replay_layout: Option<&mechcore_document::Layout>,
-    parallelism: crate::Parallelism,
-    cancel: Option<&std::sync::atomic::AtomicBool>,
-) -> Result<Execution> {
-    if cancel.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed)) {
-        return Err(Error::cancelled("simulation cancelled"));
-    }
+    replay_layout: &mechcore_document::Layout,
+) -> Result<FrameHeader> {
     let divisor = gcd(LOGIC_TICK_TIME_UNITS, TIME_UNITS_PER_SECOND);
     let context = DurableContext {
         logic_step: Rational {
@@ -427,83 +649,192 @@ pub(in crate::fight) fn execute(
         combat_round: layout.round,
         match_seed: seed,
     };
-    let mut costs = Costs::default();
-    let prepare_started = Clock::now();
-    let mut simulation = Simulation::new_unprepared_with_catalog(layout, catalog, seed)?;
-    simulation.parallelism = parallelism;
-    let mut writer = writer(record, replay_layout, seed, catalog, &context)?;
-    simulation.prepare_and_enter_fight()?;
-    costs.prepare = prepare_started.elapsed();
-    let mut numbering = mechcore_mcfr::UnitNumbering::default();
-    #[cfg(not(target_arch = "wasm32"))]
-    let (
-        ticks,
-        mut end_reason,
-        RecorderOutcome {
-            mut first_divergence,
-            #[cfg(feature = "archive")]
-            mut divergent_tick,
-        },
-    ) = execute_pipelined(
-        &mut simulation,
-        &mut writer,
-        &mut numbering,
-        #[cfg(feature = "archive")]
-        recording,
-        &mut costs,
-        cancel,
-    )?;
-    #[cfg(target_arch = "wasm32")]
-    let (
-        ticks,
-        mut end_reason,
-        RecorderOutcome {
-            mut first_divergence,
-            #[cfg(feature = "archive")]
-            mut divergent_tick,
-        },
-    ) = execute_inline(
-        &mut simulation,
-        &mut writer,
-        &mut numbering,
-        &mut costs,
-        cancel,
-    )?;
-    let steps = if let Some(div_tick) = first_divergence {
-        end_reason = "first_divergence";
-        u64::from(div_tick)
-    } else {
-        u64::from(ticks)
-    };
-    #[cfg(feature = "archive")]
-    if first_divergence.is_none()
-        && let Some(recording) = recording
-        && steps < u64::from(recording.tick_count())
-    {
-        let tick = u32::try_from(steps)
-            .map_err(|_| Error::new("tick index exceeds u32"))?
-            .checked_add(1)
-            .ok_or_else(|| Error::new("tick index overflow"))?;
-        first_divergence = Some(tick);
-        divergent_tick = Some(DivergentTick {
-            recording: Some(recording.tick(tick)?),
-            simulation: None,
-        });
-        end_reason = "first_divergence";
-    }
-    #[cfg(not(feature = "archive"))]
-    let _ = (&mut end_reason, &mut first_divergence);
-    Ok(Execution {
-        simulation,
-        writer,
-        numbering,
-        steps,
-        end_reason,
-        first_divergence,
-        #[cfg(feature = "archive")]
-        divergent_tick,
-        costs,
+    let mut embedded = replay_layout.clone();
+    embedded.seed = Some(seed);
+    Ok(FrameHeader {
+        producer: Producer::Simulator,
+        game_build: catalog.document.build.clone(),
+        pack_fingerprint: Some(catalog.document.fingerprint.clone()),
+        context,
+        layout: embedded,
     })
+}
+
+fn abort_for_error<S: FrameSink>(sink: S, error: &Error) {
+    let reason = if error.is_cancelled() {
+        AbortReason::Cancelled
+    } else {
+        AbortReason::ProducerFailed(error.to_string())
+    };
+    sink.on_abort(reason);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn prepare_stream_execution<S: FrameSink>(
+    layout: &CompiledLayout,
+    catalog: &crate::SimulationCatalog,
+    seed: i32,
+    replay_layout: &mechcore_document::Layout,
+    parallelism: crate::Parallelism,
+    cancel: Option<&std::sync::atomic::AtomicBool>,
+    mut sink: S,
+    costs: &mut Costs,
+) -> Result<(Simulation, S)> {
+    if cancel.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed)) {
+        sink.on_abort(AbortReason::Cancelled);
+        return Err(Error::cancelled("simulation cancelled"));
+    }
+    let header = match build_frame_header(layout, catalog, seed, replay_layout) {
+        Ok(header) => header,
+        Err(err) => {
+            abort_for_error(sink, &err);
+            return Err(err);
+        }
+    };
+    let prepare_started = Clock::now();
+    let mut simulation = match Simulation::new_unprepared_with_catalog(layout, catalog, seed) {
+        Ok(simulation) => simulation,
+        Err(err) => {
+            abort_for_error(sink, &err);
+            return Err(err);
+        }
+    };
+    simulation.parallelism = parallelism;
+    if let Err(err) = sink.on_start(&header) {
+        let err = Error::from(err);
+        abort_for_error(sink, &err);
+        return Err(err);
+    }
+    if let Err(err) = simulation.prepare_and_enter_fight() {
+        abort_for_error(sink, &err);
+        return Err(err);
+    }
+    costs.prepare = prepare_started.elapsed();
+    Ok((simulation, sink))
+}
+
+fn finish_stream<S: FrameSink>(
+    simulation: Simulation,
+    numbering: &mechcore_mcfr::UnitNumbering,
+    sink: S,
+    ticks: u32,
+    end_reason: &'static str,
+    costs: Costs,
+    cancel: Option<&std::sync::atomic::AtomicBool>,
+) -> Result<StreamExecution<S::Output>> {
+    if cancel.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed)) {
+        sink.on_abort(AbortReason::Cancelled);
+        return Err(Error::cancelled("simulation cancelled"));
+    }
+    let finish_started = Clock::now();
+    let settlement = match simulation.settlement() {
+        Ok(settlement) => settlement,
+        Err(err) => {
+            abort_for_error(sink, &err);
+            return Err(err);
+        }
+    };
+    let identities = simulation.identities(numbering);
+    if cancel.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed)) {
+        sink.on_abort(AbortReason::Cancelled);
+        return Err(Error::cancelled("simulation cancelled"));
+    }
+    let output = sink.on_finish(&identities, &settlement)?;
+    let finish = finish_started.elapsed();
+    Ok(StreamExecution {
+        simulation,
+        steps: u64::from(ticks),
+        end_reason,
+        output: Some(output),
+        costs,
+        finish,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn execute_into_inline<S: FrameSink>(
+    layout: &CompiledLayout,
+    catalog: &crate::SimulationCatalog,
+    seed: i32,
+    replay_layout: &mechcore_document::Layout,
+    parallelism: crate::Parallelism,
+    cancel: Option<&std::sync::atomic::AtomicBool>,
+    sink: S,
+) -> Result<StreamExecution<S::Output>> {
+    let mut costs = Costs::default();
+    let (mut simulation, mut sink) = prepare_stream_execution(
+        layout,
+        catalog,
+        seed,
+        replay_layout,
+        parallelism,
+        cancel,
+        sink,
+        &mut costs,
+    )?;
+    let mut numbering = mechcore_mcfr::UnitNumbering::default();
+    let mut stopped_early = false;
+    let sim_result = advance_fight(
+        &mut simulation,
+        cancel,
+        |simulation, tick, mut events, step_started| {
+            let stepped = step_started.elapsed();
+            let snapshot_started = Clock::now();
+            let state = simulation.recorded(tick, &mut numbering, &mut events.events);
+            costs.snapshot += snapshot_started.elapsed();
+            costs.stepped(tick, stepped, state.live_units.len());
+            let record_started = Clock::now();
+            let flow = sink.on_tick(tick, &state, &events)?;
+            costs.record += record_started.elapsed();
+            if flow.is_break() {
+                stopped_early = true;
+                return Ok(true);
+            }
+            Ok(false)
+        },
+    );
+    match sim_result {
+        Err(err) => {
+            abort_for_error(sink, &err);
+            Err(err)
+        }
+        Ok((ticks, _)) if stopped_early => {
+            sink.on_abort(AbortReason::EarlyStop);
+            Ok(StreamExecution {
+                simulation,
+                steps: u64::from(ticks),
+                end_reason: "early_stop",
+                output: None,
+                costs,
+                finish: Duration::ZERO,
+            })
+        }
+        Ok((ticks, end_reason)) => finish_stream(
+            simulation, &numbering, sink, ticks, end_reason, costs, cancel,
+        ),
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+#[allow(clippy::too_many_arguments)]
+fn execute_into_pipelined<S: FrameSink + Send>(
+    layout: &CompiledLayout,
+    catalog: &crate::SimulationCatalog,
+    seed: i32,
+    replay_layout: &mechcore_document::Layout,
+    parallelism: crate::Parallelism,
+    cancel: Option<&std::sync::atomic::AtomicBool>,
+    sink: S,
+) -> Result<StreamExecution<S::Output>> {
+    execute_into_inline(
+        layout,
+        catalog,
+        seed,
+        replay_layout,
+        parallelism,
+        cancel,
+        sink,
+    )
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -516,166 +847,129 @@ struct RecordedTick {
     events: TransitionEvents,
 }
 
-struct RecorderOutcome {
-    first_divergence: Option<u32>,
-    #[cfg(feature = "archive")]
-    divergent_tick: Option<DivergentTick>,
-}
-
-#[cfg(target_arch = "wasm32")]
-fn execute_inline(
-    simulation: &mut Simulation,
-    writer: &mut McfrWriter,
-    numbering: &mut mechcore_mcfr::UnitNumbering,
-    costs: &mut Costs,
-    cancel: Option<&std::sync::atomic::AtomicBool>,
-) -> Result<(u32, &'static str, RecorderOutcome)> {
-    let (ticks, end_reason) = advance_fight(
-        simulation,
-        cancel,
-        |simulation, tick, mut events, step_started| {
-            let stepped = step_started.elapsed();
-            let snapshot_started = Clock::now();
-            let state = simulation.recorded(tick, numbering, &mut events.events);
-            costs.snapshot += snapshot_started.elapsed();
-            costs.stepped(tick, stepped, state.live_units.len());
-            let record_started = Clock::now();
-            writer.append_canonical_tick(state, &events)?;
-            costs.record += record_started.elapsed();
-            Ok(false)
-        },
-    )?;
-    Ok((
-        ticks,
-        end_reason,
-        RecorderOutcome {
-            first_divergence: None,
-            #[cfg(feature = "archive")]
-            divergent_tick: None,
-        },
-    ))
+#[cfg(not(target_arch = "wasm32"))]
+enum ConsumerOutcome<S> {
+    Streaming(S),
+    StoppedEarly { tick: u32 },
+    Cancelled,
+    ProducerAborted,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn run_recorder_loop(
+fn run_consumer_loop<S: FrameSink>(
     rx: &std::sync::mpsc::Receiver<RecordedTick>,
-    writer: &mut McfrWriter,
-    #[cfg(feature = "archive")] recording: Option<&McfrReader>,
+    mut sink: S,
     stop_early: &std::sync::atomic::AtomicBool,
-) -> Result<RecorderOutcome> {
+    producer_aborted: &std::sync::atomic::AtomicBool,
+    abort_reason: &std::sync::Mutex<Option<AbortReason>>,
+    cancel: Option<&std::sync::atomic::AtomicBool>,
+) -> Result<ConsumerOutcome<S>> {
     use std::sync::atomic::Ordering;
 
-    #[cfg_attr(not(feature = "archive"), allow(unused_mut))]
-    let mut first_divergence = None;
-    #[cfg(feature = "archive")]
-    let mut divergent_tick = None;
     while let Ok(RecordedTick {
         tick,
         state,
         events,
     }) = rx.recv()
     {
-        #[cfg(feature = "archive")]
-        if let Some(recording) = recording {
-            let tick_hashes = match writer.append_canonical_tick_ref(&state, &events) {
-                Ok(hashes) => hashes,
-                Err(err) => {
-                    stop_early.store(true, Ordering::Release);
-                    return Err(err.into());
-                }
-            };
-            let expected_hash = if tick <= recording.tick_count() {
-                match recording.tick_hash(tick) {
-                    Ok(hash) => Some(hash),
-                    Err(err) => {
-                        stop_early.store(true, Ordering::Release);
-                        return Err(err.into());
-                    }
-                }
-            } else {
-                None
-            };
-            if expected_hash.as_deref() != Some(&tick_hashes.tick_hash) {
-                let recording_slice = if expected_hash.is_some() {
-                    match recording.tick(tick) {
-                        Ok(slice) => Some(slice),
-                        Err(err) => {
-                            stop_early.store(true, Ordering::Release);
-                            return Err(err.into());
-                        }
-                    }
-                } else {
-                    None
-                };
-                first_divergence = Some(tick);
-                divergent_tick = Some(DivergentTick {
-                    recording: recording_slice,
-                    simulation: Some(TickSlice {
-                        tick,
-                        state,
-                        events,
-                        tick_hash: tick_hashes.tick_hash,
-                    }),
-                });
-                stop_early.store(true, Ordering::Release);
-                break;
-            }
-            continue;
-        }
-        #[cfg(not(feature = "archive"))]
-        let _ = tick;
-        if let Err(err) = writer.append_canonical_tick(state, &events) {
+        if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
             stop_early.store(true, Ordering::Release);
-            return Err(err.into());
+            sink.on_abort(AbortReason::Cancelled);
+            return Ok(ConsumerOutcome::Cancelled);
+        }
+        if producer_aborted.load(Ordering::Acquire) {
+            let reason = abort_reason
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take()
+                .unwrap_or(AbortReason::Cancelled);
+            sink.on_abort(reason);
+            return Ok(ConsumerOutcome::ProducerAborted);
+        }
+        match sink.on_tick(tick, &state, &events) {
+            Ok(ControlFlow::Continue(())) => {}
+            Ok(ControlFlow::Break(())) => {
+                stop_early.store(true, Ordering::Release);
+                sink.on_abort(AbortReason::EarlyStop);
+                return Ok(ConsumerOutcome::StoppedEarly { tick });
+            }
+            Err(err) => {
+                stop_early.store(true, Ordering::Release);
+                let err = Error::from(err);
+                abort_for_error(sink, &err);
+                return Err(err);
+            }
         }
     }
-    Ok(RecorderOutcome {
-        first_divergence,
-        #[cfg(feature = "archive")]
-        divergent_tick,
-    })
+    if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+        sink.on_abort(AbortReason::Cancelled);
+        return Ok(ConsumerOutcome::Cancelled);
+    }
+    if producer_aborted.load(Ordering::Acquire) {
+        let reason = abort_reason
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+            .unwrap_or(AbortReason::Cancelled);
+        sink.on_abort(reason);
+        return Ok(ConsumerOutcome::ProducerAborted);
+    }
+    Ok(ConsumerOutcome::Streaming(sink))
 }
 
-/// Runs the simulation loop on the calling thread while overlapping canonical
-/// hashing, optional recording comparison, and Parquet encoding on a scoped
-/// consumer thread fed through a bounded channel.
+/// Runs the simulation loop on the calling thread while overlapping sink
+/// consumption (hashing, Parquet encoding, comparison, or timeline projection)
+/// on a scoped consumer thread fed through a bounded channel.
 #[cfg(not(target_arch = "wasm32"))]
-fn execute_pipelined(
-    simulation: &mut Simulation,
-    writer: &mut McfrWriter,
-    numbering: &mut mechcore_mcfr::UnitNumbering,
-    #[cfg(feature = "archive")] recording: Option<&McfrReader>,
-    costs: &mut Costs,
+#[allow(clippy::too_many_arguments)]
+fn execute_into_pipelined<S: FrameSink + Send>(
+    layout: &CompiledLayout,
+    catalog: &crate::SimulationCatalog,
+    seed: i32,
+    replay_layout: &mechcore_document::Layout,
+    parallelism: crate::Parallelism,
     cancel: Option<&std::sync::atomic::AtomicBool>,
-) -> Result<(u32, &'static str, RecorderOutcome)> {
+    sink: S,
+) -> Result<StreamExecution<S::Output>> {
     use std::sync::{
+        Mutex,
         atomic::{AtomicBool, Ordering},
         mpsc::sync_channel,
     };
 
+    let mut costs = Costs::default();
+    let (mut simulation, sink) = prepare_stream_execution(
+        layout,
+        catalog,
+        seed,
+        replay_layout,
+        parallelism,
+        cancel,
+        sink,
+        &mut costs,
+    )?;
+    let mut numbering = mechcore_mcfr::UnitNumbering::default();
+
     let (tx, rx) = sync_channel::<RecordedTick>(RECORD_CHANNEL_CAPACITY);
     let stop_early = AtomicBool::new(false);
+    let producer_aborted = AtomicBool::new(false);
+    let abort_reason = Mutex::new(None::<AbortReason>);
 
-    std::thread::scope(|scope| {
+    let (sim_result, consumer_result) = std::thread::scope(|scope| {
         let stop_ref = &stop_early;
-        let recorder = scope.spawn(move || {
-            run_recorder_loop(
-                &rx,
-                writer,
-                #[cfg(feature = "archive")]
-                recording,
-                stop_ref,
-            )
-        });
+        let aborted_ref = &producer_aborted;
+        let reason_ref = &abort_reason;
+        let consumer = scope
+            .spawn(move || run_consumer_loop(&rx, sink, stop_ref, aborted_ref, reason_ref, cancel));
 
         let mut sender = Some(tx);
         let sim_result = advance_fight(
-            simulation,
+            &mut simulation,
             cancel,
             |simulation, tick, mut events, step_started| {
                 let stepped = step_started.elapsed();
                 let snapshot_started = Clock::now();
-                let state = simulation.recorded(tick, numbering, &mut events.events);
+                let state = simulation.recorded(tick, &mut numbering, &mut events.events);
                 costs.snapshot += snapshot_started.elapsed();
                 costs.stepped(tick, stepped, state.live_units.len());
                 let record_started = Clock::now();
@@ -695,18 +989,43 @@ fn execute_pipelined(
                 Ok(send_res.is_err())
             },
         );
+        if let Err(ref err) = sim_result {
+            let reason = if err.is_cancelled() {
+                AbortReason::Cancelled
+            } else {
+                AbortReason::ProducerFailed(err.to_string())
+            };
+            *abort_reason
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(reason);
+            producer_aborted.store(true, Ordering::Release);
+        }
         let drain_started = Clock::now();
         drop(sender.take());
-        let recorder_result = match recorder.join() {
+        let consumer_result = match consumer.join() {
             Ok(result) => result,
             Err(payload) => std::panic::resume_unwind(payload),
         };
         costs.record += drain_started.elapsed();
+        (sim_result, consumer_result)
+    });
 
-        let (ticks, end_reason) = sim_result?;
-        let outcome = recorder_result?;
-        Ok((ticks, end_reason, outcome))
-    })
+    let (ticks, end_reason) = sim_result?;
+    match consumer_result? {
+        ConsumerOutcome::Streaming(sink) => finish_stream(
+            simulation, &numbering, sink, ticks, end_reason, costs, cancel,
+        ),
+        ConsumerOutcome::StoppedEarly { tick } => Ok(StreamExecution {
+            simulation,
+            steps: u64::from(tick),
+            end_reason: "early_stop",
+            output: None,
+            costs,
+            finish: Duration::ZERO,
+        }),
+        ConsumerOutcome::Cancelled => Err(Error::cancelled("simulation cancelled")),
+        ConsumerOutcome::ProducerAborted => Err(Error::new("frame stream aborted unexpectedly")),
+    }
 }
 
 pub(super) fn fight_ticks() -> u64 {
@@ -715,8 +1034,8 @@ pub(super) fn fight_ticks() -> u64 {
         .div_ceil(LOGIC_TICK_TIME_UNITS)
 }
 
-/// Advances a prepared fight through settlement. A recording comparison can
-/// stop at the first divergent tick by returning true from the observer.
+/// Advances a prepared fight through settlement. A sink or observer can stop
+/// early by returning `true` from `observe`.
 pub(super) fn advance_fight(
     simulation: &mut Simulation,
     cancel: Option<&std::sync::atomic::AtomicBool>,
@@ -763,48 +1082,5 @@ impl Simulation {
         }
         numbering.apply(&mut state, events);
         state
-    }
-}
-
-/// The writer a fight records into: a recording at a path or in memory,
-/// which embeds the replay layout under the seed the fight ran with, or only
-/// the hash.
-fn writer(
-    record: Record<'_>,
-    replay_layout: Option<&mechcore_document::Layout>,
-    seed: i32,
-    catalog: &crate::SimulationCatalog,
-    context: &DurableContext,
-) -> Result<McfrWriter> {
-    let path = match record {
-        Record::Hash => return McfrWriter::hash_only(context).map_err(Into::into),
-        Record::File(path) => Some(path),
-        Record::Memory => None,
-    };
-    let mut replay_layout = replay_layout
-        .ok_or_else(|| Error::new("a recorded fight requires a replay layout"))?
-        .clone();
-    replay_layout.seed = Some(seed);
-    match path {
-        #[cfg(feature = "archive")]
-        Some(path) => McfrWriter::create_with(
-            path,
-            Producer::Simulator,
-            &catalog.document,
-            context,
-            &replay_layout,
-        )
-        .map_err(Into::into),
-        #[cfg(not(feature = "archive"))]
-        Some(_) => Err(Error::new(
-            "writing MCFR archive files requires the `archive` Cargo feature",
-        )),
-        None => McfrWriter::in_memory_with(
-            Producer::Simulator,
-            &catalog.document,
-            context,
-            &replay_layout,
-        )
-        .map_err(Into::into),
     }
 }

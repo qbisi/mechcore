@@ -13,6 +13,7 @@ pub mod tower;
 pub mod track;
 
 pub use arsenal::{Arsenal, HeldItem, SkillSlot, arsenal, released_with as released_arsenal_with};
+pub use builder::TimelineBuilder;
 pub use deployment::{Deployment, DeploymentGeometry};
 pub use opening::{
     AppliedDeploymentSkill, DeploymentSkillKind, EquippedItem, NewContraption, Opening,
@@ -39,8 +40,6 @@ use mechcore_mcfr::{
     UnitOrigin,
 };
 use serde::{Deserialize, Serialize};
-
-use builder::Builder;
 
 pub const SCHEMA: &str = "mechcore.timeline";
 
@@ -870,7 +869,7 @@ pub enum TimelineEventPayload {
 }
 
 /// Projects a [`Recording`] into a [`Timeline`] against an explicit
-/// [`CompiledCatalog`].
+/// [`CompiledCatalog`] by replaying the recording into [`TimelineBuilder`].
 ///
 /// # Errors
 ///
@@ -879,12 +878,8 @@ pub fn timeline_with(
     catalog: &CompiledCatalog,
     recording: &dyn Recording,
 ) -> Result<Timeline, Error> {
-    let mut builder = Builder::new(catalog, recording);
-    builder.init_deployments();
-    for tick in 1..=recording.terminal_tick() {
-        builder.ingest_tick(tick)?;
-    }
-    Ok(builder.finish())
+    mechcore_mcfr::replay_recording_into(recording, TimelineBuilder::new(catalog))?
+        .ok_or_else(|| Error("timeline builder stopped replay early".into()))
 }
 
 /// Undoes MCFR's transposed `TerrainGridState` storage into spatial rows.

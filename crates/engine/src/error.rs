@@ -84,6 +84,7 @@ impl Error {
     pub fn from_mcfr(error: &mechcore_mcfr::Error) -> Self {
         match error {
             mechcore_mcfr::Error::Invalid(message) => Self::refused(message.clone()),
+            mechcore_mcfr::Error::Cancelled(message) => Self::cancelled(message.clone()),
             _ => Self::failed(error.to_string()),
         }
     }
