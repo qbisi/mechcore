@@ -6,18 +6,24 @@
 
 各操作背后的游戏规则不归本文档定义。单条决策对局面的影响见[决策段规范](../document/action.md)与[状态规范](../document/state.md)，布局结构见 [layout.md](../document/layout.md)，无状态 JSON-RPC 引擎协议见 [rpc.md](rpc.md)，单题 Bot 求解见 [solve.md](solve.md)，连续对战调度见 [arena.md](arena.md)，跨版本文档迁移见 [migrate.md](migrate.md)。游戏本身的判定规则归 [`docs/rules/`](../../rules)，与二进制内嵌并参与计算的静态目录 [`catalogs/`](../../../packs/README.md) 配套。本文档只规定各项操作如何调用以及返回何种结果。
 
-本二进制执行的对局均指文档定义的标准 1v1 对局，遵循二进制内嵌的规则与模拟器。
+本二进制执行的对局均指文档定义的标准 1v1 对局，遵循运行时显式加载的 [ModPack 数据包](../document/pack.md) 与模拟器规则。
 
-对局文档头文件始终以 `build` 记录游戏构建版本；布局与战斗文档仅在其版本不同于 `GAME_VERSION` 时写出 `game_build`。本二进制内嵌 [`catalogs/`](../../../packs/README.md) 中单一活跃 `GAME_VERSION` 的静态目录，同时携带历史实体别名表（`aliases.json`）与退役增援卡表（`retired.json`）。严格模式命令（`verify`、`rpc`、`solve`、`arena`）仅接受 `GAME_VERSION`（或省略构建号）；`format` 对旧构建文档仅做纯语法规范化而不改写其 `build` 或实体名称；`migrate` 对旧构建的 `layout` 与 `match` 文档执行纯静态版本迁移而不运行战斗模拟（[migrate.md](migrate.md)）；`convert` 在接收到旧构建输入时透明应用同一套静态迁移投影（包括为重放决策补齐回合开局补给差额，以及对旧版 `fight` 文档投影起始布局）。原生 `.grbr` 转换统一以 `GAME_VERSION` 为目标构建。
+对局文档头文件始终以 `build` 记录游戏构建版本；布局与战斗文档仅在其版本不同于活跃数据包声明的 `game_build` 时写出 `game_build`。每个数据包在 [`packs/`](../../../packs/README.md)（或外部目录）下提供目标构建的静态目录、历史实体别名表（`compat/aliases.json`）与退役增援卡表（`compat/retired.json`）。严格模式命令（`verify`、`rpc`、`solve`、`arena`）仅接受当前数据包的 `game_build`（或省略构建号）；`format` 对旧构建文档仅做纯语法规范化而不改写其 `build` 或实体名称；`migrate` 对旧构建的 `layout` 与 `match` 文档执行纯静态版本迁移而不运行战斗模拟（[migrate.md](migrate.md)）；`convert` 在接收到旧构建输入时透明应用同一套静态迁移投影（包括为重放决策补齐回合开局补给差额，以及对旧版 `fight` 文档投影起始布局）。原生 `.grbr` 转换统一以当前数据包的 `game_build` 为目标构建。
 
 本二进制不包含匹配系统、账号体系或持久化对局协调状态：双人对局在 [`arena`](#arena) 中于内存内运行，或由外部工具经由 [`rpc`](#rpc) 驱动。
 
 ## 命令形态
 
 ```sh
-mechcore <verb> <file>... [--options]
-mechcore <namespace> <verb> [operands] [--options]
+mechcore [--pack <dir>] [--overlay <path>]... <verb> <file>... [--options]
+mechcore [--pack <dir>] [--overlay <path>]... <namespace> <verb> [operands] [--options]
 ```
+
+**显式数据包选项（`--pack`、`--overlay` 与 `MECHCORE_PACK`）。** 全局选项 `--pack <dir>`（或环境变量 `MECHCORE_PACK`）指定要加载的 [ModPack](../document/pack.md) 目录，可出现在命令行的任意位置（动词之前或之后），且命令行 `--pack` 优先于 `MECHCORE_PACK`；`--overlay <path>` 可重复传入，按出现顺序向数据包叠加 RFC 7396 JSON Merge Patch 文件。
+
+- **依赖目录的命令严格要求显式数据包**：`verify`、`convert`、`format`、`migrate`、`arena`、`rpc`、`solve`，以及比较 YAML（`layout` / `fight`）时的 `diff`，必须通过 `--pack` 或 `MECHCORE_PACK` 指定有效数据包目录；缺省时不隐式扫描当前工作目录，直接返回 `usage` 错误（退出码 `2`）。传入 `--overlay` 而未提供 `--pack` / `MECHCORE_PACK` 同样返回 `usage` 错误。
+- **自包含 MCFR 命令可免包运行**：仅操作 `.mcfr` 录制档案的 `diff` 与 `query` 在未提供数据包时照常运行；显式传入 `--pack` 时也会绑定该数据包加载录制。
+- **子进程透传**：`arena` 与 `solve` 在命令行显式指定 `--pack` 时，会自动向启动的 Bot 子进程环境注入对应的 `MECHCORE_PACK`。
 
 四条规则决定命令属于哪一种形态及其语义：
 

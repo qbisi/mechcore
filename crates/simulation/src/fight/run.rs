@@ -414,7 +414,6 @@ pub(in crate::fight) fn execute(
     if cancel.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed)) {
         return Err(Error::cancelled("simulation cancelled"));
     }
-    let config = &catalog.config;
     let divisor = gcd(LOGIC_TICK_TIME_UNITS, TIME_UNITS_PER_SECOND);
     let context = DurableContext {
         logic_step: Rational {
@@ -432,7 +431,7 @@ pub(in crate::fight) fn execute(
     let prepare_started = Clock::now();
     let mut simulation = Simulation::new_unprepared_with_catalog(layout, catalog, seed)?;
     simulation.parallelism = parallelism;
-    let mut writer = writer(record, replay_layout, seed, config, &context)?;
+    let mut writer = writer(record, replay_layout, seed, catalog, &context)?;
     simulation.prepare_and_enter_fight()?;
     costs.prepare = prepare_started.elapsed();
     let mut numbering = mechcore_mcfr::UnitNumbering::default();
@@ -774,7 +773,7 @@ fn writer(
     record: Record<'_>,
     replay_layout: Option<&mechcore_document::Layout>,
     seed: i32,
-    config: &SimulationConfig,
+    catalog: &crate::SimulationCatalog,
     context: &DurableContext,
 ) -> Result<McfrWriter> {
     let path = match record {
@@ -788,10 +787,10 @@ fn writer(
     replay_layout.seed = Some(seed);
     match path {
         #[cfg(feature = "archive")]
-        Some(path) => McfrWriter::create(
+        Some(path) => McfrWriter::create_with(
             path,
             Producer::Simulator,
-            &config.game_build,
+            &catalog.document,
             context,
             &replay_layout,
         )
@@ -800,9 +799,9 @@ fn writer(
         Some(_) => Err(Error::new(
             "writing MCFR archive files requires the `archive` Cargo feature",
         )),
-        None => McfrWriter::in_memory(
+        None => McfrWriter::in_memory_with(
             Producer::Simulator,
-            &config.game_build,
+            &catalog.document,
             context,
             &replay_layout,
         )

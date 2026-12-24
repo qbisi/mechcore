@@ -14,10 +14,10 @@ pub mod session;
 mod native {
     use std::{
         path::Path,
-        sync::{OnceLock, RwLock},
+        sync::{Arc, OnceLock, RwLock},
     };
 
-    use mechcore_engine::{Result, catalog};
+    use mechcore_engine::{MechEngine, Result};
     use serde::Serialize;
     use serde_json::Value;
 
@@ -39,7 +39,10 @@ mod native {
     #[derive(Clone, Debug, Serialize)]
     pub struct HostCapabilities {
         pub mode: HostMode,
-        pub game_build: &'static str,
+        pub game_build: String,
+        pub pack_id: String,
+        pub pack_version: String,
+        pub fingerprint: String,
         pub local_library: bool,
         pub native_file_dialog: bool,
     }
@@ -48,14 +51,18 @@ mod native {
     #[derive(Clone, Debug)]
     pub struct WorkbenchConfig {
         pub mode: HostMode,
+        pub engine: Arc<MechEngine>,
         pub library_roots: Vec<LibraryRoot>,
         pub max_sessions: usize,
     }
 
-    impl Default for WorkbenchConfig {
-        fn default() -> Self {
+    impl WorkbenchConfig {
+        /// Creates a default [`WorkbenchConfig`] bound to `engine`.
+        #[must_use]
+        pub const fn with_engine(mode: HostMode, engine: Arc<MechEngine>) -> Self {
             Self {
-                mode: HostMode::Http,
+                mode,
+                engine,
                 library_roots: Vec::new(),
                 max_sessions: 16,
             }
@@ -65,6 +72,7 @@ mod native {
     /// Core transport-agnostic service shared by HTTP and Tauri hosts.
     pub struct WorkbenchService {
         mode: HostMode,
+        engine: Arc<MechEngine>,
         library_roots: RwLock<Vec<LibraryRoot>>,
         sessions: SessionManager,
         catalog_cache: OnceLock<Value>,
@@ -74,13 +82,20 @@ mod native {
         /// Creates a new [`WorkbenchService`] with the given configuration.
         #[must_use]
         pub fn new(config: WorkbenchConfig) -> Self {
-            let sessions = SessionManager::new(config.max_sessions);
+            let sessions = SessionManager::new(Arc::clone(&config.engine), config.max_sessions);
             Self {
                 mode: config.mode,
+                engine: config.engine,
                 library_roots: RwLock::new(config.library_roots),
                 sessions,
                 catalog_cache: OnceLock::new(),
             }
+        }
+
+        /// Returns the underlying pack-bound [`MechEngine`].
+        #[must_use]
+        pub const fn engine(&self) -> &Arc<MechEngine> {
+            &self.engine
         }
 
         /// Returns runtime capabilities for the frontend's transport/UI layer.
@@ -91,9 +106,13 @@ mod native {
                 .read()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .is_empty();
+            let info = self.engine.pack_info();
             HostCapabilities {
                 mode: self.mode,
-                game_build: catalog::game_build(),
+                game_build: info.compat_build,
+                pack_id: info.id,
+                pack_version: info.version,
+                fingerprint: info.fingerprint,
                 local_library: has_library,
                 native_file_dialog: self.mode == HostMode::Tauri,
             }
@@ -109,16 +128,16 @@ mod native {
             *guard = roots;
         }
 
-        /// Returns the active `GAME_VERSION` lossless JSON catalog (cached once).
+        /// Returns the loaded pack's lossless JSON catalog (cached once).
         ///
         /// # Errors
         ///
-        /// Propagates [`mechcore_engine::catalog::export_json`] errors.
+        /// Propagates [`MechEngine::export_catalog_json`] errors.
         pub fn catalog_json(&self) -> Result<&Value> {
             if let Some(cached) = self.catalog_cache.get() {
                 return Ok(cached);
             }
-            let exported = catalog::export_json(None)?;
+            let exported = self.engine.export_catalog_json(None)?;
             Ok(self.catalog_cache.get_or_init(|| exported))
         }
 
@@ -225,15 +244,31 @@ pub use native::{HostCapabilities, HostMode, WorkbenchConfig, WorkbenchService};
 mod tests {
     use super::*;
     use crate::session::TimelineView;
-    use mechcore_engine::catalog;
+    use mechcore_engine::MechEngine;
     use serde_json::Value;
+    use std::path::Path;
+    use std::sync::Arc;
+
+    fn pack_engine(name: &str) -> Arc<MechEngine> {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../../packs")
+            .join(name);
+        Arc::new(MechEngine::load_pack(dir).expect("pack loads"))
+    }
 
     #[test]
     fn opens_layout_bytes_and_computes_timeline() {
-        let service = WorkbenchService::new(WorkbenchConfig::default());
-        assert_eq!(service.capabilities().game_build, catalog::game_build());
+        let engine = pack_engine("mechabellum");
+        let service = WorkbenchService::new(WorkbenchConfig::with_engine(
+            HostMode::Http,
+            Arc::clone(&engine),
+        ));
+        let caps = service.capabilities();
+        assert_eq!(caps.game_build, engine.game_build());
+        assert_eq!(caps.pack_id, "mechabellum");
+        assert_eq!(caps.fingerprint.len(), 64);
         let cat = service.catalog_json().unwrap();
-        assert_eq!(cat["build"], catalog::game_build());
+        assert_eq!(cat["build"], engine.game_build());
 
         let layout = br"
 kind: layout
@@ -278,8 +313,42 @@ red:
     }
 
     #[test]
+    fn opens_reference_pack_layout_and_computes_timeline() {
+        let engine = pack_engine("reference");
+        let service = WorkbenchService::new(WorkbenchConfig::with_engine(
+            HostMode::Http,
+            Arc::clone(&engine),
+        ));
+        let caps = service.capabilities();
+        assert_eq!(caps.pack_id, "reference");
+        assert_eq!(caps.game_build, "1.0.0");
+
+        let layout = br"
+kind: layout
+round: 1
+seed: 42
+blue:
+  units:
+  - {name: sniper, index: 0, position: {x: 0, y: -50}}
+red:
+  units:
+  - {name: trooper, index: 0, position: {x: 5, y: -50}}
+";
+        let summary = service.open_bytes("ref.yaml", layout, None).unwrap();
+        let raw = service
+            .get_round_timeline_json(&summary.id, 0, TimelineView::Playback)
+            .unwrap();
+        let payload: Value = serde_json::from_slice(&raw).unwrap();
+        assert_eq!(payload["round"], 1);
+        assert!(payload["timeline"]["ticks"].as_u64().unwrap() > 0);
+    }
+
+    #[test]
     fn playback_view_preserves_unit_buff_spans_while_omitting_buff_events() {
-        let service = WorkbenchService::new(WorkbenchConfig::default());
+        let service = WorkbenchService::new(WorkbenchConfig::with_engine(
+            HostMode::Http,
+            pack_engine("mechabellum"),
+        ));
         let layout = br"
 kind: layout
 round: 1
@@ -349,7 +418,10 @@ red:
 
     #[test]
     fn open_bytes_refuses_mcfr_recordings() {
-        let service = WorkbenchService::new(WorkbenchConfig::default());
+        let service = WorkbenchService::new(WorkbenchConfig::with_engine(
+            HostMode::Http,
+            pack_engine("reference"),
+        ));
         let err = service
             .open_bytes("fight.mcfr", b"PK\x03\x04fake", None)
             .unwrap_err();

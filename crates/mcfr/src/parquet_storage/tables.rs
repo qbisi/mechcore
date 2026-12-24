@@ -6,10 +6,11 @@
 //! instrument channels beside them. What it answers is the stored form, with
 //! enum tags as the integers the format writes; [`column_tags`] names them.
 
-use std::{collections::BTreeMap, path::Path};
+use std::{collections::BTreeMap, path::Path, sync::Arc};
 
 use arrow_array::RecordBatch;
 use arrow_schema::{Fields, Schema, SchemaRef};
+use mechcore_document::CompiledCatalog;
 use serde::Serialize;
 
 use super::{
@@ -40,20 +41,49 @@ pub enum TableOrigin {
 }
 
 impl McfrTables {
-    /// Opens the ZIP directory and three JSON members. Table data is read on demand.
+    /// Opens the ZIP directory and three JSON members against an explicit
+    /// [`CompiledCatalog`]. Table data is read on demand.
     ///
     /// # Errors
     ///
     /// Rejects malformed or unsupported recording headers.
-    pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+    pub fn open_with(path: impl AsRef<Path>, catalog: &Arc<CompiledCatalog>) -> Result<Self> {
         let members = open_members(path.as_ref())?;
-        let (metadata, layout, identities) = super::read_headers(&members)?;
+        let (metadata, layout, identities) = super::read_headers(&members, Some(catalog))?;
         Ok(Self {
             members,
             metadata,
             layout,
             identities,
         })
+    }
+
+    /// Opens the ZIP directory and three JSON members without consulting any
+    /// active [`CompiledCatalog`], for pack-free inspection of self-contained
+    /// MCFR recordings.
+    ///
+    /// # Errors
+    ///
+    /// Rejects malformed or unsupported recording headers.
+    pub fn open_self_contained(path: impl AsRef<Path>) -> Result<Self> {
+        let members = open_members(path.as_ref())?;
+        let (metadata, layout, identities) = super::read_headers(&members, None)?;
+        Ok(Self {
+            members,
+            metadata,
+            layout,
+            identities,
+        })
+    }
+
+    /// Opens the ZIP directory and three JSON members. Table data is read on demand.
+    ///
+    /// # Errors
+    ///
+    /// Rejects malformed or unsupported recording headers.
+    pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+        let catalog = CompiledCatalog::active().map_err(Error::invalid)?;
+        Self::open_with(path, &catalog)
     }
 
     #[must_use]
@@ -69,6 +99,19 @@ impl McfrTables {
     #[must_use]
     pub const fn layout(&self) -> &mechcore_document::Layout {
         &self.layout
+    }
+
+    /// Returns the validated canonical `layout.json` member verbatim from the
+    /// container, without consulting any active [`CompiledCatalog`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `layout.json` cannot be read or is not valid UTF-8.
+    pub fn layout_json(&self) -> Result<String> {
+        let bytes = super::read_json(&self.members, "layout.json")?;
+        std::str::from_utf8(&bytes)
+            .map(str::to_owned)
+            .map_err(|error| Error::invalid(format!("layout.json is not UTF-8: {error}")))
     }
 
     #[must_use]

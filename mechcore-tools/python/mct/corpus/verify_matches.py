@@ -30,6 +30,7 @@ from typing import Any
 import unicodedata
 
 from .. import build_data, env
+from . import rpc as mechcore_rpc
 from . import replay
 
 
@@ -119,7 +120,7 @@ def discover_matches(work: Path, root: Path, match_dirs: list[Path] | None, buil
 
 def verify_chunk(executable: Path, chunk: list[Path]) -> list[dict[str, Any]]:
     result = subprocess.run(
-        [str(executable), "verify"],
+        [str(executable), *mechcore_rpc.pack_args(), "verify"],
         input="".join(f"{path}\n" for path in chunk),
         text=True,
         capture_output=True,
@@ -167,8 +168,9 @@ def fight_last_round(executable: Path, path: Path, room: Path) -> dict[str, Any]
         return None
     with tempfile.TemporaryDirectory(dir=room) as slot:
         layout = Path(slot) / "last-round.yaml"
+        pack = mechcore_rpc.pack_args()
         projected = subprocess.run(
-            [str(executable), "convert", str(path), "--to", "layout", "--round", str(round_number),
+            [str(executable), *pack, "convert", str(path), "--to", "layout", "--round", str(round_number),
              str(layout), "--force"],
             text=True,
             capture_output=True,
@@ -177,7 +179,7 @@ def fight_last_round(executable: Path, path: Path, room: Path) -> dict[str, Any]
         if projected.returncode != 0:
             return {"round": round_number, "result": "not_projected", "reason": reason_of(projected.stderr)}
         fought = subprocess.run(
-            [str(executable), "convert", str(layout), "--to", "mcfr"],
+            [str(executable), *pack, "convert", str(layout), "--to", "mcfr"],
             text=True,
             capture_output=True,
             check=False,

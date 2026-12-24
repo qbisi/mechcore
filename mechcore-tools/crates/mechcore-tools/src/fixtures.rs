@@ -86,11 +86,13 @@ impl Options {
 
     fn parse(mut args: Args) -> Result<Self, Failure> {
         let action = args.operand("fixture action")?;
+        let name = match args.value("--run")? {
+            Some(value) => value,
+            None => crate::pack::pack_game_build().map_err(Failure::failed)?,
+        };
         let mut options = Self {
             action,
-            name: args
-                .value("--run")?
-                .unwrap_or_else(|| mechcore_document::game_build().into()),
+            name,
             output: if args.flag("--json")? {
                 OutputMode::Json
             } else {
@@ -266,7 +268,8 @@ fn execute(opts: &Options) -> Result<bool> {
         }
     }
     let probes = jobs.iter().filter(|j| j.probe).count();
-    let summary = json!({"run":opts.name,"fights":jobs.len()-probes,"layouts":probes,"invalid":invalid,"build":mechcore_document::game_build()});
+    let pack_build = crate::pack::pack_game_build().map_err(|e| anyhow::anyhow!("{e}"))?;
+    let summary = json!({"run":opts.name,"fights":jobs.len()-probes,"layouts":probes,"invalid":invalid,"build":pack_build});
     opts.emit(
         &summary,
         &format!(
@@ -303,11 +306,13 @@ impl Task {
             fs::symlink_metadata(path)?.is_file(),
             "expected a regular file"
         );
+        let catalog = crate::pack::load_catalog().map_err(anyhow::Error::msg)?;
         let (kind, bytes) =
             mechcore_document::read_file(Path::new(path)).map_err(|e| anyhow::anyhow!("{e}"))?;
         let layout = match kind {
             mechcore_document::DocumentKind::Fight => {
-                let fight = mechcore_document::fight::parse_yaml(&bytes)
+                let fight = catalog
+                    .parse_fight_yaml(&bytes)
                     .map_err(anyhow::Error::msg)?
                     .normalized();
                 ensure!(
@@ -316,19 +321,21 @@ impl Task {
                 );
                 mechcore_document::fight::project(&fight)
             }
-            mechcore_document::DocumentKind::Layout => {
-                mechcore_document::parse_yaml(&bytes).map_err(anyhow::Error::msg)?
-            }
+            mechcore_document::DocumentKind::Layout => catalog
+                .parse_layout_yaml(&bytes)
+                .map_err(anyhow::Error::msg)?,
             _ => bail!("expected fight or layout"),
         };
         ensure!(
-            layout.seed.is_some() && layout.game_build == mechcore_document::game_build(),
+            layout.seed.is_some() && layout.game_build == catalog.build,
             "missing seed or wrong build"
         );
+        let layout_json =
+            mechcore_document::CompiledCatalog::scope(&catalog, || serde_json::to_value(layout))?;
         Ok(Self {
             path: path.into(),
             original: digest(&bytes),
-            layout: serde_json::to_value(layout)?,
+            layout: layout_json,
             probe: kind == mechcore_document::DocumentKind::Layout,
         })
     }
@@ -361,7 +368,7 @@ mod tests {
 
     fn write_mock_worker(dir: &Path, body: &str) -> PathBuf {
         let script = dir.join("mock-mechcore.sh");
-        let build = mechcore_document::game_build();
+        let build = crate::pack::pack_game_build().expect("load active pack build");
         fs::write(
             &script,
             format!("#!/bin/sh\necho '{{\"build\":\"{build}\",\"protocol\":1}}'\n{body}\n"),

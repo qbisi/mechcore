@@ -3,9 +3,11 @@
 Stateless Rust facade over `mechcore`'s rules, simulation, settlement, and
 timeline projection layers.
 
-The `mechcore` CLI and external Rust hosts use this crate for
+The `mechcore` CLI and external Rust hosts use this crate via `MechEngine`
+(explicitly constructed from a `ModPack` directory, overlays, or JSON strings)
+for
 
-- active `GAME_VERSION` catalog access (`catalog`),
+- active pack metadata (`pack_info`) and static catalog export (`catalog`),
 - content-based document recognition, layout parsing, and match projection (`document`),
 - non-combat deterministic rules re-exported from `mechcore-document` (`rules`:
   `ShopPrice`, `BoardGeometry`, `SideDeployer`, commander-skill area legality,

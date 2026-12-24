@@ -29,9 +29,10 @@
 ## 命令行入口
 
 ```sh
-mechcore rpc [--parallel <N>]
+mechcore --pack <dir> [--overlay <path>]... rpc [--parallel <N>]
 ```
 
+- `--pack <dir>`（或环境变量 `MECHCORE_PACK`）：必填，指定服务端运行的 [ModPack](../document/pack.md) 目录；可附带一个或多个 `--overlay <path>` 叠加数据补丁。缺少数据包返回 `usage` 错误并退出 `2`。
 - `--parallel <N>`：可选正整数，限制服务端并发执行 `convert`、`act` 与 `simulate` 计算请求的最大工作线程数；省略时默认为当前进程可用的逻辑 CPU 核心数（无法获取时为 `1`）。传入 `0`、负数、非整数或多余参数均返回 `usage` 错误并退出 `2`。
 - **标准流分工**：`stdin` 专用于接收 JSON-RPC 2.0 请求与通知，`stdout` 专用于写回 JSON-RPC 2.0 响应，诊断信息统一输出到 `stderr`。
 - **生命周期**：进程启动后持续读取并处理 `stdin`，当 `stdin` 收到 EOF 且所有已接收的非取消请求处理完毕并刷出响应后以退出码 `0` 正常结束。
@@ -75,7 +76,7 @@ mechcore rpc [--parallel <N>]
 
 原始 YAML 文档字符串（`match` 或 `state` 文本）不直接进入 `context`，统一通过 [`convert`](#convert请求) 导出为标准 JSON `state` 对象，使 Bot 与上层工具无需依赖 YAML 解析库即可直接消费与构造 `context`。
 
-**版本处理规则**：`state` 声明 `build` 时（缺省取 `GAME_VERSION`），必须等于当前二进制内嵌的 `GAME_VERSION`；若声明了不同或空 `build`，直接按 `-32001`（`refused`）严格拒绝（历史版本文档须先经 [`migrate.md`](migrate.md) 迁移）。
+**版本处理规则**：`state` 声明 `build` 时（缺省取当前已加载数据包的 `game_build`），必须等于当前已加载数据包的 `game_build`；若声明了不同或空 `build`，直接按 `-32001`（`refused`）严格拒绝（历史版本文档须先经 [`migrate.md`](migrate.md) 迁移）。
 
 ---
 
@@ -94,7 +95,13 @@ mechcore rpc [--parallel <N>]
   {
     "protocol": "mechcore-rpc",
     "version": "<GAME_VERSION>-<rev>",
-    "game_build": "<GAME_VERSION>",
+    "game_build": "<pack.game_build>",
+    "pack": {
+      "id": "<pack.id>",
+      "version": "<pack.version>",
+      "compat_build": "<pack.compat_build>",
+      "fingerprint": "<blake3-hex>"
+    },
     "parallel": 8,
     "capabilities": {
       "methods": ["catalog", "convert", "act", "simulate"]

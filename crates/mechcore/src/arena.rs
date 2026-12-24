@@ -2,12 +2,13 @@
 
 use std::{
     num::NonZeroUsize,
+    path::Path,
     sync::{Arc, atomic::AtomicBool},
     time::Duration,
 };
 
 use mechcore_document::r#match::{Action, TurnActions};
-use mechcore_engine::{MatchGame, MatchOptions, StateContext};
+use mechcore_engine::{MatchGame, MatchOptions, MechEngine};
 
 use crate::{
     cli::{Args, Failure, Outcome, Verdict},
@@ -18,7 +19,7 @@ use crate::{
     side::Side,
 };
 
-pub(crate) fn run(mut args: Args) -> Outcome {
+pub(crate) fn run(mut args: Args, engine: &Arc<MechEngine>, pack_path: Option<&Path>) -> Outcome {
     let log_path = args.value("--log")?;
     let parallel = args
         .parsed::<NonZeroUsize>("--parallel", "a positive number of concurrent trials")?
@@ -43,7 +44,7 @@ pub(crate) fn run(mut args: Args) -> Outcome {
     let duration = Duration::try_from_secs_f64(seconds)
         .map_err(|_| Failure::usage("timeout must be finite and nonnegative"))?;
     let timeout = (!duration.is_zero()).then_some(duration);
-    let mut game = open_game(&verb, args)?;
+    let mut game = open_game(engine, &verb, args)?;
     let log = log_path.as_deref().map(WireLog::open).transpose()?;
 
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -52,6 +53,8 @@ pub(crate) fn run(mut args: Args) -> Outcome {
         .map_err(|e| Failure::failed(e.to_string()))?;
 
     let document = runtime.block_on(play_match(
+        engine,
+        pack_path,
         &mut game,
         &blue,
         &red,
@@ -64,7 +67,10 @@ pub(crate) fn run(mut args: Args) -> Outcome {
     Ok(Verdict::Yes)
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn play_match(
+    engine: &Arc<MechEngine>,
+    pack_path: Option<&Path>,
     game: &mut MatchGame,
     blue: &str,
     red: &str,
@@ -73,18 +79,18 @@ async fn play_match(
     log: Option<&WireLog>,
 ) -> Result<String, Failure> {
     let mut bots = [
-        BotProcess::start(blue, Side::Blue, log)?,
-        BotProcess::start(red, Side::Red, log)?,
+        BotProcess::start(blue, Side::Blue, log, pack_path)?,
+        BotProcess::start(red, Side::Red, log, pack_path)?,
     ];
 
-    let blue_name = match bots[0].initialize(parallel, timeout).await {
+    let blue_name = match bots[0].initialize(engine, parallel, timeout).await {
         Ok(name) => name,
         Err(err) => {
             kill_all(&mut bots).await;
             return Err(err);
         }
     };
-    let red_name = match bots[1].initialize(parallel, timeout).await {
+    let red_name = match bots[1].initialize(engine, parallel, timeout).await {
         Ok(name) => name,
         Err(err) => {
             kill_all(&mut bots).await;
@@ -92,10 +98,10 @@ async fn play_match(
         }
     };
     game.set_player_names([blue_name, red_name]);
-    let runtime = ComputeRuntime::new(parallel);
+    let runtime = ComputeRuntime::new(parallel, Arc::clone(engine));
 
     while !game.over() {
-        if let Err(err) = play_round(game, &mut bots, timeout, parallel, &runtime).await {
+        if let Err(err) = play_round(engine, game, &mut bots, timeout, parallel, &runtime).await {
             kill_all(&mut bots).await;
             return Err(err);
         }
@@ -108,6 +114,7 @@ async fn play_match(
 }
 
 async fn play_round(
+    engine: &Arc<MechEngine>,
     game: &mut MatchGame,
     bots: &mut [BotProcess<'_>; 2],
     timeout: Option<Duration>,
@@ -117,7 +124,7 @@ async fn play_round(
     let round = game.round();
     let ref_id = format!("arena:r{round}");
     let standalone = game.standalone_opening()?;
-    let ctx = Arc::new(StateContext::from_standalone(standalone)?);
+    let ctx = Arc::new(engine.state_context(standalone)?);
     let problem = game.problem_json(Some(&ref_id))?;
 
     let mut answers = TurnActions::default();
@@ -192,7 +199,7 @@ async fn kill_all(bots: &mut [BotProcess<'_>; 2]) {
     }
 }
 
-fn open_game(verb: &str, mut args: Args) -> Result<MatchGame, Failure> {
+fn open_game(engine: &Arc<MechEngine>, verb: &str, mut args: Args) -> Result<MatchGame, Failure> {
     if verb == "new" {
         let seed = args.parsed("--seed", "a match seed")?;
         let map = args.parsed("--map", "a map ID")?;
@@ -205,7 +212,7 @@ fn open_game(verb: &str, mut args: Args) -> Result<MatchGame, Failure> {
             base_core,
         };
         args.finish()?;
-        Ok(MatchGame::new_match(seed, map, options)?)
+        Ok(engine.new_match(seed, map, options)?)
     } else {
         let round = args
             .parsed::<i32>("--round", "a round number")?
@@ -214,8 +221,6 @@ fn open_game(verb: &str, mut args: Args) -> Result<MatchGame, Failure> {
         let base_core = args.parsed("--base-core", "a positive base reactor core")?;
         let path = args.path("a source match document")?;
         args.finish()?;
-        Ok(MatchGame::load_match_file(
-            &path, round, max_round, base_core,
-        )?)
+        Ok(engine.load_match_file(&path, round, max_round, base_core)?)
     }
 }

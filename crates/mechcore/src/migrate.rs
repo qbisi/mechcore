@@ -19,8 +19,10 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use mechcore_document::migrate::MigrationReport;
+use mechcore_engine::MechEngine;
 use serde::Serialize;
 
 use crate::cli::{Args, Failure, Outcome, Verdict};
@@ -40,7 +42,7 @@ struct MigrateReportEnvelope<'a> {
 /// Returns a usage failure for invalid flags or `--round` on non-`match` inputs,
 /// a refusal for unsupported kinds (including `fight`), failed rules, or
 /// terminal rounds, and a failure for I/O errors.
-pub(crate) fn run(mut arguments: Args) -> Outcome {
+pub(crate) fn run(mut arguments: Args, engine: &Arc<MechEngine>) -> Outcome {
     let write = arguments.flag("--write")?;
     let expanded = arguments.flag("--expanded")?;
     let round = arguments.parsed::<i32>("--round", "a round number")?;
@@ -69,8 +71,8 @@ pub(crate) fn run(mut arguments: Args) -> Outcome {
     };
 
     let (mut canonical, report) = match kind {
-        Kind::Layout => migrate_layout(&bytes, doc_format)?,
-        Kind::Match => migrate_match(&bytes, round, doc_format)?,
+        Kind::Layout => migrate_layout(engine, &bytes, doc_format)?,
+        Kind::Match => migrate_match(engine, &bytes, round, doc_format)?,
         _ => unreachable!("migrate only accepts layout and match"),
     };
 
@@ -118,26 +120,33 @@ pub(crate) fn run(mut arguments: Args) -> Outcome {
 }
 
 fn migrate_layout(
+    engine: &MechEngine,
     bytes: &[u8],
     format: mechcore_document::r#match::MatchFormat,
 ) -> Result<(String, MigrationReport), Failure> {
-    let (layout, report) =
-        mechcore_document::migrate::migrate_layout_with_report(bytes).map_err(Failure::refused)?;
-    let yaml =
-        mechcore_document::layout::canonical_yaml_with(layout, format).map_err(Failure::refused)?;
+    let (layout, report) = engine
+        .catalog()
+        .migrate_layout_with_report(bytes)
+        .map_err(Failure::refused)?;
+    let yaml = engine
+        .catalog()
+        .canonical_layout_yaml_with(&layout, format)
+        .map_err(Failure::refused)?;
     Ok((yaml, report))
 }
 
 fn migrate_match(
+    engine: &MechEngine,
     bytes: &[u8],
     round: Option<i32>,
     format: mechcore_document::r#match::MatchFormat,
 ) -> Result<(String, MigrationReport), Failure> {
-    let (migrated, report) =
-        mechcore_document::migrate::migrate_match_turn_with_report(bytes, round)
-            .map_err(Failure::refused)?;
-    let yaml = migrated
-        .canonical_yaml_with(format)
+    let (migrated, report) = engine
+        .catalog()
+        .migrate_match_turn_with_report(bytes, round)
+        .map_err(Failure::refused)?;
+    let yaml = engine
+        .scope(|| migrated.canonical_yaml_with(format))
         .map_err(Failure::refused)?;
     Ok((yaml, report))
 }

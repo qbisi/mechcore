@@ -51,6 +51,8 @@ jobs:
 
       - name: Compare convert and warm RPC on the base fixtures
         working-directory: base
+        env:
+          MECHCORE_PACK: packs/mechabellum
         run: |
           python3 ../head/scripts/benchmark_ci.py target/release/mechcore \
             ../head/target/release/mechcore ../results.json | tee -a "$GITHUB_STEP_SUMMARY"

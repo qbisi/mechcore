@@ -166,7 +166,11 @@ def read_match(match, *, mechcore=None, rpc=None):
             fail(f"cannot read {match.name}: {error}")
         return _match_segments(converted), build
 
-    result = subprocess.run([str(binary), "format", str(match)], capture_output=True, text=True)
+    result = subprocess.run(
+        [str(binary), *mechcore_rpc.pack_args(), "format", str(match)],
+        capture_output=True,
+        text=True,
+    )
     if result.returncode != 0:
         detail = result.stderr.strip() or result.stdout.strip()
         fail(f"cannot read {match.name}: {detail}")

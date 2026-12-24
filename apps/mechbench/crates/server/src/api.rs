@@ -110,6 +110,9 @@ async fn health(State(svc): State<Arc<WorkbenchService>>) -> Json<Value> {
         "status": "ok",
         "mode": caps.mode,
         "game_build": caps.game_build,
+        "pack_id": caps.pack_id,
+        "pack_version": caps.pack_version,
+        "fingerprint": caps.fingerprint,
     }))
 }
 
@@ -247,7 +250,14 @@ mod tests {
     use axum::{body::Body, http::Request};
     use http_body_util::BodyExt as _;
     use mechbench_core::{HostMode, WorkbenchConfig, library::LibraryRoot};
+    use mechcore_engine::MechEngine;
+    use std::path::Path;
     use tower::ServiceExt as _;
+
+    fn test_engine() -> Arc<MechEngine> {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../packs/mechabellum");
+        Arc::new(MechEngine::load_pack(dir).expect("mechabellum pack loads"))
+    }
 
     async fn read_json(resp: Response) -> (StatusCode, Value) {
         let status = resp.status();
@@ -268,6 +278,7 @@ mod tests {
 
         let service = Arc::new(WorkbenchService::new(WorkbenchConfig {
             mode: HostMode::Http,
+            engine: test_engine(),
             library_roots: vec![LibraryRoot::open(dir.path(), Some("samples".into())).unwrap()],
             max_sessions: 4,
         }));
@@ -350,6 +361,7 @@ mod tests {
 
         let service = Arc::new(WorkbenchService::new(WorkbenchConfig {
             mode: HostMode::Http,
+            engine: test_engine(),
             library_roots: vec![LibraryRoot::open(dir.path(), Some("samples".into())).unwrap()],
             max_sessions: 4,
         }));
@@ -411,7 +423,10 @@ mod tests {
         if !embedded::is_available() {
             return;
         }
-        let service = Arc::new(WorkbenchService::new(WorkbenchConfig::default()));
+        let service = Arc::new(WorkbenchService::new(WorkbenchConfig::with_engine(
+            HostMode::Http,
+            test_engine(),
+        )));
         let app = router(service, Some(StaticSource::Embedded));
 
         let root = app

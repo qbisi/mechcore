@@ -35,17 +35,34 @@ def find_binary(explicit: Path | str | None = None) -> Path:
     return ROOT / "target/release/mechcore"
 
 
+def find_pack(explicit: Path | str | None = None) -> Path:
+    """Locate the ModPack directory (explicit path, MECHCORE_PACK, or repo packs/mechabellum)."""
+    if explicit is not None:
+        return Path(explicit)
+    env_pack = os.environ.get("MECHCORE_PACK")
+    if env_pack:
+        return Path(env_pack)
+    return ROOT / "packs/mechabellum"
+
+
 class MechcoreRpc:
     """Persistent `mechcore rpc` child session over stdio JSONL."""
 
-    def __init__(self, binary: Path | str | None = None, *, parallel: int | None = None):
+    def __init__(
+        self,
+        binary: Path | str | None = None,
+        *,
+        parallel: int | None = None,
+        pack: Path | str | None = None,
+    ):
         self.binary = find_binary(binary)
         self.parallel = parallel
+        self.pack = find_pack(pack)
         self._proc: subprocess.Popen[str] | None = None
         self._next_id = 0
 
     def __enter__(self) -> MechcoreRpc:
-        cmd = [str(self.binary), "rpc"]
+        cmd = [str(self.binary), "--pack", str(self.pack), "rpc"]
         if self.parallel is not None:
             cmd.extend(["--parallel", str(self.parallel)])
         self._proc = subprocess.Popen(

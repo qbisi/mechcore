@@ -23,6 +23,10 @@ red:
     .unwrap();
 
     let output = Command::new(env!("CARGO_BIN_EXE_mechcore"))
+        .env(
+            "MECHCORE_PACK",
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum"),
+        )
         .arg("verify")
         .arg(&layout)
         .output()
@@ -55,6 +59,10 @@ fn verify_rejects_the_zero_seed_sentinel() {
     .unwrap();
 
     let output = Command::new(env!("CARGO_BIN_EXE_mechcore"))
+        .env(
+            "MECHCORE_PACK",
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum"),
+        )
         .arg("verify")
         .arg(&layout)
         .output()
@@ -94,6 +102,10 @@ red:
     .unwrap();
 
     let output = Command::new(env!("CARGO_BIN_EXE_mechcore"))
+        .env(
+            "MECHCORE_PACK",
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum"),
+        )
         .arg("verify")
         .arg(&layout)
         .output()
@@ -132,6 +144,10 @@ red:
     let missing = directory.path().join("absent.yaml");
 
     let mut child = Command::new(env!("CARGO_BIN_EXE_mechcore"))
+        .env(
+            "MECHCORE_PACK",
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum"),
+        )
         .arg("verify")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -165,6 +181,10 @@ red:
 fn verify_refuses_a_directory_by_saying_what_to_name() {
     let directory = tempfile::tempdir().unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_mechcore"))
+        .env(
+            "MECHCORE_PACK",
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum"),
+        )
         .arg("verify")
         .arg(directory.path())
         .output()
@@ -197,6 +217,10 @@ red:
     .unwrap();
 
     let output = Command::new(env!("CARGO_BIN_EXE_mechcore"))
+        .env(
+            "MECHCORE_PACK",
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum"),
+        )
         .arg("format")
         .arg(&layout)
         .output()
@@ -218,6 +242,10 @@ red:
     assert!(!canonical.contains("grid_rows:"));
 
     let output = Command::new(env!("CARGO_BIN_EXE_mechcore"))
+        .env(
+            "MECHCORE_PACK",
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum"),
+        )
         .arg("format")
         .arg(&layout)
         .arg("--write")
@@ -254,6 +282,11 @@ fn format_preserves_layout_and_fight_comment_headers() {
         fs::write(&path, &source).unwrap();
         let formatted = || {
             let output = Command::new(env!("CARGO_BIN_EXE_mechcore"))
+                .env(
+                    "MECHCORE_PACK",
+                    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .join("../../packs/mechabellum"),
+                )
                 .arg("format")
                 .arg(&path)
                 .output()
@@ -277,6 +310,10 @@ fn format_preserves_layout_and_fight_comment_headers() {
         );
         assert_eq!(fs::read_to_string(&path).unwrap(), source);
         let output = Command::new(env!("CARGO_BIN_EXE_mechcore"))
+            .env(
+                "MECHCORE_PACK",
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum"),
+            )
             .arg("format")
             .arg(&path)
             .arg("--write")
@@ -309,6 +346,10 @@ fn diff_compares_normalized_fields() {
     .unwrap();
 
     let equal = Command::new(env!("CARGO_BIN_EXE_mechcore"))
+        .env(
+            "MECHCORE_PACK",
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum"),
+        )
         .arg("diff")
         .arg(&left)
         .arg(&right)
@@ -326,6 +367,10 @@ fn diff_compares_normalized_fields() {
     )
     .unwrap();
     let different = Command::new(env!("CARGO_BIN_EXE_mechcore"))
+        .env(
+            "MECHCORE_PACK",
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum"),
+        )
         .arg("diff")
         .arg(&left)
         .arg(&right)
@@ -341,6 +386,10 @@ fn diff_compares_normalized_fields() {
 
 fn mechcore(arguments: &[&std::ffi::OsStr]) -> (Option<i32>, serde_json::Value, serde_json::Value) {
     let output = Command::new(env!("CARGO_BIN_EXE_mechcore"))
+        .env(
+            "MECHCORE_PACK",
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum"),
+        )
         .args(arguments)
         .output()
         .unwrap();
@@ -385,6 +434,10 @@ fn fight_to_layout_reads_the_starting_position_without_running_the_fight() {
     assert!(projected.get("source").is_none());
     assert!(projected.get("ticks").is_none());
     let stdout = Command::new(env!("CARGO_BIN_EXE_mechcore"))
+        .env(
+            "MECHCORE_PACK",
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum"),
+        )
         .args([
             "convert".as_ref(),
             input.as_os_str(),
@@ -506,6 +559,10 @@ with [values](n, [order]) as (values (1, 'FROM WHERE'), (2, 'a''b')) select n, [
     .unwrap();
     let run = || {
         Command::new(env!("CARGO_BIN_EXE_mechcore"))
+            .env(
+                "MECHCORE_PACK",
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum"),
+            )
             .arg("format")
             .arg(&path)
             .arg("--write")
@@ -585,16 +642,20 @@ while True:
         .unwrap();
     }
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_mechcore"));
-    cmd.current_dir(directory)
-        .args([
-            "arena",
-            "new",
-            "--blue",
-            "python3 simple_bot.py",
-            "--red",
-            "python3 simple_bot.py",
-        ])
-        .args(extra_args);
+    cmd.env(
+        "MECHCORE_PACK",
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum"),
+    )
+    .current_dir(directory)
+    .args([
+        "arena",
+        "new",
+        "--blue",
+        "python3 simple_bot.py",
+        "--red",
+        "python3 simple_bot.py",
+    ])
+    .args(extra_args);
     let out = cmd.output().unwrap();
     assert!(
         out.status.success(),
@@ -608,6 +669,10 @@ while True:
 
 fn verify_doc(path: &std::path::Path) -> (bool, serde_json::Value) {
     let out = Command::new(env!("CARGO_BIN_EXE_mechcore"))
+        .env(
+            "MECHCORE_PACK",
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum"),
+        )
         .args(["verify", path.to_str().unwrap()])
         .output()
         .unwrap();
@@ -616,10 +681,15 @@ fn verify_doc(path: &std::path::Path) -> (bool, serde_json::Value) {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn format_expanded_writes_mapping_loadout_and_round_trips_compact() {
     let directory = tempfile::tempdir().unwrap();
     let run_ok = |args: &[&str]| -> String {
         let out = Command::new(env!("CARGO_BIN_EXE_mechcore"))
+            .env(
+                "MECHCORE_PACK",
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum"),
+            )
             .args(args)
             .output()
             .unwrap();
@@ -710,6 +780,10 @@ fn format_expanded_writes_mapping_loadout_and_round_trips_compact() {
         fight_yaml
     );
     let verified = Command::new(env!("CARGO_BIN_EXE_mechcore"))
+        .env(
+            "MECHCORE_PACK",
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum"),
+        )
         .args(["verify", expanded_fight_path.to_str().unwrap()])
         .output()
         .unwrap();
@@ -798,6 +872,10 @@ fn final_result_verifies_the_last_fight_without_a_next_state() {
     )
     .unwrap();
     let loaded_out = Command::new(env!("CARGO_BIN_EXE_mechcore"))
+        .env(
+            "MECHCORE_PACK",
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum"),
+        )
         .current_dir(directory.path())
         .args([
             "arena",
@@ -835,6 +913,10 @@ fn final_result_verifies_the_last_fight_without_a_next_state() {
     assert!(ok, "{report}");
     assert_eq!(report["fights"]["rounds"][0]["result"], "equal", "{report}");
     let fmt_out = Command::new(env!("CARGO_BIN_EXE_mechcore"))
+        .env(
+            "MECHCORE_PACK",
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum"),
+        )
         .args(["format", terminal_path.to_str().unwrap(), "--write"])
         .output()
         .unwrap();
@@ -872,6 +954,10 @@ fn removed_commands_are_refused_as_usage() {
         &["game", "status"],
     ] {
         let refused = Command::new(env!("CARGO_BIN_EXE_mechcore"))
+            .env(
+                "MECHCORE_PACK",
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum"),
+            )
             .args(bad)
             .output()
             .unwrap();

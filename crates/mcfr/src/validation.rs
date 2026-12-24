@@ -7,7 +7,7 @@ use crate::{
     ShieldSourceKind, TerrainOrigin, TerrainType, TransitionEvents, UnitDeathReason, UnitOrigin,
     WorldSnapshot,
 };
-use mechcore_document::{BattleSkillEntry, Layout, Side, Standing, catalog};
+use mechcore_document::{BattleSkillEntry, CompiledCatalog, Layout, Side, Standing};
 use std::collections::{BTreeMap, BTreeSet};
 
 fn row<'a, T>(rows: &'a [T], id: u64, name: &str) -> Result<&'a T> {
@@ -58,17 +58,30 @@ fn release(layout: &Layout, team: u32, ordinal: u32) -> Result<&BattleSkillEntry
 }
 
 impl Identities {
-    pub(crate) fn validate(&self, layout: &Layout, meta: &Meta) -> Result<()> {
-        mechcore_document::economy::require_current_build(Some(&layout.game_build))
-            .map_err(Error::invalid)?;
-        self.check_deployments(layout, meta)?;
-        self.check_skills(layout, meta)?;
-        self.check_buildings(layout)?;
+    pub(crate) fn validate(
+        &self,
+        catalog: Option<&CompiledCatalog>,
+        layout: &Layout,
+        meta: &Meta,
+    ) -> Result<()> {
+        if let Some(catalog) = catalog {
+            catalog
+                .require_build(Some(&layout.game_build))
+                .map_err(Error::invalid)?;
+        }
+        self.check_deployments(catalog, layout, meta)?;
+        self.check_skills(catalog, layout, meta)?;
+        self.check_buildings(catalog, layout)?;
         self.check_devices(layout, meta)?;
         self.check_terrains(layout)
     }
 
-    fn check_deployments(&self, layout: &Layout, meta: &Meta) -> Result<()> {
+    fn check_deployments(
+        &self,
+        catalog: Option<&CompiledCatalog>,
+        layout: &Layout,
+        meta: &Meta,
+    ) -> Result<()> {
         sequential(self.units.iter().map(|u| u.unit_id), "unit")?;
         sequential(self.formations.iter().map(|f| f.formation_id), "formation")?;
         if self.formations.len() != layout.blue.units.len() + layout.red.units.len()
@@ -98,7 +111,9 @@ impl Identities {
                 || f.members.is_empty()
                 || f.name != placement.type_name
                 || u32::try_from(placement.level.unwrap_or(1)).ok() != Some(f.level)
-                || catalog::any_unit_name_from_id(f.unit_type_id).as_deref() != Some(&f.name)
+                || catalog.is_some_and(|c| {
+                    c.any_unit_name_from_id(f.unit_type_id) != Some(f.name.as_str())
+                })
             {
                 return Err(Error::invalid(format!(
                     "formation {} disagrees with its placement",
@@ -160,7 +175,12 @@ impl Identities {
         Ok(())
     }
 
-    fn check_skills(&self, layout: &Layout, meta: &Meta) -> Result<()> {
+    fn check_skills(
+        &self,
+        catalog: Option<&CompiledCatalog>,
+        layout: &Layout,
+        meta: &Meta,
+    ) -> Result<()> {
         sequential(self.skills.iter().map(|s| s.skill_id), "battle skill")?;
         let mut skills = self.skills.iter();
         for (team_id, side) in [(0, &layout.blue), (1, &layout.red)] {
@@ -174,8 +194,11 @@ impl Identities {
                 if skill.team_id != team_id
                     || skill.layout_ordinal as usize != ordinal
                     || skill.name != r.type_name
-                    || catalog::battle_skill_id(&skill.name).and_then(|id| u32::try_from(id).ok())
-                        != Some(skill.skill_type_id)
+                    || catalog.is_some_and(|c| {
+                        c.battle_skill_id(&skill.name)
+                            .and_then(|id| u32::try_from(id).ok())
+                            != Some(skill.skill_type_id)
+                    })
                     || skill
                         .positions
                         .iter()
@@ -207,7 +230,7 @@ impl Identities {
         Ok(())
     }
 
-    fn check_buildings(&self, layout: &Layout) -> Result<()> {
+    fn check_buildings(&self, catalog: Option<&CompiledCatalog>, layout: &Layout) -> Result<()> {
         let mut ids = BTreeSet::new();
         let mut previous = 0;
         let mut slots = BTreeSet::new();
@@ -238,8 +261,10 @@ impl Identities {
                             .iter()
                             .any(|c| c.type_name == b.name && c.index == construction_index)
                         && slots.insert((b.team_id, b.name.as_str(), construction_index))
-                        && catalog::construction_segment_count(&b.name)
-                            .is_some_and(|n| n as usize == b.members.len())
+                        && catalog.is_none_or(|c| {
+                            c.construction_segment_count(&b.name)
+                                .is_some_and(|n| n as usize == b.members.len())
+                        })
                 }
                 BuildingKind::Interceptor { contraption_index } => {
                     check_device(layout, b.team_id, contraption_index, "interceptor")?;

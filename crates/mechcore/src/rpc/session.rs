@@ -1,6 +1,11 @@
 //! Shared persistent bot process, JSONL wire logger, and host `initialize`/`solve` loop.
 
-use std::{collections::HashMap, fs::File, io::Write, process::Stdio, sync::Arc, time::Duration};
+use std::{
+    collections::HashMap, fs::File, io::Write, path::Path, process::Stdio, sync::Arc,
+    time::Duration,
+};
+
+use mechcore_engine::MechEngine;
 
 use serde::Deserialize;
 use serde_json::{Value, json, value::RawValue};
@@ -138,10 +143,18 @@ fn io_failed(error: std::io::Error) -> Failure {
 }
 
 impl<'a> BotProcess<'a> {
-    pub(crate) fn start(cmd: &str, side: Side, log: Option<&'a WireLog>) -> Result<Self, Failure> {
+    pub(crate) fn start(
+        cmd: &str,
+        side: Side,
+        log: Option<&'a WireLog>,
+        pack_path: Option<&Path>,
+    ) -> Result<Self, Failure> {
         let mut command = Command::new("sh");
         #[cfg(unix)]
         command.process_group(0);
+        if let Some(pack) = pack_path {
+            command.env("MECHCORE_PACK", pack);
+        }
         command
             .args(["-c", cmd])
             .kill_on_drop(true)
@@ -177,6 +190,7 @@ impl<'a> BotProcess<'a> {
     /// Runs the `initialize` handshake and validates the bot's reported display name.
     pub(crate) async fn initialize(
         &mut self,
+        engine: &MechEngine,
         parallel: usize,
         timeout: Option<Duration>,
     ) -> Result<String, Failure> {
@@ -187,7 +201,8 @@ impl<'a> BotProcess<'a> {
             "params": {
                 "protocol": "mechcore-rpc",
                 "version": mechcore_document::version(),
-                "game_build": mechcore_document::game_build(),
+                "game_build": engine.game_build(),
+                "pack": engine.pack_info(),
                 "capabilities": {
                     "methods": ["catalog", "convert", "act", "simulate"],
                     "parallel": parallel,

@@ -19,7 +19,7 @@ use serde_json::Value;
 
 use crate::cli::{Args, Failure, Format, Outcome, Verdict};
 use crate::kind::{Conversion, Kind, KindExt};
-use mechcore_engine::{Parallelism, Record, SimulationOptions, SimulationResult, simulate_fight};
+use mechcore_engine::{MechEngine, Parallelism, Record, SimulationOptions, SimulationResult};
 
 /// How many unequal leaves to name before counting the rest.
 const FAILURES_SHOWN: usize = 5;
@@ -54,7 +54,7 @@ pub(crate) enum Answer {
 ///
 /// Returns a usage failure for a command the contract does not define, and
 /// whatever the conversion refuses.
-pub(crate) fn run(mut arguments: Args) -> Outcome {
+pub(crate) fn run(mut arguments: Args, engine: &Arc<MechEngine>) -> Outcome {
     let format = arguments.format()?;
     let force = arguments.flag("--force")?;
     let expanded = arguments.flag("--expanded")?;
@@ -87,7 +87,7 @@ pub(crate) fn run(mut arguments: Args) -> Outcome {
     let (from, bytes) = Kind::read(&request.input)?;
     validate(&request, from)?;
     let mut answer = crate::profile::sampled(profile.as_deref(), force, || {
-        convert(&request, from, &bytes)
+        convert(engine, &request, from, &bytes)
     })?;
     if let (Some(profile), Answer::Report { value, .. }) = (&profile, &mut answer)
         && let Some(fields) = value.as_object_mut()
@@ -195,33 +195,52 @@ fn validate(request: &Request, from: Kind) -> Result<(), Failure> {
 
 /// Each execution consumes the same layout projection. The native game replay
 /// path is prepared separately, without translating its actions into a match.
-fn convert(request: &Request, from: Kind, bytes: &[u8]) -> Result<Answer, Failure> {
+fn convert(
+    engine: &Arc<MechEngine>,
+    request: &Request,
+    from: Kind,
+    bytes: &[u8],
+) -> Result<Answer, Failure> {
     let output = request.output.as_deref();
     match (from, request.to) {
-        (Kind::Grbr, Kind::Match) => {
-            replay_to_match(bytes, output.unwrap_or(Path::new("")), request.expanded)
+        (Kind::Grbr, Kind::Match) => replay_to_match(
+            engine,
+            bytes,
+            output.unwrap_or(Path::new("")),
+            request.expanded,
+        ),
+        (Kind::Match, Kind::Grbr) => {
+            match_to_replay(engine, bytes, output.unwrap_or(Path::new("")))
         }
-        (Kind::Match, Kind::Grbr) => match_to_replay(bytes, output.unwrap_or(Path::new(""))),
         (_, Kind::Grbr) => {
-            let layout = projected(request, from, bytes)?;
-            layout_to_replay(layout, request.seed, output.unwrap_or(Path::new("")))
+            let layout = projected(engine, request, from, bytes)?;
+            layout_to_replay(
+                engine,
+                layout,
+                request.seed,
+                output.unwrap_or(Path::new("")),
+            )
         }
-        (_, Kind::Layout) => {
-            written_layout(projected(request, from, bytes)?, output, request.expanded)
-        }
+        (_, Kind::Layout) => written_layout(
+            engine,
+            &projected(engine, request, from, bytes)?,
+            output,
+            request.expanded,
+        ),
         (Kind::Mcfr, Kind::Fight) => written(
+            engine,
             if request.expanded {
-                crate::outcome::fight_expanded(&request.input)?
+                engine.recording_fight_expanded(&request.input)?
             } else {
-                crate::outcome::fight(&request.input)?
+                engine.recording_fight(&request.input)?
             },
             output,
             request.expanded,
         ),
         (_, Kind::Mcfr | Kind::Fight) => {
             let allow_generated_seed = from == Kind::Layout;
-            let layout = projected(request, from, bytes)?;
-            compute(request, &layout, allow_generated_seed)
+            let layout = projected(engine, request, from, bytes)?;
+            compute(engine, request, &layout, allow_generated_seed)
         }
         _ => unreachable!("every pair the kind table names is converted here"),
     }
@@ -230,6 +249,7 @@ fn convert(request: &Request, from: Kind, bytes: &[u8]) -> Result<Answer, Failur
 /// Give a single conversion its own pool only when requested. The kernels
 /// use the same work thresholds as RPC, with just one active fight.
 fn compute(
+    engine: &Arc<MechEngine>,
     request: &Request,
     layout: &mechcore_document::Layout,
     allow_generated_seed: bool,
@@ -241,13 +261,14 @@ fn compute(
         if allow_generated_seed {
             options = options.allow_generated_seed();
         }
-        let simulate = |record: Record<'_>| simulate_fight(layout, record, &options);
+        let simulate = |record: Record<'_>| engine.simulate_fight(layout, record, &options);
         let output = request.output.as_deref();
         if request.to == Kind::Mcfr {
             recording(simulate, output)
         } else {
             written(
-                fought(simulate, request.expanded)?,
+                engine,
+                fought(engine, simulate, request.expanded)?,
                 output,
                 request.expanded,
             )
@@ -278,33 +299,39 @@ fn compute(
 /// The common boundary between multi-round documents, completed fights and
 /// the input to one execution. MCFR layout extraction never reads settlement.
 fn projected(
+    engine: &Arc<MechEngine>,
     request: &Request,
     from: Kind,
     bytes: &[u8],
 ) -> Result<mechcore_document::Layout, Failure> {
     match from {
         Kind::Layout | Kind::Fight | Kind::Match => {
-            let projected =
-                mechcore_document::project::layout_from_document(from, bytes, request.round)
-                    .map_err(Failure::refused)?;
+            let projected = engine
+                .scope(|| {
+                    mechcore_document::project::layout_from_document(from, bytes, request.round)
+                })
+                .map_err(Failure::refused)?;
             for warning in &projected.warnings {
                 eprintln!("warning: {warning}");
             }
             Ok(projected.layout)
         }
-        Kind::Mcfr => Ok(crate::outcome::open(&request.input)?.layout().clone()),
+        Kind::Mcfr => Ok(engine.open_recording(&request.input)?.layout().clone()),
         Kind::Grbr => {
-            let selected = mechcore_document::record::select_round(bytes, request.round)
+            let selected = engine
+                .scope(|| mechcore_document::record::select_round(bytes, request.round))
                 .map_err(Failure::refused)?;
             if selected.synthetic {
-                mechcore_document::layout_replay::read(bytes, selected.round)
+                engine
+                    .scope(|| mechcore_document::layout_replay::read(bytes, selected.round))
                     .map_err(Failure::refused)
             } else {
-                let catalog =
-                    mechcore_document::CompiledCatalog::embedded().map_err(Failure::failed)?;
-                let converted = mechcore_document::convert::document(&catalog.economy, bytes)
+                let converted = engine
+                    .scope(|| {
+                        mechcore_document::convert::document(&engine.catalog().economy, bytes)
+                    })
                     .map_err(Failure::refused)?;
-                match_layout(converted.yaml.as_bytes(), Some(selected.round))
+                match_layout(engine, converted.yaml.as_bytes(), Some(selected.round))
             }
         }
         _ => unreachable!("only battle inputs have a layout projection"),
@@ -343,28 +370,42 @@ struct MatchReport {
 }
 
 /// Reads a native replay and writes the match document it records.
-fn replay_to_match(grbr: &[u8], destination: &Path, expanded: bool) -> Result<Answer, Failure> {
-    let catalog = mechcore_document::CompiledCatalog::embedded().map_err(Failure::failed)?;
-    let economy = &catalog.economy;
+fn replay_to_match(
+    engine: &Arc<MechEngine>,
+    grbr: &[u8],
+    destination: &Path,
+    expanded: bool,
+) -> Result<Answer, Failure> {
+    let economy = &engine.catalog().economy;
     // The document is measured as it was written, the way `verify` reads it.
     let mechcore_document::convert::Converted {
         r#match,
         yaml,
         stated,
-    } = mechcore_document::convert::document(economy, grbr).map_err(Failure::refused)?;
-    let deal = mechcore_document::opening::verify(economy, &stated)
-        .and_then(|opening| mechcore_document::reinforcement::verify(economy, &stated, &opening));
-    let coverage = mechcore_document::coverage::measure(
-        economy,
-        &stated,
-        deal.as_ref().map_err(String::as_str),
-    );
-    let written_yaml = if expanded {
-        mechcore_document::normalize::match_yaml_with(
-            yaml.as_bytes(),
-            mechcore_document::r#match::MatchFormat::Expanded,
+    } = engine
+        .scope(|| mechcore_document::convert::document(economy, grbr))
+        .map_err(Failure::refused)?;
+    let deal = engine.scope(|| {
+        mechcore_document::opening::verify(economy, &stated).and_then(|opening| {
+            mechcore_document::reinforcement::verify(economy, &stated, &opening)
+        })
+    });
+    let coverage = engine.scope(|| {
+        mechcore_document::coverage::measure(
+            economy,
+            &stated,
+            deal.as_ref().map_err(String::as_str),
         )
-        .map_err(Failure::failed)?
+    });
+    let written_yaml = if expanded {
+        engine
+            .scope(|| {
+                mechcore_document::normalize::match_yaml_with(
+                    yaml.as_bytes(),
+                    mechcore_document::r#match::MatchFormat::Expanded,
+                )
+            })
+            .map_err(Failure::failed)?
     } else {
         yaml
     };
@@ -444,16 +485,26 @@ struct MatchReplayReport {
 }
 
 /// Writes a match back as the replay it converts from.
-fn match_to_replay(bytes: &[u8], destination: &Path) -> Result<Answer, Failure> {
-    let stated = mechcore_document::opening::stated(bytes)
+fn match_to_replay(
+    engine: &Arc<MechEngine>,
+    bytes: &[u8],
+    destination: &Path,
+) -> Result<Answer, Failure> {
+    let stated = engine
+        .catalog()
+        .stated_match(bytes)
         .map_err(Failure::refused)?
         .ok_or_else(|| Failure::refused("the document names itself a match and holds none"))?;
-    mechcore_document::economy::require_current_build(Some(&stated.build))
+    engine.require_build(Some(&stated.build))?;
+    let replay = engine
+        .scope(|| {
+            mechcore_document::match_replay::match_replay(
+                &engine.catalog().economy,
+                &stated,
+                &stated.build,
+            )
+        })
         .map_err(Failure::refused)?;
-    let catalog = mechcore_document::CompiledCatalog::embedded().map_err(Failure::failed)?;
-    let replay =
-        mechcore_document::match_replay::match_replay(&catalog.economy, &stated, &stated.build)
-            .map_err(Failure::refused)?;
     write(destination, replay)?;
     let written = MatchReplayReport {
         schema: "mechcore.replay-convert-match-result",
@@ -482,15 +533,20 @@ struct LayoutReplayReport {
 /// Writes a replay with one deployment round whose snapshot is the layout.
 /// Compiling it first applies the same checks as the Training Ground.
 fn layout_to_replay(
+    engine: &Arc<MechEngine>,
     layout: mechcore_document::Layout,
     seed: Option<i32>,
     destination: &Path,
 ) -> Result<Answer, Failure> {
     let build = layout.game_build.clone();
-    let mut plan = mechcore_document::compile_layout(layout).map_err(Failure::refused)?;
+    let mut plan = engine
+        .catalog()
+        .compile_layout(layout)
+        .map_err(Failure::refused)?;
     plan.seed = seed.or(plan.seed);
-    let replay =
-        mechcore_document::layout_replay::layout_replay(&plan, &build).map_err(Failure::refused)?;
+    let replay = engine
+        .scope(|| mechcore_document::layout_replay::layout_replay(&plan, &build))
+        .map_err(Failure::refused)?;
     write(destination, replay)?;
     let written = LayoutReplayReport {
         schema: "mechcore.replay-convert-layout-result",
@@ -510,11 +566,14 @@ fn layout_to_replay(
 
 /// Writes the layout a round's fight starts from.
 pub(crate) fn match_layout(
+    engine: &Arc<MechEngine>,
     bytes: &[u8],
     round: Option<i32>,
 ) -> Result<mechcore_document::Layout, Failure> {
-    let projected =
-        mechcore_document::project::match_layout_bytes(bytes, round).map_err(Failure::refused)?;
+    let projected = engine
+        .catalog()
+        .project_match_layout_bytes(bytes, round)
+        .map_err(Failure::refused)?;
     for warning in &projected.warnings {
         eprintln!("warning: {warning}");
     }
@@ -523,7 +582,8 @@ pub(crate) fn match_layout(
 
 /// A projected layout on standard output or written to a destination.
 fn written_layout(
-    layout: mechcore_document::Layout,
+    engine: &Arc<MechEngine>,
+    layout: &mechcore_document::Layout,
     output: Option<&Path>,
     expanded: bool,
 ) -> Result<Answer, Failure> {
@@ -533,8 +593,10 @@ fn written_layout(
     } else {
         mechcore_document::r#match::MatchFormat::Compact
     };
-    let yaml =
-        mechcore_document::layout::canonical_yaml_with(layout, format).map_err(Failure::refused)?;
+    let yaml = engine
+        .catalog()
+        .canonical_layout_yaml_with(layout, format)
+        .map_err(Failure::refused)?;
     match output {
         Some(output) => {
             write(output, &yaml)?;
@@ -596,6 +658,7 @@ fn recording(
 /// Returns a refusal naming what the simulator does not fight, or what the
 /// recording does not answer.
 pub(crate) fn fought(
+    engine: &Arc<MechEngine>,
     simulate: impl FnOnce(Record<'static>) -> mechcore_engine::Result<SimulationResult>,
     expanded: bool,
 ) -> Result<mechcore_document::Fight, Failure> {
@@ -604,14 +667,15 @@ pub(crate) fn fought(
         .recording
         .ok_or_else(|| Failure::failed("the simulator kept no recording of the fight"))?;
     if expanded {
-        Ok(crate::outcome::read_expanded(&recording)?.fight_expanded()?)
+        Ok(engine.read_outcome_expanded(&recording)?.fight_expanded()?)
     } else {
-        Ok(crate::outcome::read(&recording)?.fight()?)
+        Ok(engine.read_outcome(&recording)?.fight()?)
     }
 }
 
 /// A fight document on standard output, or written to `output` and reported.
 fn written(
+    engine: &Arc<MechEngine>,
     fight: mechcore_document::Fight,
     output: Option<&Path>,
     expanded: bool,
@@ -623,8 +687,10 @@ fn written(
     } else {
         mechcore_document::r#match::MatchFormat::Compact
     };
-    let yaml =
-        mechcore_document::fight::canonical_yaml_with(fight, format).map_err(Failure::failed)?;
+    let yaml = engine
+        .catalog()
+        .canonical_fight_yaml_with(fight, format)
+        .map_err(Failure::failed)?;
     let Some(output) = output else {
         return Ok(Answer::Document(yaml));
     };

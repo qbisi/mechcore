@@ -6,7 +6,11 @@ use mechcore_mcfr::{
 };
 #[cfg(feature = "parallel")]
 use mechcore_simulation::Parallelism;
-use mechcore_simulation::{Record, SimulationOptions, simulate};
+use mechcore_simulation::{Record, SimulationCatalog, SimulationOptions, simulate};
+
+fn catalog() -> &'static SimulationCatalog {
+    SimulationCatalog::embedded().unwrap()
+}
 
 fn fixture() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/marksman-vs-arclight.yaml")
@@ -23,26 +27,34 @@ fn simulate_fixture(
     let options = SimulationOptions::default()
         .with_seed(seed)
         .allow_generated_seed();
-    simulate(&fixture_layout(), record, &options)
+    simulate(catalog(), &fixture_layout(), record, &options)
 }
 
 #[test]
 fn simulate_validates_layout_before_normalization_and_supports_cancel() {
     let mut layout = fixture_layout();
     let from_external = simulate(
+        catalog(),
         &layout,
         Record::Hash,
         &SimulationOptions::default().with_seed(Some(7)),
     )
     .unwrap();
     layout.seed = Some(7);
-    let from_layout = simulate(&layout, Record::Hash, &SimulationOptions::default()).unwrap();
+    let from_layout = simulate(
+        catalog(),
+        &layout,
+        Record::Hash,
+        &SimulationOptions::default(),
+    )
+    .unwrap();
     assert_eq!(from_layout.hashes, from_external.hashes);
     assert_eq!(from_layout.seed_source, "layout");
     assert_eq!(from_external.seed_source, "external");
 
     let cancelled = AtomicBool::new(true);
     let err = simulate(
+        catalog(),
         &layout,
         Record::Hash,
         &SimulationOptions::default().with_cancel(&cancelled),
@@ -53,7 +65,12 @@ fn simulate_validates_layout_before_normalization_and_supports_cancel() {
     // Normalization drops all-zero levels. An invalid length must fail first.
     layout.blue.tower_strengthen_levels = vec![0];
     assert!(matches!(
-        simulate(&layout, Record::Hash, &SimulationOptions::default()),
+        simulate(
+            catalog(),
+            &layout,
+            Record::Hash,
+            &SimulationOptions::default(),
+        ),
         Err(error) if error.to_string().contains("tower_strengthen_levels")
     ));
 }
@@ -118,7 +135,7 @@ fn a_fight_kept_in_memory_reads_as_its_recording() {
     assert_eq!(kept.identities().units.len(), 2);
     let hashed = simulate_fixture(Record::Hash, Some(7)).unwrap();
     assert_eq!(&hashed.hashes, written.hashes());
-    let comparison = mechcore_simulation::compare_recording(&reader, None).unwrap();
+    let comparison = mechcore_simulation::compare_recording(catalog(), &reader, None).unwrap();
     assert!(comparison.equal);
     assert_eq!(comparison.identities_equal, Some(true));
     assert_eq!(kept.hashes(), written.hashes());
@@ -145,11 +162,18 @@ fn layout_seed_is_used_and_external_seed_overrides_it() {
     let mut layout = fixture_layout();
     layout.seed = Some(-17);
 
-    let from_layout = simulate(&layout, Record::Hash, &SimulationOptions::default()).unwrap();
+    let from_layout = simulate(
+        catalog(),
+        &layout,
+        Record::Hash,
+        &SimulationOptions::default(),
+    )
+    .unwrap();
     assert_eq!(from_layout.seed, -17);
     assert_eq!(from_layout.seed_source, "layout");
 
     let overridden = simulate(
+        catalog(),
         &layout,
         Record::Hash,
         &SimulationOptions::default().with_seed(Some(23)),
@@ -164,10 +188,15 @@ fn the_zero_seed_sentinel_is_refused_from_either_source() {
     let mut layout = fixture_layout();
     layout.seed = Some(0);
     assert!(
-        simulate(&layout, Record::Hash, &SimulationOptions::default())
-            .unwrap_err()
-            .to_string()
-            .contains("native system-random request")
+        simulate(
+            catalog(),
+            &layout,
+            Record::Hash,
+            &SimulationOptions::default()
+        )
+        .unwrap_err()
+        .to_string()
+        .contains("native system-random request")
     );
 
     assert!(
@@ -181,6 +210,7 @@ fn the_zero_seed_sentinel_is_refused_from_either_source() {
 fn memory(layout: &str) -> mechcore_mcfr::MemoryRecording {
     let parsed = mechcore_document::parse_yaml(layout.as_bytes()).unwrap();
     simulate(
+        catalog(),
         &parsed,
         Record::Memory,
         &SimulationOptions::default().with_seed(Some(4242)),
@@ -355,6 +385,7 @@ fn stream_and_read(layout: &str) -> mechcore_simulation::Observation {
     let output = directory.path().join("dual.mcfr");
     let parsed = mechcore_document::parse_yaml(layout.as_bytes()).unwrap();
     simulate(
+        catalog(),
         &parsed,
         Record::File(&output),
         &SimulationOptions::default().with_seed(Some(4242)),
@@ -372,6 +403,7 @@ fn stream_and_read(layout: &str) -> mechcore_simulation::Observation {
     .unwrap();
     let observation = plan
         .run(
+            catalog(),
             recording.layout(),
             &std::sync::atomic::AtomicBool::new(false),
         )
@@ -566,6 +598,7 @@ red:
     let permuted = directory.path().join("permuted.mcfr");
     let parsed = mechcore_document::parse_yaml(layout).unwrap();
     simulate(
+        catalog(),
         &parsed,
         Record::File(&original),
         &SimulationOptions::default().with_seed(Some(4242)),
@@ -589,9 +622,12 @@ red:
     identities.formations[0].members.swap(0, 1);
     let hashes = writer.finish(source.settlement(), &identities).unwrap();
     assert_eq!(&hashes, source.hashes());
-    let result =
-        mechcore_simulation::compare_recording(&McfrReader::open(&permuted).unwrap(), None)
-            .unwrap();
+    let result = mechcore_simulation::compare_recording(
+        catalog(),
+        &McfrReader::open(&permuted).unwrap(),
+        None,
+    )
+    .unwrap();
     assert_eq!(result.first_divergence, None);
     assert_eq!(result.identities_equal, Some(false));
     assert!(!result.equal);
@@ -639,12 +675,14 @@ red:
 ";
     let parsed = mechcore_document::parse_yaml(layout).unwrap();
     let serial = simulate(
+        catalog(),
         &parsed,
         Record::Hash,
         &SimulationOptions::default().with_parallelism(Parallelism::Serial),
     )
     .unwrap();
     let parallel = simulate(
+        catalog(),
         &parsed,
         Record::Hash,
         &SimulationOptions::default().with_parallelism(Parallelism::Adaptive {

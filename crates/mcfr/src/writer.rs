@@ -1,11 +1,12 @@
 use std::borrow::Cow;
+use std::sync::Arc;
 #[cfg(feature = "archive")]
 use std::{
     fs,
     path::{Path, PathBuf},
 };
 
-use mechcore_document::Layout;
+use mechcore_document::{CompiledCatalog, Layout};
 #[cfg(feature = "archive")]
 use tempfile::TempPath;
 
@@ -26,6 +27,7 @@ pub struct McfrWriter {
     #[cfg(feature = "archive")]
     storage: Option<StorageWriter>,
     producer: Option<Producer>,
+    catalog: Option<Arc<CompiledCatalog>>,
     layout: Option<Layout>,
     context: DurableContext,
     /// Every tick appended, for a writer that keeps the timeline in memory.
@@ -39,6 +41,53 @@ pub struct McfrWriter {
 }
 
 impl McfrWriter {
+    /// Starts an empty MCFR container validated against an explicit [`CompiledCatalog`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for invalid context, an existing target, or a Parquet initialization
+    /// failure.
+    #[cfg(feature = "archive")]
+    pub fn create_with(
+        path: impl AsRef<Path>,
+        producer: Producer,
+        catalog: &Arc<CompiledCatalog>,
+        context: &DurableContext,
+        layout: &Layout,
+    ) -> Result<Self> {
+        let target = path.as_ref().to_path_buf();
+        if target.exists() {
+            return Err(Error::invalid(format!(
+                "refusing to overwrite existing MCFR {}",
+                target.display()
+            )));
+        }
+        let parent = target.parent().unwrap_or_else(|| Path::new("."));
+        fs::create_dir_all(parent)?;
+        let layout = embedded_layout(catalog, context, layout)?;
+        let temporary = tempfile::Builder::new()
+            .prefix(".mcfr-")
+            .suffix(".zip.part")
+            .tempfile_in(parent)?
+            .into_temp_path();
+        let storage = StorageWriter::create(parent)?;
+        Ok(Self {
+            target: Some(target),
+            temporary: Some(temporary),
+            storage: Some(storage),
+            producer: Some(producer),
+            catalog: Some(Arc::clone(catalog)),
+            layout: Some(layout),
+            context: context.clone(),
+            memory: None,
+            tick_hashes: Vec::new(),
+            state_bytes: Vec::new(),
+            event_bytes: Vec::new(),
+            poisoned: false,
+            last_formations: Vec::new(),
+        })
+    }
+
     /// Starts an empty MCFR container. The first appended state is `S(1)`.
     ///
     /// # Errors
@@ -53,36 +102,16 @@ impl McfrWriter {
         context: &DurableContext,
         layout: &Layout,
     ) -> Result<Self> {
-        let target = path.as_ref().to_path_buf();
-        if target.exists() {
-            return Err(Error::invalid(format!(
-                "refusing to overwrite existing MCFR {}",
-                target.display()
-            )));
+        let catalog = CompiledCatalog::active().map_err(Error::invalid)?;
+        if game_build.trim().is_empty() {
+            return Err(Error::invalid("game_build must not be empty"));
         }
-        let parent = target.parent().unwrap_or_else(|| Path::new("."));
-        fs::create_dir_all(parent)?;
-        let layout = embedded_layout(game_build, context, layout)?;
-        let temporary = tempfile::Builder::new()
-            .prefix(".mcfr-")
-            .suffix(".zip.part")
-            .tempfile_in(parent)?
-            .into_temp_path();
-        let storage = StorageWriter::create(parent)?;
-        Ok(Self {
-            target: Some(target),
-            temporary: Some(temporary),
-            storage: Some(storage),
-            producer: Some(producer),
-            layout: Some(layout),
-            context: context.clone(),
-            memory: None,
-            tick_hashes: Vec::new(),
-            state_bytes: Vec::new(),
-            event_bytes: Vec::new(),
-            poisoned: false,
-            last_formations: Vec::new(),
-        })
+        if layout.game_build != game_build {
+            return Err(Error::invalid(
+                "layout game_build differs from the writer's build",
+            ));
+        }
+        Self::create_with(path, producer, &catalog, context, layout)
     }
 
     /// Starts a canonical hash-only timeline without creating MCFR storage.
@@ -100,9 +129,42 @@ impl McfrWriter {
             #[cfg(feature = "archive")]
             storage: None,
             producer: None,
+            catalog: None,
             layout: None,
             context: context.clone(),
             memory: None,
+            tick_hashes: Vec::new(),
+            state_bytes: Vec::new(),
+            event_bytes: Vec::new(),
+            poisoned: false,
+            last_formations: Vec::new(),
+        })
+    }
+
+    /// Starts an in-memory timeline validated against an explicit [`CompiledCatalog`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for invalid context or layout.
+    pub fn in_memory_with(
+        producer: Producer,
+        catalog: &Arc<CompiledCatalog>,
+        context: &DurableContext,
+        layout: &Layout,
+    ) -> Result<Self> {
+        let layout = embedded_layout(catalog, context, layout)?;
+        Ok(Self {
+            #[cfg(feature = "archive")]
+            target: None,
+            #[cfg(feature = "archive")]
+            temporary: None,
+            #[cfg(feature = "archive")]
+            storage: None,
+            producer: Some(producer),
+            catalog: Some(Arc::clone(catalog)),
+            layout: Some(layout),
+            context: context.clone(),
+            memory: Some(Vec::new()),
             tick_hashes: Vec::new(),
             state_bytes: Vec::new(),
             event_bytes: Vec::new(),
@@ -124,24 +186,16 @@ impl McfrWriter {
         context: &DurableContext,
         layout: &Layout,
     ) -> Result<Self> {
-        let layout = embedded_layout(game_build, context, layout)?;
-        Ok(Self {
-            #[cfg(feature = "archive")]
-            target: None,
-            #[cfg(feature = "archive")]
-            temporary: None,
-            #[cfg(feature = "archive")]
-            storage: None,
-            producer: Some(producer),
-            layout: Some(layout),
-            context: context.clone(),
-            memory: Some(Vec::new()),
-            tick_hashes: Vec::new(),
-            state_bytes: Vec::new(),
-            event_bytes: Vec::new(),
-            poisoned: false,
-            last_formations: Vec::new(),
-        })
+        let catalog = CompiledCatalog::active().map_err(Error::invalid)?;
+        if game_build.trim().is_empty() {
+            return Err(Error::invalid("game_build must not be empty"));
+        }
+        if layout.game_build != game_build {
+            return Err(Error::invalid(
+                "layout game_build differs from the writer's build",
+            ));
+        }
+        Self::in_memory_with(producer, &catalog, context, layout)
     }
 
     fn ensure_writable(&self) -> Result<()> {
@@ -325,7 +379,11 @@ impl McfrWriter {
             .memory
             .take()
             .ok_or_else(|| Error::invalid("this writer does not keep its timeline in memory"))?;
-        identities.validate(&layout, &meta)?;
+        let catalog = self
+            .catalog
+            .take()
+            .ok_or_else(|| Error::invalid("writer catalog is unavailable"))?;
+        identities.validate(Some(&catalog), &layout, &meta)?;
         let recording = MemoryRecording {
             meta,
             layout,
@@ -394,9 +452,13 @@ impl McfrWriter {
                 .temporary
                 .as_ref()
                 .ok_or_else(|| Error::invalid("writer temporary output is unavailable"))?;
-            let directory = storage.finish(&meta, layout, identities)?;
+            let catalog = self
+                .catalog
+                .as_ref()
+                .ok_or_else(|| Error::invalid("writer catalog is unavailable"))?;
+            let directory = storage.finish(catalog, &meta, layout, identities)?;
             parquet_storage::package_members(directory.path(), temporary)?;
-            if parquet_storage::StorageReader::verify(temporary)? != hashes {
+            if parquet_storage::StorageReader::verify_with(temporary, catalog)? != hashes {
                 return Err(Error::invalid(
                     "published MCFR hashes differ after structural verification",
                 ));
@@ -418,12 +480,16 @@ impl McfrWriter {
 /// The layout a recording embeds, in canonical form, once it is checked
 /// against the build and the durable context: its seed is the match seed and
 /// its round the combat round.
-fn embedded_layout(game_build: &str, context: &DurableContext, layout: &Layout) -> Result<Layout> {
-    if game_build.trim().is_empty() {
+fn embedded_layout(
+    catalog: &Arc<CompiledCatalog>,
+    context: &DurableContext,
+    layout: &Layout,
+) -> Result<Layout> {
+    if catalog.build.trim().is_empty() {
         return Err(Error::invalid("game_build must not be empty"));
     }
     context.validate()?;
-    if layout.game_build != game_build {
+    if layout.game_build != catalog.build {
         return Err(Error::invalid(
             "layout game_build differs from the writer's build",
         ));
@@ -448,6 +514,8 @@ fn embedded_layout(game_build: &str, context: &DurableContext, layout: &Layout) 
             layout.round, context.combat_round
         )));
     }
-    mechcore_document::layout::canonical_json(layout).map_err(Error::invalid)?;
+    catalog
+        .canonical_layout_json(layout)
+        .map_err(Error::invalid)?;
     Ok(layout.clone().normalized())
 }

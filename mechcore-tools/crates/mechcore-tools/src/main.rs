@@ -4,6 +4,7 @@ mod capture;
 mod cli;
 mod fixtures;
 mod game;
+mod pack;
 mod session;
 
 pub(crate) use mechcore_mcfr::outcome;

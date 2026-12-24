@@ -1,6 +1,9 @@
 //! `format`: writes a document in its normal form.
 
 use std::fs;
+use std::sync::Arc;
+
+use mechcore_engine::MechEngine;
 
 use crate::cli::{Args, Failure, Outcome, Verdict};
 use crate::kind::{Kind, KindExt};
@@ -12,7 +15,7 @@ use crate::kind::{Kind, KindExt};
 ///
 /// Returns a usage failure for a command the contract does not define, and a
 /// refusal for a kind `format` does not take or a document that does not read.
-pub(crate) fn run(mut arguments: Args) -> Outcome {
+pub(crate) fn run(mut arguments: Args, engine: &Arc<MechEngine>) -> Outcome {
     let write = arguments.flag("--write")?;
     let expanded = arguments.flag("--expanded")?;
     let path = arguments.path("a document to format")?;
@@ -20,13 +23,13 @@ pub(crate) fn run(mut arguments: Args) -> Outcome {
     let (kind, bytes) = Kind::read(&path)?;
     kind.require("format")?;
     let stated_build = mechcore_document::migrate::peek_build(&bytes).map_err(Failure::refused)?;
-    let mut canonical = if mechcore_document::migrate::is_current_build(stated_build.as_deref()) {
+    let mut canonical = if engine.catalog().is_current_build(stated_build.as_deref()) {
         let doc_format = if expanded {
             mechcore_document::r#match::MatchFormat::Expanded
         } else {
             mechcore_document::r#match::MatchFormat::Compact
         };
-        match kind {
+        engine.scope(|| match kind {
             Kind::Match => mechcore_document::normalize::match_yaml_with(&bytes, doc_format),
             Kind::Fight => mechcore_document::fight::parse_yaml(&bytes).and_then(|mut fight| {
                 let mut formatter = syntaqlite::Formatter::new();
@@ -40,14 +43,14 @@ pub(crate) fn run(mut arguments: Args) -> Outcome {
             _ => mechcore_document::parse_yaml(&bytes).and_then(|layout| {
                 mechcore_document::layout::canonical_yaml_with(layout, doc_format)
             }),
-        }
+        })
     } else {
         if expanded {
             return Err(Failure::refused(format!(
                 "cannot format --expanded for document written against build {} \
-                 (this binary targets {}); run `mechcore migrate` first",
+                 (loaded pack targets {}); run `mechcore migrate` first",
                 stated_build.as_deref().unwrap_or(""),
-                mechcore_document::game_build()
+                engine.game_build()
             )));
         }
         match kind {

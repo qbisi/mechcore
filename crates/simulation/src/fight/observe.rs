@@ -557,25 +557,27 @@ impl ObservationPlan {
         Ok(result)
     }
 
-    /// Runs the plan on the supplied deployment in memory using the embedded catalog.
+    /// Runs the plan on the supplied deployment in memory against `catalog`.
     ///
     /// # Errors
     /// Reports compilation, simulation, observation or cancellation failures.
     pub fn run(
         self,
+        catalog: &crate::SimulationCatalog,
         layout: &mechcore_document::Layout,
         cancel: &AtomicBool,
     ) -> Result<Observation> {
-        self.run_with_parallelism(layout, cancel, crate::Parallelism::Serial)
+        self.run_with_parallelism(catalog, layout, cancel, crate::Parallelism::Serial)
     }
 
-    /// Runs the plan on the supplied deployment in memory with the given intra-fight
-    /// parallelism policy.
+    /// Runs the plan on the supplied deployment in memory against `catalog`
+    /// with the given intra-fight parallelism policy.
     ///
     /// # Errors
     /// Reports compilation, simulation, observation or cancellation failures.
     pub fn run_with_parallelism(
         mut self,
+        catalog: &crate::SimulationCatalog,
         layout: &mechcore_document::Layout,
         cancel: &AtomicBool,
         parallelism: crate::Parallelism,
@@ -583,9 +585,10 @@ impl ObservationPlan {
         if cancel.load(AtomicOrdering::Relaxed) {
             return Err(Error::cancelled("simulation cancelled"));
         }
-        mechcore_document::economy::require_current_build(Some(&layout.game_build))
+        catalog
+            .document
+            .require_build(Some(&layout.game_build))
             .map_err(Error::new)?;
-        let catalog = crate::SimulationCatalog::embedded()?;
         let zero = matches!(self.until, Until::Tick(0));
         let (_, compiled) =
             crate::layout::compile_deployment(layout.clone().normalized(), catalog, zero)?;
@@ -1034,7 +1037,11 @@ mod tests {
         .unwrap();
         let plan = ObservationPlan::parse(None, None).unwrap();
         let cancel = AtomicBool::new(true);
-        let err = plan.run(&layout, &cancel).err().expect("must cancel");
+        let catalog = crate::SimulationCatalog::embedded().unwrap();
+        let err = plan
+            .run(catalog, &layout, &cancel)
+            .err()
+            .expect("must cancel");
         assert!(err.is_cancelled());
     }
 }

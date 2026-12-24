@@ -14,6 +14,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+use mechcore_engine::MechEngine;
 use mechcore_mcfr::{McfrTables, TableOrigin};
 use rusqlite::{
     Connection, TransactionBehavior,
@@ -24,7 +25,7 @@ use rusqlite::{
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::cli::{Args, Failure, Format, Outcome, Verdict};
+use crate::cli::{Args, Failure, Format, Outcome, PackSpec, Verdict};
 use crate::kind::{Kind, KindExt};
 
 mod events;
@@ -55,7 +56,7 @@ const QUERIES: &[(&str, &str)] = &[
 /// Returns a usage failure for a command the contract does not define, a
 /// refusal for a kind `query` does not take, and a failure for a recording
 /// that does not read or a query SQLite does not run.
-pub(crate) fn run(mut arguments: Args) -> Outcome {
+pub(crate) fn run(mut arguments: Args, pack: &PackSpec) -> Outcome {
     let format = arguments.format()?;
     let sql = arguments.value("--sql")?;
     let sql_file = arguments.value("--sql-file")?.map(PathBuf::from);
@@ -79,11 +80,18 @@ pub(crate) fn run(mut arguments: Args) -> Outcome {
     let operands = arguments.operands()?;
     let inputs = Inputs::of(&operands)?;
     let asked = Asked::of(sql, sql_file.as_deref(), named, schema)?;
+    let engine = pack.load_optional()?;
     if format == Format::Text {
-        print!("{}", answer_text(&inputs, store, asked, &parameters)?);
+        print!(
+            "{}",
+            answer_text(&inputs, store, asked, &parameters, engine.as_ref())?
+        );
         return Ok(Verdict::Yes);
     }
-    crate::cli::emit(&answer(&inputs, store, asked, &parameters)?, format)?;
+    crate::cli::emit(
+        &answer(&inputs, store, asked, &parameters, engine.as_ref())?,
+        format,
+    )?;
     Ok(Verdict::Yes)
 }
 
@@ -204,8 +212,9 @@ pub(crate) fn answer(
     store: Store,
     asked: Asked,
     parameters: &BTreeMap<String, String>,
+    engine: Option<&Arc<MechEngine>>,
 ) -> Result<Value, Failure> {
-    let mut database = open(inputs, store, &asked, parameters)?;
+    let mut database = open(inputs, store, &asked, parameters, engine)?;
     match asked {
         Asked::Schema => serde_json::to_value(database.schema()?)
             .map_err(|error| Failure::failed(format!("cannot write the result: {error}"))),
@@ -219,12 +228,17 @@ pub(crate) fn answer(
 /// # Errors
 ///
 /// As [`answer`].
-pub(crate) fn rows(recording: &Path, sql: &str) -> Result<Vec<Vec<Value>>, Failure> {
+pub(crate) fn rows(
+    recording: &Path,
+    sql: &str,
+    engine: Option<&Arc<MechEngine>>,
+) -> Result<Vec<Vec<Value>>, Failure> {
     let answered = answer(
         &Inputs::One(recording.to_path_buf()),
         Store::Memory,
         Asked::Sql(sql.to_owned()),
         &BTreeMap::new(),
+        engine,
     )?;
     serde_json::from_value(answered["rows"].clone())
         .map_err(|error| Failure::failed(format!("cannot read the query's rows: {error}")))
@@ -232,9 +246,19 @@ pub(crate) fn rows(recording: &Path, sql: &str) -> Result<Vec<Vec<Value>>, Failu
 
 /// Reuse lazily populated tables for simple reads within one recording.
 /// Multi-statement scripts and other commands retain their own connection.
-#[derive(Default)]
-pub(crate) struct Assertions(Option<Database>);
+pub(crate) struct Assertions {
+    engine: Option<Arc<MechEngine>>,
+    database: Option<Database>,
+}
+
 impl Assertions {
+    pub(crate) fn new(engine: Option<Arc<MechEngine>>) -> Self {
+        Self {
+            engine,
+            database: None,
+        }
+    }
+
     pub(crate) fn rows(&mut self, recording: &Path, sql: &str) -> Result<Vec<Vec<Value>>, Failure> {
         if statements(sql).len() != 1
             || !sql
@@ -242,16 +266,17 @@ impl Assertions {
                 .next()
                 .is_some_and(|word| word.eq_ignore_ascii_case("select"))
         {
-            return rows(recording, sql);
+            return rows(recording, sql, self.engine.as_ref());
         }
-        if self.0.is_none() {
-            self.0 = Some(Database::open(
+        if self.database.is_none() {
+            self.database = Some(Database::open(
                 &Inputs::One(recording.to_path_buf()),
                 Store::Memory,
+                self.engine.as_ref(),
             )?);
         }
         let answer = self
-            .0
+            .database
             .as_mut()
             .expect("opened above")
             .query(sql, &BTreeMap::new())?;
@@ -265,8 +290,9 @@ fn answer_text(
     store: Store,
     asked: Asked,
     parameters: &BTreeMap<String, String>,
+    engine: Option<&Arc<MechEngine>>,
 ) -> Result<String, Failure> {
-    let mut database = open(inputs, store, &asked, parameters)?;
+    let mut database = open(inputs, store, &asked, parameters, engine)?;
     match asked {
         Asked::Schema => Ok(schema_text(&database.schema()?)),
         Asked::Sql(sql) => Ok(database.query(&sql, parameters)?.text()),
@@ -278,11 +304,12 @@ fn open(
     store: Store,
     asked: &Asked,
     parameters: &BTreeMap<String, String>,
+    engine: Option<&Arc<MechEngine>>,
 ) -> Result<Database, Failure> {
     if matches!(asked, Asked::Schema) && !parameters.is_empty() {
         return Err(Failure::usage("--param belongs to --sql and --query"));
     }
-    Database::open(inputs, store)
+    Database::open(inputs, store, engine)
 }
 
 /// Where a recording's tables are kept.
@@ -400,11 +427,18 @@ struct Attached {
 }
 
 impl Database {
-    fn open(inputs: &Inputs, store: Store) -> Result<Self, Failure> {
+    fn open(
+        inputs: &Inputs,
+        store: Store,
+        engine: Option<&Arc<MechEngine>>,
+    ) -> Result<Self, Failure> {
         let (attached, recordings) = match inputs {
             Inputs::One(input) => {
                 let (connection, _) = store_connection(input, store, None)?;
-                (None, vec![Attached::open(input, "main", connection)?])
+                (
+                    None,
+                    vec![Attached::open(input, "main", connection, engine)?],
+                )
             }
             Inputs::Named(named) => {
                 let query = Connection::open_in_memory().map_err(sqlite)?;
@@ -414,7 +448,7 @@ impl Database {
                 let mut recordings = Vec::new();
                 for (name, input) in named {
                     let (connection, location) = store_connection(input, store, Some(name))?;
-                    recordings.push(Attached::open(input, name, connection)?);
+                    recordings.push(Attached::open(input, name, connection, engine)?);
                     query
                         .execute(&format!("ATTACH DATABASE ?1 AS \"{name}\""), [&location])
                         .map_err(sqlite)?;
@@ -626,6 +660,7 @@ fn make(
     input: &Path,
     recording: &McfrTables,
     members: &BTreeMap<String, Table>,
+    engine: Option<&Arc<MechEngine>>,
 ) -> Result<(), Failure> {
     for table in members.values() {
         for table in table.all() {
@@ -687,8 +722,15 @@ fn make(
         };
         insert.execute((key, text)).map_err(sqlite)?;
     }
-    let layout =
-        mechcore_document::layout::canonical_json(recording.layout()).map_err(Failure::failed)?;
+    let layout = match engine {
+        Some(engine) => engine
+            .catalog()
+            .canonical_layout_json(recording.layout())
+            .map_err(Failure::failed)?,
+        None => recording
+            .layout_json()
+            .map_err(|error| Failure::failed(error.to_string()))?,
+    };
     insert.execute(("layout.json", layout)).map_err(sqlite)?;
     let mut identities = serde_json::to_value(recording.identities()).map_err(encode)?;
     identities.sort_all_objects();
@@ -775,11 +817,19 @@ impl Attached {
     /// Opens one recording's tables in `connection`'s database, making them
     /// empty the first time: a cache file another query made already holds
     /// them, and what that query filled.
-    fn open(input: &Path, schema: &str, mut connection: Connection) -> Result<Self, Failure> {
+    fn open(
+        input: &Path,
+        schema: &str,
+        mut connection: Connection,
+        engine: Option<&Arc<MechEngine>>,
+    ) -> Result<Self, Failure> {
         let (kind, _) = Kind::read(input)?;
         kind.require("query")?;
-        let recording = McfrTables::open(input)
-            .map_err(|error| Failure::failed(format!("{}: {error}", input.display())))?;
+        let recording = match engine {
+            Some(engine) => McfrTables::open_with(input, engine.catalog()),
+            None => McfrTables::open_self_contained(input),
+        }
+        .map_err(|error| Failure::failed(format!("{}: {error}", input.display())))?;
         let mut members = BTreeMap::new();
         for member in recording.tables() {
             let table_schema = recording
@@ -807,7 +857,7 @@ impl Attached {
                 )
                 .map_err(sqlite)?;
         } else {
-            make(&transaction, input, &recording, &members)?;
+            make(&transaction, input, &recording, &members, engine)?;
         }
         transaction.commit().map_err(sqlite)?;
         let filled = filled(&connection)?;

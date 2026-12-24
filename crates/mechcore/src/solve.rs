@@ -1,11 +1,12 @@
 //! `mechcore solve`: single-problem Bot solving over bidirectional JSON-RPC 2.0.
 
-use std::{num::NonZeroUsize, sync::Arc, time::Duration};
+use std::{num::NonZeroUsize, path::Path, sync::Arc, time::Duration};
 
 use mechcore_document::{
     r#match::{Action, Match},
     standalone::{StandaloneState, problem_json},
 };
+use mechcore_engine::MechEngine;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -31,7 +32,7 @@ struct SolveResult {
 }
 
 /// Runs `mechcore solve <match.yaml|state.yaml> --side blue|red --bot <command> ...`.
-pub(crate) fn run(mut args: Args) -> Outcome {
+pub(crate) fn run(mut args: Args, engine: &Arc<MechEngine>, pack_path: Option<&Path>) -> Outcome {
     let format = args.format()?;
     let side_raw = args
         .value("--side")?
@@ -66,7 +67,10 @@ pub(crate) fn run(mut args: Args) -> Outcome {
                     "--round only applies to match documents, not standalone state documents",
                 ));
             }
-            let standalone = StandaloneState::from_yaml_bytes(&bytes).map_err(Failure::refused)?;
+            let standalone = engine
+                .catalog()
+                .parse_standalone_state_yaml(&bytes)
+                .map_err(Failure::refused)?;
             if standalone.is_terminal() {
                 return Err(Failure::refused(format!(
                     "round {} is already terminal (reactor core <= 0)",
@@ -79,16 +83,16 @@ pub(crate) fn run(mut args: Args) -> Outcome {
                 ));
             }
             let ref_id = format!("solve:r{}", standalone.round);
-            let problem = standalone
-                .problem_json(Some(&ref_id))
+            let problem = engine
+                .scope(|| standalone.problem_json(Some(&ref_id)))
                 .map_err(Failure::refused)?;
             (standalone.round, standalone, problem, ref_id)
         }
-        Kind::Match => prepare_match_problem(&bytes, requested_round)?,
+        Kind::Match => prepare_match_problem(engine, &bytes, requested_round)?,
         _ => unreachable!("kind table restricts solve inputs to match or state"),
     };
 
-    let ctx = Arc::new(StateContext::from_standalone(state)?);
+    let ctx = Arc::new(engine.state_context(state)?);
     let log = log_path.as_deref().map(WireLog::open).transpose()?;
 
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -97,6 +101,8 @@ pub(crate) fn run(mut args: Args) -> Outcome {
         .map_err(|e| Failure::failed(e.to_string()))?;
 
     let result = runtime.block_on(run_bot_solve(
+        engine,
+        pack_path,
         &bot_cmd,
         side,
         target_round,
@@ -114,6 +120,8 @@ pub(crate) fn run(mut args: Args) -> Outcome {
 
 #[allow(clippy::too_many_arguments)]
 async fn run_bot_solve(
+    engine: &Arc<MechEngine>,
+    pack_path: Option<&Path>,
     bot_cmd: &str,
     side: Side,
     target_round: i32,
@@ -124,15 +132,15 @@ async fn run_bot_solve(
     parallel: usize,
     log: Option<&WireLog>,
 ) -> Result<SolveResult, Failure> {
-    let mut bot = BotProcess::start(bot_cmd, side, log)?;
-    let bot_name = match bot.initialize(parallel, timeout).await {
+    let mut bot = BotProcess::start(bot_cmd, side, log, pack_path)?;
+    let bot_name = match bot.initialize(engine, parallel, timeout).await {
         Ok(name) => name,
         Err(err) => {
             bot.kill_now().await;
             return Err(err);
         }
     };
-    let runtime = ComputeRuntime::new(parallel);
+    let runtime = ComputeRuntime::new(parallel, Arc::clone(engine));
     let outcome = bot
         .solve(
             problem,
@@ -183,10 +191,13 @@ async fn run_bot_solve(
 }
 
 fn prepare_match_problem(
+    engine: &Arc<MechEngine>,
     bytes: &[u8],
     requested_round: Option<i32>,
 ) -> Result<(i32, StandaloneState, Value, String), Failure> {
-    let game: Match = mechcore_document::r#match::read(bytes)
+    let game: Match = engine
+        .catalog()
+        .parse_match_yaml(bytes)
         .map_err(Failure::refused)?
         .ok_or_else(|| Failure::refused("input is not a valid match document"))?;
 
@@ -220,13 +231,17 @@ fn prepare_match_problem(
         }
     };
 
-    let state = StandaloneState::from_match_round(&game, target_round).map_err(Failure::refused)?;
+    let state = engine
+        .scope(|| StandaloneState::from_match_round(&game, target_round))
+        .map_err(Failure::refused)?;
     if state.is_terminal() {
         return Err(Failure::refused(format!(
             "round {target_round} opens with a finished match (reactor core <= 0)"
         )));
     }
     let ref_id = format!("solve:r{target_round}");
-    let problem = problem_json(&game, target_round, Some(&ref_id)).map_err(Failure::refused)?;
+    let problem = engine
+        .scope(|| problem_json(&game, target_round, Some(&ref_id)))
+        .map_err(Failure::refused)?;
     Ok((target_round, state, problem, ref_id))
 }

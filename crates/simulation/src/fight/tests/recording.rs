@@ -12,8 +12,10 @@ struct Probe {
 
 impl Probe {
     fn new(layout: &[u8]) -> Self {
+        let catalog = crate::SimulationCatalog::embedded().unwrap();
         let parsed = mechcore_document::parse_yaml(layout).unwrap();
         let fight = crate::simulate(
+            catalog,
             &parsed,
             Record::Memory,
             &crate::SimulationOptions::default().with_seed(Some(SEED)),

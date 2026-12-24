@@ -10,11 +10,11 @@ use crate::{
     Settlement, ShieldOrigin, ShieldState, UnitOrigin, WorldSnapshot,
 };
 use mechcore_document::{
-    BattleSkillEntry, ConstructionOutcome, FightOutcome, InterceptorOutcome,
+    BattleSkillEntry, CompiledCatalog, ConstructionOutcome, FightOutcome, InterceptorOutcome,
     InterceptorOutcomeStats, Layout, MissileOutcome, MissileOutcomeStats, MissileStatus,
     MissileTarget, OilOutcome, OutcomeSide, ShieldOutcome, ShieldOutcomeStats, ShieldSource,
-    Standing, SummonOutcome, TowerName, TowerOutcome, UnitOutcome, UnitOutcomeStats, catalog,
-    reactor_damage, skill_effects,
+    Standing, SummonOutcome, TowerName, TowerOutcome, UnitOutcome, UnitOutcomeStats,
+    reactor_damage,
 };
 
 use crate::{
@@ -26,6 +26,7 @@ pub(crate) type OilOutcomeMap = BTreeMap<usize, (bool, BTreeMap<u32, Vec<u32>>)>
 
 #[derive(Clone, Copy)]
 pub(crate) struct ExpandedContext<'a> {
+    pub(crate) catalog: &'a CompiledCatalog,
     pub(crate) identities: &'a Identities,
     pub(crate) layout: &'a Layout,
     pub(crate) formations: &'a BTreeMap<u64, (Side, i32)>,
@@ -317,14 +318,16 @@ fn summarize_members(
                     stats.alive_reborn += 1;
                 }
                 stats.hp += i64::from(u.life.current);
-                let s = reactor_damage::score(reactor_damage::Survivor {
-                    unit_type: u.unit_type_id,
-                    level: Some(level),
-                    support,
-                    reborn: u.rebirth_count > 0,
-                    team_changed: false,
-                })
-                .map_err(Error::internal)?;
+                let s = ctx
+                    .catalog
+                    .reactor_damage_score(reactor_damage::Survivor {
+                        unit_type: u.unit_type_id,
+                        level: Some(level),
+                        support,
+                        reborn: u.rebirth_count > 0,
+                        team_changed: false,
+                    })
+                    .map_err(Error::internal)?;
                 stats.score += s;
             }
             Some(u) => {
@@ -337,14 +340,16 @@ fn summarize_members(
                 } else {
                     stats.death_ticks.push(exit);
                 }
-                let ts = reactor_damage::score(reactor_damage::Survivor {
-                    unit_type: u.unit_type_id,
-                    level: Some(level),
-                    support,
-                    reborn: u.rebirth_count > 0,
-                    team_changed: true,
-                })
-                .map_err(Error::internal)?;
+                let ts = ctx
+                    .catalog
+                    .reactor_damage_score(reactor_damage::Survivor {
+                        unit_type: u.unit_type_id,
+                        level: Some(level),
+                        support,
+                        reborn: u.rebirth_count > 0,
+                        team_changed: true,
+                    })
+                    .map_err(Error::internal)?;
                 stats.turned_score += ts;
             }
             None => {
@@ -525,10 +530,12 @@ fn build_summons(
         let BattleSkillEntry::Release(release) = entry else {
             continue;
         };
-        let Some(skill_id) = mechcore_document::catalog::battle_skill_id(&release.type_name) else {
+        let Some(skill_id) = ctx.catalog.battle_skill_id(&release.type_name) else {
             continue;
         };
-        if skill_effects::summon_skill_info(skill_id)
+        if ctx
+            .catalog
+            .summon_skill_info(skill_id)
             .map_err(Error::internal)?
             .is_none()
         {
@@ -874,9 +881,13 @@ fn resolve_missile_target(
             Some(UnitOwner::Initial(s, idx)) if s == opp => Ok(MissileTarget::Unit(idx)),
             Some(UnitOwner::Summon(s, ord)) if s == opp => Ok(MissileTarget::Summon(ord)),
             Some(UnitOwner::Dynamic(s, utype)) if s == opp => {
-                let name = catalog::any_unit_name_from_id(utype).ok_or_else(|| {
-                    Error::internal(format!("unknown unit_type_id {utype} for missile target"))
-                })?;
+                let name = ctx
+                    .catalog
+                    .any_unit_name_from_id(utype)
+                    .ok_or_else(|| {
+                        Error::internal(format!("unknown unit_type_id {utype} for missile target"))
+                    })?
+                    .to_owned();
                 Ok(MissileTarget::Dynamic(name))
             }
             _ => {
@@ -904,9 +915,13 @@ fn resolve_missile_target(
                             target.id
                         ))
                     })?;
-                let name = catalog::any_unit_name_from_id(utype).ok_or_else(|| {
-                    Error::internal(format!("unknown unit_type_id {utype} for missile target"))
-                })?;
+                let name = ctx
+                    .catalog
+                    .any_unit_name_from_id(utype)
+                    .ok_or_else(|| {
+                        Error::internal(format!("unknown unit_type_id {utype} for missile target"))
+                    })?
+                    .to_owned();
                 Ok(MissileTarget::Dynamic(name))
             }
         },
@@ -1059,21 +1074,25 @@ fn resolve_side_scores(
     } else {
         let mut turned_sum = 0_i64;
         for u in turned_dynamic {
-            let level = if reactor_damage::scores(u.unit_type_id)
+            let level = if ctx
+                .catalog
+                .reactor_damage_scores(u.unit_type_id)
                 .is_some_and(|row| row.iter().all(|v| *v == row[0]))
             {
                 None
             } else {
                 Some(1)
             };
-            turned_sum += reactor_damage::score(reactor_damage::Survivor {
-                unit_type: u.unit_type_id,
-                level,
-                support: true,
-                reborn: u.rebirth_count > 0,
-                team_changed: true,
-            })
-            .map_err(Error::internal)?;
+            turned_sum += ctx
+                .catalog
+                .reactor_damage_score(reactor_damage::Survivor {
+                    unit_type: u.unit_type_id,
+                    level,
+                    support: true,
+                    reborn: u.rebirth_count > 0,
+                    team_changed: true,
+                })
+                .map_err(Error::internal)?;
         }
         (residual - turned_sum, turned_sum)
     };

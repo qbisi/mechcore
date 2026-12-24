@@ -303,20 +303,22 @@ impl Session {
         force: bool,
         instrument: Vec<InstrumentChannel>,
     ) -> Result<Value, String> {
+        let catalog = crate::pack::load_catalog()?;
         if let Some(build) = layout.get("game_build").and_then(Value::as_str)
-            && build != mechcore_document::game_build()
+            && build != catalog.build
         {
             return Err(format!(
                 "the installed game runs build {}, and the layout specifies build {build}",
-                mechcore_document::game_build()
+                catalog.build
             ));
         }
-        let mut plan = mechcore_document::compile(&layout)?;
+        let mut plan = mechcore_document::CompiledCatalog::scope(&catalog, || {
+            mechcore_document::compile(&layout)
+        })?;
         plan.seed = seed.or(plan.seed);
-        let replay = mechcore_document::layout_replay::layout_replay(
-            &plan,
-            mechcore_document::game_build(),
-        )?;
+        let replay = mechcore_document::CompiledCatalog::scope(&catalog, || {
+            mechcore_document::layout_replay::layout_replay(&plan, &catalog.build)
+        })?;
         let file = tempfile::Builder::new()
             .prefix("mechcore-layout-")
             .suffix(".grbr")
@@ -336,7 +338,7 @@ impl Session {
         // A decision the replay records can be refused by the game, which
         // plays on without it, so the recording is held to the layout the
         // game read back as the fight began.
-        if let Err(error) = fought_as_given(&layout, &plan, &output) {
+        if let Err(error) = fought_as_given(&catalog, &layout, &plan, &output) {
             let _ = std::fs::remove_file(&output);
             return Err(error);
         }
@@ -510,30 +512,37 @@ fn prepare_recording_output(path: &Path, force: bool) -> Result<(), String> {
 /// read back as the fight began, against the one given, with the seed and
 /// map the replay was written with.
 fn fought_as_given(
+    catalog: &std::sync::Arc<mechcore_document::CompiledCatalog>,
     layout: &Value,
     plan: &mechcore_document::Plan,
     output: &std::path::Path,
 ) -> Result<(), String> {
-    let reader = mechcore_mcfr::McfrReader::open(output)
+    let reader = mechcore_mcfr::McfrReader::open_with(output, catalog)
         .map_err(|error| format!("cannot reopen {}: {error}", output.display()))?;
     let fought = reader.layout().clone();
-    layout_as_fought(layout, plan, fought)
+    layout_as_fought(catalog, layout, plan, fought)
 }
 
 fn layout_as_fought(
+    catalog: &std::sync::Arc<mechcore_document::CompiledCatalog>,
     layout: &Value,
     plan: &mechcore_document::Plan,
     fought: mechcore_document::Layout,
 ) -> Result<(), String> {
-    let mut given: mechcore_document::Layout = serde_json::from_value(layout.clone())
+    let mut given: mechcore_document::Layout =
+        mechcore_document::CompiledCatalog::scope(catalog, || {
+            serde_json::from_value(layout.clone())
+        })
         .map_err(|error| format!("invalid layout: {error}"))?;
     given.seed = plan.seed;
     given.map_id = Some(
         plan.map_id
             .unwrap_or(mechcore_document::layout::DEFAULT_MAP_ID),
     );
-    mechcore_document::game_build().clone_into(&mut given.game_build);
-    let differences = mechcore_document::diff::layout_differences(given, fought)?;
+    catalog.build.clone_into(&mut given.game_build);
+    let differences = mechcore_document::CompiledCatalog::scope(catalog, || {
+        mechcore_document::diff::layout_differences(given, fought)
+    })?;
     if differences.is_empty() {
         return Ok(());
     }
@@ -591,6 +600,7 @@ mod tests {
     /// officer's delivery would add, names that unit.
     #[test]
     fn a_layout_fought_otherwise_is_named() {
+        let catalog = crate::pack::load_catalog().unwrap();
         let layout = json!({
             "kind": "layout",
             "round": 2,
@@ -599,7 +609,10 @@ mod tests {
             ]},
             "red": {"units": [{"name": "arclight", "index": 0, "position": {"x": 0, "y": -50}}]},
         });
-        let mut plan = mechcore_document::compile(&layout).unwrap();
+        let mut plan = mechcore_document::CompiledCatalog::scope(&catalog, || {
+            mechcore_document::compile(&layout)
+        })
+        .unwrap();
         plan.seed = Some(4242);
         let read_back = |extra: bool| {
             let mut fought = layout.clone();
@@ -610,10 +623,16 @@ mod tests {
                     {"name": "marksman", "index": 1, "level": 3, "position": {"x": 0, "y": -160}}
                 ));
             }
-            serde_json::from_value::<mechcore_document::Layout>(fought).unwrap()
+            mechcore_document::CompiledCatalog::scope(&catalog, || {
+                serde_json::from_value::<mechcore_document::Layout>(fought)
+            })
+            .unwrap()
         };
-        assert_eq!(layout_as_fought(&layout, &plan, read_back(false)), Ok(()));
-        let error = layout_as_fought(&layout, &plan, read_back(true)).unwrap_err();
+        assert_eq!(
+            layout_as_fought(&catalog, &layout, &plan, read_back(false)),
+            Ok(())
+        );
+        let error = layout_as_fought(&catalog, &layout, &plan, read_back(true)).unwrap_err();
         assert!(error.contains("/blue/units/index=1"), "{error}");
         assert!(error.contains("given nothing"), "{error}");
     }

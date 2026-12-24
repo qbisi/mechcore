@@ -14,7 +14,7 @@ use mechbench_core::{
     library::{LibraryEntry, LibraryRoot},
     session::{SessionSummary, TimelineView},
 };
-use mechcore_engine::Error;
+use mechcore_engine::{Error, MechEngine};
 use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, State, ipc::Response};
@@ -229,9 +229,46 @@ fn initial_library_roots() -> Vec<LibraryRoot> {
     roots
 }
 
+fn load_initial_engine() -> Arc<MechEngine> {
+    let mut pack: Option<PathBuf> = None;
+    let mut overlays: Vec<PathBuf> = Vec::new();
+    let mut args = env::args().skip(1);
+    while let Some(arg) = args.next() {
+        if arg == "--pack"
+            && let Some(raw) = args.next()
+            && !raw.is_empty()
+        {
+            pack = Some(PathBuf::from(raw));
+        } else if arg == "--overlay"
+            && let Some(raw) = args.next()
+            && !raw.is_empty()
+        {
+            overlays.push(PathBuf::from(raw));
+        }
+    }
+    let pack_dir = pack
+        .or_else(|| {
+            env::var_os("MECHCORE_PACK")
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+        })
+        .unwrap_or_else(|| {
+            panic!("mechbench-tauri requires a ModPack: pass --pack <dir> or set MECHCORE_PACK")
+        });
+    let engine = MechEngine::load_pack_with_overlays(&pack_dir, &overlays).unwrap_or_else(|err| {
+        panic!(
+            "failed to load ModPack {}: {}",
+            pack_dir.display(),
+            err.reason()
+        )
+    });
+    Arc::new(engine)
+}
+
 fn main() {
     let service = Arc::new(WorkbenchService::new(WorkbenchConfig {
         mode: HostMode::Tauri,
+        engine: load_initial_engine(),
         library_roots: initial_library_roots(),
         max_sessions: 24,
     }));

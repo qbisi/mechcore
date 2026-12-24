@@ -1,4 +1,6 @@
-use std::{collections::BTreeMap, fs, path::Path};
+use std::{collections::BTreeMap, fs, path::Path, sync::Arc};
+
+use mechcore_document::CompiledCatalog;
 
 use crate::{
     DurableContext, Error, Hashes, Identities, InstrumentRow, Meta, Producer, Result, TickSlice,
@@ -23,19 +25,17 @@ pub struct Published {
 }
 
 impl McfrReader {
-    /// Opens an MCFR and validates its ZIP64/Parquet structure and metadata.
-    /// The result hash is checked against settlement and the stored tick hashes; the tick
-    /// hashes are trusted, and timeline content is not rehashed until
-    /// [`Self::tick`] reads it.
+    /// Opens an MCFR and validates its ZIP64/Parquet structure and metadata
+    /// against an explicit [`CompiledCatalog`].
     ///
     /// # Errors
     ///
     /// Returns an error for I/O failures, unsupported formats, malformed metadata, or invalid
     /// Parquet tracks.
-    pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+    pub fn open_with(path: impl AsRef<Path>, catalog: &Arc<CompiledCatalog>) -> Result<Self> {
         let path = path.as_ref();
         let file_size_bytes = fs::metadata(path)?.len();
-        let storage = StorageReader::open(path)?;
+        let storage = StorageReader::open_with(path, catalog)?;
         let context = storage.metadata.durable_context.with_match_seed(
             storage
                 .layout
@@ -50,6 +50,48 @@ impl McfrReader {
             hashes: storage.metadata.hashes(),
             storage,
         })
+    }
+
+    /// Opens a self-contained MCFR without consulting any active
+    /// [`CompiledCatalog`], validating container structure, hashes, and
+    /// cross-table identities independently of any loaded pack.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for I/O failures, unsupported formats, malformed metadata, or invalid
+    /// Parquet tracks.
+    pub fn open_self_contained(path: impl AsRef<Path>) -> Result<Self> {
+        let path = path.as_ref();
+        let file_size_bytes = fs::metadata(path)?.len();
+        let storage = StorageReader::open_self_contained(path)?;
+        let context = storage.metadata.durable_context.with_match_seed(
+            storage
+                .layout
+                .seed
+                .ok_or_else(|| Error::invalid("missing seed"))?,
+        );
+        Ok(Self {
+            file_size_bytes,
+            context,
+            tick_count: storage.metadata.tick_count,
+            terminal_tick: storage.metadata.terminal_tick,
+            hashes: storage.metadata.hashes(),
+            storage,
+        })
+    }
+
+    /// Opens an MCFR and validates its ZIP64/Parquet structure and metadata.
+    /// The result hash is checked against settlement and the stored tick hashes; the tick
+    /// hashes are trusted, and timeline content is not rehashed until
+    /// [`Self::tick`] reads it.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for I/O failures, unsupported formats, malformed metadata, or invalid
+    /// Parquet tracks.
+    pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+        let catalog = CompiledCatalog::active().map_err(Error::invalid)?;
+        Self::open_with(path, &catalog)
     }
 
     /// A published container's hashes and sizes, read from its
@@ -91,6 +133,13 @@ impl McfrReader {
     #[must_use]
     pub const fn layout(&self) -> &mechcore_document::Layout {
         &self.storage.layout
+    }
+
+    /// Returns the verbatim canonical `layout.json` text embedded in the
+    /// container, including all pack-defined name fields.
+    #[must_use]
+    pub fn layout_json(&self) -> &str {
+        &self.storage.layout_json
     }
 
     #[must_use]

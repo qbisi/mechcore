@@ -845,6 +845,69 @@ pub fn parse_json(bytes: &[u8]) -> Result<Layout, String> {
     Ok(layout)
 }
 
+/// Reads an embedded MCFR `layout.json` without consulting any active
+/// [`crate::CompiledCatalog`], enabling pack-free inspection of self-contained
+/// MCFR archives (`diff`, `query`).
+///
+/// # Errors
+///
+/// Rejects malformed, oversized, non-layout, missing-build/seed, or
+/// non-canonical JSON payloads.
+pub fn parse_json_self_contained(bytes: &[u8]) -> Result<Layout, String> {
+    if !(1..=MAX_EMBEDDED_BYTES).contains(&bytes.len()) {
+        return Err("layout.json must contain 1 byte to 1 MiB".into());
+    }
+    let header: DocumentHeader = serde_json::from_slice(bytes)
+        .map_err(|error| format!("invalid layout.json header: {error}"))?;
+    require_layout_kind(header.kind.as_deref())?;
+    let _build = header
+        .game_build
+        .as_deref()
+        .filter(|b| !b.is_empty())
+        .ok_or("layout.json lacks game_build")?;
+    let mut value: serde_json::Value =
+        serde_json::from_slice(bytes).map_err(|error| format!("invalid layout.json: {error}"))?;
+    value.sort_all_objects();
+    if serde_json::to_string(&value)
+        .map_err(|error| error.to_string())?
+        .as_bytes()
+        != bytes
+    {
+        return Err("layout.json is not canonical".into());
+    }
+    // Strip the 5 catalog-ID-mapped fields before deserializing the structural
+    // `Layout` so pack-free MCFR readers (`diff`, `query`) never query an active
+    // catalog. The full verbatim `layout.json` remains intact in the archive.
+    if let Some(root) = value.as_object_mut() {
+        for side_key in ["blue", "red"] {
+            if let Some(side) = root
+                .get_mut(side_key)
+                .and_then(serde_json::Value::as_object_mut)
+            {
+                for field in ["officers", "techs", "blueprints", "energy_tower_skills"] {
+                    side.remove(field);
+                }
+                if let Some(units) = side
+                    .get_mut("units")
+                    .and_then(serde_json::Value::as_array_mut)
+                {
+                    for unit in units {
+                        if let Some(unit_obj) = unit.as_object_mut() {
+                            unit_obj.remove("equipments");
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let layout: Layout =
+        serde_json::from_value(value).map_err(|error| format!("invalid layout.json: {error}"))?;
+    if layout.kind != DocumentKind::Layout || layout.seed.is_none_or(|seed| seed == 0) {
+        return Err("layout.json requires kind layout and a resolved nonzero seed".into());
+    }
+    Ok(layout)
+}
+
 /// Parses and validates one public layout YAML document.
 ///
 /// # Errors

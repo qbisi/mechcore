@@ -25,6 +25,8 @@ use mechcore_mcfr::{
 
 use serde::Serialize;
 
+#[cfg(test)]
+use crate::rules::SimulationConfig;
 use crate::{
     Error, Record, Result,
     layout::{
@@ -33,9 +35,8 @@ use crate::{
     },
     rules::{
         AttackConfig, AttackPath, AttackTargets, ExtraWeaponConfig, Magazine, MapBuilding,
-        MapsConfig, RvoSize, SPACE_UNITS_PER_METER_SCALE as SPACE_UNITS_PER_METER,
-        SimulationConfig, TowersConfig, UnitConfig, UnitConfigs, UnitDomain, WeaponArc, WeaponMode,
-        WeaponMount,
+        MapsConfig, RvoSize, SPACE_UNITS_PER_METER_SCALE as SPACE_UNITS_PER_METER, TowersConfig,
+        UnitConfig, UnitConfigs, UnitDomain, WeaponArc, WeaponMode, WeaponMount,
     },
 };
 
@@ -815,6 +816,8 @@ struct Simulation {
     commander: commander_skill::CommanderSkillSystem,
     /// `ExpSystem`'s formations, attackers and loot.
     exp: experience::ExpSystem,
+    /// Document catalog used for reactor damage scoring without thread-local lookups.
+    document: std::sync::Arc<mechcore_document::CompiledCatalog>,
     /// `FightCoreSystem`'s attackers of each target, whom its death credits.
     kills: kills::KillCounts,
     /// `RangeItemSystem`'s terrains and the units standing in them.
@@ -888,6 +891,7 @@ impl Simulation {
             &catalog.config.units,
             &catalog.config.towers,
             &catalog.config.maps,
+            std::sync::Arc::clone(&catalog.document),
             std::sync::Arc::clone(&catalog.experience),
             catalog.super_deployment,
             seed,
@@ -908,18 +912,20 @@ impl Simulation {
             configs,
             towers,
             maps,
+            std::sync::Arc::clone(&catalog.document),
             std::sync::Arc::clone(&catalog.experience),
             catalog.super_deployment,
             seed,
         )
     }
 
-    #[allow(clippy::too_many_lines)]
+    #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
     fn new_unprepared_parts(
         layout: &CompiledLayout,
         configs: &UnitConfigs,
         towers: &TowersConfig,
         maps: &MapsConfig,
+        document: std::sync::Arc<mechcore_document::CompiledCatalog>,
         experience: std::sync::Arc<experience::ExperienceTable>,
         super_deployment: (i64, i64),
         seed: i32,
@@ -1034,6 +1040,7 @@ impl Simulation {
             buffs: tower::BuffState::default(),
             statistics: statistics::StatisticsSystem::default(),
             exp: experience::ExpSystem::new(experience, building_exp),
+            document,
             kills: kills::KillCounts::default(),
             terrain: terrain::TerrainSystem::default(),
             repair: repair::RepairSystem::default(),
@@ -2378,16 +2385,16 @@ impl Simulation {
             .values()
             .filter(|actor| actor.placement.team == team && actor.alive())
         {
-            total += mechcore_document::reactor_damage::score(
-                mechcore_document::reactor_damage::Survivor {
+            total += self
+                .document
+                .reactor_damage_score(mechcore_document::reactor_damage::Survivor {
                     unit_type: actor.rules.unit_type_id,
                     level: i32::try_from(actor.placement.level).ok(),
                     support: actor.created,
                     reborn: actor.rebirth_count > 0,
                     team_changed: actor.placement.team != actor.original_team,
-                },
-            )
-            .map_err(Error::new)?;
+                })
+                .map_err(Error::new)?;
         }
         Ok(total)
     }

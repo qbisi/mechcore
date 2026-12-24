@@ -16,6 +16,7 @@
 
 pub mod catalog;
 pub mod document;
+pub mod engine;
 pub mod error;
 pub mod outcome;
 pub mod side;
@@ -25,9 +26,10 @@ pub mod state;
 pub mod timeline;
 
 pub use document::{DocumentKind, fight_to_json, identify, parse_layout, project_match, read_file};
+pub use engine::{MechEngine, PackInfo};
 pub use error::{Error, ErrorKind, Result};
 pub use mechcore_document::{
-    CompiledCatalog, Fight, Layout,
+    CompiledCatalog, Fight, Layout, ModPack, PackKind, PackManifest,
     r#match::{Action, Match, MatchFormat, TurnActions},
     rules::{
         self, BoardGeometry, ShopPrice, SideDeployer, battle_skill_area_legal,
@@ -36,6 +38,7 @@ pub use mechcore_document::{
     },
     standalone::StandaloneState,
 };
+pub use mechcore_simulation::SimulationCatalog;
 pub use side::Side;
 #[cfg(feature = "archive")]
 pub use simulate::compare_recording;

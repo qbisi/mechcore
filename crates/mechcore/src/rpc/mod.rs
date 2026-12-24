@@ -6,6 +6,7 @@ pub(crate) mod wire;
 
 use std::{num::NonZeroUsize, sync::Arc};
 
+use mechcore_engine::MechEngine;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -57,14 +58,14 @@ pub(crate) fn handle_catalog_request(
         },
         None => CatalogParams::default(),
     };
-    match mechcore_engine::catalog::export_json(params.build.as_deref()) {
+    match pool.engine().export_catalog_json(params.build.as_deref()) {
         Ok(catalog) => ok_response(id, catalog),
         Err(error) => RpcError::from_failure("catalog", Failure::from(error)).to_response(Some(id)),
     }
 }
 
 /// Runs `mechcore rpc [--parallel <N>]`.
-pub(crate) fn run(mut args: Args) -> Outcome {
+pub(crate) fn run(mut args: Args, engine: Arc<MechEngine>) -> Outcome {
     let parallel = args
         .parsed::<NonZeroUsize>("--parallel", "a positive number of worker threads")?
         .unwrap_or_else(|| std::thread::available_parallelism().unwrap_or(NonZeroUsize::MIN))
@@ -76,7 +77,9 @@ pub(crate) fn run(mut args: Args) -> Outcome {
         .build()
         .map_err(|e| Failure::failed(e.to_string()))?;
 
-    runtime.block_on(serve(parallel)).map(|()| Verdict::Yes)
+    runtime
+        .block_on(serve(parallel, engine))
+        .map(|()| Verdict::Yes)
 }
 
 async fn write_response(stdout: &mut tokio::io::Stdout, value: &Value) -> Result<(), Failure> {
@@ -93,11 +96,11 @@ async fn write_response(stdout: &mut tokio::io::Stdout, value: &Value) -> Result
     Ok(())
 }
 
-async fn serve(parallel: usize) -> Result<(), Failure> {
+async fn serve(parallel: usize, engine: Arc<MechEngine>) -> Result<(), Failure> {
     let mut lines = BufReader::new(tokio::io::stdin()).split(b'\n');
     let mut stdout = tokio::io::stdout();
     let empty_refs = Arc::new(RefStore::new());
-    let mut pool = ComputePool::new(parallel);
+    let mut pool = ComputePool::new(parallel, engine);
     let mut eof = false;
 
     loop {
@@ -182,10 +185,12 @@ async fn handle_item(
                     write_response(stdout, &resp).await?;
                     return Ok(());
                 }
+                let engine = pool.engine();
                 let result = json!({
                     "protocol": "mechcore-rpc",
                     "version": mechcore_document::version(),
-                    "game_build": mechcore_document::game_build(),
+                    "game_build": engine.game_build(),
+                    "pack": engine.pack_info(),
                     "parallel": parallel,
                     "capabilities": {
                         "methods": ["catalog", "convert", "act", "simulate"],

@@ -26,11 +26,10 @@ use mechcore_document::{
     transition,
 };
 use mechcore_mcfr::MemoryRecording;
-use mechcore_simulation::Parallelism;
+use mechcore_simulation::{Parallelism, SimulationCatalog};
 use serde_json::{Value, json};
 
 use crate::{
-    catalog, document,
     error::{Error, Result},
     outcome,
     side::Side,
@@ -46,7 +45,7 @@ const DEFAULT_LOADOUT_YAML: &str = include_str!("../default-loadout.yaml");
 #[derive(Clone)]
 pub struct StateContext {
     pub state: StandaloneState,
-    catalog: Arc<CompiledCatalog>,
+    simulation: Arc<SimulationCatalog>,
 }
 
 /// Optional per-side action sequences supplied to [`StateContext::act`].
@@ -118,6 +117,23 @@ pub fn advance(
 }
 
 impl StateContext {
+    /// Builds a context from an already-parsed [`StandaloneState`] against an
+    /// explicit [`SimulationCatalog`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::error::ErrorKind::Refused`] on build mismatch.
+    pub fn from_standalone_with(
+        simulation: Arc<SimulationCatalog>,
+        state: StandaloneState,
+    ) -> Result<Self> {
+        simulation
+            .document
+            .require_build(Some(state.effective_build()))
+            .map_err(Error::refused)?;
+        Ok(Self { state, simulation })
+    }
+
     /// Builds a context from an already-parsed [`StandaloneState`], enforcing
     /// that its effective build matches `GAME_VERSION`.
     ///
@@ -126,9 +142,28 @@ impl StateContext {
     /// Returns [`crate::error::ErrorKind::Refused`] on build mismatch or
     /// [`crate::error::ErrorKind::Failed`] if the embedded catalog cannot load.
     pub fn from_standalone(state: StandaloneState) -> Result<Self> {
-        catalog::require_current_build(Some(state.effective_build()))?;
-        let catalog = Arc::clone(catalog::compiled()?);
-        Ok(Self { state, catalog })
+        let simulation = SimulationCatalog::embedded()
+            .map(Arc::clone)
+            .map_err(|error| Error::failed(error.to_string()))?;
+        Self::from_standalone_with(simulation, state)
+    }
+
+    /// Parses a JSON `kind: state` object against an explicit [`SimulationCatalog`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::error::ErrorKind::Usage`] if `value` is not a JSON
+    /// object, or [`crate::error::ErrorKind::Refused`] if parsing or build
+    /// verification fails.
+    pub fn from_json_state_with(simulation: Arc<SimulationCatalog>, value: &Value) -> Result<Self> {
+        if !value.is_object() {
+            return Err(Error::usage("context.state must be a JSON object"));
+        }
+        let state = simulation
+            .document
+            .parse_standalone_state_json(value)
+            .map_err(Error::refused)?;
+        Self::from_standalone_with(simulation, state)
     }
 
     /// Parses a JSON `kind: state` object into an immutable [`StateContext`].
@@ -139,11 +174,10 @@ impl StateContext {
     /// object, or [`crate::error::ErrorKind::Refused`] if parsing or build
     /// verification fails.
     pub fn from_json_state(value: &Value) -> Result<Self> {
-        if !value.is_object() {
-            return Err(Error::usage("context.state must be a JSON object"));
-        }
-        let state = StandaloneState::from_json_value(value).map_err(Error::refused)?;
-        Self::from_standalone(state)
+        let simulation = SimulationCatalog::embedded()
+            .map(Arc::clone)
+            .map_err(|error| Error::failed(error.to_string()))?;
+        Self::from_json_state_with(simulation, value)
     }
 
     #[must_use]
@@ -214,10 +248,14 @@ impl StateContext {
             Side::Blue => opened_state.blue.clone(),
             Side::Red => opened_state.red.clone(),
         };
-        let mut deployer =
-            SideDeployer::new(&self.catalog.economy, self.round(), side.red(), opened_side)
-                .with_offers(self.offers())
-                .with_loadout(self.state.tech_loadout(side.red()));
+        let mut deployer = SideDeployer::new(
+            &self.simulation.document.economy,
+            self.round(),
+            side.red(),
+            opened_side,
+        )
+        .with_offers(self.offers())
+        .with_loadout(self.state.tech_loadout(side.red()));
         if let Some(opening) = self.opening_side(side) {
             deployer = deployer.with_opening_offers(&opening.offers, opening.has_chosen());
         }
@@ -239,26 +277,28 @@ impl StateContext {
         raw_actions: &[Value],
         cancel: &AtomicBool,
     ) -> Result<(Vec<Action>, SideState, Vec<String>)> {
-        let round = self.round();
-        let mut deployer = self.side_deployer(side);
-        let mut actions = Vec::with_capacity(raw_actions.len());
+        CompiledCatalog::scope(&self.simulation.document, || {
+            let round = self.round();
+            let mut deployer = self.side_deployer(side);
+            let mut actions = Vec::with_capacity(raw_actions.len());
 
-        for (index, value) in raw_actions.iter().enumerate() {
-            if cancel.load(Ordering::Relaxed) {
-                return Err(Error::cancelled("request cancelled"));
+            for (index, value) in raw_actions.iter().enumerate() {
+                if cancel.load(Ordering::Relaxed) {
+                    return Err(Error::cancelled("request cancelled"));
+                }
+                let step_err =
+                    |err: Error| err.with_details(json!({"side": side, "action_index": index}));
+                let action = Action::read_in_round(value, round)
+                    .map_err(|e| step_err(Error::usage(e.to_string())))?;
+                deployer
+                    .step(&action)
+                    .map_err(|reason| step_err(Error::refused(reason)))?;
+                actions.push(action);
             }
-            let step_err =
-                |err: Error| err.with_details(json!({"side": side, "action_index": index}));
-            let action = Action::read_in_round(value, round)
-                .map_err(|e| step_err(Error::usage(e.to_string())))?;
-            deployer
-                .step(&action)
-                .map_err(|reason| step_err(Error::refused(reason)))?;
-            actions.push(action);
-        }
 
-        let warnings = deployer.warnings();
-        Ok((actions, deployer.into_state(), warnings))
+            let warnings = deployer.warnings();
+            Ok((actions, deployer.into_state(), warnings))
+        })
     }
 
     fn run_side_deployer(
@@ -267,16 +307,19 @@ impl StateContext {
         actions: &[Action],
         cancel: &AtomicBool,
     ) -> Result<SideDeployer<'_>> {
-        let mut deployer = self.side_deployer(side);
-        for (index, action) in actions.iter().enumerate() {
-            if cancel.load(Ordering::Relaxed) {
-                return Err(Error::cancelled("request cancelled"));
+        CompiledCatalog::scope(&self.simulation.document, || {
+            let mut deployer = self.side_deployer(side);
+            for (index, action) in actions.iter().enumerate() {
+                if cancel.load(Ordering::Relaxed) {
+                    return Err(Error::cancelled("request cancelled"));
+                }
+                deployer.step(action).map_err(|reason| {
+                    Error::refused(reason)
+                        .with_details(json!({"side": side, "action_index": index}))
+                })?;
             }
-            deployer.step(action).map_err(|reason| {
-                Error::refused(reason).with_details(json!({"side": side, "action_index": index}))
-            })?;
-        }
-        Ok(deployer)
+            Ok(deployer)
+        })
     }
 
     fn deploy_both_sides(
@@ -285,26 +328,30 @@ impl StateContext {
         red_actions: &[Action],
         cancel: &AtomicBool,
     ) -> Result<(SideState, SideState, Vec<String>, bool, bool)> {
-        let blue = self.run_side_deployer(Side::Blue, blue_actions, cancel)?;
-        let red = self.run_side_deployer(Side::Red, red_actions, cancel)?;
-        if blue.conceded() && red.conceded() {
-            return Err(Error::refused("a round ends on its first concession"));
-        }
-        let either_conceded = blue.conceded() || red.conceded();
-        blue.finish(either_conceded)
-            .map_err(|reason| Error::refused(reason).with_details(json!({"side": Side::Blue})))?;
-        red.finish(either_conceded)
-            .map_err(|reason| Error::refused(reason).with_details(json!({"side": Side::Red})))?;
-        let mut warnings = blue.warnings();
-        warnings.extend(red.warnings());
-        let blue_conceded = blue.conceded();
-        Ok((
-            blue.into_state(),
-            red.into_state(),
-            warnings,
-            blue_conceded,
-            either_conceded,
-        ))
+        CompiledCatalog::scope(&self.simulation.document, || {
+            let blue = self.run_side_deployer(Side::Blue, blue_actions, cancel)?;
+            let red = self.run_side_deployer(Side::Red, red_actions, cancel)?;
+            if blue.conceded() && red.conceded() {
+                return Err(Error::refused("a round ends on its first concession"));
+            }
+            let either_conceded = blue.conceded() || red.conceded();
+            blue.finish(either_conceded).map_err(|reason| {
+                Error::refused(reason).with_details(json!({"side": Side::Blue}))
+            })?;
+            red.finish(either_conceded).map_err(|reason| {
+                Error::refused(reason).with_details(json!({"side": Side::Red}))
+            })?;
+            let mut warnings = blue.warnings();
+            warnings.extend(red.warnings());
+            let blue_conceded = blue.conceded();
+            Ok((
+                blue.into_state(),
+                red.into_state(),
+                warnings,
+                blue_conceded,
+                either_conceded,
+            ))
+        })
     }
 
     /// Steps typed [`Action`]s for `side` without running cross-side
@@ -367,9 +414,11 @@ impl StateContext {
                 };
             }
         } else {
-            self.side_deployer(side)
-                .finish_position(position, either_conceded)
-                .map_err(|reason| with_side(Error::refused(reason)))?;
+            CompiledCatalog::scope(&self.simulation.document, || {
+                self.side_deployer(side)
+                    .finish_position(position, either_conceded)
+            })
+            .map_err(|reason| with_side(Error::refused(reason)))?;
         }
         Ok(())
     }
@@ -418,24 +467,24 @@ impl StateContext {
                 warnings.extend(both_warn);
                 (Some(blue_state), Some(red_state), either)
             }
-            (Some(blue_seq), None) => {
+            (Some(blue_seq), None) => CompiledCatalog::scope(&self.simulation.document, || {
                 let deployer = self.run_side_deployer(Side::Blue, blue_seq, cancel)?;
                 let conceded = deployer.conceded();
                 deployer.finish(conceded).map_err(|reason| {
                     Error::refused(reason).with_details(json!({"side": Side::Blue}))
                 })?;
                 warnings.extend(deployer.warnings());
-                (Some(deployer.into_state()), None, conceded)
-            }
-            (None, Some(red_seq)) => {
+                Result::Ok((Some(deployer.into_state()), None, conceded))
+            })?,
+            (None, Some(red_seq)) => CompiledCatalog::scope(&self.simulation.document, || {
                 let deployer = self.run_side_deployer(Side::Red, red_seq, cancel)?;
                 let conceded = deployer.conceded();
                 deployer.finish(conceded).map_err(|reason| {
                     Error::refused(reason).with_details(json!({"side": Side::Red}))
                 })?;
                 warnings.extend(deployer.warnings());
-                (None, Some(deployer.into_state()), conceded)
-            }
+                Result::Ok((None, Some(deployer.into_state()), conceded))
+            })?,
             (None, None) => (None, None, false),
         };
 
@@ -486,14 +535,16 @@ impl StateContext {
             red: red_state,
             ..State::default()
         };
-        let layout = mechcore_document::project::project_standalone(
-            &opening,
-            &deployed,
-            self.round(),
-            self.state.effective_build(),
-            self.state.map_id,
-            Some(seed.unwrap_or(self.state.seed)),
-        )
+        let layout = CompiledCatalog::scope(&self.simulation.document, || {
+            mechcore_document::project::project_standalone(
+                &opening,
+                &deployed,
+                self.round(),
+                self.state.effective_build(),
+                self.state.map_id,
+                Some(seed.unwrap_or(self.state.seed)),
+            )
+        })
         .map_err(Error::refused)?;
         Ok(Some((layout, warnings)))
     }
@@ -569,7 +620,7 @@ impl StateContext {
         let effective_max_round = self.state.max_round.or_else(|| {
             self.state
                 .map_id
-                .and_then(|map_id| opening::max_round(map_id).ok())
+                .and_then(|map_id| self.simulation.document.opening_max_round(map_id).ok())
         });
         let (result, stop_without_next) = evaluate_match_result(
             round,
@@ -620,16 +671,24 @@ impl StateContext {
             red: red_deployed.clone(),
             ..State::default()
         };
-        let layout = mechcore_document::project::project_standalone(
-            opened,
-            &deployed,
-            round,
-            self.state.effective_build(),
-            self.state.map_id,
-            Some(options.seed.unwrap_or(self.state.seed)),
-        )
+        let layout = CompiledCatalog::scope(&self.simulation.document, || {
+            mechcore_document::project::project_standalone(
+                opened,
+                &deployed,
+                round,
+                self.state.effective_build(),
+                self.state.map_id,
+                Some(options.seed.unwrap_or(self.state.seed)),
+            )
+        })
         .map_err(Error::refused)?;
-        let (fought, rec) = simulate_round_fight(layout, round, options.capture_recording, cancel)?;
+        let (fought, rec) = simulate_round_fight(
+            &self.simulation,
+            layout,
+            round,
+            options.capture_recording,
+            cancel,
+        )?;
         Ok((Some(fought), rec))
     }
 
@@ -642,28 +701,30 @@ impl StateContext {
         red_deployed: &SideState,
         fight: Option<&Fight>,
     ) -> Result<[SideState; 2]> {
-        settle_round_sides(
-            &self.catalog.economy,
-            round,
-            fight,
-            |side| {
-                let opened_side = state_of(opened, side);
-                let side_actions = actions_of(actions, side);
-                let stream = self
-                    .opening_side(side)
-                    .and_then(|s| s.seed)
-                    .map(Stream::seeded);
-                Ok((opened_side.clone(), side_actions.to_vec(), stream))
-            },
-            |side| {
-                let deployed_side = match side {
-                    Side::Blue => blue_deployed.clone(),
-                    Side::Red => red_deployed.clone(),
-                };
-                let stream = Stream::from_state(state_of(opened, side).random_state).ok();
-                Ok((deployed_side, stream))
-            },
-        )
+        CompiledCatalog::scope(&self.simulation.document, || {
+            settle_round_sides(
+                &self.simulation.document.economy,
+                round,
+                fight,
+                |side| {
+                    let opened_side = state_of(opened, side);
+                    let side_actions = actions_of(actions, side);
+                    let stream = self
+                        .opening_side(side)
+                        .and_then(|s| s.seed)
+                        .map(Stream::seeded);
+                    Ok((opened_side.clone(), side_actions.to_vec(), stream))
+                },
+                |side| {
+                    let deployed_side = match side {
+                        Side::Blue => blue_deployed.clone(),
+                        Side::Red => red_deployed.clone(),
+                    };
+                    let stream = Stream::from_state(state_of(opened, side).random_state).ok();
+                    Ok((deployed_side, stream))
+                },
+            )
+        })
     }
 
     fn build_next_standalone_state(
@@ -720,7 +781,8 @@ impl StateContext {
                 explicit_shop: [false, false],
             })),
         };
-        next_standalone.validate().map_err(Error::failed)?;
+        CompiledCatalog::scope(&self.simulation.document, || next_standalone.validate())
+            .map_err(Error::failed)?;
         Ok(next_standalone)
     }
 
@@ -742,7 +804,7 @@ impl StateContext {
             next_turn_state.set_reinforce_offers(None);
             return Ok(false);
         };
-        let economy = &self.catalog.economy;
+        let economy = &self.simulation.document.economy;
         let loadout_for = |red: bool| {
             self.state
                 .tech_loadout(red)
@@ -787,8 +849,10 @@ impl StateContext {
             ends_on_actions: false,
             result: None,
         };
-        let dealt = mechcore_document::reinforcement::deal_checkpoint(economy, &stated)
-            .map_err(Error::refused)?;
+        let dealt = CompiledCatalog::scope(&self.simulation.document, || {
+            mechcore_document::reinforcement::deal_checkpoint(economy, &stated)
+        })
+        .map_err(Error::refused)?;
         next_turn_state.set_reinforce_offers(dealt.offers);
         dealt.checkpoint.write_to(next_turn_state);
         Ok(true)
@@ -866,11 +930,31 @@ pub struct AdvanceResult {
 /// and interactive desktop/PvE hosts).
 #[derive(Clone)]
 pub struct MatchGame {
-    catalog: Arc<CompiledCatalog>,
+    simulation: Arc<SimulationCatalog>,
     r#match: Match,
 }
 
 impl MatchGame {
+    /// Deals a new match in memory against an explicit [`SimulationCatalog`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::error::ErrorKind::Refused`] when `seed <= 0`,
+    /// `max_round < 1`, `base_core <= 0`, or the map is unsupported.
+    pub fn new_match_with(
+        simulation: Arc<SimulationCatalog>,
+        seed: Option<i32>,
+        map: Option<i32>,
+        options: MatchOptions,
+    ) -> Result<Self> {
+        let mut draw = seed.map_or_else(Draw::new, |s| Draw(u64::from(s.unsigned_abs())));
+        let seed = seed.unwrap_or_else(|| draw.seed().max(1));
+        if seed <= 0 {
+            return Err(Error::refused("a match requires a positive match seed"));
+        }
+        dealt_game(simulation, seed, map, options, draw)
+    }
+
     /// Deals a new match in memory using random or caller-supplied seed, map,
     /// and rule options.
     ///
@@ -880,12 +964,36 @@ impl MatchGame {
     /// `max_round < 1`, `base_core <= 0`, or the map is unsupported; returns
     /// [`crate::error::ErrorKind::Failed`] if embedded catalog/loadout loading fails.
     pub fn new_match(seed: Option<i32>, map: Option<i32>, options: MatchOptions) -> Result<Self> {
-        let mut draw = seed.map_or_else(Draw::new, |s| Draw(u64::from(s.unsigned_abs())));
-        let seed = seed.unwrap_or_else(|| draw.seed().max(1));
-        if seed <= 0 {
-            return Err(Error::refused("a match requires a positive match seed"));
-        }
-        dealt_game(seed, map, options, draw)
+        let simulation = SimulationCatalog::embedded()
+            .map(Arc::clone)
+            .map_err(|error| Error::failed(error.to_string()))?;
+        Self::new_match_with(simulation, seed, map, options)
+    }
+
+    /// Loads a `kind: match` document from disk and reopens `round` against an
+    /// explicit [`SimulationCatalog`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::error::ErrorKind::Failed`] on I/O error, or
+    /// [`crate::error::ErrorKind::Refused`] if the file is not a valid match
+    /// for this pack, the round does not exist, overrides are invalid, or the
+    /// checkpoint is already finished.
+    pub fn load_match_file_with(
+        simulation: Arc<SimulationCatalog>,
+        path: &Path,
+        round: i32,
+        max_round: Option<i32>,
+        base_core: Option<i32>,
+    ) -> Result<Self> {
+        let bytes = fs::read(path)
+            .map_err(|error| Error::failed(format!("cannot read {}: {error}", path.display())))?;
+        let document = simulation
+            .document
+            .parse_match_yaml(&bytes)
+            .map_err(Error::refused)?
+            .ok_or_else(|| Error::refused(format!("{} is not a match document", path.display())))?;
+        Self::reopen_match_with(simulation, document, round, max_round, base_core)
     }
 
     /// Loads a `kind: match` document from disk and reopens the requested round
@@ -903,23 +1011,22 @@ impl MatchGame {
         max_round: Option<i32>,
         base_core: Option<i32>,
     ) -> Result<Self> {
-        let bytes = fs::read(path)
-            .map_err(|error| Error::failed(format!("cannot read {}: {error}", path.display())))?;
-        let document = mechcore_document::r#match::read(&bytes)
-            .map_err(Error::refused)?
-            .ok_or_else(|| Error::refused(format!("{} is not a match document", path.display())))?;
-        Self::reopen_match(document, round, max_round, base_core)
+        let simulation = SimulationCatalog::embedded()
+            .map(Arc::clone)
+            .map_err(|error| Error::failed(error.to_string()))?;
+        Self::load_match_file_with(simulation, path, round, max_round, base_core)
     }
 
-    /// Reopens an in-memory [`Match`] at `round` with optional `max_round` and
-    /// `base_core` overrides.
+    /// Reopens an in-memory [`Match`] at `round` against an explicit
+    /// [`SimulationCatalog`].
     ///
     /// # Errors
     ///
     /// Returns [`crate::error::ErrorKind::Refused`] when overrides are invalid,
-    /// the build mismatches `GAME_VERSION`, `round` is absent, or the reopened
+    /// the build mismatches the pack, `round` is absent, or the reopened
     /// round is already finished.
-    pub fn reopen_match(
+    pub fn reopen_match_with(
+        simulation: Arc<SimulationCatalog>,
         mut document: Match,
         round: i32,
         max_round: Option<i32>,
@@ -943,7 +1050,27 @@ impl MatchGame {
             document.blue.reactor_core = Some(base_core);
             document.red.reactor_core = Some(base_core);
         }
-        reopen_document(document, round)
+        reopen_document(simulation, document, round)
+    }
+
+    /// Reopens an in-memory [`Match`] at `round` with optional `max_round` and
+    /// `base_core` overrides.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::error::ErrorKind::Refused`] when overrides are invalid,
+    /// the build mismatches `GAME_VERSION`, `round` is absent, or the reopened
+    /// round is already finished.
+    pub fn reopen_match(
+        document: Match,
+        round: i32,
+        max_round: Option<i32>,
+        base_core: Option<i32>,
+    ) -> Result<Self> {
+        let simulation = SimulationCatalog::embedded()
+            .map(Arc::clone)
+            .map_err(|error| Error::failed(error.to_string()))?;
+        Self::reopen_match_with(simulation, document, round, max_round, base_core)
     }
 
     /// Sets both player names and clears historical Elo scores.
@@ -989,7 +1116,10 @@ impl MatchGame {
     ///
     /// Returns [`crate::error::ErrorKind::Failed`] on serialization failure.
     pub fn canonical_yaml(&self) -> Result<String> {
-        mechcore_document::r#match::canonical_yaml(&self.r#match).map_err(Error::failed)
+        self.simulation
+            .document
+            .canonical_match_yaml(&self.r#match)
+            .map_err(Error::failed)
     }
 
     /// Extracts the immutable round opening as a [`StandaloneState`].
@@ -998,7 +1128,10 @@ impl MatchGame {
     ///
     /// Returns [`crate::error::ErrorKind::Failed`] if extraction fails.
     pub fn standalone_opening(&self) -> Result<StandaloneState> {
-        StandaloneState::from_match_round(&self.r#match, self.round()).map_err(Error::failed)
+        CompiledCatalog::scope(&self.simulation.document, || {
+            StandaloneState::from_match_round(&self.r#match, self.round())
+        })
+        .map_err(Error::failed)
     }
 
     /// Builds the pure-JSON `solve` problem payload for the current round opening.
@@ -1007,7 +1140,10 @@ impl MatchGame {
     ///
     /// Returns [`crate::error::ErrorKind::Failed`] on serialization failure.
     pub fn problem_json(&self, ref_id: Option<&str>) -> Result<Value> {
-        problem_json(&self.r#match, self.round(), ref_id).map_err(Error::failed)
+        CompiledCatalog::scope(&self.simulation.document, || {
+            problem_json(&self.r#match, self.round(), ref_id)
+        })
+        .map_err(Error::failed)
     }
 
     /// Publishes both sides' validated answers, settles the round, and opens
@@ -1049,18 +1185,20 @@ impl MatchGame {
             (None, None)
         };
 
-        let [blue, red] = settle_round_sides(
-            &self.catalog.economy,
-            round,
-            fight.as_ref(),
-            |side| {
-                let opened = self.opened(side);
-                let actions = self.committed_actions(side);
-                let stream = self.match_side(side).seed.map(Stream::seeded);
-                Ok((opened, actions, stream))
-            },
-            |side| Ok((self.position(side)?, self.stream(side))),
-        )?;
+        let [blue, red] = CompiledCatalog::scope(&self.simulation.document, || {
+            settle_round_sides(
+                &self.simulation.document.economy,
+                round,
+                fight.as_ref(),
+                |side| {
+                    let opened = self.opened(side);
+                    let actions = self.committed_actions(side);
+                    let stream = self.match_side(side).seed.map(Stream::seeded);
+                    Ok((opened, actions, stream))
+                },
+                |side| Ok((self.position(side)?, self.stream(side))),
+            )
+        })?;
         if self.settle_round_result(round, &blue, &red) {
             return Ok(AdvanceResult {
                 round,
@@ -1130,10 +1268,15 @@ impl MatchGame {
     }
 
     fn deal(&self) -> std::result::Result<mechcore_document::reinforcement::Dealt, String> {
-        let yaml = mechcore_document::r#match::canonical_yaml(&self.r#match)?;
-        let stated = mechcore_document::opening::stated(yaml.as_bytes())?
-            .ok_or("a match in progress is not a match document")?;
-        mechcore_document::reinforcement::deal_checkpoint(&self.catalog.economy, &stated)
+        CompiledCatalog::scope(&self.simulation.document, || {
+            let yaml = mechcore_document::r#match::canonical_yaml(&self.r#match)?;
+            let stated = mechcore_document::opening::stated(yaml.as_bytes())?
+                .ok_or("a match in progress is not a match document")?;
+            mechcore_document::reinforcement::deal_checkpoint(
+                &self.simulation.document.economy,
+                &stated,
+            )
+        })
     }
 
     fn fought_outcome(
@@ -1147,7 +1290,7 @@ impl MatchGame {
             red: self.committed_actions(Side::Red),
         };
         let layout = self.fight_layout(&actions).map_err(Error::failed)?;
-        simulate_round_fight(layout, round, capture_recording, cancel)
+        simulate_round_fight(&self.simulation, layout, round, capture_recording, cancel)
     }
 
     fn fight_layout(&self, actions: &TurnActions) -> std::result::Result<Layout, String> {
@@ -1156,15 +1299,16 @@ impl MatchGame {
             .turns
             .last()
             .ok_or("no deployment round to fight")?;
-        let deployment = document::project_match(
-            &self.catalog.economy,
-            &turn.state,
-            actions,
-            turn.round,
-            self.r#match.map_id,
-            self.r#match.seed,
-        )
-        .map_err(|err| err.reason().to_owned())?;
+        let deployment = CompiledCatalog::scope(&self.simulation.document, || {
+            mechcore_document::project::deployment(
+                &self.simulation.document.economy,
+                &turn.state,
+                actions,
+                turn.round,
+                self.r#match.map_id,
+                self.r#match.seed,
+            )
+        })?;
         Ok(deployment.layout)
     }
 
@@ -1230,13 +1374,15 @@ impl MatchGame {
 
     fn position(&self, side: Side) -> Result<SideState> {
         let actions = self.committed_actions(side);
-        transition::deployed(
-            &self.catalog.economy,
-            &self.opened(side),
-            &actions,
-            side.red(),
-            self.offers(),
-        )
+        CompiledCatalog::scope(&self.simulation.document, || {
+            transition::deployed(
+                &self.simulation.document.economy,
+                &self.opened(side),
+                &actions,
+                side.red(),
+                self.offers(),
+            )
+        })
         .map_err(|unsettled| {
             Error::failed(format!(
                 "a decision this match holds is not settled: {unsettled}"
@@ -1246,21 +1392,28 @@ impl MatchGame {
 }
 
 fn dealt_game(
+    simulation: Arc<SimulationCatalog>,
     seed: i32,
     map: Option<i32>,
     options: MatchOptions,
     mut draw: Draw,
 ) -> Result<MatchGame> {
-    let catalog = Arc::clone(catalog::compiled()?);
+    let catalog = &simulation.document;
     let economy = &catalog.economy;
-    let maps = opening::maps().map_err(Error::failed)?;
+    let maps = catalog.opening_maps();
+    if maps.is_empty() {
+        return Err(Error::refused(format!(
+            "pack {:?} defines no supported opening maps",
+            catalog.pack_id
+        )));
+    }
     let map_id = match map {
         Some(map) => map,
         None => *draw.one(&maps),
     };
     let max_round = match options.max_round {
         Some(value) => value,
-        None => opening::max_round(map_id).map_err(Error::refused)?,
+        None => catalog.opening_max_round(map_id).map_err(Error::refused)?,
     };
     if max_round < 1 {
         return Err(Error::refused(format!(
@@ -1269,20 +1422,25 @@ fn dealt_game(
     }
     let base_core = match options.base_core {
         Some(value) => value,
-        None => opening::reactor_core(map_id, 0).map_err(Error::refused)?,
+        None => catalog
+            .opening_reactor_core(map_id, 0)
+            .map_err(Error::refused)?,
     };
     if base_core <= 0 {
         return Err(Error::refused(format!(
             "match base_core must be > 0, not {base_core}"
         )));
     }
-    let dealt = opening::predict(economy, seed, map_id).map_err(Error::refused)?;
-    let loadout = if options.full_tech_loadout {
+    let dealt = CompiledCatalog::scope(catalog, || opening::predict(economy, seed, map_id))
+        .map_err(Error::refused)?;
+    let loadout = if options.full_tech_loadout || catalog.pack_id != "mechabellum" {
         economy.unit_technologies()
     } else {
-        mechcore_document::names::loadout::deserialize(yaml_serde::Deserializer::from_str(
-            DEFAULT_LOADOUT_YAML,
-        ))
+        CompiledCatalog::scope(catalog, || {
+            mechcore_document::names::loadout::deserialize(yaml_serde::Deserializer::from_str(
+                DEFAULT_LOADOUT_YAML,
+            ))
+        })
         .map_err(|error| Error::failed(format!("cannot read the default loadout: {error}")))?
     };
     let mut side =
@@ -1304,7 +1462,7 @@ fn dealt_game(
         max_round,
         result: None,
         has_opening: true,
-        game_build: catalog::game_build().to_owned(),
+        game_build: catalog.build.clone(),
         map_id,
         seed,
         blue: side(
@@ -1315,10 +1473,17 @@ fn dealt_game(
         red: side("red".to_owned(), &dealt.deal.red, &dealt.constructions.red),
         turns: Vec::new(),
     };
-    Ok(MatchGame { catalog, r#match })
+    Ok(MatchGame {
+        simulation,
+        r#match,
+    })
 }
 
-fn reopen_document(mut document: Match, round: i32) -> Result<MatchGame> {
+fn reopen_document(
+    simulation: Arc<SimulationCatalog>,
+    mut document: Match,
+    round: i32,
+) -> Result<MatchGame> {
     document.result = None;
     if round == 0 && document.has_opening {
         document.turns.clear();
@@ -1333,10 +1498,12 @@ fn reopen_document(mut document: Match, round: i32) -> Result<MatchGame> {
         document.turns.truncate(index + 1);
         document.turns[index].actions = TurnActions::default();
     }
-    catalog::require_current_build(Some(&document.game_build))?;
-    let catalog = Arc::clone(catalog::compiled()?);
+    simulation
+        .document
+        .require_build(Some(&document.game_build))
+        .map_err(Error::refused)?;
     let game = MatchGame {
-        catalog,
+        simulation,
         r#match: document,
     };
     let current_round = game.round();
@@ -1386,6 +1553,7 @@ fn conceded_advance(
 }
 
 fn simulate_round_fight(
+    simulation: &SimulationCatalog,
     layout: Layout,
     round: i32,
     capture_recording: bool,
@@ -1404,15 +1572,20 @@ fn simulate_round_fight(
         out
     };
     if capture_recording {
-        let (_, recording) =
-            simulate::simulate_recording(&layout, None, Parallelism::Serial, cancel)
-                .map_err(map_err)?;
-        let fought = outcome::read(&recording)
+        let (_, recording) = simulate::simulate_recording_with(
+            simulation,
+            &layout,
+            None,
+            Parallelism::Serial,
+            cancel,
+        )
+        .map_err(map_err)?;
+        let fought = outcome::read_with(&simulation.document, &recording)
             .and_then(outcome::Reading::fight)
             .map_err(map_err)?;
         Ok((fought, Some(recording)))
     } else {
-        let fought = simulate::fight_outcome(layout, cancel).map_err(map_err)?;
+        let fought = simulate::fight_outcome_with(simulation, layout, cancel).map_err(map_err)?;
         Ok((fought, None))
     }
 }

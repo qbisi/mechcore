@@ -5,8 +5,9 @@
 //! so there is no `--backend` flag and no simulator path.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use mechcore_document::DocumentKind;
+use mechcore_document::{CompiledCatalog, DocumentKind};
 use serde::Serialize;
 
 use crate::cli::{Args, Failure, Format, Outcome, Verdict};
@@ -151,9 +152,10 @@ fn validate(request: &Request, from: DocumentKind) -> Result<(), Failure> {
 }
 
 fn in_game(request: &Request, from: DocumentKind, bytes: &[u8], level: u8) -> Outcome {
+    let catalog = crate::pack::load_catalog().map_err(Failure::failed)?;
     if request.to == Target::Mcfr {
         return crate::game::record_attached(
-            recorded(request, from, bytes, request.output.clone())?,
+            recorded(&catalog, request, from, bytes, request.output.clone())?,
             request.force,
             level,
         );
@@ -161,14 +163,15 @@ fn in_game(request: &Request, from: DocumentKind, bytes: &[u8], level: u8) -> Ou
     let directory = tempfile::tempdir()
         .map_err(|error| Failure::failed(format!("cannot stage the recording: {error}")))?;
     let staged = directory.path().join("recording.mcfr");
-    let record = recorded(request, from, bytes, staged.clone())?;
+    let record = recorded(&catalog, request, from, bytes, staged.clone())?;
     crate::game::with_game(level, async |session| record.run(session, true).await)??;
     let fight = if request.expanded {
-        crate::outcome::fight_expanded(&staged)?
+        crate::outcome::fight_expanded_with(&catalog, &staged)?
     } else {
-        crate::outcome::fight(&staged)?
+        crate::outcome::fight_with(&catalog, &staged)?
     };
     write_fight(
+        &catalog,
         fight,
         &request.output,
         request.expanded,
@@ -178,14 +181,17 @@ fn in_game(request: &Request, from: DocumentKind, bytes: &[u8], level: u8) -> Ou
 }
 
 fn recorded(
+    catalog: &Arc<CompiledCatalog>,
     request: &Request,
     from: DocumentKind,
     bytes: &[u8],
     output: PathBuf,
 ) -> Result<crate::game::Record, Failure> {
     if from == DocumentKind::Grbr {
-        let selected = mechcore_document::record::select_round(bytes, request.round)
-            .map_err(Failure::refused)?;
+        let selected = CompiledCatalog::scope(catalog, || {
+            mechcore_document::record::select_round(bytes, request.round)
+        })
+        .map_err(Failure::refused)?;
         let grbr = std::fs::canonicalize(&request.input).map_err(|error| {
             Failure::refused(format!("cannot read {}: {error}", request.input.display()))
         })?;
@@ -196,12 +202,14 @@ fn recorded(
             instrument: request.instrument.clone(),
         });
     }
-    let projected = mechcore_document::project::layout_from_document(from, bytes, request.round)
-        .map_err(Failure::refused)?;
+    let projected = CompiledCatalog::scope(catalog, || {
+        mechcore_document::project::layout_from_document(from, bytes, request.round)
+    })
+    .map_err(Failure::refused)?;
     for warning in &projected.warnings {
         eprintln!("warning: {warning}");
     }
-    let layout = serde_json::to_value(projected.layout)
+    let layout = CompiledCatalog::scope(catalog, || serde_json::to_value(projected.layout))
         .map_err(|error| Failure::failed(format!("cannot write the projected layout: {error}")))?;
     Ok(crate::game::Record::Layout {
         layout,
@@ -220,6 +228,7 @@ struct FightCaptureReport<'a> {
 }
 
 fn write_fight(
+    catalog: &Arc<CompiledCatalog>,
     fight: mechcore_document::Fight,
     output: &Path,
     expanded: bool,
@@ -232,7 +241,8 @@ fn write_fight(
     } else {
         mechcore_document::r#match::MatchFormat::Compact
     };
-    let yaml = mechcore_document::fight::canonical_yaml_with(fight, doc_format)
+    let yaml = catalog
+        .canonical_fight_yaml_with(fight, doc_format)
         .map_err(Failure::failed)?;
     std::fs::write(output, &yaml)
         .map_err(|error| Failure::failed(format!("cannot write {}: {error}", output.display())))?;
@@ -260,17 +270,21 @@ mod tests {
 
     #[test]
     fn the_game_keeps_native_replays_even_when_projection_refuses_their_commands() {
-        let plan = mechcore_document::compile(&serde_json::json!({
-            "kind": "layout", "round": 2, "seed": 7,
-            "blue": {"units": [{"name": "marksman", "index": 0,
-                "position": {"x": 0, "y": -50}, "source": "joined"}]},
-            "red": {"units": [{"name": "arclight", "index": 0,
-                "position": {"x": 0, "y": -50}}]}
-        }))
+        let catalog = crate::pack::load_catalog().unwrap();
+        let plan = CompiledCatalog::scope(&catalog, || {
+            mechcore_document::compile(&serde_json::json!({
+                "kind": "layout", "round": 2, "seed": 7,
+                "blue": {"units": [{"name": "marksman", "index": 0,
+                    "position": {"x": 0, "y": -50}, "source": "joined"}]},
+                "red": {"units": [{"name": "arclight", "index": 0,
+                    "position": {"x": 0, "y": -50}}]}
+            }))
+        })
         .unwrap();
-        let mut bytes =
-            mechcore_document::layout_replay::layout_replay(&plan, mechcore_document::game_build())
-                .unwrap();
+        let mut bytes = CompiledCatalog::scope(&catalog, || {
+            mechcore_document::layout_replay::layout_replay(&plan, &catalog.build)
+        })
+        .unwrap();
         let at = bytes
             .windows(11)
             .position(|entry| entry == b"MAD_AddUnit")
@@ -289,8 +303,17 @@ mod tests {
             format: None,
             instrument: Vec::new(),
         };
+        let catalog = crate::pack::load_catalog().unwrap();
         let output = PathBuf::from("native.mcfr");
-        match recorded(&request, DocumentKind::Grbr, &bytes, output.clone()).unwrap() {
+        match recorded(
+            &catalog,
+            &request,
+            DocumentKind::Grbr,
+            &bytes,
+            output.clone(),
+        )
+        .unwrap()
+        {
             crate::game::Record::Replay {
                 grbr,
                 round,

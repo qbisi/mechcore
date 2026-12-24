@@ -18,6 +18,7 @@
 set -eu
 cd "$(dirname "$0")/../.."
 bin=${MECHCORE:-target/release/mechcore}
+pack=${MECHCORE_PACK:-packs/mechabellum}
 jobs=${JOBS:-$(getconf _NPROCESSORS_ONLN)}
 case "$jobs" in
     ''|*[!0-9]*) echo 'JOBS must be a positive integer' >&2; exit 2 ;;
@@ -31,7 +32,8 @@ mkdir -p "$report_root"
 report_root=$(cd "$report_root" && pwd)
 fixture_reports=$(mktemp -d "$report_root/run.XXXXXX")
 fixture_bin=$bin
-export fixture_bin fixture_reports
+fixture_pack=$pack
+export fixture_bin fixture_pack fixture_reports
 git ls-files -z 'tests/*.yaml' > "$fixture_reports/fixtures.paths"
 tr '\000' '\n' < "$fixture_reports/fixtures.paths" > "$fixture_reports/fixtures.txt"
 if [ ! -s "$fixture_reports/fixtures.txt" ]; then
@@ -49,7 +51,7 @@ xargs -0 -P "$jobs" -n 1 sh -c '
     report="$fixture_reports/$fixture"
     mkdir -p "$(dirname "$report")"
     status=0
-    "$fixture_bin" verify "$fixture" > "$report.json" 2> "$report.stderr" || status=$?
+    "$fixture_bin" --pack "$fixture_pack" verify "$fixture" > "$report.json" 2> "$report.stderr" || status=$?
     printf "%s\n" "$status" > "$report.status"
 ' fixture-worker < "$fixture_reports/fixtures.paths" || workers_status=$?
 

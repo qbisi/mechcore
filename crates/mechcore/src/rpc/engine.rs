@@ -13,6 +13,7 @@ use mechcore_document::{
     r#match::{Action, Match, MatchFormat, State, TurnActions},
     standalone::StandaloneState,
 };
+use mechcore_engine::MechEngine;
 pub(crate) use mechcore_engine::StateContext;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -40,6 +41,7 @@ fn engine_rpc_error(operation: &str, error: mechcore_engine::Error) -> RpcError 
 
 /// Resolves `{"state": <object>}` or `{"ref": "<string>"}`, enforcing strict exclusivity.
 fn resolve_context(
+    engine: &Arc<MechEngine>,
     context: Value,
     refs: &RefStore,
     operation: &str,
@@ -68,7 +70,8 @@ fn resolve_context(
                     ),
                 ));
             }
-            StateContext::from_json_state(&state_obj)
+            engine
+                .state_context_from_json(&state_obj)
                 .map(Arc::new)
                 .map_err(|e| engine_rpc_error(operation, e))
         }
@@ -142,7 +145,11 @@ impl ConvertTarget {
 }
 
 /// Executes stateless `convert` (`state`, `layout`, `fight`, or `match` -> JSON).
-pub(crate) fn run_convert(params: Option<Value>, cancel: &AtomicBool) -> Result<Value, RpcError> {
+pub(crate) fn run_convert(
+    engine: &Arc<MechEngine>,
+    params: Option<Value>,
+    cancel: &AtomicBool,
+) -> Result<Value, RpcError> {
     if cancel.load(Ordering::Relaxed) {
         return Err(RpcError::cancelled("convert"));
     }
@@ -170,10 +177,10 @@ pub(crate) fn run_convert(params: Option<Value>, cancel: &AtomicBool) -> Result<
     };
 
     let (source_kind, converted) = match target {
-        ConvertTarget::State => convert_to_state(&params, format, cancel)?,
-        ConvertTarget::Layout => convert_to_layout(&params, format, cancel)?,
-        ConvertTarget::Fight => convert_to_fight(&params, format)?,
-        ConvertTarget::Match => convert_to_match(&params, cancel)?,
+        ConvertTarget::State => convert_to_state(engine, &params, format, cancel)?,
+        ConvertTarget::Layout => convert_to_layout(engine, &params, format, cancel)?,
+        ConvertTarget::Fight => convert_to_fight(engine, &params, format)?,
+        ConvertTarget::Match => convert_to_match(engine, &params, cancel)?,
     };
 
     Ok(json!({
@@ -183,6 +190,7 @@ pub(crate) fn run_convert(params: Option<Value>, cancel: &AtomicBool) -> Result<
 }
 
 fn convert_to_state(
+    engine: &Arc<MechEngine>,
     params: &ConvertParams,
     format: MatchFormat,
     cancel: &AtomicBool,
@@ -196,9 +204,14 @@ fn convert_to_state(
                 ));
             }
             reject_match_only_opts(params.round, params.apply_actions)?;
-            let standalone = StandaloneState::from_json_value(&params.input)
+            let standalone = engine
+                .catalog()
+                .parse_standalone_state_json(&params.input)
                 .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?;
-            Ok(("state", convert_standalone_state(&standalone, format)?))
+            Ok((
+                "state",
+                convert_standalone_state(engine, &standalone, format)?,
+            ))
         }
         Value::String(text) => {
             let bytes = text.as_bytes();
@@ -207,12 +220,18 @@ fn convert_to_state(
             match kind {
                 Kind::State => {
                     reject_match_only_opts(params.round, params.apply_actions)?;
-                    let standalone = StandaloneState::from_yaml_bytes(bytes)
+                    let standalone = engine
+                        .catalog()
+                        .parse_standalone_state_yaml(bytes)
                         .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?;
-                    Ok(("state", convert_standalone_state(&standalone, format)?))
+                    Ok((
+                        "state",
+                        convert_standalone_state(engine, &standalone, format)?,
+                    ))
                 }
                 Kind::Match => {
                     let json_state = convert_match_to_state(
+                        engine,
                         bytes,
                         params.round,
                         params.apply_actions.unwrap_or(false),
@@ -238,6 +257,7 @@ fn convert_to_state(
 }
 
 fn convert_to_layout(
+    engine: &Arc<MechEngine>,
     params: &ConvertParams,
     format: MatchFormat,
     cancel: &AtomicBool,
@@ -261,11 +281,15 @@ fn convert_to_layout(
             match obj.get("kind").and_then(Value::as_str) {
                 Some("layout") => (
                     "layout",
-                    mechcore_document::parse_yaml(&bytes)
+                    engine
+                        .catalog()
+                        .parse_layout_yaml(&bytes)
                         .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?,
                 ),
                 Some("fight") => {
-                    let fight = mechcore_document::fight::parse_yaml(&bytes)
+                    let fight = engine
+                        .catalog()
+                        .parse_fight_yaml(&bytes)
                         .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?;
                     ("fight", mechcore_document::fight::project(&fight))
                 }
@@ -290,11 +314,15 @@ fn convert_to_layout(
             match kind {
                 Kind::Layout => (
                     "layout",
-                    mechcore_document::parse_yaml(bytes)
+                    engine
+                        .catalog()
+                        .parse_layout_yaml(bytes)
                         .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?,
                 ),
                 Kind::Fight => {
-                    let fight = mechcore_document::fight::parse_yaml(bytes)
+                    let fight = engine
+                        .catalog()
+                        .parse_fight_yaml(bytes)
                         .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?;
                     ("fight", mechcore_document::fight::project(&fight))
                 }
@@ -304,9 +332,11 @@ fn convert_to_layout(
                     }
                     let stated_build = mechcore_document::migrate::peek_build(bytes)
                         .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?;
-                    mechcore_document::economy::require_current_build(stated_build.as_deref())
+                    engine
+                        .catalog()
+                        .require_build(stated_build.as_deref())
                         .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?;
-                    let layout = crate::convert::match_layout(bytes, params.round)
+                    let layout = crate::convert::match_layout(engine, bytes, params.round)
                         .map_err(|f| RpcError::from_failure("convert", f))?;
                     ("match", layout)
                 }
@@ -328,12 +358,14 @@ fn convert_to_layout(
             ));
         }
     };
-    let value = mechcore_document::layout::to_json_value(layout, format)
+    let value = engine
+        .scope(|| mechcore_document::layout::to_json_value(layout, format))
         .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?;
     Ok((source_kind, value))
 }
 
 fn convert_to_fight(
+    engine: &Arc<MechEngine>,
     params: &ConvertParams,
     format: MatchFormat,
 ) -> Result<(&'static str, Value), RpcError> {
@@ -353,7 +385,9 @@ fn convert_to_fight(
             }
             let bytes = serde_json::to_vec(&params.input)
                 .map_err(|e| RpcError::from_failure("convert", Failure::failed(e.to_string())))?;
-            mechcore_document::fight::parse_yaml(&bytes)
+            engine
+                .catalog()
+                .parse_fight_yaml(&bytes)
                 .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?
         }
         Value::String(text) => {
@@ -369,7 +403,9 @@ fn convert_to_fight(
                     )),
                 ));
             }
-            mechcore_document::fight::parse_yaml(bytes)
+            engine
+                .catalog()
+                .parse_fight_yaml(bytes)
                 .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?
         }
         _ => {
@@ -379,12 +415,15 @@ fn convert_to_fight(
             ));
         }
     };
-    let value = mechcore_document::fight::to_json_value(fight, format)
+    let value = engine
+        .catalog()
+        .fight_to_json_value(fight, format)
         .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?;
     Ok(("fight", value))
 }
 
 fn convert_to_match(
+    engine: &Arc<MechEngine>,
     params: &ConvertParams,
     cancel: &AtomicBool,
 ) -> Result<(&'static str, Value), RpcError> {
@@ -426,7 +465,9 @@ fn convert_to_match(
         .header
         .get("build")
         .and_then(yaml_serde::Value::as_str);
-    mechcore_document::economy::require_current_build(stated_build)
+    engine
+        .catalog()
+        .require_build(stated_build)
         .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?;
 
     let header = yaml_to_json(segments.header)
@@ -526,15 +567,17 @@ fn reject_match_only_opts(round: Option<i32>, apply_actions: Option<bool>) -> Re
 }
 
 fn convert_standalone_state(
+    engine: &Arc<MechEngine>,
     standalone: &StandaloneState,
     format: MatchFormat,
 ) -> Result<Value, RpcError> {
-    standalone
-        .to_json_value(format, false)
+    engine
+        .scope(|| standalone.to_json_value(format, false))
         .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))
 }
 
 fn convert_match_to_state(
+    engine: &Arc<MechEngine>,
     bytes: &[u8],
     requested_round: Option<i32>,
     apply_actions: bool,
@@ -549,7 +592,9 @@ fn convert_match_to_state(
     if cancel.load(Ordering::Relaxed) {
         return Err(RpcError::cancelled("convert"));
     }
-    let game = mechcore_document::r#match::read(bytes)
+    let game = engine
+        .catalog()
+        .parse_match_yaml(bytes)
         .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?
         .ok_or_else(|| {
             RpcError::from_failure("convert", Failure::refused("input is not a match document"))
@@ -574,12 +619,13 @@ fn convert_match_to_state(
         }
     };
 
-    let standalone = StandaloneState::from_match_round(&game, target_round)
+    let standalone = engine
+        .scope(|| StandaloneState::from_match_round(&game, target_round))
         .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))?;
 
     if !apply_actions {
-        return standalone
-            .to_json_value(format, false)
+        return engine
+            .scope(|| standalone.to_json_value(format, false))
             .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)));
     }
 
@@ -609,10 +655,11 @@ fn convert_match_to_state(
         ));
     }
 
-    apply_match_round_actions(&game, target_round, standalone, format, cancel)
+    apply_match_round_actions(engine, &game, target_round, standalone, format, cancel)
 }
 
 fn apply_match_round_actions(
+    engine: &Arc<MechEngine>,
     game: &Match,
     target_round: i32,
     standalone: StandaloneState,
@@ -620,8 +667,9 @@ fn apply_match_round_actions(
     cancel: &AtomicBool,
 ) -> Result<Value, RpcError> {
     let turn_actions = extract_match_round_actions(game, target_round)?;
-    let ctx =
-        StateContext::from_standalone(standalone).map_err(|e| engine_rpc_error("convert", e))?;
+    let ctx = engine
+        .state_context(standalone)
+        .map_err(|e| engine_rpc_error("convert", e))?;
     let (blue_state, _) = ctx
         .step_side_actions(Side::Blue, &turn_actions.blue, cancel)
         .map_err(|e| engine_rpc_error("convert", e))?;
@@ -643,8 +691,8 @@ fn apply_match_round_actions(
         .map_err(|e| engine_rpc_error("convert", e))?;
 
     let deployed = ctx.with_updated_sides(Some(blue_state), Some(red_state), [true, true]);
-    deployed
-        .to_json_value(format, false)
+    engine
+        .scope(|| deployed.to_json_value(format, false))
         .map_err(|e| RpcError::from_failure("convert", Failure::refused(e)))
 }
 
@@ -694,6 +742,7 @@ struct ActActions {
 
 /// Executes stateless `act` dry-run validation & deployment transition.
 pub(crate) fn run_act(
+    engine: &Arc<MechEngine>,
     params: Option<Value>,
     refs: &RefStore,
     cancel: &AtomicBool,
@@ -709,7 +758,7 @@ pub(crate) fn run_act(
     };
     let params: ActParams = serde_json::from_value(params_val)
         .map_err(|e| RpcError::invalid_params("act", Failure::usage(e.to_string())))?;
-    let ctx = resolve_context(params.context, refs, "act")?;
+    let ctx = resolve_context(engine, params.context, refs, "act")?;
     if cancel.load(Ordering::Relaxed) {
         return Err(RpcError::cancelled("act"));
     }
@@ -771,8 +820,8 @@ pub(crate) fn run_act(
     } else {
         MatchFormat::Compact
     };
-    let state_json = next
-        .to_json_value(format, true)
+    let state_json = engine
+        .scope(|| next.to_json_value(format, true))
         .map_err(|e| RpcError::from_failure("act", Failure::refused(e)))?;
 
     Ok(json!({ "state": state_json }))
@@ -801,6 +850,7 @@ struct SimActions {
 
 /// Executes stateless `simulate` (including tick-0 `preview` and limited battle observation).
 pub(crate) fn run_simulate(
+    engine: &Arc<MechEngine>,
     params: Option<Value>,
     refs: &RefStore,
     cancel: &AtomicBool,
@@ -831,7 +881,7 @@ pub(crate) fn run_simulate(
     let plan = mechcore_engine::ObservationPlan::parse(params.until, params.collect)
         .map_err(|e| RpcError::invalid_params("simulate", Failure::usage(e)))?;
 
-    let ctx = resolve_context(params.context, refs, "simulate")?;
+    let ctx = resolve_context(engine, params.context, refs, "simulate")?;
     if cancel.load(Ordering::Relaxed) {
         return Err(RpcError::cancelled("simulate"));
     }
@@ -882,19 +932,22 @@ pub(crate) fn run_simulate(
         red: red_state,
         ..State::default()
     };
-    let layout = mechcore_document::project::project_standalone(
-        &opening,
-        &deployed,
-        ctx.round(),
-        ctx.state.effective_build(),
-        ctx.state.map_id,
-        Some(seed),
-    )
-    .map_err(|e| RpcError::from_failure("simulate", Failure::refused(e)))?;
+    let layout = engine
+        .scope(|| {
+            mechcore_document::project::project_standalone(
+                &opening,
+                &deployed,
+                ctx.round(),
+                ctx.state.effective_build(),
+                ctx.state.map_id,
+                Some(seed),
+            )
+        })
+        .map_err(|e| RpcError::from_failure("simulate", Failure::refused(e)))?;
 
-    let observation =
-        mechcore_engine::simulate_observed(layout, is_tick_zero, plan, cancel, parallelism)
-            .map_err(|e| engine_rpc_error("simulate", e))?;
+    let observation = engine
+        .simulate_observed(layout, is_tick_zero, plan, cancel, parallelism)
+        .map_err(|e| engine_rpc_error("simulate", e))?;
 
     let mut response = json!({
         "tick": observation.tick,
@@ -934,13 +987,16 @@ impl ComputeJob {
 
     fn execute(
         self,
+        engine: &Arc<MechEngine>,
         cancel: &AtomicBool,
         parallelism: mechcore_engine::Parallelism,
     ) -> Result<Value, RpcError> {
         match self {
-            Self::Convert { params } => run_convert(params, cancel),
-            Self::Act { params, refs } => run_act(params, &refs, cancel),
-            Self::Simulate { params, refs } => run_simulate(params, &refs, cancel, parallelism),
+            Self::Convert { params } => run_convert(engine, params, cancel),
+            Self::Act { params, refs } => run_act(engine, params, &refs, cancel),
+            Self::Simulate { params, refs } => {
+                run_simulate(engine, params, &refs, cancel, parallelism)
+            }
         }
     }
 }
@@ -964,6 +1020,7 @@ struct InFlight {
 /// inter-fight concurrency and intra-fight work-stealing never oversubscribe CPU cores.
 #[derive(Clone)]
 pub(crate) struct ComputeRuntime {
+    engine: Arc<MechEngine>,
     max_threads: usize,
     slots: Arc<Semaphore>,
     pool: Arc<rayon::ThreadPool>,
@@ -971,7 +1028,7 @@ pub(crate) struct ComputeRuntime {
 }
 
 impl ComputeRuntime {
-    pub(crate) fn new(parallel: usize) -> Self {
+    pub(crate) fn new(parallel: usize, engine: Arc<MechEngine>) -> Self {
         let max_threads = parallel.max(1);
         let pool = rayon::ThreadPoolBuilder::new()
             .num_threads(max_threads)
@@ -979,11 +1036,16 @@ impl ComputeRuntime {
             .build()
             .expect("building mechcore compute rayon thread pool");
         Self {
+            engine,
             max_threads,
             slots: Arc::new(Semaphore::new(max_threads)),
             pool: Arc::new(pool),
             active_jobs: Arc::new(AtomicUsize::new(0)),
         }
+    }
+
+    pub(crate) fn engine(&self) -> &Arc<MechEngine> {
+        &self.engine
     }
 
     fn parallelism(&self) -> mechcore_engine::Parallelism {
@@ -1023,9 +1085,9 @@ pub(crate) struct ComputePool {
 }
 
 impl ComputePool {
-    pub(crate) fn new(parallel: usize) -> Self {
+    pub(crate) fn new(parallel: usize, engine: Arc<MechEngine>) -> Self {
         let cap = parallel.max(1);
-        Self::with_runtime(cap, ComputeRuntime::new(cap))
+        Self::with_runtime(cap, ComputeRuntime::new(cap, engine))
     }
 
     pub(crate) fn with_runtime(parallel: usize, runtime: ComputeRuntime) -> Self {
@@ -1036,6 +1098,10 @@ impl ComputePool {
             running: JoinSet::new(),
             in_flight: HashMap::new(),
         }
+    }
+
+    pub(crate) fn engine(&self) -> &Arc<MechEngine> {
+        self.runtime.engine()
     }
 
     pub(crate) fn is_idle(&self) -> bool {
@@ -1154,11 +1220,12 @@ impl ComputePool {
                 let cancel_exec = Arc::clone(&cancel);
                 let parallelism = runtime.parallelism();
                 let active_jobs = Arc::clone(&runtime.active_jobs);
+                let engine = Arc::clone(&runtime.engine);
                 let (tx, rx) = oneshot::channel();
                 runtime.pool.spawn(move || {
                     let _permit = permit;
                     let _active = ActiveJobGuard::enter(&active_jobs);
-                    let res = job.execute(&cancel_exec, parallelism);
+                    let res = job.execute(&engine, &cancel_exec, parallelism);
                     let out = if cancel_exec.load(Ordering::Relaxed) {
                         Err(RpcError::cancelled(operation))
                     } else {

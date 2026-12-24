@@ -8,8 +8,17 @@ use std::{
     process::{Command, Output},
 };
 
+fn mechcore_cmd() -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_mechcore"));
+    cmd.env(
+        "MECHCORE_PACK",
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs/mechabellum"),
+    );
+    cmd
+}
+
 fn run(input: &Path, to: &str, output: Option<&Path>, options: &[&str]) -> Output {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_mechcore"));
+    let mut command = mechcore_cmd();
     command.arg("convert").arg(input).args(["--to", to]);
     if let Some(output) = output {
         command.arg(output);
@@ -278,7 +287,7 @@ while True:
         )
         .unwrap();
     }
-    let out = Command::new(env!("CARGO_BIN_EXE_mechcore"))
+    let out = mechcore_cmd()
         .current_dir(dir)
         .args([
             "arena",
@@ -440,7 +449,7 @@ fn repeated_reinforcement_and_paid_upgrade_order_on_grbr_conversion() {
             .blue
     };
     let format_write = |p: &Path| {
-        let out = Command::new(env!("CARGO_BIN_EXE_mechcore"))
+        let out = mechcore_cmd()
             .args(["format", p.to_str().unwrap(), "--write"])
             .output()
             .unwrap();
