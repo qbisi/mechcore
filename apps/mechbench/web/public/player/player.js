@@ -141,14 +141,14 @@
     // Register optional host custom VFX presets & rigs referenced by private player manifests.
     // Unregistered `custom:*` presets from third-party packs silently degrade to their mandatory `fallback`.
     visualRegistry.registerCustomRig('custom:mechabellum/burrowing_worm', { underground: true });
-    visualRegistry.registerCustomVfx('custom:mechabellum/arc_splash', (x, z, age, seed, radius) => {
-      arcSplash(x, z, age, seed, radius);
+    visualRegistry.registerCustomVfx('custom:mechabellum/arc_splash', (x, z, age, seed, radius, y = 0) => {
+      arcSplash(x, z, age, seed, radius, y);
     });
-    visualRegistry.registerCustomVfx('custom:mechabellum/lance_thrust', (x, z, age, seed, params) => {
-      drawLanceThrust(x, z, age, seed, params);
+    visualRegistry.registerCustomVfx('custom:mechabellum/lance_thrust', (x, z, age, seed, params, heading = null, y = 0) => {
+      drawLanceThrust(x, z, age, seed, params, heading, y);
     });
-    visualRegistry.registerCustomVfx('custom:mechabellum/sandworm_bite', (x, z, age, seed, params) => {
-      drawSandwormBite(x, z, age, seed, params);
+    visualRegistry.registerCustomVfx('custom:mechabellum/sandworm_bite', (x, z, age, seed, params, heading = null, y = 0) => {
+      drawSandwormBite(x, z, age, seed, params, heading, y);
     });
     visualRegistry.registerCustomVfx('custom:mechabellum/whirlwind_blades', (x, z, radius, age, seed, params) => {
       whirlwind(x, z, radius, age, seed, params);
@@ -858,14 +858,19 @@
       ? body
       : (mount.frame === 'weapon' && weaponRot != null ? weaponRot : turret);
     const tip = rotateLocal(mount.tip, tipHeading);
-    if (!mount.pivot || (mount.pivot[0] === 0 && mount.pivot[1] === 0)) return tip;
-    const piv = rotateLocal(mount.pivot, body);
-    return { x: piv.x + tip.x, z: piv.z + tip.z };
+    const y = Number.isFinite(mount.height) ? mount.height : 0;
+    if (!mount.pivot || (mount.pivot[0] === 0 && mount.pivot[1] === 0)) {
+      return { x: tip.x, z: tip.z, y };
+    }
+    const pivHeading = mount.pivotFrame === 'turret' ? turret : body;
+    const piv = rotateLocal(mount.pivot, pivHeading);
+    return { x: piv.x + tip.x, z: piv.z + tip.z, y };
   }
   // A projectile's position, drawn from its muzzle: its recorded flight
   // carried out by its muzzle's offset in proportion to how far it has yet
-  // to fly.
-  function projectileAt(p, tau, nozzle = 0) {
+  // to fly. In 3D mode (`lift3d`), also elevates launch `y` to the 3D barrel
+  // height and smoothly converges to target altitude.
+  function projectileAt(p, tau, nozzle = 0, lift3d = Boolean(camera)) {
     if (!p.mounts || !p.by || (p.by.what !== 'unit' && p.by.what !== 'building')) return flownAt(p, tau);
     if (tau === p.gone?.tick) return { x: p.gone.x / 100, y: p.gone.y / 100, z: p.gone.z / 100 };
     if (!p.launch) {
@@ -875,14 +880,21 @@
         const clamped = sp ? Math.min(Math.max(launchTick, sp.from), sp.to) : launchTick;
         const state = sp ? unitAt(p.by, clamped) : null;
         if (!state) return flownAt(p, tau);
+        const liveMode = unitMode(p.by, state, clamped).mode;
+        const liveMounts = Sprites.weaponMuzzles(
+          p.by.kind, p.skillKey, p.weaponIndex, p.skillSlot, p.fireIndex, liveMode,
+        );
+        if (liveMounts) p.mounts = liveMounts;
         const weaponRot = weaponRotationAt(sp, p.weaponIndex, p.skillSlot, clamped);
         p.launch = { x: state.x, y: state.y, z: state.z };
+        p.launchHeading = weaponRot ?? state.turret ?? state.body;
         p.offsets = p.mounts.map((mount) => muzzleWorldOffset(mount, state.body, state.turret, weaponRot));
       } else {
         const b = p.by;
         const clamped = Math.min(Math.max(launchTick, b.from), b.to);
         const turret = buildingTurret(b, clamped, p.weaponIndex);
         p.launch = { x: b.x, y: p.Y[0], z: b.z };
+        p.launchHeading = turret;
         p.offsets = p.mounts.map((mount) => muzzleWorldOffset(mount, b.rest, turret, turret));
       }
       const last = p.n - 1;
@@ -892,9 +904,17 @@
     const at = flownAt(p, tau);
     if (!at) return null;
     const remaining = p.span > 0 ? Math.min(1, Math.hypot(p.end.x - at.x, p.end.z - at.z) / p.span) : 0;
-    const k = remaining * (p.by.what === 'unit' ? unitScale(p.by, p.fired - 1) : 1);
+    const scale = p.by.what === 'unit' ? unitScale(p.by, p.fired - 1) : 1;
     const offset = p.offsets[nozzle] || p.offsets[0];
-    return { x: at.x + offset.x * k, y: at.y, z: at.z + offset.z * k };
+    // Prevent point-blank shots (span < muzzle forward reach) from spawning past the target and flying backwards.
+    let xyScale = scale;
+    if (p.span > 1e-4) {
+      const fwd = ((p.end.x - p.launch.x) * offset.x + (p.end.z - p.launch.z) * offset.z) / p.span;
+      if (fwd * xyScale > p.span * 0.85) xyScale = (p.span * 0.85) / fwd;
+    }
+    const k = remaining * xyScale;
+    const ky = lift3d ? remaining * scale : 0;
+    return { x: at.x + offset.x * k, y: at.y + offset.y * ky, z: at.z + offset.z * k };
   }
   // A projectile's recorded position, from the muzzle one tick before its
   // first recorded place to where it was removed.
@@ -1490,6 +1510,7 @@
       ctx.beginPath();
       ctx.ellipse(1.0, 1.4, b.width * 0.5, b.depth * 0.5, 0, 0, Math.PI * 2);
       ctx.fill();
+      Sprites.setScale(1 / view.s);
       Sprites.drawBuilding(ctx, b.kind, p, b.width, b.depth);
       if (!isS0 && p.hurt > 0) hurtFlash(Math.max(b.width, b.depth) * 0.55, p.hurt);
       // a building shows its life once it has lost some, as a unit does; a
@@ -1674,7 +1695,8 @@
       }
     }
     if (sideArm) {
-      const disabled = u.skillStates.some(
+      const techOff = u.techDisabled?.some((sp) => time >= sp.from - 0.5 && time <= sp.to + 0.5) ?? false;
+      const disabled = techOff || u.skillStates.some(
         (ss) => ss.slot === sideArm.slot && (ss.status === 'disabled' || ss.status === 'lock') && time >= ss.from - 0.5 && time <= ss.to + 0.5,
       );
       if (!disabled) return { mode: 'dual', modeBlend: 1, dualRanged: true };
@@ -1714,7 +1736,7 @@
         wrMap.set(wr.weaponIndex, rad(angle(wr.rot, i, f, s.span.n) - s.body));
       }
       p.weaponRotations = wrMap;
-      if (!s.span.R) {
+      if (!s.span.R && u.kind !== 'wraith') {
         const active = p.fireWeapon != null && wrMap.has(p.fireWeapon)
           ? wrMap.get(p.fireWeapon)
           : wrMap.values().next().value;
@@ -1791,6 +1813,7 @@
       }
       ctx.globalAlpha = opacity;
       place(s.x, s.z, s.body, bodySize);
+      Sprites.setScale(1 / (view.s * bodySize));
       Sprites.drawUnit(ctx, u.kind, p, u.radius, u.level);
       if (!isS0 && p.hurt > 0) hurtFlash(u.radius * 0.9, p.hurt);
       if (s.shield > 0) {
@@ -1842,6 +1865,7 @@
     ctx.save();
     ctx.globalAlpha = alpha;
     place(member.x, member.z, member.body, big);
+    Sprites.setScale(1 / (view.s * big));
     Sprites.drawUnit(ctx, m.kind, p, m.radius, level);
     ctx.restore();
   }
@@ -1859,6 +1883,7 @@
     ctx.save();
     ctx.globalAlpha = alpha;
     place(x, z, rc.facing);
+    Sprites.setScale(1 / view.s);
     Sprites.drawBuilding(ctx, rc.kind, p, segW, segD);
     ctx.restore();
   }
@@ -1896,7 +1921,29 @@
     }
   }
 
+  function has3dSentryMissile() {
+    if (!has3dRuntime || typeof Models3D === 'undefined') return false;
+    return Boolean(Models3D.resolve?.({ kind: 'sentry_missile' }) || Models3D.structures?.has?.('sentry_missile'));
+  }
+
+  function drawSentryMissiles3D() {
+    if (!camera || !has3dSentryMissile()) return;
+    for (const p of projectiles.values()) {
+      if (p.kind !== 'missile') continue;
+      if (tau < p.from - 1 || tau > p.to + 2) continue;
+      const head = projectileAt(p, tau);
+      if (!head) continue;
+      const [back, facing] = flight(p, head, 0.6 / TPS);
+      const horiz = Math.hypot(head.x - back.x, head.z - back.z);
+      const dy = head.y - back.y;
+      const pose = resetPose(p.team);
+      pose.pitch = horiz > 1e-4 || Math.abs(dy) > 1e-4 ? Math.atan2(dy, Math.max(1e-4, horiz)) : 0;
+      Models3D.draw(renderer.rig, { kind: 'sentry_missile' }, pose, head.x, head.z, head.y, rad(facing), 1, view.s);
+    }
+  }
+
   function drawProjectiles() {
+    const sentry3d = camera && has3dSentryMissile();
     for (const p of projectiles.values()) {
       const look = projectileLookFor(p.by, p.skillKey, tau);
       if (look.preset === 'custom:mechabellum/vulcan_dual_flame' && p.mounts && p.mounts.length > 1) {
@@ -1909,25 +1956,27 @@
       if (p.kind === 'missile') {
         // a Sentry Missile is its own projectile: drawn along its flight,
         // over the smoke it trails
-        const back = projectileAt(p, Math.max(p.from - 1, tau - 0.6)) || head;
-        const facing = (Math.atan2(head.x - back.x, head.z - back.z) * 1800) / Math.PI;
+        const [back, facing] = flight(p, head, 0.6 / TPS);
         screen();
         ctx.save();
         ctx.lineCap = 'round';
-        const start = project(back.x,back.z,back.y), end = project(head.x,head.z,head.y);
-        const g = ctx.createLinearGradient(start.x,start.y,end.x,end.y);
+        const start = project(back.x, back.z, back.y), end = project(head.x, head.z, head.y);
+        const g = ctx.createLinearGradient(start.x, start.y, end.x, end.y);
         g.addColorStop(0, 'rgba(160,160,160,0)');
         g.addColorStop(1, 'rgba(200,200,200,0.5)');
         ctx.strokeStyle = g;
-        ctx.lineWidth = Math.max(2, 1.6 * view.s);
+        ctx.lineWidth = Math.max(1.2, 1.6 * view.s);
         ctx.beginPath();
-        ctx.moveTo(start.x,start.y);
-        ctx.lineTo(end.x,end.y);
+        ctx.moveTo(start.x, start.y);
+        ctx.lineTo(end.x, end.y);
         ctx.stroke();
         ctx.restore();
-        const pose = resetPose(p.team);
-        place(head.x,head.z,facing,1,head.y);
-        Sprites.drawUnit(ctx, 'sentry_missile', pose, 1);
+        if (!sentry3d) {
+          const pose = resetPose(p.team);
+          placeAlongFlight(head, back, facing);
+          Sprites.setScale(1 / view.s);
+          Sprites.drawUnit(ctx, 'sentry_missile', pose, 1);
+        }
         continue;
       }
       // a shot in the air casts a shadow, away from the sun by its height
@@ -1945,10 +1994,51 @@
   }
 
   // Where a shot was `ago` seconds since, and the facing it flies on.
-  function flight(p, head, ago) {
-    const back = projectileAt(p, Math.max(p.from - 1, tau - ago * TPS)) || head;
-    const facing = (Math.atan2(head.x - back.x, head.z - back.z) * 1800) / Math.PI;
+  // Never snaps to 0° North when horizontal delta is zero (launch tick or vertical climb).
+  function flight(p, head, ago, atTau = tau) {
+    const back = projectileAt(p, Math.max(p.from - 1, atTau - ago * TPS)) || head;
+    let dx = head.x - back.x;
+    let dz = head.z - back.z;
+    if (dx * dx + dz * dz < 1e-6) {
+      const endTick = p.gone ? p.gone.tick : p.to;
+      const ahead = projectileAt(p, Math.min(endTick, atTau + Math.max(0.5, ago * TPS)));
+      if (ahead) {
+        dx = ahead.x - head.x;
+        dz = ahead.z - head.z;
+      }
+    }
+    if (dx * dx + dz * dz < 1e-6 && p.end && p.launch) {
+      dx = p.end.x - p.launch.x;
+      dz = p.end.z - p.launch.z;
+    }
+    if (dx * dx + dz * dz < 1e-6 && p.n > 1) {
+      dx = p.X[p.n - 1] - p.X[0];
+      dz = p.Z[p.n - 1] - p.Z[0];
+    }
+    const facing = dx * dx + dz * dz >= 1e-6
+      ? (Math.atan2(dx, dz) * 1800) / Math.PI
+      : (p.launchHeading ?? 0);
     return [back, facing];
+  }
+
+  // Orients a projectile glyph strictly along its projected 3D flight tangent
+  // when in 3D orbit view (so climbing/diving missiles pitch along their trail),
+  // or by world heading in 2D top-down view.
+  function placeAlongFlight(head, back, fallbackFacing) {
+    if (!camera) return place(head.x, head.z, fallbackFacing, 1, head.y);
+    const pH = project(head.x, head.z, head.y);
+    const pB = project(back.x, back.z, back.y);
+    const sdx = pH.x - pB.x;
+    const sdy = pH.y - pB.y;
+    if (sdx * sdx + sdy * sdy > 0.25) {
+      const a = Math.atan2(sdx, -sdy);
+      const k = view.s * view.dpr;
+      const cos = Math.cos(a) * k;
+      const sin = Math.sin(a) * k;
+      ctx.setTransform(cos, sin, -sin, cos, pH.x * view.dpr, pH.y * view.dpr);
+      return;
+    }
+    place(head.x, head.z, fallbackFacing, 1, head.y);
   }
   function streak(from, to, colour, tail, width, alpha = 1) {
     screen();
@@ -2009,7 +2099,7 @@
       const [tail, facing] = flight(p, head, 0.25);
       if (look.smoke) smokeTrail(p, head, look.smoke);
       streak(tail, head, look.sparks, 'rgba(255,255,255,0)', 0.35);
-      place(head.x,head.z,facing,1,head.y);
+      placeAlongFlight(head, tail, facing);
       Sprites.glow(ctx, 0, 0, look.head * 2.4, look.colour, 0.9);
       ctx.fillStyle = '#3a3f47';
       ctx.beginPath();
@@ -2021,10 +2111,10 @@
       ctx.fill();
     },
     missile(p, head, look) {
-      const [, facing] = flight(p, head, 0.3);
+      const [tail, facing] = flight(p, head, 0.3);
       smokeTrail(p, head, look.smoke);
       const L = look.length, W = look.width;
-      place(head.x,head.z,facing,1,head.y);
+      placeAlongFlight(head, tail, facing);
       Sprites.glow(ctx, 0, L * 0.55, W * 2.2, look.flame, 0.9);
       ctx.fillStyle = '#d9dde3';
       ctx.strokeStyle = '#0a0c0f';
@@ -2089,6 +2179,7 @@
       const frac = s.max > 0 ? Math.max(0, Math.min(1, s.e / s.max)) : 0;
       if (sh.source === 'contraption') {
         place(s.x, s.z);
+        Sprites.setScale(1 / view.s);
         Sprites.shieldGenerator(ctx, T, tau / TPS);
       }
       screen();
@@ -2161,10 +2252,10 @@
   }
 
   // ---------------------------------------------------------- the effects
-  function burst(x, z, age, life, radius, colour, seed, debris = 0) {
+  function burst(x, z, age, life, radius, colour, seed, debris = 0, y = 0) {
     if (age < 0 || age > life) return;
     const k = age / life;
-    place(x, z);
+    place(x, z, 0, 1, y);
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     const core = radius * (0.4 + 0.8 * Sprites.ease(Math.min(1, k * 3)));
@@ -2198,11 +2289,11 @@
     ctx.restore();
   }
 
-  function smoke(x, z, age, life, radius, seed) {
+  function smoke(x, z, age, life, radius, seed, y = 0) {
     if (age < 0 || age > life) return;
     const k = age / life;
     const rnd = random(seed + 99);
-    place(x, z);
+    place(x, z, 0, 1, y);
     for (let i = 0; i < 5; i++) {
       const a = rnd() * Math.PI * 2;
       const d = radius * 0.6 * rnd() * (0.4 + k);
@@ -2577,9 +2668,23 @@
           const targetY = stroke.targets_air
             ? (placeOfObj(targetObj, cycle.start_tick)?.y ?? (s?.air ? s.y : 0))
             : 0;
-          const emitter = s
-            ? { x: s.x, z: s.z, y: (s.air ? s.y : 0) - (camera ? 12 : 0) }
-            : { x: stroke.start[0] / 100, z: stroke.start[1] / 100, y: targetY };
+          const weaponIdx = sk?.weapon_indices?.[0];
+          const mount = s ? Sprites.weaponMuzzles(u.kind, sk?.skill_key || 'main', weaponIdx, cycle.slot, 0)?.[0] : null;
+          let emitter;
+          if (s) {
+            const kScale = unitScale(u);
+            emitter = { x: s.x, z: s.z, y: s.air ? s.y : 0 };
+            if (mount) {
+              const off = muzzleWorldOffset(mount, s.body, s.turret, weaponRotationAt(s.span, weaponIdx, cycle.slot, tau));
+              emitter.x += off.x * kScale;
+              emitter.z += off.z * kScale;
+              if (camera) emitter.y += (mount.height != null ? off.y : -12) * kScale;
+            } else if (camera) {
+              emitter.y -= 12 * kScale;
+            }
+          } else {
+            emitter = { x: stroke.start[0] / 100, z: stroke.start[1] / 100, y: targetY };
+          }
           drawSweepBeam(emitter, stroke, targetY, s ? s.team : teamAt(u, cycle.start_tick), prog, active, fade, u.id * 31 + cycle.start_tick, sweepLook);
         }
       }
@@ -2609,11 +2714,12 @@
           if (age < 0) break;
           const x = e.x / 100;
           const z = e.z / 100;
+          const y = camera ? (e.y || 0) / 100 : 0;
           if (e.absorbed_by) {
-            shieldRipple(e.absorbed_by.id, x, z, age, e.seed);
+            shieldRipple(e.absorbed_by.id, x, z, age, e.seed, y);
             break;
           }
-          if (e.intercepted) { burst(x, z, age, 0.35, 2.5, '#ffffff', e.seed, 6); break; }
+          if (e.intercepted) { burst(x, z, age, 0.35, 2.5, '#ffffff', e.seed, 6, y); break; }
           const look = projectileLookFor(e.by, e.skillKey, e.tick);
           const impactVfx = look.impact_preset && visualRegistry
             ? visualRegistry.resolveVfx(
@@ -2623,19 +2729,19 @@
             : null;
           const suppressDefaultSplash = Boolean(impactVfx && impactVfx.isCustom);
           if (e.splash > 0 && !suppressDefaultSplash) {
-            splashRing(x, z, e.splash, age, splashColour(e.by, e.skillKey, e.tick));
+            splashRing(x, z, e.splash, age, splashColour(e.by, e.skillKey, e.tick), y);
           }
           if (impactVfx?.isCustom && typeof impactVfx.handler === 'function') {
-            impactVfx.handler(x, z, age, e.seed, e.splash || look.impact_radius || 7);
+            impactVfx.handler(x, z, age, e.seed, e.splash || look.impact_radius || 7, y);
           } else if (impactVfx?.effectivePreset === 'builtin:explosion_ring') {
             const ringRadius = e.splash || look.impact_radius || Math.max(3, look.head * 3.5);
             if (!(e.splash > 0)) {
-              splashRing(x, z, ringRadius, age, look.impact_color || look.color);
+              splashRing(x, z, ringRadius, age, look.impact_color || look.color, y);
             }
-            smoke(x, z, age, 1.4, ringRadius * 0.7, e.seed);
-            burst(x, z, age, look.impact_life ?? 0.5, ringRadius, look.impact_color || look.color, e.seed, look.impact_sparks ?? 8);
+            smoke(x, z, age, 1.4, ringRadius * 0.7, e.seed, y);
+            burst(x, z, age, look.impact_life ?? 0.5, ringRadius, look.impact_color || look.color, e.seed, look.impact_sparks ?? 8, y);
           } else if (look.impact_color || look.impact_smoke) {
-            if (look.impact_smoke) smoke(x, z, age, 1.6, look.impact_smoke, e.seed);
+            if (look.impact_smoke) smoke(x, z, age, 1.6, look.impact_smoke, e.seed, y);
             burst(
               x, z, age,
               look.impact_life ?? 0.5,
@@ -2643,17 +2749,18 @@
               look.impact_color || look.core || look.color,
               e.seed,
               look.impact_sparks ?? 8,
+              y,
             );
           } else if (look.style === 'missile' || look.style === 'shell') {
             const r = look.style === 'missile' ? look.length * 0.7 : look.head * 3.5;
-            smoke(x, z, age, 1.4, r, e.seed);
-            burst(x, z, age, 0.5, r, '#ff9a3a', e.seed, 8);
+            smoke(x, z, age, 1.4, r, e.seed, y);
+            burst(x, z, age, 0.5, r, '#ff9a3a', e.seed, 8, y);
           } else if (look.style === 'orb') {
-            burst(x, z, age, 0.45, look.size * 1.4, look.colour, e.seed, 8);
+            burst(x, z, age, 0.45, look.size * 1.4, look.colour, e.seed, 8, y);
           } else if (look.style === 'flame') {
-            burst(x, z, age, 0.5, look.size * 0.8, look.colour, e.seed, 6);
+            burst(x, z, age, 0.5, look.size * 0.8, look.colour, e.seed, 6, y);
           } else {
-            burst(x, z, age, 0.25, Math.max(1.6, look.head * 2.5), look.core || look.colour, e.seed, 3);
+            burst(x, z, age, 0.25, Math.max(1.6, look.head * 2.5), look.core || look.colour, e.seed, 3, y);
           }
           break;
         }
@@ -2701,31 +2808,39 @@
               );
               if (isBeamHit) {
                 const bLook = normalizeBeamLook(resolved.vfx);
-                // Channeled multi-weapon laser skills fire from every bound weapon socket simultaneously.
+                // Channeled multi-weapon laser skills fire from every bound weapon socket simultaneously;
+                // direct group lightning (e.g. Raiden [0,1,2] / [3,4]) cycles across all bound weapon indices.
                 const multiWeapons = sk?.kind === 'laser' && sk.weapon_indices?.length > 1
                   ? sk.weapon_indices
-                  : [sk?.weapon_indices?.length === 1 ? sk.weapon_indices[0] : undefined];
+                  : [e.weapon_index ?? (sk?.weapon_indices?.length === 1
+                    ? sk.weapon_indices[0]
+                    : (sk?.weapon_indices?.length > 1 ? sk.weapon_indices[e.seed % sk.weapon_indices.length] : undefined))];
                 const sp = by.what === 'unit' ? unitSpanNearest(by, e.tick) : null;
                 const clamped = sp ? Math.min(Math.max(e.tick, sp.from), sp.to) : e.tick;
                 const uState = sp ? unitAt(by, clamped) : null;
                 const k = by.what === 'unit' ? unitScale(by, e.tick) : 1;
+                const targetAt = camera && !at.air ? { ...at, y: (at.y || 0) + 3 } : at;
                 for (let wi = 0; wi < multiWeapons.length; wi++) {
                   const weaponIndex = multiWeapons[wi];
-                  const emitter = { x: from.x, z: from.z, y: from.y };
+                  const emitter = { x: from.x, z: from.z, y: from.y || 0 };
                   const mount = Sprites.weaponMuzzles(by.kind, sk?.skill_key, weaponIndex, e.skill_slot, e.seed + wi)?.[0];
                   if (mount && uState) {
                     const weaponRot = weaponRotationAt(sp, weaponIndex, e.skill_slot, clamped);
                     const offset = muzzleWorldOffset(mount, uState.body, uState.turret, weaponRot);
                     emitter.x += offset.x * k;
                     emitter.z += offset.z * k;
+                    if (camera) emitter.y += offset.y * k;
                   }
-                  beam(emitter, at, age, bLook, e.seed + wi * 13);
+                  beam(emitter, targetAt, age, bLook, e.seed + wi * 13);
                 }
               } else if (by.what === 'unit') {
-                drawMeleeEffect(at.x, at.z, age, resolved.vfx, e.seed, Sprites.GLOW[by.kind]);
+                const mdx = at.x - from.x;
+                const mdz = at.z - from.z;
+                const heading = mdx * mdx + mdz * mdz > 1e-4 ? (Math.atan2(mdx, mdz) * 1800) / Math.PI : null;
+                drawMeleeEffect(at.x, at.z, age, resolved.vfx, e.seed, Sprites.GLOW[by.kind], heading, camera ? (at.y || 0) : 0);
               }
             }
-            if (e.ring && at) splashRing(at.x, at.z, e.ring, age, splashColour(by, sk?.skill_key, e.tick));
+            if (e.ring && at) splashRing(at.x, at.z, e.ring, age, splashColour(by, sk?.skill_key, e.tick), camera ? (at.y || 0) : 0);
           }
           if (numbers) {
             const at = placeOf(e.target, e.tick);
@@ -2739,9 +2854,10 @@
           const r = Math.max(2.5, (u ? u.radius : 3) * 1.5);
           const x = e.x / 100;
           const z = e.z / 100;
-          smoke(x, z, age, 2.4, r * 1.1, e.seed);
-          burst(x, z, age, 0.9, r, '#ff9a3a', e.seed, 14);
-          burst(x, z, age - 0.08, 0.6, r * 0.6, '#fff1b0', e.seed + 1);
+          const y = camera ? (e.y || 0) / 100 : 0;
+          smoke(x, z, age, 2.4, r * 1.1, e.seed, y);
+          burst(x, z, age, 0.9, r, '#ff9a3a', e.seed, 14, y);
+          burst(x, z, age - 0.08, 0.6, r * 0.6, '#fff1b0', e.seed + 1, 0, y);
           break;
         }
         case 'building_destroyed': {
@@ -2790,13 +2906,13 @@
     }
   }
 
-  function shieldRipple(id, x, z, age, seed) {
+  function shieldRipple(id, x, z, age, seed, y = 0) {
     const life = 0.6;
     if (age > life) return;
     const sh = ref(`s${id}`);
     const T = TEAMS[sh ? sh.team : 0];
     const k = age / life;
-    place(x, z);
+    place(x, z, 0, 1, y);
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = 1 - k;
@@ -2822,13 +2938,13 @@
   // when it fired: an edge running out to it, then holding as it and a
   // faint wash inside it fade. A dark line under the edge lets it read over
   // a white hull as well as the ground.
-  function splashRing(x, z, radius, age, colour) {
+  function splashRing(x, z, radius, age, colour, y = 0) {
     const life = 0.6;
     if (age < 0 || age > life) return;
     const out = Sprites.ease(Math.min(1, age / 0.15));
     const fade = 1 - Sprites.ease(age / life);
     const r = radius * (0.25 + 0.75 * out);
-    place(x, z);
+    place(x, z, 0, 1, y);
     ctx.save();
     ctx.globalAlpha = 0.35 * fade;
     ctx.lineWidth = 0.9;
@@ -2927,15 +3043,15 @@
 
   // Custom VFX (`custom:mechabellum/arc_splash`): dark-red glow, expanding double
   // white rings, pink sparks, and lingering smoke.
-  function arcSplash(x, z, age, seed, radius) {
-    if (age < 3) smoke(x, z, age, 3, radius * 0.8, seed);
+  function arcSplash(x, z, age, seed, radius, y = 0) {
+    if (age < 3) smoke(x, z, age, 3, radius * 0.8, seed, y);
     const life = 0.5;
     if (age > life) return;
     const k = age / life;
     const out = Sprites.ease(Math.min(1, age / 0.25));
     const fade = 1 - Sprites.ease(k);
     const rnd = random(seed);
-    place(x, z);
+    place(x, z, 0, 1, y);
     Sprites.glow(ctx, 0, 0, radius * 1.6, '#804040', 0.8 * fade);
     Sprites.glow(ctx, 0, 0, radius * 0.7, '#ffffff', age < 0.2 ? 1 - age / 0.2 : 0);
     ctx.save();
@@ -2965,7 +3081,7 @@
 
   // Custom VFX (`custom:mechabellum/lance_thrust`): pile-bunker bronze thrust
   // shockwave + bright lance flash + directional sparks.
-  function drawLanceThrust(x, z, age, seed, params) {
+  function drawLanceThrust(x, z, age, seed, params, heading = null, y = 0) {
     const life = params?.life ?? 0.3;
     if (age > life) return;
     const k = age / life;
@@ -2973,7 +3089,7 @@
     const core = params?.core || '#fff2cc';
     const sparks = params?.sparks || '#ffd080';
     const rnd = random(seed);
-    place(x, z, (seed * 1373) % 3600);
+    place(x, z, heading ?? ((seed * 1373) % 3600), 1, y);
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = 1 - k;
@@ -3004,14 +3120,14 @@
 
   // Custom VFX (`custom:mechabellum/sandworm_bite`): expanding bite shockwave,
   // three 120-degree saw-claw arcs, and flying amber stone sparks.
-  function drawSandwormBite(x, z, age, seed, params) {
+  function drawSandwormBite(x, z, age, seed, params, heading = null, y = 0) {
     const life = params?.life ?? 0.4;
     if (age > life) return;
     const k = age / life;
     const sc = params?.bite_scale ?? 1.0;
     const glowColor = params?.color || '#32677e';
     const rnd = random(seed);
-    place(x, z, (seed * 1373) % 3600);
+    place(x, z, heading ?? ((seed * 1373) % 3600), 1, y);
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = 1 - k;
@@ -3043,9 +3159,9 @@
   }
 
   // Dispatches a melee hit through the resolved `builtin:melee_arc` or registered `custom:*` preset.
-  function drawMeleeEffect(x, z, age, resolvedVfx, seed, fallbackGlow) {
+  function drawMeleeEffect(x, z, age, resolvedVfx, seed, fallbackGlow, heading = null, y = 0) {
     if (resolvedVfx?.isCustom && typeof resolvedVfx.handler === 'function') {
-      resolvedVfx.handler(x, z, age, seed, resolvedVfx.params || {});
+      resolvedVfx.handler(x, z, age, seed, resolvedVfx.params || {}, heading, y);
       return;
     }
     const params = resolvedVfx?.params || {};
@@ -3055,7 +3171,7 @@
     const color = params.color || params.colour || fallbackGlow || '#ffffff';
     const core = params.core || '#ffffff';
     const style = params.style || 'arc';
-    place(x, z, (seed * 1373) % 3600);
+    place(x, z, heading ?? ((seed * 1373) % 3600), 1, y);
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = 1 - k;
@@ -3132,7 +3248,7 @@
   // ---------------------------------------------------------------- frame
   function frame() {
     if (camera && !opening.sized3d) fitFormations();
-    Sprites.setScale(1 / (view.s * view.dpr));
+    Sprites.setScale(1 / view.s);
     const isS0 = cursor === 0;
     const oh = openingHelpers();
     drawGround();
@@ -3168,13 +3284,14 @@
       drawUnits(false, bars, false);
       if (camera) {
         drawUnits(true, bars, false);
+        drawSentryMissiles3D();
         renderer.paint(ctx, camera);
       }
       drawShields();
+      if (!camera) drawUnits(true, bars, false);
       drawProjectiles();
       drawActiveBeams();
       drawEffects(numbers);
-      if (!camera) drawUnits(true, bars, false);
       drawTerrains(true);
       OpeningView.drawFrames(ctx, opening, cursor, TPS, oh, options.opening);
       screen();
@@ -4108,7 +4225,11 @@
     get startTick() { return START; }, get playhead() { return cursor; }, get endTick() { return END; },
     visualResolver,
     sampleUnitRig: (u, t) => unitRigAt(u, t),
-    sampleProjectile: (p, t, nozzle = 0) => projectileAt(p, t, nozzle),
+    sampleProjectile: (p, t, nozzle = 0, lift3d = Boolean(camera)) => projectileAt(p, t, nozzle, lift3d),
+    sampleFlight: (p, t, ago = 0.3, lift3d = Boolean(camera)) => {
+      const head = projectileAt(p, t, 0, lift3d);
+      return head ? flight(p, head, ago, t) : null;
+    },
     samplePose: (u, t) => {
       const s = unitAt(u, t);
       if (!s) return null;

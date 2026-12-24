@@ -18,6 +18,7 @@ function burrower(m,p,c,young=false) {
     return;
   }
   const f = Sprites.sandwormFrame(p);
+  m.group(0,0,0,p.turret || 0,0,0,()=>{
   for (let k=0; k<sw.SPINE_COUNT; k++) {
     const i=sw.SPINE+k*sw.SPINE_STRIDE;
     const [x,d,h,X,D,H] = f.slice(i,i+6);
@@ -80,6 +81,7 @@ function burrower(m,p,c,young=false) {
       }
     });
   }
+  });
 }
 
 if (typeof Models3D !== 'undefined') {

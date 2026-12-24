@@ -4,7 +4,7 @@ interface SpritesGlobal {
   TEAMS: Array<{ accent: string; deep: string; light: string; rgb: string }>;
   SIZE: Record<string, [number, number]>;
   pose(): { team: unknown; t: number; level?: number; [key: string]: unknown };
-  setScale(pxPerMetre: number): void;
+  setScale(metresPerPixel: number): void;
   drawUnit(
     ctx: CanvasRenderingContext2D,
     kind: string,
@@ -198,7 +198,7 @@ export function FormationGrid({
       p.team = Sprites.TEAMS[0];
       p.t = 0.6;
       if (typeof Sprites.setScale === 'function') {
-        Sprites.setScale(1 / Math.max(0.25, spriteScale * dpr));
+        Sprites.setScale(1 / Math.max(0.25, spriteScale));
       }
 
       for (const pt of layout.points) {
@@ -207,8 +207,6 @@ export function FormationGrid({
         ctx.save();
         ctx.translate(px, py);
         ctx.scale(spriteScale, spriteScale);
-        if (kind === 'marksman') ctx.translate(-0.7, 2.2);
-        if (kind === 'wasp') ctx.translate(0, -0.5);
         Sprites.drawUnit(ctx, kind, p, Math.max(sw, sh) * 0.45, Math.max(1, Math.min(9, level)));
         ctx.restore();
       }

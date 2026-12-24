@@ -24,27 +24,33 @@ Models3D.unit(25, 'phantom_ray', (m, p, c) => {
         m.cyl(s * 3.26, 1.54 + end * 0.75, -0.19, 1.41, 1.41, 4.64, c.dark, 0, -0.17 * m.move);
         if (m.detail) m.ball(s * 3.26, 1.54 + end * 0.75 - m.move * 0.41, -2.4, 0.94, 0.94, 1 + m.move, c.ice);
       }
-      // Cranked wings with outboard stores, banking as one piece.
-      m.group(s * 1.64, -3.21, -1.1, s * 0.19, 0, s * (0.51 - 0.08 * m.move), () => {
+      // Cranked wings banking as one piece; stores stay chassis-aligned (0° splay).
+      const wingRoll = s * (0.51 - 0.08 * m.move);
+      m.group(s * 1.64, -3.21, -1.1, s * 0.19, 0, wingRoll, () => {
         m.wedge(s * 3.06, 0, 0, 3.68, 6, 1.83, c.team, s * Math.PI / 2);
         m.box(s * 5.77, -0.41, 0, 1.06, 3.19, 1.06, c.dark);
         if (m.detail) {
           m.wedge(s * 5.88, -0.83, -0.14, 1.21, 3.44, 0.96, c.pale);
           m.box(s * 3.52, -0.3, 0.16, 3.81, 1.76, 1.07, c.steel);
         }
-        const active = s === (p.fireIndex % 2 ? -1 : 1);
-        const n = m.detail ? 4 : 2;
-        for (let i = 0; i < n; i++) {
-          const x = s * (2 + i * 2.71 / (n - 1));
-          const released = active && Math.floor(p.fireIndex / 2) % n === i;
-          if (released && p.fireAge < 0.42) {
-            if (m.flash > 0) m.ball(x, -1.5, 1.09, 1, 3 * m.flash, 1, c.hot);
-          } else {
-            m.cyl(x, -0.45, 1.06, 0.65, 0.65, 2.24, c.deep, 0, Math.PI / 2);
-            if (m.detail) m.cone(x, -1.76, 1.06, 0.63, 0.63, 0.75, c.mid, 0, Math.PI / 2);
-          }
-        }
       });
+      const cy = Math.cos(s * 0.19), sy = Math.sin(s * 0.19);
+      const cr = Math.cos(wingRoll), sr = Math.sin(wingRoll);
+      const active = s === (p.fireIndex % 2 ? 1 : -1);
+      const n = m.detail ? 4 : 2;
+      for (let i = 0; i < n; i++) {
+        const lx = s * (2 + i * 2.71 / (n - 1)), ld = -0.45, lh = 1.06;
+        const wx = s * 1.64 + lx * (cy * cr) + ld * sy + lh * (cy * sr);
+        const wd = -3.21 + lx * (-sy * cr) + ld * cy + lh * (-sy * sr);
+        const wh = -1.1 + lx * (-sr) + lh * cr;
+        const released = active && Math.floor(p.fireIndex / 2) % n === i;
+        if (released && p.fireAge < 0.42) {
+          if (m.flash > 0) m.ball(wx, wd - 1.05, wh, 1, 3 * m.flash, 1, c.hot);
+        } else {
+          m.cyl(wx, wd, wh, 0.65, 0.65, 2.24, c.deep, 0, Math.PI / 2);
+          if (m.detail) m.cone(wx, wd - 1.31, wh, 0.63, 0.63, 0.75, c.mid, 0, Math.PI / 2);
+        }
+      }
       if (m.detail) {
         m.rod(s * 1.31, -5.23, 1.08, 0, -5.73, 2.1, 0.14, c.mid);
         m.box(s * 0.7, 4.74, 1.16, 0.36, 6.52, 0.21, c.white, 0, 0.13);
@@ -59,45 +65,45 @@ Models3D.unit(25, 'phantom_ray', (m, p, c) => {
 
 // Farseer. The radar scans independently of the traversing launch cradle.
 Models3D.unit(26, 'farseer', (m, p, c) => {
-  m.box(0, 0, 3, 12, 21, 3.6, c.steel);
-  m.wedge(0, -3.52, 5.29, 13.73, 14.22, 5.76, c.white, 0, 0.13);
-  m.wedge(0, -8.75, 5.89, 9.4, 4.86, 2.63, c.pale, 0, 0.22);
+  m.box(0, 0, 3, 11.4, 21, 3.6, c.steel);
+  m.wedge(0, -3.52, 5.29, 12.9, 14.22, 5.76, c.white, 0, 0.13);
+  m.wedge(0, -8.75, 5.89, 9.0, 4.86, 2.63, c.pale, 0, 0.22);
   m.cyl(0, 6, 7.41, 5.8, 5.8, 6.89, c.dark);
   m.cyl(0, 6, 10.59, 8.61, 8.61, 1.16, c.mid);
-  m.box(0, -10.5, 3.7, 12.8, 1.6, 2.5, c.team);
+  m.box(0, -10.5, 3.7, 12.1, 1.6, 2.5, c.team);
   if (m.detail) {
     m.box(0, 10.57, 3.72, 7.95, 0.75, 2.31, c.dark);
     for (let i = -2; i <= 2; i++) m.box(i * 1.31, 10.96, 3.71, 0.53, 0.54, 1.77, c.steel);
     m.box(0, -10.18, 5.69, 5.83, 1.13, 1.29, c.dark, 0, 0.42);
     m.box(0, -11.24, 3.39, 6.83, 0.59, 1.64, c.black);
     for (let i = -2; i <= 2; i++) m.box(i * 1.21, -11.56, 3.42, 0.42, 0.26, 1.28, c.mid, 0, 0, 0.4);
-    m.cyl(5.98, 1.53, 7.01, 2.76, 2.76, 2.87, c.gold, 0, 0, Math.PI / 2);
-    for (const x of [4.57, 7.36]) m.cyl(x, 1.53, 7.01, 3.18, 3.18, 0.42, c.steel, 0, 0, Math.PI / 2);
-    m.cyl(7.66, 1.53, 7.01, 1.24, 1.24, 0.37, c.pale, 0, 0, Math.PI / 2);
+    m.cyl(5.6, 1.53, 7.01, 2.76, 2.76, 2.87, c.gold, 0, 0, Math.PI / 2);
+    for (const x of [4.2, 7.0]) m.cyl(x, 1.53, 7.01, 3.18, 3.18, 0.42, c.steel, 0, 0, Math.PI / 2);
+    m.cyl(7.3, 1.53, 7.01, 1.24, 1.24, 0.37, c.pale, 0, 0, Math.PI / 2);
   }
   for (const s of [-1, 1]) {
     for (const d of [-8.4, -2.8, 2.8, 8.4]) {
-      m.group(s * 6.36, d, 2.44, 0, -p.walk / 2.44, 0, () => {
-        m.cyl(0, 0, 0, 4.88, 4.88, 3.22, c.black, 0, 0, Math.PI / 2);
-        m.cyl(s * 1.6, 0, 0, 3.02, 3.02, 0.45, c.mid, 0, 0, Math.PI / 2);
-        m.box(s * 1.86, 0, 0, 0.22, 2.35, 0.62, c.dark);
-        if (m.detail) m.cyl(s * 1.96, 0, 0, 1, 1, 0.44, c.team, 0, 0, Math.PI / 2);
+      m.group(s * 5.95, d, 2.44, 0, p.walk / 2.44, 0, () => {
+        m.cyl(0, 0, 0, 4.88, 4.88, 3.1, c.black, 0, 0, Math.PI / 2);
+        m.cyl(s * 1.54, 0, 0, 3.02, 3.02, 0.45, c.mid, 0, 0, Math.PI / 2);
+        m.box(s * 1.80, 0, 0, 0.22, 2.35, 0.62, c.dark);
+        if (m.detail) m.cyl(s * 1.90, 0, 0, 1, 1, 0.44, c.team, 0, 0, Math.PI / 2);
       });
     }
-    m.wedge(s * 6.3, -6.46, 4.71, 3.46, 10.41, 2.08, c.team, 0, 0.08);
-    m.rod(s * 4.64, 7.83, 4.86, s * 4.51, 5.68, 10.79, 1.55, c.mid);
-    m.rod(s * 4.64, 1.84, 6.86, s * 4.51, 5.68, 10.79, 1.12, c.steel);
-    m.box(s * 4.46, 6.11, 11.26, 3.36, 7.43, 2.84, c.team);
-    m.wedge(s * 4.46, 6.11, 14.02, 3.31, 8.07, 3.3, c.team, 0, -0.08);
-    if (m.detail) m.box(s * 4.46, 2.49, 11.23, 2.33, 0.39, 1.62, c.dark);
-    m.box(s * 3.6, -10.2, 5.36, 2.05, 0.77, 0.82, c.ice);
+    m.wedge(s * 5.9, -6.46, 4.71, 3.3, 10.41, 2.08, c.team, 0, 0.08);
+    m.rod(s * 4.4, 7.83, 4.86, s * 4.3, 5.68, 10.79, 1.55, c.mid);
+    m.rod(s * 4.4, 1.84, 6.86, s * 4.3, 5.68, 10.79, 1.12, c.steel);
+    m.box(s * 4.3, 6.11, 11.26, 3.36, 7.43, 2.84, c.team);
+    m.wedge(s * 4.3, 6.11, 14.02, 3.31, 8.07, 3.3, c.team, 0, -0.08);
+    if (m.detail) m.box(s * 4.3, 2.49, 11.23, 2.33, 0.39, 1.62, c.dark);
+    m.box(s * 3.4, -10.2, 5.36, 2.05, 0.77, 0.82, c.ice);
     if (m.detail) {
-      m.rod(s * 4.83, 8.5, 14, s * 4.83, 9.65, 18.4, 0.21, c.steel);
-      m.box(s * 6.45, -7.8, 5.35, 2.46, 4.68, 0.37, c.deep);
-      m.box(s * 6.45, -4.59, 5.68, 2.68, 0.8, 0.28, c.white);
-      m.box(s * 6.45, 8.19, 5.16, 1.7, 4.97, 0.72, c.steel);
-      m.box(s * 5.5, 10, 4.45, 3.78, 0.85, 1.01, c.hot);
-      for (let i = 0; i < 4; i++) m.box(s * 4.46, 5.8 + i * 0.7, 15.27 + 0.04 * i, 1.74, 0.44, 0.25, c.black);
+      m.rod(s * 4.6, 8.5, 14, s * 4.6, 9.65, 17.5, 0.21, c.steel);
+      m.box(s * 6.05, -7.8, 5.35, 2.4, 4.68, 0.37, c.deep);
+      m.box(s * 6.05, -4.59, 5.68, 2.55, 0.8, 0.28, c.white);
+      m.box(s * 6.05, 8.19, 5.16, 1.7, 4.97, 0.72, c.steel);
+      m.box(s * 5.2, 10, 4.45, 3.6, 0.85, 1.01, c.hot);
+      for (let i = 0; i < 4; i++) m.box(s * 4.3, 5.8 + i * 0.7, 15.27 + 0.04 * i, 1.74, 0.44, 0.25, c.black);
     }
   }
   m.cyl(0, 5.5, 11.98, 8.5, 8.5, 3.22, c.dark);
@@ -116,7 +122,7 @@ Models3D.unit(26, 'farseer', (m, p, c) => {
       }
     }
   });
-  m.group(0, -4.1, 7.98, p.turret, 0, 0, () => {
+  m.group(0, -4.4, 7.98, p.turret, 0, 0, () => {
     m.cyl(0, 0, 0, 7, 7, 2, c.dark);
     m.ball(0, -0.6, 1.4, 3.6, 3.6, 3.8, c.team);
     if (m.detail) {
@@ -149,30 +155,33 @@ function discharge3D(p) {
 Models3D.unit(27, 'raiden', (m, p, c) => {
   const charge = discharge3D(p);
   m.group(0, 0, 0.52 * Math.sin(p.t * 1.45 + p.seed), 0, 0.08 * m.move, 0, () => {
-    m.box(0, 7, 0, 18, 19, 5.5, c.steel);
-    m.ball(0, 6, 1, 15, 20, 8, c.white);
-    m.cyl(0, 4, 4.8, 9.4, 9.4, 1.4, c.team);
-    m.ball(0, 4, 5, 7.7, 7.7, 5.7, c.dark);
-    m.cyl(0, 4, 7.7, 2.8 + 3 * charge, 2.8 + 3 * charge, 0.62, c.glow);
+    m.box(0, 7, 0, 18, 19, 5.0, c.steel);
+    m.ball(0, 6, 0.8, 15, 20, 7.0, c.white);
+    m.cyl(0, 4, 3.8, 9.4, 9.4, 1.2, c.team);
+    m.ball(0, 4, 4.0, 7.7, 7.7, 4.6, c.dark);
+    m.cyl(0, 4, 6.2, 2.8 + 3 * charge, 2.8 + 3 * charge, 0.58, c.glow);
+    // Central forward arc emitter (weapon index 2) between twin chin guns.
+    m.cyl(0, -4.5, 0.5, 2.2, 2.2, 7.0, c.steel, 0, Math.PI / 2);
+    m.ball(0, -8.4, 0.5, 1.7 + charge * 1.4, 2.2 + charge * 1.8, 1.7 + charge * 1.4, c.ice);
     for (const s of [-1, 1]) {
       m.box(s * 10.6, 7, 0, 8, 6, 3, c.pale, s * 0.46);
-      m.wedge(s * 13, 5.6, 1, 4.74, 16.4, 7.63, c.deep, 0, -0.13);
+      m.wedge(s * 13, 5.6, 0.8, 4.74, 16.4, 6.8, c.deep, 0, -0.13);
       m.cyl(s * 6, 15, -0.4, 6.8, 6.8, 12.8, c.team, 0, Math.PI / 2);
-      m.wedge(s * 5.22, 16.31, 5.1, 6.34, 10.34, 5.7, c.team, 0, 0.23);
-      m.cyl(s * 5.22, 20.71, 5.83, 4.46, 4.46, 2.87, c.dark, 0, Math.PI / 2);
-      m.cyl(s * 5.22, 22.26, 5.83, 3.17, 3.17, 0.59, c.ice, 0, Math.PI / 2);
+      m.wedge(s * 5.22, 16.31, 4.4, 6.34, 10.34, 4.8, c.team, 0, 0.23);
+      m.cyl(s * 5.22, 20.71, 4.9, 4.46, 4.46, 2.87, c.dark, 0, Math.PI / 2);
+      m.cyl(s * 5.22, 22.26, 4.9, 3.17, 3.17, 0.59, c.ice, 0, Math.PI / 2);
       m.cyl(s * 6, 21, -0.4, 5.8, 5.8, 3.5, c.dark, 0, Math.PI / 2);
       m.ball(s * 6, 22, -0.4, 4.4, 4 + 4 * m.move, 4.4, c.glow);
+      m.cyl(s * 2.1, -2.3, 0.52, 1.84, 1.84, 6.9, c.steel, 0, Math.PI / 2);
+      m.cyl(s * 2.1, -5.97, 0.52, 1.11, 1.11, 1.8, c.ice, 0, Math.PI / 2);
       if (m.detail) {
-        m.box(s * 13, 8.42, 3.29, 1.77, 10.36, 1.53, c.white, 0, -0.24);
-        m.box(s * 13, 3.23, 4.3, 1.09, 1.77, 0.96, c.glow);
+        m.box(s * 13, 8.42, 3.0, 1.77, 10.36, 1.4, c.white, 0, -0.24);
+        m.box(s * 13, 3.23, 3.9, 1.09, 1.77, 0.96, c.glow);
         m.cyl(s * 6, 17.65, -0.4, 7.14, 7.14, 1.81, c.steel, 0, Math.PI / 2);
-        m.box(s * 6, 12.14, 3.03, 4.16, 6.41, 1.27, c.pale, 0, -0.17);
+        m.box(s * 6, 12.14, 2.9, 4.16, 6.41, 1.27, c.pale, 0, -0.17);
         for (let i = 0; i < 3; i++) {
-          m.box(s * 6, 11.1 + i * 1.31, 3.91 - i * 0.21, 3.32, 0.73, 0.61, c.dark, 0, -0.17);
+          m.box(s * 6, 11.1 + i * 1.31, 3.7 - i * 0.21, 3.32, 0.73, 0.61, c.dark, 0, -0.17);
         }
-        m.cyl(s * 2.1, -2.3, 0.52, 1.84, 1.84, 6.9, c.steel, 0, Math.PI / 2);
-        m.cyl(s * 2.1, -5.97, 0.52, 1.11, 1.11, 1.8, c.ice, 0, Math.PI / 2);
       }
       m.group(s * 8.2, 0, 0, -s * 0.108 * charge, 0, 0, () => {
         m.box(0, -8.5, 0, 5.6, 25, 4.1, c.team);
@@ -202,40 +211,44 @@ Models3D.unit(27, 'raiden', (m, p, c) => {
 // Hound. Diagonal pairs support the body while the other two paws recover.
 Models3D.unit(28, 'hound', (m, p, c) => {
   const phase = p.walk * 2 * Math.PI / 5.2;
-  const hip = 3.15 + 0.16 * m.move * Math.cos(2 * phase);
+  const hip = 3.25 + 0.16 * m.move * Math.cos(2 * phase);
   for (const s of [-1, 1]) {
     for (const end of [-1, 1]) {
       const offset = s * end * m.move * Math.sin(phase);
       const lift = Math.max(0, -s * end * Math.cos(phase)) * 0.86 * m.move;
       const knee = end * 1.18 + offset * 0.46;
       const toe = end * 2.7 + 0.99 * offset;
-      m.rod(s * 1.6, end * 1.94, hip, s * 2.95, knee, 1.72 + lift, 1.15, c.pale);
-      m.rod(s * 2.95, knee, 1.72 + lift, s * 3, toe, 0.41 + lift, 0.75, c.dark);
-      m.box(s * 3, toe, 0.36 + lift, 1.31, 1.78, 0.72, c.steel);
+      m.rod(s * 1.5, end * 1.94, hip, s * 2.68, knee, 1.76 + lift, 1.1, c.pale);
+      m.rod(s * 2.68, knee, 1.76 + lift, s * 2.72, toe, 0.41 + lift, 0.75, c.dark);
+      m.box(s * 2.72, toe, 0.36 + lift, 1.26, 1.78, 0.72, c.steel);
       if (m.detail) {
-        m.cyl(s * 3.45, knee, 1.72 + lift, 1.12, 1.12, 0.52, c.team, 0, 0, Math.PI / 2);
-        m.cyl(s * 3.73, knee, 1.72 + lift, 0.49, 0.49, 0.16, c.mid, 0, 0, Math.PI / 2);
-        m.rod(s * 3.37, knee, 1.72 + lift, s * 3.3, toe, 0.5 + lift, 0.29, c.gold);
-        m.wedge(s * 3, toe - 0.47, 0.7 + lift, 1.31, 1.57, 0.84, c.pale, 0, 0.31);
-        m.wedge(s * 3, (toe + knee) / 2, 1.36 + lift, 1.27, 2.19, 1.04, c.pale, 0, -end * 0.84);
+        m.cyl(s * 3.16, knee, 1.76 + lift, 1.12, 1.12, 0.52, c.team, 0, 0, Math.PI / 2);
+        m.cyl(s * 3.44, knee, 1.76 + lift, 0.49, 0.49, 0.16, c.mid, 0, 0, Math.PI / 2);
+        m.rod(s * 3.08, knee, 1.76 + lift, s * 3.02, toe, 0.5 + lift, 0.29, c.gold);
+        m.wedge(s * 2.72, toe - 0.47, 0.7 + lift, 1.26, 1.57, 0.84, c.pale, 0, 0.31);
+        m.wedge(s * 2.72, (toe + knee) / 2, 1.38 + lift, 1.22, 2.19, 1.04, c.pale, 0, -end * 0.84);
       }
     }
-    m.cyl(s * 2.27, 1.62, hip + 0.62, 2.65, 2.65, 1.82, c.team, 0, 0, Math.PI / 2);
+    m.cyl(s * 2.15, 1.62, hip + 0.62, 2.65, 2.65, 1.82, c.team, 0, 0, Math.PI / 2);
+    // Trailing tail plates stay visible at all LODs so Lo-LOD doesn't lose silhouette.
+    m.box(s * 0.93, 3.1, hip + 1.27, 1.03, 3.27, 0.6, c.team, s * 0.21, 0.37);
     if (m.detail) {
-      m.cyl(s * 3.22, 1.62, hip + 0.62, 1.6, 1.6, 0.2, c.dark, 0, 0, Math.PI / 2);
-      m.cyl(s * 3.38, 1.62, hip + 0.62, 0.83, 0.83, 0.28, c.mid, 0, 0, Math.PI / 2);
-      m.cyl(s * 2.77, 1.62, hip + 0.62, 2.77, 2.77, 0.21, c.deep, 0, 0, Math.PI / 2);
-      m.box(s * 0.93, 3.1, hip + 1.27, 1.03, 3.27, 0.6, c.team, s * 0.21, 0.37);
+      m.cyl(s * 3.1, 1.62, hip + 0.62, 1.6, 1.6, 0.2, c.dark, 0, 0, Math.PI / 2);
+      m.cyl(s * 3.26, 1.62, hip + 0.62, 0.83, 0.83, 0.28, c.mid, 0, 0, Math.PI / 2);
+      m.cyl(s * 2.65, 1.62, hip + 0.62, 2.77, 2.77, 0.21, c.deep, 0, 0, Math.PI / 2);
     }
   }
-  m.box(0, 0, hip, 3.94, 5.74, 2.22, c.dark);
-  m.group(0, -0.83 + m.kick * 0.63, hip + 1.08, p.turret, -m.kick * 0.12, 0, () => {
-    m.wedge(0, 0, 0.64, 5.43, 5.53, 2.39, c.white, 0, 0.11);
+  m.box(0, 0, hip, 3.84, 5.74, 2.22, c.dark);
+  m.group(0, -0.83 + m.kick * 0.63, hip + 1.15, 0, -m.kick * 0.12, 0, () => {
+    m.wedge(0, 0, 0.64, 5.2, 5.53, 2.45, c.white, 0, 0.11);
     for (const s of [-1, 1]) {
-      const d = (p.fireIndex % 2 ? s : -s) > 0 ? m.kick * 0.52 : 0;
-      m.rod(s * 1.72, 1.2, 0.7, s * 2.17, 0.6, 2.38, 0.79, c.steel);
-      m.wedge(s * 2.08, 0.37 + d, 2.19, 1.69, 3.67, 1.59, c.team, 0, 0.04);
-      if (m.detail) m.cyl(s * 2.08, -1.27 + d, 2.19, 0.73, 0.73, 0.52, c.dark, 0, Math.PI / 2);
+      const bombShot = p.fireSkillKey === 'incendiary_bomb';
+      const activeBomb = bombShot && (p.fireWeapon === 0 ? s < 0 : p.fireWeapon === 1 ? s > 0 : (p.fireIndex % 2 ? s > 0 : s < 0));
+      const d = activeBomb ? m.kick * 0.52 : 0;
+      m.rod(s * 1.65, 1.2, 0.7, s * 2.08, 0.6, 2.42, 0.79, c.steel);
+      m.wedge(s * 2.0, 0.37 + d, 2.24, 1.69, 3.67, 1.59, c.team, 0, 0.04);
+      if (m.detail) m.cyl(s * 2.0, -1.27 + d, 2.24, 0.73, 0.73, 0.52, c.dark, 0, Math.PI / 2);
+      if (activeBomb && m.flash > 0) m.ball(s * 2.0, -1.7, 2.24, 1.4, 3.2 * m.flash, 1.4, c.hot);
     }
     if (m.detail) {
       m.box(0, -2.69, 0.29, 3.41, 0.69, 0.82, c.black);
@@ -244,14 +257,15 @@ Models3D.unit(28, 'hound', (m, p, c) => {
       m.box(0, 1.31, 1.87, 2.24, 2.73, 0.56, c.steel, 0, 0.2);
       for (let i = 0; i < 3; i++) m.box(0, 0.62 + i * 0.64, 2.02 + i * 0.13, 1.71, 0.34, 0.22, c.black, 0, 0.2);
     }
+    const mainShot = p.fireSkillKey == null || p.fireSkillKey === 'main';
     for (const s of [-1, 1]) {
       m.cyl(s * 0.89, -2.91, -0.38, 1.34, 1.34, 3.07, c.steel, 0, Math.PI / 2);
       if (m.detail) {
         m.cyl(s * 0.89, -4.45, -0.38, 0.99, 0.99, 0.18, c.black, 0, Math.PI / 2);
         m.cyl(s * 0.89, -3.92, -0.38, 1.45, 1.45, 0.31, c.team, 0, Math.PI / 2);
-        m.wedge(s * 1.61, -1.23, 0.74, 1.66, 3.95, 1.04, c.pale, -s * 0.27, 0.22, s * 0.48);
+        m.wedge(s * 1.55, -1.23, 0.74, 1.6, 3.95, 1.04, c.pale, -s * 0.27, 0.22, s * 0.48);
       }
-      if (m.flash > 0 && s === (p.fireIndex % 2 ? 1 : -1)) m.ball(s * 0.89, -4.64, -0.38, 1.4, 3.1 * m.flash, 1.4, c.hot);
+      if (mainShot && m.flash > 0 && s === (p.fireIndex % 2 ? 1 : -1)) m.ball(s * 0.89, -4.64, -0.38, 1.4, 3.1 * m.flash, 1.4, c.hot);
     }
   });
 });
@@ -261,26 +275,26 @@ Models3D.unit(28, 'hound', (m, p, c) => {
 Models3D.unit(29, 'abyss', (m, p, c) => {
   const pulse = discharge3D(p);
   const swell = Math.sin(p.t * 1.3 + p.seed);
-  m.group(0, 0, 11 + 0.76 * swell, 0, 0.05 * m.move, 0.036 * swell, () => {
-    m.ball(0, 0, -4.6, 42, 43, 23.6, c.dark);
-    m.cyl(0, 0, -12, 23, 23, 10, c.steel);
-    m.cone(0, 0, -17, 18, 18, 8, c.deep, 0, Math.PI);
-    m.cyl(0, 0, -20.76, 7.96, 7.96, 1.22, c.glow);
+  m.group(0, 0, 9.5 + 0.76 * swell, 0, 0.05 * m.move, 0.036 * swell, () => {
+    m.ball(0, 0, -4.4, 42, 43, 21.6, c.dark);
+    m.cyl(0, 0, -11.2, 23, 23, 9, c.steel);
+    m.cone(0, 0, -15.6, 18, 18, 7, c.deep, 0, Math.PI);
+    m.cyl(0, 0, -18.8, 7.96, 7.96, 1.22, c.glow);
     // Each suspended arm follows the preceding one around the belly.
     for (let i = 0; i < 6; i++) {
       const a = i * Math.PI / 3;
       const sway = 0.13 * Math.sin(p.t * 2.41 + a) + 0.36 * pulse;
-      m.group(Math.sin(a) * 12.38, -Math.cos(a) * 12.38, -11, a, -sway, 0, () => {
-        m.rod(0, 0, 0, 0, -2.6, -10.4, 3.22, c.mid);
-        m.box(0, -2, -6.3, 4.51, 5.53, 9.11, c.dark, 0, -0.24);
-        m.cyl(0, -2.6, -10.4, 5.82, 5.82, 5.13, c.team, 0, 0, Math.PI / 2);
-        m.group(0, -2.6, -10.4, 0, 0.22 - sway, 0, () => {
-          m.wedge(0, 0, -6.1, 5.32, 12.5, 6.74, c.team, 0, Math.PI / 2);
-          m.wedge(0, 0.59, -14.78, 2.4, 6.4, 2.56, c.black, 0, 1.04);
+      m.group(Math.sin(a) * 12.38, -Math.cos(a) * 12.38, -9.8, a, -sway, 0, () => {
+        m.rod(0, 0, 0, 0, -2.4, -7.8, 3.22, c.mid);
+        m.box(0, -1.8, -4.7, 4.51, 5.53, 7.0, c.dark, 0, -0.24);
+        m.cyl(0, -2.4, -7.8, 5.82, 5.82, 5.13, c.team, 0, 0, Math.PI / 2);
+        m.group(0, -2.4, -7.8, 0, 0.22 - sway, 0, () => {
+          m.wedge(0, 0, -4.6, 5.32, 9.6, 6.2, c.team, 0, Math.PI / 2);
+          m.wedge(0, 0.59, -11.0, 2.4, 5.2, 2.56, c.black, 0, 1.04);
           if (m.detail) {
-            m.box(0, -2.83, -5.29, 1.31, 0.75, 7.71, c.deep, 0, 0.14);
-            m.cyl(0, 0, -11.83, 3.61, 3.61, 0.93, c.glow);
-            m.rod(0, -2.66, -1, 0, -1.85, -10, 1.26, c.gold);
+            m.box(0, -2.6, -4.0, 1.31, 0.75, 5.8, c.deep, 0, 0.14);
+            m.cyl(0, 0, -8.9, 3.61, 3.61, 0.93, c.glow);
+            m.rod(0, -2.4, -0.8, 0, -1.7, -7.6, 1.26, c.gold);
           }
         });
       });
@@ -314,7 +328,10 @@ Models3D.unit(29, 'abyss', (m, p, c) => {
           m.box(s * (11.6 + i * 0.69), 13.54 + i * 2.12, 5.69 - i * 0.34, 4.63, 1.3, 0.81, c.mid, s * 0.32, -0.16);
         }
         m.group(s * 19, -2, 6.66, s * p.t * 3.6, 0, 0, () => {
-          for (let i = 0; i < 3; i++) m.box(0, 0, 0, 8.7, 0.86, 0.66, c.mid, i * Math.PI / 3);
+          for (let i = 0; i < 6; i++) {
+            const a = i * Math.PI / 3;
+            m.box(Math.cos(a) * 2.8, Math.sin(a) * 2.8, 0, 3.1, 0.86, 0.66, c.mid, a);
+          }
           m.cyl(0, 0, 0.44, 3, 3, 1, c.team);
         });
       }
@@ -325,13 +342,16 @@ Models3D.unit(29, 'abyss', (m, p, c) => {
       const x = s * 22 + 2.24 * Math.sin(1.3 * p.t + p.seed - 0.8);
       m.rod(s * 20, 20, -3, x, 28, -6, 1.3, c.team);
       m.ball(x, 28, -6, 1.6, 3, 1.6, c.glow);
-      if (m.flash > 0 && s === (p.fireIndex % 2 ? 1 : -1)) m.ball(s * 15, -10, 0, 4.5, 7 * m.flash, 4.5, c.ice);
+      const swarmActive = p.fireSkillKey === 'swarm_missiles'
+        ? (p.fireWeapon === 0 ? s < 0 : p.fireWeapon === 1 ? s > 0 : s === (p.fireIndex % 2 ? 1 : -1))
+        : (p.fireSkillKey == null && s === (p.fireIndex % 2 ? 1 : -1));
+      if (m.flash > 0 && swarmActive) m.ball(s * 17.1, -16.5, -8.6, 4.5, 7 * m.flash, 4.5, c.ice);
     }
     m.cyl(0, 0, 0, 27.4, 27.4, 10.4, c.team);
     m.cyl(0, 0, 0, 23, 23, 12.8, c.black);
     m.cyl(0, 0, 0, 18, 18, 13.4, c.glow);
-    m.ball(0, 0, 0, 15.9, 15.9, 21 + 3 * pulse, c.dark);
-    m.ball(0, 0, 0, 8 + 7 * pulse, 8 + 7 * pulse, 24 + 5 * pulse, c.glow);
+    m.ball(0, 0, 0, 15.9, 15.9, 19 + 3 * pulse, c.dark);
+    m.ball(0, 0, 0, 8 + 7 * pulse, 8 + 7 * pulse, 21.5 + 5 * pulse, c.glow);
     for (let i = 0; i < 8; i++) {
       const a = i * Math.PI / 4 + p.t * 0.37;
       const r = 9.75 + 1.36 * pulse;
@@ -346,8 +366,8 @@ Models3D.unit(29, 'abyss', (m, p, c) => {
 // Void Eye. A floating ground unit, with shutters opening around its lens.
 Models3D.unit(30, 'void_eye', (m, p, c) => {
   const open = Math.max(0, 1 - p.chargeIn / 0.5, 1 - p.fireAge / 0.44);
-  const height = 5.12 + 0.32 * Math.sin(2.6 * p.t + p.seed) + 0.45 * m.kick;
-  m.group(0, 0, height, p.turret, 0.18 * m.move - 0.15 * m.kick, 0, () => {
+  const height = 4.65 + 0.32 * Math.sin(2.6 * p.t + p.seed) + 0.45 * m.kick;
+  m.group(0, 0, height, 0, 0.18 * m.move - 0.15 * m.kick, 0, () => {
     m.ball(0, 0, 0, 4.8, 6, 4.27, c.dark);
     // The ventral claw swings down from a separate pivot.
     m.rod(0, 2.2, -0.4, 0, 1.96, -2.9, 1.16, c.steel);
@@ -387,58 +407,60 @@ Models3D.unit(30, 'void_eye', (m, p, c) => {
         }
       });
     }
-  });
+  }, 0.90);
 });
 
-// Vortex. Opposed electrodes close around the discharge.
+// Vortex. Opposed electrodes close around the discharge (solo r=9m medium mech).
 Models3D.unit(31, 'vortex', (m, p, c) => {
   const pulse = discharge3D(p);
-  const step = Math.PI * p.walk / 2;
-  for (const s of [-1, 1]) {
-    for (const end of [-1, 1]) {
-      const foot = 0.76 + end * 1.86 + s * end * Math.sin(step) * 0.69 * m.move;
-      const lift = 0.6 * m.move * Math.max(0, -s * end * Math.cos(step));
-      m.rod(s, end + 0.76, 2, s * 3.15, foot, 2.72 + lift, 0.85, c.steel);
-      m.rod(s * 3.15, foot, 2.72 + lift, s * 3.53, foot, 0.4 + lift, 0.77, c.white);
-      m.box(s * 3.53, foot, 0.43 + lift, 1.09, 1.45, 0.86, c.team);
-      m.wedge(s * 3.46, foot, 1.74 + lift, 1.43, 2.74, 1.87, c.pale, 0, Math.PI / 2, -s * 0.19);
-      if (m.detail) {
-        m.ball(s * 3.15, foot, 2.72 + lift, 1.17, 1.21, 1.23, c.mid);
-        m.cyl(s * 3.6, foot, 2.72 + lift, 0.81, 0.81, 0.39, c.gold, 0, 0, Math.PI / 2);
-        m.cyl(s * 3.39, foot, 1.08 + lift, 1.07, 1.07, 0.6, c.dark);
-      }
-    }
-  }
-  m.group(0, 0, 2.22, p.turret, 0, 0, () => {
-    m.cyl(0, 0.48, 0, 4.48, 4.48, 2.4, c.dark);
-    m.cone(0, 0.48, 1.22, 4.8, 4.8, 1.84, c.white);
-    m.cyl(0, 0.48, 2.17, 2.5, 2.5, 0.27 + pulse, c.glow);
-    if (m.detail) {
-      m.cyl(0, 0.48, 2.39 + pulse * 0.5, 1.77, 1.77, 0.37, c.dark);
-      m.ball(0, 0.48, 2.53 + pulse * 0.5, 1.21, 1.21, 0.8, c.glow);
-      m.box(0, -1.76, 0.79, 2.71, 1.26, 1.2, c.team);
-      m.box(0, -2.4, 0.76, 1.99, 0.31, 0.54, c.ice);
-    }
+  const step = Math.PI * p.walk / 4;
+  m.group(0, 0, 0, 0, 0, 0, () => {
     for (const s of [-1, 1]) {
-      m.wedge(s * 1.52, -0.2, 0.87, 2.72, 2.42, 1.6, c.pale, -s * 0.36, 0.39, s * 0.18);
-      m.cyl(s * 1.36, 2.36, 1.24, 1.31, 1.31, 2.54, c.deep, 0, -0.31);
-      for (let i = 0; i < 3; i++) {
-        m.cyl(s * 1.36, 2.31 + i * 0.19, 1.12 + i * 0.51, 1.72, 1.72, 0.26, pulse > i * 0.27 ? c.glow : c.mid, 0, -0.31);
+      for (const end of [-1, 1]) {
+        const foot = 0.76 + end * 1.86 + s * end * Math.sin(step) * 0.69 * m.move;
+        const lift = 0.6 * m.move * Math.max(0, -s * end * Math.cos(step));
+        m.rod(s, end + 0.76, 2, s * 3.15, foot, 2.72 + lift, 0.85, c.steel);
+        m.rod(s * 3.15, foot, 2.72 + lift, s * 3.53, foot, 0.4 + lift, 0.77, c.white);
+        m.box(s * 3.53, foot, 0.43 + lift, 1.09, 1.45, 0.86, c.team);
+        m.wedge(s * 3.46, foot, 1.74 + lift, 1.43, 2.74, 1.87, c.pale, 0, Math.PI / 2, -s * 0.19);
+        if (m.detail) {
+          m.ball(s * 3.15, foot, 2.72 + lift, 1.17, 1.21, 1.23, c.mid);
+          m.cyl(s * 3.6, foot, 2.72 + lift, 0.81, 0.81, 0.39, c.gold, 0, 0, Math.PI / 2);
+          m.cyl(s * 3.39, foot, 1.08 + lift, 1.07, 1.07, 0.6, c.dark);
+        }
       }
-      const tip = s * (1.81 - pulse * 1.13);
-      m.rod(s * 1.29, -0.33, 0, s * 2.81, -2.2, 0, 1.41, c.team);
-      m.rod(s * 2.81, -2.2, 0, tip, -3.95, pulse * 0.6, 0.97, c.pale);
-      m.ball(tip, -3.95, pulse * 0.6, 1.18, 1.32, 1.18, c.glow);
-      if (m.detail) {
-        m.cyl(s * 1.36, 2.82, 2.58, 1.28, 1.28, 0.33, c.gold, 0, -0.31);
-        m.cyl(s * 1.36, 2.93, 2.79, 0.7, 0.7, 0.22, c.glow, 0, -0.31);
-        m.wedge(s * 2.81, -2.2, 0, 1.92, 2.54, 2.03, c.team, -s * 0.3);
-        m.wedge(s * (2.81 - 0.54 * pulse), -2.97, 0.27, 1.25, 2.76, 1.71, c.deep, -s * (0.31 + pulse * 0.52));
-        m.rod(s * 2.81, -2.2, 0.63, tip, -3.95, pulse * 0.6 + 0.39, 0.3, c.gold);
-      }
-      if (pulse > 0.46) m.rod(tip, -3.95, pulse * 0.6, 0, -4.59, Math.sin(p.t * 77), 0.39, c.ice);
     }
-  });
+    m.group(0, 0, 2.22, 0, 0, 0, () => {
+      m.cyl(0, 0.48, 0, 4.48, 4.48, 2.4, c.dark);
+      m.cone(0, 0.48, 1.22, 4.8, 4.8, 1.84, c.white);
+      m.cyl(0, 0.48, 2.17, 2.5, 2.5, 0.27 + pulse, c.glow);
+      m.ball(0, 0.48, 2.45 + pulse * 0.5, 1.21, 1.21, 0.72, c.glow);
+      if (m.detail) {
+        m.cyl(0, 0.48, 2.34 + pulse * 0.5, 1.77, 1.77, 0.32, c.dark);
+        m.box(0, -1.76, 0.79, 2.71, 1.26, 1.2, c.team);
+        m.box(0, -2.4, 0.76, 1.99, 0.31, 0.54, c.ice);
+      }
+      for (const s of [-1, 1]) {
+        m.wedge(s * 1.52, -0.2, 0.87, 2.72, 2.42, 1.6, c.pale, -s * 0.36, 0.39, s * 0.18);
+        m.cyl(s * 1.36, 2.36, 1.24, 1.31, 1.31, 2.54, c.deep, 0, -0.31);
+        for (let i = 0; i < 3; i++) {
+          m.cyl(s * 1.36, 2.31 + i * 0.19, 1.12 + i * 0.51, 1.72, 1.72, 0.26, pulse > i * 0.27 ? c.glow : c.mid, 0, -0.31);
+        }
+        const tip = s * (1.81 - pulse * 1.13);
+        m.rod(s * 1.29, -0.33, 0, s * 2.81, -2.2, 0, 1.41, c.team);
+        m.rod(s * 2.81, -2.2, 0, tip, -3.95, pulse * 0.6, 0.97, c.pale);
+        m.ball(tip, -3.95, pulse * 0.6, 1.18, 1.32, 1.18, c.glow);
+        if (m.detail) {
+          m.cyl(s * 1.36, 2.82, 2.58, 1.28, 1.28, 0.33, c.gold, 0, -0.31);
+          m.cyl(s * 1.36, 2.93, 2.79, 0.7, 0.7, 0.22, c.glow, 0, -0.31);
+          m.wedge(s * 2.81, -2.2, 0, 1.92, 2.54, 2.03, c.team, -s * 0.3);
+          m.wedge(s * (2.81 - 0.54 * pulse), -2.97, 0.27, 1.25, 2.76, 1.71, c.deep, -s * (0.31 + pulse * 0.52));
+          m.rod(s * 2.81, -2.2, 0.63, tip, -3.95, pulse * 0.6 + 0.39, 0.3, c.gold);
+        }
+        if (pulse > 0.46) m.rod(tip, -3.95, pulse * 0.6, 0, -4.59, Math.sin(p.t * 77), 0.39, c.ice);
+      }
+    });
+  }, 1.98);
 });
 
 // Centurion braces the long right arm across the body. The shield hangs
@@ -506,8 +528,8 @@ Models3D.unit(32, 'centurion', (m, p, c) => {
   const cs = Sprites.centurionState(p);
   const lerp = (a, b, t) => a + (b - a) * t;
   const torsoBaseYaw = cs.isMelee
-    ? lerp(cs.dualDrop ? 0 : 0.27 - 0.09 * stride, 0, Sprites.ease(Math.min(1, cs.rawBlend / 0.3))) + cs.torsoYaw
-    : (cs.isDual ? 0 : 0.27 - 0.09 * stride);
+    ? lerp(cs.dualDrop ? 0 : 0.16 - 0.06 * stride, 0, Sprites.ease(Math.min(1, cs.rawBlend / 0.3))) + cs.torsoYaw
+    : (cs.isDual ? 0 : 0.16 - 0.06 * stride);
   const torsoPitch = 0.06 + (cs.striking
     ? (cs.move === 3 ? -cs.windup * 0.14 + cs.drive * 0.24 : cs.move === 2 ? -cs.windup * 0.12 + cs.drive * 0.14 : cs.drive * 0.12)
     : (cs.isMelee ? 0 : -0.06 * m.kick));
@@ -671,10 +693,10 @@ Models3D.unit(32, 'centurion', (m, p, c) => {
       });
     };
 
-    // Spine pack & left shoulder homing missile pod (skill 32004).
+    // Spine pack & left shoulder homing missile pod (skill 32004, aligned collinearly).
     m.box(0, 3.48, 5.41, 7.53, 3.79, 9.31, c.steel);
     m.rod(-1.36, 3.17, 7.73, -3.78, 4.06, 12.88, 2.13, c.mid);
-    m.group(-3.78, 4.06, 12.88, 0.16, 0.37 - 0.06 * stride, 0.26, () => {
+    m.group(-3.78, 4.06, 12.88, -torsoBaseYaw, 0.12 - 0.05 * stride, 0.08, () => {
       m.cyl(0, 0, 0, 2.78, 2.78, 3.91, c.black, 0, 0, half);
       m.wedge(0, 0.16, 1.4, 3.32, 4.87, 3.04, c.team, Math.PI, 0.12);
       m.box(0, 0.16, -1.47, 2.14, 1.68, 3.69, c.pale);
@@ -833,63 +855,63 @@ Models3D.unit(32, 'centurion', (m, p, c) => {
         m.group(s * 7.6, -1.56 + rec, 2.37, 0, 0.1 - 0.077 * brace, 0, () => drawAutocannon3D(firing));
       }
     } else {
-      // DEFAULT RANGED MODE: off hand closes round the front grip as the gun arm elevates.
+      // DEFAULT RANGED MODE: off hand closes round the front grip as the gun arm aims collinearly (0° net yaw).
       const gunShot = p.fireSkillKey == null || p.fireSkillKey === 'main';
       const recoil = gunShot ? 1.54 * m.kick : 0;
-      const hold = 0.27 * stride + 0.24 * brace;
-      m.rod(-6.11, 0, 5.85, -6.27, -2.46, 1.27, 3.31, c.dark);
-      m.wedge(-6.33, -1.87, 3.23, 3.82, 5.68, 3.77, c.pale, 0, 1.14);
-      m.rod(-6.27, -2.46, 1.27, 1.65, -7.8 + recoil, 1.2 + hold, 2.03, c.dark);
-      m.wedge(-3.7, -4.36 + recoil * 0.42, 1.64 + hold, 3.27, 7.58, 3.41, c.white, 0.98, -0.06);
-      m.box(0.6, -7.12 + recoil, 1.26 + hold, 3.05, 2.77, 2.76, c.pale, 0.93);
+      const hold = 0.22 * stride + 0.2 * brace;
+      m.rod(-6.11, 0, 5.85, -5.8, -2.8, 1.5, 3.31, c.dark);
+      m.wedge(-5.95, -2.0, 3.4, 3.82, 5.68, 3.77, c.pale, 0, 1.14);
+      m.rod(-5.8, -2.8, 1.5, 5.1, -8.4 + recoil, 2.0 + hold, 2.03, c.dark);
+      m.wedge(-0.3, -5.6 + recoil * 0.5, 1.9 + hold, 3.1, 10.2, 3.2, c.white, 1.07, -0.04);
+      m.box(4.8, -8.2 + recoil, 2.05 + hold, 2.9, 2.7, 2.6, c.pale, 0.75);
       if (m.detail) {
-        m.wedge(-3.84, -5.52 + recoil * 0.42, 1.67 + hold, 0.91, 5.61, 1.67, c.team, 0.98, -0.06);
-        for (let i = 0; i < 3; i++) m.box(i * 0.78, -8.24 + recoil, 1.17 + hold, 0.65, 1.53, 1.96, c.steel, 0.34);
+        m.wedge(-0.5, -6.3 + recoil * 0.5, 1.92 + hold, 0.91, 6.4, 1.67, c.team, 1.07, -0.04);
+        for (let i = 0; i < 3; i++) m.box(4.3 + i * 0.72, -9.3 + recoil, 1.95 + hold, 0.65, 1.53, 1.96, c.steel, 0.22);
       }
       m.rod(6.12, 0, 5.31, 6.42, -1.67 + recoil, 2.38, 3.73, c.dark);
-      m.group(6.39, -1.56 + recoil, 2.37, -0.62, 0.14 - 0.077 * brace, 0, () => drawAutocannon3D(gunShot));
+      m.group(6.39, -1.56 + recoil, 2.37, -torsoBaseYaw, 0.04 * (1 - brace), 0, () => drawAutocannon3D(gunShot));
     }
   });
 });
 
-// Spider Mine. Four short strokes a cycle, with a telescoping drum lid.
+// Spider Mine. Four short strokes a cycle, with a compact low disc drum.
 Models3D.unit(1002, 'spider_mine', (m, p, c) => {
   const phase = p.walk * Math.PI;
   const armed = Math.max(discharge3D(p), m.kick);
-  const hip = 1.81 + Math.cos(2 * phase) * 0.14 * m.move + armed * 0.26;
+  const hip = 1.12 + Math.cos(2 * phase) * 0.12 * m.move + armed * 0.24;
   for (const s of [-1, 1]) {
     for (const end of [-1, 1]) {
       const d = end * 1.66 + Math.sin(phase) * end * s * m.move * 0.46;
       const lift = Math.max(0, -Math.cos(phase) * end * s) * 0.55 * m.move;
-      m.rod(s * 0.32, end * 0.32, hip, s * 1.34, d * 0.83, 2.04 + lift, 0.43, c.steel);
-      m.wedge(s * 1.73, d, 1.12 + lift, 0.79, 2.17, 0.66, c.white, s * end * 0.53, 1.21 / end);
+      m.rod(s * 0.42, end * 0.42, hip, s * 1.38, d * 0.83, 1.68 + lift, 0.42, c.steel);
+      m.rod(s * 1.38, d * 0.83, 1.68 + lift, s * 1.94, d, 0.32 + lift, 0.38, c.deep);
+      m.wedge(s * 1.73, d, 0.95 + lift, 0.78, 1.85, 0.62, c.white, s * end * 0.53, 1.15 / end);
       m.box(s * 1.93, d, 0.18 + lift, 0.64, 0.93, 0.36, c.dark, s * end * 0.53);
       if (m.detail) {
-        m.rod(s * 1.34, d * 0.83, 2.04 + lift, s * 1.94, d, 0.32 + lift, 0.39, c.deep);
-        m.ball(s * 1.36, d * 0.83, 2.04 + lift, 0.54, 0.54, 0.54, c.gold);
-        m.box(s * 1.66, d, 1.87 + lift, 0.51, 0.55, 0.27, c.ice, s * end * 0.53);
+        m.ball(s * 1.38, d * 0.83, 1.68 + lift, 0.54, 0.54, 0.54, c.gold);
+        m.box(s * 1.66, d, 1.54 + lift, 0.51, 0.55, 0.27, c.ice, s * end * 0.53);
       }
     }
   }
-  const lid = hip + 2.73 + 0.32 * armed;
-  m.cyl(0, 0, hip + 0.31, 1.32, 1.32, 1.19, c.dark);
-  m.cyl(0, 0, hip + 1.05, 1.78, 1.78, 0.86, c.team);
-  m.cyl(0, 0, hip + 1.93, 1.55, 1.55, 1.26, c.white);
-  m.cyl(0, 0, hip + 2.57, 1.41, 1.41, 0.23 + 0.62 * armed, armed > 0.25 ? c.hot : c.black);
-  m.cyl(0, 0, lid, 1.87, 1.87, 0.31, c.team);
+  const lid = hip + 1.72 + 0.30 * armed;
+  m.cyl(0, 0, hip + 0.2, 2.0, 2.0, 0.62, c.dark);
+  m.cyl(0, 0, hip + 0.68, 2.48, 2.48, 0.52, c.team);
+  m.cyl(0, 0, hip + 1.2, 2.28, 2.28, 0.58, c.white);
+  m.cyl(0, 0, hip + 1.56, 2.05, 2.05, 0.2 + 0.52 * armed, armed > 0.25 ? c.hot : c.black);
+  m.cyl(0, 0, lid, 2.52, 2.52, 0.28, c.team);
   if (m.detail) {
-    m.box(0, -0.82, hip + 1.27, 0.88, 0.41, 0.57, c.black);
-    m.box(0, -1.05, hip + 1.27, 0.53, 0.14, 0.25, armed > 0.25 ? c.hot : c.glow);
-    m.cyl(0, 0, lid + 0.16, 1.13, 1.13, 0.16, c.deep);
-    m.box(0, 0, lid + 0.27, 0.21, 1.1, 0.18, c.team);
+    m.box(0, -1.12, hip + 0.72, 0.96, 0.41, 0.45, c.black);
+    m.box(0, -1.35, hip + 0.72, 0.58, 0.14, 0.22, armed > 0.25 ? c.hot : c.glow);
+    m.cyl(0, 0, lid + 0.14, 1.48, 1.48, 0.15, c.deep);
+    m.box(0, 0, lid + 0.24, 0.24, 1.4, 0.16, c.team);
   }
 });
 
 // Mountain. The four pairs of pods cant up from a single traversing
-// shoulder. Alternate releases across the bank, leaving the platform level.
+// shoulder, with standalone arc cannons (3..6) aiming via weaponRotations.
 Models3D.unit(2002, 'mountain', (m, p, c) => {
   const phase = Math.PI * p.walk / 8;
-  const hip = 26.4 + 0.75 * m.move * Math.cos(2 * phase);
+  const hip = 28.0 + 0.75 * m.move * Math.cos(2 * phase);
   for (const s of [-1, 1]) {
     const step = s * Math.sin(phase) * m.move;
     const lift = Math.max(0, -s * Math.cos(phase)) * 2.68 * m.move;
@@ -899,32 +921,32 @@ Models3D.unit(2002, 'mountain', (m, p, c) => {
     for (const toe of [-1, 1]) {
       m.wedge(s * 12 + 3.53 * toe, d - 3.81, 2.16 + lift, 5.4, 13.8, 4.2, c.pale, 0.1 * toe, 0.19);
     }
-    m.rod(s * 9.92, 4.28, hip, s * 12, knee, 14.4 + lift, 9.45, c.dark);
-    m.rod(s * 12, knee, 14.4 + lift, s * 12, d + 3, 4 + lift, 8.6, c.mid);
-    m.wedge(s * 12, 3 + d * 0.45, 21.18 + lift, 12.68, 15.34, 13.57, c.pale, 0, -1.94);
-    m.wedge(s * 12, 0.52 + d * 0.86, 8.21 + lift, 12.38, 13.65, 12.14, c.white, 0, 1.94);
-    m.wedge(s * 12, knee - 5.07, 12.47 + lift, 10.02, 10.53, 6.66, c.team, 0, -1.18);
-    m.cyl(s * 12, knee, 14.4 + lift, 9.43, 9.43, 13.1, c.steel, 0, 0, Math.PI / 2);
+    m.rod(s * 9.92, 4.28, hip, s * 12, knee, 15.2 + lift, 9.45, c.dark);
+    m.rod(s * 12, knee, 15.2 + lift, s * 12, d + 3, 4 + lift, 8.6, c.mid);
+    m.wedge(s * 12, 3 + d * 0.45, 22.0 + lift, 12.68, 15.34, 14.4, c.pale, 0, -1.94);
+    m.wedge(s * 12, 0.52 + d * 0.86, 8.6 + lift, 12.38, 13.65, 12.8, c.white, 0, 1.94);
+    m.wedge(s * 12, knee - 5.07, 13.2 + lift, 10.02, 10.53, 6.66, c.team, 0, -1.18);
+    m.cyl(s * 12, knee, 15.2 + lift, 9.43, 9.43, 13.1, c.steel, 0, 0, Math.PI / 2);
     if (m.detail) {
-      m.cyl(s * 18.81, knee, 14.4 + lift, 6.27, 6.27, 0.94, c.mid, 0, 0, Math.PI / 2);
-      m.cyl(s * 19.36, knee, 14.4 + lift, 3.48, 3.48, 0.53, c.gold, 0, 0, Math.PI / 2);
-      m.rod(s * 17, d + 2.7, 4.5 + lift, s * 18, knee, 14 + lift, 1.48, c.dark);
-      m.box(s * 12, knee - 6.93, 12.95 + lift, 6, 1.45, 1.41, c.deep, 0, -0.21);
+      m.cyl(s * 18.81, knee, 15.2 + lift, 6.27, 6.27, 0.94, c.mid, 0, 0, Math.PI / 2);
+      m.cyl(s * 19.36, knee, 15.2 + lift, 3.48, 3.48, 0.53, c.gold, 0, 0, Math.PI / 2);
+      m.rod(s * 17, d + 2.7, 4.5 + lift, s * 18, knee, 14.8 + lift, 1.48, c.dark);
+      m.box(s * 12, knee - 6.93, 13.6 + lift, 6, 1.45, 1.41, c.deep, 0, -0.21);
     }
   }
   m.box(0, 0, hip, 24, 15.68, 7.2, c.steel);
   m.cyl(0, 0, hip + 3.5, 22, 22, 3.6, c.black);
-  m.group(0, 0, hip + 9.5, p.turret, 0, 0, () => {
-    m.box(0, 2, 1, 56, 13.9, 9.84, c.dark);
-    m.box(0, 4, 0, 22, 19, 15, c.pale);
-    m.box(0, -3.5, 1.2, 14.1, 13.6, 15.8, c.steel);
+  m.group(0, 0, hip + 10.0, p.turret, 0, 0, () => {
+    m.box(0, 2, 1, 56, 13.9, 10.4, c.dark);
+    m.box(0, 4, 0, 22, 19, 15.6, c.pale);
+    m.box(0, -3.5, 1.2, 14.1, 13.6, 16.4, c.steel);
     m.cyl(0, -10.4, 0, 11, 11, 2, c.black, 0, Math.PI / 2);
     m.cyl(0, -11.56, 0, 9.5, 9.5, 1, c.glow, 0, Math.PI / 2);
     m.cyl(0, -12.18, 0, 7.2, 7.2, 1, c.dark, 0, Math.PI / 2);
-    m.wedge(0, -3.87, 9, 13.87, 16.7, 9.87, c.white, 0, 0.22);
-    m.box(0, -11.92, 6.91, 7.9, 2.38, 1.48, c.black);
-    m.box(0, -13.08, 6.95, 5.94, 0.49, 0.71, c.hot);
-    m.box(0, 0, 12, 3.13, 13.5, 3.06, c.team, 0, 0.34);
+    m.wedge(0, -3.87, 9.4, 13.87, 16.7, 10.2, c.white, 0, 0.22);
+    m.box(0, -11.92, 7.2, 7.9, 2.38, 1.48, c.black);
+    m.box(0, -13.08, 7.25, 5.94, 0.49, 0.71, c.hot);
+    m.box(0, 0, 12.6, 3.13, 13.5, 3.06, c.team, 0, 0.34);
     if (m.detail) {
       m.cyl(0, -12.73, 0, 4.8, 4.8, 0.68, c.mid, 0, Math.PI / 2);
       m.cyl(0, -13.05, 0, 2.83, 2.83, 0.71, c.hot, 0, Math.PI / 2);
@@ -934,44 +956,44 @@ Models3D.unit(2002, 'mountain', (m, p, c) => {
     for (const s of [-1, 1]) {
       m.box(s * 13, 7.2, -3.7, 9.71, 12.6, 9.05, c.team);
       if (m.detail) {
-        for (let i = 0; i < 4; i++) m.box(s * 4.07, 6 + i * 1.7, 7.65, 5.56, 0.91, 0.71, c.steel);
-        m.rod(s * 5.37, 5.7, 7.51, s * 5.37, 7.62, 17.6, 0.47, c.gold);
-        m.box(s * 5.37, 7.62, 17.6, 1, 1, 1, c.hot);
+        for (let i = 0; i < 4; i++) m.box(s * 4.07, 6 + i * 1.7, 7.9, 5.56, 0.91, 0.71, c.steel);
+        m.rod(s * 5.37, 5.7, 7.8, s * 5.37, 7.62, 18.2, 0.47, c.gold);
+        m.box(s * 5.37, 7.62, 18.2, 1, 1, 1, c.hot);
         m.box(s * 13.45, 13.55, -3.5, 6.16, 1.42, 5.42, c.deep);
         m.box(s * 13.45, 14.23, -3.5, 4.61, 0.77, 1.31, c.glow);
       }
-      m.wedge(s * 17.43, -0.47, 5.23, 18.46, 21.6, 9.69, c.pale, 0, 0.11, s * 0.24);
+      m.wedge(s * 17.43, -0.47, 5.4, 18.46, 21.6, 10.0, c.pale, 0, 0.11, s * 0.24);
       m.cyl(s * 24.4, 2.56, -2.42, 12.41, 12.41, 8.46, c.steel, 0, 0, Math.PI / 2);
       for (let i = 0; i < 4; i++) {
         const side = i === 3;
         const x = s * [10.38, 16.38, 22.36, 28.31][i];
-        const height = [12.96, 9, 11.67, -5.13][i];
-        const length = [18.34, 10.47, 16.6, 22.3][i];
+        const height = [13.8, 9.6, 12.4, -5.13][i];
+        const length = [20.5, 12.5, 18.0, 24.5][i];
+        const wIdx = side ? (s < 0 ? 3 : 6) : i === 0 ? (s < 0 ? 4 : 5) : i === 1 ? (s < 0 ? 0 : 1) : 2;
+        const standalone = wIdx >= 3 && wIdx <= 6;
+        const wRot = standalone && p.weaponRotations?.has(wIdx)
+          ? (p.weaponRotations.get(wIdx) - (p.turret || 0))
+          : 0;
         const active = p.fireWeapon != null
-          ? (p.fireWeapon === 3 && s < 0 && i === 3)
-            || (p.fireWeapon === 4 && s < 0 && i === 0)
-            || (p.fireWeapon === 5 && s > 0 && i === 0)
-            || (p.fireWeapon === 6 && s > 0 && i === 3)
-            || (p.fireWeapon === 0 && s < 0 && i === 1)
-            || (p.fireWeapon === 1 && s > 0 && i === 1)
-            || (p.fireWeapon === 2 && i === 2)
-          : p.fireIndex % 8 === (2 * i + (s > 0 ? 1 : 0));
+          ? p.fireWeapon === wIdx
+          : (p.fireSkillKey == null ? p.fireIndex % 8 === (2 * i + (s > 0 ? 1 : 0)) : false);
         const recoil = active ? m.kick : 0;
-        m.group(x, 2.25 + 3.65 * recoil, height, 0, -0.06 - 0.1 * recoil, 0, () => {
-          m.wedge(0, 3, 0, side ? 10.2 : 6.37, 18.22, side ? 13.1 : 8.62, i === 1 ? c.mid : c.team);
-          m.box(0, 3.93, 0, 4.43, 19.23, 5.27, c.dark);
-          m.rod(0, 0, 0, 0, -length, 0, side ? 5.45 : 3.04, c.pale);
-          m.wedge(0, 0.43, 2.47, 4.21, 15.84, 3.92, c.steel, 0, 0.1);
-          m.wedge(0, -length + 1.36, 0, side ? 7.4 : 4.3, 5.34, side ? 7.8 : 4.78, c.team);
-          m.cyl(0, -length - 1.3, 0, side ? 3.11 : 1.84, side ? 3.11 : 1.84, 0.66, c.black, 0, Math.PI / 2);
+        m.group(x, 2.25, height, wRot, -0.04 - 0.1 * recoil, 0, () => {
+          const kickD = 3.65 * recoil;
+          m.wedge(0, 3 + kickD, 0, side ? 10.2 : 6.37, 18.22, side ? 13.1 : 8.62, i === 1 ? c.mid : c.team);
+          m.box(0, 3.93 + kickD, 0, 4.43, 19.23, 5.27, c.dark);
+          m.rod(0, kickD, 0, 0, -length + kickD, 0, side ? 5.45 : 3.04, c.pale);
+          m.wedge(0, 0.43 + kickD, 2.47, 4.21, 15.84, 3.92, c.steel, 0, 0.1);
+          m.wedge(0, -length + 1.36 + kickD, 0, side ? 7.4 : 4.3, 5.34, side ? 7.8 : 4.78, c.team);
+          m.cyl(0, -length - 1.3 + kickD, 0, side ? 3.11 : 1.84, side ? 3.11 : 1.84, 0.66, c.black, 0, Math.PI / 2);
           if (m.detail) {
             for (let k = 0; k < 3; k++) {
-              m.box(0, 3.15 + k * 1.72, 4.87 + 0.21 * k, 2.36, 0.84, 0.65, c.black);
-              if (side) m.cyl(0, -8 - k * 3.15, 0, 6.72, 6.72, 1.33, c.team, 0, Math.PI / 2);
+              m.box(0, 3.15 + k * 1.72 + kickD, 4.87 + 0.21 * k, 2.36, 0.84, 0.65, c.black);
+              if (side) m.cyl(0, -8 - k * 3.15 + kickD, 0, 6.72, 6.72, 1.33, c.team, 0, Math.PI / 2);
             }
-            m.box(0, -2.91, 3.55, 1.51, 5.43, 0.82, c.glow, 0, 0.21);
+            m.box(0, -2.91 + kickD, 3.55, 1.51, 5.43, 0.82, c.glow, 0, 0.21);
           }
-          if (active && m.flash > 0) m.ball(0, -length - 1.66, 0, 5.43, m.flash * 18.6, 5.43, c.hot);
+          if (active && m.flash > 0) m.ball(0, -length - 1.66 + kickD, 0, 5.43, m.flash * 18.6, 5.43, c.hot);
         });
       }
     }

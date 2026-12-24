@@ -238,6 +238,7 @@ test('weaponMuzzles covers every non-melee ranged/beam unit and combat building 
       assert.ok(validFrames.has(m.frame), `${kind} invalid frame ${m.frame}`);
       assert.ok(Number.isFinite(m.pivot[0]) && Number.isFinite(m.pivot[1]), `${kind} finite pivot`);
       assert.ok(Number.isFinite(m.tip[0]) && Number.isFinite(m.tip[1]), `${kind} finite tip`);
+      assert.ok(Number.isFinite(m.height), `${kind} finite 3D muzzle height`);
     }
   }
 
@@ -250,6 +251,7 @@ test('weaponMuzzles covers every non-melee ranged/beam unit and combat building 
     const mounts = Sprites.weaponMuzzles(bKind, null, 0, 0, 0);
     assert.ok(Array.isArray(mounts) && mounts.length === 1, `${bKind} must expose muzzle mount`);
     assert.ok(validFrames.has(mounts[0].frame));
+    assert.ok(Number.isFinite(mounts[0].height), `${bKind} finite 3D muzzle height`);
   }
 
   // Distinct multi-skill and multi-weapon mounts
@@ -280,10 +282,18 @@ test('weaponMuzzles covers every non-melee ranged/beam unit and combat building 
   assert.equal(sabSideL.frame, 'weapon');
   near(sabSideL.pivot[0], -10.4, 1e-4, 'sabertooth left side turret x');
   near(sabSideR.pivot[0], 10.4, 1e-4, 'sabertooth right side turret x');
-  near(sabSideL.tip[1], -4.4, 1e-4, 'sabertooth side barrel length');
+  near(sabSideL.tip[1], -4.65, 1e-4, 'sabertooth side barrel length');
 
   const wraithAll = Array.from({ length: 8 }, (_, w) => Sprites.weaponMuzzles('wraith', 'main', w, w, 0)[0]);
-  assert.equal(new Set(wraithAll.map((m) => m.tip.map((v) => v.toFixed(2)).join(','))).size, 8);
+  assert.ok(wraithAll.every((m) => m.frame === 'weapon'));
+  assert.equal(new Set(wraithAll.map((m) => m.pivot.map((v) => v.toFixed(2)).join(','))).size, 8);
+  near(wraithAll[0].tip[1], -2.6, 1e-4, 'wraith ventral barrel tip');
+  near(wraithAll[0].height, -1.95, 1e-4, 'wraith ventral barrel height');
+
+  const mtnW3 = Sprites.weaponMuzzles('mountain', 'main', 3, 0, 0)[0];
+  assert.equal(mtnW3.frame, 'weapon');
+  assert.equal(mtnW3.pivotFrame, 'turret');
+  near(mtnW3.height, 32.87, 1e-4, 'mountain w3 cannon height');
 
   assert.equal(Sprites.weaponMuzzles('centurion', 'melee_mode', 0, 1, 0), undefined);
   assert.equal(Sprites.weaponMuzzles('centurion', 'main', 0, 0, 0, 'default')[0].frame, 'turret');
@@ -449,14 +459,18 @@ test('player projects pivoted turret, independent weapon_rotations, and building
   const player = bootPlayer(timeline);
   player.view.s = 3; // scale = 1 (2.2 / 3 < 1)
 
-  // 1. Farseer pivoted turret
+  // 1. Farseer pivoted turret (pivot [0, -4.4] North -> (0, +4.4); tip [-2.94, -3.10] East -> (+3.10, +2.94))
   const pFarseer = player.projectiles.get(101);
   const fLaunch = player.sampleProjectile(pFarseer, 9);
-  near(fLaunch.x, 2.6, 1e-4, 'farseer muzzle x');
-  near(fLaunch.z, 7.4, 1e-4, 'farseer muzzle z');
+  near(fLaunch.x, 3.10, 1e-4, 'farseer muzzle x');
+  near(fLaunch.z, 7.34, 1e-4, 'farseer muzzle z');
+  const fLaunch3d = player.sampleProjectile(pFarseer, 9, 0, true);
+  near(fLaunch3d.y, 10.30, 1e-4, 'farseer 3D muzzle height');
   const fImpact = player.sampleProjectile(pFarseer, 20);
   near(fImpact.x, 100, 1e-4, 'farseer impact x');
   near(fImpact.z, 0, 1e-4, 'farseer impact z');
+  const fImpact3d = player.sampleProjectile(pFarseer, 20, 0, true);
+  near(fImpact3d.y, 1, 1e-4, 'farseer 3D impact height converges cleanly');
 
   // 2. War Factory independent weapon_rotations + corner mount
   const wf = player.units[1];
@@ -467,8 +481,8 @@ test('player projects pivoted turret, independent weapon_rotations, and building
 
   const pWf = player.projectiles.get(102);
   const wfLaunch = player.sampleProjectile(pWf, 11);
-  // War Factory front-left side-pod turret pivot [-25.0, -0.5] (+0.5 z) + [0, -11.2] rotated West (-11.2 x)
-  near(wfLaunch.x, 100 - 25.0 - 11.2, 1e-4, 'war_factory side-pod turret + west barrel x');
+  // War Factory front-left side-pod turret pivot [-25.0, -0.5] (+0.5 z) + [0, -11.4] rotated West (-11.4 x)
+  near(wfLaunch.x, 100 - 25.0 - 11.4, 1e-4, 'war_factory side-pod turret + west barrel x');
   near(wfLaunch.z, 0.5, 1e-4, 'war_factory side-pod turret z');
   const wfImpact = player.sampleProjectile(pWf, 22);
   near(wfImpact.x, 0, 1e-4, 'war_factory impact x');
@@ -479,6 +493,8 @@ test('player projects pivoted turret, independent weapon_rotations, and building
   const tLaunch = player.sampleProjectile(pTurret, 13);
   near(tLaunch.x, 15.2, 1e-4, 'anti_armor_turret east muzzle x');
   near(tLaunch.z, -100, 1e-4, 'anti_armor_turret muzzle z');
+  const tLaunch3d = player.sampleProjectile(pTurret, 13, 0, true);
+  near(tLaunch3d.y, 5 + 11.04, 1e-4, 'anti_armor_turret 3D muzzle height');
   const tImpact = player.sampleProjectile(pTurret, 24);
   near(tImpact.x, 100, 1e-4, 'anti_armor_turret impact x');
   near(tImpact.z, -100, 1e-4, 'anti_armor_turret impact z');
@@ -490,11 +506,11 @@ test('player projects pivoted turret, independent weapon_rotations, and building
   assert.equal(pBomb.mounts.length, 1);
   const nozzle0 = player.sampleProjectile(pFlame, 14, 0);
   const nozzle1 = player.sampleProjectile(pFlame, 14, 1);
-  near(nozzle0.x, -100 - 11.4, 1e-4, 'vulcan left nozzle x');
-  near(nozzle1.x, -100 + 11.4, 1e-4, 'vulcan right nozzle x');
+  near(nozzle0.x, -100 - 11.28, 1e-4, 'vulcan left nozzle x');
+  near(nozzle1.x, -100 + 11.28, 1e-4, 'vulcan right nozzle x');
   const bombLaunch = player.sampleProjectile(pBomb, 17);
-  near(bombLaunch.x, -100 + 6.4, 1e-4, 'vulcan weapon 3 bomb pod x');
-  near(bombLaunch.z, 6.0, 1e-4, 'vulcan weapon 3 bomb pod z');
+  near(bombLaunch.x, -100 + 6.33, 1e-4, 'vulcan weapon 3 bomb pod x');
+  near(bombLaunch.z, 5.94, 1e-4, 'vulcan weapon 3 bomb pod z');
 
   // Snapshots across flight and impact render cleanly with no NaN/Infinity
   for (const tick of [10, 12, 15, 19, 24]) {
@@ -1003,4 +1019,246 @@ test('Centurion 3-stage melee transformation and 4-move pile-bunker choreography
   assert.notEqual(svgDual, svgTransDrop, 'Dual-wield gun toss animates continuously during preemptive transition');
   assert.notEqual(svgTransDrop, svgTransUnfold, 'Preemptive transition unfolds pile-bunker in Stage 2');
   assert.match(svgHit, /#ffbb55/, 'Melee impact frame renders pile-bunker muzzle shockwave at impact_tick');
+});
+
+test('trajectory collinearity: Mountain pivotFrame, Overlord point-blank clamp, vertical climb facing, Centurion EMP fallback, Wraith hull stability', () => {
+  const N = 50;
+  const makeUnit = (id, kind, team, x, z, extra = {}) => ({
+    id, original_team: team, kind, air: kind === 'overlord' || kind === 'wraith', level: 1,
+    radius: 1000, max_life: 20000,
+    skills: [],
+    spans: [{
+      from: 1, to: N, rebirth_count: 0,
+      x: encodeConst(x, N), y: encodeConst(kind === 'overlord' || kind === 'wraith' ? 7000 : 0, N), z: encodeConst(z, N),
+      body: encodeConst(0, N), turret: encodeConst(0, N),
+      life: encodeConst(20000, N), motion: encodeConst(2, N),
+      weapon_rotations: [],
+    }],
+    teams: [{ from: 1, to: N, team }],
+    controls: [], attack_cycles: [], skill_states: [], skill_targets: [], lock_targets: [],
+    ...extra,
+  });
+
+  const timeline = makeBaseTimeline({
+    ticks: N,
+    units: [
+      // 1. Mountain: body North (0), turret East (900), standalone w3 aimed South (1800)
+      makeUnit(1, 'mountain', 0, 0, 0, {
+        skills: [{ slot: 0, skill_key: 'main', kind: 'projectile', melee: false, weapon_indices: [3, 4, 5, 6] }],
+        spans: [{
+          from: 1, to: N, rebirth_count: 0,
+          x: encodeConst(0, N), y: encodeConst(0, N), z: encodeConst(0, N),
+          body: encodeConst(0, N), turret: encodeConst(900, N),
+          life: encodeConst(20000, N), motion: encodeConst(2, N),
+          weapon_rotations: [{ slot: 0, weapon_index: 3, rotation: encodeConst(1800, N) }],
+        }],
+      }),
+      // 2. Overlord: air unit firing point-blank at target 20m North (shorter than 32.21m barrel)
+      makeUnit(2, 'overlord', 0, 0, 0, {
+        skills: [{ slot: 0, skill_key: 'main', kind: 'projectile', melee: false, weapon_indices: [2, 3] }],
+      }),
+      // 3. Red Farseer: facing South (1800), vertical climb pre_flight_height on first 4 ticks
+      makeUnit(3, 'farseer', 1, 0, 10000, {
+        skills: [{ slot: 0, skill_key: 'main', kind: 'projectile', melee: false, weapon_indices: [0] }],
+        spans: [{
+          from: 1, to: N, rebirth_count: 0,
+          x: encodeConst(0, N), y: encodeConst(0, N), z: encodeConst(10000, N),
+          body: encodeConst(1800, N), turret: encodeConst(1800, N),
+          life: encodeConst(20000, N), motion: encodeConst(2, N),
+          weapon_rotations: [],
+        }],
+      }),
+      // 4. Centurion with dual_wield EMP-disabled at ticks 20..35
+      makeUnit(4, 'centurion', 0, -5000, 0, {
+        skills: [
+          { slot: 0, skill_key: 'main', kind: 'projectile', melee: false, weapon_mode: 'normal', weapon_indices: [0] },
+          { slot: 1, skill_key: 'dual_wield', tech_key: 'dual_wield', kind: 'projectile', melee: false, weapon_mode: 'side_arm', weapon_indices: [2] },
+        ],
+        tech_disabled: [{ from: 20, to: 35 }],
+      }),
+      // 5. Wraith with turret: null and independent ventral weapon_rotations
+      makeUnit(5, 'wraith', 0, 5000, 0, {
+        skills: [{ slot: 0, skill_key: 'main', kind: 'projectile', melee: false, weapon_indices: [0, 1, 2, 3, 4, 5, 6, 7] }],
+        spans: [{
+          from: 1, to: N, rebirth_count: 0,
+          x: encodeConst(5000, N), y: encodeConst(7000, N), z: encodeConst(0, N),
+          body: encodeConst(0, N), turret: null,
+          life: encodeConst(20000, N), motion: encodeConst(2, N),
+          weapon_rotations: [{ slot: 0, weapon_index: 2, rotation: encodeConst(1200, N) }],
+        }],
+      }),
+    ],
+    projectiles: [
+      // Mountain w3 shot (201, delta-encoded coordinates)
+      {
+        id: 201, team: 0, owner: { kind: 'unit', id: 1 }, skill_slot: 0, weapon_index: 3,
+        fired_tick: 10, from: 10, to: 19,
+        x: encodeConst(-225, 10), y: encodeConst(0, 10), z: [0, -2000, -2000, -2000, -2000, -2000, -2000, -2000, -2000, -2000],
+      },
+      // Overlord point-blank shot (202): target at z=+20m (2000 cm), delta-encoded +360 cm/tick
+      {
+        id: 202, team: 0, owner: { kind: 'unit', id: 2 }, skill_slot: 0, weapon_index: 2,
+        fired_tick: 10, from: 10, to: 15,
+        x: encodeConst(0, 6), y: [7000, -1200, -1200, -1200, -1200, -1200], z: [200, 360, 360, 360, 360, 360],
+      },
+      // Red Farseer vertical-climb missile (203): first 4 ticks rise vertically at x=0, z=10000, then fly South to z=0
+      {
+        id: 203, team: 1, owner: { kind: 'unit', id: 3 }, skill_slot: 0, weapon_index: 0,
+        fired_tick: 10, from: 10, to: 19,
+        x: encodeConst(0, 10),
+        y: [0, 800, 800, 800, 0, -400, -400, -400, -600, -500],
+        z: [10000, 0, 0, 0, -2000, -2000, -2000, -2000, -1000, -1000],
+      },
+      // Centurion pre-EMP shot (204, tick 5) & during-EMP shot (205, tick 25)
+      {
+        id: 204, team: 0, owner: { kind: 'unit', id: 4 }, skill_slot: 0, weapon_index: 0,
+        fired_tick: 5, from: 5, to: 14,
+        x: encodeConst(-5000, 10), y: encodeConst(100, 10), z: [1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000],
+      },
+      {
+        id: 205, team: 0, owner: { kind: 'unit', id: 4 }, skill_slot: 0, weapon_index: 0,
+        fired_tick: 25, from: 25, to: 34,
+        x: encodeConst(-5000, 10), y: encodeConst(100, 10), z: [1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000],
+      },
+    ],
+    events: [
+      { kind: 'projectile_released', tick: 10, subject: { kind: 'projectile', id: 201 }, source: { kind: 'unit', id: 1 }, skill_slot: 0, weapon_index: 3, splash: 0 },
+      { kind: 'projectile_removed', tick: 20, subject: { kind: 'projectile', id: 201 }, x: -225, y: 0, z: -20000, intercepted: false },
+      { kind: 'projectile_released', tick: 10, subject: { kind: 'projectile', id: 202 }, source: { kind: 'unit', id: 2 }, skill_slot: 0, weapon_index: 2, splash: 0 },
+      { kind: 'projectile_removed', tick: 16, subject: { kind: 'projectile', id: 202 }, x: 0, y: 0, z: 2000, intercepted: false },
+      { kind: 'projectile_released', tick: 10, subject: { kind: 'projectile', id: 203 }, source: { kind: 'unit', id: 3 }, skill_slot: 0, weapon_index: 0, splash: 0 },
+      { kind: 'projectile_removed', tick: 20, subject: { kind: 'projectile', id: 203 }, x: 0, y: 0, z: 0, intercepted: false },
+      { kind: 'projectile_released', tick: 5, subject: { kind: 'projectile', id: 204 }, source: { kind: 'unit', id: 4 }, skill_slot: 0, weapon_index: 0, splash: 0 },
+      { kind: 'projectile_removed', tick: 15, subject: { kind: 'projectile', id: 204 }, x: -5000, y: 100, z: 10000, intercepted: false },
+      { kind: 'projectile_released', tick: 25, subject: { kind: 'projectile', id: 205 }, source: { kind: 'unit', id: 4 }, skill_slot: 0, weapon_index: 0, splash: 0 },
+      { kind: 'projectile_removed', tick: 35, subject: { kind: 'projectile', id: 205 }, x: -5000, y: 100, z: 10000, intercepted: false },
+    ],
+  });
+
+  const player = bootPlayer(timeline);
+  player.view.s = 3; // scale = 1
+
+  // 1. Mountain pivotFrame:'turret' -> pivot [-28.31, 2.25] rotated East = (-2.25, +28.31), tip [0,-25.80] rotated South = (0, -25.80)
+  const mtnShot = player.projectiles.get(201);
+  const mtnLaunch = player.sampleProjectile(mtnShot, 9, 0, true);
+  near(mtnLaunch.x, -2.25, 1e-4, 'mountain w3 pivotFrame:turret x');
+  near(mtnLaunch.z, 28.31 - 25.80, 1e-4, 'mountain w3 pivotFrame:turret z');
+  near(mtnLaunch.y, 32.87, 1e-4, 'mountain w3 3D muzzle height');
+
+  // 2. Overlord point-blank clamp: never spawns beyond target or flies backwards
+  const ovShot = player.projectiles.get(202);
+  const ov0 = player.sampleProjectile(ovShot, 9, 0, true);
+  const ovMid = player.sampleProjectile(ovShot, 12.5, 0, true);
+  const ovEnd = player.sampleProjectile(ovShot, 16, 0, true);
+  assert.ok(ov0.z < ovEnd.z, `point-blank Overlord launch z=${ov0.z} must stay behind impact z=${ovEnd.z}`);
+  assert.ok(ov0.z < ovMid.z && ovMid.z < ovEnd.z, `point-blank Overlord flight must advance monotonically (${ov0.z} -> ${ovMid.z} -> ${ovEnd.z})`);
+  assert.ok(ov0.y < 70, `Overlord 3D chin cannon launch y=${ov0.y} must sit below hull altitude 70`);
+
+  // 3. Red Farseer vertical climb never snaps facing to 0° North
+  const fsShot = player.projectiles.get(203);
+  const [, climbFacing] = player.sampleFlight(fsShot, 10, 0.3, false);
+  const southDiff = Math.abs((((climbFacing - 1800) % 3600) + 5400) % 3600 - 1800);
+  assert.ok(southDiff < 150, `Red Farseer climbing missile must face South (~1800), got ${climbFacing}`);
+
+  // 4. Centurion EMP-disabled dual_wield falls back to default single-rifle muzzle x=+6.25
+  const preEmp = player.sampleProjectile(player.projectiles.get(204), 4);
+  const duringEmp = player.sampleProjectile(player.projectiles.get(205), 24);
+  near(preEmp.x, -50 + 7.60, 1e-4, 'Centurion pre-EMP dual_wield main muzzle x');
+  near(duringEmp.x, -50 + 6.25, 1e-4, 'Centurion EMP-disabled main muzzle falls back to default x');
+
+  // 5. Wraith pose keeps turret=0 while exposing weaponRotations
+  const wraith = player.units[4];
+  const wPose = player.samplePose(wraith, 12);
+  assert.equal(wPose.turret, 0, 'Wraith hull pose.turret must remain 0');
+  assert.ok(wPose.weaponRotations instanceof Map && wPose.weaponRotations.has(2), 'Wraith must expose weaponRotations');
+});
+
+test('Raiden coil 2 lightning, Abyss 2D draw order over air sprite, and directional melee VFX heading', () => {
+  const N = 40;
+  const makeUnit = (id, kind, team, x, z, extra = {}) => ({
+    id, original_team: team, kind, air: kind === 'raiden' || kind === 'abyss', level: 1,
+    radius: 1000, max_life: 20000,
+    skills: [],
+    spans: [{
+      from: 1, to: N, rebirth_count: 0,
+      x: encodeConst(x, N), y: encodeConst(kind === 'raiden' || kind === 'abyss' ? 7000 : 0, N), z: encodeConst(z, N),
+      body: encodeConst(0, N), turret: encodeConst(0, N),
+      life: encodeConst(20000, N), motion: encodeConst(2, N),
+      weapon_rotations: [],
+    }],
+    teams: [{ from: 1, to: N, team }],
+    controls: [], attack_cycles: [], skill_states: [], skill_targets: [], lock_targets: [],
+    ...extra,
+  });
+
+  // 1. Raiden 3-target lightning cycles coils 0, 1, and central coil 2 ([0, -8.4])
+  const { Sprites } = loadRuntime();
+  const coil2 = Sprites.weaponMuzzles('raiden', 'main', 2, 0, 0)[0];
+  near(coil2.tip[0], 0, 1e-4, 'raiden central coil 2 x');
+  near(coil2.tip[1], -8.4, 1e-4, 'raiden central coil 2 d');
+  const raidenTimeline = makeBaseTimeline({
+    ticks: N,
+    units: [
+      makeUnit(1, 'raiden', 0, 0, -4000, {
+        skills: [{ slot: 0, skill_key: 'main', kind: 'direct', melee: false, weapon_indices: [0, 1, 2] }],
+      }),
+      makeUnit(2, 'crawler', 1, -2000, 4000),
+      makeUnit(3, 'crawler', 1, 0, 4000),
+      makeUnit(4, 'crawler', 1, 2000, 4000),
+    ],
+    events: [
+      { kind: 'damage', tick: 15, source: { kind: 'unit', id: 1 }, target: { kind: 'unit', id: 2 }, skill_slot: 0, amount: 400, splash: 0 },
+      { kind: 'damage', tick: 15, source: { kind: 'unit', id: 1 }, target: { kind: 'unit', id: 3 }, skill_slot: 0, amount: 400, splash: 0 },
+      { kind: 'damage', tick: 15, source: { kind: 'unit', id: 1 }, target: { kind: 'unit', id: 4 }, skill_slot: 0, amount: 400, splash: 0 },
+    ],
+  });
+  const raidenSvg = bootPlayer(raidenTimeline).snapshot(15);
+  assert.doesNotMatch(raidenSvg, /NaN|Infinity/);
+
+  // 2. Abyss 2D sweep draws beam AFTER air units (so iris beam origin is never buried under hull)
+  const abyssTimeline = makeBaseTimeline({
+    ticks: N,
+    units: [
+      makeUnit(1, 'abyss', 0, 0, -5000, {
+        skills: [{ slot: 0, skill_key: 'main', kind: 'sweep', melee: false, weapon_indices: [3] }],
+        attack_cycles: [{
+          slot: 0, sequence: 0, start_tick: 10, impact_tick: 10, attacking_end_tick: 30, end_tick: 30,
+          interval_ticks: 60, attack_index: 0, target: { kind: 'unit', id: 2 },
+          sweep: { start: [-4000, 4000], end: [4000, 4000], width: 1000, duration_ticks: 20, targets_air: false, crosses_shields: false },
+        }],
+      }),
+      makeUnit(2, 'crawler', 1, 0, 4000),
+    ],
+  });
+  const abyssSvg = bootPlayer(abyssTimeline).snapshot(20);
+  const defsEnd = abyssSvg.indexOf('</defs>');
+  const body = defsEnd >= 0 ? abyssSvg.slice(defsEnd) : abyssSvg;
+  const hullIdx = body.lastIndexOf('fill="#e6e9ee"'); // Abyss white hull armor
+  const sweepIdx = body.indexOf('stroke="#bc35ff"'); // Abyss violet sweep laser
+  assert.ok(hullIdx > 0 && sweepIdx > hullIdx, `2D sweep beam (${sweepIdx}) must paint over air unit hull (${hullIdx})`);
+
+  // 3. Directional melee VFX rotates along attacker -> target heading (East vs West differ)
+  const makeMeleeTimeline = (attackerX) => makeBaseTimeline({
+    ticks: N,
+    units: [
+      makeUnit(1, 'centurion', 0, attackerX, 0, {
+        skills: [{ slot: 0, skill_key: 'melee_mode', kind: 'direct', melee: true, weapon_indices: [0] }],
+      }),
+      makeUnit(2, 'fortress', 1, 0, 0),
+    ],
+    events: [
+      { kind: 'damage', tick: 15, source: { kind: 'unit', id: 1 }, target: { kind: 'unit', id: 2 }, skill_slot: 0, amount: 1000, splash: 0 },
+    ],
+  });
+  const eastSvg = bootPlayer(makeMeleeTimeline(-3000)).snapshot(15);
+  const westSvg = bootPlayer(makeMeleeTimeline(3000)).snapshot(15);
+  assert.match(eastSvg, /#ff9513/);
+  assert.match(westSvg, /#ff9513/);
+  const extractLancePaths = (svg) => [...svg.matchAll(/<path[^>]*stroke="#ff9513"[^>]*>/g)]
+    .map((m) => m[0])
+    .join('|');
+  const eastPaths = extractLancePaths(eastSvg);
+  const westPaths = extractLancePaths(westSvg);
+  assert.ok(eastPaths.length > 0 && westPaths.length > 0, 'both melee frames must render lance thrust path');
+  assert.notEqual(eastPaths, westPaths, 'Directional melee lance VFX must align with attacker->target heading');
 });
