@@ -1,0 +1,55 @@
+# Pins the game recording of projected match 20261219--41, round 2.
+# One flanking Fang dies in combat. The remaining 35 die in transit
+# when the last Void Eye carrying Dominion Core falls.
+kind: fight
+source: game
+map_id: 1012
+seed: 222855119
+round: 2
+blue:
+  officers: [elite_specialist]
+  techs:
+    fang: [range_enhancement]
+  units:
+  - {name: void_eye, index: 0, position: {x: -120, y: -70}, exp: 111/650}
+  - {name: void_eye, index: 1, position: {x: -180, y: -70}, exp: 354/650, equipments: [dominion_core]}
+  - {name: void_eye, index: 2, position: {x: -270, y: -40}, exp: 406/650}
+  - {name: fang, index: 5, position: {x: -275, y: -20}, level: 2, exp: 533/1352}
+  - {name: fang, index: 6, position: {x: -225, y: -60}, level: 2, exp: 88/1352}
+  - {name: fang, index: 7, position: {x: -350, y: 135}, level: 2, travelling: true, source: joined}
+  - {name: fang, index: 8, position: {x: -350, y: 35}, level: 2, travelling: true, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+red:
+  officers: [basic_equipment_specialist]
+  units:
+  - {name: fang, index: 0, position: {x: 140, y: -225}, exp: 72/600, rotated: true}
+  - {name: fang, index: 1, position: {x: -140, y: -225}, exp: 108/600, rotated: true}
+  - {name: fang, index: 2, position: {x: 110, y: -105}, exp: 20/600, rotated: true}
+  - {name: sledgehammer, index: 3, position: {x: 55, y: -130}, exp: 762/1300, equipments: [basic_amplifying_core]}
+  - {name: sledgehammer, index: 4, position: {x: -65, y: -130}, exp: 609/1300}
+  - {name: crawler, index: 5, position: {x: 135, y: -190}}
+  - {name: crawler, index: 6, position: {x: -135, y: -190}, exp: 450/450}
+  - {name: mustang, index: 7, position: {x: -275, y: -70}, equipments: [basic_amplifying_core], source: joined}
+  - {name: mustang, index: 8, position: {x: 235, y: -190}, source: joined}
+  constructions:
+  - {name: defensive_wall, index: 0, position: {x: -140, y: -55}}
+  contraptions:
+  - {name: missile, index: 0, position: {x: 162, y: -11}}
+outcome:
+  blue: {core_damage: 1324}
+  red:
+    core_damage: 0
+    units:
+    - {index: 0, exp: 124}
+    - {index: 1, exp: 160}
+    - {index: 2, exp: 72}
+    - {index: 3, exp: 814}
+    - {index: 4, exp: 661}
+    - {index: 5, exp: 52}
+    - {index: 7, exp: 52}
+    - {index: 8, exp: 88}
+    missiles:
+    - {index: 0, retained: false}
+ticks: 32
+hash: 30:ed528ec2a193564ed196edb9b47515f2ba50c67a8e08f9d5455b25414e73a03b

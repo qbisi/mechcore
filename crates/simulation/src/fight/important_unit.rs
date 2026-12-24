@@ -83,7 +83,7 @@ impl Simulation {
                     actor.important_registered = false;
                     actor.remove_important_unit_effect(self.step_now)?;
                 }
-                self.check_team_important_unit(old_team, unit_id, events)?;
+                self.check_team_important_unit(old_team, unit_id, events);
             }
         } else if !actor.important_effect_enabled {
             self.actors
@@ -97,52 +97,34 @@ impl Simulation {
     /// Processes the death of a registered important unit after its death
     /// transition. Any units destroyed by the resulting collapse queue after
     /// all other deaths of the current tick.
-    pub(in crate::fight) fn try_process_dead_important_unit(&mut self, dead_id: u64) -> Result<()> {
+    pub(in crate::fight) fn try_process_dead_important_unit(&mut self, dead_id: u64) {
         let actor = self
             .actors
             .get_mut(&dead_id)
             .expect("actor identity is stable");
         if actor.summoned || !actor.important_registered || actor.rebirthing {
-            return Ok(());
+            return;
         }
         actor.important_registered = false;
         let team = actor.placement.team;
         let mut recorded = Vec::new();
-        self.check_team_important_unit(team, dead_id, &mut recorded)?;
+        self.check_team_important_unit(team, dead_id, &mut recorded);
         self.fallen_buildings.extend(recorded);
-        Ok(())
     }
 
     /// Destroys all remaining active units on `team` if no registered important
     /// units remain. Already-dead important units stay registered until their
     /// death is processed in the dead-effect phase.
-    fn check_team_important_unit(
-        &mut self,
-        team: u32,
-        trigger: u64,
-        events: &mut Vec<Event>,
-    ) -> Result<()> {
+    fn check_team_important_unit(&mut self, team: u32, trigger: u64, events: &mut Vec<Event>) {
         if self
             .actors
             .values()
             .any(|actor| actor.placement.team == team && actor.important_registered)
         {
-            return Ok(());
+            return;
         }
-        // Only active units currently on the board are destroyed; pending
-        // summons (tracked separately from `self.actors`) are not destroyed
-        // and may still spawn afterward. Fail closed if any teammate is still
-        // travelling in.
-        if self
-            .actors
-            .values()
-            .any(|actor| actor.placement.team == team && actor.alive() && actor.travelling)
-        {
-            return Err(Error::new(format!(
-                "unit {trigger}, its side's last important unit, leaves while a unit of its \
-                    side is still travelling, which is not measured"
-            )));
-        }
+        // Travellers are already active. Pending summons remain outside
+        // the actor list and may still spawn after the collapse.
         let side = self
             .units_in_update_order()
             .into_iter()
@@ -182,6 +164,5 @@ impl Simulation {
                 },
             ));
         }
-        Ok(())
     }
 }
