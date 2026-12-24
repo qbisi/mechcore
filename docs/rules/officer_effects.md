@@ -8,7 +8,7 @@ does to a ledger, a discount, an income, a squad it hands out, is
 
 [`officers.*.effect`](../../catalogs/README.md) and
 `blueprints.*.officer_effect` hold the corrections for officers and chain
-blueprints. `mechcore-tools/scripts/extract/extract-officer-effects.py` extracts them
+blueprints. `mechcore-tools/python/mct/pack/extract_officer_effects.py` extracts them
 from `ConfigDataContainer.officerDatas`. An officer no standard side can
 hold is in no table, and a layout cannot name it.
 

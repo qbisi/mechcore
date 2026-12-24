@@ -153,8 +153,8 @@ EVIDENCE_PARTS = ("Recorded", "Replayed", "Read", "Not established")
 # What replays the corpus: the simulator over its match documents, and the game
 # over its rounds.
 REPLAY_SCRIPTS = (
-    "mechcore-tools/scripts/corpus/verify-matches.py",
-    "mechcore-tools/scripts/corpus/match-replays.py",
+    "mct corpus verify",
+    "mct corpus match",
 )
 ANCHOR = re.compile(r"`[A-Z][A-Za-z0-9_]*(?:\.[A-Z][A-Za-z0-9_]*)*\.[A-Za-z_][A-Za-z0-9_]*`")
 TESTS_PATH = re.compile(r"`(tests/[^`]+)`")
@@ -191,8 +191,8 @@ def check_rules_evidence_sections(fail):
             continue
         for item in parts.get("Replayed", []):
             if not any(f"`{script}`" in item for script in REPLAY_SCRIPTS):
-                fail(f"{name}: a replayed claim cites mechcore-tools/scripts/corpus/verify-matches.py or "
-                     f"mechcore-tools/scripts/corpus/match-replays.py: {item[:80]}")
+                fail(f"{name}: a replayed claim cites mct corpus verify or "
+                     f"mct corpus match: {item[:80]}")
         for item in parts.get("Recorded", []):
             cited = TESTS_PATH.findall(item)
             if not cited:
@@ -233,30 +233,30 @@ def check_version_pins(fail):
                 fail(f"{name}:{number}: names a game version ({match.group(0)}); GAME_VERSION is the only place")
 
 
+def _ensure_mct_path():
+    tools_python = str(REPO / "mechcore-tools" / "python")
+    if tools_python not in sys.path:
+        sys.path.insert(0, tools_python)
+
+
 def check_name_tables(fail):
     """The name tables of docs/rules/ and docs/terminology/ are what catalogs/ gives."""
-    import importlib.util
+    _ensure_mct_path()
+    from mct.pack import name_tables
 
-    spec = importlib.util.spec_from_file_location(
-        "name_tables", REPO / "mechcore-tools" / "scripts" / "extract" / "name-tables.py"
-    )
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    for path in module.stale():
-        fail(f"{path.relative_to(REPO)}: a name table is stale; run mechcore-tools/scripts/extract/name-tables.py")
+    for path in name_tables.stale(REPO):
+        fail(f"{path.relative_to(REPO)}: a name table is stale; run `mct pack rules`")
 
 
 def check_catalogs(fail):
     """The single active GAME_VERSION catalog shards and compat manifests exist under catalogs/."""
-    tools_scripts = str(REPO / "mechcore-tools" / "scripts")
-    if tools_scripts not in sys.path:
-        sys.path.insert(0, tools_scripts)
-    import build_data
+    _ensure_mct_path()
+    from mct import build_data
 
     version = (REPO / "GAME_VERSION").read_text(encoding="utf-8").strip()
-    builder = REPO / "mechcore-tools" / "scripts" / "extract" / "build-catalog.py"
+    builder = REPO / "mechcore-tools" / "python" / "mct" / "pack" / "build_catalog.py"
     if not builder.is_file():
-        fail("catalogs/README.md: mechcore-tools/scripts/extract/build-catalog.py does not exist")
+        fail("catalogs/README.md: mechcore-tools/python/mct/pack/build_catalog.py does not exist")
     tracked = {
         p
         for p in subprocess.run(
@@ -284,34 +284,32 @@ def check_catalogs(fail):
 
 def check_player_hud_assets(fail):
     """Player HUD JSON assets cover every entity in catalogs/ and resolve every image key."""
-    tools_scripts = str(REPO / "mechcore-tools" / "scripts")
-    if tools_scripts not in sys.path:
-        sys.path.insert(0, tools_scripts)
-    import build_data
+    _ensure_mct_path()
+    from mct import build_data
 
     if not (REPO / "catalogs" / "meta.json").is_file():
         return
-    cat = build_data.load_catalog()
+    cat = build_data.load_catalog(REPO / "catalogs")
     web = REPO / "apps" / "mechbench" / "web" / "public" / "player"
 
     def load_web(name):
         path = web / name
         if not path.is_file():
-            fail(f"apps/mechbench/web/public/player/{name}: file is missing; run scripts/player/hud-assets.py")
+            fail(f"apps/mechbench/web/public/player/{name}: file is missing; run `mct pack assets`")
             return None
         return json.loads(path.read_text(encoding="utf-8"))
 
     if (officers := load_web("officers.json")) is not None:
         expected = {str(entry["id"]) for entry in cat["officers"].values()}
         if set(officers) != expected:
-            fail("apps/mechbench/web/public/player/officers.json: keys differ from active catalog; rerun scripts/player/hud-assets.py")
+            fail("apps/mechbench/web/public/player/officers.json: keys differ from active catalog; rerun `mct pack assets`")
 
     if (towers := load_web("tower-cards.json")) is not None:
         expected_energy = {str(entry["id"]) for entry in cat["energy_tower_skills"].values()}
         expected_blueprints = {str(entry["id"]) for entry in cat["blueprints"].values()}
         images = towers.get("images") or {}
         if set(towers.get("energy", {})) != expected_energy or set(towers.get("blueprints", {})) != expected_blueprints:
-            fail("apps/mechbench/web/public/player/tower-cards.json: keys differ from active catalog; rerun scripts/player/hud-assets.py")
+            fail("apps/mechbench/web/public/player/tower-cards.json: keys differ from active catalog; rerun `mct pack assets`")
         referenced = set(towers.get("energy", {}).values()) | set(towers.get("blueprints", {}).values())
         if missing := referenced - images.keys():
             fail(f"apps/mechbench/web/public/player/tower-cards.json: missing image keys {sorted(missing)[:5]}")
@@ -321,7 +319,7 @@ def check_player_hud_assets(fail):
         expected_equip = {str(entry["id"]) for entry in cat["equipments"].values()}
         images = arsenal.get("images") or {}
         if set(arsenal.get("skills", {})) != expected_skills or set(arsenal.get("equipment", {})) != expected_equip:
-            fail("apps/mechbench/web/public/player/arsenal.json: keys differ from active catalog; rerun scripts/player/hud-assets.py")
+            fail("apps/mechbench/web/public/player/arsenal.json: keys differ from active catalog; rerun `mct pack assets`")
         referenced = {row["icon"] for row in (*arsenal.get("skills", {}).values(), *arsenal.get("equipment", {}).values())}
         if missing := referenced - images.keys():
             fail(f"apps/mechbench/web/public/player/arsenal.json: missing image keys {sorted(missing)[:5]}")
@@ -331,7 +329,7 @@ def check_player_hud_assets(fail):
         expected_techs = {str(t["id"]) for m in cat["technologies"].values() for t in m.values()}
         images = panels.get("images") or {}
         if set(panels.get("units", {})) != expected_units or set(panels.get("techs", {})) != expected_techs:
-            fail("apps/mechbench/web/public/player/unit-panels.json: keys differ from active catalog; rerun scripts/player/hud-assets.py")
+            fail("apps/mechbench/web/public/player/unit-panels.json: keys differ from active catalog; rerun `mct pack assets`")
         referenced = {u["portrait"] for u in panels.get("units", {}).values()} | {t["icon"] for t in panels.get("techs", {}).values()}
         if missing := referenced - images.keys():
             fail(f"apps/mechbench/web/public/player/unit-panels.json: missing image keys {sorted(missing)[:5]}")

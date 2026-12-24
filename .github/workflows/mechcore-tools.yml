@@ -54,6 +54,15 @@ jobs:
       - name: Tests
         run: cargo test --manifest-path mechcore-tools/Cargo.toml --workspace
 
+      - name: Python syntax check
+        run: python3 -m py_compile $(find mechcore-tools/python -name '*.py' | sort)
+
+      - name: Python unit tests
+        run: PYTHONPATH=mechcore-tools/python python3 -m unittest discover -s mechcore-tools/python/tests -v
+
+      - name: Skills check
+        run: PYTHONPATH=mechcore-tools/python python3 -m mct.cli check skills
+
       - name: Leave the workspace's own crates out of the cache
         if: github.ref == 'refs/heads/master' && steps.cache.outputs.cache-hit != 'true'
         run: cargo clean --manifest-path mechcore-tools/Cargo.toml -p mechcore-adapter -p mechcore-protocol -p mechcore-tools -p mechcore-document -p mechcore-mcfr

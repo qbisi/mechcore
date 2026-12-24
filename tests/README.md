@@ -140,7 +140,7 @@ comment added above it does not change what it states. CI finds it by its
 directory; nothing else lists it.
 
 Two kinds of fixture live outside `tests/`. The
-[replay corpus](../mechcore-tools/scripts/corpus/README.md) supplies match documents.
+[replay corpus](../mechcore-tools/skills/corpus/SKILL.md) supplies match documents.
 Native GRBR replays stay local. `verify` fights each match's rounds in order,
 and this repository's CI checks rounds pinned in
 [`corpus/`](corpus/README.md). Synthetic layouts

@@ -44,7 +44,7 @@ times `superDeploymentLifeRate`, an FPoint product truncated to an integer:
 0.4, stored a hair under it, so 4813 starts at 1925.
 [`constants.super_deployment`](../../catalogs/README.md) holds the
 rate and `superDeploymentTravelTime`, 8 seconds, as
-[`extract-super-deployment.py`](../../mechcore-tools/scripts/extract/extract-super-deployment.py)
+[`extract-super-deployment.py`](../../mechcore-tools/python/mct/pack/extract_super_deployment.py)
 reads them from `Config`.
 
 Each side has one `SuperDeploymentController`. `SuperDeploymentSystem` updates

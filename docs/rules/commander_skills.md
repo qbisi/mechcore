@@ -3,7 +3,7 @@
 How a commander skill's cooldown counts, per skill and per round.
 
 [`commander_skills.*.cooldown`](../../catalogs/README.md) holds each
-skill's two cooldowns in rounds, which `mechcore-tools/scripts/extract/extract_prices.py` reads out of
+skill's two cooldowns in rounds, which `mechcore-tools/python/mct/pack/extract_prices.py` reads out of
 the `CommanderSkillGroupData` row of every skill a standard 1v1 side can hold,
 a card the pool deals, a blueprint's or a standard officer's:
 `initial_cooldown` is `initialCoolDown` and `cooldown` is `releaseInterval`.
@@ -38,10 +38,10 @@ stated for it.
 - A spent skill shows its `cooldown` as the next round opens, an unspent slot
   drops by one, and a slot joins at its `initial_cooldown`, Nuke's and Ion
   Blast's 1 among them: every panel of this version's corpus:
-  `mechcore-tools/scripts/corpus/verify-matches.py`.
+  `mct corpus verify`.
 - A snapshot marks active exactly the slots the previous round's actions spent;
   conversion refuses a replay otherwise, so every match
-  `mechcore-tools/scripts/corpus/verify-matches.py` reads has them.
+  `mct corpus verify` reads has them.
 
 ### Read
 

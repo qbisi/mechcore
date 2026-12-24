@@ -5,7 +5,7 @@ it burrows to travel and surfaces to attack, and while it is below it cannot be
 attacked.
 
 The four numbers it reads are in [`units.sandworm.underground`](../../catalogs/README.md),
-which `mechcore-tools/scripts/extract/extract-units.py` writes from the unit's `MechData`:
+which `mechcore-tools/python/mct/pack/extract_units.py` writes from the unit's `MechData`:
 how long burrowing takes (`enter`), how long surfacing takes (`exit`), how far
 into surfacing it stays hidden (`exit_keep`), and how near its lock it
 surfaces (`attack_range`, the row's `undergroundExitRange`).

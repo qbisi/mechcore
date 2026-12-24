@@ -191,9 +191,9 @@ it, and not of the finish.
 
 - Every round from the second holds one answer from each side, its first
   decision, unless the side conceded: every match of this version's corpus,
-  `mechcore-tools/scripts/corpus/verify-matches.py`.
+  `mct corpus verify`.
 - Recorded upgrades of formations carrying combat experience use a full bar,
-  including bars filled by Intensive Training: `mechcore-tools/scripts/corpus/verify-matches.py`.
+  including bars filled by Intensive Training: `mct corpus verify`.
 
 ### Read
 

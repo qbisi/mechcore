@@ -20,7 +20,7 @@ and the tables below group by the card.
 
 [`technologies`](../../catalogs/README.md) gives each technology's
 own `supply`, and [`units.*.price`](../../catalogs/README.md) what
-a unit costs to buy, to unlock and to raise one level; `mechcore-tools/scripts/extract/extract_prices.py`
+a unit costs to buy, to unlock and to raise one level; `mechcore-tools/python/mct/pack/extract_prices.py`
 writes both. What researching one costs in a match is
 `UnitUtility.CalculateUpgradeTechnologyCost`: its own supply plus the number of
 the unit's technologies already active times a step, the unit's positive

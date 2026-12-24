@@ -2,9 +2,9 @@
 
 Rounds of the replay corpus that the simulator plays back, pinned so that CI
 holds it to them. The corpus itself is not in the repository, and
-`python3 mechcore-tools/scripts/corpus/verify-matches.py` checks match documents under
+`uv run --project mechcore-tools mct corpus verify` checks match documents under
 `work/replay/matches/` and `work/replay/tournaments/` after
-[corpus sync](../../mechcore-tools/scripts/corpus/README.md). A round comes here
+[corpus sync](../../mechcore-tools/skills/corpus/SKILL.md). A round comes here
 once the simulator fights it as the match says: usually when a divergence the
 corpus found is fixed, the round that showed it is pinned by the pull request
 that fixes it.
