@@ -24,18 +24,13 @@ pub struct UnitNumbering {
 }
 
 impl UnitNumbering {
-    /// Record the producer's preassigned deployment IDs, applying the same
-    /// rule to units made on the first update as on every later update.
+    /// Record the producer's preassigned deployment IDs from `S(0)`.
     #[must_use]
-    pub fn of_first_snapshot(snapshot: &WorldSnapshot, events: &[Event]) -> Self {
+    pub fn of_initial_snapshot(snapshot: &WorldSnapshot) -> Self {
         let mut numbering = Self::default();
-        numbering.number_new_units(snapshot, events);
         numbering
             .seen_units
             .extend(snapshot.live_units.iter().map(|unit| unit.unit_id));
-        numbering
-            .seen_units
-            .extend(snapshot.rebirths.iter().map(|unit| unit.unit_id));
         numbering
     }
 

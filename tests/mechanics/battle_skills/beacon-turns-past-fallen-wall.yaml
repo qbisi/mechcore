@@ -70,4 +70,4 @@ asserts:
   - [256, damage, 6, 7, null]
   - [256, building_destroyed, 6, null, 7]
 ticks: 1679
-hash: 29:9554496f9c446277131450ad14ab79c675483eb9cb848e8a7929cca9dbd77865
+hash: 30:0a96f64cf7f8dce1c91169622249e72cad595db3fa2c6398383cfa49a097c8a6

@@ -64,4 +64,4 @@ asserts:
   - [1, idle, null, 1]
   - [2, attack, after, 22]
 ticks: 1231
-hash: 29:952fb46330e91cedb032044d4b68f5d11aa5c734f2959a7a9ed587f571209e1b
+hash: 30:6ee075a26a1f2e7eeed68b2d77b5474a76705ddfdb516e728f61a68d41b09c23

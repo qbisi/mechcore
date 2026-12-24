@@ -52,4 +52,4 @@ asserts:
   - [341, 2, idle, building, 3]
   - [341, 3, idle, building, 3]
 ticks: 1630
-hash: 29:8e98c32400f0c880bf25a271a2374b1d12c5a84858a09fbcc776ac119b3c3efc
+hash: 30:08a139d5339ab0d7c22e14ee58b6429304d3bf3c229c41139c73fee26ac921d7

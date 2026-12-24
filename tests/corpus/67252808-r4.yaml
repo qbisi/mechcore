@@ -107,7 +107,7 @@ asserts:
     WHERE tick = 100 AND type = 'damage' AND source__id = 81 AND skill_slot = 1
     GROUP BY target__kind ORDER BY target__kind;
   rows:
-  - ["unit", 5]
+  - [unit, 5]
 - sql: |
     SELECT tick, energy__current FROM shields
     WHERE shield_id = 2 AND tick IN (99, 100) ORDER BY tick;
@@ -115,4 +115,4 @@ asserts:
   - [99, 47714]
   - [100, 47714]
 ticks: 737
-hash: 29:8774e8d8d95e612c9858c03821ebcca19ace1ed4bc463dd6381c2032496125ef
+hash: 30:290305574cfe6588ac023b64ecb3e374ae270bb8f627829850d264b1be43dac1

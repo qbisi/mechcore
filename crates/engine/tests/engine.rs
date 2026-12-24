@@ -750,7 +750,7 @@ red:
             assert!(vals.windows(2).all(|w| w[0] <= w[1]));
         }
     }
-    for tick in 1..=recording.terminal_tick() {
+    for tick in 0..=recording.terminal_tick() {
         for st in &recording.state(tick).unwrap().statistics {
             let track = stat_index[&(st.team_id, st.recorder, st.recorder_id)];
             let at = usize::try_from(tick - track.from).unwrap();

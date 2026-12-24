@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::{Error, Result, canonical};
 
 /// The format: how a recording is stored, which the hash does not read.
-pub const MCFR_FORMAT: &str = "0.29.0";
+pub const MCFR_FORMAT: &str = "0.30.0";
 
 /// The hash domain, numbered independently of the physical format. A global
 /// encoding or domain change moves every pin. An optional field omitted while
@@ -14,7 +14,7 @@ pub const MCFR_FORMAT: &str = "0.29.0";
 /// `n` as `0.n.0`, the form used while this was the format's number.
 macro_rules! hash_profile {
     () => {
-        "29"
+        "30"
     };
 }
 pub(crate) use hash_profile;
@@ -134,10 +134,11 @@ impl Settlement {
     }
 }
 
-/// One end-of-logical-tick comparison unit.
+/// One logical-tick comparison unit.
 ///
-/// `events` are the native events observed while advancing to this tick's
-/// `state`. MCFR begins at tick one; `S(0)` and `E(0)` are not stored.
+/// Tick `0` holds the combat-entry state `S(0)` with empty `events` (`E(0)`).
+/// For `tick >= 1`, `events` are the native events observed while advancing
+/// from `S(tick - 1)` to `S(tick)`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]

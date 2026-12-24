@@ -67,4 +67,4 @@ asserts:
   - [259, unit_died, 4, unit, 5, dominion_core]
   - [259, terrain_created, 33, unit, 5, null]
 ticks: 263
-hash: 29:2016f2ced5f9eafcf72a5442d7b18f107c7d6f3b3f153987eb29bc2df41b404a
+hash: 30:55347a0e0c6f70fbcd9c670cd14665bf1e27cf20996bb018f1946d17c7d4de0b

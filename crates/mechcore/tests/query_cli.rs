@@ -85,7 +85,7 @@ fn every_row_and_element_of_a_recording_is_a_row_of_its_tables() {
     let path = recording(directory.path());
     let reader = McfrReader::open_with(&path, ref_catalog()).unwrap();
     let (mut units, mut buffs, mut skills, mut events) = (0, 0, 0, 0);
-    for tick in 1..=reader.tick_count() {
+    for tick in 0..=reader.tick_count() {
         let state = reader.state(tick).unwrap();
         units += state.live_units.len();
         buffs += state
@@ -106,7 +106,7 @@ fn every_row_and_element_of_a_recording_is_a_row_of_its_tables() {
     assert_eq!(single(&path, "SELECT count(*) FROM events"), events);
     assert_eq!(
         single(&path, "SELECT count(*) FROM ticks"),
-        reader.tick_count()
+        reader.tick_count() + 1
     );
     // A table the recording leaves out has no rows.
     assert_eq!(single(&path, "SELECT count(*) FROM shields"), 0);
@@ -284,7 +284,8 @@ fn a_join_key_is_a_read_even_without_explicit_column_references() {
     let path = recording(directory.path());
     let expected = McfrReader::open_with(&path, ref_catalog())
         .unwrap()
-        .tick_count();
+        .tick_count()
+        + 1;
     let (code, answer) = query(
         &path,
         &[

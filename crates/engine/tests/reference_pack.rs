@@ -248,7 +248,7 @@ red:
             },
         )
         .unwrap();
-    for tick in 1..=recording.terminal_tick() {
+    for tick in 0..=recording.terminal_tick() {
         let state = recording.state(tick).unwrap();
         let events = recording.events(tick).unwrap();
         assert!(
@@ -298,7 +298,7 @@ red:
     };
     let mut builder = mechcore_engine::TimelineBuilder::new(engine.catalog());
     builder.on_start(&header).unwrap();
-    for tick in 1..=recording.terminal_tick() {
+    for tick in 0..=recording.terminal_tick() {
         let state = recording.state(tick).unwrap();
         let events = recording.events(tick).unwrap();
         assert!(
@@ -320,7 +320,7 @@ red:
     // Also verify incomplete terminal Identities (missing observed units/formations) fails closed.
     let mut missing_ids_builder = mechcore_engine::TimelineBuilder::new(engine.catalog());
     missing_ids_builder.on_start(&header).unwrap();
-    for tick in 1..=recording.terminal_tick() {
+    for tick in 0..=recording.terminal_tick() {
         let state = recording.state(tick).unwrap();
         let events = recording.events(tick).unwrap();
         assert!(

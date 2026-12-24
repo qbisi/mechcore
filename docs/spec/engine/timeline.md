@@ -41,7 +41,7 @@
 | 朝向与旋转角 | 0.1 度（`0..3600`） | `(raw_q32 * 10).rem_euclid(3600)` | `0` 指向 `+z`，顺时针 `900` 指向 `+x` |
 | 经验（实时轨道） | 0.01 经验（`centi-exp`） | `max(0, raw_q32) * 100` | MCFR 负值哨兵 `-1.0` 规范化为 `0` |
 | 时间（部署配置） | 毫秒（`ms`） | `raw_q32 * 1000` | 用于 `Deployment` 的延迟/间隔与 `siege_elapsed` |
-| 逻辑帧 | 1-based `u32` | `1..=ticks` | 帧率由 `ticks_per_second` 给出（固定 `20`） |
+| 逻辑帧 | `u32` | `0..=ticks` | `0` 为入战初始帧 `S(0)`，`1..=ticks` 为战斗推进帧；帧率由 `ticks_per_second` 给出（固定 `20`） |
 
 ### 区间端点约定
 
@@ -87,7 +87,7 @@
 | `game_build` | `string` | 是 | 录制对应的规则包兼容构建标识（对齐当前加载 `ModPack` 的 `compat_build`） |
 | `producer` | `"game" \| "simulator"` | 是 | 录制生产者 |
 | `round` | `i32` | 是 | 战斗回合号 |
-| `ticks` | `u32` | 是 | 终止逻辑帧号（`>= 1`，对应 `S(1)..S(ticks)`） |
+| `ticks` | `u32` | 是 | 终止逻辑帧号（`>= 1`，状态轨道覆盖 `S(0)..S(ticks)`，事件覆盖 `E(1)..E(ticks)`） |
 | `ticks_per_second` | `u32` | 是 | 每秒逻辑帧数（固定 `20`） |
 | `cores` | `[Core, Core]` | 是 | 蓝方（下标 `0`）与红方（下标 `1`）核心血量、补给、军官键与能量塔卡面 |
 | `rosters` | `[RosterEntry[], RosterEntry[]]` | 是 | 双方部署单位清单与科技激活/价格信息 |
@@ -121,9 +121,9 @@
 - `RosterEntry = { kind: string, count: usize, count_before?: usize, investment_supply: i64, techs: RosterTechnology[] }`：其中 `RosterTechnology = { key: string, active: bool, activated_this_round: bool, purchase_supply?: i32 }`（`key` 为科技语义键，`purchase_supply` 为已激活时的实际历史花销或未激活时的当前报价，缺少对局历史时省略），渲染宿主可直接据此在编队框上区分回合前已激活科技与本回合新激活科技。
 - `Arsenal = { skills: SkillSlot[], equipment: HeldItem[] }`：部署结束后的技能栏与未穿戴装备库存，其中 `SkillSlot = { key: string, cooldown: i32, used: bool, released: bool }`（`key` 为战场技能语义键），`HeldItem = { key: string }`（`key` 为装备语义键）。
 
-### `Opening`（逻辑首帧 `S(0)` 与本回合净操作语义）
+### `Opening`（逻辑首帧 `S(0)` 的部署净操作语义）
 
-战斗轨道（`units`、`buildings`、`shields`、`terrains`、`events` 等）严格与 MCFR 对齐自第 `1` 帧开始，不捏造合成帧；`opening` 专门延拓补充逻辑第 `0` 帧（`S(0)`）的部署态与本回合净生效操作，供渲染宿主在 `t = 0` 自由解析呈现：
+战斗状态轨道（`units`、`buildings`、`shields`、`terrains`、`formations`、`statistics` 等）严格与 MCFR 对齐自 `S(0)`（第 `0` 帧）开始，完整承载开战零点全部实体位置、朝向、属性与状态（`events` 与 `projectiles`/`rebirths` 自第 `1` 帧开始）；`opening` 在此基础上提供逻辑第 `0` 帧的部署来源与本回合净生效操作语义（购买/移动/升级/回收/增援日志），供渲染宿主在 `t = 0` 与 `0 -> 1` 过渡期间自由解析呈现：
 
 ```text
 Opening = {
@@ -401,7 +401,7 @@ RebirthSpan = {
 | `team` | `u32` | 是 | 统计归属阵营 |
 | `recorder` | `RecorderKind` | 是 | `"formation"` / `"construction"` / `"unit"` |
 | `recorder_id` | `u64` | 是 | `formation_id` / 建筑组合 `recorder_id` / 独立 `unit_id` |
-| `from`、`to` | `u32` | 是 | 统计行出现闭区间（部署编队与建筑自 `1` 起，无编队单位自首次触发统计起） |
+| `from`、`to` | `u32` | 是 | 统计行出现闭区间（部署编队与建筑自 `0` 起，无编队单位自首次触发统计起） |
 | `damage` | `Track` | 是 | 累计减伤后伤害 |
 | `damage_real` | `Track` | 是 | 累计实扣生命与个人护盾能量 |
 | `kills` | `Track` | 是 | 累计击杀数 |

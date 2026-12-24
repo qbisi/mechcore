@@ -163,7 +163,7 @@ impl StorageWriter {
             ));
         }
         self.tick_hashes.push(tick_hash);
-        self.write_batches(u64::from(tick).is_multiple_of(TICKS_PER_ROW_GROUP))
+        self.write_batches((u64::from(tick) + 1).is_multiple_of(TICKS_PER_ROW_GROUP))
     }
 
     fn write_batches(&mut self, end_group: bool) -> Result<()> {
@@ -447,10 +447,8 @@ fn delta_paths(track: Track) -> &'static [&'static str] {
 }
 
 fn tick_batch(start: usize, tick_hashes: &[[u8; canonical::HASH_BYTES]]) -> Result<RecordBatch> {
-    let start_tick = u32::try_from(start)
-        .map_err(|_| Error::invalid("tick row offset exceeds u32"))?
-        .checked_add(1)
-        .ok_or_else(|| Error::invalid("tick row offset exceeds u32"))?;
+    let start_tick =
+        u32::try_from(start).map_err(|_| Error::invalid("tick row offset exceeds u32"))?;
     let tick_count = u32::try_from(tick_hashes.len())
         .map_err(|_| Error::invalid("tick batch length exceeds u32"))?;
     let end_tick = start_tick
@@ -1872,7 +1870,7 @@ impl StorageReader {
         let mut through = |ticks: &mut Timeline, end: usize| -> Result<()> {
             while checked < end {
                 let (state, events) = &ticks[checked];
-                let tick = u32::try_from(checked + 1)
+                let tick = u32::try_from(checked)
                     .map_err(|_| Error::invalid("tick index is too large"))?;
                 observed.tick(tick, state, events)?;
                 if !retain_units && checked + 1 < ticks.len() {
@@ -1905,11 +1903,11 @@ impl StorageReader {
     }
 
     pub(crate) fn tick_hash(&self, tick: u32) -> Result<[u8; canonical::HASH_BYTES]> {
-        if tick == 0 || tick > self.metadata.tick_count {
+        if tick > self.metadata.tick_count {
             return Err(Error::invalid(format!("tick {tick} is out of range")));
         }
         self.tick_hashes
-            .get(usize::try_from(tick - 1).map_err(|_| Error::invalid("tick is too large"))?)
+            .get(usize::try_from(tick).map_err(|_| Error::invalid("tick is too large"))?)
             .copied()
             .ok_or_else(|| Error::invalid(format!("tick {tick} is out of range")))
     }
@@ -1936,12 +1934,12 @@ fn member(members: &BTreeMap<String, MemberSlice>, name: &str) -> Result<MemberS
         .ok_or_else(|| Error::invalid(format!("missing {name}")))
 }
 
-fn state_tick_index(tick: u32, tick_count: usize) -> Result<usize> {
+fn state_tick_index(tick: u32, tick_slots: usize) -> Result<usize> {
     let index = usize::try_from(tick).map_err(|_| Error::invalid("tick index is too large"))?;
-    if index == 0 || index > tick_count {
+    if index >= tick_slots {
         return Err(Error::invalid(format!("tick {tick} is out of range")));
     }
-    Ok(index - 1)
+    Ok(index)
 }
 
 fn read_ticks(member: MemberSlice, meta: &Meta) -> Result<Vec<[u8; canonical::HASH_BYTES]>> {
@@ -1949,7 +1947,7 @@ fn read_ticks(member: MemberSlice, meta: &Meta) -> Result<Vec<[u8; canonical::HA
     let settlement_bytes = canonical::encode(&meta.settlement)?;
     let tick_count = meta.tick_count;
     let mut tick_hashes_out = Vec::new();
-    let mut expected_tick = 1_u32;
+    let mut expected_tick = 0_u32;
     for batch in builder.build()? {
         let batch = batch?;
         let ticks = column::<UInt32Array>(&batch, "tick")?;
@@ -1966,13 +1964,17 @@ fn read_ticks(member: MemberSlice, meta: &Meta) -> Result<Vec<[u8; canonical::HA
                 .try_into()
                 .map_err(|_| Error::invalid("tick_hash is not 32 bytes"))?;
             tick_hashes_out.push(value);
-            expected_tick += 1;
+            expected_tick = expected_tick
+                .checked_add(1)
+                .ok_or_else(|| Error::invalid("tick count overflow"))?;
         }
     }
-    if expected_tick != tick_count.saturating_add(1) {
+    let expected_rows = tick_count
+        .checked_add(1)
+        .ok_or_else(|| Error::invalid("tick count overflow"))?;
+    if expected_tick != expected_rows {
         return Err(Error::invalid(format!(
-            "tick_count metadata is {tick_count}, found {} tick rows",
-            expected_tick.saturating_sub(1)
+            "tick_count metadata is {tick_count} (expecting {expected_rows} rows for 0..={tick_count}), found {expected_tick} tick rows",
         )));
     }
     if canonical::hex(&canonical::result_hash(&tick_hashes_out, &settlement_bytes))
@@ -2758,8 +2760,8 @@ fn check_physical(
                     u64::from(min.cast_unsigned()),
                     u64::from(max.cast_unsigned()),
                 );
-                let window = |t: u64| (t - 1) / TICKS_PER_ROW_GROUP;
-                if min == 0
+                let window = |t: u64| t / TICKS_PER_ROW_GROUP;
+                if (label == "events" && min == 0)
                     || min > max
                     || window(min) != window(max)
                     || previous.is_some_and(|(last, rows)| {
@@ -3119,15 +3121,15 @@ mod tests {
         };
         {
             let mut append = state_rows("formation", |s| &mut s.formations, |r| r.formation_id);
-            let first = UInt32Array::from(vec![1, 1]);
-            let second = UInt32Array::from(vec![1, 2]);
+            let first = UInt32Array::from(vec![0, 0]);
+            let second = UInt32Array::from(vec![0, 1]);
             append(&mut ticks, &first, 0, row(1)).unwrap();
             append(&mut ticks, &first, 1, row(2)).unwrap();
             assert!(append(&mut ticks, &second, 0, row(2)).is_err());
             append(&mut ticks, &second, 0, row(3)).unwrap();
             append(&mut ticks, &second, 1, row(1)).unwrap();
             assert!(append(&mut ticks, &first, 0, row(4)).is_err());
-            for invalid in [0, 3] {
+            for invalid in [2, 3] {
                 assert!(append(&mut ticks, &UInt32Array::from(vec![invalid]), 0, row(1)).is_err());
             }
         }

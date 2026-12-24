@@ -143,7 +143,7 @@ impl Actor {
             summoned: false,
             cleared_summon_effects: None,
             travelling: false,
-            searched_attack: true,
+            searched_attack: false,
             last_life_before_suicide: 0,
             command: None,
             buffs: Vec::new(),
@@ -892,7 +892,7 @@ impl Actor {
     }
 
     /// Returns the named attack target of the skill at `slot` (hiding shield
-    /// targets and targets before a travelling unit's first attack search).
+    /// targets and targets before a unit's first active attack search).
     pub(in crate::fight) fn slot_attack_target(&self, slot: usize) -> Option<FightActorRef> {
         let (held_by, offset) = self.skills.at_slot(slot);
         let target = match held_by {
@@ -917,7 +917,7 @@ impl Actor {
                 }
             }
         };
-        // Travelling units have not yet run an attack-target search until their first active tick.
+        // Units have not yet run an attack-target search until their first active tick.
         target.filter(|_| self.searched_attack)
     }
 }

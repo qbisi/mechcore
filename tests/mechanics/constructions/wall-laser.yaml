@@ -59,4 +59,4 @@ asserts:
   - [146, 4, idle, null, null, idle, null, null]
   - [147, 4, attacking, unit, 1, idle, building, 3]
 ticks: 242
-hash: 29:8792cc9257c575d2c87137cb98e4132c5bfd8658f5e54e7a0a14425962607c4d
+hash: 30:c8b78bfc4766d8120b3233d9bf9b18f7d053ed19164a5dfe666040950ba778a4

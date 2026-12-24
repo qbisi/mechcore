@@ -244,11 +244,12 @@ fn empty_events() -> TransitionEvents {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn hash_sink_enforces_lifecycle_header_validation_and_poisoning() {
     let mut unstarted = HashSink::new();
     assert!(
         unstarted
-            .on_tick(1, &sample_snapshot(100), &empty_events())
+            .on_tick(0, &sample_snapshot(100), &empty_events())
             .is_err()
     );
     assert!(unstarted.on_start(&header()).is_err());
@@ -272,16 +273,31 @@ fn hash_sink_enforces_lifecycle_header_validation_and_poisoning() {
             .is_err()
     );
 
+    // Only S(0) without T(1) is still refused on finish.
+    let mut only_s0 = HashSink::new();
+    only_s0.on_start(&header()).unwrap();
+    assert_eq!(
+        only_s0
+            .on_tick(0, &sample_snapshot(100), &empty_events())
+            .unwrap(),
+        ControlFlow::Continue(())
+    );
+    assert!(
+        only_s0
+            .on_finish(&sample_identities(), &sample_settlement())
+            .is_err()
+    );
+
     let mut skipped = HashSink::new();
     skipped.on_start(&header()).unwrap();
     assert!(
         skipped
-            .on_tick(2, &sample_snapshot(100), &empty_events())
+            .on_tick(1, &sample_snapshot(100), &empty_events())
             .is_err()
     );
     assert!(
         skipped
-            .on_tick(1, &sample_snapshot(100), &empty_events())
+            .on_tick(0, &sample_snapshot(100), &empty_events())
             .is_err()
     );
     assert!(
@@ -292,6 +308,12 @@ fn hash_sink_enforces_lifecycle_header_validation_and_poisoning() {
 
     let mut bad_event_sink = HashSink::new();
     bad_event_sink.on_start(&header()).unwrap();
+    assert_eq!(
+        bad_event_sink
+            .on_tick(0, &sample_snapshot(100), &empty_events())
+            .unwrap(),
+        ControlFlow::Continue(())
+    );
     let bad_events = TransitionEvents {
         events: vec![Event {
             subject: Some(ObjectRef::new(ObjectKind::Unit, 0)),
@@ -311,9 +333,33 @@ fn hash_sink_enforces_lifecycle_header_validation_and_poisoning() {
             .on_tick(1, &sample_snapshot(100), &empty_events())
             .is_err()
     );
+
+    // Non-empty events on tick 0 are refused and poison the sink.
+    let mut e0_sink = HashSink::new();
+    e0_sink.on_start(&header()).unwrap();
+    let valid_events = TransitionEvents {
+        events: vec![Event {
+            subject: None,
+            source: None,
+            source_team_id: None,
+            target: Some(ObjectRef::new(ObjectKind::Unit, 1)),
+            payload: EventPayload::Healing { amount: 5 },
+        }],
+    };
+    assert!(
+        e0_sink
+            .on_tick(0, &sample_snapshot(100), &valid_events)
+            .is_err()
+    );
+    assert!(
+        e0_sink
+            .on_tick(0, &sample_snapshot(100), &empty_events())
+            .is_err()
+    );
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn identity_delta_validates_ordering_conflicts_and_terminal_coverage() {
     let ids = sample_identities();
     let mut sink = HashSink::new();
@@ -324,6 +370,11 @@ fn identity_delta_validates_ordering_conflicts_and_terminal_coverage() {
         ..IdentityDelta::default()
     };
     sink.on_identity_delta(0, &delta0).unwrap();
+    assert_eq!(
+        sink.on_tick(0, &sample_snapshot(100), &empty_events())
+            .unwrap(),
+        ControlFlow::Continue(())
+    );
     assert_eq!(
         sink.on_tick(1, &sample_snapshot(100), &empty_events())
             .unwrap(),
@@ -357,6 +408,12 @@ fn identity_delta_validates_ordering_conflicts_and_terminal_coverage() {
     missing.on_identity_delta(0, &delta0).unwrap();
     assert_eq!(
         missing
+            .on_tick(0, &sample_snapshot(100), &empty_events())
+            .unwrap(),
+        ControlFlow::Continue(())
+    );
+    assert_eq!(
+        missing
             .on_tick(1, &sample_snapshot(100), &empty_events())
             .unwrap(),
         ControlFlow::Continue(())
@@ -385,6 +442,12 @@ fn identity_delta_validates_ordering_conflicts_and_terminal_coverage() {
         .unwrap();
     assert_eq!(
         dropped_opt
+            .on_tick(0, &sample_snapshot(100), &empty_events())
+            .unwrap(),
+        ControlFlow::Continue(())
+    );
+    assert_eq!(
+        dropped_opt
             .on_tick(1, &sample_snapshot(100), &empty_events())
             .unwrap(),
         ControlFlow::Continue(())
@@ -397,6 +460,12 @@ fn identity_delta_validates_ordering_conflicts_and_terminal_coverage() {
     let mut filled_opt = HashSink::new();
     filled_opt.on_start(&header()).unwrap();
     filled_opt.on_identity_delta(0, &delta0).unwrap();
+    assert_eq!(
+        filled_opt
+            .on_tick(0, &sample_snapshot(100), &empty_events())
+            .unwrap(),
+        ControlFlow::Continue(())
+    );
     assert_eq!(
         filled_opt
             .on_tick(1, &sample_snapshot(100), &empty_events())
@@ -420,6 +489,12 @@ fn mcfr_writer_frame_sink_and_replay_into() {
 
     let mut writer = McfrWriter::for_archive(&path, Arc::clone(ref_catalog()));
     writer.on_start(&header()).unwrap();
+    assert_eq!(
+        writer
+            .on_tick(0, &sample_snapshot(100), &empty_events())
+            .unwrap(),
+        ControlFlow::Continue(())
+    );
     assert_eq!(
         writer
             .on_tick(1, &sample_snapshot(100), &empty_events())
@@ -492,6 +567,11 @@ fn tee_sink_fans_out_and_cleans_up_archive_on_early_stop() {
     );
     tee.on_start(&header()).unwrap();
     assert_eq!(
+        tee.on_tick(0, &sample_snapshot(100), &empty_events())
+            .unwrap(),
+        ControlFlow::Continue(())
+    );
+    assert_eq!(
         tee.on_tick(1, &sample_snapshot(100), &empty_events())
             .unwrap(),
         ControlFlow::Continue(())
@@ -546,6 +626,12 @@ fn tee_sink_fans_out_and_cleans_up_archive_on_early_stop() {
     tee_refuse.on_start(&header()).unwrap();
     assert_eq!(
         tee_refuse
+            .on_tick(0, &sample_snapshot(100), &empty_events())
+            .unwrap(),
+        ControlFlow::Continue(())
+    );
+    assert_eq!(
+        tee_refuse
             .on_tick(1, &sample_snapshot(100), &empty_events())
             .unwrap(),
         ControlFlow::Break(())
@@ -565,6 +651,11 @@ fn tee_sink_fans_out_and_cleans_up_archive_on_early_stop() {
 fn hash_sink_rejects_incomplete_terminal_identities_without_deltas() {
     let mut sink = HashSink::new();
     sink.on_start(&header()).unwrap();
+    assert_eq!(
+        sink.on_tick(0, &sample_snapshot(100), &empty_events())
+            .unwrap(),
+        ControlFlow::Continue(())
+    );
     assert_eq!(
         sink.on_tick(1, &sample_snapshot(100), &empty_events())
             .unwrap(),
@@ -616,6 +707,12 @@ fn replay_into_maps_cancelled_error_to_abort_reason_cancelled() {
     let path = dir.path().join("cancel_replay.mcfr");
     let mut writer = McfrWriter::for_archive(&path, Arc::clone(ref_catalog()));
     writer.on_start(&header()).unwrap();
+    assert_eq!(
+        writer
+            .on_tick(0, &sample_snapshot(100), &empty_events())
+            .unwrap(),
+        ControlFlow::Continue(())
+    );
     assert_eq!(
         writer
             .on_tick(1, &sample_snapshot(100), &empty_events())

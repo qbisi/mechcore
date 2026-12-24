@@ -1,4 +1,4 @@
-# MCFR 规范（格式 0.29.0）
+# MCFR 规范（格式 0.30.0）
 
 ## 范围
 
@@ -10,8 +10,8 @@
 - 写入器原子发布保证与读取器 fail-closed 校验契约。
 
 ```text
-format = "0.29.0"
-hash_profile = "29"
+format = "0.30.0"
+hash_profile = "30"
 ```
 
 录制中的实体类型与语义字段对齐运行时加载的 [`ModPack`](../document/pack.md)（`packs/<id>/data/`）。任意遵循本格式契约与哈希剖面的生产者均可产出等价录制。
@@ -55,15 +55,15 @@ recording.mcfr
 | `meta.json` | 是 | 录制级元数据（版本、生产者、回合上下文、战斗结算与汇总哈希） | 整场录制 | Canonical JSON |
 | `layout.json` | 是 | 规范紧凑战斗起始布局（含解析后的非零 `seed`、`round` 与显式 `game_build`） | 整场录制 | Canonical JSON |
 | `identities.json` | 是 | 不可变实体来源、编队成员槽位与跨表归属清单 | 整场录制 | Canonical JSON |
-| `ticks.parquet` | 是 | 纯 2 列逐帧摘要表（`tick`、`tick_hash`） | `T(1)..T(n)` | Parquet（ZSTD） |
-| `units.parquet` | 否 | 存活 `FightMech` 的完整逐帧状态 | `S(1)..S(n)` | Parquet（ZSTD） |
-| `rebirths.parquet` | 否 | 阵亡后处于复活等待任务中的单位逐帧状态 | `S(1)..S(n)` | Parquet（ZSTD） |
-| `projectiles.parquet` | 否 | `ProjectileSystem` 中全部飞行投射物的逐帧状态 | `S(1)..S(n)` | Parquet（ZSTD） |
-| `buildings.parquet` | 否 | 双方存活双塔、防御建筑与拦截器装置的逐帧状态 | `S(1)..S(n)` | Parquet（ZSTD） |
-| `shields.parquet` | 否 | `AdvancedEnergyShieldSystem` 全集中的战场护盾逐帧状态 | `S(1)..S(n)` | Parquet（ZSTD） |
-| `terrains.parquet` | 否 | `RangeItemSystem` 中的动态战场地形及其受影响单位列表 | `S(1)..S(n)` | Parquet（ZSTD） |
-| `statistics.parquet` | 否 | 原生 `BattleStatisticManager` 当回合累计战损与击杀统计 | `S(1)..S(n)` | Parquet（ZSTD） |
-| `formations.parquet` | 否 | 原生 `MechTeam` 的逐帧经验与经验槽上限 | `S(1)..S(n)` | Parquet（ZSTD） |
+| `ticks.parquet` | 是 | 纯 2 列逐帧摘要表（`tick`、`tick_hash`） | `T(0)..T(n)` | Parquet（ZSTD） |
+| `units.parquet` | 否 | 存活 `FightMech` 的完整逐帧状态 | `S(0)..S(n)` | Parquet（ZSTD） |
+| `rebirths.parquet` | 否 | 阵亡后处于复活等待任务中的单位逐帧状态 | `S(0)..S(n)` | Parquet（ZSTD） |
+| `projectiles.parquet` | 否 | `ProjectileSystem` 中全部飞行投射物的逐帧状态 | `S(0)..S(n)` | Parquet（ZSTD） |
+| `buildings.parquet` | 否 | 双方存活双塔、防御建筑与拦截器装置的逐帧状态 | `S(0)..S(n)` | Parquet（ZSTD） |
+| `shields.parquet` | 否 | `AdvancedEnergyShieldSystem` 全集中的战场护盾逐帧状态 | `S(0)..S(n)` | Parquet（ZSTD） |
+| `terrains.parquet` | 否 | `RangeItemSystem` 中的动态战场地形及其受影响单位列表 | `S(0)..S(n)` | Parquet（ZSTD） |
+| `statistics.parquet` | 否 | 原生 `BattleStatisticManager` 当回合累计战损与击杀统计 | `S(0)..S(n)` | Parquet（ZSTD） |
+| `formations.parquet` | 否 | 原生 `MechTeam` 的逐帧经验与经验槽上限 | `S(0)..S(n)` | Parquet（ZSTD） |
 | `events.parquet` | 否 | 帧内严格有序的离散迁移事件流 | `E(1)..E(n)` | Parquet（ZSTD） |
 
 物理封装、压缩与行组布局详见[物理编码与非规范写入提示](#物理编码与非规范写入提示)。
@@ -71,11 +71,13 @@ recording.mcfr
 时间轴定义为：
 
 ```text
+T(0) = { S(0), E(0) = [], tick_hash(0) }
 T(t) = { S(t), E(t), tick_hash(t) },  1 <= t <= n
+S(0) = 进入战斗（开战重置朝向、预索敌与入战初始化完成后、首次逻辑推进前）的完整世界状态
 S(1) = 第一次原生逻辑推进完成后的完整世界状态
 ```
 
-状态快照、迁移事件与逐帧摘要均从第 `1` 帧开始。部署结束、尚未推进的 `S(0)` 与 `E(0)` 永不写入。合法录制满足 `tick_count >= 1` 且 `terminal_tick == tick_count`。
+逐帧状态快照与逐帧摘要从第 `0` 帧（`S(0)`）开始覆盖 `0..=n`，其中 `E(0)` 恒为空且不写入 `events.parquet`；迁移事件表仅存储 `E(1)..E(n)`。`meta.json` 中的 `tick_count` 为战斗逻辑推进总帧数（`1..=n`），合法录制满足 `tick_count >= 1`、`terminal_tick == tick_count`，且 `ticks.parquet` 总行数恒等于 `tick_count + 1`（覆盖 `0..=terminal_tick`）。
 
 ### 规范 JSON 成员通用约定
 
@@ -360,9 +362,9 @@ S(1) = 第一次原生逻辑推进完成后的完整世界状态
     "logic_step": { "denominator": 20, "numerator": 1 },
     "time_units_per_second": 2000
   },
-  "format": "0.29.0",
+  "format": "0.30.0",
   "game_build": "<pack_version>",
-  "hash_profile": "29",
+  "hash_profile": "30",
   "producer": "game",
   "result_hash": "0000000000000000000000000000000000000000000000000000000000000000",
   "settlement": {
@@ -395,14 +397,14 @@ S(1) = 第一次原生逻辑推进完成后的完整世界状态
 | 字段 | JSON 类型与取值 | 含义 |
 | --- | --- | --- |
 | `durable_context` | 对象（`DurableContext`） | 单回合内恒定的时间步与回合上下文 `D` |
-| `format` | 字符串，固定 `"0.29.0"` | 物理容器与逻辑契约版本（`MCFR_FORMAT`） |
+| `format` | 字符串，固定 `"0.30.0"` | 物理容器与逻辑契约版本（`MCFR_FORMAT`） |
 | `game_build` | 非空 UTF-8 字符串 | 录制所依据的规则包兼容构建标识（对齐当前加载 `ModPack` 的 `compat_build` / `pack_version`） |
-| `hash_profile` | 字符串，固定 `"29"` | 内容哈希剖面编号（`HASH_PROFILE`），独立于 `format` |
+| `hash_profile` | 字符串，固定 `"30"` | 内容哈希剖面编号（`HASH_PROFILE`），独立于 `format` |
 | `producer` | 字符串，`"game"` 或 `"simulator"` | 录制生产者：原生游戏或本仓库模拟器 |
 | `result_hash` | 字符串，64 位小写十六进制 | 全部 `tick_hash` 与 `settlement` 的有序汇总摘要（BLAKE3） |
 | `settlement` | 对象（`Settlement`） | 战斗退出清理后的完整原生结算（参与 `result_hash`，详见[战斗结算（`Settlement`）](#战斗结算settlement)） |
 | `terminal_tick` | 整数 `u32` | 确认终止逻辑帧号，连续时间轴上恒等于 `tick_count` |
-| `tick_count` | 整数 `u32` | 逻辑总帧数（从 `T(1)` 计起，须 `>= 1`） |
+| `tick_count` | 整数 `u32` | 战斗逻辑推进总帧数（从 `T(1)` 至 `T(terminal_tick)`，须 `>= 1`；不含 `T(0)`，故 `ticks.parquet` 含 `tick_count + 1` 行） |
 
 ### `DurableContext`
 
@@ -418,12 +420,12 @@ S(1) = 第一次原生逻辑推进完成后的完整世界状态
 
 ### 帧索引（`ticks.parquet`）
 
-`ticks.parquet` 是纯粹的 2 列逐帧摘要表，承载从 `T(1)` 起的每帧内容哈希摘要，总行数必须等于 `meta.json.tick_count`。
+`ticks.parquet` 是纯粹的 2 列逐帧摘要表，承载从 `T(0)` 至 `T(terminal_tick)` 的每帧内容哈希摘要，总行数必须等于 `meta.json.tick_count + 1`。
 
 | 列名 | Parquet / Arrow 类型 | 可空 | 含义 |
 | --- | --- | --- | --- |
-| `tick` | `UINT32` | 否 | 逻辑帧号，合法序列严格为 `1..=tick_count` |
-| `tick_hash` | `FIXED_LEN_BYTE_ARRAY(32)` | 否 | 第 `tick` 帧 `S(t)` 与 `E(t)` 的原始 32 字节 BLAKE3 摘要 |
+| `tick` | `UINT32` | 否 | 逻辑帧号，合法序列严格为 `0..=terminal_tick` |
+| `tick_hash` | `FIXED_LEN_BYTE_ARRAY(32)` | 否 | 第 `tick` 帧 `S(t)` 与 `E(t)` 的原始 32 字节 BLAKE3 摘要（`t = 0` 时 `E(0)` 恒为空） |
 
 ---
 
@@ -715,7 +717,7 @@ ShieldControllerState = {
   - 被 EMP 禁用时在 `controller` 中记录 `enabled = false` 与 `energy_record`（禁用前保存的剩余能量），解除禁用后恢复该保存能量。
   - `recover_due_tick` 严格镜像原生 `AdvancedEnergyShieldController.recoverTick`（按 `native_recover_tick / 100` 换算为 1-based MCFR 逻辑帧）：
     - 无自动恢复能力的携带护盾（`recoverInterval == 0`，如常规屏障科技或普通屏障装备）恒为 `null`；
-    - 具备自动恢复冷却的携带护盾（`recoverInterval > 0`，如再生屏障）恒为 `Some(tick)`：护盾尚有能量（`energy.current > 0`）且启用时，每帧将 `recover_due_tick` 向前推进至 `current_tick + recover_ticks`；被 EMP 禁用期间冻结不推进；能量归零后保持目标帧号不变，直至达到 `current_tick >= recover_due_tick` 且携带者存活、未受科技禁用时，**复用同一 `shield_id`** 重置满能量重新激活并追加至所属活跃队列末尾。
+    - 具备自动恢复冷却的携带护盾（`recoverInterval > 0`，如再生屏障）在开战前 `S(0)` 与尚未完成首次逻辑更新前（`recoverTick == 0`）为 `null`，首次更新起为 `Some(tick)`：护盾尚有能量（`energy.current > 0`）且启用时，每帧将 `recover_due_tick` 向前推进至 `current_tick + recover_ticks`；被 EMP 禁用期间冻结不推进；能量归零后保持目标帧号不变，直至达到 `current_tick >= recover_due_tick` 且携带者存活、未受科技禁用时，**复用同一 `shield_id`** 重置满能量重新激活并追加至所属活跃队列末尾。
 - **独立部署 / 技能 / 临时生成护盾（`contraption`、`commander_skill`、`spawned_temporary`）**：
   - 能量耗尽或被移除时即离开全集并触发 `shield_destroyed`；后续再次生成的护盾视为全新实体，分配新的 `shield_id` 并触发 `shield_created`。
 
@@ -930,10 +932,10 @@ ShieldControllerState = {
 - **`mcfr::Settlement`（底层原生结算，位于 `meta.json.settlement` 并入 `result_hash`）**：保持布局无关、严格镜像 `BattleSystem.OnFightOver` / `FightResultController.CalculateResult` 退出后状态，仅记录无法单凭 `S(terminal_tick)` 唯一得到的原生终值（强制超时截断后的经验、权威得分与 `FightReport.Contraptions`）。
 - **`document::FightOutcome`（顶层文档结局，位于 `.mcfr` 之外且不入哈希）**：按布局阵营与索引（`blue`/`red`、`index`/`ordinal`）组织，承载面向 `fight`/`match`/`state`/`rpc` 的跨回合结转边（紧凑态）与全量战报（展开态）。
 
-消费端（`mechcore convert --to fight`、`rpc simulate`）按以下四条确定性投影规则从 MCFR（`meta.json.settlement`、`layout.json`、`identities.json` 与首终帧 `S(1)`、`S(terminal_tick)`）无启发式构造紧凑 `FightOutcome`：
+消费端（`mechcore convert --to fight`、`rpc simulate`）按以下四条确定性投影规则从 MCFR（`meta.json.settlement`、`layout.json`、`identities.json` 与首终帧 `S(0)`、`S(terminal_tick)`）无启发式构造紧凑 `FightOutcome`：
 
 1. **核心扣血与得分**：`meta.json.settlement.teams[opp].score` 直接映射为对侧核心生命扣减 `Outcome.<side>.core_damage`（对应展开态 `Outcome.<opp>.score`）；
-2. **编队累计经验**：`meta.json.settlement.formations[fid].experience` 经 `identities.json.formations[].placement_index` 1:1 关联至 `layout.json` 对应编队，直接换算为战后累计整数经验 `after = (raw == -2^32 ? 0 : raw / 2^32)`（须满足 `before <= after <= max_experience / 2^32`，其中 `before` 取自 `layout.json` 起始 `exp` 且须与首帧 `S(1)` 一致），映射为 `Outcome.<side>.units[index].exp`（紧凑态省略 `after == before` 的未增长编队）；
+2. **编队累计经验**：`meta.json.settlement.formations[fid].experience` 经 `identities.json.formations[].placement_index` 1:1 关联至 `layout.json` 对应编队，直接换算为战后累计整数经验 `after = (raw == -2^32 ? 0 : raw / 2^32)`（须满足 `before <= after <= max_experience / 2^32`，其中 `before` 取自 `layout.json` 起始 `exp` 且须与入战初始帧 `S(0)` 一致），映射为 `Outcome.<side>.units[index].exp`（紧凑态省略 `after == before` 的未增长编队）；
 3. **装置存留判定**：`meta.json.settlement.teams[t].retained_contraptions` 映射为 `Outcome.<side>.{shields(source=contraption), interceptors, missiles}` 的 `retained` 标志；
 4. **战场技能滞留物结转**：终帧 `S(terminal_tick)` 的 `shields.parquet` 与 `terrains.parquet` 结合 `identities.json.{shields, skills, terrains}`，零启发式映射为 `Outcome.<side>.{shields(source=battle_skill), oils}`（空投护盾存留与本回合释放油田的 7 点 `12×12` 网格）。
 
@@ -949,7 +951,7 @@ ShieldControllerState = {
 - 全部 Parquet 成员**不嵌入** `ARROW:schema` 元数据，亦**不携带**自定义 Parquet File Key/Value Metadata（读取器以本文档规定的规范 Arrow Schema 校验逐帧表；录制级元数据统一存于 `meta.json`）。
 - 所有 Parquet 列块均须使用 **ZSTD** 压缩。
 - 关闭 Page 级统计与 Page Offset Index；保留 **ColumnChunk 级 min/max 统计信息**以支持按 `tick` 裁剪 RowGroup。
-- 逐帧表保持 **tick 优先**物理排序，每 `1,024` 逻辑帧（且单行组不超过 `1,000,000` 行）刷写一个 RowGroup。
+- 逐帧表保持 **tick 优先**物理排序，按 `tick / 1024` 窗口（`0..=1023`、`1024..=2047` 等，每窗 `1,024` 帧且单行组不超过 `1,000,000` 行）刷写 RowGroup。
 - 必需列表以空列表 `[]` 表示“当前无元素”，可空结构体表示 `Option<T>`；每张状态表逐帧完整存储当前集合，允许任意单帧独立重建 `S(t)` 而不回放前置帧。
 - 基于外层 ZIP STORE 偏移，读取器可按字节范围直接懒加载任意成员的 Parquet Footer 与目标 RowGroup，无需全量解压或预先扫描全部成员字节。
 
@@ -967,6 +969,7 @@ ShieldControllerState = {
 
 ```text
 create(producer, game_build, context, layout_json)
+append_tick(S(0), E(0) = [])
 append_tick(S(1), E(1))
 ...
 append_tick(S(n), E(n))
@@ -985,9 +988,9 @@ finish(settlement, identities)
 2. **录制元数据（`meta.json`，须在打开任何 Parquet 成员前完成）**：满足[规范 JSON 成员通用约定](#规范-json-成员通用约定)与[文件元数据](#文件元数据)的全部结构、字段类型、版本匹配、`durable_context` 与 `settlement` 约束；
 3. **内嵌布局（`layout.json`）**：满足[规范 JSON 成员通用约定](#规范-json-成员通用约定)与[内嵌布局（`layout.json`）](#内嵌布局layoutjson)的全部校验约束；
 4. **实体清单（`identities.json`）**：满足[规范 JSON 成员通用约定](#规范-json-成员通用约定)与[实体清单（`identities.json`）](#实体清单identitiesjson)的全部结构、排序及与 `layout.json`、`meta.json.settlement`、各逐帧表和事件的交叉一致性不变式；
-5. **Parquet 物理层与 Schema**：`ticks.parquet`（行数等于 `meta.json.tick_count`）及全部已存在逐帧表符合[物理编码与非规范写入提示](#物理编码与非规范写入提示)的规范性约束及各自表定义的 Arrow Schema 与可空性；
-6. **时间轴与帧内排序**：帧号严格覆盖 `1..=tick_count`，各状态表与事件表的物理与帧内顺序符合[规范形式](#规范形式)（含事件帧内 `ordinal` 从 `0` 连续递增）；
-7. **行级与跨表语义不变式**：全部非零 ID 与合法枚举标签、首帧初始编号顺序、[复活等待](#复活等待rebirthsparquet)与[单位](#单位unitsparquet)互斥及字段约束、[战场护盾](#战场护盾shieldsparquet)全部不变式、[地形](#地形terrainsparquet)网格与存活作用列表约束，以及[迁移事件](#迁移事件eventsparquet)各类型的精确引用、载荷列集与边界约束；
+5. **Parquet 物理层与 Schema**：`ticks.parquet`（行数等于 `meta.json.tick_count + 1`）及全部已存在逐帧表符合[物理编码与非规范写入提示](#物理编码与非规范写入提示)的规范性约束及各自表定义的 Arrow Schema 与可空性；
+6. **时间轴与帧内排序**：`ticks.parquet` 帧号严格覆盖 `0..=terminal_tick`，`events.parquet` 帧号严格位于 `1..=terminal_tick`（禁止任何 `tick = 0` 事件），各状态表与事件表的物理与帧内顺序符合[规范形式](#规范形式)（含事件帧内 `ordinal` 从 `0` 连续递增）；
+7. **行级与跨表语义不变式**：全部非零 ID 与合法枚举标签、`S(0)` 初始边界不变式（`E(0)` 为空、`projectiles` 与 `rebirths` 为空、开局部署单位精确覆盖 `1..=N` 且按 `(team_id, position.z, position.x)` 严格升序）、[复活等待](#复活等待rebirthsparquet)与[单位](#单位unitsparquet)互斥及字段约束、[战场护盾](#战场护盾shieldsparquet)全部不变式、[地形](#地形terrainsparquet)网格与存活作用列表约束，以及[迁移事件](#迁移事件eventsparquet)各类型的精确引用、载荷列集与边界约束；
 8. **汇总哈希校验**：`ticks.parquet` 的 `tick_hash` 列连续且为 32 字节宽度，按[内容哈希](#内容哈希)由 `tick_hash` 列与规范序列化后的 `meta.json.settlement` 复算得到的摘要严格等于 `meta.json.result_hash`；
 9. **结算一致性**：`meta.json.settlement` 满足[战斗结算（`Settlement`）](#战斗结算settlement)的全部结构、整值及与终帧 `S(terminal_tick)` 中 `formations` 的一致对应约束。
 
@@ -1008,8 +1011,8 @@ finish(settlement, identities)
 所有实体身份完全由战斗场景确定，独立于内存指针与采集来源：
 
 - **单位（`unit_id`）**：
-  - 生产者在部署结束、首次逻辑更新前的 `S(0)` 按 `(team_id, position.z, position.x)`（Q32.32 原值）严格升序为部署单位分配 `unit_id = 1..=N`。同阵营部署坐标相等直接拒绝。文件无 `S(0)`，读取器校验部署成员恰好覆盖此前缀、原始阵营顺序和编队首次出现顺序，不以移动后的坐标重排。
-  - **第 1 帧即时生成的非部署单位**（如无延迟产兵线在首帧创建、且 `formation_id = null` 的单位）排在**全部开局已部署单位之后**连续编号，绝不与开局部署单位交错。
+  - 生产者在进入战斗、首次逻辑更新前的 `S(0)` 按 `(team_id, position.z, position.x)`（Q32.32 原值）严格升序为部署单位分配 `unit_id = 1..=N`。同阵营部署坐标相等直接拒绝。读取器直接以 `S(0)` 校验开局部署成员恰好覆盖 `1..=N`、坐标严格有序以及原始阵营与编队首次出现顺序。
+  - **第 1 帧即时生成的非部署单位**（如无延迟产兵线在首帧创建、且 `formation_id = null` 的单位）不存在于 `S(0)`，于 `T(1)` 随 `unit_created` 排在**全部开局已部署单位之后**连续编号，绝不与开局部署单位交错。
   - 战斗中新出现的单位按帧连续递增编号：同一帧首次编号且进入快照的单位按 `(team_id, position.z, position.x)` 排序，同键按 `unit_created` 的 `ordinal` 升序。随后接本帧已创建但尚未进入快照的延迟单位及同帧创建并阵亡而未入快照的单位，按创建事件发生顺序编号。历史引用在整个录制生命周期内保持首次分配的 `unit_id`。
 - **编队（`formation_id`）**：
   - 仅对应开局已部署的原生 `MechTeam`，按上述开局已部署单位排序中首次出现的次序连续分配 `formation_id = 1..=D`。
@@ -1017,9 +1020,9 @@ finish(settlement, identities)
 - **建筑（`building_id`）**：
   - 开局建筑按 `(team_id, building_type_id, position.x, position.y, position.z)`（Q32.32 原值）严格升序分配 `building_id = 1..=B`；任意两座建筑排序键相等则失败拒绝（禁止使用原生指针或创建计数器破平局）。多节城墙的每一节按自身坐标独立取号；战斗中新增建筑按首次观测顺序追加。
 - **战场护盾（`shield_id`）**：
-  - 在 `S(1)` 一次性编号：按阵营分组（`0` 先于 `1`），每组内先活跃护盾按 `active_order` 升序，再该阵营非活跃护盾；首帧已移除但仍被 `E(1)` 引用的护盾排在全部 `S(1)` 护盾之后并按阵营分组，保证首帧在场护盾 ID 从 `1` 连续。
-  - 非活跃组与首帧移除组内的确定性排序键为 `(source_kind, owner, position.x, position.y, position.z, radius, round_policy, energy.maximum, energy.current)`（已移除护盾取最后观测状态）；排序键不可区分时失败拒绝。
-  - 首帧完成编号后同步重映射 `E(1)` 及缓存引用，之后永不因失活、重新激活或 `active_order` 变化而重编号。后续新护盾按首次观测顺序追加（同一采样边界内先快照中护盾按阵营及集合序，再同帧生灭无状态行的护盾按创建序）；离开全集的护盾指针永久墓碑化，其 `shield_id` 永不复用。
+  - 在 `S(0)` 一次性编号：按阵营分组（`0` 先于 `1`），每组内先活跃护盾按 `active_order` 升序，再该阵营非活跃护盾；所有初始护盾（装置盾、滞留空投盾、携带盾）均存在于 `S(0)` 且编号从 `1` 连续。
+  - 非活跃组内的确定性排序键为 `(source_kind, owner, position.x, position.y, position.z, radius, round_policy, energy.maximum, energy.current)`；排序键不可区分时失败拒绝。
+  - 在 `S(0)` 完成编号后，之后永不因失活、重新激活或 `active_order` 变化而重编号。后续战斗帧中新建护盾按首次观测顺序追加（同一采样边界内先快照中护盾按阵营及集合序，再同帧生灭无状态行的护盾按创建序）；离开全集的护盾指针永久墓碑化，其 `shield_id` 永不复用。
 - **地形（`terrain_id`）**：
   - 开局已存在地形（`S(0)` 滞留油田）按 `(terrain_type, controller_item_index)` 升序编号；战斗中经 `RangeItemSystem.OnAddRangeItem` 新建的地形（含同帧生灭而无状态行的地形）按原生创建顺序连续递增追加编号。离开控制器集合的地形指针立即墓碑化，其 `terrain_id` 永不复用。
 - **战场技能（`skill_id`）**：
@@ -1064,17 +1067,18 @@ segment = LE_u64(byte_length) || bytes
   3. `LiveUnitState.production_lines` 为空列表 `[]` 时省略；
   4. `BuildingState.skill` 为 `null` 时省略。
 
-哈希计算公式（`HASH_PROFILE = "29"`，域字符串将剖面编号 `n` 拼写为 `0.n.0`）：
+哈希计算公式（`HASH_PROFILE = "30"`，域字符串将剖面编号 `n` 拼写为 `0.n.0`）：
 
 ```text
-tick_hash(t) = H_content-tick-0.29.0(
+tick_hash(t) = H_content-tick-0.30.0(
     LE_u32(t),
     JSON(S(t)),
     JSON(E(t))
-)
+)   // 0 <= t <= n; E(0) 恒为空 {"events":[]}
 
-result_hash = H_content-result-0.29.0(
-    LE_u32(tick_count),
+result_hash = H_content-result-0.30.0(
+    LE_u32(tick_count + 1),
+    tick_hash(0),
     tick_hash(1),
     ...,
     tick_hash(n),
@@ -1121,7 +1125,7 @@ result_hash = H_content-result-0.29.0(
 
 | 排除内容 | 排除原因 |
 | --- | --- |
-| `S(0)` 与 `E(0)` | 时间轴统一起始于第 1 次逻辑推进完成后的 `T(1)`，避免两套起始约定 |
+| `E(0)` 与部署阶段预览状态 | `S(0)` 采样于进入战斗后（朝向重置、预索敌与入战初始化完成后、首次逻辑推进前），因此部署期受玩家交互顺序影响的预览朝向不进入录制；`E(0)` 恒为空且不写入 `events.parquet` |
 | `meta.json` 中的 `match_seed` | 种子已唯一存储于 `layout.json.seed`，避免与 `meta.json.durable_context` 双份真值冲突 |
 | `ticks.parquet` 中的自定义 Parquet File KV Metadata | 录制级元数据统一存于 `meta.json`，`ticks.parquet` 保持纯粹 2 列结构 |
 | `.mcfr` 与 `Settlement` 中的 `FightOutcome`（战斗结局与展开战报） | 依赖布局索引并聚合终帧滞留物与战报统计，由消费端按[与战斗结局（`FightOutcome`）的边界与投影契约](#与战斗结局fightoutcome的边界与投影契约)确定性投影，不重复写入容器 |

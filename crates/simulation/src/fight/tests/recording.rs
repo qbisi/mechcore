@@ -52,7 +52,7 @@ impl Probe {
     ) -> (Vec<String>, Hashes) {
         let mut writer = self.writer();
         let mut ticks = Vec::new();
-        for tick in 1..=self.fight.terminal_tick() {
+        for tick in 0..=self.fight.terminal_tick() {
             let mut state = self.fight.state(tick).unwrap().into_owned();
             let mut events = self.fight.events(tick).unwrap().into_owned();
             change(tick, &mut state, &mut events.events);
@@ -70,7 +70,7 @@ impl Probe {
     fn field(&self, at: u32, change: impl FnMut(u32, &mut WorldSnapshot, &mut Vec<Event>)) {
         let (ticks, result) = self.rehash(change);
         let first = ticks.iter().zip(&self.ticks).position(|(l, r)| l != r);
-        assert_eq!(first, Some(usize::try_from(at - 1).unwrap()));
+        assert_eq!(first, Some(usize::try_from(at).unwrap()));
         assert_ne!(&result, self.fight.hashes());
     }
 
@@ -83,6 +83,11 @@ impl Probe {
         let mut sim = Simulation::new_unprepared_with_catalog(&layout, catalog, SEED).unwrap();
         sim.prepare_and_enter_fight().unwrap();
         let mut writer = self.writer();
+        let s0_digest = writer
+            .append_tick(sim.snapshot(), &TransitionEvents { events: Vec::new() })
+            .unwrap()
+            .tick_hash;
+        assert_eq!(&s0_digest, &self.ticks[0], "S(0) must match");
         for tick in 1..=at {
             change(tick, &mut sim);
             let events = sim.step(u64::from(tick - 1)).unwrap();
@@ -91,7 +96,7 @@ impl Probe {
                 .append_tick(sim.snapshot(), &events)
                 .unwrap()
                 .tick_hash;
-            let original = &self.ticks[usize::try_from(tick - 1).unwrap()];
+            let original = &self.ticks[usize::try_from(tick).unwrap()];
             assert_eq!(
                 &digest == original,
                 tick < at,

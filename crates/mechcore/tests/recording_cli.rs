@@ -159,7 +159,7 @@ fn verify_reports_the_first_divergent_tick_of_each_recording() {
         recording.layout(),
     )
     .unwrap();
-    for tick in 1..=recording.tick_count() {
+    for tick in 0..=recording.tick_count() {
         let mut slice = recording.tick(tick).unwrap();
         if tick == 1 {
             slice.state.live_units[0].life.current -= 1;

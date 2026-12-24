@@ -121,6 +121,18 @@ pub(super) fn bind(
     layout: &Layout,
     initial: &WorldSnapshot,
 ) -> Result<(), String> {
+    let catalog = super::adapter_catalog()?;
+    mechcore_document::CompiledCatalog::scope(catalog, || {
+        bind_scoped(runtime, state, layout, initial)
+    })
+}
+
+fn bind_scoped(
+    runtime: &Runtime,
+    state: &mut CaptureState,
+    layout: &Layout,
+    initial: &WorldSnapshot,
+) -> Result<(), String> {
     let api = runtime.api;
     let players = invoke_object(api, capture_match(runtime), "GetPlayerManager")?;
     let controllers = invoke_object(api, players, "GetPlayerControllers")?;
@@ -651,6 +663,9 @@ pub(super) fn shield_recovery(api: Api, data: *mut Object) -> Result<Option<u32>
         return Ok(None);
     }
     let raw = buff_field::<i32>(api, data, "recoverTick")?;
+    if raw == 0 {
+        return Ok(None);
+    }
     Ok(Some(
         u32::try_from(raw / 100).map_err(|_| "invalid shield recovery tick")?,
     ))

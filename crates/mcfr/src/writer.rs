@@ -97,7 +97,7 @@ impl McfrWriter {
         Ok(writer)
     }
 
-    /// Starts an empty MCFR container. The first appended state is `S(1)`.
+    /// Starts an empty MCFR container. The first appended state is `S(0)`.
     ///
     /// # Errors
     ///
@@ -231,7 +231,7 @@ impl McfrWriter {
         Ok(())
     }
 
-    /// Appends one logical tick, where the first state and event batch are `S(1)` and `E(1)`.
+    /// Appends one logical tick, where the first state and event batch are `S(0)` and empty `E(0)`.
     ///
     /// # Errors
     ///
@@ -247,7 +247,7 @@ impl McfrWriter {
     }
 
     /// Appends one already-canonicalized logical tick, where the first state and event batch are
-    /// `S(1)` and `E(1)`.
+    /// `S(0)` and empty `E(0)`.
     ///
     /// Callers must pass a snapshot that has already been put in canonical order via
     /// [`WorldSnapshot::canonicalize`].
@@ -281,10 +281,7 @@ impl McfrWriter {
     }
 
     fn next_tick(&self) -> Result<u32> {
-        u32::try_from(self.tick_hashes.len())
-            .map_err(|_| Error::invalid("tick count overflow"))?
-            .checked_add(1)
-            .ok_or_else(|| Error::invalid("tick count overflow"))
+        u32::try_from(self.tick_hashes.len()).map_err(|_| Error::invalid("tick count overflow"))
     }
 
     fn record_canonical_tick(
@@ -373,8 +370,12 @@ impl McfrWriter {
             .context
             .as_ref()
             .ok_or_else(|| Error::invalid("writer context is unavailable"))?;
-        let tick_count = u32::try_from(self.tick_hashes.len())
-            .map_err(|_| Error::invalid("tick count overflow"))?;
+        let tick_count = self
+            .tick_hashes
+            .len()
+            .checked_sub(1)
+            .and_then(|count| u32::try_from(count).ok())
+            .ok_or_else(|| Error::invalid("an MCFR must contain T(0) and at least T(1)"))?;
         Meta::new(
             producer,
             layout.game_build.clone(),
@@ -493,7 +494,7 @@ impl FrameSink for McfrWriter {
 
     fn on_identity_delta(&mut self, tick: u32, delta: &IdentityDelta) -> Result<()> {
         self.begin_append()?;
-        let current = u32::try_from(self.tick_hashes.len())
+        let current = u32::try_from(self.tick_hashes.len().saturating_sub(1))
             .map_err(|_| Error::invalid("tick count overflow"))?;
         self.deltas.record(tick, current, delta)?;
         self.state = SinkState::Streaming;

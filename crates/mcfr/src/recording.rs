@@ -16,7 +16,7 @@ use crate::{
 use mechcore_document::Layout;
 
 /// One fight's timeline: the layout it started from, and each tick's state
-/// and the events that led to it, from `S(1)` to the terminal tick.
+/// and the events that led to it, from `S(0)` to the terminal tick.
 pub trait Recording {
     fn meta(&self) -> &Meta;
     fn layout(&self) -> &Layout;
@@ -107,7 +107,7 @@ pub struct MemoryRecording {
     pub(crate) layout: Layout,
     pub(crate) identities: Identities,
     pub(crate) hashes: Hashes,
-    /// Tick `t`'s state and events at index `t - 1`.
+    /// Tick `t`'s state and events at index `t` (`0..=terminal_tick`).
     pub(crate) ticks: Vec<(WorldSnapshot, TransitionEvents)>,
 }
 
@@ -115,10 +115,12 @@ impl MemoryRecording {
     fn tick(&self, tick: u32) -> Result<&(WorldSnapshot, TransitionEvents)> {
         usize::try_from(tick)
             .ok()
-            .and_then(|tick| tick.checked_sub(1))
             .and_then(|index| self.ticks.get(index))
             .ok_or_else(|| {
-                Error::invalid(format!("tick {tick} is outside 1..={}", self.ticks.len()))
+                Error::invalid(format!(
+                    "tick {tick} is outside 0..={}",
+                    self.ticks.len().saturating_sub(1)
+                ))
             })
     }
 }

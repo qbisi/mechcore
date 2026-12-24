@@ -205,8 +205,8 @@ impl McfrReader {
     }
 
     /// Reads the native event batch associated with one tick. Events at tick
-    /// `t > 1` occurred while advancing from `S(t-1)` to `S(t)`. `E(1)` is the
-    /// first observed native update; `S(0)` is deliberately not persisted.
+    /// `t >= 1` occurred while advancing from `S(t-1)` to `S(t)`. Tick `0`
+    /// (`S(0)`) always has an empty event batch `E(0)`.
     ///
     /// # Errors
     ///
@@ -260,7 +260,7 @@ impl McfrReader {
         {
             if left != right {
                 return Ok(Some(
-                    u32::try_from(index + 1).map_err(|_| Error::invalid("tick index overflow"))?,
+                    u32::try_from(index).map_err(|_| Error::invalid("tick index overflow"))?,
                 ));
             }
         }
@@ -276,7 +276,7 @@ impl McfrReader {
         }
     }
 
-    /// Replays this archive's ticks (`1..=terminal_tick`), identities, and
+    /// Replays this archive's ticks (`0..=terminal_tick`), identities, and
     /// settlement into `sink` via [`FrameSink`].
     ///
     /// Returns `Ok(None)` if the sink requests an early stop with

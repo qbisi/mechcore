@@ -799,25 +799,57 @@ impl BattleObserver {
                     (Some(Seat::of(b.team_id)), None),
                 );
             }
-        }
-        this
-    }
-
-    fn snapshots(&mut self, sim: &Simulation, tick: u32, events: &[Event], terminal: bool) {
-        if tick == 1 && self.identity {
             for shield in &sim.manifest.shields {
-                self.identities.insert(
+                this.identities.insert(
                     ObjectRef::new(ObjectKind::Shield, sim.shield.recorded_id(shield.shield_id)),
                     (Some(Seat::of(shield.team_id)), None),
                 );
             }
         }
+        if identity || full {
+            let mut s0 = sim.snapshot();
+            s0.canonicalize();
+            this.numbering = UnitNumbering::of_initial_snapshot(&s0);
+            for unit in &s0.live_units {
+                this.tracked.insert(
+                    unit.unit_id,
+                    TrackedUnit {
+                        uid: unit.unit_id,
+                        seen_live: full,
+                        seen_reborn_on_orig: false,
+                        max_life: full.then_some(unit.life.maximum),
+                    },
+                );
+                if full {
+                    this.expanded.units_seen_live.insert(unit.unit_id);
+                    this.expanded
+                        .unit_max_life
+                        .insert(unit.unit_id, unit.life.maximum);
+                }
+            }
+            if full {
+                for building in &s0.buildings {
+                    this.expanded
+                        .building_max_life
+                        .insert(building.building_id, building.life.maximum);
+                }
+                for shield in &s0.shields {
+                    this.shields
+                        .entry(shield.shield_id)
+                        .or_insert_with(|| shield.clone());
+                }
+                this.first = Some(s0);
+            }
+        }
+        this
+    }
+
+    fn snapshots(&mut self, sim: &Simulation, tick: u32, events: &[Event], terminal: bool) {
         // Only new identities require a snapshot for canonical MCFR numbering.
         if self.identity
-            && (tick == 1
-                || events
-                    .iter()
-                    .any(|e| matches!(e.payload, EventPayload::UnitCreated { .. }))
+            && (events
+                .iter()
+                .any(|e| matches!(e.payload, EventPayload::UnitCreated { .. }))
                 || sim
                     .actors
                     .iter()
@@ -825,11 +857,7 @@ impl BattleObserver {
         {
             let mut state = sim.snapshot();
             state.canonicalize();
-            if tick == 1 {
-                self.numbering = UnitNumbering::of_first_snapshot(&state, events);
-            } else {
-                self.numbering.number_new_units(&state, events);
-            }
+            self.numbering.number_new_units(&state, events);
             for (&raw_id, actor) in &sim.actors {
                 if actor.alive()
                     && !self.tracked.contains(raw_id)
@@ -846,16 +874,11 @@ impl BattleObserver {
                     );
                 }
             }
-            if self.full && tick == 1 {
-                self.numbering.apply(&mut state, &mut []);
-                self.first = Some(state);
-            }
         }
         if self.full
-            && (tick == 1
-                || events
-                    .iter()
-                    .any(|e| matches!(e.payload, EventPayload::ShieldCreated { .. })))
+            && events
+                .iter()
+                .any(|e| matches!(e.payload, EventPayload::ShieldCreated { .. }))
         {
             for mut shield in sim.shield_states() {
                 shield.owner = shield.owner.map(|r| canonical(&self.numbering, r));
@@ -880,21 +903,6 @@ impl BattleObserver {
         events: &[Event],
         terminal: bool,
     ) {
-        if tick == 1
-            && let Some(first) = &self.first
-        {
-            for unit in &first.live_units {
-                self.expanded.units_seen_live.insert(unit.unit_id);
-                self.expanded
-                    .unit_max_life
-                    .insert(unit.unit_id, unit.life.maximum);
-            }
-            for building in &first.buildings {
-                self.expanded
-                    .building_max_life
-                    .insert(building.building_id, building.life.maximum);
-            }
-        }
         self.expanded
             .record_events(tick, events, &sim.manifest, |reference| {
                 canonical(&self.numbering, reference)

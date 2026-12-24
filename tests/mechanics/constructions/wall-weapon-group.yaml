@@ -76,4 +76,4 @@ asserts:
   - [78, 2, attacking, unit, 1, 2, null, null]
   - [78, 2, attacking, unit, 1, 3, null, null]
 ticks: 242
-hash: 29:7117ff2b9dcd148b91805d91f6b82d015ff32cb42247fc65a3cb43f586f297d6
+hash: 30:1d956bb75198d98b4a7350c65bbdd393a8ce690a80c4c116ef6784445cfd766e

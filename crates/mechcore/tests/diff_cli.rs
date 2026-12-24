@@ -352,6 +352,9 @@ fn write_three_ticks(path: &Path, change: fn(&mut WorldSnapshot, &mut Transition
     let mut writer = recording_writer(path, 42);
     let mut settlement = test_settlement();
     let (initial, ids) = ref_deployment();
+    writer
+        .append_tick(initial.clone(), &TransitionEvents { events: Vec::new() })
+        .unwrap();
     for tick in 1..=3 {
         let mut state = initial.clone();
         // Independent unit recorders share an ID across both teams.
@@ -393,6 +396,9 @@ fn write_three_ticks(path: &Path, change: fn(&mut WorldSnapshot, &mut Transition
 fn write_recording(path: &Path, seed: i32, damages: &[i32]) {
     let mut writer = recording_writer(path, seed);
     let (state, ids) = ref_deployment();
+    writer
+        .append_tick(state.clone(), &TransitionEvents { events: Vec::new() })
+        .unwrap();
     for &damage in damages {
         writer
             .append_tick(
@@ -477,6 +483,9 @@ fn write_shield_recording(path: &Path, source_kind: ShieldSourceKind) {
     let mut writer =
         McfrWriter::create_with(path, Producer::Simulator, catalog, &context, &layout).unwrap();
     writer
+        .append_tick(state.clone(), &TransitionEvents { events: Vec::new() })
+        .unwrap();
+    writer
         .append_tick(
             state,
             &TransitionEvents {
@@ -531,7 +540,7 @@ fn settlement_only_diff_has_no_divergent_tick_and_selects_as_its_own_group() {
         reader.layout(),
     )
     .unwrap();
-    for tick in 1..=reader.tick_count() {
+    for tick in 0..=reader.tick_count() {
         let slice = reader.tick(tick).unwrap();
         writer.append_tick(slice.state, &slice.events).unwrap();
     }

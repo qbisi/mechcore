@@ -699,6 +699,8 @@ struct Simulation {
     dead_actors: Vec<FightActorRef>,
     /// Current logic tick index.
     step_now: u64,
+    /// `false` at `S(0)` (before the first logic tick runs), `true` once tick 1 begins.
+    has_stepped: bool,
     /// True while timer callbacks are executing (a timer appended during
     /// callbacks receives its first step in the same tick).
     updating_timers: bool,
@@ -918,6 +920,7 @@ impl Simulation {
             dead_exits: Vec::new(),
             dead_actors: Vec::new(),
             step_now: 0,
+            has_stepped: false,
             updating_timers: false,
             timers: timers::Timers::default(),
             active_actors,
@@ -1003,11 +1006,13 @@ impl Simulation {
 
     /// Runs pre-battle target presearch with deployed stats, then activates
     /// siege entrenchment (after initial attack intervals were drawn), sorts
-    /// initial interceptors, and snapshots search ranges.
+    /// initial interceptors, finalizes initial shield IDs for `S(0)`, and
+    /// snapshots search ranges.
     pub(in crate::fight) fn prepare_and_enter_fight(&mut self) -> Result<()> {
         self.initialize_presearch_targets()?;
         self.enter_siege_fight()?;
         self.start_interceptions_fight();
+        self.shield.number_initial()?;
         self.snapshot_search_ranges(false);
         Ok(())
     }
@@ -1081,7 +1086,11 @@ impl Simulation {
                     ),
                     attack_phase: recorded_attack_phase(skill, self.step_now),
                     attack_time: i32::try_from(
-                        i64::try_from(self.step_now).unwrap_or(i64::MAX) - skill.attack_time_anchor,
+                        if self.has_stepped {
+                            i64::try_from(self.step_now).unwrap_or(i64::MAX)
+                        } else {
+                            -1
+                        } - skill.attack_time_anchor,
                     )
                     .unwrap_or(i32::MAX),
                     current_attack_interval: i32::try_from(skill.current_attack_interval)
@@ -1376,6 +1385,7 @@ impl Simulation {
         if self.ending.terminal_drain_pending {
             self.ending.terminal_drain_pending = false;
         }
+        self.has_stepped = true;
         self.step_now = step;
         let fight_was_finished = self.naturally_finished();
         let winner_was_decided = self.winner().is_some();
@@ -1897,7 +1907,7 @@ impl Simulation {
                 tree.remove(FightActorRef::Building(building_id));
             }
         }
-        self.shield.publish(step == 0, &mut events)?;
+        self.shield.publish(&mut events);
         events.extend(self.take_terrain_events());
         // Update live-snapshot team attribution; dead owners retain their last
         // observed team for projectile events even if death returned them to

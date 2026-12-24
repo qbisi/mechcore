@@ -90,19 +90,20 @@
 
 ### 3. `on_tick(&mut self, tick: u32, state: &WorldSnapshot, events: &TransitionEvents) -> Result<ControlFlow<()>>`
 
-- **调用时机**：自 `tick = 1` 起按逻辑帧严格递增（`1, 2, ..., N`）调用。
+- **调用时机**：自入战初始帧 `tick = 0`（`S(0)`，`events` 必须为空）起按逻辑帧严格递增（`0, 1, 2, ..., N`）调用。
 - **前置条件**：
   - `state` 必须已按 [`mcfr.md`](mcfr.md) 规范化排序（`state.is_canonical() == true`）且通过 `object_keys()` 唯一性校验；
+  - `tick == 0` 时 `events.events` 必须为空，且 `state.projectiles`、`state.rebirths` 必须为空；
   - `events` 中全部 `ObjectRef` 必须通过引用合法性校验。
 - **返回值**：
   - `Ok(ControlFlow::Continue(()))`：继续接收后续逻辑帧；
   - `Ok(ControlFlow::Break(()))`：消费者已满足停止条件，请求生产者提前结束模拟；生产者随后必须调用 `on_abort(AbortReason::EarlyStop)`（或对支持部分结果的特定观察器提取截断产出），**不得**对归档写入器调用 `on_finish` 发布不完整 `.mcfr`。
-- **拒绝条件**：跳帧/乱序、未规范化快照、非法事件引用或底层 I/O 失败时返回错误并毒化实例。
+- **拒绝条件**：跳帧/乱序、`tick == 0` 携带非空事件或投射物/复活任务、未规范化快照、非法事件引用或底层 I/O 失败时返回错误并毒化实例。
 
 ### 4. `on_finish(self, identities: &Identities, settlement: &Settlement) -> Result<Self::Output>`
 
 - **调用时机**：全部逻辑帧完成且战斗结算（含自然终局与战斗规则超时强制结算）后精确调用一次。
-- **前置条件**：已接收至少 1 帧（`N >= 1`）；`settlement` 通过合法性校验且其编队清单与终帧状态一致；`identities` 覆盖流中出现过的全部实体并与先前 `on_identity_delta` 保持一致。
+- **前置条件**：已接收 `T(0)` 及至少 1 个战斗推进帧（`N >= 1`）；`settlement` 通过合法性校验且其编队清单与终帧状态一致；`identities` 覆盖流中出现过的全部实体并与先前 `on_identity_delta` 保持一致。
 - **返回值**：返回该 Sink 的最终产出（例如归档写入器返回 `Hashes`、纯哈希校验器返回 `Hashes`、时间轴构建器返回 `Timeline`）。
 - **拒绝条件**：零帧结束、`settlement` 非法、身份交叉校验失败或原子提交失败时返回错误，且不得留下损坏或半成品输出文件。
 
@@ -120,8 +121,8 @@
 | 生产者 | 必须履行的流式义务 |
 | --- | --- |
 | **战斗模拟器（`mechcore-simulation`）** | 每完成一逻辑帧直接按不可变引用调用 `on_tick`，不在模拟器内缓存全量历史快照；支持实时沙盘或边算边播时同步发出 `on_identity_delta`；响应 `ControlFlow::Break(())` 与外部取消令牌并走 `on_abort`。 |
-| **外部实时录制器（外部宿主适配器）** | 若底层宿主的结算回调早于终帧对象收集完成到达，适配器必须在内部暂存并收敛乱序，保证严格按 `on_start -> on_tick(1..=N) -> on_finish(identities, settlement)` 顺序交付；底层外部数字 ID 到当前 `ModPack` 索引空间的映射在适配器边界完成；专属诊断探针完全位于 MCFR 容器与 `FrameSink` 之外，由外部工具写入独立旁路探针目录。 |
-| **归档读取器（`McfrReader`）** | 提供 `replay_into<S: FrameSink>(&self, sink: S) -> Result<Option<S::Output>>`：按值接收 `sink`，从已落盘 `.mcfr` 依次驱动 `on_start`、逐帧 `on_tick(1..=terminal_tick)` 与 `on_finish(identities, settlement)`。正常完播返回 `Ok(Some(output))`；在 `on_finish` 之前若遇到 `ControlFlow::Break(())`，调用 `on_abort(AbortReason::EarlyStop)` 并返回 `Ok(None)`；在 `on_finish` 之前若发生归档读取或 Sink 错误，调用 `on_abort(AbortReason::ProducerFailed(...))` 并返回 `Err(e)`；一旦进入 `on_finish(self, ...)`，`sink` 所有权已移交，若 `on_finish` 自身失败由其内部自行清理未提交状态并直接返回 `Err(e)`，不再调用 `on_abort`。由此使离线录制与实时模拟对任意消费者语义完全等价。 |
+| **外部实时录制器（外部宿主适配器）** | 若底层宿主的结算回调早于终帧对象收集完成到达，适配器必须在内部暂存并收敛乱序，保证严格按 `on_start -> on_tick(0..=N) -> on_finish(identities, settlement)` 顺序交付；底层外部数字 ID 到当前 `ModPack` 索引空间的映射在适配器边界完成；专属诊断探针完全位于 MCFR 容器与 `FrameSink` 之外，由外部工具写入独立旁路探针目录。 |
+| **归档读取器（`McfrReader`）** | 提供 `replay_into<S: FrameSink>(&self, sink: S) -> Result<Option<S::Output>>`：按值接收 `sink`，从已落盘 `.mcfr` 依次驱动 `on_start`、逐帧 `on_tick(0..=terminal_tick)` 与 `on_finish(identities, settlement)`。正常完播返回 `Ok(Some(output))`；在 `on_finish` 之前若遇到 `ControlFlow::Break(())`，调用 `on_abort(AbortReason::EarlyStop)` 并返回 `Ok(None)`；在 `on_finish` 之前若发生归档读取或 Sink 错误，调用 `on_abort(AbortReason::ProducerFailed(...))` 并返回 `Err(e)`；一旦进入 `on_finish(self, ...)`，`sink` 所有权已移交，若 `on_finish` 自身失败由其内部自行清理未提交状态并直接返回 `Err(e)`，不再调用 `on_abort`。由此使离线录制与实时模拟对任意消费者语义完全等价。 |
 
 ### 下游消费者
 

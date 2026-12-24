@@ -115,7 +115,7 @@ fn simulate_into_honors_early_stop_and_cancellation() {
         simulate_into_pipelined(catalog, &layout, &SimulationOptions::default(), sink).unwrap();
     assert!(result.output.is_none());
     assert_eq!(result.steps, 3);
-    assert_eq!(*seen_ticks.lock().unwrap(), vec![1, 2, 3]);
+    assert_eq!(*seen_ticks.lock().unwrap(), vec![0, 1, 2, 3]);
     assert_eq!(*aborted.lock().unwrap(), Some(AbortReason::EarlyStop));
 
     // Pre-cancelled simulation aborts the sink with AbortReason::Cancelled.

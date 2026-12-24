@@ -10,8 +10,8 @@ use mechcore_document::{
 
 use crate::{Error, Identities, Recording, Result, WorldSnapshot};
 
-/// The first tick a recording holds, which is the scene the fight starts from.
-pub(crate) const FIRST_TICK: u32 = 1;
+/// The first tick a recording holds (`S(0)`), which is the combat-entry scene.
+pub(crate) const FIRST_TICK: u32 = 0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum Side {

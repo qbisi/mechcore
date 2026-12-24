@@ -60,4 +60,4 @@ asserts:
   - [1041, 12, buff_removed, 1]
   - [1041, 13, building_destroyed, null]
 ticks: 1046
-hash: 29:68ec00263191d45238092570c655d350232c0e198c74b10a37bc415db1aa5c25
+hash: 30:e7d7eee9430bbd1b5d396bc709a6c424f54b67d011799a7853f74e85bfa0d96b
