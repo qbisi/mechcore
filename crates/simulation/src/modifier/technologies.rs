@@ -1,42 +1,20 @@
-//! What a technology writes onto the unit that researched it.
+//! Unit technology modifiers and specialized effect providers.
 //!
-//! The active catalog supplies each technology's
-//! `effect` in [`BuildCatalog`].
-//! `docs/rules/technology_effects.md` states what each field means. The fields
-//! are [`super::effects`]'s, the same ones an officer writes, because
-//! `TechnologyData` and `OfficerData` answer the same interface.
+//! The active catalog supplies each technology's `effect` in [`BuildCatalog`].
+//! Common numeric attributes are mapped via [`super::effects`], while
+//! specialized technology kinds also attach combat mechanisms (lifesteal,
+//! auto-recovery, shields, armor, domain bonuses, air-attack toggles,
+//! secondary damage, buffs, interception, production lines, bursts, stealth,
+//! execute thresholds, siege mode, wreckage recovery, rebirth, burrow, repair,
+//! terrain clearing, kill explosions, flight/landing, buff immunity, target
+//! priority, death explosions, percent-life damage, chaining, cloaking,
+//! shield spawning, melee mode, and extra weapons). Unsupported kinds or
+//! unimplemented `special` fields fail closed by name.
 //!
-//! **A plain technology is applied, and a subclass whose mechanism is here.**
-//! Every technology a unit may research has a row, whose `kind` is the list of
-//! `TechnologyGroupData` it comes from. One of `technologyDatas` does nothing
-//! but correct its unit's numbers, and is applied unless its row names a field
-//! in `special`. One of any other list is a subclass that does more (a buff, a
-//! splash, a second weapon, a summon). A `LifestealTech` is applied for its
-//! numbers and hands its unit a [`LifeSteal`], an `AutoRecoveryTech` that
-//! repairs in any state an [`AutoRecovery`], an `ArmorStrengthenTech` a
-//! reduction of every hit on it, and a `SearchTargetSpecificTech` its numbers
-//! against aerial and ground targets and a search by distance, a
-//! `DamageIntensifyTech` its damage against them, and an
-//! `AirAttackTech` its skills turned onto or off aircraft, and a
-//! `SecondaryDamageIntensifyTech` a second damage around its hits, and a
-//! `BuffTech` the buff it adds its unit as the fight starts, and a
-//! `SupportUnitTech` the production line a production item's
-//! `SupportUnitEquipment` would, and a `MultiAttackTech` the projectiles it
-//! adds its unit's bursts, and a `StealthTech` its stealth once it is hurt,
-//! and a `DeadLineTech` the life under which its main skill destroys what it
-//! hits, and a `SiegeModeTech` its unit dug in as the fight starts, and a
-//! `WreckageRecoveryTech` life as an enemy it struck dies; any other
-//! is refused by name rather than applied for its numbers alone.
-//!
-//! A technology belongs to one unit type, which is how a side's flat list of
-//! technologies reaches the units it corrects: a technology the side holds
-//! writes onto the units its table row names and onto nothing else.
-//!
-//! **An effect is a list indexed by the unit's level.** `TechnologyData`'s
-//! getters read entry `GetLevel()` of a list, `CardLevel` counting from zero,
-//! and its last entry for a level beyond it (`GetLevelValue`), as an armour
-//! technology's reduction is read. A lifesteal or repair source still reads
-//! its first entry, and a row whose list for one grows is refused.
+//! Each technology applies exclusively to its owning unit type. Per-level
+//! arrays are indexed by `(level - 1)`, clamped to the last element for higher
+//! levels; single-value sources (such as lifesteal and auto-recovery) fail
+//! closed if given multi-entry level arrays.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Deref;
@@ -65,121 +43,111 @@ use super::{
     },
 };
 
-/// The list of `TechnologyGroupData` a plain technology comes from.
+/// Catalog kind for plain numeric stat technologies.
 const PLAIN: &str = "technologyDatas";
 
-/// The list whose `LifestealTech` is an `ILifeSteal` as well.
+/// Catalog kind for lifesteal technologies.
 const LIFESTEAL: &str = "lifestealTechnologies";
 
-/// The list whose `AutoRecoveryTech` is an `IAutoRecovery` as well.
+/// Catalog kind for periodic self-recovery technologies.
 const AUTO_RECOVERY: &str = "autoRecoveryTechnologies";
 
-/// The list whose `EnergyShieldTech` is an `IEnergyShieldSource` as well.
+/// Catalog kind for personal energy-shield technologies.
 const ENERGY_SHIELD: &str = "energyShieldTechnologies";
 
-/// The list a sweep technology comes from.
+/// Catalog kind for sweep-intensify technologies.
 const SWEEP: &str = "sweepSkillIntensifyTechDatas";
 
-/// The list whose `ArmorStrengthenTech` is an `IArmorStrengthen` as well.
+/// Catalog kind for flat damage-reduction armor technologies.
 const ARMOR: &str = "armorStrengthenTechnologyDatas";
 
-/// The list whose `SearchTargetSpecificTech` is an `ISearchTargetSpecific`.
+/// Catalog kind for domain-specific range and distance-scoring technologies.
 const SEARCH_TARGET_SPECIFIC: &str = "searchTargetSpecificDatas";
 
-/// The list whose `InterceptMissileTech` is an `IInterceptData`.
+/// Catalog kind for unit missile-interception technologies.
 const INTERCEPT: &str = "interceptMissileTechnologyDatas";
 
-/// The list whose `SupportUnitTech` runs a production line.
+/// Catalog kind for support-unit production technologies.
 const SUPPORT: &str = "supportUnitTechnologies";
 
-/// The list whose `DeadSummonTech` summons where its unit dies.
+/// Catalog kind for death-summon technologies.
 const DEAD_SUMMON: &str = "deadSummonTechnologies";
 
-/// The list whose `MoveAbilitySummonTech` makes units as its unit's move
-/// ability reaches a time.
+/// Catalog kind for movement-ability-triggered summon technologies.
 const MOVE_SUMMON: &str = "moveAbilitySummonTechDatas";
 
-/// The list whose `MultiAttackTech` adds to its unit's skill's projectile
-/// count, the time between two of them and how far each may land from its
-/// target, beside its numbers.
+/// Catalog kind for multi-projectile burst-modifying technologies.
 const MULTI_ATTACK: &str = "multiAttackTechnologies";
 
-/// The list whose `StealthTech` is an `IStealthTechDataSource`.
+/// Catalog kind for low-life stealth technologies.
 const STEALTH: &str = "stealthTechData";
 
-/// The list whose `DeadLineTech` is an `IDeadLineDataSource`.
+/// Catalog kind for execute-threshold technologies.
 const DEAD_LINE: &str = "deadLineTechDatas";
 
-/// The list whose `MoveAbilityAttackIntensifyTech` is an
-/// `IMoveAbilityAttackIntensify`.
+/// Catalog kind for surfacing-speed and post-surfacing attack technologies.
 const MOVE_ABILITY_ATTACK: &str = "moveAbilityAttackIntensifyTechDatas";
 
-/// The list whose `MoveAbilityRangeItemTech` is an `IMoveAbilityRangeItem`.
+/// Catalog kind for movement-ability terrain-spawning technologies.
 const MOVE_ABILITY_RANGE_ITEM: &str = "moveAbilityRangeItemTechDatas";
 
-/// `MoveAbilityTimeType.OnExitMoveEnd`: as its unit ends a surfacing.
+/// Movement-ability timing code 3: when surfacing finishes.
 const ON_EXIT_MOVE_END: i32 = 3;
 
-/// `MechMoveType.Underground`.
+/// Movement type code 1: underground burrowing movement.
 const UNDERGROUND_MOVE: i32 = 1;
-/// The list whose `DamageShareTech` is an `IMechGroupSource`.
+/// Catalog kind for linked-group (damage-sharing / group-scaling) technologies.
 const DAMAGE_SHARE: &str = "damageShareTechnologies";
-/// The list whose `AdvancedEnergyShieldTech` is an
-/// `IAdvancedEnergyShieldSource`, which hands its unit a [`CarriedShield`].
+/// Catalog kind for carried battlefield barrier technologies.
 const BARRIER: &str = "advancedEnergyShieldTechnologies";
-/// The list whose `ReactiveArmorTech` is an `IReactiveArmorTechDataSource`.
+/// Catalog kind for reactive-armor hit-count reduction technologies.
 const REACTIVE_ARMOR: &str = "reactiveArmorTechDatas";
-/// The list whose `FireIntensifyTech` is an `IFireIntensify`.
+/// Catalog kind for main-skill ground-fire technologies.
 const FIRE_INTENSIFY: &str = "fireIntensifyTechnologies";
-/// The list whose `SiegeModeTech` is an `ISiegeModeEffectDataSource`.
+/// Catalog kind for stationary siege-mode technologies.
 const SIEGE: &str = "siegeModeTechDatas";
-/// The list whose `WreckageRecoveryTech` is an `IWreckageRecovery`.
+/// Catalog kind for wreckage-recovery on-kill healing technologies.
 const WRECKAGE: &str = "wreckageRecoveryTechnologies";
-/// The list whose `RebirthTech` is an `IDeadEffect` and an `IRebirthData`.
+/// Catalog kind for post-death rebirth technologies.
 const REBIRTH: &str = "rebirthEffectTechologyDatas";
-/// The list whose `DeadAcidRangeItemTech` is an `IDeadAcidRangeItem`.
+/// Catalog kind for on-death acid pool technologies.
 const DEAD_ACID: &str = "deadAcidRangeItemTechnologyDatas";
-/// The list whose `BurrowTech` is an `IBurrow`.
+/// Catalog kind for burrow-defense technologies.
 const BURROW: &str = "burrowTechnologies";
-/// The list whose `RVORadiusChangeTechnology` is an `IRVORadiusChangeSource`.
+/// Catalog kind for dynamic RVO radius expansion technologies.
 const RVO_RADIUS_CHANGE: &str = "rVORadiusChangeTechnologyTechDatas";
-/// The list whose `ClearRangeItemTech` is an `IClearRangeItem`.
+/// Catalog kind for terrain-clearing aura technologies.
 const CLEAR_RANGE_ITEM: &str = "clearRangeItemTechDatas";
-/// The list whose `RecoveryTech` is an `IRecoveryTechEffectDataSource`.
+/// Catalog kind for area repair technologies.
 const REPAIR: &str = "recoveryTechDatas";
-/// The list whose `KillExplosionTech` is an `IKillExplosionDataSource`.
+/// Catalog kind for kill-triggered explosion technologies.
 const KILL_EXPLOSION: &str = "killExplosionTechDatas";
-/// The list whose `FlyTech` is an `IFlyTechDataSource`.
+/// Catalog kind for ground/air domain-toggling technologies.
 const FLY: &str = "flyTechDatas";
-/// The list whose `IgnoreBuffEffectTech` is an `IIgnoreBuffDataSouce`.
+/// Catalog kind for buff-effect-immunity technologies.
 const IGNORE_BUFF_EFFECT: &str = "ignoreBuffEffectTechnologyDatas";
-/// `BuffEffectType.SpeedChangeRate`, the kind of buff effect whose
-/// `BuffDataFloatRate.MoveSpeedChangeRate` a buff then leaves unwritten.
+/// Buff effect type code 0: move-speed rate modifiers.
 const SPEED_CHANGE_RATE: i32 = 0;
-/// The list whose `SearchTargetModifyTech` is an
-/// `ISkillSearchTargetProviderDataSource`.
+/// Catalog kind for target-priority-modifying technologies.
 const SEARCH_TARGET_MODIFY: &str = "searchTargetModifyTechnologies";
-/// `SkillSearchTargetType.CurrentLifeHighestFirst`.
+/// Target priority code 1: highest current life first.
 const CURRENT_LIFE_HIGHEST_FIRST: i32 = 1;
-/// The list whose `DeadExplosiveTech` is an `IDeadExplosive`.
+/// Catalog kind for on-death explosion technologies.
 const DEAD_EXPLOSIVE: &str = "deadExplosiveTechnologyDatas";
-/// The list whose `AdditionalDamageTech` is an `IAdditionalDamage`.
+/// Catalog kind for percent-target-life bonus damage technologies.
 const ADDITIONAL_DAMAGE: &str = "additionalDamageTechDatas";
-/// The list whose `ControllBeamLifeRecoveryTech` writes
-/// `CBLifeRecoveryRate` on its unit's skills, a `DataModifyTech` of no
-/// provider beside the numbers'.
+/// Catalog kind for control-beam conversion life-recovery technologies.
 const CONTROL_RECOVERY: &str = "controllBeamLifeRecoveryTechnologies";
-/// The list whose `IterationHitTech` is an `IIterationHit`.
+/// Catalog kind for chained-hit jumping technologies.
 const CHAIN: &str = "iterationHitDamageTechDatas";
-/// The list whose `MoveAbilityDynamicTech` is an `IMoveAbilityDynamicSource`.
+/// Catalog kind for dynamic cloaking technologies.
 const CLOAK: &str = "moveAbilityDynamicTechDatas";
-/// The list whose `SpawnAdvancedShieldTech` is an
-/// `ISpawnAdvancedShieldDataSource`.
+/// Catalog kind for attack-count-triggered shield-spawning technologies.
 const SPAWN_SHIELD: &str = "spawnAdvancedShieldTechDatas";
-/// The list whose `MeleeModeTech` is an `IMeleeModeEffectDataSource`.
+/// Catalog kind for ammo-limited melee-mode technologies.
 const MELEE: &str = "meleeModeTechData";
 
-/// The lists whose rows this build applies, each with its mechanism.
+/// Technology kinds implemented by this module.
 const IMPLEMENTED: [&str; 45] = [
     PLAIN,
     LIFESTEAL,
@@ -228,57 +196,53 @@ const IMPLEMENTED: [&str; 45] = [
     MELEE,
 ];
 
-/// The list whose `SplashTech` adds its row's `range` to its unit's skill's
-/// `SplashRangeValue` beside its numbers.
+/// Catalog kind for splash-radius technologies.
 const SPLASH: &str = "splashTechnologies";
 
-/// The list whose `MobilityIntensifyTech` overrides nothing of `Technology`:
-/// in a fight it is a plain technology, and what it frees, its formation
-/// during deployment, a fight does not read.
+/// Catalog kind for deployment-mobility technologies (act as plain stat
+/// technologies in combat).
 const MOBILITY: &str = "mobilityIntensifyTechnologies";
 
-/// The list whose `DamageIntensifyTech` writes its damage against one domain.
+/// Catalog kind for domain-specific damage bonus technologies.
 const DAMAGE_INTENSIFY: &str = "damageIntensifyTechnologies";
 
-/// The list whose `SecondaryDamageIntensifyTech` is an
-/// `ISecondaryDamageIntensifyEffectDataSource`.
+/// Catalog kind for secondary splash-damage technologies.
 const SECONDARY_DAMAGE: &str = "secondaryDamageIntensifyTechDatas";
 
-/// The list whose `BuffTech` is an `IEffectBuffDataSource`.
+/// Catalog kind for buff-emitting technologies.
 const BUFF: &str = "buffTechnologies";
 
-/// The list whose `AirAttackTech` is an `IAirAttackDataSource`.
+/// Catalog kind for air-attack toggling technologies.
 const AIR_ATTACK: &str = "airAttackTechnologyDatas";
 
-/// The list whose `ExtraWeaponTech` adds a skill beside its unit's main one.
+/// Catalog kind for extra-weapon technologies.
 const EXTRA_WEAPON: &str = "extraWeaponTechnologies";
 
-/// `EnergyShieldTech.GetLifeRate`: `FPoint.One`, whatever its row, so the
-/// shield holds the unit's whole maximum life.
+/// Technology personal energy shields always equal 100% (`1 << 32`) of the
+/// unit's maximum life.
 const SHIELD_LIFE_RATE: i64 = 1 << 32;
 
-/// `AutoRecoveryStateType.Normal` and `Underground`; `Cloak`, 2, is refused.
+/// Auto-recovery state codes: normal (0) and underground (1); cloak (2) fails
+/// closed.
 const NORMAL: i64 = 0;
 const UNDERGROUND: i64 = 1;
 
-/// `Technology`'s `IEffectProviderDataSource.GetPriority`, which an
-/// equipment's 1 overrides.
+/// Single-source provider priority for technologies (outranked by equipment's 1).
 const PRIORITY: i32 = 0;
 
-/// The module that tags a technology's common modifier entries.
+/// Overlay source tag for common technology entries.
 pub(crate) const SOURCE: &str = "Modifier";
 
-/// What a production line writes onto its makes is its
-/// `SupportUnitData.modifyData`'s, which no technology switch takes away.
+/// Overlay source tag for production-line stat modifiers on spawned units (not
+/// removed by EMP).
 pub(crate) const MAKE_SOURCE: &str = "SupportUnitData";
 
-/// What an armour technology writes is its effect provider's,
-/// `ArmorStrengthenEffectProvider`, which `FightEffectSystem.ActiveEffect`
-/// enables: a unit that travels in holds it once it arrives.
+/// Overlay source tag for armor flat-damage-reduction entries, withheld until a
+/// travelling unit arrives.
 pub(crate) const ARMOR_SOURCE: &str = "ArmorStrengthenEffectProvider";
 
-/// The ranges and search offsets written on activation by
-/// `SearchTargetSpecificProvider`, withheld until a travelling unit arrives.
+/// Overlay source tag for domain range and search-offset entries, withheld
+/// until a travelling unit arrives.
 pub(crate) const SEARCH_TARGET_SOURCE: &str = "SearchTargetSpecificProvider";
 
 /// Every technology's combat effect, by the id a layout compiles to.
@@ -303,182 +267,150 @@ pub(crate) type Written = Vec<(Channel, Index, Correction)>;
     reason = "each flag is a separate interface the technology's class answers"
 )]
 pub(crate) struct Technology {
-    /// The unit type whose numbers it corrects.
+    /// Owning unit type name.
     pub(crate) unit: String,
-    /// What it writes at each entry of its lists, the first level's first,
-    /// or why this build will not apply it.
+    /// Per-level overlay corrections (level 1 first), or a fail-closed refusal
+    /// reason.
     pub(crate) effect: std::result::Result<Vec<Written>, String>,
-    /// Its `expChangeRate`, one entry per level.
+    /// Per-level unit experience multiplier rates in Q32.32.
     pub(crate) exp_rate: Vec<i64>,
-    /// What it answers `ILifeSteal` with, if its class is one.
+    /// Lifesteal source, if this technology grants one.
     pub(crate) lifesteal: Option<LifeSteal>,
-    /// What it answers `IAutoRecovery` with, if its class is one.
+    /// Periodic self-recovery source, if this technology grants one.
     pub(crate) auto_recovery: Option<AutoRecovery>,
-    /// What it answers `IEnergyShieldSource` with, if its class is one.
+    /// Personal energy shield source, if this technology grants one.
     pub(crate) energy_shield: Option<EnergyShield>,
-    /// What it answers `IStealthTechDataSource` with, if its class is one.
+    /// Low-life stealth source, if this technology grants one.
     pub(crate) stealth: Option<Stealth>,
-    /// What it answers `IDeadLineDataSource` with, if its class is one: the
-    /// life by its unit's level, and whether a shield keeps it off.
+    /// Per-level execute threshold life table and shield-ignore flag.
     pub(crate) dead_line: Option<(Vec<i64>, bool)>,
-    /// What it answers `IMechGroupSource` with, if its class is one: the
-    /// share distance, `FPoint` metres by its unit's level, and the rest.
+    /// Per-level link distance table (Q32.32 metres) and group configuration.
     pub(crate) mech_group: Option<(Vec<i64>, MechGroup)>,
-    /// What it answers `IAdvancedEnergyShieldSource` with, if its class is
-    /// one: the energy and the whole metres of radius by its unit's level.
+    /// Per-level carried-shield energy and whole-metre radius tables.
     pub(crate) carried_shield: Option<(Vec<i64>, Vec<i64>)>,
-    /// What it answers `IReactiveArmorTechDataSource` with, if its class is
-    /// one.
+    /// Reactive-armor source, if this technology grants one.
     pub(crate) reactive_armor: Option<ReactiveArmor>,
-    /// What it answers `IFireIntensify` with, if its class is one: its
-    /// fire's `FPoint` metres and seconds by its unit's level.
+    /// Per-level main-skill ground-fire radius (Q32.32 metres) and duration
+    /// (Q32.32 seconds) tables.
     pub(crate) fire_intensify: Option<(Vec<i64>, Vec<i64>)>,
-    /// What it answers `ISiegeModeEffectDataSource` with, if its class is
-    /// one.
+    /// Stationary siege-mode source, if this technology grants one.
     pub(crate) siege_mode: Option<SiegeMode>,
-    /// What it answers `IWreckageRecovery` with, if its class is one.
+    /// Wreckage-recovery source, if this technology grants one.
     pub(crate) wreckage: Option<WreckageRecovery>,
-    /// What it answers `IRebirthData` with, if its class is one.
+    /// Post-death rebirth source, if this technology grants one.
     pub(crate) rebirth: Option<Rebirth>,
-    /// What it answers `IRVORadiusChangeSource` with, if its class is one.
+    /// Dynamic RVO radius expansion source, if this technology grants one.
     pub(crate) rvo_radius_change: Option<RvoRadiusChange>,
-    /// What it answers `IClearRangeItem` with, if its class is one.
+    /// Terrain-clearing aura source, if this technology grants one.
     pub(crate) clear_range_item: Option<ClearRangeItem>,
-    /// What it answers `IRecoveryTechEffectDataSource` with, if its class
-    /// is one.
+    /// Area repair source, if this technology grants one.
     pub(crate) repair: Option<Repair>,
-    /// What it answers `IKillExplosionDataSource` with, if its class is one.
+    /// Kill-triggered explosion source, if this technology grants one.
     pub(crate) kill_explosion: Option<KillExplosion>,
-    /// What it answers `IFlyTechDataSource` with, if its class is one.
+    /// Domain-toggling flight/landing source, if this technology grants one.
     pub(crate) fly: Option<FlyTech>,
-    /// Whether it makes its unit ignore buffs' speed rates, as an
-    /// `IIgnoreBuffDataSouce` whose `IsIgnoreBuffEffect` holds.
+    /// Whether this technology grants immunity to buff move-speed rates.
     pub(crate) ignores_speed_rate: bool,
-    /// Whether it turns its unit's main skill's search to
-    /// `CurrentLifeHighestFirst`: an `ISkillSearchTargetProviderDataSource`.
+    /// Whether this technology switches main-skill targeting to highest current
+    /// life first.
     pub(crate) life_priority: bool,
-    /// What it answers `IDeadExplosive` with, if its class is one.
+    /// Death-explosion source, if this technology grants one.
     pub(crate) dead_explosion: Option<DeadExplosion>,
-    /// What it answers `IAdditionalDamage` with, if its class is one.
+    /// Percent-target-life bonus damage source, if this technology grants one.
     pub(crate) additional_damage: Option<AdditionalDamage>,
-    /// What it answers `IIterationHit` with, if its class is one.
+    /// Chained-hit bouncing source, if this technology grants one.
     pub(crate) chain: Option<Chain>,
-    /// What it answers `IMoveAbilityDynamicSource` with, if its class is one.
+    /// Dynamic cloaking source, if this technology grants one.
     pub(crate) cloak: Option<CloakSource>,
-    /// What it answers `ISpawnAdvancedShieldDataSource` with, if its class
-    /// is one.
+    /// Attack-count shield-spawning source, if this technology grants one.
     pub(crate) spawn_shield: Option<SpawnShield>,
-    /// What it answers `IMeleeModeEffectDataSource` with, if its class is one.
+    /// Ammunition-limited melee-mode source, if this technology grants one.
     pub(crate) melee: Option<MeleeMode>,
-    /// What it writes as `CBLifeRecoveryRate`, if its class is a
-    /// `ControllBeamLifeRecoveryTech`.
+    /// Control-beam conversion life-recovery source, if this technology grants one.
     pub(crate) control_recovery: Option<ControlRecovery>,
-    /// What it answers `IBurrow` with, if its class is one.
+    /// Burrow-defense source, if this technology grants one.
     pub(crate) burrow: Option<Burrow>,
-    /// The acid it leaves where its unit dies, if its class is an
-    /// `IDeadAcidRangeItem`, or why it is refused.
+    /// Acid terrain left on death, or fail-closed refusal reason.
     pub(crate) dead_acid: Option<std::result::Result<TerrainSpec, String>>,
-    /// What it answers `IMoveAbilityAttackIntensify` with, if its class is
-    /// one.
+    /// Surfacing-speed and post-surfacing attack empowerment source.
     pub(crate) move_ability_attack: Option<MoveAbilityAttack>,
-    /// What it answers `IMoveAbilityRangeItem` with, if its class is one.
+    /// Sand-fog terrain spawned upon surfacing completion.
     pub(crate) move_ability_range_item: Option<MoveAbilityRangeItem>,
-    /// What it hands its unit's sweep, if its class is a sweep's.
+    /// Sweep skill dimension and direction modifiers.
     pub(crate) sweep: Option<SweepIntensify>,
-    /// What it answers `IArmorStrengthen.GetReduceDamageValue` with, by its
-    /// unit's level, if its class is one.
+    /// Per-level flat incoming damage reduction table.
     pub(crate) reduce_damage: Option<Vec<i64>>,
-    /// Whether it turns its unit's main skill's search to
-    /// `DistanceIntensify`: an `ISearchTargetSpecific`, whose
-    /// `GetSearchTargetType` answers that whatever its row.
+    /// Whether this technology enables distance-intensified target search.
     pub(crate) distance_intensify: bool,
-    /// Whether it turns its unit's skill onto or off aircraft, and its
-    /// extra skills too: an `IAirAttackDataSource`.
+    /// Air-attack toggle configuration, if this technology grants one.
     pub(crate) air_attack: Option<AirAttack>,
-    /// The second damage its unit's main skill deals around each hit, if its
-    /// class is an `ISecondaryDamageIntensifyEffectDataSource`.
+    /// Secondary splash damage around main-skill hits, if any.
     pub(crate) secondary_damage: Option<SecondaryDamage>,
-    /// The buff it adds its unit as the fight starts, if its class is an
-    /// `IEffectBuffDataSource`.
+    /// Triggered buff source, if this technology grants one.
     pub(crate) buff_source: Option<BuffSource>,
-    /// What its unit intercepts with, if its class is an `IInterceptData`.
+    /// Unit-mounted missile interception parameters, if any.
     pub(crate) interception: Option<UnitInterception>,
-    /// The production line it hands its unit, if its class is an
-    /// `ISupportEffectDataSource`.
+    /// Continuous support-unit production line, if any.
     pub(crate) production: Option<ProductionLine>,
-    /// What its unit summons where it dies, if its class is an
-    /// `IDeadSummon`.
+    /// On-death unit summon specification, if any.
     pub(crate) dead_summon: Option<UnitDeadSummon>,
-    /// The line its unit runs once each time it begins to surface, if its
-    /// class is an `IMoveAbilitySummon`.
+    /// Surfacing-triggered temporary production line, if any.
     pub(crate) surfacing_line: Option<ProductionLine>,
-    /// The provider beside the numbers' its class reaches, if any.
+    /// Non-numeric effect provider toggled by EMP, if any.
     pub(crate) provider: Option<EffectProvider>,
-    /// `Technology.CanDisable`: its row's `ignoreElectricEffect` unset.
+    /// Whether technology-disabling buffs (EMP) can suppress this technology.
     pub(crate) can_disable: bool,
 }
 
-/// What `DeadLineEffectProvider` hands its unit's main skill as a pre-hit
-/// effect (`PerformPreHitEffect`): a unit it hits at or under `life` is
-/// destroyed, unless its own shield has energy left and the row does not
-/// ignore shields.
+/// Pre-hit execute threshold on main-skill hits: destroys any target at or
+/// below `life` unless protected by a shield when `ignores_shield` is `false`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct DeadLine {
-    /// `IDeadLineDataSource.GetDeadLineValue` at the unit's level.
+    /// Execute life threshold resolved at the unit's level.
     pub(crate) life: i64,
-    /// `IsIgnoreEnergyShield`.
+    /// Whether execution bypasses target energy shields.
     pub(crate) ignores_shield: bool,
 }
 
-/// What a grouping technology answers `IMechGroupSource` with at its unit's
-/// level, which `MechGrounpEffectProvider` hands its side's manager.
+/// Linked unit-group configuration resolved at the unit's level.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct MechGroup {
-    /// `GetShareDistance`: `FPoint` metres, edge to edge.
+    /// Maximum edge-to-edge link distance, in Q32.32 metres.
     pub(crate) distance_q32: i64,
-    /// `GetGroupPurpose`.
+    /// Group behavior mode (damage sharing or damage scaling).
     pub(crate) purpose: GroupPurpose,
-    /// `GetFloatRateValue`: what each member's main skill's damage rate
-    /// rises by for every other member, `FPoint`.
+    /// Per-additional-member main-skill damage bonus rate, in Q32.32.
     pub(crate) damage_rate_q32: i64,
-    /// `GetMaxCount`: the most members that count, or every one at zero.
+    /// Maximum counted group members (0 for unbounded).
     pub(crate) max_count: i32,
 }
 
-/// `MechGroupPurpose`.
+/// Behavior mode for a linked unit group.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum GroupPurpose {
-    /// `DamageShare`: a hit on a member is shared among the group.
+    /// Incoming damage to one member is split across the group.
     DamageShare,
-    /// `DamageChange`: each member's skill damage rises with the group's
-    /// count.
+    /// Each member's main-skill damage scales with group size.
     DamageChange,
 }
 
-/// What `SecondaryDamageIntensifyEffectProvider` hands its unit's main skill
-/// (`FightSkill.SetSecondaryDamageInfo`), and `DamagePerformer.PerformSecondaryEffect`
-/// deals after each of the skill's hits.
+/// Secondary splash damage dealt around each hit of a unit's main skill.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct SecondaryDamage {
-    /// `SecondaryDamageInfo.Damage`: what it deals each unit it reaches.
+    /// Base damage dealt to each unit within `splash_radius`.
     pub(crate) damage: i64,
-    /// `SecondaryDamageInfo.SplashRange`, millimetres: how far from where the
-    /// hit landed it reaches.
+    /// Splash radius around the impact point, in millimetres.
     pub(crate) splash_radius: i64,
-    /// `SecondaryDamageInfo.CanMainTargetBeHit`: whether it strikes what the
-    /// hit itself struck.
+    /// Whether the primary struck target also receives secondary damage.
     pub(crate) hits_main_target: bool,
-    /// `SecondaryDamageInfo.CanBeAffectedByBuff`: whether the attacker's
-    /// tower buffs and the struck unit's buff rates scale it.
+    /// Whether attacker tower buffs and target damage-taken buffs scale this
+    /// damage.
     pub(crate) buffed: bool,
 }
 
-/// What `InterceptMissileEffectProvider` makes of one technology: the
-/// `InterceptCtrGroup_Mech` it adds its unit's side, `weapons` interceptors
-/// that each intercept with the same numbers from where the unit stands, and
-/// whether each locks the unit's main skill while it intercepts
-/// (`InterceptEffect_FightMech_Preemptive`) or leaves it be
-/// (`InterceptEffect_FightMech_NoPreemptive`).
+/// Unit-mounted missile interception group: `weapons` parallel interceptors
+/// operating from the unit's position, either preempting the main skill while
+/// intercepting or running independently alongside it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct UnitInterception {
     pub(crate) interception: Interception,
@@ -486,109 +418,82 @@ pub(crate) struct UnitInterception {
     pub(crate) preemptive: bool,
 }
 
-/// What an `AirAttackEffectProvider` does with one technology: it turns the
-/// main skill onto aircraft if it attacks none and off them if it does,
-/// adding 1 or -1 to its `AirAttackValue`, and the same to each extra
-/// skill's where the row's `extraSkillEffect` says so.
+/// Air-attack toggling technology parameters: inverts air targeting on the
+/// main skill and optionally on independent extra skills.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct AirAttack {
     pub(crate) extra_skills: bool,
 }
 
-/// The sources a side's technologies hand one unit type's effect providers.
+/// Aggregated non-numeric technology sources for a unit type.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct UnitSources {
     pub(crate) lifesteal: Vec<LifeSteal>,
     pub(crate) auto_recovery: Vec<AutoRecovery>,
     pub(crate) energy_shield: Vec<EnergyShield>,
-    /// The sources of which the unit holds one, the first.
+    /// Single-source capabilities (first matching technology wins).
     pub(crate) single: SingleSources,
     pub(crate) buff_sources: Vec<BuffSource>,
     pub(crate) interception: Vec<UnitInterception>,
     pub(crate) dead_summon: Option<UnitDeadSummon>,
-    /// The line it runs once each time it begins to surface
-    /// (`MoveAbilitySummonTech`).
+    /// Temporary production line triggered once each time the unit begins to
+    /// surface.
     pub(crate) surfacing_line: Option<ProductionLine>,
-    /// Whether one makes it ignore buffs' speed rates
-    /// (`IgnoreBuffEffectTech`).
+    /// Whether a technology grants immunity to buff move-speed rates.
     pub(crate) ignores_speed_rate: bool,
 }
 
-/// The sources of the interfaces a unit holds one source of, the first its
-/// side's technologies hand it: the one a `SingleEffectProvider` enables, or
-/// the one a system or controller holds. A unit made, summoned or summoned
-/// as another dies carries them whole.
+/// Single-source technology capabilities on a unit (first active technology
+/// takes precedence). Inherited intact by units spawned, summoned, or summoned
+/// on death.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct SingleSources {
-    /// The first that puts its unit in stealth: `StealthTechSystem.AddMech`
-    /// passes over a unit it already holds.
+    /// Low-life stealth source.
     pub(crate) stealth: Option<Stealth>,
-    /// The first that digs its unit in: `SiegeModeEffectSystem.
-    /// AddSiegeModeOwner` passes over a unit it already holds.
+    /// Stationary siege-mode source.
     pub(crate) siege_mode: Option<SiegeMode>,
-    /// The first that heals its unit as an enemy it struck dies: the
-    /// provider enables one source (`SingleEffectProvider`).
+    /// Wreckage-recovery on-kill healing source.
     pub(crate) wreckage: Option<WreckageRecovery>,
-    /// What brings its unit back after it dies.
+    /// Post-death rebirth source.
     pub(crate) rebirth: Option<Rebirth>,
-    /// The first that widens its unit's agent: the provider enables one
-    /// source (`SingleEffectProvider`).
+    /// Dynamic RVO radius expansion source.
     pub(crate) rvo_radius_change: Option<RvoRadiusChange>,
-    /// The first that clears terrain about its unit: the provider enables
-    /// one source (`SingleEffectProvider`).
+    /// Terrain-clearing aura source.
     pub(crate) clear_range_item: Option<ClearRangeItem>,
-    /// The first that repairs the units about its unit: the provider enables
-    /// one source (`SingleEffectProvider`).
+    /// Periodic area repair source.
     pub(crate) repair: Option<Repair>,
-    /// The first that sets off what its unit's skill kills: the provider
-    /// enables one source (`SingleEffectProvider`).
+    /// Kill-triggered area explosion source.
     pub(crate) kill_explosion: Option<KillExplosion>,
-    /// The first that burrows its unit: the provider enables one source
-    /// (`SingleEffectProvider`).
+    /// Burrow-defense source.
     pub(crate) burrow: Option<Burrow>,
-    /// The acid the first that leaves one where its unit dies leaves
-    /// (`DeadAcidRangeItemController`).
+    /// Acid terrain spawned on death.
     pub(crate) dead_acid: Option<TerrainSpec>,
-    /// The first that turns its unit's domain: the provider enables one
-    /// source (`SingleEffectProvider`).
+    /// Ground/air domain-toggling source.
     pub(crate) fly: Option<FlyTech>,
-    /// Whether one turns its unit's main skill's search to
-    /// `CurrentLifeHighestFirst` (`SkillSearchTargetProvider`, a
-    /// `SingleEffectProvider`).
+    /// Whether main-skill targeting prioritizes highest current life first.
     pub(crate) life_priority: bool,
-    /// What the first that sets off its unit's death answers
-    /// `IDeadExplosive` with (`DeadExplosiveController`).
+    /// On-death explosion source.
     pub(crate) dead_explosion: Option<DeadExplosion>,
-    /// The first that makes its unit's hits take a share of their target's
-    /// life besides: the provider enables one source
-    /// (`SingleEffectProvider`).
+    /// Percent-target-life bonus damage source.
     pub(crate) additional_damage: Option<AdditionalDamage>,
-    /// What the first that writes `CBLifeRecoveryRate` writes.
+    /// Control-beam conversion life-recovery source.
     pub(crate) control_recovery: Option<ControlRecovery>,
-    /// The first that makes its unit's hits jump on: the provider enables
-    /// one source (`SingleEffectProvider`).
+    /// Chained-hit bouncing source.
     pub(crate) chain: Option<Chain>,
-    /// The first that cloaks its unit: the provider enables one source
-    /// (`SingleEffectProvider`).
+    /// Dynamic cloaking source.
     pub(crate) cloak: Option<CloakSource>,
-    /// The first that spawns shields as its unit's main skill hits: the
-    /// provider enables one source (`SingleEffectProvider`).
+    /// Attack-count shield-spawning source.
     pub(crate) spawn_shield: Option<SpawnShield>,
-    /// The first that hands its unit a melee mode: the provider enables one
-    /// source (`SingleEffectProvider`).
+    /// Ammunition-limited melee-mode source.
     pub(crate) melee: Option<MeleeMode>,
 }
 
-/// `MoveAbilityTimeType.OnExitMoveBegin`: as its unit begins to surface.
+/// Movement-ability timing code 2: when surfacing begins.
 const ON_EXIT_MOVE_BEGIN: i32 = 2;
 
-/// The line a move ability summon row runs as its unit begins to surface,
-/// or why this build will not. `MoveAbilitySummonSystem` hands the unit's
-/// side a creator of a `SpecialSupportUnitData` of it then
-/// (`TeamSupportUnitManager.AddTemporaryCreator`), whose offsets turn with
-/// the unit's root (`GetSupportUnitPositionSpace` answers `Parent`) and
-/// which `SupportUnitCreator.IsFinished` ends after its first update, its
-/// `GetLifeTime` being -1.
+/// Decodes a surfacing-triggered temporary production line (offsets rotate
+/// with the unit's root facing; the temporary creator completes after its first
+/// spawn update).
 fn surfacing_line_of(
     row: &Row<'_>,
     who: &str,
@@ -651,22 +556,19 @@ fn surfacing_line_of(
     }))
 }
 
-/// What a `DeadSummonTech` answers `IDeadSummon` with: the unit type its unit
-/// summons where it dies, at the first level, and how many by its unit's
-/// level.
+/// On-death unit summon specification: unit type ID, per-level summon counts,
+/// and whether summoned units inherit the dying unit's level.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct UnitDeadSummon {
     pub(crate) unit_type_id: u32,
     pub(crate) counts: Vec<u32>,
-    /// Whether they take its unit's level (`DynamicMechLevel.Parent`).
+    /// Whether summoned units inherit the dying unit's level rather than level 1.
     pub(crate) parent_level: bool,
 }
 
 impl UnitDeadSummon {
-    /// What it summons from a unit of `level`: as many as
-    /// `DeadSummonTechnologyData.GetUnitCount` answers, the entry of the
-    /// level, the last past it, at the first level or the unit's
-    /// (`DeadSummonController.PerformDeadEffect`).
+    /// Resolves the summon count and level for a dying unit at `level`
+    /// (indexing `(level - 1)`, clamped to the last count entry).
     pub(crate) fn at(&self, level: i64) -> crate::layout::DeadSummonOnDeath {
         let index = usize::try_from(level - 1).unwrap_or(0);
         crate::layout::DeadSummonOnDeath {
@@ -682,7 +584,8 @@ impl UnitDeadSummon {
     }
 }
 
-/// What a dead summon row makes its unit summon, or why this build will not.
+/// Decodes a death-summon technology row, accepting level-1 or parent-level
+/// inheritance.
 fn dead_summon_of(row: &Row<'_>, who: &str) -> std::result::Result<Option<UnitDeadSummon>, String> {
     if row.kind != DEAD_SUMMON {
         return Ok(None);
@@ -691,8 +594,7 @@ fn dead_summon_of(row: &Row<'_>, who: &str) -> std::result::Result<Option<UnitDe
         .dead_summon
         .as_ref()
         .ok_or_else(|| format!("{who} carries no dead summon"))?;
-    // `DeadSummonController.PerformDeadEffect` takes its unit's level for
-    // `DynamicMechLevel.Parent`.
+    // Only level 1 and parent-level inheritance are supported.
     if ![LEVEL_ONE, PARENT_LEVEL].contains(&block.unit_level) {
         return Err(format!(
             "{who} summons where its unit dies at a unitLevel of {}, which is not read",
@@ -706,24 +608,21 @@ fn dead_summon_of(row: &Row<'_>, who: &str) -> std::result::Result<Option<UnitDe
     }))
 }
 
-/// What a side's technologies change about one unit type's main skill
-/// beyond its numbers.
+/// Non-numeric main-skill modifications contributed by a side's technologies for
+/// one unit type.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct MainSkill {
-    /// What the first that hands its sweep anything hands it.
+    /// First active sweep modifier, if any.
     pub(crate) sweep: Option<SweepIntensify>,
-    /// Whether one turns its search to `DistanceIntensify`
-    /// (`SearchTargetSpecificProvider.DoEnable`,
-    /// `FightSkill.ChangeSearchTargetType`).
+    /// Whether a technology enables distance-intensified target scoring.
     pub(crate) distance_intensify: bool,
-    /// The first that turns it onto or off aircraft.
+    /// First active air-attack toggle, if any.
     pub(crate) air_attack: Option<AirAttack>,
-    /// The second damage the first that hands it one hands it.
+    /// First active secondary splash damage, if any.
     pub(crate) secondary_damage: Option<SecondaryDamage>,
 }
 
-/// One row of the table. Every effect is a list because a technology's effect
-/// can grow with the unit's level.
+/// One row of the technology table; numeric attributes are per-level lists.
 struct Row<'a> {
     id: i32,
     name: &'a str,
@@ -739,38 +638,34 @@ impl Deref for Row<'_> {
     }
 }
 
-/// `DynamicMechLevel.Level1` and `Parent`.
+/// Spawned-unit level inheritance codes: level 1 (0) and parent level (3).
 const LEVEL_ONE: i32 = 0;
 const PARENT_LEVEL: i32 = 3;
 
-/// `SupportUnitAppearType.Immediate`, `ImmediateWithEffect` and
-/// `Transition`. The first two differ only in what the client shows: in
-/// `SupportUnitCreator.CreateMech` neither takes time to appear, and only the
-/// event a view reads carries an effect's duration.
+/// Spawn appearance type codes: immediate (0, 1) take 0 appear delay;
+/// transition/underground-strike types (3, 4, 5) take 1 second.
 const IMMEDIATE: i32 = 0;
 const IMMEDIATE_WITH_EFFECT: i32 = 1;
 const TRANSITION: i32 = 5;
-/// `SupportUnitAppearType.UndergroundStrike` and `UndergroundStrikeAnimator`,
-/// which only the client tells apart from a transition.
+/// Underground-strike appear types (simulation treats identically to 1-second
+/// transition).
 const UNDERGROUND_STRIKE: i32 = 3;
 const UNDERGROUND_STRIKE_ANIMATOR: i32 = 4;
-/// The two types `SupportUnitCreator.CreateMech` gives the row's
-/// `productTime` to appear, through `SupportUnitData.GetProductMoveTime`.
+/// Produced appear types (6, 8): appear delay equals `product_time`.
 const PRODUCED: [i32; 2] = [6, 8];
-/// `appearType` 7, which comes out of its unit: as long to appear, the
-/// row's `productTime`, and made by `SummonSystem.CreateMechDelaySetPos`.
+/// Emerge-from-owner appear type (7): appear delay equals `product_time` and
+/// unit moves from owner position to its offset upon joining.
 const COMES_OUT: i32 = 7;
 
-/// `SupportUnitPositionSpace.None`, `Parent` and `ParentBody`.
-/// `SpecialSupportUnitData.GetRotation` turns an offset by the unit's body for
-/// `ParentBody` and by its root otherwise.
+/// Offset coordinate-frame codes: none (0) and parent root (1) rotate with the
+/// owner's root facing; parent body (2) rotates with the owner's turret/body.
 const NO_SPACE: i32 = 0;
 const PARENT_SPACE: i32 = 1;
 const PARENT_BODY_SPACE: i32 = 2;
 
-/// `SupportUnitCreator.CreateMech`: a make appears at once for types 0 and
-/// 1, in the row's `productTime` for 6, 7 and 8, and in `APPEAR_DURATION`, a
-/// second, otherwise.
+/// Resolves spawn appear duration in Q32.32 seconds: 0 for immediate types
+/// (0, 1), `product_time` for produced/emerging types (6, 7, 8), and 1 second
+/// (`1 << 32`) otherwise.
 fn appear_q32(appear_type: i32, product_time: i64) -> i64 {
     if [IMMEDIATE, IMMEDIATE_WITH_EFFECT].contains(&appear_type) {
         0
@@ -871,8 +766,7 @@ const fn stealth_block_source(block: StealthBlock, can_disable: bool) -> Stealth
     }
 }
 
-/// The terrain a fire-extinguisher row clears, by `RangeItemType`'s
-/// numbers, or why this build will not.
+/// Decodes the terrain kinds cleared by a terrain-clearing technology.
 fn clear_range_item_of(
     row: &Row<'_>,
     who: &str,
@@ -901,13 +795,8 @@ fn clear_range_item_of(
     }))
 }
 
-/// What a kill-explosion row sets off, or why this build will not.
-///
-/// `SkillManager.AddHitEffect` hands the effect to the skills
-/// `SkillDataModifier.AvaliableCheck` admits, which for a row of the main
-/// skill and no extra skill are those that take the main skill's
-/// corrections; another pair is not read. `DamagePerformer` strikes a
-/// splash of whole space units.
+/// Decodes a kill-explosion technology row. Only main-skill-scoped rows with
+/// whole-space-unit explosion radii are supported.
 fn kill_explosion_of(
     row: &Row<'_>,
     who: &str,
@@ -960,8 +849,7 @@ fn rebirth_of(
             block.unit_count, block.unit_id
         ));
     }
-    // `RebirthTechnologyData.rebirthingTime` is a `float`, a whole number
-    // of quarter seconds on every row, which `FPoint` takes exactly.
+    // Quantize quarter-second float rebirthing duration exactly into Q32.32.
     #[allow(
         clippy::cast_possible_truncation,
         reason = "the row's float is a few seconds"
@@ -1074,8 +962,8 @@ impl TechnologyEffects {
         for row in rows {
             let id = row.id;
             let can_disable = !row.ignore_electric_effect;
-            // `LifestealTech.GetLifestealMuliplier` reads its row's list at
-            // the unit's level, which `corrections_of` refuses past one entry.
+            // Single-entry lifesteal multiplier (multi-level arrays fail closed
+            // in `corrections_of`).
             let lifesteal = (row.kind == LIFESTEAL).then(|| LifeSteal {
                 multiplier_q32: row.lifesteal_multiplier.first().copied().unwrap_or(0),
                 priority: PRIORITY,
@@ -1083,8 +971,7 @@ impl TechnologyEffects {
                 main_skill_effect: row.main_skill_effect,
                 extra_skill_effect: row.extra_skill_effect,
             });
-            // `AutoRecoveryTech` reads its two lists at the unit's level, as
-            // `LifestealTech` does.
+            // Single-entry auto-recovery duration and life rate.
             let auto_recovery = (row.kind == AUTO_RECOVERY).then(|| AutoRecovery {
                 start_time_q32: row.start_time,
                 duration_q32: row.recovery_duration.first().copied().unwrap_or(0),
@@ -1101,8 +988,7 @@ impl TechnologyEffects {
                 priority: PRIORITY,
                 can_disable,
             });
-            // `SweepSkillIntensifyEffectProvider` hands the sweep its row's
-            // changes; the row names the unit's main skill.
+            // Sweep dimension and direction overrides for the main skill.
             let sweep = (row.kind == SWEEP).then_some(SweepIntensify {
                 width_value: row.sweep_width_value,
                 length_value: row.sweep_length_value,
@@ -1123,9 +1009,8 @@ impl TechnologyEffects {
                     (row.buff.as_ref(), row.buff_range_item.as_ref()),
                 ))
             } else if row.kind == SECONDARY_DAMAGE && row.secondary_disables_technology {
-                // `SecondaryDamageIntensifyEffectProvider.DoActive` hands the
-                // main skill a `BuffCycleController` of the row when it names
-                // a buff and its second damage disables technology.
+                // Attach an on-hit EMP/debuff source when secondary damage
+                // disables technology and carries a matching buff row.
                 row.buff.as_ref().map(|buff| {
                     if i64::from(buff.id) == row.secondary_buff_id {
                         buffs::second_damage_buff_source(&who, buff, can_disable)
@@ -1162,9 +1047,8 @@ impl TechnologyEffects {
                 Ok(rebirth) => (rebirth, effect),
                 Err(why) => (None, Err(why)),
             };
-            // `isOnlyRecoverMech` keeps a `FightMech`, which is every target
-            // `CalculateRangeActors` finds without buildings; without it, a
-            // target that is not one is not read.
+            // Only unit-only repair technologies are supported; non-unit repair
+            // targets (buildings) fail closed.
             let effect = if row.kind == REPAIR && !row.repair_only_mech {
                 Err(format!(
                     "{who} repairs targets beside units, which is not read"
@@ -1215,8 +1099,7 @@ impl TechnologyEffects {
                     near_target_threshold_q32: row.rvo_near_target_threshold,
                 }),
                 clear_range_item,
-                // `isOnlyRecoverMech` keeps a `FightMech`, which every target
-                // `CalculateRangeActors` finds without buildings is.
+                // Unit-only area repair source.
                 repair: (row.kind == REPAIR).then(|| Repair {
                     life: row.repair_life.clone(),
                     max_life_rate_q32: row.repair_max_life_rate,
@@ -1407,10 +1290,8 @@ impl TechnologyEffects {
         Ok(effects)
     }
 
-    /// The sources this side's technologies hand one unit type's effect
-    /// providers, each that is one: what they answer `ILifeSteal`,
-    /// `IAutoRecovery` and `IEnergyShieldSource` with, and the buffs they add
-    /// as the fight starts, in the order the side holds them.
+    /// Collects non-numeric effect sources granted to `unit_type` by `held`
+    /// technologies, in the order held.
     ///
     /// # Errors
     ///
@@ -1536,8 +1417,8 @@ impl TechnologyEffects {
         })
     }
 
-    /// The production lines this side's technologies hand one unit type,
-    /// as `SupportUnitEffectProvider` hands a production item's.
+    /// Returns support-unit production lines granted to `unit_type` by `held`
+    /// technologies.
     ///
     /// # Errors
     ///
@@ -1552,8 +1433,7 @@ impl TechnologyEffects {
             .collect())
     }
 
-    /// What the first of this side's technologies on one unit type that is
-    /// an `IMoveAbilityRangeItem` answers.
+    /// Returns the first movement-ability terrain source granted to `unit_type`.
     ///
     /// # Errors
     ///
@@ -1571,8 +1451,8 @@ impl TechnologyEffects {
             .find_map(|technology| technology.move_ability_range_item))
     }
 
-    /// What the first of this side's technologies on one unit type that is
-    /// an `IMoveAbilityAttackIntensify` answers.
+    /// Returns the first post-surfacing attack empowerment source granted to
+    /// `unit_type`.
     ///
     /// # Errors
     ///
@@ -1590,10 +1470,8 @@ impl TechnologyEffects {
             .find_map(|technology| technology.move_ability_attack))
     }
 
-    /// What the first of this side's technologies on one unit type that is
-    /// an `IDeadLineDataSource` answers at the unit's level:
-    /// `DeadLineTech.GetDeadLineValue` reads entry `CardLevel`, counting from
-    /// zero, and its last past it.
+    /// Returns the first execute-threshold source granted to `unit_type`,
+    /// indexed at `(level - 1)` clamped to the last entry.
     ///
     /// # Errors
     ///
@@ -1622,10 +1500,8 @@ impl TechnologyEffects {
             }))
     }
 
-    /// What the first of this side's technologies on one unit type that is
-    /// an `IMechGroupSource` answers it with at the unit's level: its share
-    /// distance is `TechnologyData.GetLevelValue`'s, entry `GetLevel()`,
-    /// counting from zero, and its last past it.
+    /// Returns the first linked unit-group configuration for `unit_type`, with
+    /// link distance indexed at `(level - 1)` clamped to the last entry.
     ///
     /// # Errors
     ///
@@ -1654,11 +1530,9 @@ impl TechnologyEffects {
             }))
     }
 
-    /// The `FPoint` metres and seconds of the fire the first of this side's
-    /// technologies on one unit type that is an `IFireIntensify` answers at
-    /// the unit's level: `FireIntensifyTechnologyData.GetRange` and
-    /// `GetLIfeTime` read entry `GetLevel()` of their lists, their last past
-    /// it, and zero for an empty list.
+    /// Returns `[radius_q32, life_q32]` for the first main-skill ground-fire
+    /// technology on `unit_type`, indexed at `(level - 1)` clamped to the last
+    /// entry (defaulting to 0 if empty).
     ///
     /// # Errors
     ///
@@ -1685,9 +1559,7 @@ impl TechnologyEffects {
             }))
     }
 
-    /// What the first of this side's technologies on one unit type that is
-    /// an `IReactiveArmorTechDataSource` answers. Its `GetDamageReduceValue`
-    /// reads a list no row sets, which `special` would name.
+    /// Returns the first reactive-armor source granted to `unit_type`.
     ///
     /// # Errors
     ///
@@ -1705,12 +1577,9 @@ impl TechnologyEffects {
             .find_map(|technology| technology.reactive_armor))
     }
 
-    /// The battlefield shield the first of this side's technologies on one
-    /// unit type that is an `IAdvancedEnergyShieldSource` makes the unit
-    /// carry at its level: `AdvancedEnergyShieldTech.GetShieldValue` and
-    /// `GetRadius` read their lists with `TechnologyData.GetLevelValue`,
-    /// entry `GetLevel()` counting from zero and its last past it, and zero
-    /// for an empty list.
+    /// Returns the carried battlefield barrier granted to `unit_type` at
+    /// `level`, indexing energy and radius at `(level - 1)` clamped to the last
+    /// entry (defaulting to 0 if empty).
     ///
     /// # Errors
     ///
@@ -1737,9 +1606,8 @@ impl TechnologyEffects {
             }))
     }
 
-    /// The technologies this side holds for one unit type that a buff that
-    /// disables technology switches (`Technology.CanDisable`), in the order
-    /// the side holds them.
+    /// Returns the subset of `held` technologies on `unit_type` that can be
+    /// disabled by EMP, preserving held order.
     pub(crate) fn switched(&self, held: &[i32], unit_type: &str) -> Vec<i32> {
         held.iter()
             .copied()
@@ -1751,8 +1619,8 @@ impl TechnologyEffects {
             .collect()
     }
 
-    /// The providers beside the numbers' this side's technologies on one
-    /// unit type reach, each once, with the technologies that reach it.
+    /// Maps each active non-numeric [`EffectProvider`] on `unit_type` to the
+    /// technology IDs that register with it.
     pub(crate) fn providers(
         &self,
         held: &[i32],
@@ -1767,9 +1635,8 @@ impl TechnologyEffects {
                 .and_then(|technology| technology.provider)
             {
                 providers.entry(provider).or_default().push(id);
-                // SecondaryDamageIntensifyTech also implements
-                // IEffectBuffDataSource, so the factory gives the same
-                // source to BuffEffectProvider as well.
+                // Secondary-damage technologies can also emit on-hit buffs, so
+                // register them with the buff provider as well.
                 if provider == EffectProvider::SecondaryDamageIntensify {
                     providers.entry(EffectProvider::Buff).or_default().push(id);
                 }
@@ -1778,11 +1645,9 @@ impl TechnologyEffects {
         providers
     }
 
-    /// The rate this side's technologies put on what one unit of this type
-    /// gains. `TechnologyData.GetExpChangeRate` answers the unit's own
-    /// `TryAddCommonData` with its entry at the unit's level, so the rate is
-    /// the unit's `MechDataChangeFloatRate.ExpChangeRate` and not its card's,
-    /// whose `IUnitDataChangeDataSource` a technology is not.
+    /// Aggregates the unit-level experience multiplier rate contributed by
+    /// `held` technologies for `unit_type` at `level` (distinct from formation
+    /// experience rates granted by officers).
     ///
     /// # Errors
     ///
@@ -1810,12 +1675,8 @@ impl TechnologyEffects {
             .fold(ExperienceRate::default(), ExperienceRate::with))
     }
 
-    /// What this side's armour technologies write onto one unit type at one
-    /// level: `ArmorStrengthenEffectProvider.EnableEffect` adds each one's
-    /// `GetReduceDamageValue` to the unit's `ReduceDamageValue`, which
-    /// `ArmorStrengthenTechnologyData` reads at the unit's level, as
-    /// `SkillData.GetDamage` reads a skill's damage, its last entry for a
-    /// level beyond the list.
+    /// Returns unit-channel flat damage-reduction entries contributed by armor
+    /// technologies for `unit_type` at `level` (clamped to the last level entry).
     ///
     /// # Errors
     ///
@@ -1880,11 +1741,8 @@ fn subclass_of(
     Ok((interception, production))
 }
 
-/// What a grouping row answers `IMechGroupSource` with. A group that raises
-/// its members' damage names their main skill alone
-/// (`MechGroupInternal.RefreshMechData` writes each skill the row's
-/// `ISkillDataChangeDataSource` names); one on their extra skills is
-/// refused.
+/// Decodes a linked unit-group row. Damage-scaling groups apply only to the
+/// main skill; extra-skill damage-scaling groups fail closed.
 fn mech_group_of(
     row: &Row<'_>,
     who: &str,
@@ -1915,11 +1773,9 @@ fn mech_group_of(
     )))
 }
 
-/// What a row writes at each level, or why this build will not apply it.
-/// The provider beside the numbers' a row's class reaches: the interface it
-/// answers beside `IDataModifier`. A plain, mobility, damage intensify,
-/// splash or multi-attack technology answers none, its class a
-/// `Technology` or a `DataModifyTech` alone.
+/// Maps a technology catalog kind to its non-numeric [`EffectProvider`], if
+/// any. Pure numeric kinds (plain, mobility, damage intensify, splash,
+/// multi-attack, control recovery) return `None`.
 fn provider_of(kind: &str) -> Option<EffectProvider> {
     Some(match kind {
         LIFESTEAL => EffectProvider::LifeSteal,
@@ -1963,10 +1819,8 @@ fn provider_of(kind: &str) -> Option<EffectProvider> {
     })
 }
 
-/// Whether this build reads what a row hands its provider: the buff effect
-/// an ignore technology makes its unit ignore, `SpeedChangeRate` alone, and
-/// the search a search technology turns its unit's main skill to,
-/// `CurrentLifeHighestFirst` alone.
+/// Validates provider-specific technology parameters (supported buff-effect
+/// immunity, chaining scope, shield-spawning scope, and target-priority mode).
 fn provider_source_read(row: &Row<'_>) -> std::result::Result<(), String> {
     if row.kind == IGNORE_BUFF_EFFECT
         && row.ignores_buff_effect
@@ -2059,8 +1913,8 @@ fn corrections_of(
             row.id, row.name, row.auto_recovery_state_type
         ));
     }
-    // `LifestealTech` and `AutoRecoveryTech` hand their mechanism their first
-    // entry here.
+    // Lifesteal and auto-recovery mechanisms currently read only the first
+    // level entry; reject rows that vary across levels.
     let read_first = [
         ("lifesteal_multiplier", &row.lifesteal_multiplier),
         ("recovery_duration", &row.recovery_duration),
@@ -2103,8 +1957,8 @@ fn corrections_of(
     Ok((0..levels).map(|level| at_level(row, level)).collect())
 }
 
-/// What a row writes at one level, counted from zero: each list's entry at
-/// it, its last past it (`TechnologyData.GetLevelValue`).
+/// Builds the overlay corrections for a technology row at 0-based `level`,
+/// clamping each per-level array to its last entry.
 fn at_level(row: &Row<'_>, level: usize) -> Written {
     let at_level = |values: &Vec<i64>| {
         values
@@ -2122,8 +1976,7 @@ fn at_level(row: &Row<'_>, level: usize) -> Written {
         attack_interval_rate: at_level(&row.attack_interval_rate),
         attack_range_value: at_level(&row.attack_range_value),
         attack_interval_value: at_level(&row.attack_interval_value),
-        // `SplashTech.AddData` adds its range to what the row's numbers add,
-        // through `SkillDataModifier.AddData` as they go.
+        // Combine common splash delta with dedicated splash-technology range.
         splash_range_value: [
             at_level(&row.splash_range_value),
             at_level(&row.splash_range),
@@ -2135,8 +1988,7 @@ fn at_level(row: &Row<'_>, level: usize) -> Written {
         damage_reduce_rate_base: Some(row.all_weapon_reduce_damage_rate),
         projectile_speed_value: at_level(&row.projectile_speed_value),
         projectile_life_rate: at_level(&row.projectile_life_rate),
-        // `MultiAttackTech.AddData` writes them through
-        // `DataModifyTech.AddSkillData` and `SkillDataModifier.AddData`.
+        // Burst modifiers for multi-projectile technologies.
         projectile_count_value: at_level(&row.projectile_count_value),
         projectile_duration_value: at_level(&row.projectile_duration_value),
         projectile_random_range_value: at_level(&row.projectile_random_range_value),
@@ -2146,14 +1998,9 @@ fn at_level(row: &Row<'_>, level: usize) -> Written {
     written
 }
 
-/// What a technology writes onto its unit's skill against one domain: for
-/// each domain a `SearchTargetSpecificTech` reaches further at, the metres
-/// both into the range its `AttackRangeAirProperty` or
-/// `AttackRangeGroundProperty` adds and into what its search counts off a
-/// candidate of that domain (`SearchTargetSpecificProvider.DoActive`), and
-/// the rate its damage on that domain gains, which
-/// `SearchTargetSpecificTech.AddData` and `DamageIntensifyTech.AddData` write
-/// alike: Ground Specialization's 2 triples a Wasp's damage on the ground.
+/// Emits per-domain skill overlay entries: distance score offsets and range
+/// bonuses for domain-specific targeting technologies, plus per-domain damage
+/// rate bonuses.
 fn against_domains(row: &Row<'_>, at_level: impl Fn(&Vec<i64>) -> Option<i64>) -> Written {
     let mut written = Vec::new();
     for (domain, offset, damage_rate) in [
@@ -3286,9 +3133,9 @@ mod tests {
             .unwrap();
         let cloud = table.sources(&[ELECTROMAGNETIC_CLOUD], "vortex").unwrap();
         assert_eq!(cloud.buff_sources.len(), 1);
-        assert_eq!(cloud.buff_sources[0].buff_id, 1031);
+        assert_eq!(cloud.buff_sources[0].spec.id, 1031);
         assert!(cloud.buff_sources[0].on_second_damage);
-        assert!(cloud.buff_sources[0].disables_technology);
+        assert!(cloud.buff_sources[0].spec.disables_technology);
     }
 
     /// An interception technology hands its unit the interceptors it adds:
@@ -3335,10 +3182,10 @@ mod tests {
             .unwrap()
             .buff_sources;
         assert_eq!(buffs.len(), 1);
-        assert_eq!(buffs[0].buff_id, 8005);
-        assert_eq!(buffs[0].damage_rate, 193_273_528);
-        assert_eq!(buffs[0].max_life_rate, 107_374_182);
-        assert_eq!(buffs[0].step_q32, 1 << 32);
+        assert_eq!(buffs[0].spec.id, 8005);
+        assert_eq!(buffs[0].spec.damage_rate, 193_273_528);
+        assert_eq!(buffs[0].spec.max_life_rate, 107_374_182);
+        assert_eq!(buffs[0].spec.step_q32, 1 << 32);
         assert!(buffs[0].stacking.is_some());
         assert_eq!(
             table
@@ -3353,7 +3200,7 @@ mod tests {
             .unwrap()
             .buff_sources;
         let stacking = rolled[0].stacking.unwrap();
-        assert_eq!(rolled[0].attack_range_value, 1);
+        assert_eq!(rolled[0].spec.attack_range_value, 1);
         assert_eq!(stacking.max, 100);
         assert_eq!(
             stacking.condition,
@@ -3376,8 +3223,8 @@ mod tests {
             .unwrap()
             .buff_sources;
         assert_eq!(shots[0].trigger, crate::modifier::BuffTrigger::Hit);
-        assert_eq!(shots[0].buff_id, 10301);
-        assert_eq!(shots[0].attack_range_rate, -1_288_490_188);
+        assert_eq!(shots[0].spec.id, 10301);
+        assert_eq!(shots[0].spec.attack_range_rate, -1_288_490_188);
         assert!(shots[0].can_disable);
         let replicate = table.sources(&[REPLICATE], "crawler").unwrap().buff_sources;
         assert_eq!(replicate[0].trigger, crate::modifier::BuffTrigger::Hit);
@@ -3404,7 +3251,7 @@ mod tests {
         let crate::modifier::BuffTrigger::Around(reach) = station[0].trigger else {
             panic!("Mobile Power Station keeps its buff on the units around");
         };
-        assert_eq!(station[0].buff_id, 10001);
+        assert_eq!(station[0].spec.id, 10001);
         assert_eq!(reach.range_q32, 100 << 32);
         assert!(reach.domains.ground && !reach.domains.air);
         assert!(reach.target_radius);
@@ -3418,7 +3265,7 @@ mod tests {
         let crate::modifier::BuffTrigger::Around(reach) = beam[0].trigger else {
             panic!("Degeneration Beam keeps its buff on the units around");
         };
-        assert_eq!(beam[0].speed_rate, -1_717_986_918);
+        assert_eq!(beam[0].spec.move_speed_rate, -1_717_986_918);
         assert_eq!(reach.range_q32, 120 << 32);
         assert!(reach.domains.ground && reach.domains.air);
         assert!(reach.targets.opponents && !reach.targets.itself);

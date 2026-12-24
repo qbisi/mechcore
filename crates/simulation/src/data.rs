@@ -1,25 +1,23 @@
-//! A unit's numbers: one shared description, and the overlays that correct it.
+//! Unit attribute representation: one shared base description and layered
+//! overlays that modify it.
 //!
-//! `docs/spec/simulation/architecture.md` is the contract, and this mirrors the
-//! build's layering rather than inventing one. A description is shared by every
-//! instance of a type and never written. A correction is an entry in an
-//! overlay, addressed by an index and tagged with what wrote it, so it can be
-//! taken away again without anyone recomputing a base. The build keeps an
-//! overlay on the unit and one on each skill, and aggregates active buffs
-//! separately. MCFR records active buffs and derived values such as move speed.
+//! `docs/spec/simulation/architecture.md` defines the contract for this three-layer
+//! model. A unit description is shared across all instances of a type and never
+//! mutated. A correction is a tagged entry in an overlay, addressed by an
+//! [`Index`] and tagged with its writer so it can be cleanly removed without
+//! recomputing the base. The unit and each skill maintain separate overlays,
+//! and active buffs aggregate in their own channel. MCFR records active buffs
+//! and derived values such as move speed.
 //!
-//! [`Stats`] is the build's `FightProperty`: a derived number, computed from
-//! the description and the overlays and recomputed when one of them changes.
-//! Nothing in the fight reads a description directly.
+//! [`Stats`] holds the derived properties computed from the base description
+//! and overlays, recomputed whenever an overlay changes. Combat code reads
+//! [`Stats`] rather than raw descriptions.
 //!
-//! **A rate composes by summing within its channel and multiplying once**,
-//! which `tests/modifier/officer-composition-*.yaml` pin from the game and
-//! `docs/rules/officer_effects.md` records. Across channels a number composes
-//! as its own property reads them: `DamageProperty.CalculateDamage` and
-//! `MoveSpeedProperty.Refresh` sum every channel's values and enhancements and
-//! multiply their remainders, which the tower-loss fights measured on a unit
-//! whose damage and speed a buff corrects. A number whose property has not been
-//! read is still refused when two channels correct it.
+//! **Rate composition:** enhancements sum within a channel and impairments
+//! multiply once. Across channels, each property defines its own composition
+//! rules: damage, move speed, incoming damage amplification, and attack range
+//! aggregate values and enhancements across channels while multiplying
+//! remainders. Any other property corrected in multiple channels fails closed.
 
 use mechcore_document::fixed::LOGIC_DELTA_RAW;
 
@@ -32,11 +30,9 @@ use crate::{
 /// One, in the Q32.32 fixed point a rate is stored in.
 const ONE: i128 = 1 << 32;
 
-/// `AttackIntervalProperty.Refresh`'s last step: a skill's interval, once its
-/// corrections are in, is never under one logic tick
-/// (`FPoint.Max(value, FightUtility.DeltaTime)`). `FPoint.Max` answers its
-/// second argument unless the first is greater beyond `FPoint`'s tolerance of
-/// 43 raw units. A Spider Mine's explosion, whose row's interval is 0, reads 1.
+/// Clamps a composed attack interval so it is never below one logic tick
+/// (`LOGIC_DELTA_RAW`), using a fixed-point comparison tolerance of 43 raw
+/// Q32.32 units. Skills with a zero base interval therefore resolve to one tick.
 pub(crate) const fn attack_interval_property(composed_q32: i64) -> i64 {
     if composed_q32.saturating_sub(LOGIC_DELTA_RAW) > 43 {
         composed_q32
@@ -45,10 +41,9 @@ pub(crate) const fn attack_interval_property(composed_q32: i64) -> i64 {
     }
 }
 
-/// Which of a unit's numbers an overlay entry corrects.
+/// Which of a unit's numeric properties an overlay entry modifies.
 ///
-/// The build addresses these by the `MechDataChange*` and `SkillDataChange*`
-/// enums. Each variant names a property the simulator resolves.
+/// Each variant names a unit or skill attribute resolved by the simulator.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Index {
     MoveSpeed,
@@ -56,110 +51,65 @@ pub(crate) enum Index {
     AttackDamage,
     AttackInterval,
     AttackRange,
-    /// `BuffDataFloatRate.ExtraAttackRangeChangeRate`: a buff's rate on an
-    /// extra skill's range (`BuffManager.GetExtraAttackRangeAddRate`,
-    /// `GetExtraAttackRangeReduceRate`).
+    /// Buff rate applied to an extra skill's attack range.
     ExtraAttackRange,
-    /// `SkillDataChangeFloat.SplashRangeValue`: `FightSkill.GetSplashRange`
-    /// adds the skill `DataSet`'s value to the skill row's `splashRange`.
+    /// Flat addition to a skill's splash radius.
     SplashRange,
-    /// The rate on the damage a unit takes: `PerformHitTargetEffect` reads a
-    /// buff's `amplifyDamageRate` and scales each hit by it. It corrects no
-    /// number of the description, only what reaches the unit.
+    /// Rate applied to incoming damage taken by a unit; scales each hit
+    /// rather than modifying a base description property.
     AmplifyDamage,
-    /// `SkillDataChangeFloatRate.DamageRateByKillCount`: what each of the
-    /// skill's kills adds to its damage's enhancement. It corrects no number
-    /// on its own; `DamageProperty.CalculateDamage` multiplies its enhancement
-    /// by the skill's `DamageCalculator.killCount`.
+    /// Per-kill damage enhancement rate multiplied by the skill's kill count
+    /// during damage resolution.
     DamagePerKill,
-    /// `MechDataChangeFloat` 0, `gf_range_value`: the radius of the fire an
-    /// extra weapon's hit leaves, which `ExtraSkillProvider.AddEffect` writes
-    /// onto its unit and `GroundFireController.GetFireMech` reads back. Q32.32
-    /// metres.
+    /// Radius of ground fire left by a burning hit, in Q32.32 metres.
     GroundFireRange,
-    /// `MechDataChangeFloat` 1, `gf_life_time_value`: how long that fire
-    /// burns. Q32.32 seconds.
+    /// Duration of ground fire left by a burning hit, in Q32.32 seconds.
     GroundFireLifeTime,
-    /// `MechDataChangeInt.ReduceDamageValue`, `reduce_damage_value`: what
-    /// each hit on the unit loses, which `ArmorStrengthenEffectProvider`
-    /// writes onto its unit and `PerformHitTargetEffect` reads back. Whole
-    /// damage.
+    /// Flat damage subtracted from each incoming hit on the unit, in whole
+    /// damage points.
     ReduceDamage,
-    /// `SkillDataChangeFloatRate.DamageReduceRateBase`: a rate on the skill's
-    /// damage of its own, which `DamageProperty.CalculateDamage` multiplies
-    /// in after the damage rates have met. An extra weapon technology's
-    /// `allWeaponReduceDamageRate` writes it (`ExtraSkillProvider.EnableEffect`).
+    /// Separate base damage reduction multiplier applied after standard
+    /// damage rates compose.
     DamageReduceRateBase,
-    /// `SkillDataChangeFloat.AttackAirRangeAddValue` and
-    /// `AttackGroundRangeAddValue`: what `AttackRangeAirProperty` and
-    /// `AttackRangeGroundProperty` add to the skill's range, the one
-    /// `FightSkill.GetAttackRange` answers while it locks a unit that flies
-    /// and the other otherwise. Q32.32 metres in the build, millimetres here
-    /// as the range is.
+    /// Flat attack range addition when targeting a unit of the given domain.
+    /// Stored in millimetres to match base range units.
     RangeAgainst(UnitDomain),
-    /// `SkillDataChangeInt.AttackRangeValueAir` and `AttackRangeValueGround`:
-    /// whole metres, which a skill searching by `DistanceIntensify` counts
-    /// off a candidate of that domain's distance
-    /// (`SearchTargetController.SetTargetSelector`). Millimetres here.
+    /// Target-search distance score offset for candidates of the given domain
+    /// under distance-intensified targeting. Stored in millimetres.
     ScoreOffsetFor(UnitDomain),
-    /// `SkillDataChangeFloat.DamageChangeRateAir` and `DamageChagneRateGround`:
-    /// the rate `AirDamageProperty` and `GroundDamageProperty` hand
-    /// `DamageProperty.CalculateDamage` as its extra enhancement, the one
-    /// `DamageCalculator.GetAttackDamage` reads while the skill attacks a unit
-    /// that flies and the other otherwise. A plain value, Q32.32.
+    /// Extra damage rate enhancement applied when attacking a unit of the
+    /// given domain, as a plain Q32.32 value.
     DamageRateAgainst(UnitDomain),
-    /// `SkillDataChangeInt.AirAttackValue` and `GroundAttackValue`: what
-    /// `FightSkill.IsAirAttack` and `IsGroundAttack` add to the row's flag,
-    /// the skill attacking that domain while the sum is above zero. A whole
-    /// number.
+    /// Signed integer offset added to the skill's base air/ground attack flag;
+    /// the skill can attack the domain while the sum is positive.
     AttackValueFor(UnitDomain),
-    /// `SkillDataChangeFloat.ProjectileSpeedValue`: what the skill's
-    /// projectiles' speed gains. Q32.32 metres a second in the build,
-    /// millimetres a second here as the speed is.
+    /// Flat addition to projectile speed, in millimetres per second.
     ProjectileSpeed,
-    /// `MechDataChangeFloatRate.ReduceDamageFromRemote`: a rate on the remote
-    /// hits a unit takes, of which `PerformHitTargetEffect` reads the
-    /// remainder (`GetDataFloatReduceRate`), so only an impairment counts.
-    /// Q32.32.
+    /// Impairment rate applied to incoming ranged hits, in Q32.32; only the
+    /// impairment remainder takes effect.
     RemoteDamage,
-    /// `SkillDataChangeFloatRate.ProjectileLifeRate`: a rate on the life its
-    /// projectiles leave with, which `FightProjectileSkill.GetMaxLife`
-    /// multiplies the row's by. Q32.32.
+    /// Multiplier rate applied to projectile maximum life, in Q32.32.
     ProjectileLife,
-    /// `SkillDataChangeInt.ProjectileCountValue`: what
-    /// `ProjectileCountProperty.Refresh` adds to the row's projectile count.
-    /// Whole projectiles.
+    /// Flat addition to the number of projectiles fired per burst.
     ProjectileCount,
-    /// `SkillDataChangeFloat.ProjectileDurationValue`: what
-    /// `ProjectileDurationProperty.Refresh` adds to the row's time between
-    /// two projectiles of a burst. Q32.32 seconds, as the interval is.
+    /// Flat addition to the interval between projectiles in a burst, in
+    /// Q32.32 seconds.
     ProjectileDuration,
-    /// `SkillDataChangeFloat.ProjectileRandomRange`: what
-    /// `ProjectileRandomRangeProperty.Refresh` adds to the row's radius its
-    /// projectiles land within about their target. Q32.32 metres in the
-    /// build, millimetres here as the radius is.
+    /// Flat addition to projectile scatter radius around the target, in
+    /// millimetres.
     ProjectileRandomRange,
-    /// `SkillDataChangeInt.IsLockTarget`, as how many sources turn the
-    /// skill's locking of its target over (`isInverseIsLockTarget`). Each
-    /// writes -1 where the unit's main skill's row locks and 1 where it does
-    /// not; [`Stats::lock_target`] gives the count that sign.
+    /// Count of sources inverting the skill's target-lock flag. Each inversion
+    /// contributes -1 when the main skill locks by default and +1 otherwise;
+    /// [`Stats::lock_target`] applies the sign.
     InverseLockTarget,
-    /// `SkillDataChangeFloat.MinAttackRangeValue`: what
-    /// `FightSkill.GetMinAttackRange` adds to the row's minimum range.
-    /// Q32.32 metres in the build, millimetres here as the range is.
+    /// Flat addition to a skill's minimum attack range, in millimetres.
     MinAttackRange,
 }
 
 impl Index {
-    /// Whether this number's property composes every channel as one
-    /// aggregate: values and enhancements summed, remainders multiplied.
-    /// `DamageProperty.CalculateDamage` does for damage, adding the buff's
-    /// `GetDamageChangeAddRate` to the skill's rate and multiplying the two
-    /// reduce rates; `MoveSpeedProperty.Refresh` does for speed, over the
-    /// unit's `DataSet` and the buffs'; `AttackRangeProperty` does for the
-    /// main skill's range, its `GetAttackRange` summing the skill's value and
-    /// the buffs' and its `Refresh` the rates; a hit's amplification has one
-    /// source.
+    /// Whether this property aggregates contributions across all channels:
+    /// values and enhancements sum, and remainders multiply. Applies to attack
+    /// damage, move speed, incoming damage amplification, and attack range.
     const fn composes_across_channels(self) -> bool {
         matches!(
             self,
@@ -167,20 +117,15 @@ impl Index {
         )
     }
 
-    /// Whether this number's property multiplies by its enhancements and then
-    /// by its remainders, rather than by one factor they make:
-    /// `AttackRangeProperty.Refresh` multiplies the range by one plus the
-    /// summed add rates, and that by the reduce rates' product.
+    /// Whether this property multiplies by `(1 + enhance)` and then by the
+    /// remainder separately rather than combining both into a single factor.
     const fn multiplies_rates_in_turn(self) -> bool {
         matches!(self, Self::AttackRange)
     }
 
-    /// Whether this number's property multiplies an `FPoint` of it by its
-    /// enhancements and then by its remainders, each product truncated in
-    /// `FPoint`, before it casts to a whole number: `FightMech.CalculateMaxLife`
-    /// and `DamageRate.Apply` (2.2+) do, so a level-6 Crawler's 1500 with
-    /// +0.3, +0.45 and -0.4 comes to 1575, where one factor of the rates
-    /// leaves 1574.
+    /// Whether this property multiplies a Q32.32 representation by
+    /// `(1 + enhance)` and then by the remainder—truncating each Q32.32
+    /// product in turn—before converting back to an integer.
     const fn multiplies_fpoints_in_turn(self) -> bool {
         matches!(self, Self::MaxLife | Self::AmplifyDamage)
     }
@@ -226,33 +171,29 @@ impl Index {
 /// to its own arithmetic.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Channel {
-    /// The unit's own `DataSet`.
+    /// The unit's own attribute overlay.
     Unit,
-    /// The skill's `DataSet`.
+    /// The skill's attribute overlay.
     Skill,
-    /// The `BuffManager`'s aggregate over active buffs.
+    /// The aggregate overlay over active buffs.
     Buff,
 }
 
-/// A correction, in the two shapes the build stores.
+/// An additive or multiplicative modification stored in an overlay.
 ///
-/// The build keeps them in two different classes, named after their own
-/// arithmetic: `DataSet.floatDatas` is a `List<AdditiveDataFloat>` whose
-/// `Refresh` sums its entries, and `DataSet.floatRateDatas` is a
-/// `List<MultiplicativeDataFloat>` whose `Refresh` keeps two accumulators —
-/// one reset to zero and summed, one reset to one and multiplied — with each
-/// entry routed to one of them by its sign. A rate's two halves are therefore
-/// not symmetric: enhancements add, impairments compound.
+/// Additive values sum in a single accumulator. Multiplicative rates use two
+/// accumulators—one initialized to zero for summed enhancements and one
+/// initialized to one for compounded impairments—routed by sign. Enhancements
+/// therefore add while impairments multiply.
 ///
 /// Both halves of a rate are stored non-negative. A 30% slow has `reduce`
-/// of 0.3, leaving the multiplier 0.7 in the aggregate.
+/// of 0.3, leaving a remaining multiplier of 0.7 in the aggregate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Correction {
     /// Q32.32 raw. `add` enhances and `reduce` impairs.
     Rate { add: i64, reduce: i64 },
-    /// The number's own units, signed, and Q32.32 seconds for an interval. A
-    /// value has one accumulator because the build gives it one:
-    /// `AdditiveDataFloat` sums and clamps.
+    /// Signed flat delta in the property's own units (or Q32.32 seconds for
+    /// intervals). Additive entries are summed directly.
     Value(i64),
 }
 
@@ -304,7 +245,7 @@ impl Overlay {
         })
     }
 
-    /// What this `DataSet` holds for its projectiles' life.
+    /// Returns the aggregated projectile life rate from this skill overlay.
     pub(crate) fn projectile_life_rate(&self) -> ProjectileLifeRate {
         let rate = self.aggregate(Index::ProjectileLife).unwrap_or_default();
         ProjectileLifeRate {
@@ -313,7 +254,7 @@ impl Overlay {
         }
     }
 
-    /// What this `DataSet` adds to its projectiles' burst.
+    /// Returns the aggregated burst modifiers from this skill overlay.
     pub(crate) fn projectile_burst_add(&self) -> ProjectileBurstAdd {
         ProjectileBurstAdd {
             count: self.value(Index::ProjectileCount),
@@ -350,10 +291,9 @@ impl Overlay {
             .filter(move |entry| entry.index == index)
     }
 
-    /// What this overlay's `DataSet` holds for one number: the values summed
-    /// (`AdditiveDataFloat`), the enhancements summed and the impairments
-    /// compounded into one (`MultiplicativeDataFloat`), or nothing when no
-    /// entry changes it.
+    /// Aggregates all entries for `index` in this overlay: values summed,
+    /// enhancements summed, and impairments compounded into one remainder.
+    /// Returns `None` if no non-neutral entry touches `index`.
     fn aggregate(&self, index: Index) -> Option<Aggregate> {
         let mut aggregate = Aggregate::default();
         let mut touched = false;
@@ -378,18 +318,17 @@ impl Overlay {
     }
 }
 
-/// `FightSkill.IsLockTarget` over one `DataSet`: the row's flag plus the
-/// `IsLockTarget` its sources wrote, -1 each where the unit's main skill's
-/// row locks and 1 each where it does not, equal to one.
+/// Resolves whether a skill locks its target over `skill`: starts from the
+/// base `row` flag and adds the inversion count (-1 each when `main_row` locks,
+/// +1 each otherwise), returning `true` when the sum equals 1.
 pub(crate) fn lock_target(skill: &Overlay, main_row: bool, row: bool) -> bool {
     let inversions = skill.value(Index::InverseLockTarget);
     let written = if main_row { -inversions } else { inversions };
     i64::from(row).saturating_add(written) == 1
 }
 
-/// What a skill's `DataSet` adds to its projectiles' burst: its
-/// `ProjectileCountValue`, `ProjectileDurationValue` and
-/// `ProjectileRandomRange`.
+/// Additive modifiers a skill overlay contributes to its projectile bursts:
+/// projectile count, inter-projectile burst interval, and scatter radius.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ProjectileBurstAdd {
     /// Whole projectiles.
@@ -401,27 +340,27 @@ pub(crate) struct ProjectileBurstAdd {
 }
 
 impl ProjectileBurstAdd {
-    /// `ProjectileCountProperty.Refresh`: the row's count with the value
-    /// added.
+    /// Returns the base projectile count plus the overlay's additive count,
+    /// clamped at zero.
     pub(crate) fn count(self, base: u32) -> usize {
         usize::try_from(i64::from(base).saturating_add(self.count).max(0))
             .expect("a projectile count fits the supported host")
     }
 
-    /// `ProjectileDurationProperty.Refresh`: the row's time between two
-    /// projectiles with the value added, Q32.32 seconds.
+    /// Returns the base inter-projectile interval plus the overlay's delta,
+    /// in Q32.32 seconds.
     pub(crate) fn duration_q32(self, base_q32: i64) -> i64 {
         base_q32.saturating_add(self.duration_q32)
     }
 
-    /// `ProjectileRandomRangeProperty.Refresh`: the row's radius with the
-    /// value added, millimetres.
+    /// Returns the base projectile scatter radius plus the overlay's delta,
+    /// in millimetres.
     pub(crate) fn random_range(self, base: i64) -> i64 {
         base.saturating_add(self.random_range)
     }
 }
 
-/// A skill's `ProjectileLifeRate`: Σ enhance and Π (1 − impair), Q32.32.
+/// Aggregated projectile life rate: Σ enhance and Π (1 − impair), in Q32.32.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ProjectileLifeRate {
     enhance: i128,
@@ -438,9 +377,9 @@ impl Default for ProjectileLifeRate {
 }
 
 impl ProjectileLifeRate {
-    /// `FightProjectileSkill.GetMaxLife`: the row's life, as an `FPoint`,
-    /// times one plus the enhancements and then times the remainder, cut to
-    /// a whole number and at least 1.
+    /// Computes projectile max life by multiplying the base value in Q32.32 by
+    /// `(1 + enhance)` and then by `remaining` (truncating each step), floored
+    /// at 1.
     pub(crate) fn life(self, base: i64) -> i64 {
         let life = ((i128::from(base) << 32) * (ONE + self.enhance)) >> 32;
         let life = (life * self.remaining) >> 32;
@@ -476,8 +415,7 @@ impl Aggregate {
     }
 }
 
-/// Damage, its kill-count rate and its reduce rate base, and its
-/// projectiles' life, which a skill's `DataSet` keeps as rates alone.
+/// Skill properties stored purely as multiplicative rates.
 const SKILL_RATES: [Index; 4] = [
     Index::AttackDamage,
     Index::DamagePerKill,
@@ -485,7 +423,7 @@ const SKILL_RATES: [Index; 4] = [
     Index::ProjectileLife,
 ];
 
-/// The skill numbers its `DataSet` keeps as values alone.
+/// Skill properties stored purely as additive values.
 const SKILL_VALUES: [Index; 14] = [
     Index::RangeAgainst(UnitDomain::Air),
     Index::RangeAgainst(UnitDomain::Ground),
@@ -503,7 +441,8 @@ const SKILL_VALUES: [Index; 14] = [
     Index::MinAttackRange,
 ];
 
-/// What a skill overlay may carry that its `DataSet` has no field for.
+/// Rejects any correction on a skill overlay that has no corresponding skill
+/// attribute slot.
 fn refuse_fieldless_skill_corrections(skill: &Overlay) -> Result<()> {
     for index in [
         Index::MoveSpeed,
@@ -539,7 +478,7 @@ fn refuse_fieldless_skill_corrections(skill: &Overlay) -> Result<()> {
             )));
         }
     }
-    // `SkillDataChangeFloatRate` has no member for a splash.
+    // Splash range supports only additive deltas, not multiplicative rates.
     if skill
         .aggregate(Index::SplashRange)
         .is_some_and(Aggregate::rated)
@@ -551,11 +490,9 @@ fn refuse_fieldless_skill_corrections(skill: &Overlay) -> Result<()> {
     Ok(())
 }
 
-/// Which domains a skill attacks, `FightSkill.IsAirAttack` and
-/// `IsGroundAttack`: each the row's flag with the skill's `AirAttackValue` or
-/// `GroundAttackValue` added, attacked while the sum is above zero. Arclight
-/// with Anti-Aircraft Ammunition holds 1 and attacks aircraft; a Fang with
-/// Grenade Launcher holds -1 and does not.
+/// Resolves which domains a skill can attack by adding the skill overlay's
+/// per-domain integer deltas to the base `row` flags; a domain is attackable
+/// while its sum is positive.
 pub(crate) fn switched_targets(row: AttackTargets, skill: &Overlay) -> AttackTargets {
     let on = |flag: bool, domain| {
         i128::from(flag)
@@ -579,11 +516,9 @@ pub(crate) struct Overlays {
 }
 
 impl Overlays {
-    /// An amount scaled by the rate one source's buffs put on `index`, as an
-    /// `FPoint` times one plus their enhancements and then times their
-    /// remainder, truncated: `DamagePerformer.CalculateSecondaryDamageByAttackerBuff`
-    /// reads the tower buffs' `GetTowerBuffDamageChangeAddRate` and
-    /// `GetTowerBuffDamageChangeReduceRate` so.
+    /// Scales `amount` by the rate contributions written to `index` by buffs
+    /// from `source`, multiplying in Q32.32 by `(1 + enhance)` and then by the
+    /// impairment remainder, truncating toward zero.
     pub(crate) fn scaled_by_buffs_of(&self, source: &str, index: Index, amount: i64) -> i64 {
         let mut aggregate = Aggregate::default();
         for entry in self
@@ -608,49 +543,40 @@ impl Overlays {
         }
     }
 
-    /// The description's number, with every overlay that touches it applied.
+    /// Resolves a base property value with all active overlay corrections.
     ///
-    /// The build's shape, which `docs/spec/simulation/architecture.md` derives
-    /// from `DataSet`'s two aggregation classes:
+    /// Follows the composition model specified in
+    /// `docs/spec/simulation/architecture.md`:
     ///
     /// ```text
     /// (base + Σ value) × (1 + Σ enhance) × Π (1 − impair)
     /// ```
     ///
-    /// Values sum because `AdditiveDataFloat.Refresh` sums them.
-    /// Enhancements sum and impairments compound because
-    /// `MultiplicativeDataFloat.Refresh` keeps one accumulator reset to zero
-    /// and one reset to one, and routes each entry by its sign. The whole
-    /// thing truncates toward zero once, at the end, because the build casts
-    /// an `FPoint` to `Int32` there and not before.
+    /// Additive values sum, positive enhancements sum, and impairments
+    /// compound multiplicatively. The final result truncates toward zero once
+    /// upon integer conversion.
     ///
-    /// An impairment is therefore not a negative enhancement: two of `0.11`
-    /// leave `0.89 × 0.89`, not `1 − 0.22`.
+    /// Impairments are therefore not negative enhancements: two 11%
+    /// impairments yield `0.89 × 0.89`, not `1 − 0.22`.
     ///
     /// # Errors
     ///
-    /// Returns an error when one number is corrected in more than one channel
-    /// and its property's composition has not been read: `AttackIntervalProperty`
-    /// reads a skill's and a buff's aggregates by its own arithmetic, which is
-    /// not measured, so an interval corrected twice is refused rather than
-    /// assumed to compose like damage.
+    /// Returns an error when a property is modified in more than one channel
+    /// and cross-channel composition is not defined for that property (for
+    /// example, attack interval modified across both skill and buff channels).
     pub(crate) fn resolve(&self, index: Index, base: i64) -> Result<i64> {
         self.resolve_scaled(index, base, |value| value, 0, ONE)
     }
 
-    /// A damage with its skill's kills in it: `DamageProperty.CalculateCommonRate`
-    /// adds the skill's `DamageRateByKillCount` enhancement times its
-    /// `killCount` to the enhancements it sums, and multiplies the skill's
-    /// `DamageReduceRateBase` into the reduce rate.
+    /// Resolves attack damage including per-kill scaling and the base damage
+    /// reduction multiplier.
     ///
-    /// - `normal == true` (`DamageCalculator.GetNormalDamage`, what a recording
-    ///   reads as `enabled.attack_damage`): includes `DamageReduceRateBase`,
-    ///   omits per-target domain modifiers (`extra_add`), and multiplies
-    ///   `(1 + add) * reduce * reduce_base` into one `FPoint` factor before
-    ///   multiplying `base`.
-    /// - `normal == false` (`DamageProperty.CalculateHitDamage` via
-    ///   `DamageRate.Apply`): includes matching per-target domain modifiers
-    ///   (`DamageDataUtility.IsTarget`) and multiplies `FPoint`s in turn:
+    /// - `normal == true` (baseline display/recorded damage): includes
+    ///   [`Index::DamageReduceRateBase`], omits per-target domain modifiers,
+    ///   and combines `(1 + add) * reduce * reduce_base` into one Q32.32
+    ///   factor before multiplying `base`.
+    /// - `normal == false` (per-hit damage): includes matching per-target
+    ///   domain modifiers and multiplies Q32.32 factors in turn:
     ///   `((base << 32) * (1 + add) >> 32) * (reduce * reduce_base) >> 32`.
     fn resolve_damage(
         &self,
@@ -762,10 +688,8 @@ impl Overlays {
             return Ok(base);
         }
         total.enhance += extra_enhance;
-        // The rates meet first, as one FPoint factor, and the number is
-        // multiplied by it once: `CalculateDamage` multiplies its summed
-        // enhancement by the reduce rates, and that by the reduce rate base,
-        // before it reaches the damage.
+        // Combine rates into a single Q32.32 factor before scaling unless the
+        // property requires sequential rate multiplication.
         let corrected_base = i128::from(base) + value_scale(total.value);
         let scaled = if index.multiplies_rates_in_turn() {
             corrected_base * (ONE + total.enhance) / ONE * total.remaining / ONE * reduce_base / ONE
@@ -786,26 +710,20 @@ impl Overlays {
     }
 }
 
-/// The rate on what a formation gains, `MechTeam.expAddRate` and
-/// `expReduceRate`, Q32.32.
+/// Experience gain multiplier rate for a formation or unit, in Q32.32.
 ///
-/// It is not a unit's number: an officer's `expChangeRate` lands on the
-/// unit's card, in its `DataSet`'s `UnitDataChangeFloatRate.ExpChangeRate`,
-/// and `CardElement.RefreshExpRate` hands the card's two getters to its
-/// formation through `MechTeam.ChangeExpRate`. The card's `DataSet` is a
-/// `MultiplicativeDataFloat` like the unit's, so enhancements sum and
-/// impairments compound.
+/// Enhancements sum in `add`, while impairments compound multiplicatively in
+/// `remaining`, matching multiplicative rate aggregation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ExperienceRate {
     /// Σ enhance.
     pub(crate) add: i64,
-    /// Π (1 − impair): the remaining multiplier, which is what the reduce
-    /// getter answers and `MechTeam` keeps.
+    /// Π (1 − impair): remaining multiplicative factor.
     pub(crate) remaining: i64,
 }
 
 impl Default for ExperienceRate {
-    /// `MechTeam`'s constructor: no enhancement, and `FPoint.One` remaining.
+    /// Neutral rate: zero enhancement and `1.0` (`1 << 32`) remaining.
     fn default() -> Self {
         Self {
             add: 0,
@@ -835,35 +753,32 @@ impl ExperienceRate {
     }
 }
 
-/// A unit's derived numbers, which is what the fight reads.
+/// Derived combat attributes for a unit, cached from its base description and
+/// active overlays.
 ///
-/// This is the build's `FightProperty` layer: each number is computed from the
-/// description and the overlays, and [`Stats::refresh`] recomputes them when an
-/// overlay changes. A cache that is dropped and recomputed at any moment gives
-/// the same number, so caching cannot change a result.
+/// [`Stats::refresh`] recomputes all derived fields whenever an overlay
+/// changes; recomputing from scratch yields identical values.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Stats {
     pub(crate) overlays: Overlays,
-    /// The unit's level, which is its `IMechLevelData` rating: base life and
-    /// base damage are the description's times it, before any overlay.
+    /// Unit level multiplier applied to base max life and base attack damage
+    /// before overlay corrections.
     level: i64,
-    /// The main skill's `DamageCalculator.killCount`. Extra skills keep
-    /// their own count, since `ExitFight` clears each calculator separately.
+    /// Kill count accumulated by the main skill (extra skills track kills
+    /// independently).
     pub(crate) kills: i64,
-    /// Q32.32 metres a second: `MoveSpeedProperty` keeps the speed as an
-    /// `FPoint`, and a rate on it lands between two millimetres.
+    /// Move speed in Q32.32 metres per second, preserving sub-millimetre rate
+    /// precision.
     move_speed_q32: i64,
     max_life: i64,
-    /// What the main skill deals a ground unit and an aerial one, by its
-    /// `GroundDamageProperty` and `AirDamageProperty`.
+    /// Main-skill attack damage against ground and aerial targets.
     attack_damage: i64,
     attack_damage_air: i64,
-    /// Q32.32 seconds: `AttackIntervalProperty` keeps the interval as an
-    /// `FPoint`, and a rate on it lands between two time units.
+    /// Attack interval in Q32.32 seconds, preserving sub-tick rate precision.
     attack_interval_q32: i64,
     attack_range: [i64; 2],
-    /// Q32.32 metres: `AttackRangeProperty` keeps the range as an `FPoint`,
-    /// and a rate on it lands between two millimetres.
+    /// Attack range in Q32.32 metres against ground and aerial targets,
+    /// preserving sub-millimetre rate precision.
     attack_range_q32: [i64; 2],
     splash_radius: i64,
     score_offset: [i64; 2],
@@ -935,23 +850,19 @@ impl Stats {
         Ok(stats)
     }
 
-    /// Recomputes every derived number from the description, the level and
-    /// the overlays.
+    /// Recomputes every derived number from the base description, level, and
+    /// active overlays.
     ///
-    /// The level is its own multiplier, not a correction: `FightMech`'s
-    /// `GetBaseLife` and `GetBaseDamage` multiply the description by the
-    /// level's rating and hand the product to the properties, which then
-    /// apply the `DataSet`s. The build's nine `attributeUpgradeDatas` rows
-    /// rate life and damage at exactly their level, so the rating is the
-    /// level.
+    /// Level scales base max life and base damage linearly before overlay
+    /// corrections are applied.
     ///
     /// # Errors
     ///
-    /// Returns an error when an overlay carries a correction that is not
-    /// neutral; see [`Overlays::resolve`].
+    /// Returns an error when an overlay carries a correction that cannot be
+    /// resolved; see [`Overlays::resolve`].
     pub(crate) fn refresh(&mut self, rules: &UnitConfig) -> Result<()> {
         let resolve = |index, base| self.overlays.resolve(index, base);
-        // A value is whole millimetres; the speed is resolved in Q32.32.
+        // Additive values are in millimetres; speed is resolved in Q32.32.
         let metres = i128::from(crate::rules::SPACE_UNITS_PER_METER_SCALE);
         self.move_speed_q32 = self.overlays.resolve_scaled(
             Index::MoveSpeed,
@@ -960,7 +871,7 @@ impl Stats {
             0,
             ONE,
         )?;
-        // `FightMech.CalculateMaxLife` keeps it at 1 at the least.
+        // Resolved max life is floored at 1.
         self.max_life = resolve(Index::MaxLife, self.base(rules.max_life)?)?.max(1);
         let base_damage = self.base(rules.attack.base_damage)?;
         self.attack_damage =
@@ -970,9 +881,8 @@ impl Stats {
             self.overlays
                 .resolve_damage(base_damage, self.kills, false, UnitDomain::Air)?;
         self.attack_interval_q32 = self.interval_of(rules.attack.interval_time_units(), None)?;
-        // Air/Ground.GetAttackRange adds its domain value before
-        // AttackRangeProperty.Refresh applies the skill and buff rates.
-        // Melee properties bypass those corrections, but retain the domain add.
+        // Add per-domain range deltas before applying skill and buff rates.
+        // Melee skills bypass range rate/value overlays but retain domain adds.
         for (index, domain) in [UnitDomain::Ground, UnitDomain::Air]
             .into_iter()
             .enumerate()
@@ -1015,9 +925,9 @@ impl Stats {
         Ok(())
     }
 
-    /// The overlays one of the unit's skills reads: the main skill's, or,
-    /// for a skill whose `DataSet` holds what reaches it alone, that with
-    /// the unit's and the buffs'.
+    /// Returns the overlays read by a skill: either the main skill's shared
+    /// overlays (`skill == None`) or a skill-specific overlay paired with the
+    /// unit and buff channels.
     fn skill_overlays(&self, skill: Option<&[Entry]>) -> std::borrow::Cow<'_, Overlays> {
         match skill {
             None => std::borrow::Cow::Borrowed(&self.overlays),
@@ -1028,20 +938,17 @@ impl Stats {
         }
     }
 
-    /// A skill's interval from its row's, Q32.32 seconds, as its
-    /// `AttackIntervalProperty` answers: the main skill's and every skill
-    /// that holds its `DataSet` (`skill` none) read it alike. Of the buffs',
-    /// `AttackIntervalProperty.Refresh` reads the main skill's rates for the
-    /// main skill and `GetExtraAttackIntervalChangeAddRate` and its reduce
-    /// for any other; no buff here holds either, since one that sets an
-    /// interval is refused as it is read.
+    /// Resolves a skill's attack interval in Q32.32 seconds from its base
+    /// `time_units`, using either the main skill overlay (`skill == None`) or
+    /// an independent skill overlay. Buffs with interval rates are rejected at
+    /// catalog load time.
     ///
     /// # Errors
     ///
     /// Returns an error when the interval leaves the signed range or resolves
     /// below zero; see [`Overlays::resolve`].
     pub(crate) fn interval_of(&self, time_units: u64, skill: Option<&[Entry]>) -> Result<i64> {
-        // A value is Q32.32 seconds already, and so is the interval.
+        // Values and resolved intervals are both in Q32.32 seconds.
         let _ = i64::try_from(time_units)
             .map_err(|_| Error::new("attack interval is outside the signed range"))?;
         let composed = self
@@ -1053,8 +960,8 @@ impl Stats {
         Ok(attack_interval_property(composed))
     }
 
-    /// A skill's splash from its row's, `FightSkill.GetSplashRange`: the
-    /// row's with its `DataSet`'s `SplashRangeValue` added.
+    /// Resolves a skill's splash radius by adding the skill overlay's splash
+    /// delta to `base`.
     ///
     /// # Errors
     ///
@@ -1063,8 +970,7 @@ impl Stats {
         self.skill_overlays(skill).resolve(Index::SplashRange, base)
     }
 
-    /// `DamageCalculator.AddKillCount` on each of its skills: one more kill,
-    /// and the damage again.
+    /// Increments the main skill's kill count and refreshes derived stats.
     ///
     /// # Errors
     ///
@@ -1074,8 +980,7 @@ impl Stats {
         self.refresh(rules)
     }
 
-    /// `DamageCalculator.Clear`, as the fight ends: no kills, and the damage
-    /// again.
+    /// Resets the kill count to zero and refreshes derived stats.
     ///
     /// # Errors
     ///
@@ -1088,7 +993,7 @@ impl Stats {
         self.refresh(rules)
     }
 
-    /// A base number at this unit's level.
+    /// A base number scaled by this unit's level.
     fn base(&self, description: i64) -> Result<i64> {
         description
             .checked_mul(self.level)
@@ -1100,7 +1005,7 @@ impl Stats {
         self.move_speed_q32
     }
 
-    /// `FightMech.GetDataInt`: the additive values in its own `DataSet`.
+    /// Sum of additive values in the unit's own overlay for `index`.
     pub(crate) fn unit_data_value(&self, index: Index) -> i64 {
         self.overlays.unit.value(index)
     }
@@ -1109,8 +1014,7 @@ impl Stats {
         self.max_life
     }
 
-    /// `DamageCalculator.GetAttackDamage`: the main skill's damage on a
-    /// unit of `against`'s domain.
+    /// Main skill's resolved attack damage against a target of `against`'s domain.
     pub(crate) const fn attack_damage_against(&self, against: UnitDomain) -> i64 {
         match against {
             UnitDomain::Ground => self.attack_damage,
@@ -1118,8 +1022,8 @@ impl Stats {
         }
     }
 
-    /// `DamageCalculator.GetNormalDamage` includes the skill's
-    /// `DamageReduceRateBase` and omits target-specific modifiers.
+    /// Baseline attack damage including [`Index::DamageReduceRateBase`] and
+    /// omitting per-target domain modifiers.
     pub(crate) fn normal_damage(&self, rules: &UnitConfig) -> i64 {
         self.base(rules.attack.base_damage)
             .and_then(|base| {
@@ -1129,11 +1033,8 @@ impl Stats {
             .expect("the layout verified the damage corrections")
     }
 
-    /// Another skill's damage from its own base, as this unit's corrections
-    /// leave it: `DamageProperty.CalculateDamage` over a skill whose `DataSet`
-    /// holds the same corrections as the main skill's, and the buffs', with
-    /// the unit's kills: `FightMech.AddKillCount` counts a kill on every
-    /// skill of `SkillManager.mainSkillDataAffectedSkills`.
+    /// Resolves damage for an extra skill sharing the main skill's overlay,
+    /// buff channel, and kill count.
     ///
     /// # Errors
     ///
@@ -1143,20 +1044,16 @@ impl Stats {
             .resolve_damage(base, self.kills, false, against)
     }
 
-    /// `DamageCalculator.GetNormalDamage` for another skill sharing the main
-    /// skill's corrections.
+    /// Baseline damage for an extra skill sharing the main skill's overlay.
     pub(crate) fn normal_damage_from(&self, base: i64) -> Result<i64> {
         self.overlays
             .resolve_damage(base, self.kills, true, UnitDomain::Ground)
     }
 
-    /// An extra skill's range from its own, Q32.32 metres, as
-    /// `AttackRangeProperty.GetAttackRange` reads it from its skill `DataSet`:
-    /// the main skill's when shared, or the independent skill's corrections.
-    /// Fog controllers write those sets directly. Buffs are separate:
-    /// A buff's `attackRangeChangeValue` is the main skill's
-    /// (`BuffManager.GetAttackRangeAddValue`); an extra skill reads
-    /// `extraAttackRangeChangeValue`, which no buff here writes.
+    /// Resolves an extra skill's range in Q32.32 metres using either the main
+    /// skill's overlay (`skill == None`) or its own overlay, combined with
+    /// [`Index::ExtraAttackRange`] buff rates (ignoring main-skill buff range
+    /// deltas).
     ///
     /// # Errors
     ///
@@ -1189,10 +1086,8 @@ impl Stats {
         )
     }
 
-    /// Another skill's damage from its own base, with its own skill
-    /// corrections in place of the main skill's, and the unit's and the
-    /// buffs': `DamageProperty.CalculateDamage` over an extra skill whose
-    /// `DataSet` holds what reaches it alone.
+    /// Resolves damage for an independent extra skill using its own skill
+    /// overlay together with the unit and buff overlays.
     ///
     /// # Errors
     ///
@@ -1203,20 +1098,19 @@ impl Stats {
         skill: &[Entry],
         against: UnitDomain,
     ) -> Result<i64> {
-        // Not among `mainSkillDataAffectedSkills`, it counts no kill.
+        // Independent extra skills do not share the main skill's kill count.
         self.skill_overlays(Some(skill))
             .resolve_damage(base, 0, false, against)
     }
 
-    /// `DamageCalculator.GetNormalDamage` for an independent extra skill.
+    /// Baseline damage for an independent extra skill.
     pub(crate) fn normal_damage_with(&self, base: i64, skill: &[Entry]) -> Result<i64> {
         self.skill_overlays(Some(skill))
             .resolve_damage(base, 0, true, UnitDomain::Ground)
     }
 
-    /// The laser's base damage is truncated after its ramp multiplier, before
-    /// the dynamic damage rates. `DamageProperty.CalculateBaseDamage` and
-    /// `CalculateDamage` are separate stages in the build.
+    /// Computes ramped laser damage by truncating the ramped base damage
+    /// before applying dynamic damage rates as a separate stage.
     #[allow(
         clippy::cast_precision_loss,
         clippy::cast_possible_truncation,
@@ -1240,8 +1134,8 @@ impl Stats {
         )
     }
 
-    /// [`Self::laser_damage`] as `DamageCalculator.GetNormalDamage` answers
-    /// it, including the skill's `DamageReduceRateBase`.
+    /// Baseline version of [`Self::laser_damage`], including
+    /// [`Index::DamageReduceRateBase`] and omitting per-target domain rates.
     pub(crate) fn laser_normal_damage(&self, rules: &UnitConfig, attack_count: usize) -> i64 {
         let AttackPath::Laser { damage_multipliers } = &rules.attack.path else {
             unreachable!("laser damage requires the laser attack path")
@@ -1255,12 +1149,9 @@ impl Stats {
         )
     }
 
-    /// A beam's blow from the unit's base damage at its level, times the
-    /// skill's damage rate and its ramp's multiplier for the blow
-    /// (`FightLaserSkill.CalculateDamageRate`), truncated, then corrected by
-    /// the rates that reach the skill, its damage property's the one for what
-    /// it attacks. A skill other than the main one counts its own kills, of
-    /// which no correction here reads any.
+    /// Computes a beam attack's damage from the level-scaled base damage,
+    /// skill damage rate, and ramp multiplier (truncated), then applies active
+    /// damage overlays for the target domain.
     #[allow(
         clippy::cast_precision_loss,
         clippy::cast_possible_truncation,
@@ -1284,12 +1175,12 @@ impl Stats {
             .expect("the layout verified the damage corrections")
     }
 
-    /// Refuses a correction the build's unit and skill `DataSet`s have no
-    /// field for, which the build would not apply where this simulator would.
+    /// Rejects any overlay entry targeting a property slot that the unit or
+    /// skill overlays do not support.
     ///
     /// # Errors
     ///
-    /// Returns an error naming the number and the field it lacks.
+    /// Returns an error naming the unsupported property and slot.
     pub(crate) fn refuse_fieldless_corrections(&self) -> Result<()> {
         let unit = &self.overlays.unit;
         if unit
@@ -1298,7 +1189,7 @@ impl Stats {
         {
             return Err(Error::new("the unit DataSet has no field for a life value"));
         }
-        // `DataSet.intDatas` keeps a unit's move-speed value in whole metres.
+        // Unit move-speed additive deltas must be whole metres.
         if unit.aggregate(Index::MoveSpeed).is_some_and(|speed| {
             speed.value % i128::from(crate::rules::SPACE_UNITS_PER_METER_SCALE) != 0
         }) {
@@ -1341,12 +1232,10 @@ impl Stats {
         refuse_fieldless_skill_corrections(&self.overlays.skill)
     }
 
-    /// `FightCalculator.ApplyDamageTakenRate`: combines `AppendAmplifyDamageRate`
-    /// (`BuffManager` and `FightMech` `AmplifyDamage` rates) and matching
-    /// `damageTakenDataModifiers` (including `FogSandController`'s `Remote`
-    /// reduction when `remote` is true) into one `DamageRate`, then applies
-    /// `DamageRate.Apply` for the hit's damage and `(1 + rate.Add)` for
-    /// `maxDamage` (what counts as taken).
+    /// Combines incoming damage amplification rates from buff and unit overlays
+    /// (plus remote damage reduction when `remote` is true), returning
+    /// `(taken_before_reduction, dealt_after_reduction)` with sequential Q32.32
+    /// truncation.
     ///
     /// # Errors
     ///
@@ -1376,8 +1265,8 @@ impl Stats {
         Ok((taken, dealt))
     }
 
-    /// What each hit on this unit loses, `FightMech.GetDataInt` of
-    /// `ReduceDamageValue`: the values its `DataSet` holds, summed.
+    /// Flat damage subtracted from each incoming hit, summed from the unit
+    /// overlay's [`Index::ReduceDamage`] entries.
     pub(crate) fn reduce_damage(&self) -> i64 {
         self.overlays
             .unit
@@ -1391,10 +1280,8 @@ impl Stats {
         self.attack_interval_q32
     }
 
-    /// `FightSkill.GetAttackRange` of the main skill while it locks a unit
-    /// of `against`'s domain, or nothing for a ground one: its
-    /// `AttackRangeAirProperty` or `AttackRangeGroundProperty`, each
-    /// `AttackRangeProperty`'s base plus the skill's domain add, then its rates.
+    /// Main skill's attack range when targeting a unit of `against`'s domain:
+    /// base range plus domain-specific addition, then skill and buff rates.
     pub(crate) fn attack_range_against(&self, against: UnitDomain) -> i64 {
         self.attack_range[usize::from(against == UnitDomain::Air)]
     }
@@ -1404,16 +1291,13 @@ impl Stats {
         self.attack_range_q32[usize::from(against == UnitDomain::Air)]
     }
 
-    /// The skill's `AttackAirRangeAddValue` or `AttackGroundRangeAddValue`,
-    /// millimetres.
+    /// Skill overlay's additive range offset for `against`, in millimetres.
     fn range_add(&self, against: UnitDomain) -> i64 {
         self.skill_value(Index::RangeAgainst(against))
     }
 
-    /// What a search by `DistanceIntensify` counts off a candidate of
-    /// `domain`'s distance, millimetres: the skill's `AttackRangeValueAir` or
-    /// `AttackRangeValueGround`, which `SetTargetSelector` hands the selector
-    /// as it makes it.
+    /// Distance score offset subtracted from candidates of `domain` during
+    /// distance-intensified target search, in millimetres.
     pub(crate) const fn score_offset_for(&self, domain: UnitDomain) -> i64 {
         match domain {
             UnitDomain::Ground => self.score_offset[0],
@@ -1421,8 +1305,8 @@ impl Stats {
         }
     }
 
-    /// Which domains the main skill attacks: its row's, switched by what its
-    /// `DataSet` holds ([`switched_targets`]).
+    /// Domains the main skill can attack, combining base `row` flags with the
+    /// skill overlay's per-domain attack-value deltas ([`switched_targets`]).
     pub(crate) const fn targets(&self, row: AttackTargets) -> AttackTargets {
         AttackTargets {
             ground: (row.ground as i128) + self.attack_value_for[0] > 0,
@@ -1430,27 +1314,25 @@ impl Stats {
         }
     }
 
-    /// What the main skill's projectiles' speed gains, millimetres a second.
+    /// Additive projectile speed delta for the main skill, in millimetres per second.
     pub(crate) const fn projectile_speed_add(&self) -> i64 {
         self.projectile_speed_add
     }
 
-    /// What the main skill's `DataSet` adds to its projectiles: how many a
-    /// burst fires, the Q32.32 seconds between two, and the millimetres
-    /// each may land from its target.
+    /// Additive burst modifiers for the main skill: projectile count, Q32.32
+    /// inter-projectile interval, and scatter radius in millimetres.
     pub(crate) const fn projectile_burst_add(&self) -> ProjectileBurstAdd {
         self.projectile_burst_add
     }
 
-    /// What the main skill's `DataSet` adds to its minimum range,
-    /// millimetres.
+    /// Additive minimum attack range delta for the main skill, in millimetres.
     pub(crate) const fn min_range_add(&self) -> i64 {
         self.min_range_add
     }
 
-    /// `FightSkill.IsLockTarget` of a skill whose row says `row` and whose
-    /// `DataSet` is the main skill's, the unit's main skill's row saying
-    /// `main_row`: the row's flag plus its `IsLockTarget`, equal to one.
+    /// Resolves target locking for a skill sharing the main skill's overlay,
+    /// given the main skill's base lock flag (`main_row`) and this skill's base
+    /// lock flag (`row`).
     pub(crate) const fn lock_target(&self, main_row: bool, row: bool) -> bool {
         let written = if main_row {
             -self.inverse_lock_target
@@ -1460,19 +1342,18 @@ impl Stats {
         (row as i64).saturating_add(written) == 1
     }
 
-    /// What the main skill's `DataSet` holds for its projectiles' life.
+    /// Aggregated projectile life rate from the main skill overlay.
     pub(crate) const fn projectile_life_rate(&self) -> ProjectileLifeRate {
         self.projectile_life_rate
     }
 
-    /// The values the skill's `DataSet` sums for one number.
+    /// Sum of additive values in the main skill's overlay for `index`.
     fn skill_value(&self, index: Index) -> i64 {
         self.overlays.skill.value(index)
     }
 
-    /// The splash radius, `FightSkill.GetSplashRange`: the description's with
-    /// the skill's value added. `DamagePerformer.Perform` splashes only when
-    /// it is above zero, so one corrected to zero or below is none.
+    /// Main skill's splash radius (base plus skill overlay delta), clamped at
+    /// zero because non-positive splash radii do not splash.
     pub(crate) fn splash_radius(&self) -> i64 {
         self.splash_radius.max(0)
     }

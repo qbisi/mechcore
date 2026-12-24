@@ -1,24 +1,20 @@
-//! The build's own damage and kill counters, `BattleStatisticManager`'s
-//! current round, kept as the build keeps them.
+//! Per-round combat damage and kill statistics counters.
 //!
-//! `FightController.OnActorHitted` credits every hit to the attacker's
-//! recorder and charges it to the target's. A recorder is a formation, whose
-//! units count together, or a construction's blocks, which count together as
-//! its `FightConstructionCombination`; a tower is neither. Every formation and
-//! every construction has its entry, at zero, from deployment.
+//! Every hit credits the attacker's recorder and charges the target's recorder.
+//! Deployed formations aggregate across their members, constructions aggregate
+//! across their blocks, and towers are excluded from statistics tracking.
 
 use super::*;
 
-/// A statistics entry's place: its side, kind and recorder.
+/// Statistics entry key: `(team, recorder_kind, recorder_id)`.
 pub(in crate::fight) type RecorderKey = (u32, RecorderKind, u64);
 
-/// `BattleStatisticManager`'s current round: each recorder's counters, and
-/// which recorder each construction block counts in.
+/// Current-round statistics counters and construction-block-to-recorder index.
 #[derive(Default)]
 pub(in crate::fight) struct StatisticsSystem {
-    /// The build's damage and kill counters, by recorder.
+    /// Damage and kill counters keyed by recorder.
     pub(in crate::fight) recorders: BTreeMap<RecorderKey, DamageStatistics>,
-    /// Each construction block's recorder, by building.
+    /// Mapping from construction block building ID to its combined recorder key.
     pub(in crate::fight) construction_recorders: BTreeMap<u64, RecorderKey>,
 }
 
@@ -74,8 +70,8 @@ impl Simulation {
         }
     }
 
-    /// A summon has no `MechTeam` and counts as a unit of its own, as a
-    /// mind-controlled unit does.
+    /// Summoned and team-converted units record individually rather than under
+    /// a deployed formation.
     fn recorder(&self, object: ObjectRef) -> Option<RecorderKey> {
         match object.kind {
             ObjectKind::Unit => self.actors.get(&object.id).map(|actor| {
@@ -142,9 +138,8 @@ impl Simulation {
         self.statistics.recorders.get_mut(&key)
     }
 
-    /// What a summon's air drop takes off it, charged to it with no one
-    /// credited: `FightCalculator.CalculateHitActorDamage` hands the whole
-    /// of what the drop dealt to `OnActorHitted`.
+    /// Charges self-inflicted air-drop landing damage to the summoned unit
+    /// with no attacking source credited.
     pub(in crate::fight) fn count_self_hit(&mut self, unit_id: u64, taken: i64) -> Result<()> {
         let taken = i32::try_from(taken).map_err(|_| Error::new("a counted hit exceeds i32"))?;
         let key = self
@@ -169,7 +164,7 @@ impl Simulation {
         }
         self.count_experience(source, source_team, target, stroke.killed)?;
         self.count_kill(source, target, stroke.killed)?;
-        // `ReactiveArmorSystem.OnReactiveArmorOwnerDamaged` hears it too.
+        // Notify reactive armor tracking of actual life lost.
         if let FightActorRef::Unit(id) = target
             && let Some(actor) = self.actors.get_mut(&id)
         {

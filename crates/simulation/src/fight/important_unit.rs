@@ -1,20 +1,17 @@
-//! `DeadEffectSystem`'s important units: active mechs die with their last.
+//! Important-unit collapse rule: active friendly units self-destruct when
+//! their side's last registered important unit dies or changes team.
 //!
-//! An equipment row that sets `importantUnit`, Dominion Core's, marks the unit
-//! wearing it as it writes its numbers (`MechDataModifer.TryAddCommonData`),
-//! and `DeadEffectSystem` records each side's as the fight starts. As it takes
-//! the tick's deaths (`DeadEffectSystem.Update`), the death of an important
-//! unit that leaves its side none (`TryProcessDeadImportantUnit`,
-//! `CheckTeamImportantUnit`) makes every other unit of the side still standing
-//! destroy itself (`FightActor.DestroySelf`): each loses its whole life to no
-//! one and dies after it, in its side's order.
-//! `docs/rules/equipment_effects.md` states the rule.
+//! Units equipped with an important-unit modifier register with their side at
+//! battle start. When the last registered important unit leaves its side
+//! (by dying or switching teams while alive), every remaining active unit on
+//! that side self-destructs in deterministic update order, bypassing damage
+//! resolution and queueing after earlier deaths in the same tick.
 
 use super::*;
 use crate::modifier::IMPORTANT_SOURCE;
 
 impl Actor {
-    /// `FightMech.RemoveImportantUnitEffect`, retaining the modifier identity.
+    /// Removes the important-unit stat overlays while preserving its modifier identity.
     fn remove_important_unit_effect(&mut self, step: u64) -> Result<()> {
         self.important_effect_enabled = false;
         for &(channel, entry) in &self.placement.effects.corrections {
@@ -31,7 +28,8 @@ impl Actor {
         self.refresh_common_skill_data(step, true)
     }
 
-    /// `FightMech.AddImportantUnitEffect`, called on a dead translated unit.
+    /// Restores the important-unit stat overlays when a converted unit dies and
+    /// returns to its original team.
     fn add_important_unit_effect(&mut self, step: u64) -> Result<()> {
         self.important_effect_enabled = true;
         for &(channel, entry) in &self.placement.effects.corrections {
@@ -62,8 +60,9 @@ impl Actor {
 }
 
 impl Simulation {
-    /// `DeadEffectSystem.OnMechChangeTeam`: unregister a living original-side
-    /// important unit; a translated unit dying restores its modifier only.
+    /// Handles team changes for an important unit: unregisters a living unit
+    /// leaving its original team (triggering collapse if none remain), or
+    /// restores overlays when a dead converted unit returns to its original side.
     pub(in crate::fight) fn important_unit_change_team(
         &mut self,
         unit_id: u64,
@@ -95,9 +94,9 @@ impl Simulation {
         Ok(())
     }
 
-    /// `DeadEffectSystem.TryProcessDeadImportantUnit` after a unit's `OnDead`.
-    /// What it destroys dies after every other death of the tick, as
-    /// `OnActorDead` adds it to the end of `deadActors`.
+    /// Processes the death of a registered important unit after its death
+    /// transition. Any units destroyed by the resulting collapse queue after
+    /// all other deaths of the current tick.
     pub(in crate::fight) fn try_process_dead_important_unit(&mut self, dead_id: u64) -> Result<()> {
         let actor = self
             .actors
@@ -114,8 +113,9 @@ impl Simulation {
         Ok(())
     }
 
-    /// `DeadEffectSystem.CheckTeamImportantUnit` for ordinary important units.
-    /// Registered dead units stay in the list until their death is handled.
+    /// Destroys all remaining active units on `team` if no registered important
+    /// units remain. Already-dead important units stay registered until their
+    /// death is processed in the dead-effect phase.
     fn check_team_important_unit(
         &mut self,
         team: u32,
@@ -129,11 +129,10 @@ impl Simulation {
         {
             return Ok(());
         }
-        // `CheckTeamImportantUnit` destroys its side's `activeMeches`:
-        // a pending summon joins only through SummonSystem.AddMech, so
-        // it is not destroyed and can appear after the important unit
-        // dies. Pending summons are separate from self.actors here.
-        // Membership of a travelling unit is not measured.
+        // Only active units currently on the board are destroyed; pending
+        // summons (tracked separately from `self.actors`) are not destroyed
+        // and may still spawn afterward. Fail closed if any teammate is still
+        // travelling in.
         if self
             .actors
             .values()
@@ -157,16 +156,17 @@ impl Simulation {
                 .actors
                 .get_mut(&unit_id)
                 .expect("actor identity is stable");
-            // DestroySelf bypasses damage. The departing core caused the collapse.
+            // Self-destruction bypasses damage resolution; the departing
+            // important unit is recorded as the cause.
             unit.life = 0;
             let position = QVec3 {
                 x: unit.x_q32,
                 y: space_to_q32(unit_height(unit.domain)),
                 z: unit.z_q32,
             };
-            // DestroySelf reaches the same OnActorDead registration as a
-            // hit, including deferred dead effects. A translated unit's
-            // OnMechDead listener also returns it to its original side.
+            // Self-destruction follows the same death registration path as
+            // lethal damage, including deferred dead effects and returning
+            // converted units to their original side.
             if unit.placement.team != unit.original_team {
                 self.turned_fallen.push(unit_id);
             }

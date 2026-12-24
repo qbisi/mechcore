@@ -1,27 +1,17 @@
-//! `FightEffectSystem`: each effect provider of a unit handed the unit as
-//! the fight starts, as the unit's effects are activated, as they are
-//! deactivated, and as its technologies are switched off and on.
+//! Lifecycle dispatch for unit effect providers across battle start,
+//! activation, deactivation, and technology disable/enable transitions.
 //!
-//! The build gives every unit a copy of its side's `FightEffectMananger` for
-//! its type (`TeamFightEffectManager.CreateMechUnitEffectMananger`), and
-//! `FightEffectMananger.ActiveEffect`, `DeactiveEffect`, `DisableEffect` and
-//! `EnableEffect` hand the unit to each provider in it alike. Here each of
-//! those is one function handing the unit to every provider of
-//! [`EffectProvider::ALL`], and what each provider does with it is one arm
-//! of a match: a provider whose system holds its units adds, removes or
-//! switches the unit there, which passes over a unit it has no source of,
-//! and every other provider's source is read from the unit's placement where
-//! the fight acts. A new provider is listed in [`EffectProvider::ALL`] and
-//! given an arm in each.
+//! Each lifecycle hook iterates [`EffectProvider::ALL`] in deterministic order
+//! and dispatches to the owning subsystem (registering, removing, or toggling
+//! the unit when it carries that modifier). Stateless providers whose sources
+//! are read directly from placement data during combat are no-ops here.
 
 use super::*;
 use crate::modifier::EffectProvider;
 
 impl Simulation {
-    /// `FightEffectSystem.OnEnterFight`: every unit the fight starts with on
-    /// the ground handed to its providers, then each system's own start.
-    /// A unit travelling in is handed over as it arrives
-    /// ([`Self::active_effect`]).
+    /// Initializes effect providers at battle start for all non-travelling
+    /// units; travelling units activate upon arrival ([`Self::active_effect`]).
     pub(in crate::fight) fn enter_effects_fight(&mut self) {
         for provider in EffectProvider::ALL {
             match provider {
@@ -33,9 +23,7 @@ impl Simulation {
                 EffectProvider::Burrow => self.enter_burrow_fight(),
                 EffectProvider::Repair => self.enter_repair_fight(),
                 EffectProvider::AutoRecovery => {
-                    // `TeamAutoRecoveryManager.OnFightStart` sorts its
-                    // `recoveryDatas` SyncDictionary by
-                    // `FightUtility.SkillOwnerComparer` (`(z, x)`).
+                    // Auto-recovery orders initial units by `(z_q32, x_q32, unit_id)`.
                     let mut units = self
                         .units_in_update_order()
                         .into_iter()
@@ -53,9 +41,8 @@ impl Simulation {
                 EffectProvider::IgnoreBuff => self.enter_ignore_buff_fight(),
                 EffectProvider::SkillSearchTarget => self.enter_life_priority_fight(),
                 EffectProvider::MoveAbilityDynamic => self.enter_cloak_fight(),
-                // `SiegeModeEffectSystem.OnEnterFight` digs its units in
-                // after each skill drew its first interval
-                // (`Simulation::enter_siege_fight`).
+                // Siege mode enters separately after initial attack intervals
+                // are drawn (`Simulation::enter_siege_fight`).
                 EffectProvider::SiegeMode
                 | EffectProvider::LifeSteal
                 | EffectProvider::EnergyShield
@@ -85,8 +72,8 @@ impl Simulation {
         }
     }
 
-    /// `FightEffectSystem.ActiveEffect`: the unit handed to each of its
-    /// providers as it lands, joins or rises again.
+    /// Activates all effect providers for `unit` upon landing, spawning, or
+    /// reviving.
     pub(in crate::fight) fn active_effect(&mut self, unit: u64) -> Result<()> {
         for provider in EffectProvider::ALL {
             match provider {
@@ -147,8 +134,7 @@ impl Simulation {
         Ok(())
     }
 
-    /// `FightEffectSystem.DeactiveEffect` of a unit that died: each of its
-    /// providers lets it go.
+    /// Deactivates all effect providers for `unit` upon death.
     pub(in crate::fight) fn deactive_effect(&mut self, unit: u64) -> Result<()> {
         for provider in EffectProvider::ALL {
             match provider {
@@ -198,96 +184,42 @@ impl Simulation {
         Ok(())
     }
 
-    /// One provider's `DisableEffect` or `EnableEffect` on a unit, beside
-    /// what its technologies wrote onto its numbers, which every provider
-    /// takes away and writes again alike.
+    /// Enables or disables a single effect provider on `actor_id` when
+    /// technologies toggle on or off (in addition to numeric stat overlays).
     ///
-    /// - An armour's provider takes its reduction away, which is the unit's
-    ///   numbers.
-    /// - A lifesteal's and a second damage's providers take their hit effect
-    ///   away, which the fight asks of the unit at each hit.
-    /// - A search technology's `SearchTargetSpecificProvider.DoDisable` takes
-    ///   its ranges and score offsets away and turns its unit's selector back
-    ///   to `Normal`, which is the selector it turned to with no offsets, and
-    ///   `DoEnable` writes them and turns it to `DistanceIntensify` again,
-    ///   which reads them as they now stand.
-    /// - An extra weapon's provider disables its skills
-    ///   (`ExtraSkillProvider.DisableSkill`), which the layout refuses for the
-    ///   shapes it does not fight switched off.
-    /// - A buff added once onto its own unit is cleared
-    ///   (`BuffManager.ClearSelfResourceBuffByDisableTech`), and every buff
-    ///   controller of the unit stops, its listener taken off, and starts
-    ///   again at no time (`BuffEffectProvider.DoDisableCycle`,
-    ///   `DoEnableCycle`).
-    /// - A stealth technology's unit is shown and counts as triggered
-    ///   (`StealthTechSystem.DisableStealthTech`).
-    /// - A dead-line technology's pre-hit effect is taken off its unit's
-    ///   skills (`DeadLineEffectProvider.DisableEffect`), and does nothing
-    ///   while the technologies are off (`PerformPreHitEffect`).
-    /// - A grouping technology's unit leaves its side's groups
-    ///   (`MechGrounpEffectProvider.DisableEffect`,
-    ///   `TeamMechGroupManager.RemoveMech`) and is handed back (`AddMech`).
-    /// - A barrier technology's shield is disabled and deactivated, its
-    ///   energy recorded, and given back that energy and activated again
-    ///   (`AdvancedEnergyShieldProvider.DisableEffect`, `EnableEffect`).
-    /// - A reactive armor's rate leaves its unit, its count kept, and comes
-    ///   back while the count lasts (`ReactiveArmorSystem.DisableReactiveArmor`,
-    ///   `EnableReactiveArmor`).
-    /// - A siege-mode technology's unit leaves its trench on the system's
-    ///   next update, as if no enemy had stood in range for its whole
-    ///   duration (`SiegeModeEffectProvider.DisableEffect`,
-    ///   `SiegeModeEffectSystem.EndSiegeMode`), and does not dig in again
-    ///   (`EnableEffect` is `SingleEffectProvider`'s alone).
-    /// - A fire technology's hit leaves no fire while the technologies are
-    ///   off (`FireIntensifyEffectProvider.PerformHitEffect` returns on
-    ///   `isTechnologyDisabled` for a source that `CanDisable`).
-    /// - A wreckage-recovery technology's hit effect is taken off its unit's
-    ///   skills (`WreckageRecoveryEffectProvider.DisableEffect`,
-    ///   `SkillManager.RemoveHitEffect`), and its holder and recorded hits
-    ///   leave `WreckageRecoverySystem`. `EnableEffect` registers it afresh.
-    /// - A loose-formation technology's agent keeps its own inner radius
-    ///   from the others of its team and stops switching
-    ///   (`MotionController.DisableRVOChangeRadius`), and switches again from
-    ///   its next update (`EnableRVOChangeRadius`).
-    /// - A fire-extinguisher technology's unit clears nothing
-    ///   (`TeamClearRangeItemManager.DisableMech`), and clears again from the
-    ///   manager's next clearing (`EnableMech`).
-    /// - A dead effect is taken off the unit's `DeadEffectSystem` controller
-    ///   and handed back (`DeadEffectProvider.DisableEffect`,
-    ///   `EnableEffect`): a unit that dies with its technologies off leaves
-    ///   no acid, summons nothing and does not rise.
-    /// - A kill-explosion technology's hit effect is taken off its unit's
-    ///   skills (`KillExplosionEffectProvider.DisableEffect`,
-    ///   `SkillManager.RemoveHitEffect`) and handed back (`EnableEffect`);
-    ///   a hit while the technologies are off sets nothing off
-    ///   (`PerformHitEffect` returns on `isTechnologyDisabled`).
-    /// - A repair technology's controller is disabled, its clocks standing
-    ///   still, and enabled again (`AutoRecoveryEffectProvider.DisableEffect`,
-    ///   `EnableEffect`, `AutoRecoverySystem.DisableMech`, `EnableMech`).
-    /// - A unit's own shield is disabled, its energy's share of its maximum
-    ///   recorded, and enabled again at that share
-    ///   (`EnergyShieldController.Disable`, `Enable`).
-    /// - A sweep technology's changes leave its unit's sweep skill, which is
-    ///   reset to its own, and are applied again
-    ///   (`SweepSkillIntensifyEffectProvider.TryApply`).
-    /// - An air attack provider's typed `DisableEffect` and `EnableEffect`
-    ///   do nothing; Technology.RemoveData/AddData still switch its common
-    ///   inverse-air entry, handled with the numeric corrections.
-    /// - An interception technology's interceptors are disabled and enabled,
-    ///   each letting its target go and returning to idle
-    ///   (`InterceptEffectBase.DoDisable`, `DoEnable`).
-    /// - A stronger surfacing's linker takes its effect away and holds none
-    ///   while off, its count going on
-    ///   (`FightSkill.SetAttackCountEffectLinkerEnable`).
-    /// - A sand fog's action leaves its unit's move ability and is put back
-    ///   (`MoveAbilityRangeItemSystem.RemoveMech`, `AddMech`).
-    /// - A support technology's production line counts on and makes nothing
-    ///   (`SupportUnitSystem.Disable`, `Enable`).
-    /// - A surfacing line's action leaves its unit's move ability and is
-    ///   put back (`MoveAbilitySummonSystem`).
-    /// - A burrowing technology's unit comes up, its rate withdrawn, and its
-    ///   manager passes over it (`BurrowSystem.Deactive`) until it is
-    ///   switched on (`Active`).
+    /// - Armor, lifesteal, secondary-damage, dead-line, fire-intensify,
+    ///   terrain-clear, kill-explosion, additional-damage, chain-hit, and
+    ///   spawn-shield providers gate their callbacks on technology-disabled
+    ///   status (and re-register hit-effect order on toggle where applicable).
+    /// - Search-target-specific providers remove/restore range and score
+    ///   offsets and revert/restore distance-intensified selection.
+    /// - Extra-skill providers toggle `disabled` on technology-owned extra
+    ///   skills (and joined main-group siblings) plus support-skill lines.
+    /// - Self-sourced buffs are cleared on disable; periodic buff cycles
+    ///   halt and restart from zero elapsed time on re-enable.
+    /// - Stealth reveals the unit and marks it triggered on disable.
+    /// - Mech-group providers remove/re-add the unit from/to team groups.
+    /// - Carried battlefield shields deactivate preserving energy on disable
+    ///   and reactivate with that energy on enable; personal energy shields
+    ///   preserve their current energy ratio across disable/enable.
+    /// - Reactive armor removes/restores its damage rate while preserving its
+    ///   remaining hit counter.
+    /// - Siege mode exits on the next update when disabled and does not
+    ///   re-enter on enable.
+    /// - Wreckage recovery unregisters hits on disable and registers fresh on
+    ///   enable.
+    /// - RVO radius change reverts to base inner radius while disabled and
+    ///   resumes switching when re-enabled.
+    /// - Dead effects detach on disable so death triggers no acid, summon, or
+    ///   rebirth while disabled.
+    /// - Auto-recovery and repair pause timers while disabled; missile
+    ///   interceptors release locks and idle; sweep modifiers reset/reapply;
+    ///   attack-count linkers withdraw overlays while still counting attacks;
+    ///   underground fog/summon hooks detach/reattach; support production
+    ///   keeps ticking without spawning while disabled; burrowing surfaces
+    ///   and pauses updates until re-enabled.
+    /// - Air-attack numeric flags toggle with common stat corrections; melee
+    ///   mode ignores technology disabling.
     #[allow(
         clippy::too_many_lines,
         reason = "one dispatch mirrors each provider's typed DisableEffect/EnableEffect"
@@ -298,10 +230,10 @@ impl Simulation {
         provider: EffectProvider,
         on: bool,
     ) -> Result<()> {
-        // These typed DisableEffect/EnableEffect methods remove and append
-        // their hit effects. FireIntensify only guards its callback instead.
-        // BuffEffectProvider unregisters/registers all of its controllers,
-        // in source order, so they remain one contiguous block in this list.
+        // Providers that unregister and re-append their hit-effect callbacks
+        // on disable/enable. FireIntensify only guards its callback directly.
+        // Buff unregisters/re-registers all of its controllers together in
+        // source order, keeping them a single contiguous block in this list.
         if matches!(
             provider,
             EffectProvider::Buff
@@ -323,12 +255,8 @@ impl Simulation {
             }
         }
         match provider {
-            // `ExtraSkillProvider.DisableSkill` and `EnableSkill`: every
-            // extra skill of a technology that switches is disabled and
-            // enabled with it (`FightSkill.IsBelongExtraSkill`), each skill
-            // of a grouped row its own, and so is each of a row's skills
-            // that joined the main skill's group
-            // (`FightSkillFactory.PrepareGroupedSkill` only adds them to it).
+            // Toggle every extra skill owned by a disabled technology (including
+            // grouped siblings and extra skills joined into the main skill group).
             EffectProvider::ExtraSkill => {
                 let actor = self
                     .actors
@@ -412,15 +340,10 @@ impl Simulation {
                 }
             }
             EffectProvider::Burrow => return self.switch_burrow(actor_id, on),
-            // The rest take away what the fight asks of the unit where it
-            // acts, its technologies disabled: a lifesteal's and a second
-            // damage's hit effect, a search's ranges, offsets and selector,
-            // an armour's reduction among its numbers, and a buff its unit
-            // added itself, which `BuffManager` clears as the disabling buff
-            // enters. What the layout refuses switched does not reach here.
-            // The typed air-attack methods do nothing. Their wrapper first
-            // removes/adds the source's common data, including the inverse-
-            // air flag, which switch_technologies handles as a correction.
+            // Remaining providers check technology-disabled state at use site
+            // or are handled via numeric overlay corrections (such as air
+            // attack flags and self-sourced buffs cleared when the disabling
+            // buff enters).
             EffectProvider::AirAttack
             | EffectProvider::LifeSteal
             | EffectProvider::ArmorStrengthen
@@ -429,19 +352,13 @@ impl Simulation {
             | EffectProvider::FireIntensify
             | EffectProvider::ClearRangeItem
             | EffectProvider::KillExplosion
-            // `AdditionalDamageProvider.DoDisableEffect` takes its hit effect
-            // off the skills (`SkillManager.RemoveHitEffect`), and a hit while
-            // the technologies are off takes nothing besides.
+            // Skipped while technologies are disabled; hit-effect order updated above.
             | EffectProvider::AdditionalDamage
-            // `IterationHitEffectProvider.DoDisableEffect` takes its hit
-            // effect off the skills; a jump already waiting goes on.
+            // Skipped for new hits while disabled; active chain timers continue.
             | EffectProvider::IterationHit
-            // `SpawnAdvancedShieldController.Disable` takes its hit effect off
-            // the main skill, its counts kept, and the shields it spawned
-            // stand.
+            // Skipped for new hits while disabled; existing counters and spawned shields persist.
             | EffectProvider::SpawnAdvancedShield
-            // A melee mode's source answers `CanDisable` false
-            // (`ignoreElectricEffect`): nothing switches it.
+            // Melee mode ignores technology disabling.
             | EffectProvider::MeleeMode => {}
         }
         Ok(())

@@ -1,31 +1,24 @@
-//! `AttackCountEffectLinker`: what an `IAttackCountEffect` does to the first
-//! attacks of its unit's main skill while a condition holds.
+//! Attack-count-bounded intensification on a unit's main skill while a
+//! movement-ability condition holds.
 //!
-//! `MoveAbilityAttackIntensifyProvider.DoActive` hands its unit's main skill
-//! a linker (`FightSkill.AddAttackCountEffectLinker`) and registers its
-//! condition with the unit's `UndergroundMoveAbility`: the end of a
-//! surfacing (`OnExitMoveEnd`) puts it in condition, the start of a burrow
-//! (`OnEnterMoveBegin`) takes it out. `ConditionChange` counts the skill's
-//! attacks from zero again either way, and taking it out takes its effect
-//! away. `SkillAttackController.PerformAttack` begins with `TryEffect`,
-//! which counts the attack and, in condition, writes the effect onto the
-//! main skill while the count is within the trigger count, and takes it
-//! away once past it: the blow that `PerformAttack` goes on to deal reads
-//! it. The effect is a rate on the skill's damage
-//! (`SkillDataChangeFloatRate.DamageRate`) and metres on its splash
-//! (`SkillDataChangeFloat.SplashRangeValue`); the flag it sets on the
-//! unit's `attackParam` (`IsMoveAbilityStrengthAttack`) is read only by the
-//! client.
+//! For units with an underground movement ability, finishing surfacing enters
+//! the condition and starting a burrow leaves it. Changing the condition resets
+//! the attack counter to zero and, when leaving the condition, withdraws any
+//! active skill overlay. At the start of each main-skill attack, the linker
+//! increments its attack counter; while enabled and in condition, it writes a
+//! damage-rate multiplier and a splash-range bonus (in metres) onto the main
+//! skill's overlay for the first `trigger_count` attacks and withdraws them
+//! once the count exceeds `trigger_count`, so the current attack reads the
+//! updated values immediately.
 
 use super::*;
 use crate::data::{Channel, Correction, Entry, Index};
 use crate::modifier::MoveAbilityAttack;
 
-/// What the linker writes its entries under, which is how it takes them
-/// away again.
+/// Overlay source key under which the linker writes and withdraws its entries.
 const SOURCE: &str = "AttackCountEffectLinker";
 
-/// One main skill's `AttackCountEffectLinker`.
+/// Main-skill attack-count effect state.
 #[derive(Debug, Clone, Copy)]
 #[allow(
     clippy::struct_excessive_bools,
@@ -33,20 +26,19 @@ const SOURCE: &str = "AttackCountEffectLinker";
 )]
 pub(in crate::fight) struct AttackCountLinker {
     source: MoveAbilityAttack,
-    /// `isEnable`, cleared while its technology is switched off.
+    /// Cleared while the owning technology is disabled.
     enabled: bool,
-    /// `isCondition`, false from the fight's start (`ResetData`).
+    /// Whether the movement-ability condition currently holds (false at battle start).
     condition: bool,
-    /// `hasEffect`: whether its entries are written.
+    /// Whether the overlay entries are currently applied.
     has_effect: bool,
-    /// `attackCount`: the attacks since the condition last changed.
+    /// Attacks performed since the condition last changed.
     attack_count: i32,
 }
 
 impl AttackCountLinker {
-    /// The linker a unit's provider hands its main skill:
-    /// `IsAvailableMoveAbility` lets it only on a unit with an
-    /// `UndergroundMoveAbility`.
+    /// Constructs the linker for a unit if it carries the modifier and has an
+    /// underground movement ability.
     pub(in crate::fight) fn of(
         rules: &crate::rules::UnitConfig,
         placement: &crate::layout::Placement,
@@ -64,7 +56,7 @@ impl AttackCountLinker {
 }
 
 impl Actor {
-    /// `AttackCountEffectLinker.ResetData`, called by `FightSkill.ExitFight`.
+    /// Resets the attack-count linker when the unit exits combat.
     pub(in crate::fight) fn reset_attack_count(&mut self) {
         if let Some(linker) = self.skills.main.attack_count_linker.as_mut() {
             linker.enabled = true;
@@ -72,12 +64,8 @@ impl Actor {
         self.attack_count_condition(false);
     }
 
-    /// `AttackCountEffectLinker.ConditionChange`, which
-    /// `MoveAbilityAttackIntensifyProvider.EnterCondition` and
-    /// `ExitCondition` reach through the main skill's
-    /// `SetAttackCountEffectLinkerCondition`. Out of condition it is also
-    /// what `ResetData` leaves, as `FightSkill.ExitFight` resets it: no
-    /// count, no effect.
+    /// Updates whether the movement-ability condition holds, resetting the
+    /// attack count and withdrawing the effect when leaving the condition.
     pub(in crate::fight) fn attack_count_condition(&mut self, condition: bool) {
         let Some(linker) = self.skills.main.attack_count_linker.as_mut() else {
             return;
@@ -90,8 +78,8 @@ impl Actor {
         }
     }
 
-    /// `AttackCountEffectLinker.TryEffect`, at the start of
-    /// `SkillAttackController.PerformAttack`.
+    /// Evaluates and updates the attack-count overlay at the start of a main
+    /// skill attack.
     pub(in crate::fight) fn try_attack_count_effect(&mut self) {
         let Some(linker) = self.skills.main.attack_count_linker.as_mut() else {
             return;
@@ -131,10 +119,9 @@ impl Actor {
             .expect("a rate on damage and metres on splash resolve");
     }
 
-    /// `MoveAbilityAttackIntensifyProvider.DisableEffect` and `EnableEffect`,
-    /// through the main skill's `SetAttackCountEffectLinkerEnable`: off, the
-    /// effect is taken away if it is written; either way `isEnable` follows,
-    /// and the count goes on (`TryEffect` counts before it asks).
+    /// Enables or disables the attack-count effect. Disabling withdraws any
+    /// active overlay; the attack counter still increments on subsequent
+    /// attacks while disabled.
     pub(in crate::fight) fn switch_attack_count(&mut self, on: bool) {
         let Some(linker) = self.skills.main.attack_count_linker.as_mut() else {
             return;
@@ -146,7 +133,7 @@ impl Actor {
         }
     }
 
-    /// `AttackCountEffectLinker.RemoveEffect`.
+    /// Withdraws the attack-count overlay entries from the main skill.
     fn remove_attack_count_effect(&mut self) {
         if let Some(linker) = self.skills.main.attack_count_linker.as_mut() {
             linker.has_effect = false;

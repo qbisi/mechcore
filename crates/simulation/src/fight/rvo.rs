@@ -1,12 +1,6 @@
-//! Fixed-point sampled RVO, as the build's units use it.
-//!
-//! The implementation follows the target-build
-//! `GRPF.RVO.Sampled.Agent`/`RVOAgentFixed` path. Address-normalized ISIL for
-//! the sampled Agent, fixed Agent, Simulator, Quadtree and controller is what
-//! it mirrors, and native tick comparison is what holds it. It consumes only
-//! ordinary simulation
-//! state; private native RVO buffers are neither replay inputs nor capture
-//! requirements.
+//! Deterministic Q32.32 fixed-point sampled reciprocal velocity obstacle (RVO)
+//! steering solver with a spatial quadtree. Consumes only ordinary simulation
+//! state with no external buffers.
 
 #[cfg(all(test, feature = "mechabellum-tests"))]
 use std::collections::BTreeMap;
@@ -14,50 +8,35 @@ use std::collections::BTreeMap;
 use mechcore_document::fixed::q32_raw_mul as q32_mul;
 
 use super::{
-    Q32_ONE, fpcs_acos_fastest, fpcs_atan2_fastest, fpcs_cos_fastest, fpcs_sin_fastest,
-    fpcs_sqrt_fastest, fpoint_greater_or_equal, fpoint_greater_than, fpoint_less_or_equal,
-    fpoint_less_than, fpoint_max, fpoint_min, q32_div,
+    Q32_ONE, fpoint_greater_or_equal, fpoint_greater_than, fpoint_less_or_equal, fpoint_less_than,
+    fpoint_max, fpoint_min, q32_acos, q32_atan2, q32_cos, q32_div, q32_exp, q32_sin, q32_sqrt,
 };
 
-// The build's `RVOControllerFixed.Init` overwrites the base controller's
-// constructor default of 10 with 20 before it creates either a movable member
-// or an immovable building agent. Native Crawler diagnostics independently
-// confirm 20 retained neighbours and 20 generated velocity obstacles.
+// Maximum neighbours retained per agent for velocity obstacle generation.
 const MAX_NEIGHBOURS: usize = 20;
 const TRACE_ITERATIONS: i64 = 50;
 const DESIRED_VELOCITY_WEIGHT: i64 = Q32_ONE / 10;
 const MAX_SPEED_WEIGHT: i64 = Q32_ONE * 3;
-// Native `Agent.Trace` reads `FPoint.C2` directly. The build initializes it
-// to raw 0x33333333; reconstructing it from two separately truncated C1em1
-// values makes the Crawler's first trace step 16 raw units too small.
+// Trace speed penalty constant (0.2 in Q32.32 rounded to nearest raw unit).
 const TRACE_SPEED_WEIGHT: i64 = 0x3333_3333;
-// `RVOAgentFixed.EvaluateGradient`, however, constructs the speed penalty as
-// C1em1 + C1em1. Preserve the independently truncated operands here: this is
-// one raw unit smaller than C2 and is visible in the native gradient.
+// Gradient speed penalty uses 2 * floor(Q32_ONE / 10), preserving the exact
+// 1-raw difference against TRACE_SPEED_WEIGHT.
 const GRADIENT_SPEED_WEIGHT: i64 = (Q32_ONE / 10) * 2;
 const VO_SCALE: i64 = Q32_ONE * 2;
 const COLLISION_RESPONSE: i64 = Q32_ONE * 3 / 10;
-// `RVOAgentFixed.GenerateOpponentVOs` uses `FPoint.Hundred` as the inverse
-// horizon for agents in a different RVO group. This group is an avoidance
-// purpose, not the owning fight team.
+// Inverse time horizon (100 / s) for agents in different RVO avoidance groups.
 const DIFFERENT_GROUP_INVERSE_HORIZON: i64 = Q32_ONE * 100;
 const EPSILON: i64 = Q32_ONE / 1_000;
 const NORMALIZE_EPSILON: i64 = Q32_ONE / 10_000;
 const VECTOR_NORMALIZE_EPSILON: i64 = Q32_ONE / 100_000;
 const DEFAULT_SYMMETRY_BIAS: i64 = Q32_ONE / 10;
-// `RVOController` constructs this field as 2 seconds, but every serialized
-// Rhino and Crawler prefab overrides it
-// with the Q32.32 value 12. `UpdateAgentProperties` then copies that field to
-// the sampled RVO agent on every refresh.
+// Default agent avoidance time horizon (12 seconds in Q32.32).
 const DEFAULT_AGENT_TIME_HORIZON: i64 = Q32_ONE * 12;
 const DEFAULT_INVERSE_HORIZON: i64 = q32_div(Q32_ONE, DEFAULT_AGENT_TIME_HORIZON);
 const QUADTREE_LEAF_SIZE: u8 = 15;
 const QUADTREE_MAX_DEPTH: u8 = 11;
 
-// Precomputed native `Agent.Trace` step schedule: divides the Q32.32 iteration
-// counter by 50, subtracts that rounded quotient from one, and squares it.
-// Matches the runtime division/multiplication bit-for-bit without 100 u128
-// divisions per obstructed agent per tick.
+// Precomputed trace step-size schedule: `(1 - i / 50)^2` in Q32.32 for `i in 0..50`.
 #[allow(
     clippy::cast_possible_wrap,
     reason = "TRACE_ITERATIONS is 50, well within i64"
@@ -77,11 +56,8 @@ const TRACE_STEP_WEIGHTS: [i64; 50] = {
     table
 };
 
-/// Native `GRPF.RVO.AgentSizeType` ordering.
-///
-/// The ordering is behavioural: for two members in the same RVO group, the
-/// smaller observer uses both inner radii while an equal-or-larger observer
-/// uses both outer radii. Fight-team ownership is not the group selector.
+/// RVO agent size class ordering: for same-group pairs, a smaller observer
+/// uses inner radii while an equal-or-larger observer uses outer radii.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum AgentSizeType {
     Xs,
@@ -139,10 +115,8 @@ impl FixedVec2 {
     }
 
     pub(crate) fn div(self, scalar: i64) -> Self {
-        // Native `FVector2.op_Division` computes one shared reciprocal with
-        // `FPoint.RawDiv(One, scalar)` and then multiplies both components by
-        // it.  Direct component-wise division has a different Q32.32 rounding
-        // path and is observably wrong inside RVO normalization/gradients.
+        // Compute one shared reciprocal and multiply both components to
+        // preserve Q32.32 rounding in RVO normalization and gradients.
         self.mul(q32_div(Q32_ONE, scalar))
     }
 
@@ -155,7 +129,7 @@ impl FixedVec2 {
     }
 
     fn magnitude(self) -> i64 {
-        fpcs_sqrt_fastest(q32_mul(self.x, self.x).saturating_add(q32_mul(self.y, self.y)))
+        q32_sqrt(q32_mul(self.x, self.x).saturating_add(q32_mul(self.y, self.y)))
     }
 
     #[inline]
@@ -165,8 +139,7 @@ impl FixedVec2 {
 
     #[inline]
     fn normalized_with_magnitude(self, magnitude: i64) -> Self {
-        // Native `FVector2.Normalize()` returns zero only while the magnitude
-        // is strictly below `FPoint.C1em5`; equality takes the division path.
+        // Return zero only when strictly below the normalization threshold.
         if normalization_divides(magnitude) {
             self.div(magnitude)
         } else {
@@ -196,20 +169,17 @@ fn normalization_divides(magnitude: i64) -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct AgentInput {
     pub(crate) key: AgentKey,
-    /// Synchronized `RVOMainLayer` (`Ground = 1`, `Air = 2`). Native
-    /// `RVOAgentFixed.InsertAgentNeighbour` rejects a candidate before the
-    /// distance insertion when this value differs.
+    /// Synchronized avoidance layer (`Ground = 1`, `Air = 2`, `Underground = 0`).
+    /// Neighbour insertion rejects candidates with a differing layer before distance checks.
     pub(crate) main_layer: i32,
-    /// Native sampled-RVO collision bit assigned by
-    /// `RVOControllerFixed.RefreshCollideInfo`.
+    /// RVO collision layer bit for this agent.
     pub(crate) layer: u32,
     /// Native collision mask. Ordinary movable agents collide with their own
     /// collider-priority layer and all higher-priority layers.
     pub(crate) collides_with: u32,
     pub(crate) group: i32,
-    /// `RVOAgentFixed.team`'s ID, which `EnableTeamRadius` sets to its unit's
-    /// type (`FightMech.GetMechID`) and which is zero otherwise, and the
-    /// radius it keeps from an agent of its group and team.
+    /// Optional unit-type team-radius group ID (0 when disabled) and the
+    /// separation radius kept from agents sharing the same group and team ID.
     pub(crate) team: i32,
     pub(crate) team_radius: i64,
     /// Whether an agent of the same group passes through this one rather than
@@ -219,10 +189,8 @@ pub(crate) struct AgentInput {
     /// Native sampled-agent lock. Immovable towers set this bit, which
     /// makes a movable neighbour take the full avoidance responsibility.
     pub(crate) locked: bool,
-    /// Position published before native's current `BufferSwitch`. The
-    /// double-buffered simulator builds its quadtree from this position, then
-    /// switches every agent to `position` before querying the already-built
-    /// tree.
+    /// Previous-buffer position used to build the double-buffered quadtree
+    /// before switching agents to `position` for neighbour queries.
     pub(crate) tree_position: FixedVec2,
     pub(crate) position: FixedVec2,
     pub(crate) current_velocity: FixedVec2,
@@ -230,9 +198,8 @@ pub(crate) struct AgentInput {
     pub(crate) desired_target_delta: FixedVec2,
     pub(crate) desired_speed: i64,
     pub(crate) max_speed: i64,
-    /// Last published `Agent.CalculatedSpeed` (`Agent + 0x110`). Native
-    /// quadtree nodes aggregate this value for branch reachability; the query
-    /// agent's current `maxSpeed` remains the separate query-speed operand.
+    /// Previously published calculated speed aggregated into quadtree nodes
+    /// for branch reachability bounds.
     pub(crate) published_calculated_speed: i64,
     pub(crate) radius_outer: i64,
     pub(crate) radius_inner: i64,
@@ -242,8 +209,7 @@ pub(crate) struct AgentInput {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct AgentSolution {
-    /// Offset from the agent position at solve time to the target point stored
-    /// by native `Agent.CalculateVelocity`.
+    /// Offset from the solve-time position to the solved steering target.
     pub(crate) target_delta: FixedVec2,
     /// Native `CalculatedSpeed`, independent from the target-point distance.
     pub(crate) speed: i64,
@@ -257,8 +223,7 @@ struct QuadtreeRect {
 
 impl QuadtreeRect {
     fn center(self) -> FixedVec2 {
-        // `FRect.get_center` evaluates x/y plus half the stored width/height.
-        // Keeping that order matters when the raw width is odd.
+        // Compute min + (max - min) / 2 to preserve odd-width rounding.
         FixedVec2 {
             x: self
                 .min
@@ -315,9 +280,8 @@ struct QuadtreeNode {
     max_speed: i64,
 }
 
-/// The length of native `RVOQuadtree.nodes`, which the constructor makes 16
-/// and `GetNodeIndex` doubles. A fight's `Simulator` keeps one tree, so the
-/// array a tree grew is the array the next tree starts from.
+/// Persisted quadtree node array capacity (starts at 16 and doubles on growth)
+/// preserved across ticks for deterministic split behavior.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct QuadtreeCapacity(usize);
 
@@ -429,9 +393,8 @@ impl<'a, 'w> NativeQuadtree<'a, 'w> {
         }
     }
 
-    /// `RVOQuadtree.GetNodeIndex`: four new leaves after the filled nodes,
-    /// doubling the array first when fewer than five slots are left, and
-    /// whether it did.
+    /// Allocates four new child leaf slots, doubling the backing array when
+    /// fewer than five slots remain, and returns `(first_index, grew)`.
     fn node_index(&mut self) -> (usize, bool) {
         let grown = self.filled + 4 >= self.nodes.len();
         if grown {
@@ -461,10 +424,8 @@ impl<'a, 'w> NativeQuadtree<'a, 'w> {
         self.nodes[node_index].count = self.nodes[node_index].count.saturating_add(1);
     }
 
-    /// `Node.Distribute`: each agent of the list goes to the head of its
-    /// quadrant's node, and the list moves on to the agent it pointed to. An
-    /// agent whose node is the one distributing points to itself and leaves
-    /// every list.
+    /// Distributes a leaf node's linked list of agents into its four quadrant
+    /// children, matching exact pointer-unlinking behavior.
     fn distribute(&mut self, node_index: usize, rect: QuadtreeRect) {
         let child00 = self.nodes[node_index].child00;
         while let Some(agent_index) = self.nodes[node_index].head {
@@ -553,7 +514,7 @@ impl<'a, 'w> NativeQuadtree<'a, 'w> {
                     let narrows_range = state.max_radius.is_none()
                         || fpoint_less_than(returned_range_sq, state.max_radius_sq);
                     if narrows_range {
-                        let radius = fpcs_sqrt_fastest(returned_range_sq);
+                        let radius = q32_sqrt(returned_range_sq);
                         state.max_radius = Some(radius);
                         state.max_radius_sq = q32_mul(radius, radius);
                     }
@@ -696,14 +657,11 @@ impl VelocityObstacle {
         let scaled_center = center.mul(inverse_horizon);
         let circle_center = scaled_center.add(offset);
         let center_sqr_magnitude = center.sqr_magnitude();
-        let center_magnitude = fpcs_sqrt_fastest(center_sqr_magnitude);
+        let center_magnitude = q32_sqrt(center_sqr_magnitude);
         let radius_sq = q32_mul(radius, radius);
         let ratio = if radius_sq > 0 {
-            // Native `Agent.VO..ctor` reads `center.sqrMagnitude`, divides it
-            // by the squared radius and then squares that quotient for the
-            // exponent. Keep both squaring stages: using the vector magnitude
-            // here overweights close same-size neighbours and changes the
-            // selected avoidance branch.
+            // Preserve both squaring stages (`sqr_magnitude / radius_sq`, then
+            // squared) for exact velocity-obstacle weighting.
             q32_div(center_sqr_magnitude, radius_sq)
         } else {
             i64::MAX
@@ -713,9 +671,8 @@ impl VelocityObstacle {
             .saturating_add(q32_mul(Q32_ONE * 4, q32_exp(exponent)))
             .max(Q32_ONE);
         let scale = q32_mul(VO_SCALE, weight_factor);
-        // The build calls `FPoint.op_LessThan(centerMagnitude, radius)` and
-        // enters the collision branch only when that strict comparison holds.
-        // Exact contact therefore takes the non-colliding tangent path.
+        // Strict tolerant less-than enters the colliding branch; exact contact
+        // takes the non-colliding tangent branch.
         if fpoint_less_than(center_magnitude, radius) {
             let line1 = center
                 .normalized_with_magnitude(center_magnitude)
@@ -762,10 +719,8 @@ impl VelocityObstacle {
         let cutoff_line = cutoff_relative.add(offset);
         let cutoff_dir = cutoff_relative.counter_clockwise_tangent().normalized();
 
-        // `FPoint.Atan2` and `FPoint.Acos` tail-call the build's
-        // `FPCSMath.*Fastest` entry points. The separately named
-        // `Atan2Precise` wrapper is not used by this constructor.
-        let center_angle = fpcs_atan2_fastest(center.y.saturating_neg(), center.x.saturating_neg());
+        // Use the fast Q32.32 atan2 and acos approximations directly.
+        let center_angle = q32_atan2(center.y.saturating_neg(), center.x.saturating_neg());
         let cosine = q32_div(radius, center_magnitude);
         // The tolerant contact comparison can admit a radius just larger
         // than the approximate magnitude. Acos then returns NaN, propagated
@@ -791,16 +746,16 @@ impl VelocityObstacle {
                 has_nan: true,
             };
         }
-        let tangent_delta = fpcs_acos_fastest(cosine).abs();
+        let tangent_delta = q32_acos(cosine).abs();
         let first_angle = center_angle.saturating_add(tangent_delta);
         let second_angle = center_angle.saturating_sub(tangent_delta);
         let circle_dir1 = FixedVec2 {
-            x: fpcs_cos_fastest(first_angle),
-            y: fpcs_sin_fastest(first_angle),
+            x: q32_cos(first_angle),
+            y: q32_sin(first_angle),
         };
         let circle_dir2 = FixedVec2 {
-            x: fpcs_cos_fastest(second_angle),
-            y: fpcs_sin_fastest(second_angle),
+            x: q32_cos(second_angle),
+            y: q32_sin(second_angle),
         };
         let line1 = circle_dir1.mul(scaled_radius).add(circle_center);
         let line2 = circle_dir2.mul(scaled_radius).add(circle_center);
@@ -1058,8 +1013,7 @@ fn solve_single_agent(
     agent: &AgentInput,
     inverse_delta_time: i64,
 ) -> AgentSolution {
-    // `RVOAgentFixed.CalculateVelocity`: a locked agent's target is
-    // where it stands, at no speed.
+    // Locked agents stay in place at zero speed.
     if agent.locked {
         return AgentSolution {
             target_delta: FixedVec2::ZERO,
@@ -1067,10 +1021,8 @@ fn solve_single_agent(
         };
     }
     let (neighbours, neighbour_count) = tree.query_neighbours(agent);
-    // A construction of the agent's own group is still one of its
-    // neighbours — it takes one of the twenty places, as the native
-    // capture showed for a Crawler crossing its own wall — and yields
-    // no velocity obstacle: twenty neighbours, seventeen obstacles.
+    // A friendly construction still counts toward the 20-neighbour slot cap
+    // while contributing no velocity obstacle.
     let mut obstacles = [VelocityObstacle::default(); MAX_NEIGHBOURS];
     let mut obstacle_count = 0usize;
     for &(index, _) in &neighbours[..neighbour_count] {
@@ -1157,9 +1109,8 @@ fn neighbour_obstacle(
 ) -> VelocityObstacle {
     let center = other.position.sub(agent.position);
     if agent.group != other.group {
-        // `RVOAgentFixed.GenerateOpponentVOs`: a different RVO group uses the
-        // observer's outer radius plus the target's inner radius and a fixed
-        // 0.01-second horizon. Fight teams do not select this branch.
+        // Different RVO avoidance groups use observer outer + target inner
+        // radius with a fixed 0.01 s horizon.
         return VelocityObstacle::new(
             center,
             FixedVec2::ZERO,
@@ -1184,8 +1135,7 @@ fn neighbour_obstacle(
         avoidance_strength.saturating_mul(2).saturating_sub(Q32_ONE),
     );
     let center_velocity = lerp(agent.current_velocity, other_optimal, avoidance_strength);
-    // `RVOAgentFixed.GenerateNeighbourAgentVOs`: two agents of one team keep
-    // their team radii from each other, whatever their sizes.
+    // Same-team-ID agents use their combined team radii regardless of size.
     let radius = if agent.team >= 1 && agent.team == other.team {
         agent.team_radius.saturating_add(other.team_radius)
     } else if agent.size < other.size {
@@ -1209,10 +1159,8 @@ fn solve_agent(agent: &AgentInput, obstacles: &[VelocityObstacle]) -> AgentSolut
     if inside {
         let calculated =
             gradient_descent(agent, obstacles, agent.current_velocity, desired, desired);
-        // `CalculateVelocity` clamps with `FPoint.Min`, whose tolerant
-        // comparison returns the maximum for a speed within 43 raw of it: a
-        // Fang of replay 67262689's round 6 whose velocity measures 16 raw
-        // under its 6 metres a second goes on at 6.
+        // Clamp solved speed with tolerant Q32.32 min so speeds within 43 raw
+        // of max_speed snap cleanly to max_speed.
         AgentSolution {
             target_delta: calculated,
             speed: fpoint_min(calculated.magnitude(), agent.max_speed),
@@ -1233,10 +1181,7 @@ fn bias_desired_velocity(
     target: &mut FixedVec2,
 ) -> bool {
     let desired_magnitude = desired.magnitude();
-    // Native initializes the accumulator from FPoint.Zero and applies
-    // FPoint.Max for every VO. A negative radial weight therefore clamps to
-    // zero; it must not become a negative symmetry-bias angle while the
-    // method returns `false`.
+    // Accumulate from zero with tolerant max so negative radial weights clamp to zero.
     let desired_is_nan = vec_has_nan(*desired);
     let max_value = obstacles.iter().fold(0, |current, obstacle| {
         fpoint_max(current, obstacle.gradient_weight(*desired, desired_is_nan))
@@ -1280,17 +1225,13 @@ fn trace(
     desired_velocity: FixedVec2,
     bounded: bool,
 ) -> (FixedVec2, i64) {
-    // Native Max returns the speed term within tolerance, even when it is
-    // six raw smaller than a Steel Ball's radius (trace-step-tolerance.yaml).
+    // Tolerant max picks the speed term when within 43 raw of outer radius.
     let step_size = fpoint_max(
         agent.radius_outer,
         q32_mul(TRACE_SPEED_WEIGHT, agent.desired_speed),
     );
-    // Native Trace establishes its incumbent from the first evaluated point.
-    // Starting from the raw integer maximum and routing that sentinel through
-    // FPoint.op_LessThan is not equivalent: a negative first score wraps the
-    // internal subtraction and can be rejected even though it is the only
-    // minimum (observed for a Fang avoidance solve).
+    // Initialize best_score from the first evaluated sample rather than i64::MAX
+    // to avoid subtraction wraparound in tolerant Q32.32 comparisons.
     let desired_speed_sq = q32_mul(agent.desired_speed, agent.desired_speed);
     let mut best_score = 0;
     let mut best_point = point;
@@ -1356,10 +1297,7 @@ fn evaluate_gradient(
     } else {
         obstacle_gradient::<false>(obstacles, point)
     };
-    // `RVOAgentFixed.CalculateVelocity` passes `sync_desiredVelocity` (+0x1E0)
-    // by reference to `BiasDesiredVelocity`, and its `EvaluateGradient`
-    // override reads that same field. Both traces therefore evaluate against
-    // the biased synchronized velocity.
+    // Both gradient traces evaluate against the biased synchronized velocity.
     let to_desired = desired_velocity.sub(point);
     let desired_distance = to_desired.magnitude();
     if fpoint_less_than(NORMALIZE_EPSILON, desired_distance) {
@@ -1368,18 +1306,14 @@ fn evaluate_gradient(
     }
     let speed_sq = point.sqr_magnitude();
     if fpoint_less_than(desired_speed_sq, speed_sq) {
-        // `FPoint.Sqrt` delegates to `FPCSMath.SqrtFastest` in the build.
-        let speed = fpcs_sqrt_fastest(speed_sq);
+        let speed = q32_sqrt(speed_sq);
         let unit_point = point.div(speed);
         if fpoint_greater_than(speed, agent.max_speed) {
             value = value.saturating_add(q32_mul(
                 MAX_SPEED_WEIGHT,
                 speed.saturating_sub(agent.max_speed),
             ));
-            // Native `RVOAgentFixed.EvaluateGradient` deliberately divides
-            // the vector first and only then applies the scalar weight.  The
-            // two Q32.32 truncations make this observably different from
-            // `point * (weight / speed)`.
+            // Divide by speed before applying weight to preserve two-step Q32.32 truncation.
             gradient = gradient.sub(unit_point.mul(MAX_SPEED_WEIGHT));
         }
         value = value.saturating_add(q32_mul(
@@ -1392,61 +1326,11 @@ fn evaluate_gradient(
 }
 
 fn lerp(left: FixedVec2, right: FixedVec2, amount: i64) -> FixedVec2 {
-    // `FVector2.Lerp(in start, in end, ...)` multiplies the two endpoints
-    // independently before adding them.  Keep that operation order: Q32.32
-    // truncation makes it differ from `start + (end - start) * t`.
+    // Multiply both endpoints independently before adding to preserve Q32.32
+    // truncation order.
     let amount = amount.clamp(0, Q32_ONE);
     left.mul(Q32_ONE.saturating_sub(amount))
         .add(right.mul(amount))
-}
-
-#[allow(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    clippy::cast_possible_wrap,
-    reason = "the 32-bit truncation and sign reinterpretation reproduce the build's Q32.32 arithmetic"
-)]
-fn q32_exp(value: i64) -> i64 {
-    let low = u64::from(value as u32);
-    let high = value >> 32;
-    // `FPoint.Exp` uses the build's inlined approximation constant ending
-    // in `...7652`, not the adjacent private `RAW_RCP_LN2` declaration.
-    let correction = ((u128::from(low) * u128::from(0x7154_7652_u64)) >> 32) as i64;
-    let exp2_input = high
-        .wrapping_mul(0x1_7154_7652)
-        .wrapping_add(low as i64)
-        .wrapping_add(correction);
-    q32_exp2_fastest(exp2_input)
-}
-
-#[allow(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    clippy::cast_possible_wrap,
-    reason = "the 32-bit truncation and sign reinterpretation reproduce the build's Q32.32 arithmetic"
-)]
-fn q32_exp2_fastest(value: i64) -> i64 {
-    const LIMIT: i64 = 0x1f_ffff_ffff;
-    if value > LIMIT {
-        return i64::MAX - 1;
-    }
-    if value < -LIMIT {
-        return 0;
-    }
-    let fraction = ((value as u64) >> 2) & 0x3fff_ffff;
-    // FPoint.Exp tail-calls FPCSMath.Exp2Fastest in the build. Preserve its
-    // two-stage polynomial and the intermediate wrapping operation exactly.
-    let first = 0x0E7B_D338_0000_0000_u64.wrapping_add(fraction.wrapping_mul(0x1409_5EA4)) >> 32;
-    let second =
-        0x2C81_D51F_0000_0000_u64.wrapping_add(first.wrapping_mul(fraction).wrapping_mul(4)) >> 32;
-    let polynomial = second.wrapping_mul(fraction) >> 28;
-    let mantissa = (Q32_ONE as u64).wrapping_add(polynomial) & 0x3_ffff_fffc;
-    let exponent = value >> 32;
-    if exponent >= 0 {
-        mantissa.checked_shl(exponent as u32).unwrap_or(u64::MAX) as i64
-    } else {
-        (mantissa >> exponent.unsigned_abs().min(63)) as i64
-    }
 }
 
 #[cfg(all(test, feature = "mechabellum-tests"))]

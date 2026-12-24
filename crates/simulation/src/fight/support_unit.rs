@@ -1,48 +1,41 @@
-//! `SupportUnitSystem` and `SummonSystem`: a support skill's summons.
+//! Support unit creators and delayed summon spawns.
 //!
-//! A support skill's sub-effect lands as any skill's does and hands its side's
-//! `TeamSupportUnitManager` a `SupportUnitCreator`. The creator updates with
-//! `SupportUnitSystem`, after `InterceptSystem`, and creates its summons in
-//! batches: the first on its first update, the landing tick, and the next each
-//! `createInterval` later, until it has made `maxCount`. Each is its side's
-//! unit from then on, at level 1 and in no formation, carrying what its side's
-//! officers, technologies and Energy Tower skills write onto its type, and
-//! standing where the skill landed or, when the skill summons several,
-//! scattered around it by two draws of its side's stream. It then appears: for a second it is out of every
-//! tree, neither updated nor counted, but already an obstacle to the units
-//! moving around it. At the start of the tick a second on, before any module
-//! updates, `SummonSystem.AddMech` lets it in, and an air-dropped one first
-//! deals its whole life to everything its edge covers, of either side, and
-//! loses as much as it dealt. `docs/rules/battle_skill.md` states the rule.
+//! Landing support skills register a temporary creator on their side; units
+//! with production technologies carry persistent creators. Each tick after
+//! interception, creators spawn summons in batches (first on their initial
+//! update, then every `interval` up to `max_count`). Each summon joins at
+//! level 1 without a formation, inheriting its side's officers, technologies,
+//! and tower skills, and scattering around the target via two draws from its
+//! side's RNG stream when multiple units spawn. During its 1-second appear
+//! delay it acts as a movement obstacle without entering target trees; at the
+//! start of the tick when it arrives, air-dropped summons deal their full life
+//! as drop damage to overlapping targets of either side and lose the damage
+//! dealt.
 
-use super::math::{fpcs_pow_fastest, fpcs_sin_fastest, q32_div};
+use super::math::{q32_div, q32_pow, q32_sin};
 use super::*;
 use crate::layout::Summon;
 
-/// `FPoint.Deg2Rad`, Q32.32.
+/// Degrees-to-radians conversion factor in Q32.32.
 const DEG_TO_RAD: i64 = 0x0477_D1A9;
 
 /// A quarter turn, Q32.32 radians: `SinFastest` of an angle a quarter turn
 /// on is its cosine.
 const QUARTER_TURN: i64 = 0x1_921F_B544;
 
-/// `IBEC_DeadSummon.DEAD_FACTOR`, 1.5: the power of the ratio of the radii a
-/// dying unit's summons count by.
+/// Radius-ratio exponent (`1.5`) used to scale death-summon counts.
 const DEAD_FACTOR: i64 = 0x1_8000_0000;
 
-/// `SupportUnitCreator.APPEAR_DURATION`, one second, in ticks.
+/// Default summon appear delay (one second, in logic ticks).
 pub(crate) const APPEAR_TICKS: u64 = 20;
 
-/// `SupportUnitSystem`'s creators and `SummonSystem`'s summons still
-/// appearing.
+/// Active support creators and delayed summons still in their appear delay.
 #[derive(Default)]
 pub(in crate::fight) struct SupportUnitSystem {
-    /// `TeamSupportUnitManager.creators`, `AddCreator`'s: the production
-    /// lines units carry, which never finish and never hold the fight.
+    /// Persistent unit-owned production lines (do not hold fight completion).
     pub(in crate::fight) lines: Vec<Creator>,
-    /// `TeamSupportUnitManager.temporaryCreator`, `AddTemporaryCreator`'s:
-    /// the battle skills' creators still creating or alive, which hold the
-    /// fight (`IsStepFinish`).
+    /// Temporary battle-skill creators while active or keeping summons alive
+    /// (hold fight completion).
     pub(in crate::fight) creators: Vec<Creator>,
     /// The summons created and not yet let into the fight, in the order they
     /// were created.
@@ -52,7 +45,7 @@ pub(in crate::fight) struct SupportUnitSystem {
     /// Why a side could not describe a summon a control would hand it.
     pub(in crate::fight) taken_summon_refusals: BTreeMap<u32, String>,
     production_profiles: crate::layout::ProductionProfiles,
-    /// Config-owned UnitPositionDatas.index, shared by owners of that source.
+    /// Config-owned spawn offset cursor shared by owners of that source.
     position_indices: BTreeMap<i32, usize>,
     /// The `unit_created` of what each unit that died this tick summoned: a
     /// technology's, to precede its `unit_died`, and its buffs', to follow
@@ -61,16 +54,12 @@ pub(in crate::fight) struct SupportUnitSystem {
 }
 
 impl SupportUnitSystem {
-    /// The production lines units carry, and what the side's buffs make a
-    /// dying unit summon; nothing created yet.
+    /// Initializes unit-owned production lines and death-summon buff rules.
     ///
-    /// `TeamSupportUnitManager.OnFightStart` sorts a side's lines by the unit
-    /// type each makes (`SupportUnitData.GetUnitID`), then by the technology
-    /// or item that hands it (`GetID`), then by where its owner stands
-    /// (`FightUtility.PositionComparer`). `UpdateCreators` walks the list
-    /// from its end, so on a tick two lines are both due, the one making the
-    /// higher unit type makes first: a War Factory's Phoenix, then its
-    /// Sledgehammers, then its Steel Balls.
+    /// Production lines per side are sorted by produced unit ID, then by
+    /// granting technology/item ID, then by owner position. Updates iterate in
+    /// reverse, so when two lines fire on the same tick the higher produced
+    /// unit ID spawns first.
     pub(in crate::fight) fn new(
         lines: Vec<Creator>,
         layout: &crate::layout::CompiledLayout,
@@ -113,8 +102,8 @@ pub(in crate::fight) struct Creator {
     x_q32: i64,
     z_q32: i64,
     summon: Summon,
-    /// The unit whose production line it is, `SupportUnitData.GetParent`:
-    /// its makes stand at `offsets` from where that unit stands and faces.
+    /// Owning unit for a production line; spawns stand at `offsets` relative
+    /// to this unit's position and facing.
     owner: Option<u64>,
     /// `GetPositionDatas`, Q32.32 metres right and forward of the owner.
     offsets: Vec<(i64, i64)>,
@@ -149,13 +138,11 @@ pub(in crate::fight) struct Creator {
     /// `isEnable`, cleared while the technology that hands its owner the line
     /// is switched off: it counts on but makes nothing.
     enabled: bool,
-    /// The technology that hands its owner the line, which switches it: a
-    /// support technology's provider (`SupportUnitProvider`) a line no skill
-    /// gates, a support skill (`FightSupportSkill.Disable`) the line it
-    /// gates.
+    /// Technology ID that toggles this production line (whether granted
+    /// directly or gated by a support skill).
     technology: Option<i32>,
-    /// `SupportUnitData.GetID` of a unit's line: the technology or the item
-    /// that hands it. None for a battle skill's creator.
+    /// Technology or item ID granting a unit-owned production line, or `None`
+    /// for a battle skill creator.
     source_id: Option<i32>,
 }
 
@@ -206,9 +193,8 @@ pub(in crate::fight) struct Appearing {
     coming_out: Option<ComingOut>,
 }
 
-/// `SummonSystem.DelayedMechInfo` with `isPositionAdjust`: the owner, and
-/// the make's offset from it, its row's whole metres and the make's draws,
-/// Q32.32 metres right and forward of the owner's facing.
+/// Delayed summon anchored to an owner: stores the owner and the summon's
+/// local offset (right and forward of the owner's facing, in Q32.32 metres).
 #[derive(Debug, Clone, Copy)]
 struct ComingOut {
     owner: u64,
@@ -217,8 +203,8 @@ struct ComingOut {
 }
 
 impl Creator {
-    /// `SupportUnitCreator.GetCreateCount`: one batch cannot exceed either
-    /// the total creation limit or the remaining registered-child capacity.
+    /// Batch spawn count, bounded by both total creation limit and remaining
+    /// live-child capacity.
     fn create_count(&self) -> u32 {
         let count = self.summon.per_time.min(self.summon.count - self.created);
         if self.max_alive == 0 {
@@ -287,9 +273,8 @@ impl Creator {
             per_time: line.per_time,
             interval_ticks: u32::try_from(seconds_q32_to_steps(line.interval_q32))
                 .unwrap_or(u32::MAX),
-            // A line of no positions makes about its owner, scattered within
-            // the owner's radius (`SpecialSupportUnitData.GetRandomRange`,
-            // `IBuffTarget.GetRadius`).
+            // A line without fixed offsets scatters around its owner within
+            // the owner's radius.
             range_q32: if line.offsets.is_empty() {
                 space_to_q32(owner.rules.collision_radius())
             } else {
@@ -323,10 +308,8 @@ impl Creator {
             made: Vec::new(),
             created: 0,
             updates: 0,
-            // A unit placed on a flank has its effects deactivated as it is
-            // placed (`BattleSystem.OnEnterSuperDeployment`,
-            // `SupportUnitProvider.Deactive`, `SupportUnitSystem.Disable`),
-            // so its lines make nothing until it arrives.
+            // A flank-travelling unit has its effects deactivated until
+            // arrival, so its production lines are disabled while travelling.
             enabled: !owner.travelling,
             technology: line.technology,
             source_id: Some(line.source_id),
@@ -351,8 +334,7 @@ impl Simulation {
         }
     }
 
-    /// `SummonSystem.HaveProcessingMech`: whether a summon of the side is still
-    /// appearing.
+    /// Whether any summon of the side is still in its appear delay.
     pub(in crate::fight) fn appearing_on(&self, team: u32) -> bool {
         self.support
             .appearing
@@ -360,9 +342,9 @@ impl Simulation {
             .any(|appearing| appearing.actor.placement.team == team)
     }
 
-    /// `TeamSupportUnitManager.Update`, side by side: the production lines,
-    /// then the battle skills' creators, each list the latest first; every
-    /// creator runs one update, and one whose time is up is removed.
+    /// Advances all support creators side by side: persistent production lines
+    /// first, then temporary battle-skill creators, each iterated in reverse
+    /// order, removing expired creators.
     pub(in crate::fight) fn step_support_units(
         &mut self,
         step: u64,
@@ -376,7 +358,7 @@ impl Simulation {
         Ok(())
     }
 
-    /// `TeamSupportUnitManager.UpdateCreators` over one list of a side's.
+    /// Advances one creator list for a side in reverse order.
     fn step_creators(
         &mut self,
         list: List,
@@ -390,12 +372,11 @@ impl Simulation {
             if self.support.list(list)[index].team != team {
                 continue;
             }
-            // `SupportUnitCreator.Update` does nothing while locked.
+            // A skill-locked creator does nothing while locked.
             if self.support.list(list)[index].gate == Gate::Locked {
                 continue;
             }
-            // SupportUnitCreator.Update asks SpecialSupportUnitData.IsAvaliable
-            // before any clock advances: its parent FightActor must be alive.
+            // Availability requires a living owner before advancing timers.
             if self.support.list(list)[index]
                 .owner
                 .is_some_and(|owner| !self.actors.get(&owner).is_some_and(Actor::alive))
@@ -429,9 +410,8 @@ impl Simulation {
                 let unit_id = self.create_summon(&creator, tick, events)?;
                 self.support.list_mut(list)[index].made.push(unit_id);
             }
-            // IsFinished compares native FPoints, including their tolerance.
-            // Rounding the lifetime up to whole ticks leaves e.g. 1.3 seconds
-            // one update too long (26 deltas are only 20 raw short).
+            // Expiration uses tolerant Q32.32 comparison; rounding lifetimes
+            // up to whole ticks would run e.g. 1.3 s one update too long.
             if creator.summon.finish_time_q32.is_some_and(|finish| {
                 fpoint_greater_or_equal(
                     i64::try_from(creator.updates)
@@ -446,15 +426,9 @@ impl Simulation {
         Ok(())
     }
 
-    /// `SupportUnitProvider.DisableEffect` and `EnableEffect`
-    /// (`SupportUnitSystem.Disable`, `Enable`, `TeamSupportUnitManager`):
-    /// each of the owner's lines that a switched technology hands it
-    /// (`TeamSupportUnitManager.Disable` finds it by its owner and its
-    /// source) disabled or enabled.
-    /// Disabled, `SupportUnitCreator.Update` counts its life and its interval
-    /// on but makes nothing, and `PreCalculate` finds no batch due; enabled,
-    /// a line whose interval ran out meanwhile makes its batch on its next
-    /// update.
+    /// Disables or re-enables a unit's production lines owned by a switched
+    /// technology. While disabled, timers continue advancing without spawning;
+    /// once re-enabled, a line whose interval elapsed spawns on its next tick.
     pub(in crate::fight) fn switch_production(&mut self, owner: u64, on: bool) {
         let switched = self.actors[&owner]
             .placement
@@ -476,11 +450,9 @@ impl Simulation {
         }
     }
 
-    /// `SupportUnitProvider.Active` (`SupportUnitSystem.Enable`) as a unit's
-    /// effects are activated: each of its lines enabled, a support skill's
-    /// as well as an item's. A unit that arrives from a flank makes its first
-    /// batch on its lines' next update, its interval having run out on the
-    /// way: a Tarantula with Spider Mine lays two mines as it arrives.
+    /// Re-enables all production lines on a unit when its effects activate
+    /// (for example upon flank arrival, allowing intervals elapsed in transit
+    /// to spawn on the next update).
     pub(in crate::fight) fn activate_production(&mut self, owner: u64) {
         for creator in &mut self.support.lines {
             if creator.owner == Some(owner) {
@@ -489,9 +461,8 @@ impl Simulation {
         }
     }
 
-    /// `FightSupportSkill.Disable` and `Enable` of a technology's support
-    /// skill: its line's creator (`supportUnitCreator`) is disabled and
-    /// enabled with it, and counts on but makes nothing meanwhile.
+    /// Disables or re-enables the creator gated by a unit's support skill;
+    /// while disabled its timers keep running without spawning.
     pub(in crate::fight) fn switch_support_skill_line(
         &mut self,
         owner: u64,
@@ -508,7 +479,7 @@ impl Simulation {
         }
     }
 
-    /// The `SupportUnitCreator.intervalTimeCounter` of the unit's permanent lines.
+    /// Returns the elapsed interval counters of the unit's permanent lines.
     pub(in crate::fight) fn production_line_states(
         &self,
         unit_id: u64,
@@ -544,9 +515,9 @@ impl Simulation {
         lines
     }
 
-    /// `SupportUnitCreator.RemoveMech`, registered with `FightMech.OnMechDead`.
-    /// Support updates before that callback, so a child whose life reached zero
-    /// still occupies its production slot for this tick.
+    /// Releases a dead child's production slot on death notification. Support
+    /// creators update before death listeners run, so a child dying this tick
+    /// still occupies its slot during this tick's spawn check.
     pub(in crate::fight) fn remove_produced_mech(&mut self, unit_id: u64) {
         for creator in self
             .support
@@ -564,11 +535,10 @@ impl Simulation {
         creator.made.len()
     }
 
-    /// `SupportSkillStartAttackChecker.Check` of a unit's support skill: no
-    /// preemptive skill runs, its line's next update makes a batch
-    /// (`SupportUnitCreator.PreCalculate`), and the main skill is at rest,
-    /// which unlocks the line and starts the skill; a batch due while the main
-    /// skill is not at rest locks the line instead.
+    /// Checks whether a unit's support skill can start: requires no active
+    /// preemptive skill, a batch due on the next update, and an idle main
+    /// skill (locking the creator if a batch is due while the main skill is
+    /// busy).
     pub(in crate::fight) fn support_gate(&mut self, actor_id: u64) -> bool {
         let actor = &self.actors[&actor_id];
         if actor.skills.running_preemptive.is_some() || actor.skills.preemptive_active {
@@ -599,10 +569,9 @@ impl Simulation {
         at_rest
     }
 
-    /// `SummonSystem.CreateMech` for one summon: scattered by two draws of
-    /// its side's stream when the skill summons several, then
-    /// `DoCreateMech`, whose `FightMech` draws its skills' first intervals,
-    /// and `CreateMechDelay`, which keeps it out of the fight for a second.
+    /// Spawns one summoned unit: scatters its position when needed, initializes
+    /// its skills' initial intervals, and either joins it immediately or queues
+    /// its appear delay.
     #[allow(clippy::too_many_lines)]
     fn create_summon(
         &mut self,
@@ -610,8 +579,8 @@ impl Simulation {
         tick: u64,
         events: &mut Vec<Event>,
     ) -> Result<u64> {
-        // SpecialSupportUnitData.GetTeamController asks its owner now,
-        // independently of the manager that still holds this creator.
+        // Ownership resolves to the owner's current team even if the creator
+        // remains registered under the original team manager.
         let team = creator
             .owner
             .map_or(creator.team, |owner| self.actors[&owner].placement.team);
@@ -685,15 +654,13 @@ impl Simulation {
                 position,
             },
         ));
-        // `SummonSystem.DoCreateMech` makes its agent with it
-        // (`MotionController.ActiveMoveFunction`); one that comes out has
-        // none until it joins.
+        // Immediate spawns register their RVO agent on creation; delayed
+        // spawns attached to an owner wait until they join.
         if coming_out.is_none() {
             self.rvo.added_units.push(unit_id);
         }
-        // `SummonSystem.DoCreateMech`: a summon that takes no time to appear
-        // joins at once (`AddMech`) rather than by `CreateMechDelay`, its
-        // skills' first intervals drawn before the next make's scatter.
+        // Zero-delay summons join immediately rather than entering the delay
+        // queue, drawing their initial skill intervals before the next scatter.
         if creator.appear_ticks == 0 {
             self.let_in(actor, creator.summon.drop_damage, events)?;
             // It joins after this tick's updates, as a dying unit's summon
@@ -704,10 +671,9 @@ impl Simulation {
                 .skills
                 .hold_attack_clocks();
         } else {
-            // FightController.CreateMech adds the active unit to both trees
-            // before CreateMechDelay calls FightTeam.DeactiveMech. Removing
-            // it preserves any split and the old elements' redistributed
-            // order, even though the summon is absent until it joins.
+            // Insert then remove on the quadtrees for delayed summons so any
+            // node splits and element ordering match immediate insertion
+            // followed by deactivation.
             for trees in [&mut self.target_quadtrees, &mut self.mech_quadtrees] {
                 let tree = trees.entry(team).or_insert_with(TargetActorQuadtree::new);
                 let candidate = FightActorRef::Unit(unit_id);
@@ -730,8 +696,7 @@ impl Simulation {
     /// of its owner, where it will stand.
     fn made_at(&mut self, creator: &Creator) -> Result<(i64, i64, Option<i64>, Option<ComingOut>)> {
         match creator.owner {
-            // `SummonSystem.CreateMechDelaySetPos` makes it where the owner
-            // stands (`SupportUnitData.GetPosition`).
+            // Place an owner-adjusted summon initially at the owner's position.
             Some(owner) if creator.comes_out => {
                 let owner_actor = &self.actors[&owner];
                 let (x, z, facing) = (
@@ -755,8 +720,8 @@ impl Simulation {
         }
     }
 
-    /// UnitPositionDatas.GetPosition wraps its carried index, then advances it.
-    /// The data source returns one config-owned object, shared across creators.
+    /// Returns the next spawn offset from a shared config-owned cursor,
+    /// wrapping and advancing it.
     fn next_production_position(&mut self, creator: &Creator) -> Result<(i64, i64)> {
         if creator.offsets.is_empty() {
             return Ok((0, 0));
@@ -773,10 +738,9 @@ impl Simulation {
         Ok(position)
     }
 
-    /// A make that comes out of its owner: its offset, the row's next
-    /// position in whole metres (`Vector2Int`), and two draws of its side's
-    /// stream of up to a metre each way, a hundredth a step, x then z, made
-    /// as it is (`SummonSystem.CreateMechDelaySetPos`).
+    /// Computes an owner-adjusted summon's local offset: the next integer
+    /// metre offset plus two hundredth-metre scatter draws (x then z) of up to
+    /// one metre each way.
     fn come_out(&mut self, creator: &Creator, owner: u64) -> Result<ComingOut> {
         let (right, forward) = self.next_production_position(creator)?;
         let mut drawn = [0_i64; 2];
@@ -790,15 +754,13 @@ impl Simulation {
         })
     }
 
-    /// Where a summon stands once scattered: a line of one position that may
-    /// keep two alive by up to a metre (`SummonSystem.CreateMech` with
-    /// `positionDatas`), and a creator with a random range within its whole
-    /// metres, each two draws of its side's stream, x first.
+    /// Applies position scatter for a summon: a single-offset line with
+    /// capacity >= 2 scatters by up to 1 m (hundredths, x then z); a creator
+    /// with a random range scatters within its integer metres (x then z).
     fn scatter(&mut self, creator: &Creator, x_q32: &mut i64, z_q32: &mut i64) -> Result<()> {
         let team = creator.team;
-        // A line of one position that may keep two alive scatters each make
-        // by up to a metre, a draw a hundredth of a metre each way, x first
-        // (`SummonSystem.CreateMech` with `positionDatas`).
+        // A single-offset line with capacity >= 2 scatters each spawn by up to
+        // one metre in hundredth-metre steps, x then z.
         if creator.owner.is_some() && creator.offsets.len() == 1 && creator.max_alive >= 2 {
             for axis in [&mut *x_q32, &mut *z_q32] {
                 let draw = self.side_random(team)?.next_in_range(100);
@@ -816,22 +778,19 @@ impl Simulation {
         Ok(())
     }
 
-    /// Where a production line's make stands, and which way it faces:
-    /// `SummonSystem.CreateMech` turns its offset, `UnitPositionDatas.
-    /// GetPosition`'s next, by `FQuaternion.AngleAxis` of its owner's facing
-    /// about the vertical, adds it to where the owner stands, and faces it as
-    /// the owner faces.
+    /// Computes world position and facing for a production-line spawn by
+    /// rotating its local offset around the vertical axis by the owner's
+    /// facing and translating from the owner's position.
     fn production_position(&mut self, creator: &Creator, owner: u64) -> Result<(i64, i64, i64)> {
         let (right, forward) = self.next_production_position(creator)?;
-        // Update checked SpecialSupportUnitData.IsAvaliable before this batch;
-        // GetPosition then uses the living owner's position and facing.
+        // Availability was checked before this batch; use the living owner's
+        // position and facing.
         let Some(owner_actor) = self.actors.get(&owner) else {
             return Err(Error::new(format!(
                 "unit {owner}'s production line has no owner in the fight"
             )));
         };
-        // A line of no positions makes where its owner stands
-        // (`SpecialSupportUnitData.GetPosition`).
+        // A line with no configured offsets spawns at the owner's position.
 
         let facing = if creator.body_frame {
             owner_actor
@@ -848,11 +807,8 @@ impl Simulation {
         ))
     }
 
-    /// A dead unit's production lines go as `DeadEffectSystem` calls its
-    /// `OnDead`: `FightEffectSystem.DeactiveEffect` takes its effects off, and
-    /// its support skill's line leaves its side's creators
-    /// (`SupportUnitSystem.RemoveSkillOwner`). A Tarantula's Spider Mine line
-    /// makes nothing after it dies; the mines it made stay.
+    /// Removes a dead unit's production lines when death effects deactivate
+    /// its providers; already spawned children remain alive.
     pub(in crate::fight) fn drop_dead_owners_lines(&mut self) {
         let actors = &self.actors;
         self.support.lines.retain(|creator| {
@@ -862,28 +818,22 @@ impl Simulation {
         });
     }
 
-    /// `SummonSystem.RemoveMech`, which a summon's `OnMechDead` raises as
-    /// `DeadEffectSystem` calls its `OnDead`: a summon that died this tick is
-    /// destroyed (`FightController.DestroyMech`), and
-    /// `FightEffectSystem.ClearEffect` takes away what its side's officers,
-    /// technologies and Energy Tower skills wrote onto it. A shot it fired
-    /// that lands later strikes without them. A deployed unit is no summon,
-    /// and keeps them.
-    /// This listener runs before a struck unit's wreckage-recovery listener,
-    /// so recovery reads the maximum life after these sources were removed.
+    /// Clears team effect modifiers (officers, technologies, tower skills)
+    /// from a dying summon, so in-flight projectiles from that summon land
+    /// without them. Deployed units keep their modifiers. Runs before
+    /// wreckage-recovery listeners so recovery reads the post-clear max life.
     pub(in crate::fight) fn clear_dead_summon(&mut self, unit_id: u64) -> Result<()> {
         let actor = self
             .actors
             .get_mut(&unit_id)
             .expect("actor identity is stable");
         if actor.summoned && !actor.alive() {
-            // RemoveEffect withdraws the unit's data, not the team's source
-            // loadout: SummonSystem.RebirthMech calls AddEffect again.
+            // Clearing effects removes only this unit's applied data, leaving
+            // team sources intact so a rebirth can re-apply them.
             actor.cleared_summon_effects = Some(Box::new(actor.placement.effects.clone()));
             for (channel, entry) in std::mem::take(&mut actor.placement.effects.corrections) {
-                // SupportUnitCreator.CreateMech adds its own modifyData;
-                // FightEffectSystem.ClearEffect removes only the side's
-                // effect manager's sources, not this creator's modifier.
+                // Clearing side effect sources preserves any creator-applied
+                // modifier on the summon.
                 if entry.source == crate::modifier::MAKE_SOURCE {
                     actor.placement.effects.corrections.push((channel, entry));
                     continue;
@@ -898,9 +848,9 @@ impl Simulation {
         Ok(())
     }
 
-    /// `SummonSystem.AddMechDelay` for every summon whose timer is up, in
-    /// creation order among the due timers: an air drop's damage, then
-    /// `FightTeam.ActiveMech`, which puts it in its side's trees.
+    /// Activates delayed summons whose appear timer has expired, in creation
+    /// order, applying air-drop damage and inserting each into its side's
+    /// spatial quadtrees.
     pub(in crate::fight) fn join_summon(
         &mut self,
         timer: u64,
@@ -929,7 +879,7 @@ impl Simulation {
         }
         let unit_id = actor.placement.unit_id;
         self.let_in(actor, drop_damage, events)?;
-        // FightCoreSystem retains its previous isFightOver through TeamUpdate.
+        // Fight-over status persists through the team update phase.
         if self.ending.stop_step.is_some() {
             self.actors
                 .get_mut(&unit_id)
@@ -940,11 +890,9 @@ impl Simulation {
         Ok(false)
     }
 
-    /// `SummonSystem.AddMechDelay` with `isPositionAdjust`: a make that comes
-    /// out of its owner gets its agent (`MotionController.ActiveMoveFunction`)
-    /// and stands at its offset turned by `FQuaternion.AngleAxis` of the
-    /// owner's facing about the vertical, from where the owner stands, facing
-    /// as it faces (`FightMech.UpdatePositionAndRotation`).
+    /// Finalizes an owner-adjusted delayed summon upon arrival: registers its
+    /// RVO agent, rotates its local offset by the owner's current facing, and
+    /// sets its world position and rotation.
     fn take_place(&mut self, actor: &mut Actor, coming_out: ComingOut) -> Result<()> {
         let owner = self
             .actors
@@ -964,9 +912,8 @@ impl Simulation {
         Ok(())
     }
 
-    /// `SummonSystem.AddMech`: the summon joins its side, an air-dropped one
-    /// deals its drop, and `FightTeam.ActiveMech` puts it in its side's
-    /// trees.
+    /// Activates a summon on its side, dealing air-drop damage if applicable
+    /// and registering it in its side's quadtrees.
     fn let_in(&mut self, actor: Actor, drop_damage: bool, events: &mut Vec<Event>) -> Result<()> {
         let unit_id = actor.placement.unit_id;
         self.join(actor)?;
@@ -982,9 +929,7 @@ impl Simulation {
     fn join(&mut self, mut actor: Actor) -> Result<()> {
         actor.created = true;
         let unit_id = actor.placement.unit_id;
-        // `SupportUnitProvider.AddEffect` as its effects are added: a
-        // creator of each line it runs of its own, after its side's others
-        // (`SupportUnitSystem.AddSkillOwner`).
+        // Register any production lines carried by the newly active summon.
         let lines = actor
             .placement
             .productions
@@ -994,7 +939,7 @@ impl Simulation {
         self.support.lines.extend(lines);
         self.actors.insert(unit_id, actor);
         self.active_actors.push(FightActorRef::Unit(unit_id));
-        // `FightEffectSystem` activates its effects as it joins.
+        // Activate the summon's effects as it joins the battlefield.
         self.active_effect(unit_id)?;
         self.draw_owner_first_intervals(FightActorRef::Unit(unit_id))
     }
@@ -1012,16 +957,10 @@ impl Simulation {
         }
     }
 
-    /// `BuffManager.OnMechDead` of one unit that died running a
-    /// buff that summons, as `DeadEffectSystem` calls its `OnDead`, and each
-    /// such buff's `IBEC_DeadSummon.OnMechDead`: a unit a buff itself summoned
-    /// (`MechCreateType.ParasiticalSummon`) summons nothing, nor one of
-    /// another domain than the summon. The buff's source summons
-    /// `Max(1, (dead radius / summon radius) ^ 1.5)` units of its type
-    /// (`DEAD_FACTOR`), the whole part, where the dead unit stood, scattered
-    /// within its radius, each joining its side at once. A Marksman killed
-    /// under Replicate leaves 7 Crawlers, four to the 1.5 being 7.99999998.
-    ///
+    /// Triggers death-summon buffs on a dying unit. Parasitic summons and
+    /// mismatched domains do not summon. Each qualifying buff spawns
+    /// `floor(max(1, (dead_radius / summon_radius)^1.5))` level-1 units
+    /// scattered within the dead unit's radius, joining immediately.
     pub(in crate::fight) fn summon_from_the_dead(&mut self, dead_id: u64) -> Result<()> {
         let dead = &self.actors[&dead_id];
         let summons = if dead.parasitic {
@@ -1057,8 +996,8 @@ impl Simulation {
         }
     }
 
-    /// One `IBEC_DeadSummon.OnMechDead`: `SummonSystem.CreateMech` of the
-    /// parent's side, each summon at `CardLevel.Level1`, scattered by two draws of that side's stream.
+    /// Executes one death-summon buff under the source's side at level 1,
+    /// scattered by two draws of that side's RNG stream.
     fn summon_where_dead(
         &mut self,
         dead_id: u64,
@@ -1094,7 +1033,7 @@ impl Simulation {
         }
         let radius_q32 = space_to_q32(dead.rules.collision_radius());
         let ratio = q32_div(radius_q32, space_to_q32(made.rules.collision_radius()));
-        let count = (fpcs_pow_fastest(ratio, DEAD_FACTOR) >> 32).max(1);
+        let count = (q32_pow(ratio, DEAD_FACTOR) >> 32).max(1);
         self.summon_around(
             dead_id,
             (team, &made),
@@ -1108,10 +1047,9 @@ impl Simulation {
         )
     }
 
-    /// One `DeadSummonController.PerformDeadEffect`: `SummonSystem.CreateMech`
-    /// of the dead unit's side, as many of the technology's unit type as it
-    /// says, at the first level or the dead unit's, facing as the dead unit
-    /// faced, scattered within its radius.
+    /// Executes a technology death-summon effect under the dead unit's side,
+    /// at level 1 or the dead unit's level, inheriting the dead unit's facing
+    /// and scattered within its radius.
     pub(in crate::fight) fn summon_by_technology(
         &mut self,
         dead_id: u64,
@@ -1141,11 +1079,10 @@ impl Simulation {
         )
     }
 
-    /// `SummonSystem.CreateMech` of `count` summons about where a unit died,
-    /// each moved within the whole metres of its radius by two draws of its
-    /// side's stream, x then z, and joining its side at once. One a buff
-    /// summons is parasitic (`MechCreateType.ParasiticalSummon`) and faces its
-    /// side's way; one a technology summons faces as the dead unit faced.
+    /// Spawns `count` death summons around a dead unit, scattered within its
+    /// integer radius by two RNG draws (x then z) and joining immediately.
+    /// Buff-driven summons are marked parasitic and face their side's default
+    /// direction; technology-driven summons inherit the dead unit's facing.
     fn summon_around(
         &mut self,
         dead_id: u64,
@@ -1185,8 +1122,8 @@ impl Simulation {
         Ok(())
     }
 
-    /// `FightController.CreateMech` of a parasitic summon: its side's
-    /// placement for its type, without a native formation.
+    /// Constructs a parasitic summon's unit placement without a native
+    /// formation.
     fn make_parasite(
         &mut self,
         made: &crate::layout::DeathSummon,
@@ -1208,11 +1145,9 @@ impl Simulation {
         actor.summoned = true;
         actor.parasitic = true;
         self.rvo.added_units.push(unit_id);
-        // Its agent is made with it, so the first tree built after reads its
-        // position as zero, as any new agent's, and it reaches its first
-        // solve with no speed until `Move`, on the update before a solve,
-        // hands it one: a Rhino's Crawlers, made on a tick that solves, and a
-        // Marksman's, made on the tick before one, first move two solves on.
+        // Register its RVO agent immediately; the next KD-tree build sees its
+        // initial position as zero and it remains stationary until its first
+        // movement tick preceding an RVO solve assigns velocity.
         actor.motion.rvo_new_agent = true;
         actor.motion.next_max_speed_q32 = 0;
         actor.target_query_alive = false;
@@ -1235,11 +1170,10 @@ impl Simulation {
         actor
     }
 
-    /// `SupportUnitCreator.PerformAirDropDamage`: `SupportUnitDamageProvider`
-    /// deals the summon's life to everything of either side whose edge its
-    /// own radius covers, with no owner, and the summon then loses what they
-    /// lost, as `FightCalculator.CalculateHitActorDamage` takes it: no rate
-    /// on damage taken, and never more than it has.
+    /// Deals air-drop impact damage equal to the summon's current life to
+    /// every unit of either side within its edge, without a source attacker,
+    /// then deducts the total damage dealt (capped at current life) directly
+    /// from the summon without damage-taken rates.
     fn drop_damage(&mut self, unit_id: u64, events: &mut Vec<Event>) -> Result<()> {
         let actor = &self.actors[&unit_id];
         let team = actor.placement.team;
@@ -1275,9 +1209,8 @@ impl Simulation {
             .actors
             .get_mut(&unit_id)
             .expect("the summon was just let in");
-        // `FightActor.ReduceLife` of a direct hit with no attacker, under the
-        // summon's side (`isDirectHit`, `sourceTeam`): no shield, rate or
-        // `OnHitted` comes between.
+        // Direct self-damage bypasses shields, damage-taken rates, and hit
+        // callbacks.
         let lost = total.min(actor.life);
         actor.life -= lost;
         if lost > 0 {
@@ -1291,9 +1224,7 @@ impl Simulation {
         if lost > 0 {
             self.on_life_change(unit_id, events)?;
         }
-        // A summon its own drop kills dies as any unit does
-        // (`DeadEffectSystem.OnActorDead`), credited to no one: it has had
-        // no attacker.
+        // A summon killed by its own air drop dies without killer credit.
         let unit = FightActorRef::Unit(unit_id);
         if death.is_some() {
             self.on_actor_dead(unit_id);
@@ -1320,11 +1251,8 @@ impl Simulation {
     }
 }
 
-/// `FQuaternion.AngleAxis(angle, axis) * (x, 0, z)` about `FVector3.up`
-/// (`axis_y` one) or `down` (minus one), in the build's fixed point: the
-/// half angle's `SinFastest` times the axis is the quaternion's `y`, a
-/// quarter turn on its `w`, and `FQuaternion.Transform` expands the product
-/// term by term.
+/// Rotates `(x, 0, z)` by `angle` around `+Y` (`axis_y = 1`) or `-Y` (`-1`)
+/// in Q32.32 fixed-point via half-angle quaternion expansion.
 pub(in crate::fight) fn turn_about_vertical(
     angle_q32: i64,
     axis_y: i64,
@@ -1332,8 +1260,8 @@ pub(in crate::fight) fn turn_about_vertical(
     z: i64,
 ) -> (i64, i64) {
     let half = q32_div(q32_mul(angle_q32, DEG_TO_RAD), 2 << 32);
-    let qy = q32_mul(axis_y, fpcs_sin_fastest(half));
-    let w = fpcs_sin_fastest(half.saturating_add(QUARTER_TURN));
+    let qy = q32_mul(axis_y, q32_sin(half));
+    let w = q32_sin(half.saturating_add(QUARTER_TURN));
     let y2 = qy.saturating_mul(2);
     let yy = q32_mul(qy, y2);
     let wy = q32_mul(w, y2);
@@ -1344,9 +1272,8 @@ pub(in crate::fight) fn turn_about_vertical(
     )
 }
 
-/// A draw in hundredths of a metre as `FPoint` raw metres, `draw / 100` in
-/// `FPoint` division, which rounds to the nearest: a scatter of 0.34 is a
-/// raw unit above the truncated quotient, and one of -5.56 a raw unit below.
+/// Converts an integer draw in hundredths of a metre to Q32.32 metres via
+/// nearest-rounding Q32.32 division (`draw / 100`).
 fn hundredths(draw: i32) -> i64 {
     let scaled = i64::from(draw) << 32;
     let half = if scaled < 0 { -50 } else { 50 };

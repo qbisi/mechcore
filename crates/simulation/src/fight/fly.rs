@@ -1,37 +1,29 @@
-//! `FlyTechEffectProvider`: a unit a technology takes into the air or brings
-//! to the ground.
+//! Domain-toggling modifier (ground-to-air or air-to-ground transition).
 //!
-//! A `FlyTech` turns its unit's domain: one whose type is on the ground
-//! flies, one whose type flies lands (`FlyTechData.PreProcess`,
-//! `GetUnitStateType`). Its provider sets the unit's `FightMech.isFly` as
-//! its effects are activated, as the fight starts or as it lands, joins or
-//! rises again (`DoActive`, `DoEnableOutOfFight`, `FightMech.SetTechFly`),
-//! and sets it back as they are deactivated, as it dies (`DoDeactive`,
-//! `DoDisableOutOfFight`). Every part of the fight that asks whether the
-//! unit flies asks `FightMech.IsFly`: its search and the searches that find
-//! it, its agent's layer and height (`RVOControllerFixed.RefreshMainLayer`),
-//! its height where it stands (`FightMech.SetPosition`), what a splash or a
-//! terrain reaches of it. Switched off with its technologies, it takes its
-//! type's domain back once its row's `landingDuration` has passed
-//! (`DisableEffect`, `DoDisableInFight`, a `GRTimerManager` timer whose
-//! callback lands or flies it, `LandingCallBack`, `FlyUpCallBack`);
-//! switched on after the body has reverted, it takes the technology's domain
-//! at once and replaces its timer with a callback to that same domain
-//! (`EnableEffect`, `DoEnableInFight`, `TryStopByObject`). Deactivation does
-//! not stop either callback, which can change even a dead unit's domain.
-//! `docs/rules/technology_effects.md` states the rule.
+//! When active, the modifier flips a unit's effective domain relative to its
+//! base unit configuration (`Ground` <-> `Air`). Activating effects at battle
+//! start, arrival, spawn, or revival switches both conditional domain modifiers
+//! and the unit's physical domain immediately; deactivating on death reverts
+//! both immediately.
+//!
+//! Switching technologies off mid-battle schedules a timer of `landing_q32`
+//! duration before reverting the physical domain; switching back on while
+//! reverted applies the flipped domain immediately and replaces the timer with
+//! a callback targeting that same domain. Deactivation on death does not cancel
+//! an already scheduled timer callback, so a pending transition callback may
+//! still update a dead unit's physical domain.
 
 use super::*;
 use crate::data::Index;
 
 impl Actor {
-    /// `IMechData.IsFly`: whether the unit's type flies.
+    /// Whether this unit's base configuration is airborne.
     fn type_flies(&self) -> bool {
         self.rules.domain == UnitDomain::Air
     }
 
-    /// `FightMech.SetTechFly`: the unit physically flies or stands on the
-    /// ground, independently of the source's unit-state data.
+    /// Updates the unit's physical domain (and placed height/layer domain)
+    /// independently of its conditional modifier domain.
     fn set_tech_fly(&mut self, fly: bool) {
         let before = self.domain;
         self.domain = if fly {
@@ -42,14 +34,13 @@ impl Actor {
         if before == self.domain {
             return;
         }
-        // `SetTechFly` refreshes the agent's layer and then calls
-        // `SetPosition` with the current position, applying the new height now.
+        // Refreshing physical domain updates height/layer immediately.
         self.placed_domain = self.domain;
     }
 
-    /// `FightEffectMananger.RefreshOtherEffect`: adding or removing a
-    /// `FlyTech` unit-state source changes conditional data immediately,
-    /// even while the body's landing or flight timer is still pending.
+    /// Updates domain-conditional stat overlays immediately when the domain
+    /// modifier toggles, even if a physical landing/takeoff timer is still
+    /// pending.
     pub(in crate::fight) fn refresh_domain_effects(&mut self, on: bool, step: u64) {
         let domain = if on {
             match self.rules.domain {
@@ -87,9 +78,9 @@ impl Actor {
 }
 
 impl Simulation {
-    /// `FlyTechEffectProvider.DoActive` of every unit the fight starts with
-    /// on the ground (`FightEffectSystem.OnEnterFight`): a travelling unit
-    /// keeps its type's domain until it lands ([`Self::add_fly_unit`]).
+    /// Activates domain-toggle modifiers at battle start for all non-travelling
+    /// units; travelling units retain their base domain until arrival
+    /// ([`Self::add_fly_unit`]).
     pub(in crate::fight) fn enter_fly_fight(&mut self) {
         let held = self
             .actors
@@ -102,8 +93,8 @@ impl Simulation {
         }
     }
 
-    /// `FlyTechEffectProvider.DoActive` (`DoEnableOutOfFight`): the unit
-    /// takes the domain its technology gives it, at once.
+    /// Immediately activates the unit's domain-toggle modifier on spawn,
+    /// arrival, or revival.
     pub(in crate::fight) fn add_fly_unit(&mut self, unit: u64) {
         let actor = self
             .actors
@@ -116,9 +107,8 @@ impl Simulation {
         }
     }
 
-    /// `FlyTechEffectProvider.DoDeactive` (`DoDisableOutOfFight`), as the
-    /// unit dies: it takes its type's domain back at once. A callback already
-    /// registered by enabling or disabling the technology remains scheduled.
+    /// Immediately reverts the unit's domain on death without cancelling any
+    /// already scheduled transition timer.
     pub(in crate::fight) fn remove_fly_unit(&mut self, unit: u64) {
         let actor = self
             .actors
@@ -131,15 +121,11 @@ impl Simulation {
         }
     }
 
-    /// `FlyTechEffectProvider.EnableEffect` and `DisableEffect`. Each does
-    /// nothing while the unit stands in the domain it would take
-    /// (`mechData.IsFly() == IsFly()` for one, the opposite for the other).
-    /// Off, a timer of the row's landing duration is started, its last one
-    /// stopped, whose callback gives it its type's domain back
-    /// (`DoDisableInFight`); on, it takes the technology's domain at once
-    /// and replaces the timer with a callback to that same domain
-    /// (`DoEnableInFight`). Usually that callback finds nothing to do, but
-    /// deactivation can change the domain before it runs, even after death.
+    /// Handles enabling or disabling the domain-toggle technology mid-battle.
+    /// Does nothing if the physical domain already matches the requested state.
+    /// Disabling schedules a timer of `landing_q32` to revert the physical
+    /// domain; re-enabling applies the flipped domain immediately and replaces
+    /// the timer with a callback targeting that same domain.
     pub(in crate::fight) fn switch_fly(&mut self, unit: u64, on: bool) {
         let step_now = self.step_now;
         let actor = self
@@ -167,10 +153,8 @@ impl Simulation {
         }
     }
 
-    /// The `GRTimerManager` timers due on this step: each unit whose
-    /// technology was switched lands or flies up (`LandingCallBack`,
-    /// `FlyUpCallBack`) if its current domain differs from the callback's.
-    /// Neither callback checks whether the unit is alive.
+    /// Executes a scheduled domain-transition timer when due on `step` without
+    /// checking whether the unit is still alive.
     pub(in crate::fight) fn finish_fly_transition(&mut self, unit: u64, step: u64) -> bool {
         let actor = self
             .actors

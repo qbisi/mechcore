@@ -1,8 +1,8 @@
-//! `GRTimerManager`: callbacks share registration order across their owners.
+//! Deterministic callback timer queue preserving registration order across owners.
 
 use super::*;
 
-/// The callbacks whose timers the simulator implements.
+/// Callback variants scheduled through the shared timer queue.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::fight) enum Callback {
     Summon,
@@ -13,8 +13,8 @@ pub(in crate::fight) enum Callback {
     Melee(u64),
 }
 
-/// `activeTimers`, ordered as `AddTimer` appends them. Each owner retains its
-/// timer's counters; the manager decides which callback observes the world first.
+/// Active callbacks ordered strictly by monotonic registration sequence. Each
+/// owner retains its own counters while the queue determines execution order.
 #[derive(Default)]
 pub(in crate::fight) struct Timers {
     next: u64,
@@ -22,22 +22,22 @@ pub(in crate::fight) struct Timers {
 }
 
 impl Timers {
-    /// `GRTimerManager.AddTimer`.
+    /// Registers a new callback at the end of the active timer queue.
     pub(in crate::fight) fn start(&mut self, callback: Callback) -> u64 {
         self.next += 1;
         self.active.insert(self.next, callback);
         self.next
     }
 
-    /// `TryStopByObject` for callbacks whose owner has only one active timer.
+    /// Removes all active timer entries matching `callback`.
     pub(in crate::fight) fn stop(&mut self, callback: Callback) {
         self.active.retain(|_, running| *running != callback);
     }
 }
 
 impl Simulation {
-    /// `GRTimerManager.Update`: a timer appended by a callback is updated on
-    /// this tick too; a stopped timer is absent when its turn would arrive.
+    /// Steps active timers in registration order. A timer registered during a
+    /// callback also executes on the same tick; a stopped timer is skipped.
     pub(in crate::fight) fn update_timers(
         &mut self,
         step: u64,

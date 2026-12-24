@@ -1,31 +1,26 @@
-//! `InterceptSystem`: an interceptor takes enemy projectiles out of the air.
+//! Anti-missile interception system for interceptor buildings and unit
+//! interception technologies.
 //!
-//! `InterceptEffectBase` is what an interceptor does, and an
-//! `InterceptCtr_Group` of them is what a side's `TeamInterceptSourceManager`
-//! keeps for one owner: an interceptor building's one, or the interceptors a
-//! unit's interception technology makes it, which stand where the unit
-//! stands. Each projectile that can be intercepted keeps the interceptors it
-//! is in reach of up to date as it moves (`ProjectileController.
-//! GetInInterceptSources`), and each interceptor keeps the projectiles in its
-//! reach in the order they came into it. `InterceptSystem` updates after
-//! `ProjectileSystem`, so an interceptor sees the tick's moves.
+//! Interceptors are grouped by owner (either a stationary interceptor building
+//! or a unit's weapon set). Each interceptible projectile updates its
+//! in-reach interceptor set after moving, and each interceptor records in-reach
+//! projectiles in arrival order. Interceptors step after projectiles each tick.
 //!
-//! An idle interceptor locks the nearest projectile in its reach that the
-//! attack already locked on it cannot finish, and prepares: it draws once
-//! from its side's stream whether the attack will hit. When it has prepared,
-//! a hit takes its attack off the projectile's life, and the attack falls. It
-//! then resets and is idle again. An interceptor idle with nothing to lock
-//! gives its attack back a little at a time. A projectile whose life is gone
-//! is removed as intercepted on the spot. A preemptive unit's interceptor
-//! locks its unit's main skill while it prepares and resets, and lets it go
-//! idle as it does. `docs/rules/contraptions.md` states the rule for a
-//! building, and `docs/rules/technology_effects.md` for a unit.
+//! An idle interceptor locks the nearest in-reach projectile whose remaining
+//! life is not yet covered by already-locked interceptors, enters preparation,
+//! and rolls hit probability against its side's RNG stream. Once prepared, a
+//! hit subtracts its current attack from the projectile's life, degrades its
+//! attack down to its floor, and transitions to resetting before returning to
+//! idle. Idle interceptors with no target gradually recover attack after a
+//! cooling delay. Projectiles reduced to zero life are removed immediately as
+//! intercepted. Preemptive unit interceptors lock the unit's main skill while
+//! preparing and resetting.
 
 use super::*;
 use crate::layout::{Interception, InterceptorBuilding};
 use crate::modifier::UnitInterception;
 
-/// `InterceptEffectBase.InterceptState`.
+/// State machine phase of a single interceptor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::fight) enum InterceptState {
     Idle,
@@ -33,9 +28,8 @@ pub(in crate::fight) enum InterceptState {
     Resetting,
 }
 
-/// Whose an interceptor is: an `InterceptEffect_FightInterceptor` stands
-/// where its building does, and an `InterceptEffect_FightMech_Preemptive` or
-/// `_NoPreemptive` where its unit does, on the unit's side.
+/// Owner of an interceptor: either a stationary building or a unit (optionally
+/// preempting its main skill while active).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::fight) enum InterceptorOwner {
     Building {
@@ -50,7 +44,7 @@ pub(in crate::fight) enum InterceptorOwner {
     },
 }
 
-/// One interceptor's `InterceptEffectBase`.
+/// Runtime state of one interceptor weapon or building.
 #[derive(Debug, Clone)]
 #[allow(
     clippy::struct_excessive_bools,
@@ -58,20 +52,20 @@ pub(in crate::fight) enum InterceptorOwner {
 )]
 pub(in crate::fight) struct Interceptor {
     pub(in crate::fight) deployment_index: Option<i32>,
-    /// What names it in a projectile's lists.
+    /// Unique registration key referenced by projectile in-reach lists.
     key: u64,
     pub(in crate::fight) owner: InterceptorOwner,
     interception: Interception,
-    /// The manager that discovers this group: its origin on activation,
-    /// changed only by an `OnChangeTeam` callback subscribed after activation.
+    /// Team currently responsible for projectile discovery: starts as the
+    /// owner's origin team and updates only on post-activation team changes.
     discovery_team: u32,
-    /// `isEnable`.
+    /// Whether this interceptor is enabled (false while disabled by EMP/tech disable).
     enabled: bool,
-    /// Whether its group has left its side's `interceptControllerRecords`
-    /// (`TeamInterceptSourceManager.DoRemove`): it updates no more and no
-    /// projectile joins it, and what it holds stays as it was.
+    /// Whether this interceptor has been removed from active team records:
+    /// it no longer updates or accepts new projectiles, while retaining any
+    /// existing target lock for lock-damage accounting.
     removed: bool,
-    /// The projectiles in reach, in the order they came into it.
+    /// Projectiles currently in reach, in arrival order.
     in_reach: Vec<u64>,
     target: Option<u64>,
     state: InterceptState,
@@ -83,8 +77,7 @@ pub(in crate::fight) struct Interceptor {
 }
 
 impl Interceptor {
-    /// `InterceptCtr_Group.Init` and `DoAdd`: enabled and idle, its attack
-    /// whole.
+    /// Constructs an enabled, idle interceptor at full attack power.
     fn new(
         key: u64,
         owner: InterceptorOwner,
@@ -131,7 +124,7 @@ impl Interceptor {
         interceptor
     }
 
-    /// `DropAtk`: a hit costs the attack its decline, down to its floor.
+    /// Reduces attack power by `decline` after a successful hit, clamped at `lower`.
     fn drop_attack(&mut self) {
         self.attack = self
             .attack
@@ -139,7 +132,7 @@ impl Interceptor {
             .max(self.interception.lower);
     }
 
-    /// `RecorveAtk`: a rise gives the attack back, up to its whole.
+    /// Restores attack power by `rise`, clamped at base `attack`.
     fn recover_attack(&mut self) {
         self.attack = self
             .attack
@@ -147,8 +140,8 @@ impl Interceptor {
             .min(self.interception.attack);
     }
 
-    /// `UpdateForIdleCooling`: idle with nothing to lock, it cools for its
-    /// cooling time and then rises once every rise interval.
+    /// Advances idle cooling: waits `cooling_ticks`, then recovers attack once
+    /// every `rise_ticks`.
     fn idle_cooling(&mut self) {
         self.sum_cooling = self.sum_cooling.saturating_add(1);
         if self.cooling {
@@ -164,13 +157,12 @@ impl Interceptor {
 }
 
 impl Simulation {
-    /// `InterceptSystem`'s update: every side's groups in the order its
-    /// `interceptControllerRecords` keeps them, each group's interceptors in
-    /// turn. A turned group's origin manager still updates it in its old
-    /// slot, while its draws and targets use its current side.
+    /// Steps all active interceptors in `(origin_team, key)` registration order.
+    /// A converted unit stays in its origin team's update slot while drawing
+    /// RNG and targeting enemies for its current team.
     pub(in crate::fight) fn step_interceptors(&mut self, events: &mut Vec<Event>) -> Result<()> {
-        // ChangeTeam alters discovery order, but Update still visits the
-        // origin manager's interceptControllerRecords in registration order.
+        // Team changes alter discovery order, but updates still visit records
+        // in `(origin_team, key)` registration order.
         let mut updating = (0..self.interceptors.len()).collect::<Vec<_>>();
         updating.sort_by_key(|&index| {
             let interceptor = &self.interceptors[index];
@@ -188,13 +180,9 @@ impl Simulation {
         Ok(())
     }
 
-    /// `InterceptMissileEffectProvider.DoActive`: a unit whose technologies
-    /// make it an interceptor adds its group to its side's
-    /// (`TeamInterceptSourceManager.GetInterceptSource`), one interceptor
-    /// for each of its weapons, each enabled and idle with its attack whole
-    /// (`InterceptCtr_Group.Init`, `DoAdd`). Registration uses the origin
-    /// manager even when a travelling unit was already controlled; the
-    /// change-team subscription begins here and does not replay that change.
+    /// Registers one enabled, idle interceptor per weapon for `actor_id` using
+    /// its origin team for initial discovery (subsequent team changes update
+    /// discovery, but prior team changes during travel are not replayed).
     pub(in crate::fight) fn activate_interception(&mut self, actor_id: u64) {
         let Some(UnitInterception {
             interception,
@@ -218,9 +206,8 @@ impl Simulation {
         }
     }
 
-    /// The units that start the fight on the ground activate their
-    /// interception as `FightEffectSystem.OnEnterFight` activates their
-    /// effects. A unit that travels in activates it as it arrives.
+    /// Activates interception for all non-travelling units at battle start;
+    /// travelling units activate upon arrival.
     pub(in crate::fight) fn activate_interceptions(&mut self) {
         let units = self
             .actors
@@ -235,9 +222,9 @@ impl Simulation {
         }
     }
 
-    /// `TeamInterceptSourceManager.OnFightStart` sorts its records by
-    /// `FightUtility.ActorComparer` before any group updates. Later groups
-    /// append to those records; a captured group retains its origin slot.
+    /// Sorts initial interceptors at battle start by `(team, z_q32, x_q32)`
+    /// and assigns dense keys. Later interceptors append in creation order;
+    /// converted groups retain their origin update slot.
     pub(in crate::fight) fn start_interceptions_fight(&mut self) {
         let order = deploy::sort_by_actor_comparer(0..self.interceptors.len(), |index| {
             let (x, _, z) = self.interceptor_position(index);
@@ -255,12 +242,9 @@ impl Simulation {
             .collect();
     }
 
-    /// `InterceptMissileEffectProvider.DisableEffect` and `EnableEffect`:
-    /// each interceptor of the unit's group (`TeamInterceptSourceManager.
-    /// GetInterceptSource`) disabled or enabled (`InterceptEffectBase.
-    /// DoDisable`, `DoEnable`), which either way lets its target go and
-    /// returns it to idle (`SetTarget`, `OnEnterIdle`): a disabled one does
-    /// not update (`InterceptEffectBase.Update`).
+    /// Enables or disables every active interceptor owned by `actor_id`,
+    /// releasing any target lock and returning each to idle. Disabled
+    /// interceptors do not update.
     pub(in crate::fight) fn switch_unit_interception(&mut self, actor_id: u64, on: bool) {
         for index in 0..self.interceptors.len() {
             let interceptor = &mut self.interceptors[index];
@@ -274,9 +258,7 @@ impl Simulation {
         }
     }
 
-    /// `InterceptMissileEffectProvider.DoDeactive`, as `DeadEffectSystem`
-    /// calls a dead unit's `OnDead` and `FightEffectSystem.DeactiveEffect`
-    /// takes its effects off: its group leaves its side's.
+    /// Marks interceptors of dead units as removed during death deactivation.
     pub(in crate::fight) fn deactivate_dead_interceptions(&mut self) {
         let dead = self
             .interceptors
@@ -297,9 +279,8 @@ impl Simulation {
         }
     }
 
-    /// `InterceptSystem.OnChangeTeam`: discovery drops a turned unit from
-    /// its old side and appends it to its new side's changeTeamsController.
-    /// Its origin manager still updates it in the original record's slot.
+    /// Moves a converted unit's active interceptors to the back of discovery
+    /// order under its new team while keeping its origin-team update slot.
     pub(in crate::fight) fn interceptors_change_side(&mut self, actor_id: u64) {
         let (turned, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.interceptors)
             .into_iter()
@@ -316,10 +297,8 @@ impl Simulation {
             }));
     }
 
-    /// `TeamInterceptSourceManager.DoRemove`: the owner's group leaves its
-    /// side's records, and `InterceptCtr_Group.DoRemove` tells its
-    /// interceptors no more than that. What each holds stays: its lock
-    /// still counts against what the others lock.
+    /// Marks matching interceptors as removed without clearing their existing
+    /// locks (their locked damage still counts against new target selection).
     fn remove_interceptors(&mut self, owned: impl Fn(InterceptorOwner) -> bool) {
         for interceptor in &mut self.interceptors {
             if owned(interceptor.owner) {
@@ -336,7 +315,7 @@ impl Simulation {
             .map_or(1, |key| key + 1)
     }
 
-    /// `GetTeamController`: a building's side, or its unit's as it stands.
+    /// Returns the interceptor's current team (building team or unit's current team).
     fn interceptor_team(&self, index: usize) -> u32 {
         match self.interceptors[index].owner {
             InterceptorOwner::Building { team, .. } => team,
@@ -344,8 +323,8 @@ impl Simulation {
         }
     }
 
-    /// `GetPos`: a building's centre on the ground, or where its unit's
-    /// transform stands.
+    /// Returns the interceptor's 3D world position (ground level for buildings,
+    /// unit domain altitude for units).
     fn interceptor_position(&self, index: usize) -> (i64, i64, i64) {
         match self.interceptors[index].owner {
             InterceptorOwner::Building { x_q32, z_q32, .. } => (x_q32, 0, z_q32),
@@ -360,8 +339,8 @@ impl Simulation {
         }
     }
 
-    /// `IsInSourceRange`: at least the reach's minimum away, and under its
-    /// maximum, measured in three dimensions from where it stands.
+    /// Returns whether `(x_q32, y_q32, z_q32)` lies in `[range_min_q32, range_max_q32)`
+    /// in 3D Euclidean distance.
     fn interceptor_reaches(&self, index: usize, x_q32: i64, y_q32: i64, z_q32: i64) -> bool {
         let distance = self.interceptor_distance(index, x_q32, y_q32, z_q32);
         let interception = &self.interceptors[index].interception;
@@ -377,7 +356,7 @@ impl Simulation {
         )
     }
 
-    /// `InterceptEffectBase.Update`.
+    /// Advances one interceptor state machine by a single tick.
     fn update_interceptor(&mut self, index: usize, events: &mut Vec<Event>) -> Result<()> {
         let interceptor = &mut self.interceptors[index];
         if !interceptor.enabled {
@@ -417,8 +396,9 @@ impl Simulation {
         Ok(())
     }
 
-    /// `GetTarget`: the nearest projectile in reach whose life the attack
-    /// already locked on it does not cover; the first of equals.
+    /// Selects the nearest in-reach projectile whose remaining life is not yet
+    /// strictly exceeded by total attack already locked onto it (ties keep the
+    /// first visited).
     fn intercept_target(&self, index: usize) -> Option<u64> {
         let interceptor = &self.interceptors[index];
         let mut chosen = None;
@@ -427,9 +407,9 @@ impl Simulation {
             let Some(projectile) = self.projectile(projectile_id) else {
                 continue;
             };
-            // Read GetBeLock from the interceptors' current SetTarget
-            // relations. An EMP hit can clear one while ProjectileSystem
-            // temporarily holds the projectiles outside self.projectiles.
+            // Sum locked attack from live interceptor target links directly;
+            // an EMP hit can clear a lock while projectiles are held outside
+            // `self.projectiles` during projectile stepping.
             let locked = self
                 .interceptors
                 .iter()
@@ -453,16 +433,14 @@ impl Simulation {
         chosen
     }
 
-    /// `SetTarget`: the lock moves from the old projectile to the new.
+    /// Updates the interceptor's locked projectile target.
     fn set_intercept_target(&mut self, index: usize, target: Option<u64>) {
         self.interceptors[index].target = target;
     }
 
-    /// `EnterPrepare`: whether the attack will hit is drawn now, from the
-    /// side's stream, `GRRandom.IsProbabilityPass` drawing `Next(1000)` even
-    /// when the probability is a certainty. A preemptive unit's interceptor
-    /// hears it (`OnEnterPrepare`) and locks its unit's main skill
-    /// (`InterceptEffect_FightMech_Preemptive.ChangeMechToLockState`).
+    /// Transitions to `Preparing`, rolling `[0, 999]` from the team's RNG
+    /// stream against `probability` (even when guaranteed). Preemptive unit
+    /// interceptors lock the unit's main skill.
     fn enter_prepare(&mut self, index: usize) -> Result<()> {
         let team = self.interceptor_team(index);
         let probability = self.interceptors[index].interception.probability;
@@ -485,10 +463,8 @@ impl Simulation {
         Ok(())
     }
 
-    /// `EnterIdle`: the lock goes, and an interceptor that was not idle
-    /// becomes so. A preemptive unit's interceptor hears it (`OnEnterIdle`)
-    /// and lets its unit's main skill idle
-    /// (`InterceptEffect_FightMech_Preemptive.ChangeMechToUnlockState`).
+    /// Clears the target lock and transitions to `Idle`, unlocking a
+    /// preemptive unit's main skill if it was not already idle.
     fn enter_intercept_idle(&mut self, index: usize) {
         self.set_intercept_target(index, None);
         let interceptor = &mut self.interceptors[index];
@@ -509,8 +485,9 @@ impl Simulation {
         }
     }
 
-    /// `TryAttack`: a hit takes the attack off the projectile's life, which
-    /// removes it once the life is gone, and then the attack falls.
+    /// Resolves a prepared interception shot: on hit, subtracts `attack` from
+    /// the projectile's life (removing it as intercepted if depleted) and
+    /// applies attack decline.
     fn try_intercept(&mut self, index: usize, events: &mut Vec<Event>) -> Result<()> {
         let interceptor = &self.interceptors[index];
         if !interceptor.hits {
@@ -550,12 +527,10 @@ impl Simulation {
         Ok(())
     }
 
-    /// `ProjectileController.GetInInterceptSources`, after a projectile that
-    /// can be intercepted has moved: it leaves the interceptors it has left
-    /// the reach of, or that stand on its side now, and joins every one in
-    /// the records of the other side that it is in the reach of
-    /// (`TeamInterceptSourceManager.GetCurrentTeamInterceptSources`, which
-    /// takes a unit's group while the unit stands on that side).
+    /// Updates interceptor reach membership after an interceptible projectile
+    /// moves: drops interceptors now out of reach or on the same team, and
+    /// joins any active opposing interceptors whose discovery team matches
+    /// their current team and whose 3D reach contains the projectile.
     pub(in crate::fight) fn track_interceptors(&mut self, projectile: &mut Projectile) {
         if !projectile.interceptible {
             return;
@@ -586,15 +561,15 @@ impl Simulation {
         }
     }
 
-    /// `ClearInterceptSources`, as a projectile is released for any reason.
+    /// Removes `projectile` from all interceptors tracking it when released or destroyed.
     pub(in crate::fight) fn leave_interceptors(&mut self, projectile: &Projectile) {
         for &source in &projectile.sources {
             self.leave_interceptor(source, projectile);
         }
     }
 
-    /// `RemoveProjectileController`: an interceptor whose lock leaves it
-    /// drops the lock and resets.
+    /// Detaches `projectile` from one interceptor; if it was the locked target,
+    /// drops the lock and transitions to `Resetting`.
     fn leave_interceptor(&mut self, source: u64, projectile: &Projectile) {
         let Some(index) = self.interceptor_index(source) else {
             return;
@@ -608,8 +583,7 @@ impl Simulation {
         interceptor.in_reach.retain(|&id| id != projectile.id);
     }
 
-    /// `InterceptSystem.DoRemoveFightInterceptor`, when its building falls:
-    /// its group leaves its side's.
+    /// Marks interceptors belonging to a destroyed interceptor building as removed.
     pub(in crate::fight) fn lose_interceptor(&mut self, building_id: u64) {
         self.remove_interceptors(|owner| {
             matches!(owner, InterceptorOwner::Building { building_id: id, .. } if id == building_id)

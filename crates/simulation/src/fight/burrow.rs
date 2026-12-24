@@ -1,23 +1,15 @@
-//! `BurrowSystem`: a unit that a technology burrows while no enemy is near.
+//! Distance-triggered defensive burrowing system.
 //!
-//! `BurrowEffectProvider.DoActive` hands each unit whose technology is an
-//! `IBurrow` to its side's `TeamBurrowManager` (`AddMech`, `ActiveEffect`),
-//! which `OnFightStart` sorts by where each stands
-//! (`FightUtility.SkillOwnerComparer`). Each update, after
-//! `WreckageRecoverySystem`, the manager brings up a unit whose main skill's
-//! search measured no enemy nearest, or whose nearest enemy or attack target
-//! stands within the source's distance, and burrows any other
-//! (`TeamBurrowManager.Update`). Burrowing writes the source's rate directly
-//! through `FightMech.AddData(AmplifyDamageRate)`; coming up withdraws that
-//! source with `FightMech.RemoveData`. A unit is held from its
-//! deployment (`AddEffect`, `AddMech`), `Deactive`, and is `Normal` once
-//! `FightEffectSystem.ActiveEffect` activates its effects (`DoActive`,
-//! `BurrowSystem.Active`): as the fight starts, or as it lands, joins or
-//! rises again. Its technologies switched off, or its death, bring it up and
-//! leave it `Deactive`, in its place (`DisableEffect`, `DoDeactive`,
-//! `BurrowSystem.Deactive`), until they come back (`EnableEffect`). A source that takes its unit
-//! underground (`IsEnterUnderGround`) is refused by the technology table.
-//! `docs/rules/technology_effects.md` states the rule.
+//! Units with a burrow modifier are registered per side and ordered at battle
+//! start by `(team, z_q32, x_q32)`. Each tick, after wreckage recovery, a
+//! registered active unit surfaces if its main skill's search has no nearest
+//! enemy or if either that nearest enemy or its current attack target is
+//! strictly closer than the configured relieve distance; otherwise it burrows.
+//! Burrowing writes the damage-amplification rate onto the unit overlay
+//! channel, and surfacing withdraws it. Units travelling in start deactive
+//! until arrival; disabling technologies or dying forces the unit up and marks
+//! it deactive until re-enabled. Sources that move the unit underground are
+//! rejected when loading technology configuration.
 
 use super::tower::rate;
 use super::*;
@@ -26,25 +18,22 @@ use crate::modifier::Burrow;
 
 const SOURCE: &str = "BurrowTech";
 
-/// The sides' `TeamBurrowManager`s.
+/// Per-battle state tracking units with distance-triggered burrowing.
 #[derive(Debug, Clone, Default)]
 pub(in crate::fight) struct BurrowSystem {
-    /// `burrowDatas`' order: each side's units by where they stand
-    /// (`OnFightStart` sorts them by `FightUtility.SkillOwnerComparer`).
+    /// Deterministic update order: sorted at battle start by `(team, z_q32, x_q32)`,
+    /// with units spawned later appended in creation order.
     order: Vec<u64>,
-    /// The units whose `BurrowInfo.burrowStatus` is `Underground`; every
-    /// other held unit's is `Normal`.
+    /// Units currently burrowed; all other active units are surfaced.
     burrowed: BTreeSet<u64>,
-    /// The units whose status is `Deactive`: their technologies are off.
+    /// Units currently deactivated (travelling, dead, or technologies disabled).
     deactive: BTreeSet<u64>,
 }
 
 impl Simulation {
-    /// `TeamBurrowManager.AddMech` and `ActiveEffect` for every unit the
-    /// fight starts with whose technologies hand it a source, each side's in
-    /// `OnFightStart`'s order: by the second coordinate where each stands,
-    /// then the first. A unit travelling in is held in its place,
-    /// `Deactive` until it lands ([`Self::add_burrow_unit`]).
+    /// Registers all initial units with a burrow modifier, ordered by
+    /// `(team, z_q32, x_q32)`. Travelling units stay deactive until they land
+    /// ([`Self::add_burrow_unit`]).
     pub(in crate::fight) fn enter_burrow_fight(&mut self) {
         let mut held = self
             .actors
@@ -61,9 +50,8 @@ impl Simulation {
             .collect();
     }
 
-    /// `BurrowEffectProvider.DoActive` of a unit landing, joining or rising
-    /// again: `Normal` in its place, and one made or summoned since the
-    /// fight began held after the rest (`AddMech`).
+    /// Activates burrowing for a unit that lands, spawns, or revives; newly
+    /// created units are appended after the initial ordering.
     pub(in crate::fight) fn add_burrow_unit(&mut self, unit: u64) {
         if self.actors[&unit].placement.effects.single.burrow.is_none() {
             return;
@@ -74,11 +62,8 @@ impl Simulation {
         self.burrow.deactive.remove(&unit);
     }
 
-    /// `BurrowEffectProvider.DisableEffect` and `EnableEffect`: off, the unit
-    /// comes up (`TryBurrowUp`, its rate withdrawn) and its status is
-    /// `Deactive`, which the manager's update passes over
-    /// (`BurrowSystem.Deactive`); on, it is `Normal` again
-    /// (`BurrowSystem.Active`).
+    /// Enables or disables burrowing for `unit`. Disabling surfaces the unit
+    /// (withdrawing its rate) and marks it deactive so updates skip it.
     pub(in crate::fight) fn switch_burrow(&mut self, unit: u64, on: bool) -> Result<()> {
         if !self.burrow.order.contains(&unit) {
             return Ok(());
@@ -92,11 +77,9 @@ impl Simulation {
         Ok(())
     }
 
-    /// `TeamBurrowManager.Update`: each held unit comes up when its main
-    /// skill's search measured no enemy nearest, or when that enemy or its
-    /// attack target stands within its source's distance
-    /// (`GetDistanceToTarget`, `GetDistanceToAttackTarget`,
-    /// `FPoint.op_LessThan`), and burrows otherwise.
+    /// Updates burrowing for every active registered unit: surfaces if no
+    /// nearest enemy is known or if either the nearest enemy or current attack
+    /// target is strictly within `relieve_distance`, and burrows otherwise.
     pub(in crate::fight) fn step_burrows(&mut self) -> Result<()> {
         for unit in self.burrow.order.clone() {
             if self.burrow.deactive.contains(&unit) {
@@ -127,10 +110,9 @@ impl Simulation {
             let up = if nearest.is_none() {
                 true
             } else {
-                // The update measures only for a main skill holding an attack
-                // target (`FightSkill.attackTarget`): a unit no update since
-                // it landed has searched one for, and one whose attack ended,
-                // are left as they stand.
+                // Only evaluate when the main skill holds an attack target: a
+                // newly landed unit before its first search, or one whose
+                // attack ended, retains its current state.
                 let Some(target) = actor.slot_attack_target(0) else {
                     continue;
                 };
@@ -145,7 +127,7 @@ impl Simulation {
         Ok(())
     }
 
-    /// `BurrowEffectProvider.DoDeactive`: withdraw its rate and leave it deactive.
+    /// Deactivates burrowing on unit death, surfacing it and withdrawing its rate.
     pub(in crate::fight) fn remove_burrow_unit(&mut self, unit: u64) -> Result<()> {
         if self.burrow.order.contains(&unit) {
             self.burrow_up(unit)?;
@@ -154,7 +136,7 @@ impl Simulation {
         Ok(())
     }
 
-    /// `TeamBurrowManager.OnFightEnd` brings every held unit up.
+    /// Surfaces every registered unit when the battle ends.
     pub(in crate::fight) fn end_burrows_as_the_fight_ends(&mut self) -> Result<()> {
         for unit in self.burrow.order.clone() {
             self.burrow_up(unit)?;
@@ -162,9 +144,8 @@ impl Simulation {
         Ok(())
     }
 
-    /// The distance the manager measures from a unit to an enemy:
-    /// `FVector3.Distance` of their positions, less both radii
-    /// (`IBuffTarget.GetRadius`), not held at zero.
+    /// Edge-to-edge 2D distance from `unit` to `target` (3D magnitude with
+    /// zero Y minus both collision radii, not clamped at zero).
     fn burrow_distance(&self, unit: u64, target: FightActorRef) -> i64 {
         let actor = &self.actors[&unit];
         let Some(view) = self.fight_actor(target) else {
@@ -179,7 +160,7 @@ impl Simulation {
         .saturating_sub(space_to_q32(view.radius))
     }
 
-    /// `TeamBurrowManager.TryBurrowDown` writes the source's rate directly.
+    /// Enters the burrowed state and writes the damage-amplification rate overlay.
     fn burrow_down(&mut self, unit: u64, source: &Burrow) -> Result<()> {
         if !self.burrow.burrowed.insert(unit) {
             return Ok(());
@@ -194,7 +175,7 @@ impl Simulation {
         actor.stats.refresh(&actor.rules)
     }
 
-    /// `TeamBurrowManager.TryBurrowUp` withdraws the same source's rate.
+    /// Exits the burrowed state and withdraws the damage-amplification rate overlay.
     fn burrow_up(&mut self, unit: u64) -> Result<()> {
         if !self.burrow.burrowed.remove(&unit) {
             return Ok(());
@@ -205,8 +186,8 @@ impl Simulation {
     }
 }
 
-/// `TechnologyData.GetLevelValue`: the entry at the unit's level, counting
-/// from one, its last past it, and none of an empty list.
+/// Returns the 1-indexed level value, clamping to the last entry when `level`
+/// exceeds the slice length, or 0 for an empty slice.
 pub(in crate::fight) fn level_value(values: &[i64], level: i64) -> i64 {
     let index = usize::try_from(level - 1).unwrap_or_default();
     values

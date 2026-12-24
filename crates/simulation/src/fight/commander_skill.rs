@@ -1,24 +1,18 @@
-//! `CommanderSkillSystem`: a released battle skill lands and writes its buff.
+//! Battlefield commander-skill release and sub-effect resolution.
 //!
-//! A released skill is `CommanderSkillReleaseState` under `CSRC_Common`: it
-//! waits, its one sub-effect falls, and on the tick the sub-effect lands
-//! `CommanderSkillSubEffectController.PerformNegativeEffect` reaches every
-//! unit whose edge is within the skill's range of where it landed, of either
-//! domain and of either side, the releasing side's own included, and writes
-//! the skill's buff on each. `CommanderSkillSystem`
-//! updates after `BuffSystem` and before `MineSystem`, so what it writes runs
-//! from the next tick. The layout compiled the tick it lands on;
-//! `docs/rules/battle_skill.md` states the rule.
+//! Released battle skills wait until their compiled impact tick, stepping after
+//! buff cycles and before mines each tick so buffs written by landing skills
+//! take effect on the following tick. Harmful sub-effects affect units of both
+//! sides and domains within radius (subject to battlefield shield interception
+//! unless `crosses_shields` is set); beneficial sub-effects affect only the
+//! releasing side's units.
 
 use super::*;
-use crate::{
-    data::{Entry, Index},
-    layout::{
-        Scatter, SkillBuff, SkillEffect, SkillRelease, SubEffect, TerrainEffect, TerrainSpec,
-    },
+use crate::layout::{
+    Scatter, SkillBuff, SkillEffect, SkillRelease, SubEffect, TerrainEffect, TerrainSpec,
 };
 
-/// `CommanderSkillSystem`: the releases still to land.
+/// Pending commander-skill releases awaiting resolution.
 pub(in crate::fight) struct CommanderSkillSystem {
     /// Each side's released battle skills, in side order.
     pub(in crate::fight) releases: Vec<SkillRelease>,
@@ -36,8 +30,8 @@ impl CommanderSkillSystem {
 /// What tags a battle skill's buff, so that its end takes it away.
 const SKILL_SOURCE: &str = "BuffSystem.CommanderSkill";
 
-/// What a `CommanderSkillSubEffectController` does where one of its
-/// sub-effects lands, read off its release's `SkillEffect::Strike`.
+/// Parameters for one circular sub-effect impact, extracted from `SkillEffect::Strike`
+/// or `SkillEffect::Terrain`.
 struct Circle<'a> {
     range_q32: i64,
     damage: i64,
@@ -52,15 +46,13 @@ pub(in crate::fight) use mechcore_document::skill_effects::line_point;
 use mechcore_document::skill_effects::{ScatterKind, place_sub_effect_position};
 
 impl Simulation {
-    /// `CSRC_Common.OnFightStart`: each release's
-    /// `CommanderSkillManager.CalculateAttackPositions`, side by side in
-    /// release order, before every unit draws its first intervals.
+    /// Computes sub-effect impact coordinates at battle start, side by side in
+    /// release order, before units draw their initial attack intervals.
     ///
-    /// A random circle draws each sub-effect's x and then its z from its
-    /// side's stream in tenths: the x within the circle's radius `r`, the z
-    /// within `sqrt(r² - x²)`, so the point stays inside. A line puts its
-    /// `n` sub-effects `length / (n - 1)` apart from the release towards its
-    /// second position, each the way there clamped to its distance.
+    /// Random-circle scatter draws each sub-effect's `x` then `z` in tenths
+    /// from the side's RNG stream (`x` within radius `r`, `z` within
+    /// `sqrt(r^2 - x^2)`). Line scatter spaces `n` sub-effects `length / (n - 1)`
+    /// apart along the release segment, clamped to the segment length.
     pub(in crate::fight) fn place_sub_effects(&mut self) -> Result<()> {
         for index in 0..self.commander.releases.len() {
             let team = self.commander.releases[index].team;
@@ -108,8 +100,8 @@ impl Simulation {
         Ok(())
     }
 
-    /// `CommanderSkillSystem`'s update: every release whose sub-effect lands
-    /// on this tick, in the order the sides released them.
+    /// Steps all pending commander-skill releases for the current tick in
+    /// team and release order.
     #[allow(
         clippy::too_many_lines,
         reason = "dispatches the native commander-skill controller overrides"
@@ -165,8 +157,7 @@ impl Simulation {
                 index += 1;
                 continue;
             }
-            // `RangeItemEffectController.PerformEffect`: each sub-effect
-            // that lands leaves its terrain there.
+            // Terrain sub-effects spawn their terrain patch on unobstructed landing.
             if let SkillEffect::Terrain {
                 spec,
                 crosses_shields,
@@ -210,10 +201,8 @@ impl Simulation {
             if release.lands_on != tick {
                 continue;
             }
-            // Neither a support skill's sub-effect, which does not move, nor
-            // a Shield Airdrop's, which crosses shields whatever its row says
-            // (`CS_EnergyShield.CanCrossAdvancedEnergyShield`), is tested
-            // against a shield.
+            // Stationary support summons and shield drops are not tested for
+            // falling-shield interception.
             match &release.effect {
                 // A strike's sub-effects land above, and a path is given out
                 // as the fight starts and never lands.
@@ -224,8 +213,8 @@ impl Simulation {
                     self.resolve_skill(
                         &release,
                         0,
-                        // GetSubEffectPosition is at the top of the sphere.
-                        // The shield itself stands on the ground.
+                        // Resolution position sits at the top of the dome; the
+                        // spawned shield itself rests on the ground.
                         (
                             space_to_q32(release.x),
                             *radius_q32,
@@ -244,9 +233,7 @@ impl Simulation {
                         *energy,
                     );
                 }
-                // `SupportUnitEffectController.PerformEffect`: a creator for
-                // the side's `TeamSupportUnitManager`, which updates later in
-                // this very tick.
+                // Enqueue a support-unit creator to be stepped later in this same tick.
                 SkillEffect::Summon(summon) => {
                     self.resolve_skill(
                         &release,
@@ -299,14 +286,11 @@ impl Simulation {
         ));
     }
 
-    /// `CSRS_Perform`'s update of a skill's agents, in the order they were
-    /// activated: one that lands on this tick performs where it lands, and
-    /// one that cannot cross shields stops at the first it comes inside as it
-    /// falls, before it would land, and performs there (`InterruptEffect`).
-    /// One that does not move, as Photon Emission's, is never tested.
-    /// `RangeItemEffectController` overrides the normal landing with `AddItem`,
-    /// but inherits `InterruptEffect`'s immediate `PerformHitEffect`.
-    /// Answers the ones still to land.
+    /// Advances falling sub-effects in activation order, returning those still
+    /// airborne. A falling sub-effect that cannot cross shields triggers early
+    /// upon entering a battlefield shield dome; stationary sub-effects are not
+    /// tested against shields. Terrain skills spawn terrain on normal landing
+    /// but execute `perform_hit_effect` immediately when interrupted by a shield.
     fn step_sub_effects(
         &mut self,
         release: &SkillRelease,
@@ -350,7 +334,7 @@ impl Simulation {
                     events,
                 );
                 if let Some(spec) = terrain {
-                    // RangeItemEffectController overrides PerformEffect only.
+                    // Terrain sub-effects place terrain only on normal landing.
                     self.add_terrain(
                         (release.team, &release.name),
                         release.team,
@@ -371,18 +355,11 @@ impl Simulation {
         Ok(falling)
     }
 
-    /// `CommanderSkillSubEffectController.PerformHitEffect` where a
-    /// sub-effect landed or stopped. A skill that is not harmful writes its
-    /// buff on its own side's units its circle reaches
-    /// (`PerformPositiveEffect`, which asks the calculator of the releasing
-    /// side's group alone).
-    ///
-    /// A harmful one (`PerformNegativeEffect`) first takes the units its
-    /// circle reaches, of either side, less each that one of its own side's
-    /// shields holds (`FightCalculator.IsActorInEnergyShield`). It then
-    /// strikes the circle, when its damage is above nothing or it is a damage
-    /// modifier (`IsDamageEffect`), and writes its buff on the units it took
-    /// that are still alive, as `BuffSystem.AddBuff` skips the dead.
+    /// Resolves a sub-effect impact at `point`. Non-harmful skills apply their
+    /// buff to friendly units within radius. Harmful skills collect units of
+    /// either side within radius that are not protected by a friendly shield,
+    /// deal circle damage (when positive or with bonus shield damage), and
+    /// then apply any buff to the surviving collected units.
     fn perform_hit_effect(
         &mut self,
         release: &SkillRelease,
@@ -417,10 +394,8 @@ impl Simulation {
         Ok(())
     }
 
-    /// `PerformNegativeEffect`'s hit: `CommanderSkillDamageProvider`'s damage
-    /// over the skill's circle where it landed or stopped, on every unit and
-    /// construction of either side it reaches, with no owner. A shield takes
-    /// what the skill's damage modifier adds to it.
+    /// Deals unowned circular commander-skill damage at `(x_q32, y_q32, z_q32)`
+    /// across units and constructions of both sides, adding any bonus shield damage.
     fn strike_circle(
         &mut self,
         release: &SkillRelease,
@@ -428,13 +403,10 @@ impl Simulation {
         (x_q32, y_q32, z_q32): (i64, i64, i64),
         events: &mut Vec<Event>,
     ) -> Result<()> {
-        // `PrepareRangeTargets` asks `CalculateRangeActors` with
-        // `includeBuilding` off, which still takes every actor of each side's
-        // target tree: towers and constructions as well as units. The hit is
-        // a special attack, which passes over the towers.
+        // Range query covers units and constructions of both sides; commander
+        // skill hits skip towers.
         let hit = DamageHit {
-            // PerformNegativeEffect disables range shield processing when
-            // the commander skill can cross advanced shields.
+            // Skip range shield interception when the skill crosses shields.
             intercept_shields: !circle.crosses_shields,
             crosses_shields: circle.crosses_shields,
             provider: Provider::CommanderSkill,
@@ -457,11 +429,8 @@ impl Simulation {
         Ok(())
     }
 
-    /// `RangeTargetCalculator.CalculateRangeActors` as the sub-effect asks it,
-    /// and what `PerformNegativeEffect` keeps of it: the units of either
-    /// side, ground or air, whose edge is within the range of where the skill
-    /// landed. The calculator is given no team, and `IsBuffTarget` keeps
-    /// units alone.
+    /// Returns all units of either side and domain whose edge lies within
+    /// `range_q32` of `center_q32` (excluding buildings).
     fn skill_reach(
         &self,
         center_q32: (i64, i64),
@@ -500,8 +469,7 @@ impl Simulation {
         )
     }
 
-    /// `BuffSystem.AddBuff` of the skill's row on every unit it reached,
-    /// from `source`, the actor that adds it, if one does.
+    /// Applies a battle-skill buff row to every living eligible unit in `reached`.
     pub(in crate::fight) fn write_skill_buff(
         &mut self,
         team: u32,
@@ -510,54 +478,15 @@ impl Simulation {
         reached: &[u64],
         events: &mut Vec<Event>,
     ) -> Result<()> {
-        let row = super::tower::BuffRow {
-            clears_when_technologies_disabled: false,
-            technology: false,
-            buff_id: buff.id,
-            max_life_rate: 0,
-            stacking: None,
-            summons: None,
-            exclude_mechs: Vec::new(),
-            divide: buff.divide,
-            additive: buff.additive,
-            ticks: buff.ticks,
-            step_ticks: buff.step_ticks,
-            source: SKILL_SOURCE,
-            entries: [
-                (Index::MoveSpeed, buff.move_speed_rate),
-                (Index::AmplifyDamage, buff.amplify_damage_rate),
-                (Index::AttackRange, buff.attack_range_rate),
-                (Index::ExtraAttackRange, buff.extra_attack_range_rate),
-            ]
-            .into_iter()
-            .filter(|&(_, rate)| rate != 0)
-            .map(|(index, rate)| Entry {
-                index,
-                source: SKILL_SOURCE,
-                correction: super::tower::rate(rate),
-            })
-            // `attackRangeChangeValue`: whole metres on the main skill's
-            // range, which `AttackRangeProperty.GetAttackRange` adds to the
-            // skill's own value before its rates.
-            .chain((buff.attack_range_value != 0).then(|| Entry {
-                index: Index::AttackRange,
-                source: SKILL_SOURCE,
-                correction: crate::data::Correction::Value(
-                    buff.attack_range_value * crate::rules::SPACE_UNITS_PER_METER_SCALE,
-                ),
-            }))
-            .collect(),
-            disables_technology: buff.disable_technology,
-            debuff: buff.debuff,
-            probability: super::tower::CERTAIN,
-            invincible: buff.invincible,
-            disables_recover: false,
-            life_change_rate: buff.life_change_rate,
-            current_life_rate: buff.current_life_rate,
-        };
+        let row = super::tower::BuffRow::from_spec(
+            buff.spec,
+            buff.ticks,
+            buff.step_ticks,
+            SKILL_SOURCE,
+            super::tower::BuffRow::spec_entries(&buff.spec, SKILL_SOURCE),
+        );
         for &id in reached {
-            // `BuffSystem.AddBuff` passes over the dead: a strike's damage
-            // may have killed what its circle reached.
+            // Skip dead units: damage from the same strike may have killed them.
             if !self.actors[&id].alive() || !self.buff_reaches(id, &row)? {
                 continue;
             }

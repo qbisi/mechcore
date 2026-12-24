@@ -1,26 +1,18 @@
-//! `SpawnAdvancedShieldEffectProvider`: a technology whose unit's hits
-//! spawn battlefield shields where it stands.
+//! Hit-triggered temporary battlefield shields spawned at the attacking unit's
+//! position.
 //!
-//! A `SpawnAdvancedShieldTech` answers `ISpawnAdvancedShieldDataSource`,
-//! Accumulator Shield's: a shield of 40 metres and 2000 energy a level,
-//! after 5 hits, 5 more for each shield after. Its provider, a
-//! `SingleEffectProvider`, makes the unit a `SpawnAdvancedShieldController`,
-//! a hit effect of the main skill (`SkillManager.AddHitEffect`). Each first
-//! hit, not a second damage's, of a source not switched off counts once,
-//! whatever it struck, until the unit has spawned its most; once the count
-//! reaches the attacks plus the increment for each shield spawned, it starts
-//! over and a shield is spawned (`AdvancedEnergyShieldSystem.Create`) where
-//! the unit stands, of its side, with no owner, active and full: it stands
-//! until a hit empties it, and the round's end destroys it
-//! (`IsShortLifeTime`). The counts outlast the unit's technologies switched
-//! off, and the shields stand whatever befalls the unit.
-//! `docs/rules/technology_effects.md` states the rule.
+//! Each primary main-skill hit increments the unit's hit counter while the
+//! technology is enabled and below its maximum shield count. When the counter
+//! reaches `attacks + increment * spawned_shields`, it subtracts the threshold
+//! and spawns an active temporary shield centered on the unit. Hit counters
+//! persist across temporary technology disable, and spawned shields persist
+//! independently of the spawning unit until depleted or the round ends.
 
 use super::*;
 
 impl Simulation {
-    /// `SpawnAdvancedShieldController.PerformHitEffect` of a first hit of
-    /// the unit's skill at `slot`.
+    /// Counts a primary hit from `owner`'s skill at `slot` and spawns a
+    /// temporary shield when the threshold is reached.
     pub(in crate::fight) fn count_shield_hit(&mut self, owner: u64, slot: u16) {
         let Some(actor) = self.actors.get_mut(&owner) else {
             return;

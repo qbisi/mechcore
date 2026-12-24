@@ -1,18 +1,13 @@
 use super::*;
 
-/// A construction that fires: `FightConstruction` as an `ISkillOwner`.
+/// A combat-capable construction building that owns a skill.
 ///
-/// It is a building — its life, its box and whether it stands are the
-/// `BuildingState` the recording holds — that also owns a skill, the way a
-/// mech does. `FightConstruction.Update` runs its own
-/// `ConstructionSearchTargetController` and then its `SkillManager`, the same
-/// manager a `FightMech` updates; what it does not have is a body that moves,
-/// so nothing here walks, turns a body or avoids anyone.
+/// Its health, bounding box, and liveness live in its `BuildingState`, while
+/// its weapon runs through the same `SkillManager` used by units. Unlike units,
+/// constructions have no locomotion or body rotation.
 ///
-/// The skill keeps its own lock and finds it with its own search, as a unit's
-/// main skill does. The construction's controller keeps a second lock that
-/// nothing aims or fires from, and is not carried; what it decides is whether
-/// the skill searches at all, which is `searches`.
+/// The skill maintains its own lock and performs its own target search;
+/// `searches` controls whether target searching is enabled for this building.
 #[derive(Debug, Clone)]
 pub(in crate::fight) struct Construction {
     pub(in crate::fight) team: u32,
@@ -28,8 +23,7 @@ pub(in crate::fight) struct Construction {
     pub(in crate::fight) attack_damage: i64,
     /// How far its weapon turns in one update.
     pub(in crate::fight) turn_q32: i64,
-    /// Whether it has a `ConstructionSearchTargetController`, which its row's
-    /// `IsEnableSearchTarget` decides: without one, its skill never searches.
+    /// Whether target searching is enabled for this construction.
     pub(in crate::fight) searches: bool,
     pub(in crate::fight) skills: SkillManager,
 }
@@ -102,17 +96,14 @@ pub(in crate::fight) fn initialize_constructions(
 }
 
 impl Simulation {
-    /// Whether this target is a construction's block, an object the build
-    /// makes a `FightConstruction` (`FightController.CreateFightConstruction`).
-    /// A tower is a `FightTower` and an interceptor a plain `FightCrystal`
-    /// (`CreateFightBuilding`), and neither is one.
+    /// Whether `target` is a combat construction block (as opposed to a tower
+    /// or neutral crystal obstacle).
     pub(in crate::fight) fn is_construction(&self, target: FightActorRef) -> bool {
         matches!(target, FightActorRef::Building(id) if self.construction_blocks.contains(&id))
     }
 
-    /// One construction's update, in the order `FightConstruction.Update`
-    /// runs it: `SkillManager.Update`, the skill a unit's is, and then
-    /// `UpdateWeaponRotateion`, the weapon turning towards the lock.
+    /// Steps one construction for the current tick: updates its skill manager
+    /// and then rotates its weapon toward its locked target.
     pub(in crate::fight) fn step_construction(
         &mut self,
         building_id: u64,
@@ -144,15 +135,11 @@ impl Simulation {
         Ok(())
     }
 
-    /// `SkillIdleState.TryStartAttack` and `SkillAttackState.TryPerformAttack`
-    /// with what the skill fires at in reach, and the blow they wind up
-    /// performed when it is due at once.
+    /// Attempts to start or perform an attack for a skill whose target is in
+    /// reach, releasing the blow immediately if it is due on the current step.
     ///
-    /// Both are the skill's in the build, asked by `SkillIdleState.Update` and
-    /// `SkillAttackState.Update`. The kernel asks them for a unit from its
-    /// motion, on the update `MotionAttackState` finds the target in range
-    /// (`attack_in_range`); a construction has no motion that runs, so its
-    /// skill asks them here, with the same answers to the same questions.
+    /// For units, the motion attack state drives this check when a target is
+    /// in range; constructions lack motion state and invoke it directly here.
     pub(in crate::fight) fn attack_in_reach(
         &mut self,
         skill_ref: SkillRef,
@@ -161,24 +148,22 @@ impl Simulation {
         events: &mut Vec<Event>,
     ) -> Result<()> {
         let skill = self.skill(skill_ref);
-        // `SkillAttackAngleChecker.IsAttackTargetInAttackAngle` falls back
-        // to GetLockTarget when the cached actor target is null. A retained
-        // shield can still let this skill perform its blow.
+        // Attack-angle checking falls back to `lock_target` when no actor
+        // target is cached, allowing a retained shield target to be struck.
         let Some(target) = skill
             .attack_target()
             .or_else(|| skill.shield_target().and(skill.lock_target))
         else {
             return Ok(());
         };
-        // `SkillStartAttackChecker.Check` asks for the target in range, and
-        // so does an around skill's; a support skill's asks nothing of it,
-        // and its attack check only that its lock lives.
+        // Standard and area skills require the target to be in attack range;
+        // support skills only require a living lock target.
         if self.skill(skill_ref).kind != super::skill::SkillKind::Support
             && !self.target_in_attack_range(skill_ref, target)
         {
             return Ok(());
         }
-        // `SkillIdleState.TryStartAttack` asks the skill's start checker.
+        // Idle skills must pass their start-attack precondition before entering attack.
         if matches!(
             self.skill(skill_ref).state,
             super::skill::SkillState::Idle { .. }
@@ -208,8 +193,8 @@ impl Simulation {
         Ok(())
     }
 
-    /// `SkillManager.UpdateWeaponRotateion`: the weapon turns towards the
-    /// lock at the construction's rotate speed.
+    /// Rotates the construction's weapon toward its locked target at its
+    /// configured rotation speed.
     pub(in crate::fight) fn turn_construction_weapon(&mut self, building_id: u64) {
         let owner = FightActorRef::Building(building_id);
         let Some(target) = self

@@ -1,50 +1,41 @@
-//! `DamagePerformer.PerformDiffusionRangeEffect`: a splash that grows from
-//! where it lands a step at a time, on a `GRTimer` of its own.
+//! Expanding (diffusing) splash damage waves driven by repeating timers.
 //!
-//! The timer fires every `diffusionInteval`, from the update after the blow;
-//! the `n`th firing reaches `n` times `diffusionSpeed`, no further than the
-//! skill's splash, and strikes what it reaches that no earlier firing struck
-//! (`DiffusionIntevalCallBack`, `PrepareRangeTargetsInDiffusion`). It fires
-//! once more than the steps the splash takes, the last firing striking
-//! nothing (`DiffusionCompleteCallBack`). Disintegration's wave reaches 30
-//! metres further every half second until its 280: a Rhino whose edge stands
-//! 85 metres from the Abyss takes it at the third firing, a second and a half
-//! after the blow.
+//! A diffusing splash fires every configured interval starting after the
+//! initial impact. The `n`th pulse expands to `min(n * step_radius, splash_radius)`
+//! and damages only targets within that radius that have not been struck by an
+//! earlier pulse. The timer repeats `ceil(splash_radius / step_radius) + 1`
+//! times, with the final completion tick dealing no damage.
 
 use super::damage::{DamageHit, Reach};
 use super::*;
 
-/// One splash under way, its performer's `m_diffusionTimer` and
-/// `diffusionDamagedTargets`.
+/// State for one active diffusing splash wave and its previously struck targets.
 #[derive(Debug, Clone)]
 pub(in crate::fight) struct Diffusion {
     timer: u64,
-    /// The skill whose blow it is.
+    /// The skill that originated the wave.
     skill_ref: SkillRef,
-    /// The blow, as it landed: where, for how much, of which side.
+    /// Base damage parameters at impact (location, amount, team, filters).
     hit: DamageHit,
-    /// What the blow was aimed at, `mainTargetActor`: a battlefield shield
-    /// covering it takes every firing, wherever it stands.
+    /// Original primary target: any battlefield shield covering it takes
+    /// damage on every pulse regardless of distance.
     aimed: Option<FightActorRef>,
-    /// The skill's whole splash, and how much further each firing reaches,
-    /// in space units.
+    /// Maximum splash radius and per-pulse expansion increment, in space units.
     splash_radius: i64,
     step_radius: i64,
-    /// `GRTimer.Interval` and `RepeatCount`.
+    /// Step interval and total repeat count (including the final empty completion tick).
     interval: u64,
     repeat: u64,
-    /// `GRTimer.CurrentTime` and `CurrentCount`.
+    /// Elapsed steps in the current interval and number of pulses fired so far.
     time: u64,
     count: u64,
-    /// What it has struck, in the order it struck them.
+    /// Targets already struck by previous pulses, in strike order.
     struck: Vec<FightActorRef>,
 }
 
 impl Simulation {
-    /// `PerformDiffusionRangeEffect`: the timer of a blow whose splash
-    /// diffuses, started as the blow lands. Its steps are the splash over
-    /// the speed, rounded down, and one more for what that leaves; it fires
-    /// once more than that.
+    /// Starts a diffusing splash timer upon impact. Total step pulses equal
+    /// `ceil(splash_radius / step_radius)`, plus one trailing completion tick.
     pub(in crate::fight) fn start_diffusion(
         &mut self,
         skill_ref: SkillRef,
@@ -65,9 +56,8 @@ impl Simulation {
         self.diffusions.push(Diffusion {
             timer,
             skill_ref,
-            // `PrepareRangeTargetsInDiffusion` takes what the splash reaches
-            // alone, of the domains the skill attacks
-            // (`SkillDamageProvider.GetTargetType` of a skill that diffuses).
+            // Diffusing pulses select only splash targets matching the skill's
+            // targetable domains, without re-including the aimed actor directly.
             hit: DamageHit {
                 aimed: None,
                 reach: Reach::Targets(targets),
@@ -85,8 +75,8 @@ impl Simulation {
         Ok(())
     }
 
-    /// `GRTimerManager.Update` of every splash under way, in the order they
-    /// started: each timer a tick on, and its callback where it is due.
+    /// Advances one diffusing splash timer by a step and executes its pulse
+    /// when the interval elapses.
     pub(in crate::fight) fn update_diffusion(
         &mut self,
         timer: u64,
@@ -114,17 +104,14 @@ impl Simulation {
         Ok(true)
     }
 
-    /// `DiffusionIntevalCallBack`: nothing while the skill's unit is dead;
-    /// otherwise the splash this far, on what it reaches that it has not
-    /// struck, which then takes the skill's hit effects
-    /// (`DispatchHitDamageEvent`): Disintegration's buff.
+    /// Executes one diffusing pulse: skipped if the owning unit is dead;
+    /// otherwise damages newly reached targets and applies the skill's extra
+    /// hit effects to them.
     ///
-    /// Battlefield shields stand in its way as in any splash's
-    /// (`ProcessAdvancedEnergyShieldEffect`): what an enemy shield covers is
-    /// taken out of the firing, and is not counted struck, so a later firing
-    /// reaches it once the shield is gone. Each firing then strikes the shield
-    /// covering what the blow was aimed at, and every other the whole splash
-    /// reaches, not only this firing's.
+    /// Enemy battlefield shields block targets inside them without marking
+    /// those targets as struck, so a subsequent pulse can hit them if the
+    /// shield collapses. Each pulse damages the shield covering the originally
+    /// aimed target plus every other shield intersecting the full splash radius.
     fn diffuse(&mut self, index: usize, events: &mut Vec<Event>) -> Result<()> {
         let diffusion = &self.diffusions[index];
         let (skill_ref, struck) = (diffusion.skill_ref, &diffusion.struck);

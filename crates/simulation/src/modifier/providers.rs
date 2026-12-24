@@ -1,104 +1,94 @@
-//! The effect providers a technology hands its sources to, and which of them
-//! the fight switches off.
+//! Effect providers registered by technologies and switched when technology
+//! suppression (EMP) toggles on a unit.
 //!
-//! `FightMech.DisableTechnology` reaches `FightEffectMananger.DisableEffect`,
-//! which hands every provider of the unit `DisableEffect`; `EnableEffect`
-//! gives back. Each provider takes away what its sources that `CanDisable`
-//! gave, as its own class does. Every technology is an `IDataModifier`, whose
-//! numbers its provider removes and writes again
-//! (`IEffectProviderDataSource.RemoveData`, `AddData`); a class that answers
-//! an interface beside it, `ILifeSteal` or `IStealthTechDataSource`, is that
-//! interface's provider's source too. One path switches them all, in the
-//! fight (`Simulation::switch_technologies`); what differs is each
-//! provider's own `DisableEffect`, which `Simulation::switch_provider`
-//! mirrors.
+//! When technologies are disabled on a unit, each disableable technology's
+//! numeric overlay corrections are removed and each non-numeric provider in
+//! [`EffectProvider`] disables its corresponding mechanism; re-enabling
+//! restores both in deterministic provider order.
 
-/// A provider beside the numbers' that a technology's class reaches.
+/// Non-numeric effect provider toggled alongside overlay corrections when a
+/// unit's technologies are disabled or re-enabled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum EffectProvider {
-    /// `LifeStealEffectProvider`, for an `ILifeSteal`.
+    /// Hit-based lifesteal healing.
     LifeSteal,
-    /// `AutoRecoveryEffectProvider`, for an `IAutoRecovery`.
+    /// Periodic self-recovery while damaged.
     AutoRecovery,
-    /// `EnergyShieldProvider`, for an `IEnergyShieldSource`.
+    /// Unit-bound personal energy shield.
     EnergyShield,
-    /// `SweepSkillIntensifyEffectProvider`.
+    /// Sweep skill dimension and direction modifiers.
     SweepSkillIntensify,
-    /// `ArmorStrengthenEffectProvider`, for an `IArmorStrengthen`.
+    /// Flat incoming damage reduction (armor).
     ArmorStrengthen,
-    /// `SearchTargetSpecificProvider`, for an `ISearchTargetSpecific`.
+    /// Domain-specific range bonuses and distance-intensified targeting.
     SearchTargetSpecific,
-    /// `AirAttackEffectProvider`, for an `IAirAttackDataSource`.
+    /// Air-targeting toggle.
     AirAttack,
-    /// `SecondaryDamageIntensifyEffectProvider`.
+    /// Secondary splash damage around main-skill hits.
     SecondaryDamageIntensify,
-    /// `BuffEffectProvider`, for an `IEffectBuffDataSource`.
+    /// Triggered buff and buff-terrain emitter.
     Buff,
-    /// `InterceptMissileEffectProvider`, for an
-    /// `IInterceptEffectProviderDataSource`.
+    /// Unit-mounted missile interception.
     InterceptMissile,
-    /// `SupportUnitProvider`, for an `ISupportEffectDataSource`.
+    /// Continuous support-unit production line.
     SupportUnit,
-    /// `DeadEffectProvider`, for an `IDeadEffect`.
+    /// On-death triggers (summon, rebirth, acid pool, explosion).
     DeadEffect,
-    /// `MoveAbilitySummonProvider`, for an `IMoveAbilitySummon`.
+    /// Unit summoning triggered by movement ability transitions.
     MoveAbilitySummon,
-    /// `ExtraSkillProvider`, for an `IExtraSkill`.
+    /// Extra weapon skill attachment.
     ExtraSkill,
-    /// `StealthTechEffectProvider`, for an `IStealthTechDataSource`.
+    /// Low-life stealth activation.
     StealthTech,
-    /// `DeadLineEffectProvider`, for an `IDeadLineDataSource`.
+    /// Execute threshold on main-skill hits.
     DeadLine,
-    /// `MoveAbilityAttackIntensifyProvider`, for an
-    /// `IMoveAbilityAttackIntensify`.
+    /// Surfacing speed and post-surfacing attack empowerment.
     MoveAbilityAttackIntensify,
-    /// `MoveAbilityRangeItemProvider`, for an `IMoveAbilityRangeItem`.
+    /// Terrain spawned on movement ability transitions.
     MoveAbilityRangeItem,
-    /// `MechGrounpEffectProvider`, for an `IMechGroupSource`.
+    /// Linked unit group (damage sharing or group damage scaling).
     MechGroup,
-    /// `AdvancedEnergyShieldProvider`, for an `IAdvancedEnergyShieldSource`.
+    /// Carried battlefield barrier shield.
     AdvancedEnergyShield,
-    /// `ReactiveArmorTechEffectProvider`, for an
-    /// `IReactiveArmorTechDataSource`.
+    /// Damage reduction on the first incoming hits.
     ReactiveArmor,
-    /// `SiegeModeEffectProvider`, for an `ISiegeModeEffectDataSource`.
+    /// Stationary siege-mode stat buffs.
     SiegeMode,
-    /// `FireIntensifyEffectProvider`, for an `IFireIntensify`.
+    /// Ground fire left by main-skill hits.
     FireIntensify,
-    /// `WreckageRecoveryEffectProvider`, for an `IWreckageRecovery`.
+    /// Healing when recently struck enemies die.
     WreckageRecovery,
-    /// `RVORadiusChangeProvider`, for an `IRVORadiusChangeSource`.
+    /// Dynamic RVO collision radius expansion while far from target.
     RvoRadiusChange,
-    /// `ClearRangeItemEffectProvider`, for an `IClearRangeItem`.
+    /// Periodic clearing of nearby ground terrain effects.
     ClearRangeItem,
-    /// `KillExplosionEffectProvider`, for an `IKillExplosionDataSource`.
+    /// Area explosion triggered when the unit kills an enemy.
     KillExplosion,
-    /// `RecoveryEffectProvider`, for an `IRecoveryTechEffectDataSource`.
+    /// Periodic healing of nearby units.
     Repair,
-    /// `BurrowEffectProvider`, for an `IBurrow`.
+    /// Burrowed damage reduction and proximity unburrow.
     Burrow,
-    /// `FlyTechEffectProvider`, for an `IFlyTechDataSource`.
+    /// Ground/air domain toggle and landing transition.
     FlyTech,
-    /// `IgnoreBuffEffectProvider`, for an `IIgnoreBuffDataSouce`.
+    /// Immunity to specific buff effect categories.
     IgnoreBuff,
-    /// `SkillSearchTargetProvider`, for an `ISkillSearchTargetProviderDataSource`.
+    /// Target-priority override (such as highest current life first).
     SkillSearchTarget,
-    /// `AdditionalDamageProvider`, for an `IAdditionalDamage`.
+    /// Percentage-of-target-life bonus damage per hit.
     AdditionalDamage,
-    /// `IterationHitEffectProvider`, for an `IIterationHit`.
+    /// Chained hit jumping between nearby targets.
     IterationHit,
-    /// `MoveAbilityDynamicProvider`, for an `IMoveAbilityDynamicSource`.
+    /// Dynamic cloaking movement ability.
     MoveAbilityDynamic,
-    /// `SpawnAdvancedShieldEffectProvider`, for an
-    /// `ISpawnAdvancedShieldDataSource`.
+    /// Shield spawning after a threshold number of attacks.
     SpawnAdvancedShield,
-    /// `MeleeModeEffectProvider`, for an `IMeleeModeEffectDataSource`.
+    /// Ammunition-limited transition into melee mode.
     MeleeMode,
 }
 
 impl EffectProvider {
-    /// Every provider, in the order the fight hands a unit to each as
-    /// `FightEffectSystem` activates, deactivates or switches its effects.
+    /// Canonical deterministic order in which providers are activated,
+    /// deactivated, and switched on a unit.
     pub(crate) const ALL: [Self; 37] = [
         Self::InterceptMissile,
         Self::StealthTech,

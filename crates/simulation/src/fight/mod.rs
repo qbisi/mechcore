@@ -1,9 +1,8 @@
 // Paired fixed-point components are named `x_q32` / `z_q32` throughout, which
 // `similar_names` flags on every coordinate pair.
 #![allow(clippy::similar_names)]
-// The files under `fight/` are one module's code split by what it mirrors in
-// the build — search, motion, damage, the skill — and share its names the way
-// one file would, so each opens with `use super::*`.
+// The files under `fight/` split the combat kernel by subsystem (search,
+// motion, damage, skills, etc.) and share internal symbols via `use super::*`.
 #![allow(clippy::wildcard_imports)]
 
 use std::{
@@ -140,11 +139,8 @@ const TIME_UNITS_PER_SECOND: u64 = crate::rules::TIME_UNITS_PER_SECOND_SCALE.cas
 
 const LOGIC_TICK_TIME_UNITS: u64 = 100;
 
-/// How long a round's fight runs before time ends it: the replay's
-/// `FightTime`, 120 seconds, less the two the fight spends preparing before
-/// its first update (`FightPrepareState`), which the game counts against it.
-/// A fight both sides survive ends on tick 2360 in every recording of one;
-/// that the two seconds are the prepare state's is inferred, not read.
+/// Active round combat duration in seconds (120 s total minus 2 s pre-battle
+/// preparation, ending surviving rounds at tick 2360).
 const FIGHT_TIME_SECONDS: u64 = 118;
 
 pub(crate) use experience::ExperienceTable;
@@ -226,32 +222,26 @@ struct FightActorView {
     radius: i64,
     alive: bool,
     query_alive: bool,
-    /// Whether the tick-start snapshot the selectors score saw it visible:
-    /// `ScoreRatingTargetSelector` passes over a unit that is not.
+    /// Whether the tick-start search snapshot saw this actor as visible.
     query_visible: bool,
-    /// Its visibility in that snapshot, which the selectors' own
-    /// `AttackTargetFilter` asks.
+    /// Visibility captured in the tick-start search snapshot.
     query_visibility: Visibility,
     targetable: bool,
-    /// Whether it could be targeted as the tick opened, which the scores a
-    /// search prepared then read: a tower that falls during the tick is
-    /// still its winner.
+    /// Whether this actor was targetable at tick start (used by prepared
+    /// target searches even if a building falls later in the same tick).
     query_targetable: bool,
-    /// `FightActor.IsVisible`, which the selectors and the range check ask
-    /// and a lock already held does not: a Rhino keeps its lock on a
-    /// Sandworm that burrows and walks on towards it.
+    /// Current normal visibility (`Visibility::Normal`); checked by target
+    /// selection and range checks, while an existing lock persists across burrowing.
     visible: bool,
-    /// `FightActor.visibility`, which a shot that lands asks no more of than
-    /// that it is not hidden (`IsValidTarget(Stealth)`).
+    /// Current visibility state; splash damage excludes only `Visibility::Hide`.
     visibility: Visibility,
     query_domain: UnitDomain,
     domain: UnitDomain,
 }
 
 impl FightActorView {
-    /// The visibility half of `AttackTargetFilter.Check`, which every
-    /// selector's search asks: not in stealth, as the tick opened for a
-    /// prepared search, or now.
+    /// Visibility filter for target selection: excludes `Visibility::Stealth`
+    /// (reading tick-start snapshot visibility when `prepared` is true).
     fn searchable(&self, prepared: bool) -> bool {
         let visibility = if prepared {
             self.query_visibility
@@ -269,18 +259,17 @@ impl FightActorView {
 )]
 struct Actor {
     placement: Placement,
-    /// Creation order before `FightTeam.PrepareActors` sorts the fight ids.
+    /// Creation order before initial active-actor sorting.
     preparation_order: usize,
-    /// Round-opening native member position, used by preparation selectors.
+    /// Round-opening member position used by construction-facing selectors.
     record_position: (i64, i64),
-    /// `FightMech.isImportantUnitEffectEnabled`, independent of its side.
+    /// Whether this unit's important-unit stat overlays are currently applied.
     important_effect_enabled: bool,
-    /// Membership in the original side's `TeamImportantUnitInfo.mechs`.
+    /// Whether this unit is still registered as an important unit on its original side.
     important_registered: bool,
     rules: UnitConfig,
-    /// The numbers the fight reads, which are the description corrected by the
-    /// overlays. `crate::data` is the layer; nothing here reads `rules` for a
-    /// number this carries.
+    /// Effective runtime stats (base `rules` with active overlay channels);
+    /// combat logic reads derived numeric values from here rather than `rules`.
     stats: crate::data::Stats,
     x: i64,
     z: i64,
@@ -291,194 +280,157 @@ struct Actor {
     target_query_source_rotation_q32: i64,
     target_query_alive: bool,
     target_query_visibility: Visibility,
-    /// `TeamScoreRatingTargetSelectJob.TargetData.isFly` at preparation.
+    /// Domain captured at tick-start target-search preparation.
     target_query_domain: UnitDomain,
-    /// The main skill's range and minimum range as the tick's searches were
-    /// prepared, millimetres.
+    /// Main skill `(attack_range, min_range)` captured at search preparation, in space units.
     target_query_ranges: (i64, i64),
     target_query_targets: crate::rules::AttackTargets,
     target_query_score_offsets: attacker::ScoreOffsets,
     body_rotation: i64,
     body_rotation_q32: i64,
     aim_rotation: i64,
-    /// The mech body's rotation, for a unit whose weapons each turn within
-    /// an arc of their own (`RotationLimitFightTransform`): the motion turns
-    /// it, and each weapon turns apart from it in its skill's update.
+    /// Shared turret rotation for units whose weapons turn within independent
+    /// arcs: motion rotates the turret while each weapon turns in its skill update.
     turret_q32: Option<i64>,
-    /// Where the mech body turns to on this update, for a batch of
-    /// standalone weapons ([`Simulation::aim_standalone_turret`]), which
-    /// need not be the unit's own lock the motion walks on.
+    /// Turret aim target for a standalone weapon batch ([`Simulation::aim_standalone_turret`]),
+    /// which may differ from the unit lock driving motion.
     turret_aim_q32: Option<i64>,
     life: i64,
-    /// The last traced hit for MCFR death provenance; untraced life loss
-    /// leaves it alone, independently of experience attribution.
+    /// Last traced hit for MCFR death provenance; untraced life loss leaves it
+    /// unchanged, independent of experience attribution.
     last_damage_source: Option<(Option<ObjectRef>, u32)>,
-    /// Whether a support skill summoned it: a unit with no `MechTeam`, which
-    /// counts alone and never gains experience.
+    /// Whether spawned dynamically by a summon effect (no formation, no experience).
     summoned: bool,
-    /// Side-effect sources retained by the team's effect manager after
-    /// `SummonSystem.RemoveMech` clears them from a dead unit. A summoned
-    /// rebirth adds those sources again before activating the unit.
+    /// Effect sources preserved after dead-summon cleanup so a summoned
+    /// rebirth can restore them before reactivation.
     cleared_summon_effects: Option<Box<crate::layout::UnitEffects>>,
-    /// `FightMech.IsSuperDeployment`: still travelling to the field, which
-    /// `FightCoreSystem.TeamUpdate` counts alive and does not update.
+    /// Whether this unit is still in deployment travel (counts as alive but
+    /// skipped by unit updates until arrival).
     travelling: bool,
-    /// Whether its skill has searched an attack target: every unit at the
-    /// fight's presearch, and a travelling one only at its first update.
+    /// Whether the unit has run an attack-target search (true after presearch
+    /// for deployed units, or after the first active update for travellers).
     searched_attack: bool,
-    /// `FightActor.lastLifeBeforeSuicide`: the life a unit had as its own
-    /// blow took it, which its explosion deals.
+    /// Remaining life captured right before executing a suicide skill.
     last_life_before_suicide: i64,
-    /// `PilotAI`'s command: the path a Mobile Beacon walks it along, which
-    /// its motion follows rather than its lock until it arrives.
+    /// Active waypoint movement command (overrides auto-movement until complete).
     command: Option<pilot::MoveCommand>,
-    /// The buffs running on it, `BuffManager`'s list.
+    /// Active timed buffs running on this unit.
     buffs: Vec<RunningBuff>,
-    /// Its `EnergyShieldController`'s energy and maximum, when a shield
-    /// source is in force on it: `EnergyShieldProvider.AddEffect` sets the
-    /// controller's `lifeRate`, and its `Open` fills it to the whole part of
-    /// the unit's maximum life times that rate.
+    /// Personal energy shield state, initialized to `floor(max_life * life_rate_q32)`.
     shield: Option<PersonalShield>,
-    /// Its `BuffCycleController`s, one for each of its buff sources.
+    /// Per-source periodic/triggered buff cycle states.
     buff_cycles: Vec<buff_cycle::BuffCycle>,
-    /// Each controller's `isAvailable`: technology switching reaches only
-    /// that source, while activation and deactivation reach every source.
+    /// Per-source availability flags (technology toggles affect disableable
+    /// sources only; activation/deactivation affect all sources).
     buff_cycles_available: Vec<bool>,
-    /// The secondary-damage provider's dictionary entry: true when it is
-    /// the origin controller that `BuffEffectProvider` also registers.
+    /// Secondary-damage buff-controller tracking (`Some(true)` for the origin
+    /// registration shared with the buff provider, `Some(false)` for a
+    /// separately appended controller).
     secondary_buff_controller: Option<bool>,
-    /// Whether the origin controller remains on the skill's hit list.
+    /// Whether the origin secondary-damage buff controller is currently registered.
     secondary_buff_origin_registered: bool,
-    /// Whether `DeadEffectSystem` still registers this unit's technology
-    /// effects; death deactivation removes them before the next update.
+    /// Whether technology-granted on-death effects are active on this unit.
     dead_effects_active: bool,
-    /// Whether its sweep skill holds what its technology changes: cleared
-    /// while that technology is switched off.
+    /// Whether sweep-intensification modifiers are currently applied.
     sweep_intensified: bool,
-    /// Whether `MoveAbilityRangeItemSystem` holds its sand fog's action on
-    /// its move ability: taken off while its technology is switched off.
+    /// Whether underground-movement terrain placement is currently active.
     sand_fog_held: bool,
-    /// Whether `MoveAbilitySummonSystem` holds its surfacing line's action on
-    /// its move ability: taken off while its technology is switched off.
+    /// Whether underground-movement surfacing summons are currently active.
     surfacing_line_held: bool,
-    /// `FightMech.isFly`: whether it flies now, its type's domain unless a
-    /// technology turned it (`FightMech.SetTechFly`). Everything in the
-    /// fight that asks whether it flies reads this.
+    /// Current physical combat domain (`Ground` or `Air`), including any
+    /// active domain-toggle technology.
     pub(in crate::fight) domain: UnitDomain,
-    /// The domain whose conditional data is currently written by
-    /// `RefreshOtherEffect`; a `FlyTech` timer can leave the body elsewhere.
+    /// Domain currently applied to domain-conditional stat overlays (may
+    /// temporarily differ from `domain` while a fly transition timer is pending).
     modifier_domain: UnitDomain,
-    /// The domain it last stood at the height of: `FightMech.SetPosition`
-    /// applies it, including the call made by `SetTechFly` as its domain turns.
+    /// Domain used for the unit's current altitude placement (updated on
+    /// position changes and physical domain switches).
     pub(in crate::fight) placed_domain: UnitDomain,
-    /// Its flight provider's pending callback: due step and whether it
-    /// flies afterwards. Deactivating the provider does not stop the timer.
+    /// Pending domain-toggle transition timer `(due_step, target_flies)`.
     fly_transition: Option<(u64, bool)>,
-    /// `BuffManager.stateDatas` of `BuffEffectType.SpeedChangeRate` above
-    /// zero: no buff writes a speed rate on it now.
+    /// While true, newly applied/refreshed buffs skip speed-change-rate modifiers.
     ignores_speed_rate: bool,
-    /// Whether its main skill's selector is a `LifePriorityTargetSelector`
-    /// its technology turned it to (`SkillSearchTargetProvider`).
+    /// Whether the main skill uses highest-current-life target selection.
     life_priority: bool,
-    /// `FightMechIgnoreTargetManager`: what its skills' chains pass over.
+    /// Target exclusion records for active chain-hit effects.
     chain_records: chain::ChainRecords,
-    /// Its `CloakController`, once its technology made one.
+    /// Cloak state machine when the unit has a cloak modifier.
     cloak: Option<cloak::Cloak>,
-    /// `SpawnAdvancedShieldController.attackCount` and `spawnShieldCount`.
+    /// Hit and spawn counters for attack-triggered battlefield shield spawning.
     shield_hits: u32,
     spawned_shields: u32,
-    /// `AmmoSkillPool.remainAmmo` of a melee mode's unit: the rounds its
-    /// main skill has left.
+    /// Remaining main-skill ammunition before melee-mode transition.
     ammo: Option<u32>,
-    /// The step a melee skill's transition ends, its `GRTimer` due.
+    /// Due step for a pending melee-mode transition timer.
     melee_transition_at: Option<u64>,
-    /// Whether its melee mode has written its numbers
-    /// (`MeleeModeOwnerInfo.HasMeleeModeDataModifier`).
+    /// Whether melee-mode stat overlays are currently written.
     melee_written: bool,
-    /// `MechDataChangeInt.DisableBody`, which a permanent preemptive skill
-    /// whose source answers `IExtraSkill.DisableBody` writes as it takes
-    /// over (`PreemptiveSkillController.ActivePermanentPreemptiveSkill`).
+    /// True when an active permanent preemptive skill disables the unit's
+    /// independent body/turret.
     body_disabled: bool,
-    /// `BuffManager.beHitDelayBuffInfos`: the buffs that disable technology
-    /// a unit it hit queued on it, each with that unit, which
-    /// `InvokeDelayAddBuff` adds as its `BuffManager.Update` ends.
+    /// Reactive technology-disabling buffs queued by `BeHit` callbacks to be
+    /// applied at the end of this unit's next buff update.
     delayed_buffs: Vec<(u64, crate::modifier::BuffSource)>,
-    /// `FightMech.mechCreateType` is `ParasiticalSummon`: a buff summoned it
-    /// as a unit died, and it summons nothing as it dies.
+    /// True if spawned by a parasitic on-death buff (cannot chain-summon on death).
     parasitic: bool,
-    /// `FightMech.mechCreateType` is not the default: the fight made it,
-    /// rather than its side deploying it from a formation.
+    /// True if created mid-battle rather than deployed from a starting formation.
     created: bool,
-    /// `FightMech.rebirthCount`: the times it has been reborn in this fight.
+    /// Number of times this unit has been reborn during the current battle.
     rebirth_count: u32,
-    /// `FightMech.isRebirthing`: dead and rising where it fell, which holds
-    /// its side standing.
+    /// True while dead and awaiting rebirth (keeps its team standing).
     rebirthing: bool,
-    /// `MotionController.totalMoveDistanceWithoutDisableTech`, Q32.32 metres,
-    /// and `prevPosition`, where its last `Move` before a solve found it.
+    /// Cumulative distance moved while technologies are enabled (Q32.32 metres)
+    /// and the position recorded at the previous movement publish.
     moved_q32: i64,
     move_mark_q32: (i64, i64),
-    /// Its `AutoRecoveryController`'s clocks, when a repair source is in
-    /// force on it.
+    /// Auto-recovery healing clock state, if present.
     recovery: Option<recovery::RecoveryClock>,
-    /// Its entry in `ReactiveArmorSystem`, when a technology gives it one.
+    /// Reactive-armor hit-reduction state, if present.
     reactive_armor: Option<reactive_armor::ReactiveArmorState>,
-    /// `RVOControllerFixed._maxSpeed`: the speed `Active` read when the unit
-    /// took the field, which `StopMove` hands the agent as its maximum. A
-    /// buff that changes the unit's speed later reaches a moving agent through
-    /// `Move`, and never this.
+    /// Initial RVO max speed captured on activation (used as the speed cap
+    /// published on stop; later speed buffs only affect moving publishes).
     rvo_max_speed_q32: i64,
-    /// `FightActor.visibility`: a hidden unit is no target.
+    /// Current unit visibility (hidden units cannot be targeted).
     visibility: Visibility,
-    /// `SkillManager.isActive`: a move ability stops every skill while it
-    /// burrows or surfaces.
+    /// Whether skill updates are active (paused during burrow/surface transitions).
     skills_active: bool,
-    /// Its move ability, for a unit whose description moves underground.
+    /// Underground movement ability state, if present.
     underground: Option<underground::Underground>,
-    /// The side it was deployed on, which a control beam may have turned it
-    /// from.
+    /// Deployment team ID (preserved across control-beam team conversions).
     original_team: u32,
-    /// The last live snapshot's side, retained after death to attribute
-    /// projectile events to the last observed side.
+    /// Team recorded at the most recent live snapshot, retained after death
+    /// for projectile event attribution.
     last_snapshot_team: u32,
-    /// The formation it was deployed in, which it leaves when it is turned
-    /// and is counted in again when it dies.
+    /// Deployment formation ID (cleared on team conversion, restored on death).
     original_formation: u64,
     pub(in crate::fight) motion: Motion,
     pub(in crate::fight) skills: SkillManager,
 }
 
-/// A unit's own shield, `EnergyShieldController`.
+/// Per-unit personal energy shield state.
 #[derive(Debug, Clone, Copy)]
 struct PersonalShield {
     energy: i64,
     maximum: i64,
-    /// `isEnable`, cleared while its technology is switched off.
+    /// Cleared while technologies are disabled.
     enabled: bool,
-    /// `recordRate`: its energy over its maximum as it was switched off,
-    /// Q32.32.
+    /// Energy ratio (`energy / maximum` in Q32.32) saved on disable to restore on enable.
     record_rate_q32: i64,
 }
 
 impl PersonalShield {
-    /// `EnergyShieldBehaviour.IsAvaliable`: enabled with energy left, which
-    /// a hit asks before the shield takes it (`DamagePerformer.
-    /// PerformHitTargetEffect`, `FightMech.OnHitted`).
+    /// Returns whether the shield is enabled and has energy remaining to absorb a hit.
     fn available(&self) -> bool {
         self.enabled && self.energy > 0
     }
 
-    /// `EnergyShieldProvider.DoActive` as its unit's effects are activated,
-    /// which opens the shield full: a unit arriving from a flank brings up
-    /// the shield its placement closed.
+    /// Opens the personal shield at full energy upon unit activation.
     fn open(&mut self) {
         self.energy = self.maximum;
     }
 }
 
-/// The production lines the units run, one creator each, made as the fight
-/// starts in the order the units were placed, each unit's in the order its
-/// lines reach it.
+/// Builds unit-owned production-line creators in deployment order.
 fn production_creators(actors: &ActorMap) -> Vec<support_unit::Creator> {
     actors
         .values()
@@ -492,9 +444,7 @@ fn production_creators(actors: &ActorMap) -> Vec<support_unit::Creator> {
         .collect()
 }
 
-/// The battlefield shields the units carry into the fight, each where its
-/// owner stands as it is placed: `AdvancedEnergyShieldProvider` creates one
-/// for a unit whose equipment is a Barrier.
+/// Collects unit-carried battlefield shield placements at battle start.
 fn carried_shields(actors: &ActorMap) -> Vec<shield::CarriedShieldPlacement> {
     actors
         .iter()
@@ -517,30 +467,26 @@ fn carried_shields(actors: &ActorMap) -> Vec<shield::CarriedShieldPlacement> {
         .collect()
 }
 
-/// `GameRiver.BuildingType.Special`.
+/// Building type ID for placed constructions and interceptors (distinct from map towers).
 const CONSTRUCTION_BUILDING_TYPE: u32 = 3;
 
-/// The identities the fight hands out as it goes: to projectiles, and to the
-/// units that join it.
+/// Runtime object ID allocators for projectiles and dynamically spawned units.
 struct Identities {
-    /// The projectiles', and every other object's the recording numbers.
+    /// Object ID allocator for MCFR-tracked non-unit entities.
     objects: IdentityAllocator,
     next_unit: u64,
 }
 
-/// `FightingState` as the fight ends: the step it stops on, and what its end
-/// tore down and still owes the recording.
+/// Battle termination state: stop tick, torn-down buildings awaiting events, and final scores.
 #[derive(Default)]
 struct Ending {
-    /// The step the fight stops on: a side had already won when it began,
-    /// and no skill updates on it.
+    /// Step on which core combat stopped (one side won and skills no longer update).
     stop_step: Option<u64>,
     terminal_drain_pending: bool,
     late_building_events_pending: bool,
-    /// The buildings `FightCoreSystem.TryDstroyTower` tore down, whose
-    /// `building_destroyed` the next tick records.
+    /// Buildings torn down on team defeat whose destruction events emit on the next tick.
     torn_down_buildings: Vec<u64>,
-    /// Whether `FightResultController.CalculateResult` has scored the fight.
+    /// Whether final team scores have been computed.
     scored: bool,
     scores: [i32; 2],
 }
@@ -733,124 +679,105 @@ struct Simulation {
     manifest: mechcore_mcfr::Identities,
     fallen_sources: BTreeMap<u64, (Option<ObjectRef>, u32)>,
     actors: ActorMap,
-    /// `TeamTranslationSystem.translatingDatas`, which a `SyncDictionary`
-    /// keeps in the order of its keys: two units due on one tick are turned
-    /// the lower identity first, whichever beam began first.
+    /// Active control-beam translation entries in deterministic target-ID order.
     translations: Vec<control::Translation>,
-    /// The units a death handed back to the side they were deployed on:
-    /// `FightTeam.AddMech` put them in that side's trees after the dead had
-    /// left them, and nothing takes them out again.
+    /// Converted units returned to their deployment side's trees on death
+    /// (retained in those trees rather than pruned after death).
     returned_dead: BTreeSet<u64>,
-    /// The splashes under way that diffuse, in the order they started: the
-    /// `GRTimerManager` timers of their performers.
+    /// Active diffusing splash waves in start order.
     diffusions: Vec<diffusion::Diffusion>,
-    /// The chains under way, in the order they started: the
-    /// `GRTimerManager` timers of their `HitEffectControl`s.
+    /// Active chained hit jumps in start order.
     chains: Vec<chain::ChainJump>,
-    /// The turned units that died this tick, in the order they died, whose
-    /// `OnDead` hands them back to their side once every unit has updated.
+    /// Converted units killed this tick in death order, awaiting end-of-tick
+    /// team restoration.
     turned_fallen: Vec<u64>,
-    /// `DeadEffectSystem.deadEffectMeches` of `DeadExplosiveController`: the
-    /// units with an explosion that died this tick, in the order they died,
-    /// and whether each took its own life.
+    /// Units with on-death explosions killed this tick `(unit_id, is_suicide)` in death order.
     dead_explosions: Vec<(u64, bool)>,
-    /// `DeadEffectSystem.deadEffectMeches`: units whose death controllers
-    /// run before the shared actor callbacks, in death order.
+    /// Units killed this tick whose death controllers run before shared death callbacks.
     dead_exits: Vec<u64>,
-    /// `DeadEffectSystem.deadActors`: units and buildings in death order.
+    /// Units and buildings killed this tick in death order.
     dead_actors: Vec<FightActorRef>,
-    /// The step being simulated, which what happens inside a hit reads.
+    /// Current logic tick index.
     step_now: u64,
-    /// `GRTimerManager.processIndex` is nonnegative while callbacks run;
-    /// a timer appended by a callback receives its first update this tick.
+    /// True while timer callbacks are executing (a timer appended during
+    /// callbacks receives its first step in the same tick).
     updating_timers: bool,
     timers: timers::Timers,
-    /// Every side's `FightTeam.activeActors`, the order it updates its units
-    /// in and hands a buff for all of it out: see [`deploy::prepare_actors`].
-    /// The sides share the list, and each reads its own in it.
+    /// Shared active-actor update order across teams (see [`deploy::prepare_actors`]).
     active_actors: Vec<FightActorRef>,
     team_random: BTreeMap<u32, GrRandom>,
     projectiles: Vec<Projectile>,
-    /// Each side's interceptors, `InterceptSystem`'s sources.
+    /// Active anti-missile interceptors across all teams.
     interceptors: Vec<Interceptor>,
-    /// Each side's missiles still standing, `MineSystem`'s, in side order.
+    /// Armed land-mine missiles sorted by team.
     mines: Vec<Mine>,
-    /// Each side's `SuperDeploymentController` that opened with a unit
-    /// travelling.
+    /// Per-team super-deployment travel controllers.
     travels: BTreeMap<u32, super_deployment::Travel>,
     buildings: Vec<BuildingState>,
-    /// `OpponentController.GetActors`: full-team lists prepared before the
-    /// tick's modules, distinct from spatial queries' traversal order.
+    /// Full-team actor lists refreshed at tick start, separate from spatial tree order.
     opponent_actors: BTreeMap<u32, Vec<FightActorRef>>,
     opponent_ground_actors: BTreeMap<u32, Vec<FightActorRef>>,
     opponent_air_actors: BTreeMap<u32, Vec<FightActorRef>>,
     target_quadtrees: BTreeMap<u32, TargetActorQuadtree>,
-    /// The target trees as `FightCoreSystem.PreCalculate` found them, as the
-    /// tick's search order was taken: what a prepared search asks.
+    /// Snapshot of `target_quadtrees` taken at tick start for prepared searches.
     prepared_target_quadtrees: BTreeMap<u32, TargetActorQuadtree>,
     prepared_team_change_epoch: u64,
-    /// Each side's units alone, `FightTeam.mechQuadtree`, which the
-    /// experience a kill shares out is looked for in.
+    /// Per-team unit-only spatial quadtrees used for assist experience and crystal collisions.
     mech_quadtrees: BTreeMap<u32, TargetActorQuadtree>,
-    /// Buildings a projectile destroyed this tick, held until every projectile
-    /// has resolved so their events follow all of the tick's shots.
+    /// Building destruction events deferred until after all projectile hits resolve.
     fallen_buildings: Vec<Event>,
-    /// The buildings standing when the tick's target queries were prepared,
-    /// as `target_query_alive` is for a unit.
+    /// Buildings alive at tick-start target-query preparation.
     buildings_query_alive: std::collections::BTreeSet<u64>,
-    /// The buildings no unit searches for, which the target trees hold all
-    /// the same.
+    /// Buildings excluded from target search (still stored in target quadtrees).
     unsearchable_buildings: BTreeSet<u64>,
-    /// Every construction's blocks, the buildings that are a
-    /// `FightConstruction`: not a tower, nor an interceptor.
+    /// Placed combat construction block IDs (excluding towers and interceptors).
     construction_blocks: BTreeSet<u64>,
-    /// The constructions whose skill fires, by building.
+    /// Firing constructions indexed by building ID.
     constructions: BTreeMap<u64, Construction>,
-    /// `BattleStatisticManager`'s counters.
+    /// Per-unit and per-formation battle statistics counters.
     statistics: statistics::StatisticsSystem,
-    /// `AdvancedEnergyShieldSystem`'s battlefield shields.
+    /// Standing and carried battlefield shields.
     shield: shield::ShieldSystem,
-    /// `SupportUnitSystem`'s creators and the summons still appearing.
+    /// Support-unit creators, production lines, and pending summons.
     support: support_unit::SupportUnitSystem,
-    /// `CommanderSkillSystem`'s releases still to land.
+    /// Pending commander battle-skill releases.
     commander: commander_skill::CommanderSkillSystem,
-    /// `ExpSystem`'s formations, attackers and loot.
+    /// Formation experience state, per-target attacker lists, and building bounties.
     exp: experience::ExpSystem,
     /// Document catalog used for reactor damage scoring without thread-local lookups.
     document: std::sync::Arc<mechcore_document::CompiledCatalog>,
-    /// `FightCoreSystem`'s attackers of each target, whom its death credits.
+    /// Per-target attacker tracking for kill-count damage scaling.
     kills: kills::KillCounts,
-    /// `RangeItemSystem`'s terrains and the units standing in them.
+    /// Active ground terrain patches and unit overlap tracking.
     terrain: terrain::TerrainSystem,
-    /// `RecoveryEffectSystem`'s repairing units.
+    /// Continuous repair-beam subsystem.
     repair: repair::RepairSystem,
-    /// Registration order of `AutoRecoveryController` instances.
+    /// Monotonic registration order for auto-recovery units.
     next_recovery_order: u64,
-    /// `TeamClearRangeItemManager.m_deltaTime`: its updates since it last
-    /// cleared.
+    /// Tick counter since the last terrain-clearing sweep.
     clear_range_item_time: i32,
-    /// `StealthTechSystem`'s units.
+    /// Damage-triggered stealth subsystem.
     stealth: stealth::StealthSystem,
-    /// `SiegeModeEffectSystem`'s units.
+    /// Siege-mode entrenchment subsystem.
     siege: siege::SiegeModeSystem,
-    /// `WreckageRecoverySystem`'s holders.
+    /// On-kill wreckage-recovery healing subsystem.
     wreckage: wreckage::WreckageSystem,
-    /// `BurrowSystem`: the units a technology burrows.
+    /// Distance-triggered defensive burrowing subsystem.
     burrow: burrow::BurrowSystem,
     rebirth: rebirth::RebirthSystem,
-    /// `MechGrounpSystem`'s groups.
+    /// Proximity-linked unit grouping subsystem.
     mech_groups: mech_group::MechGroupSystem,
-    /// The RVO simulator's state and the obstacles besides the units.
+    /// RVO steering simulator and static obstacle state.
     rvo: RvoState,
     parallelism: crate::Parallelism,
     building_collisions: building_collide::BuildingCollisions,
-    /// The buffs on constructions and the buff events a tick holds back.
+    /// Active construction buffs and deferred tick buff events.
     buffs: tower::BuffState,
-    /// The towers of both sides and what losing one writes.
+    /// Map towers and tower-destruction debuff configuration.
     towers: tower::TowerSystem,
-    /// The identities the fight hands out.
+    /// Runtime entity ID allocators.
     ids: Identities,
-    /// How the fight ends, and what its end still owes the recording.
+    /// Battle termination and settlement state.
     ending: Ending,
     /// Monotonic counter incremented whenever an actor changes side mid-fight,
     /// invalidating tick-start precomputed prepared searches.
@@ -1060,8 +987,7 @@ impl Simulation {
         simulation.number_joiners();
         simulation.enter_effects_fight();
         simulation.restore_standing_oil(&layout.standing_oil)?;
-        // `CommanderSkillManager.OnFightStart`: a path is given out before
-        // the first tick, and lands nothing.
+        // Distribute waypoint path commands before the first combat tick.
         let releases = std::mem::take(&mut simulation.commander.releases);
         simulation.commander.releases = simulation.start_paths(releases);
         simulation.seed_statistics(&construction_groups);
@@ -1075,16 +1001,9 @@ impl Simulation {
         Ok(simulation)
     }
 
-    /// `FightPrepareState`, then `FightingState.Enter`. The prepare state
-    /// runs the presearch (`PresearchTargetController.Start`), and only the
-    /// fighting state enters the modules into the fight, so the presearch
-    /// scores every unit as it was deployed: a Typhoon of replay 67263060's
-    /// round 5 with Field Entrenchment presearches with its 100 metres, not
-    /// the 120 its trench gives it from the first tick, and locks a Phantom
-    /// Ray out of either reach over a Void Eye 115 metres off.
-    /// `SiegeModeEffectSystem.OnEnterFight` digs its units in after each
-    /// skill drew its first interval as it was deployed, from the interval
-    /// the trench has not shortened yet.
+    /// Runs pre-battle target presearch with deployed stats, then activates
+    /// siege entrenchment (after initial attack intervals were drawn), sorts
+    /// initial interceptors, and snapshots search ranges.
     pub(in crate::fight) fn prepare_and_enter_fight(&mut self) -> Result<()> {
         self.initialize_presearch_targets()?;
         self.enter_siege_fight()?;
@@ -1122,8 +1041,8 @@ impl Simulation {
         state
     }
 
-    /// Every skill a unit's `GetSkills()` holds, slot by slot: the main
-    /// skill's group, then each extra skill's.
+    /// Serializes all skill slots of unit `id` (main skill group followed by
+    /// extra skills) for the MCFR world snapshot.
     fn skill_states(&self, id: u64) -> Vec<SkillState> {
         let actor = &self.actors[&id];
         let owner = FightActorRef::Unit(id);
@@ -1191,9 +1110,7 @@ impl Simulation {
             .collect()
     }
 
-    /// `FightSkill.GetAttackRange` of the skill at a place of its group, in
-    /// Q32.32 metres: the main skill's for what it locks, a main slot's
-    /// beyond it, and an extra skill's.
+    /// Effective attack range for `skill_ref` at group `offset`, in Q32.32 metres.
     pub(in crate::fight) fn slot_attack_range_q32(
         &self,
         skill_ref: SkillRef,
@@ -1209,11 +1126,8 @@ impl Simulation {
                     - self.slot_attack_range(skill_ref, Some(0));
                 main.saturating_add(math::space_to_q32(addend))
             }
-            // A skill that reaches past the main skill's range reads the
-            // main skill's `GetAttackRange` in Q32.32 and adds its own: a
-            // Secondary Armament under a buff that cuts the Sabertooth's
-            // range by 30% reads the main gun's 77 metres and 88 raw, and 2
-            // more.
+            // Extra skills inheriting main range add their configured offset
+            // to the main skill's current Q32.32 attack range.
             SkillSlot::Extra(index) => {
                 let extra = &self.actors[&id].skills.extras[index];
                 if extra.rules.use_main_skill_range || extra.skill.is_grouped() {
@@ -1235,8 +1149,8 @@ impl Simulation {
         }
     }
 
-    /// `FightSkill.GetNormalDamage(0)` of a skill: a beam's at its ramp's
-    /// first step, whatever step it is on.
+    /// Normal snapshot damage for `skill_ref` (always evaluated at ramp step 0
+    /// for lasers and control beams).
     fn slot_normal_damage(&self, actor: &Actor, skill_ref: SkillRef) -> i32 {
         if let Some(damage) = self.beam_snapshot_damage(skill_ref) {
             return damage;
@@ -1244,9 +1158,7 @@ impl Simulation {
         let damage = match skill_ref.slot {
             SkillSlot::Main => {
                 match &actor.rules.attack.path {
-                    // The Steel Balls of `wall-laser.yaml` read 2, which is
-                    // 55 at its first multiplier, on every tick of their
-                    // fight.
+                    // Laser snapshots always report ramp step 0 damage.
                     crate::rules::AttackPath::Laser { .. } => {
                         actor.stats.laser_normal_damage(&actor.rules, 0)
                     }
@@ -1256,8 +1168,7 @@ impl Simulation {
             SkillSlot::Extra(index) => {
                 let rules = &actor.skills.extras[index].rules;
                 match &rules.attack.path {
-                    // An extra beam with a damage rate ramps from the unit's
-                    // base damage at that rate: Energy Diffraction's read 0 at level 1.
+                    // Rated extra laser skills ramp from scaled base damage at step 0.
                     crate::rules::AttackPath::Laser { damage_multipliers }
                         if rules.damage_rate > 0.0 =>
                     {
@@ -1337,20 +1248,12 @@ impl Simulation {
         })
     }
 
-    /// Reads a unit with no enemy left at its interval as composed, with no
-    /// stagger.
+    /// Resets attack intervals to their un-staggered composed values once no
+    /// opposing living or rebirthing units remain.
     ///
-    /// The stagger rides on the cycle in progress, and a unit's last enemy
-    /// dying ends it: from the tick after, the game reads a Marksman at 62, an
-    /// Arclight at 18 and a Wraith at 32 — their descriptions — whatever cycle
-    /// they were on. That reset is the lock being lost, so it reaches only a
-    /// unit that still held one: the Mustang of `m3-crawler.yaml` (seed
-    /// 1787720817) whose own target died the tick before the last enemy did
-    /// stands idle and lockless, and reads its drawn 6 until the fight's final
-    /// tick, where every unit reads its composed interval.
-    ///
-    /// A side with a unit rising where it fell is not left, and its enemies
-    /// read on.
+    /// When `every_unit` is false, resets only skills still holding a lock;
+    /// when `every_unit` is true (on the battle's final tick), resets every
+    /// unit's skills.
     fn settle_intervals(&mut self, every_unit: bool, step: u64) {
         let alive_teams = self
             .actors
@@ -1394,9 +1297,8 @@ impl Simulation {
                 )
             })
             .collect::<Vec<_>>();
-        // Constructions run the same SkillManager non-fighting path. A
-        // pending summon can resume fighting after ExitFight has refreshed
-        // their clocks, even on the side that temporarily has no units.
+        // Constructions follow the same non-fighting clock reset path so they
+        // are ready if a pending summon resumes combat.
         if alive_teams.len() < 2 {
             settled.extend(self.constructions.keys().filter_map(|&id| {
                 let owner = FightActorRef::Building(id);
@@ -1406,9 +1308,8 @@ impl Simulation {
                 })
             }));
         }
-        // `RefreshAttackInterval` with the clock refreshed: each skill, and
-        // each slot of its group, that holds a lock, and on the fight's last
-        // tick every one, reads its own composed interval.
+        // Reset each locked skill (or all skills when `every_unit` is true) to
+        // its un-staggered composed interval with the clock ready to attack.
         let refresh = |skill: &mut Skill, interval: u64| {
             let anchor = i64::try_from(step).unwrap_or(i64::MAX)
                 - i64::try_from(interval).unwrap_or(i64::MAX);
@@ -1417,8 +1318,7 @@ impl Simulation {
                 skill.current_attack_interval = interval;
                 skill.attack_time_anchor = anchor;
                 skill.attack_time_step = i64::try_from(step).unwrap_or(i64::MAX);
-                // RefreshAttackInterval(true) sets attackTime to the
-                // interval: the skill is ready when fighting resumes.
+                // Mark the skill clock ready immediately when combat resumes.
                 skill.next_attack_step = step;
             }
             for sibling in skill.siblings_mut() {
@@ -1455,10 +1355,9 @@ impl Simulation {
     #[allow(clippy::too_many_lines)]
     fn step(&mut self, step: u64) -> Result<TransitionEvents> {
         if self.core_step_finished() {
-            // SkillManager.Update(false) exits its skills only when active
-            // and not holding fire. Inactive managers pause their own clocks;
-            // holding fire updates the main skill even after the last kill.
-            // Travel's TeamUpdate skip below already holds its clocks.
+            // Once core combat finishes, pause attack clocks on active,
+            // non-travelling, non-burrowed units (underground units holding
+            // fire continue updating their main skill until final exit).
             for actor in self.actors.values_mut() {
                 if actor.skills_active
                     && !actor.travelling
@@ -1483,21 +1382,16 @@ impl Simulation {
         let core_step_was_finished = self.core_step_finished();
         self.ending.stop_step = core_step_was_finished.then_some(step);
         self.refresh_target_query_snapshot();
-        // `GRTimerManager.Update` runs before any module, in timer registration
-        // order. A summon whose second is up joins on its callback. Searches were
-        // prepared without them, after the last tick's modules, and find them
-        // from the next: the Crawlers around a Rhino that has just dropped go
-        // on searching for what they were after. Their own searches were not
-        // prepared, and find the summons that joined with them.
+        // Step registered timers before any combat module in registration
+        // order. Summons appearing from timer callbacks join after the
+        // previous tick's target snapshot and become visible to prepared
+        // searches on the next tick.
         self.updating_timers = true;
         let mut events = Vec::new();
         let mut torn_down = Vec::new();
         if publish_late_building_events {
-            // The towers the fight's end tore down, and then every buff a
-            // unit still runs, cleared as the fight is left
-            // (`BuffManager.Clear`): a buff the loss of a tower wrote and
-            // that has not run out is written as cleared on every survivor.
-            // `DeadEffectSystem` writes them after the tick's shots, below.
+            // Emit destruction events for buildings torn down on team defeat
+            // on the preceding tick (ordered after shots during death cleanup).
             for building_id in std::mem::take(&mut self.ending.torn_down_buildings) {
                 let position = self
                     .buildings
@@ -1520,8 +1414,7 @@ impl Simulation {
         self.update_timers(step, &mut events)?;
         self.updating_timers = false;
         self.refresh_opponent_actor_lists();
-        // Native search jobs retain the actor-quadtree candidate order
-        // prepared at the start of this FightCore update.
+        // Capture tick-start target-quadtree snapshots for prepared searches.
         let target_search_order = self.target_search_order();
         self.prepared_team_change_epoch = self.team_change_epoch;
         self.prepared_target_quadtrees
@@ -1536,26 +1429,21 @@ impl Simulation {
                     prepared
                 });
         }
-        // `CloakSystem` is the first module to update.
+        // Step pre-core subsystems in deterministic tick order:
+        // 1. Cloaking
         self.step_cloaks();
-        // `BuffSystem` updates before `CommanderSkillSystem`.
+        // 2. Periodic buff cycles
         self.step_buff_cycles(&target_search_order, &mut events)?;
-        // `CommanderSkillSystem` and then `MineSystem` update before
-        // `FightCoreSystem`: a skill lands, and a missile fires, on where
-        // their enemies stood as the tick opened.
+        // 3. Commander battle skills and mines (evaluating against tick-start positions)
         self.step_battle_skills(step, &target_search_order, &mut events)?;
         self.step_mines(&mut events)?;
-        // `TeamTranslationSystem` follows commander skills and mines: damage
-        // they deal can bring a unit below its accumulated control progress
-        // before that unit updates in `FightCoreSystem` on the same tick.
+        // 4. Control-beam team conversions (damage above may push targets past threshold)
         self.update_translations(step, &mut events)?;
-        // `AdvancedEnergyShieldSystem` updates after `TeamTranslationSystem`
-        // and before `MechGrounpSystem`.
+        // 5. Carried battlefield shield recovery
         self.step_carried_shield_recovery(step);
-        // `MechGrounpSystem` updates before `RangeItemSystem`.
+        // 6. Proximity unit grouping
         self.step_groups();
-        // `RangeItemSystem` updates after `MineSystem` and before
-        // `FightCoreSystem`.
+        // 7. Ground terrains
         self.step_terrains(&mut events)?;
         #[cfg(feature = "parallel")]
         self.precompute_prepared_searches(&target_search_order);
@@ -1605,9 +1493,8 @@ impl Simulation {
                     &target_search_order,
                     &mut events,
                 )?;
-                // `MotionController.Update` asks its radius change after its
-                // state machine and before it moves the body, and
-                // `BuffManager.Update` runs after it.
+                // Update RVO radius switching after motion state transition
+                // and before advancing RVO position and unit buffs.
                 self.try_update_rvo_change(actor_id);
                 self.step_actor_rvo_position(actor_id);
                 if buffs_due {
@@ -1620,8 +1507,7 @@ impl Simulation {
                     completed_commands.insert(actor_id);
                 }
             }
-            // Every construction updates, a wall block as a turret: one that
-            // fires runs its skill, and each runs its buffs last.
+            // Update every construction (skill update followed by buffs).
             let building_ids = self
                 .buildings
                 .iter()
@@ -1639,8 +1525,7 @@ impl Simulation {
                 if self.constructions.contains_key(&building_id) {
                     self.step_construction(building_id, step, &target_search_order, &mut events)?;
                 }
-                // With the fight over, `FightConstruction.Update` returns
-                // before `BuffManager.Update`, as a unit's does.
+                // Skip construction buff updates once combat has stopped.
                 if self.ending.stop_step.is_none() {
                     self.update_construction_buffs(building_id, &mut events)?;
                 }
@@ -1649,26 +1534,15 @@ impl Simulation {
         let naturally_finished_before_projectiles = self.naturally_finished();
         self.step_projectiles(&mut events)?;
         self.step_interceptors(&mut events)?;
-        // `SuperDeploymentSystem` updates after `InterceptSystem`.
+        // Step post-combat subsystems in deterministic tick order:
+        // super-deployment arrivals, auto-recovery, support-unit creators,
+        // and deferred dead effects (acid, explosion, technology summons,
+        // rebirth, then per-actor death callbacks in death order).
         self.step_super_deployment()?;
-        // `AutoRecoverySystem` updates after `SuperDeploymentSystem`.
         self.step_auto_recovery(&mut events)?;
-        // `SupportUnitSystem` updates after `InterceptSystem`: a creator's
-        // summons are made after every unit has moved and every shot landed.
         self.step_support_units(step, &mut events)?;
-        // `DeadEffectSystem` updates after `FightCoreSystem` and
-        // `ProjectileSystem` (`FightController.AddModules`), and calls `OnDead`
-        // on what died this tick: a tower's loss reaches its side after every
-        // unit has updated, and counts from the next tick whichever side felled
-        // it.
-        // Its dead effects first, the explosions among them, and then each
-        // dead actor's `OnDead`.
-        // The acid controller before the explosive one
-        // (`DeadEffectSystem.Init`).
         self.step_dead_acids()?;
         self.step_dead_explosions(&mut events)?;
-        // The rebirth controller after it, and every controller's
-        // `PerformDeadEffect` and `Update` before any `OnDead`.
         let dead = std::mem::take(&mut self.dead_exits);
         for &unit_id in &dead {
             let technology = self.actors[&unit_id]
@@ -1688,17 +1562,15 @@ impl Simulation {
             }
         }
         self.step_rebirths(&dead)?;
-        // After its controllers, `DeadEffectSystem.Update` calls virtual
-        // OnDead in the shared deadActors order, including fallen towers.
-        // OnDead callbacks can append more actors: Dominion Core's
-        // DestroySelf deaths enter the same list and are handled this update.
+        // Run per-actor death cleanup in shared death order (including towers
+        // and any secondary self-destructions appended during cleanup).
         self.finish_crystal_deaths();
         let mut dead_index = 0;
         while dead_index < self.dead_actors.len() {
             let dead_actor = self.dead_actors[dead_index];
             dead_index += 1;
-            // FightActor.OnDead raises QueryElementDestroyed before derived
-            // death callbacks, including buffs that immediately summon units.
+            // Remove the dead actor from spatial quadtrees before running
+            // death callbacks (such as on-death buff summons).
             if let Some(team) = self.fight_actor(dead_actor).map(|actor| actor.team) {
                 for trees in [&mut self.target_quadtrees, &mut self.mech_quadtrees] {
                     if let Some(tree) = trees.get_mut(&team) {
@@ -1712,8 +1584,8 @@ impl Simulation {
                     self.lose_interceptor(building_id);
                 }
                 FightActorRef::Unit(unit_id) => {
-                    // The live-game recorder samples GetPositionInt3D as OnDead begins,
-                    // after travel updated, before death deactivates effects.
+                    // Record death position after travel updates and before
+                    // death deactivates effects.
                     let actor = &self.actors[&unit_id];
                     for event in events.iter_mut().chain(self.fallen_buildings.iter_mut()) {
                         if event.subject == Some(actor.object_ref())
@@ -1722,19 +1594,15 @@ impl Simulation {
                             *position = actor.recorded_position();
                         }
                     }
-                    // FightExplosionSkill.OnOwnerDead unregisters its dead
-                    // effect. A death added after the controllers ran must
-                    // not leave an explosion queued for the next update.
+                    // Clear any explosion queued after the explosion controller
+                    // already ran so it cannot spill into the next tick.
                     self.dead_explosions.retain(|&(id, _)| id != unit_id);
-                    // `BuffManager.OnMechDead` runs before ExitFight and
-                    // OnMechDead listeners, and joins its summons immediately.
+                    // On-death buff summons run before exiting combat and
+                    // deactivating effects, joining immediately.
                     self.summon_from_the_dead(unit_id)?;
-                    // FightMech.OnDead deactivates summons itself; ordinary
-                    // units are deactivated by DeadEffectSystem after OnDead,
-                    // including its travel-finished death listener.
+                    // Drop buffs and exit any active underground transition
+                    // before clearing combat state and deactivating providers.
                     self.drop_buffs_of_the_dead(unit_id)?;
-                    // MotionController.ExitFight changes to Idle through
-                    // TransitionState.Exit before death removes providers.
                     if self.actors[&unit_id].motion.state == MotionState::Transitioning {
                         self.exit_transition(unit_id)?;
                     }
@@ -1742,24 +1610,20 @@ impl Simulation {
                         .get_mut(&unit_id)
                         .expect("actor identity is stable")
                         .exit_fight_on_death();
-                    // `FightMech.OnDead` raises `OnMechDead`, which a side's
-                    // `TeamWreckageRecoveryManager` registered with for each unit
-                    // its holders struck.
-                    // `FightEffectSystem.DeactiveEffect` of the dead unit.
+                    // Summoned units deactivate effects before dead-summon
+                    // cleanup; deployed units deactivate after wreckage/beam cleanup.
                     if self.actors[&unit_id].summoned {
                         self.deactive_effect(unit_id)?;
                     }
                     self.super_deployment_on_dead(unit_id)?;
                     self.exit_terrains_on_dead(unit_id)?;
                     self.remove_produced_mech(unit_id);
-                    // `SummonSystem.RemoveMech` was registered when the unit joined,
-                    // before a later strike registered wreckage recovery. Destroying
-                    // the summon removes its data before recovery reads its life.
+                    // Clear summoned unit modifier data before wreckage
+                    // recovery reads its max life.
                     self.clear_dead_summon(unit_id)?;
                     self.wreckage_on_dead(unit_id)?;
-                    // `SkillManager.OnOwnerDead` stops its skills, a control beam's
-                    // `ControllEffect` among them: the Rhino a Hacker was turning
-                    // holds no entry from the tick the Hacker dies.
+                    // Stop control beams owned by the dead unit so targets
+                    // release their translation entries on this tick.
                     self.sync_beam(unit_id);
                     if !self.actors[&unit_id].summoned {
                         self.deactive_effect(unit_id)?;
@@ -1769,9 +1633,8 @@ impl Simulation {
             }
         }
         self.dead_actors.clear();
-        // Every death controller runs before any actor's OnDead. Publish
-        // their summons together in callback order;
-        // a buff's summons still belong to its individual OnDead call.
+        // Publish technology-driven on-death summons in callback order;
+        // buff-driven summons stay attached to their individual death events.
         for unit_id in &dead {
             if let Some((before, _)) = self.support.summoned_events.get_mut(unit_id) {
                 events.append(before);
@@ -1782,42 +1645,30 @@ impl Simulation {
         }
         self.drop_dead_owners_lines();
         self.deactivate_dead_interceptions();
-        // `WreckageRecoverySystem` updates after `DeadEffectSystem` and
-        // `FightEffectSystem`.
+        // Post-death subsystems in deterministic order: wreckage recovery,
+        // burrowing, neutral crystal collisions, terrain clearing, siege mode,
+        // stealth, and continuous repair.
         self.step_wreckage();
-        // `BurrowSystem` updates after it.
         self.step_burrows()?;
         self.step_building_collisions();
-        // `ClearRangeItemSystem` updates after `BurrowSystem`.
         self.step_clear_range_items()?;
-        // `SiegeModeEffectSystem` updates after `FightConstructionSystem`,
-        // and `StealthTechSystem` after it, one of the last modules.
         self.step_siege()?;
         self.step_stealth();
-        // `RecoveryEffectSystem` updates after `StealthTechSystem`.
         self.step_repair()?;
-        // A side whose last unit died this tick loses its towers even when
-        // a shot landing on the same tick is what leaves the fight finished:
-        // a Sandworm's blow that kills the last Overlord as a tower's shot
-        // lands. Only a fight that waited on its shots alone, its last unit
-        // gone earlier, drains without them.
+        // Tear down the defeated team's towers and constructions when its last
+        // standing unit dies or converts this tick (skipped if the fight was
+        // only draining remaining in-flight projectiles after core combat ended).
         let unit_died_this_tick = events
             .iter()
             .any(|event| matches!(&event.payload, EventPayload::UnitDied { .. }));
         let projectile_finished_fight = !naturally_finished_before_projectiles
-            // Draining alone means the core had already finished before
-            // this update. A last enemy translated this tick still loses
-            // its side's buildings, even if the final shots also land now.
+            // Pure projectile drain means core combat had already ended before
+            // this tick; a final conversion this tick still tears down buildings.
             && core_step_was_finished
             && !unit_died_this_tick
             && self.naturally_finished();
-        // `FightingState.Update` runs `FightCoreSystem.TryDstroyTower` after
-        // every module has updated: a side that has lost its last unit loses
-        // its towers on that tick, whatever dealt the last blow, and their
-        // `OnDead` lands on the next. Projectile drain reaches the same round
-        // result without mutating buildings (observed in Fang mirror fights).
-        // A tick that leaves both sides with no unit, a Missile Strike
-        // landing among both sides' Crawlers, fells both sides' towers.
+        // Mutual elimination with no remaining projectiles tears down both
+        // sides' buildings; destruction events emit on the next tick.
         let wiped_out = [0_u32, 1].into_iter().all(|team| {
             team_alive_counts.get(&team).is_none_or(|alive| *alive == 0)
                 && !self.appearing_on(team)
@@ -1833,8 +1684,8 @@ impl Simulation {
             .into_iter()
             .filter(|&team| self.appearing_on(team) || self.rebirthing_on(team))
             .collect::<BTreeSet<_>>();
-        // `TryDstroyTower` takes down a side's towers and its constructions;
-        // an interceptor, a crystal of the side's, stands to the fight's end.
+        // Defeat teardown destroys towers and constructions, leaving
+        // interceptor crystal buildings standing until the round closes.
         let crystals = self
             .interceptors
             .iter()
@@ -1857,10 +1708,8 @@ impl Simulation {
             queued_late_building_events = true;
             self.ending.torn_down_buildings.push(building.building_id);
         }
-        // A side's towers fall first and then its constructions, in the
-        // order its `constructions` list holds them (`FightTeam.
-        // GetConstructions`), the order `PrepareActors` sorted them in: a
-        // Rapid-Fire Turret behind a wall falls before the wall's blocks.
+        // Order torn-down buildings per team: towers first (`None` position),
+        // then constructions in `active_actors` spatial order.
         let order = |building_id: u64| {
             self.active_actors
                 .iter()
@@ -1884,36 +1733,28 @@ impl Simulation {
         let stop_fight = ready_to_finish || core_step_was_finished;
         if stop_fight {
             for actor in self.actors.values_mut() {
-                // TeamUpdate skips a travelling unit. An inactive skill
-                // manager also skips its non-fighting path, even if this
-                // tick's later motion update reactivates it. Final ExitFight
-                // still cleans up both kinds of unit.
+                // While draining, skip travelling units and units whose skills
+                // were inactive at tick start; final exit cleans up all units.
                 if !ready_to_finish
                     && (actor.travelling
                         || inactive_skill_managers.contains(&actor.placement.unit_id))
                 {
                     continue;
                 }
-                // Every motion loses its target: one without a command enters
-                // `MotionIdleState`, whose `Enter` asks `StopMove`, so a unit
-                // that took a tower on the last kill's tick publishes no speed
-                // at the next solve. A command stays active and moves on
-                // while a won fight runs on, and the fight's end idles every
-                // motion.
+                // Release targets and idle automatic motion (active waypoint
+                // commands continue until final exit).
                 let entered_idle = actor.motion.state != MotionState::Idle;
-                // A manager holding fire updates its main skill all the same
-                // (`SkillManager.Update`, `isHoldFire`): a Sandworm below
-                // keeps its lock and walks on until the fight ends.
+                // Burrowed units holding fire keep updating their main skill
+                // and lock until final exit.
                 let holding_fire = !ready_to_finish
                     && actor
                         .underground
                         .as_ref()
                         .is_some_and(|underground| underground.below);
                 if ready_to_finish {
-                    // `FightingState.Update` leaves the fight after the
-                    // modules updated, including this tick's motion.
+                    // Final exit runs after all tick modules and motion updates.
                     actor.exit_fight();
-                    // Leaving the fight drops the unit's own lock too.
+                    // Drop the unit-level lock on final exit as well.
                     if let Some(group) = &mut actor.skills.main.group {
                         group.mech_lock = None;
                     }
@@ -1921,53 +1762,39 @@ impl Simulation {
                     && entered_idle
                     && !completed_commands.contains(&actor.placement.unit_id)
                 {
-                    // `MotionIdleState.Enter` publishes StopMove only on a
-                    // transition. Already idle summons keep their untouched
-                    // agent request while the core waits for pending units.
-                    // `SkillManager.Update` precedes `PilotAI.Update`: a
-                    // command completing afterwards cannot idle this update.
+                    // Publish a stop only when transitioning out of non-idle
+                    // motion, and not when a command completed later this tick.
                     actor.lose_target_motion(entered_idle);
                 }
                 actor.skills.main.clear_slots_cooling_before(
                     (!ready_to_finish).then_some(step),
                     core_step_was_finished,
                 );
-                // `FightMech.OnFightEnd` hands the motion back to the main
-                // skill (`SetMotionAttackerAfterSkill`).
+                // Return motion ownership to the main skill on fight end.
                 actor.motion.attacker = SkillSlot::Main;
-                // The main skill lets its target go. A won fight runs on
-                // without `FightSkill.ExitFight` until it ends: a skill
-                // already cooling goes on cooling at what it named, and only
-                // the end of the fight ends it. A cooling this very tick
-                // would have begun is not one the build's attack state has
-                // entered yet, and goes idle with it.
+                // Drop main-skill locks; while draining before final exit,
+                // keep skills that were already cooling (before `step`) or
+                // locked by a permanent preemptive skill in their current state.
                 if !holding_fire {
                     let skill = &mut actor.skills.main;
                     skill.drop_lock();
-                    // A stopped manager skips an idle skill with no lock.
-                    // Keep what `OnChangeTeam` left until final exit.
+                    // Preserve `attack_target_left` on already-idle skills until final exit.
                     if ready_to_finish || !matches!(skill.state, skill::SkillState::Idle { .. }) {
                         skill.attack_target_left = None;
                     }
                     let cooling_before = skill
                         .cooling()
                         .is_some_and(|(started, _)| core_step_was_finished || started < step);
-                    // SkillLockState.Enter cleared the lock, so the
-                    // non-fighting manager does not call ExitFight for it.
-                    // A permanent preemptive skill's main stays locked
-                    // until final SkillManager.ExitFight visits every skill.
+                    // Main skills locked by an active permanent preemptive
+                    // skill stay locked until final exit.
                     let locked = skill.state == skill::SkillState::Locked;
                     if ready_to_finish || (!cooling_before && !locked) {
                         skill.set_cooling(None);
                         skill.set_phase(FightSkillPhase::Idle);
                     }
                 }
-                // An extra skill leaves the fight only while it holds a
-                // lock; one that holds none is not updated, and stands in
-                // whatever state it was in until the fight ends: a Phantom
-                // Ray's Sticky Oil Bomb cooling from the deciding tick, and
-                // a Fire Badger's Scorching Charge locking, of replay
-                // 67263060's round 6.
+                // Extra skills clear during drain only if they hold a lock;
+                // lockless extra skills keep their state until final exit.
                 for extra in &mut actor.skills.extras {
                     let skill = &mut extra.skill;
                     if ready_to_finish || skill.lock_target.is_some() {
@@ -1975,10 +1802,7 @@ impl Simulation {
                         skill.attack_target_left = None;
                         skill.set_cooling(None);
                         skill.set_phase(FightSkillPhase::Idle);
-                        // Its slots leave with it, as the main skill's do:
-                        // Multi Control's four beams cooling on the Rhino
-                        // the Hacker has just turned read idle as the fight
-                        // ends.
+                        // Clear grouped extra-skill slots alongside the core skill.
                         skill.clear_slots_cooling_before(
                             (!ready_to_finish).then_some(step),
                             core_step_was_finished,
@@ -1994,13 +1818,10 @@ impl Simulation {
         if !ready_to_finish {
             self.step_rvo();
         }
-        // The deaths and falls the units' own hits caused come after the
-        // rest of the tick, in the order they happened, as
-        // `DeadEffectSystem.Update` takes its `deadActors`: a block one
-        // Steel Ball's beam fells reads before a unit a later beam kills.
-        // The towers the fight's end tore down on the tick before are first
-        // in that list, after the shots this tick resolved: a Wasp's shot at
-        // a tower torn down reads its removal before the tower falls.
+        // Order tick events so unit deaths and building destructions follow
+        // non-death events (torn-down buildings from the prior tick first,
+        // then combat deaths, then projectile-caused building destructions),
+        // each wrapped with its associated summon/buff/wreckage events.
         let (rest, ends): (Vec<_>, Vec<_>) =
             std::mem::take(&mut events).into_iter().partition(|event| {
                 !matches!(
@@ -2017,18 +1838,14 @@ impl Simulation {
                 events.extend(follows);
             }
         }
-        // `BuffManager.Clear` takes a dying unit's buffs as it dies, whatever
-        // killed it.
+        // Emit death-associated buff removals and healing around each death.
         for end in ends {
             let (precedes, follows) = self.around_an_end(&end);
             events.extend(precedes);
             events.push(end);
             events.extend(follows);
         }
-        // What the tick's hits killed and felled comes last, in the order they
-        // struck: a block a shot fells reads between the deaths its splash
-        // caused, and after every removal the tick resolved. A fallen tower's
-        // buff follows it, as a dead unit's cleared buffs follow its death.
+        // Emit deferred projectile/explosion building destructions and their tower buffs.
         for fallen in std::mem::take(&mut self.fallen_buildings) {
             let (precedes, follows) = self.around_an_end(&fallen);
             events.extend(precedes);
@@ -2037,10 +1854,7 @@ impl Simulation {
         }
         events.extend(self.take_repair_events());
         self.buffs.dropped.clear();
-        // FightingState leaves only after every module, including this
-        // tick's DeadEffectSystem callbacks. Publish the final projectile's
-        // victims before clearing survivors, even when older torn-down
-        // buildings also finished their death callbacks on this tick.
+        // Run battle-end teardown after all tick death callbacks have emitted.
         if self.ready_to_finish() {
             self.clear_buffs_as_the_fight_ends(&mut events)?;
             self.score_the_fight()?;
@@ -2055,10 +1869,8 @@ impl Simulation {
                 "a tower's loss wrote its buff on a tick that records no building_destroyed for it",
             ));
         }
-        // A unit that died leaves its team's target tree, which keeps the
-        // rest in their order but changes when a node next splits: a splash
-        // that kills a crowd reads the next crowd in the order the game does
-        // only with the dead taken out.
+        // Remove dead units (except converted units returned on death) from
+        // spatial quadtrees so subsequent splits match live membership.
         let dead = self
             .actors
             .iter()
@@ -2073,8 +1885,7 @@ impl Simulation {
                 tree.remove(FightActorRef::Unit(actor_id));
             }
         }
-        // So does a building that fell: a wall's block stays in the tree no
-        // more than a dead unit does.
+        // Remove destroyed buildings from spatial quadtrees as well.
         let fallen = self
             .buildings
             .iter()
@@ -2088,9 +1899,9 @@ impl Simulation {
         }
         self.shield.publish(step == 0, &mut events)?;
         events.extend(self.take_terrain_events());
-        // The live-game recorder resolves projectile trace owners after reading this
-        // boundary's live units. Dead owners keep their last observed side,
-        // even when death returned the native actor to its original side.
+        // Update live-snapshot team attribution; dead owners retain their last
+        // observed team for projectile events even if death returned them to
+        // their original team.
         for actor in self.actors.values_mut().filter(|actor| actor.alive()) {
             actor.last_snapshot_team = actor.placement.team;
             if actor.summoned {
@@ -2129,7 +1940,7 @@ impl Simulation {
                     .remove(&subject.id)
                     .unwrap_or_default();
                 follows.extend(self.buffs_cleared_by_death(subject.id));
-                // Then `OnMechDead`'s healing.
+                // Followed by wreckage-recovery healing triggered by the death.
                 follows.extend(self.healing_from_wreckage(subject.id));
                 (precedes, follows)
             }
@@ -2208,12 +2019,8 @@ impl Simulation {
             .is_some_and(|target| target.alive && target.targetable)
     }
 
-    /// A side with a summon still appearing has not lost:
-    /// `FightCoreSystem.TryDstroyTower` passes over a team that
-    /// `HaveProcessingMech`.
-    /// Whether a side has a unit left in the fight, or one still to appear.
-    /// A side with a unit rising where it fell stands too
-    /// (`FightMech.IsRebirthing`).
+    /// Returns whether `team` still has at least one living unit, appearing
+    /// summon, or rebirthing unit.
     fn standing(&self, team: u32) -> bool {
         self.actors
             .values()
@@ -2231,8 +2038,8 @@ impl Simulation {
         }
     }
 
-    /// `FightCoreSystem.IsStepFinish` counts active living or rebirthing
-    /// mechs, independently of the summons that hold other modules open.
+    /// Returns whether at most one team has any living or rebirthing units
+    /// (independent of pending summons that hold battle termination open).
     fn core_step_finished(&self) -> bool {
         let mut teams = self
             .actors
@@ -2247,35 +2054,28 @@ impl Simulation {
     }
 
     fn naturally_finished(&self) -> bool {
-        // `SupportUnitSystem.IsStepFinish` and `SummonSystem.IsStepFinish`:
-        // a battle skill's creator still alive, or a summon still appearing,
-        // holds the fight; a production line never does.
+        // Active battle-skill creators and appearing summons hold battle
+        // completion open; unit production lines do not.
         self.projectiles.is_empty()
             && self.support.creators.is_empty()
             && self.support.appearing.is_empty()
             && self.core_step_finished()
     }
 
-    /// What happens between a tick's work and its snapshot: intervals settle
-    /// as the fight finishes, and `BattleSystem.OnFightOver` prunes each
-    /// formation's experience to a whole number and clears every skill's
-    /// kills before the last state is read.
-    /// A fight that finishes was scored as it left ([`Self::score_the_fight`]).
-    /// Forced timeout settles after its last recorded tick; that snapshot
-    /// retains unpruned experience, and settlement records the final value.
+    /// Runs end-of-tick finalization before snapshot serialization: settles
+    /// intervals, removes siege/melee modifiers, prunes formation experience
+    /// to integers, clears kill counts, and computes final scores when ready
+    /// to finish. Forced timeout settles separately after its last recorded tick.
     fn close_tick(&mut self) -> Result<()> {
         if self.ready_to_finish() {
             self.end_super_deployment()?;
         }
         self.settle_intervals_if_finishing();
         if self.ready_to_finish() {
-            // Skills exit and refresh their clocks before the siege module
-            // removes its corrections. Removing the trench does not refresh
-            // the skill's current cycle again.
+            // Skills exit and refresh their clocks before siege modifiers are
+            // removed so removing siege does not re-refresh the current cycle.
             self.end_siege_as_the_fight_ends()?;
-            // `SkillManager.ExitFight` deactivates a permanent preemptive
-            // skill, and a melee mode takes its numbers away
-            // (`RemoveMeleeModeDataModifier`).
+            // Remove melee-mode stat overlays on battle end.
             for actor in self.actors.values_mut() {
                 actor.exit_melee_mode()?;
             }
@@ -2286,9 +2086,8 @@ impl Simulation {
         Ok(())
     }
 
-    /// `FightResultController.CalculateResult`, once: each side scored,
-    /// blue first, after the units' buffs are cleared and before the
-    /// terrains go (`RangeItemController.OnExitFight`).
+    /// Computes final reactor-damage scores once per team (blue then red),
+    /// after survivor buffs are cleared and before terrains are torn down.
     fn score_the_fight(&mut self) -> Result<()> {
         if self.ending.scored {
             return Ok(());
@@ -2301,7 +2100,8 @@ impl Simulation {
         Ok(())
     }
 
-    /// Forced `StopFight`: exit without advancing any projectile or logic tick.
+    /// Forces immediate battle termination on timeout without advancing any
+    /// further projectile or logic tick.
     fn stop_fight(&mut self) -> Result<()> {
         self.projectiles.clear();
         let mut ignored = Vec::new();
@@ -2320,7 +2120,8 @@ impl Simulation {
         self.score_the_fight()
     }
 
-    /// `FightResultController.CalculateResult`: available contraption records.
+    /// Collects deployment indices of surviving contraptions (mines, shields,
+    /// and interceptor buildings) retained by `team` at battle end.
     fn retained_contraptions(&self, team: u32) -> Vec<i32> {
         let mut indices = self
             .mines
@@ -2376,8 +2177,7 @@ impl Simulation {
         })
     }
 
-    /// `FightResultController.CalculateScore(team, true)`: what the side's
-    /// units standing score, each `FightMech.GetScore`.
+    /// Computes total surviving reactor-damage score for `team`.
     fn team_score(&self, team: u32) -> Result<i64> {
         let mut total = 0;
         for actor in self
@@ -2469,8 +2269,8 @@ pub(in crate::fight) fn standing_buildings(
         .collect()
 }
 
-/// The `SkillStateController` state a recording names for a skill's: a
-/// cooling has handed back to the idle state on its last step.
+/// Maps internal skill state to the MCFR [`SkillMachineState`] (reporting
+/// `Idle` on the final step of cooling).
 fn recorded_machine_state(
     state: &skill::SkillState,
     step: u64,
@@ -2491,10 +2291,8 @@ fn recorded_machine_state(
     }
 }
 
-/// The `SkillAttackController` phase a recording names for a skill: the wait
-/// for its attack point, whose last update the attacking controller takes
-/// over, the release of a burst or a sweep still under way, and its
-/// backswing.
+/// Maps internal skill attack state to the MCFR [`AttackPhase`] (windup before
+/// impact, active release/burst/sweep, or post-attack backswing).
 fn recorded_attack_phase(skill: &Skill, step: u64) -> Option<AttackPhase> {
     match skill.state {
         skill::SkillState::Attack(skill::Blow::Before(pending)) => {

@@ -40,8 +40,7 @@ impl Actor {
         let x = q32_to_space_rounded(x_q32);
         let z = q32_to_space_rounded(z_q32);
         let max_speed_q32 = stats.move_speed_q32();
-        // `AutoRecoveryEffectProvider.DoActive` hands a unit with a repair
-        // source in force a controller, which its constructor resets.
+        // Initialize reset auto-recovery clock if the unit has one.
         let recovery = placement
             .effects
             .auto_recovery
@@ -64,9 +63,7 @@ impl Actor {
             placement.effects.single.rvo_radius_change,
             placement.travelling,
         );
-        // `MeleeModeEffectSystem.UpdateMainSkillAmmoCapacity` and
-        // `AmmoSkillPool.OnEnterFight`: the main skill holds the technology's
-        // rounds, and none more.
+        // Main-skill ammo capacity for units with a melee-mode transition.
         let ammo = placement
             .effects
             .single
@@ -214,9 +211,8 @@ impl Actor {
                 .iter()
                 .filter(|weapon| Some(weapon.rules.skill) != melee),
         );
-        // SkillManager.AddHitEffect registers only on the skills that exist
-        // at registration. A melee skill created on a later activation starts
-        // with its own empty SkillHitEffectController instead of inheriting it.
+        // Hit-effect providers register only on skills existing at activation;
+        // a melee skill added after travel starts with an empty provider order.
         let order = if actor.placement.effects.hit_provider_order.is_empty() {
             crate::modifier::EffectProvider::ALL.to_vec()
         } else {
@@ -233,8 +229,8 @@ impl Actor {
         actor
     }
 
-    /// `MeleeModeEffectSystem.AddMeleeSkill`: the provider creates this
-    /// skill as its owner activates, after travel when it travelled in.
+    /// Adds the unit's melee extra skill upon activation (e.g. after travel),
+    /// keeping extra skills sorted by skill ID.
     pub(in crate::fight) fn add_melee_skill(&mut self) -> Option<usize> {
         let melee = self.placement.effects.single.melee.as_ref()?.skill;
         if self
@@ -260,12 +256,9 @@ impl Actor {
             .position(|extra| extra.rules.skill == melee)
     }
 
-    /// `MotionMoveState.NormalRotate`'s `IAttacker.RotateWeaponTo` under an
-    /// extra skill: its weapons turn to what it fires at, or else to where
-    /// the unit moves (`CalculateTargetDirection`). With a body they are the
-    /// turret every weapon shares, which a Centurion turns to its missile
-    /// skill's lock before its main skill holds one; without, they are the
-    /// skill's own, which no recording carries.
+    /// Rotates a bodied unit's shared turret toward `aimed` (or current
+    /// movement velocity when `aimed` is `None`) during movement under an
+    /// extra skill.
     pub(in crate::fight) fn turn_extra_weapons_to(&mut self, aimed: Option<(i64, i64)>) {
         if !self.has_body() {
             return;
@@ -290,8 +283,8 @@ impl Actor {
         }
     }
 
-    /// `MotionMoveState.MoveUpdate`'s `NormalRotate`: the facing turned to
-    /// the velocity, before `Move` reads it for the speed.
+    /// Rotates the unit body toward its current velocity vector before
+    /// turn-limited movement speed is computed.
     pub(in crate::fight) fn turn_to_move_direction(&mut self) {
         if self.motion.current_velocity_x_q32 != 0 || self.motion.current_velocity_z_q32 != 0 {
             self.rotate_body_towards(direction_degrees_q32_raw(
@@ -301,16 +294,13 @@ impl Actor {
         }
     }
 
-    /// `MotionAttackState.AttackRotate` while an extra skill holds the
-    /// motion, turning to what the skill fires at
-    /// (`CalculateTargetDirection`): a unit with a body its weapons
-    /// (`FightMech.RotateBodyTo`), the body still turning to where the unit
-    /// moves as the main skill's attack turns it (a Centurion walking on as
-    /// its missile skill holds the motion), one without its root
-    /// (`ISkillOwner.RotateTo`), along velocity for free-fire commands.
+    /// Rotates a unit while attacking under an extra skill: bodied units turn
+    /// their turret toward `direction` and their body toward velocity;
+    /// non-bodied units turn their root toward velocity on free-fire commands
+    /// or toward `direction` otherwise.
     pub(in crate::fight) fn extra_attack_rotate(&mut self, direction: (i64, i64)) {
-        // FightTransform.RotateTo rejects FVector3.zero before converting
-        // it to an angle. Keep that direction through the motion interface.
+        // Reject near-zero direction vectors under Q32.32 tolerance before
+        // converting to an angle.
         let bearing = (!fpoint_equal(direction.0, 0) || !fpoint_equal(direction.1, 0))
             .then(|| direction_degrees_q32_raw(direction.0, direction.1));
         if self.has_body() {
@@ -319,8 +309,8 @@ impl Actor {
             }
             self.turn_to_move_direction();
         } else {
-            // MoveAttackCommand.IsFreeFireMove asks FightMech.IsFreeFire,
-            // independently of which skill currently holds the motion.
+            // Free-fire command movement checks the unit's main-skill 360-degree
+            // firing arc regardless of which skill currently drives motion.
             if self.command.is_some() && self.rules.attack.attack_half_angle_mdeg() >= 360_000 {
                 self.turn_to_move_direction();
             } else if let Some(bearing) = bearing {
@@ -330,11 +320,9 @@ impl Actor {
         }
     }
 
-    /// `MotionController.Move`: the target point and the speed
-    /// `CalculateMoveSpeed` takes from the facing the body has, handed to the
-    /// agent. `Move` does this only on the update before the RVO solve, when
-    /// `RVOSimulatorFixed`'s counter reads 3; on the other three it returns at
-    /// once and the agent keeps what it was handed last.
+    /// Publishes a movement target point and turn-limited speed to the RVO
+    /// agent on ticks where an RVO solve is due (`solve_due`); otherwise keeps
+    /// the previously published target and speed.
     pub(in crate::fight) fn move_to(
         &mut self,
         target_x_q32: i64,
@@ -361,9 +349,8 @@ impl Actor {
         self.motion.next_max_speed_q32 = self.motion.next_speed_q32;
     }
 
-    /// `Move`'s distance record: from where its last `Move` found the unit,
-    /// none the first time, to where it stands, added to what it has moved
-    /// while its technologies were not disabled.
+    /// Accumulates 2D distance travelled since the last movement update while
+    /// technologies are enabled.
     fn count_move_distance(&mut self) {
         let position = (self.x_q32, self.z_q32);
         if self.move_mark_q32 != (0, 0) && !self.technology_disabled() {
@@ -377,9 +364,10 @@ impl Actor {
         self.move_mark_q32 = position;
     }
 
-    /// The scope branches of `SkillDataModifier.AvaliableCheck`: a grouped
-    /// skill takes the main scope; another extra takes the extra scope or
-    /// a rated main scope. Source-specific gates precede this check.
+    /// Evaluates whether a skill-modifier scope (`main_skill_effect` /
+    /// `extra_skill_effect`) applies to `slot`: non-standalone grouped extras
+    /// use the main scope, while other extras match `extra_skill_effect` or
+    /// inherit `main_skill_effect` when `damage_rate > 0.0`.
     pub(in crate::fight) fn skill_modifier_scope_applies(
         &self,
         slot: usize,
@@ -400,10 +388,8 @@ impl Actor {
         }
     }
 
-    /// The skills of `FightMech.GetSkills()` whose `DataSet` holds the unit's
-    /// skill corrections: the main skill's slots, and each extra skill with a
-    /// damage rate, which takes what reaches the main skill
-    /// (`SkillDataModifier.AvaliableCheck`, `IsMainSkillEffect`).
+    /// Returns skill slot indices that receive main-skill stat overlays: all
+    /// main-skill slots plus extra skills with `damage_rate > 0.0`.
     pub(in crate::fight) fn corrected_skill_slots(&self) -> Vec<usize> {
         (0..self.skills.main_slots())
             .chain(
@@ -417,9 +403,8 @@ impl Actor {
             .collect()
     }
 
-    /// The skills of `FightMech.GetSkills()` a technology's hit effect
-    /// reaches (`SkillDataModifier.AvaliableCheck`): the main skill's slots,
-    /// and with `extra` every extra skill's (`IsExtraSkillEffect`).
+    /// Returns skill slot indices reached by a technology hit effect: main
+    /// skill slots, plus all extra skill slots when `extra` is true.
     pub(in crate::fight) fn technology_skill_slots(&self, extra: bool) -> Vec<usize> {
         (0..self.skills.main_slots())
             .chain(
@@ -433,15 +418,16 @@ impl Actor {
             .collect()
     }
 
-    /// The slots of `FightMech.GetSkills()` an extra skill holds: its own,
-    /// and its group's skills' after it.
+    /// Returns the contiguous skill-slot range occupied by extra skill `index`
+    /// and its grouped siblings.
     fn extra_slots(&self, index: usize, extra: &ExtraSkill) -> std::ops::Range<usize> {
         let first = self.skills.extra_first_slot(index);
         first..first + extra.skill.group_size().max(1)
     }
 
-    /// `FightMech.lockTarget`, which the unit's main searcher hands it: an
-    /// active permanent preemptive skill's lock, or the main skill's.
+    /// Returns the unit-level lock target supplied by its active main searcher:
+    /// an active permanent preemptive skill's lock if active, otherwise the
+    /// main skill's unit lock.
     pub(in crate::fight) fn mech_lock(&self) -> Option<FightActorRef> {
         if self.skills.preemptive_active
             && let Some(extra) = self
@@ -455,10 +441,9 @@ impl Actor {
         self.skills.main.unit_lock()
     }
 
-    /// The `GetSkills` pass in `MechDataModifer.AddCommonData`/`RemoveCommonData`
-    /// and `Technology.AddData`/`RemoveData`: `SkillDataModifier.AvaliableCheck`
-    /// admits the main skill and extras inheriting its data; independent
-    /// extras require `IsExtraSkillEffect`. A disabled skill still refreshes.
+    /// Refreshes attack intervals across main skills and eligible extra skills
+    /// (extras with `damage_rate > 0.0`, plus independent extras when
+    /// `extra_effect` is true), including disabled skills.
     pub(in crate::fight) fn refresh_common_skill_data(
         &mut self,
         step: u64,
@@ -491,9 +476,8 @@ impl Actor {
         Ok(())
     }
 
-    /// `FightMech.IsHaveBody`: a unit of a type with a body whose body no
-    /// skill has disabled. A Centurion's melee skill disables it, and the
-    /// Centurion turns, aims and measures its attack angle from its root.
+    /// Returns whether this unit has an active independent turret/body (i.e.
+    /// configured with a body and not temporarily disabled by a melee mode).
     pub(in crate::fight) const fn has_body(&self) -> bool {
         self.rules.has_body && !self.body_disabled
     }
@@ -505,14 +489,14 @@ impl Actor {
     pub(in crate::fight) fn exit_fight_on_death(&mut self) {
         self.reset_attack_count();
         self.motion.state = MotionState::Idle;
-        // `SkillManager.ExitFight` visits every skill, including extras.
+        // Clear combat state across main and extra skills on death.
         for skill in std::iter::once(&mut self.skills.main)
             .chain(self.skills.extras.iter_mut().map(|extra| &mut extra.skill))
         {
             skill.set_pending(None);
             skill.lock_target = None;
-            // FightSkill.ExitFight clears targetEnergyShield as well as
-            // attackTarget; later projectiles must not reuse its surface.
+            // Clear cached shield target alongside attack target so subsequent
+            // projectiles cannot reuse it.
             skill.target_shield = None;
             skill.search_target_time = SEARCH_TARGET_RESET_TICKS;
             skill.set_phase(FightSkillPhase::Idle);
@@ -535,11 +519,10 @@ impl Actor {
         self.exit_pilot();
     }
 
-    /// The motion and visibility of `FightMech.ExitFight`, after the tick's
-    /// motion update. `MotionController.ExitFight` deactivates the RVO agent
-    /// before entering idle, so `MotionIdleState.Enter`
-    /// publishes no stop. Leave its buffered movement alone, exit the old
-    /// state, and clear a move ability only when the motion changes to idle.
+    /// Exits combat state after the tick's motion update (used on death or
+    /// combat end): deactivates velocity, transitions motion to `Idle` without
+    /// publishing a new stop point, clears any move ability only when leaving
+    /// a non-idle state, cancels commands, and restores normal visibility.
     pub(in crate::fight) fn exit_fight(&mut self) {
         self.reset_attack_count();
         for skill in std::iter::once(&mut self.skills.main)
@@ -548,8 +531,7 @@ impl Actor {
             skill.target_shield = None;
         }
         self.chain_records.exit_fight();
-        // `RVOControllerFixed.GetVelocity` reads zero after `Deactive`
-        // removes the agent; its final movement has already been applied.
+        // Zero current velocity after agent deactivation (final movement was already applied).
         self.motion.current_velocity_x_q32 = 0;
         self.motion.current_velocity_z_q32 = 0;
         if self.motion.state != MotionState::Idle {
@@ -561,26 +543,19 @@ impl Actor {
             self.motion.attack_hold_fire = false;
             self.clear_move_ability();
         }
-        // `FightMech.ExitFight` resets `ActorVisibility` after the motion
-        // exits, including an idle unit whose move ability was not cleared.
+        // Reset pilot command and visibility after motion exits.
         self.exit_pilot();
         self.visibility = Visibility::Normal;
     }
 
-    /// `PilotAI.ExitFight` cancels its command and restores auto movement.
-    /// Rebirth therefore enters without the path held before death.
+    /// Cancels any active waypoint command so revival resumes automatic movement.
     fn exit_pilot(&mut self) {
         self.command = None;
     }
 
-    /// The motion when the skill lets its target go. `AutoMoveBehaviour` is
-    /// no longer active and the motion stops idle; a command stays active,
-    /// and `MotionAttackState` changes to `MotionMoveState` instead. A unit
-    /// that searches for itself is its motion's attacker
-    /// (`FightMech.SetMotionAttackerAfterSkill`), and its motion goes on
-    /// after its own lock, which no skill drops: a War Factory whose skill
-    /// exits the fight walks on to the tower it took, turning to it.
-    /// `MotionStopState` asks nothing of the skill and stays.
+    /// Updates motion when a skill loses its target: stops in place under
+    /// automatic movement, or switches `Attacking` -> `Moving` under a command.
+    /// Self-searching units and `Stopped` units ignore skill target loss.
     pub(in crate::fight) fn lose_target_motion(&mut self, publish_point: bool) {
         if self.skills.main.mech_searches() || self.motion.state == MotionState::Stopped {
             return;
@@ -594,9 +569,8 @@ impl Actor {
         self.stop_in_place(publish_point);
     }
 
-    /// `MotionIdleState` entered with a stop: the motion reads idle and
-    /// publishes zero speed at its maximum, and, where the stop is published
-    /// anew, the point it stands on as its target.
+    /// Transitions motion to `Idle` and publishes zero speed (optionally
+    /// updating the target point to the unit's current position).
     pub(in crate::fight) fn stop_in_place(&mut self, publish_point: bool) {
         self.motion.state = MotionState::Idle;
         if publish_point {
@@ -618,10 +592,7 @@ impl Actor {
         }
     }
 
-    /// Turns the whole unit, body, aim, weapons and the rotation its search
-    /// scores from, to one facing, as it stands before the fight.
-    /// `FightMech.SetPosition`: the unit stands somewhere else, where its
-    /// searches and its agent find it.
+    /// Teleports the unit and synchronizes its target-query and RVO positions.
     pub(in crate::fight) fn set_position(&mut self, x_q32: i64, z_q32: i64) {
         self.x_q32 = x_q32;
         self.placed_domain = self.domain;
@@ -669,7 +640,7 @@ impl Actor {
         }
     }
 
-    /// `ISkillOwner.GetRotateSpeed`, as one update's turn.
+    /// Per-tick rotation increment in Q32.32 degrees from the unit's rotate speed.
     pub(in crate::fight) fn turn_q32(&self) -> i64 {
         q32_mul(
             mdeg_to_degrees_q32(self.rules.rotate_speed_mdeg_per_second()),
@@ -677,9 +648,8 @@ impl Actor {
         )
     }
 
-    /// One update's turn of a weapon that turns within an arc of its own:
-    /// `FightWeapon`'s constructor gives it the skill's weapon rotation
-    /// speed where the skill has one, and the unit's otherwise.
+    /// Per-tick rotation increment in Q32.32 degrees for an arc-limited weapon,
+    /// using the weapon's own rotate speed when configured or the unit's otherwise.
     pub(in crate::fight) fn arc_weapon_turn_q32(&self) -> i64 {
         self.rules
             .attack
@@ -693,12 +663,11 @@ impl Actor {
 
     pub(in crate::fight) fn rotate_weapons_towards(&mut self, target_q32: i64) {
         let turn_q32 = self.turn_q32();
-        // The motion turns the mech body; weapons with arcs of their own
-        // turn in their skills' update (`Simulation::turn_arc_weapons`).
-        // A standalone batch's turret turns to the lock of the weapon whose
-        // skill holds the motion (`MotionController.CalculateTargetDirection`),
-        // and to what an extra skill holding it fires at: the Mountain's turret
-        // turns onto Gun-launched Missile's lock once its guns hold none.
+        // Motion rotates the turret/body; arc-limited weapons turn during
+        // their own skill updates (`Simulation::turn_arc_weapons`). For a
+        // standalone weapon batch driven by the main skill, the turret aims
+        // at `turret_aim_q32` (the active batch weapon's lock); under an extra
+        // skill, it turns toward `target_q32`.
         if let Some(turret) = &mut self.turret_q32 {
             let aim = if self.skills.main.standalone() && self.motion.attacker == SkillSlot::Main {
                 let Some(aim) = self.turret_aim_q32 else {
@@ -711,8 +680,7 @@ impl Actor {
             *turret = rotate_towards_q32(*turret, aim, turn_q32);
             return;
         }
-        // A main skill a permanent preemptive skill has locked turns its
-        // weapons no more (`SkillLockState`).
+        // A main skill locked by a permanent preemptive skill stops rotating its weapons.
         if self.skills.preemptive_active {
             return;
         }
@@ -731,10 +699,9 @@ impl Actor {
             .flatten()
     }
 
-    /// `FightSkill.GetMainTransform`'s rotation for a search by a slot of a
-    /// grouped skill run from `attack`: a weapon with a transform of its own,
-    /// which `CanRotate` answers for, is measured from; a slot without one is
-    /// measured from what its weapon is mounted on.
+    /// Returns the reference rotation for target search on grouped skill `slot`:
+    /// body-fixed sibling weapons use their own sibling rotation; all others
+    /// use their mount rotation.
     pub(in crate::fight) fn slot_main_rotation_q32(
         &self,
         attack: &AttackConfig,
@@ -748,11 +715,8 @@ impl Actor {
         }
     }
 
-    /// Where a weapon without a transform of its own points: where what it
-    /// is mounted on points, the turret it is mounted on, or the unit's root.
-    /// A unit without a body has no turret, and its weapons point as it does,
-    /// as do a unit's whose body a skill disabled (`FightSkill.GetMainTransform`
-    /// asks `FightMech.IsHaveBody`).
+    /// Returns the rotation of the mount point (`turret_rotation` when mounted
+    /// on an active body, otherwise `body_rotation_q32`).
     pub(in crate::fight) fn mount_rotation_q32(&self, mount: WeaponMount) -> i64 {
         match (mount, self.turret_rotation()) {
             (WeaponMount::MechBody | WeaponMount::Default, Some(turret)) if self.has_body() => {
@@ -762,16 +726,9 @@ impl Actor {
         }
     }
 
-    /// What a standalone weapon's search is scored from when its skill
-    /// searches from its default rotation (`useDefaultRotationSearchTarget`,
-    /// `ScoreRatingTargetSelector.Selector.CalculateRotationData`): a weapon
-    /// held to an arc is scored from its rest, the mech body's rotation plus
-    /// its default angle, and passes over what lies outside its arc widened
-    /// by the attack angle either side; a weapon that turns freely is scored
-    /// from its rest too, and has no window: the Mountain's first gun, at 10
-    /// degrees, takes the Crawler to the right of the one straight ahead. The
-    /// window is how far it reaches left and right of the rest, which need
-    /// not be the same: the War Factory's arcs are not.
+    /// Returns the rest-angle reference rotation and optional asymmetric
+    /// `(left, right)` angular search window for a weapon using default-rotation
+    /// target search (arc limits widened on each side by the attack half-angle).
     pub(in crate::fight) fn default_search_frame(
         &self,
         attack: &AttackConfig,
@@ -792,10 +749,9 @@ impl Actor {
         Some((rest, window))
     }
 
-    /// What a weapon that turns within an arc turns about
-    /// (`RotationLimitFightTransform`'s parent): the mech body, the turret,
-    /// for a skill mounted on it (`WeaponMountNode.MechBody`), and the unit's
-    /// root otherwise. `None` for a unit whose weapons have no arcs.
+    /// Returns the parent rotation about which arc-limited weapons pivot
+    /// (turret rotation when mounted on `MechBody`, body rotation otherwise,
+    /// or `None` if the unit has no arc-limited weapons).
     pub(in crate::fight) fn arc_parent_q32(&self) -> Option<i64> {
         let turret = self.turret_q32?;
         Some(
@@ -812,8 +768,7 @@ impl Actor {
     /// when its own skill updates holding a lock. Any other weapon has no
     /// transform of its own.
     fn fixed_weapon_pose(&self, weapon_index: usize, position: QVec3) -> Option<QPose> {
-        // A weapon that turns within an arc has a transform of its own too,
-        // `RotationLimitFightTransform`, which turns on its own.
+        // Arc-limited weapons maintain independent transforms and rotations.
         if self.rules.attack.weapons.arcs.is_some() {
             return Some(QPose {
                 position,
@@ -838,8 +793,7 @@ impl Actor {
         }
     }
 
-    /// What a recording holds of the unit, with the skills its
-    /// `GetSkills()` holds.
+    /// Builds the MCFR snapshot for this unit given its serialized skill states.
     pub(in crate::fight) fn snapshot(&self, skills: Vec<SkillState>) -> LiveUnitState {
         let position = self.recorded_position();
         LiveUnitState {
@@ -875,8 +829,7 @@ impl Actor {
             buffs: self.buffs.iter().map(RunningBuff::state).collect(),
             personal_shield: PersonalShieldState {
                 active: self.shield.is_some(),
-                // `EnergyShieldBehaviour.IsEnable`, cleared while the unit's
-                // technologies are off; a unit with no shield reads enabled.
+                // Cleared while technologies are disabled; units without a shield report enabled.
                 enabled: self.shield.is_none_or(|shield| shield.enabled),
                 energy: GaugeI32 {
                     current: self.shield.map_or(0, |shield| {
@@ -895,8 +848,8 @@ impl Actor {
 }
 
 impl Actor {
-    /// Every weapon the unit records, by the slot of `GetSkills()` whose
-    /// skill holds it: the main skill's and then its extra skills'.
+    /// Collects recorded weapon states paired with their owning skill slot
+    /// index (main skill slots followed by extra skill slots).
     pub(in crate::fight) fn slot_weapons(&self) -> Vec<(usize, WeaponState)> {
         let position = self.recorded_position();
         let group_mode = self.rules.attack.weapons.mode != WeaponMode::Normal;
@@ -938,8 +891,8 @@ impl Actor {
         main.chain(extras).collect()
     }
 
-    /// What the skill at a slot of `GetSkills()` fires at,
-    /// `FightSkill.GetAttackTarget`.
+    /// Returns the named attack target of the skill at `slot` (hiding shield
+    /// targets and targets before a travelling unit's first attack search).
     pub(in crate::fight) fn slot_attack_target(&self, slot: usize) -> Option<FightActorRef> {
         let (held_by, offset) = self.skills.at_slot(slot);
         let target = match held_by {
@@ -964,20 +917,15 @@ impl Actor {
                 }
             }
         };
-        // A unit that travelled in has run no update to search an attack
-        // target with until its first: `SearchAttackTarget` answers only in
-        // one.
+        // Travelling units have not yet run an attack-target search until their first active tick.
         target.filter(|_| self.searched_attack)
     }
 }
 
-/// The skills a unit's extra weapon technologies add beside its main one, in
-/// `SkillManager.extraSkills`' order: ascending skill ID
-/// (`SkillManager.SortSkills`), and a row's skills in the order its weapons
-/// come. A standalone row makes one skill for each weapon, and a grouped row
-/// one skill holding the group of its weapons' skills
-/// (`FightSkillFactory.PrepareGroupedSkill`), as a grouped main skill does;
-/// each starts pointing as the unit faces, as the main skill's weapons do.
+/// Builds extra skills added by unit technologies in ascending skill ID order
+/// (excluding rows that join the main skill group). Standalone rows emit one
+/// skill per `per_skill` weapons; grouped rows with more than one skill create
+/// a grouped skill; permanent preemptive skills start in `Locked`.
 fn extra_skills<'a>(
     placement: &Placement,
     weapons: impl Iterator<Item = &'a crate::layout::ExtraWeapon>,
@@ -991,20 +939,15 @@ fn extra_skills<'a>(
             let rules = &weapon.rules;
             let count = usize::try_from(rules.attack.weapons.count())
                 .expect("u32 weapon count fits the supported host");
-            // A standalone row makes a skill of each `weaponCountPerSkill` of
-            // its weapons: the Naval Gun's two guns are one skill. Any other
-            // row makes one skill that fires them all, or holds the group that
-            // does.
+            // Standalone rows create one skill per `per_skill` weapons; other
+            // modes create a single skill (optionally grouped).
             let (skills, per_skill, group) = match rules.attack.weapons.mode {
                 WeaponMode::Standalone => {
                     let per_skill = usize::try_from(rules.attack.weapons.per_skill)
                         .expect("u32 weapon count fits the supported host");
                     (count / per_skill, per_skill, None)
                 }
-                // `FightSkillFactory.PrepareGroupedSkill` makes no group of a
-                // row's one skill where the main skill holds none: the
-                // Mountain's Gun-launched Missile is a skill of two launchers
-                // like any other, and takes the motion as one.
+                // A grouped row with only one resulting skill stays ungrouped.
                 WeaponMode::Group => (
                     1,
                     count,
@@ -1019,8 +962,7 @@ fn extra_skills<'a>(
                     rules.attack.magazine,
                     SkillKind::of(&rules.attack.path),
                 );
-                // `PreemptiveSkillController.MarkPermanentPreemptiveSkill`
-                // locks a permanent preemptive skill until its condition holds.
+                // Permanent preemptive skills start locked until their activation condition holds.
                 if rules.preemptive.is_some() {
                     skill.enter(super::skill::SkillState::Locked);
                 }
@@ -1039,13 +981,8 @@ fn extra_skills<'a>(
         .collect()
 }
 
-/// The unit's description with the weapons of every grouped extra row that
-/// joins its main skill's group after the main skill's own:
-/// `FightSkillFactory.PrepareGroupedSkill` adds a grouped row's skills to the
-/// main skill's `SkillGroup` where it has one, in ascending skill ID, so a
-/// Wraith with Matrix Bombardment fires eight guns as one group, slots 4 to 7
-/// the row's. The layout lets a row join only where its numbers are the main
-/// skill's but for its range, its attack angle and its weapons.
+/// Extends `rules` with weapon indices from any extra-weapon rows configured
+/// to join the main skill group, ordered by ascending skill ID.
 fn joined_main_group(mut rules: UnitConfig, placement: &Placement) -> UnitConfig {
     let mut joined = placement
         .effects
@@ -1064,11 +1001,8 @@ fn joined_main_group(mut rules: UnitConfig, placement: &Placement) -> UnitConfig
     rules
 }
 
-/// The unit's main skill, pointing as the unit faces, its group's slots each
-/// reaching its parent's range and its own beyond it
-/// (`FightSkill.GetAttackRange`): ten metres for a slot of the main row, the
-/// row's own range for a slot of a row that joined it, which holds its row's
-/// attack angle too (`FightSkill.Init`).
+/// Constructs the unit's main [`Skill`], attaching joined group-slot overrides
+/// (range, attack half-angle, and owning technology) and linkers.
 fn main_skill(rules: &UnitConfig, placement: &Placement) -> Skill {
     let count = usize::try_from(rules.attack.weapons.count())
         .expect("u32 weapon count fits the supported host");
@@ -1110,11 +1044,11 @@ fn main_skill(rules: &UnitConfig, placement: &Placement) -> Skill {
     skill
 }
 
-/// How many skills a row's weapons make and how they take turns, or `None`
-/// for one skill alone.
+/// Returns `(skill_count, GroupBehaviour)` for non-`Normal` weapon modes, or
+/// `None` for a single ungrouped skill.
 fn group_shape(attack: &AttackConfig) -> Option<(usize, GroupBehaviour)> {
     let weapons = &attack.weapons;
-    // Each of a row's skills holds `weaponCountPerSkill` of its weapons.
+    // Each skill in the group controls `per_skill` weapons.
     (weapons.mode != WeaponMode::Normal).then(|| {
         (
             usize::try_from(weapons.count() / weapons.per_skill)

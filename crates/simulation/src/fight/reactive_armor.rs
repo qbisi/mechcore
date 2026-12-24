@@ -1,44 +1,32 @@
-//! `ReactiveArmorSystem`: the rate a reactive armor technology puts on the
-//! damage its unit takes, for as many hits as its count.
+//! Hit-counted reactive armor damage-amplification modifier.
 //!
-//! `ReactiveArmorTechEffectProvider.DoActive` lists the unit with its count
-//! (`reactiveArmorDataInfoDict`, `reactiveArmorRemainCountDict`); a unit
-//! listed already is left as it is. Before the fight, that is all it does,
-//! and `OnEnterFight` writes on every unit listed the technology's rate as
-//! its `MechDataChangeFloatRate.AmplifyDamageRate` (`AddEffect`), its count
-//! whole. During the fight (`FightController.IsFighting`), `DoActive`
-//! writes it at once on a unit not in force: a unit arriving from its
-//! travel, or a summon or a make as `FightEffectSystem` activates its
-//! effects. `FightCalculator.PerformHitTargetEffect` multiplies a hit on the
-//! unit by it as by a buff's amplify rates.
-//!
-//! `FightController.OnActorHitted` hands every hit to
-//! `OnReactiveArmorOwnerDamaged`, which takes one off the count of a unit in
-//! force for a hit that took life (`damageReal` above zero), and takes the
-//! rate away (`RemoveEffect`) once the count reaches none: the hit that does
-//! has had the rate.
+//! Units with a reactive armor technology register their hit count on effect
+//! activation. Deployed non-travelling units activate their rate on fight
+//! entry; late arrivals, summons, and produced units activate immediately upon
+//! joining. Each hit dealing positive actual life loss consumes one charge,
+//! and the modifier is withdrawn once the remaining count reaches zero.
 
 use super::*;
 use crate::data::{Channel, Entry, Index};
 use crate::modifier::ReactiveArmor;
 
-/// What the system writes the rate under, which is how it takes it away.
+/// Overlay source tag for reactive armor modifiers.
 const SOURCE: &str = "ReactiveArmorSystem";
 
-/// One unit's entry in `ReactiveArmorSystem`.
+/// Per-unit reactive armor tracking state.
 #[derive(Debug, Clone, Copy)]
 pub(in crate::fight) struct ReactiveArmorState {
     source: ReactiveArmor,
-    /// Whether `DoActive` has listed it (`reactiveArmorDataInfoDict`).
+    /// Whether this unit is currently registered with reactive armor.
     listed: bool,
-    /// `reactiveArmorRemainCountDict`'s count.
+    /// Remaining hits covered by the reactive armor modifier.
     remaining: i32,
-    /// Whether it is in `activeMeches`, its rate written.
+    /// Whether the amplify-damage modifier is currently applied to the unit.
     active: bool,
 }
 
 impl ReactiveArmorState {
-    /// The entry a unit's technology will give it, not listed yet.
+    /// Creates an unregistered reactive armor state from a unit's placement effects.
     pub(in crate::fight) fn of(placement: &crate::layout::Placement) -> Option<Self> {
         placement.effects.reactive_armor.map(|source| Self {
             source,
@@ -50,10 +38,7 @@ impl ReactiveArmorState {
 }
 
 impl Simulation {
-    /// `DoActive` of every unit the fight starts with and not travelling,
-    /// as `FightEffectSystem` activates their effects, then
-    /// `ReactiveArmorSystem.OnEnterFight`: every unit listed has its rate
-    /// written and its count whole.
+    /// Registers and activates reactive armor for all non-travelling units at fight start.
     pub(in crate::fight) fn enter_reactive_armor_fight(&mut self) {
         for actor in self.actors.values_mut() {
             if actor.travelling {
@@ -64,9 +49,7 @@ impl Simulation {
         }
     }
 
-    /// `ReactiveArmorTechEffectProvider.DoActive` during the fight, for a
-    /// unit whose effects are activated after it started: listed with its
-    /// count, and its rate written if it is not in force.
+    /// Registers and activates reactive armor for a unit joining mid-fight.
     pub(in crate::fight) fn activate_reactive_armor(&mut self, unit: u64) {
         let Some(actor) = self.actors.get_mut(&unit) else {
             return;
@@ -84,9 +67,8 @@ impl Simulation {
         actor.add_reactive_armor_effect();
     }
 
-    /// `ReactiveArmorSystem.RemoveReactiveArmorOwner`: deactivation removes
-    /// the rate and both dictionary entries. A later activation lists the
-    /// owner afresh with its whole count, including after a rebirth.
+    /// Removes reactive armor state and withdraws its modifier so a later
+    /// reactivation (such as after rebirth) starts with a full count.
     pub(in crate::fight) fn remove_reactive_armor(&mut self, unit: u64) {
         let Some(actor) = self.actors.get_mut(&unit) else {
             return;
@@ -108,8 +90,7 @@ impl Simulation {
 }
 
 impl Actor {
-    /// The listing `DoActive` begins with: a unit with a source and not
-    /// listed yet is listed with its whole count. Answers whether it was.
+    /// Registers the unit's reactive armor with a full count if not already listed.
     fn list_reactive_armor(&mut self) -> bool {
         let Some(state) = self.reactive_armor.as_mut() else {
             return false;
@@ -122,8 +103,7 @@ impl Actor {
         true
     }
 
-    /// `ReactiveArmorSystem.OnEnterFight` for this unit: a listed one has its
-    /// rate written and its count whole.
+    /// Activates a listed unit's reactive armor with its full count on fight entry.
     fn enter_reactive_armor(&mut self) {
         let Some(state) = self.reactive_armor.as_mut() else {
             return;
@@ -136,8 +116,8 @@ impl Actor {
         self.add_reactive_armor_effect();
     }
 
-    /// `ReactiveArmorSystem.OnReactiveArmorOwnerDamaged` for a hit on this
-    /// unit that took `actual` of its life.
+    /// Consumes one charge on a hit that dealt positive actual damage,
+    /// withdrawing the modifier when the count reaches zero.
     pub(in crate::fight) fn reactive_armor_hit(&mut self, actual: i64) {
         let Some(state) = self.reactive_armor.as_mut() else {
             return;
@@ -152,10 +132,8 @@ impl Actor {
         }
     }
 
-    /// `ReactiveArmorSystem.DisableReactiveArmor` and `EnableReactiveArmor`:
-    /// switched off, a listed unit in force has its rate taken away and keeps
-    /// its count; switched on, a listed one out of force with a count left
-    /// has it written again.
+    /// Temporarily disables or re-enables reactive armor without resetting its
+    /// remaining hit count.
     pub(in crate::fight) fn switch_reactive_armor(&mut self, on: bool) {
         let Some(state) = self.reactive_armor.as_mut() else {
             return;
@@ -175,9 +153,7 @@ impl Actor {
         }
     }
 
-    /// `ReactiveArmorSystem.AddEffect`: the rate on the unit's
-    /// `AmplifyDamageRate`. Its `ReduceDamageValue`, `GetDamageReduceValue`,
-    /// reads a list no row sets.
+    /// Writes the reactive armor damage-amplification rate into the unit channel.
     fn add_reactive_armor_effect(&mut self) {
         let Some(state) = self.reactive_armor else {
             return;
@@ -192,7 +168,7 @@ impl Actor {
             .expect("a rate on damage taken resolves");
     }
 
-    /// `ReactiveArmorSystem.RemoveEffect`.
+    /// Withdraws the reactive armor rate from the unit channel.
     fn remove_reactive_armor_effect(&mut self) {
         self.stats.overlays.channel(Channel::Unit).withdraw(SOURCE);
         self.stats

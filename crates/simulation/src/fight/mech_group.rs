@@ -1,78 +1,67 @@
-//! `MechGrounpSystem`: the units a grouping technology links into groups,
-//! which share every hit any of them takes or raise each member's damage.
+//! Proximity-linked unit groups for damage sharing and group damage scaling.
 //!
-//! Each side's `TeamMechGroupManager` holds the units its technology reaches,
-//! by unit type (`groupedMeches`), and the groups they form. As the fight
-//! starts each type is one group (`RebuildGroup`), its members chained by
-//! nearest ends squad by squad (`MechGroupInternal.Refresh`), and every update
-//! (`DoRefresh`, which `Update` falls through to) each unit splits its group
-//! into the parts still linked (`TrySplitGroup`), joins the groups it reaches
-//! and takes in the ungrouped units it reaches (`UpdateGroupInfo`). Two units
-//! are linked when the edges of their bodies are within the share distance,
-//! by `FPoint.op_LessThanOrEqual`.
+//! Each side tracks eligible units by unit type and dynamically maintains
+//! connected chains of units of the same type whose edge-to-edge 2D distance
+//! is within `share_distance_q32` (using tolerant Q32.32 `<=`). At battle
+//! start, all units of a type start in one group chained squad-by-squad by
+//! nearest endpoints; each tick, every unit splits disconnected components,
+//! merges reachable groups, and absorbs reachable ungrouped units.
 //!
-//! What a group does is its source's purpose. One that shares damage
-//! (`DamageShare`) writes nothing on its members: a hit on one of them is
-//! shared (`FightCalculator.CalculateGroupDamage`), its damage, after the
-//! target's rate on damage taken, reduction and stealth, divided by the
-//! group's count, dead members counted, dealt to each member alive in the
-//! group's order, a hit of its own that no rate, reduction or further share
-//! touches ([`Simulation::strike`]). One that changes damage (`DamageChange`)
-//! shares nothing: each time its members change it writes on every member's
-//! main skill a rate on its damage, the source's rate times the count less
-//! one, the count no more than the source's most (`RefreshMechData`), and a
-//! unit that leaves takes it away (`FightMech.SetGroup`, `RemoveMechData`).
-//! `docs/rules/technology_effects.md` states the rule.
+//! Group behavior depends on `GroupPurpose`:
+//! - `DamageShare`: incoming damage to a member (after target rate, flat
+//!   reduction, and stealth) is divided by total group size (including dead
+//!   members still in the group) and dealt equally to each living member in
+//!   group order without further reduction or re-sharing ([`Simulation::strike`]).
+//! - `DamageChange`: writes an attack-damage rate overlay on every member's
+//!   main skill equal to `damage_rate_q32 * (min(group_len, max_count) - 1)`,
+//!   withdrawing it when a unit leaves its group.
 
 use super::*;
 use crate::data::{Channel, Entry, Index};
 use crate::modifier::{GroupPurpose, MechGroup};
 
-/// What a group writes its members' main skills under, which is how a
-/// member takes it away again.
+/// Overlay source key used for `DamageChange` group damage-rate entries.
 const SOURCE: &str = "MechGroupInternal";
 
-/// `FPoint.C1em5`, the tolerance of `FPoint.Approximately`.
+/// Q32.32 approximate-equality tolerance (~1e-5 in fixed-point raw units).
 const APPROXIMATELY: i64 = 0xA7C5;
 
-/// `MechGrounpSystem`'s state, both sides'.
+/// Per-battle state for unit grouping across all teams.
 #[derive(Debug, Clone, Default)]
 pub(in crate::fight) struct MechGroupSystem {
-    /// `TeamMechGroupManager.damageShareDistance`: one static the last unit
-    /// `PrepareAvaliableMechs` accepted wrote, whichever side's.
+    /// Shared link-distance threshold last updated by `available_group_units`.
     share_distance_q32: i64,
-    /// Each side's manager, by its team.
+    /// Per-team group managers indexed by team ID.
     teams: BTreeMap<u32, TeamGroups>,
-    /// Each registered unit's source (`MechGrounpSystem`).
+    /// Registered grouping modifier configuration per unit.
     sources: BTreeMap<u64, MechGroup>,
-    /// `MechDataChangeFloat.MechGroupDistance`, independent of registration:
-    /// disabling leaves it held; deactivation removes it even while disabled.
+    /// Stored link distance per unit, independent of active registration
+    /// (retained while disabled; cleared on death deactivation).
     distances: BTreeMap<u64, i64>,
-    /// Each group's members, in its order, by an identity of the
-    /// simulator's own.
+    /// Ordered member lists indexed by internal group ID.
     groups: BTreeMap<u64, Vec<u64>>,
-    /// `FightMech.mechGroup`.
+    /// Active group membership per unit ID.
     member_of: BTreeMap<u64, u64>,
     next_group: u64,
 }
 
-/// One side's `TeamMechGroupManager`.
+/// Per-team grouped unit pools and active group order.
 #[derive(Debug, Clone, Default)]
 struct TeamGroups {
-    /// `groupedMeches`: the units held, by unit type, keys ascending.
+    /// Registered units bucketed by `unit_type_id` in ascending key order.
     grouped: BTreeMap<u32, Vec<u64>>,
-    /// `groups`, in the manager's order.
+    /// Active group IDs in deterministic manager order.
     order: Vec<u64>,
 }
 
-/// `FPoint.Approximately`.
+/// Approximate Q32.32 equality within `APPROXIMATELY` raw units (false for sentinel).
 const fn approximately(left: i64, right: i64) -> bool {
     const SENTINEL: i64 = i64::MIN + 1;
     left != SENTINEL && right != SENTINEL && left.abs_diff(right) <= APPROXIMATELY as u64
 }
 
 impl Simulation {
-    /// `FightActor.Distance2D`: edge to edge, never below zero.
+    /// Edge-to-edge 2D Q32.32 distance between two units, clamped at zero.
     pub(in crate::fight) fn distance_2d(&self, one: u64, two: u64) -> i64 {
         let (one, two) = (&self.actors[&one], &self.actors[&two]);
         math::native_q32_magnitude(
@@ -91,8 +80,8 @@ impl Simulation {
         )
     }
 
-    /// `FightUtility.ActorComparer`: world `z`, unless `FPoint`'s tolerance
-    /// finds the two equal, and `x` then.
+    /// Spatial ordering comparator: compares world `z_q32` when differing by
+    /// more than 43 raw Q32.32 units, falling back to `x_q32`.
     fn group_order(&self, one: u64, two: u64) -> Ordering {
         let (one, two) = (&self.actors[&one], &self.actors[&two]);
         if one.z_q32.abs_diff(two.z_q32) > 43 {
@@ -102,8 +91,9 @@ impl Simulation {
         }
     }
 
-    /// `List.Sort` by [`Self::group_order`], which is no total order: each
-    /// unit is inserted after every unit it does not precede.
+    /// Stable insertion sort under [`Self::group_order`] (which is a tolerant
+    /// non-transitive comparator): inserts each unit after the last placed
+    /// unit that does not compare greater than it.
     fn sort_group(&self, units: &[u64]) -> Vec<u64> {
         let mut sorted: Vec<u64> = Vec::with_capacity(units.len());
         for &unit in units {
@@ -116,9 +106,9 @@ impl Simulation {
         sorted
     }
 
-    /// `TeamMechGroupManager.LinkMeches`: `target` joined to `source` by the
-    /// two ends nearest each other, `FPoint.Min` of the four distances
-    /// keeping an earlier one a later one is not 44 raw below.
+    /// Chains `target` onto `source` by whichever pair of endpoints is closest,
+    /// preserving earlier endpoints when later distances are not strictly
+    /// smaller beyond the Q32.32 tolerance.
     fn link_units(&self, source: &mut Vec<u64>, mut target: Vec<u64>) {
         let (Some(&source_first), Some(&target_first)) = (source.first(), target.first()) else {
             source.extend(target);
@@ -152,8 +142,8 @@ impl Simulation {
         }
     }
 
-    /// `MechGrounpEffectProvider.DoActive`: write the unit's distance before
-    /// registering it. Re-enabling a disabled effect does not write it.
+    /// Stores the unit's grouping link distance and registers it for grouping.
+    /// Re-enabling a previously disabled unit does not overwrite this distance.
     pub(in crate::fight) fn activate_group_unit(&mut self, unit: u64) {
         if let Some(source) = self.actors[&unit].placement.effects.mech_group {
             self.mech_groups.distances.insert(unit, source.distance_q32);
@@ -161,17 +151,15 @@ impl Simulation {
         }
     }
 
-    /// `MechGrounpEffectProvider.DoDeactive`: withdraw the distance even if
-    /// `DisableEffect` already unregistered the unit. A dead unit whose EMP
-    /// is cleared may be registered again, but cannot group with no distance.
+    /// Clears the unit's stored grouping distance and unregisters it on death
+    /// (even if already unregistered while disabled).
     pub(in crate::fight) fn deactivate_group_unit(&mut self, unit: u64) {
         self.mech_groups.distances.remove(&unit);
         self.remove_group_unit(unit);
     }
 
-    /// `MechGrounpSystem.AddMech` and `TeamMechGroupManager.AddMech`: a
-    /// unit is registered with its source and the side's manager refreshes.
-    /// Its stored distance was written by `DoActive`, not by this registration.
+    /// Registers `unit` with its team's grouping pool and refreshes groups.
+    /// Relies on the distance previously stored by `activate_group_unit`.
     pub(in crate::fight) fn add_group_unit(&mut self, unit: u64) {
         let actor = &self.actors[&unit];
         let Some(source) = actor.placement.effects.mech_group else {
@@ -190,8 +178,7 @@ impl Simulation {
         self.refresh_groups(team);
     }
 
-    /// `MechGrounpSystem.RemoveMech`: unregister the unit from its side's
-    /// manager and side-change listener without changing its stored distance.
+    /// Unregisters `unit` from its team's groups without clearing its stored distance.
     pub(in crate::fight) fn remove_group_unit(&mut self, unit: u64) {
         if self.mech_groups.sources.remove(&unit).is_none() {
             return;
@@ -199,13 +186,10 @@ impl Simulation {
         self.leave_side_groups(self.actors[&unit].placement.team, unit);
     }
 
-    /// `MechGrounpEffectProvider.DisableEffect` and `EnableEffect`, as a
-    /// disabling buff switches the unit's technologies off and on. Off, the
-    /// unit leaves its side's manager (`TeamMechGroupManager.RemoveMech`),
-    /// and with its group the rate a group that changes damage wrote, and
-    /// no longer hears its side change; its `MechGroupDistance` stays, which
-    /// nothing reads while it is out. On, it is handed to its side's manager
-    /// again (`AddMech`).
+    /// Toggles group membership when technologies are disabled or re-enabled.
+    /// Disabling removes the unit from its group (and withdraws any group
+    /// damage overlay) while preserving its stored link distance; re-enabling
+    /// re-registers it.
     pub(in crate::fight) fn switch_group_unit(&mut self, unit: u64, on: bool) {
         if on {
             let actor = &self.actors[&unit];
@@ -217,9 +201,8 @@ impl Simulation {
         }
     }
 
-    /// `MechGrounpSystem.ChangeMechGroup`, as a beam turns a held unit: it
-    /// leaves its old side's manager and joins its new side's, its
-    /// `MechGroupDistance` kept, each manager refreshing.
+    /// Moves a registered unit's grouping membership from `old_team` to its
+    /// current team, keeping its stored link distance and refreshing both sides.
     pub(in crate::fight) fn change_group_side(&mut self, unit: u64, old_team: u32) {
         if !self.mech_groups.sources.contains_key(&unit) {
             return;
@@ -238,7 +221,7 @@ impl Simulation {
         self.refresh_groups(team);
     }
 
-    /// `TeamMechGroupManager.RemoveMech` on one side's manager.
+    /// Removes `unit` from its group and type pool on `team`, then refreshes `team`.
     fn leave_side_groups(&mut self, team: u32, unit: u64) {
         let kind = self.actors[&unit].rules.unit_type_id;
         if let Some(group) = self.mech_groups.member_of.get(&unit).copied() {
@@ -259,8 +242,8 @@ impl Simulation {
         self.refresh_groups(team);
     }
 
-    /// `TeamMechGroupManager.OnFightStart` of every side: `RebuildGroup`,
-    /// one group of every type's units, then `Refresh`.
+    /// Initializes grouping at battle start for all non-travelling units:
+    /// forms one initial group per `(team, unit_type_id)` and refreshes them.
     pub(in crate::fight) fn start_groups(&mut self) {
         let held = self
             .actors
@@ -290,17 +273,15 @@ impl Simulation {
         }
     }
 
-    /// `TeamMechGroupManager.Update`, which falls through to `DoRefresh`, of
-    /// every side, as `MechGrounpSystem` updates: after
-    /// `AdvancedEnergyShieldSystem` and before `RangeItemSystem`.
+    /// Steps group connectivity updates for all teams (after battlefield
+    /// shields and before terrain updates).
     pub(in crate::fight) fn step_groups(&mut self) {
         for team in self.mech_groups.teams.keys().copied().collect::<Vec<_>>() {
             self.update_groups(team);
         }
     }
 
-    /// `TeamMechGroupManager.RefreshGroupedMeches`: each type's units by
-    /// `ActorComparer`.
+    /// Sorts every unit-type pool on `team` by spatial order.
     fn sort_grouped(&mut self, team: u32) {
         let lists = self.mech_groups.teams[&team].grouped.clone();
         for (kind, units) in lists {
@@ -314,8 +295,8 @@ impl Simulation {
         }
     }
 
-    /// `TeamMechGroupManager.Refresh`: each group put back in order, or gone
-    /// when empty, the groups by their first members, then `DoRefresh`.
+    /// Reorders non-empty groups, drops empty ones, sorts groups by their
+    /// first member, and runs connectivity updates for `team`.
     fn refresh_groups(&mut self, team: u32) {
         self.sort_grouped(team);
         for group in self.mech_groups.teams[&team].order.clone() {
@@ -349,8 +330,8 @@ impl Simulation {
         self.update_groups(team);
     }
 
-    /// `TeamMechGroupManager.DoRefresh`: `UpdateGroupInfo` of every unit
-    /// held, type by type, each list read afresh as it goes.
+    /// Iterates every registered unit on `team` by unit type and refreshes
+    /// its group splits, merges, and ungrouped acquisitions.
     fn update_groups(&mut self, team: u32) {
         let kinds = self.mech_groups.teams[&team]
             .grouped
@@ -370,14 +351,13 @@ impl Simulation {
         }
     }
 
-    /// The unit's stored `MechGroupDistance`, including while disabled.
+    /// Returns the unit's stored grouping link distance (retained while disabled).
     fn held_distance(&self, unit: u64) -> i64 {
         self.mech_groups.distances.get(&unit).copied().unwrap_or(0)
     }
 
-    /// `TeamMechGroupManager.PrepareAvaliableMechs`: the units of a type with
-    /// a share distance, up to the first dead one, each writing the static
-    /// distance as it is taken.
+    /// Collects living units of `(team, kind)` with a nonzero link distance up
+    /// to the first dead unit, updating `share_distance_q32` for each accepted unit.
     fn available_group_units(&mut self, team: u32, kind: u32) -> Vec<u64> {
         let mut available = Vec::new();
         for unit in self.mech_groups.teams[&team].grouped[&kind].clone() {
@@ -394,9 +374,9 @@ impl Simulation {
         available
     }
 
-    /// `TeamMechGroupManager.UpdateGroupInfo`.
+    /// Splits, merges, and expands groups around `source`.
     fn update_group_info(&mut self, team: u32, kind: u32, source: u64) {
-        // `IsIgnoredMech`.
+        // Skip units with effectively zero link distance.
         if approximately(self.held_distance(source), 0) {
             return;
         }
@@ -442,8 +422,8 @@ impl Simulation {
         }
     }
 
-    /// `TeamMechGroupManager.CheckConnection`: a group of the unit's type with
-    /// a member within the share distance of it.
+    /// Returns whether `group` has the same unit type as `unit` and contains
+    /// at least one member within `share_distance_q32` of `unit`.
     fn connects(&self, unit: u64, group: u64) -> bool {
         let members = &self.mech_groups.groups[&group];
         let Some(&first) = members.first() else {
@@ -455,14 +435,14 @@ impl Simulation {
                 .any(|&member| self.within_share(unit, member))
     }
 
-    /// `TeamMechGroupManager.TrySplitGroup`: the group's members in the parts
-    /// still linked (`GenerateSimpleGroups`, `SimpleGroup.CombineGroups`). A
-    /// member alone leaves; the group keeps the first part and every other
-    /// becomes a group of its own.
+    /// Partitions `group` into connected components within `share_distance_q32`.
+    /// Singleton units leave the group; the original group keeps the first
+    /// component and any remaining components become new groups.
     fn split_group(&mut self, team: u32, group: u64) {
         let mut parts: Vec<Vec<u64>> = Vec::new();
         for unit in self.mech_groups.groups[&group].clone() {
-            // `SimpleGroup.TryAdd` and `DoAdd`.
+            // Attach to the first reachable partial chain at its nearer end,
+            // or start a new partial chain.
             let joined = parts
                 .iter()
                 .position(|part| part.iter().any(|&member| self.within_share(member, unit)));
@@ -484,8 +464,7 @@ impl Simulation {
                 None => parts.push(vec![unit]),
             }
         }
-        // `SimpleGroup.CombineGroups`: one pass, each part taking in every
-        // other it reaches.
+        // Single-pass merge of reachable partial chains.
         for one in 0..parts.len() {
             if parts[one].is_empty() {
                 continue;
@@ -526,7 +505,7 @@ impl Simulation {
         }
     }
 
-    /// `TeamMechGroupManager.CreateGroup`: a new group, last in the side's.
+    /// Creates a new group appended to `team`'s group order and assigns `members`.
     fn create_group(&mut self, team: u32, members: Vec<u64>) {
         let group = self.mech_groups.next_group;
         self.mech_groups.next_group += 1;
@@ -540,15 +519,14 @@ impl Simulation {
         self.group_set(group, members);
     }
 
-    /// `TeamMechGroupManager.DestroyGroup`: out of the side's groups. Its
-    /// members are not told.
+    /// Removes `group` from `team`'s group order without modifying member links.
     fn destroy_group(&mut self, team: u32, group: u64) {
         if let Some(side) = self.mech_groups.teams.get_mut(&team) {
             side.order.retain(|&held| held != group);
         }
     }
 
-    /// `MechGroupInternal.Init` and `SetGroupElement`.
+    /// Replaces `group`'s member list and refreshes group overlays.
     fn group_set(&mut self, group: u64, members: Vec<u64>) {
         self.mech_groups.groups.insert(group, members.clone());
         for unit in members {
@@ -557,7 +535,7 @@ impl Simulation {
         self.refresh_group_data(group);
     }
 
-    /// `MechGroupInternal.Add`: at the end nearer the unit.
+    /// Inserts `unit` at whichever end of `group` is closer.
     fn group_add(&mut self, group: u64, unit: u64) {
         let members = &self.mech_groups.groups[&group];
         let (first, last) = (members[0], members[members.len() - 1]);
@@ -577,9 +555,8 @@ impl Simulation {
         self.refresh_group_data(group);
     }
 
-    /// `MechGroupInternal.Remove`: the members before and after it chained
-    /// again by their nearest ends, and the group emptied once fewer than two
-    /// are left.
+    /// Removes `unit` from `group`, re-chains the prefix and suffix by their
+    /// nearest endpoints, and dissolves the group if fewer than two members remain.
     fn group_remove(&mut self, group: u64, unit: u64) {
         self.set_group(unit, None);
         let mut members = std::mem::take(
@@ -593,7 +570,7 @@ impl Simulation {
             members.truncate(index);
             self.link_units(&mut members, tail);
         }
-        // `ClearMeshes`.
+        // Dissolve groups with fewer than two remaining members.
         let cleared = if members.len() < 2 {
             std::mem::take(&mut members)
         } else {
@@ -606,8 +583,7 @@ impl Simulation {
         self.refresh_group_data(group);
     }
 
-    /// `MechGroupInternal.LinkGroup`: another group's members chained onto
-    /// this one's.
+    /// Appends all members of `other` onto `group` by nearest endpoints.
     fn group_link(&mut self, group: u64, other: u64) {
         let taken = std::mem::take(
             self.mech_groups
@@ -629,9 +605,8 @@ impl Simulation {
         self.refresh_group_data(group);
     }
 
-    /// `MechGroupInternal.Refresh`: the members by `ActorComparer`, squad by
-    /// squad in the order each squad first comes, each squad chained on by
-    /// its nearest ends. A unit a beam turned is a squad of its own.
+    /// Reorders `group`'s members spatially, grouping by formation (converted
+    /// units form singleton squads) and chaining each squad by nearest endpoints.
     fn reorder_group(&mut self, group: u64) {
         let sorted = self.sort_group(&self.mech_groups.groups[&group]);
         let mut squads: Vec<(Option<u64>, u64, Vec<u64>)> = Vec::new();
@@ -655,17 +630,15 @@ impl Simulation {
         self.refresh_group_data(group);
     }
 
-    /// The source a group was made with (`MechGroupInternal.dataSource`):
-    /// its type's, which each member holds.
+    /// Returns the grouping modifier configuration shared by `group`'s members.
     fn group_source(&self, group: u64) -> Option<MechGroup> {
         self.mech_groups.groups[&group]
             .iter()
             .find_map(|unit| self.mech_groups.sources.get(unit).copied())
     }
 
-    /// `FightMech.SetGroup`: the unit's old group takes what it wrote away
-    /// (`MechGroupInternal.RemoveMechData`) before the unit joins the new
-    /// one, or none.
+    /// Updates `unit`'s group membership, withdrawing any prior group's damage
+    /// overlay first.
     fn set_group(&mut self, unit: u64, group: Option<u64>) {
         if self.mech_groups.member_of.contains_key(&unit) {
             self.remove_group_data(unit);
@@ -676,10 +649,8 @@ impl Simulation {
         };
     }
 
-    /// `MechGroupInternal.RefreshMechData`: a group that changes damage
-    /// writes on each member's main skill its rate times the count less
-    /// one, the count no more than the source's most when that is above
-    /// zero (`FPoint` product).
+    /// For `DamageChange` groups, writes `damage_rate_q32 * (min(len, max_count) - 1)`
+    /// (Q32.32) onto every member's main-skill attack damage overlay.
     fn refresh_group_data(&mut self, group: u64) {
         let Some(source) = self.group_source(group) else {
             return;
@@ -712,8 +683,7 @@ impl Simulation {
         }
     }
 
-    /// `MechGroupInternal.RemoveMechData`: what the unit's group wrote on its
-    /// main skill, if the group changes damage.
+    /// Withdraws any `DamageChange` group overlay from `unit`'s main skill.
     fn remove_group_data(&mut self, unit: u64) {
         let actor = self
             .actors
@@ -729,10 +699,8 @@ impl Simulation {
             .expect("the numbers resolved before the rate was written");
     }
 
-    /// The members a hit on a unit is shared among, in the group's order,
-    /// dead ones too: `FightCalculator.CalculateGroupDamage`'s, when the unit
-    /// is grouped by a source whose purpose is `DamageShare`
-    /// (`PerformHitTargetEffect`).
+    /// Returns the ordered member list (including dead members) if `unit`
+    /// belongs to a non-empty `DamageShare` group.
     pub(in crate::fight) fn sharing_group(&self, unit: u64) -> Option<Vec<u64>> {
         let group = *self.mech_groups.member_of.get(&unit)?;
         if self.group_source(group)?.purpose != GroupPurpose::DamageShare {

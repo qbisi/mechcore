@@ -1,32 +1,31 @@
-//! The fields `ICommonMechDataChangeDataSource` answers, and what each one is.
+//! Shared numeric modifier fields common across officers, technologies,
+//! equipment, and Energy Tower skills.
 //!
-//! `OfficerData`, `TechnologyData`, `EquipmentData` and `EnergyTowerSkillData`
-//! all implement that interface, so one field means the same thing whichever
-//! of them wrote it. Each source supplies its own [`Fields`]. The shared
-//! writers route corrections to the unit or skill channel that
-//! [`crate::data::Stats`] reads for each property.
+//! Each modifier source populates [`Fields`], and [`corrections`] routes every
+//! non-zero entry to the unit or skill overlay channel read by
+//! [`crate::data::Stats`].
 
 use crate::data::{Channel, Correction, Index};
 pub(crate) use crate::rules::SPACE_UNITS_PER_METER_SCALE as METERS;
 
 const FIXED_ONE: i128 = 1 << 32;
 
-/// An `FPoint` in its own unit, in the quantized units the simulator holds.
+/// Converts a Q32.32 fixed-point value into quantized simulator units.
 ///
-/// Converting whole metres is exact. Fractions truncate toward zero.
+/// Whole values convert exactly; fractional remainders truncate toward zero.
 pub(crate) fn fixed_to(raw: i64, quantum: i64) -> i64 {
     let scaled = i128::from(raw) * i128::from(quantum) / FIXED_ONE;
     i64::try_from(scaled).unwrap_or(i64::MAX)
 }
 
-/// An `FPoint` length in metres, in the quantized space units the simulator holds.
+/// Converts a Q32.32 length in metres into quantized space units (millimetres).
 pub(crate) fn fixed_to_space(raw: i64) -> i64 {
     fixed_to(raw, METERS)
 }
 
-/// What one source writes onto a unit, as its own table read it.
-///
-/// Each row supplies the fields it uses. Zero and absent both mean no change.
+/// Shared numeric modifier fields supplied by an officer, technology,
+/// equipment, or Energy Tower skill row. Zero and `None` both represent no
+/// change.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Fields {
     pub(crate) life_rate: Option<i64>,
@@ -38,40 +37,36 @@ pub(crate) struct Fields {
     pub(crate) attack_interval_value: Option<i64>,
     pub(crate) splash_range_value: Option<i64>,
     pub(crate) speed_value: Option<i64>,
-    /// An extra weapon technology's `allWeaponReduceDamageRate`, which
-    /// `ExtraSkillProvider.EnableEffect` writes as the skill's
-    /// `SkillDataChangeFloatRate.DamageReduceRateBase`.
+    /// Separate base damage reduction rate applied to all weapons, written to
+    /// [`Index::DamageReduceRateBase`].
     pub(crate) damage_reduce_rate_base: Option<i64>,
-    /// A technology's `projectileSpeedChangeValue`, which
-    /// `SkillDataModifier.AddData` writes into the skill's
-    /// `SkillDataChangeFloat.ProjectileSpeedValue`.
+    /// Additive projectile speed delta in Q32.32 metres per second, written to
+    /// [`Index::ProjectileSpeed`].
     pub(crate) projectile_speed_value: Option<i64>,
-    /// A technology's `projectileLifeChangeRate`, which
-    /// `SkillDataModifier.AddData` writes into the skill's
-    /// `SkillDataChangeFloatRate.ProjectileLifeRate`.
+    /// Projectile maximum life multiplier rate in Q32.32, written to
+    /// [`Index::ProjectileLife`].
     pub(crate) projectile_life_rate: Option<i64>,
-    /// A multi-attack technology's `countIncrease`, which
-    /// `SkillDataModifier.AddData` writes into the skill's
-    /// `SkillDataChangeInt.ProjectileCountValue`.
+    /// Additive projectile burst count delta, written to
+    /// [`Index::ProjectileCount`].
     pub(crate) projectile_count_value: Option<i64>,
-    /// Its `durationChangeValue`, into `SkillDataChangeFloat.ProjectileDurationValue`.
+    /// Additive inter-projectile burst duration delta in Q32.32 seconds,
+    /// written to [`Index::ProjectileDuration`].
     pub(crate) projectile_duration_value: Option<i64>,
-    /// Its `randomRangeChangeValue`, into `SkillDataChangeFloat.ProjectileRandomRange`.
+    /// Additive projectile scatter radius delta in Q32.32 metres, written to
+    /// [`Index::ProjectileRandomRange`].
     pub(crate) projectile_random_range_value: Option<i64>,
-    /// Its `isInverseIsLockTarget`, which `SkillDataModifier.AddData` turns
-    /// into the skill's `SkillDataChangeInt.IsLockTarget`.
+    /// When `true`, records one target-lock inversion in
+    /// [`Index::InverseLockTarget`].
     pub(crate) inverse_lock_target: bool,
-    /// A technology's `minAttackRangeChangeValue`, whole metres, which
-    /// `SkillDataModifier.AddData` writes into the skill's
-    /// `SkillDataChangeFloat.MinAttackRangeValue`.
+    /// Additive minimum attack range delta in whole metres, written to
+    /// [`Index::MinAttackRange`].
     pub(crate) min_attack_range_value: Option<i64>,
 }
 
-/// What the fields write, in the channels the recording keeps them in.
+/// Converts populated [`Fields`] into channel-tagged overlay corrections.
 ///
-/// A rate is routed by its sign, as `MultiplicativeDataFloat.Refresh` routes
-/// it: a positive rate enhances and a negative one impairs, and the two are
-/// not each other's negation once there are two of them.
+/// Multiplicative rates are split by sign: positive values become enhancements
+/// (summed) and negative values become impairments (compounded).
 pub(crate) fn corrections(fields: &Fields) -> Vec<(Channel, Index, Correction)> {
     let mut written = Vec::new();
     let mut rate = |value: Option<i64>, channel, index| match value.filter(|value| *value != 0) {
@@ -101,8 +96,7 @@ pub(crate) fn corrections(fields: &Fields) -> Vec<(Channel, Index, Correction)> 
         Channel::Skill,
         Index::DamageReduceRateBase,
     );
-    // `SkillDataModifier.AddData` writes it where it writes the damage rate,
-    // into the skill's `SkillDataChangeFloatRate.DamageRateByKillCount`.
+    // Per-kill damage scaling writes into the skill channel alongside damage rate.
     rate(
         fields.damage_rate_by_kill_count,
         Channel::Skill,
@@ -121,10 +115,8 @@ pub(crate) fn corrections(fields: &Fields) -> Vec<(Channel, Index, Correction)> 
         Index::ProjectileLife,
     );
 
-    // An FPoint value in metres reaches the simulator in millimetres, which
-    // is what `Stats` resolves a range against. One in seconds stays the
-    // FPoint it is: a tenth of a second is no whole number of time units, and
-    // `Stats` resolves the interval in FPoint seconds.
+    // Q32.32 lengths in metres convert to millimetres for range resolution;
+    // interval deltas remain in Q32.32 seconds so sub-tick fractions are preserved.
     if let Some(raw) = fields.attack_range_value.filter(|raw| *raw != 0) {
         written.push((
             Channel::Skill,
@@ -132,8 +124,7 @@ pub(crate) fn corrections(fields: &Fields) -> Vec<(Channel, Index, Correction)> 
             Correction::Value(fixed_to(raw, METERS)),
         ));
     }
-    // `SkillDataModifier.AddData` writes a splash value where it writes a
-    // range value, into the skill's `SkillDataChangeFloat.SplashRangeValue`.
+    // Splash range deltas quantize to millimetres in the skill channel.
     if let Some(raw) = fields.splash_range_value.filter(|raw| *raw != 0) {
         written.push((
             Channel::Skill,
@@ -148,8 +139,7 @@ pub(crate) fn corrections(fields: &Fields) -> Vec<(Channel, Index, Correction)> 
             Correction::Value(fixed_to(raw, METERS)),
         ));
     }
-    // `TechnologyData.GetMinAttackRangeChangeValue` hands its whole metres
-    // over as an `FPoint`.
+    // Whole-metre minimum attack range delta scaled to millimetres.
     if let Some(raw) = fields.min_attack_range_value.filter(|raw| *raw != 0) {
         written.push((
             Channel::Skill,
@@ -165,9 +155,7 @@ pub(crate) fn corrections(fields: &Fields) -> Vec<(Channel, Index, Correction)> 
         ));
     }
 
-    // A plain integer lands in `DataSet.intDatas`, whose entries `FightMech`
-    // builds as `DataIntGroup(Int32.MinValue, Int32.MaxValue, 0)`: a sum whose
-    // clamp is the whole range and therefore never binds.
+    // Whole-metre move speed delta stored in the unit channel.
     if let Some(raw) = fields.speed_value.filter(|raw| *raw != 0) {
         written.push((
             Channel::Unit,
@@ -176,10 +164,8 @@ pub(crate) fn corrections(fields: &Fields) -> Vec<(Channel, Index, Correction)> 
         ));
     }
     written.extend(burst_corrections(fields));
-    // `SkillDataModifier.AddData` writes -1 into the `IsLockTarget` of a
-    // unit whose main skill's row locks its target and 1 into any other's,
-    // which only the skill's row answers: one inversion is kept here, and
-    // `Stats::lock_target` gives it its sign.
+    // Target-lock inversion is stored as a count (+1 per source);
+    // `Stats::lock_target` applies the sign relative to the main skill's base flag.
     if fields.inverse_lock_target {
         written.push((
             Channel::Skill,
@@ -190,10 +176,9 @@ pub(crate) fn corrections(fields: &Fields) -> Vec<(Channel, Index, Correction)> 
     written
 }
 
-/// What a multi-attack technology writes onto its unit's bursts: a count in
-/// `DataSet.intDatas` as the plain integers above, seconds that stay the
-/// `FPoint` they are as the interval's do, and metres in millimetres as a
-/// range's.
+/// Converts burst modifier fields into skill overlay corrections: integer
+/// projectile count, Q32.32 seconds for burst duration, and millimetres for
+/// scatter radius.
 fn burst_corrections(fields: &Fields) -> impl Iterator<Item = (Channel, Index, Correction)> {
     [
         (fields.projectile_count_value, Index::ProjectileCount, 1),

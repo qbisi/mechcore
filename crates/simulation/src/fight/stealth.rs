@@ -1,41 +1,26 @@
-//! `StealthTechSystem`: a unit that a technology puts in stealth once its life
-//! first falls to a share of its maximum, for a while.
+//! Threshold-triggered temporary stealth for units with a stealth technology.
 //!
-//! `StealthTechEffectProvider.DoActive` hands the system each unit whose
-//! technology is an `IStealthTechDataSource` (`AddMech`), which listens to the
-//! unit's `OnLifeChange`. As the fight starts every unit it holds is pending
-//! (`OnEnterFight`). A hit that takes life from a pending unit, alive and left
-//! with no more than the share of its maximum life, puts it in stealth
-//! (`ActiveStealth`): its visibility becomes `Stealth`, and it is triggered for
-//! the rest of the fight. `StealthTechSystem.Update` counts each triggered
-//! unit's time in stealth, and once it is past the duration shows the unit
-//! again (`EndStealth`) on every update from then on. Nothing sets the time
-//! back during a fight, so a unit goes into stealth once.
-//!
-//! What stealth does is the visibility's: no selector takes the unit and no
-//! skill reaches it, but a shot, a splash or a sweep already on its way
-//! strikes it (`IsValidTarget(Stealth)`), and `PerformHitTargetEffect` and
-//! `ReduceLife` take nothing from it. `docs/rules/technology_effects.md`
-//! states the rule.
+//! When a pending living unit's life ratio drops to or below its configured
+//! threshold, its visibility switches to `Stealth` once per fight until its
+//! stealth timer exceeds `duration_q32`. Stealthed units cannot be selected as
+//! new targets, and incoming damage effects take no life from them.
 
 use super::*;
 use crate::modifier::Stealth;
 
-/// `StealthTechSystem`'s units.
+/// Per-fight stealth tracking state.
 #[derive(Debug, Clone, Default)]
 pub(in crate::fight) struct StealthSystem {
-    /// `stealthOwnerDatas` and `stealthOwnerDurations`: each unit's source and
-    /// its time in stealth, Q32.32 seconds.
+    /// Per-unit stealth config and elapsed stealth time in Q32.32 seconds.
     owners: BTreeMap<u64, (Stealth, i64)>,
-    /// `pendingMeches`: the units that have not gone into stealth.
+    /// Units that have not yet triggered stealth.
     pending: Vec<u64>,
-    /// `triggeredMeches`: the units that have, or that a disabling buff
-    /// took out of it before they did. A list, as the build's is: a unit
-    /// disabled twice is in it twice.
+    /// Units that have triggered stealth or were suppressed by technology
+    /// disable (retains duplicates on repeated disables).
     triggered: Vec<u64>,
 }
 
-/// `List.Remove`: the first occurrence alone.
+/// Removes the first occurrence of `unit` from `list`.
 fn remove_first(list: &mut Vec<u64>, unit: u64) -> bool {
     list.iter()
         .position(|&held| held == unit)
@@ -44,10 +29,8 @@ fn remove_first(list: &mut Vec<u64>, unit: u64) -> bool {
 }
 
 impl Simulation {
-    /// `StealthTechSystem.AddMech`, for every unit the fight starts with
-    /// whose technologies hand it a source, then `OnEnterFight`: each held
-    /// unit pending and its time at zero. A unit travelling in is handed
-    /// over as it arrives ([`Self::add_stealth_unit`]).
+    /// Initializes pending stealth units at fight start. Travelling units
+    /// register upon arrival via [`Self::add_stealth_unit`].
     pub(in crate::fight) fn enter_stealth_fight(&mut self) {
         let held = self
             .actors
@@ -73,9 +56,8 @@ impl Simulation {
         }
     }
 
-    /// `StealthTechSystem.AddMech` during the fight: a unit it does not hold
-    /// yet is pending, and goes into stealth at once if its life is already
-    /// low enough.
+    /// Registers a unit joining mid-fight and activates stealth immediately if
+    /// its life is already at or below threshold.
     pub(in crate::fight) fn add_stealth_unit(&mut self, unit: u64) {
         let Some(source) = self.actors[&unit].placement.effects.single.stealth else {
             return;
@@ -94,16 +76,15 @@ impl Simulation {
         }
     }
 
-    /// `StealthTechSystem.OnLifeChange`: a hit took life from a unit.
+    /// Checks stealth trigger threshold after a unit loses life.
     pub(in crate::fight) fn stealth_on_life_change(&mut self, unit: u64) {
         if self.stealth.owners.contains_key(&unit) && self.stealth_due(unit) {
             self.go_into_stealth(unit);
         }
     }
 
-    /// `StealthTechSystem.CheckActiveStealth`: whether the unit's life over
-    /// its maximum is no more than its source's share, by
-    /// `FPoint.op_LessThanOrEqual`.
+    /// Returns whether the unit's current life ratio is at or below the
+    /// stealth trigger threshold using tolerant Q32.32 comparison.
     fn stealth_due(&self, unit: u64) -> bool {
         let (source, _) = self.stealth.owners[&unit];
         let actor = &self.actors[&unit];
@@ -111,8 +92,7 @@ impl Simulation {
         math::fpoint_less_or_equal(share, source.trigger_life_rate_q32)
     }
 
-    /// `StealthTechSystem.ActiveStealth`: a pending unit still alive goes
-    /// into stealth, unless it is hidden further already.
+    /// Moves a pending living unit into stealth unless already more hidden.
     fn go_into_stealth(&mut self, unit: u64) {
         let system = &mut self.stealth;
         let actor = self
@@ -129,7 +109,7 @@ impl Simulation {
         remove_first(&mut system.pending, unit);
     }
 
-    /// `StealthTechSystem.EndStealth`: a triggered unit is shown.
+    /// Restores normal visibility for a triggered stealth unit.
     fn end_stealth(&mut self, unit: u64) {
         if !self.stealth.triggered.contains(&unit) {
             return;
@@ -143,9 +123,8 @@ impl Simulation {
         }
     }
 
-    /// `StealthTechSystem.Update`: each triggered unit no longer pending is
-    /// shown once its time is past its duration (`FPoint.op_GreaterThan`),
-    /// and counts the tick otherwise.
+    /// Advances active stealth timers and reveals units once their elapsed time
+    /// exceeds `duration_q32`.
     pub(in crate::fight) fn step_stealth(&mut self) {
         for unit in self.stealth.triggered.clone() {
             let Some(&(source, time)) = self.stealth.owners.get(&unit) else {
@@ -162,11 +141,7 @@ impl Simulation {
         }
     }
 
-    /// `StealthTechSystem.DisableStealthTech` and `EnableStealthTech`, as a
-    /// disabling buff switches the unit's technologies off and on. Off, the
-    /// unit counts as triggered and is shown. On, a unit still pending is no
-    /// longer triggered, and goes into stealth at once if its life is low
-    /// enough.
+    /// Suppresses or re-enables a disableable stealth technology.
     pub(in crate::fight) fn switch_stealth(&mut self, unit: u64, on: bool) {
         // A unit still travelling in is not held yet.
         if !self
@@ -190,8 +165,7 @@ impl Simulation {
         }
     }
 
-    /// `StealthTechSystem.OnExitFight`: every triggered unit is shown, and
-    /// the lists are emptied.
+    /// Reveals all triggered stealth units and resets stealth lists at fight end.
     pub(in crate::fight) fn end_stealth_as_the_fight_ends(&mut self) {
         for unit in self.stealth.triggered.clone() {
             self.end_stealth(unit);

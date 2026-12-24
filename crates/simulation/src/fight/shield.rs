@@ -1,36 +1,32 @@
-//! `AdvancedEnergyShieldSystem`: battlefield shields.
+//! Battlefield energy shields.
 //!
-//! A shield contraption is a `FightEnergyShield` of its side, a sphere standing
-//! on the ground, active from the start and holding its row's energy. It is
-//! no actor: nothing moves around it or targets it. A hit meant for a unit of
-//! its side that it covers lands on it instead, for as much energy as it has
-//! left, and one that empties it destroys it for the rest of the fight: the
-//! hit that does is absorbed whole. `docs/rules/contraptions.md` states the
-//! rule.
+//! A placed shield contraption belongs to its side as a stationary ground
+//! sphere holding its configured energy. It is not an actor: nothing moves
+//! around it or targets it directly. A hit meant for a unit of its side that
+//! it covers lands on it instead for up to its remaining energy, and a hit
+//! that empties it destroys it for the rest of the fight while being absorbed
+//! whole.
 //!
-//! A shield a unit carries, a Barrier's, is one too, with that unit as its
-//! owner: it stands where its owner stands, moving as it moves and staying
-//! where it last stood once it dies, and one that a hit empties is
-//! deactivated rather than destroyed (`PerformHitAdvancedEndergyShieldEffect`
-//! branches on the owner), staying on the board with no energy.
+//! A carried shield has an owning unit: it tracks its owner's position and
+//! stays where its owner last stood upon death. When emptied, a carried shield
+//! deactivates rather than being destroyed, remaining on the board with zero
+//! energy.
 
-use super::math::{
-    fpcs_acos_fastest, fpcs_asin_fastest, fpcs_cos_fastest, fpcs_sin_fastest, fpcs_sqrt_fastest,
-};
+use super::math::{q32_acos, q32_asin, q32_cos, q32_sin, q32_sqrt};
 use super::*;
 use crate::layout::{ShieldKind, ShieldPlacement};
 use mechcore_mcfr::{ShieldDestroyedReason, ShieldRoundPolicy, ShieldSourceKind, ShieldState};
 
-/// One `FightEnergyShield` still standing.
+/// One standing energy shield.
 #[derive(Debug, Clone)]
 pub(in crate::fight) struct EnergyShield {
     pub(in crate::fight) origin: mechcore_mcfr::ShieldOrigin,
     pub(in crate::fight) deployment_index: Option<i32>,
     pub(in crate::fight) id: u64,
-    /// `FightEnergyShield.GetTeamController`, fixed at creation.
+    /// Team that created the shield, fixed at creation.
     pub(in crate::fight) team: u32,
-    /// Membership in `GroupAdvancedEnergyShieldManager.activeEnergyShields`.
-    /// A controlled owner's active shield moves without changing its team.
+    /// Active shield group membership; a converted owner's active shield moves
+    /// groups without changing its creating team.
     pub(in crate::fight) group: u32,
     pub(in crate::fight) x_q32: i64,
     pub(in crate::fight) z_q32: i64,
@@ -38,24 +34,18 @@ pub(in crate::fight) struct EnergyShield {
     pub(in crate::fight) energy: i64,
     max_energy: i64,
     source_kind: ShieldSourceKind,
-    /// The unit carrying it, `FightEnergyShield.GetOwner`: none for one that
-    /// stands where it was placed.
+    /// Owning unit when carried; `None` for a stationary placed shield.
     owner: Option<u64>,
-    /// `FightEnergyShield.IsActive`: false once a hit empties a shield with
-    /// an owner, or its owner's technologies are switched off.
+    /// False once a hit empties a carried shield or its owner's technologies
+    /// are switched off.
     pub(in crate::fight) active: bool,
-    /// `EnergyShieldBehaviour.isEnable` of its owner's
-    /// `AdvancedEnergyShieldController`: false while the technologies that
-    /// gave it are switched off.
+    /// False while the owner's shield-granting technologies are disabled.
     enabled: bool,
-    /// `AdvancedEnergyShieldController.energyRecord`: the energy it had as
-    /// it was switched off, which it gets back.
+    /// Energy saved when disabled, restored upon re-enabling.
     energy_record: i64,
-    /// `AdvancedEnergyShieldController.GetRecoverInterval`: ticks before a
-    /// depleted carried shield reactivates full (`0` = never).
+    /// Ticks before a depleted carried shield reactivates at full energy (`0` = never).
     recover_ticks: u32,
-    /// `AdvancedEnergyShieldController.recoverTick`: next tick at which a
-    /// depleted shield may reactivate.
+    /// Next tick at which a depleted carried shield may reactivate.
     recover_due_tick: u64,
 }
 
@@ -217,11 +207,8 @@ impl ShieldSystem {
     }
 }
 
-/// Every shield both sides release, each side's in its active order:
-/// `GroupAdvancedEnergyShieldManager.OnFightStart` sorts a side's shields by
-/// `CompareEnergyShield`, their centre's x, then its z, then their energy and
-/// radius. They take their identities in that order, side by side. A shield
-/// a unit carries is one of its side's, where its owner stands.
+/// Initializes all placed and carried shields per side, sorted by centre x,
+/// centre z, energy, and radius, assigning sequential identities side by side.
 fn initialize_shields(
     placed: &[ShieldPlacement],
     carried: &[CarriedShieldPlacement],
@@ -272,10 +259,8 @@ fn initialize_shields(
             x_q32: shield.x_q32,
             z_q32: shield.z_q32,
             radius_q32: shield.radius_q32,
-            // A unit placed on a flank has its effects deactivated as it is
-            // placed (`AdvancedEnergyShieldProvider.DoDeactive`,
-            // `AdvancedEnergyShieldSystem.DeactiveEnergyShield`): its shield
-            // holds nothing and shields nothing until it arrives.
+            // A unit placed on a flank has its effects deactivated while
+            // travelling: its shield holds nothing until it arrives.
             energy: if shield.travelling { 0 } else { shield.energy },
             max_energy: shield.energy,
             source_kind: ShieldSourceKind::OwnerAdvanced,
@@ -311,8 +296,7 @@ impl EnergyShield {
         ObjectRef::new(ObjectKind::Shield, self.id)
     }
 
-    /// `FightCalculator.IsInEnergyShield`: a point strictly inside the sphere
-    /// of a shield that has energy left.
+    /// Whether a point lies strictly inside an active shield with energy left.
     pub(in crate::fight) fn contains(&self, x_q32: i64, y_q32: i64, z_q32: i64) -> bool {
         self.active
             && self.energy > 0
@@ -326,10 +310,8 @@ impl EnergyShield {
             )
     }
 
-    /// `FightCalculator.IsInEnergyShield(position, shield, range)`: a circle
-    /// of `range` about a point lies within the sphere of a shield that has
-    /// energy left, the point's distance from its centre less than its
-    /// radius less the range (`FPoint.op_LessThan`).
+    /// Whether a circle of `range` around a point lies within an active shield
+    /// with energy left (distance strictly less than `radius - range`).
     pub(in crate::fight) fn holds_circle(
         &self,
         (x_q32, y_q32, z_q32): (i64, i64, i64),
@@ -349,9 +331,8 @@ impl EnergyShield {
 }
 
 impl Simulation {
-    /// `AdvancedEnergyShieldSystem.OnActorChangeTeam`: only the active list
-    /// moves. Full-list registration and `FightEnergyShield.teamController`
-    /// stay with the side that created it.
+    /// Moves a converted owner's carried shield between active group lists
+    /// while keeping its creating team unchanged.
     pub(in crate::fight) fn shields_change_side(&mut self, actor_id: u64) {
         let Some(index) = self.shield.standing.iter().position(|shield| {
             shield.owner == Some(actor_id)
@@ -386,12 +367,9 @@ impl Simulation {
         }
     }
 
-    /// `EnergyShieldProvider.DisableEffect` and `EnableEffect`
-    /// (`EnergyShieldController.Disable`, `Enable`): off, the unit's own
-    /// shield is disabled and records its energy over its maximum, an
-    /// `FPoint` quotient, rounded; on, it is enabled with that share of its
-    /// maximum, the product truncated. Its energy stays as it was while it
-    /// is off.
+    /// Disables or re-enables a unit's personal shield: disabling records its
+    /// rounded Q32.32 energy ratio without changing stored energy; enabling
+    /// restores that truncated share of maximum energy.
     pub(in crate::fight) fn switch_energy_shield(&mut self, actor_id: u64, on: bool) {
         let actor = self
             .actors
@@ -415,21 +393,13 @@ impl Simulation {
         }
     }
 
-    /// `AdvancedEnergyShieldProvider.DisableEffect` and `EnableEffect` of a
-    /// unit's technologies, on the shield it carries.
+    /// Disables or re-enables a unit's carried energy shield.
     ///
-    /// Switched off, a shield that is available (`IsAvaliable`: active,
-    /// enabled and holding energy) is disabled with its energy recorded
-    /// (`AdvancedEnergyShieldController.Disable`) and deactivated
-    /// (`AdvancedEnergyShieldSystem.DeactiveEnergyShield`): it has no energy
-    /// and leaves its side's active shields. One that is not available is
-    /// left as it is.
-    ///
-    /// Switched on, a shield that was disabled gets its recorded energy back
-    /// (`AdvancedEnergyShieldController.Enable`) and, while its owner lives,
-    /// is activated without being refilled
-    /// (`AdvancedEnergyShieldSystem.ActiveEnergyShield` with no reset),
-    /// joining its side's active shields after every other.
+    /// When switched off, an available shield (active, enabled, and holding
+    /// energy) records its energy, clears it to zero, and leaves its side's
+    /// active shields. When switched on, a disabled shield restores its
+    /// recorded energy and, while its owner lives, rejoins the end of its
+    /// side's active shields without refilling.
     pub(in crate::fight) fn switch_carried_shield(&mut self, actor_id: u64, on: bool) {
         let alive = self.actors.get(&actor_id).is_some_and(Actor::alive);
         let Some(index) = self
@@ -470,8 +440,8 @@ impl Simulation {
         self.shield.standing.insert(after, shield);
     }
 
-    /// `AdvancedEnergyShieldSystem.DeactiveEnergyShield`: clear the carried
-    /// shield's energy and remove it from its side's active shield list.
+    /// Clears a carried shield's energy and removes it from its side's active
+    /// shield list.
     pub(in crate::fight) fn deactivate_carried_shield(&mut self, actor_id: u64) {
         if let Some(shield) = self
             .shield
@@ -484,15 +454,10 @@ impl Simulation {
         }
     }
 
-    /// `AdvancedEnergyShieldProvider.DoActive` as a unit's effects are
-    /// activated: `AdvancedEnergyShieldSystem.ActiveEnergyShield` with a
-    /// reset, which refills the shield it carries (`FightEnergyShield.Active`)
-    /// and adds it to its side's active shields after every other. A unit
-    /// arriving from a flank brings up the shield its placement deactivated.
-    /// A shield already active is left as it is. Activation does not test
-    /// EMP: `ActiveCheck` tests the source's unit-state lock. The manager's
-    /// `RefreshOtherEffect` disables newly active technologies afterwards,
-    /// saving the full energy for `EnableEffect` to restore.
+    /// Activates and refills a carried shield when its unit's effects activate
+    /// (for example on flank arrival), appending it to the side's active list.
+    /// Does not test EMP directly; newly activated technologies are disabled
+    /// afterward during effect refresh, preserving the full recorded energy.
     pub(in crate::fight) fn activate_carried_shield(&mut self, actor_id: u64) {
         let Some(index) = self
             .shield
@@ -515,11 +480,10 @@ impl Simulation {
         self.shield.standing.insert(after, shield);
     }
 
-    /// `GroupAdvancedEnergyShieldManager.Update` ->
-    /// `AdvancedEnergyShieldController.Update`: while a carried shield holds
-    /// energy, push its `recover_due_tick` forward to `step + recover_ticks`;
-    /// once depleted, reactivate it full when `step >= recover_due_tick` and
-    /// its owner's technologies are not disabled.
+    /// Advances carried-shield recovery timers: while holding energy, pushes
+    /// `recover_due_tick` to `step + recover_ticks`; once depleted, reactivates
+    /// at full energy when `step >= recover_due_tick` and the owner's
+    /// technologies are enabled.
     pub(in crate::fight) fn step_carried_shield_recovery(&mut self, step: u64) {
         let mut reactivate = Vec::new();
         for shield in &mut self.shield.standing {
@@ -582,8 +546,8 @@ impl Simulation {
                         current: i32::try_from(shield.energy).expect("shield energy fits i32"),
                         maximum: i32::try_from(shield.max_energy).expect("shield energy fits i32"),
                     },
-                    // `FightEnergyShield.IsShortLifeTime`: a spawned shield's
-                    // round ends with it; any other is full again the next.
+                    // A spawned temporary shield ends with the round; any
+                    // other resets to full next round.
                     round_policy: if shield.source_kind == ShieldSourceKind::SpawnedTemporary {
                         ShieldRoundPolicy::DestroyAtRoundEnd
                     } else {
@@ -623,10 +587,9 @@ impl Simulation {
         );
     }
 
-    /// `AdvancedEnergyShieldSystem.Create` for a Shield Airdrop that lands,
-    /// or a shield a unit's technology spawns: a shield of no owner of the
-    /// side, active and full, after every shield its side already holds,
-    /// taking the next identity.
+    /// Spawns a new unowned active shield at full energy (for airdrops or
+    /// unit-spawned barriers), appending it to its side's active shields with
+    /// the next sequential identity.
     pub(in crate::fight) fn create_shield(
         &mut self,
         (team, source_kind, source): (u32, ShieldSourceKind, ObjectRef),
@@ -713,9 +676,8 @@ impl Simulation {
             .collect()
     }
 
-    /// `FightCalculator.IsActorInEnergyShield`: the first of the actor's own
-    /// side's shields that holds its centre. A tower is a `FightActor` as a
-    /// unit is, and a shield over it covers it.
+    /// Returns the first active shield of the actor's side containing its
+    /// centre (applies to towers as well as units).
     pub(in crate::fight) fn shield_around(&self, target: FightActorRef) -> Option<u64> {
         let team = self.fight_actor(target)?.team;
         let (x_q32, y_q32, z_q32) = self.position_3d(target)?;
@@ -726,9 +688,9 @@ impl Simulation {
             .map(|shield| shield.id)
     }
 
-    /// `FightEnergyShield.GetFightTransform`: the owner's transform when
-    /// carried, or the placed shield's transform with its default zero radius.
-    /// The shield's spherical coverage radius is a separate field.
+    /// Returns the shield's world position (the owner's transform when
+    /// carried, or the placed shield's fixed position); the spherical coverage
+    /// radius is stored separately.
     pub(in crate::fight) fn shield_transform(&self, shield_id: u64) -> Option<(i64, i64, i64)> {
         let shield = self
             .shield
@@ -756,10 +718,9 @@ impl Simulation {
         shield.contains(x_q32, y_q32, z_q32)
     }
 
-    /// `DamagePerformer.PerformHitAdvancedEndergyShieldEffect`: a hit on a
-    /// shield takes as much energy as it has, and one that empties it
-    /// destroys it, `AdvancedEnergyShieldSystem.Destroy`, for good. What it
-    /// took is returned.
+    /// Applies damage to a shield up to its remaining energy, destroying an
+    /// unowned shield or deactivating a carried shield when emptied, and
+    /// returns the amount absorbed.
     pub(in crate::fight) fn hit_shield(
         &mut self,
         shield_id: u64,
@@ -795,7 +756,7 @@ impl Simulation {
             ));
         }
         if shield.energy <= 0 && shield.owner.is_some() {
-            // `AdvancedEnergyShieldSystem.DeactiveEnergyShield`.
+            // Deactivate the carried shield rather than destroying it.
             shield.active = false;
         } else if shield.energy <= 0 {
             let shield = self.shield.standing.remove(index);
@@ -856,20 +817,17 @@ impl Simulation {
             .map(|shield| shield.id)
     }
 
-    /// Where a point of the fight stands, `FPoint` raw metres: a unit's
-    /// centre at its height, a building's on the ground.
+    /// 3D world position in Q32.32 metres: a unit's centre at its height, or a
+    /// building's on the ground.
     pub(in crate::fight) fn position_3d(&self, object: FightActorRef) -> Option<(i64, i64, i64)> {
         let view = self.fight_actor(object)?;
         Some((view.x_q32, self.target_height_q32(object), view.z_q32))
     }
 
-    /// `FightSkill.GetTargetEnergyShield`: the shield of the target's side
-    /// that covers it and whose surface, seen from the owner, is within the
-    /// skill's reach, `range` with its `extraShieldAttackRange` added
-    /// (`IsInAttackRange` with `useExtraRange`); a nearer one that covers it
-    /// too takes its place. Both bounds belong to the calling skill:
-    /// Homing Missile's minimum is not its Centurion main gun's minimum
-    /// (`tests/extra_weapon/homing-missile-shield-minimum-range.yaml`).
+    /// Returns the nearest active shield covering `target` whose surface, seen
+    /// from `owner`, falls within the calling skill's minimum and maximum
+    /// reach (including `extra_shield_attack_range`). Both bounds belong to
+    /// the calling skill.
     pub(in crate::fight) fn target_energy_shield(
         &self,
         attacker: &super::attacker::Attacker<'_>,
@@ -877,8 +835,7 @@ impl Simulation {
         range: i64,
     ) -> Option<u64> {
         let owner = attacker.owner;
-        // Any `FightActor`: a tower a shield covers is fired at through it as
-        // a unit is.
+        // Applies to any fight actor, including towers covered by a shield.
         let target_actor = self.fight_actor(target)?;
         let (owner_x, owner_y, owner_z) = self.position_3d(owner)?;
         let (target_x, target_y, target_z) = self.position_3d(target)?;
@@ -915,9 +872,8 @@ impl Simulation {
         best.map(|(shield, _)| shield)
     }
 
-    /// `SkillSearchTargetController.SearchTargetShield`: the shield a skill
-    /// fires at in place of its lock, unless its hits cross shields or its
-    /// owner stands inside that shield.
+    /// Returns the shield a skill targets in place of its locked actor, unless
+    /// its hits bypass shields or the owner stands inside that shield.
     pub(in crate::fight) fn search_target_shield(
         &self,
         owner: FightActorRef,
@@ -966,11 +922,9 @@ impl Simulation {
             Some(target) => self.position_3d(target)?,
             None => center?,
         };
-        // A sweep is measured to the shield's centre or to its lock,
-        // whichever is nearer in space
-        // (`SkillAttackRangeChecker.IsAttackTargetInAttackRange`); to the
-        // lock once the shield is gone, which a sweep under way, its checks
-        // held, still names.
+        // A sweep measures range to whichever of the shield's centre or the
+        // locked actor is nearer in 3D, falling back to the lock once the
+        // shield is gone while the sweep continues.
         if self.skill(skill_ref).kind == SkillKind::Sweep {
             let outside = self.position_3d(skill_ref.owner)?;
             let (x, _, z) = match center {
@@ -983,20 +937,17 @@ impl Simulation {
             };
             return Some((x, z));
         }
-        // A broken shield is still the skill's target until its next check
-        // (`FightSkill.SearchAttackTarget`): the Vortex whose blow breaks one
-        // reads attacking on its lock that tick, and loses it the next, and
-        // a Wasp, which checks once a blow, goes on attacking it, its lock
-        // out of reach, until its next blow's check.
+        // A broken shield remains the skill's shield target until the skill's
+        // next target check.
         center?;
         let outside = self.position_3d(skill_ref.owner)?;
         let (x, _, z) = self.shield_entry_point(shield_id, inside, outside);
         Some((x, z))
     }
 
-    /// `CommanderSkillSubEffectAgent.IsHitEnergyShield`: the shield a falling
-    /// sub-effect has come inside, of either side, the one whose surface its
-    /// last point was nearest, and where it met that surface.
+    /// Returns the active shield (of either side) entered by a falling
+    /// sub-effect whose surface its previous point was nearest, together with
+    /// the surface entry point.
     pub(in crate::fight) fn falling_into_shield(
         &self,
         now: (i64, i64, i64),
@@ -1023,9 +974,8 @@ impl Simulation {
         ))
     }
 
-    /// `FightUtility.GetAttackPositionOnEnergyShieldOuter`: where the way from
-    /// a point inside a shield towards one outside it leaves the shield,
-    /// half a metre beyond its surface.
+    /// Computes where the ray from a point inside a shield towards one outside
+    /// exits the sphere, offset half a metre beyond its surface.
     pub(in crate::fight) fn shield_entry_point(
         &self,
         shield_id: u64,
@@ -1051,15 +1001,14 @@ impl Simulation {
     }
 }
 
-/// `FPoint.C0_5`, the offset every caller passes.
+/// Half a metre in Q32.32, used as the standard shield surface offset.
 const HALF_METRE: i64 = 0x8000_0000;
-/// `FightUtility.Angle180`, in degrees.
+/// 180 degrees in Q32.32.
 const ANGLE_180: i64 = 180 << 32;
-/// `FPoint.Deg2Rad` and `FPoint.Rad2Deg`, as the build holds them.
+/// Degree/radian Q32.32 conversion constants.
 const DEG_TO_RAD: i64 = 0x0477_D1A9;
 const RAD_TO_DEG: i64 = 0x39_4BB8_34C8;
-/// `FVector3.Normalize` leaves a vector shorter than `FPoint.C1em5` zero,
-/// and `AngleRad` answers zero under `FPoint.C1em9`.
+/// Normalization epsilon (`1e-5`) and angle-comparison epsilon (`1e-9`) in Q32.32.
 const NORMALIZE_EPSILON: i64 = 0xA7C5;
 const ANGLE_EPSILON: i64 = 4;
 
@@ -1089,7 +1038,7 @@ pub(in crate::fight) fn scale(vector: Vector, factor: i64) -> Vector {
     )
 }
 
-/// `FVector3.SqrMagnitude`: `(y² + x²) + z²`.
+/// Squared magnitude in Q32.32: `(y² + x²) + z²`.
 fn square_magnitude(vector: Vector) -> i64 {
     q32_raw_mul(vector.1, vector.1)
         .wrapping_add(q32_raw_mul(vector.0, vector.0))
@@ -1100,7 +1049,7 @@ fn magnitude(vector: Vector) -> i64 {
     native_q32_magnitude_3d(vector.0, vector.1, vector.2)
 }
 
-/// `FVector3.get_normalized`.
+/// Returns the normalized 3D Q32.32 vector, or zero below `NORMALIZE_EPSILON`.
 pub(in crate::fight) fn normalized(vector: Vector) -> Vector {
     let length = magnitude(vector);
     if length < NORMALIZE_EPSILON {
@@ -1109,18 +1058,19 @@ pub(in crate::fight) fn normalized(vector: Vector) -> Vector {
     scale(vector, q32_div(Q32_ONE, length))
 }
 
-/// `FVector3.Angle`, in degrees: `AngleRad` through `FPCSMath.AcosFastest`.
+/// Angle between two 3D vectors in Q32.32 degrees.
 fn angle(from: Vector, to: Vector) -> i64 {
     q32_raw_mul(angle_rad(from, to), RAD_TO_DEG)
 }
 
-/// `FVector3.AngleRad`, shared by shield and building intersections.
+/// Angle between two 3D vectors in Q32.32 radians, shared by shield and
+/// building intersections.
 pub(in crate::fight) fn angle_rad(from: Vector, to: Vector) -> i64 {
     let (first, second) = (square_magnitude(from), square_magnitude(to));
     let denominator = if first.wrapping_add(second) < 0x1_6A09_0000_0001 {
-        fpcs_sqrt_fastest(q32_raw_mul(first, second))
+        q32_sqrt(q32_raw_mul(first, second))
     } else {
-        q32_raw_mul(fpcs_sqrt_fastest(first), fpcs_sqrt_fastest(second))
+        q32_raw_mul(q32_sqrt(first), q32_sqrt(second))
     };
     if denominator <= ANGLE_EPSILON {
         return 0;
@@ -1129,10 +1079,10 @@ pub(in crate::fight) fn angle_rad(from: Vector, to: Vector) -> i64 {
         .wrapping_add(q32_raw_mul(from.0, to.0))
         .wrapping_add(q32_raw_mul(from.2, to.2));
     let cosine = q32_div(dot, denominator).clamp(-Q32_ONE, Q32_ONE);
-    fpcs_acos_fastest(cosine)
+    q32_acos(cosine)
 }
 
-/// `FVector3.ClampMagnitude`; a `NaN` length leaves the vector as it is.
+/// Clamps a 3D vector to `length`; `None` leaves the vector unchanged.
 fn clamp_magnitude(vector: Vector, length: Option<i64>) -> Vector {
     let Some(length) = length else {
         return vector;
@@ -1141,13 +1091,12 @@ fn clamp_magnitude(vector: Vector, length: Option<i64>) -> Vector {
     if !fpoint_greater_than(square, q32_raw_mul(length, length)) {
         return vector;
     }
-    let inverse = q32_div(Q32_ONE, fpcs_sqrt_fastest(square));
+    let inverse = q32_div(Q32_ONE, q32_sqrt(square));
     scale(scale(vector, inverse), length)
 }
 
-/// `FightUtility.CalculatePointOnCricle`: from `inside`, towards `outside`,
-/// to where the way leaves the sphere, `offset` beyond it. A step too short
-/// to reach the surface is taken a hundred times over and no further.
+/// Projects from `inside` towards `outside` to `offset` beyond the sphere
+/// surface, capping step iteration at 100 steps for short segments.
 fn point_on_circle(
     center: Vector,
     radius: i64,
@@ -1163,13 +1112,13 @@ fn point_on_circle(
     }
     let theta = angle(to_center, way);
     if fpoint_less_than(theta, ANGLE_180) {
-        let sine = fpcs_sin_fastest(q32_raw_mul(theta, DEG_TO_RAD));
+        let sine = q32_sin(q32_raw_mul(theta, DEG_TO_RAD));
         let across = q32_raw_mul(sine, distance);
-        let length = fpcs_asin_fastest(q32_div(across, radius)).map(|chord| {
+        let length = q32_asin(q32_div(across, radius)).map(|chord| {
             let chord = q32_raw_mul(q32_raw_mul(chord, RAD_TO_DEG), DEG_TO_RAD);
-            let along = q32_raw_mul(fpcs_cos_fastest(q32_raw_mul(theta, DEG_TO_RAD)), distance);
+            let along = q32_raw_mul(q32_cos(q32_raw_mul(theta, DEG_TO_RAD)), distance);
             along
-                .wrapping_add(q32_raw_mul(radius, fpcs_cos_fastest(chord)))
+                .wrapping_add(q32_raw_mul(radius, q32_cos(chord)))
                 .wrapping_add(offset)
         });
         return add(inside, clamp_magnitude(scale(way, 100 << 32), length));

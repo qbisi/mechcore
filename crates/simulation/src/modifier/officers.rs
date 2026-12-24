@@ -1,14 +1,12 @@
-//! What an officer writes onto a unit, and onto which units.
+//! Officer combat modifiers and target-category resolution.
 //!
-//! The active catalog supplies the optional
-//! `effect` on each officer in [`BuildCatalog`]. `docs/rules/officer_effects.md`
-//! states what each field means and how it is encoded. This module turns each
-//! effect into the corrections [`crate::data`] resolves for the units it reaches.
+//! The active catalog supplies the optional `effect` on each officer in
+//! [`BuildCatalog`]. This module turns each effect into overlay corrections
+//! resolved by [`crate::data`], experience rates, travel-time rates, and
+//! contraption scaling rates.
 //!
-//! The table holds only the officers a standard 1v1 side can hold, and each
-//! of their fields is applied. An officer whose targeting category the
-//! build's data does not enumerate is refused by name rather than partly
-//! applied: a fight is not fought with half an officer on it.
+//! Officers whose targeting category is unsupported fail closed by name rather
+//! than being partially applied.
 
 use std::collections::BTreeMap;
 use std::ops::Deref;
@@ -34,8 +32,8 @@ pub(crate) struct OfficerEffects {
     officers: BTreeMap<i32, Officer>,
 }
 
-/// The rates a side's officers add onto its contraptions, Q32.32:
-/// `EnergyShieldContraption.energyRate` and `LandMineContraption.damageRate`.
+/// Side-wide Q32.32 bonus rates officers add to shield energy and missile
+/// contraption damage.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct ContraptionRates {
     pub(crate) shield_energy: i64,
@@ -44,20 +42,16 @@ pub(crate) struct ContraptionRates {
 
 #[derive(Debug, Clone)]
 pub(crate) struct Officer {
-    /// Which units the row reaches, as the build stores it.
+    /// Targeting category filter for this officer.
     pub(crate) targets: Targets,
-    /// `superDeploymentTimeChangeRate`, Q32.32: a side's number, not a
-    /// unit's.
+    /// Side-wide ambush/travel arrival time rate in Q32.32.
     pub(crate) super_deployment_time_rate: i64,
-    /// `expChangeRate`, Q32.32: what the officer answers as an
-    /// `IUnitDataChangeDataSource`, onto the card of a unit it reaches. As an
-    /// `ICommonMechDataChangeDataSource` `OfficerData.GetExpChangeRate`
-    /// answers zero, so it writes nothing onto the unit itself.
+    /// Formation-level experience gain rate in Q32.32 applied to matching
+    /// formations (distinct from unit-level technology experience rates).
     pub(crate) exp_rate: i64,
-    /// `energyShieldChangeRate` and `landMineChangeRate`, Q32.32: what
-    /// `SystemOfficerController` adds onto its side's shield and missile.
+    /// Side-wide bonus rates applied to shield and missile contraptions.
     pub(crate) contraption_rates: ContraptionRates,
-    /// What it writes onto a unit it reaches.
+    /// Attribute overlay corrections written onto matching units.
     pub(crate) effect: Vec<(Channel, Index, Correction)>,
 }
 
@@ -133,13 +127,8 @@ impl OfficerEffects {
         Self::from_build_catalog(&doc.raw)
     }
 
-    /// `FightTeam.superDeploymentTimeChangeRate`: the rate a side's officers
-    /// set on its travel time, `SystemOfficerFightController` through
-    /// `FightTeam.SetSuperDeploymentTimeChangeRate`.
-    ///
-    /// The setter sets rather than adds, so it is the rate of the one officer
-    /// that sets it: the table holds one, and a layout never holds that
-    /// officer twice, since the pool deals it once.
+    /// Side-wide travel-time arrival rate in Q32.32 set by the held officer
+    /// that configures it (at most one exists in the catalog).
     pub(crate) fn super_deployment_time_rate(&self, held: &[i32]) -> i64 {
         held.iter()
             .filter_map(|id| self.officers.get(id))
@@ -148,11 +137,8 @@ impl OfficerEffects {
             .unwrap_or(0)
     }
 
-    /// What this side's officers add onto its contraptions:
-    /// `SystemOfficerController.ChangeConstraptionEnergyShield` and
-    /// `ChangeConstraptionLandMine` hand each officer's rate to its side's
-    /// `ContraptionManager`, which adds it onto the one shield and the one
-    /// missile contraption every placement of that kind reads.
+    /// Sums shield-energy and missile-damage contraption rates contributed by
+    /// all held officers on a side.
     pub(crate) fn contraption_rates(&self, held: &[i32]) -> ContraptionRates {
         held.iter().filter_map(|id| self.officers.get(id)).fold(
             ContraptionRates::default(),
@@ -206,17 +192,15 @@ impl OfficerEffects {
         Ok(written)
     }
 
-    /// What this side's officers that name their units by whether they fly
-    /// write onto one unit, each entry with the domain the unit has to stand
-    /// in for it: `FightEffectMananger.RefreshOtherEffect` removes such an
-    /// officer's data from a unit as a technology turns it out of that domain
-    /// and adds it as it turns back. An officer that reaches the unit in
-    /// both domains, or in neither, is not here.
+    /// Returns domain-conditional officer corrections for `unit`, pairing each
+    /// entry with the [`UnitDomain`] in which that officer applies. Used when a
+    /// flight/landing technology switches a unit's domain mid-combat and
+    /// domain-scoped officers must be added or removed accordingly. Officers
+    /// that match in both domains or neither are omitted.
     ///
     /// # Errors
     ///
-    /// Returns the refusal of a targeting category this build does not
-    /// resolve.
+    /// Returns an error if an officer uses an unsupported targeting category.
     pub(crate) fn by_domain(
         &self,
         held: &[i32],
@@ -257,14 +241,13 @@ impl OfficerEffects {
         Ok(written)
     }
 
-    /// The rate this side's officers put on what a formation of this unit
-    /// gains: each one that reaches the unit writes its `expChangeRate` onto
-    /// the unit's card, which hands the aggregate to the formation.
+    /// Aggregated formation experience multiplier rate contributed by all held
+    /// officers reaching `unit`.
     ///
     /// # Errors
     ///
-    /// Returns the refusal of a targeting category this build does not
-    /// resolve, for an officer that carries a rate.
+    /// Returns an error if an officer carrying an experience rate uses an
+    /// unsupported targeting category.
     pub(crate) fn experience_rate(
         &self,
         held: &[i32],

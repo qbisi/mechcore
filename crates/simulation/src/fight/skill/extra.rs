@@ -1,20 +1,15 @@
-//! The skills an extra weapon technology adds beside a unit's main one
-//! (`ExtraWeaponTech`, `ExtraSkillSystem.AddMech`).
+//! Extra weapon skills added alongside a unit's main skill.
 //!
-//! `SkillManager.Update` runs every skill of the unit, the main one among
-//! them, in ascending skill ID, each through the one skill machine. What sets
-//! an extra skill apart is what its `FightSkill.Init` makes of
-//! `isMainSkill` false and what its owner leaves it: it searches as it
-//! updates (`SkillSearchTargetController.PrepareSearch` does nothing), hands
-//! its owner no lock (`FightSkillBase.IsMainSearcher`), so the motion follows
-//! the main skill alone, and starts and performs its attack from its own
-//! idle and attack states, as a construction's skill does.
+//! All of a unit's skills execute in ascending skill-ID order through the same
+//! state machine. Extra skills search during their own updates rather than in
+//! deployment presearch, do not drive unit movement locks (unless preemptive),
+//! and start and resolve attacks autonomously from their own idle/attack states.
 
 use super::{group::held_within_arc, *};
 
 impl Simulation {
-    /// The extra skills of a unit that update before or after its main one:
-    /// `SkillManager.SortSkills` orders a unit's skills by ID.
+    /// Partitions a unit's extra skills into those updating before vs. after
+    /// its main skill, ordered by ascending skill ID.
     pub(in crate::fight) fn extra_skills_around_main(
         &self,
         actor_id: u64,
@@ -40,9 +35,9 @@ impl Simulation {
         Ok(())
     }
 
-    /// One extra skill's update: `FightSkill.Update`, the state machine, the
-    /// attack it starts and performs itself, and its weapon turning towards
-    /// its lock after the state has updated.
+    /// Steps one extra skill: runs its state machine, resolves attacks in
+    /// reach, updates grouped siblings and preemptive hooks, and rotates its
+    /// weapon mount toward its lock.
     pub(in crate::fight) fn step_extra_skill(
         &mut self,
         actor_id: u64,
@@ -55,7 +50,7 @@ impl Simulation {
             owner: FightActorRef::Unit(actor_id),
             slot: SkillSlot::Extra(index),
         };
-        // `SkillLockState` does not update.
+        // Locked skills skip updates.
         if self.skill(skill_ref).state == SkillState::Locked {
             return Ok(());
         }
@@ -69,20 +64,16 @@ impl Simulation {
             self.attack_in_reach(skill_ref, step, update, events)?;
         }
         self.check_ammo_on_idle(skill_ref, performed_before, events)?;
-        // Locked as it ran the rounds out, it updates no further.
+        // Stop updating if depleting ammo locked this skill.
         if self.skill(skill_ref).state == SkillState::Locked {
             return Ok(());
         }
-        // `SkillAttackState.Update` counts the search timer down after the
-        // check and the blow, which a skill of a group reads to give its
-        // lock up, as its siblings' do, and a weapon held at the edge of its
-        // arc to search again; a state is not updated on the update it is
-        // entered.
+        // Decrement the attack-state search timer on subsequent attack ticks
+        // (not on the tick Attack state was entered).
         if attack_state_before && matches!(self.skill(skill_ref).state, SkillState::Attack(_)) {
             self.skill_mut(skill_ref).refresh_search_target_time();
         }
-        // The skills of its group update after it, each its own
-        // `FightSkill`, in the order of their IDs.
+        // Update grouped sibling skills in ascending ID order.
         if self.skill(skill_ref).is_grouped() && self.actors[&actor_id].alive() {
             let core_entered_attack =
                 !was_attacking && self.skill(skill_ref).phase() == FightSkillPhase::Attack;
@@ -95,8 +86,8 @@ impl Simulation {
                 events,
             )?;
         }
-        // A preemptive skill's state behaviours: leaving its idle state it
-        // takes the main skill's place, and entering it hands it back.
+        // Non-permanent preemptive hooks: take over main skill on leaving idle,
+        // restore it on returning to idle.
         if self.takes_main_place(skill_ref) {
             let is_idle = matches!(self.skill(skill_ref).state, SkillState::Idle { .. });
             if was_idle && !is_idle {
@@ -112,11 +103,8 @@ impl Simulation {
         Ok(())
     }
 
-    /// `RotationLimitFightTransform.RotateTo`: an extra skill's weapon turns
-    /// towards its lock at the skill's weapon rotation speed, held within its
-    /// arc about what it is mounted on, as that pointed before the motion
-    /// turned it. A skill without a lock leaves it where it points, and a
-    /// weapon without an arc has no transform of its own to turn.
+    /// Rotates an extra skill's independently mounted weapons toward its lock
+    /// clamped within any configured firing arc relative to its parent mount.
     fn turn_extra_weapon(&mut self, actor_id: u64, index: usize, chassis: i64) {
         if self.ending.stop_step.is_some()
             || !self.actors[&actor_id].skills.extras[index].own_transform()
@@ -156,7 +144,7 @@ impl Simulation {
             .skills
             .extras[index]
             .skill;
-        // `FightSkill.RotateWeaponTo` turns each of the skill's weapons.
+        // Turn each weapon mount belonging to this extra skill.
         for (rotation, arc) in skill.weapon_rotations_q32.iter_mut().zip(arcs) {
             let turned = bearing.map_or(*rotation, |bearing| {
                 rotate_towards_q32(*rotation, bearing, turn)

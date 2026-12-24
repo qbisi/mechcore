@@ -1,7 +1,6 @@
 use super::*;
 
-/// Where a projectile leaves from and what it carries: the attacker's side of
-/// `ProjectileSystem.Create`.
+/// Projectile spawn origin and attacker parameters for creation.
 #[derive(Debug, Clone, Copy)]
 pub(in crate::fight) struct Launch {
     pub(in crate::fight) owner: FightActorRef,
@@ -19,7 +18,7 @@ pub(in crate::fight) struct Launch {
     pub(in crate::fight) lock_target: bool,
     /// How high the projectile climbs before it flies, in space units.
     pub(in crate::fight) climb: i64,
-    /// `IAttacker.GetAttackRange`, which a climb is measured against.
+    /// Attacker's effective attack range used to scale pre-flight climb height.
     pub(in crate::fight) range: i64,
 }
 
@@ -61,9 +60,8 @@ impl Simulation {
         }
     }
 
-    /// `ProjectileSkillAttackController.Init` listens to the projectile
-    /// count property. `PrepareAttackPerformer` replaces the performer in
-    /// both the controller and its current `AttackingController`.
+    /// Rebuilds the projectile performer whenever a skill's projectile count
+    /// changes.
     pub(in crate::fight) fn prepare_projectile_performer(&mut self, skill_ref: SkillRef) {
         // Every skill made from this row listens to the same count property.
         // A skill joined from another row has its own property and listener.
@@ -81,8 +79,8 @@ impl Simulation {
         }
     }
 
-    /// `AttackingController.Update`: a freshly replaced performer begins
-    /// without counting another blow; an existing one releases its due shots.
+    /// Steps a projectile burst performer: a freshly replaced performer starts
+    /// without counting a new blow; an active performer releases due shots.
     pub(in crate::fight) fn perform_projectile_burst(
         &mut self,
         skill_ref: SkillRef,
@@ -122,9 +120,8 @@ impl Simulation {
         Ok(())
     }
 
-    /// `SkillAttackState.PerformAttack` at the attack point: the blow wound up
-    /// lands, by the skill's path. Answers whether the attack point rejected
-    /// it.
+    /// Releases a wound-up blow at its attack point, returning whether the
+    /// attack-point check rejected it.
     pub(in crate::fight) fn release(
         &mut self,
         skill_ref: SkillRef,
@@ -137,10 +134,8 @@ impl Simulation {
         let release_attackable_invalid =
             self.bodyless_attackable_invalid(skill_ref, pending.target);
         if release_attackable_invalid {
-            // SkillAttackState rechecks CheckAttackable and target angle at
-            // the attack point. A failed check skips PerformAttack; the skill
-            // phase can then finish and MotionAttackState returns to Idle in
-            // the same logic update.
+            // Recheck attackability and target angle at the attack point; a
+            // failed check skips release so the skill and motion can exit.
             let skill = self.skill_mut(skill_ref);
             skill.set_pending(None);
             skill.set_phase(FightSkillPhase::Idle);
@@ -151,24 +146,18 @@ impl Simulation {
         let kind = skill.kind;
         skill.set_pending(None);
         skill.fire_round();
-        // `SkillAttackController.PerformAttack` counts the blow as it starts.
+        // Count the blow as it starts.
         skill.attack_count += 1;
         skill.total_attack_count += 1;
         self.count_punch(skill_ref);
         let skill = self.skill_mut(skill_ref);
-        // PerformAttack caches both wait-controller durations as the blow
-        // begins. A later RefreshDatas changes the interval clock, not the
-        // already fitted backswing, even before the attack point lands.
-        // A blow with no backswing runs its cycle out as its attacking phase
-        // ends (`SkillAttackController.ChangeToIdle`), where `performCount`
-        // counts it: a Farseer's two-projectile burst released on tick 2
-        // reads 0 until its last projectile goes out, and 1 from tick 6.
+        // Backswing duration was cached at blow start; a blow without backswing
+        // completes once its performer finishes.
         skill.attacking_unfinished = backswing_steps == 0;
         skill.set_backswing_finish_step(
             (backswing_steps > 0).then(|| pending.step.saturating_add(backswing_steps)),
         );
-        // The skill stays in `SkillAttackState` after the blow, until a check
-        // fails or the attack finishes.
+        // Stay in Attack phase until a check fails or the attack ends.
         skill.set_phase(FightSkillPhase::Attack);
         if self.attack_start_interrupted(skill_ref, None) {
             self.finish_attacking(skill_ref);
@@ -199,15 +188,13 @@ impl Simulation {
                         .skills
                         .main
                         .performer = Performer::Sweep(Box::new(sweep));
-                    // `SkillAttackController.ChangeToNextPhase` starts the
-                    // attacking phase and updates it on the same update.
+                    // Sweeps run their first update on the tick they start.
                     self.update_sweep(actor_id, events)?;
                 }
             }
             SkillKind::Suicide => self.suicide(skill_ref, events)?,
             SkillKind::Around => self.around_effect(skill_ref, pending.target, events)?,
-            // `FightSupportSkill.GetAttackEffect`: its blow does nothing; its
-            // production line makes its units.
+            // Support skills deal no direct blow; their production line spawns units.
             SkillKind::Support => {}
             SkillKind::Strike => {
                 let actor_id = skill_ref.owner.unit_id().ok_or_else(|| {
@@ -235,9 +222,8 @@ impl Simulation {
         Ok(false)
     }
 
-    /// `AttackPerformer.Update` calls `ISkillOwner.PerformSkillAttack`
-    /// after each successful effect, then `PerformMainSkillAttack` for a
-    /// main skill. Bursts notify on each release; a sweep when it completes.
+    /// Notifies unit attack listeners after each successful skill effect
+    /// (on each burst release, or upon sweep completion).
     pub(in crate::fight) fn perform_skill_attack(&mut self, skill_ref: SkillRef, slot: usize) {
         if let FightActorRef::Unit(unit) = skill_ref.owner {
             self.cloak_on_attack(unit);
@@ -249,8 +235,7 @@ impl Simulation {
         }
     }
 
-    /// `FightRocketPunchSkill.OnAttack`: a rocket punch counts its punch as
-    /// the blow starts.
+    /// Increments the rocket-punch usage counter when the blow starts.
     fn count_punch(&mut self, skill_ref: SkillRef) {
         if let (SkillSlot::Extra(index), FightActorRef::Unit(actor_id)) =
             (skill_ref.slot, skill_ref.owner)
@@ -267,9 +252,8 @@ impl Simulation {
         }
     }
 
-    /// `SkillAttackController.ChangeToIdle` after an attacking phase with no
-    /// backswing: once the performer's work is done, the blow has run its
-    /// cycle out and `performCount` counts it.
+    /// Marks a zero-backswing blow cycle finished once its performer completes
+    /// and increments `perform_count`.
     pub(in crate::fight) fn finish_attacking(&mut self, skill_ref: SkillRef) {
         let skill = self.skill_mut(skill_ref);
         if skill.attacking_unfinished && skill.performer.done() {
@@ -329,14 +313,10 @@ impl Simulation {
         let count = attacker.projectile_count();
         let interval = attacker.projectile_interval_steps();
         let radius = attacker.projectile_target_offset_radius();
-        // A standalone skill fires its own weapons, `weaponCountPerSkill` of
-        // its row's; any other all of them. Its projectiles take turns
-        // between two only through a `MultiAttackTargetPositionController`,
-        // which the performer makes for a burst that lands about its target
-        // (`randomTargetRange` above zero) and which splits its offsets
-        // between two weapons alone (`GetAndDeletePositionOffsets`); any
-        // other burst fires from the first: a Sabertooth's Doubleshot, both
-        // from weapon 0.
+        // A standalone skill fires its own weapons (`weapons_per_skill`); any
+        // other fires all unit weapons. Projectiles alternate across two
+        // weapons only when `random_target_range > 0` splits scatter offsets
+        // between two weapons; otherwise the burst fires from weapon 0.
         let weapon_count = usize::try_from(if attack.weapons.mode == WeaponMode::Standalone {
             attack.weapons.per_skill
         } else {
@@ -403,19 +383,11 @@ impl Simulation {
         self.release_pending_projectile(skill_ref, first, events)
     }
 
-    /// A burst whose row allocates its projectiles evenly
-    /// (`EvenlyAllocatedAttackTargetPositionController.Prepare`, on the first
-    /// perform): the other sides' units within the skill's range and its
-    /// extra search range of the unit, each measured less both radii
-    /// (`RangeTargetCalculator.CalculateRangeTargets`), in the order their
-    /// trees answer, shuffled by the unit's side's stream (`ShuffleSync`),
-    /// or the attack target alone when none is. Each takes the burst's count
-    /// over theirs, and the rest go one each to units drawn from them
-    /// (`GetRandomTargetsByRemain`). The offsets are drawn then, round by
-    /// round over the units and then for the units drawn, each about where
-    /// the attack target stands (`RandomInsideSphere`). The projectiles
-    /// leave on the burst's schedule, and each takes its unit as it leaves
-    /// ([`Simulation::allocate_evenly`]).
+    /// Prepares an evenly-allocated projectile burst: collects enemies within
+    /// `attack_range + extra_search_range`, shuffles them with the team RNG,
+    /// distributes burst shots evenly with random remainder picks, and draws
+    /// scatter offsets for each release (resolved at launch by
+    /// [`Simulation::allocate_evenly`]).
     fn start_evenly_allocated_burst(
         &mut self,
         skill_ref: SkillRef,
@@ -447,8 +419,7 @@ impl Simulation {
             .team_random
             .get_mut(&team)
             .ok_or_else(|| Error::new("projectile owner team random stream is absent"))?;
-        // `IListExtensions.ShuffleSync`: each place swaps with one drawn
-        // from the whole list.
+        // In-place shuffle swapping each index with a uniform draw across [0, len).
         let len = i32::try_from(targets.len()).map_err(|_| Error::new("too many targets"))?;
         for index in 0..targets.len() {
             let drawn = usize::try_from(random.next_between_inclusive(0, len - 1))
@@ -529,14 +500,9 @@ impl Simulation {
         self.release_pending_projectile(skill_ref, placeholder(0), events)
     }
 
-    /// `RangeTargetCalculator.CalculateRangeTargets` without the separate
-    /// `BuildingSystem` search, fully visible: all members of the other sides'
-    /// team trees (`FightTeam`'s `FightQuadtree<FightActor>`), side by side
-    /// in the order the trees answer a square twice the range wide, each
-    /// whose distance from the point less its radius and the source's is
-    /// within the range (`FightCalculator.IsInRange2D`). Constructions
-    /// already in the team tree stay in this result, alongside towers and
-    /// units; a caller's own type test can remove them afterwards.
+    /// Queries all fully visible opposing actors in team quadtrees within
+    /// `range_q32` edge-to-edge of `point` (including constructions and towers
+    /// present in the team trees).
     pub(in crate::fight) fn range_targets(
         &self,
         team: u32,
@@ -663,15 +629,8 @@ impl Simulation {
         })
     }
 
-    /// The controller with every unit of its list gone: `UpdateCurrentTarget`
-    /// finds none alive, `GetTargetPosition` answers `lastAttackPos`, where
-    /// the last projectile was aimed (where the burst aimed as it began,
-    /// before the first), and
-    /// `GetAndDeletePositionOffsets` draws an offset afresh, a
-    /// `FightUtility.RandomInsideSphere` about that point within the skill's
-    /// target offset radius, from its side's stream. The controller passes
-    /// no target; `ProjectileSystem.Create` falls back to the skill's attack
-    /// target or lock while keeping this point and offset.
+    /// Fallback burst allocation when all candidate targets have died: reuses
+    /// the last aim point with a freshly drawn scatter offset and no target.
     fn allocate_to_nothing(
         &mut self,
         skill_ref: SkillRef,
@@ -714,30 +673,15 @@ impl Simulation {
             offset_z_q32,
             aims_at_release: false,
             targetless: true,
-            // The controller returns lastAttackPos even with no live target.
-            // ProjectileSystem.Create measures the climb to this point too,
-            // before adding the independently drawn projectile offset.
+            // Measure climb to the last aim point before applying scatter offset.
             climb_target: (x_q32, z_q32, y_q32),
             weapon_index: pending.weapon_index + weapon,
             ..pending
         })
     }
 
-    /// How high a projectile climbs before it flies, above where it leaves:
-    /// `ProjectileSystem.Create` scales the pre-flight height by the distance
-    /// from where the projectile leaves to the unscattered aim over the attack
-    /// range, to the whole height at the range and beyond. It is measured
-    /// for each projectile as it is created, from where its owner stands
-    /// then: an Overlord pushed aside between two releases of one burst
-    /// climbs its later projectiles to another height.
-    ///
-    /// `Create` hands every projectile of a skill that is not the main one
-    /// such a flight, whatever its height, and the projectile's first update
-    /// is its climb (`FightProjectile.IsFlying`): a Sabertooth's Secondary
-    /// Armament shot stands where it left on the tick it is released.
-    /// A projectile a grouped slot has just released, climbing first where
-    /// the slot is a row's that joined the main skill's group, as an extra
-    /// skill's projectile does: it leaves on the tick after its release.
+    /// Computes pre-flight climb height for a projectile launched by a joined
+    /// grouped slot, scaled by distance to the unscattered aim over attack range.
     pub(in crate::fight) fn climb_joined_slot_projectile(
         &mut self,
         skill_ref: SkillRef,
@@ -789,8 +733,7 @@ impl Simulation {
             target_z_q32.saturating_sub(source.z_q32),
         );
         let climb_q32 = space_to_q32(source.climb);
-        // ProjectileSystem.Create divides by FightSkill.GetAttackRange's
-        // complete FPoint, before any conversion to whole millimetres.
+        // Divide by the full Q32.32 attack range before millimetre rounding.
         let ratio_q32 = q32_div(distance_q32, self.slot_attack_range_q32(skill_ref, slot));
         Ok(Some(q32_mul(ratio_q32, climb_q32).min(climb_q32)))
     }
@@ -807,8 +750,8 @@ impl Simulation {
         if radius == 0 {
             return Ok(vec![(0, 0); count]);
         }
-        // The skill's own weapons split its burst: Electromagnetic Barrage's
-        // two launchers, whatever the Melting Point's main beam has.
+        // The skill's own weapon count splits its burst independently of the
+        // unit's main weapon.
         let source = self
             .skill_attacker(skill_ref)
             .ok_or_else(|| Error::new("projectile owner is absent"))?;
@@ -839,18 +782,15 @@ impl Simulation {
                 count,
             )?;
         } else {
-            // One weapon takes the offsets last drawn first: a Phantom Ray's
-            // first projectile lands the second offset its burst drew.
+            // A single-weapon burst pops drawn offsets in LIFO order.
             offsets.reverse();
         }
         Ok(offsets)
     }
 
-    /// A standalone weapon's skill releasing its blow, as the unit's main
-    /// skill does: a burst of its count, each at a point its offset draw
-    /// gives, the offsets drawn as the burst begins. The first leaves now and
-    /// the rest wait in the slot's own performer, its interval apart:
-    /// Saturation Bombardment's four from each of a Mountain's weapons.
+    /// Releases a standalone weapon slot's burst: draws scatter offsets at
+    /// burst start, fires the first projectile immediately, and queues the
+    /// remaining shots in the slot's performer at its burst interval.
     pub(in crate::fight) fn release_standalone_projectile(
         &mut self,
         actor_id: u64,
@@ -913,18 +853,9 @@ impl Simulation {
         self.release_pending_projectile(SkillRef::main(owner), first, events)
     }
 
-    /// `ProjectileAttackPerformer.CalculateAttackPosition`: where a
-    /// projectile skill aims at a target. The way from the owner to the
-    /// target is held to the skill's reach (`FVector3.ClampMagnitude`): its
-    /// range, both radii and `extra_range`, and where only one of the two
-    /// flies, the hypotenuse of that and the air height. With `using_3d` the
-    /// way runs between their positions in space; without it from the
-    /// target's ground point, to the owner's ground point when neither flies
-    /// and to its point in space otherwise. A skill that attacks only the
-    /// air aims at the air height. A target within reach is aimed at where
-    /// it stands; an Overlord firing at the shield of a Fortress beyond its
-    /// reach aims at the point of its reach on the way. `skill_slot` is the
-    /// build's index of the skill that fires, whose own range is its reach.
+    /// Computes a projectile's clamped aim point toward `target`: limits the
+    /// displacement to the slot's effective reach (`range + radii + extra_range`,
+    /// extended across air height when attacker and target differ in domain).
     pub(in crate::fight) fn attack_position(
         &self,
         owner: FightActorRef,
@@ -968,9 +899,9 @@ impl Simulation {
             .saturating_add(extra_range_q32);
         if owner_flies != target_flies {
             let square = 2 << 32;
-            reach_q32 = fpcs_sqrt_fastest(
-                fpcs_pow_fastest(reach_q32, square)
-                    .saturating_add(fpcs_pow_fastest(space_to_q32(AIR_UNIT_HEIGHT), square)),
+            reach_q32 = q32_sqrt(
+                q32_pow(reach_q32, square)
+                    .saturating_add(q32_pow(space_to_q32(AIR_UNIT_HEIGHT), square)),
             );
         }
         let from = (
@@ -1036,9 +967,7 @@ impl Simulation {
         )
     }
 
-    /// `ProjectileSystem.Create` with no target: the projectile flies to the
-    /// point it was handed, a target of no radius, and its release names
-    /// none.
+    /// Launches a projectile aimed at a fixed point with no target entity.
     fn release_targetless(
         &mut self,
         skill_ref: SkillRef,
@@ -1064,7 +993,7 @@ impl Simulation {
             .last_mut()
             .expect("a projectile was just released");
         projectile.targetless = true;
-        // `FightProjectile.Init` with a null target uses both domains.
+        // Targetless projectiles can affect both ground and air targets.
         projectile.target_reach = Reach::Targets(crate::rules::AttackTargets {
             ground: true,
             air: true,
@@ -1088,10 +1017,7 @@ impl Simulation {
     ) -> Result<()> {
         let mut pending = self.allocate_evenly(skill_ref, pending)?;
         if pending.targetless {
-            // ProjectileSystem.Create replaces a null controller target with
-            // the skill's attack target, then its lock, without an alive check.
-            // Even an exhausted allocation can therefore name the dead tower
-            // the skill is still attacking and cache that tower's radius.
+            // Fall back to the skill's attack target or lock without an alive check.
             let skill = self.skill(skill_ref);
             if let Some(target) = skill.attack_target().or(skill.lock_target) {
                 pending.target_kind = target.kind();
@@ -1122,9 +1048,7 @@ impl Simulation {
                 pending.target_z_q32,
             )
         };
-        // ProjectileSystem.Create measures to the unscattered aim it is
-        // handed, not to the target actor's centre. A no-offset performer
-        // recalculates that aim for each release.
+        // Measure climb against the unscattered aim point.
         let climb_target = if pending.aims_at_release {
             (aimed.0, aimed.2, aimed.1)
         } else {
@@ -1146,8 +1070,7 @@ impl Simulation {
                     .projectiles
                     .last_mut()
                     .expect("a projectile was just released");
-                // `FightProjectile.Init` stores its target-position offset
-                // even while nontracking; EMP can change IsLockTarget later.
+                // Store target offset even when non-tracking in case EMP flips lock_target.
                 projectile.offset_x_q32 = pending.offset_x_q32;
                 projectile.offset_z_q32 = pending.offset_z_q32;
                 projectile.climb_to_q32 =
@@ -1179,8 +1102,7 @@ impl Simulation {
                     .projectiles
                     .last_mut()
                     .expect("a projectile was just released");
-                // `FightProjectile.Init` stores its target-position offset
-                // even while nontracking; EMP can change IsLockTarget later.
+                // Store target offset even when non-tracking in case EMP flips lock_target.
                 projectile.offset_x_q32 = pending.offset_x_q32;
                 projectile.offset_z_q32 = pending.offset_z_q32;
                 projectile.climb_to_q32 =
@@ -1253,9 +1175,8 @@ impl Simulation {
         )
     }
 
-    /// Puts a projectile in flight from its source at a target, and records
-    /// its release: `ProjectileSystem.Create` for any `IAttacker`, a unit's
-    /// skill or a construction's.
+    /// Spawns a projectile in flight from `source` toward `target` and emits
+    /// its creation event.
     #[allow(
         clippy::too_many_arguments,
         reason = "the parameters mirror the native projectile release call"
@@ -1272,9 +1193,7 @@ impl Simulation {
         events: &mut Vec<Event>,
     ) -> Result<()> {
         let projectile_id = self.ids.objects.allocate_object(ObjectKind::Projectile)?.id;
-        // `FightProjectile.Init`: its data source's `GetAttackRange()`, the
-        // releasing slot's own: a Wraith's slot reaches 85 metres where its
-        // main skill reaches 75.
+        // Use the releasing slot's own effective attack range as move_range base.
         let data_source_range_q32 = match source.owner {
             FightActorRef::Unit(id) => {
                 let (held_by, offset) = self.actors[&id].skills.at_slot(skill_slot);
@@ -1290,8 +1209,7 @@ impl Simulation {
         };
         let skill_slot =
             u16::try_from(skill_slot).map_err(|_| Error::new("skill slot exceeds u16"))?;
-        // `FightProjectile.Init`: an air-only projectile skill keeps air;
-        // otherwise use the actual target's domain at creation, not impact.
+        // Air-only projectile skills keep air reach; otherwise capture target domain at launch.
         let skill_ref = self.skill_at_slot(source.owner, usize::from(skill_slot));
         let air_only = self.skill(skill_ref).kind == SkillKind::Projectile
             && self
@@ -1341,7 +1259,7 @@ impl Simulation {
             move_direction: (0, 0, 0),
             move_range_q32: data_source_range_q32.saturating_add(space_to_q32(target_radius)),
         };
-        // `ProjectileController.Init`: the enemy shields that already hold it.
+        // Record enemy shields already containing the projectile at spawn time.
         projectile.spawn_shields = self.enemy_shields_at(
             source.team,
             projectile.x_q32,
@@ -1361,11 +1279,7 @@ impl Simulation {
             },
         ));
         self.projectiles.push(projectile);
-        // `ProjectileSingleAttackPerformer.TryPerformEffect`: a projectile of
-        // a skill whose rounds a pool holds takes one (`ReduceLoadingRemainCount`).
-        // `AmmoSkillPool.CollectPoolSkills` pools the main skill and every
-        // extra skill of a loading type: a Centurion's side arm spends the
-        // rounds its main gun does.
+        // Decrement shared ammo pool for main skills and loading-type extra skills.
         if let FightActorRef::Unit(id) = source.owner
             && let Some(actor) = self.actors.get_mut(&id)
             && match actor.skills.at_slot(usize::from(skill_slot)).0 {
@@ -1384,12 +1298,8 @@ impl Simulation {
     }
 }
 
-/// How two weapons share a burst's offsets: each weapon takes the half on its
-/// side of the line from the weapon to the target, ordered by the angle it
-/// sees, and they take turns from the ends of their halves.
-/// `FightUtility.RandomInsideSphere` about a point, less the point: an
-/// offset within the radius, in centimetres, its `x` and `z` drawn first and
-/// then the length it is held to.
+/// Draws a random 2D horizontal offset inside a sphere of `radius_q32`
+/// (quantized to centimetres) using the side's deterministic RNG.
 fn random_inside_sphere(
     random: &mut super::super::GrRandom,
     radius_centimeters: i32,
@@ -1449,9 +1359,8 @@ fn split_between_two_weapons(
                 i64::try_from(value_x).expect("projectile offset direction remains in Q32 range");
             let value_z =
                 i64::try_from(value_z).expect("projectile offset direction remains in Q32 range");
-            // The directions are three-dimensional, from the weapon to a
-            // point on the target's height: an Overlord shooting down
-            // at a Crawler orders its offsets by the angles it sees.
+            // Directions are 3D, from the weapon to a point at the target's
+            // height, so elevation differences affect angular ordering.
             let height_squared = q32_mul(height_q32, height_q32);
             let direction_squared = q32_mul(direction_x, direction_x)
                 .saturating_add(height_squared)
@@ -1461,18 +1370,15 @@ fn split_between_two_weapons(
                 .saturating_add(q32_mul(value_z, value_z));
             let magnitude_product =
                 if direction_squared.saturating_add(value_squared) < 0x1_6A09_0000_0001 {
-                    fpcs_sqrt_fastest(q32_mul(direction_squared, value_squared))
+                    q32_sqrt(q32_mul(direction_squared, value_squared))
                 } else {
-                    q32_mul(
-                        fpcs_sqrt_fastest(direction_squared),
-                        fpcs_sqrt_fastest(value_squared),
-                    )
+                    q32_mul(q32_sqrt(direction_squared), q32_sqrt(value_squared))
                 };
             let dot = q32_mul(direction_x, value_x)
                 .saturating_add(height_squared)
                 .saturating_add(q32_mul(direction_z, value_z));
             let cosine_q32 = q32_div(dot, magnitude_product).clamp(-Q32_ONE, Q32_ONE);
-            let angle = fpcs_acos_fastest(cosine_q32);
+            let angle = q32_acos(cosine_q32);
             if plane_side > 0 { angle } else { -angle }
         };
         angle_parts(left_x, left_z).cmp(&angle_parts(right_x, right_z))
@@ -1492,9 +1398,8 @@ fn split_between_two_weapons(
     Ok(offsets)
 }
 
-/// `FVector3.ClampMagnitude`: a vector longer than the length, its square
-/// magnitude over the length's square (`FPoint.op_GreaterThan`), shortened
-/// to it along its direction.
+/// Clamps a 3D Q32.32 vector to `length` along its direction when its squared
+/// magnitude exceeds `length^2`.
 fn clamp_magnitude_3d((x, y, z): (i64, i64, i64), length: i64) -> (i64, i64, i64) {
     let squared = q32_mul(x, x)
         .saturating_add(q32_mul(y, y))
@@ -1502,7 +1407,7 @@ fn clamp_magnitude_3d((x, y, z): (i64, i64, i64), length: i64) -> (i64, i64, i64
     if fpoint_less_or_equal(squared, q32_mul(length, length)) {
         return (x, y, z);
     }
-    let inverse = q32_div(Q32_ONE, fpcs_sqrt_fastest(squared));
+    let inverse = q32_div(Q32_ONE, q32_sqrt(squared));
     (
         q32_mul(q32_mul(x, inverse), length),
         q32_mul(q32_mul(y, inverse), length),

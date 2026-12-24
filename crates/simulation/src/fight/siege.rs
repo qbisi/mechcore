@@ -1,56 +1,33 @@
-//! `SiegeModeEffectSystem`: a unit that a technology digs in as the fight
-//! starts, until no enemy other than a construction has stood in its main
-//! skill's range for a while.
+//! Siege-mode trench state for units with an entrenchment technology.
 //!
-//! `SiegeModeEffectProvider.DoActive` hands the system each unit whose
-//! technology is an `ISiegeModeEffectDataSource` (`AddSiegeModeOwner`). As
-//! the fight starts every unit it holds is dug in (`OnEnterFight`,
-//! `AddEffect`): its source's rates and values are written on its main skill
-//! and its rate on its life, and its motion changes to `MotionStopState`,
-//! which locks its agent where it stands (`RVOControllerFixed.Lock`) and turns
-//! it to what it fires at without ever moving it. A unit handed over during
-//! the fight is dug in at once.
-//!
-//! `SiegeModeEffectSystem.Update` counts, for each unit dug in, the time no
-//! enemy has stood within its main skill's range of it
-//! (`RangeTargetCalculator.CalculateRangeTargets`, the unit's own radius,
-//! only the fully visible, and no construction), and sets it back
-//! to none on an update that finds one, as each blow of its main skill does
-//! (`RegisterMainSkillPerformAttack`, `ResetTimer`). Once the time reaches
-//! the source's duration the unit leaves its trench (`RemoveEffect`): what was
-//! written is taken away, and its motion idles once the animation's delay is
-//! over (`GRTimerManager`), the unit standing locked until then. It does not
-//! dig in again in that fight. A disabling buff makes it leave on the next
-//! update (`EndSiegeMode`), a unit that dies leaves as it dies
-//! (`RemoveSiegeModeOwner`), and the fight's end takes every trench away
-//! (`OnExitFight`). `docs/rules/technology_effects.md` states the rule.
+//! Units dig in at fight start (or immediately upon mid-fight arrival), writing
+//! their skill/unit stat overlays and locking movement in `Stopped` state. Each
+//! tick checks whether any non-construction enemy stands within main-skill
+//! range; after `duration_q32` seconds without enemies (or upon technology
+//! disable, death, or fight end), the unit withdraws its siege overlays and
+//! returns to idle movement after the configured animation delay.
 
 use super::*;
 use crate::data::{Channel, Entry};
 use crate::modifier::SiegeMode;
 
-/// What a trench writes its entries under, which is how it takes them away
-/// again.
+/// Overlay source tag for siege-mode stat modifiers.
 const SOURCE: &str = "SiegeModeEffectSystem";
 
-/// `SiegeModeEffectSystem`'s units.
+/// Active siege-mode state across units in the fight.
 #[derive(Debug, Clone, Default)]
 pub(in crate::fight) struct SiegeModeSystem {
-    /// `siegeModeOwnerDatas` and `siegeModeOwnerDurations`: each unit's source
-    /// and the time no enemy has stood in its range, Q32.32 seconds.
+    /// Per-unit siege spec and elapsed idle time without enemies (Q32.32 seconds).
     pub(in crate::fight) owners: BTreeMap<u64, (SiegeMode, i64)>,
-    /// `activeMeches`: the units dug in, in the order they were.
+    /// Units currently entrenched, in activation order.
     pub(in crate::fight) active: Vec<u64>,
-    /// The `GRTimerManager` timers of the units that left their trench: each
-    /// one's motion idles on the step it names.
+    /// Pending post-trench idle transitions `(unit_id, due_step, timer_id)`.
     idling: Vec<(u64, u64, u64)>,
 }
 
 impl Simulation {
-    /// `SiegeModeEffectSystem.AddSiegeModeOwner`, for every unit the fight
-    /// starts with whose technologies hand it a source, then `OnEnterFight`:
-    /// each held unit dug in, its time at zero. A unit travelling in is
-    /// handed over as it arrives ([`Self::add_siege_unit`]).
+    /// Entrenches all non-travelling siege units at fight start. Travelling
+    /// units enter siege mode upon arrival via [`Self::add_siege_unit`].
     pub(in crate::fight) fn enter_siege_fight(&mut self) -> Result<()> {
         let held = self
             .actors
@@ -79,8 +56,7 @@ impl Simulation {
         Ok(())
     }
 
-    /// `SiegeModeEffectSystem.AddSiegeModeOwner` during the fight: a unit it
-    /// does not hold yet is dug in at once.
+    /// Entrenches a newly arrived unit mid-fight if not already registered.
     pub(in crate::fight) fn add_siege_unit(&mut self, unit: u64) -> Result<()> {
         let Some(source) = self.actors[&unit]
             .placement
@@ -99,9 +75,7 @@ impl Simulation {
         self.dig_in(unit)
     }
 
-    /// `SiegeModeEffectSystem.AddEffect`: the source's entries written, the
-    /// life refreshed to the new maximum (`FightMech.AddData`), and the
-    /// motion stopped (`MotionController.ChangeToStopState`).
+    /// Applies siege overlays, refreshes life scaling, and stops unit motion.
     fn dig_in(&mut self, unit: u64) -> Result<()> {
         let source = self.siege.owners[&unit].0.clone();
         let actor = self
@@ -120,10 +94,8 @@ impl Simulation {
         Ok(())
     }
 
-    /// `SiegeModeEffectSystem.RemoveEffect`: what the trench wrote taken
-    /// away and the life refreshed, and, for a unit alive, its motion idled
-    /// once the animation's delay is over while the fight goes on, and at
-    /// once otherwise.
+    /// Withdraws siege overlays, refreshes life, and schedules or immediately
+    /// enters idle motion for a living unit.
     fn leave_trench(&mut self, unit: u64, fighting: bool) -> Result<()> {
         let delay_q32 = self.siege.owners[&unit].0.animation_delay_q32;
         let actor = self
@@ -149,9 +121,8 @@ impl Simulation {
         Ok(())
     }
 
-    /// The `GRTimerManager` timers due on this step: each unit that left its
-    /// trench idles (`MotionController.ChangeToIdleState`), if it still
-    /// lives.
+    /// Timer callback transitioning a unit to idle motion after its post-siege
+    /// animation delay completes.
     pub(in crate::fight) fn idle_after_trench(&mut self, timer: u64, step: u64) -> bool {
         let Some(index) = self.siege.idling.iter().position(|&(_, _, id)| id == timer) else {
             return false;
@@ -167,10 +138,9 @@ impl Simulation {
         false
     }
 
-    /// `SiegeModeEffectSystem.Update`, last unit first: a unit whose time
-    /// has reached its duration (`FPoint.op_GreaterThanOrEqual`) leaves its
-    /// trench; any other's time is set back to none when an enemy other than
-    /// a construction stands in its main skill's range, and counts otherwise.
+    /// Steps active siege units in reverse order, exiting siege when the idle
+    /// timer reaches `duration_q32` or resetting it when non-construction
+    /// enemies are within main-skill range.
     pub(in crate::fight) fn step_siege(&mut self) -> Result<()> {
         for index in (0..self.siege.active.len()).rev() {
             let unit = self.siege.active[index];
@@ -193,9 +163,8 @@ impl Simulation {
                 space_to_q32(attacker.attack_range),
                 attacker.targets,
             );
-            // `SiegeModeEffectSystem.<Update>b__7_0` removes
-            // FightConstruction after the shared range search. An interceptor
-            // is a FightCrystal, not a construction, so it still counts.
+            // Exclude construction blocks from keeping siege mode active;
+            // interceptors and towers still count.
             let has_enemy = enemies.into_iter().any(|candidate| match candidate {
                 FightActorRef::Building(id) => !self.construction_blocks.contains(&id),
                 FightActorRef::Unit(_) => true,
@@ -214,26 +183,22 @@ impl Simulation {
         Ok(())
     }
 
-    /// `SiegeModeEffectSystem.ResetTimer`, which each successful effect of
-    /// the main skill raises (`FightMech.PerformMainSkillAttack`).
+    /// Resets a unit's siege idle timer upon performing a main-skill attack.
     pub(in crate::fight) fn reset_siege_time(&mut self, unit: u64) {
         if let Some((_, time)) = self.siege.owners.get_mut(&unit) {
             *time = 0;
         }
     }
 
-    /// `SiegeModeEffectSystem.EndSiegeMode`, as a disabling buff switches
-    /// the unit's technologies off: its time is its duration, so the next
-    /// update takes it out of its trench.
+    /// Forces a unit to exit siege mode on the next update when its
+    /// technologies are disabled.
     pub(in crate::fight) fn end_siege_mode(&mut self, unit: u64) {
         if let Some((source, time)) = self.siege.owners.get_mut(&unit) {
             *time = source.duration_q32;
         }
     }
 
-    /// `SiegeModeEffectSystem.RemoveSiegeModeOwner`, as the unit dies
-    /// (`SiegeModeEffectProvider.DoDeactive`): a unit dug in leaves its
-    /// trench, and the system lets it go.
+    /// Exits siege mode and unregisters a unit on death.
     pub(in crate::fight) fn remove_siege_unit(&mut self, unit: u64) -> Result<()> {
         if !self.siege.owners.contains_key(&unit) {
             return Ok(());
@@ -246,8 +211,7 @@ impl Simulation {
         Ok(())
     }
 
-    /// `SiegeModeEffectSystem.OnExitFight`: every unit still dug in leaves
-    /// its trench, and the list is emptied.
+    /// Exits siege mode for all remaining entrenched units at fight end.
     pub(in crate::fight) fn end_siege_as_the_fight_ends(&mut self) -> Result<()> {
         for unit in std::mem::take(&mut self.siege.active) {
             self.leave_trench(unit, false)?;

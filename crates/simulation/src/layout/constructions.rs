@@ -1,20 +1,16 @@
-//! What a layout's `constructions` become when the fight is built.
+//! Compiles layout `constructions` into individual battlefield buildings.
 //!
-//! The active catalog supplies the construction rows
-//! in [`BuildCatalog`]. `docs/rules/constructions.md` states what each field
-//! means and which measurements come from the game.
+//! The active catalog supplies construction rows in [`BuildCatalog`].
 //!
-//! **A construction is several objects.** One placement becomes `count`
-//! buildings, each with its own life and its own box, which is why this
-//! answers a list. Where those objects stand is a measurement rather than a
-//! reading, so a construction whose geometry nobody has measured is refused by
-//! name instead of being laid out by a formula fitted to the one that was.
+//! **Multi-object constructions:** a single construction placement expands into
+//! `count` buildings, each with independent life and collision bounds. Only
+//! single-object constructions or multi-object constructions with known spacing
+//! are accepted; unknown multi-object geometries fail closed by name.
 //!
-//! **A construction that fires carries its skill.** A turret is one object
-//! with a `ProjectileSkillData` row, which its `skill` field carries in the
-//! shape a unit's `attack` has, and the fight runs it through the machine a
-//! unit's skill runs through. A construction whose skill the table does not
-//! carry is refused by name.
+//! **Attacking constructions:** a construction that fires carries a projectile
+//! skill in the same [`AttackConfig`] format used by units and executes through
+//! the shared weapon state machine. Missing or unsupported skills fail closed
+//! by name.
 
 use std::collections::BTreeMap;
 
@@ -27,25 +23,18 @@ use crate::{
     rules::{AttackConfig, SPACE_UNITS_PER_METER_SCALE as SPACE, attack_config_from_catalog},
 };
 
-/// `GameRiver.BuildingType.Special`, which every construction a recording
-/// holds is. The map's own two towers are `EnergyTower` and `ResearchCenter`.
+/// Building type ID assigned to deployed constructions (distinct from map
+/// towers, which use IDs 1 and 2).
 const SPECIAL: u32 = 3;
 
-/// The spacing between the objects of one construction, in metres, for the
-/// constructions whose geometry has been measured.
-///
-/// It is not derived from the table, and `docs/rules/constructions.md` says
-/// why: `block_width` and `space` span 83 metres across a footprint 60 wide,
-/// and no construction an opening lays places its objects in more than one
-/// row.
-/// The measured wall positions are stated by the geometry test below.
+/// Per-construction horizontal spacing (in metres) between adjacent objects in
+/// a single-row multi-object construction.
 const MEASURED_SPACING: &[(i32, i64)] = &[(1, 12)];
 
-/// One building a construction places.
+/// One building placed by a construction.
 ///
-/// Every length is in the space units the kernel holds a building's in, a
-/// thousand to the metre, so that a construction and the map's own towers
-/// reach `BuildingState` the same way.
+/// All lengths are in kernel space units (millimetres) so constructions and
+/// map towers enter the combat building table uniformly.
 #[derive(Debug, Clone)]
 pub(crate) struct ConstructionBuilding {
     pub(crate) name: String,
@@ -54,38 +43,29 @@ pub(crate) struct ConstructionBuilding {
     pub(crate) building_type_id: u32,
     pub(crate) x: i64,
     pub(crate) z: i64,
-    /// Half the box a recording reports, which is the row's own `radius`.
+    /// Half-extent / collision radius in space units.
     pub(crate) radius: i64,
     pub(crate) life: i32,
-    /// Which of its side's constructions this block belongs to: the blocks
-    /// of one construction are one `FightConstructionCombination`, which
-    /// the build's damage statistics count together.
+    /// Group index linking all objects from one construction placement for
+    /// combined damage statistics.
     pub(crate) group: usize,
-    /// The experience its destruction hands out.
+    /// Experience awarded when this building is destroyed.
     pub(crate) exp: i32,
-    /// Whether a unit looking for something to shoot may find this one.
-    ///
-    /// A Defensive Wall may not: its row answers `IsEnableSearchTarget` with
-    /// false, and the game's own recording of a Crawler deployment opposite
-    /// one shows every Crawler locked onto the unit behind the wall at tick
-    /// one rather than onto the wall.
+    /// Whether opposing units can select this building during target search
+    /// (for example, passive wall segments are non-searchable).
     pub(crate) searchable: bool,
-    /// The row's `pathfinding_collider_priority`: the RVO layer the other
-    /// side avoids it on.
+    /// RVO avoidance layer priority used by opposing units.
     pub(crate) collider_priority: i32,
-    /// What it fires, when it fires anything: its skill row, with the
-    /// construction's own damage and attack angle.
+    /// Weapon skill configuration when this construction attacks.
     pub(crate) skill: Option<AttackConfig>,
-    /// The row's `rotate_speed`, degrees a second, which its weapon turns at.
+    /// Weapon turn speed in degrees per second.
     pub(crate) rotate_speed: i32,
-    /// The row's `canBeEffectedByTowerBuff`: whether a tower's loss writes its
-    /// buff on this building too.
+    /// Whether tower-destruction buffs apply to this building.
     pub(crate) tower_buff: bool,
-    /// `ConstructionData.IsEnableBlock`: a `blockWidth` above zero and a
-    /// `defaultActorVisibility` below 2. Its own side passes through such a
-    /// construction (`RVOControllerFixed.RefreshGroup` sets
-    /// `ignoreSameGroup` from it); a turret, whose `blockWidth` is 0, it
-    /// avoids.
+    /// Whether this construction acts as a pass-through blocker for friendly
+    /// units (`block_width > 0 && default_actor_visibility < 2`): friendly
+    /// units ignore same-team RVO avoidance against blocking walls while still
+    /// avoiding non-blocking turrets.
     pub(crate) enable_block: bool,
 }
 
@@ -181,9 +161,8 @@ impl Constructions {
             ))
         })?;
         let named = format!("construction {id} ({})", row.name);
-        // `FightCalculator.PerformHitTargetEffect` takes this rate off a
-        // special attack's hit on a construction, a battle skill's or a
-        // summon's drop; every row's is zero.
+        // Fail closed if a construction specifies non-zero special-attack
+        // damage reduction, which is not supported here.
         if row.special_damage_reduce_rate != 0 {
             return Err(Error::new(format!(
                 "{named} takes {} off a battle skill's hit, which no construction does",
@@ -260,10 +239,8 @@ impl Constructions {
                 skill.id, attack.attack_half_angle
             )));
         }
-        // A construction runs a unit's skill machine, and the two turrets
-        // measured it firing one projectile at the lock the tick its interval
-        // is up. A row that winds up, swings, cools, bursts, scatters or is
-        // grouped asks the machine for what no construction has shown it.
+        // Construction weapons currently support only single-weapon,
+        // single-projectile, zero-windup, zero-scatter, ground-launched shots.
         let timing = &attack.timing;
         let simple = timing.initial_cooldown == 0.0
             && timing.prepare == 0.0

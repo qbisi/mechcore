@@ -1,10 +1,8 @@
-//! `SimplePathFindingController`: the way a huge ground unit
-//! (`IsEnableAvoidanceAssist`) walks around its own side's towers. Every
-//! `MotionController.Move` that hands the agent a point first asks it
-//! (`CalculateNextPoint`): a tower standing between the unit and what it
-//! walks to turns the point aside, two of the unit's radii from where it
-//! stands, and the point holds for up to ten moves while the target stays
-//! where it was. `docs/rules/towers.md` states the rule.
+//! Simple path-finding assist allowing huge ground units to steer around
+//! their own side's towers. Each movement target query runs through
+//! [`Simulation::next_move_point`]: a tower standing between the unit and its
+//! destination shifts the waypoint aside by two unit radii, reused for up to
+//! ten moves while the target remains near its previous position.
 
 use super::math::fpoint_less_or_equal;
 use super::shield::{Vector, normalized, scale};
@@ -12,47 +10,41 @@ use super::support_unit::turn_about_vertical;
 use super::*;
 use crate::rules::UnitSize;
 
-/// `IsAvoidancePointAvaliable`: a point is reused while the count of moves
-/// since it was found is at most this.
+/// Maximum move count for which a cached avoidance waypoint may be reused.
 const LAST_REUSED_CHECK: i32 = 9;
 
-/// `CalculateNextPoint` with no lock sets its count here.
+/// Check counter reset value when the unit currently has no locked target.
 const NO_LOCK_CHECK: i32 = 5;
 
-/// The height of `CalculateAvoidancePoint`'s second plane point above the
-/// unit's ground, `FPoint` 10.
+/// Vertical plane helper offset above the unit's ground plane (Q32.32 10 m).
 const PLANE_HEIGHT: i64 = 10 << 32;
 
-/// The most `CalculateAvoidancePoint` turns the point towards the tower, in
-/// degrees.
+/// Maximum angular turn of an avoidance waypoint toward the tower, in degrees.
 const MAX_TURN: i64 = 60;
 
-/// One unit's `SimplePathFindingController`.
+/// Per-unit tower-avoidance path-finding state.
 #[derive(Debug, Clone, Default)]
 pub(in crate::fight) struct PathFinding {
-    /// `target`: the lock the last point was found for.
+    /// Locked target for which the cached avoidance point was computed.
     target: Option<FightActorRef>,
-    /// `targetRangeRecord`: where that lock stood, and twice its radius.
+    /// Recorded target position and twice its radius.
     target_range: (i64, i64, i64),
-    /// `avoidanceActor`: the tower the last point turns around.
+    /// Tower being steered around.
     avoidance_actor: Option<FightActorRef>,
-    /// `avoidancePoint`.
+    /// Cached avoidance waypoint in Q32.32 world coordinates.
     avoidance_point: (i64, i64),
-    /// `checkCount`: the moves since the point was found.
+    /// Moves elapsed since the avoidance point was computed.
     check_count: i32,
 }
 
 impl PathFinding {
-    /// `MotionController`'s constructor makes one for a unit whose
-    /// `IsEnableAvoidanceAssist` answers, `MechData`'s: a huge unit that
-    /// does not fly.
+    /// Creates avoidance state for huge ground units.
     pub(in crate::fight) fn of(rules: &UnitConfig) -> Option<Self> {
         (rules.size == UnitSize::Huge && rules.domain == UnitDomain::Ground).then(Self::default)
     }
 
-    /// `IsAvoidancePointAvaliable`: a point found, not too many moves ago,
-    /// for the lock the unit still holds unless the target stands still,
-    /// which still stands within twice its radius of where it stood.
+    /// Returns whether the cached avoidance point is still fresh and valid for
+    /// the current lock and target position.
     fn avoidance_point_available(
         &self,
         lock: FightActorRef,
@@ -65,7 +57,6 @@ impl PathFinding {
         if !static_target && self.target != Some(lock) {
             return false;
         }
-        // `CircleRange.Contains`.
         let (x, z, radius) = self.target_range;
         let distance = native_q32_magnitude(
             target_position.0.saturating_sub(x),
@@ -76,10 +67,8 @@ impl PathFinding {
 }
 
 impl Simulation {
-    /// `MotionController.Move`'s point, through the unit's path finding when
-    /// it has one (`CalculateNextPoint`). A command's point stands still
-    /// (`MoveAttackCommand.IsStaticTarget`); a lock's moves
-    /// (`AutoMoveBehaviour`).
+    /// Resolves the next move waypoint through tower avoidance when enabled.
+    /// Command waypoints are static; locked-target waypoints track the target.
     pub(in crate::fight) fn next_move_point(
         &mut self,
         actor_id: u64,
@@ -99,7 +88,6 @@ impl Simulation {
         next
     }
 
-    /// `SimplePathFindingController.CalculateNextPoint`.
     fn calculate_next_point(
         &self,
         actor_id: u64,
@@ -130,11 +118,9 @@ impl Simulation {
         let lock_radius = self
             .fight_actor(lock)
             .map_or(0, |view| space_to_q32(view.radius));
-        // The record's centre goes through `FVector3`'s conversion to an
-        // `FVector2`, its `x` and `y`, then `ToVector3XZ` and the conversion
-        // again: the target's `x` and nought. A target away from the map's
-        // middle line is never inside it, and the point is found anew on
-        // every move.
+        // The stored target-range centre keeps the target's X coordinate with Z
+        // zeroed, matching the deterministic 3D-to-2D projection used by the
+        // avoidance cache.
         path.target_range = (target_position.0, 0, lock_radius.saturating_mul(2));
         path.avoidance_actor =
             self.find_avoidance_actor(actor_id, path, target_position, lock_radius);
@@ -145,10 +131,9 @@ impl Simulation {
         path.avoidance_point
     }
 
-    /// `FindAvoidanceActor`: the first of the unit's side's towers within
-    /// three of its radii (`GetNeighbours`) that stands in the strip from it
-    /// to the target, as wide as the larger of the two radii. Only the absence
-    /// of any living tower stops the checks (`GetNeighbours` returns false).
+    /// Finds the first allied tower within three unit radii that intersects
+    /// the corridor from the unit to its target. Disables further checks only
+    /// when no allied towers remain alive.
     fn find_avoidance_actor(
         &self,
         actor_id: u64,
@@ -194,8 +179,8 @@ impl Simulation {
             })
             .map(|(tower, _)| tower);
         if avoided.is_none() && actor.rules.move_speed() > 0 {
-            // `FindAvoidanceActor` keeps checking while any tower lives,
-            // recording its nearest edge distance in base-speed logic ticks.
+            // Keep checking while any tower lives, recording its nearest edge
+            // distance in base-speed logic ticks.
             let seconds = q32_div(nearest_distance, space_to_q32(actor.rules.move_speed()));
             path.check_count =
                 i32::try_from(math::seconds_q32_to_steps(seconds)).unwrap_or(i32::MAX);
@@ -203,10 +188,9 @@ impl Simulation {
         avoided
     }
 
-    /// `CalculateAvoidancePoint`: two of the unit's radii from where it
-    /// stands, square to the tower on the target's side of the vertical
-    /// plane through the unit and the tower, turned towards the tower by up
-    /// to 60 degrees as the tower's edge is further than those two radii.
+    /// Computes a steering waypoint two unit radii from the unit, perpendicular
+    /// to the tower on the target's side of the vertical dividing plane, turned
+    /// up to 60 degrees toward the tower as clearance increases.
     fn calculate_avoidance_point(
         &self,
         actor_id: u64,
@@ -216,8 +200,7 @@ impl Simulation {
         let actor = &self.actors[&actor_id];
         let view = self.fight_actor(tower).expect("an avoided tower stands");
         let own: Vector = (actor.x_q32, 0, actor.z_q32);
-        // `FPlane(a, b, c)`: the normal of (b - a) × (c - a), normalized,
-        // and its distance -normal·a.
+        // Vertical plane through the unit and tower: normal = normalize(up x to_tower).
         let up: Vector = (0, PLANE_HEIGHT, 0);
         let to_tower: Vector = (
             view.x_q32.wrapping_sub(own.0),
@@ -227,7 +210,6 @@ impl Simulation {
         let normal = normalized(cross(up, to_tower));
         let distance = dot(normal, own).wrapping_neg();
         let target: Vector = (target_position.0, 0, target_position.1);
-        // `FPlane.GetSide`.
         let side = fpoint_greater_than(dot(normal, target).saturating_add(distance), 0);
         let mut direction = if side {
             normal
@@ -245,7 +227,7 @@ impl Simulation {
         if fpoint_greater_than(edge, 0) {
             let share = math::fpoint_min(Q32_ONE, q32_div(edge, step));
             let angle = share.saturating_mul(MAX_TURN);
-            // About `FVector3.down` on the plane's side, `up` off it.
+            // Rotate about -Y on the positive half-space and +Y on the negative half-space.
             let axis = if side { -Q32_ONE } else { Q32_ONE };
             let (x, z) = turn_about_vertical(angle, axis, direction.0, direction.2);
             direction = (x, direction.1, z);
@@ -255,7 +237,7 @@ impl Simulation {
     }
 }
 
-/// `FightActor.Distance2D`: edge to edge, never below zero.
+/// Edge-to-edge 2D distance in Q32.32 metres, clamped at zero.
 pub(in crate::fight) fn distance_2d(from: (i64, i64), radius: i64, to: &FightActorView) -> i64 {
     native_q32_magnitude(
         to.x_q32.saturating_sub(from.0),
@@ -266,17 +248,16 @@ pub(in crate::fight) fn distance_2d(from: (i64, i64), radius: i64, to: &FightAct
     .max(0)
 }
 
-/// `LineRange.Contains(FVector2)`: an end itself, or a point no further
-/// across the segment than its width and neither end's angle obtuse. Keep
-/// the build's approximate angles and sine: exact cross products disagree
-/// at the edge of the strip.
+/// Returns whether `point` lies on or within `width` of the 2D segment
+/// `[start, end]` without obtuse endpoint angles, using Q32.32 trigonometry
+/// for deterministic boundary behavior.
 pub(in crate::fight) fn line_range_contains(
     start: (i64, i64),
     end: (i64, i64),
     width: i64,
     point: (i64, i64),
 ) -> bool {
-    // `FightUtility.Radian90`: `FPoint.Deg2Rad * 90`.
+    // 90 degrees in Q32.32 radians (deg_to_rad * 90).
     const RIGHT_ANGLE: i64 = 0x0477_D1A9 * 90;
     if point == start || point == end {
         return true;
@@ -298,32 +279,28 @@ pub(in crate::fight) fn line_range_contains(
     }
     let across = q32_mul(
         native_q32_magnitude(from_start.0, from_start.1),
-        math::fpcs_sin_fastest(angle),
+        math::q32_sin(angle),
     );
     fpoint_less_or_equal(across, width)
 }
 
-/// `FVector2.AngleRad`, including its overflow-avoiding square-root branch.
+/// Angle in Q32.32 radians between two 2D vectors, with overflow-safe norm product.
 fn angle_rad(from: (i64, i64), to: (i64, i64)) -> i64 {
     let square = |v: (i64, i64)| q32_mul(v.0, v.0).wrapping_add(q32_mul(v.1, v.1));
     let (first, second) = (square(from), square(to));
     let denominator = if first.wrapping_add(second) < 0x1_6A09_0000_0001 {
-        math::fpcs_sqrt_fastest(q32_mul(first, second))
+        math::q32_sqrt(q32_mul(first, second))
     } else {
-        q32_mul(
-            math::fpcs_sqrt_fastest(first),
-            math::fpcs_sqrt_fastest(second),
-        )
+        q32_mul(math::q32_sqrt(first), math::q32_sqrt(second))
     };
-    // `FPoint.C1em9`.
     if denominator <= 4 {
         return 0;
     }
     let dot = q32_mul(from.0, to.0).wrapping_add(q32_mul(from.1, to.1));
-    math::fpcs_acos_fastest(q32_div(dot, denominator).clamp(-Q32_ONE, Q32_ONE))
+    math::q32_acos(q32_div(dot, denominator).clamp(-Q32_ONE, Q32_ONE))
 }
 
-/// `FVector3.Cross`.
+/// 3D Q32.32 cross product.
 fn cross(left: Vector, right: Vector) -> Vector {
     (
         q32_mul(left.1, right.2).wrapping_sub(q32_mul(left.2, right.1)),
@@ -332,7 +309,7 @@ fn cross(left: Vector, right: Vector) -> Vector {
     )
 }
 
-/// `FVector3.Dot`.
+/// 3D Q32.32 dot product.
 fn dot(left: Vector, right: Vector) -> i64 {
     q32_mul(left.0, right.0)
         .wrapping_add(q32_mul(left.1, right.1))

@@ -1,8 +1,8 @@
-//! `BuildingDamageController` and `ProjectileController`'s neutral crystals.
+//! Projectile collision and damage against destructible neutral map crystals.
 
 use super::*;
 
-/// `ProjectileController.HitBuildingInfo`: a candidate and its first-check delay.
+/// A candidate neutral crystal along a projectile path and its first-check delay.
 #[derive(Debug, Clone)]
 pub(in crate::fight) struct HitBuilding {
     crystal: usize,
@@ -11,10 +11,11 @@ pub(in crate::fight) struct HitBuilding {
 }
 
 impl Simulation {
-    /// `ProjectileController.GenerateTargetBuildings`, once on creation.
+    /// Precomputes candidate neutral crystals along a projectile's trajectory
+    /// once on creation.
     pub(in crate::fight) fn generate_projectile_buildings(&self, projectile: &mut Projectile) {
         let start = (projectile.x_q32, projectile.z_q32);
-        // The native query uses the actual target, before tracking offsets.
+        // Query using the actual target position before tracking offsets.
         let target = match projectile.target_kind {
             ObjectKind::Unit => FightActorRef::Unit(projectile.target),
             _ => FightActorRef::Building(projectile.target),
@@ -24,8 +25,8 @@ impl Simulation {
         };
         let end = (target.x_q32, target.z_q32);
         let delta = (end.0.wrapping_sub(start.0), end.1.wrapping_sub(start.1));
-        // Keep the build's query centre: half the difference, without adding
-        // the start. Root elements are returned even outside this rectangle.
+        // Query centre is half the delta (without adding `start`); root
+        // quadtree elements are still returned even outside this rectangle.
         let center = (q32_div(delta.0, 2 * Q32_ONE), q32_div(delta.1, 2 * Q32_ONE));
         let half = (
             i64::midpoint(delta.0.abs(), 2 * Q32_ONE),
@@ -45,8 +46,8 @@ impl Simulation {
             .filter(|&index| {
                 let crystal = &self.rvo.map_crystals[index];
                 let point = (crystal.x_q32, crystal.z_q32);
-                // LineRange.Contains(CircleRange) excludes either endpoint,
-                // then uses its point/radius overload with width + radius.
+                // Exclude either endpoint, then test corridor containment using
+                // 10m half-width plus crystal radius.
                 point != start
                     && point != end
                     && path_finding::line_range_contains(
@@ -64,9 +65,9 @@ impl Simulation {
             .collect();
     }
 
-    /// `ProjectileController.IsHitBuilding` and `OnHitBuilding`, after the
-    /// projectile's move/impact and interceptor membership update. At most
-    /// one candidate takes a hit per update, in the cached tree-query order.
+    /// Tests and applies projectile hits on candidate neutral crystals after
+    /// movement/impact and interceptor updates. At most one candidate takes a
+    /// hit per update, in the cached tree-query order.
     pub(in crate::fight) fn projectile_hit_building(
         &mut self,
         projectile: &mut Projectile,
@@ -111,7 +112,7 @@ impl Simulation {
                         .ok_or_else(|| Error::new("projectile data source is absent"))?;
                     (source.attack.projectile_strength, source.attack_damage)
                 }
-                // FightLandMine.IProjectileDataSource.GetAttackStrength.
+                // Land-mine missiles use maximum projectile strength.
                 Shooter::Missile(shot) => (i32::MAX, shot.damage),
             };
             if strength <= crystal.strength {
@@ -134,8 +135,9 @@ impl Simulation {
     }
 }
 
-/// `FightUtility.IsLineCrossSphere`: both endpoint angles at most 90 degrees,
-/// then the sine-derived perpendicular distance no greater than the radius.
+/// Tests whether segment `(start, end)` intersects the sphere `(center, radius)`:
+/// both endpoint angles must be at most 90 degrees, and the sine-derived
+/// perpendicular distance must be at most `radius`.
 fn line_cross_sphere(
     start: shield::Vector,
     end: shield::Vector,
@@ -157,7 +159,7 @@ fn line_cross_sphere(
     }
     let distance = q32_mul(
         native_q32_magnitude_3d(from_start.0, from_start.1, from_start.2),
-        math::fpcs_sin_fastest(angle),
+        math::q32_sin(angle),
     );
     fpoint_less_or_equal(distance, radius)
 }

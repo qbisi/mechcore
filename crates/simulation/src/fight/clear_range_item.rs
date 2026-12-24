@@ -1,27 +1,21 @@
-//! `ClearRangeItemSystem`: the terrain a unit's technology clears about it.
+//! Periodic terrain-clearing aura around units with a terrain-clear modifier.
 //!
-//! A unit with an `IClearRangeItem` in force (a Hound's Fire Extinguisher)
-//! is in its side's `TeamClearRangeItemManager` from when it joins the
-//! fight, a unit travelling in from its arrival, and active while it lives
-//! (`ClearRangeItemEffectProvider.DoDeactive` as it dies) and its
-//! technologies are not disabled (`DisableEffect`). Each manager counts its
-//! updates and clears on every second (`m_updateInterval`), after
-//! `WreckageRecoverySystem` and before `SiegeModeEffectSystem`: for each
-//! active unit and each kind its source names, the terrain of that kind
-//! about the unit loses its cells within a circle of the unit's whole radius
-//! plus the source's radius, a terrain of either side alike, and one left
-//! with none goes. Which unit clears first changes nothing that is left.
-//! `docs/rules/technology_effects.md` states the rule.
+//! Active, alive, non-travelling units whose technologies are enabled clear
+//! matching terrain types around themselves every `CLEAR_INTERVAL` ticks,
+//! after wreckage recovery and before siege-mode updates. For each configured
+//! terrain kind, cells of either team's terrain within a circle of radius
+//! `(source.radius + floor(unit_collision_radius))` metres around the unit's
+//! 2D position are removed, and any terrain left with no cells is dropped.
+//! Removal is order-independent across clearing units.
 
 use super::*;
 
-/// `TeamClearRangeItemManager.m_updateInterval`.
+/// Tick interval between terrain-clearing sweeps.
 const CLEAR_INTERVAL: i32 = 2;
 
 impl Simulation {
-    /// `ClearRangeItemSystem.Update`: each side's
-    /// `TeamClearRangeItemManager.Update`. Both count the same updates, so
-    /// one count stands for both (`m_deltaTime`).
+    /// Advances the shared sweep counter and clears matching terrain around
+    /// all active clearing units when `CLEAR_INTERVAL` is reached.
     pub(in crate::fight) fn step_clear_range_items(&mut self) -> Result<()> {
         self.clear_range_item_time += 1;
         if self.clear_range_item_time < CLEAR_INTERVAL {
@@ -48,9 +42,9 @@ impl Simulation {
                 .clear_range_item
                 .clone()
                 .expect("a clearing unit has a source");
-            // `RemoveRangeItemGrids`: the circle about `FightTransform.
-            // position2D`, its radius the source's whole metres and the
-            // whole part of the unit's radius.
+            // Clear cells inside the circle around the unit's 2D position with
+            // radius equal to the source radius plus the integer part of the
+            // unit's collision radius (in metres).
             let radius =
                 i64::from(source.radius) + (space_to_q32(actor.rules.collision_radius()) >> 32);
             let circle = (actor.x_q32, actor.z_q32, radius << 32);

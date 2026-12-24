@@ -1,91 +1,81 @@
-//! The buff a buff source adds, whatever owns it.
+//! Buff-source decoding shared by equipment and unit technologies.
 //!
-//! A `BuffEquipment` and a `BuffTech` are both an `IEffectBuffDataSource`, and
-//! `BuffEffectProvider` reads one the same way whichever it is: what triggers
-//! the buff (`GetBuffTechListener`), whom it reaches (`GetEffectTargetTypes`),
-//! how likely (`GetProbablity`), how its `BuffCycleController` finds and
-//! times its targets, and the `buffDatas` row it adds (`GetBuffData`). The
-//! triggers read are the fight's start, a hit, the unit's being hit and its
-//! losing life, each
-//! of which hands its unit a [`BuffSource`].
+//! Translates catalog buff trigger codes, target masks, probability, periodic
+//! cycle parameters, stacking rules, and optional hit-spawned terrains into
+//! [`BuffSource`] values. Supported triggers are combat start, outgoing hit,
+//! incoming hit, and taking damage.
 
 pub(crate) use mechcore_document::build_catalog::{BuffBlock, CycleBlock, RangeItemBlock};
 
 use super::sources::{
     AllCycle, BuffReach, BuffSource, BuffTargets, BuffTrigger, DeadSummon, StackCondition, Stacking,
 };
-use crate::{layout::TerrainSpec, rules::AttackTargets};
+use crate::{
+    layout::{SkillBuff, TerrainSpec},
+    rules::{AttackTargets, BuffSpec},
+};
 
-/// `BuffEffectAdditiveResetCondition.None` and `Hitted`.
+/// Additive stack reset conditions: none (0) or reset on projectile hit (1).
 const NO_RESET: i32 = 0;
 const RESET_ON_HIT: i32 = 1;
 
-/// `DamageDistanceType.None`, `Melee` and `remote`.
+/// Target attack-distance filter: any (0), melee only (1), or ranged only (2).
 const NO_DISTANCE_TYPE: i32 = 0;
 const MELEE: i32 = 1;
 const REMOTE: i32 = 2;
 
-/// `BuffTechListener.Hit`, `FightStart` and `GetDamage`.
+/// Buff trigger listener codes: outgoing hit (0), combat start (1), incoming
+/// hit (2), and taking life damage (3).
 const HIT: i32 = 0;
 const FIGHT_START: i32 = 1;
 const GET_DAMAGE: i32 = 3;
 
-/// `BuffTechListener.BeHit`.
+/// Buff trigger listener code for receiving an enemy hit.
 const BE_HIT: i32 = 2;
 
-/// `RangeItemType.Acid`.
+/// Terrain kind code for acid pools.
 const ACID: i32 = 3;
 
-/// `TargetType.MechUnit`: the unit the buff's source is on.
+/// Target filter code for the owning unit itself.
 const MECH_UNIT: i32 = 1;
 
-/// `TargetType.OtherSelfUnits`, `FriendUnits` and `OpponentUnits`.
+/// Target filter codes for other friendly units on the same team, allied teams,
+/// and enemy units.
 const OTHER_SELF_UNITS: i32 = 2;
 const FRIEND_UNITS: i32 = 3;
 const OPPONENT_UNITS: i32 = 4;
 
-/// `BuffTargetUpdateModel.All`: the controller counts its delay and interval
-/// itself.
+/// Cycle update model 0: tracks delay and interval globally across targets.
 const ALL: i32 = 0;
 
-/// `BuffTargetUpdateModel.Each`: a `RangeUnitCycle` keeps the buff on every
-/// unit in reach.
+/// Cycle update model 1: continuously maintains the buff on every unit in reach.
 const EACH: i32 = 1;
 
-/// `AttackTargetType.Ground`, `Air` and `Both`.
+/// Target domain filter codes: ground (0), air (1), or both (2).
 const GROUND: i32 = 0;
 const AIR: i32 = 1;
 const BOTH: i32 = 2;
 
-/// `BuffEffectAdditiveCondition.Time`: a stack a step.
+/// Additive stacking condition 1: gain one stack per periodic step.
 const STACK_BY_TIME: i32 = 1;
 
-/// `BuffEffectAdditiveCondition.Distance`: a stack for so many metres moved.
+/// Additive stacking condition 2: gain one stack per configured distance moved.
 const STACK_BY_DISTANCE: i32 = 2;
 
-/// The buff a source adds, when and to whom, or why this build will not apply
-/// it. `BuffCycleController.OnEnterFight` runs a controller whose listener is
-/// `FightStart`. Under `BuffTargetUpdateModel.All` its `UpdateModel1`
-/// triggers once its delay is over, and again every interval when it has
-/// one; it gives the buff to the unit itself when its targets are `MechUnit`
-/// alone, and otherwise to the units in reach. Under `Each` it hands its `Update` to a
-/// `RangeUnitCycle`, which keeps the buff on every unit in reach; the
-/// controller's constructor never gives the cycle the source's delay or
-/// interval, so neither is read. `RegisterMechEvent` hands a controller whose
-/// listener is `Hit` to its unit's skills as a hit effect, and
-/// `TriggerBuffOrBuffRangeItemFromHit` adds its buff through
-/// `BuffSystem.AddBuff` to whatever a hit struck, reading none of the
-/// source's targets, domains or distance type. `AddListener` hands a
-/// controller whose listener is `GetDamage` to its unit's `OnLifeChange`,
-/// and `OnGetDamage` adds the buff to the unit itself
-/// (`BuffSystem.AddBuffByCheck`) when its targets are `MechUnit` alone,
-/// reading none of the cycle; one that reaches the unit's attacker is not
-/// read.
+/// Compiles a buff source specification into a [`BuffSource`], validating its
+/// trigger, targeting, cycle, stacking, and optional terrain rules.
 ///
-/// A buff that stacks (`IsAdditiveEffect`) is read when it stacks a step at
-/// a time (`BuffAdditiveStackConditionTimeController`) and every rate it
-/// stacks raises: `IBEC_AdditiveEffectBuff` multiplies each by the stack, and
-/// enhancements sum, where impairments would compound.
+/// - Combat-start triggers under update model `ALL` apply after `delay` and
+///   every `interval` (either to self alone when targeting only `MECH_UNIT`, or
+///   to units in reach). Under `EACH`, the aura continuously applies to units
+///   in reach without reading `delay` or `interval`.
+/// - Outgoing-hit triggers apply directly to struck targets without evaluating
+///   target-reach filters.
+/// - Life-damage triggers apply to the owning unit itself when targeting only
+///   `MECH_UNIT`.
+/// - Stacking buffs are supported for time-based or distance-based stacking
+///   when all stacked rates are non-negative (enhancements sum linearly with
+///   stack count).
 pub(crate) fn buff_source(
     who: &str,
     (trigger, targets, probability): (Option<i32>, &[i32], Option<i64>),
@@ -101,8 +91,8 @@ pub(crate) fn buff_source(
         Some(FIGHT_START) if cycle.update_model == EACH => {
             BuffTrigger::Around(reach(who, targets, cycle)?)
         }
-        // `UpdateModel1`: the unit itself when its targets are `MechUnit`
-        // alone, and otherwise what `CalculateRangeActors` finds.
+        // Global cycle: targets self alone when `targets == [MECH_UNIT]`, or
+        // units within reach otherwise.
         Some(FIGHT_START) if cycle.update_model == ALL => BuffTrigger::All(AllCycle {
             delay_q32: cycle.delay,
             interval_q32: cycle.interval,
@@ -158,24 +148,8 @@ pub(crate) fn buff_source(
     }
     let stacking = stacking(who, buff)?;
     Ok(BuffSource {
+        spec: BuffSpec::from_buff_block(buff),
         mech_unit_owned: false,
-        buff_id: buff.id,
-        divide: buff.divide,
-        additive: buff.additive,
-        duration_q32: buff.duration,
-        debuff: buff.debuff,
-        invincible: buff.invincible,
-        disables_technology: buff.disable_technology,
-        amplify_damage_rate: buff.amplify_damage_rate,
-        damage_rate: buff.damage_rate,
-        speed_rate: buff.speed_rate,
-        attack_range_value: buff.attack_range_value,
-        attack_range_rate: buff.attack_range_rate,
-        extra_attack_range_rate: buff.extra_attack_range_rate,
-        max_life_rate: buff.max_life_rate,
-        step_q32: buff.step_time,
-        life_change_rate: buff.life_change_rate,
-        disables_recover: buff.disable_recover,
         stacking,
         summons: summons(who, buff)?,
         probability: convert_probability(probability),
@@ -184,18 +158,13 @@ pub(crate) fn buff_source(
             .transpose()?,
         trigger,
         can_disable,
-        clears_when_technologies_disabled: buff.clear_when_technologies_disabled,
         on_second_damage: false,
         exclude_mechs: buff.exclude_mechs.clone(),
     })
 }
 
-/// What a `SecondaryDamageIntensifyTech` answers `IEffectBuffDataSource`
-/// with: its `hitEMPBuffID`'s row (`GetBuffData`), on a hit
-/// (`GetBuffTechListener`, `Hit`), on the opponent's units
-/// (`GetEffectTargetTypes`), certain (`GetProbablity`, 1000), with no
-/// delay, interval or reach and no terrain. A hit of its unit's main skill
-/// writes it, and so does the second damage's.
+/// Builds a guaranteed on-hit [`BuffSource`] for a secondary-damage technology
+/// whose secondary splash also applies an EMP/debuff to struck enemies.
 pub(crate) fn second_damage_buff_source(
     who: &str,
     buff: &BuffBlock,
@@ -213,9 +182,7 @@ pub(crate) fn second_damage_buff_source(
     Ok(source)
 }
 
-/// How a buff stacks, when it is additive in effect
-/// (`BuffAdditiveStackConditionTimeController` or
-/// `BuffAdditiveStackConditionDistanceController`), or why it is not read.
+/// Validates and decodes additive stacking parameters for a buff block.
 fn stacking(who: &str, buff: &BuffBlock) -> std::result::Result<Option<Stacking>, String> {
     if !buff.additive_effect {
         return Ok(None);
@@ -238,8 +205,7 @@ fn stacking(who: &str, buff: &BuffBlock) -> std::result::Result<Option<Stacking>
     ]
     .iter()
     .any(|rate| *rate < 0);
-    // `BuffAdditiveStackResetControllerFactory.Create`: a stack that resets
-    // on a hit registers with the projectile owner's hit event.
+    // Reset-on-hit stacking resets whenever the unit's projectile deals damage.
     let resets_on_projectile_hit = match buff.additive_reset_condition {
         NO_RESET => false,
         RESET_ON_HIT if buff.max_life_rate == 0 => true,
@@ -266,11 +232,8 @@ fn stacking(who: &str, buff: &BuffBlock) -> std::result::Result<Option<Stacking>
     }
 }
 
-/// The terrain a source's `BuffRangeItem` is: an acid whose
-/// `BuffItemController` keeps its buff on the units standing in it. Only
-/// `TriggerBuffOrBuffRangeItemFromHit` leaves one, so a source of another
-/// trigger, or a range item of another kind or whose buff writes what a
-/// terrain's buff here does not, is refused.
+/// Builds the acid terrain left by an on-hit buff source; fails closed for
+/// non-hit triggers, non-acid terrains, or unsupported terrain buff fields.
 fn range_item_terrain(
     who: &str,
     item: &RangeItemBlock,
@@ -290,10 +253,8 @@ fn range_item_terrain(
     acid_terrain(who, (item.range, item.life, item.rounds), &item.buff)
 }
 
-/// An acid of `range` whole metres, `life` `FPoint` raw seconds and `rounds`
-/// whose `BuffItemController` keeps `buff` on the units standing in it, as a
-/// battle skill's acid does; a buff that writes what a terrain's buff here
-/// does not is refused.
+/// Validates a buff block for use inside a buff-applying terrain (acid/sand
+/// fog) and converts it into a tick-resolved [`crate::layout::SkillBuff`].
 pub(crate) fn terrain_skill_buff(
     who: &str,
     buff: &BuffBlock,
@@ -319,26 +280,7 @@ pub(crate) fn terrain_skill_buff(
             unread.join(", ")
         ));
     }
-    crate::layout::item_skill_buff(
-        who,
-        &crate::layout::ItemBuff {
-            id: buff.id,
-            divide: buff.divide,
-            additive: buff.additive,
-            duration_raw: buff.duration,
-            debuff: buff.debuff,
-            invincible: buff.invincible,
-            disable_technology: buff.disable_technology,
-            amplify_damage_rate: buff.amplify_damage_rate,
-            move_speed_rate: buff.speed_rate,
-            life_change_rate: buff.life_change_rate,
-            step_time_raw: buff.step_time,
-            attack_range_value: buff.attack_range_value,
-            attack_range_rate: buff.attack_range_rate,
-            extra_attack_range_rate: buff.extra_attack_range_rate,
-        },
-    )
-    .map_err(|error| error.to_string())
+    SkillBuff::from_spec(who, BuffSpec::from_buff_block(buff)).map_err(|error| error.to_string())
 }
 
 pub(crate) fn acid_terrain(
@@ -351,17 +293,15 @@ pub(crate) fn acid_terrain(
         .map_err(|error| error.to_string())
 }
 
-/// `Utility.ConvertProbability`: an `FPoint` chance in whole thousandths,
-/// truncated, so the 0.35 a table writes, a raw value just short of it, is
-/// 349.
+/// Converts a Q32.32 probability into truncated whole thousandths
+/// (`(raw * 1000) >> 32`), so a catalog value slightly below 0.35 yields 349.
 fn convert_probability(raw: i64) -> i32 {
     let thousandths = (i128::from(raw) * 1000) >> 32;
     i32::try_from(thousandths).unwrap_or(if thousandths < 0 { i32::MIN } else { i32::MAX })
 }
 
-/// What a buff's unit summons as it dies, `IBEC_DeadSummon`, which `Buff.Init`
-/// gives a buff of a nonzero `summonUnitID`. A summon that takes the adding
-/// unit's level is not read.
+/// Decodes an optional on-death summon attached to a buff (positive unit ID or
+/// negative/source-type marker). Level-inheriting summons fail closed.
 fn summons(who: &str, buff: &BuffBlock) -> std::result::Result<Option<DeadSummon>, String> {
     if buff.summon_unit == 0 {
         return Ok(None);
@@ -404,7 +344,7 @@ fn reach(who: &str, targets: &[i32], cycle: &CycleBlock) -> std::result::Result<
         match target {
             MECH_UNIT => named.itself = true,
             OTHER_SELF_UNITS => named.own_others = true,
-            // `AvailableCheck` passes a unit of its group of another team.
+            // Allied non-self teams do not exist in 1v1 combat.
             FRIEND_UNITS => {}
             OPPONENT_UNITS => named.opponents = true,
             other => {

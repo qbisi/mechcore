@@ -4,14 +4,14 @@ use crate::{
     modifier::{EffectProvider, SecondaryDamage},
 };
 
-/// Per-target `IDamageProvider.GetDamage(targetActor, false)` source when a
-/// hit's damage is re-evaluated for each struck actor inside
-/// `DamagePerformer.PerformHitTargetsEffect` (2.2+).
+/// Per-target damage re-evaluation source when a hit computes damage per
+/// struck actor during splash resolution (updating kill counts mid-splash and
+/// selecting each target's domain).
 #[derive(Debug, Clone, Copy)]
 pub(in crate::fight) enum SkillDamage {
-    /// `SkillDamageProvider` or `FightProjectile` backed by a skill (`attackCount = 0`).
+    /// Standard skill or skill-backed projectile damage.
     Skill { skill_ref: SkillRef },
-    /// `SkillDamageProvider` backed by a laser skill at ramp blow `blow`.
+    /// Ramped laser skill damage at ramp step `blow`.
     Laser {
         skill_ref: SkillRef,
         member: usize,
@@ -19,82 +19,61 @@ pub(in crate::fight) enum SkillDamage {
     },
 }
 
-/// One hit, as the fight's damage pipeline reads it.
+/// Unified descriptor for a single combat hit entering the damage pipeline.
 ///
-/// This is the build's `IDamageProvider` reduced to what this simulator uses:
-/// who dealt it, how much, what it was aimed at, where its splash is measured
-/// from and how far it reaches, and which domains it can touch. A direct
-/// strike, a projectile arriving and a laser are all described as one, and
-/// [`Simulation::damage_targets`] and [`Simulation::strike`] resolve every one
-/// of them, which is the build's arrangement: `DamagePerformer` resolves the
-/// damage of any provider — skills, projectiles, commander skills, mines,
-/// explosions — against `FightActor`s, and a unit and a building are both.
+/// Covers direct strikes, projectile impacts, lasers, commander skills, mines,
+/// and explosions against both units and buildings via [`Simulation::damage_targets`]
+/// and [`Simulation::strike`].
 #[derive(Debug, Clone, Copy)]
 #[allow(
     clippy::struct_excessive_bools,
     reason = "a hit's flags are its provider's, independent of each other"
 )]
 pub(in crate::fight) struct DamageHit {
-    /// The recording can name a direct cause even for a hit with no native owner.
+    /// Direct cause recorded in MCFR events even when `source` is `None`.
     pub(in crate::fight) cause: Option<ObjectRef>,
-    /// Its owner, `IDamageProvider.GetOwner`: none for a hit no object
-    /// dealt, which is recorded under its team alone.
+    /// Owning attacker object, or `None` for team-only unowned hits.
     pub(in crate::fight) source: Option<ObjectRef>,
-    /// The team the hit is recorded under.
+    /// Team under which the hit is recorded.
     pub(in crate::fight) source_team: u32,
-    /// The team whose enemies it strikes: the attacker's own at the moment of
-    /// impact, which a projectile reads from its owner rather than from the
-    /// team it was released under.
+    /// Team whose opponents are targeted (read from the owner at impact time).
     pub(in crate::fight) team: u32,
-    /// Whose objects it strikes, `IDamageProvider.GetEffectTargetType`.
+    /// Which teams' actors can be struck (opponents only or both sides).
     pub(in crate::fight) effect: EffectTarget,
     pub(in crate::fight) amount: i64,
-    /// The class of `IDamageProvider` that deals it, where
-    /// `PerformHitTargetEffect` tests it.
+    /// Damage provider classification used for mitigation and tower filtering.
     pub(in crate::fight) provider: Provider,
-    /// `HitDamageInfo.isDirectHit`: `ReduceLife` bypasses `OnHitted` and its shield.
+    /// When true, bypasses personal shields and reactive `BeHit` triggers.
     pub(in crate::fight) direct_hit: bool,
-    /// The projectile that carried the hit, if one did.
+    /// Projectile carrying this hit, if any.
     pub(in crate::fight) projectile: Option<ObjectRef>,
-    /// The index of the skill that dealt it in its owner's skills.
+    /// Flat skill slot index on the owning attacker, if any.
     pub(in crate::fight) skill_slot: Option<u16>,
-    /// What the attack was aimed at, `IDamageProvider.GetMainTarget`: none
-    /// for a hit that only splashes.
+    /// Primary aimed target, or `None` for pure area hits.
     pub(in crate::fight) aimed: Option<FightActorRef>,
-    /// Where the splash is measured from, `FPoint` raw metres.
+    /// 2D splash centre in raw Q32.32 metres.
     pub(in crate::fight) center_q32: (i64, i64),
-    /// How high that point is, `FPoint` raw metres: a shield holds the point
-    /// or not in three dimensions.
+    /// 3D altitude of the impact point in raw Q32.32 metres (for shield containment).
     pub(in crate::fight) center_y_q32: i64,
-    /// The shield the hit is for: a projectile that a shield took, or a blow
-    /// at a unit its side's shield covers. With no splash the shield takes
-    /// the whole of it; with one it is the splash's main shield.
+    /// Battlefield shield directly struck by this hit (absorbs the entire hit
+    /// when `splash_radius == 0`, or acts as the primary shield on splash).
     pub(in crate::fight) shield: Option<u64>,
-    /// Whether it passes battlefield shields: the skill's
-    /// `canCrossAdvancedShield`; range shield processing itself is a
-    /// separate `DamagePerformer` switch.
+    /// Whether this hit ignores battlefield shields.
     pub(in crate::fight) crosses_shields: bool,
-    /// DamagePerformer.IsInterceptByAdvancedEnergyShield: whether range
-    /// targets are processed against shields at all, independently of a
-    /// provider's `CanCrossAdvancedEnergyShield`.
+    /// Whether splash targets are checked against battlefield shields at all
+    /// (independent of `crosses_shields`).
     pub(in crate::fight) intercept_shields: bool,
-    /// Whether its splash strikes buildings as well as units: every hit's
-    /// does but a chain's.
+    /// Whether splash damage can hit buildings in addition to units.
     pub(in crate::fight) strikes_buildings: bool,
     pub(in crate::fight) splash_radius: i64,
-    /// Its `IDamageProvider.GetDamageType` is `EDamageType.Fire`: it sets
-    /// alight the oil its splash reaches.
+    /// Whether this hit deals fire damage (igniting oil terrain in its splash).
     pub(in crate::fight) fire: bool,
-    /// What it deals a shield it strikes in place of `amount`, where its
-    /// provider's `IDamageModifier.IsChangeHitEnergyShieldDamage` says so: a
-    /// battlefield shield, or a unit's own shield with energy left
-    /// (`DamagePerformer.CalculateHitEnergyShieldDamage`). Electromagnetic
-    /// Barrage's shells deal nothing but 6000 to a shield.
+    /// Override damage dealt to battlefield shields and active personal shields
+    /// in place of `amount`.
     pub(in crate::fight) shield_damage: Option<i64>,
     pub(in crate::fight) reach: Reach,
-    /// When set, `strike_targets` re-evaluates `GetDamage(target, false)` per
-    /// struck actor (updating kills mid-splash and matching each target's
-    /// domain), mirroring `DamagePerformer.PerformHitTargetsEffect`.
+    /// Optional per-target damage evaluator re-run for each struck actor
+    /// during `strike_targets` (reflecting mid-splash kills and target domain).
     pub(in crate::fight) skill_damage: Option<SkillDamage>,
 }
 
@@ -103,16 +82,9 @@ impl DamageHit {
         self.cause.or(self.source)
     }
 
-    /// A skill's own hit, `SkillDamageProvider`'s: the unit that fired it owns
-    /// it, it strikes the other side, and what it was aimed at is struck
-    /// wherever that stands. It splashes and crosses shields as the unit's
-    /// skill does, from where the unit stands, with no shield of its own.
-    ///
-    /// It touches only the domain of what it was aimed at, `aimed_domain`:
-    /// `GetTargetType` of a skill that does not diffuse, and the simulator
-    /// fights no skill that does, is whether the skill's attack target, or
-    /// its lock, flies. A Melting Point's beam at a Phoenix splashes no
-    /// Tarantula standing under it.
+    /// Constructs a direct skill hit owned by `attacker` at `skill_slot`,
+    /// targeting `aimed_domain` (non-diffusing splashes affect only the aimed
+    /// target's domain).
     pub(in crate::fight) fn of_skill(
         attacker: &Actor,
         skill_slot: u16,
@@ -148,11 +120,8 @@ impl DamageHit {
         }
     }
 
-    /// A projectile's hit where it stands, `FightProjectile`'s: the
-    /// projectile owns it under the team it flies for and strikes the other
-    /// side. A single hit takes its living main target independently of
-    /// tracking; a splash uses its impact position. It initially neither
-    /// splashes nor crosses shields.
+    /// Constructs a projectile impact hit at the projectile's current 3D
+    /// coordinates (initially single-target and blocked by shields).
     pub(in crate::fight) fn of_projectile(
         projectile: &Projectile,
         aimed: FightActorRef,
@@ -185,11 +154,8 @@ impl DamageHit {
         }
     }
 
-    /// `FightCalculator.IsInRange2D` of a bounds circle: the distance from
-    /// the hit's centre, `FVector2.Distance` with `FPoint.RawSqrt`'s fast
-    /// square root, less the circle's radius, no more than the range. The
-    /// fast root errs by a few parts in a hundred thousand, which decides a
-    /// unit standing on the edge of a splash.
+    /// 2D circle reach test using Q32.32 fast-sqrt magnitude: true when
+    /// `distance(center, (x, z)) - radius_q32 <= range_q32`.
     fn reaches(&self, x_q32: i64, z_q32: i64, radius_q32: i64, range_q32: i64) -> bool {
         let (center_x_q32, center_z_q32) = self.center_q32;
         native_q32_magnitude(
@@ -200,9 +166,7 @@ impl DamageHit {
             <= range_q32
     }
 
-    /// Whether a splash of this radius takes a unit: one within it, and
-    /// not underground, as `RangeTargetCalculator.CalculateRangeActors` asks
-    /// `IsValidTarget(Stealth)` of each.
+    /// Returns whether a non-hidden unit falls within `splash_q32` edge distance.
     fn splashes(&self, unit: &Actor, splash_q32: i64) -> bool {
         unit.visibility != Visibility::Hide
             && self.reaches(
@@ -252,39 +216,36 @@ impl DamageHit {
     }
 }
 
-/// The class of `IDamageProvider` behind a hit, where shared code tests it.
+/// Classification of the damage source for mitigation and target-filtering rules.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::fight) enum Provider {
-    /// `SupportUnitDamageProvider`: a summon's drop.
+    /// Support-unit deployment drop impact.
     SupportUnit,
-    /// `CommanderSkillDamageProvider`: a battle skill's strike.
+    /// Commander battle-skill strike.
     CommanderSkill,
-    /// `FightProjectile`.
+    /// Projectile impact.
     Projectile,
-    /// `SkillDamageProvider`, of a skill whose attack is melee or not.
+    /// Direct skill hit, distinguishing melee vs. ranged skills.
     Skill { melee: bool },
-    /// Any other.
+    /// Any other damage source (terrain, buffs, explosions, chains, etc.).
     Other,
 }
 
 impl Provider {
-    /// `IDamageProvider.GetAttackDistanceType` is `remote`: a projectile's
-    /// answers it, a skill's does unless the skill is melee
-    /// (`2 - IsMelee`), and every other answers `None`.
+    /// Returns whether this hit counts as ranged/remote for remote-damage
+    /// reduction modifiers (projectiles and non-melee skills).
     const fn remote(self) -> bool {
         matches!(self, Self::Projectile | Self::Skill { melee: false })
     }
 
-    /// `IDamageProvider.IsSpecialAttack`: a battle skill's strike and a
-    /// summon's drop are, and every other provider is not.
+    /// Returns whether this hit is a special attack (battle skills and support
+    /// drops), which skips towers during splash target iteration.
     const fn special_attack(self) -> bool {
         matches!(self, Self::SupportUnit | Self::CommanderSkill)
     }
 }
 
-/// Whose objects a hit strikes: `DamagePerformer.PrepareRangeTargets` takes
-/// the groups `GroupManager.GetOpponentGroups` answers for one, and every
-/// group `GroupManager.GetGroups` does for the other.
+/// Team filter for area damage: opposing teams only, or all teams.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::fight) enum EffectTarget {
     Opponent,
@@ -301,57 +262,50 @@ impl EffectTarget {
     }
 }
 
-/// Which units a hit can touch.
+/// Domain filter specifying which units a hit can affect.
 #[derive(Debug, Clone, Copy)]
 pub(in crate::fight) enum Reach {
-    /// The attacker's own `targets`: ground, air or both.
+    /// Attacker's configured target domains (ground, air, or both).
     Targets(AttackTargets),
-    /// One domain only. `FightProjectile.Init` narrows a dual-domain skill to
-    /// the actual target's domain, and `IDamageProvider.GetTargetType`
-    /// preserves that choice for range damage.
+    /// Single domain only (used when a dual-domain shot locks onto a target's
+    /// domain so its splash remains in that domain).
     Domain(UnitDomain),
 }
 
-/// What one target took from a hit.
+/// Per-target outcome of applying a hit.
 #[derive(Debug, Clone, Copy)]
 pub(in crate::fight) struct Stroke {
-    /// The life it actually lost, which is what a `damage` event records.
+    /// Actual life or shield energy removed (recorded in `Damage` events).
     pub(in crate::fight) actual: i64,
-    /// The hit after every mitigation, before it is held to the life left:
-    /// what the attacker's `DamageMax` counts.
+    /// Mitigated damage before clamping to remaining life (counted in max damage dealt).
     pub(in crate::fight) dealt: i64,
-    /// The hit raised by what increases the target's damage taken, before
-    /// anything reduces it: what the target's `DamageTaken` counts.
+    /// Amplified damage before flat reduction (counted in damage taken stats).
     pub(in crate::fight) taken: i64,
-    /// Whether the target was no longer alive after it.
+    /// Whether the target is dead/destroyed after this stroke.
     pub(in crate::fight) killed: bool,
-    /// Whether the target was alive when the hit reached it: the build skips
-    /// a dead one before anything counts the hit.
+    /// Whether the target was alive when the hit arrived (dead targets are skipped).
     pub(in crate::fight) reached_alive: bool,
-    /// Where a unit died, when this stroke killed it.
+    /// Death position when this stroke killed a unit.
     pub(in crate::fight) death: Option<QVec3>,
-    /// Where a building fell, when this stroke destroyed it.
+    /// Destruction position when this stroke destroyed a building.
     pub(in crate::fight) fallen: Option<QVec3>,
 }
 
-/// What a performed hit left for its caller to record.
+/// Aggregate result returned by a performed hit for caller event ordering.
 ///
-/// Deaths and fallen buildings are handed back rather than recorded here
-/// because each way of dealing damage records them in its own place in the
-/// tick's events: a projectile records its own removal first.
+/// Deaths and building destructions are returned rather than emitted inline so
+/// callers (e.g. projectiles) can emit removal events in their required order.
 #[derive(Debug, Default)]
 pub(in crate::fight) struct Struck {
-    /// Everything the hit struck, in the order it struck them, which is the
-    /// list a hit's `DispatchHitDamageEvent` hands on.
+    /// All struck targets in strike order, passed to hit-effect callbacks.
     pub(in crate::fight) targets: Vec<FightActorRef>,
     pub(in crate::fight) deaths: Vec<(u64, QVec3)>,
     pub(in crate::fight) fallen: Vec<(u64, QVec3)>,
-    /// Every death and fall together, in the order the hit struck them.
+    /// Combined deaths and building destructions in strike order.
     pub(in crate::fight) ends: Vec<(FightActorRef, QVec3)>,
-    /// The life and shield energy it took, what `DamagePerformer.Perform` returns.
+    /// Total life and shield energy removed across the hit.
     pub(in crate::fight) lost: i64,
-    /// The last shield it took energy from, which a recording names as the
-    /// one that absorbed the projectile carrying the hit.
+    /// Last battlefield shield that absorbed energy from this hit chain.
     pub(in crate::fight) shield: Option<u64>,
 }
 
@@ -378,7 +332,7 @@ impl Reach {
 }
 
 impl Simulation {
-    /// Whether an object flies (`IsFly`): a building stands on the ground.
+    /// Returns the domain of `target` (buildings are always `UnitDomain::Ground`).
     pub(in crate::fight) fn domain_of(&self, target: FightActorRef) -> UnitDomain {
         match target {
             FightActorRef::Unit(id) => self
@@ -389,13 +343,11 @@ impl Simulation {
         }
     }
 
-    /// Every object one hit strikes, in the order it strikes them.
+    /// Collects all actors struck by `hit` in deterministic strike order.
     ///
-    /// `DamagePerformer.PerformSingleEffect` takes its living main target
-    /// without a spatial check. `PrepareRangeTargets` takes every enemy a
-    /// splash reaches. It is the one place this simulator decides who a hit
-    /// lands on, which is why what it does not yet decide is refused here and
-    /// nowhere else.
+    /// Single-target hits (`splash_radius == 0`) take their living aimed target
+    /// without a spatial query; splash hits gather all eligible units and
+    /// targetable buildings within `splash_radius` in target-tree order.
     ///
     /// # Errors
     ///
@@ -428,13 +380,8 @@ impl Simulation {
                     Vec::new()
                 });
             }
-            // A shot at a building splashes everything of the other side
-            // around it, units and buildings alike, in the order the target
-            // trees hold them: a Wraith's shot at one block of a wall reads 381
-            // on that block and 381 on the next, whose edge is exactly its 8
-            // metres of splash away, and an Arclight's shot at a block that
-            // Crawlers are crossing reads the Crawlers and the block
-            // interleaved, the block where the tree puts it.
+            // Splash aimed at a building hits eligible units and targetable
+            // buildings interleaved in target-tree order.
             let struck = self
                 .target_search_order()
                 .into_iter()
@@ -465,12 +412,9 @@ impl Simulation {
                 .collect::<Vec<_>>();
             return Ok(struck);
         }
-        // A shot at a unit takes what it was aimed at and, with a splash,
-        // everything of the other side around it — buildings as well as units,
-        // in the order the target trees hold them, and none underground
-        // ([`DamageHit::splashes`]). An Arclight's shot at a
-        // Crawler standing just in front of a wall reads the block between the
-        // Crawlers around it, for the shot's full damage.
+        // Splash hits gather all eligible non-hidden units and (when ground is
+        // touched and `strikes_buildings` is set) targetable buildings in
+        // target-tree order.
         let splash_reaches_buildings =
             hit.strikes_buildings && hit.splash_radius > 0 && hit.reach.touches(UnitDomain::Ground);
         let struck = self
@@ -482,11 +426,8 @@ impl Simulation {
                 FightActorRef::Unit(candidate_id) => {
                     let candidate = &self.actors[&candidate_id];
                     candidate.alive()
-                        // A hit with a splash strikes only what the splash
-                        // reaches (`DamagePerformer.Perform` takes
-                        // `PerformRangeEffect` over `PerformSingleEffect`): a
-                        // Homing Missile landing its offset 20 metres from its
-                        // target strikes nothing.
+                        // Splash hits strike only targets actually within the
+                        // splash radius (an off-target splash can miss its aimed unit).
                         && hit.reach.touches(candidate.domain)
                         && hit.splashes(candidate, splash_q32)
                 }
@@ -512,10 +453,9 @@ impl Simulation {
         Ok(struck)
     }
 
-    /// `PerformHitTargetEffect` of a hit no object dealt, only a side: a
-    /// fire's, or a buff's step on the unit it runs on. It takes the life, is
-    /// counted for the side, and records the damage and any death. Preserve
-    /// the caller's `HitDamageInfo.isDirectHit` independently of amplification.
+    /// Applies an unowned team-attributed hit (e.g., from fire terrain or a
+    /// periodic buff tick) to `target`, updating stats and emitting damage and
+    /// death events while preserving the caller's `direct_hit` flag.
     pub(in crate::fight) fn hit_with_no_object(
         &mut self,
         target: FightActorRef,
@@ -555,15 +495,12 @@ impl Simulation {
         Ok(())
     }
 
-    /// Takes one hit's damage off one target, unit or building alike, and
-    /// answers what each object it reached lost: the target alone, or every
-    /// member alive of a group that shares it, in the group's order.
+    /// Applies one hit to `target` (unit or building), returning the resulting
+    /// [`Stroke`]s (either for `target` alone, or split across living members
+    /// of a `DamageShare` group in group order).
     ///
-    /// The one place this simulator takes life away. A unit remembers who hurt
-    /// it and leaves the fight when it dies; a building stops being a target
-    /// when it falls. `amplified` is `PerformHitTargetEffect`'s
-    /// `isAmplifyDamageAffected`, and `provider` the class of what deals
-    /// the hit.
+    /// `hit.1` (`amplified`) controls whether target damage-taken rate
+    /// modifiers apply.
     pub(in crate::fight) fn strike(
         &mut self,
         target: FightActorRef,
@@ -573,17 +510,15 @@ impl Simulation {
         (provider, can_disable_tech, direct_hit): (Provider, bool, bool),
         events: &mut Vec<Event>,
     ) -> Result<Vec<(FightActorRef, Stroke)>> {
-        // `PerformHitTargetEffect` returns before processing a dead target.
-        // Overlapping fires can retain it until DeadEffectSystem runs.
+        // Ignore already-dead targets (e.g. overlapping terrain ticks before
+        // deferred death cleanup removes them).
         if self.fight_actor(target).is_some_and(|actor| !actor.alive) {
             return Ok(Vec::new());
         }
-        // `FightCalculator.PerformHitTargetEffect`'s first hit on a unit a
-        // group shares damage with hands its damage, after the unit's rates,
-        // reduction and stealth, to `CalculateGroupDamage`: the whole part of
-        // it over the group's count, dead members counted, to each member
-        // alive in the group's order as a hit of its own, which nothing
-        // raises, reduces or shares again. A dead member's part is lost.
+        // For a living unit in a `DamageShare` group: compute mitigated damage
+        // on the primary target, divide by total group size (including dead
+        // members), and apply the integer share to each living member in group
+        // order without further mitigation or re-sharing (dead shares are lost).
         if let FightActorRef::Unit(unit_id) = target
             && self.actors.get(&unit_id).is_some_and(Actor::alive)
             && let Some(members) = self.sharing_group(unit_id)
@@ -599,8 +534,8 @@ impl Simulation {
                 let stroke = self.land(
                     member,
                     Some((source, source_team)),
-                    // CalculateGroupDamage creates a fresh HitDamageInfo;
-                    // isDirectHit stays false, even for a direct buff tick.
+                    // Shared damage creates a fresh non-direct hit even when
+                    // triggered by a direct buff tick.
                     (share, share, false),
                     events,
                 )?;
@@ -635,8 +570,8 @@ impl Simulation {
         Ok(vec![(target, stroke)])
     }
 
-    /// `FightMech.OnHitted` raises `OnMechBeHit` once the hit took what it
-    /// took, the hit's owner its `damageSourceOwner`.
+    /// Invokes reactive `BeHit` callbacks on a living unit after a non-direct
+    /// hit from `source`.
     fn after_hit(
         &mut self,
         target: FightActorRef,
@@ -655,15 +590,11 @@ impl Simulation {
         Ok(())
     }
 
-    /// `PerformHitTargetEffect` on a first hit at a unit: `ApplyDamageTakenRate`
-    /// combines the unit's amplify-damage rate and matching
-    /// `damageTakenDataModifiers` (including remote damage reduction in sand
-    /// fog) into one `DamageRate` when `amplified` is set, counting it as taken
-    /// with the rate's increases alone; a hit with `amplified` false takes
-    /// neither. Then the unit's damage reduction comes off it, though never to
-    /// below 1, and off a summon's drop only so far; a unit in stealth loses
-    /// none of it, though it counts as taken. Answers what it counts as taken
-    /// and what it deals.
+    /// Computes `(damage_taken_stat, mitigated_damage)` for a unit hit:
+    /// applies amplify-damage and matching remote damage-taken modifiers when
+    /// `amplified` is set, then applies flat damage reduction (clamped to >= 1
+    /// for positive hits, bypassed for `SupportUnit` drops) and zeroes actual
+    /// damage dealt to stealthed units while retaining `taken`.
     fn first_hit(
         &self,
         unit_id: u64,
@@ -688,12 +619,10 @@ impl Simulation {
         Ok((taken, amount))
     }
 
-    /// What `FightMech.OnHitted` and `FightActor.ReduceLife` do with a hit
-    /// on a unit, once its damage is known. A shield with energy left takes
-    /// the hit, as much of it as it holds, and the unit loses no life; what
-    /// it took is what the hit dealt. A unit in stealth loses none of it.
-    /// `recorded_source` updates the last traced hit only when the caller
-    /// raises a hit event; an untraced life share preserves that attribution.
+    /// Deducts resolved damage from a unit's personal shield (when available
+    /// and `!direct_hit`) or life (skipping stealthed units), firing life-change
+    /// and death hooks. `recorded_source` updates `last_damage_source` only
+    /// when the caller emits a traced hit (untraced life-share hits pass `None`).
     pub(in crate::fight) fn land(
         &mut self,
         unit_id: u64,
@@ -713,8 +642,7 @@ impl Simulation {
         {
             let absorbed = shield.energy.min(amount);
             shield.energy -= absorbed;
-            // A positive OnHitted result records its source even when the
-            // personal shield takes it all.
+            // Record last-damage attribution even when the personal shield absorbs the hit.
             unit.last_damage_source = recorded_source.or(unit.last_damage_source);
             return Ok(Stroke {
                 actual: absorbed,
@@ -734,8 +662,7 @@ impl Simulation {
             unit.last_damage_source = recorded_source.or(unit.last_damage_source);
         }
         let killed = unit.life == 0 && previous_life > 0;
-        // `ReduceLife` invokes `OnLifeChange` as soon as it took life,
-        // before the unit's death is handled.
+        // Fire life-change hooks immediately after life deduction, before death queueing.
         if actual > 0 {
             self.on_life_change(unit_id, events)?;
         }
@@ -806,10 +733,8 @@ impl Simulation {
                     death: None,
                     fallen: destroyed.then_some(building.position),
                 };
-                // `FightActor.ReduceLife` hands a building it empties to
-                // `DeadEffectSystem.OnActorDead`, which only queues it: its
-                // `OnDead`, and a tower's loss with it, comes when that
-                // module updates.
+                // Queue destroyed buildings for deferred end-of-tick death
+                // cleanup (including tower-loss debuff application).
                 if destroyed {
                     self.dead_actors.push(target);
                 }
@@ -818,9 +743,8 @@ impl Simulation {
         }
     }
 
-    /// `FightActor.OnLifeChange`, which `ReduceLife` invokes once it took
-    /// life from a unit: its `GetDamage` buff sources, and
-    /// `StealthTechSystem`.
+    /// Runs post-life-loss callbacks on `unit_id`: on-damaged buff triggers
+    /// and stealth activation checks.
     pub(in crate::fight) fn on_life_change(
         &mut self,
         unit_id: u64,
@@ -831,18 +755,18 @@ impl Simulation {
         Ok(())
     }
 
-    /// Resolves one hit against everything it strikes.
+    /// Resolves `hit` against battlefield shields, all reached targets, hit
+    /// effects, and any secondary damage wave.
     ///
-    /// `damage` is recorded here, once per object that lost life, in the order
-    /// the objects were struck. Deaths and fallen buildings are handed back:
-    /// each way of dealing damage records them where it records them.
+    /// Emits `Damage` events in strike order and returns deaths and building
+    /// destructions for the caller to emit at the appropriate point.
     pub(in crate::fight) fn perform_damage(
         &mut self,
         hit: DamageHit,
         events: &mut Vec<Event>,
     ) -> Result<Struck> {
-        // `PerformSingleEffect` on a shield: it takes the primary hit, then
-        // `PerformSecondaryEffect` still runs around where it landed.
+        // Single-target hit absorbed by a shield: deal damage to the shield,
+        // dispatch hit effects with an empty actor list, then run secondary damage.
         if let Some(shield) = hit.shield
             && hit.splash_radius == 0
         {
@@ -852,8 +776,8 @@ impl Simulation {
             if damage > 0 {
                 struck.shield = Some(shield);
             }
-            // `PerformSingleEffect` dispatches the energy taken with an
-            // empty actor list: skill hit effects still hear a shield hit.
+            // Dispatch shield energy removed with an empty target slice so
+            // hit effects (e.g., lifesteal, projectile stack resets) still run.
             let effects = self.dispatch_hit_damage(&hit, (&[], damage, false), events)?;
             struck.absorb_ends(effects);
             if let Some(secondary) = self.secondary_damage_of(&hit) {
@@ -881,9 +805,7 @@ impl Simulation {
         Ok(struck)
     }
 
-    /// What an extra skill's hit deals a shield in place of its damage: its
-    /// technology's `energyShieldDamage`, the skill's damage modifier
-    /// (`ExtraWeaponTech.ChangeHitEnergyShieldDamage`).
+    /// Returns an extra skill's override damage against shields, if configured.
     pub(in crate::fight) fn skill_shield_damage(&self, skill_ref: SkillRef) -> Option<i64> {
         let SkillSlot::Extra(index) = skill_ref.slot else {
             return None;
@@ -894,7 +816,7 @@ impl Simulation {
             .and_then(|extra| extra.rules.shield_damage)
     }
 
-    /// `IDamageProvider.CanDisableTech` through its originating skill.
+    /// Returns whether the skill originating `hit` can disable target technologies.
     fn hit_can_disable_tech(&self, hit: &DamageHit, secondary: bool) -> bool {
         let (Some(owner), Some(slot)) = (hit.source, hit.skill_slot) else {
             return false;
@@ -908,9 +830,8 @@ impl Simulation {
         )
     }
 
-    /// `DamagePerformer.PerformHitTargetsEffect` and `DispatchHitDamageEvent`:
-    /// one hit on each of its targets in turn, and then its skill's hit
-    /// effects.
+    /// Applies `hit` to each target in `targets` in order, ignites oil if
+    /// `hit.fire` is set, and dispatches skill hit-effect callbacks.
     pub(in crate::fight) fn strike_targets(
         &mut self,
         hit: &DamageHit,
@@ -918,24 +839,19 @@ impl Simulation {
         energy_taken: i64,
         events: &mut Vec<Event>,
     ) -> Result<Struck> {
-        // PerformRangeEffect dispatches actor damage plus the shield energy
-        // already taken, once, to hit effects such as LifeStealEffectProvider.
+        // Combine actor life removed with shield energy already taken for
+        // downstream hit effects such as lifesteal.
         let mut struck = Struck {
             lost: energy_taken,
             ..Struck::default()
         };
         for target in targets {
-            // A special attack passes over a tower its splash reached, and
-            // over a unit whose main skill is the empty one
-            // (`FightMech.IsSimulateMech`), which no unit here has; a
-            // construction it strikes as any hit does, less the row's
-            // `specialDamageReduceRate`, which every row has at zero.
+            // Special attacks (battle skills and support drops) skip towers.
             if hit.provider.special_attack() && self.is_tower(target) {
                 continue;
             }
-            // `DamagePerformer.PerformHitTargetEffect` hands the target to the
-            // hit's pre-hit effects first, and a target they destroyed takes
-            // nothing more of it.
+            // Pre-hit execute/cull effects run before normal damage; a culled
+            // target takes no further damage from this hit.
             let culled = self.cull(hit, target, events)?;
             let (carrier, skill_slot) = if culled.is_some() {
                 (None, None)
@@ -945,14 +861,9 @@ impl Simulation {
             let strokes = if let Some(stroke) = culled {
                 vec![(target, stroke)]
             } else {
-                // `DamagePerformer.PerformHitTargetEffect` hands a hit on to
-                // `FightCalculator` only when it deals at least 1: one that deals
-                // nothing, an Incendiary Bomb's, takes no life and is no hit
-                // `ExpSystem.OnActorHitted` hears of, so its owner does not share
-                // what the target is worth when it dies.
-                // A unit whose own shield has energy left takes what the hit
-                // deals a shield, before what it deals is asked
-                // (`CalculateHitEnergyShieldDamage`).
+                // Skip damage application and attacker registration when
+                // effective damage is below 1. Units with an active personal
+                // shield take `shield_damage` when set.
                 let amount = match (hit.shield_damage, target) {
                     (Some(damage), FightActorRef::Unit(id))
                         if self.actors[&id]
@@ -1013,8 +924,8 @@ impl Simulation {
                 }
             }
         }
-        // PerformHitTargetsEffect ignites oil before PerformRangeEffect
-        // dispatches hit callbacks, including FireIntensify's own new fire.
+        // Ignite oil patches within splash before dispatching hit-effect
+        // callbacks (such as spawning new ground fire).
         if hit.fire {
             let (x_q32, z_q32) = hit.center_q32;
             self.ignite_oils_hit(
@@ -1030,17 +941,12 @@ impl Simulation {
         Ok(struck)
     }
 
-    /// `DeadLineEffectProvider.PerformPreHitEffect`, a pre-hit effect of the
-    /// main skill of a unit with a dead-line technology, itself or through
-    /// its projectile (`FightProjectile` hands its pre-hit on to its skill's
-    /// `SkillDamageProvider`): a unit it strikes, alive and at or under the
-    /// line at the skill's owner's level, is destroyed, unless its own shield
-    /// has energy left and the technology does not ignore shields, or the
-    /// owner's technologies are disabled. `FightActor.ReduceLife` takes its
-    /// whole life as a suicide's, which neither a shield nor stealth stops and
-    /// no reduction lessens, and `OnActorHitted` charges it with the line.
-    /// The hit it makes names no damage provider, so its `damage` names
-    /// neither a projectile nor a skill.
+    /// Pre-hit execution (dead-line) effect for a unit's main skill: instantly
+    /// destroys a living target whose remaining life is `<= line.life` (unless
+    /// technologies are disabled, or the target has personal shield energy
+    /// remaining and `!line.ignores_shield`). Bypasses shields, stealth, and
+    /// mitigation, records `line.life` as `taken`, and emits an unattributed
+    /// `Damage` event without projectile or skill slot.
     fn cull(
         &mut self,
         hit: &DamageHit,
@@ -1066,9 +972,8 @@ impl Simulation {
             return Ok(None);
         }
         let unit = &self.actors[&unit_id];
-        // `PerformPreHitEffect` asks the shield's `isActive` and its energy,
-        // not whether it is enabled: one switched off with energy left
-        // still keeps the line off.
+        // Checks remaining personal shield energy regardless of whether the
+        // shield is currently enabled: a disabled shield with energy still blocks culling.
         let shielded = unit.shield.as_ref().is_some_and(|shield| shield.energy > 0);
         if (shielded && !line.ignores_shield) || !unit.alive() || unit.life > line.life {
             return Ok(None);
@@ -1098,11 +1003,9 @@ impl Simulation {
         }))
     }
 
-    /// `DamagePerformer.CheckSecondaryDamageApplied`: the second damage of the
-    /// skill that dealt a hit, itself or through its projectile, unless its
-    /// provider has deactivated or its technologies are disabled. A lethal
-    /// hit alone does not deactivate it before `FightMech.OnDead`. Only a unit's
-    /// main skill is handed one (`SecondaryDamageIntensifyEffectProvider`).
+    /// Returns the active secondary-damage configuration for a unit's main
+    /// skill hit when enabled and technologies are not disabled (remains
+    /// enabled until death deactivation).
     fn secondary_damage_of(&self, hit: &DamageHit) -> Option<SecondaryDamage> {
         let source = hit
             .source
@@ -1115,18 +1018,11 @@ impl Simulation {
         .flatten()
     }
 
-    /// `DamagePerformer.PerformSecondaryRangeEffect`, after a hit has struck
-    /// what it strikes: every object of the other side within the second
-    /// damage's range of where the hit landed, of its main target's current
-    /// domain (or the provider's target type without one), less what the hit
-    /// itself struck, takes the second damage.
-    /// The damage is raised by the owner's tower buffs
-    /// (`CalculateSecondaryDamageByAttackerBuff`), and
-    /// `PerformSecondaryHitTargetEffect` passes `isAffectedByBuff` directly as
-    /// `PerformHitTargetEffect`'s `isAmplifyDamageAffected`.
-    /// An Arclight with Shockwave fells the
-    /// Crawlers its shell lands among and deals 75 to every other Crawler
-    /// within 30 metres.
+    /// Executes secondary splash damage around the primary impact point in the
+    /// aimed target's current domain (excluding targets already hit by the
+    /// primary wave unless `secondary.hits_main_target` is set). Optionally
+    /// scales damage by tower attack-damage buffs and propagates `buffed` as
+    /// the target-amplification flag.
     fn perform_secondary(
         &mut self,
         hit: &DamageHit,
@@ -1153,12 +1049,9 @@ impl Simulation {
             skill_damage: None,
             ..*hit
         };
-        // `PerformSecondaryRangeEffect`: `PrepareRangeTargets` takes what
-        // the battlefield shields cover out, as a splash's targets, then
-        // what the hit struck goes unless the row strikes it again
-        // (`CanMainTargetBeHit`), and the shields its splash reaches take
-        // the damage before any unit does (`PerformSecondarySplashShieldDamage`,
-        // `PerformHitAdvancedEndergyShieldEffect`).
+        // Filter out shield-covered actors, drop already-struck primary
+        // targets unless `hits_main_target` is set, and damage intersecting
+        // shields before damaging actors.
         let mut targets = self.damage_targets(&around)?;
         let shields = self.shields_in_the_way(&around, &mut targets);
         targets.retain(|target| secondary.hits_main_target || !struck.targets.contains(target));
@@ -1217,40 +1110,23 @@ impl Simulation {
                 }
             }
         }
-        // `ApplySecondaryDamageToActors`: what it struck and the life it took
-        // go to the skill's hit effects (`DispatchSecondaryDamageEvent`).
+        // Dispatch hit-effect callbacks for the secondary wave (`secondary = true`).
         let effects = self.dispatch_hit_damage(&around, (&targets, lost, true), events)?;
         struck.absorb_ends(effects);
         Ok(())
     }
 
-    /// `IDamageProvider.DispatchHitDamageEvent` after a hit: a unit's skill,
-    /// struck directly (`SkillDamageProvider`) or through its projectile
-    /// (`FightProjectile`), hands what the hit struck and the life it took in
-    /// all to the skill's hit effects, `FightSkill.DispatchHitDamageEvent`, in
-    /// the order `SkillHitEffectController` holds them: the order its unit's
-    /// providers registered them (`FightEffectMananger.RegisterMechEvent`
-    /// walks its providers after `FightEffectMananger.Sort` compares each
-    /// provider's first data source's `GetID`). An absorption equipment's
-    /// provider therefore registers after a technology's buff controller,
-    /// while an earlier lifesteal technology registers before it. Technology
-    /// switching can remove and append callbacks after that initial order. A
-    /// projectile's dispatch then raises `ISkillOwner.PerformSkillHitted`
-    /// on its owner if it dealt positive damage. Direct attacks and lasers
-    /// use `SkillDamageProvider` and skip this call. Answers the deaths and falls
-    /// the hit effects dealt.
-    /// A hit no unit's skill dealt — a turret's, a mine's, a battle skill's —
-    /// reaches no unit's skill.
+    /// Dispatches registered skill hit-effect callbacks on the owning unit's
+    /// skill in `hit_provider_order` (returning any deaths/falls caused by
+    /// follow-up hit effects).
     ///
-    /// A second damage's hit is handed to them as well, `isSecondary` set,
-    /// through `FightSkill.DispatchSecondaryDamageEvent`, with what it
-    /// struck and the life it took: a lifesteal, a wreckage recovery and a
-    /// kill explosion take it as any hit, a buff source writes on it only
-    /// when it is a second damage's own (`BuffCycleController.PerformHitEffect`
-    /// asks `ISecondaryDamageIntensifyEffectDataSource`), Electromagnetic
-    /// Cloud's, and the main skill's fire leaves none
-    /// (`FireIntensifyEffectProvider` returns). Nor does it raise
-    /// `PerformSkillHitted`, which only a projectile's own dispatch does.
+    /// For primary projectile hits (`!secondary && hit.provider == Projectile`)
+    /// that dealt positive total damage (including shield energy), resets
+    /// projectile-hit buff stacks on the owner after running skill callbacks.
+    /// Secondary hits (`secondary == true`) run wreckage recovery, lifesteal,
+    /// kill explosions, and secondary-damage buff sources only, skipping chain
+    /// hits, additional life-share damage, main-skill ground fire, shield
+    /// spawn counters, and projectile stack resets.
     pub(in crate::fight) fn dispatch_hit_damage(
         &mut self,
         hit: &DamageHit,
@@ -1314,9 +1190,8 @@ impl Simulation {
                         _ => {}
                     }
                 }
-                // FightProjectile.DispatchHitDamageEvent runs the skill's
-                // callbacks before testing damage for the owner callback.
-                // A shield can take energy even with an empty actor list.
+                // Run skill hit callbacks before checking total damage for
+                // projectile-hit stack resets (shield hits count toward `damage`).
                 if damage > 0
                     && !secondary
                     && hit.provider == Provider::Projectile
@@ -1330,21 +1205,9 @@ impl Simulation {
         }
     }
 
-    /// `FireIntensifyEffectProvider.PerformHitEffect`, a hit effect of the
-    /// main skill alone (`SkillDataModifier.AvaliableCheck` on
-    /// `mainSkillEffect`, the rows setting no `extraSkillEffect`): a first
-    /// hit, not a second damage's, leaves the unit's fire
-    /// (`GroundFireController.GetFireMech`) through `RangeItemSystem.AddItem`
-    /// under the unit's side, at the point the hit landed. A source that
-    /// `CanDisable` leaves none while the unit's technologies are disabled.
-    ///
-    /// The point is the hit's when it struck nothing, or when its lock stands
-    /// on the side of the first unit it struck. Otherwise the provider takes
-    /// the point on the shield the skill fires at
-    /// (`FightUtility.GetAttackPositionOnEnergyShield`, toward its lock, or
-    /// toward the hit's point when it holds none), or, with no shield, the
-    /// lock's own position for a skill that locks its target
-    /// (`IsLockTarget`), and the hit's point for any other.
+    /// Spawns ground fire terrain on a primary main-skill hit when the unit
+    /// has a main-fire modifier, technologies are enabled, and the aimed target
+    /// is not airborne.
     fn leave_main_fire(
         &mut self,
         skill: SkillRef,
@@ -1364,8 +1227,7 @@ impl Simulation {
         if actor.technology_disabled() {
             return Ok(());
         }
-        // `FireIntensifyEffectProvider.PerformHitEffect`: skips creating ground
-        // fire when `damageProvider.GetMainTarget()` is currently flying.
+        // Skip spawning ground fire when the aimed primary target is airborne.
         if aimed
             .and_then(|target| self.fight_actor(target))
             .is_some_and(|view| view.domain == UnitDomain::Air)
@@ -1386,14 +1248,11 @@ impl Simulation {
         )
     }
 
-    /// Where a skill's hit landed, as `SkillDamageProvider.
-    /// CalculateDamagePosition` hands it to the skill's hit effects: the hit's
-    /// point when it struck nothing, or when its lock stands on the side of
-    /// the first unit it struck. Otherwise the point on the shield the skill
-    /// fires at (`FightUtility.GetAttackPositionOnEnergyShield`, toward its
-    /// lock, or toward the hit's point when it holds none), or, with no
-    /// shield, the lock's own position for a skill that locks its target
-    /// (`IsLockTarget`), and the hit's point for any other.
+    /// Resolves the 3D impact point passed to skill hit effects: returns
+    /// `center` if no targets were struck or if `skill`'s lock is on the same
+    /// team as the first struck target; otherwise returns the shield entry
+    /// point (when targeting a shield), the lock's position (when `lock_target`
+    /// is set), or `center`.
     pub(in crate::fight) fn hit_point(
         &self,
         skill: SkillRef,
@@ -1430,14 +1289,9 @@ impl Simulation {
         }
     }
 
-    /// `LifeStealEffectProvider.PerformHitEffect`: the skill's owner, alive
-    /// and short of its maximum life, takes back the whole part of the hit's
-    /// damage times its `ILifeSteal`'s multiplier, through
-    /// `FightMech.StealLife`, [`Self::add_life`].
-    ///
-    /// A source that `CanDisable` does nothing while the owner's
-    /// technologies are disabled, which the provider reads as the hit's
-    /// `isTechnologyDisabled`.
+    /// Applies lifesteal healing to `owner_id` equal to
+    /// `floor(damage * multiplier_q32)` when lifesteal is registered for `slot`,
+    /// the owner is alive and below max life, and not disabled.
     fn steal_life(
         &mut self,
         owner_id: u64,
@@ -1460,9 +1314,7 @@ impl Simulation {
         let Some(lifesteal) = owner.placement.effects.lifesteal else {
             return Ok(());
         };
-        // SkillManager.AddHitEffect registers the source on its admitted
-        // skills: grouped extras take a main effect, and other extras ask
-        // SkillDataModifier.AvaliableCheck (extra effect or rated main effect).
+        // Check whether lifesteal's skill-scope filter admits `slot`.
         let registered = owner.skill_modifier_scope_applies(
             usize::from(slot),
             lifesteal.main_skill_effect,
@@ -1485,15 +1337,11 @@ impl Simulation {
         self.add_life(owner_id, stolen, events)
     }
 
-    /// `DamagePerformer.ProcessAdvancedEnergyShieldEffect` and the shields
-    /// `PerformRangeEffect` then strikes. Every shield of the sides the hit
-    /// strikes that does not hold the point it lands at takes its side's
-    /// units and towers it covers out of the hit; the one covering what the
-    /// hit was aimed at, when the hit strikes it, is its main shield. The main shield, and every other
-    /// `DamagePerformer.ProcessAdvancedEnergyShieldEffect`: returns immediately
-    /// when `IDamageProvider.CanCrossAdvancedEnergyShield` holds (leaving
-    /// covered actors untouched and striking no shield); otherwise removes
-    /// covered actors and returns the enemy shields the splash reaches.
+    /// Filters battlefield-shield-protected actors out of `targets` and
+    /// returns the enemy shields intersecting the hit's splash (plus the main
+    /// shield covering the aimed target if present in `targets`). Returns
+    /// immediately without modifying `targets` if `!hit.intercept_shields` or
+    /// `hit.crosses_shields`.
     pub(in crate::fight) fn shields_in_the_way(
         &self,
         hit: &DamageHit,
@@ -1517,9 +1365,8 @@ impl Simulation {
                     .is_some_and(|actor| actor.team == shield.group)
                     && self.shield_holds(shield.id, *target)
             };
-            // Only what the hit strikes can name its main shield: a
-            // Stormcaller's shell landing 38 metres short of the unit it
-            // was fired at, inside a shield, leaves that shield alone.
+            // Only an aimed target actually reached by the hit identifies the
+            // primary shield; a missed splash does not adopt a distant target's shield.
             if main.is_none()
                 && hit
                     .aimed
@@ -1545,8 +1392,8 @@ impl Simulation {
             .collect()
     }
 
-    /// Keep the damage boundary attribution through deferred death callbacks.
-    /// Never feed a terrain or a skill into native attacker accounting.
+    /// Preserves MCFR damage-cause attribution through deferred death callbacks
+    /// without polluting combat attacker accounting with terrains or skills.
     fn trace_cause(
         &mut self,
         target: FightActorRef,
@@ -1591,9 +1438,12 @@ impl Simulation {
         }
     }
 
-    /// `DamageProperty.RefreshBaseDamage` uses the level-scaled unit base
-    /// for a rate and `SkillData.GetDamage` otherwise. A target selects
-    /// `CalculateHitDamage`. A recording reads `GetNormalDamage`.
+    /// Computes effective damage for an extra skill: scales the level-scaled
+    /// unit base damage by `damage_rate` (truncating before overlays) when
+    /// `damage_rate > 0.0`, or looks up `damage_by_level` (clamping to the
+    /// last entry) with the extra skill's own corrections otherwise. Passing
+    /// `target = Some(domain)` computes hit damage; `None` computes normal
+    /// snapshot damage.
     pub(in crate::fight) fn extra_skill_damage(
         &self,
         actor: &Actor,
@@ -1603,7 +1453,7 @@ impl Simulation {
     ) -> Result<i64> {
         let rules = &extra.rules;
         if rules.damage_rate > 0.0 {
-            // Truncate before corrections. Whirlwind gets 4983 from 3560 at 1.4.
+            // Truncate Q32.32 scaled base damage before applying stat overlays.
             let unit_base = actor
                 .rules
                 .attack
@@ -1617,8 +1467,8 @@ impl Simulation {
             };
         }
 
-        // Independent skills use their own DataSet and repeat the last
-        // listed damage above its level. An empty table deals no direct hit.
+        // Independent extra skills use their own corrections and clamp above
+        // the table length; an empty table deals zero direct hit damage.
         let levels = &rules.damage_by_level;
         let base = usize::try_from(actor.placement.level - 1)
             .ok()
@@ -1636,7 +1486,7 @@ impl Simulation {
         }
     }
 
-    /// `FightSkill.GetDamage(targetActor, 0)` against a known target domain.
+    /// Computes `skill_ref`'s hit damage against a target in `domain`.
     pub(in crate::fight) fn skill_damage_against(
         &self,
         skill_ref: SkillRef,
@@ -1701,8 +1551,7 @@ impl Simulation {
         )
     }
 
-    /// An extra skill's strike: its own `DamageEffect`, dealing its own
-    /// damage, of its own slot.
+    /// Resolves a direct strike from an extra skill at its own flat slot index.
     pub(in crate::fight) fn extra_direct_effect(
         &mut self,
         skill_ref: SkillRef,
@@ -1721,9 +1570,8 @@ impl Simulation {
         )
     }
 
-    /// A blow dealing what a beam's damage effect deals: the skill's
-    /// `DamageEffect.Perform` with another amount, recorded under the slot
-    /// of the group's skill at `offset`.
+    /// Resolves a direct strike dealing an explicit `amount` under the group
+    /// slot at `offset` (e.g., control-beam direct damage).
     pub(in crate::fight) fn direct_effect_dealing(
         &mut self,
         (skill_ref, offset): (SkillRef, usize),
@@ -1735,11 +1583,9 @@ impl Simulation {
         self.blow(skill_ref, skill_slot, target, amount, None, events)
     }
 
-    /// `DamagePerformer.Perform` of a skill's `SkillDamageProvider`: the
-    /// splash is measured from what the blow struck, or from the skill's
-    /// own unit for a skill that splashes about itself
-    /// (`CalculateDamagePosition`), and a splash that diffuses grows from
-    /// there over the updates to come (`PerformDiffusionRangeEffect`).
+    /// Resolves a direct skill blow: centres splash at the shield entry point
+    /// (if blocked), the attacker (if `self_splash`), or the target; starts a
+    /// diffusing wave when configured, otherwise applies damage immediately.
     fn blow(
         &mut self,
         skill_ref: SkillRef,
@@ -1785,7 +1631,7 @@ impl Simulation {
             };
             (center_q32, self.target_height_q32(target))
         };
-        // A blow is `SkillDamageProvider`'s, of the skill that struck.
+        // Construct the direct skill hit.
         let hit = DamageHit {
             center_q32,
             center_y_q32,
@@ -1804,11 +1650,8 @@ impl Simulation {
             return self.start_diffusion(skill_ref, hit, diffusion);
         }
         let struck = self.perform_damage(hit, events)?;
-        // A block a blow fells falls after every hit the tick resolves, as a
-        // shot's does: the Crawlers of `wall-block.yaml` read three more blows
-        // between the one that fells block 5 and `building_destroyed`. It
-        // falls in its place among the tick's deaths, which the tick's end
-        // moves there together.
+        // Record deaths and building destructions in strike order; end-of-tick
+        // ordering moves them into the deferred death-cleanup phase.
         self.record_ends(struck.ends, events);
         Ok(())
     }
@@ -1839,8 +1682,7 @@ impl Simulation {
             intercept_shields: true,
             crosses_shields: false,
             splash_radius,
-            // `CalculateHitEnergyShieldDamage`: an extra skill's own damage
-            // to shields, where its technology sets one.
+            // Apply the skill's override shield damage when configured.
             shield_damage: self.skill_shield_damage(skill_ref),
             ..DamageHit::of_skill(
                 attacker,
@@ -1854,13 +1696,8 @@ impl Simulation {
         Ok(())
     }
 
-    /// `SkillDamageProvider.CalculateDamagePosition` of a skill's hit for a
-    /// shield, which it asks before anything else, a self splash included:
-    /// where the way from its target out to its owner leaves the shield
-    /// (`FightUtility.GetAttackPositionOnEnergyShieldOuter`). A splash
-    /// strikes from there, the shield its main one: the units the shield
-    /// covers are kept out, and what stands outside it within the splash is
-    /// struck. A hit without a splash is the shield's alone, wherever it is.
+    /// Computes the 3D outer surface point on `shield` along the line from
+    /// `target` toward `owner` (used as splash centre when a skill hits a shield).
     fn shield_hit_center(
         &self,
         owner: FightActorRef,
@@ -1876,9 +1713,8 @@ impl Simulation {
         ((x_q32, z_q32), y_q32)
     }
 
-    /// `DamageEffect.Perform`'s shield: the one of the target's side that
-    /// covers it, `FightSkill.IsActorProtectedByEnergyShield`, unless the
-    /// blow crosses shields or the attacker stands inside that shield too.
+    /// Returns the enemy battlefield shield protecting `target` from `actor_id`'s
+    /// main skill (unless the attack crosses shields or `actor_id` is inside it).
     pub(in crate::fight) fn blow_shield(
         &self,
         actor_id: u64,
@@ -1887,9 +1723,8 @@ impl Simulation {
         self.search_target_shield(FightActorRef::Unit(actor_id), target)
     }
 
-    /// The same for the skill `skill_ref` holds, which asks with its own
-    /// attack (`FightSkill.IsActorProtectedByEnergyShield`): an extra skill
-    /// crosses shields, and reaches one, as its own row says.
+    /// Returns the enemy battlefield shield protecting `target` from `skill_ref`
+    /// using `skill_ref`'s own range and `crosses_shields` flag.
     pub(in crate::fight) fn skill_blow_shield(
         &self,
         skill_ref: SkillRef,
@@ -1903,8 +1738,8 @@ impl Simulation {
         (!self.shield_holds(shield, skill_ref.owner)).then_some(shield)
     }
 
-    /// The same for a slot of the skill `skill_ref` holds, which reaches
-    /// with its slot's own range (`FightSkill.GetAttackRange`).
+    /// Returns the enemy battlefield shield protecting `target` from `skill_slot`
+    /// of `skill_ref`, using that slot's own effective attack range.
     pub(in crate::fight) fn slot_blow_shield(
         &self,
         skill_ref: SkillRef,
@@ -1922,7 +1757,7 @@ impl Simulation {
         (!self.shield_holds(shield, skill_ref.owner)).then_some(shield)
     }
 
-    /// How high a target stands, `FPoint` raw metres.
+    /// Target altitude in raw Q32.32 metres (0 for buildings).
     pub(in crate::fight) fn target_height_q32(&self, target: FightActorRef) -> i64 {
         match target {
             FightActorRef::Unit(id) => self
@@ -1933,11 +1768,8 @@ impl Simulation {
         }
     }
 
-    /// `DeadEffectSystem.OnActorDead` of a unit a hit killed: it queues the
-    /// unit's dead effect for the module's update, an explosion exploding
-    /// however its unit died once the unit has arrived
-    /// (`FightExplosionSkill.EnterFight`, `OnTravelFinished`), and its
-    /// `OnDead`, whose `BuffManager.OnMechDead` lets a buff it runs summon.
+    /// Queues a killed unit for end-of-tick death cleanup, dead effects, and
+    /// (if non-travelling and eligible) on-death explosion.
     pub(in crate::fight) fn on_actor_dead(&mut self, unit_id: u64) {
         self.dead_exits.push(unit_id);
         self.dead_actors.push(FightActorRef::Unit(unit_id));
@@ -1946,9 +1778,8 @@ impl Simulation {
         }
     }
 
-    /// A hit's deaths and falls, in the order it struck them, among the
-    /// tick's events: the tick's end moves every one of them, in that order,
-    /// after the rest (`DeadEffectSystem.deadActors`).
+    /// Emits `UnitDied` and `BuildingDestroyed` events in strike order (later
+    /// moved into the tick's deferred death-cleanup phase).
     pub(in crate::fight) fn record_ends(
         &self,
         ends: Vec<(FightActorRef, QVec3)>,
@@ -1973,11 +1804,8 @@ impl Simulation {
         }
     }
 
-    /// What the `blow`th blow of a laser skill's attack deals against a target
-    /// of `against`'s domain: the main skill's from its unit's numbers, and an
-    /// extra skill's with a damage rate from the unit's base damage at that
-    /// rate, corrected by what reaches the main skill, which its `DataSet`
-    /// holds too.
+    /// Computes the `blow`th ramped laser hit damage against `against` for a
+    /// main or rated extra laser skill.
     fn laser_damage_against(
         &self,
         skill_ref: SkillRef,
@@ -2035,16 +1863,13 @@ impl Simulation {
             let attacker = &self.actors[&actor_id];
             (attacker.object_ref(), attacker.placement.team)
         };
-        // A beam that splashes strikes as any other hit does, what it was
-        // aimed at and everything of the other side around it, in the order
-        // the target trees hold them: a Melting Point's beam at one Crawler
-        // reads the Crawler beside it first.
+        // Splashing lasers resolve through the standard range damage pipeline
+        // in target-tree order.
         let splash_radius = self
             .skill_attacker(skill_ref)
             .ok_or_else(|| Error::new("laser owner is absent"))?
             .splash_radius;
-        // A beam at a unit its side's shield covers strikes the shield, as a
-        // blow does: `DamageEffect.Perform`.
+        // Redirect to any enemy battlefield shield protecting `target`.
         if let Some(shield) = self.skill_blow_shield(skill_ref, target) {
             return self.beam_at_shield((skill_ref, skill_slot), target, shield, damage, events);
         }
@@ -2082,16 +1907,9 @@ impl Simulation {
             self.record_ends(struck.ends, events);
             return Ok(());
         }
-        // A laser with no splash strikes one target, so it takes the
-        // stroke without the range step. A unit it kills is recorded dead
-        // before the damage, and a block it fells falls after it: the Steel
-        // Balls of `wall-laser.yaml` read `damage` and then
-        // `building_destroyed`. A beam that took no life records no damage,
-        // as no other hit does. A blow that deals nothing strikes nothing:
-        // `DamagePerformer.PerformHitTargetEffect` returns before
-        // `FightCalculator` when it deals under 1, so `ExpSystem.
-        // OnActorHitted` never lists the beam's owner among the target's
-        // attackers.
+        // Non-splashing lasers strike a single target directly: unit death is
+        // emitted before `Damage`, building destruction after it, and hits
+        // below 1 damage are skipped without registering attacker credit.
         if damage < 1 {
             return Ok(());
         }
@@ -2141,14 +1959,9 @@ impl Simulation {
             lost += stroke.actual;
             fallen.extend(stroke.fallen.map(|position| (reached, position)));
         }
-        // The beam is its skill's `SkillDamageProvider`, which hands what it
-        // took to the skill's hit effects as any hit does.
+        // Apply skill lifesteal from the beam's dealt damage.
         self.steal_life(actor_id, skill_slot, lost, events)?;
-        // A building the beam fells is recorded at the end of the tick, as a
-        // blow's and a projectile's are: in the tower-loss fight with two
-        // lanes, the other lane's Steel Ball damages its tower between the
-        // beam that fells the first and that tower's `building_destroyed`.
-        // The tick's end moves it there, in its place among the deaths.
+        // Emit building destruction (moved into end-of-tick death ordering).
         for (reached, position) in fallen {
             events.push(event(
                 Some(reached.object_ref()),
@@ -2165,9 +1978,8 @@ impl Simulation {
     }
 }
 
-/// `PerformHitTargetEffect` on a unit, after the rates: a hit its damage
-/// reduction would leave below 1 deals 1, and any other loses the whole
-/// reduction, unless a summon's drop deals it.
+/// Applies flat damage reduction to a unit hit: clamps positive hits to at
+/// least 1, and skips reduction for `Provider::SupportUnit` drops.
 fn reduced(amount: i64, reduction: i64, provider: Provider) -> i64 {
     if amount > 0 && amount - reduction < 1 {
         1

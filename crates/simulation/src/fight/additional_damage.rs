@@ -1,25 +1,19 @@
-//! `AdditionalDamageProvider`: a technology whose unit's hits take a share
-//! of each target's life besides.
+//! Percentage-of-remaining-life bonus hit effect.
 //!
-//! An `AdditionalDamageTech` answers `IAdditionalDamage` with
-//! `GetReduceLifeRate`, Ionization's 0.5. Its provider, a
-//! `SingleEffectProvider`, is a hit effect of the skills its row reaches
-//! (`IHitEffectPerformer.PerformHitEffect`): after a first hit, not a second
-//! damage's, each target it struck that still lives is handed, through
-//! `FightActor.OnHitted`, a hit of that rate times the life it has left, the
-//! `FPoint` product's whole part, from no object and under its unit's side.
-//! `OnHitted` neither raises it by the target's rate on damage taken nor
-//! takes its reduction off it: a unit's own shield takes it first, and the
-//! rest comes off its life. A source that `CanDisable` takes nothing while
-//! its unit's technologies are disabled. `docs/rules/technology_effects.md`
-//! states the rule.
+//! After a first hit (not a secondary damage hit) from any skill covered by
+//! the technology, each surviving struck target receives an unattributed hit
+//! from the unit's side equal to the integer part of the Q32.32 product of
+//! `rate_q32` and the target's remaining life. This follow-up hit bypasses
+//! damage-taken amplification and flat damage reduction: the target's own
+//! shield absorbs it first, and any remainder reduces life directly. If the
+//! source can be disabled, nothing triggers while the unit's technologies are
+//! disabled.
 
 use super::*;
 
 impl Simulation {
-    /// `AdditionalDamageProvider.PerformHitEffect` of the hit the unit's
-    /// skill at `slot` dealt to `targets`. Answers the deaths and falls it
-    /// dealt.
+    /// Applies the remaining-life bonus hit effect for `owner`'s skill at
+    /// `slot` against `targets`, returning any resulting deaths and falls.
     pub(in crate::fight) fn take_life_share(
         &mut self,
         owner: u64,
@@ -61,8 +55,8 @@ impl Simulation {
             let amount = q32_mul(life << 32, source.rate_q32) >> 32;
             let stroke = match target {
                 FightActorRef::Unit(id) => {
-                    // This OnHitted raises no hit event, so the live-game recorder's
-                    // last-damage attribution still names the preceding hit.
+                    // Raises no hit event, so last-damage attribution still
+                    // names the preceding hit.
                     self.land(id, None, (amount, amount, false), events)?
                 }
                 FightActorRef::Building(_) => self.strike_target(
@@ -74,9 +68,8 @@ impl Simulation {
                     events,
                 )?,
             };
-            // `OnHitted` raises no hit event: nothing counts or records the
-            // damage beyond the life it took. Half a unit's life left never
-            // empties it.
+            // Direct life deduction raises no hit event: nothing counts or
+            // records the damage beyond the life it removed.
             let id = match target {
                 FightActorRef::Unit(id) | FightActorRef::Building(id) => id,
             };

@@ -1,25 +1,25 @@
-//! `BuildingCollideController`: ground units crush lower-priority crystals.
+//! Neutral map crystal collision checks: ground units crush lower-priority crystals.
 
 use super::*;
 use crate::data::Index;
 
 const MAX_DEPTH: u8 = 7;
 
-/// `BuildingFunctionController`'s tree and `BuildingCollideController`'s delays.
+/// Quadtrees and per-crystal recheck delays for neutral map crystals.
 pub(in crate::fight) struct BuildingCollisions {
     tree: FightQuadtree<usize>,
     pub(super) damage_tree: FightQuadtree<usize>,
     delays: BTreeMap<usize, i32>,
-    /// Neutral crystals have no recorded identity, but their `OnDead` still
-    /// runs in the next `DeadEffectSystem` update and holds its finish gate.
+    /// Neutral crystals have no recorded identity, but their death cleanup
+    /// still runs in the next dead-effect step and holds its finish gate.
     pub(in crate::fight) pending: Vec<usize>,
 }
 
 impl BuildingCollisions {
     pub(in crate::fight) fn new(crystals: &[MapCrystal]) -> Self {
-        // BuildingSystem.Preprocess populates this tree during BattleSystem.Init,
-        // before the teams create towers and constructions. OnFightStart syncs
-        // that map tree; later BuildingSystem.AddBuilding only appends its list.
+        // Populate the spatial trees from initial map crystals before teams
+        // create towers and constructions; dynamically added buildings are not
+        // inserted into this map-crystal tree.
         let mut tree = FightQuadtree::with_max_depth(MAX_DEPTH);
         let mut damage_tree = FightQuadtree::with_max_depth(MAX_DEPTH);
         for (index, crystal) in crystals.iter().enumerate() {
@@ -29,8 +29,7 @@ impl BuildingCollisions {
                 min_z: crystal.z_q32 - crystal.radius_q32,
                 max_z: crystal.z_q32 + crystal.radius_q32,
             };
-            // BuildingFunctionController.IsBuildingInCheckRange excludes
-            // out-of-bound map decorations before the tree is populated.
+            // Exclude out-of-bounds map decorations before populating the tree.
             if tree.root.rect.contains(range) {
                 tree.insert_range(index, range);
                 if crystal.strength > 0 {
@@ -48,7 +47,7 @@ impl BuildingCollisions {
 }
 
 impl Simulation {
-    /// `BuildingCollideController.Update`, after `DeadEffectSystem`.
+    /// Steps neutral crystal collision checks after the dead-effect phase.
     pub(in crate::fight) fn step_building_collisions(&mut self) {
         for delay in self.building_collisions.delays.values_mut() {
             *delay = delay.saturating_sub(1);
@@ -65,7 +64,7 @@ impl Simulation {
         }
     }
 
-    /// `BuildingCollideController.Check` for one nonempty crystal node.
+    /// Checks one nonempty crystal quadtree node for ground-unit collisions.
     fn check_building_collisions_node(
         &mut self,
         rect: TargetActorRect,
@@ -132,8 +131,8 @@ impl Simulation {
         }
     }
 
-    /// `BuildingCollideController.IsMechMoveIntoBuilding`, including its next
-    /// check bound from the distance and the greater of nominal/current speed.
+    /// Tests whether unit `id` moves into a crystal, updating the next-check
+    /// delay bound from edge distance and the greater of nominal or current speed.
     fn is_mech_move_into_building(
         &self,
         id: u64,
@@ -175,8 +174,9 @@ impl Simulation {
         false
     }
 
-    /// `FightCrystal.OnDead` removes the neutral crystal from `BuildingSystem`
-    /// and deactivates its RVO controller; it emits no recorded building event.
+    /// Finalizes pending neutral crystal deaths by removing them from the
+    /// spatial trees and deactivating their RVO obstacles; emits no recorded
+    /// building event.
     pub(in crate::fight) fn finish_crystal_deaths(&mut self) {
         for index in std::mem::take(&mut self.building_collisions.pending) {
             self.rvo.map_crystals[index].destroyed = true;

@@ -37,47 +37,41 @@ impl TryFrom<f64> for CollisionRadius {
 pub(crate) struct UnitConfig {
     pub(crate) type_name: String,
     pub(crate) unit_type_id: u32,
-    /// `MechData.mainSkillID`: its main skill's ID, which orders it among the
-    /// unit's skills (`SkillManager.SortSkills`).
+    /// Main skill identifier, used to order the main skill among the unit's
+    /// active skills.
     pub(crate) main_skill: i32,
     pub(crate) formation: FormationConfig,
     pub(crate) domain: UnitDomain,
-    /// `MechData.mechType`, a `UnitType`.
+    /// Unit size classification.
     pub(crate) size: UnitSize,
     pub(crate) max_life: i64,
     collision_radius: CollisionRadius,
     pub(crate) move_speed: f64,
     pub(crate) rotate_speed: f64,
     pub(crate) has_body: bool,
-    /// `FightMech.isFreeMove`, which `MechData.PreProcess` sets for a few
-    /// ids: such a unit moves at its full speed whichever way it faces.
+    /// When `true`, the unit moves at full speed regardless of facing direction.
     pub(crate) free_move: bool,
     pub(crate) independent_aim: Option<bool>,
-    /// `MechData.isEnableMechSearchTarget`: the unit runs a
-    /// `MechSearchTargetController` of its own, whose lock its motion follows
-    /// and no skill hands it.
+    /// When `true`, the unit runs an independent unit-level target search that
+    /// drives movement separately from individual skills.
     pub(crate) mech_search: bool,
     pub(crate) rvo: RvoConfig,
-    /// `UndergroundMoveAbility`, which `MoveAbility.Create` makes for a unit
-    /// whose `moveType` is `Underground`: it burrows to move and surfaces to
-    /// attack.
+    /// Underground movement parameters for units that burrow to move and
+    /// surface to attack.
     pub(crate) underground: Option<UndergroundConfig>,
     pub(crate) attack: AttackConfig,
-    /// The skill each extra weapon technology the unit may research adds
-    /// beside its main skill (`ExtraWeaponTech`, `ExtraSkillSystem.AddMech`),
-    /// where its shape is one this file can state.
+    /// Extra weapon skills unlocked by unit technologies alongside the main
+    /// skill.
     pub(crate) extra_weapons: Vec<ExtraWeaponConfig>,
-    /// A main skill that is an explosion (`FightExplosionSkill`): the unit's
-    /// blow is its own death, and its death strikes about it.
+    /// Explosion parameters when the main skill destroys its owner and deals
+    /// area damage on death.
     pub(crate) explosion: Option<ExplosionConfig>,
 }
 
-/// A support skill's production line (`SupportUnitCreator`): the unit it
-/// makes at its owner's level (`DynamicMechLevel.Parent`), how many batches
-/// and how many alive at once (none for no bound), how many a batch makes and
-/// the seconds between two, the seconds each takes to appear (`productTime`),
-/// and the offsets, metres right and forward of what `frame` names, each make
-/// stands at.
+/// Production-line parameters for a support skill: spawned unit type, level
+/// inheritance, batch and concurrent-alive caps (0 for unbounded), units per
+/// batch, spawn interval in seconds, appear delay in seconds, coordinate frame,
+/// and right/forward spawn offsets in metres.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct TechnologyProduction {
     pub(crate) unit_type_id: u32,
@@ -91,14 +85,14 @@ pub(crate) struct TechnologyProduction {
     pub(crate) offsets: Vec<ProductionOffset>,
 }
 
-/// `DynamicMechLevel`: the level a make takes.
+/// Level inheritance rule for units spawned by a production line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ProductionLevel {
     Parent,
 }
 
-/// `SupportUnitPositionSpace`: what a make's offset turns with, its owner's
-/// root or its owner's body.
+/// Coordinate frame rotating a production line's spawn offsets: either the
+/// owner's root facing or its turret/body facing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ProductionFrame {
     Parent,
@@ -111,126 +105,231 @@ pub(crate) struct ProductionOffset {
     pub(crate) y: f64,
 }
 
-/// An `ExtraWeaponTechnologyData` row and the skill its `skillID` names.
+/// Extra weapon technology configuration and its associated skill definition.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ExtraWeaponConfig {
     pub(crate) technology: i32,
     pub(crate) skill: i32,
-    /// `ExtraWeaponTechnologyData.useMainSkillRange`: the skill reaches as far
-    /// as the unit's main skill does (`FightSkill.GetAttackRange`).
+    /// When `true`, this skill inherits the unit's main skill attack range.
     pub(crate) use_main_skill_range: bool,
-    /// `SkillData.damage`: a skill with no damage rate deals its own, one
-    /// entry for each unit level.
+    /// Per-level flat damage table used when `damage_rate` is zero.
     pub(crate) damage_by_level: Vec<i64>,
-    /// `SkillData.damageRate`: a skill with one deals that share of its
-    /// unit's base damage at its level.
+    /// Fraction of the unit's level-scaled base damage dealt when positive.
     pub(crate) damage_rate: f64,
-    /// `SkillData.ignoreEquipmentEffect`: no equipment writes onto the
-    /// skill (`SkillDataModifier.AvaliableCheck`).
+    /// When `true`, equipment skill modifiers do not apply to this skill.
     pub(crate) ignore_equipment: bool,
-    /// `SkillData.isLoadingType` on a skill whose magazine is never reloaded:
-    /// its projectiles spend its unit's pooled rounds, as the main skill's do
-    /// (`AmmoSkillPool.CollectPoolSkills`).
+    /// When `true` on a non-reloading skill, projectiles draw from the unit's
+    /// shared ammunition pool alongside the main skill.
     pub(crate) loading_type: bool,
-    /// `ExtraWeaponTechnologyData.energyShieldDamage`, where it is not
-    /// negative: what its hit deals a shield it strikes, in place of the
-    /// hit's damage (`ExtraWeaponTech.ChangeHitEnergyShieldDamage`).
+    /// Explicit damage dealt to energy shields when non-negative, overriding
+    /// normal hit damage against shields.
     pub(crate) shield_damage: Option<i64>,
-    /// The fire its hit leaves, for a row whose `rangeItemType` is a fire.
+    /// Ground fire left on impact, if this skill produces fire terrain.
     pub(crate) fire: Option<ExtraWeaponFire>,
-    /// The oil its hit leaves, for a row whose `rangeItemType` is an oil.
+    /// Oil terrain left on impact, if this skill produces oil terrain.
     pub(crate) oil: Option<ExtraWeaponOil>,
-    /// The fog its hit leaves, for a row whose `rangeItemType` is a fog.
+    /// Fog terrain left on impact, if this skill produces fog terrain.
     pub(crate) fog: Option<ExtraWeaponFog>,
-    /// The `buffDatas` row its `buffID` names: the buff its hit writes on
-    /// what it struck, and its oil on what stands in it.
-    pub(crate) buff: Option<BuffConfig>,
-    /// A support skill's production line: the skill starts as a batch is
-    /// due, and lets the line make it.
+    /// Buff written on struck targets (or standing oil targets).
+    pub(crate) buff: Option<BuffSpec>,
+    /// Production line gated by this support skill when a batch is due.
     pub(crate) production: Option<TechnologyProduction>,
-    /// A permanent preemptive skill: locked until its condition holds, then
-    /// in the main skill's place.
+    /// Permanent preemptive skill that replaces the main skill once its
+    /// activation condition holds.
     pub(crate) preemptive: Option<PermanentPreemptive>,
-    /// A rocket punch (`FightRocketPunchSkill`): a preemptive skill that
-    /// starts only while its unit's life is low enough for the punch it is
-    /// at.
+    /// Preemptive low-life triggered strike skill with per-trigger life
+    /// thresholds.
     pub(crate) rocket_punch: Option<RocketPunch>,
-    /// An explosion skill: the effect its unit's death has.
+    /// Explosion parameters triggered when the unit dies.
     pub(crate) explosion: Option<ExplosionConfig>,
     pub(crate) attack: AttackConfig,
 }
 
-/// `SkillData.isPreemptivePermanent`: the skill activates once its condition
-/// holds. Of `permanentPreemptiveActiveConditionType` life, once its unit's
-/// life is no more than `life_below` of its maximum, writing its buff on the
-/// unit; of `AmmoEmpty`, once its unit's ammunition runs out.
+/// Activation condition for a permanent preemptive skill: either life falling
+/// to or below `life_below` of maximum (optionally applying `buff`), or
+/// depleting the unit's pooled ammunition (`ammo_empty`).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct PermanentPreemptive {
     pub(crate) life_below: Option<f64>,
-    pub(crate) buff: Option<BuffConfig>,
+    pub(crate) buff: Option<BuffSpec>,
     pub(crate) ammo_empty: Option<AmmoEmpty>,
 }
 
-/// A permanent preemptive skill of `AmmoEmpty`: the seconds it waits to take
-/// over once active (`permanentPreemptiveActiveConditionParamFloat`), and the
-/// extra skills it locks then (`permanentPreemptiveIncompatibleSkillID`).
+/// Ammunition-depletion transition parameters for a permanent preemptive
+/// skill: takeover delay in seconds and extra skill IDs locked upon activation.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct AmmoEmpty {
     pub(crate) transition: f64,
     pub(crate) incompatible: Vec<i32>,
 }
 
-/// A `buffDatas` row a technology's skill writes: a permanent preemptive
-/// skill's `permanentPreemptiveActiveBuffID`, an extra weapon's `buffID`.
-#[derive(Debug, Clone, PartialEq)]
+/// Shared core buff specification embedded by unit/technology buff configs,
+/// buff sources, skill buffs, missile buffs, and runtime buff applications.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[allow(
     clippy::struct_excessive_bools,
-    reason = "the buff row's flags are independent fields"
+    reason = "buff row flags are independent booleans"
 )]
-pub(crate) struct BuffConfig {
+pub(crate) struct BuffSpec {
     pub(crate) id: u32,
-    /// Seconds.
-    pub(crate) duration: f64,
-    /// `stepTime`, seconds.
-    pub(crate) step_time: f64,
     pub(crate) divide: i32,
     pub(crate) additive: bool,
+    /// Duration in Q32.32 seconds (or zero when tick-resolved separately).
+    pub(crate) duration_q32: i64,
+    /// Periodic step interval in Q32.32 seconds.
+    pub(crate) step_q32: i64,
+    /// Whether invincibility blocks this buff.
     pub(crate) debuff: bool,
+    /// While active, blocks debuffs on the unit.
     pub(crate) invincible: bool,
-    /// `speedChangeValue`, whole metres a second.
+    /// While active, disables the unit's technologies.
+    pub(crate) disables_technology: bool,
+    /// While active, suppresses repair and lifesteal healing.
+    pub(crate) disables_recover: bool,
+    /// Clears this self-applied buff when the unit's technologies are disabled.
+    pub(crate) clears_when_technologies_disabled: bool,
+    /// Flat move speed adjustment, in whole metres per second.
     pub(crate) move_speed_value: i64,
-    /// `speedChangeRate`, an `FPoint` raw rate.
+    /// Move speed multiplier rate in Q32.32.
     pub(crate) move_speed_rate: i64,
-    /// `amplifyDamageRate`, an `FPoint` raw rate on the damage the unit
-    /// takes.
+    /// Outgoing damage multiplier rate in Q32.32.
+    pub(crate) damage_rate: i64,
+    /// Incoming damage amplification rate in Q32.32.
     pub(crate) amplify_damage_rate: i64,
-    /// `attackRangeChangeValue`, whole metres on the main skill's range.
+    /// Flat main-weapon range adjustment, in whole metres.
     pub(crate) attack_range_value: i64,
-    /// `currentLifeDisposableChangeRate`, an `FPoint` raw rate of the unit's
-    /// life, taken once as the buff is written.
-    pub(crate) current_life_rate: i64,
-    /// `disableTechnology`: while it runs, the unit's technologies are off.
-    pub(crate) disable_technology: bool,
-    /// `attackRangeChangeRate`, an `FPoint` raw rate on the main skill's range.
+    /// Main-weapon range multiplier rate in Q32.32.
     pub(crate) attack_range_rate: i64,
-    /// `extraAttackRangeChangeRate`, an `FPoint` raw rate on extra skills' range.
+    /// Extra-weapon range multiplier rate in Q32.32.
     pub(crate) extra_attack_range_rate: i64,
+    /// Periodic life change rate as a Q32.32 fraction of max life per step.
+    pub(crate) life_change_rate: i64,
+    /// One-shot life change rate as a Q32.32 fraction of current life on apply.
+    pub(crate) current_life_rate: i64,
+    /// Maximum life multiplier rate in Q32.32 written to the unit channel.
+    pub(crate) max_life_rate: i64,
 }
 
-/// An `ExplosionSkillData` as `IDeadExplosive`: its unit's death deals what
-/// `damage` names times `damage_multiplier`, within the skill's splash, and
-/// may leave a fire.
+impl BuffSpec {
+    /// Builds a [`BuffSpec`] from a catalog unit/technology buff config.
+    pub(crate) fn from_catalog_config(src: &bc::BuffConfig) -> Self {
+        Self {
+            id: src.id,
+            divide: src.divide,
+            additive: src.additive,
+            duration_q32: metres_q32(src.duration),
+            step_q32: metres_q32(src.step_time),
+            debuff: src.debuff,
+            invincible: src.invincible,
+            disables_technology: src.disable_technology,
+            move_speed_value: src.move_speed_value,
+            move_speed_rate: src.move_speed_rate,
+            amplify_damage_rate: src.amplify_damage_rate,
+            attack_range_value: src.attack_range_value,
+            attack_range_rate: src.attack_range_rate,
+            extra_attack_range_rate: src.extra_attack_range_rate,
+            current_life_rate: src.current_life_rate,
+            ..Self::default()
+        }
+    }
+
+    /// Builds a [`BuffSpec`] from a catalog equipment/technology buff block.
+    pub(crate) fn from_buff_block(buff: &bc::BuffBlock) -> Self {
+        Self {
+            id: buff.id,
+            divide: buff.divide,
+            additive: buff.additive,
+            duration_q32: buff.duration,
+            step_q32: buff.step_time,
+            debuff: buff.debuff,
+            invincible: buff.invincible,
+            disables_technology: buff.disable_technology,
+            disables_recover: buff.disable_recover,
+            clears_when_technologies_disabled: buff.clear_when_technologies_disabled,
+            move_speed_rate: buff.speed_rate,
+            damage_rate: buff.damage_rate,
+            amplify_damage_rate: buff.amplify_damage_rate,
+            attack_range_value: buff.attack_range_value,
+            attack_range_rate: buff.attack_range_rate,
+            extra_attack_range_rate: buff.extra_attack_range_rate,
+            life_change_rate: buff.life_change_rate,
+            max_life_rate: buff.max_life_rate,
+            ..Self::default()
+        }
+    }
+
+    /// Builds a [`BuffSpec`] from a catalog commander-skill buff row.
+    pub(crate) fn from_skill_buff_row(row: &bc::SkillBuffRow) -> Self {
+        Self {
+            id: row.id,
+            divide: row.divide,
+            additive: row.additive,
+            duration_q32: row.duration,
+            step_q32: row.step_time,
+            debuff: row.debuff,
+            invincible: row.invincible,
+            disables_technology: row.disable_technology,
+            move_speed_rate: row.move_speed_rate,
+            amplify_damage_rate: row.amplify_damage_rate,
+            attack_range_rate: row.attack_range_rate,
+            extra_attack_range_rate: row.extra_attack_range_rate,
+            life_change_rate: row.life_change_rate,
+            ..Self::default()
+        }
+    }
+
+    /// Builds a [`BuffSpec`] from a catalog missile contraption buff row.
+    pub(crate) fn from_missile_buff_row(row: &bc::MissileBuffRow) -> Self {
+        Self {
+            id: row.id,
+            divide: row.divide,
+            additive: row.additive,
+            duration_q32: row.duration,
+            debuff: row.debuff,
+            move_speed_rate: row.move_speed_rate,
+            ..Self::default()
+        }
+    }
+
+    /// Builds a [`BuffSpec`] from a tower destruction buff row.
+    pub(crate) fn from_destroyed_buff(id: u32, row: &bc::DestroyedBuff) -> Self {
+        Self {
+            id,
+            divide: row.buff_divide,
+            additive: row.additive,
+            debuff: row.debuff,
+            clears_when_technologies_disabled: row.clear_when_technologies_disabled,
+            move_speed_rate: row.move_speed_rate,
+            damage_rate: row.damage_rate,
+            amplify_damage_rate: row.amplify_damage_rate,
+            ..Self::default()
+        }
+    }
+
+    /// Whether any represented stat/life modifier on this buff is negative.
+    pub(crate) const fn harmful(&self) -> bool {
+        self.life_change_rate < 0
+            || self.move_speed_rate < 0
+            || self.amplify_damage_rate > 0
+            || self.attack_range_value < 0
+            || self.attack_range_rate < 0
+            || self.extra_attack_range_rate < 0
+    }
+}
+
+/// Death-explosion parameters: deals `damage` scaled by `damage_multiplier`
+/// within the skill's splash radius, optionally hitting allies and leaving fire.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ExplosionConfig {
     pub(crate) damage: ExplosionDamage,
     pub(crate) damage_multiplier: f64,
-    /// `enableFriendlyFire`: the explosion strikes its own side too.
+    /// When `true`, the explosion damages friendly units as well as enemies.
     pub(crate) friendly_fire: bool,
     pub(crate) dead_fire: Option<DeadFire>,
 }
 
-/// `ExplosiveDamageCondition`: the skill's attack damage, its unit's maximum
-/// life, or the life its unit had before it took its own.
+/// Base quantity scaled by an explosion's damage multiplier: skill attack
+/// damage, unit maximum life, or the unit's current life prior to self-destruction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ExplosionDamage {
     Attack,
@@ -238,65 +337,60 @@ pub(crate) enum ExplosionDamage {
     CurrentLife,
 }
 
-/// `deadRangeItemLifeTime` in seconds and `deadRangeItemRange` in metres.
+/// Ground fire left on death: burn duration in seconds and radius in metres.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct DeadFire {
     pub(crate) life_time: f64,
     pub(crate) radius: f64,
 }
 
-/// `ExtraWeaponTechnologyData.fireLifeTime`: how long the fire its hit leaves
-/// burns, in seconds.
+/// Per-level burn duration (in seconds) of ground fire left by an extra weapon hit.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ExtraWeaponFire {
     pub(crate) life_time: Vec<f64>,
 }
 
-/// What `ExtraWeaponTech` answers `IRangeItemProvider` and `IFireProvider`
-/// with for an oil: `fireLifeTime`, how long the oil burns once a fire
-/// reaches it, in seconds. It stands as wide as its skill splashes, for no
-/// set time, and one round.
+/// Oil terrain left by an extra weapon hit: per-level burn duration in seconds
+/// once ignited. Its radius matches the skill's splash radius and it persists
+/// for one round with no fixed combat timer.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ExtraWeaponOil {
     pub(crate) fire_life_time: Vec<f64>,
 }
 
-/// `RocketPunchSkillData`'s `lifePercentCondition0` and `1`, the shares of
-/// its maximum the unit's life must be at or below for the first punch and
-/// the second, and `triggerCount`, the punches a fight allows.
+/// Trigger thresholds (fractions of max life) and maximum trigger count per
+/// round for a low-life preemptive strike skill.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct RocketPunch {
     pub(crate) life_conditions: Vec<f64>,
     pub(crate) trigger_count: u32,
 }
 
-/// What `ExtraWeaponTech` answers `IFogProvider` with for a fog:
-/// `fogAttackRangeChangeRate`, the rate on attack range it writes on every
-/// ranged skill of a unit standing in it. It stands as wide as its skill
-/// splashes, for no set time, and one round.
+/// Fog terrain left by an extra weapon hit: attack-range rate applied to
+/// ranged skills of units inside the fog. Its radius matches the skill's
+/// splash radius and it persists for one round with no fixed combat timer.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ExtraWeaponFog {
     pub(crate) attack_range_rate: f64,
 }
 
 impl ExtraWeaponFog {
-    /// The rate as the row holds it, `FPoint` raw.
+    /// Returns the attack-range rate quantized to raw Q32.32.
     pub(crate) fn attack_range_rate_q32(&self) -> i64 {
         readable_q32(self.attack_range_rate)
     }
 }
 
-/// The four numbers `UndergroundMoveAbility`'s constructor reads from the
-/// unit's `MechData`, in seconds and metres.
+/// Underground movement timing (in seconds) and range (in metres).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct UndergroundConfig {
-    /// `moveAbilityEnterTime`: how long burrowing takes.
+    /// Duration to burrow underground, in seconds.
     pub(crate) enter: f64,
-    /// `moveAbilityExitTime`: how long surfacing takes.
+    /// Duration to surface, in seconds.
     pub(crate) exit: f64,
-    /// `moveAbilityExitKeepEffectTime`: how long into surfacing it stays hidden.
+    /// Duration into surfacing during which the unit remains hidden, in seconds.
     pub(crate) exit_keep: f64,
-    /// `underGroundExitRange`: the attack range it is given underground.
+    /// Attack-range threshold used while underground to trigger surfacing, in metres.
     pub(crate) attack_range: f64,
 }
 
@@ -401,8 +495,8 @@ pub(crate) use mechcore_document::targets::UnitSize;
     reason = "the skill row's flags are independent fields"
 )]
 pub(crate) struct AttackConfig {
-    /// `IProjectileDataSource.GetAttackStrength`, resolved from a positive
-    /// skill override or its owner's data. Non-projectile skills leave zero.
+    /// Projectile interception resistance strength (zero for non-projectile
+    /// skills).
     pub(crate) projectile_strength: i32,
     pub(crate) base_damage: i64,
     pub(crate) min_range: f64,
@@ -413,44 +507,36 @@ pub(crate) struct AttackConfig {
     pub(crate) quick_switch_target: bool,
     pub(crate) timing: AttackTiming,
     pub(crate) splash_radius: f64,
-    /// `ProjectileSkillData.damageType` is `EDamageType.Fire`: a hit sets
-    /// alight the oil its splash reaches
-    /// (`DamagePerformer.PerformHitTargetsEffect`).
+    /// When `true`, hits deal fire damage and ignite oil terrain within splash
+    /// radius.
     pub(crate) fire_damage: bool,
     pub(crate) weapons: WeaponTopology,
-    /// `SkillData.isMeleeAttack` of the main skill. The fight's melee
-    /// branches read it, and `UnitUtility.IsEffectTarget` answers the Melee
-    /// and Ranged targeting categories from it.
+    /// Whether this skill is a melee attack (also determines melee vs. ranged
+    /// targeting category membership).
     pub(crate) melee: bool,
-    /// `SkillData.canCrossAdvancedShield` of the main skill: its hits pass
-    /// every battlefield shield, as a Crawler's and a Rhino's do.
+    /// When `true`, hits pass through battlefield shields instead of being
+    /// intercepted by them.
     pub(crate) crosses_shields: bool,
-    /// `SkillData.extraShieldAttackRange`, metres: how much further than its
-    /// range a skill that does not cross shields reaches one
-    /// (`FightSkill.IsInAttackRange` with `useExtraRange`), both as it asks
-    /// whether a shield stands in its way and as it fires at it.
+    /// Additional attack range (in metres) against shields for skills that do
+    /// not cross shields, used for both shield-blocking checks and firing.
     pub(crate) extra_shield_range: f64,
-    /// `SkillData.useDefaultRotationSearchTarget` of the main skill: its
-    /// searches are scored from each weapon's default rotation.
+    /// When `true`, target search scores candidates relative to each weapon's
+    /// default rest rotation.
     pub(crate) default_rotation_search: bool,
-    /// `SkillData.useSelfSplash`: the splash is measured from the skill's
-    /// own unit rather than from what it struck.
+    /// When `true`, splash radius is centred on the attacking unit rather than
+    /// the impact point.
     pub(crate) self_splash: bool,
-    /// `SkillData.isDiffusion`: the splash grows from where it lands a step
-    /// at a time.
+    /// Expanding splash wave parameters, if the splash grows outward in steps.
     pub(crate) diffusion: Option<Diffusion>,
-    /// `SkillData.sideArmSearchRange` and `sideArmFireDelay`, for a skill
-    /// whose weapons are a side arm.
+    /// Side-arm targeting and delay parameters for side-arm weapon skills.
     pub(crate) side_arm: Option<SideArm>,
     pub(crate) path: AttackPath,
-    /// A skill that fires from a magazine: `SkillData.isLoadingType`, which a
-    /// turret's is and no unit this build places reads.
+    /// Magazine capacity and reload time for magazine-fed skills.
     pub(crate) magazine: Option<Magazine>,
 }
 
-/// `SkillData.diffusionInteval` and `diffusionSpeed`: every `interval`
-/// seconds the splash reaches `speed` metres further, until it reaches the
-/// skill's whole splash.
+/// Expanding splash parameters: every `interval` seconds the splash radius
+/// grows by `speed` metres until reaching the skill's full splash radius.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Diffusion {
     pub(crate) interval: f64,
@@ -464,9 +550,9 @@ impl Diffusion {
     }
 }
 
-/// A side arm's `SkillData.sideArmSearchRange`, how far from the main
-/// skill's lock it takes a target of its own, and `sideArmFireDelay`, how
-/// long after the main skill begins a blow it may begin its own.
+/// Side-arm parameters: maximum search radius around the main skill's locked
+/// target (metres) and firing delay after the main skill starts an attack
+/// (seconds).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct SideArm {
     pub(crate) search_range: f64,
@@ -483,8 +569,8 @@ impl SideArm {
     }
 }
 
-/// `SkillData.loadingCapacity` and `reloadingTime`: the rounds a skill fires
-/// before `SkillReloadingState` takes it, and how long that state lasts.
+/// Magazine parameters: rounds fired before reloading and reload duration in
+/// seconds.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Magazine {
     pub(crate) capacity: u32,
@@ -519,31 +605,24 @@ pub(crate) use mechcore_document::build_catalog::WeaponMode;
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct WeaponTopology {
     pub(crate) mode: WeaponMode,
-    /// Each weapon's own index in the build, in the order the skill lists
-    /// them. A weapon is fired by its position in this list and named by
-    /// its index: a Hound's one weapon is index 2.
+    /// Pack-defined weapon indices in firing order.
     pub(crate) indices: Vec<i32>,
     pub(crate) per_skill: u32,
     pub(crate) fusillade: Option<bool>,
     pub(crate) allow_same_target: Option<bool>,
     pub(crate) rotation_speed: Option<f64>,
-    /// `FightWeapon`'s constructor gives each weapon of the unit whose data
-    /// is 27 a transform of its own, `RotateType.Fixed` and parented to the
-    /// unit's: it stands where the unit stands and turns only when told to
-    /// take the unit's rotation.
+    /// When `true`, each weapon has a fixed transform parented to the unit and
+    /// updates its rotation only when explicitly synced to the unit's facing.
     pub(crate) fixed_to_body: bool,
-    /// Each weapon's `WeaponData.defaultAngle` and how far it may turn from
-    /// it, `rotateAngleLeft` and `rotateAngleRight`, in the order of
-    /// `indices`; absent for a unit whose every weapon turns freely from the
-    /// unit's own rotation.
+    /// Per-weapon default rest angle and left/right traversal limits in the
+    /// order of `indices`; `None` when all weapons rotate freely.
     pub(crate) arcs: Option<Vec<WeaponArc>>,
-    /// The skill's `weaponMountNode`: a weapon with an arc turns about the
-    /// mech body, the turret, where it is `MechBody`, and about the unit's
-    /// root otherwise.
+    /// Mount reference frame for weapon arcs: the unit body/turret when
+    /// [`WeaponMount::MechBody`], or the unit root otherwise.
     pub(crate) mount: WeaponMount,
 }
 
-/// `WeaponMountNode`.
+/// Reference frame on which a skill's weapons are mounted.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum WeaponMount {
     #[default]
@@ -577,14 +656,13 @@ pub(crate) enum AttackPath {
         max_life: i64,
     },
     Direct,
-    /// `SuicideEffect`: the blow takes its own unit's life.
+    /// Self-destruction attack that kills the attacking unit when it fires.
     Suicide,
-    /// `FightSupportSkill`: a preemptive skill whose blow does nothing; its
-    /// production line makes its units.
+    /// Preemptive support skill whose attack gates a production line without
+    /// dealing direct damage.
     Support,
-    /// `FightAroundSkill`, a preemptive skill that starts only where
-    /// `target_count` enemies stand within `select_radius` metres of its unit
-    /// (`IAroundAttackSkillData`), and strikes about the unit.
+    /// Preemptive area attack that triggers once at least `target_count`
+    /// enemies stand within `select_radius` metres of the unit.
     Around {
         select_radius: f64,
         target_count: u32,
@@ -595,15 +673,12 @@ pub(crate) enum AttackPath {
     ControlBeam {
         warmup_attack_count: u32,
         warmup_damage_multiplier: f64,
-        /// The buffs a unit it turns keeps: `TeamTranslationSystem.ignoredBuffs`,
-        /// the `BuffGroup` the common parameter `hacker_cannot_clear_bufflist`
-        /// names.
+        /// Buff IDs preserved on a unit when team-conversion clears its buffs.
         keeps_buffs: Vec<u32>,
     },
-    /// `FightSweepSkill`: a strip of `length` by `width` metres swept across
-    /// the target, `damage_times` strikes `damage_interval` apart after
-    /// `damage_delay`; `hit_caps` is `unitRadiusList` beside
-    /// `maxDamageTimesList`.
+    /// Sweeping area attack: a `length` by `width` metre strip swept across the
+    /// target for `damage_times` hits spaced `damage_interval` seconds apart
+    /// after `damage_delay`, with per-target-radius hit caps in `hit_caps`.
     Sweep {
         perpendicular: bool,
         length: u32,
@@ -616,7 +691,7 @@ pub(crate) enum AttackPath {
     },
 }
 
-/// One entry of a sweep's `unitRadiusList` with its `maxDamageTimesList`.
+/// Maximum sweep hits allowed against a target of the given radius threshold.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct SweepHitCap {
     pub(crate) radius: f64,
@@ -637,14 +712,13 @@ pub(crate) struct SimulationConfig {
 /// `maps` section of [`bc::BuildCatalog`]: what each standard 1v1 map puts on the board.
 #[derive(Debug, Clone)]
 pub(crate) struct MapsConfig {
-    /// The map data each map id plays on; several share one.
+    /// Map data name keyed by map ID; multiple map IDs may share one dataset.
     maps: BTreeMap<i32, String>,
-    /// The `MapLayout` each map data lays its territories out by.
+    /// Territory layout name associated with each map dataset.
     layouts: BTreeMap<String, String>,
     /// Layout names present in `map_layouts`.
     map_layouts: BTreeSet<String>,
-    /// Each map data's buildings, in the order `FightBuildingLoader.Load`
-    /// creates them.
+    /// Neutral and tower buildings for each map dataset in creation order.
     map_data: BTreeMap<String, Vec<MapBuilding>>,
 }
 
@@ -655,11 +729,13 @@ pub(crate) use bc::MapBuilding;
 /// what losing one writes on its side.
 #[derive(Debug, Clone)]
 pub(crate) struct TowersConfig {
-    /// The Training Ground's four towers, measured on a capture.
+    /// Map tower building descriptors.
     pub(crate) buildings: Vec<BuildingConfig>,
-    /// `buffDatas` 1 to 5, one buff that differs only in duration.
+    /// Pack-defined tower names keyed by `building_type_id` (1-based).
+    pub(crate) names: BTreeMap<u32, String>,
+    /// Buff applied to a side when one of its towers is destroyed.
     pub(crate) destroyed_buff: DestroyedBuff,
-    /// `towerStrengthenDatas`, with level 0 before them.
+    /// Tower strengthen levels starting at level 0.
     pub(crate) levels: Vec<TowerLevel>,
 }
 
@@ -671,7 +747,7 @@ pub(crate) struct BuildingConfig {
     pub(crate) building_type_id: u32,
     pub(crate) position: BuildingPosition,
     pub(crate) life: i64,
-    /// The experience its destruction hands out, `towerDefaultDatas.exp`.
+    /// Experience awarded to the attacking unit when this tower is destroyed.
     pub(crate) exp: i64,
     pub(crate) radius: f64,
     pub(crate) collision_enabled: bool,
@@ -705,6 +781,15 @@ impl SimulationConfig {
 
 impl TowersConfig {
     fn from_build_catalog(raw: &bc::BuildCatalog) -> Result<Self> {
+        let names = raw
+            .tower
+            .local_positions
+            .iter()
+            .filter_map(|pos| {
+                let type_id = u32::try_from(pos.index.checked_add(1)?).ok()?;
+                Some((type_id, pos.name.clone()))
+            })
+            .collect();
         let towers = Self {
             buildings: raw
                 .tower
@@ -723,11 +808,16 @@ impl TowersConfig {
                     collision_enabled: b.collision_enabled,
                 })
                 .collect(),
+            names,
             destroyed_buff: raw.tower.destroyed_buff.clone(),
             levels: raw.tower.levels.clone(),
         };
         towers.validate()?;
         Ok(towers)
+    }
+
+    pub(crate) fn building_name(&self, building_type_id: u32) -> Option<&str> {
+        self.names.get(&building_type_id).map(String::as_str)
     }
 
     fn validate(&self) -> Result<()> {
@@ -742,8 +832,8 @@ impl TowersConfig {
         {
             return Err(Error::new("the tower levels are not 0 onwards in order"));
         }
-        // `maxAdditiveStack` bounds how many times an additive buff is
-        // lengthened. Zero is the tower's row, and no bound is read for it.
+        // Reject non-zero additive stack caps on the tower-destroyed buff;
+        // bounded additive stacking is not supported here.
         if self.destroyed_buff.max_additive_stack != 0 {
             return Err(Error::new(format!(
                 "{} bounds its additive stack, which is not read",
@@ -894,7 +984,7 @@ impl UnitConfigs {
         self.units.values()
     }
 
-    /// The unit a build's unit id names, `IFightSetting.GetMechData`.
+    /// Looks up a unit configuration by its pack-defined numeric unit type ID.
     pub(crate) fn by_type_id(&self, unit_type_id: u32) -> Option<&UnitConfig> {
         self.units
             .values()
@@ -920,7 +1010,7 @@ impl UnitConfigs {
 }
 
 impl UnitConfig {
-    /// What `UnitUtility.IsEffectTarget` reads of the unit.
+    /// Targeting category metadata for this unit type.
     pub(crate) fn category(&self) -> mechcore_document::targets::Category<'_> {
         mechcore_document::targets::Category {
             type_name: &self.type_name,
@@ -1011,11 +1101,10 @@ impl UnitConfig {
     pub(crate) fn fired(&self) -> Result<()> {
         let weapons = &self.attack.weapons;
         let why = match (&self.attack.path, weapons.mode) {
-            // A group of one weapon fires one blow whatever its topology
-            // says: a Vortex's is a single direct weapon.
+            // A single-weapon group fires one attack regardless of topology.
             (_, WeaponMode::Group) if weapons.count() == 1 => return Ok(()),
-            // The Raiden's blows are the one fusillade recorded, and a
-            // Wraith's projectiles the one group that shares out targets.
+            // Supported grouped topologies: direct-attack fusillades and
+            // non-fusillade projectile groups that distribute targets.
             (AttackPath::Direct, WeaponMode::Group) if weapons.fusillade == Some(true) => {
                 return Ok(());
             }
@@ -1024,7 +1113,7 @@ impl UnitConfig {
             {
                 return Ok(());
             }
-            // The Mountain's four guns are each a skill of its own.
+            // Normal skills and standalone multi-weapon projectile skills.
             (_, WeaponMode::Normal) | (AttackPath::Projectile { .. }, WeaponMode::Standalone) => {
                 return Ok(());
             }
@@ -1273,8 +1362,8 @@ impl AttackConfig {
         quantize_i64(self.range, SPACE_UNITS_PER_METER)
     }
 
-    /// What a shield adds to the skill's range, in space units: its
-    /// `extraShieldAttackRange`, unless its hits cross shields.
+    /// Extra attack range against shields, in space units; zero if the skill's
+    /// hits cross shields.
     pub(crate) fn extra_shield_range(&self) -> i64 {
         if self.crosses_shields {
             return 0;
@@ -1378,11 +1467,10 @@ impl AttackConfig {
 }
 
 impl AttackTargets {
-    /// `FightCalculator.IsValidTarget` of `FightSkillBase.GetAttackTargetType`:
-    /// a skill that attacks no air attacks the ground, whatever its ground
-    /// flag says, and one that attacks the air attacks the ground too only
-    /// where its ground flag says so. A Spider Mine's support skill, with
-    /// neither flag, locks a Rhino.
+    /// Whether this target mask accepts a unit in `domain`. A skill that does
+    /// not target air defaults to targeting ground even if `ground` is unset;
+    /// an air-targeting skill targets ground only when `ground` is explicitly
+    /// set.
     pub(crate) const fn accepts(self, domain: UnitDomain) -> bool {
         match domain {
             UnitDomain::Ground => self.ground || !self.air,
@@ -1397,14 +1485,13 @@ impl WeaponTopology {
         u32::try_from(self.indices.len()).expect("a weapon list fits u32")
     }
 
-    /// Whether a grouped row's skills make a group: more than one of them,
-    /// `weaponCountPerSkill` weapons each (`FightSkillFactory.PrepareGroupedSkill`
-    /// makes none of one skill where the main skill holds none).
+    /// Whether this grouped weapon topology creates more than one sub-skill
+    /// slot (`count / per_skill > 1`).
     pub(crate) fn makes_group(&self) -> bool {
         self.mode == WeaponMode::Group && self.count() / self.per_skill > 1
     }
 
-    /// The build's index of the weapon at this position.
+    /// The pack-defined weapon index at this position.
     pub(crate) fn index(&self, position: usize) -> i32 {
         self.indices[position]
     }
@@ -1482,8 +1569,7 @@ pub(crate) fn metres_q32(value: f64) -> i64 {
     quantize_i64(value, 4_294_967_296.0)
 }
 
-/// The `FPoint` raw encoded by the shortest catalog decimal whose
-/// Q32.32 truncation is that raw.
+/// Converts a catalog decimal value to raw Q32.32 by truncating toward zero.
 #[allow(clippy::cast_possible_truncation)]
 pub(crate) fn readable_q32(value: f64) -> i64 {
     (value * Q32_UNITS_PER_ONE).trunc() as i64
@@ -1709,7 +1795,7 @@ fn extra_weapon_from_catalog(src: &bc::ExtraWeaponConfig) -> ExtraWeaponConfig {
         fog: src.fog.as_ref().map(|f| ExtraWeaponFog {
             attack_range_rate: f.attack_range_rate,
         }),
-        buff: src.buff.as_ref().map(buff_config_from_catalog),
+        buff: src.buff.as_ref().map(BuffSpec::from_catalog_config),
         production: src.production.as_ref().map(|p| TechnologyProduction {
             unit_type_id: p.unit_type_id,
             level: match p.level {
@@ -1732,7 +1818,7 @@ fn extra_weapon_from_catalog(src: &bc::ExtraWeaponConfig) -> ExtraWeaponConfig {
         }),
         preemptive: src.preemptive.as_ref().map(|p| PermanentPreemptive {
             life_below: p.life_below,
-            buff: p.buff.as_ref().map(buff_config_from_catalog),
+            buff: p.buff.as_ref().map(BuffSpec::from_catalog_config),
             ammo_empty: p.ammo_empty.as_ref().map(|a| AmmoEmpty {
                 transition: a.transition,
                 incompatible: a.incompatible.clone(),
@@ -1744,26 +1830,6 @@ fn extra_weapon_from_catalog(src: &bc::ExtraWeaponConfig) -> ExtraWeaponConfig {
         }),
         explosion: src.explosion.as_ref().map(explosion_from_catalog),
         attack: attack_config_from_catalog(&src.attack),
-    }
-}
-
-fn buff_config_from_catalog(src: &bc::BuffConfig) -> BuffConfig {
-    BuffConfig {
-        id: src.id,
-        duration: src.duration,
-        step_time: src.step_time,
-        divide: src.divide,
-        additive: src.additive,
-        debuff: src.debuff,
-        invincible: src.invincible,
-        move_speed_value: src.move_speed_value,
-        move_speed_rate: src.move_speed_rate,
-        amplify_damage_rate: src.amplify_damage_rate,
-        attack_range_value: src.attack_range_value,
-        current_life_rate: src.current_life_rate,
-        disable_technology: src.disable_technology,
-        attack_range_rate: src.attack_range_rate,
-        extra_attack_range_rate: src.extra_attack_range_rate,
     }
 }
 

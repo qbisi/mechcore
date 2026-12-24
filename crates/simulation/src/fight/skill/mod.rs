@@ -19,7 +19,7 @@ pub(in crate::fight) const ATTACK_COUNT_RESET: i32 = -1;
 pub(in crate::fight) struct PendingRelease {
     pub(in crate::fight) step: u64,
     pub(in crate::fight) target: FightActorRef,
-    /// `AttackWaitAfterController.duration`, fitted when this blow began.
+    /// Backswing wait duration fitted when this blow began.
     pub(in crate::fight) backswing_steps: u64,
 }
 
@@ -35,25 +35,20 @@ pub(in crate::fight) struct PendingProjectileRelease {
     pub(in crate::fight) target_x_q32: i64,
     pub(in crate::fight) target_y_q32: i64,
     pub(in crate::fight) target_z_q32: i64,
-    /// The offset alone. A projectile that follows its target lands it from
-    /// where the target stands when the projectile is released: the second
-    /// of a Phantom Ray's two projectiles, from where a charging Rhino stands
-    /// 0.3 seconds on.
+    /// The offset alone. A homing projectile applies it relative to where the
+    /// target stands when that projectile is released.
     pub(in crate::fight) offset_x_q32: i64,
     pub(in crate::fight) offset_z_q32: i64,
-    /// The range-limited aim before scattering, in Q32 (x, z, y), which
-    /// ProjectileSystem.Create uses to scale the climb. An evenly allocated
+    /// The range-limited aim before scattering, in Q32 (x, z, y), used by
+    /// projectile creation to scale the climb. An evenly allocated
     /// burst replaces it with the controller's current or last aiming point.
     pub(in crate::fight) climb_target: (i64, i64, i64),
-    /// Whether it leaves for where its target stands as it is released, not
-    /// where the burst aimed it: a burst with no target offset draws no
-    /// points as it begins. A Centurion's second Homing Missile, a quarter
-    /// second after the first, leaves for where its target stood the tick
-    /// before, and the first for where it stood as the burst began.
+    /// Whether each subsequent shot leaves for where its target stands on the
+    /// preceding tick rather than where the burst initially aimed (bursts
+    /// without scatter offsets draw no initial points).
     pub(in crate::fight) aims_at_release: bool,
     /// Whether it leaves for no unit: an evenly allocated burst whose every
-    /// unit is gone fires on at the point it last aimed at
-    /// (`EvenlyAllocatedAttackTargetPositionController.currentTarget` null),
+    /// unit is gone fires on at the point it last aimed at,
     /// `target` naming the last unit it fired at, dead.
     pub(in crate::fight) targetless: bool,
     pub(in crate::fight) weapon_index: usize,
@@ -61,10 +56,8 @@ pub(in crate::fight) struct PendingProjectileRelease {
     pub(in crate::fight) skill_slot: usize,
 }
 
-/// Which `FightSkill` a skill is. The build makes one by the path its blow
-/// takes: a strike is a plain `FightSkill`, a laser a `FightLaserSkill`, a
-/// projectile skill a `FightProjectileSkill`, and a control beam a
-/// `FightControllBeamSkill`.
+/// Dispatch kind for a skill's attack path: direct strike, laser, projectile,
+/// or control beam.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::fight) enum SkillKind {
     Strike,
@@ -95,8 +88,7 @@ impl SkillKind {
     }
 }
 
-/// `SkillAttackController.attackPerformer`: what carries a blow out once
-/// it is released.
+/// What carries an attack blow out once it is released.
 #[derive(Debug, Clone)]
 pub(in crate::fight) enum Performer {
     /// `NormalAttackPerformer`: a strike or a beam, which lands as the blow
@@ -158,9 +150,8 @@ impl Performer {
         }
     }
 
-    /// Whether a sweep is under way: `SweepAttackPerformer.IsEnableCheckTarget`
-    /// answers no until it is over, and an invalid target does not interrupt
-    /// it (`IsInterruptedByInvalidTarget`).
+    /// Whether a sweep is under way: target checking is disabled until it
+    /// finishes, and an invalid target does not interrupt it.
     pub(in crate::fight) const fn sweeping(&self) -> bool {
         matches!(self, Self::Sweep(_))
     }
@@ -200,9 +191,8 @@ impl Performer {
     }
 }
 
-/// `ProjectileMultiAttackPerformer.EvenlyAllocatedAttackTargetPositionController`:
-/// the units a burst shares its projectiles among, and the offsets drawn for
-/// each as the burst began.
+/// Evenly allocated burst target state: the units a burst shares its
+/// projectiles among, and the scatter offsets drawn for each as the burst began.
 #[derive(Debug, Clone)]
 pub(in crate::fight) struct EvenlyAllocated {
     /// `targets`: what it fires at, the next one first: the units within its
@@ -276,8 +266,8 @@ pub(in crate::fight) enum FightSkillPhase {
     Attack,
 }
 
-/// `SkillGroup`: a grouped unit's skills and what they share. The core
-/// holds it; its siblings are the rest of `SkillGroup.skills`.
+/// Shared state for a grouped unit's skills; the core skill holds it and its
+/// siblings share it.
 #[derive(Debug, Clone)]
 pub(in crate::fight) struct Group {
     /// The core's siblings, slot 1 first.
@@ -286,34 +276,27 @@ pub(in crate::fight) struct Group {
     /// weapons are fixed to the body: the weapon's own transform, which
     /// outlives what its skill does.
     pub(in crate::fight) sibling_weapon_rotations_q32: Vec<i64>,
-    /// What the unit's body is directed at: `FightSkill.ChangeLockTarget`
-    /// hands the owner every lock a slot takes or drops, so it is the latest,
-    /// the core's or a sibling's.
+    /// What the unit's body is directed at: every lock a slot takes or drops
+    /// updates the owner, so this holds the latest lock from core or sibling.
     pub(in crate::fight) mech_lock: Option<FightActorRef>,
-    /// The update the core last started a blow on:
-    /// `SkillGroup.OnStartPerformAttack`, which a fusillade's siblings wait
-    /// for before they may fire.
+    /// The tick the core last started a blow on, which a fusillade's siblings
+    /// wait for before they may fire.
     pub(in crate::fight) core_blow_step: Option<u64>,
     pub(in crate::fight) behaviour: GroupBehaviour,
-    /// `MechSearchTargetController.searchTargetTime`, for a unit that
-    /// searches for itself (`MechData.isEnableMechSearchTarget`): its own
-    /// search writes `mech_lock`, and no skill hands it one
-    /// (`FightSkill.ChangeLockTarget` asks `IsMechSearchTargetEnabled`).
+    /// Search timer for a unit that searches for itself: its own search writes
+    /// `mech_lock`, and no individual skill overwrites it.
     pub(in crate::fight) mech_search_time: Option<i32>,
-    /// For a batch of standalone weapons, the slot whose skill is the
-    /// motion's attacker (`MotionController.attacker`): the first as the
-    /// unit is made (`SetMotionAttackerAfterSkill` takes `GetSkills()[0]`),
-    /// then whichever searched last while the one holding it held no lock.
+    /// For a batch of standalone weapons, the slot whose skill drives motion:
+    /// initially the first slot, then whichever searched last while the
+    /// current holder held no lock.
     pub(in crate::fight) motion_slot: usize,
-    /// Which siblings are a joined row's, slot 1 first, with the row's own
-    /// numbers; `None` for a slot of the main row. A joined row's slot is its
-    /// row's `FightSkill`, not the main skill's: it reaches its own range
-    /// beyond its parent's rather than ten metres, its attack angle is its
-    /// row's, and its projectile climbs first, as every extra skill's does.
+    /// Per-slot extra-row config (slot 1 first) for joined rows, or `None` for
+    /// main-row slots. A joined slot uses its own row's extra range, attack
+    /// angle, and climbing projectile trajectory.
     pub(in crate::fight) joined: Vec<Option<JoinedSlot>>,
 }
 
-/// What a joined row's slot holds of its own row (`FightSkill.Init`).
+/// Per-slot configuration for a joined extra-skill row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::fight) struct JoinedSlot {
     /// The row's own range, in space units, beyond its parent's.
@@ -321,43 +304,39 @@ pub(in crate::fight) struct JoinedSlot {
     /// The row's attack angle, or the whole circle where the row sets none,
     /// in millidegrees either side.
     pub(in crate::fight) half_angle_mdeg: i64,
-    /// The technology whose row it is, which switches it with the row's
-    /// other skills (`ExtraSkillProvider.DisableSkill`).
+    /// Owning technology ID, used to toggle this slot together with the row's
+    /// other skills.
     pub(in crate::fight) technology: i32,
 }
 
-/// `FightSkill.GetAttackRange` of a main row's grouped slot: ten metres
-/// beyond its parent's, hard-coded.
+/// Attack-range bonus for a main row's grouped slot: ten metres beyond its
+/// parent's range.
 pub(in crate::fight) const MAIN_SLOT_RANGE_ADDEND: i64 = 10_000;
 
-/// `SkillGroup.attackBehaviour`: how the group's skills take turns.
+/// Turn-taking policy among a skill group's weapons.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::fight) enum GroupBehaviour {
     /// `GroupedSkillAttackBehaviour`: each skill attacks on its own.
     Each,
     /// A `GroupedSkillFusilladeBehaviour`: the siblings fire with the core.
     Fusillade,
-    /// No `SkillGroup` at all: a `FightSkillBatch` of standalone weapons,
-    /// each skill the unit's main skill, searching and attacking on its own.
+    /// Unlinked batch of standalone weapons, each searching and attacking
+    /// independently.
     Standalone,
 }
 
-/// `SkillManager`: the skills an owner runs, a unit's or a construction's
-/// alike. Its main skill is the one its data names; an extra skill is one a
-/// source such as an extra weapon technology adds beside it
-/// (`ExtraSkillSystem.AddMech`), kept in ascending skill ID.
+/// The skills an owner (unit or construction) runs: its main skill plus any
+/// extra skills added by technologies, kept in ascending skill ID order.
 #[derive(Debug, Clone)]
 pub(in crate::fight) struct SkillManager {
-    /// `SkillManager.mainSkill`.
+    /// Primary attack skill.
     pub(in crate::fight) main: Skill,
-    /// `SkillManager.extraSkills`.
+    /// Additional skills granted by technologies or abilities.
     pub(in crate::fight) extras: Vec<ExtraSkill>,
-    /// `PreemptiveSkillController.isPermanentPreemptiveSkillSet`: the
-    /// permanent preemptive skill has taken the main skill's place.
+    /// Whether a permanent preemptive skill has replaced the main skill.
     pub(in crate::fight) preemptive_active: bool,
-    /// `PreemptiveSkillController.preemptiveSkill` of a skill that is not
-    /// permanent: the extra skill that has the main skill locked while it
-    /// attacks.
+    /// Non-permanent preemptive extra skill that locks the main skill while
+    /// attacking.
     pub(in crate::fight) running_preemptive: Option<usize>,
 }
 
@@ -374,9 +353,8 @@ impl SkillManager {
         )
     }
 
-    /// A tick on which no skill updates: both its elapsed clock and the
-    /// deadline derived from that clock stand still. Pending summons can
-    /// resume a fight after `FightCoreSystem` temporarily has no enemy.
+    /// Pauses skill clocks during a tick with no skill update (pending summons
+    /// can resume a fight after temporarily having no enemy).
     pub(in crate::fight) fn hold_attack_clocks(&mut self) {
         let skills = std::iter::once(&mut self.main)
             .chain(self.extras.iter_mut().map(|extra| &mut extra.skill));
@@ -414,10 +392,8 @@ impl SkillManager {
         }
     }
 
-    /// A tick on which no skill updates: `FightSkill.Update` adds nothing
-    /// to any skill's `attackTime`, so the attack each is waiting for comes
-    /// a tick later. A Sandworm's interval stands still while it burrows and
-    /// surfaces.
+    /// Shifts all attack schedules forward by one tick when no skill updates
+    /// (for example while a unit is burrowing or surfacing).
     pub(in crate::fight) fn pause_attack_intervals(&mut self) {
         let skills = std::iter::once(&mut self.main)
             .chain(self.extras.iter_mut().map(|extra| &mut extra.skill));
@@ -436,9 +412,8 @@ impl SkillManager {
     }
 }
 
-/// One `FightSkill` an extra weapon technology adds (`ExtraSkillSystem.AddMech`):
-/// `SkillManager.AddSkill` adds every skill its row makes, one for each weapon
-/// of a standalone row.
+/// One extra skill added by an extra-weapon technology (one entry per weapon
+/// for a standalone row).
 #[derive(Debug, Clone)]
 pub(in crate::fight) struct ExtraSkill {
     pub(in crate::fight) skill: Skill,
@@ -450,13 +425,13 @@ pub(in crate::fight) struct ExtraSkill {
     pub(in crate::fight) buff: Option<crate::layout::SkillBuff>,
     /// The fire its unit's death leaves, for an explosion.
     pub(in crate::fight) dead_fire: Option<crate::layout::TerrainSpec>,
-    /// What its own `DataSet` holds, for a skill without a damage rate.
+    /// Base damage from this skill's own stat set when it carries no damage
+    /// rate.
     pub(in crate::fight) skill_corrections: Vec<crate::data::Entry>,
     /// The first of the row's weapons this skill fires: the first of its own
     /// for a standalone row, the first of every other.
     pub(in crate::fight) weapon: usize,
-    /// `FightRocketPunchSkill.curAttackCount`: the punches it has thrown
-    /// this fight (`OnAttack`), which `ExitFight` sets back to none.
+    /// Rocket-punch attack count performed this fight; reset at fight exit.
     pub(in crate::fight) punches: u32,
 }
 
@@ -532,11 +507,9 @@ impl ExtraSkill {
             .and_then(|arcs| arcs.get(self.weapon + offset))
     }
 
-    /// Whether its weapon turns on a transform of its own: one that turns
-    /// within an arc, and a standalone row's or a side arm's, which
-    /// `FightWeapon` gives a transform whatever its arc, turning freely where
-    /// it has none: a side arm's weapon whose arc is no wider than its rest
-    /// is `RotateType.Free`, not `Fixed`.
+    /// Whether its weapon rotates on an independent transform: weapons with a
+    /// limited arc, standalone rows, and side arms all have an independent
+    /// transform (turning freely when unconstrained).
     pub(in crate::fight) fn own_transform(&self) -> bool {
         self.rules.attack.weapons.arcs.is_some()
             || matches!(
@@ -546,8 +519,8 @@ impl ExtraSkill {
     }
 }
 
-/// Which of an owner's skills: its `SkillManager`'s main skill, or the extra
-/// skill at an index of its `extraSkills`.
+/// Identifies one of an owner's skills: its main skill or an extra skill by
+/// index.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(in crate::fight) enum SkillSlot {
     Main,
@@ -571,8 +544,8 @@ impl SkillRef {
     }
 }
 
-/// `FightSkill`: the lock and what the weapons fire at, the state the skill
-/// is in, and the attack it is making.
+/// Runtime state of one combat skill: target lock, weapon target, state
+/// machine, and in-progress attack performer.
 #[allow(
     clippy::struct_excessive_bools,
     reason = "each is a separate field of `FightSkill` or its controllers"
@@ -582,22 +555,18 @@ pub(in crate::fight) struct Skill {
     /// `SkillHitEffectController`'s live registration list.
     /// A newly created skill has no previously registered hit effects.
     pub(in crate::fight) hit_provider_order: Vec<crate::modifier::EffectProvider>,
-    /// An extra skill's `DamageCalculator.killCount`; the main calculator
-    /// lives in `Actor.stats`. Each clears independently on `ExitFight`.
+    /// Kill count tracked per extra skill (the main skill uses `Actor.stats`);
+    /// each clears independently at fight exit.
     pub(in crate::fight) kill_count: i64,
     pub(in crate::fight) weapon_rotations_q32: Vec<i64>,
     pub(in crate::fight) next_attack_step: u64,
-    /// The interval this cycle was scheduled with, in logic ticks: the
-    /// description plus the stagger drawn for it. The build keeps the same
-    /// thing in `FightSkill.attackInterval` and answers it from
-    /// `GetCurrentAttackInterval`, and a recording carries it so the two can
-    /// be compared. Before a unit's first attack it is the description with
-    /// the draw its deployment took.
+    /// Scheduled interval for this cycle in logic ticks (base interval plus
+    /// sampled stagger). Before the first attack this reflects the initial
+    /// deployment draw.
     pub(in crate::fight) current_attack_interval: u64,
-    /// The step `FightSkill.attackTime` counts from: it is the steps since,
-    /// which every update adds one to, a blow starting sets to nothing, and
-    /// a refresh of the interval sets to the interval. A recording carries
-    /// `attackTime`; the attack itself is scheduled by `next_attack_step`.
+    /// Reference step from which elapsed attack time is measured (reset when a
+    /// blow starts, or snapped to the interval on refresh); scheduling uses
+    /// `next_attack_step`.
     pub(in crate::fight) attack_time_anchor: i64,
     /// The last clock boundary this skill reached. Before its update, a
     /// data refresh reads the preceding boundary, not this tick's future
@@ -610,40 +579,26 @@ pub(in crate::fight) struct Skill {
     /// When an enemy construction blocks the line of fire,
     /// [`Skill::attack_target`] can redirect the weapons while the lock holds.
     pub(in crate::fight) lock_target: Option<FightActorRef>,
-    /// The enemy construction in the line of fire, and the lock it was found
-    /// for.
-    ///
-    /// `FightSkill.SearchAttackTarget` asks `WallConstructionTargetChecker`
-    /// wherever the skill asks what to fire at, and hands the block to the
-    /// weapons while the mech keeps its lock. The pairing is what keeps this honest: once
-    /// `lock_target` is anything but the lock it was found for, the block no
-    /// longer answers, without anyone having to clear it.
+    /// Enemy construction obstructing the line of fire, paired with the lock
+    /// it was found for so it invalidates automatically once `lock_target`
+    /// changes.
     pub(in crate::fight) in_the_way: Option<(u64, FightActorRef)>,
-    /// `WallConstructionTargetChecker.nearestWall`: the first block found
-    /// during this skill update, reused even after its lock changes.
+    /// First obstructing wall found during the current skill update, reused
+    /// even if the lock changes within that update.
     pub(in crate::fight) nearest_wall: Option<u64>,
-    /// The attack target `FightSkill.SearchLockTarget` left in place as it
-    /// changed the lock, and the lock it changed to: until the next
-    /// `SearchAttackTarget`, the skill fires at what it fired at. Paired as
-    /// `in_the_way` is, it answers only while that lock holds. A shield
-    /// target leaves the cached actor target empty, which is retained too.
+    /// Cached attack target retained across a lock change until the next
+    /// attack-target search, paired with the new lock. An empty actor target
+    /// (when targeting a shield) is retained as well.
     pub(in crate::fight) kept_attack_target: Option<(Option<FightActorRef>, FightActorRef)>,
-    /// The battlefield shield covering the lock, and the lock it was found
-    /// for: `FightSkill.targetEnergyShield`, which
-    /// `SkillSearchTargetController.SearchTargetShield` hands the skill in
-    /// place of an attack target while the mech keeps its lock.
+    /// Active energy shield covering the lock, paired with that lock, targeted
+    /// in place of the locked actor while the lock holds.
     pub(in crate::fight) target_shield: Option<(u64, FightActorRef)>,
     pub(in crate::fight) search_target_time: i32,
     pub(in crate::fight) searched_this_tick: bool,
-    /// `SkillSearchTargetController.nearestActor`: what each selector the
-    /// controller asks writes back, `TrySelect`, `Select` and `PerformSearch`
-    /// alike, the candidate it measured nearest (`Selector.Calculate`), none
-    /// when it had none. The selectors take the fight by reference, as the
-    /// build's write their out parameter.
+    /// Nearest candidate recorded by the most recent target selector query, or
+    /// `None` if no candidate was measured.
     pub(in crate::fight) nearest_actor: Option<FightActorRef>,
-    /// Whether `FightCoreSystem.PreCalculate` put this skill among the
-    /// attackers it prepared at the tick's start. `TrySelect` answers only for
-    /// one of them; any other search is `PerformSearch`. See
+    /// Whether this skill was prepared on the tick-start query snapshot. See
     /// [`Simulation::prepared_at_tick_start`].
     pub(in crate::fight) search_prepared: bool,
     /// The step a bodyless skill whose motion already attacks started its
@@ -653,75 +608,60 @@ pub(in crate::fight) struct Skill {
     /// Which `SkillStateController` state the skill is in, with what that
     /// state carries.
     pub(in crate::fight) state: SkillState,
-    /// The unit's `SkillGroup`, held by its core: none for a skill that is
-    /// not grouped, and a group of the core alone for a Vortex.
+    /// Unit skill group held by the core skill (`None` for ungrouped skills,
+    /// or a core-only group when grouped with no siblings).
     pub(in crate::fight) group: Option<Group>,
     /// Whether `ChangeLockTarget` wrote this skill's lock on the current
     /// update, whether or not the lock it wrote is new: a grouped core's
     /// search that finds the unit it already holds still hands it to the
     /// owner.
     pub(in crate::fight) lock_written: bool,
-    /// Not `FightSkill.isEnable`: an extra skill whose technology a buff
-    /// switched off (`ExtraSkillProvider.DisableSkill`, `FightSkill.Disable`).
+    /// True when an extra skill has been disabled by a technology-disabling buff.
     pub(in crate::fight) disabled: bool,
-    /// `FightExplosionSkill.isDeadExplosionEnabled`: `EnterFight` registers
-    /// its death effect; the virtual `ExitFight` removes it even when the
-    /// core is only waiting for pending summons and later resumes.
+    /// Whether this skill's death-explosion hook is currently registered;
+    /// cleared on fight exit even if pending summons later resume combat.
     pub(in crate::fight) dead_explosion_enabled: bool,
-    /// `FightSkill.enableSecondaryDamage`, held until the provider deactivates.
+    /// Whether secondary damage is active on this skill until its provider
+    /// deactivates.
     pub(in crate::fight) secondary_damage_enabled: bool,
     pub(in crate::fight) kind: SkillKind,
     pub(in crate::fight) performer: Performer,
-    /// `SkillAttackController.attackCount`: the blows started since the
-    /// skill entered its attack state, less one. The constructor and
-    /// leaving the attack state set it to [`ATTACK_COUNT_RESET`], and each
-    /// blow the attack point lets through adds one before it lands, so a
-    /// blow reads its own index: a laser's damage multiplier is the one at
-    /// that index.
+    /// Zero-based index of blows started since entering the attack state
+    /// (initialized to [`ATTACK_COUNT_RESET`], incremented as each blow passes
+    /// its attack point, e.g. for ramping beam damage multipliers).
     pub(in crate::fight) attack_count: i32,
-    /// `SkillAttackController.totalAttackCount`: every blow started this
-    /// fight (`ResetInFightAttackData` clears it on entering and leaving the
-    /// fight), which leaving the attack state alone does not reset.
+    /// Total blows started this fight; reset on fight enter/exit, preserved
+    /// across attack-state exits.
     pub(in crate::fight) total_attack_count: i32,
-    /// `SkillAttackController.performCount`: the blows whose cycle ran out,
-    /// backswing and all (`ChangeToIdle`), since the skill entered its
-    /// attack state; leaving it (`Exit`) clears it.
+    /// Completed blow cycles (including backswing) since entering the attack
+    /// state; cleared on leaving the attack state.
     pub(in crate::fight) perform_count: u32,
-    /// A blow with no backswing whose attacking phase is still under way:
-    /// `SkillAttackController.ChangeToIdle` counts it in `performCount` once
-    /// the performer's work is done, the last projectile of its burst
-    /// released or its sweep over.
+    /// Tracks a zero-backswing blow whose active phase (burst or sweep) is
+    /// still running until completion increments `perform_count`.
     pub(in crate::fight) attacking_unfinished: bool,
-    /// Whether a burst was still releasing as the skill's last update began
-    /// (`ProjectileMultiAttackPerformer.IsEnableCheckTarget` answering no):
-    /// the update its last projectile leaves still names its target.
+    /// Whether a multi-projectile burst was still releasing when this skill's
+    /// last update began (keeping its target name active on the final shot).
     pub(in crate::fight) burst_releasing: bool,
-    /// The `AttackCountEffectLinker` a technology hands the main skill
-    /// (`FightSkill.AddAttackCountEffectLinker`).
+    /// Attack-count effect linker attached to the main skill by a technology.
     pub(in crate::fight) attack_count_linker: Option<super::attack_count::AttackCountLinker>,
-    /// The rounds left in a skill that fires from a magazine
-    /// (`SkillData.isLoadingType`), and none for one that does not.
+    /// Remaining rounds in a magazine-fed skill, or `None` for non-magazine
+    /// skills.
     pub(in crate::fight) rounds: Option<u32>,
-    /// What the weapon still fires at once its lock is gone:
-    /// `FightSkill.attackTarget` is kept apart from `lockTarget`, and a
-    /// grouped core taking a sibling's unit calls the sibling's
-    /// `ChangeLockTarget(null)`, which leaves it until the sibling searches
-    /// again, as `StopAttack` does when a move ability stops the skills.
+    /// Weapon attack target retained after `lock_target` clears (for instance
+    /// when a grouped core steals a sibling's target or a move ability stops
+    /// attacks) until the skill searches again.
     pub(in crate::fight) attack_target_left: Option<FightActorRef>,
-    /// `FightSkillBase.IsIdle`: the last lock search found nothing the skill
-    /// can fire at and fell back on any live enemy
-    /// ([`Simulation::select_alive_target`]). `FightSkill.SearchLockTarget`
-    /// then clears what the skill fires at, so the lock is only where the
-    /// mech goes.
+    /// True when the last lock search found no attackable enemy and fell back
+    /// to any live enemy ([`Simulation::select_alive_target`]); the attack
+    /// target is cleared so the lock only guides movement.
     pub(in crate::fight) idle: bool,
     /// A main skill's `shouldSideArmFire`: the turn is its side arm's.
     pub(in crate::fight) side_arm_fires: bool,
     /// A main skill's `sideArmFireDelayTicks`: the ticks its side arm waits
     /// in its turn before it may begin a blow.
     pub(in crate::fight) side_arm_fire_delay: u64,
-    /// `FightSkill.prevLockTargetForSideArm`: the lock `ChangeLockTarget`
-    /// last changed from, which a side arm searches about while the main
-    /// skill holds none.
+    /// Previous lock target saved across lock changes so a side arm can search
+    /// around it while the main skill holds no lock.
     pub(in crate::fight) prev_lock_for_side_arm: Option<FightActorRef>,
     /// The effect a control beam's attack holds, while it attacks
     /// (`NormalAttackPerformer`'s effect).
@@ -729,7 +669,7 @@ pub(in crate::fight) struct Skill {
 }
 
 impl Skill {
-    /// `FightSkill.RefreshSearchTargetTime`: the controller counts one update.
+    /// Increments the skill's target-search cooldown counter by one tick.
     pub(in crate::fight) fn refresh_search_target_time(&mut self) {
         self.search_target_time -= 1;
     }
@@ -765,8 +705,8 @@ impl Skill {
             nearest_wall: None,
             kept_attack_target: None,
             target_shield: None,
-            // FightSkill owns a second SearchTargetController. FightPrepareState
-            // replaces this constructor value with the presearch batch ordinal.
+            // Prepare replaces this initial value with the presearch batch
+            // ordinal before the fight opens.
             search_target_time: SEARCH_TARGET_RESET_TICKS,
             searched_this_tick: false,
             nearest_actor: None,
@@ -806,16 +746,13 @@ impl Skill {
         }
     }
 
-    /// `SkillAttackController.performCount` above zero: a blow of this
-    /// attack has been performed, which `PerformAttack` counts as the blow
-    /// starts.
+    /// Whether at least one blow in this attack cycle has been performed.
     pub(in crate::fight) const fn performed(&self) -> bool {
         self.attack_count > ATTACK_COUNT_RESET
     }
 
-    /// `FightSkill.GetAttackCount`: `SkillAttackController.attackCount`
-    /// includes a blow whose wind-up has started, before its attack point.
-    /// Internally this simulator increments as that point lets it through.
+    /// Reported attack count including any blow currently winding up before
+    /// its attack point.
     pub(in crate::fight) fn started_attack_count(&self) -> i32 {
         self.attack_count + i32::from(matches!(self.state, SkillState::Attack(Blow::Before(_))))
     }
@@ -827,7 +764,7 @@ impl Skill {
         }
     }
 
-    /// `FightSkill.RefreshDatas`: discard the sampled stagger. A clock
+    /// Refreshes the attack interval, discarding sampled stagger. A clock
     /// exactly at its previous interval follows the new interval; any other
     /// clock keeps its elapsed time.
     pub(in crate::fight) fn refresh_datas(&mut self, interval: u64, step: u64) {
@@ -851,9 +788,8 @@ impl Skill {
         }
     }
 
-    /// `SkillAttackState.TryPerformAttack` once the interval is up: schedules
-    /// the next attack after the interval drawn for it, and winds up a blow
-    /// that lands after the attack point.
+    /// Schedules the next attack using a freshly sampled interval and begins
+    /// winding up a blow that lands after the attack point.
     pub(in crate::fight) fn schedule_blow(
         &mut self,
         step: u64,
@@ -874,8 +810,7 @@ impl Skill {
         }));
     }
 
-    /// `SkillManager.UpdateWeaponRotateion`: every weapon turns towards a
-    /// bearing, by at most one update's turn.
+    /// Rotates every weapon toward a bearing by at most one tick's turn rate.
     pub(in crate::fight) fn turn_weapons_towards(&mut self, bearing_q32: i64, turn_q32: i64) {
         for rotation in &mut self.weapon_rotations_q32 {
             *rotation = rotate_towards_q32(*rotation, bearing_q32, turn_q32);
@@ -937,13 +872,12 @@ impl Skill {
         });
     }
 
-    /// Moves `SkillStateController` to a state. Leaving the attack state is
-    /// `SkillAttackState.Exit`, which runs `SkillAttackController.Exit`: the
-    /// attack count goes back to [`ATTACK_COUNT_RESET`], whatever took the
-    /// skill out of its attack.
+    /// Transitions the skill state machine; leaving the attack state resets
+    /// the attack count to [`ATTACK_COUNT_RESET`] and stops any active
+    /// performer.
     pub(in crate::fight) fn enter(&mut self, state: SkillState) {
-        // SkillIdleState.Exit resets the search clock before the newly
-        // entered state can check whether a limited weapon may search again.
+        // Leaving idle resets the search clock before the newly entered state
+        // can check whether a limited weapon may search again.
         if matches!(self.state, SkillState::Idle { .. })
             && !matches!(state, SkillState::Idle { .. })
         {
@@ -953,8 +887,8 @@ impl Skill {
             self.attack_count = ATTACK_COUNT_RESET;
             self.perform_count = 0;
             self.attacking_unfinished = false;
-            // `SkillAttackController.Exit` stops the current controller too:
-            // a replaced projectile performer must not restart after cooling.
+            // Leaving the attack state also clears any active burst/sweep so
+            // it cannot resume after cooling.
             self.performer.stop();
         }
         if matches!(self.state, SkillState::Attack(Blow::After { .. }))
@@ -965,11 +899,9 @@ impl Skill {
         self.state = state;
     }
 
-    /// `SkillAttackController.performCount` at a step: the blows whose cycle
-    /// has run out. The backswing's controller hands back on its last step,
-    /// where `ChangeToIdle` counts the blow, while this simulator leaves the
-    /// backswing on the update after: a Rhino whose backswing ends on tick
-    /// 107 reads 1 there.
+    /// Completed blow count at `step`, counting a blow whose backswing ends on
+    /// this step even though the state transitions out of backswing on the
+    /// next tick.
     pub(in crate::fight) fn performed_count(&self, step: u64) -> u32 {
         self.perform_count
             + u32::from(matches!(
@@ -1033,9 +965,8 @@ impl Skill {
         });
     }
 
-    /// A tick its state does not update: a cooling under way ends a tick
-    /// later. A Fang cooling as the fight is decided is still cooling when
-    /// the fight is left.
+    /// Pauses cooling during a tick when the skill state does not update, so
+    /// an active cooling state finishes one tick later.
     fn hold_cooling(&mut self) {
         if let SkillState::Cooling { started, .. } = &mut self.state {
             *started = started.saturating_add(1);
@@ -1087,9 +1018,9 @@ impl Skill {
         self.checked_attack_target()
     }
 
-    /// What `FightSkill.SearchAttackTarget` leaves behind the shield target:
-    /// the construction in the way of the lock, or the lock itself, even
-    /// when the search fell back on an alive actor and left the skill idle.
+    /// Underlying actor target behind any shield target: the obstructing
+    /// construction if any, or the lock itself, even when an alive-only
+    /// fallback left the skill idle.
     pub(in crate::fight) fn checked_attack_target(&self) -> Option<FightActorRef> {
         if let Some((kept, under)) = self.kept_attack_target
             && self.lock_target == Some(under)
@@ -1104,9 +1035,9 @@ impl Skill {
         }
     }
 
-    /// `FightSkill.GetAttackTarget` after `SearchAttackTarget`: a shield
-    /// replacement clears it even when an alive-only fallback set `IsIdle`.
-    /// The shield field survives until the next attack-target search.
+    /// Current attack target: a shield replacement clears it even when an
+    /// alive-only fallback set `idle`, and the shield target persists until
+    /// the next attack-target search.
     pub(in crate::fight) fn checked_actor_target(&self) -> Option<FightActorRef> {
         self.checked_attack_target().filter(|_| {
             self.target_shield
@@ -1114,14 +1045,9 @@ impl Skill {
         })
     }
 
-    /// Drops the mech's target, and every grouped slot with it.
-    ///
-    /// A group whose mech holds no target holds no slots: every time a Wraith
-    /// was recorded losing its lock — to a block it was shooting falling, and
-    /// to the last enemy dying — all four slots read empty the same tick, and
-    /// the children were allocated again only once the core was attacking,
-    /// the usual eight ticks later. Nothing changes for a unit without a
-    /// group, whose slot lists are empty.
+    /// Drops the unit's target along with all grouped slots (siblings are
+    /// reallocated once the core resumes attacking; no-op for ungrouped
+    /// units).
     pub(in crate::fight) fn drop_lock(&mut self) {
         self.write_lock(None);
         self.set_mech_lock(None);
@@ -1134,12 +1060,10 @@ impl Skill {
         self.clear_slots_cooling_before(None, false);
     }
 
-    /// [`Self::clear_slots`] as a won fight runs on: a slot already cooling
-    /// before `step` goes on cooling at what it named, its lock let go, as
-    /// any skill does then: a Raiden's second gun cooling as the fight is
-    /// decided still names the Fang it fired at.
-    /// If the core was already stopped, every cooling predates this update:
-    /// holding its clock may have moved its stored start onto this tick.
+    /// [`Self::clear_slots`] while a decided fight continues: slots already
+    /// cooling before `step` continue cooling on their previous target without
+    /// a lock. If the core was already stopped, every cooling predates this
+    /// update even if clock-holding shifted its stored start onto this tick.
     pub(in crate::fight) fn clear_slots_cooling_before(
         &mut self,
         step: Option<u64>,
@@ -1147,9 +1071,8 @@ impl Skill {
     ) {
         let kind = self.kind;
         for sibling in self.siblings_mut() {
-            // SkillManager.Update(false) skips every flattened skill with
-            // no lock, including an idle sibling retaining an old target.
-            // Only final ExitFight clears that state.
+            // Updates skip every flattened skill without a lock, including an
+            // idle sibling retaining an old target; only fight exit clears it.
             if step.is_some() && core_stopped_before_update && sibling.lock_target.is_none() {
                 continue;
             }
@@ -1174,7 +1097,7 @@ impl Skill {
         }
     }
 
-    /// `FightSkill.ChangeLockTarget`.
+    /// Updates the skill's lock target and propagates lock-change hooks.
     pub(in crate::fight) fn write_lock(&mut self, lock: Option<FightActorRef>) {
         let changed = lock != self.lock_target;
         if lock.is_some() {
@@ -1191,10 +1114,9 @@ impl Skill {
         self.group.is_some()
     }
 
-    /// What the motion follows: the skill's attack target, or for a batch
-    /// of standalone weapons the attack target of its first weapon holding a
-    /// lock (`FightSkillBatch.GetLockTarget`): a Mountain whose first gun
-    /// cools walks on what another holds.
+    /// Target followed by unit movement: the skill's attack target, or for a
+    /// batch of standalone weapons the attack target of the first slot holding
+    /// a lock.
     pub(in crate::fight) fn batch_attack_target(&self) -> Option<FightActorRef> {
         if !self.standalone() {
             return self.attack_target();
@@ -1204,15 +1126,15 @@ impl Skill {
             .and_then(|slot| self.group_attack_target(slot))
     }
 
-    /// A batch of standalone weapons, which no `SkillGroup` holds together.
+    /// Whether this unit uses an unlinked batch of standalone weapons.
     pub(in crate::fight) fn standalone(&self) -> bool {
         self.group
             .as_ref()
             .is_some_and(|group| group.behaviour == GroupBehaviour::Standalone)
     }
 
-    /// How many `FightSkill`s the group holds, the core among them; zero for
-    /// a skill that is not grouped.
+    /// Total number of skills in the group (including the core), or zero if
+    /// ungrouped.
     pub(in crate::fight) fn group_size(&self) -> usize {
         self.group
             .as_ref()
@@ -1292,8 +1214,8 @@ impl Skill {
         }
     }
 
-    /// A skill of the group, `SkillGroup.skills`: the core is the first,
-    /// its siblings follow.
+    /// Returns the `index`th skill of the group (core at 0, followed by
+    /// siblings).
     pub(in crate::fight) fn group_skill(&self, slot: usize) -> &Self {
         if slot == 0 {
             self
@@ -1402,15 +1324,10 @@ pub(in crate::fight) struct SkillUpdate {
 }
 
 impl Simulation {
-    /// `SkillCoolingState`: holds a skill whose attack has finished idle and
-    /// without a lock for its cooling time, its weapon on what it last fired
-    /// at, then clears the weapon and lets the idle skill search. Answers
-    /// whether it held. Only `finish_attack` starts a cooling.
-    ///
-    /// A Marksman's cooling is 0.2 seconds, four steps: its skill reads
-    /// cooling for four ticks and idle, emptied, for one more, and prepares
-    /// on the next — after a kill whose replacement is out of reach
-    /// (`crawlers-vs-marksman.yaml`) as after a fallen block.
+    /// Holds a finished skill in cooling without a lock for its cooling
+    /// duration while keeping its weapon aimed at the previous target, then
+    /// clears the weapon and returns to idle. Returns whether cooling held.
+    /// Only `finish_attack` starts cooling.
     pub(in crate::fight) fn hold_through_cooling(
         &mut self,
         skill_ref: SkillRef,
@@ -1428,9 +1345,9 @@ impl Simulation {
             self.skill_mut(skill_ref).set_cooling(None);
             return false;
         }
-        // `SkillCoolingState.Update` only counts its time: the weapons go on
-        // naming what the attack left them, and a skill that left them
-        // firing at a shield names nothing until it searches again.
+        // While cooling counts down, weapons retain their previous attack
+        // target; a skill that targeted a shield keeps no actor target until
+        // it searches again.
         let candidate = held.filter(|_| step < started.saturating_add(cooling_steps));
         let skill = self.skill_mut(skill_ref);
         // Cooling holds no lock; it hands the owner nothing while it has
@@ -1439,8 +1356,8 @@ impl Simulation {
             skill.write_lock(None);
         }
         skill.set_cooling(Some((started, candidate)));
-        // `SkillCoolingState.Update` enters idle on its last update. Later
-        // skills in this tick must see that state, though it updates next tick.
+        // Enter idle on the final cooling tick so later skills in this tick
+        // observe the idle state even though it updates next tick.
         if step == started.saturating_add(cooling_steps) {
             skill.set_cooling(None);
         }
@@ -1467,11 +1384,10 @@ impl Simulation {
         if self.is_side_arm(skill_ref) {
             return self.update_side_arm_idle_search(skill_ref, target_search_order);
         }
-        // Target-build MechData disables MechSearchTargetController for every
-        // supported non-supergiant unit, so live periodic selection belongs to
-        // the main FightSkill. Prepare and Attack retain this private counter;
-        // Attack only enters the selector when its private attack target is no
-        // longer alive.
+        // Unit-level periodic search is disabled for standard non-supergiant
+        // units, so live periodic selection belongs to the main skill. Prepare
+        // and Attack retain this counter; Attack only enters the selector when
+        // its private attack target is no longer alive.
         let quick_switch_target = self
             .skill_attack_rules(skill_ref)
             .expect("skill owner identity is stable")
@@ -1483,8 +1399,8 @@ impl Simulation {
         let target = skill
             .attack_target()
             .and_then(|target| self.fight_actor(target));
-        // `FightActor.IsValidTarget` asks the side too: a unit a beam turned
-        // finds what it was after on its own side, and searches.
+        // Target validity checks team affiliation too: a converted target on
+        // the attacker's own side triggers a fresh search.
         let target_alive =
             target.is_some_and(|target| target.alive && target.targetable && target.team != team);
         if !target_alive
@@ -1496,13 +1412,9 @@ impl Simulation {
             // finishes, even when the attack interval has already elapsed.
             return Ok(());
         }
-        // A skill that splashes about itself checks nothing as it winds up
-        // ([`Self::self_splash_winding_up`]): Disintegration goes on naming
-        // the Fang that died a second into its wind-up until its blow. Nor
-        // does a burst still releasing, whose quick switch is the check's
-        // (`ProjectileMultiAttackPerformer.IsEnableCheckTarget` answers
-        // `performIndex == 0`): a Mountain under Saturation Bombardment names
-        // the Rhino its third projectiles killed until its fourth are out.
+        // Self-splash skills do not re-check targets during wind-up
+        // ([`Self::self_splash_winding_up`]), nor does a multi-projectile
+        // burst while releasing subsequent shots.
         let skill = self.skill(skill_ref);
         if (matches!(skill.phase(), FightSkillPhase::Prepare { .. })
             || skill.phase() == FightSkillPhase::Attack)
@@ -1513,17 +1425,16 @@ impl Simulation {
         {
             return Ok(());
         }
-        // `SkillIdleState.CanStartSearchTarget` asks the lock, not what the
-        // weapons fire at: a lock that died is searched for at once, even
-        // while a construction that stood in its way still stands.
+        // Idle search eligibility checks the lock rather than the weapon's
+        // attack target: a dead lock triggers a fresh search immediately even
+        // while an obstructing construction still stands.
         let lock_alive = skill
             .lock_target
             .and_then(|lock| self.fight_actor(lock))
             .is_some_and(|lock| lock.alive && lock.team != team);
         // A skill left idle by its last search fires at nothing by design,
-        // so only its lock and the timer are asked.
-        // SkillIdleState.CanStartSearchTarget asks only the lock's life and
-        // the controller's timer, not the previous attack target's life.
+        // so only its lock's life and the search timer are checked, not the
+        // previous attack target's life.
         let idle_state = matches!(skill.state, SkillState::Idle { .. });
         if (idle_state || target_alive || skill.idle) && lock_alive && skill.search_target_time > 0
         {
@@ -1533,10 +1444,9 @@ impl Simulation {
 
         self.skill_mut(skill_ref).searched_this_tick = true;
 
-        // With no enemy unit left the selector answers the defeated side's
-        // towers, as any search does: nothing in target selection asks
-        // `FightCrystal.IsTower`. A unit that updates after the last enemy
-        // died takes one on the tick the fight is decided.
+        // With no enemy units left, target selection still includes the
+        // defeated side's towers, so a unit updating after the last enemy dies
+        // can lock a tower on the deciding tick.
         let located = |error: Error| {
             error.context(format!("logic step {step} actor {}", skill_ref.owner.id()))
         };
@@ -1582,9 +1492,8 @@ impl Simulation {
         }
         if let Some(FightActorRef::Building(building_id)) = selected_candidate {
             let skill = self.skill_mut(skill_ref);
-            // A building lock is written as any lock is, and the construction
-            // in its way is asked for at once, as `SkillIdleState.TryPerform`
-            // does after `TrySearchLockTarget`.
+            // A building lock immediately checks for obstructing constructions
+            // in the line of fire.
             skill.write_lock(Some(FightActorRef::Building(building_id)));
             skill.search_target_time = SEARCH_TARGET_RESET_TICKS;
             skill.set_phase(FightSkillPhase::Idle);
@@ -1621,17 +1530,14 @@ impl Simulation {
         Ok(())
     }
 
-    /// One unit's update, in the order `FightMech.Update` runs it: its skill,
-    /// then its motion, then, while the fight is on, its buffs. The motion
-    /// moves the body ([`Self::step_actor_rvo_position`]) between the two,
-    /// which the caller does, so this answers whether the buffs are still to
-    /// run ([`Self::step_actor_buffs`]).
+    /// Runs one unit's tick update: skill, then motion, then buffs while the
+    /// fight is active. The caller steps the body's RVO position
+    /// ([`Self::step_actor_rvo_position`]) between motion and buffs, so this
+    /// returns whether buffs should still run ([`Self::step_actor_buffs`]).
     ///
-    /// The skill's part starts its attack once what it fires at is in its
-    /// attack area (`SkillIdleState.TryPerform`); the motion's part,
-    /// `update_motion`, attacks a target in range and leaves one out of range
-    /// or walks towards it. `BuffManager.Update` runs whichever way the two
-    /// before it ended.
+    /// Skills enter attack once their target is in range/arc; motion attacks
+    /// an in-range target or walks toward an out-of-range one; buffs update
+    /// afterward regardless.
     pub(in crate::fight) fn step_actor_before_buffs(
         &mut self,
         actor_id: u64,
@@ -1644,10 +1550,9 @@ impl Simulation {
                 .actors
                 .get_mut(&actor_id)
                 .expect("actor identity is stable");
-            // `FightCoreSystem.TeamUpdate` updates only a living unit. One
-            // that died earlier on this tick keeps its buffs and its skill
-            // through it, until `DeadEffectSystem` calls its `OnDead`: what
-            // it fired lands as they leave its damage, on what it aimed at.
+            // Team updates run only for living units. A unit killed earlier in
+            // this tick retains its buffs and skill until end-of-tick death
+            // resolution so same-tick projectiles land with their stats intact.
             let died_this_tick = actor.target_query_alive;
             if !died_this_tick {
                 actor.exit_fight_on_death();
@@ -1655,18 +1560,17 @@ impl Simulation {
             self.sync_beam(actor_id);
             return Ok(false);
         }
-        // `FightMech.Update` runs the unit's own search before its skills.
+        // Run unit-level target search before updating individual skills.
         self.update_mech_search(actor_id, target_search_order)?;
         self.step_actor_skill_and_motion(actor_id, step, target_search_order, events)?;
         self.sync_beam(actor_id);
-        // With the fight over, `FightMech.Update` returns before
-        // `BuffManager.Update`: no buff runs on, steps or runs out.
+        // Once the fight is over, return before buff updates so no buffs
+        // advance, step, or expire.
         Ok(self.ending.stop_step.is_none())
     }
 
-    /// `BuffManager.Update`, last in `FightMech.Update`, after the motion
-    /// moved the body: a unit a buff's step kills dies where it has just
-    /// moved to.
+    /// Runs unit buff updates last in the unit tick, after motion updates the
+    /// body's position so a buff-step kill happens at the new position.
     pub(in crate::fight) fn step_actor_buffs(
         &mut self,
         actor_id: u64,
@@ -1688,10 +1592,8 @@ impl Simulation {
         events: &mut Vec<Event>,
     ) -> Result<()> {
         if !self.actors[&actor_id].skills_active {
-            // `SkillManager.Update` returns at once while its manager is not
-            // active; the motion updates all the same. No skill counts its
-            // `attackTime` towards its interval (`FightSkill.Update`), so
-            // each next attack waits a tick more.
+            // Inactive skill managers return immediately while motion still
+            // updates; skill interval clocks pause for this tick.
             self.actors
                 .get_mut(&actor_id)
                 .expect("actor identity is stable")
@@ -1700,8 +1602,7 @@ impl Simulation {
             self.update_transition(actor_id)?;
             return Ok(());
         }
-        // `SkillManager.Update` runs the unit's skills in ascending ID, and
-        // then the motion updates.
+        // Update the unit's skills in ascending ID order, then update motion.
         let (extras_before, extras_after) = self.extra_skills_around_main(actor_id);
         self.step_extra_skills(actor_id, &extras_before, step, target_search_order, events)?;
         let performed_before = self.actors[&actor_id].skills.main.perform_count;
@@ -1734,9 +1635,8 @@ impl Simulation {
             Some(update) => Some(self.perform_main_blow(actor_id, step, events, update)?),
             None => None,
         };
-        // Every independent gun starts and fires in its own skill update
-        // (`SkillIdleState.TryStartAttack`, `SkillAttackState.TryPerformAttack`),
-        // even when another gun holds the motion on a different target.
+        // Every independent gun starts and fires in its own skill update even
+        // when another gun holds motion on a different target.
         if (self.actors[&actor_id].skills.main.standalone()
             || self.actors[&actor_id].skills.main.mech_searches())
             && matches!(
@@ -1763,8 +1663,8 @@ impl Simulation {
             performed_before,
             events,
         )?;
-        // SkillAttackState.Update counts the search clock after the check
-        // and blow, before the next skill or the motion updates.
+        // Increment the search clock after the attack check and blow, before
+        // the next skill or motion updates.
         let core = &mut self
             .actors
             .get_mut(&actor_id)
@@ -1775,10 +1675,9 @@ impl Simulation {
             core.refresh_search_target_time();
         }
         let fusillade = self.actors[&actor_id].skills.main.fusillade();
-        // A running fusillade's siblings update in SkillManager before
-        // MotionController, so their kills affect the same motion update.
-        // A core first entered by the motion below still hands its entry
-        // to the siblings on that path.
+        // Active fusillade siblings update before motion so their kills affect
+        // this tick's motion update; a core first entered by motion below
+        // still forwards its entry to siblings along that path.
         let group_updated_before_motion =
             self.actors[&actor_id].skills.main.is_grouped() && (!fusillade || core_was_attacking);
         if group_updated_before_motion {
@@ -1809,10 +1708,9 @@ impl Simulation {
         if !self.actors[&actor_id].alive() {
             return Ok(());
         }
-        // `FightSkill.Update` turns its weapons after its state has updated,
-        // and before the motion turns the body: the skill's checks on this
-        // update see the weapons as they were, and their arc is the one its
-        // parent made as it was.
+        // Rotate weapons after updating the skill state and before motion
+        // turns the body, so checks in this tick saw the prior weapon bearing
+        // and parent arc.
         let arc_parent_before = self.actors[&actor_id].arc_parent_q32();
         self.aim_standalone_turret(actor_id);
         self.step_motion(actor_id, step, events, update, motion_before, target_before)?;
@@ -1844,9 +1742,9 @@ impl Simulation {
         Ok(())
     }
 
-    /// `MotionController.Update` after the unit's skills: a transition's,
-    /// or the motion's own when the main skill's update or an extra skill
-    /// that took the motion asks for it, a batch's, or a command's path.
+    /// Updates unit motion after skills: runs an active transition, or drives
+    /// motion from the main skill, an active extra skill, a standalone weapon
+    /// batch, or a movement command path.
     fn step_motion(
         &mut self,
         actor_id: u64,
@@ -1873,9 +1771,8 @@ impl Simulation {
                 .expect("actor identity is stable")
                 .motion;
             motion.state = motion_before;
-            // The eager main-skill idle also submitted StopMove. Native
-            // MotionController.Update has not run yet: the extra takes the
-            // original SetTarget request as well as the original FSM state.
+            // Preserve the original target request and FSM state when an extra
+            // skill takes over before motion runs.
             (
                 motion.next_target_x_q32,
                 motion.next_target_z_q32,
@@ -1883,30 +1780,28 @@ impl Simulation {
                 motion.next_max_speed_q32,
             ) = target_before;
         }
-        // `SkillManager.Update` ends with `PreemptiveSkillController.Update`,
-        // before the motion updates.
+        // Preemptive-skill transitions resolve at the end of skill updates,
+        // before motion updates.
         self.update_preemptive(actor_id, events)?;
         if let Flow::Done = self.update_transition(actor_id)? {
-            // `TransitionState.Update` is the motion's whole update.
+            // A running transition handles the entire motion update.
         } else if let Some(update) = update {
             self.update_motion(actor_id, step, events, update)?;
         } else if let SkillSlot::Extra(_) = self.actors[&actor_id].motion.attacker {
-            // `MotionController.Update` asks an extra skill that took the
-            // motion, whatever the main skill did.
+            // Motion follows an extra skill that claimed it regardless of the
+            // main skill's outcome.
             self.update_motion(actor_id, step, events, SkillUpdate::default())?;
         } else if self.actors[&actor_id].skills.main.state == SkillState::Locked {
-            // `MotionController.Update` asks a main skill its
-            // `SkillLockState` holds, which has let its lock go: a Mustang
-            // whose interceptor prepares stands idle from the next update.
+            // Motion queries the locked main skill (which dropped its lock),
+            // leaving the unit idle while the preemptive extra skill prepares.
             self.update_motion(actor_id, step, events, SkillUpdate::default())?;
         } else if self.actors[&actor_id].skills.main.standalone()
             && (self.ending.stop_step.is_none()
                 || self.actors[&actor_id].skills.main.mech_searches())
         {
-            // `MotionController.Update` asks the batch, which the first
-            // weapon's cooling does not hold: another weapon may lock. A unit
-            // that searches for itself goes on after its own lock, a tower
-            // the fight's last tick has not yet torn down.
+            // Motion queries the weapon batch (cooling on the first weapon
+            // does not block another weapon's lock), or the unit's own search
+            // lock when self-searching is enabled.
             self.update_motion(actor_id, step, events, SkillUpdate::default())?;
         } else if self.actors[&actor_id].command.is_some()
             && self.actors[&actor_id].motion.state == MotionState::Attacking
@@ -1917,13 +1812,11 @@ impl Simulation {
             // leaves through the move ability's transition when necessary.
             self.update_motion(actor_id, step, events, SkillUpdate::default())?;
         } else if was_moving && self.actors[&actor_id].command.is_some() {
-            // `MotionController.Update` runs whatever the skill did: a
-            // command walks its path while the skill cools or reloads, and
-            // once a won fight has stopped it, unless what the cooling names
-            // has come into range. A move state entered on this update is not
-            // updated on it. A burst still naming a dead target also ends
-            // the skill's update here; `NormalRotate` keeps turning toward
-            // that retained lock while the command moves (corpus 450/r9).
+            // Motion runs regardless of skill state: a command advances along
+            // its path during cooling, reload, or after fight end unless the
+            // cooling target enters range. A newly entered move state waits
+            // until next tick to advance; a burst still naming a dead target
+            // keeps rotating toward that retained lock while moving.
             if let Flow::Next = self.move_into_cooled_target(actor_id) {
                 self.follow_command(actor_id);
             }
@@ -1931,14 +1824,10 @@ impl Simulation {
         Ok(())
     }
 
-    /// `SkillManager.Update`: one skill's update, for whoever owns it.
-    ///
-    /// A magazine emptied or refilling (`SkillReloadingState`), the checks the
-    /// skill's state runs (`SkillCoolingState`, `SkillPrepareState` and
-    /// `SkillAttackState` asking `CheckAttackable`), a grouped skill's slots,
-    /// the ends of a burst, the idle search and its timer, the state moving
-    /// on as its time is up, and what is due to be performed. Each part says
-    /// whether the update goes on; `None` is an update that ended here.
+    /// Runs one skill's tick update for its owner: magazine reloading,
+    /// cooling/prepare/attack target checks, grouped slots, burst completion,
+    /// idle target search, state transitions, and due blows. Returns `None`
+    /// when a phase finishes the skill's update early.
     pub(in crate::fight) fn update_skill(
         &mut self,
         skill_ref: SkillRef,
@@ -1946,7 +1835,7 @@ impl Simulation {
         target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
         events: &mut Vec<Event>,
     ) -> Result<Option<SkillUpdate>> {
-        // FightSkill.Update clears its wall checker before updating the FSM.
+        // Clear cached wall-obstruction state before updating the skill FSM.
         self.skill_mut(skill_ref).nearest_wall = None;
         self.skill_mut(skill_ref).attack_time_step = i64::try_from(step).unwrap_or(i64::MAX);
         // `SkillLockState` does not update.
@@ -1979,9 +1868,8 @@ impl Simulation {
         {
             return Ok(None);
         }
-        // `SkillIdleState.Update` performs nothing for a skill that is not
-        // enabled: it searches for no lock, no attack target, and starts no
-        // attack, and keeps what it named.
+        // A disabled skill performs no idle search or attack start and keeps
+        // its existing target fields.
         if self.skill(skill_ref).disabled
             && matches!(self.skill(skill_ref).state, SkillState::Idle { .. })
         {
@@ -1998,9 +1886,8 @@ impl Simulation {
                 .is_some_and(|lock| self.fight_actor_is_alive(lock));
             return Ok(lock_lives.then(SkillUpdate::default));
         }
-        // `SkillIdleState.TryPerform` searches for a lock before checking
-        // walls. A wall on the line to a dead lock must not replace that lock
-        // and suppress the search for its living replacement.
+        // Idle search resolves a lock before checking walls, so a wall along
+        // the line to a dead lock cannot suppress searching for a live target.
         self.update_fight_skill_target_search(skill_ref, step, target_search_order)?;
         // It then reaches `SearchAttackTarget` on every idle update with a
         // lock. A side arm first resets its
@@ -2030,12 +1917,10 @@ impl Simulation {
         }))
     }
 
-    /// `SkillReloadingState`, for a skill that fires from a magazine: an
-    /// empty magazine takes the skill into the reload on its next update,
-    /// whatever state it is in; the reload keeps the lock, lasts its time, and
-    /// hands the skill back to idle, full, its search timer reset
-    /// (`SkillReloadingState.Exit`). The state's update is the skill's whole
-    /// update. A skill without a magazine never reloads.
+    /// Handles magazine reloading: an empty magazine enters reloading on the
+    /// next tick regardless of state, retains the lock for its reload
+    /// duration, then refills and returns to idle with a reset search timer.
+    /// Consumes the entire skill update while active; no-op without a magazine.
     fn update_reload(&mut self, skill_ref: SkillRef, step: u64) -> Flow {
         let Some(magazine) = self
             .skill_attack_rules(skill_ref)
@@ -2048,10 +1933,8 @@ impl Simulation {
         match skill.state {
             SkillState::Reloading { finish_step } => {
                 if step >= finish_step {
-                    // The Rapid-Fire Turret of `rapid-fire-head-on.yaml` fires
-                    // its 11th shot at the Crawler it fired its 10th at, where
-                    // a search from its weapon would have taken another: the
-                    // idle the reload hands the lock to keeps it.
+                    // Returning to idle preserves the pre-reload lock rather
+                    // than forcing a fresh weapon-bearing search.
                     skill.rounds = Some(magazine.capacity);
                     skill.enter(SkillState::Idle { ready_step: None });
                     skill.search_target_time = SEARCH_TARGET_RESET_TICKS;
@@ -2069,14 +1952,12 @@ impl Simulation {
         }
     }
 
-    /// `SkillIdleState.TryStartAttack` and `SkillAttackState.TryPerformAttack`
-    /// for a skill whose target is in reach: an idle skill enters its prepare
-    /// or attack state, and an attacking one begins the next blow's wait once
-    /// its interval is up.
+    /// Starts or continues an attack for a skill whose target is in reach: an
+    /// idle skill enters prepare or attack, and an attacking skill schedules
+    /// the next blow once its interval has elapsed.
     ///
-    /// `entered_attack` is whether the owner comes into its attack on this
-    /// update: a state is not updated on the tick it is entered, so a blow
-    /// waits for the tick after.
+    /// `entered_attack` indicates entering attack on this tick (newly entered
+    /// states do not fire until the following tick).
     pub(in crate::fight) fn try_start_attack(
         &mut self,
         skill_ref: SkillRef,
@@ -2092,19 +1973,15 @@ impl Simulation {
         let prepare_steps = native_time_units_to_steps(attack.prepare_time_units());
         let attack_point_steps = native_time_units_to_steps(attack.attack_point_time_units());
         let backswing_steps = native_time_units_to_steps(attack.backswing_time_units());
-        // `SkillIdleState.Update` and `SkillAttackState.TryPerformAttack` ask
-        // `CanFireByTakeTurns` before they begin anything.
+        // Check turn-taking eligibility before starting or firing a blow.
         let in_turn = self.can_fire_by_take_turns(skill_ref);
         let side_arm = self.is_side_arm(skill_ref);
         let skill = self.skill_mut(skill_ref);
         let mut entered_skill_phase = false;
-        // `SkillIdleState.TryStartAttack` enters the attack or prepare
-        // state on the tick the unit comes into its attack area,
-        // which is the tick its motion starts attacking; the state
-        // is not updated until the tick after, where the first
-        // blow's wait begins.
-        // A bodyless unit whose facing its motion is still correcting
-        // enters it all the same; only the blow waits for the facing.
+        // Enter attack or prepare on the tick the target enters the attack
+        // area; the newly entered state starts its first blow on the next
+        // tick. A bodyless unit still turning enters the state immediately and
+        // waits only for facing before releasing the blow.
         if in_turn
             && in_attack_angle
             && skill.pending().is_none()
@@ -2120,24 +1997,13 @@ impl Simulation {
                     finish_step: from.saturating_add(prepare_steps),
                 }
             });
-            // Leaving `SkillIdleState` is entering a state too, and the blow
-            // waits for the tick after it just the same: a Fortress whose
-            // weapons turn onto a Crawler while its motion already attacks
-            // reads `SkillAttackState` on the tick they come into its angle
-            // and releases on the next, as a Sledgehammer or Typhoon that
-            // locks a new target does. A skill leaving its cooling does not
-            // wait.
+            // Transitioning from idle to attack waits one tick before firing
+            // even if motion is already attacking; leaving cooling does not.
             entered_skill_phase = prepare_steps > 0 || entered_attack || from_idle_state;
         }
-        // A skill already in its attack state starts its next blow's wait on
-        // the tick its interval is up, whatever its motion did: a Crawler
-        // pushed out of reach during its backswing and back in on the tick
-        // after starts its next blow on the tick it returns, as the game's
-        // skill state reads in the Rhino's formation fight.
-        // `SkillAttackState.TryPerformAttack` asks the attack angle and
-        // nothing of the motion, so a bodyless unit back in its attack out
-        // of angle is not held once the angle answers: a Wasp moved during
-        // its backswing fires on the first tick its target is in its angle.
+        // A skill already in attack state begins its next blow as soon as its
+        // interval elapses and the target is within attack angle, regardless
+        // of motion state.
         let blow_due = in_turn
             && skill.pending().is_none()
             && skill.backswing_finish_step().is_none()
@@ -2160,14 +2026,13 @@ impl Simulation {
             self.force_side_arm_end_fire_turn(skill_ref);
         }
         if blow_due && in_attack_angle {
-            // `FightSkill.ResetAttackData` draws the interval before
-            // `SkillAttackController.PerformAttack` fits the blow into it.
+            // Draw the next interval before fitting the blow into it.
             let interval = self
                 .draw_attack_interval(skill_ref)
                 .expect("every skill owner's team owns one attack random stream");
             let timing = fitted_attack_timing(attack_point_steps, backswing_steps, interval);
-            // `SkillAttackController.PerformAttack` begins with the linker's
-            // `TryEffect`, so the blow it winds up deals what that wrote.
+            // Evaluate the attack-count effect linker first so this blow sees
+            // any triggered effect.
             if let (SkillSlot::Main, Some(actor_id)) = (skill_ref.slot, skill_ref.owner.unit_id()) {
                 self.actors
                     .get_mut(&actor_id)
@@ -2189,18 +2054,16 @@ impl Simulation {
         step: u64,
         target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
     ) -> Result<Flow> {
-        // `SkillCoolingState.Update` asks a side arm whether it keeps its
-        // turn before its time.
+        // While cooling, a side arm first checks whether it keeps its turn.
         if matches!(self.skill(skill_ref).state, SkillState::Cooling { .. }) {
             self.try_side_arm_reset_fire_mark(skill_ref);
         }
         if self.hold_through_cooling(skill_ref, step) {
             return Ok(Flow::Done);
         }
-        // `SkillPrepareState.Update` asks `SkillAttackableChecker.Check` on
-        // every update; a failed check leaves the skill idle with its targets
-        // cleared. The check decides the attack target again on the way,
-        // which is where a block coming into the line of fire is met.
+        // Prepare checks attackability every tick (re-evaluating blocking
+        // walls along the way) and drops back to idle with cleared targets on
+        // failure.
         if matches!(
             self.skill(skill_ref).phase(),
             FightSkillPhase::Prepare { .. }
@@ -2210,16 +2073,14 @@ impl Simulation {
             self.enter_idle_clearing_targets(skill_ref, target_search_order)?;
             return Ok(Flow::Done);
         }
-        // `SkillAttackState.Update` has a side arm search again, where its
-        // lock no longer suits, before anything else it asks.
+        // While attacking, a side arm re-checks its lock before other checks.
         if matches!(self.skill(skill_ref).state, SkillState::Attack(_))
             && self.is_side_arm(skill_ref)
             && self.need_refresh_side_arm_target(skill_ref)
         {
             self.search_skill_lock_target(skill_ref, target_search_order)?;
         }
-        // `SkillAttackState.Update` asks `CheckAttackable` between two blows,
-        // and a failed check finishes the attack.
+        // Check attackability between blows; failure finishes the attack.
         if self.between_blows(skill_ref, None, step) {
             if !self.attack_state_check_attackable(skill_ref, None, target_search_order)? {
                 self.finish_attack(skill_ref, step, target_search_order)?;
@@ -2238,20 +2099,16 @@ impl Simulation {
         Ok(Flow::Next)
     }
 
-    /// `SkillManager.Update` with `isFighting` false: from the tick after a
-    /// side is decided, `FightCoreSystem.IsStepFinish` has set `isFightOver`
-    /// and `TeamUpdate` runs every mech's update with the fight off. No skill
-    /// runs its state machine. One that holds a lock exits the fight
-    /// (`FightSkill.ExitFight`): `StopAttack`, which also ends a burst still
-    /// firing, its idle state and its lock cleared. The rest are left as they
-    /// are, a cooling one still cooling.
+    /// Updates a unit's skills once the fight is decided: state machines pause,
+    /// skills holding a lock exit the fight (stopping bursts and clearing
+    /// locks), and skills without a lock (such as cooling skills) stay as they
+    /// are.
     fn exit_fight_when_over(&mut self, skill_ref: SkillRef) -> Result<Flow> {
         if self.ending.stop_step.is_none() {
             return Ok(Flow::Next);
         }
-        // A manager holding fire (`isHoldFire`) updates its main skill
-        // whatever the fight does: a Sandworm below goes on searching once
-        // the fight is decided, and walks on to the defeated side's tower.
+        // A hold-fire unit still updates its main skill after fight end so it
+        // can continue searching and walking toward remaining structures.
         if let (FightActorRef::Unit(actor_id), SkillSlot::Main) = (skill_ref.owner, skill_ref.slot)
             && self.actors[&actor_id]
                 .underground
@@ -2283,8 +2140,7 @@ impl Simulation {
                     .get_mut(&actor_id)
                     .expect("actor identity is stable");
                 actor.reset_attack_count();
-                // `FightSkill.ExitFight` clears its DamageCalculator too.
-                // Each extra skill clears its own calculator on its exit.
+                // Fight exit clears each extra skill's kill counter too.
                 actor.stats.clear_kills(&actor.rules)?;
             }
             if let Some(actor) = self.moving_mut(skill_ref) {
@@ -2300,18 +2156,12 @@ impl Simulation {
         Ok(Flow::Done)
     }
 
-    /// A skill in its attack state whose target is dead ends its attack.
-    /// `SkillAttackState.Update` asks `CheckAttackable` before the next
-    /// blow, except through a backswing, whose wait is built with
-    /// `isEnableCheckTarget` off. `SkillAttackableChecker.Check` searches
-    /// again for a dead lock, and a skill that cannot switch quickly fails
-    /// the check when that changes its target, so it finishes. A skill that
-    /// can switch quickly takes the new target in place, which the checker
-    /// answers.
-    ///
-    /// Nothing clears a lock when its target dies, and the skill updates
-    /// before the motion, so a skill's own kill is seen here the update
-    /// after it, while the motion has already gone idle on it.
+    /// Checks whether an attacking skill's target is still attackable before
+    /// the next blow (skipped during backswing). A dead lock triggers a
+    /// re-search: quick-switching skills adopt the new target in place, while
+    /// others end the attack. Because skills update before motion and deaths
+    /// do not clear locks immediately, a skill observes its own kill on the
+    /// following tick.
     fn finish_attack_at_dead_target(
         &mut self,
         skill_ref: SkillRef,
@@ -2323,12 +2173,9 @@ impl Simulation {
             .expect("skill owner identity is stable")
             .quick_switch_target;
         let skill = self.skill(skill_ref);
-        // A sweep under way runs on whatever becomes of its target, and so
-        // does a burst still releasing, which goes on naming it
-        // ([`Self::projectile_burst_lost_target`]): Electromagnetic Barrage
-        // names the Crawler the beam killed until its last shell is out.
-        // `SkillAttackableChecker.Check` gives `FightSupportSkill` its own
-        // check: only its lock must live, not the cached attack target.
+        // Active sweeps and in-progress bursts continue on their current
+        // target ([`Self::projectile_burst_lost_target`]). Support skills check
+        // only that their lock is alive, not the cached attack target.
         let dead_target = skill.kind != SkillKind::Support
             && !quick_switch_target
             && skill.phase() == FightSkillPhase::Attack
@@ -2346,12 +2193,9 @@ impl Simulation {
         Ok(Flow::Next)
     }
 
-    /// `SkillIdleState.TryPerform` of a unit's main skill, after its search:
-    /// a skill that holds what it fires at in its attack area enters its
-    /// prepare, or its attack with no prepare, in its own update, whatever
-    /// its motion does after it (`CanStartAttack`, `TryStartAttack`). The
-    /// state is not updated on the update it is entered: the first blow
-    /// waits for the next.
+    /// Advances an idle main skill into prepare or attack when its attack
+    /// target is in the attack area, regardless of subsequent motion updates.
+    /// The newly entered state does not fire until the next tick.
     fn try_perform_main(&mut self, skill_ref: SkillRef, step: u64) {
         let FightActorRef::Unit(actor_id) = skill_ref.owner else {
             return;
@@ -2403,11 +2247,10 @@ impl Simulation {
         });
     }
 
-    /// Whether a side has an enemy left as this tick's updates see it: one
-    /// alive or rebirthing, or one killed on this tick, which its side keeps until
-    /// `DeadEffectSystem` takes it as the tick ends. The Melting Point's beam
-    /// kills the last enemy, and its barrage still releases its shell at it
-    /// on the same tick.
+    /// Whether a side still has an enemy target during this tick's updates:
+    /// alive, rebirthing, or killed earlier this tick (removed only at
+    /// end-of-tick death resolution), so remaining weapons can still fire on
+    /// the same tick.
     pub(in crate::fight) fn enemy_left(&self, team: u32) -> bool {
         self.actors.values().any(|actor| {
             actor.placement.team != team
@@ -2430,24 +2273,18 @@ impl Simulation {
                 .attack_target()
                 .is_some_and(|target| !self.fight_actor_is_alive(target));
         if active_projectile_burst_lost_target {
-            // The skill still names its dead target. With no command the
-            // motion's lock is dead and it stops idle; a command keeps the
-            // motion active on it (`attack_under_command`), so a unit under
-            // one stays attacking until the burst is out and the skill lets
-            // the target go: a Phantom Ray on a Mobile Beacon reads attacking
-            // on the tick its burst's second shot goes out at the Vortex that
-            // died after its first, and moving the next. A block that fell in
-            // the way of a live lock leaves the lock alive, and the motion,
-            // which asks the lock, attacking: two Stormcallers whose burst
-            // went on at a fallen block of replay 134369439 round 8 read
-            // attacking through it, turning to their lock.
+            // The skill still names its dead target. Without a command, motion
+            // stops idle on a dead lock; under a command (`attack_under_command`),
+            // motion stays attacking until the burst finishes and clears the
+            // target. If an obstructing block falls while the underlying lock
+            // remains alive, motion stays attacking toward that live lock.
             let lock_lives = self
                 .skill(skill_ref)
                 .lock_target
                 .is_some_and(|lock| self.fight_actor_is_alive(lock));
-            // The idle state publishes its point as it is entered, not on
-            // every update the burst goes on: a Stormcaller an RVO solve
-            // nudged while its burst fires on goes back to where it stopped.
+            // Idle publishes its hold position once on entry rather than every
+            // tick of a continuing burst, so RVO nudges return to the stop
+            // point.
             if let Some(actor) = self.moving_mut(skill_ref)
                 && actor.command.is_none()
                 && !lock_lives
@@ -2584,10 +2421,8 @@ impl Simulation {
         let Some(attacker) = self.skill_attacker(skill_ref) else {
             return false;
         };
-        // A skill that splashes about itself checks no target through its
-        // blow (`SkillAttackController`'s waits and `NormalAttackPerformer.
-        // IsEnableCheckTarget` answer `!IsSelfSplash`): a Whirlwind strikes
-        // about its Rhino though the lock it wound up on has died.
+        // Self-splash skills skip target validity checks throughout their blow
+        // even if their initial lock dies during wind-up.
         !attacker.has_body
             && !attacker.attack.self_splash
             && !self.target_in_attack_area(skill_ref, target)

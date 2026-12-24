@@ -1,8 +1,8 @@
 use super::*;
 
-/// Whether an idle sibling may start: a fusillade's
-/// `CanStartAttackCheck` asks whether the core prepares or attacks, another
-/// group's is `SkillGroup.IsAttacking`, any of its skills attacking.
+/// Returns whether an idle sibling slot may start attacking: standalone slots
+/// start independently, fusillade slots start while the core prepares or
+/// attacks, and standard groups start while any slot is attacking.
 fn may_start_group_slot(fusillade: bool, skill: &Skill) -> bool {
     if skill.standalone() {
         return true;
@@ -22,10 +22,9 @@ fn may_start_group_slot(fusillade: bool, skill: &Skill) -> bool {
 }
 
 impl Simulation {
-    /// One slot's `SearchAttackTarget` asks its shield before its wall.
-    /// A non-fusillade core never refreshes another skill's target: a gun
-    /// whose wall another gun fells retains that wall until its own state
-    /// sees the death and ends its attack.
+    /// Refreshes a sibling slot's shield and blocking-wall targets.
+    /// Non-fusillade cores do not refresh sibling targets; each slot retains
+    /// its wall until its own check observes the destruction.
     pub(in crate::fight) fn refresh_group_walls(&mut self, skill_ref: SkillRef, slot: usize) {
         let lock = self.skill(skill_ref).sibling(slot).lock_target;
         let shield = lock.and_then(|lock| {
@@ -55,21 +54,15 @@ impl Simulation {
         }
     }
 
-    /// `SkillAttackableChecker.TrySearchGroupSkillLockTarget`, which an
-    /// attacking sibling's check asks while its lock lives: whether the slot
-    /// gives up a unit another skill of its own group holds, so that the
-    /// check fails and the slot, idle, searches afresh on the next update.
+    /// Checks whether an attacking sibling slot should yield a target shared
+    /// with another slot in its group so it returns to idle and acquires a
+    /// distinct target on the next tick.
     ///
-    /// Every skill of the group must hold a lock and two must share one, and
-    /// the slot must not hold its unit alone. Of the skills sharing a lock,
-    /// less the slot and the main skill's first (`ISkillOwner.GetMainSkill`,
-    /// `GetSkills`), which only the main skill's own group holds as its
-    /// core, the first that has struck fewer blows in
-    /// its attack than the slot gives up instead, and failing one, the last
-    /// that has struck as many; only when every other has struck more is it
-    /// this slot, and only when its search timer is up. It then searches,
-    /// resets the timer, and gives the unit up when the search finds one no
-    /// skill of the group holds.
+    /// Requires all slots to hold locks, at least two slots sharing a lock,
+    /// this slot sharing its lock, every other slot sharing a lock (excluding
+    /// the main skill's core slot) having started strictly more blows, the
+    /// search timer expired, and a replacement target found outside the
+    /// group's currently held locks.
     pub(in crate::fight) fn sibling_yields(
         &mut self,
         skill_ref: SkillRef,
@@ -80,8 +73,7 @@ impl Simulation {
         let Some(locks) = skill.slot_locks().into_iter().collect::<Option<Vec<_>>>() else {
             return Ok(false);
         };
-        // `attackInfos`: each lock with the skills holding it, in the order
-        // the skills first name it.
+        // Group lock holders in first-seen order.
         let mut holders: Vec<(FightActorRef, Vec<usize>)> = Vec::new();
         for (index, &lock) in locks.iter().enumerate() {
             match holders.iter_mut().find(|(held, _)| *held == lock) {
@@ -116,27 +108,13 @@ impl Simulation {
         Ok(found.is_some_and(|found| holders.iter().all(|(held, _)| *held != found)))
     }
 
-    /// `SkillManager.Update` for a grouped unit's core's siblings, after the
-    /// core: each slot is a `FightSkill` with its own state machine.
+    /// Updates all sibling slots of a grouped skill after the core slot.
     ///
-    /// An idle slot starts only while the group attacks
-    /// (`GroupedSkillAttackBehaviour.CanStartAttackCheck` is
-    /// `SkillGroup.IsAttacking`, any of its skills in `SkillAttackState`): it
-    /// searches around what its siblings hold and prepares for the unit it
-    /// finds, if that is in its attack area. A preparing or attacking slot
-    /// asks `SkillAttackableChecker.Check` on every update and goes idle,
-    /// dropping its lock, when the check fails, whatever its siblings do; the
-    /// core leaving its attack leaves the others attacking. A slot enters
-    /// its attack when its prepare is over and fires on the update after,
-    /// then at its interval.
-    ///
-    /// A fusillade (`GroupedSkillFusilladeBehaviour`) holds its siblings to
-    /// its core: a sibling starts only while the core prepares or attacks
-    /// (`CanStartAttackCheck`), the core entering its attack hands every
-    /// sibling its own schedule (`FusilladeStart`, `RefreshAttackData` with
-    /// `isSync`), a sibling fires only on an update the core started a blow
-    /// on (`CanPerformAttack`), and after such an update every sibling is
-    /// due again when the core is (`FusilladeEnd`).
+    /// Standard group siblings start while any slot in the group is attacking
+    /// and run independent prepare/attack/cooling state machines. Fusillade
+    /// siblings start while the core prepares or attacks, synchronize their
+    /// attack schedules when the core enters attack, and fire in lockstep with
+    /// the core's blow ticks.
     pub(in crate::fight) fn update_group_slots(
         &mut self,
         main: SkillRef,
@@ -146,8 +124,7 @@ impl Simulation {
         target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
         events: &mut Vec<Event>,
     ) -> Result<()> {
-        // `SkillManager.Update(false)` visits each flattened FightSkill:
-        // only a skill retaining a lock exits; no state machine updates.
+        // After fight end is decided, only clear locks on slots still holding one.
         if self.ending.stop_step.is_some() {
             for sibling in self.skill_mut(main).siblings_mut() {
                 if sibling.lock_target.is_some() {
@@ -176,8 +153,7 @@ impl Simulation {
             let before = self.skill(main).sibling(slot).lock_target;
             let state = self.skill(main).sibling(slot).state;
             match state {
-                // `SkillIdleState.Update` performs nothing for a skill that
-                // is not enabled, each of a group its own.
+                // Disabled slots stay idle without searching or starting.
                 SkillState::Idle { .. } => {
                     if !self.skill(main).sibling(slot).disabled
                         && may_start_group_slot(fusillade, self.skill(main))
@@ -203,8 +179,7 @@ impl Simulation {
                 }
                 SkillState::Attack(_)
                     if self.group_slot_burst_lost_target(main, slot, step, events)? => {}
-                // Every slot uses the same state check, including the enable
-                // check only once the attack controller is idle.
+                // Every slot checks attackability between blows once idle.
                 SkillState::Attack(blow) => {
                     if self.between_blows(main, Some(slot), step)
                         && !self.attack_state_check_attackable(
@@ -224,22 +199,18 @@ impl Simulation {
                     {
                         self.release_group_slot(main, slot, target, step, events)?;
                     }
-                    // `ProjectileMultiAttackPerformer.TryPerformEffect`: the
-                    // rest of a burst leaves at its interval while the slot
-                    // attacks.
+                    // Continue releasing remaining projectiles of an active burst.
                     if let SkillState::Attack(_) = self.skill(main).sibling(slot).state {
                         self.perform_projectile_burst(main, slot, step, events)?;
                         self.finish_group_slot_attacking(main, slot);
                     }
-                    // `SkillAttackState.Update` counts the clock after the blow.
+                    // Decrement the slot's search timer after resolving the tick's blow.
                     if let SkillState::Attack(_) = self.skill(main).sibling(slot).state {
                         let sibling = self.skill_mut(main).sibling_mut(slot);
                         sibling.refresh_search_target_time();
                     }
                 }
-                // `SkillCoolingState`: the weapon names what it last turned
-                // to until the cooling's last step, which reads idle with the
-                // weapon cleared.
+                // Cooling retains the last weapon aim until cooling finishes.
                 SkillState::Cooling { started, .. } => {
                     if step >= started.saturating_add(cooling_steps) {
                         self.skill_mut(main)
@@ -257,11 +228,9 @@ impl Simulation {
         Ok(())
     }
 
-    /// A slot's burst whose target died while it was still firing, as the
-    /// core's: with no enemy left it stops, and otherwise the rest of it is
-    /// fired where it was aimed and the slot asks nothing else this update.
-    /// A Mountain's slots under Saturation Bombardment fire their fourth
-    /// projectiles at the Rhino that died after their third.
+    /// Handles a sibling burst whose target died mid-burst: stops if no living
+    /// enemy remains, otherwise finishes firing the remaining projectiles at
+    /// the original aim point.
     fn group_slot_burst_lost_target(
         &mut self,
         main: SkillRef,
@@ -301,9 +270,8 @@ impl Simulation {
         }
     }
 
-    /// What a sibling's update hands on: a lock it changed reaches the
-    /// owner, a main searcher's (`FightSkillBase.IsMainSearcher`), and a
-    /// weapon fixed to the body that holds a lock turns.
+    /// Propagates lock changes from main-searcher slots to the unit and syncs
+    /// body-fixed weapon rotations.
     fn settle_group_slot(
         &mut self,
         skill_ref: SkillRef,
@@ -314,9 +282,8 @@ impl Simulation {
     ) {
         let fixed_to_body = self.skill_rules(skill_ref).weapons.fixed_to_body;
         let stopping = self.ending.stop_step == Some(step);
-        // A joined row's slot is its row's skill, which is no main searcher
-        // (`FightSkillBase.IsMainSearcher` asks `isMainSkill`): its lock
-        // does not reach the owner.
+        // Joined extra-row slots are not main searchers and do not propagate
+        // their locks to the owning unit.
         let main_searcher =
             skill_ref.slot == SkillSlot::Main && self.skill(skill_ref).joined(slot).is_none();
         let skill = self.skill_mut(skill_ref);
@@ -324,11 +291,7 @@ impl Simulation {
         if after != before && main_searcher {
             skill.set_mech_lock(after);
         }
-        // `FightSkill.Update` turns a skill's weapons toward its lock
-        // after its state has updated, and a weapon fixed to the body
-        // takes the body's rotation instead: the rotation the body had
-        // before this update turned it, as the body turns after its
-        // skills.
+        // Body-fixed weapons track the pre-motion body rotation while locked.
         if fixed_to_body
             && after.is_some()
             && !stopping
@@ -338,9 +301,8 @@ impl Simulation {
         }
     }
 
-    /// A sibling whose attack check failed: `SkillAttackState.Finish` and
-    /// `StopAttack`, its lock dropped, then its cooling, its weapon naming
-    /// what the check turned it to. With no cooling it is idle at once.
+    /// Ends a sibling slot's attack after its attackable check fails, dropping
+    /// its lock and entering cooling (or idle immediately when cooling is zero).
     fn finish_group_slot(
         &mut self,
         skill_ref: SkillRef,
@@ -348,8 +310,6 @@ impl Simulation {
         step: u64,
         cooling_steps: u64,
     ) {
-        // A slot firing at a shield has no attack target to go on naming:
-        // `ChangeAttackTarget(null, shield)` cleared it.
         let skill = self.skill(skill_ref);
         let sibling = skill.group_skill(slot);
         let held_lock = sibling.lock_target.is_some();
@@ -357,8 +317,7 @@ impl Simulation {
             .checked_actor_target()
             .or(sibling.attack_target_left);
         self.idle_group_slot(skill_ref, slot);
-        // `StopAttack` hands a main searcher's owner the dropped lock, which
-        // a joined row's slot is not.
+        // Propagate cleared lock to the owner for main-searcher slots.
         if held_lock
             && skill_ref.slot == SkillSlot::Main
             && self.skill(skill_ref).joined(slot).is_none()
@@ -375,9 +334,8 @@ impl Simulation {
         }
     }
 
-    /// `SkillIdleState.TryStartAttack` for a sibling: `PerformGroupedSkillSearch`
-    /// around what the others hold, and the prepare, if the unit it finds is
-    /// in its attack area.
+    /// Runs an idle sibling slot's lock search, wall/shield check, and attack
+    /// start check.
     fn start_group_slot(
         &mut self,
         skill_ref: SkillRef,
@@ -386,9 +344,7 @@ impl Simulation {
         prepare_steps: u64,
         target_search_order: &BTreeMap<u32, Vec<FightActorRef>>,
     ) -> Result<()> {
-        // `SkillIdleState.TrySearchLockTarget` searches when the skill's
-        // search timer is up or what it holds is gone, and holds the lock in
-        // between.
+        // Keep a live lock while the search cooldown timer is non-zero.
         let held_alive = self
             .skill(skill_ref)
             .sibling(slot)
@@ -413,20 +369,18 @@ impl Simulation {
             sibling.search_target_time = SEARCH_TARGET_RESET_TICKS;
             self.hand_standalone_motion(skill_ref, slot);
         }
-        // SkillIdleState.TryPerform returns on IsIdle after its lock search.
-        // An alive-only fallback is for movement, not a wall attack search.
+        // An alive-only fallback lock is only for movement, not starting attacks.
         if self.skill(skill_ref).sibling(slot).idle {
             return Ok(());
         }
-        // TrySearchAttackTarget runs on every idle update, even when
-        // TrySearchLockTarget keeps the lock between its scheduled searches.
+        // Refresh shield/wall obstructions on every idle tick.
         self.refresh_group_walls(skill_ref, slot);
         self.try_start_group_slot(skill_ref, slot, step, prepare_steps);
         Ok(())
     }
 
-    /// The start itself: a slot whose target is in its attack area prepares,
-    /// or with no prepare is attacking and fires on the next update.
+    /// Starts preparing (or directly attacking if prepare is zero) when the
+    /// sibling's target lies within its attack area.
     fn try_start_group_slot(
         &mut self,
         skill_ref: SkillRef,
@@ -438,8 +392,7 @@ impl Simulation {
             && self.slot_target_in_attack_area(skill_ref, Some(slot), target)
         {
             let sibling = self.skill_mut(skill_ref).sibling_mut(slot);
-            // `SkillIdleState.Exit` resets the search timer. A skill with no
-            // prepare is attacking on the update it starts.
+            // Reset search timer when leaving idle.
             sibling.search_target_time = SEARCH_TARGET_RESET_TICKS;
             let state = if prepare_steps == 0 {
                 sibling.next_attack_step = sibling.next_attack_step.max(step.saturating_add(1));
@@ -477,11 +430,8 @@ impl Simulation {
         }
     }
 
-    /// A sibling whose check failed: `SkillAttackState.Finish` and
-    /// `StopAttack`, its lock dropped. The time its next blow is due is the
-    /// skill's own and stays, with its interval and its clock: a Wraith's
-    /// slot that leaves its attack and comes back to it fires when its
-    /// interval is up, not on its return.
+    /// Resets a sibling slot to idle while preserving its interval clock,
+    /// disabled state, and beam ramp state.
     fn idle_group_slot(&mut self, skill_ref: SkillRef, slot: usize) {
         let sibling = self.skill_mut(skill_ref).sibling_mut(slot);
         *sibling = Skill {
@@ -587,10 +537,7 @@ impl Simulation {
             sibling.perform_count += 1;
             return Ok(());
         }
-        // A beam strikes what it fires at, a unit or a construction, as the
-        // core's does, and counts as its blow starts
-        // (`SkillAttackController.PerformAttack`): its ramp's multiplier is
-        // the one of its own count.
+        // Laser beams ramp per slot attack count.
         if self.skill(skill_ref).kind == SkillKind::Laser {
             if !self.fight_actor_is_alive(target) {
                 return Ok(());
@@ -644,16 +591,13 @@ impl Simulation {
                     return Ok(());
                 };
                 self.refresh_group_skill_attack_interval(skill_ref, skill_index, step)?;
-                // A striking slot strikes it, as it strikes a unit, and
-                // counts the blow as one at a unit does: a Raiden's slot
-                // that fells a block reads `performCount` 1 that tick.
+                // A direct-strike slot hits the block and increments its
+                // performed-blow count just as when striking a unit.
                 if self.skill(skill_ref).kind == SkillKind::Strike {
                     self.direct_effect(actor_id, target, skill_index, events)?;
                 } else if self.skill(skill_ref).standalone() {
-                    // A standalone weapon's skill fires its burst at a block
-                    // as at a unit, each projectile at its own offset: a
-                    // Mountain's three side launchers land about a wall's
-                    // centre, not on it.
+                    // A standalone weapon fires its burst at a block with per-
+                    // projectile scatter offsets around the block's centre.
                     self.release_standalone_projectile(
                         actor_id,
                         skill_index,
@@ -684,11 +628,7 @@ impl Simulation {
             }
             FightActorRef::Unit(_) => return Ok(()),
         }
-        // `SkillAttackController.PerformAttack` counts the blow, and a
-        // slot's blow, with neither wind-up nor backswing, runs its cycle
-        // out in the update it starts (`ChangeToIdle`): a Wraith's slots
-        // read `performCount` 1 from the tick they fire. A burst still
-        // releasing runs it out with its last projectile.
+        // Count the blow and mark completion immediately for single-tick performers.
         let sibling = self.skill_mut(skill_ref).sibling_mut(skill_index);
         sibling.attack_count += 1;
         sibling.attacking_unfinished = true;
@@ -701,10 +641,7 @@ impl Simulation {
         Ok(())
     }
 
-    /// A sibling's blow with an attack point, which winds up first, as the
-    /// core's does (`SkillAttackController`'s before phase): it lands on what
-    /// it fired at once the attack point is out, a control beam's 0.2
-    /// seconds. Its clock starts as the blow starts.
+    /// Winds up a sibling slot's blow with a non-zero attack point.
     fn wind_up_group_slot(
         &mut self,
         skill_ref: SkillRef,
@@ -729,10 +666,7 @@ impl Simulation {
         Ok(())
     }
 
-    /// A sibling's wound-up blow at its attack point: `PerformAttack` counts
-    /// it, the skill's effect lands, and with no backswing its cycle runs out
-    /// (`ChangeToIdle`), where `performCount` counts it. Only a control beam
-    /// winds up here.
+    /// Resolves a wound-up sibling blow at its attack point (currently control beam).
     fn land_group_slot(
         &mut self,
         skill_ref: SkillRef,
@@ -760,12 +694,8 @@ impl Simulation {
         Ok(())
     }
 
-    /// `FightSkill.Update` turning a weapon with an arc of its own,
-    /// `RotationLimitFightTransform.RotateTo`: each slot's weapon turns
-    /// towards its skill's lock by the unit's rotate speed, then is
-    /// held within its arc, measured from the mech body's rotation plus the
-    /// weapon's default angle (`CalculateDefaultRotation`), as the body
-    /// pointed before the motion turned it.
+    /// Rotates arc-limited weapon mounts toward each slot's lock, clamped
+    /// relative to the pre-motion turret rotation plus each weapon's rest angle.
     pub(in crate::fight) fn turn_arc_weapons(&mut self, actor_id: u64, turret: Option<i64>) {
         let actor = &self.actors[&actor_id];
         let (Some(arcs), Some(turret)) = (actor.rules.attack.weapons.arcs.clone(), turret) else {
@@ -779,8 +709,7 @@ impl Simulation {
         let mode = actor.rules.attack.weapons.mode;
         let (x, z) = (actor.x_q32, actor.z_q32);
         for (slot, arc) in arcs.iter().enumerate() {
-            // `FightSkill.Update` turns the weapon to the skill's lock, and a
-            // skill without one, idle or cooling, leaves it where it points.
+            // Slots without a lock retain their current weapon heading.
             let Some(target) = self.actors[&actor_id].skills.main.slot_lock(slot) else {
                 continue;
             };
@@ -803,12 +732,8 @@ impl Simulation {
         }
     }
 
-    /// Where a batch of standalone weapons turns its mech body on this
-    /// update (`MotionAttackState.AttackRotate`, `FightMech.RotateBodyTo`),
-    /// from where the unit stands as its motion updates: the attack target
-    /// of its first weapon that holds a lock, or, while the motion attacks,
-    /// of its first weapon in its attack that holds one. A weapon idle on a
-    /// fresh lock does not draw the body off a weapon firing.
+    /// Updates turret aim for standalone weapon groups from the primary active
+    /// target direction.
     pub(in crate::fight) fn aim_standalone_turret(&mut self, actor_id: u64) {
         let actor = &self.actors[&actor_id];
         if !actor.skills.main.standalone() || actor.turret_q32.is_none() {
@@ -823,10 +748,8 @@ impl Simulation {
     }
 }
 
-/// A weapon's rotation held within its arc: `RotationLimitFightTransform`
-/// keeps it within its left and right limits of its rest, its parent's
-/// rotation plus its default angle (`CalculateDefaultRotation`); a weapon
-/// without limits turns freely.
+/// Clamps `turned` within the weapon's left/right arc limits relative to
+/// `parent + arc.default`; unconstrained mounts rotate freely.
 pub(in crate::fight) fn held_within_arc(
     turned: i64,
     parent: i64,
@@ -837,9 +760,7 @@ pub(in crate::fight) fn held_within_arc(
         (Some(left), Some(right)) => {
             let full = 360_i64 << 32;
             let rest = clamp_rotation(parent.saturating_add(i64::from(arc.default) << 32));
-            // `FightWeapon.ctor` chooses Free at a full circle, and Fixed at
-            // zero width except for a SideArm. Fixed calls `RefreshRotation`,
-            // not the limited transform's RotateTo and circular clamp.
+            // Zero-width non-side-arm mounts remain fixed at their rest heading.
             if left + right == 0 && mode != WeaponMode::SideArm {
                 return rest;
             }
@@ -851,8 +772,7 @@ pub(in crate::fight) fn held_within_arc(
             if is_in_range_rotation(turned, min, max) {
                 return turned;
             }
-            // `ClmapRotation` compares distances across the excluded gap, not
-            // a signed offset about the rest of an asymmetric arc. Ties take min.
+            // Clamp to whichever boundary is closer across the excluded gap (ties pick min).
             let to_min = (min - turned).rem_euclid(full);
             let from_max = (turned - max).rem_euclid(full);
             if fpoint_less_than(from_max, to_min) {

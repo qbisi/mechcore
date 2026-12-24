@@ -1,14 +1,13 @@
-//! The `Modifier` step: what a unit's officers, technologies and equipment,
-//! and its side's Energy Tower skills, write onto it before the fight begins.
+//! Pre-battle modifier assembly: translates officers, unit technologies,
+//! equipment, and Energy Tower skills into overlay entries and provider sources
+//! before combat begins.
 //!
-//! The build applies them at deployment rather than inside the fight —
-//! `TechnologySystem.AddTechnologyEffect` takes a `PlayerController` and is
-//! called from `MAP_AddUnit` — so they are applied as the fight is built, into
-//! the overlays [`crate::data`] resolves. [`effects`] is what every table
-//! writes; [`officers`], [`technologies`], [`equipment`] and
-//! [`energy_tower`] read their own table, `mechcore_document::targets` says
-//! which units a row's targeting category reaches, and [`sources`] is what an equipment or
-//! a technology hands its unit beyond its numbers.
+//! All pre-battle modifiers are compiled into the overlays resolved by
+//! [`crate::data`]. [`effects`] maps shared attribute fields to overlay
+//! entries; [`officers`], [`technologies`], [`equipment`], and
+//! [`energy_tower`] decode their respective catalog tables;
+//! `mechcore_document::targets` resolves targeting categories; and [`sources`]
+//! holds non-numeric effect providers attached to units.
 
 mod buffs;
 mod effects;

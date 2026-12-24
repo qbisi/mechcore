@@ -1,23 +1,13 @@
-//! What an equipment writes onto the unit that wears it.
+//! Equipment combat modifiers and attached effect sources.
 //!
-//! The active catalog supplies the `effect` on
-//! each `equipments` entry in [`BuildCatalog`].
-//! `docs/rules/equipment_effects.md` states what each field means.
-//! `Equipment.AddData` writes through `MechDataModifer.TryAddCommonData` and
-//! `SkillDataModifier.AddData`, the writers an officer's correction goes
-//! through, so a row becomes the corrections [`super::effects`] makes of an
-//! officer's, in the same channels, and sums with an officer's there.
+//! The active catalog supplies the `effect` on each `equipments` entry in
+//! [`BuildCatalog`]. Plain numeric modifiers map through [`super::effects`]
+//! into the shared unit and skill overlay channels, while specialized equipment
+//! kinds also provide buffs, lifesteal, auto-recovery, shields, production
+//! lines, air-attack toggles, barrier recovery, or composite sub-effects.
 //!
-//! Each row's `kind` identifies its `EquipmentGroupData` list.
-//! `Equipment.AddData` writes the plain correction for every class. A
-//! subclass may also supply a buff, lifesteal or a shield.
-//! The extraction includes only equipment obtainable in
-//! standard 1v1, including items granted by its officers.
-//!
-//! An equipment this build cannot apply is refused by name rather than partly
-//! applied: a kind whose mechanism is not here, a lifetime this build has not
-//! measured, a field no mechanism here reads, and a targeting this build does
-//! not resolve.
+//! Any unsupported equipment kind, lifetime flag, field, or targeting category
+//! fails closed by name rather than being partially applied.
 
 use std::collections::BTreeMap;
 use std::ops::Deref;
@@ -40,13 +30,11 @@ use super::{
 };
 use mechcore_document::targets::Targets;
 
-/// The kinds applied, each the list of `EquipmentGroupData` it comes from:
-/// `equipmentDatas`, the plain item; `mobilityIntensifyEquipmentDatas`, whose
-/// `MobilityIntensifyEquipment` overrides nothing of `Equipment` and frees its
-/// formation during deployment, which a fight does not read; [`LIFESTEAL`];
-/// [`AUTO_RECOVERY`]; [`SPLASH`]; [`BUFF`]; [`IGNORE_BUFF`];
-/// [`ENERGY_SHIELD`]; [`BARRIER`]; [`PRODUCTION`]; [`AIR_ATTACK`];
-/// [`BARRIER_INTENSIFY`]; and [`COMPOSITE`].
+/// Supported equipment catalog kinds: plain stat items, deployment-mobility
+/// items (no extra combat behavior beyond stat corrections), [`LIFESTEAL`],
+/// [`AUTO_RECOVERY`], [`SPLASH`], [`BUFF`], [`IGNORE_BUFF`],
+/// [`ENERGY_SHIELD`], [`BARRIER`], [`PRODUCTION`], [`AIR_ATTACK`],
+/// [`BARRIER_INTENSIFY`], and [`COMPOSITE`].
 const APPLIED: [&str; 13] = [
     "equipmentDatas",
     "mobilityIntensifyEquipmentDatas",
@@ -63,75 +51,56 @@ const APPLIED: [&str; 13] = [
     COMPOSITE,
 ];
 
-/// The list whose `AirAttackEquipment` implements `IAirAttackDataSource`.
+/// Catalog kind for air-attack toggling equipment.
 const AIR_ATTACK: &str = "airAttackEquipmentDatas";
 
-/// The list whose `AdvancedEnergyShieldIntensifyEquipment` implements
-/// `IAdvancedEnergyShieldIntensifyDataSource`.
+/// Catalog kind for carried-barrier recovery-enhancing equipment.
 const BARRIER_INTENSIFY: &str = "advancedEnergyShieldIntensifyEquipmentDatas";
 
-/// The list whose `CompositeEquipment` composes sub-equipments through
-/// `ICompositeEffect`.
+/// Catalog kind for composite equipment combining multiple sub-effects.
 const COMPOSITE: &str = "compositeEquipmentDatas";
 
-/// `BuffEffectType.SpeedChangeRate`: the buff effect type `Nullifier Armor`
-/// ignores alongside its buff group.
+/// Buff effect type code for move-speed rate modifiers ignored by speed-immune
+/// equipment.
 const SPEED_CHANGE_RATE: i32 = 0;
 
-/// Logic ticks per second for `FightUtility.ConvertTimeToTick(recoverTime)`.
+/// Logic ticks per second for converting whole-second barrier recovery timers.
 const TICKS_PER_SECOND: u32 = 20;
 
-/// The list whose `SupportUnitEquipment` is an `ISupportDataSource`, which
-/// hands its unit a [`ProductionLine`].
+/// Catalog kind for equipment that grants a unit [`ProductionLine`].
 const PRODUCTION: &str = "supportUnitEquipmentDatas";
 
-/// `SupportUnitAppearType` 5: makes stand at the row's offsets from the
-/// wearer.
+/// Spawn appearance type 5: spawned units appear at fixed offsets from wearer.
 const AT_OFFSETS: i32 = 5;
 
-/// The list whose `AdvancedEnergyShieldEquipment` is an
-/// `IAdvancedEnergyShieldSource`, which hands its unit a [`CarriedShield`]:
-/// its `GetRecoverTime` and `GetEnergyChangeValue` answer zero, so the shield
-/// it carries neither recovers nor refills.
+/// Catalog kind for equipment granting a non-recovering [`CarriedShield`].
 const BARRIER: &str = "advancedEnergyShieldEquipmentDatas";
 
-/// The list whose `EnergyShieldEquipment` is an `IEnergyShieldSource`,
-/// which hands its unit an [`EnergyShield`] of its row's `lifeRate`.
+/// Catalog kind for equipment granting a personal [`EnergyShield`].
 const ENERGY_SHIELD: &str = "energyShieldEquipmentDatas";
 
-/// The list whose `IgnoreBuffEquipment` is an `IIgnoreBuffDataSouce`:
-/// `IgnoreBuffEffectSystem.ApplyIgnoreBuff` adds every buff of its group to
-/// its unit's `BuffManager.AddIgnoredBuff` as it enters the fight, for good,
-/// since its `GetDuration` is zero. Its row is a permanent effect, which
-/// `EffectProvider.ActiveCheck` activates before the fight, during
-/// deployment; `IgnoreBuffEffectSystem.Active` then holds the buffs until
-/// `OnEnterFight`, so in the fight they are ignored from its start.
+/// Catalog kind for buff-immunity equipment; ignored buff IDs and flags apply
+/// from combat start for the entire round (duration 0).
 const IGNORE_BUFF: &str = "ignoreBuffEquipmentDatas";
 
-/// The list whose `LifestealEquipment` is an `ILifeSteal` as well, which
-/// hands its unit a [`LifeSteal`].
+/// Catalog kind for equipment granting [`LifeSteal`].
 const LIFESTEAL: &str = "lifestealEquipmentDatas";
 
-/// The list whose `AutoRecoveryEquipment` is an `IAutoRecovery` as well,
-/// whose `GetAutoRecoveryStateType` is `Normal`, and which hands its unit an
-/// [`AutoRecovery`].
+/// Catalog kind for equipment granting normal-state [`AutoRecovery`].
 const AUTO_RECOVERY: &str = "autoRecoveryEquipmentDatas";
 
-/// The list whose `BuffEquipment` is an `IEffectBuffDataSource`: a buff it
-/// adds on a trigger. The one trigger read is the fight's start, onto the
-/// unit itself, which hands its unit a [`BuffSource`].
+/// Catalog kind for equipment granting a triggered [`BuffSource`].
 const BUFF: &str = "buffEquipmentDatas";
 
-/// The list whose `SplashEquipment.AddData` writes its row's correction and
-/// then its `range` into the skill's `SkillDataChangeFloat.SplashRangeValue`.
+/// Catalog kind for equipment that writes an additional splash-range delta.
 const SPLASH: &str = "splashEquipmentDatas";
 
-/// `Equipment.GetPriority`, which overrides a technology's 0.
+/// Single-source provider priority for equipment (outranks technology priority 0).
 const PRIORITY: i32 = 1;
 
-/// The module that tags every entry an equipment writes.
+/// Overlay source tag for standard equipment entries.
 pub(crate) const SOURCE: &str = "Modifier";
-/// The independently removable `FightMech.importantUnitDataModifier`.
+/// Overlay source tag for critical-unit equipment entries (independently removable).
 pub(crate) const IMPORTANT_SOURCE: &str = "ImportantUnitData";
 
 /// Every ordinary equipment's combat effect, by the id a layout compiles to.
@@ -140,76 +109,70 @@ pub(crate) struct EquipmentEffects {
     equipment: BTreeMap<i32, Equipment>,
 }
 
-/// What an `IgnoreBuffEquipment` answers `IIgnoreBuffDataSouce` with.
+/// Buff and effect immunities granted by buff-ignoring equipment.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct IgnoredBuffs {
-    /// The `buffDatas` rows its unit ignores.
+    /// Buff IDs ignored by the wearing unit.
     pub(crate) ids: Vec<u32>,
-    /// `IgnoreControllerBeam`: no control beam turns its unit.
+    /// When `true`, control beams cannot convert this unit.
     pub(crate) control_beam: bool,
-    /// `IsIgnoreBuffEffect` for `SpeedChangeRate`.
+    /// When `true`, buff move-speed rate modifiers do not affect this unit.
     pub(crate) speed_rate: bool,
 }
 
-/// `EquipmentActiveCondition`: when a worn equipment is unlocked.
+/// Activation condition gating whether a worn item's effects take effect.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum ActiveCondition {
-    /// `None` (0): always active while worn.
+    /// Always active while worn (condition code 0).
     #[default]
     Always,
-    /// `LessOrEqualUnitCount` (1): active iff the side holds at most `max`
-    /// deployed formations of the wearer's unit type (`Equipment.CheckUnitCount`).
+    /// Active only when the side has at most `max` deployed formations of the
+    /// wearer's unit type (condition code 1).
     LessOrEqualUnitCount(usize),
 }
 
-/// A `TDOfficerData` started while an equipment is worn
-/// (`EquipmentManager.CheckRelatedTDOfficer_Start` ->
-/// `TDOfficerEffect_MechParameterByEquipment`).
+/// Side-wide aura modifier triggered while an equipment item is worn, applying
+/// to friendly formations not wearing the excluded item.
 #[derive(Debug, Clone)]
 pub(crate) struct RelatedOfficer {
-    /// Formations wearing this equipment ID are excluded (`effectValues = [0, id]`).
+    /// Formations wearing this equipment ID are excluded (`effect_values = [0, id]`).
     pub(crate) exclude_equipment_id: i32,
-    /// What the related officer writes onto every other friendly formation.
+    /// Overlay corrections applied to every other friendly formation.
     pub(crate) effect: Vec<(Channel, Index, Correction)>,
 }
 
 #[derive(Debug, Clone)]
 pub(crate) struct Equipment {
-    /// Which units the row reaches.
+    /// Targeting category filter for this equipment.
     pub(crate) targets: Targets,
-    /// When the equipment's effect is active (`EquipmentActiveCondition`).
+    /// Condition gating whether this equipment is active.
     pub(crate) active_condition: ActiveCondition,
-    /// Side-wide `TDOfficer` started while this equipment is worn
-    /// (`relatedTDOfficerID`), if any.
+    /// Optional side-wide aura triggered while this equipment is worn.
     pub(crate) related_officer: Option<RelatedOfficer>,
-    /// What it writes, or why this build will not apply it.
+    /// Overlay corrections or fail-closed refusal reason.
     pub(crate) effect: std::result::Result<Vec<(Channel, Index, Correction)>, String>,
-    /// What it answers `ILifeSteal` with, if its class is one.
+    /// Lifesteal source, if this item grants one.
     pub(crate) lifesteal: Option<LifeSteal>,
-    /// What it answers `IAutoRecovery` with, if its class is one.
+    /// Periodic self-recovery source, if this item grants one.
     pub(crate) auto_recovery: Option<AutoRecovery>,
-    /// The buff it adds as the fight starts, if its class is a buff item's.
+    /// Triggered buff source, if this item grants one.
     pub(crate) buff_source: Option<BuffSource>,
-    /// What its unit ignores, if its class is an anti-interference item's.
+    /// Buff and effect immunities granted by this item.
     pub(crate) ignored_buffs: IgnoredBuffs,
-    /// What it answers `IEnergyShieldSource` with, if its class is one.
+    /// Personal energy shield source, if this item grants one.
     pub(crate) energy_shield: Option<EnergyShield>,
-    /// What it answers `IAdvancedEnergyShieldSource` with, if its class is
-    /// one.
+    /// Carried battlefield barrier source, if this item grants one.
     pub(crate) carried_shield: Option<CarriedShield>,
-    /// The production line it runs, if its class is one.
+    /// Production line attached by this item, if any.
     pub(crate) production: Option<ProductionLine>,
-    /// `IAirAttackDataSource` when the equipment is an `AirAttackEquipment`.
+    /// Air-attack toggle settings, if this item grants one.
     pub(crate) air_attack: Option<EquipmentAirAttack>,
-    /// `IAdvancedEnergyShieldIntensifyDataSource.GetRecoverTime` converted to
-    /// logic ticks.
+    /// Carried-barrier recovery interval in logic ticks, if set.
     pub(crate) barrier_recover_ticks: Option<u32>,
-    /// `ICommonMechDataChangeDataSource.IsImportantUnit`: whether it makes its
-    /// unit one its side cannot outlive.
+    /// Whether this item marks the wearing unit as critical (its death ends
+    /// the round for its side).
     pub(crate) important: bool,
-    /// `ISkillDataChangeDataSource.IsExtraSkillEffect`: whether what it
-    /// writes onto a skill reaches its unit's extra skills too
-    /// (`SkillDataModifier.AvaliableCheck`).
+    /// Whether this item's skill overlay corrections also reach extra skills.
     pub(crate) reaches_extra_skills: bool,
 }
 
@@ -257,9 +220,8 @@ impl EquipmentEffects {
         Self::from_build_catalog(&doc.raw)
     }
 
-    /// Whether one worn equipment is unlocked (`Equipment.CheckCondition`)
-    /// given the number of deployed formations of its wearer's unit type on
-    /// the same side.
+    /// Whether a worn equipment item's activation condition is met given the
+    /// number of deployed formations of its wearer's unit type on the same side.
     ///
     /// # Errors
     ///
@@ -279,15 +241,13 @@ impl EquipmentEffects {
         })
     }
 
-    /// Corrections written onto a deployed formation by other friendly
-    /// formations' `relatedTDOfficerID` equipment
-    /// (`EquipmentManager.StartTDOfficer` ->
-    /// `TDOfficerEffect_MechParameterByEquipment`), such as Dominator Module.
+    /// Side-wide aura corrections applied to a deployed formation by other
+    /// friendly formations' active equipment carrying a `related_officer`.
     ///
     /// # Errors
     ///
     /// Returns an error if any worn equipment on the side is unknown or
-    /// carries an unimplemented related officer.
+    /// carries an unimplemented related-officer configuration.
     pub(crate) fn related_officer_corrections(
         &self,
         side_active_equipment: &[Vec<i32>],
@@ -355,8 +315,7 @@ impl EquipmentEffects {
             .collect())
     }
 
-    /// What one equipment answers `ILifeSteal` with on the unit wearing it,
-    /// if its class is one.
+    /// Returns the lifesteal source granted by `id` on `unit`, if any.
     ///
     /// # Errors
     ///
@@ -367,8 +326,8 @@ impl EquipmentEffects {
             .and_then(|equipment| equipment.lifesteal))
     }
 
-    /// The provider an equipment hands a hit performer to. Its data-source
-    /// identity participates in `FightEffectMananger.Sort` just as a technology's.
+    /// Returns the hit-event provider associated with `id`, used when sorting
+    /// hit providers by minimum source ID.
     pub(crate) fn hit_provider(
         &self,
         id: i32,
@@ -385,8 +344,7 @@ impl EquipmentEffects {
         }))
     }
 
-    /// What one equipment answers `IAutoRecovery` with on the unit wearing
-    /// it, if its class is one.
+    /// Returns the periodic self-recovery source granted by `id` on `unit`, if any.
     ///
     /// # Errors
     ///
@@ -397,8 +355,7 @@ impl EquipmentEffects {
             .and_then(|equipment| equipment.auto_recovery))
     }
 
-    /// The buff one equipment adds to the unit wearing it as the fight
-    /// starts, if its class is a buff item's.
+    /// Returns the triggered buff source granted by `id` on `unit`, if any.
     ///
     /// # Errors
     ///
@@ -409,8 +366,7 @@ impl EquipmentEffects {
             .and_then(|equipment| equipment.buff_source.clone()))
     }
 
-    /// What one equipment answers `IEnergyShieldSource` with on the unit
-    /// wearing it, if its class is one.
+    /// Returns the personal energy shield source granted by `id` on `unit`, if any.
     ///
     /// # Errors
     ///
@@ -421,8 +377,7 @@ impl EquipmentEffects {
             .and_then(|equipment| equipment.energy_shield))
     }
 
-    /// The battlefield shield one equipment makes the unit wearing it carry,
-    /// if its class is a barrier's.
+    /// Returns the carried battlefield barrier granted by `id` on `unit`, if any.
     ///
     /// # Errors
     ///
@@ -437,8 +392,7 @@ impl EquipmentEffects {
             .and_then(|equipment| equipment.carried_shield))
     }
 
-    /// The production line one equipment makes the unit wearing it run, if
-    /// its class is one.
+    /// Returns the production line attached by `id` on `unit`, if any.
     ///
     /// # Errors
     ///
@@ -449,8 +403,8 @@ impl EquipmentEffects {
             .and_then(|equipment| equipment.production.clone()))
     }
 
-    /// Whether one equipment makes the unit wearing it an important unit,
-    /// which `MechDataModifer.TryAddCommonData` marks as it writes the row.
+    /// Whether `id` marks `unit` as a critical unit whose death ends the round
+    /// for its side.
     ///
     /// # Errors
     ///
@@ -461,7 +415,7 @@ impl EquipmentEffects {
             .is_some_and(|equipment| equipment.important))
     }
 
-    /// The buffs one equipment makes the unit wearing it ignore.
+    /// Returns the buff IDs ignored by `unit` when wearing `id`.
     ///
     /// # Errors
     ///
@@ -495,7 +449,7 @@ impl EquipmentEffects {
             .is_some_and(|equipment| equipment.ignored_buffs.speed_rate))
     }
 
-    /// The `IAirAttackDataSource` effect the item adds, if any.
+    /// Returns the air-attack toggle effect granted by `id`, if any.
     ///
     /// # Errors
     ///
@@ -632,8 +586,8 @@ impl Equipment {
                 row.mech_type, row.units
             ))
         };
-        // `LifestealEquipment.GetLifestealMuliplier` answers its row's
-        // multiplier, and `Equipment.CanDisable` false.
+        // Equipment lifesteal is non-disableable by EMP and outranks technology
+        // lifesteal via `PRIORITY`.
         let lifesteal = (row.kind == LIFESTEAL).then(|| LifeSteal {
             multiplier_q32: row.lifesteal_multiplier.unwrap_or(0),
             priority: PRIORITY,
@@ -641,8 +595,7 @@ impl Equipment {
             main_skill_effect: row.main_skill_effect,
             extra_skill_effect: row.extra_skill_effect,
         });
-        // `AutoRecoveryEquipment` answers its row's three fields, and
-        // `Normal` for its state.
+        // Equipment auto-recovery operates in the normal (any-state) mode.
         let auto_recovery = (row.kind == AUTO_RECOVERY).then(|| AutoRecovery {
             start_time_q32: row.start_time.unwrap_or(0),
             duration_q32: row.recovery_duration.unwrap_or(0),
@@ -734,7 +687,8 @@ impl Equipment {
     }
 }
 
-/// `EquipmentActiveCondition`: 0 (`None`) or 1 (`LessOrEqualUnitCount`).
+/// Decodes equipment activation condition codes: 0 (always) or 1 (max same-type
+/// formation count).
 fn active_condition_of(row: &Row<'_>, who: &str) -> std::result::Result<ActiveCondition, String> {
     match row.active_condition {
         0 => Ok(ActiveCondition::Always),
@@ -755,9 +709,8 @@ fn active_condition_of(row: &Row<'_>, who: &str) -> std::result::Result<ActiveCo
     }
 }
 
-/// `TDOfficerEffectType.MechParameterByEquipment` (33), with
-/// `effectValues = [0, exclude_equipment_id]`: applies to friendly formations
-/// that do not wear `exclude_equipment_id`.
+/// Related-officer effect code 33: applies stat modifiers to friendly
+/// formations not wearing the equipment ID specified in `effect_values[1]`.
 const MECH_PARAMETER_BY_EQUIPMENT: i32 = 33;
 
 fn related_officer_of(
@@ -920,7 +873,7 @@ fn production_of(row: &Row<'_>, who: &str) -> std::result::Result<Option<Product
             .iter()
             .map(|offset| (offset.x, offset.z))
             .collect(),
-        // `SupportUnitCreator.APPEAR_DURATION` of `appearType` 5.
+        // Fixed 1-second appear delay for offset-placed equipment spawns.
         appear_q32: 1 << 32,
         parent_level: false,
         body_frame: false,
@@ -931,11 +884,11 @@ fn production_of(row: &Row<'_>, who: &str) -> std::result::Result<Option<Product
     }))
 }
 
-/// What a row writes, or why this build will not apply it.
+/// Extracts numeric overlay corrections for an equipment row, failing closed
+/// on unsupported kinds, lifetime flags, or fields.
 ///
-/// A row reaches a unit's main skill only through `mainSkillEffect`; what
-/// it writes reaches an extra skill through `extraSkillEffect`, which
-/// [`EquipmentEffects::reaches_extra_skills`] answers.
+/// Main-skill reach is gated by `main_skill_effect`; extra-skill reach is
+/// exposed via [`EquipmentEffects::reaches_extra_skills`].
 fn corrections_of(
     row: &Row<'_>,
     who: &str,
@@ -1006,8 +959,8 @@ fn corrections_of(
         inverse_lock_target: false,
         min_attack_range_value: None,
     });
-    // `SplashEquipment.AddData`'s second write, `AddSkillData` of its range,
-    // which lands where a splash value does.
+    // Splash equipment writes its dedicated splash-range field alongside common
+    // numeric modifiers.
     if row.kind == SPLASH {
         corrections.extend(effects::corrections(&Fields {
             splash_range_value: row.splash_range,
@@ -1204,9 +1157,9 @@ mod tests {
             .buff_source(PHOTON_COATING, &marksman)
             .unwrap()
             .unwrap();
-        assert_eq!(buff.buff_id, 4000);
-        assert!(buff.invincible && !buff.debuff);
-        assert_eq!(buff.amplify_damage_rate, -1_288_490_188);
+        assert_eq!(buff.spec.id, 4000);
+        assert!(buff.spec.invincible && !buff.spec.debuff);
+        assert_eq!(buff.spec.amplify_damage_rate, -1_288_490_188);
     }
 
     /// Anti-Interference Module, a permanent effect, makes its unit ignore
