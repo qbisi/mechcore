@@ -18,7 +18,7 @@ use crate::data::{Channel, Entry};
 
 use super::{
     ActorMap, NATIVE_LOGIC_DELTA_Q32, Q32_ONE, Simulation,
-    rvo::{fpoint_greater_or_equal, q32_div, q32_mul},
+    math::{fpoint_greater_or_equal, q32_div, q32_raw_mul as q32_mul},
 };
 
 /// One side's `SuperDeploymentController`.

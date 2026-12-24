@@ -77,7 +77,7 @@ impl Underground {
     /// whether its lock, `edge_distance_q32` off, is within the exit range.
     pub(in crate::fight) fn lock_in_exit_range(&self, edge_distance_q32: i64) -> Option<bool> {
         (self.state == AbilityState::Moving)
-            .then(|| !rvo::fpoint_greater_than(edge_distance_q32, space_to_q32(self.exit_range)))
+            .then(|| !fpoint_greater_than(edge_distance_q32, space_to_q32(self.exit_range)))
     }
 
     /// The move ability `MoveAbility.Create` gives a unit whose row moves
@@ -329,12 +329,12 @@ impl Simulation {
         // `UndergroundMoveAbility.Update`.
         underground.time_q32 = underground.time_q32.saturating_add(NATIVE_LOGIC_DELTA_Q32);
         if let Some(showing_q32) = underground.showing_q32
-            && rvo::fpoint_greater_or_equal(underground.time_q32, showing_q32)
+            && fpoint_greater_or_equal(underground.time_q32, showing_q32)
         {
             underground.showing_q32 = None;
             actor.visibility = Visibility::Normal;
         }
-        if !rvo::fpoint_greater_or_equal(underground.time_q32, underground.translation_q32) {
+        if !fpoint_greater_or_equal(underground.time_q32, underground.translation_q32) {
             return Ok(Flow::Done);
         }
         self.end_transition(actor_id)?;

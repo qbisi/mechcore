@@ -120,7 +120,7 @@ impl Simulation {
             let relieve_q32 = level_value(&source.relieve_distance, actor.placement.level);
             let near = |target: Option<FightActorRef>| {
                 target.is_some_and(|target| {
-                    rvo::fpoint_less_than(self.burrow_distance(unit, target), relieve_q32)
+                    fpoint_less_than(self.burrow_distance(unit, target), relieve_q32)
                 })
             };
             let nearest = skill.nearest_actor;

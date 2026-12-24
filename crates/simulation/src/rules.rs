@@ -1,7 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use mechcore_document::build_catalog as bc;
-use serde::{Deserialize, Serialize};
 
 use crate::{Error, Result};
 
@@ -22,8 +21,7 @@ const MILLIDEGREES_PER_DEGREE: f64 = 1_000.0;
 
 /// The catalog stores metres. Keep the validated millimetres shared by all
 /// searches and movement checks instead of rounding every candidate again.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "f64", into = "f64")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct CollisionRadius(i64);
 
 impl TryFrom<f64> for CollisionRadius {
@@ -35,18 +33,7 @@ impl TryFrom<f64> for CollisionRadius {
     }
 }
 
-impl From<CollisionRadius> for f64 {
-    #[allow(
-        clippy::cast_precision_loss,
-        reason = "the validated radius is below 2^53"
-    )]
-    fn from(radius: CollisionRadius) -> Self {
-        radius.0 as f64 / SPACE_UNITS_PER_METER
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct UnitConfig {
     pub(crate) type_name: String,
     pub(crate) unit_type_id: u32,
@@ -64,29 +51,24 @@ pub(crate) struct UnitConfig {
     pub(crate) has_body: bool,
     /// `FightMech.isFreeMove`, which `MechData.PreProcess` sets for a few
     /// ids: such a unit moves at its full speed whichever way it faces.
-    #[serde(default)]
     pub(crate) free_move: bool,
     pub(crate) independent_aim: Option<bool>,
     /// `MechData.isEnableMechSearchTarget`: the unit runs a
     /// `MechSearchTargetController` of its own, whose lock its motion follows
     /// and no skill hands it.
-    #[serde(default)]
     pub(crate) mech_search: bool,
     pub(crate) rvo: RvoConfig,
     /// `UndergroundMoveAbility`, which `MoveAbility.Create` makes for a unit
     /// whose `moveType` is `Underground`: it burrows to move and surfaces to
     /// attack.
-    #[serde(default)]
     pub(crate) underground: Option<UndergroundConfig>,
     pub(crate) attack: AttackConfig,
     /// The skill each extra weapon technology the unit may research adds
     /// beside its main skill (`ExtraWeaponTech`, `ExtraSkillSystem.AddMech`),
     /// where its shape is one this file can state.
-    #[serde(default)]
     pub(crate) extra_weapons: Vec<ExtraWeaponConfig>,
     /// A main skill that is an explosion (`FightExplosionSkill`): the unit's
     /// blow is its own death, and its death strikes about it.
-    #[serde(default)]
     pub(crate) explosion: Option<ExplosionConfig>,
 }
 
@@ -96,8 +78,7 @@ pub(crate) struct UnitConfig {
 /// the seconds between two, the seconds each takes to appear (`productTime`),
 /// and the offsets, metres right and forward of what `frame` names, each make
 /// stands at.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct TechnologyProduction {
     pub(crate) unit_type_id: u32,
     pub(crate) level: ProductionLevel,
@@ -111,31 +92,27 @@ pub(crate) struct TechnologyProduction {
 }
 
 /// `DynamicMechLevel`: the level a make takes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ProductionLevel {
     Parent,
 }
 
 /// `SupportUnitPositionSpace`: what a make's offset turns with, its owner's
 /// root or its owner's body.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ProductionFrame {
     Parent,
     ParentBody,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct ProductionOffset {
     pub(crate) x: f64,
     pub(crate) y: f64,
 }
 
 /// An `ExtraWeaponTechnologyData` row and the skill its `skillID` names.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ExtraWeaponConfig {
     pub(crate) technology: i32,
     pub(crate) skill: i32,
@@ -147,50 +124,38 @@ pub(crate) struct ExtraWeaponConfig {
     pub(crate) damage_by_level: Vec<i64>,
     /// `SkillData.damageRate`: a skill with one deals that share of its
     /// unit's base damage at its level.
-    #[serde(default)]
     pub(crate) damage_rate: f64,
     /// `SkillData.ignoreEquipmentEffect`: no equipment writes onto the
     /// skill (`SkillDataModifier.AvaliableCheck`).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) ignore_equipment: bool,
     /// `SkillData.isLoadingType` on a skill whose magazine is never reloaded:
     /// its projectiles spend its unit's pooled rounds, as the main skill's do
     /// (`AmmoSkillPool.CollectPoolSkills`).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) loading_type: bool,
     /// `ExtraWeaponTechnologyData.energyShieldDamage`, where it is not
     /// negative: what its hit deals a shield it strikes, in place of the
     /// hit's damage (`ExtraWeaponTech.ChangeHitEnergyShieldDamage`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) shield_damage: Option<i64>,
     /// The fire its hit leaves, for a row whose `rangeItemType` is a fire.
-    #[serde(default)]
     pub(crate) fire: Option<ExtraWeaponFire>,
     /// The oil its hit leaves, for a row whose `rangeItemType` is an oil.
-    #[serde(default)]
     pub(crate) oil: Option<ExtraWeaponOil>,
     /// The fog its hit leaves, for a row whose `rangeItemType` is a fog.
-    #[serde(default)]
     pub(crate) fog: Option<ExtraWeaponFog>,
     /// The `buffDatas` row its `buffID` names: the buff its hit writes on
     /// what it struck, and its oil on what stands in it.
-    #[serde(default)]
     pub(crate) buff: Option<BuffConfig>,
     /// A support skill's production line: the skill starts as a batch is
     /// due, and lets the line make it.
-    #[serde(default)]
     pub(crate) production: Option<TechnologyProduction>,
     /// A permanent preemptive skill: locked until its condition holds, then
     /// in the main skill's place.
-    #[serde(default)]
     pub(crate) preemptive: Option<PermanentPreemptive>,
     /// A rocket punch (`FightRocketPunchSkill`): a preemptive skill that
     /// starts only while its unit's life is low enough for the punch it is
     /// at.
-    #[serde(default)]
     pub(crate) rocket_punch: Option<RocketPunch>,
     /// An explosion skill: the effect its unit's death has.
-    #[serde(default)]
     pub(crate) explosion: Option<ExplosionConfig>,
     pub(crate) attack: AttackConfig,
 }
@@ -199,22 +164,17 @@ pub(crate) struct ExtraWeaponConfig {
 /// holds. Of `permanentPreemptiveActiveConditionType` life, once its unit's
 /// life is no more than `life_below` of its maximum, writing its buff on the
 /// unit; of `AmmoEmpty`, once its unit's ammunition runs out.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct PermanentPreemptive {
-    #[serde(default)]
     pub(crate) life_below: Option<f64>,
-    #[serde(default)]
     pub(crate) buff: Option<BuffConfig>,
-    #[serde(default)]
     pub(crate) ammo_empty: Option<AmmoEmpty>,
 }
 
 /// A permanent preemptive skill of `AmmoEmpty`: the seconds it waits to take
 /// over once active (`permanentPreemptiveActiveConditionParamFloat`), and the
 /// extra skills it locks then (`permanentPreemptiveIncompatibleSkillID`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct AmmoEmpty {
     pub(crate) transition: f64,
     pub(crate) incompatible: Vec<i32>,
@@ -222,8 +182,7 @@ pub(crate) struct AmmoEmpty {
 
 /// A `buffDatas` row a technology's skill writes: a permanent preemptive
 /// skill's `permanentPreemptiveActiveBuffID`, an extra weapon's `buffID`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq)]
 #[allow(
     clippy::struct_excessive_bools,
     reason = "the buff row's flags are independent fields"
@@ -253,31 +212,26 @@ pub(crate) struct BuffConfig {
     /// `disableTechnology`: while it runs, the unit's technologies are off.
     pub(crate) disable_technology: bool,
     /// `attackRangeChangeRate`, an `FPoint` raw rate on the main skill's range.
-    #[serde(default)]
     pub(crate) attack_range_rate: i64,
     /// `extraAttackRangeChangeRate`, an `FPoint` raw rate on extra skills' range.
-    #[serde(default)]
     pub(crate) extra_attack_range_rate: i64,
 }
 
 /// An `ExplosionSkillData` as `IDeadExplosive`: its unit's death deals what
 /// `damage` names times `damage_multiplier`, within the skill's splash, and
 /// may leave a fire.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ExplosionConfig {
     pub(crate) damage: ExplosionDamage,
     pub(crate) damage_multiplier: f64,
     /// `enableFriendlyFire`: the explosion strikes its own side too.
     pub(crate) friendly_fire: bool,
-    #[serde(default)]
     pub(crate) dead_fire: Option<DeadFire>,
 }
 
 /// `ExplosiveDamageCondition`: the skill's attack damage, its unit's maximum
 /// life, or the life its unit had before it took its own.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ExplosionDamage {
     Attack,
     MaxLife,
@@ -285,8 +239,7 @@ pub(crate) enum ExplosionDamage {
 }
 
 /// `deadRangeItemLifeTime` in seconds and `deadRangeItemRange` in metres.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct DeadFire {
     pub(crate) life_time: f64,
     pub(crate) radius: f64,
@@ -294,8 +247,7 @@ pub(crate) struct DeadFire {
 
 /// `ExtraWeaponTechnologyData.fireLifeTime`: how long the fire its hit leaves
 /// burns, in seconds.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ExtraWeaponFire {
     pub(crate) life_time: Vec<f64>,
 }
@@ -304,8 +256,7 @@ pub(crate) struct ExtraWeaponFire {
 /// with for an oil: `fireLifeTime`, how long the oil burns once a fire
 /// reaches it, in seconds. It stands as wide as its skill splashes, for no
 /// set time, and one round.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ExtraWeaponOil {
     pub(crate) fire_life_time: Vec<f64>,
 }
@@ -313,8 +264,7 @@ pub(crate) struct ExtraWeaponOil {
 /// `RocketPunchSkillData`'s `lifePercentCondition0` and `1`, the shares of
 /// its maximum the unit's life must be at or below for the first punch and
 /// the second, and `triggerCount`, the punches a fight allows.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct RocketPunch {
     pub(crate) life_conditions: Vec<f64>,
     pub(crate) trigger_count: u32,
@@ -324,8 +274,7 @@ pub(crate) struct RocketPunch {
 /// `fogAttackRangeChangeRate`, the rate on attack range it writes on every
 /// ranged skill of a unit standing in it. It stands as wide as its skill
 /// splashes, for no set time, and one round.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ExtraWeaponFog {
     pub(crate) attack_range_rate: f64,
 }
@@ -339,8 +288,7 @@ impl ExtraWeaponFog {
 
 /// The four numbers `UndergroundMoveAbility`'s constructor reads from the
 /// unit's `MechData`, in seconds and metres.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct UndergroundConfig {
     /// `moveAbilityEnterTime`: how long burrowing takes.
     pub(crate) enter: f64,
@@ -392,8 +340,7 @@ impl UndergroundConfig {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct RvoConfig {
     pub(crate) outer_radius: f64,
     pub(crate) inner_radius: f64,
@@ -417,8 +364,7 @@ impl RvoConfig {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RvoSize {
     Xs,
     S,
@@ -428,23 +374,20 @@ pub(crate) enum RvoSize {
     Xxl,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct FormationConfig {
     pub(crate) members: u32,
     pub(crate) slot_size: f64,
     pub(crate) footprint: FormationFootprint,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct FormationFootprint {
     pub(crate) width: f64,
     pub(crate) depth: f64,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum UnitDomain {
     Ground,
     Air,
@@ -452,8 +395,7 @@ pub(crate) enum UnitDomain {
 
 pub(crate) use mechcore_document::targets::UnitSize;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq)]
 #[allow(
     clippy::struct_excessive_bools,
     reason = "the skill row's flags are independent fields"
@@ -461,7 +403,6 @@ pub(crate) use mechcore_document::targets::UnitSize;
 pub(crate) struct AttackConfig {
     /// `IProjectileDataSource.GetAttackStrength`, resolved from a positive
     /// skill override or its owner's data. Non-projectile skills leave zero.
-    #[serde(default)]
     pub(crate) projectile_strength: i32,
     pub(crate) base_damage: i64,
     pub(crate) min_range: f64,
@@ -475,7 +416,6 @@ pub(crate) struct AttackConfig {
     /// `ProjectileSkillData.damageType` is `EDamageType.Fire`: a hit sets
     /// alight the oil its splash reaches
     /// (`DamagePerformer.PerformHitTargetsEffect`).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) fire_damage: bool,
     pub(crate) weapons: WeaponTopology,
     /// `SkillData.isMeleeAttack` of the main skill. The fight's melee
@@ -489,36 +429,29 @@ pub(crate) struct AttackConfig {
     /// range a skill that does not cross shields reaches one
     /// (`FightSkill.IsInAttackRange` with `useExtraRange`), both as it asks
     /// whether a shield stands in its way and as it fires at it.
-    #[serde(default)]
     pub(crate) extra_shield_range: f64,
     /// `SkillData.useDefaultRotationSearchTarget` of the main skill: its
     /// searches are scored from each weapon's default rotation.
-    #[serde(default)]
     pub(crate) default_rotation_search: bool,
     /// `SkillData.useSelfSplash`: the splash is measured from the skill's
     /// own unit rather than from what it struck.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) self_splash: bool,
     /// `SkillData.isDiffusion`: the splash grows from where it lands a step
     /// at a time.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) diffusion: Option<Diffusion>,
     /// `SkillData.sideArmSearchRange` and `sideArmFireDelay`, for a skill
     /// whose weapons are a side arm.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) side_arm: Option<SideArm>,
     pub(crate) path: AttackPath,
     /// A skill that fires from a magazine: `SkillData.isLoadingType`, which a
     /// turret's is and no unit this build places reads.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) magazine: Option<Magazine>,
 }
 
 /// `SkillData.diffusionInteval` and `diffusionSpeed`: every `interval`
 /// seconds the splash reaches `speed` metres further, until it reaches the
 /// skill's whole splash.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Diffusion {
     pub(crate) interval: f64,
     pub(crate) speed: f64,
@@ -534,8 +467,7 @@ impl Diffusion {
 /// A side arm's `SkillData.sideArmSearchRange`, how far from the main
 /// skill's lock it takes a target of its own, and `sideArmFireDelay`, how
 /// long after the main skill begins a blow it may begin its own.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct SideArm {
     pub(crate) search_range: f64,
     pub(crate) fire_delay: f64,
@@ -553,8 +485,7 @@ impl SideArm {
 
 /// `SkillData.loadingCapacity` and `reloadingTime`: the rounds a skill fires
 /// before `SkillReloadingState` takes it, and how long that state lasts.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Magazine {
     pub(crate) capacity: u32,
     pub(crate) reload: f64,
@@ -566,15 +497,13 @@ impl Magazine {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct AttackTargets {
     pub(crate) ground: bool,
     pub(crate) air: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct AttackTiming {
     pub(crate) interval: f64,
     pub(crate) interval_offset: f64,
@@ -587,8 +516,7 @@ pub(crate) struct AttackTiming {
 
 pub(crate) use mechcore_document::build_catalog::WeaponMode;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct WeaponTopology {
     pub(crate) mode: WeaponMode,
     /// Each weapon's own index in the build, in the order the skill lists
@@ -603,24 +531,20 @@ pub(crate) struct WeaponTopology {
     /// is 27 a transform of its own, `RotateType.Fixed` and parented to the
     /// unit's: it stands where the unit stands and turns only when told to
     /// take the unit's rotation.
-    #[serde(default)]
     pub(crate) fixed_to_body: bool,
     /// Each weapon's `WeaponData.defaultAngle` and how far it may turn from
     /// it, `rotateAngleLeft` and `rotateAngleRight`, in the order of
     /// `indices`; absent for a unit whose every weapon turns freely from the
     /// unit's own rotation.
-    #[serde(default)]
     pub(crate) arcs: Option<Vec<WeaponArc>>,
     /// The skill's `weaponMountNode`: a weapon with an arc turns about the
     /// mech body, the turret, where it is `MechBody`, and about the unit's
     /// root otherwise.
-    #[serde(default)]
     pub(crate) mount: WeaponMount,
 }
 
 /// `WeaponMountNode`.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum WeaponMount {
     #[default]
     Default,
@@ -631,16 +555,14 @@ pub(crate) enum WeaponMount {
 /// One weapon's rotation in degrees: where it rests from the unit's rotation,
 /// and how far it may turn to either side, a side that is absent turning
 /// freely.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct WeaponArc {
     pub(crate) default: i32,
     pub(crate) left: Option<i32>,
     pub(crate) right: Option<i32>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) enum AttackPath {
     Projectile {
         count: u32,
@@ -695,8 +617,7 @@ pub(crate) enum AttackPath {
 }
 
 /// One entry of a sweep's `unitRadiusList` with its `maxDamageTimesList`.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct SweepHitCap {
     pub(crate) radius: f64,
     pub(crate) hits: u32,
@@ -744,8 +665,7 @@ pub(crate) struct TowersConfig {
 
 pub(crate) use bc::{DestroyedBuff, TowerLevel};
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Copy)]
 pub(crate) struct BuildingConfig {
     pub(crate) team_id: u32,
     pub(crate) building_type_id: u32,
@@ -757,8 +677,7 @@ pub(crate) struct BuildingConfig {
     pub(crate) collision_enabled: bool,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Copy)]
 pub(crate) struct BuildingPosition {
     x: f64,
     z: f64,
@@ -1873,12 +1792,6 @@ mod tests {
         for (metres, millimetres) in [(0.0, 0), (0.001, 1), (4.125, 4_125)] {
             let radius = CollisionRadius::try_from(metres).unwrap();
             assert_eq!(radius.0, millimetres);
-            let json = serde_json::to_value(radius).unwrap();
-            assert_eq!(json, serde_json::json!(metres));
-            assert_eq!(
-                serde_json::from_value::<CollisionRadius>(json).unwrap(),
-                radius
-            );
         }
         for invalid in [-0.001, 0.0005, f64::NAN, f64::INFINITY, 1e14] {
             assert!(CollisionRadius::try_from(invalid).is_err());
@@ -1912,12 +1825,9 @@ mod tests {
             .get("marksman")
             .unwrap()
             .clone();
-        let mut json = serde_json::to_value(&marksman).unwrap();
-        json["formation"]
-            .as_object_mut()
-            .unwrap()
-            .remove("slot_size");
-        assert!(serde_json::from_value::<UnitConfig>(json).is_err());
+        let mut zero = marksman.clone();
+        zero.formation.slot_size = 0.0;
+        assert!(zero.validate().is_err());
 
         let mut fractional = marksman;
         fractional.formation.slot_size = 20.5;
@@ -1931,10 +1841,6 @@ mod tests {
             .get("marksman")
             .unwrap()
             .clone();
-        let mut json = serde_json::to_value(&marksman).unwrap();
-        json.as_object_mut().unwrap().remove("rvo");
-        assert!(serde_json::from_value::<UnitConfig>(json).is_err());
-
         let mut invalid = marksman.clone();
         invalid.rvo.inner_radius = invalid.rvo.outer_radius + 0.5;
         assert!(invalid.validate().is_err());

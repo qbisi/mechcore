@@ -178,7 +178,7 @@ impl Simulation {
                 self.siege.active.remove(index);
                 continue;
             };
-            if rvo::fpoint_greater_or_equal(*time, source.duration_q32) {
+            if fpoint_greater_or_equal(*time, source.duration_q32) {
                 self.leave_trench(unit, true)?;
                 self.siege.active.remove(index);
                 continue;

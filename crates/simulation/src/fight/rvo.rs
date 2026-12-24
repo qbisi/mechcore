@@ -11,9 +11,12 @@
 #[cfg(test)]
 use std::collections::BTreeMap;
 
+use mechcore_document::fixed::q32_raw_mul as q32_mul;
+
 use super::{
     Q32_ONE, fpcs_acos_fastest, fpcs_atan2_fastest, fpcs_cos_fastest, fpcs_sin_fastest,
-    fpcs_sqrt_fastest,
+    fpcs_sqrt_fastest, fpoint_greater_or_equal, fpoint_greater_than, fpoint_less_or_equal,
+    fpoint_less_than, fpoint_max, fpoint_min, q32_div,
 };
 
 // The build's `RVOControllerFixed.Init` overwrites the base controller's
@@ -1321,63 +1324,6 @@ fn trace_score_replaces_incumbent(step_index: usize, score: i64, incumbent: i64)
     step_index == 0 || fpoint_less_than(score, incumbent)
 }
 
-/// The build's `FPoint.op_LessThan` is not a raw signed comparison. It treats
-/// differences of at most 43 raw Q32.32 units as equal and rejects the fixed
-/// sentinel. This matters in the late Trace iterations: a numerically lower
-/// score only replaces the incumbent when it is lower by at least 44 raw
-/// units.
-pub(crate) use mechcore_document::fixed::fpoint_less_than;
-
-/// `FPoint.op_Equality`: within 43 raw either way, false against the
-/// sentinel.
-#[allow(
-    clippy::cast_sign_loss,
-    reason = "the unsigned comparison reproduces the build's tolerance test"
-)]
-pub(crate) fn fpoint_equal(left: i64, right: i64) -> bool {
-    const SENTINEL: i64 = i64::MIN + 1;
-    left != SENTINEL && right != SENTINEL && (left.wrapping_sub(right).wrapping_add(43) as u64) < 87
-}
-
-/// `FPoint.op_GreaterThan`: the same 43-raw tolerance, the other way.
-pub(crate) fn fpoint_greater_than(left: i64, right: i64) -> bool {
-    fpoint_less_than(right, left)
-}
-
-/// `FPoint.op_GreaterThanOrEqual`: true within 43 raw below, false against
-/// the sentinel.
-pub(crate) fn fpoint_greater_or_equal(left: i64, right: i64) -> bool {
-    const SENTINEL: i64 = i64::MIN + 1;
-    left != SENTINEL && right != SENTINEL && !fpoint_less_than(left, right)
-}
-
-/// `FPoint.op_LessThanOrEqual`: true within 43 raw above, false against the
-/// sentinel.
-pub(crate) fn fpoint_less_or_equal(left: i64, right: i64) -> bool {
-    const SENTINEL: i64 = i64::MIN + 1;
-    left != SENTINEL && right != SENTINEL && !fpoint_less_than(right, left)
-}
-
-/// Native `FPoint.Min` and `FPoint.Max` delegate to the tolerant comparison
-/// above and return their second argument when the operands compare equal.
-/// Preserve that argument-order tie behaviour: quadtree bounds and branch
-/// radii feed their result back into later center and reach calculations.
-pub(in crate::fight) fn fpoint_min(first: i64, second: i64) -> i64 {
-    if fpoint_less_than(first, second) {
-        first
-    } else {
-        second
-    }
-}
-
-fn fpoint_max(first: i64, second: i64) -> i64 {
-    if fpoint_less_than(second, first) {
-        first
-    } else {
-        second
-    }
-}
-
 #[inline]
 fn obstacle_gradient<const BOUNDED: bool>(
     obstacles: &[VelocityObstacle],
@@ -1453,8 +1399,6 @@ fn lerp(left: FixedVec2, right: FixedVec2, amount: i64) -> FixedVec2 {
     left.mul(Q32_ONE.saturating_sub(amount))
         .add(right.mul(amount))
 }
-
-pub(crate) use mechcore_document::fixed::{q32_div, q32_raw_mul as q32_mul};
 
 #[allow(
     clippy::cast_possible_truncation,

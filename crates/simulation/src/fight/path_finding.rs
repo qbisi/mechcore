@@ -160,7 +160,7 @@ impl Simulation {
         let radius = space_to_q32(actor.rules.collision_radius());
         let range = radius.saturating_mul(3);
         let start = (actor.x_q32, actor.z_q32);
-        let width = if rvo::fpoint_less_than(lock_radius, radius) {
+        let width = if fpoint_less_than(lock_radius, radius) {
             radius
         } else {
             lock_radius
@@ -180,7 +180,7 @@ impl Simulation {
         }
         let nearest_distance = neighbours.iter().fold(i64::MAX, |nearest, (_, view)| {
             let distance = distance_2d(start, radius, view);
-            if rvo::fpoint_less_than(distance, nearest) {
+            if fpoint_less_than(distance, nearest) {
                 distance
             } else {
                 nearest
@@ -228,7 +228,7 @@ impl Simulation {
         let distance = dot(normal, own).wrapping_neg();
         let target: Vector = (target_position.0, 0, target_position.1);
         // `FPlane.GetSide`.
-        let side = rvo::fpoint_greater_than(dot(normal, target).saturating_add(distance), 0);
+        let side = fpoint_greater_than(dot(normal, target).saturating_add(distance), 0);
         let mut direction = if side {
             normal
         } else {
@@ -240,13 +240,9 @@ impl Simulation {
         };
         let radius = space_to_q32(actor.rules.collision_radius());
         let edge = distance_2d((actor.x_q32, actor.z_q32), radius, &view);
-        let edge = if rvo::fpoint_less_than(edge, 0) {
-            0
-        } else {
-            edge
-        };
+        let edge = if fpoint_less_than(edge, 0) { 0 } else { edge };
         let step = radius.saturating_mul(2);
-        if rvo::fpoint_greater_than(edge, 0) {
+        if fpoint_greater_than(edge, 0) {
             let share = math::fpoint_min(Q32_ONE, q32_div(edge, step));
             let angle = share.saturating_mul(MAX_TURN);
             // About `FVector3.down` on the plane's side, `up` off it.

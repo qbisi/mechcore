@@ -134,7 +134,6 @@ fn projectile_step_q32(projectile: &Projectile) -> i64 {
 }
 
 impl Simulation {
-    #[allow(clippy::similar_names)] // Paired fixed-point x/z components are intentionally parallel.
     #[allow(clippy::too_many_lines)]
     pub(in crate::fight) fn step_projectiles(&mut self, events: &mut Vec<Event>) -> Result<()> {
         let mut retained = Vec::with_capacity(self.projectiles.len());

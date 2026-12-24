@@ -589,7 +589,10 @@ const ON_EXIT_MOVE_BEGIN: i32 = 2;
 /// the unit's root (`GetSupportUnitPositionSpace` answers `Parent`) and
 /// which `SupportUnitCreator.IsFinished` ends after its first update, its
 /// `GetLifeTime` being -1.
-fn surfacing_line_of(row: &Row, who: &str) -> std::result::Result<Option<ProductionLine>, String> {
+fn surfacing_line_of(
+    row: &Row<'_>,
+    who: &str,
+) -> std::result::Result<Option<ProductionLine>, String> {
     if row.kind != MOVE_SUMMON {
         return Ok(None);
     }
@@ -680,7 +683,7 @@ impl UnitDeadSummon {
 }
 
 /// What a dead summon row makes its unit summon, or why this build will not.
-fn dead_summon_of(row: &Row, who: &str) -> std::result::Result<Option<UnitDeadSummon>, String> {
+fn dead_summon_of(row: &Row<'_>, who: &str) -> std::result::Result<Option<UnitDeadSummon>, String> {
     if row.kind != DEAD_SUMMON {
         return Ok(None);
     }
@@ -721,21 +724,18 @@ pub(crate) struct MainSkill {
 
 /// One row of the table. Every effect is a list because a technology's effect
 /// can grow with the unit's level.
-#[cfg_attr(test, derive(serde::Deserialize))]
-#[cfg_attr(test, serde(deny_unknown_fields))]
-struct Row {
+struct Row<'a> {
     id: i32,
-    name: String,
-    unit: String,
-    #[cfg_attr(test, serde(flatten))]
-    effect: TechnologyEffectRow,
+    name: &'a str,
+    unit: &'a str,
+    effect: &'a TechnologyEffectRow,
 }
 
-impl Deref for Row {
+impl Deref for Row<'_> {
     type Target = TechnologyEffectRow;
 
     fn deref(&self) -> &Self::Target {
-        &self.effect
+        self.effect
     }
 }
 
@@ -874,7 +874,7 @@ const fn stealth_block_source(block: StealthBlock, can_disable: bool) -> Stealth
 /// The terrain a fire-extinguisher row clears, by `RangeItemType`'s
 /// numbers, or why this build will not.
 fn clear_range_item_of(
-    row: &Row,
+    row: &Row<'_>,
     who: &str,
 ) -> std::result::Result<Option<ClearRangeItem>, String> {
     use crate::layout::TerrainKind;
@@ -909,7 +909,7 @@ fn clear_range_item_of(
 /// corrections; another pair is not read. `DamagePerformer` strikes a
 /// splash of whole space units.
 fn kill_explosion_of(
-    row: &Row,
+    row: &Row<'_>,
     who: &str,
     can_disable: bool,
 ) -> std::result::Result<Option<KillExplosion>, String> {
@@ -940,7 +940,7 @@ fn kill_explosion_of(
 
 /// What a rebirth row brings its unit back as, or why this build will not.
 fn rebirth_of(
-    row: &Row,
+    row: &Row<'_>,
     who: &str,
     document: &mechcore_document::CompiledCatalog,
 ) -> std::result::Result<Option<Rebirth>, String> {
@@ -1030,14 +1030,6 @@ fn intercept_block_interception(
     })
 }
 
-#[cfg(test)]
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Table {
-    schema: String,
-    technologies: Vec<Row>,
-}
-
 impl TechnologyEffects {
     /// Loads technology effects from [`BuildCatalog`], deriving fought extra-weapon
     /// technologies from `units`.
@@ -1054,17 +1046,14 @@ impl TechnologyEffects {
             .iter()
             .flat_map(|unit| unit.extra_weapons.iter().map(|weapon| weapon.technology))
             .collect();
-        let mut rows = Vec::new();
-        for (unit_name, tech_map) in &raw.technologies {
-            for tech in tech_map.values() {
-                rows.push(Row {
-                    id: tech.id,
-                    name: tech.name.clone(),
-                    unit: unit_name.clone(),
-                    effect: tech.effect.clone(),
-                });
-            }
-        }
+        let rows = raw.technologies.iter().flat_map(|(unit_name, tech_map)| {
+            tech_map.values().map(move |tech| Row {
+                id: tech.id,
+                name: &tech.name,
+                unit: unit_name,
+                effect: &tech.effect,
+            })
+        });
         Self::from_rows(rows, &fought_extra_weapons, document)
     }
 
@@ -1074,24 +1063,9 @@ impl TechnologyEffects {
         Ok(catalog.technologies.clone())
     }
 
-    #[cfg(test)]
-    fn parse(text: &str) -> Result<Self> {
-        let table: Table = serde_json::from_str(text).map_err(|error| {
-            Error::new(format!("cannot read the technology effect table: {error}"))
-        })?;
-        if table.schema != "mechcore.technology_effects" {
-            return Err(Error::new(format!(
-                "technology effect table declares schema {:?}",
-                table.schema
-            )));
-        }
-        let doc = mechcore_document::CompiledCatalog::embedded().map_err(Error::new)?;
-        Self::from_rows(table.technologies, &BTreeSet::new(), doc)
-    }
-
     #[allow(clippy::too_many_lines)]
-    fn from_rows(
-        rows: Vec<Row>,
+    fn from_rows<'a>(
+        rows: impl IntoIterator<Item = Row<'a>>,
         fought_extra_weapons: &BTreeSet<i32>,
         document: &mechcore_document::CompiledCatalog,
     ) -> Result<Self> {
@@ -1206,7 +1180,7 @@ impl TechnologyEffects {
                 Err(why) => (None, Err(why)),
             };
             let technology = Technology {
-                unit: row.unit.clone(),
+                unit: row.unit.to_owned(),
                 exp_rate: row.exp_rate.clone(),
                 effect,
                 lifesteal,
@@ -1879,7 +1853,7 @@ impl TechnologyEffects {
 /// What an interception row makes its unit, and the line a production row
 /// hands it, or why this build will not.
 fn subclass_of(
-    row: &Row,
+    row: &Row<'_>,
     who: &str,
 ) -> std::result::Result<(Option<UnitInterception>, Option<ProductionLine>), String> {
     let interception = if row.kind == INTERCEPT {
@@ -1911,7 +1885,7 @@ fn subclass_of(
 /// `ISkillDataChangeDataSource` names); one on their extra skills is
 /// refused.
 fn mech_group_of(
-    row: &Row,
+    row: &Row<'_>,
     who: &str,
 ) -> std::result::Result<Option<(Vec<i64>, MechGroup)>, String> {
     if row.kind != DAMAGE_SHARE {
@@ -1992,7 +1966,7 @@ fn provider_of(kind: &str) -> Option<EffectProvider> {
 /// an ignore technology makes its unit ignore, `SpeedChangeRate` alone, and
 /// the search a search technology turns its unit's main skill to,
 /// `CurrentLifeHighestFirst` alone.
-fn provider_source_read(row: &Row) -> std::result::Result<(), String> {
+fn provider_source_read(row: &Row<'_>) -> std::result::Result<(), String> {
     if row.kind == IGNORE_BUFF_EFFECT
         && row.ignores_buff_effect
         && row.ignored_buff_effect != SPEED_CHANGE_RATE
@@ -2034,7 +2008,7 @@ fn provider_source_read(row: &Row) -> std::result::Result<(), String> {
 }
 
 fn corrections_of(
-    row: &Row,
+    row: &Row<'_>,
     fought_extra_weapons: &BTreeSet<i32>,
 ) -> std::result::Result<Vec<Written>, String> {
     let fought_extra_weapon = row.kind == EXTRA_WEAPON && fought_extra_weapons.contains(&row.id);
@@ -2130,7 +2104,7 @@ fn corrections_of(
 
 /// What a row writes at one level, counted from zero: each list's entry at
 /// it, its last past it (`TechnologyData.GetLevelValue`).
-fn at_level(row: &Row, level: usize) -> Written {
+fn at_level(row: &Row<'_>, level: usize) -> Written {
     let at_level = |values: &Vec<i64>| {
         values
             .get(level.min(values.len().saturating_sub(1)))
@@ -2179,7 +2153,7 @@ fn at_level(row: &Row, level: usize) -> Written {
 /// the rate its damage on that domain gains, which
 /// `SearchTargetSpecificTech.AddData` and `DamageIntensifyTech.AddData` write
 /// alike: Ground Specialization's 2 triples a Wasp's damage on the ground.
-fn against_domains(row: &Row, at_level: impl Fn(&Vec<i64>) -> Option<i64>) -> Written {
+fn against_domains(row: &Row<'_>, at_level: impl Fn(&Vec<i64>) -> Option<i64>) -> Written {
     let mut written = Vec::new();
     for (domain, offset, damage_rate) in [
         (
@@ -2211,8 +2185,182 @@ fn against_domains(row: &Row, at_level: impl Fn(&Vec<i64>) -> Option<i64>) -> Wr
 
 #[cfg(test)]
 mod tests {
-    use super::TechnologyEffects;
+    use std::collections::BTreeSet;
+
+    use mechcore_document::build_catalog::{
+        BuffBlock, CycleBlock, DeadAcidBlock, RebirthBlock, SiegeModeBlock, StealthBlock,
+        SupportBlock, SupportOffset, TechnologyEffectRow, WreckageBlock,
+    };
+
+    use super::{Row, TechnologyEffects};
     use crate::data::{Channel, Correction, Index};
+
+    #[allow(
+        clippy::too_many_lines,
+        reason = "constructs a zeroed TechnologyEffectRow across all catalog columns"
+    )]
+    fn empty_effect(kind: &str) -> TechnologyEffectRow {
+        TechnologyEffectRow {
+            kind: kind.to_owned(),
+            special: Vec::new(),
+            life_rate: Vec::new(),
+            damage_rate: Vec::new(),
+            speed_value: Vec::new(),
+            min_attack_range_value: Vec::new(),
+            attack_range_value: Vec::new(),
+            attack_range_rate: Vec::new(),
+            attack_interval_value: Vec::new(),
+            attack_interval_rate: Vec::new(),
+            splash_range_value: Vec::new(),
+            projectile_speed_value: Vec::new(),
+            projectile_life_rate: Vec::new(),
+            exp_rate: Vec::new(),
+            lifesteal_multiplier: Vec::new(),
+            start_time: 0,
+            auto_recovery_state_type: 0,
+            recovery_duration: Vec::new(),
+            recovery_life_rate: Vec::new(),
+            reduce_damage_value: Vec::new(),
+            air_target_score_offset: 0,
+            ground_target_score_offset: 0,
+            air_damage_change_rate: Vec::new(),
+            ground_damage_change_rate: Vec::new(),
+            extra_skill_effect: false,
+            secondary_damage: 0,
+            secondary_splash_range: 0,
+            secondary_hits_main_target: false,
+            secondary_buffed: false,
+            secondary_disables_technology: false,
+            secondary_buff_id: 0,
+            buff_trigger: None,
+            buff_targets: Vec::new(),
+            probability: None,
+            buff_cycle: CycleBlock::default(),
+            buff_special: Vec::new(),
+            buff: None,
+            buff_range_item: None,
+            all_weapon_reduce_damage_rate: 0,
+            sweep_skill_id: 0,
+            sweep_width_value: 0,
+            sweep_length_value: 0,
+            sweep_perpendicular: false,
+            sweep_reverse: false,
+            sweep_fixed_direction: false,
+            splash_range: Vec::new(),
+            inverse_lock_target: false,
+            ignore_electric_effect: false,
+            projectile_count_value: Vec::new(),
+            projectile_duration_value: Vec::new(),
+            projectile_random_range_value: Vec::new(),
+            intercept: None,
+            stealth: None,
+            siege_mode: None,
+            wreckage: None,
+            rebirth: None,
+            rvo_move_radius: 0,
+            rvo_near_target_threshold: 0,
+            clear_radius: 0,
+            clear_range_item_types: Vec::new(),
+            repair_life: Vec::new(),
+            repair_max_life_rate: 0,
+            repair_interval: 0,
+            repair_range: 0,
+            repair_enemy: false,
+            repair_only_mech: false,
+            repair_air: false,
+            kill_explosion_damage: Vec::new(),
+            kill_explosion_range: 0,
+            kill_explosion_chains: false,
+            kill_explosion_hits_allies: false,
+            kill_explosion_buffed: false,
+            fly_landing_duration: 0,
+            ignores_buff_effect: false,
+            ignored_buff_effect: 0,
+            search_target_type: 0,
+            dead_explosion_damage: 0,
+            dead_explosion_multiplier: Vec::new(),
+            dead_explosion_range: Vec::new(),
+            dead_explosion_hits_allies: false,
+            additional_damage_rate: 0,
+            control_recovery_rate: Vec::new(),
+            melee_ammo: 0,
+            melee_extra_ammo: 0,
+            melee_skill: 0,
+            melee_life_rate: 0,
+            melee_damage_rate: 0,
+            melee_speed_value: 0,
+            melee_recovers_life: false,
+            melee_recovery_ignores_disable: false,
+            spawn_shield_radius: Vec::new(),
+            spawn_shield_energy: Vec::new(),
+            spawn_shield_attacks: 0,
+            spawn_shield_attacks_increment: 0,
+            spawn_shield_max: 0,
+            cloak_delay: 0,
+            cloak_exit_delay: 0,
+            chain_select_range: 0,
+            chain_preferred_range: 0,
+            chain_delay: 0,
+            chain_count: 0,
+            chain_damage_rate: 0,
+            burrow_amplify_damage_rate: Vec::new(),
+            burrow_relieve_distance: Vec::new(),
+            burrow_enters_underground: false,
+            dead_acid: None,
+            dead_line_value: Vec::new(),
+            dead_line_ignores_shield: false,
+            share_distance: Vec::new(),
+            group_purpose: 0,
+            group_damage_rate: 0,
+            group_max_count: 0,
+            main_skill_effect: false,
+            barrier_energy: Vec::new(),
+            barrier_radius: Vec::new(),
+            reactive_armor_rate: 0,
+            reactive_armor_count: 0,
+            fire_range: Vec::new(),
+            fire_life_time: Vec::new(),
+            exit_time_rate: 0,
+            strike_trigger_count: 0,
+            strike_damage_rate: 0,
+            strike_splash_range: 0,
+            strike_attack_point: 0,
+            range_item_time: 0,
+            range_item_move_type: 0,
+            range_item_range: 0,
+            range_item_life_time: 0,
+            fog_attack_range_rate: 0,
+            reduce_damage_from_remote: 0,
+            production: None,
+            dead_summon: None,
+            move_summon: None,
+        }
+    }
+
+    fn table_of(rows: &[(i32, &str, &str, TechnologyEffectRow)]) -> TechnologyEffects {
+        let doc = mechcore_document::CompiledCatalog::embedded().unwrap();
+        TechnologyEffects::from_rows(
+            rows.iter().map(|(id, name, unit, effect)| Row {
+                id: *id,
+                name,
+                unit,
+                effect,
+            }),
+            &BTreeSet::new(),
+            doc,
+        )
+        .unwrap()
+    }
+
+    fn probe(
+        unit: &str,
+        kind: &str,
+        edit: impl FnOnce(&mut TechnologyEffectRow),
+    ) -> TechnologyEffects {
+        let mut effect = empty_effect(kind);
+        edit(&mut effect);
+        table_of(&[(9, "probe", unit, effect)])
+    }
 
     /// Range Enhancement for the Marksman: `+40` metres and nothing else.
     const RANGE_ENHANCEMENT: i32 = 10202;
@@ -2339,18 +2487,12 @@ mod tests {
     /// range into the skill's `DataSet` beside its numbers.
     #[test]
     fn a_multi_attack_technology_adds_to_the_burst() {
-        let table = TechnologyEffects::parse(
-            r#"{
-                "schema": "mechcore.technology_effects",
-                "technologies": [{
-                    "id": 9, "name": "probe", "unit": "farseer", "kind": "multiAttackTechnologies",
-                    "attack_interval_rate": [4294967296], "projectile_count_value": [10],
-                    "projectile_duration_value": [-429496729],
-                    "projectile_random_range_value": [55834574848]
-                }]
-            }"#,
-        )
-        .unwrap();
+        let table = probe("farseer", "multiAttackTechnologies", |effect| {
+            effect.attack_interval_rate = vec![4_294_967_296];
+            effect.projectile_count_value = vec![10];
+            effect.projectile_duration_value = vec![-429_496_729];
+            effect.projectile_random_range_value = vec![55_834_574_848];
+        });
         let written = table.corrections(&[9], "farseer", 1).unwrap();
         let value = |index| {
             written
@@ -2375,16 +2517,10 @@ mod tests {
     /// the inversion turns a locking skill off and a free one on.
     #[test]
     fn an_inverting_technology_turns_the_lock_over() {
-        let table = TechnologyEffects::parse(
-            r#"{
-                "schema": "mechcore.technology_effects",
-                "technologies": [{
-                    "id": 9, "name": "probe", "unit": "scorpion", "kind": "technologyDatas",
-                    "inverse_lock_target": true, "min_attack_range_value": [75]
-                }]
-            }"#,
-        )
-        .unwrap();
+        let table = probe("scorpion", "technologyDatas", |effect| {
+            effect.inverse_lock_target = true;
+            effect.min_attack_range_value = vec![75];
+        });
         let written = table.corrections(&[9], "scorpion", 1).unwrap();
         let mut skill = crate::data::Overlay::default();
         for (channel, entry) in &written {
@@ -2402,16 +2538,12 @@ mod tests {
     /// duration `StealthTechSystem` reads, and nothing else.
     #[test]
     fn a_stealth_technology_hands_its_unit_a_source() {
-        let table = TechnologyEffects::parse(
-            r#"{
-                "schema": "mechcore.technology_effects",
-                "technologies": [{
-                    "id": 9, "name": "probe", "unit": "vortex", "kind": "stealthTechData",
-                    "stealth": {"trigger_life_rate": 2147483648, "duration": 17179869184}
-                }]
-            }"#,
-        )
-        .unwrap();
+        let table = probe("vortex", "stealthTechData", |effect| {
+            effect.stealth = Some(StealthBlock {
+                trigger_life_rate: 2_147_483_648,
+                duration: 17_179_869_184,
+            });
+        });
         assert_eq!(table.corrections(&[9], "vortex", 1).unwrap().as_slice(), []);
         let sources = table.sources(&[9], "vortex").unwrap();
         assert_eq!(
@@ -2437,21 +2569,20 @@ mod tests {
     /// times.
     #[test]
     fn a_siege_mode_technology_hands_its_unit_a_trench() {
-        let table = TechnologyEffects::parse(
-            r#"{
-                "schema": "mechcore.technology_effects",
-                "technologies": [{
-                    "id": 9, "name": "probe", "unit": "sabertooth", "kind": "siegeModeTechDatas",
-                    "siege_mode": {
-                        "life_rate": 2147483648, "attack_interval_rate": -858993459,
-                        "attack_interval_value": 0, "damage_rate": 0, "attack_range_value": 85899345920,
-                        "attack_range_rate": 0, "splash_range_value": 0, "projectile_speed_value": 0,
-                        "duration": 30064771072, "animation_delay": 1288490188
-                    }
-                }]
-            }"#,
-        )
-        .unwrap();
+        let table = probe("sabertooth", "siegeModeTechDatas", |effect| {
+            effect.siege_mode = Some(SiegeModeBlock {
+                life_rate: 2_147_483_648,
+                attack_interval_rate: -858_993_459,
+                attack_interval_value: 0,
+                damage_rate: 0,
+                attack_range_value: 85_899_345_920,
+                attack_range_rate: 0,
+                splash_range_value: 0,
+                projectile_speed_value: 0,
+                duration: 30_064_771_072,
+                animation_delay: 1_288_490_188,
+            });
+        });
         assert_eq!(
             table.corrections(&[9], "sabertooth", 1).unwrap().as_slice(),
             []
@@ -2505,18 +2636,15 @@ mod tests {
     /// the time a strike counts and the distance by level.
     #[test]
     fn a_wreckage_recovery_technology_hands_its_unit_a_source() {
-        let table = TechnologyEffects::parse(
-            r#"{
-                "schema": "mechcore.technology_effects",
-                "technologies": [{
-                    "id": 9, "name": "probe", "unit": "rhino", "kind": "wreckageRecoveryTechnologies",
-                    "main_skill_effect": true, "extra_skill_effect": true,
-                    "wreckage": {"time": 8589934592, "distance": [15]},
-                    "damage_rate": [2576980377]
-                }]
-            }"#,
-        )
-        .unwrap();
+        let table = probe("rhino", "wreckageRecoveryTechnologies", |effect| {
+            effect.main_skill_effect = true;
+            effect.extra_skill_effect = true;
+            effect.wreckage = Some(WreckageBlock {
+                time: 8_589_934_592,
+                distance: vec![15],
+            });
+            effect.damage_rate = vec![2_576_980_377];
+        });
         assert_eq!(table.corrections(&[9], "rhino", 1).unwrap().len(), 1);
         assert_eq!(
             table.sources(&[9], "rhino").unwrap().single.wreckage,
@@ -2542,34 +2670,32 @@ mod tests {
     /// flies.
     #[test]
     fn a_rebirth_technology_hands_its_unit_a_source() {
-        let table = TechnologyEffects::parse(
-            r#"{
-                "schema": "mechcore.technology_effects",
-                "technologies": [
-                    {
-                        "id": 9, "name": "probe", "unit": "typhoon", "kind": "rebirthEffectTechologyDatas",
-                        "rebirth": {
-                            "cost_time": 5, "count": 1, "rebirthing_time": 1.5, "unit_id": 22, "unit_count": 1,
-                            "follow_others": false, "interval_x": 0, "interval_z": 0,
-                            "interval_from_mech_center_z": 0, "random_offset_range": [0, 0, 0],
-                            "follow_start_offset_range": [0, 0, 0], "transfer_distance_min": 0,
-                            "speed_in_transfer": 0, "per_r": 0, "follow_rate": 0, "follow_rotate_rate": 0
-                        }
-                    },
-                    {
-                        "id": 10, "name": "pilot", "unit": "phoenix", "kind": "rebirthEffectTechologyDatas",
-                        "rebirth": {
-                            "cost_time": 5, "count": 1, "rebirthing_time": 1.5, "unit_id": 16, "unit_count": 1,
-                            "follow_others": true, "interval_x": 0, "interval_z": 0,
-                            "interval_from_mech_center_z": 0, "random_offset_range": [0, 0, 0],
-                            "follow_start_offset_range": [0, 0, 0], "transfer_distance_min": 0,
-                            "speed_in_transfer": 0, "per_r": 0, "follow_rate": 0, "follow_rotate_rate": 0
-                        }
-                    }
-                ]
-            }"#,
-        )
-        .unwrap();
+        let rebirth = |unit_id, follow_others| {
+            let mut effect = empty_effect("rebirthEffectTechologyDatas");
+            effect.rebirth = Some(RebirthBlock {
+                cost_time: 5,
+                count: 1,
+                rebirthing_time: 1.5,
+                unit_id,
+                unit_count: 1,
+                follow_others,
+                interval_x: 0,
+                interval_z: 0,
+                interval_from_mech_center_z: 0,
+                random_offset_range: [0, 0, 0],
+                follow_start_offset_range: [0, 0, 0],
+                transfer_distance_min: 0,
+                speed_in_transfer: 0,
+                per_r: 0,
+                follow_rate: 0,
+                follow_rotate_rate: 0,
+            });
+            effect
+        };
+        let table = table_of(&[
+            (9, "probe", "typhoon", rebirth(22, false)),
+            (10, "pilot", "phoenix", rebirth(16, true)),
+        ]);
         assert_eq!(
             table.sources(&[9], "typhoon").unwrap().single.rebirth,
             Some(super::Rebirth {
@@ -2600,30 +2726,42 @@ mod tests {
     /// through `DeadEffectProvider`.
     #[test]
     fn an_acid_technology_hands_its_unit_an_acid() {
-        let table = TechnologyEffects::parse(
-            r#"{
-                "schema": "mechcore.technology_effects",
-                "technologies": [{
-                    "id": 9, "name": "probe", "unit": "crawler", "kind": "deadAcidRangeItemTechnologyDatas",
-                    "dead_acid": {
-                        "range": 9, "rounds": 1,
-                        "buff": {
-                            "id": 500001, "name": "acid", "duration": 4294967296,
-                            "divide": 0, "additive": false, "debuff": true, "invincible": false,
-                            "disable_technology": false, "amplify_damage_rate": 6442450944,
-                            "damage_rate": 0, "speed_rate": 0, "attack_range_value": 0,
-                            "attack_range_rate": 0, "max_life_rate": 0, "step_time": 2147483648,
-                            "additive_effect": false, "additive_condition": 0,
-                            "additive_condition_param": 0, "max_additive_stack": 0,
-                            "clear_when_technologies_disabled": true, "summon_unit": 0,
-                            "summon_level_inherit": false, "life_change_rate": -64424509,
-                            "disable_recover": false, "additive_reset_condition": 0
-                        }
-                    }
-                }]
-            }"#,
-        )
-        .unwrap();
+        let table = probe("crawler", "deadAcidRangeItemTechnologyDatas", |effect| {
+            effect.dead_acid = Some(DeadAcidBlock {
+                range: 9,
+                rounds: 1,
+                buff: BuffBlock {
+                    id: 500_001,
+                    name: "acid".to_owned(),
+                    duration: 4_294_967_296,
+                    divide: 0,
+                    additive: false,
+                    debuff: true,
+                    invincible: false,
+                    disable_technology: false,
+                    amplify_damage_rate: 6_442_450_944,
+                    damage_rate: 0,
+                    speed_rate: 0,
+                    attack_range_value: 0,
+                    attack_range_rate: 0,
+                    extra_attack_range_rate: 0,
+                    max_life_rate: 0,
+                    step_time: 2_147_483_648,
+                    additive_effect: false,
+                    additive_condition: 0,
+                    additive_condition_param: 0,
+                    max_additive_stack: 0,
+                    clear_when_technologies_disabled: true,
+                    summon_unit: 0,
+                    summon_level_inherit: false,
+                    life_change_rate: -64_424_509,
+                    disable_recover: false,
+                    additive_reset_condition: 0,
+                    exclude_mechs: Vec::new(),
+                    special: Vec::new(),
+                },
+            });
+        });
         let acid = table
             .sources(&[9], "crawler")
             .unwrap()
@@ -2646,24 +2784,18 @@ mod tests {
     /// burrow; one that takes its unit underground is refused by name.
     #[test]
     fn a_burrowing_technology_hands_its_unit_a_burrow() {
-        let table = TechnologyEffects::parse(
-            r#"{
-                "schema": "mechcore.technology_effects",
-                "technologies": [
-                    {
-                        "id": 9, "name": "probe", "unit": "crawler", "kind": "burrowTechnologies",
-                        "burrow_enters_underground": false, "burrow_amplify_damage_rate": [-1717986918],
-                        "burrow_relieve_distance": [214748364800], "speed_value": [3]
-                    },
-                    {
-                        "id": 10, "name": "below", "unit": "crawler", "kind": "burrowTechnologies",
-                        "burrow_enters_underground": true, "burrow_amplify_damage_rate": [-1717986918],
-                        "burrow_relieve_distance": [214748364800]
-                    }
-                ]
-            }"#,
-        )
-        .unwrap();
+        let mut surface = empty_effect("burrowTechnologies");
+        surface.burrow_amplify_damage_rate = vec![-1_717_986_918];
+        surface.burrow_relieve_distance = vec![214_748_364_800];
+        surface.speed_value = vec![3];
+        let mut below = empty_effect("burrowTechnologies");
+        below.burrow_enters_underground = true;
+        below.burrow_amplify_damage_rate = vec![-1_717_986_918];
+        below.burrow_relieve_distance = vec![214_748_364_800];
+        let table = table_of(&[
+            (9, "probe", "crawler", surface),
+            (10, "below", "crawler", below),
+        ]);
         assert_eq!(table.corrections(&[9], "crawler", 1).unwrap().len(), 1);
         assert_eq!(
             table.sources(&[9], "crawler").unwrap().single.burrow,
@@ -2685,17 +2817,11 @@ mod tests {
     /// motion a radius change.
     #[test]
     fn a_loose_formation_technology_hands_its_unit_a_radius_change() {
-        let table = TechnologyEffects::parse(
-            r#"{
-                "schema": "mechcore.technology_effects",
-                "technologies": [{
-                    "id": 9, "name": "probe", "unit": "crawler", "kind": "rVORadiusChangeTechnologyTechDatas",
-                    "rvo_move_radius": 14602888806, "rvo_near_target_threshold": 107374182400,
-                    "life_rate": [-1717986918]
-                }]
-            }"#,
-        )
-        .unwrap();
+        let table = probe("crawler", "rVORadiusChangeTechnologyTechDatas", |effect| {
+            effect.rvo_move_radius = 14_602_888_806;
+            effect.rvo_near_target_threshold = 107_374_182_400;
+            effect.life_rate = vec![-1_717_986_918];
+        });
         assert_eq!(table.corrections(&[9], "crawler", 1).unwrap().len(), 1);
         assert_eq!(
             table
@@ -2721,25 +2847,20 @@ mod tests {
     /// repairs targets beside units is refused.
     #[test]
     fn a_repair_technology_hands_its_unit_a_repair() {
-        let table = TechnologyEffects::parse(
-            r#"{
-                "schema": "mechcore.technology_effects",
-                "technologies": [
-                    {
-                        "id": 9, "name": "probe", "unit": "typhoon", "kind": "recoveryTechDatas",
-                        "repair_life": [500, 1000], "repair_max_life_rate": 0,
-                        "repair_interval": 12884901888, "repair_range": 429496729600,
-                        "repair_enemy": false, "repair_only_mech": true, "repair_air": true
-                    },
-                    {
-                        "id": 10, "name": "towers", "unit": "typhoon", "kind": "recoveryTechDatas",
-                        "repair_life": [500], "repair_interval": 12884901888,
-                        "repair_range": 429496729600, "repair_only_mech": false
-                    }
-                ]
-            }"#,
-        )
-        .unwrap();
+        let mut units = empty_effect("recoveryTechDatas");
+        units.repair_life = vec![500, 1000];
+        units.repair_interval = 12_884_901_888;
+        units.repair_range = 429_496_729_600;
+        units.repair_only_mech = true;
+        units.repair_air = true;
+        let mut towers = empty_effect("recoveryTechDatas");
+        towers.repair_life = vec![500];
+        towers.repair_interval = 12_884_901_888;
+        towers.repair_range = 429_496_729_600;
+        let table = table_of(&[
+            (9, "probe", "typhoon", units),
+            (10, "towers", "typhoon", towers),
+        ]);
         assert_eq!(
             table.sources(&[9], "typhoon").unwrap().single.repair,
             Some(super::Repair {
@@ -2766,31 +2887,26 @@ mod tests {
     /// unit.
     #[test]
     fn a_kill_explosion_technology_hands_its_unit_an_explosion() {
-        let table = TechnologyEffects::parse(
-            r#"{
-                "schema": "mechcore.technology_effects",
-                "technologies": [
-                    {
-                        "id": 9, "name": "probe", "unit": "typhoon", "kind": "killExplosionTechDatas",
-                        "kill_explosion_range": 51539607552, "kill_explosion_chains": false,
-                        "kill_explosion_hits_allies": true, "kill_explosion_buffed": true,
-                        "main_skill_effect": true, "extra_skill_effect": false,
-                        "kill_explosion_damage": [115]
-                    },
-                    {
-                        "id": 10, "name": "extras", "unit": "typhoon", "kind": "killExplosionTechDatas",
-                        "kill_explosion_range": 51539607552, "main_skill_effect": true,
-                        "extra_skill_effect": true, "kill_explosion_damage": [115]
-                    },
-                    {
-                        "id": 11, "name": "fraction", "unit": "typhoon", "kind": "killExplosionTechDatas",
-                        "kill_explosion_range": 1, "main_skill_effect": true,
-                        "kill_explosion_damage": [115]
-                    }
-                ]
-            }"#,
-        )
-        .unwrap();
+        let mut valid = empty_effect("killExplosionTechDatas");
+        valid.kill_explosion_range = 51_539_607_552;
+        valid.kill_explosion_hits_allies = true;
+        valid.kill_explosion_buffed = true;
+        valid.main_skill_effect = true;
+        valid.kill_explosion_damage = vec![115];
+        let mut extras = empty_effect("killExplosionTechDatas");
+        extras.kill_explosion_range = 51_539_607_552;
+        extras.main_skill_effect = true;
+        extras.extra_skill_effect = true;
+        extras.kill_explosion_damage = vec![115];
+        let mut fraction = empty_effect("killExplosionTechDatas");
+        fraction.kill_explosion_range = 1;
+        fraction.main_skill_effect = true;
+        fraction.kill_explosion_damage = vec![115];
+        let table = table_of(&[
+            (9, "probe", "typhoon", valid),
+            (10, "extras", "typhoon", extras),
+            (11, "fraction", "typhoon", fraction),
+        ]);
         assert_eq!(
             table
                 .sources(&[9], "typhoon")
@@ -2820,16 +2936,10 @@ mod tests {
     /// A fire-extinguisher technology hands its unit the terrain it clears.
     #[test]
     fn a_fire_extinguisher_technology_hands_its_unit_what_it_clears() {
-        let table = TechnologyEffects::parse(
-            r#"{
-                "schema": "mechcore.technology_effects",
-                "technologies": [{
-                    "id": 9, "name": "probe", "unit": "hound", "kind": "clearRangeItemTechDatas",
-                    "clear_radius": 40, "clear_range_item_types": [0, 3, 2]
-                }]
-            }"#,
-        )
-        .unwrap();
+        let table = probe("hound", "clearRangeItemTechDatas", |effect| {
+            effect.clear_radius = 40;
+            effect.clear_range_item_types = vec![0, 3, 2];
+        });
         assert_eq!(
             table
                 .sources(&[9], "hound")
@@ -2858,17 +2968,11 @@ mod tests {
     /// first at level one and the last past its list.
     #[test]
     fn a_dead_line_technology_reads_its_line_by_level() {
-        let table = TechnologyEffects::parse(
-            r#"{
-                "schema": "mechcore.technology_effects",
-                "technologies": [{
-                    "id": 9, "name": "probe", "unit": "mustang", "kind": "deadLineTechDatas",
-                    "dead_line_ignores_shield": true, "damage_rate": [-1503238553],
-                    "dead_line_value": [320, 520, 720]
-                }]
-            }"#,
-        )
-        .unwrap();
+        let table = probe("mustang", "deadLineTechDatas", |effect| {
+            effect.dead_line_ignores_shield = true;
+            effect.damage_rate = vec![-1_503_238_553];
+            effect.dead_line_value = vec![320, 520, 720];
+        });
         let line = |level| table.dead_line(&[9], "mustang", level).unwrap();
         assert_eq!(
             line(1),
@@ -2890,16 +2994,9 @@ mod tests {
     /// and kind, numbers and all.
     #[test]
     fn a_technology_that_does_more_than_numbers_is_refused() {
-        let table = TechnologyEffects::parse(
-            r#"{
-                "schema": "mechcore.technology_effects",
-                "technologies": [{
-                    "id": 9, "name": "probe", "unit": "wasp", "kind": "unreadTechnologies",
-                    "damage_rate": [1]
-                }]
-            }"#,
-        )
-        .unwrap();
+        let table = probe("wasp", "unreadTechnologies", |effect| {
+            effect.damage_rate = vec![1];
+        });
         let refused = table.corrections(&[9], "wasp", 1).unwrap_err().to_string();
         assert!(refused.contains("technology 9 (probe)"), "{refused}");
         assert!(refused.contains("unreadTechnologies"), "{refused}");
@@ -2915,23 +3012,27 @@ mod tests {
         assert_eq!(lines[0].unit_type_id, 2);
         assert!(lines[0].parent_level);
         assert_eq!(lines[0].offsets, vec![(25 << 32, -30 << 32)]);
-        let probe = TechnologyEffects::parse(
-            r#"{
-                "schema": "mechcore.technology_effects",
-                "technologies": [{
-                    "id": 9, "name": "probe", "unit": "vulcan", "kind": "supportUnitTechnologies",
-                    "production": {
-                        "support_unit_id": 2, "unit_level": 3, "max_batch": 1, "max_alive": 1,
-                        "create_count_per_time": 1, "start_time": 0, "appear_type": 3,
-                        "product_time": 0, "max_create_count": 0, "create_duration": 0,
-                        "position_space": 1, "unit_life_rate": 0, "unit_damage_rate": 0,
-                        "unit_attack_range_value": 0, "intensify_mode": false,
-                        "inherit_technology": true, "positions": [{"x": 0, "z": 0}]
-                    }
-                }]
-            }"#,
-        )
-        .unwrap();
+        let probe = probe("vulcan", "supportUnitTechnologies", |effect| {
+            effect.production = Some(SupportBlock {
+                support_unit_id: 2,
+                unit_level: 3,
+                max_batch: 1,
+                max_alive: 1,
+                create_count_per_time: 1,
+                start_time: 0,
+                appear_type: 3,
+                product_time: 0,
+                max_create_count: 0,
+                create_duration: 0,
+                position_space: 1,
+                unit_life_rate: 0,
+                unit_damage_rate: 0,
+                unit_attack_range_value: 0,
+                intensify_mode: false,
+                inherit_technology: true,
+                positions: vec![SupportOffset { x: 0, z: 0 }],
+            });
+        });
         let refused = probe.production(&[9], "vulcan").unwrap_err().to_string();
         assert!(refused.contains("appearType"), "{refused}");
     }

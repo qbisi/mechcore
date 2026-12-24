@@ -339,10 +339,10 @@ pub(in crate::fight) fn turn_limited_move_speed_q32(
     }
     let velocity_rotation_q32 = direction_degrees_q32_raw(velocity_x_q32, velocity_z_q32);
     let angle_q32 = rotation_distance_q32(body_rotation_q32, velocity_rotation_q32);
-    if !super::rvo::fpoint_greater_than(angle_q32, RIGHT_ANGLE_Q32) {
+    if !fpoint_greater_than(angle_q32, RIGHT_ANGLE_Q32) {
         return base_speed_q32;
     }
-    if super::rvo::fpoint_equal(angle_q32, HALF_ROTATION_Q32) {
+    if fpoint_equal(angle_q32, HALF_ROTATION_Q32) {
         return q32_mul(base_speed_q32, MIN_SPEED_FACTOR_Q32);
     }
     let factor_q32 = q32_div(HALF_ROTATION_Q32.saturating_sub(angle_q32), RIGHT_ANGLE_Q32);
@@ -398,8 +398,7 @@ pub(in crate::fight) fn native_auto_move_target_point(
         // charging one, the game sends the ones whose exact distance is
         // longer to the computed point and the rest to the Marksman itself.
         let squared_distance = q32_mul(delta_x, delta_x).saturating_add(q32_mul(delta_z, delta_z));
-        if super::rvo::fpoint_less_than(q32_mul(target_distance, target_distance), squared_distance)
-        {
+        if fpoint_less_than(q32_mul(target_distance, target_distance), squared_distance) {
             target_distance
         } else {
             return (target_x_q32, target_z_q32);
@@ -916,7 +915,7 @@ impl Simulation {
             // `FightMech.IsActorInAttackRange`: the unit's own lock is in
             // reach nearer than its main skill's range less a metre. This
             // distance check does not test the retained lock's visibility.
-            rvo::fpoint_less_than(
+            fpoint_less_than(
                 edge_distance_q32,
                 self.main_attack_range_q32(actor_id)
                     .saturating_sub(1_i64 << 32),
@@ -965,7 +964,7 @@ impl Simulation {
                 .saturating_sub(space_to_q32(actor.rules.collision_radius()))
                 .saturating_sub(space_to_q32(radius))
                 .max(0);
-        rvo::fpoint_less_than(distance, self.main_attack_range_q32(actor_id))
+        fpoint_less_than(distance, self.main_attack_range_q32(actor_id))
     }
 
     #[allow(clippy::too_many_lines)]

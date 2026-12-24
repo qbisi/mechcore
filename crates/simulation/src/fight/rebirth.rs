@@ -335,7 +335,7 @@ impl Simulation {
             })
             .collect::<Vec<_>>();
         list_sort(&mut found, |left, right| {
-            if rvo::fpoint_greater_than(left.1.saturating_sub(right.1), 0) {
+            if fpoint_greater_than(left.1.saturating_sub(right.1), 0) {
                 1
             } else {
                 -1
@@ -463,7 +463,7 @@ impl Simulation {
                 {
                     pilot.flight = Flight::FollowByLerp;
                 }
-                if rvo::fpoint_greater_or_equal(pilot.time_sum_q32, TIME_MAX_Q32) {
+                if fpoint_greater_or_equal(pilot.time_sum_q32, TIME_MAX_Q32) {
                     pilot.time_sum_q32 = 0;
                 }
             }
@@ -473,12 +473,12 @@ impl Simulation {
             // is drawn, the point moved by the start's range times -1 or 0
             // on each axis (`GRRandom.Next(-1, 1)`, whose upper bound it
             // never draws).
-            pilot.flight =
-                if rvo::fpoint_greater_or_equal(distance_to_end, source.transfer_distance_q32) {
-                    Flight::EnterTransfer
-                } else {
-                    Flight::FollowBySpeed
-                };
+            pilot.flight = if fpoint_greater_or_equal(distance_to_end, source.transfer_distance_q32)
+            {
+                Flight::EnterTransfer
+            } else {
+                Flight::FollowBySpeed
+            };
             let random = self.side_random(team)?;
             let draws = [
                 random.next_between_inclusive(-1, 0),
@@ -501,7 +501,7 @@ impl Simulation {
                 pilot.transfer_sum_q32 = pilot
                     .transfer_sum_q32
                     .saturating_add(NATIVE_LOGIC_DELTA_Q32);
-                if rvo::fpoint_greater_or_equal(pilot.transfer_sum_q32, TRANSFER_TIME_Q32) {
+                if fpoint_greater_or_equal(pilot.transfer_sum_q32, TRANSFER_TIME_Q32) {
                     pilot.flight = Flight::FollowByLerp;
                     task.position = pilot.end;
                 }
@@ -679,7 +679,7 @@ fn nearest_points(source: Option<&RebirthFollow>) -> Vec<Point> {
         .collect::<Vec<_>>();
     let length = |point: &Point| distance([point.offset_x_q32, 0, point.offset_z_q32], [0; 3]);
     list_sort(&mut points, |left, right| {
-        if rvo::fpoint_greater_than(length(left).saturating_sub(length(right)), 0) {
+        if fpoint_greater_than(length(left).saturating_sub(length(right)), 0) {
             1
         } else {
             -1
@@ -691,14 +691,14 @@ fn nearest_points(source: Option<&RebirthFollow>) -> Vec<Point> {
 /// `RebirthSurvival.MakeRandomOffest`: the swing's angle moves on, and each
 /// time it comes round the offset is drawn again, each axis its range at
 /// the swing times -1 or 0.
-fn make_random_offset(pilot: &mut Pilot, random: &mut random::GrRandom) {
+fn make_random_offset(pilot: &mut Pilot, random: &mut GrRandom) {
     pilot.r_sum_q32 = pilot.r_sum_q32.saturating_add(pilot.source.per_r_q32);
     let swing = math::fpcs_cos_fastest(pilot.r_sum_q32);
     let range = pilot
         .source
         .random_offset_q32
         .map(|axis| math::q32_mul(swing, axis));
-    if rvo::fpoint_greater_or_equal(pilot.r_sum_q32, PI_TIMES_2_Q32) {
+    if fpoint_greater_or_equal(pilot.r_sum_q32, PI_TIMES_2_Q32) {
         pilot.r_sum_q32 = pilot.r_sum_q32.saturating_sub(PI_TIMES_2_Q32);
         for (axis, range) in range.into_iter().enumerate() {
             let draw = random.next_between_inclusive(-1, 0);

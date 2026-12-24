@@ -14,10 +14,11 @@
 use super::{
     FightActorRef, Q32_ONE, Simulation,
     math::{
-        direction_degrees_q32_raw, line_overlaps_circle_q32, native_q32_magnitude, space_to_q32,
+        direction_degrees_q32_raw, fpoint_less_or_equal, fpoint_less_than,
+        line_overlaps_circle_q32, native_q32_magnitude, q32_div, q32_raw_mul, space_to_q32,
     },
     motion::{MIN_MOVE_DISTANCE_Q32, clamp_magnitude_q32_raw, normalized_velocity_q32_raw},
-    rvo::{FixedVec2, fpoint_less_or_equal, fpoint_less_than, q32_div},
+    rvo::FixedVec2,
 };
 use crate::layout::{SkillEffect, SkillRelease};
 
@@ -291,5 +292,5 @@ impl MoveCommand {
 }
 
 fn q32(left: i64, right: i64) -> i64 {
-    super::rvo::q32_mul(left, right)
+    q32_raw_mul(left, right)
 }

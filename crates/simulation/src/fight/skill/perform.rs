@@ -1391,7 +1391,7 @@ impl Simulation {
 /// offset within the radius, in centimetres, its `x` and `z` drawn first and
 /// then the length it is held to.
 fn random_inside_sphere(
-    random: &mut super::super::random::GrRandom,
+    random: &mut super::super::GrRandom,
     radius_centimeters: i32,
 ) -> (i64, i64) {
     let x_centimeters = random.next_between_inclusive(-radius_centimeters, radius_centimeters);

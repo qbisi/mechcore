@@ -7,7 +7,6 @@ mod data;
 mod fight;
 mod layout;
 mod modifier;
-mod module;
 mod rules;
 
 pub use compiled_catalog::SimulationCatalog;

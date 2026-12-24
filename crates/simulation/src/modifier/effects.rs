@@ -19,6 +19,11 @@ pub(crate) fn fixed_to(raw: i64, quantum: i64) -> i64 {
     i64::try_from(scaled).unwrap_or(i64::MAX)
 }
 
+/// An `FPoint` length in metres, in the quantized space units the simulator holds.
+pub(crate) fn fixed_to_space(raw: i64) -> i64 {
+    fixed_to(raw, METERS)
+}
+
 /// What one source writes onto a unit, as its own table read it.
 ///
 /// Each row supplies the fields it uses. Zero and absent both mean no change.
