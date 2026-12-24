@@ -131,6 +131,7 @@ jobs:
           cargo check -p mechcore-engine --no-default-features --features timeline
           cargo check -p mechcore-engine --no-default-features --features archive,parallel,convert
           cargo check -p mechcore --no-default-features
+          cargo clippy -p mechcore --all-targets --features profile -- -D warnings
 
       - name: Tests (reference pack)
         run: cargo test --workspace

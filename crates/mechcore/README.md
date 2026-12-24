@@ -10,8 +10,9 @@ This binary crate owns
   feature (`pack`),
 - document inspection, formatting, structural diffing, verification, and static
   cross-version migration (`format`, `diff`, `verify`, `migrate`),
-- document conversion and combat simulation (`convert`, plus optional profiling
-  and external replay transcoding),
+- document conversion and combat simulation (`convert`, plus opt-in flamegraph
+  profiling behind the `profile` Cargo feature and optional external replay
+  transcoding),
 - SQL querying over MCFR Parquet recordings via an embedded SQLite virtual
   table layer (`query`), and
 - headless bot evaluation and 1v1 self-play orchestration over bidirectional
