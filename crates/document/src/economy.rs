@@ -56,7 +56,7 @@ pub fn require_current_build(stated: Option<&str>) -> Result<String, String> {
             "game build must not be empty (supported build: {expected})"
         )),
         Some(build) => Err(format!(
-            "unsupported game build {build}: this binary targets {expected}; run `mechcore upgrade` to migrate older documents"
+            "unsupported game build {build}: this binary targets {expected}; run `mechcore migrate` to migrate older documents"
         )),
     }
 }

@@ -152,14 +152,14 @@ pub fn prepare_session(
         DocumentKind::Fight => prepare_fight_session(title, &file_hash, bytes),
         DocumentKind::Match => {
             let stated_build =
-                mechcore_document::upgrade::peek_build(bytes).map_err(Error::refused)?;
-            if mechcore_document::upgrade::is_current_build(stated_build.as_deref()) {
+                mechcore_document::migrate::peek_build(bytes).map_err(Error::refused)?;
+            if mechcore_document::migrate::is_current_build(stated_build.as_deref()) {
                 let stated = mechcore_document::opening::stated(bytes)
                     .map_err(Error::refused)?
                     .ok_or_else(|| Error::refused("the document holds no match"))?;
                 prepare_match_session(title, &file_hash, stated, round_filter, true)
             } else {
-                let stated = mechcore_document::upgrade::upgrade_match_stated_all_rounds(bytes)
+                let stated = mechcore_document::migrate::adapt_match_all_rounds(bytes)
                     .map_err(Error::refused)?;
                 prepare_match_session(title, &file_hash, stated, round_filter, false)
             }
@@ -181,11 +181,11 @@ fn prepare_layout_session(
     bytes: &[u8],
     seed: Option<i32>,
 ) -> Result<PreparedSession> {
-    let stated_build = mechcore_document::upgrade::peek_build(bytes).map_err(Error::refused)?;
-    let layout = if mechcore_document::upgrade::is_current_build(stated_build.as_deref()) {
+    let stated_build = mechcore_document::migrate::peek_build(bytes).map_err(Error::refused)?;
+    let layout = if mechcore_document::migrate::is_current_build(stated_build.as_deref()) {
         mechcore_document::parse_yaml(bytes).map_err(Error::refused)?
     } else {
-        mechcore_document::upgrade::upgrade_layout(bytes).map_err(Error::refused)?
+        mechcore_document::migrate::migrate_layout(bytes).map_err(Error::refused)?
     };
     let round = layout.round;
     Ok(single_round_session(
@@ -203,14 +203,12 @@ fn prepare_layout_session(
 }
 
 fn prepare_fight_session(title: String, file_hash: &str, bytes: &[u8]) -> Result<PreparedSession> {
-    let stated_build = mechcore_document::upgrade::peek_build(bytes).map_err(Error::refused)?;
-    let layout = if mechcore_document::upgrade::is_current_build(stated_build.as_deref()) {
+    let stated_build = mechcore_document::migrate::peek_build(bytes).map_err(Error::refused)?;
+    let layout = if mechcore_document::migrate::is_current_build(stated_build.as_deref()) {
         let fight = mechcore_document::fight::parse_yaml(bytes).map_err(Error::refused)?;
         mechcore_document::fight::project(&fight)
     } else {
-        mechcore_document::upgrade::upgrade_fight_input(bytes)
-            .map_err(Error::refused)?
-            .layout
+        mechcore_document::migrate::migrate_fight_layout(bytes).map_err(Error::refused)?
     };
     let round = layout.round;
     Ok(single_round_session(

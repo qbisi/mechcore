@@ -5,12 +5,12 @@ mod diff;
 mod difference;
 mod format;
 mod kind;
+mod migrate;
 mod profile;
 mod query;
 mod rpc;
 mod side;
 mod solve;
-mod upgrade;
 mod verify;
 
 pub(crate) use mechcore_engine::outcome;
@@ -36,7 +36,9 @@ fn usage(program: &str) {
         "       {program} query <file>... (--sql <sql> | --sql-file <path> | --query <name> | --schema) [--param name=value] [--no-cache]"
     );
     eprintln!("       {program} format <document.yaml> [--write] [--expanded]");
-    eprintln!("       {program} upgrade <document.yaml> [--round <n>] [--write] [--expanded]");
+    eprintln!(
+        "       {program} migrate <document.yaml> [--round <n>] [--write] [--expanded] [--report <path>]"
+    );
     eprintln!(
         "       {program} arena new --blue <command> --red <command> [--seed <n>] [--map <id>] [--max-round <n>] [--base-core <n>] [--no-reinforce] [--full-tech] [--timeout <seconds>] [--parallel <n>] [--log <file.jsonl>]"
     );
@@ -76,7 +78,7 @@ fn dispatch(command: &str, arguments: Args) -> Option<Outcome> {
         "diff" => diff::run(arguments),
         "query" => query::run(arguments),
         "format" => format::run(arguments),
-        "upgrade" => upgrade::run(arguments),
+        "migrate" => migrate::run(arguments),
         "arena" => arena::run(arguments),
         "rpc" => rpc::run(arguments),
         "solve" => solve::run(arguments),

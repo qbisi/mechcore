@@ -79,7 +79,7 @@ changed files before replacing a same-version dump.
    ```
    (Run `model-views.py`, `pose-timing.py`, `shot-effects.py`, `skill-icons.py`, or `hud-font.py` if new deployable units, VFX, or HUD font artwork were added.)
 4. Migrate and re-record `tests/` against the live game (`--level 0`):
-   - Update any renamed entity slugs in `tests/` first (or run `mechcore upgrade` as a preview before re-recording with the live game).
+   - Update any renamed entity slugs in `tests/` first (use `mechcore migrate` for layout probes, or `mechcore convert <fight.yaml> --to fight` to preview fights before re-recording with the live game).
    - Build `mechcore-tools` with `cargo build --manifest-path mechcore-tools/Cargo.toml --release`.
      During simulator iteration, build `mechcore` with the fast optimized profile
      (`cargo build --profile release-fast -p mechcore`) and pass
@@ -123,4 +123,4 @@ changed files before replacing a same-version dump.
    - `node --test apps/mechbench/web/tests/*.test.mjs`
    - `python3 scripts/check/check-docs.py && python3 scripts/check/check-fixture-readers.py`
    - `scripts/check/check-scripts.sh` (all fixtures pass)
-   - Smoke-test historical match upgrade: sync `work/replay/` (`python3 mechcore-tools/scripts/corpus/replay.py sync`) and verify `mechcore upgrade` on prior-version match documents.
+   - Smoke-test historical match migration: sync `work/replay/` (`python3 mechcore-tools/scripts/corpus/replay.py sync`) and verify `mechcore migrate` on prior-version match documents.

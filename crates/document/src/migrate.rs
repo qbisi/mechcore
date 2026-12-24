@@ -1,33 +1,174 @@
-//! Cross-version document upgrade and old-build syntactic formatting.
+//! Pure static cross-version document migration and old-build playback adaptation.
 //!
-//! `docs/spec/mechcore/upgrade.md` defines the contract:
-//! - [`format_syntactic_layout`], [`format_syntactic_fight`], and
-//!   [`format_syntactic_match`] format historical-build YAML documents in
-//!   canonical spelling without consulting the current catalog.
-//! - [`upgrade_layout`], [`upgrade_fight_input`], [`upgrade_match_turn`], and
-//!   [`upgrade_match_stated_all_rounds`] migrate documents from earlier game
-//!   builds to the active `GAME_VERSION`, applying `catalogs/aliases.json`,
-//!   honoring `catalogs/retired.json`, projecting `reinforce_pool`, refreshing
-//!   derived costs/bars, and topping up round-opening `supply` by the exact
-//!   minimum shortfall when higher current-build prices would leave an
-//!   otherwise legal round action sequence short of supply.
+//! `docs/spec/mechcore/migrate.md` defines the contract:
+//! - [`migrate_layout`] / [`migrate_layout_with_report`] and
+//!   [`migrate_match_turn`] / [`migrate_match_turn_with_report`] perform pure
+//!   static migration of `layout` and `match` documents to the active
+//!   `GAME_VERSION` without running combat simulation, applying
+//!   `catalogs/aliases.json`, honoring `catalogs/retired.json`, projecting
+//!   `reinforce_pool`, refreshing derived costs/bars, and topping up
+//!   round-opening `supply` by the exact minimum shortfall when higher
+//!   current-build prices would leave an otherwise legal round action sequence
+//!   short of supply.
+//! - [`migrate_fight_layout`] projects a historical `fight` document's starting
+//!   layout read-only (dropping stale `outcome`/`asserts`/trajectory) for
+//!   `convert` and playback hosts.
+//! - [`adapt_match_all_rounds`] performs read-only in-memory multi-round
+//!   adaptation for timeline playback (`mechcore-engine::timeline`).
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use yaml_serde::{Mapping, Value};
 
 use crate::CompiledCatalog;
 use crate::build_catalog::AliasesCatalog;
 use crate::compile::compile_layout;
 use crate::economy::Economy;
-use crate::fight::Assert;
 use crate::layout::{Experience, Layout, StaticPlacement};
 use crate::r#match::{
     Action, Match, MatchFormat, MatchSide, Offers, Opening, OpeningOffer, PoolDelta, Source, State,
     Turn, TurnActions,
 };
 use crate::opening::{Stated, StatedOpening, StatedSide};
+
+/// One entity rename applied from `catalogs/aliases.json` during migration.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub struct AppliedAlias {
+    pub namespace: String,
+    pub from: String,
+    pub to: String,
+}
+
+/// One removed technology entry dropped from a side's `tech_loadout` during
+/// migration.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub struct DroppedTech {
+    pub side: String,
+    pub unit: String,
+    pub tech: String,
+}
+
+/// Exact minimum round-opening `supply` shortfall added to each side when
+/// migrating a match round whose actions remain otherwise legal under higher
+/// target-build prices.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct SupplyTopUp {
+    pub blue: i32,
+    pub red: i32,
+}
+
+/// Structured diagnostics produced by migrating a `layout` or `match` document
+/// to `GAME_VERSION`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct MigrationReport {
+    pub source_build: Option<String>,
+    pub target_build: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub round: Option<i32>,
+    pub aliases_applied: Vec<AppliedAlias>,
+    pub retired_entities: Vec<String>,
+    pub dropped_techs: Vec<DroppedTech>,
+    pub supply_top_up: SupplyTopUp,
+}
+
+#[derive(Default)]
+struct ReportCollector {
+    aliases_applied: BTreeSet<AppliedAlias>,
+    retired_entities: BTreeSet<String>,
+    dropped_techs: BTreeSet<DroppedTech>,
+    supply_top_up: SupplyTopUp,
+}
+
+impl ReportCollector {
+    fn record_alias(&mut self, namespace: &str, from: &str, to: &str) {
+        if from != to {
+            self.aliases_applied.insert(AppliedAlias {
+                namespace: namespace.to_owned(),
+                from: from.to_owned(),
+                to: to.to_owned(),
+            });
+        }
+    }
+
+    fn record_retired(&mut self, name: &str) {
+        self.retired_entities.insert(name.to_owned());
+    }
+
+    fn check_retired_officer(&mut self, catalog: &CompiledCatalog, name: &str) {
+        if catalog
+            .raw
+            .officers
+            .get(name)
+            .is_some_and(|row| row.retired)
+        {
+            self.record_retired(name);
+        }
+    }
+
+    fn check_retired_equipment(&mut self, catalog: &CompiledCatalog, name: &str) {
+        if catalog
+            .raw
+            .equipments
+            .get(name)
+            .is_some_and(|row| row.retired)
+        {
+            self.record_retired(name);
+        }
+    }
+
+    fn check_retired_commander_skill(&mut self, catalog: &CompiledCatalog, name: &str) {
+        if catalog
+            .raw
+            .commander_skills
+            .get(name)
+            .is_some_and(|row| row.retired)
+        {
+            self.record_retired(name);
+        }
+    }
+
+    fn check_retired_ordinary_card(&mut self, catalog: &CompiledCatalog, name: &str) {
+        self.check_retired_officer(catalog, name);
+        self.check_retired_equipment(catalog, name);
+        self.check_retired_commander_skill(catalog, name);
+    }
+
+    fn check_retired_unit_card(&mut self, catalog: &CompiledCatalog, card_name: &str, round: i32) {
+        if let Some(&id) = catalog
+            .names
+            .unit_card_ids
+            .get(&(card_name.to_owned(), round))
+            && catalog
+                .raw
+                .unit_reinforcements
+                .iter()
+                .any(|row| row.id == id && row.retired)
+        {
+            self.record_retired(card_name);
+        }
+    }
+
+    fn record_dropped_tech(&mut self, side: &str, unit: &str, tech: &str) {
+        self.dropped_techs.insert(DroppedTech {
+            side: side.to_owned(),
+            unit: unit.to_owned(),
+            tech: tech.to_owned(),
+        });
+    }
+
+    fn finish(self, source_build: Option<String>, round: Option<i32>) -> MigrationReport {
+        MigrationReport {
+            source_build,
+            target_build: crate::economy::this_build(),
+            round,
+            aliases_applied: self.aliases_applied.into_iter().collect(),
+            retired_entities: self.retired_entities.into_iter().collect(),
+            dropped_techs: self.dropped_techs.into_iter().collect(),
+            supply_top_up: self.supply_top_up,
+        }
+    }
+}
 
 /// Reads the first YAML document's `kind` and explicit build field (`build`
 /// for `match`, `game_build` for `layout`/`fight`/`state`).
@@ -60,88 +201,7 @@ pub fn is_current_build(stated: Option<&str>) -> bool {
     stated.is_none_or(|build| build == crate::economy::game_build())
 }
 
-/// Pure syntactic YAML formatter for historical-build `layout` documents.
-///
-/// Preserves `game_build`, historical entity names, and values verbatim without
-/// consulting the current catalog.
-///
-/// # Errors
-///
-/// Returns an error if the document is not valid YAML or does not state `kind: layout`.
-pub fn format_syntactic_layout(bytes: &[u8]) -> Result<String, String> {
-    let value: Value =
-        yaml_serde::from_slice(bytes).map_err(|error| format!("invalid layout YAML: {error}"))?;
-    if value.get("kind").and_then(Value::as_str) != Some("layout") {
-        return Err("expected a layout document".into());
-    }
-    crate::spelling::document(&value)
-}
-
-/// Pure syntactic YAML formatter for historical-build `fight` documents.
-///
-/// Preserves `game_build`, historical entity names, `outcome`, and trajectory
-/// verbatim, while formatting `asserts[].sql` through `format_sql`.
-///
-/// # Errors
-///
-/// Returns an error if the document is not valid YAML, does not state `kind: fight`,
-/// or `format_sql` fails on an assert query.
-pub fn format_syntactic_fight<F>(bytes: &[u8], mut format_sql: F) -> Result<String, String>
-where
-    F: FnMut(&str) -> Result<String, String>,
-{
-    let mut value: Value =
-        yaml_serde::from_slice(bytes).map_err(|error| format!("invalid fight YAML: {error}"))?;
-    if value.get("kind").and_then(Value::as_str) != Some("fight") {
-        return Err("expected a fight document".into());
-    }
-    if let Some(asserts) = value
-        .as_mapping_mut()
-        .and_then(|map| map.get_mut("asserts"))
-        .and_then(Value::as_sequence_mut)
-    {
-        for (index, item) in asserts.iter_mut().enumerate() {
-            if let Some(sql_value) = item
-                .as_mapping()
-                .and_then(|map| map.get("sql"))
-                .and_then(Value::as_str)
-            {
-                let formatted = format_sql(sql_value)
-                    .map_err(|error| format!("assert[{index}] SQL: {error}"))?;
-                if let Some(map) = item.as_mapping_mut() {
-                    map.insert(Value::String("sql".into()), Value::String(formatted));
-                }
-            }
-        }
-    }
-    crate::spelling::fight(&value)
-}
-
-/// Pure syntactic YAML formatter for historical-build `match` streams.
-///
-/// Preserves `build`, historical entity names, and every segment verbatim.
-///
-/// # Errors
-///
-/// Returns an error if any segment is invalid YAML or the stream does not begin
-/// with `kind: match`.
-pub fn format_syntactic_match(bytes: &[u8]) -> Result<String, String> {
-    let mut formatted = Vec::new();
-    for (index, doc) in yaml_serde::Deserializer::from_slice(bytes).enumerate() {
-        let value = Value::deserialize(doc)
-            .map_err(|error| format!("match segment {} is not YAML: {error}", index + 1))?;
-        if index == 0 && value.get("kind").and_then(Value::as_str) != Some("match") {
-            return Err("expected a match document".into());
-        }
-        formatted.push(crate::spelling::document(&value)?);
-    }
-    if formatted.is_empty() {
-        return Err("expected a match document".into());
-    }
-    Ok(formatted.join("---\n"))
-}
-
-/// Upgrades a `layout` YAML document (from any build) to the current `GAME_VERSION`.
+/// Migrates a `layout` YAML document (from any build) to the current `GAME_VERSION`.
 ///
 /// Applies `catalogs/aliases.json`, refreshes unit `exp` bars, updates `game_build`
 /// to `GAME_VERSION`, and validates via the current layout parser and compiler.
@@ -150,7 +210,19 @@ pub fn format_syntactic_match(bytes: &[u8]) -> Result<String, String> {
 ///
 /// Refuses malformed documents, unmapped deleted entities, or layouts that fail
 /// current-build compilation.
-pub fn upgrade_layout(bytes: &[u8]) -> Result<Layout, String> {
+pub fn migrate_layout(bytes: &[u8]) -> Result<Layout, String> {
+    migrate_layout_with_report(bytes).map(|(layout, _)| layout)
+}
+
+/// Migrates a `layout` YAML document (from any build) to the current `GAME_VERSION`,
+/// returning both the compiled [`Layout`] and a structured [`MigrationReport`].
+///
+/// # Errors
+///
+/// Refuses malformed documents, unmapped deleted entities, or layouts that fail
+/// current-build compilation.
+pub fn migrate_layout_with_report(bytes: &[u8]) -> Result<(Layout, MigrationReport), String> {
+    let catalog = CompiledCatalog::embedded()?;
     let aliases = CompiledCatalog::aliases()?;
     let mut value: Value =
         yaml_serde::from_slice(bytes).map_err(|error| format!("invalid layout YAML: {error}"))?;
@@ -158,40 +230,39 @@ pub fn upgrade_layout(bytes: &[u8]) -> Result<Layout, String> {
         .as_mapping_mut()
         .ok_or("layout document must be a YAML mapping")?;
     crate::layout::require_layout_kind(root.get("kind").and_then(Value::as_str))?;
+    let source_build = root
+        .get("game_build")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
     root.insert(
         Value::String("game_build".into()),
         Value::String(crate::economy::this_build()),
     );
+    let mut collector = ReportCollector::default();
     for side in ["blue", "red"] {
         if let Some(side_map) = root.get_mut(side).and_then(Value::as_mapping_mut) {
-            rewrite_layout_side(side_map, aliases);
+            rewrite_layout_side(side_map, catalog, aliases, &mut collector);
         }
     }
     let layout: Layout = yaml_serde::from_value(value)
-        .map_err(|error| format!("invalid upgraded layout: {error}"))?;
+        .map_err(|error| format!("invalid migrated layout: {error}"))?;
     compile_layout(layout.clone())?;
-    Ok(layout)
+    Ok((layout, collector.finish(source_build, None)))
 }
 
-/// Upgraded inputs extracted from a historical or current `fight` document, ready
-/// for simulator recomputation and SQL assertion verification.
-#[derive(Clone, Debug)]
-pub struct FightUpgradeInput {
-    pub layout: Layout,
-    pub has_trajectory: bool,
-    pub outcome_was_expanded: bool,
-    pub asserts: Vec<Assert>,
-}
-
-/// Upgrades the starting layout and metadata of a `fight` document to `GAME_VERSION`,
-/// ignoring stale `outcome` entity names so the caller can recompute `outcome` with
-/// the current simulator and re-verify `asserts`.
+/// Projects the starting [`Layout`] of a historical or current `fight` document
+/// read-only to `GAME_VERSION` for `convert` and playback hosts.
+///
+/// Applies `catalogs/aliases.json` to starting entities, refreshes unit `exp`
+/// bars, drops stale `outcome`/`asserts`/trajectory fields without running any
+/// combat simulation, and compiles the resulting starting layout.
 ///
 /// # Errors
 ///
-/// Refuses malformed fights, mismatched `ticks`/`hash` pairing, unmapped deleted
-/// entities, or starting layouts that fail current-build compilation.
-pub fn upgrade_fight_input(bytes: &[u8]) -> Result<FightUpgradeInput, String> {
+/// Refuses malformed fights, unmapped deleted entities, or starting layouts
+/// that fail current-build compilation.
+pub fn migrate_fight_layout(bytes: &[u8]) -> Result<Layout, String> {
+    let catalog = CompiledCatalog::embedded()?;
     let aliases = CompiledCatalog::aliases()?;
     let value: Value =
         yaml_serde::from_slice(bytes).map_err(|error| format!("invalid fight YAML: {error}"))?;
@@ -207,18 +278,6 @@ pub fn upgrade_fight_input(bytes: &[u8]) -> Result<FightUpgradeInput, String> {
             );
         }
     }
-    let has_ticks = root.contains_key("ticks");
-    let has_hash = root.contains_key("hash");
-    if has_ticks != has_hash {
-        return Err("a fight states ticks and hash together, or neither".into());
-    }
-    let has_trajectory = has_ticks;
-    let outcome_was_expanded = root.get("outcome").is_some_and(raw_outcome_is_expanded);
-    let asserts = match root.get("asserts") {
-        Some(raw) => yaml_serde::from_value::<Vec<Assert>>(raw.clone())
-            .map_err(|error| format!("invalid fight asserts: {error}"))?,
-        None => Vec::new(),
-    };
     let seed = root
         .get("seed")
         .cloned()
@@ -235,11 +294,12 @@ pub fn upgrade_fight_input(bytes: &[u8]) -> Result<FightUpgradeInput, String> {
         .get("red")
         .cloned()
         .ok_or("fight document is missing `red`")?;
+    let mut collector = ReportCollector::default();
     if let Some(map) = blue.as_mapping_mut() {
-        rewrite_layout_side(map, aliases);
+        rewrite_layout_side(map, catalog, aliases, &mut collector);
     }
     if let Some(map) = red.as_mapping_mut() {
-        rewrite_layout_side(map, aliases);
+        rewrite_layout_side(map, catalog, aliases, &mut collector);
     }
     let mut layout_map = Mapping::new();
     layout_map.insert(Value::String("kind".into()), Value::String("layout".into()));
@@ -256,27 +316,22 @@ pub fn upgrade_fight_input(bytes: &[u8]) -> Result<FightUpgradeInput, String> {
     layout_map.insert(Value::String("red".into()), red);
 
     let layout: Layout = yaml_serde::from_value(Value::Mapping(layout_map))
-        .map_err(|error| format!("invalid upgraded fight layout: {error}"))?;
+        .map_err(|error| format!("invalid migrated fight layout: {error}"))?;
     compile_layout(layout.clone())?;
-    Ok(FightUpgradeInput {
-        layout,
-        has_trajectory,
-        outcome_was_expanded,
-        asserts,
-    })
+    Ok(layout)
 }
 
-/// One upgraded truncated `match` document holding a single playable round
+/// One migrated truncated `match` document holding a single playable round
 /// (`round == 0` opening or `round >= 1` deployment) and whether the source
 /// match carried an `action` segment for that round.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct UpgradedMatch {
+pub struct MigratedMatch {
     pub game: Match,
     pub has_actions: bool,
 }
 
-impl UpgradedMatch {
-    /// Serializes the upgraded truncated match to canonical YAML (compact or expanded),
+impl MigratedMatch {
+    /// Serializes the migrated truncated match to canonical YAML (compact or expanded),
     /// omitting the trailing `action` segment only when the source round had none.
     ///
     /// # Errors
@@ -301,30 +356,54 @@ impl UpgradedMatch {
     }
 }
 
-/// Extracts and upgrades one playable round from a `match` stream into a truncated
-/// `GAME_VERSION` `kind: match` document.
-///
-/// When `round` is `None`, selects the last non-terminal round in the stream
-/// (both `reactor_core > 0`, or round 0 if the match holds only the opening).
-/// For `round >= 1` with an `action` segment, validates both sides' actions under
-/// current rules, tops up round-opening `state.<side>.supply` by the exact minimum
-/// shortfall if higher current-build prices cause `supply < 0`, normalizes the
-/// actions, and compiles the projected fight layout.
+/// Extracts and migrates one playable round from a `match` stream into a
+/// truncated `GAME_VERSION` `kind: match` document.
 ///
 /// # Errors
 ///
 /// Refuses non-match documents, Base64url `tech_loadout`, missing or terminal
 /// target rounds, unmapped deleted entities, non-supply illegal actions, or
 /// layouts that fail current-build compilation.
-pub fn upgrade_match_turn(bytes: &[u8], round: Option<i32>) -> Result<UpgradedMatch, String> {
+pub fn migrate_match_turn(bytes: &[u8], round: Option<i32>) -> Result<MigratedMatch, String> {
+    migrate_match_turn_with_report(bytes, round).map(|(migrated, _)| migrated)
+}
+
+/// Extracts and migrates one playable round from a `match` stream into a
+/// truncated `GAME_VERSION` `kind: match` document together with a structured
+/// [`MigrationReport`].
+///
+/// When `round` is `None`, selects the last non-terminal round in the stream
+/// (both `reactor_core > 0`, or round 0 if the match holds only the opening).
+/// For `round >= 1` with an `action` segment, validates both sides' actions under
+/// current rules, tops up round-opening `state.<side>.supply` by the exact minimum
+/// shortfall if higher current-build prices cause `supply < 0`, normalizes the
+/// actions, and compiles the projected fight layout. Preserves the source
+/// match's original `source` (`game` or `simulator`).
+///
+/// # Errors
+///
+/// Refuses non-match documents, Base64url `tech_loadout`, missing or terminal
+/// target rounds, unmapped deleted entities, non-supply illegal actions, or
+/// layouts that fail current-build compilation.
+pub fn migrate_match_turn_with_report(
+    bytes: &[u8],
+    round: Option<i32>,
+) -> Result<(MigratedMatch, MigrationReport), String> {
     let catalog = CompiledCatalog::embedded()?;
     let aliases = CompiledCatalog::aliases()?;
     let stream = crate::r#match::segments(bytes)?.ok_or("expected a match document")?;
-    let header = parse_upgraded_header(&stream.header, catalog, aliases)?;
+    let source_build = stream
+        .header
+        .get("build")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    let mut collector = ReportCollector::default();
+    let header = parse_migrated_header(&stream.header, catalog, aliases, &mut collector)?;
 
     let target_round = select_target_round(&stream, round)?;
     if target_round == 0 {
-        return upgrade_opening_turn(&stream, header, catalog, aliases);
+        let migrated = migrate_opening_turn(&stream, header, catalog, aliases, &mut collector)?;
+        return Ok((migrated, collector.finish(source_build, Some(0))));
     }
 
     let round_seg = stream
@@ -334,12 +413,12 @@ pub fn upgrade_match_turn(bytes: &[u8], round: Option<i32>) -> Result<UpgradedMa
         .ok_or_else(|| format!("match holds no round {target_round}"))?;
     if is_terminal_state(&round_seg.state) {
         return Err(format!(
-            "round {target_round} is terminal (a reactor core is <= 0) and cannot be upgraded as a playable round"
+            "round {target_round} is terminal (a reactor core is <= 0) and cannot be migrated as a playable round"
         ));
     }
 
     let (mut turn, has_actions) =
-        upgrade_round_segment(round_seg, &header, catalog, aliases, true)?;
+        migrate_round_segment(round_seg, &header, catalog, aliases, true, &mut collector)?;
 
     // Validate the resulting layout projection under current build rules.
     let layout = if has_actions {
@@ -369,7 +448,7 @@ pub fn upgrade_match_turn(bytes: &[u8], round: Option<i32>) -> Result<UpgradedMa
     crate::transition::open_allowances(&mut turn.state.blue);
     crate::transition::open_allowances(&mut turn.state.red);
 
-    let make_side = |side: UpgradedHeaderSide, fallback: &str| MatchSide {
+    let make_side = |side: MigratedHeaderSide, fallback: &str| MatchSide {
         name: side.name.unwrap_or_else(|| fallback.to_owned()),
         elo_score: side.elo_score,
         opening: Opening {
@@ -394,33 +473,43 @@ pub fn upgrade_match_turn(bytes: &[u8], round: Option<i32>) -> Result<UpgradedMa
         turns: vec![turn],
         result: None,
     };
-    Ok(UpgradedMatch { game, has_actions })
+    Ok((
+        MigratedMatch { game, has_actions },
+        collector.finish(source_build, Some(target_round)),
+    ))
 }
 
-fn upgrade_opening_turn(
+fn migrate_opening_turn(
     stream: &crate::r#match::Segments,
-    header: UpgradedHeader,
+    header: MigratedHeader,
     catalog: &CompiledCatalog,
     aliases: &'static AliasesCatalog,
-) -> Result<UpgradedMatch, String> {
+    collector: &mut ReportCollector,
+) -> Result<MigratedMatch, String> {
     let opening_state_val = stream
         .opening_state
         .as_ref()
         .ok_or("match holds no round 0 opening state")?;
-    let (blue_open, red_open) =
-        parse_upgraded_opening_state(opening_state_val, header.reinforce, catalog, aliases)?;
+    let (blue_open, red_open) = parse_migrated_opening_state(
+        opening_state_val,
+        header.reinforce,
+        catalog,
+        aliases,
+        collector,
+    )?;
     let has_actions = stream.opening.is_some();
     let (blue_choose, red_choose) = match stream.opening.as_ref() {
-        Some(actions_val) => parse_upgraded_opening_actions(
+        Some(actions_val) => parse_migrated_opening_actions(
             actions_val,
             &blue_open.offers,
             &red_open.offers,
             catalog,
             aliases,
+            collector,
         )?,
         None => (None, None),
     };
-    let make_side = |side: UpgradedHeaderSide,
+    let make_side = |side: MigratedHeaderSide,
                      open: OpeningStateSideParsed,
                      choose: Option<i32>,
                      fallback: &str| MatchSide {
@@ -448,26 +537,29 @@ fn upgrade_opening_turn(
         turns: Vec::new(),
         result: None,
     };
-    Ok(UpgradedMatch { game, has_actions })
+    Ok(MigratedMatch { game, has_actions })
 }
 
-/// Upgrades every round of a historical `match` stream into a [`Stated`] view
-/// suitable for multi-round timeline playback (`mechcore-engine::prepare_session`).
+/// Read-only in-memory adaptation of every round of a historical `match` stream
+/// into a [`Stated`] view for multi-round timeline playback
+/// (`mechcore-engine::timeline::prepare_session`).
 ///
-/// Each playable round is independently upgraded with `aliases.json`,
-/// `retired.json`, `reinforce_pool` projection, and round-opening supply top-up.
-/// Cross-round seed deal verification is intentionally omitted by callers for
-/// historical builds.
+/// This function is strictly for in-memory playback adaptation and never writes
+/// a multi-round migrated match document to disk. Each playable round is
+/// independently adapted with `aliases.json`, `retired.json`, `reinforce_pool`
+/// projection, and round-opening supply top-up; cross-round seed deal
+/// verification is skipped by the playback caller for historical builds.
 ///
 /// # Errors
 ///
-/// Refuses malformed matches, Base64url `tech_loadout`, unmapped deleted entities,
-/// or non-supply illegal actions.
-pub fn upgrade_match_stated_all_rounds(bytes: &[u8]) -> Result<Stated, String> {
+/// Refuses malformed matches, Base64url `tech_loadout`, unmapped deleted
+/// entities, or non-supply illegal actions.
+pub fn adapt_match_all_rounds(bytes: &[u8]) -> Result<Stated, String> {
     let catalog = CompiledCatalog::embedded()?;
     let aliases = CompiledCatalog::aliases()?;
     let stream = crate::r#match::segments(bytes)?.ok_or("expected a match document")?;
-    let header = parse_upgraded_header(&stream.header, catalog, aliases)?;
+    let mut collector = ReportCollector::default();
+    let header = parse_migrated_header(&stream.header, catalog, aliases, &mut collector)?;
 
     let has_opening = stream.opening_state.is_some();
     if !has_opening && stream.rounds.is_empty() {
@@ -476,42 +568,25 @@ pub fn upgrade_match_stated_all_rounds(bytes: &[u8]) -> Result<Stated, String> {
 
     let (blue_open, red_open) = match stream.opening_state.as_ref() {
         Some(val) => {
-            let (b, r) = parse_upgraded_opening_state(val, header.reinforce, catalog, aliases)?;
+            let (b, r) = parse_migrated_opening_state(
+                val,
+                header.reinforce,
+                catalog,
+                aliases,
+                &mut collector,
+            )?;
             (Some(b), Some(r))
         }
         None => (None, None),
     };
-    let (opening_actions, blue_opening, red_opening) = match (
+    let (opening_actions, blue_opening, red_opening) = adapt_opening_actions(
         stream.opening.as_ref(),
         blue_open.as_ref(),
         red_open.as_ref(),
-    ) {
-        (Some(val), Some(bo), Some(ro)) => {
-            let (bc, rc) =
-                parse_upgraded_opening_actions(val, &bo.offers, &ro.offers, catalog, aliases)?;
-            let mut turn_actions = TurnActions::default();
-            let b_stated = bc.map(|choose| {
-                let taken = bo.offers[usize::try_from(choose).unwrap_or(0)];
-                turn_actions.blue.push(Action::ChooseAdvanceTeam {
-                    index: choose,
-                    id: taken.team,
-                    specialist: taken.specialist,
-                });
-                StatedOpening { choose, taken }
-            });
-            let r_stated = rc.map(|choose| {
-                let taken = ro.offers[usize::try_from(choose).unwrap_or(0)];
-                turn_actions.red.push(Action::ChooseAdvanceTeam {
-                    index: choose,
-                    id: taken.team,
-                    specialist: taken.specialist,
-                });
-                StatedOpening { choose, taken }
-            });
-            (turn_actions, b_stated, r_stated)
-        }
-        _ => (TurnActions::default(), None, None),
-    };
+        catalog,
+        aliases,
+        &mut collector,
+    )?;
 
     let ends_on_actions = stream
         .rounds
@@ -520,11 +595,12 @@ pub fn upgrade_match_stated_all_rounds(bytes: &[u8]) -> Result<Stated, String> {
 
     let mut turns = Vec::with_capacity(stream.rounds.len());
     for round_seg in &stream.rounds {
-        let (turn, _) = upgrade_round_segment(round_seg, &header, catalog, aliases, false)?;
+        let (turn, _) =
+            migrate_round_segment(round_seg, &header, catalog, aliases, false, &mut collector)?;
         turns.push(turn);
     }
 
-    let make_side = |head: UpgradedHeaderSide,
+    let make_side = |head: MigratedHeaderSide,
                      open: Option<OpeningStateSideParsed>,
                      opening: Option<StatedOpening>| {
         let (reactor_core, seed, offers, constructions) = match open {
@@ -560,21 +636,56 @@ pub fn upgrade_match_stated_all_rounds(bytes: &[u8]) -> Result<Stated, String> {
     })
 }
 
+fn adapt_opening_actions(
+    opening: Option<&Value>,
+    blue_open: Option<&OpeningStateSideParsed>,
+    red_open: Option<&OpeningStateSideParsed>,
+    catalog: &CompiledCatalog,
+    aliases: &'static AliasesCatalog,
+    collector: &mut ReportCollector,
+) -> Result<(TurnActions, Option<StatedOpening>, Option<StatedOpening>), String> {
+    let (Some(val), Some(bo), Some(ro)) = (opening, blue_open, red_open) else {
+        return Ok((TurnActions::default(), None, None));
+    };
+    let (bc, rc) =
+        parse_migrated_opening_actions(val, &bo.offers, &ro.offers, catalog, aliases, collector)?;
+    let mut turn_actions = TurnActions::default();
+    let b_stated = bc.map(|choose| {
+        let taken = bo.offers[usize::try_from(choose).unwrap_or(0)];
+        turn_actions.blue.push(Action::ChooseAdvanceTeam {
+            index: choose,
+            id: taken.team,
+            specialist: taken.specialist,
+        });
+        StatedOpening { choose, taken }
+    });
+    let r_stated = rc.map(|choose| {
+        let taken = ro.offers[usize::try_from(choose).unwrap_or(0)];
+        turn_actions.red.push(Action::ChooseAdvanceTeam {
+            index: choose,
+            id: taken.team,
+            specialist: taken.specialist,
+        });
+        StatedOpening { choose, taken }
+    });
+    Ok((turn_actions, b_stated, r_stated))
+}
+
 // ============================================================================
-// Match upgrade helpers
+// Match migration helpers
 // ============================================================================
 
-struct UpgradedHeader {
+struct MigratedHeader {
     source: Source,
     reinforce: bool,
     max_round: i32,
     map_id: i32,
     seed: i32,
-    blue: UpgradedHeaderSide,
-    red: UpgradedHeaderSide,
+    blue: MigratedHeaderSide,
+    red: MigratedHeaderSide,
 }
 
-struct UpgradedHeaderSide {
+struct MigratedHeaderSide {
     name: Option<String>,
     elo_score: Option<i32>,
     tech_loadout: BTreeMap<i32, Vec<i32>>,
@@ -606,7 +717,7 @@ fn select_target_round(
         };
         if is_terminal_state(&found.state) {
             return Err(format!(
-                "round {target} is terminal (a reactor core is <= 0) and cannot be upgraded"
+                "round {target} is terminal (a reactor core is <= 0) and cannot be migrated"
             ));
         }
         return Ok(target);
@@ -623,7 +734,7 @@ fn select_target_round(
     if stream.opening_state.is_some() {
         return Ok(0);
     }
-    Err("match holds no non-terminal round to upgrade".into())
+    Err("match holds no non-terminal round to migrate".into())
 }
 
 fn is_terminal_state(state: &Value) -> bool {
@@ -636,11 +747,12 @@ fn is_terminal_state(state: &Value) -> bool {
     })
 }
 
-fn parse_upgraded_header(
+fn parse_migrated_header(
     raw: &Value,
     catalog: &CompiledCatalog,
     aliases: &AliasesCatalog,
-) -> Result<UpgradedHeader, String> {
+    collector: &mut ReportCollector,
+) -> Result<MigratedHeader, String> {
     let map = raw
         .as_mapping()
         .ok_or("match header must be a YAML mapping")?;
@@ -676,19 +788,21 @@ fn parse_upgraded_header(
     if max_round < 1 {
         return Err(format!("match max_round must be >= 1, not {max_round}"));
     }
-    let blue = parse_upgraded_header_side(
+    let blue = parse_migrated_header_side(
         map.get("blue").ok_or("match header is missing `blue`")?,
         "blue",
         catalog,
         aliases,
+        collector,
     )?;
-    let red = parse_upgraded_header_side(
+    let red = parse_migrated_header_side(
         map.get("red").ok_or("match header is missing `red`")?,
         "red",
         catalog,
         aliases,
+        collector,
     )?;
-    Ok(UpgradedHeader {
+    Ok(MigratedHeader {
         source,
         reinforce,
         max_round,
@@ -699,12 +813,13 @@ fn parse_upgraded_header(
     })
 }
 
-fn parse_upgraded_header_side(
+fn parse_migrated_header_side(
     raw: &Value,
     side_name: &str,
     catalog: &CompiledCatalog,
     aliases: &AliasesCatalog,
-) -> Result<UpgradedHeaderSide, String> {
+    collector: &mut ReportCollector,
+) -> Result<MigratedHeaderSide, String> {
     let map = raw
         .as_mapping()
         .ok_or_else(|| format!("match header `{side_name}` must be a mapping"))?;
@@ -729,19 +844,21 @@ fn parse_upgraded_header_side(
     let raw_loadout = map
         .get("tech_loadout")
         .ok_or_else(|| format!("match header `{side_name}` is missing `tech_loadout`"))?;
-    let tech_loadout = parse_upgraded_tech_loadout(raw_loadout, side_name, catalog, aliases)?;
-    Ok(UpgradedHeaderSide {
+    let tech_loadout =
+        parse_migrated_tech_loadout(raw_loadout, side_name, catalog, aliases, collector)?;
+    Ok(MigratedHeaderSide {
         name,
         elo_score,
         tech_loadout,
     })
 }
 
-fn parse_upgraded_tech_loadout(
+fn parse_migrated_tech_loadout(
     raw: &Value,
     side_name: &str,
     catalog: &CompiledCatalog,
     aliases: &AliasesCatalog,
+    collector: &mut ReportCollector,
 ) -> Result<BTreeMap<i32, Vec<i32>>, String> {
     match raw {
         Value::String(text) if text == "full" => Ok(catalog.economy.unit_technologies()),
@@ -755,23 +872,37 @@ fn parse_upgraded_tech_loadout(
                     .as_str()
                     .ok_or_else(|| format!("{side_name}.tech_loadout unit key must be a string"))?;
                 let mapped_unit = aliases.unit(unit_raw);
-                let Some(unit_entry) = catalog.units.get(mapped_unit) else {
-                    continue;
-                };
-                let Some(unit_techs) = catalog.names.technologies.get(&unit_entry.id) else {
-                    continue;
-                };
+                collector.record_alias("units", unit_raw, mapped_unit);
                 let seq = tech_val.as_sequence().ok_or_else(|| {
                     format!("{side_name}.tech_loadout.{unit_raw} must be a list of tech names")
                 })?;
+                let Some(unit_entry) = catalog.units.get(mapped_unit) else {
+                    for item in seq {
+                        if let Some(tech_raw) = item.as_str() {
+                            collector.record_dropped_tech(side_name, mapped_unit, tech_raw);
+                        }
+                    }
+                    continue;
+                };
+                let Some(unit_techs) = catalog.names.technologies.get(&unit_entry.id) else {
+                    for item in seq {
+                        if let Some(tech_raw) = item.as_str() {
+                            collector.record_dropped_tech(side_name, mapped_unit, tech_raw);
+                        }
+                    }
+                    continue;
+                };
                 let bucket = result.entry(unit_entry.id).or_default();
                 for item in seq {
                     let tech_raw = item.as_str().ok_or_else(|| {
                         format!("{side_name}.tech_loadout.{unit_raw} entries must be strings")
                     })?;
                     let mapped_tech = aliases.technology(mapped_unit, tech_raw);
+                    collector.record_alias("technologies", tech_raw, mapped_tech);
                     if let Some(tech_id) = unit_techs.id(mapped_tech) {
                         bucket.insert(tech_id);
+                    } else {
+                        collector.record_dropped_tech(side_name, mapped_unit, mapped_tech);
                     }
                 }
             }
@@ -786,11 +917,12 @@ fn parse_upgraded_tech_loadout(
     }
 }
 
-fn parse_upgraded_opening_state(
+fn parse_migrated_opening_state(
     raw: &Value,
     reinforce: bool,
     catalog: &CompiledCatalog,
     aliases: &'static AliasesCatalog,
+    collector: &mut ReportCollector,
 ) -> Result<(OpeningStateSideParsed, OpeningStateSideParsed), String> {
     let map = raw
         .as_mapping()
@@ -798,26 +930,29 @@ fn parse_upgraded_opening_state(
     if !reinforce && map.contains_key("reinforce_pool") {
         return Err("round 0 states reinforce_pool while reinforcements are disabled".into());
     }
-    let blue = parse_upgraded_opening_side(
+    let blue = parse_migrated_opening_side(
         map.get("blue").ok_or("round 0 state is missing `blue`")?,
         "blue",
         catalog,
         aliases,
+        collector,
     )?;
-    let red = parse_upgraded_opening_side(
+    let red = parse_migrated_opening_side(
         map.get("red").ok_or("round 0 state is missing `red`")?,
         "red",
         catalog,
         aliases,
+        collector,
     )?;
     Ok((blue, red))
 }
 
-fn parse_upgraded_opening_side(
+fn parse_migrated_opening_side(
     raw: &Value,
     side_name: &str,
     catalog: &CompiledCatalog,
     aliases: &'static AliasesCatalog,
+    collector: &mut ReportCollector,
 ) -> Result<OpeningStateSideParsed, String> {
     let map = raw
         .as_mapping()
@@ -859,8 +994,10 @@ fn parse_upgraded_opening_side(
             .ok_or_else(|| {
                 format!("round 0 `{side_name}.offers[{idx}]` is missing `specialist`")
             })?;
-        let team_name = resolve_advance_team_alias(team_raw, aliases, catalog);
+        let team_name = resolve_advance_team_alias(team_raw, aliases, catalog, collector);
         let specialist_name = aliases.officer(specialist_raw);
+        collector.record_alias("officers", specialist_raw, specialist_name);
+        collector.check_retired_officer(catalog, specialist_name);
         let team = catalog.names.teams.id(&team_name).ok_or_else(|| {
             format!("round 0 `{side_name}.offers[{idx}]`: unknown opening team {team_name:?}")
         })?;
@@ -876,7 +1013,7 @@ fn parse_upgraded_opening_side(
         .get("constructions")
         .cloned()
         .unwrap_or_else(|| Value::Sequence(Vec::new()));
-    rewrite_constructions_seq(&mut constructions_val, aliases);
+    rewrite_constructions_seq(&mut constructions_val, aliases, collector);
     let constructions: Vec<StaticPlacement> = yaml_serde::from_value(constructions_val)
         .map_err(|error| format!("round 0 `{side_name}.constructions`: {error}"))?;
     Ok(OpeningStateSideParsed {
@@ -887,15 +1024,16 @@ fn parse_upgraded_opening_side(
     })
 }
 
-fn parse_upgraded_opening_actions(
+fn parse_migrated_opening_actions(
     raw: &Value,
     blue_offers: &[OpeningOffer],
     red_offers: &[OpeningOffer],
     catalog: &CompiledCatalog,
     aliases: &'static AliasesCatalog,
+    collector: &mut ReportCollector,
 ) -> Result<(Option<i32>, Option<i32>), String> {
     let mut actions_val = raw.clone();
-    rewrite_action_segment(&mut actions_val, catalog, aliases);
+    rewrite_action_segment(&mut actions_val, 0, catalog, aliases, collector);
     let actions: TurnActions = crate::r#match::payload(actions_val)
         .map_err(|error| format!("round 0 actions are not readable: {error}"))?;
     let check_side =
@@ -943,12 +1081,13 @@ fn parse_upgraded_opening_actions(
     ))
 }
 
-fn upgrade_round_segment(
+fn migrate_round_segment(
     round_seg: &crate::r#match::RoundSegments,
-    header: &UpgradedHeader,
+    header: &MigratedHeader,
     catalog: &CompiledCatalog,
     aliases: &'static AliasesCatalog,
     normalize_actions: bool,
+    collector: &mut ReportCollector,
 ) -> Result<(Turn, bool), String> {
     let round = round_seg.round;
     let mut state_val = round_seg.state.clone();
@@ -959,6 +1098,7 @@ fn upgrade_round_segment(
         header.reinforce,
         catalog,
         aliases,
+        collector,
     )?;
     let mut state: State =
         crate::r#match::read_round_state(state_val, header.seed, header.reinforce)
@@ -993,7 +1133,7 @@ fn upgrade_round_segment(
     let mut actions = match round_seg.actions.as_ref() {
         Some(raw_actions) => {
             let mut rewritten = raw_actions.clone();
-            rewrite_action_segment(&mut rewritten, catalog, aliases);
+            rewrite_action_segment(&mut rewritten, round, catalog, aliases, collector);
             crate::r#match::payload(rewritten)
                 .map_err(|error| format!("round {round} actions are not readable: {error}"))?
         }
@@ -1014,33 +1154,28 @@ fn upgrade_round_segment(
         normalize: normalize_actions,
     });
 
-    for (red, side_name, loadout, opened, side_actions) in [
-        (
-            false,
-            "blue",
-            &header.blue.tech_loadout,
-            &mut state.blue,
-            &mut actions.blue,
-        ),
-        (
-            true,
-            "red",
-            &header.red.tech_loadout,
-            &mut state.red,
-            &mut actions.red,
-        ),
-    ] {
-        validate_and_top_up_side(
-            economy,
-            round,
-            red,
-            side_name,
-            loadout,
-            opened,
-            side_actions,
-            action_ctx,
-        )?;
-    }
+    let blue_deficit = validate_and_top_up_side(
+        economy,
+        round,
+        false,
+        "blue",
+        &header.blue.tech_loadout,
+        &mut state.blue,
+        &mut actions.blue,
+        action_ctx,
+    )?;
+    let red_deficit = validate_and_top_up_side(
+        economy,
+        round,
+        true,
+        "red",
+        &header.red.tech_loadout,
+        &mut state.red,
+        &mut actions.red,
+        action_ctx,
+    )?;
+    collector.supply_top_up.blue = blue_deficit;
+    collector.supply_top_up.red = red_deficit;
 
     Ok((
         Turn {
@@ -1070,14 +1205,14 @@ fn validate_and_top_up_side(
     opened: &mut crate::r#match::SideState,
     side_actions: &mut Vec<Action>,
     ctx: Option<RoundActionCtx<'_>>,
-) -> Result<(), String> {
+) -> Result<i32, String> {
     let mut techs = opened.techs.clone();
     for &tech in &techs {
         validate_technology(economy, loadout, tech, &techs)
             .map_err(|error| format!("round {round} {side_name}: {error}"))?;
     }
     let Some(ctx) = ctx else {
-        return Ok(());
+        return Ok(0);
     };
     let mut cur = opened.clone();
     if ctx.offers.is_some() && cur.reinforce_choice.is_none() {
@@ -1126,7 +1261,7 @@ fn validate_and_top_up_side(
             red,
         )?;
     }
-    Ok(())
+    Ok(total_deficit)
 }
 
 fn validate_technology(
@@ -1156,60 +1291,69 @@ fn validate_technology(
 // Raw YAML value rewriting (aliases, exp refresh, offers refresh, pool projection)
 // ============================================================================
 
-fn raw_outcome_is_expanded(outcome: &Value) -> bool {
-    let Some(map) = outcome.as_mapping() else {
-        return false;
-    };
-    ["blue", "red"].into_iter().any(|side_key| {
-        let Some(side) = map.get(side_key).and_then(Value::as_mapping) else {
-            return false;
-        };
-        for expanded_key in [
-            "score",
-            "dynamic_score",
-            "turned_score",
-            "summons",
-            "towers",
-            "constructions",
-        ] {
-            if side.contains_key(expanded_key) {
-                return true;
-            }
-        }
-        let has_item_key = |field: &str, key: &str| {
-            side.get(field)
-                .and_then(Value::as_sequence)
-                .is_some_and(|seq| {
-                    seq.iter()
-                        .any(|item| item.as_mapping().is_some_and(|m| m.contains_key(key)))
-                })
-        };
-        has_item_key("units", "alive")
-            || has_item_key("shields", "energy")
-            || has_item_key("interceptors", "hp")
-            || has_item_key("missiles", "status")
-    })
+fn map_ordinary_card<'a>(aliases: &'a AliasesCatalog, name: &'a str) -> (&'static str, &'a str) {
+    let mapped = aliases.officer(name);
+    if mapped != name {
+        return ("officers", mapped);
+    }
+    let mapped = aliases.equipment(name);
+    if mapped != name {
+        return ("equipments", mapped);
+    }
+    let mapped = aliases.commander_skill(name);
+    if mapped != name {
+        return ("commander_skills", mapped);
+    }
+    ("", name)
 }
 
-fn rewrite_layout_side(side: &mut Mapping, aliases: &'static AliasesCatalog) {
-    rewrite_string_seq(side, "officers", |s| aliases.officer(s));
-    rewrite_techs_map(side, aliases);
-    rewrite_string_seq(side, "blueprints", |s| aliases.blueprint(s));
-    rewrite_string_seq(side, "energy_tower_skills", |s| {
-        aliases.energy_tower_skill(s)
-    });
+fn rewrite_layout_side(
+    side: &mut Mapping,
+    catalog: &CompiledCatalog,
+    aliases: &'static AliasesCatalog,
+    collector: &mut ReportCollector,
+) {
+    rewrite_string_seq(
+        side,
+        "officers",
+        "officers",
+        |s| aliases.officer(s),
+        collector,
+    );
+    if let Some(officers) = side.get("officers").and_then(Value::as_sequence) {
+        for item in officers {
+            if let Some(name) = item.as_str() {
+                collector.check_retired_officer(catalog, name);
+            }
+        }
+    }
+    rewrite_techs_map(side, aliases, collector);
+    rewrite_string_seq(
+        side,
+        "blueprints",
+        "blueprints",
+        |s| aliases.blueprint(s),
+        collector,
+    );
+    rewrite_string_seq(
+        side,
+        "energy_tower_skills",
+        "energy_tower_skills",
+        |s| aliases.energy_tower_skill(s),
+        collector,
+    );
     if let Some(units) = side.get_mut("units").and_then(Value::as_sequence_mut) {
         for unit in units {
             if let Some(unit_map) = unit.as_mapping_mut() {
-                rewrite_unit_entry(unit_map, aliases);
+                rewrite_unit_entry(unit_map, catalog, aliases, collector);
             }
         }
     }
     if let Some(constructions) = side.get_mut("constructions") {
-        rewrite_constructions_seq(constructions, aliases);
+        rewrite_constructions_seq(constructions, aliases, collector);
     }
     if let Some(contraptions) = side.get_mut("contraptions") {
-        rewrite_contraptions_seq(contraptions, aliases);
+        rewrite_contraptions_seq(contraptions, aliases, collector);
     }
     if let Some(skills) = side
         .get_mut("battle_skills")
@@ -1217,7 +1361,16 @@ fn rewrite_layout_side(side: &mut Mapping, aliases: &'static AliasesCatalog) {
     {
         for skill in skills {
             if let Some(skill_map) = skill.as_mapping_mut() {
-                rewrite_string_field(skill_map, "name", |s| aliases.commander_skill(s));
+                rewrite_string_field(
+                    skill_map,
+                    "name",
+                    "commander_skills",
+                    |s| aliases.commander_skill(s),
+                    collector,
+                );
+                if let Some(name) = skill_map.get("name").and_then(Value::as_str) {
+                    collector.check_retired_commander_skill(catalog, name);
+                }
                 // Strip any expanded sub_effects from historical builds so current
                 // rules regenerate them cleanly when --expanded is requested.
                 skill_map.remove("sub_effects");
@@ -1239,6 +1392,7 @@ fn rewrite_round_state_segment(
     reinforce: bool,
     catalog: &CompiledCatalog,
     aliases: &'static AliasesCatalog,
+    collector: &mut ReportCollector,
 ) -> Result<Option<PoolDelta>, String> {
     let Some(root) = state_val.as_mapping_mut() else {
         return Ok(None);
@@ -1248,7 +1402,7 @@ fn rewrite_round_state_segment(
     let projected_pool = if reinforce {
         match root.remove("reinforce_pool") {
             Some(pool_val) => Some(project_raw_reinforce_pool(
-                &pool_val, seed, catalog, aliases,
+                &pool_val, seed, catalog, aliases, collector,
             )?),
             None => None,
         }
@@ -1263,14 +1417,14 @@ fn rewrite_round_state_segment(
     {
         for offer in offers {
             if let Some(offer_map) = offer.as_mapping_mut() {
-                rewrite_offer_entry(offer_map, round, catalog, aliases);
+                rewrite_offer_entry(offer_map, round, catalog, aliases, collector);
             }
         }
     }
 
     for side in ["blue", "red"] {
         if let Some(side_map) = root.get_mut(side).and_then(Value::as_mapping_mut) {
-            rewrite_state_side(side_map, aliases);
+            rewrite_state_side(side_map, catalog, aliases, collector);
         }
     }
 
@@ -1282,14 +1436,19 @@ fn project_raw_reinforce_pool(
     seed: i32,
     catalog: &CompiledCatalog,
     aliases: &AliasesCatalog,
+    collector: &mut ReportCollector,
 ) -> Result<PoolDelta, String> {
-    let resolve_ids = |seq: &[Value]| -> Result<Vec<i32>, String> {
+    let mut resolve_ids = |seq: &[Value]| -> Result<Vec<i32>, String> {
         let mut ids = Vec::with_capacity(seq.len());
         for item in seq {
             let name = item
                 .as_str()
                 .ok_or("reinforce_pool card entry must be a string")?;
-            let mapped = aliases.ordinary_card(name);
+            let (namespace, mapped) = map_ordinary_card(aliases, name);
+            if !namespace.is_empty() {
+                collector.record_alias(namespace, name, mapped);
+            }
+            collector.check_retired_ordinary_card(catalog, mapped);
             if let Some(id) = ordinary_card_id(catalog, mapped) {
                 ids.push(id);
             }
@@ -1332,43 +1491,63 @@ fn rewrite_offer_entry(
     round: i32,
     catalog: &CompiledCatalog,
     aliases: &'static AliasesCatalog,
+    collector: &mut ReportCollector,
 ) {
     let kind = offer.get("type").and_then(Value::as_str).map(str::to_owned);
     match kind.as_deref() {
         Some("officer") => {
-            rewrite_string_field(offer, "name", |s| aliases.officer(s));
-            if let Some(name) = offer.get("name").and_then(Value::as_str)
-                && let Some(id) = catalog.names.officers.id(name)
-                && let Some(cost) = catalog.economy.card(id)
-            {
-                offer.insert(Value::String("cost".into()), Value::Number(cost.into()));
+            rewrite_string_field(offer, "name", "officers", |s| aliases.officer(s), collector);
+            if let Some(name) = offer.get("name").and_then(Value::as_str) {
+                collector.check_retired_officer(catalog, name);
+                if let Some(id) = catalog.names.officers.id(name)
+                    && let Some(cost) = catalog.economy.card(id)
+                {
+                    offer.insert(Value::String("cost".into()), Value::Number(cost.into()));
+                }
             }
         }
         Some("equipment") => {
-            rewrite_string_field(offer, "name", |s| aliases.equipment(s));
-            if let Some(name) = offer.get("name").and_then(Value::as_str)
-                && let Some(id) = catalog.names.equipment.id(name)
-                && let Some(cost) = catalog.economy.card(id)
-            {
-                offer.insert(Value::String("cost".into()), Value::Number(cost.into()));
+            rewrite_string_field(
+                offer,
+                "name",
+                "equipments",
+                |s| aliases.equipment(s),
+                collector,
+            );
+            if let Some(name) = offer.get("name").and_then(Value::as_str) {
+                collector.check_retired_equipment(catalog, name);
+                if let Some(id) = catalog.names.equipment.id(name)
+                    && let Some(cost) = catalog.economy.card(id)
+                {
+                    offer.insert(Value::String("cost".into()), Value::Number(cost.into()));
+                }
             }
         }
         Some("commander_skill") => {
-            rewrite_string_field(offer, "name", |s| aliases.commander_skill(s));
-            if let Some(name) = offer.get("name").and_then(Value::as_str)
-                && let Some(id) = catalog.names.commander_skills.id(name)
-                && let Some(cost) = catalog.economy.card(id)
-            {
-                offer.insert(Value::String("cost".into()), Value::Number(cost.into()));
+            rewrite_string_field(
+                offer,
+                "name",
+                "commander_skills",
+                |s| aliases.commander_skill(s),
+                collector,
+            );
+            if let Some(name) = offer.get("name").and_then(Value::as_str) {
+                collector.check_retired_commander_skill(catalog, name);
+                if let Some(id) = catalog.names.commander_skills.id(name)
+                    && let Some(cost) = catalog.economy.card(id)
+                {
+                    offer.insert(Value::String("cost".into()), Value::Number(cost.into()));
+                }
             }
         }
         Some("unit") => {
-            rewrite_string_field(offer, "unit", |s| aliases.unit(s));
+            rewrite_string_field(offer, "unit", "units", |s| aliases.unit(s), collector);
             if let Some(mapped_unit) = offer.get("unit").and_then(Value::as_str).map(str::to_owned)
                 && let Some(squads) = offer.get("squads").and_then(Value::as_i64)
                 && let Some(level) = offer.get("level").and_then(Value::as_i64)
             {
                 let canonical_name = format!("{mapped_unit}_{squads}x_lv{level}");
+                collector.check_retired_unit_card(catalog, &canonical_name, round);
                 offer.insert(
                     Value::String("name".into()),
                     Value::String(canonical_name.clone()),
@@ -1384,22 +1563,78 @@ fn rewrite_offer_entry(
     }
 }
 
-fn rewrite_state_side(side: &mut Mapping, aliases: &'static AliasesCatalog) {
-    rewrite_string_seq(side, "unlocked_units", |s| aliases.unit(s));
-    rewrite_string_seq(side, "blueprints", |s| aliases.blueprint(s));
-    rewrite_string_seq(side, "energy_tower_skills", |s| {
-        aliases.energy_tower_skill(s)
-    });
-    rewrite_string_seq(side, "equipments", |s| aliases.equipment(s));
-    rewrite_string_seq(side, "officers", |s| aliases.officer(s));
-    rewrite_techs_map(side, aliases);
+fn rewrite_state_side(
+    side: &mut Mapping,
+    catalog: &CompiledCatalog,
+    aliases: &'static AliasesCatalog,
+    collector: &mut ReportCollector,
+) {
+    rewrite_string_seq(
+        side,
+        "unlocked_units",
+        "units",
+        |s| aliases.unit(s),
+        collector,
+    );
+    rewrite_string_seq(
+        side,
+        "blueprints",
+        "blueprints",
+        |s| aliases.blueprint(s),
+        collector,
+    );
+    rewrite_string_seq(
+        side,
+        "energy_tower_skills",
+        "energy_tower_skills",
+        |s| aliases.energy_tower_skill(s),
+        collector,
+    );
+    rewrite_string_seq(
+        side,
+        "equipments",
+        "equipments",
+        |s| aliases.equipment(s),
+        collector,
+    );
+    if let Some(equipments) = side.get("equipments").and_then(Value::as_sequence) {
+        for item in equipments {
+            if let Some(name) = item.as_str() {
+                collector.check_retired_equipment(catalog, name);
+            }
+        }
+    }
+    rewrite_string_seq(
+        side,
+        "officers",
+        "officers",
+        |s| aliases.officer(s),
+        collector,
+    );
+    if let Some(officers) = side.get("officers").and_then(Value::as_sequence) {
+        for item in officers {
+            if let Some(name) = item.as_str() {
+                collector.check_retired_officer(catalog, name);
+            }
+        }
+    }
+    rewrite_techs_map(side, aliases, collector);
     if let Some(skills) = side
         .get_mut("battle_skills")
         .and_then(Value::as_sequence_mut)
     {
         for skill in skills {
             if let Some(skill_map) = skill.as_mapping_mut() {
-                rewrite_string_field(skill_map, "name", |s| aliases.commander_skill(s));
+                rewrite_string_field(
+                    skill_map,
+                    "name",
+                    "commander_skills",
+                    |s| aliases.commander_skill(s),
+                    collector,
+                );
+                if let Some(name) = skill_map.get("name").and_then(Value::as_str) {
+                    collector.check_retired_commander_skill(catalog, name);
+                }
                 if let Some(release) = skill_map.get_mut("release").and_then(Value::as_mapping_mut)
                 {
                     release.remove("sub_effects");
@@ -1420,22 +1655,24 @@ fn rewrite_state_side(side: &mut Mapping, aliases: &'static AliasesCatalog) {
     if let Some(units) = side.get_mut("units").and_then(Value::as_sequence_mut) {
         for unit in units {
             if let Some(unit_map) = unit.as_mapping_mut() {
-                rewrite_unit_entry(unit_map, aliases);
+                rewrite_unit_entry(unit_map, catalog, aliases, collector);
             }
         }
     }
     if let Some(constructions) = side.get_mut("constructions") {
-        rewrite_constructions_seq(constructions, aliases);
+        rewrite_constructions_seq(constructions, aliases, collector);
     }
     if let Some(contraptions) = side.get_mut("contraptions") {
-        rewrite_contraptions_seq(contraptions, aliases);
+        rewrite_contraptions_seq(contraptions, aliases, collector);
     }
 }
 
 fn rewrite_action_segment(
     actions_val: &mut Value,
+    round: i32,
     catalog: &CompiledCatalog,
     aliases: &'static AliasesCatalog,
+    collector: &mut ReportCollector,
 ) {
     let Some(root) = actions_val.as_mapping_mut() else {
         return;
@@ -1445,66 +1682,157 @@ fn rewrite_action_segment(
             continue;
         };
         for action in actions {
-            let Some(map) = action.as_mapping_mut() else {
-                continue;
-            };
-            let action_type = map.get("type").and_then(Value::as_str).map(str::to_owned);
-            match action_type.as_deref() {
-                Some("choose_reinforce_item") => {
-                    if let Some(Value::String(name)) = map.get_mut("name")
-                        && !name.starts_with("refund_")
-                    {
-                        if crate::names::is_unit_card(name) {
-                            *name = rewrite_unit_card_name(name, aliases);
-                        } else {
-                            let updated = aliases.ordinary_card(name);
-                            if updated != name.as_str() {
-                                *name = updated.to_owned();
-                            }
-                        }
-                    }
-                }
-                Some("choose_advance_team") => {
-                    if let Some(Value::String(name)) = map.get_mut("name") {
-                        *name = resolve_advance_team_alias(name, aliases, catalog);
-                    }
-                    rewrite_string_field(map, "specialist", |s| aliases.officer(s));
-                }
-                Some("buy_unit" | "unlock_unit") => {
-                    rewrite_string_field(map, "name", |s| aliases.unit(s));
-                }
-                Some("upgrade_technology") => {
-                    rewrite_string_field(map, "unit", |s| aliases.unit(s));
-                    if let Some(mapped_unit) =
-                        map.get("unit").and_then(Value::as_str).map(str::to_owned)
-                    {
-                        rewrite_string_field(map, "tech", |s| aliases.technology(&mapped_unit, s));
-                    }
-                }
-                Some("active_blueprint") => {
-                    rewrite_string_field(map, "name", |s| aliases.blueprint(s));
-                }
-                Some("active_energy_tower_skill") => {
-                    rewrite_string_field(map, "name", |s| aliases.energy_tower_skill(s));
-                }
-                Some("use_equipment") => {
-                    rewrite_string_field(map, "name", |s| aliases.equipment(s));
-                }
-                Some("release_commander_skill") => {
-                    rewrite_string_field(map, "name", |s| aliases.commander_skill(s));
-                }
-                Some("release_contraption") => {
-                    rewrite_string_field(map, "name", |s| aliases.contraption(s));
-                }
-                _ => {}
+            if let Some(map) = action.as_mapping_mut() {
+                rewrite_action_entry(map, round, catalog, aliases, collector);
             }
         }
     }
 }
 
-fn rewrite_unit_entry(unit_map: &mut Mapping, aliases: &'static AliasesCatalog) {
-    rewrite_string_field(unit_map, "name", |s| aliases.unit(s));
-    rewrite_string_seq(unit_map, "equipments", |s| aliases.equipment(s));
+fn rewrite_action_entry(
+    map: &mut Mapping,
+    round: i32,
+    catalog: &CompiledCatalog,
+    aliases: &'static AliasesCatalog,
+    collector: &mut ReportCollector,
+) {
+    let action_type = map.get("type").and_then(Value::as_str).map(str::to_owned);
+    match action_type.as_deref() {
+        Some("choose_reinforce_item") => {
+            rewrite_reinforce_action(map, round, catalog, aliases, collector);
+        }
+        Some("choose_advance_team") => {
+            if let Some(Value::String(name)) = map.get_mut("name") {
+                *name = resolve_advance_team_alias(name, aliases, catalog, collector);
+            }
+            rewrite_string_field(
+                map,
+                "specialist",
+                "officers",
+                |s| aliases.officer(s),
+                collector,
+            );
+            if let Some(spec) = map.get("specialist").and_then(Value::as_str) {
+                collector.check_retired_officer(catalog, spec);
+            }
+        }
+        Some("buy_unit" | "unlock_unit") => {
+            rewrite_string_field(map, "name", "units", |s| aliases.unit(s), collector);
+        }
+        Some("upgrade_technology") => {
+            rewrite_string_field(map, "unit", "units", |s| aliases.unit(s), collector);
+            if let Some(mapped_unit) = map.get("unit").and_then(Value::as_str).map(str::to_owned) {
+                rewrite_string_field(
+                    map,
+                    "tech",
+                    "technologies",
+                    |s| aliases.technology(&mapped_unit, s),
+                    collector,
+                );
+            }
+        }
+        Some("active_blueprint") => {
+            rewrite_string_field(
+                map,
+                "name",
+                "blueprints",
+                |s| aliases.blueprint(s),
+                collector,
+            );
+        }
+        Some("active_energy_tower_skill") => {
+            rewrite_string_field(
+                map,
+                "name",
+                "energy_tower_skills",
+                |s| aliases.energy_tower_skill(s),
+                collector,
+            );
+        }
+        Some("use_equipment") => {
+            rewrite_string_field(
+                map,
+                "name",
+                "equipments",
+                |s| aliases.equipment(s),
+                collector,
+            );
+            if let Some(name) = map.get("name").and_then(Value::as_str) {
+                collector.check_retired_equipment(catalog, name);
+            }
+        }
+        Some("release_commander_skill") => {
+            rewrite_string_field(
+                map,
+                "name",
+                "commander_skills",
+                |s| aliases.commander_skill(s),
+                collector,
+            );
+            if let Some(name) = map.get("name").and_then(Value::as_str) {
+                collector.check_retired_commander_skill(catalog, name);
+            }
+        }
+        Some("release_contraption") => {
+            rewrite_string_field(
+                map,
+                "name",
+                "contraptions",
+                |s| aliases.contraption(s),
+                collector,
+            );
+        }
+        _ => {}
+    }
+}
+
+fn rewrite_reinforce_action(
+    map: &mut Mapping,
+    round: i32,
+    catalog: &CompiledCatalog,
+    aliases: &AliasesCatalog,
+    collector: &mut ReportCollector,
+) {
+    let Some(Value::String(name)) = map.get_mut("name") else {
+        return;
+    };
+    if name.starts_with("refund_") {
+        return;
+    }
+    if crate::names::is_unit_card(name) {
+        *name = rewrite_unit_card_name(name, aliases, collector);
+        collector.check_retired_unit_card(catalog, name, round);
+    } else {
+        let (namespace, updated) = map_ordinary_card(aliases, name);
+        if !namespace.is_empty() {
+            collector.record_alias(namespace, name, updated);
+            *name = updated.to_owned();
+        }
+        collector.check_retired_ordinary_card(catalog, name);
+    }
+}
+
+fn rewrite_unit_entry(
+    unit_map: &mut Mapping,
+    catalog: &CompiledCatalog,
+    aliases: &'static AliasesCatalog,
+    collector: &mut ReportCollector,
+) {
+    rewrite_string_field(unit_map, "name", "units", |s| aliases.unit(s), collector);
+    rewrite_string_seq(
+        unit_map,
+        "equipments",
+        "equipments",
+        |s| aliases.equipment(s),
+        collector,
+    );
+    if let Some(equipments) = unit_map.get("equipments").and_then(Value::as_sequence) {
+        for item in equipments {
+            if let Some(name) = item.as_str() {
+                collector.check_retired_equipment(catalog, name);
+            }
+        }
+    }
     if let Some(mapped_unit) = unit_map
         .get("name")
         .and_then(Value::as_str)
@@ -1548,12 +1876,17 @@ fn refresh_unit_exp(unit_map: &mut Mapping, mapped_unit: &str) {
     }
 }
 
-fn rewrite_unit_card_name(name: &str, aliases: &AliasesCatalog) -> String {
+fn rewrite_unit_card_name(
+    name: &str,
+    aliases: &AliasesCatalog,
+    collector: &mut ReportCollector,
+) -> String {
     if let Some((front, level)) = name.rsplit_once("_lv")
         && let Some((unit, squads)) = front.rsplit_once('_')
     {
         let mapped_unit = aliases.unit(unit);
         if mapped_unit != unit {
+            collector.record_alias("units", unit, mapped_unit);
             return format!("{mapped_unit}_{squads}_lv{level}");
         }
     }
@@ -1564,41 +1897,74 @@ fn resolve_advance_team_alias(
     name: &str,
     aliases: &AliasesCatalog,
     catalog: &CompiledCatalog,
+    collector: &mut ReportCollector,
 ) -> String {
     let direct = aliases.advance_team(name);
-    if direct != name || catalog.names.teams.id(direct).is_some() {
+    if direct != name {
+        collector.record_alias("advance_teams", name, direct);
+        return direct.to_owned();
+    }
+    if catalog.names.teams.id(direct).is_some() {
         return direct.to_owned();
     }
     if let Some((a, b)) = name.split_once('-') {
-        let candidate = format!("{}-{}", aliases.unit(a), aliases.unit(b));
+        let mapped_a = aliases.unit(a);
+        let mapped_b = aliases.unit(b);
+        let candidate = format!("{mapped_a}-{mapped_b}");
         if catalog.names.teams.id(&candidate).is_some() {
+            collector.record_alias("units", a, mapped_a);
+            collector.record_alias("units", b, mapped_b);
             return candidate;
         }
     }
     name.to_owned()
 }
 
-fn rewrite_constructions_seq(val: &mut Value, aliases: &'static AliasesCatalog) {
+fn rewrite_constructions_seq(
+    val: &mut Value,
+    aliases: &'static AliasesCatalog,
+    collector: &mut ReportCollector,
+) {
     if let Some(seq) = val.as_sequence_mut() {
         for item in seq {
             if let Some(map) = item.as_mapping_mut() {
-                rewrite_string_field(map, "name", |s| aliases.construction(s));
+                rewrite_string_field(
+                    map,
+                    "name",
+                    "constructions",
+                    |s| aliases.construction(s),
+                    collector,
+                );
             }
         }
     }
 }
 
-fn rewrite_contraptions_seq(val: &mut Value, aliases: &'static AliasesCatalog) {
+fn rewrite_contraptions_seq(
+    val: &mut Value,
+    aliases: &'static AliasesCatalog,
+    collector: &mut ReportCollector,
+) {
     if let Some(seq) = val.as_sequence_mut() {
         for item in seq {
             if let Some(map) = item.as_mapping_mut() {
-                rewrite_string_field(map, "name", |s| aliases.contraption(s));
+                rewrite_string_field(
+                    map,
+                    "name",
+                    "contraptions",
+                    |s| aliases.contraption(s),
+                    collector,
+                );
             }
         }
     }
 }
 
-fn rewrite_techs_map(side: &mut Mapping, aliases: &AliasesCatalog) {
+fn rewrite_techs_map(
+    side: &mut Mapping,
+    aliases: &AliasesCatalog,
+    collector: &mut ReportCollector,
+) {
     let Some(Value::Mapping(map)) = side.get_mut("techs") else {
         return;
     };
@@ -1609,12 +1975,15 @@ fn rewrite_techs_map(side: &mut Mapping, aliases: &AliasesCatalog) {
             continue;
         };
         let mapped_unit = aliases.unit(unit_raw).to_owned();
+        collector.record_alias("units", unit_raw, &mapped_unit);
         let mut next_techs = match tech_val {
             Value::Sequence(items) => items
                 .into_iter()
                 .map(|item| match item {
                     Value::String(text) => {
-                        Value::String(aliases.technology(&mapped_unit, &text).to_owned())
+                        let mapped = aliases.technology(&mapped_unit, &text).to_owned();
+                        collector.record_alias("technologies", &text, &mapped);
+                        Value::String(mapped)
                     }
                     other => other,
                 })
@@ -1633,21 +2002,35 @@ fn rewrite_techs_map(side: &mut Mapping, aliases: &AliasesCatalog) {
     }
 }
 
-fn rewrite_string_field(map: &mut Mapping, key: &str, rename: impl FnOnce(&str) -> &str) {
+fn rewrite_string_field(
+    map: &mut Mapping,
+    key: &str,
+    namespace: &str,
+    rename: impl FnOnce(&str) -> &str,
+    collector: &mut ReportCollector,
+) {
     if let Some(Value::String(current)) = map.get_mut(key) {
         let updated = rename(current);
         if updated != current.as_str() {
+            collector.record_alias(namespace, current, updated);
             *current = updated.to_owned();
         }
     }
 }
 
-fn rewrite_string_seq(map: &mut Mapping, key: &str, rename: impl Fn(&str) -> &str) {
+fn rewrite_string_seq(
+    map: &mut Mapping,
+    key: &str,
+    namespace: &str,
+    rename: impl Fn(&str) -> &str,
+    collector: &mut ReportCollector,
+) {
     if let Some(Value::Sequence(seq)) = map.get_mut(key) {
         for item in seq {
             if let Value::String(text) = item {
                 let updated = rename(text);
                 if updated != text.as_str() {
+                    collector.record_alias(namespace, text, updated);
                     *text = updated.to_owned();
                 }
             }
@@ -1694,45 +2077,8 @@ red:
     }
 
     #[test]
-    fn syntactic_formatters_preserve_old_build_and_names() {
-        let old_layout = sample_old_layout();
-        let formatted = format_syntactic_layout(old_layout.as_bytes()).unwrap();
-        assert!(formatted.contains(OLD_BUILD));
-        assert!(formatted.contains("small_amplifying_core"));
-        assert!(formatted.contains("secondary_equipment_expert"));
-
-        let old_fight = format!(
-            "\
-kind: fight
-source: game
-game_build: {OLD_BUILD}
-seed: 7
-round: 1
-blue:
-  units:
-  - {{name: fang, index: 0, position: {{x: 0, y: -120}}, equipments: [small_amplifying_core]}}
-red:
-  units:
-  - {{name: marksman, index: 0, position: {{x: 0, y: 120}}}}
-outcome:
-  blue: {{core_damage: 0}}
-  red: {{core_damage: 100}}
-asserts:
-- sql: select 1
-  rows:
-  - [1]
-"
-        );
-        let formatted_fight =
-            format_syntactic_fight(old_fight.as_bytes(), |sql| Ok(sql.to_uppercase())).unwrap();
-        assert!(formatted_fight.contains(OLD_BUILD));
-        assert!(formatted_fight.contains("small_amplifying_core"));
-        assert!(formatted_fight.contains("SELECT 1"));
-    }
-
-    #[test]
-    fn upgrade_layout_applies_aliases_and_refreshes_exp_bar() {
-        let layout = upgrade_layout(sample_old_layout().as_bytes()).unwrap();
+    fn migrate_layout_applies_aliases_refreshes_exp_and_reports_diagnostics() {
+        let (layout, report) = migrate_layout_with_report(sample_old_layout().as_bytes()).unwrap();
         assert_eq!(layout.game_build, crate::economy::game_build());
         let catalog = CompiledCatalog::embedded().unwrap();
         let expected_officer = catalog
@@ -1751,10 +2097,31 @@ asserts:
                 maximum: expected_max,
             })
         );
+
+        assert_eq!(report.source_build.as_deref(), Some(OLD_BUILD));
+        assert_eq!(report.target_build, crate::economy::game_build());
+        assert_eq!(report.round, None);
+        assert_eq!(report.supply_top_up, SupplyTopUp::default());
+        assert_eq!(report.dropped_techs, [] as [DroppedTech; 0]);
+        assert!(report.aliases_applied.contains(&AppliedAlias {
+            namespace: "equipments".into(),
+            from: "small_amplifying_core".into(),
+            to: "basic_amplifying_core".into(),
+        }));
+        assert!(report.aliases_applied.contains(&AppliedAlias {
+            namespace: "officers".into(),
+            from: "secondary_equipment_expert".into(),
+            to: "basic_equipment_specialist".into(),
+        }));
+        assert!(report.aliases_applied.contains(&AppliedAlias {
+            namespace: "officers".into(),
+            from: "mass_production_heavy_armor".into(),
+            to: "mass_produced_heavy_armor".into(),
+        }));
     }
 
     #[test]
-    fn upgrade_fight_input_maps_aliases_and_detects_expanded_outcome() {
+    fn migrate_fight_layout_projects_starting_layout_without_reading_outcome() {
         let old_fight = format!(
             "\
 kind: fight
@@ -1772,9 +2139,6 @@ red:
 outcome:
   blue:
     core_damage: 0
-    score: 100
-    dynamic_score: 0
-    turned_score: 0
   red:
     core_damage: 100
 asserts:
@@ -1785,14 +2149,13 @@ ticks: 42
 hash: 25:0000000000000000000000000000000000000000000000000000000000000000
 "
         );
-        let input = upgrade_fight_input(old_fight.as_bytes()).unwrap();
-        assert!(input.has_trajectory);
-        assert!(input.outcome_was_expanded);
-        assert_eq!(input.asserts.len(), 1);
-        assert_eq!(input.layout.game_build, crate::economy::game_build());
+        let layout = migrate_fight_layout(old_fight.as_bytes()).unwrap();
+        assert_eq!(layout.game_build, crate::economy::game_build());
+        assert_eq!(layout.seed, Some(7));
+        assert_eq!(layout.round, 1);
         let catalog = CompiledCatalog::embedded().unwrap();
         assert_eq!(
-            input.layout.blue.units[0].equipments,
+            layout.blue.units[0].equipments,
             vec![catalog.names.equipment.id("basic_amplifying_core").unwrap()]
         );
     }
@@ -1892,35 +2255,62 @@ red: {reactor_core: 1500}
     }
 
     #[test]
-    fn upgrade_match_tops_up_supply_and_skips_terminal_round() {
+    fn migrate_match_tops_up_supply_skips_terminal_round_and_populates_report() {
         // Blue starts with 50 supply, buys a 100-cost fang (deficit 50) + fits aliased equipment.
         let actions = "\n- {type: buy_unit, name: fang, position: {x: -65, y: -120}}\n- {type: use_equipment, name: small_amplifying_core, index: 0}";
         let doc = old_match_stream(50, actions, true);
-        let upgraded = upgrade_match_turn(doc.as_bytes(), None).unwrap();
-        assert!(upgraded.has_actions);
-        assert_eq!(upgraded.game.game_build, crate::economy::game_build());
-        assert_eq!(upgraded.game.turns.len(), 1);
-        assert_eq!(upgraded.game.turns[0].round, 1);
+        let (migrated, report) = migrate_match_turn_with_report(doc.as_bytes(), None).unwrap();
+        assert!(migrated.has_actions);
+        assert_eq!(migrated.game.game_build, crate::economy::game_build());
+        assert_eq!(migrated.game.source, Source::Game);
+        assert_eq!(migrated.game.turns.len(), 1);
+        assert_eq!(migrated.game.turns[0].round, 1);
         // Supply topped up by exact deficit (50 -> 100).
-        assert_eq!(upgraded.game.turns[0].state.blue.supply, 100);
+        assert_eq!(migrated.game.turns[0].state.blue.supply, 100);
+
+        // Verify MigrationReport diagnostics.
+        assert_eq!(report.source_build.as_deref(), Some(OLD_BUILD));
+        assert_eq!(report.target_build, crate::economy::game_build());
+        assert_eq!(report.round, Some(1));
+        assert_eq!(report.supply_top_up, SupplyTopUp { blue: 50, red: 0 });
+        assert_eq!(
+            report.dropped_techs,
+            vec![DroppedTech {
+                side: "blue".into(),
+                unit: "fang".into(),
+                tech: "removed_fake_tech".into(),
+            }]
+        );
+        assert!(report.aliases_applied.contains(&AppliedAlias {
+            namespace: "equipments".into(),
+            from: "small_amplifying_core".into(),
+            to: "basic_amplifying_core".into(),
+        }));
+        assert!(report.aliases_applied.contains(&AppliedAlias {
+            namespace: "officers".into(),
+            from: "secondary_equipment_expert".into(),
+            to: "basic_equipment_specialist".into(),
+        }));
+
         // Round-trip through canonical YAML and strict match::read succeeds!
-        let yaml = upgraded.canonical_yaml_with(MatchFormat::Compact).unwrap();
+        let yaml = migrated.canonical_yaml_with(MatchFormat::Compact).unwrap();
         let reread = crate::r#match::read(yaml.as_bytes()).unwrap().unwrap();
         assert_eq!(reread.turns.len(), 1);
+        assert_eq!(reread.source, Source::Game);
         assert_eq!(reread.turns[0].state.blue.supply, 100);
     }
 
     #[test]
-    fn upgrade_match_refuses_non_supply_illegal_action_and_terminal_round() {
+    fn migrate_match_refuses_non_supply_illegal_action_and_terminal_round() {
         // Buying 3 units in one round violates buys_remaining (2), not supply.
         let too_many_buys = "\n- {type: buy_unit, name: fang, position: {x: -65, y: -120}}\n- {type: buy_unit, name: fang, position: {x: -125, y: -120}}\n- {type: buy_unit, name: fang, position: {x: 65, y: -120}}";
         let doc = old_match_stream(500, too_many_buys, true);
-        let err = upgrade_match_turn(doc.as_bytes(), Some(1)).unwrap_err();
+        let err = migrate_match_turn(doc.as_bytes(), Some(1)).unwrap_err();
         assert!(err.contains("allowance"), "unexpected error: {err}");
 
         // Requesting terminal round 2 is refused.
         let doc_ok = old_match_stream(200, "[]", true);
-        let term_err = upgrade_match_turn(doc_ok.as_bytes(), Some(2)).unwrap_err();
+        let term_err = migrate_match_turn(doc_ok.as_bytes(), Some(2)).unwrap_err();
         assert!(
             term_err.contains("terminal"),
             "unexpected error: {term_err}"
@@ -1928,15 +2318,15 @@ red: {reactor_core: 1500}
     }
 
     #[test]
-    fn upgrade_match_refuses_base64_tech_loadout() {
+    fn migrate_match_refuses_base64_tech_loadout() {
         let doc = old_match_stream(200, "[]", false)
             .replace("tech_loadout: full", "tech_loadout: AAAAAAAAAAAAAAAAAAAA");
-        let err = upgrade_match_turn(doc.as_bytes(), Some(1)).unwrap_err();
+        let err = migrate_match_turn(doc.as_bytes(), Some(1)).unwrap_err();
         assert!(err.contains("tech_loadout"), "unexpected error: {err}");
     }
 
     #[test]
-    fn upgrade_match_honors_retired_unit_reinforcement_card() {
+    fn migrate_match_honors_and_reports_retired_unit_reinforcement_card() {
         let catalog = CompiledCatalog::embedded().unwrap();
         let retired_card = catalog
             .raw
@@ -2002,10 +2392,22 @@ red:
 ",
             retired_card.level, retired_card.squads
         );
-        let upgraded = upgrade_match_turn(doc.as_bytes(), Some(4)).unwrap();
-        let yaml = upgraded.canonical_yaml_with(MatchFormat::Compact).unwrap();
+        let (migrated, report) = migrate_match_turn_with_report(doc.as_bytes(), Some(4)).unwrap();
+        assert_eq!(report.retired_entities, vec![card_name.clone()]);
+        let yaml = migrated.canonical_yaml_with(MatchFormat::Compact).unwrap();
         assert!(yaml.contains(&card_name));
         let reread = crate::r#match::read(yaml.as_bytes()).unwrap().unwrap();
         assert_eq!(reread.turns[0].round, 4);
+    }
+
+    #[test]
+    fn adapt_match_all_rounds_adapts_every_round_in_memory() {
+        let actions = "\n- {type: buy_unit, name: fang, position: {x: -65, y: -120}}";
+        let doc = old_match_stream(50, actions, true);
+        let stated = adapt_match_all_rounds(doc.as_bytes()).unwrap();
+        assert_eq!(stated.build, crate::economy::game_build());
+        assert_eq!(stated.turns.len(), 2);
+        assert_eq!(stated.turns[0].state.blue.supply, 100);
+        assert!(stated.result.is_some());
     }
 }

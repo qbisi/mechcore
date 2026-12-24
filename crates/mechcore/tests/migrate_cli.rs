@@ -6,11 +6,8 @@ fn mechcore() -> Command {
     Command::new(env!("CARGO_BIN_EXE_mechcore"))
 }
 
-#[test]
-fn upgrade_and_format_old_layout_end_to_end() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("old_layout.yaml");
-    let raw = format!(
+fn sample_old_layout_yaml() -> String {
+    format!(
         "\
 # preserved layout comment
 kind: layout
@@ -28,12 +25,23 @@ red:
   units:
   - {{name: marksman, index: 0, position: {{x: 0, y: -120}}, equipments: [secondary_heavy_armor]}}
 "
-    );
-    fs::write(&path, &raw).unwrap();
+    )
+}
 
-    // Strict verify refuses old build.
+#[test]
+fn format_and_verify_old_layout_hint_migrate() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("old_layout.yaml");
+    fs::write(&path, sample_old_layout_yaml()).unwrap();
+
+    // Strict verify refuses old build and points to `mechcore migrate`.
     let verify_old = mechcore().args(["verify"]).arg(&path).output().unwrap();
     assert!(!verify_old.status.success());
+    let verify_stdout = String::from_utf8_lossy(&verify_old.stdout);
+    assert!(
+        verify_stdout.contains("mechcore migrate"),
+        "{verify_stdout}"
+    );
 
     // `format` on old build performs pure syntactic formatting and keeps build + old names.
     let fmt_old = mechcore().args(["format"]).arg(&path).output().unwrap();
@@ -47,23 +55,33 @@ red:
     assert!(fmt_text.contains(OLD_BUILD));
     assert!(fmt_text.contains("small_amplifying_core"));
 
-    // `format --expanded` on old build is refused.
+    // `format --expanded` on old build is refused with `mechcore migrate` hint.
     let fmt_exp = mechcore()
         .args(["format", "--expanded"])
         .arg(&path)
         .output()
         .unwrap();
     assert_eq!(fmt_exp.status.code(), Some(3));
+    let fmt_exp_err = String::from_utf8_lossy(&fmt_exp.stderr);
+    assert!(fmt_exp_err.contains("mechcore migrate"), "{fmt_exp_err}");
+}
 
-    // `upgrade --round 1` on a layout is a usage error (exit 2).
+#[test]
+fn migrate_and_convert_old_layout_end_to_end() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("old_layout.yaml");
+    let report_path = dir.path().join("layout_report.json");
+    fs::write(&path, sample_old_layout_yaml()).unwrap();
+
+    // `migrate --round 1` on a layout is a usage error (exit 2).
     let bad_round = mechcore()
-        .args(["upgrade", "--round", "1"])
+        .args(["migrate", "--round", "1"])
         .arg(&path)
         .output()
         .unwrap();
     assert_eq!(bad_round.status.code(), Some(2));
 
-    // `convert --to fight` transparently upgrades old layout.
+    // `convert --to fight` transparently migrates old layout.
     let converted = mechcore()
         .args(["convert"])
         .arg(&path)
@@ -78,17 +96,19 @@ red:
     let fight_yaml = String::from_utf8(converted.stdout).unwrap();
     assert!(fight_yaml.contains("basic_amplifying_core"));
 
-    // `upgrade --expanded --write` migrates in place and passes strict verify.
-    let upgraded = mechcore()
-        .args(["upgrade", "--expanded", "--write"])
+    // `migrate --expanded --write --report` migrates in place, emits structured report, and passes strict verify.
+    let migrated = mechcore()
+        .args(["migrate", "--expanded", "--write", "--report"])
+        .arg(&report_path)
         .arg(&path)
         .output()
         .unwrap();
     assert!(
-        upgraded.status.success(),
+        migrated.status.success(),
         "{}",
-        String::from_utf8_lossy(&upgraded.stderr)
+        String::from_utf8_lossy(&migrated.stderr)
     );
+    assert_eq!(migrated.stdout, b"");
     let written = fs::read_to_string(&path).unwrap();
     assert!(written.starts_with("# preserved layout comment\n"));
     assert!(!written.contains(OLD_BUILD));
@@ -97,6 +117,26 @@ red:
     assert!(written.contains("mass_produced_heavy_armor"));
     assert!(written.contains("basic_heavy_armor"));
     assert!(written.contains("sub_effects:"));
+
+    let report: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&report_path).unwrap()).unwrap();
+    assert_eq!(report["schema"], "mechcore.migrate-report");
+    assert_eq!(report["source_build"], OLD_BUILD);
+    assert_eq!(report["target_build"], mechcore_document::game_build());
+    assert!(report.get("round").is_none());
+    assert_eq!(report["supply_top_up"]["blue"], 0);
+    assert_eq!(report["supply_top_up"]["red"], 0);
+    let aliases = report["aliases_applied"].as_array().unwrap();
+    assert!(aliases.iter().any(|entry| {
+        entry["namespace"] == "equipments"
+            && entry["from"] == "small_amplifying_core"
+            && entry["to"] == "basic_amplifying_core"
+    }));
+    assert!(aliases.iter().any(|entry| {
+        entry["namespace"] == "officers"
+            && entry["from"] == "secondary_equipment_expert"
+            && entry["to"] == "basic_equipment_specialist"
+    }));
 
     let verify_new = mechcore().args(["verify"]).arg(&path).output().unwrap();
     assert!(
@@ -107,10 +147,11 @@ red:
 }
 
 #[test]
-fn upgrade_fight_recomputes_outcome_checks_asserts_and_never_writes_on_mismatch() {
+fn migrate_refuses_fight_without_modifying_file_and_convert_resimulates_it() {
     let dir = tempfile::tempdir().unwrap();
-    let ok_path = dir.path().join("old_fight_ok.yaml");
-    let ok_raw = format!(
+    let fight_path = dir.path().join("old_fight.yaml");
+    let report_path = dir.path().join("should_not_exist.json");
+    let raw = format!(
         "\
 # fight header comment
 kind: fight
@@ -136,10 +177,14 @@ ticks: 1
 hash: 25:0000000000000000000000000000000000000000000000000000000000000000
 "
     );
-    fs::write(&ok_path, &ok_raw).unwrap();
+    fs::write(&fight_path, &raw).unwrap();
 
     // Syntactic format preserves old build & aliases and formats SQL.
-    let fmt = mechcore().args(["format"]).arg(&ok_path).output().unwrap();
+    let fmt = mechcore()
+        .args(["format"])
+        .arg(&fight_path)
+        .output()
+        .unwrap();
     assert!(
         fmt.status.success(),
         "{}",
@@ -150,46 +195,54 @@ hash: 25:0000000000000000000000000000000000000000000000000000000000000000
     assert!(fmt_text.contains("small_amplifying_core"));
     assert!(fmt_text.contains("SELECT"));
 
-    // Upgrade recomputes outcome, trajectory, sets source: simulator, verifies asserts, and passes verify.
-    let up = mechcore()
-        .args(["upgrade", "--write"])
-        .arg(&ok_path)
+    // `migrate` refuses `kind: fight` (exit 3), never touches the file or report,
+    // and points users to `mechcore convert <fight.yaml> --to fight`.
+    let refused = mechcore()
+        .args(["migrate", "--write", "--report"])
+        .arg(&report_path)
+        .arg(&fight_path)
+        .output()
+        .unwrap();
+    assert_eq!(refused.status.code(), Some(3));
+    assert_eq!(refused.stdout, b"");
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    assert!(stderr.contains("convert"), "{stderr}");
+    assert!(stderr.contains("--to fight"), "{stderr}");
+    assert_eq!(fs::read_to_string(&fight_path).unwrap(), raw);
+    assert!(!report_path.exists());
+
+    // `convert <old-fight.yaml> --to fight` projects the starting layout with aliases
+    // and re-simulates cleanly under `source: simulator`.
+    let converted = mechcore()
+        .args(["convert"])
+        .arg(&fight_path)
+        .args(["--to", "fight"])
         .output()
         .unwrap();
     assert!(
-        up.status.success(),
+        converted.status.success(),
         "{}",
-        String::from_utf8_lossy(&up.stderr)
+        String::from_utf8_lossy(&converted.stderr)
     );
-    let upgraded_text = fs::read_to_string(&ok_path).unwrap();
-    assert!(upgraded_text.starts_with("# fight header comment\n"));
-    assert!(upgraded_text.contains("source: simulator"));
-    assert!(!upgraded_text.contains(OLD_BUILD));
-    assert!(upgraded_text.contains("basic_amplifying_core"));
-    assert!(upgraded_text.contains("ticks:"));
-    assert!(upgraded_text.contains("hash:"));
-    assert!(!upgraded_text.contains("core_damage: 9999"));
+    let resimulated_yaml = String::from_utf8(converted.stdout).unwrap();
+    assert!(resimulated_yaml.contains("source: simulator"));
+    assert!(!resimulated_yaml.contains(OLD_BUILD));
+    assert!(resimulated_yaml.contains("basic_amplifying_core"));
+    assert!(resimulated_yaml.contains("basic_equipment_specialist"));
+    assert!(!resimulated_yaml.contains("core_damage: 9999"));
 
-    let verify = mechcore().args(["verify"]).arg(&ok_path).output().unwrap();
+    let resimulated_path = dir.path().join("resimulated_fight.yaml");
+    fs::write(&resimulated_path, &resimulated_yaml).unwrap();
+    let verify = mechcore()
+        .args(["verify"])
+        .arg(&resimulated_path)
+        .output()
+        .unwrap();
     assert!(
         verify.status.success(),
         "{}",
         String::from_utf8_lossy(&verify.stderr)
     );
-
-    // Mismatched assert must refuse (exit 3) and leave the file untouched.
-    let bad_path = dir.path().join("old_fight_bad.yaml");
-    let bad_raw = ok_raw.replace("  - [2]", "  - [99]");
-    fs::write(&bad_path, &bad_raw).unwrap();
-    let bad_up = mechcore()
-        .args(["upgrade", "--write"])
-        .arg(&bad_path)
-        .output()
-        .unwrap();
-    assert_eq!(bad_up.status.code(), Some(3));
-    let stderr = String::from_utf8_lossy(&bad_up.stderr);
-    assert!(stderr.contains("asserts[0]"), "{stderr}");
-    assert_eq!(fs::read_to_string(&bad_path).unwrap(), bad_raw);
 }
 
 fn sample_old_match_yaml() -> String {
@@ -279,9 +332,10 @@ red: {{reactor_core: 1500}}
 }
 
 #[test]
-fn upgrade_and_convert_old_match_with_supply_top_up() {
+fn migrate_old_match_preserves_source_tops_up_supply_and_writes_report() {
     let dir = tempfile::tempdir().unwrap();
     let match_path = dir.path().join("old_match.yaml");
+    let report_path = dir.path().join("match_report.json");
     fs::write(&match_path, sample_old_match_yaml()).unwrap();
 
     // Strict verify refuses old match.
@@ -307,42 +361,71 @@ fn upgrade_and_convert_old_match_with_supply_top_up() {
     assert!(fmt_text.contains(OLD_BUILD));
     assert!(fmt_text.contains("kind: result"));
 
-    // Upgrade (default last non-terminal round = round 1) truncates, applies aliases, and tops up supply (50 -> 100).
-    let up = mechcore()
-        .args(["upgrade"])
+    // Migrate (default last non-terminal round = round 1) truncates, preserves `source: game`,
+    // applies aliases, tops up supply (50 -> 100), and writes structured JSON report.
+    let migrated = mechcore()
+        .args(["migrate", "--report"])
+        .arg(&report_path)
         .arg(&match_path)
         .output()
         .unwrap();
     assert!(
-        up.status.success(),
+        migrated.status.success(),
         "{}",
-        String::from_utf8_lossy(&up.stderr)
+        String::from_utf8_lossy(&migrated.stderr)
     );
-    let up_text = String::from_utf8(up.stdout).unwrap();
-    assert!(up_text.starts_with("# match header comment\n"));
-    assert!(up_text.contains(&format!("build: {}", mechcore_document::game_build())));
-    assert!(!up_text.contains("kind: result"));
-    assert!(up_text.contains("basic_amplifying_core"));
-    assert!(up_text.contains("basic_equipment_specialist"));
-    assert!(up_text.contains("supply: 100"));
+    assert_eq!(migrated.stderr, b"");
+    let mig_text = String::from_utf8(migrated.stdout).unwrap();
+    assert!(mig_text.starts_with("# match header comment\n"));
+    assert!(mig_text.contains(&format!("build: {}", mechcore_document::game_build())));
+    assert!(mig_text.contains("source: game"));
+    assert!(!mig_text.contains("kind: result"));
+    assert!(mig_text.contains("basic_amplifying_core"));
+    assert!(mig_text.contains("basic_equipment_specialist"));
+    assert!(mig_text.contains("supply: 100"));
 
-    // Upgraded truncated match is valid under current-build `format`.
-    let up_path = dir.path().join("upgraded_match.yaml");
-    fs::write(&up_path, &up_text).unwrap();
-    let reformat = mechcore().args(["format"]).arg(&up_path).output().unwrap();
+    // Verify MigrationReport written by `--report`.
+    let report: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&report_path).unwrap()).unwrap();
+    assert_eq!(report["schema"], "mechcore.migrate-report");
+    assert_eq!(report["source_build"], OLD_BUILD);
+    assert_eq!(report["target_build"], mechcore_document::game_build());
+    assert_eq!(report["round"], 1);
+    assert_eq!(report["supply_top_up"]["blue"], 50);
+    assert_eq!(report["supply_top_up"]["red"], 0);
+    assert_eq!(
+        report["dropped_techs"],
+        serde_json::json!([{
+            "side": "blue",
+            "unit": "fang",
+            "tech": "removed_old_tech"
+        }])
+    );
+
+    // Migrated truncated match is valid under current-build `format`.
+    let mig_path = dir.path().join("migrated_match.yaml");
+    fs::write(&mig_path, &mig_text).unwrap();
+    let reformat = mechcore().args(["format"]).arg(&mig_path).output().unwrap();
     assert!(
         reformat.status.success(),
         "{}",
         String::from_utf8_lossy(&reformat.stderr)
     );
 
-    // Terminal round 2 is refused by `upgrade --round 2`.
+    // Terminal round 2 is refused by `migrate --round 2`.
     let bad_round = mechcore()
-        .args(["upgrade", "--round", "2"])
+        .args(["migrate", "--round", "2"])
         .arg(&match_path)
         .output()
         .unwrap();
     assert_eq!(bad_round.status.code(), Some(3));
+}
+
+#[test]
+fn convert_old_match_projects_and_simulates_while_refusing_grbr() {
+    let dir = tempfile::tempdir().unwrap();
+    let match_path = dir.path().join("old_match.yaml");
+    fs::write(&match_path, sample_old_match_yaml()).unwrap();
 
     // `convert --to layout` succeeds on old match with supply top-up.
     let layout_out = mechcore()
@@ -359,8 +442,8 @@ fn upgrade_and_convert_old_match_with_supply_top_up() {
     let layout_yaml = String::from_utf8(layout_out.stdout).unwrap();
     assert!(layout_yaml.contains("basic_amplifying_core"));
 
-    // `convert --to fight` exercises simulating an upgraded old-build match round cleanly.
-    let fight_path = dir.path().join("upgraded_fight.yaml");
+    // `convert --to fight` exercises simulating a migrated old-build match round cleanly.
+    let fight_path = dir.path().join("migrated_fight.yaml");
     let fight_out = mechcore()
         .args(["convert"])
         .arg(&match_path)
@@ -385,4 +468,24 @@ fn upgrade_and_convert_old_match_with_supply_top_up() {
         .output()
         .unwrap();
     assert_eq!(grbr_out.status.code(), Some(3));
+}
+
+#[test]
+fn migrate_write_with_unwritable_report_never_mutates_document() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("old_layout.yaml");
+    let raw = sample_old_layout_yaml();
+    fs::write(&path, &raw).unwrap();
+
+    let bad_report = dir.path().join("missing-dir").join("report.json");
+    let output = mechcore()
+        .args(["migrate", "--write", "--report"])
+        .arg(&bad_report)
+        .arg(&path)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(5));
+    assert_eq!(output.stdout, b"");
+    assert_eq!(fs::read_to_string(&path).unwrap(), raw);
+    assert!(!bad_report.exists());
 }

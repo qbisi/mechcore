@@ -40,8 +40,9 @@ impl KindExt for Kind {
 
     fn verbs(self) -> &'static [&'static str] {
         match self {
-            Self::Layout | Self::Fight => &["verify", "convert", "diff", "format", "upgrade"],
-            Self::Match => &["verify", "convert", "format", "upgrade", "solve"],
+            Self::Layout => &["verify", "convert", "diff", "format", "migrate"],
+            Self::Fight => &["verify", "convert", "diff", "format"],
+            Self::Match => &["verify", "convert", "format", "migrate", "solve"],
             Self::State => &["solve"],
             Self::Action => &[],
             Self::Mcfr => &["verify", "convert", "diff", "query"],
@@ -77,6 +78,7 @@ impl KindExt for Kind {
                 (Self::Layout, Conversion::Projection),
                 (Self::Grbr, Conversion::Transcode),
                 (Self::Mcfr, Conversion::Computation),
+                (Self::Fight, Conversion::Computation),
             ],
             Self::State | Self::Action => &[],
         }
@@ -114,7 +116,7 @@ mod tests {
 
     /// The file verbs the command line holds.
     const VERBS: &[&str] = &[
-        "verify", "convert", "diff", "query", "format", "upgrade", "solve",
+        "verify", "convert", "diff", "query", "format", "migrate", "solve",
     ];
 
     /// A kind converts only through `convert`, and every verb it names is one
@@ -153,10 +155,17 @@ mod tests {
             Some(Conversion::Computation)
         );
         assert_eq!(
+            Kind::Fight.conversion(Kind::Fight),
+            Some(Conversion::Computation)
+        );
+        assert_eq!(
             Kind::Grbr.conversion(Kind::Mcfr),
             Some(Conversion::Computation)
         );
         assert!(Kind::Fight.require("verify").is_ok());
+        assert!(Kind::Fight.require("migrate").is_err());
+        assert!(Kind::Layout.require("migrate").is_ok());
+        assert!(Kind::Match.require("migrate").is_ok());
         assert!(Kind::State.require("solve").is_ok());
         assert!(Kind::State.require("preview").is_err());
         assert!(Kind::Layout.require("preview").is_err());

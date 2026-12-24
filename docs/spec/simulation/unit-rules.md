@@ -169,7 +169,7 @@ The binary embeds the single active `GAME_VERSION` catalog assembled from
 [`catalogs/`](../../../catalogs/README.md). `SimulationCatalog` compiles the
 unit, tower and map data from the same catalog used to validate the document.
 Documents declaring a different build are refused on strict paths (use
-[`mechcore upgrade`](../mechcore/upgrade.md) to migrate historical documents).
+[`mechcore migrate`](../mechcore/migrate.md) to migrate historical documents).
 Loading a catalog does not guarantee simulation parity. A fight that requires
 an unsupported formation generator or attack path is refused.
 

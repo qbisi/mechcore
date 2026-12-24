@@ -16,7 +16,7 @@
 - [`action.md`](action.md)：定义 14 种部署期决策与跨区域进入侧翼（`travelling`）的转移规则；
 - [`fight.md`](fight.md)：在 `layout` 之上叠加战斗结果与内容哈希钉住（pin）契约。
 
-读取与校验遵循严格拒绝（fail-closed）原则：未知字段、缺失或非 `layout` 的 `kind`、未录入当前构建目录的实体名称、以及非当前 `GAME_VERSION` 的 `game_build` 在严格校验路径一律报错拒绝（历史构建迁移见 [`upgrade.md`](../mechcore/upgrade.md)）。
+读取与校验遵循严格拒绝（fail-closed）原则：未知字段、缺失或非 `layout` 的 `kind`、未录入当前构建目录的实体名称、以及非当前 `GAME_VERSION` 的 `game_build` 在严格校验路径一律报错拒绝（历史构建迁移见 [`migrate.md`](../mechcore/migrate.md)）。
 
 ### 表达边界与未覆盖范围
 
@@ -38,7 +38,7 @@
 | 字段 | 要求 | 说明 |
 | --- | --- | --- |
 | `kind` | 必填常量 | 固定写作 `layout`。仅作为文档根节点判别符（子树不得重复）；读取器最先解析该字段，缺失或指向其他类型时直接拒绝。 |
-| `game_build` | 可选字符串 | 文档所依据的游戏构建版本。缺省时默认取仓库 `GAME_VERSION`；写入规范形式时若等于 `GAME_VERSION` 则省略；严格读取仅接受 `GAME_VERSION`，非当前构建或空字符串严格拒绝（历史版本通过 [`mechcore upgrade`](../mechcore/upgrade.md) 迁移）。 |
+| `game_build` | 可选字符串 | 文档所依据的游戏构建版本。缺省时默认取仓库 `GAME_VERSION`；写入规范形式时若等于 `GAME_VERSION` 则省略；严格读取仅接受 `GAME_VERSION`，非当前构建或空字符串严格拒绝（历史版本通过 [`mechcore migrate`](../mechcore/migrate.md) 迁移）。 |
 | `map_id` | 可选正整数 | 原生 `MatchSetting` 地图 ID（非玩法模式 ID），缺省使用基准地图 `1021`。 |
 | `seed` | 可选 `i32` | 战斗默认随机种子，禁止为 `0`。 |
 | `round` | 必填整数 | 回合号，须 `>= 1`，决定侧翼开放与传送判定规则。 |
