@@ -14,7 +14,7 @@ format = "0.29.0"
 hash_profile = "29"
 ```
 
-原生字段映射绑定到仓库 `GAME_VERSION` 所钉住的游戏构建。其他构建只要其生产者验证所读取的原生接口与本文档定义一致，即可产出同一格式。
+录制中的实体类型与语义字段对齐运行时加载的 [`ModPack`](../document/pack.md)（`packs/<id>/data/`）。任意遵循本格式契约与哈希剖面的生产者均可产出等价录制。
 
 与兄弟规范的分工：
 
@@ -286,7 +286,7 @@ S(1) = 第一次原生逻辑推进完成后的完整世界状态
 }
 ```
 
-> 所有 `*_type_id` 均为游戏目录原生整数 ID（与 [`catalogs/`](../../../packs/README.md) 一致），不另建私有类型编号空间。
+> 所有 `*_type_id` 均为当前加载 [`ModPack`](../document/pack.md)（`packs/<id>/data/`）中的整数实体类型 ID，不另建私有类型编号空间。
 
 ### 各节结构与不变式
 
@@ -362,7 +362,7 @@ S(1) = 第一次原生逻辑推进完成后的完整世界状态
     "time_units_per_second": 2000
   },
   "format": "0.29.0",
-  "game_build": "<GAME_VERSION>",
+  "game_build": "<pack_version>",
   "hash_profile": "29",
   "producer": "game",
   "result_hash": "0000000000000000000000000000000000000000000000000000000000000000",
@@ -397,7 +397,7 @@ S(1) = 第一次原生逻辑推进完成后的完整世界状态
 | --- | --- | --- |
 | `durable_context` | 对象（`DurableContext`） | 单回合内恒定的时间步与回合上下文 `D` |
 | `format` | 字符串，固定 `"0.29.0"` | 物理容器与逻辑契约版本（`MCFR_FORMAT`） |
-| `game_build` | 非空 UTF-8 字符串 | 录制构建标识；真机录制端读取 `UnityEngine.Application.get_version()` |
+| `game_build` | 非空 UTF-8 字符串 | 录制所依据的规则包兼容构建标识（对齐当前加载 `ModPack` 的 `compat_build` / `pack_version`） |
 | `hash_profile` | 字符串，固定 `"29"` | 内容哈希剖面编号（`HASH_PROFILE`），独立于 `format` |
 | `producer` | 字符串，`"game"` 或 `"simulator"` | 录制生产者：原生游戏或本仓库模拟器 |
 | `result_hash` | 字符串，64 位小写十六进制 | 全部 `tick_hash` 与 `settlement` 的有序汇总摘要（BLAKE3） |
@@ -436,7 +436,7 @@ S(1) = 第一次原生逻辑推进完成后的完整世界状态
 real_value = raw / 2^32
 ```
 
-长度、位置、半径与建筑尺寸单位为**米**，速度单位为**米/秒**，旋转角度单位为**度**（Unity 左手 Y 轴朝上平面：`0°` 指向 `+z`，顺时针 `+90°` 指向 `+x`）。
+长度、位置、半径与建筑尺寸单位为**米**，速度单位为**米/秒**，旋转角度单位为**度**（左手 Y 轴朝上平面：`0°` 指向 `+z`，顺时针 `+90°` 指向 `+x`）。
 
 ```text
 QVec3     = { x: i64, y: i64, z: i64 }           // Parquet: 3 个 required INT64 子列
@@ -933,7 +933,7 @@ ShieldControllerState = {
 
 消费端（`mechcore convert --to fight`、`rpc simulate`）按以下四条确定性投影规则从 MCFR（`meta.json.settlement`、`layout.json`、`identities.json` 与首终帧 `S(1)`、`S(terminal_tick)`）无启发式构造紧凑 `FightOutcome`：
 
-1. **核心扣血与得分**：`meta.json.settlement.teams[opp].score` 经 [`reactor_damage.md`](../../rules/reactor_damage.md) 规则映射为 `Outcome.<side>.core_damage`（对应展开态 `Outcome.<opp>.score`）；
+1. **核心扣血与得分**：`meta.json.settlement.teams[opp].score` 直接映射为对侧核心生命扣减 `Outcome.<side>.core_damage`（对应展开态 `Outcome.<opp>.score`）；
 2. **编队累计经验**：`meta.json.settlement.formations[fid].experience` 经 `identities.json.formations[].placement_index` 1:1 关联至 `layout.json` 对应编队，直接换算为战后累计整数经验 `after = (raw == -2^32 ? 0 : raw / 2^32)`（须满足 `before <= after <= max_experience / 2^32`，其中 `before` 取自 `layout.json` 起始 `exp` 且须与首帧 `S(1)` 一致），映射为 `Outcome.<side>.units[index].exp`（紧凑态省略 `after == before` 的未增长编队）；
 3. **装置存留判定**：`meta.json.settlement.teams[t].retained_contraptions` 映射为 `Outcome.<side>.{shields(source=contraption), interceptors, missiles}` 的 `retained` 标志；
 4. **战场技能滞留物结转**：终帧 `S(terminal_tick)` 的 `shields.parquet` 与 `terrains.parquet` 结合 `identities.json.{shields, skills, terrains}`，零启发式映射为 `Outcome.<side>.{shields(source=battle_skill), oils}`（空投护盾存留与本回合释放油田的 7 点 `12×12` 网格）。

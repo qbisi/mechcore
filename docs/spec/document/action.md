@@ -7,7 +7,7 @@
 - 14 种决策的类型标签、操作数及前置校验；
 - `kind: action` 文档段格式及其在 [对局流](match.md) 中的位置；
 - 单步状态转移对资源态与战斗态的影响边界；
-- 原生回放的净决策折叠、12 阶段规范化排序与排除字段。
+- 外部回放导入（可选 `convert` 特性）的净决策折叠、12 阶段规范化排序与排除字段。
 
 文档分工：
 
@@ -39,7 +39,7 @@ red: []
 - **名称字段**：`name` 与 `upgrade_technology` 中的 `unit`/`tech` 一律使用 [state.md](state.md#命名约定) 定义的蛇形英文名称，不写数字 ID。单位科技名仅在本单位命名空间内唯一，因此 `upgrade_technology` 必须同时指明 `unit` 与 `tech`。
 - **索引字段**：
   - `index` 在编队操作中指代分配器授予的编队索引，在 `release_commander_skill` 中指代技能面板槽位索引，在开局/增援选择中指代对应列表的 0-based 位置；
-  - `tower` 在文档中对红蓝双方统一采用规范塔索引：`0` 表示 `energy_tower`，`1` 表示 `research_center`（原生回放转换与导出会自动处理红方的 `0 <-> 1` 映射，详见 [state.md](state.md)）。
+  - `tower` 在文档中对红蓝双方统一采用规范塔索引：`0` 表示 `energy_tower`，`1` 表示 `research_center`（外部回放导入导出与边界适配会自动处理红方的 `0 <-> 1` 映射，详见 [state.md](state.md)）。
 - **省略约定**：`move_unit` 与 `buy_unit` 在 `rotated: false` 时省略 `rotated`；`buy_unit` 采用默认落点时省略 `position`。
 
 ### 14 种决策速查总表
@@ -74,7 +74,7 @@ red: []
 
 状态在**每执行一条决策后**均须保持良定义：对位置 $S$ 依次应用每条决策必须能够推导出合法中间态（这也是逐动作校验比回合端到端对比更严格的原因）。同时，以下四项规则不体现在动作名中，却直接决定转移结果：
 
-1. **确定性落点与分配器占位**：开局先遣队、增援小队卡牌及军官按周期交付的小队，均通过地图主部署区中心对齐 10 米网格寻找最近空位落盘（见 [rules/landing.md](../../rules/landing.md)），并依次占用 `next_index.unit`。若忽略军官在回合开启时的前置交付，后续所有购买与回收的 `index` 均会错位。
+1. **确定性落点与分配器占位**：开局先遣队、增援小队卡牌及军官按周期交付的小队，均以地图主部署区中心为基准按确定性顺序在 10 米对齐网格上寻找首个无碰撞空位落盘，并依次占用 `next_index.unit`。若忽略军官在回合开启时的前置交付，后续所有购买与回收的 `index` 均会错位。
 2. **军官的延迟交付与多重集叠加**：军官不一定在获取当回合交付物资，其小队、战场技能或装备分别在 `active_round` 发放，单位则在 `unlock_round` 进入商店；`officers` 列表按多重集存储，可重复获取并叠加。
 3. **蓝图链替换**：高阶连锁蓝图激活时直接替换 `blueprints` 中同链前驱条目。
 4. **回合次数限额与核心/经验特殊入口**：商店每回合存在购买、解锁与装置部署次数限额（其中能源塔技能 `3` 与军官 `10004` 各永久或本回合增加 1 次购买机会；`10004` 作为军官会持续至后续回合）。`reactor_core` 仅在开局决策按 `core_modify` 移动一次；`units[].exp` 仅在升级清空、或被 `intensive_training` 填满时由决策改动。
@@ -104,7 +104,7 @@ red: []
 
 - 仅在头文件 `reinforce: true` 且该回合存在 `reinforce_offers`（普通回合第 2 回合起）时合法；当 `reinforce: false` 或第 1 回合出现此动作时直接拒绝。
 - 必须在除 `concede` 外的首条决策执行，每回合最多一次；`index` 与 `name` 必须同时匹配 `reinforce_offers` 对应槽位（卡牌名或末尾的 `refund_<amount>` 拒绝项）。
-- 效果：写入 `reinforce_choice`；拿取卡牌时按卡牌价格扣补给（叠加军官即时返利），分别向 `officers`、`battle_skills`、`equipments` 发放对象或向棋盘与 `unlocked_units` 发放小队；选择末尾拒绝项则按该回合发牌给出的退款额增加 `supply`（见 [rules/reinforcements.md#放弃发牌](../../rules/reinforcements.md#放弃发牌)）。
+- 效果：写入 `reinforce_choice`；拿取卡牌时按卡牌价格扣补给（叠加军官即时返利），分别向 `officers`、`battle_skills`、`equipments` 发放对象或向棋盘与 `unlocked_units` 发放小队；选择末尾拒绝项则按该回合发牌给出的退款额（由规则包地图或单位增援配置决定，负 `cost` 计为补给收入）增加 `supply`。
 
 ### 2. 商店、编队与科技
 
@@ -170,7 +170,7 @@ stock(R+1) = stock(R) + 本回合增援卡获得 + 本回合军官交付 + 回�
 ```
 
 - 免费且仅修改棋盘上编队 `index` 的 `position`、`rotated` 与 `travelling`。
-- 编队必须拥有本回合移动权限（当回合到达、佩戴 Deployment Module、研究 Jump Drive，或本回合对该编队施放过 `redeployment`），且目标足迹须完整落入所处部署区而不与其他已占足迹碰撞（见 [rules/landing.md#移动与装置摆放](../../rules/landing.md#移动与装置摆放)）。
+- 编队必须拥有本回合移动权限（当回合到达、佩戴 Deployment Module、研究 Jump Drive，或本回合对该编队施放过 `redeployment`），且目标足迹须完整落入所处部署区、对齐 10 米网格且不与其他已占足迹碰撞（见 [layout.md#坐标系与部署空间规则](layout.md#坐标系与部署空间规则)）。
 - **跨区传送语义**：两侧翼部署区从 `round: 2` 起开放。若移动起点与终点在同一区域（主部署区或同一侧翼）内，`travelling` 保持不变；只要跨区域到达任一侧翼（含从一侧翼跨至另一侧翼），即置 `travelling: true`，返回主部署区则清除 `travelling`。战斗结算清空所有 `travelling`。
 
 #### `release_contraption`
@@ -227,7 +227,7 @@ stock(R+1) = stock(R) + 本回合增援卡获得 + 本回合军官交付 + 回�
 
 - **部署期效果 vs 战斗释放**：
   - `field_recovery` 回收编队或建筑（`constructions`）并返还补给：编队转为恢复墓碑留在 `units`，同时将 `units[].equipments` 全部退回库存；
-  - `intensive_training`（`1100001`）须以非满级（< 9 级）且经验未满的本方编队为目标，将 `exp` 设为 `maximum/maximum`（详见 [rules/unit_experience.md](../../rules/unit_experience.md)）；
+  - `intensive_training`（`1100001`）须以非满级（< 9 级）且经验未满的本方编队为目标，将 `exp` 设为当前规则包中该单位对应等级的满槽值 `maximum/maximum`；
   - `redeployment`（`1000001`）赋予目标编队本回合移动权限；
   - 仅战斗技能的释放会在面板写入带 `order` 的 `release` 并投射至战斗 `layout`。
 
@@ -250,13 +250,13 @@ stock(R+1) = stock(R) + 本回合增援卡获得 + 本回合军官交付 + 回�
 - 序列只记录逻辑执行顺序，不保留时间戳；
 - `blue` 与 `red` 在同回合部署中互相保密、彼此独立，回放无法观测到双方的交叉时序，也不进行跨阵营交错合并。
 
-### 2. 原生回放的净决策折叠
+### 2. 外部回放导入的净决策折叠
 
-原生回放录入了玩家的思考与撤回历史，转换器在写入 `action` 前通过栈模型折叠为**净有效决策**：
+启用可选 `convert` 特性导入外部回放时，原始录像可能包含玩家的思考与撤回历史，转换器在写入 `action` 前通过栈模型折叠为**净有效决策**：
 
-- **撤回与重做（`Undo` / `Redo`）**：按回放动作压栈/弹栈，被撤回的决策从净序列中移除；
-- **取消战场技能释放（`CancelReleaseCommanderSkill`）**：仅按面板槽位 `SkillIndex` 匹配并作废最近一次尚未失效的释放；原释放与取消操作在栈中**保留占位**以保证 `Undo` 计步准确，最终仅输出未被作废的净决策。
-- **转换同步剥离的原生细节**：每回合固定唯一的 `FinishDeploy`；`BuyUnit` 未赋值的 `UIDX`（改由分配器推导）；批量 `MoveUnit` 拆分为单编队动作，且仅根据最终位置与旋转重构必要移动。
+- **撤回与重做（`Undo` / `Redo`）**：按动作压栈/弹栈，被撤回的决策从净序列中移除；
+- **取消战场技能释放**：仅按面板槽位匹配并作废最近一次尚未失效的释放；原释放与取消操作在栈中**保留占位**以保证撤回计步准确，最终仅输出未被作废的净决策。
+- **导入同步剥离的瞬态细节**：每回合固定唯一的部署完成标记；购买动作未赋值的临时索引（改由分配器推导）；批量移动拆分为单编队动作，且仅根据最终位置与旋转重构必要移动。
 
 ### 3. 标准 12 阶段规范化（`convert` 与 `format`）
 
@@ -293,16 +293,16 @@ stock(R+1) = stock(R) + 本回合增援卡获得 + 本回合军官交付 + 回�
 
 ## 排除字段
 
-| 原生字段 / 历史设计 | 排除原因 |
+| 排除的外部回放概念 | 排除原因 |
 | --- | --- |
-| `Time`, `LocalTime` | 决策序列只记录执行顺序，无规则读取时间 |
-| `PAD_Undo`, `PAD_Redo`, `PAD_CancelReleaseCommanderSkill` | 已由净决策折叠消去；格式明确只记录净决策而非推敲撤回历史 |
-| `PAD_FinishDeploy` | 每回合每阵营恒出现一次，不携带决策信息 |
-| `PAD_MoveUnit.positionRecord`, `rotateRecord`, `superDeployRecord` | 仅重申动作前的位置快照 |
-| `PAD_BuyUnit.UIDX` | 原生为未设置值；编队索引由状态分配器确定 |
-| 指向对象时的 `PAD_ReleaseCommanderSkill.Positions` | 仅代表玩家鼠标点击坐标，不决定任何状态 |
-| `PAD_ReleaseContraption.ExtraPosition` | 标准 1v1 装置均仅需单点坐标，原生字段恒为零点，不纳入文档格式 |
-| `PAD_ReleaseConstruction` | 区分于商店购买的**装置**（`contraptions`，如护盾、导弹、拦截器，由 `release_contraption` 放置），**建筑**（`constructions`，如城墙、炮台）在标准 1v1 赛制中开局由地图发牌给出、局内新增全部经由 `release_commander_skill` 触发，原生 `PAD_ReleaseConstruction` 不可达，故不单列第 15 种动作 |
+| 操作时间戳 | 决策序列只记录逻辑执行顺序，无规则读取墙上或部署时钟 |
+| 撤回、重做与取消技能释放记录 | 已由净决策折叠消去；格式明确只记录净决策而非推敲撤回历史 |
+| 回合结束部署标记 | 每回合每阵营恒出现一次，不携带决策信息 |
+| 移动动作携带的移动前位姿快照 | 仅重申动作前的位置与旋转快照 |
+| 购买动作自带的未赋值编队编号 | 编队索引由状态分配器 `next_index.unit` 确定 |
+| 指向单位或建筑技能时的点击坐标 | 仅代表指针点击位置，不决定任何状态 |
+| 装置部署的附加第二坐标 | 标准 1v1 装置均仅需单点坐标，不纳入文档格式 |
+| 商店直接建造建筑动作 | 区分于商店购买的**装置**（`contraptions`，如护盾、导弹、拦截器，由 `release_contraption` 放置），**建筑**（`constructions`，如城墙、炮台）在标准 1v1 赛制中开局由地图发牌给出、局内新增全部经由 `release_commander_skill` 触发，故不单列第 15 种动作 |
 
 ---
 
