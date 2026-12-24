@@ -63,12 +63,6 @@ impl std::fmt::Display for Unsettled {
     }
 }
 
-/// Commander skills that fill a formation's experience bar:
-/// Intensive Training.
-///
-/// A deployment skill whose release carries a target and no battle order.
-pub(crate) const TRAINING_SKILLS: [i32; 1] = [1_100_001];
-
 #[cfg(test)]
 pub(crate) const EXTRA_DEPLOYMENT_CARD: i32 = 10_004;
 /// How many purchases each of those two adds.

@@ -15,6 +15,9 @@ pub(crate) const OIL_TERRAIN_GRID_MASK: u32 = (1 << OIL_TERRAIN_GRID_SIZE) - 1;
 pub(crate) const LAYOUT_KIND: &str = "layout";
 pub(crate) const OIL_TERRAIN_POINT_COUNT: u32 = 7;
 
+/// The map a layout that names none is fought on, the Training Ground's.
+pub const DEFAULT_MAP_ID: i32 = 1021;
+
 /// How many fixed towers a side's building manager holds.
 ///
 /// A 1v1 side holds exactly this many fixed towers, which `docs/spec/document/state.md`

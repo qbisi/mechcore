@@ -604,7 +604,7 @@ fn checked_pair(
         for layout in [&mut embedded, &mut expected] {
             layout
                 .map_id
-                .get_or_insert(mechcore_document::layout_replay::DEFAULT_MAP_ID);
+                .get_or_insert(mechcore_document::layout::DEFAULT_MAP_ID);
         }
         if let Some(diff) = mechcore_document::diff::layout_differences(expected, embedded)?.first()
         {

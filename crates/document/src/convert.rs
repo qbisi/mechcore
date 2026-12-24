@@ -11,6 +11,7 @@
 
 use crate::catalog::{construction_type_from_id, contraption_type_from_id, unit_type_from_id};
 use crate::economy::{Economy, OpeningKind, RoundSupply};
+use crate::grbr::{GrbrStanding, retained_from_grbr_round};
 use crate::layout::{ContraptionPlacement, Experience, Position, StaticPlacement};
 use crate::r#match::{
     Action, Match, MatchSide, NextIndex, Offers, Opening, OpeningOffer, PanelSkill, SideState,
@@ -18,7 +19,6 @@ use crate::r#match::{
 };
 use crate::opening::{self, Stream};
 use crate::record::{self, ActionRecord, PlayerData, PlayerRoundRecord};
-use crate::{GrbrStanding, retained_from_grbr_round};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The version a replay's header names: the last component of the game

@@ -19,20 +19,23 @@
 
 use crate::catalog::NativeFormation;
 use crate::compile::{Placement, Plan, SidePlan};
-use crate::layout::{OilArea, Position, SHIELD_AIRDROP_SKILL, STICKY_OIL_BOMB_SKILL};
+use crate::layout::{
+    DEFAULT_MAP_ID, OilArea, Position, SHIELD_AIRDROP_SKILL, STICKY_OIL_BOMB_SKILL,
+};
 use std::fmt::Write as _;
 
-#[cfg(feature = "convert")]
 mod read;
-#[cfg(feature = "convert")]
 pub use read::read;
 
 /// Field Recovery's commander skill, which recovers one of the side's own
 /// objects during the deployment.
 const FIELD_RECOVERY_SKILL: i32 = 900_001;
 
-/// The map a layout that names none is fought on, the Training Ground's.
-pub const DEFAULT_MAP_ID: i32 = 1021;
+/// Commander skills that fill a formation's experience bar:
+/// Intensive Training.
+///
+/// A deployment skill whose release carries a target and no battle order.
+const TRAINING_SKILLS: [i32; 1] = [1_100_001];
 
 /// Writes `plan` as a replay whose round `plan.round` is the layout's fight.
 ///
@@ -476,11 +479,7 @@ fn write_battle_skill_panel(
     // Auxiliary deployment slots follow the fight's slots and recovery, so
     // none of their indices changes. Each training target gets its own slot.
     for _ in &deployment.trained {
-        slots.push((
-            crate::transition::TRAINING_SKILLS[0],
-            false,
-            String::from("<rangeItems />"),
-        ));
+        slots.push((TRAINING_SKILLS[0], false, String::from("<rangeItems />")));
     }
     if slots.is_empty() {
         xml.push_str("<commanderSkills />");
@@ -522,7 +521,7 @@ pub(crate) fn oil_range_data(area: &OilArea, sign: i32) -> String {
             None => grids.push_str("<int>0</int>"),
             Some(rows) => {
                 let rows = if sign < 0 {
-                    crate::grbr::rotate_oil_grid_rows(rows)
+                    crate::skill_effects::rotate_oil_grid_rows(rows)
                 } else {
                     rows.clone()
                 };
@@ -1180,7 +1179,6 @@ mod tests {
 
     fn plan(layout: &serde_json::Value) -> Plan {
         let plan = compile(layout).unwrap();
-        #[cfg(feature = "convert")]
         if let Ok(replay) = layout_replay(&plan, crate::game_build()) {
             let restored = read(&replay, plan.round).unwrap();
             let restored = crate::compile_layout(restored).unwrap();
@@ -1211,7 +1209,6 @@ mod tests {
         let xml = embedded_xml(&replay);
         assert!(xml.contains("<Position><x>-100</x><y>-100</y></Position>"));
         assert!(xml.contains("<position><x>100</x><y>-100</y></position>"));
-        #[cfg(feature = "convert")]
         assert_eq!(
             read(&replay, 7).unwrap().blue.units[0].record_position,
             Some(Position { x: -100, y: -100 })
@@ -1255,7 +1252,6 @@ mod tests {
                     let replay = layout_replay(&compiled, crate::game_build()).unwrap();
                     let xml = embedded_xml(&replay);
                     assert!(xml.contains(&format!("<rotateRecord>{}</rotateRecord>", !rotated)));
-                    #[cfg(feature = "convert")]
                     {
                         let restored = read(&replay, 7).unwrap().normalized();
                         let expected: crate::Layout =
@@ -1298,19 +1294,13 @@ mod tests {
         value["red"]["units"][0]["recordRotated"] = json!(false);
         let compiled = plan(&value);
         let replay = layout_replay(&compiled, crate::game_build()).unwrap();
-        #[cfg(feature = "convert")]
-        {
-            let expected: crate::Layout = serde_json::from_value(value).unwrap();
-            assert_eq!(
-                read(&replay, 9).unwrap().normalized(),
-                expected.normalized()
-            );
-        }
-        #[cfg(not(feature = "convert"))]
-        assert!(embedded_xml(&replay).contains("<rotateRecord>false</rotateRecord>"));
+        let expected: crate::Layout = serde_json::from_value(value).unwrap();
+        assert_eq!(
+            read(&replay, 9).unwrap().normalized(),
+            expected.normalized()
+        );
     }
 
-    #[cfg(feature = "convert")]
     #[test]
     fn extraction_refuses_placeholder_rounds_and_noncanonical_native_fields() {
         let mut layout = rhino_mirror();
@@ -1349,16 +1339,7 @@ mod tests {
     }
 
     fn embedded_xml(replay: &[u8]) -> &str {
-        let start = replay
-            .windows(3)
-            .position(|window| window == b"\xef\xbb\xbf")
-            .unwrap();
-        let end = replay
-            .windows(15)
-            .position(|window| window == b"</BattleRecord>")
-            .unwrap()
-            + 15;
-        std::str::from_utf8(&replay[start + 3..end]).unwrap()
+        crate::record::embedded_xml(replay).unwrap()
     }
 
     #[test]
@@ -1612,7 +1593,6 @@ mod tests {
                 "<positionRecord><x>{}</x><y>{}</y></positionRecord>",
                 record.x, record.y
             )));
-            #[cfg(feature = "convert")]
             assert_eq!(
                 read(&replay, 3).unwrap().blue.units[0].record_position,
                 Some(record)

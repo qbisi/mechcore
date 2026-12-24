@@ -115,6 +115,13 @@ jobs:
       - name: Lints
         run: cargo clippy --workspace --all-targets -- -D warnings
 
+      - name: Feature matrix
+        run: |
+          cargo check -p mechcore-document --no-default-features
+          cargo check -p mechcore-mcfr --no-default-features
+          cargo check -p mechcore-engine --no-default-features
+          cargo check -p mechcore-engine --no-default-features --features archive,parallel,convert
+
       - name: Tests
         run: cargo test --workspace
 
