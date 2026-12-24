@@ -26,18 +26,18 @@ use crate::{
     TerrainOrigin, TerrainType, WorldSnapshot,
 };
 use mechcore_document::{
-    BattleSkillEntry, CompiledCatalog, Fight, FightHash, FightKind, FightOutcome,
-    InterceptorOutcome, Layout, MissileOutcome, OilOutcome, OutcomeSide, ShieldOutcome,
-    ShieldSource, Source, Standing, UnitOutcome, reactor_damage,
+    CompiledCatalog, Fight, FightHash, FightKind, FightOutcome, InterceptorOutcome, Layout,
+    MissileOutcome, OilOutcome, OutcomeSide, ShieldOutcome, ShieldSource, Source, UnitOutcome,
+    reactor_damage,
 };
 
 use crate::{
     Error,
     outcome_stats::{ExpandedContext, OilOutcomeMap, build_expanded_outcome},
-    scene::{self, FIRST_TICK, Side},
+    scene::{self, ContraptionRole, FIRST_TICK, Side},
 };
 
-/// `FPoint`'s one, the recording's fixed point.
+/// Q32.32 fixed-point unit (`1.0`).
 const ONE: i64 = 1 << 32;
 
 /// A recording read for what its fight decided.
@@ -369,7 +369,7 @@ fn read_parts(
             core_damage: damage[side.seat()],
             exp: experience(catalog, &layout, side, &scene, &mut unresolved_here),
             contraptions: contraptions(&layout, side, settlement),
-            battle_skills: battle_skills(&layout, side, &scene, &mut unresolved_here),
+            battle_skills: battle_skills(catalog, &layout, side, &scene, &mut unresolved_here),
         };
         (reading, unresolved_here)
     });
@@ -440,10 +440,10 @@ impl Reading {
             let bundle = self
                 .expanded
                 .ok_or_else(|| Error::internal("expanded reading missing ExpandedBundle"))?;
-            let (blue_exps, blue_oils) = side_exp_and_oils(&blue, &blue_reading)?;
-            let (red_exps, red_oils) = side_exp_and_oils(&red, &red_reading)?;
-            let blue_side = outcome_side(&blue, blue_reading)?;
-            let red_side = outcome_side(&red, red_reading)?;
+            let (blue_exps, blue_oils) = side_exp_and_oils(&self.catalog, &blue, &blue_reading)?;
+            let (red_exps, red_oils) = side_exp_and_oils(&self.catalog, &red, &red_reading)?;
+            let blue_side = outcome_side(&self.catalog, &blue, blue_reading)?;
+            let red_side = outcome_side(&self.catalog, &red, red_reading)?;
             let layout_for_ctx = Layout {
                 kind: mechcore_document::DocumentKind::Layout,
                 game_build: game_build.clone(),
@@ -473,8 +473,8 @@ impl Reading {
             )?
         } else {
             FightOutcome {
-                blue: outcome_side(&blue, blue_reading)?,
-                red: outcome_side(&red, red_reading)?,
+                blue: outcome_side(&self.catalog, &blue, blue_reading)?,
+                red: outcome_side(&self.catalog, &red, red_reading)?,
             }
         };
         let fight = Fight {
@@ -503,6 +503,7 @@ impl Reading {
 }
 
 fn side_exp_and_oils(
+    catalog: &CompiledCatalog,
     side: &mechcore_document::Side,
     read: &SideReading,
 ) -> Result<(Vec<i32>, OilOutcomeMap), Error> {
@@ -520,9 +521,7 @@ fn side_exp_and_oils(
         .zip(&read.battle_skills)
     {
         let (retained, grid_rows) = outcome.as_ref().ok_or_else(answered)?;
-        if let BattleSkillEntry::Release(release) = entry
-            && release.type_name == "sticky_oil_bomb"
-        {
+        if scene::is_oil_release_entry(catalog, entry) {
             oils.insert(ordinal, (*retained, grid_rows.clone()));
         }
     }
@@ -530,7 +529,11 @@ fn side_exp_and_oils(
 }
 
 /// Builds one side's `OutcomeSide` from the layout side and recorded readings.
-fn outcome_side(side: &mechcore_document::Side, read: SideReading) -> Result<OutcomeSide, Error> {
+fn outcome_side(
+    catalog: &CompiledCatalog,
+    side: &mechcore_document::Side,
+    read: SideReading,
+) -> Result<OutcomeSide, Error> {
     let answered = || Error::internal("a result was left unanswered with nothing unresolved");
     let core_damage = read.core_damage.ok_or_else(answered)?;
     let core_damage = i32::try_from(core_damage)
@@ -555,27 +558,28 @@ fn outcome_side(side: &mechcore_document::Side, read: SideReading) -> Result<Out
     for (contraption, retained) in side.contraptions.iter().zip(read.contraptions) {
         let retained = retained.ok_or_else(answered)?;
         if !retained {
-            match contraption.type_name.as_str() {
-                "shield" => shields.push(ShieldOutcome {
+            match scene::contraption_role(catalog, &contraption.type_name) {
+                Some(ContraptionRole::Shield) => shields.push(ShieldOutcome {
                     source: ShieldSource::Contraption,
                     index: Some(contraption.index),
                     ordinal: None,
                     retained: false,
                     stats: None,
                 }),
-                "interceptor" => interceptors.push(InterceptorOutcome {
+                Some(ContraptionRole::Interceptor) => interceptors.push(InterceptorOutcome {
                     index: contraption.index,
                     retained: false,
                     stats: None,
                 }),
-                "missile" => missiles.push(MissileOutcome {
+                Some(ContraptionRole::Missile) => missiles.push(MissileOutcome {
                     index: contraption.index,
                     retained: false,
                     stats: None,
                 }),
-                other => {
+                None => {
                     return Err(Error::internal(format!(
-                        "unsupported contraption type {other:?} in outcome"
+                        "unsupported contraption type {:?} in outcome",
+                        contraption.type_name
                     )));
                 }
             }
@@ -590,12 +594,7 @@ fn outcome_side(side: &mechcore_document::Side, read: SideReading) -> Result<Out
         .zip(read.battle_skills)
     {
         let (retained, grid_rows) = outcome.ok_or_else(answered)?;
-        let is_shield = matches!(entry, BattleSkillEntry::Standing(Standing::Shield { .. }))
-            || matches!(
-                entry,
-                BattleSkillEntry::Release(release) if release.type_name == "shield_airdrop"
-            );
-        if is_shield {
+        if scene::is_shield_battle_skill_entry(catalog, entry) {
             if !retained {
                 shields.push(ShieldOutcome {
                     source: ShieldSource::BattleSkill,
@@ -607,9 +606,7 @@ fn outcome_side(side: &mechcore_document::Side, read: SideReading) -> Result<Out
             }
             continue;
         }
-        if let BattleSkillEntry::Release(release) = entry
-            && release.type_name == "sticky_oil_bomb"
-        {
+        if scene::is_oil_release_entry(catalog, entry) {
             oils.push(OilOutcome {
                 ordinal,
                 grid_rows,
@@ -843,6 +840,7 @@ fn stands(ended: &WorldSnapshot, shield: u64) -> bool {
 /// Identify each standing object by its layout ordinal, including repeated
 /// releases at exactly the same point.
 fn battle_skills(
+    catalog: &CompiledCatalog,
     layout: &Layout,
     side: Side,
     scene: &Scene,
@@ -854,23 +852,21 @@ fn battle_skills(
         .iter()
         .enumerate()
         .map(|(at, entry)| {
-            let answer = match entry_name(entry) {
-                "shield_airdrop" => {
-                    let retained = skill_shield(ids, team(side), at)
-                        .is_some_and(|s| stands(scene.ended, s.shield_id));
-                    Ok((retained, BTreeMap::new()))
-                }
-                "sticky_oil_bomb" if matches!(entry, BattleSkillEntry::Release(_)) => {
-                    oil(scene, side, at)
-                }
-                _ => Ok((true, BTreeMap::new())),
+            let answer = if scene::is_shield_battle_skill_entry(catalog, entry) {
+                let retained = skill_shield(ids, team(side), at)
+                    .is_some_and(|s| stands(scene.ended, s.shield_id));
+                Ok((retained, BTreeMap::new()))
+            } else if scene::is_oil_release_entry(catalog, entry) {
+                oil(scene, side, at)
+            } else {
+                Ok((true, BTreeMap::new()))
             };
             answer
                 .map_err(|reason| {
                     unresolved.push(format!(
                         "{} battle_skills[{at}] ({}): {reason}",
                         side.name(),
-                        entry_name(entry)
+                        scene::battle_skill_label(catalog, entry)
                     ));
                 })
                 .ok()
@@ -901,14 +897,6 @@ pub(crate) fn skill_shield(
                 _ => false,
             }
     })
-}
-
-fn entry_name(entry: &BattleSkillEntry) -> &str {
-    match entry {
-        BattleSkillEntry::Release(release) => &release.type_name,
-        BattleSkillEntry::Standing(Standing::Shield { .. }) => "shield_airdrop",
-        BattleSkillEntry::Standing(Standing::Oil(_)) => "sticky_oil_bomb",
-    }
 }
 
 fn oil(scene: &Scene, side: Side, ordinal: usize) -> Result<BattleSkillOutcomeReading, String> {

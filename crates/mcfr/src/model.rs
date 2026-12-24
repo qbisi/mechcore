@@ -75,12 +75,12 @@ pub struct Settlement {
     pub teams: Vec<TeamSettlement>,
 }
 
-/// `FightResultController.CalculateScore(team, true)`, after exit cleanup.
+/// One team's settled post-fight score and retained contraptions after round exit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct TeamSettlement {
-    /// Native `FightReport.Contraptions` deployment indices, strictly ascending.
+    /// Retained contraption deployment indices, strictly ascending.
     pub retained_contraptions: Vec<i32>,
     pub score: i32,
     pub team_id: u32,
@@ -227,17 +227,16 @@ pub struct WorldSnapshot {
     pub terrains: Vec<TerrainState>,
 }
 
-/// A formation's experience, `MechTeam`'s own: what `ExpSystem` hands it for
-/// kills during the fight, and the bar it stops at.
+/// A formation's accumulated combat experience and level-up cap.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct FormationState {
-    /// `MechTeam.expFloat`, `FPoint` raw. A formation that has never gained
-    /// any holds -1.0, the build's reset value.
+    /// Accumulated experience in raw Q32.32 fixed point. A formation that has
+    /// never gained experience holds `-1.0` (`-(1 << 32)`), the initial sentinel.
     pub experience: i64,
     pub formation_id: u64,
-    /// `MechTeam.maxExpFloat`, `FPoint` raw: the full bar, where gains stop.
+    /// Full experience bar in raw Q32.32 fixed point, where gains cap.
     pub max_experience: i64,
     pub team_id: u32,
 }
@@ -256,8 +255,7 @@ pub enum RebirthAction {
     Rebirthing,
 }
 
-/// A unit dead and waiting to be reborn: a `RebirthTask` of
-/// `DeadRebirthController.rebirthTasks`.
+/// A dead unit queued for in-fight rebirth.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -266,45 +264,41 @@ pub struct RebirthState {
     pub duration: i32,
     pub elapsed: i32,
     pub follow_target: Option<u64>,
-    /// `RebirthTask.GetPosAndRotation`: where the unit will stand again. A
-    /// unit reborn where it fell answers where it fell; one that follows an
-    /// ally answers where its pilot is.
+    /// Where the unit will revive: where it fell for a stationary rebirth, or
+    /// its followed ally's position when following.
     pub position: QVec3,
     pub team_id: u32,
     pub unit_id: u64,
 }
 
-/// Whose counters a row of the build's damage statistics is.
+/// Which entity class a damage statistics row aggregates over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum RecorderKind {
-    /// A formation, `MechTeam`: every unit of it counts together.
+    /// A deployed formation: every unit in it counts together.
     Formation,
-    /// A construction group, `FightConstructionCombination`, or a
-    /// construction outside one.
+    /// A construction group or standalone construction.
     Construction,
     /// A unit with no formation, which counts alone: a summon, or a
     /// mind-controlled unit while it serves the other side.
     Unit,
 }
 
-/// One entry of `BattleStatisticManager`'s current round, as the build keeps
-/// it inside the logic tick: what a formation or construction group dealt,
-/// killed and took in this fight.
+/// One combat statistics entry for the current round: what a formation,
+/// construction group, or ungrouped unit dealt, killed, and took in this fight.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct DamageStatistics {
-    /// `DamageMax`: the sum of each hit's damage after every mitigation, before
-    /// it is held to what the target had left.
+    /// Total post-mitigation damage dealt, before clamping to target remaining life.
     pub damage: i32,
-    /// `DamageReal`: the life, or personal shield energy, the hits took.
+    /// Actual life or personal shield energy removed by hits.
     pub damage_real: i32,
-    /// `DamageTaken`: what the recorder's own members were hit for, raised
-    /// by what increases damage taken and before anything reduces it.
+    /// Incoming damage against the recorder's own members, after damage
+    /// amplification and before damage reductions.
     pub damage_taken: i32,
-    /// `KillCount`: hits after which their target was no longer alive.
+    /// Hits after which their target was no longer alive.
     pub kills: i32,
     pub recorder: RecorderKind,
     /// The formation's `formation_id`; for a construction group, the lowest
@@ -821,8 +815,7 @@ pub enum MotionState {
     Moving,
     Attacking,
     Stopped,
-    /// Between two states while a move ability runs: `MotionFSM` holds its
-    /// `TransitionState` until the ability hands it the next one.
+    /// Between two motion states while a movement ability executes.
     Transitioning,
 }
 
@@ -842,12 +835,12 @@ pub enum Visibility {
 pub struct LiveUnitState {
     pub active: bool,
     pub body_rotation: i64,
-    /// Every buff in the unit's `BuffManager.buffs`, in the build's order.
+    /// Active buffs on this unit, in runtime application order.
     #[serde(default)]
     pub buffs: Vec<BuffState>,
     pub collision_radius: i64,
-    /// The unit's entry in `TeamTranslationSystem.translatingDatas` while a
-    /// control beam is turning it, and null while none is.
+    /// Active team-conversion progress while a control beam is turning this
+    /// unit, or null while none is active.
     #[serde(default)]
     pub control: Option<ControlState>,
     pub domain: Domain,
@@ -856,32 +849,30 @@ pub struct LiveUnitState {
     pub life: GaugeI32,
     pub mech_lock_target: Option<ObjectRef>,
     pub motion_state: MotionState,
-    /// `FightMech.GetMoveSpeed()`, Q32.32 raw: the speed the fight moves the
-    /// unit at, after every correction on it.
+    /// Effective movement speed in raw Q32.32 after all active modifiers.
     pub move_speed: i64,
     pub original_team_id: u32,
     pub personal_shield: PersonalShieldState,
     pub position: QVec3,
-    /// Unit-owned production lines, sorted by native support source id.
+    /// Unit-owned production lines, sorted by support source id.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub production_lines: Vec<ProductionLineState>,
-    /// `FightMech.rebirthCount`: how many times the unit has been reborn in
-    /// this fight. Left out while it is 0, as it is for nearly every unit.
+    /// Number of times this unit has been reborn in this fight. Omitted while
+    /// zero.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub rebirth_count: u32,
-    /// `SiegeModeEffectSystem.siegeModeOwnerDurations` while this unit is
-    /// in `activeMeches`, Q32.32 seconds; absent outside its trench.
+    /// Elapsed siege-mode duration in raw Q32.32 seconds while entrenched;
+    /// absent when not entrenched.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub siege_elapsed: Option<i64>,
-    /// Every skill `FightMech.GetSkills()` holds, strictly ascending by slot.
+    /// Skills held by this unit, strictly ascending by slot.
     #[serde(default)]
     pub skills: Vec<SkillState>,
     pub targetable: bool,
     pub team_id: u32,
-    /// The rotation of the unit's turret, `FightMech.mechBody`'s
-    /// `FightTransform`: what a unit with a body turns toward its attack
-    /// target and measures its attack angle from, while `body_rotation`
-    /// keeps the chassis. Null for a unit without a body.
+    /// Turret yaw in raw Q32.32 degrees for units with a separate turret body
+    /// that turns toward the attack target while `body_rotation` tracks the
+    /// chassis; null for units without an independent turret.
     pub turret_rotation: Option<i64>,
     pub unit_id: u64,
     pub unit_type_id: u32,
@@ -889,43 +880,42 @@ pub struct LiveUnitState {
     pub visibility: Visibility,
 }
 
-/// The carried clock of a unit-owned `SupportUnitCreator`.
+/// Carried production timer for one unit-owned spawn source.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ProductionLineState {
-    /// `SupportUnitCreator.intervalTimeCounter`, logical updates.
+    /// Elapsed logical ticks since the previous spawn.
     pub interval_time_counter: i32,
-    /// `SupportUnitData.GetID()`.
+    /// Pack-defined support production source identifier.
     pub source_id: i32,
 }
 
-/// A unit a control beam is turning: a `TranslationData`.
+/// Active team-conversion state while control beams are turning a unit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ControlState {
-    /// `TranslationData.progress`: the power its beams' hits have added. The
-    /// unit changes side once it reaches the unit's life.
+    /// Accumulated conversion progress. The unit switches teams once this
+    /// reaches its remaining life.
     pub progress: i32,
-    /// The owners of the skills in `TranslationData.sources`, in the order
-    /// the build keeps them: the unit goes to the first one's side.
+    /// Attackers currently channelling conversion beams, in acquisition order;
+    /// the unit joins the first source's side on completion.
     pub sources: Vec<ObjectRef>,
 }
 
-/// One skill of a unit: a `FightSkill` its `GetSkills()` holds.
+/// One skill slot owned by a unit.
 ///
-/// A grouped unit's skills are the group's slots, and a unit with an extra
-/// weapon holds the extra skill's slots after its main skill's.
+/// Grouped skills occupy consecutive slots, and extra-weapon skills follow the
+/// main skill's slots.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct SkillState {
-    /// What the skill holds while `FightSkill.IsEnable()`, and null while a
-    /// buff has switched it off: a switched-off skill keeps its slot and
-    /// nothing else of it is read.
+    /// Skill runtime state while enabled, or null while disabled by an effect.
+    /// A disabled skill retains its slot index with no active fields.
     pub enabled: Option<EnabledSkill>,
-    /// The skill's index in `GetSkills()`.
+    /// Zero-based slot index in the owner's skill list.
     pub skill_slot: u16,
 }
 
@@ -934,66 +924,64 @@ pub struct SkillState {
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct EnabledSkill {
-    /// `FightSkill.GetAttackCount()`: the blows started since the skill
-    /// entered its attack state, less one.
+    /// Attacks started since entering the attack state, minus one.
     pub attack_count: i32,
-    /// `FightSkill.GetNormalDamage(0)`.
+    /// Effective base normal damage after modifiers.
     pub attack_damage: i32,
-    /// The `SkillAttackController` phase, null while no blow is under way.
+    /// Active attack sub-phase, or null when no attack is in progress.
     pub attack_phase: Option<AttackPhase>,
-    /// `FightSkill.GetAttackRange()`, Q32.32 raw.
+    /// Effective attack range in raw Q32.32.
     pub attack_range: i64,
-    /// `FightSkill.GetAttackTarget()`: what the skill's weapons fire at.
+    /// Current target that the skill's weapons fire at.
     pub attack_target: Option<ObjectRef>,
-    /// `FightSkill.attackTime`, logic ticks.
+    /// Elapsed attack clock in logic ticks.
     pub attack_time: i32,
-    /// `FightSkill.GetCurrentAttackInterval()`: the interval this cycle was
-    /// scheduled with, stagger included, in logic ticks.
+    /// Scheduled interval for the current attack cycle (including stagger), in
+    /// logic ticks.
     pub current_attack_interval: i32,
-    /// `FightSkill.lockTarget`.
+    /// Primary locked target for the skill.
     pub lock_target: Option<ObjectRef>,
-    /// `SkillAttackController.performCount`: the blows whose cycle has run
-    /// out, backswing and all, since the skill entered its attack state.
+    /// Attacks whose full cycle (including backswing) has completed since
+    /// entering the attack state.
     pub perform_count: i32,
-    /// `FightSkill.GetSplashRange()`, Q32.32 raw: 0 for a skill that does not
-    /// splash.
+    /// Effective splash radius in raw Q32.32, or `0` for non-splash skills.
     pub splash_range: i64,
-    /// The `SkillStateController` state.
+    /// Current state-machine state of the skill.
     pub state: SkillMachineState,
     /// The skill's weapons, strictly ascending by index.
     #[serde(default)]
     pub weapons: Vec<WeaponState>,
 }
 
-/// A `SkillStateController` state, by its class.
+/// Finite state of a skill's execution state machine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum SkillMachineState {
-    /// `SkillIdleState`.
+    /// Waiting without an active target engagement.
     Idle,
-    /// `SkillPrepareState`.
+    /// Preparing / aiming before entering attack execution.
     Prepare,
-    /// `SkillAttackState`.
+    /// Actively executing attacks.
     Attack,
-    /// `SkillCoolingState`.
+    /// Post-attack cooldown period.
     Cooling,
-    /// `SkillReloadingState`.
+    /// Reloading ammunition / burst capacity.
     Reloading,
-    /// `SkillLockState`.
+    /// Locked out of firing.
     Lock,
 }
 
-/// A `SkillAttackController` phase, by its controller.
+/// Sub-phase within an active attack cycle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum AttackPhase {
-    /// `attackWaitBeforeController`: the wait for the attack point.
+    /// Wind-up wait before the attack point.
     Before,
-    /// `attackingController`: the blow being released.
+    /// Active release / firing window.
     Attacking,
-    /// `attackWaitAfterController`: the backswing.
+    /// Post-fire backswing recovery.
     After,
 }
 
@@ -1002,10 +990,10 @@ pub enum AttackPhase {
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct WeaponState {
-    /// The weapon's `FightTransform`, null for a weapon without one.
+    /// Weapon transform pose, or null for weapons without an independent pose.
     #[serde(default)]
     pub pose: Option<QPose>,
-    /// `WeaponData.get_Index()`.
+    /// Zero-based weapon index within the skill.
     pub weapon_index: i32,
 }
 
@@ -1018,18 +1006,18 @@ pub struct PersonalShieldState {
     pub energy: GaugeI32,
 }
 
-/// What a buff's numbers come from: `Buff.data`.
+/// Catalog table that supplies a buff's modifier parameters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum BuffDataKind {
-    /// A `BuffData` row, by its `id`.
+    /// A buff table entry, identified by its pack-defined id.
     Buff,
-    /// A technology instance used as buff data, by its id.
+    /// A technology entry applied as a buff, identified by its id.
     Technology,
 }
 
-/// `Buff.data`: the row, or the technology, whose numbers the buff writes.
+/// Reference to the buff or technology table entry defining a buff's parameters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -1038,27 +1026,25 @@ pub struct BuffDataRef {
     pub kind: BuffDataKind,
 }
 
-/// One `Buff` a unit holds: what it carries from tick to tick.
+/// One active buff carried by a unit from tick to tick.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct BuffState {
     pub data: BuffDataRef,
-    /// `Buff.maxDurationtime`: ticks it runs for in all, lengthened by each
-    /// reset.
+    /// Total duration in ticks, extended on refresh.
     pub duration: i32,
-    /// `Buff.durationTime`: ticks run since it was written or last reset.
+    /// Elapsed ticks since application or last reset.
     pub elapsed: i32,
-    /// `Buff.source`: the unit or building it counts as from, null for one
-    /// no object wrote.
+    /// Source unit or building credited with applying the buff, or null when
+    /// applied without an actor source.
     #[serde(default)]
     pub source: Option<ObjectRef>,
-    /// `Buff.sourceTeamController`: the side it is from.
+    /// Team that originated the buff.
     pub source_team: u32,
-    /// `IBEC_AdditiveEffectBuff.additiveStack`, 0 for a buff that does not
-    /// stack.
+    /// Current additive stack count, or `0` for non-stacking buffs.
     pub stacks: i32,
-    /// `Buff.stepTime`: its periodic clock.
+    /// Periodic effect step clock in ticks.
     pub step: i32,
 }
 
@@ -1069,9 +1055,8 @@ pub struct ProjectileState {
     pub cached_target_position: QVec3,
     pub cached_target_radius: i64,
     pub life: GaugeI32,
-    /// `FightProjectile.moveRange`, Q32.32 raw: the reach it was given as it
-    /// was made, which a projectile locking its target must stay within of
-    /// its owner to land.
+    /// Maximum travel reach in raw Q32.32 assigned on launch, within which a
+    /// target-locking projectile must remain relative to its owner to land.
     pub move_range: i64,
     #[serde(default)]
     pub owner: Option<ObjectRef>,
@@ -1104,22 +1089,20 @@ pub struct BuildingState {
     pub collision_enabled: bool,
     pub life: GaugeI32,
     pub position: QVec3,
-    /// The main skill of a construction that searches for targets
-    /// (`ConstructionData.IsEnableSearchTarget`): its lock and its weapons'
-    /// facing. Left out for every other building, a tower or a wall.
+    /// Main skill state of a target-searching construction: its lock target and
+    /// weapon facings. Omitted for non-searching buildings such as towers or walls.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skill: Option<BuildingSkill>,
     pub targetable: bool,
     pub team_id: u32,
 }
 
-/// What a recording holds of a searching construction's main skill.
+/// Recorded main skill state of a target-searching construction.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct BuildingSkill {
-    /// `FightSkill.lockTarget`: what the skill holds as its target, null
-    /// while it holds none.
+    /// Current locked target of the skill, or null when unlocked.
     pub lock_target: Option<ObjectRef>,
     /// Each of the skill's weapons, strictly ascending by index.
     pub weapons: Vec<BuildingWeapon>,
@@ -1130,10 +1113,10 @@ pub struct BuildingSkill {
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct BuildingWeapon {
-    /// The weapon's `FightTransform` rotation, Q32.32 degrees raw, which the
-    /// skill turns towards its lock and measures its attack angle from.
+    /// Weapon facing in raw Q32.32 degrees, turned toward the locked target and
+    /// used for attack-angle checks.
     pub rotation: i64,
-    /// `WeaponData.get_Index()`.
+    /// Zero-based weapon index within the skill.
     pub weapon_index: i32,
 }
 
@@ -1195,29 +1178,26 @@ pub enum TerrainRemovedReason {
     Unknown,
 }
 
-/// Why a buff left the actor it was on: the caller of
-/// `BuffManager.RemoveBuff(Buff)`, the one method a buff leaves through.
+/// Reason a buff was removed from its actor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum BuffRemovedReason {
-    /// Its time ran out, in `BuffManager.Update`.
+    /// Duration elapsed during normal tick updates.
     Expired,
-    /// A skill or a technology took it off by its data,
-    /// `RemoveBuff(IBuffData)`.
+    /// Explicitly stripped by a skill, technology, or cleansing effect.
     Removed,
-    /// Its actor changed side, `RemoveBuffEffect`.
+    /// Stripped when the actor changed teams.
     TeamChanged,
-    /// Its actor's technologies were disabled,
-    /// `ClearSelfResourceBuffByDisableTech`.
+    /// Stripped when the actor's technologies were disabled.
     TechnologyDisabled,
-    /// Its actor was torn down, `Clear`.
+    /// Cleared during actor teardown.
     Cleared,
     Unknown,
 }
 
-/// The carried shield controller's state while its battlefield shield is
-/// inactive. EMP restoration reads the energy saved by `Disable`.
+/// Carried shield controller state while its battlefield shield is inactive.
+/// Re-enabling after EMP restores the saved energy record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -1382,9 +1362,9 @@ pub enum EventPayload {
     },
     Damage {
         amount: i32,
-        /// The index in the source's `GetSkills()` of the skill that dealt
-        /// it; null for damage no skill deals, such as a death explosion, a
-        /// commander skill, an air drop or ground fire.
+        /// Zero-based slot index of the source skill that dealt the damage, or
+        /// null for non-skill damage such as death explosions, commander
+        /// skills, airdrops, or ground fire.
         #[serde(default)]
         skill_slot: Option<u16>,
     },
@@ -1427,8 +1407,9 @@ pub enum EventPayload {
     Healing {
         amount: i32,
     },
-    /// A buff put on, or put on again, the target. `buff_id` is its data's
-    /// `GetID()`; `duration` is the ticks left on it once applied.
+    /// A buff applied or refreshed on the target. `buff_id` identifies its
+    /// pack-defined buff or technology entry, and `duration` is the remaining
+    /// tick count once applied.
     BuffApplied {
         buff_id: u32,
         duration: i32,

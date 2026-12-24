@@ -13,13 +13,12 @@ use mechcore_document::{
     BattleSkillEntry, CompiledCatalog, ConstructionOutcome, FightOutcome, InterceptorOutcome,
     InterceptorOutcomeStats, Layout, MissileOutcome, MissileOutcomeStats, MissileStatus,
     MissileTarget, OilOutcome, OutcomeSide, ShieldOutcome, ShieldOutcomeStats, ShieldSource,
-    Standing, SummonOutcome, TowerName, TowerOutcome, UnitOutcome, UnitOutcomeStats,
-    reactor_damage,
+    SummonOutcome, TowerName, TowerOutcome, UnitOutcome, UnitOutcomeStats, reactor_damage,
 };
 
 use crate::{
     Error,
-    scene::{self, Side},
+    scene::{self, ContraptionRole, Side},
 };
 
 pub(crate) type OilOutcomeMap = BTreeMap<usize, (bool, BTreeMap<u32, Vec<u32>>)>;
@@ -191,11 +190,8 @@ fn classify_buildings(ctx: &ExpandedContext<'_>) -> Result<BTreeMap<u64, Buildin
         let owner = match b.kind {
             BuildingKind::Tower => BuildingOwner::Tower(
                 side,
-                match b.name.as_str() {
-                    "energy_tower" => TowerName::EnergyTower,
-                    "research_center" => TowerName::ResearchCenter,
-                    _ => return Err(Error::invalid(format!("unknown tower {}", b.name))),
-                },
+                scene::tower_name(ctx.catalog, &b.name)
+                    .ok_or_else(|| Error::invalid(format!("unknown tower {}", b.name)))?,
             ),
             BuildingKind::Construction {
                 construction_index, ..
@@ -748,11 +744,9 @@ fn collect_contraption_shields(
 ) -> Result<Vec<ShieldOutcome>, Error> {
     let team = team_of(side);
     let mut out = Vec::new();
-    for contraption in side_layout
-        .contraptions
-        .iter()
-        .filter(|c| c.type_name == "shield")
-    {
+    for contraption in side_layout.contraptions.iter().filter(|c| {
+        scene::contraption_role(ctx.catalog, &c.type_name) == Some(ContraptionRole::Shield)
+    }) {
         let identity = ctx
             .identities
             .shields
@@ -791,10 +785,8 @@ fn collect_battle_skill_shields(
     let team = team_of(side);
     let mut out = Vec::new();
     for (ordinal, entry) in side_layout.battle_skills.iter().enumerate() {
-        match entry {
-            BattleSkillEntry::Standing(Standing::Shield { .. }) => {}
-            BattleSkillEntry::Release(r) if r.type_name == "shield_airdrop" => {}
-            _ => continue,
+        if !scene::is_shield_battle_skill_entry(ctx.catalog, entry) {
+            continue;
         }
         let (retained, energy, max_energy, destroyed_tick) =
             crate::outcome::skill_shield(ctx.identities, team, ordinal)
@@ -826,11 +818,9 @@ fn build_interceptors(
 ) -> Result<Vec<InterceptorOutcome>, Error> {
     let retained_list = &ctx.settlement.teams[side.seat()].retained_contraptions;
     let mut out = Vec::new();
-    for c in side_layout
-        .contraptions
-        .iter()
-        .filter(|c| c.type_name == "interceptor")
-    {
+    for c in side_layout.contraptions.iter().filter(|c| {
+        scene::contraption_role(ctx.catalog, &c.type_name) == Some(ContraptionRole::Interceptor)
+    }) {
         let bid = building_owners
             .iter()
             .find_map(|(&bid, owner)| {
@@ -960,11 +950,9 @@ fn build_missiles(
 
     let mut out = Vec::new();
 
-    for c in side_layout
-        .contraptions
-        .iter()
-        .filter(|c| c.type_name == "missile")
-    {
+    for c in side_layout.contraptions.iter().filter(|c| {
+        scene::contraption_role(ctx.catalog, &c.type_name) == Some(ContraptionRole::Missile)
+    }) {
         let retained = retained_list.binary_search(&c.index).is_ok();
         if retained {
             out.push(MissileOutcome {

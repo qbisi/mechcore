@@ -159,10 +159,6 @@ impl Simulation {
             }
             return Ok(());
         }
-        #[cfg(test)]
-        if let Some(actor_id) = main.owner.unit_id() {
-            self.replay_group_checker_calls(actor_id);
-        }
         let prepare_steps = native_time_units_to_steps(self.skill_rules(main).prepare_time_units());
         let fusillade = self.skill(main).fusillade();
         let cooling_steps = native_time_units_to_steps(self.skill_rules(main).cooling_time_units());

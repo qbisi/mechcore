@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+mechcore-mcfr = { workspace = true, default-features = false }
 serde.workspace = true
 serde_json.workspace = true
 

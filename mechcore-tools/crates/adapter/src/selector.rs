@@ -22,7 +22,7 @@
 
 use crate::capture::{CaptureState, FixedPoint, FixedVec2, capture_state, object_ref_from_pointer};
 use crate::il2cpp::{Api, FieldInfo, MethodInfo, Object};
-use mechcore_mcfr::{TARGET_CANDIDATES, TargetCandidate, TargetSearch, TargetSearchPath};
+use mechcore_protocol::{TARGET_CANDIDATES, TargetCandidate, TargetSearch, TargetSearchPath};
 use std::{
     cell::RefCell,
     ffi::c_void,

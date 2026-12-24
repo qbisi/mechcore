@@ -567,6 +567,7 @@ dependencies = [
 name = "mechcore-protocol"
 version = "0.1.0"
 dependencies = [
+ "mechcore-mcfr",
  "serde",
  "serde_json",
 ]

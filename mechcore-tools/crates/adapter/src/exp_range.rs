@@ -9,7 +9,7 @@
 
 use crate::capture::{capture_state, list_count, list_item, object_ref_from_pointer};
 use crate::il2cpp::{Api, MethodInfo, Object};
-use mechcore_mcfr::ExpRange;
+use mechcore_protocol::ExpRange;
 use std::{
     ffi::c_void,
     panic::{AssertUnwindSafe, catch_unwind},

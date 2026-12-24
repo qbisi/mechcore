@@ -6,8 +6,11 @@ use crate::{
     ObjectKind, ObjectRef, OilOrigin, RecorderKind, Result, ShieldDestroyedReason, ShieldOrigin,
     ShieldSourceKind, TerrainOrigin, TerrainType, TransitionEvents, UnitDeathReason, UnitOrigin,
     WorldSnapshot,
+    scene::{self, ContraptionRole},
 };
-use mechcore_document::{BattleSkillEntry, CompiledCatalog, Layout, Side, Standing};
+use mechcore_document::{
+    BattleSkillEntry, CompiledCatalog, ContraptionPlacement, Layout, Side, Standing,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 fn row<'a, T>(rows: &'a [T], id: u64, name: &str) -> Result<&'a T> {
@@ -36,18 +39,26 @@ fn sequential(ids: impl Iterator<Item = u64>, name: &str) -> Result<()> {
     Ok(())
 }
 
-fn check_device(layout: &Layout, team: u32, index: i32, name: &str) -> Result<()> {
-    if side(layout, team)?
+fn check_device<'a>(
+    catalog: Option<&CompiledCatalog>,
+    layout: &'a Layout,
+    team: u32,
+    index: i32,
+    role: ContraptionRole,
+) -> Result<&'a ContraptionPlacement> {
+    let contraption = side(layout, team)?
         .contraptions
         .iter()
-        .any(|c| c.index == index && c.type_name == name)
-    {
-        Ok(())
-    } else {
-        Err(Error::invalid(format!(
-            "unknown team {team} {name} contraption {index}"
-        )))
+        .find(|c| c.index == index)
+        .ok_or_else(|| {
+            Error::invalid(format!("unknown team {team} {role:?} contraption {index}"))
+        })?;
+    if catalog.is_some_and(|c| scene::contraption_role(c, &contraption.type_name) != Some(role)) {
+        return Err(Error::invalid(format!(
+            "unknown team {team} {role:?} contraption {index}"
+        )));
     }
+    Ok(contraption)
 }
 
 fn release(layout: &Layout, team: u32, ordinal: u32) -> Result<&BattleSkillEntry> {
@@ -72,8 +83,8 @@ impl Identities {
         self.check_deployments(catalog, layout, meta)?;
         self.check_skills(catalog, layout, meta)?;
         self.check_buildings(catalog, layout)?;
-        self.check_devices(layout, meta)?;
-        self.check_terrains(layout)
+        self.check_devices(catalog, layout, meta)?;
+        self.check_terrains(catalog, layout)
     }
 
     fn check_deployments(
@@ -214,7 +225,7 @@ impl Identities {
                     || skill.trigger_tick.is_some_and(|t| {
                         t == 0
                             || t > meta.tick_count
-                            || matches!(skill.name.as_str(), "mobile_beacon" | "mobile_beacon_card")
+                            || catalog.is_some_and(|c| scene::is_waypoint_skill(c, &skill.name))
                     })
                 {
                     return Err(Error::invalid(format!(
@@ -249,7 +260,8 @@ impl Identities {
             let valid = match b.kind {
                 BuildingKind::Tower => {
                     b.members.len() == 1
-                        && matches!(b.name.as_str(), "energy_tower" | "research_center")
+                        && !b.name.is_empty()
+                        && catalog.is_none_or(|c| scene::tower_name(c, &b.name).is_some())
                         && slots.insert((b.team_id, b.name.as_str(), -1))
                 }
                 BuildingKind::Construction {
@@ -267,9 +279,15 @@ impl Identities {
                         })
                 }
                 BuildingKind::Interceptor { contraption_index } => {
-                    check_device(layout, b.team_id, contraption_index, "interceptor")?;
+                    let contraption = check_device(
+                        catalog,
+                        layout,
+                        b.team_id,
+                        contraption_index,
+                        ContraptionRole::Interceptor,
+                    )?;
                     b.members.len() == 1
-                        && b.name == "interceptor"
+                        && b.name == contraption.type_name
                         && slots.insert((b.team_id, b.name.as_str(), contraption_index))
                 }
             };
@@ -282,7 +300,12 @@ impl Identities {
         sequential(ids.into_iter(), "building")
     }
 
-    fn check_devices(&self, layout: &Layout, meta: &Meta) -> Result<()> {
+    fn check_devices(
+        &self,
+        catalog: Option<&CompiledCatalog>,
+        layout: &Layout,
+        meta: &Meta,
+    ) -> Result<()> {
         let mut last = 0;
         let mut devices = BTreeSet::new();
         for missile in &self.missiles {
@@ -293,10 +316,11 @@ impl Identities {
             }
             last = missile.projectile_id;
             check_device(
+                catalog,
                 layout,
                 missile.team_id,
                 missile.contraption_index,
-                "missile",
+                ContraptionRole::Missile,
             )?;
             // A fired missile is spent. The converse does not hold: a mine
             // can also be cleared without firing.
@@ -316,7 +340,13 @@ impl Identities {
             side(layout, s.team_id)?;
             let valid = match s.source {
                 ShieldOrigin::Contraption { contraption_index } => {
-                    check_device(layout, s.team_id, contraption_index, "shield")?;
+                    check_device(
+                        catalog,
+                        layout,
+                        s.team_id,
+                        contraption_index,
+                        ContraptionRole::Shield,
+                    )?;
                     devices.insert((s.team_id, contraption_index))
                 }
                 ShieldOrigin::CommanderSkill {
@@ -324,7 +354,8 @@ impl Identities {
                     layout_ordinal: None,
                 } => {
                     let skill = row(&self.skills, id, "shield skill")?;
-                    skill.team_id == s.team_id && skill.name == "shield_airdrop"
+                    skill.team_id == s.team_id
+                        && catalog.is_none_or(|c| scene::is_standing_shield_skill(c, &skill.name))
                 }
                 ShieldOrigin::CommanderSkill {
                     skill_id: None,
@@ -358,7 +389,7 @@ impl Identities {
         Some(self.missiles[index].team_id)
     }
 
-    fn check_terrains(&self, layout: &Layout) -> Result<()> {
+    fn check_terrains(&self, catalog: Option<&CompiledCatalog>, layout: &Layout) -> Result<()> {
         sequential(self.terrains.iter().map(|t| t.terrain_id), "terrain")?;
         let standing = |team, ordinal, sub| -> Result<bool> {
             Ok(sub <= 6
@@ -416,9 +447,10 @@ impl Identities {
                             skill_id,
                             sub_index,
                         } => {
+                            let skill = row(&self.skills, skill_id, "oil skill")?;
                             sub_index <= 6
-                                && row(&self.skills, skill_id, "oil skill")?.name
-                                    == "sticky_oil_bomb"
+                                && catalog
+                                    .is_none_or(|c| scene::is_standing_oil_skill(c, &skill.name))
                         }
                         OilOrigin::StandingOil {
                             layout_ordinal,
@@ -518,7 +550,7 @@ impl Observed<'_> {
                     )));
                 }
             } else if id > self.projectiles {
-                // The live-game recorder also allocates IDs on first sight in a snapshot.
+                // External recorders may also allocate IDs on first sight in a snapshot.
                 // An absent owner there alone does not establish a mine launch.
                 if id != self.projectiles + 1 {
                     return Err(Error::invalid("nonsequential projectile observation"));
@@ -587,8 +619,8 @@ impl Observed<'_> {
                 ShieldOrigin::OwnerAdvanced { owner } => {
                     (ShieldSourceKind::OwnerAdvanced, Some(owner))
                 }
-                // The creator belongs to the identity and birth event.
-                // GetOwner() only identifies a shield's carrier.
+                // The creator belongs to the identity and birth event;
+                // the runtime owner reference only identifies a carried shield's carrier.
                 ShieldOrigin::SpawnedTemporary { .. } => (ShieldSourceKind::SpawnedTemporary, None),
             };
             if s.team_id != identity.team_id || (s.source_kind, s.owner) != pair {
