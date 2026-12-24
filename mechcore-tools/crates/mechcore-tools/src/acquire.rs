@@ -62,7 +62,7 @@ pub(crate) struct Launch {
 }
 
 impl Launch {
-    /// How `game launch` starts a game: headless and offline, which every
+    /// How `game start` starts a game: headless and offline, which every
     /// recording needs, unless `--gui` asks for a window or `--online` for
     /// the network.
     pub(crate) fn read(arguments: &mut crate::cli::Args) -> Result<Self, crate::cli::Failure> {
@@ -139,9 +139,7 @@ pub(crate) struct GameProcess {
 
 /// The level an acquisition claims at, taken from the command line.
 ///
-/// Every acquisition carries one, and it is declared where the acquisition is
-/// made: on `game launch` and `game attach` in a session, and on the
-/// operation itself in a one-shot command.
+/// Every acquisition carries one, and it is declared on the command itself.
 ///
 /// # Errors
 ///
@@ -417,9 +415,10 @@ fn unfit(game: Option<&GameIdentity>, how: Launch) -> Result<Option<String>, Box
 /// end their requests too.
 async fn retire(mut client: Client, endpoint: &Path, reason: &str) -> Result<Probe, Box<Failure>> {
     let queue = client
-        .request(Operation::Queue, serde_json::json!({}), GREETING_DEADLINE)
+        .request(Operation::Status, serde_json::json!({}), GREETING_DEADLINE)
         .await
         .ok()
+        .and_then(|value| value.get("queue").cloned())
         .and_then(|value| serde_json::from_value::<QueueSnapshot>(value).ok());
     let others = queue.as_ref().map_or(0, |queue| {
         queue

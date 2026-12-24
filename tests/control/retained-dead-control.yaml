@@ -1,7 +1,7 @@
 # Native capture probe: a converted summoned Steel Ball dies while another
 # beam is turning it. Its translatingDatas entry can outlive its live-unit
 # row; capturing the complete fight must project only living targets.
-# Record with mechcore-tools convert --to mcfr --level 0.
+# Record with mechcore-tools capture --to mcfr --level 0.
 
 kind: layout
 seed: 984540180

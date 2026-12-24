@@ -9,7 +9,7 @@ use crate::acquire::{self, Mode, Ownership};
 use crate::adapter;
 use mechcore_protocol::{
     InstrumentChannel, MAX_WATCH_ENTRY_TIMEOUT_SECONDS, MAX_WATCH_SCENE_WAIT_SECONDS, Operation,
-    QueueSnapshot, RecordReplayRoundArguments, RecordWatchReplayArguments,
+    QueueSnapshot, RecordReplayRoundArguments, RecordWatchReplayArguments, TournamentArguments,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -52,8 +52,6 @@ pub(crate) struct Session {
     /// game down: the adapter is holding that process at the main menu for
     /// whoever claimed it.
     evicted: AtomicBool,
-    /// Whether this connection holds the lease.
-    leased: AtomicBool,
 }
 impl Session {
     pub(crate) fn new() -> Arc<Self> {
@@ -65,7 +63,6 @@ impl Session {
             operation: Mutex::new(()),
             status,
             evicted: AtomicBool::new(false),
-            leased: AtomicBool::new(false),
         })
     }
 
@@ -106,7 +103,6 @@ impl Session {
 
     pub(crate) async fn disconnect_adapter(&self) {
         *self.adapter.lock().await = None;
-        self.leased.store(false, Ordering::SeqCst);
         self.publish(json!({"status": "game_off"}));
     }
 
@@ -129,6 +125,7 @@ impl Session {
                     .min(MAX_WATCH_SCENE_WAIT_SECONDS);
                 Duration::from_secs(scene.saturating_add(180))
             }
+            Operation::Tournament => Duration::from_secs(75),
             _ => ADAPTER_REQUEST_TIMEOUT,
         };
         match client.request(operation, arguments, request_timeout).await {
@@ -197,7 +194,18 @@ impl Session {
             .map_err(|failure| format!("{} refused, {failure}", mode.as_str()))?;
         self.install_client(client).await?;
         let deadline = Instant::now() + READY_TIMEOUT;
-        while !self.queue().await?.ready {
+        loop {
+            let status = self.refresh_status().await?;
+            let queue: QueueSnapshot = serde_json::from_value(
+                status
+                    .get("queue")
+                    .cloned()
+                    .ok_or_else(|| format!("adapter status omitted queue: {status}"))?,
+            )
+            .map_err(|error| format!("cannot read the adapter's queue: {error}"))?;
+            if queue.ready {
+                break;
+            }
             if Instant::now() >= deadline {
                 return Err(format!(
                     "the game did not reach its main menu within {}s",
@@ -207,28 +215,6 @@ impl Session {
             sleep(STATUS_INTERVAL).await;
         }
         Ok(ownership)
-    }
-
-    /// What the game is doing for whom.
-    pub(crate) async fn queue(&self) -> Result<QueueSnapshot, String> {
-        let snapshot = self.adapter_request(Operation::Queue, json!({})).await?;
-        serde_json::from_value(snapshot)
-            .map_err(|error| format!("cannot read the adapter's queue: {error}"))
-    }
-
-    /// Hold the game between requests, for work on a scene.
-    ///
-    /// A scene outlives the request that made it, so whoever works on one
-    /// keeps the game until it leaves, and waits its turn for that once. The
-    /// lease goes with the connection; a higher request takes it back.
-    async fn lease(&self) -> Result<(), String> {
-        if !self.leased.swap(true, Ordering::SeqCst)
-            && let Err(error) = self.adapter_request(Operation::Lease, json!({})).await
-        {
-            self.leased.store(false, Ordering::SeqCst);
-            return Err(error);
-        }
-        Ok(())
     }
 
     /// Leave the game.
@@ -400,9 +386,33 @@ impl Session {
         Ok(json!({"operation": result, "status": self.current_status()}))
     }
 
+    pub(crate) async fn tournament(&self, args: TournamentArguments) -> Result<Value, String> {
+        let _operation = self.operation.lock().await;
+        let args = match args {
+            TournamentArguments::Download {
+                replay_path,
+                output,
+            } => {
+                let output = if output.is_absolute() {
+                    output
+                } else {
+                    std::env::current_dir()
+                        .map_err(|error| format!("cannot resolve working directory: {error}"))?
+                        .join(output)
+                };
+                TournamentArguments::Download {
+                    replay_path,
+                    output,
+                }
+            }
+            other => other,
+        };
+        self.adapter_request(Operation::Tournament, arguments(&args)?)
+            .await
+    }
+
     pub(crate) async fn quit_match(&self) -> Result<Value, String> {
         let _operation = self.operation.lock().await;
-        self.lease().await?;
         let status = self.refresh_status().await?;
         if !matches!(
             status.get("status").and_then(Value::as_str),
@@ -410,10 +420,6 @@ impl Session {
         ) {
             return Err(format!("quit_match requires an active match: {status}"));
         }
-        self.leave_active_match().await
-    }
-
-    pub(crate) async fn leave_active_match(&self) -> Result<Value, String> {
         let result = self
             .adapter_request(Operation::QuitMatch, json!({}))
             .await?;

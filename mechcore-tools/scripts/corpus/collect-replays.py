@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Collect available partial matches from live standard 1v1 matches.
 
-Each capture is one ``mechcore game record --watch`` at level 0, the lowest,
+Each capture is one ``mechcore-tools game watch`` at level 0, the lowest,
 so anything else takes the machine from the collector: a client of a higher
 level ends the watch in progress at its next poll, the game returns to the
 main menu, and the collector stops, leaving that game to its claimant. The
@@ -69,7 +69,7 @@ def launch(mechcore_tools: Path) -> None:
     """Starts a headless, online game at level 0 that lingers for the next
     capture."""
     launched = subprocess.run(
-        [str(mechcore_tools), "game", "launch", "--online", "--level", "0"],
+        [str(mechcore_tools), "game", "start", "--online", "--level", "0"],
         capture_output=True, text=True, cwd=ROOT,
     )
     if launched.returncode != 0:
@@ -91,7 +91,7 @@ def capture(arguments: argparse.Namespace, remaining: float | None) -> subproces
     if remaining is not None:
         budget = min(budget, max(1, int(remaining)))
     command = [
-        str(arguments.mechcore_tools), "game", "record", "--watch", "--level", "0",
+        str(arguments.mechcore_tools), "game", "watch", "--level", "0",
         "--wait-for-scene-seconds", str(budget),
         "--entry-timeout-seconds", str(arguments.entry_timeout_seconds),
         "--output-dir", str(arguments.output_dir),

@@ -1,7 +1,7 @@
 mod acquire;
 mod adapter;
+mod capture;
 mod cli;
-mod convert;
 mod fixtures;
 mod game;
 mod session;
@@ -13,13 +13,18 @@ use std::process::ExitCode;
 use cli::{Args, Outcome};
 
 fn usage(program: &str) {
-    eprintln!("usage: {program} game launch [--gui] [--online] [--level <0-4>]");
-    eprintln!("       {program} game <operation> [--level <0-4>]");
+    eprintln!("usage: {program} game start [--gui] [--online] [--level <0-4>]");
+    eprintln!("       {program} game status [--level <0-4>]");
+    eprintln!("       {program} game stop [--match] [--level <0-4>]");
     eprintln!(
-        "       {program} convert <file> --to <mcfr|fight> <out> [--seed <i32>] [--round <n>] [--instrument <c,...>] [--level <0-4>] [--force] [--expanded] [--format json|yaml|text]"
+        "       {program} game watch [--output-dir <dir>] [--wait-for-scene-seconds <n>] [--entry-timeout-seconds <n>] [--level <0-4>]"
+    );
+    eprintln!("       {program} game tournament <list|page|download> [options] [--level <0-4>]");
+    eprintln!(
+        "       {program} capture <file> --to <mcfr|fight> <out> [--seed <i32>] [--round <n>] [--instrument <c,...>] [--level <0-4>] [--force] [--expanded] [--format json|yaml|text]"
     );
     eprintln!(
-        "       {program} fixtures <plan|run|retry|status|review|apply> [--all | <paths>...] [--json]"
+        "       {program} fixtures <plan|run|retry|status|diff|review|apply|gc> [--all | <paths>...] [--json]"
     );
     eprintln!("See mechcore-tools/docs/cli.md for cache, approval and publication options.");
 }
@@ -43,7 +48,7 @@ fn main() -> ExitCode {
 fn dispatch(command: &str, arguments: Args) -> Option<Outcome> {
     Some(match command {
         "game" => game::run(arguments),
-        "convert" => convert::run(arguments),
+        "capture" => capture::run(arguments),
         "fixtures" => fixtures::run(arguments),
         _ => return None,
     })

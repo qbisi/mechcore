@@ -1,5 +1,5 @@
 //! Each worker owns one offline process and at most one outstanding game
-//! request. The game lane alone acquires the adapter and never holds a lease.
+//! request. The game lane alone acquires the adapter.
 use super::{
     Command, Context, Inputs, Ledger, OptionalExtension, Options, Path, Result, Task, Value, bail,
     digest, ensure, file_hash, fs, json, params, store,

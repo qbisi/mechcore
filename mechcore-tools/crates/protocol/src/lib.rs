@@ -7,7 +7,7 @@ use std::path::PathBuf;
 /// A running game keeps the Adapter it was started with, so a rebuilt Adapter
 /// and a running game can differ. Naming the contract is what turns that into
 /// one clear refusal at connect time instead of a desynchronised stream.
-pub const PROTOCOL: &str = "mechcore.adapter.v15";
+pub const PROTOCOL: &str = "mechcore.adapter.v16";
 pub const DEFAULT_WATCH_SCENE_WAIT_SECONDS: u64 = 15 * 60;
 pub const DEFAULT_WATCH_ENTRY_TIMEOUT_SECONDS: u64 = 30;
 pub const MAX_WATCH_SCENE_WAIT_SECONDS: u64 = 24 * 60 * 60;
@@ -16,10 +16,10 @@ pub const MAX_WATCH_ENTRY_TIMEOUT_SECONDS: u64 = 180;
 /// Highest run level a client may claim.
 ///
 /// Levels order requests, nothing else: the next request served is one of the
-/// highest level waiting, and a lease is revoked for a request strictly above
-/// its holder's. Five is enough to separate a background corpus batch from
-/// ordinary work, and few enough that a number is still a decision rather than
-/// a habit.
+/// highest level waiting, and a running request is stopped for a request
+/// strictly above its level. Five is enough to separate a background corpus
+/// batch from ordinary work, and few enough that a number is still a decision
+/// rather than a habit.
 pub const MAX_LEVEL: u8 = 4;
 
 /// The level a client runs at when its script does not say.
@@ -34,20 +34,16 @@ pub enum Operation {
     Tournament,
     QuitMatch,
     QuitGame,
-    Lease,
-    Queue,
 }
 
 impl Operation {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 6] = [
         Self::Status,
         Self::RecordReplayRound,
         Self::RecordWatchReplay,
         Self::Tournament,
         Self::QuitMatch,
         Self::QuitGame,
-        Self::Lease,
-        Self::Queue,
     ];
 
     #[must_use]
@@ -59,8 +55,6 @@ impl Operation {
             Self::Tournament => "tournament",
             Self::QuitMatch => "quit_match",
             Self::QuitGame => "quit_game",
-            Self::Lease => "lease",
-            Self::Queue => "queue",
         }
     }
 
@@ -68,29 +62,27 @@ impl Operation {
     #[must_use]
     pub const fn admission(self) -> Admission {
         match self {
-            Self::Status | Self::Queue | Self::QuitGame => Admission::Immediate,
-            Self::RecordReplayRound | Self::RecordWatchReplay | Self::Tournament | Self::Lease => {
-                Admission::Turn
-            }
-            Self::QuitMatch => Admission::Leased,
+            Self::Status | Self::QuitGame => Admission::Immediate,
+            Self::RecordReplayRound
+            | Self::RecordWatchReplay
+            | Self::Tournament
+            | Self::QuitMatch => Admission::Turn,
         }
     }
 }
 
 /// How a request reaches the game.
 ///
-/// The game is one, and its clients are many: a request either needs no turn,
-/// waits for one, or belongs to the client holding the lease.
+/// The game is one, and its clients are many: a request either needs no turn
+/// or waits for one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Admission {
-    /// Answered at once, whoever holds the game: `status`, `queue`, and
-    /// `quit_game`, which ends every client's work.
+    /// Answered at once, whoever holds the game: `status` (including its
+    /// `queue` snapshot) and `quit_game`, which ends every client's work.
     Immediate,
     /// Waits for its turn: a sceneless recording, a watched match, an online
-    /// tournament request, or the lease itself.
+    /// tournament request, or `quit_match`.
     Turn,
-    /// Acts on a scene, so only the client holding the lease may ask for it.
-    Leased,
 }
 
 impl std::fmt::Display for Operation {
@@ -220,30 +212,6 @@ impl Refused {
     }
 }
 
-/// Last message to a client whose lease went to a higher request.
-///
-/// The connection closes immediately after it. It is what separates a taken
-/// game from a crashed one, and a client that reads it must leave the game
-/// process alone: the adapter is keeping it for whoever outranked it.
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Evicted {
-    pub kind: String,
-    pub protocol: String,
-    pub by_level: u8,
-}
-
-impl Evicted {
-    #[must_use]
-    pub fn current(by_level: u8) -> Self {
-        Self {
-            kind: "evicted".into(),
-            protocol: PROTOCOL.into(),
-            by_level,
-        }
-    }
-}
-
 /// Error code carried by an operation the adapter abandoned for a higher
 /// request.
 pub const EVICTED_CODE: &str = "evicted";
@@ -292,14 +260,12 @@ impl Started {
     }
 }
 
-/// What the game is doing for whom: the answer to [`Operation::Queue`].
+/// What the game is doing for whom: carried under `queue` in [`Operation::Status`].
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct QueueSnapshot {
     /// Whether the game has reached its main menu and serves turns.
     pub ready: bool,
-    /// The client holding the lease.
-    pub lease: Option<String>,
     pub running: Option<RunningRequest>,
     /// Waiting requests, in the order they would be served now.
     pub queued: Vec<WaitingRequest>,
@@ -420,6 +386,22 @@ pub struct RecordWatchReplayArguments {
     pub entry_timeout_seconds: u64,
 }
 
+/// Arguments for [`Operation::Tournament`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub enum TournamentArguments {
+    List,
+    Page {
+        match_id: i32,
+        sub_id: i32,
+        page: i32,
+    },
+    Download {
+        replay_path: String,
+        output: PathBuf,
+    },
+}
+
 /// An instrument channel a recording can carry: a view of the fight's inside,
 /// stored in the MCFR beside its tables and not read by the hash. Channels
 /// combine freely, so one recording answers every question asked of it.
@@ -493,8 +475,6 @@ mod tests {
                 "tournament",
                 "quit_match",
                 "quit_game",
-                "lease",
-                "queue",
             ]
         );
     }
@@ -530,7 +510,7 @@ mod tests {
             .unwrap(),
             serde_json::json!({
                 "kind": "hello",
-                "protocol": "mechcore.adapter.v15",
+                "protocol": "mechcore.adapter.v16",
                 "capabilities": [
                     "status",
                     "record_replay_round",
@@ -538,8 +518,6 @@ mod tests {
                     "tournament",
                     "quit_match",
                     "quit_game",
-                    "lease",
-                    "queue",
                 ],
                 "game": {"adapter": "ab", "headless": true, "offline": true, "linger_seconds": 30},
             })
@@ -552,22 +530,14 @@ mod tests {
             serde_json::to_value(Claim::current(DEFAULT_LEVEL, "corpus")).unwrap(),
             serde_json::json!({
                 "kind": "claim",
-                "protocol": "mechcore.adapter.v15",
+                "protocol": "mechcore.adapter.v16",
                 "level": 1,
                 "client": "corpus",
             })
         );
         assert_eq!(
             serde_json::to_value(Leaving::current()).unwrap(),
-            serde_json::json!({"kind": "leaving", "protocol": "mechcore.adapter.v15"})
-        );
-        assert_eq!(
-            serde_json::to_value(Evicted::current(4)).unwrap(),
-            serde_json::json!({
-                "kind": "evicted",
-                "protocol": "mechcore.adapter.v15",
-                "by_level": 4,
-            })
+            serde_json::json!({"kind": "leaving", "protocol": "mechcore.adapter.v16"})
         );
         // A claim that carries anything else is not this message.
         assert!(
@@ -591,17 +561,17 @@ mod tests {
     }
 
     #[test]
-    fn only_scene_operations_need_the_lease() {
-        let leased: Vec<_> = Operation::ALL
+    fn operations_are_either_immediate_or_turn_scheduled() {
+        let immediate: Vec<_> = Operation::ALL
             .into_iter()
-            .filter(|operation| operation.admission() == Admission::Leased)
+            .filter(|operation| operation.admission() == Admission::Immediate)
             .map(Operation::as_str)
             .collect();
-        assert_eq!(leased, ["quit_match"]);
-        assert_eq!(Operation::Lease.admission(), Admission::Turn);
+        assert_eq!(immediate, ["status", "quit_game"]);
         assert_eq!(Operation::RecordReplayRound.admission(), Admission::Turn);
+        assert_eq!(Operation::RecordWatchReplay.admission(), Admission::Turn);
         assert_eq!(Operation::Tournament.admission(), Admission::Turn);
-        assert_eq!(Operation::QuitGame.admission(), Admission::Immediate);
+        assert_eq!(Operation::QuitMatch.admission(), Admission::Turn);
     }
 
     /// The field names are the contract, so state them once outside the types.
@@ -641,6 +611,37 @@ mod tests {
                 "output_dir": "/tmp/grbr-corpus",
                 "wait_for_scene_seconds": 900,
                 "entry_timeout_seconds": 30,
+            })
+        );
+
+        assert_eq!(
+            serde_json::to_value(TournamentArguments::List).unwrap(),
+            serde_json::json!({"action": "list"})
+        );
+        assert_eq!(
+            serde_json::to_value(TournamentArguments::Page {
+                match_id: 12345,
+                sub_id: 0,
+                page: 1,
+            })
+            .unwrap(),
+            serde_json::json!({
+                "action": "page",
+                "match_id": 12345,
+                "sub_id": 0,
+                "page": 1,
+            })
+        );
+        assert_eq!(
+            serde_json::to_value(TournamentArguments::Download {
+                replay_path: "1.2.3/123456789.rep".into(),
+                output: PathBuf::from("/tmp/replay.grbr"),
+            })
+            .unwrap(),
+            serde_json::json!({
+                "action": "download",
+                "replay_path": "1.2.3/123456789.rep",
+                "output": "/tmp/replay.grbr",
             })
         );
 

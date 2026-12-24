@@ -7,7 +7,7 @@ whether the game plays that replay as it plays the match's own. For every
 match ``scripts/corpus/export-replay-corpus.py`` writes to ``--match-dir``,
 the original replay of the same basename in ``--replay-dir`` and the replay
 the match writes are fought round by round headlessly
-(``mechcore-tools convert <replay.grbr> --to mcfr --round <n> <out.mcfr>``).
+(``mechcore-tools capture <replay.grbr> --to mcfr --round <n> <out.mcfr>``).
 The CLI compares each pair's content hashes and reports the first divergent tick.
 
 Each round is recorded by one command against a game that lingers between
@@ -283,7 +283,7 @@ def record(mechcore_tools: Path, steps: list[dict], folder: Path) -> dict[int, s
         if Path(step["output"]).exists():
             continue
         command = [
-            str(mechcore_tools), "convert", step["grbr"], "--to", "mcfr",
+            str(mechcore_tools), "capture", step["grbr"], "--to", "mcfr",
             "--round", str(step["round"]), step["output"],
         ]
         result = run(command)
@@ -312,9 +312,9 @@ def unavailable(output: str) -> bool:
 def launch(mechcore_tools: Path) -> None:
     """Starts a headless, offline game that lingers for the next command, and
     truncates its log."""
-    launched = run([str(mechcore_tools), "game", "launch"])
+    launched = run([str(mechcore_tools), "game", "start"])
     if launched.returncode != 0:
-        sys.exit(f"cannot launch the game: {reason(launched.stdout + launched.stderr)}")
+        sys.exit(f"cannot start the game: {reason(launched.stdout + launched.stderr)}")
 
 
 GAME_LOG = Path(f"/tmp/mechcore-game-{os.getuid()}.log")

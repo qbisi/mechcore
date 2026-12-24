@@ -4,6 +4,11 @@
 //! clients of `mechcore-protocol` and executes validated operations on Unity's
 //! main thread.
 
+#![cfg_attr(
+    not(all(target_os = "macos", target_arch = "aarch64")),
+    allow(dead_code, unused_imports)
+)]
+
 mod capture;
 mod control;
 mod exp_range;

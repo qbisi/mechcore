@@ -6,17 +6,18 @@ Commands that need live capture acquire a
 [session](session.md) under the [Adapter protocol](adapter.md). The protocol
 is versioned because a running game may hold an older library.
 
-## `convert`
+## `capture`
 
-`mechcore-tools convert <in> --to <mcfr|fight> <out>`
+`mechcore-tools capture <in> --to <mcfr|fight> <out>`
 [`--seed <i32>`] [`--round <n>`] [`--instrument a,b`] [`--level <0-4>`]
 [`--force`] [`--expanded`] [`--format json|yaml|text`]
 
 A layout, match or native replay produces a recording or fight. A fight
 produces a recording. Only layouts accept a seed override. Only matches
 and native replays accept a round selector. Use `--force` to replace an
-existing file and `--expanded` for expanded fight output. The report identifies
-the output file. A fight report includes its round and source.
+existing file. `--expanded` and `--format` apply only to `--to fight` and are
+refused on `--to mcfr`. The report identifies the output file. A fight report
+includes its round and source.
 
 Each recording waits its [turn](adapter.md#turns) at the requested level.
 [Instrument channels](../../docs/spec/mcfr/mcfr.md#仪表盘通道) add observations
@@ -135,23 +136,36 @@ run `scripts/check/check-scripts.sh` independently before delivery.
 
 ## `game`
 
-The [adapter](adapter.md) provides `status`, `quit_match` and `quit_game`.
-Use `convert` to record a layout, fight, match or native replay.
+Use `capture` to record a layout, fight, match or native replay. The `game`
+namespace drives the running game process directly:
 
-`mechcore-tools game record --watch` captures a live standard 1v1 through
-`record_watch_replay`. It accepts `--output-dir`, `--wait-for-scene-seconds` and
-`--entry-timeout-seconds`. The watch enters rooms displayed at round 2 or later,
-writes the available partial native replay to `work/watch/` by default as
-`BattleID-rN.grbr`, and leaves immediately. `--output-dir` accepts a relative
-or absolute directory. Duplicate rounds are skipped and rooms cool down for
-60 seconds after leaving.
+- [`mechcore-tools game start [--gui] [--online] [--level <0-4>]`](session.md#mechcore-tools)
+  starts or reuses a game and leaves it at the main menu. The default launch is
+  headless and offline. Use `--gui` for a window or `--online` for network
+  access.
+- `mechcore-tools game status [--level <0-4>]` prints the current game status
+  alongside the shared `queue` snapshot from a running game.
+- `mechcore-tools game stop [--match] [--level <0-4>]` stops the running game
+  (`quit_game`), or exits the active replay or spectated match (`quit_match`)
+  when `--match` is passed.
+- `mechcore-tools game watch [--output-dir <dir>] [--wait-for-scene-seconds <n>] [--entry-timeout-seconds <n>] [--level <0-4>]`
+  captures a live standard 1v1 through `record_watch_replay`. It starts an
+  online game if none is running, enters rooms displayed at round 2 or later,
+  writes the available partial native replay to `work/watch/` by default as
+  `BattleID-rN.grbr`, and leaves immediately. `--output-dir` accepts a relative
+  or absolute directory. Duplicate rounds are skipped and rooms cool down for
+  60 seconds after leaving.
+- `mechcore-tools game tournament <list|page|download> [options] [--level <0-4>]`
+  exposes the Adapter's online `tournament` operation and starts an online game
+  if none is running:
+  - `list` prints the retained tournament list and replay server base URLs.
+  - `page --match-id <n> --sub-id <n> --page <n>` reads one subdivision ranking
+    page.
+  - `download --replay-path <ver/id.rep> --output <file.grbr>` downloads and
+    exports one native server replay.
 
-[`mechcore-tools game launch [--gui] [--online]`](session.md#mechcore-tools)
-starts or reuses a game and leaves it at the main menu. The default launch is
-headless and offline. Use `--gui` for a window or `--online` for network
-access. A standalone `game record --watch` starts an online game if none is
-running. Other standalone game operations require a running game.
-`--level <0-4>` orders requests against other clients.
+Standalone `game status` and `game stop` require a running game. `--level <0-4>`
+orders requests against other clients.
 
 ## Error taxonomy
 

@@ -55,10 +55,10 @@ scores to the replay's blue and red seats; repeated score records must agree.
 The result is retained in the local manifest. Missing or inconsistent results
 fail collection rather than publishing a match with an unstated final score.
 
-Tournament collection uses the Adapter directly, with no new CLI operation:
+Tournament collection invokes `mechcore-tools game tournament`:
 
 ```sh
-mechcore-tools/target/release/mechcore-tools game launch --online --level 0
+mechcore-tools/target/release/mechcore-tools game start --online --level 0
 python3 mechcore-tools/scripts/corpus/tournament-replays.py list
 python3 mechcore-tools/scripts/corpus/tournament-replays.py download --id 12345 --output-dir work/tournaments --publish
 python3 mechcore-tools/scripts/corpus/tournament-replays.py publish --source work/tournaments --dry-run
@@ -107,7 +107,7 @@ files, manifests and reports are never uploaded. Tournament files retain their
 
 `collect-replays.py --duration-seconds 120` collects for two minutes and finishes
 the last room's cleanup. It does not wait for the round or match to finish, or
-write to the game's Replay directory. `game record --watch` itself saves only
+write to the game's Replay directory. `game watch` itself saves only
 native GRBR. After it returns, the script converts that file, atomically publishes
 the match without overwriting, and removes GRBR on success. Conversion failure
 stops collection and retains GRBR for diagnosis. `N` is the captured spectator round,

@@ -29,7 +29,7 @@ together into `mechcore-tools/target/release/`:
 | --- | --- |
 | [`crates/adapter/`](crates/adapter/) | in-process macOS `cdylib` injected into the game |
 | [`crates/protocol/`](crates/protocol/) | wire messages between `mechcore-tools` and the Adapter |
-| [`crates/mechcore-tools/`](crates/mechcore-tools/) | live-game CLI (`game`, `convert`, `fixtures`) |
+| [`crates/mechcore-tools/`](crates/mechcore-tools/) | live-game CLI (`game`, `capture`, `fixtures`) |
 
 ## Scripts
 

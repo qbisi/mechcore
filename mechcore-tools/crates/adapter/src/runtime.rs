@@ -3,10 +3,10 @@ use crate::il2cpp::{Api, Class, Error as Il2CppError, FieldInfo, Object};
 use crate::operations;
 use crate::scheduler::{ConnectionId, Next, Scheduler, Waiting};
 use mechcore_protocol::{
-    Admission, Claim, EVICTED_CODE, Evicted, GAME_STOPPED_CODE, GameIdentity, Hello,
-    InstrumentChannel, Leaving, MAX_LEVEL, MAX_WATCH_ENTRY_TIMEOUT_SECONDS,
-    MAX_WATCH_SCENE_WAIT_SECONDS, Operation, PROTOCOL, Queued, RecordReplayRoundArguments,
-    RecordWatchReplayArguments, Refused, Request, Response, Started,
+    Admission, Claim, EVICTED_CODE, GAME_STOPPED_CODE, GameIdentity, Hello, InstrumentChannel,
+    Leaving, MAX_LEVEL, MAX_WATCH_ENTRY_TIMEOUT_SECONDS, MAX_WATCH_SCENE_WAIT_SECONDS, Operation,
+    PROTOCOL, Queued, RecordReplayRoundArguments, RecordWatchReplayArguments, Refused, Request,
+    Response, Started,
 };
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -14,7 +14,6 @@ use std::env;
 use std::ffi::{CString, c_void};
 use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::net::Shutdown;
 use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
@@ -159,6 +158,7 @@ struct ReplayFightInvocation {
     response: Option<Response<Value>>,
 }
 
+#[cfg(target_os = "macos")]
 extern "C" fn load_runtime_on_main(context: *mut c_void) {
     // SAFETY: dispatch_sync_f invokes this callback before returning, while the
     // stack-owned invocation remains alive.
@@ -348,7 +348,11 @@ fn load_runtime_on_main_thread(api: Api) -> Result<Box<Runtime>, RuntimeError> {
     #[cfg(not(target_os = "macos"))]
     {
         let _thread = api.attach()?;
-        invocation.result = Some(Runtime::load(api).map(Box::new));
+        invocation.result = Some(Runtime::load(api).map(|runtime| {
+            let mut runtime = Box::new(runtime);
+            capture::initialize(&mut runtime);
+            runtime
+        }));
     }
 
     invocation.result.unwrap_or_else(|| {
@@ -379,8 +383,8 @@ struct State {
     status: Value,
     /// Who asked `quit_game`, and with which request.
     stopping: Option<(ConnectionId, u64)>,
-    /// A lease ended where its holder left the scene: the game owes the next
-    /// turn a main menu.
+    /// An abandoned watch left the game in a match scene: the game owes the
+    /// next turn a main menu.
     scene_left: bool,
     /// When the game was last asked its status.
     status_read: Option<Instant>,
@@ -397,7 +401,6 @@ impl Shared {
 /// What the game does next, decided under the lock and done outside it.
 enum Work {
     Run(Waiting, Option<Writer>),
-    Revoke(Option<Writer>, u8),
     Stop {
         asker: Option<Writer>,
         request_id: u64,
@@ -449,13 +452,6 @@ fn run() -> Result<(), RuntimeError> {
     loop {
         match next_work(&shared, linger) {
             Work::Run(waiting, writer) => serve(&mut runtime, &shared, &waiting, writer.as_ref()),
-            Work::Revoke(writer, by_level) => {
-                if let Some(writer) = writer {
-                    let mut stream = writer.lock().unwrap_or_else(PoisonError::into_inner);
-                    let _ = write_json_line(&mut stream, &Evicted::current(by_level));
-                    let _ = stream.shutdown(Shutdown::Both);
-                }
-            }
             Work::Stop {
                 asker,
                 request_id,
@@ -543,12 +539,6 @@ fn next_work(shared: &Shared, linger: Option<Duration>) -> Work {
                 let writer = state.writers.get(&waiting.connection).cloned();
                 return Work::Run(waiting, writer);
             }
-            Next::Revoke { holder, by_level } => {
-                let writer = state.writers.remove(&holder);
-                state.scheduler.close(holder, now);
-                state.scene_left = true;
-                return Work::Revoke(writer, by_level);
-            }
             Next::Wait => {}
         }
         if let Some(linger) = linger
@@ -575,15 +565,18 @@ fn serve(runtime: &mut Runtime, shared: &Shared, waiting: &Waiting, writer: Opti
     let request = &waiting.request;
     answer(writer, &Started::current(request.id));
     let response = match request.operation {
-        Operation::Lease => Response::success(request.id, serde_json::json!({"lease": true})),
         Operation::RecordReplayRound => execute_replay_recording_series(runtime, request),
         Operation::RecordWatchReplay => execute_watch_replay_series(runtime, request),
         Operation::Tournament => crate::tournament::execute(runtime, request),
         _ => execute_on_main(runtime, request),
     };
+    let abandoned_watch = request.operation == Operation::RecordWatchReplay && abandoned(&response);
     answer(writer, &response);
     let mut state = shared.lock();
     state.scheduler.finish(response.ok, Instant::now());
+    if abandoned_watch {
+        state.scene_left = true;
+    }
     // The next bystander is told what the game is now, not before this turn.
     state.status_read = None;
 }
@@ -724,9 +717,7 @@ fn greet_clients(listener: &UnixListener, shared: &Arc<Shared>, identity: &GameI
             }
             write_json_line(&mut stream, &Hello::current(identity.clone()))?;
             next_id += 1;
-            state
-                .scheduler
-                .connect(next_id, claim.client, claim.level, Instant::now());
+            state.scheduler.connect(next_id, claim.client, claim.level);
             state.writers.insert(next_id, writer);
             Ok::<_, io::Error>(Some(next_id))
         })();
@@ -811,12 +802,8 @@ fn read_requests(id: ConnectionId, stream: UnixStream, shared: &Shared) {
     }
     let mut state = shared.lock();
     state.writers.remove(&id);
-    let closed = state.scheduler.close(id, Instant::now());
-    if closed.running {
+    if state.scheduler.close(id, Instant::now()) {
         ABANDON.store(DISCONNECTED, Ordering::SeqCst);
-    }
-    if closed.held_lease {
-        state.scene_left = true;
     }
     drop(state);
     shared.wake.notify_all();
@@ -836,37 +823,32 @@ fn admit(id: ConnectionId, request: Request, shared: &Shared) {
     if state.stopping.is_some() && request.operation.admission() != Admission::Immediate {
         return refuse(GAME_STOPPED_CODE, STOPPED_MESSAGE);
     }
-    let holder = state.scheduler.holds_lease(id);
-    match (request.operation.admission(), request.operation) {
-        (_, Operation::Queue) => {
-            let snapshot = state.scheduler.snapshot(Instant::now());
-            answer(writer.as_ref(), &Response::success(request.id, snapshot));
-        }
-        (_, Operation::QuitGame) => {
+    match request.operation {
+        Operation::QuitGame => {
             if state.stopping.is_none() {
                 state.stopping = Some((id, request.id));
                 ABANDON.store(STOPPED, Ordering::SeqCst);
             }
         }
-        // Whoever does not hold the game is told what it last said; asking
-        // the game itself would wait for somebody else's turn to end.
-        (_, Operation::Status) if !holder => {
-            answer(
-                writer.as_ref(),
-                &Response::success(request.id, state.status.clone()),
-            );
+        // Answered at once from the cached game status alongside the live queue
+        // snapshot; asking the game itself would wait for somebody else's turn.
+        Operation::Status => {
+            let mut status = state.status.clone();
+            match serde_json::to_value(state.scheduler.snapshot(Instant::now())) {
+                Ok(queue) => status["queue"] = queue,
+                Err(error) => {
+                    return refuse(
+                        "internal_error",
+                        &format!("cannot serialize queue: {error}"),
+                    );
+                }
+            }
+            answer(writer.as_ref(), &Response::success(request.id, status));
         }
-        (_, Operation::Lease) if holder => {
-            answer(
-                writer.as_ref(),
-                &Response::success(request.id, serde_json::json!({"lease": true})),
-            );
-        }
-        (Admission::Leased, _) if !holder => refuse(
-            "no_lease",
-            "a scene operation needs the lease; ask for it with lease first",
-        ),
-        _ => {
+        Operation::RecordReplayRound
+        | Operation::RecordWatchReplay
+        | Operation::Tournament
+        | Operation::QuitMatch => {
             let position = state.scheduler.enqueue(id, request, Instant::now());
             answer(writer.as_ref(), &Queued::current(request_id, position));
             if let Some(level) = state.scheduler.outranks_running(id) {
@@ -1673,13 +1655,7 @@ fn write_json_line(stream: &mut UnixStream, value: &impl serde::Serialize) -> io
 }
 
 fn verify_peer(stream: &UnixStream) -> io::Result<()> {
-    let mut uid = 0;
-    let mut gid = 0;
-    // SAFETY: fd is live and uid/gid point to writable storage.
-    let result = unsafe { libc::getpeereid(stream.as_raw_fd(), &raw mut uid, &raw mut gid) };
-    if result != 0 {
-        return Err(io::Error::last_os_error());
-    }
+    let uid = peer_uid(stream)?;
     // SAFETY: geteuid has no preconditions.
     if uid != unsafe { libc::geteuid() } {
         return Err(io::Error::new(
@@ -1688,6 +1664,51 @@ fn verify_peer(stream: &UnixStream) -> io::Result<()> {
         ));
     }
     Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn peer_uid(stream: &UnixStream) -> io::Result<libc::uid_t> {
+    let mut uid = 0;
+    let mut gid = 0;
+    // SAFETY: fd is live and uid/gid point to writable storage.
+    let result = unsafe { libc::getpeereid(stream.as_raw_fd(), &raw mut uid, &raw mut gid) };
+    if result != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(uid)
+}
+
+#[cfg(target_os = "linux")]
+fn peer_uid(stream: &UnixStream) -> io::Result<libc::uid_t> {
+    let mut cred = libc::ucred {
+        pid: 0,
+        uid: 0,
+        gid: 0,
+    };
+    let mut len =
+        libc::socklen_t::try_from(std::mem::size_of::<libc::ucred>()).map_err(io::Error::other)?;
+    // SAFETY: fd is live and cred/len point to writable storage for SO_PEERCRED.
+    let result = unsafe {
+        libc::getsockopt(
+            stream.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            (&raw mut cred).cast::<c_void>(),
+            &raw mut len,
+        )
+    };
+    if result != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(cred.uid)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn peer_uid(_stream: &UnixStream) -> io::Result<libc::uid_t> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "peer credential check is unsupported on this platform",
+    ))
 }
 
 struct SocketCleanup(PathBuf);
@@ -1718,7 +1739,7 @@ static ENDPOINT_ARMED: AtomicBool = AtomicBool::new(false);
 /// wait inside a long operation reads this, a capture included, and the
 /// operation answers with the code [`abandonment`] names.
 static ABANDON: AtomicU8 = AtomicU8::new(KEEP);
-/// The level that outranked a running lease request, meaningful while
+/// The level that outranked a running request, meaningful while
 /// [`ABANDON`] is [`OUTRANKED`].
 static ABANDON_LEVEL: AtomicU8 = AtomicU8::new(0);
 const KEEP: u8 = 0;
@@ -1926,23 +1947,30 @@ mod tests {
             answer,
             serde_json::json!({"kind": "queued", "id": 1, "position": 1})
         );
-        // A scene operation needs the lease.
+        // `quit_match` also waits for its turn without any lease.
         let answer = request(&mut second, 1, "quit_match");
-        assert_eq!(answer["error"]["code"], "no_lease");
-        // Status is what the game last said, without waiting.
+        assert_eq!(
+            answer,
+            serde_json::json!({"kind": "queued", "id": 1, "position": 2})
+        );
+        // Status returns both what the game last said and the live queue snapshot, without waiting.
         let answer = request(&mut second, 2, "status");
         assert_eq!(answer["result"]["status"], "main_menu");
-        let answer = request(&mut second, 3, "queue");
-        assert_eq!(answer["result"]["queued"][0]["client"], "batch");
-        assert_eq!(answer["result"]["ready"], false);
+        assert_eq!(answer["result"]["queue"]["queued"][0]["client"], "batch");
+        assert_eq!(
+            answer["result"]["queue"]["queued"][1]["operation"],
+            "quit_match"
+        );
+        assert_eq!(answer["result"]["queue"]["ready"], false);
 
         // A client that goes takes its waiting requests with it.
         drop(first);
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
-            let answer = request(&mut second, 4, "queue");
-            if answer["result"]["queued"] == serde_json::json!([]) {
-                assert_eq!(answer["result"]["clients"][0]["cancelled"], 1);
+            let answer = request(&mut second, 3, "status");
+            if answer["result"]["queue"]["queued"].as_array().map(Vec::len) == Some(1) {
+                assert_eq!(answer["result"]["queue"]["queued"][0]["client"], "shell");
+                assert_eq!(answer["result"]["queue"]["clients"][0]["cancelled"], 1);
                 break;
             }
             assert!(Instant::now() < deadline, "the closed client stayed queued");
