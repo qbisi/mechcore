@@ -1,7 +1,7 @@
 # mechbench-core
 
-Headless workbench service layer shared by `mechbench-server`,
-`mechbench-tauri`, and `mechbench-wasm`.
+Headless workbench service layer shared by `mechbench-server` and
+`mechbench-wasm`.
 
 This crate owns
 
@@ -22,7 +22,7 @@ facade, and timeline contracts.
 - **Engine facade only**: depends exclusively on `mechcore-engine` (never
   directly on `mechcore-document`, `mechcore-simulation`, `mechcore-mcfr`
   internals, or the `mechcore` CLI).
-- **Transport-free and WASM-safe**: carries no Axum/HTTP, Tauri, or DOM
+- **Transport-free and WASM-safe**: carries no Axum/HTTP or DOM
   dependencies; with `default-features = false` it compiles cleanly to
   `wasm32-unknown-unknown` with zero OS thread or filesystem requirements.
 - **No embedded game packs or assets**: rule catalogs come from runtime

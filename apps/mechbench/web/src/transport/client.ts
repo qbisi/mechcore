@@ -25,7 +25,6 @@ export class EngineClientError extends Error {
 /**
  * Mode-agnostic transport contract implemented identically by:
  *   - HttpEngineClient (local Axum web backend / AGY sidebar debugging)
- *   - TauriEngineClient (desktop Tauri v2 host)
  *   - WasmEngineClient (static GitHub Pages Web Worker)
  */
 export interface EngineClient {
@@ -37,8 +36,6 @@ export interface EngineClient {
   listSessions(): Promise<SessionSummary[]>;
   openDocumentBytes(name: string, bytes: Uint8Array, seed?: number): Promise<SessionSummary>;
   openLibraryPath(entryId: string, seed?: number): Promise<SessionSummary>;
-  openNativeFiles?(): Promise<SessionSummary[]>;
-  chooseLibraryDir?(): Promise<HostCapabilities | null>;
   getSession(sessionId: string): Promise<SessionSummary>;
   closeSession(sessionId: string): Promise<void>;
   getRoundTimeline(sessionId: string, roundIndex: number): Promise<RoundTimelinePayload>;

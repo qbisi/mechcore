@@ -88,7 +88,7 @@ pub struct SessionSummary {
 ///
 /// Storing already-encoded JSON bytes directly avoids building multi-million-node
 /// `serde_json::Value` DOM trees in memory and eliminates re-serialization on
-/// every HTTP, Tauri IPC, or WASM Worker read.
+/// every HTTP or WASM Worker read.
 pub struct CachedRoundJson {
     pub round: i32,
     pub producer: &'static str,

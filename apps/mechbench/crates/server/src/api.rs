@@ -274,7 +274,7 @@ mod tests {
     use super::*;
     use axum::{body::Body, http::Request};
     use http_body_util::BodyExt as _;
-    use mechbench_core::{HostMode, WorkbenchConfig, library::LibraryRoot};
+    use mechbench_core::{WorkbenchConfig, library::LibraryRoot};
     use mechcore_engine::MechEngine;
     use std::path::Path;
     use tower::ServiceExt as _;
@@ -302,7 +302,6 @@ mod tests {
         .unwrap();
 
         let service = Arc::new(WorkbenchService::new(WorkbenchConfig {
-            mode: HostMode::Http,
             engine: test_engine(),
             library_roots: vec![LibraryRoot::open(dir.path(), Some("samples".into())).unwrap()],
             max_sessions: 4,
@@ -385,7 +384,6 @@ mod tests {
         std::fs::write(dir.path().join("zeta.yaml"), sample).unwrap();
 
         let service = Arc::new(WorkbenchService::new(WorkbenchConfig {
-            mode: HostMode::Http,
             engine: test_engine(),
             library_roots: vec![LibraryRoot::open(dir.path(), Some("samples".into())).unwrap()],
             max_sessions: 4,
@@ -449,7 +447,6 @@ mod tests {
             return;
         }
         let service = Arc::new(WorkbenchService::new(WorkbenchConfig::with_engine(
-            HostMode::Http,
             test_engine(),
         )));
         let app = router(service, Some(StaticSource::Embedded));
@@ -488,7 +485,6 @@ mod tests {
     #[tokio::test]
     async fn assets_endpoints_serve_manifest_files_and_refuse_traversal() {
         let service = Arc::new(WorkbenchService::new(WorkbenchConfig::with_engine(
-            HostMode::Http,
             test_engine(),
         )));
         let app = router(service, None);
