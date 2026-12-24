@@ -54,14 +54,14 @@ Debug builds, custom target directories and explicit target triples use their
 corresponding output directory. `mechcore-tools` searches its own executable
 directory first, then `../lib`, for `libmechcore_adapter.dylib`. Resolution is
 relative to the running executable, independent of the working directory.
-When both candidates are missing, `game launch` refuses with `launch_failed`
+When both candidates are missing, `game start` refuses with `launch_failed`
 and lists the paths searched. A running game keeps the Adapter it loaded. A
 game `mechcore-tools` launched lingers after its last client, and the next
-`game launch` retires it and starts a new one when the Adapter it loaded is not
+`game start` retires it and starts a new one when the Adapter it loaded is not
 the one found by `mechcore-tools` and no other client is connected, so a
 rebuilt Adapter is loaded without quitting anything by hand. A game started any
-other way is joined with the Adapter it has; `quit_game` is a plain operation
-any client can call for that reason. When the wire contract itself changed, the
+other way is joined with the Adapter it has; `quit_game` (`game stop`) is a
+plain operation any client can call for that reason. When the wire contract itself changed, the
 running game answers with the old `protocol` name and every new client is
 refused with `protocol_mismatch`; a lingering game quits itself within 30 s,
 and any other is quit from the game's own menu, before launching again.
@@ -76,7 +76,7 @@ Library/Application Support/Steam/steamapps/common/Mechabellum/Mechabellum.app/C
 so no caller assembles that command:
 
 ```sh
-mechcore-tools game launch
+mechcore-tools game start
 ```
 
 The equivalent by hand:
@@ -119,7 +119,7 @@ Messages are UTF-8 JSON, one object per line, with a maximum encoded size of
 1 MiB. A new connection speaks first, and says who it is and what it is worth:
 
 ```json
-{"kind":"claim","protocol":"mechcore.adapter.v15","level":1,"client":"mechcore-divergence"}
+{"kind":"claim","protocol":"mechcore.adapter.v16","level":1,"client":"mechcore-divergence"}
 ```
 
 `client` names whose requests these are, and is what turns are shared out by:
@@ -137,16 +137,14 @@ Every claim receives:
 ```json
 {
   "kind": "hello",
-  "protocol": "mechcore.adapter.v15",
+  "protocol": "mechcore.adapter.v16",
   "capabilities": [
     "status",
     "record_replay_round",
     "record_watch_replay",
     "tournament",
     "quit_match",
-    "quit_game",
-    "lease",
-    "queue"
+    "quit_game"
   ],
   "game": {
     "adapter": "9f2c…",
@@ -210,18 +208,14 @@ otherwise only observable with the game running.
 The game is one, and its clients are many. How a request reaches it depends on
 the operation:
 
-- **At once.** `status`, `queue` and `quit_game` are answered whoever holds the
-  game. `status` asked by anyone but the lease holder is what the game last
-  answered, read at least once a second while it is free and after every turn:
-  asking the game itself would wait for somebody else's turn to end.
-- **In its turn.** `record_replay_round`, `record_watch_replay`, `tournament`
-  and `lease` wait in line. Recordings start and end at the main menu;
-  tournament requests use the online proxies without entering a match.
-- **Under the lease.** Only the lease holder may ask for `quit_match`.
-  Other clients receive `no_lease`. The holder's requests, of every
-  kind, go before anyone else's. The lease goes with the connection that took
-  it: when that connection closes, the game is returned to the main menu before
-  the next turn.
+- **At once.** `status` and `quit_game` are answered whoever holds the game.
+  `status` returns what the game last answered, read at least once a second
+  while it is free and after every turn, together with the current `queue`
+  snapshot: asking the game itself would wait for somebody else's turn to end.
+- **In its turn.** `record_replay_round`, `record_watch_replay`, `tournament`,
+  and `quit_match` wait in line. Recordings start and end at the main menu;
+  tournament requests use the online proxies without entering a match;
+  `quit_match` exits an active replay or spectated match for manual recovery.
 
 Whenever the game is free, the next request is one of the highest level
 waiting, and among those, one from the client served longest ago, and among
@@ -231,15 +225,7 @@ waiting for the other to end.
 
 A started request runs to its end, unless a request of a strictly higher level
 arrives: that stops it at its next polling point, a capture included, and it
-answers `evicted`. A request of a higher level likewise takes the lease back,
-as does any request at all once the lease has gone 60 s without a scene request:
-the holder is told
-
-```json
-{"kind":"evicted","protocol":"mechcore.adapter.v15","by_level":3}
-```
-
-and its connection closes. That notice is the difference between a taken game
+answers `evicted`. That error code is the difference between a taken game
 and a crashed one. A client that reads it must leave the game process alone:
 the adapter is keeping it for whoever outranked it. Requests of one level never
 stop each other, so a batch that is willing to give way asks for level 0.
@@ -249,12 +235,12 @@ request is abandoned at its next polling point. `quit_game` stops everything:
 the running request is abandoned, every waiting one is answered
 `game_stopped`, and the game returns to the main menu and quits.
 
-`queue` reports what the game is doing for whom:
+The `queue` object carried inside `status` reports what the game is doing for
+whom:
 
 ```json
 {
   "ready": true,
-  "lease": null,
   "running": {"client": "mechcore-divergence", "level": 1, "operation": "record_replay_round", "seconds": 2.4},
   "queued": [{"client": "scheduler", "level": 1, "operation": "record_replay_round", "seconds": 0.8}],
   "clients": [
@@ -686,9 +672,10 @@ Converting these partial replays to match documents is a separate task.
 
 ### tournament
 
-An online-only API for tournament history and the game's server replay downloader.
-It has no CLI verb. Each action owns one scheduler turn, yields to higher levels,
-and waits at most 65 seconds, including online login and the native response.
+An online-only API for tournament history and the game's server replay
+downloader, exposed through `mechcore-tools game tournament`. Each action owns
+one scheduler turn, yields to higher levels, and waits at most 65 seconds,
+including online login and the native response.
 Download preparation also waits for the native `TryLoadReplay(false)` cache load.
 Python callers normally claim level 0. Sandboxed games refuse it with
 `invalid_game_state`; malformed arguments with `invalid_arguments`; native
@@ -747,25 +734,6 @@ identity, independent of the numeric server filename. Native cache files
 remain in the game's Replay directory. Match conversion and batch publication
 belong to `mechcore-tools/scripts/corpus/tournament-replays.py`, outside this API.
 
-### lease
-
-Input is an empty object.
-
-Output:
-
-```json
-{"lease":true}
-```
-
-The operation waits for its turn and then holds the game for this connection,
-at the main menu, until the connection closes or the lease is taken back
-([Turns](#turns)). Asked again by the holder, it answers at once.
-
-### queue
-
-Input is an empty object, and the output is described under
-[Turns](#turns). It refuses nothing and waits for nothing.
-
 ### quit_match
 
 Input is an empty object.
@@ -776,9 +744,10 @@ Typical output:
 {"performed":true}
 ```
 
-The operation requests that the active replay or spectated
-match exit. It refuses with `invalid_game_state` when there is no active match.
-The CLI session waits for `main_menu` before returning.
+The operation waits for its turn and requests that the active replay or
+spectated match exit. It refuses with `invalid_game_state` when there is no
+active match. The CLI (`game stop --match`) waits for `main_menu` before
+returning.
 
 ### status
 
@@ -787,11 +756,12 @@ Input is an empty object.
 Main-menu output:
 
 ```json
-{"status":"main_menu"}
+{"status":"main_menu","queue":{"ready":true,"running":null,"queued":[],"clients":[]}}
 ```
 
 `status` is exactly one of `main_menu`, `replay`,
-`spectating`, or `unknown`. Every active match status additionally reports
+`spectating`, or `unknown`, and always carries the current `queue` snapshot
+([Turns](#turns)). Every active match status additionally reports
 `round_count`, `fight_ready`, `deploying`, `fighting`, and the effective
 `match_seed` read from the native match random stream; a temporarily
 unavailable native detail is `null`. `fight_ready` is whether the match already
@@ -851,14 +821,12 @@ the same game state fails the same way. Something has to move the game first.
 | `game_rejected_operation` | the game was in the right state and refused the native action anyway |
 | `il2cpp_error` | a call into the game failed; a managed exception is named by its class and the managed frames it was thrown through |
 
-**The game was taken.** `evicted` means a request of a higher level arrived,
-or the lease went unused while someone waited. It is the one failure that asks
-the caller to come back: the adapter keeps the game for whoever outranked it,
-so a client that reads it must leave the process alone and ask again rather
-than treat the adapter as crashed. `game_stopped` means `quit_game` ended the
-game: whatever was running or waiting is answered with it, and the game is on
-its way out. A `quit_match` request without the lease is refused `no_lease`,
-which asking for `lease` first answers.
+**The game was taken.** `evicted` means a request of a higher level arrived.
+It is the one failure that asks the caller to come back: the adapter keeps the
+game for whoever outranked it, so a client that reads it must leave the process
+alone and ask again rather than treat the adapter as crashed. `game_stopped`
+means `quit_game` ended the game: whatever was running or waiting is answered
+with it, and the game is on its way out.
 
 **The operation did not finish.** `operation_timeout` and
 `main_thread_dispatch_failed` say the work did not complete, not that it did

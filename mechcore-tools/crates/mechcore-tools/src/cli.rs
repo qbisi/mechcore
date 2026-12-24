@@ -245,11 +245,10 @@ impl Args {
             .transpose()
     }
 
-    pub(crate) fn format(&mut self) -> Result<Format, Failure> {
-        match self.value("--format")? {
-            Some(value) => Format::parse(&value),
-            None => Ok(Format::default()),
-        }
+    pub(crate) fn optional_format(&mut self) -> Result<Option<Format>, Failure> {
+        self.value("--format")?
+            .map(|value| Format::parse(&value))
+            .transpose()
     }
 
     pub(crate) fn finish(self) -> Result<(), Failure> {

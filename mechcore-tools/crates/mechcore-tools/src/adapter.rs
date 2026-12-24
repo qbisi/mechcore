@@ -1,6 +1,6 @@
 use mechcore_protocol::{
-    Claim, EVICTED_CODE, Evicted, GAME_STOPPED_CODE, GameIdentity, Hello, Operation, PROTOCOL,
-    Request, Response,
+    Claim, EVICTED_CODE, GAME_STOPPED_CODE, GameIdentity, Hello, Operation, PROTOCOL, Request,
+    Response,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -226,15 +226,6 @@ impl Client {
                 _ => break message,
             }
         };
-        if message.get("kind").and_then(Value::as_str) == Some("evicted") {
-            let notice: Evicted = serde_json::from_value(message).map_err(|error| {
-                RequestError::fatal(format!("cannot decode the eviction notice: {error}"))
-            })?;
-            return Err(RequestError::evicted(format!(
-                "the game went to a level {} request",
-                notice.by_level
-            )));
-        }
         let response: Response<Value> = serde_json::from_value(message)
             .map_err(|error| RequestError::fatal(format!("cannot decode the response: {error}")))?;
         if response.kind != "response" || response.id != id {

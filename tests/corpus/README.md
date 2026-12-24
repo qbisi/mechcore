@@ -11,14 +11,14 @@ that fixes it.
 
 A pin comes from the game's recording. The fight document retains its
 ticks, hash and outcome. For a collected match, use
-`mechcore-tools convert <match.yaml> --round <n> --to mcfr <out.mcfr>`
+`mechcore-tools capture <match.yaml> --round <n> --to mcfr <out.mcfr>`
 to record the projected layout. The fixture's comment identifies the match
 sample and states that it pins the game's fight of the projection.
 
 With a local native GRBR, record the replay round directly.
 
 ```sh
-mechcore-tools convert <replay.grbr> --to mcfr --round <n> /tmp/mechcore/corpus/<id>-r<n>.mcfr
+mechcore-tools capture <replay.grbr> --to mcfr --round <n> /tmp/mechcore/corpus/<id>-r<n>.mcfr
 mechcore convert /tmp/mechcore/corpus/<id>-r<n>.mcfr --to fight tests/corpus/<id>-r<n>.yaml
 ```
 

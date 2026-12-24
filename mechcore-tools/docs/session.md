@@ -4,7 +4,7 @@
 
 This contract defines how a `mechcore-tools` process acquires the running game,
 how it classifies what it finds, and what each classification permits. It is
-the shared contract behind `mechcore-tools game`, `mechcore-tools convert`, and
+the shared contract behind `mechcore-tools game`, `mechcore-tools capture`, and
 `mechcore-tools fixtures`. Each caller selects one of the acquisition modes in
 the [state matrix](#state-matrix).
 
@@ -55,8 +55,8 @@ The game is shared ([adapter.md](adapter.md#turns)), so every claim
 is greeted, however many clients are connected and whatever they are doing:
 
 ```json
-{"kind":"hello","protocol":"mechcore.adapter.v15","capabilities":["status", "..."],"game":{"adapter":"…","headless":true,"offline":true,"linger_seconds":30}}
-{"kind":"leaving","protocol":"mechcore.adapter.v15"}
+{"kind":"hello","protocol":"mechcore.adapter.v16","capabilities":["status", "..."],"game":{"adapter":"…","headless":true,"offline":true,"linger_seconds":30}}
+{"kind":"leaving","protocol":"mechcore.adapter.v16"}
 ```
 
 The one other answer is `leaving`, from a game that has started to quit. A
@@ -107,12 +107,11 @@ State **B** does not unlink anything. The Adapter clears the stale endpoint
 when the newly launched game binds.
 
 Every acquisition carries a level in `0..=4`, declared where the acquisition is
-made — `game launch --level` in a prompt or as a command, `--level` on any
-other command — and defaulting to `1`. A level orders this client's requests
-against everyone else's ([adapter.md](adapter.md#turns)): it decides
-who goes first, and a strictly higher one stops a running request or takes a
-lease back. Requests of one level take turns by client, and never stop each
-other.
+made — `game start --level` or `--level` on any other command — and defaulting
+to `1`. A level orders this client's requests against everyone else's
+([adapter.md](adapter.md#turns)): it decides who goes first, and a strictly
+higher one stops a running request. Requests of one level take turns by client,
+and never stop each other.
 
 An evicted client has nothing left to release: the game is being kept for
 whoever outranked it. Its run ends where it was interrupted, reports
@@ -148,32 +147,33 @@ Adapter is loaded by the next launch without quitting anything by hand.
 
 ### mechcore-tools
 
-A command is one operation and then an exit. `mechcore-tools game launch`
+A command is one operation and then an exit. `mechcore-tools game start`
 starts a game, headless and offline unless `--gui` asks for a window or
 `--online` for the network, answers once it stands at the main menu, and leaves
 it to linger.
 
-`mechcore-tools convert` uses `join` and starts a headless offline game
+`mechcore-tools capture` uses `join` and starts a headless offline game
 if needed. For fresh captures, `mechcore-tools fixtures run` and `retry`
 use `launch` to check the loaded Adapter, sharing one connection across
 the batch. After eviction they leave the game running and rejoin the queue
 at the same level. Cached pairs and offline simulations need no acquisition.
-`mechcore-tools game record --watch` also uses `join`, starting a headless,
-online game when needed. Other standalone game operations require a running game.
+`mechcore-tools game watch` and `mechcore-tools game tournament` also use
+`join`, starting a headless, online game when needed. Other standalone game
+operations (`game status`, `game stop`) require a running game.
 
 ```sh
-mechcore-tools game launch
+mechcore-tools game start
 mechcore-tools game status
-mechcore-tools convert layout.yaml --to mcfr /tmp/layout.mcfr
+mechcore-tools capture layout.yaml --to mcfr /tmp/layout.mcfr
 ```
 
 A launch that finds a game it can reuse joins it. `--launch` on any other
-command is refused and names `game launch`; `attach` and `detach` are refused
+command is refused and names `game start`; `attach` and `detach` are refused
 as usage errors.
 
 `--level` is the one acquisition option a command takes, because a command
-claims like any other client. `game status` reports the game's line beside its
-status, under `queue`.
+claims like any other client. `game status` reports the game's status alongside
+its line, under `queue`.
 
 ## Headless
 
@@ -213,7 +213,7 @@ and stays in its menu scene with no match. That is all `main_menu` means
 ([adapter.md](adapter.md#status)). Replay
 recordings work without Steam running or signed in. The Adapter refuses
 `record_watch_replay` and `tournament` in a sandboxed process with
-`invalid_game_state`. Use `game launch --online` for these operations.
+`invalid_game_state`. Use `game start --online` for these operations.
 
 ## Error taxonomy
 

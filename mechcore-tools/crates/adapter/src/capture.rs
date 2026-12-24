@@ -653,7 +653,10 @@ pub(crate) fn initialize(runtime: &mut Runtime) {
 #[allow(clippy::too_many_lines)]
 fn initialize_inner(runtime: &Runtime) -> Result<Metadata, String> {
     #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
-    return Err("logic-tick recording is supported only by the macOS aarch64 adapter".into());
+    {
+        let _ = runtime;
+        Err("logic-tick recording is supported only by the macOS aarch64 adapter".into())
+    }
 
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     {

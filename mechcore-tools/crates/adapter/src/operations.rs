@@ -175,9 +175,6 @@ fn execute_inner(runtime: &mut Runtime, request: &Request) -> Result<Value, Oper
         )),
         Operation::QuitMatch => quit_match(runtime),
         Operation::QuitGame => quit_game(runtime),
-        Operation::Lease | Operation::Queue => Err(OperationError::InvalidState(
-            "lease and queue are the scheduler's, not the game's".into(),
-        )),
     }
 }
 

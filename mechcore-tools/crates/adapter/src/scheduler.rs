@@ -6,30 +6,22 @@
 //! thousand rounds and a single round asked for after it share the game
 //! rather than one waiting for the other to finish. A started request runs to
 //! its end unless a request of a strictly higher level arrives, which stops it
-//! at its next polling point; a lease, which holds the game between requests,
-//! is taken back the same way.
+//! at its next polling point.
 //!
 //! This is the bookkeeping alone. The sockets and the game are the runtime's,
 //! which asks [`Scheduler::next`] what to do whenever the game is free.
 
 use mechcore_protocol::{
-    Admission, ClientProgress, Operation, QueueSnapshot, Request, RunningRequest, WaitingRequest,
+    ClientProgress, Operation, QueueSnapshot, Request, RunningRequest, WaitingRequest,
 };
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
-
-/// How long a lease may go without a scene request while another client
-/// waits. A shell left open at its prompt still polls `status`, which is not
-/// use of the scene, so it is what this measures.
-pub(crate) const LEASE_IDLE: Duration = Duration::from_secs(60);
 
 pub(crate) type ConnectionId = u64;
 
 struct Connection {
     client: String,
     level: u8,
-    /// When this connection last asked for something only the lease allows.
-    last_scene_request: Instant,
 }
 
 /// A request waiting for its turn.
@@ -58,20 +50,7 @@ struct Tally {
 /// What the game should do now that it is free.
 pub(crate) enum Next {
     Run(Waiting),
-    /// The lease is taken back, for a request of `by_level`.
-    Revoke {
-        holder: ConnectionId,
-        by_level: u8,
-    },
     Wait,
-}
-
-/// What closing a connection left behind.
-pub(crate) struct Closed {
-    /// Whether its request was running, and is to be abandoned.
-    pub(crate) running: bool,
-    /// Whether it held the lease, so the scene it left is nobody's.
-    pub(crate) held_lease: bool,
 }
 
 #[derive(Default)]
@@ -79,7 +58,6 @@ pub(crate) struct Scheduler {
     connections: BTreeMap<ConnectionId, Connection>,
     queue: Vec<Waiting>,
     running: Option<Running>,
-    lease: Option<ConnectionId>,
     /// The turn at which each client was last served.
     served: BTreeMap<String, u64>,
     turns: u64,
@@ -99,57 +77,32 @@ impl Scheduler {
         }
     }
 
-    pub(crate) fn connect(&mut self, id: ConnectionId, client: String, level: u8, now: Instant) {
+    pub(crate) fn connect(&mut self, id: ConnectionId, client: String, level: u8) {
         self.tallies.entry(client.clone()).or_default();
-        self.connections.insert(
-            id,
-            Connection {
-                client,
-                level,
-                last_scene_request: now,
-            },
-        );
+        self.connections.insert(id, Connection { client, level });
         self.idle_since = None;
     }
 
-    /// Forget a connection and everything it was waiting for.
-    pub(crate) fn close(&mut self, id: ConnectionId, now: Instant) -> Closed {
+    /// Forget a connection and everything it was waiting for, returning whether
+    /// its request was running and should be abandoned.
+    pub(crate) fn close(&mut self, id: ConnectionId, now: Instant) -> bool {
         let Some(connection) = self.connections.remove(&id) else {
-            return Closed {
-                running: false,
-                held_lease: false,
-            };
+            return false;
         };
         let before = self.queue.len();
         self.queue.retain(|waiting| waiting.connection != id);
         let dropped = (before - self.queue.len()) as u64;
         self.tallies.entry(connection.client).or_default().cancelled += dropped;
-        let held_lease = self.lease == Some(id);
-        if held_lease {
-            self.lease = None;
-        }
         let running = self
             .running
             .as_ref()
             .is_some_and(|running| running.connection == id);
         self.settle_idle(now);
-        Closed {
-            running,
-            held_lease,
-        }
-    }
-
-    pub(crate) fn holds_lease(&self, id: ConnectionId) -> bool {
-        self.lease == Some(id)
+        running
     }
 
     /// Put a request in line, answering where it stands.
     pub(crate) fn enqueue(&mut self, id: ConnectionId, request: Request, now: Instant) -> usize {
-        if request.operation.admission() == Admission::Leased
-            && let Some(connection) = self.connections.get_mut(&id)
-        {
-            connection.last_scene_request = now;
-        }
         self.sequence += 1;
         let sequence = self.sequence;
         self.queue.push(Waiting {
@@ -180,40 +133,7 @@ impl Scheduler {
 
     /// Decide what the free game does next, and take it out of the line.
     pub(crate) fn next(&mut self, now: Instant) -> Next {
-        if self.running.is_some() {
-            return Next::Wait;
-        }
-        if let Some(holder) = self.lease {
-            let Some(connection) = self.connections.get(&holder) else {
-                self.lease = None;
-                return self.next(now);
-            };
-            let others = self
-                .queue
-                .iter()
-                .filter(|waiting| waiting.connection != holder)
-                .filter_map(|waiting| self.connections.get(&waiting.connection))
-                .map(|waiting| waiting.level)
-                .max();
-            if let Some(level) = others
-                && (level > connection.level
-                    || now.duration_since(connection.last_scene_request) >= LEASE_IDLE)
-            {
-                return Next::Revoke {
-                    holder,
-                    by_level: level,
-                };
-            }
-            return match self
-                .queue
-                .iter()
-                .position(|waiting| waiting.connection == holder)
-            {
-                Some(index) => self.start(index, now),
-                None => Next::Wait,
-            };
-        }
-        if !self.ready {
+        if self.running.is_some() || !self.ready {
             return Next::Wait;
         }
         match self.order().first() {
@@ -229,9 +149,6 @@ impl Scheduler {
         };
         self.turns += 1;
         self.served.insert(connection.client.clone(), self.turns);
-        if waiting.request.operation == Operation::Lease {
-            self.lease = Some(waiting.connection);
-        }
         self.running = Some(Running {
             connection: waiting.connection,
             client: connection.client.clone(),
@@ -359,10 +276,6 @@ impl Scheduler {
             .collect();
         QueueSnapshot {
             ready: self.ready,
-            lease: self
-                .lease
-                .and_then(client)
-                .map(|connection| connection.client.clone()),
             running: self.running.as_ref().map(|running| RunningRequest {
                 client: running.client.clone(),
                 level: running.level,
@@ -400,7 +313,6 @@ mod tests {
                 scheduler.finish(true, now);
                 served
             }
-            Next::Revoke { .. } => panic!("expected a run, got a revocation"),
             Next::Wait => panic!("expected a run, got a wait"),
         }
     }
@@ -409,8 +321,8 @@ mod tests {
     fn clients_of_one_level_take_turns() {
         let now = Instant::now();
         let mut scheduler = ready(now);
-        scheduler.connect(1, "batch".into(), 1, now);
-        scheduler.connect(2, "single".into(), 1, now);
+        scheduler.connect(1, "batch".into(), 1);
+        scheduler.connect(2, "single".into(), 1);
         for id in 1..=3 {
             scheduler.enqueue(1, request(id, Operation::RecordReplayRound), now);
         }
@@ -427,9 +339,9 @@ mod tests {
     fn one_client_on_many_connections_is_one_client() {
         let now = Instant::now();
         let mut scheduler = ready(now);
-        scheduler.connect(1, "batch".into(), 1, now);
-        scheduler.connect(2, "batch".into(), 1, now);
-        scheduler.connect(3, "single".into(), 1, now);
+        scheduler.connect(1, "batch".into(), 1);
+        scheduler.connect(2, "batch".into(), 1);
+        scheduler.connect(3, "single".into(), 1);
         scheduler.enqueue(1, request(1, Operation::RecordReplayRound), now);
         scheduler.enqueue(2, request(1, Operation::RecordReplayRound), now);
         scheduler.enqueue(3, request(1, Operation::RecordReplayRound), now);
@@ -438,64 +350,30 @@ mod tests {
     }
 
     #[test]
-    fn a_higher_level_goes_first_and_takes_the_lease_back() {
+    fn a_higher_level_goes_first() {
         let now = Instant::now();
         let mut scheduler = ready(now);
-        scheduler.connect(1, "shell".into(), 1, now);
-        scheduler.connect(2, "batch".into(), 1, now);
-        scheduler.connect(3, "urgent".into(), 3, now);
-        scheduler.enqueue(1, request(1, Operation::Lease), now);
+        scheduler.connect(1, "batch".into(), 1);
+        scheduler.connect(2, "urgent".into(), 3);
+        scheduler.enqueue(1, request(1, Operation::RecordReplayRound), now);
+        assert_eq!(
+            scheduler.enqueue(2, request(2, Operation::QuitMatch), now),
+            1
+        );
+        assert_eq!(run(&mut scheduler, now), (2, 2));
         assert_eq!(run(&mut scheduler, now), (1, 1));
-        assert!(scheduler.holds_lease(1));
-        // An equal level waits for the lease.
-        scheduler.enqueue(2, request(1, Operation::RecordReplayRound), now);
-        assert!(matches!(scheduler.next(now), Next::Wait));
-        // The holder's own requests are served while it holds it.
-        scheduler.enqueue(1, request(2, Operation::QuitMatch), now);
-        assert_eq!(run(&mut scheduler, now), (1, 2));
-        scheduler.enqueue(3, request(1, Operation::RecordReplayRound), now);
-        assert!(matches!(
-            scheduler.next(now),
-            Next::Revoke {
-                holder: 1,
-                by_level: 3
-            }
-        ));
-        let closed = scheduler.close(1, now);
-        assert!(closed.held_lease && !closed.running);
-        assert_eq!(run(&mut scheduler, now), (3, 1));
-        assert_eq!(run(&mut scheduler, now), (2, 1));
-    }
-
-    #[test]
-    fn an_idle_lease_is_taken_back_only_when_someone_waits() {
-        let now = Instant::now();
-        let later = now + LEASE_IDLE;
-        let mut scheduler = ready(now);
-        scheduler.connect(1, "shell".into(), 1, now);
-        scheduler.connect(2, "batch".into(), 1, now);
-        scheduler.enqueue(1, request(1, Operation::Lease), now);
-        run(&mut scheduler, now);
-        assert!(matches!(scheduler.next(later), Next::Wait));
-        scheduler.enqueue(2, request(1, Operation::RecordReplayRound), later);
-        assert!(matches!(
-            scheduler.next(later),
-            Next::Revoke { holder: 1, .. }
-        ));
     }
 
     #[test]
     fn a_running_request_is_outranked_only_by_a_higher_level() {
         let now = Instant::now();
         let mut scheduler = ready(now);
-        scheduler.connect(1, "shell".into(), 2, now);
-        scheduler.connect(2, "batch".into(), 2, now);
-        scheduler.connect(3, "urgent".into(), 3, now);
-        scheduler.enqueue(1, request(1, Operation::Lease), now);
-        run(&mut scheduler, now);
-        scheduler.enqueue(1, request(2, Operation::QuitMatch), now);
+        scheduler.connect(1, "shell".into(), 2);
+        scheduler.connect(2, "batch".into(), 2);
+        scheduler.connect(3, "urgent".into(), 3);
+        scheduler.enqueue(1, request(1, Operation::QuitMatch), now);
         let Next::Run(_) = scheduler.next(now) else {
-            panic!("the holder's request runs");
+            panic!("the queued request runs");
         };
         assert_eq!(scheduler.outranks_running(2), None);
         assert_eq!(scheduler.outranks_running(3), Some(3));
@@ -505,14 +383,13 @@ mod tests {
     fn a_closed_connection_takes_its_waiting_requests_with_it() {
         let now = Instant::now();
         let mut scheduler = ready(now);
-        scheduler.connect(1, "batch".into(), 1, now);
+        scheduler.connect(1, "batch".into(), 1);
         scheduler.enqueue(1, request(1, Operation::RecordReplayRound), now);
         scheduler.enqueue(1, request(2, Operation::RecordReplayRound), now);
         let Next::Run(_) = scheduler.next(now) else {
             panic!("the first request runs");
         };
-        let closed = scheduler.close(1, now);
-        assert!(closed.running);
+        assert!(scheduler.close(1, now));
         scheduler.finish(false, now);
         let snapshot = scheduler.snapshot(now);
         assert_eq!(snapshot.queued.as_slice(), []);
@@ -534,7 +411,7 @@ mod tests {
     fn nothing_starts_before_the_game_is_ready() {
         let now = Instant::now();
         let mut scheduler = Scheduler::new(now);
-        scheduler.connect(1, "batch".into(), 1, now);
+        scheduler.connect(1, "batch".into(), 1);
         scheduler.enqueue(1, request(1, Operation::RecordReplayRound), now);
         assert!(matches!(scheduler.next(now), Next::Wait));
         scheduler.ready = true;

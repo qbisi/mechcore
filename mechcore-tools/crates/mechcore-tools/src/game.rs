@@ -1,13 +1,12 @@
 //! The `game` namespace: the running game process.
 //!
-//! Its verbs are the adapter's operations, under the names
-//! `mechcore-tools/docs/adapter.md` gives them. As described in
-//! `mechcore-tools/docs/session.md`, `launch` leaves a game running and
-//! `record --watch` can start an online game. Scene operations attach to
-//! an existing game.
+//! As described in `mechcore-tools/docs/session.md`, `start` leaves a game
+//! running, `watch` and `tournament` start an online game when needed, and
+//! `status` and `stop` attach to a running game.
 
 use std::{path::PathBuf, sync::Arc};
 
+use mechcore_protocol::TournamentArguments;
 use serde_json::Value;
 
 use crate::acquire::{Launch, Mode, Ownership};
@@ -15,7 +14,7 @@ use crate::cli::{Args, Failure, Outcome, Verdict};
 use crate::session::Session;
 
 /// The verbs that act on a game.
-const OPERATIONS: &[&str] = &["status", "launch", "record", "quit_match", "quit_game"];
+const OPERATIONS: &[&str] = &["status", "start", "stop", "watch", "tournament"];
 
 /// One operation, acquired for the length of the command.
 ///
@@ -25,7 +24,7 @@ const OPERATIONS: &[&str] = &["status", "launch", "record", "quit_match", "quit_
 /// acquisition it cannot make, an unavailable failure when no game answers,
 /// and whatever the operation refuses.
 pub(crate) fn run(mut arguments: Args) -> Outcome {
-    let verb = arguments.operand("a verb: status, launch, record, ...")?;
+    let verb = arguments.operand("a verb: status, start, stop, watch, tournament")?;
     one(&verb, arguments).map_err(|failure| failure.at(format!("game.{verb}")))
 }
 
@@ -33,36 +32,46 @@ pub(crate) fn run(mut arguments: Args) -> Outcome {
 fn one(verb: &str, mut arguments: Args) -> Outcome {
     if matches!(verb, "attach" | "detach") {
         return Err(Failure::usage(format!(
-            "{verb} is not a one-shot command; start a game with `game launch`, \
+            "{verb} is not a one-shot command; start a game with `game start`, \
              and name the operation here"
         )));
     }
     let level = crate::acquire::level(&mut arguments)?;
-    if verb == "launch" {
-        let how = Launch::read(&mut arguments)?;
-        arguments.finish()?;
-        return launch(how, level);
-    }
-    if verb == "record" {
-        return record_attached(Record::read(arguments)?, false, level);
-    }
-    if !OPERATIONS.contains(&verb) {
-        return Err(Failure::usage(format!(
+    match verb {
+        "start" => {
+            let how = Launch::read(&mut arguments)?;
+            arguments.finish()?;
+            start(how, level)
+        }
+        "watch" => record_attached(Record::read_watch(arguments)?, false, level),
+        "tournament" => tournament(parse_tournament(arguments)?, level),
+        "status" | "stop" => {
+            if arguments.flag("--launch")? {
+                return Err(Failure::usage(
+                    "a command joins a game somebody started; start one with `game start`, \
+                     and it lingers for 30 s after each client leaves",
+                ));
+            }
+            let match_only = if verb == "stop" {
+                arguments.flag("--match")?
+            } else {
+                false
+            };
+            arguments.finish()?;
+            let (_, answer) = with_session(Mode::Attach, level, async |session| match verb {
+                "status" => session.refresh_status().await.map_err(Failure::refused),
+                "stop" if match_only => session.quit_match().await.map_err(Failure::refused),
+                "stop" => session.quit_game().await.map_err(Failure::refused),
+                _ => unreachable!("verb matched above"),
+            })?;
+            println!("{}", answer?);
+            Ok(Verdict::Yes)
+        }
+        _ => Err(Failure::usage(format!(
             "game has no verb {verb:?}; it has {}",
             OPERATIONS.join(", ")
-        )));
+        ))),
     }
-    if arguments.flag("--launch")? {
-        return Err(Failure::usage(
-            "a command joins a game somebody started; start one with `game launch`, \
-             and it lingers for 30 s after each client leaves",
-        ));
-    }
-    let (_, answer) = with_session(Mode::Attach, level, async |session| {
-        operate(verb, arguments, session).await
-    })?;
-    println!("{}", answer?);
-    Ok(Verdict::Yes)
 }
 
 /// Starts a game and leaves it at the main menu for the commands after this
@@ -73,7 +82,7 @@ fn one(verb: &str, mut arguments: Args) -> Outcome {
 /// # Errors
 ///
 /// Returns `unavailable` when the game cannot be started or reached.
-fn launch(how: Launch, level: u8) -> Outcome {
+fn start(how: Launch, level: u8) -> Outcome {
     let (ownership, endpoint) = with_session(Mode::Launch(how), level, async |session| {
         session.endpoint().display().to_string()
     })?;
@@ -93,7 +102,86 @@ fn launch(how: Launch, level: u8) -> Outcome {
     Ok(Verdict::Yes)
 }
 
-/// Acquire the game for one `game record` or `convert` request.
+fn tournament(args: TournamentArguments, level: u8) -> Outcome {
+    let mode = Mode::Join(Launch {
+        headless: true,
+        offline: false,
+    });
+    let (_, answer) = with_session(mode, level, async |session| {
+        session.tournament(args).await.map_err(Failure::refused)
+    })?;
+    println!("{}", answer?);
+    Ok(Verdict::Yes)
+}
+
+fn parse_tournament(mut arguments: Args) -> Result<TournamentArguments, Failure> {
+    let action = arguments.operand("a tournament action: list, page, download")?;
+    match action.as_str() {
+        "list" => {
+            arguments.finish()?;
+            Ok(TournamentArguments::List)
+        }
+        "page" => {
+            let match_id = arguments
+                .parsed::<i32>("--match-id", "a positive tournament ID")?
+                .ok_or_else(|| Failure::usage("game tournament page requires --match-id <n>"))?;
+            let sub_id = arguments
+                .parsed::<i32>("--sub-id", "a nonnegative subdivision ID")?
+                .ok_or_else(|| Failure::usage("game tournament page requires --sub-id <n>"))?;
+            let page = arguments
+                .parsed::<i32>("--page", "a positive page number")?
+                .ok_or_else(|| Failure::usage("game tournament page requires --page <n>"))?;
+            arguments.finish()?;
+            if match_id <= 0 || sub_id < 0 || page <= 0 {
+                return Err(Failure::usage(
+                    "match_id and page must be positive; sub_id must be nonnegative",
+                ));
+            }
+            Ok(TournamentArguments::Page {
+                match_id,
+                sub_id,
+                page,
+            })
+        }
+        "download" => {
+            let replay_path = arguments.value("--replay-path")?.ok_or_else(|| {
+                Failure::usage("game tournament download requires --replay-path <ver/id.rep>")
+            })?;
+            let output = arguments
+                .value("--output")?
+                .map(PathBuf::from)
+                .ok_or_else(|| {
+                    Failure::usage("game tournament download requires --output <file.grbr>")
+                })?;
+            arguments.finish()?;
+            let parts: Vec<_> = replay_path.split('/').collect();
+            if parts.len() != 2
+                || parts[0].is_empty()
+                || !parts[0].bytes().all(|c| c.is_ascii_digit() || c == b'.')
+                || parts[0].split('.').any(str::is_empty)
+                || !parts[1]
+                    .strip_suffix(".rep")
+                    .is_some_and(|id| !id.is_empty() && id.bytes().all(|c| c.is_ascii_digit()))
+            {
+                return Err(Failure::usage(
+                    "--replay-path must have the form <version>/<numeric-id>.rep",
+                ));
+            }
+            if output.extension().is_none_or(|ext| ext != "grbr") {
+                return Err(Failure::usage("--output must use the .grbr extension"));
+            }
+            Ok(TournamentArguments::Download {
+                replay_path,
+                output,
+            })
+        }
+        other => Err(Failure::usage(format!(
+            "game tournament has no action {other:?}; it has list, page, download"
+        ))),
+    }
+}
+
+/// Acquire the game for one `game watch` or `capture` request.
 ///
 /// # Errors
 ///
@@ -161,40 +249,7 @@ pub(crate) fn with_session<T>(
         })
 }
 
-/// Runs one operation against an acquired game.
-///
-/// # Errors
-///
-/// Returns a usage failure for a verb this namespace does not hold or
-/// arguments it cannot read, and a refusal for an operation the game does not
-/// carry out.
-pub(crate) async fn operate(
-    verb: &str,
-    arguments: Args,
-    session: &Arc<Session>,
-) -> Result<Value, Failure> {
-    match verb {
-        "status" => {
-            arguments.finish()?;
-            let mut status = session.current_status();
-            let queue = session.queue().await.map_err(Failure::refused)?;
-            status["queue"] = serde_json::to_value(queue)
-                .map_err(|error| Failure::failed(format!("cannot write the queue: {error}")))?;
-            Ok(status)
-        }
-        "quit_match" => {
-            arguments.finish()?;
-            session.quit_match().await.map_err(Failure::refused)
-        }
-        "quit_game" => {
-            arguments.finish()?;
-            session.quit_game().await.map_err(Failure::refused)
-        }
-        _ => unreachable!("verb validated before acquisition"),
-    }
-}
-
-/// An online watch or a file converted through the replay recorder.
+/// An online watch or a file captured through the replay recorder.
 pub(crate) enum Record {
     Layout {
         layout: Value,
@@ -216,12 +271,7 @@ pub(crate) enum Record {
 }
 
 impl Record {
-    fn read(mut arguments: Args) -> Result<Self, Failure> {
-        if !arguments.flag("--watch")? {
-            return Err(Failure::usage(
-                "game record requires --watch; use convert <input> --to mcfr <output> for files",
-            ));
-        }
+    fn read_watch(mut arguments: Args) -> Result<Self, Failure> {
         let output_dir = arguments.value("--output-dir")?.map(PathBuf::from);
         let wait = arguments.parsed::<u64>("--wait-for-scene-seconds", "a number of seconds")?;
         let timeout = arguments.parsed::<u64>("--entry-timeout-seconds", "a number of seconds")?;
@@ -299,26 +349,38 @@ pub(crate) fn instrument(
 
 #[cfg(test)]
 mod tests {
-    use super::Record;
+    use super::{Record, parse_tournament};
     use crate::cli::Args;
+    use mechcore_protocol::TournamentArguments;
+    use std::path::PathBuf;
 
     fn args(items: &[&str]) -> Args {
         Args::new(items.iter().map(|item| (*item).to_owned()))
     }
 
     #[test]
-    fn invalid_acquisition_is_refused_before_contacting_the_game() {
-        assert!(super::run(args(&["status", "--launch"])).is_err());
-        assert!(super::run(args(&["attach"])).is_err());
-        assert!(super::run(args(&["launch", "--windowed"])).is_err());
+    fn invalid_verbs_and_options_are_refused_before_contacting_the_game() {
+        for line in [
+            &["status", "--launch"][..],
+            &["stop", "--launch"],
+            &["stop", "--unknown"],
+            &["attach"],
+            &["detach"],
+            &["launch"],
+            &["record", "--watch"],
+            &["quit_game"],
+            &["quit_match"],
+            &["start", "--windowed"],
+        ] {
+            assert!(super::run(args(line)).is_err(), "{line:?}");
+        }
     }
 
     #[test]
-    fn record_requires_watch_and_rejects_unrelated_options() {
-        let record = Record::read(args(&[
+    fn watch_parses_options_and_rejects_unrelated_arguments() {
+        let record = Record::read_watch(args(&[
             "--output-dir",
             "dir",
-            "--watch",
             "--wait-for-scene-seconds",
             "75",
             "--entry-timeout-seconds",
@@ -334,16 +396,78 @@ mod tests {
         ));
 
         for line in [
-            &[][..],
-            &["a.mcfr"],
+            &["a.mcfr"][..],
+            &["--watch"],
             &["--round", "3", "a.mcfr"],
-            &["--output-dir", "dir", "a.mcfr"],
-            &["--watch", "a.mcfr"],
-            &["--watch", "--instrument", "target_refs"],
-            &["--watch", "--seed", "7"],
-            &["--watch", "--round", "3"],
+            &["--instrument", "target_refs"],
+            &["--seed", "7"],
         ] {
-            assert!(Record::read(args(line)).is_err(), "{line:?}");
+            assert!(Record::read_watch(args(line)).is_err(), "{line:?}");
+        }
+    }
+
+    #[test]
+    fn tournament_parses_list_page_and_download_arguments() {
+        assert_eq!(
+            parse_tournament(args(&["list"])).unwrap(),
+            TournamentArguments::List
+        );
+        assert_eq!(
+            parse_tournament(args(&[
+                "page",
+                "--match-id",
+                "12345",
+                "--sub-id",
+                "0",
+                "--page",
+                "1",
+            ]))
+            .unwrap(),
+            TournamentArguments::Page {
+                match_id: 12345,
+                sub_id: 0,
+                page: 1,
+            }
+        );
+        assert_eq!(
+            parse_tournament(args(&[
+                "download",
+                "--replay-path",
+                "1.2.3/123456789.rep",
+                "--output",
+                "/tmp/out.grbr",
+            ]))
+            .unwrap(),
+            TournamentArguments::Download {
+                replay_path: "1.2.3/123456789.rep".into(),
+                output: PathBuf::from("/tmp/out.grbr"),
+            }
+        );
+
+        for line in [
+            &[][..],
+            &["unknown"],
+            &["list", "--extra"],
+            &["page", "--match-id", "0", "--sub-id", "0", "--page", "1"],
+            &["page", "--match-id", "1", "--sub-id", "-1", "--page", "1"],
+            &["page", "--match-id", "1", "--sub-id", "0", "--page", "0"],
+            &["page", "--match-id", "1", "--sub-id", "0"],
+            &[
+                "download",
+                "--replay-path",
+                "bad/path",
+                "--output",
+                "/tmp/a.grbr",
+            ],
+            &[
+                "download",
+                "--replay-path",
+                "1.2/123.rep",
+                "--output",
+                "/tmp/a.yaml",
+            ],
+        ] {
+            assert!(parse_tournament(args(line)).is_err(), "{line:?}");
         }
     }
 }

@@ -129,7 +129,7 @@ To pin a fight, record it where the game runs, read the recording back as a
 fight, and put the document in its topic's directory:
 
 ```sh
-mechcore-tools convert <layout> --to mcfr /tmp/mechcore/<topic>/<name>.mcfr --seed <seed>
+mechcore-tools capture <layout> --to mcfr /tmp/mechcore/<topic>/<name>.mcfr --seed <seed>
 mechcore convert /tmp/mechcore/<topic>/<name>.mcfr --to fight tests/<topic>/<name>.yaml
 ```
 
@@ -204,11 +204,11 @@ things it holds are easy to misread:
 What a recording does not hash, an instrument channel records beside it
 ([mcfr.md](../docs/spec/mcfr/mcfr.md#仪表盘通道)). Any pinned fight is
 recorded again with channels by `mechcore-tools fixtures run`, and a layout by
-`convert`:
+`capture`:
 
 ```sh
 mechcore-tools fixtures run --instrument <channels> tests/<topic>/*.yaml
-mechcore-tools convert <layout> --to mcfr <out.mcfr> --seed <seed> --instrument <channels>
+mechcore-tools capture <layout> --to mcfr <out.mcfr> --seed <seed> --instrument <channels>
 ```
 
 | Channel | What it shows | Read in |

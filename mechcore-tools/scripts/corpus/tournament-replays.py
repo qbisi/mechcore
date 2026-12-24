@@ -2,14 +2,15 @@
 """List recent in-game tournaments, or download a tournament ID's replays as matches.
 
 Run against an online game with the current Adapter:
-    mechcore game launch --online --level 0
-    python3 scripts/corpus/tournament-replays.py list
-    python3 scripts/corpus/tournament-replays.py download \
+    mechcore-tools game start --online --level 0
+    python3 mechcore-tools/scripts/corpus/tournament-replays.py list
+    python3 mechcore-tools/scripts/corpus/tournament-replays.py download \
         --id 12345 --output-dir work/tournaments --publish
-    python3 scripts/corpus/tournament-replays.py publish \
+    python3 mechcore-tools/scripts/corpus/tournament-replays.py publish \
         --source work/tournaments [--dry-run]
 
-The script speaks directly to the Adapter's tournament API. List includes
+The script invokes `mechcore-tools game tournament` to reach the Adapter's
+tournament API. List includes
 archived tournaments and ended regular-list events such as midweek minis.
 Both use the same public tournaments/ archive. The downloader walks every
 subdivision and ranking page, deduplicates the two players' replay references,
@@ -40,7 +41,6 @@ import json
 import os
 from pathlib import Path
 import re
-import socket
 import subprocess
 import sys
 import tempfile
@@ -58,8 +58,6 @@ import replay  # noqa: E402
 import server_replay  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[3]
-PROTOCOL = "mechcore.adapter.v15"
-MAX_MESSAGE_BYTES = 1024 * 1024
 # MatchSlotConfig.param0 localization keys, read alongside native history titles.
 REGIONS = {"1001": "asia", "1002": "europe", "1003": "americas"}
 
@@ -71,67 +69,68 @@ class AdapterError(RuntimeError):
 
 
 class Adapter:
-    def __init__(self, endpoint: str, level: int):
-        self.connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.connection.settimeout(10)
-        self.reader = None
-        self.sequence = 0
-        self.replay_urls = []
+    def __init__(self, mechcore_tools: Path, socket_path: str | None, level: int):
+        self.mechcore_tools = mechcore_tools
+        self.socket_path = socket_path
+        self.level = level
+        self.replay_urls: list[str] = []
+
+    def request(self, *, action: str, **arguments) -> dict:
+        command = [
+            str(self.mechcore_tools),
+            "game",
+            "tournament",
+            action,
+            "--level",
+            str(self.level),
+        ]
+        if action == "page":
+            command.extend([
+                "--match-id", str(arguments["match_id"]),
+                "--sub-id", str(arguments["sub_id"]),
+                "--page", str(arguments["page"]),
+            ])
+        elif action == "download":
+            command.extend([
+                "--replay-path", str(arguments["replay_path"]),
+                "--output", str(arguments["output"]),
+            ])
+        elif action != "list":
+            raise AdapterError("invalid_arguments", f"unknown tournament action: {action}")
+
+        env = os.environ.copy()
+        env.setdefault("MECHCORE_CLIENT", "tournament-replays")
+        if self.socket_path:
+            env["MECHCORE_ADAPTER_SOCKET"] = self.socket_path
+        completed = subprocess.run(command, capture_output=True, text=True, cwd=ROOT, env=env)
+        if completed.returncode != 0:
+            code, message = parse_cli_error(completed)
+            raise AdapterError(code, message)
         try:
-            self.connection.connect(endpoint)
-            self.reader = self.connection.makefile("rb")
-            self.send({"kind": "claim", "protocol": PROTOCOL, "level": level,
-                       "client": "tournament-replays"})
-            hello = self.receive()
-            if hello.get("kind") != "hello" or hello.get("protocol") != PROTOCOL:
-                raise AdapterError("protocol_mismatch", str(hello))
-            if "tournament" not in hello.get("capabilities", []):
-                raise AdapterError("unavailable", "Adapter has no tournament API; rebuild and relaunch")
-            if hello.get("game", {}).get("offline"):
-                raise AdapterError("offline", "launch the game with --online")
-        except BaseException:
-            self.close()
-            raise
+            return json.loads(completed.stdout)
+        except json.JSONDecodeError as error:
+            raise AdapterError("protocol_error", f"invalid JSON from mechcore-tools: {error}") from error
 
-    def send(self, value: dict) -> None:
-        self.connection.sendall((json.dumps(value) + "\n").encode())
 
-    def receive(self) -> dict:
-        line = self.reader.readline(MAX_MESSAGE_BYTES + 1)
-        if not line:
-            raise AdapterError("disconnected", "Adapter closed the connection")
-        if len(line) > MAX_MESSAGE_BYTES or not line.endswith(b"\n"):
-            raise AdapterError("protocol_error", "oversized or truncated Adapter message")
-        return json.loads(line)
-
-    def request(self, **arguments) -> dict:
-        self.sequence += 1
-        request_id = self.sequence
-        self.connection.settimeout(900)
-        self.send({"id": request_id, "operation": "tournament", "arguments": arguments})
-        while True:
-            value = self.receive()
-            if value.get("kind") in ("evicted", "leaving"):
-                raise AdapterError(value["kind"], str(value))
-            if value.get("id") != request_id:
-                raise AdapterError("protocol_error", f"unexpected response: {value}")
-            if value.get("kind") == "queued":
+def parse_cli_error(completed: subprocess.CompletedProcess[str]) -> tuple[str, str]:
+    for stream in (completed.stderr, completed.stdout):
+        for line in reversed(stream.strip().splitlines()):
+            try:
+                payload = json.loads(line)
+            except json.JSONDecodeError:
                 continue
-            if value.get("kind") == "started":
-                self.connection.settimeout(75)
-                continue
-            if value.get("kind") != "response":
-                raise AdapterError("protocol_error", str(value))
-            if not value.get("ok"):
-                error = value.get("error", {})
-                raise AdapterError(error.get("code", "failed"), error.get("message", str(value)))
-            return value["result"]
-
-    def close(self) -> None:
-        if self.reader is not None:
-            self.reader.close()
-            self.reader = None
-        self.connection.close()
+            if isinstance(payload, dict) and payload.get("schema") == "mechcore.error":
+                kind = str(payload.get("kind", "failed"))
+                reason = str(payload.get("reason", ""))
+                if "adapter disconnected" in reason:
+                    return "disconnected", reason
+                if ": " in reason:
+                    prefix, detail = reason.split(": ", 1)
+                    if prefix and re.fullmatch(r"[a-z0-9_]+", prefix):
+                        return prefix, detail
+                return kind, reason or line
+    output = (completed.stderr + completed.stdout).strip()
+    return "failed", output[-400:] if output else f"exit status {completed.returncode}"
 
 
 def region_of(tournament: dict) -> str:
@@ -548,7 +547,12 @@ def build_data_version() -> str:
 
 def parse_arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--socket", default=os.environ.get("MECHCORE_ADAPTER_SOCKET", f"/tmp/mechcore-adapter-{os.getuid()}.sock"))
+    parser.add_argument(
+        "--mechcore-tools",
+        type=Path,
+        default=ROOT / "mechcore-tools/target/release/mechcore-tools",
+    )
+    parser.add_argument("--socket", default=os.environ.get("MECHCORE_ADAPTER_SOCKET"))
     parser.add_argument("--level", type=int, choices=range(5), default=0)
     parser.add_argument("--timezone", type=ZoneInfo, help="IANA timezone for displayed dates; default: local")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -569,12 +573,11 @@ def parse_arguments() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_arguments()
-    adapter = None
     try:
         if args.command == "publish":
             publish_tournaments(args.source.resolve(), args.dry_run, mechcore=args.mechcore)
             return 0
-        adapter = Adapter(args.socket, args.level)
+        adapter = Adapter(args.mechcore_tools.resolve(), args.socket, args.level)
         entries = tournaments(adapter, args.timezone)
         if args.command == "list":
             for entry in entries[:args.limit]:
@@ -601,7 +604,7 @@ def main() -> int:
                     downloaded += not result["duplicate"]
                 print(json.dumps(result, ensure_ascii=False), flush=True)
             except AdapterError as error:
-                if error.code in ("evicted", "cancelled", "game_stopped", "disconnected"):
+                if error.code in ("evicted", "cancelled", "game_stopped", "disconnected", "unavailable"):
                     raise
                 failed += 1
                 print(json.dumps({"replay_path": path, "error": str(error)}, ensure_ascii=False), flush=True)
@@ -609,17 +612,12 @@ def main() -> int:
                 failed += 1
                 print(json.dumps({"replay_path": path, "error": str(error)}, ensure_ascii=False), flush=True)
         print(json.dumps({"downloaded": downloaded, "duplicates": duplicates, "skipped": skipped, "failed": failed}), flush=True)
-        adapter.close()
-        adapter = None
         if args.publish and not failed:
             publish_tournaments(output, False)
         return int(failed > 0)
     except (OSError, ValueError, RuntimeError) as error:
         print(str(error), file=sys.stderr)
         return 1
-    finally:
-        if adapter:
-            adapter.close()
 
 
 if __name__ == "__main__":

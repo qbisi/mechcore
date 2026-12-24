@@ -8,15 +8,13 @@ use crate::{
     operations,
     runtime::{self, Runtime},
 };
-use mechcore_protocol::{Request, Response};
-use serde::Deserialize;
+use mechcore_protocol::{Request, Response, TournamentArguments};
 use serde_json::{Value, json};
 use std::sync::{
     Mutex,
     atomic::{AtomicI32, Ordering},
 };
 use std::{
-    path::PathBuf,
     ptr, thread,
     time::{Duration, Instant},
 };
@@ -158,25 +156,10 @@ fn page_response(api: Api, message: *mut Object) -> Result<((i32, i32, i32), Val
     ))
 }
 
-#[derive(Clone, Debug, Deserialize)]
-#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
-pub(crate) enum Arguments {
-    List,
-    Page {
-        match_id: i32,
-        sub_id: i32,
-        page: i32,
-    },
-    Download {
-        replay_path: String,
-        output: PathBuf,
-    },
-}
-
 #[derive(Clone)]
 pub(crate) enum Step {
-    Begin(Arguments),
-    Poll(Arguments, i32),
+    Begin(TournamentArguments),
+    Poll(TournamentArguments, i32),
 }
 
 pub(crate) fn execute(runtime: &mut Runtime, request: &Request) -> Response<Value> {
@@ -187,7 +170,7 @@ pub(crate) fn execute(runtime: &mut Runtime, request: &Request) -> Response<Valu
             "tournament needs an online game",
         );
     }
-    let args: Arguments = match serde_json::from_value(request.arguments.clone()) {
+    let args: TournamentArguments = match serde_json::from_value(request.arguments.clone()) {
         Ok(args) => args,
         Err(error) => return Response::failure(request.id, "invalid_arguments", error.to_string()),
     };
@@ -265,16 +248,16 @@ pub(crate) fn execute(runtime: &mut Runtime, request: &Request) -> Response<Valu
     )
 }
 
-fn validate(args: &Arguments) -> Result<()> {
+fn validate(args: &TournamentArguments) -> Result<()> {
     match args {
-        Arguments::Page {
+        TournamentArguments::Page {
             match_id,
             sub_id,
             page,
         } if *match_id <= 0 || *sub_id < 0 || *page <= 0 => {
             Err("match_id and page must be positive; sub_id must be nonnegative".into())
         }
-        Arguments::Download {
+        TournamentArguments::Download {
             replay_path,
             output,
         } => {
@@ -374,7 +357,7 @@ fn recent(runtime: &Runtime) -> Result<*mut Object> {
         .map_err(|error| error.to_string())
 }
 
-fn begin(runtime: &Runtime, args: &Arguments) -> Result<Value> {
+fn begin(runtime: &Runtime, args: &TournamentArguments) -> Result<Value> {
     let api = runtime.api;
     let online = api
         .invoke_value::<bool>(proxy(runtime, "ServerProxy")?, "IsOnline", &mut [])
@@ -383,7 +366,7 @@ fn begin(runtime: &Runtime, args: &Arguments) -> Result<Value> {
         return Ok(json!({"waiting": true}));
     }
     match args {
-        Arguments::List => {
+        TournamentArguments::List => {
             let marker = LIST_GENERATION.load(Ordering::Acquire);
             let proxy = proxy(runtime, "CompetitionProxy")?;
             api.invoke_void(proxy, "RequestHistoryMatch", &mut [])
@@ -407,7 +390,7 @@ fn begin(runtime: &Runtime, args: &Arguments) -> Result<Value> {
             }
             Ok(json!({"marker": marker}))
         }
-        Arguments::Page {
+        TournamentArguments::Page {
             match_id,
             sub_id,
             page,
@@ -427,7 +410,7 @@ fn begin(runtime: &Runtime, args: &Arguments) -> Result<Value> {
             .map_err(|error| error.to_string())?;
             Ok(json!({}))
         }
-        Arguments::Download { replay_path, .. } => {
+        TournamentArguments::Download { replay_path, .. } => {
             let replay_proxy = proxy(runtime, "ReplayProxy")?;
             let mut force = false;
             if !api
@@ -448,9 +431,9 @@ fn begin(runtime: &Runtime, args: &Arguments) -> Result<Value> {
     }
 }
 
-fn poll(runtime: &Runtime, args: &Arguments, marker: i32) -> Result<Value> {
+fn poll(runtime: &Runtime, args: &TournamentArguments, marker: i32) -> Result<Value> {
     match args {
-        Arguments::List => {
+        TournamentArguments::List => {
             if LIST_GENERATION.load(Ordering::Acquire) == marker
                 || objects(runtime.api, history(runtime)?)?.is_empty()
             {
@@ -458,7 +441,7 @@ fn poll(runtime: &Runtime, args: &Arguments, marker: i32) -> Result<Value> {
             }
             list_tournaments(runtime)
         }
-        Arguments::Page {
+        TournamentArguments::Page {
             match_id,
             sub_id,
             page,
@@ -474,7 +457,7 @@ fn poll(runtime: &Runtime, args: &Arguments, marker: i32) -> Result<Value> {
                 .clone()
                 .unwrap_or_else(|| Ok(json!({"ready": false})))
         }
-        Arguments::Download {
+        TournamentArguments::Download {
             replay_path,
             output,
         } => download_result(runtime, replay_path, output),

@@ -1,4 +1,4 @@
-//! `convert`: fights a battle input in the live game to produce an MCFR
+//! `capture`: fights a battle input in the live game to produce an MCFR
 //! recording or fight document.
 //!
 //! `mechcore-tools` always uses the live game through the in-process Adapter,
@@ -33,7 +33,7 @@ impl Target {
             "mcfr" => Ok(Self::Mcfr),
             "fight" => Ok(Self::Fight),
             other => Err(Failure::usage(format!(
-                "mechcore-tools convert only produces mcfr or fight, not {other:?}"
+                "mechcore-tools capture only produces mcfr or fight, not {other:?}"
             ))),
         }
     }
@@ -54,12 +54,20 @@ struct Request {
     round: Option<i32>,
     force: bool,
     expanded: bool,
+    format: Option<Format>,
     instrument: Vec<mechcore_protocol::InstrumentChannel>,
 }
 
-/// Reads `convert <in> --to <mcfr|fight> <out>` off a command line.
-pub(crate) fn run(mut arguments: Args) -> Outcome {
-    let format = arguments.format()?;
+/// Reads `capture <in> --to <mcfr|fight> <out>` off a command line.
+pub(crate) fn run(arguments: Args) -> Outcome {
+    let (request, level) = parse(arguments)?;
+    let (from, bytes) = read_file(&request.input)?;
+    validate(&request, from)?;
+    in_game(&request, from, &bytes, level)
+}
+
+fn parse(mut arguments: Args) -> Result<(Request, u8), Failure> {
+    let format = arguments.optional_format()?;
     let force = arguments.flag("--force")?;
     let expanded = arguments.flag("--expanded")?;
     let seed = arguments.parsed::<i32>("--seed", "a signed 32-bit integer")?;
@@ -68,24 +76,35 @@ pub(crate) fn run(mut arguments: Args) -> Outcome {
     let level = crate::acquire::level(&mut arguments)?;
     let to = arguments
         .value("--to")?
-        .ok_or_else(|| Failure::usage("expected --to <mcfr|fight>: the kind to convert to"))?;
+        .ok_or_else(|| Failure::usage("expected --to <mcfr|fight>: the kind to capture to"))?;
     let to = Target::parse(&to)?;
-    let input = arguments.path("a file to convert")?;
+    if format.is_some() && to != Target::Fight {
+        return Err(Failure::usage(
+            "--format only applies when capturing to fight",
+        ));
+    }
+    if expanded && to != Target::Fight {
+        return Err(Failure::usage(
+            "--expanded only applies when capturing to fight",
+        ));
+    }
+    let input = arguments.path("a file to capture")?;
     let output = arguments.path("the file to write")?;
     arguments.finish()?;
-    let request = Request {
-        input,
-        to,
-        output,
-        seed,
-        round,
-        force,
-        expanded,
-        instrument,
-    };
-    let (from, bytes) = read_file(&request.input)?;
-    validate(&request, from)?;
-    in_game(&request, from, &bytes, level, format)
+    Ok((
+        Request {
+            input,
+            to,
+            output,
+            seed,
+            round,
+            force,
+            expanded,
+            format,
+            instrument,
+        },
+        level,
+    ))
 }
 
 fn validate(request: &Request, from: DocumentKind) -> Result<(), Failure> {
@@ -102,11 +121,6 @@ fn validate(request: &Request, from: DocumentKind) -> Result<(), Failure> {
             from.name(),
             request.to.name()
         )));
-    }
-    if request.expanded && request.to != Target::Fight {
-        return Err(Failure::usage(
-            "--expanded only applies when converting to fight",
-        ));
     }
     if request.seed.is_some() && from != DocumentKind::Layout {
         return Err(Failure::usage(format!(
@@ -136,13 +150,7 @@ fn validate(request: &Request, from: DocumentKind) -> Result<(), Failure> {
     Ok(())
 }
 
-fn in_game(
-    request: &Request,
-    from: DocumentKind,
-    bytes: &[u8],
-    level: u8,
-    format: Format,
-) -> Outcome {
+fn in_game(request: &Request, from: DocumentKind, bytes: &[u8], level: u8) -> Outcome {
     if request.to == Target::Mcfr {
         return crate::game::record_attached(
             recorded(request, from, bytes, request.output.clone())?,
@@ -160,7 +168,12 @@ fn in_game(
     } else {
         crate::outcome::fight(&staged)?
     };
-    write_fight(fight, &request.output, request.expanded, format)?;
+    write_fight(
+        fight,
+        &request.output,
+        request.expanded,
+        request.format.unwrap_or_default(),
+    )?;
     Ok(Verdict::Yes)
 }
 
@@ -199,7 +212,7 @@ fn recorded(
 }
 
 #[derive(Serialize)]
-struct FightConvertReport<'a> {
+struct FightCaptureReport<'a> {
     schema: &'static str,
     fight: String,
     round: i32,
@@ -223,8 +236,8 @@ fn write_fight(
         .map_err(Failure::failed)?;
     std::fs::write(output, &yaml)
         .map_err(|error| Failure::failed(format!("cannot write {}: {error}", output.display())))?;
-    let report = FightConvertReport {
-        schema: "mechcore.convert-fight-result",
+    let report = FightCaptureReport {
+        schema: "mechcore.capture-fight-result",
         fight: output.display().to_string(),
         round,
         source,
@@ -240,6 +253,10 @@ fn write_fight(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn args(items: &[&str]) -> Args {
+        Args::new(items.iter().map(|item| (*item).to_owned()))
+    }
 
     #[test]
     fn the_game_keeps_native_replays_even_when_projection_refuses_their_commands() {
@@ -269,6 +286,7 @@ mod tests {
             round: None,
             force: false,
             expanded: false,
+            format: None,
             instrument: Vec::new(),
         };
         let output = PathBuf::from("native.mcfr");
@@ -294,5 +312,37 @@ mod tests {
         assert!(Target::parse("grbr").is_err());
         assert_eq!(Target::parse("mcfr").unwrap(), Target::Mcfr);
         assert_eq!(Target::parse("fight").unwrap(), Target::Fight);
+    }
+
+    #[test]
+    fn format_and_expanded_are_refused_for_mcfr_and_accepted_for_fight() {
+        let mcfr_err = parse(args(&[
+            "in.yaml", "--to", "mcfr", "out.mcfr", "--format", "text",
+        ]))
+        .err()
+        .expect("--format must be refused on --to mcfr");
+        assert!(mcfr_err.reason().contains("--format"), "{mcfr_err:?}");
+
+        let expanded_err = parse(args(&["in.yaml", "--to", "mcfr", "out.mcfr", "--expanded"]))
+            .err()
+            .expect("--expanded must be refused on --to mcfr");
+        assert!(
+            expanded_err.reason().contains("--expanded"),
+            "{expanded_err:?}"
+        );
+
+        let (fight_req, _) = parse(args(&[
+            "in.yaml",
+            "--to",
+            "fight",
+            "out.yaml",
+            "--expanded",
+            "--format",
+            "yaml",
+        ]))
+        .unwrap();
+        assert_eq!(fight_req.to, Target::Fight);
+        assert!(fight_req.expanded);
+        assert_eq!(fight_req.format, Some(Format::Yaml));
     }
 }
