@@ -198,7 +198,7 @@ impl CompiledLayout {
             delivered: BTreeSet::new(),
             travel_time_rates: BTreeMap::new(),
             tower_levels: BTreeMap::new(),
-            map_id: mechcore_document::layout_replay::DEFAULT_MAP_ID,
+            map_id: mechcore_document::layout::DEFAULT_MAP_ID,
             death_summons: BTreeMap::new(),
             taken_summon_refusals: BTreeMap::new(),
             production_profiles: BTreeMap::new(),
@@ -522,7 +522,7 @@ fn compile_plan_with_units(
             tower_levels,
             map_id: plan
                 .map_id
-                .unwrap_or(mechcore_document::layout_replay::DEFAULT_MAP_ID),
+                .unwrap_or(mechcore_document::layout::DEFAULT_MAP_ID),
             death_summons,
             taken_summon_refusals,
             production_profiles,

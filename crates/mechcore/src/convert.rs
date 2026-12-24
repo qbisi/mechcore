@@ -497,7 +497,7 @@ fn layout_to_replay(
         replay: destination.display().to_string(),
         map_id: plan
             .map_id
-            .unwrap_or(mechcore_document::layout_replay::DEFAULT_MAP_ID),
+            .unwrap_or(mechcore_document::layout::DEFAULT_MAP_ID),
         seed: plan.seed.unwrap_or_default(),
         round: plan.round,
     };

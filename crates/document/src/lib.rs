@@ -10,8 +10,9 @@
 //!
 //! [`layout`] and [`match`](mod@crate::match) define documents. [`catalog`]
 //! pins their names to one build and [`compile()`] turns a layout into a plan
-//! a scene can install. With the `convert` feature, the `record` and `convert`
-//! modules read a replay into a match.
+//! a scene can install. With the `convert` feature, the `record`, `convert`,
+//! `layout_replay` and `match_replay` modules read and write native GRBR
+//! replays.
 
 mod board;
 pub mod build_catalog;
@@ -26,13 +27,16 @@ pub mod economy;
 pub mod experience;
 pub mod fight;
 pub mod fixed;
+#[cfg(feature = "convert")]
 mod grbr;
 pub mod kind;
 pub mod landing;
 pub mod layout;
+#[cfg(feature = "convert")]
 pub mod layout_replay;
 pub(crate) mod ledger;
 pub mod r#match;
+#[cfg(feature = "convert")]
 pub mod match_replay;
 pub mod migrate;
 pub(crate) mod mobility;
@@ -67,10 +71,9 @@ pub use fight::{
     OilOutcome, OutcomeSide, ShieldOutcome, ShieldOutcomeStats, ShieldSource, Source,
     SummonOutcome, TowerName, TowerOutcome, Trajectory, UnitOutcome, UnitOutcomeStats,
 };
-pub use grbr::{GrbrRoundRetained, GrbrStanding, retained_from_grbr_round, rotate_oil_grid_rows};
 pub use kind::{DocumentKind, GRBR_HEADER, MCFR_HEADER, ReadFileError, identify, read_file};
 pub use layout::{
-    BattleSkillEntry, BattleSkillRelease, ContraptionPlacement, Experience,
+    BattleSkillEntry, BattleSkillRelease, ContraptionPlacement, DEFAULT_MAP_ID, Experience,
     FIGHT_VISIBLE_ENERGY_TOWER_SKILLS, Layout, MAX_TOWER_STRENGTHEN_LEVEL,
     MOVEMENT_ENHANCEMENT_SKILL, OilArea, Position, RANGE_ENHANCEMENT_SKILL, Region,
     SHIELD_AIRDROP_SKILL, Side, Standing, StaticPlacement, TOWER_COUNT, Techs, UnitPlacement,
@@ -80,6 +83,7 @@ pub use rules::{
     BoardGeometry, ShopPrice, SideDeployer, battle_skill_area_legal, evaluate_match_result,
     formation_upgrade_price, unit_shop_price, validate_battle_skill_area,
 };
+pub use skill_effects::rotate_oil_grid_rows;
 
 #[cfg(test)]
 mod tests {

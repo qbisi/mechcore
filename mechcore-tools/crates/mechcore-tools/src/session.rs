@@ -530,7 +530,7 @@ fn layout_as_fought(
     given.seed = plan.seed;
     given.map_id = Some(
         plan.map_id
-            .unwrap_or(mechcore_document::layout_replay::DEFAULT_MAP_ID),
+            .unwrap_or(mechcore_document::layout::DEFAULT_MAP_ID),
     );
     mechcore_document::game_build().clone_into(&mut given.game_build);
     let differences = mechcore_document::diff::layout_differences(given, fought)?;

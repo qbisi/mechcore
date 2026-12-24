@@ -26,12 +26,12 @@ pub fn read(grbr: &[u8], round: i32) -> Result<Layout, String> {
             record.version
         ));
     }
-    let retained = crate::retained_from_grbr_round(
+    let retained = crate::grbr::retained_from_grbr_round(
         grbr,
         u32::try_from(round).map_err(|_| "layout replay round must be positive")?,
     )?;
     let catalog = crate::CompiledCatalog::embedded()?;
-    let side = |at: usize, red: bool, standing: Vec<crate::GrbrStanding>| {
+    let side = |at: usize, red: bool, standing: Vec<crate::grbr::GrbrStanding>| {
         let turn = record.players.entries[at]
             .rounds
             .entries
@@ -66,7 +66,7 @@ fn restored_side(
     turn: &PlayerRoundRecord,
     red: bool,
     round: i32,
-    standing: Vec<crate::GrbrStanding>,
+    standing: Vec<crate::grbr::GrbrStanding>,
 ) -> Result<Side, String> {
     let mut side = crate::convert::layout_snapshot(&turn.data, red)?;
     side.battle_skills = standing
@@ -268,7 +268,7 @@ fn restore_skill(
             .ok_or_else(|| format!("layout restoration recovers absent unit {index}"))?;
         side.units.remove(at);
         side.recovered.push(index);
-    } else if crate::transition::TRAINING_SKILLS.contains(&id) {
+    } else if super::TRAINING_SKILLS.contains(&id) {
         let unit = unit(side, action.unit_index)?;
         let level = unit.level.unwrap_or(1);
         let full = crate::experience::full(&unit.type_name, level)

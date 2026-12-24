@@ -421,6 +421,16 @@ pub fn oil_circle_template_mask(radius_q32: i64) -> Result<Vec<u32>, String> {
     Ok(circle_grid_template(radius_q32)?.recorded_rows())
 }
 
+/// A Sticky Oil Bomb point's grid rows turned half a turn, which is how red's own frame
+/// holds what the world frame does.
+#[must_use]
+pub fn rotate_oil_grid_rows(rows: &[u32]) -> Vec<u32> {
+    rows.iter()
+        .rev()
+        .map(|row| (row & 0x0fff).reverse_bits() >> 20)
+        .collect()
+}
+
 /// Local-frame 2D coordinate for an expanded battle-skill sub-effect.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -675,7 +685,6 @@ pub fn validate_sub_effects(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::grbr::rotate_oil_grid_rows;
     use crate::layout::Standing;
     use crate::r#match::Release;
 

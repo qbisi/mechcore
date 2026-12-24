@@ -1,20 +1,97 @@
 use crate::layout::{OilArea, Position, SHIELD_AIRDROP_SKILL, STICKY_OIL_BOMB_SKILL, Standing};
+use crate::record::{IntList, PositionRecord, embedded_xml};
+use crate::skill_effects::rotate_oil_grid_rows;
+use serde::Deserialize;
 use std::collections::BTreeMap;
 
 /// The objects earlier releases left standing, as one GRBR round snapshot
 /// holds them, each side's in that side's own frame.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct GrbrRoundRetained {
-    pub blue: Vec<GrbrStanding>,
-    pub red: Vec<GrbrStanding>,
+pub(crate) struct GrbrRoundRetained {
+    pub(crate) blue: Vec<GrbrStanding>,
+    pub(crate) red: Vec<GrbrStanding>,
 }
 
 /// One standing object, and the panel slot whose skill's release left it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct GrbrStanding {
+pub(crate) struct GrbrStanding {
     /// The panel slot's index.
-    pub index: i32,
-    pub standing: Standing,
+    pub(crate) index: i32,
+    pub(crate) standing: Standing,
+}
+
+#[derive(Deserialize)]
+#[serde(rename = "BattleRecord")]
+struct BattleRecordRetained {
+    #[serde(rename = "playerRecords")]
+    players: PlayerRecordsXml,
+}
+
+#[derive(Deserialize)]
+struct PlayerRecordsXml {
+    #[serde(default, rename = "PlayerRecord")]
+    entries: Vec<PlayerRecordXml>,
+}
+
+#[derive(Deserialize)]
+struct PlayerRecordXml {
+    #[serde(rename = "playerRoundRecords")]
+    rounds: PlayerRoundRecordsXml,
+}
+
+#[derive(Deserialize)]
+struct PlayerRoundRecordsXml {
+    #[serde(default, rename = "PlayerRoundRecord")]
+    entries: Vec<PlayerRoundRecordXml>,
+}
+
+#[derive(Deserialize)]
+struct PlayerRoundRecordXml {
+    round: i32,
+    #[serde(rename = "playerData")]
+    player_data: PlayerDataXml,
+}
+
+#[derive(Deserialize)]
+struct PlayerDataXml {
+    #[serde(default, rename = "commanderSkills")]
+    commander_skills: CommanderSkillsXml,
+}
+
+#[derive(Default, Deserialize)]
+struct CommanderSkillsXml {
+    #[serde(default, rename = "CommanderSkillData")]
+    entries: Vec<CommanderSkillXml>,
+}
+
+#[derive(Deserialize)]
+struct CommanderSkillXml {
+    index: i32,
+    id: i32,
+    #[serde(default, rename = "rangeItems")]
+    range_items: RangeItemsXml,
+}
+
+#[derive(Default, Deserialize)]
+struct RangeItemsXml {
+    #[serde(default, rename = "CommanderSkillRangeItemData")]
+    entries: Vec<RangeItemXml>,
+}
+
+#[derive(Deserialize)]
+struct RangeItemXml {
+    positions: PositionsXml,
+    #[serde(rename = "activeState")]
+    active_state: i32,
+    #[serde(rename = "gridInfo")]
+    grid_info: IntList,
+    round: i32,
+}
+
+#[derive(Deserialize)]
+struct PositionsXml {
+    #[serde(default, rename = "Vector2Int")]
+    entries: Vec<PositionRecord>,
 }
 
 /// Read the standing Sticky Oil Bomb areas and Shield Airdrops from the
@@ -37,10 +114,14 @@ pub struct GrbrStanding {
 /// that XML does not describe exactly two players, when the requested round is
 /// missing, or when a retained entry is malformed or belongs to a skill that
 /// leaves nothing standing.
-pub fn retained_from_grbr_round(grbr: &[u8], round: u32) -> Result<GrbrRoundRetained, String> {
-    let xml = embedded_battle_record_xml(grbr)?;
-    let player_records = xml_element(xml, "playerRecords")?;
-    let players = xml_elements(player_records, "PlayerRecord")?;
+pub(crate) fn retained_from_grbr_round(
+    grbr: &[u8],
+    round: u32,
+) -> Result<GrbrRoundRetained, String> {
+    let xml = embedded_xml(grbr)?;
+    let record: BattleRecordRetained = quick_xml::de::from_str(xml)
+        .map_err(|error| format!("GRBR retained-object XML is malformed: {error}"))?;
+    let players = record.players.entries;
     if players.len() != 2 {
         return Err(format!(
             "GRBR retained-object extraction requires exactly two PlayerRecord entries, got {}",
@@ -49,44 +130,40 @@ pub fn retained_from_grbr_round(grbr: &[u8], round: u32) -> Result<GrbrRoundReta
     }
     let mut sides: [Vec<GrbrStanding>; 2] = Default::default();
     for (team, player) in players.into_iter().enumerate() {
-        let records = xml_element(player, "playerRoundRecords")?;
-        let selected = xml_elements(records, "PlayerRoundRecord")?
+        let selected = player
+            .rounds
+            .entries
             .into_iter()
-            .find(|record| xml_u32(record, "round") == Ok(round))
+            .find(|entry| u32::try_from(entry.round) == Ok(round))
             .ok_or_else(|| format!("GRBR has no player round snapshot {round} for team {team}"))?;
-        let player_data = xml_element(selected, "playerData")?;
-        let Some(skills) = xml_optional_element(player_data, "commanderSkills")? else {
-            continue;
-        };
-        for skill in xml_elements(skills, "CommanderSkillData")? {
-            let index = xml_i32(skill, "index")?;
-            let id = xml_i32(skill, "id")?;
-            let Some(range_items) = xml_optional_element(skill, "rangeItems")? else {
-                continue;
-            };
-            for item in xml_elements(range_items, "CommanderSkillRangeItemData")? {
-                let standing = if id == SHIELD_AIRDROP_SKILL {
+        for skill in selected.player_data.commander_skills.entries {
+            for item in skill.range_items.entries {
+                let standing = if skill.id == SHIELD_AIRDROP_SKILL {
                     Standing::Shield {
-                        position: airdrop_shield_center(item, team)?,
+                        position: airdrop_shield_center(&item, team)?,
                     }
                 } else {
                     // An area counts its remaining lifetime down and is gone
                     // at zero, unlike a shield, which carries none.
-                    if xml_i32(item, "round")? <= 0 {
+                    if item.round <= 0 {
                         continue;
                     }
-                    if id != STICKY_OIL_BOMB_SKILL {
+                    if skill.id != STICKY_OIL_BOMB_SKILL {
                         return Err(format!(
                             "GRBR round {round} contains unsupported retained commander-skill \
-                             object {id}"
+                             object {}",
+                            skill.id
                         ));
                     }
-                    let Some(area) = range_item_oil(item, team)? else {
+                    let Some(area) = range_item_oil(&item, team)? else {
                         continue;
                     };
                     Standing::Oil(area)
                 };
-                sides[team].push(GrbrStanding { index, standing });
+                sides[team].push(GrbrStanding {
+                    index: skill.index,
+                    standing,
+                });
             }
         }
     }
@@ -96,15 +173,15 @@ pub fn retained_from_grbr_round(grbr: &[u8], round: u32) -> Result<GrbrRoundReta
 
 /// One standing Sticky Oil Bomb area, or nothing when no point of it is still
 /// active.
-fn range_item_oil(item: &str, team: usize) -> Result<Option<OilArea>, String> {
-    let positions = item_positions(item)?;
+fn range_item_oil(item: &RangeItemXml, team: usize) -> Result<Option<OilArea>, String> {
+    let positions = item_positions(item);
     if positions.len() != 2 {
         return Err(format!(
             "retained oil GRBR snapshot requires two line endpoints, got {}",
             positions.len()
         ));
     }
-    let active = decode_grbr_byte_mask(xml_i32(item, "activeState")?)?;
+    let active = decode_grbr_byte_mask(item.active_state)?;
     if active.len() != 7 {
         return Err(format!(
             "retained oil GRBR activeState has {} points, expected seven",
@@ -112,7 +189,7 @@ fn range_item_oil(item: &str, team: usize) -> Result<Option<OilArea>, String> {
         ));
     }
     let point_count = active.len();
-    let grids = decode_grbr_grid_groups(&item_grid_values(item)?)?;
+    let grids = decode_grbr_grid_groups(&item.grid_info.values)?;
     let active_count = active.iter().filter(|&&value| value).count();
     if active_count == 0 {
         return Ok(None);
@@ -159,21 +236,21 @@ fn range_item_oil(item: &str, team: usize) -> Result<Option<OilArea>, String> {
 /// ignored: client snapshots write zero, while server reconstructions can
 /// write one. Presence in the snapshot is the whole statement: the object
 /// stands, at full energy, since a retained airdrop resets between rounds.
-fn airdrop_shield_center(item: &str, team: usize) -> Result<Position, String> {
-    let positions = item_positions(item)?;
+fn airdrop_shield_center(item: &RangeItemXml, team: usize) -> Result<Position, String> {
+    let positions = item_positions(item);
     let [center] = <[Position; 1]>::try_from(positions).map_err(|positions| {
         format!(
             "shield-airdrop GRBR snapshot requires one centre, got {}",
             positions.len()
         )
     })?;
-    let active = decode_grbr_byte_mask(xml_i32(item, "activeState")?)?;
+    let active = decode_grbr_byte_mask(item.active_state)?;
     if active != [true] {
         return Err(format!(
             "shield-airdrop GRBR activeState decodes to {active:?}, expected one active point"
         ));
     }
-    let grids = decode_grbr_grid_groups(&item_grid_values(item)?)?;
+    let grids = decode_grbr_grid_groups(&item.grid_info.values)?;
     if !matches!(grids.as_slice(), [grid] if grid.is_empty()) {
         return Err(format!(
             "shield-airdrop GRBR snapshot carries {} grids, and the object has none",
@@ -183,22 +260,14 @@ fn airdrop_shield_center(item: &str, team: usize) -> Result<Position, String> {
     side_local(center, team)
 }
 
-fn item_positions(item: &str) -> Result<Vec<Position>, String> {
-    xml_elements(xml_element(item, "positions")?, "Vector2Int")?
-        .into_iter()
-        .map(|position| {
-            Ok(Position {
-                x: xml_i32(position, "x")?,
-                y: xml_i32(position, "y")?,
-            })
+fn item_positions(item: &RangeItemXml) -> Vec<Position> {
+    item.positions
+        .entries
+        .iter()
+        .map(|position| Position {
+            x: position.x,
+            y: position.y,
         })
-        .collect()
-}
-
-fn item_grid_values(item: &str) -> Result<Vec<i32>, String> {
-    xml_elements(xml_element(item, "gridInfo")?, "int")?
-        .into_iter()
-        .map(|value| parse_i32(value.trim(), "gridInfo int"))
         .collect()
 }
 
@@ -216,79 +285,6 @@ fn side_local(position: Position, team: usize) -> Result<Position, String> {
         x: turn(position.x)?,
         y: turn(position.y)?,
     })
-}
-
-fn embedded_battle_record_xml(grbr: &[u8]) -> Result<&str, String> {
-    const START: &[u8] = b"<?xml version=\"1.0\" encoding=\"utf-8\"?>";
-    const END: &[u8] = b"</BattleRecord>";
-    let start =
-        find_bytes(grbr, START).ok_or_else(|| "GRBR has no embedded XML payload".to_owned())?;
-    if find_bytes(&grbr[start + START.len()..], START).is_some() {
-        return Err("GRBR contains more than one embedded XML payload".into());
-    }
-    let end_offset = find_bytes(&grbr[start..], END)
-        .ok_or_else(|| "GRBR embedded XML has no BattleRecord terminator".to_owned())?;
-    let end = start + end_offset + END.len();
-    std::str::from_utf8(&grbr[start..end])
-        .map_err(|error| format!("GRBR embedded XML is not UTF-8: {error}"))
-}
-
-fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    haystack
-        .windows(needle.len())
-        .position(|window| window == needle)
-}
-
-fn xml_element<'a>(xml: &'a str, tag: &str) -> Result<&'a str, String> {
-    xml_optional_element(xml, tag)?.ok_or_else(|| format!("XML element <{tag}> is absent"))
-}
-
-fn xml_optional_element<'a>(xml: &'a str, tag: &str) -> Result<Option<&'a str>, String> {
-    let open = format!("<{tag}>");
-    let close = format!("</{tag}>");
-    let Some(start) = xml.find(&open) else {
-        return Ok(None);
-    };
-    let content_start = start + open.len();
-    let end = xml[content_start..]
-        .find(&close)
-        .map(|offset| content_start + offset)
-        .ok_or_else(|| format!("XML element <{tag}> is unterminated"))?;
-    Ok(Some(&xml[content_start..end]))
-}
-
-fn xml_elements<'a>(xml: &'a str, tag: &str) -> Result<Vec<&'a str>, String> {
-    let open = format!("<{tag}>");
-    let close = format!("</{tag}>");
-    let mut remaining = xml;
-    let mut values = Vec::new();
-    while let Some(start) = remaining.find(&open) {
-        let content_start = start + open.len();
-        let end = remaining[content_start..]
-            .find(&close)
-            .map(|offset| content_start + offset)
-            .ok_or_else(|| format!("XML element <{tag}> is unterminated"))?;
-        values.push(&remaining[content_start..end]);
-        remaining = &remaining[end + close.len()..];
-    }
-    Ok(values)
-}
-
-fn xml_i32(xml: &str, tag: &str) -> Result<i32, String> {
-    parse_i32(xml_element(xml, tag)?.trim(), tag)
-}
-
-fn xml_u32(xml: &str, tag: &str) -> Result<u32, String> {
-    xml_element(xml, tag)?
-        .trim()
-        .parse::<u32>()
-        .map_err(|error| format!("XML <{tag}> is not u32: {error}"))
-}
-
-fn parse_i32(value: &str, context: &str) -> Result<i32, String> {
-    value
-        .parse::<i32>()
-        .map_err(|error| format!("{context} is not i32: {error}"))
 }
 
 pub(crate) fn decode_grbr_byte_mask(value: i32) -> Result<Vec<bool>, String> {
@@ -349,31 +345,27 @@ pub(crate) fn decode_grbr_grid_groups(values: &[i32]) -> Result<Vec<Vec<u32>>, S
     Ok(grids)
 }
 
-/// A Sticky Oil Bomb point's grid rows turned half a turn, which is how red's own frame
-/// holds what the world frame does.
-#[must_use]
-pub fn rotate_oil_grid_rows(rows: &[u32]) -> Vec<u32> {
-    rows.iter()
-        .rev()
-        .map(|row| (row & 0x0fff).reverse_bits() >> 20)
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     /// One well-formed Shield Airdrop range item, as the tracked set writes it.
-    fn shield_item(x: i32, y: i32) -> String {
+    fn shield_item_xml(x: i32, y: i32) -> String {
         format!(
-            "<positions><Vector2Int><x>{x}</x><y>{y}</y></Vector2Int></positions>\
-             <activeState>3</activeState><gridInfo><int>0</int></gridInfo><round>0</round>"
+            "<CommanderSkillRangeItemData>\
+             <positions><Vector2Int><x>{x}</x><y>{y}</y></Vector2Int></positions>\
+             <activeState>3</activeState><gridInfo><int>0</int></gridInfo><round>0</round>\
+             </CommanderSkillRangeItemData>"
         )
+    }
+
+    fn parse_item(xml: &str) -> RangeItemXml {
+        quick_xml::de::from_str(xml).unwrap()
     }
 
     #[test]
     fn a_red_shield_center_turns_half_a_turn() {
-        let item = shield_item(235, 74);
+        let item = parse_item(&shield_item_xml(235, 74));
         assert_eq!(
             airdrop_shield_center(&item, 0).unwrap(),
             Position { x: 235, y: 74 }
@@ -388,30 +380,33 @@ mod tests {
     /// malformed positions, masks and grids still cannot describe a shield.
     #[test]
     fn a_shield_carrying_an_oil_areas_fields_is_refused() {
-        let lifetime = shield_item(1, 2).replace("<round>0</round>", "<round>1</round>");
+        let lifetime =
+            parse_item(&shield_item_xml(1, 2).replace("<round>0</round>", "<round>1</round>"));
         assert_eq!(
             airdrop_shield_center(&lifetime, 0).unwrap(),
             Position { x: 1, y: 2 }
         );
-        let pair = shield_item(1, 2).replace(
+        let pair = parse_item(&shield_item_xml(1, 2).replace(
             "</positions>",
             "<Vector2Int><x>3</x><y>4</y></Vector2Int></positions>",
-        );
+        ));
         assert!(
             airdrop_shield_center(&pair, 0)
                 .unwrap_err()
                 .contains("requires one centre, got 2")
         );
-        let points = shield_item(1, 2).replace(
+        let points = parse_item(&shield_item_xml(1, 2).replace(
             "<activeState>3</activeState>",
             "<activeState>7</activeState>",
-        );
+        ));
         assert!(
             airdrop_shield_center(&points, 0)
                 .unwrap_err()
                 .contains("expected one active point")
         );
-        let grid = shield_item(1, 2).replace("<int>0</int>", "<int>1</int><int>255</int>");
+        let grid = parse_item(
+            &shield_item_xml(1, 2).replace("<int>0</int>", "<int>1</int><int>255</int>"),
+        );
         assert!(airdrop_shield_center(&grid, 0).is_err());
     }
 
@@ -420,6 +415,62 @@ mod tests {
         assert_eq!(
             retained_from_grbr_round(b"not a replay", 2).unwrap_err(),
             "GRBR has no embedded XML payload"
+        );
+    }
+
+    #[test]
+    fn parses_retained_shield_and_oil_across_both_players() {
+        let shield = shield_item_xml(120, -40);
+        let oil = "<CommanderSkillRangeItemData>\
+            <positions><Vector2Int><x>-60</x><y>40</y></Vector2Int>\
+            <Vector2Int><x>60</x><y>40</y></Vector2Int></positions>\
+            <activeState>255</activeState>\
+            <gridInfo><int>0</int><int>0</int><int>0</int><int>0</int>\
+            <int>0</int><int>0</int><int>0</int></gridInfo>\
+            <round>1</round></CommanderSkillRangeItemData>";
+        let expired_oil = oil.replace("<round>1</round>", "<round>0</round>");
+        let xml = format!(
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?>\
+            <BattleRecord><playerRecords>\
+            <PlayerRecord><playerRoundRecords>\
+              <PlayerRoundRecord><round>2</round><playerData>\
+                <commanderSkills>\
+                  <CommanderSkillData><index>0</index><id>{SHIELD_AIRDROP_SKILL}</id>\
+                    <rangeItems>{shield}</rangeItems></CommanderSkillData>\
+                  <CommanderSkillData><index>1</index><id>{STICKY_OIL_BOMB_SKILL}</id>\
+                    <rangeItems /></CommanderSkillData>\
+                </commanderSkills>\
+              </playerData></PlayerRoundRecord>\
+            </playerRoundRecords></PlayerRecord>\
+            <PlayerRecord><playerRoundRecords>\
+              <PlayerRoundRecord><round>2</round><playerData>\
+                <commanderSkills>\
+                  <CommanderSkillData><index>3</index><id>{STICKY_OIL_BOMB_SKILL}</id>\
+                    <rangeItems>{oil}{expired_oil}</rangeItems></CommanderSkillData>\
+                </commanderSkills>\
+              </playerData></PlayerRoundRecord>\
+            </playerRoundRecords></PlayerRecord>\
+            </playerRecords></BattleRecord>"
+        );
+        let retained = retained_from_grbr_round(xml.as_bytes(), 2).unwrap();
+        assert_eq!(
+            retained.blue,
+            vec![GrbrStanding {
+                index: 0,
+                standing: Standing::Shield {
+                    position: Position { x: 120, y: -40 },
+                },
+            }]
+        );
+        assert_eq!(
+            retained.red,
+            vec![GrbrStanding {
+                index: 3,
+                standing: Standing::Oil(OilArea {
+                    control_points: vec![Position { x: 60, y: -40 }, Position { x: -60, y: -40 }],
+                    grid_rows: BTreeMap::new(),
+                }),
+            }]
         );
     }
 }
