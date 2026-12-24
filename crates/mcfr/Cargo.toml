@@ -12,7 +12,6 @@ archive = [
     "dep:arrow-schema",
     "dep:bytes",
     "dep:parquet",
-    "dep:serde_arrow",
     "dep:tempfile",
     "dep:zip",
 ]
@@ -26,7 +25,6 @@ bytes = { version = "1", optional = true }
 mechcore-document.workspace = true
 parquet = { workspace = true, features = ["arrow", "zstd"], optional = true }
 serde.workspace = true
-serde_arrow = { version = "0.15.1", features = ["arrow-59"], optional = true }
 serde_json.workspace = true
 tempfile = { workspace = true, optional = true }
 zip = { version = "9", default-features = false, optional = true }

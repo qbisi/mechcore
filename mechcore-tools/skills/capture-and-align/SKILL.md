@@ -1,6 +1,6 @@
 ---
 name: capture-and-align
-description: Drive the live macOS Mechabellum process through the Adapter to record fights, inspect instrument channels, and run the tracked fixture alignment ledger.
+description: Drive the live macOS Mechabellum process through the Adapter to record fights, inspect sidecar probe channels, and run the tracked fixture alignment ledger.
 ---
 
 # Live-Game Capture and Fixture Alignment
@@ -23,8 +23,9 @@ Sessions share one running game by turns (`--level 0` for background batches; ne
 tools=mechcore-tools/target/release/mechcore-tools
 "$tools" game start [--gui] [--online] [--level 0]
 "$tools" game status
-"$tools" capture <layout-or-replay> --to mcfr /tmp/mechcore/out.mcfr [--seed SEED] [--round N] [--instrument target_refs]
+"$tools" capture <layout-or-replay> --to mcfr /tmp/mechcore/out.mcfr [--seed SEED] [--round N] [--probe target_refs]
 "$tools" capture <layout-or-replay> --to fight tests/mechanics/<domain>/<name>.yaml [--seed SEED]
+"$tools" probe query /tmp/mechcore/out.mcfr --schema
 "$tools" game stop [--match]
 ```
 
@@ -52,17 +53,20 @@ tools=mechcore-tools/target/release/mechcore-tools
 - `--simulate-only` runs offline workers without touching the game; it cannot verify old pins or authorize publication.
 - Inspect every `SIM_DIFF` with `fixtures diff PATH` and `mechcore query`. Approve only explained candidates in `fixtures review`, then publish with `fixtures apply --approved`.
 
-## Instrument channels & reading recordings
+## Sidecar probe channels & reading recordings
 
-What a recording does not hash, an instrument channel records beside it (`--instrument <channels>` on `capture` or `fixtures run`):
+What a recording does not hash, a sidecar probe channel writes into the sibling `<stem>.probes/` directory beside it (`--probe <channels>` on `capture` or `fixtures run`):
 
 | Channel | What it shows |
 | --- | --- |
 | `target_refs` | Each skill's state and attack phase, tick by tick |
 | `target_search`, `target_candidate` | What a search scored and its best candidates |
 | `skill_attackable_checker` | Every `Check` call with the slot that made it and its lock before and after |
+| `rvo_solve`, `rvo_neighbour`, `rvo_vo` | RVO solve inputs, neighbour list, VOs, and gradient traces |
+| `projectile_reach` | Each projectile's `IsInRange3D` reach check against `CalculateMaxMoveDistance` |
+| `exp_range` | Formations sharing experience before and added by `ExpSystem.AddRangeUnit` |
 
-An ignored test replays `skill_attackable_checker` captures for grouped Wraith fights (`cargo test -p mechcore-simulation grouped_checker_matches_every_captured_call -- --ignored --nocapture`).
+Query sidecar probes joined with the pure `.mcfr` archive (auto-discovering `<stem>.probes/` and verifying `recording_result_hash`) via `mechcore-tools probe query <recording.mcfr> --sql ...` or `mct probe query <recording.mcfr> --sql ...` (use `--probes game=<dir> --probes sim=<dir>` to compare multiple probe sets, or pass `<probe-dir>` standalone).
 
 Common `mechcore query <recording>` reading notes (run `mechcore query <recording> --schema` for full table schema):
 

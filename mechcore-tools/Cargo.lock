@@ -557,7 +557,6 @@ dependencies = [
  "mechcore-document",
  "parquet",
  "serde",
- "serde_arrow",
  "serde_json",
  "tempfile",
  "zip",
@@ -567,9 +566,15 @@ dependencies = [
 name = "mechcore-protocol"
 version = "0.1.0"
 dependencies = [
+ "arrow-array",
+ "arrow-buffer",
+ "arrow-schema",
  "mechcore-mcfr",
+ "parquet",
  "serde",
+ "serde_arrow",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -577,6 +582,8 @@ name = "mechcore-tools"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "arrow-array",
+ "arrow-schema",
  "blake3",
  "libc",
  "mechcore-document",

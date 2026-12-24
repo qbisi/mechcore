@@ -1,13 +1,13 @@
-use crate::capture::{self, CaptureMessage, InstrumentRows};
+use crate::capture::{self, CaptureMessage, ProbeRows};
 use crate::il2cpp::{Api, Class, Error as Il2CppError, FieldInfo, Object};
 use crate::operations;
 use crate::scheduler::{ConnectionId, Next, Scheduler, Waiting};
 use mechcore_mcfr::{AbortReason, FrameHeader, FrameSink, McfrWriter, Producer};
 use mechcore_protocol::{
-    Admission, Claim, EVICTED_CODE, GAME_STOPPED_CODE, GameIdentity, Hello, InstrumentChannel,
-    Leaving, MAX_LEVEL, MAX_WATCH_ENTRY_TIMEOUT_SECONDS, MAX_WATCH_SCENE_WAIT_SECONDS, Operation,
-    PROTOCOL, Queued, RecordReplayRoundArguments, RecordWatchReplayArguments, Refused, Request,
-    Response, Started,
+    Admission, Claim, EVICTED_CODE, GAME_STOPPED_CODE, GameIdentity, Hello, Leaving, MAX_LEVEL,
+    MAX_WATCH_ENTRY_TIMEOUT_SECONDS, MAX_WATCH_SCENE_WAIT_SECONDS, Operation, PROTOCOL,
+    ProbeChannel, ProbeWriter, Queued, RecordReplayRoundArguments, RecordWatchReplayArguments,
+    Refused, Request, Response, Started, sidecar_dir_for_recording,
 };
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -1223,12 +1223,26 @@ fn execute_replay_recording_series(runtime: &mut Runtime, request: &Request) -> 
             .extension()
             .and_then(|value| value.to_str())
             != Some("mcfr")
-        || arguments.output.exists()
+        || arguments.output.symlink_metadata().is_ok()
     {
         return Response::failure(
             request.id,
             "invalid_arguments",
             "record_replay_round output must be a new absolute .mcfr path",
+        );
+    }
+    if !arguments.probe.is_empty()
+        && sidecar_dir_for_recording(&arguments.output)
+            .symlink_metadata()
+            .is_ok()
+    {
+        return Response::failure(
+            request.id,
+            "invalid_arguments",
+            format!(
+                "record_replay_round refuses to overwrite existing probe directory {}",
+                sidecar_dir_for_recording(&arguments.output).display()
+            ),
         );
     }
     let before = match successful_result(execute_internal_on_main(
@@ -1260,7 +1274,7 @@ fn record_replay(
         request.id,
         operations::InternalOperation::StartCapture {
             round: arguments.round,
-            instruments: capture::Instruments::of(&arguments.instrument),
+            probes: capture::Probes::of(&arguments.probe),
         },
     )) {
         return response;
@@ -1291,34 +1305,53 @@ fn record_replay(
     // A replay that ran out of time can leave capture armed.
     stop_capture(runtime, request.id);
     if !fought.ok {
-        if matches!(drained, Drained::Published(ref result) if result.ok) {
-            remove_published(&arguments.output);
+        if let Drained::Published {
+            ref response,
+            ref published_probes,
+        } = drained
+            && response.ok
+        {
+            remove_published(&arguments.output, published_probes.as_deref());
         }
         return fought;
     }
     match drained {
-        Drained::Published(response) => response,
+        Drained::Published { response, .. } => response,
         Drained::Failed(code, message) => Response::failure(request.id, code, message),
     }
 }
 
 /// How reading a capture into its recording ended.
 enum Drained {
-    Published(Response<Value>),
+    Published {
+        response: Response<Value>,
+        /// The probe sidecar directory published by *this* capture, if any.
+        /// Rollback only removes a probe directory that this capture published.
+        published_probes: Option<PathBuf>,
+    },
     /// A failure, which stopping the capture has still to follow.
     Failed(&'static str, String),
 }
 
-/// Aborts an active [`McfrWriter`] sink cleanly so uncommitted temporary
-/// archives are discarded without publishing partial output.
-fn abort_writer(writer: &mut Option<McfrWriter>, reason: AbortReason) {
+/// Aborts an active [`McfrWriter`] and optional [`ProbeWriter`] cleanly so
+/// uncommitted temporary archives and probe staging directories are discarded
+/// without publishing partial output.
+fn abort_writers(
+    writer: &mut Option<McfrWriter>,
+    probes: &mut Option<ProbeWriter>,
+    reason: AbortReason,
+) {
     if let Some(active) = writer.take() {
         active.on_abort(reason);
     }
+    if let Some(active_probes) = probes.take() {
+        active_probes.abort();
+    }
 }
 
-/// Reads a capture's ticks into its recording via [`FrameSink`] until both the
-/// terminal tick and out-of-order settlement converge and publish the archive.
+/// Reads a capture's ticks into its recording via [`FrameSink`] (and optional
+/// sidecar [`ProbeWriter`]) until both the terminal tick and out-of-order
+/// settlement converge and publish the archive.
 /// It never touches the runtime, which a replay's fight may be holding on the
 /// main thread meanwhile.
 #[allow(clippy::too_many_lines)] // One message loop, each arm short.
@@ -1330,6 +1363,8 @@ fn drain_recording(
     let deadline = Instant::now() + RECORDING_TIMEOUT;
     let mut pending = None;
     let mut writer: Option<McfrWriter> = None;
+    let mut probe_writer: Option<ProbeWriter> = None;
+    let mut game_build_seen: Option<String> = None;
     let mut recorded_tick = 0_u32;
     let mut settlement = None;
     let mut terminal_seen = false;
@@ -1342,12 +1377,16 @@ fn drain_recording(
             } else {
                 AbortReason::Cancelled
             };
-            abort_writer(&mut writer, reason);
+            abort_writers(&mut writer, &mut probe_writer, reason);
             return Drained::Failed(code, message);
         }
         if Instant::now() >= deadline {
             let message = "recording timed out before fighting-to-over boundary".to_owned();
-            abort_writer(&mut writer, AbortReason::ProducerFailed(message.clone()));
+            abort_writers(
+                &mut writer,
+                &mut probe_writer,
+                AbortReason::ProducerFailed(message.clone()),
+            );
             return Drained::Failed("operation_timeout", message);
         }
         let message = pending.take().or_else(capture::poll);
@@ -1359,7 +1398,11 @@ fn drain_recording(
             }) => {
                 if writer.is_some() {
                     let message = "capture emitted more than one recording header".to_owned();
-                    abort_writer(&mut writer, AbortReason::ProducerFailed(message.clone()));
+                    abort_writers(
+                        &mut writer,
+                        &mut probe_writer,
+                        AbortReason::ProducerFailed(message.clone()),
+                    );
                     return Drained::Failed("capture_failed", message);
                 }
                 let catalog = match crate::capture::adapter_catalog() {
@@ -1369,7 +1412,7 @@ fn drain_recording(
                 let mut created = McfrWriter::for_archive(&arguments.output, Arc::clone(catalog));
                 let header = FrameHeader {
                     producer: Producer::Game,
-                    game_build,
+                    game_build: game_build.clone(),
                     pack_fingerprint: Some(catalog.fingerprint.clone()),
                     context,
                     layout,
@@ -1378,13 +1421,25 @@ fn drain_recording(
                     created.on_abort(AbortReason::ProducerFailed(error.to_string()));
                     return Drained::Failed("mcfr_error", error.to_string());
                 }
+                if !arguments.probe.is_empty() {
+                    let probes_dir = sidecar_dir_for_recording(&arguments.output);
+                    match ProbeWriter::create(&probes_dir, false) {
+                        Ok(pw) => probe_writer = Some(pw),
+                        Err(error) => {
+                            let message = error.to_string();
+                            created.on_abort(AbortReason::ProducerFailed(message.clone()));
+                            return Drained::Failed("probe_error", message);
+                        }
+                    }
+                }
+                game_build_seen = Some(game_build);
                 writer = Some(created);
                 false
             }
             Some(CaptureMessage::Transition {
                 events,
                 mut state,
-                instrument,
+                probe,
                 terminal,
             }) => {
                 let Some(active) = writer.as_mut() else {
@@ -1395,14 +1450,18 @@ fn drain_recording(
                 };
                 let Some(next_tick) = recorded_tick.checked_add(1) else {
                     let message = "the recording holds more ticks than an MCFR counts".to_owned();
-                    abort_writer(&mut writer, AbortReason::ProducerFailed(message.clone()));
+                    abort_writers(
+                        &mut writer,
+                        &mut probe_writer,
+                        AbortReason::ProducerFailed(message.clone()),
+                    );
                     return Drained::Failed("mcfr_error", message);
                 };
                 state.canonicalize();
                 match active.on_tick(next_tick, &state, &events) {
                     Ok(ControlFlow::Continue(())) => {}
                     Ok(ControlFlow::Break(())) => {
-                        abort_writer(&mut writer, AbortReason::EarlyStop);
+                        abort_writers(&mut writer, &mut probe_writer, AbortReason::EarlyStop);
                         return Drained::Failed(
                             "mcfr_error",
                             "recording sink requested unexpected early stop".into(),
@@ -1410,15 +1469,23 @@ fn drain_recording(
                     }
                     Err(error) => {
                         let message = error.to_string();
-                        abort_writer(&mut writer, AbortReason::ProducerFailed(message.clone()));
+                        abort_writers(
+                            &mut writer,
+                            &mut probe_writer,
+                            AbortReason::ProducerFailed(message.clone()),
+                        );
                         return Drained::Failed("mcfr_error", message);
                     }
                 }
                 recorded_tick = next_tick;
                 if let Err((code, error)) =
-                    append_instrument(active, &arguments.instrument, instrument)
+                    append_probe(probe_writer.as_mut(), next_tick, &arguments.probe, probe)
                 {
-                    abort_writer(&mut writer, AbortReason::ProducerFailed(error.clone()));
+                    abort_writers(
+                        &mut writer,
+                        &mut probe_writer,
+                        AbortReason::ProducerFailed(error.clone()),
+                    );
                     return Drained::Failed(code, error);
                 }
                 terminal_seen |= terminal;
@@ -1427,13 +1494,21 @@ fn drain_recording(
             Some(CaptureMessage::Settlement(value)) => {
                 if settlement.replace(value).is_some() {
                     let message = "capture settled twice".to_owned();
-                    abort_writer(&mut writer, AbortReason::ProducerFailed(message.clone()));
+                    abort_writers(
+                        &mut writer,
+                        &mut probe_writer,
+                        AbortReason::ProducerFailed(message.clone()),
+                    );
                     return Drained::Failed("capture_failed", message);
                 }
                 terminal_seen
             }
             Some(CaptureMessage::Failure(error)) => {
-                abort_writer(&mut writer, AbortReason::ProducerFailed(error.clone()));
+                abort_writers(
+                    &mut writer,
+                    &mut probe_writer,
+                    AbortReason::ProducerFailed(error.clone()),
+                );
                 return Drained::Failed("capture_failed", error);
             }
             // Forced timeout settles outside FightController.Update. The
@@ -1447,12 +1522,20 @@ fn drain_recording(
                 if writer.is_none() || recorded_tick == 0 {
                     let message =
                         "the replay ended without fighting the requested round".to_owned();
-                    abort_writer(&mut writer, AbortReason::ProducerFailed(message.clone()));
+                    abort_writers(
+                        &mut writer,
+                        &mut probe_writer,
+                        AbortReason::ProducerFailed(message.clone()),
+                    );
                     return Drained::Failed("capture_failed", message);
                 }
                 if settlement.is_none() {
                     let message = "fight ended without complete settlement".to_owned();
-                    abort_writer(&mut writer, AbortReason::ProducerFailed(message.clone()));
+                    abort_writers(
+                        &mut writer,
+                        &mut probe_writer,
+                        AbortReason::ProducerFailed(message.clone()),
+                    );
                     return Drained::Failed("capture_failed", message);
                 }
                 true
@@ -1469,50 +1552,78 @@ fn drain_recording(
             ) {
                 Ok(hashes) => hashes,
                 Err(error) => {
-                    return Drained::Published(Response::failure(
-                        request.id,
-                        "mcfr_error",
-                        error.to_string(),
-                    ));
+                    if let Some(pw) = probe_writer.take() {
+                        pw.abort();
+                    }
+                    return Drained::Published {
+                        response: Response::failure(request.id, "mcfr_error", error.to_string()),
+                        published_probes: None,
+                    };
                 }
+            };
+            let probes_dir = if let Some(pw) = probe_writer.take() {
+                let build = game_build_seen.as_deref().unwrap_or_default();
+                match pw.finish(hashes.result_hash.clone(), build, "game", recorded_tick) {
+                    Ok(dir) => Some(dir),
+                    Err(error) => {
+                        // Do NOT remove a pre-existing `.probes/` directory that
+                        // `pw.finish` refused to overwrite or failed to publish.
+                        remove_published(&arguments.output, None);
+                        return Drained::Published {
+                            response: Response::failure(
+                                request.id,
+                                "probe_error",
+                                error.to_string(),
+                            ),
+                            published_probes: None,
+                        };
+                    }
+                }
+            } else {
+                None
             };
             // `on_finish` has read the packaged file back and matched its hashes
             // before publishing it, and a recording's terminal tick is its last.
-            return Drained::Published(Response::success(
-                request.id,
-                serde_json::json!({
-                    "recorded": true,
-                    "grbr": arguments.grbr,
-                    "round": arguments.round,
-                    "output": arguments.output,
-                    "tick_count": recorded_tick,
-                    "terminal_tick": recorded_tick,
-                    "hashes": hashes,
-                    "instrument": arguments.instrument,
-                }),
-            ));
+            let mut result = serde_json::json!({
+                "recorded": true,
+                "grbr": arguments.grbr,
+                "round": arguments.round,
+                "output": arguments.output,
+                "tick_count": recorded_tick,
+                "terminal_tick": recorded_tick,
+                "hashes": hashes,
+                "probe": arguments.probe,
+            });
+            if let Some(dir) = &probes_dir {
+                result["probes_dir"] = serde_json::json!(dir);
+            }
+            return Drained::Published {
+                response: Response::success(request.id, result),
+                published_probes: probes_dir,
+            };
         }
     }
 }
 
-/// Writes one tick's instrument rows, refusing a tick whose rows do not answer
+/// Writes one tick's probe rows, refusing a tick whose rows do not answer
 /// exactly the channels the recording asked for.
-fn append_instrument(
-    writer: &mut mechcore_mcfr::McfrWriter,
-    asked: &[InstrumentChannel],
-    rows: InstrumentRows,
+fn append_probe(
+    writer: Option<&mut ProbeWriter>,
+    tick: u32,
+    asked: &[ProbeChannel],
+    rows: ProbeRows,
 ) -> Result<(), (&'static str, String)> {
-    for channel in InstrumentChannel::ALL {
+    for channel in ProbeChannel::ALL {
         let present = match channel {
-            InstrumentChannel::TargetRefs => rows.target_refs.is_some(),
-            InstrumentChannel::SkillAttackableChecker => rows.skill_attackable_checker.is_some(),
-            InstrumentChannel::TargetSearch => rows.target_search.is_some(),
-            InstrumentChannel::TargetCandidate => rows.target_candidate.is_some(),
-            InstrumentChannel::RvoSolve => rows.rvo_solve.is_some(),
-            InstrumentChannel::RvoNeighbour => rows.rvo_neighbour.is_some(),
-            InstrumentChannel::RvoVo => rows.rvo_vo.is_some(),
-            InstrumentChannel::ProjectileReach => rows.projectile_reach.is_some(),
-            InstrumentChannel::ExpRange => rows.exp_range.is_some(),
+            ProbeChannel::TargetRefs => rows.target_refs.is_some(),
+            ProbeChannel::SkillAttackableChecker => rows.skill_attackable_checker.is_some(),
+            ProbeChannel::TargetSearch => rows.target_search.is_some(),
+            ProbeChannel::TargetCandidate => rows.target_candidate.is_some(),
+            ProbeChannel::RvoSolve => rows.rvo_solve.is_some(),
+            ProbeChannel::RvoNeighbour => rows.rvo_neighbour.is_some(),
+            ProbeChannel::RvoVo => rows.rvo_vo.is_some(),
+            ProbeChannel::ProjectileReach => rows.projectile_reach.is_some(),
+            ProbeChannel::ExpRange => rows.exp_range.is_some(),
         };
         if present != asked.contains(&channel) {
             return Err((
@@ -1529,33 +1640,42 @@ fn append_instrument(
             ));
         }
     }
-    let mcfr = |error: mechcore_mcfr::Error| ("mcfr_error", error.to_string());
+    if asked.is_empty() {
+        return Ok(());
+    }
+    let writer = writer.ok_or_else(|| {
+        (
+            "probe_error",
+            "probe writer was not initialized for requested channels".to_owned(),
+        )
+    })?;
+    let probe_err = |error: mechcore_protocol::ProbeError| ("probe_error", error.to_string());
     if let Some(rows) = rows.target_refs {
-        writer.append_instrument(rows.as_slice()).map_err(mcfr)?;
+        writer.append(tick, rows.as_slice()).map_err(probe_err)?;
     }
     if let Some(rows) = rows.skill_attackable_checker {
-        writer.append_instrument(rows.as_slice()).map_err(mcfr)?;
+        writer.append(tick, rows.as_slice()).map_err(probe_err)?;
     }
     if let Some(rows) = rows.target_search {
-        writer.append_instrument(rows.as_slice()).map_err(mcfr)?;
+        writer.append(tick, rows.as_slice()).map_err(probe_err)?;
     }
     if let Some(rows) = rows.target_candidate {
-        writer.append_instrument(rows.as_slice()).map_err(mcfr)?;
+        writer.append(tick, rows.as_slice()).map_err(probe_err)?;
     }
     if let Some(rows) = rows.rvo_solve {
-        writer.append_instrument(rows.as_slice()).map_err(mcfr)?;
+        writer.append(tick, rows.as_slice()).map_err(probe_err)?;
     }
     if let Some(rows) = rows.rvo_neighbour {
-        writer.append_instrument(rows.as_slice()).map_err(mcfr)?;
+        writer.append(tick, rows.as_slice()).map_err(probe_err)?;
     }
     if let Some(rows) = rows.rvo_vo {
-        writer.append_instrument(rows.as_slice()).map_err(mcfr)?;
+        writer.append(tick, rows.as_slice()).map_err(probe_err)?;
     }
     if let Some(rows) = rows.projectile_reach {
-        writer.append_instrument(rows.as_slice()).map_err(mcfr)?;
+        writer.append(tick, rows.as_slice()).map_err(probe_err)?;
     }
     if let Some(rows) = rows.exp_range {
-        writer.append_instrument(rows.as_slice()).map_err(mcfr)?;
+        writer.append(tick, rows.as_slice()).map_err(probe_err)?;
     }
     Ok(())
 }
@@ -1574,11 +1694,20 @@ fn stop_capture(runtime: &mut Runtime, request_id: u64) {
     }
 }
 
-fn remove_published(path: &Path) {
+fn remove_published(path: &Path, published_probes: Option<&Path>) {
     if let Err(error) = fs::remove_file(path) {
         eprintln!(
             "mechcore-adapter: cannot remove failed recording artifact {}: {error}",
             path.display()
+        );
+    }
+    if let Some(probes_dir) = published_probes
+        && fs::symlink_metadata(probes_dir).is_ok_and(|meta| meta.file_type().is_dir())
+        && let Err(error) = fs::remove_dir_all(probes_dir)
+    {
+        eprintln!(
+            "mechcore-adapter: cannot remove failed probe directory {}: {error}",
+            probes_dir.display()
         );
     }
 }
@@ -1844,27 +1973,16 @@ mod tests {
     /// drops one, or adds one nobody asked for, fails the recording rather
     /// than publishing a channel that means something else.
     #[test]
-    fn instrument_rows_answer_exactly_the_channels_asked_for() {
-        let context = mechcore_mcfr::DurableContext {
-            logic_step: mechcore_mcfr::Rational {
-                numerator: 1,
-                denominator: 10,
-            },
-            time_units_per_second: 10,
-            combat_round: 1,
-            match_seed: 1,
-        };
-        let mut writer = mechcore_mcfr::McfrWriter::hash_only(&context).unwrap();
-        writer
-            .append_tick(
-                mechcore_mcfr::WorldSnapshot::default(),
-                &mechcore_mcfr::TransitionEvents { events: Vec::new() },
-            )
-            .unwrap();
-        let (code, error) = append_instrument(
-            &mut writer,
-            &[InstrumentChannel::TargetRefs],
-            InstrumentRows::default(),
+    fn probe_rows_answer_exactly_the_channels_asked_for() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("sample.probes");
+        let mut writer = ProbeWriter::create(&target, false).unwrap();
+
+        let (code, error) = append_probe(
+            Some(&mut writer),
+            1,
+            &[ProbeChannel::TargetRefs],
+            ProbeRows::default(),
         )
         .unwrap_err();
         assert_eq!(code, "capture_failed");
@@ -1872,25 +1990,52 @@ mod tests {
             error.contains("omitted requested channel target_refs"),
             "{error}"
         );
-        let unrequested = InstrumentRows {
+        let unrequested = ProbeRows {
             target_search: Some(Vec::new()),
-            ..InstrumentRows::default()
+            ..ProbeRows::default()
         };
-        let (_, error) = append_instrument(&mut writer, &[], unrequested).unwrap_err();
+        let (_, error) = append_probe(None, 1, &[], unrequested).unwrap_err();
         assert!(
             error.contains("produced unrequested channel target_search"),
             "{error}"
         );
-        let asked = InstrumentRows {
+        let asked = ProbeRows {
             skill_attackable_checker: Some(Vec::new()),
-            ..InstrumentRows::default()
+            ..ProbeRows::default()
         };
-        append_instrument(
-            &mut writer,
-            &[InstrumentChannel::SkillAttackableChecker],
+        append_probe(
+            Some(&mut writer),
+            1,
+            &[ProbeChannel::SkillAttackableChecker],
             asked,
         )
         .unwrap();
+        writer.abort();
+    }
+
+    #[test]
+    fn remove_published_only_deletes_probes_published_by_current_capture() {
+        let dir = tempfile::tempdir().unwrap();
+        let output = dir.path().join("fight.mcfr");
+        let existing_probes = sidecar_dir_for_recording(&output);
+        fs::write(&output, b"mcfr").unwrap();
+        fs::create_dir_all(&existing_probes).unwrap();
+        fs::write(existing_probes.join("manifest.json"), b"keep").unwrap();
+
+        // When `published_probes` is None, rollback removes the `.mcfr` but
+        // preserves the pre-existing sibling `.probes/` directory untouched.
+        remove_published(&output, None);
+        assert!(!output.exists());
+        assert_eq!(
+            fs::read(existing_probes.join("manifest.json")).unwrap(),
+            b"keep"
+        );
+
+        // When `published_probes` is Some(dir), rollback removes both.
+        fs::write(&output, b"mcfr").unwrap();
+        remove_published(&output, Some(&existing_probes));
+        assert!(!output.exists());
+        assert!(!existing_probes.exists());
     }
 
     #[test]

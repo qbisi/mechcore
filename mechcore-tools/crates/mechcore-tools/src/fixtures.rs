@@ -50,7 +50,7 @@ struct Options {
     jobs: usize,
     binary: PathBuf,
     level: u8,
-    instrument: Vec<mechcore_protocol::InstrumentChannel>,
+    probe: Vec<mechcore_protocol::ProbeChannel>,
     simulate_only: bool,
     force: bool,
     status_view: StatusView,
@@ -103,7 +103,7 @@ impl Options {
             jobs: 0,
             binary: default_mechcore_binary(),
             level: 0,
-            instrument: vec![],
+            probe: vec![],
             simulate_only: false,
             force: false,
             status_view: StatusView::Summary,
@@ -117,7 +117,7 @@ impl Options {
         match options.action.as_str() {
             "plan" | "run" | "retry" => {
                 all = args.flag("--all")?;
-                options.instrument = crate::game::instrument(&mut args)?;
+                options.probe = crate::game::probe(&mut args)?;
                 options.simulate_only = args.flag("--simulate-only")?;
                 if options.action != "plan" {
                     options.force = args.flag("--force")?;
@@ -437,23 +437,29 @@ mod tests {
             seed_review_entry(tmp.path(), &ledger, &inputs, &candidate_yaml);
         let tracked = vec![path_str];
 
-        // Add an unreferenced stale recording to verify gc cleans only unreferenced files.
+        // Add an unreferenced stale recording (and orphaned .probes dir) to verify gc cleans only unreferenced artifacts.
         let staged = ledger.staging().unwrap();
         let stale = staged.path().join("stale.mcfr");
         fs::write(&stale, b"stale-sim-recording").unwrap();
-        let stale_art = ledger.commit("stale-sim-key", &stale).unwrap();
+        let stale_art = ledger.commit("stale-sim-key", &stale, &[]).unwrap();
+        let orphaned_probes = stale_art.probes_path_in(&ledger.root);
+        fs::create_dir_all(&orphaned_probes).unwrap();
+        fs::write(orphaned_probes.join("manifest.json"), b"{\"stale\":true}").unwrap();
         assert!(stale_art.path_in(&ledger.root).is_file());
+        assert!(orphaned_probes.is_dir());
 
-        // Dry run leaves the stale file on disk.
+        // Dry run leaves the stale file and probe dir on disk.
         let dry_opts = parse(&["gc", "--dry-run", "--run", "gc-test"]).unwrap();
         assert!(store::gc(&dry_opts, &ledger).unwrap());
         assert!(stale_art.path_in(&ledger.root).is_file());
+        assert!(orphaned_probes.is_dir());
 
-        // Real gc removes the stale file & index row while keeping live job recordings.
+        // Real gc removes the stale file, orphaned probe dir & index row while keeping live job recordings.
         let gc_opts = parse(&["gc", "--run", "gc-test"]).unwrap();
         assert!(store::gc(&gc_opts, &ledger).unwrap());
         assert!(!stale_art.path_in(&ledger.root).is_file());
-        assert!(ledger.lookup("stale-sim-key").unwrap().is_none());
+        assert!(!orphaned_probes.exists());
+        assert!(ledger.lookup("stale-sim-key", &[]).unwrap().is_none());
         let kept_rows: i64 = ledger
             .db
             .query_row("SELECT COUNT(*) FROM recordings", [], |r| r.get(0))
@@ -580,15 +586,15 @@ mod tests {
         let staged = ledger.staging().unwrap();
         let rec = staged.path().join("sim.mcfr");
         fs::write(&rec, b"synthetic-mcfr-bytes").unwrap();
-        let art = ledger.commit("sim-key-1", &rec).unwrap();
-        assert!(art.check_in(&ledger.root).is_ok());
+        let art = ledger.commit("sim-key-1", &rec, &[]).unwrap();
+        assert!(art.check_in(&ledger.root, &[]).is_ok());
 
-        let hit = ledger.lookup("sim-key-1").unwrap().unwrap();
+        let hit = ledger.lookup("sim-key-1", &[]).unwrap().unwrap();
         assert_eq!(hit.hash, art.hash);
 
         // Corrupting the cached recording fails integrity verification.
         fs::write(hit.path_in(&ledger.root), b"tampered").unwrap();
-        assert!(hit.check_in(&ledger.root).is_err());
+        assert!(hit.check_in(&ledger.root, &[]).is_err());
 
         ledger
             .save("tests/a/fail.yaml", "FAILED", &json!({}))
@@ -655,15 +661,15 @@ mod tests {
         let s_file = staged.path().join("s.mcfr");
         fs::write(&g_file, b"game-rec").unwrap();
         fs::write(&s_file, b"sim-rec").unwrap();
-        let game_art = ledger.commit(&game_key, &g_file).unwrap();
-        let sim_art = ledger.commit(&sim_key, &s_file).unwrap();
+        let game_art = ledger.commit(&game_key, &g_file, &[]).unwrap();
+        let sim_art = ledger.commit(&sim_key, &s_file, &[]).unwrap();
 
         let diffs = json!([{"path": "/outcome/blue/core_damage"}]);
         let detail = json!({
             "path": path_str,
             "original": task.original,
             "inputs": inputs,
-            "instrument": channels,
+            "probe": channels,
             "game": game_art,
             "sim": sim_art,
             "candidate": candidate_yaml,
@@ -677,7 +683,7 @@ mod tests {
                 path_str,
                 detail["original"],
                 detail["inputs"],
-                detail["instrument"],
+                detail["probe"],
                 detail["game"],
                 detail["sim"],
                 detail["candidate"],
@@ -786,5 +792,300 @@ mod tests {
             "corpus"
         );
         assert_eq!(pipeline::fixture_topic("tests/standalone.yaml"), "unknown");
+    }
+
+    #[test]
+    #[allow(clippy::too_many_lines)]
+    fn cached_probe_sidecars_are_isolated_by_key_validated_and_swept_by_gc() {
+        use mechcore_mcfr::{
+            DamageStatistics, Domain, DurableContext, FormationIdentity, FormationState, GaugeI32,
+            Identities, LiveUnitState, McfrWriter, MotionState, ObjectKind, ObjectRef,
+            PersonalShieldState, Producer, QPlanar, QVec3, Rational, RecorderKind, Settlement,
+            TeamSettlement, TransitionEvents, UnitIdentity, UnitOrigin, Visibility, WorldSnapshot,
+        };
+        use mechcore_protocol::{
+            ProbeChannel, ProbeReader, ProbeWriter, RvoSolve, TargetRefs, sidecar_dir_for_recording,
+        };
+
+        let catalog = crate::pack::load_catalog().unwrap();
+        let unit_type_id = u32::try_from(catalog.unit_id_from_type("marksman").unwrap()).unwrap();
+        let layout = catalog
+            .parse_layout_yaml(
+                br"kind: layout
+seed: 7
+round: 1
+blue:
+  units:
+  - {name: marksman, index: 0, position: {x: 0, y: -50}}
+red:
+  units:
+  - {name: marksman, index: 0, position: {x: 0, y: -50}}
+",
+            )
+            .unwrap();
+        let context = DurableContext {
+            logic_step: Rational {
+                numerator: 1,
+                denominator: 20,
+            },
+            time_units_per_second: 2_000,
+            combat_round: 1,
+            match_seed: 7,
+        };
+        let make_unit = |unit_id: u64, team_id: u32, x_m: i64| LiveUnitState {
+            unit_id,
+            team_id,
+            original_team_id: team_id,
+            formation_id: Some(unit_id),
+            unit_type_id,
+            domain: Domain::Ground,
+            position: QVec3 {
+                x: x_m << 32,
+                y: 0,
+                z: 0,
+            },
+            body_rotation: 0,
+            turret_rotation: None,
+            velocity: QPlanar { x: 0, z: 0 },
+            motion_state: MotionState::Idle,
+            mech_lock_target: None,
+            collision_radius: 1 << 32,
+            life: GaugeI32 {
+                current: 100,
+                maximum: 100,
+            },
+            active: true,
+            targetable: true,
+            visibility: Visibility::Normal,
+            buffs: Vec::new(),
+            personal_shield: PersonalShieldState {
+                active: false,
+                enabled: false,
+                energy: GaugeI32 {
+                    current: 0,
+                    maximum: 0,
+                },
+            },
+            move_speed: 6 << 32,
+            skills: Vec::new(),
+            control: None,
+            rebirth_count: 0,
+            siege_elapsed: None,
+            production_lines: Vec::new(),
+        };
+        let mut snapshot = WorldSnapshot {
+            live_units: vec![make_unit(1, 0, -10), make_unit(2, 1, 10)],
+            rebirths: Vec::new(),
+            projectiles: Vec::new(),
+            buildings: Vec::new(),
+            shields: Vec::new(),
+            terrains: Vec::new(),
+            statistics: vec![
+                DamageStatistics {
+                    team_id: 0,
+                    recorder: RecorderKind::Formation,
+                    recorder_id: 1,
+                    damage: 0,
+                    damage_real: 0,
+                    kills: 0,
+                    damage_taken: 0,
+                },
+                DamageStatistics {
+                    team_id: 1,
+                    recorder: RecorderKind::Formation,
+                    recorder_id: 2,
+                    damage: 0,
+                    damage_real: 0,
+                    kills: 0,
+                    damage_taken: 0,
+                },
+            ],
+            formations: vec![
+                FormationState {
+                    team_id: 0,
+                    formation_id: 1,
+                    experience: 0,
+                    max_experience: 100 << 32,
+                },
+                FormationState {
+                    team_id: 1,
+                    formation_id: 2,
+                    experience: 0,
+                    max_experience: 100 << 32,
+                },
+            ],
+        };
+        snapshot.canonicalize();
+        let identities = Identities {
+            buildings: Vec::new(),
+            formations: vec![
+                FormationIdentity {
+                    formation_id: 1,
+                    level: 1,
+                    members: vec![1],
+                    name: "marksman".into(),
+                    placement_index: 0,
+                    team_id: 0,
+                    unit_type_id,
+                },
+                FormationIdentity {
+                    formation_id: 2,
+                    level: 1,
+                    members: vec![2],
+                    name: "marksman".into(),
+                    placement_index: 0,
+                    team_id: 1,
+                    unit_type_id,
+                },
+            ],
+            missiles: Vec::new(),
+            shields: Vec::new(),
+            skills: Vec::new(),
+            terrains: Vec::new(),
+            units: vec![
+                UnitIdentity {
+                    initial_max_life: None,
+                    level: 1,
+                    origin: UnitOrigin::Deployed { formation_id: 1 },
+                    original_team_id: 0,
+                    unit_id: 1,
+                    unit_type_id,
+                },
+                UnitIdentity {
+                    initial_max_life: None,
+                    level: 1,
+                    origin: UnitOrigin::Deployed { formation_id: 2 },
+                    original_team_id: 1,
+                    unit_id: 2,
+                    unit_type_id,
+                },
+            ],
+        };
+        let settlement = Settlement {
+            formations: snapshot.formations.clone(),
+            teams: vec![
+                TeamSettlement {
+                    team_id: 0,
+                    score: 0,
+                    retained_contraptions: Vec::new(),
+                },
+                TeamSettlement {
+                    team_id: 1,
+                    score: 0,
+                    retained_contraptions: Vec::new(),
+                },
+            ],
+        };
+
+        let tmp = tempfile::tempdir().unwrap();
+        let base_mcfr = tmp.path().join("base.mcfr");
+        let mut writer =
+            McfrWriter::create_with(&base_mcfr, Producer::Game, &catalog, &context, &layout)
+                .unwrap();
+        writer
+            .append_tick(snapshot, &TransitionEvents { events: Vec::new() })
+            .unwrap();
+        let hashes = writer.finish(&settlement, &identities).unwrap();
+
+        let ledger = Ledger::open_in(&tmp.path().join("ledger"), "probe-cache-test").unwrap();
+
+        // Commit key_refs with TargetRefs probes.
+        let stage1 = ledger.staging().unwrap();
+        let mcfr1 = stage1.path().join("game.mcfr");
+        fs::copy(&base_mcfr, &mcfr1).unwrap();
+        let mut pw1 = ProbeWriter::create(sidecar_dir_for_recording(&mcfr1), false).unwrap();
+        pw1.append(
+            1,
+            &[TargetRefs {
+                unit: ObjectRef::new(ObjectKind::Unit, 1),
+                mech_lock_target: None,
+                normal_skill_fields_available: true,
+                skill_lock_target: None,
+                skill_attack_target: None,
+                skill_state: None,
+                skill_attack_phase: None,
+                skill_is_idle: Some(true),
+            }],
+        )
+        .unwrap();
+        pw1.finish(&hashes.result_hash, &catalog.build, "game", 1)
+            .unwrap();
+        let art1 = ledger
+            .commit("key_refs", &mcfr1, &[ProbeChannel::TargetRefs])
+            .unwrap();
+
+        // Commit key_rvo with RvoSolve probes for the EXACT same pure MCFR hash.
+        let stage2 = ledger.staging().unwrap();
+        let mcfr2 = stage2.path().join("game.mcfr");
+        fs::copy(&base_mcfr, &mcfr2).unwrap();
+        let mut pw2 = ProbeWriter::create(sidecar_dir_for_recording(&mcfr2), false).unwrap();
+        pw2.append::<RvoSolve>(1, &[]).unwrap();
+        pw2.finish(&hashes.result_hash, &catalog.build, "game", 1)
+            .unwrap();
+        let art2 = ledger
+            .commit("key_rvo", &mcfr2, &[ProbeChannel::RvoSolve])
+            .unwrap();
+
+        assert_eq!(art1.hash, art2.hash);
+        assert_ne!(
+            art1.probes_path_in(&ledger.root),
+            art2.probes_path_in(&ledger.root)
+        );
+
+        // Both keys hit independently without clobbering each other's sidecars.
+        let hit1 = ledger
+            .lookup("key_refs", &[ProbeChannel::TargetRefs])
+            .unwrap()
+            .unwrap();
+        let hit2 = ledger
+            .lookup("key_rvo", &[ProbeChannel::RvoSolve])
+            .unwrap()
+            .unwrap();
+        hit1.check_in(&ledger.root, &[ProbeChannel::TargetRefs])
+            .unwrap();
+        hit2.check_in(&ledger.root, &[ProbeChannel::RvoSolve])
+            .unwrap();
+        assert_eq!(
+            ProbeReader::open(hit1.probes_path_in(&ledger.root))
+                .unwrap()
+                .channels(),
+            ["target_refs"]
+        );
+        assert_eq!(
+            ProbeReader::open(hit2.probes_path_in(&ledger.root))
+                .unwrap()
+                .channels(),
+            ["rvo_solve"]
+        );
+
+        // Wrong channel set fails check_in.
+        assert!(
+            hit1.check_in(&ledger.root, &[ProbeChannel::RvoSolve])
+                .is_err()
+        );
+
+        // Only reference key_rvo in jobs; gc must keep the shared .mcfr and
+        // key_rvo.probes while sweeping unreferenced key_refs.probes.
+        ledger
+            .save(
+                "tests/marksman/m1.yaml",
+                "UNCHANGED",
+                &json!({
+                    "probe": ["rvo_solve"],
+                    "game": art2,
+                }),
+            )
+            .unwrap();
+        let gc_opts = parse(&["gc", "--run", "probe-cache-test"]).unwrap();
+        assert!(store::gc(&gc_opts, &ledger).unwrap());
+        assert!(art2.path_in(&ledger.root).is_file());
+        assert!(art2.probes_path_in(&ledger.root).is_dir());
+        assert!(!art1.probes_path_in(&ledger.root).exists());
+        assert!(
+            ledger
+                .lookup("key_refs", &[ProbeChannel::TargetRefs])
+                .unwrap()
+                .is_none()
+        );
     }
 }

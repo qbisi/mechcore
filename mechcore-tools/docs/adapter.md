@@ -119,7 +119,7 @@ Messages are UTF-8 JSON, one object per line, with a maximum encoded size of
 1 MiB. A new connection speaks first, and says who it is and what it is worth:
 
 ```json
-{"kind":"claim","protocol":"mechcore.adapter.v16","level":1,"client":"mechcore-divergence"}
+{"kind":"claim","protocol":"mechcore.adapter.v17","level":1,"client":"mechcore-divergence"}
 ```
 
 `client` names whose requests these are, and is what turns are shared out by:
@@ -137,7 +137,7 @@ Every claim receives:
 ```json
 {
   "kind": "hello",
-  "protocol": "mechcore.adapter.v16",
+  "protocol": "mechcore.adapter.v17",
   "capabilities": [
     "status",
     "record_replay_round",
@@ -307,21 +307,26 @@ wrote as one.
 }
 ```
 
-`record_replay_round` accepts an optional `instrument`
-list, the channels to record into the MCFR beside its tables:
+`record_replay_round` accepts an optional `probe`
+list, the diagnostic channels to write into the sibling `<stem>.probes/`
+directory beside the `.mcfr` archive:
 
 ```json
-{"instrument": ["target_refs", "skill_attackable_checker", "target_search"]}
+{"probe": ["target_refs", "skill_attackable_checker", "target_search"]}
 ```
 
-A channel is a view of the fight's inside that a study asks for. Channels
-combine freely, every requested channel is written as the fight is, one member
-`instrument/<channel>.parquet` each, and the hash does not read them, so a
-recording with channels hashes the same as one without
-([mcfr.md](../../docs/spec/mcfr/mcfr.md#仪表盘通道)). A tick whose captured rows
-do not answer exactly the requested channels fails the recording with
-`capture_failed`. A channel whose hooks could not be resolved is refused before
-arming, naming the channel and why.
+A probe channel is a view of the fight's inside that a study asks for. Channels
+combine freely and every requested channel is streamed as the fight runs into
+`<stem>.probes/<channel>.parquet` (ZSTD Parquet starting with required
+`tick: UINT32`, written even when zero rows were observed), finalized with
+canonical `<stem>.probes/manifest.json` binding `schema_version = 1`,
+`recording_result_hash`, `game_build`, `producer`, `tick_count`, and `channels`.
+The `.mcfr` container stays completely pure and hash-identical. A tick whose
+captured rows do not answer exactly the requested channels fails the recording
+with `capture_failed`, and aborting or eviction cleans up the temporary probe
+staging directory. A channel whose hooks could not be resolved is refused before
+arming, naming the channel and why. Query sidecar probes alongside the `.mcfr`
+with `mechcore-tools probe query` (or `mct probe query`).
 
 `target_refs` records, per unit and tick, the mech's lock and the main skill's
 `lockTarget` and `attackTarget`. Beside them, `skill_state` names the class of
@@ -589,7 +594,7 @@ shields follow all S(1) rows, grouped by team, keeping persisted IDs contiguous.
 Those fallback groups sort by source kind, owner reference, position X/Y/Z,
 radius, round policy, maximum energy and current energy; indistinguishable keys
 fail closed. Cached references and first-tick traces are remapped before state,
-projectile, instrument and event references are finalized. Removed objects
+projectile, probe and event references are finalized. Removed objects
 retain identities for E(1). After that boundary, IDs remain pointer-stable even
 when active order changes; later new shields append IDs without reuse.
 

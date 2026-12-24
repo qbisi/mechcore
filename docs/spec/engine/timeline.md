@@ -489,7 +489,7 @@ TimelineEvent = {
 2. **完整 Q32.32 原始精度与内容哈希**：`Timeline` 服务于回放渲染与交互检视，采用厘米/0.1 度整数与差分游程编码；精确位级比对与防篡改校验始终由 MCFR 原始容器承担（见 [`mcfr.md`](../mcfr/mcfr.md)）。
 3. **MCFR 内部碰撞与调度细节**：`ProjectileState.spawn_containing_shields`、`ProjectileState.cached_target_radius`、`ShieldState.active_order`、`ShieldControllerState.energy_record`、`TerrainState.applications` 逐体周期时钟、`BuffState.elapsed`/`step`、静态配置属性（攻距/射速表/碰撞开关）——后者统一从 `catalog` 导出读取，避免在每份回放时间轴中冗余重复。
 4. **路径航点运行态队列**：MCFR 不记录路径引导的实时航点完成状态；`Timeline` 仅在 `deployments` 中输出规范路径几何，路径指示器淡出时机由渲染宿主自行决定。
-5. **研究诊断仪表盘通道**：外部录制器采集的内部求解诊断探针属于独立研究数据，通过 `mechcore query` 直接在 MCFR 上查询，不进入回放 `Timeline`。
+5. **外部诊断探针**：外部录制器采集的内部求解诊断探针存放于独立旁路目录，既不进入 MCFR 容器也不进入回放 `Timeline`。
 
 ---
 

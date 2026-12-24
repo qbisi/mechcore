@@ -29,8 +29,8 @@ together into `mechcore-tools/target/release/`:
 | Crate | What it is |
 | --- | --- |
 | [`crates/adapter/`](crates/adapter/) | in-process macOS `cdylib` injected into the game |
-| [`crates/protocol/`](crates/protocol/) | wire messages between `mechcore-tools` and the Adapter |
-| [`crates/mechcore-tools/`](crates/mechcore-tools/) | live-game CLI (`game`, `capture`, `fixtures`) |
+| [`crates/protocol/`](crates/protocol/) | wire messages and sidecar `<stem>.probes/` Parquet schemas, writer, and reader |
+| [`crates/mechcore-tools/`](crates/mechcore-tools/) | live-game CLI (`game`, `capture`, `probe`, `fixtures`) |
 
 ## Python package (`mct`)
 
@@ -45,6 +45,7 @@ walk-up so tools work identically inside the monorepo or standalone.
 | `mct decomp` | `python/mct/decomp/` | local build decompilation under `work/decomp/<build>/`: preparing from the installed game, diffing builds, querying `index.sqlite`/tables, checking `docs/rules/` anchors, verifying Adapter IL2CPP lookups, and decompiling arm64 C |
 | `mct pack` | `python/mct/pack/` | assembling `packs/mechabellum/` shards, regenerating `docs/rules/` and `docs/terminology/` name tables, and extracting offline player HUD/font/model/animation/icon assets |
 | `mct corpus` | `python/mct/corpus/` | syncing, collecting, downloading, verifying, replay-comparing, and analyzing matches against `qbisi/mechcore-replay` |
+| `mct probe` | `python/mct/probe/` | querying pure MCFR recordings joined with sidecar `<stem>.probes/` diagnostic probe directories |
 | `mct check` | `python/mct/check/` | validating CLI subcommands and relative links cited across `skills/*/SKILL.md` |
 
 ## Skills

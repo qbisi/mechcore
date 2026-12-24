@@ -619,7 +619,7 @@ fn a_fight_converts_to_the_recording_it_pins() {
     assert!(!seeded.status.success(), "a fight states its own seed");
 }
 
-/// Live-game flags (`--backend`, `--instrument`, `--update`) are usage errors.
+/// Live-game flags (`--backend`, `--probe`, `--update`) are usage errors.
 #[test]
 fn game_options_are_rejected_as_usage() {
     let _scope = mechcore_document::CompiledCatalog::enter_scope(
@@ -639,14 +639,7 @@ fn game_options_are_rejected_as_usage() {
             "/tmp/x.grbr",
         ][..],
         &["convert", layout, "--to", "mcfr", "--backend", "game"],
-        &[
-            "convert",
-            layout,
-            "--to",
-            "mcfr",
-            "--instrument",
-            "target_refs",
-        ],
+        &["convert", layout, "--to", "mcfr", "--probe", "target_refs"],
         &["verify", "--update", layout],
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_mechcore"))

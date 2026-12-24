@@ -159,7 +159,7 @@ fn game_lane(opts: &Options, root: &Path, requests: mpsc::Receiver<Capture>) -> 
                             None,
                             output.clone(),
                             false,
-                            opts.instrument.clone(),
+                            opts.probe.clone(),
                         )
                         .await;
                     if result.is_err() && session.was_evicted() {
@@ -172,7 +172,7 @@ fn game_lane(opts: &Options, root: &Path, requests: mpsc::Receiver<Capture>) -> 
                     );
                     let recorded = result
                         .map_err(anyhow::Error::msg)
-                        .and_then(|_| ledger.commit(&request.key, &output));
+                        .and_then(|_| ledger.commit(&request.key, &output, &opts.probe));
                     let tripped = match &recorded {
                         Ok(_) => {
                             breaker.record_ok();
@@ -212,13 +212,17 @@ struct Lane<'a> {
 }
 
 impl Lane<'_> {
-    fn cached(&self, key: &str) -> Result<Option<Artifact>> {
+    fn cached(
+        &self,
+        key: &str,
+        expected_probes: &[mechcore_protocol::ProbeChannel],
+    ) -> Result<Option<Artifact>> {
         if self.opts.force {
             return Ok(None);
         }
-        let artifact = self.ledger.lookup(key)?;
+        let artifact = self.ledger.lookup(key, expected_probes)?;
         if let Some(a) = &artifact {
-            a.check_in(&self.ledger.root)
+            a.check_in(&self.ledger.root, expected_probes)
                 .context("cache check failed; rerun with --force")?;
         }
         Ok(artifact)
@@ -232,13 +236,13 @@ impl Lane<'_> {
     ) -> Result<()> {
         while let Some(task) = tasks.get(index.fetch_add(1, Ordering::Relaxed)) {
             if let Err(err) = self.worker.ensure_alive() {
-                let mut detail = json!({"path":task.path,"original":task.original,"inputs":self.inputs,"instrument":self.opts.instrument});
+                let mut detail = json!({"path":task.path,"original":task.original,"inputs":self.inputs,"probe":self.opts.probe});
                 detail["error"] = json!(format!("cannot restart offline worker: {err:#}"));
                 self.ledger.save(&task.path, "FAILED", &detail)?;
                 let _ = updates.send((task.path.clone(), "FAILED", detail));
                 return Err(err.context("cannot restart offline worker"));
             }
-            let mut detail = json!({"path":task.path,"original":task.original,"inputs":self.inputs,"instrument":self.opts.instrument});
+            let mut detail = json!({"path":task.path,"original":task.original,"inputs":self.inputs,"probe":self.opts.probe});
             let status = match self.process(task, &mut detail) {
                 Ok(status) => status,
                 Err(err) => {
@@ -256,10 +260,10 @@ impl Lane<'_> {
 
     fn process(&mut self, task: &Task, detail: &mut Value) -> Result<&'static str> {
         task.check()?;
-        let channels = serde_json::to_value(&self.opts.instrument)?;
+        let channels = serde_json::to_value(&self.opts.probe)?;
         let [g, s] = task.keys(self.inputs, &channels);
-        let game = self.cached(&g)?;
-        let sim = self.cached(&s)?;
+        let game = self.cached(&g, &self.opts.probe)?;
+        let sim = self.cached(&s, &[])?;
         detail["game_hit"] = json!(game.is_some());
         detail["sim_hit"] = json!(sim.is_some());
         let (reply, result) = mpsc::channel();
@@ -282,7 +286,7 @@ impl Lane<'_> {
             let output = dir.path().join("sim.mcfr");
             self.worker
                 .ask(&json!({"op":"simulate","input":input,"output":output}))
-                .and_then(|_| self.ledger.commit(&s, &output))
+                .and_then(|_| self.ledger.commit(&s, &output, &[]))
         };
         if let Ok(a) = &simulation {
             detail["sim"] = json!(a);
@@ -299,6 +303,9 @@ impl Lane<'_> {
         };
         detail["game"] = json!(game);
         detail["game_path"] = json!(game.path_in(&self.ledger.root));
+        if !self.opts.probe.is_empty() {
+            detail["game_probes_path"] = json!(game.probes_path_in(&self.ledger.root));
+        }
         let sim = simulation?;
         let key = digest(json!([task.original, game.hash, sim.hash, self.inputs.sim]).to_string());
         let cached: Option<String> = self

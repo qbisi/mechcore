@@ -65,7 +65,7 @@ pub(crate) enum InternalOperation {
     Tournament(crate::tournament::Step),
     StartCapture {
         round: i32,
-        instruments: crate::capture::Instruments,
+        probes: crate::capture::Probes,
     },
     StopCapture,
 }
@@ -87,11 +87,9 @@ pub(crate) fn execute_internal(
         InternalOperation::Tournament(step) => {
             return crate::tournament::on_main(runtime, request_id, step);
         }
-        InternalOperation::StartCapture { round, instruments } => {
-            crate::capture::start(round, instruments)
-                .map(|()| json!({"started": true}))
-                .map_err(OperationError::InvalidState)
-        }
+        InternalOperation::StartCapture { round, probes } => crate::capture::start(round, probes)
+            .map(|()| json!({"started": true}))
+            .map_err(OperationError::InvalidState),
         InternalOperation::StopCapture => crate::capture::stop()
             .map(|()| json!({"stopped": true}))
             .map_err(OperationError::Rejected),

@@ -5,6 +5,7 @@ mod cli;
 mod fixtures;
 mod game;
 mod pack;
+mod probe;
 mod session;
 
 pub(crate) use mechcore_mcfr::outcome;
@@ -22,7 +23,10 @@ fn usage(program: &str) {
     );
     eprintln!("       {program} game tournament <list|page|download> [options] [--level <0-4>]");
     eprintln!(
-        "       {program} capture <file> --to <mcfr|fight> <out> [--seed <i32>] [--round <n>] [--instrument <c,...>] [--level <0-4>] [--force] [--expanded] [--format json|yaml|text]"
+        "       {program} capture <file> --to <mcfr|fight> <out> [--seed <i32>] [--round <n>] [--probe <c,...>] [--level <0-4>] [--force] [--expanded] [--format json|yaml|text]"
+    );
+    eprintln!(
+        "       {program} probe query [<recording.mcfr> | <probe-dir>] [--probes [<alias>=]<dir>]... (--sql <sql> | --sql-file <path> | --schema) [--param <name=value>]... [--allow-hash-mismatch] [--format text|json|yaml]"
     );
     eprintln!(
         "       {program} fixtures <plan|run|retry|status|diff|review|apply|gc> [--all | <paths>...] [--json]"
@@ -50,6 +54,7 @@ fn dispatch(command: &str, arguments: Args) -> Option<Outcome> {
     Some(match command {
         "game" => game::run(arguments),
         "capture" => capture::run(arguments),
+        "probe" => probe::run(arguments),
         "fixtures" => fixtures::run(arguments),
         _ => return None,
     })

@@ -1,6 +1,6 @@
 # A delayed summon activates its avoidance agent before its effects.
 # Loose Formation therefore changes its radius without joining its type
-# team. Native RVO instruments read team 0; hashed velocity rows see it.
+# team. Native RVO probes read team 0; hashed velocity rows see it.
 kind: fight
 source: game
 map_id: 1021

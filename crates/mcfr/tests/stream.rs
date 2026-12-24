@@ -10,20 +10,10 @@ use mechcore_document::{CompiledCatalog, Layout};
 use mechcore_mcfr::{
     AbortReason, DamageStatistics, Domain, DurableContext, Event, EventPayload, FormationIdentity,
     FormationState, FrameHeader, FrameSink, GaugeI32, HashSink, Identities, IdentityDelta,
-    InstrumentRow, LiveUnitState, McfrReader, McfrWriter, MotionState, ObjectKind, ObjectRef,
-    PersonalShieldState, Producer, QPlanar, QVec3, Rational, RecorderKind, Settlement,
-    TeamSettlement, TeeSink, TransitionEvents, UnitIdentity, UnitOrigin, Visibility, WorldSnapshot,
+    LiveUnitState, McfrReader, McfrWriter, MotionState, ObjectKind, ObjectRef, PersonalShieldState,
+    Producer, QPlanar, QVec3, Rational, RecorderKind, Settlement, TeamSettlement, TeeSink,
+    TransitionEvents, UnitIdentity, UnitOrigin, Visibility, WorldSnapshot,
 };
-use serde::{Deserialize, Serialize};
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct SidebandRow {
-    tag: u32,
-}
-
-impl InstrumentRow for SidebandRow {
-    const CHANNEL: &'static str = "sideband_probe";
-}
 
 fn ref_catalog() -> &'static Arc<CompiledCatalog> {
     static CATALOG: OnceLock<Arc<CompiledCatalog>> = OnceLock::new();
@@ -424,7 +414,7 @@ fn identity_delta_validates_ordering_conflicts_and_terminal_coverage() {
 }
 
 #[test]
-fn mcfr_writer_frame_sink_sideband_instrument_and_replay_into() {
+fn mcfr_writer_frame_sink_and_replay_into() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("streamed.mcfr");
 
@@ -436,27 +426,18 @@ fn mcfr_writer_frame_sink_sideband_instrument_and_replay_into() {
             .unwrap(),
         ControlFlow::Continue(())
     );
-    writer.append_instrument(&[SidebandRow { tag: 7 }]).unwrap();
     assert_eq!(
         writer
             .on_tick(2, &sample_snapshot(90), &empty_events())
             .unwrap(),
         ControlFlow::Continue(())
     );
-    writer.append_instrument(&[SidebandRow { tag: 8 }]).unwrap();
     let written_hashes = writer
         .on_finish(&sample_identities(), &sample_settlement())
         .unwrap();
 
     let reader = McfrReader::open_with(&path, ref_catalog()).unwrap();
     assert_eq!(reader.hashes(), &written_hashes);
-    assert_eq!(
-        reader.instrument::<SidebandRow>().unwrap(),
-        Some(vec![
-            (1, SidebandRow { tag: 7 }),
-            (2, SidebandRow { tag: 8 })
-        ])
-    );
 
     let replayed = reader.replay_into(HashSink::new()).unwrap().unwrap();
     assert_eq!(replayed, written_hashes);

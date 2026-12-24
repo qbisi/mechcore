@@ -13,8 +13,8 @@ use mechcore_mcfr::{
     AttackPhase, BuffDataKind, BuffDataRef, BuffState, BuildingIdentity, BuildingKind,
     BuildingSkill, BuildingState, BuildingWeapon, ControlState, DamageStatistics, Domain,
     DurableContext, EnabledSkill, Event, EventPayload, FormationIdentity, FormationState, GaugeI32,
-    HASH_PROFILE, Hashes, Identities, InstrumentRow, LiveUnitState, MCFR_FORMAT, McfrReader,
-    McfrWriter, MissileIdentity, MotionState, ObjectKind, ObjectRef, PersonalShieldState, Producer,
+    HASH_PROFILE, Hashes, Identities, LiveUnitState, MCFR_FORMAT, McfrReader, McfrWriter,
+    MissileIdentity, MotionState, ObjectKind, ObjectRef, PersonalShieldState, Producer,
     ProjectileState, QPlanar, QPose, QVec3, Rational, RebirthAction, RebirthState, RecorderKind,
     ShieldControllerState, ShieldDestroyedReason, ShieldIdentity, ShieldOrigin, ShieldRoundPolicy,
     ShieldSourceKind, ShieldState, SkillMachineState, SkillState, TerrainApplicationState,
@@ -23,64 +23,7 @@ use mechcore_mcfr::{
     Visibility, WeaponState, WorldSnapshot,
 };
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
-use serde::{Deserialize, Serialize};
 use serde_json::json;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum TestProbeKind {
-    Primary,
-    Secondary,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-struct TestVec2 {
-    x: i64,
-    y: i64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct TestProbeDetail {
-    target: Option<ObjectRef>,
-    label: Option<String>,
-    counter: Option<i32>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct TestProbeRow {
-    actor: ObjectRef,
-    kind: TestProbeKind,
-    flag: bool,
-    position: QVec3,
-    planar: Option<TestVec2>,
-    values: Vec<u64>,
-    detail: TestProbeDetail,
-}
-
-impl InstrumentRow for TestProbeRow {
-    const CHANNEL: &'static str = "test_probe";
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct TestSecondaryProbeRow {
-    ordinal: u32,
-    subject: Option<ObjectRef>,
-    score_raw: i64,
-    optional_term: Option<i64>,
-}
-
-impl InstrumentRow for TestSecondaryProbeRow {
-    const CHANNEL: &'static str = "test_secondary_probe";
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct TestEmptyProbeRow {
-    marker: u32,
-}
-
-impl InstrumentRow for TestEmptyProbeRow {
-    const CHANNEL: &'static str = "test_empty_probe";
-}
 
 fn ref_catalog() -> &'static Arc<CompiledCatalog> {
     static CATALOG: OnceLock<Arc<CompiledCatalog>> = OnceLock::new();
@@ -475,7 +418,7 @@ fn published_and_unrelated_queries_skip_corrupt_state() {
 }
 
 #[test]
-fn table_batches_and_instruments_stay_in_their_tick_window() {
+fn table_batches_stay_in_their_tick_window() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("tick-window.mcfr");
     let mut writer =
@@ -489,19 +432,6 @@ fn table_batches_and_instruments_stay_in_their_tick_window() {
     let batch = TransitionEvents {
         events: vec![one.events[0].clone(); 8192],
     };
-    let sample = TestProbeRow {
-        actor: ObjectRef::new(ObjectKind::Unit, 1),
-        kind: TestProbeKind::Primary,
-        flag: true,
-        position: QVec3 { x: 1, y: 0, z: 2 },
-        planar: Some(TestVec2 { x: 3, y: 4 }),
-        values: vec![1, 2],
-        detail: TestProbeDetail {
-            target: Some(ObjectRef::new(ObjectKind::Unit, 2)),
-            label: Some("ok".into()),
-            counter: Some(7),
-        },
-    };
     for tick in 1..=1025 {
         let events = match tick {
             1 | 2 => &batch,
@@ -509,16 +439,6 @@ fn table_batches_and_instruments_stay_in_their_tick_window() {
             _ => &empty,
         };
         writer.append_canonical_tick_ref(&snapshot, events).unwrap();
-        if tick >= 1023 {
-            writer
-                .append_instrument(std::slice::from_ref(&sample))
-                .unwrap();
-        }
-        if tick == 1024 {
-            writer
-                .append_instrument(std::slice::from_ref(&sample))
-                .unwrap();
-        }
     }
     writer
         .finish(&test_settlement(), &identities(&snapshot))
@@ -527,17 +447,11 @@ fn table_batches_and_instruments_stay_in_their_tick_window() {
     assert_eq!(reader.events(2).unwrap(), batch);
     assert_eq!(reader.events(1024).unwrap(), empty);
     assert_eq!(reader.events(1025).unwrap(), one);
-    let observed = reader.instrument::<TestProbeRow>().unwrap().unwrap();
-    assert_eq!(
-        observed.iter().map(|(tick, _)| *tick).collect::<Vec<_>>(),
-        [1023, 1024, 1024, 1025]
-    );
     let mut archive = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
     for (member, expected) in [
         ("ticks.parquet", [1024, 1]),
         ("units.parquet", [2048, 2]),
         ("events.parquet", [16384, 1]),
-        ("instrument/test_probe.parquet", [3, 1]),
     ] {
         let mut bytes = Vec::new();
         archive
@@ -617,42 +531,30 @@ fn publication_checks_a_split_unit_tick_and_preserves_empty_ticks() {
 }
 
 #[test]
-fn a_single_tick_spanning_the_row_limit_splits_within_its_window() {
-    #[derive(Clone, serde::Serialize, serde::Deserialize)]
-    struct Sample {
-        value: u8,
-    }
-
-    impl mechcore_mcfr::InstrumentRow for Sample {
-        const CHANNEL: &'static str = "samples";
-    }
-
+fn reader_open_rejects_archive_with_unexpected_sidecar_member() {
     let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("row-limit.mcfr");
-    let mut writer =
-        McfrWriter::create_with(&path, Producer::Game, ref_catalog(), &context(), &layout())
-            .unwrap();
-    writer.append_tick(state(75), &damage_events()).unwrap();
-    let group = vec![Sample { value: 1 }; 100_000];
-    for _ in 0..10 {
-        writer.append_instrument(&group).unwrap();
+    let source = directory.path().join("original.mcfr");
+    write_fight(&source, state(75), &damage_events());
+    let with_extra = directory.path().join("with-sidecar.mcfr");
+    rewrite_archive(&source, &with_extra, |entries| {
+        entries.push(("instrument/foo.parquet".to_owned(), b"PAR1PAR1".to_vec()));
+    });
+    for error in [
+        McfrReader::open_with(&with_extra, ref_catalog())
+            .err()
+            .unwrap(),
+        McfrReader::published(&with_extra).unwrap_err(),
+        mechcore_mcfr::McfrTables::open_with(&with_extra, ref_catalog())
+            .err()
+            .unwrap(),
+    ] {
+        assert!(
+            error
+                .to_string()
+                .contains("unexpected, missing or unordered MCFR members"),
+            "{error}"
+        );
     }
-    writer.append_instrument(&[Sample { value: 2 }]).unwrap();
-    writer
-        .finish(&test_settlement(), &identities(&state(75)))
-        .unwrap();
-    let mut archive = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
-    let mut bytes = Vec::new();
-    archive
-        .by_name("instrument/samples.parquet")
-        .unwrap()
-        .read_to_end(&mut bytes)
-        .unwrap();
-    let builder = ParquetRecordBatchReaderBuilder::try_new(Bytes::from(bytes)).unwrap();
-    let groups = builder.metadata().row_groups();
-    assert_eq!(groups.len(), 2);
-    assert_eq!(groups[0].num_rows(), 1_000_000);
-    assert_eq!(groups[1].num_rows(), 1);
 }
 
 #[test]
@@ -1249,12 +1151,10 @@ fn invalid_events_permanently_stop_every_writer() {
     let mut hash = McfrWriter::hash_only(&context()).unwrap();
     for writer in [&mut memory, &mut file, &mut hash] {
         writer.append_tick(state(100), &damage_events()).unwrap();
-        writer.append_instrument::<TestProbeRow>(&[]).unwrap();
         let error = writer
             .append_canonical_tick_ref(&state(75), &invalid)
             .unwrap_err();
         assert!(error.to_string().contains("damage event requires target"));
-        assert!(writer.append_instrument::<TestProbeRow>(&[]).is_err());
         assert!(
             writer
                 .append_canonical_tick_ref(&state(75), &damage_events())
@@ -1278,36 +1178,6 @@ fn invalid_events_permanently_stop_every_writer() {
     );
     assert!(
         file.finish(&test_settlement(), &identities(&state(75)))
-            .is_err()
-    );
-    assert!(!path.exists());
-}
-
-#[test]
-fn failed_instrument_appends_cannot_be_retried_or_published() {
-    #[derive(serde::Serialize, serde::Deserialize)]
-    struct InvalidChannel;
-
-    impl mechcore_mcfr::InstrumentRow for InvalidChannel {
-        const CHANNEL: &'static str = "invalid channel";
-    }
-
-    let mut hash = McfrWriter::hash_only(&context()).unwrap();
-    assert!(hash.append_instrument::<TestProbeRow>(&[]).is_err());
-    assert!(hash.append_tick(state(75), &damage_events()).is_err());
-
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("invalid-channel.mcfr");
-    let mut writer =
-        McfrWriter::create_with(&path, Producer::Game, ref_catalog(), &context(), &layout())
-            .unwrap();
-    writer.append_tick(state(75), &damage_events()).unwrap();
-    assert!(writer.append_instrument(&[InvalidChannel]).is_err());
-    assert!(writer.append_instrument::<TestProbeRow>(&[]).is_err());
-    assert!(writer.append_tick(state(75), &damage_events()).is_err());
-    assert!(
-        writer
-            .finish(&test_settlement(), &identities(&state(75)))
             .is_err()
     );
     assert!(!path.exists());
@@ -1847,99 +1717,6 @@ fn writer_rejects_non_shield_projectile_containment_reference() {
             .is_err()
     );
     assert!(!path.exists());
-}
-
-#[test]
-fn instrument_channels_ride_in_the_recording_outside_the_hash() {
-    let directory = tempfile::tempdir().unwrap();
-    let plain = write_fight(
-        &directory.path().join("plain.mcfr"),
-        state(75),
-        &damage_events(),
-    );
-
-    let path = directory.path().join("instrumented.mcfr");
-    let mut writer =
-        McfrWriter::create_with(&path, Producer::Game, ref_catalog(), &context(), &layout())
-            .unwrap();
-    writer.append_tick(state(75), &damage_events()).unwrap();
-    let probes = [
-        TestProbeRow {
-            actor: ObjectRef::new(ObjectKind::Unit, 1),
-            kind: TestProbeKind::Primary,
-            flag: true,
-            position: QVec3 {
-                x: 38 << 32,
-                y: 0,
-                z: -99 << 32,
-            },
-            planar: Some(TestVec2 {
-                x: 1 << 40,
-                y: 2 << 40,
-            }),
-            values: vec![17, 18],
-            detail: TestProbeDetail {
-                target: Some(ObjectRef::new(ObjectKind::Building, 1)),
-                label: Some("active".into()),
-                counter: Some(3),
-            },
-        },
-        TestProbeRow {
-            actor: ObjectRef::new(ObjectKind::Unit, 2),
-            kind: TestProbeKind::Secondary,
-            flag: false,
-            position: QVec3 {
-                x: 179 << 32,
-                y: 0,
-                z: -74 << 32,
-            },
-            planar: None,
-            values: Vec::new(),
-            detail: TestProbeDetail {
-                target: None,
-                label: None,
-                counter: None,
-            },
-        },
-    ];
-    writer.append_instrument(&probes).unwrap();
-    let secondary = TestSecondaryProbeRow {
-        ordinal: 0,
-        subject: None,
-        score_raw: -7,
-        optional_term: None,
-    };
-    writer
-        .append_instrument(std::slice::from_ref(&secondary))
-        .unwrap();
-    // Asked for and never filled: the channel is published empty.
-    writer.append_instrument::<TestEmptyProbeRow>(&[]).unwrap();
-    assert_eq!(
-        writer
-            .finish(&test_settlement(), &identities(&state(75)))
-            .unwrap(),
-        plain
-    );
-
-    let reader = McfrReader::open_with(&path, ref_catalog()).unwrap();
-    assert_eq!(
-        reader.instrument_channels().collect::<Vec<_>>(),
-        ["test_empty_probe", "test_probe", "test_secondary_probe"]
-    );
-    assert_eq!(
-        reader.instrument::<TestProbeRow>().unwrap(),
-        Some(probes.into_iter().map(|row| (1, row)).collect())
-    );
-    assert_eq!(
-        reader.instrument::<TestSecondaryProbeRow>().unwrap(),
-        Some(vec![(1, secondary)])
-    );
-    assert_eq!(
-        reader.instrument::<TestEmptyProbeRow>().unwrap(),
-        Some(Vec::new())
-    );
-    let plain = McfrReader::open_with(directory.path().join("plain.mcfr"), ref_catalog()).unwrap();
-    assert_eq!(plain.instrument::<TestProbeRow>().unwrap(), None);
 }
 
 fn unit_buffs() -> Vec<BuffState> {

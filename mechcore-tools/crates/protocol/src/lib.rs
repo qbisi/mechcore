@@ -1,9 +1,11 @@
-mod instrument;
+pub mod probe;
 
-pub use instrument::{
-    CheckedSkill, ExpRange, ProjectileReach, RvoExit, RvoNeighbour, RvoNeighbourKind, RvoSolve,
-    RvoVec, RvoVo, SkillAttackableCheck, TARGET_CANDIDATES, TargetCandidate, TargetRefs,
-    TargetSearch, TargetSearchPath,
+pub use probe::{
+    CheckedSkill, ExpRange, PROBE_SCHEMA_VERSION, PROBE_TICK_COLUMN, ProbeChannel, ProbeError,
+    ProbeManifest, ProbeReader, ProbeResult, ProbeRow, ProbeWriter, ProjectileReach, RvoExit,
+    RvoNeighbour, RvoNeighbourKind, RvoSolve, RvoVec, RvoVo, SkillAttackableCheck,
+    TARGET_CANDIDATES, TargetCandidate, TargetRefs, TargetSearch, TargetSearchPath,
+    sidecar_dir_for_recording, valid_channel_name,
 };
 
 use serde::{Deserialize, Serialize};
@@ -15,7 +17,7 @@ use std::path::PathBuf;
 /// A running game keeps the Adapter it was started with, so a rebuilt Adapter
 /// and a running game can differ. Naming the contract is what turns that into
 /// one clear refusal at connect time instead of a desynchronised stream.
-pub const PROTOCOL: &str = "mechcore.adapter.v16";
+pub const PROTOCOL: &str = "mechcore.adapter.v17";
 pub const DEFAULT_WATCH_SCENE_WAIT_SECONDS: u64 = 15 * 60;
 pub const DEFAULT_WATCH_ENTRY_TIMEOUT_SECONDS: u64 = 30;
 pub const MAX_WATCH_SCENE_WAIT_SECONDS: u64 = 24 * 60 * 60;
@@ -373,9 +375,9 @@ pub struct RecordReplayRoundArguments {
     pub round: i32,
     /// Absolute destination for the new MCFR recording.
     pub output: PathBuf,
-    /// Instrument channels to record into the MCFR, outside the hash.
+    /// Diagnostic probe channels to write into the sibling `<stem>.probes/` directory.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub instrument: Vec<InstrumentChannel>,
+    pub probe: Vec<ProbeChannel>,
 }
 
 /// Arguments for [`Operation::RecordWatchReplay`].
@@ -408,64 +410,6 @@ pub enum TournamentArguments {
         replay_path: String,
         output: PathBuf,
     },
-}
-
-/// An instrument channel a recording can carry: a view of the fight's inside,
-/// stored in the MCFR beside its tables and not read by the hash. Channels
-/// combine freely, so one recording answers every question asked of it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum InstrumentChannel {
-    /// Each unit's lock and its main skill's targets and state, every tick.
-    TargetRefs,
-    /// Every `SkillAttackableChecker.Check` call, with the skill before and after.
-    SkillAttackableChecker,
-    /// Every target search: its source, path and choice.
-    TargetSearch,
-    /// Each target search's best-scored candidates, a bounded few per search.
-    TargetCandidate,
-    /// One row per RVO solve: the agent's inputs, bias, traces and output.
-    RvoSolve,
-    /// Each solve's neighbour list, at most `maxNeighbours` rows per solve.
-    RvoNeighbour,
-    /// Each solve's VOs, field by field.
-    RvoVo,
-    /// Each projectile's reach check: how far from its owner it may be and
-    /// still land, against where it stands.
-    ProjectileReach,
-    /// Each kill's search for the formations standing near enough to share its
-    /// experience: which formations shared already, and which it added.
-    ExpRange,
-}
-
-impl InstrumentChannel {
-    pub const ALL: [Self; 9] = [
-        Self::TargetRefs,
-        Self::SkillAttackableChecker,
-        Self::TargetSearch,
-        Self::TargetCandidate,
-        Self::RvoSolve,
-        Self::RvoNeighbour,
-        Self::RvoVo,
-        Self::ProjectileReach,
-        Self::ExpRange,
-    ];
-
-    /// The channel's name, which is also its member's file stem in the MCFR.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::TargetRefs => "target_refs",
-            Self::SkillAttackableChecker => "skill_attackable_checker",
-            Self::TargetSearch => "target_search",
-            Self::TargetCandidate => "target_candidate",
-            Self::RvoSolve => "rvo_solve",
-            Self::RvoNeighbour => "rvo_neighbour",
-            Self::RvoVo => "rvo_vo",
-            Self::ProjectileReach => "projectile_reach",
-            Self::ExpRange => "exp_range",
-        }
-    }
 }
 
 #[cfg(test)]
@@ -518,7 +462,7 @@ mod tests {
             .unwrap(),
             serde_json::json!({
                 "kind": "hello",
-                "protocol": "mechcore.adapter.v16",
+                "protocol": "mechcore.adapter.v17",
                 "capabilities": [
                     "status",
                     "record_replay_round",
@@ -538,14 +482,14 @@ mod tests {
             serde_json::to_value(Claim::current(DEFAULT_LEVEL, "corpus")).unwrap(),
             serde_json::json!({
                 "kind": "claim",
-                "protocol": "mechcore.adapter.v16",
+                "protocol": "mechcore.adapter.v17",
                 "level": 1,
                 "client": "corpus",
             })
         );
         assert_eq!(
             serde_json::to_value(Leaving::current()).unwrap(),
-            serde_json::json!({"kind": "leaving", "protocol": "mechcore.adapter.v16"})
+            serde_json::json!({"kind": "leaving", "protocol": "mechcore.adapter.v17"})
         );
         // A claim that carries anything else is not this message.
         assert!(
@@ -595,7 +539,7 @@ mod tests {
             grbr: PathBuf::from("/tmp/a.grbr"),
             round: 2,
             output: PathBuf::from("/tmp/a.mcfr"),
-            instrument: Vec::new(),
+            probe: Vec::new(),
         })
         .unwrap();
         assert_eq!(

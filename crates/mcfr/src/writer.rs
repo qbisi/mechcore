@@ -15,13 +15,13 @@ use tempfile::TempPath;
 use crate::parquet_storage::{self, StorageWriter};
 use crate::{
     AbortReason, DurableContext, Error, FrameHeader, FrameSink, Hashes, Identities, IdentityDelta,
-    IdentityDeltaTracker, InstrumentRow, MemoryRecording, Meta, Producer, Result, Settlement,
-    TickHashes, TransitionEvents, WorldSnapshot, canonical,
+    IdentityDeltaTracker, MemoryRecording, Meta, Producer, Result, Settlement, TickHashes,
+    TransitionEvents, WorldSnapshot, canonical,
     stream::{SinkState, finalize_hashes, validate_tick_frame},
 };
 
-/// A failed append invalidates the recording. No further tick, instrument
-/// rows or final result can be accepted after that failure.
+/// A failed append invalidates the recording. No further tick or final result
+/// can be accepted after that failure.
 pub struct McfrWriter {
     #[cfg(feature = "archive")]
     target: Option<PathBuf>,
@@ -315,36 +315,6 @@ impl McfrWriter {
         Ok(TickHashes {
             tick_hash: canonical::hex(&tick_hash),
         })
-    }
-
-    /// Adds rows of an instrument channel to the tick last appended.
-    ///
-    /// A channel is published once it has been appended to, rows or not, and
-    /// the hash does not read it. A hash-only writer keeps nothing.
-    ///
-    /// This sideband channel is intentionally outside [`FrameSink`].
-    ///
-    /// # Errors
-    ///
-    /// Returns an error before the first tick, for a channel whose rows cannot be
-    /// stored, or if the backing storage cannot append them.
-    pub fn append_instrument<R: InstrumentRow>(&mut self, rows: &[R]) -> Result<()> {
-        self.begin_append()?;
-        let tick = u32::try_from(self.tick_hashes.len())
-            .map_err(|_| Error::invalid("tick count overflow"))?;
-        if tick == 0 {
-            return Err(Error::invalid(
-                "an instrument row belongs to a tick, and none has been appended",
-            ));
-        }
-        #[cfg(feature = "archive")]
-        if let Some(storage) = &mut self.storage {
-            storage.append_instrument(tick, rows)?;
-        }
-        #[cfg(not(feature = "archive"))]
-        let _ = rows;
-        self.state = SinkState::Streaming;
-        Ok(())
     }
 
     fn final_hashes(&self, settlement: &Settlement) -> Result<Hashes> {

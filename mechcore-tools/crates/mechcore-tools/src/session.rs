@@ -8,8 +8,9 @@
 use crate::acquire::{self, Mode, Ownership};
 use crate::adapter;
 use mechcore_protocol::{
-    InstrumentChannel, MAX_WATCH_ENTRY_TIMEOUT_SECONDS, MAX_WATCH_SCENE_WAIT_SECONDS, Operation,
+    MAX_WATCH_ENTRY_TIMEOUT_SECONDS, MAX_WATCH_SCENE_WAIT_SECONDS, Operation, ProbeChannel,
     QueueSnapshot, RecordReplayRoundArguments, RecordWatchReplayArguments, TournamentArguments,
+    sidecar_dir_for_recording,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -249,7 +250,7 @@ impl Session {
         round: i32,
         output: PathBuf,
         force: bool,
-        instrument: Vec<InstrumentChannel>,
+        probe: Vec<ProbeChannel>,
     ) -> Result<Value, String> {
         let _operation = self.operation.lock().await;
         if !grbr.is_absolute() {
@@ -269,7 +270,7 @@ impl Session {
         {
             return Err("record_replay_round output must be an absolute .mcfr path".into());
         }
-        prepare_recording_output(&output, force)?;
+        prepare_recording_output(&output, force, !probe.is_empty())?;
         let result = self
             .adapter_request(
                 Operation::RecordReplayRound,
@@ -277,7 +278,7 @@ impl Session {
                     grbr: grbr.clone(),
                     round,
                     output: output.clone(),
-                    instrument,
+                    probe,
                 })?,
             )
             .await?;
@@ -301,7 +302,7 @@ impl Session {
         seed: Option<i32>,
         output: PathBuf,
         force: bool,
-        instrument: Vec<InstrumentChannel>,
+        probe: Vec<ProbeChannel>,
     ) -> Result<Value, String> {
         let catalog = crate::pack::load_catalog()?;
         if let Some(build) = layout.get("game_build").and_then(Value::as_str)
@@ -326,20 +327,21 @@ impl Session {
             .map_err(|error| format!("cannot create the layout replay: {error}"))?;
         std::fs::write(file.path(), replay)
             .map_err(|error| format!("cannot write the layout replay: {error}"))?;
+        let has_probes = !probe.is_empty();
         let mut result = self
             .record_replay_round(
                 file.path().to_path_buf(),
                 plan.round,
                 output.clone(),
                 force,
-                instrument,
+                probe,
             )
             .await?;
         // A decision the replay records can be refused by the game, which
         // plays on without it, so the recording is held to the layout the
         // game read back as the fight began.
         if let Err(error) = fought_as_given(&catalog, &layout, &plan, &output) {
-            let _ = std::fs::remove_file(&output);
+            cleanup_discarded_layout_capture(&output, has_probes);
             return Err(error);
         }
         if let Some(operation) = result.get_mut("operation").and_then(Value::as_object_mut) {
@@ -487,24 +489,58 @@ fn prepare_watch_output(
     Ok(output_dir)
 }
 
-fn prepare_recording_output(path: &Path, force: bool) -> Result<(), String> {
-    if !path.exists() {
-        return Ok(());
+fn cleanup_discarded_layout_capture(output: &Path, has_probes: bool) {
+    let _ = std::fs::remove_file(output);
+    if has_probes {
+        let probes_dir = sidecar_dir_for_recording(output);
+        if std::fs::symlink_metadata(&probes_dir).is_ok_and(|meta| meta.file_type().is_dir()) {
+            let _ = std::fs::remove_dir_all(&probes_dir);
+        }
     }
-    if !force {
-        return Err(format!(
-            "record_replay_round output refuses to overwrite {}; pass force to replace it",
-            path.display()
-        ));
+}
+
+fn prepare_recording_output(path: &Path, force: bool, with_probes: bool) -> Result<(), String> {
+    let probes_dir = sidecar_dir_for_recording(path);
+    if let Ok(meta) = std::fs::symlink_metadata(path) {
+        if !force {
+            return Err(format!(
+                "record_replay_round output refuses to overwrite {}; pass force to replace it",
+                path.display()
+            ));
+        }
+        if meta.file_type().is_dir() {
+            return Err(format!(
+                "record_replay_round output {} exists and is a directory",
+                path.display()
+            ));
+        }
+        std::fs::remove_file(path)
+            .map_err(|error| format!("cannot replace {}: {error}", path.display()))?;
     }
-    if !path.is_file() {
-        return Err(format!(
-            "record_replay_round output {} exists and is not a file",
-            path.display()
-        ));
+    if let Ok(meta) = std::fs::symlink_metadata(&probes_dir) {
+        if force {
+            if meta.file_type().is_dir() {
+                std::fs::remove_dir_all(&probes_dir).map_err(|error| {
+                    format!(
+                        "cannot remove stale probe directory {}: {error}",
+                        probes_dir.display()
+                    )
+                })?;
+            } else {
+                std::fs::remove_file(&probes_dir).map_err(|error| {
+                    format!(
+                        "cannot remove stale probe path {}: {error}",
+                        probes_dir.display()
+                    )
+                })?;
+            }
+        } else if with_probes {
+            return Err(format!(
+                "record_replay_round refuses to overwrite existing probe directory {}; pass force to replace it",
+                probes_dir.display()
+            ));
+        }
     }
-    std::fs::remove_file(path)
-        .map_err(|error| format!("cannot replace {}: {error}", path.display()))?;
     Ok(())
 }
 
@@ -647,13 +683,52 @@ mod tests {
     fn an_existing_output_is_refused_unless_the_caller_forces_it() {
         let directory = tempfile::tempdir().unwrap();
         let output = directory.path().join("fight.mcfr");
+        let probes = sidecar_dir_for_recording(&output);
         std::fs::write(&output, b"existing").unwrap();
+        std::fs::create_dir_all(&probes).unwrap();
+        std::fs::write(probes.join("manifest.json"), b"{}").unwrap();
 
-        let refused = prepare_recording_output(&output, false).unwrap_err();
+        let refused = prepare_recording_output(&output, false, false).unwrap_err();
         assert!(refused.contains("refuses to overwrite"), "{refused}");
         assert!(output.exists(), "a refusal must leave the file alone");
+        assert!(probes.is_dir(), "a refusal must leave stale probes alone");
 
-        prepare_recording_output(&output, true).unwrap();
+        // On --force without probes, both the file and stale sibling probe dir are removed.
+        prepare_recording_output(&output, true, false).unwrap();
         assert!(!output.exists(), "force removes the destination up front");
+        assert!(
+            !probes.exists(),
+            "force without probes removes stale sibling probe directory"
+        );
+
+        // Existing probe dir without force is refused when capturing with probes.
+        std::fs::create_dir_all(&probes).unwrap();
+        let refused_probes = prepare_recording_output(&output, false, true).unwrap_err();
+        assert!(
+            refused_probes.contains("probe directory"),
+            "{refused_probes}"
+        );
+    }
+
+    #[test]
+    fn discarded_layout_cleanup_preserves_preexisting_probes_when_unprobed() {
+        let directory = tempfile::tempdir().unwrap();
+        let output = directory.path().join("fight.mcfr");
+        let probes = sidecar_dir_for_recording(&output);
+        std::fs::write(&output, b"mcfr").unwrap();
+        std::fs::create_dir_all(&probes).unwrap();
+        std::fs::write(probes.join("manifest.json"), b"keep").unwrap();
+
+        cleanup_discarded_layout_capture(&output, false);
+        assert!(!output.exists());
+        assert_eq!(
+            std::fs::read(probes.join("manifest.json")).unwrap(),
+            b"keep"
+        );
+
+        std::fs::write(&output, b"mcfr").unwrap();
+        cleanup_discarded_layout_capture(&output, true);
+        assert!(!output.exists());
+        assert!(!probes.exists());
     }
 }

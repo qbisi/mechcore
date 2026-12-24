@@ -37,6 +37,7 @@ FALLBACK_TOOLS_COMMANDS: dict[str, set[str] | dict[str, set[str]]] = {
         "tournament": {"list", "page", "download"},
     },
     "capture": set(),
+    "probe": {"query"},
     "fixtures": {"plan", "run", "retry", "status", "diff", "review", "apply", "gc"},
 }
 

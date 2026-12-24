@@ -5,7 +5,7 @@
 本契约定义 **MCFR（MechCore Combat Fight Recording）** 的权威逻辑与物理格式，包括：
 
 - ZIP 容器成员集、录制元数据（`meta.json`）、内嵌布局（`layout.json`）与实体清单（`identities.json`）的规范结构；
-- 帧索引（`ticks.parquet`）、逐帧状态表、迁移事件表（`events.parquet`）、战斗结算（`Settlement`）与仪表盘通道（`instrument/*`）的完整 Schema、类型、可空性与枚举标签；
+- 帧索引（`ticks.parquet`）、逐帧状态表、迁移事件表（`events.parquet`）与战斗结算（`Settlement`）的完整 Schema、类型、可空性与枚举标签；
 - 使同一场战斗在不同来源录制中严格等价的源中立身份编号、规范形式、BLAKE3 内容哈希与入哈希准入规则；
 - 写入器原子发布保证与读取器 fail-closed 校验契约。
 
@@ -29,7 +29,7 @@ hash_profile = "29"
 
 ## 容器结构
 
-一个 `.mcfr` 文件是仅使用 **STORE（无压缩）** 方式的 **ZIP64** 归档。除可选的仪表盘通道外，容器成员集合与排列顺序固定：
+一个 `.mcfr` 文件是仅使用 **STORE（无压缩）** 方式的 **ZIP64** 归档，容器成员集合与排列顺序固定：
 
 ```text
 recording.mcfr
@@ -45,8 +45,7 @@ recording.mcfr
 ├── terrains.parquet
 ├── statistics.parquet
 ├── formations.parquet
-├── events.parquet
-└── instrument/<channel>.parquet   零个或多个
+└── events.parquet
 ```
 
 从 `units.parquet` 到 `events.parquet` 的九张逐帧表仅在包含至少一行数据时写入容器；空表不写入，读取器将缺席表视为空表。四个根级必需成员（`meta.json`、`layout.json`、`identities.json`、`ticks.parquet`）恒存在。
@@ -66,7 +65,6 @@ recording.mcfr
 | `statistics.parquet` | 否 | 原生 `BattleStatisticManager` 当回合累计战损与击杀统计 | `S(1)..S(n)` | Parquet（ZSTD） |
 | `formations.parquet` | 否 | 原生 `MechTeam` 的逐帧经验与经验槽上限 | `S(1)..S(n)` | Parquet（ZSTD） |
 | `events.parquet` | 否 | 帧内严格有序的离散迁移事件流 | `E(1)..E(n)` | Parquet（ZSTD） |
-| `instrument/<channel>.parquet` | 否 | 单条[仪表盘通道](#仪表盘通道) | 观测到记录的帧 | Parquet（ZSTD） |
 
 物理封装、压缩与行组布局详见[物理编码与非规范写入提示](#物理编码与非规范写入提示)。
 
@@ -941,27 +939,14 @@ ShieldControllerState = {
 
 ---
 
-## 仪表盘通道
-
-仪表盘通道用于随录制旁路保存研究诊断数据（如索敌评分过程、RVO 邻域与速度障碍、技能检查调用等）。通道存储为 `instrument/<channel>.parquet`（`<channel>` 仅允许小写字母、数字与下划线 `[a-z0-9_]+`），**完全不参与内容哈希**，其 Schema 演进不触发 `MCFR_FORMAT` 或 `HASH_PROFILE` 变更。
-
-- 每条通道对应一个 Rust 行类型，其 Arrow Schema 由该类型通过 `serde_arrow` 推导（无数据枚举编码为字符串）。成员首列固定为 `tick: UINT32 required`，其余列为行类型自身字段（行类型不得包含 `tick` 字段）。
-- 请求录制的通道即使整场未观测到任何行，也必须以空表成员写入容器；未请求的通道不写入成员，读取器对缺席通道返回 `None`（区别于空列表 `Some([])`）。
-- 通道行随状态表行组流式写入，不延迟至录制结束再整表缓存。
-- 每条通道单帧行数受限于 `O(实体数)`（单个实体每帧有常数上界，禁止记录实体对的二次规模数据）。
-
-真机录制端支持的通道包括：`target_refs`、`skill_attackable_checker`、`target_search`、`target_candidate`、`rvo_solve`、`rvo_neighbour`、`rvo_vo`、`projectile_reach`、`exp_range`。
-
----
-
 ## 物理存储与读写校验
 
 ### 物理编码与非规范写入提示
 
 **规范性物理约束**（读取器严格校验）：
 
-- ZIP 封装遵循[容器结构](#容器结构)的 STORE-only ZIP64 与固定成员顺序（九张可选逐帧表为空时省略，仪表盘通道位于末尾并按路径 ASCII 字典序排列），所有 ZIP 条目使用固定零值时间戳。
-- 全部 Parquet 成员**不嵌入** `ARROW:schema` 元数据，亦**不携带**自定义 Parquet File Key/Value Metadata（读取器以本文档规定的规范 Arrow Schema 校验逐帧表；仪表盘通道从自身 Parquet Footer 读取 Schema；录制级元数据统一存于 `meta.json`）。
+- ZIP 封装遵循[容器结构](#容器结构)的 STORE-only ZIP64 与固定成员顺序（九张可选逐帧表为空时省略），所有 ZIP 条目使用固定零值时间戳。
+- 全部 Parquet 成员**不嵌入** `ARROW:schema` 元数据，亦**不携带**自定义 Parquet File Key/Value Metadata（读取器以本文档规定的规范 Arrow Schema 校验逐帧表；录制级元数据统一存于 `meta.json`）。
 - 所有 Parquet 列块均须使用 **ZSTD** 压缩。
 - 关闭 Page 级统计与 Page Offset Index；保留 **ColumnChunk 级 min/max 统计信息**以支持按 `tick` 裁剪 RowGroup。
 - 逐帧表保持 **tick 优先**物理排序，每 `1,024` 逻辑帧（且单行组不超过 `1,000,000` 行）刷写一个 RowGroup。
@@ -988,7 +973,6 @@ append_tick(S(n), E(n))
 finish(settlement, identities)
 ```
 
-- `append_instrument(rows)` 可跟在任意 `append_tick` 之后，将指定通道的行追加到最近写入的逻辑帧。
 - 写入器在目标文件同目录创建临时成员与 `.zip.part` 文件；在 `finish()` 阶段写出 `meta.json`、`identities.json` 与全部 Parquet Footer 并完成 ZIP 封装后，使用 `McfrReader` 回读校验容器结构、元数据与哈希，最终通过 `persist_noclobber` 原子发布。目标路径创建时必须空闲，拒绝覆盖既有文件。
 - `in_memory` / `finish_in_memory` 执行同等规范化与校验并在内存中返回实现 `Recording` 接口的时间轴；`hash_only` 仅计算并校验哈希而不写盘。
 - 每次写入前自动按[规范形式](#规范形式)整理 `WorldSnapshot` 并校验对象 ID、列表顺序与字段不变式；任意一次写失败即永久毒化写入器，仅完整成功的 `finish()` 会发布文件。
@@ -997,7 +981,7 @@ finish(settlement, identities)
 
 完整打开容器（`McfrReader::open()`）时，读取器必须校验以下全部项，任一项不通过即 fail-closed 拒绝：
 
-1. **容器结构**：ZIP64 可读性、STORE 存储方式、成员名唯一性，以及成员集合与固定顺序符合[容器结构](#容器结构)与[仪表盘通道](#仪表盘通道)命名约束；
+1. **容器结构**：ZIP64 可读性、STORE 存储方式、成员名唯一性，以及成员集合与固定顺序严格符合[容器结构](#容器结构)（拒绝任何未声明成员）；
 2. **录制元数据（`meta.json`，须在打开任何 Parquet 成员前完成）**：满足[规范 JSON 成员通用约定](#规范-json-成员通用约定)与[文件元数据](#文件元数据)的全部结构、字段类型、版本匹配、`durable_context` 与 `settlement` 约束；
 3. **内嵌布局（`layout.json`）**：满足[规范 JSON 成员通用约定](#规范-json-成员通用约定)与[内嵌布局（`layout.json`）](#内嵌布局layoutjson)的全部校验约束；
 4. **实体清单（`identities.json`）**：满足[规范 JSON 成员通用约定](#规范-json-成员通用约定)与[实体清单（`identities.json`）](#实体清单identitiesjson)的全部结构、排序及与 `layout.json`、`meta.json.settlement`、各逐帧表和事件的交叉一致性不变式；
@@ -1013,8 +997,7 @@ finish(settlement, identities)
 - `McfrReader::open()` 扫描全部状态及事件行以校验语义，汇总时使用已持久化的 `tick_hash` 列，无须逐帧重算；
 - SQL 的 `McfrTables::open()` 校验目录和根成员，查询时检查所访问表及所需依赖。只读取部分表的查询不为未访问的表提供完整性保证；
 - `first_divergence()` 直接比较已持久化的 `tick_hash` 序列；
-- 读取单帧 `tick(t)` 时，读取器必须按[内容哈希](#内容哈希)重算该帧 `S(t)` 与 `E(t)` 的 `tick_hash` 并与持久化值比对，不匹配即拒绝；
-- 仪表盘通道在被调用方读取时按需解码，校验其 Schema 与行类型一致且每行 `tick ∈ 1..=tick_count`。
+- 读取单帧 `tick(t)` 时，读取器必须按[内容哈希](#内容哈希)重算该帧 `S(t)` 与 `E(t)` 的 `tick_hash` 并与持久化值比对，不匹配即拒绝。
 
 ---
 
@@ -1099,7 +1082,7 @@ result_hash = H_content-result-0.29.0(
 )
 ```
 
-- **排除范围**：`meta.json` 中除 `settlement` 以外的全部录制级元数据（`format`、`hash_profile`、`producer`、`game_build`、`durable_context`、`result_hash`、`tick_count`、`terminal_tick`）、`layout.json`、`identities.json`、`instrument/*` 以及列编码/压缩等级等物理写入提示均**不参与**内容哈希（`result_hash` 中的 `JSON(settlement)` 仅对 `meta.json.settlement` 按上述哈希 Canonical JSON 规则序列化）。
+- **排除范围**：`meta.json` 中除 `settlement` 以外的全部录制级元数据（`format`、`hash_profile`、`producer`、`game_build`、`durable_context`、`result_hash`、`tick_count`、`terminal_tick`）、`layout.json`、`identities.json` 以及列编码/压缩等级等物理写入提示均**不参与**内容哈希（`result_hash` 中的 `JSON(settlement)` 仅对 `meta.json.settlement` 按上述哈希 Canonical JSON 规则序列化）。
 - **格式与剖面解耦**：物理容器、索引元数据或非规范写入编码变更只递增 `MCFR_FORMAT` 而不移动 `HASH_PROFILE` 与钉住哈希；凡改变 `S(t)`、`E(t)`、`settlement` 的入哈希字节流定义则递增 `HASH_PROFILE`。禁止跨不同 `hash_profile` 比较内容哈希。
 - **真值基准约束**：测试与回归夹具中的钉住哈希（pinned hashes）必须且只能来源于本机真实游戏录制，禁止使用模拟器输出回填基准哈希。
 
@@ -1121,12 +1104,12 @@ result_hash = H_content-result-0.29.0(
    - **结算输入（`settled`）**：直接决定核心伤害、战损统计、编队经验或得分；
    - **因果归因（`a cause`）**：指明时间轴已有变化（伤害、增益、创建、死亡、摧毁）的直接诱因；
    - **跨帧携带状态（`carried state`）**：由引擎跨帧保存并影响后续逻辑推进的计时器、计数器、进度值或状态机阶段。
-   每帧临时重算的中间推理过程（如索敌候选评分、RVO 采样项）不属于战斗本身，归入[仪表盘通道](#仪表盘通道)。
+   每帧临时重算的中间推理过程（如索敌候选评分、RVO 采样项）不属于战斗本身，应由外部研究工具保存于 MCFR 之外的旁路诊断探针目录。
 2. **为游戏原生所有**：生产者须直读对应原生构建成员；可由同帧其余已记录字段直接推导的派生值不重复入表；但引擎在更早时刻固化保存的值（如投射物生成时固化的 `move_range`）允许准入。
 3. **跨来源唯一一致**：原生回放录制、合成布局回放录制与模拟器对同一场战斗必须产出完全一致的值。
 4. **单帧体积有界**：单帧数据量受限于 `O(实体数)`。
 
-**滞后分歧即准入缺口**：若某机制偏移 1 帧或微调数值后仅在远晚于作用帧的时刻才首次分歧，说明承载该误差的状态尚未纳入哈希，应通过准入补齐该状态（仪表盘通道仅用于定位问题，不替代准入）。
+**滞后分歧即准入缺口**：若某机制偏移 1 帧或微调数值后仅在远晚于作用帧的时刻才首次分歧，说明承载该误差的状态尚未纳入哈希，应通过准入补齐该状态（外部诊断探针仅用于定位问题，不替代准入）。
 
 **准入落地与影响范围**：修改 `crates/mcfr/hashed-content.txt` 的拉取请求必须逐行说明每条新增满足上述哪项条件、或每条移除属于三类非移除变更中的哪一类，并在真实游戏上重新录制所有受影响的钉住夹具。新增事件类型或枚举值仅移动实际触发它们的夹具哈希；新增普通字段或表会移动全部夹具哈希，除非采用缺省省略规则（如 `rebirth_count`、`siege_elapsed`、`production_lines`、`BuildingState.skill`），此时仅移动实际携带该字段的夹具哈希；在既有字段上出现新的配置表 ID（如新增益 ID）不属于结构准入。
 
@@ -1155,7 +1138,7 @@ result_hash = H_content-result-0.29.0(
 | 单位累计移动距离（`GetTotalMoveDistanceWithoutDisableTech`） | 所有构成项（位置、运动状态、禁用科技增益与 RVO 求解周期）均已记录，仅由特定叠加增益读取并在增益层数变化时显露 |
 | 属性修正明细（Corrections） | 增益、科技、军官与装备写入的修正明细可由 `buffs` 与布局推导，战斗实际读取的终值已记录于 `life`、`move_speed` 与技能 `attack_range`/`splash_range`/`attack_damage` |
 | 派生战斗分析汇总 | 录制只存储引擎持有的状态与事件，不落盘随查询问题变化的派生报表（由 `mechcore query` 实时计算） |
-| 进入内容哈希的仪表盘通道 | 通道记录单帧决策推理过程或视图动画姿态，不满足入哈希第一条件 |
+| 外部诊断探针 | 探针记录单帧决策推理过程或视图动画姿态，不满足入哈希第一条件，独立存放于 MCFR 容器之外的旁路目录 |
 
 ---
 

@@ -9,19 +9,24 @@ is versioned because a running game may hold an older library.
 ## `capture`
 
 `mechcore-tools capture <in> --to <mcfr|fight> <out>`
-[`--seed <i32>`] [`--round <n>`] [`--instrument a,b`] [`--level <0-4>`]
+[`--seed <i32>`] [`--round <n>`] [`--probe a,b`] [`--level <0-4>`]
 [`--force`] [`--expanded`] [`--format json|yaml|text`]
 
 A layout, match or native replay produces a recording or fight. A fight
 produces a recording. Only layouts accept a seed override. Only matches
 and native replays accept a round selector. Use `--force` to replace an
 existing file. `--expanded` and `--format` apply only to `--to fight` and are
-refused on `--to mcfr`. The report identifies the output file. A fight report
+refused on `--to mcfr`; `--probe` applies only to `--to mcfr` and is refused
+on `--to fight`. The report identifies the output file. A fight report
 includes its round and source.
 
 Each recording waits its [turn](adapter.md#turns) at the requested level.
-[Instrument channels](../../docs/spec/mcfr/mcfr.md#仪表盘通道) add observations
-to the recording.
+`--probe a,b` writes sidecar diagnostic probe channels into the sibling
+`<stem>.probes/` directory beside `<out>` (see
+[record_replay_round](adapter.md#record_replay_round)), keeping the `.mcfr`
+archive pure and hash-identical. On `--force` capture without `--probe`, any
+stale sibling `<stem>.probes/` directory is removed so stale probes never
+remain beside a new recording.
 
 For native replay inputs, the game opens the original GRBR and plays its
 native snapshot and actions directly.
@@ -34,6 +39,34 @@ records and fight on without it, so the recording is held
 to the layout the game read back as the fight began: when the two differ in
 any field, once both are in normal form, the recording is removed and the
 refusal names the fields.
+
+## `probe query`
+
+`mechcore-tools probe query [<recording.mcfr> | <probe-dir>]`
+[`--probes [<alias>=]<dir>`]...
+(`--sql <sql>` | `--sql-file <path>` | `--schema`)
+[`--param <name=value>`]... [`--allow-hash-mismatch`]
+[`--format text|json|yaml`]
+
+Runs SQL queries in an in-memory SQLite engine over pure MCFR recordings
+joined with sidecar `<stem>.probes/` directories, or over standalone probe
+directories. The same command is exposed through `mct probe query`.
+
+- Passing `<recording.mcfr>` loads all pure MCFR tables (including `ev_*`
+  views, `meta`, `fight`, `layout`, `layout_units`, `settlement_*`, and
+  `identities_*`) and auto-discovers the sibling `<stem>.probes/` directory
+  under prefix `probe_` when no `--probes` flag is supplied.
+- Passing `<probe-dir>` (or `--probes` without a recording) queries probe
+  tables directly without an MCFR archive.
+- Explicit `--probes [<alias>=]<dir>` attaches one or more probe directories
+  (default prefix `probe_`; named alias `<alias>_`, e.g. `game_rvo_solve` and
+  `sim_rvo_solve`). Nested structs flatten with `__` and lists expand to child
+  tables keyed by `row` and `ordinal`, matching `mechcore query`.
+- When a recording is opened alongside one or more probe directories, each
+  probe directory's `manifest.json` `recording_result_hash` must match the
+  recording's `meta.result_hash` unless `--allow-hash-mismatch` is passed.
+- Output defaults to aligned `text`; pass `--format json` or `--format yaml`
+  for structured output.
 
 ## `fixtures`
 
@@ -80,8 +113,8 @@ is separate from writing files.
   one capture at a time at `--level 0` by default. Eviction requeues the
   outstanding capture at the same level. Three consecutive identical capture
   errors abort the batch early so a broken Adapter or build mismatch does not
-  drain every fixture. `--instrument a,b` selects extra
-  game channels. Use `game status` to inspect the shared queue.
+  drain every fixture. `--probe a,b` selects sidecar diagnostic
+  probe channels written beside cached game recordings. Use `game status` to inspect the shared queue.
 - `--simulate-only` on plan, run or retry skips the installed game check
   and all game work. SIMULATED means the worker produced an MCFR. This
   does not verify the old pin or authorize publication. Give exploratory
@@ -92,11 +125,12 @@ is separate from writing files.
   directly on the cached game and simulator recordings for `PATH` (forwarding
   optional `--fields` and `--tick`). Run progress includes completed jobs,
   cache hits, cumulative recording bytes and an elapsed-time ETA.
-- `gc` deletes cached `.mcfr` files and `recordings` rows not referenced by
+- `gc` deletes cached `.mcfr` files, orphaned `<key>.probes/`
+  directories, and `recordings` rows not referenced by
   any run in `work/fixtures/index.sqlite`. Pass `--dry-run` to preview
   reclaimable space without deleting files.
 - `retry` selects unfinished, failed, divergent and simulation-only paths
-  from the run. Repeat the intended level, instrumentation and worker options.
+  from the run. Repeat the intended level, probe and worker options.
   Rerun `run --all` after changing a producer to check previously successful
   jobs too. `--force` on run or retry bypasses the selected jobs' caches.
   Any invalid input, failed job or divergence makes the batch exit nonzero.
@@ -106,13 +140,16 @@ is separate from writing files.
 
 The local `work/fixtures/index.sqlite` ledger uses WAL and a single writer
 lock. Both producers checkpoint independently. Recordings are retained under
-`work/fixtures/recordings/` by BLAKE3 digest. A game key includes the layout
-with seed and round, instruments, installed build files, MCFR format and
+`work/fixtures/recordings/` by BLAKE3 digest (`<digest>.mcfr`), while
+requested diagnostic probe sidecars are isolated by capture key
+(`<key>.probes/`) so distinct `--probe` channel sets never clobber one
+another. A game key includes the layout
+with seed and round, probes, installed build files, MCFR format and
 Adapter. The simulator key includes the projection and simulator executable.
 Editing a comment, SQL assertion or `mechcore-tools` CLI code reuses cached
 game recordings. The comparison key binds the original YAML, both recording
-hashes and the offline binary. Cached recordings are rehashed on use. Keep
-this directory local.
+hashes and the offline binary. Cached recordings and probe sidecars are
+verified on use. Keep this directory local.
 
 The worker checks both producers, builds, layouts, contexts, identities
 and content hashes. For fights it also checks outcomes, trajectories and

@@ -16,7 +16,7 @@ class CliTest(unittest.TestCase):
             rc = cli.main(["--help"])
         self.assertEqual(rc, 0)
         out = buf.getvalue()
-        for group in ("decomp", "pack", "corpus", "check"):
+        for group in ("decomp", "pack", "corpus", "probe", "check"):
             self.assertIn(group, out)
 
         for group, subs in cli.COMMANDS.items():
