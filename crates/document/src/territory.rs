@@ -1,14 +1,12 @@
 //! The board a side deploys on: its three regions and the map's bound, as the
 //! layout every standard 1v1 map shares lays them out.
 //!
-//! `BuildCatalog.maps` holds each map's `MapLayout`: one `PlayerTerritory`
-//! per seat, a main region and two flanks. The territory here is blue's, in
-//! world metres, which is blue's own frame; red's is the same turned half a
-//! turn, which reading the layout checks. The map's bound is `Map.Bound`, the
-//! least rectangle holding every territory's regions (`Map.RefreshBound`), and
-//! what a battle skill's map rule measures against
-//! (`PlayerController.GetRegionForCommanderSkill`). `docs/rules/map.md` states
-//! both.
+//! `BuildCatalog.maps` holds each map's territory layout: one territory per
+//! seat, a main region and two flanks. The territory here is blue's, in world
+//! metres, which is blue's own frame; red's is the same turned half a turn,
+//! which reading the layout checks. The map's bound is the least rectangle
+//! holding every territory's regions, and what a battle skill's map rule
+//! measures against.
 
 use crate::CompiledCatalog;
 use crate::build_catalog::{BuildCatalog, MapBuilding, MapRegionSpec, PlayerTerritorySpec};
@@ -69,15 +67,25 @@ pub struct Territory {
     pub left_flank: Rect,
     /// The flank whose `x` is positive.
     pub right_flank: Rect,
-    /// `Map.Bound`.
+    /// The least rectangle holding every territory's regions.
     pub bound: Rect,
 }
 
 pub(crate) struct MapDefaults {
+    pub(crate) default_map_id: i32,
     pub(crate) territory: Territory,
     /// `tower_order[seat][doc_index] = native_index`, where `doc_index` 0 is the
     /// Energy Tower (`building_type_id: 1`) and 1 is the Research Center (`2`).
     pub(crate) tower_order: [[usize; TOWER_COUNT]; 2],
+    /// Own-side fixed tower centres in side-local metres.
+    pub(crate) own_towers: [(i64, i64); TOWER_COUNT],
+    /// Opposing-side fixed tower centres in side-local metres, sorted by `x`.
+    pub(crate) enemy_towers: [(i64, i64); TOWER_COUNT],
+    /// All four towers as world-frame centres with diagnostic labels.
+    pub(crate) world_towers: [((i64, i64), &'static str); TOWER_COUNT * 2],
+    /// Minimum clear distance from an enemy tower centre before adding a
+    /// skill's exclusion radius, in metres.
+    pub(crate) enemy_tower_protection_range: i64,
 }
 
 impl MapDefaults {
@@ -93,8 +101,32 @@ pub fn territory() -> Territory {
     CompiledCatalog::with_current(|catalog| catalog.territory.territory)
 }
 
+/// Own-side fixed tower centres in side-local metres.
+#[must_use]
+pub(crate) fn own_towers_local() -> [(i64, i64); TOWER_COUNT] {
+    CompiledCatalog::with_current(|catalog| catalog.territory.own_towers)
+}
+
+/// Opposing-side fixed tower centres in side-local metres.
+#[must_use]
+pub(crate) fn enemy_towers_local() -> [(i64, i64); TOWER_COUNT] {
+    CompiledCatalog::with_current(|catalog| catalog.territory.enemy_towers)
+}
+
+/// All fixed towers in world-frame metres with diagnostic labels.
+#[must_use]
+pub(crate) fn world_towers() -> [((i64, i64), &'static str); TOWER_COUNT * 2] {
+    CompiledCatalog::with_current(|catalog| catalog.territory.world_towers)
+}
+
+/// Base enemy tower protection radius in metres for tower-excluded skills.
+#[must_use]
+pub(crate) fn enemy_tower_protection_range() -> i64 {
+    CompiledCatalog::with_current(|catalog| catalog.territory.enemy_tower_protection_range)
+}
+
 /// Translates a document tower index (`0 = energy_tower`, `1 = research_center`)
-/// into the seat's `BuildingManager.buildings` index.
+/// into the seat's native building list index.
 ///
 /// # Errors
 ///
@@ -108,7 +140,7 @@ pub fn native_tower_index(red: bool, doc_index: i32) -> Result<i32, String> {
     i32::try_from(native).map_err(|error| error.to_string())
 }
 
-/// Translates a seat's `BuildingManager.buildings` index into the document
+/// Translates a seat's native building list index into the document
 /// tower index (`0 = energy_tower`, `1 = research_center`).
 ///
 /// # Errors
@@ -131,7 +163,7 @@ pub fn doc_tower_index(red: bool, native_index: i32) -> Result<i32, String> {
 }
 
 /// Translates document `tower_strengthen_levels` (`[energy_tower, research_center]`)
-/// into native `BuildingManager.buildings` order.
+/// into native building order.
 ///
 /// # Errors
 ///
@@ -160,7 +192,7 @@ pub fn native_tower_levels(red: bool, doc_levels: &[i32]) -> Result<Vec<i32>, St
     Ok(native)
 }
 
-/// Translates native `BuildingManager.buildings` tower strengthening levels into
+/// Translates native building tower strengthening levels into
 /// document order (`[energy_tower, research_center]`).
 ///
 /// # Errors
@@ -197,17 +229,25 @@ const fn region_rect(region: &MapRegionSpec) -> Rect {
     }
 }
 
-fn read_tower_order(
-    data_name: &str,
-    objects: &[MapBuilding],
-) -> Result<[[usize; TOWER_COUNT]; 2], String> {
-    let mut sides: [[Option<usize>; TOWER_COUNT]; 2] = [[None; TOWER_COUNT]; 2];
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct TowerLayout {
+    order: [[usize; TOWER_COUNT]; 2],
+    own_towers: [(i64, i64); TOWER_COUNT],
+    enemy_towers: [(i64, i64); TOWER_COUNT],
+    world_towers: [((i64, i64), &'static str); TOWER_COUNT * 2],
+}
+
+type TowerSlot = Option<(usize, (i64, i64))>;
+
+fn read_tower_layout(data_name: &str, objects: &[MapBuilding]) -> Result<TowerLayout, String> {
+    let mut sides: [[TowerSlot; TOWER_COUNT]; 2] = [[None; TOWER_COUNT]; 2];
     let mut seen = [0usize; 2];
     for object in objects {
         let MapBuilding::Tower {
             team_id,
             building_type_id,
-            ..
+            x,
+            z,
         } = *object
         else {
             continue;
@@ -227,13 +267,17 @@ fn read_tower_order(
         };
         let native_index = seen[seat];
         seen[seat] += 1;
-        if sides[seat][doc_index].replace(native_index).is_some() {
+        if sides[seat][doc_index]
+            .replace((native_index, (x, z)))
+            .is_some()
+        {
             return Err(format!(
                 "map data {data_name} seat {seat} duplicates fixed tower slot {doc_index}"
             ));
         }
     }
     let mut order = [[0usize; TOWER_COUNT]; 2];
+    let mut positions = [[(0i64, 0i64); TOWER_COUNT]; 2];
     for (seat, (slots, count)) in sides.into_iter().zip(seen).enumerate() {
         if count != TOWER_COUNT {
             return Err(format!(
@@ -241,31 +285,31 @@ fn read_tower_order(
             ));
         }
         for (doc_index, slot) in slots.into_iter().enumerate() {
-            order[seat][doc_index] = slot.ok_or_else(|| {
+            let (native_index, pos) = slot.ok_or_else(|| {
                 format!("map data {data_name} seat {seat} misses fixed tower slot {doc_index}")
             })?;
+            order[seat][doc_index] = native_index;
+            positions[seat][doc_index] = pos;
         }
     }
-    Ok(order)
+    let own_towers = positions[0];
+    let mut enemy_towers = positions[1];
+    enemy_towers.sort_by_key(|&(x, y)| (x, y));
+    let world_towers = [
+        (positions[0][0], "blue Energy Tower"),
+        (positions[0][1], "blue Research Center"),
+        (positions[1][0], "red Energy Tower"),
+        (positions[1][1], "red Research Center"),
+    ];
+    Ok(TowerLayout {
+        order,
+        own_towers,
+        enemy_towers,
+        world_towers,
+    })
 }
 
-fn read_maps(maps: &crate::build_catalog::MapsSpec) -> Result<MapDefaults, String> {
-    let mut data_names = maps.maps.values();
-    let first_data = data_names.next().ok_or("no map")?;
-    let first_objects = maps
-        .map_data
-        .get(first_data)
-        .ok_or_else(|| format!("map data {first_data} is not in the config"))?;
-    let tower_order = read_tower_order(first_data, first_objects)?;
-    for data in data_names {
-        let objects = maps
-            .map_data
-            .get(data)
-            .ok_or_else(|| format!("map data {data} is not in the config"))?;
-        if read_tower_order(data, objects)? != tower_order {
-            return Err("the standard maps place fixed towers in different order".to_owned());
-        }
-    }
+fn read_territory(maps: &crate::build_catalog::MapsSpec) -> Result<Territory, String> {
     let mut names = maps.maps.values().map(|data| {
         maps.layouts
             .get(data)
@@ -321,14 +365,70 @@ fn read_maps(maps: &crate::build_catalog::MapsSpec) -> Result<MapDefaults, Strin
         .chain(red_flanks)
         .reduce(Rect::union)
         .expect("a territory has regions");
+    Ok(Territory {
+        main,
+        left_flank,
+        right_flank,
+        bound,
+    })
+}
+
+fn read_maps(maps: &crate::build_catalog::MapsSpec) -> Result<MapDefaults, String> {
+    let default_map_id = match maps.default_map_id {
+        Some(id) => id,
+        None => maps
+            .maps
+            .iter()
+            .min_by_key(|&(&id, data_name)| {
+                let crystals = maps.map_data.get(data_name).map_or(usize::MAX, |objects| {
+                    objects
+                        .iter()
+                        .filter(|object| matches!(object, MapBuilding::Crystal { .. }))
+                        .count()
+                });
+                (crystals, id)
+            })
+            .map(|(&id, _)| id)
+            .ok_or("no map")?,
+    };
+    if !maps.maps.contains_key(&default_map_id) {
+        return Err(format!(
+            "default_map_id {default_map_id} is not listed in maps"
+        ));
+    }
+    let mut data_names = maps.maps.values();
+    let first_data = data_names.next().ok_or("no map")?;
+    let first_objects = maps
+        .map_data
+        .get(first_data)
+        .ok_or_else(|| format!("map data {first_data} is not in the config"))?;
+    let towers = read_tower_layout(first_data, first_objects)?;
+    for data in data_names {
+        let objects = maps
+            .map_data
+            .get(data)
+            .ok_or_else(|| format!("map data {data} is not in the config"))?;
+        if read_tower_layout(data, objects)? != towers {
+            return Err("the standard maps place fixed towers differently".to_owned());
+        }
+    }
+    let territory = read_territory(maps)?;
+    let enemy_tower_protection_range = maps.enemy_tower_protection_range.unwrap_or_else(|| {
+        towers
+            .enemy_towers
+            .iter()
+            .map(|&(_, y)| (territory.bound.max_y - y).max(0))
+            .min()
+            .unwrap_or(0)
+    });
     Ok(MapDefaults {
-        territory: Territory {
-            main,
-            left_flank,
-            right_flank,
-            bound,
-        },
-        tower_order,
+        default_map_id,
+        territory,
+        tower_order: towers.order,
+        own_towers: towers.own_towers,
+        enemy_towers: towers.enemy_towers,
+        world_towers: towers.world_towers,
+        enemy_tower_protection_range,
     })
 }
 

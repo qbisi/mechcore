@@ -65,13 +65,7 @@ impl std::fmt::Display for Unsettled {
 
 #[cfg(all(test, feature = "mechabellum-tests"))]
 pub(crate) const EXTRA_DEPLOYMENT_CARD: i32 = 10_004;
-/// How many purchases each of those two adds.
-///
-/// Measured rather than read. No extracted table carries the count: the energy
-/// tower row has no allowance field at all, and `OfficerData.IsAddExtraUnit` is
-/// a shipped boolean rather than a number. Every activation of skill `3` and
-/// every take of card `10004` in the local observation set raises the round's
-/// remaining purchases by exactly this, and nothing else in that set raises it.
+/// Extra unit purchases granted by a mass-recruit energy tower skill.
 pub(crate) const EXTRA_BUYS: i32 = 1;
 
 /// Applies one decision to the position it was taken from.
@@ -412,7 +406,7 @@ fn step_placing_inner(
             next.techs.sort_unstable();
         }
         Action::ActiveBlueprint { id } => {
-            // `BlueprintManager.CanActive` answers `RepeatAction` for one active.
+            // Reject duplicate activation of an already active blueprint.
             if state.blueprints.contains(id) {
                 return Err(Unsettled::Refused("activating a blueprint already active"));
             }
@@ -447,7 +441,7 @@ fn step_placing_inner(
             }
         }
         Action::ActiveEnergyTowerSkill { skill } => {
-            // `EnergyTowerManager.CanActiveSkill` answers `RepeatAction` for one
+            // Reject duplicate activation of an energy tower skill already
             // active this round.
             if state.energy_tower_skills.contains(skill) {
                 return Err(Unsettled::Refused(
@@ -548,12 +542,9 @@ fn step_placing_inner(
 /// Refuses a decision the position could not pay for.
 ///
 /// A side spends supply it holds and buys within the allowance the round
-/// gives it, so a decision that leaves either below zero is one the game does
-/// not offer. These two are what a position can answer on its own. What else
-/// each decision's `Perform` refuses is not established: `docs/rules/` carries
-/// no reading of `MAP_BuyUnit`, `MAP_UpgradeUnit` or
-/// `MAP_ChooseReinforceItem`, and no recording holds a refused decision to
-/// learn it from, so this refuses what it can show and nothing it cannot.
+/// gives it, so a decision that leaves either below zero is rejected.
+/// Additional action-specific preconditions are checked by the action handlers
+/// and placement validators.
 fn afford(next: &SideState) -> Result<(), Unsettled> {
     if next.supply < 0 {
         return Err(Unsettled::Refused(
@@ -835,14 +826,12 @@ pub(crate) fn opening_position() -> SideState {
     }
 }
 
-/// `Shop.BUY_COUNT_PER_ROUND`, before any officer or energy tower modifier.
+/// Base unit purchases allowed per round before officer or tower modifiers.
 pub(crate) const BUY_COUNT_PER_ROUND: i32 = 2;
-/// `Shop.UNLOCK_COUNT_PER_ROUND`.
+/// Base unit unlocks allowed per round.
 pub(crate) const UNLOCK_COUNT_PER_ROUND: i32 = 1;
-/// `ContraptionManager`'s `BuyCount`, which its constructor sets to 8 and
-/// only an officer's `contraptionBuyCount` raises; no standard officer does.
-/// `ContraptionSystem.OnEnterDeployment` restores `RemainCount` to it as each
-/// round opens, and releasing a contraption or a construction spends one.
+/// Base contraption/construction releases allowed per round, reset as each
+/// round opens.
 pub(crate) const CONTRAPTION_RELEASES_PER_ROUND: i32 = 8;
 
 /// The position a round's decisions reach, which is what the fight starts
@@ -897,11 +886,10 @@ pub fn check_operation(state: &SideState, action: &Action) -> Result<(), Unsettl
 /// something, as the game does.
 ///
 /// A move, and a purchase's move to where it ends up, is refused unless the
-/// unit's footprint lies inside the region it goes to and overlaps nothing
-/// standing there but itself: `PAP_MoveUnit.Check` returns `RegionLimit`. A
-/// contraption is placed under the same test. A purchase itself always lands,
-/// wherever the main region is free, so its place is the one it moves to.
-/// [`crate::landing`] holds the board.
+/// unit's footprint lies inside its target region and overlaps nothing
+/// standing there except itself. A contraption is placed under the same test.
+/// A purchase itself always lands wherever the main region is free, so its
+/// place is the one it moves to. [`crate::landing`] holds the board.
 ///
 /// # Errors
 ///
@@ -1026,9 +1014,9 @@ pub(crate) fn open_round_with_spent(
     Ok(next)
 }
 
-/// `SystemOfficerController.PerformOfficerRoundEffect`: an officer's
-/// commander skills join the panel and its equipment joins the inventory, or
-/// one item of it drawn from the side's `stream` when the officer draws.
+/// Applies an officer's scheduled round grant: its commander skills join the
+/// panel and its equipment joins the inventory (or one random item drawn from
+/// the side's stream when `random_equipment` is set).
 fn hand_out_round(
     economy: &Economy,
     next: &mut SideState,
@@ -1095,8 +1083,7 @@ pub fn open_allowances(next: &mut SideState) {
 /// the side holds, and the equipment its formations wear; standard 1v1 pays
 /// nothing during a fight, so nothing else reaches the supply between rounds. A formation on the board was there last round, so
 /// it is fixed unless [`crate::mobility::free`] frees it, except in round 1,
-/// whose whole board arrived with the opening. `docs/rules/commander_skills.md`
-/// and `docs/rules/mobility.md` state the rules.
+/// whose whole board arrived with the opening.
 fn reset(
     economy: &Economy,
     next: &mut SideState,
@@ -1355,9 +1342,14 @@ fn apply_battle_skill_outcomes(
     outcome: &crate::fight::OutcomeSide,
 ) -> Result<(), Unsettled> {
     use crate::fight::ShieldSource;
-    use crate::layout::{
-        BattleSkillEntry, OilArea, SHIELD_AIRDROP_SKILL, STICKY_OIL_BOMB_SKILL, Standing,
-    };
+    use crate::layout::{BattleSkillEntry, OilArea, Standing};
+
+    let (standing_shield_id, standing_oil_id) = crate::CompiledCatalog::with_current(|catalog| {
+        (
+            catalog.standing_shield_skill(),
+            catalog.standing_oil_skill(),
+        )
+    });
 
     // Match standing and released battle skills from the layout side using
     // their original 0-based `layout.battle_skills` ordinals.
@@ -1404,34 +1396,30 @@ fn apply_battle_skill_outcomes(
             return Err(Unsettled::Missing("release of the fight"));
         }
         let positions = release.positions.clone();
-        let left = match slot.id {
-            SHIELD_AIRDROP_SKILL => {
-                let shield_lost = outcome.shields.iter().any(|s| {
-                    s.source == ShieldSource::BattleSkill
-                        && s.ordinal == Some(ordinal)
-                        && !s.retained
-                });
-                if shield_lost {
-                    continue;
-                }
-                match positions[..] {
-                    [position] => Standing::Shield { position },
-                    _ => return Err(Unsettled::Missing("release of the fight")),
-                }
+        let left = if slot.id == standing_shield_id {
+            let shield_lost = outcome.shields.iter().any(|s| {
+                s.source == ShieldSource::BattleSkill && s.ordinal == Some(ordinal) && !s.retained
+            });
+            if shield_lost {
+                continue;
             }
-            STICKY_OIL_BOMB_SKILL => {
-                let oil_out = outcome.oils.iter().find(|o| o.ordinal == ordinal);
-                if oil_out.is_some_and(|o| !o.retained) {
-                    continue;
-                }
-                let grid_rows =
-                    oil_out.map_or_else(std::collections::BTreeMap::new, |o| o.grid_rows.clone());
-                Standing::Oil(OilArea {
-                    control_points: positions,
-                    grid_rows,
-                })
+            match positions[..] {
+                [position] => Standing::Shield { position },
+                _ => return Err(Unsettled::Missing("release of the fight")),
             }
-            _ => continue,
+        } else if slot.id == standing_oil_id {
+            let oil_out = outcome.oils.iter().find(|o| o.ordinal == ordinal);
+            if oil_out.is_some_and(|o| !o.retained) {
+                continue;
+            }
+            let grid_rows =
+                oil_out.map_or_else(std::collections::BTreeMap::new, |o| o.grid_rows.clone());
+            Standing::Oil(OilArea {
+                control_points: positions,
+                grid_rows,
+            })
+        } else {
+            continue;
         };
         slot.standing.push(left);
     }

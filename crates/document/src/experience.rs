@@ -1,9 +1,8 @@
 //! How much experience fills a formation's level.
 //!
-//! Each unit's `experience` in [`BuildCatalog`] holds its level table.
-//! `docs/rules/unit_experience.md` states the formula it follows and how the
-//! game reads it. A level's bar is full at the experience the game asks of the
-//! next level, which is the `maximum` in a formation's `exp: current/maximum`.
+//! Each unit's `experience` in [`BuildCatalog`] holds its level table. A
+//! level's bar is full at the threshold for advancing to the next level, which
+//! is the `maximum` in a formation's `exp: current/maximum`.
 
 use std::collections::BTreeMap;
 

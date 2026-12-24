@@ -1,8 +1,8 @@
-//! Build-pinned tables: which native ID a public type name denotes, and back.
+//! Pack-driven tables: which native ID a public type name denotes, and back.
 //!
-//! Every entry here is loaded from the active [`crate::CompiledCatalog`]
-//! Static layout catalogs (built from `catalogs/`). A document names types in public
-//! words, and everything that has to reach the game resolves them here.
+//! Every entry here is loaded from the active [`crate::CompiledCatalog`]. A
+//! document names types in public words, and everything that reaches execution
+//! resolves them here.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NativeFormation {
@@ -61,12 +61,24 @@ pub fn construction_type_from_id(id: i32) -> Option<(String, (i64, i64))> {
     })
 }
 
-/// Resolves a build-pinned native contraption type ID to the public layout name.
+/// Resolves a native contraption type ID to its public layout name.
 #[must_use]
 pub fn contraption_type_from_id(id: i32) -> Option<String> {
     crate::CompiledCatalog::with_current(|catalog| {
         catalog.contraption_type_from_id(id).map(str::to_owned)
     })
+}
+
+/// Resolves a contraption type name to its semantic [`crate::ContraptionKind`].
+#[must_use]
+pub fn contraption_kind(type_name: &str) -> Option<crate::ContraptionKind> {
+    crate::CompiledCatalog::with_current(|catalog| catalog.contraption_kind(type_name))
+}
+
+/// Resolves a native contraption type ID to its semantic [`crate::ContraptionKind`].
+#[must_use]
+pub fn contraption_kind_from_id(id: i32) -> Option<crate::ContraptionKind> {
+    crate::CompiledCatalog::with_current(|catalog| catalog.contraption_kind_from_id(id))
 }
 
 /// Resolves a build-pinned native commander-skill ID to the public layout name.

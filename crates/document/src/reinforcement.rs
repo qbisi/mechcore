@@ -1,4 +1,4 @@
-//! Stateful reinforcement prediction; see `docs/rules/reinforcements.md`.
+//! Stateful reinforcement dealing and round-offer prediction.
 
 use crate::build_catalog::BuildCatalog;
 use crate::catalog::{NativeFormation, resolve_unit_type};
@@ -29,7 +29,7 @@ pub(crate) struct Card {
     pub(crate) latest: i32,
     pub(crate) repeated: bool,
     pub(crate) absent_units: Vec<i32>,
-    /// `EAppearCondition.SupplyPercent`: the card is offered only while its
+    /// Supply-percent appear condition: the card is offered only while its
     /// units hold a share of every player's investment inside these bounds.
     pub(crate) supply_share: Option<SupplyShare>,
 }
@@ -57,7 +57,7 @@ pub(crate) struct SupplyShare {
 }
 
 impl SupplyShare {
-    /// `ReinforcePool.CheckReinforeCondition` on one player's economy.
+    /// Checks the supply-share condition against one player's economy.
     ///
     /// A player who has invested nothing passes only a share that may be
     /// zero. The build reads a `low` above `high` as a band the share must
@@ -300,14 +300,13 @@ pub struct Dealt {
     pub checkpoint: Checkpoint,
 }
 
-/// The pool as a round opens, in the terms a replay's `MatchSnapshotData`
-/// restores it from: `ReinforcePool.ApplayOperation` replays the log onto the
-/// pool the seed initializes, and `RoundExcludeReinforce` names the rounds
-/// that exclude the level-4 commander skills.
+/// The pool as a round opens: `log` records every pool removal and addition
+/// since the match began, and `excluded` names the rounds that exclude
+/// level-4 commander skills.
 #[derive(Debug, Clone)]
 pub struct Pool {
-    /// `poolOPs`: every removal `(0, id)` and addition `(1, id)` since the
-    /// match began, in order.
+    /// Every removal `(0, id)` and addition `(1, id)` since the match began,
+    /// in order.
     pub log: Vec<(i32, i32)>,
     /// Where each earlier round's choices sit in `log`. Both players choose in
     /// one round, and the log keeps the order they chose in, which a match
@@ -319,9 +318,8 @@ pub struct Pool {
 }
 
 /// Whether a side may hold `card` more than once: the pool deals a repeatable
-/// card again, and takes any other out once it is chosen
-/// (`ReinforcePool.SelectReinforce`). An officer the pool never deals, an
-/// opening's specialist, is held once.
+/// card again, and removes any other once it is chosen. An officer the pool
+/// never deals, an opening's specialist, is held once.
 ///
 /// # Errors
 /// Refuses a reinforcement configuration that does not parse.
@@ -1026,8 +1024,8 @@ impl<'a> Dealer<'a> {
                 context.units.insert(unit);
                 let cost = self.unit_cost(unit)?;
                 *context.scores.entry(unit).or_default() += cost.supply;
-                // UnitUtility.CalculateUpgradeLevelCost: the card's price and
-                // every level the formation has risen through.
+                // Formation investment: the card's base price plus every level
+                // upgrade the formation has risen through.
                 let levels = formation.level.unwrap_or(1) - 1;
                 *investment.values.entry(unit).or_default() +=
                     i64::from(cost.supply + levels * cost.upgrade);
@@ -1068,9 +1066,8 @@ impl<'a> Dealer<'a> {
         Ok(context)
     }
 
-    /// `UnitTechnologyManager.CalculateUpgradeCost`: the base price of each
-    /// technology `side` holds for `unit`, with the unit's step and cap and no
-    /// officer discount or paid price.
+    /// Base price of each technology `side` holds for `unit`, with the unit's
+    /// step and cap and no officer discount or paid price.
     fn technology_investment(
         &self,
         economy: &Economy,

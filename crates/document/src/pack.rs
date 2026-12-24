@@ -684,7 +684,7 @@ red:
             .expect("canonical reference layout round-trips");
         assert_eq!(reparsed, layout);
 
-        // Mechabellum-only unit names are strictly rejected under the reference pack.
+        // Unknown unit names are strictly rejected under the reference pack.
         let alien = br"kind: layout
 round: 1
 seed: 42

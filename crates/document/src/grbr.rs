@@ -1,4 +1,4 @@
-use crate::layout::{OilArea, Position, SHIELD_AIRDROP_SKILL, STICKY_OIL_BOMB_SKILL, Standing};
+use crate::layout::{OilArea, Position, Standing};
 use crate::record::{IntList, PositionRecord, embedded_xml};
 use crate::skill_effects::rotate_oil_grid_rows;
 use serde::Deserialize;
@@ -128,6 +128,9 @@ pub(crate) fn retained_from_grbr_round(
             players.len()
         ));
     }
+    let catalog = crate::CompiledCatalog::active()?;
+    let standing_shield_id = catalog.standing_shield_skill();
+    let standing_oil_id = catalog.standing_oil_skill();
     let mut sides: [Vec<GrbrStanding>; 2] = Default::default();
     for (team, player) in players.into_iter().enumerate() {
         let selected = player
@@ -138,7 +141,7 @@ pub(crate) fn retained_from_grbr_round(
             .ok_or_else(|| format!("GRBR has no player round snapshot {round} for team {team}"))?;
         for skill in selected.player_data.commander_skills.entries {
             for item in skill.range_items.entries {
-                let standing = if skill.id == SHIELD_AIRDROP_SKILL {
+                let standing = if skill.id == standing_shield_id {
                     Standing::Shield {
                         position: airdrop_shield_center(&item, team)?,
                     }
@@ -148,7 +151,7 @@ pub(crate) fn retained_from_grbr_round(
                     if item.round <= 0 {
                         continue;
                     }
-                    if skill.id != STICKY_OIL_BOMB_SKILL {
+                    if skill.id != standing_oil_id {
                         return Err(format!(
                             "GRBR round {round} contains unsupported retained commander-skill \
                              object {}",
@@ -420,6 +423,10 @@ mod tests {
 
     #[test]
     fn parses_retained_shield_and_oil_across_both_players() {
+        let catalog = crate::CompiledCatalog::test_reference();
+        let _scope = crate::CompiledCatalog::enter_scope(catalog);
+        let shield_skill = catalog.standing_shield_skill();
+        let oil_skill = catalog.standing_oil_skill();
         let shield = shield_item_xml(120, -40);
         let oil = "<CommanderSkillRangeItemData>\
             <positions><Vector2Int><x>-60</x><y>40</y></Vector2Int>\
@@ -435,9 +442,9 @@ mod tests {
             <PlayerRecord><playerRoundRecords>\
               <PlayerRoundRecord><round>2</round><playerData>\
                 <commanderSkills>\
-                  <CommanderSkillData><index>0</index><id>{SHIELD_AIRDROP_SKILL}</id>\
+                  <CommanderSkillData><index>0</index><id>{shield_skill}</id>\
                     <rangeItems>{shield}</rangeItems></CommanderSkillData>\
-                  <CommanderSkillData><index>1</index><id>{STICKY_OIL_BOMB_SKILL}</id>\
+                  <CommanderSkillData><index>1</index><id>{oil_skill}</id>\
                     <rangeItems /></CommanderSkillData>\
                 </commanderSkills>\
               </playerData></PlayerRoundRecord>\
@@ -445,7 +452,7 @@ mod tests {
             <PlayerRecord><playerRoundRecords>\
               <PlayerRoundRecord><round>2</round><playerData>\
                 <commanderSkills>\
-                  <CommanderSkillData><index>3</index><id>{STICKY_OIL_BOMB_SKILL}</id>\
+                  <CommanderSkillData><index>3</index><id>{oil_skill}</id>\
                     <rangeItems>{oil}{expired_oil}</rangeItems></CommanderSkillData>\
                 </commanderSkills>\
               </playerData></PlayerRoundRecord>\

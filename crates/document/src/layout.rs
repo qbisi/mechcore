@@ -15,29 +15,21 @@ pub(crate) const OIL_TERRAIN_GRID_MASK: u32 = (1 << OIL_TERRAIN_GRID_SIZE) - 1;
 pub(crate) const LAYOUT_KIND: &str = "layout";
 pub(crate) const OIL_TERRAIN_POINT_COUNT: u32 = 7;
 
-/// The map a layout that names none is fought on, the Training Ground's.
+/// Legacy fallback map ID retained temporarily for downstream crate migration.
+/// Prefer [`crate::CompiledCatalog::default_map_id`].
 pub const DEFAULT_MAP_ID: i32 = 1021;
 
-/// How many fixed towers a side's building manager holds.
+/// How many fixed towers a side's building list holds.
 ///
 /// A 1v1 side holds exactly this many fixed towers, which `docs/spec/document/state.md`
 /// states.
 ///
 /// A position in that list is a key, not a name: in documents (`state`,
 /// `layout`, `fight`), `0` is always the Energy Tower and `1` is always the
-/// Research Center on both sides. Native `BuildingManager.buildings` and MCFR
-/// order the two towers oppositely on red (`[ResearchCenter, EnergyTower]`), so
-/// conversion, replay export, compilation, and capture translate between document
-/// order and native order.
-///
-/// The two sides do not agree on which position is which tower. A live capture
-/// of round 7 of the TUFF replay reads `BuildingData.BuildingType` at each
-/// position and finds `[EnergyTower, ResearchCenter]` for blue against
-/// `[ResearchCenter, EnergyTower]` for red, on map 1021. `docs/spec/document/state.md`
-/// carries the measurement and the reason: a side's buildings are appended in
-/// the order its own territory lists them, and the two territories are mirror
-/// images, so the order is map data per side rather than a property of the
-/// build.
+/// Research Center on both sides. Native building lists and MCFR order the two
+/// towers oppositely on red (`[ResearchCenter, EnergyTower]`), so conversion,
+/// replay export, compilation, and capture translate between document order and
+/// native order using each map's per-seat tower list.
 ///
 /// [`crate::territory::doc_tower_levels`] and [`crate::territory::native_tower_levels`]
 /// translate between these orders using the map's tower list for each side.
@@ -48,17 +40,10 @@ pub const TOWER_COUNT: usize = 2;
 /// The build catalog prices levels 1 through 4 in `tower.levels`.
 pub const MAX_TOWER_STRENGTHEN_LEVEL: i32 = 4;
 
-/// The Energy Tower skill that widens ranged attack range.
-pub const RANGE_ENHANCEMENT_SKILL: i32 = 5;
-/// The Energy Tower skill that raises movement speed.
-pub const MOVEMENT_ENHANCEMENT_SKILL: i32 = 6;
-
-/// The Energy Tower skills whose effect a fight can see.
-///
-/// The others buy supply or discount a round's shopping, which a layout does
-/// not carry, so a projection drops them rather than recording them here.
-pub const FIGHT_VISIBLE_ENERGY_TOWER_SKILLS: [i32; 2] =
-    [RANGE_ENHANCEMENT_SKILL, MOVEMENT_ENHANCEMENT_SKILL];
+/// Legacy combat-visible energy tower skill IDs retained temporarily for
+/// downstream crate migration. Prefer
+/// [`crate::CompiledCatalog::fight_visible_energy_tower_skills`].
+pub const FIGHT_VISIBLE_ENERGY_TOWER_SKILLS: [i32; 2] = [5, 6];
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -326,22 +311,24 @@ pub struct BattleSkillRelease {
 
 /// An object an earlier round's release of a battle skill left standing.
 ///
-/// Under standard 1v1 only two skills leave one that outlives its round: a
-/// Shield Airdrop, which is not time-limited and stands until it is
-/// destroyed, and a Sticky Oil Bomb, whose area lasts into the next round.
-/// Every other skill's release is gone before the round that would carry it
-/// opens, so no other payload exists.
+/// Under standard 1v1 only two skill categories leave an object that outlives
+/// its round: a standing shield (configured in
+/// [`crate::build_catalog::SemanticBindings::standing_shield_skill`]), which is
+/// not time-limited and stands until destroyed, and a standing oil area
+/// (configured in
+/// [`crate::build_catalog::SemanticBindings::standing_oil_skill`]), whose
+/// terrain lasts into the next round.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(try_from = "StandingFields", into = "StandingFields")]
 pub enum Standing {
-    /// A Shield Airdrop, at its centre.
+    /// A standing shield, at its centre.
     Shield { position: Position },
-    /// What is left of a Sticky Oil Bomb's area.
+    /// What is left of a standing oil area.
     Oil(OilArea),
 }
 
-/// A Sticky Oil Bomb's area: the release's two control points, and which of
-/// the seven points they expand into survive, and how much of each.
+/// A standing oil area: the release's two control points, and which of the
+/// seven points they expand into survive, and how much of each.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OilArea {
     pub control_points: Vec<Position>,
@@ -356,7 +343,7 @@ impl OilArea {
     }
 }
 
-/// Drops a Sticky Oil Bomb's `grid_rows` that says every point survives
+/// Drops a standing oil area's `grid_rows` that says every point survives
 /// whole, which is what an absent one says.
 pub(crate) fn normalize_grid_rows(grid_rows: &mut BTreeMap<u32, Vec<u32>>) {
     if grid_rows.len() == OIL_TERRAIN_POINT_COUNT as usize
@@ -367,29 +354,24 @@ pub(crate) fn normalize_grid_rows(grid_rows: &mut BTreeMap<u32, Vec<u32>>) {
     }
 }
 
-/// The Shield Airdrop commander skill.
-pub const SHIELD_AIRDROP_SKILL: i32 = 800_001;
-/// The Sticky Oil Bomb commander skill.
-pub(crate) const STICKY_OIL_BOMB_SKILL: i32 = 400_002;
-
 impl Standing {
-    /// The commander skill whose release leaves this object.
+    /// The commander skill whose release leaves this object, read from the
+    /// active catalog's semantic bindings.
     #[must_use]
-    pub const fn skill(&self) -> i32 {
-        match self {
-            Self::Shield { .. } => SHIELD_AIRDROP_SKILL,
-            Self::Oil(_) => STICKY_OIL_BOMB_SKILL,
-        }
+    pub fn skill(&self) -> i32 {
+        crate::CompiledCatalog::with_current(|catalog| match self {
+            Self::Shield { .. } => catalog.standing_shield_skill(),
+            Self::Oil(_) => catalog.standing_oil_skill(),
+        })
     }
 
-    /// The layout name of that skill, which the battle-skill catalogue
-    /// gives [`Self::skill`].
+    /// The layout name of that skill in the active battle-skill catalog.
     #[must_use]
-    pub const fn skill_name(&self) -> &'static str {
-        match self {
-            Self::Shield { .. } => "shield_airdrop",
-            Self::Oil(_) => "sticky_oil_bomb",
-        }
+    pub fn skill_name(&self) -> String {
+        crate::CompiledCatalog::with_current(|catalog| match self {
+            Self::Shield { .. } => catalog.standing_shield_skill_name(),
+            Self::Oil(_) => catalog.standing_oil_skill_name(),
+        })
     }
 
     /// Refuses a standing object on a skill it does not belong to.
@@ -398,36 +380,74 @@ impl Standing {
     ///
     /// Names the skill, and says which skills leave a standing object.
     pub fn require_skill(&self, skill: i32) -> Result<(), String> {
-        if self.skill() == skill {
+        let (shield_id, oil_id, shield_name, oil_name, skill_name) =
+            crate::CompiledCatalog::with_current(|catalog| {
+                let shield_id = catalog.standing_shield_skill();
+                let oil_id = catalog.standing_oil_skill();
+                let skill_name = catalog
+                    .battle_skill_type_from_id(skill)
+                    .map_or_else(|| skill.to_string(), str::to_owned);
+                (
+                    shield_id,
+                    oil_id,
+                    catalog.standing_shield_skill_name(),
+                    catalog.standing_oil_skill_name(),
+                    skill_name,
+                )
+            });
+        let expected = match self {
+            Self::Shield { .. } => shield_id,
+            Self::Oil(_) => oil_id,
+        };
+        if expected == skill {
             return Ok(());
         }
-        let name =
-            crate::catalog::battle_skill_type_from_id(skill).unwrap_or_else(|| skill.to_string());
-        if matches!(skill, SHIELD_AIRDROP_SKILL | STICKY_OIL_BOMB_SKILL) {
+        let own_name = match self {
+            Self::Shield { .. } => shield_name.as_str(),
+            Self::Oil(_) => oil_name.as_str(),
+        };
+        if skill == shield_id || skill == oil_id {
             Err(format!(
-                "battle skill {name} carries a {}'s standing object",
-                self.skill_name()
+                "battle skill {skill_name} carries a {own_name}'s standing object"
             ))
         } else {
             Err(format!(
-                "battle skill {name} leaves nothing standing: only shield_airdrop and \
-                 sticky_oil_bomb leave an object that outlives its round"
+                "battle skill {skill_name} leaves nothing standing: only {shield_name} and \
+                 {oil_name} leave an object that outlives its round"
             ))
         }
     }
 
-    /// The order standing entries take in normal form: by skill name, then a
-    /// shield by its centre and an oil area by its control points.
-    pub(crate) fn sort_key(&self) -> (&'static str, Vec<(i32, i32)>) {
-        let points = match self {
-            Self::Shield { position } => vec![(position.x, position.y)],
-            Self::Oil(area) => area
-                .control_points
-                .iter()
-                .map(|position| (position.x, position.y))
-                .collect(),
+    /// The order standing entries take in normal form: by skill name (when a
+    /// catalog is scoped) or standing variant, then a shield by its centre and
+    /// an oil area by its control points.
+    pub(crate) fn sort_key(&self) -> (u8, String, Vec<(i32, i32)>) {
+        let (rank, name, points) = match self {
+            Self::Shield { position } => (
+                0,
+                crate::CompiledCatalog::active()
+                    .ok()
+                    .map(|catalog| catalog.standing_shield_skill_name())
+                    .unwrap_or_default(),
+                vec![(position.x, position.y)],
+            ),
+            Self::Oil(area) => (
+                1,
+                crate::CompiledCatalog::active()
+                    .ok()
+                    .map(|catalog| catalog.standing_oil_skill_name())
+                    .unwrap_or_default(),
+                area.control_points
+                    .iter()
+                    .map(|position| (position.x, position.y))
+                    .collect(),
+            ),
         };
-        (self.skill_name(), points)
+        if name.is_empty() {
+            (rank, name, points)
+        } else {
+            (0, name, points)
+        }
     }
 }
 
@@ -485,7 +505,7 @@ impl From<BattleSkillEntry> for BattleSkillFields {
                 standing: None,
             },
             BattleSkillEntry::Standing(standing) => Self {
-                name: standing.skill_name().to_owned(),
+                name: standing.skill_name(),
                 positions: None,
                 standing: Some(standing),
             },
@@ -498,13 +518,13 @@ impl From<BattleSkillEntry> for BattleSkillFields {
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct StandingFields {
-    /// A Shield Airdrop's centre.
+    /// A standing shield's centre.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     position: Option<Position>,
-    /// A Sticky Oil Bomb's two control points.
+    /// A standing oil area's two control points.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     control_points: Option<Vec<Position>>,
-    /// A Sticky Oil Bomb's surviving points, keyed by generated-point index.
+    /// A standing oil area's surviving points, keyed by generated-point index.
     #[serde(
         default,
         skip_serializing_if = "BTreeMap::is_empty",

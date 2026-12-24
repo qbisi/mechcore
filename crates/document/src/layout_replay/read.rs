@@ -259,7 +259,10 @@ fn restore_skill(
         .find(|skill| skill.index == slot)
         .ok_or_else(|| format!("layout restoration names absent commander skill {slot}"))?
         .id;
-    if id == super::FIELD_RECOVERY_SKILL {
+    let (is_recovery, is_training) = crate::CompiledCatalog::with_current(|catalog| {
+        (catalog.is_recovery_skill(id), catalog.is_training_skill(id))
+    });
+    if is_recovery {
         let index = field(action.unit_index, "recovered unit index")?;
         let at = side
             .units
@@ -268,7 +271,7 @@ fn restore_skill(
             .ok_or_else(|| format!("layout restoration recovers absent unit {index}"))?;
         side.units.remove(at);
         side.recovered.push(index);
-    } else if super::TRAINING_SKILLS.contains(&id) {
+    } else if is_training {
         let unit = unit(side, action.unit_index)?;
         let level = unit.level.unwrap_or(1);
         let full = crate::experience::full(&unit.type_name, level)

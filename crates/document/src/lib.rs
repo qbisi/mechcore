@@ -9,10 +9,10 @@
 //! `docs/spec/document/fight.md` define them.
 //!
 //! [`layout`] and [`match`](mod@crate::match) define documents. [`catalog`]
-//! pins their names to one build and [`compile()`] turns a layout into a plan
-//! a scene can install. With the `convert` feature, the `record`, `convert`,
-//! `layout_replay` and `match_replay` modules read and write native GRBR
-//! replays.
+//! resolves their names against the active pack and [`compile()`] turns a
+//! layout into a plan a scene can install. With the `convert` feature, the
+//! `record`, `convert`, `layout_replay` and `match_replay` modules read and
+//! write external replay streams.
 
 mod board;
 pub mod build_catalog;
@@ -58,10 +58,11 @@ pub mod targets;
 pub mod territory;
 pub mod transition;
 
-pub use build_catalog::BuildCatalog;
+pub use build_catalog::{BuildCatalog, ContraptionKind};
 pub use catalog::{
     NativeFormation, battle_skill_type_from_id, chain_blueprint, chain_officer,
-    construction_type_from_id, contraption_type_from_id, unit_type_from_id,
+    construction_type_from_id, contraption_kind, contraption_kind_from_id,
+    contraption_type_from_id, unit_type_from_id,
 };
 pub use compile::{BattleSkill, Placement, Plan, SidePlan, compile, compile_layout};
 pub use compiled_catalog::{CompiledCatalog, catalog_json};
@@ -75,10 +76,9 @@ pub use fight::{
 pub use kind::{DocumentKind, GRBR_HEADER, MCFR_HEADER, ReadFileError, identify, read_file};
 pub use layout::{
     BattleSkillEntry, BattleSkillRelease, ContraptionPlacement, DEFAULT_MAP_ID, Experience,
-    FIGHT_VISIBLE_ENERGY_TOWER_SKILLS, Layout, MAX_TOWER_STRENGTHEN_LEVEL,
-    MOVEMENT_ENHANCEMENT_SKILL, OilArea, Position, RANGE_ENHANCEMENT_SKILL, Region,
-    SHIELD_AIRDROP_SKILL, Side, Standing, StaticPlacement, TOWER_COUNT, Techs, UnitPlacement,
-    UnitSource, canonical_embedded_yaml, canonical_yaml, parse_embedded_yaml, parse_yaml,
+    FIGHT_VISIBLE_ENERGY_TOWER_SKILLS, Layout, MAX_TOWER_STRENGTHEN_LEVEL, OilArea, Position,
+    Region, Side, Standing, StaticPlacement, TOWER_COUNT, Techs, UnitPlacement, UnitSource,
+    canonical_embedded_yaml, canonical_yaml, parse_embedded_yaml, parse_yaml,
 };
 pub use pack::{ModPack, PackKind, PackManifest};
 pub use rules::{
@@ -1552,7 +1552,7 @@ red:
         ] {
             assert_eq!(
                 battle_skill_type_from_id(standing.skill()).as_deref(),
-                Some(standing.skill_name())
+                Some(standing.skill_name().as_str())
             );
         }
     }

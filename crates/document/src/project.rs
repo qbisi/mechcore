@@ -236,10 +236,10 @@ fn deploy_side(
             offers,
         )
         .map_err(|error| error.to_string())?;
-        history.record(&position, &next, action);
+        history.record_with(&economy.init_order, &position, &next, action);
         position = next;
     }
-    let warnings = history.warnings(opened, &position);
+    let warnings = history.warnings_with(&economy.init_order, opened, &position);
     Ok((position, warnings))
 }
 
@@ -247,67 +247,131 @@ fn deploy_side(
 /// Record these while stepping the actual history, before normalizing actions.
 #[derive(Clone, Default)]
 pub struct InitializationHistory {
-    cloak_after_flank: std::collections::BTreeSet<i32>,
-    landed_extra_weapons: bool,
+    cloak_after_flank: std::collections::BTreeMap<i32, std::collections::BTreeSet<i32>>,
+    landed_extra_weapons: std::collections::BTreeSet<(i32, i32)>,
 }
 
 impl InitializationHistory {
     pub fn record(&mut self, before: &SideState, after: &SideState, action: &Action) {
-        if matches!(action, Action::UpgradeTechnology { tech: 3925, .. }) {
-            self.cloak_after_flank.extend(
-                before
-                    .active_units()
-                    .filter(|entry| {
-                        entry.type_name == "phantom_ray" && entry.travelling == Some(true)
-                    })
-                    .map(|entry| entry.index),
-            );
-        }
-        if matches!(action, Action::UpgradeTechnology { tech: 110_181, .. })
-            && before.techs.contains(&4418)
-        {
-            self.landed_extra_weapons = true;
-        }
-        self.cloak_after_flank.retain(|index| {
-            after
-                .active_units()
-                .any(|entry| entry.index == *index && entry.travelling == Some(true))
+        crate::CompiledCatalog::with_current(|catalog| {
+            self.record_with(catalog.init_order(), before, after, action);
         });
+    }
+
+    pub(crate) fn record_with(
+        &mut self,
+        meta: &crate::compiled_catalog::InitOrderMetadata,
+        before: &SideState,
+        after: &SideState,
+        action: &Action,
+    ) {
+        if let Action::UpgradeTechnology { tech, .. } = *action {
+            for cloak in &meta.cloak_techs {
+                if cloak.tech_id == tech {
+                    self.cloak_after_flank.entry(tech).or_default().extend(
+                        before
+                            .active_units()
+                            .filter(|entry| {
+                                entry.type_name == cloak.unit_slug && entry.travelling == Some(true)
+                            })
+                            .map(|entry| entry.index),
+                    );
+                }
+            }
+            for pair in &meta.landed_extra_weapon_pairs {
+                if pair.extra_weapon_tech_id == tech && before.techs.contains(&pair.land_tech_id) {
+                    self.landed_extra_weapons
+                        .insert((pair.land_tech_id, pair.extra_weapon_tech_id));
+                }
+            }
+        }
+        for indices in self.cloak_after_flank.values_mut() {
+            indices.retain(|index| {
+                after
+                    .active_units()
+                    .any(|entry| entry.index == *index && entry.travelling == Some(true))
+            });
+        }
+        self.cloak_after_flank
+            .retain(|_, indices| !indices.is_empty());
     }
 
     #[must_use]
     pub fn warnings(&self, opened: &SideState, position: &SideState) -> Vec<String> {
+        crate::CompiledCatalog::with_current(|catalog| {
+            self.warnings_with(catalog.init_order(), opened, position)
+        })
+    }
+
+    #[must_use]
+    pub(crate) fn warnings_with(
+        &self,
+        meta: &crate::compiled_catalog::InitOrderMetadata,
+        opened: &SideState,
+        position: &SideState,
+    ) -> Vec<String> {
         let mut warnings = Vec::new();
-        if !self.cloak_after_flank.is_empty() {
-            warnings.push(format!(
-            "Stealth Cloak activated after flank deployment of Phantom Ray formations {:?}. The layout activates technologies before flank deployment and cannot preserve that native initialization order. The match retains the historical operation order instead of reconstructing the standard sequence.", self.cloak_after_flank
-        ));
+        for cloak in &meta.cloak_techs {
+            if let Some(indices) = self.cloak_after_flank.get(&cloak.tech_id)
+                && !indices.is_empty()
+            {
+                warnings.push(format!(
+                    "{} activated after flank deployment of {} formations {indices:?}. The layout activates technologies before flank deployment and cannot preserve that native initialization order. The match retains the historical operation order instead of reconstructing the standard sequence.",
+                    cloak.tech_name, cloak.unit_label
+                ));
+            }
         }
-        let affected = travelling_research_formations(opened, position, 4430, "void_eye");
-        if position.officers.contains(&20021) && !affected.is_empty() {
-            warnings.push(format!(
-                "Aerial Mode acquired with Aerial Specialist and travelling Void Eye formations {affected:?}. Native life corrections depend on whether research follows flank deployment. State/layout does not preserve this initialization history, including after match normalization; the projected fight may differ."
-            ));
+        for g2a in &meta.ground_to_air_techs {
+            let affected =
+                travelling_research_formations(opened, position, g2a.tech_id, &g2a.unit_slug);
+            if !affected.is_empty()
+                && let Some((_, officer_name)) = meta
+                    .air_officers
+                    .iter()
+                    .find(|(id, _)| position.officers.contains(id))
+            {
+                warnings.push(format!(
+                    "{} acquired with {officer_name} and travelling {} formations {affected:?}. Native life corrections depend on whether research follows flank deployment. State/layout does not preserve this initialization history, including after match normalization; the projected fight may differ.",
+                    g2a.tech_name, g2a.unit_label
+                ));
+            }
         }
-        let affected = travelling_research_formations(opened, position, 4228, "hound");
-        if !affected.is_empty() {
-            warnings.push(format!(
-                "Fire Extinguisher acquired with travelling Hound formations {affected:?}. Native terrain-clearing activation depends on whether research follows flank deployment. State/layout does not preserve this initialization history, including after match normalization; the projected fight may differ."
-            ));
-        }
-        if (opened.techs.contains(&4418) || self.landed_extra_weapons)
-            && position.techs.contains(&110_181)
-            && position.officers.contains(&20021)
-        {
-            let affected = position
-                .active_units()
-                .filter(|entry| entry.type_name == "wraith")
-                .map(|entry| entry.index)
-                .collect::<Vec<_>>();
+        for clear in &meta.terrain_clear_techs {
+            let affected =
+                travelling_research_formations(opened, position, clear.tech_id, &clear.unit_slug);
             if !affected.is_empty() {
                 warnings.push(format!(
-                "Wraith formations {affected:?} have Floating Artillery Array, Aerial Specialist and Land Cruiser. Native extra-weapon officer corrections can retain cross-round initialization history or differ when Floating Artillery Array is researched after Land Cruiser in this round. State/layout does not preserve those corrections; the projected fight may differ."
-            ));
+                    "{} acquired with travelling {} formations {affected:?}. Native terrain-clearing activation depends on whether research follows flank deployment. State/layout does not preserve this initialization history, including after match normalization; the projected fight may differ.",
+                    clear.tech_name, clear.unit_label
+                ));
+            }
+        }
+        for pair in &meta.landed_extra_weapon_pairs {
+            if (opened.techs.contains(&pair.land_tech_id)
+                || self
+                    .landed_extra_weapons
+                    .contains(&(pair.land_tech_id, pair.extra_weapon_tech_id)))
+                && position.techs.contains(&pair.extra_weapon_tech_id)
+                && let Some((_, officer_name)) = meta
+                    .air_officers
+                    .iter()
+                    .find(|(id, _)| position.officers.contains(id))
+            {
+                let affected = position
+                    .active_units()
+                    .filter(|entry| entry.type_name == pair.unit_slug)
+                    .map(|entry| entry.index)
+                    .collect::<Vec<_>>();
+                if !affected.is_empty() {
+                    warnings.push(format!(
+                        "{} formations {affected:?} have {}, {officer_name} and {}. Native extra-weapon officer corrections can retain cross-round initialization history or differ when {} is researched after {} in this round. State/layout does not preserve those corrections; the projected fight may differ.",
+                        pair.unit_label,
+                        pair.extra_weapon_tech_name,
+                        pair.land_tech_name,
+                        pair.extra_weapon_tech_name,
+                        pair.land_tech_name
+                    ));
+                }
             }
         }
         warnings

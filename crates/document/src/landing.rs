@@ -1,23 +1,22 @@
 //! Where the board puts a formation no decision placed, and where it lets a
 //! decision put one.
 //!
-//! A card's squads, an officer's delivery and an opening's force arrive without
-//! a position, and the game chooses one. `docs/rules/landing.md` states the
-//! rule, which is `TerritoryManager.GetAvailiblePositionForNewActor` and
-//! `MapRegion.GetAvailiblePositionForElement`: the main deployment region's
-//! centre, aligned to the ten-metre grid, or the free grid position nearest it.
+//! A card's squads, an officer's delivery, and an opening's force arrive
+//! without an explicit position, so the board places them at the main
+//! deployment region's centre, aligned to the ten-metre grid, or at the free
+//! grid position nearest it.
 //!
-//! A move and a contraption placed are asked what the landing avoids, in the
-//! region they go to: `TerritoryManager.CanMoveUnitToPosition` refuses a
-//! footprint outside it or on anything standing there. `docs/rules/landing.md`
-//! states both.
+//! Moves and collision-bearing contraptions check the same region rules: a
+//! placement must stay within its target region and avoid overlapping anything
+//! standing there.
 //!
-//! The game works in world coordinates, and the answer depends on it: the grid
-//! aligns in the world frame, and the search walks it in ascending world `x`
-//! and `y`. Red's frame is the world turned half a turn, so red's landings are
-//! not blue's mirrored and the side has to be named.
+//! The board aligns the grid in world coordinates and scans in ascending world
+//! `x` and `y`. Red's frame is the world turned half a turn, so red's landings
+//! are not blue's mirrored and the side has to be named.
 
-use crate::catalog::{resolve_construction_type, resolve_contraption_type, resolve_unit_type};
+use crate::catalog::{
+    contraption_kind, resolve_construction_type, resolve_contraption_type, resolve_unit_type,
+};
 use crate::layout::{Position, Region};
 use crate::r#match::SideState;
 
@@ -91,7 +90,7 @@ pub(crate) fn bounds(region: Region) -> Rect {
     }
 }
 
-/// Rounds half to even, the way `FPoint.Round` does.
+/// Rounds half to even (banker's rounding).
 fn round_half_even(numerator: i64, denominator: i64) -> i64 {
     let floor = numerator.div_euclid(denominator);
     let twice_remainder = 2 * numerator.rem_euclid(denominator);
@@ -128,8 +127,8 @@ pub(crate) struct Occupant {
 }
 
 /// Everything a formation placed in a region cannot overlap. A region's
-/// elements are the ones standing in it, and `MapRegion.IsAvailible` asks only
-/// those of the target's region.
+/// elements are the ones standing in it, so availability checks only occupants
+/// of the target's region.
 pub(crate) fn occupants(state: &SideState) -> Vec<Occupant> {
     let mut placed = Vec::new();
     for formation in state.active_units() {
@@ -161,7 +160,7 @@ pub(crate) fn occupants(state: &SideState) -> Vec<Occupant> {
         }
     }
     // The side's own towers stand in its region from the start.
-    for center in crate::board::OWN_TOWERS_LOCAL {
+    for center in crate::territory::own_towers_local() {
         placed.push(Occupant {
             region: Region::Main,
             rect: Rect::around(
@@ -172,8 +171,10 @@ pub(crate) fn occupants(state: &SideState) -> Vec<Occupant> {
         });
     }
     for contraption in &state.contraptions {
-        // A shield and a missile take part in no deployment collision.
-        if matches!(contraption.type_name.as_str(), "shield" | "missile") {
+        // Non-colliding contraptions (shields and missiles) skip deployment collision.
+        if !contraption_kind(&contraption.type_name)
+            .is_some_and(crate::ContraptionKind::participates_in_deployment_collision)
+        {
             continue;
         }
         if let Some(size) =
@@ -189,10 +190,9 @@ pub(crate) fn occupants(state: &SideState) -> Vec<Occupant> {
     placed
 }
 
-/// Whether moving unit `index` of `type_name` to `position` is one
-/// `TerritoryManager.CanMoveUnitToPosition` allows on a side holding `state`:
-/// its footprint inside the region the position lies in, overlapping nothing
-/// of that region but the unit itself.
+/// Whether moving unit `index` of `type_name` to `position` is permitted on a
+/// side holding `state`: its footprint must lie inside the target region and
+/// overlap nothing in that region except the unit itself.
 #[must_use]
 pub(crate) fn unit_fits(
     state: &SideState,
@@ -213,12 +213,14 @@ pub(crate) fn unit_fits(
 }
 
 /// Whether a contraption of `type_name` can be placed at `position` on a side
-/// holding `state`: `ContraptionManager.CanRelease` asks what a move does, a
-/// footprint inside its region overlapping nothing standing there. A shield and
-/// a missile take part in no deployment collision.
+/// holding `state`: collision-bearing contraptions require a free footprint
+/// inside their region, while non-colliding contraptions (shields and
+/// missiles) skip deployment collision.
 #[must_use]
 pub(crate) fn contraption_fits(state: &SideState, type_name: &str, position: Position) -> bool {
-    if matches!(type_name, "shield" | "missile") {
+    if !contraption_kind(type_name)
+        .is_some_and(crate::ContraptionKind::participates_in_deployment_collision)
+    {
         return true;
     }
     let Some(size) = resolve_contraption_type(type_name).and_then(|spec| spec.footprint) else {

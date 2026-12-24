@@ -9,9 +9,9 @@
 use std::collections::BTreeMap;
 
 use crate::{
-    CompiledCatalog, Position, Region,
-    catalog::{resolve_contraption_type, unit_id_from_type},
-    compile::{SHIELD_RADIUS, compile_side_placement, validate_battle_skill_area_by_name},
+    CompiledCatalog, ContraptionKind, Position, Region,
+    catalog::unit_id_from_type,
+    compile::{compile_side_placement, validate_battle_skill_area_by_name},
     economy::Economy,
     landing::{GRID, Occupant, Rect, bounds, local, occupants, placement, unit_size},
     ledger::Purse,
@@ -28,9 +28,9 @@ pub use crate::transition::technology_price;
 pub struct ShopPrice {
     /// Level at which a freshly bought squad of this unit arrives.
     pub level: i32,
-    /// Base level-1 supply cost after officer discounts (`CardElement.GetBaseSupply`).
+    /// Base level-1 supply cost after officer discounts.
     pub base_buy: i32,
-    /// Actual purchase cost at `level` (`CardElement.GetSupply`).
+    /// Actual purchase cost at `level`.
     pub buy: i32,
     /// Supply required to unlock the unit in the shop.
     pub unlock: i32,
@@ -249,28 +249,33 @@ impl BoardGeometry {
         contraption_id: i32,
         position: Position,
     ) -> bool {
-        let Some(type_name) = CompiledCatalog::with_current(|c| {
-            c.contraptions
-                .values()
-                .find(|entry| entry.id == contraption_id)
-                .map(|entry| entry.name.clone())
+        let Some((kind, footprint, shield_radius)) = CompiledCatalog::with_current(|c| {
+            let name = c.contraption_type_from_id(contraption_id)?;
+            let entry = c.contraptions.get(name)?;
+            Some((
+                entry.kind,
+                entry.footprint,
+                entry
+                    .shield_radius
+                    .unwrap_or_else(|| c.default_shield_radius()),
+            ))
         }) else {
             return false;
         };
         let main = bounds(Region::Main);
         let (x, y) = local(position);
-        match type_name.as_str() {
-            "shield" => {
-                x >= main.min.0 + SHIELD_RADIUS
-                    && x <= main.max.0 - SHIELD_RADIUS
-                    && y >= main.min.1 + SHIELD_RADIUS
-                    && y <= main.max.1 - SHIELD_RADIUS
+        match kind {
+            ContraptionKind::Shield => {
+                x >= main.min.0 + shield_radius
+                    && x <= main.max.0 - shield_radius
+                    && y >= main.min.1 + shield_radius
+                    && y <= main.max.1 - shield_radius
             }
-            "missile" => x >= main.min.0 && x <= main.max.0 && y >= main.min.1 && y <= main.max.1,
-            _ => {
-                let Some(size) =
-                    resolve_contraption_type(&type_name).and_then(|spec| spec.footprint)
-                else {
+            ContraptionKind::Missile => {
+                x >= main.min.0 && x <= main.max.0 && y >= main.min.1 && y <= main.max.1
+            }
+            ContraptionKind::Interceptor => {
+                let Some(size) = footprint else {
                     return false;
                 };
                 let region = Region::of(position);
@@ -289,29 +294,32 @@ impl BoardGeometry {
     /// `round`.
     #[must_use]
     pub fn legal_contraption_positions(&self, round: i32, contraption_id: i32) -> Vec<Position> {
-        let Some(type_name) = CompiledCatalog::with_current(|c| {
-            c.contraptions
-                .values()
-                .find(|entry| entry.id == contraption_id)
-                .map(|entry| entry.name.clone())
+        let Some((kind, footprint, shield_radius)) = CompiledCatalog::with_current(|c| {
+            let name = c.contraption_type_from_id(contraption_id)?;
+            let entry = c.contraptions.get(name)?;
+            Some((
+                entry.kind,
+                entry.footprint,
+                entry
+                    .shield_radius
+                    .unwrap_or_else(|| c.default_shield_radius()),
+            ))
         }) else {
             return Vec::new();
         };
         let main = bounds(Region::Main);
-        match type_name.as_str() {
-            "shield" => Self::enumerate_stepped_grid(
-                main.min.0 + SHIELD_RADIUS,
-                main.max.0 - SHIELD_RADIUS,
-                main.min.1 + SHIELD_RADIUS,
-                main.max.1 - SHIELD_RADIUS,
+        match kind {
+            ContraptionKind::Shield => Self::enumerate_stepped_grid(
+                main.min.0 + shield_radius,
+                main.max.0 - shield_radius,
+                main.min.1 + shield_radius,
+                main.max.1 - shield_radius,
             ),
-            "missile" => {
+            ContraptionKind::Missile => {
                 Self::enumerate_stepped_grid(main.min.0, main.max.0, main.min.1, main.max.1)
             }
-            _ => {
-                let Some(size) =
-                    resolve_contraption_type(&type_name).and_then(|spec| spec.footprint)
-                else {
+            ContraptionKind::Interceptor => {
+                let Some(size) = footprint else {
                     return Vec::new();
                 };
                 self.enumerate_grid_positions(round, None, |_| Some(size))
@@ -445,7 +453,7 @@ impl<'a> SideDeployer<'a> {
             return Vec::new();
         }
         self.history
-            .warnings(&self.opened, &self.state)
+            .warnings_with(&self.economy.init_order, &self.opened, &self.state)
             .into_iter()
             .map(|warning| format!("round {} {}: {warning}", self.round, self.side_name()))
             .collect()
@@ -474,7 +482,8 @@ impl<'a> SideDeployer<'a> {
         self.validate_side_placement(&after)?;
         transition::check_place(&self.state, action).map_err(|err| err.to_string())?;
         if self.round > 0 {
-            self.history.record(&self.state, &after, action);
+            self.history
+                .record_with(&self.economy.init_order, &self.state, &after, action);
         }
         if matches!(action, Action::ChooseAdvanceTeam { .. }) {
             self.opening_chosen = true;

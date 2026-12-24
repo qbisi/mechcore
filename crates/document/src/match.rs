@@ -671,7 +671,7 @@ pub struct PanelSkill {
     pub id: i32,
     pub cooldown: i32,
     /// What the slot's earlier releases left standing, in the payload the
-    /// slot's skill leaves. Only a Shield Airdrop's and a Sticky Oil Bomb's
+    /// slot's skill leaves. Only standing shield and standing oil skills
     /// outlive their round.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub standing: Vec<Standing>,
@@ -3129,13 +3129,14 @@ mod tests {
                 240, 1020, 2046, 2046, 4095, 4095, 1023, 511, 254, 126, 60, 48,
             ],
         );
+        let standing_oil_id = crate::CompiledCatalog::test_mechabellum().standing_oil_skill();
         game.turns[0]
             .state
             .blue
             .battle_skills
             .push(super::PanelSkill {
                 index: 0,
-                id: crate::layout::STICKY_OIL_BOMB_SKILL,
+                id: standing_oil_id,
                 cooldown: 1,
                 standing: vec![crate::layout::Standing::Oil(crate::layout::OilArea {
                     control_points: vec![
@@ -3152,7 +3153,7 @@ mod tests {
             .battle_skills
             .push(super::PanelSkill {
                 index: 0,
-                id: crate::layout::STICKY_OIL_BOMB_SKILL,
+                id: standing_oil_id,
                 cooldown: 1,
                 standing: vec![crate::layout::Standing::Oil(crate::layout::OilArea {
                     control_points: vec![

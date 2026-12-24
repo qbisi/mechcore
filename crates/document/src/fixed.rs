@@ -5,9 +5,9 @@ pub const C0_1_RAW: i64 = 0x1999_9999;
 /// Duration of one logic tick in Q32.32 seconds.
 pub const LOGIC_DELTA_RAW: i64 = 0x0CCC_CCCC;
 
-/// `FPoint.RawSqrt`, the polynomial approximation of `FPCSMath.SqrtFastest`.
-/// Both the input and output are Q32.32 values. A negative input returns
-/// the native NaN sentinel; zero returns zero.
+/// Fast polynomial Q32.32 square-root approximation. Both the input and output
+/// are Q32.32 values. A negative input returns the NaN sentinel; zero returns
+/// zero.
 #[inline]
 #[must_use]
 pub fn fpcs_sqrt_fastest(value: i64) -> i64 {
@@ -47,14 +47,15 @@ pub fn fpcs_sqrt_fastest(value: i64) -> i64 {
 #[must_use]
 #[allow(
     clippy::cast_possible_truncation,
-    reason = "native finite FPoint multiplication wraps"
+    reason = "finite Q32.32 multiplication wraps on overflow"
 )]
 pub const fn q32_raw_mul(left: i64, right: i64) -> i64 {
     ((left as i128 * right as i128) >> 32) as i64
 }
 
-/// `FPoint.op_Multiply`: finite products retain their low 64 bits; its
-/// infinity and NaN sentinels are handled before the ordinary product.
+/// Saturating/sentinel-aware Q32.32 multiplication: finite products retain
+/// their low 64 bits; infinity and NaN sentinels are handled before the
+/// ordinary product.
 #[inline]
 #[must_use]
 pub fn q32_mul(left: i64, right: i64) -> i64 {
@@ -72,7 +73,7 @@ pub fn q32_mul(left: i64, right: i64) -> i64 {
     q32_raw_mul(left, right)
 }
 
-/// `FPoint.RawDiv`: Q32.32 division rounding the quotient's magnitude to nearest.
+/// Q32.32 division rounding the quotient's magnitude to nearest.
 #[inline]
 #[must_use]
 #[allow(
@@ -114,7 +115,8 @@ pub const fn q32_div(numerator: i64, denominator: i64) -> i64 {
     }
 }
 
-/// `FPoint.op_LessThan`: within 43 raw either way counts as equal, false against sentinel.
+/// Tolerance-aware Q32.32 strict less-than: within 43 raw either way counts as
+/// equal; always false against the NaN sentinel.
 #[inline]
 #[must_use]
 #[allow(
@@ -130,7 +132,8 @@ pub fn fpoint_less_than(left: i64, right: i64) -> bool {
     difference < 0 && (difference.wrapping_add(43) as u64) >= 87
 }
 
-/// `FPoint.op_LessThanOrEqual`: differences of up to 43 raw count as equal.
+/// Tolerance-aware Q32.32 less-than-or-equal: differences of up to 43 raw
+/// count as equal.
 #[inline]
 #[must_use]
 pub fn fpoint_less_or_equal(left: i64, right: i64) -> bool {
