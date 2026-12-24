@@ -12,7 +12,6 @@ on:
       - crates/mcfr/**
       - crates/simulation/**
       - crates/engine/**
-      - GAME_VERSION
       - packs/**
       - .github/workflows/mechbench.yml
   pull_request:
@@ -22,7 +21,6 @@ on:
       - crates/mcfr/**
       - crates/simulation/**
       - crates/engine/**
-      - GAME_VERSION
       - packs/**
       - .github/workflows/mechbench.yml
 
