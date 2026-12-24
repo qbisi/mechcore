@@ -1049,12 +1049,27 @@
         }
       }
     } else if (o.what === 'unit' && o.hasBeamCycles) {
+      let sampledMain = false;
       for (let j = o.attackCycles.length - 1; j >= 0; j--) {
         const cycle = o.attackCycles[j];
         const sk = o.skillsBySlot.get(cycle.slot);
         if (!sk || sk.melee || !(sk.kind === 'direct' || sk.kind === 'laser' || sk.kind === 'control_beam' || sk.kind === 'sweep')) continue;
         if (cycle.start_tick - 0.5 > tau) continue;
         if (tau - cycle.start_tick > 15 * TPS) break;
+        // Sample the latest main direct cycle independently of other slots,
+        // projectile releases and the generic strike pose's default timing.
+        if (!sampledMain && sk.kind === 'direct' && sk.skill_key === 'main') {
+          sampledMain = true;
+          const elapsed = tau - (cycle.start_tick - 0.5);
+          if (cycle.impact_tick != null) {
+            const duration = cycle.impact_tick - cycle.start_tick;
+            if (elapsed < duration) pose.mainWindup = elapsed / duration;
+            else pose.mainImpactAge = (elapsed - duration) / TPS;
+          } else if (tau <= cycle.end_tick + 0.5 && sk.timing?.attack_point_ms > 0) {
+            const [windup] = skillSwingTiming(sk, cycle);
+            pose.mainWindup = Math.min(1, elapsed / (windup * TPS));
+          }
+        }
         if (cycle.impact_tick != null && tau >= cycle.impact_tick - 1) {
           const age = (tau - (cycle.impact_tick - 1)) / TPS;
           if (age < pose.fireAge) {
@@ -1085,6 +1100,10 @@
       }
     } else if (o.strikes && o.strikes.length) {
       const mainSk = o.skillsBySlot?.get(0);
+      const hit = before(o.strikes, tau + 0.5);
+      if (hit >= 0 && mainSk?.kind === 'direct' && !mainSk.melee) {
+        pose.mainImpactAge = (tau + 0.5 - o.strikes[hit]) / TPS;
+      }
       const [windup, total] = skillSwingTiming(mainSk, null);
       const k = before(o.strikes, tau + windup * TPS + 0.5);
       for (const j of [k, k - 1]) {
@@ -1468,6 +1487,8 @@
     p.modeBlend = 0;
     p.dualRanged = false;
     p.chargeIn = Infinity;
+    p.mainWindup = 0;
+    p.mainImpactAge = Infinity;
     p.strike = -1;
     p.strikeIndex = 0;
     p.strikeReach = 0.4;

@@ -185,6 +185,13 @@ html, body {
       p.strikeIndex = p.fireIndex = Math.floor(t / 2);
       if (current.direct) {
         p.strike = phase / 2;
+        // Demonstrate the full mechanical cycle in the hangar, without
+        // synthesizing a gameplay windup in the replay reader.
+        if (current.kind === 'raiden') {
+          const age = t % 4;
+          p.mainImpactAge = age;
+          p.mainWindup = Math.min(1, Math.max(0, age - 1.92));
+        }
         p.strikeAir = p.strikeIndex === 2;
         p.strikeReach = 0.22;
       } else {

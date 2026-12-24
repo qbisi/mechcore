@@ -151,59 +151,123 @@ function discharge3D(p) {
   return Math.max(0, 1 - Math.abs(p.strike * 0.6 - 0.25) / 0.21);
 }
 
-// Raiden. The two long field rails converge and spark across the bow.
+// Raiden. Main-cycle windup drives the coils. A same-tick impact discharges
+// immediately, with no lookahead at the next target or damage event.
 Models3D.unit(27, 'raiden', (m, p, c) => {
-  const charge = discharge3D(p);
+  const half = Math.PI / 2;
+  const age = p.mainImpactAge;
+  // Standalone strike poses lack a timeline. A sampled zero is authoritative.
+  const windup = p.mainWindup ?? discharge3D(p);
+  const flash = 1 - Sprites.ease(age / 0.16);
+  const charge = Math.max(Sprites.ease(windup), 1 - Sprites.ease(age / 0.24));
+  const open = Math.max(Sprites.ease(windup), 1 - Sprites.ease(age / 0.42));
+  const vent = Sprites.ease(age / 0.45) * (1 - Sprites.ease((age - 1.05) / 0.87));
+  const slide = 3.2 * open - 1.7 * vent;
+
+  // Segment endpoints are fixed to the emitters. Sampling time instead of
+  // random numbers makes pausing and scrubbing reproduce the same bolt.
+  function arc(x, d, h, X, D, H, power, seed) {
+    if (power <= 0) return;
+    const n = m.detail ? 7 : 4;
+    const phase = Math.floor(p.t * 32) * 17 + seed;
+    let a = x, b = d, z = h;
+    for (let i = 1; i <= n; i++) {
+      const t = i / n, jitter = i === n ? 0 : 0.85;
+      const u = x + (X - x) * t + jitter * Math.sin(phase + i * 23);
+      const v = d + (D - d) * t + jitter * Math.cos(phase + i * 9);
+      const w = h + (H - h) * t + jitter * Math.sin(phase + i * 13);
+      m.rod(a, b, z, u, v, w, power, i % 3 ? c.ice : c.glow);
+      a = u; b = v; z = w;
+    }
+  }
+
   m.group(0, 0, 0.52 * Math.sin(p.t * 1.45 + p.seed), 0, 0.08 * m.move, 0, () => {
-    m.box(0, 7, 0, 18, 19, 5.0, c.steel);
-    m.ball(0, 6, 0.8, 15, 20, 7.0, c.white);
-    m.cyl(0, 4, 3.8, 9.4, 9.4, 1.2, c.team);
-    m.ball(0, 4, 4.0, 7.7, 7.7, 4.6, c.dark);
-    m.cyl(0, 4, 6.2, 2.8 + 3 * charge, 2.8 + 3 * charge, 0.58, c.glow);
-    // Central forward arc emitter (weapon index 2) between twin chin guns.
-    m.cyl(0, -4.5, 0.5, 2.2, 2.2, 7.0, c.steel, 0, Math.PI / 2);
-    m.ball(0, -8.4, 0.5, 1.7 + charge * 1.4, 2.2 + charge * 1.8, 1.7 + charge * 1.4, c.ice);
+    // Suspended generator and six opening shutters inside the broken ring.
+    m.shell(0, 9, -0.6, 15, 19, 6.4, c.dark);
+    m.cyl(0, 4, 0, 11.2, 11.2, 5, c.steel);
+    m.cyl(0, 4, 2.6, 9.8, 9.8, 1.2, c.black);
+    m.cyl(0, 4, 3.3, 8.4, 8.4, 0.66, charge > 0.08 ? c.glow : c.deep);
+    m.group(0, 4, 3.7, open * 1.6, 0, 0, () => {
+      for (let i = 0; i < 6; i++) {
+        m.group(0, 0, 0, i * Math.PI / 3, 0, 0, () => {
+          m.wedge(0, 2.8 + open, 0.46 + open * 0.65, 3.9, 3.5, 1.9, c.white, 0, -open * 0.48);
+          if (m.detail) m.box(0, 3.35 + open, 1.31 + open * 0.46, 1.9, 0.52, 0.28, c.steel);
+        });
+      }
+    });
+    m.cyl(0, 4, 3.92 + open, 2.35, 2.35, 1.5, charge > 0.3 ? c.ice : c.team);
+    m.cyl(0, -4.6, 0.5, 2.8, 2.8, 7, c.dark, 0, half);
+    m.cyl(0, -8.4, 0.5, 1.85, 1.85, 1.5, charge > 0.36 ? c.ice : c.steel, 0, half);
     for (const s of [-1, 1]) {
-      m.box(s * 10.6, 7, 0, 8, 6, 3, c.pale, s * 0.46);
-      m.wedge(s * 13, 5.6, 0.8, 4.74, 16.4, 6.8, c.deep, 0, -0.13);
-      m.cyl(s * 6, 15, -0.4, 6.8, 6.8, 12.8, c.team, 0, Math.PI / 2);
-      m.wedge(s * 5.22, 16.31, 4.4, 6.34, 10.34, 4.8, c.team, 0, 0.23);
-      m.cyl(s * 5.22, 20.71, 4.9, 4.46, 4.46, 2.87, c.dark, 0, Math.PI / 2);
-      m.cyl(s * 5.22, 22.26, 4.9, 3.17, 3.17, 0.59, c.ice, 0, Math.PI / 2);
-      m.cyl(s * 6, 21, -0.4, 5.8, 5.8, 3.5, c.dark, 0, Math.PI / 2);
-      m.ball(s * 6, 22, -0.4, 4.4, 4 + 4 * m.move, 4.4, c.glow);
-      m.cyl(s * 2.1, -2.3, 0.52, 1.84, 1.84, 6.9, c.steel, 0, Math.PI / 2);
-      m.cyl(s * 2.1, -5.97, 0.52, 1.11, 1.11, 1.8, c.ice, 0, Math.PI / 2);
-      if (m.detail) {
-        m.box(s * 13, 8.42, 3.0, 1.77, 10.36, 1.4, c.white, 0, -0.24);
-        m.box(s * 13, 3.23, 3.9, 1.09, 1.77, 0.96, c.glow);
-        m.cyl(s * 6, 17.65, -0.4, 7.14, 7.14, 1.81, c.steel, 0, Math.PI / 2);
-        m.box(s * 6, 12.14, 2.9, 4.16, 6.41, 1.27, c.pale, 0, -0.17);
-        for (let i = 0; i < 3; i++) {
-          m.box(s * 6, 11.1 + i * 1.31, 3.7 - i * 0.21, 3.32, 0.73, 0.61, c.dark, 0, -0.17);
-        }
-      }
-      m.group(s * 8.2, 0, 0, -s * 0.108 * charge, 0, 0, () => {
-        m.box(0, -8.5, 0, 5.6, 25, 4.1, c.team);
-        m.wedge(0, -9, 2.15, 7.96, 23, 3.13, c.white, 0, 0.075);
-        m.wedge(s * 2.4, -15, -0.63, 3.64, 15.45, 6.12, c.pale, s * 0.12);
-        m.rod(-s * 3.6, 1, 0, -s * 3.6, -21, 0, 1.55, c.dark);
+      // Split annular armour and exposed generator trunnions.
+      m.cyl(s * 8, 4, 0, 4.4, 4.4, 7, c.steel, 0, 0, half);
+      if (m.detail) m.cyl(s * 6.3, 4, 0, 5.1, 5.1, 0.78, c.caution, 0, 0, half);
+      for (const end of [-1, 1]) {
+        m.shell(s * 9.8, 4 + end * (5.2 + open), 0.2, 7.5, 13.8, 6.8,
+          c.white, s * end * 0.59 + (end < 0 ? Math.PI : 0));
         if (m.detail) {
-          m.box(s * 1.64, -7.11, 3.62, 0.69, 16.87, 0.42, c.team, 0, 0.11);
-          m.box(0, -18.7, 2.8, 5.48, 1.92, 1.96, c.deep);
-          m.box(0, -20.34, 1.47, 2.61, 2.29, 1.98, c.pale);
-          m.box(s * 3.02, -9.64, 0.33, 0.63, 19.56, 1.06, c.mid);
+          m.box(s * 10.3, 4 + end * (5 + open), 3.24, 2.5, 4.4, 0.54, c.dark, s * end * 0.59);
         }
-        for (let i = 0; i < 5; i++) {
-          const lit = charge > i / 6 || (i === Math.floor(p.t * 4) % 5);
-          m.cyl(-s * 3.6, -3 - i * 4, 0, 3.46, 3.46, 2.4, lit ? c.glow : c.steel, 0, Math.PI / 2);
-          if (m.detail) m.box(0, -2.8 - 3.8 * i, 3.96 - 0.44 * i, 2.6, 0.89, 0.38, lit ? c.ice : c.mid);
-        }
-        m.ball(-s * 3.6, -21.7, 0, 2.4, 3 + 2 * charge, 2.4, c.ice);
-      });
-      if (charge > 0.34) {
-        m.rod(s * (4.6 - 2.3 * charge), -21.7, 0, 0, -22, 1.3 * Math.sin(93 * p.t), 0.9 * charge, c.ice);
       }
+      m.shell(s * (12.7 + 3 * vent - 1.5 * open), 3.2, 0, 5.1, 11.7, 5.6, c.team);
+      if (vent > 0) {
+        m.box(s * 12.6, 3.2, 0, 5.4 * vent, 5.6, 2.6, c.steel);
+        for (let i = -1; i <= 1; i++) {
+          m.box(s * 12.9, 3.2 + i * 1.26, 1.42, 3.2 * vent, 0.55, 0.36, c.ice);
+        }
+      }
+      m.cyl(s * 2.1, -3.4, 0.52, 1.24, 1.24, 6.9, c.pale, 0, half);
+      // Twin nacelles, louvred intakes and recessed exhausts.
+      m.cyl(s * 5.5, 15.6, -1.8, 6.8, 6.8, 13.4, c.dark, 0, half);
+      m.shell(s * 5.5, 15.6, 1.6, 7.8, 13.8, 8.2, c.team, 0, 0.11);
+      for (const h of [-1.8, 3.2]) {
+        m.cyl(s * 5.5, 21.6, h, 4.2, 4.2, 3.4, c.steel, 0, half);
+        m.cyl(s * 5.5, 23.2, h, 3.5, 3.5, 0.74, c.black, 0, half);
+        m.cyl(s * 5.5, 23.62, h, 2.68, 2.68, 0.32 + m.move, c.glow, 0, half);
+      }
+      if (m.detail) {
+        m.group(s * 5.5, 14.3, 4.95, 0, 0.38, 0, () => {
+          m.box(0, 0, 0, 4.7, 5.9, 1.1, c.darker);
+          for (let i = -1; i <= 1; i++) {
+            m.box(0, 1.43 * i, 0.65, 3.6, 0.68, 0.54, c.pale, 0, 0.28);
+          }
+        });
+      }
+
+      // Outer fairings flare on recoil and fold in as the conductors extend.
+      // At full charge their tips meet the main weapon mounts at (+/-4.6,-21.7).
+      m.group(s * 8.2, -slide, 0, 0, 0, 0, () => {
+        m.box(0, -7.5, -0.5, 5.1, 22, 3.7, c.darker);
+        m.shell(s * 0.15, -8.5, 1.24, 5.4, 21.6, 4.8, c.team);
+        m.group(s * 2.7, -1 + slide, 0, s * (vent * 0.24 - open * 0.075), 0, 0, () => {
+          m.shell(0, -8.4, 0.3, 3.66, 20.8, 5.5, c.white);
+          m.box(0, -18.9, 0, 2.5, 7.04, 2.7, c.pale);
+          if (m.detail) {
+            for (const d of [-12, -8]) {
+              m.cyl(s * 1.52, d, 0, 3.5, 3.5, 1.44, c.dark, 0, 0, half);
+              m.cyl(s * 2.3, d, 0, 2.46, 2.46, 0.35, c.mid, 0, 0, half);
+            }
+          }
+        });
+        m.box(-s * 3.6, -8.6, 0, 1.82, 20.4, 2.36, c.black);
+        for (let i = 0; i < 5; i++) {
+          const lit = charge > (i + 1) * 0.16;
+          const d = -1.9 - 3.35 * i;
+          m.cyl(-s * 3.6, d, 0, 3.58, 3.58, 2.72, c.steel, 0, half);
+          m.cyl(-s * 3.6, d, 0, 3.8, 3.8, 1.4, lit ? c.ice : c.deep, 0, half);
+          if (m.detail) m.box(0, d, 3.7 - 0.13 * Math.abs(d + 5), 2.18, 0.6, 0.36,
+            lit ? c.ice : c.deep, 0, d < -5 ? 0.11 : -0.11);
+        }
+        m.cyl(-s * 3.6, -17.8, 0, 3.4, 3.4, 2.1, c.pale, 0, half);
+        m.cyl(-s * 3.6, -18.85, 0, 2.3, 2.3, 0.74, charge > 0.81 ? c.ice : c.dark, 0, half);
+      });
+      arc(0, -8.4, 0.5, s * 4.6, -18.5 - slide, 0,
+        0.43 * Sprites.ease((charge - 0.54) / 0.4) + flash * 0.52, s * 3);
+    }
+    const tip = -18.5 - slide;
+    arc(-4.6, tip, 0, 4.6, tip, 0, 0.62 * Sprites.ease((charge - 0.8) / 0.2) + flash, 9);
+    if (flash > 0) {
+      m.wedge(0, tip - 4 * flash, 0, 2.9 * flash, 9 * flash, 2.9 * flash, c.ice);
     }
   });
 });
